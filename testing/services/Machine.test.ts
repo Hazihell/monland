@@ -7,8 +7,6 @@ import { Machine } from "../../Machine.ts";
 
 const ROOT = path.resolve(import.meta.dir, "../..");
 
-// a device process on this test's dir that starts a run timer's job and
-// stays, with the pid of the job's shell
 async function device(): Promise<{ proc: Bun.Subprocess; job: number }> {
   const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "job-")), "pid");
   const code = "import { Machine } from './Machine.ts'; await Machine.run({ name: 'run', input: { command: process.env.CMD, tag: '{}' }, cwd: 'a' }, new AbortController().signal); setInterval(() => {}, 1e3);";
