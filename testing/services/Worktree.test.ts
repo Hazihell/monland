@@ -68,6 +68,103 @@ test("archiving refuses to lose work found nowhere else, unless forced", () => {
   expect([fs.existsSync(dir), git(r, "branch", "--list", "troop/work")]).toEqual([false, ""]);
 });
 
+test("a helper's worktree is made beside the session's, on a branch of its own, from the HEAD it's made from", () => {
+  const r = repo();
+  const dir = place(r, "wt");
+  Worktree.make(r, "main", "troop/lead", dir);
+  git(dir, "commit", "-q", "--allow-empty", "-m", "lead");
+  expect(Worktree.helper(dir, dir, "agent-a1")).toEqual({ dir: dir + ".worktrees/agent-a1" });
+  expect(git(dir + ".worktrees/agent-a1", "symbolic-ref", "--short", "HEAD")).toBe("worktree-agent-a1");
+  expect(git(dir + ".worktrees/agent-a1", "rev-parse", "HEAD")).toBe(git(dir, "rev-parse", "HEAD"));
+});
+
+test("tidying removes the helpers that hold nothing found nowhere else, with their branches, and keeps the rest", () => {
+  const r = repo();
+  const dir = place(r, "wt");
+  Worktree.make(r, "main", "troop/lead", dir);
+  for (const name of ["agent-idle", "agent-merged", "agent-busy"]) {
+    Worktree.helper(dir, dir, name);
+  }
+  git(dir + ".worktrees/agent-merged", "commit", "-q", "--allow-empty", "-m", "merged");
+  git(dir, "merge", "-q", "--ff-only", "worktree-agent-merged");
+  git(dir + ".worktrees/agent-busy", "commit", "-q", "--allow-empty", "-m", "busy");
+  Worktree.tidy(dir);
+  expect(fs.readdirSync(dir + ".worktrees")).toEqual(["agent-busy"]);
+  expect(git(r, "branch", "--format=%(refname:short)").split("\n")).toEqual(["main", "troop/lead", "worktree-agent-busy"]);
+  git(dir, "merge", "-q", "--no-edit", "worktree-agent-busy");
+  Worktree.tidy(dir);
+  expect(fs.existsSync(dir + ".worktrees")).toBe(false);
+});
+
+test("archiving removes the worktrees of its helpers, and their branches, a helper's commits on its branch counting as saved", () => {
+  const r = repo();
+  const dir = place(r, "wt");
+  Worktree.make(r, "main", "troop/lead", dir);
+  Worktree.helper(dir, dir, "agent-a1");
+  Worktree.helper(dir, dir, "agent-a2");
+  git(dir + ".worktrees/agent-a2", "commit", "-q", "--allow-empty", "-m", "helped");
+  git(dir, "merge", "-q", "--ff-only", "worktree-agent-a2");
+  git(dir, "push", "-q", "origin", "troop/lead");
+  expect(Worktree.remove(r, "main", "troop/lead", dir, false)).toBeNull();
+  expect([fs.existsSync(dir), fs.existsSync(dir + ".worktrees")]).toEqual([false, false]);
+  expect(git(r, "branch", "--format=%(refname:short)").split("\n")).toEqual(["main"]);
+});
+
+test("archiving refuses to lose a helper's work found nowhere else, unless forced, and a refusal removes none of them", () => {
+  const r = repo();
+  const dir = place(r, "wt");
+  const [idle, busy] = [dir + ".worktrees/agent-a1", dir + ".worktrees/agent-a2"];
+  Worktree.make(r, "main", "troop/lead", dir);
+  Worktree.helper(dir, dir, "agent-a1");
+  Worktree.helper(dir, dir, "agent-a2");
+  git(busy, "commit", "-q", "--allow-empty", "-m", "helped");
+  expect(Worktree.remove(r, "main", "troop/lead", dir, false)).toBe(busy + " has 1 commit not pushed: push it first, or force");
+  expect([fs.existsSync(dir), fs.existsSync(idle), fs.existsSync(busy)]).toEqual([true, true, true]);
+  expect(git(r, "branch", "--format=%(refname:short)").split("\n")).toEqual(["main", "troop/lead", "worktree-agent-a1", "worktree-agent-a2"]);
+  expect(Worktree.remove(r, "main", "troop/lead", dir, true)).toBeNull();
+  expect([fs.existsSync(dir), fs.existsSync(dir + ".worktrees")]).toEqual([false, false]);
+  expect(git(r, "branch", "--format=%(refname:short)").split("\n")).toEqual(["main"]);
+});
+
+test("archiving a helper that switched to another branch removes the helper's own branch, not that one", () => {
+  const r = repo();
+  const dir = place(r, "wt");
+  Worktree.make(r, "main", "troop/lead", dir);
+  git(r, "branch", "release", "main");
+  git(r, "push", "-q", "origin", "release");
+  Worktree.helper(dir, dir, "agent-a1");
+  git(dir + ".worktrees/agent-a1", "switch", "-q", "release");
+  expect(Worktree.remove(r, "main", "troop/lead", dir, true)).toBeNull();
+  expect(git(r, "branch", "--format=%(refname:short)").split("\n")).toEqual(["main", "release"]);
+});
+
+test("archiving keeps a helper's changes while git can't list its worktrees", () => {
+  const r = repo();
+  const dir = place(r, "wt");
+  const draft = dir + ".worktrees/agent-a1/draft.txt";
+  Worktree.detach(r, "main", dir);
+  Worktree.helper(dir, dir, "agent-a1");
+  fs.writeFileSync(draft, "draft\n");
+  fs.renameSync(r, r + "-moved");
+  expect(Worktree.remove(r, "main", "", dir, false)).not.toBeNull();
+  expect(fs.readFileSync(draft, "utf8")).toBe("draft\n");
+});
+
+test("a worktree on no branch goes with its changes, but not while a helper of its holds work found nowhere else, unless forced", () => {
+  const r = repo();
+  const dir = place(r, "wt");
+  const helper = dir + ".worktrees/agent-a1";
+  Worktree.detach(r, "main", dir);
+  fs.writeFileSync(path.join(dir, "notes.txt"), "notes\n");
+  Worktree.helper(dir, dir, "agent-a1");
+  git(helper, "commit", "-q", "--allow-empty", "-m", "helped");
+  expect(Worktree.remove(r, "main", "", dir, false)).toBe(helper + " has 1 commit not pushed: push it first, or force");
+  git(helper, "push", "-q", "origin", "worktree-agent-a1");
+  expect(Worktree.remove(r, "main", "", dir, false)).toBeNull();
+  expect([fs.existsSync(dir), fs.existsSync(dir + ".worktrees")]).toEqual([false, false]);
+  expect(git(r, "branch", "--format=%(refname:short)").split("\n")).toEqual(["main"]);
+});
+
 test("a branch pushed to a remote counts as saved", () => {
   const r = repo();
   const dir = place(r, "wt");

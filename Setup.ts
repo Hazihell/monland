@@ -174,7 +174,7 @@ export namespace Setup {
   // the repo's untracked, gitignored files that its .worktreeinclude
   // names, copied into the worktree unless there already; "" when all
   // went well, else what failed
-  function included(repo: string, worktree: string): string {
+  export function included(repo: string, worktree: string): string {
     const list = path.join(repo, INCLUDE);
     if (!fs.existsSync(list)) {
       return "";

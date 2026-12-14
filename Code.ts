@@ -25,7 +25,9 @@ import { Limit } from "./Limit.ts";
 import { Loop } from "./Loop.ts";
 import type { Spec } from "./Machine.ts";
 import * as Prompts from "./Prompts.ts";
+import { Setup } from "./Setup.ts";
 import { MCP, Wire, type Ev } from "./Wire.ts";
+import { Worktree } from "./Worktree.ts";
 
 // it doesn't act past the holder's control or its own run: no workflows,
 // teammates or messages to other sessions, no schedules, wakeups, remote
@@ -73,9 +75,14 @@ export namespace Code {
   }
 
   export const native: Driver = async (job, io) => {
-    if (job.cwd === null) {
+    const folder = job.cwd;
+    if (folder === null) {
       throw new Error("Claude Code works in a folder, and this job names none.");
     }
+    // only a worktree of a repo's (its .git a file) has a nest archive
+    // removes; and Claude Code tells the model no reason a hook gives for
+    // failing, so outside one its own answer says why it makes no worktree
+    const repo = fs.statSync(path.join(folder, ".git"), { throwIfNoEntry: false })?.isFile() === true;
     const sdk = await ClaudeSub.sdk();
     const dir = signed_in(job);
     const c = job.context;
@@ -99,7 +106,7 @@ export namespace Code {
     });
 
     const q = sdk.query({ prompt: box.read(), options: {
-      cwd                        : job.cwd,
+      cwd                        : folder,
       model                      : job.model === "" ? undefined : job.model,
       effort                     : job.effort === "" ? undefined : job.effort as Options["effort"],
       pathToClaudeCodeExecutable : ClaudeSub.bin(),
@@ -116,6 +123,7 @@ export namespace Code {
       hooks                      : {
         PostToolBatch : [{ hooks: [() => Promise.resolve(cut(watch, false))] }],
         SessionStart  : [{ hooks: [(input) => Promise.resolve(again(input, retold(job, io)))] }],
+        ...(repo ? { WorktreeCreate: [{ hooks: [(input) => Promise.resolve(isolated(input, folder))] }] } : {}),
       },
     } });
     for await (const msg of q) {
@@ -150,6 +158,9 @@ export namespace Code {
         }
       }
     }
+    if (repo) {
+      Worktree.tidy(folder);
+    }
     return end;
   };
 
@@ -163,6 +174,20 @@ export namespace Code {
 
   function again(input: HookInput, text: string): SyncHookJSONOutput {
     return input.hook_event_name === "SessionStart" && input.source === "compact" && text !== "" ? { hookSpecificOutput: { hookEventName: "SessionStart", additionalContext: text } } : {};
+  }
+
+  // the worktree of a subagent that Claude Code's Agent runs isolated
+  function isolated(input: HookInput, folder: string): SyncHookJSONOutput {
+    if (input.hook_event_name !== "WorktreeCreate") {
+      return {};
+    }
+    const made = Worktree.helper(folder, input.cwd, input.name);
+    if ("why" in made) {
+      throw new Error(made.why);
+    }
+    const top = Worktree.top(folder);
+    Setup.included("git" in top ? path.dirname(top.git) : folder, made.dir);
+    return { hookSpecificOutput: { hookEventName: "WorktreeCreate", worktreePath: made.dir } };
   }
 
   // texts as a message's blocks, the one at mark (-1: none) ending an
