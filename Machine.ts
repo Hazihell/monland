@@ -376,11 +376,15 @@ export namespace Machine {
       return;
     }
     const mark = "TROOP_RUN=" + DIR + ":";
-    for (const words of ps_lines()) {
+    const lines = ps_lines();
+    // this process may be one a job started, its mark in its environment
+    const own = lines.find((words) => Number(words[0]) === process.pid)?.[1];
+    for (const [pid, group, ...words] of lines) {
       const by = Number(words.find((w) => w.startsWith(mark))?.slice(mark.length));
       // a container started again may give this process a dead one's pid
-      if (by > 0 && (by === process.pid || !alive(by))) {
-        Machine.kill(Number(words[0]));
+      if (by > 0 && (by === process.pid || !alive(by)) && group !== own) {
+        Machine.kill(-Number(group));
+        Machine.kill(Number(pid));
       }
     }
   }

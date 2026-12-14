@@ -7,17 +7,28 @@ import { Machine } from "../../Machine.ts";
 
 const ROOT = path.resolve(import.meta.dir, "../..");
 
-async function device(): Promise<{ proc: Bun.Subprocess; job: number }> {
-  const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "job-")), "pid");
-  const code = "import { Machine } from './Machine.ts'; await Machine.run({ name: 'run', input: { command: process.env.CMD, tag: '{}' }, cwd: 'a' }, new AbortController().signal); setInterval(() => {}, 1e3);";
-  const proc = Bun.spawn([process.execPath, "-e", code], { cwd: ROOT, env: { ...process.env, CMD: "echo $$ > " + file + "; sleep 600" } });
+// command runs with JOB_DIR, the folder of what it leaves
+async function device(command = "sleep 600"): Promise<{ proc: Bun.Subprocess; job: number; dir: string }> {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "job-"));
+  const code = "import { Machine } from './Machine.ts'; await Machine.run({ name: 'run', input: { command: process.env.CMD, env: { JOB_DIR: process.env.JOB_DIR }, tag: '{}' }, cwd: 'a' }, new AbortController().signal); setInterval(() => {}, 1e3);";
+  const proc = Bun.spawn([process.execPath, "-e", code], { cwd: ROOT, env: { ...process.env, JOB_DIR: dir, CMD: "echo $$ > \"$JOB_DIR/pid\"; " + command } });
+  const job = Number(await within(() => fs.existsSync(dir + "/pid") && fs.readFileSync(dir + "/pid", "utf8")));
+  return { proc, job, dir };
+}
+
+async function killed(d: { proc: Bun.Subprocess }): Promise<void> {
+  d.proc.kill("SIGKILL");
+  await d.proc.exited;
+}
+
+async function within<T>(f: () => T | false | undefined): Promise<T> {
   for (const end = Date.now() + 10000; Date.now() < end; await Bun.sleep(20)) {
-    const job = Number(fs.existsSync(file) ? fs.readFileSync(file, "utf8") : 0);
-    if (job > 0) {
-      return { proc, job };
+    const got = f();
+    if (got) {
+      return got;
     }
   }
-  throw new Error("its job didn't start");
+  throw new Error("timed out");
 }
 
 function runs(pid: number): boolean {
@@ -36,15 +47,33 @@ async function gone(pid: number): Promise<void> {
 
 test("a device process ends the jobs a device process on its dir that was killed left running, and none of one there that still runs", async () => {
   const [dead, live] = await Promise.all([device(), device()]);
-  dead.proc.kill("SIGKILL");
-  await dead.proc.exited;
+  await killed(dead);
 
   Machine.end_orphans();
   await gone(dead.job);
   expect(runs(live.job)).toBe(true);
 
-  live.proc.kill("SIGKILL");
-  await live.proc.exited;
+  await killed(live);
   Machine.end_orphans();
   await gone(live.job);
+});
+
+test("a job's process that dropped its variables ends with the job a killed device process left", async () => {
+  const dead = await device("env -i sleep 600 & echo $! > \"$JOB_DIR/worker\"; wait");
+  const worker = Number(await within(() => fs.existsSync(dead.dir + "/worker") && fs.readFileSync(dead.dir + "/worker", "utf8")));
+  await killed(dead);
+
+  Machine.end_orphans();
+  await gone(worker);
+});
+
+test("a device process started from a job of a killed one on its dir, with that job's variables, survives its own start", async () => {
+  const dead = await device("echo \"$TROOP_RUN\" > \"$JOB_DIR/mark\"; sleep 600");
+  const mark = (await within(() => fs.existsSync(dead.dir + "/mark") && fs.readFileSync(dead.dir + "/mark", "utf8"))).trim();
+  await killed(dead);
+
+  const code = "import { Machine } from './Machine.ts'; Machine.end_orphans(); console.log('alive');";
+  const after = Bun.spawnSync([process.execPath, "-e", code], { cwd: ROOT, env: { ...process.env, TROOP_RUN: mark } });
+  expect(after.stdout.toString()).toBe("alive\n");
+  await gone(dead.job);
 });
