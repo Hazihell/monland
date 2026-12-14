@@ -131,6 +131,25 @@ test.concurrent("a Claude Code subagent's own isolated helpers get their worktre
   expect(fs.existsSync(path.join(r, ".claude", "worktrees"))).toBe(false);
 });
 
+test.concurrent("a subagent with no repo that made its folder a repo keeps its isolated helper's worktree in that folder, so it goes with it", async () => {
+  const k = await Troop.up();
+  const t = tag();
+  const commit = (what: string) => "git -c user.email=a@example.com -c user.name=a commit -q --allow-empty -m " + what;
+  await fake.next(t + ": init", { what: "tool", calls: [["Bash", { command: "git init -q -b main . && " + commit("init") }]] });
+  const [s] = await k.subagents({ task: t + ": init", name: "fr" });
+  await s.status("done");
+  await fake.next(t + ": spawn", { what: "tool", calls: [["Agent", { description: "helper", prompt: t + ": inside", subagent_type: "general-purpose", isolation: "worktree", run_in_background: false }]] });
+  await fake.next(t + ": inside", { what: "tool", calls: [["Bash", { command: commit("helper-" + t) }]] });
+  await until("its second run sent", async () => (await s.say(t + ": spawn", "r-" + t)).status === 200);
+  await until("its second run done", async () => (await s.page()).runs.length === 2 && (await s.page()).status === "done");
+
+  expect(fs.readdirSync(path.join(s.worktree, ".claude", "worktrees"))).toHaveLength(1);
+  await fake.next(t + ": archive", { what: "tool", calls: [["subagent", { action: "archive", name: "fr", force: true }]] });
+  await k.tell(t + ": archive");
+  await until("its folder removed", () => !fs.existsSync(s.worktree));
+  expect(fs.existsSync(s.worktree + ".worktrees")).toBe(false);
+});
+
 test.concurrent("a start with a task whose branch can't be made starts none of its tasks, and says why", async () => {
   const k = await Troop.up();
   const t = tag();
