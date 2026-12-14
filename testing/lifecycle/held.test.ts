@@ -1,6 +1,7 @@
 import { afterAll, expect, test } from "bun:test";
 import * as fs from "node:fs";
 import * as path from "node:path";
+import { Hold } from "../../Hold.ts";
 import { chat, down, fake, flags_asked, gate, procs, ROOT, SUB, tag, Troop, until, waiting } from "../rig.ts";
 
 afterAll(down);
@@ -148,6 +149,28 @@ test.concurrent("a held turn whose holder is killed starts again, told the serve
   await replied(k, t);
   const got = (await since(k, t + ": go")).map((m) => [m.kind, m.text.split("\n")[0]]);
   expect(got).toEqual([["user", t + ": go"], ["tool", 'search {"query":"' + t + '"}'], ["note", "The server restarted, cutting your turn; nothing was lost: go on."], ["reply", "ok"]]);
+}, 60e3);
+
+// (its second request runs within the minute that holds back the lift it
+// tells; the server is down as it ends, so its holder's log stays to read)
+test.concurrent("a held turn tells its account's lifts before its end, the last thing it tells", async () => {
+  const k = await Troop.up({ held: "*" });
+  const t = tag();
+  await fake.next(t + ": go", { what: "tool", calls: [["search", { query: t }]] });
+  await fake.next(t + ": go", { what: "stall", ms: 8000 });
+  await k.tell(t + ": go");
+  await until("the request after its call", async () => (await fake.seen(t + ": go")).length === 2);
+  const dir = procs().find((p) => p.cmd.includes(" hold " + k.dir + "/agents/"))?.cmd.split(" hold ")[1] ?? "";
+  await k.kill();
+
+  const told = await until("its end", () => {
+    const kinds = Hold.told(dir).map((x) => x.ev.k);
+    return kinds.includes("end") ? kinds : null;
+  });
+  expect(told.filter((kind) => kind === "lifted")).toHaveLength(2);
+  expect(told.at(-1)).toBe("end");
+  await k.start();
+  await until("its holder gone", () => turns(k).length === 0);
 }, 60e3);
 
 test.concurrent("a held turn's call that can't be noted isn't run, and the model is told so", async () => {
