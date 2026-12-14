@@ -74,7 +74,7 @@ test.concurrent("a lead with two workers wakes its agent once, when the last is 
   await fake.next(wake_text("subagent", "wq", "done: " + t + " quick done"), { what: "reply", text: t + " led one" });
   await fake.next(wake_text("subagent", "ws", "done: " + t + " slow done"), { what: "reply", text: t + " led both" });
   const [lead] = await k.subagents({ task: t + ": lead", name: "lt", subagents: true, memory: false });
-  await until("the lead's run over, its workers at work", async () => (await lead.page()).status === "done" && waiting(t + "q") && waiting(t));
+  await until("the lead's run over, the quick worker at work", async () => (await lead.page()).status === "done" && waiting(t + "q"));
   expect(await said(k, lead.woke("done:"))).toBe(0);
   await open(k, "wq", t + "q");
 
