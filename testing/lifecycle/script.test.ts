@@ -5,7 +5,7 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { WIRE } from "../../View.ts";
-import { chat, down, fake, ROOT, said, tag, Troop, until } from "../rig.ts";
+import { chat, down, fake, gate, procs, ROOT, said, tag, Troop, until } from "../rig.ts";
 
 afterAll(down);
 
@@ -384,6 +384,25 @@ test.concurrent("a run's token is revoked once its device, restarted with the se
   box.start();
 
   await until("its token revoked", async () => (await door(k, secret, "POST", "/api/script/subagent", { action: "list" })).status === 401, 25000);
+  fs.writeFileSync(dir + "/go", "");
+});
+
+test.concurrent("a run timer's run its device process was killed during ends as the device starts again, so the next run is its only copy", async () => {
+  const k = await Troop.up();
+  const t = tag();
+  const box = await k.device("box");
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "run-"));
+  const started = () => fs.readFileSync(dir + "/pids", "utf8").split("\n").filter(Boolean).map(Number);
+  const id = await scheduled(k, t, "echo $$ >> " + dir + "/pids; " + gate(dir + "/go"));
+  await due(k, id);
+  await until("its run", () => fs.existsSync(dir + "/pids") && started().length === 1);
+  await box.kill();
+  box.start();
+  await due(k, id);
+
+  await until("the next run", () => started().length === 2);
+  const alive = new Set(procs().map((p) => p.pid));
+  expect(started().filter((pid) => alive.has(pid))).toEqual([started()[1]]);
   fs.writeFileSync(dir + "/go", "");
 });
 
