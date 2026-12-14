@@ -37,7 +37,6 @@ export const WIN = process.platform === "win32";
 const SHELL = WIN ? Bun.which("pwsh") ?? "powershell.exe" : process.env.SHELL ?? "/bin/sh";
 const PWSH  = "$ProgressPreference = 'SilentlyContinue'; $OutputEncoding = [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false); ";
 
-const RUN = crypto.randomUUID();
 const UID = String(process.getuid?.() ?? "");
 const PS  = process.platform === "darwin" ? ["ps", "-wwE", "-U", UID, "-o", "pid=,pgid=,command="] : ["ps", "-wwe", "-u", UID, "-o", "pid=,pgid=,args=", "e"];
 
@@ -367,9 +366,29 @@ export namespace Machine {
       return null; // no ps: a process that left its shell's tree lives on
     }
     const marks = ["TROOP_RUN=" + RUN, ...(agent === null ? [] : ["TROOP_AGENT=" + agent])];
-    const found = Bun.spawnSync(PS).stdout.toString().split("\n").map((line) => line.trim().split(/\s+/)).filter((words) => marks.every((m) => words.includes(m)));
+    const found = ps_lines().filter((words) => marks.every((m) => words.includes(m)));
     found.forEach((words) => Machine.kill(Number(words[0])));
     return found.length;
+  }
+
+  // what a device process on this dir that died without its stop left
+  // running, ended as its stop would have: none of it reports its end
+  export function end_orphans(): void {
+    if (WIN) {
+      return;
+    }
+    const mark = "TROOP_RUN=" + DIR + ":";
+    for (const words of ps_lines()) {
+      const by = Number(words.find((w) => w.startsWith(mark))?.slice(mark.length));
+      if (by > 0 && (by === process.pid || !alive(by))) {
+        Machine.kill(Number(words[0]));
+      }
+    }
+  }
+
+  // this user's processes, each as the words of its ps line (PS)
+  function ps_lines(): string[][] {
+    return Bun.spawnSync(PS).stdout.toString().split("\n").map((line) => line.trim().split(/\s+/));
   }
 
   export function read(file: string, offset: number, limit: number, at: number): Out {
@@ -675,6 +694,11 @@ export namespace Machine {
   }
 
 }
+
+// the mark of what this device process starts: its dir's, which a later
+// device process on that dir finds, and its own pid
+const DIR = Bun.hash(path.resolve(Machine.home(process.env.TROOP_DIR ?? "~/.montroop"))).toString(36);
+const RUN = DIR + ":" + process.pid;
 
 // a SKILL.md's YAML frontmatter, from its first 64 KB; a regular file only,
 // so a FIFO or device can't hang the device. Lenient like Claude Code: a

@@ -384,7 +384,6 @@ test.concurrent("a run's token is revoked once its device, restarted with the se
   box.start();
 
   await until("its token revoked", async () => (await door(k, secret, "POST", "/api/script/subagent", { action: "list" })).status === 401, 25000);
-  fs.writeFileSync(dir + "/go", "");
 });
 
 test.concurrent("a run timer's run its device process was killed during ends as the device starts again, so the next run is its only copy", async () => {

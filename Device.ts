@@ -131,6 +131,7 @@ export async function run(given: string | undefined): Promise<void> {
     JOBS.changed();
   };
   process.on("exit", Machine.end);
+  Machine.end_orphans();
   on_stop(() => {
     if (quitting) {
       return;
