@@ -37,7 +37,6 @@ export const WIN = process.platform === "win32";
 const SHELL = WIN ? Bun.which("pwsh") ?? "powershell.exe" : process.env.SHELL ?? "/bin/sh";
 const PWSH  = "$ProgressPreference = 'SilentlyContinue'; $OutputEncoding = [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false); ";
 
-const RUN = crypto.randomUUID();
 const UID = String(process.getuid?.() ?? "");
 const PS  = process.platform === "darwin" ? ["ps", "-wwE", "-U", UID, "-o", "pid=,pgid=,command="] : ["ps", "-wwe", "-u", UID, "-o", "pid=,pgid=,args=", "e"];
 
@@ -281,7 +280,7 @@ export namespace Machine {
     const argv = WIN ? [SHELL, "-NoProfile", "-NonInteractive", "-Command", PWSH + command] : [SHELL, "-c", "exec 2>&1\n" + command];
     return Bun.spawn(argv, {
       cwd         : cwd,
-      env         : { ...process.env, ...env, TROOP_RUN: RUN, TROOP_AGENT: agent },
+      env         : { ...process.env, ...env, TROOP_RUN: MARK, TROOP_AGENT: agent },
       stdin       : "ignore",
       stdout      : "pipe",
       stderr      : WIN ? "pipe" : "ignore",
@@ -366,10 +365,32 @@ export namespace Machine {
     if (WIN) {
       return null; // no ps: a process that left its shell's tree lives on
     }
-    const marks = ["TROOP_RUN=" + RUN, ...(agent === null ? [] : ["TROOP_AGENT=" + agent])];
-    const found = Bun.spawnSync(PS).stdout.toString().split("\n").map((line) => line.trim().split(/\s+/)).filter((words) => marks.every((m) => words.includes(m)));
+    const marks = ["TROOP_RUN=" + MARK, ...(agent === null ? [] : ["TROOP_AGENT=" + agent])];
+    const found = ps_lines().filter((words) => marks.every((m) => words.includes(m)));
     found.forEach((words) => Machine.kill(Number(words[0])));
     return found.length;
+  }
+
+  export function end_orphans(): void {
+    if (WIN) {
+      return;
+    }
+    const mark = "TROOP_RUN=" + DIR + ":";
+    const lines = ps_lines();
+    // this process may be one a job started, its mark in its environment
+    const own = lines.find((words) => Number(words[0]) === process.pid)?.[1];
+    for (const [pid, group, ...words] of lines) {
+      const by = Number(words.find((w) => w.startsWith(mark))?.slice(mark.length));
+      // a container started again may give this process a dead one's pid
+      if (by > 0 && (by === process.pid || !alive(by)) && group !== own) {
+        Machine.kill(-Number(group));
+        Machine.kill(Number(pid));
+      }
+    }
+  }
+
+  function ps_lines(): string[][] {
+    return Bun.spawnSync(PS).stdout.toString().split("\n").map((line) => line.trim().split(/\s+/));
   }
 
   export function read(file: string, offset: number, limit: number, at: number): Out {
@@ -675,6 +696,9 @@ export namespace Machine {
   }
 
 }
+
+const DIR = Bun.hash(path.resolve(Machine.home(process.env.TROOP_DIR ?? "~/.montroop"))).toString(36);
+const MARK = DIR + ":" + process.pid;
 
 // a SKILL.md's YAML frontmatter, from its first 64 KB; a regular file only,
 // so a FIFO or device can't hang the device. Lenient like Claude Code: a
