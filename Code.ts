@@ -79,9 +79,10 @@ export namespace Code {
     if (folder === null) {
       throw new Error("Claude Code works in a folder, and this job names none.");
     }
-    // Claude Code tells the model no reason a hook gives for failing, so
-    // outside a checkout its own answer says why it makes no worktree
-    const repo = fs.existsSync(path.join(folder, ".git"));
+    // only a worktree of a repo's (its .git a file) has a nest archive
+    // removes; and Claude Code tells the model no reason a hook gives for
+    // failing, so outside one its own answer says why it makes no worktree
+    const repo = fs.statSync(path.join(folder, ".git"), { throwIfNoEntry: false })?.isFile() === true;
     const sdk = await ClaudeSub.sdk();
     const dir = signed_in(job);
     const c = job.context;
