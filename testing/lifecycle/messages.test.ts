@@ -32,6 +32,31 @@ for (const via of VIAS) {
     expect(after.log.filter((x) => x.ev.k === "heard" && x.ev.id === s.id + "/dup-live")).toHaveLength(1);
   });
 
+  test.concurrent(via + ": a message sent again with the same request while its holder is still stopping is told sent already, and goes in once", async () => {
+    const k = await Troop.on(via);
+    const t = tag();
+    await fake.next(t + ": work", { what: "tool", calls: [shell(via, gate(t))] });
+    const s = await k.work(via, "ss", t + ": work", repo());
+    await until("the command running", () => waiting(t));
+    expect((await s.say(t + ": steer", "dup-stopping")).status).toBe(200);
+    await until("the message heard", () => s.logged().some((x) => x.ev.k === "heard"));
+    const holder = s.holder();
+    if (holder === null) {
+      throw new Error("no holder");
+    }
+    // a paused holder takes its stop's signal only once let go on
+    process.kill(holder, "SIGSTOP");
+    expect((await k.api("POST", "/api/sessions/" + s.id + "/stop", {})).status).toBe(200);
+    await s.status("stopped");
+    const again = await s.say(t + ": steer", "dup-stopping");
+    process.kill(holder, "SIGCONT");
+    expect(again.json.sent ?? again.json.error).toBe(AGAIN);
+    await until("its holder ended", () => s.holder() === null);
+    const p = await s.page();
+    expect(p.says.map((x) => x.id)).toEqual([s.id + "/dup-stopping"]);
+    expect(p.log.filter((x) => x.ev.k === "heard" && x.ev.id === s.id + "/dup-stopping")).toHaveLength(1);
+  });
+
   test.concurrent(via + ": a stop by its agent's tool wakes no one, a stop by the user wakes its agent once, and each ends what it runs", async () => {
     const k = await Troop.on(via);
     const r = repo();
