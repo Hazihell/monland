@@ -78,8 +78,9 @@ const READ = new Map<string, { at: number; told: Told[] }>();
 const LINGER = 60e3;
 
 // how often a holder tells the server at most that a call ran within its
-// account's plan (Limit.lift), later ones that minute told at its end: its
-// log grows by a line a minute at most
+// account's plan (Limit.lift), later ones that minute told at its end, or
+// at the run's end if sooner: its log grows by a line a minute at most, and
+// one at the run's end
 const TELL = 60e3;
 
 export namespace Hold {
@@ -326,12 +327,16 @@ export namespace Hold {
     };
     Limit.polled();
     const told = new Map<string, number>();
+    const due = new Map<string, Timer>();
+    const tell = (key: string) => {
+      clearTimeout(due.get(key));
+      due.delete(key);
+      told.set(key, Date.now());
+      h.emit({ k: "lifted", key });
+    };
     LIFTED.add((key) => {
-      const last = told.get(key) ?? -Infinity;
-      const at = Math.max(Date.now(), last + TELL);
-      if (last < Date.now()) {
-        told.set(key, at);
-        setTimeout(() => h.emit({ k: "lifted", key }), at - Date.now());
+      if (!due.has(key)) {
+        due.set(key, setTimeout(() => tell(key), Math.max(0, (told.get(key) ?? -Infinity) + TELL - Date.now())));
       }
     });
 
@@ -371,6 +376,9 @@ export namespace Hold {
     }
     h.box.shut = true;
     h.box.wake();
+    // the end is the last it tells: a main turn's server takes nothing after it
+    LIFTED.clear();
+    [...due.keys()].forEach(tell);
     h.emit({ k: "end", ...end });
     for (const at = Date.now(); h.out.kept.length > 0 && Date.now() - at < LINGER; ) {
       await Bun.sleep(200);
