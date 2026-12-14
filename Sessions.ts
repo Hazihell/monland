@@ -640,10 +640,9 @@ export namespace Sessions {
 
   // a message to a session: into its run if one is at work (steer), or
   // kept for its next run (queue), else it starts the next; request: the
-  // caller's id for it, so a retry sends it once; floor: why no new run
-  // can start here now, if so; about: a wake's, with no caller to tell,
-  // whoever started it is told of a run that can't start; none: a message
-  // from whoever started it, a new task
+  // caller's id for it, so a retry sends it once; about: a wake's, with no
+  // caller to tell, whoever started it is told of a run that can't start;
+  // none: a message from whoever started it, a new task
   function say(id: string, text: string, request: string, mode: Mode, floor: string | null, about: string | null = null): Sent | { why: string } {
     const s = Session.get(id);
     if (s === null || s.archived !== 0) {
@@ -654,8 +653,6 @@ export namespace Sessions {
     }
     const live = s.status === "running";
     const key = id + "/" + request;
-    // a retry of one whose run never started (its server stopped first)
-    // starts it
     const said = Session.says(id).find((say) => say.id === key);
     if (said !== undefined && (live || said.heard !== 0)) {
       return "again";

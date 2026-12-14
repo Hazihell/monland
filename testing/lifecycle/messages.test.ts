@@ -44,7 +44,6 @@ for (const via of VIAS) {
     if (holder === null) {
       throw new Error("no holder");
     }
-    // a paused holder takes its stop's signal only once let go on
     process.kill(holder, "SIGSTOP");
     expect((await k.api("POST", "/api/sessions/" + s.id + "/stop", {})).status).toBe(200);
     await s.status("stopped");
