@@ -3,10 +3,16 @@
 // A subagent's own branch and worktree of a repo: made from a base ref
 // when it starts, kept when it ends, removed when it's archived, but not
 // while it holds work found nowhere else (unless forced); or a worktree on
-// no branch, for work that keeps nothing.
+// no branch, for work that keeps nothing. The worktrees its own helpers
+// make go in a folder beside it (nest): each removed once it holds nothing
+// to keep (tidy), or with it.
 
 import * as fs from "node:fs";
+import * as path from "node:path";
 import { output, run } from "./Service.ts";
+
+// the branch a helper's worktree is made on, before its name
+const HELPER = "worktree-";
 
 export namespace Worktree {
 
@@ -21,6 +27,12 @@ export namespace Worktree {
     const r = git(repo, ["rev-parse", "--path-format=absolute", "--show-toplevel", "--git-common-dir"]);
     const [dir, shared] = r.out.split("\n");
     return r.ok ? { dir, git: shared } : { why: repo + " is no git repository: " + r.out };
+  }
+
+  // the folder beside a session's worktree dir that its helpers'
+  // worktrees go in
+  function nest(dir: string): string {
+    return dir + ".worktrees";
   }
 
   // whether git can't keep branches a and b in one repo: the same name,
@@ -77,6 +89,25 @@ export namespace Worktree {
     return r.ok ? null : "git worktree add failed: " + r.out;
   }
 
+  // a worktree for a helper of the session in dir, named name, in dir's
+  // nest on a new branch of its own from the HEAD of from (dir, or another
+  // helper's worktree); its folder, or why not
+  export function helper(dir: string, from: string, name: string): { dir: string } | { why: string } {
+    const at = path.join(nest(dir), name);
+    const why = make(from, "HEAD", HELPER + name, at);
+    return why === null ? { dir: at } : { why };
+  }
+
+  // the helpers of the session in dir removed that hold nothing found
+  // nowhere else (on a remote, or its HEAD)
+  export function tidy(dir: string): void {
+    const head = git(dir, ["rev-parse", "HEAD"]);
+    for (const h of head.ok ? helpers(dir, dir) : []) {
+      remove(dir, head.out, h.branch, h.dir, false);
+    }
+    unnest(dir, false);
+  }
+
   // a worktree at base on no branch, for work that keeps nothing (a
   // review); null: made, else why not
   export function detach(repo: string, base: string, dir: string): string | null {
@@ -103,24 +134,52 @@ export namespace Worktree {
     return [...count(c, "commit", "not pushed"), ...count(f, "file", "not committed")];
   }
 
-  // the worktree and its branch removed; null: done (or gone already),
-  // else why not
+  // the worktree and its branch removed, its helpers' with theirs; none
+  // while one on a branch holds work found nowhere else (a helper's work
+  // on the worktree's branch counts as saved), unless forced; null: done
+  // (or gone already), else why not
   export function remove(repo: string, base: string, branch: string, dir: string, force: boolean): string | null {
-    if (fs.existsSync(dir)) {
-      const lost = unsaved(dir, base);
-      if (lost.length > 0 && !force) {
-        return dir + " has " + lost.join(" and ") + (lost.some((l) => l.endsWith("not checkable")) ? ": check them, then force" : ": push it first, or force");
+    const all = [...helpers(repo, dir).map((h) => ({ ...h, base: branch === "" ? base : branch })), { dir, branch, base }];
+    for (const w of force ? [] : all.filter((x) => x.branch !== "" && fs.existsSync(x.dir))) {
+      const lost = unsaved(w.dir, w.base);
+      if (lost.length > 0) {
+        return w.dir + " has " + lost.join(" and ") + (lost.some((l) => l.endsWith("not checkable")) ? ": check them, then force" : ": push it first, or force");
       }
-      const r = git(repo, ["worktree", "remove", "--force", dir]);
+    }
+    for (const w of all.filter((x) => fs.existsSync(x.dir))) {
+      const r = git(repo, ["worktree", "remove", "--force", w.dir]);
       if (!r.ok) {
         return "git worktree remove failed: " + r.out;
       }
     }
+    unnest(dir, force);
     git(repo, ["worktree", "prune"]);
-    if (git(repo, ["rev-parse", "--verify", "--quiet", "refs/heads/" + branch]).ok && (force || ahead(repo, branch, base) === 0)) {
-      git(repo, ["branch", "-D", branch]);
+    for (const w of all.filter((x) => x.branch !== "")) {
+      if (git(repo, ["rev-parse", "--verify", "--quiet", "refs/heads/" + w.branch]).ok && (force || ahead(repo, w.branch, w.base) === 0)) {
+        git(repo, ["branch", "-D", w.branch]);
+      }
     }
     return null;
+  }
+
+  // dir's nest removed: with all it holds when forced, else once empty
+  function unnest(dir: string, force: boolean): void {
+    if (force || (fs.existsSync(nest(dir)) && fs.readdirSync(nest(dir)).length === 0)) {
+      fs.rmSync(nest(dir), { recursive: true, force: true });
+    }
+  }
+
+  // the worktrees of repo in dir's nest, each with the branch it was made
+  // on (helper), whichever it has checked out now
+  function helpers(repo: string, dir: string): Array<{ dir: string; branch: string }> {
+    if (!fs.existsSync(nest(dir))) {
+      return [];
+    }
+    const at = fs.realpathSync(nest(dir)) + path.sep;
+    return git(repo, ["worktree", "list", "--porcelain"]).out.split("\n").filter((l) => l.startsWith("worktree " + at)).map((l) => {
+      const helper = l.slice("worktree ".length);
+      return { dir: helper, branch: HELPER + path.basename(helper) };
+    });
   }
 
 }

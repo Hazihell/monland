@@ -475,7 +475,7 @@ export namespace Sessions {
     }
     if (!Holders.alive(holder(s))) {
       TIDYING.delete(id);
-      unmake(s, true);
+      unmake(s, false);
     } else if (wait && !TIDYING.has(id)) {
       TIDYING.add(id);
       setTimeout(() => {
@@ -750,8 +750,7 @@ export namespace Sessions {
     if (Holders.alive(holder(s))) {
       return STOPPING;
     }
-    // a folder of its own, or a worktree on no branch, holds nothing to keep
-    const why = unmake(s, force || place(s) !== "branch");
+    const why = unmake(s, force);
     if (why !== null) {
       return why;
     }
