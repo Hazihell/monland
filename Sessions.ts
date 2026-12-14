@@ -556,7 +556,7 @@ export namespace Sessions {
     if (s.status !== "running" && Room.refused(Room.now(s.agent)) !== null) {
       return false;
     }
-    const sent = say(s.id, w.text, w.id, "steer", "launch " + w.id);
+    const sent = say(s.id, w.text, w.id, "steer", null, "launch " + w.id);
     return typeof sent === "string" || sent.why !== STOPPING;
   }
 
@@ -643,7 +643,7 @@ export namespace Sessions {
   // caller's id for it, so a retry sends it once; about: a wake's, with no
   // caller to tell, whoever started it is told of a run that can't start;
   // none: a message from whoever started it, a new task
-  function say(id: string, text: string, request: string, mode: Mode, about: string | null = null): Sent | { why: string } {
+  function say(id: string, text: string, request: string, mode: Mode, floor: string | null, about: string | null = null): Sent | { why: string } {
     const s = Session.get(id);
     if (s === null || s.archived !== 0) {
       return { why: "No subagent " + id + "." };
@@ -652,16 +652,18 @@ export namespace Sessions {
       return { why: "Say something." };
     }
     const live = s.status === "running";
+    const key = id + "/" + request;
+    const said = Session.says(id).find((say) => say.id === key);
+    if (said !== undefined && (live || said.heard !== 0)) {
+      return "again";
+    }
+    if (floor !== null) {
+      return { why: floor };
+    }
     if (!live && Holders.alive(holder(s))) {
       return { why: STOPPING };
     }
-    const key = id + "/" + request;
-    // a retry of one whose run never started (its server stopped first)
-    // starts it
     const fresh = Session.say({ id: key, session: id, text, mode, at: Date.now() });
-    if (!fresh && (live || !Session.unheard(id).some((say) => say.id === key))) {
-      return "again";
-    }
     if (fresh && about === null) {
       Session.asked(id);
     }
@@ -898,10 +900,7 @@ export namespace Sessions {
         }
         // one done or stopped starts a new run
         const floor = s.status === "running" ? null : Room.refused(Room.now(agent, lead));
-        if (floor !== null) {
-          return no(floor);
-        }
-        const sent = say(s.id, arg("text"), arg("request"), mode);
+        const sent = say(s.id, arg("text"), arg("request"), mode, floor);
         return typeof sent !== "string" ? no(sent.why) : ok(SENT[sent] + " You get a message when it's done or needs you: don't wait for it.");
       }
       case "read": {
@@ -1036,7 +1035,7 @@ export namespace Sessions {
     const text = (k: string) => str(get(body, k)) ?? "";
     switch (act) {
       case "say": {
-        const sent = say(id, text("text"), text("request") || crypto.randomUUID(), text("mode") === "queue" ? "queue" : "steer");
+        const sent = say(id, text("text"), text("request") || crypto.randomUUID(), text("mode") === "queue" ? "queue" : "steer", null);
         return typeof sent === "string" ? out(null, { sent: SENT[sent] }) : out(sent.why);
       }
       case "todo": {
