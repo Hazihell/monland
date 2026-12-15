@@ -444,14 +444,14 @@ export function signed(dir: string): string {
 // a holder run on job by hand, its first message prompt (given: none, the
 // job's blocks are its context), no server linked to it but what
 // meanwhile does: what it told, each with when, once its run is over; dir:
-// the folder of a holder before it, whose run it goes on with; env: its
-// variables beyond the suite's and its home's (home); more: its start's
-// fields beyond these
+// the folder of a holder before it, whose run it goes on with, its stderr
+// in its file stderr; env: its variables beyond the suite's and its home's
+// (home); more: its start's fields beyond these
 export async function hold(home: string, job: Omit<Job, "dir">, prompt: string, meanwhile = (_dir: string) => Promise.resolve(), dir = fs.mkdtempSync(path.join(os.tmpdir(), "hold-")), env: Record<string, string> = {}, more: object = {}): Promise<ReturnType<typeof Hold.told>> {
   const ends = () => Hold.told(dir).filter((x) => x.ev.k === "end").length;
   const before = ends();
   fs.writeFileSync(path.join(dir, "start.json"), JSON.stringify({ job, prompt, tools: job.tools, sock: path.join(dir, "hold.sock"), ...more }));
-  const p = Bun.spawn(["bun", path.join(ROOT, "Cli.ts"), "hold", dir], { env: { ...process.env, TROOP_DIR: home, HOME: home, ...env }, stdio: ["ignore", "ignore", "ignore"] });
+  const p = Bun.spawn(["bun", path.join(ROOT, "Cli.ts"), "hold", dir], { env: { ...process.env, TROOP_DIR: home, HOME: home, ...env }, stdio: ["ignore", "ignore", Bun.file(path.join(dir, "stderr"))] });
   await meanwhile(dir);
   // with no server to take what it told, it would wait a minute to exit
   await until("its run over", () => ends() > before, 25000);
