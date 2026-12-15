@@ -117,6 +117,7 @@ export namespace Code {
       permissionMode             : "default",
       disallowedTools            : [...DISALLOWED, ...(job.write ? [] : EDITS)],
       settings                   : SETTINGS,
+      settingsDelivery           : "initialize",
       mcpServers                 : { [MCP]: montroop(io, job.tools) },
       resume                     : id === "" ? undefined : id,
       canUseTool                 : (_, input) => Promise.resolve({ behavior: "allow", updatedInput: input }),
