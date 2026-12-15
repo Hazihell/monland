@@ -36,6 +36,9 @@ export const CODE_ENV = {
   CLAUDE_CODE_DISABLE_TERMINAL_TITLE : "1",
 };
 
+// the oldest Claude Code that takes its settings over stdin (settingsDelivery)
+export const CODE_MIN = "2.1.327";
+
 // the switches in the owner's Claude Code settings that turn its traffic
 // beyond the model calls off, which hold for a mon's as for their own
 const QUIET = ["CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC", "DISABLE_TELEMETRY", "DO_NOT_TRACK", "DISABLE_ERROR_REPORTING"];
@@ -255,6 +258,7 @@ export namespace ClaudeSub {
       plugins                : [],
       skills                 : [],
       persistSession         : false,
+      settingsDelivery       : "initialize",
       includePartialMessages : true,
       settings               : {
         disableBundledSkills      : true,

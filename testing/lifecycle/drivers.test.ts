@@ -242,6 +242,28 @@ test.concurrent("claude-code, native: Claude Code's own todo and task tools don'
   expect(told.filter((e) => e.k === "result").map((e) => e.k === "result" && e.error)).toEqual([true, true]);
 });
 
+test.concurrent("claude-code, native: Claude Code starts with no warning on the holder's output", async () => {
+  const t = tag();
+  const home = signed(fs.mkdtempSync(path.join(os.tmpdir(), "home-")));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "hold-"));
+
+  await hold(home, DRIVERS["claude-code, native"](home), t + ": work", undefined, dir);
+  expect(fs.readFileSync(path.join(dir, "stderr"), "utf8")).not.toContain("Warning");
+});
+
+test.concurrent("claude-code, native: a folder's AGENTS.md is read under a CLAUDE.md further up", async () => {
+  const t = tag();
+  const home = signed(fs.mkdtempSync(path.join(os.tmpdir(), "home-")));
+  const up = fs.mkdtempSync(path.join(os.tmpdir(), "up-"));
+  const cwd = path.join(up, "inner");
+  fs.mkdirSync(cwd);
+  fs.writeFileSync(path.join(up, "CLAUDE.md"), "Upper rule " + t + ".\n");
+  fs.writeFileSync(path.join(cwd, "AGENTS.md"), "Folder's rule " + t + ".\n");
+
+  await hold(home, { ...DRIVERS["claude-code, native"](home), cwd }, t + ": work");
+  expect(JSON.stringify(await fake.body(t + ": work"))).toContain("Folder's rule " + t);
+});
+
 test.concurrent.each([
   ["on PATH", "", "Claude Code isn't here: install it (curl -fsSL https://claude.ai/install.sh | bash), or set claude in config.json to its path."],
   ["where config.json points", "/nowhere/claude", "Claude Code isn't at /nowhere/claude, where claude in config.json points: install it there, or point claude at it."],

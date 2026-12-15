@@ -5,7 +5,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { parseArgs } from "node:util";
 import * as config from "./Config.ts";
-import { ClaudeSub } from "./ClaudeSub.ts";
+import { ClaudeSub, CODE_MIN } from "./ClaudeSub.ts";
 import { err_why } from "./Err.ts";
 import { gate_turns, smoke } from "./Probe.ts";
 import { get, text_of } from "./Json.ts";
@@ -171,15 +171,16 @@ async function sdk_lines(src: string, base: string, target: string | undefined, 
   const meta = await json(REGISTRY);
   const latest = text_of(get(get(meta, "dist-tags"), "latest"));
   const to = target ?? latest;
+  const here = installed();
+  const runs = /^\d+\.\d+\.\d+/.exec(here)?.[0];
+  const old = runs !== undefined && compare(runs, CODE_MIN) < 0 ? ["the Claude Code here is " + runs + ", older than the " + CODE_MIN + " Montroop needs"] : [];
   if (compare(to, pinned) <= 0) {
-    return { lines: ["  pinned " + pinned + " is the latest"], available: false, reasons: [] };
+    return { lines: ["  pinned " + pinned + " is the latest"], available: false, reasons: old };
   }
   const [from, next] = [await surface(pinned), await surface(to)];
   const behind = Object.keys(get(meta, "versions") ?? {}).filter((v) => compare(v, pinned) > 0 && compare(v, to) <= 0).length;
-  const here = installed();
   const out = ["  pinned " + pinned + " (made for Claude Code " + from.code + "), " + to + " is " + behind + " releases on (made for Claude Code " + next.code + "); claude-sub runs the Claude Code on this computer: " + here];
   // the Claude Code changes up to the newer of the one the SDK is made for and the one that runs
-  const runs = /^\d+\.\d+\.\d+/.exec(here)?.[0];
   const code_to = runs !== undefined && compare(runs, next.code) > 0 ? runs : next.code;
   const added = next.tools.filter((t) => !from.tools.includes(t));
   const gone = from.tools.filter((t) => !next.tools.includes(t));
@@ -207,6 +208,7 @@ async function sdk_lines(src: string, base: string, target: string | undefined, 
     ...(from.boundary === next.boundary ? [] : ["the SDK's system prompt boundary changed"]),
     ...(gone.length > 0 ? ["the SDK dropped built-in tools: " + gone.join(", ")] : []),
     ...(sharp.length > 0 ? [sharp.length + " SDK changelog entries on the env vars we set or the system prompt"] : []),
+    ...old,
   ];
   return { lines: out, available: true, reasons };
 }
