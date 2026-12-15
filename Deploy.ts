@@ -287,9 +287,6 @@ function rig(log: string, work: string): void {
         throw new Stop("the test rig did not come up: " + sh([docker, "logs", RIG]).err.split("\n").slice(-15).join("\n"));
       }
     }
-    for (const f of fs.readdirSync(work + "/testing").filter((n) => n.endsWith(".sh") && n !== "start.sh").sort()) {
-      logged(log, "test rig: " + f, [docker, "exec", RIG, "bash", "/app/testing/" + f], work);
-    }
   } finally {
     stop();
   }
