@@ -30,6 +30,15 @@ const SETTING: Record<string, [string, string]> = {
   compactor         : ["Compactor model", "Writes the memory's summaries."],
   thinking          : ["Show thinking", "The model's thinking, in the chat."],
   compactor_context : ["Compactor context", "KB of chat each summary sees (1–128)."],
+  archive_days      : ["Archive finished submons", "Days a finished submon whose work is pushed stays before it's archived (0: never)."],
+  worktree_days     : ["Remove old worktrees", "Days a clean, pushed worktree in a mon's scratch folder stays before the weekly sweep removes it (0: never)."],
+};
+
+// the numbers a setting takes
+const RANGE: Record<string, { min: number; max?: number }> = {
+  compactor_context : { min: 1, max: 128 },
+  archive_days      : { min: 0 },
+  worktree_days     : { min: 0 },
 };
 
 const KEYS: Record<string, [string, string]> = {
@@ -42,9 +51,10 @@ const VENDOR_KEY: Record<string, string> = { "claude-api": "anthropic", "openai-
 const GROUPS: Array<[string, string[]]> = [
   ["Chat", ["thinking"]],
   ["Models", ["vendors", "pick", "compactor", "compactor_context"]],
+  ["Cleanup", ["archive_days", "worktree_days"]],
 ];
 
-const SAVED = ["thinking", "vendors", "models", "pick", "compactor", "compactor_context"];
+const SAVED = ["thinking", "vendors", "models", "pick", "compactor", "compactor_context", "archive_days", "worktree_days"];
 
 function list(text: string): string[] {
   return text.split(",").map((x) => x.trim()).filter((x) => x !== "");
@@ -281,7 +291,7 @@ function Plain({ at }: { at: string }): ReactNode {
   return (
     <label className="set">
       <span>{name}<small>{about}</small></span>
-      <input className="field" type="number" inputMode="numeric" min={1} max={128} step={1} value={value_of(s, at)} placeholder={r?.def} onChange={(ev) => change({ set: { ...s.set, [at]: ev.target.value } }, at)} onBlur={soon} />
+      <input className="field" type="number" inputMode="numeric" {...RANGE[at]} step={1} value={value_of(s, at)} placeholder={r?.def} onChange={(ev) => change({ set: { ...s.set, [at]: ev.target.value } }, at)} onBlur={soon} />
       {r?.from === "file" ? <Reset keys={[at]} /> : null}
       <Err at={at} />
     </label>

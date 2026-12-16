@@ -310,13 +310,6 @@ export function WorkPage({ agent, id }: { agent: string; id: string }): ReactNod
     show(agent, false);
     return () => show(null);
   }, [agent]);
-  // looked at: it is no longer new for the owner
-  const unseen = row?.unseen === true;
-  useEffect(() => {
-    if (unseen) {
-      void View.post("/api/sessions/" + id + "/seen", {});
-    }
-  }, [unseen, id]);
   // follows the log while at its bottom; an earlier page keeps the place
   useLayoutEffect(() => {
     const el = scroll.current;

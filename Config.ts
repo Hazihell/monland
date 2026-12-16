@@ -20,6 +20,8 @@ type Made = {
   pick      : Pick;
   compactor : Pick;
   context   : number;
+  archive   : number;
+  worktree  : number;
   after     : string;
   thinking  : boolean;
   off       : string[];
@@ -60,6 +62,8 @@ export const SETTINGS: Setting[] = [
   { key: "compactor", def: "claude-api:sonnet-5.5:medium:slow", server_only: null },
   { key: "compactor_context", def: "4",                         server_only: null },
   { key: "thinking",  def: "off",                               server_only: null },
+  { key: "archive_days",  def: "3",                             server_only: null },
+  { key: "worktree_days", def: "14",                            server_only: null },
   { key: "after",     def: "",                                  server_only: "runs a command" },
 ];
 
@@ -134,6 +138,8 @@ export let   PICK       = MADE.pick;
 
 export let   COMPACTOR  = MADE.compactor;
 export let   COMPACTOR_CONTEXT = MADE.context;
+export let   ARCHIVE_DAYS  = MADE.archive;
+export let   WORKTREE_DAYS = MADE.worktree;
 // the MCP servers switched off in Settings, for every agent (config.json's mcp_off)
 export let   MCP_OFF    = MADE.off;
 // temporary, while main turns move into holders one mon at a time: the
@@ -375,6 +381,8 @@ export function config_make(file: Record<string, unknown>): Made {
     pick      : config_run("pick", config_value(file, "pick"), offer),
     compactor : config_run("compactor", config_value(file, "compactor"), offer),
     context   : config_context(config_value(file, "compactor_context")),
+    archive   : config_days(file, "archive_days"),
+    worktree  : config_days(file, "worktree_days"),
     after     : config_value(file, "after"),
     thinking  : config_value(file, "thinking") === "on",
     off       : items(file.mcp_off).filter((name): name is string => typeof name === "string"),
@@ -415,6 +423,14 @@ function config_context(text: string): number {
     throw new Error("config: compactor_context is no whole number of KB from 1 to 128: " + text);
   }
   return kb * 1000;
+}
+
+function config_days(file: Record<string, unknown>, key: string): number {
+  const text = config_value(file, key).trim();
+  if (!/^\d+$/.test(text)) {
+    throw new Error("config: " + key + " is no whole number of days (0: never): " + text);
+  }
+  return Number(text);
 }
 
 function config_run(key: string, text: string, offer: Offer): Pick {
@@ -566,6 +582,8 @@ export function config_reload(): void {
   PICK = made.pick;
   COMPACTOR = made.compactor;
   COMPACTOR_CONTEXT = made.context;
+  ARCHIVE_DAYS = made.archive;
+  WORKTREE_DAYS = made.worktree;
   AFTER = made.after;
   THINKING = made.thinking;
   MCP_OFF = made.off;

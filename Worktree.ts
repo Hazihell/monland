@@ -5,7 +5,9 @@
 // while it holds work found nowhere else (unless forced); or a worktree on
 // no branch, for work that keeps nothing. The worktrees its own helpers
 // make go in a folder beside it (nest): each removed once it holds nothing
-// to keep (tidy), or with it.
+// to keep (tidy), or with it. One an agent made in its scratch folder is
+// removed once it holds nothing to keep and nothing touched it for long
+// (retire).
 
 import * as fs from "node:fs";
 import * as path from "node:path";
@@ -118,17 +120,17 @@ export namespace Worktree {
     return r.ok ? null : "git worktree add failed: " + r.out;
   }
 
-  // the commits of ref that are neither on a remote branch nor on base;
-  // null: git couldn't count them (base gone, say)
+  // the commits of ref that are neither on a remote branch nor on base
+  // ("": none); null: git couldn't count them (base gone, say)
   function ahead(dir: string, ref: string, base: string): number | null {
-    const r = git(dir, ["rev-list", "--count", ref, "--not", "--remotes", base]);
+    const r = git(dir, ["rev-list", "--count", ref, "--not", "--remotes", ...(base === "" ? [] : [base])]);
     return r.ok ? Number(r.out) || 0 : null;
   }
 
   // what removing it would lose: its commits found nowhere else, and
   // changes not committed (what git couldn't check counts as lost)
   function unsaved(dir: string, base: string): string[] {
-    const changes = git(dir, ["status", "--porcelain"]);
+    const changes = git(dir, ["--no-optional-locks", "status", "--porcelain"]);
     const [c, f] = [ahead(dir, "HEAD", base), !changes.ok ? null : changes.out === "" ? 0 : changes.out.split("\n").length];
     const count = (n: number | null, what: string, not: string) => (n === null ? [what + "s not checkable"] : n > 0 ? [n + " " + what + (n === 1 ? "" : "s") + " " + not] : []);
     return [...count(c, "commit", "not pushed"), ...count(f, "file", "not committed")];
@@ -153,13 +155,38 @@ export namespace Worktree {
       }
     }
     unnest(dir, force);
-    git(repo, ["worktree", "prune"]);
+    Worktree.prune(repo);
     for (const w of all.filter((x) => x.branch !== "")) {
       if (git(repo, ["rev-parse", "--verify", "--quiet", "refs/heads/" + w.branch]).ok && (force || ahead(repo, w.branch, w.base) === 0)) {
         git(repo, ["branch", "-D", w.branch]);
       }
     }
     return null;
+  }
+
+  // the worktrees whose folders are gone forgotten by repo
+  export function prune(repo: string): void {
+    git(repo, ["worktree", "prune"]);
+  }
+
+  // the worktree in dir removed, its branch kept, once it holds nothing
+  // found nowhere else (on a remote) and nothing touched it since before
+  export function retire(dir: string, before: number): void {
+    const at = git(dir, ["rev-parse", "--path-format=absolute", "--show-toplevel", "--git-dir", "--git-common-dir"]);
+    const [top, own, shared] = at.out.split("\n");
+    if (!at.ok || top !== fs.realpathSync(dir) || own === shared) {
+      return;
+    }
+    const touched = Math.max(...[dir, ...["HEAD", "index", "logs/HEAD"].map((f) => path.join(own, f))].map((f) => (fs.existsSync(f) ? fs.statSync(f).mtimeMs : 0)));
+    if (touched < before && unsaved(dir, "").length === 0 && git(shared, ["worktree", "remove", "--force", dir]).ok) {
+      Worktree.prune(shared);
+    }
+  }
+
+  // whether the repo in dir has worktrees elsewhere that still exist
+  export function linked(dir: string): boolean {
+    const listed = git(dir, ["worktree", "list", "--porcelain"]).out.split("\n").filter((l) => l.startsWith("worktree ")).slice(1);
+    return listed.some((l) => fs.existsSync(l.slice("worktree ".length)));
   }
 
   // dir's nest removed: with all it holds when forced, else once empty
