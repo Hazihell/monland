@@ -612,3 +612,20 @@ test.concurrent("the owner types / and picks one of the devices' skills from the
   expect(await box.inputValue()).toBe("/");
   await k.kill();
 });
+
+test.concurrent("the owner pastes a long link with no spaces and sees it wrap in the box, with Send on screen, and in the message sent", async () => {
+  const k = await Troop.up();
+  const link = "https://example.com/" + "a1b2c3d4e5".repeat(30);
+  const page = await phone(k, true);
+  await page.goto(k.url + "/a/" + k.agent);
+  const right = (el: Element) => el.getBoundingClientRect().right;
+
+  const box = page.getByRole("textbox", { name: "Message Montroop" });
+  await box.fill(link);
+  expect(await box.evaluate(right)).toBeLessThanOrEqual(412);
+  await page.getByRole("button", { name: "Send" }).click();
+  const sent = page.locator(".talk").getByRole("link", { name: link });
+  await sent.waitFor();
+  expect(await sent.evaluate(right)).toBeLessThanOrEqual(412);
+  await k.kill();
+});
