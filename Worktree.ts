@@ -85,7 +85,7 @@ export namespace Worktree {
     if (fs.existsSync(dir)) {
       return dir + " exists already";
     }
-    const r = git(repo, ["worktree", "add", "-b", branch, dir, base]);
+    const r = git(repo, ["worktree", "add", "--no-track", "-b", branch, dir, base]);
     return r.ok ? null : "git worktree add failed: " + r.out;
   }
 

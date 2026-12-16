@@ -470,7 +470,7 @@ async function apply(args: string[]): Promise<number> {
       git(src, "branch", "-d", earlier);
     }
     fs.writeFileSync(PENDING, JSON.stringify(asked));
-    const made = git(src, "worktree", "add", "-b", "update/" + stamp(), WORK, base);
+    const made = git(src, "worktree", "add", "--no-track", "-b", "update/" + stamp(), WORK, base);
     if (!made.ok) {
       throw new Stop("git worktree add: " + made.err);
     }
