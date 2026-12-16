@@ -1,6 +1,7 @@
 import { DIR } from "../home.ts";
 import { expect, test } from "bun:test";
 import * as fs from "node:fs";
+import * as os from "node:os";
 import * as path from "node:path";
 import { Cleanup } from "../../Cleanup.ts";
 import * as config from "../../Config.ts";
@@ -62,7 +63,7 @@ test("a finished submon idle for the days set, its work pushed, is archived: its
   expect([Session.get(s.id)?.archived, fs.existsSync(s.worktree), git(r, "branch", "--list", s.branch)]).toEqual([1, false, ""]);
 });
 
-test("an idle submon with commits on no remote keeps its worktree, and its mon gets one waiting item naming it and why, however many sweeps; once pushed, a later sweep archives it", () => {
+test("an idle submon with commits on no remote keeps its worktree, and its mon gets one waiting item asking whether to archive it, however many sweeps; once pushed, a later sweep archives it", () => {
   const r = repo();
   const s = submon("agent-b", r);
   git(s.worktree, "commit", "-q", "--allow-empty", "-m", "work");
@@ -70,7 +71,7 @@ test("an idle submon with commits on no remote keeps its worktree, and its mon g
   tick();
   tick();
   expect(fs.existsSync(s.worktree)).toBe(true);
-  expect(Todo.items("agent-b").map((i) => [i.state, i.topic, i.text, i.note])).toEqual([["waiting", "Cleanup", "1 finished submon not archived: archiving would delete work kept nowhere else", s.name + ": " + s.worktree + " has 1 commit not pushed: push it first, or force"]]);
+  expect(Todo.items("agent-b").map((i) => [i.state, i.topic, i.text, i.note, i.options])).toEqual([["waiting", "Cleanup", "Archive submon " + s.name + "? It holds 1 commit kept nowhere else.", "1 commit not pushed", ["Archive", "Keep"]]]);
 
   git(s.worktree, "push", "-q", "origin", s.branch);
   tick();
@@ -85,7 +86,56 @@ test("an idle submon in a plain folder isn't archived nor its folder deleted, an
   tick();
   tick();
   expect([Session.get(s.id)?.archived, fs.readFileSync(path.join(s.worktree, "notes.txt"), "utf8")]).toEqual([0, "notes\n"]);
-  expect(Todo.items("agent-c").map((i) => [i.state, i.topic, i.text, i.note])).toEqual([["waiting", "Cleanup", "1 finished submon not archived: archiving would delete work kept nowhere else", s.name + ": its folder isn't a git worktree, so archiving would delete it"]]);
+  expect(Todo.items("agent-c").map((i) => [i.state, i.topic, i.text, i.note])).toEqual([["waiting", "Cleanup", "Archive submon " + s.name + "? Its folder isn't in git, so archiving deletes its 1 file (6 B).", "notes.txt: 6 B"]]);
+});
+
+test("an idle submon in an empty plain folder isn't archived, and its item says the folder would go though it holds no file", () => {
+  const s = submon("agent-j", null);
+
+  tick();
+  expect([Session.get(s.id)?.archived, fs.existsSync(s.worktree)]).toEqual([0, true]);
+  expect(Todo.items("agent-j").map((i) => [i.text, i.options])).toEqual([["Archive submon " + s.name + "? Its folder isn't in git, so archiving deletes it, though it holds no file.", ["Archive", "Keep"]]]);
+});
+
+test("each refused submon of a mon gets a waiting item of its own, saying in plain words what archiving would delete and how big, the biggest first, its install folders left out, and no absolute path", () => {
+  const r = repo();
+  fs.writeFileSync(path.join(r, ".gitignore"), "uploads/\nnode_modules/\n");
+  fs.writeFileSync(path.join(r, "package.json"), "{}\n");
+  git(r, "add", ".");
+  git(r, "commit", "-qm", "ignore");
+  const photos = submon("agent-h", r);
+  const drafts = submon("agent-h", repo());
+  git(photos.worktree, "commit", "-q", "--allow-empty", "-m", "one");
+  git(photos.worktree, "commit", "-q", "--allow-empty", "-m", "two");
+  const put = (dir: string, file: string, bytes: number) => {
+    fs.mkdirSync(path.dirname(path.join(dir, file)), { recursive: true });
+    fs.writeFileSync(path.join(dir, file), "x".repeat(bytes));
+  };
+  put(photos.worktree, "uploads/a.jpg", 3072);
+  put(photos.worktree, "uploads/b.jpg", 1024);
+  put(photos.worktree, "notes.txt", 1024);
+  put(photos.worktree, "node_modules/left-pad/index.js", 100000);
+  ["a", "b", "c", "d", "e", "f"].forEach((f, k) => put(drafts.worktree, f + ".txt", 6000 - 1000 * k));
+
+  tick();
+  const items = Todo.items("agent-h");
+  expect(items.map((i) => [i.state, i.topic, i.text, i.note, i.options]).toSorted()).toEqual([
+    ["waiting", "Cleanup", "Archive submon " + photos.name + "? It holds 2 commits and 3 files (5.0 KB) kept nowhere else.", "2 commits not pushed\nuploads/: 2 files, 4.0 KB\nnotes.txt: 1.0 KB", ["Archive", "Keep"]],
+    ["waiting", "Cleanup", "Archive submon " + drafts.name + "? It holds 6 files (20.5 KB) kept nowhere else.", "a.txt: 5.9 KB\nb.txt: 4.9 KB\nc.txt: 3.9 KB\nd.txt: 2.9 KB\nand 2 more", ["Archive", "Keep"]],
+  ].toSorted());
+  expect(JSON.stringify(items)).not.toContain(os.tmpdir());
+});
+
+test("a refused submon's item answered Keep, ticked done, is never posted again", () => {
+  const s = submon("agent-i", repo());
+  fs.writeFileSync(path.join(s.worktree, "draft.txt"), "draft\n");
+
+  tick();
+  const [item] = Todo.items("agent-i");
+  Todo.change("agent-i", { action: "update", items: [{ id: item.id, state: "done" }] });
+  tick();
+  tick();
+  expect(Todo.items("agent-i").map((i) => [i.state, i.text])).toEqual([["done", "Archive submon " + s.name + "? It holds 1 file (6 B) kept nowhere else."]]);
 });
 
 test("the sweep has a submon's repo forget a worktree whose folder was removed by hand", () => {
