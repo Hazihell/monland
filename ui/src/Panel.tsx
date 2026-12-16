@@ -72,7 +72,7 @@ export function Todos({ agent }: { agent: string }): ReactNode {
 
 function HeldTodos({ agent }: { agent: string }): ReactNode {
   const [items, send] = useTodo(useMontroop((s) => s.todo), "/api/agents/" + agent + "/todo");
-  return <TodoList items={items} send={send} />;
+  return <TodoList items={items} send={send} agent={agent} />;
 }
 
 // how full the agent's context is

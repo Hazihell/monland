@@ -1,7 +1,6 @@
 import { create } from "zustand";
 import { parse } from "../../Json.ts";
 import * as Md from "../../Md.ts";
-import type * as View from "../../View.ts";
 
 type Ref = { id: number; label: string };
 
@@ -31,10 +30,19 @@ function label_of(text: string): string {
   return plain.length > LABEL ? plain.slice(0, LABEL - 1).trimEnd() + "…" : plain;
 }
 
-export function ref_add(agent: string, w: View.Waiting): void {
+export const useAnswer = create<Record<string, string | undefined>>(() => ({}));
+
+export function answer_taken(agent: string): void {
+  useAnswer.setState({ [agent]: undefined });
+}
+
+export function ref_add(agent: string, w: { id: number; text: string }, answer?: string): void {
   const now = useRefs.getState()[agent] ?? [];
   if (!now.some((r) => r.id === w.id)) {
     put(agent, [...now, { id: w.id, label: label_of(w.text) }]);
+  }
+  if (answer !== undefined) {
+    useAnswer.setState({ [agent]: answer });
   }
 }
 

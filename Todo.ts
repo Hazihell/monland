@@ -9,7 +9,9 @@ type State = (typeof STATES)[number];
 
 // note: what a waiting item's text has no room for, only show gives back;
 // since: when it turned waiting, while it is
-export type Item = { id: number; text: string; state: State; topic: string | null; note?: string; since?: number };
+export type Item = { id: number; text: string; state: State; topic: string | null; note?: string; since?: number; options?: string[] };
+
+type Fields = Partial<Omit<Item, "id" | "since">>;
 
 const MOST = 100;
 
@@ -18,6 +20,10 @@ const LONGEST = 500;
 const TOPIC = 40;
 
 const NOTE = 2000;
+
+const OPTIONS = 4;
+
+const OPTION = 80;
 
 const HEAD = "Your todo list's open, doing and waiting items, as id|state|text, done ones left out (the todo tool changes it):";
 
@@ -49,11 +55,12 @@ function one_line(x: unknown): string {
   return text_of(x).replace(/\s+/g, " ").trim();
 }
 
-function fields(x: Record<string, unknown>, sub: boolean): Partial<Omit<Item, "id" | "since">> | string {
+function fields(x: Record<string, unknown>, sub: boolean): Fields | string {
   const text = x.text === undefined ? undefined : one_line(x.text);
   const note = x.note === undefined ? undefined : text_of(x.note).trim();
   const topic = x.topic === undefined || x.topic === null ? undefined : one_line(x.topic);
   const state = x.state === undefined ? undefined : STATES.find((s) => s === x.state);
+  const options = x.options === undefined ? undefined : list(x.options).map((o) => (typeof o === "string" ? one_line(o) : ""));
   if (text === "") {
     return "An item needs its text.";
   }
@@ -72,12 +79,19 @@ function fields(x: Record<string, unknown>, sub: boolean): Partial<Omit<Item, "i
   if (note !== undefined && note.length > NOTE) {
     return "A note has at most " + NOTE + " characters.";
   }
-  return { ...(text === undefined ? {} : { text }), ...(state === undefined ? {} : { state }), ...(topic === undefined ? {} : { topic: topic === "" ? null : topic }), ...(note === undefined ? {} : { note }) };
+  if (options !== undefined && (!Array.isArray(x.options) || options.length > OPTIONS || options.some((o) => o === "" || o.length > OPTION))) {
+    return "options are at most " + OPTIONS + " answers, each one line of at most " + OPTION + " characters.";
+  }
+  return { ...(text === undefined ? {} : { text }), ...(state === undefined ? {} : { state }), ...(topic === undefined ? {} : { topic: topic === "" ? null : topic }), ...(note === undefined ? {} : { note }), ...(options === undefined ? {} : { options }) };
 }
 
-function kept(item: Item): Item {
-  const { note, since, ...rest } = item;
-  return { ...rest, ...(note === undefined || note === "" ? {} : { note }), ...(item.state === "waiting" ? { since: since ?? Date.now() } : {}) };
+function kept(item: Item, given: Fields): Item | string {
+  const { note, since, options, ...rest } = item;
+  const waiting = item.state === "waiting";
+  if (!waiting && given.options !== undefined && given.options.length > 0) {
+    return "Options are for a waiting item.";
+  }
+  return { ...rest, ...(note === undefined || note === "" ? {} : { note }), ...(waiting ? { since: since ?? Date.now() } : {}), ...(waiting && options !== undefined && options.length > 0 ? { options } : {}) };
 }
 
 function ids(x: unknown): number[] {
@@ -122,7 +136,11 @@ export namespace Todo {
             if (f.text === undefined) {
               return "An item needs its text.";
             }
-            made.push(kept({ ...f, id: next + made.length, text: f.text, state: f.state ?? "open", topic: f.topic ?? null }));
+            const item = kept({ ...f, id: next + made.length, text: f.text, state: f.state ?? "open", topic: f.topic ?? null }, f);
+            if (typeof item === "string") {
+              return item;
+            }
+            made.push(item);
           }
           return [...all, ...made];
         }
@@ -136,10 +154,15 @@ export namespace Todo {
             if (typeof f === "string") {
               return f;
             }
-            if (!out.some((i) => i.id === Number(x.id))) {
+            const was = out.find((i) => i.id === Number(x.id));
+            if (was === undefined) {
               return "No item " + text_of(x.id, "without an id") + ".";
             }
-            out = out.map((i) => (i.id === Number(x.id) ? kept({ ...i, ...f }) : i));
+            const item = kept({ ...was, ...f }, f);
+            if (typeof item === "string") {
+              return item;
+            }
+            out = out.map((i) => (i === was ? item : i));
           }
           return out;
         }

@@ -37,7 +37,7 @@ export type Live = { kind: Kind; text: string; of?: string };
 // todo items waiting on the user
 export type Mate = { id: string; name: string; about: string; picture: string; unread: number; last: string; busy: boolean; archived: number; works?: SessionRow[]; edited?: number; waits: Waiting[] };
 
-export type Waiting = { id: number; text: string; since: number; noted: boolean };
+export type Waiting = { id: number; text: string; since: number; noted: boolean; options?: string[] };
 
 // what a subagent waits on: a usage limit's reset
 export type Waits = "limit" | null;

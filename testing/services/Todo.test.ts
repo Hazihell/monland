@@ -106,3 +106,31 @@ test("a subagent's list takes no waiting items, and says why", () => {
   expect(Todo.tool("s8", { action: "update", items: [{ id: 1, state: "waiting" }] }, true)).toEqual(refused);
   expect(Todo.items("s8")).toEqual([{ id: 1, text: "Its own", state: "open", topic: null }]);
 });
+
+test("a waiting item takes up to 4 answers of one line, at most 80 characters each, [] clears them, and they go once it stops waiting", () => {
+  expect(Todo.tool("o1", { action: "add", items: [{ text: "Which database?", state: "waiting", options: ["  Postgres\n", "SQLite", "y".repeat(80)] }, { text: "Ship it" }] }).fail).toBe(false);
+  expect(Todo.items("o1")[0].options).toEqual(["Postgres", "SQLite", "y".repeat(80)]);
+  Todo.tool("o1", { action: "update", items: [{ id: 1, options: [] }] });
+  expect(Todo.items("o1")[0].options).toBeUndefined();
+  Todo.tool("o1", { action: "update", items: [{ id: 1, options: ["Postgres"] }] });
+  Todo.tool("o1", { action: "update", items: [{ id: 1, state: "open" }] });
+  expect(Todo.items("o1")[0]).toEqual({ id: 1, text: "Which database?", state: "open", topic: null });
+  Todo.tool("o1", { action: "update", items: [{ id: 1, state: "waiting" }] });
+  expect(Todo.items("o1")[0].options).toBeUndefined();
+});
+
+test("answers that break the limits, or for an item that won't be waiting, are refused and change nothing", () => {
+  Todo.tool("o2", { action: "add", items: [{ text: "Which database?", state: "waiting", options: ["Postgres"] }, { text: "Ship it" }] });
+  const before = Todo.items("o2");
+  const limits = { text: "options are at most 4 answers, each one line of at most 80 characters.", fail: true };
+  expect(Todo.tool("o2", { action: "update", items: [{ id: 1, options: ["a", "b", "c", "d", "e"] }] })).toEqual(limits);
+  expect(Todo.tool("o2", { action: "update", items: [{ id: 1, options: ["y".repeat(81)] }] })).toEqual(limits);
+  expect(Todo.tool("o2", { action: "update", items: [{ id: 1, options: ["Postgres", " \n "] }] })).toEqual(limits);
+  expect(Todo.tool("o2", { action: "update", items: [{ id: 1, options: "Postgres" }] })).toEqual(limits);
+  expect(Todo.tool("o2", { action: "update", items: [{ id: 1, options: [3] }] })).toEqual(limits);
+  const waiting = { text: "Options are for a waiting item.", fail: true };
+  expect(Todo.tool("o2", { action: "update", items: [{ id: 2, options: ["Now"] }] })).toEqual(waiting);
+  expect(Todo.tool("o2", { action: "update", items: [{ id: 1, state: "done", options: ["Postgres"] }] })).toEqual(waiting);
+  expect(Todo.tool("o2", { action: "add", items: [{ text: "Pick one", options: ["A", "B"] }] })).toEqual(waiting);
+  expect(Todo.items("o2")).toEqual(before);
+});

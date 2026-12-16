@@ -25,8 +25,25 @@ function Age({ since }: { since: number }): ReactNode {
   return <small>{m < 1 ? "just now" : (m < 60 ? m + "m" : m < 1440 ? Math.floor(m / 60) + "h" : Math.floor(m / 1440) + "d") + " ago"}</small>;
 }
 
-function Card({ h, handled, tick }: { h: Held; handled: boolean; tick: () => void }): ReactNode {
+function useAdd(agent: string): (w: { id: number; text: string }, answer?: string) => void {
   const navigate = useNavigate();
+  return (w, answer) => {
+    ref_add(agent, w, answer);
+    void navigate({ to: "/a/$agent", params: { agent } });
+  };
+}
+
+export function Answers({ agent, w, off = false }: { agent: string; w: { id: number; text: string; options?: string[] }; off?: boolean }): ReactNode {
+  const add = useAdd(agent);
+  return w.options === undefined ? null : (
+    <div className="answers" role="group" aria-label="Answers">
+      {w.options.map((o, k) => <button key={k} type="button" className="pillbtn" disabled={off} onClick={() => add(w, o)}>{o}</button>)}
+    </div>
+  );
+}
+
+function Card({ h, handled, tick }: { h: Held; handled: boolean; tick: () => void }): ReactNode {
+  const add = useAdd(h.agent);
   const id = useId();
   const [open, setOpen] = useState(false);
   const [text, setText] = useState<string | null | undefined>(undefined);
@@ -36,10 +53,6 @@ function Card({ h, handled, tick }: { h: Held; handled: boolean; tick: () => voi
       setText(undefined);
       void View.post(todo_url(h.agent), { action: "show" }).then((out) => setText(out.ok === true ? (out.todo as Item[]).find((i) => i.id === h.w.id)?.note ?? "" : null));
     }
-  };
-  const add = () => {
-    ref_add(h.agent, h.w);
-    void navigate({ to: "/a/$agent", params: { agent: h.agent } });
   };
   return (
     <article className={"waited" + (handled ? " handled" : "")} aria-labelledby={id}>
@@ -55,8 +68,9 @@ function Card({ h, handled, tick }: { h: Held; handled: boolean; tick: () => voi
           {text === undefined ? <p className="text-mid">…</p> : text === null ? <p className="text-mid">Could not read the note.</p> : <Blocks x={Md.md_parse(text)} />}
         </div>
       )}
+      <Answers agent={h.agent} w={h.w} off={handled} />
       <div className="acts">
-        <button type="button" className="pillbtn go" disabled={handled} onClick={add}>Add to chat</button>
+        <button type="button" className="pillbtn go" disabled={handled} onClick={() => add(h.w)}>Add to chat</button>
         <button type="button" className="round small" aria-label="Done" aria-pressed={handled} disabled={handled} onClick={tick}><CheckIcon size={18} weight="bold" /></button>
       </div>
     </article>
