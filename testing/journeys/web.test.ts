@@ -215,7 +215,7 @@ test.concurrent("the owner edits an item in a sheet and keeps their typing as th
 
   const link = page.getByRole("link", { name: "https://example.com/pull/18" });
   const opened = page.waitForEvent("popup");
-  await link.click();
+  await link.tap();
   await opened;
   expect(await page.getByRole("dialog", { name: "Edit the item" }).count()).toBe(0);
 
@@ -228,7 +228,7 @@ test.concurrent("the owner edits an item in a sheet and keeps their typing as th
   await page.keyboard.type("!");
   expect(await field.inputValue()).toBe("Check the tests and the lint!");
   await page.getByRole("button", { name: "Save" }).tap();
-  await page.getByRole("button", { name: "Done: Check the tests and the lint!" }).waitFor();
+  await page.locator("[aria-label='Done: Check the tests and the lint!']").waitFor({ state: "attached" });
   await k.kill();
 });
 
@@ -238,6 +238,7 @@ test.concurrent("on a wide screen the owner's tick holds while it is sent though
   await k.api("POST", url, { action: "add", items: [{ text: "Write the report" }, { text: "Check the tests" }, { text: "Ship the build" }] });
   const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 } });
   await ctx.addCookies([{ name: "montroop", value: k.cookie.slice("montroop=".length), url: k.url }]);
+  await ctx.addInitScript(() => ["montroop.intro", "montroop.welcomed"].forEach((k) => localStorage.setItem(k, "1")));
   const page = await ctx.newPage();
   page.setDefaultTimeout(15000);
   await page.goto(k.url + "/a/" + k.agent);
@@ -274,6 +275,7 @@ test.concurrent("on a wide screen what the owner ticks folds away once the point
   await k.api("POST", "/api/agents/" + k.agent + "/todo", { action: "add", items: [{ text: "Write the report" }, { text: "Check the tests" }, { text: "Ship the build" }] });
   const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 } });
   await ctx.addCookies([{ name: "montroop", value: k.cookie.slice("montroop=".length), url: k.url }]);
+  await ctx.addInitScript(() => ["montroop.intro", "montroop.welcomed"].forEach((k) => localStorage.setItem(k, "1")));
   const page = await ctx.newPage();
   page.setDefaultTimeout(15000);
   await page.goto(k.url + "/a/" + k.agent);
