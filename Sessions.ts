@@ -49,7 +49,7 @@ import { Todo } from "./Todo.ts";
 import { Tools, type By } from "./Tools.ts";
 import { clock, PICTURE, VIDEO, type SessionPage, type SessionRow, type Waits } from "./View.ts";
 import { Wire, type Ev, type Told } from "./Wire.ts";
-import { Worktree } from "./Worktree.ts";
+import { type Loss, Worktree } from "./Worktree.ts";
 
 // what became of a message: into the run at work, kept for the next run,
 // a run started on it, or nothing (one with its request id came already)
@@ -789,6 +789,21 @@ export namespace Sessions {
       const why = folder === undefined ? archive(s.id, false) : (folder === s ? "its" : "its worker " + folder.name + "'s") + " folder isn't a git worktree, so archiving would delete it";
       return why === null ? [] : [{ agent: s.agent, session: s.id, name: s.name, why }];
     });
+  }
+
+  export function at_stake(id: string): { commits: number | null; entries: Loss[] | null; plain: boolean } {
+    const s = Session.get(id);
+    const all = s === null ? [] : family(s);
+    const each = all.map((x) => {
+      const under = x === s ? "" : x.name + "/";
+      const lost = place(x) === "folder" ? { commits: 0, entries: Worktree.contents(x.worktree) } : Worktree.lost(x.repo, x.base, x.branch, x.worktree);
+      return { commits: lost.commits, entries: lost.entries?.map((e) => ({ ...e, path: under + e.path })) ?? null };
+    });
+    return {
+      commits : each.some((x) => x.commits === null) ? null : each.reduce((n, x) => n + (x.commits ?? 0), 0),
+      entries : each.some((x) => x.entries === null) ? null : each.flatMap((x) => x.entries ?? []),
+      plain   : all.some((x) => place(x) === "folder"),
+    };
   }
 
   function family(s: Session): Session[] {

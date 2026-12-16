@@ -4,9 +4,7 @@
 // the subagents idle for ARCHIVE_DAYS archived (Sessions.sweep), and each
 // week the worktrees in the agents' scratch folders that hold nothing to
 // keep and that nothing touched for WORKTREE_DAYS removed, their branches
-// kept (Worktree.retire). What it can't clear (a subagent archiving would
-// lose work of, an old folder that is no worktree) its agent is told of
-// once, as a waiting item on its todo list.
+// kept (Worktree.retire).
 
 import * as fs from "node:fs";
 import * as path from "node:path";
@@ -18,18 +16,20 @@ import { Session } from "./Session.ts";
 import { Sessions } from "./Sessions.ts";
 import { Team } from "./Team.ts";
 import { NOTE, Todo } from "./Todo.ts";
+import { size_show } from "./View.ts";
 import { Worktree } from "./Worktree.ts";
 
 type Left = { agent: string; key: string; line: string };
 
-const KINDS = {
-  submons : (n: number) => n + " finished submon" + (n === 1 ? "" : "s") + " not archived: archiving would delete work kept nowhere else",
-  folders : (n: number) => n + " old scratch folder" + (n === 1 ? "" : "s") + " kept: only a clean worktree whose work is on a remote is removed",
-};
+const FOLDERS = (n: number) => n + " old scratch folder" + (n === 1 ? "" : "s") + " kept: only a clean worktree whose work is on a remote is removed";
 
 const TOPIC = "Cleanup";
 
+const OPTIONS = ["Archive", "Keep"];
+
 const LINE = 300;
+
+const LINES = 5;
 
 const DAY = 24 * 3600e3;
 
@@ -59,10 +59,16 @@ export namespace Cleanup {
 
   export function tick(now: number): void {
     try {
-      tell("submons", Sessions.sweep(now, config.ARCHIVE_DAYS).map((r) => ({ agent: r.agent, key: "session " + r.session, line: r.name + ": " + r.why })), now);
+      for (const r of Sessions.sweep(now, config.ARCHIVE_DAYS).filter((x) => fresh("session " + x.session))) {
+        tell(r.agent, ["session " + r.session], asked(r), now);
+      }
       const swept = opened().query("select at from cleanup where key = ?").get(SWEPT) as { at: number } | null;
       if (config.WORKTREE_DAYS > 0 && (swept === null || now - swept.at >= WEEK)) {
-        tell("folders", scratch(now - config.WORKTREE_DAYS * DAY), now);
+        const left = scratch(now - config.WORKTREE_DAYS * DAY).filter((l) => fresh(l.key));
+        for (const agent of new Set(left.map((l) => l.agent))) {
+          const told = fitted(left.filter((l) => l.agent === agent));
+          tell(agent, told.map((l) => l.key), { text: FOLDERS(told.length), note: told.map((l) => l.line).join("\n") }, now);
+        }
         opened().query("insert or replace into cleanup (key, at) values (?, ?)").run(SWEPT, now);
       }
     } catch (err) {
@@ -70,25 +76,48 @@ export namespace Cleanup {
     }
   }
 
-  function tell(kind: keyof typeof KINDS, left: Left[], now: number): void {
+  function fresh(key: string): boolean {
+    return opened().query("select 1 from cleanup where key = ?").get(key) === null;
+  }
+
+  function tell(agent: string, keys: string[], item: { text: string; note: string; options?: string[] }, now: number): void {
     const db = opened();
-    const fresh = left.filter((l) => db.query("select 1 from cleanup where key = ?").get(l.key) === null);
-    for (const agent of new Set(fresh.map((l) => l.agent))) {
-      const told = fitted(fresh.filter((l) => l.agent === agent));
-      db.transaction(() => {
-        const item = { text: KINDS[kind](told.length), state: "waiting", topic: TOPIC, note: told.map((l) => l.line).join("\n") };
-        if (typeof Todo.change(agent, { action: "add", items: [item] }) !== "string") {
-          told.forEach((l) => db.query("insert or ignore into cleanup (key, at) values (?, ?)").run(l.key, now));
-        }
-      })();
+    db.transaction(() => {
+      if (typeof Todo.change(agent, { action: "add", items: [{ ...item, state: "waiting", topic: TOPIC }] }) !== "string") {
+        keys.forEach((k) => db.query("insert or ignore into cleanup (key, at) values (?, ?)").run(k, now));
+      }
+    })();
+  }
+
+  function asked(r: { name: string; session: string; why: string }): { text: string; note: string; options: string[] } {
+    const at = Sessions.at_stake(r.session);
+    const ask = "Archive submon " + r.name + "? ";
+    const files = at.entries?.reduce((n, e) => n + e.files, 0) ?? 0;
+    if (at.plain && at.commits === 0 && at.entries !== null && files === 0) {
+      return { text: ask + "Its folder isn't in git, so archiving deletes it, though it holds no file.", note: "", options: OPTIONS };
     }
+    if (at.commits === null || at.entries === null || at.commits + files === 0) {
+      return { text: ask + "Montroop couldn't tell what archiving it would delete.", note: clipped(r.why, NOTE), options: OPTIONS };
+    }
+    const commits = at.commits > 0 ? [count(at.commits, "commit")] : [];
+    const held = [...commits, ...(files > 0 ? [count(files, "file") + " (" + size_show(at.entries.reduce((n, e) => n + e.bytes, 0)) + ")"] : [])].join(" and ");
+    const lines = [...commits.map((c) => c + " not pushed"), ...at.entries.toSorted((a, b) => b.bytes - a.bytes).map((e) => e.path + ": " + (e.path.endsWith("/") ? count(e.files, "file") + ", " : "") + size_show(e.bytes))];
+    const shown = lines.length > LINES ? [...lines.slice(0, LINES - 1), "and " + (lines.length - LINES + 1) + " more"] : lines;
+    return { text: ask + "It holds " + held + " kept nowhere else.", note: shown.map((l) => clipped(l, LINE)).join("\n"), options: OPTIONS };
+  }
+
+  function count(n: number, what: string): string {
+    return n + " " + what + (n === 1 ? "" : "s");
+  }
+
+  function clipped(line: string, most: number): string {
+    return line.length > most ? line.slice(0, most - 1) + "…" : line;
   }
 
   // the first lines, each clipped to LINE, that one note has room for
   function fitted(left: Left[]): Left[] {
-    const clipped = left.map((l) => ({ ...l, line: l.line.length > LINE ? l.line.slice(0, LINE - 1) + "…" : l.line }));
     let room = NOTE + 1;
-    return clipped.filter((l) => (room -= l.line.length + 1) >= 0);
+    return left.map((l) => ({ ...l, line: clipped(l.line, LINE) })).filter((l) => (room -= l.line.length + 1) >= 0);
   }
 
   // a worktree retired; an old folder that is no worktree, to tell

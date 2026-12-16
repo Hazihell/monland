@@ -297,3 +297,78 @@ test("archiving takes a worktree once the ignored file it was refused for became
   fs.writeFileSync(path.join(dir, "build", "x", "y.js"), "same\n");
   expect(Worktree.remove(r, "main", "troop/folded", dir, false)).toBeNull();
 });
+
+function ignoring(patterns: string, branch: string): { r: string; dir: string; put: (file: string, text: string) => void } {
+  const r = repo();
+  fs.writeFileSync(path.join(r, ".gitignore"), patterns);
+  git(r, "add", ".gitignore");
+  git(r, "commit", "-qm", "ignore");
+  const dir = place(r, "wt");
+  Worktree.make(r, "main", branch, dir);
+  const put = (file: string, text: string) => {
+    fs.mkdirSync(path.dirname(path.join(dir, file)), { recursive: true });
+    fs.writeFileSync(path.join(dir, file), text);
+  };
+  return { r, dir, put };
+}
+
+test("archiving deletes an ignored install folder beside its manifest, the main worktree having none of it, but keeps a worktree for photos ignored beside it", () => {
+  const { r, dir, put } = ignoring("node_modules/\n.venv/\nvendor/\nuploads/\n", "troop/deps");
+  for (const manifest of ["package.json", "api/pyproject.toml", "web/composer.json"]) {
+    fs.mkdirSync(path.dirname(path.join(r, manifest)), { recursive: true });
+    fs.writeFileSync(path.join(r, manifest), "{}\n");
+  }
+  git(r, "add", ".");
+  git(r, "commit", "-qm", "manifests");
+  git(dir, "merge", "-q", "--ff-only", "main");
+  git(r, "push", "-q", "origin", "main");
+  put("node_modules/left-pad/index.js", "module.exports = 1;\n");
+  put("api/.venv/lib/site.py", "x = 1\n");
+  put("web/vendor/autoload.php", "<?php\n");
+  put("uploads/photo.jpg", "only here\n");
+
+  expect(Worktree.remove(r, "main", "troop/deps", dir, false)).toBe(dir + " has ignored files kept nowhere else: push it first, or force");
+  fs.rmSync(path.join(dir, "uploads"), { recursive: true });
+  expect(Worktree.remove(r, "main", "troop/deps", dir, false)).toBeNull();
+  expect(fs.existsSync(dir)).toBe(false);
+});
+
+test("archiving keeps an ignored install folder with no tracked manifest beside it", () => {
+  const { r, dir, put } = ignoring("node_modules/\npackage.json\n", "troop/bare");
+  put("lib/node_modules/x/index.js", "1\n");
+  put("tools/package.json", "{}\n");
+  put("tools/node_modules/y/index.js", "2\n");
+
+  expect(Worktree.remove(r, "main", "troop/bare", dir, false)).toBe(dir + " has ignored files kept nowhere else: push it first, or force");
+  fs.rmSync(path.join(dir, "lib"), { recursive: true });
+  expect(Worktree.remove(r, "main", "troop/bare", dir, false)).toBe(dir + " has ignored files kept nowhere else: push it first, or force");
+});
+
+test("archiving deletes ignored paths the repo lists in troop.rebuildable, and keeps the worktree for them while it lists none", () => {
+  const { r, dir, put } = ignoring(".generated\nsrc/e2e/\n", "troop/declared");
+  put(".generated/schema.ts", "export {};\n");
+  put("src/e2e/.auth/state.json", "{\"token\":\"t\"}\n");
+  const refused = dir + " has ignored files kept nowhere else: push it first, or force";
+
+  expect(Worktree.remove(r, "main", "troop/declared", dir, false)).toBe(refused);
+  git(r, "config", "--add", "troop.rebuildable", ".generated");
+  expect(Worktree.remove(r, "main", "troop/declared", dir, false)).toBe(refused);
+  git(r, "config", "--add", "troop.rebuildable", "src/e2e/.auth/");
+  expect(Worktree.remove(r, "main", "troop/declared", dir, false)).toBeNull();
+  expect(fs.existsSync(dir)).toBe(false);
+});
+
+test("archiving deletes an ignored folder that holds only empty folders", () => {
+  const { r, dir } = ignoring("cache/\n", "troop/empty");
+  fs.mkdirSync(path.join(dir, "cache", "a", "b"), { recursive: true });
+  expect(Worktree.remove(r, "main", "troop/empty", dir, false)).toBeNull();
+  expect(fs.existsSync(dir)).toBe(false);
+});
+
+test("a file renamed and not committed counts as one file", () => {
+  const r = repo();
+  const dir = place(r, "wt");
+  Worktree.make(r, "main", "troop/renamed", dir);
+  git(dir, "mv", "README.md", "READ.md");
+  expect(Worktree.remove(r, "main", "troop/renamed", dir, false)).toBe(dir + " has 1 file not committed: push it first, or force");
+});

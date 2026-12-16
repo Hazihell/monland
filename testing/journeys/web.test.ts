@@ -386,6 +386,29 @@ test.concurrent("the owner sees every mon's items waiting on them, grouped by mo
   await k.kill();
 });
 
+test.concurrent("on a narrow phone a waiting item's long unbroken path and link wrap, in its text and note on the waiting screen and on its mon's todo list", async () => {
+  const k = await Troop.up();
+  const file = "storage_state_for_the_checkout_flow_of_the_shop_submon_kept_here.json";
+  const url = "https://example.com/" + "a".repeat(90);
+  await k.api("POST", "/api/agents/" + k.agent + "/todo", { action: "add", items: [{ text: "Archive submon tidy-owl? It holds " + file + " " + url, state: "waiting", note: "src/e2e/.auth/" + file + ": 2 KB\n\n`" + file + "`\n\n" + url, options: ["Archive", "Keep"] }] });
+  const page = await phone(k, true);
+  await page.setViewportSize({ width: 360, height: 800 });
+  const over = (selector: string) => page.evaluate((s) => {
+    const width = document.documentElement.clientWidth;
+    return [...(document.documentElement.scrollWidth > width ? ["the page"] : []), ...[...document.querySelectorAll(s)].filter((e) => e.getBoundingClientRect().right > width).map((e) => e.className || e.tagName)];
+  }, selector);
+
+  await page.goto(k.url + "/waiting");
+  await page.getByRole("button", { name: "Note" }).click();
+  await page.locator(".waited .prose code").waitFor();
+  expect(await over(".waited, .waited *")).toEqual([]);
+
+  await page.goto(k.url + "/a/" + k.agent + "/todo");
+  await page.getByRole("group", { name: "Answers" }).waitFor();
+  expect(await over(".todos, .todos *")).toEqual([]);
+  await k.kill();
+});
+
 test.concurrent("the owner picks one of the answers a mon offers on a waiting item, from the waiting screen or its todo list, edits it in the chat and sends it, and the item no longer waits", async () => {
   const k = await Troop.up();
   const t = tag();
