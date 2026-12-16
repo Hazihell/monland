@@ -66,6 +66,8 @@ type Sub = { job: Omit<Job, "dir" | "tools">; mcp: boolean; devices?: boolean; s
 // (done) or why it ended so (failed, stopped)
 type Waited = { id: string; name: string; status: string; waits: Waits; result: string; why: string };
 
+type Refused = { agent: string; session: string; name: string; why: string };
+
 export const DIR = path.join(config.DIR, "sessions");
 
 const SUB = "sub.json";
@@ -89,6 +91,8 @@ const REDELIVER = 60e3;
 
 // how long, at most, the schedules' bell waits before it looks again
 const BELL = 3600e3;
+
+const DAY = 24 * 3600e3;
 
 const AGAIN = "Your process was stopped before you were done, so the outcome of your last calls is unknown. Check what they did before doing any again, then go on with the task. The message you were working on:\n\n";
 
@@ -719,9 +723,6 @@ export namespace Sessions {
     Holders.stop(holder(s));
     void Browser.close(s.dir);
     tidy(id, true);
-    if (by === "user") {
-      Session.set(id, { seen: Date.now() });
-    }
     after(id, fx);
     return null;
   }
@@ -768,6 +769,32 @@ export namespace Sessions {
     return null;
   }
 
+  // each subagent its agent started, with its workers, archived once
+  // none of them was at work (a run, its holder, a device's job it
+  // started, a schedule, a wake from or to it not yet delivered) for days
+  // before now; one archiving would lose work of is left, with why; days
+  // 0: none
+  export function sweep(now: number, days: number): Refused[] {
+    if (days === 0) {
+      return [];
+    }
+    const owed = new Set(Session.unsent().map((w) => w.session));
+    return Session.list(null).filter((s) => s.parent === "").flatMap((s) => {
+      const all = family(s);
+      const busy = all.some((x) => x.status === "running" || Holders.alive(holder(x)) || Session.timers(x.id).length > 0 || Session.untold(x.id) || owed.has(x.id) || (HOOKS.tools !== null && Tools.bg(HOOKS.tools, (j) => j.session === x.id).length > 0));
+      if (busy || Math.max(...all.map((x) => x.at)) > now - days * DAY) {
+        return [];
+      }
+      const folder = all.find((x) => place(x) === "folder");
+      const why = folder === undefined ? archive(s.id, false) : (folder === s ? "its" : "its worker " + folder.name + "'s") + " folder isn't a git worktree, so archiving would delete it";
+      return why === null ? [] : [{ agent: s.agent, session: s.id, name: s.name, why }];
+    });
+  }
+
+  function family(s: Session): Session[] {
+    return [s, ...workers(s).flatMap(family)];
+  }
+
   // what the session told, after seq, at most n; or with before, the
   // last n before it
   function log(id: string, after: number, n: number, before: number | null): Told[] {
@@ -790,7 +817,7 @@ export namespace Sessions {
     return {
       id: s.id, name: s.name, agent: s.agent, parent: s.parent, branch: s.branch, task: line(Session.task(s.id), LINE), model: model?.label ?? s.model, effort: s.effort, script: s.script,
       status: s.status, waits, until: waits === "limit" ? told.until : null, meter: told.used === null ? null : { tokens: told.used, window },
-      last: told.last, started: run?.started ?? s.made, ended, at: s.at, unseen: ended !== null && ended > s.seen, next: next === undefined ? null : Date.parse(next.at),
+      last: told.last, started: run?.started ?? s.made, ended, at: s.at, untold: ended !== null && Session.untold(s.id), next: next === undefined ? null : Date.parse(next.at),
     };
   }
 
@@ -1001,7 +1028,7 @@ export namespace Sessions {
       const kept: Record<string, string> = PICTURE.test(name) || VIDEO.test(name) ? {} : { "content-type": "application/octet-stream", "content-disposition": "attachment" };
       return at !== null && (await at.exists()) ? new Response(at, { headers: { "cache-control": "private, max-age=3600", "x-content-type-options": "nosniff", ...kept } }) : new Response("not found", { status: 404 });
     }
-    const m = /^\/api\/sessions(?:\/([0-9a-f]{8})(?:\/(say|resume|stop|archive|seen|todo))?)?$/.exec(p);
+    const m = /^\/api\/sessions(?:\/([0-9a-f]{8})(?:\/(say|resume|stop|archive|todo))?)?$/.exec(p);
     if (m === null) {
       return Response.json({ error: "No such subagent call." }, { status: 404 });
     }
@@ -1041,14 +1068,6 @@ export namespace Sessions {
         const s = Session.get(id);
         const items = s === null || s.archived !== 0 ? "No subagent " + id + "." : Todo.change(id, rec(body) ? body : {}, true);
         return typeof items === "string" ? out(items) : out(null, { todo: items });
-      }
-      case "seen": {
-        const s = Session.get(id);
-        if (s !== null) {
-          Session.set(id, { seen: Date.now() });
-          HOOKS.change();
-        }
-        return out(s === null ? "No subagent " + id + "." : null);
       }
       case "resume":
         return out(resume(id));

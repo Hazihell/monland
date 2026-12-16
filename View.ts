@@ -47,13 +47,12 @@ export type Waits = "limit" | null;
 // person reads; until, the reset of the usage limit it waits on; meter,
 // how full its context was at its latest request (null: none yet); last,
 // its latest line; started and ended, its latest run's; at, when its
-// record last changed; unseen, its run ended since the owner last looked
-// script: the token's name of the script that started it ("": its agent);
-// parent: the id of the lead that started it ("": its agent); next, when
-// its next schedule comes (null: it has none)
+// record last changed; script: the token's name of the script that
+// started it ("": its agent); parent: the id of the lead that started it
+// ("": its agent); next, when its next schedule comes (null: it has none)
 export type SessionRow = {
   id: string; name: string; agent: string; parent: string; branch: string; task: string; model: string; effort: string; script: string;
-  status: Status; waits: Waits; until: number | null; meter: Meter | null; last: string; started: number; ended: number | null; at: number; unseen: boolean; next: number | null;
+  status: Status; waits: Waits; until: number | null; meter: Meter | null; last: string; started: number; ended: number | null; at: number; untold: boolean; next: number | null;
 };
 
 export type Meter = { tokens: number; window: number };

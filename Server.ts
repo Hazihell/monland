@@ -6,6 +6,7 @@ import type { ServerWebSocket } from "bun";
 import type { Out as Done } from "./Agent.ts";
 import { AskAI, type Ask, type Call, type End, type Event, type Kind, type Parked, type Said, type Vendor } from "./AskAI.ts";
 import { call_parse, call_text } from "./Call.ts";
+import { Cleanup } from "./Cleanup.ts";
 import { Diff } from "./Diff.ts";
 import { Disk } from "./Disk.ts";
 import { Mcp } from "./Mcp.ts";
@@ -2386,6 +2387,7 @@ export namespace Main {
       const chat = Main.chats.get(w.agent);
       return chat !== undefined && (await Chat.wake(chat, w)).error === undefined;
     }, () => Main.team_soon());
+    Cleanup.start();
     Subagents.boot(Main.tools, async (agent) => {
       const chat = Main.chats.get(agent);
       if (chat === undefined) {

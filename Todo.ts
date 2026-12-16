@@ -19,7 +19,7 @@ const LONGEST = 500;
 
 const TOPIC = 40;
 
-const NOTE = 2000;
+export const NOTE = 2000;
 
 const OPTIONS = 4;
 

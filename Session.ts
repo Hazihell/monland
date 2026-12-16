@@ -32,18 +32,18 @@ type Step = "ended" | "failed" | "stop" | "run";
 // denied; dir: its folder in Montroop's, with its log; sdk: the
 // provider's session it resumes; ack: the last of its holder's events taken in; launches: its
 // holders so far; unit, sock: the latest one's systemd unit and socket, as
-// named at its launch; last: its latest words; seen: when the owner last
-// looked at it; script: the name of the token whose script started it
-// ("": its agent); parent: the id of the subagent that started it ("": its
-// agent); report: "agent" if its end wakes whoever started it,
-// "none" if nothing does; ephemeral: 1 if it's archived once its run is
-// over; asks: how many messages whoever started it has sent it, which
-// tells which of the tasks it was given a device's job it started is for
+// named at its launch; last: its latest words; script: the name of the
+// token whose script started it ("": its agent); parent: the id of the
+// subagent that started it ("": its agent); report: "agent" if its end
+// wakes whoever started it, "none" if nothing does; ephemeral: 1 if it's
+// archived once its run is over; asks: how many messages whoever started
+// it has sent it, which tells which of the tasks it was given a device's
+// job it started is for
 export type Session = {
   id: string; name: string; agent: string; repo: string; base: string; branch: string; worktree: string;
   provider: string; account: string; model: string; effort: string; memory: number; write: number;
   dir: string; status: Status; sdk: string; ack: number; launches: number;
-  unit: string; sock: string; last: string; made: number; at: number; archived: number; seen: number;
+  unit: string; sock: string; last: string; made: number; at: number; archived: number;
   script: string; parent: string; report: Report; ephemeral: number; asks: number;
 };
 
@@ -95,7 +95,7 @@ const NEXT: Record<Status, Partial<Record<Step, Status>>> = {
 // default) has the table rebuilt with this version's columns, its rows
 // copied as far as they allow. Otherwise columns a later version added stay.
 const TABLES: Record<string, string[]> = {
-  work_sessions   : ["id text primary key", "name text not null", "agent text not null", "repo text not null", "base text not null", "branch text not null", "worktree text not null", "account text not null", "model text not null", "provider text not null default ''", "effort text not null default ''", "memory integer not null default 0", "write integer not null default 1", "dir text not null", "status text not null", "sdk text not null default ''", "ack integer not null default 0", "launches integer not null default 0", "unit text not null default ''", "sock text not null default ''", "last text not null default ''", "made integer not null", "at integer not null", "archived integer not null default 0", "seen integer not null default 0", "script text not null default ''", "report text not null default 'agent'", "ephemeral integer not null default 0", "parent text not null default ''", "asks integer not null default 0"],
+  work_sessions   : ["id text primary key", "name text not null", "agent text not null", "repo text not null", "base text not null", "branch text not null", "worktree text not null", "account text not null", "model text not null", "provider text not null default ''", "effort text not null default ''", "memory integer not null default 0", "write integer not null default 1", "dir text not null", "status text not null", "sdk text not null default ''", "ack integer not null default 0", "launches integer not null default 0", "unit text not null default ''", "sock text not null default ''", "last text not null default ''", "made integer not null", "at integer not null", "archived integer not null default 0", "script text not null default ''", "report text not null default 'agent'", "ephemeral integer not null default 0", "parent text not null default ''", "asks integer not null default 0"],
   work_runs       : ["session text not null", "n integer not null", "prompt text not null", "status text not null", "attempts integer not null default 1", "why text not null default ''", "report text not null default ''", "started integer not null", "ended integer", "primary key (session, n)"],
   work_says       : ["id text primary key", "session text not null", "text text not null", "mode text not null default 'steer'", "heard integer not null default 0", "at integer not null"],
   work_calls      : ["id text primary key", "session text not null", "tool text not null", "input text not null", "out text", "at integer not null"],
@@ -172,7 +172,7 @@ export namespace Session {
   }
 
   // a new record, its first run started on prompt
-  export function add(s: Omit<Session, "status" | "sdk" | "ack" | "launches" | "unit" | "sock" | "last" | "made" | "at" | "archived" | "seen" | "asks">, prompt: string): Session {
+  export function add(s: Omit<Session, "status" | "sdk" | "ack" | "launches" | "unit" | "sock" | "last" | "made" | "at" | "archived" | "asks">, prompt: string): Session {
     const db = opened();
     const now = Date.now();
     db.transaction(() => {
@@ -192,7 +192,7 @@ export namespace Session {
   }
 
   // no fields: only at moves on, so the app sees a change to what it shows
-  export function set(id: string, fields: Partial<Pick<Session, "launches" | "unit" | "sock" | "archived" | "seen">>): void {
+  export function set(id: string, fields: Partial<Pick<Session, "launches" | "unit" | "sock" | "archived">>): void {
     const keys = Object.keys(fields) as Array<keyof typeof fields>;
     opened().query("update work_sessions set " + [...keys.map((k) => k + " = ?"), "at = max(at + 1, ?)"].join(", ") + " where id = ?").run(...keys.map((k) => fields[k] ?? null), Date.now(), id);
   }
@@ -445,6 +445,17 @@ export namespace Session {
   // whether a wake is still to deliver
   export function owed(id: string): boolean {
     return opened().query("select 1 from work_wakes where id = ? and sent = 0").get(id) !== null;
+  }
+
+  // whether a wake about the session (its end, a message of its) is still
+  // to deliver to whoever started it
+  export function untold(id: string): boolean {
+    return opened().query("select 1 from work_wakes where substr(id, 1, length(?1)) = ?1 and sent = 0").get("session " + id + " ") !== null;
+  }
+
+  // the repos of every record, archived or not
+  export function repos(): string[] {
+    return (opened().query("select distinct repo from work_sessions where repo != ''").all() as Array<{ repo: string }>).map((r) => r.repo);
   }
 
   export function sent(id: string): void {

@@ -14,6 +14,12 @@ import { output, run } from "./Service.ts";
 // the branch a helper's worktree is made on, before its name
 const HELPER = "worktree-";
 
+// how much of two files is compared at a time
+const CHUNK = 2 ** 20;
+
+// the ignored file last found kept nowhere else, by worktree
+const LOST = new Map<string, string>();
+
 export namespace Worktree {
 
   function git(dir: string, args: string[]): { ok: boolean; out: string } {
@@ -118,20 +124,108 @@ export namespace Worktree {
     return r.ok ? null : "git worktree add failed: " + r.out;
   }
 
-  // the commits of ref that are neither on a remote branch nor on base;
-  // null: git couldn't count them (base gone, say)
   function ahead(dir: string, ref: string, base: string): number | null {
-    const r = git(dir, ["rev-list", "--count", ref, "--not", "--remotes", base]);
+    const r = git(dir, ["rev-list", "--count", ref, "--not", "--remotes", ...(base === "" ? [] : [base])]);
     return r.ok ? Number(r.out) || 0 : null;
   }
 
-  // what removing it would lose: its commits found nowhere else, and
-  // changes not committed (what git couldn't check counts as lost)
+  // what removing it would lose: its commits found nowhere else, changes
+  // not committed, whatever the repo's own settings hide, and ignored files
+  // the main worktree has no same copy of (what git couldn't check counts
+  // as lost)
   function unsaved(dir: string, base: string): string[] {
-    const changes = git(dir, ["status", "--porcelain"]);
-    const [c, f] = [ahead(dir, "HEAD", base), !changes.ok ? null : changes.out === "" ? 0 : changes.out.split("\n").length];
+    const status = git(dir, ["--no-optional-locks", "status", "--porcelain", "-z", "--untracked-files=all", "--ignored=matching"]);
+    const entries = status.ok ? status.out.split("\0").filter((e) => e !== "") : null;
+    const main = git(dir, ["worktree", "list", "--porcelain"]).out.split("\n")[0].slice("worktree ".length);
+    const changed = entries?.filter((e) => !e.startsWith("!! ")).length ?? null;
+    const ignored = main === "" || entries === null ? null : kept_nowhere(dir, main, entries.filter((e) => e.startsWith("!! ")).map((e) => e.slice(3)));
     const count = (n: number | null, what: string, not: string) => (n === null ? [what + "s not checkable"] : n > 0 ? [n + " " + what + (n === 1 ? "" : "s") + " " + not] : []);
-    return [...count(c, "commit", "not pushed"), ...count(f, "file", "not committed")];
+    return [...count(ahead(dir, "HEAD", base), "commit", "not pushed"), ...count(changed, "file", "not committed"), ...(ignored === null ? ["ignored files not checkable"] : ignored ? ["ignored files kept nowhere else"] : [])];
+  }
+
+  // whether an ignored file (or one in an ignored folder) has no same copy
+  // in the main worktree; the one found is looked at first the next time,
+  // so a worktree refused for it isn't read through again
+  function kept_nowhere(dir: string, main: string, ignored: string[]): boolean {
+    const known = LOST.get(dir);
+    if (known !== undefined && ignored.some((e) => known === e || (e.endsWith("/") && known.startsWith(e))) && a_file(path.join(dir, known)) && !copied(path.join(dir, known), path.join(main, known))) {
+      return true;
+    }
+    for (const file of files_first(dir, ignored)) {
+      if (!copied(path.join(dir, file), path.join(main, file))) {
+        LOST.set(dir, file);
+        return true;
+      }
+    }
+    LOST.delete(dir);
+    return false;
+  }
+
+  function a_file(file: string): boolean {
+    try {
+      return !fs.lstatSync(file).isDirectory();
+    } catch {
+      return false;
+    }
+  }
+
+  function* files_first(dir: string, ignored: string[]): Generator<string> {
+    yield* ignored.filter((e) => !e.endsWith("/"));
+    for (const folder of ignored.filter((e) => e.endsWith("/"))) {
+      yield* walk(dir, folder);
+    }
+  }
+
+  // the files and links under folder in dir, as paths from dir, read as
+  // they're asked for; one it can't read is given as itself, to count as lost
+  function* walk(dir: string, folder: string): Generator<string> {
+    let entries: fs.Dirent[];
+    try {
+      entries = fs.readdirSync(path.join(dir, folder), { withFileTypes: true });
+    } catch {
+      yield folder;
+      return;
+    }
+    for (const e of entries) {
+      const rel = path.join(folder, e.name);
+      if (e.isDirectory()) {
+        yield* walk(dir, rel + "/");
+      } else {
+        yield rel;
+      }
+    }
+  }
+
+  // one it can't read counts as lost
+  function copied(file: string, copy: string): boolean {
+    try {
+      const [a, b] = [fs.lstatSync(file), fs.lstatSync(copy)];
+      if (a.isSymbolicLink() || b.isSymbolicLink()) {
+        return a.isSymbolicLink() && b.isSymbolicLink() && fs.readlinkSync(file) === fs.readlinkSync(copy);
+      }
+      return a.isFile() && b.isFile() && a.size === b.size && (a.size <= CHUNK ? fs.readFileSync(file).equals(fs.readFileSync(copy)) : same(file, copy));
+    } catch {
+      return false;
+    }
+  }
+
+  function same(file: string, copy: string): boolean {
+    const [fa, fb] = [fs.openSync(file, "r"), fs.openSync(copy, "r")];
+    const [ba, bb] = [Buffer.allocUnsafe(CHUNK), Buffer.allocUnsafe(CHUNK)];
+    try {
+      for (;;) {
+        const n = fs.readSync(fa, ba, 0, CHUNK, null);
+        if (n !== fs.readSync(fb, bb, 0, CHUNK, null) || !ba.subarray(0, n).equals(bb.subarray(0, n))) {
+          return false;
+        }
+        if (n === 0) {
+          return true;
+        }
+      }
+    } finally {
+      fs.closeSync(fa);
+      fs.closeSync(fb);
+    }
   }
 
   // the worktree and its branch removed, its helpers' with theirs; none
@@ -153,13 +247,37 @@ export namespace Worktree {
       }
     }
     unnest(dir, force);
-    git(repo, ["worktree", "prune"]);
+    Worktree.prune(repo);
     for (const w of all.filter((x) => x.branch !== "")) {
       if (git(repo, ["rev-parse", "--verify", "--quiet", "refs/heads/" + w.branch]).ok && (force || ahead(repo, w.branch, w.base) === 0)) {
         git(repo, ["branch", "-D", w.branch]);
       }
     }
     return null;
+  }
+
+  export function prune(repo: string): void {
+    git(repo, ["worktree", "prune"]);
+  }
+
+  // the worktree in dir removed, its branch kept, once it holds nothing
+  // found nowhere else (on a remote) and nothing touched it since before
+  export function retire(dir: string, before: number): void {
+    const at = git(dir, ["rev-parse", "--path-format=absolute", "--show-toplevel", "--git-dir", "--git-common-dir"]);
+    const [top, own, shared] = at.out.split("\n");
+    if (!at.ok || top !== fs.realpathSync(dir) || own === shared) {
+      return;
+    }
+    const touched = Math.max(...[dir, ...["HEAD", "index", "logs/HEAD"].map((f) => path.join(own, f))].map((f) => (fs.existsSync(f) ? fs.statSync(f).mtimeMs : 0)));
+    if (touched < before && unsaved(dir, "").length === 0 && git(shared, ["worktree", "remove", "--force", dir]).ok) {
+      Worktree.prune(shared);
+    }
+  }
+
+  // whether the repo in dir has worktrees elsewhere that still exist
+  export function linked(dir: string): boolean {
+    const listed = git(dir, ["worktree", "list", "--porcelain"]).out.split("\n").filter((l) => l.startsWith("worktree ")).slice(1);
+    return listed.some((l) => fs.existsSync(l.slice("worktree ".length)));
   }
 
   // dir's nest removed: with all it holds when forced, else once empty

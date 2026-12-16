@@ -186,3 +186,114 @@ test("a branch pushed to a remote counts as saved", () => {
   git(dir, "push", "-q", "origin", "troop/pushed");
   expect(Worktree.remove(r, "main", "troop/pushed", dir, false)).toBeNull();
 });
+
+test("archiving refuses to lose an ignored file, in an ignored folder too, that the main worktree has no same copy of, or an untracked one the repo's settings hide", () => {
+  const r = repo();
+  fs.writeFileSync(path.join(r, ".gitignore"), ".env\nuploads/\nnode_modules/\n");
+  git(r, "add", ".gitignore");
+  git(r, "commit", "-qm", "ignore");
+  git(r, "config", "status.showUntrackedFiles", "no");
+  fs.writeFileSync(path.join(r, ".env"), "KEY=same\n");
+  fs.mkdirSync(path.join(r, "node_modules", "x"), { recursive: true });
+  fs.writeFileSync(path.join(r, "node_modules", "x", "index.js"), "1\n");
+  const dir = place(r, "wt");
+  Worktree.make(r, "main", "troop/ignored", dir);
+  fs.writeFileSync(path.join(dir, ".env"), "KEY=same\n");
+  fs.mkdirSync(path.join(dir, "node_modules", "x"), { recursive: true });
+  fs.writeFileSync(path.join(dir, "node_modules", "x", "index.js"), "1\n");
+  fs.mkdirSync(path.join(dir, "uploads"));
+  fs.writeFileSync(path.join(dir, "uploads", "photo.jpg"), "only here\n");
+  fs.writeFileSync(path.join(dir, "notes.txt"), "only here\n");
+  expect(Worktree.remove(r, "main", "troop/ignored", dir, false)).toBe(dir + " has 1 file not committed and ignored files kept nowhere else: push it first, or force");
+  fs.rmSync(path.join(dir, "uploads"), { recursive: true });
+  fs.rmSync(path.join(dir, "notes.txt"));
+  expect(Worktree.remove(r, "main", "troop/ignored", dir, false)).toBeNull();
+  expect(fs.existsSync(dir)).toBe(false);
+});
+
+test("archiving refuses, not fails, when an ignored file can't be compared with the main worktree's", () => {
+  const r = repo();
+  fs.writeFileSync(path.join(r, ".gitignore"), "build\n");
+  git(r, "add", ".gitignore");
+  git(r, "commit", "-qm", "ignore");
+  fs.writeFileSync(path.join(r, "build"), "a file here\n");
+  const dir = place(r, "wt");
+  Worktree.make(r, "main", "troop/unreadable", dir);
+  fs.mkdirSync(path.join(dir, "build"));
+  fs.writeFileSync(path.join(dir, "build", "out.js"), "only here\n");
+  expect(Worktree.remove(r, "main", "troop/unreadable", dir, false)).toBe(dir + " has ignored files kept nowhere else: push it first, or force");
+  expect(fs.existsSync(path.join(dir, "build", "out.js"))).toBe(true);
+});
+
+test("archiving goes on refusing while any ignored file kept nowhere else is left, and takes the worktree once none is", () => {
+  const r = repo();
+  fs.writeFileSync(path.join(r, ".gitignore"), "uploads/\nnotes.txt\n");
+  git(r, "add", ".gitignore");
+  git(r, "commit", "-qm", "ignore");
+  const dir = place(r, "wt");
+  Worktree.make(r, "main", "troop/lost", dir);
+  fs.mkdirSync(path.join(dir, "uploads"));
+  fs.writeFileSync(path.join(dir, "uploads", "a.jpg"), "a\n");
+  fs.writeFileSync(path.join(dir, "notes.txt"), "n\n");
+  const refused = dir + " has ignored files kept nowhere else: push it first, or force";
+
+  expect(Worktree.remove(r, "main", "troop/lost", dir, false)).toBe(refused);
+  fs.rmSync(path.join(dir, "notes.txt"));
+  expect(Worktree.remove(r, "main", "troop/lost", dir, false)).toBe(refused);
+  fs.rmSync(path.join(dir, "uploads", "a.jpg"));
+  expect(Worktree.remove(r, "main", "troop/lost", dir, false)).toBeNull();
+});
+
+test("an ignored file kept nowhere else stops counting once it's committed and pushed", () => {
+  const r = repo();
+  fs.writeFileSync(path.join(r, ".gitignore"), "notes.txt\n");
+  git(r, "add", ".gitignore");
+  git(r, "commit", "-qm", "ignore");
+  git(r, "push", "-q", "origin", "main");
+  const dir = place(r, "wt");
+  Worktree.make(r, "main", "troop/kept", dir);
+  fs.writeFileSync(path.join(dir, "notes.txt"), "n\n");
+
+  expect(Worktree.remove(r, "main", "troop/kept", dir, false)).toBe(dir + " has ignored files kept nowhere else: push it first, or force");
+  git(dir, "add", "-f", "notes.txt");
+  git(dir, "commit", "-qm", "notes");
+  git(dir, "push", "-q", "origin", "troop/kept");
+  expect(Worktree.remove(r, "main", "troop/kept", dir, false)).toBeNull();
+});
+
+test("archiving takes a worktree once the ignored file it was refused for is gone, even when a file of the same name took its folder's place", () => {
+  const r = repo();
+  fs.writeFileSync(path.join(r, ".gitignore"), "build/\n");
+  git(r, "add", ".gitignore");
+  git(r, "commit", "-qm", "ignore");
+  fs.mkdirSync(path.join(r, "build"));
+  fs.writeFileSync(path.join(r, "build", "x"), "same\n");
+  const dir = place(r, "wt");
+  Worktree.make(r, "main", "troop/swapped", dir);
+  fs.mkdirSync(path.join(dir, "build", "x"), { recursive: true });
+  fs.writeFileSync(path.join(dir, "build", "x", "y.js"), "only here\n");
+
+  expect(Worktree.remove(r, "main", "troop/swapped", dir, false)).toBe(dir + " has ignored files kept nowhere else: push it first, or force");
+  fs.rmSync(path.join(dir, "build", "x"), { recursive: true });
+  fs.writeFileSync(path.join(dir, "build", "x"), "same\n");
+  expect(Worktree.remove(r, "main", "troop/swapped", dir, false)).toBeNull();
+});
+
+test("archiving takes a worktree once the ignored file it was refused for became a folder the same as the main worktree's", () => {
+  const r = repo();
+  fs.writeFileSync(path.join(r, ".gitignore"), "build/\n");
+  git(r, "add", ".gitignore");
+  git(r, "commit", "-qm", "ignore");
+  fs.mkdirSync(path.join(r, "build", "x"), { recursive: true });
+  fs.writeFileSync(path.join(r, "build", "x", "y.js"), "same\n");
+  const dir = place(r, "wt");
+  Worktree.make(r, "main", "troop/folded", dir);
+  fs.mkdirSync(path.join(dir, "build"));
+  fs.writeFileSync(path.join(dir, "build", "x"), "only here\n");
+
+  expect(Worktree.remove(r, "main", "troop/folded", dir, false)).toBe(dir + " has ignored files kept nowhere else: push it first, or force");
+  fs.rmSync(path.join(dir, "build", "x"));
+  fs.mkdirSync(path.join(dir, "build", "x"));
+  fs.writeFileSync(path.join(dir, "build", "x", "y.js"), "same\n");
+  expect(Worktree.remove(r, "main", "troop/folded", dir, false)).toBeNull();
+});
