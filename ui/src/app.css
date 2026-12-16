@@ -2438,6 +2438,7 @@
   .waited .prose {
     padding: 0.25rem 0.25rem 0.5rem 0;
     font-size: 0.9375rem;
+    overflow-wrap: anywhere;
   }
   .answers {
     display: flex;
