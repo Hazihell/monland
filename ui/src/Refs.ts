@@ -1,7 +1,6 @@
 import { create } from "zustand";
 import { parse } from "../../Json.ts";
 import * as Md from "../../Md.ts";
-import type * as View from "../../View.ts";
 
 type Ref = { id: number; label: string };
 
@@ -31,10 +30,20 @@ function label_of(text: string): string {
   return plain.length > LABEL ? plain.slice(0, LABEL - 1).trimEnd() + "…" : plain;
 }
 
-export function ref_add(agent: string, w: View.Waiting): void {
+// a text for an agent's composer to take once, in place of its own
+export const useSaid = create<Record<string, string | undefined>>(() => ({}));
+
+export function said_taken(agent: string): void {
+  useSaid.setState({ [agent]: undefined });
+}
+
+export function ref_add(agent: string, w: { id: number; text: string }, said?: string): void {
   const now = useRefs.getState()[agent] ?? [];
   if (!now.some((r) => r.id === w.id)) {
     put(agent, [...now, { id: w.id, label: label_of(w.text) }]);
+  }
+  if (said !== undefined) {
+    useSaid.setState({ [agent]: said });
   }
 }
 

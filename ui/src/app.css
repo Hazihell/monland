@@ -2439,6 +2439,24 @@
     padding: 0.25rem 0.25rem 0.5rem 0;
     font-size: 0.9375rem;
   }
+  .answers {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+  }
+  .answers .pillbtn {
+    max-width: 100%;
+    min-height: 2.75rem;
+    padding: 0.5rem 1rem;
+    border: 1px solid var(--edge);
+    color: var(--act-ink);
+    font-size: 0.9375rem;
+    line-height: 1.25;
+    overflow-wrap: anywhere;
+  }
+  .waited .answers {
+    margin-top: 0.25rem;
+  }
   .waited .acts {
     display: flex;
     gap: 0.5rem;
@@ -2458,7 +2476,7 @@
     text-decoration: line-through;
     text-decoration-color: color-mix(in oklab, var(--mid) 70%, transparent);
   }
-  .waited.handled .acts {
+  .waited.handled :is(.answers, .acts) {
     opacity: 0.45;
   }
   .waited.handled .round {
@@ -2500,6 +2518,7 @@
   }
   .todo {
     display: flex;
+    flex-wrap: wrap;
     align-items: flex-start;
     margin: 0 0.375rem;
     padding: 0 0.625rem 0 0.375rem;
@@ -2585,6 +2604,10 @@
     display: block;
     color: var(--dim);
     font-size: 0.8125rem;
+  }
+  .todo .answers {
+    flex-basis: 100%;
+    padding: 0 0 0.625rem 3rem;
   }
   .todo-add {
     display: flex;

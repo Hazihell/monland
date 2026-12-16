@@ -4,7 +4,7 @@ import * as View from "../../View.ts";
 import { useStep } from "./Back.tsx";
 import { act, holds, note, useMontroop, voice } from "./Montroop.ts";
 import { useGone, useLeaving } from "./Pages.tsx";
-import { ref_drop, ref_md, refs_clear, useRefs } from "./Refs.ts";
+import { ref_drop, ref_md, refs_clear, said_taken, useRefs, useSaid } from "./Refs.ts";
 import { viewer_open } from "./Viewer.tsx";
 
 // on a phone Enter is a new line: its keyboard has no Shift+Enter
@@ -207,6 +207,8 @@ export function Composer({ agent, name }: { agent: string; name: string }): Reac
   const [text, setText] = useState(() => sessionStorage.getItem(draft) ?? "");
   const [items, setItems] = useState<Item[]>([]);
   const refs = useRefs((s) => s[agent]) ?? [];
+  const said = useSaid((s) => s[agent]);
+  const [had, setHad] = useState<string>();
   const [stream, setStream] = useState<MediaStream | null>(null);
   const [shown, show_knobs, shut] = useStep(agent, "knobs");
   const [menu, gone] = useLeaving(shown);
@@ -252,6 +254,22 @@ export function Composer({ agent, name }: { agent: string; name: string }): Reac
     setAt(0);
     sessionStorage.setItem(draft, next);
   };
+
+  if (said !== had) {
+    setHad(said);
+    if (said !== undefined) {
+      type(said);
+    }
+  }
+  useEffect(() => {
+    if (said === undefined) {
+      return;
+    }
+    said_taken(agent);
+    const el = area.current;
+    el?.focus();
+    el?.setSelectionRange(el.value.length, el.value.length);
+  }, [agent, said]);
 
   const choose = (s: View.Slash) => {
     type("/" + s.name + " ");

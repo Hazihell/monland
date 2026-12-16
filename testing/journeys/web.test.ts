@@ -386,6 +386,44 @@ test.concurrent("the owner sees every mon's items waiting on them, grouped by mo
   await k.kill();
 });
 
+test.concurrent("the owner picks one of the answers a mon offers on a waiting item, from the waiting screen or its todo list, edits it in the chat and sends it, and the item no longer waits", async () => {
+  const k = await Troop.up();
+  const t = tag();
+  await fake.next(t + ": ask", { what: "tool", calls: [["todo", { action: "add", items: [{ text: "Which database for the cache?", state: "waiting", options: ["Postgres, it scales", "SQLite for now"] }] }]] });
+  await k.tell(t + ": ask");
+  await until("its turn on it", async () => (await chat(k)).some((m) => m.kind === "reply"));
+  const page = await phone(k, true);
+  const box = page.getByRole("textbox", { name: "Message Montroop" });
+  const typed = () => box.evaluate((el: HTMLTextAreaElement) => [el.value, document.activeElement === el, el.selectionStart, el.selectionEnd]);
+  const answers = page.getByRole("group", { name: "Answers" }).getByRole("button");
+  const users = async () => (await chat(k)).filter((m) => m.kind === "user").length;
+  const show = async () => ((await k.api("POST", "/api/agents/" + k.agent + "/todo", { action: "show" })).json as { todo: Array<Record<string, unknown>> }).todo;
+
+  await page.goto(k.url + "/waiting");
+  await answers.first().waitFor();
+  expect(await answers.allTextContents()).toEqual(["Postgres, it scales", "SQLite for now"]);
+  await answers.getByText("SQLite for now").tap();
+  await page.getByRole("button", { name: "Remove todo 1" }).waitFor();
+  expect(new URL(page.url()).pathname).toBe("/a/" + k.agent);
+  expect(await typed()).toEqual(["SQLite for now", true, 14, 14]);
+
+  await page.goto(k.url + "/a/" + k.agent + "/todo");
+  await answers.first().waitFor();
+  expect(await answers.allTextContents()).toEqual(["Postgres, it scales", "SQLite for now"]);
+  await answers.getByText("Postgres, it scales").tap();
+  await page.getByRole("button", { name: "Remove todo 1" }).waitFor();
+  expect(new URL(page.url()).pathname).toBe("/a/" + k.agent);
+  expect(await typed()).toEqual(["Postgres, it scales", true, 19, 19]);
+  expect(await users()).toBe(1);
+  expect((await show()).map((i) => [i.state, i.options])).toEqual([["waiting", ["Postgres, it scales", "SQLite for now"]]]);
+
+  await page.keyboard.type(", with a pool");
+  await page.getByRole("button", { name: "Send" }).tap();
+  expect(await until("the message kept", async () => (await chat(k)).find((m) => m.kind === "user" && m.text.startsWith("Postgres"))?.text)).toBe("Postgres, it scales, with a pool\n\n[Todo 1: Which database for the cache?](/a/" + k.agent + "/todo#1)");
+  expect(await show()).toEqual([{ id: 1, text: "Which database for the cache?", state: "open", topic: null }]);
+  await k.kill();
+});
+
 test.concurrent("the owner watches a held turn go on through a server restart, its live text and its answer shown without a reload", async () => {
   const k = await Troop.up({ held: "*" });
   const t = tag();

@@ -7,6 +7,7 @@ import * as View from "../../View.ts";
 import { Spans } from "./Markdown.tsx";
 import { note } from "./Montroop.ts";
 import { useGone } from "./Pages.tsx";
+import { Answers } from "./Waiting.tsx";
 
 type Send = (args: Record<string, unknown>) => Promise<boolean>;
 
@@ -119,7 +120,7 @@ function Sheet({ draft, set, items, send, close, leaving, gone }: { draft: Draft
   );
 }
 
-function Row({ item, send, edit, topic }: { item: Item; send: Send; edit: () => void; topic: boolean }): ReactNode {
+function Row({ item, send, edit, topic, agent }: { item: Item; send: Send; edit: () => void; topic: boolean; agent?: string }): ReactNode {
   const done = item.state === "done";
   return (
     <div className={"todo " + item.state}>
@@ -131,6 +132,7 @@ function Row({ item, send, edit, topic }: { item: Item; send: Send; edit: () => 
         {topic && item.topic !== null ? <small>{item.topic}</small> : null}
         <button type="button" aria-label={"Edit: " + item.text} />
       </div>
+      {agent === undefined || item.state !== "waiting" ? null : <Answers agent={agent} w={item} />}
     </div>
   );
 }
@@ -150,7 +152,7 @@ function Add({ send }: { send: Send }): ReactNode {
   );
 }
 
-export function TodoList({ items, send }: { items: Item[]; send: Send }): ReactNode {
+export function TodoList({ items, send, agent }: { items: Item[]; send: Send; agent?: string }): ReactNode {
   const [shown, setShown] = useState(() => laid(items));
   const [edit, setEdit] = useState<{ draft: Draft; leaving: boolean } | null>(null);
   const known = new Set([...shown.list, ...shown.fold]);
@@ -181,7 +183,7 @@ export function TodoList({ items, send }: { items: Item[]; send: Send }): ReactN
       {runs(list).map((run) => (
         <div key={run[0].id} role="group" aria-label={run[0].topic ?? "No topic"}>
           {run[0].topic === null ? null : <h3>{run[0].topic}</h3>}
-          {run.map((i) => <Row key={i.id} item={i} send={send} edit={() => open(i)} topic={false} />)}
+          {run.map((i) => <Row key={i.id} item={i} send={send} edit={() => open(i)} topic={false} agent={agent} />)}
         </div>
       ))}
       {fold.length === 0 ? null : (
