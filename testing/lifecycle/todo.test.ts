@@ -16,7 +16,6 @@ const todo = async (k: Troop, agent: string, args: object) => (await k.api("POST
 
 const other = async (k: Troop) => ((await k.api("POST", "/api/agents", { name: "Other", about: "Another mon.", prompt: "You are Other." })).json.agent as { id: string }).id;
 
-// the team as a browser's socket is told it, the latest first
 function team(k: Troop): { told: Mate[][]; close: () => void } {
   const told: Mate[][] = [];
   const ws = new WebSocket(k.url.replace("http", "ws") + "/ws?wire=" + WIRE + "&agent=" + k.agent, { headers: { cookie: k.cookie } } as unknown as string[]);

@@ -52,9 +52,6 @@ export function todo_left(items: Item[]): number {
   return items.filter((i) => i.state !== "done").length;
 }
 
-// ids in the order shown: the list's open items grouped by topic, the groups
-// in the order the whole list first has them, then what comes later; the
-// fold, what was done at first sight
 type Shown = { list: number[]; fold: number[] };
 
 function laid(items: Item[]): Shown {
@@ -65,7 +62,6 @@ function laid(items: Item[]): Shown {
   };
 }
 
-// each run of items of one topic, under its header
 function runs(items: Item[]): Item[][] {
   const out: Item[][] = [];
   for (const i of items) {
@@ -81,8 +77,6 @@ function runs(items: Item[]): Item[][] {
 
 type Draft = { id: number; text: string; topic: string };
 
-// an item's edit, over the list: what the list does meanwhile leaves the
-// typing as it is
 function Sheet({ draft, set, items, send, close, leaving, gone }: { draft: Draft; set: (d: Draft) => void; items: Item[]; send: Send; close: () => void; leaving: boolean; gone: () => void }): ReactNode {
   const box = useRef<HTMLDialogElement>(null);
   useLayoutEffect(() => box.current?.showModal(), []);
@@ -121,8 +115,6 @@ function Sheet({ draft, set, items, send, close, leaving, gone }: { draft: Draft
   );
 }
 
-// a tap on its text, off a link, edits it; the keyboard and a screen reader
-// reach the same through the text's button
 function Row({ item, send, edit, topic }: { item: Item; send: Send; edit: () => void; topic: boolean }): ReactNode {
   const done = item.state === "done";
   return (
@@ -154,8 +146,6 @@ function Add({ send }: { send: Send }): ReactNode {
   );
 }
 
-// while it is open an item keeps its place, done or not, and a new one comes
-// last: what is under the thumb stays there
 export function TodoList({ items, send }: { items: Item[]; send: Send }): ReactNode {
   const [shown, setShown] = useState(() => laid(items));
   const [edit, setEdit] = useState<{ draft: Draft; leaving: boolean } | null>(null);

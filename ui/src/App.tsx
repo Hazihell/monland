@@ -208,8 +208,6 @@ function Shell(): ReactNode {
   );
 }
 
-// Montroop opens on the agents; a wide screen has them beside, and here
-// what waits on the owner, or what to do
 function Home(): ReactNode {
   const wide = useMedia(WIDE);
   const any = useMontroop((s) => s.team.some((m) => m.archived === 0));

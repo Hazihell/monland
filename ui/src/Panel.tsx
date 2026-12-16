@@ -66,7 +66,6 @@ export function RunList({ agent }: { agent: string }): ReactNode {
   );
 }
 
-// nothing till the agent's list is in: a placeholder would only change size
 export function Todos({ agent }: { agent: string }): ReactNode {
   return useHeld(agent) ? <HeldTodos key={agent} agent={agent} /> : null;
 }

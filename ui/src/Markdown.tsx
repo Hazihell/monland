@@ -7,7 +7,6 @@ import { viewer_open } from "./Viewer.tsx";
 
 const COPIED = 1500;
 
-// a link to one of a mon's todo items: the mon, the item
 const TODO = /^\/a\/([a-z0-9]{1,16})\/todo#(\d+)$/;
 
 export function Copy({ text }: { text: string }): ReactNode {

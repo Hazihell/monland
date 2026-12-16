@@ -14,7 +14,6 @@ import { useNow } from "./Works.tsx";
 
 const MINUTE = 60e3;
 
-// an item as the screen first showed it, with its mon's name and face
 type Held = { agent: string; name: string; picture: string; w: View.Waiting };
 
 const key = (h: Held) => h.agent + "/" + h.w.id;
@@ -30,7 +29,6 @@ function Card({ h, handled, tick }: { h: Held; handled: boolean; tick: () => voi
   const navigate = useNavigate();
   const id = useId();
   const [open, setOpen] = useState(false);
-  // the note: undefined till read, null if it could not be
   const [text, setText] = useState<string | null | undefined>(undefined);
   const flip = () => {
     setOpen(!open);
@@ -65,8 +63,6 @@ function Card({ h, handled, tick }: { h: Held; handled: boolean; tick: () => voi
   );
 }
 
-// every mon's items waiting on the owner, the mons and their items oldest
-// first; one handled while the screen is open stays in place, struck through
 export function Waiting(): ReactNode {
   const team = useMontroop((s) => s.team);
   const live = team.filter((m) => m.archived === 0).flatMap((m) => m.waits.map((w): Held => ({ agent: m.id, name: m.name, picture: m.picture, w })));

@@ -3,8 +3,6 @@ import { parse } from "../../Json.ts";
 import * as Md from "../../Md.ts";
 import type * as View from "../../View.ts";
 
-// a mon's todo items its next message links, kept per mon in this tab
-// till it is sent
 type Ref = { id: number; label: string };
 
 const KEY = "montroop.refs.";
@@ -28,7 +26,6 @@ function put(agent: string, refs: Ref[]): void {
   useRefs.setState({ [agent]: refs });
 }
 
-// the item's text as a link's words: no link, url or bracket in it
 function label_of(text: string): string {
   const plain = Md.md_flat(text).replace(/\b(?:https?:\/\/|www\.)\S*/g, "").replace(/[[\]\\]/g, "").replace(/\s+/g, " ").replace(/[\s:,;]+$/, "").trim();
   return plain.length > LABEL ? plain.slice(0, LABEL - 1).trimEnd() + "…" : plain;

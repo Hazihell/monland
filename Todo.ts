@@ -49,7 +49,6 @@ function one_line(x: unknown): string {
   return text_of(x).replace(/\s+/g, " ").trim();
 }
 
-// sub: the list is a subagent's
 function fields(x: Record<string, unknown>, sub: boolean): Partial<Omit<Item, "id" | "since">> | string {
   const text = x.text === undefined ? undefined : one_line(x.text);
   const note = x.note === undefined ? undefined : text_of(x.note).trim();
@@ -76,8 +75,6 @@ function fields(x: Record<string, unknown>, sub: boolean): Partial<Omit<Item, "i
   return { ...(text === undefined ? {} : { text }), ...(state === undefined ? {} : { state }), ...(topic === undefined ? {} : { topic: topic === "" ? null : topic }), ...(note === undefined ? {} : { note }) };
 }
 
-// an empty note dropped, since set as the item turns waiting and dropped as
-// it stops
 function kept(item: Item): Item {
   const { note, since, ...rest } = item;
   return { ...rest, ...(note === undefined || note === "" ? {} : { note }), ...(item.state === "waiting" ? { since: since ?? Date.now() } : {}) };

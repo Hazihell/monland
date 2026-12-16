@@ -75,8 +75,6 @@ function Mate({ m, size }: { m: View.Mate; size: number }): ReactNode {
   );
 }
 
-// what every mon waits on the owner for, there even at none, so the mons
-// under it never move
 function Waits(): ReactNode {
   const n = useMontroop((s) => s.team.reduce((sum, m) => sum + (m.archived === 0 ? m.waits.length : 0), 0));
   const pop = usePop(n);

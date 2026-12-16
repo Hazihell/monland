@@ -143,7 +143,6 @@ const PAIR       = 200;
 
 const PICTURED   = 20;
 
-// a markdown link to an agent's todo item: the agent's id, the item's
 const TODO_LINK  = /\]\(\/a\/([a-z0-9]{1,16})\/todo#(\d+)\)/g;
 
 // the longest a /name's skill takes to load from its device

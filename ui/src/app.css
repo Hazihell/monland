@@ -548,7 +548,6 @@
       overscroll-behavior: contain;
       border-left: 1px solid var(--edge);
     }
-    /* the same height whatever the list holds: what is under it stays put */
     .panel-todo {
       height: 40dvh;
       overflow-y: auto;
@@ -2339,7 +2338,6 @@
     white-space: nowrap;
   }
 
-  /* what waits on the owner: a row over the mons, always there, and the screen of it */
   .waitrow {
     display: flex;
     align-items: center;
@@ -2471,7 +2469,6 @@
   .box li.ref > svg {
     color: var(--act-ink);
   }
-  /* a link to a mon's todo item, in a message: the app's own place, as a chip */
   .prose a.ref {
     display: inline-flex;
     max-width: 100%;
@@ -2605,7 +2602,6 @@
     color: var(--mid);
     opacity: 1;
   }
-  /* an item's edit: a sheet at the screen's foot on a phone, in its middle on a wide one */
   .todo-sheet {
     position: fixed;
     inset: auto 0.5rem calc(env(safe-area-inset-bottom) + 0.5rem);
