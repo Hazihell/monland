@@ -14,6 +14,9 @@ import { output, run } from "./Service.ts";
 // the branch a helper's worktree is made on, before its name
 const HELPER = "worktree-";
 
+// how much of two files is compared at a time
+const CHUNK = 2 ** 20;
+
 export namespace Worktree {
 
   function git(dir: string, args: string[]): { ok: boolean; out: string } {
@@ -137,15 +140,36 @@ export namespace Worktree {
     return [...count(ahead(dir, "HEAD", base), "commit", "not pushed"), ...count(changed, "file", "not committed"), ...count(ignored, "ignored file", "kept nowhere else")];
   }
 
+  // one it can't read counts as lost
   function copied(file: string, copy: string): boolean {
-    const [a, b] = [fs.lstatSync(file, { throwIfNoEntry: false }), fs.lstatSync(copy, { throwIfNoEntry: false })];
-    if (a === undefined || b === undefined) {
+    try {
+      const [a, b] = [fs.lstatSync(file), fs.lstatSync(copy)];
+      if (a.isSymbolicLink() || b.isSymbolicLink()) {
+        return a.isSymbolicLink() && b.isSymbolicLink() && fs.readlinkSync(file) === fs.readlinkSync(copy);
+      }
+      return a.isFile() && b.isFile() && a.size === b.size && (a.size <= CHUNK ? fs.readFileSync(file).equals(fs.readFileSync(copy)) : same(file, copy));
+    } catch {
       return false;
     }
-    if (a.isSymbolicLink() || b.isSymbolicLink()) {
-      return a.isSymbolicLink() && b.isSymbolicLink() && fs.readlinkSync(file) === fs.readlinkSync(copy);
+  }
+
+  function same(file: string, copy: string): boolean {
+    const [fa, fb] = [fs.openSync(file, "r"), fs.openSync(copy, "r")];
+    const [ba, bb] = [Buffer.allocUnsafe(CHUNK), Buffer.allocUnsafe(CHUNK)];
+    try {
+      for (;;) {
+        const n = fs.readSync(fa, ba, 0, CHUNK, null);
+        if (n !== fs.readSync(fb, bb, 0, CHUNK, null) || !ba.subarray(0, n).equals(bb.subarray(0, n))) {
+          return false;
+        }
+        if (n === 0) {
+          return true;
+        }
+      }
+    } finally {
+      fs.closeSync(fa);
+      fs.closeSync(fb);
     }
-    return a.isFile() && b.isFile() && a.size === b.size && fs.readFileSync(file).equals(fs.readFileSync(copy));
   }
 
   // the worktree and its branch removed, its helpers' with theirs; none

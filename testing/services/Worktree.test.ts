@@ -210,3 +210,17 @@ test("archiving refuses to lose an ignored file, in an ignored folder too, that 
   expect(Worktree.remove(r, "main", "troop/ignored", dir, false)).toBeNull();
   expect(fs.existsSync(dir)).toBe(false);
 });
+
+test("archiving refuses, not fails, when an ignored file can't be compared with the main worktree's", () => {
+  const r = repo();
+  fs.writeFileSync(path.join(r, ".gitignore"), "build\n");
+  git(r, "add", ".gitignore");
+  git(r, "commit", "-qm", "ignore");
+  fs.writeFileSync(path.join(r, "build"), "a file here\n");
+  const dir = place(r, "wt");
+  Worktree.make(r, "main", "troop/unreadable", dir);
+  fs.mkdirSync(path.join(dir, "build"));
+  fs.writeFileSync(path.join(dir, "build", "out.js"), "only here\n");
+  expect(Worktree.remove(r, "main", "troop/unreadable", dir, false)).toBe(dir + " has 1 ignored file kept nowhere else: push it first, or force");
+  expect(fs.existsSync(path.join(dir, "build", "out.js"))).toBe(true);
+});
