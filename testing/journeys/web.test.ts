@@ -388,9 +388,9 @@ test.concurrent("the owner sees every mon's items waiting on them, grouped by mo
 
 test.concurrent("on a narrow phone a waiting item's long unbroken path and link wrap, in its text and note on the waiting screen and on its mon's todo list", async () => {
   const k = await Troop.up();
-  const file = "storage_state_for_the_checkout_flow_of_the_payers_links_submon_kept_here.json";
+  const file = "storage_state_for_the_checkout_flow_of_the_shop_submon_kept_here.json";
   const url = "https://example.com/" + "a".repeat(90);
-  await k.api("POST", "/api/agents/" + k.agent + "/todo", { action: "add", items: [{ text: "Archive submon payers-links? It holds " + file + " " + url, state: "waiting", note: "src/e2e/.auth/" + file + ": 2 KB\n\n`" + file + "`\n\n" + url, options: ["Archive", "Keep"] }] });
+  await k.api("POST", "/api/agents/" + k.agent + "/todo", { action: "add", items: [{ text: "Archive submon tidy-owl? It holds " + file + " " + url, state: "waiting", note: "src/e2e/.auth/" + file + ": 2 KB\n\n`" + file + "`\n\n" + url, options: ["Archive", "Keep"] }] });
   const page = await phone(k, true);
   await page.setViewportSize({ width: 360, height: 800 });
   const over = (selector: string) => page.evaluate((s) => {
