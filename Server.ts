@@ -143,6 +143,9 @@ const PAIR       = 200;
 
 const PICTURED   = 20;
 
+// a markdown link to an agent's todo item: the agent's id, the item's
+const TODO_LINK  = /\]\(\/a\/([a-z0-9]{1,16})\/todo#(\d+)\)/g;
+
 // the longest a /name's skill takes to load from its device
 const SLASH_WAIT = 10e3;
 
@@ -284,6 +287,11 @@ export namespace Chat {
     }
     const text = (await Chat.read(body, at, body.size - at)).toString("utf8");
     const pics = [...images, ...await Chat.pictured(chat, text, images)];
+    const linked = [...text.matchAll(TODO_LINK)].flatMap(([, agent, id]) => (agent === chat.id ? [Number(id)] : []));
+    const answered = Todo.items(chat.id).filter((i) => i.state === "waiting" && linked.includes(i.id));
+    if (answered.length > 0) {
+      Todo.change(chat.id, { action: "update", items: answered.map((i) => ({ id: i.id, state: "open" })) });
+    }
     const why = await Run.take(chat.main, { kind: "user", text, images: pics, act: id, ...await slashed(chat, text) });
     return why === null ? {} : { error: why };
   }
@@ -1903,7 +1911,7 @@ export namespace Main {
   export function mates(): Mate[] {
     return Team.all().map((a) => {
       const chat = Main.chats.get(a.id);
-      return { id: a.id, name: a.name, about: a.about, picture: a.picture, unread: a.unread, last: chat === undefined ? "" : Chat.last(chat), busy: chat?.main.busy === true, edited: EDITED.get(a.id) ?? 0, archived: a.archived, works: Session.list(a.id).map(Sessions.row) };
+      return { id: a.id, name: a.name, about: a.about, picture: a.picture, unread: a.unread, last: chat === undefined ? "" : Chat.last(chat), busy: chat?.main.busy === true, edited: EDITED.get(a.id) ?? 0, archived: a.archived, works: Session.list(a.id).map(Sessions.row), waits: Todo.items(a.id).flatMap((i) => (i.state === "waiting" ? [{ id: i.id, text: i.text, since: i.since ?? 0, noted: i.note !== undefined }] : [])) };
     });
   }
 

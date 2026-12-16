@@ -1,5 +1,5 @@
 import "../home.ts";
-import { expect, test } from "bun:test";
+import { expect, setSystemTime, test } from "bun:test";
 import { Todo } from "../../Todo.ts";
 
 const plan = (whose: string) => Todo.tool(whose, { action: "add", items: [{ text: "Write the  parser\n" }, { text: "Test it", topic: "parser" }, { text: "Ship it", state: "doing" }] });
@@ -39,7 +39,7 @@ test("a change refused says why and changes nothing", () => {
   expect(Todo.tool("m4", { action: "update", items: Array.from({ length: 101 }, () => ({ id: 1, state: "done" })) })).toEqual({ text: "At most 100 items a call.", fail: true });
   expect(Todo.tool("m4", { action: "remove", ids: Array.from({ length: 101 }, () => 1) })).toEqual({ text: "At most 100 items a call.", fail: true });
   expect(Todo.tool("m4", { action: "add", items: [{ text: "Fine", topic: "t".repeat(41) }] })).toEqual({ text: "A topic has at most 40 characters.", fail: true });
-  expect(Todo.tool("m4", { action: "update", items: [{ id: 1, state: "finished" }] })).toEqual({ text: "state is open, doing or done.", fail: true });
+  expect(Todo.tool("m4", { action: "update", items: [{ id: 1, state: "finished" }] })).toEqual({ text: "state is open, doing, waiting or done.", fail: true });
   expect(Todo.tool("m4", { action: "update", items: [{ id: 1, state: "done" }, { id: 9, state: "done" }] })).toEqual({ text: "No item 9.", fail: true });
   expect(Todo.tool("m4", { action: "move", id: 1, to: 4 })).toEqual({ text: "to is a position from 1 to 3.", fail: true });
   expect(Todo.tool("m4", { action: "remove", ids: [9] })).toEqual({ text: "No item 9.", fail: true });
@@ -58,7 +58,7 @@ test("a list keeps at most 100 items, each up to 500 characters, whatever their 
 test("the context's block holds the open and doing items, none done, and nothing once none is left", () => {
   plan("m6");
   Todo.tool("m6", { action: "update", items: [{ id: 1, state: "done" }] });
-  expect(Todo.block("m6").text).toBe("Your todo list's open and doing items, as id|state|text, done ones left out (the todo tool changes it):\n2|open|[parser] Test it\n3|doing|Ship it\n\n");
+  expect(Todo.block("m6").text).toBe("Your todo list's open, doing and waiting items, as id|state|text, done ones left out (the todo tool changes it):\n2|open|[parser] Test it\n3|doing|Ship it\n\n");
   Todo.tool("m6", { action: "update", items: [{ id: 2, state: "done" }, { id: 3, state: "done" }] });
   expect(Todo.block("m6").text).toBe("");
 });
@@ -71,4 +71,38 @@ test("each agent and each submon has a list of its own, and a dropped one is gon
   Todo.drop("s7");
   expect(Todo.items("s7")).toEqual([]);
   expect(Todo.items("m7")).toHaveLength(3);
+});
+
+test("an item waiting on the user says since when, from the moment it turned waiting until it stops", () => {
+  setSystemTime(new Date("2026-03-01T10:00:00Z"));
+  Todo.tool("w1", { action: "add", items: [{ text: "Approve the release", state: "waiting" }, { text: "Pick a name" }] });
+  setSystemTime(new Date("2026-03-01T11:00:00Z"));
+  Todo.tool("w1", { action: "update", items: [{ id: 1, text: "Approve the release, v2", since: 5 }, { id: 2, state: "waiting" }] });
+  expect(Todo.items("w1")).toEqual([
+    { id: 1, text: "Approve the release, v2", state: "waiting", topic: null, since: Date.parse("2026-03-01T10:00:00Z") },
+    { id: 2, text: "Pick a name", state: "waiting", topic: null, since: Date.parse("2026-03-01T11:00:00Z") },
+  ]);
+  Todo.tool("w1", { action: "update", items: [{ id: 1, state: "open" }] });
+  setSystemTime();
+  expect(Todo.items("w1")[0]).toEqual({ id: 1, text: "Approve the release, v2", state: "open", topic: null });
+});
+
+test("a note is optional, at most 2000 characters, \"\" clears it, and only show gives it back, under a waiting item", () => {
+  expect(Todo.tool("w2", { action: "add", items: [{ text: "Answer the question", state: "waiting" }] }).fail).toBe(false);
+  expect(Todo.tool("w2", { action: "add", items: [{ text: "Too long", state: "waiting", note: "x".repeat(2001) }] })).toEqual({ text: "A note has at most 2000 characters.", fail: true });
+  const added = Todo.tool("w2", { action: "add", items: [{ text: "Merge PR 18", state: "waiting", note: "  Tests pass.\n\n- one\n- two\n" }, { text: "Later", note: "Not now." }] });
+  expect(added.text).toBe("Your todo list, as id|state|text:\n1|waiting|Answer the question\n2|waiting|Merge PR 18\n3|open|Later");
+  expect(Todo.tool("w2", { action: "add", items: [{ text: "Long", note: "y".repeat(2000) }] }).fail).toBe(false);
+  expect(Todo.block("w2").text).toBe("Your todo list's open, doing and waiting items, as id|state|text, done ones left out (the todo tool changes it):\n1|waiting|Answer the question\n2|waiting|Merge PR 18\n3|open|Later\n4|open|Long\n\n");
+  expect(Todo.tool("w2", { action: "show" }).text).toBe("Your todo list, as id|state|text:\n1|waiting|Answer the question\n2|waiting|Merge PR 18\n  Tests pass.\n\n  - one\n  - two\n3|open|Later\n4|open|Long");
+  Todo.tool("w2", { action: "update", items: [{ id: 2, note: "" }] });
+  expect(Todo.tool("w2", { action: "show" }).text).toBe("Your todo list, as id|state|text:\n1|waiting|Answer the question\n2|waiting|Merge PR 18\n3|open|Later\n4|open|Long");
+});
+
+test("a subagent's list takes no waiting items, and says why", () => {
+  Todo.tool("s8", { action: "add", items: [{ text: "Its own" }] }, true);
+  const refused = { text: "A subagent's list has no waiting items: a subagent reports what needs the user, and its agent lists that.", fail: true };
+  expect(Todo.tool("s8", { action: "add", items: [{ text: "Ask", state: "waiting" }] }, true)).toEqual(refused);
+  expect(Todo.tool("s8", { action: "update", items: [{ id: 1, state: "waiting" }] }, true)).toEqual(refused);
+  expect(Todo.items("s8")).toEqual([{ id: 1, text: "Its own", state: "open", topic: null }]);
 });

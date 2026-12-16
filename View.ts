@@ -33,8 +33,12 @@ export type Live = { kind: Kind; text: string; of?: string };
 
 // an agent as the chat list shows it: last, its last message's gist;
 // works, its subagents; edited: when its settings last changed while this
-// server runs, so a settings page open on it reads them again
-export type Mate = { id: string; name: string; about: string; picture: string; unread: number; last: string; busy: boolean; archived: number; works?: SessionRow[]; edited?: number };
+// server runs, so a settings page open on it reads them again; waits, its
+// todo items waiting on the user
+export type Mate = { id: string; name: string; about: string; picture: string; unread: number; last: string; busy: boolean; archived: number; works?: SessionRow[]; edited?: number; waits: Waiting[] };
+
+// noted: it has a note, which the todo's show gives
+type Waiting = { id: number; text: string; since: number; noted: boolean };
 
 // what a subagent waits on: a usage limit's reset
 export type Waits = "limit" | null;

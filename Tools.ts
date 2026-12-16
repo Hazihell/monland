@@ -122,9 +122,10 @@ const OWN: Spec[] = [
   spec("search", "Search every message in this chat for a literal, case-insensitive word or phrase (1–500 characters), however old. Returns oldest first: message id, UTC date, kind and a short matching excerpt; zoom(id, 1) opens the full message. since/until are inclusive YYYY-MM-DD dates. limit defaults to 20, at most 100. after continues after a message id. No regular expressions.", { query: STR, since: STR, until: STR, limit: INT, after: INT }, ["query"]),
   spec("date", "The date and time of message id.", { id: INT }, ["id"]),
 ];
-const TODO = spec("todo", "Your todo list, kept across turns, summaries and server restarts, and shown to the user, who may tick, add and edit items too. Keep it for work of several steps or topics, and for what the user leaves for later: add items as they come up, set the one you work on doing and each done once it is, so it always shows where things stand. Its open and doing items are put in your context as you work, outside any summary; done ones only the user sees. show: the list as it is now, the user's changes too. add: items, each with its text and, to group it by, a topic. update: items by id, only the fields given change (topic \"\": none). move: the item id to position to (1: the top). remove: items by ids. Each answers with the whole list.", {
+// sub: a subagent's, which has no waiting items
+const todo = (sub: boolean): Spec => spec("todo", "Your todo list, kept across turns, summaries and server restarts, and shown to the user, who may tick, add and edit items too. Keep it for work of several steps or topics, and for what the user leaves for later: add items as they come up, set the one you work on doing and each done once it is, so it always shows where things stand. " + (sub ? "Its open and doing items" : "Set an item waiting for what needs the user (an answer, a decision, an approval): it is listed for them with every agent's waiting items on one screen. Its text says what you need from them, with the full link when there is one; its note, if you want one, holds proof, options or longer context (markdown, at most 2000 characters; \"\": none), and only show gives it back. Waiting is only a label and never blocks you: go on with other work. A message of the user's that links the item (/a/<your id>/todo#<id>) answers it, and it turns open again. Its open, doing and waiting items") + " are put in your context as you work, outside any summary; done ones only the user sees. show: the list as it is now, the user's changes too. add: items, each with its text and, to group it by, a topic. update: items by id, only the fields given change (topic \"\": none). move: the item id to position to (1: the top). remove: items by ids. Each answers with the whole list.", {
   action : { type: "string", enum: ["show", "add", "update", "move", "remove"] },
-  items  : { type: "array", items: { type: "object", properties: { id: INT, text: STR, state: { type: "string", enum: [...STATES] }, topic: STR } } },
+  items  : { type: "array", items: { type: "object", properties: { id: INT, text: STR, state: { type: "string", enum: STATES.filter((s) => !sub || s !== "waiting") }, topic: STR, ...(sub ? {} : { note: STR }) } } },
   id     : INT,
   to     : INT,
   ids    : { type: "array", items: INT },
@@ -458,7 +459,7 @@ export namespace Tools {
   // the same for every agent of the same settings, so one cached copy
   // serves them all; sub: the ones a subagent may be offered
   export function list(sub = false, manage = false): Spec[] {
-    return sub ? [...OWN, TODO, ...KIT, SKILL] : [...OWN, TODO, ...boss(), SETTINGS, ...(manage ? [AGENTS] : []), ...KIT, SKILL];
+    return sub ? [...OWN, todo(true), ...KIT, SKILL] : [...OWN, todo(false), ...boss(), SETTINGS, ...(manage ? [AGENTS] : []), ...KIT, SKILL];
   }
 
   export function listed(tools: Tools, who: string): Spec[] {
@@ -538,7 +539,7 @@ export namespace Tools {
         return Pins.tool(args, who);
       }
       case "todo": {
-        return Todo.tool(by.as === "subagent" ? by.id : who, args);
+        return by.as === "subagent" ? Todo.tool(by.id, args, true) : Todo.tool(who, args);
       }
       case "agents": {
         return seat.agents.on() ? seat.agents.run(args) : { text: "Your Manage agents setting is off.", fail: true };
