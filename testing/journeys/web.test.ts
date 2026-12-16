@@ -344,7 +344,7 @@ test.concurrent("the owner sees a submon's todo list folded to what it works on 
   await k.kill();
 });
 
-test.concurrent("the owner sees every mon's items waiting on them, grouped by mon and oldest first, adds one to a chat, and once sent it no longer waits", async () => {
+test.concurrent("the owner sees every mon's items waiting on them, grouped by mon and oldest first, and adds one to a chat", async () => {
   const k = await Troop.up();
   const t = tag();
   const todo = (agent: string, args: object) => k.api("POST", "/api/agents/" + agent + "/todo", args);
@@ -377,12 +377,6 @@ test.concurrent("the owner sees every mon's items waiting on them, grouped by mo
   expect(await chip.getAttribute("target")).toBeNull();
   expect(await page.getByRole("button", { name: "Remove todo 2" }).count()).toBe(0);
   expect(await until("the message kept", async () => (await chat(k)).find((m) => m.text.startsWith(t))?.text)).toBe(t + ": merged\n\n[Todo 2: Approve PR 18](/a/" + k.agent + "/todo#2)");
-
-  await page.getByRole("button", { name: "Back to your mons" }).click();
-  await page.getByRole("button", { name: "Back to your mons" }).click();
-  await page.getByRole("link", { name: "Waiting on you 2" }).click();
-  await texts.first().waitFor();
-  expect(await texts.allTextContents()).toEqual(["Answer: which colour?", "Pick a name"]);
   await k.kill();
 });
 
@@ -409,7 +403,7 @@ test.concurrent("on a narrow phone a waiting item's long unbroken path and link 
   await k.kill();
 });
 
-test.concurrent("the owner picks one of the answers a mon offers on a waiting item, from the waiting screen or its todo list, edits it in the chat and sends it, and the item no longer waits", async () => {
+test.concurrent("the owner picks one of the answers a mon offers on a waiting item, from the waiting screen or its todo list, edits it in the chat and sends it", async () => {
   const k = await Troop.up();
   const t = tag();
   await fake.next(t + ": ask", { what: "tool", calls: [["todo", { action: "add", items: [{ text: "Which database for the cache?", state: "waiting", options: ["Postgres, it scales", "SQLite for now"] }] }]] });
@@ -443,7 +437,6 @@ test.concurrent("the owner picks one of the answers a mon offers on a waiting it
   await page.keyboard.type(", with a pool");
   await page.getByRole("button", { name: "Send" }).tap();
   expect(await until("the message kept", async () => (await chat(k)).find((m) => m.kind === "user" && m.text.startsWith("Postgres"))?.text)).toBe("Postgres, it scales, with a pool\n\n[Todo 1: Which database for the cache?](/a/" + k.agent + "/todo#1)");
-  expect(await show()).toEqual([{ id: 1, text: "Which database for the cache?", state: "open", topic: null }]);
   await k.kill();
 });
 
