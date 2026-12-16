@@ -93,7 +93,7 @@ export namespace Cleanup {
     const at = Sessions.at_stake(r.session);
     const ask = "Archive submon " + r.name + "? ";
     const files = at.entries?.reduce((n, e) => n + e.files, 0) ?? 0;
-    if (at.plain && at.entries !== null && files === 0) {
+    if (at.plain && at.commits === 0 && files === 0) {
       return { text: ask + "Its folder isn't in git, so archiving deletes it, though it holds no file.", note: "", options: OPTIONS };
     }
     if (at.commits === null || at.entries === null || at.commits + files === 0) {
@@ -103,7 +103,7 @@ export namespace Cleanup {
     const held = [...commits, ...(files > 0 ? [count(files, "file") + " (" + size_show(at.entries.reduce((n, e) => n + e.bytes, 0)) + ")"] : [])].join(" and ");
     const lines = [...commits.map((c) => c + " not pushed"), ...at.entries.toSorted((a, b) => b.bytes - a.bytes).map((e) => e.path + ": " + (e.path.endsWith("/") ? count(e.files, "file") + ", " : "") + size_show(e.bytes))];
     const shown = lines.length > LINES ? [...lines.slice(0, LINES - 1), "and " + (lines.length - LINES + 1) + " more"] : lines;
-    return { text: ask + (at.plain ? "Its folder isn't in git, so archiving deletes its " + held + "." : "It holds " + held + " kept nowhere else."), note: shown.map((l) => clipped(l, LINE)).join("\n"), options: OPTIONS };
+    return { text: ask + "It holds " + held + " kept nowhere else.", note: shown.map((l) => clipped(l, LINE)).join("\n"), options: OPTIONS };
   }
 
   function count(n: number, what: string): string {

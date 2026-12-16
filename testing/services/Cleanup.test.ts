@@ -86,7 +86,7 @@ test("an idle submon in a plain folder isn't archived nor its folder deleted, an
   tick();
   tick();
   expect([Session.get(s.id)?.archived, fs.readFileSync(path.join(s.worktree, "notes.txt"), "utf8")]).toEqual([0, "notes\n"]);
-  expect(Todo.items("agent-c").map((i) => [i.state, i.topic, i.text, i.note])).toEqual([["waiting", "Cleanup", "Archive submon " + s.name + "? Its folder isn't in git, so archiving deletes its 1 file (6 B).", "notes.txt: 6 B"]]);
+  expect(Todo.items("agent-c").map((i) => [i.state, i.topic, i.text, i.note])).toEqual([["waiting", "Cleanup", "Archive submon " + s.name + "? It holds 1 file (6 B) kept nowhere else.", "notes.txt: 6 B"]]);
 });
 
 test("an idle submon in an empty plain folder isn't archived, and its item says the folder would go though it holds no file", () => {
@@ -95,6 +95,18 @@ test("an idle submon in an empty plain folder isn't archived, and its item says 
   tick();
   expect([Session.get(s.id)?.archived, fs.existsSync(s.worktree)]).toEqual([0, true]);
   expect(Todo.items("agent-j").map((i) => [i.text, i.options])).toEqual([["Archive submon " + s.name + "? Its folder isn't in git, so archiving deletes it, though it holds no file.", ["Archive", "Keep"]]]);
+});
+
+test("a lead with a commit on no remote, its worker in an empty plain folder, gets an item naming the commit", () => {
+  const lead = submon("agent-k", repo());
+  git(lead.worktree, "commit", "-q", "--allow-empty", "-m", "work");
+  const folder = path.join(DIR, "folders", "worker-k");
+  fs.mkdirSync(folder, { recursive: true });
+  const w = Session.add({ id: crypto.randomUUID().slice(0, 8), name: "worker-k", agent: "agent-k", repo: "", base: "", branch: "", worktree: folder, provider: "claude", account: "", model: "claude-haiku-5-5", effort: "low", memory: 0, write: 1, dir: path.join(DIR, "sessions", "worker-k"), script: "", parent: lead.id, report: "agent", ephemeral: 0 }, "the task");
+  Session.apply(w.id, { seq: 1, at: 1, ev: { k: "end", ok: true, text: "Done." } }, () => false).forEach((f) => f.do === "wake" && Session.sent(f.wake.id));
+
+  tick();
+  expect(Todo.items("agent-k").map((i) => [i.text, i.note])).toEqual([["Archive submon " + lead.name + "? It holds 1 commit kept nowhere else.", "1 commit not pushed"]]);
 });
 
 test("each refused submon of a mon gets a waiting item of its own, saying in plain words what archiving would delete and how big, the biggest first, its install folders left out, and no absolute path", () => {
