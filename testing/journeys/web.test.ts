@@ -207,6 +207,48 @@ test.concurrent("the owner sees a submon's todo list folded to what it works on 
   await k.kill();
 });
 
+test.concurrent("the owner sees every mon's items waiting on them, grouped by mon and oldest first, adds one to a chat, and once sent it no longer waits", async () => {
+  const k = await Troop.up();
+  const t = tag();
+  const todo = (agent: string, args: object) => k.api("POST", "/api/agents/" + agent + "/todo", args);
+  const two = ((await k.api("POST", "/api/agents", { name: "Other", about: "Another mon.", prompt: "You are Other." })).json.agent as { id: string }).id;
+  await todo(k.agent, { action: "add", items: [{ text: "Pick a name" }] });
+  await todo(k.agent, { action: "add", items: [{ text: "Approve PR 18 https://example.com/pr/18", state: "waiting", note: "Tests **pass**." }] });
+  await Bun.sleep(5);
+  await todo(two, { action: "add", items: [{ text: "Answer: which colour?", state: "waiting" }] });
+  await Bun.sleep(5);
+  await todo(k.agent, { action: "update", items: [{ id: 1, state: "waiting" }] });
+  const page = await phone(k, true);
+  await page.goto(k.url + "/");
+
+  await page.getByRole("link", { name: "Waiting on you 3" }).click();
+  const texts = page.getByRole("article").locator("p:first-child");
+  await texts.first().waitFor();
+  expect(await texts.allTextContents()).toEqual(["Approve PR 18 https://example.com/pr/18", "Pick a name", "Answer: which colour?"]);
+  await page.getByRole("group", { name: "Other" }).getByText("Answer: which colour?").waitFor();
+  expect(await page.getByRole("link", { name: "https://example.com/pr/18" }).getAttribute("href")).toBe("https://example.com/pr/18");
+  await page.getByRole("button", { name: "Note" }).click();
+  await page.getByText("Tests pass.").waitFor();
+
+  await page.getByRole("article").first().getByRole("button", { name: "Add to chat" }).click();
+  await page.getByRole("button", { name: "Remove todo 2" }).waitFor();
+  expect(new URL(page.url()).pathname).toBe("/a/" + k.agent);
+  await page.getByRole("textbox", { name: "Message Montroop" }).fill(t + ": merged");
+  await page.getByRole("button", { name: "Send" }).click();
+  const chip = page.getByRole("link", { name: "Todo 2: Approve PR 18" });
+  expect(await chip.getAttribute("href")).toBe("/a/" + k.agent + "/todo#2");
+  expect(await chip.getAttribute("target")).toBeNull();
+  expect(await page.getByRole("button", { name: "Remove todo 2" }).count()).toBe(0);
+  expect(await until("the message kept", async () => (await chat(k)).find((m) => m.text.startsWith(t))?.text)).toBe(t + ": merged\n\n[Todo 2: Approve PR 18](/a/" + k.agent + "/todo#2)");
+
+  await page.getByRole("button", { name: "Back to your mons" }).click();
+  await page.getByRole("button", { name: "Back to your mons" }).click();
+  await page.getByRole("link", { name: "Waiting on you 2" }).click();
+  await texts.first().waitFor();
+  expect(await texts.allTextContents()).toEqual(["Answer: which colour?", "Pick a name"]);
+  await k.kill();
+});
+
 test.concurrent("the owner watches a held turn go on through a server restart, its live text and its answer shown without a reload", async () => {
   const k = await Troop.up({ held: "*" });
   const t = tag();

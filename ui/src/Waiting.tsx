@@ -1,0 +1,113 @@
+import { CaretDownIcon, CheckIcon } from "@phosphor-icons/react";
+import { Link, useNavigate } from "@tanstack/react-router";
+import { useId, useState, type ReactNode } from "react";
+import { text_of } from "../../Json.ts";
+import * as Md from "../../Md.ts";
+import type { Item } from "../../Todo.ts";
+import * as View from "../../View.ts";
+import { Face } from "./Avatar.tsx";
+import { Back } from "./Back.tsx";
+import { Blocks, Spans } from "./Markdown.tsx";
+import { note, useMontroop } from "./Montroop.ts";
+import { ref_add } from "./Refs.ts";
+import { useNow } from "./Works.tsx";
+
+const MINUTE = 60e3;
+
+// an item as the screen first showed it, with its mon's name and face
+type Held = { agent: string; name: string; picture: string; w: View.Waiting };
+
+const key = (h: Held) => h.agent + "/" + h.w.id;
+
+const todo_url = (agent: string) => "/api/agents/" + agent + "/todo";
+
+function Age({ since }: { since: number }): ReactNode {
+  const m = Math.floor((useNow(true) - since) / MINUTE);
+  return <small>{m < 1 ? "just now" : (m < 60 ? m + "m" : m < 1440 ? Math.floor(m / 60) + "h" : Math.floor(m / 1440) + "d") + " ago"}</small>;
+}
+
+function Card({ h, handled, tick }: { h: Held; handled: boolean; tick: () => void }): ReactNode {
+  const navigate = useNavigate();
+  const id = useId();
+  const [open, setOpen] = useState(false);
+  // the note: undefined till read, null if it could not be
+  const [text, setText] = useState<string | null | undefined>(undefined);
+  const flip = () => {
+    setOpen(!open);
+    if (!open && typeof text !== "string") {
+      setText(undefined);
+      void View.post(todo_url(h.agent), { action: "show" }).then((out) => setText(out.ok === true ? (out.todo as Item[]).find((i) => i.id === h.w.id)?.note ?? "" : null));
+    }
+  };
+  const add = () => {
+    ref_add(h.agent, h.w);
+    void navigate({ to: "/a/$agent", params: { agent: h.agent } });
+  };
+  return (
+    <article className={"waited" + (handled ? " handled" : "")} aria-labelledby={id}>
+      <div onClick={(ev) => h.w.noted && !(ev.target instanceof Element && ev.target.closest("a, button") !== null) && flip()}>
+        <p id={id}><Spans x={Md.md_spans(h.w.text)} /></p>
+        <p className="meta">
+          <Age since={h.w.since} />
+          {h.w.noted ? <button type="button" aria-expanded={open} onClick={flip}>Note<CaretDownIcon size={13} weight="bold" /></button> : null}
+        </p>
+      </div>
+      {!open ? null : (
+        <div className="prose">
+          {text === undefined ? <p className="text-mid">…</p> : text === null ? <p className="text-mid">Could not read the note.</p> : <Blocks x={Md.md_parse(text)} />}
+        </div>
+      )}
+      <div className="acts">
+        <button type="button" className="pillbtn go" disabled={handled} onClick={add}>Add to chat</button>
+        <button type="button" className="round small" aria-label="Done" aria-pressed={handled} disabled={handled} onClick={tick}><CheckIcon size={18} weight="bold" /></button>
+      </div>
+    </article>
+  );
+}
+
+// every mon's items waiting on the owner, the mons and their items oldest
+// first; one handled while the screen is open stays in place, struck through
+export function Waiting(): ReactNode {
+  const team = useMontroop((s) => s.team);
+  const live = team.filter((m) => m.archived === 0).flatMap((m) => m.waits.map((w): Held => ({ agent: m.id, name: m.name, picture: m.picture, w })));
+  const [kept, setKept] = useState(() => new Map<string, Held>());
+  const [ticked, setTicked] = useState(() => new Set<string>());
+  const fresh = live.filter((h) => JSON.stringify(kept.get(key(h))) !== JSON.stringify(h));
+  if (fresh.length > 0) {
+    setKept(new Map([...kept, ...fresh.map((h): [string, Held] => [key(h), h])]));
+  }
+  const waiting = new Set(live.map(key));
+  const mons = new Map<string, Held[]>();
+  for (const h of [...kept.values()].sort((a, b) => a.w.since - b.w.since)) {
+    mons.set(h.agent, [...(mons.get(h.agent) ?? []), h]);
+  }
+  const tick = (h: Held) => {
+    setTicked((all) => new Set(all).add(key(h)));
+    void View.post(todo_url(h.agent), { action: "update", items: [{ id: h.w.id, state: "done" }] }).then((out) => {
+      if (out.ok !== true) {
+        note(text_of(out.error, "Could not tick it."));
+        setTicked((all) => new Set([...all].filter((k) => k !== key(h))));
+      }
+    });
+  };
+  return (
+    <section className="page">
+      <header className="head pl-3.5">
+        <Back to="/" label="Back to your mons" className="back" />
+        <h1 className="truncate pl-1.5">Waiting on you</h1>
+      </header>
+      <div className="scroll pb-4">
+        {mons.size === 0 ? <p className="lede">Nothing waits on you. What a mon needs from you, an answer, a decision or an approval, shows here.</p> : null}
+        {[...mons].map(([agent, items]) => (
+          <div key={agent} role="group" aria-label={items[0].name} className="waits">
+            <Link to="/a/$agent" params={{ agent }}>
+              <Face picture={items[0].picture} id={agent} size={32} />
+              <b>{items[0].name}</b>
+            </Link>
+            {items.map((h) => <Card key={key(h)} h={h} handled={!waiting.has(key(h)) || ticked.has(key(h))} tick={() => tick(h)} />)}
+          </div>
+        ))}
+      </div>
+    </section>
+  );
+}

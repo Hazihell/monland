@@ -521,6 +521,11 @@ export function md_flat(s: string): string {
   return spans_text(span_parse(s));
 }
 
+// one line's spans, never a block: "- x" stays text
+export function md_spans(s: string): Span[] {
+  return span_parse(s);
+}
+
 export function md_pasted(s: string): Array<[number, number, string, string]> {
   const out: Array<[number, number, string, string]> = [];
   for (let k = s.indexOf("](/media/"); k >= 0; k = s.indexOf("](/media/", k + 1)) {

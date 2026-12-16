@@ -22,7 +22,7 @@ const SW         = file_path(UI["/sw.js"]);
 const WEB: Record<string, string> = { ...UI, "/": PAGE };
 
 // the app's own places, each the page; an agent's are AGENT_PAGE's
-for (const place of ["/settings", "/new"]) {
+for (const place of ["/settings", "/new", "/waiting"]) {
   WEB[place] = PAGE;
 }
 
