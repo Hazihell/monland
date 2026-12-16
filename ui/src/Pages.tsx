@@ -1,4 +1,4 @@
-import { GearSixIcon, PlusIcon, PushPinIcon } from "@phosphor-icons/react";
+import { GearSixIcon, HourglassMediumIcon, PlusIcon, PushPinIcon } from "@phosphor-icons/react";
 import { Link } from "@tanstack/react-router";
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import type { Pin } from "../../Pins.ts";
@@ -69,7 +69,20 @@ function Mate({ m, size }: { m: View.Mate; size: number }): ReactNode {
         <p className="named"><b>{m.name}</b><Minis items={minis_of(works)} label={works_said(works)} /></p>
         <small>{MOODS[mood] === "" ? null : <span className="sr-only">{MOODS[mood] + ". "}</span>}{said}</small>
       </div>
+      {m.waits.length > 0 ? <span className="waits-n" aria-label={m.waits.length + " waiting on you"}><HourglassMediumIcon size={15} weight="bold" />{m.waits.length}</span> : null}
       {m.unread > 0 ? <span key={m.unread} className={"badge" + pop} aria-label={m.unread + " unread"}>{m.unread}</span> : null}
+    </Link>
+  );
+}
+
+function Waits(): ReactNode {
+  const n = useMontroop((s) => s.team.reduce((sum, m) => sum + (m.archived === 0 ? m.waits.length : 0), 0));
+  const pop = usePop(n);
+  return (
+    <Link to="/waiting" className={"waitrow" + (n === 0 ? " none" : "")}>
+      <HourglassMediumIcon size={22} />
+      <span>Waiting on you</span>
+      <b key={n} className={"badge" + pop}>{n}</b>
     </Link>
   );
 }
@@ -85,6 +98,7 @@ export function Agents({ side = false }: { side?: boolean }): ReactNode {
         <Link to="/new" className="round gl" aria-label="New mon"><PlusIcon size={22} weight="bold" /></Link>
         <Link to="/settings" className="round gl" aria-label="Montroop's settings"><GearSixIcon size={22} /></Link>
       </header>
+      <Waits />
       <div className="scroll px-1.5 pb-4">
         {team.map((m) => <Mate key={m.id} m={m} size={side ? 56 : 68} />)}
       </div>

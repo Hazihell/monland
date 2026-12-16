@@ -1,10 +1,13 @@
-import { CheckIcon, CopyIcon, PaperclipIcon } from "@phosphor-icons/react";
+import { CheckIcon, CopyIcon, ListChecksIcon, PaperclipIcon } from "@phosphor-icons/react";
+import { Link } from "@tanstack/react-router";
 import { useEffect, useState, type CSSProperties, type ReactNode } from "react";
 import * as Md from "../../Md.ts";
 import * as View from "../../View.ts";
 import { viewer_open } from "./Viewer.tsx";
 
 const COPIED = 1500;
+
+const TODO = /^\/a\/([a-z0-9]{1,16})\/todo#(\d+)$/;
 
 export function Copy({ text }: { text: string }): ReactNode {
   const [done, setDone] = useState(false);
@@ -73,7 +76,7 @@ function Pict({ s }: { s: Extract<Md.Span, { $: "Pict" }> }): ReactNode {
   }
 }
 
-function Spans({ x }: { x: Md.Span[] }): ReactNode {
+export function Spans({ x }: { x: Md.Span[] }): ReactNode {
   return x.map((s, k) => {
     switch (s.$) {
       case "Text": {
@@ -92,7 +95,10 @@ function Spans({ x }: { x: Md.Span[] }): ReactNode {
         return <del key={k}><Spans x={s.x} /></del>;
       }
       case "Link": {
-        return View.store_file(s.k)
+        const todo = TODO.exec(s.k);
+        return todo !== null
+          ? <Link key={k} to="/a/$agent/todo" params={{ agent: todo[1] }} hash={todo[2]} className="ref"><ListChecksIcon size={16} /><span><Spans x={s.x} /></span></Link>
+          : View.store_file(s.k)
           ? <Chip key={k} url={s.k} name={Md.spans_text(s.x)} />
           : <a key={k} href={s.k} title={s.t === "" ? undefined : s.t} target="_blank" rel="noopener"><Spans x={s.x} /></a>;
       }

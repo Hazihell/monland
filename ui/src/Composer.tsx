@@ -1,9 +1,10 @@
-import { ArrowUpIcon, CaretDownIcon, CheckIcon, FileIcon, MicrophoneIcon, PlusIcon, StopIcon, WarningIcon, XIcon } from "@phosphor-icons/react";
+import { ArrowUpIcon, CaretDownIcon, CheckIcon, FileIcon, ListChecksIcon, MicrophoneIcon, PlusIcon, StopIcon, WarningIcon, XIcon } from "@phosphor-icons/react";
 import { useEffect, useId, useRef, useState, type ClipboardEvent, type KeyboardEvent, type MouseEvent, type ReactNode } from "react";
 import * as View from "../../View.ts";
 import { useStep } from "./Back.tsx";
 import { act, holds, note, useMontroop, voice } from "./Montroop.ts";
 import { useGone, useLeaving } from "./Pages.tsx";
+import { ref_drop, ref_md, refs_clear, useRefs } from "./Refs.ts";
 import { viewer_open } from "./Viewer.tsx";
 
 // on a phone Enter is a new line: its keyboard has no Shift+Enter
@@ -205,6 +206,7 @@ export function Composer({ agent, name }: { agent: string; name: string }): Reac
   const draft = "montroop.draft." + agent;
   const [text, setText] = useState(() => sessionStorage.getItem(draft) ?? "");
   const [items, setItems] = useState<Item[]>([]);
+  const refs = useRefs((s) => s[agent]) ?? [];
   const [stream, setStream] = useState<MediaStream | null>(null);
   const [shown, show_knobs, shut] = useStep(agent, "knobs");
   const [menu, gone] = useLeaving(shown);
@@ -235,8 +237,8 @@ export function Composer({ agent, name }: { agent: string; name: string }): Reac
   const list = listing ? found : View.slash_find(skills, was);
   const on = Math.min(at, list.length - 1);
   useLetGo(area);
-  const blank = text.trim() === "" && items.length === 0;
-  const open = FULL || focused || kept || text !== "" || items.length > 0 || stream !== null || menu === "on";
+  const blank = text.trim() === "" && items.length === 0 && refs.length === 0;
+  const open = FULL || focused || kept || text !== "" || items.length > 0 || refs.length > 0 || stream !== null || menu === "on";
   const lossy = stream !== null || items.length > 0;
   useEffect(() => {
     holds("box", lossy);
@@ -268,11 +270,12 @@ export function Composer({ agent, name }: { agent: string; name: string }): Reac
       return;
     }
     after.current = false;
-    const said = [text.trim(), now.map(md_of).join("\n")].filter((t) => t !== "").join("\n\n");
+    const said = [text.trim(), [...refs.map((r) => ref_md(agent, r)), ...now.map(md_of)].join("\n")].filter((t) => t !== "").join("\n\n");
     act({ $: "Send", text: said }, () => setText((t) => (t.trim() === "" ? said : t)));
     now.forEach((i) => i.peek !== "" && URL.revokeObjectURL(i.peek));
     type("");
     setItems([]);
+    refs_clear(agent);
   };
 
   const change = (key: number, to: Partial<Item>) => {
@@ -449,8 +452,18 @@ export function Composer({ agent, name }: { agent: string; name: string }): Reac
         {menu === false ? null : <Knobs opener={opener} shut={shut} leaving={menu === "leaving"} gone={gone} />}
         {slashes === false ? null : <Slashes id={id} found={list} on={on} choose={choose} point={setAt} leaving={slashes === "leaving"} gone={faded} />}
         <div className="words">
-          {items.length === 0 ? null : (
+          {items.length + refs.length === 0 ? null : (
             <ul>
+              {refs.map((r) => (
+                <li key={"ref" + r.id} className="ref" title={r.label}>
+                  <ListChecksIcon size={18} />
+                  <span>
+                    <b>{r.label === "" ? "Todo " + r.id : r.label}</b>
+                    <small>Todo {r.id}</small>
+                  </span>
+                  <button type="button" aria-label={"Remove todo " + r.id} onClick={() => ref_drop(agent, r.id)}><XIcon size={14} weight="bold" /></button>
+                </li>
+              ))}
               {items.map((item) => (
                 <li key={item.key} data-state={item.state} title={item.name} style={{ "--part": item.part.toFixed(2) } as React.CSSProperties}>
                   {item.peek !== "" ? <img src={item.peek} alt={item.name} onClick={(ev) => viewer_open(ev.currentTarget)} /> : item.state === "bad" ? <WarningIcon size={18} weight="fill" /> : <FileIcon size={18} />}

@@ -10,6 +10,7 @@ import { Menu, Panel, useGoing } from "./Panel.tsx";
 import { list_set, panel_set, usePrefs } from "./Prefs.ts";
 import { Timeline } from "./Timeline.tsx";
 import { Viewer } from "./Viewer.tsx";
+import { Waiting } from "./Waiting.tsx";
 
 // the pages few visits open come when first opened
 const Importer  = lazy(() => import("./Importer.tsx"));
@@ -186,11 +187,11 @@ function Shell(): ReactNode {
   const at = useMatches({ select: (all) => all.at(-1)?.routeId });
   const wide = useMedia(WIDE);
   const listed = usePrefs((s) => s.list);
-  const split = wide && (path === "/" || path.startsWith("/a/") || path === "/new");
+  const split = wide && (path === "/" || path.startsWith("/a/") || path === "/new" || path === "/waiting");
   // with the column away the button takes the top left corner: a chat's floating
   // head has it level with its own buttons, and a page with a back button of
   // its own moves over for it
-  const tucked = !split || listed ? "" : " tucked" + (at === chat.id ? " headed" : "") + (at === home.id || at === chat.id ? "" : " backed");
+  const tucked = !split || listed ? "" : " tucked" + (at === chat.id ? " headed" : "") + (at === home.id || at === chat.id || at === waiting.id ? "" : " backed");
   const [aurora, setAurora] = useState<HTMLElement | null>(null);
   useLamps(aurora);
   if (signed === null) {
@@ -207,7 +208,6 @@ function Shell(): ReactNode {
   );
 }
 
-// Montroop opens on the agents; a wide screen has them beside, and here what to do
 function Home(): ReactNode {
   const wide = useMedia(WIDE);
   const any = useMontroop((s) => s.team.some((m) => m.archived === 0));
@@ -215,11 +215,14 @@ function Home(): ReactNode {
   if (!wide) {
     return <Agents />;
   }
+  if (any) {
+    return <Waiting />;
+  }
   return (
     <section className="page">
       <div className="m-auto grid max-w-xs justify-items-center gap-3 p-6 text-center">
         <Avatar look={look_of("", "montroop")} mood="idle" size={88} lit />
-        <p className="text-mid">{!listed ? "Show your mons to open a chat." : any ? "Pick a mon to open its chat." : "Mons are your agents. Make your first one with the + button."}</p>
+        <p className="text-mid">{!listed ? "Show your mons to open a chat." : "Mons are your agents. Make your first one with the + button."}</p>
       </div>
     </section>
   );
@@ -341,8 +344,9 @@ const work     = createRoute({ getParentRoute: () => root, path: "/a/$agent/w/$i
 const memory   = createRoute({ getParentRoute: () => root, path: "/a/$agent/memory", component: () => <Memory agent={memory.useParams().agent} /> });
 const tree     = createRoute({ getParentRoute: () => root, path: "/a/$agent/tree", component: () => <Tree agent={tree.useParams().agent} /> });
 const settings = createRoute({ getParentRoute: () => root, path: "/settings", component: Settings });
+const waiting  = createRoute({ getParentRoute: () => root, path: "/waiting", component: Waiting });
 
-export const router = createRouter({ routeTree: root.addChildren([home, chat, fresh, edit, look, running, todo, work, memory, tree, settings]), defaultViewTransition: TURNS && { types: turn } });
+export const router = createRouter({ routeTree: root.addChildren([home, chat, fresh, edit, look, running, todo, work, memory, tree, settings, waiting]), defaultViewTransition: TURNS && { types: turn } });
 
 declare module "@tanstack/react-router" {
   interface Register {

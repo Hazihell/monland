@@ -1039,7 +1039,7 @@ export namespace Sessions {
       }
       case "todo": {
         const s = Session.get(id);
-        const items = s === null || s.archived !== 0 ? "No subagent " + id + "." : Todo.change(id, rec(body) ? body : {});
+        const items = s === null || s.archived !== 0 ? "No subagent " + id + "." : Todo.change(id, rec(body) ? body : {}, true);
         return typeof items === "string" ? out(items) : out(null, { todo: items });
       }
       case "seen": {

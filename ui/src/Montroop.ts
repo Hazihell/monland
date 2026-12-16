@@ -271,7 +271,7 @@ function copy_draw(): void {
   const team = parsed(localStorage.getItem(TEAM));
   View.view_adopt(v, Array.isArray(opening) ? (opening as View.Server[]) : []);
   if (v.team.length === 0 && get(team, "wire") === View.WIRE && Array.isArray(get(team, "team"))) {
-    v.team = get(team, "team") as View.Mate[];
+    v.team = (get(team, "team") as Array<Omit<View.Mate, "waits"> & { waits?: View.Waiting[] }>).map((m) => ({ ...m, waits: m.waits ?? [] }));
   }
   copy_take();
 }

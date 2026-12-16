@@ -67,11 +67,11 @@ export function RunList({ agent }: { agent: string }): ReactNode {
 }
 
 export function Todos({ agent }: { agent: string }): ReactNode {
-  const held = useHeld(agent);
+  return useHeld(agent) ? <HeldTodos key={agent} agent={agent} /> : null;
+}
+
+function HeldTodos({ agent }: { agent: string }): ReactNode {
   const [items, send] = useTodo(useMontroop((s) => s.todo), "/api/agents/" + agent + "/todo");
-  if (!held) {
-    return <p className="lede py-2">…</p>;
-  }
   return <TodoList items={items} send={send} />;
 }
 
@@ -148,6 +148,7 @@ export function Menu({ agent, face, close, leaving, gone }: { agent: string; fac
   const going = useGoing(agent);
   const full = useContext(agent);
   const left = useMontroop((s) => (s.agent === agent && s.loaded ? todo_left(s.todo) : 0));
+  const waits = useMontroop((s) => (s.agent === agent && s.loaded ? s.todo.filter((i) => i.state === "waiting").length : 0));
   const state = useMontroop((s) => (s.offline ? "Offline" : MOODS[mood]));
   useGone(box, leaving, gone);
   useEffect(() => {
@@ -192,7 +193,7 @@ export function Menu({ agent, face, close, leaving, gone }: { agent: string; fac
           </Link>
           <Link role="menuitem" to="/a/$agent/todo" params={{ agent }} replace>
             <ListChecksIcon size={20} />Todo
-            {left === 0 ? null : <small>{left} open</small>}
+            {left === 0 ? null : <small>{[waits === 0 ? "" : waits + " waiting", left === waits ? "" : left - waits + " open"].filter((x) => x !== "").join(" · ")}</small>}
           </Link>
           <Link role="menuitem" to="/a/$agent/memory" params={{ agent }} replace>
             <BrainIcon size={20} />Memory
@@ -222,7 +223,7 @@ export function Panel({ agent }: { agent: string }): ReactNode {
       <Who agent={agent} />
       <Context agent={agent} />
       <h2 className="label pt-3">Todo</h2>
-      <Todos agent={agent} />
+      <div className="panel-todo"><Todos agent={agent} /></div>
       <h2 className="label pt-3">Running</h2>
       <RunList agent={agent} />
       <Places agent={agent} />

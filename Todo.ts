@@ -3,11 +3,13 @@ import type { Block } from "./AskAI.ts";
 import { get, list, rec, text_of } from "./Json.ts";
 import { Owner } from "./Owner.ts";
 
-export const STATES = ["open", "doing", "done"] as const;
+export const STATES = ["open", "doing", "waiting", "done"] as const;
 
 type State = (typeof STATES)[number];
 
-export type Item = { id: number; text: string; state: State; topic: string | null };
+// note: what a waiting item's text has no room for, only show gives back;
+// since: when it turned waiting, while it is
+export type Item = { id: number; text: string; state: State; topic: string | null; note?: string; since?: number };
 
 const MOST = 100;
 
@@ -15,7 +17,9 @@ const LONGEST = 500;
 
 const TOPIC = 40;
 
-const HEAD = "Your todo list's open and doing items, as id|state|text, done ones left out (the todo tool changes it):";
+const NOTE = 2000;
+
+const HEAD = "Your todo list's open, doing and waiting items, as id|state|text, done ones left out (the todo tool changes it):";
 
 const WATCHERS: Array<(whose: string) => void> = [];
 
@@ -45,8 +49,9 @@ function one_line(x: unknown): string {
   return text_of(x).replace(/\s+/g, " ").trim();
 }
 
-function fields(x: Record<string, unknown>): Partial<Omit<Item, "id">> | string {
+function fields(x: Record<string, unknown>, sub: boolean): Partial<Omit<Item, "id" | "since">> | string {
   const text = x.text === undefined ? undefined : one_line(x.text);
+  const note = x.note === undefined ? undefined : text_of(x.note).trim();
   const topic = x.topic === undefined || x.topic === null ? undefined : one_line(x.topic);
   const state = x.state === undefined ? undefined : STATES.find((s) => s === x.state);
   if (text === "") {
@@ -59,9 +64,20 @@ function fields(x: Record<string, unknown>): Partial<Omit<Item, "id">> | string 
     return "A topic has at most " + TOPIC + " characters.";
   }
   if (x.state !== undefined && state === undefined) {
-    return "state is open, doing or done.";
+    return "state is open, doing, waiting or done.";
   }
-  return { ...(text === undefined ? {} : { text }), ...(state === undefined ? {} : { state }), ...(topic === undefined ? {} : { topic: topic === "" ? null : topic }) };
+  if (sub && state === "waiting") {
+    return "A subagent's list has no waiting items: a subagent reports what needs the user, and its agent lists that.";
+  }
+  if (note !== undefined && note.length > NOTE) {
+    return "A note has at most " + NOTE + " characters.";
+  }
+  return { ...(text === undefined ? {} : { text }), ...(state === undefined ? {} : { state }), ...(topic === undefined ? {} : { topic: topic === "" ? null : topic }), ...(note === undefined ? {} : { note }) };
+}
+
+function kept(item: Item): Item {
+  const { note, since, ...rest } = item;
+  return { ...rest, ...(note === undefined || note === "" ? {} : { note }), ...(item.state === "waiting" ? { since: since ?? Date.now() } : {}) };
 }
 
 function ids(x: unknown): number[] {
@@ -79,7 +95,7 @@ export namespace Todo {
     WATCHERS.push(fn);
   }
 
-  export function change(whose: string, args: Record<string, unknown>): Item[] | string {
+  export function change(whose: string, args: Record<string, unknown>, sub = false): Item[] | string {
     const { items: all, next } = read(whose);
     const given = list(get(args, "items")).filter(rec);
     if (given.length > MOST || list(args.ids).length > MOST) {
@@ -99,14 +115,14 @@ export namespace Todo {
           }
           const made: Item[] = [];
           for (const x of given) {
-            const f = fields(x);
+            const f = fields(x, sub);
             if (typeof f === "string") {
               return f;
             }
             if (f.text === undefined) {
               return "An item needs its text.";
             }
-            made.push({ id: next + made.length, text: f.text, state: f.state ?? "open", topic: f.topic ?? null });
+            made.push(kept({ ...f, id: next + made.length, text: f.text, state: f.state ?? "open", topic: f.topic ?? null }));
           }
           return [...all, ...made];
         }
@@ -116,14 +132,14 @@ export namespace Todo {
           }
           let out = all;
           for (const x of given) {
-            const f = fields(x);
+            const f = fields(x, sub);
             if (typeof f === "string") {
               return f;
             }
             if (!out.some((i) => i.id === Number(x.id))) {
               return "No item " + text_of(x.id, "without an id") + ".";
             }
-            out = out.map((i) => (i.id === Number(x.id) ? { ...i, ...f } : i));
+            out = out.map((i) => (i.id === Number(x.id) ? kept({ ...i, ...f }) : i));
           }
           return out;
         }
@@ -157,12 +173,13 @@ export namespace Todo {
     return after;
   }
 
-  export function tool(whose: string, args: Record<string, unknown>): Out {
-    const out = change(whose, args);
+  export function tool(whose: string, args: Record<string, unknown>, sub = false): Out {
+    const out = change(whose, args, sub);
     if (typeof out === "string") {
       return { text: out, fail: true };
     }
-    return { text: out.length === 0 ? "Your todo list is empty." : "Your todo list, as id|state|text:\n" + out.map(line).join("\n"), fail: false };
+    const shown = (i: Item) => line(i) + (args.action === "show" && i.state === "waiting" && i.note !== undefined ? "\n" + i.note.replace(/^(?=.)/gm, "  ") : "");
+    return { text: out.length === 0 ? "Your todo list is empty." : "Your todo list, as id|state|text:\n" + out.map(shown).join("\n"), fail: false };
   }
 
   export function block(whose: string): Block {

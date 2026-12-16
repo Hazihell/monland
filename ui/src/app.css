@@ -548,6 +548,12 @@
       overscroll-behavior: contain;
       border-left: 1px solid var(--edge);
     }
+    .panel-todo {
+      height: 40dvh;
+      overflow-y: auto;
+      overscroll-behavior: contain;
+      border-bottom: 1px solid var(--edge);
+    }
   }
 
   .head, .scroll {
@@ -2332,6 +2338,159 @@
     white-space: nowrap;
   }
 
+  .waitrow {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+    margin: 0 0.375rem 0.25rem;
+    padding: 0.625rem 1.25rem 0.625rem 1.375rem;
+    border-radius: 1.25rem;
+    color: var(--act-ink);
+    font-weight: 600;
+    transition: background-color 160ms var(--ease-out), color 160ms var(--ease-out);
+  }
+  .waitrow > span {
+    flex: 1;
+    color: var(--ink);
+  }
+  .waitrow.none, .waitrow.none > span {
+    color: var(--dim);
+  }
+  .waitrow.none .badge {
+    background: var(--raise);
+    color: var(--mid);
+  }
+  .waitrow:active, .side .waitrow[aria-current="page"] {
+    background: var(--raise);
+  }
+  @media (hover: hover) {
+    .waitrow:hover {
+      background: var(--raise);
+    }
+  }
+  .ag .waits-n {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    gap: 0.1875rem;
+    color: var(--act-ink);
+    font-size: 0.875rem;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+  }
+  .waits {
+    padding-bottom: 0.5rem;
+  }
+  .waits > a {
+    position: sticky;
+    z-index: 1;
+    top: 0;
+    display: flex;
+    align-items: center;
+    gap: 0.625rem;
+    padding: 0.5rem 1.375rem;
+    background: color-mix(in oklab, var(--ground) 86%, transparent);
+    backdrop-filter: blur(16px);
+    font-family: var(--font-display);
+    font-size: 1.0625rem;
+  }
+  .waited {
+    margin: 0.25rem 0.875rem 0.5rem;
+    padding: 0.75rem 0.75rem 0.75rem 1rem;
+    border: 1px solid var(--edge);
+    border-radius: 1.25rem;
+    background: var(--glass);
+  }
+  .waited > div:first-child > p:first-child {
+    padding-right: 0.25rem;
+    overflow-wrap: anywhere;
+  }
+  .waited a {
+    color: var(--act-ink);
+    text-decoration: underline;
+    text-decoration-thickness: 1px;
+    text-underline-offset: 0.18em;
+  }
+  .waited .meta {
+    display: flex;
+    align-items: center;
+    gap: 0.25rem;
+    min-height: 2.75rem;
+    margin-bottom: -0.25rem;
+    color: var(--mid);
+    font-size: 0.875rem;
+  }
+  .waited .meta button {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.3125rem;
+    min-height: 2.75rem;
+    padding: 0 0.625rem;
+    color: var(--act-ink);
+    font-weight: 600;
+  }
+  .waited .meta button > svg {
+    transition: rotate 200ms var(--ease-out);
+  }
+  .waited .meta button[aria-expanded="true"] > svg {
+    rotate: 180deg;
+  }
+  .waited .prose {
+    padding: 0.25rem 0.25rem 0.5rem 0;
+    font-size: 0.9375rem;
+  }
+  .waited .acts {
+    display: flex;
+    gap: 0.5rem;
+    margin-top: 0.25rem;
+  }
+  .waited .acts .pillbtn {
+    flex: 1;
+    min-height: 2.75rem;
+    box-shadow: none;
+  }
+  .waited .acts .round {
+    border: 1px solid var(--edge);
+    color: var(--mid);
+  }
+  .waited.handled > div:first-child > p:first-child {
+    color: var(--mid);
+    text-decoration: line-through;
+    text-decoration-color: color-mix(in oklab, var(--mid) 70%, transparent);
+  }
+  .waited.handled .acts {
+    opacity: 0.45;
+  }
+  .waited.handled .round {
+    border-color: var(--ok);
+    background: var(--ok);
+    color: var(--ground);
+  }
+  .box li.ref > svg {
+    color: var(--act-ink);
+  }
+  .prose a.ref {
+    display: inline-flex;
+    max-width: 100%;
+    align-items: center;
+    gap: 0.375rem;
+    padding: 0.25rem 0.75rem;
+    border-radius: 999px;
+    background: var(--raise);
+    font-size: 0.875rem;
+    margin: 0.125rem 0;
+    text-decoration: none;
+    vertical-align: middle;
+  }
+  .prose a.ref > span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .msg.user .prose a.ref {
+    background: color-mix(in oklab, var(--on-act) 16%, transparent);
+  }
+
   .todos h3 {
     padding: 0.75rem 1.375rem 0;
     color: var(--mid);
@@ -2383,16 +2542,34 @@
     animation: pulse 1.6s ease-in-out infinite;
     content: "";
   }
+  .todo.waiting .tick i {
+    border-color: var(--act-ink);
+    background: color-mix(in oklab, var(--act) 18%, transparent);
+    color: var(--act-ink);
+  }
   .todo.done .tick i {
     border-color: var(--ok);
     background: var(--ok);
   }
   .todo-text {
+    position: relative;
     flex: 1;
     min-width: 0;
     padding: 0.625rem 0 0.625rem 0.25rem;
     overflow-wrap: anywhere;
-    text-align: left;
+    cursor: pointer;
+  }
+  .todo-text a {
+    color: var(--act-ink);
+    text-decoration: underline;
+    text-decoration-thickness: 1px;
+    text-underline-offset: 0.18em;
+  }
+  .todo-text > button {
+    position: absolute;
+    inset: 0.25rem -0.375rem 0.25rem 0;
+    border-radius: 0.75rem;
+    pointer-events: none;
   }
   .todo.doing .todo-text {
     font-weight: 600;
@@ -2409,15 +2586,13 @@
     color: var(--dim);
     font-size: 0.8125rem;
   }
-  .todo-add, .todo-edit > div {
+  .todo-add {
     display: flex;
     align-items: center;
     gap: 0.5rem;
-  }
-  .todo-add {
     padding: 0.25rem 1rem 0.375rem;
   }
-  .todo-add .field, .todo-edit .field {
+  .todo-add .field, .todo-sheet .field {
     min-height: 2.75rem;
     padding-block: 0.5rem;
   }
@@ -2427,18 +2602,59 @@
     color: var(--mid);
     opacity: 1;
   }
-  .todo-edit {
-    display: grid;
-    gap: 0.5rem;
-    padding: 0.25rem 1rem 0.5rem;
+  .todo-sheet {
+    position: fixed;
+    inset: auto 0.5rem calc(env(safe-area-inset-bottom) + 0.5rem);
+    width: auto;
+    max-width: 34rem;
+    max-height: calc(100dvh - 1rem);
+    margin: 0 auto;
+    padding: 0;
+    color: var(--ink);
   }
-  .todo-edit .round {
+  @media (min-width: 48rem) {
+    .todo-sheet {
+      inset: 0;
+      margin: auto;
+      transform-origin: 50% 50%;
+    }
+  }
+  .todo-sheet::backdrop {
+    background: #00000066;
+    transition: opacity 260ms var(--ease-out);
+  }
+  @starting-style {
+    .todo-sheet::backdrop {
+      opacity: 0;
+    }
+  }
+  .todo-sheet.leaving::backdrop {
+    opacity: 0;
+    transition-duration: 200ms;
+  }
+  .todo-sheet form {
+    display: grid;
+    gap: 0.625rem;
+    padding: 1rem 0.875rem 0.875rem;
+  }
+  .todo-sheet textarea {
+    min-height: 2.75rem;
+    max-height: 22lh;
+    resize: none;
+    field-sizing: content;
+  }
+  .todo-sheet footer {
+    display: flex;
+    gap: 0.5rem;
+    padding-top: 0.25rem;
+  }
+  .todo-sheet .round {
+    margin-right: auto;
     background: var(--raise);
   }
-  .todo-edit .pillbtn {
-    flex: none;
+  .todo-sheet .pillbtn {
     min-height: 2.75rem;
-    padding: 0 1rem;
+    padding: 0 1.25rem;
     font-size: 0.9375rem;
   }
   .todo-done > summary {
