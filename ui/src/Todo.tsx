@@ -7,7 +7,7 @@ import * as View from "../../View.ts";
 import { Spans } from "./Markdown.tsx";
 import { note } from "./Montroop.ts";
 import { useGone } from "./Pages.tsx";
-import { Answers } from "./Waiting.tsx";
+import { WaitActs } from "./Waiting.tsx";
 
 type Send = (args: Record<string, unknown>) => Promise<boolean>;
 
@@ -132,7 +132,7 @@ function Row({ item, send, edit, topic, agent }: { item: Item; send: Send; edit:
         {topic && item.topic !== null ? <small>{item.topic}</small> : null}
         <button type="button" aria-label={"Edit: " + item.text} />
       </div>
-      {agent === undefined || item.state !== "waiting" ? null : <Answers agent={agent} w={item} />}
+      {agent === undefined || item.state !== "waiting" ? null : <WaitActs agent={agent} w={item} />}
     </div>
   );
 }

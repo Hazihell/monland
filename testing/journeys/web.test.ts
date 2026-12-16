@@ -403,7 +403,7 @@ test.concurrent("on a narrow phone a waiting item's long unbroken path and link 
   await k.kill();
 });
 
-test.concurrent("the owner picks one of the answers a mon offers on a waiting item, from the waiting screen or its todo list, edits it in the chat and sends it", async () => {
+test.concurrent("the owner adds a waiting item to its mon's chat from its todo list, picks one of the answers it offers, from the waiting screen or its todo list, without sending a thing, then edits it in the chat and sends it", async () => {
   const k = await Troop.up();
   const t = tag();
   await fake.next(t + ": ask", { what: "tool", calls: [["todo", { action: "add", items: [{ text: "Which database for the cache?", state: "waiting", options: ["Postgres, it scales", "SQLite for now"] }] }]] });
@@ -415,20 +415,31 @@ test.concurrent("the owner picks one of the answers a mon offers on a waiting it
   const answers = page.getByRole("group", { name: "Answers" }).getByRole("button");
   const users = async () => (await chat(k)).filter((m) => m.kind === "user").length;
   const show = async () => ((await k.api("POST", "/api/agents/" + k.agent + "/todo", { action: "show" })).json as { todo: Array<Record<string, unknown>> }).todo;
+  const chip = page.getByRole("button", { name: "Remove todo 1" });
+
+  await page.goto(k.url + "/a/" + k.agent + "/todo");
+  await page.getByRole("button", { name: "Add to chat" }).tap();
+  await chip.waitFor();
+  expect(new URL(page.url()).pathname).toBe("/a/" + k.agent);
+  expect(await box.inputValue()).toBe("");
+  await chip.tap();
+  await chip.waitFor({ state: "detached" });
 
   await page.goto(k.url + "/waiting");
   await answers.first().waitFor();
   expect(await answers.allTextContents()).toEqual(["Postgres, it scales", "SQLite for now"]);
   await answers.getByText("SQLite for now").tap();
-  await page.getByRole("button", { name: "Remove todo 1" }).waitFor();
+  await chip.waitFor();
   expect(new URL(page.url()).pathname).toBe("/a/" + k.agent);
   expect(await typed()).toEqual(["SQLite for now", true, 14, 14]);
+  await chip.tap();
+  await chip.waitFor({ state: "detached" });
 
   await page.goto(k.url + "/a/" + k.agent + "/todo");
   await answers.first().waitFor();
   expect(await answers.allTextContents()).toEqual(["Postgres, it scales", "SQLite for now"]);
   await answers.getByText("Postgres, it scales").tap();
-  await page.getByRole("button", { name: "Remove todo 1" }).waitFor();
+  await chip.waitFor();
   expect(new URL(page.url()).pathname).toBe("/a/" + k.agent);
   expect(await typed()).toEqual(["Postgres, it scales", true, 19, 19]);
   expect(await users()).toBe(1);
