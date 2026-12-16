@@ -5,9 +5,7 @@
 // while it holds work found nowhere else (unless forced); or a worktree on
 // no branch, for work that keeps nothing. The worktrees its own helpers
 // make go in a folder beside it (nest): each removed once it holds nothing
-// to keep (tidy), or with it. One an agent made in its scratch folder is
-// removed once it holds nothing to keep and nothing touched it for long
-// (retire).
+// to keep (tidy), or with it.
 
 import * as fs from "node:fs";
 import * as path from "node:path";
@@ -120,8 +118,6 @@ export namespace Worktree {
     return r.ok ? null : "git worktree add failed: " + r.out;
   }
 
-  // the commits of ref that are neither on a remote branch nor on base
-  // ("": none); null: git couldn't count them (base gone, say)
   function ahead(dir: string, ref: string, base: string): number | null {
     const r = git(dir, ["rev-list", "--count", ref, "--not", "--remotes", ...(base === "" ? [] : [base])]);
     return r.ok ? Number(r.out) || 0 : null;
@@ -164,7 +160,6 @@ export namespace Worktree {
     return null;
   }
 
-  // the worktrees whose folders are gone forgotten by repo
   export function prune(repo: string): void {
     git(repo, ["worktree", "prune"]);
   }

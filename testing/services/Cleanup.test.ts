@@ -14,22 +14,21 @@ import { git, repo } from "../rig.ts";
 
 const DAY = 864e5;
 
+// one tick to the next: past the week a scratch sweep waits
+const NEXT = 8 * DAY;
+
 Team.open();
 
-// each tick a week and a day after the last, so each sweeps the scratch
-// folders too, long after anything here was last touched
 let clock = Date.now() + 20 * DAY;
 
 function tick(): number {
-  clock += 8 * DAY;
+  clock += NEXT;
   Cleanup.tick(clock);
   return clock;
 }
 
 let made = 0;
 
-// a subagent of agent's whose run is done: on a branch of its own in a
-// worktree of r, or with no repo in a folder of its own
 function submon(agent: string, r: string | null): Session {
   const name = "sub" + ++made;
   const id = crypto.randomUUID().slice(0, 8);
@@ -119,7 +118,7 @@ test("the weekly sweep removes a mon's old scratch worktree that is clean and pu
   const notes = path.join(home, "notes");
   fs.mkdirSync(notes, { recursive: true });
   fs.utimesSync(notes, new Date("2026-01-02T12:00:00Z"), new Date("2026-01-02T12:00:00Z"));
-  const soon = new Date(clock + 8 * DAY);
+  const soon = new Date(clock + NEXT);
   fs.utimesSync(at("young"), soon, soon);
 
   tick();

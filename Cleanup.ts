@@ -20,11 +20,8 @@ import { Team } from "./Team.ts";
 import { NOTE, Todo } from "./Todo.ts";
 import { Worktree } from "./Worktree.ts";
 
-// what an agent is told of once: key, what it's known by ("session <id>",
-// "folder <path>"); line, its line in the item's note
 type Left = { agent: string; key: string; line: string };
 
-// each kind's item, of how many it names
 const KINDS = {
   submons : (n: number) => n + " finished submon" + (n === 1 ? "" : "s") + " not archived: archiving would delete work kept nowhere else",
   folders : (n: number) => n + " old scratch folder" + (n === 1 ? "" : "s") + " kept: only a clean worktree whose work is on a remote is removed",
@@ -40,7 +37,6 @@ const TICK = 3600e3;
 
 const WEEK = 7 * DAY;
 
-// the key of when the scratch folders were last swept
 const SWEPT = "scratch swept";
 
 let MADE = false;
@@ -74,18 +70,11 @@ export namespace Cleanup {
     }
   }
 
-  // one waiting item per agent of what it wasn't told of yet, as many as
-  // its note has room for, each kept as told with it; none while its
-  // list refuses it (full), to try again
   function tell(kind: keyof typeof KINDS, left: Left[], now: number): void {
     const db = opened();
     const fresh = left.filter((l) => db.query("select 1 from cleanup where key = ?").get(l.key) === null);
     for (const agent of new Set(fresh.map((l) => l.agent))) {
-      let room = NOTE + 1;
-      const told = fresh.filter((l) => l.agent === agent).map((l) => ({ ...l, line: l.line.length > LINE ? l.line.slice(0, LINE - 1) + "…" : l.line })).filter((l) => {
-        room -= l.line.length + 1;
-        return room >= 0;
-      });
+      const told = fitted(fresh.filter((l) => l.agent === agent));
       db.transaction(() => {
         const item = { text: KINDS[kind](told.length), state: "waiting", topic: TOPIC, note: told.map((l) => l.line).join("\n") };
         if (typeof Todo.change(agent, { action: "add", items: [item] }) !== "string") {
@@ -95,32 +84,35 @@ export namespace Cleanup {
     }
   }
 
-  // each agent's scratch folder swept: its worktrees that hold nothing to
-  // keep and nothing touched since before removed, and what's no worktree,
-  // untouched since then and with no worktree of its own, left to tell;
-  // what a subagent works in is left alone. The subagents' repos forget
-  // the worktrees whose folders are gone
+  // the first lines, each clipped to LINE, that one note has room for
+  function fitted(left: Left[]): Left[] {
+    const clipped = left.map((l) => ({ ...l, line: l.line.length > LINE ? l.line.slice(0, LINE - 1) + "…" : l.line }));
+    let room = NOTE + 1;
+    return clipped.filter((l) => (room -= l.line.length + 1) >= 0);
+  }
+
+  // a worktree retired; an old folder that is no worktree, to tell
+  function swept(agent: string, c: string, before: number): Left[] {
+    const git = path.join(c, ".git");
+    const repo = fs.existsSync(git);
+    if (repo && fs.statSync(git).isFile()) {
+      Worktree.retire(c, before);
+      return [];
+    }
+    const at = fs.statSync(c).mtimeMs;
+    if (at >= before || (repo && Worktree.linked(c))) {
+      return [];
+    }
+    return [{ agent, key: "folder " + c, line: c + ": " + (repo ? "a clone, not a worktree" : "no git repository") + ", untouched since " + new Date(at).toISOString().slice(0, 10) }];
+  }
+
   function scratch(before: number): Left[] {
     const owned = Session.list(null).map((s) => s.worktree);
-    const left = Team.all().flatMap((a) => candidates(Machine.agent_dir(a.id)).filter((c) => !owned.some((w) => mine(w, c))).flatMap((c): Left[] => {
-      const git = path.join(c, ".git");
-      const repo = fs.existsSync(git);
-      if (repo && fs.statSync(git).isFile()) {
-        Worktree.retire(c, before);
-        return [];
-      }
-      const at = fs.statSync(c).mtimeMs;
-      if (at >= before || (repo && Worktree.linked(c))) {
-        return [];
-      }
-      return [{ agent: a.id, key: "folder " + c, line: c + ": " + (repo ? "a clone, not a worktree" : "no git repository") + ", untouched since " + new Date(at).toISOString().slice(0, 10) }];
-    }));
+    const left = Team.all().flatMap((a) => candidates(Machine.agent_dir(a.id)).filter((c) => !owned.some((w) => overlaps(w, c))).flatMap((c) => swept(a.id, c, before)));
     Session.repos().filter((r) => fs.existsSync(r)).forEach(Worktree.prune);
     return left;
   }
 
-  // the folders an agent's scratch folder holds, those of its sessions
-  // folder and of each worktree's nest among them
   function candidates(dir: string): string[] {
     const sessions = path.join(dir, "sessions");
     const top = [...folders(dir).filter((c) => c !== sessions), ...folders(sessions)];
@@ -132,8 +124,7 @@ export namespace Cleanup {
     return fs.existsSync(dir) ? fs.readdirSync(dir, { withFileTypes: true }).filter((e) => e.isDirectory()).map((e) => path.join(dir, e.name)) : [];
   }
 
-  // whether a subagent's worktree is c, or in c, or c is in it or its nest
-  function mine(worktree: string, c: string): boolean {
+  function overlaps(worktree: string, c: string): boolean {
     return [worktree, worktree + ".worktrees"].some((w) => c === w || c.startsWith(w + path.sep)) || worktree.startsWith(c + path.sep);
   }
 

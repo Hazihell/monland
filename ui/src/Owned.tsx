@@ -34,7 +34,6 @@ const SETTING: Record<string, [string, string]> = {
   worktree_days     : ["Remove old worktrees", "Days a clean, pushed worktree in a mon's scratch folder stays before the weekly sweep removes it (0: never)."],
 };
 
-// the numbers a setting takes
 const RANGE: Record<string, { min: number; max?: number }> = {
   compactor_context : { min: 1, max: 128 },
   archive_days      : { min: 0 },

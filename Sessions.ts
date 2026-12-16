@@ -20,9 +20,7 @@
 // of its schedules as they come, and any subagent of the devices' jobs it
 // started as they end: each message steers its run at work, or starts its
 // next. Stopping one stops its workers, and cancels its
-// schedules; archiving one archives its workers first. One none of whose
-// own has been at work for days is archived (sweep), unless that would
-// lose work.
+// schedules; archiving one archives its workers first.
 
 import * as fs from "node:fs";
 import * as path from "node:path";
@@ -68,7 +66,6 @@ type Sub = { job: Omit<Job, "dir" | "tools">; mcp: boolean; devices?: boolean; s
 // (done) or why it ended so (failed, stopped)
 type Waited = { id: string; name: string; status: string; waits: Waits; result: string; why: string };
 
-// a subagent the sweep left unarchived, and why
 type Refused = { agent: string; session: string; name: string; why: string };
 
 export const DIR = path.join(config.DIR, "sessions");
@@ -792,7 +789,6 @@ export namespace Sessions {
     });
   }
 
-  // a subagent and its workers, theirs too
   function family(s: Session): Session[] {
     return [s, ...workers(s).flatMap(family)];
   }
@@ -819,7 +815,7 @@ export namespace Sessions {
     return {
       id: s.id, name: s.name, agent: s.agent, parent: s.parent, branch: s.branch, task: line(Session.task(s.id), LINE), model: model?.label ?? s.model, effort: s.effort, script: s.script,
       status: s.status, waits, until: waits === "limit" ? told.until : null, meter: told.used === null ? null : { tokens: told.used, window },
-      last: told.last, started: run?.started ?? s.made, ended, at: s.at, unseen: ended !== null && Session.untold(s.id), next: next === undefined ? null : Date.parse(next.at),
+      last: told.last, started: run?.started ?? s.made, ended, at: s.at, untold: ended !== null && Session.untold(s.id), next: next === undefined ? null : Date.parse(next.at),
     };
   }
 

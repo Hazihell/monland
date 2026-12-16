@@ -92,18 +92,14 @@ export function mood_of(m: View.Mate, s: { agent: string; loaded: boolean; mood:
 
 type WorkMood = "sleeping" | "working" | "error" | "done";
 
-// a subagent's mood: asleep till a usage limit's reset, at work, failed
-// till resumed, stopped or archived, or done while its mon isn't told yet;
-// null otherwise
 export function work_mood(w: View.SessionRow): WorkMood | null {
   return w.waits === "limit" ? "sleeping"
     : w.status === "running" ? "working"
     : w.status === "failed" ? "error"
-    : w.status === "done" && w.unseen ? "done"
+    : w.status === "done" && w.untold ? "done"
     : null;
 }
 
-// how a screen reader hears how many subagents are in each mood
 const WORK_SAID: Record<WorkMood, [string, string]> = {
   working  : ["working", "working"],
   sleeping : ["waits on a usage limit", "wait on a usage limit"],

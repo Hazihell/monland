@@ -83,13 +83,13 @@ test("stopping a failed subagent stops it", () => {
 test("a finished subagent is new till whoever started it is told it's done, and one that tells no one never is", () => {
   const add = (id: string, report: "agent" | "none") => Session.add({ id, name: "s-" + id, agent: "owner5", repo: "", base: "", branch: "", worktree: "/scratch/owner5/sessions/s-" + id, provider: "claude", account: "", model: "claude-haiku-5-5", effort: "low", memory: 0, write: 1, dir: path.join(DIR, "sessions", id), script: "", parent: "", report, ephemeral: 0 }, "a task");
   const end = (id: string) => Session.apply(id, { seq: 1, at: 1, ev: { k: "end", ok: true, text: "Done." } }, () => false);
-  const unseen = (id: string) => Sessions.row(Session.get(id) as Session).unseen;
+  const untold = (id: string) => Sessions.row(Session.get(id) as Session).untold;
   const told = add("5c000001", "agent");
   const quiet = add("5c000002", "none");
 
   const wakes = end(told.id).flatMap((f) => (f.do === "wake" ? [f.wake.id] : []));
   end(quiet.id);
-  expect([unseen(told.id), unseen(quiet.id)]).toEqual([true, false]);
+  expect([untold(told.id), untold(quiet.id)]).toEqual([true, false]);
   wakes.forEach(Session.sent);
-  expect(unseen(told.id)).toBe(false);
+  expect(untold(told.id)).toBe(false);
 });
