@@ -173,7 +173,7 @@ test.concurrent("the owner opens a mon's todo list from its menu, ticks what it 
   await k.kill();
 });
 
-test.concurrent("the owner keeps their place in a mon's todo list as it ticks and adds items, taps what waits on them done and away from the list, and finds the done ones folded next time", async () => {
+test.concurrent("the owner keeps their place in a mon's todo list as it ticks and adds items, taps what waits on them done, adds an item and taps away from the list, and finds the done ones folded next time", async () => {
   const k = await Troop.up();
   const t = tag();
   await fake.next(t + ": plan", { what: "tool", calls: [["todo", { action: "add", items: [{ text: "Draft the outline", topic: "docs" }, { text: "Fix the login bug", topic: "code" }, { text: "Proofread the draft", topic: "docs" }, { text: "Approve the release", state: "waiting" }] }]] });
@@ -195,10 +195,16 @@ test.concurrent("the owner keeps their place in a mon's todo list as it ticks an
   await page.getByRole("button", { name: "Done: Approve the release" }).waitFor();
   await page.getByRole("heading", { name: "Todo" }).tap();
   expect(await tops()).toEqual(before);
+  await page.getByRole("textbox", { name: "Add an item" }).tap();
+  await page.keyboard.type("Book the room");
+  await page.keyboard.press("Enter");
+  await page.getByRole("button", { name: "Open: Book the room" }).waitFor();
+  await page.getByRole("heading", { name: "Todo" }).tap();
+  expect(await tops()).toEqual(before);
 
   await page.reload();
   await page.getByRole("button", { name: "Open: Index the chapters" }).waitFor();
-  expect(await page.getByRole("button", { name: /^(Open|Doing|Waiting|Done): / }).evaluateAll((els) => els.map((e) => e.getAttribute("aria-label")))).toEqual(["Open: Proofread the draft", "Open: Index the chapters", "Open: Fix the login bug"]);
+  expect(await page.getByRole("button", { name: /^(Open|Doing|Waiting|Done): / }).evaluateAll((els) => els.map((e) => e.getAttribute("aria-label")))).toEqual(["Open: Proofread the draft", "Open: Index the chapters", "Open: Fix the login bug", "Open: Book the room"]);
   expect(await page.locator("summary").textContent()).toBe("Done2");
   await k.kill();
 });
