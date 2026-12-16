@@ -204,7 +204,7 @@ test("archiving refuses to lose an ignored file, in an ignored folder too, that 
   fs.mkdirSync(path.join(dir, "uploads"));
   fs.writeFileSync(path.join(dir, "uploads", "photo.jpg"), "only here\n");
   fs.writeFileSync(path.join(dir, "notes.txt"), "only here\n");
-  expect(Worktree.remove(r, "main", "troop/ignored", dir, false)).toBe(dir + " has 1 file not committed and 1 ignored file kept nowhere else: push it first, or force");
+  expect(Worktree.remove(r, "main", "troop/ignored", dir, false)).toBe(dir + " has 1 file not committed and ignored files kept nowhere else: push it first, or force");
   fs.rmSync(path.join(dir, "uploads"), { recursive: true });
   fs.rmSync(path.join(dir, "notes.txt"));
   expect(Worktree.remove(r, "main", "troop/ignored", dir, false)).toBeNull();
@@ -221,6 +221,42 @@ test("archiving refuses, not fails, when an ignored file can't be compared with 
   Worktree.make(r, "main", "troop/unreadable", dir);
   fs.mkdirSync(path.join(dir, "build"));
   fs.writeFileSync(path.join(dir, "build", "out.js"), "only here\n");
-  expect(Worktree.remove(r, "main", "troop/unreadable", dir, false)).toBe(dir + " has 1 ignored file kept nowhere else: push it first, or force");
+  expect(Worktree.remove(r, "main", "troop/unreadable", dir, false)).toBe(dir + " has ignored files kept nowhere else: push it first, or force");
   expect(fs.existsSync(path.join(dir, "build", "out.js"))).toBe(true);
+});
+
+test("archiving goes on refusing while any ignored file kept nowhere else is left, and takes the worktree once none is", () => {
+  const r = repo();
+  fs.writeFileSync(path.join(r, ".gitignore"), "uploads/\nnotes.txt\n");
+  git(r, "add", ".gitignore");
+  git(r, "commit", "-qm", "ignore");
+  const dir = place(r, "wt");
+  Worktree.make(r, "main", "troop/lost", dir);
+  fs.mkdirSync(path.join(dir, "uploads"));
+  fs.writeFileSync(path.join(dir, "uploads", "a.jpg"), "a\n");
+  fs.writeFileSync(path.join(dir, "notes.txt"), "n\n");
+  const refused = dir + " has ignored files kept nowhere else: push it first, or force";
+
+  expect(Worktree.remove(r, "main", "troop/lost", dir, false)).toBe(refused);
+  fs.rmSync(path.join(dir, "notes.txt"));
+  expect(Worktree.remove(r, "main", "troop/lost", dir, false)).toBe(refused);
+  fs.rmSync(path.join(dir, "uploads", "a.jpg"));
+  expect(Worktree.remove(r, "main", "troop/lost", dir, false)).toBeNull();
+});
+
+test("an ignored file kept nowhere else stops counting once it's committed and pushed", () => {
+  const r = repo();
+  fs.writeFileSync(path.join(r, ".gitignore"), "notes.txt\n");
+  git(r, "add", ".gitignore");
+  git(r, "commit", "-qm", "ignore");
+  git(r, "push", "-q", "origin", "main");
+  const dir = place(r, "wt");
+  Worktree.make(r, "main", "troop/kept", dir);
+  fs.writeFileSync(path.join(dir, "notes.txt"), "n\n");
+
+  expect(Worktree.remove(r, "main", "troop/kept", dir, false)).toBe(dir + " has ignored files kept nowhere else: push it first, or force");
+  git(dir, "add", "-f", "notes.txt");
+  git(dir, "commit", "-qm", "notes");
+  git(dir, "push", "-q", "origin", "troop/kept");
+  expect(Worktree.remove(r, "main", "troop/kept", dir, false)).toBeNull();
 });

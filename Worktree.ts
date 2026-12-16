@@ -17,6 +17,9 @@ const HELPER = "worktree-";
 // how much of two files is compared at a time
 const CHUNK = 2 ** 20;
 
+// the ignored file last found kept nowhere else, by worktree
+const LOST = new Map<string, string>();
+
 export namespace Worktree {
 
   function git(dir: string, args: string[]): { ok: boolean; out: string } {
@@ -131,13 +134,58 @@ export namespace Worktree {
   // the main worktree has no same copy of (what git couldn't check counts
   // as lost)
   function unsaved(dir: string, base: string): string[] {
-    const status = git(dir, ["--no-optional-locks", "status", "--porcelain", "-z", "--untracked-files=all", "--ignored=traditional"]);
+    const status = git(dir, ["--no-optional-locks", "status", "--porcelain", "-z", "--untracked-files=all", "--ignored=matching"]);
     const entries = status.ok ? status.out.split("\0").filter((e) => e !== "") : null;
     const main = git(dir, ["worktree", "list", "--porcelain"]).out.split("\n")[0].slice("worktree ".length);
     const changed = entries?.filter((e) => !e.startsWith("!! ")).length ?? null;
-    const ignored = main === "" ? null : entries?.filter((e) => e.startsWith("!! ") && !copied(path.join(dir, e.slice(3)), path.join(main, e.slice(3)))).length ?? null;
+    const ignored = main === "" || entries === null ? null : kept_nowhere(dir, main, entries.filter((e) => e.startsWith("!! ")).map((e) => e.slice(3)));
     const count = (n: number | null, what: string, not: string) => (n === null ? [what + "s not checkable"] : n > 0 ? [n + " " + what + (n === 1 ? "" : "s") + " " + not] : []);
-    return [...count(ahead(dir, "HEAD", base), "commit", "not pushed"), ...count(changed, "file", "not committed"), ...count(ignored, "ignored file", "kept nowhere else")];
+    return [...count(ahead(dir, "HEAD", base), "commit", "not pushed"), ...count(changed, "file", "not committed"), ...(ignored === null ? ["ignored files not checkable"] : ignored ? ["ignored files kept nowhere else"] : [])];
+  }
+
+  // whether an ignored file (or one in an ignored folder) has no same copy
+  // in the main worktree; the one found is looked at first the next time,
+  // so a worktree refused for it isn't read through again
+  function kept_nowhere(dir: string, main: string, ignored: string[]): boolean {
+    const known = LOST.get(dir);
+    if (known !== undefined && ignored.some((e) => known === e || (e.endsWith("/") && known.startsWith(e))) && fs.lstatSync(path.join(dir, known), { throwIfNoEntry: false }) !== undefined && !copied(path.join(dir, known), path.join(main, known))) {
+      return true;
+    }
+    for (const file of files_first(dir, ignored)) {
+      if (!copied(path.join(dir, file), path.join(main, file))) {
+        LOST.set(dir, file);
+        return true;
+      }
+    }
+    LOST.delete(dir);
+    return false;
+  }
+
+  function* files_first(dir: string, ignored: string[]): Generator<string> {
+    yield* ignored.filter((e) => !e.endsWith("/"));
+    for (const folder of ignored.filter((e) => e.endsWith("/"))) {
+      yield* walk(dir, folder);
+    }
+  }
+
+  // the files and links under folder in dir, as paths from dir, read as
+  // they're asked for; one it can't read is given as itself, to count as lost
+  function* walk(dir: string, folder: string): Generator<string> {
+    let entries: fs.Dirent[];
+    try {
+      entries = fs.readdirSync(path.join(dir, folder), { withFileTypes: true });
+    } catch {
+      yield folder;
+      return;
+    }
+    for (const e of entries) {
+      const rel = path.join(folder, e.name);
+      if (e.isDirectory()) {
+        yield* walk(dir, rel + "/");
+      } else {
+        yield rel;
+      }
+    }
   }
 
   // one it can't read counts as lost
