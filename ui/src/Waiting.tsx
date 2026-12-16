@@ -33,17 +33,24 @@ function useAdd(agent: string): (w: { id: number; text: string }, answer?: strin
   };
 }
 
-export function Answers({ agent, w, off = false }: { agent: string; w: { id: number; text: string; options?: string[] }; off?: boolean }): ReactNode {
+export function WaitActs({ agent, w, off = false, children }: { agent: string; w: { id: number; text: string; options?: string[] }; off?: boolean; children?: ReactNode }): ReactNode {
   const add = useAdd(agent);
-  return w.options === undefined ? null : (
-    <div className="answers" role="group" aria-label="Answers">
-      {w.options.map((o, k) => <button key={k} type="button" className="pillbtn" disabled={off} onClick={() => add(w, o)}>{o}</button>)}
-    </div>
+  return (
+    <>
+      {w.options === undefined ? null : (
+        <div className="answers" role="group" aria-label="Answers">
+          {w.options.map((o, k) => <button key={k} type="button" className="pillbtn" disabled={off} onClick={() => add(w, o)}>{o}</button>)}
+        </div>
+      )}
+      <div className="acts">
+        <button type="button" className="pillbtn go" disabled={off} onClick={() => add(w)}>Add to chat</button>
+        {children}
+      </div>
+    </>
   );
 }
 
 function Card({ h, handled, tick }: { h: Held; handled: boolean; tick: () => void }): ReactNode {
-  const add = useAdd(h.agent);
   const id = useId();
   const [open, setOpen] = useState(false);
   const [text, setText] = useState<string | null | undefined>(undefined);
@@ -68,11 +75,9 @@ function Card({ h, handled, tick }: { h: Held; handled: boolean; tick: () => voi
           {text === undefined ? <p className="text-mid">…</p> : text === null ? <p className="text-mid">Could not read the note.</p> : <Blocks x={Md.md_parse(text)} />}
         </div>
       )}
-      <Answers agent={h.agent} w={h.w} off={handled} />
-      <div className="acts">
-        <button type="button" className="pillbtn go" disabled={handled} onClick={() => add(h.w)}>Add to chat</button>
+      <WaitActs agent={h.agent} w={h.w} off={handled}>
         <button type="button" className="round small" aria-label="Done" aria-pressed={handled} disabled={handled} onClick={tick}><CheckIcon size={18} weight="bold" /></button>
-      </div>
+      </WaitActs>
     </article>
   );
 }

@@ -144,8 +144,6 @@ const PAIR       = 200;
 
 const PICTURED   = 20;
 
-const TODO_LINK  = /\]\(\/a\/([a-z0-9]{1,16})\/todo#(\d+)\)/g;
-
 // the longest a /name's skill takes to load from its device
 const SLASH_WAIT = 10e3;
 
@@ -287,11 +285,6 @@ export namespace Chat {
     }
     const text = (await Chat.read(body, at, body.size - at)).toString("utf8");
     const pics = [...images, ...await Chat.pictured(chat, text, images)];
-    const linked = [...text.matchAll(TODO_LINK)].flatMap(([, agent, id]) => (agent === chat.id ? [Number(id)] : []));
-    const answered = Todo.items(chat.id).filter((i) => i.state === "waiting" && linked.includes(i.id));
-    if (answered.length > 0) {
-      Todo.change(chat.id, { action: "update", items: answered.map((i) => ({ id: i.id, state: "open" })) });
-    }
     const why = await Run.take(chat.main, { kind: "user", text, images: pics, act: id, ...await slashed(chat, text) });
     return why === null ? {} : { error: why };
   }

@@ -2459,15 +2459,19 @@
   .waited .answers {
     margin-top: 0.25rem;
   }
-  .waited .acts {
+  :is(.waited, .todo) .acts {
     display: flex;
     gap: 0.5rem;
+  }
+  .waited .acts {
     margin-top: 0.25rem;
+  }
+  :is(.waited, .todo) .acts .pillbtn {
+    min-height: 2.75rem;
+    box-shadow: none;
   }
   .waited .acts .pillbtn {
     flex: 1;
-    min-height: 2.75rem;
-    box-shadow: none;
   }
   .waited .acts .round {
     border: 1px solid var(--edge);
@@ -2607,9 +2611,12 @@
     color: var(--dim);
     font-size: 0.8125rem;
   }
-  .todo .answers {
+  .todo :is(.answers, .acts) {
     flex-basis: 100%;
     padding: 0 0 0.625rem 3rem;
+  }
+  .todo .answers {
+    padding-bottom: 0.5rem;
   }
   .todo-add {
     display: flex;

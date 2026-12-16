@@ -118,15 +118,12 @@ test.concurrent("the team each browser is told carries each mon's items waiting 
   seen.close();
 });
 
-test.concurrent("a message of the user's that links a todo item of its mon's waiting on the user turns that item open before the mon reads it; other items stay as they were", async () => {
+test.concurrent("a message of the user's that links a todo item of its mon's waiting on the user leaves it waiting, from the same time, for the mon to change", async () => {
   const k = await Troop.up();
   const t = tag();
-  const two = await other(k);
-  await todo(k, k.agent, { action: "add", items: [{ text: "Approve " + t + " PR 18", state: "waiting" }, { text: "Pick a " + t + " name", state: "waiting" }, { text: "Ship it", state: "done" }] });
-  await todo(k, two, { action: "add", items: [{ text: "Its own", state: "waiting" }] });
+  const added = await todo(k, k.agent, { action: "add", items: [{ text: "Approve " + t + " PR 18", state: "waiting" }, { text: "Ship it", state: "done" }] });
 
-  await turn(k, t + ": merge it\n\n[Todo 1: Approve PR 18](/a/" + k.agent + "/todo#1) [Todo 3: Ship it](/a/" + k.agent + "/todo#3) [Todo 1: Its own](/a/" + two + "/todo#1)");
-  expect((await todo(k, k.agent, { action: "show" })).map((i) => [i.id, i.state])).toEqual([[1, "open"], [2, "waiting"], [3, "done"]]);
-  expect((await todo(k, two, { action: "show" })).map((i) => i.state)).toEqual(["waiting"]);
-  expect(await sent(t + ": merge it")).toContain(inside_json(HEAD + "\n1|open|Approve " + t + " PR 18\n2|waiting|Pick a " + t + " name\n\n"));
+  await turn(k, t + ": is it safe?\n\n[Todo 1: Approve PR 18](/a/" + k.agent + "/todo#1)");
+  expect((await todo(k, k.agent, { action: "show" })).map((i) => [i.id, i.state, i.since])).toEqual([[1, "waiting", added[0].since], [2, "done", undefined]]);
+  expect(await sent(t + ": is it safe?")).toContain(inside_json(HEAD + "\n1|waiting|Approve " + t + " PR 18\n\n"));
 });
