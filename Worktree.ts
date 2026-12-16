@@ -123,13 +123,26 @@ export namespace Worktree {
     return r.ok ? Number(r.out) || 0 : null;
   }
 
-  // what removing it would lose: its commits found nowhere else, and
-  // changes not committed (what git couldn't check counts as lost)
+  // what removing it would lose: its commits found nowhere else, changes
+  // not committed, whatever the repo's own settings hide, and ignored files
+  // but folders (dependencies, builds: made again) and copies of the main
+  // worktree's (what git couldn't check counts as lost)
   function unsaved(dir: string, base: string): string[] {
-    const changes = git(dir, ["--no-optional-locks", "status", "--porcelain"]);
-    const [c, f] = [ahead(dir, "HEAD", base), !changes.ok ? null : changes.out === "" ? 0 : changes.out.split("\n").length];
+    const status = git(dir, ["--no-optional-locks", "status", "--porcelain", "-z", "--untracked-files=all", "--ignored=matching"]);
+    const entries = status.ok ? status.out.split("\0").filter((e) => e !== "") : null;
+    const main = git(dir, ["worktree", "list", "--porcelain"]).out.split("\n")[0].slice("worktree ".length);
+    const changed = entries?.filter((e) => !e.startsWith("!! ")).length ?? null;
+    const ignored = entries?.filter((e) => e.startsWith("!! ") && !made_again(dir, main, e.slice(3))).length ?? null;
     const count = (n: number | null, what: string, not: string) => (n === null ? [what + "s not checkable"] : n > 0 ? [n + " " + what + (n === 1 ? "" : "s") + " " + not] : []);
-    return [...count(c, "commit", "not pushed"), ...count(f, "file", "not committed")];
+    return [...count(ahead(dir, "HEAD", base), "commit", "not pushed"), ...count(changed, "file", "not committed"), ...count(ignored, "ignored file", "kept nowhere else")];
+  }
+
+  function made_again(dir: string, main: string, file: string): boolean {
+    if (file.endsWith("/")) {
+      return true;
+    }
+    const copy = path.join(main, file);
+    return main !== "" && fs.existsSync(copy) && fs.statSync(copy).isFile() && fs.readFileSync(copy).equals(fs.readFileSync(path.join(dir, file)));
   }
 
   // the worktree and its branch removed, its helpers' with theirs; none

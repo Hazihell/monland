@@ -771,15 +771,17 @@ export namespace Sessions {
 
   // each subagent its agent started, with its workers, archived once
   // none of them was at work (a run, its holder, a device's job it
-  // started, a schedule) for days before now; one archiving would lose
-  // work of is left, with why; days 0: none
+  // started, a schedule, a wake from or to it not yet delivered) for days
+  // before now; one archiving would lose work of is left, with why; days
+  // 0: none
   export function sweep(now: number, days: number): Refused[] {
     if (days === 0) {
       return [];
     }
+    const owed = new Set(Session.unsent().map((w) => w.session));
     return Session.list(null).filter((s) => s.parent === "").flatMap((s) => {
       const all = family(s);
-      const busy = all.some((x) => x.status === "running" || Holders.alive(holder(x)) || Session.timers(x.id).length > 0 || (HOOKS.tools !== null && Tools.bg(HOOKS.tools, (j) => j.session === x.id).length > 0));
+      const busy = all.some((x) => x.status === "running" || Holders.alive(holder(x)) || Session.timers(x.id).length > 0 || Session.untold(x.id) || owed.has(x.id) || (HOOKS.tools !== null && Tools.bg(HOOKS.tools, (j) => j.session === x.id).length > 0));
       if (busy || Math.max(...all.map((x) => x.at)) > now - days * DAY) {
         return [];
       }

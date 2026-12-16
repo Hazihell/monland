@@ -39,7 +39,7 @@ function submon(agent: string, r: string | null): Session {
     Worktree.make(r, "main", "troop/" + name, worktree);
   }
   const s = Session.add({ id, name, agent, repo: r ?? "", base: r === null ? "" : "main", branch: r === null ? "" : "troop/" + name, worktree, provider: "claude", account: "", model: "claude-haiku-5-5", effort: "low", memory: 0, write: 1, dir: path.join(DIR, "sessions", id), script: "", parent: "", report: "agent", ephemeral: 0 }, "the task");
-  Session.apply(s.id, { seq: 1, at: 1, ev: { k: "end", ok: true, text: "Done." } }, () => false);
+  Session.apply(s.id, { seq: 1, at: 1, ev: { k: "end", ok: true, text: "Done." } }, () => false).forEach((f) => f.do === "wake" && Session.sent(f.wake.id));
   return s;
 }
 
@@ -144,4 +144,25 @@ test("with worktree_days 0 the sweep removes no scratch worktree", () => {
     config.config_reload();
   }
   expect(fs.existsSync(dir)).toBe(true);
+});
+
+test("an idle pushed submon whose report its mon hasn't received, or whose worker's report its lead hasn't, isn't archived till it has", () => {
+  const r = repo();
+  const lead = submon("agent-g", r);
+  git(lead.worktree, "push", "-q", "origin", lead.branch);
+  const worktree = path.join(path.dirname(r), "worker-g");
+  Worktree.make(r, "main", "troop/worker-g", worktree);
+  git(worktree, "push", "-q", "origin", "troop/worker-g");
+  const w = Session.add({ id: crypto.randomUUID().slice(0, 8), name: "worker-g", agent: "agent-g", repo: r, base: "main", branch: "troop/worker-g", worktree, provider: "claude", account: "", model: "claude-haiku-5-5", effort: "low", memory: 0, write: 1, dir: path.join(DIR, "sessions", "worker-g"), script: "", parent: lead.id, report: "agent", ephemeral: 0 }, "the task");
+  const wakes = Session.apply(w.id, { seq: 1, at: 1, ev: { k: "end", ok: true, text: "Found it." } }, () => false).flatMap((f) => (f.do === "wake" ? [f.wake.id] : []));
+  const now = Date.now();
+
+  const refused = () => Sessions.sweep(now + 4 * DAY, 3).filter((x) => x.agent === "agent-g");
+
+  expect(refused()).toEqual([]);
+  expect([Session.get(lead.id)?.archived, Session.get(w.id)?.archived]).toEqual([0, 0]);
+
+  wakes.forEach(Session.sent);
+  expect(refused()).toEqual([]);
+  expect([Session.get(lead.id)?.archived, Session.get(w.id)?.archived]).toEqual([1, 1]);
 });

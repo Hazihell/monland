@@ -186,3 +186,24 @@ test("a branch pushed to a remote counts as saved", () => {
   git(dir, "push", "-q", "origin", "troop/pushed");
   expect(Worktree.remove(r, "main", "troop/pushed", dir, false)).toBeNull();
 });
+
+test("archiving refuses to lose an ignored file kept nowhere else, or an untracked one the repo's settings hide, but takes ignored folders and copies of the main worktree's files", () => {
+  const r = repo();
+  fs.writeFileSync(path.join(r, ".gitignore"), ".env\nsecret.txt\nnode_modules/\n");
+  git(r, "add", ".gitignore");
+  git(r, "commit", "-qm", "ignore");
+  git(r, "config", "status.showUntrackedFiles", "no");
+  fs.writeFileSync(path.join(r, ".env"), "KEY=same\n");
+  const dir = place(r, "wt");
+  Worktree.make(r, "main", "troop/ignored", dir);
+  fs.writeFileSync(path.join(dir, ".env"), "KEY=same\n");
+  fs.mkdirSync(path.join(dir, "node_modules", "x"), { recursive: true });
+  fs.writeFileSync(path.join(dir, "node_modules", "x", "index.js"), "1\n");
+  fs.writeFileSync(path.join(dir, "secret.txt"), "only here\n");
+  fs.writeFileSync(path.join(dir, "notes.txt"), "only here\n");
+  expect(Worktree.remove(r, "main", "troop/ignored", dir, false)).toBe(dir + " has 1 file not committed and 1 ignored file kept nowhere else: push it first, or force");
+  fs.rmSync(path.join(dir, "secret.txt"));
+  fs.rmSync(path.join(dir, "notes.txt"));
+  expect(Worktree.remove(r, "main", "troop/ignored", dir, false)).toBeNull();
+  expect(fs.existsSync(dir)).toBe(false);
+});
