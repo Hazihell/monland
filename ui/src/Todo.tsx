@@ -12,6 +12,10 @@ type Send = (args: Record<string, unknown>) => Promise<boolean>;
 
 type Tick = { id: number; state: Item["state"] };
 
+// a screen with no hover has no pointer to leave the list, though its
+// browser may send a mouse's pointerleave all the same
+const HOVER = matchMedia("(hover: hover)").matches;
+
 const SAYS: Record<Item["state"], string> = { open: "Open: ", doing: "Doing: ", waiting: "Waiting: ", done: "Done: " };
 
 // a tick shows as soon as it is made, and holds while it is sent: a list
@@ -169,7 +173,7 @@ export function TodoList({ items, send }: { items: Item[]; send: Send }): ReactN
       onKeyDown={() => how.current === "touch" || (how.current = "keys")}
       onPointerDown={(ev) => (how.current = ev.pointerType === "touch" ? "touch" : "mouse")}
       // a touch pointer fires pointerleave at every lifted finger
-      onPointerLeave={(ev) => ev.pointerType !== "touch" && !(how.current === "keys" && ev.currentTarget.contains(document.activeElement)) && refold()}
+      onPointerLeave={(ev) => HOVER && ev.pointerType !== "touch" && !(how.current === "keys" && ev.currentTarget.contains(document.activeElement)) && refold()}
       onBlur={(ev) => how.current === "keys" && !ev.currentTarget.contains(ev.relatedTarget) && !ev.currentTarget.matches(":hover") && refold()}
     >
       <Add send={send} />
