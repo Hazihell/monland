@@ -791,9 +791,6 @@ export namespace Sessions {
     });
   }
 
-  // what archiving a subagent and its workers would delete that's kept
-  // nowhere else, a worker's under its name; plain: one of them works in a
-  // folder that is no worktree, all of which goes; null: not checkable
   export function at_stake(id: string): { commits: number | null; entries: Loss[] | null; plain: boolean } {
     const s = Session.get(id);
     const all = s === null ? [] : family(s);

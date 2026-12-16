@@ -298,7 +298,6 @@ test("archiving takes a worktree once the ignored file it was refused for became
   expect(Worktree.remove(r, "main", "troop/folded", dir, false)).toBeNull();
 });
 
-// a repo ignoring patterns, a worktree of it on branch, and a file there
 function ignoring(patterns: string, branch: string): { r: string; dir: string; put: (file: string, text: string) => void } {
   const r = repo();
   fs.writeFileSync(path.join(r, ".gitignore"), patterns);

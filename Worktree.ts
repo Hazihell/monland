@@ -20,16 +20,12 @@ const CHUNK = 2 ** 20;
 // the ignored file last found kept nowhere else, by worktree
 const LOST = new Map<string, string>();
 
-// the install folders a package manager makes again from the manifest
-// beside them
 const INSTALLS = new Map([["node_modules", "package.json"], [".venv", "pyproject.toml"], ["vendor", "composer.json"]]);
 
 // the fields of a git status --porcelain=v2 entry before its path, by its
 // kind; a rename's (2) path is followed by the one it had
 const FIELDS = new Map([["1", 8], ["2", 9], ["u", 10], ["?", 1], ["!", 1]]);
 
-// a file or folder (ending in /) from a worktree's top, with how many files
-// in it would be lost, of how many bytes
 export type Loss = { path: string; files: number; bytes: number };
 
 export namespace Worktree {
@@ -141,9 +137,6 @@ export namespace Worktree {
     return r.ok ? Number(r.out) || 0 : null;
   }
 
-  // what git status lists in the worktree in dir, as paths from its top (a
-  // folder's ending in /): changed or untracked, and ignored; null: git
-  // couldn't list it all
   function listed(dir: string): { changed: string[]; ignored: string[] } | null {
     const r = run(["git", "-C", dir, "--no-optional-locks", "status", "--porcelain=v2", "-z", "--untracked-files=all", "--ignored=matching"], { GIT_TERMINAL_PROMPT: "0" });
     if (r.code !== 0 || r.err !== "") {
@@ -163,15 +156,10 @@ export namespace Worktree {
     return seen;
   }
 
-  // the main worktree of the repo of dir, where its ignored files' copies
-  // are; "": not known
   function main(dir: string): string {
     return git(dir, ["worktree", "list", "--porcelain"]).out.split("\n")[0].slice("worktree ".length);
   }
 
-  // whether a path from the top of the worktree in dir (a folder's ending
-  // in /) is, or is in, what's made again: an install folder beside its
-  // manifest, tracked, or a path the repo lists in troop.rebuildable
   function rebuilt(dir: string): (p: string) => boolean {
     const set = git(dir, ["config", "--get-all", "troop.rebuildable"]);
     const declared = set.ok ? set.out.split("\n").map((d) => path.posix.normalize(d).replace(/^\/+|\/+$/g, "")).filter((d) => d !== "" && d !== ".") : [];
@@ -191,10 +179,6 @@ export namespace Worktree {
     };
   }
 
-  // what removing it would lose: its commits found nowhere else, changes
-  // not committed, whatever the repo's own settings hide, and ignored files
-  // not made again that the main worktree has no same copy of (what git
-  // couldn't check counts as lost)
   function unsaved(dir: string, base: string): string[] {
     const seen = listed(dir);
     const copies = main(dir);
@@ -204,10 +188,6 @@ export namespace Worktree {
     return [...count(ahead(dir, "HEAD", base), "commit", "not pushed"), ...count(seen?.changed.length ?? null, "file", "not committed"), ...(ignored === null ? ["ignored files not checkable"] : ignored ? ["ignored files kept nowhere else"] : [])];
   }
 
-  // whether an ignored file (or one in an ignored folder, not in one made
-  // again) has no same copy in the main worktree; the one found is looked at
-  // first the next time, so a worktree refused for it isn't read through
-  // again
   function kept_nowhere(dir: string, main: string, ignored: string[], skip: (p: string) => boolean): boolean {
     const known = LOST.get(dir);
     if (known !== undefined && !skip(known) && ignored.some((e) => known === e || (e.endsWith("/") && known.startsWith(e))) && a_file(path.join(dir, known)) && !copied(path.join(dir, known), path.join(main, known))) {
@@ -223,9 +203,6 @@ export namespace Worktree {
     return false;
   }
 
-  // what's in the worktree in dir found nowhere else: each changed file, and
-  // each ignored file or folder not made again, with what of it the main
-  // worktree has no same copy of; null: not checkable
   function held(dir: string): Loss[] | null {
     const seen = listed(dir);
     const copies = main(dir);
@@ -237,8 +214,6 @@ export namespace Worktree {
     return [...seen.changed.map((e) => measured(dir, e, [e])), ...ignored.filter((e) => e.files > 0)];
   }
 
-  // what removing the worktree in dir and its helpers' (as remove does)
-  // would lose, a helper's under its name; null: not checkable
   export function lost(repo: string, base: string, branch: string, dir: string): { commits: number | null; entries: Loss[] | null } {
     const each = worktrees(repo, base, branch, dir).filter((w) => w.branch !== "" && fs.existsSync(w.dir)).map((w) => ({ under: w.dir === dir ? "" : path.basename(w.dir) + "/", commits: ahead(w.dir, "HEAD", w.base), entries: held(w.dir) }));
     return {
@@ -247,8 +222,6 @@ export namespace Worktree {
     };
   }
 
-  // each file and folder in dir, a folder that is no worktree, measured;
-  // null: it can't be read
   export function contents(dir: string): Loss[] | null {
     try {
       return fs.readdirSync(dir, { withFileTypes: true }).map((e) => (e.isDirectory() ? e.name + "/" : e.name)).map((e) => measured(dir, e, [...files_first(dir, [e], () => false)]));
@@ -261,7 +234,6 @@ export namespace Worktree {
     return { path: entry, files: files.length, bytes: files.reduce((n, f) => n + size(path.join(dir, f)), 0) };
   }
 
-  // 0: it's gone
   function size(file: string): number {
     try {
       return fs.lstatSync(file).size;
@@ -285,9 +257,6 @@ export namespace Worktree {
     }
   }
 
-  // the files and links under folder in dir, as paths from dir, but those
-  // skipped, read as they're asked for; one it can't read is given as
-  // itself, to count as lost
   function* walk(dir: string, folder: string, skip: (p: string) => boolean): Generator<string> {
     let entries: fs.Dirent[];
     try {
@@ -369,8 +338,6 @@ export namespace Worktree {
     return null;
   }
 
-  // the worktree in dir and its helpers', each with the branch it was made
-  // on and the base its own work is counted from
   function worktrees(repo: string, base: string, branch: string, dir: string): Array<{ dir: string; branch: string; base: string }> {
     return [...helpers(repo, dir).map((h) => ({ ...h, base: branch === "" ? base : branch })), { dir, branch, base }];
   }

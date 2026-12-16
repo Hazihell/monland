@@ -4,9 +4,7 @@
 // the subagents idle for ARCHIVE_DAYS archived (Sessions.sweep), and each
 // week the worktrees in the agents' scratch folders that hold nothing to
 // keep and that nothing touched for WORKTREE_DAYS removed, their branches
-// kept (Worktree.retire). What it can't clear its agent is told of once, as
-// waiting items on its todo list: each subagent archiving would lose work
-// of in one of its own, the old folders that are no worktree in one.
+// kept (Worktree.retire).
 
 import * as fs from "node:fs";
 import * as path from "node:path";
@@ -31,7 +29,6 @@ const OPTIONS = ["Archive", "Keep"];
 
 const LINE = 300;
 
-// the lines of a submon's note
 const LINES = 5;
 
 const DAY = 24 * 3600e3;
@@ -83,7 +80,6 @@ export namespace Cleanup {
     return opened().query("select 1 from cleanup where key = ?").get(key) === null;
   }
 
-  // a waiting item on agent's list, and its keys kept so it's told once
   function tell(agent: string, keys: string[], item: { text: string; note: string; options?: string[] }, now: number): void {
     const db = opened();
     db.transaction(() => {
@@ -93,8 +89,6 @@ export namespace Cleanup {
     })();
   }
 
-  // whether to archive a submon archiving would lose work of: what, and how
-  // big, the biggest of it in the note
   function asked(r: { name: string; session: string; why: string }): { text: string; note: string; options: string[] } {
     const at = Sessions.at_stake(r.session);
     const ask = "Archive submon " + r.name + "? ";
