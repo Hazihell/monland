@@ -160,8 +160,17 @@ export function TodoList({ items, send }: { items: Item[]; send: Send }): ReactN
   const open = (i: Item) => setEdit({ draft: { id: i.id, text: i.text, topic: i.topic ?? "" }, leaving: false });
   const close = useCallback(() => setEdit((e) => e && { ...e, leaving: true }), []);
   const gone = useCallback(() => setEdit(null), []);
+  const keyed = useRef(false);
+  const refold = () => setShown(laid(items));
   return (
-    <div className="todos">
+    <div
+      className="todos"
+      onKeyDown={() => (keyed.current = true)}
+      onPointerDown={() => (keyed.current = false)}
+      // a touch pointer fires pointerleave at every lifted finger
+      onPointerLeave={(ev) => ev.pointerType !== "touch" && !(keyed.current && ev.currentTarget.contains(document.activeElement)) && refold()}
+      onBlur={(ev) => keyed.current && !ev.currentTarget.contains(ev.relatedTarget) && !ev.currentTarget.matches(":hover") && refold()}
+    >
       <Add send={send} />
       {list.length === 0 ? <p className="lede py-1 text-[0.875rem]">{fold.length === 0 ? "Nothing on it. The steps of the work go here, and what you leave for later." : "All done."}</p> : null}
       {runs(list).map((run) => (
