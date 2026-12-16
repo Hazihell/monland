@@ -8,8 +8,7 @@ export const STATES = ["open", "doing", "waiting", "done"] as const;
 type State = (typeof STATES)[number];
 
 // note: what a waiting item's text has no room for, only show gives back;
-// since: when it turned waiting, while it is; options: the answers the user
-// can pick for it, while it is
+// since: when it turned waiting, while it is
 export type Item = { id: number; text: string; state: State; topic: string | null; note?: string; since?: number; options?: string[] };
 
 type Fields = Partial<Omit<Item, "id" | "since">>;

@@ -25,10 +25,10 @@ function Age({ since }: { since: number }): ReactNode {
   return <small>{m < 1 ? "just now" : (m < 60 ? m + "m" : m < 1440 ? Math.floor(m / 60) + "h" : Math.floor(m / 1440) + "d") + " ago"}</small>;
 }
 
-function useAdd(agent: string): (w: { id: number; text: string }, said?: string) => void {
+function useAdd(agent: string): (w: { id: number; text: string }, answer?: string) => void {
   const navigate = useNavigate();
-  return (w, said) => {
-    ref_add(agent, w, said);
+  return (w, answer) => {
+    ref_add(agent, w, answer);
     void navigate({ to: "/a/$agent", params: { agent } });
   };
 }
