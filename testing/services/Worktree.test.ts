@@ -16,6 +16,19 @@ test("a session's worktree is made on the branch it names, from its base", () =>
   expect(git(dir, "rev-parse", "HEAD")).toBe(git(r, "rev-parse", "main"));
 });
 
+test("a session's branch made from a remote branch tracks nothing, so a plain push can't land on that branch", () => {
+  const r = repo();
+  const origin = place(r, "origin.git");
+  const start = git(origin, "rev-parse", "main");
+  git(r, "config", "push.default", "upstream");
+  const dir = place(r, "wt");
+  expect(Worktree.make(r, "origin/main", "feat/mine", dir)).toBeNull();
+  expect(git(dir, "for-each-ref", "--format=%(upstream)", "refs/heads/feat/mine")).toBe("");
+  git(dir, "commit", "-q", "--allow-empty", "-m", "mine");
+  git(dir, "push", "-q");
+  expect(git(origin, "rev-parse", "main")).toBe(start);
+});
+
 test("a branch name git refuses is refused", () => {
   const r = repo();
   expect(Worktree.make(r, "main", "bad..name", place(r, "wt"))).toBe("bad..name is no valid branch name (see git check-ref-format): pick another, or leave branch out for the default");
