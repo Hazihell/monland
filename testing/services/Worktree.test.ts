@@ -260,3 +260,40 @@ test("an ignored file kept nowhere else stops counting once it's committed and p
   git(dir, "push", "-q", "origin", "troop/kept");
   expect(Worktree.remove(r, "main", "troop/kept", dir, false)).toBeNull();
 });
+
+test("archiving takes a worktree once the ignored file it was refused for is gone, even when a file of the same name took its folder's place", () => {
+  const r = repo();
+  fs.writeFileSync(path.join(r, ".gitignore"), "build/\n");
+  git(r, "add", ".gitignore");
+  git(r, "commit", "-qm", "ignore");
+  fs.mkdirSync(path.join(r, "build"));
+  fs.writeFileSync(path.join(r, "build", "x"), "same\n");
+  const dir = place(r, "wt");
+  Worktree.make(r, "main", "troop/swapped", dir);
+  fs.mkdirSync(path.join(dir, "build", "x"), { recursive: true });
+  fs.writeFileSync(path.join(dir, "build", "x", "y.js"), "only here\n");
+
+  expect(Worktree.remove(r, "main", "troop/swapped", dir, false)).toBe(dir + " has ignored files kept nowhere else: push it first, or force");
+  fs.rmSync(path.join(dir, "build", "x"), { recursive: true });
+  fs.writeFileSync(path.join(dir, "build", "x"), "same\n");
+  expect(Worktree.remove(r, "main", "troop/swapped", dir, false)).toBeNull();
+});
+
+test("archiving takes a worktree once the ignored file it was refused for became a folder the same as the main worktree's", () => {
+  const r = repo();
+  fs.writeFileSync(path.join(r, ".gitignore"), "build/\n");
+  git(r, "add", ".gitignore");
+  git(r, "commit", "-qm", "ignore");
+  fs.mkdirSync(path.join(r, "build", "x"), { recursive: true });
+  fs.writeFileSync(path.join(r, "build", "x", "y.js"), "same\n");
+  const dir = place(r, "wt");
+  Worktree.make(r, "main", "troop/folded", dir);
+  fs.mkdirSync(path.join(dir, "build"));
+  fs.writeFileSync(path.join(dir, "build", "x"), "only here\n");
+
+  expect(Worktree.remove(r, "main", "troop/folded", dir, false)).toBe(dir + " has ignored files kept nowhere else: push it first, or force");
+  fs.rmSync(path.join(dir, "build", "x"));
+  fs.mkdirSync(path.join(dir, "build", "x"));
+  fs.writeFileSync(path.join(dir, "build", "x", "y.js"), "same\n");
+  expect(Worktree.remove(r, "main", "troop/folded", dir, false)).toBeNull();
+});

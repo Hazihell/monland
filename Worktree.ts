@@ -148,7 +148,7 @@ export namespace Worktree {
   // so a worktree refused for it isn't read through again
   function kept_nowhere(dir: string, main: string, ignored: string[]): boolean {
     const known = LOST.get(dir);
-    if (known !== undefined && ignored.some((e) => known === e || (e.endsWith("/") && known.startsWith(e))) && fs.lstatSync(path.join(dir, known), { throwIfNoEntry: false }) !== undefined && !copied(path.join(dir, known), path.join(main, known))) {
+    if (known !== undefined && ignored.some((e) => known === e || (e.endsWith("/") && known.startsWith(e))) && a_file(path.join(dir, known)) && !copied(path.join(dir, known), path.join(main, known))) {
       return true;
     }
     for (const file of files_first(dir, ignored)) {
@@ -159,6 +159,14 @@ export namespace Worktree {
     }
     LOST.delete(dir);
     return false;
+  }
+
+  function a_file(file: string): boolean {
+    try {
+      return !fs.lstatSync(file).isDirectory();
+    } catch {
+      return false;
+    }
   }
 
   function* files_first(dir: string, ignored: string[]): Generator<string> {
