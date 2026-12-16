@@ -548,6 +548,13 @@
       overscroll-behavior: contain;
       border-left: 1px solid var(--edge);
     }
+    /* the same height whatever the list holds: what is under it stays put */
+    .panel-todo {
+      height: 40dvh;
+      overflow-y: auto;
+      overscroll-behavior: contain;
+      border-bottom: 1px solid var(--edge);
+    }
   }
 
   .head, .scroll {
@@ -2538,16 +2545,34 @@
     animation: pulse 1.6s ease-in-out infinite;
     content: "";
   }
+  .todo.waiting .tick i {
+    border-color: var(--act-ink);
+    background: color-mix(in oklab, var(--act) 18%, transparent);
+    color: var(--act-ink);
+  }
   .todo.done .tick i {
     border-color: var(--ok);
     background: var(--ok);
   }
   .todo-text {
+    position: relative;
     flex: 1;
     min-width: 0;
     padding: 0.625rem 0 0.625rem 0.25rem;
     overflow-wrap: anywhere;
-    text-align: left;
+    cursor: pointer;
+  }
+  .todo-text a {
+    color: var(--act-ink);
+    text-decoration: underline;
+    text-decoration-thickness: 1px;
+    text-underline-offset: 0.18em;
+  }
+  .todo-text > button {
+    position: absolute;
+    inset: 0.25rem -0.375rem 0.25rem 0;
+    border-radius: 0.75rem;
+    pointer-events: none;
   }
   .todo.doing .todo-text {
     font-weight: 600;
@@ -2564,15 +2589,13 @@
     color: var(--dim);
     font-size: 0.8125rem;
   }
-  .todo-add, .todo-edit > div {
+  .todo-add {
     display: flex;
     align-items: center;
     gap: 0.5rem;
-  }
-  .todo-add {
     padding: 0.25rem 1rem 0.375rem;
   }
-  .todo-add .field, .todo-edit .field {
+  .todo-add .field, .todo-sheet .field {
     min-height: 2.75rem;
     padding-block: 0.5rem;
   }
@@ -2582,18 +2605,60 @@
     color: var(--mid);
     opacity: 1;
   }
-  .todo-edit {
-    display: grid;
-    gap: 0.5rem;
-    padding: 0.25rem 1rem 0.5rem;
+  /* an item's edit: a sheet at the screen's foot on a phone, in its middle on a wide one */
+  .todo-sheet {
+    position: fixed;
+    inset: auto 0.5rem calc(env(safe-area-inset-bottom) + 0.5rem);
+    width: auto;
+    max-width: 34rem;
+    max-height: calc(100dvh - 1rem);
+    margin: 0 auto;
+    padding: 0;
+    color: var(--ink);
   }
-  .todo-edit .round {
+  @media (min-width: 48rem) {
+    .todo-sheet {
+      inset: 0;
+      margin: auto;
+      transform-origin: 50% 50%;
+    }
+  }
+  .todo-sheet::backdrop {
+    background: #00000066;
+    transition: opacity 260ms var(--ease-out);
+  }
+  @starting-style {
+    .todo-sheet::backdrop {
+      opacity: 0;
+    }
+  }
+  .todo-sheet.leaving::backdrop {
+    opacity: 0;
+    transition-duration: 200ms;
+  }
+  .todo-sheet form {
+    display: grid;
+    gap: 0.625rem;
+    padding: 1rem 0.875rem 0.875rem;
+  }
+  .todo-sheet textarea {
+    min-height: 2.75rem;
+    max-height: 22lh;
+    resize: none;
+    field-sizing: content;
+  }
+  .todo-sheet footer {
+    display: flex;
+    gap: 0.5rem;
+    padding-top: 0.25rem;
+  }
+  .todo-sheet .round {
+    margin-right: auto;
     background: var(--raise);
   }
-  .todo-edit .pillbtn {
-    flex: none;
+  .todo-sheet .pillbtn {
     min-height: 2.75rem;
-    padding: 0 1rem;
+    padding: 0 1.25rem;
     font-size: 0.9375rem;
   }
   .todo-done > summary {

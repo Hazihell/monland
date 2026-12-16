@@ -66,12 +66,13 @@ export function RunList({ agent }: { agent: string }): ReactNode {
   );
 }
 
+// nothing till the agent's list is in: a placeholder would only change size
 export function Todos({ agent }: { agent: string }): ReactNode {
-  const held = useHeld(agent);
+  return useHeld(agent) ? <HeldTodos key={agent} agent={agent} /> : null;
+}
+
+function HeldTodos({ agent }: { agent: string }): ReactNode {
   const [items, send] = useTodo(useMontroop((s) => s.todo), "/api/agents/" + agent + "/todo");
-  if (!held) {
-    return <p className="lede py-2">…</p>;
-  }
   return <TodoList items={items} send={send} />;
 }
 
@@ -223,7 +224,7 @@ export function Panel({ agent }: { agent: string }): ReactNode {
       <Who agent={agent} />
       <Context agent={agent} />
       <h2 className="label pt-3">Todo</h2>
-      <Todos agent={agent} />
+      <div className="panel-todo"><Todos agent={agent} /></div>
       <h2 className="label pt-3">Running</h2>
       <RunList agent={agent} />
       <Places agent={agent} />

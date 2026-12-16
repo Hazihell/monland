@@ -152,15 +152,14 @@ test.concurrent("the owner opens a mon's todo list from its menu, ticks what it 
   await page.getByRole("menuitem", { name: "Todo 3 open" }).click();
   await page.getByRole("group", { name: "ops" }).getByRole("button", { name: "Open: Tell the team" }).waitFor();
   await page.getByRole("button", { name: "Doing: Rotate the keys" }).click();
-  await page.getByText("Done").click();
   await page.getByRole("button", { name: "Done: Rotate the keys" }).waitFor();
   await page.getByRole("textbox", { name: "Add an item" }).fill("Book the room");
   await page.keyboard.press("Enter");
   await page.getByRole("button", { name: "Open: Book the room" }).waitFor();
-  await page.getByRole("button", { name: "Edit: Write the notes" }).click();
+  await page.getByText("Write the notes", { exact: true }).click();
   await page.getByRole("textbox", { name: "The item" }).fill("Forget this");
   await page.getByRole("button", { name: "Cancel" }).click();
-  await page.getByRole("button", { name: "Edit: Write the notes" }).click();
+  await page.getByRole("button", { name: "Edit: Write the notes" }).press("Enter");
   await page.getByRole("textbox", { name: "The item" }).fill("Write the release notes");
   await page.getByRole("textbox", { name: "Its topic" }).fill("ops");
   await page.getByRole("button", { name: "Save" }).click();
@@ -169,7 +168,103 @@ test.concurrent("the owner opens a mon's todo list from its menu, ticks what it 
   await page.reload();
   const all = page.locator(".todo-text");
   await all.first().waitFor();
-  expect(await all.allTextContents()).toEqual(["Tell the team", "Write the release notes", "Book the room", "Rotate the keys"]);
+  expect(await all.allTextContents()).toEqual(["Book the room", "Tell the team", "Write the release notes", "Rotate the keys"]);
+  expect(await page.getByRole("button", { name: "Done: Rotate the keys" }).isVisible()).toBe(false);
+  await k.kill();
+});
+
+test.concurrent("the owner keeps his place in a mon's todo list as it ticks and adds items, ticks what waits on him, and finds the done ones folded next time", async () => {
+  const k = await Troop.up();
+  const t = tag();
+  await fake.next(t + ": plan", { what: "tool", calls: [["todo", { action: "add", items: [{ text: "Draft the outline", topic: "docs" }, { text: "Fix the login bug", topic: "code" }, { text: "Proofread the draft", topic: "docs" }, { text: "Approve the release", state: "waiting" }] }]] });
+  await fake.next(t + ": go on", { what: "tool", calls: [["todo", { action: "update", items: [{ id: 1, state: "done" }] }], ["todo", { action: "add", items: [{ text: "Index the chapters", topic: "docs" }] }]] });
+  await k.tell(t + ": plan");
+  await until("its turn on it", async () => (await chat(k)).some((m) => m.kind === "reply"));
+  const page = await phone(k, true);
+  await page.goto(k.url + "/a/" + k.agent + "/todo");
+
+  const tops = () => Promise.all(["Draft the outline", "Proofread the draft", "Fix the login bug", "Approve the release"].map(async (x) => (await page.getByText(x, { exact: true }).boundingBox())?.y));
+  await page.getByRole("button", { name: "Waiting: Approve the release" }).waitFor();
+  const before = await tops();
+  await k.tell(t + ": go on");
+  await page.getByRole("button", { name: "Open: Index the chapters" }).waitFor();
+  await page.getByRole("button", { name: "Done: Draft the outline" }).waitFor();
+  expect(await tops()).toEqual(before);
+  expect((await page.getByText("Index the chapters", { exact: true }).boundingBox())?.y).toBeGreaterThan(before[3] ?? Infinity);
+  await page.getByRole("button", { name: "Waiting: Approve the release" }).click();
+  await page.getByRole("button", { name: "Done: Approve the release" }).waitFor();
+  expect(await tops()).toEqual(before);
+
+  await page.reload();
+  await page.getByRole("button", { name: "Open: Index the chapters" }).waitFor();
+  expect(await page.getByRole("button", { name: /^(Open|Doing|Waiting|Done): / }).evaluateAll((els) => els.map((e) => e.getAttribute("aria-label")))).toEqual(["Open: Proofread the draft", "Open: Index the chapters", "Open: Fix the login bug"]);
+  expect(await page.locator("summary").textContent()).toBe("Done2");
+  await k.kill();
+});
+
+test.concurrent("the owner edits an item in a sheet and keeps his typing as the mon ticks it, and opens a link in an item without editing it", async () => {
+  const k = await Troop.up();
+  const t = tag();
+  await fake.next(t + ": plan", { what: "tool", calls: [["todo", { action: "add", items: [{ text: "Check the tests" }, { text: "Review https://example.com/pull/18 before the merge" }] }]] });
+  await fake.next(t + ": tick", { what: "tool", calls: [["todo", { action: "update", items: [{ id: 1, state: "done" }] }]] });
+  await k.tell(t + ": plan");
+  await until("its turn on it", async () => (await chat(k)).some((m) => m.kind === "reply"));
+  const page = await phone(k, true);
+  await page.goto(k.url + "/a/" + k.agent + "/todo");
+
+  const link = page.getByRole("link", { name: "https://example.com/pull/18" });
+  const opened = page.waitForEvent("popup");
+  await link.click();
+  await opened;
+  expect(await page.getByRole("dialog", { name: "Edit the item" }).count()).toBe(0);
+
+  await page.getByText("Check the tests", { exact: true }).click();
+  const field = page.getByRole("textbox", { name: "The item" });
+  await field.press("End");
+  await field.pressSequentially(" and the lint");
+  await k.tell(t + ": tick");
+  await page.locator("[aria-label='Done: Check the tests']").waitFor({ state: "attached" });
+  await page.keyboard.type("!");
+  expect(await field.inputValue()).toBe("Check the tests and the lint!");
+  await page.getByRole("button", { name: "Save" }).click();
+  await page.getByRole("button", { name: "Done: Check the tests and the lint!" }).waitFor();
+  await k.kill();
+});
+
+test.concurrent("on a wide screen the owner's tick holds while it is sent though the list changes meanwhile, and the list growing moves nothing under it", async () => {
+  const k = await Troop.up();
+  const url = "/api/agents/" + k.agent + "/todo";
+  await k.api("POST", url, { action: "add", items: [{ text: "Write the report" }, { text: "Check the tests" }, { text: "Ship the build" }] });
+  const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+  await ctx.addCookies([{ name: "montroop", value: k.cookie.slice("montroop=".length), url: k.url }]);
+  const page = await ctx.newPage();
+  page.setDefaultTimeout(15000);
+  await page.goto(k.url + "/a/" + k.agent);
+  const panel = page.getByRole("complementary", { name: "The mon" });
+  const running = async () => (await panel.getByRole("heading", { name: "Running" }).boundingBox())?.y;
+
+  const tick = panel.getByRole("button", { name: "Open: Check the tests" });
+  await tick.waitFor();
+  const at = await running();
+  let release = () => {};
+  const held = new Promise<void>((r) => (release = r));
+  await page.route("**" + url, async (route) => {
+    await held;
+    await route.continue();
+  });
+  await tick.click();
+  const ticked = panel.locator("[aria-pressed][aria-label$=': Check the tests']");
+  await panel.locator("[aria-label='Done: Check the tests']").waitFor({ state: "attached" });
+  await k.api("POST", url, { action: "update", items: [{ id: 3, text: "Ship the build today" }] });
+  await panel.getByText("Ship the build today", { exact: true }).waitFor();
+  expect(await ticked.getAttribute("aria-pressed")).toBe("true");
+  release();
+  await until("the tick is in", async () => ((await k.api("POST", url, { action: "show" })).json as { todo: Array<{ state: string }> }).todo[1].state === "done");
+
+  await k.api("POST", url, { action: "add", items: [{ text: "Tag the release" }, { text: "Tell the team" }, { text: "Write the notes" }] });
+  await panel.getByText("Write the notes", { exact: true }).waitFor();
+  expect(await running()).toBe(at);
+  await ctx.close();
   await k.kill();
 });
 

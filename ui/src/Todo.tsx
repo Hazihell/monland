@@ -1,26 +1,48 @@
-import { CaretRightIcon, CheckIcon, PlusIcon, TrashIcon } from "@phosphor-icons/react";
-import { useState, type KeyboardEvent, type ReactNode } from "react";
+import { CaretRightIcon, CheckIcon, HourglassMediumIcon, PlusIcon, TrashIcon } from "@phosphor-icons/react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { text_of } from "../../Json.ts";
+import * as Md from "../../Md.ts";
 import type { Item } from "../../Todo.ts";
 import * as View from "../../View.ts";
+import { Spans } from "./Markdown.tsx";
 import { note } from "./Montroop.ts";
+import { useGone } from "./Pages.tsx";
 
 type Send = (args: Record<string, unknown>) => Promise<boolean>;
 
+type Tick = { id: number; state: Item["state"] };
+
+const SAYS: Record<Item["state"], string> = { open: "Open: ", doing: "Doing: ", waiting: "Waiting: ", done: "Done: " };
+
+// a tick shows as soon as it is made, and holds while it is sent: a list
+// that comes meanwhile doesn't take it back. The list a change answers with
+// shows till the next one comes
 export function useTodo(server: Item[], url: string): [Item[], Send] {
   const [ours, setOurs] = useState<{ base: Item[]; items: Item[] } | null>(null);
-  const all = ours?.base === server ? ours.items : server;
-  const keep = (items: Item[] | null) => setOurs(items === null ? null : { base: server, items });
+  const [ticks, setTicks] = useState<Tick[]>([]);
+  const now = useRef(server);
+  useEffect(() => {
+    now.current = server;
+  });
+  const base = ours?.base === server ? ours.items : server;
+  const all = ticks.length === 0 ? base : base.map((i) => {
+    const t = ticks.findLast((x) => x.id === i.id);
+    return t === undefined ? i : { ...i, state: t.state };
+  });
   const send: Send = async (args) => {
-    const ticked = args.action === "update" && Array.isArray(args.items) && args.items.length === 1 ? (args.items[0] as Partial<Item>) : null;
-    if (ticked?.state !== undefined) {
-      keep(all.map((i) => (i.id === ticked.id ? { ...i, state: ticked.state ?? i.state } : i)));
+    const one = args.action === "update" && Array.isArray(args.items) && args.items.length === 1 ? (args.items[0] as Partial<Item>) : null;
+    const tick = one?.id !== undefined && one.state !== undefined ? { id: one.id, state: one.state } : null;
+    if (tick !== null) {
+      setTicks((t) => [...t, tick]);
     }
     const out = await View.post(url, args);
+    if (tick !== null) {
+      setTicks((t) => t.filter((x) => x !== tick));
+    }
     if (out.ok !== true) {
       note(text_of(out.error, "Could not change the list."));
     }
-    keep(out.ok === true ? (out.todo as Item[]) : null);
+    setOurs(out.ok === true ? { base: now.current, items: out.todo as Item[] } : null);
     return out.ok === true;
   };
   return [all, send];
@@ -30,55 +52,89 @@ export function todo_left(items: Item[]): number {
   return items.filter((i) => i.state !== "done").length;
 }
 
-function grouped(items: Item[]): Array<[string | null, Item[]]> {
-  const groups = new Map<string | null, Item[]>();
-  for (const i of items) {
-    groups.set(i.topic, [...(groups.get(i.topic) ?? []), i]);
-  }
-  return [...groups];
+// ids in the order shown: the list's open items grouped by topic, the groups
+// in the order the whole list first has them, then what comes later; the
+// fold, what was done at first sight
+type Shown = { list: number[]; fold: number[] };
+
+function laid(items: Item[]): Shown {
+  const open = items.filter((i) => i.state !== "done");
+  return {
+    list: [...new Set(items.map((i) => i.topic))].flatMap((t) => open.filter((i) => i.topic === t).map((i) => i.id)),
+    fold: items.filter((i) => i.state === "done").map((i) => i.id),
+  };
 }
 
-function Edit({ item, send, done }: { item: Item; send: Send; done: () => void }): ReactNode {
-  const [text, setText] = useState(item.text);
-  const [topic, setTopic] = useState(item.topic ?? "");
+// each run of items of one topic, under its header
+function runs(items: Item[]): Item[][] {
+  const out: Item[][] = [];
+  for (const i of items) {
+    const last = out.at(-1);
+    if (last !== undefined && last[0].topic === i.topic) {
+      last.push(i);
+    } else {
+      out.push([i]);
+    }
+  }
+  return out;
+}
+
+type Draft = { id: number; text: string; topic: string };
+
+// an item's edit, over the list: what the list does meanwhile leaves the
+// typing as it is
+function Sheet({ draft, set, items, send, close, leaving, gone }: { draft: Draft; set: (d: Draft) => void; items: Item[]; send: Send; close: () => void; leaving: boolean; gone: () => void }): ReactNode {
+  const box = useRef<HTMLDialogElement>(null);
+  useLayoutEffect(() => box.current?.showModal(), []);
+  const shut = useCallback(() => {
+    box.current?.close();
+    gone();
+  }, [gone]);
+  useGone(box, leaving, shut);
+  const item = items.find((i) => i.id === draft.id);
   const save = async () => {
-    if (text.trim() === "") {
+    if (draft.text.trim() === "") {
       return;
     }
-    const same = text.trim() === item.text && topic.trim() === (item.topic ?? "");
-    if (same || (await send({ action: "update", items: [{ id: item.id, text, topic }] }))) {
-      done();
+    const same = item !== undefined && draft.text.trim() === item.text && draft.topic.trim() === (item.topic ?? "");
+    if (same || (await send({ action: "update", items: [{ id: draft.id, text: draft.text, topic: draft.topic }] }))) {
+      close();
     }
   };
-  const key = (ev: KeyboardEvent) => ev.key === "Escape" && done();
+  const remove = async () => {
+    if (await send({ action: "remove", ids: [draft.id] })) {
+      close();
+    }
+  };
   return (
-    <form className="todo-edit" onSubmit={(ev) => { ev.preventDefault(); void save(); }} onKeyDown={key}>
-      <input className="field" value={text} maxLength={500} aria-label="The item" autoFocus onChange={(ev) => setText(ev.target.value)} />
-      <div>
-        <input className="field" value={topic} maxLength={40} placeholder="Topic" aria-label="Its topic" onChange={(ev) => setTopic(ev.target.value)} />
-        <button type="button" className="round small" aria-label="Remove" title="Remove" onClick={() => void send({ action: "remove", ids: [item.id] })}><TrashIcon size={18} /></button>
-        <button type="button" className="pillbtn" onClick={done}>Cancel</button>
-        <button type="submit" className="pillbtn go" disabled={text.trim() === ""}>Save</button>
-      </div>
-    </form>
+    <dialog ref={box} className={"sheet todo-sheet" + (leaving ? " leaving" : "")} aria-label="Edit the item" onCancel={(ev) => { ev.preventDefault(); close(); }} onClick={(ev) => ev.target === ev.currentTarget && close()}>
+      <form onSubmit={(ev) => { ev.preventDefault(); void save(); }}>
+        <textarea className="field" value={draft.text} rows={1} maxLength={500} aria-label="The item" enterKeyHint="done" onChange={(ev) => set({ ...draft, text: ev.target.value })} onKeyDown={(ev) => { if (ev.key === "Enter" && !ev.nativeEvent.isComposing) { ev.preventDefault(); ev.currentTarget.form?.requestSubmit(); } }} />
+        <input className="field" value={draft.topic} maxLength={40} placeholder="Topic" aria-label="Its topic" onChange={(ev) => set({ ...draft, topic: ev.target.value })} />
+        <footer>
+          <button type="button" className="round small" aria-label="Remove" title="Remove" onClick={() => void remove()}><TrashIcon size={18} /></button>
+          <button type="button" className="pillbtn" onClick={close}>Cancel</button>
+          <button type="submit" className="pillbtn go" disabled={draft.text.trim() === ""}>Save</button>
+        </footer>
+      </form>
+    </dialog>
   );
 }
 
-function Row({ item, send, topic }: { item: Item; send: Send; topic: boolean }): ReactNode {
-  const [editing, setEditing] = useState(false);
-  if (editing) {
-    return <Edit item={item} send={send} done={() => setEditing(false)} />;
-  }
+// a tap on its text, off a link, edits it; the keyboard and a screen reader
+// reach the same through the text's button
+function Row({ item, send, edit, topic }: { item: Item; send: Send; edit: () => void; topic: boolean }): ReactNode {
   const done = item.state === "done";
   return (
     <div className={"todo " + item.state}>
-      <button type="button" className="tick" aria-pressed={done} aria-label={done ? "Done: " + item.text : item.state === "doing" ? "Doing: " + item.text : "Open: " + item.text} onClick={() => void send({ action: "update", items: [{ id: item.id, state: done ? "open" : "done" }] })}>
-        <i>{done ? <CheckIcon size={14} weight="bold" /> : null}</i>
+      <button type="button" className="tick" aria-pressed={done} aria-label={SAYS[item.state] + item.text} onClick={() => void send({ action: "update", items: [{ id: item.id, state: done ? "open" : "done" }] })}>
+        <i>{done ? <CheckIcon size={14} weight="bold" /> : item.state === "waiting" ? <HourglassMediumIcon size={12} weight="bold" /> : null}</i>
       </button>
-      <button type="button" className="todo-text" aria-label={"Edit: " + item.text} onClick={() => setEditing(true)}>
-        <span>{item.text}</span>
+      <div className="todo-text" onClick={(ev) => ev.target instanceof Element && ev.target.closest("a, [role=button]") === null && edit()}>
+        <span><Spans x={Md.md_spans(item.text)} /></span>
         {topic && item.topic !== null ? <small>{item.topic}</small> : null}
-      </button>
+        <button type="button" aria-label={"Edit: " + item.text} />
+      </div>
     </div>
   );
 }
@@ -98,25 +154,39 @@ function Add({ send }: { send: Send }): ReactNode {
   );
 }
 
+// while it is open an item keeps its place, done or not, and a new one comes
+// last: what is under the thumb stays there
 export function TodoList({ items, send }: { items: Item[]; send: Send }): ReactNode {
-  const open = items.filter((i) => i.state !== "done");
-  const done = items.filter((i) => i.state === "done");
+  const [shown, setShown] = useState(() => laid(items));
+  const [edit, setEdit] = useState<{ draft: Draft; leaving: boolean } | null>(null);
+  const known = new Set([...shown.list, ...shown.fold]);
+  const fresh = items.filter((i) => !known.has(i.id));
+  if (fresh.length > 0) {
+    setShown({ ...shown, list: [...shown.list, ...fresh.map((i) => i.id)] });
+  }
+  const by = new Map(items.map((i) => [i.id, i]));
+  const list = shown.list.flatMap((id) => by.get(id) ?? []);
+  const fold = shown.fold.flatMap((id) => by.get(id) ?? []);
+  const open = (i: Item) => setEdit({ draft: { id: i.id, text: i.text, topic: i.topic ?? "" }, leaving: false });
+  const close = useCallback(() => setEdit((e) => e && { ...e, leaving: true }), []);
+  const gone = useCallback(() => setEdit(null), []);
   return (
     <div className="todos">
-      {open.length === 0 ? <p className="lede py-1 text-[0.875rem]">{done.length === 0 ? "Nothing on it. The steps of the work go here, and what you leave for later." : "All done."}</p> : null}
-      {grouped(open).map(([topic, group]) => (
-        <div key={topic ?? ""} role="group" aria-label={topic ?? "No topic"}>
-          {topic === null ? null : <h3>{topic}</h3>}
-          {group.map((i) => <Row key={i.id} item={i} send={send} topic={false} />)}
+      <Add send={send} />
+      {list.length === 0 ? <p className="lede py-1 text-[0.875rem]">{fold.length === 0 ? "Nothing on it. The steps of the work go here, and what you leave for later." : "All done."}</p> : null}
+      {runs(list).map((run) => (
+        <div key={run[0].id} role="group" aria-label={run[0].topic ?? "No topic"}>
+          {run[0].topic === null ? null : <h3>{run[0].topic}</h3>}
+          {run.map((i) => <Row key={i.id} item={i} send={send} edit={() => open(i)} topic={false} />)}
         </div>
       ))}
-      <Add send={send} />
-      {done.length === 0 ? null : (
+      {fold.length === 0 ? null : (
         <details className="todo-done">
-          <summary><CaretRightIcon size={13} weight="bold" />Done<span className="count">{done.length}</span></summary>
-          {done.map((i) => <Row key={i.id} item={i} send={send} topic />)}
+          <summary><CaretRightIcon size={13} weight="bold" />Done<span className="count">{fold.length}</span></summary>
+          {fold.map((i) => <Row key={i.id} item={i} send={send} edit={() => open(i)} topic />)}
         </details>
       )}
+      {edit === null ? null : <Sheet draft={edit.draft} set={(draft) => setEdit({ draft, leaving: false })} items={items} send={send} close={close} leaving={edit.leaving} gone={gone} />}
     </div>
   );
 }
