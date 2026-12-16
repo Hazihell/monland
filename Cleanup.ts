@@ -93,7 +93,7 @@ export namespace Cleanup {
     const at = Sessions.at_stake(r.session);
     const ask = "Archive submon " + r.name + "? ";
     const files = at.entries?.reduce((n, e) => n + e.files, 0) ?? 0;
-    if (at.plain && at.commits === 0 && files === 0) {
+    if (at.plain && at.commits === 0 && at.entries !== null && files === 0) {
       return { text: ask + "Its folder isn't in git, so archiving deletes it, though it holds no file.", note: "", options: OPTIONS };
     }
     if (at.commits === null || at.entries === null || at.commits + files === 0) {

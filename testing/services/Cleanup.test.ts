@@ -109,6 +109,17 @@ test("a lead with a commit on no remote, its worker in an empty plain folder, ge
   expect(Todo.items("agent-k").map((i) => [i.text, i.note])).toEqual([["Archive submon " + lead.name + "? It holds 1 commit kept nowhere else.", "1 commit not pushed"]]);
 });
 
+test("a lead with a file not committed, its worker's plain folder gone, gets an item saying Montroop couldn't tell, never one saying it holds nothing", () => {
+  const lead = submon("agent-l", repo());
+  fs.writeFileSync(path.join(lead.worktree, "a.txt"), "a\n");
+  const folder = path.join(DIR, "folders", "worker-l");
+  const w = Session.add({ id: crypto.randomUUID().slice(0, 8), name: "worker-l", agent: "agent-l", repo: "", base: "", branch: "", worktree: folder, provider: "claude", account: "", model: "claude-haiku-5-5", effort: "low", memory: 0, write: 1, dir: path.join(DIR, "sessions", "worker-l"), script: "", parent: lead.id, report: "agent", ephemeral: 0 }, "the task");
+  Session.apply(w.id, { seq: 1, at: 1, ev: { k: "end", ok: true, text: "Done." } }, () => false).forEach((f) => f.do === "wake" && Session.sent(f.wake.id));
+
+  tick();
+  expect(Todo.items("agent-l").map((i) => i.text)).toEqual(["Archive submon " + lead.name + "? Montroop couldn't tell what archiving it would delete."]);
+});
+
 test("each refused submon of a mon gets a waiting item of its own, saying in plain words what archiving would delete and how big, the biggest first, its install folders left out, and no absolute path", () => {
   const r = repo();
   fs.writeFileSync(path.join(r, ".gitignore"), "uploads/\nnode_modules/\n");
