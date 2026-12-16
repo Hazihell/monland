@@ -103,7 +103,7 @@ export namespace Cleanup {
     if (at >= before || (repo && Worktree.linked(c))) {
       return [];
     }
-    return [{ agent, key: "folder " + c, line: c + ": " + (repo ? "a clone, not a worktree" : "no git repository") + ", untouched since " + new Date(at).toISOString().slice(0, 10) }];
+    return [{ agent, key: "folder " + c, line: c + ": " + (repo ? "a clone, not a worktree" : "not a git worktree") + ", untouched since " + new Date(at).toISOString().slice(0, 10) }];
   }
 
   function scratch(before: number): Left[] {

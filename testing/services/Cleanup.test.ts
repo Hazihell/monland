@@ -126,7 +126,7 @@ test("the weekly sweep removes a mon's old scratch worktree that is clean and pu
   expect(git(r, "branch", "--list", "scratch/old")).toBe("scratch/old");
   tick();
   expect(fs.existsSync(notes)).toBe(true);
-  expect(Todo.items(agent).map((i) => [i.state, i.topic, i.text, i.note])).toEqual([["waiting", "Cleanup", "1 old scratch folder kept: only a clean worktree whose work is on a remote is removed", notes + ": no git repository, untouched since 2026-01-02"]]);
+  expect(Todo.items(agent).map((i) => [i.state, i.topic, i.text, i.note])).toEqual([["waiting", "Cleanup", "1 old scratch folder kept: only a clean worktree whose work is on a remote is removed", notes + ": not a git worktree, untouched since 2026-01-02"]]);
 });
 
 test("with worktree_days 0 the sweep removes no scratch worktree", () => {

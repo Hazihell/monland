@@ -125,24 +125,27 @@ export namespace Worktree {
 
   // what removing it would lose: its commits found nowhere else, changes
   // not committed, whatever the repo's own settings hide, and ignored files
-  // but folders (dependencies, builds: made again) and copies of the main
-  // worktree's (what git couldn't check counts as lost)
+  // the main worktree has no same copy of (what git couldn't check counts
+  // as lost)
   function unsaved(dir: string, base: string): string[] {
-    const status = git(dir, ["--no-optional-locks", "status", "--porcelain", "-z", "--untracked-files=all", "--ignored=matching"]);
+    const status = git(dir, ["--no-optional-locks", "status", "--porcelain", "-z", "--untracked-files=all", "--ignored=traditional"]);
     const entries = status.ok ? status.out.split("\0").filter((e) => e !== "") : null;
     const main = git(dir, ["worktree", "list", "--porcelain"]).out.split("\n")[0].slice("worktree ".length);
     const changed = entries?.filter((e) => !e.startsWith("!! ")).length ?? null;
-    const ignored = entries?.filter((e) => e.startsWith("!! ") && !made_again(dir, main, e.slice(3))).length ?? null;
+    const ignored = main === "" ? null : entries?.filter((e) => e.startsWith("!! ") && !copied(path.join(dir, e.slice(3)), path.join(main, e.slice(3)))).length ?? null;
     const count = (n: number | null, what: string, not: string) => (n === null ? [what + "s not checkable"] : n > 0 ? [n + " " + what + (n === 1 ? "" : "s") + " " + not] : []);
     return [...count(ahead(dir, "HEAD", base), "commit", "not pushed"), ...count(changed, "file", "not committed"), ...count(ignored, "ignored file", "kept nowhere else")];
   }
 
-  function made_again(dir: string, main: string, file: string): boolean {
-    if (file.endsWith("/")) {
-      return true;
+  function copied(file: string, copy: string): boolean {
+    const [a, b] = [fs.lstatSync(file, { throwIfNoEntry: false }), fs.lstatSync(copy, { throwIfNoEntry: false })];
+    if (a === undefined || b === undefined) {
+      return false;
     }
-    const copy = path.join(main, file);
-    return main !== "" && fs.existsSync(copy) && fs.statSync(copy).isFile() && fs.readFileSync(copy).equals(fs.readFileSync(path.join(dir, file)));
+    if (a.isSymbolicLink() || b.isSymbolicLink()) {
+      return a.isSymbolicLink() && b.isSymbolicLink() && fs.readlinkSync(file) === fs.readlinkSync(copy);
+    }
+    return a.isFile() && b.isFile() && a.size === b.size && fs.readFileSync(file).equals(fs.readFileSync(copy));
   }
 
   // the worktree and its branch removed, its helpers' with theirs; none
