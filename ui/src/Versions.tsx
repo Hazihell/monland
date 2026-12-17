@@ -41,7 +41,7 @@ function Opened({ url, v, now, shut, reverted }: { url: string; v: Version; now:
       if (out.error !== undefined) {
         return note(text_of(out.error));
       }
-      note("It is back as it was before " + View.clock(v.at) + ".", false);
+      note("It is back as it was before " + View.clock(v.at) + ".");
       reverted();
       box.current?.close();
     });

@@ -1,4 +1,4 @@
-import { SidebarSimpleIcon, WarningCircleIcon, XIcon } from "@phosphor-icons/react";
+import { SidebarSimpleIcon, XIcon } from "@phosphor-icons/react";
 import { createRootRoute, createRoute, createRouter, lazyRouteComponent, Outlet, useLocation, useMatches, useNavigate, useRouter } from "@tanstack/react-router";
 import { Fragment, lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { Avatar, Face, look_of } from "./Avatar.tsx";
@@ -47,7 +47,6 @@ function Wait(): ReactNode {
 function Note(): ReactNode {
   const note = useMontroop((s) => s.note);
   const stale = useMontroop((s) => s.stale);
-  const bad = useMontroop((s) => s.bad);
   useEffect(() => {
     const timer = note === "" || stale ? undefined : setTimeout(noted, NOTE);
     return () => clearTimeout(timer);
@@ -57,7 +56,6 @@ function Note(): ReactNode {
   }
   return (
     <p role="status" className="toast">
-      {bad ? <WarningCircleIcon size={20} weight="bold" className="flex-none text-bad" /> : null}
       <span className="min-w-0 flex-1">{note}</span>
       {stale ? <button type="button" className="pillbtn go min-h-9 px-4 text-[0.875rem]" onClick={() => location.reload()}>Reload</button> : null}
       <button type="button" className="round" aria-label="Dismiss" onClick={noted}><XIcon size={16} weight="bold" /></button>

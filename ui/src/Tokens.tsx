@@ -36,10 +36,10 @@ export function Tokens(): ReactNode {
       return;
     }
     const out = await View.post("/api/tokens/" + t.id + "/revoke", {});
-    note(out.error === undefined ? t.name + " is revoked." : text_of(out.error), out.error !== undefined);
+    note(out.error === undefined ? t.name + " is revoked." : text_of(out.error));
     load();
   };
-  const copy = (secret: string) => void navigator.clipboard.writeText(secret).then(() => note("Copied.", false), () => note("Could not copy: select it and copy it."));
+  const copy = (secret: string) => void navigator.clipboard.writeText(secret).then(() => note("Copied."), () => note("Could not copy: select it and copy it."));
   if (rows === null) {
     return null;
   }

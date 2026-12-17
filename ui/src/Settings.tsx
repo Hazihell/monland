@@ -39,7 +39,7 @@ function Bell(): ReactNode {
     }
     const what = bell.state === "on" ? "off" : "on";
     setBusy(true);
-    void push_turn(what === "on", push).then((out) => note(out.error === undefined ? "Notifications are " + what + "." : "Could not turn notifications " + what + ": " + text_of(out.error), out.error !== undefined), (err: unknown) => note("Could not turn notifications " + what + ": " + err_why(err))).then(push_state).catch(() => null).then((next) => {
+    void push_turn(what === "on", push).then((out) => note(out.error === undefined ? "Notifications are " + what + "." : "Could not turn notifications " + what + ": " + text_of(out.error)), (err: unknown) => note("Could not turn notifications " + what + ": " + err_why(err))).then(push_state).catch(() => null).then((next) => {
       setBell(next);
       setBusy(false);
     });

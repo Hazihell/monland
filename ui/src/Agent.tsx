@@ -279,7 +279,7 @@ export function AgentPage({ agent }: { agent: string | null }): ReactNode {
 // the agents archived, each to restore or delete for good
 export function Archived(): ReactNode {
   const gone = useMontroop((s) => s.team).filter((m) => m.archived !== 0);
-  const restore = (m: View.Mate) => void View.post("/api/agents/" + m.id + "/restore", {}).then((out) => note(out.error === undefined ? m.name + " is back in the team." : text_of(out.error), out.error !== undefined));
+  const restore = (m: View.Mate) => void View.post("/api/agents/" + m.id + "/restore", {}).then((out) => note(out.error === undefined ? m.name + " is back in the team." : text_of(out.error)));
   const drop = async (m: View.Mate) => {
     const left = (await fetch("/api/agents/" + m.id + "/left").then((r) => r.json()).catch(() => ({ left: [] }))) as { left: string[] };
     const folders = left.left.length === 0 ? "" : "\n\nThese scratch folders stay, on devices not open now: " + left.left.join(", ") + ".";
@@ -288,7 +288,7 @@ export function Archived(): ReactNode {
     }
     const res = await fetch("/api/agents/" + m.id, { method: "DELETE" }).catch(() => null);
     const out = ((await res?.json().catch(() => null)) ?? { error: "Can't reach Montroop." }) as { error?: string };
-    note(out.error ?? m.name + " is deleted.", out.error !== undefined);
+    note(out.error ?? m.name + " is deleted.");
   };
   if (gone.length === 0) {
     return null;

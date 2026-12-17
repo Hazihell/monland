@@ -126,9 +126,17 @@ function Sheet({ draft, set, items, send, close, leaving, gone }: { draft: Draft
   );
 }
 
+function url_of(href: string): URL | null {
+  try {
+    return new URL(href);
+  } catch {
+    return null;
+  }
+}
+
 function short_links(x: Md.Span[]): Md.Span[] {
   return x.map((s) => {
-    const url = s.$ === "Link" && Md.spans_text(s.x) === s.k ? URL.parse(s.k) : null;
+    const url = s.$ === "Link" && Md.spans_text(s.x) === s.k ? url_of(s.k) : null;
     if (s.$ !== "Link" || url === null || !url.protocol.startsWith("http")) {
       return s;
     }
