@@ -785,6 +785,27 @@
   .item > p + .pillbtn {
     margin-left: 0.75rem;
   }
+  /* parts apart by dots: each part after the first brings its dot before it, and a wrapped line's
+     first dot hangs past the left edge, clipped, so no line starts or ends on one */
+  .dots {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    margin-left: -1em;
+    clip-path: inset(0 0 0 1em);
+  }
+  .dots > * {
+    min-width: 0;
+  }
+  .dots > :first-child {
+    padding-left: 1em;
+  }
+  .dots > * > i:first-child {
+    display: inline-block;
+    width: 1em;
+    font-style: normal;
+    text-align: center;
+  }
   .item small {
     display: block;
     color: var(--mid);
@@ -1164,15 +1185,19 @@
     text-overflow: ellipsis;
     white-space: nowrap;
   }
-  .line.wake .gist {
-    min-width: 0;
+  .line.wake .dots {
     flex: 1;
+    flex-wrap: nowrap;
+    min-width: 0;
+  }
+  .line.wake .dots > * {
+    flex: none;
+  }
+  .line.wake .dots > :last-child {
+    flex: 0 1 auto;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
-  }
-  .line.wake[open] .gist {
-    visibility: hidden;
   }
   .line .arg {
     min-width: 0;
@@ -2648,34 +2673,32 @@
   .state.failed {
     color: var(--bad);
   }
-  .state.done {
-    color: var(--ok);
-  }
 
-  /* one submon's page: its head as every page's, its face before its name; under it what it does,
-     how it runs and how full its context is, wrapping after a dot, then its branch; what can be done
-     to it on the column's right edge, centred on those lines */
+  /* one submon's page: its head as every page's, its face before its name, cut short before what
+     can be done to it; under it what it does, how it runs and how full its context is, then its
+     branch, two lines high in every state */
   .work-page .head > .round + .av {
     margin-left: 0.375rem;
   }
   .work-page .head h1 {
+    overflow: hidden;
     font-size: 1.75rem;
     line-height: 1.2;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
-  .work-meta {
-    display: flex;
-    align-items: center;
-    gap: 0.5rem;
-    min-height: 2.75rem;
-    margin-inline: var(--gut);
-    padding: 0 1.375rem 0.75rem;
+  @media (max-width: 30rem) {
+    .work-page .head h1 {
+      font-size: 1.5rem;
+    }
   }
   .work-sub {
-    flex: 1;
-    min-width: 0;
-    margin-right: 0.25rem;
+    min-height: 3.5rem;
+    margin-inline: var(--gut);
+    padding: 0 1.375rem 0.75rem;
     color: var(--mid);
     font-size: 0.875rem;
+    line-height: 1.375rem;
   }
   .work-sub .branch {
     display: block;

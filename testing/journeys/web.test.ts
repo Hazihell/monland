@@ -85,7 +85,7 @@ test.concurrent("a subagent's report shows in its agent's chat as one folded lin
   await page.getByText(t + " noted").waitFor();
 
   const report = page.locator("summary").filter({ hasText: "Heron survey" });
-  expect([await report.textContent(), await page.getByText(t + " herons stay all winter.").count()]).toEqual(["surveyDoneHeron survey", 0]);
+  expect([await report.textContent(), await page.getByText(t + " herons stay all winter.").count()]).toEqual(["surveyDone · Heron survey", 0]);
   await report.tap();
   await page.getByText(t + " herons stay all winter.").waitFor();
   await k.kill();
@@ -134,6 +134,44 @@ test.concurrent("the owner sees in what runs a lead's worker under it and what t
   await kin.getByText(/^Wakes .*\d\d:\d\d, then again$/).waitFor();
   await k.api("POST", "/api/sessions/" + lead.id + "/stop", {});
   await until("its worker's command killed", () => !waiting(t));
+  await k.kill();
+});
+
+// the lines an element's text wraps to, as they show: what is clipped or
+// covered left out, a gap as a space
+async function lines_shown(el: Locator): Promise<string[]> {
+  return el.evaluate((root) => {
+    const lines: Array<{ y: number; chars: Array<[number, number, string]> }> = [];
+    const walk = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+    for (let t = walk.nextNode(); t !== null; t = walk.nextNode()) {
+      for (let i = 0; i < (t.textContent ?? "").length; i++) {
+        const range = document.createRange();
+        range.setStart(t, i);
+        range.setEnd(t, i + 1);
+        const box = range.getBoundingClientRect();
+        const y = box.y + box.height / 2;
+        const hit = document.elementFromPoint(box.x + box.width / 2, y);
+        if (box.width === 0 || hit === null || t.parentElement?.contains(hit) !== true) {
+          continue;
+        }
+        const line = lines.find((l) => Math.abs(l.y - y) < 6) ?? lines[lines.push({ y, chars: [] }) - 1];
+        line.chars.push([box.x, box.right, t.textContent?.[i] ?? ""]);
+      }
+    }
+    return lines.sort((a, b) => a.y - b.y).map((l) => l.chars.sort((a, b) => a[0] - b[0]).map((c, k, all) => (k > 0 && c[0] - all[k - 1][1] > 2 ? " " : "") + c[2]).join("").replace(/\s+/g, " ").trim());
+  });
+}
+
+test.concurrent("on a phone a line of parts apart by dots wraps between parts, no line starting or ending on a dot", async () => {
+  const k = await Troop.up();
+  await Bun.write(path.join(k.dir, "pins.json"), JSON.stringify([{ id: 1, text: "Answer in Portuguese.", from: null, until: "2026-12-31", mons: null, made: "2026-11-01", used: "2026-11-02" }]));
+  const page = await phone(k, true);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.addInitScript(() => ["montroop.intro", "montroop.welcomed"].forEach((key) => localStorage.setItem(key, "1")));
+  await page.goto(k.url + "/a/" + k.agent + "/memory");
+
+  const meta = page.getByText("Shared · until 2026-12-31 · used 2026-11-02");
+  expect(await lines_shown(meta)).toEqual(["Shared · until 2026-12-31", "used 2026-11-02"]);
   await k.kill();
 });
 
@@ -488,7 +526,9 @@ test.concurrent("down the list of mons, on a phone and beside a chat, what waits
 
     expect(await left(a.getByLabel("1 waiting on you"))).toBe(await left(montroop.getByLabel("1 waiting on you")));
     const unread_end = await right(montroop.getByLabel("10 unread"));
-    expect([await right(b.getByLabel("1 unread")), await right(list.getByRole("link", { name: "Waiting on you 2" }).getByText("2", { exact: true }))]).toEqual([unread_end, unread_end]);
+    // the header row lays out apart from the rows, so its count may round a pixel off theirs
+    const off = [await right(b.getByLabel("1 unread")), await right(list.getByRole("link", { name: "Waiting on you 2" }).getByText("2", { exact: true }))].map((x) => Math.abs(x - unread_end));
+    expect(off.every((d) => d <= 1)).toBe(true);
     const said_end = await right(montroop.locator("small"));
     expect([await right(a.locator("small")), await right(b.locator("small"))]).toEqual([said_end, said_end]);
   }

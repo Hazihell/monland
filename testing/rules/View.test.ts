@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { slash_find, view_act, view_new } from "../../View.ts";
+import { slash_find, view_act, view_body, view_copy, view_hear, view_new } from "../../View.ts";
 
 // as the server lists them: by name, then by device
 const ALL = [
@@ -40,4 +40,17 @@ test("a /word sends only as a command or a skill's name: any other is refused, u
   expect(view_act(v, { $: "Send", text: "/deploy now" }).map((c) => c.$)).toEqual(["say"]);
   expect(view_act(v, { $: "Send", text: "/deplo now" })).toEqual([]);
   expect(v.notes).toEqual(["/deplo is no command or skill; nothing was sent."]);
+});
+
+test("a job's report reads as a tool line: its label lowercase, its device apart, its first line without its log's path", () => {
+  const v = view_new("a");
+  view_hear(v, view_copy(v, 0)[0]);
+  view_hear(v, { $: "entry", id: 1, kind: "work", text: "[Job j1] box: exit 0 in 3 s, output in /home/u/.montroop/scratch/jobs/j1.log\n\n```\nbuilt\n```" });
+  view_hear(v, { $: "entry", id: 2, kind: "work", text: "[Job j2] laptop: no word on it: the device went away while it ran" });
+  view_hear(v, { $: "entry", id: 3, kind: "work", text: "[Subagent scout] done: ## Found it\n\nHerons." });
+  expect(view_body(v).map((r) => (r.$ === "Msg" ? r.report : r.$))).toEqual([
+    { kind: "job", name: "job j1", outcome: null, device: "box", gist: "exit 0 in 3 s" },
+    { kind: "job", name: "job j2", outcome: null, device: "laptop", gist: "no word on it: the device went away while it ran" },
+    { kind: "subagent", name: "scout", outcome: "done", device: "", gist: "Found it" },
+  ]);
 });

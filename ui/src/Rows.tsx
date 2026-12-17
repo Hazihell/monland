@@ -9,6 +9,7 @@ import * as View from "../../View.ts";
 import { Face } from "./Avatar.tsx";
 import { act, useMontroop } from "./Montroop.ts";
 import { Blocks, Copy } from "./Markdown.tsx";
+import { Dots } from "./Pages.tsx";
 import { viewer_open } from "./Viewer.tsx";
 import { STATES, useWorks, WorkFace } from "./Works.tsx";
 
@@ -153,9 +154,9 @@ function ReportLine({ row, report }: { row: Of<"Msg">; report: View.Report }): R
           : report.kind === "agent" ? <Face picture={mate?.picture ?? ""} id={row.from ?? ""} size={20} />
           : w === undefined ? <UserCircleDashedIcon size={17} /> : <WorkFace w={w} size={20} />}
         <b>{mate?.name ?? report.name}</b>
-        {report.outcome === null ? null : <span className={"shrink-0 " + (report.outcome === "failed" ? "text-bad" : "text-dim")}>{OUTCOMES[report.outcome]}</span>}
-        <span className="gist">{report.gist}</span>
+        <Dots parts={[report.outcome === null ? null : <span className={"state " + report.outcome}>{OUTCOMES[report.outcome]}</span>, open ? null : report.gist]} />
         {row.queued === true ? <span className="shrink-0 text-dim">Queued</span> : null}
+        {report.device === "" ? null : <span className="shrink-0 text-dim">{report.device}</span>}
         <CaretRightIcon size={13} weight="bold" className="shrink-0 text-dim" />
       </summary>
       {open ? (

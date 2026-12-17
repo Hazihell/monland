@@ -64,7 +64,7 @@ export function RunList({ agent }: { agent: string }): ReactNode {
           <p>
             {timer.run === undefined || timer.text !== "" ? <b className="line-clamp-2 font-semibold">{timer.text}</b> : <b className="line-clamp-2 font-mono text-[0.84em] font-semibold">{timer.run.command}</b>}
             <small>Next {View.clock(Date.parse(timer.at))}</small>
-            <small>{timer.cron === null ? "Once" : <Dots parts={[<>cron <span className="font-mono text-[0.8125rem]">{timer.cron}</span></>, timer.zone]} />}{timer_runs(timer)}</small>
+            <small><Dots parts={timer.cron === null ? ["Once" + timer_runs(timer)] : [<>cron <span className="font-mono text-[0.8125rem]">{timer.cron}</span></>, timer.zone + timer_runs(timer)]} /></small>
           </p>
           <button type="button" className="round gl" aria-label="Cancel the timer" title="Cancel" onClick={() => confirm("Cancel this timer?") && act({ $: "Unschedule", id: timer.id })}><XIcon size={16} weight="bold" /></button>
         </div>
@@ -195,7 +195,7 @@ export function Menu({ agent, face, close, leaving, gone }: { agent: string; fac
           </Link>
           <Link role="menuitem" to="/a/$agent/todo" params={{ agent }} replace>
             <ListChecksIcon size={20} />Todo
-            {left === 0 ? null : <small>{[waits === 0 ? "" : waits + " waiting", left === waits ? "" : left - waits + " open"].filter((x) => x !== "").join(" · ")}</small>}
+            {left === 0 ? null : <small><Dots parts={[waits === 0 ? "" : waits + " waiting", left === waits ? "" : left - waits + " open"]} /></small>}
           </Link>
           <Link role="menuitem" to="/a/$agent/memory" params={{ agent }} replace>
             <BrainIcon size={20} />Memory

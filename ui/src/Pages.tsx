@@ -1,6 +1,6 @@
 import { GearSixIcon, HandPalmIcon, PlusIcon, PushPinIcon, PushPinSlashIcon } from "@phosphor-icons/react";
 import { Link, useLocation } from "@tanstack/react-router";
-import { Fragment, useCallback, useEffect, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useState, type ReactNode } from "react";
 import type { Pin } from "../../Pins.ts";
 import type * as View from "../../View.ts";
 import { Face } from "./Avatar.tsx";
@@ -11,8 +11,7 @@ import { work_seed } from "./Works.tsx";
 import { Context, RunList, Todos } from "./Panel.tsx";
 
 export function Dots({ parts }: { parts: ReactNode[] }): ReactNode {
-  const shown = parts.filter((p) => p !== null && p !== "");
-  return shown.map((p, k) => <Fragment key={k}>{k === 0 ? null : " "}<span className="whitespace-nowrap">{p}{k === shown.length - 1 ? null : " ·"}</span></Fragment>);
+  return <span className="dots">{parts.filter((p) => p !== null && p !== "").map((p, k) => <span key={k}>{k === 0 ? null : <i> · </i>}{p}</span>)}</span>;
 }
 
 // what is shown stays drawn, leaving, after it closes, until it says it

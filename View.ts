@@ -75,8 +75,10 @@ export type SessionPage = SessionRow & {
 export const SUBAGENT = "Subagent ";
 
 // a message to the agent from no person, read once: its sender (a subagent
-// by its bare name), a subagent's outcome, and its first line
-export type Report = { kind: Sender; name: string; outcome: Outcome | null; gist: string };
+// by its bare name, a job, timer or script as "job j1"), a subagent's
+// outcome, a job's device, and its first line (a job's without its log's
+// path)
+export type Report = { kind: Sender; name: string; outcome: Outcome | null; device: string; gist: string };
 
 // a subagent's media files the app shows inline, by name
 export const PICTURE = /\.(png|jpe?g|gif|webp|avif)$/i;
@@ -1157,7 +1159,10 @@ function entry_rows(id: number | null, kind: Kind, text: string, images: string[
 
 function report_of(wake: Read): Report {
   const first = wake.text.split("\n").find((line) => line.trim() !== "") ?? "";
-  return { kind: wake.kind ?? "agent", name: wake.kind === "subagent" ? wake.who.slice(SUBAGENT.length) : wake.who, outcome: wake.outcome, gist: Md.md_flat(first.replace(/^#{1,6}\s+/, "")) };
+  const job = wake.kind === "job" ? /^([^:\n]+): (.*?)(?:, output in .*)?$/.exec(first) : null;
+  const bare = wake.who.slice(wake.who.indexOf(" ") + 1);
+  const name = wake.kind === null ? wake.who : wake.kind === "subagent" ? bare : wake.kind + " " + bare;
+  return { kind: wake.kind ?? "agent", name, outcome: wake.outcome, device: job?.[1] ?? "", gist: job === null ? Md.md_flat(first.replace(/^#{1,6}\s+/, "")) : job[2] };
 }
 
 function entry_body(kind: Kind, text: string, label: string, tool: string): Md.Block[] {
