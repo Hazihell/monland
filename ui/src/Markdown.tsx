@@ -19,7 +19,7 @@ function breaks(text: string): ReactNode[] {
 }
 
 // a code line's last token of a character or two, a "{" or a "=>", wraps with the word before it, not alone
-const TAIL = /\S{1,15}[ \t]+\S{1,2}$/;
+const TAIL = /(?<!\S)\S{1,15}[ \t]+\S{1,2}$/;
 
 function code_line(line: string): ReactNode[] {
   const tail = TAIL.exec(line)?.[0];
