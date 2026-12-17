@@ -59,6 +59,12 @@ test("one that went on after a usage limit no longer lists as waiting on it", ()
   expect(listed("89abcd02", [{ k: "limit", until: 1795620000000 }, { k: "text", text: "Going on." }])).toMatchObject({ status: "running", waits: null, until: null, meter: null, last: "Going on." });
 });
 
+test("one lists its latest line as a tool call's while that is its latest, and as words once it says something", () => {
+  const call: Ev = { k: "tool", id: "t1", name: "Bash", input: JSON.stringify({ command: "npm test" }) };
+  expect(listed("89abcd04", [{ k: "text", text: "Testing." }, call])).toMatchObject({ last: "Bash npm test", tool: true });
+  expect(listed("89abcd05", [call, { k: "text", text: "Tested." }])).toMatchObject({ last: "Tested.", tool: false });
+});
+
 test("an agent's subagent tool lists each lead's workers under it, and a lead's lists and reaches only its own workers", () => {
   const add = (id: string, name: string, parent: string) => Session.add({ id, name, agent: "owner3", repo: "", base: "", branch: "", worktree: "/scratch/owner3/sessions/" + name, provider: "claude", account: "", model: "claude-haiku-5-5", effort: "low", memory: 0, write: 1, dir: path.join(DIR, "sessions", id), script: "", parent, report: "agent", ephemeral: 0 }, "the task of " + name);
   const lead = add("3a000001", "lead", "");

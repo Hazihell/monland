@@ -129,12 +129,12 @@ const SENT: Record<Sent, string> = {
 const FILE = /^[\w][\w.-]{0,200}$/;
 
 // what each session's log told lately, once known, as far as seq: its
-// latest line; the reset of the usage limit it waits on (null: none; a
-// new holder waits on none till it says so) and whether it's extra
-// usage's; the tokens of its latest
-// request (null: none yet) and the window its provider told it measures
-// them against (null: none told)
-type Lately = { seq: number; last: string; until: number | null; extra: boolean; used: number | null; window: number | null };
+// latest line and whether it is a tool call's; the reset of the usage
+// limit it waits on (null: none; a new holder waits on none till it says
+// so) and whether it's extra usage's; the tokens of its latest request
+// (null: none yet) and the window its provider told it measures them
+// against (null: none told)
+type Lately = { seq: number; last: string; tool: boolean; until: number | null; extra: boolean; used: number | null; window: number | null };
 const LATELY = new Map<string, Lately>();
 
 // the server's stand-ins for its runs' waits on usage limits (stand_in),
@@ -832,7 +832,7 @@ export namespace Sessions {
     return {
       id: s.id, name: s.name, agent: s.agent, parent: s.parent, branch: s.branch, task: line(Session.task(s.id), LINE), model: model?.label ?? s.model, effort: s.effort, script: s.script,
       status: s.status, waits, until: waits === "limit" ? told.until : null, meter: told.used === null ? null : { tokens: told.used, window },
-      last: told.last, started: run?.started ?? s.made, ended, at: s.at, untold: ended !== null && Session.untold(s.id), next: next === undefined ? null : Date.parse(next.at),
+      last: told.last, tool: told.tool, started: run?.started ?? s.made, ended, at: s.at, untold: ended !== null && Session.untold(s.id), next: next === undefined ? null : Date.parse(next.at),
     };
   }
 
@@ -847,7 +847,7 @@ export namespace Sessions {
 
   // what its log told lately, read from it the first time
   function lately(s: Session): Lately {
-    const known = LATELY.get(s.id) ?? Hold.told(s.dir).reduce(lately_after, { seq: 0, last: line(s.last, LINE), until: null, extra: false, used: null, window: null });
+    const known = LATELY.get(s.id) ?? Hold.told(s.dir).reduce(lately_after, { seq: 0, last: line(s.last, LINE), tool: false, until: null, extra: false, used: null, window: null });
     LATELY.set(s.id, known);
     return known;
   }
@@ -857,7 +857,7 @@ export namespace Sessions {
       return l;
     }
     const last = latest_of(t.ev);
-    return { seq: t.seq, last: last === "" ? l.last : last, until: t.ev.k === "limit" ? t.ev.until : GOES_ON.has(t.ev.k) ? null : l.until, extra: t.ev.k === "limit" ? t.ev.extra === true : l.extra, used: t.ev.k === "used" ? t.ev.tokens : l.used, window: t.ev.k === "used" && t.ev.window !== undefined ? t.ev.window : l.window };
+    return { seq: t.seq, last: last === "" ? l.last : last, tool: last === "" ? l.tool : t.ev.k === "tool", until: t.ev.k === "limit" ? t.ev.until : GOES_ON.has(t.ev.k) ? null : l.until, extra: t.ev.k === "limit" ? t.ev.extra === true : l.extra, used: t.ev.k === "used" ? t.ev.tokens : l.used, window: t.ev.k === "used" && t.ev.window !== undefined ? t.ev.window : l.window };
   }
 
   // the session's page, with a page of its log (log)

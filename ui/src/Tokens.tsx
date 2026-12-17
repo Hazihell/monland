@@ -4,6 +4,7 @@ import { text_of } from "../../Json.ts";
 import type { Listed as Row } from "../../Token.ts";
 import * as View from "../../View.ts";
 import { note, useMontroop } from "./Montroop.ts";
+import { Dots } from "./Pages.tsx";
 
 function day(at: number): string {
   return new Date(at).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" });
@@ -49,7 +50,7 @@ export function Tokens(): ReactNode {
       {rows.map((t) => (
         <div key={t.id} className="item">
           <KeyIcon size={20} className="mx-1.5 my-0 self-center" />
-          <p><span className="font-semibold">{t.name}</span><small>as {t.mon} <span className="whitespace-nowrap">· made {day(t.made)}</span> <span className="whitespace-nowrap">· {t.used === 0 ? "never used" : "last used " + day(t.used)}</span></small></p>
+          <p><span className="font-semibold">{t.name}</span><small><Dots parts={["as " + t.mon, "made " + day(t.made), t.used === 0 ? "never used" : "last used " + day(t.used)]} /></small></p>
           <button type="button" className="pillbtn small" onClick={() => void revoke(t)}>Revoke</button>
         </div>
       ))}

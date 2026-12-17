@@ -1,10 +1,12 @@
-import { CaretRightIcon } from "@phosphor-icons/react";
+import { CaretRightIcon, StopIcon } from "@phosphor-icons/react";
 import { Link } from "@tanstack/react-router";
 import { useEffect, useState, type ReactNode } from "react";
 import { text_of } from "../../Json.ts";
+import * as Md from "../../Md.ts";
 import * as View from "../../View.ts";
 import { Face } from "./Avatar.tsx";
 import { note, useMontroop, work_mood } from "./Montroop.ts";
+import { Dots } from "./Pages.tsx";
 
 // an agent's subagents as the app shows them: in its list of what runs,
 // each lead's workers under it (each opens its page, one at work stops
@@ -68,11 +70,13 @@ export function WorkFace({ w, size }: { w: View.SessionRow; size: number }): Rea
 
 export const STATES: Record<View.SessionRow["status"], string> = { running: "Running", done: "Done", failed: "Failed", stopped: "Stopped" };
 
-// its latest line without markdown's marks: a heading's, emphasis' and
-// code's, and a table's bars, once a rule under its head shows it is one
+// its latest words without markdown's marks; of one that is a table, once
+// a rule under its head shows it is one, the words before it, else its
+// cells
 function plain(said: string): string {
-  const bare = said.replace(/^#{1,6}\s+/, "").replace(/\*\*|__|`/g, "");
-  return /\|\s*:?-{3,}/.test(bare) ? bare.replace(/\s*\|[\s|:-]*/g, " · ").replace(/^ · | · $/g, "") : bare;
+  const bare = Md.md_flat(said.replace(/^#{1,6}\s+/, ""));
+  const before = bare.slice(0, bare.indexOf("|")).trim();
+  return !/\|\s*:?-{3,}/.test(bare) ? bare : before !== "" ? before : bare.replace(/\s*\|[\s|:-]*/g, " · ").replace(/^ · | · $/g, "");
 }
 
 // what it does, in words: "" at work, as its face shows that
@@ -88,13 +92,19 @@ export function WorkState({ w, now }: { w: View.SessionRow; now: number }): Reac
   return said === "" ? null : <span className={"state " + (w.waits === null ? w.status : "waiting")}>{said}</span>;
 }
 
-// what it does, how long its latest run has run, and what it waits on
-export function WorkLine({ w, now, waits = "" }: { w: View.SessionRow; now: number; waits?: string }): ReactNode {
-  return <>{work_state(w, now) === "" ? null : <><WorkState w={w} now={now} /> · </>}<span className="tabular-nums">{work_span(w, now)}</span>{waits === "" ? null : " · " + waits}</>;
+// how it runs: its model and effort, and the script that started it
+function work_how(w: View.SessionRow): string[] {
+  return [w.model, w.effort, w.script === "" ? "" : "script " + w.script];
+}
+
+// what it does, how long its latest run has run and what it waits on;
+// how: how it runs too
+export function WorkLine({ w, now, waits = "", how = false }: { w: View.SessionRow; now: number; waits?: string; how?: boolean }): ReactNode {
+  return <Dots parts={[work_state(w, now) === "" ? null : <WorkState w={w} now={now} />, <span className="tabular-nums">{work_span(w, now)}</span>, waits, ...(how ? work_how(w) : [])]} />;
 }
 
 // how full its context was at its latest request, as a small bar
-function WorkMeter({ m }: { m: View.Meter }): ReactNode {
+export function WorkMeter({ m }: { m: View.Meter }): ReactNode {
   const full = Math.ceil((m.tokens * 100) / m.window);
   return (
     <span className="gauge" role="meter" aria-label="Context used" aria-valuemin={0} aria-valuemax={100} aria-valuenow={full}>
@@ -103,19 +113,23 @@ function WorkMeter({ m }: { m: View.Meter }): ReactNode {
   );
 }
 
-// how it runs: its model and effort, the script that started it, and how
-// full its context is; lead: words before them
-export function WorkHow({ w, lead }: { w: View.SessionRow; lead?: ReactNode }): ReactNode {
-  const how = [w.model, w.effort, w.script === "" ? "" : "script " + w.script].filter((x) => x !== "").join(" · ");
-  if (how === "" && w.meter === null && lead === undefined) {
+// how it runs, and how full its context is
+function WorkHow({ w }: { w: View.SessionRow }): ReactNode {
+  const how = work_how(w).filter((x) => x !== "");
+  if (how.length === 0 && w.meter === null) {
     return null;
   }
   return (
     <small className="how">
-      {how === "" && lead === undefined ? null : <span>{lead}{lead === undefined || how === "" ? null : " · "}{how}</span>}
+      {how.length === 0 ? null : <span><Dots parts={how} /></span>}
       {w.meter === null ? null : <WorkMeter m={w.meter} />}
     </small>
   );
+}
+
+// stops it, the same button wherever it shows
+export function WorkStop({ works, w }: { works: View.SessionRow[]; w: View.SessionRow }): ReactNode {
+  return <button type="button" className="round small gl" aria-label={"Stop " + w.name} title="Stop" onClick={() => work_stop(works, w)}><StopIcon size={18} weight="fill" /></button>;
 }
 
 // the server's answer, or null when it refused (said in a note)
@@ -128,7 +142,7 @@ export async function work_act(id: string, act: "say" | "stop" | "resume" | "arc
   return out;
 }
 
-export function work_stop(works: View.SessionRow[], w: View.SessionRow): void {
+function work_stop(works: View.SessionRow[], w: View.SessionRow): void {
   const lead = work_workers(works, w).length > 0 || w.next !== null;
   const asked = lead ? "Stop " + w.name + " and its workers? They stop at once and its schedules are cancelled; worktrees and branches stay, and a message starts each again." : "Stop " + w.name + "? It stops at once; its worktree and branch stay, and a message starts it again.";
   if (confirm(asked)) {
@@ -153,12 +167,12 @@ export function WorkRows({ agent }: { agent: string }): ReactNode {
             <b className="font-semibold">{w.name}</b>
             <small><WorkLine w={w} now={now} waits={waits} /></small>
             {w.task === "" ? null : <small className="task">{w.task}</small>}
-            {w.last === "" ? null : <small className="said">{plain(w.last)}</small>}
+            {w.last === "" ? null : <small className={w.tool ? "said call" : "said"}>{w.tool ? w.last : plain(w.last)}</small>}
             <WorkHow w={w} />
           </p>
           {stoppable ? null : <CaretRightIcon size={16} className="self-center" />}
         </Link>
-        {stoppable ? <button type="button" className="pillbtn small self-center" aria-label={"Stop " + w.name} onClick={() => work_stop(works, w)}>Stop</button> : null}
+        {stoppable ? <WorkStop works={works} w={w} /> : null}
       </div>
     );
   });

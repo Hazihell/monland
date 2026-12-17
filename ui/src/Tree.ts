@@ -1,3 +1,5 @@
+import * as Md from "../../Md.ts";
+
 function must<T>(x: T | null | undefined, what: string): T {
   if (x === null || x === undefined) {
     throw new Error("no " + what);
@@ -203,7 +205,7 @@ const make = (l: number, i: number) => {
   s.className = seen.has(l + "." + i) ? "s wait in" : "s wait";
   s.tabIndex = 0;
   s.append(document.createElement("h4"), document.createElement("pre"));
-  s.firstChild.textContent = l < 0 ? "ROOT #" + i : "LVL" + l + " #" + at(l, i) + (l > 0 ? "-" + (at(l, i) + len(l) - 1) : "");
+  s.firstChild.textContent = "#" + (l < 0 ? i : at(l, i) + (l > 0 ? "-" + (at(l, i) + len(l) - 1) : ""));
   if (!has(l, i)) {
     s.classList.add("none");
     x = { h: s.firstChild.textContent, t: "Not summarized yet." };
@@ -218,8 +220,11 @@ const fill = (s: Card, x: Got) => {
   if (x.k !== undefined && /^\w+$/.test(x.k)) {
     s.classList.add(x.k);
   }
-  s.firstChild.textContent = x.h;
-  s.lastChild.textContent = x.t;
+  // its column's head names its level, a span's second day only when it is another, and a line
+  // wraps after a dot or dash; a summary shows as words, not markdown
+  const head = x.h.replace(/^(?:ROOT|LVL\d+) /, "").replace(/(\d{4}-\d\d-\d\d) (\S+) – \1 /, "$1 $2 – ").split(/(?<=[·–]) /);
+  s.firstChild.replaceChildren(...head.flatMap((part, k) => [k === 0 ? "" : " ", Object.assign(document.createElement("span"), { textContent: part })]));
+  s.lastChild.textContent = x.k === "tool" || x.k === "echo" ? x.t : x.t.replace(/\n{2,}/g, "\n").split("\n").map((line) => Md.md_flat(line.replace(/^#{1,6}\s+/, ""))).join("\n");
   s.fresh = true;
 };
 // (a tree at rest a part of a pixel short of its level is on that level)
@@ -293,11 +298,14 @@ const draw = (y = pane.scrollTop, old?: Old, y0 = 0) => {
   back.disabled = tree.scrollLeft < 1;
   next.disabled = tree.scrollLeft + tree.clientWidth >= tree.scrollWidth - 1;
   load();
+  // (measured unclamped; a card cut shows the whole lines that fit it)
   const fresh = [...shown.values()].filter((s) => s.fresh && !s.one);
-  fresh.map((s) => s.lastChild.scrollHeight > s.lastChild.clientHeight + 1).forEach((cut, j) => {
+  fresh.forEach((s) => s.classList.remove("more"));
+  fresh.map((s) => [s.lastChild.scrollHeight > s.lastChild.clientHeight + 1, Math.floor(s.lastChild.clientHeight / parseFloat(getComputedStyle(s.lastChild).lineHeight))] as const).forEach(([cut, lines], j) => {
     const s = fresh[j];
     s.fresh = false;
     s.classList.toggle("more", cut);
+    s === big || s.style.setProperty("--lines", String(Math.max(1, lines)));
     cut ? s.setAttribute("aria-expanded", String(s === big)) : s.removeAttribute("aria-expanded");
   });
 };

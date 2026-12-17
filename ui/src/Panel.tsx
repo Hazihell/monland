@@ -1,4 +1,4 @@
-import { AlarmIcon, ClockClockwiseIcon, GearSixIcon, ListChecksIcon, PaintBrushIcon, PlayIcon, TerminalWindowIcon, TreeStructureIcon, BrainIcon } from "@phosphor-icons/react";
+import { AlarmIcon, ClockClockwiseIcon, GearSixIcon, ListChecksIcon, PaintBrushIcon, PlayIcon, TerminalWindowIcon, TreeStructureIcon, BrainIcon, XIcon } from "@phosphor-icons/react";
 import { Link } from "@tanstack/react-router";
 import { useEffect, useRef, type ReactNode } from "react";
 import { useGone } from "./Pages.tsx";
@@ -61,8 +61,12 @@ export function RunList({ agent }: { agent: string }): ReactNode {
       {timers.map((timer) => (
         <div key={timer.id} className="item">
           {timer.run === undefined ? <AlarmIcon size={22} /> : <ClockClockwiseIcon size={22} />}
-          <p>{timer.run === undefined || timer.text !== "" ? <b className="line-clamp-2 font-semibold">{timer.text}</b> : <b className="line-clamp-2 font-mono text-[0.84em] font-semibold">{timer.run.command}</b>}<small>Next {View.clock(Date.parse(timer.at))}</small><small>{timer.cron === null ? "Once" : "cron " + timer.cron + ", " + timer.zone}{timer_runs(timer)}</small></p>
-          <button type="button" className="pillbtn small self-center" onClick={() => confirm("Cancel this timer?") && act({ $: "Unschedule", id: timer.id })}>Cancel</button>
+          <p>
+            {timer.run === undefined || timer.text !== "" ? <b className="block truncate font-semibold">{timer.text}</b> : <b className="block truncate font-mono text-[0.84em] font-semibold">{timer.run.command}</b>}
+            <small>Next {View.clock(Date.parse(timer.at))}</small>
+            <small>{timer.cron === null ? "Once" : <>cron <span className="font-mono text-[0.8125rem] whitespace-nowrap">{timer.cron}</span>, {timer.zone}</>}{timer_runs(timer)}</small>
+          </p>
+          <button type="button" className="round small gl self-center" aria-label="Cancel the timer" title="Cancel" onClick={() => confirm("Cancel this timer?") && act({ $: "Unschedule", id: timer.id })}><XIcon size={18} weight="bold" /></button>
         </div>
       ))}
     </div>

@@ -603,22 +603,10 @@
   .panel .item .task {
     -webkit-line-clamp: 1;
   }
-  /* Stop asks less of the eye than the rows it sits in */
-  .panel .item.work > .pillbtn {
-    background: none;
-    color: var(--mid);
-  }
-  @media (hover: hover) {
-    .panel .item.work > .pillbtn:hover {
-      background: var(--raise);
-      color: var(--ink);
-    }
-  }
-  /* the choices one column of one width, apart from what is done with them */
-  .panel .todo .answers {
+  /* the choices and what else can be done with the item, one column of one width */
+  .panel .todo .acts {
     display: grid;
     justify-content: start;
-    padding-bottom: 1rem;
   }
 
   /* a page is one column, centred in its pane; its scroller spans the pane, so the wheel and the
@@ -770,6 +758,7 @@
   }
   .page > .empty {
     margin-inline: var(--gut);
+    padding-top: 0;
   }
 
   /* the chat's column: its text, cards, box and round buttons share its two edges */
@@ -2494,8 +2483,11 @@
   .item.work > .go:active {
     background: var(--raise);
   }
+  /* a chevron at the end of a slot as wide as a row's round button, its tip on the button's edge, so
+     every row's words end on one edge and every row's last mark on another */
   .item.work > .go > svg:last-child {
     flex: none;
+    margin: 0 -0.25rem 0 2rem;
     color: var(--dim);
   }
   /* a lead's worker, under it: indented past the lead's face, a rule down
@@ -2516,10 +2508,12 @@
   }
   .item .said {
     overflow: hidden;
-    font-family: var(--font-mono);
-    font-size: 0.8125rem;
     text-overflow: ellipsis;
     white-space: nowrap;
+  }
+  .item .said.call {
+    font-family: var(--font-mono);
+    font-size: 0.8125rem;
   }
   .item .task {
     display: -webkit-box;
@@ -2568,8 +2562,9 @@
     color: var(--ok);
   }
 
-  /* one submon's page: its head as every page's, its face before its name; under it what it does,
-     one line that never wraps, and what can be done to it, on the column's right edge */
+  /* one submon's page: its head as every page's, its face before its name; under it what it does
+     and how it runs, wrapping after a dot, then its branch and how full its context is, their first
+     line at one height on every page; what can be done to it on the column's right edge */
   .work-page .head > .round + .av {
     margin-left: 0.375rem;
   }
@@ -2579,7 +2574,7 @@
   }
   .work-meta {
     display: flex;
-    align-items: center;
+    align-items: flex-start;
     gap: 0.5rem;
     min-height: 2.75rem;
     margin-inline: var(--gut);
@@ -2588,20 +2583,17 @@
   .work-sub {
     flex: 1;
     min-width: 0;
+    padding-top: 0.125rem;
     color: var(--mid);
     font-size: 0.875rem;
   }
-  .work-sub .how {
-    flex-wrap: nowrap;
-    white-space: nowrap;
-  }
-  .work-sub .how > span {
-    min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
+  .work-sub > p + p {
+    display: flex;
+    align-items: center;
+    gap: 0.625rem;
   }
   .work-sub .branch {
-    display: block;
+    min-width: 0;
     overflow: hidden;
     font-family: var(--font-mono);
     font-size: 0.8125rem;
@@ -2661,6 +2653,9 @@
   .report {
     border-color: color-mix(in oklab, var(--ok) 45%, transparent);
   }
+  .report > .prose:first-child > :first-child {
+    margin-top: 0;
+  }
   .failure {
     border-color: color-mix(in oklab, var(--bad) 55%, transparent);
     text-wrap: pretty;
@@ -2677,7 +2672,7 @@
   }
   .box .mid .hint {
     overflow: hidden;
-    padding: 0 0.5rem;
+    padding: 0 0.625rem;
     color: var(--mid);
     font-size: 0.875rem;
     text-overflow: ellipsis;
@@ -2807,10 +2802,9 @@
     font-size: 0.9375rem;
     overflow-wrap: break-word;
   }
+  /* the answers flow in one row with what else can be done with the item, wrapping as one */
   .answers {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 0.5rem;
+    display: contents;
   }
   .answers .pillbtn {
     max-width: 100%;
@@ -2822,23 +2816,15 @@
     line-height: 1.25;
     overflow-wrap: anywhere;
   }
-  .waited .answers {
-    margin-top: 0.25rem;
-  }
   :is(.waited, .todo) .acts {
     display: flex;
+    flex-wrap: wrap;
     gap: 0.5rem;
   }
   .waited .acts {
     margin-top: 0.75rem;
   }
-  .waited .answers + .acts {
-    margin-top: 1rem;
-  }
-  .todo .answers + .acts {
-    margin-top: 0.5rem;
-  }
-  :is(.waited, .todo) .acts .pillbtn {
+  :is(.waited, .todo) .acts > .pillbtn {
     min-height: 2.75rem;
     padding: 0 1rem;
     border: 1px solid var(--edge);
@@ -2856,7 +2842,7 @@
     text-decoration: line-through;
     text-decoration-color: color-mix(in oklab, var(--mid) 70%, transparent);
   }
-  .waited.handled :is(.answers, .acts) {
+  .waited.handled .acts {
     opacity: 0.45;
   }
   .waited.handled .round {
@@ -2986,12 +2972,9 @@
     color: var(--dim);
     font-size: 0.8125rem;
   }
-  .todo :is(.answers, .acts) {
+  .todo .acts {
     flex-basis: 100%;
     padding: 0 0 0.625rem 3.125rem;
-  }
-  .todo .answers {
-    padding-bottom: 0.5rem;
   }
   .todo-add {
     display: flex;

@@ -36,17 +36,15 @@ function useAdd(agent: string): (w: { id: number; text: string }, answer?: strin
 export function WaitActs({ agent, w, off = false, children }: { agent: string; w: { id: number; text: string; options?: string[] }; off?: boolean; children?: ReactNode }): ReactNode {
   const add = useAdd(agent);
   return (
-    <>
+    <div className="acts">
       {w.options === undefined ? null : (
         <div className="answers" role="group" aria-label="Answers">
           {w.options.map((o, k) => <button key={k} type="button" className="pillbtn" disabled={off} onClick={() => add(w, o)}>{o}</button>)}
         </div>
       )}
-      <div className="acts">
-        <button type="button" className="pillbtn" disabled={off} onClick={() => add(w)}>Add to chat</button>
-        {children}
-      </div>
-    </>
+      <button type="button" className="pillbtn" disabled={off} onClick={() => add(w)}>Add to chat</button>
+      {children}
+    </div>
   );
 }
 

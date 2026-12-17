@@ -1,4 +1,4 @@
-import { AlarmIcon, ArchiveIcon, ArrowUpIcon, CaretRightIcon, ListChecksIcon, PlayIcon, StopIcon, XCircleIcon } from "@phosphor-icons/react";
+import { AlarmIcon, ArchiveIcon, ArrowUpIcon, CaretRightIcon, ListChecksIcon, PlayIcon, XCircleIcon } from "@phosphor-icons/react";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import * as Call from "../../Call.ts";
@@ -14,7 +14,7 @@ import { Blocks } from "./Markdown.tsx";
 import { CallBody, ToolIcon } from "./Rows.tsx";
 import { todo_left, TodoList, useTodo } from "./Todo.tsx";
 import { viewer_open } from "./Viewer.tsx";
-import { useNow, useWorks, work_act, work_live, work_stop, work_stoppable, work_workers, STATES, WorkFace, WorkHow, WorkLine, WorkState } from "./Works.tsx";
+import { useNow, useWorks, work_act, work_live, work_stoppable, work_workers, STATES, WorkFace, WorkLine, WorkMeter, WorkState, WorkStop } from "./Works.tsx";
 
 // one subagent's page: what it is and does now, how it runs, its log as
 // it comes (newest at the bottom, followed while at the bottom), its
@@ -139,7 +139,6 @@ function Setup({ ok, text }: { ok: boolean | null; text: string }): ReactNode {
 function Result({ text }: { text: string }): ReactNode {
   return (
     <div className="msg card gl report">
-      <p className="who"><b>Result</b></p>
       <div className="prose"><Blocks x={Md.md_parse(text)} /></div>
     </div>
   );
@@ -359,6 +358,7 @@ export function WorkPage({ agent, id }: { agent: string; id: string }): ReactNod
   }
   const name = row?.name ?? d?.name ?? "";
   const stopped = row?.status === "failed" || row?.status === "stopped";
+  const meter = row?.meter ?? null;
   const archived = () => void navigate({ to: "/a/$agent/running", params: { agent }, replace: true });
   const archive = async () => {
     if (!confirm("Archive " + name + "? Its worktree and branch are removed; its record stays.")) {
@@ -379,10 +379,10 @@ export function WorkPage({ agent, id }: { agent: string; id: string }): ReactNod
       </header>
       <div className="work-meta">
         <div className="work-sub">
-          {row === undefined ? <p>{d === null ? "" : d.archived ? "Archived" : STATES[d.status]}</p> : <WorkHow w={row} lead={<WorkLine w={row} now={now} />} />}
-          {d === null ? null : <bdi className="branch">{d.branch}</bdi>}
+          <p>{row === undefined ? d === null ? "" : d.archived ? "Archived" : STATES[d.status] : <WorkLine w={row} now={now} how />}</p>
+          {d === null || (d.branch === "" && meter === null) ? null : <p>{d.branch === "" ? null : <bdi className="branch">{d.branch}</bdi>}{meter === null ? null : <WorkMeter m={meter} />}</p>}
         </div>
-        {stoppable && row !== undefined ? <button type="button" className="round small gl" aria-label="Stop" title="Stop" onClick={() => work_stop(works, row)}><StopIcon size={18} weight="fill" /></button> : null}
+        {stoppable && row !== undefined ? <WorkStop works={works} w={row} /> : null}
         {stopped ? <button type="button" className="round small go" aria-label="Resume" title="Resume" onClick={() => void work_act(id, "resume")}><PlayIcon size={18} weight="fill" /></button> : null}
         {row !== undefined && !live && !work_workers(works, row).some(work_live) ? <button type="button" className="round small gl" aria-label="Archive" title="Archive" onClick={() => void archive()}><ArchiveIcon size={20} /></button> : null}
       </div>

@@ -1,6 +1,6 @@
 import { GearSixIcon, HourglassMediumIcon, PlusIcon, PushPinIcon } from "@phosphor-icons/react";
 import { Link, useLocation } from "@tanstack/react-router";
-import { useCallback, useEffect, useState, type ReactNode } from "react";
+import { Fragment, useCallback, useEffect, useState, type ReactNode } from "react";
 import type { Pin } from "../../Pins.ts";
 import type * as View from "../../View.ts";
 import { Face } from "./Avatar.tsx";
@@ -9,6 +9,13 @@ import { MOODS, mood_of, show, useMontroop, work_mood, works_said } from "./Mont
 import { Minis, type Mini } from "./Minis.tsx";
 import { work_seed } from "./Works.tsx";
 import { Context, RunList, Todos } from "./Panel.tsx";
+
+// words in a row, a dot after each but the last: a line wraps after a dot,
+// never before one, and in none of them; nulls and "" are left out
+export function Dots({ parts }: { parts: ReactNode[] }): ReactNode {
+  const shown = parts.filter((p) => p !== null && p !== "");
+  return shown.map((p, k) => <Fragment key={k}>{k === 0 ? null : " "}<span className="whitespace-nowrap">{p}{k === shown.length - 1 ? null : " ·"}</span></Fragment>);
+}
 
 // what is shown stays drawn, leaving, after it closes, until it says it
 // is gone
@@ -152,7 +159,7 @@ export function Todo({ agent }: { agent: string }): ReactNode {
 // a pin's line under its text: who it holds for, how long, when last used
 function pin_note(pin: Pin, names: Map<string, string>): ReactNode {
   const scope = pin.mons === null ? "Shared" : pin.mons.map((id) => names.get(id) ?? id).join(", ");
-  return <small>{scope} <span className="whitespace-nowrap">· {pin.until === null ? "lasting" : "until " + pin.until}</span> <span className="whitespace-nowrap">· used {pin.used}</span></small>;
+  return <small><Dots parts={[scope, pin.until === null ? "lasting" : "until " + pin.until, "used " + pin.used]} /></small>;
 }
 
 // the memory's three views; each takes the last one's place in the history,
@@ -176,6 +183,7 @@ export function Memory({ agent }: { agent: string }): ReactNode {
   const [pins, setPins] = useState<Pin[] | null | undefined>(undefined);
   const [filter, setFilter] = useState<string | null>(null);
   const names = new Map(team.map((m) => [m.id, m.name]));
+  const context = useMontroop((s) => s.agent === agent && s.talk !== null);
   const all = pins ?? [];
   const scopes: [string | null, string][] = [
     [null, "All"],
@@ -199,7 +207,7 @@ export function Memory({ agent }: { agent: string }): ReactNode {
       <Tabs agent={agent} />
       <div className="scroll pb-4">
         <Context agent={agent} label />
-        <h2 className="label first:pt-2">Pins</h2>
+        {context ? <h2 className="label">Pins</h2> : null}
         <p className="lede pb-3">What your mons learned about you and keep outside the memory's compression, shared with every mon or held for a few.</p>
         {scopes.length < 3 ? null : (
           <div className="seg gl scopes" role="group" aria-label="Show the pins of">
@@ -213,7 +221,7 @@ export function Memory({ agent }: { agent: string }): ReactNode {
             <div key={pin.id} className="item">
               <PushPinIcon size={20} />
               <p>{pin.text}{pin_note(pin, names)}</p>
-              <button type="button" className="pillbtn small" onClick={() => confirm("Unpin this? Mons stop following it.") && load(pin.id)}>Unpin</button>
+              <button type="button" className="pillbtn small self-center" onClick={() => confirm("Unpin this? Mons stop following it.") && load(pin.id)}>Unpin</button>
             </div>
           ))}
       </div>
