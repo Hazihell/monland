@@ -148,8 +148,7 @@ export function WorkRows({ agent, ended }: { agent: string; ended: boolean }): R
         <Link to="/a/$agent/w/$id" params={{ agent, id: w.id }} className="go">
           <WorkFace w={w} size={sub ? 28 : 32} />
           <p>
-            <b className="font-semibold">{w.name}</b>
-            <small><WorkLine w={w} now={now} waits={waits} /></small>
+            <span className="named"><b className="font-semibold">{w.name}</b><small><WorkLine w={w} now={now} waits={waits} /></small></span>
             {w.task === "" ? null : <small className="task">{w.task}</small>}
             {w.last === "" ? null : <small className={w.tool ? "said call" : "said"}>{w.tool ? w.last : plain(w.last)}</small>}
             <WorkHow w={w} />

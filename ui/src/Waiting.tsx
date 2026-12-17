@@ -65,6 +65,8 @@ function Card({ h, handled, tick }: { h: Held; handled: boolean; tick: () => voi
         <p className="meta">
           <Age since={h.w.since} />
           {h.w.noted ? <button type="button" aria-expanded={open} onClick={flip}>Note<CaretDownIcon size={13} weight="bold" /></button> : null}
+          <ToChat agent={h.agent} w={h.w} off={handled} />
+          <button type="button" className="round tick" aria-label="Done" aria-pressed={handled} disabled={handled} onClick={tick}><CheckIcon size={20} /></button>
         </p>
       </div>
       {!open ? null : (
@@ -72,11 +74,7 @@ function Card({ h, handled, tick }: { h: Held; handled: boolean; tick: () => voi
           {text === undefined ? <p className="text-mid">…</p> : text === null ? <p className="text-mid">Could not read the note.</p> : <Blocks x={Md.md_parse(text)} />}
         </div>
       )}
-      <div className="acts">
-        <Answers agent={h.agent} w={h.w} off={handled} />
-        <ToChat agent={h.agent} w={h.w} off={handled} />
-        <button type="button" className="round tick" aria-label="Done" aria-pressed={handled} disabled={handled} onClick={tick}><CheckIcon size={20} /></button>
-      </div>
+      <Answers agent={h.agent} w={h.w} off={handled} />
     </article>
   );
 }

@@ -602,7 +602,9 @@
   }
 
   .page {
-    --col: 46rem;
+    --line: 43.25rem;
+    --side: 1.375rem;
+    --col: calc(var(--line) + 2 * var(--side));
     --gut: max(0px, (100% - var(--col)) / 2);
     container-type: inline-size;
   }
@@ -666,13 +668,15 @@
       animation-range: 0 2.5rem;
     }
   }
-  .lede {
-    max-width: 34rem;
-    padding: 0 1.375rem;
+  .lede, .set small {
     color: var(--mid);
     font-size: 0.875rem;
-    line-height: 1.45;
+    font-weight: 400;
+    line-height: 1.4;
     text-wrap: balance;
+  }
+  .lede {
+    padding: 0 1.375rem;
   }
   .page > .lede {
     padding-bottom: 0.75rem;
@@ -770,6 +774,7 @@
     min-width: 0;
     flex: 1;
     overflow-wrap: anywhere;
+    text-wrap: pretty;
   }
   .item > :is(.pillbtn, .round) {
     align-self: center;
@@ -812,10 +817,6 @@
     padding-top: 0;
   }
 
-  .chat {
-    --side: 1.375rem;
-    --line: 42rem;
-  }
   @media (min-width: 48rem) {
     .chat {
       --side: 2rem;
@@ -1056,9 +1057,9 @@
     align-items: center;
   }
   .row {
-    max-width: calc(var(--line, 44rem) + 2 * var(--side, 1rem));
+    max-width: calc(var(--line) + 2 * var(--side));
     margin-inline: auto;
-    padding: 0.5rem var(--side, 1rem) 0.5rem calc(var(--side, 1rem) + var(--depth) * 0.75rem);
+    padding: 0.5rem var(--side) 0.5rem calc(var(--side) + var(--depth) * 0.75rem);
     overflow-wrap: anywhere;
   }
   .row.thin {
@@ -1302,8 +1303,8 @@
     display: grid;
     grid-template-rows: 0fr auto;
     grid-template-columns: minmax(0, 1fr);
-    max-width: var(--line, 44rem);
-    width: calc(100% - 2 * var(--side, 1rem));
+    max-width: var(--line);
+    width: calc(100% - 2 * var(--side));
     margin: 0 auto 0.5rem;
     padding: 0.3125rem;
     border-radius: 1.75rem;
@@ -1725,13 +1726,6 @@
     display: grid;
     font-weight: 600;
   }
-  .set small {
-    color: var(--mid);
-    font-size: 0.875rem;
-    font-weight: 400;
-    line-height: 1.4;
-    text-wrap: pretty;
-  }
   .set:has(.switch) {
     grid-template-columns: 1fr auto;
     align-items: center;
@@ -2056,7 +2050,6 @@
     color: inherit;
   }
 
-  /* the avatar's editor */
   .seg {
     display: grid;
     grid-auto-columns: 1fr;
@@ -2064,6 +2057,14 @@
     height: 3rem;
     padding: 0.25rem;
     border-radius: 1.5rem;
+  }
+  /* tabs and the avatar's editor keep a phone's width on any screen */
+  .seg.gl {
+    max-width: 22rem;
+  }
+  .kit {
+    max-width: calc(22rem + 2 * var(--side));
+    margin-inline: auto;
   }
   .seg button, .seg a {
     display: grid;
@@ -2101,6 +2102,7 @@
     display: flex;
     justify-content: space-between;
     gap: 0.375rem;
+    max-width: 35.5rem;
     padding-inline: 1.375rem;
   }
   .swatches button, .swatches label {
@@ -2675,6 +2677,15 @@
     background: var(--edge);
     content: "";
   }
+  .item.work .named {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    column-gap: 0.5rem;
+  }
+  .item.work .how {
+    font-size: 0.8125rem;
+  }
   .item .said {
     overflow: hidden;
     text-overflow: ellipsis;
@@ -2688,6 +2699,7 @@
     display: -webkit-box;
     overflow: hidden;
     color: var(--ink);
+    font-size: 0.9375rem;
     -webkit-box-orient: vertical;
     -webkit-line-clamp: 2;
   }
@@ -2738,7 +2750,7 @@
   @media (max-width: 30rem) {
     .work-page .head h1 {
       display: -webkit-box;
-      font-size: 1.5rem;
+      font-size: 1.375rem;
       line-height: 1.05;
       white-space: normal;
       overflow-wrap: anywhere;
@@ -2799,18 +2811,11 @@
     padding-bottom: 0.75rem;
     mask-image: linear-gradient(to bottom, transparent, #000 0.75rem);
   }
-  .work-log .row {
-    padding-inline: 1.375rem;
-  }
   .work-log .line > summary {
     padding-right: calc(1.375rem - 6.5px);
   }
   .work-log .msg.user {
     max-width: 88%;
-  }
-  .work-page > .box {
-    width: calc(100% - 2.75rem);
-    max-width: calc(46rem - 2.75rem);
   }
   .report > .prose:first-child > :first-child {
     margin-top: 0;
@@ -2951,7 +2956,7 @@
   .waited .meta small {
     font-size: inherit;
   }
-  .waited .meta button {
+  .waited .meta button[aria-expanded] {
     display: inline-flex;
     align-items: center;
     gap: 0.3125rem;
@@ -2960,7 +2965,7 @@
     color: var(--act-ink);
     font-weight: 600;
   }
-  .waited .meta button > svg {
+  .waited .meta button[aria-expanded] > svg {
     transition: rotate 200ms var(--ease-out);
   }
   .waited .meta button[aria-expanded="true"] > svg {
@@ -2982,12 +2987,6 @@
     line-height: 1.25;
     overflow-wrap: anywhere;
   }
-  .waited .acts {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 0.5rem;
-    margin-top: 0.75rem;
-  }
   :is(.waited, .todo) .answers {
     display: flex;
     flex-wrap: wrap;
@@ -2995,9 +2994,7 @@
     gap: 0.5rem;
   }
   .waited .answers {
-    padding-bottom: 0.75rem;
-    border-bottom: 1px solid var(--edge);
-    margin-bottom: 0.25rem;
+    margin-top: 0.75rem;
   }
   .to-chat {
     color: var(--mid);
@@ -3012,7 +3009,7 @@
     border: 1px solid var(--edge);
     color: var(--mid);
   }
-  .waited .tick {
+  .waited .to-chat {
     margin-left: auto;
   }
   .waited.handled > div:first-child > p:first-child {
@@ -3020,7 +3017,7 @@
     text-decoration: line-through;
     text-decoration-color: color-mix(in oklab, var(--mid) 70%, transparent);
   }
-  .waited.handled .acts {
+  .waited.handled :is(.answers, .to-chat, .tick) {
     opacity: 0.45;
   }
   .waited.handled .tick {
@@ -3225,11 +3222,11 @@
       padding-inline: 1rem;
     }
   }
+  .todo-sheet label {
+    display: grid;
+    gap: 0.5rem;
+  }
   .todo-sheet label > span {
-    display: block;
-    padding: 0 1rem 0.25rem;
-    color: var(--mid);
-    font-size: 0.8125rem;
     font-weight: 600;
   }
   .todo-sheet textarea {

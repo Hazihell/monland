@@ -171,7 +171,7 @@ export function MemoryHead({ agent }: { agent: string }): ReactNode {
         <h1>Memory</h1>
       </header>
       {name === "" ? null : <p className="lede">{name}'s context and memory, and the pins your mons keep.</p>}
-      <nav className="seg gl mb-2 max-w-sm" aria-label="Memory">
+      <nav className="seg gl mb-2" aria-label="Memory">
         <Link to="/a/$agent/memory" params={{ agent }} replace>Pins</Link>
         <Link to="/a/$agent/tree" params={{ agent }} hash="view" replace activeOptions={{ includeHash: true }}>View</Link>
         <Link to="/a/$agent/tree" params={{ agent }} replace activeOptions={{ includeHash: true }}>Tree</Link>

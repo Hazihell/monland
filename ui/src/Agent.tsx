@@ -242,7 +242,7 @@ function Fields({ a, all }: { a: Agent | null; all: All }): ReactNode {
           {a === null ? null : <Plugs agent={a.id} />}
           {a === null ? null : <Versions url={"/api/agents/" + a.id + "/prompts"} title="Prompt history" saved={saved} reverted={(prompt) => { kept.current = { ...kept.current, prompt }; setTemplate(prompt === a.template.replaceAll("{Name}", form.name.trim()) ? a.template : null); setForm((f) => ({ ...f, prompt })); }} />}
           {why === "" ? null : <p className="px-5.5 pt-3 text-[0.9375rem] text-bad" role="alert">{why}</p>}
-          {a === null ? <div className="px-5.5 pt-5"><button type="submit" className="pillbtn go w-full">Create</button></div> : (
+          {a === null ? <div className="flex justify-end px-5.5 pt-5"><button type="submit" className="pillbtn go">Create</button></div> : (
             <>
               <h2 className="label">Past chats</h2>
               <div className="set">

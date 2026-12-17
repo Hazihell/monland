@@ -40,3 +40,4 @@
 #tree .s.in { border-color: color-mix(in oklab, var(--act) 60%, transparent); }
 #tree .s.big { background: var(--solid); }
 @media (width < 640px) { #tree section { --pad: 14px; } }
+@supports (animation-timeline: scroll()) { @media (width < 640px) { #tree .bracket { mask-image: linear-gradient(to left, transparent, #000 var(--fade)); animation: fade-out-end linear both; animation-timeline: scroll(self inline); animation-range: calc(100% - 2.5rem) 100%; } } }
