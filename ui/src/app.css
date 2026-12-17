@@ -434,7 +434,6 @@
   }
   .item.go > svg:first-child {
     margin-top: 0;
-    color: var(--act-ink);
   }
   .item.go > svg:last-child {
     flex: none;
@@ -661,7 +660,7 @@
   }
   @supports (animation-timeline: scroll()) {
     .scroll {
-      mask-image: linear-gradient(transparent, #000 var(--fade));
+      mask-image: linear-gradient(transparent, #000 var(--fade-top));
       animation: fade-in-top linear both;
       animation-timeline: scroll(self);
       animation-range: 0 2.5rem;
@@ -959,6 +958,9 @@
     opacity: 1;
     transition: opacity 220ms var(--ease-out) 60ms;
   }
+  .tag i:not(.calm) {
+    color: var(--bad);
+  }
   .tag i.calm::before {
     background: var(--dim);
   }
@@ -984,7 +986,7 @@
     position: relative;
     flex: 1;
     min-height: 0;
-    mask-image: linear-gradient(transparent var(--clear), #000 calc(var(--clear) + 2.5rem) calc(100% - 2 * var(--foot)), transparent calc(100% - var(--foot)));
+    mask-image: linear-gradient(transparent var(--clear), #0000001f calc(var(--clear) + 1rem), #00000080 calc(var(--clear) + 2rem), #000 calc(var(--clear) + 3rem) calc(100% - 2 * var(--foot)), transparent calc(100% - var(--foot)));
     transition: --clear 320ms var(--ease-out), --foot 200ms var(--ease-out), opacity 200ms var(--ease-out);
   }
   .shell:has(> .toast) .talk {
@@ -1003,22 +1005,25 @@
     }
   }
   .talk-top {
-    height: calc(var(--head-top) + 8.125rem);
+    height: calc(var(--head-top) + 8.625rem);
   }
   .talk-end {
     height: 0.5rem;
   }
-  .talk-empty {
+  /* what a chat with nothing to show says, as the caption of the face and its name */
+  .below {
     position: absolute;
-    top: 42%;
+    top: calc(var(--head-top) + 6.75rem);
     left: 50%;
+    translate: -50% 0;
+    pointer-events: none;
+  }
+  .talk-empty {
     width: min(36ch, 100% - 2 * var(--side));
     color: var(--mid);
     font-size: 0.9375rem;
     text-align: center;
     text-wrap: balance;
-    translate: -50% -50%;
-    pointer-events: none;
   }
   .jump {
     position: absolute;
@@ -1176,15 +1181,15 @@
     text-overflow: ellipsis;
     white-space: nowrap;
   }
-  .line.wake .dots {
+  .line.wake .dots, .one > .dots {
     flex: 1;
     flex-wrap: nowrap;
     min-width: 0;
   }
-  .line.wake .dots > * {
+  .line.wake .dots > *, .one > .dots > * {
     flex: none;
   }
-  .line.wake .dots > :last-child {
+  .line.wake .dots > :last-child, .one > .dots > :last-child {
     flex: 0 1 auto;
     overflow: hidden;
     text-overflow: ellipsis;
@@ -1279,7 +1284,7 @@
     width: 0.4375rem;
     height: 0.4375rem;
     border-radius: 50%;
-    background: var(--act-ink);
+    background: var(--act);
     animation: pulse 1.2s ease-in-out infinite;
   }
   .wait i:nth-child(2) {
@@ -1358,10 +1363,14 @@
     background: var(--act);
     color: var(--on-act);
   }
-  .box .bar > .snd:disabled {
+  .box .bar > .snd:is(:disabled, .rest) {
     background: var(--raise);
     color: var(--mid);
     opacity: 1;
+  }
+  /* offline, what would reach Montroop rests */
+  .offline .item > .round, .offline .box .bar > button:not(.snd), .offline .box.open .knob {
+    opacity: 0.45;
   }
   .box .bar > .live {
     background: color-mix(in oklab, var(--bad) 22%, transparent);
@@ -1638,14 +1647,15 @@
     overscroll-behavior: contain;
     mask-image: linear-gradient(#000 calc(100% - 1.5rem), transparent);
   }
-  /* while more is below, the last row in sight fades out, so the list says it scrolls */
+  /* while more is below, the last row in sight fades out, so the list says it scrolls; scrolled,
+     the first fades in under the heading */
   @supports (animation-timeline: scroll()) {
     .sheet.knobs .list {
       padding-bottom: 0;
-      mask-image: linear-gradient(#000 calc(100% - var(--fade)), transparent);
-      animation: fade-out-end linear both;
-      animation-timeline: scroll(self);
-      animation-range: calc(100% - 2.5rem) 100%;
+      mask-image: linear-gradient(transparent, #000 var(--fade-top) calc(100% - var(--fade)), transparent);
+      animation: fade-in-top linear both, fade-out-end linear both;
+      animation-timeline: scroll(self), scroll(self);
+      animation-range: 0 2.5rem, calc(100% - 2.5rem) 100%;
     }
   }
 
@@ -1653,7 +1663,7 @@
   @media (min-width: 48rem) {
     .box > .sheet {
       right: auto;
-      width: min(24rem, 100%);
+      width: min(28rem, 100%);
       transform-origin: 1.5rem 100%;
     }
     .sheet.knobs {
@@ -1739,9 +1749,12 @@
     grid-column: 1;
     align-self: center;
   }
+  /* centred on the line beside it, without making that line taller: a lone description stays as
+     close under its heading as any */
   .set > .end {
     grid-area: 1 / 2;
     align-self: center;
+    margin-block: -0.75rem;
   }
   .set textarea {
     min-height: 9rem;
@@ -2116,6 +2129,10 @@
   .prose > * + * {
     margin-top: 0.625rem;
   }
+  /* text keeps a reading measure on a wide column; tables and code take all of it */
+  .prose > :is(p, ul, ol, blockquote, h2, h3, h4) {
+    max-width: 56ch;
+  }
   .prose h2, .prose h3, .prose h4 {
     margin-top: 1.125rem;
     font-weight: 700;
@@ -2286,7 +2303,7 @@
     mask-image: linear-gradient(to left, transparent, #000 0.875rem);
   }
   @supports (animation-timeline: scroll()) {
-    .prose .tablebox {
+    .prose .tablebox, .chips {
       mask-image: linear-gradient(to left, transparent, #000 var(--fade));
       animation: fade-out-end linear both;
       animation-timeline: scroll(self inline);
@@ -2319,7 +2336,7 @@
     min-width: 2.75rem;
     min-height: 2.75rem;
     border-radius: 50%;
-    color: var(--dim);
+    color: var(--mid);
     transition: color 180ms var(--ease-out), transform 180ms var(--ease-out);
   }
   .copy:active {
@@ -2327,7 +2344,7 @@
     transform: scale(0.9);
   }
   .msg > .copy {
-    margin: -0.125rem 0 -0.625rem -1rem;
+    margin: -0.125rem 0 -0.625rem -0.8125rem;
   }
   .media {
     max-width: 100%;
@@ -2576,19 +2593,26 @@
   .chips {
     display: flex;
     gap: 0.125rem;
-    padding-inline: 1.375rem;
+    padding: 0.125rem 1.375rem;
     overflow-x: auto;
     scrollbar-width: none;
   }
   .chips button {
+    position: relative;
     flex: none;
-    min-height: 2.75rem;
-    padding: 0 0.75rem;
-    border-radius: 1.375rem;
+    min-width: 3.5rem;
+    height: 2.5rem;
+    padding: 0 0.875rem;
+    border-radius: 1.25rem;
     color: var(--mid);
     font-size: 0.8125rem;
     font-weight: 600;
     transition: background-color 180ms var(--ease-out), color 180ms var(--ease-out);
+  }
+  .chips button::after {
+    content: "";
+    position: absolute;
+    inset: -0.125rem 0;
   }
   .chips button[aria-pressed="true"] {
     background: var(--raise);
@@ -2685,6 +2709,7 @@
   }
   .gauge > i > b {
     display: block;
+    min-width: 0.25rem;
     height: 100%;
     border-radius: inherit;
     background: var(--act);
@@ -3332,9 +3357,15 @@
   initial-value: 0px;
 }
 
+@property --fade-top {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0px;
+}
+
 @keyframes fade-in-top {
   to {
-    --fade: 2.5rem;
+    --fade-top: 2.5rem;
   }
 }
 

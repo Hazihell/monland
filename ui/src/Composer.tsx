@@ -203,6 +203,9 @@ function Slashes({ id, found, on, choose, point, leaving, gone }: { id: string; 
 
 export function Composer({ agent, name }: { agent: string; name: string }): ReactNode {
   const stoppable = useMontroop((s) => s.stoppable);
+  // offline, or its turn parked on a usage limit: nothing runs now, so the
+  // button rests
+  const asleep = useMontroop((s) => s.mood === "sleeping");
   const knobs = useMontroop((s) => s.knobs);
   const hearing = useMontroop((s) => s.hearing);
   const skills = useMontroop((s) => s.skills);
@@ -513,8 +516,8 @@ export function Composer({ agent, name }: { agent: string; name: string }): Reac
             {stream === null ? <MicrophoneIcon size={21} /> : <StopIcon size={17} weight="fill" />}
           </button>
           {blank && stoppable
-            ? <button type="submit" className="snd" aria-label="Stop"><StopIcon size={18} weight="fill" /></button>
-            : <button type="submit" className="snd" aria-label="Send" disabled={blank}><ArrowUpIcon size={20} weight="bold" /></button>}
+            ? <button type="submit" className={"snd" + (asleep ? " rest" : "")} aria-label="Stop"><StopIcon size={18} weight="fill" /></button>
+            : <button type="submit" className={"snd" + (asleep ? " rest" : "")} aria-label="Send" disabled={blank}><ArrowUpIcon size={20} weight="bold" /></button>}
         </div>
       </form>
     </>

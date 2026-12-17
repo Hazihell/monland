@@ -133,37 +133,39 @@ export function Timeline({ head }: { head: HTMLElement | null }): ReactNode {
     // eslint-disable-next-line react-hooks/exhaustive-deps -- once per row count: higher reads the list as it is then
   }, [count]);
   return (
-    <div className={"talk" + (held ? " held" : "")} ref={talk} onTouchStart={touched} onWheel={touched} onPointerDown={touched} onKeyDown={touched}>
-      <LegendList
-        ref={list}
-        data={items}
-        keyExtractor={(item) => item.key}
-        renderItem={({ item }) => <Row item={item} rise={came.fresh.has(item.key)} />}
-        ListHeaderComponent={Top}
-        ListFooterComponent={End}
-        estimatedItemSize={72}
-        recycleItems={false}
-        alignItemsAtEnd
-        initialScrollAtEnd
-        maintainScrollAtEnd
-        maintainVisibleContentPosition
-        onScroll={scrolled}
-        style={{ height: "100%" }}
-      />
-      {count === 0 && about !== "" ? <p className="talk-empty">{about}</p> : null}
-      {head === null ? null : createPortal(
-        <button type="button" className={"round gl mine" + (above ? " on" : "")} aria-label="Up to your message" title="Up to your message" inert={!above} onClick={up}>
-          <MineIcon />
-        </button>,
-        head,
-      )}
-      <div className="jump">
-        {away ? (
-          <button type="button" className="round gl" aria-label="Latest messages" onClick={down}>
-            <ArrowDownIcon size={18} weight="bold" />
-          </button>
-        ) : null}
+    <>
+      <div className={"talk" + (held ? " held" : "")} ref={talk} onTouchStart={touched} onWheel={touched} onPointerDown={touched} onKeyDown={touched}>
+        <LegendList
+          ref={list}
+          data={items}
+          keyExtractor={(item) => item.key}
+          renderItem={({ item }) => <Row item={item} rise={came.fresh.has(item.key)} />}
+          ListHeaderComponent={Top}
+          ListFooterComponent={End}
+          estimatedItemSize={72}
+          recycleItems={false}
+          alignItemsAtEnd
+          initialScrollAtEnd
+          maintainScrollAtEnd
+          maintainVisibleContentPosition
+          onScroll={scrolled}
+          style={{ height: "100%" }}
+        />
+        {head === null ? null : createPortal(
+          <button type="button" className={"round gl mine" + (above ? " on" : "")} aria-label="Up to your message" title="Up to your message" inert={!above} onClick={up}>
+            <MineIcon />
+          </button>,
+          head,
+        )}
+        <div className="jump">
+          {away ? (
+            <button type="button" className="round gl" aria-label="Latest messages" onClick={down}>
+              <ArrowDownIcon size={18} weight="bold" />
+            </button>
+          ) : null}
+        </div>
       </div>
-    </div>
+      {count === 0 && about !== "" ? <p className="talk-empty below">{about}</p> : null}
+    </>
   );
 }

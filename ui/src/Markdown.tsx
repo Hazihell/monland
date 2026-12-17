@@ -36,7 +36,7 @@ export function Copy({ text }: { text: string }): ReactNode {
   };
   return (
     <button type="button" className="copy" aria-label={done ? "Copied" : "Copy"} onClick={copy}>
-      {done ? <CheckIcon size={16} /> : <CopyIcon size={16} />}
+      {done ? <CheckIcon size={18} /> : <CopyIcon size={18} />}
     </button>
   );
 }

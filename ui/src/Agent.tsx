@@ -219,7 +219,7 @@ function Fields({ a, all }: { a: Agent | null; all: All }): ReactNode {
             <input className="field" maxLength={ABOUT} value={form.about} onChange={(ev) => set({ about: ev.target.value })} onBlur={left} />
           </Set>
           <Set name="System prompt" about="Who it is and what it does.">
-            <textarea className="field" rows={6} value={form.prompt} placeholder={template?.replaceAll("{Name}", "…")} onChange={(ev) => { setTemplate(null); set({ prompt: ev.target.value }); }} onBlur={left} />
+            <textarea className="field" rows={6} value={form.prompt} placeholder={template?.replace(/\{Name\}\.?/g, "…")} onChange={(ev) => { setTemplate(null); set({ prompt: ev.target.value }); }} onBlur={left} />
           </Set>
           {accounts.length < 2 ? null : (
             <Set name="Claude account" about="The Claude sign-in it, its submons and its memory's summaries use, with that account's usage limits and connectors.">

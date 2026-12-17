@@ -41,7 +41,7 @@ function SignIn(): ReactNode {
 }
 
 function Wait(): ReactNode {
-  return <div className="relative flex-1"><p className="wait absolute top-[42%] left-1/2 -translate-x-1/2 -translate-y-1/2" role="status" aria-label="Loading"><i /><i /><i /></p></div>;
+  return <div className="relative flex-1"><p className="wait below" role="status" aria-label="Loading"><i /><i /><i /></p></div>;
 }
 
 function Note(): ReactNode {
@@ -183,6 +183,7 @@ function Tuck({ shown }: { shown: boolean }): ReactNode {
 // its chat
 function Shell(): ReactNode {
   const signed = useMontroop((s) => s.signed);
+  const offline = useMontroop((s) => s.offline);
   const path = useLocation().pathname;
   const at = useMatches({ select: (all) => all.at(-1)?.routeId });
   const wide = useMedia(WIDE);
@@ -198,7 +199,7 @@ function Shell(): ReactNode {
     return null;
   }
   return (
-    <div className={"shell" + (split ? " split" : "") + tucked}>
+    <div className={"shell" + (split ? " split" : "") + tucked + (offline ? " offline" : "")}>
       <div ref={setAurora} className="aurora"><i /><i /><i /></div>
       {signed ? <>{split ? <aside id="agents" className="side" inert={!listed}><Agents side /></aside> : null}<Outlet />{split ? <Tuck shown={listed} /> : null}</> : <div className="flex h-full"><SignIn /></div>}
       <Note />

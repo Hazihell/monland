@@ -160,15 +160,23 @@ function pin_note(pin: Pin, names: Map<string, string>): ReactNode {
   return <small><Dots parts={[scope, pin.until === null ? "lasting" : "until " + pin.until, "used " + pin.used]} /></small>;
 }
 
-// the memory's three views; each takes the last one's place in the history,
-// so back leaves the memory at once
-export function Tabs({ agent }: { agent: string }): ReactNode {
+// the head of the memory's three views; each takes the last one's place in
+// the history, so back leaves the memory at once
+export function MemoryHead({ agent }: { agent: string }): ReactNode {
+  const name = useMontroop((s) => s.team.find((m) => m.id === agent)?.name ?? "");
   return (
-    <nav className="seg gl mb-2 max-w-sm" aria-label="Memory">
-      <Link to="/a/$agent/memory" params={{ agent }} replace>Pins</Link>
-      <Link to="/a/$agent/tree" params={{ agent }} hash="view" replace activeOptions={{ includeHash: true }}>View</Link>
-      <Link to="/a/$agent/tree" params={{ agent }} replace activeOptions={{ includeHash: true }}>Tree</Link>
-    </nav>
+    <>
+      <header className="head">
+        <Back to={"/a/" + agent} label="Back to the chat" />
+        <h1>Memory</h1>
+      </header>
+      {name === "" ? null : <p className="lede">{name}'s context and memory, and the pins your mons keep.</p>}
+      <nav className="seg gl mb-2 max-w-sm" aria-label="Memory">
+        <Link to="/a/$agent/memory" params={{ agent }} replace>Pins</Link>
+        <Link to="/a/$agent/tree" params={{ agent }} hash="view" replace activeOptions={{ includeHash: true }}>View</Link>
+        <Link to="/a/$agent/tree" params={{ agent }} replace activeOptions={{ includeHash: true }}>Tree</Link>
+      </nav>
+    </>
   );
 }
 
@@ -177,7 +185,6 @@ export function Tabs({ agent }: { agent: string }): ReactNode {
 // for all, "" for the shared ones, else an agent's id)
 export function Memory({ agent }: { agent: string }): ReactNode {
   const team = useMontroop((s) => s.team);
-  const name = team.find((m) => m.id === agent)?.name ?? "";
   const [pins, setPins] = useState<Pin[] | null | undefined>(undefined);
   const [filter, setFilter] = useState<string | null>(null);
   const names = new Map(team.map((m) => [m.id, m.name]));
@@ -198,11 +205,7 @@ export function Memory({ agent }: { agent: string }): ReactNode {
   useEffect(() => load(null), []);
   return (
     <section className="page">
-      <header className="head">
-        <Back to={"/a/" + agent} label="Back to the chat" />
-        <h1>{name === "" ? "Memory" : name + "'s memory"}</h1>
-      </header>
-      <Tabs agent={agent} />
+      <MemoryHead agent={agent} />
       <div className="scroll">
         <Context agent={agent} label />
         {context ? <h2 className="label">Pins</h2> : null}
