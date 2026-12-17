@@ -2171,16 +2171,13 @@
     margin-left: auto;
   }
   .prose pre.bare {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) auto;
-    align-items: start;
+    display: flow-root;
   }
   .prose pre.bare > .lang {
-    grid-column: 2;
-    grid-row: 1;
+    float: right;
+    padding-left: 0;
   }
   .prose pre.bare > code {
-    grid-row: 1;
     padding-block: 0.75rem;
   }
   .prose pre.numbered > .lang {

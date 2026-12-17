@@ -6,13 +6,16 @@ import * as View from "../../View.ts";
 import { viewer_open } from "./Viewer.tsx";
 
 const COPIED = 1500;
-const SHORT = 14;
+const SHORT = 10;
 
 const TODO = /^\/a\/([a-z0-9]{1,16})\/todo#(\d+)$/;
 
-function SlashBreaks({ x }: { x: Md.Span[] }): ReactNode {
-  const only = x.length === 1 ? x[0] : undefined;
-  return only?.$ !== "Text" ? <Spans x={x} /> : only.x.split(/(?<=[^/]\/)(?=[^/])/).map((part, k) => <Fragment key={k}>{k === 0 ? null : <wbr />}{part}</Fragment>);
+const LONG = /(\S{16,})/;
+// where a long token (a link, a path) breaks before the CSS breaks it anywhere: never at a dot or an =, so a file name, a host or a query's key=value stays whole
+const BREAK = /(?<=[^/]\/|\w[-_])(?=\w)|(?=[?&#]\w)/;
+
+function breaks(text: string): ReactNode[] {
+  return text.split(LONG).flatMap<ReactNode>((part, k) => k % 2 === 0 ? [part] : part.split(BREAK).map((piece, i) => <Fragment key={k + "." + i}>{i === 0 ? null : <wbr />}{piece}</Fragment>));
 }
 
 export function Copy({ text }: { text: string }): ReactNode {
@@ -86,10 +89,10 @@ export function Spans({ x }: { x: Md.Span[] }): ReactNode {
   return x.map((s, k) => {
     switch (s.$) {
       case "Text": {
-        return s.x;
+        return breaks(s.x);
       }
       case "Code": {
-        return <code key={k}>{s.x}</code>;
+        return <code key={k}>{breaks(s.x)}</code>;
       }
       case "Bold": {
         return <strong key={k}><Spans x={s.x} /></strong>;
@@ -106,7 +109,7 @@ export function Spans({ x }: { x: Md.Span[] }): ReactNode {
           ? <Link key={k} to="/a/$agent/todo" params={{ agent: todo[1] }} hash={todo[2]} className="ref"><ListChecksIcon size={16} /><span><Spans x={s.x} /></span></Link>
           : View.store_file(s.k)
           ? <Chip key={k} url={s.k} name={Md.spans_text(s.x)} />
-          : <a key={k} href={s.k} title={s.t === "" ? undefined : s.t} target="_blank" rel="noopener"><SlashBreaks x={s.x} /></a>;
+          : <a key={k} href={s.k} title={s.t === "" ? undefined : s.t} target="_blank" rel="noopener"><Spans x={s.x} /></a>;
       }
       case "Pict": {
         return <Pict key={k} s={s} />;
@@ -144,7 +147,7 @@ function Diff({ b }: { b: Extract<Md.Block, { $: "Diff" }> }): ReactNode {
     <Numbered head={head} width={all.reduce((w, l) => Math.max(w, String(l.n).length), 0)}>
       {b.x.map((hunk, h) => (
         <span key={h} className={h === 0 ? "contents" : "hunk"}>
-          {hunk.map((l, k) => <span key={k} className={l.s === "+" ? "add" : l.s === "-" ? "del" : ""}><i>{l.n}</i>{l.s} {l.x}</span>)}
+          {hunk.map((l, k) => <span key={k} className={l.s === "+" ? "add" : l.s === "-" ? "del" : ""}><i>{l.n}</i>{l.s} {breaks(l.x)}</span>)}
         </span>
       ))}
     </Numbered>
@@ -165,7 +168,7 @@ export function Blocks({ x, tight = false }: { x: Md.Block[]; tight?: boolean })
         return (
           <pre key={k} className={b.k === "" ? "bare" : undefined}>
             <span className="lang">{b.k}<Copy text={b.x} /></span>
-            <code>{b.x.split("\n").map((line, i) => <span key={i} style={{ "--hang": indent(line) + 2 + "ch" } as CSSProperties}>{line}</span>)}</code>
+            <code>{b.x.split("\n").map((line, i) => <span key={i} style={{ "--hang": indent(line) + (b.k === "" ? 2 : 4) + "ch" } as CSSProperties}>{breaks(line)}</span>)}</code>
           </pre>
         );
       }
@@ -213,7 +216,7 @@ export function Blocks({ x, tight = false }: { x: Md.Block[]; tight?: boolean })
       case "File": {
         return (
           <Numbered key={k} head={b.k} width={String(b.n + b.x.length - 1).length}>
-            {b.x.map((line, i) => <span key={i}><i>{b.n + i}</i>{line}</span>)}
+            {b.x.map((line, i) => <span key={i}><i>{b.n + i}</i>{breaks(line)}</span>)}
           </Numbered>
         );
       }

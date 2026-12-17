@@ -718,7 +718,7 @@ test.concurrent("the owner types / and picks one of the devices' skills from the
   await k.kill();
 });
 
-test.concurrent("on a phone a reply's code block of long lines and its table fit the column, each line wrapping two characters past its indent and clear of the copy button", async () => {
+test.concurrent("on a phone a reply's code block of long lines and its table fit the column, each line wrapping two characters past its indent and clear of the copy button, which copies it as written", async () => {
   const k = await Troop.up();
   const lines = [
     "- Payers: finished the payer explorer filters so a search by plan, state and renewal month comes back in one go",
@@ -739,13 +739,13 @@ test.concurrent("on a phone a reply's code block of long lines and its table fit
 
   const fit = await block.evaluate((pre) => {
     const copy = (pre.querySelector(".copy") as Element).getBoundingClientRect(), column = (pre.closest(".prose") as Element).getBoundingClientRect();
-    const walk = document.createTreeWalker(pre.querySelector("code") as Node, NodeFilter.SHOW_TEXT), range = document.createRange(), text: DOMRect[] = [], hangs: number[][] = [];
-    while (walk.nextNode()) {
-      range.setStart(walk.currentNode, 0);
-      range.setEnd(walk.currentNode, 1);
+    const range = document.createRange(), text: DOMRect[] = [], hangs: number[][] = [];
+    for (const line of pre.querySelectorAll("code > span")) {
+      range.setStart(line.firstChild as Node, 0);
+      range.setEnd(line.firstChild as Node, 1);
       const ch = range.getBoundingClientRect().width;
-      range.selectNodeContents(walk.currentNode);
-      const rects = [...range.getClientRects()], starts = rects.filter((r) => !rects.some((o) => o.top === r.top && o.left < r.left)).map((r) => r.left);
+      range.selectNodeContents(line);
+      const rects = [...range.getClientRects()].filter((r) => r.width > 0), starts = rects.filter((r) => !rects.some((o) => o.top === r.top && o.left < r.left)).map((r) => r.left);
       text.push(...rects);
       hangs.push([...new Set(starts.slice(1).map((left) => Math.round((left - starts[0]) / ch)))]);
     }
@@ -753,6 +753,9 @@ test.concurrent("on a phone a reply's code block of long lines and its table fit
     return { outside: text.filter((r) => r.left < column.left || r.right > column.right).length, under: text.filter(under).length, hangs };
   });
   expect(fit).toEqual({ outside: 0, under: 0, hangs: [[2], [6], [2], [2]] });
+  await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
+  await block.getByRole("button", { name: "Copy" }).click();
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(lines.join("\n"));
   expect(await box.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
   await k.kill();
 });
