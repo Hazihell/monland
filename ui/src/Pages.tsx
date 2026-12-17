@@ -200,10 +200,10 @@ export function Memory({ agent }: { agent: string }): ReactNode {
       <div className="scroll pb-4">
         <Context agent={agent} label />
         <h2 className="label">Pins</h2>
-        <p className="lede pb-2 text-[0.875rem]">What your mons learned about you and keep outside the memory's compression, shared with every mon or held for a few.</p>
+        <p className="lede pb-2">What your mons learned about you and keep outside the memory's compression, shared with every mon or held for a few.</p>
         {scopes.length < 3 ? null : (
-          <div className="flex gap-1.5 overflow-x-auto px-3.5 pb-2 [scrollbar-width:none]" role="group" aria-label="Show the pins of">
-            {scopes.map(([key, text]) => <button key={key ?? "all"} type="button" className={"pillbtn min-h-11 shrink-0 px-4 text-[0.875rem]" + (key === on ? " go" : "")} aria-pressed={key === on} onClick={() => setFilter(key)}>{text}</button>)}
+          <div className="seg gl scopes" role="group" aria-label="Show the pins of">
+            {scopes.map(([key, text]) => <button key={key ?? "all"} type="button" aria-pressed={key === on} onClick={() => setFilter(key)}>{text}</button>)}
           </div>
         )}
         {pins === undefined ? null

@@ -363,7 +363,7 @@ export function talk_percent(talk: Talk): number {
 }
 
 // a count of tokens, short: 12K, 1M
-export function tokens_said(n: number): string {
+function tokens_said(n: number): string {
   return n >= 1e6 ? +(n / 1e6).toFixed(1) + "M" : n >= 1e3 ? Math.round(n / 1e3) + "K" : String(n);
 }
 

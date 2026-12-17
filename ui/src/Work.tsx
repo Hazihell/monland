@@ -14,7 +14,7 @@ import { Blocks } from "./Markdown.tsx";
 import { CallBody, ToolIcon } from "./Rows.tsx";
 import { todo_left, TodoList, useTodo } from "./Todo.tsx";
 import { viewer_open } from "./Viewer.tsx";
-import { useNow, useWorks, work_act, work_live, work_span, work_stop, work_stoppable, work_workers, STATES, WorkFace, WorkHow, WorkState } from "./Works.tsx";
+import { useNow, useWorks, work_act, work_live, work_stop, work_stoppable, work_workers, STATES, WorkFace, WorkHow, WorkLine, WorkState } from "./Works.tsx";
 
 // one subagent's page: what it is and does now, how it runs, its log as
 // it comes (newest at the bottom, followed while at the bottom), its
@@ -273,11 +273,13 @@ function Log({ d, log, id, live, earlier }: { d: View.SessionPage; log: Told[]; 
   ].filter((m) => all || m.at >= from).sort((a, b) => a.at - b.at);
   const waiting = d.says.filter((s) => s.heard === 0);
   const report = d.runs.at(-1)?.report ?? "";
+  const told = report !== "" && !live;
   const flow: Array<{ key: string; node: ReactNode }> = [];
   let k = 0;
   // a turn a usage limit cut shows as the limit only
   const shown = log.filter((x) => !QUIET.has(x.ev.k));
-  for (const t of shown.filter((x, i) => !(x.ev.k === "turn" && !x.ev.ok && shown[i + 1]?.ev.k === "limit"))) {
+  // and the reply that is its report shows only as its result
+  for (const t of shown.filter((x, i) => !(x.ev.k === "turn" && !x.ev.ok && shown[i + 1]?.ev.k === "limit") && !(told && x.ev.k === "text" && x.ev.text.trim() === report.trim()))) {
     for (; k < sent.length && sent[k].at <= t.at; k++) {
       flow.push({ key: sent[k].key, node: <Sent text={sent[k].text} why={sent[k].why} /> });
     }
@@ -288,7 +290,7 @@ function Log({ d, log, id, live, earlier }: { d: View.SessionPage; log: Told[]; 
     <>
       {all ? null : <div className="row"><button type="button" className="pillbtn min-h-11 px-4 text-[0.875rem]" onClick={earlier}>Earlier</button></div>}
       {flow.map((f) => <div key={f.key} className="row">{f.node}</div>)}
-      {report !== "" && !live ? <div className="row"><Result text={report} /></div> : null}
+      {told ? <div className="row"><Result text={report} /></div> : null}
       {rest.length === 0 ? null : <div className="row"><p className="cap">Its media</p><div className="mt-2 flex flex-wrap gap-2">{rest.map((m) => <Media key={m} id={id} name={m} />)}</div></div>}
       {waiting.map((m) => <div key={m.id} className="row"><Sent text={m.text} why={m.mode === "queue" ? "Queued for its next run" : "Goes in at its next step"} /></div>)}
       {working ? <div className="row"><p className="wait" role="status" aria-label="Working"><i /><i /><i /></p></div> : null}
@@ -350,7 +352,7 @@ export function WorkPage({ agent, id }: { agent: string; id: string }): ReactNod
     return (
       <section className="page">
         <header className="head pl-3.5"><Back to={"/a/" + agent + "/running"} label="Back to what runs" /><h1 className="truncate pl-1.5">Submon</h1></header>
-        <p className="lede">This submon is gone: archived, or never was.</p>
+        <p className="lede -mt-1">This submon is gone: archived, or never was.</p>
       </section>
     );
   }
@@ -369,23 +371,24 @@ export function WorkPage({ agent, id }: { agent: string; id: string }): ReactNod
   };
   return (
     <section className="page work-page">
-      <header className="head pl-3.5">
-        <Back to={"/a/" + agent + "/running"} label="Back to what runs" />
-        {row === undefined ? null : <WorkFace w={row} size={44} />}
-        <div className="min-w-0 flex-1 pl-0.5">
-          <h1 className="truncate">{name}</h1>
-          <p className="work-sub">{row === undefined ? d === null ? "" : d.archived ? "Archived" : STATES[d.status] : <><WorkState w={row} now={now} /> · <span className="tabular-nums">{work_span(row, now)}</span></>}</p>
-          {row === undefined ? null : <WorkHow w={row} long />}
+      <div className="work-top">
+        <header className="head">
+          <Back to={"/a/" + agent + "/running"} label="Back to what runs" />
+          {row === undefined ? null : <WorkFace w={row} size={44} />}
+          <h1>{name}</h1>
+          <div className="work-sub">
+            {row === undefined ? <p>{d === null ? "" : d.archived ? "Archived" : STATES[d.status]}</p> : <WorkHow w={row} lead={<WorkLine w={row} now={now} />} />}
+            {d === null ? null : <bdi className="branch">{d.branch}</bdi>}
+          </div>
+        </header>
+        <div className="work-acts">
+          {stoppable && row !== undefined ? <button type="button" className="pillbtn" onClick={() => work_stop(works, row)}>Stop</button> : null}
+          {stopped ? <button type="button" className="pillbtn go" onClick={() => void work_act(id, "resume")}>Resume</button> : null}
+          {row !== undefined && !live && !work_workers(works, row).some(work_live) ? <button type="button" className="pillbtn" onClick={() => void archive()}>Archive</button> : null}
         </div>
-      </header>
-      <div className="work-acts">
-        {stoppable && row !== undefined ? <button type="button" className="pillbtn" onClick={() => work_stop(works, row)}>Stop</button> : null}
-        {stopped ? <button type="button" className="pillbtn go" onClick={() => void work_act(id, "resume")}>Resume</button> : null}
-        {row !== undefined && !live && !work_workers(works, row).some(work_live) ? <button type="button" className="pillbtn" onClick={() => void archive()}>Archive</button> : null}
-        {d === null ? null : <bdi className="branch">{d.branch}</bdi>}
+        {row === undefined ? null : <Kin agent={agent} row={row} works={works} timers={d?.timers ?? []} now={now} />}
+        {d === null || d.archived ? null : <Plan id={id} todo={d.todo} />}
       </div>
-      {row === undefined ? null : <Kin agent={agent} row={row} works={works} timers={d?.timers ?? []} now={now} />}
-      {d === null || d.archived ? null : <Plan id={id} todo={d.todo} />}
       <div ref={scroll} className="scroll work-log" onScroll={scrolled}>
         <div>
           {d === null ? <p className="wait" role="status" aria-label="Loading"><i /><i /><i /></p> : <Log d={d} log={log} id={id} live={live} earlier={earlier} />}

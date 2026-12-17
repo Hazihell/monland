@@ -57,7 +57,7 @@ export function useNow(on: boolean): number {
 }
 
 // how long its latest run has run: till now, or till it ended
-export function work_span(w: View.SessionRow, now: number): string {
+function work_span(w: View.SessionRow, now: number): string {
   const s = Math.max(0, Math.round(((w.ended ?? now) - w.started) / 1000));
   return s < 60 ? s + "s" : s < 3600 ? Math.floor(s / 60) + "m" : Math.floor(s / 3600) + "h " + Math.floor((s % 3600) / 60) + "m";
 }
@@ -68,11 +68,22 @@ export function WorkFace({ w, size }: { w: View.SessionRow; size: number }): Rea
 
 export const STATES: Record<View.SessionRow["status"], string> = { running: "Running", done: "Done", failed: "Failed", stopped: "Stopped" };
 
+// what it does, in words: "" at work, as its face shows that
+function work_state(w: View.SessionRow, now: number): string {
+  return w.waits === "limit" ? "Usage limit · " + (w.until === null || w.until <= now ? "trying again" : "resets " + View.clock(w.until, now))
+    : w.status === "running" ? ""
+    : STATES[w.status];
+}
+
 // what it does, in words, tinted by it
 export function WorkState({ w, now }: { w: View.SessionRow; now: number }): ReactNode {
-  const said = w.waits === "limit" ? "Usage limit · " + (w.until === null || w.until <= now ? "trying again" : "resets " + View.clock(w.until, now))
-    : STATES[w.status];
-  return <span className={"state " + (w.waits === null ? w.status : "waiting")}>{said}</span>;
+  const said = work_state(w, now);
+  return said === "" ? null : <span className={"state " + (w.waits === null ? w.status : "waiting")}>{said}</span>;
+}
+
+// what it does, how long its latest run has run, and what it waits on
+export function WorkLine({ w, now, waits = "" }: { w: View.SessionRow; now: number; waits?: string }): ReactNode {
+  return <>{work_state(w, now) === "" ? null : <><WorkState w={w} now={now} /> · </>}<span className="tabular-nums">{work_span(w, now)}</span>{waits === "" ? null : " · " + waits}</>;
 }
 
 // how full its context was at its latest request, as a small bar
@@ -86,17 +97,16 @@ function WorkMeter({ m }: { m: View.Meter }): ReactNode {
 }
 
 // how it runs: its model and effort, the script that started it, and how
-// full its context is; long: the tokens too, in words
-export function WorkHow({ w, long = false }: { w: View.SessionRow; long?: boolean }): ReactNode {
+// full its context is; lead: words before them
+export function WorkHow({ w, lead }: { w: View.SessionRow; lead?: ReactNode }): ReactNode {
   const how = [w.model, w.effort, w.script === "" ? "" : "script " + w.script].filter((x) => x !== "").join(" · ");
-  if (how === "" && w.meter === null) {
+  if (how === "" && w.meter === null && lead === undefined) {
     return null;
   }
   return (
     <small className="how">
-      {how === "" ? null : <span>{how}</span>}
+      {how === "" && lead === undefined ? null : <span>{lead}{lead === undefined || how === "" ? null : " · "}{how}</span>}
       {w.meter === null ? null : <WorkMeter m={w.meter} />}
-      {long && w.meter !== null ? <span>{View.tokens_said(w.meter.tokens) + " of " + View.tokens_said(w.meter.window) + " tokens"}</span> : null}
     </small>
   );
 }
@@ -122,7 +132,8 @@ export function work_stop(works: View.SessionRow[], w: View.SessionRow): void {
 export function WorkRows({ agent }: { agent: string }): ReactNode {
   const works = useWorks(agent);
   const now = useNow(works.some(work_live));
-  const shown = works.filter((w) => !works.some((x) => x.id === w.parent)).flatMap((w) => [w, ...work_workers(works, w)]);
+  const leads = works.filter((w) => !works.some((x) => x.id === w.parent));
+  const shown = [...leads.filter((w) => work_stoppable(works, w)), ...leads.filter((w) => !work_stoppable(works, w))].flatMap((w) => [w, ...work_workers(works, w)]);
   return shown.map((w) => {
     const sub = works.some((x) => x.id === w.parent);
     const waits = work_waits(works, w, now);
@@ -133,7 +144,7 @@ export function WorkRows({ agent }: { agent: string }): ReactNode {
           <WorkFace w={w} size={sub ? 28 : 32} />
           <p>
             <b className="font-semibold">{w.name}</b>
-            <small><WorkState w={w} now={now} /> · <span className="tabular-nums">{work_span(w, now)}</span>{waits === "" ? null : " · " + waits}</small>
+            <small><WorkLine w={w} now={now} waits={waits} /></small>
             {w.task === "" ? null : <small className="task">{w.task}</small>}
             {w.last === "" ? null : <small className="said">{w.last}</small>}
             <WorkHow w={w} />

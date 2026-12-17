@@ -61,6 +61,7 @@ export function tree_show(which: Which, agent: string): void {
     if (me === S.asked && S.want !== null) {
       S.want = null;
       $(".legend").textContent = "Could not read the memory. Try again in a moment.";
+      $(".legend").classList.remove("key");
     }
   });
 }
@@ -93,7 +94,8 @@ function focus(which: Which): void {
 
 function levels(which: Which): void {
   $(".prev").hidden = $(".next").hidden = which !== "TREE";
-  $(".legend").textContent = "";
+  $(".legend").textContent = which === "TREE" ? "In its context now" : "";
+  $(".legend").classList.toggle("key", which === "TREE");
   $(".view").classList.toggle("on", which === "VIEW");
   $(".bracket").classList.toggle("on", which === "TREE");
 }

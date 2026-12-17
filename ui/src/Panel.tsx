@@ -44,10 +44,10 @@ export function RunList({ agent }: { agent: string }): ReactNode {
   const jobs = held ? allJobs : NO_JOBS;
   const timers = held ? allTimers : NO_TIMERS;
   if (works.length + jobs.length + timers.length === 0) {
-    return held ? <p className="lede py-2">Nothing runs right now. Its submons, background jobs and timers show here.</p> : <p className="wait px-5.5" role="status" aria-label="Loading"><i /><i /><i /></p>;
+    return held ? <p className="item">Nothing runs right now.</p> : <p className="wait px-5.5" role="status" aria-label="Loading"><i /><i /><i /></p>;
   }
   return (
-    <div className="pb-2">
+    <div className="runs pb-2">
       <WorkRows agent={agent} />
       {jobs.map((job) => (
         <div key={job.device + job.id} className="item">
@@ -59,7 +59,7 @@ export function RunList({ agent }: { agent: string }): ReactNode {
         <div key={timer.id} className="item">
           {timer.run === undefined ? <AlarmIcon size={18} /> : <ClockClockwiseIcon size={18} />}
           <p>{timer.run === undefined || timer.text !== "" ? <span className="line-clamp-2">{timer.text}</span> : <span className="line-clamp-2 font-mono text-[0.84em]">{timer.run.command}</span>}<small>{timer_when(timer)}</small></p>
-          <button type="button" className="pillbtn min-h-11 px-4 text-[0.875rem]" onClick={() => confirm("Cancel this timer?") && act({ $: "Unschedule", id: timer.id })}>Cancel</button>
+          <button type="button" className="pillbtn min-h-11 self-center px-4 text-[0.875rem]" onClick={() => confirm("Cancel this timer?") && act({ $: "Unschedule", id: timer.id })}>Cancel</button>
         </div>
       ))}
     </div>
