@@ -145,7 +145,15 @@ function pick(latest: string, compaction: boolean): Order {
   if (running !== null) {
     return { what: "tool", calls: [["wait", { cell_id: running[1] }]] };
   }
-  return { what: "reply", text: compaction ? "Summary: " + (latest.split("<input>").pop() ?? "").slice(0, 80).replace(/\s+/g, " ").trim() : "ok" };
+  return { what: "reply", text: compaction ? summed(latest.split("<input>").pop() ?? "") : "ok" };
+}
+
+// a compactor's answer: its input's first sentence or line, as a model writes
+// one, without markdown's marks and cut after a word
+function summed(text: string): string {
+  const first = /^[^\n]*?(?:[.!?](?=\s|$)|(?=\n)|$)/.exec(text.trim())?.[0] ?? "";
+  const flat = first.replace(/[#*`|]+/g, " ").replace(/\s+/g, " ").trim();
+  return "Summary: " + (flat.length <= 80 ? flat : flat.slice(0, 80).replace(/\s+\S*$/, "") + "…");
 }
 
 function chunks(text: string): string[] {
@@ -488,7 +496,7 @@ async function model(req: Request, vendor: Vendor, url: URL): Promise<Response> 
   // the calls a script makes, in order, as a model in code mode writes it,
   // each one's result (or what it threw) printed
   const script = (calls: Array<[string, unknown]>) => calls.map(([n, input]) => "try { text(await tools." + scripted(n) + "(" + JSON.stringify(input) + ")); } catch (e) { text(String(e)); }").join("\n");
-  const blocks: Sent["blocks"] = compacting ? [{ summary: "Summary: " + latest.slice(0, 80) }] : order.what === "tool"
+  const blocks: Sent["blocks"] = compacting ? [{ summary: summed(latest) }] : order.what === "tool"
     ? [
       ...(order.calls.some(([n]) => scripted(n) !== undefined) ? [{ id: id("call_"), name: "exec", json: script(order.calls.filter(([n]) => scripted(n) !== undefined)), free: true }] : []),
       ...order.calls.filter(([n]) => scripted(n) === undefined).map(block),

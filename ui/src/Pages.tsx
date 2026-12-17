@@ -1,4 +1,4 @@
-import { GearSixIcon, HourglassMediumIcon, PlusIcon, PushPinIcon } from "@phosphor-icons/react";
+import { GearSixIcon, HourglassMediumIcon, PlusIcon, PushPinIcon, PushPinSlashIcon } from "@phosphor-icons/react";
 import { Link, useLocation } from "@tanstack/react-router";
 import { Fragment, useCallback, useEffect, useState, type ReactNode } from "react";
 import type { Pin } from "../../Pins.ts";
@@ -221,7 +221,7 @@ export function Memory({ agent }: { agent: string }): ReactNode {
             <div key={pin.id} className="item">
               <PushPinIcon size={20} />
               <p>{pin.text}{pin_note(pin, names)}</p>
-              <button type="button" className="pillbtn small self-center" onClick={() => confirm("Unpin this? Mons stop following it.") && load(pin.id)}>Unpin</button>
+              <button type="button" className="round small gl self-center" aria-label="Unpin" title="Unpin" onClick={() => confirm("Unpin this? Mons stop following it.") && load(pin.id)}><PushPinSlashIcon size={18} /></button>
             </div>
           ))}
       </div>

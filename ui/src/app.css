@@ -608,9 +608,6 @@
   .panel .item.work :is(.said, .how) {
     display: none;
   }
-  .panel .item .task {
-    -webkit-line-clamp: 1;
-  }
   /* the choices and what else can be done with the item, one column of one width */
   .panel .todo .acts {
     display: grid;
@@ -787,15 +784,17 @@
     color: var(--mid);
     font-size: 0.875rem;
   }
-  /* a list with nothing in it: one quiet line, the same on every page */
+  /* a list with nothing in it: one quiet line where its first row's words would start, the same on
+     every page */
   .empty {
-    padding: 0.75rem 1.375rem;
+    padding: 0.75rem 1.375rem 0.75rem 4.125rem;
     color: var(--mid);
     font-size: 0.9375rem;
   }
   .page > .empty {
     margin-inline: var(--gut);
     padding-top: 0;
+    padding-left: 1.375rem;
   }
 
   /* the chat's column: its text, cards, box and round buttons share its two edges */
@@ -1201,6 +1200,7 @@
     padding: 0 0.5rem;
     border-radius: 0.6875rem;
     background: var(--raise);
+    box-shadow: none;
     color: var(--ink);
     font-size: 0.8125rem;
     font-weight: 600;
@@ -2543,12 +2543,31 @@
   .item.work > .go:active {
     background: var(--raise);
   }
-  /* a chevron at the end of a slot as wide as a row's round button, its tip on the button's edge, so
-     every row's words end on one edge and every row's last mark on another */
+  /* a chevron centred in a slot as wide as a row's round button, so every row's words end on one
+     edge and every row's last mark sits on one line */
   .item.work > .go > svg:last-child {
     flex: none;
-    margin: 0 -0.25rem 0 2rem;
+    margin: 0 0.875rem 0 1.125rem;
     color: var(--dim);
+  }
+  /* what can be done to a row, as quiet as a chevron: 16px past its words */
+  .item > .round {
+    margin-left: 0.25rem;
+    color: var(--mid);
+    transition: transform 180ms var(--ease-out), background-color 180ms var(--ease-out), color 180ms var(--ease-out);
+  }
+  @media (hover: hover) {
+    .item > .round:hover {
+      color: var(--ink);
+    }
+  }
+  /* what has ended, after what runs and waits, a hairline between them */
+  .ended:not(:first-child, :empty)::before {
+    display: block;
+    height: 1px;
+    margin: 0.5rem 1.375rem;
+    background: var(--edge);
+    content: "";
   }
   /* a lead's worker, under it: indented past the lead's face, a rule down
      from it */
@@ -2622,9 +2641,9 @@
     color: var(--ok);
   }
 
-  /* one submon's page: its head as every page's, its face before its name; under it what it does
-     and how it runs, wrapping after a dot, then its branch and how full its context is, their first
-     line at one height on every page; what can be done to it on the column's right edge */
+  /* one submon's page: its head as every page's, its face before its name; under it what it does,
+     how it runs and how full its context is, wrapping after a dot, then its branch; what can be done
+     to it on the column's right edge, centred on those lines */
   .work-page .head > .round + .av {
     margin-left: 0.375rem;
   }
@@ -2634,7 +2653,7 @@
   }
   .work-meta {
     display: flex;
-    align-items: flex-start;
+    align-items: center;
     gap: 0.5rem;
     min-height: 2.75rem;
     margin-inline: var(--gut);
@@ -2643,17 +2662,18 @@
   .work-sub {
     flex: 1;
     min-width: 0;
-    padding-top: 0.125rem;
+    margin-right: 0.25rem;
     color: var(--mid);
     font-size: 0.875rem;
   }
-  .work-sub > p + p {
+  .work-sub > p:first-child {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
-    gap: 0.625rem;
+    column-gap: 0.625rem;
   }
   .work-sub .branch {
-    min-width: 0;
+    display: block;
     overflow: hidden;
     font-family: var(--font-mono);
     font-size: 0.8125rem;
@@ -2732,7 +2752,7 @@
   }
   .box .mid .hint {
     overflow: hidden;
-    padding: 0 0.625rem;
+    padding: 0 0.8125rem;
     color: var(--mid);
     font-size: 0.875rem;
     text-overflow: ellipsis;
@@ -2947,7 +2967,7 @@
     flex-wrap: wrap;
     align-items: flex-start;
     margin: 0 0.375rem;
-    padding: 0 0.625rem;
+    padding: 0 1rem 0 0.625rem;
     border-radius: 1.125rem;
     transition: background-color 160ms var(--ease-out);
   }
@@ -3044,10 +3064,6 @@
   .todo-add .field, .todo-sheet .field {
     min-height: 2.75rem;
     padding-block: 0.5rem;
-  }
-  /* a ring inside the field's own edge, so a field in focus keeps its width */
-  :is(.todo-add, .todo-sheet) .field:focus-visible {
-    outline-offset: -1px;
   }
   .todo-add .round:disabled {
     background: var(--raise);

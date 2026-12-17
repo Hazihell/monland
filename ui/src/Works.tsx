@@ -129,7 +129,7 @@ function WorkHow({ w }: { w: View.SessionRow }): ReactNode {
 
 // stops it, the same button wherever it shows
 export function WorkStop({ works, w }: { works: View.SessionRow[]; w: View.SessionRow }): ReactNode {
-  return <button type="button" className="round small gl" aria-label={"Stop " + w.name} title="Stop" onClick={() => work_stop(works, w)}><StopIcon size={18} weight="fill" /></button>;
+  return <button type="button" className="round small gl" aria-label={"Stop " + w.name} title="Stop" onClick={() => work_stop(works, w)}><StopIcon size={14} weight="fill" /></button>;
 }
 
 // the server's answer, or null when it refused (said in a note)
@@ -150,11 +150,13 @@ function work_stop(works: View.SessionRow[], w: View.SessionRow): void {
   }
 }
 
-export function WorkRows({ agent }: { agent: string }): ReactNode {
+// the leads a stop does something to, or (ended) the rest, each with its
+// workers under it
+export function WorkRows({ agent, ended }: { agent: string; ended: boolean }): ReactNode {
   const works = useWorks(agent);
   const now = useNow(works.some(work_live));
   const leads = works.filter((w) => !works.some((x) => x.id === w.parent));
-  const shown = [...leads.filter((w) => work_stoppable(works, w)), ...leads.filter((w) => !work_stoppable(works, w))].flatMap((w) => [w, ...work_workers(works, w)]);
+  const shown = leads.filter((w) => work_stoppable(works, w) !== ended).flatMap((w) => [w, ...work_workers(works, w)]);
   return shown.map((w) => {
     const sub = works.some((x) => x.id === w.parent);
     const waits = work_waits(works, w, now);

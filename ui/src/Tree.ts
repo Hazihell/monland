@@ -102,6 +102,11 @@ function levels(which: Which): void {
   $(".bracket").classList.toggle("on", which === "TREE");
 }
 
+// a line of markdown as words: a table's row as its cells, its rule as nothing
+function words(line: string): string {
+  return /^\s*\|.*\|\s*$/.test(line) ? line.split("|").map((cell) => Md.md_flat(cell.trim())).filter((cell) => cell !== "" && !/^:?-+:?$/.test(cell)).join(" · ") : Md.md_flat(line.replace(/(^|\s)#{1,6}\s+/g, "$1"));
+}
+
 function start(meta: Meta): { show: (which: Which) => void; stop: () => void } {
 const ac = new AbortController(), signal = ac.signal;
 const N = meta.count, B = meta.has, V = meta.parts;
@@ -138,8 +143,11 @@ pane.append(...names.map(() => {
 }));
 tree.replaceChildren(head, pane, rail);
 let which: Which = "TREE";
-const heads = [...head.children] as HTMLElement[], cols = [...pane.children] as HTMLElement[], em = parseFloat(getComputedStyle(tree).fontSize), G = .75 * em, Y = .2 * em, HC = 9 * em;
+const heads = [...head.children] as HTMLElement[], cols = [...pane.children] as HTMLElement[], em = parseFloat(getComputedStyle(tree).fontSize), G = .75 * em, Y = .2 * em;
 const HL = 1.5 * 13, HM = .7 * 13, PB = .7 * em, calm = matchMedia("(prefers-reduced-motion: reduce)");
+// a card holds its head and three whole lines of text: its edges, its
+// head's margins and a pixel's slack counted
+const HC = 2 + HM + HL + .2 * 13 + 3 * 1.55 * em + PB + 1;
 tree.style.setProperty("--card", HC + "px");
 const T = B.length - 1, vt = Math.max(-1, ...V.map((p) => p[0])), seen = new Set(V.map((p) => p.join(".")));
 const has = (l: number, i: number) => (l < 0 ? i < N : B[l][i] === "1"), at = (l: number, i: number) => i * 2 ** Math.max(0, l), len = (l: number) => 2 ** Math.max(0, l);
@@ -220,11 +228,12 @@ const fill = (s: Card, x: Got) => {
   if (x.k !== undefined && /^\w+$/.test(x.k)) {
     s.classList.add(x.k);
   }
-  // its column's head names its level, a span's second day only when it is another, and a line
-  // wraps after a dot or dash; a summary shows as words, not markdown
-  const head = x.h.replace(/^(?:ROOT|LVL\d+) /, "").replace(/(\d{4}-\d\d-\d\d) (\S+) – \1 /, "$1 $2 – ").split(/(?<=[·–]) /);
+  // its column's head names its level, a span's second day only when it is another, a span's end
+  // only when it is another time, and a line wraps after a dot or dash; a summary shows as words,
+  // not markdown, a table's rows as their cells
+  const head = x.h.replace(/^(?:ROOT|LVL\d+) /, "").replace(/(\d{4}-\d\d-\d\d \S+) – \1(?= ·|$)/, "$1").replace(/(\d{4}-\d\d-\d\d) (\S+) – \1 /, "$1 $2 – ").split(/(?<=[·–]) /);
   s.firstChild.replaceChildren(...head.flatMap((part, k) => [k === 0 ? "" : " ", Object.assign(document.createElement("span"), { textContent: part })]));
-  s.lastChild.textContent = x.k === "tool" || x.k === "echo" ? x.t : x.t.replace(/\n{2,}/g, "\n").split("\n").map((line) => Md.md_flat(line.replace(/^#{1,6}\s+/, ""))).join("\n");
+  s.lastChild.textContent = x.k === "tool" || x.k === "echo" ? x.t : x.t.split("\n").map(words).filter((line) => line.trim() !== "").join("\n");
   s.fresh = true;
 };
 // (a tree at rest a part of a pixel short of its level is on that level)

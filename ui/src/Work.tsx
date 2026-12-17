@@ -379,8 +379,8 @@ export function WorkPage({ agent, id }: { agent: string; id: string }): ReactNod
       </header>
       <div className="work-meta">
         <div className="work-sub">
-          <p>{row === undefined ? d === null ? "" : d.archived ? "Archived" : STATES[d.status] : <WorkLine w={row} now={now} how />}</p>
-          {d === null || (d.branch === "" && meter === null) ? null : <p>{d.branch === "" ? null : <bdi className="branch">{d.branch}</bdi>}{meter === null ? null : <WorkMeter m={meter} />}</p>}
+          <p><span>{row === undefined ? d === null ? "" : d.archived ? "Archived" : STATES[d.status] : <WorkLine w={row} now={now} how />}</span>{meter === null ? null : <WorkMeter m={meter} />}</p>
+          {d === null || d.branch === "" ? null : <p><bdi className="branch">{d.branch}</bdi></p>}
         </div>
         {stoppable && row !== undefined ? <WorkStop works={works} w={row} /> : null}
         {stopped ? <button type="button" className="round small go" aria-label="Resume" title="Resume" onClick={() => void work_act(id, "resume")}><PlayIcon size={18} weight="fill" /></button> : null}
