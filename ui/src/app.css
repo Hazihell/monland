@@ -727,7 +727,11 @@
     background: var(--raise);
   }
   .ag > div {
+    display: grid;
     flex: 1;
+    grid-template: "named named" auto "said trail" 1.5rem / minmax(0, 1fr) 4.25rem;
+    align-items: center;
+    column-gap: 0.75rem;
     min-width: 0;
   }
   .ag b {
@@ -743,6 +747,7 @@
   }
   .ag small {
     display: block;
+    grid-area: said;
     overflow: hidden;
     color: var(--mid);
     font-size: 0.9375rem;
@@ -2438,6 +2443,7 @@
      in and leaving as it starts to matter and stops */
   .ag .named {
     display: flex;
+    grid-area: named;
     align-items: center;
     gap: 0.5rem;
     min-width: 0;
@@ -2770,8 +2776,13 @@
     font-weight: 700;
     font-variant-numeric: tabular-nums;
   }
-  .ag .waits-n:last-child {
-    margin-right: 2.25rem;
+  .ag .trail {
+    display: flex;
+    grid-area: trail;
+    align-items: center;
+  }
+  .ag .trail .badge {
+    margin-left: auto;
   }
   .waits {
     padding-bottom: 0.5rem;

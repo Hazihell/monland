@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import * as path from "node:path";
-import { chromium, type Browser, type Page } from "playwright-core";
+import { chromium, type Browser, type Locator, type Page } from "playwright-core";
 import { chat, fake, gate, said, tag, Troop, repo, until, waiting } from "../rig.ts";
 
 let browser: Browser;
@@ -406,6 +406,43 @@ test.concurrent("the owner sees every mon's items waiting on them, grouped by mo
   expect(await chip.getAttribute("target")).toBeNull();
   expect(await page.getByRole("button", { name: "Remove todo 2" }).count()).toBe(0);
   expect(await until("the message kept", async () => (await chat(k)).find((m) => m.text.startsWith(t))?.text)).toBe(t + ": merged\n\n[Todo 2: Approve PR 18](/a/" + k.agent + "/todo#2)");
+  await k.kill();
+});
+
+test.concurrent("down the list of mons, on a phone and beside a chat, what waits on the owner starts at one place, the unread counts end at one place and the last words end at one place, whether a mon has unread or not", async () => {
+  const k = await Troop.up();
+  const t = tag();
+  const mon = async (name: string) => ((await k.api("POST", "/api/agents", { name, about: "Keeps the garden plans, the seed orders and the watering rota in order.", prompt: "You are " + name + "." })).json as { agent: { id: string } }).agent.id;
+  const [alder, birch] = [await mon("Alder"), await mon("Birch")];
+  for (const agent of [k.agent, alder]) {
+    await k.api("POST", "/api/agents/" + agent + "/todo", { action: "add", items: [{ text: "Approve the release", state: "waiting" }] });
+  }
+  const unread = async (agent: string) => ((await k.api("GET", "/api/agents")).json as { agents: Array<{ id: string; unread: number }> }).agents.find((a) => a.id === agent)?.unread;
+  for (const [agent, n] of [[k.agent, 10], [birch, 1]] as const) {
+    for (let i = 1; i <= n; i++) {
+      await k.tell(t + ": " + i, agent);
+      await until("reply " + i + " unread", async () => await unread(agent) === i);
+    }
+  }
+  const phone_page = await phone(k, true);
+  const wide = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+  await wide.addCookies([{ name: "montroop", value: k.cookie.slice("montroop=".length), url: k.url }]);
+
+  for (const page of [phone_page, await wide.newPage()]) {
+    await page.goto(k.url + "/");
+    const list = page.locator("section", { has: page.getByRole("heading", { name: "Mons" }) });
+    const row = (name: RegExp) => list.getByRole("link", { name });
+    const [montroop, a, b] = [row(/^Montroop(?!'s settings)/), row(/^Alder/), row(/^Birch/)];
+    const left = (l: Locator) => l.evaluate((el) => Math.round(el.getBoundingClientRect().left));
+    const right = (l: Locator) => l.evaluate((el) => Math.round(el.getBoundingClientRect().right));
+    await montroop.getByLabel("10 unread").waitFor();
+
+    expect(await left(a.getByLabel("1 waiting on you"))).toBe(await left(montroop.getByLabel("1 waiting on you")));
+    const unread_end = await right(montroop.getByLabel("10 unread"));
+    expect([await right(b.getByLabel("1 unread")), await right(list.getByRole("link", { name: "Waiting on you 2" }).getByText("2", { exact: true }))]).toEqual([unread_end, unread_end]);
+    const said_end = await right(montroop.locator("small"));
+    expect([await right(a.locator("small")), await right(b.locator("small"))]).toEqual([said_end, said_end]);
+  }
   await k.kill();
 });
 

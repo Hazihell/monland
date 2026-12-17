@@ -1,4 +1,4 @@
-import { GearSixIcon, HourglassMediumIcon, PlusIcon, PushPinIcon, PushPinSlashIcon } from "@phosphor-icons/react";
+import { GearSixIcon, HandPalmIcon, PlusIcon, PushPinIcon, PushPinSlashIcon } from "@phosphor-icons/react";
 import { Link, useLocation } from "@tanstack/react-router";
 import { Fragment, useCallback, useEffect, useState, type ReactNode } from "react";
 import type { Pin } from "../../Pins.ts";
@@ -73,9 +73,11 @@ function Mate({ m, size }: { m: View.Mate; size: number }): ReactNode {
       <div>
         <p className="named"><b>{m.name}</b><Minis items={minis_of(works)} label={works_said(works)} /></p>
         <small>{MOODS[mood] === "" ? null : <span className="sr-only">{MOODS[mood] + ". "}</span>}{said}</small>
+        <span className="trail">
+          {m.waits.length > 0 ? <span className="waits-n" aria-label={m.waits.length + " waiting on you"}><HandPalmIcon size={15} weight="bold" />{m.waits.length}</span> : null}
+          {m.unread > 0 ? <span key={m.unread} className={"badge" + pop} aria-label={m.unread + " unread"}>{m.unread}</span> : null}
+        </span>
       </div>
-      {m.waits.length > 0 ? <span className="waits-n" aria-label={m.waits.length + " waiting on you"}><HourglassMediumIcon size={15} weight="bold" />{m.waits.length}</span> : null}
-      {m.unread > 0 ? <span key={m.unread} className={"badge" + pop} aria-label={m.unread + " unread"}>{m.unread}</span> : null}
     </Link>
   );
 }
@@ -87,7 +89,7 @@ function Waits({ side }: { side: boolean }): ReactNode {
   const any = useMontroop((s) => s.team.some((m) => m.archived === 0));
   return (
     <Link to="/waiting" className={"waitrow" + (n === 0 ? " none" : "")} aria-current={side && path === "/" && any ? "page" : undefined}>
-      <HourglassMediumIcon size={22} />
+      <HandPalmIcon size={22} />
       <span>Waiting on you</span>
       <b key={n} className={"badge" + pop}>{n}</b>
     </Link>
