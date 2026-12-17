@@ -27,6 +27,7 @@
 /* The palette is neutral but for one color, --act, which the owner picks: Prefs.ts sets it, with
    the ink that reads on it. Every tinted surface is mixed from it here. */
 :root {
+  --line: 43.25rem;
   color-scheme: light dark;
   --act: #6e56f8;
   --on-act: #fff;
@@ -513,7 +514,7 @@
       color: var(--ink);
     }
     .headed .tuck {
-      left: max(2rem, (100vw - 42rem) / 2);
+      left: max(2rem, (100vw - var(--line)) / 2);
     }
     .split .back {
       display: none;
@@ -537,7 +538,7 @@
       right: 22rem;
     }
     .headed:has(.paned) .tuck {
-      left: max(2rem, (100vw - 64rem) / 2);
+      left: max(2rem, (100vw - var(--line) - 22rem) / 2);
     }
     .panel {
       position: fixed;
@@ -601,7 +602,6 @@
   }
 
   .page {
-    --line: 43.25rem;
     --side: 1.375rem;
     --col: calc(var(--line) + 2 * var(--side));
     --gut: max(0px, (100% - var(--col)) / 2);
@@ -2659,6 +2659,9 @@
     flex-wrap: wrap;
     align-items: baseline;
     column-gap: 0.5rem;
+  }
+  .panel .item.work .named {
+    display: grid;
   }
   .item.work .how {
     font-size: 0.8125rem;

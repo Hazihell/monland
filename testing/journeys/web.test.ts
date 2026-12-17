@@ -523,9 +523,11 @@ test.concurrent("down the list of mons, on a phone and beside a chat, what waits
     await montroop.getByLabel("10 unread").waitFor();
 
     expect(await left(a.getByLabel("1 waiting on you"))).toBe(await left(montroop.getByLabel("1 waiting on you")));
-    const unread_end = await right(montroop.getByLabel("10 unread"));
-    const off = [await right(b.getByLabel("1 unread")), await right(list.getByRole("link", { name: "Waiting on you 2" }).getByText("2", { exact: true }))].map((x) => Math.abs(x - unread_end));
-    expect(off.every((d) => d <= 1)).toBe(true);
+    await until("the unread counts end at one place", async () => {
+      const unread_end = await right(montroop.getByLabel("10 unread"));
+      const ends = [await right(b.getByLabel("1 unread")), await right(list.getByRole("link", { name: "Waiting on you 2" }).getByText("2", { exact: true }))];
+      return ends.every((x) => Math.abs(x - unread_end) <= 1);
+    }, 5000);
     const said_end = await right(montroop.locator("small"));
     expect([await right(a.locator("small")), await right(b.locator("small"))]).toEqual([said_end, said_end]);
   }
