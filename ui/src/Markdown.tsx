@@ -18,6 +18,14 @@ function breaks(text: string): ReactNode[] {
   return text.split(LONG).flatMap<ReactNode>((part, k) => k % 2 === 0 ? [part] : part.split(BREAK).map((piece, i) => <Fragment key={k + "." + i}>{i === 0 ? null : <wbr />}{piece}</Fragment>));
 }
 
+// a code line's last token of a character or two, a "{" or a "=>", wraps with the word before it, not alone
+const TAIL = /\S{1,15}[ \t]+\S{1,2}$/;
+
+function code_line(line: string): ReactNode[] {
+  const tail = TAIL.exec(line)?.[0];
+  return tail === undefined ? breaks(line) : [...breaks(line.slice(0, -tail.length)), <span key="tail" className="text-nowrap">{tail}</span>];
+}
+
 export function Copy({ text }: { text: string }): ReactNode {
   const [done, setDone] = useState(false);
   const copy = () => {
@@ -168,7 +176,7 @@ export function Blocks({ x, tight = false }: { x: Md.Block[]; tight?: boolean })
         return (
           <pre key={k} className={b.k === "" ? "bare" : undefined}>
             <span className="lang">{b.k}<Copy text={b.x} /></span>
-            <code>{b.x.split("\n").map((line, i) => <span key={i} style={{ "--hang": indent(line) + (b.k === "" ? 2 : 4) + "ch" } as CSSProperties}>{breaks(line)}</span>)}</code>
+            <code>{b.x.split("\n").map((line, i) => <span key={i} style={{ "--hang": indent(line) + (b.k === "" ? 2 : 4) + "ch" } as CSSProperties}>{b.k === "" ? breaks(line) : code_line(line)}</span>)}</code>
           </pre>
         );
       }

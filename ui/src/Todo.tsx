@@ -150,7 +150,7 @@ function Row({ item, send, edit, topic, agent }: { item: Item; send: Send; edit:
   return (
     <div className={"todo " + item.state}>
       <button type="button" className="tick" aria-pressed={done} aria-label={SAYS[item.state] + item.text} onClick={() => void send({ action: "update", items: [{ id: item.id, state: done ? "open" : "done" }] })}>
-        <i>{done ? <CheckIcon size={14} weight="bold" /> : item.state === "waiting" ? <HandPalmIcon size={12} weight="bold" /> : null}</i>
+        <i>{done ? <CheckIcon size={14} weight="bold" /> : item.state === "waiting" ? <HandPalmIcon size={14} weight="fill" /> : null}</i>
       </button>
       <div className="todo-text" onClick={(ev) => ev.target instanceof Element && ev.target.closest("a, [role=button]") === null && edit()}>
         <span><Spans x={short_links(Md.md_spans(item.text))} /></span>

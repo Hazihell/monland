@@ -74,8 +74,8 @@ function Mate({ m, size }: { m: View.Mate; size: number }): ReactNode {
         <p className="named"><b>{m.name}</b><Minis items={minis_of(works)} label={works_said(works)} /></p>
         <small>{MOODS[mood] === "" ? null : <span className="sr-only">{MOODS[mood] + ". "}</span>}{said}</small>
         <span className="trail">
-          {m.waits.length > 0 ? <span className="waits-n" aria-label={m.waits.length + " waiting on you"}><HandPalmIcon size={15} weight="bold" />{m.waits.length}</span> : null}
-          {m.unread > 0 ? <span key={m.unread} className={"badge" + pop} aria-label={m.unread + " unread"}>{m.unread}</span> : null}
+          {m.waits.length > 0 ? <span className="waits-n" aria-label={m.waits.length + " waiting on you"}><HandPalmIcon size={16} />{m.waits.length}</span> : null}
+          {m.unread > 0 ? <span key={m.unread} className={"badge" + pop} aria-label={m.unread + " unread"}>{m.unread > 99 ? "99+" : m.unread}</span> : null}
         </span>
       </div>
     </Link>
@@ -108,7 +108,7 @@ export function Agents({ side = false }: { side?: boolean }): ReactNode {
         <Link to="/settings" className="round gl" aria-label="Montroop's settings"><GearSixIcon size={22} /></Link>
       </header>
       <Waits side={side} />
-      <div className="scroll">
+      <div className="scroll mons">
         {team.map((m) => <Mate key={m.id} m={m} size={side ? 56 : 68} />)}
       </div>
     </section>

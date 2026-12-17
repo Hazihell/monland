@@ -314,14 +314,14 @@ function Chat({ agent }: { agent: string }): ReactNode {
       <div className="chat relative flex min-h-0 flex-1 flex-col">
         <header className="top">
           <Back to="/" label="Back to your mons" className="back" />
-          {going > 0 && !panel ? <Link to="/a/$agent/running" params={{ agent }} className="runs-n" aria-label={going + " at work"}><PlayIcon size={15} weight="bold" /><b key={going} className={pop}>{going}</b></Link> : null}
+          {going > 0 && !panel ? <Link to="/a/$agent/running" params={{ agent }} className="runs-n" aria-label={going + " at work"}><PlayIcon size={16} /><b key={going} className={pop}>{going}</b></Link> : null}
           <button ref={setFace} type="button" className="isl" aria-haspopup={wider ? undefined : "menu"} aria-expanded={wider ? panel : menu} aria-label={[mate?.name ?? "This mon", doing].filter((t) => t !== "").join(", ")} onClick={() => (wider ? panel_set(!shown) : openMenu())}>
             <span className={archived ? "grayscale-60" : undefined}>
               <Face picture={mate?.picture ?? ""} id={agent} mood={mood} size={FACE} />
             </span>
             <Tag name={mate?.name ?? ""} note={note} calm={!offline} />
           </button>
-          {waits > 0 && !panel ? <Link to="/a/$agent/todo" params={{ agent }} className="waits-n" aria-label={waits + " waiting on you"}><HandPalmIcon size={15} weight="bold" /><b key={waits} className={popWaits}>{waits}</b></Link> : null}
+          {waits > 0 && !panel ? <Link to="/a/$agent/todo" params={{ agent }} className="waits-n" aria-label={waits + " waiting on you"}><HandPalmIcon size={16} /><b key={waits} className={popWaits}>{waits}</b></Link> : null}
           <span ref={setHead} className="top-end" />
           {drawn === false ? null : <Menu agent={agent} face={face} close={closeMenu} leaving={drawn === "leaving"} gone={gone} />}
         </header>

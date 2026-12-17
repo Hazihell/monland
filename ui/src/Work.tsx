@@ -1,4 +1,4 @@
-import { AlarmIcon, ArchiveIcon, ArrowUpIcon, CaretRightIcon, ListChecksIcon, PlayIcon, XCircleIcon } from "@phosphor-icons/react";
+import { AlarmIcon, ArchiveIcon, ArrowClockwiseIcon, ArrowUpIcon, CaretRightIcon, ListChecksIcon, XCircleIcon } from "@phosphor-icons/react";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import * as Call from "../../Call.ts";
@@ -381,7 +381,7 @@ export function WorkPage({ agent, id }: { agent: string; id: string }): ReactNod
           {d === null || d.branch === "" ? null : <p><bdi className="branch">{d.branch}</bdi></p>}
         </div>
         {stoppable && row !== undefined ? <WorkStop works={works} w={row} /> : null}
-        {stopped ? <button type="button" className="round go" aria-label="Resume" title="Resume" onClick={() => void work_act(id, "resume")}><PlayIcon size={18} weight="fill" /></button> : null}
+        {stopped ? <button type="button" className="round go" aria-label="Resume" title="Resume" onClick={() => void work_act(id, "resume")}><ArrowClockwiseIcon size={18} weight="bold" /></button> : null}
         {row !== undefined && !live && !work_workers(works, row).some(work_live) ? <button type="button" className="round gl" aria-label="Archive" title="Archive" onClick={() => void archive()}><ArchiveIcon size={20} /></button> : null}
       </div>
       {row === undefined ? null : <Kin agent={agent} row={row} works={works} timers={d?.timers ?? []} now={now} />}

@@ -753,7 +753,7 @@ test.concurrent("the owner types / and picks one of the devices' skills from the
   await k.kill();
 });
 
-test.concurrent("on a phone a reply's code block of long lines and its table fit the column, each line wrapping two characters past its indent and clear of the copy button, which copies it as written", async () => {
+test.concurrent("on a phone a reply's code block of long lines and its table fit the column, each line wrapping two characters past its indent and clear of the copy button, which copies it as written, and code's last brace wraps with the word before it", async () => {
   const k = await Troop.up();
   const lines = [
     "- Payers: finished the payer explorer filters so a search by plan, state and renewal month comes back in one go",
@@ -762,7 +762,8 @@ test.concurrent("on a phone a reply's code block of long lines and its table fit
     "- Next: watch https://dashboard.example.com/payers/explorer/filters?range=7d&device=mobile-safari&compare=last-week",
   ];
   const table = "| Provider | Card fee | Payout | Switching effort |\n| --- | --- | --- | --- |\n| Stripe (today) | 2.9% + 30¢ | 2 days | none |\n| Ledgerline | 2.6% + 30¢ | 3 days | medium: new checkout widget |";
-  await fake.next("j-wrap: standup", { what: "reply", text: "Ready to paste:\n\n```\n" + lines.join("\n") + "\n```\n\n" + table });
+  const ts = "export async function pay(cents: number, tries = 2): Promise<string> {\n}";
+  await fake.next("j-wrap: standup", { what: "reply", text: "Ready to paste:\n\n```\n" + lines.join("\n") + "\n```\n\n" + table + "\n\n```ts\n" + ts + "\n```\n\nThat's the lot." });
   const page = await phone(k, true);
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto(k.url + "/a/" + k.agent);
@@ -770,7 +771,7 @@ test.concurrent("on a phone a reply's code block of long lines and its table fit
   await page.getByRole("button", { name: "Send" }).click();
   const block = page.locator(".talk pre").filter({ hasText: "- Payers:" });
   const box = page.locator(".talk .tablebox").filter({ hasText: "checkout widget" });
-  await box.waitFor();
+  await page.getByText("That's the lot.").waitFor();
 
   const fit = await block.evaluate((pre) => {
     const copy = (pre.querySelector(".copy") as Element).getBoundingClientRect(), column = (pre.closest(".prose") as Element).getBoundingClientRect();
@@ -792,6 +793,19 @@ test.concurrent("on a phone a reply's code block of long lines and its table fit
   await block.getByRole("button", { name: "Copy" }).click();
   expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(lines.join("\n"));
   expect(await box.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+  const code = page.locator(".talk pre").filter({ hasText: "export async" });
+  const last_row = await code.evaluate((pre) => {
+    const line = pre.querySelector("code > span") as Element, range = document.createRange();
+    range.setStart(line.firstChild as Node, 0);
+    range.setEnd(line.firstChild as Node, 1);
+    const ch = range.getBoundingClientRect().width;
+    range.selectNodeContents(line);
+    const rects = [...range.getClientRects()].filter((r) => r.width > 0), last = Math.max(...rects.map((r) => r.top)), row = rects.filter((r) => r.top === last);
+    return Math.round((Math.max(...row.map((r) => r.right)) - Math.min(...row.map((r) => r.left))) / ch);
+  });
+  expect(last_row).toBeGreaterThan(1);
+  await code.getByRole("button", { name: "Copy" }).click();
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(ts);
   await k.kill();
 });
 
