@@ -124,7 +124,7 @@ export default function Importer({ agent, shut }: { agent: string; shut: () => v
         <form onSubmit={(ev) => { ev.preventDefault(); send(); }}>
           <h2>Import your past AI chats</h2>
           {DESK
-            ? <p className="sub">Choose your <code>~/.claude</code> or <code>~/.codex</code> folder (hidden: <kbd><CommandIcon size={13} weight="bold" role="img" aria-label="Command" /></kbd><kbd><ArrowFatUpIcon size={13} weight="bold" role="img" aria-label="Shift" /></kbd><kbd>G</kbd> in the dialog), or add an export from the website.</p>
+            ? <p className="sub">Choose your <code>~/.claude</code> or <code>~/.codex</code> folder, or add an export from the website. The folders are hidden: in the dialog, <kbd><CommandIcon size={12} weight="bold" role="img" aria-label="Command" /></kbd><kbd><ArrowFatUpIcon size={12} weight="bold" role="img" aria-label="Shift" /></kbd><kbd>G</kbd> goes to one.</p>
             : <p className="sub">Import on your computer: open this site there.</p>}
           <input ref={dir} type="file" hidden {...{ webkitdirectory: "" }} onChange={(ev) => { void folder([...(ev.target.files ?? [])]); ev.target.value = ""; }} />
           <input ref={zip} type="file" accept=".zip,.json" multiple hidden onChange={(ev) => { void exports([...(ev.target.files ?? [])]); ev.target.value = ""; }} />

@@ -311,12 +311,13 @@
   .top > .veil {
     z-index: 1;
   }
+  /* on a phone it spans the column, as the box's sheets do; wider, it is a card under the face */
   .menu {
     position: absolute;
     z-index: 2;
     top: calc(100% - 0.5rem);
     left: 50%;
-    width: min(17.5rem, 100%);
+    width: 100%;
     max-height: calc(100dvh - 5.5rem - var(--head-top));
     padding: 0.375rem;
     overflow-y: auto;
@@ -333,6 +334,11 @@
     .menu {
       opacity: 0;
       transform: scale(0.92);
+    }
+  }
+  @media (min-width: 48rem) {
+    .menu {
+      width: 17.5rem;
     }
   }
   /* closed: it shrinks back into the face, faster than it came, and taps go to the chat at once */
@@ -472,8 +478,9 @@
       transform: translateX(-100%);
       transition: transform 240ms var(--ease-out), visibility 0s 240ms;
     }
+    /* the title's heavy face draws in from its box: its stem on the rows' text */
     .side .head {
-      padding-left: 5.125rem;
+      padding-left: 5.375rem;
     }
     .split .head h1 {
       font-size: 2rem;
@@ -914,12 +921,22 @@
     background: var(--bad);
     vertical-align: middle;
   }
-  /* the talk is gone behind the face, its name and the round buttons, and fades in under them */
+  /* the talk is gone behind the face, its name and the round buttons, and fades in clear of the
+     name's foot, so nothing half drawn touches it; a toast under the name pushes the fade below it.
+     It recedes under a sheet or the mon's menu */
   .talk {
+    --clear: calc(var(--head-top) + 5.625rem);
     position: relative;
     flex: 1;
     min-height: 0;
-    mask-image: linear-gradient(transparent calc(var(--head-top) + 5rem), #000 calc(var(--head-top) + 6.5rem));
+    mask-image: linear-gradient(transparent var(--clear), #000 calc(var(--clear) + 2.5rem));
+    transition: --clear 320ms var(--ease-out), opacity 200ms var(--ease-out);
+  }
+  .shell:has(> .toast) .talk {
+    --clear: calc(var(--head-top) + 10rem);
+  }
+  .chat:has(:is(.sheet, .menu):not(.leaving)) .talk {
+    opacity: 0.35;
   }
   /* a phone shows its scrollbar at each jump of a chat that holds its end on its own */
   @media (pointer: coarse) {
@@ -928,7 +945,7 @@
     }
   }
   .talk-top {
-    height: calc(var(--head-top) + 6.5rem);
+    height: calc(var(--head-top) + 8.125rem);
   }
   .talk-end {
     height: 0.5rem;
@@ -945,10 +962,6 @@
     text-wrap: balance;
     translate: -50% -50%;
     pointer-events: none;
-  }
-  /* the mon's column beside it says that already */
-  .paned .talk-empty {
-    display: none;
   }
   .jump {
     position: absolute;
@@ -1036,17 +1049,17 @@
     border-radius: 1.5rem;
   }
   /* a face's body is drawn inside its box: the body sits on the text's edge */
-  .card > .who > .face:first-child {
+  .card > .who > :is(.face, .av):first-child {
     margin-left: -0.25rem;
   }
   .msg.note, .msg.mind, .msg.team, .msg.tool, .msg.echo {
     color: var(--mid);
     font-size: 0.9375rem;
   }
-  /* held till the turn ends: its text stays as readable as a sent one's */
+  /* held till the turn ends: its text stays as readable as a sent one's, its corners a sent one's */
   .msg.user.queued {
-    outline: 1.5px dashed var(--act);
-    outline-offset: -1.5px;
+    padding: calc(0.6875rem - 1.5px) calc(1.125rem - 1.5px);
+    border: 1.5px dashed var(--act);
     background: color-mix(in oklab, var(--act) 14%, var(--ground));
     color: var(--ink);
   }
@@ -1173,6 +1186,11 @@
   .cap.think {
     animation: pulse 1.6s ease-in-out infinite;
   }
+  /* a word from Montroop on the chat, not the mon's: a line of its own, across the column */
+  .cap.told {
+    font-size: 0.875rem;
+    text-align: center;
+  }
   .wait {
     display: flex;
     gap: 0.3125rem;
@@ -1230,11 +1248,12 @@
     align-items: center;
     gap: 0.125rem;
   }
+  /* its text starts on the + below it */
   .box textarea {
     display: block;
     width: 100%;
     max-height: 40vh;
-    padding: 0.5rem 0.625rem 0.25rem;
+    padding: 0.5rem 0.8125rem 0.25rem;
     background: none;
     outline: none;
     resize: none;
@@ -1511,17 +1530,24 @@
     color: var(--act-ink);
     font-weight: 600;
   }
+  /* each choice as wide as its word, the room left shared out, so the words stand evenly apart;
+     its highlight as far in as the list's */
   .sheet .seg {
     display: flex;
+    height: 2.75rem;
+    padding: 0;
   }
   .sheet .seg button {
-    flex: 1;
+    flex: 1 1 auto;
+    padding-inline: 0.75rem;
+    border-radius: 1.375rem;
   }
   .sheet .hint {
     margin: 0.5rem 0.875rem 0.5rem;
     color: var(--mid);
     font-size: 0.8125rem;
     line-height: 1.4;
+    text-wrap: pretty;
   }
   .sheet.knobs {
     display: flex;
@@ -1533,13 +1559,14 @@
     flex-direction: column;
     min-height: 0;
   }
-  /* a list cut short fades at its foot, so more reads as more; at its end its last row is clear of it */
+  /* a list cut short fades at its foot, so more reads as more, short of a whole row so none looks
+     disabled; at its end its last row is clear of it */
   .sheet.knobs .list {
     min-height: 0;
-    padding-bottom: 2.25rem;
+    padding-bottom: 1.5rem;
     overflow-y: auto;
     overscroll-behavior: contain;
-    mask-image: linear-gradient(#000 calc(100% - 3rem), transparent);
+    mask-image: linear-gradient(#000 calc(100% - 1.5rem), transparent);
   }
 
   /* wide enough, the pill's sheet is a menu its own width, over the pill, and the skills' a list
@@ -1549,6 +1576,7 @@
       right: auto;
       left: 3.3125rem;
       width: 20rem;
+      max-height: min(34rem, 100dvh - 10rem);
       transform-origin: 1.5rem 100%;
     }
     .sheet.slash {
@@ -1771,19 +1799,22 @@
     font-family: var(--font-mono);
     font-size: 0.84em;
   }
+  /* a letter and a symbol in caps of one size, on one line, inside the line's height */
   .import kbd {
-    display: inline-grid;
-    place-items: center;
-    min-width: 1.25rem;
-    height: 1.25rem;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 1.125rem;
+    height: 1.125rem;
     margin-inline: 0.0625rem;
-    padding: 0 0.25rem;
+    padding: 0 0.1875rem;
     border: 1px solid var(--edge);
     border-bottom-width: 2px;
-    border-radius: 0.375rem;
+    border-radius: 0.3125rem;
     color: var(--ink);
+    font-size: 0.75rem;
     line-height: 1;
-    vertical-align: -0.25rem;
+    vertical-align: middle;
   }
   .import .pillbtn {
     min-height: 2.75rem;
@@ -1804,10 +1835,7 @@
     min-height: 2.75rem;
     color: var(--act-ink);
     font-size: 0.9375rem;
-    font-weight: 550;
-    text-decoration: underline;
-    text-decoration-thickness: 1px;
-    text-underline-offset: 0.18em;
+    font-weight: 600;
   }
   .import fieldset {
     display: grid;
@@ -2021,23 +2049,40 @@
   .msg.user .prose a {
     color: inherit;
   }
+  /* every list's marks start on the text's edge, its words one step in */
   .prose ul, .prose ol {
     padding-left: 1.375rem;
   }
-  .prose ul {
-    list-style: disc;
+  .prose ol:has(> li:nth-child(10)) {
+    padding-left: 1.75rem;
   }
-  .prose ol {
-    list-style: decimal;
+  .prose li {
+    position: relative;
   }
-  .prose li::marker {
+  .prose :is(ul, ol) > li:not(.task)::before {
+    position: absolute;
+    left: -1.375rem;
     color: var(--dim);
+    font-variant-numeric: tabular-nums;
+  }
+  .prose ol:has(> li:nth-child(10)) > li::before {
+    left: -1.75rem;
+  }
+  .prose ul > li:not(.task)::before {
+    content: "";
+    top: calc(0.5lh - 0.15625rem);
+    width: 0.3125rem;
+    height: 0.3125rem;
+    border-radius: 50%;
+    background: var(--dim);
+  }
+  .prose ol > li:not(.task)::before {
+    content: counter(list-item) ".";
   }
   .prose li + li {
     margin-top: 0.25rem;
   }
   .prose li.task {
-    list-style: none;
     margin-left: -1.375rem;
   }
   .prose blockquote {
@@ -2064,12 +2109,14 @@
     font-size: 0.8125rem;
     line-height: 1.55;
   }
+  /* a line too long fades out at its right edge, its end clear of the fade once scrolled to */
   .prose pre > code {
     display: block;
     padding: 0 0.875rem 0.875rem;
     overflow-x: auto;
     white-space: pre;
     overflow-wrap: normal;
+    mask-image: linear-gradient(to left, transparent, #000 0.875rem);
   }
   .prose pre > .lang {
     display: flex;
@@ -2256,11 +2303,12 @@
       display: none;
     }
   }
-  /* under the chat's face and name, over the column the page reads in */
+  /* under the chat's face and name, where the talk is still faded out, over the column the page
+     reads in */
   .toast {
     position: fixed;
     z-index: 10;
-    top: calc(var(--head-top) + 6.125rem);
+    top: calc(var(--head-top) + 5.625rem);
     right: 1.375rem;
     left: 1.375rem;
     display: flex;
@@ -3148,6 +3196,12 @@
   to {
     --fade: 1rem;
   }
+}
+
+@property --clear {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0px;
 }
 
 /* Back.tsx's turn: only the page moves, over the ground. Avatars hold still meanwhile, so the phone

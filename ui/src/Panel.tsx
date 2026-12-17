@@ -212,17 +212,23 @@ export function Menu({ agent, face, close, leaving, gone }: { agent: string; fac
 }
 
 // a wide screen's column beside the chat: its places, what runs for the
-// agent, then its todo list, which grows down with nothing under it
+// agent, then its todo list, which grows down with nothing under it. What
+// runs and the todo come with the chat, so only the chat says it loads
 export function Panel({ agent }: { agent: string }): ReactNode {
+  const held = useHeld(agent);
   return (
     <aside className="panel" aria-label="The mon">
       <Who agent={agent} />
       <Places agent={agent} />
       <Context agent={agent} />
-      <h2 className="label">Running</h2>
-      <RunList agent={agent} />
-      <h2 className="label">Todo</h2>
-      <Todos agent={agent} />
+      {held ? (
+        <>
+          <h2 className="label">Running</h2>
+          <RunList agent={agent} />
+          <h2 className="label">Todo</h2>
+          <Todos agent={agent} />
+        </>
+      ) : null}
     </aside>
   );
 }

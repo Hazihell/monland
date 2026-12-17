@@ -159,8 +159,8 @@ type Report = { name: string; ended: "done" | "failed" | "stopped" | null; body:
 const ENDED = /^(done|failed|stopped|says): /;
 
 // a submon's word to its agent, "[Subagent name] done: …": how it ended
-// goes in its head, and the rest reads as markdown from its first line; a
-// stop by someone, "stopped: by the user. …", reads as one sentence instead
+// goes in its head, and the rest reads as markdown from its first line, a
+// stop's "by the user. …" as a sentence of its own
 function report_of(row: Of<"Msg">): Report | null {
   if (row.kind !== "work" || !row.who.startsWith(View.SUBAGENT)) {
     return null;
@@ -171,8 +171,7 @@ function report_of(row: Of<"Msg">): Report | null {
     return null;
   }
   const rest = text.slice(m[0].length);
-  const by = m[1] === "stopped" && rest.startsWith("by ");
-  return { name: row.who.slice(View.SUBAGENT.length), ended: m[1] === "says" || by ? null : (m[1] as Report["ended"]), body: Md.md_parse(by ? "Stopped " + rest : rest, true) };
+  return { name: row.who.slice(View.SUBAGENT.length), ended: m[1] === "says" ? null : (m[1] as Report["ended"]), body: Md.md_parse(m[1] === "stopped" && rest.startsWith("by ") ? "By " + rest.slice(3) : rest, true) };
 }
 
 function ReportHead({ report }: { report: Report }): ReactNode {
@@ -279,7 +278,7 @@ function Cap({ row }: { row: Of<"Cap"> }): ReactNode {
   if (row.wait === true) {
     return <p className="wait" role="status" aria-label="Working"><i /><i /><i /></p>;
   }
-  return <p className={"cap" + (row.think === true ? " think" : "")}>{row.text}</p>;
+  return <p className={"cap" + (row.think === true ? " think" : " told")}>{row.text}</p>;
 }
 
 // the view makes a tool line anew at each draw, around the same call and
