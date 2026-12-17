@@ -42,6 +42,7 @@ export default function Importer({ agent, shut }: { agent: string; shut: () => v
 
   useEffect(() => {
     box.current?.showModal();
+    box.current?.focus();
     void fetch("/api/imported?agent=" + encodeURIComponent(agent)).then((res) => res.json()).then((d) => setDone(d as Import.Done), () => {});
   }, [agent]);
 
@@ -106,7 +107,7 @@ export default function Importer({ agent, shut }: { agent: string; shut: () => v
   };
 
   return (
-    <dialog ref={box} className="import gl" aria-label="Import your past AI chats" onClose={shut}>
+    <dialog ref={box} className="import gl" tabIndex={-1} aria-label="Import your past AI chats" onClose={shut}>
       {going ? (
         <section>
           <h2>{finished ? "Memory tree built" : "Building your memory tree"}</h2>
@@ -126,7 +127,7 @@ export default function Importer({ agent, shut }: { agent: string; shut: () => v
             : <p className="sub">Import on your computer: open this site there.</p>}
           <input ref={dir} type="file" hidden {...{ webkitdirectory: "" }} onChange={(ev) => { void folder([...(ev.target.files ?? [])]); ev.target.value = ""; }} />
           <input ref={zip} type="file" accept=".zip,.json" multiple hidden onChange={(ev) => { void exports([...(ev.target.files ?? [])]); ev.target.value = ""; }} />
-          {DESK ? APPS.map((app) => {
+          {DESK ? <div className="apps">{APPS.map((app) => {
             const shown = plan.sessions.filter((s) => s.app === app);
             const on = shown.filter((s) => !off.has(Import.import_id(s))).length;
             return (
@@ -145,10 +146,10 @@ export default function Importer({ agent, shut }: { agent: string; shut: () => v
                     </div>
                   </details>
                 )}
-                <button type="button" className="pillbtn min-h-11 px-4 text-[0.875rem]" disabled={reading} title={"From the website: " + Import.EXPORTS[app] + ", which emails you a zip."} onClick={() => zip.current?.click()}>Add a website export</button>
+                <button type="button" className="pillbtn" disabled={reading} title={"From the website: " + Import.EXPORTS[app] + ", which emails you a zip."} onClick={() => zip.current?.click()}>Add a website export</button>
               </fieldset>
             );
-          }) : null}
+          })}</div> : null}
           {plan.first === "" ? null : (
             <fieldset>
               {sessions.some((s) => s.heads.some((m) => m.kind === "tool" || m.kind === "echo")) ? <label className="opt"><input type="checkbox" checked={tools} onChange={(ev) => setTools(ev.target.checked)} /> Tool calls</label> : null}
@@ -162,7 +163,7 @@ export default function Importer({ agent, shut }: { agent: string; shut: () => v
           <p className="sub">{status}</p>
           <div className="acts">
             <button type="button" className="pillbtn" onClick={() => box.current?.close()}>Close</button>
-            {DESK ? <button type="button" className="pillbtn" disabled={reading} onClick={() => dir.current?.click()}>{plan.msgs > 0 ? "Add a folder" : "Choose folder"}</button> : null}
+            {DESK ? <button type="button" className={"pillbtn" + (plan.msgs > 0 ? "" : " go")} disabled={reading} onClick={() => dir.current?.click()}>{plan.msgs > 0 ? "Add a folder" : "Choose folder"}</button> : null}
             {plan.msgs === 0 ? null : <button type="submit" className="pillbtn go" disabled={reading}>Import</button>}
           </div>
         </form>

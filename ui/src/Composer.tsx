@@ -147,7 +147,7 @@ function Knobs({ opener, shut, leaving, gone }: { opener: React.RefObject<HTMLBu
   }, [leaving, shut, opener]);
   useGone(sheet, leaving, gone);
   return (
-    <div ref={sheet} className={"sheet" + (leaving ? " leaving" : "")} inert={leaving} role="menu" aria-label="Model and memory">
+    <div ref={sheet} className={"sheet knobs" + (leaving ? " leaving" : "")} inert={leaving} role="menu" aria-label="Model and memory">
       {knobs.filter((k) => k.choices.length > 1).map((k) => (
         <section key={k.move}>
           <h3>{k.move}</h3>

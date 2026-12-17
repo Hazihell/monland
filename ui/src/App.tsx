@@ -233,10 +233,10 @@ function Tree({ agent }: { agent: string }): ReactNode {
 }
 
 // the name on a glass pill over the face's chin, and after it what the face
-// can't show: Montroop offline. The pill's width follows its words; a note
-// gone stays in it, fading, as it narrows back to the name, which gives way
-// first when both don't fit
-function Tag({ name, note }: { name: string; note: string }): ReactNode {
+// can't show: Montroop offline, or the agent archived (calm: not a fault).
+// The pill's width follows its words; a note gone stays in it, fading, as it
+// narrows back to the name, which gives way first when both don't fit
+function Tag({ name, note, calm }: { name: string; note: string; calm: boolean }): ReactNode {
   const pill = useRef<HTMLSpanElement>(null);
   const named = useRef<HTMLElement>(null);
   const told = useRef<HTMLElement>(null);
@@ -269,7 +269,7 @@ function Tag({ name, note }: { name: string; note: string }): ReactNode {
   return (
     <span ref={pill} className="tag">
       <b ref={named}>{name}</b>
-      <i ref={told} className={note === "" ? "" : "on"}>{said}</i>
+      <i ref={told} className={(note === "" ? "" : "on") + (calm ? " calm" : "")}>{said}</i>
     </span>
   );
 }
@@ -304,19 +304,20 @@ function Chat({ agent }: { agent: string }): ReactNode {
       void navigate({ to: "/a/$agent", params: { agent: s.agent }, replace: true });
     }
   }), [agent, navigate]);
-  const doing = offline ? "Offline" : MOODS[mood];
-  const note = offline ? doing : "";
+  const archived = (mate?.archived ?? 0) !== 0;
+  const doing = offline ? "Offline" : archived ? "Archived" : MOODS[mood];
+  const note = offline || archived ? doing : "";
   return (
     <section ref={setPage} className={"page swipe" + (panel ? " paned" : "")}>
       <div className="relative flex min-h-0 flex-1 flex-col">
         <header className="top">
           <Back to="/" label="Back to your mons" className="back" />
           <button ref={setFace} type="button" className="isl" aria-haspopup={wider ? undefined : "menu"} aria-expanded={wider ? panel : menu} aria-label={[mate?.name ?? "This mon", doing, going > 0 ? going + " at work" : ""].filter((t) => t !== "").join(", ")} onClick={() => (wider ? panel_set(!shown) : openMenu())}>
-            <span className="relative">
+            <span className={"relative" + (archived ? " grayscale-60" : "")}>
               <Face picture={mate?.picture ?? ""} id={agent} mood={mood} size={FACE} />
               {going > 0 ? <em key={going} className={"count" + pop}>{going}</em> : null}
             </span>
-            <Tag name={mate?.name ?? ""} note={note} />
+            <Tag name={mate?.name ?? ""} note={note} calm={!offline} />
           </button>
           <span ref={setHead} className="top-end" />
           {drawn === false ? null : <Menu agent={agent} face={face} close={closeMenu} leaving={drawn === "leaving"} gone={gone} />}
