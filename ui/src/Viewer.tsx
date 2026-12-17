@@ -133,8 +133,8 @@ export function Viewer(): ReactNode {
     <dialog ref={box} className="viewer" aria-label="Picture" onClose={() => useViewer.setState({ pics: [], at: -1 })} onKeyDown={(ev) => (ev.key === "ArrowLeft" ? step(-1) : ev.key === "ArrowRight" ? step(1) : undefined)}>
       <header>
         <p>{pic.name}</p>
-        <a className="round small" href={pic.src} download={pic.name} aria-label="Download"><DownloadSimpleIcon size={20} weight="bold" /></a>
-        <button type="button" className="round small" aria-label="Close" autoFocus onClick={() => box.current?.close()}><XIcon size={20} weight="bold" /></button>
+        <a className="round" href={pic.src} download={pic.name} aria-label="Download"><DownloadSimpleIcon size={20} weight="bold" /></a>
+        <button type="button" className="round" aria-label="Close" autoFocus onClick={() => box.current?.close()}><XIcon size={20} weight="bold" /></button>
       </header>
       <Stage key={pic.src} pic={pic} step={step} shut={() => box.current?.close()} />
       {at > 0 ? <button type="button" className="round gl prev" aria-label="Previous picture" onClick={() => step(-1)}><CaretLeftIcon size={20} weight="bold" /></button> : null}

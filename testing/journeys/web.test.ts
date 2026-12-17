@@ -23,6 +23,18 @@ async function phone(k: Troop, signed: boolean): Promise<Page> {
   return page;
 }
 
+test.concurrent("on a phone the keyboard goes down once a message is sent", async () => {
+  const k = await Troop.up();
+  const page = await phone(k, true);
+  await page.goto(k.url + "/a/" + k.agent);
+  const box = page.getByRole("textbox", { name: "Message Montroop" });
+  await box.fill("j-keys: a message");
+  await page.getByRole("button", { name: "Send" }).tap();
+  await page.getByText("j-keys: a message").first().waitFor();
+  expect(await box.evaluate((el) => document.activeElement === el)).toBe(false);
+  await k.kill();
+});
+
 test.concurrent("the owner signs in with a code, opens an agent and gets its answer", async () => {
   const k = await Troop.up();
   await fake.next("j1: what's the plan?", { what: "reply", text: "The plan is ready." });
@@ -212,14 +224,14 @@ test.concurrent("the owner keeps their place in a mon's todo list as it ticks an
 test.concurrent("the owner edits an item in a sheet and keeps their typing as the mon ticks it, and opens a link in an item without editing it", async () => {
   const k = await Troop.up();
   const t = tag();
-  await fake.next(t + ": plan", { what: "tool", calls: [["todo", { action: "add", items: [{ text: "Check the tests" }, { text: "Review https://example.com/pull/18 before the merge" }] }]] });
+  await fake.next(t + ": plan", { what: "tool", calls: [["todo", { action: "add", items: [{ text: "Check the tests" }, { text: "Review https://example.com/shop/web/pull/18 before the merge" }] }]] });
   await fake.next(t + ": tick", { what: "tool", calls: [["todo", { action: "update", items: [{ id: 1, state: "done" }] }]] });
   await k.tell(t + ": plan");
   await until("its turn on it", async () => (await chat(k)).some((m) => m.kind === "reply"));
   const page = await phone(k, true);
   await page.goto(k.url + "/a/" + k.agent + "/todo");
 
-  const link = page.getByRole("link", { name: "https://example.com/pull/18" });
+  const link = page.getByRole("link", { name: "example.com/…/pull/18" });
   const opened = page.waitForEvent("popup");
   await link.tap();
   await opened;

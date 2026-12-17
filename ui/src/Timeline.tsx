@@ -43,6 +43,7 @@ export function Timeline({ head }: { head: HTMLElement | null }): ReactNode {
   const rows = useMontroop((s) => s.rows);
   const tail = useMontroop((s) => s.tail);
   const greeted = useMontroop((s) => s.greeted);
+  const about = useMontroop((s) => s.team.find((m) => m.id === s.agent)?.about ?? "");
   const open = useWork((s) => s.open);
   const list = useRef<LegendListRef>(null);
   const [away, setAway] = useState(false);
@@ -149,6 +150,7 @@ export function Timeline({ head }: { head: HTMLElement | null }): ReactNode {
         onScroll={scrolled}
         style={{ height: "100%" }}
       />
+      {count === 0 && about !== "" ? <p className="talk-empty">{about}</p> : null}
       {head === null ? null : createPortal(
         <button type="button" className={"round gl mine" + (above ? " on" : "")} aria-label="Up to your message" title="Up to your message" inert={!above} onClick={up}>
           <MineIcon />
@@ -157,7 +159,7 @@ export function Timeline({ head }: { head: HTMLElement | null }): ReactNode {
       )}
       <div className="jump">
         {away ? (
-          <button type="button" className="round small gl" aria-label="Latest messages" onClick={down}>
+          <button type="button" className="round gl" aria-label="Latest messages" onClick={down}>
             <ArrowDownIcon size={18} weight="bold" />
           </button>
         ) : null}

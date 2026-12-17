@@ -36,17 +36,15 @@ function useAdd(agent: string): (w: { id: number; text: string }, answer?: strin
 export function WaitActs({ agent, w, off = false, children }: { agent: string; w: { id: number; text: string; options?: string[] }; off?: boolean; children?: ReactNode }): ReactNode {
   const add = useAdd(agent);
   return (
-    <>
+    <div className="acts">
       {w.options === undefined ? null : (
         <div className="answers" role="group" aria-label="Answers">
           {w.options.map((o, k) => <button key={k} type="button" className="pillbtn" disabled={off} onClick={() => add(w, o)}>{o}</button>)}
         </div>
       )}
-      <div className="acts">
-        <button type="button" className="pillbtn go" disabled={off} onClick={() => add(w)}>Add to chat</button>
-        {children}
-      </div>
-    </>
+      <button type="button" className="pillbtn" disabled={off} onClick={() => add(w)}>Add to chat</button>
+      {children}
+    </div>
   );
 }
 
@@ -76,7 +74,7 @@ function Card({ h, handled, tick }: { h: Held; handled: boolean; tick: () => voi
         </div>
       )}
       <WaitActs agent={h.agent} w={h.w} off={handled}>
-        <button type="button" className="round small" aria-label="Done" aria-pressed={handled} disabled={handled} onClick={tick}><CheckIcon size={18} weight="bold" /></button>
+        <button type="button" className="round" aria-label="Done" aria-pressed={handled} disabled={handled} onClick={tick}><CheckIcon size={18} weight="bold" /></button>
       </WaitActs>
     </article>
   );
@@ -106,12 +104,12 @@ export function Waiting(): ReactNode {
     });
   };
   return (
-    <section className="page">
-      <header className="head pl-3.5">
+    <section className="page narrow">
+      <header className="head">
         <Back to="/" label="Back to your mons" className="back" />
-        <h1 className="truncate pl-1.5">Waiting</h1>
+        <h1>Waiting on you</h1>
       </header>
-      <div className="scroll pb-4">
+      <div className="scroll">
         {mons.size === 0 ? <p className="lede">Nothing waits on you. What a mon needs from you, an answer, a decision or an approval, shows here.</p> : null}
         {[...mons].map(([agent, items]) => (
           <div key={agent} role="group" aria-label={items[0].name} className="waits">

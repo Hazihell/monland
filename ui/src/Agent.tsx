@@ -74,7 +74,7 @@ function Plugs({ agent }: { agent: string }): ReactNode {
   return (
     <>
       <h2 className="label">MCP servers</h2>
-      {plugs.length === 0 ? <p className="lede">None set up. Add them as <code className="font-mono text-[0.84em]">mcp</code> in a device's own config.json: they run on that device.</p> : plugs.map((p) => (
+      {plugs.length === 0 ? <p className="lede">None set up. Add them as <code>mcp</code> in a device's own config.json: they run on that device.</p> : plugs.map((p) => (
         <label key={p.name} className="set">
           <span>{p.name}</span>
           <input type="checkbox" role="switch" className="switch" checked={p.on} onChange={() => act({ $: "Plug", name: p.name })} />
@@ -195,20 +195,20 @@ function Fields({ a, all }: { a: Agent | null; all: All }): ReactNode {
   };
 
   return (
-    <section className="page">
-      <header className="head pl-3.5">
+    <section className="page narrow">
+      <header className="head">
         {a === null ? <Back to="/" label="Back to your mons" /> : <Back to={"/a/" + a.id} label="Back to the chat" />}
-        <h1 className="truncate pl-1.5">{a === null ? "New mon" : form.name}</h1>
+        <h1>{a === null ? "New mon" : form.name}</h1>
       </header>
-      <div className="scroll pb-6">
-        <form className="mx-auto flex max-w-xl flex-col" autoComplete="off" onSubmit={(ev) => { ev.preventDefault(); void send(form); }}>
+      <div className="scroll">
+        <form className="flex flex-col" autoComplete="off" onSubmit={(ev) => { ev.preventDefault(); void send(form); }}>
           <div className="grid place-items-center gap-4 pt-4 pb-2">
             <Face picture={form.picture} id={a?.id ?? seed} size={132} lit />
             <div className="flex flex-wrap justify-center gap-2">
               {a === null
-                ? <button type="button" className="pillbtn px-4 text-[0.9375rem]" onClick={() => set({ picture: look_text(look_of("", String(Math.random()))) })}><ShuffleIcon size={18} weight="bold" />Another look</button>
-                : <Link to="/a/$agent/look" params={{ agent: a.id }} className="pillbtn px-4 text-[0.9375rem]"><Avatar look={look_of(form.picture, a.id)} size={22} />Draw its look</Link>}
-              <button type="button" className="pillbtn px-4 text-[0.9375rem]" disabled={busy} onClick={() => file.current?.click()}><UploadSimpleIcon size={18} weight="bold" />{busy ? "Uploading…" : "Upload a picture"}</button>
+                ? <button type="button" className="pillbtn small" onClick={() => set({ picture: look_text(look_of("", String(Math.random()))) })}><ShuffleIcon size={18} weight="bold" />Another look</button>
+                : <Link to="/a/$agent/look" params={{ agent: a.id }} className="pillbtn small"><Avatar look={look_of(form.picture, a.id)} size={22} />Draw its look</Link>}
+              <button type="button" className="pillbtn small" disabled={busy} onClick={() => file.current?.click()}><UploadSimpleIcon size={18} weight="bold" />{busy ? "Uploading…" : "Upload a picture"}</button>
               <input ref={file} type="file" accept="image/png,image/jpeg,image/webp,image/gif" hidden onChange={(ev) => { upload(ev.target.files?.[0]); ev.target.value = ""; }} />
             </div>
           </div>
@@ -242,17 +242,17 @@ function Fields({ a, all }: { a: Agent | null; all: All }): ReactNode {
           {a === null ? null : <Plugs agent={a.id} />}
           {a === null ? null : <Versions url={"/api/agents/" + a.id + "/prompts"} title="Prompt history" saved={saved} reverted={(prompt) => { kept.current = { ...kept.current, prompt }; setTemplate(prompt === a.template.replaceAll("{Name}", form.name.trim()) ? a.template : null); setForm((f) => ({ ...f, prompt })); }} />}
           {why === "" ? null : <p className="px-5.5 pt-3 text-[0.9375rem] text-bad" role="alert">{why}</p>}
-          {a === null ? <div className="px-3.5 pt-5"><button type="submit" className="pillbtn go w-full">Create</button></div> : (
+          {a === null ? <div className="px-5.5 pt-5"><button type="submit" className="pillbtn go w-full">Create</button></div> : (
             <>
               <h2 className="label">History</h2>
               <div className="item">
-                <p>Import history<small>Past Claude and ChatGPT chats, into its memory.</small></p>
-                <button type="button" className="pillbtn min-h-11 px-4 text-[0.875rem]" onClick={() => setImporting(true)}>Import</button>
+                <p><span className="font-semibold">Import history</span><small>Past Claude and ChatGPT chats, into its memory.</small></p>
+                <button type="button" className="pillbtn small" onClick={() => setImporting(true)}>Import</button>
               </div>
               <h2 className="label">Archive</h2>
               <div className="item">
-                <p>Archive {a.name}<small>Settings can restore it.</small></p>
-                <button type="button" className="pillbtn min-h-11 px-4 text-[0.875rem] text-bad" onClick={archive}>Archive</button>
+                <p><span className="font-semibold">Archive {a.name}</span><small>Settings can restore it.</small></p>
+                <button type="button" className="pillbtn small text-bad" onClick={archive}>Archive</button>
               </div>
             </>
           )}
@@ -298,10 +298,10 @@ export function Archived(): ReactNode {
       <h2 className="label">Archived mons</h2>
       {gone.map((m) => (
         <div key={m.id} className="item">
-          <Face picture={m.picture} id={m.id} size={36} />
-          <p>{m.name}<small>{m.about}</small></p>
-          <button type="button" className="pillbtn min-h-11 px-4 text-[0.875rem]" onClick={() => restore(m)}>Restore</button>
-          <button type="button" className="pillbtn min-h-11 px-4 text-[0.875rem] text-bad" onClick={() => void drop(m)}>Delete</button>
+          <Face picture={m.picture} id={m.id} size={32} />
+          <p><span className="font-semibold">{m.name}</span><small>{m.about}</small></p>
+          <button type="button" className="pillbtn small" onClick={() => restore(m)}>Restore</button>
+          <button type="button" className="pillbtn small text-bad" onClick={() => void drop(m)}>Delete</button>
         </div>
       ))}
     </>

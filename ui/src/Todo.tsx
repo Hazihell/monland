@@ -108,16 +108,41 @@ function Sheet({ draft, set, items, send, close, leaving, gone }: { draft: Draft
   return (
     <dialog ref={box} className={"sheet todo-sheet" + (leaving ? " leaving" : "")} aria-label="Edit the item" onCancel={(ev) => { ev.preventDefault(); close(); }} onClick={(ev) => ev.target === ev.currentTarget && close()}>
       <form onSubmit={(ev) => { ev.preventDefault(); void save(); }}>
-        <textarea className="field" value={draft.text} rows={1} maxLength={500} aria-label="The item" enterKeyHint="done" onChange={(ev) => set({ ...draft, text: ev.target.value })} onKeyDown={(ev) => { if (ev.key === "Enter" && !ev.nativeEvent.isComposing) { ev.preventDefault(); ev.currentTarget.form?.requestSubmit(); } }} />
-        <input className="field" value={draft.topic} maxLength={40} placeholder="Topic" aria-label="Its topic" onChange={(ev) => set({ ...draft, topic: ev.target.value })} />
+        <label>
+          <span>Item</span>
+          <textarea className="field" value={draft.text} rows={1} maxLength={500} aria-label="The item" enterKeyHint="done" onChange={(ev) => set({ ...draft, text: ev.target.value })} onKeyDown={(ev) => { if (ev.key === "Enter" && !ev.nativeEvent.isComposing) { ev.preventDefault(); ev.currentTarget.form?.requestSubmit(); } }} />
+        </label>
+        <label>
+          <span>Topic</span>
+          <input className="field" value={draft.topic} maxLength={40} placeholder="None" aria-label="Its topic" onChange={(ev) => set({ ...draft, topic: ev.target.value })} />
+        </label>
         <footer>
-          <button type="button" className="round small" aria-label="Remove" title="Remove" onClick={() => void remove()}><TrashIcon size={18} /></button>
+          <button type="button" className="round" aria-label="Remove" title="Remove" onClick={() => void remove()}><TrashIcon size={18} /></button>
           <button type="button" className="pillbtn" onClick={close}>Cancel</button>
           <button type="submit" className="pillbtn go" disabled={draft.text.trim() === ""}>Save</button>
         </footer>
       </form>
     </dialog>
   );
+}
+
+function url_of(href: string): URL | null {
+  try {
+    return new URL(href);
+  } catch {
+    return null;
+  }
+}
+
+function short_links(x: Md.Span[]): Md.Span[] {
+  return x.map((s) => {
+    const url = s.$ === "Link" && Md.spans_text(s.x) === s.k ? url_of(s.k) : null;
+    if (s.$ !== "Link" || url === null || !url.protocol.startsWith("http")) {
+      return s;
+    }
+    const steps = url.pathname.split("/").filter((p) => p !== "");
+    return { ...s, x: [{ $: "Text", x: [url.host, ...(steps.length > 2 ? ["…", ...steps.slice(-2)] : steps)].join("/") }], t: s.k };
+  });
 }
 
 function Row({ item, send, edit, topic, agent }: { item: Item; send: Send; edit: () => void; topic: boolean; agent?: string }): ReactNode {
@@ -128,7 +153,7 @@ function Row({ item, send, edit, topic, agent }: { item: Item; send: Send; edit:
         <i>{done ? <CheckIcon size={14} weight="bold" /> : item.state === "waiting" ? <HourglassMediumIcon size={12} weight="bold" /> : null}</i>
       </button>
       <div className="todo-text" onClick={(ev) => ev.target instanceof Element && ev.target.closest("a, [role=button]") === null && edit()}>
-        <span><Spans x={Md.md_spans(item.text)} /></span>
+        <span><Spans x={short_links(Md.md_spans(item.text))} /></span>
         {topic && item.topic !== null ? <small>{item.topic}</small> : null}
         <button type="button" aria-label={"Edit: " + item.text} />
       </div>
@@ -147,7 +172,7 @@ function Add({ send }: { send: Send }): ReactNode {
   return (
     <form className="todo-add" onSubmit={(ev) => { ev.preventDefault(); void add(); }}>
       <input className="field" value={text} maxLength={500} placeholder="Add an item" aria-label="Add an item" enterKeyHint="done" onChange={(ev) => setText(ev.target.value)} />
-      <button type="submit" className="round small go" aria-label="Add" disabled={text.trim() === ""}><PlusIcon size={18} weight="bold" /></button>
+      <button type="submit" className="round go" aria-label="Add" disabled={text.trim() === ""}><PlusIcon size={18} weight="bold" /></button>
     </form>
   );
 }
@@ -179,7 +204,7 @@ export function TodoList({ items, send, agent }: { items: Item[]; send: Send; ag
       onBlur={(ev) => how.current === "keys" && !ev.currentTarget.contains(ev.relatedTarget) && !ev.currentTarget.matches(":hover") && refold()}
     >
       <Add send={send} />
-      {list.length === 0 ? <p className="lede py-1 text-[0.875rem]">{fold.length === 0 ? "Nothing on it. The steps of the work go here, and what you leave for later." : "All done."}</p> : null}
+      {list.length === 0 ? <p className="empty">{fold.length === 0 ? "Nothing on it yet." : "All done."}</p> : null}
       {runs(list).map((run) => (
         <div key={run[0].id} role="group" aria-label={run[0].topic ?? "No topic"}>
           {run[0].topic === null ? null : <h3>{run[0].topic}</h3>}

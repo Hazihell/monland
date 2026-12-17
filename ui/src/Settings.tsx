@@ -103,32 +103,30 @@ export function Settings(): ReactNode {
     signed_out();
   };
   return (
-    <section className="page">
-      <header className="head pl-3.5"><Back to="/" label="Back to your mons" /><h1 className="pl-1.5">Settings</h1></header>
-      <div className="scroll pb-6">
-        <div className="mx-auto max-w-xl">
-          <h2 className="label pt-2">Accent</h2>
-          <div className="swatches px-4">
-            {ACCENTS.map((hex) => (
-              <button key={hex} type="button" aria-label={"Accent #" + hex} aria-pressed={hex === accent} onClick={() => prefs_set({ accent: hex })}><i style={{ "--s": "#" + hex } as Swatch} /></button>
-            ))}
-            <label aria-label="Another color" aria-pressed={!ACCENTS.includes(accent)}>
-              <i style={{ "--s": ACCENTS.includes(accent) ? "conic-gradient(#f55,#fc3,#5d5,#3cf,#75f,#f5a,#f55)" : "#" + accent } as Swatch} />
-              <input type="color" className="sr-only" value={"#" + accent} onChange={(ev) => prefs_set({ accent: ev.target.value.slice(1).toLowerCase() })} />
-            </label>
-          </div>
-          <h2 className="label">Appearance</h2>
-          <div className="seg gl mx-3.5 max-w-sm">
-            {THEMES.map(([value, text]) => <button key={value} type="button" aria-pressed={value === theme} onClick={() => prefs_set({ theme: value })}>{text}</button>)}
-          </div>
-          <h2 className="label">This device</h2>
-          <Bell />
-          <div className="px-3.5 pt-4"><button type="button" className="pillbtn" onClick={() => void out()}>Sign out</button></div>
-          <Rules />
-          <Archived />
-          <Tokens />
-          <Owned />
+    <section className="page narrow">
+      <header className="head"><Back to="/" label="Back to your mons" className="back" /><h1>Settings</h1></header>
+      <div className="scroll">
+        <h2 className="label pt-2">Accent</h2>
+        <div className="swatches">
+          {ACCENTS.map((hex) => (
+            <button key={hex} type="button" aria-label={"Accent #" + hex} aria-pressed={hex === accent} onClick={() => prefs_set({ accent: hex })}><i style={{ "--s": "#" + hex } as Swatch} /></button>
+          ))}
+          <label aria-label="Another color" aria-pressed={!ACCENTS.includes(accent)}>
+            <i style={{ "--s": ACCENTS.includes(accent) ? "conic-gradient(#f55,#fc3,#5d5,#3cf,#75f,#f5a,#f55)" : "#" + accent } as Swatch} />
+            <input type="color" className="sr-only" value={"#" + accent} onChange={(ev) => prefs_set({ accent: ev.target.value.slice(1).toLowerCase() })} />
+          </label>
         </div>
+        <h2 className="label">Appearance</h2>
+        <div className="seg gl mx-5.5">
+          {THEMES.map(([value, text]) => <button key={value} type="button" aria-pressed={value === theme} onClick={() => prefs_set({ theme: value })}>{text}</button>)}
+        </div>
+        <h2 className="label">This device</h2>
+        <Bell />
+        <div className="px-5.5 pt-4"><button type="button" className="pillbtn small" onClick={() => void out()}>Sign out</button></div>
+        <Rules />
+        <Archived />
+        <Tokens />
+        <Owned />
       </div>
     </section>
   );

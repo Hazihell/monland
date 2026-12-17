@@ -193,7 +193,7 @@ function Err({ at }: { at: string }): ReactNode {
 
 // back to the default, for a setting that isn't on it
 function Reset({ keys, text = "Reset" }: { keys: string[]; text?: string }): ReactNode {
-  return <button type="button" className="justify-self-start text-[0.875rem] font-semibold text-act-ink underline" onClick={() => { useSet.setState((s) => ({ unset: [...new Set([...s.unset, ...keys])], set: Object.fromEntries(Object.entries(s.set).filter(([k]) => !keys.includes(k))), lists: Object.fromEntries(Object.entries(s.lists).filter(([k]) => !keys.includes(k))) })); soon(); }}>{text}</button>;
+  return <button type="button" className="pillbtn small justify-self-start" onClick={() => { useSet.setState((s) => ({ unset: [...new Set([...s.unset, ...keys])], set: Object.fromEntries(Object.entries(s.set).filter(([k]) => !keys.includes(k))), lists: Object.fromEntries(Object.entries(s.lists).filter(([k]) => !keys.includes(k))) })); soon(); }}>{text}</button>;
 }
 
 // one column per family of models, its vendors in the head and its models
@@ -225,7 +225,7 @@ function Models(): ReactNode {
   return (
     <div className="set">
       <div className="models" style={{ gridTemplateColumns: `repeat(${fams.length}, 1fr)` }}>
-        {fams.map((f) => <div key={f.vendors.join()} className="head">{f.vendors.map((v) => box("vendors", vendors, v, false))}</div>)}
+        {fams.map((f) => <div key={f.vendors.join()} className="vendors">{f.vendors.map((v) => box("vendors", vendors, v, false))}</div>)}
         {Array.from({ length: rows }, (_, k) => fams.map((f, j) => (f.labels[k] === undefined ? <span key={j + "/" + k} /> : box("models", models, f.labels[k], !Pick.models(VENDORS, [f.labels[k]]).some(([v]) => vendors.includes(v))))))}
         {odd.map((x) => box("models", models, x, false))}
       </div>
@@ -318,7 +318,7 @@ function Profiles(): ReactNode {
           <div key={i} className="prof">
             <div className="flex gap-2">
               <input className="field" value={name} aria-label="Name" placeholder="The profile's name" maxLength={60} spellCheck={false} autoCapitalize="off" onChange={(ev) => renamed(i, ev.target.value)} onBlur={soon} />
-              <button type="button" className="pillbtn px-4 text-[0.875rem] text-bad" onClick={() => put(profs.filter((_, k) => k !== i))}>Delete</button>
+              <button type="button" className="pillbtn small text-bad" onClick={() => put(profs.filter((_, k) => k !== i))}>Delete</button>
             </div>
             <ol>
               {models.map((m, j) => {
@@ -342,7 +342,7 @@ function Profiles(): ReactNode {
           </div>
         );
       })}
-      <button type="button" className="pillbtn justify-self-start px-4 text-[0.875rem]" onClick={() => put([...profs, ["", []]], false)}>Add profile</button>
+      <button type="button" className="pillbtn small justify-self-start" onClick={() => put([...profs, ["", []]], false)}>Add profile</button>
       <Err at="profiles" />
     </div>
   );
@@ -355,7 +355,8 @@ function Secret({ k }: { k: Key }): ReactNode {
     <label className="set">
       <span>{name}<small>{about}</small></span>
       <input className="field" type="password" autoComplete="new-password" placeholder="Paste a new key to set it" spellCheck={false} autoCapitalize="off" value={s.keys[k.name] ?? ""} onChange={(ev) => change({ keys: { ...s.keys, [k.name]: ev.target.value } }, "key." + k.name)} onBlur={soon} />
-      <small>{k.from === "file" ? <>Set{k.tail === "" ? "" : <>, ending in <code>{k.tail}</code></>} </> : "Not set"}{k.from === "file" && !s.unset.includes("key." + k.name) ? <Reset keys={["key." + k.name]} text="Remove" /> : null}</small>
+      <small>{k.from === "file" ? <>Set{k.tail === "" ? "" : <>, ending in <code>{k.tail}</code></>}.</> : "Not set"}</small>
+      {k.from === "file" && !s.unset.includes("key." + k.name) ? <Reset keys={["key." + k.name]} text="Remove" /> : null}
       <Err at={"key." + k.name} />
     </label>
   );
@@ -386,7 +387,7 @@ export function Owned(): ReactNode {
       ) : null))}
       {page.profiles === null ? null : <><h2 className="label">Profiles</h2><Profiles /></>}
       {keys.length === 0 ? null : <><h2 className="label">Keys</h2>{keys.map((k) => <Secret key={k.name} k={k} />)}</>}
-      <p className="lede pt-6 text-[0.875rem]">Montroop version {page.release}</p>
+      <p className="lede pt-6">Montroop version {page.release}</p>
     </form>
   );
 }

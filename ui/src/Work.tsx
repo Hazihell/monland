@@ -1,4 +1,4 @@
-import { AlarmIcon, ArrowUpIcon, CaretRightIcon, ListChecksIcon, XCircleIcon } from "@phosphor-icons/react";
+import { AlarmIcon, ArchiveIcon, ArrowUpIcon, CaretRightIcon, ListChecksIcon, PlayIcon, XCircleIcon } from "@phosphor-icons/react";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import * as Call from "../../Call.ts";
@@ -14,7 +14,7 @@ import { Blocks } from "./Markdown.tsx";
 import { CallBody, ToolIcon } from "./Rows.tsx";
 import { todo_left, TodoList, useTodo } from "./Todo.tsx";
 import { viewer_open } from "./Viewer.tsx";
-import { useNow, useWorks, work_act, work_live, work_span, work_stop, work_stoppable, work_workers, STATES, WorkFace, WorkHow, WorkState } from "./Works.tsx";
+import { useNow, useWorks, work_act, work_live, work_stoppable, work_workers, STATES, WorkFace, WorkLine, WorkState, WorkStop } from "./Works.tsx";
 
 // one subagent's page: what it is and does now, how it runs, its log as
 // it comes (newest at the bottom, followed while at the bottom), its
@@ -85,7 +85,7 @@ function Media({ id, name }: { id: string; name: string }): ReactNode {
   if (View.PICTURE.test(name)) {
     return <img className="media" src={url} alt={name} loading="lazy" role="button" tabIndex={0} onClick={(ev) => viewer_open(ev.currentTarget)} onKeyDown={(ev) => ev.key === "Enter" && viewer_open(ev.currentTarget)} />;
   }
-  return <a className="pillbtn min-h-11 px-4 text-[0.875rem]" href={url} target="_blank" rel="noreferrer">{name}</a>;
+  return <a className="pillbtn small" href={url} target="_blank" rel="noreferrer">{name}</a>;
 }
 
 // a tool call with its result, folded as the chat folds one
@@ -139,7 +139,6 @@ function Setup({ ok, text }: { ok: boolean | null; text: string }): ReactNode {
 function Result({ text }: { text: string }): ReactNode {
   return (
     <div className="msg card gl report">
-      <p className="who"><b>Result</b></p>
       <div className="prose"><Blocks x={Md.md_parse(text)} /></div>
     </div>
   );
@@ -152,10 +151,10 @@ function Entry({ t, result, media, id }: { t: Told; result: { text: string; erro
     ev.k === "text" ? <div className="msg reply"><div className="prose"><Blocks x={Md.md_parse(ev.text)} /></div></div>
     : ev.k === "tool" ? <Step name={ev.name} input={ev.input} result={result} />
     : ev.k === "compacted" ? <p className="cap">Its context was compacted.</p>
-    : ev.k === "turn" ? (ev.ok ? null : <p className="cap text-bad">Its turn failed: {ev.text}</p>)
+    : ev.k === "turn" ? <p className="cap text-bad">Its turn failed: {ev.text}</p>
     : ev.k === "limit" ? <p className="cap">Hit a usage limit: it goes on by itself at {View.clock(ev.until)}.</p>
     : ev.k === "setup" ? <Setup ok={ev.ok} text={ev.text} />
-    : ev.k === "end" ? <p className={"cap end" + (ev.ok ? "" : " text-bad")}>{ev.ok ? "The run ended." : "The run failed: " + ev.text}</p>
+    : ev.k === "end" ? <div className="msg card gl failure"><p>{ev.text}</p></div>
     : null;
   return (
     <>
@@ -273,11 +272,13 @@ function Log({ d, log, id, live, earlier }: { d: View.SessionPage; log: Told[]; 
   ].filter((m) => all || m.at >= from).sort((a, b) => a.at - b.at);
   const waiting = d.says.filter((s) => s.heard === 0);
   const report = d.runs.at(-1)?.report ?? "";
+  const told = report !== "" && !live;
   const flow: Array<{ key: string; node: ReactNode }> = [];
   let k = 0;
-  // a turn a usage limit cut shows as the limit only
-  const shown = log.filter((x) => !QUIET.has(x.ev.k));
-  for (const t of shown.filter((x, i) => !(x.ev.k === "turn" && !x.ev.ok && shown[i + 1]?.ev.k === "limit"))) {
+  // a turn or run that went well shows nothing, and a turn a usage limit
+  // cut shows as the limit only
+  const shown = log.filter((x) => !QUIET.has(x.ev.k) && !((x.ev.k === "turn" || x.ev.k === "end") && x.ev.ok));
+  for (const t of shown.filter((x, i) => !(x.ev.k === "turn" && !x.ev.ok && shown[i + 1]?.ev.k === "limit") && !(told && x.ev.k === "text" && x.ev.text.trim() === report.trim()))) {
     for (; k < sent.length && sent[k].at <= t.at; k++) {
       flow.push({ key: sent[k].key, node: <Sent text={sent[k].text} why={sent[k].why} /> });
     }
@@ -286,9 +287,9 @@ function Log({ d, log, id, live, earlier }: { d: View.SessionPage; log: Told[]; 
   flow.push(...sent.slice(k).map((m) => ({ key: m.key, node: <Sent text={m.text} why={m.why} /> })));
   return (
     <>
-      {all ? null : <div className="row"><button type="button" className="pillbtn min-h-11 px-4 text-[0.875rem]" onClick={earlier}>Earlier</button></div>}
+      {all ? null : <div className="row"><button type="button" className="pillbtn small" onClick={earlier}>Earlier</button></div>}
       {flow.map((f) => <div key={f.key} className="row">{f.node}</div>)}
-      {report !== "" && !live ? <div className="row"><Result text={report} /></div> : null}
+      {told ? <div className="row"><Result text={report} /></div> : null}
       {rest.length === 0 ? null : <div className="row"><p className="cap">Its media</p><div className="mt-2 flex flex-wrap gap-2">{rest.map((m) => <Media key={m} id={id} name={m} />)}</div></div>}
       {waiting.map((m) => <div key={m.id} className="row"><Sent text={m.text} why={m.mode === "queue" ? "Queued for its next run" : "Goes in at its next step"} /></div>)}
       {working ? <div className="row"><p className="wait" role="status" aria-label="Working"><i /><i /><i /></p></div> : null}
@@ -349,8 +350,8 @@ export function WorkPage({ agent, id }: { agent: string; id: string }): ReactNod
   if (gone) {
     return (
       <section className="page">
-        <header className="head pl-3.5"><Back to={"/a/" + agent + "/running"} label="Back to what runs" /><h1 className="truncate pl-1.5">Submon</h1></header>
-        <p className="lede">This submon is gone: archived, or never was.</p>
+        <header className="head"><Back to={"/a/" + agent + "/running"} label="Back to what runs" /><h1>Submon</h1></header>
+        <p className="empty">This submon is gone: archived, or never was.</p>
       </section>
     );
   }
@@ -369,20 +370,19 @@ export function WorkPage({ agent, id }: { agent: string; id: string }): ReactNod
   };
   return (
     <section className="page work-page">
-      <header className="head pl-3.5">
+      <header className="head">
         <Back to={"/a/" + agent + "/running"} label="Back to what runs" />
-        {row === undefined ? null : <WorkFace w={row} size={44} />}
-        <div className="min-w-0 flex-1 pl-0.5">
-          <h1 className="truncate">{name}</h1>
-          <p className="work-sub">{row === undefined ? d === null ? "" : d.archived ? "Archived" : STATES[d.status] : <><WorkState w={row} now={now} /> · <span className="tabular-nums">{work_span(row, now)}</span></>}</p>
-          {row === undefined ? null : <WorkHow w={row} long />}
-        </div>
+        {row === undefined ? null : <WorkFace w={row} size={40} />}
+        <h1>{name}</h1>
       </header>
-      <div className="work-acts">
-        {stoppable && row !== undefined ? <button type="button" className="pillbtn" onClick={() => work_stop(works, row)}>Stop</button> : null}
-        {stopped ? <button type="button" className="pillbtn go" onClick={() => void work_act(id, "resume")}>Resume</button> : null}
-        {row !== undefined && !live && !work_workers(works, row).some(work_live) ? <button type="button" className="pillbtn" onClick={() => void archive()}>Archive</button> : null}
-        {d === null ? null : <bdi className="branch">{d.branch}</bdi>}
+      <div className="work-meta">
+        <div className="work-sub">
+          <p>{row === undefined ? d === null ? "" : d.archived ? "Archived" : STATES[d.status] : <WorkLine w={row} now={now} how />}</p>
+          {d === null || d.branch === "" ? null : <p><bdi className="branch">{d.branch}</bdi></p>}
+        </div>
+        {stoppable && row !== undefined ? <WorkStop works={works} w={row} /> : null}
+        {stopped ? <button type="button" className="round go" aria-label="Resume" title="Resume" onClick={() => void work_act(id, "resume")}><PlayIcon size={18} weight="fill" /></button> : null}
+        {row !== undefined && !live && !work_workers(works, row).some(work_live) ? <button type="button" className="round gl" aria-label="Archive" title="Archive" onClick={() => void archive()}><ArchiveIcon size={20} /></button> : null}
       </div>
       {row === undefined ? null : <Kin agent={agent} row={row} works={works} timers={d?.timers ?? []} now={now} />}
       {d === null || d.archived ? null : <Plan id={id} todo={d.todo} />}

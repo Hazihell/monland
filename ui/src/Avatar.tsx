@@ -218,8 +218,8 @@ const LOOP = "M32 32c-4.73-7.27-9.47-10.5-14.2-10.5a10.5 10.5 0 0 0 0 21c4.73 0 
 function Logo({ size }: { size: number }): ReactNode {
   return (
     <svg className="face" style={{ background: "none" }} width={size} height={size} viewBox="0 0 64 64" aria-hidden="true">
-      <circle cx="32" cy="32" r="28" fill="#6e56f8" />
-      <path d={LOOP} transform="translate(11.39 11.39) scale(0.644)" fill="none" stroke="#fff" strokeWidth="8" strokeLinecap="round" strokeLinejoin="round" />
+      <circle cx="32" cy="32" r="25" fill="#6e56f8" />
+      <path d={LOOP} transform="translate(13.6 13.6) scale(0.575)" fill="none" stroke="#fff" strokeWidth="8" strokeLinecap="round" strokeLinejoin="round" />
     </svg>
   );
 }

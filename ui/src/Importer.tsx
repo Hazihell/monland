@@ -1,3 +1,4 @@
+import { ArrowFatUpIcon, CommandIcon } from "@phosphor-icons/react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import * as Import from "../../Import.ts";
 import * as View from "../../View.ts";
@@ -42,6 +43,7 @@ export default function Importer({ agent, shut }: { agent: string; shut: () => v
 
   useEffect(() => {
     box.current?.showModal();
+    box.current?.focus();
     void fetch("/api/imported?agent=" + encodeURIComponent(agent)).then((res) => res.json()).then((d) => setDone(d as Import.Done), () => {});
   }, [agent]);
 
@@ -106,7 +108,7 @@ export default function Importer({ agent, shut }: { agent: string; shut: () => v
   };
 
   return (
-    <dialog ref={box} className="import gl" aria-label="Import your past AI chats" onClose={shut}>
+    <dialog ref={box} className="import gl" tabIndex={-1} aria-label="Import your past AI chats" onClose={shut}>
       {going ? (
         <section>
           <h2>{finished ? "Memory tree built" : "Building your memory tree"}</h2>
@@ -122,33 +124,30 @@ export default function Importer({ agent, shut }: { agent: string; shut: () => v
         <form onSubmit={(ev) => { ev.preventDefault(); send(); }}>
           <h2>Import your past AI chats</h2>
           {DESK
-            ? <p className="sub">Choose your <code>~/.claude</code> or <code>~/.codex</code> folder (hidden: <kbd>⌘</kbd><kbd>⇧</kbd><kbd>G</kbd> in the dialog), or add an export from the website.</p>
+            ? <p className="sub">Choose your <code>~/.claude</code> or <code>~/.codex</code> folder, or add an export from the website. The folders are hidden: in the dialog, <kbd><CommandIcon size={12} weight="bold" role="img" aria-label="Command" /></kbd><kbd><ArrowFatUpIcon size={12} weight="bold" role="img" aria-label="Shift" /></kbd><kbd>G</kbd> goes to one.</p>
             : <p className="sub">Import on your computer: open this site there.</p>}
           <input ref={dir} type="file" hidden {...{ webkitdirectory: "" }} onChange={(ev) => { void folder([...(ev.target.files ?? [])]); ev.target.value = ""; }} />
           <input ref={zip} type="file" accept=".zip,.json" multiple hidden onChange={(ev) => { void exports([...(ev.target.files ?? [])]); ev.target.value = ""; }} />
-          {DESK ? APPS.map((app) => {
+          {APPS.map((app) => {
             const shown = plan.sessions.filter((s) => s.app === app);
             const on = shown.filter((s) => !off.has(Import.import_id(s))).length;
-            return (
+            return shown.length === 0 ? null : (
               <fieldset key={app}>
                 <legend>{app}</legend>
-                {shown.length === 0 ? null : (
-                  <details>
-                    <summary>{(on < shown.length ? on + " of " : shown.length > 1 ? "All " : "") + shown.length + (shown.length === 1 ? " session" : " sessions") + " picked · choose"}</summary>
-                    <div className="sessions">
-                      {shown.map((s) => (
-                        <label key={Import.import_id(s)} title={s.where + ", " + Import.import_count(s.heads.length, "")}>
-                          <input type="checkbox" checked={!off.has(Import.import_id(s))} onChange={(ev) => toggle(Import.import_id(s), ev.target.checked)} />
-                          {Import.import_cells(s).map((c, k) => <span key={k}>{c}</span>)}
-                        </label>
-                      ))}
-                    </div>
-                  </details>
-                )}
-                <button type="button" className="pillbtn min-h-11 px-4 text-[0.875rem]" disabled={reading} title={"From the website: " + Import.EXPORTS[app] + ", which emails you a zip."} onClick={() => zip.current?.click()}>Add a website export</button>
+                <details>
+                  <summary>{(on < shown.length ? on + " of " : shown.length > 1 ? "All " : "") + shown.length + (shown.length === 1 ? " session" : " sessions") + " picked · choose"}</summary>
+                  <div className="sessions">
+                    {shown.map((s) => (
+                      <label key={Import.import_id(s)} title={s.where + ", " + Import.import_count(s.heads.length, "")}>
+                        <input type="checkbox" checked={!off.has(Import.import_id(s))} onChange={(ev) => toggle(Import.import_id(s), ev.target.checked)} />
+                        {Import.import_cells(s).map((c, k) => <span key={k}>{c}</span>)}
+                      </label>
+                    ))}
+                  </div>
+                </details>
               </fieldset>
             );
-          }) : null}
+          })}
           {plan.first === "" ? null : (
             <fieldset>
               {sessions.some((s) => s.heads.some((m) => m.kind === "tool" || m.kind === "echo")) ? <label className="opt"><input type="checkbox" checked={tools} onChange={(ev) => setTools(ev.target.checked)} /> Tool calls</label> : null}
@@ -161,8 +160,9 @@ export default function Importer({ agent, shut }: { agent: string; shut: () => v
           <p>{(sessions.length === 0 ? "" : plan.first === "" ? Import.OLD : Import.import_count(plan.msgs, "new ")) + moved}</p>
           <p className="sub">{status}</p>
           <div className="acts">
+            {DESK ? <span className="exports">{APPS.map((app) => <button key={app} type="button" className="link" disabled={reading} title={"From the website: " + Import.EXPORTS[app] + ", which emails you a zip."} onClick={() => zip.current?.click()}>{app} export</button>)}</span> : null}
             <button type="button" className="pillbtn" onClick={() => box.current?.close()}>Close</button>
-            {DESK ? <button type="button" className="pillbtn" disabled={reading} onClick={() => dir.current?.click()}>{plan.msgs > 0 ? "Add a folder" : "Choose folder"}</button> : null}
+            {DESK ? <button type="button" className={"pillbtn" + (plan.msgs > 0 ? "" : " go")} disabled={reading} onClick={() => dir.current?.click()}>{plan.msgs > 0 ? "Add a folder" : "Choose folder"}</button> : null}
             {plan.msgs === 0 ? null : <button type="submit" className="pillbtn go" disabled={reading}>Import</button>}
           </div>
         </form>

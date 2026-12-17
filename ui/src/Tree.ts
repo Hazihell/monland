@@ -1,3 +1,5 @@
+import * as Md from "../../Md.ts";
+
 function must<T>(x: T | null | undefined, what: string): T {
   if (x === null || x === undefined) {
     throw new Error("no " + what);
@@ -61,6 +63,7 @@ export function tree_show(which: Which, agent: string): void {
     if (me === S.asked && S.want !== null) {
       S.want = null;
       $(".legend").textContent = "Could not read the memory. Try again in a moment.";
+      $(".legend").classList.remove("key");
     }
   });
 }
@@ -93,9 +96,14 @@ function focus(which: Which): void {
 
 function levels(which: Which): void {
   $(".prev").hidden = $(".next").hidden = which !== "TREE";
-  $(".legend").textContent = "";
+  $(".legend").textContent = which === "TREE" ? "In its context now" : "";
+  $(".legend").classList.toggle("key", which === "TREE");
   $(".view").classList.toggle("on", which === "VIEW");
   $(".bracket").classList.toggle("on", which === "TREE");
+}
+
+function words(line: string): string {
+  return /^\s*\|.*\|\s*$/.test(line) ? line.split("|").map((cell) => Md.md_flat(cell.trim())).filter((cell) => cell !== "" && !/^:?-+:?$/.test(cell)).join(" · ") : Md.md_flat(line.replace(/(^|\s)#{1,6}\s+/g, "$1"));
 }
 
 function start(meta: Meta): { show: (which: Which) => void; stop: () => void } {
@@ -134,8 +142,9 @@ pane.append(...names.map(() => {
 }));
 tree.replaceChildren(head, pane, rail);
 let which: Which = "TREE";
-const heads = [...head.children] as HTMLElement[], cols = [...pane.children] as HTMLElement[], em = parseFloat(getComputedStyle(tree).fontSize), G = .75 * em, Y = .2 * em, HC = 9 * em;
-const HL = 1.5 * 11.5, HM = .7 * 11.5, PB = .7 * em, calm = matchMedia("(prefers-reduced-motion: reduce)");
+const heads = [...head.children] as HTMLElement[], cols = [...pane.children] as HTMLElement[], em = parseFloat(getComputedStyle(tree).fontSize), G = .75 * em, Y = .2 * em;
+const HL = 1.5 * 13, HM = .7 * 13, PB = .7 * em, calm = matchMedia("(prefers-reduced-motion: reduce)");
+const HC = 2 + HM + HL + .2 * 13 + 3 * 1.55 * em + PB + 1;
 tree.style.setProperty("--card", HC + "px");
 const T = B.length - 1, vt = Math.max(-1, ...V.map((p) => p[0])), seen = new Set(V.map((p) => p.join(".")));
 const has = (l: number, i: number) => (l < 0 ? i < N : B[l][i] === "1"), at = (l: number, i: number) => i * 2 ** Math.max(0, l), len = (l: number) => 2 ** Math.max(0, l);
@@ -201,7 +210,7 @@ const make = (l: number, i: number) => {
   s.className = seen.has(l + "." + i) ? "s wait in" : "s wait";
   s.tabIndex = 0;
   s.append(document.createElement("h4"), document.createElement("pre"));
-  s.firstChild.textContent = l < 0 ? "ROOT #" + i : "LVL" + l + " #" + at(l, i) + (l > 0 ? "-" + (at(l, i) + len(l) - 1) : "");
+  s.firstChild.textContent = "#" + (l < 0 ? i : at(l, i) + (l > 0 ? "-" + (at(l, i) + len(l) - 1) : ""));
   if (!has(l, i)) {
     s.classList.add("none");
     x = { h: s.firstChild.textContent, t: "Not summarized yet." };
@@ -216,8 +225,9 @@ const fill = (s: Card, x: Got) => {
   if (x.k !== undefined && /^\w+$/.test(x.k)) {
     s.classList.add(x.k);
   }
-  s.firstChild.textContent = x.h;
-  s.lastChild.textContent = x.t;
+  const head = x.h.replace(/^(?:ROOT|LVL\d+) /, "").replace(/(\d{4}-\d\d-\d\d \S+) – \1(?= ·|$)/, "$1").replace(/(\d{4}-\d\d-\d\d) (\S+) – \1 /, "$1 $2 – ").split(/(?<=[·–]) /);
+  s.firstChild.replaceChildren(...head.flatMap((part, k) => [k === 0 ? "" : " ", Object.assign(document.createElement("span"), { textContent: part })]));
+  s.lastChild.textContent = x.k === "tool" || x.k === "echo" ? x.t : x.t.split("\n").map(words).filter((line) => line.trim() !== "").join("\n");
   s.fresh = true;
 };
 // (a tree at rest a part of a pixel short of its level is on that level)
@@ -292,10 +302,12 @@ const draw = (y = pane.scrollTop, old?: Old, y0 = 0) => {
   next.disabled = tree.scrollLeft + tree.clientWidth >= tree.scrollWidth - 1;
   load();
   const fresh = [...shown.values()].filter((s) => s.fresh && !s.one);
-  fresh.map((s) => s.lastChild.scrollHeight > s.lastChild.clientHeight + 1).forEach((cut, j) => {
+  fresh.forEach((s) => s.classList.remove("more"));
+  fresh.map((s) => [s.lastChild.scrollHeight > s.lastChild.clientHeight + 1, Math.floor(s.lastChild.clientHeight / parseFloat(getComputedStyle(s.lastChild).lineHeight))] as const).forEach(([cut, lines], j) => {
     const s = fresh[j];
     s.fresh = false;
     s.classList.toggle("more", cut);
+    s === big || s.style.setProperty("--lines", String(Math.max(1, lines)));
     cut ? s.setAttribute("aria-expanded", String(s === big)) : s.removeAttribute("aria-expanded");
   });
 };

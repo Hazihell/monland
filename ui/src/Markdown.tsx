@@ -1,13 +1,19 @@
 import { CheckIcon, CopyIcon, ListChecksIcon, PaperclipIcon } from "@phosphor-icons/react";
 import { Link } from "@tanstack/react-router";
-import { useEffect, useState, type CSSProperties, type ReactNode } from "react";
+import { Fragment, useEffect, useState, type CSSProperties, type ReactNode } from "react";
 import * as Md from "../../Md.ts";
 import * as View from "../../View.ts";
 import { viewer_open } from "./Viewer.tsx";
 
 const COPIED = 1500;
+const SHORT = 14;
 
 const TODO = /^\/a\/([a-z0-9]{1,16})\/todo#(\d+)$/;
+
+function SlashBreaks({ x }: { x: Md.Span[] }): ReactNode {
+  const only = x.length === 1 ? x[0] : undefined;
+  return only?.$ !== "Text" ? <Spans x={x} /> : only.x.split(/(?<=[^/]\/)(?=[^/])/).map((part, k) => <Fragment key={k}>{k === 0 ? null : <wbr />}{part}</Fragment>);
+}
 
 export function Copy({ text }: { text: string }): ReactNode {
   const [done, setDone] = useState(false);
@@ -100,7 +106,7 @@ export function Spans({ x }: { x: Md.Span[] }): ReactNode {
           ? <Link key={k} to="/a/$agent/todo" params={{ agent: todo[1] }} hash={todo[2]} className="ref"><ListChecksIcon size={16} /><span><Spans x={s.x} /></span></Link>
           : View.store_file(s.k)
           ? <Chip key={k} url={s.k} name={Md.spans_text(s.x)} />
-          : <a key={k} href={s.k} title={s.t === "" ? undefined : s.t} target="_blank" rel="noopener"><Spans x={s.x} /></a>;
+          : <a key={k} href={s.k} title={s.t === "" ? undefined : s.t} target="_blank" rel="noopener"><SlashBreaks x={s.x} /></a>;
       }
       case "Pict": {
         return <Pict key={k} s={s} />;
@@ -149,7 +155,7 @@ export function Blocks({ x, tight = false }: { x: Md.Block[]; tight?: boolean })
       }
       case "Code": {
         return (
-          <pre key={k}>
+          <pre key={k} className={b.k === "" ? "bare" : undefined}>
             <span className="lang">{b.k}<Copy text={b.x} /></span>
             <code>{b.x}</code>
           </pre>
@@ -176,14 +182,15 @@ export function Blocks({ x, tight = false }: { x: Md.Block[]; tight?: boolean })
       }
       case "Tabl": {
         return (
-          <div key={k} className="table">
+          <div key={k} className="tablebox">
             <table>
               <tbody>
                 {b.x.map((row, i) => (
                   <tr key={i}>
                     {row.map((cell, c) => {
                       const Tag = i === 0 ? "th" : "td";
-                      return <Tag key={c} style={{ textAlign: b.a[c] === "" ? undefined : (b.a[c] as "left" | "center" | "right") }}><Spans x={cell} /></Tag>;
+                      const text = Md.spans_text(cell);
+                      return <Tag key={c} className={text.length > SHORT && /\s/.test(text) ? undefined : "short"} style={{ textAlign: b.a[c] === "" ? undefined : (b.a[c] as "left" | "center" | "right") }}><Spans x={cell} /></Tag>;
                     })}
                   </tr>
                 ))}

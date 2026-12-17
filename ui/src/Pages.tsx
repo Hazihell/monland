@@ -1,6 +1,6 @@
-import { GearSixIcon, HourglassMediumIcon, PlusIcon, PushPinIcon } from "@phosphor-icons/react";
-import { Link } from "@tanstack/react-router";
-import { useCallback, useEffect, useState, type ReactNode } from "react";
+import { GearSixIcon, HourglassMediumIcon, PlusIcon, PushPinIcon, PushPinSlashIcon } from "@phosphor-icons/react";
+import { Link, useLocation } from "@tanstack/react-router";
+import { Fragment, useCallback, useEffect, useState, type ReactNode } from "react";
 import type { Pin } from "../../Pins.ts";
 import type * as View from "../../View.ts";
 import { Face } from "./Avatar.tsx";
@@ -9,6 +9,11 @@ import { MOODS, mood_of, show, useMontroop, work_mood, works_said } from "./Mont
 import { Minis, type Mini } from "./Minis.tsx";
 import { work_seed } from "./Works.tsx";
 import { Context, RunList, Todos } from "./Panel.tsx";
+
+export function Dots({ parts }: { parts: ReactNode[] }): ReactNode {
+  const shown = parts.filter((p) => p !== null && p !== "");
+  return shown.map((p, k) => <Fragment key={k}>{k === 0 ? null : " "}<span className="whitespace-nowrap">{p}{k === shown.length - 1 ? null : " ·"}</span></Fragment>);
+}
 
 // what is shown stays drawn, leaving, after it closes, until it says it
 // is gone
@@ -75,11 +80,13 @@ function Mate({ m, size }: { m: View.Mate; size: number }): ReactNode {
   );
 }
 
-function Waits(): ReactNode {
+function Waits({ side }: { side: boolean }): ReactNode {
   const n = useMontroop((s) => s.team.reduce((sum, m) => sum + (m.archived === 0 ? m.waits.length : 0), 0));
   const pop = usePop(n);
+  const path = useLocation().pathname;
+  const any = useMontroop((s) => s.team.some((m) => m.archived === 0));
   return (
-    <Link to="/waiting" className={"waitrow" + (n === 0 ? " none" : "")}>
+    <Link to="/waiting" className={"waitrow" + (n === 0 ? " none" : "")} aria-current={side && path === "/" && any ? "page" : undefined}>
       <HourglassMediumIcon size={22} />
       <span>Waiting on you</span>
       <b key={n} className={"badge" + pop}>{n}</b>
@@ -98,8 +105,8 @@ export function Agents({ side = false }: { side?: boolean }): ReactNode {
         <Link to="/new" className="round gl" aria-label="New mon"><PlusIcon size={22} weight="bold" /></Link>
         <Link to="/settings" className="round gl" aria-label="Montroop's settings"><GearSixIcon size={22} /></Link>
       </header>
-      <Waits />
-      <div className="scroll px-1.5 pb-4">
+      <Waits side={side} />
+      <div className="scroll">
         {team.map((m) => <Mate key={m.id} m={m} size={side ? 56 : 68} />)}
       </div>
     </section>
@@ -121,12 +128,12 @@ export function Running({ agent }: { agent: string }): ReactNode {
   useHold(agent);
   return (
     <section className="page">
-      <header className="head pl-3.5">
+      <header className="head">
         <Back to={"/a/" + agent} label="Back to the chat" />
-        <h1 className="truncate pl-1.5">Running</h1>
+        <h1>Running</h1>
       </header>
-      {name === "" ? null : <p className="lede -mt-1 pb-1">{name}'s submons, background jobs and timers.</p>}
-      <div className="scroll pb-4"><RunList agent={agent} /></div>
+      {name === "" ? null : <p className="lede">{name}'s submons, background jobs and timers.</p>}
+      <div className="scroll"><RunList agent={agent} /></div>
     </section>
   );
 }
@@ -136,12 +143,12 @@ export function Todo({ agent }: { agent: string }): ReactNode {
   useHold(agent);
   return (
     <section className="page">
-      <header className="head pl-3.5">
+      <header className="head">
         <Back to={"/a/" + agent} label="Back to the chat" />
-        <h1 className="truncate pl-1.5">Todo</h1>
+        <h1>Todo</h1>
       </header>
-      {name === "" ? null : <p className="lede -mt-1 pb-1">{name} keeps its plan here, and what you leave for later. The ring ticks an item; its text opens it to edit.</p>}
-      <div className="scroll pb-4"><Todos agent={agent} /></div>
+      {name === "" ? null : <p className="lede">{name} keeps its plan here, and what you leave for later.</p>}
+      <div className="scroll"><Todos agent={agent} /></div>
     </section>
   );
 }
@@ -149,14 +156,14 @@ export function Todo({ agent }: { agent: string }): ReactNode {
 // a pin's line under its text: who it holds for, how long, when last used
 function pin_note(pin: Pin, names: Map<string, string>): ReactNode {
   const scope = pin.mons === null ? "Shared" : pin.mons.map((id) => names.get(id) ?? id).join(", ");
-  return <small>{scope} · <span className="whitespace-nowrap">{pin.until === null ? "lasting" : "until " + pin.until}</span> · <span className="whitespace-nowrap">used {pin.used}</span></small>;
+  return <small><Dots parts={[scope, pin.until === null ? "lasting" : "until " + pin.until, "used " + pin.used]} /></small>;
 }
 
 // the memory's three views; each takes the last one's place in the history,
 // so back leaves the memory at once
 export function Tabs({ agent }: { agent: string }): ReactNode {
   return (
-    <nav className="seg gl mx-3.5 mb-2 max-w-sm" aria-label="Memory">
+    <nav className="seg gl mb-2 max-w-sm" aria-label="Memory">
       <Link to="/a/$agent/memory" params={{ agent }} replace>Pins</Link>
       <Link to="/a/$agent/tree" params={{ agent }} hash="view" replace activeOptions={{ includeHash: true }}>View</Link>
       <Link to="/a/$agent/tree" params={{ agent }} replace activeOptions={{ includeHash: true }}>Tree</Link>
@@ -173,6 +180,7 @@ export function Memory({ agent }: { agent: string }): ReactNode {
   const [pins, setPins] = useState<Pin[] | null | undefined>(undefined);
   const [filter, setFilter] = useState<string | null>(null);
   const names = new Map(team.map((m) => [m.id, m.name]));
+  const context = useMontroop((s) => s.agent === agent && s.talk !== null);
   const all = pins ?? [];
   const scopes: [string | null, string][] = [
     [null, "All"],
@@ -189,28 +197,28 @@ export function Memory({ agent }: { agent: string }): ReactNode {
   useEffect(() => load(null), []);
   return (
     <section className="page">
-      <header className="head pl-3.5">
+      <header className="head">
         <Back to={"/a/" + agent} label="Back to the chat" />
-        <h1 className="truncate pl-1.5">{name === "" ? "Memory" : name + "'s memory"}</h1>
+        <h1>{name === "" ? "Memory" : name + "'s memory"}</h1>
       </header>
       <Tabs agent={agent} />
-      <div className="scroll pb-4">
+      <div className="scroll">
         <Context agent={agent} label />
-        <h2 className="label">Pins</h2>
-        <p className="lede pb-2 text-[0.875rem]">What your mons learned about you and keep outside the memory's compression, shared with every mon or held for a few.</p>
+        {context ? <h2 className="label">Pins</h2> : null}
+        <p className="lede pb-3">What your mons learned about you and keep outside the memory's compression, shared with every mon or held for a few.</p>
         {scopes.length < 3 ? null : (
-          <div className="flex gap-1.5 overflow-x-auto px-3.5 pb-2 [scrollbar-width:none]" role="group" aria-label="Show the pins of">
-            {scopes.map(([key, text]) => <button key={key ?? "all"} type="button" className={"pillbtn min-h-11 shrink-0 px-4 text-[0.875rem]" + (key === on ? " go" : "")} aria-pressed={key === on} onClick={() => setFilter(key)}>{text}</button>)}
+          <div className="seg gl scopes" role="group" aria-label="Show the pins of">
+            {scopes.map(([key, text]) => <button key={key ?? "all"} type="button" aria-pressed={key === on} onClick={() => setFilter(key)}>{text}</button>)}
           </div>
         )}
         {pins === undefined ? null
           : pins === null ? <p className="lede">Could not read the pins. <button type="button" className="font-semibold text-act-ink underline" onClick={() => load(null)}>Try again</button></p>
-          : pins.length === 0 ? <p className="lede">None yet. A mon pins what you teach it for good, for every mon or only the ones it fits.</p>
+          : pins.length === 0 ? <p className="empty">None yet. A mon pins what you teach it for good, for every mon or only the ones it fits.</p>
           : shown.map((pin) => (
             <div key={pin.id} className="item">
-              <PushPinIcon size={18} />
+              <PushPinIcon size={20} />
               <p>{pin.text}{pin_note(pin, names)}</p>
-              <button type="button" className="pillbtn min-h-11 px-4 text-[0.875rem]" onClick={() => confirm("Unpin this? Mons stop following it.") && load(pin.id)}>Unpin</button>
+              <button type="button" className="round gl" aria-label="Unpin" title="Unpin" onClick={() => confirm("Unpin this? Mons stop following it.") && load(pin.id)}><PushPinSlashIcon size={18} /></button>
             </div>
           ))}
       </div>

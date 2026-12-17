@@ -46,13 +46,14 @@ export type Waits = "limit" | null;
 // ("": its account's default) and effort ("": the model's), as names a
 // person reads; until, the reset of the usage limit it waits on; meter,
 // how full its context was at its latest request (null: none yet); last,
-// its latest line; started and ended, its latest run's; at, when its
-// record last changed; script: the token's name of the script that
-// started it ("": its agent); parent: the id of the lead that started it
-// ("": its agent); next, when its next schedule comes (null: it has none)
+// its latest line, and tool, whether that is a tool call's; started and
+// ended, its latest run's; at, when its record last changed; script: the
+// token's name of the script that started it ("": its agent); parent: the
+// id of the lead that started it ("": its agent); next, when its next
+// schedule comes (null: it has none)
 export type SessionRow = {
   id: string; name: string; agent: string; parent: string; branch: string; task: string; model: string; effort: string; script: string;
-  status: Status; waits: Waits; until: number | null; meter: Meter | null; last: string; started: number; ended: number | null; at: number; untold: boolean; next: number | null;
+  status: Status; waits: Waits; until: number | null; meter: Meter | null; last: string; tool: boolean; started: number; ended: number | null; at: number; untold: boolean; next: number | null;
 };
 
 export type Meter = { tokens: number; window: number };
@@ -279,7 +280,7 @@ export const FRAME = 2 ** 22;
 export const HINT = "Message Montroop";
 
 // a browser's sign-in, on the app's page and the server's own
-export const SIGN_IN = "This Montroop server is private. On the computer it runs on, run <code>troop serve login</code> and type the code it prints here.";
+export const SIGN_IN = "This Montroop server is private. Run <code>troop serve login</code> on the computer it runs on, and type the code it prints here.";
 // to: the path of this server the browser goes to once signed in
 export function sign_in_form(to: string): string {
   const value = to.replace(/[&<>"]/g, (c) => "&#" + c.charCodeAt(0) + ";");
@@ -363,7 +364,7 @@ export function talk_percent(talk: Talk): number {
 }
 
 // a count of tokens, short: 12K, 1M
-export function tokens_said(n: number): string {
+function tokens_said(n: number): string {
   return n >= 1e6 ? +(n / 1e6).toFixed(1) + "M" : n >= 1e3 ? Math.round(n / 1e3) + "K" : String(n);
 }
 

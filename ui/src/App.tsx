@@ -30,18 +30,18 @@ const FADE = 600;
 function SignIn(): ReactNode {
   return (
     <form className="m-auto flex w-full max-w-sm flex-col items-start gap-3 p-6" method="post" action="/auth">
-      <Avatar look={look_of("", "montroop")} mood="asking" size={104} lit />
+      <div className="-ml-[11.375px]"><Face picture="logo" id="" size={104} /></div>
       <h1 className="text-4xl font-extrabold tracking-tight">Sign in</h1>
-      <p className="text-mid">This Montroop server is private. On the computer it runs on, run <code className="font-mono text-[0.84em]">troop serve login</code> and type the code it prints here.</p>
+      <p className="text-mid text-pretty">This Montroop server is private. Run{"\u00a0"}<code className="font-mono text-[0.84em] whitespace-nowrap">troop serve login</code> on the computer it runs on, and type the code it prints here.</p>
       <input type="hidden" name="to" value={location.pathname} />
-      <input className="field text-center font-mono text-xl tracking-[0.3em]" name="code" inputMode="numeric" autoComplete="one-time-code" autoFocus aria-label="Sign-in code" />
+      <input className="field text-center font-mono text-xl tracking-[0.3em] placeholder:font-sans placeholder:text-base placeholder:tracking-normal" name="code" inputMode="numeric" autoComplete="one-time-code" autoFocus aria-label="Sign-in code" placeholder="6-digit code" />
       <button type="submit" className="pillbtn go w-full">Sign in</button>
     </form>
   );
 }
 
 function Wait(): ReactNode {
-  return <div className="grid flex-1 place-items-center"><p className="wait" role="status" aria-label="Loading"><i /><i /><i /></p></div>;
+  return <div className="relative flex-1"><p className="wait absolute top-[42%] left-1/2 -translate-x-1/2 -translate-y-1/2" role="status" aria-label="Loading"><i /><i /><i /></p></div>;
 }
 
 function Note(): ReactNode {
@@ -55,10 +55,10 @@ function Note(): ReactNode {
     return null;
   }
   return (
-    <p role="status" className="toast gl">
+    <p role="status" className="toast">
       <span className="min-w-0 flex-1">{note}</span>
       {stale ? <button type="button" className="pillbtn go min-h-9 px-4 text-[0.875rem]" onClick={() => location.reload()}>Reload</button> : null}
-      <button type="button" className="round small" aria-label="Dismiss" onClick={noted}><XIcon size={16} weight="bold" /></button>
+      <button type="button" className="round" aria-label="Dismiss" onClick={noted}><XIcon size={16} weight="bold" /></button>
     </p>
   );
 }
@@ -187,11 +187,11 @@ function Shell(): ReactNode {
   const at = useMatches({ select: (all) => all.at(-1)?.routeId });
   const wide = useMedia(WIDE);
   const listed = usePrefs((s) => s.list);
-  const split = wide && (path === "/" || path.startsWith("/a/") || path === "/new" || path === "/waiting");
+  const split = wide && (path === "/" || path.startsWith("/a/") || path === "/new" || path === "/waiting" || path === "/settings");
   // with the column away the button takes the top left corner: a chat's floating
   // head has it level with its own buttons, and a page with a back button of
   // its own moves over for it
-  const tucked = !split || listed ? "" : " tucked" + (at === chat.id ? " headed" : "") + (at === home.id || at === chat.id || at === waiting.id ? "" : " backed");
+  const tucked = !split || listed ? "" : " tucked" + (at === chat.id ? " headed" : "") + (at === home.id || at === chat.id || at === waiting.id || at === settings.id ? "" : " backed");
   const [aurora, setAurora] = useState<HTMLElement | null>(null);
   useLamps(aurora);
   if (signed === null) {
@@ -233,10 +233,10 @@ function Tree({ agent }: { agent: string }): ReactNode {
 }
 
 // the name on a glass pill over the face's chin, and after it what the face
-// can't show: Montroop offline. The pill's width follows its words; a note
-// gone stays in it, fading, as it narrows back to the name, which gives way
-// first when both don't fit
-function Tag({ name, note }: { name: string; note: string }): ReactNode {
+// can't show: Montroop offline, or the agent archived (calm: not a fault).
+// The pill's width follows its words; a note gone stays in it, fading, as it
+// narrows back to the name, which gives way first when both don't fit
+function Tag({ name, note, calm }: { name: string; note: string; calm: boolean }): ReactNode {
   const pill = useRef<HTMLSpanElement>(null);
   const named = useRef<HTMLElement>(null);
   const told = useRef<HTMLElement>(null);
@@ -269,7 +269,7 @@ function Tag({ name, note }: { name: string; note: string }): ReactNode {
   return (
     <span ref={pill} className="tag">
       <b ref={named}>{name}</b>
-      <i ref={told} className={note === "" ? "" : "on"}>{said}</i>
+      <i ref={told} className={(note === "" ? "" : "on") + (calm ? " calm" : "")}>{said}</i>
     </span>
   );
 }
@@ -304,19 +304,20 @@ function Chat({ agent }: { agent: string }): ReactNode {
       void navigate({ to: "/a/$agent", params: { agent: s.agent }, replace: true });
     }
   }), [agent, navigate]);
-  const doing = offline ? "Offline" : MOODS[mood];
-  const note = offline ? doing : "";
+  const archived = (mate?.archived ?? 0) !== 0;
+  const doing = offline ? "Offline" : archived ? "Archived" : MOODS[mood];
+  const note = offline || archived ? doing : "";
   return (
     <section ref={setPage} className={"page swipe" + (panel ? " paned" : "")}>
-      <div className="relative flex min-h-0 flex-1 flex-col">
+      <div className="chat relative flex min-h-0 flex-1 flex-col">
         <header className="top">
           <Back to="/" label="Back to your mons" className="back" />
           <button ref={setFace} type="button" className="isl" aria-haspopup={wider ? undefined : "menu"} aria-expanded={wider ? panel : menu} aria-label={[mate?.name ?? "This mon", doing, going > 0 ? going + " at work" : ""].filter((t) => t !== "").join(", ")} onClick={() => (wider ? panel_set(!shown) : openMenu())}>
-            <span className="relative">
+            <span className={"relative" + (archived ? " grayscale-60" : "")}>
               <Face picture={mate?.picture ?? ""} id={agent} mood={mood} size={FACE} />
-              {going > 0 ? <em key={going} className={"count" + pop}>{going}</em> : null}
+              {going > 0 && !panel ? <em key={going} className={"count" + pop}>{going}</em> : null}
             </span>
-            <Tag name={mate?.name ?? ""} note={note} />
+            <Tag name={mate?.name ?? ""} note={note} calm={!offline} />
           </button>
           <span ref={setHead} className="top-end" />
           {drawn === false ? null : <Menu agent={agent} face={face} close={closeMenu} leaving={drawn === "leaving"} gone={gone} />}

@@ -4,6 +4,7 @@ import { text_of } from "../../Json.ts";
 import type { Listed as Row } from "../../Token.ts";
 import * as View from "../../View.ts";
 import { note, useMontroop } from "./Montroop.ts";
+import { Dots } from "./Pages.tsx";
 
 function day(at: number): string {
   return new Date(at).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" });
@@ -48,9 +49,9 @@ export function Tokens(): ReactNode {
       <p className="lede">A token lets a script act as one mon: message it, notify you and start its submons, with <code>troop message</code>, <code>troop notify</code> and <code>troop subagent</code>, signed in as <code>TROOP_TOKEN</code>. A mon's run timers get tokens of their own.</p>
       {rows.map((t) => (
         <div key={t.id} className="item">
-          <KeyIcon size={18} />
-          <p>{t.name}<small>as {t.mon} · made {day(t.made)} · {t.used === 0 ? "never used" : "last used " + day(t.used)}</small></p>
-          <button type="button" className="pillbtn min-h-11 px-4 text-[0.875rem]" onClick={() => void revoke(t)}>Revoke</button>
+          <KeyIcon size={20} />
+          <p><span className="font-semibold">{t.name}</span><small><Dots parts={["as " + t.mon, "made " + day(t.made), t.used === 0 ? "never used" : "last used " + day(t.used)]} /></small></p>
+          <button type="button" className="pillbtn small" onClick={() => void revoke(t)}>Revoke</button>
         </div>
       ))}
       {made === null ? null : (
@@ -58,8 +59,8 @@ export function Tokens(): ReactNode {
           <span>{made.name}<small>Copy it now: it isn't shown again.</small></span>
           <input className="field font-mono text-[0.8125rem]" readOnly value={made.secret} aria-label="The new token" onFocus={(ev) => ev.target.select()} />
           <div className="flex gap-2">
-            <button type="button" className="pillbtn px-4 text-[0.875rem]" onClick={() => copy(made.secret)}>Copy</button>
-            <button type="button" className="pillbtn px-4 text-[0.875rem]" onClick={() => setMade(null)}>Done</button>
+            <button type="button" className="pillbtn small" onClick={() => copy(made.secret)}>Copy</button>
+            <button type="button" className="pillbtn small" onClick={() => setMade(null)}>Done</button>
           </div>
         </div>
       )}
@@ -69,7 +70,7 @@ export function Tokens(): ReactNode {
           {mons.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
         </select>
         <input className="field" aria-label="Its name" placeholder="Name, such as backup-check" maxLength={40} value={name} onChange={(ev) => setName(ev.target.value)} />
-        <div><button type="submit" className="pillbtn px-4 text-[0.875rem]" disabled={mons.length === 0}>Make a token</button></div>
+        <div><button type="submit" className="pillbtn small" disabled={mons.length === 0}>Make a token</button></div>
       </form>
     </>
   );

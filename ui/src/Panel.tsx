@@ -1,11 +1,10 @@
-import { AlarmIcon, CaretRightIcon, ClockClockwiseIcon, GearSixIcon, ListChecksIcon, PaintBrushIcon, PlayIcon, TerminalWindowIcon, TreeStructureIcon, BrainIcon } from "@phosphor-icons/react";
+import { AlarmIcon, ClockClockwiseIcon, GearSixIcon, ListChecksIcon, PaintBrushIcon, PlayIcon, TerminalWindowIcon, TreeStructureIcon, BrainIcon, XIcon } from "@phosphor-icons/react";
 import { Link } from "@tanstack/react-router";
 import { useEffect, useRef, type ReactNode } from "react";
-import { useGone } from "./Pages.tsx";
-import type { Timer } from "../../Timer.ts";
-import { timer_when } from "../../Timer.ts";
+import { Dots, useGone } from "./Pages.tsx";
+import { timer_runs, type Timer } from "../../Timer.ts";
 import * as View from "../../View.ts";
-import { act, MOODS, mood_of, useMontroop } from "./Montroop.ts";
+import { act, useMontroop } from "./Montroop.ts";
 import { todo_left, TodoList, useTodo } from "./Todo.tsx";
 import { useWorks, work_live, WorkRows } from "./Works.tsx";
 
@@ -35,6 +34,10 @@ function useContext(agent: string): number | null {
   return useMontroop((s) => (s.agent === agent && s.talk !== null ? View.talk_percent(s.talk) : null));
 }
 
+function Loading(): ReactNode {
+  return <p className="wait px-5.5" role="status" aria-label="Loading"><i /><i /><i /></p>;
+}
+
 // the agent's subagents, background jobs and timers
 export function RunList({ agent }: { agent: string }): ReactNode {
   const held = useHeld(agent);
@@ -44,11 +47,11 @@ export function RunList({ agent }: { agent: string }): ReactNode {
   const jobs = held ? allJobs : NO_JOBS;
   const timers = held ? allTimers : NO_TIMERS;
   if (works.length + jobs.length + timers.length === 0) {
-    return <p className="lede py-2">{held ? "Nothing runs right now. Its submons, background jobs and timers show here." : "…"}</p>;
+    return held ? <p className="empty">Nothing runs right now.</p> : <Loading />;
   }
   return (
     <div className="pb-2">
-      <WorkRows agent={agent} />
+      <WorkRows agent={agent} ended={false} />
       {jobs.map((job) => (
         <div key={job.device + job.id} className="item">
           <TerminalWindowIcon size={18} />
@@ -57,17 +60,22 @@ export function RunList({ agent }: { agent: string }): ReactNode {
       ))}
       {timers.map((timer) => (
         <div key={timer.id} className="item">
-          {timer.run === undefined ? <AlarmIcon size={18} /> : <ClockClockwiseIcon size={18} />}
-          <p>{timer.run === undefined || timer.text !== "" ? <span className="line-clamp-2">{timer.text}</span> : <span className="line-clamp-2 font-mono text-[0.84em]">{timer.run.command}</span>}<small>{timer_when(timer)}</small></p>
-          <button type="button" className="pillbtn min-h-11 px-4 text-[0.875rem]" onClick={() => confirm("Cancel this timer?") && act({ $: "Unschedule", id: timer.id })}>Cancel</button>
+          {timer.run === undefined ? <AlarmIcon size={22} /> : <ClockClockwiseIcon size={22} />}
+          <p>
+            {timer.run === undefined || timer.text !== "" ? <b className="line-clamp-2 font-semibold">{timer.text}</b> : <b className="line-clamp-2 font-mono text-[0.84em] font-semibold">{timer.run.command}</b>}
+            <small>Next {View.clock(Date.parse(timer.at))}</small>
+            <small>{timer.cron === null ? "Once" : <Dots parts={[<>cron <span className="font-mono text-[0.8125rem]">{timer.cron}</span></>, timer.zone]} />}{timer_runs(timer)}</small>
+          </p>
+          <button type="button" className="round gl" aria-label="Cancel the timer" title="Cancel" onClick={() => confirm("Cancel this timer?") && act({ $: "Unschedule", id: timer.id })}><XIcon size={16} weight="bold" /></button>
         </div>
       ))}
+      <div className="ended"><WorkRows agent={agent} ended /></div>
     </div>
   );
 }
 
 export function Todos({ agent }: { agent: string }): ReactNode {
-  return useHeld(agent) ? <HeldTodos key={agent} agent={agent} /> : null;
+  return useHeld(agent) ? <HeldTodos key={agent} agent={agent} /> : <Loading />;
 }
 
 function HeldTodos({ agent }: { agent: string }): ReactNode {
@@ -97,14 +105,13 @@ export function Context({ agent, label = false }: { agent: string; label?: boole
 }
 
 // the agent as the head of its column, in words: the chat's header beside
-// it already shows its face
+// it already shows its face, and the face its mood
 function Who({ agent }: { agent: string }): ReactNode {
   const mate = useMontroop((s) => s.team.find((m) => m.id === agent));
-  const mood = useMontroop((s) => (mate === undefined ? "idle" : mood_of(mate, s)));
   return (
     <header className="mast">
       <h2>{mate?.name ?? ""}</h2>
-      <p>{MOODS[mood] === "" ? mate?.about ?? "" : <><i>{MOODS[mood]}</i>{mate?.about ? " · " + mate.about : ""}</>}</p>
+      <p>{mate?.about ?? ""}</p>
     </header>
   );
 }
@@ -114,25 +121,19 @@ function Places({ agent }: { agent: string }): ReactNode {
   const full = useContext(agent);
   return (
     <nav className="places" aria-label="The mon">
-      <Link to="/a/$agent/memory" params={{ agent }} className="item go">
-        <BrainIcon size={20} />
-        <p>Memory<small>{full === null ? "Context and pins" : full + "% of its context · pins"}</small></p>
-        <CaretRightIcon size={16} className="self-center" />
+      <Link to="/a/$agent/memory" params={{ agent }} title="Context and pins">
+        <BrainIcon size={20} />Memory
+        {full === null ? null : <small>{full}%</small>}
       </Link>
-      <Link to="/a/$agent/tree" params={{ agent }} className="item go">
-        <TreeStructureIcon size={20} />
-        <p>Tree<small>All it remembers, as summaries of summaries</small></p>
-        <CaretRightIcon size={16} className="self-center" />
+      <Link to="/a/$agent/tree" params={{ agent }} title="All it remembers, as summaries of summaries">
+        <TreeStructureIcon size={20} />Tree
       </Link>
-      <Link to="/a/$agent/edit" params={{ agent }} className="item go">
-        <GearSixIcon size={20} />
-        <p>Mon settings<small>Prompt, account, MCP servers, history</small></p>
-        <CaretRightIcon size={16} className="self-center" />
+      <hr />
+      <Link to="/a/$agent/edit" params={{ agent }} title="Prompt, account, MCP servers, history">
+        <GearSixIcon size={20} />Mon settings
       </Link>
-      <Link to="/a/$agent/look" params={{ agent }} className="item go">
-        <PaintBrushIcon size={20} />
-        <p>Its look<small>Draw its avatar</small></p>
-        <CaretRightIcon size={16} className="self-center" />
+      <Link to="/a/$agent/look" params={{ agent }} title="Draw its avatar">
+        <PaintBrushIcon size={20} />Its look
       </Link>
     </nav>
   );
@@ -144,12 +145,13 @@ function Places({ agent }: { agent: string }): ReactNode {
 export function Menu({ agent, face, close, leaving, gone }: { agent: string; face: HTMLElement | null; close: () => void; leaving: boolean; gone: () => void }): ReactNode {
   const box = useRef<HTMLDivElement>(null);
   const mate = useMontroop((s) => s.team.find((m) => m.id === agent));
-  const mood = useMontroop((s) => (mate === undefined ? "idle" : mood_of(mate, s)));
   const going = useGoing(agent);
   const full = useContext(agent);
   const left = useMontroop((s) => (s.agent === agent && s.loaded ? todo_left(s.todo) : 0));
   const waits = useMontroop((s) => (s.agent === agent && s.loaded ? s.todo.filter((i) => i.state === "waiting").length : 0));
-  const state = useMontroop((s) => (s.offline ? "Offline" : MOODS[mood]));
+  const offline = useMontroop((s) => s.offline);
+  const name = mate?.name ?? "";
+  const note = offline ? "Offline" : (mate?.archived ?? 0) !== 0 ? "Archived" : "";
   useGone(box, leaving, gone);
   useEffect(() => {
     if (leaving) {
@@ -185,11 +187,11 @@ export function Menu({ agent, face, close, leaving, gone }: { agent: string; fac
     <>
       <button type="button" className="veil" tabIndex={-1} aria-hidden inert={leaving} onClick={close} />
       <div ref={box} className={"menu" + (leaving ? " leaving" : "")} inert={leaving}>
-        <p>{mate?.name ?? ""}{state === "" ? null : <i>{state}</i>}</p>
-        <div role="menu" aria-label={mate?.name ?? "The mon"}>
+        <p>{name}{note === "" ? null : <i>{note}</i>}</p>
+        <div role="menu" aria-label={name || "The mon"}>
           <Link role="menuitem" to="/a/$agent/running" params={{ agent }} replace>
-            <PlayIcon size={20} weight={going > 0 ? "fill" : "regular"} />Running
-            {going > 0 ? <em className="count static">{going}</em> : null}
+            <PlayIcon size={20} />Running
+            {going > 0 ? <small>{going} at work</small> : null}
           </Link>
           <Link role="menuitem" to="/a/$agent/todo" params={{ agent }} replace>
             <ListChecksIcon size={20} />Todo
@@ -215,18 +217,24 @@ export function Menu({ agent, face, close, leaving, gone }: { agent: string; fac
   );
 }
 
-// a wide screen's column beside the chat: its todo list and what runs for
-// the agent, open, then its other places
+// a wide screen's column beside the chat: its places, what runs for the
+// agent, then its todo list, which grows down with nothing under it. What
+// runs and the todo come with the chat, so only the chat says it loads
 export function Panel({ agent }: { agent: string }): ReactNode {
+  const held = useHeld(agent);
   return (
     <aside className="panel" aria-label="The mon">
       <Who agent={agent} />
-      <Context agent={agent} />
-      <h2 className="label pt-3">Todo</h2>
-      <div className="panel-todo"><Todos agent={agent} /></div>
-      <h2 className="label pt-3">Running</h2>
-      <RunList agent={agent} />
       <Places agent={agent} />
+      <Context agent={agent} />
+      {held ? (
+        <>
+          <h2 className="label">Running</h2>
+          <RunList agent={agent} />
+          <h2 className="label">Todo</h2>
+          <Todos agent={agent} />
+        </>
+      ) : null}
     </aside>
   );
 }

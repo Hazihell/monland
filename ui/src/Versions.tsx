@@ -47,7 +47,7 @@ function Opened({ url, v, now, shut, reverted }: { url: string; v: Version; now:
     });
   };
   return (
-    <dialog ref={box} className="import gl" aria-label="An earlier version" onClose={shut}>
+    <dialog ref={box} className="import gl w-[min(28rem,calc(100vw-2.75rem))]" aria-label="An earlier version" onClose={shut}>
       <section>
         <h2>Earlier version</h2>
         <p className="sub">{by(v)}. {hunks.length === 0 ? "It is the same as the text now." : "Reverting takes out the red lines and brings back the green ones."}</p>

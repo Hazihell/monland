@@ -12,6 +12,7 @@ import { Face } from "./Avatar.tsx";
 import { act, useMontroop } from "./Montroop.ts";
 import { Blocks, Copy } from "./Markdown.tsx";
 import { viewer_open } from "./Viewer.tsx";
+import { STATES, useWorks, WorkFace } from "./Works.tsx";
 
 type Of<K extends View.Row["$"]> = Extract<View.Row, { $: K }>;
 
@@ -153,15 +154,45 @@ function Said({ row }: { row: Of<"Msg"> }): ReactNode {
   );
 }
 
+type Report = { name: string; ended: "done" | "failed" | "stopped" | null; body: Md.Block[] };
+
+const ENDED = /^(done|failed|stopped|says): /;
+
+function report_of(row: Of<"Msg">): Report | null {
+  if (row.kind !== "work" || !row.who.startsWith(View.SUBAGENT)) {
+    return null;
+  }
+  const text = wake_read(row.text)?.text ?? "";
+  const m = ENDED.exec(text);
+  if (m === null) {
+    return null;
+  }
+  const rest = text.slice(m[0].length);
+  return { name: row.who.slice(View.SUBAGENT.length), ended: m[1] === "says" ? null : (m[1] as Report["ended"]), body: Md.md_parse(m[1] === "stopped" && rest.startsWith("by ") ? "By " + rest.slice(3) : rest, true) };
+}
+
+function ReportHead({ report }: { report: Report }): ReactNode {
+  const agent = useMontroop((s) => s.agent);
+  const w = useWorks(agent).find((x) => x.name === report.name);
+  return (
+    <p className="who">
+      {w === undefined ? null : <WorkFace w={w} size={30} />}
+      <b>{report.name}</b>
+      {report.ended === null ? null : <span className={"state " + report.ended}>{STATES[report.ended]}</span>}
+    </p>
+  );
+}
+
 function Msg({ row }: { row: Of<"Msg"> }): ReactNode {
   if (row.from !== undefined) {
     return <Said row={row} />;
   }
   const state = (row.queued === true ? " queued" : "") + (row.writing === true ? " writing" : "");
+  const report = report_of(row);
   return (
     <div className={"msg " + row.kind + state + (row.kind === "work" ? " card gl" : "")}>
-      {row.who === "" ? null : <p className="who"><b>{row.who}</b></p>}
-      <div className="prose">{row.call === null ? <Blocks x={row.body} /> : <CallBody call={row.call} />}</div>
+      {report !== null ? <ReportHead report={report} /> : row.who === "" ? null : <p className="who"><b>{row.who}</b></p>}
+      <div className="prose">{row.call === null ? <Blocks x={report?.body ?? row.body} /> : <CallBody call={row.call} />}</div>
       <Pics names={row.images} />
       {row.queued === true ? <p className="who">Queued</p> : null}
       {row.kind === "reply" ? <Copy text={row.text} /> : null}
@@ -244,7 +275,7 @@ function Cap({ row }: { row: Of<"Cap"> }): ReactNode {
   if (row.wait === true) {
     return <p className="wait" role="status" aria-label="Working"><i /><i /><i /></p>;
   }
-  return <p className={"cap" + (row.think === true ? " think" : "")}>{row.text}</p>;
+  return <p className={"cap" + (row.think === true ? " think" : " told")}>{row.text}</p>;
 }
 
 // the view makes a tool line anew at each draw, around the same call and
