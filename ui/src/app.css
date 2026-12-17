@@ -191,7 +191,7 @@
   .round:active {
     transform: scale(0.94);
   }
-  .round.gl, .tag {
+  .round.gl, .tag, .top > :is(.runs-n, .waits-n) {
     border: 1px solid var(--float-edge);
     background: var(--float);
     box-shadow: 0 4px 16px light-dark(#0000001a, #00000059);
@@ -291,25 +291,6 @@
     flex-direction: column;
     height: 100%;
   }
-  /* how many things work for an agent, on its face's shoulder */
-  .count {
-    position: absolute;
-    top: 0.625rem;
-    right: 0.3125rem;
-    min-width: 1.25rem;
-    height: 1.25rem;
-    padding: 0 0.3125rem;
-    border-radius: 0.625rem;
-    background: var(--act);
-    box-shadow: 0 0 0 2px var(--ground);
-    color: var(--on-act);
-    font-size: 0.6875rem;
-    font-style: normal;
-    font-weight: 700;
-    line-height: 1.25rem;
-    text-align: center;
-  }
-
   /* one agent's places: a menu dropped from its face on a phone, over the chat, which stays in
      sight; a tap beside it closes it and goes no further */
   .top > .veil {
@@ -837,7 +818,7 @@
   }
   /* the face sits in the middle whatever the sides hold */
   .top > .isl {
-    grid-column: 2;
+    grid-area: 1 / 2;
   }
   .isl {
     position: relative;
@@ -878,6 +859,35 @@
   .isl:has(svg.face)::before {
     --body-r: 2.0625rem;
   }
+  /* what runs for the mon on its face's left, what waits on the owner on its right, each a tap
+     to its page */
+  .top > :is(.runs-n, .waits-n) {
+    position: relative;
+    grid-area: 1 / 2;
+    justify-content: center;
+    min-width: 2.75rem;
+    height: 2rem;
+    padding: 0 0.6875rem;
+    border-radius: 1rem;
+    transition: transform 180ms var(--ease-out), opacity 160ms var(--ease-out);
+  }
+  .top > :is(.runs-n, .waits-n)::after {
+    content: "";
+    position: absolute;
+    inset: -0.375rem 0;
+  }
+  .top > :is(.runs-n, .waits-n):active {
+    transform: scale(0.94);
+  }
+  .top > .runs-n {
+    justify-self: start;
+    color: var(--ink);
+    translate: calc(-100% - 0.5rem) 0;
+  }
+  .top > .waits-n {
+    justify-self: end;
+    translate: calc(100% + 0.5rem) 0;
+  }
   /* centred under the face whatever its width, which Tag sets */
   .tag {
     position: absolute;
@@ -896,8 +906,8 @@
     transform: translateX(-50%);
     transition: width 280ms var(--ease-out), opacity 160ms var(--ease-out);
   }
-  /* the open menu says the name in its place */
-  .isl[aria-haspopup][aria-expanded="true"] .tag {
+  /* the open menu says the name and the counts in their place */
+  .isl[aria-haspopup][aria-expanded="true"] .tag, .top:has(> .isl[aria-haspopup][aria-expanded="true"]) > :is(.runs-n, .waits-n) {
     opacity: 0;
   }
   .tag b {
@@ -1203,18 +1213,19 @@
     margin-top: 0.25rem;
     color: var(--dim);
   }
-  .fold .count, .todo-done .count {
-    position: static;
+  .count {
     flex: none;
+    min-width: 1.25rem;
+    height: 1.25rem;
     padding: 0 0.5rem;
     border-radius: 0.6875rem;
     background: var(--raise);
-    box-shadow: none;
     color: var(--ink);
     font-size: 0.8125rem;
     font-weight: 600;
     font-variant-numeric: tabular-nums;
     line-height: 1.375rem;
+    text-align: center;
   }
   .cap {
     color: var(--mid);
@@ -2766,7 +2777,7 @@
       background: var(--raise);
     }
   }
-  .ag .waits-n {
+  .waits-n, .runs-n {
     display: inline-flex;
     flex: none;
     align-items: center;

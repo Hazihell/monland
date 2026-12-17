@@ -1,5 +1,5 @@
-import { SidebarSimpleIcon, XIcon } from "@phosphor-icons/react";
-import { createRootRoute, createRoute, createRouter, lazyRouteComponent, Outlet, useLocation, useMatches, useNavigate, useRouter } from "@tanstack/react-router";
+import { HandPalmIcon, PlayIcon, SidebarSimpleIcon, XIcon } from "@phosphor-icons/react";
+import { createRootRoute, createRoute, createRouter, lazyRouteComponent, Link, Outlet, useLocation, useMatches, useNavigate, useRouter } from "@tanstack/react-router";
 import { Fragment, lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { Avatar, Face, look_of } from "./Avatar.tsx";
 import { Composer } from "./Composer.tsx";
@@ -288,7 +288,9 @@ function Chat({ agent }: { agent: string }): ReactNode {
   const wider = useMedia(WIDER);
   const shown = usePrefs((s) => s.panel);
   const going = useGoing(agent);
+  const waits = mate?.waits.length ?? 0;
   const pop = usePop(going, agent);
+  const popWaits = usePop(waits, agent);
   const [menu, openMenu, closeMenu] = useStep(agent, "about");
   const [drawn, gone] = useLeaving(menu && !wider);
   const [face, setFace] = useState<HTMLButtonElement | null>(null);
@@ -312,13 +314,14 @@ function Chat({ agent }: { agent: string }): ReactNode {
       <div className="chat relative flex min-h-0 flex-1 flex-col">
         <header className="top">
           <Back to="/" label="Back to your mons" className="back" />
-          <button ref={setFace} type="button" className="isl" aria-haspopup={wider ? undefined : "menu"} aria-expanded={wider ? panel : menu} aria-label={[mate?.name ?? "This mon", doing, going > 0 ? going + " at work" : ""].filter((t) => t !== "").join(", ")} onClick={() => (wider ? panel_set(!shown) : openMenu())}>
-            <span className={"relative" + (archived ? " grayscale-60" : "")}>
+          {going > 0 && !panel ? <Link to="/a/$agent/running" params={{ agent }} className="runs-n" aria-label={going + " at work"}><PlayIcon size={15} weight="bold" /><b key={going} className={pop}>{going}</b></Link> : null}
+          <button ref={setFace} type="button" className="isl" aria-haspopup={wider ? undefined : "menu"} aria-expanded={wider ? panel : menu} aria-label={[mate?.name ?? "This mon", doing].filter((t) => t !== "").join(", ")} onClick={() => (wider ? panel_set(!shown) : openMenu())}>
+            <span className={archived ? "grayscale-60" : undefined}>
               <Face picture={mate?.picture ?? ""} id={agent} mood={mood} size={FACE} />
-              {going > 0 && !panel ? <em key={going} className={"count" + pop}>{going}</em> : null}
             </span>
             <Tag name={mate?.name ?? ""} note={note} calm={!offline} />
           </button>
+          {waits > 0 && !panel ? <Link to="/a/$agent/todo" params={{ agent }} className="waits-n" aria-label={waits + " waiting on you"}><HandPalmIcon size={15} weight="bold" /><b key={waits} className={popWaits}>{waits}</b></Link> : null}
           <span ref={setHead} className="top-end" />
           {drawn === false ? null : <Menu agent={agent} face={face} close={closeMenu} leaving={drawn === "leaving"} gone={gone} />}
         </header>

@@ -202,6 +202,18 @@ test.concurrent("the owner opens a mon's todo list from its menu, ticks what it 
   await k.kill();
 });
 
+test.concurrent("on a phone the owner sees at the top of a mon's chat how many items wait on them, and taps it to open its todo list", async () => {
+  const k = await Troop.up();
+  await k.api("POST", "/api/agents/" + k.agent + "/todo", { action: "add", items: [{ text: "Approve the release", state: "waiting" }, { text: "Pick a name", state: "waiting" }, { text: "Write the notes" }] });
+  const page = await phone(k, true);
+  await page.goto(k.url + "/a/" + k.agent);
+
+  await page.getByRole("link", { name: "2 waiting on you" }).tap();
+  await page.getByRole("heading", { name: "Todo" }).waitFor();
+  expect(new URL(page.url()).pathname).toBe("/a/" + k.agent + "/todo");
+  await k.kill();
+});
+
 test.concurrent("the owner keeps their place in a mon's todo list as it ticks and adds items, taps what waits on them done, adds an item and taps away from the list, and finds the done ones folded next time", async () => {
   const k = await Troop.up();
   const t = tag();
