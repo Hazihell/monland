@@ -225,7 +225,7 @@ function Models(): ReactNode {
   return (
     <div className="set">
       <div className="models" style={{ gridTemplateColumns: `repeat(${fams.length}, 1fr)` }}>
-        {fams.map((f) => <div key={f.vendors.join()} className="head">{f.vendors.map((v) => box("vendors", vendors, v, false))}</div>)}
+        {fams.map((f) => <div key={f.vendors.join()} className="vendors">{f.vendors.map((v) => box("vendors", vendors, v, false))}</div>)}
         {Array.from({ length: rows }, (_, k) => fams.map((f, j) => (f.labels[k] === undefined ? <span key={j + "/" + k} /> : box("models", models, f.labels[k], !Pick.models(VENDORS, [f.labels[k]]).some(([v]) => vendors.includes(v))))))}
         {odd.map((x) => box("models", models, x, false))}
       </div>
@@ -386,7 +386,7 @@ export function Owned(): ReactNode {
       ) : null))}
       {page.profiles === null ? null : <><h2 className="label">Profiles</h2><Profiles /></>}
       {keys.length === 0 ? null : <><h2 className="label">Keys</h2>{keys.map((k) => <Secret key={k.name} k={k} />)}</>}
-      <p className="lede pt-6 text-[0.875rem]">Montroop version {page.release}</p>
+      <p className="lede pt-6">Montroop version {page.release}</p>
     </form>
   );
 }

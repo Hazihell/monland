@@ -49,7 +49,7 @@ export function Tokens(): ReactNode {
       {rows.map((t) => (
         <div key={t.id} className="item">
           <KeyIcon size={18} />
-          <p>{t.name}<small>as {t.mon} · made {day(t.made)} · {t.used === 0 ? "never used" : "last used " + day(t.used)}</small></p>
+          <p><span className="font-semibold">{t.name}</span><small>as {t.mon} · made {day(t.made)} · {t.used === 0 ? "never used" : "last used " + day(t.used)}</small></p>
           <button type="button" className="pillbtn min-h-11 px-4 text-[0.875rem]" onClick={() => void revoke(t)}>Revoke</button>
         </div>
       ))}

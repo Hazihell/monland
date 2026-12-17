@@ -195,13 +195,13 @@ function Fields({ a, all }: { a: Agent | null; all: All }): ReactNode {
   };
 
   return (
-    <section className="page">
+    <section className="page narrow">
       <header className="head pl-3.5">
         {a === null ? <Back to="/" label="Back to your mons" /> : <Back to={"/a/" + a.id} label="Back to the chat" />}
         <h1 className="truncate pl-1.5">{a === null ? "New mon" : form.name}</h1>
       </header>
       <div className="scroll pb-6">
-        <form className="mx-auto flex max-w-xl flex-col" autoComplete="off" onSubmit={(ev) => { ev.preventDefault(); void send(form); }}>
+        <form className="flex flex-col" autoComplete="off" onSubmit={(ev) => { ev.preventDefault(); void send(form); }}>
           <div className="grid place-items-center gap-4 pt-4 pb-2">
             <Face picture={form.picture} id={a?.id ?? seed} size={132} lit />
             <div className="flex flex-wrap justify-center gap-2">
@@ -242,16 +242,16 @@ function Fields({ a, all }: { a: Agent | null; all: All }): ReactNode {
           {a === null ? null : <Plugs agent={a.id} />}
           {a === null ? null : <Versions url={"/api/agents/" + a.id + "/prompts"} title="Prompt history" saved={saved} reverted={(prompt) => { kept.current = { ...kept.current, prompt }; setTemplate(prompt === a.template.replaceAll("{Name}", form.name.trim()) ? a.template : null); setForm((f) => ({ ...f, prompt })); }} />}
           {why === "" ? null : <p className="px-5.5 pt-3 text-[0.9375rem] text-bad" role="alert">{why}</p>}
-          {a === null ? <div className="px-3.5 pt-5"><button type="submit" className="pillbtn go w-full">Create</button></div> : (
+          {a === null ? <div className="px-5.5 pt-5"><button type="submit" className="pillbtn go w-full">Create</button></div> : (
             <>
               <h2 className="label">History</h2>
               <div className="item">
-                <p>Import history<small>Past Claude and ChatGPT chats, into its memory.</small></p>
+                <p><span className="font-semibold">Import history</span><small>Past Claude and ChatGPT chats, into its memory.</small></p>
                 <button type="button" className="pillbtn min-h-11 px-4 text-[0.875rem]" onClick={() => setImporting(true)}>Import</button>
               </div>
               <h2 className="label">Archive</h2>
               <div className="item">
-                <p>Archive {a.name}<small>Settings can restore it.</small></p>
+                <p><span className="font-semibold">Archive {a.name}</span><small>Settings can restore it.</small></p>
                 <button type="button" className="pillbtn min-h-11 px-4 text-[0.875rem] text-bad" onClick={archive}>Archive</button>
               </div>
             </>
@@ -299,7 +299,7 @@ export function Archived(): ReactNode {
       {gone.map((m) => (
         <div key={m.id} className="item">
           <Face picture={m.picture} id={m.id} size={36} />
-          <p>{m.name}<small>{m.about}</small></p>
+          <p><span className="font-semibold">{m.name}</span><small>{m.about}</small></p>
           <button type="button" className="pillbtn min-h-11 px-4 text-[0.875rem]" onClick={() => restore(m)}>Restore</button>
           <button type="button" className="pillbtn min-h-11 px-4 text-[0.875rem] text-bad" onClick={() => void drop(m)}>Delete</button>
         </div>

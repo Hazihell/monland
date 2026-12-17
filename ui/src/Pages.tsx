@@ -1,5 +1,5 @@
 import { GearSixIcon, HourglassMediumIcon, PlusIcon, PushPinIcon } from "@phosphor-icons/react";
-import { Link } from "@tanstack/react-router";
+import { Link, useLocation } from "@tanstack/react-router";
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import type { Pin } from "../../Pins.ts";
 import type * as View from "../../View.ts";
@@ -75,11 +75,14 @@ function Mate({ m, size }: { m: View.Mate; size: number }): ReactNode {
   );
 }
 
-function Waits(): ReactNode {
+// current on a wide screen's home too, which shows the waiting list
+function Waits({ side }: { side: boolean }): ReactNode {
   const n = useMontroop((s) => s.team.reduce((sum, m) => sum + (m.archived === 0 ? m.waits.length : 0), 0));
   const pop = usePop(n);
+  const path = useLocation().pathname;
+  const any = useMontroop((s) => s.team.some((m) => m.archived === 0));
   return (
-    <Link to="/waiting" className={"waitrow" + (n === 0 ? " none" : "")}>
+    <Link to="/waiting" className={"waitrow" + (n === 0 ? " none" : "")} aria-current={side && path === "/" && any ? "page" : undefined}>
       <HourglassMediumIcon size={22} />
       <span>Waiting on you</span>
       <b key={n} className={"badge" + pop}>{n}</b>
@@ -98,8 +101,8 @@ export function Agents({ side = false }: { side?: boolean }): ReactNode {
         <Link to="/new" className="round gl" aria-label="New mon"><PlusIcon size={22} weight="bold" /></Link>
         <Link to="/settings" className="round gl" aria-label="Montroop's settings"><GearSixIcon size={22} /></Link>
       </header>
-      <Waits />
-      <div className="scroll px-1.5 pb-4">
+      <Waits side={side} />
+      <div className="scroll pb-4">
         {team.map((m) => <Mate key={m.id} m={m} size={side ? 56 : 68} />)}
       </div>
     </section>
@@ -156,7 +159,7 @@ function pin_note(pin: Pin, names: Map<string, string>): ReactNode {
 // so back leaves the memory at once
 export function Tabs({ agent }: { agent: string }): ReactNode {
   return (
-    <nav className="seg gl mx-3.5 mb-2 max-w-sm" aria-label="Memory">
+    <nav className="seg gl mb-2 max-w-sm" aria-label="Memory">
       <Link to="/a/$agent/memory" params={{ agent }} replace>Pins</Link>
       <Link to="/a/$agent/tree" params={{ agent }} hash="view" replace activeOptions={{ includeHash: true }}>View</Link>
       <Link to="/a/$agent/tree" params={{ agent }} replace activeOptions={{ includeHash: true }}>Tree</Link>
