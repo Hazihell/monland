@@ -425,7 +425,9 @@
     text-overflow: ellipsis;
     white-space: nowrap;
   }
+  /* a line kept for it with none, so the column's rows start at one height for every agent */
   .mast p {
+    min-height: 1lh;
     margin-top: 0.25rem;
     color: var(--mid);
     font-size: 0.875rem;
@@ -434,7 +436,8 @@
   }
   /* an empty chat says it in its middle */
   .paned:has(.talk-empty) .mast p {
-    display: none;
+    height: 1lh;
+    visibility: hidden;
   }
   .places {
     display: grid;
@@ -596,6 +599,10 @@
   .panel .places svg {
     flex: none;
     color: var(--act-ink);
+  }
+  .panel .places hr {
+    margin: 0.25rem 1rem;
+    border-color: var(--edge);
   }
   .panel .places small {
     margin-left: auto;
@@ -965,14 +972,18 @@
     position: relative;
     flex: 1;
     min-height: 0;
-    mask-image: linear-gradient(transparent var(--clear), #000 calc(var(--clear) + 2.5rem));
-    transition: --clear 320ms var(--ease-out), opacity 200ms var(--ease-out);
+    mask-image: linear-gradient(transparent var(--clear), #000 calc(var(--clear) + 2.5rem) calc(100% - 2 * var(--foot)), transparent calc(100% - var(--foot)));
+    transition: --clear 320ms var(--ease-out), --foot 200ms var(--ease-out), opacity 200ms var(--ease-out);
   }
   .shell:has(> .toast) .talk {
     --clear: calc(var(--head-top) + 10rem);
   }
   .chat:has(:is(.sheet, .menu):not(.leaving)) .talk {
     opacity: 0.35;
+  }
+  /* nothing of it shows past a sheet's rounded foot */
+  .chat:has(.sheet:not(.leaving)) .talk {
+    --foot: 2.25rem;
   }
   /* a phone shows its scrollbar at each jump of a chat that holds its end on its own */
   @media (pointer: coarse) {
@@ -1555,7 +1566,7 @@
   .sheet .list p {
     margin: 0.375rem var(--in) 0.125rem;
     color: var(--dim);
-    font-size: 0.75rem;
+    font-size: 0.8125rem;
   }
   .sheet .list button {
     display: flex;
@@ -1565,6 +1576,7 @@
     min-height: 2.75rem;
     padding: 0 var(--in);
     border-radius: 1.375rem;
+    font-size: 0.9375rem;
     text-align: left;
   }
   .sheet .list button[aria-checked="true"] {
@@ -1572,16 +1584,12 @@
     color: var(--act-ink);
     font-weight: 600;
   }
-  /* each choice as wide as its word, the room left shared out, so the words stand evenly apart;
-     its highlight as far in as the list's */
+  /* its highlight as far in as the list's */
   .sheet .seg {
-    display: flex;
     height: 2.75rem;
     padding: 0;
   }
   .sheet .seg button {
-    flex: 1 1 auto;
-    padding-inline: 0.75rem;
     border-radius: 1.375rem;
   }
   .sheet .hint {
@@ -1589,7 +1597,6 @@
     color: var(--mid);
     font-size: 0.8125rem;
     line-height: 1.4;
-    text-wrap: pretty;
   }
   .sheet.knobs {
     display: flex;
@@ -1617,7 +1624,7 @@
     .sheet.knobs {
       right: auto;
       left: 3.3125rem;
-      width: 20rem;
+      width: 22rem;
       max-height: min(34rem, 100dvh - 10rem);
       transform-origin: 1.5rem 100%;
     }
@@ -1873,16 +1880,12 @@
     padding: 0 1.25rem;
     font-size: 0.9375rem;
   }
-  /* the two apps side by side, one under the other once either lists its sessions */
-  .import .apps {
+  /* the website's exports, on the buttons' left, quieter than the folder they choose */
+  .import .exports {
     display: flex;
-    flex-wrap: wrap;
-    gap: 0.75rem 1.5rem;
+    gap: 1.25rem;
+    margin-right: auto;
   }
-  .import .apps:has(details) {
-    display: grid;
-  }
-  /* the website's exports, quieter than the folder the footer chooses */
   .import .link {
     min-height: 2.75rem;
     color: var(--act-ink);
@@ -2255,10 +2258,13 @@
     text-align: left;
     vertical-align: top;
   }
-  /* a short cell, a name, a figure or a version, is never broken: the long ones wrap, or the
-     table scrolls */
+  /* a short cell, a name, a figure or a version, is never broken; a long one wraps no narrower
+     than a few words, and what doesn't fit scrolls */
   .prose :is(th, td).short {
     white-space: nowrap;
+  }
+  .prose :is(th, td):not(.short) {
+    min-width: 9em;
   }
   .prose th {
     color: var(--mid);
@@ -2376,14 +2382,15 @@
     display: flex;
     align-items: center;
     gap: 0.5rem;
-    max-width: 28rem;
+    width: fit-content;
+    max-width: 34rem;
     margin-inline: auto;
     padding: 0.25rem 0.25rem 0.25rem 1.125rem;
     border: 1px solid var(--edge);
     border-radius: 1.5rem;
     background: linear-gradient(var(--solid), var(--solid)) var(--ground);
     box-shadow: 0 12px 40px #00000040;
-    text-wrap: balance;
+    text-wrap: pretty;
     animation: drop 320ms var(--ease-out);
   }
   @media (min-width: 64rem) {
@@ -3287,6 +3294,12 @@
   to {
     --fade: 0.25rem;
   }
+}
+
+@property --foot {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0px;
 }
 
 @property --clear {

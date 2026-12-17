@@ -111,7 +111,7 @@ function Who({ agent }: { agent: string }): ReactNode {
   return (
     <header className="mast">
       <h2>{mate?.name ?? ""}</h2>
-      {mate?.about ? <p>{mate.about}</p> : null}
+      <p>{mate?.about ?? ""}</p>
     </header>
   );
 }
@@ -128,6 +128,7 @@ function Places({ agent }: { agent: string }): ReactNode {
       <Link to="/a/$agent/tree" params={{ agent }} title="All it remembers, as summaries of summaries">
         <TreeStructureIcon size={20} />Tree
       </Link>
+      <hr />
       <Link to="/a/$agent/edit" params={{ agent }} title="Prompt, account, MCP servers, history">
         <GearSixIcon size={20} />Mon settings
       </Link>
