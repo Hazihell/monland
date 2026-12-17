@@ -40,8 +40,9 @@ function SignIn(): ReactNode {
   );
 }
 
+// at the height an empty chat says what its mon is for
 function Wait(): ReactNode {
-  return <div className="grid flex-1 place-items-center"><p className="wait" role="status" aria-label="Loading"><i /><i /><i /></p></div>;
+  return <div className="relative flex-1"><p className="wait absolute top-[42%] left-1/2 -translate-x-1/2 -translate-y-1/2" role="status" aria-label="Loading"><i /><i /><i /></p></div>;
 }
 
 function Note(): ReactNode {
@@ -55,7 +56,7 @@ function Note(): ReactNode {
     return null;
   }
   return (
-    <p role="status" className="toast gl">
+    <p role="status" className="toast">
       <span className="min-w-0 flex-1">{note}</span>
       {stale ? <button type="button" className="pillbtn go min-h-9 px-4 text-[0.875rem]" onClick={() => location.reload()}>Reload</button> : null}
       <button type="button" className="round small" aria-label="Dismiss" onClick={noted}><XIcon size={16} weight="bold" /></button>
@@ -309,7 +310,7 @@ function Chat({ agent }: { agent: string }): ReactNode {
   const note = offline || archived ? doing : "";
   return (
     <section ref={setPage} className={"page swipe" + (panel ? " paned" : "")}>
-      <div className="relative flex min-h-0 flex-1 flex-col">
+      <div className="chat relative flex min-h-0 flex-1 flex-col">
         <header className="top">
           <Back to="/" label="Back to your mons" className="back" />
           <button ref={setFace} type="button" className="isl" aria-haspopup={wider ? undefined : "menu"} aria-expanded={wider ? panel : menu} aria-label={[mate?.name ?? "This mon", doing, going > 0 ? going + " at work" : ""].filter((t) => t !== "").join(", ")} onClick={() => (wider ? panel_set(!shown) : openMenu())}>

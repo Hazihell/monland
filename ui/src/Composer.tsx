@@ -146,24 +146,27 @@ function Knobs({ opener, shut, leaving, gone }: { opener: React.RefObject<HTMLBu
     return undefined;
   }, [leaving, shut, opener]);
   useGone(sheet, leaving, gone);
+  const knob = (k: View.Knob) => (
+    <section key={k.move}>
+      <h3>{k.move}</h3>
+      <div className={k.move === "model" ? "list" : "seg"}>
+        {k.choices.map((c) => (
+          <span key={c.to} className="contents">
+            {c.vendor === null ? null : <p>{c.vendor}</p>}
+            <button type="button" role="menuitemradio" aria-checked={c.here} aria-pressed={c.here} onClick={() => { c.here || act({ $: "Move", move: c.move, to: c.to }); k.move === "model" && shut(); }}>
+              <span>{c.text}</span>
+              {c.here && k.move === "model" ? <CheckIcon size={17} weight="bold" /> : null}
+            </button>
+          </span>
+        ))}
+      </div>
+    </section>
+  );
+  const shown = knobs.filter((k) => k.choices.length > 1);
+  // the short choices first, always in sight; the models after, scrolling in what room is left
   return (
     <div ref={sheet} className={"sheet knobs" + (leaving ? " leaving" : "")} inert={leaving} role="menu" aria-label="Model and memory">
-      {knobs.filter((k) => k.choices.length > 1).map((k) => (
-        <section key={k.move}>
-          <h3>{k.move}</h3>
-          <div className={k.move === "model" ? "list" : "seg"}>
-            {k.choices.map((c) => (
-              <span key={c.to} className="contents">
-                {c.vendor === null ? null : <p>{c.vendor}</p>}
-                <button type="button" role="menuitemradio" aria-checked={c.here} aria-pressed={c.here} onClick={() => { c.here || act({ $: "Move", move: c.move, to: c.to }); k.move === "model" && shut(); }}>
-                  <span>{c.text}</span>
-                  {c.here && k.move === "model" ? <CheckIcon size={17} weight="bold" /> : null}
-                </button>
-              </span>
-            ))}
-          </div>
-        </section>
-      ))}
+      {shown.filter((k) => k.move !== "model").map(knob)}
       <section>
         <h3>memory</h3>
         <div className="seg">
@@ -173,6 +176,7 @@ function Knobs({ opener, shut, leaving, gone }: { opener: React.RefObject<HTMLBu
         </div>
         <p className="hint">{MODES[talk === null ? 0 : 1][1]}{talk === null ? "" : " Context " + used + "% used."}</p>
       </section>
+      {shown.filter((k) => k.move === "model").map(knob)}
     </div>
   );
 }

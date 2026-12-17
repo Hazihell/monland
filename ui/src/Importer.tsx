@@ -1,3 +1,4 @@
+import { ArrowFatUpIcon, CommandIcon } from "@phosphor-icons/react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import * as Import from "../../Import.ts";
 import * as View from "../../View.ts";
@@ -123,7 +124,7 @@ export default function Importer({ agent, shut }: { agent: string; shut: () => v
         <form onSubmit={(ev) => { ev.preventDefault(); send(); }}>
           <h2>Import your past AI chats</h2>
           {DESK
-            ? <p className="sub">Choose your <code>~/.claude</code> or <code>~/.codex</code> folder (hidden: <kbd>⌘</kbd><kbd>⇧</kbd><kbd>G</kbd> in the dialog), or add an export from the website.</p>
+            ? <p className="sub">Choose your <code>~/.claude</code> or <code>~/.codex</code> folder (hidden: <kbd><CommandIcon size={13} weight="bold" role="img" aria-label="Command" /></kbd><kbd><ArrowFatUpIcon size={13} weight="bold" role="img" aria-label="Shift" /></kbd><kbd>G</kbd> in the dialog), or add an export from the website.</p>
             : <p className="sub">Import on your computer: open this site there.</p>}
           <input ref={dir} type="file" hidden {...{ webkitdirectory: "" }} onChange={(ev) => { void folder([...(ev.target.files ?? [])]); ev.target.value = ""; }} />
           <input ref={zip} type="file" accept=".zip,.json" multiple hidden onChange={(ev) => { void exports([...(ev.target.files ?? [])]); ev.target.value = ""; }} />
@@ -132,7 +133,7 @@ export default function Importer({ agent, shut }: { agent: string; shut: () => v
             const on = shown.filter((s) => !off.has(Import.import_id(s))).length;
             return (
               <fieldset key={app}>
-                <legend>{app}</legend>
+                <legend className={shown.length === 0 ? "sr-only" : ""}>{app}</legend>
                 {shown.length === 0 ? null : (
                   <details>
                     <summary>{(on < shown.length ? on + " of " : shown.length > 1 ? "All " : "") + shown.length + (shown.length === 1 ? " session" : " sessions") + " picked · choose"}</summary>
@@ -146,7 +147,7 @@ export default function Importer({ agent, shut }: { agent: string; shut: () => v
                     </div>
                   </details>
                 )}
-                <button type="button" className="pillbtn" disabled={reading} title={"From the website: " + Import.EXPORTS[app] + ", which emails you a zip."} onClick={() => zip.current?.click()}>Add a website export</button>
+                <button type="button" className="link" disabled={reading} title={"From the website: " + Import.EXPORTS[app] + ", which emails you a zip."} onClick={() => zip.current?.click()}>Add a {app} export</button>
               </fieldset>
             );
           })}</div> : null}

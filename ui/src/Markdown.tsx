@@ -176,7 +176,7 @@ export function Blocks({ x, tight = false }: { x: Md.Block[]; tight?: boolean })
       }
       case "Tabl": {
         return (
-          <div key={k} className="table">
+          <div key={k} className="tablebox">
             <table>
               <tbody>
                 {b.x.map((row, i) => (

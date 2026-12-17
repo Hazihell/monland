@@ -34,6 +34,10 @@ function useContext(agent: string): number | null {
   return useMontroop((s) => (s.agent === agent && s.talk !== null ? View.talk_percent(s.talk) : null));
 }
 
+function Loading(): ReactNode {
+  return <p className="wait px-5.5" role="status" aria-label="Loading"><i /><i /><i /></p>;
+}
+
 // the agent's subagents, background jobs and timers
 export function RunList({ agent }: { agent: string }): ReactNode {
   const held = useHeld(agent);
@@ -43,7 +47,7 @@ export function RunList({ agent }: { agent: string }): ReactNode {
   const jobs = held ? allJobs : NO_JOBS;
   const timers = held ? allTimers : NO_TIMERS;
   if (works.length + jobs.length + timers.length === 0) {
-    return held ? <p className="empty">Nothing runs right now.</p> : <p className="wait px-5.5" role="status" aria-label="Loading"><i /><i /><i /></p>;
+    return held ? <p className="empty">Nothing runs right now.</p> : <Loading />;
   }
   return (
     <div className="pb-2">
@@ -66,7 +70,7 @@ export function RunList({ agent }: { agent: string }): ReactNode {
 }
 
 export function Todos({ agent }: { agent: string }): ReactNode {
-  return useHeld(agent) ? <HeldTodos key={agent} agent={agent} /> : null;
+  return useHeld(agent) ? <HeldTodos key={agent} agent={agent} /> : <Loading />;
 }
 
 function HeldTodos({ agent }: { agent: string }): ReactNode {
