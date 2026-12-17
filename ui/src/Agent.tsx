@@ -195,7 +195,7 @@ function Fields({ a, all }: { a: Agent | null; all: All }): ReactNode {
   };
 
   return (
-    <section className="page narrow">
+    <section className="page settings">
       <header className="head">
         {a === null ? <Back to="/" label="Back to your mons" /> : <Back to={"/a/" + a.id} label="Back to the chat" />}
         <h1>{a === null ? "New mon" : form.name}</h1>

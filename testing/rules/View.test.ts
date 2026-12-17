@@ -42,15 +42,28 @@ test("a /word sends only as a command or a skill's name: any other is refused, u
   expect(v.notes).toEqual(["/deplo is no command or skill; nothing was sent."]);
 });
 
-test("a job's report reads as a tool line: its label lowercase, its device apart, its first line without its log's path", () => {
+test("a job's report reads as a tool line: its label lowercase, its device apart, its first line without its log's path, its time as a submon's", () => {
   const v = view_new("a");
   view_hear(v, view_copy(v, 0)[0]);
   view_hear(v, { $: "entry", id: 1, kind: "work", text: "[Job j1] box: exit 0 in 3 s, output in /home/u/.montroop/scratch/jobs/j1.log\n\n```\nbuilt\n```" });
   view_hear(v, { $: "entry", id: 2, kind: "work", text: "[Job j2] laptop: no word on it: the device went away while it ran" });
   view_hear(v, { $: "entry", id: 3, kind: "work", text: "[Subagent scout] done: ## Found it\n\nHerons." });
+  view_hear(v, { $: "entry", id: 4, kind: "work", text: "[Job j3] box: exit 1 in 754 s, output in /home/u/.montroop/scratch/jobs/j3.log" });
   expect(view_body(v).map((r) => (r.$ === "Msg" ? r.report : r.$))).toEqual([
-    { kind: "job", name: "job j1", outcome: null, device: "box", gist: "exit 0 in 3 s" },
+    { kind: "job", name: "job j1", outcome: null, device: "box", gist: "exit 0 in 3s" },
     { kind: "job", name: "job j2", outcome: null, device: "laptop", gist: "no word on it: the device went away while it ran" },
     { kind: "subagent", name: "scout", outcome: "done", device: "", gist: "Found it" },
+    { kind: "job", name: "job j3", outcome: null, device: "box", gist: "exit 1 in 12m" },
+  ]);
+});
+
+test("a submon stopped by the user reads as one sentence, in its line and opened", () => {
+  const v = view_new("a");
+  view_hear(v, view_copy(v, 0)[0]);
+  view_hear(v, { $: "entry", id: 1, kind: "work", text: "[Subagent orders] stopped: by the user. Its worktree and branch stay: send it a message to resume." });
+  view_hear(v, { $: "entry", id: 2, kind: "work", text: "[Subagent scout] stopped: its device went away." });
+  expect(view_body(v).flatMap((r) => (r.$ === "Msg" ? [[r.report, r.body]] : []))).toEqual([
+    [{ kind: "subagent", name: "orders", outcome: null, device: "", gist: "Stopped by the user. Its worktree and branch stay: send it a message to resume." }, [{ $: "Para", x: [{ $: "Text", x: "Stopped by the user. Its worktree and branch stay: send it a message to resume." }] }]],
+    [{ kind: "subagent", name: "scout", outcome: "stopped", device: "", gist: "its device went away." }, [{ $: "Para", x: [{ $: "Text", x: "Its device went away." }] }]],
   ]);
 });

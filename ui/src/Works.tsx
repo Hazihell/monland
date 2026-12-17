@@ -60,8 +60,7 @@ export function useNow(on: boolean): number {
 
 // how long its latest run has run: till now, or till it ended
 function work_span(w: View.SessionRow, now: number): string {
-  const s = Math.max(0, Math.round(((w.ended ?? now) - w.started) / 1000));
-  return s < 60 ? s + "s" : s < 3600 ? Math.floor(s / 60) + "m" : Math.floor(s / 3600) + "h " + Math.floor((s % 3600) / 60) + "m";
+  return View.lasted(Math.max(0, Math.round(((w.ended ?? now) - w.started) / 1000)));
 }
 
 export function WorkFace({ w, size }: { w: View.SessionRow; size: number }): ReactNode {

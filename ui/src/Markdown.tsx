@@ -132,11 +132,12 @@ export function Spans({ x }: { x: Md.Span[] }): ReactNode {
       }
       case "Link": {
         const todo = TODO.exec(s.k);
+        const named = View.media_kind(s.k) !== null && Md.spans_text(s.x) === s.k;
         return todo !== null
           ? <Link key={k} to="/a/$agent/todo" params={{ agent: todo[1] }} hash={todo[2]} className="ref"><ListChecksIcon size={16} /><span><Spans x={s.x} /></span></Link>
           : View.store_file(s.k)
           ? <Chip key={k} url={s.k} name={Md.spans_text(s.x)} />
-          : <a key={k} href={s.k} title={s.t === "" ? undefined : s.t} target="_blank" rel="noopener">{View.media_kind(s.k) !== null && Md.spans_text(s.x) === s.k ? s.k.split("/").pop() : <Spans x={s.x} />}</a>;
+          : <a key={k} href={s.k} title={named ? s.k : s.t === "" ? undefined : s.t} target="_blank" rel="noopener">{named ? s.k.split("/").pop() : <Spans x={s.x} />}</a>;
       }
       case "Pict": {
         return <Pict key={k} s={s} />;

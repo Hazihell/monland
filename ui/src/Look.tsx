@@ -54,7 +54,7 @@ function Editor({ agent, mate }: { agent: string; mate: View.Mate }): ReactNode 
     });
   };
   return (
-    <section className="page narrow">
+    <section className="page">
       <header className="head">
         <Back to={"/a/" + agent + "/edit"} label="Back to its settings" />
         <h1>{mate.name}</h1>

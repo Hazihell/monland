@@ -103,7 +103,7 @@ export function Settings(): ReactNode {
     signed_out();
   };
   return (
-    <section className="page narrow">
+    <section className="page settings">
       <header className="head"><Back to="/" label="Back to your mons" /><h1>Settings</h1></header>
       <div className="scroll">
         <h2 className="label pt-2">Accent</h2>

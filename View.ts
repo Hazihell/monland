@@ -792,6 +792,10 @@ export function limit_note(vendor: Vendor, does: string, until: number | null, n
   return "Usage limit on " + vendor + ", " + (until === null ? "reset time unknown" : does + " at " + clock(until, now));
 }
 
+export function lasted(s: number): string {
+  return s < 60 ? s + "s" : s < 3600 ? Math.floor(s / 60) + "m" : Math.floor(s / 3600) + "h " + Math.floor((s % 3600) / 60) + "m";
+}
+
 export function clock(at: number, now = Date.now()): string {
   const day = new Date(at).toDateString() === new Date(now).toDateString() ? {} : { weekday: "short", day: "numeric", month: "short" } as const;
   return new Date(at).toLocaleString(undefined, { ...day, hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
@@ -1146,7 +1150,8 @@ function entry_of(entry: Entry, before: Entry | undefined): Of {
 
 function entry_rows(id: number | null, kind: Kind, text: string, images: string[] = [], of: Of = { tool: "", apart: false }, from?: string, pair?: string): Row[] {
   const call = kind === "tool" ? Call.call_parse(text) : null;
-  const wake = kind === "work" ? wake_read(text) : null;
+  const read = kind === "work" ? wake_read(text) : null;
+  const wake = read?.outcome === "stopped" && read.text.startsWith("by ") ? { ...read, outcome: null, text: "Stopped " + read.text } : read;
   const label = of.apart ? "↳ " + (of.tool === "" ? "" : Call.tool_name(of.tool) + " ") + "result" : "result";
   const said = wake === null ? text : wake.outcome === null ? wake.text : wake.text.charAt(0).toUpperCase() + wake.text.slice(1);
   const body = call === null ? entry_body(kind, said, label, of.tool) : [];
@@ -1162,7 +1167,7 @@ function report_of(wake: Read): Report {
   const job = wake.kind === "job" ? /^([^:\n]+): (.*?)(?:, output in .*)?$/.exec(first) : null;
   const bare = wake.who.slice(wake.who.indexOf(" ") + 1);
   const name = wake.kind === null ? wake.who : wake.kind === "subagent" ? bare : wake.kind + " " + bare;
-  return { kind: wake.kind ?? "agent", name, outcome: wake.outcome, device: job?.[1] ?? "", gist: job === null ? Md.md_flat(first.replace(/^#{1,6}\s+/, "")) : job[2] };
+  return { kind: wake.kind ?? "agent", name, outcome: wake.outcome, device: job?.[1] ?? "", gist: job === null ? Md.md_flat(first.replace(/^#{1,6}\s+/, "")) : job[2].replace(/ in (\d+) s$/, (_, n: string) => " in " + lasted(Number(n))) };
 }
 
 function entry_body(kind: Kind, text: string, label: string, tool: string): Md.Block[] {

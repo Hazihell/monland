@@ -597,9 +597,9 @@
   .panel .item.work :is(.said, .how) {
     display: none;
   }
-  .panel .todo .answers {
-    display: grid;
-    justify-content: start;
+  .panel .answers .pillbtn {
+    padding-inline: 0.75rem;
+    font-size: 0.875rem;
   }
 
   .page {
@@ -607,16 +607,8 @@
     --gut: max(0px, (100% - var(--col)) / 2);
     container-type: inline-size;
   }
-  .page.narrow {
-    --col: 36rem;
-  }
   @container (width < 53.25rem) {
-    .page:not(.narrow) > * {
-      --gut: 0px;
-    }
-  }
-  @container (width < 43.25rem) {
-    .page.narrow > * {
+    .page > * {
       --gut: 0px;
     }
   }
@@ -636,11 +628,11 @@
   .head > .round + h1 {
     padding-left: 0.375rem;
   }
+  .head > h1 + * {
+    margin-left: 0.25rem;
+  }
   .head:has(> .round:first-child) {
     margin-left: calc(var(--gut) - min(var(--gut), 3.625rem));
-  }
-  .head:has(> .round:first-child):has(> .round:last-child:not(:first-child)) {
-    margin-right: calc(var(--gut) - min(var(--gut), 3.625rem));
   }
   .head h1 {
     flex: 1;
@@ -685,9 +677,6 @@
   }
   .page > .lede {
     padding-bottom: 0.75rem;
-  }
-  .narrow .lede {
-    max-width: none;
   }
   .label {
     padding: 2.25rem 1.375rem 0.5rem;
@@ -745,13 +734,14 @@
     white-space: nowrap;
   }
   .ag small {
-    display: block;
+    display: -webkit-box;
     grid-area: said;
     overflow: hidden;
     color: var(--mid);
     font-size: 0.9375rem;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+    overflow-wrap: anywhere;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 1;
   }
   .item {
     display: flex;
@@ -767,14 +757,14 @@
   .item > svg:first-child {
     width: 2rem;
   }
-  .narrow .item > :first-child:not(p) {
+  .settings .item > :first-child:not(p) {
     align-self: center;
     margin-top: 0;
   }
-  .narrow .item > svg:first-child {
+  .settings .item > svg:first-child {
     width: 1.25rem;
   }
-  .narrow .item > .av:first-child {
+  .settings .item > .av:first-child {
     margin-inline: -0.375rem;
   }
   .item p {
@@ -817,8 +807,6 @@
   }
   .empty {
     padding: 0.75rem 1.375rem;
-    color: var(--mid);
-    font-size: 0.9375rem;
   }
   .page > .empty {
     margin-inline: var(--gut);
@@ -2710,8 +2698,8 @@
   }
 
   /* one submon's page: its head as every page's, its face before its name, cut short before what
-     can be done to it; under it what it does, how it runs and how full its context is, then its
-     branch, two lines high in every state */
+     can be done to it, or on a phone on two lines; under it what it does, how it runs and how full
+     its context is, then its branch */
   .work-page .head > .round + .av {
     margin-left: 0.375rem;
   }
@@ -2724,11 +2712,16 @@
   }
   @media (max-width: 30rem) {
     .work-page .head h1 {
+      display: -webkit-box;
       font-size: 1.5rem;
+      line-height: 1.05;
+      white-space: normal;
+      overflow-wrap: anywhere;
+      -webkit-box-orient: vertical;
+      -webkit-line-clamp: 2;
     }
   }
   .work-sub {
-    min-height: 3.5rem;
     margin-inline: var(--gut);
     padding: 0 1.375rem 0.75rem;
     color: var(--mid);
@@ -2793,9 +2786,6 @@
   .work-page > .box {
     width: calc(100% - 2.75rem);
     max-width: calc(46rem - 2.75rem);
-  }
-  .report {
-    border-color: color-mix(in oklab, var(--ok) 45%, transparent);
   }
   .report > .prose:first-child > :first-child {
     margin-top: 0;
@@ -2867,7 +2857,7 @@
     gap: 0.1875rem;
     color: var(--act-ink);
     font-size: 0.875rem;
-    font-weight: 700;
+    font-weight: 600;
     font-variant-numeric: tabular-nums;
   }
   .ag .trail {
@@ -3203,7 +3193,12 @@
   .todo-sheet form {
     display: grid;
     gap: 0.625rem;
-    padding: 1rem;
+    padding: 1rem calc(1.375rem - 1px);
+  }
+  @media (min-width: 48rem) {
+    .todo-sheet form {
+      padding-inline: 1rem;
+    }
   }
   .todo-sheet label > span {
     display: block;
