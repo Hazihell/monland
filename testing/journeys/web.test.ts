@@ -808,8 +808,8 @@ test.concurrent("on a phone a reply's code block of long lines and its table fit
   await page.goto(k.url + "/a/" + k.agent);
   await page.getByRole("textbox", { name: "Message Montroop" }).fill("j-wrap: standup");
   await page.getByRole("button", { name: "Send" }).click();
-  const block = page.locator(".talk pre").filter({ hasText: "- Payers:" });
-  const box = page.locator(".talk .tablebox").filter({ hasText: "checkout widget" });
+  const block = page.locator(".talk pre").filter({ hasText: "- Payers:" }).last();
+  const box = page.locator(".talk .tablebox").filter({ hasText: "checkout widget" }).last();
   await page.getByText("That's the lot.").waitFor();
 
   const fit = await block.evaluate((pre) => {
@@ -832,7 +832,7 @@ test.concurrent("on a phone a reply's code block of long lines and its table fit
   await block.getByRole("button", { name: "Copy" }).click();
   expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(lines.join("\n"));
   expect(await box.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
-  const code = page.locator(".talk pre").filter({ hasText: "export async" });
+  const code = page.locator(".talk pre").filter({ hasText: "export async" }).last();
   const last_row = await code.evaluate((pre) => {
     const line = pre.querySelector("code > span") as Element, range = document.createRange();
     range.setStart(line.firstChild as Node, 0);
