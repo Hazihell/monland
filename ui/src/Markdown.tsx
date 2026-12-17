@@ -72,6 +72,25 @@ function Chip({ url, name }: { url: string; name: string }): ReactNode {
   );
 }
 
+function url_of(href: string): URL | null {
+  try {
+    return new URL(href);
+  } catch {
+    return null;
+  }
+}
+
+export function short_links(x: Md.Span[]): Md.Span[] {
+  return x.map((s) => {
+    const url = s.$ === "Link" && Md.spans_text(s.x) === s.k ? url_of(s.k) : null;
+    if (s.$ !== "Link" || url === null || !url.protocol.startsWith("http")) {
+      return s;
+    }
+    const steps = url.pathname.split("/").filter((p) => p !== "");
+    return { ...s, x: [{ $: "Text", x: [url.host, ...(steps.length > 2 ? ["…", ...steps.slice(-2)] : steps)].join("/") }], t: s.k };
+  });
+}
+
 function Pict({ s }: { s: Extract<Md.Span, { $: "Pict" }> }): ReactNode {
   const title = s.t === "" ? undefined : s.t;
   switch (View.media_kind(s.k)) {
@@ -117,7 +136,7 @@ export function Spans({ x }: { x: Md.Span[] }): ReactNode {
           ? <Link key={k} to="/a/$agent/todo" params={{ agent: todo[1] }} hash={todo[2]} className="ref"><ListChecksIcon size={16} /><span><Spans x={s.x} /></span></Link>
           : View.store_file(s.k)
           ? <Chip key={k} url={s.k} name={Md.spans_text(s.x)} />
-          : <a key={k} href={s.k} title={s.t === "" ? undefined : s.t} target="_blank" rel="noopener"><Spans x={s.x} /></a>;
+          : <a key={k} href={s.k} title={s.t === "" ? undefined : s.t} target="_blank" rel="noopener">{View.media_kind(s.k) !== null && Md.spans_text(s.x) === s.k ? s.k.split("/").pop() : <Spans x={s.x} />}</a>;
       }
       case "Pict": {
         return <Pict key={k} s={s} />;

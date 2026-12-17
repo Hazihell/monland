@@ -279,7 +279,7 @@ test.concurrent("the owner edits an item in a sheet and keeps their typing as th
   await k.kill();
 });
 
-test.concurrent("the owner taps a file a mon names by its path in a todo item, and the file opens, not the item's edit sheet", async () => {
+test.concurrent("the owner taps a file a mon names by its path in a todo item, shown by its file name alone, and the file opens, not the item's edit sheet", async () => {
   const k = await Troop.up();
   const res = await fetch(k.url + "/api/media?agent=" + k.agent + "&name=cabins.html", { method: "POST", headers: { cookie: k.cookie }, body: "<h1>Cabins</h1>" });
   const url = ((await res.json()) as { url: string }).url;
@@ -288,7 +288,7 @@ test.concurrent("the owner taps a file a mon names by its path in a todo item, a
   await page.goto(k.url + "/a/" + k.agent + "/todo");
 
   const opened = page.waitForEvent("popup");
-  await page.getByRole("link", { name: url }).tap();
+  await page.getByRole("link", { name: /^[0-9a-f]{16}\.html$/ }).tap();
   const file = await opened;
   await file.getByRole("heading", { name: "Cabins" }).waitFor();
   expect(new URL(file.url()).pathname).toBe(url);
@@ -420,7 +420,7 @@ test.concurrent("the owner sees a submon's todo list folded to what it works on 
   await k.kill();
 });
 
-test.concurrent("the owner sees every mon's items waiting on them, grouped by mon and oldest first, and adds one to a chat", async () => {
+test.concurrent("the owner sees every mon's items waiting on them, grouped by mon and oldest first, a link shortened to its host and path with the whole of it on hover, and adds one to a chat", async () => {
   const k = await Troop.up();
   const t = tag();
   const todo = (agent: string, args: object) => k.api("POST", "/api/agents/" + agent + "/todo", args);
@@ -437,9 +437,11 @@ test.concurrent("the owner sees every mon's items waiting on them, grouped by mo
   await page.getByRole("link", { name: "Waiting on you 3" }).click();
   const texts = page.getByRole("article").locator("p:first-child");
   await texts.first().waitFor();
-  expect(await texts.allTextContents()).toEqual(["Approve PR 18 https://example.com/pr/18", "Pick a name", "Answer: which colour?"]);
+  expect(await texts.allTextContents()).toEqual(["Approve PR 18 example.com/pr/18", "Pick a name", "Answer: which colour?"]);
   await page.getByRole("group", { name: "Other" }).getByText("Answer: which colour?").waitFor();
-  expect(await page.getByRole("link", { name: "https://example.com/pr/18" }).getAttribute("href")).toBe("https://example.com/pr/18");
+  const link = page.getByRole("link", { name: "example.com/pr/18" });
+  expect(await link.getAttribute("href")).toBe("https://example.com/pr/18");
+  expect(await link.getAttribute("title")).toBe("https://example.com/pr/18");
   await page.getByRole("button", { name: "Note" }).click();
   await page.getByText("Tests pass.").waitFor();
 

@@ -7,7 +7,7 @@ import type { Item } from "../../Todo.ts";
 import * as View from "../../View.ts";
 import { Face } from "./Avatar.tsx";
 import { Back } from "./Back.tsx";
-import { Blocks, Spans } from "./Markdown.tsx";
+import { Blocks, short_links, Spans } from "./Markdown.tsx";
 import { note, useMontroop } from "./Montroop.ts";
 import { ref_add } from "./Refs.ts";
 import { useNow } from "./Works.tsx";
@@ -61,7 +61,7 @@ function Card({ h, handled, tick }: { h: Held; handled: boolean; tick: () => voi
   return (
     <article className={"waited" + (handled ? " handled" : "")} aria-labelledby={id}>
       <div onClick={(ev) => h.w.noted && !(ev.target instanceof Element && ev.target.closest("a, button") !== null) && flip()}>
-        <p id={id}><Spans x={Md.md_spans(h.w.text)} /></p>
+        <p id={id}><Spans x={short_links(Md.md_spans(h.w.text))} /></p>
         <p className="meta">
           <Age since={h.w.since} />
           {h.w.noted ? <button type="button" aria-expanded={open} onClick={flip}>Note<CaretDownIcon size={13} weight="bold" /></button> : null}
@@ -75,7 +75,7 @@ function Card({ h, handled, tick }: { h: Held; handled: boolean; tick: () => voi
       <div className="acts">
         <Answers agent={h.agent} w={h.w} off={handled} />
         <ToChat agent={h.agent} w={h.w} off={handled} />
-        <button type="button" className="round tick" aria-label="Done" aria-pressed={handled} disabled={handled} onClick={tick}><CheckIcon size={18} weight="bold" /></button>
+        <button type="button" className="round tick" aria-label="Done" aria-pressed={handled} disabled={handled} onClick={tick}><CheckIcon size={20} /></button>
       </div>
     </article>
   );

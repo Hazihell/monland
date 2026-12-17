@@ -4,7 +4,7 @@ import { text_of } from "../../Json.ts";
 import * as Md from "../../Md.ts";
 import type { Item } from "../../Todo.ts";
 import * as View from "../../View.ts";
-import { Spans } from "./Markdown.tsx";
+import { short_links, Spans } from "./Markdown.tsx";
 import { note } from "./Montroop.ts";
 import { useGone } from "./Pages.tsx";
 import { Answers, ToChat } from "./Waiting.tsx";
@@ -124,25 +124,6 @@ function Sheet({ draft, set, items, send, close, leaving, gone }: { draft: Draft
       </form>
     </dialog>
   );
-}
-
-function url_of(href: string): URL | null {
-  try {
-    return new URL(href);
-  } catch {
-    return null;
-  }
-}
-
-function short_links(x: Md.Span[]): Md.Span[] {
-  return x.map((s) => {
-    const url = s.$ === "Link" && Md.spans_text(s.x) === s.k ? url_of(s.k) : null;
-    if (s.$ !== "Link" || url === null || !url.protocol.startsWith("http")) {
-      return s;
-    }
-    const steps = url.pathname.split("/").filter((p) => p !== "");
-    return { ...s, x: [{ $: "Text", x: [url.host, ...(steps.length > 2 ? ["…", ...steps.slice(-2)] : steps)].join("/") }], t: s.k };
-  });
 }
 
 function Row({ item, send, edit, topic, agent }: { item: Item; send: Send; edit: () => void; topic: boolean; agent?: string }): ReactNode {
