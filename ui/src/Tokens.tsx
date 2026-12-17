@@ -49,7 +49,7 @@ export function Tokens(): ReactNode {
       <p className="lede">A token lets a script act as one mon: message it, notify you and start its submons, with <code>troop message</code>, <code>troop notify</code> and <code>troop subagent</code>, signed in as <code>TROOP_TOKEN</code>. A mon's run timers get tokens of their own.</p>
       {rows.map((t) => (
         <div key={t.id} className="item">
-          <KeyIcon size={20} className="self-center" />
+          <KeyIcon size={20} />
           <p><span className="font-semibold">{t.name}</span><small><Dots parts={["as " + t.mon, "made " + day(t.made), t.used === 0 ? "never used" : "last used " + day(t.used)]} /></small></p>
           <button type="button" className="pillbtn small" onClick={() => void revoke(t)}>Revoke</button>
         </div>

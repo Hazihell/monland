@@ -491,7 +491,11 @@
     }
     /* the title's heavy face draws in from its box: its stem on the rows' text */
     .side .head {
-      padding-left: 5.5rem;
+      padding-left: 5.25rem;
+    }
+    /* the faces on the list's button's axis */
+    .side :is(.ag, .waitrow) {
+      padding-left: 0.625rem;
     }
     .split .head h1 {
       font-size: 2rem;
@@ -656,9 +660,6 @@
   .head > .round + h1 {
     padding-left: 0.375rem;
   }
-  .page > .head > h1:first-child {
-    padding-left: 0.25rem;
-  }
   /* given room, a back button hangs beside the column, so the title starts on its edge, and a
      button at the end hangs as far on the other side */
   .head:has(> .round:first-child) {
@@ -724,14 +725,15 @@
     padding-top: 0;
   }
 
-  /* an agent in a list: its avatar acts out what it does, the line under its name says it */
+  /* an agent in a list: its avatar acts out what it does, the line under its name says it; the
+     face's drawn edge, not its box, on the page's edge */
   .ag {
     display: flex;
     align-items: center;
     gap: 0.75rem;
     min-height: 5rem;
     margin-inline: 0.375rem;
-    padding: 0.375rem 1rem 0.375rem 0.875rem;
+    padding: 0.375rem 1rem 0.375rem 0.5625rem;
     border-radius: 1.75rem;
     transition: background-color 180ms var(--ease-out);
   }
@@ -777,13 +779,28 @@
   .item > svg:first-child {
     width: 2rem;
   }
+  /* in a form's lists the leading glyph sits on the column's edge, centred on its row; a drawn
+     face gives up the room round its body, so its words start where an icon's do */
+  .narrow .item > :first-child:not(p) {
+    align-self: center;
+    margin-top: 0;
+  }
+  .narrow .item > svg:first-child {
+    width: 1.25rem;
+  }
+  .narrow .item > .av:first-child {
+    margin-inline: -0.375rem;
+  }
   .item p {
     min-width: 0;
     flex: 1;
     overflow-wrap: anywhere;
   }
-  .item > .pillbtn {
+  .item > :is(.pillbtn, .round) {
     align-self: center;
+  }
+  .item > p + .pillbtn {
+    margin-left: 0.75rem;
   }
   .item small {
     display: block;
@@ -791,17 +808,15 @@
     font-size: 0.875rem;
     text-wrap: pretty;
   }
-  /* a list with nothing in it: one quiet line where its first row's words would start, the same on
-     every page */
+  /* a list with nothing in it: one quiet line on the column's edge, the same on every page */
   .empty {
-    padding: 0.75rem 1.375rem 0.75rem 4.125rem;
+    padding: 0.75rem 1.375rem;
     color: var(--mid);
     font-size: 0.9375rem;
   }
   .page > .empty {
     margin-inline: var(--gut);
     padding-top: 0;
-    padding-left: 1.375rem;
   }
 
   /* the chat's column: its text, cards, box and round buttons share its two edges */
@@ -1672,12 +1687,13 @@
     font-size: 0.875rem;
     font-weight: 400;
     line-height: 1.4;
-    text-wrap: balance;
+    text-wrap: pretty;
   }
+  /* a row's words end 24px before its control, so rows of one kind share a text edge */
   .set:has(.switch) {
     grid-template-columns: 1fr auto;
     align-items: center;
-    gap: 1rem;
+    gap: 1.5rem;
   }
   .set textarea {
     min-height: 9rem;
@@ -2007,7 +2023,8 @@
     background: var(--raise);
     color: var(--ink);
   }
-  .picks {
+  /* the shapes and the colors under them share five columns, each swatch centred under its shape */
+  .picks, .swatches.cells {
     display: grid;
     grid-template-columns: repeat(5, minmax(0, 4.5rem));
     justify-content: space-between;
@@ -2034,11 +2051,6 @@
     gap: 0.375rem;
     padding-inline: 1.375rem;
   }
-  /* a look's colors in five columns, the first and last on the column's edges */
-  .swatches.cells {
-    display: grid;
-    grid-template-columns: repeat(5, auto);
-  }
   .swatches button, .swatches label {
     display: grid;
     place-items: center;
@@ -2054,6 +2066,9 @@
     background: var(--s);
     box-shadow: inset 0 0 0 1px var(--edge);
     transition: box-shadow 180ms var(--ease-out);
+  }
+  .swatches.cells button {
+    margin-inline: auto;
   }
   /* the ring drawn inside, so a picked swatch keeps the row's edges */
   .swatches [aria-pressed="true"] i {
@@ -2600,18 +2615,11 @@
     -webkit-box-orient: vertical;
     -webkit-line-clamp: 2;
   }
-  small.how {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    column-gap: 0.625rem;
-    color: var(--mid);
-    font-size: 0.875rem;
-  }
   .gauge {
     display: inline-flex;
     align-items: center;
     gap: 0.375rem;
+    vertical-align: bottom;
     font-variant-numeric: tabular-nums;
   }
   .gauge > i {
@@ -2665,12 +2673,6 @@
     color: var(--mid);
     font-size: 0.875rem;
   }
-  .work-sub > p:first-child {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    column-gap: 0.625rem;
-  }
   .work-sub .branch {
     display: block;
     overflow: hidden;
@@ -2717,9 +2719,13 @@
     padding-bottom: 0.75rem;
     mask-image: linear-gradient(to bottom, transparent, #000 0.75rem);
   }
-  /* its log, its todo strip and its message box on the head's edges */
+  /* its log, its todo strip and its message box on the head's edges; their chevrons centred where
+     the round buttons are */
   .work-log .row {
     padding-inline: 1.375rem;
+  }
+  .work-log .line > summary {
+    padding-right: calc(1.375rem - 6.5px);
   }
   .work-log .msg.user {
     max-width: 88%;
@@ -2763,7 +2769,7 @@
     align-items: center;
     gap: 0.75rem;
     margin: 0 calc(var(--gut, 0px) + 0.375rem) 0.25rem;
-    padding: 0.625rem 1rem 0.625rem 0.875rem;
+    padding: 0.625rem 1rem 0.625rem 0.5625rem;
     border-radius: 1.25rem;
     color: var(--act-ink);
     font-weight: 600;
@@ -2814,11 +2820,15 @@
     padding-bottom: 0.5rem;
   }
   /* a mon's name over its cards: a glass pill that stays at the top, under the scroller's fade,
-     while they pass under it */
+     while they pass under it; the first as far under the head as any page's first line */
+  .scroll:has(> .waits) {
+    animation: none;
+    mask-image: linear-gradient(transparent, #000 1rem);
+  }
   .waits > a {
     position: sticky;
     z-index: 1;
-    top: 2.5rem;
+    top: 1rem;
     display: flex;
     width: fit-content;
     align-items: center;
@@ -2834,7 +2844,7 @@
     font-size: 1.0625rem;
   }
   .waits:first-child > a {
-    margin-top: 2.5rem;
+    margin-top: 1rem;
   }
   .waited {
     margin: 0.25rem 1.375rem 0.5rem;
@@ -2910,6 +2920,9 @@
     flex-wrap: wrap;
     flex-basis: 100%;
     gap: inherit;
+    padding-bottom: 0.75rem;
+    border-bottom: 1px solid var(--edge);
+    margin-bottom: 0.25rem;
   }
   .waited .acts {
     margin-top: 0.75rem;
@@ -3190,7 +3203,7 @@
     align-items: center;
     gap: 0.5rem;
     min-height: 2.75rem;
-    padding: 0 0.875rem;
+    padding: 0 calc(1.375rem - 7.5px) 0 0.875rem;
     color: var(--mid);
     font-size: 0.875rem;
     list-style: none;

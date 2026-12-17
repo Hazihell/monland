@@ -14,7 +14,7 @@ import { Blocks } from "./Markdown.tsx";
 import { CallBody, ToolIcon } from "./Rows.tsx";
 import { todo_left, TodoList, useTodo } from "./Todo.tsx";
 import { viewer_open } from "./Viewer.tsx";
-import { useNow, useWorks, work_act, work_live, work_stoppable, work_workers, STATES, WorkFace, WorkLine, WorkMeter, WorkState, WorkStop } from "./Works.tsx";
+import { useNow, useWorks, work_act, work_live, work_stoppable, work_workers, STATES, WorkFace, WorkLine, WorkState, WorkStop } from "./Works.tsx";
 
 // one subagent's page: what it is and does now, how it runs, its log as
 // it comes (newest at the bottom, followed while at the bottom), its
@@ -358,7 +358,6 @@ export function WorkPage({ agent, id }: { agent: string; id: string }): ReactNod
   }
   const name = row?.name ?? d?.name ?? "";
   const stopped = row?.status === "failed" || row?.status === "stopped";
-  const meter = row?.meter ?? null;
   const archived = () => void navigate({ to: "/a/$agent/running", params: { agent }, replace: true });
   const archive = async () => {
     if (!confirm("Archive " + name + "? Its worktree and branch are removed; its record stays.")) {
@@ -379,7 +378,7 @@ export function WorkPage({ agent, id }: { agent: string; id: string }): ReactNod
       </header>
       <div className="work-meta">
         <div className="work-sub">
-          <p><span>{row === undefined ? d === null ? "" : d.archived ? "Archived" : STATES[d.status] : <WorkLine w={row} now={now} how />}</span>{meter === null ? null : <WorkMeter m={meter} />}</p>
+          <p>{row === undefined ? d === null ? "" : d.archived ? "Archived" : STATES[d.status] : <WorkLine w={row} now={now} how />}</p>
           {d === null || d.branch === "" ? null : <p><bdi className="branch">{d.branch}</bdi></p>}
         </div>
         {stoppable && row !== undefined ? <WorkStop works={works} w={row} /> : null}

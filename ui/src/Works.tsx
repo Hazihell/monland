@@ -98,13 +98,14 @@ function work_how(w: View.SessionRow): string[] {
 }
 
 // what it does, how long its latest run has run and what it waits on;
-// how: how it runs too
+// how: how it runs and how full its context is too
 export function WorkLine({ w, now, waits = "", how = false }: { w: View.SessionRow; now: number; waits?: string; how?: boolean }): ReactNode {
-  return <Dots parts={[work_state(w, now) === "" ? null : <WorkState w={w} now={now} />, <span className="tabular-nums">{work_span(w, now)}</span>, waits, ...(how ? work_how(w) : [])]} />;
+  const parts = [work_state(w, now) === "" ? null : <WorkState w={w} now={now} />, <span className="tabular-nums">{work_span(w, now)}</span>, waits];
+  return <Dots parts={how ? metered([...parts, ...work_how(w)], w.meter) : parts} />;
 }
 
 // how full its context was at its latest request, as a small bar
-export function WorkMeter({ m }: { m: View.Meter }): ReactNode {
+function WorkMeter({ m }: { m: View.Meter }): ReactNode {
   const full = Math.ceil((m.tokens * 100) / m.window);
   return (
     <span className="gauge" role="meter" aria-label="Context used" aria-valuemin={0} aria-valuemax={100} aria-valuenow={full}>
@@ -113,18 +114,19 @@ export function WorkMeter({ m }: { m: View.Meter }): ReactNode {
   );
 }
 
+// parts with the meter joined to the last, so a line never starts with the bar
+function metered(parts: ReactNode[], m: View.Meter | null): ReactNode[] {
+  const shown = parts.filter((p) => p !== null && p !== "");
+  if (m === null) {
+    return shown;
+  }
+  return shown.length === 0 ? [<WorkMeter m={m} />] : [...shown.slice(0, -1), <>{shown.at(-1)} · <WorkMeter m={m} /></>];
+}
+
 // how it runs, and how full its context is
 function WorkHow({ w }: { w: View.SessionRow }): ReactNode {
-  const how = work_how(w).filter((x) => x !== "");
-  if (how.length === 0 && w.meter === null) {
-    return null;
-  }
-  return (
-    <small className="how">
-      {how.length === 0 ? null : <span><Dots parts={how} /></span>}
-      {w.meter === null ? null : <WorkMeter m={w.meter} />}
-    </small>
-  );
+  const parts = metered(work_how(w), w.meter);
+  return parts.length === 0 ? null : <small className="how"><Dots parts={parts} /></small>;
 }
 
 // stops it, the same button wherever it shows
