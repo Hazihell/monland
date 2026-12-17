@@ -74,6 +74,23 @@ test.concurrent("the owner opens a subagent from what runs, reads its result, an
   await k.kill();
 });
 
+test.concurrent("a subagent's report shows in its agent's chat as one folded line, which opens to the whole report", async () => {
+  const k = await Troop.up();
+  const t = tag();
+  await fake.next(t + ": survey", { what: "reply", text: "## Heron survey\n\n" + t + " herons stay all winter." });
+  await fake.next(t + " herons stay all winter.", { what: "reply", text: t + " noted" });
+  await k.subagents({ task: t + ": survey", name: "survey", memory: false });
+  const page = await phone(k, true);
+  await page.goto(k.url + "/a/" + k.agent);
+  await page.getByText(t + " noted").waitFor();
+
+  const report = page.locator("summary").filter({ hasText: "Heron survey" });
+  expect([await report.textContent(), await page.getByText(t + " herons stay all winter.").count()]).toEqual(["surveyDoneHeron survey", 0]);
+  await report.tap();
+  await page.getByText(t + " herons stay all winter.").waitFor();
+  await k.kill();
+});
+
 test.concurrent("the owner sees in what runs a subagent's task and model, and that it waits on a usage limit till its reset, and opens it", async () => {
   const k = await Troop.up();
   await fake.next("j3: tally the herons", { what: "error", kind: "usage-limit", reset: Date.now() + 3600e3 });

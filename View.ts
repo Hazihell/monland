@@ -9,7 +9,7 @@ import type { Bg, Job } from "./Machine.ts";
 import type { Mode, Status } from "./Session.ts";
 import type { Told } from "./Wire.ts";
 import { rec } from "./Json.ts";
-import { wake_read } from "./Wake.ts";
+import { wake_read, type Outcome, type Read, type Sender } from "./Wake.ts";
 
 export type Part = [number, number];
 
@@ -73,6 +73,10 @@ export type SessionPage = SessionRow & {
 
 // who a subagent is in its agent's chat
 export const SUBAGENT = "Subagent ";
+
+// a message to the agent from no person, read once: its sender (a subagent
+// by its bare name), a subagent's outcome, and its first line
+export type Report = { kind: Sender; name: string; outcome: Outcome | null; gist: string };
 
 // a subagent's media files the app shows inline, by name
 export const PICTURE = /\.(png|jpe?g|gif|webp|avif)$/i;
@@ -250,7 +254,7 @@ export type Act =
 export type Row =
   | { $: "Sum"; id: number; n: number; msgs: number; text: string }
   | { $: "Box"; id: number; n: number; msgs: number; text: string; rows: Row[] }
-  | { $: "Msg"; id: number | null; kind: Kind; who: string; text: string; body: Md.Block[]; call: Call.Call | null; images: string[]; queued?: boolean; from?: string; of?: string; writing?: true }
+  | { $: "Msg"; id: number | null; kind: Kind; who: string; text: string; body: Md.Block[]; call: Call.Call | null; images: string[]; queued?: boolean; from?: string; of?: string; writing?: true; report?: Report }
   | { $: "Line"; id: number | null; call: Call.Call; echo: string | null; rows: Row[]; phase?: Phase }
   | { $: "Cap"; text: string; think?: true; wait?: true }
 
@@ -1140,14 +1144,20 @@ function entry_of(entry: Entry, before: Entry | undefined): Of {
 
 function entry_rows(id: number | null, kind: Kind, text: string, images: string[] = [], of: Of = { tool: "", apart: false }, from?: string, pair?: string): Row[] {
   const call = kind === "tool" ? Call.call_parse(text) : null;
-  const report = kind === "work" ? wake_read(text) : null;
+  const wake = kind === "work" ? wake_read(text) : null;
   const label = of.apart ? "↳ " + (of.tool === "" ? "" : Call.tool_name(of.tool) + " ") + "result" : "result";
-  const body = call === null ? entry_body(kind, report?.text ?? text, label, of.tool) : [];
+  const said = wake === null ? text : wake.outcome === null ? wake.text : wake.text.charAt(0).toUpperCase() + wake.text.slice(1);
+  const body = call === null ? entry_body(kind, said, label, of.tool) : [];
   const named = body.some((b) => b.$ === "File" && b.k.startsWith(label));
-  const who = report?.who ?? WHO[kind] ?? (kind === "echo" && of.apart && !named ? label : "");
+  const who = wake?.who ?? WHO[kind] ?? (kind === "echo" && of.apart && !named ? label : "");
   const pics = images.filter((name) => !text.includes("/" + name));
-  const sent = { ...(from === undefined ? {} : { from }), ...(pair === undefined ? {} : { of: pair }) };
+  const sent = { ...(from === undefined ? {} : { from }), ...(pair === undefined ? {} : { of: pair }), ...(wake === null ? {} : { report: report_of(wake) }) };
   return call === null && body.length === 0 && pics.length === 0 ? [] : [{ $: "Msg", id, kind, who, text, body, call, images: pics, ...sent }];
+}
+
+function report_of(wake: Read): Report {
+  const first = wake.text.split("\n").find((line) => line.trim() !== "") ?? "";
+  return { kind: wake.kind ?? "agent", name: wake.kind === "subagent" ? wake.who.slice(SUBAGENT.length) : wake.who, outcome: wake.outcome, gist: Md.md_flat(first.replace(/^#{1,6}\s+/, "")) };
 }
 
 function entry_body(kind: Kind, text: string, label: string, tool: string): Md.Block[] {

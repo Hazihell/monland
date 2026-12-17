@@ -100,7 +100,7 @@ function Step({ name, input, result }: { name: string; input: string; result: { 
         <b>{call.name}</b>
         <span className="arg"><bdi>{Call.call_gist(call)}</bdi></span>
         {result?.error === true ? <XCircleIcon size={17} weight="fill" className="shrink-0 text-bad" aria-label="Failed" /> : null}
-        <CaretRightIcon size={13} weight="bold" className={"shrink-0 text-dim" + (open ? " rotate-90" : "")} />
+        <CaretRightIcon size={13} weight="bold" className="shrink-0 text-dim" />
       </summary>
       {open ? (
         <div className="prose mt-1.5">

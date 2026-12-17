@@ -1065,9 +1065,6 @@
     padding: 0.875rem 1rem 0.9375rem;
     border-radius: 1.5rem;
   }
-  .card > .who > :is(.face, .av):first-child {
-    margin-left: -0.25rem;
-  }
   .msg.note, .msg.mind, .msg.team, .msg.tool, .msg.echo {
     color: var(--mid);
     font-size: 0.9375rem;
@@ -1088,27 +1085,15 @@
     background: var(--act-ink);
     animation: pulse 1s ease-in-out infinite;
   }
-  .said > summary, .line > summary {
+  .line > summary {
     display: flex;
     align-items: center;
     gap: 0.4375rem;
     min-height: 2rem;
     list-style: none;
   }
-  .said > summary::-webkit-details-marker, .line > summary::-webkit-details-marker {
+  .line > summary::-webkit-details-marker {
     display: none;
-  }
-  .said > summary > span {
-    min-width: 0;
-    flex: 1;
-    overflow: hidden;
-    color: var(--mid);
-    font-size: 0.9375rem;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-  .said[open] > summary > span {
-    visibility: hidden;
   }
   .line {
     color: var(--mid);
@@ -1130,6 +1115,35 @@
     color: var(--mid);
     font-weight: 600;
   }
+  .line > summary > svg:last-child {
+    transition: rotate 180ms var(--ease-out);
+  }
+  .line[open] > summary > svg:last-child {
+    rotate: 90deg;
+  }
+  .line.wake > summary {
+    min-height: 2.75rem;
+  }
+  .line.wake > summary > :is(.av, .face):first-child {
+    margin-inline: -0.09375rem;
+  }
+  .line.wake > summary > b {
+    flex: none;
+    max-width: 50%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .line.wake .gist {
+    min-width: 0;
+    flex: 1;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .line.wake[open] .gist {
+    visibility: hidden;
+  }
   .line .arg {
     min-width: 0;
     flex: 1;
@@ -1148,6 +1162,9 @@
   }
   .line[open] > summary {
     color: var(--ink);
+  }
+  .line[open] > div > :first-child {
+    margin-top: 0;
   }
   .line[open] > div {
     padding: 0.75rem 0.875rem;
