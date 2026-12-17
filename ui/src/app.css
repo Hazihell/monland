@@ -2132,18 +2132,14 @@
   .prose pre > code {
     display: block;
     padding: 0 0.875rem 0.875rem;
-    overflow-x: auto;
-    white-space: pre;
-    overflow-wrap: normal;
-    mask-image: linear-gradient(to left, transparent, #000 0.875rem);
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
   }
-  @supports (animation-timeline: scroll()) {
-    .prose pre > code {
-      mask-image: linear-gradient(to left, transparent 0.25rem, #000 var(--fade));
-      animation: fade-out-end linear both;
-      animation-timeline: scroll(self inline);
-      animation-range: calc(100% - 2.5rem) 100%;
-    }
+  .prose pre:not(.numbered) > code > span {
+    display: block;
+    min-height: 1lh;
+    padding-left: var(--hang);
+    text-indent: calc(-1 * var(--hang));
   }
   .prose pre > .lang {
     display: flex;
@@ -2161,7 +2157,7 @@
   .prose pre.bare {
     display: grid;
     grid-template-columns: minmax(0, 1fr) auto;
-    align-items: center;
+    align-items: start;
   }
   .prose pre.bare > .lang {
     grid-column: 2;
@@ -2169,7 +2165,7 @@
   }
   .prose pre.bare > code {
     grid-row: 1;
-    padding-block: 0.625rem;
+    padding-block: 0.75rem;
   }
   .prose pre.numbered > .lang {
     justify-content: flex-start;
@@ -2207,6 +2203,15 @@
   }
   .prose .tablebox {
     overflow-x: auto;
+    mask-image: linear-gradient(to left, transparent, #000 0.875rem);
+  }
+  @supports (animation-timeline: scroll()) {
+    .prose .tablebox {
+      mask-image: linear-gradient(to left, transparent, #000 var(--fade));
+      animation: fade-out-end linear both;
+      animation-timeline: scroll(self inline);
+      animation-range: calc(100% - 2.5rem) 100%;
+    }
   }
   .prose table {
     width: 100%;
@@ -2222,9 +2227,6 @@
   }
   .prose :is(th, td).short {
     white-space: nowrap;
-  }
-  .prose :is(th, td):not(.short) {
-    min-width: 9em;
   }
   .prose th {
     color: var(--mid);
@@ -3232,9 +3234,6 @@
 @keyframes fade-out-end {
   from {
     --fade: 2.5rem;
-  }
-  to {
-    --fade: 0.25rem;
   }
 }
 

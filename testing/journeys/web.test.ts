@@ -669,6 +669,45 @@ test.concurrent("the owner types / and picks one of the devices' skills from the
   await k.kill();
 });
 
+test.concurrent("on a phone a reply's code block of long lines and its table fit the column, each line wrapping two characters past its indent and clear of the copy button", async () => {
+  const k = await Troop.up();
+  const lines = [
+    "- Payers: finished the payer explorer filters so a search by plan, state and renewal month comes back in one go",
+    "    - by state: the map view loads the fifty state totals in one request instead of fifty separate ones",
+    "- Claims: the nightly import retries a dropped file twice before it pages anyone, and logs which batch it skipped",
+    "- Next: watch https://dashboard.example.com/payers/explorer/filters?range=7d&device=mobile-safari&compare=last-week",
+  ];
+  const table = "| Provider | Card fee | Payout | Switching effort |\n| --- | --- | --- | --- |\n| Stripe (today) | 2.9% + 30¢ | 2 days | none |\n| Ledgerline | 2.6% + 30¢ | 3 days | medium: new checkout widget |";
+  await fake.next("j-wrap: standup", { what: "reply", text: "Ready to paste:\n\n```\n" + lines.join("\n") + "\n```\n\n" + table });
+  const page = await phone(k, true);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto(k.url + "/a/" + k.agent);
+  await page.getByRole("textbox", { name: "Message Montroop" }).fill("j-wrap: standup");
+  await page.getByRole("button", { name: "Send" }).click();
+  const block = page.locator(".talk pre").filter({ hasText: "- Payers:" });
+  const box = page.locator(".talk .tablebox").filter({ hasText: "checkout widget" });
+  await box.waitFor();
+
+  const fit = await block.evaluate((pre) => {
+    const copy = (pre.querySelector(".copy") as Element).getBoundingClientRect(), column = (pre.closest(".prose") as Element).getBoundingClientRect();
+    const walk = document.createTreeWalker(pre.querySelector("code") as Node, NodeFilter.SHOW_TEXT), range = document.createRange(), text: DOMRect[] = [], hangs: number[][] = [];
+    while (walk.nextNode()) {
+      range.setStart(walk.currentNode, 0);
+      range.setEnd(walk.currentNode, 1);
+      const ch = range.getBoundingClientRect().width;
+      range.selectNodeContents(walk.currentNode);
+      const rects = [...range.getClientRects()], starts = rects.filter((r) => !rects.some((o) => o.top === r.top && o.left < r.left)).map((r) => r.left);
+      text.push(...rects);
+      hangs.push([...new Set(starts.slice(1).map((left) => Math.round((left - starts[0]) / ch)))]);
+    }
+    const under = (r: DOMRect) => r.left < copy.right && r.right > copy.left && r.top < copy.bottom && r.bottom > copy.top;
+    return { outside: text.filter((r) => r.left < column.left || r.right > column.right).length, under: text.filter(under).length, hangs };
+  });
+  expect(fit).toEqual({ outside: 0, under: 0, hangs: [[2], [6], [2], [2]] });
+  expect(await box.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+  await k.kill();
+});
+
 test.concurrent("the owner pastes a long link with no spaces and sees it wrap in the box, with Send on screen, and in the message sent", async () => {
   const k = await Troop.up();
   const link = "https://example.com/" + "a1b2c3d4e5".repeat(30);

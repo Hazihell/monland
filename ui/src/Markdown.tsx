@@ -118,6 +118,14 @@ export function Spans({ x }: { x: Md.Span[] }): ReactNode {
   });
 }
 
+function indent(line: string): number {
+  let w = 0;
+  for (const c of /^[ \t]*/.exec(line)?.[0] ?? "") {
+    w = c === " " ? w + 1 : w + 8 - w % 8;
+  }
+  return w;
+}
+
 function Numbered({ head, width, children }: { head: ReactNode; width: number; children: ReactNode }): ReactNode {
   return (
     <pre className="numbered" style={{ "--nw": width + "ch" } as CSSProperties}>
@@ -157,7 +165,7 @@ export function Blocks({ x, tight = false }: { x: Md.Block[]; tight?: boolean })
         return (
           <pre key={k} className={b.k === "" ? "bare" : undefined}>
             <span className="lang">{b.k}<Copy text={b.x} /></span>
-            <code>{b.x}</code>
+            <code>{b.x.split("\n").map((line, i) => <span key={i} style={{ "--hang": indent(line) + 2 + "ch" } as CSSProperties}>{line}</span>)}</code>
           </pre>
         );
       }
