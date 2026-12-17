@@ -74,7 +74,7 @@ function Card({ h, handled, tick }: { h: Held; handled: boolean; tick: () => voi
         </div>
       )}
       <WaitActs agent={h.agent} w={h.w} off={handled}>
-        <button type="button" className="round small" aria-label="Done" aria-pressed={handled} disabled={handled} onClick={tick}><CheckIcon size={18} weight="bold" /></button>
+        <button type="button" className="round" aria-label="Done" aria-pressed={handled} disabled={handled} onClick={tick}><CheckIcon size={18} weight="bold" /></button>
       </WaitActs>
     </article>
   );
@@ -104,10 +104,10 @@ export function Waiting(): ReactNode {
     });
   };
   return (
-    <section className="page">
+    <section className="page narrow">
       <header className="head">
         <Back to="/" label="Back to your mons" className="back" />
-        <h1>Waiting</h1>
+        <h1>Waiting on you</h1>
       </header>
       <div className="scroll">
         {mons.size === 0 ? <p className="lede">Nothing waits on you. What a mon needs from you, an answer, a decision or an approval, shows here.</p> : null}

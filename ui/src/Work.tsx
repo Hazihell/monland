@@ -383,8 +383,8 @@ export function WorkPage({ agent, id }: { agent: string; id: string }): ReactNod
           {d === null || d.branch === "" ? null : <p><bdi className="branch">{d.branch}</bdi></p>}
         </div>
         {stoppable && row !== undefined ? <WorkStop works={works} w={row} /> : null}
-        {stopped ? <button type="button" className="round small go" aria-label="Resume" title="Resume" onClick={() => void work_act(id, "resume")}><PlayIcon size={18} weight="fill" /></button> : null}
-        {row !== undefined && !live && !work_workers(works, row).some(work_live) ? <button type="button" className="round small gl" aria-label="Archive" title="Archive" onClick={() => void archive()}><ArchiveIcon size={20} /></button> : null}
+        {stopped ? <button type="button" className="round go" aria-label="Resume" title="Resume" onClick={() => void work_act(id, "resume")}><PlayIcon size={18} weight="fill" /></button> : null}
+        {row !== undefined && !live && !work_workers(works, row).some(work_live) ? <button type="button" className="round gl" aria-label="Archive" title="Archive" onClick={() => void archive()}><ArchiveIcon size={20} /></button> : null}
       </div>
       {row === undefined ? null : <Kin agent={agent} row={row} works={works} timers={d?.timers ?? []} now={now} />}
       {d === null || d.archived ? null : <Plan id={id} todo={d.todo} />}

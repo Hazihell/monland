@@ -221,7 +221,7 @@ export function Memory({ agent }: { agent: string }): ReactNode {
             <div key={pin.id} className="item">
               <PushPinIcon size={20} />
               <p>{pin.text}{pin_note(pin, names)}</p>
-              <button type="button" className="round small gl self-center" aria-label="Unpin" title="Unpin" onClick={() => confirm("Unpin this? Mons stop following it.") && load(pin.id)}><PushPinSlashIcon size={18} /></button>
+              <button type="button" className="round gl" aria-label="Unpin" title="Unpin" onClick={() => confirm("Unpin this? Mons stop following it.") && load(pin.id)}><PushPinSlashIcon size={18} /></button>
             </div>
           ))}
       </div>

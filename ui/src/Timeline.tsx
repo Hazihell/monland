@@ -159,7 +159,7 @@ export function Timeline({ head }: { head: HTMLElement | null }): ReactNode {
       )}
       <div className="jump">
         {away ? (
-          <button type="button" className="round small gl" aria-label="Latest messages" onClick={down}>
+          <button type="button" className="round gl" aria-label="Latest messages" onClick={down}>
             <ArrowDownIcon size={18} weight="bold" />
           </button>
         ) : null}

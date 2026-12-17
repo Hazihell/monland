@@ -66,7 +66,7 @@ export function RunList({ agent }: { agent: string }): ReactNode {
             <small>Next {View.clock(Date.parse(timer.at))}</small>
             <small>{timer.cron === null ? "Once" : <Dots parts={[<>cron <span className="font-mono text-[0.8125rem]">{timer.cron}</span></>, timer.zone]} />}{timer_runs(timer)}</small>
           </p>
-          <button type="button" className="round small gl self-center" aria-label="Cancel the timer" title="Cancel" onClick={() => confirm("Cancel this timer?") && act({ $: "Unschedule", id: timer.id })}><XIcon size={16} weight="bold" /></button>
+          <button type="button" className="round gl self-center" aria-label="Cancel the timer" title="Cancel" onClick={() => confirm("Cancel this timer?") && act({ $: "Unschedule", id: timer.id })}><XIcon size={16} weight="bold" /></button>
         </div>
       ))}
       <div className="ended"><WorkRows agent={agent} ended /></div>

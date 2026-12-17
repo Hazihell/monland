@@ -193,7 +193,7 @@ function Err({ at }: { at: string }): ReactNode {
 
 // back to the default, for a setting that isn't on it
 function Reset({ keys, text = "Reset" }: { keys: string[]; text?: string }): ReactNode {
-  return <button type="button" className="justify-self-start text-[0.875rem] font-semibold text-act-ink underline" onClick={() => { useSet.setState((s) => ({ unset: [...new Set([...s.unset, ...keys])], set: Object.fromEntries(Object.entries(s.set).filter(([k]) => !keys.includes(k))), lists: Object.fromEntries(Object.entries(s.lists).filter(([k]) => !keys.includes(k))) })); soon(); }}>{text}</button>;
+  return <button type="button" className="pillbtn small justify-self-start" onClick={() => { useSet.setState((s) => ({ unset: [...new Set([...s.unset, ...keys])], set: Object.fromEntries(Object.entries(s.set).filter(([k]) => !keys.includes(k))), lists: Object.fromEntries(Object.entries(s.lists).filter(([k]) => !keys.includes(k))) })); soon(); }}>{text}</button>;
 }
 
 // one column per family of models, its vendors in the head and its models
@@ -355,7 +355,8 @@ function Secret({ k }: { k: Key }): ReactNode {
     <label className="set">
       <span>{name}<small>{about}</small></span>
       <input className="field" type="password" autoComplete="new-password" placeholder="Paste a new key to set it" spellCheck={false} autoCapitalize="off" value={s.keys[k.name] ?? ""} onChange={(ev) => change({ keys: { ...s.keys, [k.name]: ev.target.value } }, "key." + k.name)} onBlur={soon} />
-      <small>{k.from === "file" ? <>Set{k.tail === "" ? "" : <>, ending in <code>{k.tail}</code></>}. </> : "Not set"}{k.from === "file" && !s.unset.includes("key." + k.name) ? <Reset keys={["key." + k.name]} text="Remove" /> : null}</small>
+      <small>{k.from === "file" ? <>Set{k.tail === "" ? "" : <>, ending in <code>{k.tail}</code></>}.</> : "Not set"}</small>
+      {k.from === "file" && !s.unset.includes("key." + k.name) ? <Reset keys={["key." + k.name]} text="Remove" /> : null}
       <Err at={"key." + k.name} />
     </label>
   );

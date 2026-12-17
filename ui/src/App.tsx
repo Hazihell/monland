@@ -30,7 +30,7 @@ const FADE = 600;
 function SignIn(): ReactNode {
   return (
     <form className="m-auto flex w-full max-w-sm flex-col items-start gap-3 p-6" method="post" action="/auth">
-      <div className="-ml-4"><Avatar look={look_of("", "montroop")} mood="asking" size={104} lit /></div>
+      <div className="-ml-[11.375px]"><Face picture="logo" id="" size={104} /></div>
       <h1 className="text-4xl font-extrabold tracking-tight">Sign in</h1>
       <p className="text-mid text-pretty">This Montroop server is private. Run{"\u00a0"}<code className="font-mono text-[0.84em] whitespace-nowrap">troop serve login</code> on the computer it runs on, and type the code it prints here.</p>
       <input type="hidden" name="to" value={location.pathname} />
@@ -61,7 +61,7 @@ function Note(): ReactNode {
       {bad ? <WarningCircleIcon size={20} weight="bold" className="flex-none text-bad" /> : null}
       <span className="min-w-0 flex-1">{note}</span>
       {stale ? <button type="button" className="pillbtn go min-h-9 px-4 text-[0.875rem]" onClick={() => location.reload()}>Reload</button> : null}
-      <button type="button" className="round small" aria-label="Dismiss" onClick={noted}><XIcon size={16} weight="bold" /></button>
+      <button type="button" className="round" aria-label="Dismiss" onClick={noted}><XIcon size={16} weight="bold" /></button>
     </p>
   );
 }

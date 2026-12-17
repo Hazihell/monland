@@ -117,7 +117,7 @@ function Sheet({ draft, set, items, send, close, leaving, gone }: { draft: Draft
           <input className="field" value={draft.topic} maxLength={40} placeholder="None" aria-label="Its topic" onChange={(ev) => set({ ...draft, topic: ev.target.value })} />
         </label>
         <footer>
-          <button type="button" className="round small" aria-label="Remove" title="Remove" onClick={() => void remove()}><TrashIcon size={18} /></button>
+          <button type="button" className="round" aria-label="Remove" title="Remove" onClick={() => void remove()}><TrashIcon size={18} /></button>
           <button type="button" className="pillbtn" onClick={close}>Cancel</button>
           <button type="submit" className="pillbtn go" disabled={draft.text.trim() === ""}>Save</button>
         </footer>
@@ -166,7 +166,7 @@ function Add({ send }: { send: Send }): ReactNode {
   return (
     <form className="todo-add" onSubmit={(ev) => { ev.preventDefault(); void add(); }}>
       <input className="field" value={text} maxLength={500} placeholder="Add an item" aria-label="Add an item" enterKeyHint="done" onChange={(ev) => setText(ev.target.value)} />
-      <button type="submit" className="round small go" aria-label="Add" disabled={text.trim() === ""}><PlusIcon size={18} weight="bold" /></button>
+      <button type="submit" className="round go" aria-label="Add" disabled={text.trim() === ""}><PlusIcon size={18} weight="bold" /></button>
     </form>
   );
 }
