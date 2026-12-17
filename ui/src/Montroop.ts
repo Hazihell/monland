@@ -31,6 +31,8 @@ type Montroop = {
   hearing   : boolean;
   importing : View.Progress | null;
   note      : string;
+  // the note says what went wrong, not only what happened
+  bad       : boolean;
   // the note stays, with a button that loads the page again
   stale     : boolean;
   intro     : boolean;
@@ -62,7 +64,7 @@ const v = View.view_new(AGENT.exec(location.pathname)?.[1] ?? localStorage.getIt
 // the chat on screen, counted read by the server while the window has focus
 const SEEN = { agent: null as string | null, at: 0, on: false, ws: null as WebSocket | null };
 
-export const useMontroop = create<Montroop>(() => ({ signed: null, agent: v.agent, loaded: false, greeted: false, offline: false, team: [], rows: [], tail: [], stoppable: false, mood: "idle", timers: [], todo: [], jobs: [], talk: null, knobs: [], plugs: [], skills: [], hearing: false, importing: null, note: "", stale: false, intro: localStorage.getItem(INTRO) === null && !new URLSearchParams(location.search).has("skip"), welcome: false }));
+export const useMontroop = create<Montroop>(() => ({ signed: null, agent: v.agent, loaded: false, greeted: false, offline: false, team: [], rows: [], tail: [], stoppable: false, mood: "idle", timers: [], todo: [], jobs: [], talk: null, knobs: [], plugs: [], skills: [], hearing: false, importing: null, note: "", bad: false, stale: false, intro: localStorage.getItem(INTRO) === null && !new URLSearchParams(location.search).has("skip"), welcome: false }));
 
 let due = false;
 // a piece of a reply streaming in changes only the tail: the chat's rows
@@ -162,7 +164,7 @@ function paint(): void {
     skills    : v.skills,
     hearing   : v.out.some((p) => p.msg.$ === "voice"),
     importing : v.importing,
-    ...(note === undefined ? {} : { note }),
+    ...(note === undefined ? {} : { note, bad: true }),
   });
 }
 
@@ -185,7 +187,7 @@ function hear(msg: View.Server): void {
       renew_due(msg.build);
     }
     if (!RENEW.due || !renew_free()) {
-      useMontroop.setState({ note: old ? OLDER : msg.text, stale: old });
+      useMontroop.setState({ note: old ? OLDER : msg.text, bad: true, stale: old });
     }
     draw();
     return;
@@ -246,7 +248,7 @@ async function me(): Promise<boolean> {
     }
     if (!told && Date.now() - from >= View.GRACE) {
       told = true;
-      useMontroop.setState({ note: "Can't reach Montroop. Reconnecting…" });
+      note("Can't reach Montroop. Reconnecting…");
     }
     await new Promise((ok) => setTimeout(ok, View.RETRY));
   }
@@ -496,7 +498,7 @@ export function act(a: View.Act, failed?: () => void): void {
   const said = a.$ === "Send" ? a.text.trim() : "";
   const back = (answer: View.Answer) => {
     if (answer.error !== undefined) {
-      useMontroop.setState({ note: answer.error });
+      note(answer.error);
       failed?.();
     }
   };
@@ -524,7 +526,7 @@ export function import_send(agent: string, body: () => Promise<Blob>): Promise<V
 
 // an import paused goes on, one going pauses
 export function import_flow(): void {
-  View.link_send(v, { $: "go", on: Boolean(v.importing?.why) }, (out) => out.error !== undefined && useMontroop.setState({ note: out.error }));
+  View.link_send(v, { $: "go", on: Boolean(v.importing?.why) }, (out) => out.error !== undefined && note(out.error));
 }
 
 // signed out: nothing of the session stays in this browser
@@ -533,8 +535,8 @@ export function signed_out(): void {
   location.assign("/");
 }
 
-export function note(text: string): void {
-  useMontroop.setState({ note: text });
+export function note(text: string, bad = true): void {
+  useMontroop.setState({ note: text, bad });
 }
 
 export function noted(): void {

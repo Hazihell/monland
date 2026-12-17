@@ -1,4 +1,4 @@
-import { SidebarSimpleIcon, XIcon } from "@phosphor-icons/react";
+import { SidebarSimpleIcon, WarningCircleIcon, XIcon } from "@phosphor-icons/react";
 import { createRootRoute, createRoute, createRouter, lazyRouteComponent, Outlet, useLocation, useMatches, useNavigate, useRouter } from "@tanstack/react-router";
 import { Fragment, lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { Avatar, Face, look_of } from "./Avatar.tsx";
@@ -48,6 +48,7 @@ function Wait(): ReactNode {
 function Note(): ReactNode {
   const note = useMontroop((s) => s.note);
   const stale = useMontroop((s) => s.stale);
+  const bad = useMontroop((s) => s.bad);
   useEffect(() => {
     const timer = note === "" || stale ? undefined : setTimeout(noted, NOTE);
     return () => clearTimeout(timer);
@@ -57,6 +58,7 @@ function Note(): ReactNode {
   }
   return (
     <p role="status" className="toast">
+      {bad ? <WarningCircleIcon size={20} weight="bold" className="flex-none text-bad" /> : null}
       <span className="min-w-0 flex-1">{note}</span>
       {stale ? <button type="button" className="pillbtn go min-h-9 px-4 text-[0.875rem]" onClick={() => location.reload()}>Reload</button> : null}
       <button type="button" className="round small" aria-label="Dismiss" onClick={noted}><XIcon size={16} weight="bold" /></button>
@@ -316,7 +318,7 @@ function Chat({ agent }: { agent: string }): ReactNode {
           <button ref={setFace} type="button" className="isl" aria-haspopup={wider ? undefined : "menu"} aria-expanded={wider ? panel : menu} aria-label={[mate?.name ?? "This mon", doing, going > 0 ? going + " at work" : ""].filter((t) => t !== "").join(", ")} onClick={() => (wider ? panel_set(!shown) : openMenu())}>
             <span className={"relative" + (archived ? " grayscale-60" : "")}>
               <Face picture={mate?.picture ?? ""} id={agent} mood={mood} size={FACE} />
-              {going > 0 ? <em key={going} className={"count" + pop}>{going}</em> : null}
+              {going > 0 && !panel ? <em key={going} className={"count" + pop}>{going}</em> : null}
             </span>
             <Tag name={mate?.name ?? ""} note={note} calm={!offline} />
           </button>

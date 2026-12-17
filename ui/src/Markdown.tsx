@@ -6,6 +6,8 @@ import * as View from "../../View.ts";
 import { viewer_open } from "./Viewer.tsx";
 
 const COPIED = 1500;
+// a table cell no longer than this is a name, a figure or a version: it keeps to one line
+const SHORT = 14;
 
 const TODO = /^\/a\/([a-z0-9]{1,16})\/todo#(\d+)$/;
 
@@ -189,7 +191,8 @@ export function Blocks({ x, tight = false }: { x: Md.Block[]; tight?: boolean })
                   <tr key={i}>
                     {row.map((cell, c) => {
                       const Tag = i === 0 ? "th" : "td";
-                      return <Tag key={c} className={/\s/.test(Md.spans_text(cell)) ? undefined : "word"} style={{ textAlign: b.a[c] === "" ? undefined : (b.a[c] as "left" | "center" | "right") }}><Spans x={cell} /></Tag>;
+                      const text = Md.spans_text(cell);
+                      return <Tag key={c} className={text.length > SHORT && /\s/.test(text) ? undefined : "short"} style={{ textAlign: b.a[c] === "" ? undefined : (b.a[c] as "left" | "center" | "right") }}><Spans x={cell} /></Tag>;
                     })}
                   </tr>
                 ))}

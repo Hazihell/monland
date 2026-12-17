@@ -288,7 +288,7 @@ export function Composer({ agent, name }: { agent: string; name: string }): Reac
     }
     if (now.some((i) => i.state === "up")) {
       after.current = true;
-      note("Sends once uploaded.");
+      note("Sends once uploaded.", false);
       return;
     }
     after.current = false;

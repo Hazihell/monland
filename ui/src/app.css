@@ -319,7 +319,7 @@
   .menu {
     position: absolute;
     z-index: 2;
-    top: calc(100% - 0.5rem);
+    top: calc(100% - 0.125rem);
     left: 50%;
     width: 100%;
     max-height: calc(100dvh - 5.5rem - var(--head-top));
@@ -428,6 +428,10 @@
     font-size: 0.875rem;
     line-height: 1.35;
     text-wrap: pretty;
+  }
+  /* an empty chat says it in its middle */
+  .paned:has(.talk-empty) .mast p {
+    display: none;
   }
   .places {
     display: grid;
@@ -994,7 +998,10 @@
     display: grid;
     gap: 0.5rem;
   }
-  .jump button {
+  /* solid: it sits on the talk's text */
+  .jump .round {
+    border-color: var(--edge);
+    background: linear-gradient(var(--solid), var(--solid)) var(--ground);
     animation: rise 220ms var(--ease-out);
   }
   /* back up to the owner's last message above: back's twin across the face */
@@ -1493,9 +1500,12 @@
     z-index: 3;
     cursor: default;
   }
+  /* flush with the box's outer edge; every text in it starts where the box's does, each highlight
+     as far in as its corners need */
   .sheet {
+    --in: 0.75rem;
     position: absolute;
-    inset: auto 0 calc(100% + 0.5rem) 0;
+    inset: auto -1px calc(100% + 0.5rem) -1px;
     z-index: 4;
     display: grid;
     gap: 0.5rem;
@@ -1521,9 +1531,8 @@
     pointer-events: none;
     transition-duration: 200ms;
   }
-  /* the pill's sheet and the skills' share their insets: each label starts where its rows' text does */
   .sheet h3 {
-    margin: 0.625rem 0.875rem 0.25rem;
+    margin: 0.625rem var(--in) 0.25rem;
     font-family: var(--font-sans);
     font-size: 0.875rem;
     font-weight: 650;
@@ -1533,7 +1542,7 @@
     display: grid;
   }
   .sheet .list p {
-    margin: 0.375rem 0.875rem 0.125rem;
+    margin: 0.375rem var(--in) 0.125rem;
     color: var(--dim);
     font-size: 0.75rem;
   }
@@ -1543,7 +1552,7 @@
     justify-content: space-between;
     gap: 0.75rem;
     min-height: 2.75rem;
-    padding: 0 0.875rem;
+    padding: 0 var(--in);
     border-radius: 1.375rem;
     text-align: left;
   }
@@ -1565,7 +1574,7 @@
     border-radius: 1.375rem;
   }
   .sheet .hint {
-    margin: 0.5rem 0.875rem 0.5rem;
+    margin: 0.5rem var(--in) 0;
     color: var(--mid);
     font-size: 0.8125rem;
     line-height: 1.4;
@@ -1607,19 +1616,18 @@
       transform-origin: 1.5rem 100%;
     }
   }
-  /* the skills a / in the box calls, in a sheet as the pill's; their names start where the box's text does */
+  /* the skills a / in the box calls, in a sheet as the pill's */
   .slash {
     gap: 0;
     max-height: min(19.5rem, 46dvh);
-    padding: 0.25rem;
     overscroll-behavior: contain;
   }
   .slash button {
     display: grid;
     gap: 0.125rem;
     min-height: 3.25rem;
-    padding: 0.4375rem 0.625rem;
-    border-radius: 1.125rem;
+    padding: 0.4375rem var(--in);
+    border-radius: 1.375rem;
     text-align: left;
     scroll-margin: 0.375rem;
   }
@@ -1803,6 +1811,7 @@
   }
   .import::backdrop {
     background: #00000080;
+    backdrop-filter: blur(6px);
   }
   .import:focus {
     outline: none;
@@ -2148,6 +2157,14 @@
     overflow-wrap: normal;
     mask-image: linear-gradient(to left, transparent, #000 0.875rem);
   }
+  @supports (animation-timeline: scroll()) {
+    .prose pre > code {
+      mask-image: linear-gradient(to left, transparent 0.25rem, #000 var(--fade));
+      animation: fade-out-end linear both;
+      animation-timeline: scroll(self inline);
+      animation-range: calc(100% - 2.5rem) 100%;
+    }
+  }
   .prose pre > .lang {
     display: flex;
     align-items: center;
@@ -2224,8 +2241,9 @@
     text-align: left;
     vertical-align: top;
   }
-  /* a cell of one word, a name or a version, is never broken: the table scrolls instead */
-  .prose :is(th, td).word {
+  /* a short cell, a name, a figure or a version, is never broken: the long ones wrap, or the
+     table scrolls */
+  .prose :is(th, td).short {
     white-space: nowrap;
   }
   .prose th {
@@ -2348,9 +2366,10 @@
     margin-inline: auto;
     padding: 0.25rem 0.25rem 0.25rem 1.125rem;
     border: 1px solid var(--edge);
-    border-radius: 1.625rem;
+    border-radius: 1.5rem;
     background: linear-gradient(var(--solid), var(--solid)) var(--ground);
     box-shadow: 0 12px 40px #00000040;
+    text-wrap: balance;
     animation: drop 320ms var(--ease-out);
   }
   @media (min-width: 64rem) {
@@ -3218,6 +3237,15 @@
 @keyframes fade-in-top {
   to {
     --fade: 1rem;
+  }
+}
+
+@keyframes fade-out-end {
+  from {
+    --fade: 2.5rem;
+  }
+  to {
+    --fade: 0.25rem;
   }
 }
 
