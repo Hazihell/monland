@@ -30,9 +30,9 @@ const FADE = 600;
 function SignIn(): ReactNode {
   return (
     <form className="m-auto flex w-full max-w-sm flex-col items-start gap-3 p-6" method="post" action="/auth">
-      <Avatar look={look_of("", "montroop")} mood="asking" size={104} lit />
+      <div className="-ml-4"><Avatar look={look_of("", "montroop")} mood="asking" size={104} lit /></div>
       <h1 className="text-4xl font-extrabold tracking-tight">Sign in</h1>
-      <p className="text-mid">This Montroop server is private. On the computer it runs on, run <code className="font-mono text-[0.84em]">troop serve login</code> and type the code it prints here.</p>
+      <p className="text-mid">This Montroop server is private. On the computer it runs on, run <code className="font-mono text-[0.84em] whitespace-nowrap">troop serve login</code> and type the code it prints here.</p>
       <input type="hidden" name="to" value={location.pathname} />
       <input className="field text-center font-mono text-xl tracking-[0.3em] placeholder:font-sans placeholder:text-base placeholder:tracking-normal" name="code" inputMode="numeric" autoComplete="one-time-code" autoFocus aria-label="Sign-in code" placeholder="6-digit code" />
       <button type="submit" className="pillbtn go w-full">Sign in</button>
@@ -187,11 +187,11 @@ function Shell(): ReactNode {
   const at = useMatches({ select: (all) => all.at(-1)?.routeId });
   const wide = useMedia(WIDE);
   const listed = usePrefs((s) => s.list);
-  const split = wide && (path === "/" || path.startsWith("/a/") || path === "/new" || path === "/waiting");
+  const split = wide && (path === "/" || path.startsWith("/a/") || path === "/new" || path === "/waiting" || path === "/settings");
   // with the column away the button takes the top left corner: a chat's floating
   // head has it level with its own buttons, and a page with a back button of
   // its own moves over for it
-  const tucked = !split || listed ? "" : " tucked" + (at === chat.id ? " headed" : "") + (at === home.id || at === chat.id || at === waiting.id ? "" : " backed");
+  const tucked = !split || listed ? "" : " tucked" + (at === chat.id ? " headed" : "") + (at === home.id || at === chat.id || at === waiting.id || at === settings.id ? "" : " backed");
   const [aurora, setAurora] = useState<HTMLElement | null>(null);
   useLamps(aurora);
   if (signed === null) {

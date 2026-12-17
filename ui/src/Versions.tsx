@@ -47,7 +47,7 @@ function Opened({ url, v, now, shut, reverted }: { url: string; v: Version; now:
     });
   };
   return (
-    <dialog ref={box} className="import gl" aria-label="An earlier version" onClose={shut}>
+    <dialog ref={box} className="import gl w-[min(28rem,calc(100vw-1.5rem))]" aria-label="An earlier version" onClose={shut}>
       <section>
         <h2>Earlier version</h2>
         <p className="sub">{by(v)}. {hunks.length === 0 ? "It is the same as the text now." : "Reverting takes out the red lines and brings back the green ones."}</p>
@@ -93,7 +93,7 @@ export function Versions({ url, title, saved, reverted }: { url: string; title: 
           <nav className="places versions" aria-label={title}>
             {shown.map((v) => (
               <button key={v.id} type="button" className="item go" onClick={() => { setOpen(v); setRead(read + 1); }}>
-                <ClockCounterClockwiseIcon size={20} />
+                <ClockCounterClockwiseIcon size={20} className="mx-1.5" />
                 <p><span>{preview(v, now)}</span><small>{by(v)}</small></p>
                 <CaretRightIcon size={16} className="self-center" />
               </button>

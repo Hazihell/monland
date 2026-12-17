@@ -43,7 +43,7 @@ export function WaitActs({ agent, w, off = false, children }: { agent: string; w
         </div>
       )}
       <div className="acts">
-        <button type="button" className="pillbtn go" disabled={off} onClick={() => add(w)}>Add to chat</button>
+        <button type="button" className="pillbtn" disabled={off} onClick={() => add(w)}>Add to chat</button>
         {children}
       </div>
     </>
@@ -107,9 +107,9 @@ export function Waiting(): ReactNode {
   };
   return (
     <section className="page">
-      <header className="head pl-3.5">
+      <header className="head">
         <Back to="/" label="Back to your mons" className="back" />
-        <h1 className="truncate pl-1.5">Waiting</h1>
+        <h1 className="truncate">Waiting</h1>
       </header>
       <div className="scroll pb-4">
         {mons.size === 0 ? <p className="lede">Nothing waits on you. What a mon needs from you, an answer, a decision or an approval, shows here.</p> : null}

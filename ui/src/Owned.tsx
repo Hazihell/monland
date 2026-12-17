@@ -318,7 +318,7 @@ function Profiles(): ReactNode {
           <div key={i} className="prof">
             <div className="flex gap-2">
               <input className="field" value={name} aria-label="Name" placeholder="The profile's name" maxLength={60} spellCheck={false} autoCapitalize="off" onChange={(ev) => renamed(i, ev.target.value)} onBlur={soon} />
-              <button type="button" className="pillbtn px-4 text-[0.875rem] text-bad" onClick={() => put(profs.filter((_, k) => k !== i))}>Delete</button>
+              <button type="button" className="pillbtn small text-bad" onClick={() => put(profs.filter((_, k) => k !== i))}>Delete</button>
             </div>
             <ol>
               {models.map((m, j) => {
@@ -342,7 +342,7 @@ function Profiles(): ReactNode {
           </div>
         );
       })}
-      <button type="button" className="pillbtn justify-self-start px-4 text-[0.875rem]" onClick={() => put([...profs, ["", []]], false)}>Add profile</button>
+      <button type="button" className="pillbtn small justify-self-start" onClick={() => put([...profs, ["", []]], false)}>Add profile</button>
       <Err at="profiles" />
     </div>
   );
@@ -355,7 +355,7 @@ function Secret({ k }: { k: Key }): ReactNode {
     <label className="set">
       <span>{name}<small>{about}</small></span>
       <input className="field" type="password" autoComplete="new-password" placeholder="Paste a new key to set it" spellCheck={false} autoCapitalize="off" value={s.keys[k.name] ?? ""} onChange={(ev) => change({ keys: { ...s.keys, [k.name]: ev.target.value } }, "key." + k.name)} onBlur={soon} />
-      <small>{k.from === "file" ? <>Set{k.tail === "" ? "" : <>, ending in <code>{k.tail}</code></>} </> : "Not set"}{k.from === "file" && !s.unset.includes("key." + k.name) ? <Reset keys={["key." + k.name]} text="Remove" /> : null}</small>
+      <small>{k.from === "file" ? <>Set{k.tail === "" ? "" : <>, ending in <code>{k.tail}</code></>}. </> : "Not set"}{k.from === "file" && !s.unset.includes("key." + k.name) ? <Reset keys={["key." + k.name]} text="Remove" /> : null}</small>
       <Err at={"key." + k.name} />
     </label>
   );

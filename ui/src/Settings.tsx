@@ -104,10 +104,10 @@ export function Settings(): ReactNode {
   };
   return (
     <section className="page narrow">
-      <header className="head pl-3.5"><Back to="/" label="Back to your mons" /><h1 className="pl-1.5">Settings</h1></header>
+      <header className="head"><Back to="/" label="Back to your mons" className="back" /><h1>Settings</h1></header>
       <div className="scroll pb-6">
         <h2 className="label pt-2">Accent</h2>
-        <div className="swatches px-3.5 sm:flex">
+        <div className="swatches">
           {ACCENTS.map((hex) => (
             <button key={hex} type="button" aria-label={"Accent #" + hex} aria-pressed={hex === accent} onClick={() => prefs_set({ accent: hex })}><i style={{ "--s": "#" + hex } as Swatch} /></button>
           ))}
@@ -122,7 +122,7 @@ export function Settings(): ReactNode {
         </div>
         <h2 className="label">This device</h2>
         <Bell />
-        <div className="px-5.5 pt-4"><button type="button" className="pillbtn" onClick={() => void out()}>Sign out</button></div>
+        <div className="px-5.5 pt-4"><button type="button" className="pillbtn small" onClick={() => void out()}>Sign out</button></div>
         <Rules />
         <Archived />
         <Tokens />
