@@ -279,6 +279,41 @@ test.concurrent("the owner edits an item in a sheet and keeps their typing as th
   await k.kill();
 });
 
+test.concurrent("the owner taps a file a mon names by its path in a todo item, and the file opens, not the item's edit sheet", async () => {
+  const k = await Troop.up();
+  const res = await fetch(k.url + "/api/media?agent=" + k.agent + "&name=cabins.html", { method: "POST", headers: { cookie: k.cookie }, body: "<h1>Cabins</h1>" });
+  const url = ((await res.json()) as { url: string }).url;
+  await k.api("POST", "/api/agents/" + k.agent + "/todo", { action: "add", items: [{ text: "Pick a cabin, both are in " + url }] });
+  const page = await phone(k, true);
+  await page.goto(k.url + "/a/" + k.agent + "/todo");
+
+  const opened = page.waitForEvent("popup");
+  await page.getByRole("link", { name: url }).tap();
+  const file = await opened;
+  await file.getByRole("heading", { name: "Cabins" }).waitFor();
+  expect(new URL(file.url()).pathname).toBe(url);
+  expect(await page.getByRole("dialog", { name: "Edit the item" }).count()).toBe(0);
+  await k.kill();
+});
+
+test.concurrent("the owner adds an open item of a mon's todo list to its chat, and the item stays open", async () => {
+  const k = await Troop.up();
+  const t = tag();
+  const url = "/api/agents/" + k.agent + "/todo";
+  await k.api("POST", url, { action: "add", items: [{ text: "Write the release notes" }] });
+  const page = await phone(k, true);
+  await page.goto(k.url + "/a/" + k.agent + "/todo");
+
+  await page.getByRole("button", { name: "Add to chat" }).tap();
+  await page.getByRole("button", { name: "Remove todo 1" }).waitFor();
+  expect(new URL(page.url()).pathname).toBe("/a/" + k.agent);
+  await page.getByRole("textbox", { name: "Message Montroop" }).fill(t + ": these first");
+  await page.getByRole("button", { name: "Send" }).tap();
+  expect(await until("the message kept", async () => (await chat(k)).find((m) => m.text.startsWith(t))?.text)).toBe(t + ": these first\n\n[Todo 1: Write the release notes](/a/" + k.agent + "/todo#1)");
+  expect(((await k.api("POST", url, { action: "show" })).json.todo as Array<{ state: string }>).map((i) => i.state)).toEqual(["open"]);
+  await k.kill();
+});
+
 test.concurrent("on a wide screen the owner's tick holds while it is sent though the list changes meanwhile, and the list growing moves nothing under it", async () => {
   const k = await Troop.up();
   const url = "/api/agents/" + k.agent + "/todo";

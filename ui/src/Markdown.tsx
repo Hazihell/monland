@@ -54,7 +54,7 @@ function Size({ url }: { url: string }): ReactNode {
 }
 
 function Chip({ url, name }: { url: string; name: string }): ReactNode {
-  const shown = name.trim() || (url.split("/").pop() ?? "");
+  const shown = (name === url ? "" : name.trim()) || (url.split("/").pop() ?? "");
   return (
     <a className="inline-flex max-w-full items-center gap-1.5 rounded-full bg-raise px-3 py-1.5 text-sm" href={url} download={shown}>
       <PaperclipIcon size={16} className="shrink-0 text-dim" />

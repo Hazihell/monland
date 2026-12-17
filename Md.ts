@@ -32,8 +32,10 @@ export const MEDIA: ReadonlyMap<string, string> = new Map([
   ["html", "text/html"],
 ]);
 export const MEDIA_AS: ReadonlyMap<string, string> = new Map([["jpg", "jpeg"], ["m4v", "mp4"], ["oga", "ogg"], ["htm", "html"]]);
-const MEDIA_URL = /\/media\/(?:[a-z0-9]{1,16}\/)?[0-9a-f]{16}\.[a-z0-9]{1,10}(?=\))/y;
-const STORED = /^\/media\/(?:[a-z0-9]{1,16}\/)?[0-9a-f]{16}\.[a-z0-9]{1,10}$/;
+const FILE = String.raw`\/media\/(?:[a-z0-9]{1,16}\/)?[0-9a-f]{16}\.[a-z0-9]{1,10}`;
+const MEDIA_URL = new RegExp(FILE + String.raw`(?=\))`, "y");
+const STORED = new RegExp("^" + FILE + "$");
+const STORED_BARE = new RegExp(FILE + String.raw`(?![\w/-]|\.\w)`, "y");
 const LIST  = /^ {0,3}([-*+]|\d{1,9}[.)])(?=[ \t]|$)/;
 const FENCE = /^ {0,3}(`{3,}|~{3,})/;
 const TASK  = /^\[([ xX])\](?=[ \t]|$)[ \t]?/;
@@ -204,6 +206,10 @@ function span_parse(s: string): Span[] {
       const ok = /^www\./i.test(k) ? /^www\.[A-Za-z0-9_-]/i.test(k) : k.length > BARE.lastIndex - i;
       put(ok ? { $: "Link", x: [Text(k)], k: url, t: "" } : Text(k));
       i += k.length;
+    } else if (c === "/" && (i === 0 || /[\s(*_~]/.test(s[i - 1])) && links === 0 && (STORED_BARE.lastIndex = i, STORED_BARE.test(s))) {
+      const k = s.slice(i, STORED_BARE.lastIndex);
+      put({ $: "Link", x: [Text(k)], k, t: "" });
+      i = STORED_BARE.lastIndex;
     } else if (c === "@" && text !== "" && LOCAL.test(s[i - 1]) && links === 0 && (EMAIL.lastIndex = i + 1, EMAIL.test(s)) && !/[-_]$/.test(s.slice(i + 1, EMAIL.lastIndex))) {
       let at = text.length;
       while (at > 0 && LOCAL.test(text[at - 1])) {

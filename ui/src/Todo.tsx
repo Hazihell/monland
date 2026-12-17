@@ -7,7 +7,7 @@ import * as View from "../../View.ts";
 import { Spans } from "./Markdown.tsx";
 import { note } from "./Montroop.ts";
 import { useGone } from "./Pages.tsx";
-import { WaitActs } from "./Waiting.tsx";
+import { Answers, ToChat } from "./Waiting.tsx";
 
 type Send = (args: Record<string, unknown>) => Promise<boolean>;
 
@@ -157,7 +157,8 @@ function Row({ item, send, edit, topic, agent }: { item: Item; send: Send; edit:
         {topic && item.topic !== null ? <small>{item.topic}</small> : null}
         <button type="button" aria-label={"Edit: " + item.text} />
       </div>
-      {agent === undefined || item.state !== "waiting" ? null : <WaitActs agent={agent} w={item} />}
+      {agent === undefined ? null : <ToChat agent={agent} w={item} />}
+      {agent === undefined || item.state !== "waiting" ? null : <Answers agent={agent} w={item} />}
     </div>
   );
 }
@@ -214,7 +215,7 @@ export function TodoList({ items, send, agent }: { items: Item[]; send: Send; ag
       {fold.length === 0 ? null : (
         <details className="todo-done">
           <summary><CaretRightIcon size={13} weight="bold" />Done<span className="count">{fold.length}</span></summary>
-          {fold.map((i) => <Row key={i.id} item={i} send={send} edit={() => open(i)} topic />)}
+          {fold.map((i) => <Row key={i.id} item={i} send={send} edit={() => open(i)} topic agent={agent} />)}
         </details>
       )}
       {edit === null ? null : <Sheet draft={edit.draft} set={(draft) => setEdit({ draft, leaving: false })} items={items} send={send} close={close} leaving={edit.leaving} gone={gone} />}

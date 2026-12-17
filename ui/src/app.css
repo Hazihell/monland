@@ -592,7 +592,7 @@
   .panel .item.work :is(.said, .how) {
     display: none;
   }
-  .panel .todo .acts {
+  .panel .todo .answers {
     display: grid;
     justify-content: start;
   }
@@ -2869,9 +2869,6 @@
     font-size: 0.9375rem;
     overflow-wrap: break-word;
   }
-  .answers {
-    display: contents;
-  }
   .answers .pillbtn {
     max-width: 100%;
     min-height: 2.75rem;
@@ -2882,35 +2879,38 @@
     line-height: 1.25;
     overflow-wrap: anywhere;
   }
-  :is(.waited, .todo) .acts {
+  .waited .acts {
     display: flex;
     flex-wrap: wrap;
     gap: 0.5rem;
+    margin-top: 0.75rem;
   }
-  .waited .answers {
+  :is(.waited, .todo) .answers {
     display: flex;
     flex-wrap: wrap;
     flex-basis: 100%;
-    gap: inherit;
+    gap: 0.5rem;
+  }
+  .waited .answers {
     padding-bottom: 0.75rem;
     border-bottom: 1px solid var(--edge);
     margin-bottom: 0.25rem;
   }
-  .waited .acts {
-    margin-top: 0.75rem;
-  }
-  :is(.waited, .todo) .acts > .pillbtn {
-    min-height: 2.75rem;
-    padding: 0 1rem;
-    border: 1px solid var(--edge);
-    background: none;
+  .to-chat {
     color: var(--mid);
-    font-size: 0.9375rem;
+    transition: transform 180ms var(--ease-out), color 160ms var(--ease-out);
   }
-  .waited .acts .round {
+  @media (hover: hover) {
+    .to-chat:hover:not(:disabled) {
+      color: var(--act-ink);
+    }
+  }
+  .waited :is(.to-chat, .tick) {
+    border: 1px solid var(--edge);
+    color: var(--mid);
+  }
+  .waited .tick {
     margin-left: auto;
-    border: 1px solid var(--edge);
-    color: var(--mid);
   }
   .waited.handled > div:first-child > p:first-child {
     color: var(--mid);
@@ -2920,7 +2920,7 @@
   .waited.handled .acts {
     opacity: 0.45;
   }
-  .waited.handled .round {
+  .waited.handled .tick {
     border-color: var(--ok);
     background: var(--ok);
     color: var(--ground);
@@ -3046,8 +3046,7 @@
     color: var(--dim);
     font-size: 0.8125rem;
   }
-  .todo .acts {
-    flex-basis: 100%;
+  .todo .answers {
     padding: 0 0 0.625rem 3.125rem;
   }
   .todo-add {

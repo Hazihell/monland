@@ -1,4 +1,4 @@
-import { CaretDownIcon, CheckIcon } from "@phosphor-icons/react";
+import { CaretDownIcon, ChatCircleTextIcon, CheckIcon } from "@phosphor-icons/react";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { useId, useState, type ReactNode } from "react";
 import { text_of } from "../../Json.ts";
@@ -33,19 +33,18 @@ function useAdd(agent: string): (w: { id: number; text: string }, answer?: strin
   };
 }
 
-export function WaitActs({ agent, w, off = false, children }: { agent: string; w: { id: number; text: string; options?: string[] }; off?: boolean; children?: ReactNode }): ReactNode {
+export function Answers({ agent, w, off = false }: { agent: string; w: { id: number; text: string; options?: string[] }; off?: boolean }): ReactNode {
   const add = useAdd(agent);
-  return (
-    <div className="acts">
-      {w.options === undefined ? null : (
-        <div className="answers" role="group" aria-label="Answers">
-          {w.options.map((o, k) => <button key={k} type="button" className="pillbtn" disabled={off} onClick={() => add(w, o)}>{o}</button>)}
-        </div>
-      )}
-      <button type="button" className="pillbtn" disabled={off} onClick={() => add(w)}>Add to chat</button>
-      {children}
+  return w.options === undefined ? null : (
+    <div className="answers" role="group" aria-label="Answers">
+      {w.options.map((o, k) => <button key={k} type="button" className="pillbtn" disabled={off} onClick={() => add(w, o)}>{o}</button>)}
     </div>
   );
+}
+
+export function ToChat({ agent, w, off = false }: { agent: string; w: { id: number; text: string }; off?: boolean }): ReactNode {
+  const add = useAdd(agent);
+  return <button type="button" className="round to-chat" aria-label="Add to chat" title="Add to chat" disabled={off} onClick={() => add(w)}><ChatCircleTextIcon size={20} /></button>;
 }
 
 function Card({ h, handled, tick }: { h: Held; handled: boolean; tick: () => void }): ReactNode {
@@ -73,9 +72,11 @@ function Card({ h, handled, tick }: { h: Held; handled: boolean; tick: () => voi
           {text === undefined ? <p className="text-mid">…</p> : text === null ? <p className="text-mid">Could not read the note.</p> : <Blocks x={Md.md_parse(text)} />}
         </div>
       )}
-      <WaitActs agent={h.agent} w={h.w} off={handled}>
-        <button type="button" className="round" aria-label="Done" aria-pressed={handled} disabled={handled} onClick={tick}><CheckIcon size={18} weight="bold" /></button>
-      </WaitActs>
+      <div className="acts">
+        <Answers agent={h.agent} w={h.w} off={handled} />
+        <ToChat agent={h.agent} w={h.w} off={handled} />
+        <button type="button" className="round tick" aria-label="Done" aria-pressed={handled} disabled={handled} onClick={tick}><CheckIcon size={18} weight="bold" /></button>
+      </div>
     </article>
   );
 }
