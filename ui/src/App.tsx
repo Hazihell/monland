@@ -40,7 +40,6 @@ function SignIn(): ReactNode {
   );
 }
 
-// at the height an empty chat says what its mon is for
 function Wait(): ReactNode {
   return <div className="relative flex-1"><p className="wait absolute top-[42%] left-1/2 -translate-x-1/2 -translate-y-1/2" role="status" aria-label="Loading"><i /><i /><i /></p></div>;
 }

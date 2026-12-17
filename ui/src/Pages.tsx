@@ -10,8 +10,6 @@ import { Minis, type Mini } from "./Minis.tsx";
 import { work_seed } from "./Works.tsx";
 import { Context, RunList, Todos } from "./Panel.tsx";
 
-// words in a row, a dot after each but the last: a line wraps after a dot,
-// never before one, and in none of them; nulls and "" are left out
 export function Dots({ parts }: { parts: ReactNode[] }): ReactNode {
   const shown = parts.filter((p) => p !== null && p !== "");
   return shown.map((p, k) => <Fragment key={k}>{k === 0 ? null : " "}<span className="whitespace-nowrap">{p}{k === shown.length - 1 ? null : " ·"}</span></Fragment>);
@@ -82,7 +80,6 @@ function Mate({ m, size }: { m: View.Mate; size: number }): ReactNode {
   );
 }
 
-// current on a wide screen's home too, which shows the waiting list
 function Waits({ side }: { side: boolean }): ReactNode {
   const n = useMontroop((s) => s.team.reduce((sum, m) => sum + (m.archived === 0 ? m.waits.length : 0), 0));
   const pop = usePop(n);

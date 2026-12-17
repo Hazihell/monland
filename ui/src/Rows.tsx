@@ -158,9 +158,6 @@ type Report = { name: string; ended: "done" | "failed" | "stopped" | null; body:
 
 const ENDED = /^(done|failed|stopped|says): /;
 
-// a submon's word to its agent, "[Subagent name] done: …": how it ended
-// goes in its head, and the rest reads as markdown from its first line, a
-// stop's "by the user. …" as a sentence of its own
 function report_of(row: Of<"Msg">): Report | null {
   if (row.kind !== "work" || !row.who.startsWith(View.SUBAGENT)) {
     return null;

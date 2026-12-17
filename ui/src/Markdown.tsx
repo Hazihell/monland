@@ -6,13 +6,11 @@ import * as View from "../../View.ts";
 import { viewer_open } from "./Viewer.tsx";
 
 const COPIED = 1500;
-// a table cell no longer than this is a name, a figure or a version: it keeps to one line
 const SHORT = 14;
 
 const TODO = /^\/a\/([a-z0-9]{1,16})\/todo#(\d+)$/;
 
-// a link's plain text breaks after a slash, between a url's parts, rather than within one
-function Wrapped({ x }: { x: Md.Span[] }): ReactNode {
+function SlashBreaks({ x }: { x: Md.Span[] }): ReactNode {
   const only = x.length === 1 ? x[0] : undefined;
   return only?.$ !== "Text" ? <Spans x={x} /> : only.x.split(/(?<=[^/]\/)(?=[^/])/).map((part, k) => <Fragment key={k}>{k === 0 ? null : <wbr />}{part}</Fragment>);
 }
@@ -108,7 +106,7 @@ export function Spans({ x }: { x: Md.Span[] }): ReactNode {
           ? <Link key={k} to="/a/$agent/todo" params={{ agent: todo[1] }} hash={todo[2]} className="ref"><ListChecksIcon size={16} /><span><Spans x={s.x} /></span></Link>
           : View.store_file(s.k)
           ? <Chip key={k} url={s.k} name={Md.spans_text(s.x)} />
-          : <a key={k} href={s.k} title={s.t === "" ? undefined : s.t} target="_blank" rel="noopener"><Wrapped x={s.x} /></a>;
+          : <a key={k} href={s.k} title={s.t === "" ? undefined : s.t} target="_blank" rel="noopener"><SlashBreaks x={s.x} /></a>;
       }
       case "Pict": {
         return <Pict key={k} s={s} />;

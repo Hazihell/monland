@@ -148,8 +148,6 @@ function pick(latest: string, compaction: boolean): Order {
   return { what: "reply", text: compaction ? summed(latest.split("<input>").pop() ?? "") : "ok" };
 }
 
-// a compactor's answer: its input's first sentence or line, as a model writes
-// one, without markdown's marks and cut after a word
 function summed(text: string): string {
   const first = /^[^\n]*?(?:[.!?](?=\s|$)|(?=\n)|$)/.exec(text.trim())?.[0] ?? "";
   const flat = first.replace(/[#*`|]+/g, " ").replace(/\s+/g, " ").trim();

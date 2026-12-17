@@ -70,16 +70,12 @@ export function WorkFace({ w, size }: { w: View.SessionRow; size: number }): Rea
 
 export const STATES: Record<View.SessionRow["status"], string> = { running: "Running", done: "Done", failed: "Failed", stopped: "Stopped" };
 
-// its latest words without markdown's marks; of one that is a table, once
-// a rule under its head shows it is one, the words before it, else its
-// cells
 function plain(said: string): string {
   const bare = Md.md_flat(said.replace(/^#{1,6}\s+/, ""));
   const before = bare.slice(0, bare.indexOf("|")).trim();
   return !/\|\s*:?-{3,}/.test(bare) ? bare : before !== "" ? before : bare.replace(/\s*\|[\s|:-]*/g, " · ").replace(/^ · | · $/g, "");
 }
 
-// what it does, in words: "" at work, as its face shows that
 function work_state(w: View.SessionRow, now: number): string {
   return w.waits === "limit" ? "Usage limit · " + (w.until === null || w.until <= now ? "trying again" : "resets " + View.clock(w.until, now))
     : w.status === "running" ? ""
@@ -92,13 +88,10 @@ export function WorkState({ w, now }: { w: View.SessionRow; now: number }): Reac
   return said === "" ? null : <span className={"state " + (w.waits === null ? w.status : "waiting")}>{said}</span>;
 }
 
-// how it runs: its model and effort, and the script that started it
 function work_how(w: View.SessionRow): string[] {
   return [w.model, w.effort, w.script === "" ? "" : "script " + w.script];
 }
 
-// what it does, how long its latest run has run and what it waits on;
-// how: how it runs and how full its context is too
 export function WorkLine({ w, now, waits = "", how = false }: { w: View.SessionRow; now: number; waits?: string; how?: boolean }): ReactNode {
   const parts = [work_state(w, now) === "" ? null : <WorkState w={w} now={now} />, <span className="tabular-nums">{work_span(w, now)}</span>, waits];
   return <Dots parts={how ? metered([...parts, ...work_how(w)], w.meter) : parts} />;
@@ -114,7 +107,6 @@ function WorkMeter({ m }: { m: View.Meter }): ReactNode {
   );
 }
 
-// parts with the meter joined to the last, so a line never starts with the bar
 function metered(parts: ReactNode[], m: View.Meter | null): ReactNode[] {
   const shown = parts.filter((p) => p !== null && p !== "");
   if (m === null) {
@@ -129,7 +121,6 @@ function WorkHow({ w }: { w: View.SessionRow }): ReactNode {
   return parts.length === 0 ? null : <small className="how"><Dots parts={parts} /></small>;
 }
 
-// stops it, the same button wherever it shows
 export function WorkStop({ works, w }: { works: View.SessionRow[]; w: View.SessionRow }): ReactNode {
   return <button type="button" className="round gl" aria-label={"Stop " + w.name} title="Stop" onClick={() => work_stop(works, w)}><StopIcon size={14} weight="fill" /></button>;
 }
@@ -152,8 +143,6 @@ function work_stop(works: View.SessionRow[], w: View.SessionRow): void {
   }
 }
 
-// the leads a stop does something to, or (ended) the rest, each with its
-// workers under it
 export function WorkRows({ agent, ended }: { agent: string; ended: boolean }): ReactNode {
   const works = useWorks(agent);
   const now = useNow(works.some(work_live));

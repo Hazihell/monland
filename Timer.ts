@@ -310,7 +310,6 @@ export function timer_when(t: Timer): string {
   return when + timer_runs(t);
 }
 
-// where a run timer's command runs, and how it has gone: "" for a wake timer
 export function timer_runs(t: Timer): string {
   return t.run === undefined ? "" : ", runs on " + t.run.device + (t.run.owed !== null ? " (a run waits for it to be open)" : "") + (t.run.failed > 0 ? ", " + t.run.failed + " failed in a row" : "");
 }

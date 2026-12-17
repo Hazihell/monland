@@ -163,7 +163,6 @@ function Knobs({ opener, shut, leaving, gone }: { opener: React.RefObject<HTMLBu
     </section>
   );
   const shown = knobs.filter((k) => k.choices.length > 1);
-  // the short choices first, always in sight; the models after, scrolling in what room is left
   return (
     <div ref={sheet} className={"sheet knobs" + (leaving ? " leaving" : "")} inert={leaving} role="menu" aria-label="Model and memory">
       {shown.filter((k) => k.move !== "model").map(knob)}

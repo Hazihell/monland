@@ -31,7 +31,6 @@ type Montroop = {
   hearing   : boolean;
   importing : View.Progress | null;
   note      : string;
-  // the note says what went wrong, not only what happened
   bad       : boolean;
   // the note stays, with a button that loads the page again
   stale     : boolean;

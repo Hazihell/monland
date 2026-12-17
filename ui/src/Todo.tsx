@@ -126,9 +126,7 @@ function Sheet({ draft, set, items, send, close, leaving, gone }: { draft: Draft
   );
 }
 
-// a bare web address as a link's words, shown short: its host and the end
-// of its path, the whole address on hover
-function short(x: Md.Span[]): Md.Span[] {
+function short_links(x: Md.Span[]): Md.Span[] {
   return x.map((s) => {
     const url = s.$ === "Link" && Md.spans_text(s.x) === s.k ? URL.parse(s.k) : null;
     if (s.$ !== "Link" || url === null || !url.protocol.startsWith("http")) {
@@ -147,7 +145,7 @@ function Row({ item, send, edit, topic, agent }: { item: Item; send: Send; edit:
         <i>{done ? <CheckIcon size={14} weight="bold" /> : item.state === "waiting" ? <HourglassMediumIcon size={12} weight="bold" /> : null}</i>
       </button>
       <div className="todo-text" onClick={(ev) => ev.target instanceof Element && ev.target.closest("a, [role=button]") === null && edit()}>
-        <span><Spans x={short(Md.md_spans(item.text))} /></span>
+        <span><Spans x={short_links(Md.md_spans(item.text))} /></span>
         {topic && item.topic !== null ? <small>{item.topic}</small> : null}
         <button type="button" aria-label={"Edit: " + item.text} />
       </div>

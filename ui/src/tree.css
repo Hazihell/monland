@@ -12,9 +12,6 @@
 #tree .levels small { flex: 1; min-width: 0; font: 0.875rem/1.35 var(--sans); color: var(--mid); }
 #tree .levels [hidden] { display: none; } #tree .note { position: absolute; left: 0; right: 0; padding: 0 14px; font: 12.5px/1.45 var(--sans); color: var(--mid); }
 #tree section { --pad: 20px; display: none; flex: 1; overflow: auto; outline: none; font: 15px/1.55 var(--serif); text-wrap: pretty; } #tree section.on { display: block; }
-/* on the page's column: the text from its edge; the levels from it, what lies left of the level in
-   sight cut off there, and right of the column cut off at its edge where the page has room beside
-   it (a phone's run to the screen's edge), the cards fading out at the bottom */
 #tree .view { padding: 0 calc(var(--gut) + 1.375rem) var(--pad); }
 #tree h4 { margin: .8em 0 .2em; font: 600 13px/1.5 var(--sans); color: var(--mid); } #tree pre { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; }
 @property --w { syntax: "<length>"; inherits: true; initial-value: 0px; }
@@ -24,8 +21,6 @@
 #tree .heads::after { content: ""; flex: none; width: calc(100cqw - var(--w) - var(--g)); }
 #tree .col { flex: none; width: var(--w); position: relative; }
 #tree .heads h3 { flex: none; width: var(--w); scroll-snap-align: start; margin: 0; height: 3em; font: 600 .8em/3em var(--sans); letter-spacing: .06em; color: var(--mid); cursor: pointer; } @media (hover: hover) { #tree .heads h3:hover { color: var(--ink); } } @media (hover: none) { #tree .heads h3:active { color: var(--ink); } } #tree .heads h3.far { scroll-snap-align: none; }
-/* what a card holds, centred in its fixed height, the room under its last line's baseline counted
-   in its padding: as much room under a short text as over it */
 #tree .s { position: absolute; left: 0; right: 0; height: var(--card); display: flex; flex-direction: column; justify-content: safe center; padding: 0 14px .7em; background: var(--block); } #tree .s h4 { flex: none; margin-top: .7em; } #tree .s h4 span { white-space: nowrap; } #tree .s pre { flex: 0 1 auto; min-height: 0; margin-bottom: -0.3em; overflow: hidden; text-wrap: wrap; }
 #tree .s.more { cursor: pointer; } #tree .s.more:not(.big) pre { flex: none; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: var(--lines); }
 #tree .s.big { z-index: 1; --lift-shadow: 0 0 0 1px var(--frame), var(--shadow), 0 10px 30px rgb(0 0 0 / .16); box-shadow: var(--lift-shadow); }
@@ -33,7 +28,6 @@
 #tree .s:focus-visible { outline: 2px solid var(--ink); outline-offset: -2px; } #tree .wait { overflow: hidden; } #tree .s.none { background: none; outline: 1px dashed var(--hair); outline-offset: -1px; color: var(--mid); }
 #tree .up::after { content: ""; position: absolute; left: 100%; width: calc(var(--g) / 2); top: var(--c, 50%); border-top: 1px solid var(--frame); }
 #tree .dn::before { content: ""; position: absolute; right: 100%; width: calc(var(--g) / 2); top: var(--t); height: calc(var(--h) + 1px); border-left: 1px solid var(--frame); background: linear-gradient(var(--frame), var(--frame)) 0 var(--m) / 100% 1px no-repeat; }
-/* a call's four lines in the height of three of the words' */
 #tree .s.tool pre, #tree .s.echo pre { font: 12.5px/1.395 var(--mono); }
 #tree .s { padding-bottom: var(--pb, .7em); } #tree .s h4 { margin-top: var(--hm, .7em); } #tree .s pre { opacity: var(--o, 1); }
 #tree .s.one { cursor: pointer; } #tree .s.line h4 { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } #tree .s.thin h4 { visibility: hidden; }
@@ -41,7 +35,6 @@
 #tree .bracket.drag { scroll-snap-type: none; user-select: none; cursor: grabbing; }
 @media (prefers-reduced-motion: reduce) { #tree .s.ease { transition: none; } }
 #tree .levels { display: flex; align-items: center; gap: 0.5rem; min-height: 2.75rem; margin-inline: var(--gut); padding: 0 1.375rem; }
-/* the key: a card in small, as it shows in the context */
 #tree .legend.key::before { content: ""; display: inline-block; width: 1.25rem; height: 0.75rem; margin-right: 0.5rem; vertical-align: -0.0625rem; border: 1px solid color-mix(in oklab, var(--act) 60%, transparent); border-radius: 0.25rem; background: var(--block); }
 #tree .s { border: 1px solid var(--edge); border-radius: 1.125rem; }
 #tree .s.in { border-color: color-mix(in oklab, var(--act) 60%, transparent); }

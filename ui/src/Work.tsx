@@ -278,7 +278,6 @@ function Log({ d, log, id, live, earlier }: { d: View.SessionPage; log: Told[]; 
   // a turn or run that went well shows nothing, and a turn a usage limit
   // cut shows as the limit only
   const shown = log.filter((x) => !QUIET.has(x.ev.k) && !((x.ev.k === "turn" || x.ev.k === "end") && x.ev.ok));
-  // and the reply that is its report shows only as its result
   for (const t of shown.filter((x, i) => !(x.ev.k === "turn" && !x.ev.ok && shown[i + 1]?.ev.k === "limit") && !(told && x.ev.k === "text" && x.ev.text.trim() === report.trim()))) {
     for (; k < sent.length && sent[k].at <= t.at; k++) {
       flow.push({ key: sent[k].key, node: <Sent text={sent[k].text} why={sent[k].why} /> });

@@ -191,7 +191,6 @@
   .round:active {
     transform: scale(0.94);
   }
-  /* one floating button on every page: the heads', the list's, the chat's and the panel's */
   .round.gl, .tag {
     border: 1px solid var(--float-edge);
     background: var(--float);
@@ -234,7 +233,6 @@
   .field::placeholder {
     color: var(--mid);
   }
-  /* inside its edge, so a field stays as wide as the controls around it */
   .field:focus-visible {
     outline-offset: -2px;
   }
@@ -278,7 +276,6 @@
     height: 100%;
     padding-bottom: max(0.375rem, env(safe-area-inset-bottom));
   }
-  /* a page that ends in its scroller scrolls to the screen's edge, its last lines clear of it */
   .page:has(> .scroll:last-child) {
     padding-bottom: 0;
   }
@@ -318,7 +315,6 @@
   .top > .veil {
     z-index: 1;
   }
-  /* on a phone it spans the column, as the box's sheets do; wider, it is a card under the face */
   .menu {
     position: absolute;
     z-index: 2;
@@ -425,7 +421,6 @@
     text-overflow: ellipsis;
     white-space: nowrap;
   }
-  /* a line kept for it with none, so the column's rows start at one height for every agent */
   .mast p {
     min-height: 1lh;
     margin-top: 0.25rem;
@@ -492,11 +487,9 @@
       transform: translateX(-100%);
       transition: transform 240ms var(--ease-out), visibility 0s 240ms;
     }
-    /* the title's heavy face draws in from its box: its stem on the rows' text */
     .side .head {
       padding-left: 5.25rem;
     }
-    /* the faces on the list's button's axis */
     .side :is(.ag, .waitrow) {
       padding-left: 0.625rem;
     }
@@ -541,7 +534,6 @@
     .split .back {
       display: none;
     }
-    /* a dialog centres on the page it opens from, clear of the columns beside it */
     .split:not(.tucked) .import {
       left: 22rem;
     }
@@ -576,8 +568,6 @@
       border-left: 1px solid var(--edge);
     }
   }
-  /* the column's rows share one gutter: their glyphs centred on one line, their text starting on
-     the next */
   .panel {
     font-size: 0.9375rem;
   }
@@ -621,14 +611,11 @@
   .panel .item.work :is(.said, .how) {
     display: none;
   }
-  /* the choices and what else can be done with the item, one column of one width */
   .panel .todo .acts {
     display: grid;
     justify-content: start;
   }
 
-  /* a page is one column, centred in its pane; its scroller spans the pane, so the wheel and the
-     scrollbar work across it. --gut is the space beside the column, for the page's own children */
   .page {
     --col: 46rem;
     --gut: max(0px, (100% - var(--col)) / 2);
@@ -637,8 +624,6 @@
   .page.narrow {
     --col: 36rem;
   }
-  /* too little room to hang the back button beside the column: the column runs to the pane's
-     edges, its content on that button's edge */
   @container (width < 53.25rem) {
     .page:not(.narrow) > * {
       --gut: 0px;
@@ -655,8 +640,6 @@
   .page > .seg {
     margin-inline: calc(var(--gut) + 1.375rem);
   }
-  /* one gutter: its round buttons on the content's edges, every head as tall as its buttons so
-     the titles side by side share a line */
   .head {
     display: flex;
     align-items: center;
@@ -667,8 +650,6 @@
   .head > .round + h1 {
     padding-left: 0.375rem;
   }
-  /* given room, a back button hangs beside the column, so the title starts on its edge, and a
-     button at the end hangs as far on the other side */
   .head:has(> .round:first-child) {
     margin-left: calc(var(--gut) - min(var(--gut), 3.625rem));
   }
@@ -700,8 +681,6 @@
   .scroll:last-child {
     padding-bottom: max(1.5rem, env(safe-area-inset-bottom) + 0.75rem);
   }
-  /* what scrolls up under the head fades out over a line's height, once there is some, so nothing
-     half drawn touches the head */
   @supports (animation-timeline: scroll()) {
     .scroll {
       mask-image: linear-gradient(transparent, #000 var(--fade));
@@ -776,8 +755,6 @@
     gap: 0.75rem;
     padding: 0.625rem 1.375rem;
   }
-  /* a row's leading icon in a slot as wide as a submon's face, so every list's words start on one
-     line */
   .item > svg {
     flex: none;
     margin-top: 0.1875rem;
@@ -786,8 +763,6 @@
   .item > svg:first-child {
     width: 2rem;
   }
-  /* in a form's lists the leading glyph sits on the column's edge, centred on its row; a drawn
-     face gives up the room round its body, so its words start where an icon's do */
   .narrow .item > :first-child:not(p) {
     align-self: center;
     margin-top: 0;
@@ -815,7 +790,6 @@
     font-size: 0.875rem;
     text-wrap: pretty;
   }
-  /* a list with nothing in it: one quiet line on the column's edge, the same on every page */
   .empty {
     padding: 0.75rem 1.375rem;
     color: var(--mid);
@@ -826,7 +800,6 @@
     padding-top: 0;
   }
 
-  /* the chat's column: its text, cards, box and round buttons share its two edges */
   .chat {
     --side: 1.375rem;
     --line: 42rem;
@@ -964,9 +937,6 @@
     background: var(--bad);
     vertical-align: middle;
   }
-  /* the talk is gone behind the face, its name and the round buttons, and fades in clear of the
-     name's foot, so nothing half drawn touches it; a toast under the name pushes the fade below it.
-     It recedes under a sheet or the mon's menu */
   .talk {
     --clear: calc(var(--head-top) + 5.625rem);
     position: relative;
@@ -981,7 +951,6 @@
   .chat:has(:is(.sheet, .menu):not(.leaving)) .talk {
     opacity: 0.35;
   }
-  /* nothing of it shows past a sheet's rounded foot */
   .chat:has(.sheet:not(.leaving)) .talk {
     --foot: 2.25rem;
   }
@@ -997,7 +966,6 @@
   .talk-end {
     height: 0.5rem;
   }
-  /* a chat with nothing in it yet says what the agent is for */
   .talk-empty {
     position: absolute;
     top: 42%;
@@ -1019,7 +987,6 @@
     display: grid;
     gap: 0.5rem;
   }
-  /* solid: it sits on the talk's text */
   .jump .round {
     border-color: var(--edge);
     background: linear-gradient(var(--solid), var(--solid)) var(--ground);
@@ -1098,7 +1065,6 @@
     padding: 0.875rem 1rem 0.9375rem;
     border-radius: 1.5rem;
   }
-  /* a face's body is drawn inside its box: the body sits on the text's edge */
   .card > .who > :is(.face, .av):first-child {
     margin-left: -0.25rem;
   }
@@ -1106,7 +1072,6 @@
     color: var(--mid);
     font-size: 0.9375rem;
   }
-  /* held till the turn ends: its text stays as readable as a sent one's, its corners a sent one's */
   .msg.user.queued {
     padding: calc(0.6875rem - 1.5px) calc(1.125rem - 1.5px);
     border: 1.5px dashed var(--act);
@@ -1237,7 +1202,6 @@
   .cap.think {
     animation: pulse 1.6s ease-in-out infinite;
   }
-  /* a word from Montroop on the chat, not the mon's: a line of its own, across the column */
   .cap.told {
     font-size: 0.875rem;
     text-align: center;
@@ -1299,7 +1263,6 @@
     align-items: center;
     gap: 0.125rem;
   }
-  /* its text starts on the + below it */
   .box textarea {
     display: block;
     width: 100%;
@@ -1374,7 +1337,6 @@
   .box.open .knob {
     transition-delay: 80ms, 80ms, 0s, 0s, 0s;
   }
-  /* the model comes with the chat: it fades in where it goes, rather than popping in */
   @starting-style {
     .box.open .knob {
       opacity: 0;
@@ -1522,8 +1484,6 @@
     z-index: 3;
     cursor: default;
   }
-  /* flush with the box's outer edge; every text in it starts where the box's does, each highlight
-     as far in as its corners need */
   .sheet {
     --in: 0.75rem;
     position: absolute;
@@ -1584,7 +1544,6 @@
     color: var(--act-ink);
     font-weight: 600;
   }
-  /* its highlight as far in as the list's */
   .sheet .seg {
     height: 2.75rem;
     padding: 0;
@@ -1608,8 +1567,6 @@
     flex-direction: column;
     min-height: 0;
   }
-  /* a list cut short fades at its foot, so more reads as more, short of a whole row so none looks
-     disabled; at its end its last row is clear of it */
   .sheet.knobs .list {
     min-height: 0;
     padding-bottom: 1.5rem;
@@ -1618,8 +1575,6 @@
     mask-image: linear-gradient(#000 calc(100% - 1.5rem), transparent);
   }
 
-  /* wide enough, the pill's sheet is a menu its own width, over the pill, and the skills' a list
-     on the box's left edge */
   @media (min-width: 48rem) {
     .sheet.knobs {
       right: auto;
@@ -1696,7 +1651,6 @@
     line-height: 1.4;
     text-wrap: pretty;
   }
-  /* a row's words end 24px before its control, so rows of one kind share a text edge */
   .set:has(.switch) {
     grid-template-columns: 1fr auto;
     align-items: center;
@@ -1858,7 +1812,6 @@
     font-family: var(--font-mono);
     font-size: 0.84em;
   }
-  /* a letter and a symbol in caps of one size, on one line, inside the line's height */
   .import kbd {
     display: inline-flex;
     align-items: center;
@@ -1880,7 +1833,6 @@
     padding: 0 1.25rem;
     font-size: 0.9375rem;
   }
-  /* the website's exports, on the buttons' left, quieter than the folder they choose */
   .import .exports {
     display: flex;
     gap: 1.25rem;
@@ -2026,7 +1978,6 @@
     background: var(--raise);
     color: var(--ink);
   }
-  /* the shapes and the colors under them share five columns, each swatch centred under its shape */
   .picks, .swatches.cells {
     display: grid;
     grid-template-columns: repeat(5, minmax(0, 4.5rem));
@@ -2046,8 +1997,6 @@
     border-color: var(--ink);
     color: var(--ink);
   }
-  /* each color's button reaches past its swatch, which is all it takes in the row, so the row's
-     first and last swatches sit on the column's edges */
   .swatches {
     display: flex;
     justify-content: space-between;
@@ -2073,7 +2022,6 @@
   .swatches.cells button {
     margin-inline: auto;
   }
-  /* the ring drawn inside, so a picked swatch keeps the row's edges */
   .swatches [aria-pressed="true"] i {
     box-shadow: inset 0 0 0 2px var(--ink), inset 0 0 0 4.5px var(--ground);
   }
@@ -2105,7 +2053,6 @@
   .msg.user .prose a {
     color: inherit;
   }
-  /* every list's marks start on the text's edge, its words one step in */
   .prose ul, .prose ol {
     padding-left: 1.375rem;
   }
@@ -2165,7 +2112,6 @@
     font-size: 0.8125rem;
     line-height: 1.55;
   }
-  /* a line too long fades out at its right edge, its end clear of the fade once scrolled to */
   .prose pre > code {
     display: block;
     padding: 0 0.875rem 0.875rem;
@@ -2195,7 +2141,6 @@
   .prose pre > .lang > .copy {
     margin-left: auto;
   }
-  /* no language to name: the copy button sits beside the code rather than over it */
   .prose pre.bare {
     display: grid;
     grid-template-columns: minmax(0, 1fr) auto;
@@ -2258,8 +2203,6 @@
     text-align: left;
     vertical-align: top;
   }
-  /* a short cell, a name, a figure or a version, is never broken; a long one wraps no narrower
-     than a few words, and what doesn't fit scrolls */
   .prose :is(th, td).short {
     white-space: nowrap;
   }
@@ -2371,8 +2314,6 @@
       display: none;
     }
   }
-  /* under the chat's face and name, where the talk is still faded out, over the column the page
-     reads in */
   .toast {
     position: fixed;
     z-index: 10;
@@ -2531,7 +2472,6 @@
     box-shadow: 0 0 0 2px transparent;
   }
 
-  /* the memory's pins, shown all or one scope's: sideways when they don't fit */
   .seg.scopes {
     grid-auto-columns: max-content;
     width: fit-content;
@@ -2564,14 +2504,11 @@
   .item.work > .go:active {
     background: var(--raise);
   }
-  /* a chevron centred in a slot as wide as a row's round button, so every row's words end on one
-     edge and every row's last mark sits on one line */
   .item.work > .go > svg:last-child {
     flex: none;
     margin: 0 0.875rem 0 1.125rem;
     color: var(--dim);
   }
-  /* what can be done to a row, as quiet as a chevron: 16px past its words */
   .item > .round {
     margin-left: 0.25rem;
     color: var(--mid);
@@ -2582,7 +2519,6 @@
       color: var(--ink);
     }
   }
-  /* what has ended, after what runs and waits, a hairline between them */
   .ended:not(:first-child, :empty)::before {
     display: block;
     height: 1px;
@@ -2726,8 +2662,6 @@
     padding-bottom: 0.75rem;
     mask-image: linear-gradient(to bottom, transparent, #000 0.75rem);
   }
-  /* its log, its todo strip and its message box on the head's edges; their chevrons centred where
-     the round buttons are */
   .work-log .row {
     padding-inline: 1.375rem;
   }
@@ -2741,7 +2675,6 @@
     width: calc(100% - 2.75rem);
     max-width: calc(46rem - 2.75rem);
   }
-  /* how a run ended: its result, or why it failed, in one card */
   .report {
     border-color: color-mix(in oklab, var(--ok) 45%, transparent);
   }
@@ -2782,7 +2715,6 @@
     font-weight: 600;
     transition: background-color 160ms var(--ease-out), color 160ms var(--ease-out);
   }
-  /* as wide as a face in the list under it */
   .waitrow > svg {
     flex: none;
     width: 4.25rem;
@@ -2819,15 +2751,12 @@
     font-weight: 700;
     font-variant-numeric: tabular-nums;
   }
-  /* with no unread badge after it, it keeps the badge's place, so the counts line up */
   .ag .waits-n:last-child {
     margin-right: 2.25rem;
   }
   .waits {
     padding-bottom: 0.5rem;
   }
-  /* a mon's name over its cards: a glass pill that stays at the top, under the scroller's fade,
-     while they pass under it; the first as far under the head as any page's first line */
   .scroll:has(> .waits) {
     animation: none;
     mask-image: linear-gradient(transparent, #000 1rem);
@@ -2902,7 +2831,6 @@
     font-size: 0.9375rem;
     overflow-wrap: break-word;
   }
-  /* the answers flow in one row with what else can be done with the item, wrapping as one */
   .answers {
     display: contents;
   }
@@ -2921,7 +2849,6 @@
     flex-wrap: wrap;
     gap: 0.5rem;
   }
-  /* on a card, the answers take rows of their own, over adding it to the chat and ticking it */
   .waited .answers {
     display: flex;
     flex-wrap: wrap;
@@ -2992,7 +2919,6 @@
     font-size: 0.875rem;
     font-weight: 600;
   }
-  /* its ring centred in the leading slot every list shares, its words after it */
   .todo {
     display: flex;
     flex-wrap: wrap;
@@ -3175,7 +3101,6 @@
     padding: 0 1.25rem;
     font-size: 0.9375rem;
   }
-  /* its chevron in the rings' column, its words in theirs */
   .todo-done > summary {
     display: flex;
     align-items: center;
