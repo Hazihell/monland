@@ -28,7 +28,7 @@ async function save(agent: string, look: Drawn): Promise<string> {
 
 function Colors({ list, on, pick, label }: { list: string[]; on: string; pick: (hex: string) => void; label: string }): ReactNode {
   return (
-    <div className="swatches" role="group" aria-label={label}>
+    <div className="swatches cells" role="group" aria-label={label}>
       {list.map((hex) => <button key={hex} type="button" aria-label={label + " #" + hex} aria-pressed={hex === on} onClick={() => pick(hex)}><i style={{ "--s": "#" + hex } as Swatch} /></button>)}
     </div>
   );
@@ -57,12 +57,12 @@ function Editor({ agent, mate }: { agent: string; mate: View.Mate }): ReactNode 
     <section className="page narrow">
       <header className="head">
         <Back to={"/a/" + agent + "/edit"} label="Back to its settings" />
-        <h1 className="truncate">{mate.name}</h1>
+        <h1>{mate.name}</h1>
         <button type="button" className="round go" aria-label="Save the look" disabled={saving} onClick={done}><CheckIcon size={22} weight="bold" /></button>
       </header>
-      <div className="scroll pb-6">
+      <div className="scroll">
         <div className="grid place-items-center pt-6 pb-4"><Avatar look={look} mood={mood} size={200} lit /></div>
-        <div className="flex gap-1.5 overflow-x-auto px-5.5 [scrollbar-width:none] sm:flex-wrap sm:overflow-visible" role="group" aria-label="Try a mood">
+        <div className="flex gap-1.5 overflow-x-auto px-5.5 [scrollbar-width:none] sm:flex-wrap sm:justify-center sm:overflow-visible" role="group" aria-label="Try a mood">
           {TRY.map((m) => <button key={m} type="button" className={"pillbtn small shrink-0 shadow-none" + (m === mood ? " go" : "")} aria-pressed={m === mood} onClick={() => setMood(m)}>{MOODS[m] === "" ? "Idle" : MOODS[m]}</button>)}
         </div>
         <div className="seg gl mx-5.5 mt-5">

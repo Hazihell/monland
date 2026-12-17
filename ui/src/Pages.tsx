@@ -109,7 +109,7 @@ export function Agents({ side = false }: { side?: boolean }): ReactNode {
         <Link to="/settings" className="round gl" aria-label="Montroop's settings"><GearSixIcon size={22} /></Link>
       </header>
       <Waits side={side} />
-      <div className="scroll pb-4">
+      <div className="scroll">
         {team.map((m) => <Mate key={m.id} m={m} size={side ? 56 : 68} />)}
       </div>
     </section>
@@ -133,10 +133,10 @@ export function Running({ agent }: { agent: string }): ReactNode {
     <section className="page">
       <header className="head">
         <Back to={"/a/" + agent} label="Back to the chat" />
-        <h1 className="truncate">Running</h1>
+        <h1>Running</h1>
       </header>
       {name === "" ? null : <p className="lede">{name}'s submons, background jobs and timers.</p>}
-      <div className="scroll pb-4"><RunList agent={agent} /></div>
+      <div className="scroll"><RunList agent={agent} /></div>
     </section>
   );
 }
@@ -148,10 +148,10 @@ export function Todo({ agent }: { agent: string }): ReactNode {
     <section className="page">
       <header className="head">
         <Back to={"/a/" + agent} label="Back to the chat" />
-        <h1 className="truncate">Todo</h1>
+        <h1>Todo</h1>
       </header>
       {name === "" ? null : <p className="lede">{name} keeps its plan here, and what you leave for later.</p>}
-      <div className="scroll pb-4"><Todos agent={agent} /></div>
+      <div className="scroll"><Todos agent={agent} /></div>
     </section>
   );
 }
@@ -202,10 +202,10 @@ export function Memory({ agent }: { agent: string }): ReactNode {
     <section className="page">
       <header className="head">
         <Back to={"/a/" + agent} label="Back to the chat" />
-        <h1 className="truncate">{name === "" ? "Memory" : name + "'s memory"}</h1>
+        <h1>{name === "" ? "Memory" : name + "'s memory"}</h1>
       </header>
       <Tabs agent={agent} />
-      <div className="scroll pb-4">
+      <div className="scroll">
         <Context agent={agent} label />
         {context ? <h2 className="label">Pins</h2> : null}
         <p className="lede pb-3">What your mons learned about you and keep outside the memory's compression, shared with every mon or held for a few.</p>

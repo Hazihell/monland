@@ -107,9 +107,9 @@ export function Waiting(): ReactNode {
     <section className="page">
       <header className="head">
         <Back to="/" label="Back to your mons" className="back" />
-        <h1 className="truncate">Waiting</h1>
+        <h1>Waiting</h1>
       </header>
-      <div className="scroll pb-4">
+      <div className="scroll">
         {mons.size === 0 ? <p className="lede">Nothing waits on you. What a mon needs from you, an answer, a decision or an approval, shows here.</p> : null}
         {[...mons].map(([agent, items]) => (
           <div key={agent} role="group" aria-label={items[0].name} className="waits">

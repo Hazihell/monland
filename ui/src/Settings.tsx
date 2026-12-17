@@ -105,7 +105,7 @@ export function Settings(): ReactNode {
   return (
     <section className="page narrow">
       <header className="head"><Back to="/" label="Back to your mons" className="back" /><h1>Settings</h1></header>
-      <div className="scroll pb-6">
+      <div className="scroll">
         <h2 className="label pt-2">Accent</h2>
         <div className="swatches">
           {ACCENTS.map((hex) => (

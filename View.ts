@@ -280,7 +280,7 @@ export const FRAME = 2 ** 22;
 export const HINT = "Message Montroop";
 
 // a browser's sign-in, on the app's page and the server's own
-export const SIGN_IN = "This Montroop server is private. On the computer it runs on, run <code>troop serve login</code> and type the code it prints here.";
+export const SIGN_IN = "This Montroop server is private. Run <code>troop serve login</code> on the computer it runs on, and type the code it prints here.";
 // to: the path of this server the browser goes to once signed in
 export function sign_in_form(to: string): string {
   const value = to.replace(/[&<>"]/g, (c) => "&#" + c.charCodeAt(0) + ";");

@@ -93,7 +93,7 @@ export function Versions({ url, title, saved, reverted }: { url: string; title: 
           <nav className="places versions" aria-label={title}>
             {shown.map((v) => (
               <button key={v.id} type="button" className="item go" onClick={() => { setOpen(v); setRead(read + 1); }}>
-                <ClockCounterClockwiseIcon size={20} className="mx-1.5" />
+                <ClockCounterClockwiseIcon size={20} />
                 <p><span>{preview(v, now)}</span><small>{by(v)}</small></p>
                 <CaretRightIcon size={16} className="self-center" />
               </button>

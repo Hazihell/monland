@@ -351,7 +351,7 @@ export function WorkPage({ agent, id }: { agent: string; id: string }): ReactNod
   if (gone) {
     return (
       <section className="page">
-        <header className="head"><Back to={"/a/" + agent + "/running"} label="Back to what runs" /><h1 className="truncate">Submon</h1></header>
+        <header className="head"><Back to={"/a/" + agent + "/running"} label="Back to what runs" /><h1>Submon</h1></header>
         <p className="empty">This submon is gone: archived, or never was.</p>
       </section>
     );
@@ -375,7 +375,7 @@ export function WorkPage({ agent, id }: { agent: string; id: string }): ReactNod
       <header className="head">
         <Back to={"/a/" + agent + "/running"} label="Back to what runs" />
         {row === undefined ? null : <WorkFace w={row} size={40} />}
-        <h1 className="truncate">{name}</h1>
+        <h1>{name}</h1>
       </header>
       <div className="work-meta">
         <div className="work-sub">

@@ -275,6 +275,10 @@
     height: 100%;
     padding-bottom: max(0.375rem, env(safe-area-inset-bottom));
   }
+  /* a page that ends in its scroller scrolls to the screen's edge, its last lines clear of it */
+  .page:has(> .scroll:last-child) {
+    padding-bottom: 0;
+  }
   /* an iPhone app's edge swipe drags the chat away */
   .page.swipe {
     transition: transform 200ms var(--ease-out);
@@ -480,12 +484,12 @@
     }
     /* the title's heavy face draws in from its box: its stem on the rows' text */
     .side .head {
-      padding-left: 5.375rem;
+      padding-left: 5.5rem;
     }
     .split .head h1 {
       font-size: 2rem;
     }
-    .side .ag[aria-current="page"] {
+    .side :is(.ag, .round)[aria-current="page"] {
       background: var(--raise);
     }
     .split .page {
@@ -534,7 +538,7 @@
     .split .head:has(> .back:first-child) {
       margin-left: var(--gut);
     }
-    .split .back + h1 {
+    .split .head > .back + h1 {
       padding-left: 0;
     }
   }
@@ -614,9 +618,22 @@
   .page {
     --col: 46rem;
     --gut: max(0px, (100% - var(--col)) / 2);
+    container-type: inline-size;
   }
   .page.narrow {
     --col: 36rem;
+  }
+  /* too little room to hang the back button beside the column: the column runs to the pane's
+     edges, its content on that button's edge */
+  @container (width < 54.25rem) {
+    .page:not(.narrow) > * {
+      --gut: 0px;
+    }
+  }
+  @container (width < 44.25rem) {
+    .page.narrow > * {
+      --gut: 0px;
+    }
   }
   .head, .page > .lede {
     margin-inline: var(--gut);
@@ -636,6 +653,9 @@
   .head > .round + h1 {
     padding-left: 0.375rem;
   }
+  .page > .head > h1:first-child {
+    padding-left: 0.25rem;
+  }
   /* given room, a back button hangs beside the column, so the title starts on its edge, and a
      button at the end hangs as far on the other side */
   .head:has(> .round:first-child) {
@@ -649,8 +669,15 @@
     min-width: 0;
     font-size: 2.5rem;
     font-weight: 800;
-    line-height: 1;
+    line-height: 1.05;
     letter-spacing: -0.035em;
+    overflow-wrap: break-word;
+    text-wrap: balance;
+  }
+  @media (max-width: 30rem) {
+    .head h1 {
+      font-size: 2.125rem;
+    }
   }
   .scroll {
     flex: 1;
@@ -658,6 +685,9 @@
     padding-inline: var(--gut);
     overflow-y: auto;
     overscroll-behavior: contain;
+  }
+  .scroll:last-child {
+    padding-bottom: max(1.5rem, env(safe-area-inset-bottom) + 0.75rem);
   }
   /* what scrolls up under the head fades out at its edge, once there is some */
   @supports (animation-timeline: scroll()) {
@@ -675,6 +705,9 @@
     font-size: 0.875rem;
     line-height: 1.45;
     text-wrap: pretty;
+  }
+  .narrow .lede {
+    max-width: none;
   }
   .label {
     padding: 2.25rem 1.375rem 0.5rem;
@@ -1644,15 +1677,18 @@
   }
   .set textarea {
     min-height: 9rem;
+    resize: none;
     font-size: 0.9375rem;
     line-height: 1.5;
   }
   .set select {
     appearance: none;
-    background-image: linear-gradient(45deg, transparent 50%, var(--mid) 50%), linear-gradient(135deg, var(--mid) 50%, transparent 50%);
-    background-position: calc(100% - 1.25rem) 55%, calc(100% - 0.9375rem) 55%;
+    --stroke: transparent calc(50% - 1px), var(--mid) calc(50% - 0.5px) calc(50% + 0.5px), transparent calc(50% + 1px);
+    padding-right: 2.5rem;
+    background-image: linear-gradient(to top right, var(--stroke)), linear-gradient(to bottom right, var(--stroke));
+    background-position: calc(100% - 1.4375rem) 50%, calc(100% - 1rem) 50%;
     background-repeat: no-repeat;
-    background-size: 0.3125rem 0.3125rem;
+    background-size: 0.4375rem 0.4375rem;
   }
   .switch {
     position: relative;
@@ -1660,10 +1696,12 @@
     height: 2rem;
     flex: none;
     appearance: none;
+    --off: light-dark(#00000070, #ffffff66);
     border-radius: 1rem;
-    background: light-dark(#00000040, #ffffff40);
+    background: var(--raise);
+    box-shadow: inset 0 0 0 2px var(--off);
     cursor: pointer;
-    transition: background-color 180ms var(--ease-out);
+    transition: background-color 180ms var(--ease-out), box-shadow 180ms var(--ease-out);
   }
   .switch::after {
     content: "";
@@ -1673,12 +1711,13 @@
     width: 1.5rem;
     height: 1.5rem;
     border-radius: 50%;
-    background: light-dark(#fff, #d6d6d3);
-    box-shadow: 0 1px 3px #00000033;
+    background: var(--off);
+    transform: scale(0.75);
     transition: transform 180ms var(--ease-out), background-color 180ms var(--ease-out);
   }
   .switch:checked {
     background: var(--act);
+    box-shadow: inset 0 0 0 2px transparent;
   }
   .switch:checked::after {
     background: var(--on-act);
@@ -1970,33 +2009,35 @@
     display: grid;
     place-items: center;
     aspect-ratio: 1;
-    border: 1.5px solid transparent;
+    border: 2px solid transparent;
     border-radius: 1.375rem;
     color: var(--dim);
-    transition: background-color 180ms var(--ease-out), border-color 180ms var(--ease-out);
+    transition: border-color 180ms var(--ease-out), color 180ms var(--ease-out);
   }
   .picks button[aria-pressed="true"] {
-    border-color: color-mix(in oklab, var(--ink) 40%, transparent);
-    background: var(--raise);
+    border-color: var(--ink);
     color: var(--ink);
   }
+  /* each color's button reaches past its swatch, which is all it takes in the row, so the row's
+     first and last swatches sit on the column's edges */
   .swatches {
-    display: grid;
-    grid-template-columns: repeat(5, 2.75rem);
+    display: flex;
     justify-content: space-between;
     gap: 0.375rem;
-    padding-inline: 0.875rem;
+    padding-inline: 1.375rem;
   }
-  @media (min-width: 40rem) {
-    .swatches {
-      display: flex;
-    }
+  /* a look's colors in the columns of the shapes above them */
+  .swatches.cells {
+    display: grid;
+    grid-template-columns: repeat(5, minmax(0, 4.5rem));
+    justify-items: center;
   }
   .swatches button, .swatches label {
     display: grid;
     place-items: center;
     width: 2.75rem;
     height: 2.75rem;
+    margin-inline: -0.46875rem;
     border-radius: 50%;
   }
   .swatches i {
@@ -2416,7 +2457,7 @@
     place-items: center;
     width: var(--mini);
     height: var(--mini);
-    margin-left: calc(var(--mini) * -0.3);
+    margin-left: calc(var(--mini) * -0.125);
     border-radius: 50%;
     box-shadow: 0 0 0 2px var(--ground);
     transition: opacity 200ms var(--ease-out), scale 200ms var(--ease-out), margin-left 200ms var(--ease-out);
@@ -2797,7 +2838,6 @@
     rotate: 180deg;
   }
   .waited .prose {
-    max-width: 65ch;
     padding-bottom: 0.5rem;
     font-size: 0.9375rem;
     overflow-wrap: break-word;

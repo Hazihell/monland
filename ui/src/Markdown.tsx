@@ -1,6 +1,6 @@
 import { CheckIcon, CopyIcon, ListChecksIcon, PaperclipIcon } from "@phosphor-icons/react";
 import { Link } from "@tanstack/react-router";
-import { useEffect, useState, type CSSProperties, type ReactNode } from "react";
+import { Fragment, useEffect, useState, type CSSProperties, type ReactNode } from "react";
 import * as Md from "../../Md.ts";
 import * as View from "../../View.ts";
 import { viewer_open } from "./Viewer.tsx";
@@ -8,6 +8,12 @@ import { viewer_open } from "./Viewer.tsx";
 const COPIED = 1500;
 
 const TODO = /^\/a\/([a-z0-9]{1,16})\/todo#(\d+)$/;
+
+// a link's plain text breaks after a slash, between a url's parts, rather than within one
+function Wrapped({ x }: { x: Md.Span[] }): ReactNode {
+  const only = x.length === 1 ? x[0] : undefined;
+  return only?.$ !== "Text" ? <Spans x={x} /> : only.x.split(/(?<=[^/]\/)(?=[^/])/).map((part, k) => <Fragment key={k}>{k === 0 ? null : <wbr />}{part}</Fragment>);
+}
 
 export function Copy({ text }: { text: string }): ReactNode {
   const [done, setDone] = useState(false);
@@ -100,7 +106,7 @@ export function Spans({ x }: { x: Md.Span[] }): ReactNode {
           ? <Link key={k} to="/a/$agent/todo" params={{ agent: todo[1] }} hash={todo[2]} className="ref"><ListChecksIcon size={16} /><span><Spans x={s.x} /></span></Link>
           : View.store_file(s.k)
           ? <Chip key={k} url={s.k} name={Md.spans_text(s.x)} />
-          : <a key={k} href={s.k} title={s.t === "" ? undefined : s.t} target="_blank" rel="noopener"><Spans x={s.x} /></a>;
+          : <a key={k} href={s.k} title={s.t === "" ? undefined : s.t} target="_blank" rel="noopener"><Wrapped x={s.x} /></a>;
       }
       case "Pict": {
         return <Pict key={k} s={s} />;

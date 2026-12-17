@@ -198,9 +198,9 @@ function Fields({ a, all }: { a: Agent | null; all: All }): ReactNode {
     <section className="page narrow">
       <header className="head">
         {a === null ? <Back to="/" label="Back to your mons" /> : <Back to={"/a/" + a.id} label="Back to the chat" />}
-        <h1 className="truncate">{a === null ? "New mon" : form.name}</h1>
+        <h1>{a === null ? "New mon" : form.name}</h1>
       </header>
-      <div className="scroll pb-6">
+      <div className="scroll">
         <form className="flex flex-col" autoComplete="off" onSubmit={(ev) => { ev.preventDefault(); void send(form); }}>
           <div className="grid place-items-center gap-4 pt-4 pb-2">
             <Face picture={form.picture} id={a?.id ?? seed} size={132} lit />
