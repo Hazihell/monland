@@ -9,13 +9,16 @@
   --mono: var(--font-mono);
 }
 #tree { flex: 1; min-height: 0; display: flex; flex-direction: column; }
-#tree .levels small { flex: 1; min-width: 0; font: 12px/1.35 var(--sans); color: var(--mid); }
+#tree .levels small { flex: 1; min-width: 0; font: 0.875rem/1.35 var(--sans); color: var(--mid); }
 #tree .levels [hidden] { display: none; } #tree .note { position: absolute; left: 0; right: 0; padding: 0 14px; font: 12.5px/1.45 var(--sans); color: var(--mid); }
-#tree section { --pad: 20px; display: none; flex: 1; overflow: auto; padding: 0 var(--pad) var(--pad); outline: none; font: 15px/1.55 var(--serif); text-wrap: pretty; } #tree section.on { display: block; }
-#tree h4 { margin: .8em 0 .2em; font: 600 11.5px/1.5 var(--sans); color: var(--mid); } #tree pre { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; }
+#tree section { --pad: 20px; display: none; flex: 1; overflow: auto; outline: none; font: 15px/1.55 var(--serif); text-wrap: pretty; } #tree section.on { display: block; }
+/* on the page's column: the text from its edge; the levels from it, what lies left of the level in
+   sight cut off there, the cards fading out at the bottom */
+#tree .view { padding: 0 calc(var(--gut) + 1.375rem) var(--pad); }
+#tree h4 { margin: .8em 0 .2em; font: 600 13px/1.5 var(--sans); color: var(--mid); } #tree pre { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; }
 @property --w { syntax: "<length>"; inherits: true; initial-value: 0px; }
-#tree .bracket { --g: 30px; --w: min(22em, 65vw); overflow: auto hidden; container-type: inline-size; scroll-snap-type: x mandatory; scroll-padding: 0 var(--pad); } #tree .bracket.on { display: grid; grid-template: auto minmax(0, 1fr) / max-content; }
-#tree :is(.heads, .cols) { display: flex; gap: var(--g); width: max-content; } #tree .cols { overflow: hidden auto; outline: none; padding: 0 var(--pad); margin: 0 calc(0px - var(--pad)); }
+#tree .bracket { --g: 30px; --w: min(22em, 65vw); overflow: auto hidden; container-type: inline-size; scroll-snap-type: x mandatory; scroll-padding: 0 var(--pad) 0 0; margin-left: calc(var(--gut) + 1.375rem); padding-right: var(--pad); } #tree .bracket.on { display: grid; grid-template: auto minmax(0, 1fr) / max-content; }
+#tree :is(.heads, .cols) { display: flex; gap: var(--g); width: max-content; } #tree .cols { overflow: hidden auto; outline: none; padding-right: var(--pad); margin-right: calc(0px - var(--pad)); -webkit-mask-image: linear-gradient(#000 calc(100% - 1.5rem), transparent); mask-image: linear-gradient(#000 calc(100% - 1.5rem), transparent); }
 #tree :is(.cols, .rail) { grid-area: 2 / 1; } #tree .rail { display: none; } @media (hover: hover) { #tree .cols { scrollbar-width: none; } #tree .rail { display: block; justify-self: end; position: sticky; right: calc(0px - var(--pad)); z-index: 2; min-width: 12px; margin-right: calc(0px - var(--pad)); overflow: hidden scroll; } #tree .rail div { width: 1px; } }
 #tree .heads::after { content: ""; flex: none; width: calc(100cqw - var(--w) - var(--g)); }
 #tree .col { flex: none; width: var(--w); position: relative; }
@@ -33,8 +36,8 @@
 #tree .s.one pre { -webkit-mask-image: linear-gradient(#000 calc(100% - 2.4em), transparent 90%); mask-image: linear-gradient(#000 calc(100% - 2.4em), transparent 90%); }
 #tree .bracket.drag { scroll-snap-type: none; user-select: none; cursor: grabbing; }
 @media (prefers-reduced-motion: reduce) { #tree .s.ease { transition: none; } }
-#tree .levels { display: flex; align-items: center; gap: 0.5rem; min-height: 2.75rem; padding: 0 1.375rem; }
-#tree .legend.key::before { content: ""; display: inline-block; width: 1rem; height: 0.75rem; margin-right: 0.5rem; vertical-align: -0.125rem; border: 1px solid color-mix(in oklab, var(--act) 60%, transparent); border-radius: 0.25rem; }
+#tree .levels { display: flex; align-items: center; gap: 0.5rem; min-height: 2.75rem; margin-inline: var(--gut); padding: 0 1.375rem; }
+#tree .legend.key::before { content: ""; display: inline-block; width: 0.875rem; height: 0.875rem; margin-right: 0.5rem; vertical-align: -0.125rem; border: 1.5px solid color-mix(in oklab, var(--act) 60%, transparent); border-radius: 0.25rem; background: color-mix(in oklab, var(--act) 10%, transparent); }
 #tree .s { border: 1px solid var(--edge); border-radius: 1.125rem; }
 #tree .s.in { border-color: color-mix(in oklab, var(--act) 60%, transparent); }
 #tree .s.big { background: var(--solid); }

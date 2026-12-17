@@ -2,8 +2,7 @@ import { AlarmIcon, ClockClockwiseIcon, GearSixIcon, ListChecksIcon, PaintBrushI
 import { Link } from "@tanstack/react-router";
 import { useEffect, useRef, type ReactNode } from "react";
 import { useGone } from "./Pages.tsx";
-import type { Timer } from "../../Timer.ts";
-import { timer_when } from "../../Timer.ts";
+import { timer_runs, type Timer } from "../../Timer.ts";
 import * as View from "../../View.ts";
 import { act, useMontroop } from "./Montroop.ts";
 import { todo_left, TodoList, useTodo } from "./Todo.tsx";
@@ -44,10 +43,10 @@ export function RunList({ agent }: { agent: string }): ReactNode {
   const jobs = held ? allJobs : NO_JOBS;
   const timers = held ? allTimers : NO_TIMERS;
   if (works.length + jobs.length + timers.length === 0) {
-    return held ? <p className="item">Nothing runs right now.</p> : <p className="wait px-5.5" role="status" aria-label="Loading"><i /><i /><i /></p>;
+    return held ? <p className="empty">Nothing runs right now.</p> : <p className="wait px-5.5" role="status" aria-label="Loading"><i /><i /><i /></p>;
   }
   return (
-    <div className="runs pb-2">
+    <div className="pb-2">
       <WorkRows agent={agent} />
       {jobs.map((job) => (
         <div key={job.device + job.id} className="item">
@@ -57,9 +56,9 @@ export function RunList({ agent }: { agent: string }): ReactNode {
       ))}
       {timers.map((timer) => (
         <div key={timer.id} className="item">
-          {timer.run === undefined ? <AlarmIcon size={18} /> : <ClockClockwiseIcon size={18} />}
-          <p>{timer.run === undefined || timer.text !== "" ? <span className="line-clamp-2">{timer.text}</span> : <span className="line-clamp-2 font-mono text-[0.84em]">{timer.run.command}</span>}<small>{timer_when(timer)}</small></p>
-          <button type="button" className="pillbtn min-h-11 self-center px-4 text-[0.875rem]" onClick={() => confirm("Cancel this timer?") && act({ $: "Unschedule", id: timer.id })}>Cancel</button>
+          {timer.run === undefined ? <AlarmIcon size={22} /> : <ClockClockwiseIcon size={22} />}
+          <p>{timer.run === undefined || timer.text !== "" ? <b className="line-clamp-2 font-semibold">{timer.text}</b> : <b className="line-clamp-2 font-mono text-[0.84em] font-semibold">{timer.run.command}</b>}<small>Next {View.clock(Date.parse(timer.at))}</small><small>{timer.cron === null ? "Once" : "cron " + timer.cron + ", " + timer.zone}{timer_runs(timer)}</small></p>
+          <button type="button" className="pillbtn small self-center" onClick={() => confirm("Cancel this timer?") && act({ $: "Unschedule", id: timer.id })}>Cancel</button>
         </div>
       ))}
     </div>

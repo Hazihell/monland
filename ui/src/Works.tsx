@@ -68,6 +68,13 @@ export function WorkFace({ w, size }: { w: View.SessionRow; size: number }): Rea
 
 export const STATES: Record<View.SessionRow["status"], string> = { running: "Running", done: "Done", failed: "Failed", stopped: "Stopped" };
 
+// its latest line without markdown's marks: a heading's, emphasis' and
+// code's, and a table's bars, once a rule under its head shows it is one
+function plain(said: string): string {
+  const bare = said.replace(/^#{1,6}\s+/, "").replace(/\*\*|__|`/g, "");
+  return /\|\s*:?-{3,}/.test(bare) ? bare.replace(/\s*\|[\s|:-]*/g, " · ").replace(/^ · | · $/g, "") : bare;
+}
+
 // what it does, in words: "" at work, as its face shows that
 function work_state(w: View.SessionRow, now: number): string {
   return w.waits === "limit" ? "Usage limit · " + (w.until === null || w.until <= now ? "trying again" : "resets " + View.clock(w.until, now))
@@ -146,12 +153,12 @@ export function WorkRows({ agent }: { agent: string }): ReactNode {
             <b className="font-semibold">{w.name}</b>
             <small><WorkLine w={w} now={now} waits={waits} /></small>
             {w.task === "" ? null : <small className="task">{w.task}</small>}
-            {w.last === "" ? null : <small className="said">{w.last}</small>}
+            {w.last === "" ? null : <small className="said">{plain(w.last)}</small>}
             <WorkHow w={w} />
           </p>
           {stoppable ? null : <CaretRightIcon size={16} className="self-center" />}
         </Link>
-        {stoppable ? <button type="button" className="pillbtn min-h-11 self-center px-4 text-[0.875rem]" aria-label={"Stop " + w.name} onClick={() => work_stop(works, w)}>Stop</button> : null}
+        {stoppable ? <button type="button" className="pillbtn small self-center" aria-label={"Stop " + w.name} onClick={() => work_stop(works, w)}>Stop</button> : null}
       </div>
     );
   });

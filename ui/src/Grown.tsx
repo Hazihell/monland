@@ -17,7 +17,7 @@ export function Grown({ agent, view }: { agent: string; view: boolean }): ReactN
   useEffect(() => tree_hide, []);
   return (
     <section className="page">
-      <header className="head pl-3.5"><Back to={"/a/" + agent} label="Back to the chat" /><h1 className="truncate pl-1.5">{name === "" ? "Memory" : name + "'s memory"}</h1></header>
+      <header className="head"><Back to={"/a/" + agent} label="Back to the chat" /><h1 className="truncate">{name === "" ? "Memory" : name + "'s memory"}</h1></header>
       <Tabs agent={agent} />
       <main id="tree">
         <nav className="levels"><small className="legend" /><button type="button" className="round small gl prev" aria-label="Level below"><CaretLeftIcon size={20} weight="bold" /></button><button type="button" className="round small gl next" aria-label="Level above"><CaretRightIcon size={20} weight="bold" /></button></nav>

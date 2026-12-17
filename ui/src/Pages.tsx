@@ -124,11 +124,11 @@ export function Running({ agent }: { agent: string }): ReactNode {
   useHold(agent);
   return (
     <section className="page">
-      <header className="head pl-3.5">
+      <header className="head">
         <Back to={"/a/" + agent} label="Back to the chat" />
-        <h1 className="truncate pl-1.5">Running</h1>
+        <h1 className="truncate">Running</h1>
       </header>
-      {name === "" ? null : <p className="lede -mt-1 pb-1">{name}'s submons, background jobs and timers.</p>}
+      {name === "" ? null : <p className="lede">{name}'s submons, background jobs and timers.</p>}
       <div className="scroll pb-4"><RunList agent={agent} /></div>
     </section>
   );
@@ -139,11 +139,11 @@ export function Todo({ agent }: { agent: string }): ReactNode {
   useHold(agent);
   return (
     <section className="page">
-      <header className="head pl-3.5">
+      <header className="head">
         <Back to={"/a/" + agent} label="Back to the chat" />
-        <h1 className="truncate pl-1.5">Todo</h1>
+        <h1 className="truncate">Todo</h1>
       </header>
-      {name === "" ? null : <p className="lede -mt-1 pb-1">{name} keeps its plan here, and what you leave for later. The ring ticks an item; its text opens it to edit.</p>}
+      {name === "" ? null : <p className="lede">{name} keeps its plan here, and what you leave for later.</p>}
       <div className="scroll pb-4"><Todos agent={agent} /></div>
     </section>
   );
@@ -152,7 +152,7 @@ export function Todo({ agent }: { agent: string }): ReactNode {
 // a pin's line under its text: who it holds for, how long, when last used
 function pin_note(pin: Pin, names: Map<string, string>): ReactNode {
   const scope = pin.mons === null ? "Shared" : pin.mons.map((id) => names.get(id) ?? id).join(", ");
-  return <small>{scope} · <span className="whitespace-nowrap">{pin.until === null ? "lasting" : "until " + pin.until}</span> · <span className="whitespace-nowrap">used {pin.used}</span></small>;
+  return <small>{scope} <span className="whitespace-nowrap">· {pin.until === null ? "lasting" : "until " + pin.until}</span> <span className="whitespace-nowrap">· used {pin.used}</span></small>;
 }
 
 // the memory's three views; each takes the last one's place in the history,
@@ -192,15 +192,15 @@ export function Memory({ agent }: { agent: string }): ReactNode {
   useEffect(() => load(null), []);
   return (
     <section className="page">
-      <header className="head pl-3.5">
+      <header className="head">
         <Back to={"/a/" + agent} label="Back to the chat" />
-        <h1 className="truncate pl-1.5">{name === "" ? "Memory" : name + "'s memory"}</h1>
+        <h1 className="truncate">{name === "" ? "Memory" : name + "'s memory"}</h1>
       </header>
       <Tabs agent={agent} />
       <div className="scroll pb-4">
         <Context agent={agent} label />
-        <h2 className="label">Pins</h2>
-        <p className="lede pb-2">What your mons learned about you and keep outside the memory's compression, shared with every mon or held for a few.</p>
+        <h2 className="label first:pt-2">Pins</h2>
+        <p className="lede pb-3">What your mons learned about you and keep outside the memory's compression, shared with every mon or held for a few.</p>
         {scopes.length < 3 ? null : (
           <div className="seg gl scopes" role="group" aria-label="Show the pins of">
             {scopes.map(([key, text]) => <button key={key ?? "all"} type="button" aria-pressed={key === on} onClick={() => setFilter(key)}>{text}</button>)}
@@ -208,12 +208,12 @@ export function Memory({ agent }: { agent: string }): ReactNode {
         )}
         {pins === undefined ? null
           : pins === null ? <p className="lede">Could not read the pins. <button type="button" className="font-semibold text-act-ink underline" onClick={() => load(null)}>Try again</button></p>
-          : pins.length === 0 ? <p className="lede">None yet. A mon pins what you teach it for good, for every mon or only the ones it fits.</p>
+          : pins.length === 0 ? <p className="empty">None yet. A mon pins what you teach it for good, for every mon or only the ones it fits.</p>
           : shown.map((pin) => (
             <div key={pin.id} className="item">
-              <PushPinIcon size={18} />
+              <PushPinIcon size={20} />
               <p>{pin.text}{pin_note(pin, names)}</p>
-              <button type="button" className="pillbtn min-h-11 px-4 text-[0.875rem]" onClick={() => confirm("Unpin this? Mons stop following it.") && load(pin.id)}>Unpin</button>
+              <button type="button" className="pillbtn small" onClick={() => confirm("Unpin this? Mons stop following it.") && load(pin.id)}>Unpin</button>
             </div>
           ))}
       </div>

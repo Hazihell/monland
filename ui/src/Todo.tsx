@@ -198,7 +198,7 @@ export function TodoList({ items, send, agent }: { items: Item[]; send: Send; ag
       onBlur={(ev) => how.current === "keys" && !ev.currentTarget.contains(ev.relatedTarget) && !ev.currentTarget.matches(":hover") && refold()}
     >
       <Add send={send} />
-      {list.length === 0 ? <p className="item">{fold.length === 0 ? "Nothing on it yet." : "All done."}</p> : null}
+      {list.length === 0 ? <p className="empty">{fold.length === 0 ? "Nothing on it yet." : "All done."}</p> : null}
       {runs(list).map((run) => (
         <div key={run[0].id} role="group" aria-label={run[0].topic ?? "No topic"}>
           {run[0].topic === null ? null : <h3>{run[0].topic}</h3>}

@@ -307,8 +307,12 @@ export function timer_when(t: Timer): string {
   const next = wall_show(Date.parse(t.at), t.zone) + " " + t.zone;
   const owed = t.run?.owed ?? null;
   const when = t.cron === null ? (owed !== null ? "once, due " + next : "once, " + next) : "cron " + t.cron + ", next " + next;
-  const run = t.run === undefined ? "" : ", runs on " + t.run.device + (t.run.owed !== null ? " (a run waits for it to be open)" : "") + (t.run.failed > 0 ? ", " + t.run.failed + " failed in a row" : "");
-  return when + run;
+  return when + timer_runs(t);
+}
+
+// where a run timer's command runs, and how it has gone: "" for a wake timer
+export function timer_runs(t: Timer): string {
+  return t.run === undefined ? "" : ", runs on " + t.run.device + (t.run.owed !== null ? " (a run waits for it to be open)" : "") + (t.run.failed > 0 ? ", " + t.run.failed + " failed in a row" : "");
 }
 
 export function timer_line(t: Timer): string {
