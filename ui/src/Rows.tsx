@@ -140,7 +140,6 @@ const SENT: Record<Exclude<View.Report["kind"], "subagent" | "agent">, Icon> = {
 
 const OUTCOMES: Record<NonNullable<View.Report["outcome"]>, string> = { ...STATES, says: "Says" };
 
-// a message to the mon from no person, as one quiet line that opens to it
 function ReportLine({ row, report }: { row: Of<"Msg">; report: View.Report }): ReactNode {
   const agent = useMontroop((s) => s.agent);
   const mate = useMontroop((s) => s.team.find((m) => m.id === row.from));

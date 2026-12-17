@@ -49,7 +49,6 @@
      over the page in an installed app */
   --head-top: calc(env(safe-area-inset-top) + 0.75rem);
   --shade: light-dark(#18183a47, #000);
-  /* the mons column beside a chat */
   --list: 22rem;
   @media (min-width: 90rem) {
     --list: 24rem;
@@ -692,7 +691,6 @@
     padding-top: 0;
   }
 
-  /* one set of columns down every row, so the counts and last words line up however wide each row's counts are */
   .mons {
     display: grid;
     grid-template-columns: auto minmax(0, 1fr) auto;
@@ -782,8 +780,6 @@
   .item > p + .pillbtn {
     margin-left: 0.75rem;
   }
-  /* parts apart by dots: each part after the first brings its dot before it, and a wrapped line's
-     first dot hangs past the left edge, clipped, so no line starts or ends on one */
   .dots {
     display: flex;
     flex-wrap: wrap;
@@ -886,8 +882,6 @@
   .isl:has(svg.face)::before {
     --body-r: 2.0625rem;
   }
-  /* what runs for the mon on its face's left, what waits on the owner on its right, each a tap
-     to its page */
   .top > :is(.runs-n, .waits-n) {
     position: relative;
     grid-area: 1 / 2;
@@ -933,7 +927,6 @@
     transform: translateX(-50%);
     transition: width 280ms var(--ease-out), opacity 160ms var(--ease-out);
   }
-  /* the open menu says the name and the counts in their place */
   .isl[aria-haspopup][aria-expanded="true"] .tag, .top:has(> .isl[aria-haspopup][aria-expanded="true"]) > :is(.runs-n, .waits-n) {
     opacity: 0;
   }
@@ -1011,7 +1004,6 @@
   .talk-end {
     height: 0.5rem;
   }
-  /* what a chat with nothing to show says, as the caption of the face and its name */
   .below {
     position: absolute;
     top: calc(var(--head-top) + 6.75rem);
@@ -1369,7 +1361,6 @@
     color: var(--mid);
     opacity: 1;
   }
-  /* offline, what would reach Montroop rests */
   .offline .item > .round, .offline .todo-add, .offline .box .bar > button:not(.snd), .offline .box.open .knob {
     opacity: 0.45;
   }
@@ -1648,8 +1639,6 @@
     overscroll-behavior: contain;
     mask-image: linear-gradient(#000 calc(100% - 1.5rem), transparent);
   }
-  /* while more is below, the last row in sight fades out, so the list says it scrolls; scrolled,
-     the first fades in under the heading */
   @supports (animation-timeline: scroll()) {
     .sheet.knobs .list {
       padding-bottom: 0;
@@ -1660,7 +1649,6 @@
     }
   }
 
-  /* the composer's popovers, on its left edge */
   @media (min-width: 48rem) {
     .box > .sheet {
       right: auto;
@@ -1731,7 +1719,6 @@
     align-items: center;
     gap: 1.5rem;
   }
-  /* a button that acts on the whole setting sits at the end of its first line, the rest under */
   .set:has(> .end) {
     grid-template-columns: minmax(0, 1fr) auto;
     column-gap: 1rem;
@@ -1743,8 +1730,6 @@
     grid-column: 1;
     align-self: center;
   }
-  /* centred on the line beside it, without making that line taller: a lone description stays as
-     close under its heading as any */
   .set > .end {
     grid-area: 1 / 2;
     align-self: center;
@@ -2058,7 +2043,6 @@
     padding: 0.25rem;
     border-radius: 1.5rem;
   }
-  /* tabs and the avatar's editor keep a phone's width on any screen */
   .seg.gl {
     max-width: 22rem;
   }
@@ -2242,7 +2226,6 @@
   .prose pre.bare {
     display: flow-root;
   }
-  /* one line tall, so only the first line gives way; the button's reach stays the full tap size */
   .prose pre.bare > .lang {
     float: right;
     align-items: flex-start;
@@ -2587,7 +2570,6 @@
     box-shadow: 0 0 0 2px transparent;
   }
 
-  /* a filter or a preview to switch: a .seg's pick, without its track; what doesn't fit scrolls */
   .chips {
     display: flex;
     gap: 0.125rem;
@@ -2642,7 +2624,6 @@
     margin: 0 0.875rem 0 1.125rem;
     color: var(--dim);
   }
-  /* an action in a row lies flat on it, as the row's pill buttons do; glass floats only over the page */
   .item > .round {
     margin-left: 0.25rem;
     border-color: transparent;
@@ -2730,9 +2711,6 @@
     color: var(--bad);
   }
 
-  /* one submon's page: its head as every page's, its face before its name, cut short before what
-     can be done to it, or on a phone on two lines; under it what it does, how it runs and how full
-     its context is, then its branch */
   .work-page .head > .round + .av {
     margin-left: 0.375rem;
   }

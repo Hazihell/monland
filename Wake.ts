@@ -22,8 +22,6 @@ export function wake_text(kind: Sender, name: string, body: string): string {
   return "[" + tag + name + "]" + (kind === "timer" ? "\n" : " ") + body;
 }
 
-// who: what the brackets hold; kind: null for an agent's; outcome: a
-// subagent's, the word its text starts with, taken off the text
 export type Read = { kind: Tagged | null; who: string; outcome: Outcome | null; text: string };
 
 export function wake_read(text: string): Read | null {

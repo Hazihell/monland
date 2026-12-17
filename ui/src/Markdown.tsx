@@ -11,14 +11,12 @@ const SHORT = 10;
 const TODO = /^\/a\/([a-z0-9]{1,16})\/todo#(\d+)$/;
 
 const LONG = /(\S{16,})/;
-// where a long token (a link, a path) breaks before the CSS breaks it anywhere: never at a dot or an =, so a file name, a host or a query's key=value stays whole
 const BREAK = /(?<=[^/]\/|\w[-_])(?=\w)|(?=[?&#]\w)/;
 
 function breaks(text: string): ReactNode[] {
   return text.split(LONG).flatMap<ReactNode>((part, k) => k % 2 === 0 ? [part] : part.split(BREAK).map((piece, i) => <Fragment key={k + "." + i}>{i === 0 ? null : <wbr />}{piece}</Fragment>));
 }
 
-// a code line's last token of a character or two, a "{" or a "=>", wraps with the word before it, not alone
 const TAIL = /(?<!\S)\S{1,15}[ \t]+\S{1,2}$/;
 
 function code_line(line: string): ReactNode[] {

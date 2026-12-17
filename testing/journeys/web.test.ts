@@ -137,8 +137,6 @@ test.concurrent("the owner sees in what runs a lead's worker under it and what t
   await k.kill();
 });
 
-// the lines an element's text wraps to, as they show: what is clipped or
-// covered left out, a gap as a space
 async function lines_shown(el: Locator): Promise<string[]> {
   return el.evaluate((root) => {
     const lines: Array<{ y: number; chars: Array<[number, number, string]> }> = [];
@@ -526,7 +524,6 @@ test.concurrent("down the list of mons, on a phone and beside a chat, what waits
 
     expect(await left(a.getByLabel("1 waiting on you"))).toBe(await left(montroop.getByLabel("1 waiting on you")));
     const unread_end = await right(montroop.getByLabel("10 unread"));
-    // the header row lays out apart from the rows, so its count may round a pixel off theirs
     const off = [await right(b.getByLabel("1 unread")), await right(list.getByRole("link", { name: "Waiting on you 2" }).getByText("2", { exact: true }))].map((x) => Math.abs(x - unread_end));
     expect(off.every((d) => d <= 1)).toBe(true);
     const said_end = await right(montroop.locator("small"));

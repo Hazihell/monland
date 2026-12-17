@@ -33,8 +33,6 @@ export function work_stoppable(works: View.SessionRow[], w: View.SessionRow): bo
   return work_live(w) || w.next !== null || work_workers(works, w).some(work_live);
 }
 
-// what a lead waits on, in words: its workers at work and its next
-// schedule, each "" for nothing
 function work_waits(works: View.SessionRow[], w: View.SessionRow, now: number): string[] {
   const n = work_workers(works, w).filter(work_live).length;
   return [n === 0 ? "" : n + (n === 1 ? " worker" : " workers") + " at work", w.next === null ? "" : "wakes " + View.clock(w.next, now)];
@@ -87,7 +85,6 @@ export function WorkState({ w, now }: { w: View.SessionRow; now: number }): Reac
   return said === "" ? null : <span className={"state " + (w.waits === null ? w.status : "waiting")}>{said}</span>;
 }
 
-// how it runs, and how full its context is
 function work_how(w: View.SessionRow): ReactNode[] {
   return [w.model, w.effort, w.script === "" ? "" : "script " + w.script, w.meter === null ? null : <WorkMeter m={w.meter} />];
 }

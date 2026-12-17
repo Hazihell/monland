@@ -203,8 +203,6 @@ function Slashes({ id, found, on, choose, point, leaving, gone }: { id: string; 
 
 export function Composer({ agent, name }: { agent: string; name: string }): ReactNode {
   const stoppable = useMontroop((s) => s.stoppable);
-  // offline, or its turn parked on a usage limit: nothing runs now, so the
-  // button rests
   const asleep = useMontroop((s) => s.mood === "sleeping");
   const knobs = useMontroop((s) => s.knobs);
   const hearing = useMontroop((s) => s.hearing);

@@ -74,10 +74,6 @@ export type SessionPage = SessionRow & {
 // who a subagent is in its agent's chat
 export const SUBAGENT = "Subagent ";
 
-// a message to the agent from no person, read once: its sender (a subagent
-// by its bare name, a job, timer or script as "job j1"), a subagent's
-// outcome, a job's device, and its first line (a job's without its log's
-// path)
 export type Report = { kind: Sender; name: string; outcome: Outcome | null; device: string; gist: string };
 
 // a subagent's media files the app shows inline, by name

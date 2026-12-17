@@ -160,8 +160,6 @@ function pin_note(pin: Pin, names: Map<string, string>): ReactNode {
   return <small><Dots parts={[scope, pin.until === null ? "lasting" : "until " + pin.until, "used " + pin.used]} /></small>;
 }
 
-// the head of the memory's three views; each takes the last one's place in
-// the history, so back leaves the memory at once
 export function MemoryHead({ agent }: { agent: string }): ReactNode {
   const name = useMontroop((s) => s.team.find((m) => m.id === agent)?.name ?? "");
   return (

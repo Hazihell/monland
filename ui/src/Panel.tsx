@@ -219,8 +219,7 @@ export function Menu({ agent, face, close, leaving, gone }: { agent: string; fac
 
 // a wide screen's column beside the chat: its places, what runs for the
 // agent, then its todo list, which grows down with nothing under it. What
-// runs and the todo come with the chat, so only the chat says it loads;
-// their headings hold their places meanwhile
+// runs and the todo come with the chat, so only the chat says it loads
 export function Panel({ agent }: { agent: string }): ReactNode {
   const held = useHeld(agent);
   return (
