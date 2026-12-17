@@ -23,6 +23,18 @@ async function phone(k: Troop, signed: boolean): Promise<Page> {
   return page;
 }
 
+test.concurrent("on a phone the keyboard goes down once a message is sent", async () => {
+  const k = await Troop.up();
+  const page = await phone(k, true);
+  await page.goto(k.url + "/a/" + k.agent);
+  const box = page.getByRole("textbox", { name: "Message Montroop" });
+  await box.fill("j-keys: a message");
+  await page.getByRole("button", { name: "Send" }).tap();
+  await page.getByText("j-keys: a message").first().waitFor();
+  expect(await box.evaluate((el) => document.activeElement === el)).toBe(false);
+  await k.kill();
+});
+
 test.concurrent("the owner signs in with a code, opens an agent and gets its answer", async () => {
   const k = await Troop.up();
   await fake.next("j1: what's the plan?", { what: "reply", text: "The plan is ready." });

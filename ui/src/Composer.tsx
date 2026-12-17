@@ -287,7 +287,7 @@ export function Composer({ agent, name }: { agent: string; name: string }): Reac
     }
     if (now.some((i) => i.state === "up")) {
       after.current = true;
-      note("Sends once uploaded.", false);
+      note("Sends once uploaded.");
       return;
     }
     after.current = false;
@@ -297,6 +297,7 @@ export function Composer({ agent, name }: { agent: string; name: string }): Reac
     type("");
     setItems([]);
     refs_clear(agent);
+    TOUCH && area.current?.blur();
   };
 
   const change = (key: number, to: Partial<Item>) => {
