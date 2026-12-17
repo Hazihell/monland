@@ -140,7 +140,7 @@ export function WorkRows({ agent, ended }: { agent: string; ended: boolean }): R
   const now = useNow(works.some(work_live));
   const leads = works.filter((w) => !works.some((x) => x.id === w.parent));
   const shown = leads.filter((w) => work_stoppable(works, w) !== ended).flatMap((w) => [w, ...work_workers(works, w)]);
-  return shown.map((w) => {
+  const rows = shown.map((w) => {
     const sub = works.some((x) => x.id === w.parent);
     const waits = work_waits(works, w, now);
     const stoppable = work_stoppable(works, w);
@@ -161,4 +161,5 @@ export function WorkRows({ agent, ended }: { agent: string; ended: boolean }): R
       </div>
     );
   });
+  return ended && rows.length > 0 ? <div className="ended"><h3>Finished</h3>{rows}</div> : rows;
 }

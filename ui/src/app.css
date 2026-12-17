@@ -681,7 +681,10 @@
     color: var(--mid);
     font-size: 0.875rem;
     line-height: 1.45;
-    text-wrap: pretty;
+    text-wrap: balance;
+  }
+  .page > .lede {
+    padding-bottom: 0.75rem;
   }
   .narrow .lede {
     max-width: none;
@@ -1647,19 +1650,26 @@
     overscroll-behavior: contain;
     mask-image: linear-gradient(#000 calc(100% - 1.5rem), transparent);
   }
+  /* while more is below, the last row in sight fades out, so the list says it scrolls */
+  @supports (animation-timeline: scroll()) {
+    .sheet.knobs .list {
+      padding-bottom: 0;
+      mask-image: linear-gradient(#000 calc(100% - var(--fade)), transparent);
+      animation: fade-out-end linear both;
+      animation-timeline: scroll(self);
+      animation-range: calc(100% - 2.5rem) 100%;
+    }
+  }
 
+  /* the composer's popovers, on its left edge */
   @media (min-width: 48rem) {
-    .sheet.knobs {
+    .box > .sheet {
       right: auto;
-      left: 3.3125rem;
-      width: 22rem;
-      max-height: min(34rem, 100dvh - 10rem);
+      width: min(24rem, 100%);
       transform-origin: 1.5rem 100%;
     }
-    .sheet.slash {
-      right: auto;
-      width: min(28rem, 100%);
-      transform-origin: 1.5rem 100%;
+    .sheet.knobs {
+      max-height: min(34rem, 100dvh - 10rem);
     }
   }
   /* the skills a / in the box calls, in a sheet as the pill's */
@@ -1728,6 +1738,22 @@
     grid-template-columns: 1fr auto;
     align-items: center;
     gap: 1.5rem;
+  }
+  /* a button that acts on the whole setting sits at the end of its first line, the rest under */
+  .set:has(> .end) {
+    grid-template-columns: minmax(0, 1fr) auto;
+    column-gap: 1rem;
+  }
+  .set:has(> .end) > * {
+    grid-column: 1 / -1;
+  }
+  .set:has(> .end) > span:first-child {
+    grid-column: 1;
+    align-self: center;
+  }
+  .set > .end {
+    grid-area: 1 / 2;
+    align-self: center;
   }
   .set textarea {
     min-height: 9rem;
@@ -2558,16 +2584,27 @@
     box-shadow: 0 0 0 2px transparent;
   }
 
-  .seg.scopes {
-    grid-auto-columns: max-content;
-    width: fit-content;
-    max-width: calc(100% - 2.75rem);
-    margin: 0 1.375rem 0.5rem;
+  /* a filter or a preview to switch: a .seg's pick, without its track; what doesn't fit scrolls */
+  .chips {
+    display: flex;
+    gap: 0.125rem;
+    padding-inline: 1.375rem;
     overflow-x: auto;
     scrollbar-width: none;
   }
-  .seg.scopes button {
-    padding: 0 1rem;
+  .chips button {
+    flex: none;
+    min-height: 2.75rem;
+    padding: 0 0.75rem;
+    border-radius: 1.375rem;
+    color: var(--mid);
+    font-size: 0.8125rem;
+    font-weight: 600;
+    transition: background-color 180ms var(--ease-out), color 180ms var(--ease-out);
+  }
+  .chips button[aria-pressed="true"] {
+    background: var(--raise);
+    color: var(--ink);
   }
   /* a submon in the agent's list of what runs: its face, name, state, task,
      latest line, and how it runs */
@@ -2595,8 +2632,13 @@
     margin: 0 0.875rem 0 1.125rem;
     color: var(--dim);
   }
+  /* an action in a row lies flat on it, as the row's pill buttons do; glass floats only over the page */
   .item > .round {
     margin-left: 0.25rem;
+    border-color: transparent;
+    background: var(--raise);
+    box-shadow: none;
+    backdrop-filter: none;
     color: var(--mid);
     transition: transform 180ms var(--ease-out), background-color 180ms var(--ease-out), color 180ms var(--ease-out);
   }
@@ -2604,13 +2646,6 @@
     .item > .round:hover {
       color: var(--ink);
     }
-  }
-  .ended:not(:first-child, :empty)::before {
-    display: block;
-    height: 1px;
-    margin: 0.5rem 1.375rem;
-    background: var(--edge);
-    content: "";
   }
   /* a lead's worker, under it: indented past the lead's face, a rule down
      from it */
@@ -3003,7 +3038,7 @@
     background: color-mix(in oklab, var(--on-act) 16%, transparent);
   }
 
-  .todos h3 {
+  :is(.todos, .ended) h3 {
     padding: 0.75rem 1.375rem 0;
     color: var(--mid);
     font-family: var(--font-sans);

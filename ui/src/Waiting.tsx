@@ -107,7 +107,7 @@ export function Waiting(): ReactNode {
   return (
     <section className="page narrow">
       <header className="head">
-        <Back to="/" label="Back to your mons" className="back" />
+        <Back to="/" label="Back to your mons" />
         <h1>Waiting on you</h1>
       </header>
       <div className="scroll">

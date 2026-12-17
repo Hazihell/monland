@@ -83,8 +83,8 @@ function Rules(): ReactNode {
       <h2 className="label">Instructions for all mons</h2>
       {text === undefined ? null : text === null ? <p className="lede">Could not read them. Try again in a moment.</p> : (
         <>
-          <Set name="Instructions" about="In every mon's system prompt, from its next turn. Submons don't get them.">
-            <textarea className="field" rows={6} value={text} onChange={(ev) => setText(ev.target.value)} onBlur={left} />
+          <Set about="In every mon's system prompt, from its next turn. Submons don't get them.">
+            <textarea className="field" aria-label="Instructions" rows={6} value={text} onChange={(ev) => setText(ev.target.value)} onBlur={left} />
           </Set>
           {why === "" ? null : <p className="px-5.5 pt-3 text-[0.9375rem] text-bad" role="alert">{why}</p>}
           <Versions url="/api/rules" title="Earlier instructions" saved={saved} reverted={(prompt) => { kept.current = prompt; setText(prompt); }} />
@@ -104,7 +104,7 @@ export function Settings(): ReactNode {
   };
   return (
     <section className="page narrow">
-      <header className="head"><Back to="/" label="Back to your mons" className="back" /><h1>Settings</h1></header>
+      <header className="head"><Back to="/" label="Back to your mons" /><h1>Settings</h1></header>
       <div className="scroll">
         <h2 className="label pt-2">Accent</h2>
         <div className="swatches">

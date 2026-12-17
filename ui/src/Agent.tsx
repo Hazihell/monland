@@ -50,7 +50,7 @@ async function picture_up(file: File, agent: string): Promise<string> {
   return out.url;
 }
 
-export function Set({ name, about, children }: { name: string; about?: string; children: ReactNode }): ReactNode {
+export function Set({ name, about, children }: { name?: string; about?: string; children: ReactNode }): ReactNode {
   return (
     <label className="set">
       <span>{name}{about === undefined ? null : <small>{about}</small>}</span>
@@ -94,7 +94,7 @@ function Fields({ a, all }: { a: Agent | null; all: All }): ReactNode {
     name    : a?.name ?? "",
     about   : a?.about ?? "",
     picture : a?.picture ?? look_text(look_of("", seed)),
-    prompt  : a?.prompt ?? all.template.replaceAll("{Name}", ""),
+    prompt  : a?.prompt ?? "",
     leader  : a?.leader ?? false,
     manage  : a?.manage ?? false,
     claude  : a?.claude ?? all.accounts[0] ?? "",
@@ -169,7 +169,7 @@ function Fields({ a, all }: { a: Agent | null; all: All }): ReactNode {
   const set = (to: Partial<Form>, now = false) => {
     const next = { ...form, ...to };
     if (to.name !== undefined && template !== null) {
-      next.prompt = template.replaceAll("{Name}", to.name.trim());
+      next.prompt = to.name.trim() === "" ? "" : template.replaceAll("{Name}", to.name.trim());
     }
     setForm(next);
     if (now && a !== null) {
@@ -219,7 +219,7 @@ function Fields({ a, all }: { a: Agent | null; all: All }): ReactNode {
             <input className="field" maxLength={ABOUT} value={form.about} onChange={(ev) => set({ about: ev.target.value })} onBlur={left} />
           </Set>
           <Set name="System prompt" about="Who it is and what it does.">
-            <textarea className="field" rows={6} value={form.prompt} onChange={(ev) => { setTemplate(null); set({ prompt: ev.target.value }); }} onBlur={left} />
+            <textarea className="field" rows={6} value={form.prompt} placeholder={template?.replaceAll("{Name}", "…")} onChange={(ev) => { setTemplate(null); set({ prompt: ev.target.value }); }} onBlur={left} />
           </Set>
           {accounts.length < 2 ? null : (
             <Set name="Claude account" about="The Claude sign-in it, its submons and its memory's summaries use, with that account's usage limits and connectors.">
@@ -244,15 +244,15 @@ function Fields({ a, all }: { a: Agent | null; all: All }): ReactNode {
           {why === "" ? null : <p className="px-5.5 pt-3 text-[0.9375rem] text-bad" role="alert">{why}</p>}
           {a === null ? <div className="px-5.5 pt-5"><button type="submit" className="pillbtn go w-full">Create</button></div> : (
             <>
-              <h2 className="label">History</h2>
-              <div className="item">
-                <p><span className="font-semibold">Import history</span><small>Past Claude and ChatGPT chats, into its memory.</small></p>
-                <button type="button" className="pillbtn small" onClick={() => setImporting(true)}>Import</button>
+              <h2 className="label">Past chats</h2>
+              <div className="set">
+                <span><small>From Claude and ChatGPT, into its memory.</small></span>
+                <button type="button" className="pillbtn small end" aria-label="Import history" onClick={() => setImporting(true)}>Import</button>
               </div>
               <h2 className="label">Archive</h2>
-              <div className="item">
-                <p><span className="font-semibold">Archive {a.name}</span><small>Settings can restore it.</small></p>
-                <button type="button" className="pillbtn small text-bad" onClick={archive}>Archive</button>
+              <div className="set">
+                <span><small>Settings can restore it.</small></span>
+                <button type="button" className="pillbtn small end text-bad" aria-label={"Archive " + a.name} onClick={archive}>Archive</button>
               </div>
             </>
           )}

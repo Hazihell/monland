@@ -208,7 +208,7 @@ export function Memory({ agent }: { agent: string }): ReactNode {
         {context ? <h2 className="label">Pins</h2> : null}
         <p className="lede pb-3">What your mons learned about you and keep outside the memory's compression, shared with every mon or held for a few.</p>
         {scopes.length < 3 ? null : (
-          <div className="seg gl scopes" role="group" aria-label="Show the pins of">
+          <div className="chips pb-2" role="group" aria-label="Show the pins of">
             {scopes.map(([key, text]) => <button key={key ?? "all"} type="button" aria-pressed={key === on} onClick={() => setFilter(key)}>{text}</button>)}
           </div>
         )}

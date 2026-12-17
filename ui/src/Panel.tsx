@@ -69,7 +69,7 @@ export function RunList({ agent }: { agent: string }): ReactNode {
           <button type="button" className="round gl" aria-label="Cancel the timer" title="Cancel" onClick={() => confirm("Cancel this timer?") && act({ $: "Unschedule", id: timer.id })}><XIcon size={16} weight="bold" /></button>
         </div>
       ))}
-      <div className="ended"><WorkRows agent={agent} ended /></div>
+      <WorkRows agent={agent} ended />
     </div>
   );
 }

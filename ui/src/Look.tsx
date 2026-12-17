@@ -62,8 +62,8 @@ function Editor({ agent, mate }: { agent: string; mate: View.Mate }): ReactNode 
       </header>
       <div className="scroll">
         <div className="grid place-items-center pt-6 pb-4"><Avatar look={look} mood={mood} size={200} lit /></div>
-        <div className="flex gap-1.5 overflow-x-auto px-5.5 [scrollbar-width:none] sm:flex-wrap sm:overflow-visible" role="group" aria-label="Try a mood">
-          {TRY.map((m) => <button key={m} type="button" className={"pillbtn small shrink-0 shadow-none" + (m === mood ? " go" : "")} aria-pressed={m === mood} onClick={() => setMood(m)}>{MOODS[m] === "" ? "Idle" : MOODS[m]}</button>)}
+        <div className="chips justify-center-safe" role="group" aria-label="Try a mood">
+          {TRY.map((m) => <button key={m} type="button" aria-pressed={m === mood} onClick={() => setMood(m)}>{MOODS[m] === "" ? "Idle" : MOODS[m]}</button>)}
         </div>
         <div className="seg gl mx-5.5 mt-5">
           {PARTS.map(([key, text]) => <button key={key} type="button" aria-pressed={key === part} onClick={() => setPart(key)}>{text}</button>)}

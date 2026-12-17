@@ -69,9 +69,10 @@ export function useStep(agent: string, step: keyof Steps): [boolean, () => void,
   return [open, show_it, hide];
 }
 
-export function Back({ to, label, className = "" }: { to: string; label: string; className?: string }): ReactNode {
+// back to the list of mons is hidden where the list shows beside the page
+export function Back({ to, label }: { to: string; label: string }): ReactNode {
   const back = useBack(to);
-  return <button type="button" className={"round gl " + className} aria-label={label} onClick={back}><CaretLeftIcon size={22} weight="bold" /></button>;
+  return <button type="button" className={"round gl" + (to === "/" ? " back" : "")} aria-label={label} onClick={back}><CaretLeftIcon size={22} weight="bold" /></button>;
 }
 
 // the page follows a finger dragged from the left edge, and leaves past a
