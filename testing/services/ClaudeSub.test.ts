@@ -37,7 +37,6 @@ test("the owner's settings' word to Claude Code to send nothing beyond its model
   expect([env.CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC, env.DISABLE_TELEMETRY, env.DO_NOT_TRACK, env.ANTHROPIC_MODEL]).toEqual(["1", "7", "true", undefined]);
 });
 
-// troop serve claude CMD run on the test's home, stdin given
 function troop(args: string[], stdin = ""): { code: number | null; out: string; err: string } {
   const p = Bun.spawnSync(["bun", path.resolve(import.meta.dir, "../../Cli.ts"), "serve", "claude", ...args], { env: process.env, stdin: Buffer.from(stdin), stdout: "pipe", stderr: "pipe" });
   return { code: p.exitCode, out: p.stdout.toString(), err: p.stderr.toString() };

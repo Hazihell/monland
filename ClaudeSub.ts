@@ -85,13 +85,11 @@ const OVERAGE = "usage limit: extra usage";
 
 const STEERING = "new messages came in; they follow, each saying who sent it";
 
-// a long-lived sign-in, as `claude setup-token` prints it
-const TOKEN = /^sk-ant-oat\d+-[\w-]+$/;
+const SETUP_TOKEN = /^sk-ant-oat\d+-[\w-]+$/;
 
 const DAY = 864e5;
 
-// how soon before a browser sign-in's end it's told
-const WEEK = 7 * DAY;
+const WARN_AHEAD = 7 * DAY;
 
 type Sdk = typeof import("@anthropic-ai/claude-agent-sdk");
 
@@ -145,11 +143,9 @@ export namespace ClaudeSub {
     return "claude-sub" + named(account) + " is not signed in, or its sign-in expired: run `" + login(account, true) + "` on the server for a sign-in that lasts a year, or `" + login(account, false) + "` to sign in in the browser";
   }
 
-  // what tells that an account's browser sign-in ends within a week (null:
-  // it doesn't)
-  export function ending(account: string): string | null {
+  export function ending_warning(account: string): string | null {
     const s = config.claude_sign_in(config.claude_dir(account));
-    if (s.kind !== "browser" || s.ends === null || s.ends - Date.now() > WEEK) {
+    if (s.kind !== "browser" || s.ends === null || s.ends - Date.now() > WARN_AHEAD) {
       return null;
     }
     const days = Math.ceil((s.ends - Date.now()) / DAY);
@@ -184,10 +180,9 @@ export namespace ClaudeSub {
     }));
   }
 
-  // what runs Claude Code on an account's folder: its long-lived token if
-  // it keeps one; for the personal one nothing else, its own default;
-  // another's made private, with the personal folder's SHARED files
-  // linked in where it has none of its own
+  // what runs Claude Code on an account's folder: nothing for the personal
+  // one, its own default; another's made private, with the personal
+  // folder's SHARED files linked in where it has none of its own
   export function home(dir: string): Record<string, string> {
     const s = config.claude_sign_in(dir);
     const token: Record<string, string> = s.kind === "token" ? { CLAUDE_CODE_OAUTH_TOKEN: s.token } : {};
@@ -224,8 +219,6 @@ export namespace ClaudeSub {
   }
 
 
-  // args: login, token (a long-lived sign-in), logout or status, then an
-  // account's name (none: personal)
   export async function cli(args: string[]): Promise<void> {
     const account = args[1] ?? config.PERSONAL;
     const dir = config.claude_dir(account);
@@ -261,7 +254,7 @@ export namespace ClaudeSub {
     const type = get(st, "subscriptionType");
     const plan = type ? " (" + text_of(type) + " plan)" : "";
     const where = "; sign-in in " + dir + ".";
-    const soon = ClaudeSub.ending(account);
+    const soon = ClaudeSub.ending_warning(account);
     console.log(
       !on ? "Not signed in to Claude" + named(account) + (s.kind !== "ended" ? "." : ": its browser sign-in ended" + (s.ended === null ? "" : " " + day(s.ended)) + ". Sign in again with `" + login(account, true) + "`, for a year, or `" + login(account, false) + "`, in the browser.") :
       s.kind === "token" ? "Signed in to Claude" + named(account) + " with a long-lived token, kept since " + day(s.since) + where + " It can't tell the account's email or plan, and runs without its claude.ai connectors." :
@@ -270,14 +263,12 @@ export namespace ClaudeSub {
     process.exitCode = on ? 0 : 1;
   }
 
-  // a long-lived token kept as the account's sign-in: in a terminal, the
-  // one `claude setup-token` makes there, pasted; else read from stdin
   async function keep(account: string, dir: string): Promise<void> {
     const token = (process.stdin.isTTY ? await setup(dir) : await Bun.stdin.text()).trim();
     if (token.startsWith("sk-ant-api")) {
       throw new Error("that's an API key, not a sign-in: set it as the Anthropic key in Settings, for claude-api. Nothing was saved.");
     }
-    if (!TOKEN.test(token)) {
+    if (!SETUP_TOKEN.test(token)) {
       throw new Error("that isn't a token `claude setup-token` makes (sk-ant-oat01-...). Nothing was saved.");
     }
     config.claude_keep(dir, token);

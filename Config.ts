@@ -255,10 +255,8 @@ function claude_signed(dir: string): boolean {
   return claude_sign_in(dir).kind !== "none";
 }
 
-// a Claude account folder's sign-in, as its runs take it: the long-lived
-// token `troop serve claude login --token` keeps there (since: when) wins;
-// else Claude Code's own browser sign-in, which lasts till a fixed end
-// (unknown on macOS: in the keychain), or one past its end
+// a browser sign-in's end is unknown on macOS, where Claude Code keeps it
+// in the keychain
 export function claude_sign_in(dir: string): ClaudeSignIn {
   const file = path.join(dir, CLAUDE_TOKEN);
   try {
@@ -274,7 +272,6 @@ export function claude_sign_in(dir: string): ClaudeSignIn {
   return get(oauth, "loginEnded") != null || (at !== null && at <= Date.now()) ? { kind: "ended", ended: at } : { kind: "browser", ends: at };
 }
 
-// a long-lived token kept as an account's sign-in (null: dropped)
 export function claude_keep(dir: string, token: string | null): void {
   if (token !== null) {
     fs.mkdirSync(dir, { recursive: true, mode: 0o700 });

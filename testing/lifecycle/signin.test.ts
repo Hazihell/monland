@@ -4,7 +4,6 @@ import { chat, down, fake, ROOT, SUB, tag, token_signed, Troop, until } from "..
 
 afterAll(down);
 
-// the credentials the fake saw on the model calls whose newest message has match
 async function sent(match: string): Promise<string[]> {
   return (await fake.seen(match)).filter((x) => x.path === "/v1/messages").map((x) => x.auth);
 }

@@ -66,7 +66,7 @@ export namespace Settings {
       return { name, env, from, tail: tail(key) };
     });
     const profiles = process.env.TROOP_PROFILES !== undefined ? null : profiles_in(file.profiles) ?? {};
-    return { version: snap.version, release: VERSION, settings, keys: shown, profiles, error, none: config.config_none(), ending: config.claude_accounts().flatMap((a) => ClaudeSub.ending(a) ?? []) };
+    return { version: snap.version, release: VERSION, settings, keys: shown, profiles, error, none: config.config_none(), ending: config.claude_accounts().flatMap((a) => ClaudeSub.ending_warning(a) ?? []) };
   }
 
   function tail(key: string): string {

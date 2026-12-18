@@ -420,9 +420,6 @@ export function account_signed(dir: string): string {
   return dir;
 }
 
-// a Claude account (personal unless named) of the data folder dir, in
-// home, signed in with a long-lived token of its own, as `troop serve
-// claude login --token` keeps one read from stdin; the token
 export function token_signed(home: string, dir: string, account = "personal"): string {
   const token = "sk-ant-oat01-test-" + tag();
   const p = Bun.spawnSync(["bun", path.join(ROOT, "Cli.ts"), "serve", "claude", "login", "--token", "--account", account], { env: { ...process.env, HOME: home, TROOP_DIR: dir }, stdin: Buffer.from(token + "\n"), stderr: "pipe" });

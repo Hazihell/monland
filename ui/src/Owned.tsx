@@ -363,8 +363,7 @@ function Secret({ k }: { k: Key }): ReactNode {
   );
 }
 
-// a server's line with `commands` in it, each word of one kept whole
-function commands(line: string): ReactNode {
+function commands_kept_whole(line: string): ReactNode {
   return line.split("`").map((part, i) => (i % 2 === 0 ? part : part.split(" ").map((word, k) => <Fragment key={i + "." + k}>{k === 0 ? null : " "}<code>{word}</code></Fragment>)));
 }
 
@@ -384,7 +383,7 @@ export function Owned(): ReactNode {
   return (
     <form autoComplete="off" onSubmit={(ev) => { ev.preventDefault(); soon(); }}>
       {page.error === null ? null : <p className="lede text-bad">{page.error}</p>}
-      {[...(page.none === null ? [] : [page.none]), ...page.ending].map((line) => <p key={line} className="lede text-bad">{commands(line)}.</p>)}
+      {[...(page.none === null ? [] : [page.none]), ...page.ending].map((line) => <p key={line} className="lede text-bad">{commands_kept_whole(line)}.</p>)}
       {GROUPS.map(([title, all]) => (all.some((k) => shown.has(k)) ? (
         <Fragment key={title}>
           <h2 className="label">{title}</h2>
