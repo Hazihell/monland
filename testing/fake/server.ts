@@ -39,7 +39,8 @@ const CACHED = new Set<string>();
 // a usage limit's reset, by vendor and credential (a sign-in, an API key),
 // as each account has its own limits
 const LIMITED = new Map<string, number>();
-const REFUSE = new Set<string>();
+// the refreshes to refuse, a vendor's next ones, one per auth-expired
+const REFUSE = new Map<string, number>();
 const CODES = new Map<string, string>();
 export const EMAIL = "tester@example.com";
 export const ACCOUNT = "5e1f0c2a-7d3b-4f6e-9a8c-1b2d3e4f5a6b";
@@ -212,6 +213,15 @@ function limit_key(vendor: Vendor, req: Request): string {
   return vendor + " " + (req.headers.get("authorization") ?? req.headers.get("x-api-key") ?? "");
 }
 
+function refused(vendor: string): boolean {
+  const n = REFUSE.get(vendor) ?? 0;
+  if (n === 0) {
+    return false;
+  }
+  REFUSE.set(vendor, n - 1);
+  return true;
+}
+
 function json(status: number, body: object, headers: Record<string, string> = {}): Response {
   return Response.json(body, { status, headers });
 }
@@ -378,7 +388,7 @@ async function sign_in(url: URL, req: Request): Promise<Response | null> {
         return json(400, { error: "invalid_grant", error_description: "Invalid 'code' in request, please check the code and try again" });
       }
       CODES.delete(code ?? "");
-      if (field("grant_type") === "refresh_token" && REFUSE.delete(claude ? "claude-sub" : "openai-sub")) {
+      if (field("grant_type") === "refresh_token" && refused(claude ? "claude-sub" : "openai-sub")) {
         return claude
           ? json(400, { error: "invalid_grant", error_description: "Refresh token not found or invalid" })
           : json(401, { error: { message: "Your refresh token has expired. Please log out and sign in again.", type: "invalid_request_error", code: "refresh_token_expired", param: null } });
@@ -493,7 +503,7 @@ async function model(req: Request, vendor: Vendor, url: URL): Promise<Response> 
       LIMITED.set(limited, order.reset);
     }
     if (order.kind === "auth-expired") {
-      REFUSE.add(vendor);
+      REFUSE.set(vendor, (REFUSE.get(vendor) ?? 0) + 1);
     }
     return failure(vendor, name, order.kind, order.reset);
   }
