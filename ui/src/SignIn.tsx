@@ -77,7 +77,7 @@ function when(at: number): string {
 }
 
 function left(at: number): string {
-  const days = Math.round((calendar_day(at) - calendar_day(Date.now())) / DAY);
+  const days = (calendar_day(at) - calendar_day(Date.now())) / DAY;
   return days < 1 ? "today" : days === 1 ? "tomorrow" : "in " + days + " days";
 }
 
