@@ -894,6 +894,39 @@ test.concurrent("a mon's turn that failed on its sign-in has Sign in in its note
   await k.kill();
 });
 
+test.concurrent("a sign-in done in the open app gives a later failure's note, and the Settings line once it's off again, Sign in again", async () => {
+  const k = await Troop.up(SUB);
+  const t = tag();
+  await fake.next(t + ": hi", { what: "error", kind: "auth-expired", reset: 0 });
+  await k.tell(t + ": hi");
+  const off = () => (JSON.parse(fs.readFileSync(path.join(k.home, ".claude", ".credentials.json"), "utf8")) as { claudeAiOauth: { refreshToken: string } }).claudeAiOauth.refreshToken === "";
+  await until("the sign-in refused", off);
+  const page = await phone(k, true);
+  await page.goto(k.url + "/");
+  const line = page.locator(".set").filter({ hasText: "Claude · personal" });
+  const notes = page.locator(".msg.note").filter({ hasText: "No reply: the sign-in to Claude · personal is off or has ended." });
+
+  await page.getByRole("link", { name: "Montroop's settings" }).tap();
+  await line.getByText("Not signed in.").waitFor();
+  await line.getByRole("button", { name: "Sign in" }).tap();
+  const url = await line.getByRole("link", { name: "Open the sign-in page" }).getAttribute("href");
+  await line.getByRole("textbox", { name: "The code" }).fill(/<code>([^<]+)<\/code>/.exec(await (await fetch(url ?? "")).text())?.[1] ?? "");
+  await line.getByRole("button", { name: "Sign in" }).tap();
+  await line.getByText("Signed in", { exact: true }).waitFor();
+  await page.goBack();
+  await fake.next(t + ": again", { what: "error", kind: "auth-expired", reset: 0 });
+  await k.tell(t + ": again");
+  await page.getByRole("link", { name: /^Montroop(?!'s settings)/ }).tap();
+  await until("the second note", async () => (await notes.count()) === 2 && off());
+
+  await notes.nth(1).getByRole("button", { name: "Sign in" }).waitFor();
+  await page.goBack();
+  await page.getByRole("link", { name: "Montroop's settings" }).tap();
+  await line.getByText("Not signed in.").waitFor();
+  await line.getByRole("button", { name: "Sign in" }).waitFor();
+  await k.kill();
+});
+
 test.concurrent("Settings lists a Claude account whose sign-in ended, with Sign in on its line, and one far from its end without", async () => {
   const k = await Troop.up();
   const old = path.join(k.dir, "claude-old");

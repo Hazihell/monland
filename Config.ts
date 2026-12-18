@@ -249,20 +249,24 @@ function config_field(file: string, ...keys: string[]): unknown {
 }
 
 function claude_signed(dir: string): boolean {
-  return claude_sign_in(dir).$ !== "out";
+  const global = dir === CLAUDE_HOME ? HOME + "/.claude.json" : dir + "/.claude.json";
+  return config_field(dir + "/.credentials.json", "claudeAiOauth") != null || config_field(global, "oauthAccount") != null;
 }
 
 // a browser sign-in's end is unknown on macOS, where Claude Code keeps it
 // in the keychain
 export function claude_sign_in(dir: string): State {
-  const global = dir === CLAUDE_HOME ? HOME + "/.claude.json" : dir + "/.claude.json";
-  const oauth = config_field(dir + "/.credentials.json", "claudeAiOauth");
-  if (oauth == null && config_field(global, "oauthAccount") == null) {
+  if (!claude_signed(dir)) {
     return { $: "out" };
   }
+  const oauth = config_field(dir + "/.credentials.json", "claudeAiOauth");
   const end = get(oauth, "refreshTokenExpiresAt");
   const at = typeof end === "number" ? end : null;
-  return get(oauth, "loginEnded") != null || (at !== null && at <= Date.now()) ? { $: "ended", ended: at } : { $: "in", ends: at };
+  if (get(oauth, "loginEnded") != null || (at !== null && at <= Date.now())) {
+    return { $: "ended", ended: at };
+  }
+  // Claude Code empties the tokens when a refresh is refused
+  return get(oauth, "refreshToken") === "" ? { $: "out" } : { $: "in", ends: at };
 }
 
 // a Claude account's folder ("" or PERSONAL: CLAUDE_HOME)

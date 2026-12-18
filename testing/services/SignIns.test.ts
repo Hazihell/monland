@@ -3,9 +3,13 @@ import { expect, jest, test } from "bun:test";
 import * as crypto from "node:crypto";
 import * as fs from "node:fs";
 import * as path from "node:path";
+import * as config from "../../Config.ts";
 import { Owner } from "../../Owner.ts";
 import { SignIns, type Whose } from "../../SignIns.ts";
 import { decrypt, fake, tag, until } from "../rig.ts";
+
+process.env.TROOP_VENDORS = "claude-sub";
+config.config_reload();
 
 const DAY = 864e5;
 
@@ -100,4 +104,24 @@ test("a code cut short is refused before Claude Code sees it, and one claude.ai 
   expect(await SignIns.code(cut.id, "abc", () => {})).toEqual({ ok: false, why: "That isn't the whole code: copy all of it, with the # in the middle." });
   expect(await SignIns.code(made.id, "not-given#by-claude", () => {})).toEqual({ ok: false, why: "Couldn't log in: That code wasn't accepted. It may be incomplete, expired, already used, or from an earlier sign-in attempt. Sign in again to get a new code." });
   expect(fs.existsSync(path.join(DIR, "claude-wrong-too", ".credentials.json"))).toBe(false);
+});
+
+test("an account whose refresh Claude Code was refused reads as signed out, though its end date is still ahead", () => {
+  const dir = path.join(DIR, "claude-refused");
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(path.join(dir, ".credentials.json"), JSON.stringify({ claudeAiOauth: { accessToken: "", refreshToken: "", expiresAt: 0, refreshTokenExpiresAt: Date.parse("2099-01-31T12:00:00Z"), scopes: ["user:inference", "user:profile"], subscriptionType: "max" } }));
+
+  expect(SignIns.lines().find((l) => l.account === "refused")?.state).toEqual({ $: "out" });
+});
+
+test("a provider the install doesn't offer lists no sign-ins", () => {
+  signed_until("unoffered", Date.parse("2099-01-31T12:00:00Z"));
+  process.env.TROOP_VENDORS = "openai-api";
+  config.config_reload();
+  try {
+    expect(SignIns.lines()).toEqual([]);
+  } finally {
+    process.env.TROOP_VENDORS = "claude-sub";
+    config.config_reload();
+  }
 });

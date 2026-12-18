@@ -188,10 +188,10 @@ function Msg({ row }: { row: Of<"Msg"> }): ReactNode {
 }
 
 function SignedOut({ id, whose }: { id: number | null; whose: Whose }): ReactNode {
+  const place = useMontroop((s) => s.agent) + "#" + String(id);
   const last = useMontroop((s) => s.rows.at(-1));
-  const newest = useMontroop((s) => s.rows.findLast((r) => r.$ === "Msg" && r.signed_out?.provider === whose.provider && r.signed_out.account === whose.account));
-  const going = useSigning(whose);
-  return (last?.$ === "Msg" && last.id === id) || (going && newest?.$ === "Msg" && newest.id === id) ? <SignIn whose={whose} /> : null;
+  const going = useSigning(place);
+  return (last?.$ === "Msg" && last.id === id) || going ? <SignIn whose={whose} place={place} /> : null;
 }
 
 function failed(row: Of<"Line">): boolean {

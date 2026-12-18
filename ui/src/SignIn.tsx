@@ -27,8 +27,7 @@ function step_set(key: string, step: Step): void {
   useSteps.setState({ [key]: step });
 }
 
-async function start(whose: Whose): Promise<void> {
-  const key = key_of(whose);
+async function start(whose: Whose, key: string): Promise<void> {
   step_set(key, { $: "starting" });
   const out = await View.post("/api/signins", whose);
   step_set(key, out.error === undefined ? { $: "open", id: text_of(out.id), url: text_of(out.url), code: "", sending: false } : { $: "failed", why: text_of(out.error) });
@@ -40,15 +39,14 @@ async function send(key: string, step: Extract<Step, { $: "open" }>): Promise<vo
   step_set(key, out.error === undefined ? { $: "done" } : { $: "failed", why: text_of(out.error) });
 }
 
-export function useSigning(whose: Whose): boolean {
-  return useSteps((s) => (s[key_of(whose)] ?? CLOSED).$ !== "closed");
+export function useSigning(place: string): boolean {
+  return useSteps((s) => (s[place] ?? CLOSED).$ !== "closed");
 }
 
-export function SignIn({ whose }: { whose: Whose }): ReactNode {
-  const key = key_of(whose);
-  const step = useSteps((s) => s[key] ?? CLOSED);
+export function SignIn({ whose, place }: { whose: Whose; place: string }): ReactNode {
+  const step = useSteps((s) => s[place] ?? CLOSED);
   if (step.$ === "closed" || step.$ === "starting") {
-    return <div className="signin"><button type="button" className="pillbtn small go" disabled={step.$ === "starting"} onClick={() => void start(whose)}>Sign in</button></div>;
+    return <div className="signin"><button type="button" className="pillbtn small go" disabled={step.$ === "starting"} onClick={() => void start(whose, place)}>Sign in</button></div>;
   }
   if (step.$ === "done") {
     return <div className="signin"><p className="text-ok" role="status"><CheckCircleIcon size={18} weight="fill" /> Signed in</p></div>;
@@ -57,16 +55,16 @@ export function SignIn({ whose }: { whose: Whose }): ReactNode {
     return (
       <div className="signin">
         <p className="text-bad" role="alert">{step.why}</p>
-        <button type="button" className="pillbtn small" onClick={() => void start(whose)}>Try again</button>
+        <button type="button" className="pillbtn small" onClick={() => void start(whose, place)}>Try again</button>
       </div>
     );
   }
   return (
-    <form className="signin" onSubmit={(ev) => { ev.preventDefault(); void send(key, step); }}>
+    <form className="signin" onSubmit={(ev) => { ev.preventDefault(); void send(place, step); }}>
       <a className="pillbtn small" href={step.url} target="_blank" rel="noreferrer">Open the sign-in page <ArrowSquareOutIcon size={16} /></a>
       <small>Sign in there, then paste the code it shows.</small>
       <div className="flex gap-2">
-        <input className="field" aria-label="The code" placeholder="Code" autoComplete="off" spellCheck={false} value={step.code} disabled={step.sending} onChange={(ev) => step_set(key, { ...step, code: ev.target.value })} />
+        <input className="field" aria-label="The code" placeholder="Code" autoComplete="off" spellCheck={false} value={step.code} disabled={step.sending} onChange={(ev) => step_set(place, { ...step, code: ev.target.value })} />
         <button type="submit" className="pillbtn small go" disabled={step.sending || step.code.trim() === ""}>{step.sending ? "Signing in…" : "Sign in"}</button>
       </div>
     </form>
@@ -89,21 +87,27 @@ function soon(s: State): boolean {
 }
 
 function Account({ line, asked }: { line: Line; asked: boolean }): ReactNode {
+  const key = key_of(line);
   const due = line.state.$ !== "in" || soon(line.state);
   const [shown] = useState(due || asked);
   const at = useRef<HTMLDivElement>(null);
   useEffect(() => {
+    const step = useSteps.getState()[key] ?? CLOSED;
+    const stale = step.$ === "done" && line.state.$ !== "in";
+    if (stale) {
+      step_set(key, CLOSED);
+    }
     if (asked) {
       at.current?.scrollIntoView({ block: "center" });
-      if ((useSteps.getState()[key_of(line)] ?? CLOSED).$ === "closed") {
-        void start(line);
+      if (step.$ === "closed" || stale) {
+        void start(line, key);
       }
     }
-  }, [asked, line]);
+  }, [asked, line, key]);
   return (
     <div ref={at} className="set">
       <span>{line.label}<small className={due ? "text-bad" : undefined}>{said(line.state)}</small></span>
-      {shown || due ? <SignIn whose={line} /> : null}
+      {shown || due ? <SignIn whose={line} place={key} /> : null}
     </div>
   );
 }

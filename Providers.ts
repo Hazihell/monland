@@ -72,7 +72,7 @@ export namespace Providers {
   }
 
   export function sign_ins(): Array<[string, Plan]> {
-    return Object.entries(PROVIDERS).flatMap(([name, kinds]): Array<[string, Plan]> => (kinds.plan.sign_in === undefined ? [] : [[name, kinds.plan.sign_in]]));
+    return Object.entries(PROVIDERS).flatMap(([name, { plan }]): Array<[string, Plan]> => (plan.sign_in === undefined || !config.OFFER.vendors.includes(plan.vendor) ? [] : [[name, plan.sign_in]]));
   }
 
   // the folders of the skills a provider's harness lists to its model by
