@@ -1,4 +1,4 @@
-import { ArrowSquareOutIcon, CheckCircleIcon } from "@phosphor-icons/react";
+import { ArrowSquareOutIcon, CheckCircleIcon, WarningIcon } from "@phosphor-icons/react";
 import { useEffect, useState, type ReactNode } from "react";
 import { create } from "zustand";
 import { text_of } from "../../Json.ts";
@@ -14,7 +14,9 @@ type Step =
 
 const CLOSED: Step = { $: "closed" };
 
-const WEEK = 7 * 864e5;
+const DAY = 864e5;
+
+const WEEK = 7 * DAY;
 
 const useSteps = create<Record<string, Step>>(() => ({}));
 
@@ -70,15 +72,21 @@ export function SignIn({ whose, place }: { whose: Whose; place: string }): React
   );
 }
 
-function day(at: number): string {
-  return new Date(at).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" });
+function when(at: number): string {
+  return new Date(at).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
+}
+
+function left(at: number): string {
+  const days = Math.floor((at - Date.now()) / DAY);
+  return days < 1 ? "within a day" : days === 1 ? "in a day" : "in " + days + " days";
 }
 
 function said(s: State): string {
   return s.$ === "out" ? "Not signed in."
-    : s.$ === "ended" ? "Its sign-in ended" + (s.ended === null ? "." : " " + day(s.ended) + ".")
+    : s.$ === "ended" ? "Its sign-in ended" + (s.ended === null ? "." : " " + when(s.ended) + ".")
     : s.ends === null ? "Signed in."
-    : (soon(s) ? "Its sign-in ends " : "Signed in till ") + day(s.ends) + ".";
+    : soon(s) ? "Its sign-in ends " + left(s.ends) + ", on " + when(s.ends) + "."
+    : "Signed in till " + when(s.ends) + ".";
 }
 
 function soon(s: State): boolean {
@@ -96,7 +104,7 @@ function Account({ line }: { line: Line }): ReactNode {
   }, [line, key]);
   return (
     <div className="set">
-      <span>{line.label}<small className={due ? "text-bad" : undefined}>{said(line.state)}</small></span>
+      <span>{line.label}<small className={due ? "text-bad warn" : undefined}>{due ? <WarningIcon size={16} weight="fill" /> : null}{said(line.state)}</small></span>
       {shown || due ? <SignIn whose={line} place={key} /> : null}
     </div>
   );

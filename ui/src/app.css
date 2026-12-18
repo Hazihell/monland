@@ -1717,6 +1717,14 @@
   .settings .scroll > .label:first-child {
     padding-top: 0.5rem;
   }
+  .set small.warn {
+    display: flex;
+    align-items: center;
+    gap: 0.375rem;
+  }
+  .set small.warn svg {
+    flex: none;
+  }
   .signin {
     display: grid;
     justify-items: start;
