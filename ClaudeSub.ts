@@ -86,7 +86,7 @@ const OVERAGE = "usage limit: extra usage";
 
 const STEERING = "new messages came in; they follow, each saying who sent it";
 
-const LINK = /^https:\/\/\S+$/m;
+const LINK = /^(https:\/\/\S+)\r?\n/m;
 
 const LINK_WAIT = 30e3;
 
@@ -177,7 +177,7 @@ export namespace ClaudeSub {
     void (async () => {
       for await (const text of run.stdout.pipeThrough(new TextDecoderStream())) {
         out += text;
-        const url = LINK.exec(out)?.[0];
+        const url = LINK.exec(out)?.[1];
         if (url !== undefined) {
           found(url);
         }

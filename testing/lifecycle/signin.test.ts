@@ -1,5 +1,6 @@
 import { afterAll, expect, test } from "bun:test";
 import * as fs from "node:fs";
+import * as os from "node:os";
 import * as path from "node:path";
 import { WIRE } from "../../View.ts";
 import { down, fake, SUB, tag, Troop, until } from "../rig.ts";
@@ -41,4 +42,12 @@ test.concurrent("a mon whose Claude sign-in the service refuses says so with the
   const token = (JSON.parse(fs.readFileSync(path.join(k.home, ".claude", ".credentials.json"), "utf8")) as { claudeAiOauth: { accessToken: string } }).claudeAiOauth.accessToken;
 
   await until("the turn again, on the new sign-in", async () => (await fake.seen("It's signed in again: go on.")).some((x) => x.path === "/v1/messages" && x.auth === "Bearer " + token));
+});
+
+test.concurrent("a sign-in link Claude Code writes in pieces is given whole", async () => {
+  const bin = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "pieces-")), "claude");
+  fs.writeFileSync(bin, "#!/bin/sh\nprintf 'Opening browser… visit:\\nhttps://claude.ai/oauth/authorize?z-'\nsleep 0.3\nprintf 'pieces\\nPaste code here if prompted > '\nread code\n", { mode: 0o755 });
+  const k = await Troop.up({ ...SUB, claude: bin });
+
+  expect((await k.api("POST", "/api/signins", { provider: "claude", account: "personal" })).json).toMatchObject({ url: "https://claude.ai/oauth/authorize?z-pieces" });
 });
