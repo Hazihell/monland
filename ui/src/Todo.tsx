@@ -1,13 +1,13 @@
-import { CaretRightIcon, CheckIcon, HourglassMediumIcon, PlusIcon, TrashIcon } from "@phosphor-icons/react";
+import { CaretRightIcon, CheckIcon, HandPalmIcon, PlusIcon, TrashIcon } from "@phosphor-icons/react";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { text_of } from "../../Json.ts";
 import * as Md from "../../Md.ts";
 import type { Item } from "../../Todo.ts";
 import * as View from "../../View.ts";
-import { Spans } from "./Markdown.tsx";
+import { short_links, Spans } from "./Markdown.tsx";
 import { note } from "./Montroop.ts";
 import { useGone } from "./Pages.tsx";
-import { WaitActs } from "./Waiting.tsx";
+import { Answers, ToChat } from "./Waiting.tsx";
 
 type Send = (args: Record<string, unknown>) => Promise<boolean>;
 
@@ -126,38 +126,20 @@ function Sheet({ draft, set, items, send, close, leaving, gone }: { draft: Draft
   );
 }
 
-function url_of(href: string): URL | null {
-  try {
-    return new URL(href);
-  } catch {
-    return null;
-  }
-}
-
-function short_links(x: Md.Span[]): Md.Span[] {
-  return x.map((s) => {
-    const url = s.$ === "Link" && Md.spans_text(s.x) === s.k ? url_of(s.k) : null;
-    if (s.$ !== "Link" || url === null || !url.protocol.startsWith("http")) {
-      return s;
-    }
-    const steps = url.pathname.split("/").filter((p) => p !== "");
-    return { ...s, x: [{ $: "Text", x: [url.host, ...(steps.length > 2 ? ["…", ...steps.slice(-2)] : steps)].join("/") }], t: s.k };
-  });
-}
-
 function Row({ item, send, edit, topic, agent }: { item: Item; send: Send; edit: () => void; topic: boolean; agent?: string }): ReactNode {
   const done = item.state === "done";
   return (
     <div className={"todo " + item.state}>
       <button type="button" className="tick" aria-pressed={done} aria-label={SAYS[item.state] + item.text} onClick={() => void send({ action: "update", items: [{ id: item.id, state: done ? "open" : "done" }] })}>
-        <i>{done ? <CheckIcon size={14} weight="bold" /> : item.state === "waiting" ? <HourglassMediumIcon size={12} weight="bold" /> : null}</i>
+        <i>{done ? <CheckIcon size={14} weight="bold" /> : item.state === "waiting" ? <HandPalmIcon size={14} weight="fill" /> : null}</i>
       </button>
       <div className="todo-text" onClick={(ev) => ev.target instanceof Element && ev.target.closest("a, [role=button]") === null && edit()}>
         <span><Spans x={short_links(Md.md_spans(item.text))} /></span>
         {topic && item.topic !== null ? <small>{item.topic}</small> : null}
         <button type="button" aria-label={"Edit: " + item.text} />
       </div>
-      {agent === undefined || item.state !== "waiting" ? null : <WaitActs agent={agent} w={item} />}
+      {agent === undefined ? null : <ToChat agent={agent} w={item} />}
+      {agent === undefined || item.state !== "waiting" ? null : <Answers agent={agent} w={item} />}
     </div>
   );
 }
@@ -214,7 +196,7 @@ export function TodoList({ items, send, agent }: { items: Item[]; send: Send; ag
       {fold.length === 0 ? null : (
         <details className="todo-done">
           <summary><CaretRightIcon size={13} weight="bold" />Done<span className="count">{fold.length}</span></summary>
-          {fold.map((i) => <Row key={i.id} item={i} send={send} edit={() => open(i)} topic />)}
+          {fold.map((i) => <Row key={i.id} item={i} send={send} edit={() => open(i)} topic agent={agent} />)}
         </details>
       )}
       {edit === null ? null : <Sheet draft={edit.draft} set={(draft) => setEdit({ draft, leaving: false })} items={items} send={send} close={close} leaving={edit.leaving} gone={gone} />}

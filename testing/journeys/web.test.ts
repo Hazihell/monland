@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import * as path from "node:path";
-import { chromium, type Browser, type Page } from "playwright-core";
+import { chromium, type Browser, type Locator, type Page } from "playwright-core";
 import { chat, fake, gate, said, tag, Troop, repo, until, waiting } from "../rig.ts";
 
 let browser: Browser;
@@ -74,6 +74,23 @@ test.concurrent("the owner opens a subagent from what runs, reads its result, an
   await k.kill();
 });
 
+test.concurrent("a subagent's report shows in its agent's chat as one folded line, which opens to the whole report", async () => {
+  const k = await Troop.up();
+  const t = tag();
+  await fake.next(t + ": survey", { what: "reply", text: "## Heron survey\n\n" + t + " herons stay all winter." });
+  await fake.next(t + " herons stay all winter.", { what: "reply", text: t + " noted" });
+  await k.subagents({ task: t + ": survey", name: "survey", memory: false });
+  const page = await phone(k, true);
+  await page.goto(k.url + "/a/" + k.agent);
+  await page.getByText(t + " noted").waitFor();
+
+  const report = page.locator("summary").filter({ hasText: "Heron survey" });
+  expect([await report.textContent(), await page.getByText(t + " herons stay all winter.").count()]).toEqual(["surveyDone · Heron survey", 0]);
+  await report.tap();
+  await page.getByText(t + " herons stay all winter.").waitFor();
+  await k.kill();
+});
+
 test.concurrent("the owner sees in what runs a subagent's task and model, and that it waits on a usage limit till its reset, and opens it", async () => {
   const k = await Troop.up();
   await fake.next("j3: tally the herons", { what: "error", kind: "usage-limit", reset: Date.now() + 3600e3 });
@@ -117,6 +134,42 @@ test.concurrent("the owner sees in what runs a lead's worker under it and what t
   await kin.getByText(/^Wakes .*\d\d:\d\d, then again$/).waitFor();
   await k.api("POST", "/api/sessions/" + lead.id + "/stop", {});
   await until("its worker's command killed", () => !waiting(t));
+  await k.kill();
+});
+
+async function lines_shown(el: Locator): Promise<string[]> {
+  return el.evaluate((root) => {
+    const lines: Array<{ y: number; chars: Array<[number, number, string]> }> = [];
+    const walk = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+    for (let t = walk.nextNode(); t !== null; t = walk.nextNode()) {
+      for (let i = 0; i < (t.textContent ?? "").length; i++) {
+        const range = document.createRange();
+        range.setStart(t, i);
+        range.setEnd(t, i + 1);
+        const box = range.getBoundingClientRect();
+        const y = box.y + box.height / 2;
+        const hit = document.elementFromPoint(box.x + box.width / 2, y);
+        if (box.width === 0 || hit === null || t.parentElement?.contains(hit) !== true) {
+          continue;
+        }
+        const line = lines.find((l) => Math.abs(l.y - y) < 6) ?? lines[lines.push({ y, chars: [] }) - 1];
+        line.chars.push([box.x, box.right, t.textContent?.[i] ?? ""]);
+      }
+    }
+    return lines.sort((a, b) => a.y - b.y).map((l) => l.chars.sort((a, b) => a[0] - b[0]).map((c, k, all) => (k > 0 && c[0] - all[k - 1][1] > 2 ? " " : "") + c[2]).join("").replace(/\s+/g, " ").trim());
+  });
+}
+
+test.concurrent("on a phone a line of parts apart by dots wraps between parts, no line starting or ending on a dot", async () => {
+  const k = await Troop.up();
+  await Bun.write(path.join(k.dir, "pins.json"), JSON.stringify([{ id: 1, text: "Answer in Portuguese.", from: null, until: "2026-12-31", mons: null, made: "2026-11-01", used: "2026-11-02" }]));
+  const page = await phone(k, true);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.addInitScript(() => ["montroop.intro", "montroop.welcomed"].forEach((key) => localStorage.setItem(key, "1")));
+  await page.goto(k.url + "/a/" + k.agent + "/memory");
+
+  const meta = page.getByText("Shared · until 2026-12-31 · used 2026-11-02");
+  expect(await lines_shown(meta)).toEqual(["Shared · until 2026-12-31", "used 2026-11-02"]);
   await k.kill();
 });
 
@@ -185,6 +238,18 @@ test.concurrent("the owner opens a mon's todo list from its menu, ticks what it 
   await k.kill();
 });
 
+test.concurrent("on a phone the owner sees at the top of a mon's chat how many items wait on them, and taps it to open its todo list", async () => {
+  const k = await Troop.up();
+  await k.api("POST", "/api/agents/" + k.agent + "/todo", { action: "add", items: [{ text: "Approve the release", state: "waiting" }, { text: "Pick a name", state: "waiting" }, { text: "Write the notes" }] });
+  const page = await phone(k, true);
+  await page.goto(k.url + "/a/" + k.agent);
+
+  await page.getByRole("link", { name: "2 waiting on you" }).tap();
+  await page.getByRole("heading", { name: "Todo" }).waitFor();
+  expect(new URL(page.url()).pathname).toBe("/a/" + k.agent + "/todo");
+  await k.kill();
+});
+
 test.concurrent("the owner keeps their place in a mon's todo list as it ticks and adds items, taps what waits on them done, adds an item and taps away from the list, and finds the done ones folded next time", async () => {
   const k = await Troop.up();
   const t = tag();
@@ -247,6 +312,41 @@ test.concurrent("the owner edits an item in a sheet and keeps their typing as th
   expect(await field.inputValue()).toBe("Check the tests and the lint!");
   await page.getByRole("button", { name: "Save" }).tap();
   await page.locator("[aria-label='Done: Check the tests and the lint!']").waitFor({ state: "attached" });
+  await k.kill();
+});
+
+test.concurrent("the owner taps a file a mon names by its path in a todo item, shown by its file name alone, and the file opens, not the item's edit sheet", async () => {
+  const k = await Troop.up();
+  const res = await fetch(k.url + "/api/media?agent=" + k.agent + "&name=cabins.html", { method: "POST", headers: { cookie: k.cookie }, body: "<h1>Cabins</h1>" });
+  const url = ((await res.json()) as { url: string }).url;
+  await k.api("POST", "/api/agents/" + k.agent + "/todo", { action: "add", items: [{ text: "Pick a cabin, both are in " + url }] });
+  const page = await phone(k, true);
+  await page.goto(k.url + "/a/" + k.agent + "/todo");
+
+  const opened = page.waitForEvent("popup");
+  await page.getByRole("link", { name: /^[0-9a-f]{16}\.html$/ }).tap();
+  const file = await opened;
+  await file.getByRole("heading", { name: "Cabins" }).waitFor();
+  expect(new URL(file.url()).pathname).toBe(url);
+  expect(await page.getByRole("dialog", { name: "Edit the item" }).count()).toBe(0);
+  await k.kill();
+});
+
+test.concurrent("the owner adds an open item of a mon's todo list to its chat, and the item stays open", async () => {
+  const k = await Troop.up();
+  const t = tag();
+  const url = "/api/agents/" + k.agent + "/todo";
+  await k.api("POST", url, { action: "add", items: [{ text: "Write the release notes" }] });
+  const page = await phone(k, true);
+  await page.goto(k.url + "/a/" + k.agent + "/todo");
+
+  await page.getByRole("button", { name: "Add to chat" }).tap();
+  await page.getByRole("button", { name: "Remove todo 1" }).waitFor();
+  expect(new URL(page.url()).pathname).toBe("/a/" + k.agent);
+  await page.getByRole("textbox", { name: "Message Montroop" }).fill(t + ": these first");
+  await page.getByRole("button", { name: "Send" }).tap();
+  expect(await until("the message kept", async () => (await chat(k)).find((m) => m.text.startsWith(t))?.text)).toBe(t + ": these first\n\n[Todo 1: Write the release notes](/a/" + k.agent + "/todo#1)");
+  expect(((await k.api("POST", url, { action: "show" })).json.todo as Array<{ state: string }>).map((i) => i.state)).toEqual(["open"]);
   await k.kill();
 });
 
@@ -356,7 +456,7 @@ test.concurrent("the owner sees a submon's todo list folded to what it works on 
   await k.kill();
 });
 
-test.concurrent("the owner sees every mon's items waiting on them, grouped by mon and oldest first, and adds one to a chat", async () => {
+test.concurrent("the owner sees every mon's items waiting on them, grouped by mon and oldest first, a link shortened to its host and path with the whole of it on hover, and adds one to a chat", async () => {
   const k = await Troop.up();
   const t = tag();
   const todo = (agent: string, args: object) => k.api("POST", "/api/agents/" + agent + "/todo", args);
@@ -373,9 +473,11 @@ test.concurrent("the owner sees every mon's items waiting on them, grouped by mo
   await page.getByRole("link", { name: "Waiting on you 3" }).click();
   const texts = page.getByRole("article").locator("p:first-child");
   await texts.first().waitFor();
-  expect(await texts.allTextContents()).toEqual(["Approve PR 18 https://example.com/pr/18", "Pick a name", "Answer: which colour?"]);
+  expect(await texts.allTextContents()).toEqual(["Approve PR 18 example.com/pr/18", "Pick a name", "Answer: which colour?"]);
   await page.getByRole("group", { name: "Other" }).getByText("Answer: which colour?").waitFor();
-  expect(await page.getByRole("link", { name: "https://example.com/pr/18" }).getAttribute("href")).toBe("https://example.com/pr/18");
+  const link = page.getByRole("link", { name: "example.com/pr/18" });
+  expect(await link.getAttribute("href")).toBe("https://example.com/pr/18");
+  expect(await link.getAttribute("title")).toBe("https://example.com/pr/18");
   await page.getByRole("button", { name: "Note" }).click();
   await page.getByText("Tests pass.").waitFor();
 
@@ -389,6 +491,46 @@ test.concurrent("the owner sees every mon's items waiting on them, grouped by mo
   expect(await chip.getAttribute("target")).toBeNull();
   expect(await page.getByRole("button", { name: "Remove todo 2" }).count()).toBe(0);
   expect(await until("the message kept", async () => (await chat(k)).find((m) => m.text.startsWith(t))?.text)).toBe(t + ": merged\n\n[Todo 2: Approve PR 18](/a/" + k.agent + "/todo#2)");
+  await k.kill();
+});
+
+test.concurrent("down the list of mons, on a phone and beside a chat, what waits on the owner starts at one place, the unread counts end at one place and the last words end at one place, whether a mon has unread or not", async () => {
+  const k = await Troop.up();
+  const t = tag();
+  const mon = async (name: string) => ((await k.api("POST", "/api/agents", { name, about: "Keeps the garden plans, the seed orders and the watering rota in order.", prompt: "You are " + name + "." })).json as { agent: { id: string } }).agent.id;
+  const [alder, birch] = [await mon("Alder"), await mon("Birch")];
+  for (const agent of [k.agent, alder]) {
+    await k.api("POST", "/api/agents/" + agent + "/todo", { action: "add", items: [{ text: "Approve the release", state: "waiting" }] });
+  }
+  const unread = async (agent: string) => ((await k.api("GET", "/api/agents")).json as { agents: Array<{ id: string; unread: number }> }).agents.find((a) => a.id === agent)?.unread;
+  for (const [agent, n] of [[k.agent, 10], [birch, 1]] as const) {
+    for (let i = 1; i <= n; i++) {
+      await k.tell(t + ": " + i, agent);
+      await until("reply " + i + " unread", async () => await unread(agent) === i);
+    }
+  }
+  const phone_page = await phone(k, true);
+  const wide = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+  await wide.addCookies([{ name: "montroop", value: k.cookie.slice("montroop=".length), url: k.url }]);
+
+  for (const page of [phone_page, await wide.newPage()]) {
+    await page.goto(k.url + "/");
+    const list = page.locator("section", { has: page.getByRole("heading", { name: "Mons" }) });
+    const row = (name: RegExp) => list.getByRole("link", { name });
+    const [montroop, a, b] = [row(/^Montroop(?!'s settings)/), row(/^Alder/), row(/^Birch/)];
+    const left = (l: Locator) => l.evaluate((el) => Math.round(el.getBoundingClientRect().left));
+    const right = (l: Locator) => l.evaluate((el) => Math.round(el.getBoundingClientRect().right));
+    await montroop.getByLabel("10 unread").waitFor();
+
+    expect(await left(a.getByLabel("1 waiting on you"))).toBe(await left(montroop.getByLabel("1 waiting on you")));
+    await until("the unread counts end at one place", async () => {
+      const unread_end = await right(montroop.getByLabel("10 unread"));
+      const ends = [await right(b.getByLabel("1 unread")), await right(list.getByRole("link", { name: "Waiting on you 2" }).getByText("2", { exact: true }))];
+      return ends.every((x) => Math.abs(x - unread_end) <= 1);
+    }, 5000);
+    const said_end = await right(montroop.locator("small"));
+    expect([await right(a.locator("small")), await right(b.locator("small"))]).toEqual([said_end, said_end]);
+  }
   await k.kill();
 });
 
@@ -649,6 +791,67 @@ test.concurrent("the owner types / and picks one of the devices' skills from the
   await box.press("Escape");
   await page.getByRole("listbox", { name: "Skills" }).waitFor({ state: "detached" });
   expect(await box.inputValue()).toBe("/");
+  await k.kill();
+});
+
+test.concurrent("on a phone a reply's code block of long lines and its table fit the column, each line wrapping two characters past its indent and clear of the copy button, which copies it as written, as does a selection by hand, and code's last brace wraps with the word before it", async () => {
+  const k = await Troop.up();
+  const lines = [
+    "- Payers: finished the payer explorer filters so a search by plan, state and renewal month comes back in one go",
+    "    - by state: the map view loads the fifty state totals in one request instead of fifty separate ones",
+    "- Claims: the nightly import retries a dropped file twice before it pages anyone, and logs which batch it skipped",
+    "- Next: watch https://dashboard.example.com/payers/explorer/filters?range=7d&device=mobile-safari&compare=last-week",
+  ];
+  const table = "| Provider | Card fee | Payout | Switching effort |\n| --- | --- | --- | --- |\n| Stripe (today) | 2.9% + 30¢ | 2 days | none |\n| Ledgerline | 2.6% + 30¢ | 3 days | medium: new checkout widget |";
+  const ts = "export async function pay(cents: number, tries = 2): Promise<string> {\n\n}";
+  await fake.next("j-wrap: standup", { what: "reply", text: "Ready to paste:\n\n```\n" + lines.join("\n") + "\n```\n\n" + table + "\n\n```ts\n" + ts + "\n```\n\nThat's the lot." });
+  const page = await phone(k, true);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto(k.url + "/a/" + k.agent);
+  await page.getByRole("textbox", { name: "Message Montroop" }).fill("j-wrap: standup");
+  await page.getByRole("button", { name: "Send" }).click();
+  const block = page.locator(".talk pre").filter({ hasText: "- Payers:" }).last();
+  const box = page.locator(".talk .tablebox").filter({ hasText: "checkout widget" }).last();
+  await page.getByText("That's the lot.").waitFor();
+
+  expect(await block.evaluate((pre) => [pre, pre.querySelector("code") as Element].every((el) => el.scrollWidth <= el.clientWidth))).toBe(true);
+  const fit = await block.evaluate((pre) => {
+    const copy = (pre.querySelector(".copy") as Element).getBoundingClientRect(), column = (pre.closest(".prose") as Element).getBoundingClientRect();
+    const range = document.createRange(), text: DOMRect[] = [], hangs: number[][] = [];
+    for (const line of pre.querySelectorAll("code > span")) {
+      range.setStart(line.firstChild as Node, 0);
+      range.setEnd(line.firstChild as Node, 1);
+      const ch = range.getBoundingClientRect().width;
+      range.selectNodeContents(line);
+      const rects = [...range.getClientRects()].filter((r) => r.width > 0), starts = rects.filter((r) => !rects.some((o) => o.top === r.top && o.left < r.left)).map((r) => r.left);
+      text.push(...rects);
+      hangs.push([...new Set(starts.slice(1).map((left) => Math.round((left - starts[0]) / ch)))]);
+    }
+    const under = (r: DOMRect) => r.left < copy.right && r.right > copy.left && r.top < copy.bottom && r.bottom > copy.top;
+    return { outside: text.filter((r) => r.left < column.left || r.right > column.right).length, under: text.filter(under).length, hangs };
+  });
+  expect(fit).toEqual({ outside: 0, under: 0, hangs: [[2], [6], [2], [2]] });
+  await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
+  await block.getByRole("button", { name: "Copy" }).click();
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(lines.join("\n"));
+  expect(await box.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+  const code = page.locator(".talk pre").filter({ hasText: "export async" }).last();
+  const last_row = await code.evaluate((pre) => {
+    const line = pre.querySelector("code > span") as Element, range = document.createRange();
+    range.setStart(line.firstChild as Node, 0);
+    range.setEnd(line.firstChild as Node, 1);
+    const ch = range.getBoundingClientRect().width;
+    range.selectNodeContents(line);
+    const rects = [...range.getClientRects()].filter((r) => r.width > 0), last = Math.max(...rects.map((r) => r.top)), row = rects.filter((r) => r.top === last);
+    return Math.round((Math.max(...row.map((r) => r.right)) - Math.min(...row.map((r) => r.left))) / ch);
+  });
+  expect(last_row).toBeGreaterThan(1);
+  await code.getByRole("button", { name: "Copy" }).click();
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(ts);
+  expect(await code.evaluate((pre) => {
+    getSelection()?.selectAllChildren(pre.querySelector("code") as Node);
+    return getSelection()?.toString();
+  })).toBe(ts);
   await k.kill();
 });
 

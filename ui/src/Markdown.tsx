@@ -6,13 +6,22 @@ import * as View from "../../View.ts";
 import { viewer_open } from "./Viewer.tsx";
 
 const COPIED = 1500;
-const SHORT = 14;
+const SHORT = 10;
 
 const TODO = /^\/a\/([a-z0-9]{1,16})\/todo#(\d+)$/;
 
-function SlashBreaks({ x }: { x: Md.Span[] }): ReactNode {
-  const only = x.length === 1 ? x[0] : undefined;
-  return only?.$ !== "Text" ? <Spans x={x} /> : only.x.split(/(?<=[^/]\/)(?=[^/])/).map((part, k) => <Fragment key={k}>{k === 0 ? null : <wbr />}{part}</Fragment>);
+const LONG = /(\S{16,})/;
+const BREAK = /(?<=[^/]\/|\w[-_])(?=\w)|(?=[?&#]\w)/;
+
+function breaks(text: string): ReactNode[] {
+  return text.split(LONG).flatMap<ReactNode>((part, k) => k % 2 === 0 ? [part] : part.split(BREAK).map((piece, i) => <Fragment key={k + "." + i}>{i === 0 ? null : <wbr />}{piece}</Fragment>));
+}
+
+const TAIL = /(?<!\S)\S{1,15}[ \t]+\S{1,2}$/;
+
+function code_line(line: string): ReactNode[] {
+  const tail = TAIL.exec(line)?.[0];
+  return tail === undefined ? breaks(line) : [...breaks(line.slice(0, -tail.length)), <span key="tail" className="text-nowrap">{tail}</span>];
 }
 
 export function Copy({ text }: { text: string }): ReactNode {
@@ -25,7 +34,7 @@ export function Copy({ text }: { text: string }): ReactNode {
   };
   return (
     <button type="button" className="copy" aria-label={done ? "Copied" : "Copy"} onClick={copy}>
-      {done ? <CheckIcon size={16} /> : <CopyIcon size={16} />}
+      {done ? <CheckIcon size={18} /> : <CopyIcon size={18} />}
     </button>
   );
 }
@@ -51,7 +60,7 @@ function Size({ url }: { url: string }): ReactNode {
 }
 
 function Chip({ url, name }: { url: string; name: string }): ReactNode {
-  const shown = name.trim() || (url.split("/").pop() ?? "");
+  const shown = (name === url ? "" : name.trim()) || (url.split("/").pop() ?? "");
   return (
     <a className="inline-flex max-w-full items-center gap-1.5 rounded-full bg-raise px-3 py-1.5 text-sm" href={url} download={shown}>
       <PaperclipIcon size={16} className="shrink-0 text-dim" />
@@ -59,6 +68,17 @@ function Chip({ url, name }: { url: string; name: string }): ReactNode {
       <Size url={url} />
     </a>
   );
+}
+
+export function short_links(x: Md.Span[]): Md.Span[] {
+  return x.map((s) => {
+    const url = s.$ === "Link" && Md.spans_text(s.x) === s.k ? URL.parse(s.k) : null;
+    if (s.$ !== "Link" || url === null || !url.protocol.startsWith("http")) {
+      return s;
+    }
+    const steps = url.pathname.split("/").filter((p) => p !== "");
+    return { ...s, x: [{ $: "Text", x: [url.host, ...(steps.length > 2 ? ["…", ...steps.slice(-2)] : steps)].join("/") }], t: s.k };
+  });
 }
 
 function Pict({ s }: { s: Extract<Md.Span, { $: "Pict" }> }): ReactNode {
@@ -86,10 +106,10 @@ export function Spans({ x }: { x: Md.Span[] }): ReactNode {
   return x.map((s, k) => {
     switch (s.$) {
       case "Text": {
-        return s.x;
+        return breaks(s.x);
       }
       case "Code": {
-        return <code key={k}>{s.x}</code>;
+        return <code key={k}>{breaks(s.x)}</code>;
       }
       case "Bold": {
         return <strong key={k}><Spans x={s.x} /></strong>;
@@ -102,11 +122,12 @@ export function Spans({ x }: { x: Md.Span[] }): ReactNode {
       }
       case "Link": {
         const todo = TODO.exec(s.k);
+        const named = View.media_kind(s.k) !== null && Md.spans_text(s.x) === s.k;
         return todo !== null
           ? <Link key={k} to="/a/$agent/todo" params={{ agent: todo[1] }} hash={todo[2]} className="ref"><ListChecksIcon size={16} /><span><Spans x={s.x} /></span></Link>
           : View.store_file(s.k)
           ? <Chip key={k} url={s.k} name={Md.spans_text(s.x)} />
-          : <a key={k} href={s.k} title={s.t === "" ? undefined : s.t} target="_blank" rel="noopener"><SlashBreaks x={s.x} /></a>;
+          : <a key={k} href={s.k} title={named ? s.k : s.t === "" ? undefined : s.t} target="_blank" rel="noopener">{named ? s.k.split("/").pop() : <Spans x={s.x} />}</a>;
       }
       case "Pict": {
         return <Pict key={k} s={s} />;
@@ -116,6 +137,14 @@ export function Spans({ x }: { x: Md.Span[] }): ReactNode {
       }
     }
   });
+}
+
+function indent(line: string): number {
+  let w = 0;
+  for (const c of /^[ \t]*/.exec(line)?.[0] ?? "") {
+    w = c === " " ? w + 1 : w + 8 - w % 8;
+  }
+  return w;
 }
 
 function Numbered({ head, width, children }: { head: ReactNode; width: number; children: ReactNode }): ReactNode {
@@ -136,7 +165,7 @@ function Diff({ b }: { b: Extract<Md.Block, { $: "Diff" }> }): ReactNode {
     <Numbered head={head} width={all.reduce((w, l) => Math.max(w, String(l.n).length), 0)}>
       {b.x.map((hunk, h) => (
         <span key={h} className={h === 0 ? "contents" : "hunk"}>
-          {hunk.map((l, k) => <span key={k} className={l.s === "+" ? "add" : l.s === "-" ? "del" : ""}><i>{l.n}</i>{l.s} {l.x}</span>)}
+          {hunk.map((l, k) => <span key={k} className={l.s === "+" ? "add" : l.s === "-" ? "del" : ""}><i>{l.n}</i>{l.s} {breaks(l.x)}</span>)}
         </span>
       ))}
     </Numbered>
@@ -157,7 +186,7 @@ export function Blocks({ x, tight = false }: { x: Md.Block[]; tight?: boolean })
         return (
           <pre key={k} className={b.k === "" ? "bare" : undefined}>
             <span className="lang">{b.k}<Copy text={b.x} /></span>
-            <code>{b.x}</code>
+            <code>{b.x.split("\n").map((line, i, all) => <span key={i} style={{ "--hang": indent(line) + (b.k === "" ? 2 : 4) + "ch" } as CSSProperties}>{b.k === "" ? breaks(line) : code_line(line)}{i < all.length - 1 ? "\n" : null}</span>)}</code>
           </pre>
         );
       }
@@ -205,7 +234,7 @@ export function Blocks({ x, tight = false }: { x: Md.Block[]; tight?: boolean })
       case "File": {
         return (
           <Numbered key={k} head={b.k} width={String(b.n + b.x.length - 1).length}>
-            {b.x.map((line, i) => <span key={i}><i>{b.n + i}</i>{line}</span>)}
+            {b.x.map((line, i) => <span key={i}><i>{b.n + i}</i>{breaks(line)}</span>)}
           </Numbered>
         );
       }

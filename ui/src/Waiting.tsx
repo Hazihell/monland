@@ -1,4 +1,4 @@
-import { CaretDownIcon, CheckIcon } from "@phosphor-icons/react";
+import { CaretDownIcon, ChatCircleTextIcon, CheckIcon } from "@phosphor-icons/react";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { useId, useState, type ReactNode } from "react";
 import { text_of } from "../../Json.ts";
@@ -7,7 +7,7 @@ import type { Item } from "../../Todo.ts";
 import * as View from "../../View.ts";
 import { Face } from "./Avatar.tsx";
 import { Back } from "./Back.tsx";
-import { Blocks, Spans } from "./Markdown.tsx";
+import { Blocks, short_links, Spans } from "./Markdown.tsx";
 import { note, useMontroop } from "./Montroop.ts";
 import { ref_add } from "./Refs.ts";
 import { useNow } from "./Works.tsx";
@@ -33,19 +33,18 @@ function useAdd(agent: string): (w: { id: number; text: string }, answer?: strin
   };
 }
 
-export function WaitActs({ agent, w, off = false, children }: { agent: string; w: { id: number; text: string; options?: string[] }; off?: boolean; children?: ReactNode }): ReactNode {
+export function Answers({ agent, w, off = false }: { agent: string; w: { id: number; text: string; options?: string[] }; off?: boolean }): ReactNode {
   const add = useAdd(agent);
-  return (
-    <div className="acts">
-      {w.options === undefined ? null : (
-        <div className="answers" role="group" aria-label="Answers">
-          {w.options.map((o, k) => <button key={k} type="button" className="pillbtn" disabled={off} onClick={() => add(w, o)}>{o}</button>)}
-        </div>
-      )}
-      <button type="button" className="pillbtn" disabled={off} onClick={() => add(w)}>Add to chat</button>
-      {children}
+  return w.options === undefined ? null : (
+    <div className="answers" role="group" aria-label="Answers">
+      {w.options.map((o, k) => <button key={k} type="button" className="pillbtn" disabled={off} onClick={() => add(w, o)}>{o}</button>)}
     </div>
   );
+}
+
+export function ToChat({ agent, w, off = false }: { agent: string; w: { id: number; text: string }; off?: boolean }): ReactNode {
+  const add = useAdd(agent);
+  return <button type="button" className="round to-chat" aria-label="Add to chat" title="Add to chat" disabled={off} onClick={() => add(w)}><ChatCircleTextIcon size={20} /></button>;
 }
 
 function Card({ h, handled, tick }: { h: Held; handled: boolean; tick: () => void }): ReactNode {
@@ -62,10 +61,12 @@ function Card({ h, handled, tick }: { h: Held; handled: boolean; tick: () => voi
   return (
     <article className={"waited" + (handled ? " handled" : "")} aria-labelledby={id}>
       <div onClick={(ev) => h.w.noted && !(ev.target instanceof Element && ev.target.closest("a, button") !== null) && flip()}>
-        <p id={id}><Spans x={Md.md_spans(h.w.text)} /></p>
+        <p id={id}><Spans x={short_links(Md.md_spans(h.w.text))} /></p>
         <p className="meta">
           <Age since={h.w.since} />
           {h.w.noted ? <button type="button" aria-expanded={open} onClick={flip}>Note<CaretDownIcon size={13} weight="bold" /></button> : null}
+          <ToChat agent={h.agent} w={h.w} off={handled} />
+          <button type="button" className="round tick" aria-label="Done" aria-pressed={handled} disabled={handled} onClick={tick}><CheckIcon size={20} /></button>
         </p>
       </div>
       {!open ? null : (
@@ -73,9 +74,7 @@ function Card({ h, handled, tick }: { h: Held; handled: boolean; tick: () => voi
           {text === undefined ? <p className="text-mid">…</p> : text === null ? <p className="text-mid">Could not read the note.</p> : <Blocks x={Md.md_parse(text)} />}
         </div>
       )}
-      <WaitActs agent={h.agent} w={h.w} off={handled}>
-        <button type="button" className="round" aria-label="Done" aria-pressed={handled} disabled={handled} onClick={tick}><CheckIcon size={18} weight="bold" /></button>
-      </WaitActs>
+      <Answers agent={h.agent} w={h.w} off={handled} />
     </article>
   );
 }
@@ -104,9 +103,9 @@ export function Waiting(): ReactNode {
     });
   };
   return (
-    <section className="page narrow">
+    <section className="page">
       <header className="head">
-        <Back to="/" label="Back to your mons" className="back" />
+        <Back to="/" label="Back to your mons" />
         <h1>Waiting on you</h1>
       </header>
       <div className="scroll">

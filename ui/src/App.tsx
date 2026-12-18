@@ -1,5 +1,5 @@
-import { SidebarSimpleIcon, XIcon } from "@phosphor-icons/react";
-import { createRootRoute, createRoute, createRouter, lazyRouteComponent, Outlet, useLocation, useMatches, useNavigate, useRouter } from "@tanstack/react-router";
+import { HandPalmIcon, PlayIcon, SidebarSimpleIcon, XIcon } from "@phosphor-icons/react";
+import { createRootRoute, createRoute, createRouter, lazyRouteComponent, Link, Outlet, useLocation, useMatches, useNavigate, useRouter } from "@tanstack/react-router";
 import { Fragment, lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { Avatar, Face, look_of } from "./Avatar.tsx";
 import { Composer } from "./Composer.tsx";
@@ -34,14 +34,14 @@ function SignIn(): ReactNode {
       <h1 className="text-4xl font-extrabold tracking-tight">Sign in</h1>
       <p className="text-mid text-pretty">This Montroop server is private. Run{"\u00a0"}<code className="font-mono text-[0.84em] whitespace-nowrap">troop serve login</code> on the computer it runs on, and type the code it prints here.</p>
       <input type="hidden" name="to" value={location.pathname} />
-      <input className="field text-center font-mono text-xl tracking-[0.3em] placeholder:font-sans placeholder:text-base placeholder:tracking-normal" name="code" inputMode="numeric" autoComplete="one-time-code" autoFocus aria-label="Sign-in code" placeholder="6-digit code" />
+      <input className="field font-mono text-xl tracking-[0.3em] placeholder:font-sans placeholder:text-base placeholder:tracking-normal" name="code" inputMode="numeric" autoComplete="one-time-code" autoFocus aria-label="Sign-in code" placeholder="6-digit code" />
       <button type="submit" className="pillbtn go w-full">Sign in</button>
     </form>
   );
 }
 
 function Wait(): ReactNode {
-  return <div className="relative flex-1"><p className="wait absolute top-[42%] left-1/2 -translate-x-1/2 -translate-y-1/2" role="status" aria-label="Loading"><i /><i /><i /></p></div>;
+  return <div className="relative flex-1"><p className="wait below" role="status" aria-label="Loading"><i /><i /><i /></p></div>;
 }
 
 function Note(): ReactNode {
@@ -183,6 +183,7 @@ function Tuck({ shown }: { shown: boolean }): ReactNode {
 // its chat
 function Shell(): ReactNode {
   const signed = useMontroop((s) => s.signed);
+  const offline = useMontroop((s) => s.offline);
   const path = useLocation().pathname;
   const at = useMatches({ select: (all) => all.at(-1)?.routeId });
   const wide = useMedia(WIDE);
@@ -198,7 +199,7 @@ function Shell(): ReactNode {
     return null;
   }
   return (
-    <div className={"shell" + (split ? " split" : "") + tucked}>
+    <div className={"shell" + (split ? " split" : "") + tucked + (offline ? " offline" : "")}>
       <div ref={setAurora} className="aurora"><i /><i /><i /></div>
       {signed ? <>{split ? <aside id="agents" className="side" inert={!listed}><Agents side /></aside> : null}<Outlet />{split ? <Tuck shown={listed} /> : null}</> : <div className="flex h-full"><SignIn /></div>}
       <Note />
@@ -288,7 +289,9 @@ function Chat({ agent }: { agent: string }): ReactNode {
   const wider = useMedia(WIDER);
   const shown = usePrefs((s) => s.panel);
   const going = useGoing(agent);
+  const waits = mate?.waits.length ?? 0;
   const pop = usePop(going, agent);
+  const popWaits = usePop(waits, agent);
   const [menu, openMenu, closeMenu] = useStep(agent, "about");
   const [drawn, gone] = useLeaving(menu && !wider);
   const [face, setFace] = useState<HTMLButtonElement | null>(null);
@@ -311,14 +314,15 @@ function Chat({ agent }: { agent: string }): ReactNode {
     <section ref={setPage} className={"page swipe" + (panel ? " paned" : "")}>
       <div className="chat relative flex min-h-0 flex-1 flex-col">
         <header className="top">
-          <Back to="/" label="Back to your mons" className="back" />
-          <button ref={setFace} type="button" className="isl" aria-haspopup={wider ? undefined : "menu"} aria-expanded={wider ? panel : menu} aria-label={[mate?.name ?? "This mon", doing, going > 0 ? going + " at work" : ""].filter((t) => t !== "").join(", ")} onClick={() => (wider ? panel_set(!shown) : openMenu())}>
-            <span className={"relative" + (archived ? " grayscale-60" : "")}>
+          <Back to="/" label="Back to your mons" />
+          {going > 0 && !panel ? <Link to="/a/$agent/running" params={{ agent }} className="runs-n" aria-label={going + " at work"}><PlayIcon size={16} /><b key={going} className={pop}>{going}</b></Link> : null}
+          <button ref={setFace} type="button" className="isl" aria-haspopup={wider ? undefined : "menu"} aria-expanded={wider ? panel : menu} aria-label={[mate?.name ?? "This mon", doing].filter((t) => t !== "").join(", ")} onClick={() => (wider ? panel_set(!shown) : openMenu())}>
+            <span className={archived ? "grayscale-60" : undefined}>
               <Face picture={mate?.picture ?? ""} id={agent} mood={mood} size={FACE} />
-              {going > 0 && !panel ? <em key={going} className={"count" + pop}>{going}</em> : null}
             </span>
             <Tag name={mate?.name ?? ""} note={note} calm={!offline} />
           </button>
+          {waits > 0 && !panel ? <Link to="/a/$agent/todo" params={{ agent }} className="waits-n" aria-label={waits + " waiting on you"}><HandPalmIcon size={16} /><b key={waits} className={popWaits}>{waits}</b></Link> : null}
           <span ref={setHead} className="top-end" />
           {drawn === false ? null : <Menu agent={agent} face={face} close={closeMenu} leaving={drawn === "leaving"} gone={gone} />}
         </header>

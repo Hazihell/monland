@@ -1,16 +1,15 @@
 import {
   AlarmIcon, BookOpenTextIcon, CalendarBlankIcon, CaretDownIcon, CaretRightIcon, FilePlusIcon, type Icon, MagnifyingGlassIcon,
-  MagnifyingGlassPlusIcon, PencilSimpleLineIcon, TerminalWindowIcon, WrenchIcon, XCircleIcon,
+  MagnifyingGlassPlusIcon, PencilSimpleLineIcon, ScrollIcon, TerminalWindowIcon, UserCircleDashedIcon, WrenchIcon, XCircleIcon,
 } from "@phosphor-icons/react";
 import { memo, useEffect, useState, type CSSProperties, type ReactNode } from "react";
 import { create } from "zustand";
 import * as Call from "../../Call.ts";
-import * as Md from "../../Md.ts";
 import * as View from "../../View.ts";
-import { wake_read } from "../../Wake.ts";
 import { Face } from "./Avatar.tsx";
 import { act, useMontroop } from "./Montroop.ts";
 import { Blocks, Copy } from "./Markdown.tsx";
+import { Dots } from "./Pages.tsx";
 import { viewer_open } from "./Viewer.tsx";
 import { STATES, useWorks, WorkFace } from "./Works.tsx";
 
@@ -137,62 +136,47 @@ export function CallBody({ call }: { call: Call.Call }): ReactNode {
   );
 }
 
-function Said({ row }: { row: Of<"Msg"> }): ReactNode {
+const SENT: Record<Exclude<View.Report["kind"], "subagent" | "agent">, Icon> = { job: TerminalWindowIcon, timer: AlarmIcon, script: ScrollIcon };
+
+const OUTCOMES: Record<NonNullable<View.Report["outcome"]>, string> = { ...STATES, says: "Says" };
+
+function ReportLine({ row, report }: { row: Of<"Msg">; report: View.Report }): ReactNode {
+  const agent = useMontroop((s) => s.agent);
   const mate = useMontroop((s) => s.team.find((m) => m.id === row.from));
-  const gist = Md.md_flat(wake_read(row.text)?.text ?? row.text);
+  const w = useWorks(agent).find((x) => x.name === report.name);
+  const [open, setOpen] = useState(false);
+  const Sent = report.kind === "subagent" || report.kind === "agent" ? null : SENT[report.kind];
   return (
-    <details className="said card gl">
-      <summary className="who">
-        <Face picture={mate?.picture ?? ""} id={row.from ?? ""} size={30} />
-        <b>{mate?.name ?? row.who}</b>
-        <span>{gist}</span>
-        <CaretRightIcon size={14} weight="bold" className="shrink-0 text-dim [[open]>summary>&]:rotate-90" />
+    <details className="line wake" open={open} onToggle={(ev) => setOpen(ev.currentTarget.open)}>
+      <summary>
+        {Sent !== null ? <Sent size={17} />
+          : report.kind === "agent" ? <Face picture={mate?.picture ?? ""} id={row.from ?? ""} size={20} />
+          : w === undefined ? <UserCircleDashedIcon size={17} /> : <WorkFace w={w} size={20} />}
+        <b>{mate?.name ?? report.name}</b>
+        <Dots parts={[report.outcome === null ? null : <span className={"state " + report.outcome}>{OUTCOMES[report.outcome]}</span>, open ? null : report.gist]} />
+        {row.queued === true ? <span className="shrink-0 text-dim">Queued</span> : null}
+        {report.device === "" ? null : <span className="shrink-0 text-dim">{report.device}</span>}
+        <CaretRightIcon size={13} weight="bold" className="shrink-0 text-dim" />
       </summary>
-      <div className="prose mt-1"><Blocks x={row.body} /></div>
-      <Pics names={row.images} />
+      {open ? (
+        <div className="prose mt-1.5">
+          <Blocks x={row.body} />
+          <Pics names={row.images} />
+        </div>
+      ) : null}
     </details>
   );
 }
 
-type Report = { name: string; ended: "done" | "failed" | "stopped" | null; body: Md.Block[] };
-
-const ENDED = /^(done|failed|stopped|says): /;
-
-function report_of(row: Of<"Msg">): Report | null {
-  if (row.kind !== "work" || !row.who.startsWith(View.SUBAGENT)) {
-    return null;
-  }
-  const text = wake_read(row.text)?.text ?? "";
-  const m = ENDED.exec(text);
-  if (m === null) {
-    return null;
-  }
-  const rest = text.slice(m[0].length);
-  return { name: row.who.slice(View.SUBAGENT.length), ended: m[1] === "says" ? null : (m[1] as Report["ended"]), body: Md.md_parse(m[1] === "stopped" && rest.startsWith("by ") ? "By " + rest.slice(3) : rest, true) };
-}
-
-function ReportHead({ report }: { report: Report }): ReactNode {
-  const agent = useMontroop((s) => s.agent);
-  const w = useWorks(agent).find((x) => x.name === report.name);
-  return (
-    <p className="who">
-      {w === undefined ? null : <WorkFace w={w} size={30} />}
-      <b>{report.name}</b>
-      {report.ended === null ? null : <span className={"state " + report.ended}>{STATES[report.ended]}</span>}
-    </p>
-  );
-}
-
 function Msg({ row }: { row: Of<"Msg"> }): ReactNode {
-  if (row.from !== undefined) {
-    return <Said row={row} />;
+  if (row.report !== undefined) {
+    return <ReportLine row={row} report={row.report} />;
   }
   const state = (row.queued === true ? " queued" : "") + (row.writing === true ? " writing" : "");
-  const report = report_of(row);
   return (
-    <div className={"msg " + row.kind + state + (row.kind === "work" ? " card gl" : "")}>
-      {report !== null ? <ReportHead report={report} /> : row.who === "" ? null : <p className="who"><b>{row.who}</b></p>}
-      <div className="prose">{row.call === null ? <Blocks x={report?.body ?? row.body} /> : <CallBody call={row.call} />}</div>
+    <div className={"msg " + row.kind + state}>
+      {row.who === "" ? null : <p className="who"><b>{row.who}</b></p>}
+      <div className="prose">{row.call === null ? <Blocks x={row.body} /> : <CallBody call={row.call} />}</div>
       <Pics names={row.images} />
       {row.queued === true ? <p className="who">Queued</p> : null}
       {row.kind === "reply" ? <Copy text={row.text} /> : null}
@@ -255,7 +239,7 @@ function Line({ row }: { row: Of<"Line"> }): ReactNode {
         {lines === null ? null : <Changed n={lines} />}
         {failed(row) ? <XCircleIcon size={17} weight="fill" className="shrink-0 text-bad" aria-label="Failed" /> : null}
         {c.device === "" ? null : <span className="shrink-0 text-dim">{c.device}</span>}
-        <CaretRightIcon size={13} weight="bold" className={"shrink-0 text-dim" + (open ? " rotate-90" : "")} />
+        <CaretRightIcon size={13} weight="bold" className="shrink-0 text-dim" />
       </summary>
       {open ? (
         <div className="prose mt-1.5">
@@ -315,7 +299,7 @@ export const Row = memo(function Row({ item, rise }: { item: Item; rise: boolean
     rose && ROSE.add(item.key);
   }, [rose, item.key]);
   return (
-    <div className={"row" + (row.$ === "Line" || row.$ === "Work" ? " thin" : "") + (rose ? " rise" : "")} style={{ "--depth": item.depth } as CSSProperties}>
+    <div className={"row" + (row.$ === "Line" || row.$ === "Work" || (row.$ === "Msg" && row.report !== undefined) ? " thin" : "") + (rose ? " rise" : "")} style={{ "--depth": item.depth } as CSSProperties}>
       {row.$ === "Work" ? <WorkHead row={row} />
         : row.$ === "Sum" ? <Sum row={row} />
         : row.$ === "Box" ? <BoxHead row={row} />

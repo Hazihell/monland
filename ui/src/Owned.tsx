@@ -192,8 +192,8 @@ function Err({ at }: { at: string }): ReactNode {
 }
 
 // back to the default, for a setting that isn't on it
-function Reset({ keys, text = "Reset" }: { keys: string[]; text?: string }): ReactNode {
-  return <button type="button" className="pillbtn small justify-self-start" onClick={() => { useSet.setState((s) => ({ unset: [...new Set([...s.unset, ...keys])], set: Object.fromEntries(Object.entries(s.set).filter(([k]) => !keys.includes(k))), lists: Object.fromEntries(Object.entries(s.lists).filter(([k]) => !keys.includes(k))) })); soon(); }}>{text}</button>;
+function Reset({ keys, what, text = "Reset" }: { keys: string[]; what: string; text?: string }): ReactNode {
+  return <button type="button" className="pillbtn small end" aria-label={text + " " + what} onClick={() => { useSet.setState((s) => ({ unset: [...new Set([...s.unset, ...keys])], set: Object.fromEntries(Object.entries(s.set).filter(([k]) => !keys.includes(k))), lists: Object.fromEntries(Object.entries(s.lists).filter(([k]) => !keys.includes(k))) })); soon(); }}>{text}</button>;
 }
 
 // one column per family of models, its vendors in the head and its models
@@ -224,13 +224,14 @@ function Models(): ReactNode {
   const rows = Math.max(...fams.map((f) => f.labels.length));
   return (
     <div className="set">
+      <span><small>What chats can pick from. A dimmed model has none of its vendors on.</small></span>
       <div className="models" style={{ gridTemplateColumns: `repeat(${fams.length}, 1fr)` }}>
         {fams.map((f) => <div key={f.vendors.join()} className="vendors">{f.vendors.map((v) => box("vendors", vendors, v, false))}</div>)}
         {Array.from({ length: rows }, (_, k) => fams.map((f, j) => (f.labels[k] === undefined ? <span key={j + "/" + k} /> : box("models", models, f.labels[k], !Pick.models(VENDORS, [f.labels[k]]).some(([v]) => vendors.includes(v))))))}
         {odd.map((x) => box("models", models, x, false))}
       </div>
       {keyless.length === 0 ? null : <p className="text-[0.875rem] text-bad">{keyless.join(" and ") + (keyless.length === 1 ? " has" : " have") + " no key set: its calls will fail till one is."}</p>}
-      {row_of(s, "vendors")?.from === "file" || row_of(s, "models")?.from === "file" ? <Reset keys={["vendors", "models"]} /> : null}
+      {row_of(s, "vendors")?.from === "file" || row_of(s, "models")?.from === "file" ? <Reset keys={["vendors", "models"]} what="the vendors and models" /> : null}
       <Err at="vendors" /><Err at="models" />
     </div>
   );
@@ -268,7 +269,7 @@ function Picked({ at }: { at: string }): ReactNode {
           </select>
         ))}
       </div>
-      {r?.from === "file" ? <Reset keys={[at]} /> : null}
+      {r?.from === "file" ? <Reset keys={[at]} what={SETTING[at][0]} /> : null}
       <Err at={at} />
     </div>
   );
@@ -291,7 +292,7 @@ function Plain({ at }: { at: string }): ReactNode {
     <label className="set">
       <span>{name}<small>{about}</small></span>
       <input className="field" type="number" inputMode="numeric" {...RANGE[at]} step={1} value={value_of(s, at)} placeholder={r?.def} onChange={(ev) => change({ set: { ...s.set, [at]: ev.target.value } }, at)} onBlur={soon} />
-      {r?.from === "file" ? <Reset keys={[at]} /> : null}
+      {r?.from === "file" ? <Reset keys={[at]} what={name} /> : null}
       <Err at={at} />
     </label>
   );
@@ -356,7 +357,7 @@ function Secret({ k }: { k: Key }): ReactNode {
       <span>{name}<small>{about}</small></span>
       <input className="field" type="password" autoComplete="new-password" placeholder="Paste a new key to set it" spellCheck={false} autoCapitalize="off" value={s.keys[k.name] ?? ""} onChange={(ev) => change({ keys: { ...s.keys, [k.name]: ev.target.value } }, "key." + k.name)} onBlur={soon} />
       <small>{k.from === "file" ? <>Set{k.tail === "" ? "" : <>, ending in <code>{k.tail}</code></>}.</> : "Not set"}</small>
-      {k.from === "file" && !s.unset.includes("key." + k.name) ? <Reset keys={["key." + k.name]} text="Remove" /> : null}
+      {k.from === "file" && !s.unset.includes("key." + k.name) ? <Reset keys={["key." + k.name]} what={name} text="Remove" /> : null}
       <Err at={"key." + k.name} />
     </label>
   );

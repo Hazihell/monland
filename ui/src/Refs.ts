@@ -26,7 +26,7 @@ function put(agent: string, refs: Ref[]): void {
 }
 
 function label_of(text: string): string {
-  const plain = Md.md_flat(text).replace(/\b(?:https?:\/\/|www\.)\S*/g, "").replace(/[[\]\\]/g, "").replace(/\s+/g, " ").replace(/[\s:,;]+$/, "").trim();
+  const plain = Md.md_flat(text).replace(/(?:\b(?:https?:\/\/|www\.)|(?<!\S)\/media\/)\S*/g, "").replace(/[[\]\\]/g, "").replace(/\s+/g, " ").replace(/[\s:,;]+$/, "").trim();
   return plain.length > LABEL ? plain.slice(0, LABEL - 1).trimEnd() + "…" : plain;
 }
 

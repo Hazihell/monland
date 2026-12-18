@@ -54,7 +54,7 @@ function Editor({ agent, mate }: { agent: string; mate: View.Mate }): ReactNode 
     });
   };
   return (
-    <section className="page narrow">
+    <section className="page">
       <header className="head">
         <Back to={"/a/" + agent + "/edit"} label="Back to its settings" />
         <h1>{mate.name}</h1>
@@ -62,23 +62,25 @@ function Editor({ agent, mate }: { agent: string; mate: View.Mate }): ReactNode 
       </header>
       <div className="scroll">
         <div className="grid place-items-center pt-6 pb-4"><Avatar look={look} mood={mood} size={200} lit /></div>
-        <div className="flex gap-1.5 overflow-x-auto px-5.5 [scrollbar-width:none] sm:flex-wrap sm:overflow-visible" role="group" aria-label="Try a mood">
-          {TRY.map((m) => <button key={m} type="button" className={"pillbtn small shrink-0 shadow-none" + (m === mood ? " go" : "")} aria-pressed={m === mood} onClick={() => setMood(m)}>{MOODS[m] === "" ? "Idle" : MOODS[m]}</button>)}
+        <div className="chips justify-center-safe" role="group" aria-label="Try a mood">
+          {TRY.map((m) => <button key={m} type="button" aria-pressed={m === mood} onClick={() => setMood(m)}>{MOODS[m] === "" ? "Idle" : MOODS[m]}</button>)}
         </div>
-        <div className="seg gl mx-5.5 mt-5">
-          {PARTS.map(([key, text]) => <button key={key} type="button" aria-pressed={key === part} onClick={() => setPart(key)}>{text}</button>)}
+        <div className="kit">
+          <div className="seg gl mx-5.5 mt-5">
+            {PARTS.map(([key, text]) => <button key={key} type="button" aria-pressed={key === part} onClick={() => setPart(key)}>{text}</button>)}
+          </div>
+          <div className="picks mx-5.5 mt-3">
+            {LOOKS[part].map((pick) => (
+              <button key={pick} type="button" aria-label={pick} aria-pressed={look[part] === pick} onClick={() => setLook({ ...look, [part]: pick })}>
+                {part === "shape" ? <Outline shape={pick} size={48} /> : <Avatar look={{ ...look, [part]: pick }} size={50} />}
+              </button>
+            ))}
+          </div>
+          <h2 className="label">Body</h2>
+          <Colors list={BODIES} on={look.c} pick={(c) => setLook({ ...look, c })} label="Body color" />
+          <h2 className="label">Detail</h2>
+          <Colors list={DETAILS} on={look.c2} pick={(c2) => setLook({ ...look, c2 })} label="Detail color" />
         </div>
-        <div className="picks mx-5.5 mt-3">
-          {LOOKS[part].map((pick) => (
-            <button key={pick} type="button" aria-label={pick} aria-pressed={look[part] === pick} onClick={() => setLook({ ...look, [part]: pick })}>
-              {part === "shape" ? <Outline shape={pick} size={48} /> : <Avatar look={{ ...look, [part]: pick }} size={50} />}
-            </button>
-          ))}
-        </div>
-        <h2 className="label">Body</h2>
-        <Colors list={BODIES} on={look.c} pick={(c) => setLook({ ...look, c })} label="Body color" />
-        <h2 className="label">Detail</h2>
-        <Colors list={DETAILS} on={look.c2} pick={(c2) => setLook({ ...look, c2 })} label="Detail color" />
       </div>
     </section>
   );

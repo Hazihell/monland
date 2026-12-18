@@ -33,11 +33,9 @@ export function work_stoppable(works: View.SessionRow[], w: View.SessionRow): bo
   return work_live(w) || w.next !== null || work_workers(works, w).some(work_live);
 }
 
-// what a lead waits on, in words: its workers at work and its next
-// schedule; "" for nothing
-function work_waits(works: View.SessionRow[], w: View.SessionRow, now: number): string {
+function work_waits(works: View.SessionRow[], w: View.SessionRow, now: number): string[] {
   const n = work_workers(works, w).filter(work_live).length;
-  return [n === 0 ? "" : n + (n === 1 ? " worker" : " workers") + " at work", w.next === null ? "" : "wakes " + View.clock(w.next, now)].filter((x) => x !== "").join(" · ");
+  return [n === 0 ? "" : n + (n === 1 ? " worker" : " workers") + " at work", w.next === null ? "" : "wakes " + View.clock(w.next, now)];
 }
 
 // what a submon's face is drawn from: the same face wherever it shows
@@ -60,8 +58,7 @@ export function useNow(on: boolean): number {
 
 // how long its latest run has run: till now, or till it ended
 function work_span(w: View.SessionRow, now: number): string {
-  const s = Math.max(0, Math.round(((w.ended ?? now) - w.started) / 1000));
-  return s < 60 ? s + "s" : s < 3600 ? Math.floor(s / 60) + "m" : Math.floor(s / 3600) + "h " + Math.floor((s % 3600) / 60) + "m";
+  return View.lasted(Math.max(0, Math.round(((w.ended ?? now) - w.started) / 1000)));
 }
 
 export function WorkFace({ w, size }: { w: View.SessionRow; size: number }): ReactNode {
@@ -88,13 +85,13 @@ export function WorkState({ w, now }: { w: View.SessionRow; now: number }): Reac
   return said === "" ? null : <span className={"state " + (w.waits === null ? w.status : "waiting")}>{said}</span>;
 }
 
-function work_how(w: View.SessionRow): string[] {
-  return [w.model, w.effort, w.script === "" ? "" : "script " + w.script];
+function work_how(w: View.SessionRow): ReactNode[] {
+  return [w.model, w.effort, w.script === "" ? "" : "script " + w.script, w.meter === null ? null : <WorkMeter m={w.meter} />];
 }
 
-export function WorkLine({ w, now, waits = "", how = false }: { w: View.SessionRow; now: number; waits?: string; how?: boolean }): ReactNode {
-  const parts = [work_state(w, now) === "" ? null : <WorkState w={w} now={now} />, <span className="tabular-nums">{work_span(w, now)}</span>, waits];
-  return <Dots parts={how ? metered([...parts, ...work_how(w)], w.meter) : parts} />;
+export function WorkLine({ w, now, waits = [], how = false }: { w: View.SessionRow; now: number; waits?: string[]; how?: boolean }): ReactNode {
+  const parts = [work_state(w, now) === "" ? null : <WorkState w={w} now={now} />, <span className="tabular-nums">{work_span(w, now)}</span>, ...waits];
+  return <Dots parts={how ? [...parts, ...work_how(w)] : parts} />;
 }
 
 // how full its context was at its latest request, as a small bar
@@ -107,18 +104,9 @@ function WorkMeter({ m }: { m: View.Meter }): ReactNode {
   );
 }
 
-function metered(parts: ReactNode[], m: View.Meter | null): ReactNode[] {
-  const shown = parts.filter((p) => p !== null && p !== "");
-  if (m === null) {
-    return shown;
-  }
-  return shown.length === 0 ? [<WorkMeter m={m} />] : [...shown.slice(0, -1), <>{shown.at(-1)} · <WorkMeter m={m} /></>];
-}
-
-// how it runs, and how full its context is
 function WorkHow({ w }: { w: View.SessionRow }): ReactNode {
-  const parts = metered(work_how(w), w.meter);
-  return parts.length === 0 ? null : <small className="how"><Dots parts={parts} /></small>;
+  const parts = work_how(w);
+  return parts.every((p) => p === null || p === "") ? null : <small className="how"><Dots parts={parts} /></small>;
 }
 
 export function WorkStop({ works, w }: { works: View.SessionRow[]; w: View.SessionRow }): ReactNode {
@@ -148,7 +136,7 @@ export function WorkRows({ agent, ended }: { agent: string; ended: boolean }): R
   const now = useNow(works.some(work_live));
   const leads = works.filter((w) => !works.some((x) => x.id === w.parent));
   const shown = leads.filter((w) => work_stoppable(works, w) !== ended).flatMap((w) => [w, ...work_workers(works, w)]);
-  return shown.map((w) => {
+  const rows = shown.map((w) => {
     const sub = works.some((x) => x.id === w.parent);
     const waits = work_waits(works, w, now);
     const stoppable = work_stoppable(works, w);
@@ -157,8 +145,7 @@ export function WorkRows({ agent, ended }: { agent: string; ended: boolean }): R
         <Link to="/a/$agent/w/$id" params={{ agent, id: w.id }} className="go">
           <WorkFace w={w} size={sub ? 28 : 32} />
           <p>
-            <b className="font-semibold">{w.name}</b>
-            <small><WorkLine w={w} now={now} waits={waits} /></small>
+            <span className="named"><b className="font-semibold">{w.name}</b><small><WorkLine w={w} now={now} waits={waits} /></small></span>
             {w.task === "" ? null : <small className="task">{w.task}</small>}
             {w.last === "" ? null : <small className={w.tool ? "said call" : "said"}>{w.tool ? w.last : plain(w.last)}</small>}
             <WorkHow w={w} />
@@ -169,4 +156,5 @@ export function WorkRows({ agent, ended }: { agent: string; ended: boolean }): R
       </div>
     );
   });
+  return ended && rows.length > 0 ? <div className="ended"><h3>Finished</h3>{rows}</div> : rows;
 }

@@ -62,14 +62,14 @@ export function RunList({ agent }: { agent: string }): ReactNode {
         <div key={timer.id} className="item">
           {timer.run === undefined ? <AlarmIcon size={22} /> : <ClockClockwiseIcon size={22} />}
           <p>
-            {timer.run === undefined || timer.text !== "" ? <b className="line-clamp-2 font-semibold">{timer.text}</b> : <b className="line-clamp-2 font-mono text-[0.84em] font-semibold">{timer.run.command}</b>}
+            {timer.run === undefined || timer.text !== "" ? <span className="line-clamp-2 text-pretty">{timer.text}</span> : <span className="line-clamp-2 font-mono text-[0.84em]">{timer.run.command}</span>}
             <small>Next {View.clock(Date.parse(timer.at))}</small>
-            <small>{timer.cron === null ? "Once" : <Dots parts={[<>cron <span className="font-mono text-[0.8125rem]">{timer.cron}</span></>, timer.zone]} />}{timer_runs(timer)}</small>
+            <small className="one"><Dots parts={timer.cron === null ? ["Once" + timer_runs(timer)] : [<>cron <span className="font-mono text-[0.8125rem]">{timer.cron}</span></>, timer.zone + timer_runs(timer)]} /></small>
           </p>
           <button type="button" className="round gl" aria-label="Cancel the timer" title="Cancel" onClick={() => confirm("Cancel this timer?") && act({ $: "Unschedule", id: timer.id })}><XIcon size={16} weight="bold" /></button>
         </div>
       ))}
-      <div className="ended"><WorkRows agent={agent} ended /></div>
+      <WorkRows agent={agent} ended />
     </div>
   );
 }
@@ -195,7 +195,7 @@ export function Menu({ agent, face, close, leaving, gone }: { agent: string; fac
           </Link>
           <Link role="menuitem" to="/a/$agent/todo" params={{ agent }} replace>
             <ListChecksIcon size={20} />Todo
-            {left === 0 ? null : <small>{[waits === 0 ? "" : waits + " waiting", left === waits ? "" : left - waits + " open"].filter((x) => x !== "").join(" · ")}</small>}
+            {left === 0 ? null : <small><Dots parts={[waits === 0 ? "" : waits + " waiting", left === waits ? "" : left - waits + " open"]} /></small>}
           </Link>
           <Link role="menuitem" to="/a/$agent/memory" params={{ agent }} replace>
             <BrainIcon size={20} />Memory
@@ -227,14 +227,10 @@ export function Panel({ agent }: { agent: string }): ReactNode {
       <Who agent={agent} />
       <Places agent={agent} />
       <Context agent={agent} />
-      {held ? (
-        <>
-          <h2 className="label">Running</h2>
-          <RunList agent={agent} />
-          <h2 className="label">Todo</h2>
-          <Todos agent={agent} />
-        </>
-      ) : null}
+      <h2 className="label">Running</h2>
+      {held ? <RunList agent={agent} /> : <div className="h-12" />}
+      <h2 className="label">Todo</h2>
+      {held ? <Todos agent={agent} /> : null}
     </aside>
   );
 }

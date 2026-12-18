@@ -1,4 +1,4 @@
-import { AlarmIcon, ArchiveIcon, ArrowUpIcon, CaretRightIcon, ListChecksIcon, PlayIcon, XCircleIcon } from "@phosphor-icons/react";
+import { AlarmIcon, ArchiveIcon, ArrowClockwiseIcon, ArrowUpIcon, CaretRightIcon, ListChecksIcon, XCircleIcon } from "@phosphor-icons/react";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import * as Call from "../../Call.ts";
@@ -100,7 +100,7 @@ function Step({ name, input, result }: { name: string; input: string; result: { 
         <b>{call.name}</b>
         <span className="arg"><bdi>{Call.call_gist(call)}</bdi></span>
         {result?.error === true ? <XCircleIcon size={17} weight="fill" className="shrink-0 text-bad" aria-label="Failed" /> : null}
-        <CaretRightIcon size={13} weight="bold" className={"shrink-0 text-dim" + (open ? " rotate-90" : "")} />
+        <CaretRightIcon size={13} weight="bold" className="shrink-0 text-dim" />
       </summary>
       {open ? (
         <div className="prose mt-1.5">
@@ -373,16 +373,14 @@ export function WorkPage({ agent, id }: { agent: string; id: string }): ReactNod
       <header className="head">
         <Back to={"/a/" + agent + "/running"} label="Back to what runs" />
         {row === undefined ? null : <WorkFace w={row} size={40} />}
-        <h1>{name}</h1>
-      </header>
-      <div className="work-meta">
-        <div className="work-sub">
-          <p>{row === undefined ? d === null ? "" : d.archived ? "Archived" : STATES[d.status] : <WorkLine w={row} now={now} how />}</p>
-          {d === null || d.branch === "" ? null : <p><bdi className="branch">{d.branch}</bdi></p>}
-        </div>
+        <h1 title={name}>{name}</h1>
         {stoppable && row !== undefined ? <WorkStop works={works} w={row} /> : null}
-        {stopped ? <button type="button" className="round go" aria-label="Resume" title="Resume" onClick={() => void work_act(id, "resume")}><PlayIcon size={18} weight="fill" /></button> : null}
+        {stopped ? <button type="button" className="round go" aria-label="Resume" title="Resume" onClick={() => void work_act(id, "resume")}><ArrowClockwiseIcon size={18} weight="bold" /></button> : null}
         {row !== undefined && !live && !work_workers(works, row).some(work_live) ? <button type="button" className="round gl" aria-label="Archive" title="Archive" onClick={() => void archive()}><ArchiveIcon size={20} /></button> : null}
+      </header>
+      <div className="work-sub">
+        <p>{row === undefined ? d === null ? "" : d.archived ? "Archived" : STATES[d.status] : <WorkLine w={row} now={now} how />}</p>
+        {d === null || d.branch === "" ? null : <p><bdi className="branch">{d.branch}</bdi></p>}
       </div>
       {row === undefined ? null : <Kin agent={agent} row={row} works={works} timers={d?.timers ?? []} now={now} />}
       {d === null || d.archived ? null : <Plan id={id} todo={d.todo} />}

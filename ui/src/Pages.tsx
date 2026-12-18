@@ -1,6 +1,6 @@
-import { GearSixIcon, HourglassMediumIcon, PlusIcon, PushPinIcon, PushPinSlashIcon } from "@phosphor-icons/react";
+import { GearSixIcon, HandPalmIcon, PlusIcon, PushPinIcon, PushPinSlashIcon } from "@phosphor-icons/react";
 import { Link, useLocation } from "@tanstack/react-router";
-import { Fragment, useCallback, useEffect, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useState, type ReactNode } from "react";
 import type { Pin } from "../../Pins.ts";
 import type * as View from "../../View.ts";
 import { Face } from "./Avatar.tsx";
@@ -11,8 +11,7 @@ import { work_seed } from "./Works.tsx";
 import { Context, RunList, Todos } from "./Panel.tsx";
 
 export function Dots({ parts }: { parts: ReactNode[] }): ReactNode {
-  const shown = parts.filter((p) => p !== null && p !== "");
-  return shown.map((p, k) => <Fragment key={k}>{k === 0 ? null : " "}<span className="whitespace-nowrap">{p}{k === shown.length - 1 ? null : " ·"}</span></Fragment>);
+  return <span className="dots">{parts.filter((p) => p !== null && p !== "").map((p, k) => <span key={k}>{k === 0 ? null : <i> · </i>}{p}</span>)}</span>;
 }
 
 // what is shown stays drawn, leaving, after it closes, until it says it
@@ -73,9 +72,11 @@ function Mate({ m, size }: { m: View.Mate; size: number }): ReactNode {
       <div>
         <p className="named"><b>{m.name}</b><Minis items={minis_of(works)} label={works_said(works)} /></p>
         <small>{MOODS[mood] === "" ? null : <span className="sr-only">{MOODS[mood] + ". "}</span>}{said}</small>
+        <span className="trail">
+          {m.waits.length > 0 ? <span className="waits-n" aria-label={m.waits.length + " waiting on you"}><HandPalmIcon size={16} />{m.waits.length}</span> : null}
+          {m.unread > 0 ? <span key={m.unread} className={"badge" + pop} aria-label={m.unread + " unread"}>{m.unread > 99 ? "99+" : m.unread}</span> : null}
+        </span>
       </div>
-      {m.waits.length > 0 ? <span className="waits-n" aria-label={m.waits.length + " waiting on you"}><HourglassMediumIcon size={15} weight="bold" />{m.waits.length}</span> : null}
-      {m.unread > 0 ? <span key={m.unread} className={"badge" + pop} aria-label={m.unread + " unread"}>{m.unread}</span> : null}
     </Link>
   );
 }
@@ -87,7 +88,7 @@ function Waits({ side }: { side: boolean }): ReactNode {
   const any = useMontroop((s) => s.team.some((m) => m.archived === 0));
   return (
     <Link to="/waiting" className={"waitrow" + (n === 0 ? " none" : "")} aria-current={side && path === "/" && any ? "page" : undefined}>
-      <HourglassMediumIcon size={22} />
+      <HandPalmIcon size={22} />
       <span>Waiting on you</span>
       <b key={n} className={"badge" + pop}>{n}</b>
     </Link>
@@ -106,7 +107,7 @@ export function Agents({ side = false }: { side?: boolean }): ReactNode {
         <Link to="/settings" className="round gl" aria-label="Montroop's settings"><GearSixIcon size={22} /></Link>
       </header>
       <Waits side={side} />
-      <div className="scroll">
+      <div className="scroll mons">
         {team.map((m) => <Mate key={m.id} m={m} size={side ? 56 : 68} />)}
       </div>
     </section>
@@ -159,15 +160,21 @@ function pin_note(pin: Pin, names: Map<string, string>): ReactNode {
   return <small><Dots parts={[scope, pin.until === null ? "lasting" : "until " + pin.until, "used " + pin.used]} /></small>;
 }
 
-// the memory's three views; each takes the last one's place in the history,
-// so back leaves the memory at once
-export function Tabs({ agent }: { agent: string }): ReactNode {
+export function MemoryHead({ agent }: { agent: string }): ReactNode {
+  const name = useMontroop((s) => s.team.find((m) => m.id === agent)?.name ?? "");
   return (
-    <nav className="seg gl mb-2 max-w-sm" aria-label="Memory">
-      <Link to="/a/$agent/memory" params={{ agent }} replace>Pins</Link>
-      <Link to="/a/$agent/tree" params={{ agent }} hash="view" replace activeOptions={{ includeHash: true }}>View</Link>
-      <Link to="/a/$agent/tree" params={{ agent }} replace activeOptions={{ includeHash: true }}>Tree</Link>
-    </nav>
+    <>
+      <header className="head">
+        <Back to={"/a/" + agent} label="Back to the chat" />
+        <h1>Memory</h1>
+      </header>
+      {name === "" ? null : <p className="lede">{name}'s context and memory.</p>}
+      <nav className="seg gl mb-2" aria-label="Memory">
+        <Link to="/a/$agent/memory" params={{ agent }} replace>Pins</Link>
+        <Link to="/a/$agent/tree" params={{ agent }} hash="view" replace activeOptions={{ includeHash: true }}>View</Link>
+        <Link to="/a/$agent/tree" params={{ agent }} replace activeOptions={{ includeHash: true }}>Tree</Link>
+      </nav>
+    </>
   );
 }
 
@@ -176,7 +183,6 @@ export function Tabs({ agent }: { agent: string }): ReactNode {
 // for all, "" for the shared ones, else an agent's id)
 export function Memory({ agent }: { agent: string }): ReactNode {
   const team = useMontroop((s) => s.team);
-  const name = team.find((m) => m.id === agent)?.name ?? "";
   const [pins, setPins] = useState<Pin[] | null | undefined>(undefined);
   const [filter, setFilter] = useState<string | null>(null);
   const names = new Map(team.map((m) => [m.id, m.name]));
@@ -197,17 +203,13 @@ export function Memory({ agent }: { agent: string }): ReactNode {
   useEffect(() => load(null), []);
   return (
     <section className="page">
-      <header className="head">
-        <Back to={"/a/" + agent} label="Back to the chat" />
-        <h1>{name === "" ? "Memory" : name + "'s memory"}</h1>
-      </header>
-      <Tabs agent={agent} />
+      <MemoryHead agent={agent} />
       <div className="scroll">
         <Context agent={agent} label />
         {context ? <h2 className="label">Pins</h2> : null}
         <p className="lede pb-3">What your mons learned about you and keep outside the memory's compression, shared with every mon or held for a few.</p>
         {scopes.length < 3 ? null : (
-          <div className="seg gl scopes" role="group" aria-label="Show the pins of">
+          <div className="chips pb-2" role="group" aria-label="Show the pins of">
             {scopes.map(([key, text]) => <button key={key ?? "all"} type="button" aria-pressed={key === on} onClick={() => setFilter(key)}>{text}</button>)}
           </div>
         )}

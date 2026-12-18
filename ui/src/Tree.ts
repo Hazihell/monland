@@ -121,7 +121,7 @@ $(".view").replaceChildren(...meta.view.flatMap(({ h, t }) => {
 // sideways, Chrome on Android often ended a swipe up or down let go
 // moving a level over, its fling cut short (seen on an emulator, 43 and
 // 44)
-const names = ["ROOT", ...B.map((_, l) => "LVL" + l)], head = document.createElement("div"), pane = document.createElement("div"), rail = document.createElement("div"), room = document.createElement("div");
+const names = ["Root", ...B.map((_, l) => (l === 0 ? "Messages" : "Level " + l))], head = document.createElement("div"), pane = document.createElement("div"), rail = document.createElement("div"), room = document.createElement("div");
 head.className = "heads";
 pane.className = "cols";
 pane.tabIndex = -1;
@@ -290,7 +290,7 @@ const draw = (y = pane.scrollTop, old?: Old, y0 = 0) => {
   });
   shown.forEach((s, k) => keep.has(k) || (s === big && shut(true), s.remove(), shown.delete(k)));
   const upto = L < 0 ? N : B[L].length * 2 ** L;
-  upto < N ? (note.textContent = (N - upto === 1 ? "Message #" + upto + " isn't" : "Messages #" + upto + "-" + (N - 1) + " aren't") + " in a LVL" + L + " summary yet: each holds " + 2 ** L + ".") : note.remove();
+  upto < N ? (note.textContent = (N - upto === 1 ? "Message #" + upto + " isn't" : "Messages #" + upto + "-" + (N - 1) + " aren't") + " in a level " + L + " summary yet: each holds " + 2 ** L + ".") : note.remove();
   if (upto < N) {
     note.style.top = Y + p.total + "px";
     if (note.parentNode !== cols[L + 1]) {
