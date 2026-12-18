@@ -35,7 +35,6 @@ create table if not exists tickets  (hash text primary key, data text not null, 
 create table if not exists web_pushes (endpoint text primary key, p256dh text not null, auth text not null, session text not null);
 create trigger if not exists web_pushes_go after delete on sessions begin delete from web_pushes where session = old.hash; end;
 create table if not exists acts     (id text primary key, ans text not null, at integer not null);
-create table if not exists sign_in_reminders (provider text not null, account text not null, ends integer not null, stage text not null, primary key (provider, account, ends, stage)) without rowid;
 create index if not exists acts_big on acts (at) where ans <> '{}';
 `;
 

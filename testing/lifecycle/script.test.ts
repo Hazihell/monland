@@ -5,7 +5,7 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { WIRE } from "../../View.ts";
-import { chat, decrypt, down, fake, gate, procs, ROOT, said, tag, Troop, until } from "../rig.ts";
+import { chat, down, fake, gate, procs, ROOT, said, tag, Troop, until } from "../rig.ts";
 
 afterAll(down);
 
@@ -164,6 +164,20 @@ test.concurrent("a script's notification reaches the owner's browsers through th
   expect(JSON.parse(decrypt(Buffer.from(push.body, "base64"), ua, auth))).toEqual({ text: "alert-" + t, title: "Montroop", url: "https://example.com/page", tag: "notify-" + k.agent });
   expect(await fake.pushes("/sub-" + t)).toHaveLength(1);
 });
+
+// a push's body decrypted with its browser's keys (RFC 8291 3.4, RFC 8188 2)
+function decrypt(body: Buffer, ua: crypto.ECDH, auth: Buffer): string {
+  const hmac = (key: Buffer, data: Buffer) => crypto.createHmac("sha256", key).update(data).digest();
+  const salt = body.subarray(0, 16);
+  const as = body.subarray(21, 21 + body[20]);
+  const record = body.subarray(21 + body[20]);
+  const ikm = hmac(hmac(auth, ua.computeSecret(as)), Buffer.concat([Buffer.from("WebPush: info\0"), ua.getPublicKey(), as, Buffer.from([1])]));
+  const prk = hmac(salt, ikm);
+  const decipher = crypto.createDecipheriv("aes-128-gcm", hmac(prk, Buffer.from("Content-Encoding: aes128gcm\0\x01")).subarray(0, 16), hmac(prk, Buffer.from("Content-Encoding: nonce\0\x01")).subarray(0, 12));
+  decipher.setAuthTag(record.subarray(-16));
+  const plain = Buffer.concat([decipher.update(record.subarray(0, -16)), decipher.final()]);
+  return plain.subarray(0, plain.lastIndexOf(2)).toString("utf8");
+}
 
 // a timer of the agent's due now: the server killed, the timer's time set
 // past in its saved chat, and the server started again, which runs what

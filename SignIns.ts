@@ -2,14 +2,12 @@
 // =======
 // A plan's browser sign-in, renewed from the app: the accounts of each
 // provider whose plan offers it (Providers), one login under way at a
-// time for each, and the reminders the server pushes before one ends.
+// time for each.
 
-import type { Database } from "bun:sqlite";
 import * as crypto from "node:crypto";
 import { err_why } from "./Err.ts";
 import { get, text_of } from "./Json.ts";
 import { Providers } from "./Providers.ts";
-import { Push } from "./Push.ts";
 
 export type State = { $: "in"; ends: number | null } | { $: "ended"; ended: number | null } | { $: "out" };
 
@@ -23,21 +21,11 @@ export type Plan = { name: string; accounts: () => string[]; state: (account: st
 
 export type Line = Whose & { label: string; state: State };
 
-type Stage = "7d" | "1d" | "ended";
-
 type Pending = { id: string; whose: Whose; login: Login; timer: Timer };
-
-const DAY = 864e5;
 
 const UNUSED = 10 * 60e3;
 
 const PENDING = new Map<string, Pending>();
-
-const TOLD: Record<Stage, string> = {
-  "7d"  : "its sign-in ends in a week, on {day}",
-  "1d"  : "its sign-in ends within a day, on {day}",
-  ended : "its sign-in has ended, so its mons get no reply",
-};
 
 export namespace SignIns {
 
@@ -89,29 +77,6 @@ export namespace SignIns {
 
   export function end_all(): void {
     [...PENDING.keys()].forEach(drop);
-  }
-
-  export function due(ends: number | null, now: number, sent: readonly string[]): Stage | null {
-    if (ends === null) {
-      return null;
-    }
-    const left = ends - now;
-    const stage: Stage | null = left <= 0 ? "ended" : left <= DAY ? "1d" : left <= 7 * DAY ? "7d" : null;
-    return stage === null || sent.includes(stage) ? null : stage;
-  }
-
-  export function remind(db: Database, now: number): void {
-    for (const line of lines()) {
-      const s = line.state;
-      const ends = s.$ === "in" ? s.ends : s.$ === "ended" ? s.ended ?? 0 : null;
-      const key = [line.provider, line.account, ends ?? 0] as const;
-      const sent = (db.query("select stage from sign_in_reminders where provider = ? and account = ? and ends = ?").all(...key) as Array<{ stage: string }>).map((r) => r.stage);
-      const stage = due(ends, now, sent);
-      if (stage !== null && db.query("insert or ignore into sign_in_reminders values (?, ?, ?, ?)").run(...key, stage).changes === 1) {
-        const text = line.label + ": " + TOLD[stage].replace("{day}", new Date(ends ?? 0).toISOString().slice(0, 10)) + ". Tap to sign in again.";
-        Push.notify(db, text, { title: "Montroop", url: "/settings?signin=" + encodeURIComponent(key_of(line)), tag: "signin-" + line.provider + "-" + line.account });
-      }
-    }
   }
 
   export async function http(req: Request, p: string, signed: (whose: Whose) => void): Promise<Response> {

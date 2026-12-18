@@ -348,7 +348,7 @@ const todo     = createRoute({ getParentRoute: () => root, path: "/a/$agent/todo
 const work     = createRoute({ getParentRoute: () => root, path: "/a/$agent/w/$id", component: () => <WorkPage key={work.useParams().id} agent={work.useParams().agent} id={work.useParams().id} /> });
 const memory   = createRoute({ getParentRoute: () => root, path: "/a/$agent/memory", component: () => <Memory agent={memory.useParams().agent} /> });
 const tree     = createRoute({ getParentRoute: () => root, path: "/a/$agent/tree", component: () => <Tree agent={tree.useParams().agent} /> });
-const settings = createRoute({ getParentRoute: () => root, path: "/settings", validateSearch: (s: Record<string, unknown>): { signin?: string } => (typeof s.signin === "string" ? { signin: s.signin } : {}), component: Settings });
+const settings = createRoute({ getParentRoute: () => root, path: "/settings", component: Settings });
 const waiting  = createRoute({ getParentRoute: () => root, path: "/waiting", component: Waiting });
 
 export const router = createRouter({ routeTree: root.addChildren([home, chat, fresh, edit, look, running, todo, work, memory, tree, settings, waiting]), defaultViewTransition: TURNS && { types: turn } });

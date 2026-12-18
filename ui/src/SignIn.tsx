@@ -1,6 +1,5 @@
 import { ArrowSquareOutIcon, CheckCircleIcon } from "@phosphor-icons/react";
-import { useSearch } from "@tanstack/react-router";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { create } from "zustand";
 import { text_of } from "../../Json.ts";
 import type { Line, State, Whose } from "../../SignIns.ts";
@@ -86,26 +85,17 @@ function soon(s: State): boolean {
   return s.$ === "in" && s.ends !== null && s.ends - Date.now() <= WEEK;
 }
 
-function Account({ line, asked }: { line: Line; asked: boolean }): ReactNode {
+function Account({ line }: { line: Line }): ReactNode {
   const key = key_of(line);
   const due = line.state.$ !== "in" || soon(line.state);
-  const [shown] = useState(due || asked);
-  const at = useRef<HTMLDivElement>(null);
+  const [shown] = useState(due);
   useEffect(() => {
-    const step = useSteps.getState()[key] ?? CLOSED;
-    const stale = step.$ === "done" && line.state.$ !== "in";
-    if (stale) {
+    if (line.state.$ !== "in" && useSteps.getState()[key]?.$ === "done") {
       step_set(key, CLOSED);
     }
-    if (asked) {
-      at.current?.scrollIntoView({ block: "center" });
-      if (step.$ === "closed" || stale) {
-        void start(line, key);
-      }
-    }
-  }, [asked, line, key]);
+  }, [line, key]);
   return (
-    <div ref={at} className="set">
+    <div className="set">
       <span>{line.label}<small className={due ? "text-bad" : undefined}>{said(line.state)}</small></span>
       {shown || due ? <SignIn whose={line} place={key} /> : null}
     </div>
@@ -114,7 +104,6 @@ function Account({ line, asked }: { line: Line; asked: boolean }): ReactNode {
 
 export function SignIns(): ReactNode {
   const [lines, setLines] = useState<Line[] | null>(null);
-  const asked = useSearch({ strict: false, select: (s: { signin?: string }) => s.signin });
   const done = useSteps((s) => Object.values(s).filter((step) => step.$ === "done").length);
   useEffect(() => {
     void fetch("/api/signins").then((res) => (res.ok ? (res.json() as Promise<Line[]>) : null), () => null).then(setLines);
@@ -125,7 +114,7 @@ export function SignIns(): ReactNode {
   return (
     <>
       <h2 className="label">Sign-ins</h2>
-      {lines.map((line) => <Account key={key_of(line)} line={line} asked={asked === key_of(line)} />)}
+      {lines.map((line) => <Account key={key_of(line)} line={line} />)}
     </>
   );
 }

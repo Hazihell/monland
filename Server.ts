@@ -113,7 +113,6 @@ const SETTLE     = 200;
 const SEQ        = { n: 0 };
 
 const PIN_SWEEP     = 3600e3;
-const REMIND        = 3600e3;
 const AGENTS     = config.DIR + "/agents";
 const TALK_FULL  = "Conversation mode switched itself off: it was full.";
 const TALK_SMALL = "Conversation mode switched itself off: too long for {model}.";
@@ -1866,7 +1865,6 @@ export namespace Main {
         void Run.take(chat.main, { kind: "note", text: Prompts.prompt("signed-in"), images: [] });
       }
     }
-    SignIns.remind(Owner.open(), Date.now());
   }
 
   // /media/<agent>/<name> and /image/<agent>/<name>: a file in that agent's
@@ -2412,8 +2410,6 @@ export namespace Main {
     Main.watch();
     Main.pin_sweep();
     setInterval(() => Main.pin_sweep(), PIN_SWEEP).unref();
-    SignIns.remind(Owner.open(), Date.now());
-    setInterval(() => SignIns.remind(Owner.open(), Date.now()), REMIND).unref();
     process.on("unhandledRejection", Main.unowned);
     Main.server = Bun.serve<Sock["data"]>({
       port               : port,

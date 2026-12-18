@@ -3,7 +3,6 @@
 // (testing/fake, started by test.sh) steered as `fake` does, test repos,
 // and the processes running.
 
-import * as crypto from "node:crypto";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
@@ -419,20 +418,6 @@ export async function flags_asked(home: string): Promise<boolean> {
 export function account_signed(dir: string): string {
   claude_signed(dir, path.join(dir, ".claude.json"), crypto.randomUUID().slice(0, 8));
   return dir;
-}
-
-// a push's body decrypted with its browser's keys (RFC 8291 3.4, RFC 8188 2)
-export function decrypt(body: Buffer, ua: crypto.ECDH, auth: Buffer): string {
-  const hmac = (key: Buffer, data: Buffer) => crypto.createHmac("sha256", key).update(data).digest();
-  const salt = body.subarray(0, 16);
-  const as = body.subarray(21, 21 + body[20]);
-  const record = body.subarray(21 + body[20]);
-  const ikm = hmac(hmac(auth, ua.computeSecret(as)), Buffer.concat([Buffer.from("WebPush: info\0"), ua.getPublicKey(), as, Buffer.from([1])]));
-  const prk = hmac(salt, ikm);
-  const decipher = crypto.createDecipheriv("aes-128-gcm", hmac(prk, Buffer.from("Content-Encoding: aes128gcm\0\x01")).subarray(0, 16), hmac(prk, Buffer.from("Content-Encoding: nonce\0\x01")).subarray(0, 12));
-  decipher.setAuthTag(record.subarray(-16));
-  const plain = Buffer.concat([decipher.update(record.subarray(0, -16)), decipher.final()]);
-  return plain.subarray(0, plain.lastIndexOf(2)).toString("utf8");
 }
 
 // a ChatGPT sign-in, as `troop serve chatgpt login` keeps it, its account
