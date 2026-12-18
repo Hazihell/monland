@@ -1,4 +1,5 @@
 import * as fs from "node:fs";
+import { ClaudeSub } from "./ClaudeSub.ts";
 import * as config from "./Config.ts";
 import { LABELS } from "./Pick.ts";
 import { write_whole } from "./Write.ts";
@@ -18,7 +19,7 @@ export type Row = {
 
 export type Key = { name: string; env: string; from: config.From; tail: string };
 
-export type Page = { version: string; release: string; settings: Row[]; keys: Key[]; profiles: Record<string, string[]> | null; error: string | null; none: string | null };
+export type Page = { version: string; release: string; settings: Row[]; keys: Key[]; profiles: Record<string, string[]> | null; error: string | null; none: string | null; ending: string[] };
 
 type Out = { status: number; body: object; saved: string[]; wrote: boolean };
 
@@ -65,7 +66,7 @@ export namespace Settings {
       return { name, env, from, tail: tail(key) };
     });
     const profiles = process.env.TROOP_PROFILES !== undefined ? null : profiles_in(file.profiles) ?? {};
-    return { version: snap.version, release: VERSION, settings, keys: shown, profiles, error, none: config.config_none() };
+    return { version: snap.version, release: VERSION, settings, keys: shown, profiles, error, none: config.config_none(), ending: config.claude_accounts().flatMap((a) => ClaudeSub.ending(a) ?? []) };
   }
 
   function tail(key: string): string {

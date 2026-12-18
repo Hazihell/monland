@@ -1,5 +1,7 @@
-import "../home.ts";
+import { DIR } from "../home.ts";
 import { expect, test } from "bun:test";
+import * as fs from "node:fs";
+import * as path from "node:path";
 import * as config from "../../Config.ts";
 import { Settings } from "../../Settings.ts";
 
@@ -30,4 +32,16 @@ test("a submon is archived after 3 idle days and a scratch worktree removed afte
   config.config_reload();
   expect(config.ARCHIVE_DAYS).toBe(1);
   delete process.env.TROOP_ARCHIVE_DAYS;
+});
+
+test("the settings page tells of a Claude account whose browser sign-in ends within a week, with how to sign it in for a year, and of none further off", () => {
+  for (const [account, days] of [["soon", 3], ["later", 8]] as const) {
+    const dir = path.join(DIR, "claude-" + account);
+    fs.mkdirSync(dir);
+    fs.writeFileSync(path.join(dir, ".credentials.json"), JSON.stringify({ claudeAiOauth: { accessToken: "sk-ant-oat01-test-" + account, refreshToken: "sk-ant-ort01-test-" + account, expiresAt: 4102444800000, refreshTokenExpiresAt: Date.now() + days * 864e5 - 60e3 } }));
+  }
+
+  const ending = Settings.page().ending;
+  expect(ending).toHaveLength(1);
+  expect(ending[0]).toMatch(/^Claude's browser sign-in \(account soon\) ends in 3 days, on \d{4}-\d\d-\d\d: `troop serve claude login --token --account soon` on the server signs it in for a year$/);
 });
