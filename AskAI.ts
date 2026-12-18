@@ -9,6 +9,7 @@ import * as Prompts from "./Prompts.ts";
 import * as config from "./Config.ts";
 import { err_why } from "./Err.ts";
 import { get, text_of } from "./Json.ts";
+import type { Whose } from "./SignIns.ts";
 
 export type Kind = "user" | "work" | "mind" | "reply" | "tool" | "echo" | "note";
 
@@ -69,7 +70,8 @@ export type Event =
   | { $: "Again"; again: Again | null }
   | { $: "Run"; run: Pick; from: Pick | null; why: string; key?: string };
 
-// extra: a limit stopped it for extra usage, not a refusal
+// extra: a limit stopped it for extra usage, not a refusal; sign_in: the
+// account whose sign-in is off or ended
 export type End = {
   ok     : boolean;
   text   : string;
@@ -83,7 +85,8 @@ export type End = {
   limits?: number;
   vendor?: Vendor;
   gone?  : boolean;
-  extra? : boolean;
+  extra?  : boolean;
+  sign_in?: Whose;
 };
 
 // the per-process state a call reads and changes, as a held call's holder

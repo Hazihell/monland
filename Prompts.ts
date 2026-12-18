@@ -27,6 +27,7 @@ import ROOM from "./prompts/room.md" with { type: "text" };
 import RULES from "./prompts/rules.md" with { type: "text" };
 import RESTARTED from "./prompts/restarted.md" with { type: "text" };
 import SENDERS from "./prompts/senders.md" with { type: "text" };
+import SIGNED_IN from "./prompts/signed-in.md" with { type: "text" };
 import SKILLS from "./prompts/skills.md" with { type: "text" };
 import SLASH from "./prompts/slash.md" with { type: "text" };
 import STEER from "./prompts/steer.md" with { type: "text" };
@@ -52,7 +53,7 @@ import YOU from "./prompts/you.md" with { type: "text" };
 // came back a summary), the parts the system prompt is laid out with, an
 // agent's default prompt, the goal check's, a new install's first reply,
 // and the fixed text of each turn's and each compaction's request
-const BUILT = { agent: AGENT, compact: COMPACT, "compact-agent": COMPACT_AGENT, continue: CONTINUE, device: DEVICE, "device-shell": DEVICE_SHELL, devices: DEVICES, "devices-none": DEVICES_NONE, "devices-shared": DEVICES_SHARED, "go-on": GO_ON, goal: GOAL, "goal-ask": GOAL_ASK, "goal-no": GOAL_NO, hello: HELLO, instructions: INSTRUCTIONS, jobs: JOBS, leaf: LEAF, merge: MERGE, message: MESSAGE, "message-working": MESSAGE_WORKING, "not-summarized": NOT_SUMMARIZED, over: OVER, prompt: PROMPT, restarted: RESTARTED, room: ROOM, rules: RULES, senders: SENDERS, skills: SKILLS, slash: SLASH, steer: STEER, subagent: SUBAGENT, "subagent-browser": SUBAGENT_BROWSER, "subagent-skills": SUBAGENT_SKILLS, "subagent-view": SUBAGENT_VIEW, "subagents-setup": SUBAGENTS_SETUP, talking: TALKING, team: TEAM, turn: TURN, leader: LEADER, view: VIEW, you: YOU };
+const BUILT = { agent: AGENT, compact: COMPACT, "compact-agent": COMPACT_AGENT, continue: CONTINUE, device: DEVICE, "device-shell": DEVICE_SHELL, devices: DEVICES, "devices-none": DEVICES_NONE, "devices-shared": DEVICES_SHARED, "go-on": GO_ON, goal: GOAL, "goal-ask": GOAL_ASK, "goal-no": GOAL_NO, hello: HELLO, instructions: INSTRUCTIONS, jobs: JOBS, leaf: LEAF, merge: MERGE, message: MESSAGE, "message-working": MESSAGE_WORKING, "not-summarized": NOT_SUMMARIZED, over: OVER, prompt: PROMPT, restarted: RESTARTED, room: ROOM, rules: RULES, senders: SENDERS, "signed-in": SIGNED_IN, skills: SKILLS, slash: SLASH, steer: STEER, subagent: SUBAGENT, "subagent-browser": SUBAGENT_BROWSER, "subagent-skills": SUBAGENT_SKILLS, "subagent-view": SUBAGENT_VIEW, "subagents-setup": SUBAGENTS_SETUP, talking: TALKING, team: TEAM, turn: TURN, leader: LEADER, view: VIEW, you: YOU };
 
 type Which = keyof typeof BUILT;
 

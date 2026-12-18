@@ -6,6 +6,7 @@ import type { Vendor } from "./AskAI.ts";
 import { err_code, err_why } from "./Err.ts";
 import { get, list as items, rec, text_of } from "./Json.ts";
 import { LABELS, VENDORS, Pick, type Fall, type Offer } from "./Pick.ts";
+import type { State } from "./SignIns.ts";
 import { install_cmd } from "./Update.ts";
 import { write_whole } from "./Write.ts";
 
@@ -248,8 +249,20 @@ function config_field(file: string, ...keys: string[]): unknown {
 }
 
 function claude_signed(dir: string): boolean {
+  return claude_sign_in(dir).$ !== "out";
+}
+
+// a browser sign-in's end is unknown on macOS, where Claude Code keeps it
+// in the keychain
+export function claude_sign_in(dir: string): State {
   const global = dir === CLAUDE_HOME ? HOME + "/.claude.json" : dir + "/.claude.json";
-  return config_field(dir + "/.credentials.json", "claudeAiOauth") != null || config_field(global, "oauthAccount") != null;
+  const oauth = config_field(dir + "/.credentials.json", "claudeAiOauth");
+  if (oauth == null && config_field(global, "oauthAccount") == null) {
+    return { $: "out" };
+  }
+  const end = get(oauth, "refreshTokenExpiresAt");
+  const at = typeof end === "number" ? end : null;
+  return get(oauth, "loginEnded") != null || (at !== null && at <= Date.now()) ? { $: "ended", ended: at } : { $: "in", ends: at };
 }
 
 // a Claude account's folder ("" or PERSONAL: CLAUDE_HOME)

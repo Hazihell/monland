@@ -35,3 +35,34 @@ test("the owner's settings' word to Claude Code to send nothing beyond its model
   const env = ClaudeSub.env(path.join(DIR, "claude-quiet"));
   expect([env.CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC, env.DISABLE_TELEMETRY, env.DO_NOT_TRACK, env.ANTHROPIC_MODEL]).toEqual(["1", "7", "true", undefined]);
 });
+
+function status(account: string): { code: number | null; out: string; err: string } {
+  const p = Bun.spawnSync(["bun", path.resolve(import.meta.dir, "../../Cli.ts"), "serve", "claude", "status", "--account", account], { env: process.env, stdout: "pipe", stderr: "pipe" });
+  return { code: p.exitCode, out: p.stdout.toString(), err: p.stderr.toString() };
+}
+
+// a browser sign-in of Claude Code's in an account's folder, as `claude
+// auth login` keeps it, its fixed end at ends; ended: as Claude Code
+// leaves it once that's past
+function browser_signed(account: string, ends: number, ended = false): void {
+  const dir = path.join(DIR, "claude-" + account);
+  fs.mkdirSync(dir);
+  const tokens = ended ? { accessToken: "", refreshToken: "", loginEnded: "time_limit" } : { accessToken: "sk-ant-oat01-test-" + account, refreshToken: "sk-ant-ort01-test-" + account, expiresAt: 4102444800000 };
+  fs.writeFileSync(path.join(dir, ".credentials.json"), JSON.stringify({ claudeAiOauth: { ...tokens, refreshTokenExpiresAt: ends, scopes: ["user:inference", "user:profile", "user:sessions:claude_code", "user:mcp_servers"], subscriptionType: "max" } }));
+  fs.writeFileSync(path.join(dir, ".claude.json"), JSON.stringify({ oauthAccount: { accountUuid: "f0e1d2c3-0000-4000-8000-000000000001", emailAddress: "tester@example.com", organizationUuid: "f0e1d2c3-0000-4000-8000-000000000001" } }));
+}
+
+test("a browser sign-in's status tells when it ends", () => {
+  browser_signed("later", Date.UTC(2099, 0, 31, 12));
+
+  expect(status("later")).toEqual({ code: 0, out: "Signed in to Claude (account later) as tester@example.com (max plan); sign-in in " + path.join(DIR, "claude-later") + ". It ends 2099-01-31.\n", err: "" });
+});
+
+test("an ended browser sign-in's status says when it ended and how to sign in again, also before Claude Code marks it ended", () => {
+  browser_signed("old", Date.UTC(2026, 10, 30, 12), true);
+  browser_signed("lapsed", Date.UTC(2026, 10, 30, 12));
+
+  for (const account of ["old", "lapsed"]) {
+    expect(status(account)).toEqual({ code: 1, out: "Not signed in to Claude (account " + account + "): its sign-in ended 2026-11-30. Sign in again in Montroop's Settings, or with `troop serve claude login --account " + account + "` here.\n", err: "" });
+  }
+});

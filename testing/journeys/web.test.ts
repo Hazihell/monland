@@ -1,7 +1,8 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
+import * as fs from "node:fs";
 import * as path from "node:path";
 import { chromium, type Browser, type Locator, type Page } from "playwright-core";
-import { chat, fake, gate, said, tag, Troop, repo, until, waiting } from "../rig.ts";
+import { chat, fake, gate, said, SUB, tag, Troop, repo, until, waiting } from "../rig.ts";
 
 let browser: Browser;
 
@@ -875,5 +876,37 @@ test.concurrent("the owner pastes a long link with no spaces and sees it wrap in
   const sent = page.locator(".talk").getByRole("link", { name: link });
   await sent.waitFor();
   expect(await sent.evaluate(right)).toBeLessThanOrEqual(412);
+  await k.kill();
+});
+
+test.concurrent("a mon's turn that failed on its sign-in has Sign in in its note, which gives the provider's page and a field for its code", async () => {
+  const k = await Troop.up(SUB);
+  const t = tag();
+  await fake.next(t + ": hi", { what: "error", kind: "auth-expired", reset: 0 });
+  await k.tell(t + ": hi");
+  const page = await phone(k, true);
+  await page.goto(k.url + "/a/" + k.agent);
+
+  const note = page.locator(".msg.note").filter({ hasText: "No reply: the sign-in to Claude · personal is off or has ended." });
+  await note.getByRole("button", { name: "Sign in" }).tap();
+  expect(await note.getByRole("link", { name: "Open the sign-in page" }).getAttribute("href")).toStartWith("https://claude.ai/oauth/authorize?z-");
+  await note.getByRole("textbox", { name: "The code" }).waitFor();
+  await k.kill();
+});
+
+test.concurrent("Settings lists a Claude account whose sign-in ended, with Sign in on its line, and one far from its end without", async () => {
+  const k = await Troop.up();
+  const old = path.join(k.dir, "claude-old");
+  fs.mkdirSync(old);
+  fs.writeFileSync(path.join(old, ".credentials.json"), JSON.stringify({ claudeAiOauth: { accessToken: "", refreshToken: "", refreshTokenExpiresAt: Date.UTC(2026, 10, 30, 12), loginEnded: "time_limit" } }));
+  const page = await phone(k, true);
+  await page.goto(k.url + "/settings");
+
+  const ended = page.locator(".set").filter({ hasText: "Claude · old" });
+  await ended.getByText(/^Its sign-in ended /).waitFor();
+  await ended.getByRole("button", { name: "Sign in" }).waitFor();
+  const personal = page.locator(".set").filter({ hasText: "Claude · personal" });
+  await personal.getByText("Signed in.").waitFor();
+  expect(await personal.getByRole("button", { name: "Sign in" }).count()).toBe(0);
   await k.kill();
 });

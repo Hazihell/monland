@@ -20,6 +20,7 @@ import { ACTIVE_MS, Push } from "./Push.ts";
 import { Reap } from "./Reap.ts";
 import { Settings } from "./Settings.ts";
 import { Setup } from "./Setup.ts";
+import { SignIns, type Whose } from "./SignIns.ts";
 import { Team, type Agent } from "./Team.ts";
 import * as Prompts from "./Prompts.ts";
 import { install_cmd } from "./Update.ts";
@@ -112,6 +113,7 @@ const SETTLE     = 200;
 const SEQ        = { n: 0 };
 
 const PIN_SWEEP     = 3600e3;
+const REMIND        = 3600e3;
 const AGENTS     = config.DIR + "/agents";
 const TALK_FULL  = "Conversation mode switched itself off: it was full.";
 const TALK_SMALL = "Conversation mode switched itself off: too long for {model}.";
@@ -576,7 +578,7 @@ export namespace Chat {
     }
     if (!end.ok && !halt.signal.aborted) {
       if (end.limits === undefined) {
-        Chat.failed(chat, end.text);
+        Chat.failed(chat, end.text, end.sign_in);
       } else {
         Chat.park(chat, end);
       }
@@ -674,8 +676,14 @@ export namespace Chat {
     return why === null ? { text: "Sent to " + them.name + ". It doesn't answer by itself: a reply comes only if it messages you.", fail: false } : { text: why, fail: true };
   }
 
-  export function failed(chat: Chat, why: string): void {
-    Chat.note(chat, "No reply: " + why.replace(/\.$/, "") + ". Send a message to try again.");
+  // a turn that failed on a sign-in runs again once it's signed in
+  // (Main.signed_in)
+  export function failed(chat: Chat, why: string, sign_in?: Whose): void {
+    if (sign_in === undefined) {
+      Chat.note(chat, "No reply: " + why.replace(/\.$/, "") + ". Send a message to try again.");
+    } else {
+      Chat.note(chat, "No reply: the sign-in to " + SignIns.label(sign_in) + " is off or has ended. Once it's signed in again, this turn runs again.", sign_in);
+    }
   }
 
   export function limits(chat: Chat): number {
@@ -734,12 +742,12 @@ export namespace Chat {
     return true;
   }
 
-  export function note(chat: Chat, text: string): void {
-    Chat.hold(chat, () => Chat.noted(chat, text));
+  export function note(chat: Chat, text: string, sign_in?: Whose): void {
+    Chat.hold(chat, () => Chat.noted(chat, text, undefined, sign_in));
   }
 
-  export function noted(chat: Chat, text: string, held?: string): void {
-    Chat.behind(chat, () => Chat.put(chat, { kind: "note", text, held }, false), { kind: "note", text });
+  export function noted(chat: Chat, text: string, held?: string, sign_in?: Whose): void {
+    Chat.behind(chat, () => Chat.put(chat, { kind: "note", text, held, sign_in }, false), { kind: "note", text });
   }
 
   // a message that comes while calls written before it have no result
@@ -809,10 +817,10 @@ export namespace Chat {
       Team.unread(chat.id, null);
       chat.told = true;
     }
-    const { i, kind, date, of, tool, from, result } = roots[0];
+    const { i, kind, date, of, tool, from, result, sign_in } = roots[0];
     const pages = roots.length > 1 ? { pages: roots.length } : {};
     const said = Memory.call_of({ text: roots.map((r) => r.text).join(""), result });
-    Chat.all(chat, { $: "entry", id: i, kind, ...said, date, images: roots.flatMap((r) => r.images ?? []), of, tool, from, ...pages, ...queued });
+    Chat.all(chat, { $: "entry", id: i, kind, ...said, date, images: roots.flatMap((r) => r.images ?? []), of, tool, from, sign_in, ...pages, ...queued });
     if (first && Chat.real(roots[0])) {
       chat.gist = roots[0].i;
     }
@@ -1798,7 +1806,7 @@ export namespace Chat {
         const m = pages[0];
         const said = Memory.call_of({ text: pages.map((p) => p.text).join(""), result: m.result });
         const images = pages.flatMap((p) => p.images ?? []);
-        Chat.send(sock, { $: "know", whole: { [a]: { kind: m.kind, ...said, date: m.date, images, of: m.of, tool: m.tool, from: m.from, ...(b - a > 1 ? { pages: b - a } : {}) } } });
+        Chat.send(sock, { $: "know", whole: { [a]: { kind: m.kind, ...said, date: m.date, images, of: m.of, tool: m.tool, from: m.from, sign_in: m.sign_in, ...(b - a > 1 ? { pages: b - a } : {}) } } });
       }
       Chat.know(chat, sock, id, n);
     }
@@ -1850,6 +1858,19 @@ export namespace Main {
   // where what has no agent of its own goes: the oldest active agent's chat
   export function first(): Chat {
     return Main.chats.get(Team.first().id) as Chat;
+  }
+
+  // the chats whose last turn failed on that sign-in run it again, and its
+  // reminders start over on its new end
+  function signed_in(whose: Whose): void {
+    for (const chat of Main.chats.values()) {
+      const mem = chat.mem;
+      const last = mem.count === 0 ? null : Memory.at(mem, mem.count - 1).sign_in;
+      if (last?.provider === whose.provider && last.account === whose.account) {
+        void Run.take(chat.main, { kind: "note", text: Prompts.prompt("signed-in"), images: [] });
+      }
+    }
+    SignIns.remind(Owner.open(), Date.now());
   }
 
   // /media/<agent>/<name> and /image/<agent>/<name>: a file in that agent's
@@ -2267,6 +2288,9 @@ export namespace Main {
     if (one !== null) {
       return await Main.agent(req, one[1], one[2] ?? "");
     }
+    if (p === "/api/signins" || p === "/api/signins/code") {
+      return await SignIns.http(req, p, signed_in);
+    }
     switch (p) {
       case "/api/settings": {
         return await Main.settings(req);
@@ -2392,6 +2416,8 @@ export namespace Main {
     Main.watch();
     Main.pin_sweep();
     setInterval(() => Main.pin_sweep(), PIN_SWEEP).unref();
+    SignIns.remind(Owner.open(), Date.now());
+    setInterval(() => SignIns.remind(Owner.open(), Date.now()), REMIND).unref();
     process.on("unhandledRejection", Main.unowned);
     Main.server = Bun.serve<Sock["data"]>({
       port               : port,
@@ -2455,6 +2481,7 @@ export namespace Main {
     }
     process.on("exit", () => {
       fs.rmSync(PID, { force: true });
+      SignIns.end_all();
       Main.chats.forEach((chat) => {
         // a held call goes on in its holder, which the next server takes over
         if (Held.is(chat.main.call)) {
