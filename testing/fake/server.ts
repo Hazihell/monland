@@ -39,8 +39,7 @@ const CACHED = new Set<string>();
 // a usage limit's reset, by vendor and credential (a sign-in, an API key),
 // as each account has its own limits
 const LIMITED = new Map<string, number>();
-// the refreshes to refuse, a vendor's next ones, one per auth-expired
-const REFUSE = new Map<string, number>();
+const REFUSALS_LEFT = new Map<string, number>();
 const CODES = new Map<string, string>();
 export const EMAIL = "tester@example.com";
 export const ACCOUNT = "5e1f0c2a-7d3b-4f6e-9a8c-1b2d3e4f5a6b";
@@ -214,11 +213,11 @@ function limit_key(vendor: Vendor, req: Request): string {
 }
 
 function refused(vendor: string): boolean {
-  const n = REFUSE.get(vendor) ?? 0;
+  const n = REFUSALS_LEFT.get(vendor) ?? 0;
   if (n === 0) {
     return false;
   }
-  REFUSE.set(vendor, n - 1);
+  REFUSALS_LEFT.set(vendor, n - 1);
   return true;
 }
 
@@ -503,7 +502,7 @@ async function model(req: Request, vendor: Vendor, url: URL): Promise<Response> 
       LIMITED.set(limited, order.reset);
     }
     if (order.kind === "auth-expired") {
-      REFUSE.set(vendor, (REFUSE.get(vendor) ?? 0) + 1);
+      REFUSALS_LEFT.set(vendor, (REFUSALS_LEFT.get(vendor) ?? 0) + 1);
     }
     return failure(vendor, name, order.kind, order.reset);
   }
@@ -555,7 +554,7 @@ async function control(req: Request): Promise<Response> {
   }
   if (url.pathname === "/clear") {
     QUEUE.length = 0;
-    REFUSE.clear();
+    REFUSALS_LEFT.clear();
     LIMITED.clear();
     return json(200, {});
   }
