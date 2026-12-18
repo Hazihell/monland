@@ -935,6 +935,7 @@ test.concurrent("Settings tells when each Claude sign-in ends, in the browser's 
   };
   signed("far", { refreshTokenExpiresAt: Date.parse("2099-06-30T12:00:00Z") });
   signed("soon", { refreshTokenExpiresAt: Date.parse("2099-03-05T15:30:00Z") });
+  signed("close", { refreshTokenExpiresAt: Date.parse("2099-03-04T11:00:00Z") });
   signed("old", { accessToken: "", refreshToken: "", refreshTokenExpiresAt: Date.parse("2026-11-30T12:00:00Z"), loginEnded: "time_limit" });
   signed("off", { accessToken: "", refreshToken: "", expiresAt: 0, refreshTokenExpiresAt: Date.parse("2099-01-31T12:00:00Z") });
   const ctx = await browser.newContext({ viewport: { width: 412, height: 900 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true, locale: "en-GB", timezoneId: "America/Sao_Paulo" });
@@ -947,9 +948,10 @@ test.concurrent("Settings tells when each Claude sign-in ends, in the browser's 
   await line("off").waitFor();
 
   const seen = async (account: string) => ({ says: await line(account).locator("small").textContent(), warned: await line(account).locator("small svg").count(), sign_in: await line(account).getByRole("button", { name: "Sign in" }).count() });
-  expect([await seen("far"), await seen("soon"), await seen("old"), await seen("off")]).toEqual([
+  expect([await seen("far"), await seen("soon"), await seen("close"), await seen("old"), await seen("off")]).toEqual([
     { says: "Signed in till 30 Jun 2099, 09:00.", warned: 0, sign_in: 0 },
     { says: "Its sign-in ends in 4 days, on 5 Mar 2099, 12:30.", warned: 1, sign_in: 1 },
+    { says: "Its sign-in ends in 3 days, on 4 Mar 2099, 08:00.", warned: 1, sign_in: 1 },
     { says: "Its sign-in ended 30 Nov 2026, 09:00.", warned: 1, sign_in: 1 },
     { says: "Not signed in.", warned: 1, sign_in: 1 },
   ]);

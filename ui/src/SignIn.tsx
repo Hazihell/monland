@@ -77,8 +77,13 @@ function when(at: number): string {
 }
 
 function left(at: number): string {
-  const days = Math.floor((at - Date.now()) / DAY);
-  return days < 1 ? "within a day" : days === 1 ? "in a day" : "in " + days + " days";
+  const days = Math.round((calendar_day(at) - calendar_day(Date.now())) / DAY);
+  return days < 1 ? "today" : days === 1 ? "tomorrow" : "in " + days + " days";
+}
+
+function calendar_day(at: number): number {
+  const d = new Date(at);
+  return Date.UTC(d.getFullYear(), d.getMonth(), d.getDate());
 }
 
 function said(s: State): string {
