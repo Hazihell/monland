@@ -42,7 +42,7 @@ test("a /word sends only as a command or a skill's name: any other is refused, u
   expect(v.notes).toEqual(["/deplo is no command or skill; nothing was sent."]);
 });
 
-test("a job's report reads as a tool line: its label lowercase, its device apart, its first line without its log's path, its time as a submon's", () => {
+test("a job's report reads as a tool line: its label lowercase, its device apart, its first line without its log's path, its time as a submon's, a non-zero exit failed", () => {
   const v = view_new("a");
   view_hear(v, view_copy(v, 0)[0]);
   view_hear(v, { $: "entry", id: 1, kind: "work", text: "[Job j1] box: exit 0 in 3 s, output in /home/u/.montroop/scratch/jobs/j1.log\n\n```\nbuilt\n```" });
@@ -53,7 +53,7 @@ test("a job's report reads as a tool line: its label lowercase, its device apart
     { kind: "job", name: "job j1", outcome: null, device: "box", gist: "exit 0 in 3s" },
     { kind: "job", name: "job j2", outcome: null, device: "laptop", gist: "no word on it: the device went away while it ran" },
     { kind: "subagent", name: "scout", outcome: "done", device: "", gist: "Found it" },
-    { kind: "job", name: "job j3", outcome: null, device: "box", gist: "exit 1 in 12m" },
+    { kind: "job", name: "job j3", outcome: "failed", device: "box", gist: "exit 1 in 12m" },
   ]);
 });
 

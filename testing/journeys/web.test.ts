@@ -794,7 +794,7 @@ test.concurrent("the owner types / and picks one of the devices' skills from the
   await k.kill();
 });
 
-test.concurrent("on a phone a reply's code block of long lines and its table fit the column, each line wrapping two characters past its indent and clear of the copy button, which copies it as written, and code's last brace wraps with the word before it", async () => {
+test.concurrent("on a phone a reply's code block of long lines and its table fit the column, each line wrapping two characters past its indent and clear of the copy button, which copies it as written, as does a selection by hand, and code's last brace wraps with the word before it", async () => {
   const k = await Troop.up();
   const lines = [
     "- Payers: finished the payer explorer filters so a search by plan, state and renewal month comes back in one go",
@@ -803,7 +803,7 @@ test.concurrent("on a phone a reply's code block of long lines and its table fit
     "- Next: watch https://dashboard.example.com/payers/explorer/filters?range=7d&device=mobile-safari&compare=last-week",
   ];
   const table = "| Provider | Card fee | Payout | Switching effort |\n| --- | --- | --- | --- |\n| Stripe (today) | 2.9% + 30¢ | 2 days | none |\n| Ledgerline | 2.6% + 30¢ | 3 days | medium: new checkout widget |";
-  const ts = "export async function pay(cents: number, tries = 2): Promise<string> {\n}";
+  const ts = "export async function pay(cents: number, tries = 2): Promise<string> {\n\n}";
   await fake.next("j-wrap: standup", { what: "reply", text: "Ready to paste:\n\n```\n" + lines.join("\n") + "\n```\n\n" + table + "\n\n```ts\n" + ts + "\n```\n\nThat's the lot." });
   const page = await phone(k, true);
   await page.setViewportSize({ width: 390, height: 844 });
@@ -814,6 +814,7 @@ test.concurrent("on a phone a reply's code block of long lines and its table fit
   const box = page.locator(".talk .tablebox").filter({ hasText: "checkout widget" }).last();
   await page.getByText("That's the lot.").waitFor();
 
+  expect(await block.evaluate((pre) => [pre, pre.querySelector("code") as Element].every((el) => el.scrollWidth <= el.clientWidth))).toBe(true);
   const fit = await block.evaluate((pre) => {
     const copy = (pre.querySelector(".copy") as Element).getBoundingClientRect(), column = (pre.closest(".prose") as Element).getBoundingClientRect();
     const range = document.createRange(), text: DOMRect[] = [], hangs: number[][] = [];
@@ -847,6 +848,10 @@ test.concurrent("on a phone a reply's code block of long lines and its table fit
   expect(last_row).toBeGreaterThan(1);
   await code.getByRole("button", { name: "Copy" }).click();
   expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(ts);
+  expect(await code.evaluate((pre) => {
+    getSelection()?.selectAllChildren(pre.querySelector("code") as Node);
+    return getSelection()?.toString();
+  })).toBe(ts);
   await k.kill();
 });
 

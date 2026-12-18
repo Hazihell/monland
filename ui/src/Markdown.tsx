@@ -186,7 +186,7 @@ export function Blocks({ x, tight = false }: { x: Md.Block[]; tight?: boolean })
         return (
           <pre key={k} className={b.k === "" ? "bare" : undefined}>
             <span className="lang">{b.k}<Copy text={b.x} /></span>
-            <code>{b.x.split("\n").map((line, i) => <span key={i} style={{ "--hang": indent(line) + (b.k === "" ? 2 : 4) + "ch" } as CSSProperties}>{b.k === "" ? breaks(line) : code_line(line)}</span>)}</code>
+            <code>{b.x.split("\n").map((line, i, all) => <span key={i} style={{ "--hang": indent(line) + (b.k === "" ? 2 : 4) + "ch" } as CSSProperties}>{b.k === "" ? breaks(line) : code_line(line)}{i < all.length - 1 ? "\n" : null}</span>)}</code>
           </pre>
         );
       }
