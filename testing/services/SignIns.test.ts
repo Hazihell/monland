@@ -11,16 +11,12 @@ const DAY = 864e5;
 
 const OVER = { ok: false, why: "This sign-in is over: start it again." };
 
-// a browser sign-in of Claude Code's in an account's folder, as `claude
-// auth login` keeps it, which ends at ends
 function signed_until(account: string, ends: number): void {
   const dir = path.join(DIR, "claude-" + account);
   fs.mkdirSync(dir, { recursive: true });
   fs.writeFileSync(path.join(dir, ".credentials.json"), JSON.stringify({ claudeAiOauth: { accessToken: "sk-ant-oat01-test-" + account, refreshToken: "sk-ant-ort01-test-" + account, expiresAt: ends, refreshTokenExpiresAt: ends, scopes: ["user:inference", "user:profile"], subscriptionType: "max" } }));
 }
 
-// a browser of the owner's with notifications on: what the fake push
-// service took for it, each read with its keys
 function browser(): () => Promise<Array<Record<string, string>>> {
   const at = "/signin-" + tag();
   const ua = crypto.createECDH("prime256v1");
@@ -38,7 +34,6 @@ async function started(account: string): Promise<{ id: string; url: string }> {
   return out;
 }
 
-// the code the fake claude.ai's page shows once its link is followed
 async function code_at(url: string): Promise<string> {
   return /<code>([^<]+)<\/code>/.exec(await (await fetch(url)).text())?.[1] ?? "";
 }

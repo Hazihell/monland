@@ -25,7 +25,7 @@ import type { Plan } from "./SignIns.ts";
 type Kind = Job["account"]["kind"];
 
 // each provider's accounts, as the vendors the rest of Montroop names, and
-// the driver for a job on each; sign_in: a plan the app signs in again
+// the driver for a job on each
 const PROVIDERS: Record<string, Record<Kind, { vendor: Vendor; driver: () => Driver; sign_in?: Plan }>> = {
   claude: {
     plan : { vendor: "claude-sub", driver: () => Code.native, sign_in: ClaudeSub.sign_ins },

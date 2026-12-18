@@ -6,8 +6,6 @@ import { text_of } from "../../Json.ts";
 import type { Line, State, Whose } from "../../SignIns.ts";
 import * as View from "../../View.ts";
 
-// where an account's sign-in in the app is, kept by account, so a chat's
-// note and Settings show the same one, and a row drawn again keeps it
 type Step =
   | { $: "closed" }
   | { $: "starting" }
@@ -46,8 +44,6 @@ export function useSigning(whose: Whose): boolean {
   return useSteps((s) => (s[key_of(whose)] ?? CLOSED).$ !== "closed");
 }
 
-// an account signed in again from here: the provider's page, opened
-// apart, shows a code that's pasted back
 export function SignIn({ whose }: { whose: Whose }): ReactNode {
   const key = key_of(whose);
   const step = useSteps((s) => s[key] ?? CLOSED);
@@ -92,9 +88,6 @@ function soon(s: State): boolean {
   return s.$ === "in" && s.ends !== null && s.ends - Date.now() <= WEEK;
 }
 
-// a line of Settings' sign-ins: the sign-in shown once it's off, ended
-// or ends within a week, and kept as it's signed in; asked: a reminder's
-// tap opened Settings at it
 function Account({ line, asked }: { line: Line; asked: boolean }): ReactNode {
   const due = line.state.$ !== "in" || soon(line.state);
   const [shown] = useState(due || asked);
@@ -115,7 +108,6 @@ function Account({ line, asked }: { line: Line; asked: boolean }): ReactNode {
   );
 }
 
-// the plans' accounts and their sign-ins, read again as one is signed in
 export function SignIns(): ReactNode {
   const [lines, setLines] = useState<Line[] | null>(null);
   const asked = useSearch({ strict: false, select: (s: { signin?: string }) => s.signin });

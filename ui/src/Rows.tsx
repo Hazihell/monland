@@ -179,7 +179,7 @@ function Msg({ row }: { row: Of<"Msg"> }): ReactNode {
     <div className={"msg " + row.kind + state}>
       {row.who === "" ? null : <p className="who"><b>{row.who}</b></p>}
       <div className="prose">{row.call === null ? <Blocks x={row.body} /> : <CallBody call={row.call} />}</div>
-      {row.sign_in === undefined ? null : <SignedOut id={row.id} whose={row.sign_in} />}
+      {row.signed_out === undefined ? null : <SignedOut id={row.id} whose={row.signed_out} />}
       <Pics names={row.images} />
       {row.queued === true ? <p className="who">Queued</p> : null}
       {row.kind === "reply" ? <Copy text={row.text} /> : null}
@@ -187,11 +187,9 @@ function Msg({ row }: { row: Of<"Msg"> }): ReactNode {
   );
 }
 
-// a turn's note that got no reply for a sign-in: its sign-in while it's
-// the chat's last message, and as one goes on on the account's newest
 function SignedOut({ id, whose }: { id: number | null; whose: Whose }): ReactNode {
   const last = useMontroop((s) => s.rows.at(-1));
-  const newest = useMontroop((s) => s.rows.findLast((r) => r.$ === "Msg" && r.sign_in?.provider === whose.provider && r.sign_in.account === whose.account));
+  const newest = useMontroop((s) => s.rows.findLast((r) => r.$ === "Msg" && r.signed_out?.provider === whose.provider && r.signed_out.account === whose.account));
   const going = useSigning(whose);
   return (last?.$ === "Msg" && last.id === id) || (going && newest?.$ === "Msg" && newest.id === id) ? <SignIn whose={whose} /> : null;
 }

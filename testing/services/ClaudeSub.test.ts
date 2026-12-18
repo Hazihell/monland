@@ -41,9 +41,6 @@ function status(account: string): { code: number | null; out: string; err: strin
   return { code: p.exitCode, out: p.stdout.toString(), err: p.stderr.toString() };
 }
 
-// a browser sign-in of Claude Code's in an account's folder, as `claude
-// auth login` keeps it, its fixed end at ends; ended: as Claude Code
-// leaves it once that's past
 function browser_signed(account: string, ends: number, ended = false): void {
   const dir = path.join(DIR, "claude-" + account);
   fs.mkdirSync(dir);

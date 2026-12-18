@@ -70,8 +70,7 @@ export type Event =
   | { $: "Again"; again: Again | null }
   | { $: "Run"; run: Pick; from: Pick | null; why: string; key?: string };
 
-// extra: a limit stopped it for extra usage, not a refusal; sign_in: the
-// account whose sign-in is off or ended
+// extra: a limit stopped it for extra usage, not a refusal
 export type End = {
   ok     : boolean;
   text   : string;
@@ -86,7 +85,7 @@ export type End = {
   vendor?: Vendor;
   gone?  : boolean;
   extra?  : boolean;
-  sign_in?: Whose;
+  signed_out?: Whose;
 };
 
 // the per-process state a call reads and changes, as a held call's holder

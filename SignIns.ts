@@ -17,9 +17,7 @@ export type Whose = { provider: string; account: string };
 
 export type Done = { ok: true } | { ok: false; why: string };
 
-// a login under way: the page that signs in and shows a code, which code()
-// takes back; end: it's given up
-export type Login = { url: string; code: (text: string) => Promise<Done>; end: () => void };
+export type Login = { url: string; code: (text: string) => Promise<Done>; cancel: () => void };
 
 export type Plan = { name: string; accounts: () => string[]; state: (account: string) => State; login: (account: string) => Promise<Login> };
 
@@ -33,7 +31,6 @@ const DAY = 864e5;
 
 const UNUSED = 10 * 60e3;
 
-// by provider and account
 const PENDING = new Map<string, Pending>();
 
 const TOLD: Record<Stage, string> = {
@@ -52,13 +49,12 @@ export namespace SignIns {
     return Providers.sign_ins().flatMap(([provider, p]) => p.accounts().map((account) => ({ provider, account, label: label({ provider, account }), state: p.state(account) })));
   }
 
-  // a new login of an account's ends the one before
   export async function start(whose: Whose): Promise<{ id: string; url: string } | { error: string }> {
     const p = plan(whose.provider);
     if (p === undefined) {
       return { error: "No sign-in here for " + whose.provider + "." };
     }
-    const key = whose.provider + ":" + whose.account;
+    const key = key_of(whose);
     drop(key);
     let login: Login;
     try {
@@ -74,7 +70,6 @@ export namespace SignIns {
     return { id, url: login.url };
   }
 
-  // a login takes one code, whatever comes of it
   export async function code(id: string, text: string, signed: (whose: Whose) => void): Promise<Done> {
     const found = [...PENDING].find(([, p]) => p.id === id);
     if (found === undefined) {
@@ -84,7 +79,7 @@ export namespace SignIns {
     clearTimeout(p.timer);
     PENDING.delete(key);
     const done = await p.login.code(text);
-    p.login.end();
+    p.login.cancel();
     console.log("troop: " + (done.ok ? "signed in to " + label(p.whose) : "sign-in to " + label(p.whose) + " failed: " + done.why));
     if (done.ok) {
       signed(p.whose);
@@ -96,8 +91,6 @@ export namespace SignIns {
     [...PENDING.keys()].forEach(drop);
   }
 
-  // the reminder due now of a sign-in that ends at ends: only the latest,
-  // so a server that was down for days sends one, not each it missed
   export function due(ends: number | null, now: number, sent: readonly string[]): Stage | null {
     if (ends === null) {
       return null;
@@ -107,8 +100,6 @@ export namespace SignIns {
     return stage === null || sent.includes(stage) ? null : stage;
   }
 
-  // each reminder once for each end, kept in the owner's database: a new
-  // sign-in has a new end, and its own reminders
   export function remind(db: Database, now: number): void {
     for (const line of lines()) {
       const s = line.state;
@@ -118,7 +109,7 @@ export namespace SignIns {
       const stage = due(ends, now, sent);
       if (stage !== null && db.query("insert or ignore into sign_in_reminders values (?, ?, ?, ?)").run(...key, stage).changes === 1) {
         const text = line.label + ": " + TOLD[stage].replace("{day}", new Date(ends ?? 0).toISOString().slice(0, 10)) + ". Tap to sign in again.";
-        Push.notify(db, text, { title: "Montroop", url: "/settings?signin=" + encodeURIComponent(line.provider + ":" + line.account), tag: "signin-" + line.provider + "-" + line.account });
+        Push.notify(db, text, { title: "Montroop", url: "/settings?signin=" + encodeURIComponent(key_of(line)), tag: "signin-" + line.provider + "-" + line.account });
       }
     }
   }
@@ -149,7 +140,11 @@ function drop(key: string): void {
   const p = PENDING.get(key);
   if (p !== undefined) {
     clearTimeout(p.timer);
-    p.login.end();
+    p.login.cancel();
     PENDING.delete(key);
   }
+}
+
+function key_of(whose: Whose): string {
+  return whose.provider + ":" + whose.account;
 }

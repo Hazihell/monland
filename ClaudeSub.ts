@@ -86,12 +86,15 @@ const OVERAGE = "usage limit: extra usage";
 
 const STEERING = "new messages came in; they follow, each saying who sent it";
 
-// the page `claude auth login` prints for a sign-in on another computer
 const LINK = /^https:\/\/\S+$/m;
 
 const LINK_WAIT = 30e3;
 
 const CODE_WAIT = 60e3;
+
+// what `claude auth login` runs to open its page: nothing, as it opens on
+// the user's own device
+const NO_BROWSER = "true";
 
 // the code claude.ai's page shows: Claude Code's, then its state
 const CODE = /^[^\s#]+#[^\s#]+$/;
@@ -167,10 +170,8 @@ export namespace ClaudeSub {
     login,
   };
 
-  // `claude auth login` on an account's folder, its link read off what it
-  // prints and the code that page shows pasted in; no browser opens here
   async function login(account: string): Promise<Login> {
-    const run = Bun.spawn([ClaudeSub.bin(), "auth", "login", "--claudeai"], { env: { ...ClaudeSub.env(config.claude_dir(account)), BROWSER: "true" }, stdin: "pipe", stdout: "pipe", stderr: "pipe", windowsHide: true });
+    const run = Bun.spawn([ClaudeSub.bin(), "auth", "login", "--claudeai"], { env: { ...ClaudeSub.env(config.claude_dir(account)), BROWSER: NO_BROWSER }, stdin: "pipe", stdout: "pipe", stderr: "pipe", windowsHide: true });
     let [out, err] = ["", ""];
     const { promise: link, resolve: found } = Promise.withResolvers<string | null>();
     void (async () => {
@@ -204,7 +205,7 @@ export namespace ClaudeSub {
       const exit = await Promise.race([run.exited, Bun.sleep(CODE_WAIT).then(() => null)]);
       return exit === 0 ? { ok: true } : { ok: false, why: err.trim().split("\n").at(-1) || (exit === null ? "Claude Code didn't finish signing in in " + CODE_WAIT / 1e3 + " s." : "Claude Code's sign-in failed (exit " + exit + ").") };
     };
-    return { url, code, end: () => run.kill() };
+    return { url, code, cancel: () => run.kill() };
   }
 
   export function env(dir: string): Record<string, string | undefined> {
@@ -630,7 +631,7 @@ export namespace ClaudeSub {
       }
       if (msg.type === "assistant" && msg.error === "authentication_failed") {
         await ClaudeSub.settle(code);
-        return { text: sign_in(account(ask)), sign_in: { provider: "claude", account: ask.account ?? config.PERSONAL } };
+        return { text: sign_in(account(ask)), signed_out: { provider: "claude", account: ask.account ?? config.PERSONAL } };
       }
       hit ||= msg.type === "assistant" && msg.error === "rate_limit";
       err = msg.type === "assistant" ? msg.error ?? err : err;

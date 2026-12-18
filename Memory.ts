@@ -16,9 +16,8 @@ type Root = Msg & { i: number; size: number; date: string };
 
 // from: the agent whose message it is, by id
 // held: what a held call's event that made it is known by (Held), so a
-// replay after a restart doesn't log it twice; sign_in: a turn's note that
-// got no reply, the account whose sign-in is off or ended
-export type Msg = { kind: Kind; text: string; date?: string; images?: string[]; imported?: boolean; line?: string; more?: boolean; page?: boolean; act?: string; from?: string; held?: string; sign_in?: Whose } & Pair;
+// replay after a restart doesn't log it twice
+export type Msg = { kind: Kind; text: string; date?: string; images?: string[]; imported?: boolean; line?: string; more?: boolean; page?: boolean; act?: string; from?: string; held?: string; signed_out?: Whose } & Pair;
 
 // result: a tool call's message holds its result too, after the newline
 // at result in its whole text

@@ -40,12 +40,9 @@ const CACHED = new Set<string>();
 // as each account has its own limits
 const LIMITED = new Map<string, number>();
 const REFUSE = new Set<string>();
-// each sign-in code the fake claude.ai gave, with the PKCE challenge it was
-// asked for, which the code's exchange proves it holds the verifier of
 const CODES = new Map<string, string>();
 export const EMAIL = "tester@example.com";
 export const ACCOUNT = "5e1f0c2a-7d3b-4f6e-9a8c-1b2d3e4f5a6b";
-// Claude Code's OAuth client
 const CLAUDE_CODE = "9d1c250a-e61b-44d9-88ed-5944d1962f5e";
 const B62 = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz";
 
@@ -388,9 +385,6 @@ async function sign_in(url: URL, req: Request): Promise<Response | null> {
       }
       return json(200, claude ? { token_type: "Bearer", access_token: id("sk-ant-oat01-", 80), refresh_token: id("sk-ant-ort01-", 80), expires_in: 28800, scope: "user:inference user:profile user:sessions:claude_code user:mcp_servers", account: { uuid: ACCOUNT, email_address: EMAIL }, organization: { uuid: ACCOUNT, name: EMAIL + "'s Organization" } } : chatgpt_tokens());
     }
-    // the short link Claude Code prints for a sign-in in another browser:
-    // its PKCE challenge only, which claude.ai makes Claude Code's whole
-    // request again with, to be sent back to the page that shows the code
     case "/oauth/authorize": {
       const challenge = /^z-([\w-]{43})$/.exec(url.search.slice(1))?.[1];
       if (url.hostname !== "claude.ai" || challenge === undefined) {

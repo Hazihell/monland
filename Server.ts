@@ -578,7 +578,7 @@ export namespace Chat {
     }
     if (!end.ok && !halt.signal.aborted) {
       if (end.limits === undefined) {
-        Chat.failed(chat, end.text, end.sign_in);
+        Chat.failed(chat, end.text, end.signed_out);
       } else {
         Chat.park(chat, end);
       }
@@ -676,13 +676,11 @@ export namespace Chat {
     return why === null ? { text: "Sent to " + them.name + ". It doesn't answer by itself: a reply comes only if it messages you.", fail: false } : { text: why, fail: true };
   }
 
-  // a turn that failed on a sign-in runs again once it's signed in
-  // (Main.signed_in)
-  export function failed(chat: Chat, why: string, sign_in?: Whose): void {
-    if (sign_in === undefined) {
+  export function failed(chat: Chat, why: string, signed_out?: Whose): void {
+    if (signed_out === undefined) {
       Chat.note(chat, "No reply: " + why.replace(/\.$/, "") + ". Send a message to try again.");
     } else {
-      Chat.note(chat, "No reply: the sign-in to " + SignIns.label(sign_in) + " is off or has ended. Once it's signed in again, this turn runs again.", sign_in);
+      Chat.note(chat, "No reply: the sign-in to " + SignIns.label(signed_out) + " is off or has ended. Once it's signed in again, this turn runs again.", signed_out);
     }
   }
 
@@ -742,12 +740,12 @@ export namespace Chat {
     return true;
   }
 
-  export function note(chat: Chat, text: string, sign_in?: Whose): void {
-    Chat.hold(chat, () => Chat.noted(chat, text, undefined, sign_in));
+  export function note(chat: Chat, text: string, signed_out?: Whose): void {
+    Chat.hold(chat, () => Chat.noted(chat, text, undefined, signed_out));
   }
 
-  export function noted(chat: Chat, text: string, held?: string, sign_in?: Whose): void {
-    Chat.behind(chat, () => Chat.put(chat, { kind: "note", text, held, sign_in }, false), { kind: "note", text });
+  export function noted(chat: Chat, text: string, held?: string, signed_out?: Whose): void {
+    Chat.behind(chat, () => Chat.put(chat, { kind: "note", text, held, signed_out }, false), { kind: "note", text });
   }
 
   // a message that comes while calls written before it have no result
@@ -817,10 +815,10 @@ export namespace Chat {
       Team.unread(chat.id, null);
       chat.told = true;
     }
-    const { i, kind, date, of, tool, from, result, sign_in } = roots[0];
+    const { i, kind, date, of, tool, from, result, signed_out } = roots[0];
     const pages = roots.length > 1 ? { pages: roots.length } : {};
     const said = Memory.call_of({ text: roots.map((r) => r.text).join(""), result });
-    Chat.all(chat, { $: "entry", id: i, kind, ...said, date, images: roots.flatMap((r) => r.images ?? []), of, tool, from, sign_in, ...pages, ...queued });
+    Chat.all(chat, { $: "entry", id: i, kind, ...said, date, images: roots.flatMap((r) => r.images ?? []), of, tool, from, signed_out, ...pages, ...queued });
     if (first && Chat.real(roots[0])) {
       chat.gist = roots[0].i;
     }
@@ -1806,7 +1804,7 @@ export namespace Chat {
         const m = pages[0];
         const said = Memory.call_of({ text: pages.map((p) => p.text).join(""), result: m.result });
         const images = pages.flatMap((p) => p.images ?? []);
-        Chat.send(sock, { $: "know", whole: { [a]: { kind: m.kind, ...said, date: m.date, images, of: m.of, tool: m.tool, from: m.from, sign_in: m.sign_in, ...(b - a > 1 ? { pages: b - a } : {}) } } });
+        Chat.send(sock, { $: "know", whole: { [a]: { kind: m.kind, ...said, date: m.date, images, of: m.of, tool: m.tool, from: m.from, signed_out: m.signed_out, ...(b - a > 1 ? { pages: b - a } : {}) } } });
       }
       Chat.know(chat, sock, id, n);
     }
@@ -1860,12 +1858,10 @@ export namespace Main {
     return Main.chats.get(Team.first().id) as Chat;
   }
 
-  // the chats whose last turn failed on that sign-in run it again, and its
-  // reminders start over on its new end
   function signed_in(whose: Whose): void {
     for (const chat of Main.chats.values()) {
       const mem = chat.mem;
-      const last = mem.count === 0 ? null : Memory.at(mem, mem.count - 1).sign_in;
+      const last = mem.count === 0 ? null : Memory.at(mem, mem.count - 1).signed_out;
       if (last?.provider === whose.provider && last.account === whose.account) {
         void Run.take(chat.main, { kind: "note", text: Prompts.prompt("signed-in"), images: [] });
       }
