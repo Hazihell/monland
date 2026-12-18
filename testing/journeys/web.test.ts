@@ -813,9 +813,15 @@ test.concurrent("on a phone a reply's code block of long lines and its table fit
   const block = page.locator(".talk pre").filter({ hasText: "- Payers:" }).last();
   const box = page.locator(".talk .tablebox").filter({ hasText: "checkout widget" }).last();
   await page.getByText("That's the lot.").waitFor();
+  // the streamed reply's rows give way to the stored ones as the turn ends,
+  // so the block is measured once the turn is over, in the row that stays
+  await page.getByRole("button", { name: "Stop", exact: true }).waitFor({ state: "detached" });
 
   expect(await block.evaluate((pre) => [pre, pre.querySelector("code") as Element].every((el) => el.scrollWidth <= el.clientWidth))).toBe(true);
-  const fit = await block.evaluate((pre) => {
+  const fit = await until("the block measured where it is drawn", () => block.evaluate((pre) => {
+    if (!pre.isConnected) {
+      return null;
+    }
     const copy = (pre.querySelector(".copy") as Element).getBoundingClientRect(), column = (pre.closest(".prose") as Element).getBoundingClientRect();
     const range = document.createRange(), text: DOMRect[] = [], hangs: number[][] = [];
     for (const line of pre.querySelectorAll("code > span")) {
@@ -829,7 +835,7 @@ test.concurrent("on a phone a reply's code block of long lines and its table fit
     }
     const under = (r: DOMRect) => r.left < copy.right && r.right > copy.left && r.top < copy.bottom && r.bottom > copy.top;
     return { outside: text.filter((r) => r.left < column.left || r.right > column.right).length, under: text.filter(under).length, hangs };
-  });
+  }));
   expect(fit).toEqual({ outside: 0, under: 0, hangs: [[2], [6], [2], [2]] });
   await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
   await block.getByRole("button", { name: "Copy" }).click();
