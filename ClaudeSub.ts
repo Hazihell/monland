@@ -264,7 +264,7 @@ export namespace ClaudeSub {
       return;
     }
     const s = config.claude_sign_in(dir);
-    const on = get(st, "loggedIn") === true && (s.kind !== "token" || get(st, "authMethod") === "oauth_token");
+    const on = get(st, "loggedIn") === true && s.kind !== "ended" && (s.kind !== "token" || get(st, "authMethod") === "oauth_token");
     const type = get(st, "subscriptionType");
     const plan = type ? " (" + text_of(type) + " plan)" : "";
     const where = "; sign-in in " + dir + ".";

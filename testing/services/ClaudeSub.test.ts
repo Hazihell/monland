@@ -91,10 +91,13 @@ test("a browser sign-in's status tells when it ends, and within a week how to si
   expect(troop(["status", "--account", "later"])).toEqual({ code: 0, out: "Signed in to Claude (account later) as tester@example.com (max plan); sign-in in " + path.join(DIR, "claude-later") + ". Its browser sign-in ends 2099-01-31.\n", err: "" });
 });
 
-test("an ended browser sign-in's status says when it ended and how to sign in again, for a year first", () => {
+test("an ended browser sign-in's status says when it ended and how to sign in again, for a year first, also before Claude Code marks it ended", () => {
   browser_signed("old", Date.UTC(2026, 10, 30, 12), true);
+  browser_signed("lapsed", Date.UTC(2026, 10, 30, 12));
 
-  expect(troop(["status", "--account", "old"])).toEqual({ code: 1, out: "Not signed in to Claude (account old): its browser sign-in ended 2026-11-30. Sign in again with `troop serve claude login --token --account old`, for a year, or `troop serve claude login --account old`, in the browser.\n", err: "" });
+  for (const account of ["old", "lapsed"]) {
+    expect(troop(["status", "--account", account])).toEqual({ code: 1, out: "Not signed in to Claude (account " + account + "): its browser sign-in ended 2026-11-30. Sign in again with `troop serve claude login --token --account " + account + "`, for a year, or `troop serve claude login --account " + account + "`, in the browser.\n", err: "" });
+  }
 });
 
 test("a browser sign-in made over a kept token replaces it, and one that fails leaves it", () => {
