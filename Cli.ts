@@ -19,7 +19,7 @@ for (const a of SETS) {
 }
 const WEB  = /^https?:\/\//;
 const URL_ = ARGS.find((a) => WEB.test(a));
-const FLAGS = ["-d", "-f", "--service"];
+const FLAGS = ["-d", "-f", "--service", "--token"];
 const HELPS = ["--help", "-h", "help"];
 const REST = ARGS.filter((a) => !WEB.test(a) && !FLAGS.includes(a) && !HELPS.includes(a));
 const FLAG = new Set(ARGS.filter((a) => FLAGS.includes(a)));
@@ -37,6 +37,7 @@ type Cmd = {
   need?: boolean;
   url?: boolean;
   follow?: boolean;
+  token?: boolean;
   run?: (arg?: string) => unknown;
 };
 
@@ -118,9 +119,9 @@ function plan(name: "claude" | "chatgpt", about: string): Cmd {
     await mod.cli(account === undefined ? [word] : [word, account]).catch((err: unknown) => fail(err_why(err)));
   };
   // Claude: one account per sign-in, personal unless named
-  const [use, arg, of] = name === "claude" ? [" [--account name]", /^[a-z0-9-]{1,24}$/, " (an account: personal unless named)"] : ["", undefined, ""];
+  const [use, arg, of, token] = name === "claude" ? [" [--account name]", /^[a-z0-9-]{1,24}$/, " (an account: personal unless named)", " [--token]"] : ["", undefined, "", ""];
   return { use: name, about, kids: [
-    { use: "login" + use, about: "sign in" + of, arg, run: (account) => cli("login", account) },
+    { use: "login" + token + use, about: "sign in" + of + (token && "; --token: with a token that lasts a year, `claude setup-token`'s (read from stdin unless in a terminal)"), arg, token: token !== "", run: (account) => cli(FLAG.has("--token") ? "token" : "login", account) },
     { use: "logout" + use, about: "sign out", arg, run: (account) => cli("logout", account) },
     { use: "status" + use, about: "who it's signed in as", arg, run: (account) => cli("status", account) },
   ] };
@@ -206,7 +207,7 @@ const fits =
   words.length <= (cmd.arg ? 1 : 0) &&
   (arg === undefined ? !cmd.need : cmd.arg?.test(arg) === true) &&
   (URL_ === undefined || cmd.url === true) &&
-  [...FLAG].every((f) => (f === "-d" && daemon !== undefined) || (f === "-f" && cmd.follow === true) || (f === "--service" && service_run !== null)) &&
+  [...FLAG].every((f) => (f === "-d" && daemon !== undefined) || (f === "-f" && cmd.follow === true) || (f === "--token" && cmd.token === true) || (f === "--service" && service_run !== null)) &&
   (SETS.length === 0 || service_run !== null);
 
 // a script's commands read their own arguments, a text of any words

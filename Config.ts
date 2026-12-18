@@ -15,6 +15,8 @@ type Setting = { key: string; def: string; server_only: ServerOnly | null };
 
 export type From = "env" | "file" | "default";
 
+type ClaudeSignIn = { kind: "token"; token: string; since: number } | { kind: "browser"; ends: number | null } | { kind: "ended"; ended: number | null } | { kind: "none" };
+
 type Made = {
   offer     : Offer;
   pick      : Pick;
@@ -105,6 +107,8 @@ export const PERSONAL = "personal";
 
 // another Claude account's name, its sign-in in DIR/claude-<name>
 const ACCOUNT = /^[a-z0-9][a-z0-9-]{0,23}$/;
+
+const CLAUDE_TOKEN = ".montroop-token";
 
 // the Claude Code claude-sub runs ("": the one on PATH)
 export const CLAUDE     = config_path(config_get("claude", ""));
@@ -248,8 +252,34 @@ function config_field(file: string, ...keys: string[]): unknown {
 }
 
 function claude_signed(dir: string): boolean {
+  return claude_sign_in(dir).kind !== "none";
+}
+
+// a Claude account folder's sign-in, as its runs take it: the long-lived
+// token `troop serve claude login --token` keeps there (since: when) wins;
+// else Claude Code's own browser sign-in, which lasts till a fixed end
+// (unknown on macOS: in the keychain), or one past its end
+export function claude_sign_in(dir: string): ClaudeSignIn {
+  const file = path.join(dir, CLAUDE_TOKEN);
+  try {
+    return { kind: "token", token: fs.readFileSync(file, "utf8"), since: fs.statSync(file).mtimeMs };
+  } catch {}
   const global = dir === CLAUDE_HOME ? HOME + "/.claude.json" : dir + "/.claude.json";
-  return config_field(dir + "/.credentials.json", "claudeAiOauth") != null || config_field(global, "oauthAccount") != null;
+  const oauth = config_field(dir + "/.credentials.json", "claudeAiOauth");
+  if (oauth == null && config_field(global, "oauthAccount") == null) {
+    return { kind: "none" };
+  }
+  const end = get(oauth, "refreshTokenExpiresAt");
+  const at = typeof end === "number" ? end : null;
+  return get(oauth, "loginEnded") != null || (at !== null && at <= Date.now()) ? { kind: "ended", ended: at } : { kind: "browser", ends: at };
+}
+
+// a long-lived token kept as an account's sign-in (null: dropped)
+export function claude_keep(dir: string, token: string | null): void {
+  if (token !== null) {
+    fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+  }
+  write_whole(path.join(dir, CLAUDE_TOKEN), token);
 }
 
 // a Claude account's folder ("" or PERSONAL: CLAUDE_HOME)

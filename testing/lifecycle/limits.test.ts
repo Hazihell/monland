@@ -1,7 +1,7 @@
 import { afterAll, expect, test } from "bun:test";
 import * as path from "node:path";
 import { WIRE } from "../../View.ts";
-import { account_signed, chat, down, fake, SUB, tag, Troop, until } from "../rig.ts";
+import { account_signed, chat, down, fake, SUB, tag, token_signed, Troop, until } from "../rig.ts";
 
 afterAll(down);
 
@@ -131,4 +131,21 @@ test.concurrent("an agent whose Claude account is switched while it waits out a 
   expect(r.json.error).toBeUndefined();
 
   await until("its reply", async () => (await replies(k, t + ": go")).length > 0);
+});
+
+test.concurrent("a chat on a Claude account signed in with a long-lived token waits out a usage limit till the reset Claude Code tells, and asks again once it's gone", async () => {
+  const k = await Troop.up(SUB);
+  const t = tag();
+  token_signed(k.home, k.dir, "lasting");
+  expect((await k.api("POST", "/api/agents/" + k.agent, { claude: "lasting" })).json.error).toBeUndefined();
+  const reset = away();
+  await fake.next(t + ": go", { what: "error", kind: "usage-limit", reset });
+  await k.tell(t + ": go");
+  await parked(k);
+  expect((await state(k)).limit).toMatchObject({ until: Math.ceil(reset / 1e3) * 1e3, known: true });
+  await fake.lift(reset);
+  await fake.next(t + ": two", { what: "reply", text: t + "-two" });
+  await k.tell(t + ": two");
+
+  await until("its reply", async () => (await replies(k, t + ": two")).includes(t + "-two"));
 });

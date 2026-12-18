@@ -129,6 +129,14 @@ for (const id of ["personal", "work"]) {
   });
 }
 
+test.concurrent("claude-code, native: a sign-in the service refuses ends the run with how to sign in again, for a year first", async () => {
+  const t = tag();
+  const home = signed(fs.mkdtempSync(path.join(os.tmpdir(), "home-")));
+  await fake.next(t + ": work", { what: "error", kind: "auth-expired", reset: 0 });
+
+  expect(evs(await hold(home, DRIVERS["claude-code, native"](home), t + ": work")).at(-1)).toEqual({ k: "end", ok: false, text: "claude-sub is not signed in, or its sign-in expired: run `troop serve claude login --token` on the server for a sign-in that lasts a year, or `troop serve claude login` to sign in in the browser" });
+});
+
 test.concurrent("claude-code, native: Claude Code asks for its feature flags", async () => {
   const t = tag();
   const home = signed(fs.mkdtempSync(path.join(os.tmpdir(), "home-")));

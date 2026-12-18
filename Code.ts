@@ -96,6 +96,7 @@ export namespace Code {
     const limit = Limit.make(Loop.asked(job, "claude-sub"), Loop.limits(io), new AbortController().signal);
     let id = c.resume;
     let tasks = 0;
+    let signed_out = false;
     const asked: { id: string; window?: number } = { id: "" };
     let end: End = { ok: false, text: "Claude Code ended before its turn did." };
     let opening = first;
@@ -139,11 +140,16 @@ export namespace Code {
         tasks = msg.tasks.filter((t) => t.ambient !== true).length;
       }
       seen(watch, msg);
+      signed_out ||= msg.type === "assistant" && msg.error === "authentication_failed";
       if (msg.type === "rate_limit_event") {
         ClaudeSub.note(msg.rate_limit_info, limit.ask);
       }
       told_of(msg).forEach(io.emit);
       used_of(msg, asked).forEach(io.emit);
+      if (msg.type === "result" && signed_out) {
+        end = { ok: false, text: ClaudeSub.sign_in(job.account.id) };
+        break;
+      }
       if (msg.type === "result") {
         end = outcome(msg);
         const cut = limited(watch, end.ok);
