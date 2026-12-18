@@ -145,11 +145,15 @@ export namespace ClaudeSub {
 
   export function ending_warning(account: string): string | null {
     const s = config.claude_sign_in(config.claude_dir(account));
+    const again = ": `" + login(account, true) + "` on the server signs it in for a year";
+    if (s.kind === "ended") {
+      return "Claude's browser sign-in" + named(account) + " ended" + (s.ended === null ? "" : " on " + day(s.ended)) + again;
+    }
     if (s.kind !== "browser" || s.ends === null || s.ends - Date.now() > WARN_AHEAD) {
       return null;
     }
     const days = Math.ceil((s.ends - Date.now()) / DAY);
-    return "Claude's browser sign-in" + named(account) + " ends in " + days + (days === 1 ? " day" : " days") + ", on " + day(s.ends) + ": `" + login(account, true) + "` on the server signs it in for a year";
+    return "Claude's browser sign-in" + named(account) + " ends in " + days + (days === 1 ? " day" : " days") + ", on " + day(s.ends) + again;
   }
 
   function named(account: string): string {
@@ -228,13 +232,23 @@ export namespace ClaudeSub {
     if (args[0] === "token") {
       return await keep(account, dir);
     }
-    if (args[0] === "logout" && config.claude_sign_in(dir).kind === "token") {
+    const out = args[0] === "logout";
+    if (out) {
+      drop(dir);
+    }
+    const run = Bun.spawn([ClaudeSub.bin(), "auth", ...(out ? ["logout"] : ["login", "--claudeai"])], { env: { ...ClaudeSub.env(dir), CLAUDE_CODE_OAUTH_TOKEN: undefined }, stdio: ["inherit", "inherit", "inherit"] });
+    process.exitCode = await run.exited;
+    if (!out && process.exitCode === 0) {
+      drop(dir);
+    }
+  }
+
+  // a kept token wins over a browser sign-in, so a new one replaces it
+  function drop(dir: string): void {
+    if (config.claude_sign_in(dir).kind === "token") {
       config.claude_keep(dir, null);
       console.log("Removed its long-lived token.");
     }
-    const cmd = args[0] === "logout" ? ["logout"] : ["login", "--claudeai"];
-    const run = Bun.spawn([ClaudeSub.bin(), "auth", ...cmd], { env: { ...ClaudeSub.env(dir), CLAUDE_CODE_OAUTH_TOKEN: undefined }, stdio: ["inherit", "inherit", "inherit"] });
-    process.exitCode = await run.exited;
   }
 
   async function status(account: string, dir: string): Promise<void> {

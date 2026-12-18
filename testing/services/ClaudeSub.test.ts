@@ -37,8 +37,8 @@ test("the owner's settings' word to Claude Code to send nothing beyond its model
   expect([env.CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC, env.DISABLE_TELEMETRY, env.DO_NOT_TRACK, env.ANTHROPIC_MODEL]).toEqual(["1", "7", "true", undefined]);
 });
 
-function troop(args: string[], stdin = ""): { code: number | null; out: string; err: string } {
-  const p = Bun.spawnSync(["bun", path.resolve(import.meta.dir, "../../Cli.ts"), "serve", "claude", ...args], { env: process.env, stdin: Buffer.from(stdin), stdout: "pipe", stderr: "pipe" });
+function troop(args: string[], stdin = "", env: Record<string, string> = {}): { code: number | null; out: string; err: string } {
+  const p = Bun.spawnSync(["bun", path.resolve(import.meta.dir, "../../Cli.ts"), "serve", "claude", ...args], { env: { ...process.env, ...env }, stdin: Buffer.from(stdin), stdout: "pipe", stderr: "pipe" });
   return { code: p.exitCode, out: p.stdout.toString(), err: p.stderr.toString() };
 }
 
@@ -95,4 +95,16 @@ test("an ended browser sign-in's status says when it ended and how to sign in ag
   browser_signed("old", Date.UTC(2026, 10, 30, 12), true);
 
   expect(troop(["status", "--account", "old"])).toEqual({ code: 1, out: "Not signed in to Claude (account old): its browser sign-in ended 2026-11-30. Sign in again with `troop serve claude login --token --account old`, for a year, or `troop serve claude login --account old`, in the browser.\n", err: "" });
+});
+
+test("a browser sign-in made over a kept token replaces it, and one that fails leaves it", () => {
+  const claude = path.join(DIR, "claude-stub");
+  fs.writeFileSync(claude, "#!/bin/sh\nexit $STUB_EXIT\n", { mode: 0o755 });
+  const kept = path.join(DIR, "claude-switch", ".montroop-token");
+  troop(["login", "--token", "--account", "switch"], "sk-ant-oat01-test-switch");
+
+  expect(troop(["login", "--account", "switch"], "", { TROOP_CLAUDE: claude, STUB_EXIT: "1" })).toMatchObject({ code: 1, out: "" });
+  expect(fs.readFileSync(kept, "utf8")).toBe("sk-ant-oat01-test-switch");
+  expect(troop(["login", "--account", "switch"], "", { TROOP_CLAUDE: claude, STUB_EXIT: "0" })).toMatchObject({ code: 0, out: "Removed its long-lived token.\n" });
+  expect(fs.existsSync(kept)).toBe(false);
 });

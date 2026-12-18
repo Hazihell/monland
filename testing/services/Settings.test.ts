@@ -34,14 +34,17 @@ test("a submon is archived after 3 idle days and a scratch worktree removed afte
   delete process.env.TROOP_ARCHIVE_DAYS;
 });
 
-test("the settings page tells of a Claude account whose browser sign-in ends within a week, with how to sign it in for a year, and of none further off", () => {
+test("the settings page tells of a Claude account whose browser sign-in ends within a week or has ended, with how to sign it in for a year, and of none further off", () => {
   for (const [account, days] of [["soon", 3], ["later", 8]] as const) {
     const dir = path.join(DIR, "claude-" + account);
     fs.mkdirSync(dir);
     fs.writeFileSync(path.join(dir, ".credentials.json"), JSON.stringify({ claudeAiOauth: { accessToken: "sk-ant-oat01-test-" + account, refreshToken: "sk-ant-ort01-test-" + account, expiresAt: 4102444800000, refreshTokenExpiresAt: Date.now() + days * 864e5 - 60e3 } }));
   }
+  fs.mkdirSync(path.join(DIR, "claude-old"));
+  fs.writeFileSync(path.join(DIR, "claude-old", ".credentials.json"), JSON.stringify({ claudeAiOauth: { accessToken: "", refreshToken: "", refreshTokenExpiresAt: Date.UTC(2026, 10, 30, 12), loginEnded: "time_limit" } }));
 
   const ending = Settings.page().ending;
-  expect(ending).toHaveLength(1);
-  expect(ending[0]).toMatch(/^Claude's browser sign-in \(account soon\) ends in 3 days, on \d{4}-\d\d-\d\d: `troop serve claude login --token --account soon` on the server signs it in for a year$/);
+  expect(ending).toHaveLength(2);
+  expect(ending[0]).toBe("Claude's browser sign-in (account old) ended on 2026-11-30: `troop serve claude login --token --account old` on the server signs it in for a year");
+  expect(ending[1]).toMatch(/^Claude's browser sign-in \(account soon\) ends in 3 days, on \d{4}-\d\d-\d\d: `troop serve claude login --token --account soon` on the server signs it in for a year$/);
 });
