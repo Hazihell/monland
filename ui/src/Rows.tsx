@@ -5,11 +5,13 @@ import {
 import { memo, useEffect, useState, type CSSProperties, type ReactNode } from "react";
 import { create } from "zustand";
 import * as Call from "../../Call.ts";
+import type { Whose } from "../../SignIns.ts";
 import * as View from "../../View.ts";
 import { Face } from "./Avatar.tsx";
 import { act, useMontroop } from "./Montroop.ts";
 import { Blocks, Copy } from "./Markdown.tsx";
 import { Dots } from "./Pages.tsx";
+import { SignIn, useSigning } from "./SignIn.tsx";
 import { viewer_open } from "./Viewer.tsx";
 import { STATES, useWorks, WorkFace } from "./Works.tsx";
 
@@ -177,11 +179,19 @@ function Msg({ row }: { row: Of<"Msg"> }): ReactNode {
     <div className={"msg " + row.kind + state}>
       {row.who === "" ? null : <p className="who"><b>{row.who}</b></p>}
       <div className="prose">{row.call === null ? <Blocks x={row.body} /> : <CallBody call={row.call} />}</div>
+      {row.signed_out === undefined ? null : <SignedOut id={row.id} whose={row.signed_out} />}
       <Pics names={row.images} />
       {row.queued === true ? <p className="who">Queued</p> : null}
       {row.kind === "reply" ? <Copy text={row.text} /> : null}
     </div>
   );
+}
+
+function SignedOut({ id, whose }: { id: number | null; whose: Whose }): ReactNode {
+  const place = useMontroop((s) => s.agent) + "#" + String(id);
+  const last = useMontroop((s) => s.rows.at(-1));
+  const going = useSigning(place);
+  return (last?.$ === "Msg" && last.id === id) || going ? <SignIn whose={whose} place={place} /> : null;
 }
 
 function failed(row: Of<"Line">): boolean {

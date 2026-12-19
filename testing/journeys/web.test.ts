@@ -1,7 +1,8 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
+import * as fs from "node:fs";
 import * as path from "node:path";
 import { chromium, type Browser, type Locator, type Page } from "playwright-core";
-import { chat, fake, gate, said, tag, Troop, repo, until, waiting } from "../rig.ts";
+import { chat, fake, gate, said, SUB, tag, Troop, repo, until, waiting } from "../rig.ts";
 
 let browser: Browser;
 
@@ -875,5 +876,88 @@ test.concurrent("the owner pastes a long link with no spaces and sees it wrap in
   const sent = page.locator(".talk").getByRole("link", { name: link });
   await sent.waitFor();
   expect(await sent.evaluate(right)).toBeLessThanOrEqual(412);
+  await k.kill();
+});
+
+test.concurrent("a mon's turn that failed on its sign-in has Sign in in its note, which gives the provider's page and a field for its code", async () => {
+  const k = await Troop.up(SUB);
+  const t = tag();
+  await fake.next(t + ": hi", { what: "error", kind: "auth-expired", reset: 0 });
+  await k.tell(t + ": hi");
+  const page = await phone(k, true);
+  await page.goto(k.url + "/a/" + k.agent);
+
+  const note = page.locator(".msg.note").filter({ hasText: "No reply: the sign-in to Claude · personal is off or has ended." });
+  await note.getByRole("button", { name: "Sign in" }).tap();
+  expect(await note.getByRole("link", { name: "Open the sign-in page" }).getAttribute("href")).toStartWith("https://claude.ai/oauth/authorize?z-");
+  await note.getByRole("textbox", { name: "The code" }).waitFor();
+  await k.kill();
+});
+
+test.concurrent("a sign-in done in the open app gives a later failure's note, and the Settings line once it's off again, Sign in again", async () => {
+  const k = await Troop.up(SUB);
+  const t = tag();
+  await fake.next(t + ": hi", { what: "error", kind: "auth-expired", reset: 0 });
+  await k.tell(t + ": hi");
+  const off = () => (JSON.parse(fs.readFileSync(path.join(k.home, ".claude", ".credentials.json"), "utf8")) as { claudeAiOauth: { refreshToken: string } }).claudeAiOauth.refreshToken === "";
+  await until("the sign-in refused", off);
+  const page = await phone(k, true);
+  await page.goto(k.url + "/");
+  const line = page.locator(".set").filter({ hasText: "Claude · personal" });
+  const notes = page.locator(".msg.note").filter({ hasText: "No reply: the sign-in to Claude · personal is off or has ended." });
+
+  await page.getByRole("link", { name: "Montroop's settings" }).tap();
+  await line.getByText("Not signed in.").waitFor();
+  await line.getByRole("button", { name: "Sign in" }).tap();
+  const url = await line.getByRole("link", { name: "Open the sign-in page" }).getAttribute("href");
+  await line.getByRole("textbox", { name: "The code" }).fill(/<code>([^<]+)<\/code>/.exec(await (await fetch(url ?? "")).text())?.[1] ?? "");
+  await line.getByRole("button", { name: "Sign in" }).tap();
+  await line.getByText("Signed in", { exact: true }).waitFor();
+  await page.goBack();
+  await fake.next(t + ": again", { what: "error", kind: "auth-expired", reset: 0 });
+  await k.tell(t + ": again");
+  await page.getByRole("link", { name: /^Montroop(?!'s settings)/ }).tap();
+  await until("the second note", async () => (await notes.count()) === 2 && off());
+
+  await notes.nth(1).getByRole("button", { name: "Sign in" }).waitFor();
+  await page.goBack();
+  await page.getByRole("link", { name: "Montroop's settings" }).tap();
+  await line.getByText("Not signed in.").waitFor();
+  await line.getByRole("button", { name: "Sign in" }).waitFor();
+  await k.kill();
+});
+
+test.concurrent("Settings tells when each Claude sign-in ends, in the browser's time; one within a week, ended or signed out has a warning and Sign in on its line", async () => {
+  const k = await Troop.up();
+  const signed = (account: string, oauth: object) => {
+    fs.mkdirSync(path.join(k.dir, "claude-" + account));
+    fs.writeFileSync(path.join(k.dir, "claude-" + account, ".credentials.json"), JSON.stringify({ claudeAiOauth: { accessToken: "sk-ant-oat01-test-" + account, refreshToken: "sk-ant-ort01-test-" + account, ...oauth } }));
+  };
+  signed("far", { refreshTokenExpiresAt: Date.parse("2099-06-30T12:00:00Z") });
+  signed("soon", { refreshTokenExpiresAt: Date.parse("2099-03-05T15:30:00Z") });
+  signed("close", { refreshTokenExpiresAt: Date.parse("2099-03-04T11:00:00Z") });
+  signed("today", { refreshTokenExpiresAt: Date.parse("2099-03-01T20:00:00Z") });
+  signed("tomorrow", { refreshTokenExpiresAt: Date.parse("2099-03-02T13:00:00Z") });
+  signed("old", { accessToken: "", refreshToken: "", refreshTokenExpiresAt: Date.parse("2026-11-30T12:00:00Z"), loginEnded: "time_limit" });
+  signed("off", { accessToken: "", refreshToken: "", expiresAt: 0, refreshTokenExpiresAt: Date.parse("2099-01-31T12:00:00Z") });
+  const ctx = await browser.newContext({ viewport: { width: 412, height: 900 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true, locale: "en-GB", timezoneId: "America/Sao_Paulo" });
+  await ctx.addCookies([{ name: "montroop", value: k.cookie.slice("montroop=".length), url: k.url }]);
+  const page = await ctx.newPage();
+  page.setDefaultTimeout(15000);
+  await page.clock.setFixedTime(new Date("2099-03-01T12:00:00Z"));
+  await page.goto(k.url + "/settings");
+  const line = (account: string) => page.locator(".set").filter({ hasText: "Claude · " + account });
+  await line("off").waitFor();
+
+  const seen = async (account: string) => ({ says: await line(account).locator("small").textContent(), warned: await line(account).locator("small svg").count(), sign_in: await line(account).getByRole("button", { name: "Sign in" }).count() });
+  expect([await seen("far"), await seen("soon"), await seen("close"), await seen("today"), await seen("tomorrow"), await seen("old"), await seen("off")]).toEqual([
+    { says: "Signed in till 30 Jun 2099, 09:00.", warned: 0, sign_in: 0 },
+    { says: "Its sign-in ends in 4 days, on 5 Mar 2099, 12:30.", warned: 1, sign_in: 1 },
+    { says: "Its sign-in ends in 3 days, on 4 Mar 2099, 08:00.", warned: 1, sign_in: 1 },
+    { says: "Its sign-in ends today, on 1 Mar 2099, 17:00.", warned: 1, sign_in: 1 },
+    { says: "Its sign-in ends tomorrow, on 2 Mar 2099, 10:00.", warned: 1, sign_in: 1 },
+    { says: "Its sign-in ended 30 Nov 2026, 09:00.", warned: 1, sign_in: 1 },
+    { says: "Not signed in.", warned: 1, sign_in: 1 },
+  ]);
   await k.kill();
 });

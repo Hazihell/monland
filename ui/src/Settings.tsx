@@ -6,6 +6,7 @@ import { Archived, Set } from "./Agent.tsx";
 import { Back } from "./Back.tsx";
 import { holds, note, signed_out } from "./Montroop.ts";
 import { Owned } from "./Owned.tsx";
+import { SignIns } from "./SignIn.tsx";
 import { Tokens } from "./Tokens.tsx";
 import { ACCENTS, prefs_set, usePrefs, type Theme } from "./Prefs.ts";
 import { push_state, push_sub, push_turn, type Bell, type Notify } from "./Push.ts";
@@ -106,7 +107,8 @@ export function Settings(): ReactNode {
     <section className="page settings">
       <header className="head"><Back to="/" label="Back to your mons" /><h1>Settings</h1></header>
       <div className="scroll">
-        <h2 className="label pt-2">Accent</h2>
+        <SignIns />
+        <h2 className="label">Accent</h2>
         <div className="swatches">
           {ACCENTS.map((hex) => (
             <button key={hex} type="button" aria-label={"Accent #" + hex} aria-pressed={hex === accent} onClick={() => prefs_set({ accent: hex })}><i style={{ "--s": "#" + hex } as Swatch} /></button>

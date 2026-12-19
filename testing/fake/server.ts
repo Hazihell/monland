@@ -39,9 +39,11 @@ const CACHED = new Set<string>();
 // a usage limit's reset, by vendor and credential (a sign-in, an API key),
 // as each account has its own limits
 const LIMITED = new Map<string, number>();
-const REFUSE = new Set<string>();
+const REFUSALS_LEFT = new Map<string, number>();
+const CODES = new Map<string, string>();
 export const EMAIL = "tester@example.com";
 export const ACCOUNT = "5e1f0c2a-7d3b-4f6e-9a8c-1b2d3e4f5a6b";
+const CLAUDE_CODE = "9d1c250a-e61b-44d9-88ed-5944d1962f5e";
 const B62 = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz";
 
 // the claude.ai connectors the fake account has, their calls answered by
@@ -210,6 +212,15 @@ function limit_key(vendor: Vendor, req: Request): string {
   return vendor + " " + (req.headers.get("authorization") ?? req.headers.get("x-api-key") ?? "");
 }
 
+function refused(vendor: string): boolean {
+  const n = REFUSALS_LEFT.get(vendor) ?? 0;
+  if (n === 0) {
+    return false;
+  }
+  REFUSALS_LEFT.set(vendor, n - 1);
+  return true;
+}
+
 function json(status: number, body: object, headers: Record<string, string> = {}): Response {
   return Response.json(body, { status, headers });
 }
@@ -371,16 +382,31 @@ async function sign_in(url: URL, req: Request): Promise<Response | null> {
     case "/oauth/token":
     case "/v1/oauth/token": {
       const claude = url.pathname === "/v1/oauth/token";
-      if (field("grant_type") === "refresh_token" && REFUSE.delete(claude ? "claude-sub" : "openai-sub")) {
+      const code = field("grant_type") === "authorization_code" ? field("code") ?? "" : null;
+      if (claude && code !== null && (CODES.get(code) ?? "") !== crypto.createHash("sha256").update(field("code_verifier") ?? "").digest("base64url")) {
+        return json(400, { error: "invalid_grant", error_description: "Invalid 'code' in request, please check the code and try again" });
+      }
+      CODES.delete(code ?? "");
+      if (field("grant_type") === "refresh_token" && refused(claude ? "claude-sub" : "openai-sub")) {
         return claude
           ? json(400, { error: "invalid_grant", error_description: "Refresh token not found or invalid" })
           : json(401, { error: { message: "Your refresh token has expired. Please log out and sign in again.", type: "invalid_request_error", code: "refresh_token_expired", param: null } });
       }
       return json(200, claude ? { token_type: "Bearer", access_token: id("sk-ant-oat01-", 80), refresh_token: id("sk-ant-ort01-", 80), expires_in: 28800, scope: "user:inference user:profile user:sessions:claude_code user:mcp_servers", account: { uuid: ACCOUNT, email_address: EMAIL }, organization: { uuid: ACCOUNT, name: EMAIL + "'s Organization" } } : chatgpt_tokens());
     }
+    case "/oauth/authorize": {
+      const challenge = /^z-([\w-]{43})$/.exec(url.search.slice(1))?.[1];
+      if (url.hostname !== "claude.ai" || challenge === undefined) {
+        return null;
+      }
+      const whole = new URLSearchParams({ code: "true", client_id: CLAUDE_CODE, response_type: "code", redirect_uri: "https://platform.claude.com/oauth/code/callback", scope: "user:profile user:inference user:sessions:claude_code user:mcp_servers", code_challenge: challenge, code_challenge_method: "S256", state: id("", 43) });
+      return Response.redirect("https://claude.com/cai/oauth/authorize?" + whole.toString(), 302);
+    }
     case "/cai/oauth/authorize": {
       const back = new URL(url.searchParams.get("redirect_uri") ?? "");
-      back.search = new URLSearchParams({ code: id("", 40), state: url.searchParams.get("state") ?? "" }).toString();
+      const code = id("", 40);
+      CODES.set(code, url.searchParams.get("code_challenge") ?? "");
+      back.search = new URLSearchParams({ code, state: url.searchParams.get("state") ?? "" }).toString();
       return Response.redirect(back.toString(), 302);
     }
     case "/oauth/code/callback":
@@ -476,7 +502,7 @@ async function model(req: Request, vendor: Vendor, url: URL): Promise<Response> 
       LIMITED.set(limited, order.reset);
     }
     if (order.kind === "auth-expired") {
-      REFUSE.add(vendor);
+      REFUSALS_LEFT.set(vendor, (REFUSALS_LEFT.get(vendor) ?? 0) + 1);
     }
     return failure(vendor, name, order.kind, order.reset);
   }
@@ -528,7 +554,7 @@ async function control(req: Request): Promise<Response> {
   }
   if (url.pathname === "/clear") {
     QUEUE.length = 0;
-    REFUSE.clear();
+    REFUSALS_LEFT.clear();
     LIMITED.clear();
     return json(200, {});
   }

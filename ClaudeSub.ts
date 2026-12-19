@@ -11,6 +11,7 @@ import { live_push, type Live } from "./View.ts";
 import * as config from "./Config.ts";
 import { err_why } from "./Err.ts";
 import { get, parse, text_of } from "./Json.ts";
+import type { Done, Login, Plan } from "./SignIns.ts";
 import { HELD, MCP } from "./Wire.ts";
 
 export const SUMS = 4;
@@ -85,6 +86,19 @@ const OVERAGE = "usage limit: extra usage";
 
 const STEERING = "new messages came in; they follow, each saying who sent it";
 
+const LINK = /^(https:\/\/\S+)\r?\n/m;
+
+const LINK_WAIT = 30e3;
+
+const CODE_WAIT = 60e3;
+
+// what `claude auth login` runs to open its page: nothing, as it opens on
+// the user's own device
+const NO_BROWSER = "true";
+
+// the code claude.ai's page shows: Claude Code's, then its state
+const CODE = /^[^\s#]+#[^\s#]+$/;
+
 type Sdk = typeof import("@anthropic-ai/claude-agent-sdk");
 
 type Code = {
@@ -134,8 +148,64 @@ export namespace ClaudeSub {
   }
 
   function sign_in(account: string): string {
-    const named = account === "" ? "" : " (account " + account + ")";
-    return "claude-sub" + named + " is not signed in, or its sign-in expired: run `troop serve claude login" + (account === "" ? "" : " --account " + account) + "` on the server";
+    return "claude-sub" + named(account) + " is not signed in, or its sign-in ended: sign in again in Montroop's Settings, or with `" + login_cmd(account) + "` on the server";
+  }
+
+  function named(account: string): string {
+    return account === "" || account === config.PERSONAL ? "" : " (account " + account + ")";
+  }
+
+  function login_cmd(account: string): string {
+    return "troop serve claude login" + (named(account) === "" ? "" : " --account " + account);
+  }
+
+  function day(ms: number): string {
+    return new Date(ms).toISOString().slice(0, 10);
+  }
+
+  export const sign_ins: Plan = {
+    name     : "Claude",
+    accounts : config.claude_accounts,
+    state    : (account) => config.claude_sign_in(config.claude_dir(account)),
+    login,
+  };
+
+  async function login(account: string): Promise<Login> {
+    const run = Bun.spawn([ClaudeSub.bin(), "auth", "login", "--claudeai"], { env: { ...ClaudeSub.env(config.claude_dir(account)), BROWSER: NO_BROWSER }, stdin: "pipe", stdout: "pipe", stderr: "pipe", windowsHide: true });
+    let [out, err] = ["", ""];
+    const { promise: link, resolve: found } = Promise.withResolvers<string | null>();
+    void (async () => {
+      for await (const text of run.stdout.pipeThrough(new TextDecoderStream())) {
+        out += text;
+        const url = LINK.exec(out)?.[1];
+        if (url !== undefined) {
+          found(url);
+        }
+      }
+    })();
+    void (async () => {
+      for await (const text of run.stderr.pipeThrough(new TextDecoderStream())) {
+        err += text;
+      }
+    })();
+    void run.exited.then(() => found(null));
+    const wait = setTimeout(() => found(null), LINK_WAIT);
+    const url = await link;
+    clearTimeout(wait);
+    if (url === null) {
+      run.kill();
+      throw new Error(run.exitCode === null ? "Claude Code gave no sign-in link in " + LINK_WAIT / 1e3 + " s." : "Claude Code ended before giving a sign-in link: " + (err.trim() || "exit " + run.exitCode) + ".");
+    }
+    const code = async (text: string): Promise<Done> => {
+      if (!CODE.test(text.trim())) {
+        return { ok: false, why: "That isn't the whole code: copy all of it, with the # in the middle." };
+      }
+      void run.stdin.write(text.trim() + "\n");
+      void run.stdin.flush();
+      const exit = await Promise.race([run.exited, Bun.sleep(CODE_WAIT).then(() => null)]);
+      return exit === 0 ? { ok: true } : { ok: false, why: err.trim().split("\n").at(-1) || (exit === null ? "Claude Code didn't finish signing in in " + CODE_WAIT / 1e3 + " s." : "Claude Code's sign-in failed (exit " + exit + ").") };
+    };
+    return { url, code, cancel: () => run.kill() };
   }
 
   export function env(dir: string): Record<string, string | undefined> {
@@ -196,27 +266,36 @@ export namespace ClaudeSub {
     const account = args[1] ?? config.PERSONAL;
     const dir = config.claude_dir(account);
     if (args[0] === "status") {
-      const run = Bun.spawn([ClaudeSub.bin(), "auth", "status"], { env: ClaudeSub.env(dir), stdio: ["ignore", "pipe", "inherit"] });
-      const out = await new Response(run.stdout).text();
-      await run.exited;
-      let st: unknown = null;
-      try {
-        st = JSON.parse(out);
-      } catch {
-        console.log(out.trim());
-        process.exitCode = run.exitCode ?? 1;
-        return;
-      }
-      const type = get(st, "subscriptionType");
-      const plan = type ? " (" + text_of(type) + " plan)" : "";
-      const named = account === config.PERSONAL ? "" : " (account " + account + ")";
-      console.log(get(st, "loggedIn") ? "Signed in to Claude" + named + " as " + text_of(get(st, "email"), "an account") + plan + "; sign-in in " + dir + "." : "Not signed in to Claude" + named + ".");
-      process.exitCode = get(st, "loggedIn") ? 0 : 1;
-      return;
+      return await status(account, dir);
     }
     const cmd = args[0] === "logout" ? ["logout"] : ["login", "--claudeai"];
     const run = Bun.spawn([ClaudeSub.bin(), "auth", ...cmd], { env: ClaudeSub.env(dir), stdio: ["inherit", "inherit", "inherit"] });
     process.exitCode = await run.exited;
+  }
+
+  async function status(account: string, dir: string): Promise<void> {
+    const run = Bun.spawn([ClaudeSub.bin(), "auth", "status"], { env: ClaudeSub.env(dir), stdio: ["ignore", "pipe", "inherit"] });
+    const out = await new Response(run.stdout).text();
+    await run.exited;
+    let st: unknown = null;
+    try {
+      st = JSON.parse(out);
+    } catch {
+      console.log(out.trim());
+      process.exitCode = run.exitCode ?? 1;
+      return;
+    }
+    const s = config.claude_sign_in(dir);
+    const on = get(st, "loggedIn") === true && s.$ !== "ended";
+    const type = get(st, "subscriptionType");
+    const plan = type ? " (" + text_of(type) + " plan)" : "";
+    const again = " Sign in again in Montroop's Settings, or with `" + login_cmd(account) + "` here.";
+    console.log(
+      on ? "Signed in to Claude" + named(account) + " as " + text_of(get(st, "email"), "an account") + plan + "; sign-in in " + dir + "." + (s.$ === "in" && s.ends !== null ? " It ends " + day(s.ends) + "." : "") :
+      s.$ === "ended" ? "Not signed in to Claude" + named(account) + ": its sign-in ended" + (s.ended === null ? "." : " " + day(s.ended) + ".") + again :
+      "Not signed in to Claude" + named(account) + ".",
+    );
+    process.exitCode = on ? 0 : 1;
   }
 
   export function ask(ask: Ask, on: (ev: Event) => void): Try {
@@ -552,7 +631,7 @@ export namespace ClaudeSub {
       }
       if (msg.type === "assistant" && msg.error === "authentication_failed") {
         await ClaudeSub.settle(code);
-        return { text: sign_in(account(ask)) };
+        return { text: sign_in(account(ask)), signed_out: { provider: "claude", account: ask.account ?? config.PERSONAL } };
       }
       hit ||= msg.type === "assistant" && msg.error === "rate_limit";
       err = msg.type === "assistant" ? msg.error ?? err : err;

@@ -9,6 +9,7 @@ import * as Prompts from "./Prompts.ts";
 import * as config from "./Config.ts";
 import { err_why } from "./Err.ts";
 import { get, text_of } from "./Json.ts";
+import type { Whose } from "./SignIns.ts";
 
 export type Kind = "user" | "work" | "mind" | "reply" | "tool" | "echo" | "note";
 
@@ -83,7 +84,8 @@ export type End = {
   limits?: number;
   vendor?: Vendor;
   gone?  : boolean;
-  extra? : boolean;
+  extra?  : boolean;
+  signed_out?: Whose;
 };
 
 // the per-process state a call reads and changes, as a held call's holder

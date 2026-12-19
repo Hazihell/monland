@@ -7,6 +7,7 @@ import { err_why } from "./Err.ts";
 import { Limit } from "./Limit.ts";
 import { Pick } from "./Pick.ts";
 import * as Prompts from "./Prompts.ts";
+import type { Whose } from "./SignIns.ts";
 import type { Timer } from "./Timer.ts";
 import { FIT, HEAD, IMAGE, image_kind, LINES, MEDIA, media_ext, PIXELS, STORED, TOKEN, type Pending } from "./View.ts";
 import { move_over } from "./Write.ts";
@@ -16,7 +17,7 @@ type Root = Msg & { i: number; size: number; date: string };
 // from: the agent whose message it is, by id
 // held: what a held call's event that made it is known by (Held), so a
 // replay after a restart doesn't log it twice
-export type Msg = { kind: Kind; text: string; date?: string; images?: string[]; imported?: boolean; line?: string; more?: boolean; page?: boolean; act?: string; from?: string; held?: string } & Pair;
+export type Msg = { kind: Kind; text: string; date?: string; images?: string[]; imported?: boolean; line?: string; more?: boolean; page?: boolean; act?: string; from?: string; held?: string; signed_out?: Whose } & Pair;
 
 // result: a tool call's message holds its result too, after the newline
 // at result in its whole text

@@ -12,6 +12,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 import type { Vendor } from "./AskAI.ts";
 import { Anthropic } from "./Anthropic.ts";
+import { ClaudeSub } from "./ClaudeSub.ts";
 import { Code } from "./Code.ts";
 import { Codex } from "./Codex.ts";
 import * as config from "./Config.ts";
@@ -19,14 +20,15 @@ import type { Driver, Job } from "./Driver.ts";
 import { Loop } from "./Loop.ts";
 import { OpenAI } from "./OpenAI.ts";
 import { LABELS, Pick } from "./Pick.ts";
+import type { Plan } from "./SignIns.ts";
 
 type Kind = Job["account"]["kind"];
 
 // each provider's accounts, as the vendors the rest of Montroop names, and
 // the driver for a job on each
-const PROVIDERS: Record<string, Record<Kind, { vendor: Vendor; driver: () => Driver }>> = {
+const PROVIDERS: Record<string, Record<Kind, { vendor: Vendor; driver: () => Driver; sign_in?: Plan }>> = {
   claude: {
-    plan : { vendor: "claude-sub", driver: () => Code.native },
+    plan : { vendor: "claude-sub", driver: () => Code.native, sign_in: ClaudeSub.sign_ins },
     key  : { vendor: "claude-api", driver: () => Loop.over(Anthropic.wire, "claude-api") },
   },
   openai: {
@@ -67,6 +69,10 @@ export namespace Providers {
       return Pick.no_effort(model, job.effort) + ".";
     }
     return driver();
+  }
+
+  export function sign_ins(): Array<[string, Plan]> {
+    return Object.entries(PROVIDERS).flatMap(([name, { plan }]): Array<[string, Plan]> => (plan.sign_in === undefined || !config.OFFER.vendors.includes(plan.vendor) ? [] : [[name, plan.sign_in]]));
   }
 
   // the folders of the skills a provider's harness lists to its model by

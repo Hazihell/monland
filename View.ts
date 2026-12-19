@@ -7,6 +7,7 @@ import type { Timer } from "./Timer.ts";
 import type { Item } from "./Todo.ts";
 import type { Bg, Job } from "./Machine.ts";
 import type { Mode, Status } from "./Session.ts";
+import type { Whose } from "./SignIns.ts";
 import type { Told } from "./Wire.ts";
 import { rec } from "./Json.ts";
 import { wake_read, type Outcome, type Read, type Sender } from "./Wake.ts";
@@ -15,7 +16,7 @@ export type Part = [number, number];
 
 // pages: a message split in memory comes whole, under its first page's id;
 // echo: a tool call's result, logged in the call's message
-type Entry = { kind: Kind; text: string; echo?: string; date?: string; images?: string[]; of?: string; tool?: string; from?: string; pages?: number };
+type Entry = { kind: Kind; text: string; echo?: string; date?: string; images?: string[]; of?: string; tool?: string; from?: string; pages?: number; signed_out?: Whose };
 
 export type Queued = { kind: Kind; text: string };
 
@@ -252,7 +253,7 @@ export type Act =
 export type Row =
   | { $: "Sum"; id: number; n: number; msgs: number; text: string }
   | { $: "Box"; id: number; n: number; msgs: number; text: string; rows: Row[] }
-  | { $: "Msg"; id: number | null; kind: Kind; who: string; text: string; body: Md.Block[]; call: Call.Call | null; images: string[]; queued?: boolean; from?: string; of?: string; writing?: true; report?: Report }
+  | { $: "Msg"; id: number | null; kind: Kind; who: string; text: string; body: Md.Block[]; call: Call.Call | null; images: string[]; queued?: boolean; from?: string; of?: string; writing?: true; report?: Report; signed_out?: Whose }
   | { $: "Line"; id: number | null; call: Call.Call; echo: string | null; rows: Row[]; phase?: Phase }
   | { $: "Cap"; text: string; think?: true; wait?: true }
 
@@ -1084,7 +1085,7 @@ const APART = new WeakMap<Entry, Row[]>();
 function whole_rows(id: number | null, entry: Entry, before: Entry | undefined): Row[] {
   const of = entry_of(entry, before);
   const made = of.apart ? APART : ROWS;
-  const rows = made.get(entry) ?? (entry.echo === undefined ? entry_rows(id, entry.kind, entry.text, entry.images, of, entry.from, entry.of) : pair_rows(id, entry, entry.echo));
+  const rows = made.get(entry) ?? (entry.echo === undefined ? entry_rows(id, entry.kind, entry.text, entry.images, of, entry.from, entry.of, entry.signed_out) : pair_rows(id, entry, entry.echo));
   made.set(entry, rows);
   return rows;
 }
@@ -1144,7 +1145,7 @@ function entry_of(entry: Entry, before: Entry | undefined): Of {
   return { tool: entry.tool ?? "", apart: entry.kind === "echo" && entry.of !== undefined && before?.of !== entry.of };
 }
 
-function entry_rows(id: number | null, kind: Kind, text: string, images: string[] = [], of: Of = { tool: "", apart: false }, from?: string, pair?: string): Row[] {
+function entry_rows(id: number | null, kind: Kind, text: string, images: string[] = [], of: Of = { tool: "", apart: false }, from?: string, pair?: string, signed_out?: Whose): Row[] {
   const call = kind === "tool" ? Call.call_parse(text) : null;
   const read = kind === "work" ? wake_read(text) : null;
   const wake = read?.outcome === "stopped" && read.text.startsWith("by ") ? { ...read, outcome: null, text: "Stopped " + read.text } : read;
@@ -1154,7 +1155,7 @@ function entry_rows(id: number | null, kind: Kind, text: string, images: string[
   const named = body.some((b) => b.$ === "File" && b.k.startsWith(label));
   const who = wake?.who ?? WHO[kind] ?? (kind === "echo" && of.apart && !named ? label : "");
   const pics = images.filter((name) => !text.includes("/" + name));
-  const sent = { ...(from === undefined ? {} : { from }), ...(pair === undefined ? {} : { of: pair }), ...(wake === null ? {} : { report: report_of(wake) }) };
+  const sent = { ...(from === undefined ? {} : { from }), ...(pair === undefined ? {} : { of: pair }), ...(wake === null ? {} : { report: report_of(wake) }), ...(signed_out === undefined ? {} : { signed_out }) };
   return call === null && body.length === 0 && pics.length === 0 ? [] : [{ $: "Msg", id, kind, who, text, body, call, images: pics, ...sent }];
 }
 
