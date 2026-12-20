@@ -210,13 +210,13 @@ const fits =
   (SETS.length === 0 || service_run !== null);
 
 // a script's commands read their own arguments, a text of any words
-const door = ["message", "notify", "subagent", "token"].includes(process.argv[2]) ? TREE.kids?.find((k) => key(k) === process.argv[2]) : undefined;
-if (door !== undefined) {
+const scripted = ["message", "notify", "subagent", "token"].includes(process.argv[2]) ? TREE.kids?.find((k) => key(k) === process.argv[2]) : undefined;
+if (scripted !== undefined) {
   const raw = process.argv.slice(2);
-  const asked = HELPS.includes(raw[1] ?? "") || (door.kids !== undefined && HELPS.includes(raw[2] ?? ""));
+  const asked = HELPS.includes(raw[1] ?? "") || (scripted.kids !== undefined && HELPS.includes(raw[2] ?? ""));
   const code = asked || raw.length === 1 ? 2 : raw[0] === "token" ? (await import("./Token.ts")).Token.cli(raw.slice(1)) : await (await import("./Remote.ts")).main(raw);
   if (code === 2) {
-    const all = rows(door, "troop " + door.use, 0);
+    const all = rows(scripted, "troop " + scripted.use, 0);
     const width = Math.max(31, ...all.map(([use]) => use.length + 2));
     console.log(all.map(([use, about]) => use.padEnd(width) + about).join("\n"));
   }

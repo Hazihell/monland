@@ -1,6 +1,6 @@
 // Remote
 // ======
-// The script door's CLI (Script): `troop message`, `troop notify` and
+// The CLI of scripts' calls (Script): `troop message`, `troop notify` and
 // `troop subagent`, each one call of the token's mon's tool, as a client of
 // the server at TROOP_URL (by default this computer's device's, else this
 // computer's), signed in with TROOP_TOKEN (Token). A text given as - is read
