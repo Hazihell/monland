@@ -14,7 +14,7 @@ import { get, parse, text_of } from "./Json.ts";
 import type { Done, Login, Plan } from "./SignIns.ts";
 import { HELD, MCP } from "./Wire.ts";
 
-export const SUMS = 4;
+const SUMS = 4;
 
 // not WebFetch: except on a few docs sites, it hands Claude a second
 // model's answer about the page (fetched by this computer), not the page
@@ -171,7 +171,7 @@ export namespace ClaudeSub {
   };
 
   async function login(account: string): Promise<Login> {
-    const run = Bun.spawn([ClaudeSub.bin(), "auth", "login", "--claudeai"], { env: { ...ClaudeSub.env(config.claude_dir(account)), BROWSER: NO_BROWSER }, stdin: "pipe", stdout: "pipe", stderr: "pipe", windowsHide: true });
+    const run = Bun.spawn([bin(), "auth", "login", "--claudeai"], { env: { ...env(config.claude_dir(account)), BROWSER: NO_BROWSER }, stdin: "pipe", stdout: "pipe", stderr: "pipe", windowsHide: true });
     let [out, err] = ["", ""];
     const { promise: link, resolve: found } = Promise.withResolvers<string | null>();
     void (async () => {
@@ -209,8 +209,8 @@ export namespace ClaudeSub {
   }
 
   export function env(dir: string): Record<string, string | undefined> {
-    const own = ClaudeSub.home(dir);
-    return { ...ClaudeSub.bare_env(), ...quiet(dir), ...ENV, ...own };
+    const own = home(dir);
+    return { ...bare_env(), ...quiet(dir), ...ENV, ...own };
   }
 
   // the QUIET switches in the settings of an account's folder, which a
@@ -269,12 +269,12 @@ export namespace ClaudeSub {
       return await status(account, dir);
     }
     const cmd = args[0] === "logout" ? ["logout"] : ["login", "--claudeai"];
-    const run = Bun.spawn([ClaudeSub.bin(), "auth", ...cmd], { env: ClaudeSub.env(dir), stdio: ["inherit", "inherit", "inherit"] });
+    const run = Bun.spawn([bin(), "auth", ...cmd], { env: env(dir), stdio: ["inherit", "inherit", "inherit"] });
     process.exitCode = await run.exited;
   }
 
   async function status(account: string, dir: string): Promise<void> {
-    const run = Bun.spawn([ClaudeSub.bin(), "auth", "status"], { env: ClaudeSub.env(dir), stdio: ["ignore", "pipe", "inherit"] });
+    const run = Bun.spawn([bin(), "auth", "status"], { env: env(dir), stdio: ["ignore", "pipe", "inherit"] });
     const out = await new Response(run.stdout).text();
     await run.exited;
     let st: unknown = null;
@@ -307,7 +307,7 @@ export namespace ClaudeSub {
       end.text = "stopped";
       abort.abort();
     };
-    const done = ClaudeSub.run(ask, on, abort.signal, limit).then(
+    const done = run(ask, on, abort.signal, limit).then(
       (out) => abort.signal.aborted || Object.assign(end, out),
       (err: unknown) => (end.text ||= err_why(err)),
     ).then(() => {
@@ -322,7 +322,7 @@ export namespace ClaudeSub {
     const dir = config.claude_dir(account(ask));
     return {
       abortController        : new AbortController(),
-      env                    : { ...ClaudeSub.env(dir), ...Object.fromEntries(MODEL_SLOTS.map((slot) => [slot, ask.model])) },
+      env                    : { ...env(dir), ...Object.fromEntries(MODEL_SLOTS.map((slot) => [slot, ask.model])) },
       cwd                    : dir,
       model                  : ask.model,
       effort                 : ask.effort === "" ? undefined : ask.effort as Options["effort"],
@@ -350,16 +350,16 @@ export namespace ClaudeSub {
     };
   }
 
-  export function mcp(server: string): Parameters<Query["setMcpServers"]>[0] {
-    return server ? { [MCP]: { type: "http", url: ClaudeSub.url(server), alwaysLoad: true, timeout: OUTLASTS_CLAUDE_CODES_MCP_TIMEOUT } } : {};
+  function mcp(server: string): Parameters<Query["setMcpServers"]>[0] {
+    return server ? { [MCP]: { type: "http", url: url(server), alwaysLoad: true, timeout: OUTLASTS_CLAUDE_CODES_MCP_TIMEOUT } } : {};
   }
 
-  export function url(server: string): string {
+  function url(server: string): string {
     return server + "?prefix=" + HELD;
   }
 
 
-  export function slot(ask: Ask, signal: AbortSignal): Promise<boolean> {
+  function slot(ask: Ask, signal: AbortSignal): Promise<boolean> {
     return new Promise((ok) => {
       if (signal.aborted) {
         return ok(false);
@@ -371,11 +371,11 @@ export namespace ClaudeSub {
       const wait: Wait = { imp: ask.yields !== undefined, n: SLOTS.n++, go: () => (signal.removeEventListener("abort", off), ok(true)) };
       signal.addEventListener("abort", off, { once: true });
       SLOTS.waits.push(wait);
-      ClaudeSub.grant();
+      grant();
     });
   }
 
-  export function grant(): void {
+  function grant(): void {
     SLOTS.waits.sort((a, b) => Number(a.imp) - Number(b.imp) || a.n - b.n);
     while (SLOTS.busy < SUMS) {
       const wait = SLOTS.waits.shift();
@@ -387,17 +387,17 @@ export namespace ClaudeSub {
     }
   }
 
-  export function free(): void {
+  function free(): void {
     SLOTS.busy -= 1;
-    ClaudeSub.grant();
+    grant();
   }
 
-  export function start(sdk: Sdk, bin: string, ask: Ask, patient: boolean): Code {
+  function start(sdk: Sdk, bin: string, ask: Ask, patient: boolean): Code {
     const box = inbox();
     let gone = () => {};
     const exit = new Promise<void>((ok) => (gone = ok));
     if (patient) {
-      void exit.then(ClaudeSub.free);
+      void exit.then(free);
     }
     const code = { box, proc: null, exit, gone, over: false, cut: null } as Omit<Code, "q"> as Code;
     const spawn = (o: SpawnOptions) => {
@@ -408,7 +408,7 @@ export namespace ClaudeSub {
       return proc;
     };
     const hooks = {
-      PostToolBatch : [{ hooks: [() => Promise.resolve(ClaudeSub.after_tools(code, ask))] }],
+      PostToolBatch : [{ hooks: [() => Promise.resolve(after_tools(code, ask))] }],
     };
     const all = { ...options(ask, sdk.BUILTIN_TOOL_NAMES, sdk.SYSTEM_PROMPT_DYNAMIC_BOUNDARY), pathToClaudeCodeExecutable: bin, spawnClaudeCodeProcess: spawn, hooks };
     try {
@@ -420,7 +420,7 @@ export namespace ClaudeSub {
     return code;
   }
 
-  export function close(code: Code): Promise<void> {
+  function close(code: Code): Promise<void> {
     code.box.close();
     try {
       code.q.close();
@@ -431,7 +431,7 @@ export namespace ClaudeSub {
     return code.exit;
   }
 
-  export function read(code: Code): Promise<IteratorResult<SDKMessage>> {
+  function read(code: Code): Promise<IteratorResult<SDKMessage>> {
     const next = code.q.next().catch((err: unknown) => {
       throw new Died(err_why(err));
     });
@@ -439,11 +439,11 @@ export namespace ClaudeSub {
     return next;
   }
 
-  export async function connect(code: Code, server: string, signal: AbortSignal): Promise<string | null> {
+  async function connect(code: Code, server: string, signal: AbortSignal): Promise<string | null> {
     if (server === "") {
       return null;
     }
-    const out = await Agent.unless_stopped(code.q.setMcpServers(ClaudeSub.mcp(server)), signal);
+    const out = await Agent.unless_stopped(code.q.setMcpServers(mcp(server)), signal);
     const err = out?.errors?.[MCP];
     return err === undefined ? null : "claude-sub couldn't reach Montroop's tools: " + err;
   }
@@ -458,20 +458,20 @@ export namespace ClaudeSub {
   export function note(info: SDKRateLimitInfo, ask: Ask): void {
     const bills = info.isUsingOverage === true || info.overageStatus === "allowed" || info.overageStatus === "allowed_warning";
     const on = info.status === "rejected" || info.isUsingOverage === true;
-    Limit.note(Limit.key(ask), on && bills ? ClaudeSub.reset(info) ?? Date.now() + LIMIT : null);
+    Limit.note(Limit.key(ask), on && bills ? reset(info) ?? Date.now() + LIMIT : null);
     if (!on) {
       Limit.lift(Limit.key(ask));
     }
   }
 
-  export function off(ask: Ask, off: Off, acted: boolean): Partial<End> {
+  function off(ask: Ask, off: Off, acted: boolean): Partial<End> {
     if (ask.patient !== true) {
       console.error(ask.model + ": " + off.why.slice(0, 300));
     }
     return { text: off.say, why: off.why, stop: "down", off: true, acted, until: off.until, limits: off.limits, extra: off.extra };
   }
 
-  export async function run(ask: Ask, on: (ev: Event) => void, signal: AbortSignal, limit: Limit): Promise<Partial<End>> {
+  async function run(ask: Ask, on: (ev: Event) => void, signal: AbortSignal, limit: Limit): Promise<Partial<End>> {
     const bin = ClaudeSub.bin();
     const sdk = await ClaudeSub.sdk();
     let seen: Live[] = [];
@@ -492,18 +492,18 @@ export namespace ClaudeSub {
       for (let tries = 0; !signal.aborted; ) {
         const guarded = await Limit.guard(limit, Limit.key(ask), acted.v);
         if (guarded !== null) {
-          return ClaudeSub.off(ask, guarded, acted.v);
+          return off(ask, guarded, acted.v);
         }
         if (signal.aborted) {
           continue;
         }
         if (code === null) {
           const patient = ask.patient === true;
-          if (patient && !(await ClaudeSub.slot(ask, signal))) {
+          if (patient && !(await slot(ask, signal))) {
             return {};
           }
-          code = ClaudeSub.start(sdk, bin, ask, patient);
-          const fail = await ClaudeSub.connect(code, ask.server, signal);
+          code = start(sdk, bin, ask, patient);
+          const fail = await connect(code, ask.server, signal);
           if (fail !== null) {
             return { text: fail, stop: "down" };
           }
@@ -512,20 +512,20 @@ export namespace ClaudeSub {
           }
           // Claude Code passes on no note of its tools' list: Montroop gives them
           // in the first message
-          const notes = ask.server === "" ? [] : await Agent.notes(ClaudeSub.url(ask.server), signal);
-          await ClaudeSub.first_message(code, ask, notes);
+          const notes = ask.server === "" ? [] : await Agent.notes(url(ask.server), signal);
+          await first_message(code, ask, notes);
         } else {
-          await ClaudeSub.go_on(code, ask, lead);
+          await go_on(code, ask, lead);
         }
         let got: Out | null;
         try {
-          got = await ClaudeSub.turn(code, ask, emit, log, signal, acted, () => (seen = []));
+          got = await turn(code, ask, emit, log, signal, acted, () => (seen = []));
         } catch (err) {
-          if (!ClaudeSub.died_before_saying(err, said, signal) || tries > 0) {
+          if (!died_before_saying(err, said, signal) || tries > 0) {
             throw err;
           }
           tries += 1;
-          void ClaudeSub.close(code);
+          void close(code);
           code = null;
           continue;
         }
@@ -540,18 +540,18 @@ export namespace ClaudeSub {
         limit.n += 1;
         const keep_code_across_limit = acted.v;
         if (!keep_code_across_limit) {
-          void ClaudeSub.close(code);
+          void close(code);
           code = null;
         }
-        const off = await Limit.hit(limit, got.limit.until, acted.v, got.limit.text, got.limit.extra);
-        if (off !== null) {
-          return ClaudeSub.off(ask, off, acted.v);
+        const hit = await Limit.hit(limit, got.limit.until, acted.v, got.limit.text, got.limit.extra);
+        if (hit !== null) {
+          return off(ask, hit, acted.v);
         }
       }
       return {};
     } finally {
       if (code !== null) {
-        void ClaudeSub.close(code);
+        void close(code);
       }
       if (signal.aborted) {
         Agent.fail("stopped", seen).entries.forEach((e) => on({ $: "Entry", ...e }));
@@ -561,7 +561,7 @@ export namespace ClaudeSub {
 
   // a new Claude Code's message: the call's blocks and every message steered
   // into the call so far (AskAI.steered)
-  export async function first_message(code: Code, ask: Ask, notes: string[]): Promise<void> {
+  async function first_message(code: Code, ask: Ask, notes: string[]): Promise<void> {
     await AskAI.steered(ask);
     const blocks = Agent.noted(ask.blocks, notes).filter((b) => b.text !== "");
     const taken = AskAI.taken(ask);
@@ -570,20 +570,20 @@ export namespace ClaudeSub {
 
   // a kept Claude Code's turn goes on (after a limit's reset: lead), with
   // the messages steered in since, in one message: two would start two turns
-  export async function go_on(code: Code, ask: Ask, lead: string[]): Promise<void> {
+  async function go_on(code: Code, ask: Ask, lead: string[]): Promise<void> {
     const say = await AskAI.steered(ask);
     const texts = [...lead.map((text) => AskAI.labeled({ text, imgs: [], from: Prompts.sender("app") })), ...(say === null ? [] : [say.text])];
     code.box.put(texts.length === 0 ? [AskAI.labeled({ text: Prompts.prompt("continue"), imgs: [], from: Prompts.sender("app") })] : texts, say?.imgs ?? []);
   }
 
-  export function died_before_saying(err: unknown, said: boolean, signal: AbortSignal): boolean {
+  function died_before_saying(err: unknown, said: boolean, signal: AbortSignal): boolean {
     return err instanceof Died && !said && !signal.aborted;
   }
 
   // after a batch of tool calls, before the next request, the turn stops,
   // the tools' results in: under extra usage (a limit), or for steered
   // messages, which go on it in our words (go_on), not Claude Code's
-  export function after_tools(code: Code, ask: Ask): SyncHookJSONOutput {
+  function after_tools(code: Code, ask: Ask): SyncHookJSONOutput {
     code.cut = code.over ? "over" : ask.steer?.pending() === true ? "steer" : null;
     return code.cut === null ? {} : { continue: false, stopReason: code.cut === "over" ? OVERAGE : STEERING };
   }
@@ -597,14 +597,14 @@ export namespace ClaudeSub {
     return !whole && (hit || over || info?.status === "rejected");
   }
 
-  export async function turn(code: Code, ask: Ask, emit: Emit, log: (ev: Event) => void, signal: AbortSignal, acted: { v: boolean }, fresh: () => void): Promise<Out | null> {
+  async function turn(code: Code, ask: Ask, emit: Emit, log: (ev: Event) => void, signal: AbortSignal, acted: { v: boolean }, fresh: () => void): Promise<Out | null> {
     const stopped = new Promise<"stop">((ok) => (signal.aborted ? ok("stop") : signal.addEventListener("abort", () => ok("stop"), { once: true })));
     let info: SDKRateLimitInfo | null = null;
     let hit = false;
     let err: string | undefined;
     [code.over, code.cut] = [false, null];
     for (;;) {
-      const r = await Promise.race([ClaudeSub.read(code), stopped]);
+      const r = await Promise.race([read(code), stopped]);
       if (r === "stop") {
         return null;
       }
@@ -621,7 +621,7 @@ export namespace ClaudeSub {
       }
       if (msg.type === "rate_limit_event") {
         info = msg.rate_limit_info;
-        ClaudeSub.note(info, ask);
+        note(info, ask);
         code.over ||= info.isUsingOverage === true;
       }
       if (msg.type === "assistant" && msg.error === undefined) {
@@ -630,21 +630,21 @@ export namespace ClaudeSub {
         fresh();
       }
       if (msg.type === "assistant" && msg.error === "authentication_failed") {
-        await ClaudeSub.settle(code);
+        await settle(code);
         return { text: sign_in(account(ask)), signed_out: { provider: "claude", account: ask.account ?? config.PERSONAL } };
       }
       hit ||= msg.type === "assistant" && msg.error === "rate_limit";
       err = msg.type === "assistant" ? msg.error ?? err : err;
       if (msg.type === "user" && Array.isArray(msg.message.content)) {
-        ClaudeSub.backs(msg.message.content).forEach((e) => log({ $: "Entry", ...e }));
+        backs(msg.message.content).forEach((e) => log({ $: "Entry", ...e }));
       }
       if (msg.type !== "result") {
         continue;
       }
       const ok = msg.subtype === "success" && !msg.is_error;
       const why = msg.subtype === "success" ? msg.result : msg.errors.join("; ");
-      if (ClaudeSub.limit_ended(ok && code.cut !== "over", hit, code.over, info)) {
-        return { limit: { until: info && ClaudeSub.reset(info), text: why, extra: ClaudeSub.extra(hit, code.over, info) } };
+      if (limit_ended(ok && code.cut !== "over", hit, code.over, info)) {
+        return { limit: { until: info && reset(info), text: why, extra: extra(hit, code.over, info) } };
       }
       if (ok && code.cut === "steer") {
         return { steered: true };
@@ -660,16 +660,16 @@ export namespace ClaudeSub {
     }
   }
 
-  export async function settle(code: Code): Promise<void> {
+  async function settle(code: Code): Promise<void> {
     for (;;) {
-      const r = await ClaudeSub.read(code);
+      const r = await read(code);
       if (r.done || r.value.type === "result") {
         return;
       }
     }
   }
 
-  export function backs(content: unknown[]): Array<{ kind: "echo"; text: string; of: string }> {
+  function backs(content: unknown[]): Array<{ kind: "echo"; text: string; of: string }> {
     const results = content.filter((b) => get(b, "type") === "tool_result");
     return results.map((b) => ({ kind: "echo", text: (get(b, "is_error") ? "error: " : "") + (AskAI.show(get(b, "content")) || "(no output)"), of: text_of(get(b, "tool_use_id")) }));
   }

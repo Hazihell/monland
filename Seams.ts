@@ -4,14 +4,6 @@ import ts from "typescript";
 const HERE = import.meta.dir;
 
 const LEGACY: Record<string, string[]> = {
-  "ClaudeSub.ts": [
-    "SUMS",
-    "ClaudeSub.mcp", "ClaudeSub.url", "ClaudeSub.slot", "ClaudeSub.grant",
-    "ClaudeSub.free", "ClaudeSub.start", "ClaudeSub.close", "ClaudeSub.read", "ClaudeSub.connect",
-    "ClaudeSub.off", "ClaudeSub.run",
-    "ClaudeSub.first_message", "ClaudeSub.go_on", "ClaudeSub.died_before_saying", "ClaudeSub.after_tools",
-    "ClaudeSub.turn", "ClaudeSub.settle", "ClaudeSub.backs",
-  ],
   "Machine.ts": [
     "Machine.shell", "Machine.job_id", "Machine.fenced", "Machine.exit", "Machine.spawn_in_group_marked",
     "Machine.decoded_output", "Machine.read_into", "Machine.within", "Machine.group_may_hold_job",
