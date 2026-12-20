@@ -171,7 +171,7 @@ export namespace Sessions {
     HOOKS.wake = wake;
     HOOKS.change = change;
     Room.sample();
-    Holders.boot({ held, told: (id, t) => {
+    Holders.boot({ holder: held, told: (id, t) => {
       const fx = take(id, t);
       return () => {
         after(id, fx);

@@ -96,7 +96,7 @@ export namespace MonTurn {
     Holders.boot({
       mine    : (id) => id.startsWith(ID),
       acks    : true,
-      held    : (id) => {
+      holder    : (id) => {
         const t = DOING.get(id);
         return t === undefined ? null : { holder: t.rec.holder, ack: t.rec.ack };
       },
