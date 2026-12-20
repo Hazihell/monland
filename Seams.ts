@@ -3,9 +3,6 @@ import ts from "typescript";
 
 const HERE = import.meta.dir;
 
-const LEGACY: Record<string, string[]> = {
-};
-
 const config = ts.getParsedCommandLineOfConfigFile(HERE + "/tsconfig.json", {}, { ...ts.sys, onUnRecoverableConfigFileDiagnostic: () => undefined });
 if (config === undefined) {
   throw new Error("tsconfig.json can't be read");
@@ -129,14 +126,8 @@ for (const file of files) {
   visit(file);
 }
 
-const unused = new Map([...exports.values()].filter((e) => !e.used).map((e) => [e.rel + " " + e.name, e]));
-const legacy = new Set(Object.entries(LEGACY).flatMap(([rel, list]) => list.map((name) => rel + " " + name)));
-const fresh = [...unused].filter(([key]) => !legacy.has(key)).map(([, e]) => e).sort((a, b) => a.rel.localeCompare(b.rel) || a.line - b.line);
-const gone = [...legacy].filter((key) => !unused.has(key));
-if (fresh.length > 0) {
-  console.error("Exported, but no other file uses it: unexport it (a namespace's helper stays inside it, called by its bare name).\n" + fresh.map((e) => "  " + e.rel + ":" + e.line + " " + e.name).join("\n"));
+const unused = [...exports.values()].filter((e) => !e.used).sort((a, b) => a.rel.localeCompare(b.rel) || a.line - b.line);
+if (unused.length > 0) {
+  console.error("Exported, but no other file uses it: unexport it (a namespace's helper stays inside it, called by its bare name).\n" + unused.map((e) => "  " + e.rel + ":" + e.line + " " + e.name).join("\n"));
 }
-if (gone.length > 0) {
-  console.error("No longer an unused export: take it off LEGACY in Seams.ts.\n" + gone.map((key) => "  " + key).join("\n"));
-}
-process.exitCode = fresh.length + gone.length > 0 ? 1 : 0;
+process.exitCode = unused.length > 0 ? 1 : 0;
