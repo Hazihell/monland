@@ -920,7 +920,7 @@ export namespace Sessions {
     if (action === "list") {
       const tops = mine.filter((x) => !mine.some((y) => y.id === x.parent));
       const lines = (x: SessionRow, depth: number): string[] => [
-        "  ".repeat(depth) + x.name + (depth > 0 ? " (" + mine.find((y) => y.id === x.parent)?.name + "'s worker)" : "") + ": " + x.status + (x.branch === "" ? "" : ", branch " + x.branch) + (x.next === null ? "" : ", its next schedule " + clock(x.next)) + used(x.id, ", ") + (x.last === "" ? "" : ", last: " + line(x.last, 80)),
+        "  ".repeat(depth) + x.name + (depth > 0 ? " (" + mine.find((y) => y.id === x.parent)?.name + "'s worker)" : "") + ": " + x.status + (x.branch === "" ? "" : ", branch " + x.branch) + (x.next === null ? "" : ", its next schedule " + clock(x.next)) + used(x.id) + (x.last === "" ? "" : ", last: " + line(x.last, 80)),
         ...mine.filter((y) => y.parent === x.id).flatMap((y) => lines(y, depth + 1)),
       ];
       const rows = mine.length === 0 ? ["You have no subagents."] : tops.flatMap((x) => lines(x, 0));
@@ -965,10 +965,10 @@ export namespace Sessions {
     }
   }
 
-  // what its processes use, after lead; "": not measured
-  function used(id: string, lead: string): string {
+  // what its processes use, after a comma; "": not measured
+  function used(id: string): string {
     const u = Room.used(id);
-    return u === null ? "" : lead + u;
+    return u === null ? "" : ", " + u;
   }
 
   // what a stopped one keeps
@@ -1013,7 +1013,7 @@ export namespace Sessions {
     const more = after !== null && shown.length > 0 && all.at(-1) !== shown.at(-1);
     const where = { folder: "Folder " + p.worktree, detached: "Worktree " + p.worktree + " at " + p.base + ", on no branch", branch: "Branch " + p.branch + " from " + p.base + ", worktree " + p.worktree }[place(s)];
     const how = " Model " + s.model + (s.effort === "" ? "" : ", effort " + s.effort) + ".";
-    const head = Session.label(s) + ": " + p.status + (run === null ? "" : ", run " + run.n + (run.attempts > 1 ? " (attempt " + run.attempts + ")" : "")) + used(s.id, ", ") + ". " + where + ", media " + path.join(s.dir, MEDIA) + "." + how;
+    const head = Session.label(s) + ": " + p.status + (run === null ? "" : ", run " + run.n + (run.attempts > 1 ? " (attempt " + run.attempts + ")" : "")) + used(s.id) + ". " + where + ", media " + path.join(s.dir, MEDIA) + "." + how;
     const lead = s.parent === "" ? null : Session.get(s.parent);
     const below = workers(s);
     const lines = [

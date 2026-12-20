@@ -46,7 +46,7 @@ function text(given: string): string {
 }
 
 async function call(method: "GET" | "POST", p: string, body?: object): Promise<Said> {
-  const base = Client.server(undefined, Client.read("device"));
+  const base = Client.server(undefined, Client.read());
   const token = process.env.TROOP_TOKEN ?? "";
   if (token === "") {
     throw new Error("no TROOP_TOKEN: make one with `troop token create --agent <mon>`, or in the app's settings");

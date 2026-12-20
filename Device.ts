@@ -25,13 +25,13 @@ const BYE = 2000;
 const SENDABLE = FRAME - 1024;
 
 export async function signin(given: string | undefined): Promise<{ url: string; token: string; name: string; work: string }> {
-  const conf = Client.read("device");
+  const conf = Client.read();
   const url = Client.server(given, conf);
   const name = text_of(conf.name, HOST);
   const work = text_of(conf.work, WORK);
   const saved = conf.url === url && typeof conf.token === "string" ? conf.token : undefined;
   const token = saved !== undefined && await Client.signed(url, saved) ? saved : await Client.login(url, "the device " + name);
-  Client.write("device", { ...conf, url, token, name, work });
+  Client.write({ ...conf, url, token, name, work });
   return { url, token, name, work };
 }
 

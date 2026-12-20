@@ -93,7 +93,8 @@ export namespace ChatGPT {
     return { auth_mode: "chatgpt", OPENAI_API_KEY: null, tokens, last_refresh: new Date().toISOString() };
   }
 
-  export function due(auth: Auth, now = Date.now()): boolean {
+  export function due(auth: Auth): boolean {
+    const now = Date.now();
     const exp = ChatGPT.claims(auth.tokens.access_token).exp;
     return typeof exp === "number" ? exp * 1000 <= now + EARLY : !(Date.parse(auth.last_refresh) > now - OLD);
   }
@@ -190,7 +191,7 @@ export namespace ChatGPT {
     return auth;
   }
 
-  export async function device(show: (url: string, code: string) => void, wait = DEVICE): Promise<Auth> {
+  export async function device(show: (url: string, code: string) => void): Promise<Auth> {
     const api = ISSUER + "/api/accounts/deviceauth";
     const post = (path: string, body: object) =>
       fetch(api + path, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body), signal: AbortSignal.timeout(REQUEST) });
@@ -203,7 +204,7 @@ export namespace ChatGPT {
     const code = String(get(got, "user_code") ?? get(got, "usercode"));
     const every = Math.max(1, Number(get(got, "interval")) || 5) * 1000;
     show(ISSUER + "/codex/device", code);
-    for (const end = Date.now() + wait; Date.now() < end; await Bun.sleep(Math.min(every, end - Date.now()))) {
+    for (const end = Date.now() + DEVICE; Date.now() < end; await Bun.sleep(Math.min(every, end - Date.now()))) {
       const poll = await post("/token", { device_auth_id: get(got, "device_auth_id"), user_code: code }).catch(() => null);
       if (poll?.ok) {
         const ok: unknown = await poll.json();
@@ -213,7 +214,7 @@ export namespace ChatGPT {
         throw new Error("ChatGPT device sign-in failed: HTTP " + poll.status);
       }
     }
-    throw new Error("ChatGPT device sign-in timed out after " + Math.round(wait / 60e3) + " minutes");
+    throw new Error("ChatGPT device sign-in timed out after " + Math.round(DEVICE / 60e3) + " minutes");
   }
 
   export async function logout(): Promise<string> {

@@ -5,23 +5,23 @@ import * as View from "./View.ts";
 import { write_whole } from "./Write.ts";
 
 const DIR   = (process.env.XDG_CONFIG_HOME || os.homedir() + "/.config") + "/montroop";
+const FILE  = DIR + "/device.json";
 const LOCAL = "http://127.0.0.1:8788";
 
 export const Socket = WebSocket as unknown as new (url: string, options: Bun.WebSocketOptions) => WebSocket;
 
-export function read(name: string): Record<string, unknown> {
+export function read(): Record<string, unknown> {
   try {
-    const json: unknown = JSON.parse(fs.readFileSync(DIR + "/" + name + ".json", "utf8"));
+    const json: unknown = JSON.parse(fs.readFileSync(FILE, "utf8"));
     return rec(json) ? json : {};
   } catch {
     return {};
   }
 }
 
-export function write(name: string, conf: object): void {
-  const file = DIR + "/" + name + ".json";
+export function write(conf: object): void {
   fs.mkdirSync(DIR, { recursive: true, mode: 0o700 });
-  write_whole(file, JSON.stringify(conf, null, 2) + "\n");
+  write_whole(FILE, JSON.stringify(conf, null, 2) + "\n");
 }
 
 export function server(given: string | undefined, conf: Record<string, unknown>): string {

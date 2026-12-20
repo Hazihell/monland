@@ -119,7 +119,7 @@ export namespace Owner {
       return console.log("Signed out " + revoke + " (" + (row.what || "a session") + ").");
     }
     const Client = await import("./Client.ts");
-    const mine = new Map<string, string>([[Owner.hash(text_of(Client.read("device").token)), "this computer's device"]]);
+    const mine = new Map<string, string>([[Owner.hash(text_of(Client.read().token)), "this computer's device"]]);
     const kind = (what: string) => (what.startsWith("the device ") ? "device" : what === "a browser" ? "browser" : "-");
     const when = (at: number) => (at > 0 ? new Date(at).toISOString().slice(0, 16).replace("T", " ") + " UTC" : "(not kept then)");
     rows.forEach((r, i) => console.log(String(i + 1).padStart(3) + ". " + kind(r.what).padEnd(9) + (r.what || "-").padEnd(32) + " signed in " + when(r.at) + (mine.has(r.hash) ? "  (" + mine.get(r.hash) + ")" : "")));
