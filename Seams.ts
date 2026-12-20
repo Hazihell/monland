@@ -4,11 +4,6 @@ import ts from "typescript";
 const HERE = import.meta.dir;
 
 const LEGACY: Record<string, string[]> = {
-  "AskAI.ts": [
-    "AskAI.same", "AskAI.nap_till_woken", "AskAI.repicked", "AskAI.start", "AskAI.up",
-    "AskAI.down", "AskAI.down_key", "AskAI.prefix_keys", "AskAI.view_blocks", "AskAI.warm_or_writing",
-    "AskAI.rewarm", "AskAI.drop_cold", "AskAI.lead_flight",
-  ],
   "ChatGPT.ts": [
     "Tokens", "Auth", "ChatGPT.json", "ChatGPT.save", "ChatGPT.got",
     "ChatGPT.auth", "ChatGPT.due", "ChatGPT.busy", "ChatGPT.refreshed_elsewhere",
