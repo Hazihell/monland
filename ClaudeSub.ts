@@ -208,7 +208,7 @@ export namespace ClaudeSub {
     return { url, code, cancel: () => run.kill() };
   }
 
-  export function env(dir: string): Record<string, string | undefined> {
+  function env(dir: string): Record<string, string | undefined> {
     const own = home(dir);
     return { ...bare_env(), ...quiet(dir), ...ENV, ...own };
   }
