@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { md_spans } from "../../Md.ts";
+import { md_spans } from "../../lib/md.ts";
 
 test("a stored file's bare path is a link to it, its sentence's full stop left out; in code, in a link's label or glued to a word it stays text", () => {
   const path = "/media/juniper/0123456789abcdef.html";

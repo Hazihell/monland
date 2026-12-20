@@ -1,6 +1,6 @@
 import * as fs from "node:fs";
 import * as os from "node:os";
-import { get, rec, text_of } from "./Json.ts";
+import { get, rec, text_of } from "./lib/json.ts";
 import * as View from "./View.ts";
 import { write_whole } from "./Write.ts";
 

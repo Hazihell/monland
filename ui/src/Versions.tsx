@@ -1,7 +1,7 @@
 import { CaretRightIcon, ClockCounterClockwiseIcon } from "@phosphor-icons/react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { Diff } from "../../Diff.ts";
-import { text_of } from "../../Json.ts";
+import { Diff } from "../../lib/diff.ts";
+import { text_of } from "../../lib/json.ts";
 import type { Version } from "../../Team.ts";
 import * as View from "../../View.ts";
 import { note } from "./Montroop.ts";

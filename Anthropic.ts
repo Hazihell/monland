@@ -1,5 +1,5 @@
 import type { Ask, Block, Emit, Entry, Img, Item, Step, Spec, Use, Wire } from "./protocol/model.ts";
-import { get, parse, text_of } from "./Json.ts";
+import { get, parse, text_of } from "./lib/json.ts";
 
 type Content = {
   type         : string;

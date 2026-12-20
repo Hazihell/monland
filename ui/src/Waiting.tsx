@@ -1,8 +1,8 @@
 import { CaretDownIcon, ChatCircleTextIcon, CheckIcon } from "@phosphor-icons/react";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { useId, useState, type ReactNode } from "react";
-import { text_of } from "../../Json.ts";
-import * as Md from "../../Md.ts";
+import { text_of } from "../../lib/json.ts";
+import * as Md from "../../lib/md.ts";
 import type { Item } from "../../Todo.ts";
 import * as View from "../../View.ts";
 import { Face } from "./Avatar.tsx";

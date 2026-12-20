@@ -1,6 +1,6 @@
 import { create } from "zustand";
-import { get, parse as parsed } from "../../Json.ts";
-import type { Timer } from "../../Timer.ts";
+import { get, parse as parsed } from "../../lib/json.ts";
+import type { Timer } from "../../lib/timer.ts";
 import type { Item } from "../../Todo.ts";
 import * as View from "../../View.ts";
 import type { Mood } from "./Avatar.tsx";

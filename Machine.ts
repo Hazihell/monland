@@ -2,9 +2,9 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import type { Out, Spec } from "./protocol/model.ts";
-import { CAP, clip, clip_end } from "./Clip.ts";
-import { err_code, err_why } from "./Err.ts";
-import { get, list as listed, rec, text_of } from "./Json.ts";
+import { CAP, clip, clip_end } from "./lib/clip.ts";
+import { err_code, err_why } from "./lib/err.ts";
+import { get, list as listed, rec, text_of } from "./lib/json.ts";
 import { FIT, HEAD, IMAGE, image_kind, MOVED, PIXELS } from "./View.ts";
 
 // cwd: the agent whose scratch folder it runs in; session: the subagent

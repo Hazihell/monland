@@ -1,4 +1,4 @@
-import type { Vendor } from "./Pick.ts";
+import type { Vendor } from "./lib/pick.ts";
 import { AGAIN, type Ask, type Event, TRIES } from "./protocol/model.ts";
 import { ChatGPT } from "./ChatGPT.ts";
 import * as config from "./Config.ts";

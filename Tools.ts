@@ -16,13 +16,13 @@ import { MINUTES } from "./Setup.ts";
 import * as Prompts from "./Prompts.ts";
 import { Room } from "./Room.ts";
 import { Team } from "./Team.ts";
-import * as Timer from "./Timer.ts";
+import * as Timer from "./lib/timer.ts";
 import * as Pins from "./Pins.ts";
 import { STATES, Todo } from "./Todo.ts";
 import { PING, type BgJob, type Slash } from "./View.ts";
-import { err_why } from "./Err.ts";
-import { get, list as items, text_of } from "./Json.ts";
-import { wake_relayed, wake_text } from "./Wake.ts";
+import { err_why } from "./lib/err.ts";
+import { get, list as items, text_of } from "./lib/json.ts";
+import { wake_relayed, wake_text } from "./lib/wake.ts";
 import { HELD } from "./Wire.ts";
 
 type Device = {

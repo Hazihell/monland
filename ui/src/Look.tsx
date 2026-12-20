@@ -1,8 +1,8 @@
 import { CheckIcon } from "@phosphor-icons/react";
 import { useState, type CSSProperties, type ReactNode } from "react";
-import { text_of } from "../../Json.ts";
+import { text_of } from "../../lib/json.ts";
 import * as View from "../../View.ts";
-import { BODIES, DETAILS, LOOKS, type Part } from "../../Looks.ts";
+import { BODIES, DETAILS, LOOKS, type Part } from "../../lib/looks.ts";
 import { Avatar, look_of, look_text, Outline, type Look as Drawn, type Mood } from "./Avatar.tsx";
 import { Back, useBack } from "./Back.tsx";
 import { MOODS, useMontroop } from "./Montroop.ts";

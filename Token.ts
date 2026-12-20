@@ -7,7 +7,7 @@
 // run), made as the run starts and revoked as it ends.
 
 import { Disk } from "./Disk.ts";
-import { get, text_of } from "./Json.ts";
+import { get, text_of } from "./lib/json.ts";
 import { Owner } from "./Owner.ts";
 import { Team } from "./Team.ts";
 

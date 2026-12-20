@@ -13,11 +13,11 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import type { Ask, End, Event, Item, Out, Spec, Step, Use, Wire as ApiWire } from "./protocol/model.ts";
 import { Api } from "./Api.ts";
-import type { Vendor } from "./Pick.ts";
+import type { Vendor } from "./lib/pick.ts";
 import * as config from "./Config.ts";
 import type { Driver, Io, Job } from "./Driver.ts";
-import { err_why } from "./Err.ts";
-import { rec } from "./Json.ts";
+import { err_why } from "./lib/err.ts";
+import { rec } from "./lib/json.ts";
 import { Limit } from "./Limit.ts";
 import { Wire } from "./Wire.ts";
 

@@ -3,8 +3,8 @@ import * as path from "node:path";
 import type { Ask, Emit, Item, Refusal, Spec, Wire } from "./protocol/model.ts";
 import { OpenAI, type Event, type Output, type State } from "./OpenAI.ts";
 import * as config from "./Config.ts";
-import { err_why } from "./Err.ts";
-import { get, str, text_of } from "./Json.ts";
+import { err_why } from "./lib/err.ts";
+import { get, str, text_of } from "./lib/json.ts";
 import { write_whole } from "./Write.ts";
 
 type Tokens = { id_token: string; access_token: string; refresh_token: string; account_id: string };

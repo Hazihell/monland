@@ -6,9 +6,9 @@ import * as path from "node:path";
 import { parseArgs } from "node:util";
 import * as config from "./Config.ts";
 import { ClaudeSub, CODE_MIN } from "./ClaudeSub.ts";
-import { err_why } from "./Err.ts";
+import { err_why } from "./lib/err.ts";
 import { gate_turns, smoke } from "./Probe.ts";
-import { get, text_of } from "./Json.ts";
+import { get, text_of } from "./lib/json.ts";
 
 type Out = { ok: boolean; out: string; err: string };
 

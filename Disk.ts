@@ -2,7 +2,7 @@ import { Database } from "bun:sqlite";
 import * as fs from "node:fs";
 import * as path from "node:path";
 import * as config from "./Config.ts";
-import { err_code, err_why } from "./Err.ts";
+import { err_code, err_why } from "./lib/err.ts";
 
 const DIRTY = new Set<string>();
 let WAITS: Array<() => void> = [];

@@ -20,7 +20,7 @@ import * as path from "node:path";
 import type { Database } from "bun:sqlite";
 import type { Out } from "./protocol/model.ts";
 import { Disk } from "./Disk.ts";
-import { text_of } from "./Json.ts";
+import { text_of } from "./lib/json.ts";
 import { Machine } from "./Machine.ts";
 import type { Ev } from "./Wire.ts";
 import { Worktree } from "./Worktree.ts";

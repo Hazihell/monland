@@ -9,8 +9,8 @@ import { Anthropic } from "./Anthropic.ts";
 import { LIMIT, Limit, type Off } from "./Limit.ts";
 import { live_push, type Live } from "./View.ts";
 import * as config from "./Config.ts";
-import { err_why } from "./Err.ts";
-import { get, parse, text_of } from "./Json.ts";
+import { err_why } from "./lib/err.ts";
+import { get, parse, text_of } from "./lib/json.ts";
 import type { Done, Login, Plan } from "./SignIns.ts";
 import { HELD, MCP } from "./Wire.ts";
 

@@ -8,7 +8,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 import type { Job } from "../Driver.ts";
 import { Hold } from "../Hold.ts";
-import { wake_text } from "../Wake.ts";
+import { wake_text } from "../lib/wake.ts";
 import { VERSION } from "../Wire.ts";
 import { ACCOUNT, EMAIL, type Order } from "./fake/server.ts";
 

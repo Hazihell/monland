@@ -1,8 +1,8 @@
 import { ShuffleIcon, UploadSimpleIcon } from "@phosphor-icons/react";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { lazy, Suspense, useEffect, useRef, useState, type ReactNode } from "react";
-import { err_why } from "../../Err.ts";
-import { get, text_of } from "../../Json.ts";
+import { err_why } from "../../lib/err.ts";
+import { get, text_of } from "../../lib/json.ts";
 import * as View from "../../View.ts";
 import { Avatar, Face, look_of, look_text } from "./Avatar.tsx";
 import { Back } from "./Back.tsx";

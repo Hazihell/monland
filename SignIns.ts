@@ -5,8 +5,8 @@
 // time for each.
 
 import * as crypto from "node:crypto";
-import { err_why } from "./Err.ts";
-import { get, text_of } from "./Json.ts";
+import { err_why } from "./lib/err.ts";
+import { get, text_of } from "./lib/json.ts";
 import type { Whose } from "./protocol/model.ts";
 import { Providers } from "./Providers.ts";
 

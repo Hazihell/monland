@@ -1,5 +1,5 @@
 import { OpenAI } from "./OpenAI.ts";
-import type { Vendor } from "./Pick.ts";
+import type { Vendor } from "./lib/pick.ts";
 import type { Ask, Block } from "./protocol/model.ts";
 import type { Shared } from "./Wire.ts";
 

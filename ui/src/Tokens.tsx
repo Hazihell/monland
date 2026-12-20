@@ -1,6 +1,6 @@
 import { KeyIcon } from "@phosphor-icons/react";
 import { useEffect, useState, type ReactNode } from "react";
-import { text_of } from "../../Json.ts";
+import { text_of } from "../../lib/json.ts";
 import type { Listed as Row } from "../../Token.ts";
 import * as View from "../../View.ts";
 import { note, useMontroop } from "./Montroop.ts";

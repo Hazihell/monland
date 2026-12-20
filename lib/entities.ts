@@ -2,7 +2,7 @@
 // ========
 // HTML's named character references, as GFM reads them (&copy;, &ngE;):
 // the WHATWG list's, each name (without its & and ;) and the code points
-// it stands for, in hex. Md.ts decodes them.
+// it stands for, in hex. md.ts decodes them.
 
 const LIST = `
 AElig:c6 AMP:26 Aacute:c1 Abreve:102 Acirc:c2 Acy:410 Afr:1d504 Agrave:c0

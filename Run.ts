@@ -1,8 +1,8 @@
 import type { Ask, End, Event, Parked } from "./protocol/model.ts";
 import { AskAI, type Call } from "./AskAI.ts";
-import type { Pick } from "./Pick.ts";
+import type { Pick } from "./lib/pick.ts";
 import type { Live } from "./View.ts";
-import { err_stack, err_why } from "./Err.ts";
+import { err_stack, err_why } from "./lib/err.ts";
 
 // answered: its result came; n: its place among the calls and what
 // waits for them (Later)

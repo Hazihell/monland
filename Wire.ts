@@ -11,7 +11,7 @@
 
 import type * as net from "node:net";
 import type { End, Event, Img, Out, Spec } from "./protocol/model.ts";
-import { get, list, rec, text_of } from "./Json.ts";
+import { get, list, rec, text_of } from "./lib/json.ts";
 // a call of one of Montroop's tools, which the server runs, once however
 // often it's told (id: the provider's tool use id)
 export type Calling = { id: string; tool: string; input: Record<string, unknown> };

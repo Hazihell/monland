@@ -1,6 +1,6 @@
-import type { Kind } from "./protocol/model.ts";
-import { stream_lines, text_pages } from "./Clip.ts";
-import { get, list, text_of } from "./Json.ts";
+import type { Kind } from "../protocol/model.ts";
+import { stream_lines, text_pages } from "./clip.ts";
+import { get, list, text_of } from "./json.ts";
 
 // result: a tool call's message holds its result too, dated as its
 // result, as a chat logs it; call: when the call was made

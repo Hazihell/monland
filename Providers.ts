@@ -18,7 +18,7 @@ import * as config from "./Config.ts";
 import type { Driver, Job } from "./Driver.ts";
 import { Loop } from "./Loop.ts";
 import { OpenAI } from "./OpenAI.ts";
-import { LABELS, Pick, type Vendor } from "./Pick.ts";
+import { LABELS, Pick, type Vendor } from "./lib/pick.ts";
 import type { Plan } from "./SignIns.ts";
 
 type Kind = Job["account"]["kind"];

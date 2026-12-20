@@ -1,7 +1,7 @@
 import { CheckIcon, CopyIcon, ListChecksIcon, PaperclipIcon } from "@phosphor-icons/react";
 import { Link } from "@tanstack/react-router";
 import { Fragment, useEffect, useState, type CSSProperties, type ReactNode } from "react";
-import * as Md from "../../Md.ts";
+import * as Md from "../../lib/md.ts";
 import * as View from "../../View.ts";
 import { viewer_open } from "./Viewer.tsx";
 

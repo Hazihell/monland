@@ -4,7 +4,7 @@ import {
 } from "@phosphor-icons/react";
 import { memo, useEffect, useState, type CSSProperties, type ReactNode } from "react";
 import { create } from "zustand";
-import * as Call from "../../Call.ts";
+import * as Call from "../../lib/call.ts";
 import type { Whose } from "../../protocol/model.ts";
 import * as View from "../../View.ts";
 import { Face } from "./Avatar.tsx";

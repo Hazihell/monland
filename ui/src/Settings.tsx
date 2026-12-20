@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
-import { err_why } from "../../Err.ts";
-import { text_of } from "../../Json.ts";
+import { err_why } from "../../lib/err.ts";
+import { text_of } from "../../lib/json.ts";
 import * as View from "../../View.ts";
 import { Archived, Set } from "./Agent.tsx";
 import { Back } from "./Back.tsx";

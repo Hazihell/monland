@@ -1,6 +1,6 @@
 import type { Ask, Emit, Entry, Img, Item, Step, Spec, Use, Wire } from "./protocol/model.ts";
 import * as config from "./Config.ts";
-import { get, parse, str, text_of } from "./Json.ts";
+import { get, parse, str, text_of } from "./lib/json.ts";
 
 type Content = { type: string; text?: string; refusal?: string; annotations?: { type: string; title?: string; url?: string }[] };
 

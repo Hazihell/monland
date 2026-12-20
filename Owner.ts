@@ -1,7 +1,7 @@
 import { Database } from "bun:sqlite";
 import * as crypto from "node:crypto";
 import { Disk } from "./Disk.ts";
-import { get, text_of } from "./Json.ts";
+import { get, text_of } from "./lib/json.ts";
 import { Push } from "./Push.ts";
 import { SIGN_IN, sign_in_form } from "./View.ts";
 

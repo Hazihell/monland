@@ -2,10 +2,10 @@ import { Api } from "./Api.ts";
 import { ClaudeSub } from "./ClaudeSub.ts";
 import { Limit } from "./Limit.ts";
 import { Machine } from "./Machine.ts";
-import { Pick, type Vendor } from "./Pick.ts";
+import { Pick, type Vendor } from "./lib/pick.ts";
 import { Prefix } from "./Prefix.ts";
 import * as config from "./Config.ts";
-import { err_why } from "./Err.ts";
+import { err_why } from "./lib/err.ts";
 import type { Shared } from "./Wire.ts";
 import { AGAIN, type Ask, type End, type Event, type Try } from "./protocol/model.ts";
 

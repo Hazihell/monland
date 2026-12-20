@@ -1,5 +1,5 @@
-import { get, rec, text_of } from "./Json.ts";
-import type * as Md from "./Md.ts";
+import { get, rec, text_of } from "./json.ts";
+import type * as Md from "./md.ts";
 
 export type Call = { name: string; head: string; device: string; blocks: Md.Code[] };
 

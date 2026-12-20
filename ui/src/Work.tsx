@@ -1,10 +1,10 @@
 import { AlarmIcon, ArchiveIcon, ArrowClockwiseIcon, ArrowUpIcon, CaretRightIcon, ListChecksIcon, XCircleIcon } from "@phosphor-icons/react";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
-import * as Call from "../../Call.ts";
-import { get, text_of } from "../../Json.ts";
-import * as Md from "../../Md.ts";
-import { timer_line, type Timer } from "../../Timer.ts";
+import * as Call from "../../lib/call.ts";
+import { get, text_of } from "../../lib/json.ts";
+import * as Md from "../../lib/md.ts";
+import { timer_line, type Timer } from "../../lib/timer.ts";
 import * as View from "../../View.ts";
 import type { Item } from "../../Todo.ts";
 import type { Told } from "../../Wire.ts";

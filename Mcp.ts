@@ -1,9 +1,9 @@
 import * as os from "node:os";
 import type { Img, Out, Spec } from "./protocol/model.ts";
-import { clip } from "./Clip.ts";
+import { clip } from "./lib/clip.ts";
 import type * as config from "./Config.ts";
-import { err_why } from "./Err.ts";
-import { get, list as items, rec, text_of } from "./Json.ts";
+import { err_why } from "./lib/err.ts";
+import { get, list as items, rec, text_of } from "./lib/json.ts";
 import { Machine, WIN, type Job } from "./Machine.ts";
 
 type Link = {

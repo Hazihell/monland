@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
-import { err_code } from "../../Err.ts";
+import { err_code } from "../../lib/err.ts";
 import type { Job } from "../../Driver.ts";
 import { connect, fake, hold, signed, tag, tell } from "../rig.ts";
 

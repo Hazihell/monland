@@ -12,9 +12,9 @@ import * as fs from "node:fs";
 import * as net from "node:net";
 import * as path from "node:path";
 import * as config from "./Config.ts";
-import { err_why } from "./Err.ts";
+import { err_why } from "./lib/err.ts";
 import { Hold, START, type Begin, type Start } from "./Hold.ts";
-import { rec } from "./Json.ts";
+import { rec } from "./lib/json.ts";
 import { active, command, halt, transient } from "./Service.ts";
 import { Wire, type Ev, type FromHold, type Told, type ToHold } from "./Wire.ts";
 

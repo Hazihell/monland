@@ -2,7 +2,7 @@ import { AlarmIcon, ClockClockwiseIcon, GearSixIcon, ListChecksIcon, PaintBrushI
 import { Link } from "@tanstack/react-router";
 import { useEffect, useRef, type ReactNode } from "react";
 import { Dots, useGone } from "./Pages.tsx";
-import { timer_runs, type Timer } from "../../Timer.ts";
+import { timer_runs, type Timer } from "../../lib/timer.ts";
 import * as View from "../../View.ts";
 import { act, useMontroop } from "./Montroop.ts";
 import { todo_left, TodoList, useTodo } from "./Todo.tsx";

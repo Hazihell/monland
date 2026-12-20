@@ -6,7 +6,7 @@
 // waits on one of that mon's subagents till its run is over. `troop
 // message`, `troop notify` and `troop subagent` (Remote) are its clients.
 
-import { rec } from "./Json.ts";
+import { rec } from "./lib/json.ts";
 import { Sessions } from "./Sessions.ts";
 import { Team } from "./Team.ts";
 import { Token } from "./Token.ts";

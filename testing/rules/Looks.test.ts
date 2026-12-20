@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { look_wrong } from "../../Looks.ts";
+import { look_wrong } from "../../lib/looks.ts";
 
 test("a drawn look is one the app draws: each part one it has, the colors any", () => {
   expect(look_wrong("av:heart.goo.none.crown.123abc.ffc93c")).toBeNull();

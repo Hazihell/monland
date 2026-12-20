@@ -1,4 +1,4 @@
-import type { Pick, Vendor } from "../Pick.ts";
+import type { Pick, Vendor } from "../lib/pick.ts";
 
 export type Kind = "user" | "work" | "mind" | "reply" | "tool" | "echo" | "note";
 

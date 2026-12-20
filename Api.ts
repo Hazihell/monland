@@ -2,15 +2,15 @@ import { type Ask, type Back, type Block, BUSY, type Emit, type End, type Entry,
 import { Anthropic } from "./Anthropic.ts";
 import { OpenAI } from "./OpenAI.ts";
 import { ChatGPT } from "./ChatGPT.ts";
-import { stream_lines } from "./Clip.ts";
+import { stream_lines } from "./lib/clip.ts";
 import { Limit } from "./Limit.ts";
 import { live_push } from "./View.ts";
 import { Machine } from "./Machine.ts";
 import { Prefix, type Flight } from "./Prefix.ts";
 import * as Prompts from "./Prompts.ts";
 import * as config from "./Config.ts";
-import { err_why } from "./Err.ts";
-import { get, text_of } from "./Json.ts";
+import { err_why } from "./lib/err.ts";
+import { get, text_of } from "./lib/json.ts";
 
 type Doing = {
   ask   : Ask;

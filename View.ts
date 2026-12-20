@@ -1,15 +1,15 @@
 import type { Again, Kind, Parked, Whose } from "./protocol/model.ts";
-import * as Call from "./Call.ts";
-import * as Md from "./Md.ts";
-import { LABELS, type Fall, type Move, Pick, type Vendor } from "./Pick.ts";
+import * as Call from "./lib/call.ts";
+import * as Md from "./lib/md.ts";
+import { LABELS, type Fall, type Move, Pick, type Vendor } from "./lib/pick.ts";
 import { GLYPH, WHO } from "./Theme.ts";
-import type { Timer } from "./Timer.ts";
+import type { Timer } from "./lib/timer.ts";
 import type { Item } from "./Todo.ts";
 import type { Bg, Job } from "./Machine.ts";
 import type { Mode, Status } from "./Session.ts";
 import type { Told } from "./Wire.ts";
-import { rec } from "./Json.ts";
-import { wake_read, type Outcome, type Read, type Sender } from "./Wake.ts";
+import { rec } from "./lib/json.ts";
+import { wake_read, type Outcome, type Read, type Sender } from "./lib/wake.ts";
 
 export type Part = [number, number];
 

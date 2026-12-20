@@ -1,8 +1,8 @@
 import { CaretRightIcon, StopIcon } from "@phosphor-icons/react";
 import { Link } from "@tanstack/react-router";
 import { useEffect, useState, type ReactNode } from "react";
-import { text_of } from "../../Json.ts";
-import * as Md from "../../Md.ts";
+import { text_of } from "../../lib/json.ts";
+import * as Md from "../../lib/md.ts";
 import * as View from "../../View.ts";
 import { Face } from "./Avatar.tsx";
 import { note, useMontroop, work_mood } from "./Montroop.ts";

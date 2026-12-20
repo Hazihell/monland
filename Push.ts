@@ -14,8 +14,8 @@ import * as fs from "node:fs";
 import * as net from "node:net";
 import * as config from "./Config.ts";
 import { write_whole } from "./Write.ts";
-import { err_why } from "./Err.ts";
-import { get, text_of } from "./Json.ts";
+import { err_why } from "./lib/err.ts";
+import { get, text_of } from "./lib/json.ts";
 
 type Sub = { endpoint: string; p256dh: string; auth: string };
 

@@ -6,8 +6,8 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { Disk } from "../../Disk.ts";
 import { Session, type Effect, type Report } from "../../Session.ts";
-import type { Timer } from "../../Timer.ts";
-import { wake_text } from "../../Wake.ts";
+import type { Timer } from "../../lib/timer.ts";
+import { wake_text } from "../../lib/wake.ts";
 import type { Ev } from "../../Wire.ts";
 
 let made = 0;

@@ -1,4 +1,4 @@
-import { get } from "../../Json.ts";
+import { get } from "../../lib/json.ts";
 import * as View from "../../View.ts";
 
 // this browser's notifications: off, on, blocked in its settings, or only

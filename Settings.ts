@@ -1,9 +1,9 @@
 import * as fs from "node:fs";
 import * as config from "./Config.ts";
-import { LABELS } from "./Pick.ts";
+import { LABELS } from "./lib/pick.ts";
 import { write_whole } from "./Write.ts";
-import { err_code, err_why } from "./Err.ts";
-import { get, rec } from "./Json.ts";
+import { err_code, err_why } from "./lib/err.ts";
+import { get, rec } from "./lib/json.ts";
 import { VERSION } from "./Update.ts";
 
 export type Row = {

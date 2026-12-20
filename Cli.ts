@@ -3,7 +3,7 @@
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
-import { err_why } from "./Err.ts";
+import { err_why } from "./lib/err.ts";
 import type { Part } from "./Service.ts";
 import * as Update from "./Update.ts";
 

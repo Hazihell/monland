@@ -9,8 +9,8 @@
 
 import * as fs from "node:fs";
 import * as Client from "./Client.ts";
-import { err_why } from "./Err.ts";
-import { get, list, str } from "./Json.ts";
+import { err_why } from "./lib/err.ts";
+import { get, list, str } from "./lib/json.ts";
 
 type Said = { status: number; body: unknown };
 

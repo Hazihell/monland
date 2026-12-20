@@ -1,7 +1,7 @@
 import { CaretRightIcon, CheckIcon, HandPalmIcon, PlusIcon, TrashIcon } from "@phosphor-icons/react";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
-import { text_of } from "../../Json.ts";
-import * as Md from "../../Md.ts";
+import { text_of } from "../../lib/json.ts";
+import * as Md from "../../lib/md.ts";
 import type { Item } from "../../Todo.ts";
 import * as View from "../../View.ts";
 import { short_links, Spans } from "./Markdown.tsx";

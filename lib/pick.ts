@@ -1,4 +1,4 @@
-import { get } from "./Json.ts";
+import { get } from "./json.ts";
 
 export type Pick = {
   vendor   : Vendor;

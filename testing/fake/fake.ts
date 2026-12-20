@@ -1,5 +1,5 @@
-import { err_why } from "../../Err.ts";
-import { get, list, str } from "../../Json.ts";
+import { err_why } from "../../lib/err.ts";
+import { get, list, str } from "../../lib/json.ts";
 import type { Kind } from "./cases.ts";
 import { CONTROL, type Order } from "./server.ts";
 

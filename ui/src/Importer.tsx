@@ -1,6 +1,6 @@
 import { ArrowFatUpIcon, CommandIcon } from "@phosphor-icons/react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import * as Import from "../../Import.ts";
+import * as Import from "../../lib/import.ts";
 import * as View from "../../View.ts";
 import { import_flow, import_send, useMontroop } from "./Montroop.ts";
 

@@ -1,4 +1,4 @@
-import * as Md from "../../Md.ts";
+import * as Md from "../../lib/md.ts";
 
 function must<T>(x: T | null | undefined, what: string): T {
   if (x === null || x === undefined) {

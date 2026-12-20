@@ -1,7 +1,7 @@
 import * as config from "./Config.ts";
 import { Disk } from "./Disk.ts";
-import { get as field, rec } from "./Json.ts";
-import { DRAWN, look_wrong } from "./Looks.ts";
+import { get as field, rec } from "./lib/json.ts";
+import { DRAWN, look_wrong } from "./lib/looks.ts";
 import * as Prompts from "./Prompts.ts";
 
 // prompt null: the default, which follows renames until it's edited;

@@ -12,10 +12,10 @@
 import type { Database } from "bun:sqlite";
 import type { Out } from "./protocol/model.ts";
 import { Disk } from "./Disk.ts";
-import { timer_fired, timer_say, type Timer } from "./Timer.ts";
+import { timer_fired, timer_say, type Timer } from "./lib/timer.ts";
 import { SUBAGENT } from "./View.ts";
 import { Wire, type Told } from "./Wire.ts";
-import { wake_text, type Wake } from "./Wake.ts";
+import { wake_text, type Wake } from "./lib/wake.ts";
 
 export type Status = "running" | "done" | "failed" | "stopped";
 

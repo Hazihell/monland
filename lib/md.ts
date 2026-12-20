@@ -1,4 +1,4 @@
-import { ENTITIES } from "./Entities.ts";
+import { ENTITIES } from "./entities.ts";
 
 export type Span =
   | { $: "Text"; x: string }
