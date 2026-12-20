@@ -103,10 +103,6 @@ const TABLES: Record<string, string[]> = {
   work_timers     : ["id text primary key", "session text not null", "timer text not null"],
 };
 
-// what an earlier version made and none reads now: a subagent's
-// questions, and the calls it parked for the owner's approval
-const GONE = ["work_questions", "work_asks"];
-
 let MADE = false;
 
 const LAST = 300;
@@ -114,17 +110,6 @@ const LAST = 300;
 const NOTHING = "(it said nothing)";
 
 const WORKERS = "select name from work_sessions where parent = ?1 and archived = 0 and status = 'running'";
-
-// what an earlier version left: its tables none reads now, and a session
-// it had waiting on the owner's approval, at work again
-function gone(db: Database): void {
-  GONE.forEach((name) => db.run("drop table if exists " + name));
-  for (const name of ["work_sessions", "work_runs"]) {
-    if (db.query("select 1 from sqlite_master where type = 'table' and name = ?").get(name) !== null) {
-      db.run("update " + name + " set status = 'running' where status = 'waiting'");
-    }
-  }
-}
 
 function fit(db: Database, name: string, columns: string[]): void {
   db.run("create table if not exists " + name + " (" + columns.join(", ") + ")");
@@ -153,7 +138,6 @@ export namespace Session {
     const db = Owner.open();
     if (!MADE) {
       db.transaction(() => {
-        gone(db);
         Object.entries(TABLES).forEach(([name, columns]) => fit(db, name, columns));
       })();
       MADE = true;

@@ -157,28 +157,6 @@ test("a record from an earlier version's tables opens with today's columns, its 
   expect(got.calls).toEqual([]);
 });
 
-test("a record of a version before opens without its questions and approvals, a session and run that waited on one at work again", () => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "old-"));
-  const file = path.join(dir, "montroop.db");
-  const old = new Database(file);
-  old.run("create table work_sessions (id text primary key, name text not null, agent text not null, repo text not null, base text not null, branch text not null, worktree text not null, account text not null, model text not null, dir text not null, status text not null, made integer not null, at integer not null)");
-  old.run("create table work_runs (session text not null, n integer not null, prompt text not null, status text not null, attempts integer not null default 1, why text not null default '', started integer not null, ended integer, primary key (session, n))");
-  old.run("create table work_asks (id text primary key, session text not null, tool text not null, input text not null, what text not null, ok integer, note text not null default '', at integer not null)");
-  old.run("create table work_questions (id text primary key, session text not null, questions text not null, at integer not null)");
-  old.run("insert into work_sessions values ('a1d5e551', 'old', 'agent1', '', '', '', '/old', '', '', '/old', 'waiting', 1, 1)");
-  old.run("insert into work_runs values ('a1d5e551', 1, 'the old prompt', 'waiting', 1, '', 1, null)");
-  old.run("insert into work_asks values ('k1', 'a1d5e551', 'Bash', '{}', 'Run it', null, '', 1)");
-  old.run("insert into work_questions values ('q1', 'a1d5e551', '[]', 1)");
-  old.close();
-  const read = "import { Session } from './Session.ts'; console.log(JSON.stringify([Session.get('a1d5e551')?.status, Session.run('a1d5e551')?.status]))";
-  const out = Bun.spawnSync(["bun", "-e", read], { cwd: path.resolve(import.meta.dir, "../.."), env: { ...process.env, TROOP_DIR: dir } });
-  expect(JSON.parse(out.stdout.toString())).toEqual(["running", "running"]);
-
-  const db = new Database(file);
-  expect(db.query("select name from sqlite_master where name in ('work_asks', 'work_questions')").all()).toEqual([]);
-  db.close();
-});
-
 test("a lead's worker reports to the lead, not to their agent, as it ends or is stopped", () => {
   const lead = session("lead");
   const w = session("worker", "agent", lead.id);
