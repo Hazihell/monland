@@ -7,28 +7,7 @@
 // Either side may run an older program than the other (a holder outlives
 // the server that started it): a message or event a side doesn't know is
 // ignored (an event still acked), and a message's fields are never
-// renamed, and only removed when the other side can do without them. v:
-// the sender's VERSION, raised with each change, so a side can tell what
-// the other knows (2: the holder's
-// start names its driver; 3: a start may give a whole job to the driver
-// its provider picks, a run tells a usage limit it waits out, the server
-// runs Montroop's tools for holders, and the devices' scratch folders the
-// rules read; 4: a start may run a subagent, whose question tool is ask,
-// and the server pokes holders when the usage limits were reset; 5: a run
-// tells the setup of its new worktree; 6: a run asks the owner the
-// questions of its provider's own tool, and an answer gives theirs; 7: a
-// start may run a main agent's turn (Held), whose events cross whole, its
-// live text outside the outbox, and the server stops or wakes it; 8: a
-// holder asks the server which folders on a device hold a repository;
-// 9: a run asks no questions, of its agent or of the owner: no question
-// or replied event, a welcome's questions, a say's answer or an answer's
-// answers; 10: nothing waits on the owner: no ask rules or scratch
-// folders in a hello, no rules or answer message, no ask, answered or
-// dropped event, a welcome's asks, or repos either way; 11: a job's
-// context has its run's blocks, and the server tells a subagent's holder
-// what it adds to its run's context; 12: a run tells when a call ran
-// within its account's plan, and the server tells it to ask again whether
-// a usage limit it waits out is gone).
+// renamed, and only removed when the other side can do without them.
 
 import type * as net from "node:net";
 import type { Out } from "./Agent.ts";
@@ -75,6 +54,7 @@ export type Ev =
 
 export type Told = { seq: number; at: number; ev: Ev };
 
+// raised with each change to the messages: the upgrade test runs the holders of the version before
 export const VERSION = 12;
 
 const CLIP = 2000;
@@ -89,7 +69,7 @@ const CLIP = 2000;
 // began asks again; stop: a main turn is stopped; wake: a main turn's wait for a busy
 // service asks again now
 export type ToHold =
-  | { $: "hello"; v: number; ack: number }
+  | { $: "hello"; ack: number }
   | { $: "ack"; seq: number }
   | { $: "say"; id: string; text: string; from?: string; imgs?: Img[] }
   | { $: "result"; id: string; out: Out }
@@ -103,7 +83,7 @@ export type ToHold =
 // took: a result is in, the server forgets it; live: a main turn's text as
 // it comes, sent only while linked, never kept
 export type FromHold =
-  | { $: "welcome"; v: number; seq: number }
+  | { $: "welcome"; seq: number }
   | ({ $: "ev" } & Told)
   | ({ $: "call" } & Calling)
   | { $: "took"; id: string }

@@ -7,12 +7,9 @@ import { err_code, err_why } from "./Err.ts";
 import { get, list as items, rec, text_of } from "./Json.ts";
 import { LABELS, VENDORS, Pick, type Fall, type Offer } from "./Pick.ts";
 import type { State } from "./SignIns.ts";
-import { install_cmd } from "./Update.ts";
 import { write_whole } from "./Write.ts";
 
-type ServerOnly = "runs a command";
-
-type Setting = { key: string; def: string; server_only: ServerOnly | null };
+type Setting = { key: string; def: string; server_only: boolean };
 
 export type From = "env" | "file" | "default";
 
@@ -26,7 +23,6 @@ type Made = {
   after     : string;
   thinking  : boolean;
   off       : string[];
-  held      : string[] | "*";
 };
 
 export type McpServer = {
@@ -48,24 +44,20 @@ export const DIR = config_path(process.env.TROOP_DIR ?? "~/.montroop");
 
 export const FILE_PATH = DIR + "/config.json";
 
-// the data's layout, as release/upgrade.js writes it
-export const LAYOUT     = DIR + "/layout";
-export const LAYOUT_NOW = 47;
-
 // the fixed prompts' files, which the installer writes
 export const SHARE = process.platform === "win32" ? (process.env.LOCALAPPDATA ?? os.homedir() + "\\AppData\\Local") + "\\montroop" : (process.env.XDG_DATA_HOME || os.homedir() + "/.local/share") + "/montroop";
 export const KEYS_PATH = DIR + "/keys.json";
 
 export const SETTINGS: Setting[] = [
-  { key: "vendors",   def: "claude-api",                        server_only: null },
-  { key: "models",    def: LABELS.join(),                       server_only: null },
-  { key: "pick",      def: "claude-api:sonnet-5.5:medium:slow", server_only: null },
-  { key: "compactor", def: "claude-api:sonnet-5.5:medium:slow", server_only: null },
-  { key: "compactor_context", def: "4",                         server_only: null },
-  { key: "thinking",  def: "off",                               server_only: null },
-  { key: "archive_days",  def: "3",                             server_only: null },
-  { key: "worktree_days", def: "14",                            server_only: null },
-  { key: "after",     def: "",                                  server_only: "runs a command" },
+  { key: "vendors",   def: "claude-api",                        server_only: false },
+  { key: "models",    def: LABELS.join(),                       server_only: false },
+  { key: "pick",      def: "claude-api:sonnet-5.5:medium:slow", server_only: false },
+  { key: "compactor", def: "claude-api:sonnet-5.5:medium:slow", server_only: false },
+  { key: "compactor_context", def: "4",                         server_only: false },
+  { key: "thinking",  def: "off",                               server_only: false },
+  { key: "archive_days",  def: "3",                             server_only: false },
+  { key: "worktree_days", def: "14",                            server_only: false },
+  { key: "after",     def: "",                                  server_only: true },
 ];
 
 const USABLE: Record<Vendor, string> = {
@@ -112,7 +104,7 @@ export const CLAUDE     = config_path(config_get("claude", ""));
 
 // Codex's home for the ChatGPT sign-in's work (CODEX_HOME): its own
 // config, instructions and threads; the sign-in stays CHATGPT
-export const CODEX_HOME = config_path(config_get("codex_home", DIR + "/codex"));
+export const CODEX_HOME = DIR + "/codex";
 
 // the codex Codex runs ("": the one on PATH)
 export const CODEX      = config_path(config_get("codex", ""));
@@ -129,7 +121,7 @@ let KEPT: string[] = [];
 
 export const RELOADED = new Set<() => void>();
 
-const MADE = config_start();
+const MADE = config_make(FILE);
 
 export const OFFER: Offer = MADE.offer;
 
@@ -143,11 +135,6 @@ export let   ARCHIVE_DAYS  = MADE.archive;
 export let   WORKTREE_DAYS = MADE.worktree;
 // the MCP servers switched off in Settings, for every agent (config.json's mcp_off)
 export let   MCP_OFF    = MADE.off;
-// temporary, while main turns move into holders one mon at a time: the
-// mons whose turns run held (Held), config.json's held, a list of mon ids
-// or "*" for all; read as each call starts, so taking a mon off rolls it
-// back from its next call. Goes once every mon runs held
-let          HELD       = MADE.held;
 
 
 export const MEDIA_MAX  = (Number(config_get("media_mb", "")) || 1024) * 2 ** 20;
@@ -219,7 +206,7 @@ export function config_keep(vendors: string[]): void {
   try {
     config_reload();
   } catch (err) {
-    console.error("troop: " + (err instanceof Error ? err.message : String(err)));
+    console.error("troop: " + err_why(err));
   }
 }
 
@@ -369,24 +356,6 @@ function config_json(file: string, text: string): unknown {
   }
 }
 
-// a config an older Montroop wrote fails here, before troop serve can tell that the
-// installer hasn't brought DIR to this version: the failure says so
-function config_start(): Made {
-  try {
-    return config_make(FILE);
-  } catch (err) {
-    const older = config_older();
-    throw older === null ? err : new Error(err_why(err) + ". " + older);
-  }
-}
-
-// why Montroop can't use the data in DIR before the installer runs, if so
-export function config_older(): string | null {
-  const agents = fs.existsSync(DIR + "/agents");
-  const layout = Number((fs.existsSync(LAYOUT) ? fs.readFileSync(LAYOUT, "utf8") : "").trim()) || 0;
-  return agents && layout < LAYOUT_NOW ? DIR + " holds an older Montroop's data, not yet (or not all) moved to this version's layout: run the installer (" + install_cmd(process.platform === "win32") + ") with no Montroop server running, then start again" : null;
-}
-
 export function config_make(file: Record<string, unknown>): Made {
   const offer: Offer = {
     vendors : config_vendors(config_value(file, "vendors")),
@@ -403,23 +372,7 @@ export function config_make(file: Record<string, unknown>): Made {
     after     : config_value(file, "after"),
     thinking  : config_value(file, "thinking") === "on",
     off       : items(file.mcp_off).filter((name): name is string => typeof name === "string"),
-    held      : config_held_of(file.held),
   };
-}
-
-function config_held_of(x: unknown): string[] | "*" {
-  if (x === undefined || x === "*") {
-    return x === "*" ? "*" : [];
-  }
-  if (!Array.isArray(x) || x.some((id) => typeof id !== "string")) {
-    throw new Error("config: held is \"*\" or a list of mon ids");
-  }
-  return x as string[];
-}
-
-// whether a mon's turns run held (HELD)
-export function config_held(id: string): boolean {
-  return HELD === "*" || HELD.includes(id);
 }
 
 export function config_mcp_off(off: string[]): void {
@@ -604,7 +557,6 @@ export function config_reload(): void {
   AFTER = made.after;
   THINKING = made.thinking;
   MCP_OFF = made.off;
-  HELD = made.held;
   Object.assign(KEYS, keys);
   RELOADED.forEach((f) => f());
 }

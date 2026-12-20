@@ -51,7 +51,7 @@ function apply(p: Prefs): void {
 
 export const usePrefs = create<Prefs>(read);
 
-export function prefs_set(next: Partial<Prefs>): void {
+export function prefs_set(next: Partial<Pick<Prefs, "accent" | "theme">>): void {
   const p = { ...usePrefs.getState(), ...next };
   if (!HEX.test(p.accent)) {
     return;

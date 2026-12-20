@@ -32,8 +32,15 @@ test("another account runs on its own folder, on the owner's settings, instructi
 test("the owner's settings' word to Claude Code to send nothing beyond its model calls holds for a mon's on any account, and nothing else in their env steers it", () => {
   fs.writeFileSync(path.join(OWN, "settings.json"), JSON.stringify({ env: { CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1", DISABLE_TELEMETRY: 7, DO_NOT_TRACK: true, ANTHROPIC_MODEL: "claude-opus-4" } }));
 
-  const env = ClaudeSub.env(path.join(DIR, "claude-quiet"));
-  expect([env.CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC, env.DISABLE_TELEMETRY, env.DO_NOT_TRACK, env.ANTHROPIC_MODEL]).toEqual(["1", "7", "true", undefined]);
+  const printer = path.join(DIR, "claude-env.sh");
+  fs.writeFileSync(printer, "#!/bin/sh\nenv\n", { mode: 0o755 });
+  fs.writeFileSync(path.join(DIR, "config.json"), JSON.stringify({ claude: printer }));
+  try {
+    const env = new Map(status("quiet").out.trim().split("\n").map((line) => [line.slice(0, line.indexOf("=")), line.slice(line.indexOf("=") + 1)]));
+    expect(["CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC", "DISABLE_TELEMETRY", "DO_NOT_TRACK", "ANTHROPIC_MODEL"].map((k) => env.get(k))).toEqual(["1", "7", "true", undefined]);
+  } finally {
+    fs.rmSync(path.join(DIR, "config.json"));
+  }
 });
 
 function status(account: string): { code: number | null; out: string; err: string } {

@@ -33,23 +33,23 @@ export namespace Reap {
     setInterval(() => (last = tick(wait, last)), TICK).unref();
   }
 
-  function tick(wait: (pid: number) => void, last: Set<number>, proc = "/proc"): Set<number> {
-    const now = zombies(process.pid, proc);
+  function tick(wait: (pid: number) => void, last: Set<number>): Set<number> {
+    const now = zombies(process.pid);
     const due = now.filter((pid) => last.has(pid));
-    const bun = due.length > 0 ? held(proc) : new Set<number>();
+    const bun = due.length > 0 ? held() : new Set<number>();
     const reap = due.filter((pid) => !bun.has(pid));
     reap.forEach(wait);
     return new Set(now.filter((pid) => !reap.includes(pid)));
   }
 
-  function zombies(ppid: number, proc = "/proc"): number[] {
+  function zombies(ppid: number): number[] {
     const found: number[] = [];
-    for (const name of fs.readdirSync(proc)) {
+    for (const name of fs.readdirSync("/proc")) {
       if (!/^\d+$/.test(name)) {
         continue;
       }
       try {
-        const stat = fs.readFileSync(proc + "/" + name + "/stat", "utf8");
+        const stat = fs.readFileSync("/proc/" + name + "/stat", "utf8");
         const [state, parent] = stat.slice(stat.lastIndexOf(")") + 2).split(" ");
         if (state === "Z" && Number(parent) === ppid) {
           found.push(Number(name));
@@ -60,12 +60,12 @@ export namespace Reap {
   }
 
   // the processes this one holds a pidfd for (Bun's own children)
-  function held(proc = "/proc"): Set<number> {
+  function held(): Set<number> {
     const pids = new Set<number>();
-    for (const fd of fs.readdirSync(proc + "/self/fd")) {
+    for (const fd of fs.readdirSync("/proc/self/fd")) {
       try {
-        if (fs.readlinkSync(proc + "/self/fd/" + fd) === "anon_inode:[pidfd]") {
-          const pid = /^Pid:\s*(\d+)/m.exec(fs.readFileSync(proc + "/self/fdinfo/" + fd, "utf8"));
+        if (fs.readlinkSync("/proc/self/fd/" + fd) === "anon_inode:[pidfd]") {
+          const pid = /^Pid:\s*(\d+)/m.exec(fs.readFileSync("/proc/self/fdinfo/" + fd, "utf8"));
           if (pid) {
             pids.add(Number(pid[1]));
           }

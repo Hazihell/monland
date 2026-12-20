@@ -8,7 +8,7 @@ import * as config from "../../Config.ts";
 import { Hold } from "../../Hold.ts";
 import type { Spec } from "../../Machine.ts";
 import { Tools } from "../../Tools.ts";
-import { HELD, VERSION } from "../../Wire.ts";
+import { HELD } from "../../Wire.ts";
 import { connect, fake, ROOT, signed, tag, until } from "../rig.ts";
 
 signed(DIR);
@@ -18,11 +18,8 @@ config.config_reload();
 const SERVED: Array<ReturnType<typeof Bun.serve>> = [];
 afterAll(() => SERVED.forEach((s) => void s.stop(true)));
 
-// what both paths' tools' listing notes
 const NOTE = "MCP server box_files works again.";
 
-// Montroop's tools as the server's endpoint answers them (Tools.answer),
-// each call's result out
 function endpoint(tools: Spec[], prefix: string, out: string): string {
   let noted = false;
   const server = Bun.serve({ port: 0, hostname: "127.0.0.1", async fetch(req) {
@@ -42,18 +39,22 @@ function endpoint(tools: Spec[], prefix: string, out: string): string {
   return "http://127.0.0.1:" + server.port + "/";
 }
 
+function hold(ask: Ask, tools: Spec[], shared: Shared = { down: [], views: [] }): { dir: string; p: Bun.Subprocess } {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "turn-"));
+  const { server: _server, ...plain } = ask;
+  fs.writeFileSync(path.join(dir, "start.json"), JSON.stringify({ tools, sock: path.join(dir, "hold.sock"), turn: { ask: plain, notes: { [ask.vendor === "claude-sub" ? HELD : ""]: [NOTE] }, shared: { ai: shared, limits: [] } } }));
+  return { dir, p: Bun.spawn(["bun", path.join(ROOT, "Cli.ts"), "hold", dir], { env: { ...process.env, TROOP_DIR: DIR }, stdio: ["ignore", "ignore", "ignore"] }) };
+}
+
 // a held turn's holder run by hand on ask, its tools tools, a server of
 // the test's own linked to it that answers each call out, the process
 // state shared; meanwhile: what the test does while it runs. What it told,
 // once over
 async function held(ask: Ask, tools: Spec[], out: string, meanwhile = (_dir: string) => Promise.resolve(), shared: Shared = { down: [], views: [] }): Promise<ReturnType<typeof Hold.told>> {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "turn-"));
-  const { server: _server, ...plain } = ask;
-  fs.writeFileSync(path.join(dir, "start.json"), JSON.stringify({ tools, sock: path.join(dir, "hold.sock"), turn: { ask: plain, notes: { [ask.vendor === "claude-sub" ? HELD : ""]: [NOTE] }, shared: { ai: shared, limits: [] } } }));
-  const p = Bun.spawn(["bun", path.join(ROOT, "Cli.ts"), "hold", dir], { env: { ...process.env, TROOP_DIR: DIR }, stdio: ["ignore", "ignore", "ignore"] });
+  const { dir, p } = hold(ask, tools, shared);
   let rest = "";
   await connect(dir, {
-    open: (c) => void c.write(JSON.stringify({ $: "hello", v: VERSION, ack: 0 }) + "\n"),
+    open: (c) => void c.write(JSON.stringify({ $: "hello", ack: 0 }) + "\n"),
     data: (c, d) => {
       const lines = (rest + d.toString()).split("\n");
       rest = lines.pop() ?? "";
@@ -85,7 +86,7 @@ const PNG: Img = { type: "image/png", data: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAY
 
 const VENDORS: Array<[Vendor, string]> = [["claude-sub", "claude-haiku-5-5"], ["claude-api", "claude-haiku-5-5"], ["openai-api", "gpt-6-luna"], ["openai-sub", "gpt-6-luna"]];
 
-test.concurrent.each(VENDORS)("%s: a held turn's requests are the server's own, a tool call's round trip and a picture included", async (vendor, model) => {
+test.concurrent.each(VENDORS)("%s: a mon's turn's requests in its holder are AskAI.ask's on the same ask, a tool call's round trip and a picture included", async (vendor, model) => {
   const t = tag();
   const tools = Tools.list(false, true);
   const blocks = [{ text: "<view>\n" + "a line of the view\n".repeat(200) + "</view>\n", mark: true }, { text: "Devices: box.\n", mark: false }, { text: t + ": compare", mark: true }];
@@ -104,7 +105,7 @@ test.concurrent.each(VENDORS)("%s: a held turn's requests are the server's own, 
 
 // (a request's mark is where the view ends but within reach of the last
 // view end a call marked, AskAI.view_blocks)
-test.concurrent("a held turn marks the view where the server's own call would, given the view ends the server marked before", async () => {
+test.concurrent("a mon's turn in its holder marks the view where AskAI.ask would, given the view ends the server marked before", async () => {
   const t = tag();
   const tools = Tools.list(false, true);
   const view = (n: number) => Array.from({ length: n }, (_, k) => ({ text: "<part " + k + " " + t + ">\n" + "a line\n".repeat(50), mark: k === n - 1 }));
@@ -119,4 +120,35 @@ test.concurrent("a held turn marks the view where the server's own call would, g
   const marked = (body: typeof holder) => body.messages[0].content.flatMap((b, k) => (b.cache_control === undefined ? [] : [k]));
   expect(marked(holder)).toEqual(marked(own));
   expect(marked(own)).toEqual([23]);
+});
+
+test.concurrent("a held turn's text that comes before a server links to its holder reaches the server as it links, in order with what it told", async () => {
+  const t = tag();
+  const ask: Ask = { vendor: "claude-api", model: "claude-haiku-5-5", effort: "low", speed: "slow", system: "You are a test agent.", blocks: [{ text: t + ": think", mark: true }], searches: 0, server: "", no_wait: true };
+  await fake.next(t + ": think", { what: "reply", think: "", text: t + " thought" });
+  const { dir, p } = hold(ask, []);
+  await until("its call asked", async () => (await fake.seen(t + ": think")).length > 0);
+  await Bun.sleep(1000);
+  const got: string[] = [];
+  let rest = "";
+  await connect(dir, {
+    open: (c) => void c.write(JSON.stringify({ $: "hello", ack: 0 }) + "\n"),
+    data: (c, d) => {
+      const lines = (rest + d.toString()).split("\n");
+      rest = lines.pop() ?? "";
+      for (const msg of lines.map((l) => JSON.parse(l) as { $: string; seq?: number; ev: { $?: string; k?: string; kind?: string; text?: string } })) {
+        got.push(msg.$ === "live" ? "live " + msg.ev.kind + " " + JSON.stringify(msg.ev.text) : msg.$ === "ev" ? "ev " + msg.ev.k : msg.$);
+        if (msg.$ === "ev") {
+          c.write(JSON.stringify({ $: "ack", seq: msg.seq }) + "\n");
+        }
+      }
+    },
+  });
+  await until("its call over", () => got.includes("ev end"), 25000);
+  p.kill("SIGKILL");
+  await p.exited;
+
+  expect(got[0]).toBe("welcome");
+  expect(got.filter((g) => g.startsWith("live "))).toEqual(['live mind ""', "live reply " + JSON.stringify(t + " thought")]);
+  expect(got.indexOf('live mind ""')).toBeLessThan(got.indexOf("ev event"));
 });

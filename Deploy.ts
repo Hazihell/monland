@@ -46,8 +46,8 @@ troop update rollback                 put the previous binary back and restart
 troop update gate [dir]               the cache test alone, on a checkout (default: this clone)
 Options: --src DIR (the git clone; remembered), --bin FILE (where troop is installed), --base BRANCH (the default branch of the clone's origin)`;
 
-function sh(cmd: string[], cwd?: string, env: Record<string, string> = {}): Out {
-  const p = Bun.spawnSync(cmd, { cwd, env: { ...process.env, GIT_TERMINAL_PROMPT: "0", ...env }, stdout: "pipe", stderr: "pipe" });
+function sh(cmd: string[]): Out {
+  const p = Bun.spawnSync(cmd, { env: { ...process.env, GIT_TERMINAL_PROMPT: "0" }, stdout: "pipe", stderr: "pipe" });
   return { ok: p.exitCode === 0, out: p.stdout.toString().trim(), err: p.stderr.toString().trim() };
 }
 
@@ -249,11 +249,11 @@ function snapshot(): string {
   return dir;
 }
 
-function logged(file: string, title: string, cmd: string[], cwd: string, env: Record<string, string> = {}): void {
+function logged(file: string, title: string, cmd: string[], cwd: string): void {
   console.log("==> " + title);
   const fd = fs.openSync(file, "a");
   fs.writeSync(fd, "\n$ " + cmd.join(" ") + "\n");
-  const p = child.spawnSync(cmd[0], cmd.slice(1), { cwd, env: { ...process.env, ...env }, stdio: ["ignore", fd, fd] });
+  const p = child.spawnSync(cmd[0], cmd.slice(1), { cwd, stdio: ["ignore", fd, fd] });
   fs.closeSync(fd);
   if (p.status !== 0) {
     const tail = fs.readFileSync(file, "utf8").trim().split("\n").slice(-30).join("\n");

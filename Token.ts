@@ -6,6 +6,7 @@
 // is shown once, as it's made. A run timer's run gets one of its own (kind
 // run), made as the run starts and revoked as it ends.
 
+import { Disk } from "./Disk.ts";
 import { get, text_of } from "./Json.ts";
 import { Owner } from "./Owner.ts";
 import { Team } from "./Team.ts";
@@ -34,7 +35,7 @@ const RUN_MOST = 7 * 864e5;
 let MADE = false;
 
 function opened() {
-  const db = Owner.open();
+  const db = Disk.open();
   if (!MADE) {
     db.run(SCHEMA);
     MADE = true;

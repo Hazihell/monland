@@ -769,24 +769,24 @@ export function view_tail(v: View): Row[] {
   return [...rows, ...(v.busy && v.wait !== "" ? [WAITING] : []), ...after];
 }
 
-function sums_show(sums: Sums | null, again: Again | null, now = Date.now()): string {
+function sums_show(sums: Sums | null, again: Again | null): string {
   const head = sums === null ? SUMS : SUMS.replace(/…$/, "") + ": " + sums.done + " of " + sums.total;
   if (again === null) {
     return head;
   }
-  const when = again.limit ? "at " + clock(again.until, now) : "in " + Math.max(1, Math.ceil((again.until - now) / 60e3)) + " min";
+  const when = again.limit ? "at " + clock(again.until) : "in " + Math.max(1, Math.ceil((again.until - Date.now()) / 60e3)) + " min";
   const why  = again.why.length > 120 ? again.why.slice(0, 120) + "…" : again.why.replace(/\.$/, "");
   return head + " · compactor: " + why + ", asking again " + when;
 }
 
-function limit_show(limit: Parked, now = Date.now()): string {
-  return limit_note(limit.vendor, limit.known ? "resumes" : "tries again", limit.until, now);
+function limit_show(limit: Parked): string {
+  return limit_note(limit.vendor, limit.known ? "resumes" : "tries again", limit.until);
 }
 
 // the one usage-limit note: the parked wait's row, a call ended by one
 // (off in Limit.ts)
-export function limit_note(vendor: Vendor, does: string, until: number | null, now = Date.now()): string {
-  return "Usage limit on " + vendor + ", " + (until === null ? "reset time unknown" : does + " at " + clock(until, now));
+export function limit_note(vendor: Vendor, does: string, until: number | null): string {
+  return "Usage limit on " + vendor + ", " + (until === null ? "reset time unknown" : does + " at " + clock(until));
 }
 
 export function lasted(s: number): string {
@@ -1043,9 +1043,8 @@ function link_note(v: View, a: Answer): void {
   }
 }
 
-export async function post(url: string, body: object, auth: Record<string, string> = {}): Promise<Record<string, unknown>> {
-  const headers = { ...auth, "content-type": "application/json" };
-  const res = await fetch(url, { method: "POST", headers, body: JSON.stringify(body) }).catch(() => null);
+export async function post(url: string, body: object): Promise<Record<string, unknown>> {
+  const res = await fetch(url, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) }).catch(() => null);
   const out: unknown = res === null ? { error: "Can't reach the server." } : await res.json().catch(() => (res.ok ? {} : { error: "HTTP " + res.status }));
   return { ...(rec(out) ? out : {}), ok: res?.ok === true, status: res?.status ?? 0 };
 }

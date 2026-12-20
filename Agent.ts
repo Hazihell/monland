@@ -120,11 +120,11 @@ export namespace Agent {
     const done = (async () => {
       try {
         if (ask.vendor === "claude-api") {
-          await Agent.loop(Anthropic.wire, run);
+          await loop(Anthropic.wire, run);
         } else if (ask.vendor === "openai-sub") {
-          await Agent.loop(ChatGPT.wire, run);
+          await loop(ChatGPT.wire, run);
         } else {
-          await Agent.loop(OpenAI.wire, run);
+          await loop(OpenAI.wire, run);
         }
       } catch (err) {
         end.text ||= err_why(err);
@@ -135,22 +135,22 @@ export namespace Agent {
     return { wake, stop, done };
   }
 
-  export async function loop<S, E>(wire: Wire<S, E>, run: Doing): Promise<void> {
+  async function loop<S, E>(wire: Wire<S, E>, run: Doing): Promise<void> {
     const { ask, on, end } = run;
     const signal = run.abort.signal;
     const key = wire.auth ? "" : config.KEYS[wire.key];
     if (!key && !wire.auth) {
       throw new Error("no API key: set " + wire.key.toUpperCase() + "_API_KEY");
     }
-    const { tools, notes } = await Agent.server(run);
+    const { tools, notes } = await server(run);
     const taken = AskAI.taken(ask);
-    const parts = [...Agent.noted(ask.blocks, notes), ...taken.map((say) => ({ text: say.text, mark: false }))].filter((b) => b.text !== "");
+    const parts = [...noted(ask.blocks, notes), ...taken.map((say) => ({ text: say.text, mark: false }))].filter((b) => b.text !== "");
     const items: Item[] = [{ $: "User", parts, imgs: [...(ask.imgs ?? []), ...taken.flatMap((say) => say.imgs)] }];
     while (!signal.aborted) {
       const step = await Agent.step(wire, run, key, (max) => wire.body(ask, items, tools, max), items);
-      Agent.entries_queued_till_started(step).forEach(on);
+      entries_queued_till_started(step).forEach(on);
       if (step.stop === "down" || step.stop === "lost" || step.stop === "fail") {
-        end.text ||= step.refusal?.say ?? Agent.said(step.why);
+        end.text ||= step.refusal?.say ?? said(step.why);
         end.why = step.why;
         end.long = step.stop !== "lost" && TOO_LONG.test(step.why);
         end.stop = step.stop;
@@ -165,15 +165,15 @@ export namespace Agent {
         continue;
       }
       const backs: Back[] = [];
-      for (const use of step.uses) {
+      for (const tool_use of step.uses) {
         if (signal.aborted) {
           return;
         }
         end.acted = true;
-        on({ $: "Start", of: use.id });
-        const out = await Agent.use(run, tools, use);
-        on({ $: "Entry", kind: "echo", text: (out.fail ? "error: " : "") + out.text, of: use.id });
-        backs.push({ id: use.id, out });
+        on({ $: "Start", of: tool_use.id });
+        const out = await use(run, tools, tool_use);
+        on({ $: "Entry", kind: "echo", text: (out.fail ? "error: " : "") + out.text, of: tool_use.id });
+        backs.push({ id: tool_use.id, out });
       }
       if (signal.aborted) {
         return;
@@ -190,23 +190,23 @@ export namespace Agent {
   export async function step<S, E>(wire: Wire<S, E>, run: Doing, key: string, make: (max: number) => unknown, items: Item[]): Promise<Step> {
     const signal = run.abort.signal;
     const model = run.ask.model;
-    const seat = Agent.seat(run.ask);
+    const seat = seat_of(run.ask);
     const tries = run.ask.probe === true && items.length === 1 ? 1 : TRIES;
     let refused: string | undefined;
     try {
       run.limit.n = run.ask.limits ?? 0;
       for (let k = 0; !signal.aborted; ) {
-        await Agent.give_way(seat, signal);
+        await give_way(seat, signal);
         const seen: Entry[] = [];
-        const token = await Agent.unless_stopped(Agent.token(wire, key, refused), signal);
+        const token = await unless_stopped(token_of(wire, key, refused), signal);
         if (token === null) {
-          return Agent.fail("stopped", seen);
+          return fail("stopped", seen);
         }
-        await Agent.steered(run.ask, items);
-        const sent = typeof token === "string" ? Agent.request(wire, run, token, make(MAX), items, seen) : Promise.resolve({ res: null, step: token });
-        const got = await Agent.unless_stopped(sent, signal);
+        await steered(run.ask, items);
+        const sent = typeof token === "string" ? request(wire, run, token, make(MAX), items, seen) : Promise.resolve({ res: null, step: token });
+        const got = await unless_stopped(sent, signal);
         if (got === null) {
-          return Agent.fail("stopped", seen);
+          return fail("stopped", seen);
         }
         const { res, step } = got;
         if (res?.status === 401 && wire.auth && refused === undefined && typeof token === "string") {
@@ -222,12 +222,12 @@ export namespace Agent {
         if (!limit && (step.stop !== "busy" || k >= tries)) {
           return step.stop === "busy" ? { ...step, stop: "down", off: true, refusal: { why: step.why, say: BUSY } } : step;
         }
-        if (Agent.import_seated_elsewhere(seat)) {
+        if (import_seated_elsewhere(seat)) {
           continue;
         }
-        Agent.take_seat(seat, step.why);
+        take_seat(seat, step.why);
         if (limit) {
-          const off = await Limit.hit(run.limit, step.until ?? Agent.reset(res, Date.now()), run.end.acted === true, step.why);
+          const off = await Limit.hit(run.limit, step.until ?? reset(res, Date.now()), run.end.acted === true, step.why);
           if (off !== null) {
             return { ...step, stop: "down", off: true, refusal: { why: off.why, say: off.say, until: off.until }, limits: off.limits };
           }
@@ -238,16 +238,16 @@ export namespace Agent {
         Limit.busy(run.on, ms);
         await Machine.nap(ms, signal);
       }
-      return Agent.fail("stopped", []);
+      return fail("stopped", []);
     } finally {
-      Agent.leave_seat(seat);
+      leave_seat(seat);
     }
   }
 
   // messages that came in go in before each request: the first, one after
   // tool results, one asked again after a wait; not while a server tool call
   // is open
-  export async function steered(ask: Ask, items: Item[]): Promise<void> {
+  async function steered(ask: Ask, items: Item[]): Promise<void> {
     const turn = items.findLast((item) => item.$ === "Turn");
     if (turn?.$ === "Turn" && turn.open === true) {
       return;
@@ -258,9 +258,9 @@ export namespace Agent {
     }
   }
 
-  export function entries_queued_till_started(step: Step): Event[] {
+  function entries_queued_till_started(step: Step): Event[] {
     const ours = new Set(step.uses.map((use) => use.id));
-    return Agent.paired(step.entries).map((entry) => ({ $: "Entry", ...entry, ...(entry.kind === "tool" && entry.of !== undefined && ours.has(entry.of) ? { queued: true } : {}) }));
+    return paired(step.entries).map((entry) => ({ $: "Entry", ...entry, ...(entry.kind === "tool" && entry.of !== undefined && ours.has(entry.of) ? { queued: true } : {}) }));
   }
 
   // a step's call and result with no id, a web search's and the sources
@@ -316,7 +316,7 @@ export namespace Agent {
     return after?.[1] ?? (told.length > 0 ? Math.max(...told.map(([, t]) => t)) : null);
   }
 
-  export async function token<S, E>(wire: Wire<S, E>, key: string, refused: string | undefined): Promise<string | Step> {
+  async function token_of<S, E>(wire: Wire<S, E>, key: string, refused: string | undefined): Promise<string | Step> {
     if (wire.auth === undefined) {
       return key;
     }
@@ -326,47 +326,47 @@ export namespace Agent {
       if (!(err instanceof Error && "busy" in err && err.busy === true)) {
         throw err;
       }
-      return Agent.fail(err.message, [], "busy");
+      return fail(err.message, [], "busy");
     }
   }
 
-  export function room(key: string): Room {
+  function room_of(key: string): Room {
     const room = ROOMS.get(key) ?? { holders: 0, retrying: 0, wait: [] };
     ROOMS.set(key, room);
     return room;
   }
 
-  export function seat(ask: Ask): Seat {
+  function seat_of(ask: Ask): Seat {
     const yields = ask.yields !== undefined;
     return { model: ask.model, room: yields ? ask.model + " " + ask.yields : ask.model, yields, held: false };
   }
 
-  export function import_seated_elsewhere(seat: Seat): boolean {
+  function import_seated_elsewhere(seat: Seat): boolean {
     return seat.yields && !seat.held && (ROOMS.get(seat.room)?.holders ?? 0) > 0;
   }
 
-  export function take_seat(seat: Seat, why: string): void {
+  function take_seat(seat: Seat, why: string): void {
     if (seat.held) {
       return;
     }
     seat.held = true;
-    if (Agent.room(seat.model).retrying++ === 0) {
+    if (room_of(seat.model).retrying++ === 0) {
       console.error(seat.model + ": " + why.slice(0, 300) + ": its requests ask again");
     }
-    Agent.room(seat.room).holders += 1;
+    room_of(seat.room).holders += 1;
   }
 
-  export function leave_seat(seat: Seat): void {
+  function leave_seat(seat: Seat): void {
     if (!seat.held) {
       return;
     }
     seat.held = false;
-    const room = Agent.room(seat.room);
+    const room = room_of(seat.room);
     room.holders -= 1;
     if (room.holders === 0) {
       room.wait.splice(0).forEach((ok) => ok());
     }
-    if (--Agent.room(seat.model).retrying === 0) {
+    if (--room_of(seat.model).retrying === 0) {
       console.error(seat.model + ": none asks again");
     }
     for (const key of [seat.room, seat.model]) {
@@ -376,27 +376,27 @@ export namespace Agent {
     }
   }
 
-  export async function give_way(seat: Seat, signal: AbortSignal): Promise<void> {
+  async function give_way(seat: Seat, signal: AbortSignal): Promise<void> {
     const before = !seat.yields ? [] : seat.held ? [seat.model] : [seat.model, seat.room];
     for (;;) {
       const room = before.map((key) => ROOMS.get(key)).find((room) => (room?.holders ?? 0) > 0);
       if (room === undefined || signal.aborted) {
         return;
       }
-      await Agent.unless_stopped(new Promise<void>((ok) => room.wait.push(ok)), signal);
+      await unless_stopped(new Promise<void>((ok) => room.wait.push(ok)), signal);
     }
   }
 
-  export async function request<S, E>(wire: Wire<S, E>, run: Doing, key: string, body: unknown, items: Item[], seen: Entry[]): Promise<{ res: Response | null; step: Step }> {
+  async function request<S, E>(wire: Wire<S, E>, run: Doing, key: string, body: unknown, items: Item[], seen: Entry[]): Promise<{ res: Response | null; step: Step }> {
     const flight = await AskAI.single_flight(run.ask);
     if (run.abort.signal.aborted) {
       flight.end();
-      return { res: null, step: Agent.fail("stopped", []) };
+      return { res: null, step: fail("stopped", []) };
     }
-    return Agent.send(wire, run, key, body, items, flight, seen);
+    return send(wire, run, key, body, items, flight, seen);
   }
 
-  export async function send<S, E>(wire: Wire<S, E>, run: Doing, key: string, body: unknown, items: Item[], flight: Flight, seen: Entry[]): Promise<{ res: Response | null; step: Step }> {
+  async function send<S, E>(wire: Wire<S, E>, run: Doing, key: string, body: unknown, items: Item[], flight: Flight, seen: Entry[]): Promise<{ res: Response | null; step: Step }> {
     const idle = new AbortController();
     const timer = setTimeout(() => idle.abort(new Error("no word from the API in " + wire.idle / 1e3 + " s")), wire.idle);
     const st = wire.start(run.ask, items);
@@ -414,18 +414,18 @@ export namespace Agent {
       const text = res.ok && res.body ? null : await res.text();
       const refusal = text === null ? null : wire.refusal?.(res, text) ?? null;
       const spent = text !== null && SPENT.test(text);
-      const why = refusal?.why ?? "HTTP " + res.status + ": " + Agent.reason(text ?? "");
+      const why = refusal?.why ?? "HTTP " + res.status + ": " + reason(text ?? "");
       const off = spent || OFF.includes(res.status) || refusal !== null;
-      const stop = refusal !== null ? "down" : text !== null && Agent.limited(res, text) && !spent ? "limit" : text !== null && Agent.passing(res) && !spent ? "busy" : "down";
+      const stop = refusal !== null ? "down" : text !== null && limited(res, text) && !spent ? "limit" : text !== null && passing(res) && !spent ? "busy" : "down";
       const until = text !== null && stop === "limit" ? wire.reset?.(res, text) ?? undefined : undefined;
       // a request the API answers ran within its account's limits
       const begun = () => {
         flight.begun();
         Limit.lift(Limit.key(run.ask));
       };
-      step = text !== null || res.body === null ? { ...Agent.fail(why, [], stop), off, refusal: refusal ?? undefined, until } : await Agent.stream(wire, run, res.body, timer, seen, st, begun);
+      step = text !== null || res.body === null ? { ...fail(why, [], stop), off, refusal: refusal ?? undefined, until } : await stream(wire, run, res.body, timer, seen, st, begun);
     } catch (err) {
-      step = Agent.fail(err_why(err), [], "busy");
+      step = fail(err_why(err), [], "busy");
     }
     clearTimeout(timer);
     flight.end();
@@ -435,7 +435,7 @@ export namespace Agent {
   // a failed request's why: the API's message (Anthropic's and OpenAI's
   // errors are {error: {message}}, the ChatGPT backend's some {detail}),
   // else the start of its body
-  export function reason(body: string): string {
+  function reason(body: string): string {
     try {
       const json: unknown = JSON.parse(body);
       const why = get(get(json, "error"), "message") ?? get(json, "detail");
@@ -447,17 +447,17 @@ export namespace Agent {
 
   // a refusal a usage limit's reset ends: a 429, but OpenAI's
   // insufficient_quota (credit gone)
-  export function limited(res: Response, body: string): boolean {
+  function limited(res: Response, body: string): boolean {
     return res.status === 429 && !body.includes("insufficient_quota");
   }
 
-  export function passing(res: Response): boolean {
+  function passing(res: Response): boolean {
     const should = res.headers.get("x-should-retry");
     const busy = [408, 409, 429].includes(res.status) || res.status >= 500;
     return should === "true" || (should !== "false" && busy);
   }
 
-  export async function stream<S, E>(wire: Wire<S, E>, run: Doing, body: ReadableStream<Uint8Array>, timer: Timer, seen: Entry[], st: S, begun: () => void): Promise<Step> {
+  async function stream<S, E>(wire: Wire<S, E>, run: Doing, body: ReadableStream<Uint8Array>, timer: Timer, seen: Entry[], st: S, begun: () => void): Promise<Step> {
     const ask = run.ask;
     const on: Emit = (kind, text, fresh) => {
       if (!run.abort.signal.aborted) {
@@ -466,7 +466,7 @@ export namespace Agent {
       }
     };
     try {
-      for await (const data of Agent.events(body)) {
+      for await (const data of events(body)) {
         const ev = JSON.parse(data) as E;
         timer.refresh();
         if (wire.begun(ev)) {
@@ -474,12 +474,12 @@ export namespace Agent {
         }
         if (wire.read(st, ev, on)) {
           const step = wire.step(st, ask);
-          return step.stop === "fail" || step.stop === "busy" || step.stop === "limit" ? Agent.fail(step.why, seen, step.stop) : step;
+          return step.stop === "fail" || step.stop === "busy" || step.stop === "limit" ? fail(step.why, seen, step.stop) : step;
         }
       }
-      return Agent.fail("the stream ended early", seen, "busy");
+      return fail("the stream ended early", seen, "busy");
     } catch (err) {
-      return Agent.fail(err_why(err), seen, "busy");
+      return fail(err_why(err), seen, "busy");
     }
   }
 
@@ -495,7 +495,7 @@ export namespace Agent {
     return { out: [], uses: [], entries, stop, why, note: "" };
   }
 
-  export async function* events(stream: ReadableStream<Uint8Array>) {
+  async function* events(stream: ReadableStream<Uint8Array>) {
     for await (const line of AskAI.lines(stream)) {
       if (line.startsWith("data:") && line.slice(5).trim() !== "[DONE]") {
         yield line.slice(5);
@@ -511,7 +511,7 @@ export namespace Agent {
     }
   }
 
-  export async function use(run: Doing, tools: Tool[], use: Use): Promise<Out> {
+  async function use(run: Doing, tools: Tool[], use: Use): Promise<Out> {
     if (!tools.some((t) => t.name === use.name)) {
       return { text: "No tool " + use.name + ".", fail: true };
     }
@@ -519,7 +519,7 @@ export namespace Agent {
       return { text: "The input is not a JSON object.", fail: true };
     }
     try {
-      const out = await Agent.call(run, use.name, use.input);
+      const out = await call(run, use.name, use.input);
       return { ...out, text: out.text || "(no output)" };
     } catch (err) {
       const why = run.abort.signal.aborted ? "(stopped)" : err_why(err);
@@ -529,21 +529,21 @@ export namespace Agent {
 
   // the tools' notes are for this request: Montroop counts them heard as it
   // gives them
-  export async function server(run: Doing): Promise<{ tools: Tool[]; notes: string[] }> {
+  async function server(run: Doing): Promise<{ tools: Tool[]; notes: string[] }> {
     if (!run.ask.server) {
       return { tools: [], notes: [] };
     }
     const list = await rpc(run.ask.server, run.abort.signal, "tools/list", { notes: true });
     const tools = list.tools.map((t) => ({ name: t.name, info: t.description, schema: t.inputSchema }));
-    return { tools, notes: Agent.notes_of(list) };
+    return { tools, notes: notes_of(list) };
   }
 
   // the notes alone, for a caller that lists the tools itself (ClaudeSub)
   export async function notes(server: string, signal: AbortSignal): Promise<string[]> {
-    return Agent.notes_of(await rpc(server, signal, "tools/list", { notes: true }));
+    return notes_of(await rpc(server, signal, "tools/list", { notes: true }));
   }
 
-  export function notes_of(list: Listed): string[] {
+  function notes_of(list: Listed): string[] {
     return Array.isArray(list.notes) ? list.notes.map(String) : [];
   }
 
@@ -553,7 +553,7 @@ export namespace Agent {
     return [...blocks.slice(0, -1), ...noted, ...blocks.slice(-1)];
   }
 
-  export async function call(run: Doing, name: string, input: unknown): Promise<Out> {
+  async function call(run: Doing, name: string, input: unknown): Promise<Out> {
     const res = await rpc(run.ask.server, run.abort.signal, "tools/call", { name, arguments: input });
     const imgs = res.content.flatMap((part) => (part.type === "image" ? [{ type: part.mimeType ?? "", data: part.data ?? "" }] : []));
     return { text: AskAI.show(res.content), fail: res.isError === true, imgs };

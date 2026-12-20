@@ -33,11 +33,11 @@ export namespace SignIns {
     return (plan(whose.provider)?.name ?? whose.provider) + " · " + whose.account;
   }
 
-  export function lines(): Line[] {
+  function lines(): Line[] {
     return Providers.sign_ins().flatMap(([provider, p]) => p.accounts().map((account) => ({ provider, account, label: label({ provider, account }), state: p.state(account) })));
   }
 
-  export async function start(whose: Whose): Promise<{ id: string; url: string } | { error: string }> {
+  async function start(whose: Whose): Promise<{ id: string; url: string } | { error: string }> {
     const p = plan(whose.provider);
     if (p === undefined) {
       return { error: "No sign-in here for " + whose.provider + "." };
@@ -58,7 +58,7 @@ export namespace SignIns {
     return { id, url: login.url };
   }
 
-  export async function code(id: string, text: string, signed: (whose: Whose) => void): Promise<Done> {
+  async function code(id: string, text: string, signed: (whose: Whose) => void): Promise<Done> {
     const found = [...PENDING].find(([, p]) => p.id === id);
     if (found === undefined) {
       return { ok: false, why: "This sign-in is over: start it again." };

@@ -51,8 +51,8 @@ const SUB_HEAD = "Pinned: what the user taught the team you work for, its standi
 const ALL = "Pinned for the whole team:";
 const YOU = "Pinned for you:";
 
-function today(now = new Date()): string {
-  return now.toLocaleDateString("sv-SE");
+function today(): string {
+  return new Date().toLocaleDateString("sv-SE");
 }
 
 export function read(): Pin[] {

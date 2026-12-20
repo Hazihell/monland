@@ -93,8 +93,8 @@ function span_parse(s: string): Span[] {
   const ticks = ticks_at(s);
   const unshut = new Map<string, number>();
   let [i, text] = [0, ""];
-  const add = (x: Span, m: Mark | null = null): Node => {
-    const node: Node = { x, m, prev: tail, next: null };
+  const add = (x: Span): Node => {
+    const node: Node = { x, m: null, prev: tail, next: null };
     tail.next = node;
     tail = node;
     return node;

@@ -4,7 +4,6 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { err_code } from "../../Err.ts";
 import type { Job } from "../../Driver.ts";
-import { VERSION } from "../../Wire.ts";
 import { connect, fake, hold, signed, tag, tell } from "../rig.ts";
 
 // one of Montroop's tools a start offers
@@ -22,7 +21,7 @@ async function owner(dir: string): Promise<void> {
   const send = (c: { write: (s: string) => unknown }, msg: object) => c.write(JSON.stringify(msg) + "\n");
   let rest = "";
   await connect(dir, {
-    open: (c) => void send(c, { $: "hello", v: VERSION, ack: 0 }),
+    open: (c) => void send(c, { $: "hello", ack: 0 }),
     data: (c, d) => {
       const lines = (rest + d.toString()).split("\n");
       rest = lines.pop() ?? "";

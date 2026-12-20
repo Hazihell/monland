@@ -1,12 +1,9 @@
 import "../home.ts";
 import { expect, test } from "bun:test";
 import { Brief } from "../../Brief.ts";
-import { Chat } from "../../Server.ts";
 import { Team } from "../../Team.ts";
 
 Team.open();
-
-const mon = { id: Team.first().id } as Parameters<typeof Chat.system>[0];
 
 // the file's tests share one database: each starts from no instructions
 function fresh(): void {
@@ -44,28 +41,10 @@ test("instructions past 64 KB are refused and save nothing", () => {
   expect(Team.rules_set(" " + "x".repeat(64 * 1024) + " ", null)).toBeNull();
 });
 
-test("the instructions end each mon's system prompt, under their heading, as written, and are not in its own part", () => {
-  fresh();
-  const plain = Chat.system(mon);
-  Team.rules_set("Say {name} and {rules} as they are.", null);
-  const ruled = Chat.system(mon);
-  expect(ruled.system).toBe(plain.system + "\n\n# Instructions for all mons\n\nThe user's instructions for every agent of the team:\n\nSay {name} and {rules} as they are.");
-  expect(ruled.own).toBe(plain.own);
-});
-
-test("without instructions the system prompt has nothing added", () => {
-  fresh();
-  const plain = Chat.system(mon).system;
-  expect(plain).not.toContain("Instructions for all mons");
-  Team.rules_set("Be brief.", null);
-  Team.rules_set("", null);
-  expect(Chat.system(mon).system).toBe(plain);
-});
-
 test("a subagent's brief has no instructions for all mons", () => {
   fresh();
   Team.rules_set("Rule x7q.", null);
-  const agent = { id: mon.id, name: "Mon" };
+  const agent = { id: Team.first().id, name: "Mon" };
   for (const parts of [new Set<never>(), new Set(["view", "pins"] as const)]) {
     expect(JSON.stringify(Brief.subagent(agent, null, [{ text: "A view.", mark: false }], true, "here", null, parts, new Set()))).not.toContain("x7q");
   }

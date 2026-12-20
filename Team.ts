@@ -1,5 +1,5 @@
 import * as config from "./Config.ts";
-import { Owner } from "./Owner.ts";
+import { Disk } from "./Disk.ts";
 import { get as field, rec } from "./Json.ts";
 import { DRAWN, look_wrong } from "./Looks.ts";
 import * as Prompts from "./Prompts.ts";
@@ -49,20 +49,20 @@ const OWNERS: Record<string, string> = {
 
 // a prompt replaced, kept as agent's newest version, the oldest past KEPT dropped
 function keep(agent: string, prompt: string | null, who: Version["who"]): void {
-  const db = Owner.open();
+  const db = Disk.open();
   db.query("insert into prompts (agent, at, who, prompt) values (?, ?, ?, ?)").run(agent, Date.now(), who, prompt);
   db.query("delete from prompts where agent = ? and id not in (select id from prompts where agent = ? order by id desc limit ?)").run(agent, agent, KEPT);
 }
 
 function kept(agent: string): Array<Omit<Version, "prompt"> & { prompt: string | null }> {
-  return Owner.open().query("select id, at, who, prompt from prompts where agent = ? order by id desc").all(agent) as Array<Omit<Version, "prompt"> & { prompt: string | null }>;
+  return Disk.open().query("select id, at, who, prompt from prompts where agent = ? order by id desc").all(agent) as Array<Omit<Version, "prompt"> & { prompt: string | null }>;
 }
 
 export namespace Team {
 
   // a new install's one agent, made now (null: there are agents already)
   export function open(): string | null {
-    const db = Owner.open();
+    const db = Disk.open();
     db.run(SCHEMA);
     db.run(PROMPTS);
     db.run(RULES);
@@ -75,7 +75,7 @@ export namespace Team {
   }
 
   export function all(): Agent[] {
-    return Owner.open().query("select * from agents order by made, id").all() as Agent[];
+    return Disk.open().query("select * from agents order by made, id").all() as Agent[];
   }
 
   export function active(): Agent[] {
@@ -88,7 +88,7 @@ export namespace Team {
   }
 
   export function get(id: string): Agent | null {
-    return (Owner.open().query("select * from agents where id = ?").get(id) as Agent | null) ?? null;
+    return (Disk.open().query("select * from agents where id = ?").get(id) as Agent | null) ?? null;
   }
 
   export function by_name(name: string): Agent | null {
@@ -131,8 +131,7 @@ export namespace Team {
     if (!picture_ok(picture)) {
       return "No picture " + picture + ".";
     }
-    // a look saved before is kept, though the app no longer draws one of its parts
-    const wrong = id !== null && Team.get(id)?.picture === picture ? null : look_wrong(picture);
+    const wrong = look_wrong(picture);
     if (wrong !== null) {
       return wrong;
     }
@@ -200,12 +199,12 @@ export namespace Team {
 
   export function add(f: Fields): Agent {
     const id = new_id();
-    Owner.open().query("insert into agents (id, name, about, picture, prompt, made, claude) values (?, ?, ?, ?, ?, ?, ?)").run(id, f.name, f.about, f.picture, f.prompt, Date.now(), f.claude);
+    Disk.open().query("insert into agents (id, name, about, picture, prompt, made, claude) values (?, ?, ?, ?, ?, ?, ?)").run(id, f.name, f.about, f.picture, f.prompt, Date.now(), f.claude);
     return Team.get(id) as Agent;
   }
 
   export function set(id: string, f: Fields, who: Version["who"]): Agent | null {
-    const db = Owner.open();
+    const db = Disk.open();
     const was = Team.get(id);
     db.transaction(() => {
       if (was !== null && was.prompt !== f.prompt) {
@@ -223,7 +222,7 @@ export namespace Team {
   // the instructions for all mons, which every mon's system prompt
   // carries ("": none)
   export function rules(): string {
-    return (Owner.open().query("select prompt from rules").get() as { prompt: string } | null)?.prompt ?? "";
+    return (Disk.open().query("select prompt from rules").get() as { prompt: string } | null)?.prompt ?? "";
   }
 
   export function rules_wrong(text: string): string | null {
@@ -238,7 +237,7 @@ export namespace Team {
     if (wrong !== null || text.trim() === was) {
       return wrong;
     }
-    const db = Owner.open();
+    const db = Disk.open();
     db.transaction(() => {
       if (was !== "") {
         keep(RULED, was, who);
@@ -253,17 +252,17 @@ export namespace Team {
   }
 
   export function archive(id: string, on: boolean): void {
-    Owner.open().query("update agents set archived = ? where id = ?").run(on ? Date.now() : 0, id);
+    Disk.open().query("update agents set archived = ? where id = ?").run(on ? Date.now() : 0, id);
   }
 
   export function drop(id: string): void {
-    Owner.open().query("delete from agents where id = ?").run(id);
-    Owner.open().query("delete from prompts where agent = ?").run(id);
+    Disk.open().query("delete from agents where id = ?").run(id);
+    Disk.open().query("delete from prompts where agent = ?").run(id);
   }
 
   export function unread(id: string, n: number | null): void {
     const sql = n === null ? "update agents set unread = unread + 1 where id = ?" : "update agents set unread = ? where id = ?";
-    Owner.open().query(sql).run(...(n === null ? [id] : [n, id]));
+    Disk.open().query(sql).run(...(n === null ? [id] : [n, id]));
   }
 
 }

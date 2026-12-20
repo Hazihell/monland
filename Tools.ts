@@ -22,9 +22,9 @@ import * as Pins from "./Pins.ts";
 import { STATES, Todo } from "./Todo.ts";
 import { PING, type BgJob, type Slash } from "./View.ts";
 import { err_why } from "./Err.ts";
-import { get, list as items, rec, text_of } from "./Json.ts";
+import { get, list as items, text_of } from "./Json.ts";
 import { wake_relayed, wake_text } from "./Wake.ts";
-import { HELD, Wire } from "./Wire.ts";
+import { HELD } from "./Wire.ts";
 
 type Device = {
   who    : string;
@@ -87,8 +87,6 @@ export type Tools = {
   mcp     : Servers;
   held    : Map<string, Held>;
   left    : boolean;
-  key     : string;
-  url     : string;
   hub     : Hub;
   // the tools last left out of an agent's list for their names' length
   short   : Map<string, string>;
@@ -100,14 +98,6 @@ export type Tools = {
 export const SEARCHES = 10;
 
 const GRACE = 3 * PING;
-
-const CHATS = new Map<string, Tools>();
-let HTTP: ReturnType<typeof Bun.serve> | null = null;
-
-const RUNNING = new Map<string, Set<AbortController>>();
-const SESSION = "mcp-session-id";
-
-
 
 const LOOK = 3000;
 
@@ -259,22 +249,10 @@ function real(p: string): string {
 export namespace Tools {
 
   export function serve(hub: Hub): Tools {
-    const key = crypto.randomUUID();
-    const url = Tools.base() + key + "/";
     const run = (device: string, job: Job, signal: AbortSignal) => Tools.job(tools, device, job, signal, crypto.randomUUID());
     const mcp = Mcp.servers((text) => hub.note(text), run, (device) => live(tools.devices.get(device)), () => hub.off());
-    const tools: Tools = { devices: new Map(), seats: new Map(), mcp, held: new Map(), left: false, key, url, hub, short: new Map(), kept: new Map(), since: Date.now() };
-    CHATS.set(key, tools);
+    const tools: Tools = { devices: new Map(), seats: new Map(), mcp, held: new Map(), left: false, hub, short: new Map(), kept: new Map(), since: Date.now() };
     return tools;
-  }
-
-  export function base(): string {
-    HTTP ??= Bun.serve({ port: 0, hostname: "127.0.0.1", idleTimeout: 0, fetch: Tools.fetch });
-    return "http://127.0.0.1:" + HTTP.port + "/";
-  }
-
-  export function at(tools: Tools, who: string): string {
-    return tools.url + who;
   }
 
   // id, dir: the agent whose store the chat's media are in, and whose
@@ -285,7 +263,7 @@ export namespace Tools {
     const temp  = (d: Device) => [...d.terms.values()][0]?.scratch ?? work(d);
     const shell = (d: Device) => [...d.terms.values()][0]?.shell;
     const line  = ([name, d]: [string, Device]) => Prompts.prompt("device", { name, work: work(d) ?? "", scratch: temp(d) ?? "" }) + (shell(d) ? Prompts.prompt("device-shell", { shell: shell(d) ?? "" }) : "");
-    const lines = Tools.opened(tools).map(line);
+    const lines = opened(tools).map(line);
     const shared = worker === null ? "" : " " + Prompts.prompt("devices-shared", { agent: worker });
     return { text: Prompts.prompt("devices", { devices: lines.length === 0 ? Prompts.prompt("devices-none") : lines.join("\n"), id, media: dir + "/docs/media/", shared }) + "\n\n", mark: false };
   }
@@ -294,18 +272,18 @@ export namespace Tools {
   // its reader's provider lists itself (own: their real paths on this computer)
   export function skills(tools: Tools, own: ReadonlySet<string>): Block {
     const listed = (s: Skill) => !s.user && !own.has(real(s.dir));
-    const lines = Tools.opened(tools).flatMap(([name, d]) => d.skills.filter(listed).toSorted((a, b) => Mcp.by_name(a.name, b.name)).map((s) => "- " + name + ": " + s.name + ": " + s.description));
+    const lines = opened(tools).flatMap(([name, d]) => d.skills.filter(listed).toSorted((a, b) => Mcp.by_name(a.name, b.name)).map((s) => "- " + name + ": " + s.name + ": " + s.description));
     return { text: lines.length === 0 ? "" : Prompts.prompt("skills") + "\n" + lines.join("\n") + "\n\n", mark: false };
   }
 
   // the skills a message calls by /name, the user's own too: by name, then
   // by device
   export function slashes(tools: Tools): Slash[] {
-    return Tools.opened(tools).flatMap(([device, d]) => d.skills.map((s) => ({ name: s.name, description: s.description, device }))).toSorted((a, b) => Mcp.by_name(a.name, b.name));
+    return opened(tools).flatMap(([device, d]) => d.skills.map((s) => ({ name: s.name, description: s.description, device }))).toSorted((a, b) => Mcp.by_name(a.name, b.name));
   }
 
   export async function look(tools: Tools, only: string | null = null): Promise<void> {
-    const live = Tools.opened(tools).filter(([name, d]) => (only === null || name === only) && [...d.terms.values()].some((t) => t.live()));
+    const live = opened(tools).filter(([name, d]) => (only === null || name === only) && [...d.terms.values()].some((t) => t.live()));
     await Promise.all(live.map(async ([name, d]) => {
       const run = start_job(tools, name, { name: "skills", input: {}, cwd: "main" }, crypto.randomUUID());
       if (typeof run === "string") {
@@ -338,96 +316,11 @@ export namespace Tools {
     return { text: text + "\n", mark: false };
   }
 
-  export async function fetch(req: Request): Promise<Response> {
-    const url = new URL(req.url);
-    const [, key, who, ...rest] = url.pathname.split("/");
-    const prefix = url.searchParams.get("prefix") ?? "";
-    const tools = CHATS.get(key);
-    const caller = tools?.seats.has(who) === true;
-    const msg: unknown = await req.json().catch(() => ({}));
-    const [asked, method, params] = [get(msg, "id"), get(msg, "method"), get(msg, "params")];
-    const id = crypto.randomUUID();
-    const session = req.headers.get(SESSION) ?? "";
-    const scope = [key, who, session].join("/") + "/";
-    if (asked === undefined && method === "notifications/cancelled" && get(params, "requestId") !== undefined) {
-      RUNNING.get(scope + JSON.stringify(get(params, "requestId")))?.forEach((c) => c.abort());
-    }
-    const cancel = new AbortController();
-    const signal = AbortSignal.any([req.signal, cancel.signal]);
-    const name = scope + JSON.stringify(asked);
-    if (asked !== undefined) {
-      RUNNING.set(name, (RUNNING.get(name) ?? new Set()).add(cancel));
-    }
-    try {
-      if (tools === undefined || rest.length > 0 || !caller) {
-        return new Response(null, { status: 404 });
-      }
-      if (req.method !== "POST") {
-        return new Response(null, { status: 405 });
-      }
-      if (asked === undefined) {
-        return new Response(null, { status: 202 });
-      }
-      const no = { error: { code: -32601, message: "no method " + String(method) } };
-      const out = await Tools.answer(tools, who, String(method), rec(params) ? params : {}, signal, id, prefix).then(
-        (result) => (result === null ? no : { result }),
-        (err: unknown) => ({ error: { code: -32603, message: err_why(err) } }),
-      );
-      return Response.json({ jsonrpc: "2.0", id: asked, ...out });
-    } finally {
-      const set = RUNNING.get(name);
-      if (set?.delete(cancel) && set.size === 0) {
-        RUNNING.delete(name);
-      }
-    }
-  }
-
-  // prefix: what the caller puts before each tool's name for the model,
-  // in the same NAME_MOST characters
-  export async function answer(tools: Tools, who: string, method: string, params: Record<string, unknown>, signal: AbortSignal, id: string, prefix = ""): Promise<object | null> {
-    switch (method) {
-      case "initialize": {
-        const protocolVersion = params.protocolVersion ?? "2025-06-18";
-        return { protocolVersion, capabilities: { tools: {} }, serverInfo: { name: "montroop", version: "1" } };
-      }
-      // notes only for a caller that puts them in the model's request
-      // (Agent.notes), heard only then: Claude Code drops them
-      case "tools/list": {
-        const got = await listing(tools, who, prefix, params.notes === true);
-        got.count();
-        const list = [...Tools.listed(tools, who), ...got.theirs].map(Wire.listed);
-        return params.notes !== true ? { tools: list } : { tools: list, notes: got.notes };
-      }
-      case "tools/call": {
-        const name = String(params.name);
-        const args = rec(params.arguments) ? params.arguments : {};
-        const has = Tools.listed(tools, who).some((t) => t.name === name);
-        const mcp = has ? null : Mcp.find(Tools.held(tools, who), name);
-        Mcp.used(tools.mcp);
-        const no: Out = { text: "No tool " + name + ".", fail: true };
-        const run = () => (has ? Tools.call(tools, who, name, args, signal, id) : mcp !== null ? Mcp.call(tools.mcp, mcp, name, args, signal) : Promise.resolve(no));
-        return Wire.content(has || mcp !== null ? await run() : no);
-      }
-      case "ping": {
-        return {};
-      }
-    }
-    return null;
-  }
-
-  // the devices' MCP tools who's turn holds (all), those that fit a name
-  // with the caller's prefix (theirs), and the notes the listing gives
-  // (none if notes is false), with what counts them told (and tells those
-  // left out in the chat)
-  async function listing(tools: Tools, who: string, prefix: string, notes: boolean): Promise<{ all: Spec[]; theirs: Spec[]; notes: string[]; count: () => void }> {
-    const all = await Mcp.list(tools.mcp, Tools.held(tools, who));
-    const theirs = all.filter((t) => t.name.length <= NAME_MOST - prefix.length);
-    if (!notes) {
-      return { all, theirs, notes: [], count: () => {} };
-    }
-    const short = shortened(tools, who, all.filter((t) => !theirs.includes(t)).map((t) => t.name), prefix);
-    const heard = Mcp.unheard(tools.mcp, Tools.off(tools), who);
-    return { all, theirs, notes: [...heard.notes, ...short.notes], count: () => (short.count(), heard.count()) };
+  async function listing(tools: Tools, who: string, prefix: string): Promise<{ all: Spec[]; notes: string[]; count: () => void }> {
+    const all = await Mcp.list(tools.mcp, held(tools, who));
+    const short = shortened(tools, who, all.filter((t) => t.name.length > NAME_MOST - prefix.length).map((t) => t.name), prefix);
+    const heard = Mcp.unheard(tools.mcp, off(tools), who);
+    return { all, notes: [...heard.notes, ...short.notes], count: () => (short.count(), heard.count()) };
   }
 
   // the agent is told of the tools its turn leaves out for a name too long
@@ -461,8 +354,8 @@ export namespace Tools {
     return sub ? [...OWN, todo(true), ...KIT, SKILL] : [...OWN, todo(false), ...boss(), SETTINGS, ...(manage ? [AGENTS] : []), ...KIT, SKILL];
   }
 
-  export function listed(tools: Tools, who: string): Spec[] {
-    return Tools.list(false, tools.seats.get(who)?.agents.on() === true);
+  function listed(tools: Tools, who: string): Spec[] {
+    return list(false, tools.seats.get(who)?.agents.on() === true);
   }
 
   export function off(tools: Tools): string[] {
@@ -483,7 +376,7 @@ export namespace Tools {
       return { text: "No tool " + name + " for a script: " + SCRIPTED.join(", ") + ".", fail: true };
     }
     const id = crypto.randomUUID();
-    return await Tools.call(tools, who, name, args, signal, id, { as: "script", token: by });
+    return await call(tools, who, name, args, signal, id, { as: "script", token: by });
   }
 
   export async function call(tools: Tools, who: string, name: string, args: Record<string, unknown>, signal: AbortSignal, id: string, by: By = AGENT): Promise<Out> {
@@ -532,7 +425,7 @@ export namespace Tools {
         if (run !== undefined && !tools.devices.has(run.device)) {
           return { text: "No device " + run.device + " is known: one of " + ([...tools.devices.keys()].join(", ") || "none") + ".", fail: true };
         }
-        return Tools.schedule(seat, timer);
+        return schedule(seat, timer);
       }
       case "pin": {
         return Pins.tool(args, who);
@@ -558,7 +451,7 @@ export namespace Tools {
         if (by.as === "subagent") {
           return Sessions.unschedule(by.id, id);
         }
-        return Tools.unschedule(seat, id) ? { text: "Cancelled " + id + ".", fail: false } : { text: "No schedule " + id + ".", fail: true };
+        return unschedule(seat, id) ? { text: "Cancelled " + id + ".", fail: false } : { text: "No schedule " + id + ".", fail: true };
       }
       case "message": {
         if (by.as === "subagent") {
@@ -580,7 +473,7 @@ export namespace Tools {
       }
       default: {
         const at = job_of(who, name, args, by);
-        return Tools.job(tools, at.device, at.job, signal, id);
+        return job(tools, at.device, at.job, signal, id);
       }
     }
   }
@@ -600,21 +493,15 @@ export namespace Tools {
   // the message tool, a lead's own tools, and the devices' MCP tools as
   // last listed (write false: none that edits a file)
   export function kit(tools: Tools, who: string, as: { memory: boolean; mcp: boolean; write: boolean; devices: boolean; skills: boolean; message: boolean; lead: boolean }): Spec[] {
-    const servers = !as.mcp ? [] : [...Tools.held(tools, who).values()].sort((a, b) => Mcp.by_name(a.conf.name, b.conf.name));
+    const servers = !as.mcp ? [] : [...held(tools, who).values()].sort((a, b) => Mcp.by_name(a.conf.name, b.conf.name));
     const mcp = servers.flatMap((s) => Mcp.kept(s) ?? []);
-    const own = Tools.list(true).filter((t) => (as.memory || !OWN.includes(t)) && (as.devices || !KIT.includes(t)) && (as.skills || t !== SKILL) && (as.write || !EDITS.includes(t.name)));
+    const own = list(true).filter((t) => (as.memory || !OWN.includes(t)) && (as.devices || !KIT.includes(t)) && (as.skills || t !== SKILL) && (as.write || !EDITS.includes(t.name)));
     return [...own, ...(as.message ? [MESSAGE] : []), ...(as.lead ? LEAD() : []), ...mcp.filter((t) => t.name.length <= NAME_MOST - HELD.length)];
   }
 
-  // Montroop's tools a main turn of who's is offered in a holder (Held),
-  // as the endpoint lists them (answer):
-  // its own, then the devices' MCP tools (all of them: the holder leaves out
-  // those too long for its caller's prefix); for each prefix a caller may
-  // put before their names (none, or Claude Code's), the notes its listing
-  // gives and what counts those told once the holder gave them
   export async function turn_kit(tools: Tools, who: string): Promise<{ kit: Spec[]; notes: Record<string, { notes: string[]; count: () => void }> }> {
-    const [api, code] = await Promise.all(["", HELD].map((prefix) => listing(tools, who, prefix, true)));
-    return { kit: [...Tools.listed(tools, who), ...api.all], notes: { "": api, [HELD]: code } };
+    const [api, code] = await Promise.all(["", HELD].map((prefix) => listing(tools, who, prefix)));
+    return { kit: [...listed(tools, who), ...api.all], notes: { "": api, [HELD]: code } };
   }
 
   // a call held outside the server (who: its agent; by: a subagent's, one
@@ -632,10 +519,10 @@ export namespace Tools {
         await Bun.sleep(100);
       }
     }
-    if ((by.as === "agent" ? Tools.listed(tools, who) : [...Tools.list(true), MESSAGE, ...LEAD()]).some((t) => t.name === name)) {
-      return again && !devices && !READS.includes(name) ? UNKNOWN : await Tools.call(tools, who, name, args, signal, id, by);
+    if ((by.as === "agent" ? listed(tools, who) : [...list(true), MESSAGE, ...LEAD()]).some((t) => t.name === name)) {
+      return again && !devices && !READS.includes(name) ? UNKNOWN : await call(tools, who, name, args, signal, id, by);
     }
-    const mcp = Mcp.find(Tools.held(tools, who), name);
+    const mcp = Mcp.find(held(tools, who), name);
     if (mcp === null) {
       return { text: "No tool " + name + ".", fail: true };
     }
@@ -685,7 +572,7 @@ export namespace Tools {
     return { text: "Sent to the user's notifications.", fail: false };
   }
 
-  export function schedule(seat: Seat, timer: Timer.Timer | string): Out {
+  function schedule(seat: Seat, timer: Timer.Timer | string): Out {
     const mem = seat.mem;
     if (typeof timer !== "string" && mem.timers.length >= Timer.TIMERS) {
       timer = "The chat has " + Timer.TIMERS + " schedules, the most it keeps: cancel one first.";
@@ -711,7 +598,7 @@ export namespace Tools {
     return true;
   }
 
-  export function device_name(tools: Tools, host: string, who: string, kept: Set<string>): { name: string; rejoined: boolean } {
+  function device_name(tools: Tools, host: string, who: string, kept: Set<string>): { name: string; rejoined: boolean } {
     const own = [...tools.devices].find(([, d]) => d.who === who && d.host === host)?.[0];
     if (own !== undefined) {
       return { name: own, rejoined: true };
@@ -725,31 +612,31 @@ export namespace Tools {
   }
 
   export function attach(tools: Tools, term: string, host: string, who: string, link: Link, kept: Set<string>): string {
-    const { name, rejoined } = Tools.device_name(tools, host, who, kept);
+    const { name, rejoined } = device_name(tools, host, who, kept);
     if (!rejoined) {
-      Tools.forget(tools, name);
+      forget(tools, name);
     }
     const d: Device = tools.devices.get(name) ?? { who, host, terms: new Map(), jobs: new Map(), skills: [], mcp: [], why: "", clash: "", bg: { term: "", jobs: [] } };
     d.terms.set(term, link);
     tools.devices.set(name, d);
     for (const old of [...d.terms.keys()]) {
       if (old !== term) {
-        Tools.detach(tools, old, name, "restarted");
+        detach(tools, old, name, "restarted");
       }
     }
     for (const [id, k] of tools.kept) {
       if (k.device === name && !k.tracked && !k.settled) {
         k.tracked = true;
-        void Tools.track(d, id, term, k.job).out.then(k.end);
+        void track(d, id, term, k.job).out.then(k.end);
       }
     }
-    Tools.sync(d, term, () => true);
-    void Tools.look(tools, name);
-    Tools.plug(tools);
+    sync(d, term, () => true);
+    void look(tools, name);
+    plug(tools);
     return name;
   }
 
-  export function sync(d: Device, term: string, fresh: (id: string) => boolean): void {
+  function sync(d: Device, term: string, fresh: (id: string) => boolean): void {
     const send = d.terms.get(term)?.send ?? (() => {});
     const mine = [...d.jobs].filter(([, j]) => j.term === term);
     send({ $: "jobs", ids: mine.map(([id]) => id) });
@@ -767,18 +654,18 @@ export namespace Tools {
       }
     }
     if (d.bg.term === term) {
-      Tools.jobs_gone(tools, device, d, how);
+      jobs_gone(tools, device, d, how);
     }
-    Tools.plug(tools);
+    plug(tools);
   }
 
   // only a device that stops kills its jobs; one gone otherwise may still
   // run them, and one that comes back reports them
-  export function jobs_gone(tools: Tools, device: string, d: Device, how: string): void {
+  function jobs_gone(tools: Tools, device: string, d: Device, how: string): void {
     const said = how === "stopped" ? "killed, the device stopped" : "no word on it: the device " + how + " while it ran" + (how === "went away" ? "; its report follows if the device comes back" : "");
     for (const job of d.bg.jobs) {
       if (job.tag === undefined) {
-        Tools.report(tools, job, ["job", device, job.id, job.since, how].join(" "), wake_text("job", job.id, device + ": " + said));
+        report(tools, job, ["job", device, job.id, job.since, how].join(" "), wake_text("job", job.id, device + ": " + said));
       } else if (how !== "went away") {
         tools.seats.get(job.agent)?.ran(job.tag, "gone", said);
       }
@@ -815,9 +702,9 @@ export namespace Tools {
     return [...tools.devices].flatMap(([device, d]) => d.bg.jobs.filter(mine).map((j) => ({ device, id: j.id })));
   }
 
-  export function detach_unless_back(tools: Tools, term: string, device: string, link: Link): void {
+  function detach_unless_back(tools: Tools, term: string, device: string, link: Link): void {
     if (tools.devices.get(device)?.terms.get(term) === link && !link.live()) {
-      Tools.detach(tools, term, device, "went away");
+      detach(tools, term, device, "went away");
     }
   }
 
@@ -826,11 +713,11 @@ export namespace Tools {
     if (link === undefined || link.live()) {
       return;
     }
-    setTimeout(() => Tools.detach_unless_back(tools, term, device, link), GRACE).unref?.();
-    Tools.plug(tools);
+    setTimeout(() => detach_unless_back(tools, term, device, link), GRACE).unref?.();
+    plug(tools);
   }
 
-  export function forget(tools: Tools, device: string): void {
+  function forget(tools: Tools, device: string): void {
     const d = tools.devices.get(device);
     if (d === undefined) {
       return;
@@ -840,8 +727,8 @@ export namespace Tools {
     for (const job of [...d.jobs.values()]) {
       job.end({ text: "The device " + device + " that ran this was signed out.", fail: true });
     }
-    Tools.jobs_gone(tools, device, d, "was signed out");
-    Tools.plug(tools);
+    jobs_gone(tools, device, d, "was signed out");
+    plug(tools);
   }
 
   export function servers(tools: Tools, device: string, mcp: unknown): void {
@@ -864,20 +751,20 @@ export namespace Tools {
         tools.hub.note("The device " + device + "'s MCP servers: " + why + ".");
       }
     }
-    Tools.plug(tools);
+    plug(tools);
   }
 
-  export function same_prefix_note(name: string, prefix: string, other: string): string {
+  function same_prefix_note(name: string, prefix: string, other: string): string {
     return "The device " + name + "'s MCP servers are left out: their tools would be named " + prefix + "_…, as the device " + other + "'s are. Rename one of the two (name in its ~/.config/montroop/device.json).";
   }
 
-  export function plug(tools: Tools): void {
+  function plug(tools: Tools): void {
     const prefix_owner = new Map<string, string>();
     const next: config.McpServer[] = [];
     for (const [name, d] of tools.devices) {
       const prefix = config.config_mcp_prefix(name);
       const other = d.mcp.length === 0 ? undefined : prefix_owner.get(prefix);
-      const clash = other === undefined ? "" : Tools.same_prefix_note(name, prefix, other);
+      const clash = other === undefined ? "" : same_prefix_note(name, prefix, other);
       if (clash !== d.clash) {
         d.clash = clash;
         if (clash !== "") {
@@ -907,7 +794,7 @@ export namespace Tools {
 
   // a turn of who's starts, and ends
   export function hold(tools: Tools, who: string): void {
-    Tools.free(tools, who);
+    free(tools, who);
     tools.held.set(who, Mcp.hold(tools.mcp));
   }
 
@@ -920,14 +807,14 @@ export namespace Tools {
   }
 
   // the servers who's turn holds, else the ones on now
-  export function held(tools: Tools, who: string): Held {
+  function held(tools: Tools, who: string): Held {
     return tools.held.get(who) ?? Mcp.on(tools.mcp);
   }
 
   export function prune(tools: Tools, kept: Set<string>): void {
     for (const [name, d] of [...tools.devices]) {
       if (!kept.has(d.who)) {
-        Tools.forget(tools, name);
+        forget(tools, name);
       }
     }
   }
@@ -938,7 +825,7 @@ export namespace Tools {
 
   function open(tools: Tools, device: string): Device | string {
     const d = tools.devices.get(device);
-    const open = Tools.opened(tools).map(([name]) => name).join(", ") || "none";
+    const open = opened(tools).map(([name]) => name).join(", ") || "none";
     if (d === undefined || d.terms.size === 0) {
       return "No device " + device + " is open (its Montroop device isn't running). Open: " + open + ". Only the user starts it, so don't retry or wait: end your turn, saying what is left.";
     }
@@ -964,16 +851,16 @@ export namespace Tools {
     }
     const terms = [...d.terms];
     const [term] = terms.filter(([, t]) => t.live()).at(-1) ?? terms[terms.length - 1];
-    const run = Tools.track(d, id, term, job);
-    Tools.sync(d, term, (x) => x === id);
+    const run = track(d, id, term, job);
+    sync(d, term, (x) => x === id);
     return run;
   }
 
-  export function track(d: Device, id: string, term: string, job: Job): Running {
+  function track(d: Device, id: string, term: string, job: Job): Running {
     const { promise, resolve } = Promise.withResolvers<Out>();
     const end = (out: Out) => {
       if (d.jobs.delete(id)) {
-        Tools.sync(d, term, () => false);
+        sync(d, term, () => false);
         resolve(out);
       }
     };
@@ -995,7 +882,7 @@ export namespace Tools {
   // a job's report goes to the subagent that started it if it can take
   // it (id: what makes it taken once), else to its agent, or, told as its
   // job, to the oldest active agent if that one is gone
-  export function report(tools: Tools, job: Pick<Bg, "agent" | "session">, id: string, text: string): void {
+  function report(tools: Tools, job: Pick<Bg, "agent" | "session">, id: string, text: string): void {
     if (job.session !== undefined && Sessions.report(job.session, id, text)) {
       return;
     }

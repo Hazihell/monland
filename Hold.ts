@@ -1,20 +1,9 @@
-// Hold
-// ====
-// `troop hold <dir>`: a holder, a process of its own (a unit the server
-// starts, Holders) so the run in it outlives a server restart. Its driver
-// (Driver) does the run, until it has nothing left to do, or (a main
-// agent's turn, Held) the server's own call does it (AskAI.ask), its
-// Montroop tools on an MCP endpoint of the holder's own; the holder tells
-// the server everything it does (Wire), has the server run Montroop's
-// tools, and passes on the messages sent to the run. A new worktree is
-// set up first (Setup). What it tells is also kept in its log, which the
-// server reads what it missed from once the holder is gone.
 
 import * as fs from "node:fs";
 import * as net from "node:net";
 import * as path from "node:path";
 import type { Out } from "./Agent.ts";
-import { AskAI, type Ask as Given, type End as Ended, type Img, type Said, type Shared, type Steer } from "./AskAI.ts";
+import { AskAI, type Ask as Given, type End as Ended, type Event, type Img, type Said, type Shared, type Steer } from "./AskAI.ts";
 import type { End, Inbox, Io, Job } from "./Driver.ts";
 import { err_why } from "./Err.ts";
 import { get, rec, str } from "./Json.ts";
@@ -24,12 +13,8 @@ import { MCP_VERSION, NAME_MOST } from "./Mcp.ts";
 import { Providers } from "./Providers.ts";
 import { reap } from "./Service.ts";
 import { Setup } from "./Setup.ts";
-import { VERSION, Wire, type Calling, type Ev, type Outbox, type Told } from "./Wire.ts";
+import { Wire, type Calling, type Ev, type Outbox, type Told } from "./Wire.ts";
 
-// a main agent's turn (Held): the call as the server would make it (but
-// its closures and its tools' endpoint), the tools' notes for its first
-// listing, by the prefix its caller puts before their names, and the
-// server's per-process state it reads (AskAI.shared, Limit.shared)
 type Turn = { ask: Omit<Given, "server" | "steer" | "used" | "repick" | "cached">; notes: Record<string, string[]>; shared: { ai: Shared; limits: Limits } };
 
 // what one holder starts with: the job its provider's driver runs and its
@@ -51,7 +36,9 @@ type Box = { queue: Item[]; wake: () => void; shut: boolean };
 // the server runs till their results come, the messages the server sent
 // (by id), the driver's inbox, the connection that owns it now, how it
 // tells an event; turn: it runs a main turn, which the server may stop or
-// wake; context: what the server last said it adds to the run's context
+// wake; unsent: the turn's text as it came while no server was linked,
+// each after the event it followed (seq), for the next one; context: what
+// the server last said it adds to the run's context
 type Held = {
   out     : Outbox;
   calls   : Map<string, Sent>;
@@ -60,6 +47,7 @@ type Held = {
   conn    : net.Socket | null;
   emit    : Io["emit"];
   turn    : { stop: () => void; wake: () => void } | null;
+  unsent  : Array<{ seq: number; ev: Extract<Event, { $: "Delta" }> }>;
   context : string;
 };
 
@@ -128,9 +116,6 @@ export namespace Hold {
     });
   }
 
-  // a message from a connection: a hello takes the holder over (closing
-  // the one it had) and gets a welcome, then what isn't acked yet; the
-  // rest counts only from the connection that owns it
   function got(h: Held, msg: Record<string, unknown>, s: net.Socket): void {
     if (msg.$ === "hello") {
       if (h.conn !== null && h.conn !== s) {
@@ -138,8 +123,17 @@ export namespace Hold {
       }
       h.conn = s;
       Wire.ack(h.out, Number(msg.ack) || 0);
-      Wire.send(s, { $: "welcome", v: VERSION, seq: h.out.seq });
-      h.out.kept.forEach((t) => Wire.send(s, { $: "ev", ...t }));
+      Wire.send(s, { $: "welcome", seq: h.out.seq });
+      const unsent = h.unsent.splice(0);
+      const live = (before: number) => {
+        const n = unsent.findIndex((u) => u.seq >= before);
+        unsent.splice(0, n < 0 ? unsent.length : n).forEach((u) => Wire.send(s, { $: "live", ev: u.ev }));
+      };
+      h.out.kept.forEach((t) => {
+        live(t.seq);
+        Wire.send(s, { $: "ev", ...t });
+      });
+      live(Infinity);
       h.calls.forEach((c) => Wire.send(s, { $: "call", ...c.calling }));
     } else if (s !== h.conn) {
       return;
@@ -208,11 +202,6 @@ export namespace Hold {
     });
   }
 
-  // a main turn (Held): the server's own call, run here on what the
-  // server gave it, its tools on the holder's endpoint; the messages that
-  // come in steer it, each heard as it takes them; its events go to the
-  // server whole, its text as it comes outside the outbox; what it changed
-  // of the per-process state goes back on a fallback and at its end
   async function turn(h: Held, t: Turn, kit: Spec[]): Promise<Ended> {
     AskAI.share(t.shared.ai, true);
     Limit.share(t.shared.limits, true);
@@ -229,6 +218,9 @@ export namespace Hold {
     const shared = () => h.emit({ k: "shared", ai: AskAI.changed(), limits: Limit.changed() });
     const call = AskAI.ask({ ...t.ask, server: mcp.url, steer, cached: (line, tokens) => h.emit({ k: "used", tokens, line }) }, (ev) => {
       if (ev.$ === "Delta") {
+        if (h.conn === null) {
+          h.unsent.push({ seq: h.out.seq, ev });
+        }
         Wire.send(h.conn, { $: "live", ev });
         return;
       }
@@ -316,7 +308,7 @@ export namespace Hold {
       fs.writeSync(log, "\n");
     }
     const first: Item[] = "job" in start ? [{ id: "", text: start.prompt, from: "", imgs: [] }] : [];
-    const h: Held = { out: Wire.outbox(Hold.told(dir).at(-1)?.seq ?? 0), calls: new Map(), says: new Set(), box: { queue: first, wake: () => {}, shut: false }, conn: null, emit: () => {}, turn: "turn" in start ? { stop: () => {}, wake: () => {} } : null, context: "job" in start ? start.job.context.run.map((b) => b.text).join("") : "" };
+    const h: Held = { out: Wire.outbox(Hold.told(dir).at(-1)?.seq ?? 0), calls: new Map(), says: new Set(), box: { queue: first, wake: () => {}, shut: false }, conn: null, emit: () => {}, unsent: [], turn: "turn" in start ? { stop: () => {}, wake: () => {} } : null, context: "job" in start ? start.job.context.run.map((b) => b.text).join("") : "" };
     h.emit = (ev) => {
       if (TAKEN.has(ev.k)) {
         Setup.taken(dir);

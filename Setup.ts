@@ -19,9 +19,9 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import type { Database } from "bun:sqlite";
 import type { Out } from "./Agent.ts";
+import { Disk } from "./Disk.ts";
 import { text_of } from "./Json.ts";
 import { Machine } from "./Machine.ts";
-import { Owner } from "./Owner.ts";
 import type { Ev } from "./Wire.ts";
 import { Worktree } from "./Worktree.ts";
 
@@ -56,7 +56,7 @@ let MADE = false;
 export namespace Setup {
 
   function opened(): Database {
-    const db = Owner.open();
+    const db = Disk.open();
     if (!MADE) {
       db.run(SCHEMA);
       db.run(ASKED);

@@ -1,5 +1,5 @@
 import { afterAll, expect, test } from "bun:test";
-import { chat, down, fake, tag, Troop, until } from "../rig.ts";
+import { chat, down, fake, ROOT, tag, Troop, until } from "../rig.ts";
 
 afterAll(down);
 
@@ -113,6 +113,27 @@ test.concurrent("a mon sets the instructions for all mons, the answer showing th
   expect((await history()).prompt).toBe("Be brief about " + t + ".");
   expect((await history()).versions.map((v) => [v.who, v.prompt])).toEqual([[null, "Be brief about " + t + ".\nAnswer in Portuguese."], ["Montroop", "Be brief about " + t + "."]]);
   expect(await k.api("POST", "/api/rules", { id: -1 })).toEqual({ status: 400, json: { error: "That version is no longer kept." } });
+});
+
+test.concurrent("the instructions for all mons end each mon's system prompt, under their heading, as written, and are not in its own part; with none, nothing is added", async () => {
+  const pick = "claude-api:haiku-5.5:low:slow";
+  const k = await Troop.up({ vendors: "claude-sub,claude-api", pick, compactor: pick }, ROOT, { anthropic: "sk-ant-api03-test-" + tag() });
+  const t = tag();
+  const system = async (text: string): Promise<string[]> => {
+    await k.tell(text);
+    await until("its turn's end", async () => {
+      const all = await chat(k);
+      return all.slice(all.findIndex((m) => m.text === text)).some((m) => m.kind === "reply");
+    });
+    return ((await fake.body(text)) as { system: Array<{ text: string }> }).system.map((b) => b.text);
+  };
+
+  const [plain, own] = await system(t + ": plain");
+  expect(plain).not.toContain("# Instructions for all mons");
+  expect((await k.api("POST", "/api/rules", { prompt: "Say {name} and {rules} as they are." })).status).toBe(200);
+  expect(await system(t + ": ruled")).toEqual([plain + "\n\n# Instructions for all mons\n\nThe user's instructions for every agent of the team:\n\nSay {name} and {rules} as they are.", own]);
+  expect((await k.api("POST", "/api/rules", { prompt: "" })).status).toBe(200);
+  expect(await system(t + ": none")).toEqual([plain, own]);
 });
 
 test.concurrent("a mon's settings change with instructions for all mons that aren't text, or with another setting refused, saves nothing", async () => {

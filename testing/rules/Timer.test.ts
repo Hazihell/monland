@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { timer_after, timer_failed, timer_fired, timer_line, timer_new, timer_ran, timer_say, timer_started, type Timer } from "../../Timer.ts";
+import { timer_failed, timer_fired, timer_line, timer_new, timer_ran, timer_say, timer_started, type Timer } from "../../Timer.ts";
 
 // Wednesday 2026-11-25, 10:00 UTC
 const NOW = Date.parse("2026-11-25T10:00:00Z");
@@ -60,8 +60,8 @@ test("a schedule takes either a time or a cron, a message and a real zone", () =
 
 test("a cron that came is set to its next time; a one-off isn't", () => {
   const daily: Timer = { id: "t1", text: "x", at: "2026-11-25T09:00:00.000Z", cron: "0 9 * * *", zone: "UTC" };
-  expect(timer_after(daily, Date.parse("2026-11-25T09:00:30Z"))?.at).toBe("2026-11-26T09:00:00.000Z");
-  expect(timer_after({ ...daily, cron: null }, NOW)).toBeNull();
+  expect(timer_fired(daily, Date.parse("2026-11-25T09:00:30Z"), true)?.at).toBe("2026-11-26T09:00:00.000Z");
+  expect(timer_fired({ ...daily, cron: null }, NOW, true)).toBeNull();
 });
 
 test("a schedule that comes over a minute late says so", () => {

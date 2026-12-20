@@ -36,7 +36,7 @@ export namespace Browser {
     return config.AGENT_BROWSER || Bun.which("agent-browser");
   }
 
-  export function script(dir: string): string {
+  function script(dir: string): string {
     return path.join(dir, BIN, "browser");
   }
 
@@ -63,14 +63,14 @@ export namespace Browser {
       "exec env -i " + env.join(" ") + " " + quote(exe) + " " + flags.map(quote).join(" ") + " \"$@\"",
       "",
     ].join("\n");
-    fs.writeFileSync(Browser.script(dir), text, { mode: 0o700 });
+    fs.writeFileSync(script(dir), text, { mode: 0o700 });
     return true;
   }
 
   // its browser closed, if it has one open
   export async function close(dir: string): Promise<void> {
-    if (fs.existsSync(Browser.script(dir))) {
-      await Bun.spawn([Browser.script(dir), "close"], { stdin: "ignore", stdout: "ignore", stderr: "ignore", timeout: CLOSE_MS }).exited;
+    if (fs.existsSync(script(dir))) {
+      await Bun.spawn([script(dir), "close"], { stdin: "ignore", stdout: "ignore", stderr: "ignore", timeout: CLOSE_MS }).exited;
     }
   }
 

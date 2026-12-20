@@ -154,13 +154,13 @@ export namespace AskAI {
     };
     const { promise, resolve } = Promise.withResolvers<End>();
     const out: Call = { wake, stop, done: promise };
-    let picks = AskAI.falls(ask);
+    let picks = falls(ask);
     let account = ask.account;
     let whys: (string | null)[] = picks.map(() => null);
     const skip = (from: number): number => {
-      const to = AskAI.up(picks, from, account);
+      const to = up(picks, from, account);
       for (let i = from; i < to; i++) {
-        whys[i] = (DOWN.get(AskAI.down_key(picks[i], account))?.why ?? "") + " (skipped for a minute)";
+        whys[i] = (DOWN.get(down_key(picks[i], account))?.why ?? "") + " (skipped for a minute)";
       }
       return to;
     };
@@ -170,7 +170,7 @@ export namespace AskAI {
     const go = (): Try => {
       const run = picks[k];
       const from = k > 0 ? picks[k - 1] : null;
-      const why = from === null ? "" : whys[k - 1] ?? DOWN.get(AskAI.down_key(from, account))?.why ?? "";
+      const why = from === null ? "" : whys[k - 1] ?? DOWN.get(down_key(from, account))?.why ?? "";
       let heard = picks.length === 1;
       const hear = (ev: Event) => {
         if (!heard && (ev.$ === "Delta" || (ev.$ === "Entry" && ev.kind !== "mind"))) {
@@ -179,9 +179,9 @@ export namespace AskAI {
         }
         on(ev);
       };
-      const probe = picks.length > 1 && DOWN.has(AskAI.down_key(run, account));
+      const probe = picks.length > 1 && DOWN.has(down_key(run, account));
       const fallback = k < picks.length - 1;
-      return AskAI.start({ ...ask, ...run, account, probe, fallback, limits }, hear);
+      return start({ ...ask, ...run, account, probe, fallback, limits }, hear);
     };
     let call = go();
     const run = async (): Promise<End> => {
@@ -192,7 +192,7 @@ export namespace AskAI {
         const unset = failed && end.stop === undefined;
         const up = !halt.signal.aborted && (end.ok || end.stop === "fail" || (end.stop === "down" && !off));
         if (picks.length > 1 && (off || up)) {
-          AskAI.down(picks[k], off ? end.text : null, account);
+          down(picks[k], off ? end.text : null, account);
         }
         whys[k] = failed ? end.text : null;
         const next = (off || unset) && end.acted !== true && k < picks.length - 1;
@@ -206,11 +206,11 @@ export namespace AskAI {
           const ms = Math.min(WEEK, Math.max(AGAIN, (end.until ?? 0) - Date.now()));
           const why = left.vendor + ":" + Pick.named(left).model + ": " + (limited ? "usage limit" : end.why ?? end.text);
           on({ $: "Again", again: { why, until: Date.now() + ms, limit: limited } });
-          await AskAI.nap_till_woken(ask, picks, limited ? { vendor: left.vendor, account, extra: end.extra } : null, ms, AbortSignal.any([halt.signal, nap.signal]));
+          await nap_till_woken(ask, picks, limited ? { vendor: left.vendor, account, extra: end.extra } : null, ms, AbortSignal.any([halt.signal, nap.signal]));
           const re = ask.repick === undefined || halt.signal.aborted ? null : ask.repick();
-          const now = re === null ? picks : AskAI.falls(re);
+          const now = re === null ? picks : falls(re);
           account = re === null ? account : re.account;
-          if (!AskAI.same(now, picks)) {
+          if (!same(now, picks)) {
             picks = now;
             whys = picks.map(() => null);
           }
@@ -231,7 +231,7 @@ export namespace AskAI {
         end = await call.done;
       }
     };
-    run().then(resolve, (err: unknown) => resolve(AskAI.end(err_why(err))));
+    run().then(resolve, (err: unknown) => resolve(end(err_why(err))));
     return out;
   }
 
@@ -244,7 +244,7 @@ export namespace AskAI {
     if (says.length === 0) {
       return null;
     }
-    const say = { text: says.map((s) => AskAI.labeled(s, true) + "\n\n" + Prompts.prompt("steer")).join("\n\n"), imgs: says.flatMap((s) => s.imgs) };
+    const say = { text: says.map((s) => labeled(s, true) + "\n\n" + Prompts.prompt("steer")).join("\n\n"), imgs: says.flatMap((s) => s.imgs) };
     ask.steer?.taken.push(say);
     return say;
   }
@@ -262,26 +262,26 @@ export namespace AskAI {
     return Pick.falls(pick, pick.profile === undefined ? [] : config.OFFER.profiles?.[pick.profile] ?? []);
   }
 
-  export function same(a: Pick[], b: Pick[]): boolean {
+  function same(a: Pick[], b: Pick[]): boolean {
     return a.map(Pick.label).join() === b.map(Pick.label).join();
   }
 
   // limited: the account whose usage limit it waits on (null: none), and
   // whether it's extra usage it waits out
-  export async function nap_till_woken(ask: Ask, picks: Pick[], limited: { vendor: Vendor; account?: string; extra?: boolean } | null, ms: number, stopped: AbortSignal): Promise<void> {
-    const repicked = AskAI.repicked(ask, picks);
+  async function nap_till_woken(ask: Ask, picks: Pick[], limited: { vendor: Vendor; account?: string; extra?: boolean } | null, ms: number, stopped: AbortSignal): Promise<void> {
+    const moved = repicked(ask, picks);
     try {
-      const woken = AbortSignal.any([stopped, repicked.signal]);
+      const woken = AbortSignal.any([stopped, moved.signal]);
       await (limited === null ? Machine.nap(ms, woken) : Limit.wait(limited, ms, woken, { extra: limited.extra }));
     } finally {
-      repicked.done();
+      moved.done();
     }
   }
 
-  export function repicked(ask: Ask, picks: Pick[]): { signal: AbortSignal; done: () => void } {
+  function repicked(ask: Ask, picks: Pick[]): { signal: AbortSignal; done: () => void } {
     const moved = new AbortController();
     const reread = () => {
-      if (ask.repick !== undefined && !AskAI.same(AskAI.falls(ask.repick()), picks)) {
+      if (ask.repick !== undefined && !same(falls(ask.repick()), picks)) {
         moved.abort();
       }
     };
@@ -289,14 +289,14 @@ export namespace AskAI {
     return { signal: moved.signal, done: () => config.RELOADED.delete(reread) };
   }
 
-  export function start(ask: Ask, on: (ev: Event) => void): Try {
+  function start(ask: Ask, on: (ev: Event) => void): Try {
     try {
       if (ask.vendor.startsWith("claude")) {
-        ask = { ...ask, blocks: AskAI.view_blocks(ask) };
+        ask = { ...ask, blocks: view_blocks(ask) };
       }
       return ask.vendor === "claude-sub" ? ClaudeSub.ask(ask, on) : Agent.ask(ask, on);
     } catch (err) {
-      return { wake: () => {}, stop: () => {}, done: Promise.resolve(AskAI.end(err_why(err))) };
+      return { wake: () => {}, stop: () => {}, done: Promise.resolve(end(err_why(err))) };
     }
   }
 
@@ -304,15 +304,15 @@ export namespace AskAI {
     return { ok: false, text };
   }
 
-  export function up(picks: Pick[], k: number, account?: string): number {
-    while (k < picks.length - 1 && (DOWN.get(AskAI.down_key(picks[k], account))?.until ?? 0) > Date.now()) {
+  function up(picks: Pick[], k: number, account?: string): number {
+    while (k < picks.length - 1 && (DOWN.get(down_key(picks[k], account))?.until ?? 0) > Date.now()) {
       k += 1;
     }
     return k;
   }
 
-  export function down(run: Pick, why: string | null, account?: string): void {
-    const key = AskAI.down_key(run, account);
+  function down(run: Pick, why: string | null, account?: string): void {
+    const key = down_key(run, account);
     if ((why !== null) !== DOWN.has(key)) {
       console.error(Pick.label(Pick.named(run)) + (why !== null ? ": failed; calls go on with their fallbacks" : ": answers again"));
     }
@@ -353,11 +353,11 @@ export namespace AskAI {
   }
 
   // a claude-sub model is down for one Claude account (ClaudeSub.account)
-  export function down_key(run: Pick, account?: string): string {
+  function down_key(run: Pick, account?: string): string {
     return run.vendor + ":" + run.model + (run.vendor === "claude-sub" && account ? "@" + account : "");
   }
 
-  export function prefix_keys(ask: Ask): string[] {
+  function prefix_keys(ask: Ask): string[] {
     const last = ask.blocks.slice(0, -1).findLastIndex((b) => b.mark);
     // OpenAI caches per session (OpenAI.session)
     const head = [ask.vendor, ask.model, ask.effort, ask.speed, OpenAI.system(ask), ask.searches > 0, ask.vendor.startsWith("openai") ? OpenAI.sharer(ask) : null, ...(ask.vendor === "claude-sub" && ask.account ? [ask.account] : [])];
@@ -368,8 +368,8 @@ export namespace AskAI {
   // the view's mark moved back to REACH - 1 blocks past the last view end a
   // call marked, when it's further: the call reads that one's cache and
   // writes up to its mark, and a later call reaches the rest
-  export function view_blocks(ask: Ask): Block[] {
-    const keys = AskAI.prefix_keys(ask);
+  function view_blocks(ask: Ask): Block[] {
+    const keys = prefix_keys(ask);
     const now = Date.now();
     for (const [key, until] of VIEWS) {
       if (until <= now) {
@@ -389,36 +389,36 @@ export namespace AskAI {
   }
 
   export async function single_flight(ask: Ask): Promise<Flight> {
-    const keys = AskAI.prefix_keys(ask);
+    const keys = prefix_keys(ask);
     const ttl = TTL[ask.vendor];
     const far = ask.vendor.startsWith("claude") ? keys.length - REACH - 1 : -1;
     for (;;) {
       const now = Date.now();
-      const k = keys.findLastIndex((key, i) => i > far && AskAI.warm_or_writing(key, now));
+      const k = keys.findLastIndex((key, i) => i > far && warm_or_writing(key, now));
       const got = k < 0 ? null : PREFIXES.get(keys[k]) ?? null;
       if (got !== null && got.writing !== null) {
         await got.writing;
         continue;
       }
       if (got !== null) {
-        AskAI.rewarm(keys[k], got, now + ttl);
+        rewarm(keys[k], got, now + ttl);
       }
-      return k === keys.length - 1 ? UNLED : AskAI.lead_flight(keys[keys.length - 1], ttl, now);
+      return k === keys.length - 1 ? UNLED : lead_flight(keys[keys.length - 1], ttl, now);
     }
   }
 
-  export function warm_or_writing(key: string, now: number): boolean {
+  function warm_or_writing(key: string, now: number): boolean {
     const got = PREFIXES.get(key);
     return got !== undefined && (got.writing !== null || got.warm_until > now);
   }
 
-  export function rewarm(key: string, prefix: Prefix, until: number): void {
+  function rewarm(key: string, prefix: Prefix, until: number): void {
     prefix.warm_until = until;
     PREFIXES.delete(key);
     PREFIXES.set(key, prefix);
   }
 
-  export function drop_cold(now: number): void {
+  function drop_cold(now: number): void {
     for (const [k, c] of PREFIXES) {
       if (c.writing !== null || c.warm_until >= now) {
         break;
@@ -427,8 +427,8 @@ export namespace AskAI {
     }
   }
 
-  export function lead_flight(key: string, ttl: number, now: number): Flight {
-    AskAI.drop_cold(now);
+  function lead_flight(key: string, ttl: number, now: number): Flight {
+    drop_cold(now);
     let written = () => {};
     const own: Prefix = { warm_until: 0, writing: new Promise((ok) => (written = ok)) };
     PREFIXES.set(key, own);

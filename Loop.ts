@@ -33,8 +33,6 @@ export namespace Loop {
     return path.join(dir, "loop-" + sdk + ".jsonl");
   }
 
-  // the call the server's own path makes for the job (AskAI.ask): one
-  // that waits out what it can
   export function asked(job: Job, vendor: Vendor): Ask {
     return {
       vendor,

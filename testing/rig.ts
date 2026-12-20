@@ -9,6 +9,7 @@ import * as path from "node:path";
 import type { Job } from "../Driver.ts";
 import { Hold } from "../Hold.ts";
 import { wake_text } from "../Wake.ts";
+import { VERSION } from "../Wire.ts";
 import { ACCOUNT, EMAIL, type Order } from "./fake/server.ts";
 
 export const ROOT = path.resolve(import.meta.dir, "..");
@@ -149,11 +150,6 @@ export class Troop {
     // sign-ins and a key of its own, as the fake keeps a usage limit per credential
     const own = tag();
     claude_signed(path.join(k.home, ".claude"), path.join(k.home, ".claude.json"), own);
-    // a version before Claude Code ran on the owner's own folder keeps
-    // the personal sign-in in the data folder, and its jobs name that folder
-    if (root !== ROOT) {
-      claude_signed(path.join(k.dir, "claude-sub"), path.join(k.dir, "claude-sub", ".claude.json"), own);
-    }
     chatgpt_signed(path.join(k.dir, "chatgpt.json"), own);
     fs.writeFileSync(path.join(k.dir, "config.json"), JSON.stringify({ owner: "tester@example.com", vendors: "claude-sub,openai-api", pick: CHAT, compactor: CHAT, ...more }));
     fs.writeFileSync(path.join(k.dir, "keys.json"), JSON.stringify({ openai: "sk-proj-test-" + own, ...keys }));
@@ -378,12 +374,11 @@ export function older(): string {
   if (OLDER !== null) {
     return OLDER;
   }
-  const version = Number(/export const VERSION = (\d+);/.exec(fs.readFileSync(path.join(ROOT, "Wire.ts"), "utf8"))?.[1]);
-  const raised = git(ROOT, "log", "--reverse", "--format=%H", "-S", "export const VERSION = " + version + ";", "--", "Wire.ts").split("\n")[0];
+  const raised = git(ROOT, "log", "--reverse", "--format=%H", "-S", "export const VERSION = " + VERSION + ";", "--", "Wire.ts").split("\n")[0];
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "older-"));
   const r = Bun.spawnSync(["sh", "-c", "git -C \"$1\" archive \"$2^\" | tar -x -C \"$3\"", "sh", ROOT, raised, dir], { stderr: "pipe" });
   if (r.exitCode !== 0 || raised === "") {
-    throw new Error("no checkout of the version before " + version + ": " + r.stderr.toString());
+    throw new Error("no checkout of the version before " + VERSION + ": " + r.stderr.toString());
   }
   fs.symlinkSync(path.join(ROOT, "node_modules"), path.join(dir, "node_modules"));
   fs.mkdirSync(path.join(dir, "ui"), { recursive: true });
