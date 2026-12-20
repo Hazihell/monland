@@ -46,13 +46,13 @@ function opened() {
 export namespace Token {
 
   // a new token for agent: its record, and itself, shown this once
-  export function make(agent: string, name: string, kind: Kind, on = { device: "", signin: "" }): { token: Token; secret: string } {
+  export function make(mon: string, name: string, kind: Kind, on = { device: "", signin: "" }): { token: Token; secret: string } {
     const db = opened();
     const now = Date.now();
     db.query("delete from tokens where kind = 'run' and made < ?").run(now - RUN_MOST);
     const secret = PREFIX + Owner.random();
-    const token: Token = { id: crypto.randomUUID().slice(0, 8), agent, name, kind, made: now, used: 0 };
-    db.query("insert into tokens (id, hash, agent, name, kind, made, device, signin) values (?, ?, ?, ?, ?, ?, ?, ?)").run(token.id, Owner.hash(secret), agent, name, kind, now, on.device, on.signin);
+    const token: Token = { id: crypto.randomUUID().slice(0, 8), agent: mon, name, kind, made: now, used: 0 };
+    db.query("insert into tokens (id, hash, agent, name, kind, made, device, signin) values (?, ?, ?, ?, ?, ?, ?, ?)").run(token.id, Owner.hash(secret), mon, name, kind, now, on.device, on.signin);
     return { token, secret };
   }
 
@@ -68,8 +68,8 @@ export namespace Token {
 
   // whether a run of agent's named name on a device of signin's still
   // holds its token
-  export function running(agent: string, name: string, signin: string): boolean {
-    return opened().query("select 1 from tokens where kind = 'run' and agent = ? and name = ? and signin = ?").get(agent, name, signin) !== null;
+  export function running(mon: string, name: string, signin: string): boolean {
+    return opened().query("select 1 from tokens where kind = 'run' and agent = ? and name = ? and signin = ?").get(mon, name, signin) !== null;
   }
 
   // the tokens of the runs on a device, made before before, that it runs
@@ -81,8 +81,8 @@ export namespace Token {
   }
 
   // every token of an agent deleted
-  export function drop(agent: string): void {
-    opened().query("delete from tokens where agent = ?").run(agent);
+  export function drop(mon: string): void {
+    opened().query("delete from tokens where agent = ?").run(mon);
   }
 
   // the token a request is signed with (Authorization: Bearer), its use
@@ -102,10 +102,10 @@ export namespace Token {
 
   // a script's token for an agent named, made for the owner (the app's
   // settings, `troop token create`): its record and itself, or why not
-  function create(agent: string, name: string): { token: Token; secret: string } | string {
-    const a = Team.by_name(agent) ?? Team.get(agent);
+  function create(mon: string, name: string): { token: Token; secret: string } | string {
+    const a = Team.by_name(mon) ?? Team.get(mon);
     if (a === null) {
-      return "No mon " + JSON.stringify(agent) + ": one of " + (Team.all().map((x) => x.name).join(", ") || "none") + ".";
+      return "No mon " + JSON.stringify(mon) + ": one of " + (Team.all().map((x) => x.name).join(", ") || "none") + ".";
     }
     const named = name.trim() === "" ? "script" : name.trim();
     if (!NAME.test(named)) {
@@ -155,23 +155,23 @@ export namespace Token {
       return 1;
     }
     if (verb === "create") {
-      const agent = flag("--agent");
-      if (agent === undefined) {
+      const mon = flag("--agent");
+      if (mon === undefined) {
         console.error("troop: token create needs --agent <mon>");
         return 2;
       }
-      const out = create(agent, flag("--name") ?? "");
+      const out = create(mon, flag("--name") ?? "");
       if (typeof out === "string") {
         console.error("troop: " + out);
         return 1;
       }
-      console.log("Token " + out.token.id + " for " + mon(out.token.agent) + " (" + out.token.name + "), shown only now:\n\n" + out.secret + "\n\nA script signs in with it as TROOP_TOKEN, with TROOP_URL its server's address (by default this computer's device's server, else this computer's).");
+      console.log("Token " + out.token.id + " for " + mon_name(out.token.agent) + " (" + out.token.name + "), shown only now:\n\n" + out.secret + "\n\nA script signs in with it as TROOP_TOKEN, with TROOP_URL its server's address (by default this computer's device's server, else this computer's).");
       return 0;
     }
     if (verb === "list") {
       const all = list();
       const when = (at: number) => (at > 0 ? new Date(at).toISOString().slice(0, 16).replace("T", " ") + " UTC" : "never");
-      all.forEach((t) => console.log(t.id + "  " + mon(t.agent).padEnd(16) + t.name.padEnd(24) + " made " + when(t.made) + ", last used " + when(t.used)));
+      all.forEach((t) => console.log(t.id + "  " + mon_name(t.agent).padEnd(16) + t.name.padEnd(24) + " made " + when(t.made) + ", last used " + when(t.used)));
       console.log(all.length === 0 ? "No tokens. `troop token create --agent <mon>` makes one." : "`troop token revoke <id>` revokes one.");
       return 0;
     }
@@ -186,12 +186,12 @@ export namespace Token {
     return 2;
   }
 
-  function mon(id: string): string {
+  function mon_name(id: string): string {
     return Team.get(id)?.name ?? id;
   }
 
   function shown(t: Token): Listed {
-    return { ...t, mon: mon(t.agent) };
+    return { ...t, mon: mon_name(t.agent) };
   }
 
 }

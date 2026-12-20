@@ -29,7 +29,7 @@ test.concurrent("one with no repo starts with its agent's view, in a folder of i
   const [s] = await k.subagents({ task: t + ": work", name: "mz" });
 
   const done = await s.status("done");
-  expect(done.worktree).toBe(path.join(k.dir, "scratch", k.agent, "sessions", "mz"));
+  expect(done.worktree).toBe(path.join(k.dir, "scratch", k.mon, "sessions", "mz"));
   expect(fs.existsSync(done.worktree)).toBe(true);
   expect(results(done.log, "remember the heron-" + t).map((x) => x.ev.error)).toEqual([false]);
   const first = JSON.stringify((await fake.body(t + ": work") as { messages: unknown[] }).messages[0]);
@@ -49,7 +49,7 @@ test.concurrent("codex: one with no repo starts with its agent's view, in a fold
   const [s] = await k.subagents({ task: t + ": work", name: "mz", ...model("codex") });
 
   const done = await s.status("done");
-  expect(done.worktree).toBe(path.join(k.dir, "scratch", k.agent, "sessions", "mz"));
+  expect(done.worktree).toBe(path.join(k.dir, "scratch", k.mon, "sessions", "mz"));
   expect(results(done.log, "remember the heron-" + t).map((x) => x.ev.error)).toEqual([false]);
   const first = JSON.stringify(((await fake.body(t + ": work")) as { input: Array<{ role?: string }> }).input.findLast((i) => i.role === "user"));
   expect(first).toContain("<chat>");
@@ -77,7 +77,7 @@ for (const via of ["subagent", "codex"] as const) {
     const k = await Troop.on(via);
     const t = tag();
     const r = repo();
-    const file = path.join(k.dir, "scratch", k.agent, "sessions", "rv", "written-" + t);
+    const file = path.join(k.dir, "scratch", k.mon, "sessions", "rv", "written-" + t);
     await fake.next(t + ": review", { what: "tool", calls: [write(via, file, "x")] });
     const [s] = await k.subagents({ task: t + ": review", name: "rv", repo: r, base: "main", write: false, ...model(via) });
 
@@ -174,7 +174,7 @@ test.concurrent("a start with a task whose branch can't be made starts none of i
   for (const [, why] of starts) {
     expect(told).toContain(why);
   }
-  expect((await k.api("GET", "/api/sessions?agent=" + k.agent)).json as unknown).toEqual([]);
+  expect((await k.api("GET", "/api/sessions?agent=" + k.mon)).json as unknown).toEqual([]);
   expect(git(r, "branch", "--format=%(refname:short)").split("\n")).toEqual(["main", "side-" + t, "troop/kept"]);
 });
 
@@ -294,7 +294,7 @@ async function backgrounded(k: Troop, t: string, more: Record<string, unknown> =
   await fake.next(t + "-done", { what: "reply", text: t + " job over" });
   const [s] = await k.subagents({ task: t + ": work", name: "jb", memory: false, ...more });
   await until("its run over, its job at work", async () => (await s.page()).status === "done" && waiting(t));
-  return { s, go: () => fs.writeFileSync(path.join(box.scratch, k.agent, t), "") };
+  return { s, go: () => fs.writeFileSync(path.join(box.scratch, k.mon, t), "") };
 }
 
 test.concurrent("a device's job a subagent's call moved to the background reports to that subagent, whose next run it starts, not to its agent", async () => {
@@ -382,7 +382,7 @@ test.concurrent("the subagent tool starts every task it's given, however many, a
   expect(started).toMatch(new RegExp("This computer now: " + FACTS.source));
   const listed = await until("the list", async () => (await fake.last("w10-" + t + ": ")).at(-1)?.text);
   expect(listed).toMatch(new RegExp("This computer: " + FACTS.source));
-  expect(((await k.api("GET", "/api/sessions?agent=" + k.agent)).json as unknown as Array<{ name: string }>).map((x) => x.name).sort()).toEqual([...names].sort());
+  expect(((await k.api("GET", "/api/sessions?agent=" + k.mon)).json as unknown as Array<{ name: string }>).map((x) => x.name).sort()).toEqual([...names].sort());
 });
 
 test.concurrent("a mon is told to split work into subagents and judge how many from the computer's resources, which each turn tells", async () => {

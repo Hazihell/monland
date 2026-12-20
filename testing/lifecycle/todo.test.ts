@@ -1,5 +1,5 @@
 import { afterAll, expect, test } from "bun:test";
-import { type Mate, WIRE } from "../../protocol/app.ts";
+import { type MonRow, WIRE } from "../../protocol/app.ts";
 import { chat, down, fake, gate, tag, Troop, until, waiting } from "../rig.ts";
 
 afterAll(down);
@@ -12,15 +12,15 @@ const sent = async (match: string) => JSON.stringify(await until("a request with
 
 type Todo = Array<{ id: number; state: string; since?: number }>;
 
-const todo = async (k: Troop, agent: string, args: object) => (await k.api("POST", "/api/agents/" + agent + "/todo", args)).json.todo as Todo;
+const todo = async (k: Troop, mon: string, args: object) => (await k.api("POST", "/api/agents/" + mon + "/todo", args)).json.todo as Todo;
 
 const other = async (k: Troop) => ((await k.api("POST", "/api/agents", { name: "Other", about: "Another mon.", prompt: "You are Other." })).json.agent as { id: string }).id;
 
-function team(k: Troop): { told: Mate[][]; close: () => void } {
-  const told: Mate[][] = [];
-  const ws = new WebSocket(k.url.replace("http", "ws") + "/ws?wire=" + WIRE + "&agent=" + k.agent, { headers: { cookie: k.cookie } } as unknown as string[]);
+function team(k: Troop): { told: MonRow[][]; close: () => void } {
+  const told: MonRow[][] = [];
+  const ws = new WebSocket(k.url.replace("http", "ws") + "/ws?wire=" + WIRE + "&agent=" + k.mon, { headers: { cookie: k.cookie } } as unknown as string[]);
   ws.onmessage = (m) => {
-    const msg = (String(m.data).startsWith("{") ? JSON.parse(String(m.data)) : {}) as { $?: string; agents?: Mate[] };
+    const msg = (String(m.data).startsWith("{") ? JSON.parse(String(m.data)) : {}) as { $?: string; agents?: MonRow[] };
     if (msg.$ === "team" && msg.agents !== undefined) {
       told.unshift(msg.agents);
     }
@@ -45,7 +45,7 @@ test.concurrent("a mon's todo list lasts across turns and a server restart: each
   await turn(k, t + ": later");
   expect(await sent(t + ": later")).toContain(inside_json(HEAD + "\n1|open|Rotate the " + t + " keys\n2|open|[ops] Tell the " + t + " team\n\n"));
 
-  const ticked = await k.api("POST", "/api/agents/" + k.agent + "/todo", { action: "update", items: [{ id: 1, state: "done" }] });
+  const ticked = await k.api("POST", "/api/agents/" + k.mon + "/todo", { action: "update", items: [{ id: 1, state: "done" }] });
   expect(ticked).toEqual({ status: 200, json: { todo: [{ id: 1, text: "Rotate the " + t + " keys", state: "done", topic: null }, { id: 2, text: "Tell the " + t + " team", state: "open", topic: "ops" }] } });
   await k.kill();
   await k.start();
@@ -105,25 +105,25 @@ test.concurrent("the team each browser is told carries each mon's items waiting 
   const t = tag();
   const two = await other(k);
   const seen = team(k);
-  const added = await todo(k, k.agent, { action: "add", items: [{ text: "Approve " + t + " PR 18", state: "waiting", note: "Tests pass." }, { text: "Rotate the keys" }, { text: "Answer: which " + t + " name?", state: "waiting" }] });
+  const added = await todo(k, k.mon, { action: "add", items: [{ text: "Approve " + t + " PR 18", state: "waiting", note: "Tests pass." }, { text: "Rotate the keys" }, { text: "Answer: which " + t + " name?", state: "waiting" }] });
   const its = await todo(k, two, { action: "add", items: [{ text: "Its own " + t, state: "waiting" }] });
-  const waits = (agent: string) => seen.told[0]?.find((m) => m.id === agent)?.waits;
-  await until("both lists told", () => waits(k.agent)?.length === 2 && waits(two)?.length === 1);
-  expect(waits(k.agent)).toEqual([{ id: 1, text: "Approve " + t + " PR 18", since: added[0].since ?? -1, noted: true }, { id: 3, text: "Answer: which " + t + " name?", since: added[2].since ?? -1, noted: false }]);
+  const waits = (mon: string) => seen.told[0]?.find((m) => m.id === mon)?.waits;
+  await until("both lists told", () => waits(k.mon)?.length === 2 && waits(two)?.length === 1);
+  expect(waits(k.mon)).toEqual([{ id: 1, text: "Approve " + t + " PR 18", since: added[0].since ?? -1, noted: true }, { id: 3, text: "Answer: which " + t + " name?", since: added[2].since ?? -1, noted: false }]);
   expect(waits(two)).toEqual([{ id: 1, text: "Its own " + t, since: its[0].since ?? -1, noted: false }]);
 
-  await todo(k, k.agent, { action: "update", items: [{ id: 1, state: "done" }] });
-  await until("the change told", () => waits(k.agent)?.length === 1);
-  expect(waits(k.agent)?.map((w) => w.id)).toEqual([3]);
+  await todo(k, k.mon, { action: "update", items: [{ id: 1, state: "done" }] });
+  await until("the change told", () => waits(k.mon)?.length === 1);
+  expect(waits(k.mon)?.map((w) => w.id)).toEqual([3]);
   seen.close();
 });
 
 test.concurrent("a message of the user's that links a todo item of its mon's waiting on the user leaves it waiting, from the same time, for the mon to change", async () => {
   const k = await Troop.up();
   const t = tag();
-  const added = await todo(k, k.agent, { action: "add", items: [{ text: "Approve " + t + " PR 18", state: "waiting" }, { text: "Ship it", state: "done" }] });
+  const added = await todo(k, k.mon, { action: "add", items: [{ text: "Approve " + t + " PR 18", state: "waiting" }, { text: "Ship it", state: "done" }] });
 
-  await turn(k, t + ": is it safe?\n\n[Todo 1: Approve PR 18](/a/" + k.agent + "/todo#1)");
-  expect((await todo(k, k.agent, { action: "show" })).map((i) => [i.id, i.state, i.since])).toEqual([[1, "waiting", added[0].since], [2, "done", undefined]]);
+  await turn(k, t + ": is it safe?\n\n[Todo 1: Approve PR 18](/a/" + k.mon + "/todo#1)");
+  expect((await todo(k, k.mon, { action: "show" })).map((i) => [i.id, i.state, i.since])).toEqual([[1, "waiting", added[0].since], [2, "done", undefined]]);
   expect(await sent(t + ": is it safe?")).toContain(inside_json(HEAD + "\n1|waiting|Approve " + t + " PR 18\n\n"));
 });

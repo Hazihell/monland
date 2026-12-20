@@ -28,7 +28,7 @@ function day(at: string | number): string {
 
 // past Claude and ChatGPT chats, read in this browser, picked, then sent
 // into the agent's memory, whose tree the server builds meanwhile
-export default function Importer({ agent, shut }: { agent: string; shut: () => void }): ReactNode {
+export default function Importer({ mon, shut }: { mon: string; shut: () => void }): ReactNode {
   const run = useMontroop((s) => s.importing);
   const box = useRef<HTMLDialogElement>(null);
   const dir = useRef<HTMLInputElement>(null);
@@ -45,8 +45,8 @@ export default function Importer({ agent, shut }: { agent: string; shut: () => v
   useEffect(() => {
     box.current?.showModal();
     box.current?.focus();
-    void fetch("/api/imported?agent=" + encodeURIComponent(agent)).then((res) => res.json()).then((d) => setDone(d as Import.Done), () => {});
-  }, [agent]);
+    void fetch("/api/imported?agent=" + encodeURIComponent(mon)).then((res) => res.json()).then((d) => setDone(d as Import.Done), () => {});
+  }, [mon]);
 
   const reads = [...found.values()];
   const sessions = reads.flatMap((read) => read.sessions);
@@ -94,7 +94,7 @@ export default function Importer({ agent, shut }: { agent: string; shut: () => v
     const picked = plan.picked;
     setStep("send");
     setStatus("");
-    void import_send(agent, async () => new Blob(await Array.fromAsync(Import.import_body(picked), (part) => new Blob([part])))).then((out) => {
+    void import_send(mon, async () => new Blob(await Array.fromAsync(Import.import_body(picked), (part) => new Blob([part])))).then((out) => {
       if (out.error === undefined) {
         setFound(new Map());
       }

@@ -30,7 +30,7 @@ function tick(): number {
 
 let made = 0;
 
-function submon(agent: string, r: string | null): Session {
+function submon(mon: string, r: string | null): Session {
   const name = "sub" + ++made;
   const id = crypto.randomUUID().slice(0, 8);
   const worktree = r === null ? path.join(DIR, "folders", name) : path.join(path.dirname(r), name);
@@ -39,12 +39,12 @@ function submon(agent: string, r: string | null): Session {
   } else {
     Worktree.make(r, "main", "troop/" + name, worktree);
   }
-  const s = Session.add({ id, name, agent, repo: r ?? "", base: r === null ? "" : "main", branch: r === null ? "" : "troop/" + name, worktree, provider: "claude", account: "", model: "claude-haiku-5-5", effort: "low", memory: 0, write: 1, dir: path.join(DIR, "sessions", id), script: "", parent: "", report: "agent", ephemeral: 0 }, "the task");
+  const s = Session.add({ id, name, agent: mon, repo: r ?? "", base: r === null ? "" : "main", branch: r === null ? "" : "troop/" + name, worktree, provider: "claude", account: "", model: "claude-haiku-5-5", effort: "low", memory: 0, write: 1, dir: path.join(DIR, "sessions", id), script: "", parent: "", report: "agent", ephemeral: 0 }, "the task");
   Session.apply(s.id, { seq: 1, at: 1, ev: { k: "end", ok: true, text: "Done." } }, () => false).forEach((f) => f.do === "wake" && Session.sent(f.wake.id));
   return s;
 }
 
-function mon(): string {
+function mon_add(): string {
   return Team.add({ name: "Mon" + ++made, about: "", picture: "", prompt: null, claude: "" }).id;
 }
 
@@ -174,8 +174,8 @@ test("the sweep has a submon's repo forget a worktree whose folder was removed b
 });
 
 test("the weekly sweep removes a mon's old scratch worktree that is clean and pushed, keeping its branch; spares a dirty, an unpushed, a young one and a live submon's; tells of an old plain folder once and never deletes it", () => {
-  const agent = mon();
-  const home = DeviceTools.agent_dir(agent);
+  const mon = mon_add();
+  const home = DeviceTools.mon_dir(mon);
   const r = repo();
   const at = (name: string) => path.join(home, "sessions", name);
   for (const name of ["old", "dirty", "unpushed", "young", "live"]) {
@@ -187,7 +187,7 @@ test("the weekly sweep removes a mon's old scratch worktree that is clean and pu
   git(at("unpushed"), "commit", "-q", "--allow-empty", "-m", "mine");
   git(at("young"), "push", "-q", "origin", "scratch/young");
   git(at("live"), "push", "-q", "origin", "scratch/live");
-  Session.add({ id: crypto.randomUUID().slice(0, 8), name: "live", agent, repo: r, base: "main", branch: "scratch/live", worktree: at("live"), provider: "claude", account: "", model: "claude-haiku-5-5", effort: "low", memory: 0, write: 1, dir: path.join(DIR, "sessions", "live-e"), script: "", parent: "", report: "agent", ephemeral: 0 }, "the task");
+  Session.add({ id: crypto.randomUUID().slice(0, 8), name: "live", agent: mon, repo: r, base: "main", branch: "scratch/live", worktree: at("live"), provider: "claude", account: "", model: "claude-haiku-5-5", effort: "low", memory: 0, write: 1, dir: path.join(DIR, "sessions", "live-e"), script: "", parent: "", report: "agent", ephemeral: 0 }, "the task");
   const notes = path.join(home, "notes");
   fs.mkdirSync(notes, { recursive: true });
   fs.utimesSync(notes, new Date("2026-01-02T12:00:00Z"), new Date("2026-01-02T12:00:00Z"));
@@ -199,11 +199,11 @@ test("the weekly sweep removes a mon's old scratch worktree that is clean and pu
   expect(git(r, "branch", "--list", "scratch/old")).toBe("scratch/old");
   tick();
   expect(fs.existsSync(notes)).toBe(true);
-  expect(Todo.items(agent).map((i) => [i.state, i.topic, i.text, i.note])).toEqual([["waiting", "Cleanup", "1 old scratch folder kept: only a clean worktree whose work is on a remote is removed", notes + ": not a git worktree, untouched since 2026-01-02"]]);
+  expect(Todo.items(mon).map((i) => [i.state, i.topic, i.text, i.note])).toEqual([["waiting", "Cleanup", "1 old scratch folder kept: only a clean worktree whose work is on a remote is removed", notes + ": not a git worktree, untouched since 2026-01-02"]]);
 });
 
 test("with worktree_days 0 the sweep removes no scratch worktree", () => {
-  const home = DeviceTools.agent_dir(mon());
+  const home = DeviceTools.mon_dir(mon_add());
   const r = repo();
   const dir = path.join(home, "sessions", "old");
   Worktree.make(r, "main", "scratch/off", dir);
@@ -230,7 +230,7 @@ test("an idle pushed submon whose report its mon hasn't received, or whose worke
   const wakes = Session.apply(w.id, { seq: 1, at: 1, ev: { k: "end", ok: true, text: "Found it." } }, () => false).flatMap((f) => (f.do === "wake" ? [f.wake.id] : []));
   const now = Date.now();
 
-  const refused = () => Sessions.sweep(now + 4 * DAY, 3).filter((x) => x.agent === "agent-g");
+  const refused = () => Sessions.sweep(now + 4 * DAY, 3).filter((x) => x.mon === "agent-g");
 
   expect(refused()).toEqual([]);
   expect([Session.get(lead.id)?.archived, Session.get(w.id)?.archived]).toEqual([0, 0]);

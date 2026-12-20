@@ -12,8 +12,8 @@ afterAll(down);
 type Json = Record<string, unknown>;
 
 // a token made in the app's settings for agent, its secret and id
-async function token(k: Troop, name: string, agent = k.agent): Promise<{ secret: string; id: string }> {
-  const r = await k.api("POST", "/api/tokens", { agent, name });
+async function token(k: Troop, name: string, mon = k.mon): Promise<{ secret: string; id: string }> {
+  const r = await k.api("POST", "/api/tokens", { agent: mon, name });
   return { secret: String(r.json.secret), id: String(r.json.id) };
 }
 
@@ -37,14 +37,14 @@ async function settled(k: Troop, t: string): Promise<void> {
   await until("its turn", async () => (await fake.seen(t + ": settle")).some((x) => x.model !== ""));
 }
 
-async function mon(k: Troop, name: string): Promise<string> {
+async function mon_add(k: Troop, name: string): Promise<string> {
   return String(((await k.api("POST", "/api/agents", { name, about: "Another mon.", prompt: "You are " + name + "." })).json.agent as Json).id);
 }
 
 test.concurrent("a token acts as its mon and nothing more: none, a stranger's or a revoked one is refused, it signs nothing else in, reaches no other mon's subagents and calls only the scripts' tools", async () => {
   const k = await Troop.up();
   const t = tag();
-  const other = await mon(k, "Other");
+  const other = await mon_add(k, "Other");
   const mine = await token(k, "mine");
   const theirs = await token(k, "theirs", other);
   const [s] = await k.subagents({ task: t + ": work", name: "kept" });
@@ -68,7 +68,7 @@ test.concurrent("a token acts as its mon and nothing more: none, a stranger's or
 test.concurrent("a script's message starts its mon's turn, as the script's; one to another mon says whose script it is", async () => {
   const k = await Troop.up();
   const t = tag();
-  const other = await mon(k, "Other");
+  const other = await mon_add(k, "Other");
   const { secret } = await token(k, "nightly");
 
   expect(await troop(k, secret, ["message", "Montroop", t + ": the backup is done"])).toEqual({ code: 0, out: "Sent to Montroop.\n", err: "" });
@@ -161,7 +161,7 @@ test.concurrent("a script's notification reaches the owner's browsers through th
   expect(await troop(k, secret, ["notify", "alert-" + t, "--url", "https://example.com/page"])).toEqual({ code: 0, out: "Sent to the user's notifications.\n", err: "" });
   const [push] = await until("its push", async () => (await fake.pushes("/sub-" + t)).at(0) && (await fake.pushes("/sub-" + t)));
   expect(push.headers["content-encoding"]).toBe("aes128gcm");
-  expect(JSON.parse(decrypt(Buffer.from(push.body, "base64"), ua, auth))).toEqual({ text: "alert-" + t, title: "Montroop", url: "https://example.com/page", tag: "notify-" + k.agent });
+  expect(JSON.parse(decrypt(Buffer.from(push.body, "base64"), ua, auth))).toEqual({ text: "alert-" + t, title: "Montroop", url: "https://example.com/page", tag: "notify-" + k.mon });
   expect(await fake.pushes("/sub-" + t)).toHaveLength(1);
 });
 
@@ -185,7 +185,7 @@ function decrypt(body: Buffer, ua: crypto.ECDH, auth: Buffer): string {
 // (the time it set)
 async function due(k: Troop, id: string): Promise<string> {
   await k.kill();
-  const file = path.join(k.dir, "agents", k.agent, "view.json");
+  const file = path.join(k.dir, "agents", k.mon, "view.json");
   const view = JSON.parse(fs.readFileSync(file, "utf8")) as { timers: Json[] };
   const at = new Date(Date.now() - 1000).toISOString();
   view.timers = view.timers.map((x) => (x.id === id ? { ...x, at } : x));
@@ -216,7 +216,7 @@ async function link(k: Troop, name: string, signin: string): Promise<Link> {
 
 // the agent's timers as its chat keeps them
 function timers(k: Troop): Array<{ id: string; at: string; run: { failed: number; owed: string | null } }> {
-  return (JSON.parse(fs.readFileSync(path.join(k.dir, "agents", k.agent, "view.json"), "utf8")) as { timers: Array<{ id: string; at: string; run: { failed: number; owed: string | null } }> }).timers;
+  return (JSON.parse(fs.readFileSync(path.join(k.dir, "agents", k.mon, "view.json"), "utf8")) as { timers: Array<{ id: string; at: string; run: { failed: number; owed: string | null } }> }).timers;
 }
 
 // a run timer the agent schedules with its schedule tool, on device box,
@@ -424,7 +424,7 @@ test.concurrent("a device's sign-in, which an agent may read on its computer, ca
   const made = await token(k, "kept");
   const as_device = (p: string, body: Json) => fetch(k.url + p, { method: "POST", headers: { authorization: "Bearer " + signin, "content-type": "application/json" }, body: JSON.stringify(body) });
 
-  expect((await as_device("/api/tokens", { agent: k.agent, name: "stolen" })).status).toBe(403);
+  expect((await as_device("/api/tokens", { agent: k.mon, name: "stolen" })).status).toBe(403);
   expect((await as_device("/api/tokens/" + made.id + "/revoke", {})).status).toBe(403);
   expect((await script_call(k, made.secret, "POST", "/api/script/subagent", { action: "list" })).status).toBe(200);
 });

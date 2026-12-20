@@ -96,7 +96,7 @@ for (const [name, more] of [["api", {}], ["claude code", SUB]] as const) {
       await k.tell(t + ": go");
       await until("its first call", async () => (await fake.seen(t + ": go")).length > 0);
       await Bun.sleep(800);
-      expect((await k.api("POST", "/api/act?$=stop&id=" + crypto.randomUUID() + "&agent=" + k.agent)).status).toBe(200);
+      expect((await k.api("POST", "/api/act?$=stop&id=" + crypto.randomUUID() + "&agent=" + k.mon)).status).toBe(200);
       await until("its turn over", async () => !(await busy(k)));
       await k.tell(t + ": next");
       await until("the next turn", async () => (await fake.seen(t + ": next")).length > 0);
@@ -119,8 +119,8 @@ for (const [name, more] of [["api", {}], ["claude code", SUB]] as const) {
 
 // whether the agent's turn runs
 async function busy(k: Troop): Promise<boolean> {
-  const agents = (await k.api("GET", "/api/agents")).json as { agents: Array<{ id: string; busy: boolean }> };
-  return agents.agents.find((a) => a.id === k.agent)?.busy === true;
+  const mons = (await k.api("GET", "/api/agents")).json as { agents: Array<{ id: string; busy: boolean }> };
+  return mons.agents.find((a) => a.id === k.mon)?.busy === true;
 }
 
 // (the search's result has the message, so the request after it takes the
@@ -171,11 +171,11 @@ test.concurrent("a mon's turn's call that can't be noted isn't run, and the mode
   await fake.next("couldn't be noted", { what: "reply", text: t + " told" });
   await k.tell(t + ": go");
   await until("the command running", () => waiting(t));
-  const held = path.join(k.dir, "agents", k.agent, "held");
+  const held = path.join(k.dir, "agents", k.mon, "held");
   const calls = path.join(held, fs.readdirSync(held)[0], "calls.jsonl");
   fs.rmSync(calls);
   fs.mkdirSync(calls);
-  fs.writeFileSync(path.join(box.scratch, k.agent, t), "");
+  fs.writeFileSync(path.join(box.scratch, k.mon, t), "");
 
   await until("its reply", async () => (await since(k, t + ": go")).some((m) => m.text === t + " told"), 25000);
   const tools = (await since(k, t + ": go")).filter((m) => m.kind === "tool").map((m) => m.text);
@@ -194,7 +194,7 @@ test.concurrent("a mon's turn's call of a device's tool runs once through a serv
   const k = await Troop.up();
   const t = tag();
   const box = await k.device("box");
-  const file = path.join(box.scratch, k.agent, "ran-" + t);
+  const file = path.join(box.scratch, k.mon, "ran-" + t);
   await fake.next(t + ": go", { what: "tool", calls: [["shell", { device: "box", command: "sleep 2; echo once >> " + file + "; echo " + t + "-ran" }]] });
   await fake.next(t + "-ran", { what: "reply", text: t + " done" });
   await k.tell(t + ": go");
@@ -228,7 +228,7 @@ test.concurrent("a mon's turn's word on its prompt cache is in the server's log 
   const t = tag();
   await k.tell(t + ": go");
   await replied(k, t);
-  const got = fs.readFileSync(path.join(k.home, "serve.log"), "utf8").split("\n").filter((l) => l.startsWith("cache ") && l.includes(" " + k.agent + ": ")).map((l) => l.replace(k.agent, "A"));
+  const got = fs.readFileSync(path.join(k.home, "serve.log"), "utf8").split("\n").filter((l) => l.startsWith("cache ") && l.includes(" " + k.mon + ": ")).map((l) => l.replace(k.mon, "A"));
   expect(got).toHaveLength(1);
   expect(got[0]).toMatch(/^cache openai-api gpt-6-luna A: read 0, write \d+, uncached \d+$/);
 }, 60e3);
@@ -241,7 +241,7 @@ test.concurrent("a mon's turn the user stops just before a server restart stays 
   await until("its call asked", async () => (await fake.seen(t + ": go")).length > 0);
   const [holder] = turns(k);
   process.kill(holder, "SIGSTOP");
-  expect((await k.api("POST", "/api/act?$=stop&id=" + crypto.randomUUID() + "&agent=" + k.agent)).status).toBe(200);
+  expect((await k.api("POST", "/api/act?$=stop&id=" + crypto.randomUUID() + "&agent=" + k.mon)).status).toBe(200);
   await k.kill();
   process.kill(holder, "SIGCONT");
   await k.start();
@@ -261,7 +261,7 @@ test.concurrent("a mon's turn stopped as soon as it's sent ends at once, its hol
   await fake.next(t + ": go", { what: "stall", ms: 15000 });
   await k.tell(t + ": go");
   const at = Date.now();
-  expect((await k.api("POST", "/api/act?$=stop&id=" + crypto.randomUUID() + "&agent=" + k.agent)).status).toBe(200);
+  expect((await k.api("POST", "/api/act?$=stop&id=" + crypto.randomUUID() + "&agent=" + k.mon)).status).toBe(200);
   await until("its turn over", async () => !(await busy(k)), 8000);
   expect(Date.now() - at).toBeLessThan(8000);
   await until("its holder gone", () => turns(k).length === 0);

@@ -17,8 +17,8 @@ import { Dots } from "./Pages.tsx";
 
 const NO_WORKS: SessionRow[] = [];
 
-export function useWorks(agent: string): SessionRow[] {
-  return useMontroop((s) => s.team.find((m) => m.id === agent)?.works ?? NO_WORKS);
+export function useWorks(mon: string): SessionRow[] {
+  return useMontroop((s) => s.team.find((m) => m.id === mon)?.works ?? NO_WORKS);
 }
 
 export function work_live(w: SessionRow): boolean {
@@ -134,8 +134,8 @@ function work_stop(works: SessionRow[], w: SessionRow): void {
   }
 }
 
-export function WorkRows({ agent, ended }: { agent: string; ended: boolean }): ReactNode {
-  const works = useWorks(agent);
+export function WorkRows({ mon, ended }: { mon: string; ended: boolean }): ReactNode {
+  const works = useWorks(mon);
   const now = useNow(works.some(work_live));
   const leads = works.filter((w) => !works.some((x) => x.id === w.parent));
   const shown = leads.filter((w) => work_stoppable(works, w) !== ended).flatMap((w) => [w, ...work_workers(works, w)]);
@@ -145,7 +145,7 @@ export function WorkRows({ agent, ended }: { agent: string; ended: boolean }): R
     const stoppable = work_stoppable(works, w);
     return (
       <div key={w.id} className={"item work" + (sub ? " sub" : "")}>
-        <Link to="/a/$agent/w/$id" params={{ agent, id: w.id }} className="go">
+        <Link to="/a/$agent/w/$id" params={{ agent: mon, id: w.id }} className="go">
           <WorkFace w={w} size={sub ? 28 : 32} />
           <p>
             <span className="named"><b className="font-semibold">{w.name}</b><small><WorkLine w={w} now={now} waits={waits} /></small></span>

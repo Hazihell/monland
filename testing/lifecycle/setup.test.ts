@@ -99,7 +99,7 @@ test.concurrent("a submon of another agent gets no setup of this agent's", async
   await set_up(k, r, "touch ../setup-" + t);
   const other = ((await k.api("POST", "/api/agents", { name: "Other", about: "Another agent.", prompt: "You are Other." })).json as { agent: { id: string } }).agent.id;
   await fake.next(t + ": work", { what: "reply", text: "Done." });
-  k.agent = other;
+  k.mon = other;
   const [s] = await k.subagents({ task: t + ": work", name: "so", repo: r, base: "main" });
 
   const page = await s.status("done");

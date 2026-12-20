@@ -221,7 +221,7 @@ function SayBox({ id, name, live, sent }: { id: string; name: string; live: bool
 // where it stands among its agent's subagents: the lead that started it,
 // the workers it leads, and the schedules that wake it, each worker and the
 // lead opening its page
-function Kin({ agent, row, works, timers, now }: { agent: string; row: SessionRow; works: SessionRow[]; timers: Timer[]; now: number }): ReactNode {
+function Kin({ mon, row, works, timers, now }: { mon: string; row: SessionRow; works: SessionRow[]; timers: Timer[]; now: number }): ReactNode {
   const lead = works.find((w) => w.id === row.parent);
   const below = work_workers(works, row);
   if (lead === undefined && below.length === 0 && timers.length === 0) {
@@ -229,8 +229,8 @@ function Kin({ agent, row, works, timers, now }: { agent: string; row: SessionRo
   }
   return (
     <nav className="work-kin" aria-label="Its lead, workers and schedules">
-      {lead === undefined ? null : <Link to="/a/$agent/w/$id" params={{ agent, id: lead.id }}><WorkFace w={lead} size={22} /><span>Lead <b>{lead.name}</b></span></Link>}
-      {below.map((w) => <Link key={w.id} to="/a/$agent/w/$id" params={{ agent, id: w.id }}><WorkFace w={w} size={22} /><b>{w.name}</b><WorkState w={w} now={now} /></Link>)}
+      {lead === undefined ? null : <Link to="/a/$agent/w/$id" params={{ agent: mon, id: lead.id }}><WorkFace w={lead} size={22} /><span>Lead <b>{lead.name}</b></span></Link>}
+      {below.map((w) => <Link key={w.id} to="/a/$agent/w/$id" params={{ agent: mon, id: w.id }}><WorkFace w={w} size={22} /><b>{w.name}</b><WorkState w={w} now={now} /></Link>)}
       {timers.map((t) => <span key={t.id} title={timer_line(t)}><AlarmIcon size={16} />Wakes {clock(Date.parse(t.at), now)}{t.cron === null ? "" : ", then again"}</span>)}
     </nav>
   );
@@ -301,9 +301,9 @@ function Log({ d, log, id, live, earlier }: { d: SessionPage; log: Told[]; id: s
   );
 }
 
-export function WorkPage({ agent, id }: { agent: string; id: string }): ReactNode {
+export function WorkPage({ mon, id }: { mon: string; id: string }): ReactNode {
   const navigate = useNavigate();
-  const works = useWorks(agent);
+  const works = useWorks(mon);
   const row = works.find((w) => w.id === id);
   const { d, log, gone, earlier, again } = useDetail(id, row === undefined ? "" : String(row.at));
   const scroll = useRef<HTMLDivElement>(null);
@@ -312,9 +312,9 @@ export function WorkPage({ agent, id }: { agent: string; id: string }): ReactNod
   const stoppable = row !== undefined && work_stoppable(works, row);
   const now = useNow(live);
   useEffect(() => {
-    show(agent, false);
+    show(mon, false);
     return () => show(null);
-  }, [agent]);
+  }, [mon]);
   // follows the log while at its bottom; an earlier page keeps the place
   useLayoutEffect(() => {
     const el = scroll.current;
@@ -354,14 +354,14 @@ export function WorkPage({ agent, id }: { agent: string; id: string }): ReactNod
   if (gone) {
     return (
       <section className="page">
-        <header className="head"><Back to={"/a/" + agent + "/running"} label="Back to what runs" /><h1>Submon</h1></header>
+        <header className="head"><Back to={"/a/" + mon + "/running"} label="Back to what runs" /><h1>Submon</h1></header>
         <p className="empty">This submon is gone: archived, or never was.</p>
       </section>
     );
   }
   const name = row?.name ?? d?.name ?? "";
   const stopped = row?.status === "failed" || row?.status === "stopped";
-  const archived = () => void navigate({ to: "/a/$agent/running", params: { agent }, replace: true });
+  const archived = () => void navigate({ to: "/a/$agent/running", params: { agent: mon }, replace: true });
   const archive = async () => {
     if (!confirm("Archive " + name + "? Its worktree and branch are removed; its record stays.")) {
       return;
@@ -375,7 +375,7 @@ export function WorkPage({ agent, id }: { agent: string; id: string }): ReactNod
   return (
     <section className="page work-page">
       <header className="head">
-        <Back to={"/a/" + agent + "/running"} label="Back to what runs" />
+        <Back to={"/a/" + mon + "/running"} label="Back to what runs" />
         {row === undefined ? null : <WorkFace w={row} size={40} />}
         <h1 title={name}>{name}</h1>
         {stoppable && row !== undefined ? <WorkStop works={works} w={row} /> : null}
@@ -386,7 +386,7 @@ export function WorkPage({ agent, id }: { agent: string; id: string }): ReactNod
         <p>{row === undefined ? d === null ? "" : d.archived ? "Archived" : STATES[d.status] : <WorkLine w={row} now={now} how />}</p>
         {d === null || d.branch === "" ? null : <p><bdi className="branch">{d.branch}</bdi></p>}
       </div>
-      {row === undefined ? null : <Kin agent={agent} row={row} works={works} timers={d?.timers ?? []} now={now} />}
+      {row === undefined ? null : <Kin mon={mon} row={row} works={works} timers={d?.timers ?? []} now={now} />}
       {d === null || d.archived ? null : <Plan id={id} todo={d.todo} />}
       <div ref={scroll} className="scroll work-log" onScroll={scrolled}>
         <div>

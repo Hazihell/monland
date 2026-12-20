@@ -132,7 +132,7 @@ const CODEX_CHAT = "claude-api:haiku-5.5:low:slow";
 export class Troop {
   proc: Bun.Subprocess | null = null;
   cookie = "";
-  agent = "";
+  mon = "";
   readonly url: string;
   readonly home: string;
 
@@ -155,8 +155,8 @@ export class Troop {
     fs.writeFileSync(path.join(k.dir, "keys.json"), JSON.stringify({ openai: "sk-proj-test-" + own, ...keys }));
     await k.start();
     await k.login();
-    const agents = (await k.api("GET", "/api/agents")).json as { agents: Array<{ id: string }> };
-    k.agent = agents.agents[0].id;
+    const mons = (await k.api("GET", "/api/agents")).json as { agents: Array<{ id: string }> };
+    k.mon = mons.agents[0].id;
     return k;
   }
 
@@ -216,8 +216,8 @@ export class Troop {
   }
 
   // a message from the owner into an agent's chat, as the app sends one
-  async tell(text: string, agent = this.agent): Promise<void> {
-    const res = await fetch(this.url + "/api/act?$=say&id=" + crypto.randomUUID() + "&sizes=&agent=" + agent, { method: "POST", headers: { cookie: this.cookie }, body: text });
+  async tell(text: string, mon = this.mon): Promise<void> {
+    const res = await fetch(this.url + "/api/act?$=say&id=" + crypto.randomUUID() + "&sizes=&agent=" + mon, { method: "POST", headers: { cookie: this.cookie }, body: text });
     if (res.status !== 200) {
       throw new Error("tell: " + res.status + " " + await res.text());
     }
@@ -269,7 +269,7 @@ export class Troop {
     await fake.next(t + ": start", { what: "tool", calls: [["subagent", { action: "start", tasks: tasks.map((task) => ({ model: "haiku-5.5", ...task })) }]] });
     await this.tell(t + ": start");
     return await Promise.all(tasks.map(async (task) => {
-      const row = await until("subagent " + String(task.name), async () => ((await this.api("GET", "/api/sessions?agent=" + this.agent)).json as unknown as Array<{ id: string; name: string }>).find((x) => x.name === task.name));
+      const row = await until("subagent " + String(task.name), async () => ((await this.api("GET", "/api/sessions?agent=" + this.mon)).json as unknown as Array<{ id: string; name: string }>).find((x) => x.name === task.name));
       const s = new Session(this, row.id, row.name);
       s.worktree = (await s.page()).worktree;
       return s;
@@ -532,17 +532,17 @@ export function repo(): string {
 }
 
 // an agent's chat as the app shows it: each message's kind and text
-export async function chat(k: Troop, agent = k.agent): Promise<Array<{ kind: string; text: string }>> {
-  const meta = (await k.api("GET", "/api/tree?agent=" + agent)).json as { count: number };
+export async function chat(k: Troop, mon = k.mon): Promise<Array<{ kind: string; text: string }>> {
+  const meta = (await k.api("GET", "/api/tree?agent=" + mon)).json as { count: number };
   if (meta.count === 0) {
     return [];
   }
   const keys = Array.from({ length: meta.count }, (_, i) => "-1." + i).join(",");
-  const cards = (await k.api("GET", "/api/tree?agent=" + agent + "&get=" + keys)).json as unknown as Array<{ k?: string; t: string } | null>;
+  const cards = (await k.api("GET", "/api/tree?agent=" + mon + "&get=" + keys)).json as unknown as Array<{ k?: string; t: string } | null>;
   return cards.flatMap((c) => (c === null ? [] : [{ kind: c.k ?? "", text: c.t }]));
 }
 
 // how many messages in an agent's chat start with text
-export async function said(k: Troop, text: string, agent = k.agent): Promise<number> {
-  return (await chat(k, agent)).filter((m) => m.text.startsWith(text)).length;
+export async function said(k: Troop, text: string, mon = k.mon): Promise<number> {
+  return (await chat(k, mon)).filter((m) => m.text.startsWith(text)).length;
 }

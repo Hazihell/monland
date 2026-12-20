@@ -6,7 +6,7 @@ import * as Prompts from "./Prompts.ts";
 
 // prompt null: the default, which follows renames until it's edited;
 // claude: its Claude account ("": personal, config.PERSONAL)
-export type Agent = { id: string; name: string; about: string; picture: string; prompt: string | null; archived: number; made: number; unread: number; claude: string };
+export type Mon = { id: string; name: string; about: string; picture: string; prompt: string | null; archived: number; made: number; unread: number; claude: string };
 
 type Fields = { name: string; about: string; picture: string; prompt: string | null; claude: string };
 
@@ -48,14 +48,14 @@ const OWNERS: Record<string, string> = {
 };
 
 // a prompt replaced, kept as agent's newest version, the oldest past KEPT dropped
-function keep(agent: string, prompt: string | null, who: Version["who"]): void {
+function keep(mon: string, prompt: string | null, who: Version["who"]): void {
   const db = Disk.open();
-  db.query("insert into prompts (agent, at, who, prompt) values (?, ?, ?, ?)").run(agent, Date.now(), who, prompt);
-  db.query("delete from prompts where agent = ? and id not in (select id from prompts where agent = ? order by id desc limit ?)").run(agent, agent, KEPT);
+  db.query("insert into prompts (agent, at, who, prompt) values (?, ?, ?, ?)").run(mon, Date.now(), who, prompt);
+  db.query("delete from prompts where agent = ? and id not in (select id from prompts where agent = ? order by id desc limit ?)").run(mon, mon, KEPT);
 }
 
-function kept(agent: string): Array<Omit<Version, "prompt"> & { prompt: string | null }> {
-  return Disk.open().query("select id, at, who, prompt from prompts where agent = ? order by id desc").all(agent) as Array<Omit<Version, "prompt"> & { prompt: string | null }>;
+function kept(mon: string): Array<Omit<Version, "prompt"> & { prompt: string | null }> {
+  return Disk.open().query("select id, at, who, prompt from prompts where agent = ? order by id desc").all(mon) as Array<Omit<Version, "prompt"> & { prompt: string | null }>;
 }
 
 export namespace Team {
@@ -74,28 +74,28 @@ export namespace Team {
     return id;
   }
 
-  export function all(): Agent[] {
-    return Disk.open().query("select * from agents order by made, id").all() as Agent[];
+  export function all(): Mon[] {
+    return Disk.open().query("select * from agents order by made, id").all() as Mon[];
   }
 
-  export function active(): Agent[] {
+  export function active(): Mon[] {
     return all().filter((a) => a.archived === 0);
   }
 
   // the oldest active agent, whose chat takes what belongs to no agent
-  export function first(): Agent {
+  export function first(): Mon {
     return active()[0] ?? all()[0];
   }
 
-  export function get(id: string): Agent | null {
-    return (Disk.open().query("select * from agents where id = ?").get(id) as Agent | null) ?? null;
+  export function get(id: string): Mon | null {
+    return (Disk.open().query("select * from agents where id = ?").get(id) as Mon | null) ?? null;
   }
 
-  export function by_name(name: string): Agent | null {
+  export function by_name(name: string): Mon | null {
     return all().find((a) => a.name.toLowerCase() === name.trim().toLowerCase()) ?? null;
   }
 
-  export function prompt(a: Agent): string {
+  export function prompt(a: Mon): string {
     return a.prompt ?? default_prompt(a.name);
   }
 
@@ -149,7 +149,7 @@ export namespace Team {
 
   // an edit of a: what x doesn't send stays as it is (a default prompt
   // follows a new name)
-  export function edit(a: Agent, x: unknown): Fields | string {
+  export function edit(a: Mon, x: unknown): Fields | string {
     if (!rec(x)) {
       return "An edit is a JSON object.";
     }
@@ -197,13 +197,13 @@ export namespace Team {
     return id;
   }
 
-  export function add(f: Fields): Agent {
+  export function add(f: Fields): Mon {
     const id = new_id();
     Disk.open().query("insert into agents (id, name, about, picture, prompt, made, claude) values (?, ?, ?, ?, ?, ?, ?)").run(id, f.name, f.about, f.picture, f.prompt, Date.now(), f.claude);
-    return get(id) as Agent;
+    return get(id) as Mon;
   }
 
-  export function set(id: string, f: Fields, who: Version["who"]): Agent | null {
+  export function set(id: string, f: Fields, who: Version["who"]): Mon | null {
     const db = Disk.open();
     const was = get(id);
     db.transaction(() => {
@@ -215,7 +215,7 @@ export namespace Team {
     return get(id);
   }
 
-  export function versions(a: Agent): Version[] {
+  export function versions(a: Mon): Version[] {
     return kept(a.id).map((v) => ({ ...v, prompt: v.prompt ?? default_prompt(a.name) }));
   }
 

@@ -99,12 +99,12 @@ export namespace DeviceTools {
     return path.resolve(cwd, home(p));
   }
 
-  export function agent_dir(agent: string): string {
-    return path.join(home(SCRATCH), path.basename(agent));
+  export function mon_dir(mon: string): string {
+    return path.join(home(SCRATCH), path.basename(mon));
   }
 
   export async function run(request: DeviceRequest, signal: AbortSignal): Promise<Out> {
-    const cwd = agent_dir(request.cwd);
+    const cwd = mon_dir(request.cwd);
     const input = request.input;
     const file = at(cwd, String(input.path));
     try {
@@ -151,13 +151,13 @@ export namespace DeviceTools {
           return skill(os.homedir(), String(input.name));
         }
         case "drop": {
-          const agent = path.basename(String(input.agent));
-          if (agent === "main" || agent === "jobs" || agent === "") {
-            return { text: "Not an agent's folder: " + agent, fail: true };
+          const mon = path.basename(String(input.agent));
+          if (mon === "main" || mon === "jobs" || mon === "") {
+            return { text: "Not an agent's folder: " + mon, fail: true };
           }
-          await halt(agent);
-          fs.rmSync(agent_dir(agent), { recursive: true, force: true });
-          return { text: "Removed " + agent_dir(agent) + ".", fail: false };
+          await halt(mon);
+          fs.rmSync(mon_dir(mon), { recursive: true, force: true });
+          return { text: "Removed " + mon_dir(mon) + ".", fail: false };
         }
         default: {
           return { text: "No tool " + request.name + ".", fail: true };
@@ -173,11 +173,11 @@ export namespace DeviceTools {
   // once, with its own variables), or the subagent that made the call
   async function shell(cwd: string, command: string, ms: number, signal: AbortSignal, its: { env?: Record<string, string>; tag?: string; session?: string; ask?: number } = {}): Promise<Out> {
     SHELLS.forEach((_, p) => group_may_hold_job(p) || SHELLS.delete(p));
-    const agent = path.basename(cwd);
+    const mon = path.basename(cwd);
     const start = performance.now();
-    const proc = spawn_in_group_marked(cwd, command, agent, its.env ?? {});
+    const proc = spawn_in_group_marked(cwd, command, mon, its.env ?? {});
     const out = clip();
-    SHELLS.set(proc, agent);
+    SHELLS.set(proc, mon);
     const readers = decoded_output(proc);
     const end_group = () => {
       if (!WIN || group_may_hold_job(proc)) {
@@ -215,7 +215,7 @@ export namespace DeviceTools {
     };
     const took = () => (performance.now() - start) / 1000;
     if (ended === "late" && !signal.aborted) {
-      const job: Bg = { id: job_id(jobs), agent, command, since: Date.now(), ...(its.tag === undefined ? {} : { tag: its.tag }), ...(its.session === undefined ? {} : { session: its.session, ask: its.ask ?? 0 }) };
+      const job: Bg = { id: job_id(jobs), agent: mon, command, since: Date.now(), ...(its.tag === undefined ? {} : { tag: its.tag }), ...(its.session === undefined ? {} : { session: its.session, ask: its.ask ?? 0 }) };
       const spool = log.file;
       log.file = path.join(jobs, job.id + ".log");
       try {
@@ -263,11 +263,11 @@ export namespace DeviceTools {
     return proc.signalCode ? "killed by " + proc.signalCode : "exit " + String(proc.exitCode);
   }
 
-  function spawn_in_group_marked(cwd: string, command: string, agent: string, env: Record<string, string>): Bun.Subprocess<"ignore", "pipe", "pipe" | "ignore"> {
+  function spawn_in_group_marked(cwd: string, command: string, mon: string, env: Record<string, string>): Bun.Subprocess<"ignore", "pipe", "pipe" | "ignore"> {
     const argv = WIN ? [SHELL, "-NoProfile", "-NonInteractive", "-Command", PWSH + command] : [SHELL, "-c", "exec 2>&1\n" + command];
     return Bun.spawn(argv, {
-      cwd         : cwd,
-      env         : { ...process.env, ...env, TROOP_RUN: MARK, TROOP_AGENT: agent },
+      cwd,
+      env         : { ...process.env, ...env, TROOP_RUN: MARK, TROOP_AGENT: mon },
       stdin       : "ignore",
       stdout      : "pipe",
       stderr      : WIN ? "pipe" : "ignore",
@@ -331,28 +331,28 @@ export namespace DeviceTools {
   }
 
   // its background jobs too, which then report nothing
-  async function halt(agent: string): Promise<void> {
+  async function halt(mon: string): Promise<void> {
     const until = Date.now() + GONE;
-    let left = sweep(agent);
+    let left = sweep(mon);
     while (left !== null && left > 0 && Date.now() < until) {
       await Bun.sleep(100);
-      left = sweep(agent);
+      left = sweep(mon);
     }
   }
 
-  function sweep(agent: string | null): number | null {
-    if (agent !== null) {
-      JOBS.running.forEach((job, proc) => job.agent === agent && KILLED.add(proc));
+  function sweep(mon: string | null): number | null {
+    if (mon !== null) {
+      JOBS.running.forEach((job, proc) => job.agent === mon && KILLED.add(proc));
     }
     for (const [proc, who] of SHELLS) {
-      if ((agent === null || who === agent) && group_may_hold_job(proc)) {
+      if ((mon === null || who === mon) && group_may_hold_job(proc)) {
         kill(-proc.pid);
       }
     }
     if (WIN) {
       return null; // no ps: a process that left its shell's tree lives on
     }
-    const marks = ["TROOP_RUN=" + MARK, ...(agent === null ? [] : ["TROOP_AGENT=" + agent])];
+    const marks = ["TROOP_RUN=" + MARK, ...(mon === null ? [] : ["TROOP_AGENT=" + mon])];
     const found = ps_lines().filter((words) => marks.every((m) => words.includes(m)));
     found.forEach((words) => kill(Number(words[0])));
     return found.length;

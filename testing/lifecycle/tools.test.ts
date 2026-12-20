@@ -17,7 +17,7 @@ for (const via of VIAS) {
     const k = await Troop.on(via);
     const t = tag();
     const box = await k.device("box");
-    const mine = path.join(box.scratch, k.agent);
+    const mine = path.join(box.scratch, k.mon);
     await fake.next(t + ": work", { what: "tool", calls: [["shell", { device: "box", command: "pwd && echo " + t + "-ran" }]] });
     await fake.next(t + "-ran", { what: "reply", text: t + " done" });
     const s = await k.work(via, "sh", t + ": work", repo());
@@ -78,8 +78,8 @@ test.concurrent("a chain of messages between two mons goes on as long as they se
   }
   await k.tell(t + ": start the chain");
 
-  const landed = async (agent: string) => (await chat(k, agent)).filter((m) => m.kind === "work" && m.text.includes(t + "-m")).map((m) => m.text.match(/-m(\d)/)?.[1]);
+  const landed = async (mon: string) => (await chat(k, mon)).filter((m) => m.kind === "work" && m.text.includes(t + "-m")).map((m) => m.text.match(/-m(\d)/)?.[1]);
   await until("the 7th message", async () => (await landed(other)).includes("7"));
   expect(await landed(other)).toEqual(["1", "3", "5", "7"]);
-  expect(await landed(k.agent)).toEqual(["2", "4", "6"]);
+  expect(await landed(k.mon)).toEqual(["2", "4", "6"]);
 });

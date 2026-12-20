@@ -13,7 +13,7 @@ const deals = Team.add({ name: "Deals", ...fields }).id;
 const mail = Team.add({ name: "Mail", ...fields }).id;
 const inbox = Team.add({ name: "Inbox", ...fields }).id;
 
-const texts = (mon: string, boss: boolean) => Pins.block(mon, boss).text;
+const texts = (mon: string, for_mon: boolean) => Pins.block(mon, for_mon).text;
 
 beforeEach(() => {
   fs.rmSync(DIR + "/pins.json", { force: true });

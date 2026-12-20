@@ -61,8 +61,8 @@ const OWN_TOOLS: Vendor[] = ["claude-sub", "openai-sub"];
 // pick, null for no such agent
 const HOOKS = {
   tools : null as Tools | null,
-  view  : (_agent: string) => Promise.resolve<Block[] | string>([]),
-  pick  : (_agent: string): Pick | null => null,
+  view  : (_mon: string) => Promise.resolve<Block[] | string>([]),
+  pick  : (_mon: string): Pick | null => null,
 };
 
 export namespace Subagents {
@@ -83,25 +83,25 @@ export namespace Subagents {
 
   // the subagent tool, for its agent, a script whose token calls it as
   // that agent's, or a lead of that agent's
-  export async function tool(agent: string, args: Record<string, unknown>, by: By): Promise<Out> {
+  export async function tool(mon: string, args: Record<string, unknown>, by: By): Promise<Out> {
     if (text_of(args.action, "") !== "start") {
-      return Sessions.act(agent, args, by);
+      return Sessions.act(mon, args, by);
     }
     const script = by.as === "script" ? by.token : "";
     const lead = by.as === "subagent" ? by.id : null;
-    const tasks = checked(agent, args.tasks, script, lead);
+    const tasks = checked(mon, args.tasks, script, lead);
     if (typeof tasks === "string") {
       return { text: tasks, fail: true };
     }
-    const view = tasks.some((t) => t.parts.has("view")) ? await HOOKS.view(agent) : [];
+    const view = tasks.some((t) => t.parts.has("view")) ? await HOOKS.view(mon) : [];
     if (typeof view === "string") {
       return { text: view + " Nothing started.", fail: true };
     }
-    const no = Capacity.refused(Capacity.now(agent, lead));
+    const no = Capacity.refused(Capacity.now(mon, lead));
     if (no !== null) {
       return { text: no, fail: true };
     }
-    const made = tasks.map((t) => start(agent, t, t.parts.has("view") ? view : [], script, lead));
+    const made = tasks.map((t) => start(mon, t, t.parts.has("view") ? view : [], script, lead));
     const ids = made.flatMap((m) => (typeof m === "string" ? [] : [m.id]));
     Sessions.begin(ids);
     const said = made.map((m, k) => {
@@ -116,9 +116,9 @@ export namespace Subagents {
     const any = live.length > 0;
     const repos = [...new Set(live.flatMap((m) => (m.repo === "" ? [] : [m.repo])))];
     // a lead asks no one: setups are its agent's to agree with the user
-    const asks = lead !== null ? [] : repos.filter((r) => Setup.mark_asked(agent, r)).map((repo) => "\n\n" + Prompts.prompt("subagents-setup", { repo }));
+    const asks = lead !== null ? [] : repos.filter((r) => Setup.mark_asked(mon, r)).map((repo) => "\n\n" + Prompts.prompt("subagents-setup", { repo }));
     const started = live.map((m) => ({ id: m.id, name: m.name }));
-    return { text: (any ? "Started " : "") + said.join("; ") + "." + (any ? " This computer now: " + Capacity.said(Capacity.now(agent, lead)) + "." : "") + asks.join(""), fail: !any, data: { started } };
+    return { text: (any ? "Started " : "") + said.join("; ") + "." + (any ? " This computer now: " + Capacity.said(Capacity.now(mon, lead)) + "." : "") + asks.join(""), fail: !any, data: { started } };
   }
 
   // the parts of its context a task starts with: those context names ([]:
@@ -144,11 +144,11 @@ export namespace Subagents {
 
   // the tasks given, each checked, or why one can't start (then none does);
   // lead: the lead giving them, null for its agent
-  function checked(agent: string, given: unknown, script: string, lead: string | null): Task[] | string {
-    const a = Team.get(agent);
-    const base = HOOKS.pick(agent);
+  function checked(mon: string, given: unknown, script: string, lead: string | null): Task[] | string {
+    const a = Team.get(mon);
+    const base = HOOKS.pick(mon);
     if (a === null || base === null) {
-      return "No agent " + agent + ".";
+      return "No agent " + mon + ".";
     }
     const all = list(given);
     if (all.length === 0) {
@@ -157,7 +157,7 @@ export namespace Subagents {
     if (!transients()) {
       return "Subagents run as systemd user units, and systemd-run isn't here. Nothing started.";
     }
-    const taken = new Set(Session.list(agent).map((s) => s.name));
+    const taken = new Set(Session.list(mon).map((s) => s.name));
     // each task's branch and its repo's git folder, so no two clash
     const branches: Array<{ git: string; branch: string }> = [];
     const offered = new Set(Pick.models(config.OFFER.vendors, config.OFFER.models).map(([, m]) => m.label));
@@ -269,12 +269,12 @@ export namespace Subagents {
 
   // a task's record and launch, its folder or worktree made; its holder not
   // launched yet. A string: why it can't be
-  function start(agent: string, t: Task, view: Block[], script: string, lead: string | null): Session | string {
-    const a = Team.get(agent);
+  function start(mon: string, t: Task, view: Block[], script: string, lead: string | null): Session | string {
+    const a = Team.get(mon);
     if (a === null) {
-      return "No agent " + agent + ".";
+      return "No agent " + mon + ".";
     }
-    const folder = path.join(DeviceTools.agent_dir(agent), "sessions", t.name);
+    const folder = path.join(DeviceTools.mon_dir(mon), "sessions", t.name);
     fs.mkdirSync(path.dirname(folder), { recursive: true });
     const why = t.repo === "" ? (fs.existsSync(folder) ? folder + " exists already" : null) : t.branch === "" ? Worktree.detach(t.repo, t.base, folder) : Worktree.make(t.repo, t.base, t.branch, folder);
     if (why !== null) {
@@ -285,7 +285,7 @@ export namespace Subagents {
     const dir = path.join(DIR, id);
     fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
     if (t.repo !== "") {
-      Setup.arm(agent, t.repo, folder, dir);
+      Setup.arm(mon, t.repo, folder, dir);
     }
     const media = t.parts.has("browser") && Browser.make(dir, id) ? Prompts.prompt("subagent-browser", { media: path.join(dir, MEDIA) }) : "";
     const own = "Your folder on this server's computer, where your own tools work: " + folder + (t.repo === "" ? "" : ", a worktree of " + t.repo + (t.branch === "" ? " at " + t.base + " on no branch; your edit tools are denied" : " on your branch " + t.branch + " from " + t.base)) + "." + instructions(t, folder) + (media === "" ? "" : "\n" + media);
@@ -293,7 +293,7 @@ export namespace Subagents {
     const model = Pick.model(t.pick.vendor, t.pick.model)?.id ?? t.pick.model;
     const launch: Omit<Launch, "dir" | "tools"> = { account: t.account, model, effort: t.pick.effort, speed: t.pick.speed, system, own: "", context: { resume: "", first, run: [], brief: t.task }, cwd: folder, write: t.write, web: SEARCHES };
     const kit = { mcp: t.parts.has("mcp"), devices: t.parts.has("devices"), skills: t.parts.has("skills"), lead: t.lead };
-    return Sessions.subagent({ id, name: t.name, agent, repo: t.repo, base: t.base, branch: t.branch, worktree: folder, provider: t.account.provider, account: t.account.id, model, effort: t.pick.effort, memory: t.parts.has("view") ? 1 : 0, write: t.write ? 1 : 0, dir, script, parent: lead ?? "", report: t.report, ephemeral: t.ephemeral ? 1 : 0 }, { job: launch, ...kit }, t.task);
+    return Sessions.subagent({ id, name: t.name, agent: mon, repo: t.repo, base: t.base, branch: t.branch, worktree: folder, provider: t.account.provider, account: t.account.id, model, effort: t.pick.effort, memory: t.parts.has("view") ? 1 : 0, write: t.write ? 1 : 0, dir, script, parent: lead ?? "", report: t.report, ephemeral: t.ephemeral ? 1 : 0 }, { job: launch, ...kit }, t.task);
   }
 
 }

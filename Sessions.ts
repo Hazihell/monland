@@ -61,7 +61,7 @@ type Sub = { job: Omit<Launch, "dir" | "tools">; mcp: boolean; devices: boolean;
 // (done) or why it ended so (failed, stopped)
 type Waited = { id: string; name: string; status: string; waits: Limited; result: string; why: string };
 
-type Refused = { agent: string; session: string; name: string; why: string };
+type Refused = { mon: string; session: string; name: string; why: string };
 
 export const DIR = path.join(config.DIR, "sessions");
 
@@ -782,7 +782,7 @@ export namespace Sessions {
       }
       const folder = all.find((x) => place(x) === "folder");
       const why = folder === undefined ? archive(s.id, false) : (folder === s ? "its" : "its worker " + folder.name + "'s") + " folder isn't a git worktree, so archiving would delete it";
-      return why === null ? [] : [{ agent: s.agent, session: s.id, name: s.name, why }];
+      return why === null ? [] : [{ mon: s.agent, session: s.id, name: s.name, why }];
     });
   }
 
@@ -880,11 +880,11 @@ export namespace Sessions {
 
   // a subagent of agent's once its run is over, or ms on, or the waiter
   // gone (as it is then); null: agent has no such subagent, archived or not
-  export async function waited(agent: string, id: string, ms: number, signal: AbortSignal): Promise<Waited | null> {
+  export async function waited(mon: string, id: string, ms: number, signal: AbortSignal): Promise<Waited | null> {
     const end = Date.now() + ms;
     for (;;) {
       const s = Session.get(id);
-      if (s === null || s.agent !== agent) {
+      if (s === null || s.agent !== mon) {
         return null;
       }
       const run = Session.run(id);
@@ -897,12 +897,12 @@ export namespace Sessions {
 
   // what the subagent tool does but start, by name: on all the agent's
   // subagents, its leads' workers too, or on a lead's own workers
-  export function act(agent: string, args: Record<string, unknown>, by: By): Out {
+  export function act(mon: string, args: Record<string, unknown>, by: By): Out {
     const arg = (k: string) => (args[k] === undefined || args[k] === null ? "" : text_of(args[k]).trim());
     const ok = (text: string): Out => ({ text, fail: false });
     const no = (text: string): Out => ({ text, fail: true });
     const lead = by.as === "subagent" ? by.id : null;
-    const all = Session.list(agent);
+    const all = Session.list(mon);
     const mine = (lead === null ? all : all.filter((x) => x.parent === lead)).map(row);
     const action = arg("action");
     const actions = ["start", "send", "read", "stop", "list", "archive", ...(lead === null ? ["setup"] : [])];
@@ -910,7 +910,7 @@ export namespace Sessions {
       return no("action is " + actions.slice(0, -1).join(", ") + " or " + actions.at(-1) + ".");
     }
     if (action === "setup") {
-      return Setup.tool(agent, args);
+      return Setup.tool(mon, args);
     }
     if (action === "list") {
       const tops = mine.filter((x) => !mine.some((y) => y.id === x.parent));
@@ -919,7 +919,7 @@ export namespace Sessions {
         ...mine.filter((y) => y.parent === x.id).flatMap((y) => lines(y, depth + 1)),
       ];
       const rows = mine.length === 0 ? ["You have no subagents."] : tops.flatMap((x) => lines(x, 0));
-      return ok([...rows, ...(lead === null ? Setup.listed(agent) : []), "This computer: " + Capacity.said(Capacity.now(agent, lead)) + "."].join("\n"));
+      return ok([...rows, ...(lead === null ? Setup.listed(mon) : []), "This computer: " + Capacity.said(Capacity.now(mon, lead)) + "."].join("\n"));
     }
     const s = mine.find((x) => x.name === arg("name"));
     if (s === undefined) {
@@ -935,7 +935,7 @@ export namespace Sessions {
           return no("mode is steer or queue.");
         }
         // one done or stopped starts a new run
-        const floor = s.status === "running" ? null : Capacity.refused(Capacity.now(agent, lead));
+        const floor = s.status === "running" ? null : Capacity.refused(Capacity.now(mon, lead));
         const sent = say(s.id, arg("text"), arg("request"), mode, floor);
         return typeof sent !== "string" ? no(sent.why) : ok(SENT[sent] + " You get a message when it's done or needs you: don't wait for it.");
       }

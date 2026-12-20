@@ -66,26 +66,26 @@ export namespace Setup {
   }
 
   // the agent's command for the repo's new worktrees; "": none
-  function command(agent: string, repo: string): string {
-    const row = opened().query("select command from setups where agent = ? and repo = ?").get(agent, repo) as { command: string } | null;
+  function command(mon: string, repo: string): string {
+    const row = opened().query("select command from setups where agent = ? and repo = ?").get(mon, repo) as { command: string } | null;
     return row?.command ?? "";
   }
 
   // each of the agent's setups, as list shows them
-  export function listed(agent: string): string[] {
-    const rows = opened().query("select repo, command from setups where agent = ? order by repo").all(agent) as Array<{ repo: string; command: string }>;
+  export function listed(mon: string): string[] {
+    const rows = opened().query("select repo, command from setups where agent = ? order by repo").all(mon) as Array<{ repo: string; command: string }>;
     return rows.map((r) => "Worktree setup for " + r.repo + ": " + r.command);
   }
 
   // the subagent tool's setup action: repo's command
   // shown (no command given), set, or cleared (an empty one)
-  export function tool(agent: string, args: Record<string, unknown>): Out {
+  export function tool(mon: string, args: Record<string, unknown>): Out {
     const given = text_of(args.repo, "").trim();
     if (given === "" && args.command !== undefined && args.command !== null) {
       return { text: "A setup is for a repo: give repo with command.", fail: true };
     }
     if (given === "") {
-      const all = listed(agent);
+      const all = listed(mon);
       return { text: all.length === 0 ? "You have no worktree setups. Set one with repo and command." : all.join("\n"), fail: false };
     }
     const top = Worktree.top(DeviceTools.home(given));
@@ -95,34 +95,34 @@ export namespace Setup {
     const repo = top.dir;
     const include = fs.existsSync(path.join(repo, INCLUDE)) ? " Its " + INCLUDE + "'s gitignored files are copied in first." : "";
     if (args.command === undefined || args.command === null) {
-      const now = command(agent, repo);
+      const now = command(mon, repo);
       return { text: (now === "" ? "No worktree setup for " + repo + "." : "Worktree setup for " + repo + ": " + now) + include, fail: false };
     }
     const next = text_of(args.command).trim();
     if (next === "") {
-      opened().query("delete from setups where agent = ? and repo = ?").run(agent, repo);
+      opened().query("delete from setups where agent = ? and repo = ?").run(mon, repo);
       return { text: "Cleared the worktree setup for " + repo + "." + include, fail: false };
     }
-    opened().query("insert into setups (agent, repo, command) values (?, ?, ?) on conflict (agent, repo) do update set command = excluded.command").run(agent, repo, next);
+    opened().query("insert into setups (agent, repo, command) values (?, ?, ?) on conflict (agent, repo) do update set command = excluded.command").run(mon, repo, next);
     return { text: "Set: each new worktree of " + repo + " that a subagent of yours gets runs this in it before its first turn, with TROOP_REPO=" + repo + " and TROOP_WORKTREE its path, for at most " + MINUTES + " minutes: " + next + include, fail: false };
   }
 
   // the agent, starting a worker on repo, marked as told to agree a setup
   // for it with the user: true the first time, unless it has one
-  export function mark_asked(agent: string, repo: string): boolean {
-    return command(agent, repo) === "" && opened().query("insert into setup_asks (agent, repo) values (?, ?) on conflict do nothing").run(agent, repo).changes > 0;
+  export function mark_asked(mon: string, repo: string): boolean {
+    return command(mon, repo) === "" && opened().query("insert into setup_asks (agent, repo) values (?, ?) on conflict do nothing").run(mon, repo).changes > 0;
   }
 
   // an agent gone: its setups with it
-  export function drop(agent: string): void {
-    opened().query("delete from setups where agent = ?").run(agent);
-    opened().query("delete from setup_asks where agent = ?").run(agent);
+  export function drop(mon: string): void {
+    opened().query("delete from setups where agent = ?").run(mon);
+    opened().query("delete from setup_asks where agent = ?").run(mon);
   }
 
   // a new worktree of repo, made for a subagent of agent's
   // whose folder is dir: its setup armed for its holder, if it has any
-  export function arm(agent: string, repo: string, worktree: string, dir: string): void {
-    const armed: Armed = { repo, worktree, command: command(agent, repo) };
+  export function arm(mon: string, repo: string, worktree: string, dir: string): void {
+    const armed: Armed = { repo, worktree, command: command(mon, repo) };
     if (armed.command !== "" || fs.existsSync(path.join(repo, INCLUDE))) {
       fs.writeFileSync(path.join(dir, FILE), JSON.stringify(armed) + "\n", { mode: 0o600 });
     }

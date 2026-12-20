@@ -28,7 +28,7 @@ for (const place of ["/settings", "/new", "/waiting"]) {
 
 // an agent's pages: /a/<id>, its /edit, /look, /running, /todo, /memory, /tree
 // and /w/<session id>
-const AGENT_PAGE = /^\/a\/[a-z0-9]{1,16}(\/edit|\/look|\/running|\/todo|\/memory|\/tree|\/w\/[0-9a-f]{8})?$/;
+const MON_PAGE = /^\/a\/[a-z0-9]{1,16}(\/edit|\/look|\/running|\/todo|\/memory|\/tree|\/w\/[0-9a-f]{8})?$/;
 
 // vite names these by what is in them, so one never changes
 const NAMED_BY_HASH = "/assets/";
@@ -82,8 +82,8 @@ function file_path(x: unknown): string {
   return x;
 }
 
-export function file(pathname: string, req: Request, opening: (agent: string | null) => string): Response {
-  const file = WEB[AGENT_PAGE.test(pathname) ? "/" : pathname];
+export function file(pathname: string, req: Request, opening: (mon: string | null) => string): Response {
+  const file = WEB[MON_PAGE.test(pathname) ? "/" : pathname];
   if (file === undefined) {
     return new Response("not found", { status: 404 });
   }
@@ -121,7 +121,7 @@ export function file(pathname: string, req: Request, opening: (agent: string | n
 
 // a page the browser opens itself, not one the service worker keeps,
 // says whether it is signed in, and brings its chat's first messages
-function navigated(req: Request, first: string, opening: (agent: string | null) => string): Response {
+function navigated(req: Request, first: string, opening: (mon: string | null) => string): Response {
   const url = new URL(req.url);
   const signed = Owner.is(req);
   const id = /^\/a\/([a-z0-9]{1,16})/.exec(url.pathname)?.[1] ?? null;

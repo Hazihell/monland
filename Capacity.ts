@@ -66,11 +66,11 @@ let MEASURED = -Infinity;
 export namespace Capacity {
 
   // the agent's own: its subagents, or with lead, that lead's own workers
-  export function now(agent: string, lead: string | null = null): State {
+  export function now(mon: string, lead: string | null = null): State {
     sample();
     fresh();
     const live = Session.list(null).filter((s) => s.status === "running");
-    const mine = live.filter((s) => s.agent === agent && (lead === null || s.parent === lead));
+    const mine = live.filter((s) => s.agent === mon && (lead === null || s.parent === lead));
     const cores = os.availableParallelism();
     const share = busy(TICKS.length > 1 ? TICKS[0].line : null, TICKS.at(-1)?.line ?? null, os.loadavg()[0], cores);
     return { cores, busy: share, available: available(), total: os.totalmem(), running: live.length, mine: mine.length, used: summed(live), own: summed(mine) };

@@ -43,7 +43,7 @@ export function Timeline({ head }: { head: HTMLElement | null }): ReactNode {
   const rows = useMontroop((s) => s.rows);
   const tail = useMontroop((s) => s.tail);
   const greeted = useMontroop((s) => s.greeted);
-  const about = useMontroop((s) => s.team.find((m) => m.id === s.agent)?.about ?? "");
+  const about = useMontroop((s) => s.team.find((m) => m.id === s.mon)?.about ?? "");
   const open = useWork((s) => s.open);
   const list = useRef<LegendListRef>(null);
   const [away, setAway] = useState(false);

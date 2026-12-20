@@ -36,11 +36,11 @@ const S = {
   run   : null as { show: (which: Which) => void; stop: () => void } | null,
 };
 
-export function tree_show(which: Which, agent: string): void {
-  if (agent !== S.agent) {
+export function tree_show(which: Which, mon: string): void {
+  if (mon !== S.agent) {
     tree_hide();
   }
-  S.agent = agent;
+  S.agent = mon;
   const was = S.want;
   S.want = which;
   levels(which);

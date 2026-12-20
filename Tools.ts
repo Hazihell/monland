@@ -51,7 +51,7 @@ type Link = { send: (msg: object) => void; live: () => boolean; work: string; sc
 // as the agent with its token (Script), or one of its subagents (Sessions)
 export type By = { as: "agent" } | { as: "script"; token: string } | { as: "subagent"; id: string };
 
-const AGENT: By = { as: "agent" };
+const MON: By = { as: "agent" };
 
 // what became of a run timer's run: its command ended, exit 0 or not, or
 // it was killed with its device
@@ -59,7 +59,7 @@ export type Ran = "ok" | "failed" | "gone";
 
 // an agent's place at the tools: its memory, and its chat's hooks; ran: a
 // job a run timer started (tag: what it started it with) ended
-export type Seat = {
+export type MonTools = {
   mem    : Memory;
   note   : (text: string) => void;
   report : (text: string) => void;
@@ -67,7 +67,7 @@ export type Seat = {
   ran    : (tag: string, ran: Ran, text: string) => void;
   message: (to: string, text: string, script: string) => Promise<Out>;
   // the agents tool, for an agent whose Manage agents setting is on
-  agents : { on: () => boolean; run: (args: Record<string, unknown>) => Out };
+  mons : { on: () => boolean; run: (args: Record<string, unknown>) => Out };
   // the settings tool, an agent's own
   settings: (args: Record<string, unknown>) => Out;
 };
@@ -82,7 +82,7 @@ type Hub = {
 
 export type Tools = {
   devices : Map<string, Device>;
-  seats   : Map<string, Seat>;
+  mons   : Map<string, MonTools>;
   mcp     : Servers;
   leases    : Map<string, Lease>;
   left    : boolean;
@@ -125,7 +125,7 @@ const UNSCHEDULE = spec("unschedule", "Cancel a schedule, by its id.", { id: STR
 const ZONE = { type: "string", description: "An IANA time zone, such as Europe/Amsterdam or UTC." };
 // built at each listing: the subagent tool names the models offered now,
 // which Settings change while Montroop runs
-const boss = (): Spec[] => [
+const mon_tools = (): Spec[] => [
   spec("schedule", "Schedule a message to yourself (action wake, the default): at its time it reaches you as a new message from the timer, starting \"[Timer id]\", and starts a turn as a report does, whether or not the user is online. Write the message as the task to do then, whole: by then this turn is far back in the view. Or a command (action run): at its time it runs on device as a background job of yours, with TROOP_TOKEN and TROOP_URL set so it can call `troop message`, `troop notify` and `troop subagent` as you, and wakes no one: the script decides whether to (its message is only a label). A run its device is offline for runs once the device is back; one still running when the next comes skips that one; you get one message when failures runs in a row failed, and another only after a run succeeds. Give `at` for once, or `cron` for again and again, and the time zone both are read in (the user's).", {
     action  : { type: "string", enum: ["wake", "run"] },
     message : STR,
@@ -197,7 +197,7 @@ const LEAD = (): Spec[] => [
   spec("schedules", "List your schedules: id, when each comes next, its message.", {}, []),
   UNSCHEDULE,
 ];
-const AGENTS = spec("agents", "Manage the team's agents: list them (archived ones too), show one's settings by name, its system prompt included, create one (name, about: one line for the chat list and the other agents, prompt: its system prompt, by default the standard one), edit one by name, yourself too (only the fields given change; the answer says what changed), archive one by name (its chat and memory stay, and Settings or restore brings it back) or restore an archived one. No agent is ever deleted here. Create, edit, archive or restore only when the user asked for that change, or agreed to what you proposed; to brief a new agent, message it after creating it.", {
+const MONS = spec("agents", "Manage the team's agents: list them (archived ones too), show one's settings by name, its system prompt included, create one (name, about: one line for the chat list and the other agents, prompt: its system prompt, by default the standard one), edit one by name, yourself too (only the fields given change; the answer says what changed), archive one by name (its chat and memory stay, and Settings or restore brings it back) or restore an archived one. No agent is ever deleted here. Create, edit, archive or restore only when the user asked for that change, or agreed to what you proposed; to brief a new agent, message it after creating it.", {
   action : { type: "string", enum: ["list", "show", "create", "edit", "archive", "restore"] },
   name   : STR,
   rename : { type: "string", description: "Edit: its new name." },
@@ -250,7 +250,7 @@ export namespace Tools {
   export function serve(hub: Hub): Tools {
     const run = (device: string, request: DeviceRequest, signal: AbortSignal) => on_device(tools, device, request, signal, crypto.randomUUID());
     const mcp = Mcp.servers((text) => hub.note(text), run, (device) => live(tools.devices.get(device)), () => hub.off());
-    const tools: Tools = { devices: new Map(), seats: new Map(), mcp, leases: new Map(), left: false, hub, short: new Map(), kept: new Map(), since: Date.now() };
+    const tools: Tools = { devices: new Map(), mons: new Map(), mcp, leases: new Map(), left: false, hub, short: new Map(), kept: new Map(), since: Date.now() };
     return tools;
   }
 
@@ -334,15 +334,15 @@ export namespace Tools {
     const count = () => {
       tools.short.set(who, now);
       if (now !== "") {
-        tools.seats.get(who)?.note(note);
+        tools.mons.get(who)?.note(note);
       }
     };
     return { notes: now === "" ? [] : [note], count };
   }
 
   // an agent gone: its seat, and what it was told
-  export function unseat(tools: Tools, who: string): void {
-    tools.seats.delete(who);
+  export function mon_drop(tools: Tools, who: string): void {
+    tools.mons.delete(who);
     tools.short.delete(who);
     Mcp.forget(tools.mcp, who);
   }
@@ -350,11 +350,11 @@ export namespace Tools {
   // the same for every agent of the same settings, so one cached copy
   // serves them all; sub: the ones a subagent may be offered
   export function list(sub = false, manage = false): Spec[] {
-    return sub ? [...OWN, todo(true), ...KIT, SKILL] : [...OWN, todo(false), ...boss(), SETTINGS, ...(manage ? [AGENTS] : []), ...KIT, SKILL];
+    return sub ? [...OWN, todo(true), ...KIT, SKILL] : [...OWN, todo(false), ...mon_tools(), SETTINGS, ...(manage ? [MONS] : []), ...KIT, SKILL];
   }
 
   function listed(tools: Tools, who: string): Spec[] {
-    return list(false, tools.seats.get(who)?.agents.on() === true);
+    return list(false, tools.mons.get(who)?.mons.on() === true);
   }
 
   export function off(tools: Tools): string[] {
@@ -378,8 +378,8 @@ export namespace Tools {
     return await call(tools, who, name, args, signal, id, { as: "script", token: by });
   }
 
-  export async function call(tools: Tools, who: string, name: string, args: Record<string, unknown>, signal: AbortSignal, id: string, by: By = AGENT): Promise<Out> {
-    const mine = tools.seats.get(who);
+  export async function call(tools: Tools, who: string, name: string, args: Record<string, unknown>, signal: AbortSignal, id: string, by: By = MON): Promise<Out> {
+    const mine = tools.mons.get(who);
     if (mine === undefined) {
       return { text: "No agent " + who + ".", fail: true };
     }
@@ -388,7 +388,7 @@ export namespace Tools {
       case "zoom": {
         const other = args.agent !== undefined;
         const them = other ? Team.by_name(text_of(args.agent)) : null;
-        const there = !other ? mine : them === null || them.archived !== 0 ? undefined : seat(tools, them.id);
+        const there = !other ? mine : them === null || them.archived !== 0 ? undefined : mon_of(tools, them.id);
         if (there === undefined) {
           return { text: "No agent " + text_of(args.agent) + " in the team.", fail: true };
         }
@@ -433,7 +433,7 @@ export namespace Tools {
         return by.as === "subagent" ? Todo.tool(by.id, args, true) : Todo.tool(who, args);
       }
       case "agents": {
-        return mine.agents.on() ? mine.agents.run(args) : { text: "Your Manage agents setting is off.", fail: true };
+        return mine.mons.on() ? mine.mons.run(args) : { text: "Your Manage agents setting is off.", fail: true };
       }
       case "settings": {
         return mine.settings(args);
@@ -552,8 +552,8 @@ export namespace Tools {
     }, GRACE).unref();
   }
 
-  export function seat(tools: Tools, id: string): Seat | undefined {
-    return tools.seats.get(id);
+  export function mon_of(tools: Tools, id: string): MonTools | undefined {
+    return tools.mons.get(id);
   }
 
   // a notification to every browser of the owner's with them on, as
@@ -571,8 +571,8 @@ export namespace Tools {
     return { text: "Sent to the user's notifications.", fail: false };
   }
 
-  function schedule(seat: Seat, timer: Timer.Timer | string): Out {
-    const mem = seat.mem;
+  function schedule(mon: MonTools, timer: Timer.Timer | string): Out {
+    const mem = mon.mem;
     if (typeof timer !== "string" && mem.timers.length >= Timer.TIMERS) {
       timer = "The chat has " + Timer.TIMERS + " schedules, the most it keeps: cancel one first.";
     }
@@ -581,19 +581,19 @@ export namespace Tools {
     }
     mem.timers = [...mem.timers, timer];
     Memory.save(mem);
-    seat.timed();
+    mon.timed();
     return { text: "Scheduled " + timer.id + ": " + Timer.timer_when(timer) + ".", fail: false };
   }
 
-  export function unschedule(seat: Pick<Seat, "mem" | "timed">, id: string): boolean {
-    const mem = seat.mem;
+  export function unschedule(mon: Pick<MonTools, "mem" | "timed">, id: string): boolean {
+    const mem = mon.mem;
     const left = mem.timers.filter((t) => t.id !== id);
     if (left.length === mem.timers.length) {
       return false;
     }
     mem.timers = left;
     Memory.save(mem);
-    seat.timed();
+    mon.timed();
     return true;
   }
 
@@ -666,7 +666,7 @@ export namespace Tools {
       if (job.tag === undefined) {
         report(tools, job, ["job", device, job.id, job.since, how].join(" "), wake_text("job", job.id, device + ": " + said));
       } else if (how !== "went away") {
-        tools.seats.get(job.agent)?.ran(job.tag, "gone", said);
+        tools.mons.get(job.agent)?.ran(job.tag, "gone", said);
       }
     }
     d.bg = { link_id: "", jobs: [] };
@@ -682,10 +682,10 @@ export namespace Tools {
 
   // the run timers' jobs on the devices now, running or sent and not yet
   // told back: each one's device, agent and what it was started with
-  export function tags(tools: Tools): Array<{ device: string; agent: string; tag: string }> {
+  export function tags(tools: Tools): Array<{ device: string; mon: string; tag: string }> {
     return [...tools.devices].flatMap(([device, d]) => {
-      const sent = [...d.requests.values()].flatMap((r) => (r.request.name === "run" ? [{ device, agent: r.request.cwd, tag: text_of(r.request.input.tag) }] : []));
-      return [...sent, ...d.bg.jobs.flatMap((j) => (j.tag === undefined ? [] : [{ device, agent: j.agent, tag: j.tag }]))];
+      const sent = [...d.requests.values()].flatMap((r) => (r.request.name === "run" ? [{ device, mon: r.request.cwd, tag: text_of(r.request.input.tag) }] : []));
+      return [...sent, ...d.bg.jobs.flatMap((j) => (j.tag === undefined ? [] : [{ device, mon: j.agent, tag: j.tag }]))];
     });
   }
 
@@ -873,7 +873,7 @@ export namespace Tools {
   export function done(tools: Tools, device: string, id: string, out: Out): void {
     const run = tools.devices.get(device)?.requests.get(id);
     if (run?.request.name === "run" && out.fail) {
-      tools.seats.get(run.request.cwd)?.ran(text_of(run.request.input.tag), "gone", out.text);
+      tools.mons.get(run.request.cwd)?.ran(text_of(run.request.input.tag), "gone", out.text);
     }
     run?.end(out);
   }
@@ -885,8 +885,8 @@ export namespace Tools {
     if (job.session !== undefined && Sessions.report(job.session, id, text)) {
       return;
     }
-    const seat = tools.seats.get(job.agent);
-    (seat ?? tools.seats.get(Team.first().id))?.report(seat === undefined ? wake_relayed(text, job.agent) : text);
+    const mine = tools.mons.get(job.agent);
+    (mine ?? tools.mons.get(Team.first().id))?.report(mine === undefined ? wake_relayed(text, job.agent) : text);
   }
 
 }

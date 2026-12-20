@@ -115,14 +115,14 @@ function BoxHead({ row }: { row: Of<"Box"> }): ReactNode {
 }
 
 function Pics({ names }: { names: string[] }): ReactNode {
-  const agent = useMontroop((s) => s.agent);
+  const mon = useMontroop((s) => s.mon);
   if (names.length === 0) {
     return null;
   }
   return (
     <div className="mt-2 flex flex-wrap gap-2">
       {names.map((name) => {
-        const url = "/image/" + agent + "/" + name;
+        const url = "/image/" + mon + "/" + name;
         return <img key={name} className="media" src={url} alt={name} loading="lazy" role="button" tabIndex={0} onClick={(ev) => viewer_open(ev.currentTarget)} onKeyDown={(ev) => ev.key === "Enter" && viewer_open(ev.currentTarget)} />;
       })}
     </div>
@@ -143,18 +143,18 @@ const SENT: Record<Exclude<View.Report["kind"], "subagent" | "agent">, Icon> = {
 const OUTCOMES: Record<NonNullable<View.Report["outcome"]>, string> = { ...STATES, says: "Says" };
 
 function ReportLine({ row, report }: { row: Of<"Msg">; report: View.Report }): ReactNode {
-  const agent = useMontroop((s) => s.agent);
-  const mate = useMontroop((s) => s.team.find((m) => m.id === row.from));
-  const w = useWorks(agent).find((x) => x.name === report.name);
+  const mon = useMontroop((s) => s.mon);
+  const mon_row = useMontroop((s) => s.team.find((m) => m.id === row.from));
+  const w = useWorks(mon).find((x) => x.name === report.name);
   const [open, setOpen] = useState(false);
   const Sent = report.kind === "subagent" || report.kind === "agent" ? null : SENT[report.kind];
   return (
     <details className="line wake" open={open} onToggle={(ev) => setOpen(ev.currentTarget.open)}>
       <summary>
         {Sent !== null ? <Sent size={17} />
-          : report.kind === "agent" ? <Face picture={mate?.picture ?? ""} id={row.from ?? ""} size={20} />
+          : report.kind === "agent" ? <Face picture={mon_row?.picture ?? ""} id={row.from ?? ""} size={20} />
           : w === undefined ? <UserCircleDashedIcon size={17} /> : <WorkFace w={w} size={20} />}
-        <b>{mate?.name ?? report.name}</b>
+        <b>{mon_row?.name ?? report.name}</b>
         <Dots parts={[report.outcome === null ? null : <span className={"state " + report.outcome}>{OUTCOMES[report.outcome]}</span>, open ? null : report.gist]} />
         {row.queued === true ? <span className="shrink-0 text-dim">Queued</span> : null}
         {report.device === "" ? null : <span className="shrink-0 text-dim">{report.device}</span>}
@@ -188,7 +188,7 @@ function Msg({ row }: { row: Of<"Msg"> }): ReactNode {
 }
 
 function SignedOut({ id, whose }: { id: number | null; whose: Whose }): ReactNode {
-  const place = useMontroop((s) => s.agent) + "#" + String(id);
+  const place = useMontroop((s) => s.mon) + "#" + String(id);
   const last = useMontroop((s) => s.rows.at(-1));
   const going = useSigning(place);
   return (last?.$ === "Msg" && last.id === id) || going ? <SignIn whose={whose} place={place} /> : null;

@@ -94,9 +94,9 @@ export function line(pin: Pin): string {
 // the block every turn of mon's gets after the chat (boss: the agent's
 // own, else one of its subagents' or sessions'): no used dates in it, so
 // marking a pin used leaves the prompt's cache alone
-export function block(mon: string, boss: boolean): Block {
+export function block(mon: string, for_mon: boolean): Block {
   const pins = read().filter((pin) => sees(pin, mon));
-  if (!boss) {
+  if (!for_mon) {
     return { text: pins.length === 0 ? "" : SUB_HEAD + "\n" + pins.map(line).join("\n") + "\n\n", mark: false };
   }
   const lines = (group: Pin[], also: (pin: Pin) => string) => (group.length === 0 ? "(None yet.)" : group.map((pin) => line(pin) + also(pin)).join("\n"));

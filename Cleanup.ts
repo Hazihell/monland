@@ -19,7 +19,7 @@ import { NOTE, Todo } from "./Todo.ts";
 import { size_show } from "./lib/media.ts";
 import { Worktree } from "./Worktree.ts";
 
-type Left = { agent: string; key: string; line: string };
+type Left = { mon: string; key: string; line: string };
 
 const FOLDERS = (n: number) => n + " old scratch folder" + (n === 1 ? "" : "s") + " kept: only a clean worktree whose work is on a remote is removed";
 
@@ -60,14 +60,14 @@ export namespace Cleanup {
   export function tick(now: number): void {
     try {
       for (const r of Sessions.sweep(now, config.ARCHIVE_DAYS).filter((x) => fresh("session " + x.session))) {
-        tell(r.agent, ["session " + r.session], asked(r), now);
+        tell(r.mon, ["session " + r.session], asked(r), now);
       }
       const swept = opened().query("select at from cleanup where key = ?").get(SWEPT) as { at: number } | null;
       if (config.WORKTREE_DAYS > 0 && (swept === null || now - swept.at >= WEEK)) {
         const left = scratch(now - config.WORKTREE_DAYS * DAY).filter((l) => fresh(l.key));
-        for (const agent of new Set(left.map((l) => l.agent))) {
-          const told = fitted(left.filter((l) => l.agent === agent));
-          tell(agent, told.map((l) => l.key), { text: FOLDERS(told.length), note: told.map((l) => l.line).join("\n") }, now);
+        for (const mon of new Set(left.map((l) => l.mon))) {
+          const told = fitted(left.filter((l) => l.mon === mon));
+          tell(mon, told.map((l) => l.key), { text: FOLDERS(told.length), note: told.map((l) => l.line).join("\n") }, now);
         }
         opened().query("insert or replace into cleanup (key, at) values (?, ?)").run(SWEPT, now);
       }
@@ -80,10 +80,10 @@ export namespace Cleanup {
     return opened().query("select 1 from cleanup where key = ?").get(key) === null;
   }
 
-  function tell(agent: string, keys: string[], item: { text: string; note: string; options?: string[] }, now: number): void {
+  function tell(mon: string, keys: string[], item: { text: string; note: string; options?: string[] }, now: number): void {
     const db = opened();
     db.transaction(() => {
-      if (typeof Todo.change(agent, { action: "add", items: [{ ...item, state: "waiting", topic: TOPIC }] }) !== "string") {
+      if (typeof Todo.change(mon, { action: "add", items: [{ ...item, state: "waiting", topic: TOPIC }] }) !== "string") {
         keys.forEach((k) => db.query("insert or ignore into cleanup (key, at) values (?, ?)").run(k, now));
       }
     })();
@@ -121,7 +121,7 @@ export namespace Cleanup {
   }
 
   // a worktree removed; an old folder that is no worktree, to tell
-  function swept(agent: string, c: string, before: number): Left[] {
+  function swept(mon: string, c: string, before: number): Left[] {
     const git = path.join(c, ".git");
     const repo = fs.existsSync(git);
     if (repo && fs.statSync(git).isFile()) {
@@ -132,12 +132,12 @@ export namespace Cleanup {
     if (at >= before || (repo && Worktree.linked(c))) {
       return [];
     }
-    return [{ agent, key: "folder " + c, line: c + ": " + (repo ? "a clone, not a worktree" : "not a git worktree") + ", untouched since " + new Date(at).toISOString().slice(0, 10) }];
+    return [{ mon, key: "folder " + c, line: c + ": " + (repo ? "a clone, not a worktree" : "not a git worktree") + ", untouched since " + new Date(at).toISOString().slice(0, 10) }];
   }
 
   function scratch(before: number): Left[] {
     const owned = Session.list(null).map((s) => s.worktree);
-    const left = Team.all().flatMap((a) => candidates(DeviceTools.agent_dir(a.id)).filter((c) => !owned.some((w) => overlaps(w, c))).flatMap((c) => swept(a.id, c, before)));
+    const left = Team.all().flatMap((a) => candidates(DeviceTools.mon_dir(a.id)).filter((c) => !owned.some((w) => overlaps(w, c))).flatMap((c) => swept(a.id, c, before)));
     Session.repos().filter((r) => fs.existsSync(r)).forEach(Worktree.prune);
     return left;
   }

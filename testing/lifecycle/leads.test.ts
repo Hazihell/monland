@@ -11,7 +11,7 @@ const LEAD = ["mcp__montroop__subagent", "mcp__montroop__schedule", "mcp__montro
 
 // a subagent of k's agent, by name, once listed
 async function named(k: Troop, name: string): Promise<{ id: string; status: string; parent: string }> {
-  return await until("subagent " + name, async () => ((await k.api("GET", "/api/sessions?agent=" + k.agent)).json as unknown as Array<{ id: string; name: string; status: string; parent: string }>).find((x) => x.name === name));
+  return await until("subagent " + name, async () => ((await k.api("GET", "/api/sessions?agent=" + k.mon)).json as unknown as Array<{ id: string; name: string; status: string; parent: string }>).find((x) => x.name === name));
 }
 
 // a gate()'s command in a worker's worktree let go, by the worker's name
@@ -57,7 +57,7 @@ test.concurrent("a lead whose worker's device job outlasts the worker's run wake
   await fake.next(wake_text("subagent", "wj", "done: " + t + " worked"), { what: "reply", text: t + " led" });
   const [lead] = await k.subagents({ task: t + ": lead", name: "lj", subagents: true, memory: false });
   await until("the lead's and its worker's runs over, the job at work", async () => (await lead.page()).status === "done" && (await named(k, "wj")).status === "done" && waiting(t));
-  fs.writeFileSync(path.join(box.scratch, k.agent, t), "");
+  fs.writeFileSync(path.join(box.scratch, k.mon, t), "");
 
   await until("the lead's wake", async () => await said(k, lead.woke("done: " + t + " led")) === 1);
   expect(await said(k, lead.woke("done:"))).toBe(1);
@@ -160,7 +160,7 @@ test.concurrent("a lead's worker its agent stops tells the lead who stopped it, 
   await fake.next(t + ": work", { what: "tool", calls: [["Bash", { command: gate(t) }]] });
   const [lead] = await k.subagents({ task: t + ": lead", name: "sl", subagents: true, memory: false });
   await until("the lead's run over, its worker at work", async () => (await lead.page()).status === "done" && waiting(t));
-  const { agents } = (await k.api("GET", "/api/agents")).json as { agents: Array<{ id: string; name: string }> };
+  const { agents: mons } = (await k.api("GET", "/api/agents")).json as { agents: Array<{ id: string; name: string }> };
   await fake.next(t + ": stop", { what: "tool", calls: [["subagent", { action: "stop", name: "sw" }]] });
   await k.tell(t + ": stop");
 
@@ -168,7 +168,7 @@ test.concurrent("a lead's worker its agent stops tells the lead who stopped it, 
     const p = await lead.page();
     return p.runs.length === 2 && p.status === "done" ? p : null;
   });
-  expect(ran.runs[1].prompt).toStartWith(wake_text("subagent", "sw", "stopped: by " + agents.find((a) => a.id === k.agent)?.name + ". "));
+  expect(ran.runs[1].prompt).toStartWith(wake_text("subagent", "sw", "stopped: by " + mons.find((a) => a.id === k.mon)?.name + ". "));
 });
 
 test.concurrent("a lead's workers lead none: only a lead gets the subagent and schedule tools, and a lead can't give its workers subagents", async () => {

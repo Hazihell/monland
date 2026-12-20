@@ -44,8 +44,8 @@ test("instructions past 64 KB are refused and save nothing", () => {
 test("a subagent's brief has no instructions for all mons", () => {
   fresh();
   Team.rules_set("Rule x7q.", null);
-  const agent = { id: Team.first().id, name: "Mon" };
+  const mon = { id: Team.first().id, name: "Mon" };
   for (const parts of [new Set<never>(), new Set(["view", "pins"] as const)]) {
-    expect(JSON.stringify(Brief.subagent(agent, null, [{ text: "A view.", mark: false }], true, "here", null, parts, new Set()))).not.toContain("x7q");
+    expect(JSON.stringify(Brief.subagent(mon, null, [{ text: "A view.", mark: false }], true, "here", null, parts, new Set()))).not.toContain("x7q");
   }
 });

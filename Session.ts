@@ -173,8 +173,8 @@ export namespace Session {
   }
 
   // an agent's sessions not archived, or everyone's, newest first
-  export function list(agent: string | null): Session[] {
-    return opened().query("select * from work_sessions where (? is null or agent = ?) and archived = 0 order by made desc").all(agent, agent) as Session[];
+  export function list(mon: string | null): Session[] {
+    return opened().query("select * from work_sessions where (? is null or agent = ?) and archived = 0 order by made desc").all(mon, mon) as Session[];
   }
 
   // no fields: only at moves on, so the app sees a change to what it shows

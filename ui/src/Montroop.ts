@@ -3,7 +3,7 @@ import { get, parse as parsed } from "../../lib/json.ts";
 import type { Timer } from "../../lib/timer.ts";
 import type { Item } from "../../Todo.ts";
 import * as View from "./View.ts";
-import { ACTIVE, type Answer, type BgJob, IDLE, type Mate, type McpSwitch, type Progress, RETRY, type Server, type SessionRow, type Slash, type Conversation, type Waiting, WIRE } from "../../protocol/app.ts";
+import { ACTIVE, type Answer, type BgJob, IDLE, type MonRow, type McpSwitch, type Progress, RETRY, type Server, type SessionRow, type Slash, type Conversation, type Waiting, WIRE } from "../../protocol/app.ts";
 import type { Mood } from "./Avatar.tsx";
 import { push_clear, push_keep } from "./Push.ts";
 
@@ -12,12 +12,12 @@ import { push_clear, push_keep } from "./Push.ts";
 // rows are the chat's, tail what streams in and waits after them
 type Montroop = {
   signed    : boolean | null;
-  agent     : string;
+  mon     : string;
   loaded    : boolean;
   // the chat held is all the link's own, not this browser's copy of it
   greeted   : boolean;
   offline   : boolean;
-  team      : Mate[];
+  team      : MonRow[];
   rows      : View.Row[];
   tail      : View.Row[];
   stoppable : boolean;
@@ -38,7 +38,7 @@ type Montroop = {
   welcome   : boolean;
 };
 
-const AGENT = /^\/a\/([a-z0-9]{1,16})/;
+const MON = /^\/a\/([a-z0-9]{1,16})/;
 const LAST  = "montroop.agent";
 // this browser's own: that it is signed in, the team, and each chat's last
 // screens, drawn before the link is up
@@ -58,12 +58,12 @@ const DESK = matchMedia("(hover: hover)");
 
 const PAGE = document.documentElement.dataset;
 
-const v = View.view_new(AGENT.exec(location.pathname)?.[1] ?? localStorage.getItem(LAST) ?? PAGE.first ?? "");
+const v = View.view_new(MON.exec(location.pathname)?.[1] ?? localStorage.getItem(LAST) ?? PAGE.first ?? "");
 
 // the chat on screen, counted read by the server while the window has focus
 const SEEN = { agent: null as string | null, at: 0, on: false, ws: null as WebSocket | null };
 
-export const useMontroop = create<Montroop>(() => ({ signed: null, agent: v.agent, loaded: false, greeted: false, offline: false, team: [], rows: [], tail: [], stoppable: false, mood: "idle", timers: [], todo: [], jobs: [], talk: null, knobs: [], mcp: [], skills: [], hearing: false, importing: null, note: "", stale: false, intro: localStorage.getItem(INTRO) === null && !new URLSearchParams(location.search).has("skip"), welcome: false }));
+export const useMontroop = create<Montroop>(() => ({ signed: null, mon: v.mon, loaded: false, greeted: false, offline: false, team: [], rows: [], tail: [], stoppable: false, mood: "idle", timers: [], todo: [], jobs: [], talk: null, knobs: [], mcp: [], skills: [], hearing: false, importing: null, note: "", stale: false, intro: localStorage.getItem(INTRO) === null && !new URLSearchParams(location.search).has("skip"), welcome: false }));
 
 let due = false;
 // a piece of a reply streaming in changes only the tail: the chat's rows
@@ -84,8 +84,8 @@ function mood(): Mood {
 
 // an agent's mood in a list: the held chat's is known closely, another's
 // from what the team list says of it
-export function mood_of(m: Mate, s: { agent: string; loaded: boolean; mood: Mood }): Mood {
-  if (m.id === s.agent && s.loaded) {
+export function mood_of(m: MonRow, s: { mon: string; loaded: boolean; mood: Mood }): Mood {
+  if (m.id === s.mon && s.loaded) {
     return s.mood === "idle" && m.unread > 0 ? "done" : s.mood;
   }
   return m.busy ? "working" : m.unread > 0 ? "done" : "idle";
@@ -145,9 +145,9 @@ function paint(): void {
   const body = rows_due ? View.view_body(v) : useMontroop.getState().rows;
   rows_due = false;
   useMontroop.setState({
-    agent     : v.agent,
-    loaded    : v.shown === v.agent,
-    greeted   : v.shown === v.agent && v.on === v.agent && v.greeted,
+    mon     : v.mon,
+    loaded    : v.shown === v.mon,
+    greeted   : v.shown === v.mon && v.on === v.mon && v.greeted,
     offline   : View.view_offline(v),
     team      : v.team,
     rows      : body,
@@ -168,7 +168,7 @@ function paint(): void {
 }
 
 function seen(): void {
-  const on = SEEN.agent === v.agent && document.visibilityState === "visible" && document.hasFocus();
+  const on = SEEN.agent === v.mon && document.visibilityState === "visible" && document.hasFocus();
   const ws = v.ws;
   if (ws === null || !v.up || ws.readyState !== WebSocket.OPEN || (ws === SEEN.ws && on === SEEN.on && (!on || Date.now() - SEEN.at < View.USE_PING))) {
     return;
@@ -205,8 +205,8 @@ function hear(msg: Server): void {
     copy_keys().filter((k) => !v.team.some((m) => k === COPY + m.id)).forEach((k) => localStorage.removeItem(k));
   }
   if (msg.$ === "state") {
-    if (v.shown === v.agent) {
-      localStorage.setItem(LAST, v.agent);
+    if (v.shown === v.mon) {
+      localStorage.setItem(LAST, v.mon);
     }
     renew_due(msg.build);
     welcome();
@@ -254,7 +254,7 @@ async function me(): Promise<boolean> {
 }
 
 function copy_key(): string {
-  return COPY + v.agent;
+  return COPY + v.mon;
 }
 
 function copy_keys(): string[] {
@@ -268,7 +268,7 @@ function copy_draw(): void {
   const team = parsed(localStorage.getItem(TEAM));
   View.view_adopt(v, Array.isArray(opening) ? (opening as Server[]) : []);
   if (v.team.length === 0 && get(team, "wire") === WIRE && Array.isArray(get(team, "team"))) {
-    v.team = (get(team, "team") as Array<Omit<Mate, "waits"> & { waits?: Waiting[] }>).map((m) => ({ ...m, waits: m.waits ?? [] }));
+    v.team = (get(team, "team") as Array<Omit<MonRow, "waits"> & { waits?: Waiting[] }>).map((m) => ({ ...m, waits: m.waits ?? [] }));
   }
   copy_take();
 }
@@ -296,7 +296,7 @@ function copy_keep(): void {
     const team = JSON.stringify({ wire: WIRE, team: v.team });
     copy_put(TEAM, team, () => team);
   }
-  const ids = v.shown === v.agent ? v.parts.map(([id]) => id) : [];
+  const ids = v.shown === v.mon ? v.parts.map(([id]) => id) : [];
   const key = copy_key();
   for (let k = Math.max(0, ids.length - COPY_PARTS); k < ids.length;) {
     const from = ids[k];
@@ -397,7 +397,7 @@ async function renew(): Promise<void> {
 // the importer, offered once on a computer to a chat that has only its
 // opening message, after the intro
 function welcome(): void {
-  if (localStorage.getItem(WELCOMED) === null && !useMontroop.getState().intro && DESK.matches && v.pick !== null && v.shown === v.agent && v.parts.length === View.OPENING && v.importing === null) {
+  if (localStorage.getItem(WELCOMED) === null && !useMontroop.getState().intro && DESK.matches && v.pick !== null && v.shown === v.mon && v.parts.length === View.OPENING && v.importing === null) {
     localStorage.setItem(WELCOMED, "1");
     useMontroop.setState({ welcome: true });
   }
@@ -442,8 +442,8 @@ export async function boot(go: (url: string) => void): Promise<void> {
   View.link_open(v, {
     open : (query) => new WebSocket(location.origin.replace(/^http/, "ws") + "/ws" + query),
     post : (path, body) => fetch(path, { method: "POST", body: body as BodyInit }),
-    hear : hear,
-    lost : lost,
+    hear,
+    lost,
   });
   document.addEventListener("visibilitychange", () => {
     if (document.visibilityState === "visible") {
@@ -477,12 +477,12 @@ export async function boot(go: (url: string) => void): Promise<void> {
 // the chat the screen shows now, null for none (the agent list); read
 // false holds an agent for one of its pages (what runs, its memory)
 // without its chat on screen
-export function show(agent: string | null, read = true): void {
-  SEEN.agent = read ? agent : null;
-  for (const out of agent === null ? [] : View.view_switch(v, agent)) {
+export function show(mon: string | null, read = true): void {
+  SEEN.agent = read ? mon : null;
+  for (const out of mon === null ? [] : View.view_switch(v, mon)) {
     View.link_send(v, out);
   }
-  if (agent !== null) {
+  if (mon !== null) {
     copy_take();
   }
   seen();
@@ -516,9 +516,9 @@ export function voice(audio: Blob): Promise<Answer> {
 }
 
 // past chats, read in this browser, into an agent's memory
-export function import_send(agent: string, body: () => Promise<Blob>): Promise<Answer> {
+export function import_send(mon: string, body: () => Promise<Blob>): Promise<Answer> {
   return new Promise((done) => {
-    View.link_send(v, { $: "import", body, agent }, done);
+    View.link_send(v, { $: "import", body, agent: mon }, done);
     draw();
   });
 }

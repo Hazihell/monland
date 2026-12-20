@@ -4,7 +4,7 @@ import { lazy, Suspense, useEffect, useRef, useState, type ReactNode } from "rea
 import { err_why } from "../../lib/err.ts";
 import { get, text_of } from "../../lib/json.ts";
 import { post } from "../../lib/post.ts";
-import { LINES, LINES_MOST, type Mate } from "../../protocol/app.ts";
+import { LINES, LINES_MOST, type MonRow } from "../../protocol/app.ts";
 import { Avatar, Face, look_of, look_text } from "./Avatar.tsx";
 import { Back } from "./Back.tsx";
 import { act, holds, note, show, useMontroop } from "./Montroop.ts";
@@ -13,37 +13,37 @@ import { Versions } from "./Versions.tsx";
 const Importer = lazy(() => import("./Importer.tsx"));
 
 // an agent as its settings read and save it
-type Agent = { id: string; name: string; about: string; picture: string; prompt: string; own: boolean; template: string; archived: number; leader: boolean; lines: number; manage: boolean; claude: string };
-type All = { agents: Agent[]; template: string; accounts: string[] };
-type Form = Pick<Agent, "name" | "about" | "picture" | "prompt" | "leader" | "manage" | "claude"> & { lines: string };
+type MonSettings = { id: string; name: string; about: string; picture: string; prompt: string; own: boolean; template: string; archived: number; leader: boolean; lines: number; manage: boolean; claude: string };
+type All = { agents: MonSettings[]; template: string; accounts: string[] };
+type Form = Pick<MonSettings, "name" | "about" | "picture" | "prompt" | "leader" | "manage" | "claude"> & { lines: string };
 
 const NAME = 24;
 const ABOUT = 120;
 
-async function agents_read(): Promise<All | null> {
+async function mons_read(): Promise<All | null> {
   const res = await fetch("/api/agents").catch(() => null);
   return res?.ok === true ? ((await res.json().catch(() => null)) as All | null) : null;
 }
 
 // what Leader mode adds to each request: about 400 B a line
-function leader_cost(lines: number, agents: number): string {
-  if (agents === 0) {
+function leader_cost(lines: number, mons: number): string {
+  if (mons === 0) {
     return "Adds nothing now: there are no other mons.";
   }
-  const kb = (lines * agents * 400) / 1000;
+  const kb = (lines * mons * 400) / 1000;
   const size = kb < 10 ? String(Math.round(kb * 10) / 10) : String(Math.round(kb));
-  return "Adds about " + size + " KB to every request (" + lines + (lines === 1 ? " line" : " lines") + " × " + agents + (agents === 1 ? " mon" : " mons") + ").";
+  return "Adds about " + size + " KB to every request (" + lines + (lines === 1 ? " line" : " lines") + " × " + mons + (mons === 1 ? " mon" : " mons") + ").";
 }
 
 // a picture cropped square to 256 px, into the media store of an agent
-async function picture_up(file: File, agent: string): Promise<string> {
+async function picture_up(file: File, mon: string): Promise<string> {
   const img = await createImageBitmap(file);
   const side = Math.min(img.width, img.height);
   const canvas = document.createElement("canvas");
   canvas.width = canvas.height = Math.min(256, side);
   canvas.getContext("2d")?.drawImage(img, (img.width - side) / 2, (img.height - side) / 2, side, side, 0, 0, canvas.width, canvas.height);
   const blob = await new Promise<Blob | null>((ok) => canvas.toBlob(ok, "image/png"));
-  const res = await fetch("/api/media?name=picture.png&agent=" + encodeURIComponent(agent), { method: "POST", body: blob });
+  const res = await fetch("/api/media?name=picture.png&agent=" + encodeURIComponent(mon), { method: "POST", body: blob });
   const out = (await res.json()) as { url?: string; error?: string };
   if (out.url === undefined) {
     throw new Error(out.error ?? "HTTP " + res.status);
@@ -62,13 +62,13 @@ export function Set({ name, about, children }: { name?: string; about?: string; 
 
 // the MCP servers of the devices, each on or off for every agent; the client
 // holds the agent while its settings are open, to know which are on
-function McpSwitches({ agent }: { agent: string }): ReactNode {
-  const held = useMontroop((s) => s.agent === agent && s.loaded);
+function McpSwitches({ mon }: { mon: string }): ReactNode {
+  const held = useMontroop((s) => s.mon === mon && s.loaded);
   const servers = useMontroop((s) => s.mcp);
   useEffect(() => {
-    show(agent, false);
+    show(mon, false);
     return () => show(null);
-  }, [agent]);
+  }, [mon]);
   if (!held) {
     return null;
   }
@@ -86,9 +86,9 @@ function McpSwitches({ agent }: { agent: string }): ReactNode {
 }
 
 // a's settings, saved as they change, or a new agent's, made with Create
-function Fields({ a, all }: { a: Agent | null; all: All }): ReactNode {
+function Fields({ a, all }: { a: MonSettings | null; all: All }): ReactNode {
   const navigate = useNavigate();
-  const here = useMontroop((s) => s.agent);
+  const here = useMontroop((s) => s.mon);
   const others = useMontroop((s) => s.team.filter((m) => m.archived === 0 && m.id !== a?.id).length);
   const [seed] = useState(() => String(Math.random()));
   const [first] = useState<Form>(() => ({
@@ -124,7 +124,7 @@ function Fields({ a, all }: { a: Agent | null; all: All }): ReactNode {
     }
     seen.current = edited;
     const typed = form.prompt !== kept.current.prompt;
-    void agents_read().then((got) => {
+    void mons_read().then((got) => {
       const now = got?.agents.find((x) => x.id === a.id);
       if (now === undefined) {
         return;
@@ -240,7 +240,7 @@ function Fields({ a, all }: { a: Agent | null; all: All }): ReactNode {
               <input className="field" type="number" inputMode="numeric" min={1} max={LINES_MOST} step={1} value={form.lines} onChange={(ev) => set({ lines: ev.target.value })} onBlur={left} />
             </Set>
           ) : null}
-          {a === null ? null : <McpSwitches agent={a.id} />}
+          {a === null ? null : <McpSwitches mon={a.id} />}
           {a === null ? null : <Versions url={"/api/agents/" + a.id + "/prompts"} title="Prompt history" saved={saved} reverted={(prompt) => { kept.current = { ...kept.current, prompt }; setTemplate(prompt === a.template.replaceAll("{Name}", form.name.trim()) ? a.template : null); setForm((f) => ({ ...f, prompt })); }} />}
           {why === "" ? null : <p className="px-5.5 pt-3 text-[0.9375rem] text-bad" role="alert">{why}</p>}
           {a === null ? <div className="flex justify-end px-5.5 pt-5"><button type="submit" className="pillbtn go">Create</button></div> : (
@@ -259,29 +259,29 @@ function Fields({ a, all }: { a: Agent | null; all: All }): ReactNode {
           )}
         </form>
       </div>
-      {importing && a !== null ? <Suspense><Importer agent={a.id} shut={() => setImporting(false)} /></Suspense> : null}
+      {importing && a !== null ? <Suspense><Importer mon={a.id} shut={() => setImporting(false)} /></Suspense> : null}
     </section>
   );
 }
 
 // a new agent (agent null), or an agent's settings
-export function AgentPage({ agent }: { agent: string | null }): ReactNode {
+export function MonPage({ mon }: { mon: string | null }): ReactNode {
   const [all, setAll] = useState<All | null | undefined>(undefined);
   useEffect(() => {
-    void agents_read().then(setAll);
-  }, [agent]);
-  const a = agent === null ? null : all?.agents.find((x) => x.id === agent);
+    void mons_read().then(setAll);
+  }, [mon]);
+  const a = mon === null ? null : all?.agents.find((x) => x.id === mon);
   if (all == null || a === undefined) {
     return <section className="page"><p className="lede pt-8">{all === undefined ? "" : all === null ? "Could not read the mons. Try again in a moment." : "No such mon."}</p></section>;
   }
-  return <Fields key={agent ?? "new"} a={a} all={all} />;
+  return <Fields key={mon ?? "new"} a={a} all={all} />;
 }
 
 // the agents archived, each to restore or delete for good
 export function Archived(): ReactNode {
   const gone = useMontroop((s) => s.team).filter((m) => m.archived !== 0);
-  const restore = (m: Mate) => void post("/api/agents/" + m.id + "/restore", {}).then((out) => note(out.error === undefined ? m.name + " is back in the team." : text_of(out.error)));
-  const drop = async (m: Mate) => {
+  const restore = (m: MonRow) => void post("/api/agents/" + m.id + "/restore", {}).then((out) => note(out.error === undefined ? m.name + " is back in the team." : text_of(out.error)));
+  const drop = async (m: MonRow) => {
     const left = (await fetch("/api/agents/" + m.id + "/left").then((r) => r.json()).catch(() => ({ left: [] }))) as { left: string[] };
     const folders = left.left.length === 0 ? "" : "\n\nThese scratch folders stay, on devices not open now: " + left.left.join(", ") + ".";
     if (!confirm("Delete " + m.name + " for good? Its memory is deleted and can't be brought back, and so are its scratch folders on the open devices." + folders)) {

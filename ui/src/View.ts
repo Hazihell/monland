@@ -2,7 +2,7 @@ import type { Again, Kind, Parked, Whose } from "../../protocol/model.ts";
 import * as Call from "../../lib/call.ts";
 import * as Md from "../../lib/md.ts";
 import { LABELS, type Move, Pick } from "../../lib/pick.ts";
-import { type Answer, type Bg, type BgJob, type Entry, type Live, type Mate, MOVED, type Node, type Pack, type Part, PING, type Progress, RETRY, type Server, type Slash, SLOW, type State, SUMMARIES, type Sums, type Conversation, TICK, WIRE } from "../../protocol/app.ts";
+import { type Answer, type Bg, type BgJob, type Entry, type Live, type MonRow, MOVED, type Node, type Pack, type Part, PING, type Progress, RETRY, type Server, type Slash, SLOW, type State, SUMMARIES, type Sums, type Conversation, TICK, WIRE } from "../../protocol/app.ts";
 import { clock, limit_note } from "../../lib/time.ts";
 import { live_push, live_set } from "../../lib/live.ts";
 import { wake_read, type Outcome, type Read, type Sender } from "../../lib/wake.ts";
@@ -32,12 +32,12 @@ type Chat = { [K in (typeof CHAT)[number]]: View[K] };
 // chat the view holds, "" for none yet, kept over a reconnect; kept:
 // the one it held before the last switch, shown again on a switch back
 type View = State & {
-  agent : string;
+  mon : string;
   on    : string;
   greeted : boolean;
   shown  : string;
-  kept  : { agent: string; chat: Chat } | null;
-  team  : Mate[];
+  kept  : { mon: string; chat: Chat } | null;
+  team  : MonRow[];
   parts : Part[];
   turn  : number;
   nodes : Map<string, Node>;
@@ -154,9 +154,9 @@ export function conversation_tokens(talk: Conversation): string {
   return "about " + tokens_said(talk.tokens) + " of " + talk.model + "'s " + tokens_said(talk.window) + " tokens" + (talk.guess ? ", guessed: no request yet" : ", in its last request and the messages since");
 }
 
-export function view_new(agent: string): View {
+export function view_new(mon: string): View {
   return {
-    agent     : agent,
+    mon,
     on        : "",
     greeted   : false,
     team      : [],
@@ -207,32 +207,32 @@ export function view_new(agent: string): View {
 // once, kept for a switch back, and the server is asked for it: by
 // a link that's up; a link on its way up opens again for it, and one down
 // opens for it when it next tries
-export function view_switch(v: View, agent: string): Client[] {
-  if (v.agent === agent) {
+export function view_switch(v: View, mon: string): Client[] {
+  if (v.mon === mon) {
     return [];
   }
-  view_to(v, agent);
+  view_to(v, mon);
   if (v.up) {
-    return [{ $: "open", agent }];
+    return [{ $: "open", agent: mon }];
   }
   v.reopen();
   return [];
 }
 
-function view_to(v: View, agent: string): void {
-  const back = v.kept?.agent === agent ? v.kept.chat : null;
+function view_to(v: View, mon: string): void {
+  const back = v.kept?.mon === mon ? v.kept.chat : null;
   if (v.shown !== "") {
-    v.kept = { agent: v.shown, chat: Object.fromEntries(CHAT.map((k) => [k, v[k]])) as Chat };
+    v.kept = { mon: v.shown, chat: Object.fromEntries(CHAT.map((k) => [k, v[k]])) as Chat };
   }
   view_chat(v);
   Object.assign(v, back ?? {});
-  [v.agent, v.shown] = [agent, back === null ? "" : agent];
+  [v.mon, v.shown] = [mon, back === null ? "" : mon];
   // the open of a chat no longer wanted would take the link back to it
   v.out = v.out.filter((p) => p.msg.$ !== "open");
 }
 
 function view_chat(v: View): void {
-  const fresh = view_new(v.agent);
+  const fresh = view_new(v.mon);
   for (const k of CHAT) {
     Object.assign(v, { [k]: fresh[k] });
   }
@@ -250,10 +250,10 @@ export function view_hear(v: View, msg: Server): Client[] {
   }
   const was = v.on;
   v.on = msg.agent;
-  if (msg.agent !== v.agent && (was === "" || msg.replaced === v.agent)) {
+  if (msg.agent !== v.mon && (was === "" || msg.replaced === v.mon)) {
     view_to(v, msg.agent);
   }
-  if (msg.agent !== v.agent) {
+  if (msg.agent !== v.mon) {
     return [];
   }
   if (msg.agent !== v.shown) {
@@ -267,7 +267,7 @@ export function view_hear(v: View, msg: Server): Client[] {
 }
 
 function view_heard(v: View, msg: Server): Client[] {
-  if (!OWN.includes(msg.$) && v.on !== v.agent) {
+  if (!OWN.includes(msg.$) && v.on !== v.mon) {
     return [];
   }
   switch (msg.$) {
@@ -303,7 +303,7 @@ function view_heard(v: View, msg: Server): Client[] {
       return [];
     }
     case "state": {
-      const { $, agent, replaced, ...state } = msg;
+      const { $, agent: mon, replaced, ...state } = msg;
       Object.assign(v, state);
       return [];
     }
@@ -318,9 +318,9 @@ function view_heard(v: View, msg: Server): Client[] {
       post?.done(msg);
       // the server had no agent it was asked for (one deleted) and gave its
       // own pick, whose chat came while it wasn't wanted
-      if (post?.msg.$ === "open" && post.msg.agent === v.agent && v.on !== v.agent) {
+      if (post?.msg.$ === "open" && post.msg.agent === v.mon && v.on !== v.mon) {
         view_to(v, v.on);
-        return [{ $: "open", agent: v.agent }];
+        return [{ $: "open", agent: v.mon }];
       }
       return [];
     }
@@ -352,23 +352,23 @@ export function view_copy(v: View, from: number): Server[] {
   }
   const { busy, wait, sums, again, importing, limit, queue, sent, pick, vendors, models, profiles, timers, todo, mcp, skills, talk, bg, thinking } = v;
   const state = { busy, wait, sums, again, importing, limit, queue, sent, pick, vendors, models, profiles, timers, todo, mcp, skills, talk, bg, thinking };
-  return [{ $: "state", agent: v.agent, ...state }, { $: "know", nodes, whole }, { $: "view", parts, turn: v.turn }, { $: "live", live: v.live }];
+  return [{ $: "state", agent: v.mon, ...state }, { $: "know", nodes, whole }, { $: "view", parts, turn: v.turn }, { $: "live", live: v.live }];
 }
 
 // a copy of the wanted chat, or a page's first messages, while the view
 // holds none of it: held as a link's chat is over a reconnect, so
 // the link's own replaces it in place
 export function view_adopt(v: View, copy: Server[]): void {
-  const made = view_new(v.agent);
+  const made = view_new(v.mon);
   copy.forEach((msg) => view_hear(made, msg));
   v.team = v.team.length === 0 ? made.team : v.team;
-  if (v.shown !== "" || made.shown !== v.agent) {
+  if (v.shown !== "" || made.shown !== v.mon) {
     return;
   }
   for (const k of [...CHAT, "vendors", "models", "profiles", "thinking"] as const) {
     Object.assign(v, { [k]: made[k] });
   }
-  v.shown = v.agent;
+  v.shown = v.mon;
 }
 
 export function view_act(v: View, act: Act): Client[] {
@@ -658,7 +658,7 @@ export function link_open(v: View, link: Link): void {
   v.retry = null;
   // the link opens for the wanted chat: an open sent before is spent
   v.out = v.out.filter((p) => p.msg.$ !== "open");
-  const ws   = link.open("?tab=" + v.tab + "&wire=" + WIRE + "&agent=" + v.agent);
+  const ws   = link.open("?tab=" + v.tab + "&wire=" + WIRE + "&agent=" + v.mon);
   let heard  = Date.now();
   const tick = setInterval(() => {
     if (Date.now() - heard > PING) {
@@ -793,7 +793,7 @@ function woken(v: View): boolean {
 }
 
 export function link_send(v: View, msg: Client, done = (a: Answer) => link_note(v, a), said = ""): void {
-  const to = "agent" in msg ? {} : { agent: v.agent };
+  const to = "agent" in msg ? {} : { agent: v.mon };
   v.out.push({ msg: { id: uuid(), ...msg, ...to }, ws: null, done, said });
   v.flush();
 }

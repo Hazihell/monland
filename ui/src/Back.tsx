@@ -54,18 +54,18 @@ export function steps_of(s: Record<string, unknown>): Steps {
   return { ...(on("about") ? { about: 1 } : {}), ...(on("knobs") ? { knobs: 1 } : {}) };
 }
 
-export function useStep(agent: string, step: keyof Steps): [boolean, () => void, () => void] {
+export function useStep(mon: string, step: keyof Steps): [boolean, () => void, () => void] {
   const open = useSearch({ strict: false, select: (s: Steps) => s[step] === 1 });
   const navigate = useNavigate();
   const router = useRouter();
-  const show_it = useCallback(() => void navigate({ to: "/a/$agent", params: { agent }, search: step === "about" ? { about: 1 } : { knobs: 1 } }), [navigate, agent, step]);
+  const show_it = useCallback(() => void navigate({ to: "/a/$agent", params: { agent: mon }, search: step === "about" ? { about: 1 } : { knobs: 1 } }), [navigate, mon, step]);
   const hide = useCallback(() => {
     if ((router.history.location.state as { __TSR_index?: number }).__TSR_index !== 0) {
       router.history.back();
     } else {
-      void navigate({ to: "/a/$agent", params: { agent }, search: {}, replace: true });
+      void navigate({ to: "/a/$agent", params: { agent: mon }, search: {}, replace: true });
     }
-  }, [router, navigate, agent]);
+  }, [router, navigate, mon]);
   return [open, show_it, hide];
 }
 

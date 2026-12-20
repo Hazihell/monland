@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 
 import { err_why } from "../../lib/err.ts";
 import { text_of } from "../../lib/json.ts";
 import { post } from "../../lib/post.ts";
-import { Archived, Set } from "./Agent.tsx";
+import { Archived, Set } from "./Mon.tsx";
 import { Back } from "./Back.tsx";
 import { holds, note, signed_out } from "./Montroop.ts";
 import { Owned } from "./Owned.tsx";

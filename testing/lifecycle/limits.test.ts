@@ -19,7 +19,7 @@ type State = { limit?: unknown; again?: { limit: boolean } | null };
 
 // the agent's chat state as the app is told it as it opens
 async function state(k: Troop): Promise<State> {
-  const ws = new WebSocket(k.url.replace("http", "ws") + "/ws?wire=" + WIRE + "&agent=" + k.agent, { headers: { cookie: k.cookie } } as unknown as string[]);
+  const ws = new WebSocket(k.url.replace("http", "ws") + "/ws?wire=" + WIRE + "&agent=" + k.mon, { headers: { cookie: k.cookie } } as unknown as string[]);
   try {
     return await new Promise<State>((ok) => {
       ws.onmessage = (m) => {
@@ -127,7 +127,7 @@ test.concurrent("an agent whose Claude account is switched while it waits out a 
   await fake.next(t + ": go", { what: "error", kind: "usage-limit", reset: away() });
   await k.tell(t + ": go");
   await parked(k);
-  const r = await k.api("POST", "/api/agents/" + k.agent, { claude: "work" });
+  const r = await k.api("POST", "/api/agents/" + k.mon, { claude: "work" });
   expect(r.json.error).toBeUndefined();
 
   await until("its reply", async () => (await replies(k, t + ": go")).length > 0);

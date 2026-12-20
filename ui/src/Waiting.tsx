@@ -15,27 +15,27 @@ import { useNow } from "./Works.tsx";
 
 const MINUTE = 60e3;
 
-type WaitingItem = { agent: string; name: string; picture: string; w: App.Waiting };
+type WaitingItem = { mon: string; name: string; picture: string; w: App.Waiting };
 
-const key = (h: WaitingItem) => h.agent + "/" + h.w.id;
+const key = (h: WaitingItem) => h.mon + "/" + h.w.id;
 
-const todo_url = (agent: string) => "/api/agents/" + agent + "/todo";
+const todo_url = (mon: string) => "/api/agents/" + mon + "/todo";
 
 function Age({ since }: { since: number }): ReactNode {
   const m = Math.floor((useNow(true) - since) / MINUTE);
   return <small>{m < 1 ? "just now" : (m < 60 ? m + "m" : m < 1440 ? Math.floor(m / 60) + "h" : Math.floor(m / 1440) + "d") + " ago"}</small>;
 }
 
-function useAdd(agent: string): (w: { id: number; text: string }, answer?: string) => void {
+function useAdd(mon: string): (w: { id: number; text: string }, answer?: string) => void {
   const navigate = useNavigate();
   return (w, answer) => {
-    ref_add(agent, w, answer);
-    void navigate({ to: "/a/$agent", params: { agent } });
+    ref_add(mon, w, answer);
+    void navigate({ to: "/a/$agent", params: { agent: mon } });
   };
 }
 
-export function Answers({ agent, w, off = false }: { agent: string; w: { id: number; text: string; options?: string[] }; off?: boolean }): ReactNode {
-  const add = useAdd(agent);
+export function Answers({ mon, w, off = false }: { mon: string; w: { id: number; text: string; options?: string[] }; off?: boolean }): ReactNode {
+  const add = useAdd(mon);
   return w.options === undefined ? null : (
     <div className="answers" role="group" aria-label="Answers">
       {w.options.map((o, k) => <button key={k} type="button" className="pillbtn" disabled={off} onClick={() => add(w, o)}>{o}</button>)}
@@ -43,8 +43,8 @@ export function Answers({ agent, w, off = false }: { agent: string; w: { id: num
   );
 }
 
-export function ToChat({ agent, w, off = false }: { agent: string; w: { id: number; text: string }; off?: boolean }): ReactNode {
-  const add = useAdd(agent);
+export function ToChat({ mon, w, off = false }: { mon: string; w: { id: number; text: string }; off?: boolean }): ReactNode {
+  const add = useAdd(mon);
   return <button type="button" className="round to-chat" aria-label="Add to chat" title="Add to chat" disabled={off} onClick={() => add(w)}><ChatCircleTextIcon size={20} /></button>;
 }
 
@@ -56,7 +56,7 @@ function Card({ h, handled, tick }: { h: WaitingItem; handled: boolean; tick: ()
     setOpen(!open);
     if (!open && typeof text !== "string") {
       setText(undefined);
-      void post(todo_url(h.agent), { action: "show" }).then((out) => setText(out.ok === true ? (out.todo as Item[]).find((i) => i.id === h.w.id)?.note ?? "" : null));
+      void post(todo_url(h.mon), { action: "show" }).then((out) => setText(out.ok === true ? (out.todo as Item[]).find((i) => i.id === h.w.id)?.note ?? "" : null));
     }
   };
   return (
@@ -66,7 +66,7 @@ function Card({ h, handled, tick }: { h: WaitingItem; handled: boolean; tick: ()
         <p className="meta">
           <Age since={h.w.since} />
           {h.w.noted ? <button type="button" aria-expanded={open} onClick={flip}>Note<CaretDownIcon size={13} weight="bold" /></button> : null}
-          <ToChat agent={h.agent} w={h.w} off={handled} />
+          <ToChat mon={h.mon} w={h.w} off={handled} />
           <button type="button" className="round tick" aria-label="Done" aria-pressed={handled} disabled={handled} onClick={tick}><CheckIcon size={20} /></button>
         </p>
       </div>
@@ -75,14 +75,14 @@ function Card({ h, handled, tick }: { h: WaitingItem; handled: boolean; tick: ()
           {text === undefined ? <p className="text-mid">…</p> : text === null ? <p className="text-mid">Could not read the note.</p> : <Blocks x={Md.md_parse(text)} />}
         </div>
       )}
-      <Answers agent={h.agent} w={h.w} off={handled} />
+      <Answers mon={h.mon} w={h.w} off={handled} />
     </article>
   );
 }
 
 export function Waiting(): ReactNode {
   const team = useMontroop((s) => s.team);
-  const live = team.filter((m) => m.archived === 0).flatMap((m) => m.waits.map((w): WaitingItem => ({ agent: m.id, name: m.name, picture: m.picture, w })));
+  const live = team.filter((m) => m.archived === 0).flatMap((m) => m.waits.map((w): WaitingItem => ({ mon: m.id, name: m.name, picture: m.picture, w })));
   const [kept, setKept] = useState(() => new Map<string, WaitingItem>());
   const [ticked, setTicked] = useState(() => new Set<string>());
   const fresh = live.filter((h) => JSON.stringify(kept.get(key(h))) !== JSON.stringify(h));
@@ -92,11 +92,11 @@ export function Waiting(): ReactNode {
   const waiting = new Set(live.map(key));
   const mons = new Map<string, WaitingItem[]>();
   for (const h of [...kept.values()].sort((a, b) => a.w.since - b.w.since)) {
-    mons.set(h.agent, [...(mons.get(h.agent) ?? []), h]);
+    mons.set(h.mon, [...(mons.get(h.mon) ?? []), h]);
   }
   const tick = (h: WaitingItem) => {
     setTicked((all) => new Set(all).add(key(h)));
-    void post(todo_url(h.agent), { action: "update", items: [{ id: h.w.id, state: "done" }] }).then((out) => {
+    void post(todo_url(h.mon), { action: "update", items: [{ id: h.w.id, state: "done" }] }).then((out) => {
       if (out.ok !== true) {
         note(text_of(out.error, "Could not tick it."));
         setTicked((all) => new Set([...all].filter((k) => k !== key(h))));
@@ -111,10 +111,10 @@ export function Waiting(): ReactNode {
       </header>
       <div className="scroll">
         {mons.size === 0 ? <p className="lede">Nothing waits on you. What a mon needs from you, an answer, a decision or an approval, shows here.</p> : null}
-        {[...mons].map(([agent, items]) => (
-          <div key={agent} role="group" aria-label={items[0].name} className="waits">
-            <Link to="/a/$agent" params={{ agent }}>
-              <Face picture={items[0].picture} id={agent} size={32} />
+        {[...mons].map(([mon, items]) => (
+          <div key={mon} role="group" aria-label={items[0].name} className="waits">
+            <Link to="/a/$agent" params={{ agent: mon }}>
+              <Face picture={items[0].picture} id={mon} size={32} />
               <b>{items[0].name}</b>
             </Link>
             {items.map((h) => <Card key={key(h)} h={h} handled={!waiting.has(key(h)) || ticked.has(key(h))} tick={() => tick(h)} />)}

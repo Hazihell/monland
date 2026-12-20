@@ -35,6 +35,6 @@ export function wake_read(text: string): Read | null {
 }
 
 // a job's wake, told as agent's job, in a chat other than agent's
-export function wake_relayed(text: string, agent: string): string {
-  return text.replace("] ", "] " + agent + "'s job, ");
+export function wake_relayed(text: string, mon: string): string {
+  return text.replace("] ", "] " + mon + "'s job, ");
 }

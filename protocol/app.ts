@@ -20,7 +20,7 @@ export type Live = { kind: Kind; text: string; of?: string };
 // works, its subagents; edited: when its settings last changed while this
 // server runs, so a settings page open on it reads them again; waits, its
 // todo items waiting on the user
-export type Mate = { id: string; name: string; about: string; picture: string; unread: number; last: string; busy: boolean; archived: number; works?: SessionRow[]; edited?: number; waits: Waiting[] };
+export type MonRow = { id: string; name: string; about: string; picture: string; unread: number; last: string; busy: boolean; archived: number; works?: SessionRow[]; edited?: number; waits: Waiting[] };
 
 export type Waiting = { id: number; text: string; since: number; noted: boolean; options?: string[] };
 
@@ -135,7 +135,7 @@ export type Server =
   | { $: "live"; live: Live[] }
   | ({ $: "state"; replaced?: string } & State)
   | { $: "note"; text: string }
-  | { $: "team"; agents: Mate[] }
+  | { $: "team"; agents: MonRow[] }
   | { $: "error"; text: string; build?: string; wire?: number }
   | ({ $: "ack"; id: string } & Answer)
   | { $: "jobs"; ids: string[] }

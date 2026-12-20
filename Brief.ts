@@ -44,17 +44,17 @@ export namespace Brief {
   // worktree's instructions, named by its path, come first in the first
   // message. A bare one (no parts) is told only how to report: to its
   // agent, or to the lead (its name) that started it
-  export function subagent(agent: { id: string; name: string }, lead: string | null, view: Block[], repo: boolean, own: string, tools: Tools | null, parts: ReadonlySet<Part>, own_skills: ReadonlySet<string>): { system: string; first: Block[] } {
-    const by = lead === null ? agent.name + ", one of the user's AI agents in Montroop," : lead + ", a subagent of " + agent.name + " (one of the user's AI agents in Montroop),";
-    const intro = Prompts.prompt("subagent", { by, agent: lead ?? agent.name });
+  export function subagent(mon: { id: string; name: string }, lead: string | null, view: Block[], repo: boolean, own: string, tools: Tools | null, parts: ReadonlySet<Part>, own_skills: ReadonlySet<string>): { system: string; first: Block[] } {
+    const by = lead === null ? mon.name + ", one of the user's AI agents in Montroop," : lead + ", a subagent of " + mon.name + " (one of the user's AI agents in Montroop),";
+    const intro = Prompts.prompt("subagent", { by, agent: lead ?? mon.name });
     if (parts.size === 0) {
       return { system: intro, first: [] };
     }
-    const pins = parts.has("pins") ? Pins.block(agent.id, false).text.trim() : "";
-    const told = view.length === 0 ? [] : [{ text: Prompts.prompt("view", { whose: agent.name + "'s", who: agent.name, its: "its" }) + "\n\n" + Prompts.prompt("subagent-view") + "\n\n", mark: false }, ...view];
+    const pins = parts.has("pins") ? Pins.block(mon.id, false).text.trim() : "";
+    const told = view.length === 0 ? [] : [{ text: Prompts.prompt("view", { whose: mon.name + "'s", who: mon.name, its: "its" }) + "\n\n" + Prompts.prompt("subagent-view") + "\n\n", mark: false }, ...view];
     const shared = [intro, pins, ...(repo ? told.map((b) => b.text.trim()) : [])].filter((t) => t !== "").join("\n\n");
-    const dir = tools === null ? undefined : Tools.seat(tools, agent.id)?.mem.dir;
-    const kit = tools === null || dir === undefined ? [] : [...(parts.has("devices") ? [Tools.devices(tools, agent.id, dir, agent.name)] : []), ...(parts.has("skills") ? [Tools.skills(tools, own_skills)] : [])];
+    const dir = tools === null ? undefined : Tools.mon_of(tools, mon.id)?.mem.dir;
+    const kit = tools === null || dir === undefined ? [] : [...(parts.has("devices") ? [Tools.devices(tools, mon.id, dir, mon.name)] : []), ...(parts.has("skills") ? [Tools.skills(tools, own_skills)] : [])];
     return { system: shared, first: [...(repo ? [] : told), ...kit, { text: own + "\n\n", mark: false }] };
   }
 }

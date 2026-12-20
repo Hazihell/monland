@@ -24,7 +24,7 @@ async function settings(k: Troop, args: Record<string, unknown>): Promise<string
 // the agent's settings as the app reads them (what it has unread aside)
 async function shown(k: Troop): Promise<Shown> {
   const all = (await k.api("GET", "/api/agents")).json as { agents: Array<Shown & { id: string; unread: number }> };
-  const { unread: _, ...a } = all.agents.find((x) => x.id === k.agent) as Shown & { unread: number };
+  const { unread: _, ...a } = all.agents.find((x) => x.id === k.mon) as Shown & { unread: number };
   return a;
 }
 
@@ -84,11 +84,11 @@ test.concurrent("a system prompt a mon sets keeps the one before in its history,
   const set = await settings(k, { action: "set", prompt: mine });
   expect(set).toStartWith("Changed your settings:\nprompt:\n");
   expect(set).toEndWith("\n-You are Montroop.\n+" + mine + "\nThey apply from your next turn. Your system prompt before is kept in your prompt history: the user can revert to it in your settings in the app, or you can set it back with prompt.");
-  const history = (await k.api("GET", "/api/agents/" + k.agent + "/prompts")).json as { prompt: string; versions: Array<{ id: number; who: string | null; prompt: string }> };
+  const history = (await k.api("GET", "/api/agents/" + k.mon + "/prompts")).json as { prompt: string; versions: Array<{ id: number; who: string | null; prompt: string }> };
   expect(history.prompt).toBe(mine);
   expect(history.versions.map((v) => [v.who, v.prompt])).toEqual([["Montroop", "You are Montroop."]]);
 
-  expect((await k.api("POST", "/api/agents/" + k.agent + "/prompts", { id: history.versions[0].id })).status).toBe(200);
+  expect((await k.api("POST", "/api/agents/" + k.mon + "/prompts", { id: history.versions[0].id })).status).toBe(200);
   expect(await shown(k)).toMatchObject({ prompt: "You are Montroop.", own: false });
 });
 

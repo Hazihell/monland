@@ -173,7 +173,7 @@ function on_stop(stop: () => void): void {
 }
 
 async function host(request: DeviceRequest, url: string, token: string, signal: AbortSignal): Promise<{ text: string; fail: boolean }> {
-  const cwd = DeviceTools.agent_dir(request.cwd);
+  const cwd = DeviceTools.mon_dir(request.cwd);
   const lines: string[] = [];
   let fail = false;
   for (const p of [request.input.paths ?? []].flat().map(String)) {

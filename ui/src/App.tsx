@@ -5,7 +5,7 @@ import { Avatar, Face, look_of } from "./Avatar.tsx";
 import { Composer } from "./Composer.tsx";
 import { intro_end, MOODS, mood_of, noted, show, useMontroop, welcomed } from "./Montroop.ts";
 import { Back, steps_of, turn, TURNS, useBack, useEdgeBack, useStep } from "./Back.tsx";
-import { Agents, Memory, Running, Todo, useLeaving, usePop } from "./Pages.tsx";
+import { Mons, Memory, Running, Todo, useLeaving, usePop } from "./Pages.tsx";
 import { Menu, Panel, useGoing } from "./Panel.tsx";
 import { list_set, panel_set, usePrefs } from "./Prefs.ts";
 import { Timeline } from "./Timeline.tsx";
@@ -14,7 +14,7 @@ import { Waiting } from "./Waiting.tsx";
 
 // the pages few visits open come when first opened
 const Importer  = lazy(() => import("./Importer.tsx"));
-const AgentPage = lazyRouteComponent(() => import("./Agent.tsx"), "AgentPage");
+const MonPage = lazyRouteComponent(() => import("./Mon.tsx"), "MonPage");
 const Look      = lazyRouteComponent(() => import("./Look.tsx"), "Look");
 const Grown     = lazyRouteComponent(() => import("./Grown.tsx"), "Grown");
 const Settings  = lazyRouteComponent(() => import("./Settings.tsx"), "Settings");
@@ -201,7 +201,7 @@ function Shell(): ReactNode {
   return (
     <div className={"shell" + (split ? " split" : "") + tucked + (offline ? " offline" : "")}>
       <div ref={setAurora} className="aurora"><i /><i /><i /></div>
-      {signed ? <>{split ? <aside id="agents" className="side" inert={!listed}><Agents side /></aside> : null}<Outlet />{split ? <Tuck shown={listed} /> : null}</> : <div className="flex h-full"><SignIn /></div>}
+      {signed ? <>{split ? <aside id="agents" className="side" inert={!listed}><Mons side /></aside> : null}<Outlet />{split ? <Tuck shown={listed} /> : null}</> : <div className="flex h-full"><SignIn /></div>}
       <Note />
       <Viewer />
       <Intro />
@@ -214,7 +214,7 @@ function Home(): ReactNode {
   const any = useMontroop((s) => s.team.some((m) => m.archived === 0));
   const listed = usePrefs((s) => s.list);
   if (!wide) {
-    return <Agents />;
+    return <Mons />;
   }
   if (any) {
     return <Waiting />;
@@ -229,8 +229,8 @@ function Home(): ReactNode {
   );
 }
 
-function Tree({ agent }: { agent: string }): ReactNode {
-  return <Grown agent={agent} view={useLocation().hash === "view"} />;
+function Tree({ mon }: { mon: string }): ReactNode {
+  return <Grown mon={mon} view={useLocation().hash === "view"} />;
 }
 
 // the name on a glass pill over the face's chin, and after it what the face
@@ -276,11 +276,11 @@ function Tag({ name, note, calm }: { name: string; note: string; calm: boolean }
 }
 
 // an agent's chat
-function Chat({ agent }: { agent: string }): ReactNode {
+function Chat({ mon }: { mon: string }): ReactNode {
   const navigate = useNavigate();
-  const mate = useMontroop((s) => s.team.find((m) => m.id === agent));
-  const loaded = useMontroop((s) => s.loaded && s.agent === agent);
-  const mood = useMontroop((s) => (mate === undefined ? "idle" : mood_of(mate, s)));
+  const mon_row = useMontroop((s) => s.team.find((m) => m.id === mon));
+  const loaded = useMontroop((s) => s.loaded && s.mon === mon);
+  const mood = useMontroop((s) => (mon_row === undefined ? "idle" : mood_of(mon_row, s)));
   const offline = useMontroop((s) => s.offline);
   const welcome = useMontroop((s) => s.welcome);
   const [head, setHead] = useState<HTMLElement | null>(null);
@@ -288,26 +288,26 @@ function Chat({ agent }: { agent: string }): ReactNode {
   const back = useBack("/");
   const wider = useMedia(WIDER);
   const shown = usePrefs((s) => s.panel);
-  const going = useGoing(agent);
-  const waits = mate?.waits.length ?? 0;
-  const pop = usePop(going, agent);
-  const popWaits = usePop(waits, agent);
-  const [menu, openMenu, closeMenu] = useStep(agent, "about");
+  const going = useGoing(mon);
+  const waits = mon_row?.waits.length ?? 0;
+  const pop = usePop(going, mon);
+  const popWaits = usePop(waits, mon);
+  const [menu, openMenu, closeMenu] = useStep(mon, "about");
   const [drawn, gone] = useLeaving(menu && !wider);
   const [face, setFace] = useState<HTMLButtonElement | null>(null);
   const panel = wider && shown;
   useEdgeBack(page, back);
   useEffect(() => {
-    show(agent);
+    show(mon);
     return () => show(null);
-  }, [agent]);
+  }, [mon]);
   // the server shows another agent's chat when it has none of this one
   useEffect(() => useMontroop.subscribe((s) => {
-    if (s.loaded && s.agent !== agent) {
-      void navigate({ to: "/a/$agent", params: { agent: s.agent }, replace: true });
+    if (s.loaded && s.mon !== mon) {
+      void navigate({ to: "/a/$agent", params: { agent: s.mon }, replace: true });
     }
-  }), [agent, navigate]);
-  const archived = (mate?.archived ?? 0) !== 0;
+  }), [mon, navigate]);
+  const archived = (mon_row?.archived ?? 0) !== 0;
   const doing = offline ? "Offline" : archived ? "Archived" : MOODS[mood];
   const note = offline || archived ? doing : "";
   return (
@@ -315,39 +315,39 @@ function Chat({ agent }: { agent: string }): ReactNode {
       <div className="chat relative flex min-h-0 flex-1 flex-col">
         <header className="top">
           <Back to="/" label="Back to your mons" />
-          {going > 0 && !panel ? <Link to="/a/$agent/running" params={{ agent }} className="runs-n" aria-label={going + " at work"}><PlayIcon size={16} /><b key={going} className={pop}>{going}</b></Link> : null}
-          <button ref={setFace} type="button" className="isl" aria-haspopup={wider ? undefined : "menu"} aria-expanded={wider ? panel : menu} aria-label={[mate?.name ?? "This mon", doing].filter((t) => t !== "").join(", ")} onClick={() => (wider ? panel_set(!shown) : openMenu())}>
+          {going > 0 && !panel ? <Link to="/a/$agent/running" params={{ agent: mon }} className="runs-n" aria-label={going + " at work"}><PlayIcon size={16} /><b key={going} className={pop}>{going}</b></Link> : null}
+          <button ref={setFace} type="button" className="isl" aria-haspopup={wider ? undefined : "menu"} aria-expanded={wider ? panel : menu} aria-label={[mon_row?.name ?? "This mon", doing].filter((t) => t !== "").join(", ")} onClick={() => (wider ? panel_set(!shown) : openMenu())}>
             <span className={archived ? "grayscale-60" : undefined}>
-              <Face picture={mate?.picture ?? ""} id={agent} mood={mood} size={FACE} />
+              <Face picture={mon_row?.picture ?? ""} id={mon} mood={mood} size={FACE} />
             </span>
-            <Tag name={mate?.name ?? ""} note={note} calm={!offline} />
+            <Tag name={mon_row?.name ?? ""} note={note} calm={!offline} />
           </button>
-          {waits > 0 && !panel ? <Link to="/a/$agent/todo" params={{ agent }} className="waits-n" aria-label={waits + " waiting on you"}><HandPalmIcon size={16} /><b key={waits} className={popWaits}>{waits}</b></Link> : null}
+          {waits > 0 && !panel ? <Link to="/a/$agent/todo" params={{ agent: mon }} className="waits-n" aria-label={waits + " waiting on you"}><HandPalmIcon size={16} /><b key={waits} className={popWaits}>{waits}</b></Link> : null}
           <span ref={setHead} className="top-end" />
-          {drawn === false ? null : <Menu agent={agent} face={face} close={closeMenu} leaving={drawn === "leaving"} gone={gone} />}
+          {drawn === false ? null : <Menu mon={mon} face={face} close={closeMenu} leaving={drawn === "leaving"} gone={gone} />}
         </header>
-        <Fragment key={agent}>
+        <Fragment key={mon}>
           {loaded ? <Timeline head={head} /> : <Wait />}
-          <Composer agent={agent} name={mate?.name ?? ""} />
+          <Composer mon={mon} name={mon_row?.name ?? ""} />
         </Fragment>
-        {welcome ? <Suspense><Importer agent={agent} shut={welcomed} /></Suspense> : null}
+        {welcome ? <Suspense><Importer mon={mon} shut={welcomed} /></Suspense> : null}
       </div>
-      {panel ? <Panel agent={agent} /> : null}
+      {panel ? <Panel mon={mon} /> : null}
     </section>
   );
 }
 
 const root     = createRootRoute({ component: Shell });
 const home     = createRoute({ getParentRoute: () => root, path: "/", component: Home });
-const chat     = createRoute({ getParentRoute: () => root, path: "/a/$agent", validateSearch: steps_of, component: () => <Chat agent={chat.useParams().agent} /> });
-const fresh    = createRoute({ getParentRoute: () => root, path: "/new", component: () => <AgentPage agent={null} /> });
-const edit     = createRoute({ getParentRoute: () => root, path: "/a/$agent/edit", component: () => <AgentPage agent={edit.useParams().agent} /> });
-const look     = createRoute({ getParentRoute: () => root, path: "/a/$agent/look", component: () => <Look agent={look.useParams().agent} /> });
-const running  = createRoute({ getParentRoute: () => root, path: "/a/$agent/running", component: () => <Running agent={running.useParams().agent} /> });
-const todo     = createRoute({ getParentRoute: () => root, path: "/a/$agent/todo", component: () => <Todo agent={todo.useParams().agent} /> });
-const work     = createRoute({ getParentRoute: () => root, path: "/a/$agent/w/$id", component: () => <WorkPage key={work.useParams().id} agent={work.useParams().agent} id={work.useParams().id} /> });
-const memory   = createRoute({ getParentRoute: () => root, path: "/a/$agent/memory", component: () => <Memory agent={memory.useParams().agent} /> });
-const tree     = createRoute({ getParentRoute: () => root, path: "/a/$agent/tree", component: () => <Tree agent={tree.useParams().agent} /> });
+const chat     = createRoute({ getParentRoute: () => root, path: "/a/$agent", validateSearch: steps_of, component: () => <Chat mon={chat.useParams().agent} /> });
+const fresh    = createRoute({ getParentRoute: () => root, path: "/new", component: () => <MonPage mon={null} /> });
+const edit     = createRoute({ getParentRoute: () => root, path: "/a/$agent/edit", component: () => <MonPage mon={edit.useParams().agent} /> });
+const look     = createRoute({ getParentRoute: () => root, path: "/a/$agent/look", component: () => <Look mon={look.useParams().agent} /> });
+const running  = createRoute({ getParentRoute: () => root, path: "/a/$agent/running", component: () => <Running mon={running.useParams().agent} /> });
+const todo     = createRoute({ getParentRoute: () => root, path: "/a/$agent/todo", component: () => <Todo mon={todo.useParams().agent} /> });
+const work     = createRoute({ getParentRoute: () => root, path: "/a/$agent/w/$id", component: () => <WorkPage key={work.useParams().id} mon={work.useParams().agent} id={work.useParams().id} /> });
+const memory   = createRoute({ getParentRoute: () => root, path: "/a/$agent/memory", component: () => <Memory mon={memory.useParams().agent} /> });
+const tree     = createRoute({ getParentRoute: () => root, path: "/a/$agent/tree", component: () => <Tree mon={tree.useParams().agent} /> });
 const settings = createRoute({ getParentRoute: () => root, path: "/settings", component: Settings });
 const waiting  = createRoute({ getParentRoute: () => root, path: "/waiting", component: Waiting });
 

@@ -1,7 +1,7 @@
 import { CheckIcon } from "@phosphor-icons/react";
 import { useState, type CSSProperties, type ReactNode } from "react";
 import { text_of } from "../../lib/json.ts";
-import type { Mate } from "../../protocol/app.ts";
+import type { MonRow } from "../../protocol/app.ts";
 import { post } from "../../lib/post.ts";
 import { BODIES, DETAILS, LOOKS, type Part } from "../../lib/looks.ts";
 import { Avatar, look_of, look_text, Outline, type Look as Drawn, type Mood } from "./Avatar.tsx";
@@ -16,14 +16,14 @@ const TRY: Mood[] = ["idle", "thinking", "working", "writing", "asking", "done",
 type Saved = { id: string; name: string; about: string; prompt: string };
 
 // the agent's other fields go back as they are: the server takes an agent whole
-async function save(agent: string, look: Drawn): Promise<string> {
+async function save(mon: string, look: Drawn): Promise<string> {
   const res = await fetch("/api/agents").catch(() => null);
   const all = res?.ok === true ? ((await res.json().catch(() => null)) as { agents: Saved[] } | null) : null;
-  const a = all?.agents.find((x) => x.id === agent);
+  const a = all?.agents.find((x) => x.id === mon);
   if (a === undefined) {
     return "Could not read the mon. Try again in a moment.";
   }
-  const out = await post("/api/agents/" + agent, { name: a.name, about: a.about, prompt: a.prompt, picture: look_text(look) });
+  const out = await post("/api/agents/" + mon, { name: a.name, about: a.about, prompt: a.prompt, picture: look_text(look) });
   return out.error === undefined ? "" : text_of(out.error, "Could not save the look.");
 }
 
@@ -37,15 +37,15 @@ function Colors({ list, on, pick, label }: { list: string[]; on: string; pick: (
 
 // the avatar's editor, opened once the agent is known: every pick shows on
 // the big one at once, in the mood chosen to try it
-function Editor({ agent, mate }: { agent: string; mate: Mate }): ReactNode {
-  const back = useBack("/a/" + agent + "/edit");
-  const [look, setLook] = useState(() => look_of(mate.picture, agent));
+function Editor({ mon, mon_row }: { mon: string; mon_row: MonRow }): ReactNode {
+  const back = useBack("/a/" + mon + "/edit");
+  const [look, setLook] = useState(() => look_of(mon_row.picture, mon));
   const [mood, setMood] = useState<Mood>("idle");
   const [part, setPart] = useState<Part>("shape");
   const [saving, setSaving] = useState(false);
   const done = () => {
     setSaving(true);
-    void save(agent, look).then((error) => {
+    void save(mon, look).then((error) => {
       setSaving(false);
       if (error === "") {
         back();
@@ -57,8 +57,8 @@ function Editor({ agent, mate }: { agent: string; mate: Mate }): ReactNode {
   return (
     <section className="page">
       <header className="head">
-        <Back to={"/a/" + agent + "/edit"} label="Back to its settings" />
-        <h1>{mate.name}</h1>
+        <Back to={"/a/" + mon + "/edit"} label="Back to its settings" />
+        <h1>{mon_row.name}</h1>
         <button type="button" className="round go" aria-label="Save the look" disabled={saving} onClick={done}><CheckIcon size={22} weight="bold" /></button>
       </header>
       <div className="scroll">
@@ -87,7 +87,7 @@ function Editor({ agent, mate }: { agent: string; mate: Mate }): ReactNode {
   );
 }
 
-export function Look({ agent }: { agent: string }): ReactNode {
-  const mate = useMontroop((s) => s.team.find((m) => m.id === agent));
-  return mate === undefined ? <section className="page" /> : <Editor key={agent} agent={agent} mate={mate} />;
+export function Look({ mon }: { mon: string }): ReactNode {
+  const mon_row = useMontroop((s) => s.team.find((m) => m.id === mon));
+  return mon_row === undefined ? <section className="page" /> : <Editor key={mon} mon={mon} mon_row={mon_row} />;
 }

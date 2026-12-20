@@ -203,20 +203,20 @@ function Slashes({ id, found, on, choose, point, leaving, gone }: { id: string; 
   );
 }
 
-export function Composer({ agent, name }: { agent: string; name: string }): ReactNode {
+export function Composer({ mon, name }: { mon: string; name: string }): ReactNode {
   const stoppable = useMontroop((s) => s.stoppable);
   const asleep = useMontroop((s) => s.mood === "sleeping");
   const knobs = useMontroop((s) => s.knobs);
   const hearing = useMontroop((s) => s.hearing);
   const skills = useMontroop((s) => s.skills);
-  const draft = "montroop.draft." + agent;
+  const draft = "montroop.draft." + mon;
   const [text, setText] = useState(() => sessionStorage.getItem(draft) ?? "");
   const [items, setItems] = useState<Item[]>([]);
-  const refs = useRefs((s) => s[agent]) ?? [];
-  const answer = useAnswer((s) => s[agent]);
+  const refs = useRefs((s) => s[mon]) ?? [];
+  const answer = useAnswer((s) => s[mon]);
   const [had, setHad] = useState<string>();
   const [stream, setStream] = useState<MediaStream | null>(null);
-  const [shown, show_knobs, shut] = useStep(agent, "knobs");
+  const [shown, show_knobs, shut] = useStep(mon, "knobs");
   const [menu, gone] = useLeaving(shown);
   const [focused, setFocused] = useState(false);
   // opened with the picker on a phone, the box stays open, its keyboard put
@@ -271,11 +271,11 @@ export function Composer({ agent, name }: { agent: string; name: string }): Reac
     if (answer === undefined) {
       return;
     }
-    answer_taken(agent);
+    answer_taken(mon);
     const el = area.current;
     el?.focus();
     el?.setSelectionRange(el.value.length, el.value.length);
-  }, [agent, answer]);
+  }, [mon, answer]);
 
   const choose = (s: Slash) => {
     type("/" + s.name + " ");
@@ -294,12 +294,12 @@ export function Composer({ agent, name }: { agent: string; name: string }): Reac
       return;
     }
     after.current = false;
-    const said = [text.trim(), [...refs.map((r) => ref_md(agent, r)), ...now.map(md_of)].join("\n")].filter((t) => t !== "").join("\n\n");
+    const said = [text.trim(), [...refs.map((r) => ref_md(mon, r)), ...now.map(md_of)].join("\n")].filter((t) => t !== "").join("\n\n");
     act({ $: "Send", text: said }, () => setText((t) => (t.trim() === "" ? said : t)));
     now.forEach((i) => i.peek !== "" && URL.revokeObjectURL(i.peek));
     type("");
     setItems([]);
-    refs_clear(agent);
+    refs_clear(mon);
     TOUCH && area.current?.blur();
   };
 
@@ -323,7 +323,7 @@ export function Composer({ agent, name }: { agent: string; name: string }): Reac
     added.forEach((item, k) => {
       const xhr = new XMLHttpRequest();
       ups.current.set(item.key, xhr);
-      xhr.open("POST", "/api/media?agent=" + encodeURIComponent(agent) + "&name=" + encodeURIComponent(files[k].name));
+      xhr.open("POST", "/api/media?agent=" + encodeURIComponent(mon) + "&name=" + encodeURIComponent(files[k].name));
       xhr.upload.onprogress = (ev) => change(item.key, { part: ev.lengthComputable ? ev.loaded / ev.total : 0 });
       xhr.onloadend = () => {
         if (ups.current.get(item.key) !== xhr) {
@@ -486,7 +486,7 @@ export function Composer({ agent, name }: { agent: string; name: string }): Reac
                     <b>{r.label === "" ? "Todo " + r.id : r.label}</b>
                     <small>Todo {r.id}</small>
                   </span>
-                  <button type="button" aria-label={"Remove todo " + r.id} onClick={() => ref_drop(agent, r.id)}><XIcon size={14} weight="bold" /></button>
+                  <button type="button" aria-label={"Remove todo " + r.id} onClick={() => ref_drop(mon, r.id)}><XIcon size={14} weight="bold" /></button>
                 </li>
               ))}
               {items.map((item) => (
