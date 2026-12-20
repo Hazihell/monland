@@ -26,7 +26,6 @@ export default defineConfig(
     },
   },
   { files: ["ui/src/*.tsx"], extends: [hooks.configs.flat.recommended] },
-  // the app's bundle runs in a browser; a type import leaves no code in it
   {
     files: ["ui/src/**"],
     rules: {
