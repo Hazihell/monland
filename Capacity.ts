@@ -17,7 +17,7 @@
 import * as fs from "node:fs";
 import * as os from "node:os";
 import { readings, spent } from "./Service.ts";
-import { Session } from "./Session.ts";
+import { Submon } from "./Submon.ts";
 
 // a share of the computer: cores busy and memory held, in bytes (null:
 // not measured yet)
@@ -69,7 +69,7 @@ export namespace Capacity {
   export function now(mon: string, lead: string | null = null): State {
     sample();
     fresh();
-    const live = Session.list(null).filter((s) => s.status === "running");
+    const live = Submon.list(null).filter((s) => s.status === "running");
     const mine = live.filter((s) => s.agent === mon && (lead === null || s.parent === lead));
     const cores = os.availableParallelism();
     const share = busy(TICKS.length > 1 ? TICKS[0].line : null, TICKS.at(-1)?.line ?? null, os.loadavg()[0], cores);
@@ -101,7 +101,7 @@ export namespace Capacity {
   export function used(id: string): string | null {
     fresh();
     const u = USED.get(id);
-    const s = Session.get(id);
+    const s = Submon.get(id);
     if (u === undefined || u.most.memory === null || s === null || (s.status === "running" && u.unit !== s.unit)) {
       return null;
     }
@@ -167,7 +167,7 @@ export namespace Capacity {
 
   function measure(): void {
     MEASURED = performance.now();
-    const all = Session.list(null);
+    const all = Submon.list(null);
     const ids = new Set(all.map((s) => s.id));
     [...USED.keys()].filter((id) => !ids.has(id)).forEach((id) => USED.delete(id));
     const live = all.filter((s) => s.status === "running" && s.unit !== "");
@@ -197,7 +197,7 @@ export namespace Capacity {
     return a === null ? b : b === null ? a : Math.max(a, b);
   }
 
-  function summed(list: Session[]): Total {
+  function summed(list: Submon[]): Total {
     const now = list.flatMap((s) => USED.get(s.id)?.now ?? []);
     const sum = (k: keyof Use) => now.reduce<number | null>((a, u) => (u[k] === null ? a : (a ?? 0) + u[k]), null);
     return { cores: sum("cores"), memory: sum("memory"), missing: list.length - now.length };

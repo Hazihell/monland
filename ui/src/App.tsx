@@ -18,7 +18,7 @@ const MonPage = lazyRouteComponent(() => import("./Mon.tsx"), "MonPage");
 const Look      = lazyRouteComponent(() => import("./Look.tsx"), "Look");
 const Grown     = lazyRouteComponent(() => import("./Grown.tsx"), "Grown");
 const Settings  = lazyRouteComponent(() => import("./Settings.tsx"), "Settings");
-const WorkPage  = lazyRouteComponent(() => import("./Work.tsx"), "WorkPage");
+const SubmonPage  = lazyRouteComponent(() => import("./Submon.tsx"), "SubmonPage");
 
 const NOTE = 6000;
 // the face over a chat, in px: .isl's height
@@ -345,13 +345,13 @@ const edit     = createRoute({ getParentRoute: () => root, path: "/a/$agent/edit
 const look     = createRoute({ getParentRoute: () => root, path: "/a/$agent/look", component: () => <Look mon={look.useParams().agent} /> });
 const running  = createRoute({ getParentRoute: () => root, path: "/a/$agent/running", component: () => <Running mon={running.useParams().agent} /> });
 const todo     = createRoute({ getParentRoute: () => root, path: "/a/$agent/todo", component: () => <Todo mon={todo.useParams().agent} /> });
-const work     = createRoute({ getParentRoute: () => root, path: "/a/$agent/w/$id", component: () => <WorkPage key={work.useParams().id} mon={work.useParams().agent} id={work.useParams().id} /> });
+const submon     = createRoute({ getParentRoute: () => root, path: "/a/$agent/w/$id", component: () => <SubmonPage key={submon.useParams().id} mon={submon.useParams().agent} id={submon.useParams().id} /> });
 const memory   = createRoute({ getParentRoute: () => root, path: "/a/$agent/memory", component: () => <Memory mon={memory.useParams().agent} /> });
 const tree     = createRoute({ getParentRoute: () => root, path: "/a/$agent/tree", component: () => <Tree mon={tree.useParams().agent} /> });
 const settings = createRoute({ getParentRoute: () => root, path: "/settings", component: Settings });
 const waiting  = createRoute({ getParentRoute: () => root, path: "/waiting", component: Waiting });
 
-export const router = createRouter({ routeTree: root.addChildren([home, chat, fresh, edit, look, running, todo, work, memory, tree, settings, waiting]), defaultViewTransition: TURNS && { types: turn } });
+export const router = createRouter({ routeTree: root.addChildren([home, chat, fresh, edit, look, running, todo, submon, memory, tree, settings, waiting]), defaultViewTransition: TURNS && { types: turn } });
 
 declare module "@tanstack/react-router" {
   interface Register {

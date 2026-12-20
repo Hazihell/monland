@@ -7,7 +7,7 @@
 // message`, `troop notify` and `troop subagent` (Remote) are its clients.
 
 import { rec } from "./lib/json.ts";
-import { Sessions } from "./Sessions.ts";
+import { Submons } from "./Submons.ts";
 import { Team } from "./Team.ts";
 import { Token } from "./Token.ts";
 import { Tools } from "./Tools.ts";
@@ -34,7 +34,7 @@ export namespace Script {
     if (one !== null && req.method === "GET") {
       const s = Number(new URL(req.url).searchParams.get("wait") ?? 0);
       const ms = Math.min(Math.max(0, Number.isFinite(s) ? s : 0), WAIT_MOST) * 1000;
-      const waited = await Sessions.waited(t.agent, one[1], ms, req.signal);
+      const waited = await Submons.waited(t.agent, one[1], ms, req.signal);
       return waited === null ? Response.json({ error: "No subagent " + one[1] + " of " + mon.name + "'s." }, { status: 404 }) : Response.json(waited);
     }
     const tool = /^\/api\/script\/([a-z]+)$/.exec(p)?.[1];

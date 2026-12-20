@@ -46,6 +46,6 @@ test("a subagent's brief has no instructions for all mons", () => {
   Team.rules_set("Rule x7q.", null);
   const mon = { id: Team.first().id, name: "Mon" };
   for (const parts of [new Set<never>(), new Set(["view", "pins"] as const)]) {
-    expect(JSON.stringify(Brief.subagent(mon, null, [{ text: "A view.", mark: false }], true, "here", null, parts, new Set()))).not.toContain("x7q");
+    expect(JSON.stringify(Brief.submon(mon, null, [{ text: "A view.", mark: false }], true, "here", null, parts, new Set()))).not.toContain("x7q");
   }
 });

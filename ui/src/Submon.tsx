@@ -9,7 +9,7 @@ import * as View from "./View.ts";
 import { post } from "../../lib/post.ts";
 import { clock } from "../../lib/time.ts";
 import { PICTURE, VIDEO } from "../../lib/media.ts";
-import type { SessionPage, SessionRow } from "../../protocol/app.ts";
+import type { SubmonDetail, SubmonRow } from "../../protocol/app.ts";
 import type { Item } from "../../Todo.ts";
 import type { Told } from "../../Wire.ts";
 import { Back } from "./Back.tsx";
@@ -18,7 +18,7 @@ import { Blocks } from "./Markdown.tsx";
 import { CallBody, ToolIcon } from "./Rows.tsx";
 import { todo_left, TodoList, useTodo } from "./Todo.tsx";
 import { viewer_open } from "./Viewer.tsx";
-import { useNow, useWorks, work_act, work_live, work_stoppable, work_workers, STATES, WorkFace, WorkLine, WorkState, WorkStop } from "./Works.tsx";
+import { useNow, useSubmons, submon_act, submon_live, submon_stoppable, led_by, STATES, SubmonFace, SubmonLine, SubmonState, SubmonStop } from "./Submons.tsx";
 
 // one subagent's page: what it is and does now, how it runs, its log as
 // it comes (newest at the bottom, followed while at the bottom), its
@@ -36,16 +36,16 @@ const QUIET = new Set(["began", "heard", "result", "used", "lifted"]);
 
 // the subagent as the server has it; "gone": it has none such; null: it
 // could not be reached
-async function load(id: string, query: string): Promise<SessionPage | "gone" | null> {
+async function load(id: string, query: string): Promise<SubmonDetail | "gone" | null> {
   const res = await fetch("/api/sessions/" + id + "?" + query).catch(() => null);
-  return res?.status === 404 ? "gone" : res?.ok === true ? ((await res.json()) as SessionPage) : null;
+  return res?.status === 404 ? "gone" : res?.ok === true ? ((await res.json()) as SubmonDetail) : null;
 }
 
 // the subagent and its log: the latest page, then what comes after it each
 // time its row in the team changes (moved) or again is called, and earlier
 // pages as asked
-function useDetail(id: string, moved: string): { d: SessionPage | null; log: Told[]; gone: boolean; earlier: () => void; again: () => void } {
-  const [d, setD] = useState<SessionPage | null>(null);
+function useDetail(id: string, moved: string): { d: SubmonDetail | null; log: Told[]; gone: boolean; earlier: () => void; again: () => void } {
+  const [d, setD] = useState<SubmonDetail | null>(null);
   const [log, setLog] = useState<Told[]>([]);
   const [gone, setGone] = useState(false);
   const [asked, setAsked] = useState(0);
@@ -182,7 +182,7 @@ function SayBox({ id, name, live, sent }: { id: string; name: string; live: bool
       return;
     }
     setSending(true);
-    const out = await work_act(id, "say", { text: text.trim(), request: req.current, mode });
+    const out = await submon_act(id, "say", { text: text.trim(), request: req.current, mode });
     setSending(false);
     if (out !== null) {
       req.current = View.uuid();
@@ -221,16 +221,16 @@ function SayBox({ id, name, live, sent }: { id: string; name: string; live: bool
 // where it stands among its agent's subagents: the lead that started it,
 // the workers it leads, and the schedules that wake it, each worker and the
 // lead opening its page
-function Kin({ mon, row, works, timers, now }: { mon: string; row: SessionRow; works: SessionRow[]; timers: Timer[]; now: number }): ReactNode {
-  const lead = works.find((w) => w.id === row.parent);
-  const below = work_workers(works, row);
+function Kin({ mon, row, submons, timers, now }: { mon: string; row: SubmonRow; submons: SubmonRow[]; timers: Timer[]; now: number }): ReactNode {
+  const lead = submons.find((w) => w.id === row.parent);
+  const below = led_by(submons, row);
   if (lead === undefined && below.length === 0 && timers.length === 0) {
     return null;
   }
   return (
     <nav className="work-kin" aria-label="Its lead, workers and schedules">
-      {lead === undefined ? null : <Link to="/a/$agent/w/$id" params={{ agent: mon, id: lead.id }}><WorkFace w={lead} size={22} /><span>Lead <b>{lead.name}</b></span></Link>}
-      {below.map((w) => <Link key={w.id} to="/a/$agent/w/$id" params={{ agent: mon, id: w.id }}><WorkFace w={w} size={22} /><b>{w.name}</b><WorkState w={w} now={now} /></Link>)}
+      {lead === undefined ? null : <Link to="/a/$agent/w/$id" params={{ agent: mon, id: lead.id }}><SubmonFace w={lead} size={22} /><span>Lead <b>{lead.name}</b></span></Link>}
+      {below.map((w) => <Link key={w.id} to="/a/$agent/w/$id" params={{ agent: mon, id: w.id }}><SubmonFace w={w} size={22} /><b>{w.name}</b><SubmonState w={w} now={now} /></Link>)}
       {timers.map((t) => <span key={t.id} title={timer_line(t)}><AlarmIcon size={16} />Wakes {clock(Date.parse(t.at), now)}{t.cron === null ? "" : ", then again"}</span>)}
     </nav>
   );
@@ -255,7 +255,7 @@ function Plan({ id, todo }: { id: string; todo: Item[] }): ReactNode {
 
 // the log and what goes with it: the messages sent, in the order things
 // came; its media under the entry that names it, the rest at the end
-function Log({ d, log, id, live, earlier }: { d: SessionPage; log: Told[]; id: string; live: boolean; earlier: () => void }): ReactNode {
+function Log({ d, log, id, live, earlier }: { d: SubmonDetail; log: Told[]; id: string; live: boolean; earlier: () => void }): ReactNode {
   const working = live && d.waits !== "limit";
   const results = new Map(log.flatMap((t) => (t.ev.k === "result" ? [[t.ev.id, { text: t.ev.text, error: t.ev.error }] as const] : [])));
   const placed = new Map<number, string[]>();
@@ -301,15 +301,15 @@ function Log({ d, log, id, live, earlier }: { d: SessionPage; log: Told[]; id: s
   );
 }
 
-export function WorkPage({ mon, id }: { mon: string; id: string }): ReactNode {
+export function SubmonPage({ mon, id }: { mon: string; id: string }): ReactNode {
   const navigate = useNavigate();
-  const works = useWorks(mon);
-  const row = works.find((w) => w.id === id);
+  const submons = useSubmons(mon);
+  const row = submons.find((w) => w.id === id);
   const { d, log, gone, earlier, again } = useDetail(id, row === undefined ? "" : String(row.at));
   const scroll = useRef<HTMLDivElement>(null);
   const held = useRef({ bottom: true, height: 0, first: -1 });
-  const live = row !== undefined && work_live(row);
-  const stoppable = row !== undefined && work_stoppable(works, row);
+  const live = row !== undefined && submon_live(row);
+  const stoppable = row !== undefined && submon_stoppable(submons, row);
   const now = useNow(live);
   useEffect(() => {
     show(mon, false);
@@ -368,7 +368,7 @@ export function WorkPage({ mon, id }: { mon: string; id: string }): ReactNode {
     }
     const out = await post("/api/sessions/" + id + "/archive", { force: false });
     const sure = out.ok === true || confirm(text_of(out.error, "Could not archive it.") + "\n\nArchive it anyway? Work found nowhere else is lost for good.");
-    if (out.ok === true || (sure && (await work_act(id, "archive", { force: true })) !== null)) {
+    if (out.ok === true || (sure && (await submon_act(id, "archive", { force: true })) !== null)) {
       archived();
     }
   };
@@ -376,17 +376,17 @@ export function WorkPage({ mon, id }: { mon: string; id: string }): ReactNode {
     <section className="page work-page">
       <header className="head">
         <Back to={"/a/" + mon + "/running"} label="Back to what runs" />
-        {row === undefined ? null : <WorkFace w={row} size={40} />}
+        {row === undefined ? null : <SubmonFace w={row} size={40} />}
         <h1 title={name}>{name}</h1>
-        {stoppable && row !== undefined ? <WorkStop works={works} w={row} /> : null}
-        {stopped ? <button type="button" className="round go" aria-label="Resume" title="Resume" onClick={() => void work_act(id, "resume")}><ArrowClockwiseIcon size={18} weight="bold" /></button> : null}
-        {row !== undefined && !live && !work_workers(works, row).some(work_live) ? <button type="button" className="round gl" aria-label="Archive" title="Archive" onClick={() => void archive()}><ArchiveIcon size={20} /></button> : null}
+        {stoppable && row !== undefined ? <SubmonStop submons={submons} w={row} /> : null}
+        {stopped ? <button type="button" className="round go" aria-label="Resume" title="Resume" onClick={() => void submon_act(id, "resume")}><ArrowClockwiseIcon size={18} weight="bold" /></button> : null}
+        {row !== undefined && !live && !led_by(submons, row).some(submon_live) ? <button type="button" className="round gl" aria-label="Archive" title="Archive" onClick={() => void archive()}><ArchiveIcon size={20} /></button> : null}
       </header>
       <div className="work-sub">
-        <p>{row === undefined ? d === null ? "" : d.archived ? "Archived" : STATES[d.status] : <WorkLine w={row} now={now} how />}</p>
+        <p>{row === undefined ? d === null ? "" : d.archived ? "Archived" : STATES[d.status] : <SubmonLine w={row} now={now} how />}</p>
         {d === null || d.branch === "" ? null : <p><bdi className="branch">{d.branch}</bdi></p>}
       </div>
-      {row === undefined ? null : <Kin mon={mon} row={row} works={works} timers={d?.timers ?? []} now={now} />}
+      {row === undefined ? null : <Kin mon={mon} row={row} submons={submons} timers={d?.timers ?? []} now={now} />}
       {d === null || d.archived ? null : <Plan id={id} todo={d.todo} />}
       <div ref={scroll} className="scroll work-log" onScroll={scrolled}>
         <div>

@@ -17,7 +17,7 @@ import { Wire, type Told } from "./Wire.ts";
 import { wake_text, type Wake } from "./lib/wake.ts";
 
 // who a subagent is in its agent's chat
-const SUBAGENT = "Subagent ";
+const SUBMON = "Subagent ";
 
 export type Status = "running" | "done" | "failed" | "stopped";
 
@@ -41,7 +41,7 @@ type Step = "ended" | "failed" | "stop" | "run";
 // archived once its run is over; asks: how many messages whoever started
 // it has sent it, which tells which of the tasks it was given a device's
 // job it started is for
-export type Session = {
+export type Submon = {
   id: string; name: string; agent: string; repo: string; base: string; branch: string; worktree: string;
   provider: string; account: string; model: string; effort: string; memory: number; write: number;
   dir: string; status: Status; sdk: string; ack: number; launches: number;
@@ -83,7 +83,7 @@ type Note = { about: string; text: string };
 // whether a device's job a session started for its latest task runs (or
 // a worker's of its, for the worker's), which the server knows and the
 // record doesn't
-type Jobs = (session: string) => boolean;
+type Jobs = (submon: string) => boolean;
 
 const NEXT: Record<Status, Partial<Record<Step, Status>>> = {
   running : { ended: "done", failed: "failed", stop: "stopped" },
@@ -111,7 +111,7 @@ const LAST = 300;
 
 const NOTHING = "(it said nothing)";
 
-const WORKERS = "select name from work_sessions where parent = ?1 and archived = 0 and status = 'running'";
+const LEAD_SUBMONS = "select name from work_sessions where parent = ?1 and archived = 0 and status = 'running'";
 
 function fit(db: Database, name: string, columns: string[]): void {
   db.run("create table if not exists " + name + " (" + columns.join(", ") + ")");
@@ -134,7 +134,7 @@ function fit(db: Database, name: string, columns: string[]): void {
   }
 }
 
-export namespace Session {
+export namespace Submon {
 
   function opened() {
     const db = Disk.open();
@@ -153,32 +153,32 @@ export namespace Session {
   }
 
   // who it is in its agent's wakes
-  export function label(s: Pick<Session, "name">): string {
-    return SUBAGENT + s.name;
+  export function label(s: Pick<Submon, "name">): string {
+    return SUBMON + s.name;
   }
 
   // a new record, its first run started on prompt
-  export function add(s: Omit<Session, "status" | "sdk" | "ack" | "launches" | "unit" | "sock" | "last" | "made" | "at" | "archived" | "asks">, prompt: string): Session {
+  export function add(s: Omit<Submon, "status" | "sdk" | "ack" | "launches" | "unit" | "sock" | "last" | "made" | "at" | "archived" | "asks">, prompt: string): Submon {
     const db = opened();
     const now = Date.now();
     db.transaction(() => {
       db.query("insert into work_sessions (id, name, agent, repo, base, branch, worktree, account, model, provider, effort, memory, write, dir, status, made, at, script, parent, report, ephemeral) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'running', ?, ?, ?, ?, ?, ?)").run(s.id, s.name, s.agent, s.repo, s.base, s.branch, s.worktree, s.account, s.model, s.provider, s.effort, s.memory, s.write, s.dir, now, now, s.script, s.parent, s.report, s.ephemeral);
       db.query("insert into work_runs (session, n, prompt, status, started) values (?, 1, ?, 'running', ?)").run(s.id, prompt, now);
     })();
-    return get(s.id) as Session;
+    return get(s.id) as Submon;
   }
 
-  export function get(id: string): Session | null {
-    return (opened().query("select * from work_sessions where id = ?").get(id) as Session | null) ?? null;
+  export function get(id: string): Submon | null {
+    return (opened().query("select * from work_sessions where id = ?").get(id) as Submon | null) ?? null;
   }
 
   // an agent's sessions not archived, or everyone's, newest first
-  export function list(mon: string | null): Session[] {
-    return opened().query("select * from work_sessions where (? is null or agent = ?) and archived = 0 order by made desc").all(mon, mon) as Session[];
+  export function list(mon: string | null): Submon[] {
+    return opened().query("select * from work_sessions where (? is null or agent = ?) and archived = 0 order by made desc").all(mon, mon) as Submon[];
   }
 
   // no fields: only at moves on, so the app sees a change to what it shows
-  export function set(id: string, fields: Partial<Pick<Session, "launches" | "unit" | "sock" | "archived">>): void {
+  export function set(id: string, fields: Partial<Pick<Submon, "launches" | "unit" | "sock" | "archived">>): void {
     const keys = Object.keys(fields) as Array<keyof typeof fields>;
     opened().query("update work_sessions set " + [...keys.map((k) => k + " = ?"), "at = max(at + 1, ?)"].join(", ") + " where id = ?").run(...keys.map((k) => fields[k] ?? null), Date.now(), id);
   }
@@ -212,7 +212,7 @@ export namespace Session {
     })();
   }
 
-  function taken(db: Database, s: Session, { seq, ev }: Told, jobs: Jobs): Effect[] {
+  function taken(db: Database, s: Submon, { seq, ev }: Told, jobs: Jobs): Effect[] {
     const live = s.status === "running";
     if (ev.k === "began") {
       db.query("update work_sessions set sdk = ? where id = ?").run(ev.sdk, s.id);
@@ -267,14 +267,14 @@ export namespace Session {
   // to whoever started it: done once nothing is left under it (settled),
   // failed or stopped at once, a failed one naming its workers still at
   // work; one that reports to no one wakes no one
-  function noted(db: Database, s: Session, about: string, to: Status, text: string, jobs: Jobs): Effect[] {
+  function noted(db: Database, s: Submon, about: string, to: Status, text: string, jobs: Jobs): Effect[] {
     if (to === "done") {
       return settled(db, s.id, jobs);
     }
     if (s.report === "none") {
       return [];
     }
-    const left = to === "failed" ? (db.query(WORKERS + " order by made, name").all(s.id) as Array<{ name: string }>).map((w) => w.name) : [];
+    const left = to === "failed" ? (db.query(LEAD_SUBMONS + " order by made, name").all(s.id) as Array<{ name: string }>).map((w) => w.name) : [];
     return kept(db, { id: "session " + s.id + " " + about, agent: s.agent, session: s.parent, text: wake_text("subagent", s.name, to + ": " + Wire.clip(text.trim() || NOTHING) + (left.length === 0 ? "" : "\n\nIts workers still at work: " + left.join(", ") + ".")) });
   }
 
@@ -293,7 +293,7 @@ export namespace Session {
   // whether a worker of its is at work, a wake waits for it, a message to
   // it isn't taken in, or it has a schedule
   function busy(db: Database, id: string): boolean {
-    const row = db.query("select exists (" + WORKERS + ") or exists (select 1 from work_wakes where session = ?1 and sent = 0) or exists (select 1 from work_says where session = ?1 and heard = 0) or exists (select 1 from work_timers where session = ?1) as busy").get(id) as { busy: number };
+    const row = db.query("select exists (" + LEAD_SUBMONS + ") or exists (select 1 from work_wakes where session = ?1 and sent = 0) or exists (select 1 from work_says where session = ?1 and heard = 0) or exists (select 1 from work_timers where session = ?1) as busy").get(id) as { busy: number };
     return row.busy === 1;
   }
 
@@ -387,8 +387,8 @@ export namespace Session {
   }
 
   // the calls its holder sent that run or ran
-  export function calls(session: string): Called[] {
-    return opened().query("select * from work_calls where session = ?").all(session) as Called[];
+  export function calls(submon: string): Called[] {
+    return opened().query("select * from work_calls where session = ?").all(submon) as Called[];
   }
 
   // a call its holder sent, once; false: it came already, or the session
@@ -416,12 +416,12 @@ export namespace Session {
 
   // every message sent to the session; heard: 1 taken in by it, 0 not
   // yet, -1 dropped (it was stopped first)
-  export function says(session: string): Array<Say & { heard: number }> {
-    return opened().query("select id, session, text, mode, heard, at from work_says where session = ? order by at").all(session) as Array<Say & { heard: number }>;
+  export function says(submon: string): Array<Say & { heard: number }> {
+    return opened().query("select id, session, text, mode, heard, at from work_says where session = ? order by at").all(submon) as Array<Say & { heard: number }>;
   }
 
-  export function unheard(session: string): Say[] {
-    return opened().query("select id, session, text, mode, at from work_says where session = ? and heard = 0 order by at").all(session) as Say[];
+  export function unheard(submon: string): Say[] {
+    return opened().query("select id, session, text, mode, at from work_says where session = ? and heard = 0 order by at").all(submon) as Say[];
   }
 
   export function unsent(): Kept[] {
@@ -449,18 +449,18 @@ export namespace Session {
   }
 
   // a subagent's schedules, soonest first
-  export function timers(session: string): Timer[] {
-    const rows = opened().query("select timer from work_timers where session = ?").all(session) as Array<{ timer: string }>;
+  export function timers(submon: string): Timer[] {
+    const rows = opened().query("select timer from work_timers where session = ?").all(submon) as Array<{ timer: string }>;
     return rows.map((r) => JSON.parse(r.timer) as Timer).sort((a, b) => Date.parse(a.at) - Date.parse(b.at));
   }
 
-  export function timed(session: string, t: Timer): void {
-    opened().query("insert into work_timers (id, session, timer) values (?, ?, ?)").run(t.id, session, JSON.stringify(t));
+  export function timed(submon: string, t: Timer): void {
+    opened().query("insert into work_timers (id, session, timer) values (?, ?, ?)").run(t.id, submon, JSON.stringify(t));
   }
 
   // false: the subagent has no such schedule
-  export function untimed(session: string, id: string): boolean {
-    return opened().query("delete from work_timers where session = ? and id = ?").run(session, id).changes > 0;
+  export function untimed(submon: string, id: string): boolean {
+    return opened().query("delete from work_timers where session = ? and id = ?").run(submon, id).changes > 0;
   }
 
   // when the next schedule of any subagent comes; null: none
@@ -495,11 +495,11 @@ export namespace Session {
 
   // a subagent stood down: its schedules cancelled and the wakes not yet
   // delivered to it dropped; how many schedules it had
-  export function quiet(session: string): number {
+  export function quiet(submon: string): number {
     const db = opened();
     return db.transaction(() => {
-      db.query("update work_wakes set sent = 1 where session = ? and sent = 0").run(session);
-      return db.query("delete from work_timers where session = ?").run(session).changes;
+      db.query("update work_wakes set sent = 1 where session = ? and sent = 0").run(submon);
+      return db.query("delete from work_timers where session = ?").run(submon).changes;
     })();
   }
 

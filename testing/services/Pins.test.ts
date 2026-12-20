@@ -59,7 +59,7 @@ test("a pin for a few agents reaches each of them, named to each with the others
 test("a subagent's prompt carries its agent's pins and not another agent's", () => {
   Pins.tool({ action: "add", text: "Deals rule." }, deals);
   Pins.tool({ action: "add", text: "Mail rule." }, mail);
-  const sub = Brief.subagent({ id: mail, name: "Mail" }, null, [], false, "own", null, new Set(PARTS), new Set()).system;
+  const sub = Brief.submon({ id: mail, name: "Mail" }, null, [], false, "own", null, new Set(PARTS), new Set()).system;
   expect([sub.includes("Deals rule."), sub.includes("Mail rule.")]).toEqual([false, true]);
 });
 

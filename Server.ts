@@ -35,9 +35,9 @@ import * as Pins from "./Pins.ts";
 import { Todo, type Item } from "./Todo.ts";
 import { Brief } from "./Brief.ts";
 import { MonTurn, type Port } from "./MonTurn.ts";
-import { Session } from "./Session.ts";
-import { Sessions } from "./Sessions.ts";
-import { Subagents } from "./Subagents.ts";
+import { Submon } from "./Submon.ts";
+import { Submons } from "./Submons.ts";
+import { SubmonTool } from "./SubmonTool.ts";
 import { SEARCHES, Tools, type Ran, type MonTools } from "./Tools.ts";
 import { Script } from "./Script.ts";
 import { Token } from "./Token.ts";
@@ -1612,7 +1612,7 @@ function set_state(chat: Chat, msg: Record<string, unknown>, device: string): An
         }
         return {};
       }
-      if (typeof msg.session === "string" && Sessions.report(msg.session, String(msg.id), String(msg.text))) {
+      if (typeof msg.session === "string" && Submons.report(msg.session, String(msg.id), String(msg.text))) {
         return {};
       }
       return wake(chat, { id: String(msg.id), agent: typeof msg.agent === "string" ? msg.agent : chat.who, text: String(msg.text) });
@@ -1861,7 +1861,7 @@ let teamed: ReturnType<typeof setTimeout> | undefined;
 function mon_rows(): MonRow[] {
   return Team.all().map((a) => {
     const chat = chats.get(a.id);
-    return { id: a.id, name: a.name, about: a.about, picture: a.picture, unread: a.unread, last: chat === undefined ? "" : last(chat), busy: chat?.turn.busy === true, edited: EDITED.get(a.id) ?? 0, archived: a.archived, works: Session.list(a.id).map(Sessions.row), waits: Todo.items(a.id).flatMap((i) => (i.state === "waiting" ? [{ id: i.id, text: i.text, since: i.since ?? 0, noted: i.note !== undefined, ...(i.options === undefined ? {} : { options: i.options }) }] : [])) };
+    return { id: a.id, name: a.name, about: a.about, picture: a.picture, unread: a.unread, last: chat === undefined ? "" : last(chat), busy: chat?.turn.busy === true, edited: EDITED.get(a.id) ?? 0, archived: a.archived, works: Submon.list(a.id).map(Submons.row), waits: Todo.items(a.id).flatMap((i) => (i.state === "waiting" ? [{ id: i.id, text: i.text, since: i.since ?? 0, noted: i.note !== undefined, ...(i.options === undefined ? {} : { options: i.options }) }] : [])) };
   });
 }
 
@@ -2277,7 +2277,7 @@ export namespace Main {
       }
     }
     if (p === "/api/sessions" || p.startsWith("/api/sessions/")) {
-      return await Sessions.http(req, p);
+      return await Submons.http(req, p);
     }
     if (p === "/api/tokens" || p.startsWith("/api/tokens/")) {
       return await Token.http(req, p);
@@ -2382,12 +2382,12 @@ export namespace Main {
       }
     });
     Team.all().forEach((mon) => open(mon.id, tools, mon.id === hello));
-    Sessions.boot(tools, async (w) => {
+    Submons.boot(tools, async (w) => {
       const chat = chats.get(w.agent);
       return chat !== undefined && (await wake(chat, w)).error === undefined;
     }, () => team_soon());
     Cleanup.start();
-    Subagents.boot(tools, async (mon) => {
+    SubmonTool.boot(tools, async (mon) => {
       const chat = chats.get(mon);
       if (chat === undefined) {
         return "No agent " + mon + ".";

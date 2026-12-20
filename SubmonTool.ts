@@ -31,9 +31,9 @@ import { Providers } from "./Providers.ts";
 import * as Prompts from "./Prompts.ts";
 import { Capacity } from "./Capacity.ts";
 import { transients } from "./Service.ts";
-import { Session, type Report } from "./Session.ts";
+import { Submon, type Report } from "./Submon.ts";
 import { Setup } from "./Setup.ts";
-import { DIR, NAME, Sessions } from "./Sessions.ts";
+import { DIR, NAME, Submons } from "./Submons.ts";
 import { Team } from "./Team.ts";
 import { SEARCHES, type By, type Tools } from "./Tools.ts";
 import { Worktree } from "./Worktree.ts";
@@ -65,7 +65,7 @@ const HOOKS = {
   pick  : (_mon: string): Pick | null => null,
 };
 
-export namespace Subagents {
+export namespace SubmonTool {
 
   export function boot(tools: Tools, view: typeof HOOKS.view, pick: typeof HOOKS.pick): void {
     Object.assign(HOOKS, { tools, view, pick });
@@ -85,7 +85,7 @@ export namespace Subagents {
   // that agent's, or a lead of that agent's
   export async function tool(mon: string, args: Record<string, unknown>, by: By): Promise<Out> {
     if (text_of(args.action, "") !== "start") {
-      return Sessions.act(mon, args, by);
+      return Submons.act(mon, args, by);
     }
     const script = by.as === "script" ? by.token : "";
     const lead = by.as === "subagent" ? by.id : null;
@@ -103,16 +103,16 @@ export namespace Subagents {
     }
     const made = tasks.map((t) => start(mon, t, t.parts.has("view") ? view : [], script, lead));
     const ids = made.flatMap((m) => (typeof m === "string" ? [] : [m.id]));
-    Sessions.begin(ids);
+    Submons.begin(ids);
     const said = made.map((m, k) => {
       const t = tasks[k];
-      const s = typeof m === "string" ? null : Session.get(m.id);
+      const s = typeof m === "string" ? null : Submon.get(m.id);
       // its context, said when it isn't the default's
       const context = t.parts.size === 0 ? "bare" : PARTS.some((p) => !t.parts.has(p) && (p !== "view" || t.repo === "")) ? "context: " + PARTS.filter((p) => t.parts.has(p)).join(", ") : null;
       const knobs = [t.pick.model, t.pick.effort === "" ? null : "effort " + t.pick.effort, t.parts.has("view") ? "your view" : null, context, t.repo === "" ? null : (t.branch === "" ? "read-only" : "branch " + t.branch) + " in " + t.repo, t.report === "none" ? "reports to no one" : null, t.ephemeral ? "ephemeral" : null, t.lead ? "leads workers of its own" : null].filter((x) => x !== null);
-      return typeof m === "string" ? t.name + " not started: " + m : s?.status === "failed" ? t.name + " didn't start: " + (Session.run(m.id)?.why ?? "") : t.name + " (" + knobs.join(", ") + ")";
+      return typeof m === "string" ? t.name + " not started: " + m : s?.status === "failed" ? t.name + " didn't start: " + (Submon.run(m.id)?.why ?? "") : t.name + " (" + knobs.join(", ") + ")";
     });
-    const live = made.flatMap((m) => (typeof m === "string" || Session.get(m.id)?.status === "failed" ? [] : [m]));
+    const live = made.flatMap((m) => (typeof m === "string" || Submon.get(m.id)?.status === "failed" ? [] : [m]));
     const any = live.length > 0;
     const repos = [...new Set(live.flatMap((m) => (m.repo === "" ? [] : [m.repo])))];
     // a lead asks no one: setups are its agent's to agree with the user
@@ -157,7 +157,7 @@ export namespace Subagents {
     if (!transients()) {
       return "Subagents run as systemd user units, and systemd-run isn't here. Nothing started.";
     }
-    const taken = new Set(Session.list(mon).map((s) => s.name));
+    const taken = new Set(Submon.list(mon).map((s) => s.name));
     // each task's branch and its repo's git folder, so no two clash
     const branches: Array<{ git: string; branch: string }> = [];
     const offered = new Set(Pick.models(config.OFFER.vendors, config.OFFER.models).map(([, m]) => m.label));
@@ -269,7 +269,7 @@ export namespace Subagents {
 
   // a task's record and launch, its folder or worktree made; its holder not
   // launched yet. A string: why it can't be
-  function start(mon: string, t: Task, view: Block[], script: string, lead: string | null): Session | string {
+  function start(mon: string, t: Task, view: Block[], script: string, lead: string | null): Submon | string {
     const a = Team.get(mon);
     if (a === null) {
       return "No agent " + mon + ".";
@@ -289,11 +289,11 @@ export namespace Subagents {
     }
     const media = t.parts.has("browser") && Browser.make(dir, id) ? Prompts.prompt("subagent-browser", { media: path.join(dir, MEDIA) }) : "";
     const own = "Your folder on this server's computer, where your own tools work: " + folder + (t.repo === "" ? "" : ", a worktree of " + t.repo + (t.branch === "" ? " at " + t.base + " on no branch; your edit tools are denied" : " on your branch " + t.branch + " from " + t.base)) + "." + instructions(t, folder) + (media === "" ? "" : "\n" + media);
-    const { system, first } = Brief.subagent(a, lead === null ? null : Session.get(lead)?.name ?? null, view, t.repo !== "", own, HOOKS.tools, t.parts, Providers.skills(t.account));
+    const { system, first } = Brief.submon(a, lead === null ? null : Submon.get(lead)?.name ?? null, view, t.repo !== "", own, HOOKS.tools, t.parts, Providers.skills(t.account));
     const model = Pick.model(t.pick.vendor, t.pick.model)?.id ?? t.pick.model;
     const launch: Omit<Launch, "dir" | "tools"> = { account: t.account, model, effort: t.pick.effort, speed: t.pick.speed, system, own: "", context: { resume: "", first, run: [], brief: t.task }, cwd: folder, write: t.write, web: SEARCHES };
     const kit = { mcp: t.parts.has("mcp"), devices: t.parts.has("devices"), skills: t.parts.has("skills"), lead: t.lead };
-    return Sessions.subagent({ id, name: t.name, agent: mon, repo: t.repo, base: t.base, branch: t.branch, worktree: folder, provider: t.account.provider, account: t.account.id, model, effort: t.pick.effort, memory: t.parts.has("view") ? 1 : 0, write: t.write ? 1 : 0, dir, script, parent: lead ?? "", report: t.report, ephemeral: t.ephemeral ? 1 : 0 }, { job: launch, ...kit }, t.task);
+    return Submons.add({ id, name: t.name, agent: mon, repo: t.repo, base: t.base, branch: t.branch, worktree: folder, provider: t.account.provider, account: t.account.id, model, effort: t.pick.effort, memory: t.parts.has("view") ? 1 : 0, write: t.write ? 1 : 0, dir, script, parent: lead ?? "", report: t.report, ephemeral: t.ephemeral ? 1 : 0 }, { job: launch, ...kit }, t.task);
   }
 
 }

@@ -80,7 +80,7 @@ test.concurrent("a subagent's report shows in its agent's chat as one folded lin
   const t = tag();
   await fake.next(t + ": survey", { what: "reply", text: "## Heron survey\n\n" + t + " herons stay all winter." });
   await fake.next(t + " herons stay all winter.", { what: "reply", text: t + " noted" });
-  await k.subagents({ task: t + ": survey", name: "survey", memory: false });
+  await k.submons({ task: t + ": survey", name: "survey", memory: false });
   const page = await phone(k, true);
   await page.goto(k.url + "/a/" + k.mon);
   await page.getByText(t + " noted").waitFor();
@@ -95,7 +95,7 @@ test.concurrent("a subagent's report shows in its agent's chat as one folded lin
 test.concurrent("the owner sees in what runs a subagent's task and model, and that it waits on a usage limit till its reset, and opens it", async () => {
   const k = await Troop.up();
   await fake.next("j3: tally the herons", { what: "error", kind: "usage-limit", reset: Date.now() + 3600e3 });
-  const [s] = await k.subagents({ task: "j3: tally the herons", name: "tally", model: "haiku-5.5", memory: false });
+  const [s] = await k.submons({ task: "j3: tally the herons", name: "tally", model: "haiku-5.5", memory: false });
   await until("it waits on the limit", async () => (await s.page()).waits === "limit");
   const page = await phone(k, true);
   await page.goto(k.url + "/a/" + k.mon + "/running");
@@ -117,7 +117,7 @@ test.concurrent("the owner sees in what runs a lead's worker under it and what t
   const t = tag();
   await fake.next(t + ": lead", { what: "tool", calls: [["subagent", { action: "start", tasks: [{ task: t + ": work", name: "jw", model: "haiku-5.5", memory: false }] }], ["schedule", { message: t + ": tick", cron: "0 0 1 1 *", zone: "UTC" }]] });
   await fake.next(t + ": work", { what: "tool", calls: [["Bash", { command: gate(t) }]] });
-  const [lead] = await k.subagents({ task: t + ": lead", name: "jl", subagents: true, memory: false });
+  const [lead] = await k.submons({ task: t + ": lead", name: "jl", subagents: true, memory: false });
   await until("the lead's run over, its worker at work", async () => (await lead.page()).status === "done" && waiting(t));
   const page = await phone(k, true);
   await page.goto(k.url + "/a/" + k.mon + "/running");
@@ -426,7 +426,7 @@ test.concurrent("on a wide screen what the owner ticks folds away once the point
 test.concurrent("the owner adds the first item to the todo list of a submon that keeps none", async () => {
   const k = await Troop.up();
   const t = tag();
-  const [s] = await k.subagents({ task: t + ": rest", name: "rest", memory: false });
+  const [s] = await k.submons({ task: t + ": rest", name: "rest", memory: false });
   await s.status("done");
   const page = await phone(k, true);
   await page.goto(k.url + "/a/" + k.mon + "/w/" + s.id);
@@ -443,7 +443,7 @@ test.concurrent("the owner sees a submon's todo list folded to what it works on 
   const k = await Troop.up();
   const t = tag();
   await fake.next(t + ": survey", { what: "tool", calls: [["todo", { action: "add", items: [{ text: "Walk the shore", state: "doing" }, { text: "Count the gulls" }] }]] });
-  const [s] = await k.subagents({ task: t + ": survey", name: "survey", memory: false });
+  const [s] = await k.submons({ task: t + ": survey", name: "survey", memory: false });
   await s.status("done");
   const page = await phone(k, true);
   await page.goto(k.url + "/a/" + k.mon + "/w/" + s.id);

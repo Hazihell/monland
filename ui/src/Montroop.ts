@@ -3,7 +3,7 @@ import { get, parse as parsed } from "../../lib/json.ts";
 import type { Timer } from "../../lib/timer.ts";
 import type { Item } from "../../Todo.ts";
 import * as View from "./View.ts";
-import { ACTIVE, type Answer, type BgJob, IDLE, type MonRow, type McpSwitch, type Progress, RETRY, type Server, type SessionRow, type Slash, type Conversation, type Waiting, WIRE } from "../../protocol/app.ts";
+import { ACTIVE, type Answer, type BgJob, IDLE, type MonRow, type McpSwitch, type Progress, RETRY, type Server, type SubmonRow, type Slash, type Conversation, type Waiting, WIRE } from "../../protocol/app.ts";
 import type { Mood } from "./Avatar.tsx";
 import { push_clear, push_keep } from "./Push.ts";
 
@@ -91,9 +91,9 @@ export function mood_of(m: MonRow, s: { mon: string; loaded: boolean; mood: Mood
   return m.busy ? "working" : m.unread > 0 ? "done" : "idle";
 }
 
-type WorkMood = "sleeping" | "working" | "error" | "done";
+type SubmonMood = "sleeping" | "working" | "error" | "done";
 
-export function work_mood(w: SessionRow): WorkMood | null {
+export function submon_mood(w: SubmonRow): SubmonMood | null {
   return w.waits === "limit" ? "sleeping"
     : w.status === "running" ? "working"
     : w.status === "failed" ? "error"
@@ -101,7 +101,7 @@ export function work_mood(w: SessionRow): WorkMood | null {
     : null;
 }
 
-const WORK_SAID: Record<WorkMood, [string, string]> = {
+const SUBMON_SAID: Record<SubmonMood, [string, string]> = {
   working  : ["working", "working"],
   sleeping : ["waits on a usage limit", "wait on a usage limit"],
   done     : ["done", "done"],
@@ -110,11 +110,11 @@ const WORK_SAID: Record<WorkMood, [string, string]> = {
 
 // the subagents that matter now, in one sentence for a
 // screen reader
-export function works_said(works: SessionRow[]): string {
-  const states = works.map(work_mood).filter((m) => m !== null);
+export function submons_said(submons: SubmonRow[]): string {
+  const states = submons.map(submon_mood).filter((m) => m !== null);
   const counts = [...new Set(states)].map((k) => {
     const n = states.filter((x) => x === k).length;
-    return n + " " + WORK_SAID[k][n === 1 ? 0 : 1];
+    return n + " " + SUBMON_SAID[k][n === 1 ? 0 : 1];
   });
   return states.length === 0 ? "" : "Its work: " + counts.join(", ");
 }

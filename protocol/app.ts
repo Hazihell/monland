@@ -1,6 +1,6 @@
 import type { Fall, Pick, Vendor } from "../lib/pick.ts";
 import type { Timer } from "../lib/timer.ts";
-import type { Mode, Status } from "../Session.ts";
+import type { Mode, Status } from "../Submon.ts";
 import type { Item } from "../Todo.ts";
 import type { Told } from "../Wire.ts";
 import type { Again, Kind, Parked, Whose } from "./model.ts";
@@ -20,7 +20,7 @@ export type Live = { kind: Kind; text: string; of?: string };
 // works, its subagents; edited: when its settings last changed while this
 // server runs, so a settings page open on it reads them again; waits, its
 // todo items waiting on the user
-export type MonRow = { id: string; name: string; about: string; picture: string; unread: number; last: string; busy: boolean; archived: number; works?: SessionRow[]; edited?: number; waits: Waiting[] };
+export type MonRow = { id: string; name: string; about: string; picture: string; unread: number; last: string; busy: boolean; archived: number; works?: SubmonRow[]; edited?: number; waits: Waiting[] };
 
 export type Waiting = { id: number; text: string; since: number; noted: boolean; options?: string[] };
 
@@ -36,7 +36,7 @@ export type Limited = "limit" | null;
 // token's name of the script that started it ("": its agent); parent: the
 // id of the lead that started it ("": its agent); next, when its next
 // schedule comes (null: it has none)
-export type SessionRow = {
+export type SubmonRow = {
   id: string; name: string; agent: string; parent: string; branch: string; task: string; model: string; effort: string; script: string;
   status: Status; waits: Limited; until: number | null; meter: Meter | null; last: string; tool: boolean; started: number; ended: number | null; at: number; untold: boolean; next: number | null;
 };
@@ -46,7 +46,7 @@ export type Meter = { tokens: number; window: number };
 // a subagent's page: its runs, the messages sent to it (heard: 1 taken
 // in, 0 not yet, -1 dropped as it was stopped), its schedules, its todo
 // list, its media files and a page of its log
-export type SessionPage = SessionRow & {
+export type SubmonDetail = SubmonRow & {
   base: string; worktree: string; archived: boolean;
   runs: Array<{ n: number; prompt: string; status: Status; attempts: number; why: string; report: string; started: number; ended: number | null }>;
   says: Array<{ id: string; text: string; mode: Mode; heard: number; at: number }>;

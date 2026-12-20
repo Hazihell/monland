@@ -13,7 +13,7 @@ test.concurrent("a subagent's holder of the version before is adopted by this ve
   await fake.next(t + "b-done", { what: "reply", text: t + " more done" });
   // the version before starts subagents once its agent's setting is on
   await k.api("POST", "/api/agents/" + k.mon, { subagents: true });
-  const [s] = await k.subagents({ task: t + ": work", name: "old", repo: repo(), base: "main" });
+  const [s] = await k.submons({ task: t + ": work", name: "old", repo: repo(), base: "main" });
   await until("the command running", () => waiting(t));
   const holder = s.holder();
   await k.kill();

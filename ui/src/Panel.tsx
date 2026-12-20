@@ -8,7 +8,7 @@ import { clock } from "../../lib/time.ts";
 import type { BgJob } from "../../protocol/app.ts";
 import { act, useMontroop } from "./Montroop.ts";
 import { todo_left, TodoList, useTodo } from "./Todo.tsx";
-import { useWorks, work_live, WorkRows } from "./Works.tsx";
+import { useSubmons, submon_live, SubmonRows } from "./Submons.tsx";
 
 // everything about one agent past its chat: what goes on for it, its memory,
 // its settings; a menu dropped from its face on a phone, a column beside the
@@ -28,7 +28,7 @@ function useHeld(mon: string): boolean {
 export function useGoing(mon: string): number {
   return useMontroop((s) => {
     const mon_row = s.team.find((m) => m.id === mon);
-    return (mon_row?.works?.filter(work_live).length ?? 0) + (s.mon === mon ? s.jobs.length : 0);
+    return (mon_row?.works?.filter(submon_live).length ?? 0) + (s.mon === mon ? s.jobs.length : 0);
   });
 }
 
@@ -43,17 +43,17 @@ function Loading(): ReactNode {
 // the agent's subagents, background jobs and timers
 export function RunList({ mon }: { mon: string }): ReactNode {
   const held = useHeld(mon);
-  const works = useWorks(mon);
+  const submons = useSubmons(mon);
   const allJobs = useMontroop((s) => s.jobs);
   const allTimers = useMontroop((s) => s.timers);
   const jobs = held ? allJobs : NO_JOBS;
   const timers = held ? allTimers : NO_TIMERS;
-  if (works.length + jobs.length + timers.length === 0) {
+  if (submons.length + jobs.length + timers.length === 0) {
     return held ? <p className="empty">Nothing runs right now.</p> : <Loading />;
   }
   return (
     <div className="pb-2">
-      <WorkRows mon={mon} ended={false} />
+      <SubmonRows mon={mon} ended={false} />
       {jobs.map((job) => (
         <div key={job.device + job.id} className="item">
           <TerminalWindowIcon size={18} />
@@ -71,7 +71,7 @@ export function RunList({ mon }: { mon: string }): ReactNode {
           <button type="button" className="round gl" aria-label="Cancel the timer" title="Cancel" onClick={() => confirm("Cancel this timer?") && act({ $: "Unschedule", id: timer.id })}><XIcon size={16} weight="bold" /></button>
         </div>
       ))}
-      <WorkRows mon={mon} ended />
+      <SubmonRows mon={mon} ended />
     </div>
   );
 }

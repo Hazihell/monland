@@ -68,7 +68,7 @@ test.concurrent("the settings tool is offered to a mon, not to its subagents", a
   await k.tell(t + ": hello");
   // its own turn, before the subagent's start sends messages that would join it
   await until("its turn", async () => (await fake.seen(t + ": hello")).length > 0);
-  const [s] = await k.subagents({ task: t + ": sub", name: "sb", memory: false });
+  const [s] = await k.submons({ task: t + ": sub", name: "sb", memory: false });
   await s.status("done");
 
   const offered = async (text: string) => (await until("a request with " + text, async () => (await fake.seen(text))[0])).tools.map((n) => n.replace(/^mcp__montroop__/, ""));
@@ -157,7 +157,7 @@ test.concurrent("the instructions for all mons are in every mon's model call fro
   await k.tell(t + ": new", made.agent.id);
   // its own turn, before the subagent's start sends messages that would join it
   await until("its turn", async () => (await fake.seen(t + ": after")).length > 0);
-  const [s] = await k.subagents({ task: t + ": sub", name: "sb" });
+  const [s] = await k.submons({ task: t + ": sub", name: "sb" });
   await s.status("done");
 
   const sent = async (match: string) => JSON.stringify(await until("a request with " + match, async () => await fake.body(match)));

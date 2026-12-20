@@ -13,7 +13,7 @@ import { Blocks, Copy } from "./Markdown.tsx";
 import { Dots } from "./Pages.tsx";
 import { SignIn, useSigning } from "./SignIn.tsx";
 import { viewer_open } from "./Viewer.tsx";
-import { STATES, useWorks, WorkFace } from "./Works.tsx";
+import { STATES, useSubmons, SubmonFace } from "./Submons.tsx";
 
 type Of<K extends View.Row["$"]> = Extract<View.Row, { $: K }>;
 
@@ -145,7 +145,7 @@ const OUTCOMES: Record<NonNullable<View.Report["outcome"]>, string> = { ...STATE
 function ReportLine({ row, report }: { row: Of<"Msg">; report: View.Report }): ReactNode {
   const mon = useMontroop((s) => s.mon);
   const mon_row = useMontroop((s) => s.team.find((m) => m.id === row.from));
-  const w = useWorks(mon).find((x) => x.name === report.name);
+  const w = useSubmons(mon).find((x) => x.name === report.name);
   const [open, setOpen] = useState(false);
   const Sent = report.kind === "subagent" || report.kind === "agent" ? null : SENT[report.kind];
   return (
@@ -153,7 +153,7 @@ function ReportLine({ row, report }: { row: Of<"Msg">; report: View.Report }): R
       <summary>
         {Sent !== null ? <Sent size={17} />
           : report.kind === "agent" ? <Face picture={mon_row?.picture ?? ""} id={row.from ?? ""} size={20} />
-          : w === undefined ? <UserCircleDashedIcon size={17} /> : <WorkFace w={w} size={20} />}
+          : w === undefined ? <UserCircleDashedIcon size={17} /> : <SubmonFace w={w} size={20} />}
         <b>{mon_row?.name ?? report.name}</b>
         <Dots parts={[report.outcome === null ? null : <span className={"state " + report.outcome}>{OUTCOMES[report.outcome]}</span>, open ? null : report.gist]} />
         {row.queued === true ? <span className="shrink-0 text-dim">Queued</span> : null}

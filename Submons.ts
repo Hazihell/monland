@@ -39,13 +39,13 @@ import { Setup } from "./Setup.ts";
 import { LABELS, Pick, type Vendor } from "./lib/pick.ts";
 import { Providers } from "./Providers.ts";
 import type { Launch } from "./Driver.ts";
-import { Session, type Effect, type Kept, type Mode, type Run } from "./Session.ts";
+import { Submon, type Effect, type Kept, type Mode, type Run } from "./Submon.ts";
 import type { Wake } from "./lib/wake.ts";
 import { Team } from "./Team.ts";
 import * as Timer from "./lib/timer.ts";
 import { Todo } from "./Todo.ts";
 import { Tools, type By } from "./Tools.ts";
-import type { SessionPage, SessionRow, Limited } from "./protocol/app.ts";
+import type { SubmonDetail, SubmonRow, Limited } from "./protocol/app.ts";
 import { PICTURE, VIDEO } from "./lib/media.ts";
 import { clock } from "./lib/time.ts";
 import { Wire, type Ev, type Told } from "./Wire.ts";
@@ -55,13 +55,13 @@ import { type Loss, Worktree } from "./Worktree.ts";
 // a run started on it, or nothing (one with its request id came already)
 type Sent = "steered" | "queued" | "started" | "again";
 
-type Sub = { job: Omit<Launch, "dir" | "tools">; mcp: boolean; devices: boolean; skills: boolean; lead: boolean };
+type SubmonJob = { job: Omit<Launch, "dir" | "tools">; mcp: boolean; devices: boolean; skills: boolean; lead: boolean };
 
 // what a wait on a subagent sees: its state, and its latest run's result
 // (done) or why it ended so (failed, stopped)
 type Waited = { id: string; name: string; status: string; waits: Limited; result: string; why: string };
 
-type Refused = { mon: string; session: string; name: string; why: string };
+type Refused = { mon: string; submon: string; name: string; why: string };
 
 export const DIR = path.join(config.DIR, "sessions");
 
@@ -139,7 +139,7 @@ const STANDS = new Map<string, AbortController>();
 // the wakes being delivered
 const SENDING = new Set<string>();
 // the calls of Montroop's tools running here, by id, with their session
-const CALLS = new Map<string, { session: string; stop: AbortController }>();
+const CALLS = new Map<string, { submon: string; stop: AbortController }>();
 // the times each subagent's holder was tried again lately
 const TRIED = new Map<string, number[]>();
 // the subagents whose worktree waits for their holder to end, to be removed
@@ -155,9 +155,9 @@ let RING: ReturnType<typeof setTimeout> | undefined;
 // its act), false if it didn't take it; change, a session's row changed
 const HOOKS = { tools: null as Tools | null, wake: (_: Wake) => Promise.resolve(false), change: () => {} };
 
-export namespace Sessions {
+export namespace Submons {
 
-  function holder(s: Session): Holder {
+  function holder(s: Submon): Holder {
     return { id: s.id, dir: s.dir, unit: s.unit, sock: s.sock };
   }
 
@@ -179,19 +179,19 @@ export namespace Sessions {
           release(id);
         }
       };
-    }, welcome, gone, call, took: (_, c) => Session.took(c), mine: (id) => Session.get(id) !== null });
+    }, welcome, gone, call, took: (_, c) => Submon.took(c), mine: (id) => Submon.get(id) !== null });
     Todo.watch((id) => {
-      if (Session.get(id) !== null) {
-        Session.set(id, {});
+      if (Submon.get(id) !== null) {
+        Submon.set(id, {});
         Holders.send(id, { $: "context", text: Todo.block(id).text });
         HOOKS.change();
       }
     });
-    Session.unsent().forEach(deliver);
+    Submon.unsent().forEach(deliver);
     ring();
-    for (const s of Session.list(null)) {
+    for (const s of Submon.list(null)) {
       if (s.status === "running") {
-        Session.calls(s.id).filter((c) => c.out === null).forEach((c) => Tools.adopt(tools, s.agent, c.tool, args_of(c.input), c.id, { as: "subagent", id: s.id }));
+        Submon.calls(s.id).filter((c) => c.out === null).forEach((c) => Tools.adopt(tools, s.agent, c.tool, args_of(c.input), c.id, { as: "subagent", id: s.id }));
         Holders.adopt(s.id);
         const { until, extra } = lately(s);
         if (until !== null && until > Date.now()) {
@@ -209,7 +209,7 @@ export namespace Sessions {
 
   // a live session's holder, to link to
   function held(id: string): { holder: Holder; ack: number } | null {
-    const s = Session.get(id);
+    const s = Submon.get(id);
     return s === null || s.status !== "running" ? null : { holder: holder(s), ack: s.ack };
   }
 
@@ -218,16 +218,16 @@ export namespace Sessions {
   // began one gets the session's first message before it; its unit and
   // socket named in the record. null: started; else why not, and with
   // about, its agent is told
-  function launch(s: Session, prompt: string, about: string | null): string | null {
+  function launch(s: Submon, prompt: string, about: string | null): string | null {
     const launches = s.launches + 1;
     const h = Holders.named(s.id, s.dir, launches);
-    Session.set(s.id, { launches, unit: h.unit, sock: h.sock });
+    Submon.set(s.id, { launches, unit: h.unit, sock: h.sock });
     LATELY.set(s.id, { ...lately(s), until: null });
-    const first = s.launches > 0 && s.sdk === "" ? Session.runs(s.id)[0]?.prompt ?? prompt : prompt;
+    const first = s.launches > 0 && s.sdk === "" ? Submon.runs(s.id)[0]?.prompt ?? prompt : prompt;
     const text = first === prompt ? prompt : first + "\n\n" + prompt;
     const why = start_holder(s, h, text);
     if (why !== null) {
-      after(s.id, Session.move(s.id, "failed", why, about === null ? null : { about, text: why }, jobs) ?? []);
+      after(s.id, Submon.move(s.id, "failed", why, about === null ? null : { about, text: why }, jobs) ?? []);
       return why;
     }
     HOOKS.change();
@@ -237,7 +237,7 @@ export namespace Sessions {
   // its holder on its job, in its folder (a worktree on no
   // branch made again, and set up again, if its last run's end removed
   // it). null: started; else why not
-  function start_holder(s: Session, h: Holder, prompt: string): string | null {
+  function start_holder(s: Submon, h: Holder, prompt: string): string | null {
     const sub = job_of(s);
     if (typeof sub === "string") {
       return sub;
@@ -257,24 +257,24 @@ export namespace Sessions {
   }
 
   // Montroop's tools a subagent is offered, as its job says
-  function kit_of(s: Session, sub: Sub): Spec[] {
+  function kit_of(s: Submon, sub: SubmonJob): Spec[] {
     return HOOKS.tools === null ? [] : Tools.kit(HOOKS.tools, s.agent, { memory: s.memory === 1, mcp: sub.mcp, write: s.write === 1, devices: sub.devices, skills: sub.skills, message: s.report === "agent", lead: sub.lead });
   }
 
   // a subagent's job, or why it can't be read
-  function job_of(s: Session): Sub | string {
+  function job_of(s: Submon): SubmonJob | string {
     try {
-      return JSON.parse(fs.readFileSync(path.join(s.dir, SUB), "utf8")) as Sub;
+      return JSON.parse(fs.readFileSync(path.join(s.dir, SUB), "utf8")) as SubmonJob;
     } catch (err) {
       return "its job can't be read: " + err_why(err);
     }
   }
 
   // a subagent made (Subagents), its job written in its folder
-  export function subagent(s: Parameters<typeof Session.add>[0], sub: Sub, task: string): Session {
+  export function add(s: Parameters<typeof Submon.add>[0], sub: SubmonJob, task: string): Submon {
     fs.mkdirSync(s.dir, { recursive: true, mode: 0o700 });
     fs.writeFileSync(path.join(s.dir, SUB), JSON.stringify(sub) + "\n", { mode: 0o600 });
-    return Session.add(s, task);
+    return Submon.add(s, task);
   }
 
   // subagents made together launched: the first now, the rest once it has
@@ -282,13 +282,13 @@ export namespace Sessions {
   // that can't start lets the rest go at once
   export function begin(ids: string[]): void {
     const [lead, ...rest] = ids;
-    const s = lead === undefined ? null : Session.get(lead);
+    const s = lead === undefined ? null : Submon.get(lead);
     if (s === null) {
       return;
     }
     FOLLOW.set(s.id, rest);
     setTimeout(() => release(s.id), LEAD).unref();
-    const run = Session.run(s.id);
+    const run = Submon.run(s.id);
     if (launch(s, run?.prompt ?? "", null) !== null) {
       release(s.id);
     }
@@ -314,17 +314,17 @@ export namespace Sessions {
   // record started whose holder never launched (the server stopped first)
   // launches
   function gone(id: string, was: Holder): void {
-    const now = Session.get(id);
-    const run = Session.run(id);
+    const now = Submon.get(id);
+    const run = Submon.run(id);
     if (now !== null && run !== null && now.status === "running") {
-      const again = now.unit === was.unit && now.unit !== "" && retry(id) ? Session.retry(id) : null;
-      const s = again === null ? null : Session.get(id);
+      const again = now.unit === was.unit && now.unit !== "" && retry(id) ? Submon.retry(id) : null;
+      const s = again === null ? null : Submon.get(id);
       if (now.unit === "") {
         next_run(id);
       } else if (s !== null && again !== null) {
         launch(s, prompt_of(s, again), "launch " + attempt(again));
       } else if (now.unit === was.unit) {
-        after(id, Session.move(id, "failed", GONE, { about: "gone " + attempt(run), text: GONE + ": send it a message to go on" }, jobs) ?? []);
+        after(id, Submon.move(id, "failed", GONE, { about: "gone " + attempt(run), text: GONE + ": send it a message to go on" }, jobs) ?? []);
       }
     }
     STANDS.get(id)?.abort();
@@ -338,7 +338,7 @@ export namespace Sessions {
   // the messages it hasn't taken in
   function welcome(id: string): void {
     Holders.send(id, { $: "context", text: Todo.block(id).text });
-    Session.unheard(id).filter((say) => say.mode !== "queue").forEach((say) => Holders.send(id, { $: "say", id: say.id, text: say.text }));
+    Submon.unheard(id).filter((say) => say.mode !== "queue").forEach((say) => Holders.send(id, { $: "say", id: say.id, text: say.text }));
   }
 
   // a call of Montroop's tools its holder sent, run once: its result sent
@@ -346,8 +346,8 @@ export namespace Sessions {
   // again till it took it. One a server before this one started runs
   // again, as Tools.held_call says
   function call(id: string, c: string, tool: string, input: Record<string, unknown>): void {
-    const s = Session.get(id);
-    const kept = Session.call(c);
+    const s = Submon.get(id);
+    const kept = Submon.call(c);
     if (s === null || HOOKS.tools === null || CALLS.has(c)) {
       return;
     }
@@ -362,14 +362,14 @@ export namespace Sessions {
       Holders.send(id, { $: "result", id: c, out: { text: "No tool " + tool + ".", fail: true } });
       return;
     }
-    if (kept === null && !Session.calling({ id: c, session: id, tool, input: JSON.stringify(input), at: Date.now() })) {
+    if (kept === null && !Submon.calling({ id: c, session: id, tool, input: JSON.stringify(input), at: Date.now() })) {
       return;
     }
     const stop = new AbortController();
-    CALLS.set(c, { session: id, stop });
+    CALLS.set(c, { submon: id, stop });
     void Tools.held_call(HOOKS.tools, s.agent, tool, input, c, kept !== null, stop.signal, { as: "subagent", id }).catch((err: unknown) => ({ text: err_why(err), fail: true })).then((out) => {
       CALLS.delete(c);
-      Session.called(c, out);
+      Submon.called(c, out);
       Holders.send(id, { $: "result", id: c, out });
     });
   }
@@ -381,7 +381,7 @@ export namespace Sessions {
 
   // one event taken into the record, once: what's left to do after it
   function take(id: string, told: Told): Effect[] {
-    const fx = Session.apply(id, told, jobs);
+    const fx = Submon.apply(id, told, jobs);
     // one not read yet is read from its log, which has the event already
     const known = LATELY.get(id);
     if (known !== undefined) {
@@ -404,7 +404,7 @@ export namespace Sessions {
   // which only its reset ends)
   function stand_in(id: string, until: number, extra: boolean): void {
     STANDS.get(id)?.abort();
-    const s = Session.get(id);
+    const s = Submon.get(id);
     if (s === null) {
       return;
     }
@@ -427,7 +427,7 @@ export namespace Sessions {
       if (f.do === "wake") {
         deliver(f.wake);
       } else if (f.do === "over") {
-        [...CALLS.values()].filter((c) => c.session === id).forEach((c) => c.stop.abort());
+        [...CALLS.values()].filter((c) => c.submon === id).forEach((c) => c.stop.abort());
       } else {
         next_run(id);
       }
@@ -443,7 +443,7 @@ export namespace Sessions {
   // transcript removed: nothing resumes it. One whose branch has work found
   // nowhere else is left as it is
   function reap(id: string): void {
-    const s = Session.get(id);
+    const s = Submon.get(id);
     if (s === null || s.ephemeral === 0 || s.archived !== 0 || s.status === "running" || REAPING.has(id) || (HOOKS.tools !== null && Tools.bg(HOOKS.tools, (j) => j.session === id).length > 0)) {
       return;
     }
@@ -468,7 +468,7 @@ export namespace Sessions {
   // has ended; wait: a holder still ending (a stop doesn't wait for it) is
   // looked at again each second till it has
   function tidy(id: string, wait: boolean): void {
-    const s = Session.get(id);
+    const s = Submon.get(id);
     if (s === null || s.status === "running" || place(s) !== "detached" || !fs.existsSync(s.worktree)) {
       return;
     }
@@ -486,12 +486,12 @@ export namespace Sessions {
 
   // where it works: a folder of its own, a worktree on no branch, or one
   // on its own branch
-  function place(s: Session): "folder" | "detached" | "branch" {
+  function place(s: Submon): "folder" | "detached" | "branch" {
     return s.repo === "" ? "folder" : s.branch === "" ? "detached" : "branch";
   }
 
   // its folder or worktree (and branch) removed; null: done, else why not
-  function unmake(s: Session, force: boolean): string | null {
+  function unmake(s: Submon, force: boolean): string | null {
     if (place(s) === "folder") {
       fs.rmSync(s.worktree, { recursive: true, force: true });
       return null;
@@ -502,8 +502,8 @@ export namespace Sessions {
   // the holder of the run the record started on the messages the last
   // one didn't take in
   function next_run(id: string): void {
-    const s = Session.get(id);
-    const run = Session.run(id);
+    const s = Submon.get(id);
+    const run = Submon.run(id);
     if (s !== null && run !== null && s.status === "running") {
       launch(s, prompt_of(s, run), "launch " + attempt(run));
     }
@@ -511,7 +511,7 @@ export namespace Sessions {
 
   // what a run's holder starts on: a run tried again on a Claude Code
   // session is told it was cut off
-  function prompt_of(s: Session, run: Run): string {
+  function prompt_of(s: Submon, run: Run): string {
     return run.attempts > 1 && s.sdk !== "" ? AGAIN + run.prompt : run.prompt;
   }
 
@@ -534,7 +534,7 @@ export namespace Sessions {
     const took = w.session !== "" ? Promise.resolve(woken(w)) : Owner.act_get(w.id) === null ? HOOKS.wake(w).catch(() => false) : Promise.resolve(true);
     void took.then((ok) => {
       if (ok) {
-        Session.sent(w.id);
+        Submon.sent(w.id);
       }
       if (ok || Team.get(w.agent) === null) {
         SENDING.delete(w.id);
@@ -548,8 +548,8 @@ export namespace Sessions {
   // again (its holder still stopping, or no room for a new run); one it
   // can't take any more (stood down, archived) is dropped
   function woken(w: Kept): boolean {
-    const s = Session.get(w.session);
-    if (s === null || s.archived !== 0 || !Session.owed(w.id)) {
+    const s = Submon.get(w.session);
+    if (s === null || s.archived !== 0 || !Submon.owed(w.id)) {
       return true;
     }
     if (s.status !== "running" && Capacity.refused(Capacity.now(s.agent)) !== null) {
@@ -561,7 +561,7 @@ export namespace Sessions {
 
   function ring(): void {
     clearTimeout(RING);
-    const next = Session.next_due();
+    const next = Submon.next_due();
     if (next !== null) {
       RING = setTimeout(fire, Math.min(BELL, Math.max(0, next - Date.now())));
       RING.unref();
@@ -569,7 +569,7 @@ export namespace Sessions {
   }
 
   function fire(): void {
-    Session.due(Date.now()).forEach((f) => f.do === "wake" && deliver(f.wake));
+    Submon.due(Date.now()).forEach((f) => f.do === "wake" && deliver(f.wake));
     ring();
     HOOKS.change();
   }
@@ -580,7 +580,7 @@ export namespace Sessions {
     if (text.trim() === "") {
       return { text: "Say something.", fail: true };
     }
-    after(id, Session.message(id, call, text));
+    after(id, Submon.message(id, call, text));
     return { text: "Sent.", fail: false };
   }
 
@@ -589,24 +589,24 @@ export namespace Sessions {
   // taken once); false: it can't take one (gone, archived, stopped or
   // failed)
   export function report(id: string, key: string, text: string): boolean {
-    const s = Session.get(id);
+    const s = Submon.get(id);
     if (s === null || s.archived !== 0 || s.status === "stopped" || s.status === "failed") {
       return false;
     }
-    after(id, Session.report(id, key, text));
+    after(id, Submon.report(id, key, text));
     return true;
   }
 
   // whether a device's job the subagent started for its latest task runs,
   // or one a worker of its started for the worker's
   function jobs(id: string): boolean {
-    const s = Session.get(id);
-    return s !== null && HOOKS.tools !== null && (Tools.bg(HOOKS.tools, (j) => j.session === id && j.ask === s.asks).length > 0 || workers(s).some((w) => jobs(w.id)));
+    const s = Submon.get(id);
+    return s !== null && HOOKS.tools !== null && (Tools.bg(HOOKS.tools, (j) => j.session === id && j.ask === s.asks).length > 0 || led_by(s).some((w) => jobs(w.id)));
   }
 
   // which of its tasks a device's job the subagent starts now is for
   export function asks(id: string): number {
-    return Session.get(id)?.asks ?? 0;
+    return Submon.get(id)?.asks ?? 0;
   }
 
   // a lead's schedule kept, or why not
@@ -614,22 +614,22 @@ export namespace Sessions {
     if (typeof timer === "string") {
       return { text: timer, fail: true };
     }
-    if (Session.timers(id).length >= Timer.TIMERS) {
+    if (Submon.timers(id).length >= Timer.TIMERS) {
       return { text: "You have " + Timer.TIMERS + " schedules, the most kept: cancel one first.", fail: true };
     }
-    Session.timed(id, timer);
+    Submon.timed(id, timer);
     ring();
     HOOKS.change();
     return { text: "Scheduled " + timer.id + ": " + Timer.timer_when(timer) + ".", fail: false };
   }
 
   export function schedules(id: string): Out {
-    const lines = Session.timers(id).map(Timer.timer_line);
+    const lines = Submon.timers(id).map(Timer.timer_line);
     return { text: lines.length === 0 ? "No schedules." : lines.join("\n"), fail: false };
   }
 
   export function unschedule(id: string, timer: string): Out {
-    if (!Session.untimed(id, timer)) {
+    if (!Submon.untimed(id, timer)) {
       return { text: "No schedule " + timer + ".", fail: true };
     }
     ring();
@@ -643,7 +643,7 @@ export namespace Sessions {
   // caller to tell, whoever started it is told of a run that can't start;
   // none: a message from whoever started it, a new task
   function say(id: string, text: string, request: string, mode: Mode, floor: string | null, about: string | null = null): Sent | { why: string } {
-    const s = Session.get(id);
+    const s = Submon.get(id);
     if (s === null || s.archived !== 0) {
       return { why: "No subagent " + id + "." };
     }
@@ -652,7 +652,7 @@ export namespace Sessions {
     }
     const live = s.status === "running";
     const key = id + "/" + request;
-    const said = Session.says(id).find((say) => say.id === key);
+    const said = Submon.says(id).find((say) => say.id === key);
     if (said !== undefined && (live || said.heard !== 0)) {
       return "again";
     }
@@ -662,9 +662,9 @@ export namespace Sessions {
     if (!live && Holders.alive(holder(s))) {
       return { why: STOPPING };
     }
-    const fresh = Session.say({ id: key, session: id, text, mode, at: Date.now() });
+    const fresh = Submon.say({ id: key, session: id, text, mode, at: Date.now() });
     if (fresh && about === null) {
-      Session.asked(id);
+      Submon.asked(id);
     }
     if (live) {
       if (mode === "steer") {
@@ -672,9 +672,9 @@ export namespace Sessions {
       }
       return mode === "steer" ? "steered" : "queued";
     }
-    const why = Session.again(id, text, [key]) === null ? Session.label(s) + " can't take a message now." : launch(s, text, about);
+    const why = Submon.again(id, text, [key]) === null ? Submon.label(s) + " can't take a message now." : launch(s, text, about);
     if (why !== null) {
-      Session.unsay(key);
+      Submon.unsay(key);
     }
     return why === null ? "started" : { why };
   }
@@ -682,19 +682,19 @@ export namespace Sessions {
   // the session's latest run tried again where it stopped (its holder
   // gone, or stopped)
   function resume(id: string): string | null {
-    const s = Session.get(id);
-    const last = Session.run(id);
+    const s = Submon.get(id);
+    const last = Submon.run(id);
     if (s === null || last === null || s.archived !== 0) {
       return "No subagent " + id + ".";
     }
     if (s.status === "done" || s.status === "running") {
-      return Session.label(s) + " is " + s.status + ": nothing to resume.";
+      return Submon.label(s) + " is " + s.status + ": nothing to resume.";
     }
     if (Holders.alive(holder(s))) {
       return STOPPING;
     }
-    const run = Session.again(id, null);
-    return run === null ? Session.label(s) + " can't be resumed now." : launch(s, prompt_of(s, run), null);
+    const run = Submon.again(id, null);
+    return run === null ? Submon.label(s) + " can't be resumed now." : launch(s, prompt_of(s, run), null);
   }
 
   // its holder and everything it started killed (the whole unit), its
@@ -703,17 +703,17 @@ export namespace Sessions {
   // is over stands down so too). by: the user, or its agent stopping a
   // lead's worker: whoever started it is told who; why: for its record
   function stop(id: string, by: "user" | "agent" | null, why = ""): string | null {
-    const s = Session.get(id);
-    const run = Session.run(id);
+    const s = Submon.get(id);
+    const run = Submon.run(id);
     if (s === null || run === null) {
       return "No subagent " + id + ".";
     }
-    const below = workers(s).filter((w) => stop(w.id, null, "its lead " + s.name + " was stopped") === null).length + Session.quiet(id);
+    const below = led_by(s).filter((w) => stop(w.id, null, "its lead " + s.name + " was stopped") === null).length + Submon.quiet(id);
     const who = by === "user" ? "the user" : by === "agent" && s.parent !== "" ? Team.get(s.agent)?.name ?? "its agent" : null;
-    const fx = Session.move(id, "stop", why, who === null ? null : { about: "stop " + attempt(run), text: "by " + who + ". " + kept(s) + ": send it a message to go on." }, jobs);
+    const fx = Submon.move(id, "stop", why, who === null ? null : { about: "stop " + attempt(run), text: "by " + who + ". " + kept(s) + ": send it a message to go on." }, jobs);
     if (fx === null) {
       HOOKS.change();
-      return below > 0 ? null : Session.label(s) + " is " + s.status + " already.";
+      return below > 0 ? null : Submon.label(s) + " is " + s.status + " already.";
     }
     Holders.stop(holder(s));
     void Browser.close(s.dir);
@@ -723,23 +723,23 @@ export namespace Sessions {
   }
 
   // the subagents a lead started, not archived
-  function workers(s: Session): Session[] {
-    return Session.list(s.agent).filter((x) => x.parent === s.id);
+  function led_by(s: Submon): Submon[] {
+    return Submon.list(s.agent).filter((x) => x.parent === s.id);
   }
 
   // its worktree and branch removed, the record kept, its schedules
   // cancelled; a lead's workers archived first; force: even with work found
   // nowhere else
   function archive(id: string, force: boolean): string | null {
-    const s = Session.get(id);
+    const s = Submon.get(id);
     if (s === null || s.archived !== 0) {
       return "No subagent " + id + ".";
     }
-    const busy = [s, ...workers(s)].find((x) => x.status === "running");
+    const busy = [s, ...led_by(s)].find((x) => x.status === "running");
     if (busy !== undefined) {
-      return Session.label(busy) + " is " + busy.status + ": stop it first.";
+      return Submon.label(busy) + " is " + busy.status + ": stop it first.";
     }
-    for (const w of workers(s)) {
+    for (const w of led_by(s)) {
       const why = archive(w.id, force);
       if (why !== null) {
         return "Its worker " + w.name + " isn't archived: " + why;
@@ -753,9 +753,9 @@ export namespace Sessions {
       return why;
     }
     void Browser.forget(s.dir);
-    Session.quiet(id);
+    Submon.quiet(id);
     ring();
-    Session.set(id, { archived: 1 });
+    Submon.set(id, { archived: 1 });
     Todo.drop(id);
     Holders.forget(holder(s));
     LATELY.delete(id);
@@ -773,21 +773,21 @@ export namespace Sessions {
     if (days === 0) {
       return [];
     }
-    const owed = new Set(Session.unsent().map((w) => w.session));
-    return Session.list(null).filter((s) => s.parent === "").flatMap((s) => {
+    const owed = new Set(Submon.unsent().map((w) => w.session));
+    return Submon.list(null).filter((s) => s.parent === "").flatMap((s) => {
       const all = family(s);
-      const busy = all.some((x) => x.status === "running" || Holders.alive(holder(x)) || Session.timers(x.id).length > 0 || Session.untold(x.id) || owed.has(x.id) || (HOOKS.tools !== null && Tools.bg(HOOKS.tools, (j) => j.session === x.id).length > 0));
+      const busy = all.some((x) => x.status === "running" || Holders.alive(holder(x)) || Submon.timers(x.id).length > 0 || Submon.untold(x.id) || owed.has(x.id) || (HOOKS.tools !== null && Tools.bg(HOOKS.tools, (j) => j.session === x.id).length > 0));
       if (busy || Math.max(...all.map((x) => x.at)) > now - days * DAY) {
         return [];
       }
       const folder = all.find((x) => place(x) === "folder");
       const why = folder === undefined ? archive(s.id, false) : (folder === s ? "its" : "its worker " + folder.name + "'s") + " folder isn't a git worktree, so archiving would delete it";
-      return why === null ? [] : [{ mon: s.agent, session: s.id, name: s.name, why }];
+      return why === null ? [] : [{ mon: s.agent, submon: s.id, name: s.name, why }];
     });
   }
 
   export function at_stake(id: string): { commits: number | null; entries: Loss[] | null; plain: boolean } {
-    const s = Session.get(id);
+    const s = Submon.get(id);
     const all = s === null ? [] : family(s);
     const each = all.map((x) => {
       const under = x === s ? "" : x.name + "/";
@@ -801,47 +801,47 @@ export namespace Sessions {
     };
   }
 
-  function family(s: Session): Session[] {
-    return [s, ...workers(s).flatMap(family)];
+  function family(s: Submon): Submon[] {
+    return [s, ...led_by(s).flatMap(family)];
   }
 
   // what the session told, after seq, at most n; or with before, the
   // last n before it
   function log(id: string, after: number, n: number, before: number | null): Told[] {
-    const s = Session.get(id);
+    const s = Submon.get(id);
     const all = s === null ? [] : Hold.told(s.dir);
     return before === null ? all.filter((t) => t.seq > after).slice(0, n) : all.filter((t) => t.seq < before).slice(-n || all.length);
   }
 
   // the subagent as the app shows it
-  export function row(s: Session): SessionRow {
+  export function row(s: Submon): SubmonRow {
     const told = lately(s);
-    const run = Session.run(s.id);
+    const run = Submon.run(s.id);
     const waits: Limited = s.status === "running" && told.until !== null ? "limit" : null;
     const ended = run?.ended ?? null;
     const models = Pick.models([vendor(s)], LABELS).map(([, m]) => m);
     const model = models.find((m) => m.id === s.model || m.label === s.model);
     // one Claude Code names on its own (opus, its default): the least window
     const window = told.window ?? model?.window ?? Math.min(...models.map((m) => m.window));
-    const next = Session.timers(s.id)[0];
+    const next = Submon.timers(s.id)[0];
     return {
-      id: s.id, name: s.name, agent: s.agent, parent: s.parent, branch: s.branch, task: line(Session.task(s.id), LINE), model: model?.label ?? s.model, effort: s.effort, script: s.script,
+      id: s.id, name: s.name, agent: s.agent, parent: s.parent, branch: s.branch, task: line(Submon.task(s.id), LINE), model: model?.label ?? s.model, effort: s.effort, script: s.script,
       status: s.status, waits, until: waits === "limit" ? told.until : null, meter: told.used === null ? null : { tokens: told.used, window },
-      last: told.last, tool: told.tool, started: run?.started ?? s.made, ended, at: s.at, untold: ended !== null && Session.untold(s.id), next: next === undefined ? null : Date.parse(next.at),
+      last: told.last, tool: told.tool, started: run?.started ?? s.made, ended, at: s.at, untold: ended !== null && Submon.untold(s.id), next: next === undefined ? null : Date.parse(next.at),
     };
   }
 
   // the vendor it runs at
-  function vendor(s: Session): Vendor {
+  function vendor(s: Submon): Vendor {
     return s.provider === "openai" ? (s.account === "key" ? "openai-api" : "openai-sub") : s.account === "key" ? "claude-api" : "claude-sub";
   }
 
-  function account(s: Session): { vendor: Vendor; account: string } {
+  function account(s: Submon): { vendor: Vendor; account: string } {
     return { vendor: vendor(s), account: s.account };
   }
 
   // what its log told lately, read from it the first time
-  function lately(s: Session): Lately {
+  function lately(s: Submon): Lately {
     const known = LATELY.get(s.id) ?? Hold.told(s.dir).reduce(lately_after, { seq: 0, last: line(s.last, LINE), tool: false, until: null, extra: false, used: null, window: null });
     LATELY.set(s.id, known);
     return known;
@@ -856,15 +856,15 @@ export namespace Sessions {
   }
 
   // the session's page, with a page of its log (log)
-  function page(s: Session, after: number, n: number, before: number | null): SessionPage {
+  function page(s: Submon, after: number, n: number, before: number | null): SubmonDetail {
     return {
       ...row(s),
       base      : s.base,
       worktree  : s.worktree,
       archived  : s.archived !== 0,
-      runs      : Session.runs(s.id).map(({ n: k, prompt, status, attempts, why, report, started, ended }) => ({ n: k, prompt, status, attempts, why, report, started, ended })),
-      says      : Session.says(s.id).map(({ id, text, mode, heard, at }) => ({ id, text, mode, heard, at })),
-      timers    : Session.timers(s.id),
+      runs      : Submon.runs(s.id).map(({ n: k, prompt, status, attempts, why, report, started, ended }) => ({ n: k, prompt, status, attempts, why, report, started, ended })),
+      says      : Submon.says(s.id).map(({ id, text, mode, heard, at }) => ({ id, text, mode, heard, at })),
+      timers    : Submon.timers(s.id),
       todo      : Todo.items(s.id),
       media     : media(s),
       log       : log(s.id, after, n, before),
@@ -872,7 +872,7 @@ export namespace Sessions {
   }
 
   // the session's media files, oldest first
-  function media(s: Session): string[] {
+  function media(s: Submon): string[] {
     const dir = path.join(s.dir, MEDIA);
     const names = fs.existsSync(dir) ? fs.readdirSync(dir).filter((f) => FILE.test(f) && fs.statSync(path.join(dir, f)).isFile()) : [];
     return names.map((f) => ({ f, at: fs.statSync(path.join(dir, f)).mtimeMs })).sort((a, b) => a.at - b.at).map(({ f }) => f);
@@ -883,11 +883,11 @@ export namespace Sessions {
   export async function waited(mon: string, id: string, ms: number, signal: AbortSignal): Promise<Waited | null> {
     const end = Date.now() + ms;
     for (;;) {
-      const s = Session.get(id);
+      const s = Submon.get(id);
       if (s === null || s.agent !== mon) {
         return null;
       }
-      const run = Session.run(id);
+      const run = Submon.run(id);
       if (s.status !== "running" || Date.now() >= end || signal.aborted) {
         return { id, name: s.name, status: s.status, waits: row(s).waits, result: s.status === "done" ? run?.report ?? "" : "", why: run?.why ?? "" };
       }
@@ -902,7 +902,7 @@ export namespace Sessions {
     const ok = (text: string): Out => ({ text, fail: false });
     const no = (text: string): Out => ({ text, fail: true });
     const lead = by.as === "subagent" ? by.id : null;
-    const all = Session.list(mon);
+    const all = Submon.list(mon);
     const mine = (lead === null ? all : all.filter((x) => x.parent === lead)).map(row);
     const action = arg("action");
     const actions = ["start", "send", "read", "stop", "list", "archive", ...(lead === null ? ["setup"] : [])];
@@ -914,7 +914,7 @@ export namespace Sessions {
     }
     if (action === "list") {
       const tops = mine.filter((x) => !mine.some((y) => y.id === x.parent));
-      const lines = (x: SessionRow, depth: number): string[] => [
+      const lines = (x: SubmonRow, depth: number): string[] => [
         "  ".repeat(depth) + x.name + (depth > 0 ? " (" + mine.find((y) => y.id === x.parent)?.name + "'s worker)" : "") + ": " + x.status + (x.branch === "" ? "" : ", branch " + x.branch) + (x.next === null ? "" : ", its next schedule " + clock(x.next)) + used(x.id) + (x.last === "" ? "" : ", last: " + line(x.last, 80)),
         ...mine.filter((y) => y.parent === x.id).flatMap((y) => lines(y, depth + 1)),
       ];
@@ -940,12 +940,12 @@ export namespace Sessions {
         return typeof sent !== "string" ? no(sent.why) : ok(SENT[sent] + " You get a message when it's done or needs you: don't wait for it.");
       }
       case "read": {
-        const record = Session.get(s.id);
+        const record = Submon.get(s.id);
         return record === null ? no("No subagent " + s.name + ".") : ok(read(record, args.after === undefined ? null : Number(args.after) || 0, Number(args.n) || LINES));
       }
       case "stop": {
         const why = stop(s.id, lead === null ? "agent" : null, arg("why"));
-        const record = Session.get(s.id);
+        const record = Submon.get(s.id);
         if (why !== null || record === null) {
           return no(why ?? "No subagent " + s.name + ".");
         }
@@ -954,7 +954,7 @@ export namespace Sessions {
       }
       default: {
         const why = archive(s.id, args.force === true);
-        const record = Session.get(s.id);
+        const record = Submon.get(s.id);
         return why !== null || record === null ? no(why ?? "No subagent " + s.name + ".") : ok("Archived " + s.name + ": " + ({ folder: "its folder is", detached: "its worktree is", branch: "its worktree and branch are" }[place(record)]) + " removed, its record kept.");
       }
     }
@@ -966,7 +966,7 @@ export namespace Sessions {
   }
 
   // what a stopped one keeps
-  function kept(s: Session): string {
+  function kept(s: Submon): string {
     return { folder: "Its folder stays", detached: "Its worktree goes with its run (a new run makes it again)", branch: "Its worktree and branch stay" }[place(s)];
   }
 
@@ -999,7 +999,7 @@ export namespace Sessions {
 
   // what a read shows: its state, its report, and
   // the log's latest lines, or n of them after a point
-  function read(s: Session, after: number | null, n: number): string {
+  function read(s: Submon, after: number | null, n: number): string {
     const p = page(s, 0, Infinity, null);
     const run = p.runs.at(-1) ?? null;
     const all = p.log.filter((t) => !["began", "heard", "compacted", "used", "lifted"].includes(t.ev.k));
@@ -1007,12 +1007,12 @@ export namespace Sessions {
     const more = after !== null && shown.length > 0 && all.at(-1) !== shown.at(-1);
     const where = { folder: "Folder " + p.worktree, detached: "Worktree " + p.worktree + " at " + p.base + ", on no branch", branch: "Branch " + p.branch + " from " + p.base + ", worktree " + p.worktree }[place(s)];
     const how = " Model " + s.model + (s.effort === "" ? "" : ", effort " + s.effort) + ".";
-    const head = Session.label(s) + ": " + p.status + (run === null ? "" : ", run " + run.n + (run.attempts > 1 ? " (attempt " + run.attempts + ")" : "")) + used(s.id) + ". " + where + ", media " + path.join(s.dir, MEDIA) + "." + how;
-    const lead = s.parent === "" ? null : Session.get(s.parent);
-    const below = workers(s);
+    const head = Submon.label(s) + ": " + p.status + (run === null ? "" : ", run " + run.n + (run.attempts > 1 ? " (attempt " + run.attempts + ")" : "")) + used(s.id) + ". " + where + ", media " + path.join(s.dir, MEDIA) + "." + how;
+    const lead = s.parent === "" ? null : Submon.get(s.parent);
+    const below = led_by(s);
     const lines = [
       head,
-      ...(lead === null ? [] : ["Started by " + Session.label(lead) + "."]),
+      ...(lead === null ? [] : ["Started by " + Submon.label(lead) + "."]),
       ...(below.length === 0 ? [] : ["Its workers: " + below.map((w) => w.name + " (" + w.status + ")").join(", ") + "."]),
       ...p.timers.map((t) => "Its schedule " + Timer.timer_line(t)),
       ...(run !== null && run.report !== "" ? ["Result: " + run.report] : run !== null && run.why !== "" ? ["Why it " + run.status + ": " + run.why] : []),
@@ -1028,7 +1028,7 @@ export namespace Sessions {
     const url = new URL(req.url);
     const file = /^\/api\/sessions\/([0-9a-f]{8})\/media\/([^/]+)$/.exec(p);
     if (file !== null) {
-      const s = Session.get(file[1]);
+      const s = Submon.get(file[1]);
       let name = "";
       try {
         name = decodeURIComponent(file[2]);
@@ -1043,14 +1043,14 @@ export namespace Sessions {
     }
     const [, id, act] = m;
     const out = (why: string | null, more: object = {}) => {
-      const s = Session.get(id);
+      const s = Submon.get(id);
       return Response.json(why === null ? { ...(s === null ? {} : row(s)), ...more } : { error: why }, { status: why === null ? 200 : 409 });
     };
     if (req.method === "GET" && act === undefined) {
       if (id === undefined) {
-        return Response.json(Session.list(url.searchParams.get("agent")).map(row));
+        return Response.json(Submon.list(url.searchParams.get("agent")).map(row));
       }
-      const s = Session.get(id);
+      const s = Submon.get(id);
       const after = Number(url.searchParams.get("after") ?? 0) || 0;
       const before = url.searchParams.has("before") ? Number(url.searchParams.get("before")) || Infinity : null;
       const asked = Number(url.searchParams.get("n") ?? PAGE);
@@ -1074,7 +1074,7 @@ export namespace Sessions {
         return typeof sent === "string" ? out(null, { sent: SENT[sent] }) : out(sent.why);
       }
       case "todo": {
-        const s = Session.get(id);
+        const s = Submon.get(id);
         const items = s === null || s.archived !== 0 ? "No subagent " + id + "." : Todo.change(id, rec(body) ? body : {}, true);
         return typeof items === "string" ? out(items) : out(null, { todo: items });
       }

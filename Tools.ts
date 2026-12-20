@@ -10,8 +10,8 @@ import { Mcp, NAME_MOST, type Lease, type Servers } from "./Mcp.ts";
 import { Memory } from "./Memory.ts";
 import { Search } from "./Search.ts";
 import { Holders } from "./Holders.ts";
-import { REQUEST, Sessions } from "./Sessions.ts";
-import { Subagents } from "./Subagents.ts";
+import { REQUEST, Submons } from "./Submons.ts";
+import { SubmonTool } from "./SubmonTool.ts";
 import { PARTS } from "./Brief.ts";
 import { MINUTES } from "./Setup.ts";
 import * as Prompts from "./Prompts.ts";
@@ -148,18 +148,18 @@ const mon_tools = (): Spec[] => [
     id     : INT,
     ids    : { type: "array", items: INT },
   }, ["action"]),
-  SUBAGENT(false),
+  SUBMON(false),
   spec("notify", "Send the user a notification now, on every device where they turned notifications on: text, and url, what a tap opens (a page of this app, such as /a/<your id>, or a web address; by default your chat). Your replies notify them already when they're away: use this only for what they asked to be told of.", { text: STR, url: STR }, ["text"]),
   spec("resume", "Wake every call on this server waiting for an AI service's usage limit (other turns, summaries), when the user says a limit was reset early. Each asks again once; one still limited waits again.", {}, []),
 ];
 // the subagent tool: an agent's, or (lead) a lead's, whose workers lead none
-const SUBAGENT = (lead: boolean): Spec => spec("subagent", "Subagents: workers of your own, each on one task, that run on their own for as long as it takes, through server restarts, each in its own folder on this server's computer (with a repo, its own worktree), with that computer's tools of its provider (files, shell, web) and Montroop's device tools. start: tasks, started at once in one call, their names returned at once; none starts while this computer is nearly out of memory. How many is your judgment: estimate what each needs from the project and the work (builds, installs, browsers and test suites take cores and gigabytes each; reading, searching and reviewing take little), leave room for other agents and the user's own work, mind the usage limits (many at once reach them sooner), and start fewer when unsure: more can start as these finish. Each turn, start and list tell this computer's free cores and memory and what the running ones use; list and read tell what each uses now and the most it used in its run (after a while, and kept once it ends), so you learn what a kind of task costs. It asks no one, and never waits on you while it runs: what it can't settle comes in its result. You get a message \"[Subagent name] done: …\" with its last reply, its result, once its work is over" + (lead ? "" : " (a lead's, once none of its workers runs and no schedule or message of its is left)") + ", \"failed: …\" at once" + (lead ? "" : " (a lead's workers go on)") + ", or \"stopped: …\" if someone else stops it; and \"[Subagent name] says: …\" for each message it sends you while it works; " + (lead ? "each reaches you in your run, or starts your next run once this one is over, so end your run rather than wait for one, read it to check, or schedule a check. Your own result reaches your agent only once none of your workers runs and no schedule or message of yours is left." : "each starts your turn, so don't wait for one, read it to check, or schedule a check.") + " send: a message (text) to it, by name: mode steer (default: into its work now) or queue (for its next run, once this one ends); to one done or stopped it starts a new run where it left off. A task, or a message that starts a run (queued, or to one done or stopped), that starts with a skill's /name invokes that skill as the user typing it would, on a Claude or ChatGPT plan: the user's skills and its provider's own. read: its state, what it waits on, what it uses, its result and its latest lines; after (a line's number) and n for its log from there. stop: stop it at once (why: for its record; its folder stays)" + (lead ? "" : "; a lead's workers stop with it and its schedules are cancelled, its run over or not") + ". list: your subagents" + (lead ? "" : ", each lead's workers under it") + ", with what each uses, and this computer's free cores and memory. archive: remove its folder, worktree and branch once its work is merged or not wanted (force: even with commits or changes found nowhere else); a repo's gitignored paths that tools make again can be listed with `git config --add troop.rebuildable PATH` in the repo, so archiving deletes them" + (lead ? "." : "; a lead's workers are archived with it. " + SETUP), {
+const SUBMON = (lead: boolean): Spec => spec("subagent", "Subagents: workers of your own, each on one task, that run on their own for as long as it takes, through server restarts, each in its own folder on this server's computer (with a repo, its own worktree), with that computer's tools of its provider (files, shell, web) and Montroop's device tools. start: tasks, started at once in one call, their names returned at once; none starts while this computer is nearly out of memory. How many is your judgment: estimate what each needs from the project and the work (builds, installs, browsers and test suites take cores and gigabytes each; reading, searching and reviewing take little), leave room for other agents and the user's own work, mind the usage limits (many at once reach them sooner), and start fewer when unsure: more can start as these finish. Each turn, start and list tell this computer's free cores and memory and what the running ones use; list and read tell what each uses now and the most it used in its run (after a while, and kept once it ends), so you learn what a kind of task costs. It asks no one, and never waits on you while it runs: what it can't settle comes in its result. You get a message \"[Subagent name] done: …\" with its last reply, its result, once its work is over" + (lead ? "" : " (a lead's, once none of its workers runs and no schedule or message of its is left)") + ", \"failed: …\" at once" + (lead ? "" : " (a lead's workers go on)") + ", or \"stopped: …\" if someone else stops it; and \"[Subagent name] says: …\" for each message it sends you while it works; " + (lead ? "each reaches you in your run, or starts your next run once this one is over, so end your run rather than wait for one, read it to check, or schedule a check. Your own result reaches your agent only once none of your workers runs and no schedule or message of yours is left." : "each starts your turn, so don't wait for one, read it to check, or schedule a check.") + " send: a message (text) to it, by name: mode steer (default: into its work now) or queue (for its next run, once this one ends); to one done or stopped it starts a new run where it left off. A task, or a message that starts a run (queued, or to one done or stopped), that starts with a skill's /name invokes that skill as the user typing it would, on a Claude or ChatGPT plan: the user's skills and its provider's own. read: its state, what it waits on, what it uses, its result and its latest lines; after (a line's number) and n for its log from there. stop: stop it at once (why: for its record; its folder stays)" + (lead ? "" : "; a lead's workers stop with it and its schedules are cancelled, its run over or not") + ". list: your subagents" + (lead ? "" : ", each lead's workers under it") + ", with what each uses, and this computer's free cores and memory. archive: remove its folder, worktree and branch once its work is merged or not wanted (force: even with commits or changes found nowhere else); a repo's gitignored paths that tools make again can be listed with `git config --add troop.rebuildable PATH` in the repo, so archiving deletes them" + (lead ? "." : "; a lead's workers are archived with it. " + SETUP), {
   action  : { type: "string", enum: ["start", "send", "read", "stop", "list", "archive", ...(lead ? [] : ["setup"])] },
   tasks   : { type: "array", items: { type: "object", properties: {
     task   : { type: "string", description: "Its whole brief: it knows only this, what the other options give it, and the pins." },
     name   : { type: "string", description: "1 to 40 lowercase letters, digits and dashes, none of " + (lead ? "your agent's" : "your") + " other subagents'; by default a new one." },
     model  : { type: "string", description: "Its model, one offered here; by default, " + (lead ? "your agent's" : "yours") + ". Set it only when the user asks for that model or vendor, since another vendor may cost more. A repo needs a Claude plan's model." },
-    effort : { type: "string", description: "How hard it thinks, one of its model's own levels (" + Subagents.efforts() + "); by default, as hard as " + (lead ? "your agent" : "you") + ", or its model's default level if it has no level of that name." },
+    effort : { type: "string", description: "How hard it thinks, one of its model's own levels (" + SubmonTool.efforts() + "); by default, as hard as " + (lead ? "your agent" : "you") + ", or its model's default level if it has no level of that name." },
     memory : { type: "boolean", description: "Whether it starts with " + (lead ? "your agent's" : "your") + " view and can zoom, search and date " + (lead ? "its" : "your") + " memory; by default true without a repo, false with one." },
     repo   : { type: "string", description: "A git repo's folder on this server's computer (~ is the home folder): it works in its own worktree, on a new branch (branch) from base. Without, in a folder of its own." },
     base   : { type: "string", description: "The ref its worktree starts from; by default the repo's HEAD." },
@@ -187,7 +187,7 @@ const MESSAGE = spec("message", "Message whoever started you, now, while you wor
 // what a lead gets beside a subagent's tools: its subagent tool, and wakes
 // of its own
 const LEAD = (): Spec[] => [
-  SUBAGENT(true),
+  SUBMON(true),
   spec("schedule", "Schedule a message to yourself: at its time it reaches you as a new message from the timer, starting \"[Timer id]\", in your run if you're at work, else it starts your next run. Write the message as the task to do then, whole: by then this run is far back. Give `at` for once, or `cron` for again and again, and the time zone both are read in. Your schedules are cancelled when you're stopped or archived.", {
     message : STR,
     at      : { type: "string", description: "Once: YYYY-MM-DD HH:MM, in zone." },
@@ -257,13 +257,13 @@ export namespace Tools {
   // id, dir: the agent whose store the chat's media are in, and whose
   // scratch folders they are; worker: that agent's name, when one of its
   // subagents is told, who shares them
-  export function devices(tools: Tools, id: string, dir: string, worker: string | null): Block {
+  export function devices(tools: Tools, id: string, dir: string, for_submon: string | null): Block {
     const work  = (d: Device) => [...d.links.values()][0]?.work;
     const temp  = (d: Device) => [...d.links.values()][0]?.scratch ?? work(d);
     const shell = (d: Device) => [...d.links.values()][0]?.shell;
     const line  = ([name, d]: [string, Device]) => Prompts.prompt("device", { name, work: work(d) ?? "", scratch: temp(d) ?? "" }) + (shell(d) ? Prompts.prompt("device-shell", { shell: shell(d) ?? "" }) : "");
     const lines = opened(tools).map(line);
-    const shared = worker === null ? "" : " " + Prompts.prompt("devices-shared", { agent: worker });
+    const shared = for_submon === null ? "" : " " + Prompts.prompt("devices-shared", { agent: for_submon });
     return { text: Prompts.prompt("devices", { devices: lines.length === 0 ? Prompts.prompt("devices-none") : lines.join("\n"), id, media: dir + "/docs/media/", shared }) + "\n\n", mark: false };
   }
 
@@ -417,7 +417,7 @@ export namespace Tools {
       }
       case "schedule": {
         if (by.as === "subagent") {
-          return Sessions.schedule(by.id, Timer.timer_new({ message: args.message, at: args.at, cron: args.cron, zone: args.zone }, Date.now()));
+          return Submons.schedule(by.id, Timer.timer_new({ message: args.message, at: args.at, cron: args.cron, zone: args.zone }, Date.now()));
         }
         const timer = Timer.timer_new(args, Date.now());
         const run = typeof timer === "string" ? undefined : timer.run;
@@ -440,7 +440,7 @@ export namespace Tools {
       }
       case "schedules": {
         if (by.as === "subagent") {
-          return Sessions.schedules(by.id);
+          return Submons.schedules(by.id);
         }
         const lines = mem.timers.map(Timer.timer_line);
         return { text: lines.length === 0 ? "No schedules." : lines.join("\n"), fail: false };
@@ -448,18 +448,18 @@ export namespace Tools {
       case "unschedule": {
         const id = String(args.id);
         if (by.as === "subagent") {
-          return Sessions.unschedule(by.id, id);
+          return Submons.unschedule(by.id, id);
         }
         return unschedule(mine, id) ? { text: "Cancelled " + id + ".", fail: false } : { text: "No schedule " + id + ".", fail: true };
       }
       case "message": {
         if (by.as === "subagent") {
-          return Sessions.message(by.id, id, text_of(args.text));
+          return Submons.message(by.id, id, text_of(args.text));
         }
         return await mine.message(text_of(args.agent), text_of(args.text), by.as === "script" ? by.token : "");
       }
       case "subagent": {
-        return await Subagents.tool(who, args, by);
+        return await SubmonTool.tool(who, args, by);
       }
       case "notify": {
         return notify(who, text_of(args.text).trim(), text_of(args.url).trim());
@@ -484,7 +484,7 @@ export namespace Tools {
       return { device: String(args.device), request: { name, input: { name: String(args.name) }, cwd: "main" } };
     }
     const { device, ...input } = args;
-    return { device: String(device), request: { name, input, cwd: who, ...(by.as === "subagent" ? { session: by.id, ask: Sessions.asks(by.id) } : {}) } };
+    return { device: String(device), request: { name, input, cwd: who, ...(by.as === "subagent" ? { session: by.id, ask: Submons.asks(by.id) } : {}) } };
   }
 
   // Montroop's tools a subagent of who's is offered, as its options say:
@@ -882,7 +882,7 @@ export namespace Tools {
   // it (id: what makes it taken once), else to its agent, or, told as its
   // job, to the oldest active agent if that one is gone
   function report(tools: Tools, job: Pick<Bg, "agent" | "session">, id: string, text: string): void {
-    if (job.session !== undefined && Sessions.report(job.session, id, text)) {
+    if (job.session !== undefined && Submons.report(job.session, id, text)) {
       return;
     }
     const mine = tools.mons.get(job.agent);

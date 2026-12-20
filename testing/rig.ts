@@ -264,13 +264,13 @@ export class Troop {
 
   // a subagent or several its agent starts in one call of the subagent
   // tool, each on its task's options, by default on claude-sub's haiku-5.5
-  async subagents(...tasks: Json[]): Promise<Session[]> {
+  async submons(...tasks: Json[]): Promise<Submon[]> {
     const t = tag();
     await fake.next(t + ": start", { what: "tool", calls: [["subagent", { action: "start", tasks: tasks.map((task) => ({ model: "haiku-5.5", ...task })) }]] });
     await this.tell(t + ": start");
     return await Promise.all(tasks.map(async (task) => {
       const row = await until("subagent " + String(task.name), async () => ((await this.api("GET", "/api/sessions?agent=" + this.mon)).json as unknown as Array<{ id: string; name: string }>).find((x) => x.name === task.name));
-      const s = new Session(this, row.id, row.name);
+      const s = new Submon(this, row.id, row.name);
       s.worktree = (await s.page()).worktree;
       return s;
     }));
@@ -278,8 +278,8 @@ export class Troop {
 
   // a subagent its agent starts on repo, from main (codex: on Codex, the
   // server one of on("codex"))
-  async work(via: Via, name: string, prompt: string, repo: string, more: Json = {}): Promise<Session> {
-    return (await this.subagents({ task: prompt, name, repo, base: "main", ...model(via), ...more }))[0];
+  async work(via: Via, name: string, prompt: string, repo: string, more: Json = {}): Promise<Submon> {
+    return (await this.submons({ task: prompt, name, repo, base: "main", ...model(via), ...more }))[0];
   }
 }
 
@@ -317,7 +317,7 @@ class Device {
   }
 }
 
-export class Session {
+export class Submon {
   worktree = "";
 
   constructor(readonly k: Troop, readonly id: string, readonly name: string) {}

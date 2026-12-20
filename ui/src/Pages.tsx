@@ -2,13 +2,13 @@ import { GearSixIcon, HandPalmIcon, PlusIcon, PushPinIcon, PushPinSlashIcon } fr
 import { Link, useLocation } from "@tanstack/react-router";
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import type { Pin } from "../../Pins.ts";
-import type { SessionRow } from "../../protocol/app.ts";
+import type { SubmonRow } from "../../protocol/app.ts";
 import type * as App from "../../protocol/app.ts";
 import { Face } from "./Avatar.tsx";
 import { Back } from "./Back.tsx";
-import { MOODS, mood_of, show, useMontroop, work_mood, works_said } from "./Montroop.ts";
+import { MOODS, mood_of, show, useMontroop, submon_mood, submons_said } from "./Montroop.ts";
 import { Minis, type Mini } from "./Minis.tsx";
-import { work_seed } from "./Works.tsx";
+import { submon_seed } from "./Submons.tsx";
 import { Context, RunList, Todos } from "./Panel.tsx";
 
 export function Dots({ parts }: { parts: ReactNode[] }): ReactNode {
@@ -52,10 +52,10 @@ export function usePop(n: number, of = ""): string {
 }
 
 // an agent's subagents that matter now, as small faces of their own
-function minis_of(works: SessionRow[]): Mini[] {
-  return works.flatMap((w) => {
-    const mood = work_mood(w);
-    return mood === null ? [] : [{ key: w.id, seed: work_seed(w), mood }];
+function minis_of(submons: SubmonRow[]): Mini[] {
+  return submons.flatMap((w) => {
+    const mood = submon_mood(w);
+    return mood === null ? [] : [{ key: w.id, seed: submon_seed(w), mood }];
   });
 }
 
@@ -66,12 +66,12 @@ function MonItem({ m, size }: { m: App.MonRow; size: number }): ReactNode {
   const mood = useMontroop((s) => mood_of(m, s));
   const said = m.last === "" ? m.about : m.last;
   const pop = usePop(m.unread);
-  const works = m.works ?? [];
+  const submons = m.works ?? [];
   return (
     <Link to="/a/$agent" params={{ agent: m.id }} className="ag">
       <Face picture={m.picture} id={m.id} mood={mood} size={size} />
       <div>
-        <p className="named"><b>{m.name}</b><Minis items={minis_of(works)} label={works_said(works)} /></p>
+        <p className="named"><b>{m.name}</b><Minis items={minis_of(submons)} label={submons_said(submons)} /></p>
         <small>{MOODS[mood] === "" ? null : <span className="sr-only">{MOODS[mood] + ". "}</span>}{said}</small>
         <span className="trail">
           {m.waits.length > 0 ? <span className="waits-n" aria-label={m.waits.length + " waiting on you"}><HandPalmIcon size={16} />{m.waits.length}</span> : null}

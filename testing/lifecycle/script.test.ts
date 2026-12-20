@@ -47,7 +47,7 @@ test.concurrent("a token acts as its mon and nothing more: none, a stranger's or
   const other = await mon_add(k, "Other");
   const mine = await token(k, "mine");
   const theirs = await token(k, "theirs", other);
-  const [s] = await k.subagents({ task: t + ": work", name: "kept" });
+  const [s] = await k.submons({ task: t + ": work", name: "kept" });
   await s.status("done");
 
   expect((await script_call(k, "", "POST", "/api/script/notify", { text: "x" })).status).toBe(401);

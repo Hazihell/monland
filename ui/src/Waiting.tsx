@@ -11,7 +11,7 @@ import { Back } from "./Back.tsx";
 import { Blocks, short_links, Spans } from "./Markdown.tsx";
 import { note, useMontroop } from "./Montroop.ts";
 import { ref_add } from "./Refs.ts";
-import { useNow } from "./Works.tsx";
+import { useNow } from "./Submons.tsx";
 
 const MINUTE = 60e3;
 

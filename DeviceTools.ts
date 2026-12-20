@@ -116,7 +116,7 @@ export namespace DeviceTools {
           if (!(Number.isInteger(secs) && secs >= TIMEOUT[0] && secs <= TIMEOUT[1])) {
             return { text: "shell's timeout is the seconds to wait for the command, a whole number from " + TIMEOUT[0] + " to " + TIMEOUT[1] + " (then it moves to the background). Nothing was run.", fail: true };
           }
-          return await shell(cwd, String(input.command), secs * 1e3, signal, request.session === undefined ? {} : { session: request.session, ask: request.ask ?? 0 });
+          return await shell(cwd, String(input.command), secs * 1e3, signal, request.session === undefined ? {} : { submon: request.session, ask: request.ask ?? 0 });
         }
         // a run timer's command: a job from its start, with its variables
         case "run": {
@@ -171,7 +171,7 @@ export namespace DeviceTools {
   // ms: how long the call waits for it before it moves to the background
   // as a job; its: what that job carries: a run timer's tag (a job at
   // once, with its own variables), or the subagent that made the call
-  async function shell(cwd: string, command: string, ms: number, signal: AbortSignal, its: { env?: Record<string, string>; tag?: string; session?: string; ask?: number } = {}): Promise<Out> {
+  async function shell(cwd: string, command: string, ms: number, signal: AbortSignal, its: { env?: Record<string, string>; tag?: string; submon?: string; ask?: number } = {}): Promise<Out> {
     SHELLS.forEach((_, p) => group_may_hold_job(p) || SHELLS.delete(p));
     const mon = path.basename(cwd);
     const start = performance.now();
@@ -215,7 +215,7 @@ export namespace DeviceTools {
     };
     const took = () => (performance.now() - start) / 1000;
     if (ended === "late" && !signal.aborted) {
-      const job: Bg = { id: job_id(jobs), agent: mon, command, since: Date.now(), ...(its.tag === undefined ? {} : { tag: its.tag }), ...(its.session === undefined ? {} : { session: its.session, ask: its.ask ?? 0 }) };
+      const job: Bg = { id: job_id(jobs), agent: mon, command, since: Date.now(), ...(its.tag === undefined ? {} : { tag: its.tag }), ...(its.submon === undefined ? {} : { session: its.submon, ask: its.ask ?? 0 }) };
       const spool = log.file;
       log.file = path.join(jobs, job.id + ".log");
       try {

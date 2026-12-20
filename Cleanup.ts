@@ -12,8 +12,8 @@ import * as config from "./Config.ts";
 import { Disk } from "./Disk.ts";
 import { err_why } from "./lib/err.ts";
 import { DeviceTools } from "./DeviceTools.ts";
-import { Session } from "./Session.ts";
-import { Sessions } from "./Sessions.ts";
+import { Submon } from "./Submon.ts";
+import { Submons } from "./Submons.ts";
 import { Team } from "./Team.ts";
 import { NOTE, Todo } from "./Todo.ts";
 import { size_show } from "./lib/media.ts";
@@ -59,8 +59,8 @@ export namespace Cleanup {
 
   export function tick(now: number): void {
     try {
-      for (const r of Sessions.sweep(now, config.ARCHIVE_DAYS).filter((x) => fresh("session " + x.session))) {
-        tell(r.mon, ["session " + r.session], asked(r), now);
+      for (const r of Submons.sweep(now, config.ARCHIVE_DAYS).filter((x) => fresh("session " + x.submon))) {
+        tell(r.mon, ["session " + r.submon], asked(r), now);
       }
       const swept = opened().query("select at from cleanup where key = ?").get(SWEPT) as { at: number } | null;
       if (config.WORKTREE_DAYS > 0 && (swept === null || now - swept.at >= WEEK)) {
@@ -89,8 +89,8 @@ export namespace Cleanup {
     })();
   }
 
-  function asked(r: { name: string; session: string; why: string }): { text: string; note: string; options: string[] } {
-    const at = Sessions.at_stake(r.session);
+  function asked(r: { name: string; submon: string; why: string }): { text: string; note: string; options: string[] } {
+    const at = Submons.at_stake(r.submon);
     const ask = "Archive submon " + r.name + "? ";
     const files = at.entries?.reduce((n, e) => n + e.files, 0) ?? 0;
     if (at.plain && at.commits === 0 && at.entries !== null && files === 0) {
@@ -136,15 +136,15 @@ export namespace Cleanup {
   }
 
   function scratch(before: number): Left[] {
-    const owned = Session.list(null).map((s) => s.worktree);
+    const owned = Submon.list(null).map((s) => s.worktree);
     const left = Team.all().flatMap((a) => candidates(DeviceTools.mon_dir(a.id)).filter((c) => !owned.some((w) => overlaps(w, c))).flatMap((c) => swept(a.id, c, before)));
-    Session.repos().filter((r) => fs.existsSync(r)).forEach(Worktree.prune);
+    Submon.repos().filter((r) => fs.existsSync(r)).forEach(Worktree.prune);
     return left;
   }
 
   function candidates(dir: string): string[] {
-    const sessions = path.join(dir, "sessions");
-    const top = [...folders(dir).filter((c) => c !== sessions), ...folders(sessions)];
+    const submons_dir = path.join(dir, "sessions");
+    const top = [...folders(dir).filter((c) => c !== submons_dir), ...folders(submons_dir)];
     const nests = top.filter((c) => c.endsWith(".worktrees"));
     return [...top.filter((c) => !nests.includes(c)), ...nests.flatMap(folders)];
   }

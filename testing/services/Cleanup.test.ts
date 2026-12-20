@@ -6,8 +6,8 @@ import * as path from "node:path";
 import { Cleanup } from "../../Cleanup.ts";
 import * as config from "../../Config.ts";
 import { DeviceTools } from "../../DeviceTools.ts";
-import { Session } from "../../Session.ts";
-import { Sessions } from "../../Sessions.ts";
+import { Submon } from "../../Submon.ts";
+import { Submons } from "../../Submons.ts";
 import { Team } from "../../Team.ts";
 import { Todo } from "../../Todo.ts";
 import { Worktree } from "../../Worktree.ts";
@@ -30,7 +30,7 @@ function tick(): number {
 
 let made = 0;
 
-function submon(mon: string, r: string | null): Session {
+function submon(mon: string, r: string | null): Submon {
   const name = "sub" + ++made;
   const id = crypto.randomUUID().slice(0, 8);
   const worktree = r === null ? path.join(DIR, "folders", name) : path.join(path.dirname(r), name);
@@ -39,8 +39,8 @@ function submon(mon: string, r: string | null): Session {
   } else {
     Worktree.make(r, "main", "troop/" + name, worktree);
   }
-  const s = Session.add({ id, name, agent: mon, repo: r ?? "", base: r === null ? "" : "main", branch: r === null ? "" : "troop/" + name, worktree, provider: "claude", account: "", model: "claude-haiku-5-5", effort: "low", memory: 0, write: 1, dir: path.join(DIR, "sessions", id), script: "", parent: "", report: "agent", ephemeral: 0 }, "the task");
-  Session.apply(s.id, { seq: 1, at: 1, ev: { k: "end", ok: true, text: "Done." } }, () => false).forEach((f) => f.do === "wake" && Session.sent(f.wake.id));
+  const s = Submon.add({ id, name, agent: mon, repo: r ?? "", base: r === null ? "" : "main", branch: r === null ? "" : "troop/" + name, worktree, provider: "claude", account: "", model: "claude-haiku-5-5", effort: "low", memory: 0, write: 1, dir: path.join(DIR, "sessions", id), script: "", parent: "", report: "agent", ephemeral: 0 }, "the task");
+  Submon.apply(s.id, { seq: 1, at: 1, ev: { k: "end", ok: true, text: "Done." } }, () => false).forEach((f) => f.do === "wake" && Submon.sent(f.wake.id));
   return s;
 }
 
@@ -55,12 +55,12 @@ test("a finished submon idle for the days set, its work pushed, is archived: its
   git(s.worktree, "push", "-q", "origin", s.branch);
   const now = Date.now();
 
-  expect(Sessions.sweep(now + 2 * DAY, 3)).toEqual([]);
-  expect(Sessions.sweep(now + 30 * DAY, 0)).toEqual([]);
-  expect([Session.get(s.id)?.archived, fs.existsSync(s.worktree)]).toEqual([0, true]);
+  expect(Submons.sweep(now + 2 * DAY, 3)).toEqual([]);
+  expect(Submons.sweep(now + 30 * DAY, 0)).toEqual([]);
+  expect([Submon.get(s.id)?.archived, fs.existsSync(s.worktree)]).toEqual([0, true]);
 
-  expect(Sessions.sweep(now + 4 * DAY, 3)).toEqual([]);
-  expect([Session.get(s.id)?.archived, fs.existsSync(s.worktree), git(r, "branch", "--list", s.branch)]).toEqual([1, false, ""]);
+  expect(Submons.sweep(now + 4 * DAY, 3)).toEqual([]);
+  expect([Submon.get(s.id)?.archived, fs.existsSync(s.worktree), git(r, "branch", "--list", s.branch)]).toEqual([1, false, ""]);
 });
 
 test("an idle submon with commits on no remote keeps its worktree, and its mon gets one waiting item asking whether to archive it, however many sweeps; once pushed, a later sweep archives it", () => {
@@ -75,7 +75,7 @@ test("an idle submon with commits on no remote keeps its worktree, and its mon g
 
   git(s.worktree, "push", "-q", "origin", s.branch);
   tick();
-  expect([Session.get(s.id)?.archived, fs.existsSync(s.worktree)]).toEqual([1, false]);
+  expect([Submon.get(s.id)?.archived, fs.existsSync(s.worktree)]).toEqual([1, false]);
   expect(Todo.items("agent-b")).toHaveLength(1);
 });
 
@@ -85,7 +85,7 @@ test("an idle submon in a plain folder isn't archived nor its folder deleted, an
 
   tick();
   tick();
-  expect([Session.get(s.id)?.archived, fs.readFileSync(path.join(s.worktree, "notes.txt"), "utf8")]).toEqual([0, "notes\n"]);
+  expect([Submon.get(s.id)?.archived, fs.readFileSync(path.join(s.worktree, "notes.txt"), "utf8")]).toEqual([0, "notes\n"]);
   expect(Todo.items("agent-c").map((i) => [i.state, i.topic, i.text, i.note])).toEqual([["waiting", "Cleanup", "Archive submon " + s.name + "? It holds 1 file (6 B) kept nowhere else.", "notes.txt: 6 B"]]);
 });
 
@@ -93,7 +93,7 @@ test("an idle submon in an empty plain folder isn't archived, and its item says 
   const s = submon("agent-j", null);
 
   tick();
-  expect([Session.get(s.id)?.archived, fs.existsSync(s.worktree)]).toEqual([0, true]);
+  expect([Submon.get(s.id)?.archived, fs.existsSync(s.worktree)]).toEqual([0, true]);
   expect(Todo.items("agent-j").map((i) => [i.text, i.options])).toEqual([["Archive submon " + s.name + "? Its folder isn't in git, so archiving deletes it, though it holds no file.", ["Archive", "Keep"]]]);
 });
 
@@ -102,8 +102,8 @@ test("a lead with a commit on no remote, its worker in an empty plain folder, ge
   git(lead.worktree, "commit", "-q", "--allow-empty", "-m", "work");
   const folder = path.join(DIR, "folders", "worker-k");
   fs.mkdirSync(folder, { recursive: true });
-  const w = Session.add({ id: crypto.randomUUID().slice(0, 8), name: "worker-k", agent: "agent-k", repo: "", base: "", branch: "", worktree: folder, provider: "claude", account: "", model: "claude-haiku-5-5", effort: "low", memory: 0, write: 1, dir: path.join(DIR, "sessions", "worker-k"), script: "", parent: lead.id, report: "agent", ephemeral: 0 }, "the task");
-  Session.apply(w.id, { seq: 1, at: 1, ev: { k: "end", ok: true, text: "Done." } }, () => false).forEach((f) => f.do === "wake" && Session.sent(f.wake.id));
+  const w = Submon.add({ id: crypto.randomUUID().slice(0, 8), name: "worker-k", agent: "agent-k", repo: "", base: "", branch: "", worktree: folder, provider: "claude", account: "", model: "claude-haiku-5-5", effort: "low", memory: 0, write: 1, dir: path.join(DIR, "sessions", "worker-k"), script: "", parent: lead.id, report: "agent", ephemeral: 0 }, "the task");
+  Submon.apply(w.id, { seq: 1, at: 1, ev: { k: "end", ok: true, text: "Done." } }, () => false).forEach((f) => f.do === "wake" && Submon.sent(f.wake.id));
 
   tick();
   expect(Todo.items("agent-k").map((i) => [i.text, i.note])).toEqual([["Archive submon " + lead.name + "? It holds 1 commit kept nowhere else.", "1 commit not pushed"]]);
@@ -113,8 +113,8 @@ test("a lead with a file not committed, its worker's plain folder gone, gets an 
   const lead = submon("agent-l", repo());
   fs.writeFileSync(path.join(lead.worktree, "a.txt"), "a\n");
   const folder = path.join(DIR, "folders", "worker-l");
-  const w = Session.add({ id: crypto.randomUUID().slice(0, 8), name: "worker-l", agent: "agent-l", repo: "", base: "", branch: "", worktree: folder, provider: "claude", account: "", model: "claude-haiku-5-5", effort: "low", memory: 0, write: 1, dir: path.join(DIR, "sessions", "worker-l"), script: "", parent: lead.id, report: "agent", ephemeral: 0 }, "the task");
-  Session.apply(w.id, { seq: 1, at: 1, ev: { k: "end", ok: true, text: "Done." } }, () => false).forEach((f) => f.do === "wake" && Session.sent(f.wake.id));
+  const w = Submon.add({ id: crypto.randomUUID().slice(0, 8), name: "worker-l", agent: "agent-l", repo: "", base: "", branch: "", worktree: folder, provider: "claude", account: "", model: "claude-haiku-5-5", effort: "low", memory: 0, write: 1, dir: path.join(DIR, "sessions", "worker-l"), script: "", parent: lead.id, report: "agent", ephemeral: 0 }, "the task");
+  Submon.apply(w.id, { seq: 1, at: 1, ev: { k: "end", ok: true, text: "Done." } }, () => false).forEach((f) => f.do === "wake" && Submon.sent(f.wake.id));
 
   tick();
   expect(Todo.items("agent-l").map((i) => i.text)).toEqual(["Archive submon " + lead.name + "? Montroop couldn't tell what archiving it would delete."]);
@@ -163,7 +163,7 @@ test("a refused submon's item answered Keep, ticked done, is never posted again"
 
 test("the sweep has a submon's repo forget a worktree whose folder was removed by hand", () => {
   const r = repo();
-  const live = Session.add({ id: crypto.randomUUID().slice(0, 8), name: "live", agent: "agent-d", repo: r, base: "main", branch: "troop/live", worktree: path.join(path.dirname(r), "live"), provider: "claude", account: "", model: "claude-haiku-5-5", effort: "low", memory: 0, write: 1, dir: path.join(DIR, "sessions", "live-d"), script: "", parent: "", report: "agent", ephemeral: 0 }, "the task");
+  const live = Submon.add({ id: crypto.randomUUID().slice(0, 8), name: "live", agent: "agent-d", repo: r, base: "main", branch: "troop/live", worktree: path.join(path.dirname(r), "live"), provider: "claude", account: "", model: "claude-haiku-5-5", effort: "low", memory: 0, write: 1, dir: path.join(DIR, "sessions", "live-d"), script: "", parent: "", report: "agent", ephemeral: 0 }, "the task");
   Worktree.make(r, "main", live.branch, live.worktree);
   const gone = path.join(path.dirname(r), "gone");
   git(r, "worktree", "add", "-q", "--detach", gone, "main");
@@ -187,7 +187,7 @@ test("the weekly sweep removes a mon's old scratch worktree that is clean and pu
   git(at("unpushed"), "commit", "-q", "--allow-empty", "-m", "mine");
   git(at("young"), "push", "-q", "origin", "scratch/young");
   git(at("live"), "push", "-q", "origin", "scratch/live");
-  Session.add({ id: crypto.randomUUID().slice(0, 8), name: "live", agent: mon, repo: r, base: "main", branch: "scratch/live", worktree: at("live"), provider: "claude", account: "", model: "claude-haiku-5-5", effort: "low", memory: 0, write: 1, dir: path.join(DIR, "sessions", "live-e"), script: "", parent: "", report: "agent", ephemeral: 0 }, "the task");
+  Submon.add({ id: crypto.randomUUID().slice(0, 8), name: "live", agent: mon, repo: r, base: "main", branch: "scratch/live", worktree: at("live"), provider: "claude", account: "", model: "claude-haiku-5-5", effort: "low", memory: 0, write: 1, dir: path.join(DIR, "sessions", "live-e"), script: "", parent: "", report: "agent", ephemeral: 0 }, "the task");
   const notes = path.join(home, "notes");
   fs.mkdirSync(notes, { recursive: true });
   fs.utimesSync(notes, new Date("2026-01-02T12:00:00Z"), new Date("2026-01-02T12:00:00Z"));
@@ -226,16 +226,16 @@ test("an idle pushed submon whose report its mon hasn't received, or whose worke
   const worktree = path.join(path.dirname(r), "worker-g");
   Worktree.make(r, "main", "troop/worker-g", worktree);
   git(worktree, "push", "-q", "origin", "troop/worker-g");
-  const w = Session.add({ id: crypto.randomUUID().slice(0, 8), name: "worker-g", agent: "agent-g", repo: r, base: "main", branch: "troop/worker-g", worktree, provider: "claude", account: "", model: "claude-haiku-5-5", effort: "low", memory: 0, write: 1, dir: path.join(DIR, "sessions", "worker-g"), script: "", parent: lead.id, report: "agent", ephemeral: 0 }, "the task");
-  const wakes = Session.apply(w.id, { seq: 1, at: 1, ev: { k: "end", ok: true, text: "Found it." } }, () => false).flatMap((f) => (f.do === "wake" ? [f.wake.id] : []));
+  const w = Submon.add({ id: crypto.randomUUID().slice(0, 8), name: "worker-g", agent: "agent-g", repo: r, base: "main", branch: "troop/worker-g", worktree, provider: "claude", account: "", model: "claude-haiku-5-5", effort: "low", memory: 0, write: 1, dir: path.join(DIR, "sessions", "worker-g"), script: "", parent: lead.id, report: "agent", ephemeral: 0 }, "the task");
+  const wakes = Submon.apply(w.id, { seq: 1, at: 1, ev: { k: "end", ok: true, text: "Found it." } }, () => false).flatMap((f) => (f.do === "wake" ? [f.wake.id] : []));
   const now = Date.now();
 
-  const refused = () => Sessions.sweep(now + 4 * DAY, 3).filter((x) => x.mon === "agent-g");
+  const refused = () => Submons.sweep(now + 4 * DAY, 3).filter((x) => x.mon === "agent-g");
 
   expect(refused()).toEqual([]);
-  expect([Session.get(lead.id)?.archived, Session.get(w.id)?.archived]).toEqual([0, 0]);
+  expect([Submon.get(lead.id)?.archived, Submon.get(w.id)?.archived]).toEqual([0, 0]);
 
-  wakes.forEach(Session.sent);
+  wakes.forEach(Submon.sent);
   expect(refused()).toEqual([]);
-  expect([Session.get(lead.id)?.archived, Session.get(w.id)?.archived]).toEqual([1, 1]);
+  expect([Submon.get(lead.id)?.archived, Submon.get(w.id)?.archived]).toEqual([1, 1]);
 });

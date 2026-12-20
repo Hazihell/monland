@@ -74,7 +74,7 @@ test.concurrent("a submon's todo list is its own: its open items open each later
   const at = async (id: string) => ((await k.api("GET", "/api/sessions")).json as unknown as Array<{ id: string; at: number }>).find((r) => r.id === id)?.at ?? 0;
   await fake.next(t + ": map", { what: "tool", calls: [["todo", { action: "add", items: [{ text: "Map the " + t + " coast" }] }]] });
   await fake.next(t + ": count", { what: "tool", calls: [["todo", { action: "add", items: [{ text: "Count the " + t + " gulls" }] }]] });
-  const [map, count] = await k.subagents({ task: t + ": map", name: "map" }, { task: t + ": count", name: "count" });
+  const [map, count] = await k.submons({ task: t + ": map", name: "map" }, { task: t + ": count", name: "count" });
   await map.status("done");
   await count.status("done");
   expect((await map.page()).todo).toEqual([{ id: 1, text: "Map the " + t + " coast", state: "open", topic: null }]);

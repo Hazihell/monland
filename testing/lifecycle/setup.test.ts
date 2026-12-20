@@ -52,7 +52,7 @@ test.concurrent("a review's worktree on no branch, made again for its next run, 
   const r = repo();
   await set_up(k, r, "echo run >> ../setup-" + t);
   await fake.next(t + ": review", { what: "reply", text: "Reviewed." });
-  const [s] = await k.subagents({ task: t + ": review", name: "sr", repo: r, base: "main", write: false });
+  const [s] = await k.submons({ task: t + ": review", name: "sr", repo: r, base: "main", write: false });
   await s.status("done");
   await until("its worktree removed", () => !fs.existsSync(s.worktree));
   await fake.next(t + ": again", { what: "reply", text: "Reviewed again." });
@@ -67,7 +67,7 @@ test.concurrent("a worktree's .worktreeinclude files are copied even with no set
   const t = tag();
   const r = with_env();
   await fake.next(t + ": work", { what: "tool", calls: [["Bash", { command: "ls -a" }]] });
-  const [s] = await k.subagents({ task: t + ": work", name: "si", repo: r, base: "main" });
+  const [s] = await k.submons({ task: t + ": work", name: "si", repo: r, base: "main" });
 
   const done = await s.status("done");
   const result = done.log.find((x) => x.ev.k === "result")?.ev.text;
@@ -100,7 +100,7 @@ test.concurrent("a submon of another agent gets no setup of this agent's", async
   const other = ((await k.api("POST", "/api/agents", { name: "Other", about: "Another agent.", prompt: "You are Other." })).json as { agent: { id: string } }).agent.id;
   await fake.next(t + ": work", { what: "reply", text: "Done." });
   k.mon = other;
-  const [s] = await k.subagents({ task: t + ": work", name: "so", repo: r, base: "main" });
+  const [s] = await k.submons({ task: t + ": work", name: "so", repo: r, base: "main" });
 
   const page = await s.status("done");
   expect(fs.existsSync(path.join(path.dirname(page.worktree), "setup-" + t))).toBe(false);
@@ -113,7 +113,7 @@ test.concurrent("a mon starting a submon on a repo with no setup is told, in the
   const r = repo();
   const start = async (name: string, more: Record<string, string>) => {
     await fake.next(t + ": " + name, { what: "reply", text: "Done." });
-    await k.subagents({ task: t + ": " + name, name, ...more });
+    await k.submons({ task: t + ": " + name, name, ...more });
     return await until("its start's result", async () => (await fake.last("Started " + name + " (")).at(-1)?.text);
   };
 

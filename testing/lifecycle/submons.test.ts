@@ -1,7 +1,7 @@
 import { afterAll, expect, test } from "bun:test";
 import * as fs from "node:fs";
 import * as path from "node:path";
-import { chat, down, fake, gate, git, model, shell, Troop, repo, ROOT, said, SUB, tag, until, waiting, write, type Session } from "../rig.ts";
+import { chat, down, fake, gate, git, model, shell, Troop, repo, ROOT, said, SUB, tag, until, waiting, write, type Submon } from "../rig.ts";
 
 afterAll(down);
 
@@ -26,7 +26,7 @@ test.concurrent("one with no repo starts with its agent's view, in a folder of i
   await until("the agent's answer", async () => (await chat(k)).some((m) => m.text === "Noted."));
   const id = (await chat(k)).findIndex((m) => m.text.startsWith(t + ": remember"));
   await fake.next(t + ": work", { what: "tool", calls: [["zoom", { id, n: 1 }]] });
-  const [s] = await k.subagents({ task: t + ": work", name: "mz" });
+  const [s] = await k.submons({ task: t + ": work", name: "mz" });
 
   const done = await s.status("done");
   expect(done.worktree).toBe(path.join(k.dir, "scratch", k.mon, "sessions", "mz"));
@@ -46,7 +46,7 @@ test.concurrent("codex: one with no repo starts with its agent's view, in a fold
   await until("the agent's answer", async () => (await chat(k)).some((m) => m.text === "Noted."));
   const id = (await chat(k)).findIndex((m) => m.text.startsWith(t + ": remember"));
   await fake.next(t + ": work", { what: "tool", calls: [["zoom", { id, n: 1 }]] });
-  const [s] = await k.subagents({ task: t + ": work", name: "mz", ...model("codex") });
+  const [s] = await k.submons({ task: t + ": work", name: "mz", ...model("codex") });
 
   const done = await s.status("done");
   expect(done.worktree).toBe(path.join(k.dir, "scratch", k.mon, "sessions", "mz"));
@@ -61,7 +61,7 @@ test.concurrent("three started at once: the first at once, the others once it ha
   const k = await Troop.up();
   const t = tag();
   await fake.next(t + ": one", { what: "stall", ms: 1500 });
-  const all = await k.subagents({ task: t + ": one", name: "s1" }, { task: t + ": two", name: "s2" }, { task: t + ": three", name: "s3" });
+  const all = await k.submons({ task: t + ": one", name: "s1" }, { task: t + ": two", name: "s2" }, { task: t + ": three", name: "s3" });
 
   await Promise.all(all.map((s) => s.status("done")));
   const one = await asked(t + ": one");
@@ -79,7 +79,7 @@ for (const via of ["subagent", "codex"] as const) {
     const r = repo();
     const file = path.join(k.dir, "scratch", k.mon, "sessions", "rv", "written-" + t);
     await fake.next(t + ": review", { what: "tool", calls: [write(via, file, "x")] });
-    const [s] = await k.subagents({ task: t + ": review", name: "rv", repo: r, base: "main", write: false, ...model(via) });
+    const [s] = await k.submons({ task: t + ": review", name: "rv", repo: r, base: "main", write: false, ...model(via) });
 
     const done = await s.status("done");
     expect(done.log.find((x) => x.ev.k === "result")?.ev).toMatchObject({ error: true });
@@ -95,7 +95,7 @@ test.concurrent("one given a branch works on that new branch, its start says so,
   const t = tag();
   const r = repo();
   const branch = "feat/" + t + "-named";
-  const [s] = await k.subagents({ task: t + ": work", name: "nb", repo: r, base: "main", branch });
+  const [s] = await k.submons({ task: t + ": work", name: "nb", repo: r, base: "main", branch });
 
   await s.status("done");
   expect(git(s.worktree, "symbolic-ref", "--short", "HEAD")).toBe(branch);
@@ -118,7 +118,7 @@ test.concurrent("a Claude Code subagent's own isolated helpers get their worktre
   const helper = (prompt: string): [string, unknown] => ["Agent", { description: "helper", prompt, subagent_type: "general-purpose", isolation: "worktree", run_in_background: false }];
   await fake.next(t + ": spawn", { what: "tool", calls: [helper(t + ": inside"), helper(t + ": idle")] });
   await fake.next(t + ": inside", { what: "tool", calls: [["Bash", { command: "git commit -q --allow-empty -m helper-" + t }]] });
-  const [s] = await k.subagents({ task: t + ": spawn", name: "hp", repo: r, base: "main" });
+  const [s] = await k.submons({ task: t + ": spawn", name: "hp", repo: r, base: "main" });
 
   await s.status("done");
   const nest = s.worktree + ".worktrees";
@@ -136,7 +136,7 @@ test.concurrent("a subagent with no repo that made its folder a repo keeps its i
   const t = tag();
   const commit = (what: string) => "git -c user.email=a@example.com -c user.name=a commit -q --allow-empty -m " + what;
   await fake.next(t + ": init", { what: "tool", calls: [["Bash", { command: "git init -q -b main . && " + commit("init") }]] });
-  const [s] = await k.subagents({ task: t + ": init", name: "fr" });
+  const [s] = await k.submons({ task: t + ": init", name: "fr" });
   await s.status("done");
   await fake.next(t + ": spawn", { what: "tool", calls: [["Agent", { description: "helper", prompt: t + ": inside", subagent_type: "general-purpose", isolation: "worktree", run_in_background: false }]] });
   await fake.next(t + ": inside", { what: "tool", calls: [["Bash", { command: commit("helper-" + t) }]] });
@@ -182,7 +182,7 @@ test.concurrent("a review stopped mid-run has its worktree removed once its hold
   const k = await Troop.up();
   const t = tag();
   await fake.next(t + ": review", { what: "tool", calls: [["Bash", { command: gate(t) }]] });
-  const [s] = await k.subagents({ task: t + ": review", name: "rs", repo: repo(), base: "main", write: false });
+  const [s] = await k.submons({ task: t + ": review", name: "rs", repo: repo(), base: "main", write: false });
   await until("the command running", () => waiting(t));
   expect((await k.api("POST", "/api/sessions/" + s.id + "/stop", {})).status).toBe(200);
 
@@ -194,7 +194,7 @@ test.concurrent("one lists with its task, model and effort, and how full its con
   const k = await Troop.up();
   const t = tag();
   await fake.next(t + ": count the herons", { what: "reply", text: "Twelve.", used: { input: 1200, read: 30000, write: 800 } });
-  const [s] = await k.subagents({ task: t + ": count the herons", name: "ls", model: "haiku-5.5", effort: "low", memory: false });
+  const [s] = await k.submons({ task: t + ": count the herons", name: "ls", model: "haiku-5.5", effort: "low", memory: false });
 
   const done = await s.status("done");
   expect(done).toMatchObject({ task: t + ": count the herons", model: "haiku-5.5", effort: "low", meter: { tokens: 32000 } });
@@ -205,7 +205,7 @@ test.concurrent("codex: one lists with its task and model, and how full its cont
   const k = await Troop.on("codex");
   const t = tag();
   await fake.next(t + ": count the herons", { what: "reply", text: "Twelve.", used: { input: 1200, read: 30000, write: 800 } });
-  const [s] = await k.subagents({ task: t + ": count the herons", name: "ls", memory: false, ...model("codex") });
+  const [s] = await k.submons({ task: t + ": count the herons", name: "ls", memory: false, ...model("codex") });
 
   expect(await s.status("done")).toMatchObject({ task: t + ": count the herons", model: "gpt-6-luna", meter: { tokens: 32000, window: 272e3 } });
 });
@@ -216,7 +216,7 @@ for (const via of ["subagent", "codex"] as const) {
     const t = tag();
     const reset = Date.now() + 3600e3;
     await fake.next(t + ": work", { what: "error", kind: "usage-limit", reset });
-    const [s] = await k.subagents({ task: t + ": work", name: "lw", memory: false, ...model(via) });
+    const [s] = await k.submons({ task: t + ": work", name: "lw", memory: false, ...model(via) });
 
     const parked = await until("it waits on the limit", async () => {
       const p = await s.page();
@@ -240,7 +240,7 @@ for (const via of ["subagent", "codex"] as const) {
     const t = tag();
     const reset = Date.now() + 3000;
     await fake.next(t + ": work", { what: "error", kind: "usage-limit", reset });
-    const [s] = await k.subagents({ task: t + ": work", name: "ul", memory: false, ...model(via) });
+    const [s] = await k.submons({ task: t + ": work", name: "ul", memory: false, ...model(via) });
 
     const done = await s.status("done");
     expect(done.runs).toMatchObject([{ n: 1, status: "done", attempts: 1 }]);
@@ -254,7 +254,7 @@ for (const via of ["subagent", "codex"] as const) {
     const t = tag();
     const reset = Date.now() + 3600e3;
     await fake.next(t + ": work", { what: "error", kind: "usage-limit", reset });
-    const [s] = await k.subagents({ task: t + ": work", name: "lr", memory: false, ...model(via) });
+    const [s] = await k.submons({ task: t + ": work", name: "lr", memory: false, ...model(via) });
     await until("its row waiting on the limit", async () => (await s.page()).waits === "limit");
     await fake.lift(reset);
     await fake.next(t + ": it was reset", { what: "tool", calls: [["resume", {}]] });
@@ -269,7 +269,7 @@ for (const via of ["subagent", "codex"] as const) {
     const t = tag();
     await fake.next(t + ": work", { what: "tool", calls: [shell(via, gate(t))] });
     await fake.next(t + "-done", { what: "reply", text: t + " finished" });
-    const [s] = await k.subagents({ task: t + ": work", name: "sr", memory: false, ...model(via) });
+    const [s] = await k.submons({ task: t + ": work", name: "sr", memory: false, ...model(via) });
     await until("the command running", () => waiting(t));
     const holder = s.holder();
     await k.kill();
@@ -287,12 +287,12 @@ for (const via of ["subagent", "codex"] as const) {
 // moves to the background as a job, once its run is over (it replies t
 // waiting) with the job at work; go lets the job end (its report's run
 // replies t job over)
-async function backgrounded(k: Troop, t: string, more: Record<string, unknown> = {}): Promise<{ s: Session; go: () => void }> {
+async function backgrounded(k: Troop, t: string, more: Record<string, unknown> = {}): Promise<{ s: Submon; go: () => void }> {
   const box = await k.device("box");
   await fake.next(t + ": work", { what: "tool", calls: [["shell", { device: "box", command: "echo " + t + "-bg; " + gate(t), timeout: 1 }]] });
   await fake.next(t + "-bg", { what: "reply", text: t + " waiting" });
   await fake.next(t + "-done", { what: "reply", text: t + " job over" });
-  const [s] = await k.subagents({ task: t + ": work", name: "jb", memory: false, ...more });
+  const [s] = await k.submons({ task: t + ": work", name: "jb", memory: false, ...more });
   await until("its run over, its job at work", async () => (await s.page()).status === "done" && waiting(t));
   return { s, go: () => fs.writeFileSync(path.join(box.scratch, k.mon, t), "") };
 }
@@ -355,7 +355,7 @@ test.concurrent("one on an API key runs Montroop's loop, told to read a folder's
   await k.device("box");
   await fake.next(t + ": work", { what: "tool", calls: [["shell", { device: "box", command: "echo " + t + "-ran" }], ["search", { query: "heron-" + t }]] });
   await fake.next(t + "-ran", { what: "reply", text: t + " finished", used: { input: 900, read: 40000, write: 600 } });
-  const [s] = await k.subagents({ task: t + ": work", name: "ak" });
+  const [s] = await k.submons({ task: t + ": work", name: "ak" });
 
   const done = await s.status("done");
   expect(results(done.log, t + "-ran").map((x) => x.ev.error)).toEqual([false]);
@@ -403,7 +403,7 @@ test.concurrent("one is told the devices' skills, but not those Claude Code list
   const d = await k.device("box", {}, { ["both-" + t]: "On the device and in Claude Code's own.", ["box-" + t]: "On the device only." });
   fs.mkdirSync(path.join(k.home, ".claude", "skills"), { recursive: true });
   fs.symlinkSync(path.join(d.home, ".agents", "skills", "both-" + t), path.join(k.home, ".claude", "skills", "both-" + t));
-  const [s] = await k.subagents({ task: t + ": work", name: "sk" });
+  const [s] = await k.submons({ task: t + ": work", name: "sk" });
 
   await s.status("done");
   const first = JSON.stringify((await fake.body(t + ": work") as { messages: unknown[] }).messages[0]);
@@ -425,7 +425,7 @@ test.concurrent("one on a repo whose .agents/skills Claude Code doesn't list is 
     git(r, "add", ".");
     git(r, "commit", "-qm", "skills");
   }
-  const [a, b] = await k.subagents({ task: t + ": apart", name: "ap", repo: apart, base: "main" }, { task: t + ": linked", name: "ln", repo: linked, base: "main" });
+  const [a, b] = await k.submons({ task: t + ": apart", name: "ap", repo: apart, base: "main" }, { task: t + ": linked", name: "ln", repo: linked, base: "main" });
 
   await Promise.all([a.status("done"), b.status("done")]);
   const hint = "This repository's skills in .agents/skills/ aren't listed for you";

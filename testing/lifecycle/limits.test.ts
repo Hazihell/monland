@@ -99,10 +99,10 @@ test.concurrent("a subagent waiting out a usage limit goes on as soon as another
   const t = tag();
   const reset = away();
   await fake.next(t + ": work", { what: "error", kind: "usage-limit", reset });
-  const [s] = await k.subagents({ task: t + ": work", name: "la", memory: false });
+  const [s] = await k.submons({ task: t + ": work", name: "la", memory: false });
   await until("it waits on the limit", async () => (await s.page()).waits === "limit");
   await fake.lift(reset);
-  await k.subagents({ task: t + ": more", name: "lb", memory: false });
+  await k.submons({ task: t + ": more", name: "lb", memory: false });
 
   expect((await s.status("done")).runs).toMatchObject([{ n: 1, status: "done", attempts: 1 }]);
 });
@@ -112,7 +112,7 @@ test.concurrent("a message to a subagent waiting out a usage limit has it ask ag
   const t = tag();
   const reset = away();
   await fake.next(t + ": work", { what: "error", kind: "usage-limit", reset });
-  const [s] = await k.subagents({ task: t + ": work", name: "lm", memory: false });
+  const [s] = await k.submons({ task: t + ": work", name: "lm", memory: false });
   await until("it waits on the limit", async () => (await s.page()).waits === "limit");
   await fake.lift(reset);
   expect((await s.say(t + ": go on", t + "-r")).status).toBe(200);

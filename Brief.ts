@@ -44,7 +44,7 @@ export namespace Brief {
   // worktree's instructions, named by its path, come first in the first
   // message. A bare one (no parts) is told only how to report: to its
   // agent, or to the lead (its name) that started it
-  export function subagent(mon: { id: string; name: string }, lead: string | null, view: Block[], repo: boolean, own: string, tools: Tools | null, parts: ReadonlySet<Part>, own_skills: ReadonlySet<string>): { system: string; first: Block[] } {
+  export function submon(mon: { id: string; name: string }, lead: string | null, view: Block[], repo: boolean, own: string, tools: Tools | null, parts: ReadonlySet<Part>, own_skills: ReadonlySet<string>): { system: string; first: Block[] } {
     const by = lead === null ? mon.name + ", one of the user's AI agents in Montroop," : lead + ", a subagent of " + mon.name + " (one of the user's AI agents in Montroop),";
     const intro = Prompts.prompt("subagent", { by, agent: lead ?? mon.name });
     if (parts.size === 0) {

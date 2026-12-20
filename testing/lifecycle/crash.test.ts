@@ -15,7 +15,7 @@ test.concurrent("a holder killed more often than it's tried again fails the run 
   for (let n = 0; n < KILLS; n++) {
     await fake.next(t + ": work", { what: "tool", calls: [["Bash", { command: gate(t) }]] });
   }
-  const [s] = await k.subagents({ task: t + ": work", name: "hk", repo: repo(), base: "main" });
+  const [s] = await k.submons({ task: t + ": work", name: "hk", repo: repo(), base: "main" });
   let last: number | null = null;
   for (let n = 0; n < KILLS; n++) {
     const holder = await until("a holder at work", () => waiting(t) && s.holder() !== last && s.holder());
@@ -41,7 +41,7 @@ for (const via of ["subagent", "codex"] as const) {
     const k = await Troop.on(via);
     const t = tag();
     await fake.next(t + ": work", { what: "tool", calls: [shell(via, gate(t))] });
-    const [s] = await k.subagents({ task: t + ": work", name: "rk", repo: repo(), base: "main", ...model(via) });
+    const [s] = await k.submons({ task: t + ": work", name: "rk", repo: repo(), base: "main", ...model(via) });
     await until("the command running", () => waiting(t));
     const first = s.holder();
     kill(first);
