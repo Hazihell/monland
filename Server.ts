@@ -1964,7 +1964,7 @@ function agents_tool(chat: Chat, args: Record<string, unknown>): Done {
   } else if (them.archived === 0) {
     return { text: them.name + " isn't archived.", fail: true };
   }
-  const out = shelve(there, action === "archive");
+  const out = archive(there, action === "archive");
   return out.error === undefined ? { text: (action === "archive" ? "Archived " : "Restored ") + them.name + ".", fail: false } : { text: out.error, fail: true };
 }
 
@@ -2011,7 +2011,7 @@ function shown(a: Agent, chat: Chat, own = false): string {
   return [...lines, ...mcp, ...after, "prompt (" + (a.prompt === null ? "the default" : own ? "your own" : "its own") + "):", Team.prompt(a)].join("\n");
 }
 
-function shelve(chat: Chat, on: boolean): Answer {
+function archive(chat: Chat, on: boolean): Answer {
   Team.archive(chat.id, on);
   if (!on) {
     const held = chat.mem.held.splice(0);
@@ -2181,7 +2181,7 @@ export namespace Main {
     }
     if (what === "archive" || what === "restore") {
       const last = what === "archive" && Team.active().every((a) => a.id === id);
-      return out(last ? { error: name(chat) + " is the last active mon, so it can't be archived." } : shelve(chat, what === "archive"));
+      return out(last ? { error: name(chat) + " is the last active mon, so it can't be archived." } : archive(chat, what === "archive"));
     }
     const x: unknown = await req.json().catch(() => null);
     if (what === "prompts") {

@@ -348,7 +348,7 @@ export namespace Worktree {
 
   // the worktree in dir removed, its branch kept, once it holds nothing
   // found nowhere else (on a remote) and nothing touched it since before
-  export function retire(dir: string, before: number): void {
+  export function remove_stale(dir: string, before: number): void {
     const at = git(dir, ["rev-parse", "--path-format=absolute", "--show-toplevel", "--git-dir", "--git-common-dir"]);
     const [top, own, shared] = at.out.split("\n");
     if (!at.ok || top !== fs.realpathSync(dir) || own === shared) {

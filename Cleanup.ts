@@ -4,7 +4,7 @@
 // the subagents idle for ARCHIVE_DAYS archived (Sessions.sweep), and each
 // week the worktrees in the agents' scratch folders that hold nothing to
 // keep and that nothing touched for WORKTREE_DAYS removed, their branches
-// kept (Worktree.retire).
+// kept (Worktree.remove_stale).
 
 import * as fs from "node:fs";
 import * as path from "node:path";
@@ -120,12 +120,12 @@ export namespace Cleanup {
     return left.map((l) => ({ ...l, line: clipped(l.line, LINE) })).filter((l) => (room -= l.line.length + 1) >= 0);
   }
 
-  // a worktree retired; an old folder that is no worktree, to tell
+  // a worktree removed; an old folder that is no worktree, to tell
   function swept(agent: string, c: string, before: number): Left[] {
     const git = path.join(c, ".git");
     const repo = fs.existsSync(git);
     if (repo && fs.statSync(git).isFile()) {
-      Worktree.retire(c, before);
+      Worktree.remove_stale(c, before);
       return [];
     }
     const at = fs.statSync(c).mtimeMs;
