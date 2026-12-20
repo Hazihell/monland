@@ -23,7 +23,7 @@ import { err_why } from "./Err.ts";
 import { get, list, rec, str } from "./Json.ts";
 import { Limit } from "./Limit.ts";
 import { Loop } from "./Loop.ts";
-import type { Spec } from "./Machine.ts";
+import type { Spec } from "./protocol/model.ts";
 import * as Prompts from "./Prompts.ts";
 import { Setup } from "./Setup.ts";
 import { MCP, Wire, type Ev } from "./Wire.ts";

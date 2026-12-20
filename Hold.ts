@@ -2,18 +2,17 @@
 import * as fs from "node:fs";
 import * as net from "node:net";
 import * as path from "node:path";
-import type { Out } from "./Agent.ts";
-import { AskAI, type Ask as Given, type End as Ended, type Event, type Img, type Said, type Shared, type Steer } from "./AskAI.ts";
+import type { Ask as Given, End as Ended, Event, Img, Out, Said, Spec, Steer } from "./protocol/model.ts";
+import { AskAI } from "./AskAI.ts";
 import type { End, Inbox, Io, Job } from "./Driver.ts";
 import { err_why } from "./Err.ts";
 import { get, rec, str } from "./Json.ts";
-import type { Spec } from "./Machine.ts";
-import { LIFTED, Limit, type Limits } from "./Limit.ts";
+import { LIFTED, Limit } from "./Limit.ts";
 import { MCP_VERSION, NAME_MOST } from "./Mcp.ts";
 import { Providers } from "./Providers.ts";
 import { reap } from "./Service.ts";
 import { Setup } from "./Setup.ts";
-import { Wire, type Calling, type Ev, type Outbox, type Told } from "./Wire.ts";
+import { Wire, type Calling, type Ev, type Outbox, type Told, type Shared, type Limits } from "./Wire.ts";
 
 type Turn = { ask: Omit<Given, "server" | "steer" | "used" | "repick" | "cached">; notes: Record<string, string[]>; shared: { ai: Shared; limits: Limits } };
 

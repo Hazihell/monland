@@ -1,5 +1,5 @@
-import type { Ask, Img } from "./AskAI.ts";
-import { Agent, type Emit, type Entry, type Item, type Step, type Tool, type Use, type Wire } from "./Agent.ts";
+import type { Ask, Emit, Entry, Img, Item, Step, Spec, Use, Wire } from "./protocol/model.ts";
+import { Agent } from "./Agent.ts";
 import * as config from "./Config.ts";
 import { get, str, text_of } from "./Json.ts";
 
@@ -25,7 +25,7 @@ const TRANSCRIBER = "gpt-transcribe";
 
 export namespace OpenAI {
 
-  export function body(ask: Ask, items: Item[], tools: Tool[], max: number) {
+  export function body(ask: Ask, items: Item[], tools: Spec[], max: number) {
     const tier = TIERS[ask.speed];
     if (!tier) {
       throw new Error("OpenAI has no speed " + ask.speed);

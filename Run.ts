@@ -1,4 +1,5 @@
-import { AskAI, type Ask, type Call, type End, type Event, type Parked } from "./AskAI.ts";
+import type { Ask, End, Event, Parked } from "./protocol/model.ts";
+import { AskAI, type Call } from "./AskAI.ts";
 import type { Pick } from "./Pick.ts";
 import type { Live } from "./View.ts";
 import { err_stack, err_why } from "./Err.ts";

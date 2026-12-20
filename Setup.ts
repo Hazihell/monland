@@ -18,7 +18,7 @@ import { spawn } from "node:child_process";
 import * as fs from "node:fs";
 import * as path from "node:path";
 import type { Database } from "bun:sqlite";
-import type { Out } from "./Agent.ts";
+import type { Out } from "./protocol/model.ts";
 import { Disk } from "./Disk.ts";
 import { text_of } from "./Json.ts";
 import { Machine } from "./Machine.ts";

@@ -2,7 +2,8 @@ import { ArrowSquareOutIcon, CheckCircleIcon, WarningIcon } from "@phosphor-icon
 import { useEffect, useState, type ReactNode } from "react";
 import { create } from "zustand";
 import { text_of } from "../../Json.ts";
-import type { Line, State, Whose } from "../../SignIns.ts";
+import type { Whose } from "../../protocol/model.ts";
+import type { Line, State } from "../../SignIns.ts";
 import * as View from "../../View.ts";
 
 type Step =

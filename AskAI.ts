@@ -4,104 +4,19 @@ import { stream_lines } from "./Clip.ts";
 import { Limit } from "./Limit.ts";
 import { Machine } from "./Machine.ts";
 import { OpenAI } from "./OpenAI.ts";
-import { Pick } from "./Pick.ts";
+import { Pick, type Vendor } from "./Pick.ts";
 import * as Prompts from "./Prompts.ts";
 import * as config from "./Config.ts";
 import { err_why } from "./Err.ts";
 import { get, text_of } from "./Json.ts";
-import type { Whose } from "./SignIns.ts";
-
-export type Kind = "user" | "work" | "mind" | "reply" | "tool" | "echo" | "note";
-
-export type Vendor = "claude-api" | "openai-api" | "openai-sub" | "claude-sub";
-
-export type Img = { type: string; data: string };
-
-export type Say = { text: string; imgs: Img[] };
-
-// a message with who sent it, as the prompts name them (prompts/prompt.md)
-export type Said = Say & { from: string };
-
-export type Block = { text: string; mark: boolean };
-
-// system: the part every agent shares, which ends a cache entry; own:
-// the agent's own part after it
-export type Ask = Pick & {
-  system    : string;
-  own?      : string;
-  blocks    : Block[];
-  imgs?     : Img[];
-  searches  : number;
-  server    : string;
-  patient?  : boolean;
-  yields?   : string;
-  probe?    : boolean;
-  fallback? : boolean;
-  no_wait?  : boolean;
-  repick?   : () => Pick & { account?: string };
-  used?     : (tokens: number) => void;
-  steer?    : Steer;
-  limits?   : number;
-  who?      : string;
-  account?  : string;
-  cached?   : (line: string, tokens: number) => void;
-};
+import type { Shared } from "./Wire.ts";
+import { AGAIN, type Ask, type Block, type End, type Event, type Said, type Say, type Try } from "./protocol/model.ts";
 
 type Prefix = { warm_until: number; writing: Promise<void> | null };
 
 export type Flight = { begun: () => void; end: () => void };
 
-// the messages that come in while a call works, which it puts in its next
-// request: pending says one waits, take logs and hands them over, taken keeps
-// them for a fresh start of the call (a fallback, a new Claude Code)
-export type Steer = { pending: () => boolean; take: () => Promise<Said[]>; taken: Say[] };
-
-export type Parked = { until: number; known: boolean; vendor: Vendor; extra?: boolean };
-
-export type Again = { why: string; until: number; limit: boolean };
-
-// key: a held call's (Held), what the memory message it makes is known
-// by, so a replay after a restart doesn't log it twice
-export type Event =
-  | { $: "Delta"; kind: Kind; text: string; fresh?: boolean }
-  | { $: "Entry"; kind: Kind; text: string; of?: string; queued?: boolean; key?: string }
-  | { $: "Start"; of: string }
-  | { $: "Limit"; limit: Parked | null }
-  | { $: "Again"; again: Again | null }
-  | { $: "Run"; run: Pick; from: Pick | null; why: string; key?: string };
-
-// extra: a limit stopped it for extra usage, not a refusal
-export type End = {
-  ok     : boolean;
-  text   : string;
-  why?   : string;
-  note?  : string;
-  stop?  : "fail" | "lost" | "down";
-  off?   : boolean;
-  acted? : boolean;
-  until? : number;
-  long?  : boolean;
-  limits?: number;
-  vendor?: Vendor;
-  gone?  : boolean;
-  extra?  : boolean;
-  signed_out?: Whose;
-};
-
-// the per-process state a call reads and changes, as a held call's holder
-// is given it and gives back what it changed (null: deleted): models down
-// for a while, and the view ends a Claude call marked
-export type Shared = { down: Array<[string, { until: number; why: string } | null]>; views: Array<[string, number]> };
-
-export type Try = {
-  wake : () => void;
-  stop : () => void;
-  done : Promise<End>;
-};
-
 export type Call = Try;
-
-export const AGAIN = 60e3;
 
 
 // the longest a patient call waits for a refusal to lift (a ChatGPT

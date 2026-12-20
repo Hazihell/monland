@@ -1,8 +1,9 @@
-import { AGAIN, type Ask, type Event, type Vendor } from "./AskAI.ts";
-import { TRIES } from "./Agent.ts";
+import type { Vendor } from "./Pick.ts";
+import { AGAIN, type Ask, type Event, TRIES } from "./protocol/model.ts";
 import { ChatGPT } from "./ChatGPT.ts";
 import * as config from "./Config.ts";
 import { Machine } from "./Machine.ts";
+import type { Limits } from "./Wire.ts";
 import { limit_note } from "./View.ts";
 
 export type Limit = {
@@ -14,9 +15,6 @@ export type Limit = {
 };
 
 export type Off = { why: string; say: string; until?: number; limits: number; extra?: boolean };
-
-// the accounts known limited, each till when (null: lifted)
-export type Limits = Array<[string, number | null]>;
 
 // a vendor's account a call runs on (account: the sign-in's name, for a
 // vendor with several)

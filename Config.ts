@@ -2,10 +2,9 @@ import * as crypto from "node:crypto";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
-import type { Vendor } from "./AskAI.ts";
 import { err_code, err_why } from "./Err.ts";
 import { get, list as items, rec, text_of } from "./Json.ts";
-import { LABELS, VENDORS, Pick, type Fall, type Offer } from "./Pick.ts";
+import { LABELS, VENDORS, Pick, type Fall, type Offer, type Vendor } from "./Pick.ts";
 import type { State } from "./SignIns.ts";
 import { write_whole } from "./Write.ts";
 

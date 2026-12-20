@@ -1,5 +1,6 @@
 import * as fs from "node:fs";
-import { AskAI, type Again, type Ask, type Block, type Call, type End as Answered, type Event, type Img, type Kind, type Say } from "./AskAI.ts";
+import type { Again, Ask, Block, End as Answered, Event, Img, Kind, Say, Whose } from "./protocol/model.ts";
+import { AskAI, type Call } from "./AskAI.ts";
 import { clip_page, text_pages } from "./Clip.ts";
 import * as config from "./Config.ts";
 import { Disk } from "./Disk.ts";
@@ -7,7 +8,6 @@ import { err_why } from "./Err.ts";
 import { Limit } from "./Limit.ts";
 import { Pick } from "./Pick.ts";
 import * as Prompts from "./Prompts.ts";
-import type { Whose } from "./SignIns.ts";
 import type { Timer } from "./Timer.ts";
 import { FIT, HEAD, IMAGE, image_kind, LINES, MEDIA, media_ext, PIXELS, STORED, TOKEN, type Pending } from "./View.ts";
 import { move_over } from "./Write.ts";

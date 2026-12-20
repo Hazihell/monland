@@ -5,7 +5,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 import * as config from "../../Config.ts";
 import type { Job } from "../../Driver.ts";
-import type { Spec } from "../../Machine.ts";
+import type { Spec } from "../../protocol/model.ts";
 import { Setup } from "../../Setup.ts";
 import type { Ev, Told } from "../../Wire.ts";
 import { account_signed, connect, fake, flags_asked, hold, repo, signed, tag, tell } from "../rig.ts";

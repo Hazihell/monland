@@ -2,7 +2,7 @@
   "$schema": "https://unpkg.com/knip@6/schema.json",
   // what Build.ts compiles, the test rig's fake models and MCP server and the tests; Build.ts and Seams.ts come from the build and check scripts, the page's script (ui/src/main.tsx) from ui/index.html
   "entry": ["Cli.ts", "testing/fake/server.ts", "testing/fake/fake.ts", "testing/fake/mcp.ts", "testing/*/*.test.ts"],
-  "project": ["*.ts", "ui/src/*.{ts,tsx,css}", "testing/*.ts", "testing/*/*.ts"],
+  "project": ["*.ts", "protocol/*.ts", "ui/src/*.{ts,tsx,css}", "testing/*.ts", "testing/*/*.ts"],
   // the default leaves out a namespace's members, and every module's functions are in one
   "include": ["files", "dependencies", "devDependencies", "unlisted", "binaries", "unresolved", "exports", "nsExports", "types", "nsTypes", "enumMembers", "namespaceMembers", "duplicates"],
   // macOS's own: Device.ts asks it the computer's name

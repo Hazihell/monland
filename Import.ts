@@ -1,4 +1,4 @@
-import type { Kind } from "./AskAI.ts";
+import type { Kind } from "./protocol/model.ts";
 import { stream_lines, text_pages } from "./Clip.ts";
 import { get, list, text_of } from "./Json.ts";
 

@@ -18,8 +18,7 @@
 
 import * as fs from "node:fs";
 import * as path from "node:path";
-import type { Out } from "./Agent.ts";
-import type { Block, Vendor } from "./AskAI.ts";
+import type { Block, Out } from "./protocol/model.ts";
 import { Brief, PARTS, type Part } from "./Brief.ts";
 import { Browser, MEDIA } from "./Browser.ts";
 import * as config from "./Config.ts";
@@ -27,7 +26,7 @@ import type { Job } from "./Driver.ts";
 import { list, rec, text_of } from "./Json.ts";
 import { Machine } from "./Machine.ts";
 import * as Names from "./Names.ts";
-import { Pick } from "./Pick.ts";
+import { Pick, type Vendor } from "./Pick.ts";
 import { Providers } from "./Providers.ts";
 import * as Prompts from "./Prompts.ts";
 import { Room } from "./Room.ts";

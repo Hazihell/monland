@@ -10,12 +10,8 @@
 // renamed, and only removed when the other side can do without them.
 
 import type * as net from "node:net";
-import type { Out } from "./Agent.ts";
-import type { End, Event, Img, Shared } from "./AskAI.ts";
+import type { End, Event, Img, Out, Spec } from "./protocol/model.ts";
 import { get, list, rec, text_of } from "./Json.ts";
-import type { Limits } from "./Limit.ts";
-import type { Spec } from "./Machine.ts";
-
 // a call of one of Montroop's tools, which the server runs, once however
 // often it's told (id: the provider's tool use id)
 export type Calling = { id: string; tool: string; input: Record<string, unknown> };
@@ -163,3 +159,11 @@ export namespace Wire {
   }
 
 }
+
+// the per-process state a call reads and changes, as a held call's holder
+// is given it and gives back what it changed (null: deleted): models down
+// for a while, and the view ends a Claude call marked
+export type Shared = { down: Array<[string, { until: number; why: string } | null]>; views: Array<[string, number]> };
+
+// the accounts known limited, each till when (null: lifted)
+export type Limits = Array<[string, number | null]>;

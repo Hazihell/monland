@@ -1,6 +1,6 @@
-import type { Ask, Block, Img } from "./AskAI.ts";
+import type { Ask, Block, Emit, Entry, Img, Item, Step, Spec, Use, Wire } from "./protocol/model.ts";
 import { get, text_of } from "./Json.ts";
-import { Agent, type Emit, type Entry, type Item, type Step, type Tool, type Use, type Wire } from "./Agent.ts";
+import { Agent } from "./Agent.ts";
 
 type Content = {
   type         : string;
@@ -79,7 +79,7 @@ export namespace Anthropic {
     return out;
   }
 
-  function body(ask: Ask, items: Item[], tools: Tool[], max: number): unknown {
+  function body(ask: Ask, items: Item[], tools: Spec[], max: number): unknown {
     const defs: object[] = tools.map((t) => ({ name: t.name, description: t.info, input_schema: t.schema, eager_input_streaming: true }));
     if (ask.searches > 0) {
       // (pages read, not asked for: a call pause_turn left open needs its tool)

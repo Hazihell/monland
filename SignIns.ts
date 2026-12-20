@@ -7,11 +7,10 @@
 import * as crypto from "node:crypto";
 import { err_why } from "./Err.ts";
 import { get, text_of } from "./Json.ts";
+import type { Whose } from "./protocol/model.ts";
 import { Providers } from "./Providers.ts";
 
 export type State = { $: "in"; ends: number | null } | { $: "ended"; ended: number | null } | { $: "out" };
-
-export type Whose = { provider: string; account: string };
 
 export type Done = { ok: true } | { ok: false; why: string };
 

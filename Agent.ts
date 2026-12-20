@@ -1,18 +1,14 @@
-import { AskAI, type Ask, type Block, type Flight, type Try, type End, type Event, type Img, type Kind } from "./AskAI.ts";
+import { type Ask, type Back, type Block, BUSY, type Emit, type End, type Entry, type Event, type Item, type Out, type Spec, type Step, TOO_LONG, TRIES, type Try, type Use, type Wire } from "./protocol/model.ts";
+import { AskAI, type Flight } from "./AskAI.ts";
 import { Anthropic } from "./Anthropic.ts";
 import { OpenAI } from "./OpenAI.ts";
 import { ChatGPT } from "./ChatGPT.ts";
 import { Limit } from "./Limit.ts";
 import { live_push } from "./View.ts";
-import { Machine, type Spec } from "./Machine.ts";
+import { Machine } from "./Machine.ts";
 import * as config from "./Config.ts";
 import { err_why } from "./Err.ts";
 import { get } from "./Json.ts";
-
-// data: what a script's call of a tool gets beside its text (Script)
-export type Out = { text: string; fail: boolean; imgs?: Img[]; data?: object };
-
-export type Tool = Spec;
 
 type Doing = {
   ask   : Ask;
@@ -22,42 +18,9 @@ type Doing = {
   limit : Limit;
 };
 
-type Back = { id: string; out: Out };
-
 type Room = { holders: number; retrying: number; wait: Array<() => void> };
 
 type Seat = { model: string; room: string; yields: boolean; held: boolean };
-
-export type Item =
-  | { $: "User"; parts: Block[]; imgs: Img[] }
-  | { $: "Turn"; out: unknown[]; open?: boolean; container?: string }
-  | { $: "Back"; backs: Back[] };
-
-export type Use = { id: string; name: string; input: unknown };
-
-export type Entry = { kind: Kind; text: string; of?: string };
-
-// open: a server tool call it made runs only with the next request (a client
-// call beside it came first), so only tool results may follow it; container:
-// where its code ran, for the next request of the turn to run on
-export type Step = {
-  out        : unknown[];
-  uses       : Use[];
-  entries    : Entry[];
-  stop       : "done" | "tools" | "again" | "busy" | "limit" | "down" | "lost" | "fail";
-  why        : string;
-  note       : string;
-  off?       : boolean;
-  refusal?   : Refusal;
-  until?     : number;
-  limits?    : number;
-  open?      : boolean;
-  container? : string;
-};
-
-export type Refusal = { why: string; say: string; until?: number };
-
-export type Emit = (kind: Kind, text: string, fresh?: boolean) => void;
 
 type Part = { type: string; text?: string; mimeType?: string; data?: string };
 
@@ -67,33 +30,13 @@ type Called = { content: Part[]; isError?: boolean };
 
 type Rpc = { "tools/list": Listed; "tools/call": Called };
 
-export type Wire<S, E> = {
-  key     : string;
-  auth?   : (refused: string | undefined) => Promise<string>;
-  refusal?: (res: Response, body: string) => Refusal | null;
-  reset?  : (res: Response, body: string) => number | null;
-  idle    : number;
-  url     : string;
-  headers : (key: string, ask: Ask) => Record<string, string>;
-  body    : (ask: Ask, items: Item[], tools: Tool[], max: number) => unknown;
-  start   : (ask: Ask, items: Item[]) => S;
-  read    : (st: S, ev: E, on: Emit) => boolean;
-  begun   : (ev: E) => boolean;
-  step    : (st: S, ask: Ask) => Step;
-};
-
 const MAX   = 128000;
-export const TRIES = 8;
 
 // a request refused for the vendor account, not for what it asks: by its
 // status (a bad key, billing, no access, no such model) or its error
 // (the credit or quota gone, Anthropic's a 400, OpenAI's a 429)
 const OFF   = [401, 402, 403, 404];
 const SPENT = /insufficient_quota|billing_hard_limit_reached|credit balance is too low/i;
-
-export const BUSY  = "the AI service is busy or unavailable right now";
-
-export const TOO_LONG = /prompt is too long|context.length|context (limit|window)|model_context_window_exceeded|too many (input )?tokens/i;
 
 const ROOMS = new Map<string, Room>();
 
@@ -511,7 +454,7 @@ export namespace Agent {
     }
   }
 
-  async function use(run: Doing, tools: Tool[], use: Use): Promise<Out> {
+  async function use(run: Doing, tools: Spec[], use: Use): Promise<Out> {
     if (!tools.some((t) => t.name === use.name)) {
       return { text: "No tool " + use.name + ".", fail: true };
     }
@@ -529,7 +472,7 @@ export namespace Agent {
 
   // the tools' notes are for this request: Montroop counts them heard as it
   // gives them
-  async function server(run: Doing): Promise<{ tools: Tool[]; notes: string[] }> {
+  async function server(run: Doing): Promise<{ tools: Spec[]; notes: string[] }> {
     if (!run.ask.server) {
       return { tools: [], notes: [] };
     }

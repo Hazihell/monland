@@ -10,7 +10,7 @@
 // that leads workers of its own.
 
 import type { Database } from "bun:sqlite";
-import type { Out } from "./Agent.ts";
+import type { Out } from "./protocol/model.ts";
 import { Disk } from "./Disk.ts";
 import { timer_fired, timer_say, type Timer } from "./Timer.ts";
 import { SUBAGENT } from "./View.ts";

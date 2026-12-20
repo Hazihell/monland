@@ -15,8 +15,8 @@
 
 import * as fs from "node:fs";
 import * as path from "node:path";
-import type { Out } from "./Agent.ts";
-import { AskAI, type Ask, type Call, type End, type Event, type Said } from "./AskAI.ts";
+import type { Ask, End, Event, Out, Said } from "./protocol/model.ts";
+import { AskAI, type Call } from "./AskAI.ts";
 import { err_why } from "./Err.ts";
 import { START } from "./Hold.ts";
 import { Holders, type Holder } from "./Holders.ts";

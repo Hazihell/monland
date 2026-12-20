@@ -19,7 +19,7 @@
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
-import type { Out } from "./Agent.ts";
+import type { Out, Spec } from "./protocol/model.ts";
 import { AskAI } from "./AskAI.ts";
 import { BIN } from "./Browser.ts";
 import { ChatGPT } from "./ChatGPT.ts";
@@ -29,7 +29,6 @@ import { err_why } from "./Err.ts";
 import { get, list, rec, str } from "./Json.ts";
 import { Limit } from "./Limit.ts";
 import { Loop } from "./Loop.ts";
-import type { Spec } from "./Machine.ts";
 import * as Prompts from "./Prompts.ts";
 import { HELD, MCP, Wire, type Ev } from "./Wire.ts";
 

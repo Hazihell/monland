@@ -1,11 +1,10 @@
 import * as fs from "node:fs";
-import type { Block } from "./AskAI.ts";
-import type { Out } from "./Agent.ts";
+import type { Block, Out, Spec } from "./protocol/model.ts";
 import * as config from "./Config.ts";
 import { Owner } from "./Owner.ts";
 import { Push } from "./Push.ts";
 import { Limit } from "./Limit.ts";
-import { INT, STR, TOOLS, spec, type Bg, type Job, type Skill, type Spec } from "./Machine.ts";
+import { INT, STR, TOOLS, spec, type Bg, type Job, type Skill } from "./Machine.ts";
 import { Mcp, NAME_MOST, type Held, type Servers } from "./Mcp.ts";
 import { Memory } from "./Memory.ts";
 import { Search } from "./Search.ts";

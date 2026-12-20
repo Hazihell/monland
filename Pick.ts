@@ -1,4 +1,3 @@
-import type { Vendor } from "./AskAI.ts";
 import { get } from "./Json.ts";
 
 export type Pick = {
@@ -228,3 +227,5 @@ export namespace Pick {
   }
 
 }
+
+export type Vendor = "claude-api" | "openai-api" | "openai-sub" | "claude-sub";

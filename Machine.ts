@@ -1,7 +1,7 @@
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
-import type { Out } from "./Agent.ts";
+import type { Out, Spec } from "./protocol/model.ts";
 import { CAP, clip, clip_end } from "./Clip.ts";
 import { err_code, err_why } from "./Err.ts";
 import { get, list as listed, rec, text_of } from "./Json.ts";
@@ -18,9 +18,6 @@ type Probe = {
   streams? : { index?: number; codec_name?: string; width?: number; height?: number; sample_aspect_ratio?: string; avg_frame_rate?: string; r_frame_rate?: string; nb_frames?: string; duration?: string; side_data_list?: { rotation?: number }[] }[];
   format?  : { duration?: string; format_name?: string; start_time?: string };
 };
-
-// defer: Claude Code loads it only once the model finds it by ToolSearch
-export type Spec = { name: string; info: string; schema: object; defer?: boolean };
 
 // user: for the user to invoke, by /name in a message (its SKILL.md says
 // disable-model-invocation: true), so no prompt lists it

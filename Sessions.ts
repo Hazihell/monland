@@ -24,8 +24,7 @@
 
 import * as fs from "node:fs";
 import * as path from "node:path";
-import type { Out } from "./Agent.ts";
-import type { Vendor } from "./AskAI.ts";
+import type { Out, Spec } from "./protocol/model.ts";
 import { Browser, MEDIA } from "./Browser.ts";
 import { call_gist, call_parse } from "./Call.ts";
 import * as config from "./Config.ts";
@@ -37,10 +36,9 @@ import { get, parse, rec, str, text_of } from "./Json.ts";
 import { Owner } from "./Owner.ts";
 import { Room } from "./Room.ts";
 import { Setup } from "./Setup.ts";
-import { LABELS, Pick } from "./Pick.ts";
+import { LABELS, Pick, type Vendor } from "./Pick.ts";
 import { Providers } from "./Providers.ts";
 import type { Job } from "./Driver.ts";
-import type { Spec } from "./Machine.ts";
 import { Session, type Effect, type Kept, type Mode, type Run } from "./Session.ts";
 import type { Wake } from "./Wake.ts";
 import { Team } from "./Team.ts";

@@ -3,12 +3,13 @@ import { afterAll, expect, test } from "bun:test";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
-import { AskAI, type Ask, type Img, type Shared, type Vendor } from "../../AskAI.ts";
+import type { Vendor } from "../../Pick.ts";
+import type { Ask, Img, Spec } from "../../protocol/model.ts";
+import { AskAI } from "../../AskAI.ts";
 import * as config from "../../Config.ts";
 import { Hold } from "../../Hold.ts";
-import type { Spec } from "../../Machine.ts";
 import { Tools } from "../../Tools.ts";
-import { HELD } from "../../Wire.ts";
+import { HELD, type Shared } from "../../Wire.ts";
 import { connect, fake, ROOT, signed, tag, until } from "../rig.ts";
 
 signed(DIR);

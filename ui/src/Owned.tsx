@@ -1,10 +1,9 @@
 import { ArrowDownIcon, ArrowUpIcon, XIcon } from "@phosphor-icons/react";
 import { Fragment, useEffect, type ReactNode } from "react";
 import { create } from "zustand";
-import type { Vendor } from "../../AskAI.ts";
 import { err_why } from "../../Err.ts";
 import { text_of } from "../../Json.ts";
-import { LABELS, Pick, VENDORS } from "../../Pick.ts";
+import { LABELS, Pick, VENDORS, type Vendor } from "../../Pick.ts";
 import type { Key, Page, Row } from "../../Settings.ts";
 import * as View from "../../View.ts";
 import { holds, note } from "./Montroop.ts";

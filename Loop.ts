@@ -11,14 +11,15 @@
 
 import * as fs from "node:fs";
 import * as path from "node:path";
-import { Agent, type Item, type Out, type Step, type Use, type Wire as Api } from "./Agent.ts";
-import { AskAI, type Ask, type Event, type Vendor } from "./AskAI.ts";
+import type { Ask, Event, Item, Out, Spec, Step, Use, Wire as Api } from "./protocol/model.ts";
+import { Agent } from "./Agent.ts";
+import type { Vendor } from "./Pick.ts";
+import { AskAI } from "./AskAI.ts";
 import * as config from "./Config.ts";
 import type { Driver, Io, Job } from "./Driver.ts";
 import { err_why } from "./Err.ts";
 import { rec } from "./Json.ts";
 import { Limit } from "./Limit.ts";
-import type { Spec } from "./Machine.ts";
 import { Wire } from "./Wire.ts";
 
 // a native conversation's blocks for the wires: its request's end marked,

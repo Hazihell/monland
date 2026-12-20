@@ -1,13 +1,12 @@
-import type { Again, Kind, Parked, Vendor } from "./AskAI.ts";
+import type { Again, Kind, Parked, Whose } from "./protocol/model.ts";
 import * as Call from "./Call.ts";
 import * as Md from "./Md.ts";
-import { LABELS, type Fall, type Move, Pick } from "./Pick.ts";
+import { LABELS, type Fall, type Move, Pick, type Vendor } from "./Pick.ts";
 import { GLYPH, WHO } from "./Theme.ts";
 import type { Timer } from "./Timer.ts";
 import type { Item } from "./Todo.ts";
 import type { Bg, Job } from "./Machine.ts";
 import type { Mode, Status } from "./Session.ts";
-import type { Whose } from "./SignIns.ts";
 import type { Told } from "./Wire.ts";
 import { rec } from "./Json.ts";
 import { wake_read, type Outcome, type Read, type Sender } from "./Wake.ts";

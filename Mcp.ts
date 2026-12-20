@@ -1,11 +1,10 @@
 import * as os from "node:os";
-import type { Out } from "./Agent.ts";
-import type { Img } from "./AskAI.ts";
+import type { Img, Out, Spec } from "./protocol/model.ts";
 import { clip } from "./Clip.ts";
 import type * as config from "./Config.ts";
 import { err_why } from "./Err.ts";
 import { get, list as items, rec, text_of } from "./Json.ts";
-import { Machine, WIN, type Job, type Spec } from "./Machine.ts";
+import { Machine, WIN, type Job } from "./Machine.ts";
 
 type Link = {
   ask   : (method: string, params: object, signal: AbortSignal) => Promise<unknown>;

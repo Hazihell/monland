@@ -4,10 +4,7 @@
 // driver is given the job and the holder's Io, and runs until the work is
 // done. The holder keeps the rest: the socket to the server, what was told
 // and not acked, the log. Providers picks a job's driver.
-
-import type { Out } from "./Agent.ts";
-import type { Block } from "./AskAI.ts";
-import type { Spec } from "./Machine.ts";
+import type { Block, Out, Spec } from "./protocol/model.ts";
 import type { Calling, Ev } from "./Wire.ts";
 
 // the credential a run uses: a plan's sign-in folder, or the server's API
