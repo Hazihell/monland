@@ -70,7 +70,7 @@ export namespace Limit {
 
   // extra: what stopped it was extra usage, not a refusal
   export async function hit(l: Limit, told: number | null, acted: boolean, why: string, extra = false): Promise<Off | null> {
-    const { ms, known } = Limit.wait_for(told, l.n, l.ask.patient ? AGAIN : LIMIT);
+    const { ms, known } = wait_for(told, l.n, l.ask.patient ? AGAIN : LIMIT);
     if (ends(l.ask, acted, ms)) {
       return off(why, told, l.ask, l.n, extra);
     }
@@ -114,10 +114,10 @@ export namespace Limit {
       l.on({ $: "Limit", limit: { until: Date.now() + ms, known, vendor, extra } });
     }
     if (!parked) {
-      Limit.busy(l.on, ms);
+      busy(l.on, ms);
     }
     try {
-      await Limit.wait(l.ask, ms, AbortSignal.any([l.signal, wake.signal]), { extra });
+      await wait(l.ask, ms, AbortSignal.any([l.signal, wake.signal]), { extra });
     } finally {
       l.poke = () => {};
       if (parked) {
@@ -139,7 +139,7 @@ export namespace Limit {
     }
     const wake = new AbortController();
     const poke = () => wake.abort();
-    const me = { key: Limit.key(on), vendor: on.vendor, poke, probe: how.probe ?? poke, extra: how.extra === true };
+    const me = { key: key(on), vendor: on.vendor, poke, probe: how.probe ?? poke, extra: how.extra === true };
     PARKED.add(me);
     if (!me.extra) {
       poll_soon(me.key);
@@ -165,7 +165,7 @@ export namespace Limit {
     if (Date.now() - (WOKE.get(key) ?? -Infinity) < POLL) {
       return;
     }
-    if (Limit.wake(key) > 0) {
+    if (wake(key) > 0) {
       WOKE.set(key, Date.now());
     }
   }
@@ -181,7 +181,7 @@ export namespace Limit {
   // asks the service now whether the limit key's account waits on is
   // gone, if it wasn't asked in the last minute
   export function recheck(on: Account): void {
-    const limit_key = Limit.key(on);
+    const limit_key = key(on);
     if (POLLING.on && Date.now() - (PROBED.get(limit_key) ?? -Infinity) >= LONG && asks(limit_key)) {
       void poll(limit_key);
     }
@@ -270,7 +270,7 @@ export namespace Limit {
       PARKED.add(first);
       first.probe();
     } else if (usage !== undefined && await usage().catch(() => null) === true) {
-      Limit.wake(key);
+      wake(key);
     }
     if (asks(key)) {
       poll_soon(key);

@@ -92,7 +92,7 @@ export namespace Api {
     const parts = [...noted(ask.blocks, notes), ...kept.map((say) => ({ text: say.text, mark: false }))].filter((b) => b.text !== "");
     const items: Item[] = [{ $: "User", parts, imgs: [...(ask.imgs ?? []), ...kept.flatMap((say) => say.imgs)] }];
     while (!signal.aborted) {
-      const stepped = await Api.step(api, run, key, (max) => api.body(ask, items, tools, max), items);
+      const stepped = await step(api, run, key, (max) => api.body(ask, items, tools, max), items);
       entries_queued_till_started(stepped).forEach(on);
       if (stepped.stop === "down" || stepped.stop === "lost" || stepped.stop === "fail") {
         end.text ||= stepped.refusal?.say ?? said(stepped.why);

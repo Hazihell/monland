@@ -187,7 +187,7 @@ export namespace Settings {
       return { ...out, wrote: true };
     }
     const saved = [...Object.keys(set), ...(profiles === undefined ? [] : ["profiles"]), ...Object.keys(keys).map((name) => "key." + name)];
-    return { status: 200, body: { ...Settings.page(), saved }, saved, wrote: saved.length > 0 };
+    return { status: 200, body: { ...page(), saved }, saved, wrote: saved.length > 0 };
   }
 
   function profiles_in(x: unknown): Record<string, string[]> | null {

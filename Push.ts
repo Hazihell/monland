@@ -241,7 +241,7 @@ export namespace Push {
   // a message to a browser. The answer's body is never read: the status
   // and Retry-After say all
   async function send(sub: Sub, text: string): Promise<Answer> {
-    const ours = Push.keys();
+    const ours = keys();
     if (ours === null) {
       return { status: 0, again: null };
     }

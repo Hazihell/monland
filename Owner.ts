@@ -199,7 +199,7 @@ export namespace Owner {
         if (owner) {
           return Response.json({ ok: true });
         }
-        const hashed = Owner.hash(token(req));
+        const hashed = hash(token(req));
         const waits = db.query("select 1 from tickets where expires >= ? and data ->> 'session' = ?").get(Date.now(), hashed) !== null;
         if (!waits) {
           return Response.json({ error: "The sign-in link expired." }, { status: 410 });
@@ -300,7 +300,7 @@ export namespace Owner {
       }
       return page_login("That code didn't sign in. Check the code <code>troop serve login</code> printed, or run it again for a new one.", to);
     }
-    db.query("delete from sessions where hash = ?").run(hash(Owner.token(req)));
+    db.query("delete from sessions where hash = ?").run(hash(token(req)));
     const fresh = random();
     db.query("insert into sessions values (?, ?, ?)").run(hash(fresh), "a browser", Date.now());
     return new Response(null, { status: 303, headers: { location: to, "set-cookie": COOKIE + "=" + fresh + cookie(req) } });

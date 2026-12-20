@@ -488,8 +488,8 @@ export namespace ClaudeSub {
   }
 
   async function run(ask: Ask, on: (ev: Event) => void, signal: AbortSignal, limit: Limit): Promise<Partial<End>> {
-    const binary = ClaudeSub.bin();
-    const sdk_found = await ClaudeSub.sdk();
+    const binary = bin();
+    const sdk_found = await sdk();
     let seen: Live[] = [];
     let said = false;
     const emit: Emit = (kind, text, fresh) => {

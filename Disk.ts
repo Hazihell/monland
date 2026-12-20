@@ -29,7 +29,7 @@ export namespace Disk {
 
   export function wrote(file: string): Promise<void> {
     DIRTY.add(file);
-    return Disk.synced();
+    return synced();
   }
 
   export function synced(): Promise<void> {

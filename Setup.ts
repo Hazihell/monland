@@ -85,7 +85,7 @@ export namespace Setup {
       return { text: "A setup is for a repo: give repo with command.", fail: true };
     }
     if (given === "") {
-      const all = Setup.listed(agent);
+      const all = listed(agent);
       return { text: all.length === 0 ? "You have no worktree setups. Set one with repo and command." : all.join("\n"), fail: false };
     }
     const top = Worktree.top(DeviceTools.home(given));

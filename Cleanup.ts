@@ -53,8 +53,8 @@ function opened() {
 export namespace Cleanup {
 
   export function start(): void {
-    Cleanup.tick(Date.now());
-    setInterval(() => Cleanup.tick(Date.now()), TICK).unref();
+    tick(Date.now());
+    setInterval(() => tick(Date.now()), TICK).unref();
   }
 
   export function tick(now: number): void {

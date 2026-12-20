@@ -757,7 +757,7 @@ export namespace Memory {
     if (built(mem, part.l, part.i)) {
       return [];
     }
-    const pair = Memory.halves(part);
+    const pair = halves(part);
     const here = pair.every((half) => built(mem, half.l, half.i)) ? [part] : [];
     return [...here, ...pair.flatMap((half) => todo(mem, half))];
   }
@@ -1189,10 +1189,10 @@ export namespace Memory {
   }
 
   export function zoom(mem: Memory, id: number, n: number, at: number): string {
-    const found = Memory.part(mem, id, n);
+    const found = part(mem, id, n);
     const root = n === 1 ? message(mem, id) : null;
     if (found === null) {
-      const listed = Memory.roots(mem.count).map((root) => ref(root)).join(", ");
+      const listed = roots(mem.count).map((root) => ref(root)).join(", ");
       return "No line " + id + "+" + n + ": n is a power of 2, id a multiple of n. The tree's roots: " + listed + ".";
     }
     if (root !== null) {
@@ -1227,7 +1227,7 @@ export namespace Memory {
 
   export function card(mem: Memory, l: number, i: number): { h: string; t: string; k?: string } | null {
     const root = l === -1 ? message(mem, i) : null;
-    const found = Number.isInteger(l) && l >= 0 ? Memory.part(mem, i * 2 ** l, 2 ** l) : null;
+    const found = Number.isInteger(l) && l >= 0 ? part(mem, i * 2 ** l, 2 ** l) : null;
     const text = root?.text ?? (found && node(mem, found));
     if (typeof text !== "string") {
       return null;

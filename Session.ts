@@ -165,7 +165,7 @@ export namespace Session {
       db.query("insert into work_sessions (id, name, agent, repo, base, branch, worktree, account, model, provider, effort, memory, write, dir, status, made, at, script, parent, report, ephemeral) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'running', ?, ?, ?, ?, ?, ?)").run(s.id, s.name, s.agent, s.repo, s.base, s.branch, s.worktree, s.account, s.model, s.provider, s.effort, s.memory, s.write, s.dir, now, now, s.script, s.parent, s.report, s.ephemeral);
       db.query("insert into work_runs (session, n, prompt, status, started) values (?, 1, ?, 'running', ?)").run(s.id, prompt, now);
     })();
-    return Session.get(s.id) as Session;
+    return get(s.id) as Session;
   }
 
   export function get(id: string): Session | null {
@@ -201,7 +201,7 @@ export namespace Session {
   export function apply(id: string, told: Told, jobs: Jobs): Effect[] {
     const db = opened();
     return db.transaction(() => {
-      const s = Session.get(id);
+      const s = get(id);
       if (s === null || told.seq <= s.ack) {
         return [];
       }
@@ -230,7 +230,7 @@ export namespace Session {
         return [{ do: "over" }];
       }
       const woke = noted(db, s, String(seq), to, ev.text, jobs);
-      const missed = Session.unheard(s.id);
+      const missed = unheard(s.id);
       const next = missed.length > 0 && rerun(db, s.id, missed.map((say) => say.text).join("\n\n"), missed.map((say) => say.id)) !== null;
       return [{ do: "over" }, ...woke, ...(next ? [{ do: "next" as const }] : []), ...settled(db, s.parent, jobs)];
     }
@@ -242,7 +242,7 @@ export namespace Session {
   // work, the calls it sent are forgotten; stopped, the messages it
   // hadn't taken in are dropped; failed, its schedules are cancelled
   function step(db: Database, id: string, by: Step, why = ""): Status | null {
-    const s = Session.get(id);
+    const s = get(id);
     const to = s === null ? null : next(s.status, by);
     if (to === null) {
       return null;
@@ -282,8 +282,8 @@ export namespace Session {
   // left under it (busy, and no device's job it started for its latest
   // task runs: the run its report starts tells instead)
   function settled(db: Database, id: string, jobs: Jobs): Effect[] {
-    const s = Session.get(id);
-    const latest = Session.run(id);
+    const s = get(id);
+    const latest = run(id);
     if (s === null || latest === null || s.status !== "done" || s.report === "none" || busy(db, id) || jobs(id)) {
       return [];
     }
@@ -305,7 +305,7 @@ export namespace Session {
   // a message it sends whoever started it, kept to deliver; call: its tool
   // call's id, so a call taken again keeps it once
   export function message(id: string, call: string, text: string): Effect[] {
-    const s = Session.get(id);
+    const s = get(id);
     return s === null ? [] : kept(opened(), { id: "session " + id + " message " + call, agent: s.agent, session: s.parent, text: wake_text("subagent", s.name, "says: " + Wire.clip(text.trim())) });
   }
 
@@ -318,7 +318,7 @@ export namespace Session {
   // the report of a device's job it started, kept to deliver to it (key:
   // what makes it kept once)
   export function report(id: string, key: string, text: string): Effect[] {
-    const s = Session.get(id);
+    const s = get(id);
     return s === null ? [] : kept(opened(), { id: key, agent: s.agent, session: id, text });
   }
 
@@ -330,7 +330,7 @@ export namespace Session {
   export function move(id: string, by: "failed" | "stop", why: string, note: Note | null, jobs: Jobs): Effect[] | null {
     const db = opened();
     return db.transaction(() => {
-      const s = Session.get(id);
+      const s = get(id);
       const to = s === null ? null : step(db, id, by, why);
       if (s === null || to === null) {
         return null;
@@ -352,20 +352,20 @@ export namespace Session {
   export function retry(id: string): Run | null {
     const db = opened();
     return db.transaction(() => {
-      const s = Session.get(id);
-      const latest = Session.run(id);
+      const s = get(id);
+      const latest = run(id);
       if (s === null || latest === null || s.status !== "running") {
         return null;
       }
       db.query("update work_sessions set unit = '', sock = '', at = max(at + 1, ?) where id = ?").run(Date.now(), id);
       db.query("update work_runs set attempts = attempts + 1, why = '' where session = ? and n = ?").run(id, latest.n);
-      return Session.run(id);
+      return run(id);
     })();
   }
 
   function rerun(db: Database, id: string, prompt: string | null, says: string[]): Run | null {
-    const s = Session.get(id);
-    const latest = Session.run(id);
+    const s = get(id);
+    const latest = run(id);
     if (s === null || latest === null || next(s.status, "run") === null) {
       return null;
     }
@@ -379,7 +379,7 @@ export namespace Session {
     }
     const heard = db.query("update work_says set heard = 1, mode = 'queue' where id = ?");
     says.forEach((say) => heard.run(say));
-    return Session.run(id);
+    return run(id);
   }
 
   export function call(id: string): Called | null {
@@ -478,7 +478,7 @@ export namespace Session {
       const rows = db.query("select id, session, timer from work_timers").all() as Array<{ id: string; session: string; timer: string }>;
       return rows.flatMap((r) => {
         const t = JSON.parse(r.timer) as Timer;
-        const s = Session.get(r.session);
+        const s = get(r.session);
         if (Date.parse(t.at) > at || s === null) {
           return [];
         }

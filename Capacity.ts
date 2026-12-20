@@ -67,12 +67,12 @@ export namespace Capacity {
 
   // the agent's own: its subagents, or with lead, that lead's own workers
   export function now(agent: string, lead: string | null = null): State {
-    Capacity.sample();
+    sample();
     fresh();
     const live = Session.list(null).filter((s) => s.status === "running");
     const mine = live.filter((s) => s.agent === agent && (lead === null || s.parent === lead));
     const cores = os.availableParallelism();
-    const share = Capacity.busy(TICKS.length > 1 ? TICKS[0].line : null, TICKS.at(-1)?.line ?? null, os.loadavg()[0], cores);
+    const share = busy(TICKS.length > 1 ? TICKS[0].line : null, TICKS.at(-1)?.line ?? null, os.loadavg()[0], cores);
     return { cores, busy: share, available: available(), total: os.totalmem(), running: live.length, mine: mine.length, used: summed(live), own: summed(mine) };
   }
 
@@ -93,7 +93,7 @@ export namespace Capacity {
 
   // why nothing may start now; null: it may
   export function refused(s: State): string | null {
-    return s.available >= FLOOR ? null : "Only " + Math.floor(s.available / MB) + " MB of memory is available on this computer, under the " + FLOOR / GB + " GB kept free so it doesn't run out. Nothing started: wait for some subagents to end, or do the work yourself. This computer: " + Capacity.said(s) + ".";
+    return s.available >= FLOOR ? null : "Only " + Math.floor(s.available / MB) + " MB of memory is available on this computer, under the " + FLOOR / GB + " GB kept free so it doesn't run out. Nothing started: wait for some subagents to end, or do the work yourself. This computer: " + said(s) + ".";
   }
 
   // what a subagent uses, or used in its last run, as its

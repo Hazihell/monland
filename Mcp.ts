@@ -146,7 +146,7 @@ export namespace Mcp {
 
   // the model is told only of tools left out
   function starting(servers: Servers, s: Server): Spec[] {
-    const keeps = Mcp.kept(s);
+    const keeps = kept(s);
     if (keeps === null && s.said === null) {
       tell(servers, s, "is still starting; its tools are left out until it is up", false);
     }

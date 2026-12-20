@@ -181,7 +181,7 @@ export namespace DeviceTools {
     const readers = decoded_output(proc);
     const end_group = () => {
       if (!WIN || group_may_hold_job(proc)) {
-        DeviceTools.kill(-proc.pid);
+        kill(-proc.pid);
       }
       readers.forEach((r) => {
         r.cancel().catch(() => undefined);

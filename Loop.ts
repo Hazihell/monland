@@ -63,18 +63,18 @@ export namespace Loop {
 
   export function over<S, E>(api: VendorApi<S, E>, vendor: Vendor): Driver {
     return async (job, io) => {
-      const ask = { ...Loop.asked(job, vendor), used: (tokens: number) => io.emit({ k: "used", tokens }) };
+      const ask = { ...asked(job, vendor), used: (tokens: number) => io.emit({ k: "used", tokens }) };
       const key = api.auth ? "" : config.KEYS[api.key];
       if (!key && !api.auth) {
         return { ok: false, text: "no API key: set " + api.key.toUpperCase() + "_API_KEY" };
       }
       const abort = new AbortController();
-      const on = Loop.limits(io);
+      const on = limits(io);
       const end: End = { ok: false, text: "" };
       const run = { ask, on, abort, end, limit: Limit.make(ask, on, abort.signal) };
       const c = job.context;
       const id = c.resume === "" ? crypto.randomUUID() : c.resume;
-      const file = Loop.transcript(job.dir, id);
+      const file = transcript(job.dir, id);
       const items: Item[] = c.resume === "" ? [] : read(file);
       const keep = (more: Item[]) => {
         items.push(...more);

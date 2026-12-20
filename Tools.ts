@@ -248,7 +248,7 @@ function real(p: string): string {
 export namespace Tools {
 
   export function serve(hub: Hub): Tools {
-    const run = (device: string, request: DeviceRequest, signal: AbortSignal) => Tools.on_device(tools, device, request, signal, crypto.randomUUID());
+    const run = (device: string, request: DeviceRequest, signal: AbortSignal) => on_device(tools, device, request, signal, crypto.randomUUID());
     const mcp = Mcp.servers((text) => hub.note(text), run, (device) => live(tools.devices.get(device)), () => hub.off());
     const tools: Tools = { devices: new Map(), seats: new Map(), mcp, leases: new Map(), left: false, hub, short: new Map(), kept: new Map(), since: Date.now() };
     return tools;
@@ -388,7 +388,7 @@ export namespace Tools {
       case "zoom": {
         const other = args.agent !== undefined;
         const them = other ? Team.by_name(text_of(args.agent)) : null;
-        const there = !other ? mine : them === null || them.archived !== 0 ? undefined : Tools.seat(tools, them.id);
+        const there = !other ? mine : them === null || them.archived !== 0 ? undefined : seat(tools, them.id);
         if (there === undefined) {
           return { text: "No agent " + text_of(args.agent) + " in the team.", fail: true };
         }
