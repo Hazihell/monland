@@ -4,35 +4,6 @@ import ts from "typescript";
 const HERE = import.meta.dir;
 
 const LEGACY: Record<string, string[]> = {
-  "Server.ts": [
-    "Msg", "Chat.open", "Chat.pick_name", "Chat.name", "Chat.you", "Chat.share",
-    "Chat.account", "Chat.say", "Chat.read", "Chat.posted", "Chat.queued", "Chat.pictured", "Chat.writing",
-    "Chat.hold", "Chat.pieces", "Chat.voice", "Chat.begin", "Chat.leader", "Chat.ending",
-    "Chat.finish", "Chat.from", "Chat.call", "Chat.ended", "Chat.check", "Chat.checked", "Chat.said",
-    "Chat.message", "Chat.failed", "Chat.limits", "Chat.park", "Chat.go_on", "Chat.unpark", "Chat.note",
-    "Chat.noted", "Chat.behind", "Chat.push", "Chat.line_of", "Chat.later", "Chat.put",
-    "Chat.started_unlogged", "Chat.mid_message", "Chat.flush", "Chat.talked", "Chat.talk_off", "Chat.used",
-    "Chat.meter", "Chat.guess", "Chat.room", "Chat.model_name", "Chat.talk", "Chat.on", "Chat.limit",
-    "Chat.ran", "Chat.waiting", "Chat.unanswered", "Chat.asks", "Chat.live", "Chat.archived", "Chat.held",
-    "Chat.report", "Chat.wake",
-    "Chat.seen", "Chat.opened", "Chat.phone", "Chat.ring", "Chat.after", "Chat.ingest", "Chat.batch",
-    "Chat.built", "Chat.time", "Chat.keep", "Chat.resumed", "Chat.reads", "Chat.fresh", "Chat.done",
-    "Chat.imported", "Chat.made", "Chat.progress", "Chat.digest", "Chat.go", "Chat.resume",
-    "Chat.timed", "Chat.fire", "Chat.running", "Chat.interrupt", "Chat.stop", "Chat.halted",
-    "Chat.all", "Chat.send", "Chat.state", "Chat.sums", "Chat.waits", "Chat.offer", "Chat.change",
-    "Chat.last", "Chat.real", "Chat.gist", "Chat.join", "Chat.greet", "Chat.opening", "Chat.answer",
-    "Chat.fail", "Chat.ask", "Chat.apply", "Chat.act", "Chat.stop_recorded", "Chat.set_state", "Chat.pick_to",
-    "Chat.no_plug", "Chat.plug", "Chat.post", "Chat.mark", "Chat.eye", "Chat.import_cover", "Chat.show",
-    "Chat.blocks", "Chat.teach", "Chat.know", "Main.pin_sweep",
-    "Main.pins", "Main.first", "Main.stored", "Main.own_picture", "Main.chat_of",
-    "Main.keep_picks", "Main.offer", "Main.mates", "Main.team_soon", "Main.attach", "Main.leave",
-    "Main.heard", "Main.made", "Main.knobs", "Main.lead_set", "Main.team", "Main.agent", "Main.manages",
-    "Main.agents_tool", "Main.settings_of", "Main.shown", "Main.revert", "Main.template",
-    "Main.shelve", "Main.left", "Main.forget",
-    "Main.page", "Main.http", "Main.post_only", "Main.event",
-    "Main.settings", "Main.watch", "Main.follow", "Main.unowned", "Main.chats",
-    "Main.socks", "Main.tools", "Main.server",
-  ],
 };
 
 const config = ts.getParsedCommandLineOfConfigFile(HERE + "/tsconfig.json", {}, { ...ts.sys, onUnRecoverableConfigFileDiagnostic: () => undefined });
