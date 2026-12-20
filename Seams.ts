@@ -4,11 +4,6 @@ import ts from "typescript";
 const HERE = import.meta.dir;
 
 const LEGACY: Record<string, string[]> = {
-  "Owner.ts": [
-    "Owner.ticket", "Owner.ticket_read", "Owner.code", "Owner.cookie", "Owner.https",
-    "Owner.web_subscribe", "Owner.out", "Owner.confirm", "Owner.login", "Owner.relative",
-    "Owner.page_login", "Owner.page_confirm", "Owner.safe", "Owner.page",
-  ],
   "Server.ts": [
     "Msg", "Chat.open", "Chat.pick_name", "Chat.name", "Chat.you", "Chat.share",
     "Chat.account", "Chat.say", "Chat.read", "Chat.posted", "Chat.queued", "Chat.pictured", "Chat.writing",
