@@ -41,7 +41,7 @@ import { SubmonTool } from "./SubmonTool.ts";
 import { SEARCHES, Tools, type Ran, type MonTools } from "./Tools.ts";
 import { Script } from "./Script.ts";
 import { Token } from "./Token.ts";
-import { ACTIVE, type Answer, FRAME, IDLE, LINES, LINES_MOST, type Live, type MonRow, type Part, PING, type Queued, QUIT, type Server as Out, SUMMARIES, type Sums, type Conversation as Meter, TICK, type Wait, WIRE } from "./protocol/app.ts";
+import { ACTIVE, type Answer, FRAME, IDLE, OVERVIEW_LINES, OVERVIEW_LINES_MOST, type Live, type MonRow, type Part, PING, type Queued, QUIT, type Server as Out, SUMMARIES, type Sums, type Conversation as Meter, TICK, type Wait, WIRE } from "./protocol/app.ts";
 import { IMAGES } from "./lib/media.ts";
 import { limit_note } from "./lib/time.ts";
 import { live_push } from "./lib/live.ts";
@@ -107,7 +107,7 @@ type Turn = {
   told  : boolean;
   gist  : number;
   stopped: boolean;
-  leader: string | null;
+  overview: string | null;
   keyed : Map<string, number> | null;
   gone  : number[];
 };
@@ -195,7 +195,7 @@ function open(id: string, tools: Tools, hello = false): Chat {
   const pick = Pick.load(mem.pick, config.OFFER, config.PICK);
   const chat: Chat = {
     id, who: id, mem, tools, pick, socks: new Set(), acts: new Map(), turn: main, model: "", check: null, asked: false,
-    eye: { parts: [], from: 0 }, after: Promise.resolve(), batch: null, writes: Promise.resolve(), deferred: null, sums: null, resume: null, limits: null, bell: undefined, fresh: true, told: false, gist: -1, stopped: false, leader: null, keyed: null, gone: [],
+    eye: { parts: [], from: 0 }, after: Promise.resolve(), batch: null, writes: Promise.resolve(), deferred: null, sums: null, resume: null, limits: null, bell: undefined, fresh: true, told: false, gist: -1, stopped: false, overview: null, keyed: null, gone: [],
   };
   const mon_tools: MonTools = { mem, note: (text) => note(chat, text), report: (text) => report(chat, text), timed: () => timed(chat), ran: (tag, ran, text) => timer_ran(chat, tag, ran, text), message: (to, text, by) => message(chat, to, text, by), mons: { on: () => manages(chat), run: (args) => mons_tool(chat, args) }, settings: (args) => own_settings(chat, args) };
   tools.mons.set(id, mon_tools);
@@ -432,12 +432,12 @@ function said_of(chat: Chat, post: Pending): Said {
 function begin(chat: Chat): void {
   Tools.left(chat.tools);
   Tools.hold(chat.tools, chat.who);
-  chat.leader = leader(chat);
+  chat.overview = overview(chat);
 }
 
 // Leader mode's block: the newest lines of every other active agent's
 // memory, made as a turn begins, so each of its calls sends the same
-function leader(chat: Chat): string | null {
+function overview(chat: Chat): string | null {
   if (!chat.mem.leader) {
     return null;
   }
@@ -519,7 +519,7 @@ async function call(chat: Chat, take: () => Msg[]): Promise<Ask | null> {
   const imgs = says.flatMap((say) => say.imgs);
   chat.eye = eye(mem, since);
   chat.socks.forEach((sock) => show(chat, sock));
-  const blocks = [...view, ...Brief.blocks({ kind: "agent", chat: brief_chat(chat), leader: chat.leader }), { text: Prompts.prompt("turn") + "\n\n" + text, mark: true }];
+  const blocks = [...view, ...Brief.blocks({ kind: "agent", chat: brief_chat(chat), overview: chat.overview }), { text: Prompts.prompt("turn") + "\n\n" + text, mark: true }];
   const ask = { ...share(chat, system(chat)), searches: SEARCHES, blocks, imgs, no_wait: true, limits: limited, who: chat.who };
   chat.model = chat.pick.model;
   chat.asked = true;
@@ -576,7 +576,7 @@ function check(chat: Chat, goal: string): Check {
     const msg = Memory.at(mem, i);
     return Memory.line({ l: 0, i }, msg.kind + ": " + msg.text) + "\n";
   });
-  const blocks = [...Memory.view(mem, at, Memory.fitted(mem)), ...Brief.blocks({ kind: "goal", leader: chat.leader }), { text: tail.join("") + "\n" + Prompts.prompt("goal-ask") + "\n\n" + goal, mark: true }];
+  const blocks = [...Memory.view(mem, at, Memory.fitted(mem)), ...Brief.blocks({ kind: "goal", overview: chat.overview }), { text: tail.join("") + "\n" + Prompts.prompt("goal-ask") + "\n\n" + goal, mark: true }];
   return { call: AskAI.ask({ ...share(chat, { system: Prompts.prompt("goal", { Name: name(chat) }) }), blocks, no_wait: true, limits: limits(chat), who: "goal" }, () => {}), goal };
 }
 
@@ -860,7 +860,7 @@ function meter(chat: Chat): Meter | null {
 
 function guess(chat: Chat): number {
   const mem = chat.mem;
-  const blocks = [...Memory.view(mem, mem.count, mem.view.parts, mem.talk), ...Brief.blocks({ kind: "agent", chat: brief_chat(chat), leader: leader(chat) })];
+  const blocks = [...Memory.view(mem, mem.count, mem.view.parts, mem.talk), ...Brief.blocks({ kind: "agent", chat: brief_chat(chat), overview: overview(chat) })];
   const texts = [...Object.values(system(chat)), JSON.stringify(Tools.list()), ...blocks.map((b) => b.text)];
   return Math.ceil(texts.reduce((n, text) => n + Memory.bytes(text), 0) / TOKEN);
 }
@@ -1878,7 +1878,7 @@ function team_soon(): void {
 
 function made_mon(x: unknown): Answer & { agent?: Mon } {
   const fields = Team.fields(x, null);
-  const wanted = knobs(x, { leader: false, lines: LINES });
+  const wanted = knobs(x, { leader: false, lines: OVERVIEW_LINES });
   if (typeof fields === "string") {
     return { error: fields };
   }
@@ -1887,7 +1887,7 @@ function made_mon(x: unknown): Answer & { agent?: Mon } {
   }
   const made = Team.add(fields);
   const chat = open(made.id, tools);
-  lead_set(chat, wanted);
+  overview_set(chat, wanted);
   if (get(x, "manage") === true) {
     chat.mem.manage = true;
   }
@@ -1898,21 +1898,21 @@ function made_mon(x: unknown): Answer & { agent?: Mon } {
 }
 
 // Leader mode as a form sent it, what it didn't send as it was
-function knobs(x: unknown, now: { leader: boolean; lines: number }): { leader: boolean; lines: number } | string {
+function knobs(x: unknown, now: { leader: boolean; lines: number }): { overview: boolean; overview_lines: number } | string {
   const [on, given] = [get(x, "leader"), get(x, "lines")];
-  const leader = on === undefined ? now.leader : on === true || on === "on";
+  const overview_on = on === undefined ? now.leader : on === true || on === "on";
   // with Leader mode off, or the field emptied, the lines saved stay
-  const keep = !leader || given === undefined || given === "";
+  const keep = !overview_on || given === undefined || given === "";
   const lines = keep ? now.lines : typeof given === "number" || (typeof given === "string" && /^\s*\d+\s*$/.test(given)) ? Number(given) : NaN;
-  if (!Number.isInteger(lines) || lines < 1 || lines > LINES_MOST) {
-    return "Lines per mon is a whole number from 1 to " + LINES_MOST + ".";
+  if (!Number.isInteger(lines) || lines < 1 || lines > OVERVIEW_LINES_MOST) {
+    return "Lines per mon is a whole number from 1 to " + OVERVIEW_LINES_MOST + ".";
   }
-  return { leader, lines };
+  return { overview: overview_on, overview_lines: lines };
 }
 
-function lead_set(chat: Chat, knobs: { leader: boolean; lines: number }): void {
-  if (chat.mem.leader !== knobs.leader || chat.mem.lines !== knobs.lines) {
-    [chat.mem.leader, chat.mem.lines] = [knobs.leader, knobs.lines];
+function overview_set(chat: Chat, knobs: { overview: boolean; overview_lines: number }): void {
+  if (chat.mem.leader !== knobs.overview || chat.mem.lines !== knobs.overview_lines) {
+    [chat.mem.leader, chat.mem.lines] = [knobs.overview, knobs.overview_lines];
     Memory.save(chat.mem);
   }
 }
@@ -1999,7 +1999,7 @@ function shown(a: Mon, chat: Chat, own = false): string {
     claude : own ? owners : "signed in: " + config.claude_accounts().join(", "),
     model  : "offered: " + parts("model") + "; vendors: " + config.OFFER.vendors.join(", "),
     effort : pick.model + "'s: " + parts("effort"),
-    lines  : "1 to " + LINES_MOST,
+    lines  : "1 to " + OVERVIEW_LINES_MOST,
     ...(own ? { picture: looks_said() } : {}),
     ...(own ? { manage: owners } : {}),
   };
@@ -2152,7 +2152,7 @@ export namespace Main {
     const mons = Team.all().map((a) => {
       const mem = chats.get(a.id)?.mem;
       const chat = chats.get(a.id);
-      return { ...a, claude: a.claude || config.PERSONAL, prompt: Team.prompt(a), own: a.prompt !== null, template: template(), leader: mem?.leader ?? false, lines: mem?.lines ?? LINES, manage: chat === undefined ? false : manages(chat) };
+      return { ...a, claude: a.claude || config.PERSONAL, prompt: Team.prompt(a), own: a.prompt !== null, template: template(), leader: mem?.leader ?? false, lines: mem?.lines ?? OVERVIEW_LINES, manage: chat === undefined ? false : manages(chat) };
     });
     return Response.json({ agents: mons, template: template(), accounts: config.claude_accounts() });
   }
@@ -2606,7 +2606,7 @@ function edit_mon(there: Chat, x: unknown, by: Chat | null): Edited | string {
   if (now.claude !== a.claude) {
     moved(there);
   }
-  lead_set(there, wanted);
+  overview_set(there, wanted);
   if (typeof sent.manage === "boolean" && sent.manage !== manages(there)) {
     there.mem.manage = sent.manage;
     Memory.save(there.mem);

@@ -19,20 +19,20 @@ const NONE: ReadonlySet<string> = new Set();
 // an agent's turn, an agent's goal check; leader: leader mode's block, if
 // on
 type For =
-  | { kind: "agent"; chat: Chat; leader: string | null }
-  | { kind: "goal"; leader: string | null };
+  | { kind: "agent"; chat: Chat; overview: string | null }
+  | { kind: "goal"; overview: string | null };
 
 // what a worker is told beside its view, in one place for every kind
 export namespace Brief {
   // after the view, before the call's own last block, in an order the
   // prompt cache keys on: pins, devices, skills, at work, todo, leader
   export function blocks(f: For): Block[] {
-    const leader = f.leader === null ? [] : [{ text: f.leader, mark: false }];
+    const overview = f.overview === null ? [] : [{ text: f.overview, mark: false }];
     if (f.kind === "goal") {
-      return leader;
+      return overview;
     }
     const { tools, id, dir } = f.chat;
-    return [Pins.block(id, true), Tools.devices(tools, id, dir, null), Tools.skills(tools, NONE), Tools.at_work(tools, id), Todo.block(id), ...leader];
+    return [Pins.block(id, true), Tools.devices(tools, id, dir, null), Tools.skills(tools, NONE), Tools.at_work(tools, id), Todo.block(id), ...overview];
   }
 
   // a subagent's system prompt, the same for its agent's subagents of the

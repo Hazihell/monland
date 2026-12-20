@@ -164,7 +164,7 @@ export namespace Team {
 
   // why an agent can't make this change of its own settings (leader: its
   // Leader mode now), or null
-  export function mine_refused(change: Record<string, unknown>, leader: boolean): string | null {
+  export function mine_refused(change: Record<string, unknown>, overview: boolean): string | null {
     const given = Object.keys(change);
     const owners = given.find((k) => Object.hasOwn(OWNERS, k));
     if (owners !== undefined) {
@@ -174,7 +174,7 @@ export namespace Team {
     if (odd !== undefined) {
       return "No setting " + odd + ": set takes " + MINE.join(", ") + ".";
     }
-    if (given.includes("lines") && !(given.includes("leader") ? change.leader === true : leader)) {
+    if (given.includes("lines") && !(given.includes("leader") ? change.leader === true : overview)) {
       return "lines is Leader mode's: set it with leader true, or once Leader mode is on.";
     }
     return null;

@@ -9,7 +9,7 @@ import { Limit } from "./Limit.ts";
 import { Pick } from "./lib/pick.ts";
 import * as Prompts from "./Prompts.ts";
 import type { Timer } from "./lib/timer.ts";
-import { LINES, type Queued } from "./protocol/app.ts";
+import { OVERVIEW_LINES, type Queued } from "./protocol/app.ts";
 import { MEDIA, FIT, HEAD, IMAGE, image_kind, media_ext, PIXELS, STORED } from "./lib/media.ts";
 import { move_over } from "./Write.ts";
 
@@ -151,7 +151,7 @@ export namespace Memory {
   export function load(dir: string, share: Memory["share"], acted: Memory["acted"]): Memory {
     fs.mkdirSync(dir, { recursive: true });
     const mem: Memory = {
-      dir, fds: new Map(), count: 0, open: 0, pick: null, goal: null, talk: null, leader: false, lines: LINES, manage: null, talked: new Map(), used: null, used_at: 0, work: [], timers: [], origin: null, queue: [], held: [], nodes: new Map(), ready: [[], []],
+      dir, fds: new Map(), count: 0, open: 0, pick: null, goal: null, talk: null, leader: false, lines: OVERVIEW_LINES, manage: null, talked: new Map(), used: null, used_at: 0, work: [], timers: [], origin: null, queue: [], held: [], nodes: new Map(), ready: [[], []],
       view: { parts: [], size: 0, batch: false, high: VIEW_HIGH }, seen: { parts: [], size: 0, batch: false, high: config.COMPACTOR_CONTEXT },
       busy: new Map(), sides: new Map(), calls: new Map(), hold: [null, "paused"], done: false, wait: new Set(), share, acted, again: null,
     };
@@ -160,7 +160,7 @@ export namespace Memory {
     mem.goal = stored?.goal ?? null;
     mem.talk = stored?.talk ?? null;
     mem.leader = stored?.leader ?? false;
-    mem.lines = stored?.lines ?? LINES;
+    mem.lines = stored?.lines ?? OVERVIEW_LINES;
     mem.manage = stored?.manage ?? null;
     mem.used = stored?.used ?? null;
     mem.work = stored?.work ?? [];

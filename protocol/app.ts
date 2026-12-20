@@ -59,9 +59,9 @@ export type SubmonDetail = SubmonRow & {
 export type Progress = { done: number; total: number; why: string | null; msgs: number; open: number[] };
 
 // Leader mode's lines per agent: the default, the most
-export const LINES = 6;
+export const OVERVIEW_LINES = 6;
 
-export const LINES_MOST = 30;
+export const OVERVIEW_LINES_MOST = 30;
 
 export const SUMMARIES = "summaries";
 

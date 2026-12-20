@@ -4,7 +4,7 @@ import { lazy, Suspense, useEffect, useRef, useState, type ReactNode } from "rea
 import { err_why } from "../../lib/err.ts";
 import { get, text_of } from "../../lib/json.ts";
 import { post } from "../../lib/post.ts";
-import { LINES, LINES_MOST, type MonRow } from "../../protocol/app.ts";
+import { OVERVIEW_LINES, OVERVIEW_LINES_MOST, type MonRow } from "../../protocol/app.ts";
 import { Avatar, Face, look_of, look_text } from "./Avatar.tsx";
 import { Back } from "./Back.tsx";
 import { act, holds, note, show, useMontroop } from "./Montroop.ts";
@@ -26,7 +26,7 @@ async function mons_read(): Promise<All | null> {
 }
 
 // what Leader mode adds to each request: about 400 B a line
-function leader_cost(lines: number, mons: number): string {
+function overview_cost(lines: number, mons: number): string {
   if (mons === 0) {
     return "Adds nothing now: there are no other mons.";
   }
@@ -99,7 +99,7 @@ function Fields({ a, all }: { a: MonSettings | null; all: All }): ReactNode {
     leader  : a?.leader ?? false,
     manage  : a?.manage ?? false,
     claude  : a?.claude ?? all.accounts[0] ?? "",
-    lines   : String(a?.lines ?? LINES),
+    lines   : String(a?.lines ?? OVERVIEW_LINES),
   }));
   const [form, setForm] = useState(first);
   // what the server has, as far as this page knows: an edit sends only what
@@ -236,8 +236,8 @@ function Fields({ a, all }: { a: MonSettings | null; all: All }): ReactNode {
             <input type="checkbox" role="switch" className="switch" checked={form.leader} onChange={(ev) => set({ leader: ev.target.checked }, true)} />
           </Set>
           {form.leader ? (
-            <Set name="Lines per mon" about={Number.isInteger(Number(form.lines)) && Number(form.lines) >= 1 ? leader_cost(Number(form.lines), others) : undefined}>
-              <input className="field" type="number" inputMode="numeric" min={1} max={LINES_MOST} step={1} value={form.lines} onChange={(ev) => set({ lines: ev.target.value })} onBlur={left} />
+            <Set name="Lines per mon" about={Number.isInteger(Number(form.lines)) && Number(form.lines) >= 1 ? overview_cost(Number(form.lines), others) : undefined}>
+              <input className="field" type="number" inputMode="numeric" min={1} max={OVERVIEW_LINES_MOST} step={1} value={form.lines} onChange={(ev) => set({ lines: ev.target.value })} onBlur={left} />
             </Set>
           ) : null}
           {a === null ? null : <McpSwitches mon={a.id} />}
