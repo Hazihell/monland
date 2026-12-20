@@ -8,7 +8,7 @@ import * as config from "../../Config.ts";
 import { Hold } from "../../Hold.ts";
 import type { Spec } from "../../Machine.ts";
 import { Tools } from "../../Tools.ts";
-import { HELD, VERSION } from "../../Wire.ts";
+import { HELD } from "../../Wire.ts";
 import { connect, fake, ROOT, signed, tag, until } from "../rig.ts";
 
 signed(DIR);
@@ -59,7 +59,7 @@ async function held(ask: Ask, tools: Spec[], out: string, meanwhile = (_dir: str
   const { dir, p } = hold(ask, tools, shared);
   let rest = "";
   await connect(dir, {
-    open: (c) => void c.write(JSON.stringify({ $: "hello", v: VERSION, ack: 0 }) + "\n"),
+    open: (c) => void c.write(JSON.stringify({ $: "hello", ack: 0 }) + "\n"),
     data: (c, d) => {
       const lines = (rest + d.toString()).split("\n");
       rest = lines.pop() ?? "";
@@ -137,7 +137,7 @@ test.concurrent("a held turn's text that comes before a server links to its hold
   const got: string[] = [];
   let rest = "";
   await connect(dir, {
-    open: (c) => void c.write(JSON.stringify({ $: "hello", v: VERSION, ack: 0 }) + "\n"),
+    open: (c) => void c.write(JSON.stringify({ $: "hello", ack: 0 }) + "\n"),
     data: (c, d) => {
       const lines = (rest + d.toString()).split("\n");
       rest = lines.pop() ?? "";

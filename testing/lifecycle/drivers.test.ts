@@ -7,7 +7,7 @@ import * as config from "../../Config.ts";
 import type { Job } from "../../Driver.ts";
 import type { Spec } from "../../Machine.ts";
 import { Setup } from "../../Setup.ts";
-import { VERSION, type Ev, type Told } from "../../Wire.ts";
+import type { Ev, Told } from "../../Wire.ts";
 import { account_signed, connect, fake, flags_asked, hold, repo, signed, tag, tell } from "../rig.ts";
 
 signed(DIR);
@@ -157,7 +157,7 @@ async function serve(dir: string, out: (input: Record<string, unknown>) => strin
   const send = (c: { write: (s: string) => unknown }, msg: object) => c.write(JSON.stringify(msg) + "\n");
   let rest = "";
   await connect(dir, {
-    open: (c) => void send(c, { $: "hello", v: VERSION, ack: 0 }),
+    open: (c) => void send(c, { $: "hello", ack: 0 }),
     data: (c, d) => {
       const lines = (rest + d.toString()).split("\n");
       rest = lines.pop() ?? "";
