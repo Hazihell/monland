@@ -361,7 +361,7 @@ export namespace Tools {
     return tools.hub.off();
   }
 
-  export function unplug(tools: Tools, name: string): void {
+  export function mcp_stop(tools: Tools, name: string): void {
     const s = tools.mcp.all.get(name);
     if (s !== undefined) {
       Mcp.done(tools.mcp, s);
@@ -631,7 +631,7 @@ export namespace Tools {
     }
     sync(d, link_id, () => true);
     void look(tools, name);
-    plug(tools);
+    mcp_sync(tools);
     return name;
   }
 
@@ -655,7 +655,7 @@ export namespace Tools {
     if (d.bg.link_id === link_id) {
       jobs_gone(tools, device, d, how);
     }
-    plug(tools);
+    mcp_sync(tools);
   }
 
   // only a device that stops kills its jobs; one gone otherwise may still
@@ -713,7 +713,7 @@ export namespace Tools {
       return;
     }
     setTimeout(() => detach_unless_back(tools, link_id, device, link), GRACE).unref?.();
-    plug(tools);
+    mcp_sync(tools);
   }
 
   function forget(tools: Tools, device: string): void {
@@ -727,7 +727,7 @@ export namespace Tools {
       request.end({ text: "The device " + device + " that ran this was signed out.", fail: true });
     }
     jobs_gone(tools, device, d, "was signed out");
-    plug(tools);
+    mcp_sync(tools);
   }
 
   export function servers(tools: Tools, device: string, mcp: unknown): void {
@@ -750,19 +750,19 @@ export namespace Tools {
         tools.hub.note("The device " + device + "'s MCP servers: " + why + ".");
       }
     }
-    plug(tools);
+    mcp_sync(tools);
   }
 
   function same_prefix_note(name: string, prefix: string, other: string): string {
     return "The device " + name + "'s MCP servers are left out: their tools would be named " + prefix + "_…, as the device " + other + "'s are. Rename one of the two (name in its ~/.config/montroop/device.json).";
   }
 
-  function plug(tools: Tools): void {
-    const prefix_owner = new Map<string, string>();
+  function mcp_sync(tools: Tools): void {
+    const prefix_device = new Map<string, string>();
     const next: config.McpServer[] = [];
     for (const [name, d] of tools.devices) {
       const prefix = config.config_mcp_prefix(name);
-      const other = d.mcp.length === 0 ? undefined : prefix_owner.get(prefix);
+      const other = d.mcp.length === 0 ? undefined : prefix_device.get(prefix);
       const clash = other === undefined ? "" : same_prefix_note(name, prefix, other);
       if (clash !== d.clash) {
         d.clash = clash;
@@ -772,7 +772,7 @@ export namespace Tools {
         }
       }
       if (d.mcp.length > 0 && other === undefined) {
-        prefix_owner.set(prefix, name);
+        prefix_device.set(prefix, name);
         next.push(...d.mcp);
       }
     }

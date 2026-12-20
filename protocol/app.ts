@@ -93,7 +93,7 @@ type Offered = {
 type ChatSet = {
   timers    : Timer[];
   todo      : Item[];
-  mcp       : Plug[];
+  mcp       : McpSwitch[];
   skills    : Slash[];
   talk      : Conversation | null;
   bg        : BgJob[];
@@ -109,7 +109,7 @@ export type State = Turning & ByRun & Offered & ChatSet & ServerSays;
 
 export type Conversation = { from: number; used: number; tokens: number; window: number; model: string; guess: boolean };
 
-export type Plug = { name: string; on: boolean };
+export type McpSwitch = { name: string; on: boolean };
 
 // a skill on an open device, which a message calls by /name; the first
 // device by name runs it when several have one of that name

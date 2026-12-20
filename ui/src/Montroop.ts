@@ -3,7 +3,7 @@ import { get, parse as parsed } from "../../lib/json.ts";
 import type { Timer } from "../../lib/timer.ts";
 import type { Item } from "../../Todo.ts";
 import * as View from "./View.ts";
-import { ACTIVE, type Answer, type BgJob, IDLE, type Mate, type Plug, type Progress, RETRY, type Server, type SessionRow, type Slash, type Conversation, type Waiting, WIRE } from "../../protocol/app.ts";
+import { ACTIVE, type Answer, type BgJob, IDLE, type Mate, type McpSwitch, type Progress, RETRY, type Server, type SessionRow, type Slash, type Conversation, type Waiting, WIRE } from "../../protocol/app.ts";
 import type { Mood } from "./Avatar.tsx";
 import { push_clear, push_keep } from "./Push.ts";
 
@@ -27,7 +27,7 @@ type Montroop = {
   jobs      : BgJob[];
   talk      : Conversation | null;
   knobs     : View.Knob[];
-  plugs     : Plug[];
+  mcp     : McpSwitch[];
   skills    : Slash[];
   hearing   : boolean;
   importing : Progress | null;
@@ -63,7 +63,7 @@ const v = View.view_new(AGENT.exec(location.pathname)?.[1] ?? localStorage.getIt
 // the chat on screen, counted read by the server while the window has focus
 const SEEN = { agent: null as string | null, at: 0, on: false, ws: null as WebSocket | null };
 
-export const useMontroop = create<Montroop>(() => ({ signed: null, agent: v.agent, loaded: false, greeted: false, offline: false, team: [], rows: [], tail: [], stoppable: false, mood: "idle", timers: [], todo: [], jobs: [], talk: null, knobs: [], plugs: [], skills: [], hearing: false, importing: null, note: "", stale: false, intro: localStorage.getItem(INTRO) === null && !new URLSearchParams(location.search).has("skip"), welcome: false }));
+export const useMontroop = create<Montroop>(() => ({ signed: null, agent: v.agent, loaded: false, greeted: false, offline: false, team: [], rows: [], tail: [], stoppable: false, mood: "idle", timers: [], todo: [], jobs: [], talk: null, knobs: [], mcp: [], skills: [], hearing: false, importing: null, note: "", stale: false, intro: localStorage.getItem(INTRO) === null && !new URLSearchParams(location.search).has("skip"), welcome: false }));
 
 let due = false;
 // a piece of a reply streaming in changes only the tail: the chat's rows
@@ -159,7 +159,7 @@ function paint(): void {
     jobs      : v.bg,
     talk      : v.talk,
     knobs     : View.view_pick(v),
-    plugs     : v.mcp,
+    mcp     : v.mcp,
     skills    : v.skills,
     hearing   : v.out.some((p) => p.msg.$ === "voice"),
     importing : v.importing,

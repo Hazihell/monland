@@ -62,9 +62,9 @@ export function Set({ name, about, children }: { name?: string; about?: string; 
 
 // the MCP servers of the devices, each on or off for every agent; the client
 // holds the agent while its settings are open, to know which are on
-function Plugs({ agent }: { agent: string }): ReactNode {
+function McpSwitches({ agent }: { agent: string }): ReactNode {
   const held = useMontroop((s) => s.agent === agent && s.loaded);
-  const plugs = useMontroop((s) => s.plugs);
+  const servers = useMontroop((s) => s.mcp);
   useEffect(() => {
     show(agent, false);
     return () => show(null);
@@ -75,7 +75,7 @@ function Plugs({ agent }: { agent: string }): ReactNode {
   return (
     <>
       <h2 className="label">MCP servers</h2>
-      {plugs.length === 0 ? <p className="lede">None set up. Add them as <code>mcp</code> in a device's own config.json: they run on that device.</p> : plugs.map((p) => (
+      {servers.length === 0 ? <p className="lede">None set up. Add them as <code>mcp</code> in a device's own config.json: they run on that device.</p> : servers.map((p) => (
         <label key={p.name} className="set">
           <span>{p.name}</span>
           <input type="checkbox" role="switch" className="switch" checked={p.on} onChange={() => act({ $: "Plug", name: p.name })} />
@@ -240,7 +240,7 @@ function Fields({ a, all }: { a: Agent | null; all: All }): ReactNode {
               <input className="field" type="number" inputMode="numeric" min={1} max={LINES_MOST} step={1} value={form.lines} onChange={(ev) => set({ lines: ev.target.value })} onBlur={left} />
             </Set>
           ) : null}
-          {a === null ? null : <Plugs agent={a.id} />}
+          {a === null ? null : <McpSwitches agent={a.id} />}
           {a === null ? null : <Versions url={"/api/agents/" + a.id + "/prompts"} title="Prompt history" saved={saved} reverted={(prompt) => { kept.current = { ...kept.current, prompt }; setTemplate(prompt === a.template.replaceAll("{Name}", form.name.trim()) ? a.template : null); setForm((f) => ({ ...f, prompt })); }} />}
           {why === "" ? null : <p className="px-5.5 pt-3 text-[0.9375rem] text-bad" role="alert">{why}</p>}
           {a === null ? <div className="flex justify-end px-5.5 pt-5"><button type="submit" className="pillbtn go">Create</button></div> : (

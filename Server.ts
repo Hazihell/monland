@@ -1638,7 +1638,7 @@ function set_state(chat: Chat, msg: Record<string, unknown>, device: string): An
       return {};
     }
     case "mcp": {
-      return plug(chat, String(msg.name), msg.on === true || msg.on === "true");
+      return mcp_switch(chat, String(msg.name), msg.on === true || msg.on === "true");
     }
   }
   return { error: "No act " + String(msg.$) + "." };
@@ -1656,13 +1656,13 @@ function pick_to(chat: Chat, pick: Pick): void {
   talked(chat, TALK_SMALL);
 }
 
-function no_plug(chat: Chat, name: string): string | null {
+function no_mcp_server(chat: Chat, name: string): string | null {
   return chat.tools.mcp.all.has(name) ? null : "No MCP server " + name + ".";
 }
 
 // an MCP server switched on or off, for every agent
-function plug(chat: Chat, name: string, on: boolean): Answer {
-  const no = no_plug(chat, name);
+function mcp_switch(chat: Chat, name: string, on: boolean): Answer {
+  const no = no_mcp_server(chat, name);
   if (no !== null) {
     return { error: no };
   }
@@ -1676,7 +1676,7 @@ function plug(chat: Chat, name: string, on: boolean): Answer {
     return { error: "Could not save it: " + err_why(err).replace(/^config: /, "") + "." };
   }
   if (!on) {
-    Tools.unplug(chat.tools, name);
+    Tools.mcp_stop(chat.tools, name);
   }
   chats.forEach((c) => change(c));
   return {};
@@ -2004,11 +2004,11 @@ function shown(a: Agent, chat: Chat, own = false): string {
     ...(own ? { manage: owners } : {}),
   };
   const lines = settings_of(a, chat).filter(([k]) => !own || !k.startsWith("mcp ")).map(([k, v]) => k + ": " + v + (Object.hasOwn(more, k) ? " (" + more[k] + ")" : ""));
-  const plugs = own ? [] : chat.tools.mcp.all.size === 0 ? ["mcp: none set up"] : [];
+  const mcp = own ? [] : chat.tools.mcp.all.size === 0 ? ["mcp: none set up"] : [];
   const setups = Setup.listed(chat.id);
   const rules = Team.rules();
   const after = own ? [setups.length === 0 ? "Worktree setups: none." : setups.join("\n"), rules === "" ? "rules: none" : "rules (the instructions for all mons):\n" + rules] : ["archived: " + (a.archived === 0 ? "no" : "yes")];
-  return [...lines, ...plugs, ...after, "prompt (" + (a.prompt === null ? "the default" : own ? "your own" : "its own") + "):", Team.prompt(a)].join("\n");
+  return [...lines, ...mcp, ...after, "prompt (" + (a.prompt === null ? "the default" : own ? "your own" : "its own") + "):", Team.prompt(a)].join("\n");
 }
 
 function shelve(chat: Chat, on: boolean): Answer {
@@ -2588,16 +2588,16 @@ function edit_mon(there: Chat, x: unknown, by: Chat | null): Edited | string {
   if (sent.mcp !== undefined && (!rec(sent.mcp) || Object.values(sent.mcp).some((on) => typeof on !== "boolean"))) {
     return "mcp maps MCP servers' names to true (on) or false (off).";
   }
-  const plugs = Object.entries(rec(sent.mcp) ? sent.mcp : {});
-  const no = plugs.map(([n]) => no_plug(there, n)).find((why) => why !== null);
+  const servers = Object.entries(rec(sent.mcp) ? sent.mcp : {});
+  const no = servers.map(([n]) => no_mcp_server(there, n)).find((why) => why !== null);
   if (no !== undefined) {
     return no;
   }
   const before = settings_of(a, there);
-  for (const [k, [n, on]] of plugs.entries()) {
-    const out = plug(there, n, on === true);
+  for (const [k, [n, on]] of servers.entries()) {
+    const out = mcp_switch(there, n, on === true);
     if (out.error !== undefined) {
-      const saved = plugs.slice(0, k).map(([m, to]) => m + (to === true ? " on" : " off"));
+      const saved = servers.slice(0, k).map(([m, to]) => m + (to === true ? " on" : " off"));
       return out.error + (saved.length === 0 ? "" : " Saved before it: " + saved.join(", ") + ".");
     }
   }
