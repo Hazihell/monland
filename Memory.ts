@@ -147,36 +147,36 @@ export namespace Memory {
       view: { parts: [], size: 0, batch: false, high: VIEW_HIGH }, seen: { parts: [], size: 0, batch: false, high: config.COMPACTOR_CONTEXT },
       busy: new Map(), sides: new Map(), calls: new Map(), hold: [null, "paused"], done: false, wait: new Set(), share, acted, again: null,
     };
-    const saved = Memory.saved(dir);
-    mem.pick = saved?.pick ?? null;
-    mem.goal = saved?.goal ?? null;
-    mem.talk = saved?.talk ?? null;
-    mem.leader = saved?.leader ?? false;
-    mem.lines = saved?.lines ?? LINES;
-    mem.manage = saved?.manage ?? null;
-    mem.used = saved?.used ?? null;
-    mem.work = saved?.work ?? [];
-    mem.timers = saved?.timers ?? [];
-    mem.origin = saved?.origin ?? null;
-    const queues = Memory.queues(dir);
-    mem.queue = queues.main;
-    mem.held = queues.held;
-    Memory.index(mem, "main");
-    Memory.index(mem, "tree");
+    const stored = saved(dir);
+    mem.pick = stored?.pick ?? null;
+    mem.goal = stored?.goal ?? null;
+    mem.talk = stored?.talk ?? null;
+    mem.leader = stored?.leader ?? false;
+    mem.lines = stored?.lines ?? LINES;
+    mem.manage = stored?.manage ?? null;
+    mem.used = stored?.used ?? null;
+    mem.work = stored?.work ?? [];
+    mem.timers = stored?.timers ?? [];
+    mem.origin = stored?.origin ?? null;
+    const queued = queues(dir);
+    mem.queue = queued.main;
+    mem.held = queued.held;
+    index(mem, "main");
+    index(mem, "tree");
     mem.count = fs.statSync(dir + "/main.index").size / SLOT;
-    while (Memory.message(mem, mem.count - 1)?.more) {
+    while (message(mem, mem.count - 1)?.more) {
       mem.count -= 1;
     }
-    mem.used_at = saved?.used_at ?? mem.count;
-    Memory.open(mem, mem.view, saved);
-    Memory.open(mem, mem.seen, saved?.seen ?? null);
-    Memory.roots(mem.count).flatMap((part) => Memory.todo(mem, part)).forEach((part) => Memory.ready(mem, part, true));
-    Memory.fit(mem);
-    Memory.save(mem);
+    mem.used_at = stored?.used_at ?? mem.count;
+    open(mem, mem.view, stored);
+    open(mem, mem.seen, stored?.seen ?? null);
+    roots(mem.count).flatMap((part) => todo(mem, part)).forEach((part) => ready(mem, part, true));
+    fit(mem);
+    save(mem);
     return mem;
   }
 
-  export function saved(dir: string): Saved | null {
+  function saved(dir: string): Saved | null {
     try {
       return JSON.parse(fs.readFileSync(dir + "/view.json", "utf8")) as Saved;
     } catch {
@@ -184,10 +184,10 @@ export namespace Memory {
     }
   }
 
-  export function open(mem: Memory, view: View, kept: Kept | null): void {
-    const keys = kept === null ? null : new Set(kept.parts.map(([l, i]) => Memory.slot(l, i)));
-    view.parts = Memory.roots(mem.count).flatMap((part) => Memory.down(mem, part, keys));
-    view.size = view.parts.reduce((n, part) => n + Memory.size(mem, part), 0);
+  function open(mem: Memory, view: View, kept: Kept | null): void {
+    const keys = kept === null ? null : new Set(kept.parts.map(([l, i]) => slot(l, i)));
+    view.parts = roots(mem.count).flatMap((part) => down(mem, part, keys));
+    view.size = view.parts.reduce((n, part) => n + size(mem, part), 0);
     view.batch = kept?.batch ?? false;
   }
 
@@ -199,7 +199,7 @@ export namespace Memory {
     void Disk.wrote(file);
   }
 
-  export function queues(dir: string): Queues {
+  function queues(dir: string): Queues {
     try {
       return JSON.parse(fs.readFileSync(dir + "/queue.json", "utf8")) as Queues;
     } catch {
@@ -216,7 +216,7 @@ export namespace Memory {
 
   // the stream's index brought up to its files, which hold the truth,
   // from wherever a crash left the tail of either
-  export function index(mem: Memory, stream: Stream): void {
+  function index(mem: Memory, stream: Stream): void {
     const file = mem.dir + "/" + stream + ".index";
     fs.mkdirSync(mem.dir + "/" + stream, { recursive: true });
     const fd = fs.openSync(file, fs.existsSync(file) ? "r+" : "w+");
@@ -224,7 +224,7 @@ export namespace Memory {
       const end = resume(mem, stream, fd);
       const days = fs.readdirSync(mem.dir + "/" + stream).map((f) => Date.parse(f.slice(0, 10)) / DAY);
       for (const day of days.filter((day) => day >= end[0]).sort((a, b) => a - b)) {
-        Memory.scan(mem, stream, day, day === end[0] ? end[1] : 0, fd);
+        scan(mem, stream, day, day === end[0] ? end[1] : 0, fd);
       }
       if (stream === "main") {
         fs.ftruncateSync(fd, sound(stream, filled(fd)).length * SLOT);
@@ -257,7 +257,7 @@ export namespace Memory {
 
   // the index's whole slots, null where empty
   function filled(fd: number): Slot[] {
-    const index = Memory.pread(fd, 0, fs.fstatSync(fd).size);
+    const index = pread(fd, 0, fs.fstatSync(fd).size);
     return Array.from({ length: Math.floor(index.length / SLOT) }, (_, k) => {
       const day = index.readUInt32LE(k * SLOT + 8);
       return day === 0 ? null : { k, at: index.readDoubleLE(k * SLOT), day, length: index.readUInt32LE(k * SLOT + 12) };
@@ -266,11 +266,11 @@ export namespace Memory {
 
   function owns(mem: Memory, stream: Stream, s: NonNullable<Slot>): boolean {
     try {
-      const file = Memory.path(mem, stream, s.day);
+      const file = path(mem, stream, s.day);
       if (s.at + s.length >= fs.statSync(file).size) {
         return false;
       }
-      const line = Memory.slice(file, s.at, s.length + 1);
+      const line = slice(file, s.at, s.length + 1);
       const rec = JSON.parse(line.toString("utf8", 0, s.length)) as Rec;
       return line[s.length] === 10 && rec.i !== undefined && slot_of(stream, rec.l ?? 0, rec.i) === s.k;
     } catch {
@@ -279,17 +279,17 @@ export namespace Memory {
   }
 
   function slot_of(stream: Stream, l: number, i: number): number {
-    return stream === "main" ? i : Memory.slot(l, i);
+    return stream === "main" ? i : slot(l, i);
   }
 
-  export function scan(mem: Memory, stream: Stream, day: number, at: number, fd: number): void {
-    const file = Memory.path(mem, stream, day);
-    const data = Memory.slice(file, at, fs.statSync(file).size - at);
+  function scan(mem: Memory, stream: Stream, day: number, at: number, fd: number): void {
+    const file = path(mem, stream, day);
+    const data = slice(file, at, fs.statSync(file).size - at);
     let k = 0;
     for (let nl = data.indexOf(10); nl >= 0; nl = data.indexOf(10, k)) {
-      const rec = Memory.parse(data.subarray(k, nl).toString("utf8"), file) as Rec | null;
+      const rec = parse(data.subarray(k, nl).toString("utf8"), file) as Rec | null;
       if (rec !== null) {
-        Memory.place(mem, fd, stream, rec, day, at + k, nl - k);
+        place(mem, fd, stream, rec, day, at + k, nl - k);
       }
       k = nl + 1;
     }
@@ -299,11 +299,11 @@ export namespace Memory {
     }
   }
 
-  export function slot(l: number, i: number): number {
+  function slot(l: number, i: number): number {
     return (2 * i + 1) * 2 ** l - 1;
   }
 
-  export function place(mem: Memory, fd: number, stream: Stream, rec: Rec, day: number, at: number, length: number): void {
+  function place(mem: Memory, fd: number, stream: Stream, rec: Rec, day: number, at: number, length: number): void {
     const buf = Buffer.alloc(SLOT);
     if (rec.act !== undefined) {
       mem.acted(rec.act, rec.ans ?? {});
@@ -317,17 +317,17 @@ export namespace Memory {
     fs.writeSync(fd, buf, 0, SLOT, slot_of(stream, rec.l ?? 0, rec.i) * SLOT);
   }
 
-  export function read<S extends Stream>(mem: Memory, stream: S, slot: number): Recs[S] | null {
-    const rec = Memory.pread(Memory.fd(mem, mem.dir + "/" + stream + ".index"), slot * SLOT, SLOT);
+  function read<S extends Stream>(mem: Memory, stream: S, slot: number): Recs[S] | null {
+    const rec = pread(fd(mem, mem.dir + "/" + stream + ".index"), slot * SLOT, SLOT);
     const day = rec.length < SLOT ? 0 : rec.readUInt32LE(8);
     if (day === 0) {
       return null;
     }
-    const line = Memory.pread(Memory.fd(mem, Memory.path(mem, stream, day)), rec.readDoubleLE(0), rec.readUInt32LE(12));
+    const line = pread(fd(mem, path(mem, stream, day)), rec.readDoubleLE(0), rec.readUInt32LE(12));
     return JSON.parse(line.toString("utf8")) as Recs[S];
   }
 
-  export function fd(mem: Memory, file: string): number {
+  function fd(mem: Memory, file: string): number {
     const fd = mem.fds.get(file) ?? fs.openSync(file, "r");
     mem.fds.delete(file);
     mem.fds.set(file, fd);
@@ -341,25 +341,25 @@ export namespace Memory {
     return fd;
   }
 
-  export function pread(fd: number, at: number, n: number): Buffer {
+  function pread(fd: number, at: number, n: number): Buffer {
     const buf = Buffer.alloc(n);
     return buf.subarray(0, fs.readSync(fd, buf, 0, n, at));
   }
 
-  export function slice(file: string, at: number, n: number): Buffer {
+  function slice(file: string, at: number, n: number): Buffer {
     const fd = fs.openSync(file, "r");
     try {
-      return Memory.pread(fd, at, n);
+      return pread(fd, at, n);
     } finally {
       fs.closeSync(fd);
     }
   }
 
-  export function path(mem: Memory, stream: Stream, day: number): string {
+  function path(mem: Memory, stream: Stream, day: number): string {
     return mem.dir + "/" + stream + "/" + new Date(day * DAY).toISOString().slice(0, 10) + ".jsonl";
   }
 
-  export function parse(line: string, file: string): unknown {
+  function parse(line: string, file: string): unknown {
     try {
       return JSON.parse(line) as unknown;
     } catch {
@@ -373,19 +373,19 @@ export namespace Memory {
   export function log(mem: Memory, stream: Stream, recs: Rec[]): void {
     const day = Date.parse(new Date().toLocaleDateString("sv-SE")) / DAY;
     const lines = recs.map((rec) => JSON.stringify(rec));
-    let at = Memory.append(Memory.path(mem, stream, day), lines);
+    let at = append(path(mem, stream, day), lines);
     const fd = fs.openSync(mem.dir + "/" + stream + ".index", "r+");
     try {
       for (const [k, line] of lines.entries()) {
-        Memory.place(mem, fd, stream, recs[k], day, at, Memory.bytes(line));
-        at += Memory.bytes(line) + 1;
+        place(mem, fd, stream, recs[k], day, at, bytes(line));
+        at += bytes(line) + 1;
       }
     } finally {
       fs.closeSync(fd);
     }
   }
 
-  export function append(file: string, lines: string[]): number {
+  function append(file: string, lines: string[]): number {
     const fd = fs.openSync(file, "a");
     try {
       const at = fs.fstatSync(fd).size;
@@ -401,11 +401,11 @@ export namespace Memory {
     return Buffer.byteLength(text, "utf8");
   }
 
-  export function root(i: number, msg: Msg): Root {
+  function root(i: number, msg: Msg): Root {
     const date   = msg.date ?? new Date().toISOString();
     const images = msg.images?.length ? msg.images : undefined;
     const root: Root = { ...msg, text: msg.text.toWellFormed(), i, size: 0, date, images };
-    root.size = Memory.bytes(show(root));
+    root.size = bytes(show(root));
     return root;
   }
 
@@ -421,11 +421,11 @@ export namespace Memory {
   }
 
   export function message(mem: Memory, i: number): Root | null {
-    return Number.isInteger(i) && i >= 0 && i < mem.count ? Memory.read(mem, "main", i) : null;
+    return Number.isInteger(i) && i >= 0 && i < mem.count ? read(mem, "main", i) : null;
   }
 
   export function at(mem: Memory, i: number): Root {
-    const root = Memory.message(mem, i);
+    const root = message(mem, i);
     if (root === null) {
       throw new Error("the chat has no message #" + i);
     }
@@ -433,20 +433,20 @@ export namespace Memory {
   }
 
   export function push(mem: Memory, msgs: Msg[]): Root[] {
-    const roots = msgs.flatMap(Memory.pages).map((msg, k) => Memory.root(mem.count + mem.open + k, msg));
+    const roots = msgs.flatMap(pages).map((msg, k) => root(mem.count + mem.open + k, msg));
     const done = roots.findLastIndex((root) => !root.more) + 1;
     const ids = Array.from({ length: done === 0 ? 0 : mem.open + done }, (_, k) => mem.count + k);
-    Memory.log(mem, "main", roots);
+    log(mem, "main", roots);
     mem.open += roots.length - ids.length;
     mem.count += ids.length;
-    ids.forEach((i) => Memory.ready(mem, { l: 0, i }, true));
-    Memory.fit(mem, true);
-    Memory.pump(mem);
+    ids.forEach((i) => ready(mem, { l: 0, i }, true));
+    fit(mem, true);
+    pump(mem);
     return roots;
   }
 
   // a message's pages, all of its date
-  export function pages(msg: Msg): Msg[] {
+  function pages(msg: Msg): Msg[] {
     const date = msg.date ?? new Date().toISOString();
     const texts = text_pages(msg.text, msg.kind, msg.result);
     const pics = msg.images ?? [];
@@ -464,7 +464,7 @@ export namespace Memory {
   export function whole(mem: Memory, from: number): number {
     let [k, size, pics] = [mem.count, 0, 0];
     for (; k > from; k--) {
-      const root = Memory.at(mem, k - 1);
+      const root = at(mem, k - 1);
       size += root.size;
       pics += root.images?.length ?? 0;
       if (k < mem.count && (size > VIEW_HIGH || pics > PICS)) {
@@ -476,8 +476,8 @@ export namespace Memory {
 
   export function say(mem: Memory, a: number, b: number): Say {
     const ids = Array.from({ length: b - a }, (_, k) => a + k);
-    const text = ids.map((id) => Memory.at(mem, id).text).join("");
-    return { text, imgs: ids.flatMap((id) => Memory.images(mem, id)) };
+    const text = ids.map((id) => at(mem, id).text).join("");
+    return { text, imgs: ids.flatMap((id) => images(mem, id)) };
   }
 
   export async function image_add(mem: Memory, bytes: Buffer): Promise<string | null> {
@@ -554,7 +554,7 @@ export namespace Memory {
 
   export function media_file(mem: Memory, name: string): string | null {
     const file = mem.dir + MEDIA_DIR + name;
-    return STORED.test(name) && fs.existsSync(file) ? file : Memory.image_file(mem, name);
+    return STORED.test(name) && fs.existsSync(file) ? file : image_file(mem, name);
   }
 
   // another agent's stored file, kept in this one's store too
@@ -576,11 +576,11 @@ export namespace Memory {
   }
 
   export function images(mem: Memory, id: number): Img[] {
-    return Memory.images_named(mem, Memory.message(mem, id)?.images ?? []);
+    return images_named(mem, message(mem, id)?.images ?? []);
   }
 
   export function images_named(mem: Memory, all: string[]): Img[] {
-    const names = all.filter((name) => Memory.image_file(mem, name) !== null);
+    const names = all.filter((name) => image_file(mem, name) !== null);
     return names.map((name) => {
       const fit = fs.existsSync(mem.dir + IMAGES + name + ".jpg");
       const data = fs.readFileSync(mem.dir + IMAGES + name + (fit ? ".jpg" : "")).toString("base64");
@@ -588,13 +588,13 @@ export namespace Memory {
     });
   }
 
-  export function built(mem: Memory, l: number, i: number): boolean {
-    return mem.nodes.has(Memory.slot(l, i));
+  function built(mem: Memory, l: number, i: number): boolean {
+    return mem.nodes.has(slot(l, i));
   }
 
   export function node(mem: Memory, part: Part): string | null {
-    const slot = Memory.slot(part.l, part.i);
-    return mem.nodes.get(slot) ?? Memory.read(mem, "tree", slot)?.text ?? null;
+    const at = slot(part.l, part.i);
+    return mem.nodes.get(at) ?? read(mem, "tree", at)?.text ?? null;
   }
 
   export function roots(count: number): Part[] {
@@ -608,49 +608,49 @@ export namespace Memory {
     return out;
   }
 
-  export function down(mem: Memory, part: Part, keys: Set<number> | null): Part[] {
-    const key = Memory.slot(part.l, part.i);
-    const text = Memory.node(mem, part);
+  function down(mem: Memory, part: Part, keys: Set<number> | null): Part[] {
+    const key = slot(part.l, part.i);
+    const text = node(mem, part);
     if (text !== null) {
       mem.nodes.set(key, text);
     }
     if (part.l === 0 || (text !== null && (keys === null || keys.has(key)))) {
       return [part];
     }
-    return Memory.halves(part).flatMap((half) => Memory.down(mem, half, keys));
+    return halves(part).flatMap((half) => down(mem, half, keys));
   }
 
   export function halves(part: Part): Part[] {
     return part.l === 0 ? [] : [{ l: part.l - 1, i: 2 * part.i }, { l: part.l - 1, i: 2 * part.i + 1 }];
   }
 
-  export function source(mem: Memory, l: number, i: number): string | null {
+  function source(mem: Memory, l: number, i: number): string | null {
     if (l === 0) {
-      const root = Memory.message(mem, i);
-      return root === null ? null : root.line ?? Memory.part_of(mem, i) + show(root);
+      const root = message(mem, i);
+      return root === null ? null : root.line ?? part_of(mem, i) + show(root);
     }
-    const [a, b] = Memory.halves({ l, i }).map((half) => Memory.node(mem, half));
-    return a === null || b === null ? null : Memory.flat(a) + "\n" + Memory.flat(b);
+    const [a, b] = halves({ l, i }).map((half) => node(mem, half));
+    return a === null || b === null ? null : flat(a) + "\n" + flat(b);
   }
 
   // a later page of a split message is summarized before the ones before
   // it are in view: it says whose part it is and how that one begins
-  export function part_of(mem: Memory, i: number): string {
-    const [a, b] = Memory.pages_of(mem, i);
+  function part_of(mem: Memory, i: number): string {
+    const [a, b] = pages_of(mem, i);
     if (a === i) {
       return "";
     }
-    const first = Memory.at(mem, a);
-    return "[part " + (i - a + 1) + " of " + (b - a) + " of message " + a + ", " + first.kind + ", which begins: " + Memory.flat(first.text).slice(0, PART_BEGINS) + "…]\n";
+    const first = at(mem, a);
+    return "[part " + (i - a + 1) + " of " + (b - a) + " of message " + a + ", " + first.kind + ", which begins: " + flat(first.text).slice(0, PART_BEGINS) + "…]\n";
   }
 
   // the pages [a, b) of the message page i is one of
   export function pages_of(mem: Memory, i: number): [number, number] {
     let [a, b] = [i, i + 1];
-    while (a > 0 && Memory.page_of(Memory.at(mem, a - 1), Memory.at(mem, a))) {
+    while (a > 0 && page_of(at(mem, a - 1), at(mem, a))) {
       a--;
     }
-    while (b < mem.count && Memory.page_of(Memory.at(mem, b - 1), Memory.at(mem, b))) {
+    while (b < mem.count && page_of(at(mem, b - 1), at(mem, b))) {
       b++;
     }
     return [a, b];
@@ -659,14 +659,14 @@ export namespace Memory {
   // a later page is marked (Memory.pages); one logged before that mark is
   // after a "more" page of the same kind and date, but an import marks every
   // message "more", so an unmarked import is a message of its own
-  export function page_of(up: Msg, m: Msg): boolean {
+  function page_of(up: Msg, m: Msg): boolean {
     if (m.page !== undefined) {
       return m.page;
     }
     return m.imported !== true && up.more === true && up.kind === m.kind && up.date === m.date;
   }
 
-  export function ctx(l: number, i: number): number {
+  function ctx(l: number, i: number): number {
     return l === 0 ? i : (i + 1) * 2 ** l;
   }
 
@@ -680,8 +680,8 @@ export namespace Memory {
     return k < 0 ? queue.length : k;
   }
 
-  export function ready(mem: Memory, { l, i }: Part, on: boolean): void {
-    const queue = (mem.ready[Memory.side(mem, l, i)][l] ??= []);
+  function ready(mem: Memory, { l, i }: Part, on: boolean): void {
+    const queue = (mem.ready[side(mem, l, i)][l] ??= []);
     let [a, z] = [0, queue.length];
     while (a < z) {
       const m = (a + z) >> 1;
@@ -692,48 +692,48 @@ export namespace Memory {
     }
   }
 
-  export function side(mem: Memory, l: number, i: number): number {
+  function side(mem: Memory, l: number, i: number): number {
     const last = (i + 1) * 2 ** l - 1;
-    const side = mem.sides.get(last) ?? (Memory.message(mem, last)?.imported === true ? 1 : 0);
+    const side = mem.sides.get(last) ?? (message(mem, last)?.imported === true ? 1 : 0);
     mem.sides.set(last, side);
     return side;
   }
 
   export function pump(mem: Memory): void {
-    if (Memory.store_fitting_at_once(mem)) {
-      Memory.fit(mem);
+    if (store_fitting_at_once(mem)) {
+      fit(mem);
     }
   }
 
-  export function store_fitting_at_once(mem: Memory): boolean {
+  function store_fitting_at_once(mem: Memory): boolean {
     let stored = false;
-    for (let fitting = Memory.start_jobs(mem); fitting.length > 0 && !mem.done; fitting = Memory.start_jobs(mem)) {
-      Memory.store(mem, fitting);
+    for (let fitting = start_jobs(mem); fitting.length > 0 && !mem.done; fitting = start_jobs(mem)) {
+      store(mem, fitting);
       stored = true;
     }
     return stored;
   }
 
-  export function start_jobs(mem: Memory): Array<Part & { text: string }> {
+  function start_jobs(mem: Memory): Array<Part & { text: string }> {
     const free: Array<Part & { text: string }> = [];
     for (const side of [0, 1].filter((side) => mem.hold[side] === null)) {
-      const end = Memory.first(mem, JOBS - 1, side);
+      const end = first(mem, JOBS - 1, side);
       const next: Part[] = [];
       mem.ready[side].forEach((queue, l) => {
-        for (let k = 0; k < queue.length && Memory.ctx(l, queue[k]) <= end; k++) {
+        for (let k = 0; k < queue.length && ctx(l, queue[k]) <= end; k++) {
           next.push({ l, i: queue[k] });
         }
       });
-      next.sort((a, b) => Memory.ctx(a.l, a.i) - Memory.ctx(b.l, b.i) || b.l - a.l);
+      next.sort((a, b) => ctx(a.l, a.i) - ctx(b.l, b.i) || b.l - a.l);
       for (const { l, i } of next) {
-        if (mem.done || Memory.running(mem, side) >= JOBS) {
+        if (mem.done || running(mem, side) >= JOBS) {
           break;
         }
-        const text = mem.busy.has(Memory.slot(l, i)) ? null : Memory.source(mem, l, i);
-        if (text !== null && Memory.bytes(text) <= NODE) {
+        const text = mem.busy.has(slot(l, i)) ? null : source(mem, l, i);
+        if (text !== null && bytes(text) <= NODE) {
           free.push({ l, i, text });
         } else if (text !== null) {
-          Memory.job(mem, l, i, text);
+          job(mem, l, i, text);
         }
       }
     }
@@ -745,26 +745,26 @@ export namespace Memory {
     mem.calls.forEach((sum, call) => sum.kind === "import" && call.stop());
   }
 
-  export function todo(mem: Memory, part: Part): Part[] {
-    if (Memory.built(mem, part.l, part.i)) {
+  function todo(mem: Memory, part: Part): Part[] {
+    if (built(mem, part.l, part.i)) {
       return [];
     }
     const halves = Memory.halves(part);
-    const here = halves.every((half) => Memory.built(mem, half.l, half.i)) ? [part] : [];
-    return [...here, ...halves.flatMap((half) => Memory.todo(mem, half))];
+    const here = halves.every((half) => built(mem, half.l, half.i)) ? [part] : [];
+    return [...here, ...halves.flatMap((half) => todo(mem, half))];
   }
 
-  export function running(mem: Memory, side: number): number {
+  function running(mem: Memory, side: number): number {
     return [...mem.busy.values()].filter((n) => n === side).length;
   }
 
-  export function job(mem: Memory, l: number, i: number, text: string): void {
-    const key = Memory.slot(l, i);
-    mem.busy.set(key, Memory.side(mem, l, i));
-    Memory.build(mem, l, i, text).finally(() => {
+  function job(mem: Memory, l: number, i: number, text: string): void {
+    const key = slot(l, i);
+    mem.busy.set(key, side(mem, l, i));
+    build(mem, l, i, text).finally(() => {
       mem.busy.delete(key);
-      Memory.pump(mem);
-      Memory.fit(mem);
+      pump(mem);
+      fit(mem);
     }).catch((err: unknown) => {
       console.error("compactor: node " + l + "/" + i + ": " + err_why(err));
     });
@@ -781,73 +781,73 @@ export namespace Memory {
     mem.fds.clear();
   }
 
-  export async function build(mem: Memory, l: number, i: number, text: string): Promise<void> {
-    const task = { text: Memory.task(l, i) + text + "\n</input>", mark: false };
-    const upto = Math.min(Memory.ctx(l, i), Memory.first(mem, 0, Memory.side(mem, l, i)));
-    const blocks = [...Memory.view(mem, upto, Memory.last(mem, Memory.before(mem.seen.parts, upto), config.COMPACTOR_CONTEXT)), task];
-    const { lines, end } = await Memory.ask_till_fits(mem, l, i, blocks);
-    if (lines.length === 0 && Memory.cut_short(end)) {
+  async function build(mem: Memory, l: number, i: number, text: string): Promise<void> {
+    const input = { text: task(l, i) + text + "\n</input>", mark: false };
+    const upto = Math.min(ctx(l, i), first(mem, 0, side(mem, l, i)));
+    const blocks = [...view(mem, upto, last(mem, before(mem.seen.parts, upto), config.COMPACTOR_CONTEXT)), input];
+    const { lines, end } = await ask_till_fits(mem, l, i, blocks);
+    if (lines.length === 0 && cut_short(end)) {
       throw new Error(end.text);
     }
     if (lines.length === 0) {
       console.error("compactor: node " + l + "/" + i + ": " + (end.ok ? "an empty line" : end.text) + "; clipped");
     }
-    const line = lines.length === 0 ? cut(Memory.flat(text)) : Memory.shortest(lines);
-    Memory.store(mem, [{ l, i, text: line }]);
+    const line = lines.length === 0 ? cut(flat(text)) : shortest(lines);
+    store(mem, [{ l, i, text: line }]);
   }
 
-  export async function ask_till_fits(mem: Memory, l: number, i: number, blocks: Block[]): Promise<{ lines: string[]; end: Answered }> {
+  async function ask_till_fits(mem: Memory, l: number, i: number, blocks: Block[]): Promise<{ lines: string[]; end: Answered }> {
     const lines: string[] = [];
-    let end = await Memory.compact(mem, l, i, Memory.ask(mem, l, i, blocks));
+    let end = await compact(mem, l, i, ask(mem, l, i, blocks));
     while (end.ok && end.text.trim() !== "") {
       const line = end.text.trim();
       lines.push(line);
-      if (Memory.bytes(line) <= NODE || lines.length === TRIES || mem.done) {
+      if (bytes(line) <= NODE || lines.length === TRIES || mem.done) {
         break;
       }
-      const note = { text: Memory.over(line), mark: false };
-      end = await Memory.compact(mem, l, i, Memory.ask(mem, l, i, [...blocks, note]));
+      const note = { text: over(line), mark: false };
+      end = await compact(mem, l, i, ask(mem, l, i, [...blocks, note]));
     }
     return { lines, end };
   }
 
-  export function cut_short(end: Answered): boolean {
+  function cut_short(end: Answered): boolean {
     return !end.ok && end.stop !== "fail";
   }
 
-  export function shortest(lines: string[]): string {
-    return lines.reduce((a, b) => (Memory.bytes(b) < Memory.bytes(a) ? b : a));
+  function shortest(lines: string[]): string {
+    return lines.reduce((a, b) => (bytes(b) < bytes(a) ? b : a));
   }
 
-  export function served(mem: Memory, l: number, i: number): Served {
-    return Memory.side(mem, l, i) === 1 ? "import" : "compactor";
+  function served(mem: Memory, l: number, i: number): Served {
+    return side(mem, l, i) === 1 ? "import" : "compactor";
   }
 
-  export function store(mem: Memory, parts: Array<Part & { text: string }>): void {
-    Memory.log(mem, "tree", parts.map(({ l, i, text }) => ({ l, i, text, size: Memory.bytes(text) })));
+  function store(mem: Memory, parts: Array<Part & { text: string }>): void {
+    log(mem, "tree", parts.map(({ l, i, text }) => ({ l, i, text, size: bytes(text) })));
     for (const { l, i, text } of parts) {
-      Memory.ready(mem, { l, i }, false);
-      mem.nodes.set(Memory.slot(l, i), text);
+      ready(mem, { l, i }, false);
+      mem.nodes.set(slot(l, i), text);
       mem.sides.delete((i + 1) * 2 ** l - 1);
-      [mem.view, mem.seen].forEach((view) => (view.size += l === 0 && i < Memory.end(view) ? Memory.bytes(text) : 0));
+      [mem.view, mem.seen].forEach((view) => (view.size += l === 0 && i < end(view) ? bytes(text) : 0));
     }
     for (const { l, i } of parts) {
       const up = { l: l + 1, i: i >> 1 };
-      if (Memory.built(mem, l, i ^ 1) && !Memory.built(mem, up.l, up.i)) {
-        Memory.ready(mem, up, true);
+      if (built(mem, l, i ^ 1) && !built(mem, up.l, up.i)) {
+        ready(mem, up, true);
       }
     }
     parts.forEach(({ l, i }) => mem.made?.(l, i));
   }
 
-  export function ask(mem: Memory, l: number, i: number, blocks: Block[]): Call {
-    const own = Memory.served(mem, l, i) === "compactor";
+  function ask(mem: Memory, l: number, i: number, blocks: Block[]): Call {
+    const own = served(mem, l, i) === "compactor";
     const repick = () => ({ ...Pick.ask(config.COMPACTOR), account: mem.share().account });
     const told: { again: Again | null } = { again: null };
-    return AskAI.ask({ ...mem.share(), ...repick(), blocks, patient: true, repick, yields: own ? undefined : mem.dir, who: own ? "compactor" : "import" }, (ev) => Memory.heard(mem, own, ev, told));
+    return AskAI.ask({ ...mem.share(), ...repick(), blocks, patient: true, repick, yields: own ? undefined : mem.dir, who: own ? "compactor" : "import" }, (ev) => heard(mem, own, ev, told));
   }
 
-  export function heard(mem: Memory, own: boolean, ev: Event, told: { again: Again | null }): void {
+  function heard(mem: Memory, own: boolean, ev: Event, told: { again: Again | null }): void {
     const failed = ev.$ === "Again" ? ev.again : null;
     if (failed !== null) {
       const now = Date.now();
@@ -870,13 +870,13 @@ export namespace Memory {
     }
   }
 
-  export function compact(mem: Memory, l: number, i: number, call: Call): Call["done"] {
-    mem.calls.set(call, { l, i, kind: Memory.served(mem, l, i) });
+  function compact(mem: Memory, l: number, i: number, call: Call): Call["done"] {
+    mem.calls.set(call, { l, i, kind: served(mem, l, i) });
     return call.done.finally(() => mem.calls.delete(call));
   }
 
-  export function task(l: number, i: number): string {
-    const [a, z] = Memory.span({ l, i });
+  function task(l: number, i: number): string {
+    const [a, z] = span({ l, i });
     const n = 2 ** l / 2;
     const vars = { a: a + "+" + n, b: a + n + "+" + n, id: String(a), end: String(z), limit: String(NODE), ruler: NODE_RULER };
     return Prompts.prompt(l === 0 ? "leaf" : "merge", vars) + "\n";
@@ -886,31 +886,31 @@ export namespace Memory {
     return Buffer.from(text, "utf8").subarray(0, NODE).toString("utf8").replace(/\uFFFD+$/, "");
   }
 
-  export function over(line: string): string {
-    return Prompts.prompt("over", { bytes: String(Memory.bytes(line)), limit: String(NODE), cut: cut(line) });
+  function over(line: string): string {
+    return Prompts.prompt("over", { bytes: String(bytes(line)), limit: String(NODE), cut: cut(line) });
   }
 
-  export function text(mem: Memory, part: Part): string {
-    return mem.nodes.get(Memory.slot(part.l, part.i)) ?? Prompts.prompt("not-summarized");
+  function text(mem: Memory, part: Part): string {
+    return mem.nodes.get(slot(part.l, part.i)) ?? Prompts.prompt("not-summarized");
   }
 
-  export function size(mem: Memory, part: Part): number {
-    return Memory.built(mem, part.l, part.i) ? Memory.bytes(Memory.text(mem, part)) : 0;
+  function size(mem: Memory, part: Part): number {
+    return built(mem, part.l, part.i) ? bytes(text(mem, part)) : 0;
   }
 
-  export function fit(mem: Memory, next = false): void {
+  function fit(mem: Memory, next = false): void {
     const gone: Part[] = [];
     let changed = false;
-    const sides = [0, 1].filter((side) => mem.hold[side] === null).map((side) => Memory.first(mem, 0, side));
+    const sides = [0, 1].filter((side) => mem.hold[side] === null).map((side) => first(mem, 0, side));
     mem.seen.high = config.COMPACTOR_CONTEXT;
-    Memory.reach(mem, mem.view, mem.count);
-    Memory.reach(mem, mem.seen, Math.min(mem.count, ...sides));
+    reach(mem, mem.view, mem.count);
+    reach(mem, mem.seen, Math.min(mem.count, ...sides));
     for (const view of [mem.view, mem.seen]) {
       const [parts, batch] = [view.parts.length, view.batch];
       const talk = view === mem.view ? mem.talk : null;
-      const hidden = talk === null ? 0 : Memory.unshown(mem, view, talk);
+      const hidden = talk === null ? 0 : unshown(mem, view, talk);
       if (view.size - hidden > view.high || (next && view.batch)) {
-        const merged = Memory.merge(mem, view, talk ?? Infinity, hidden);
+        const merged = merge(mem, view, talk ?? Infinity, hidden);
         if (next || merged.size - hidden <= Math.max(view.high / 2, view.size - hidden - view.high)) {
           [view.parts, view.size] = [merged.parts, merged.size];
           gone.push(...merged.gone);
@@ -919,58 +919,58 @@ export namespace Memory {
       }
       changed ||= view.parts.length !== parts || view.batch !== batch;
     }
-    gone.filter((part) => !Memory.held(mem, part)).forEach((part) => mem.nodes.delete(Memory.slot(part.l, part.i)));
+    gone.filter((part) => !held(mem, part)).forEach((part) => mem.nodes.delete(slot(part.l, part.i)));
     if (changed) {
-      Memory.save(mem);
+      save(mem);
     }
     mem.wait.forEach((check) => check());
   }
 
-  export function reach(mem: Memory, view: View, end: number): void {
-    for (const part of view.parts.splice(Memory.cover(view, end))) {
-      view.size -= Memory.size(mem, part);
+  function reach(mem: Memory, view: View, until: number): void {
+    for (const part of view.parts.splice(cover(view, until))) {
+      view.size -= size(mem, part);
     }
-    for (let i = Memory.end(view); i < end; i++) {
+    for (let i = end(view); i < until; i++) {
       view.parts.push({ l: 0, i });
-      view.size += Memory.size(mem, { l: 0, i });
+      view.size += size(mem, { l: 0, i });
     }
   }
 
   export function fitted(mem: Memory): Part[] {
-    return mem.talk === null || mem.view.size <= mem.view.high ? mem.view.parts : Memory.merge(mem, mem.view).parts;
+    return mem.talk === null || mem.view.size <= mem.view.high ? mem.view.parts : merge(mem, mem.view).parts;
   }
 
-  export function unshown(mem: Memory, view: View, talk: number): number {
-    return view.parts.slice(Memory.cover(view, talk)).filter((part) => Memory.span(part)[0] >= talk).reduce((n, part) => n + Memory.size(mem, part), 0);
+  function unshown(mem: Memory, view: View, talk: number): number {
+    return view.parts.slice(cover(view, talk)).filter((part) => span(part)[0] >= talk).reduce((n, part) => n + size(mem, part), 0);
   }
 
-  export function end({ parts }: View): number {
-    return parts.length === 0 ? 0 : Memory.span(parts[parts.length - 1])[1] + 1;
+  function end({ parts }: View): number {
+    return parts.length === 0 ? 0 : span(parts[parts.length - 1])[1] + 1;
   }
 
-  export function cover({ parts }: View, id: number): number {
+  function cover({ parts }: View, id: number): number {
     let [a, z] = [0, parts.length];
     while (a < z) {
       const m = (a + z) >> 1;
-      [a, z] = Memory.span(parts[m])[1] < id ? [m + 1, z] : [a, m];
+      [a, z] = span(parts[m])[1] < id ? [m + 1, z] : [a, m];
     }
     return a;
   }
 
-  export function held(mem: Memory, part: Part): boolean {
+  function held(mem: Memory, part: Part): boolean {
     return [mem.view, mem.seen].some((view) => {
-      const k = Memory.cover(view, Memory.span(part)[0]);
+      const k = cover(view, span(part)[0]);
       return k === view.parts.length || view.parts[k].l <= part.l;
     });
   }
 
-  export function due(end: number, pair: Part): number {
+  function due(end: number, pair: Part): number {
     const age_in_its_halves = (end + 1) / 2 ** pair.l;
     return age_in_its_halves - pair.i;
   }
 
-  export function merge(mem: Memory, from: View, upto = Infinity, hidden = 0): { parts: Part[]; size: number; gone: Part[] } {
-    const [t, low] = [Memory.end(from), from.high / 2 + hidden];
+  function merge(mem: Memory, from: View, upto = Infinity, hidden = 0): { parts: Part[]; size: number; gone: Part[] } {
+    const [t, low] = [end(from), from.high / 2 + hidden];
     const view: Array<Part | null> = [...from.parts];
     const gone: Part[] = [];
     const next = view.map((_, k) => k + 1);
@@ -980,10 +980,10 @@ export namespace Memory {
     const swap = (x: number, y: number) => ([heap[x], heap[y]] = [heap[y], heap[x]]);
     const offer = (k: number) => {
       const [a, b] = [view[k], view[next[k]]];
-      if (k < 0 || !a || !b || a.i % 2 !== 0 || b.l !== a.l || b.i !== a.i + 1 || Memory.span(b)[1] >= upto || !Memory.built(mem, a.l + 1, a.i / 2)) {
+      if (k < 0 || !a || !b || a.i % 2 !== 0 || b.l !== a.l || b.i !== a.i + 1 || span(b)[1] >= upto || !built(mem, a.l + 1, a.i / 2)) {
         return;
       }
-      heap.push({ d: Memory.due(t, a), k, a, b });
+      heap.push({ d: due(t, a), k, a, b });
       for (let x = heap.length - 1; x > 0 && over(heap[x], heap[(x - 1) >> 1]); x = (x - 1) >> 1) {
         swap(x, (x - 1) >> 1);
       }
@@ -1004,16 +1004,16 @@ export namespace Memory {
       }
       return top;
     };
-    let size = from.size;
+    let total = from.size;
     view.forEach((_, k) => offer(k));
-    while (heap.length > 0 && size > low) {
+    while (heap.length > 0 && total > low) {
       const { k, a, b } = take();
       const j = next[k];
       if (view[k] !== a || view[j] !== b) {
         continue;
       }
       const up = { l: a.l + 1, i: a.i / 2 };
-      size += Memory.size(mem, up) - Memory.size(mem, a) - Memory.size(mem, b);
+      total += size(mem, up) - size(mem, a) - size(mem, b);
       [view[k], view[j]] = [up, null];
       next[k] = next[j];
       prev[next[j]] = k;
@@ -1021,7 +1021,7 @@ export namespace Memory {
       offer(prev[k]);
       offer(k);
     }
-    return { parts: view.filter((part) => part !== null), size, gone };
+    return { parts: view.filter((part) => part !== null), size: total, gone };
   }
 
   // a turn's wait for its memory, which first has the service asked
@@ -1030,7 +1030,7 @@ export namespace Memory {
     AskAI.falls(Pick.ask(config.COMPACTOR)).forEach((p) => Limit.recheck({ vendor: p.vendor, account: mem.share().account }));
     return new Promise((resolve) => {
       const check = () => {
-        const built = Memory.first(mem) >= end;
+        const built = first(mem) >= end;
         const why = signal.aborted ? "Stopped." : built ? null : mem.hold[0];
         if (built || why !== null) {
           mem.wait.delete(check);
@@ -1056,12 +1056,12 @@ export namespace Memory {
     return text.replace(/\s*\n\s*/g, " ");
   }
 
-  export function ref(part: Part): string {
+  function ref(part: Part): string {
     return part.i * 2 ** part.l + "+" + 2 ** part.l;
   }
 
   export function line(part: Part, text: string): string {
-    return Memory.ref(part) + "|" + Memory.flat(text);
+    return ref(part) + "|" + flat(text);
   }
 
   // the newest n lines of a memory, oldest first: walking back from its
@@ -1072,25 +1072,25 @@ export namespace Memory {
     const out: string[] = [];
     for (let [end, l] = [mem.count, -1]; out.length < n && end > 0; ) {
       let up = l + 1;
-      while (up > 0 && (end % 2 ** up !== 0 || Memory.node(mem, { l: up, i: end / 2 ** up - 1 }) === null)) {
+      while (up > 0 && (end % 2 ** up !== 0 || node(mem, { l: up, i: end / 2 ** up - 1 }) === null)) {
         up--;
       }
       const part = { l: up, i: end / 2 ** up - 1 };
-      out.push(Memory.line(part, Memory.node(mem, part) ?? cut(Memory.flat(show(Memory.at(mem, end - 1))))));
+      out.push(line(part, node(mem, part) ?? cut(flat(show(at(mem, end - 1))))));
       [end, l] = [end - 2 ** up, up];
     }
     return out.reverse();
   }
 
   export function before(view: Part[], end: number): Part[] {
-    return view.filter((part) => Memory.span(part)[1] < end);
+    return view.filter((part) => span(part)[1] < end);
   }
 
-  export function last(mem: Memory, parts: Part[], most: number): Part[] {
+  function last(mem: Memory, parts: Part[], most: number): Part[] {
     let [k, size] = [parts.length, 0];
     for (; k > 0; k--) {
       const part = parts[k - 1];
-      const n = Memory.built(mem, part.l, part.i) ? Memory.bytes(Memory.line(part, Memory.text(mem, part))) + 1 : 0;
+      const n = built(mem, part.l, part.i) ? bytes(line(part, text(mem, part))) + 1 : 0;
       if (size + n > most) {
         break;
       }
@@ -1100,7 +1100,7 @@ export namespace Memory {
   }
 
   export function view(mem: Memory, end = mem.count, parts = mem.view.parts, talk: number | null = null): Block[] {
-    const lines = talk === null ? Memory.before(parts, end).filter((part) => Memory.built(mem, part.l, part.i)).map((part) => Memory.line(part, Memory.text(mem, part)) + "\n") : Memory.talking(mem, end, parts, talk);
+    const lines = talk === null ? before(parts, end).filter((part) => built(mem, part.l, part.i)).map((part) => line(part, text(mem, part)) + "\n") : talking(mem, end, parts, talk);
     const whole = Math.floor(lines.length / BLOCK);
     const blocks: Block[] = [{ text: "<chat>\n", mark: whole === 0 }];
     for (let k = 0; k < whole; k++) {
@@ -1110,35 +1110,35 @@ export namespace Memory {
     return blocks;
   }
 
-  export function talking(mem: Memory, end: number, parts: Part[], talk: number): string[] {
-    const before = parts.flatMap((part) => Memory.upto(mem, part, Math.min(talk, end)));
+  function talking(mem: Memory, end: number, parts: Part[], talk: number): string[] {
+    const before = parts.flatMap((part) => upto(mem, part, Math.min(talk, end)));
     const lines = before.flatMap((part) => {
-      const text = Memory.node(mem, part);
-      return text === null ? [] : [Memory.line(part, text) + "\n"];
+      const text = node(mem, part);
+      return text === null ? [] : [line(part, text) + "\n"];
     });
-    const said = Array.from({ length: Math.max(0, end - talk) }, (_, k) => Memory.talk_line(mem, talk + k) + "\n");
+    const said = Array.from({ length: Math.max(0, end - talk) }, (_, k) => talk_line(mem, talk + k) + "\n");
     return [...lines, Prompts.prompt("talking", { id: String(talk), Name: mem.name?.() ?? "" }) + "\n", ...said];
   }
 
-  export function upto(mem: Memory, part: Part, end: number): Part[] {
-    const [a, z] = Memory.span(part);
+  function upto(mem: Memory, part: Part, end: number): Part[] {
+    const [a, z] = span(part);
     if (a >= end) {
       return [];
     }
-    if (z < end && (part.l === 0 || Memory.node(mem, part) !== null)) {
+    if (z < end && (part.l === 0 || node(mem, part) !== null)) {
       return [part];
     }
-    return Memory.halves(part).flatMap((half) => Memory.upto(mem, half, end));
+    return halves(part).flatMap((half) => upto(mem, half, end));
   }
 
-  export function said(root: Root): boolean {
+  function said(root: Root): boolean {
     return (root.kind === "user" || root.kind === "reply") && !root.imported;
   }
 
-  export function talk_line(mem: Memory, i: number): string {
-    const root = Memory.at(mem, i);
+  function talk_line(mem: Memory, i: number): string {
+    const root = at(mem, i);
     const part = { l: 0, i };
-    return Memory.said(root) ? Memory.ref(part) + "|" + show(root).replace(/<\/chat>/gi, "<\\/chat>") : Memory.line(part, Memory.node(mem, part) ?? Prompts.prompt("not-summarized"));
+    return said(root) ? ref(part) + "|" + show(root).replace(/<\/chat>/gi, "<\\/chat>") : line(part, node(mem, part) ?? Prompts.prompt("not-summarized"));
   }
 
   export function talk_room(window: number): number {
@@ -1151,8 +1151,8 @@ export namespace Memory {
     for (let i = from; i < end; i++) {
       let n = mem.talked.get(i);
       if (n === undefined) {
-        const done = Memory.said(Memory.at(mem, i)) || Memory.node(mem, { l: 0, i }) !== null;
-        n = done ? Memory.bytes(Memory.talk_line(mem, i)) + 1 : NODE + 16;
+        const done = said(at(mem, i)) || node(mem, { l: 0, i }) !== null;
+        n = done ? bytes(talk_line(mem, i)) + 1 : NODE + 16;
         if (done) {
           mem.talked.set(i, n);
         }
@@ -1164,8 +1164,8 @@ export namespace Memory {
 
   export function talk_from(mem: Memory): number {
     for (let i = mem.count - 1; i >= 0; i--) {
-      if (Memory.said(Memory.at(mem, i))) {
-        while (i > 0 && Memory.at(mem, i - 1).more) {
+      if (said(at(mem, i))) {
+        while (i > 0 && at(mem, i - 1).more) {
           i--;
         }
         return i;
@@ -1182,51 +1182,51 @@ export namespace Memory {
 
   export function zoom(mem: Memory, id: number, n: number, at: number): string {
     const part = Memory.part(mem, id, n);
-    const root = n === 1 ? Memory.message(mem, id) : null;
+    const root = n === 1 ? message(mem, id) : null;
     if (part === null) {
-      const roots = Memory.roots(mem.count).map((root) => Memory.ref(root)).join(", ");
+      const roots = Memory.roots(mem.count).map((root) => ref(root)).join(", ");
       return "No line " + id + "+" + n + ": n is a power of 2, id a multiple of n. The tree's roots: " + roots + ".";
     }
     if (root !== null) {
       const images = at === 0 ? root.images : undefined;
       return id + "+0|" + show({ ...root, text: clip_page(root.text, at), images });
     }
-    return Memory.halves(part).map((half) => Memory.line(half, Memory.node(mem, half) ?? Prompts.prompt("not-summarized"))).join("\n");
+    return halves(part).map((half) => line(half, node(mem, half) ?? Prompts.prompt("not-summarized"))).join("\n");
   }
 
   export function date(mem: Memory, id: number): string {
-    const root = Memory.message(mem, id);
+    const root = message(mem, id);
     return root === null ? "No message " + id + "." : new Date(root.date).toLocaleString("sv-SE");
   }
 
   export function turn(mem: Memory): number {
     const whole = mem.view.parts.slice(mem.view.parts.findLastIndex((part) => part.l > 0) + 1);
-    const user = whole.findLast((part) => ["user", "work"].includes(Memory.message(mem, part.i)?.kind ?? ""));
+    const user = whole.findLast((part) => ["user", "work"].includes(message(mem, part.i)?.kind ?? ""));
     return (user ?? whole[0])?.i ?? mem.count;
   }
 
-  export function levels(mem: Memory): number[] {
+  function levels(mem: Memory): number[] {
     return Array.from({ length: mem.count.toString(2).length }, (_, l) => l);
   }
 
   export function meta(mem: Memory): { count: number; has: string[]; parts: [number, number][]; view: { h: string; t: string }[] } {
-    const index = Memory.pread(Memory.fd(mem, mem.dir + "/tree.index"), 0, 2 * mem.count * SLOT);
+    const index = pread(fd(mem, mem.dir + "/tree.index"), 0, 2 * mem.count * SLOT);
     const built = (at: number) => at + SLOT <= index.length && index.readUInt32LE(at + 8) !== 0;
-    const has = Memory.levels(mem).map((l) => Array.from({ length: Math.floor(mem.count / 2 ** l) }, (_, i) => (built(Memory.slot(l, i) * SLOT) ? 1 : 0)).join(""));
-    const view = mem.view.parts.map((part) => Memory.card(mem, part.l, part.i) ?? { h: "LVL" + part.l + " #" + part.i, t: Prompts.prompt("not-summarized") });
+    const has = levels(mem).map((l) => Array.from({ length: Math.floor(mem.count / 2 ** l) }, (_, i) => (built(slot(l, i) * SLOT) ? 1 : 0)).join(""));
+    const view = mem.view.parts.map((part) => card(mem, part.l, part.i) ?? { h: "LVL" + part.l + " #" + part.i, t: Prompts.prompt("not-summarized") });
     return { count: mem.count, has, parts: mem.view.parts.map((part) => [part.l, part.i]), view };
   }
 
   export function card(mem: Memory, l: number, i: number): { h: string; t: string; k?: string } | null {
-    const root = l === -1 ? Memory.message(mem, i) : null;
+    const root = l === -1 ? message(mem, i) : null;
     const part = Number.isInteger(l) && l >= 0 ? Memory.part(mem, i * 2 ** l, 2 ** l) : null;
-    const text = root?.text ?? (part && Memory.node(mem, part));
+    const text = root?.text ?? (part && node(mem, part));
     if (typeof text !== "string") {
       return null;
     }
-    const [a, b] = part === null ? [i, i] : Memory.span(part);
-    const when = Memory.date(mem, a) + (a === b ? "" : " – " + Memory.date(mem, b));
-    const head = root === null ? ["LVL" + l + " #" + a + (a === b ? "" : "-" + b), when, Memory.bytes(text) + " B"] : ["ROOT #" + i, when, root.kind, root.size + " B"];
+    const [a, b] = part === null ? [i, i] : span(part);
+    const when = date(mem, a) + (a === b ? "" : " – " + date(mem, b));
+    const head = root === null ? ["LVL" + l + " #" + a + (a === b ? "" : "-" + b), when, bytes(text) + " B"] : ["ROOT #" + i, when, root.kind, root.size + " B"];
     return { h: head.join(" · "), t: text, k: root?.kind };
   }
 

@@ -4,18 +4,6 @@ import ts from "typescript";
 const HERE = import.meta.dir;
 
 const LEGACY: Record<string, string[]> = {
-  "Memory.ts": [
-    "Memory.saved", "Memory.open", "Memory.queues", "Memory.index", "Memory.scan", "Memory.slot",
-    "Memory.place", "Memory.read", "Memory.fd", "Memory.pread", "Memory.slice", "Memory.path",
-    "Memory.parse", "Memory.append", "Memory.root", "Memory.pages", "Memory.built", "Memory.down",
-    "Memory.source", "Memory.part_of", "Memory.page_of", "Memory.ctx", "Memory.ready", "Memory.side",
-    "Memory.store_fitting_at_once", "Memory.start_jobs", "Memory.todo", "Memory.running", "Memory.job",
-    "Memory.build", "Memory.ask_till_fits", "Memory.cut_short", "Memory.shortest", "Memory.served",
-    "Memory.store", "Memory.ask", "Memory.heard", "Memory.compact", "Memory.task", "Memory.over",
-    "Memory.text", "Memory.size", "Memory.fit", "Memory.reach", "Memory.unshown", "Memory.end",
-    "Memory.cover", "Memory.held", "Memory.due", "Memory.merge", "Memory.ref", "Memory.last",
-    "Memory.talking", "Memory.upto", "Memory.said", "Memory.talk_line", "Memory.levels",
-  ],
   "Owner.ts": [
     "Owner.ticket", "Owner.ticket_read", "Owner.code", "Owner.cookie", "Owner.https",
     "Owner.web_subscribe", "Owner.out", "Owner.confirm", "Owner.login", "Owner.relative",
