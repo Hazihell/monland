@@ -76,7 +76,7 @@ export namespace Browser {
 
   // closed, and its profile removed
   export async function forget(dir: string): Promise<void> {
-    await Browser.close(dir);
+    await close(dir);
     fs.rmSync(path.join(dir, PROFILE), { recursive: true, force: true });
   }
 

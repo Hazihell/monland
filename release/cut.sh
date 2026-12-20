@@ -1,5 +1,5 @@
 #!/bin/bash
-# cut.sh [--publish]: builds the release named by Update.ts's VERSION
+# cut.sh [--publish]: builds the release named by Version.ts's VERSION
 # (the one source of the version: `troop version`, the tag and release
 # title, the archive names, install.sh and install.ps1 all come from it)
 # from the checkout this script is in ($REL; REL=<worktree> builds another,
@@ -24,7 +24,7 @@
 #      unless every signature checks): tags $VER, pushes the tag, creates the
 #      GitHub release (Latest, or a pre-release) with notes reviews/release/notes-$N.md
 #      plus the key and every file's sha256
-# Bump VERSION in Update.ts (a commit on main or rc) before each cut.
+# Bump VERSION in Version.ts (a commit on main or rc) before each cut.
 set -euo pipefail
 export PATH=$PATH:/home/linuxbrew/.linuxbrew/bin
 GH=/home/linuxbrew/.linuxbrew/bin/gh
@@ -34,13 +34,13 @@ REL=${REL:-$(cd "$(dirname "$0")/.." && pwd)}
 HERE=$REL/release
 cd "$REL"
 
-VER=$(sed -n 's/^export const VERSION = "\([^"]*\)";$/\1/p' Update.ts)
+VER=$(sed -n 's/^export const VERSION = "\([^"]*\)";$/\1/p' Version.ts)
 if [[ "$VER" =~ ^[1-9][0-9]*$ ]]; then
   RC="" MAIN=~/Projects/montroop-wt/release BRANCH=main
 elif [[ "$VER" =~ ^[1-9][0-9]*\.rc[1-9][0-9]*$ ]]; then
   RC=1 MAIN=~/Projects/montroop-wt/rc BRANCH=rc
 else
-  echo "Update.ts VERSION '$VER' is neither a release number (18, 19, ...) nor a release candidate (40.rc1, 40.rc2, ...)"; exit 1
+  echo "Version.ts VERSION '$VER' is neither a release number (18, 19, ...) nor a release candidate (40.rc1, 40.rc2, ...)"; exit 1
 fi
 # whether $REL is $MAIN, the worktree that publishes
 MAINS=""; [ "$(pwd -P)" != "$(cd "$MAIN" 2>/dev/null && pwd -P)" ] || MAINS=1

@@ -7,7 +7,7 @@
 // run), made as the run starts and revoked as it ends.
 
 import { Disk } from "./Disk.ts";
-import { get, text_of } from "./Json.ts";
+import { get, text_of } from "./lib/json.ts";
 import { Owner } from "./Owner.ts";
 import { Team } from "./Team.ts";
 
@@ -111,7 +111,7 @@ export namespace Token {
     if (!NAME.test(named)) {
       return "A token's name is 1 to 40 letters, digits, spaces and . : _ -, starting with a letter or digit.";
     }
-    return Token.make(a.id, named, "script");
+    return make(a.id, named, "script");
   }
 
   // the app's settings: GET the scripts' tokens; POST { agent, name } makes
@@ -132,7 +132,7 @@ export namespace Token {
       return Response.json({ error: "Make or revoke a token in the web app: a device can't." }, { status: 403 });
     }
     if (one[1] !== undefined) {
-      return Token.revoke(one[1]) ? Response.json({}) : Response.json({ error: "No token " + one[1] + "." }, { status: 404 });
+      return revoke(one[1]) ? Response.json({}) : Response.json({ error: "No token " + one[1] + "." }, { status: 404 });
     }
     const body: unknown = await req.json().catch(() => null);
     const field = (k: string) => text_of(get(body, k));
@@ -176,7 +176,7 @@ export namespace Token {
       return 0;
     }
     if (verb === "revoke" && rest.length === 1) {
-      if (!Token.revoke(rest[0])) {
+      if (!revoke(rest[0])) {
         console.error("troop: no token " + rest[0] + ": `troop token list` lists them");
         return 1;
       }

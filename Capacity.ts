@@ -1,5 +1,5 @@
-// Room
-// ====
+// Capacity
+// ========
 // What this computer has free for more subagents, and what those running
 // use, measured, for an agent to judge how many more it starts: its cores
 // and how busy they are, its memory available and in all, how many run
@@ -63,17 +63,17 @@ let SAMPLED = false;
 const USED = new Map<string, Sampled>();
 let MEASURED = -Infinity;
 
-export namespace Room {
+export namespace Capacity {
 
   // the agent's own: its subagents, or with lead, that lead's own workers
   export function now(agent: string, lead: string | null = null): State {
-    Room.sample();
+    sample();
     fresh();
     const live = Session.list(null).filter((s) => s.status === "running");
     const mine = live.filter((s) => s.agent === agent && (lead === null || s.parent === lead));
     const cores = os.availableParallelism();
-    const busy = Room.busy(TICKS.length > 1 ? TICKS[0].line : null, TICKS.at(-1)?.line ?? null, os.loadavg()[0], cores);
-    return { cores, busy, available: available(), total: os.totalmem(), running: live.length, mine: mine.length, used: summed(live), own: summed(mine) };
+    const share = busy(TICKS.length > 1 ? TICKS[0].line : null, TICKS.at(-1)?.line ?? null, os.loadavg()[0], cores);
+    return { cores, busy: share, available: available(), total: os.totalmem(), running: live.length, mine: mine.length, used: summed(live), own: summed(mine) };
   }
 
   // the computer as an agent is told it
@@ -93,7 +93,7 @@ export namespace Room {
 
   // why nothing may start now; null: it may
   export function refused(s: State): string | null {
-    return s.available >= FLOOR ? null : "Only " + Math.floor(s.available / MB) + " MB of memory is available on this computer, under the " + FLOOR / GB + " GB kept free so it doesn't run out. Nothing started: wait for some subagents to end, or do the work yourself. This computer: " + Room.said(s) + ".";
+    return s.available >= FLOOR ? null : "Only " + Math.floor(s.available / MB) + " MB of memory is available on this computer, under the " + FLOOR / GB + " GB kept free so it doesn't run out. Nothing started: wait for some subagents to end, or do the work yourself. This computer: " + said(s) + ".";
   }
 
   // what a subagent uses, or used in its last run, as its

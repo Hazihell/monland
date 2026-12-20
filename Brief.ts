@@ -1,4 +1,4 @@
-import type { Block } from "./AskAI.ts";
+import type { Block } from "./protocol/model.ts";
 import * as Pins from "./Pins.ts";
 import * as Prompts from "./Prompts.ts";
 import { Todo } from "./Todo.ts";

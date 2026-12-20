@@ -1,5 +1,5 @@
-import { parse, rec, text_of } from "./Json.ts";
-import { wake_text } from "./Wake.ts";
+import { parse, rec, text_of } from "./json.ts";
+import { wake_text } from "./wake.ts";
 
 // a run timer's job: its command, run on device as a background job with
 // its mon's token in its environment, waking no one; its mon is told once

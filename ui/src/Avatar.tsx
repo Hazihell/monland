@@ -1,5 +1,5 @@
 import { useId, type CSSProperties, type ReactNode } from "react";
-import { BODIES, DETAILS, DRAWN, LOOKS } from "../../Looks.ts";
+import { BODIES, DETAILS, DRAWN, LOOKS } from "../../lib/looks.ts";
 
 // An agent's avatar: a character drawn as one SVG from four picks and two
 // colors. avatar.css moves it from the mood class on its root, so the

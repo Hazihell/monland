@@ -1,11 +1,11 @@
 import * as os from "node:os";
-import type { Out } from "./Agent.ts";
-import type { Img } from "./AskAI.ts";
-import { clip } from "./Clip.ts";
+import type { Img, Out, Spec } from "./protocol/model.ts";
+import { clip } from "./lib/clip.ts";
 import type * as config from "./Config.ts";
-import { err_why } from "./Err.ts";
-import { get, list as items, rec, text_of } from "./Json.ts";
-import { Machine, WIN, type Job, type Spec } from "./Machine.ts";
+import { err_why } from "./lib/err.ts";
+import { get, list as items, rec, text_of } from "./lib/json.ts";
+import type { DeviceRequest } from "./protocol/app.ts";
+import { DeviceTools, WIN } from "./DeviceTools.ts";
 
 type Link = {
   ask   : (method: string, params: object, signal: AbortSignal) => Promise<unknown>;
@@ -43,11 +43,11 @@ type Kept = {
 
 type Server = Kept & Started & Told;
 
-type Run = (device: string, job: Job, signal: AbortSignal) => Promise<Out>;
+type Run = (device: string, request: DeviceRequest, signal: AbortSignal) => Promise<Out>;
 export type Servers = { all: Map<string, Server>; note: (text: string) => void; run: Run; open: (device: string) => boolean; off: () => string[] };
 
 // the servers a turn started with, which it keeps to its end
-export type Held = Servers["all"];
+export type Lease = Servers["all"];
 
 // a tool's name, as the model sees it, is at most this long at every
 // vendor Montroop talks to, tested 16 Nov 2026
@@ -98,20 +98,20 @@ export namespace Mcp {
 
   // a turn's servers: the ones on when it starts, kept to its end, so a
   // change (Settings' switch too) applies to the turns after it and cuts none
-  export function hold(servers: Servers): Held {
+  export function hold(servers: Servers): Lease {
     const all = on(servers);
     all.forEach((s) => (s.turns += 1));
     return all;
   }
 
-  export function free(servers: Servers, all: Held): void {
+  export function free(servers: Servers, all: Lease): void {
     all.forEach((s) => {
       s.turns -= 1;
       done(servers, s);
     });
   }
 
-  export function on(servers: Servers): Held {
+  export function on(servers: Servers): Lease {
     const off = servers.off();
     return new Map([...servers.all].filter(([name]) => !off.includes(name)));
   }
@@ -123,11 +123,11 @@ export namespace Mcp {
     }
   }
 
-  export async function list(servers: Servers, all: Held): Promise<Spec[]> {
+  export async function list(servers: Servers, all: Lease): Promise<Spec[]> {
     const on = [...all.values()].sort((a, b) => by_name(a.conf.name, b.conf.name));
     const waited = new AbortController();
-    const late = Machine.nap(LIST_MS, waited.signal).then(() => null);
-    const now = Machine.nap(0, waited.signal).then(() => null);
+    const late = DeviceTools.nap(LIST_MS, waited.signal).then(() => null);
+    const now = DeviceTools.nap(0, waited.signal).then(() => null);
     try {
       const lists = await Promise.all(on.map((s) => tools(servers, s, kept(s) === null || s.stale ? late : now)));
       return lists.flat();
@@ -146,11 +146,11 @@ export namespace Mcp {
 
   // the model is told only of tools left out
   function starting(servers: Servers, s: Server): Spec[] {
-    const kept = Mcp.kept(s);
-    if (kept === null && s.said === null) {
+    const keeps = kept(s);
+    if (keeps === null && s.said === null) {
       tell(servers, s, "is still starting; its tools are left out until it is up", false);
     }
-    return kept ?? [];
+    return keeps ?? [];
   }
 
   // the tools last listed within KEEP_MS, kept a while more
@@ -341,7 +341,7 @@ export namespace Mcp {
     }
   }
 
-  export function find(all: Held, name: string): Server | null {
+  export function find(all: Lease, name: string): Server | null {
     const at = name.indexOf("__");
     return (at > 0 ? all.get(name.slice(0, at)) : undefined) ?? null;
   }
@@ -511,7 +511,7 @@ export namespace Mcp {
         try {
           process.kill(-proc.pid, "SIGTERM");
         } catch {}
-        setTimeout(() => Machine.kill(-proc.pid), KILL_AFTER_TERM_MS).unref();
+        setTimeout(() => DeviceTools.kill(-proc.pid), KILL_AFTER_TERM_MS).unref();
       }
     };
     (async () => {
@@ -585,13 +585,13 @@ export namespace Mcp {
 
   function device(conf: config.McpServer, run: Run, changed: () => void, died: (why: string) => void): Link {
     const key = crypto.randomUUID();
-    const job = (input: object): Job => ({ name: "mcp", input: { key, ...input }, cwd: "" });
+    const request = (input: object): DeviceRequest => ({ name: "mcp", input: { key, ...input }, cwd: "" });
     let dead: string | null = null;
     const send = async (input: object, signal: AbortSignal) => {
       if (dead !== null) {
         throw new Error(dead);
       }
-      const out = await run(conf.device, job(input), signal);
+      const out = await run(conf.device, request(input), signal);
       if (signal.aborted) {
         throw reason(signal);
       }
@@ -616,7 +616,7 @@ export namespace Mcp {
     const close = () => {
       if (dead === null) {
         dead = "was ended by troop";
-        run(conf.device, job({ method: "close" }), AbortSignal.timeout(START_MS)).catch(() => undefined);
+        run(conf.device, request({ method: "close" }), AbortSignal.timeout(START_MS)).catch(() => undefined);
       }
     };
     return { ask, tell, close, dead: () => dead };

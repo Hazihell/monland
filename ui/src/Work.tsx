@@ -1,11 +1,15 @@
 import { AlarmIcon, ArchiveIcon, ArrowClockwiseIcon, ArrowUpIcon, CaretRightIcon, ListChecksIcon, XCircleIcon } from "@phosphor-icons/react";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
-import * as Call from "../../Call.ts";
-import { get, text_of } from "../../Json.ts";
-import * as Md from "../../Md.ts";
-import { timer_line, type Timer } from "../../Timer.ts";
-import * as View from "../../View.ts";
+import * as Call from "../../lib/call.ts";
+import { get, text_of } from "../../lib/json.ts";
+import * as Md from "../../lib/md.ts";
+import { timer_line, type Timer } from "../../lib/timer.ts";
+import * as View from "./View.ts";
+import { post } from "../../lib/post.ts";
+import { clock } from "../../lib/time.ts";
+import { PICTURE, VIDEO } from "../../lib/media.ts";
+import type { SessionPage, SessionRow } from "../../protocol/app.ts";
 import type { Item } from "../../Todo.ts";
 import type { Told } from "../../Wire.ts";
 import { Back } from "./Back.tsx";
@@ -32,16 +36,16 @@ const QUIET = new Set(["began", "heard", "result", "used", "lifted"]);
 
 // the subagent as the server has it; "gone": it has none such; null: it
 // could not be reached
-async function load(id: string, query: string): Promise<View.SessionPage | "gone" | null> {
+async function load(id: string, query: string): Promise<SessionPage | "gone" | null> {
   const res = await fetch("/api/sessions/" + id + "?" + query).catch(() => null);
-  return res?.status === 404 ? "gone" : res?.ok === true ? ((await res.json()) as View.SessionPage) : null;
+  return res?.status === 404 ? "gone" : res?.ok === true ? ((await res.json()) as SessionPage) : null;
 }
 
 // the subagent and its log: the latest page, then what comes after it each
 // time its row in the team changes (moved) or again is called, and earlier
 // pages as asked
-function useDetail(id: string, moved: string): { d: View.SessionPage | null; log: Told[]; gone: boolean; earlier: () => void; again: () => void } {
-  const [d, setD] = useState<View.SessionPage | null>(null);
+function useDetail(id: string, moved: string): { d: SessionPage | null; log: Told[]; gone: boolean; earlier: () => void; again: () => void } {
+  const [d, setD] = useState<SessionPage | null>(null);
   const [log, setLog] = useState<Told[]>([]);
   const [gone, setGone] = useState(false);
   const [asked, setAsked] = useState(0);
@@ -79,10 +83,10 @@ function useDetail(id: string, moved: string): { d: View.SessionPage | null; log
 // a media file of the subagent's, a picture opening in the viewer
 function Media({ id, name }: { id: string; name: string }): ReactNode {
   const url = "/api/sessions/" + id + "/media/" + encodeURIComponent(name);
-  if (View.VIDEO.test(name)) {
+  if (VIDEO.test(name)) {
     return <video className="media" src={url} controls playsInline preload="metadata" aria-label={name} />;
   }
-  if (View.PICTURE.test(name)) {
+  if (PICTURE.test(name)) {
     return <img className="media" src={url} alt={name} loading="lazy" role="button" tabIndex={0} onClick={(ev) => viewer_open(ev.currentTarget)} onKeyDown={(ev) => ev.key === "Enter" && viewer_open(ev.currentTarget)} />;
   }
   return <a className="pillbtn small" href={url} target="_blank" rel="noreferrer">{name}</a>;
@@ -152,7 +156,7 @@ function Entry({ t, result, media, id }: { t: Told; result: { text: string; erro
     : ev.k === "tool" ? <Step name={ev.name} input={ev.input} result={result} />
     : ev.k === "compacted" ? <p className="cap">Its context was compacted.</p>
     : ev.k === "turn" ? <p className="cap text-bad">Its turn failed: {ev.text}</p>
-    : ev.k === "limit" ? <p className="cap">Hit a usage limit: it goes on by itself at {View.clock(ev.until)}.</p>
+    : ev.k === "limit" ? <p className="cap">Hit a usage limit: it goes on by itself at {clock(ev.until)}.</p>
     : ev.k === "setup" ? <Setup ok={ev.ok} text={ev.text} />
     : ev.k === "end" ? <div className="msg card gl failure"><p>{ev.text}</p></div>
     : null;
@@ -217,7 +221,7 @@ function SayBox({ id, name, live, sent }: { id: string; name: string; live: bool
 // where it stands among its agent's subagents: the lead that started it,
 // the workers it leads, and the schedules that wake it, each worker and the
 // lead opening its page
-function Kin({ agent, row, works, timers, now }: { agent: string; row: View.SessionRow; works: View.SessionRow[]; timers: Timer[]; now: number }): ReactNode {
+function Kin({ agent, row, works, timers, now }: { agent: string; row: SessionRow; works: SessionRow[]; timers: Timer[]; now: number }): ReactNode {
   const lead = works.find((w) => w.id === row.parent);
   const below = work_workers(works, row);
   if (lead === undefined && below.length === 0 && timers.length === 0) {
@@ -227,7 +231,7 @@ function Kin({ agent, row, works, timers, now }: { agent: string; row: View.Sess
     <nav className="work-kin" aria-label="Its lead, workers and schedules">
       {lead === undefined ? null : <Link to="/a/$agent/w/$id" params={{ agent, id: lead.id }}><WorkFace w={lead} size={22} /><span>Lead <b>{lead.name}</b></span></Link>}
       {below.map((w) => <Link key={w.id} to="/a/$agent/w/$id" params={{ agent, id: w.id }}><WorkFace w={w} size={22} /><b>{w.name}</b><WorkState w={w} now={now} /></Link>)}
-      {timers.map((t) => <span key={t.id} title={timer_line(t)}><AlarmIcon size={16} />Wakes {View.clock(Date.parse(t.at), now)}{t.cron === null ? "" : ", then again"}</span>)}
+      {timers.map((t) => <span key={t.id} title={timer_line(t)}><AlarmIcon size={16} />Wakes {clock(Date.parse(t.at), now)}{t.cron === null ? "" : ", then again"}</span>)}
     </nav>
   );
 }
@@ -251,7 +255,7 @@ function Plan({ id, todo }: { id: string; todo: Item[] }): ReactNode {
 
 // the log and what goes with it: the messages sent, in the order things
 // came; its media under the entry that names it, the rest at the end
-function Log({ d, log, id, live, earlier }: { d: View.SessionPage; log: Told[]; id: string; live: boolean; earlier: () => void }): ReactNode {
+function Log({ d, log, id, live, earlier }: { d: SessionPage; log: Told[]; id: string; live: boolean; earlier: () => void }): ReactNode {
   const working = live && d.waits !== "limit";
   const results = new Map(log.flatMap((t) => (t.ev.k === "result" ? [[t.ev.id, { text: t.ev.text, error: t.ev.error }] as const] : [])));
   const placed = new Map<number, string[]>();
@@ -362,7 +366,7 @@ export function WorkPage({ agent, id }: { agent: string; id: string }): ReactNod
     if (!confirm("Archive " + name + "? Its worktree and branch are removed; its record stays.")) {
       return;
     }
-    const out = await View.post("/api/sessions/" + id + "/archive", { force: false });
+    const out = await post("/api/sessions/" + id + "/archive", { force: false });
     const sure = out.ok === true || confirm(text_of(out.error, "Could not archive it.") + "\n\nArchive it anyway? Work found nowhere else is lost for good.");
     if (out.ok === true || (sure && (await work_act(id, "archive", { force: true })) !== null)) {
       archived();

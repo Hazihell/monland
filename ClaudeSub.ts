@@ -3,16 +3,16 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import type { Options, Query, SDKMessage, SDKRateLimitInfo, SDKUserMessage, SpawnOptions, SyncHookJSONOutput } from "@anthropic-ai/claude-agent-sdk";
 import * as Prompts from "./Prompts.ts";
-import { AskAI, type Ask, type End, type Event, type Img, type Try } from "./AskAI.ts";
-import { Agent, BUSY, TOO_LONG, type Emit } from "./Agent.ts";
+import { type Ask, BUSY, type Emit, type End, type Event, type Img, TOO_LONG, type ModelCall, type Done, type Login, type Plan, type SignInState } from "./protocol/model.ts";
+import { Api } from "./Api.ts";
 import { Anthropic } from "./Anthropic.ts";
 import { LIMIT, Limit, type Off } from "./Limit.ts";
-import { live_push, type Live } from "./View.ts";
+import type { Live } from "./protocol/app.ts";
+import { live_push } from "./lib/live.ts";
 import * as config from "./Config.ts";
-import { err_why } from "./Err.ts";
-import { get, parse, text_of } from "./Json.ts";
-import type { Done, Login, Plan } from "./SignIns.ts";
-import { HELD, MCP } from "./Wire.ts";
+import { err_why } from "./lib/err.ts";
+import { get, parse, text_of } from "./lib/json.ts";
+import { MCP_PREFIX, MCP } from "./Wire.ts";
 
 const SUMS = 4;
 
@@ -163,10 +163,26 @@ export namespace ClaudeSub {
     return new Date(ms).toISOString().slice(0, 10);
   }
 
+  // a browser sign-in's end is unknown on macOS, where Claude Code keeps it
+  // in the keychain
+  function sign_in_state(dir: string): SignInState {
+    if (!config.claude_signed(dir)) {
+      return { $: "out" };
+    }
+    const oauth = config.config_field(dir + "/.credentials.json", "claudeAiOauth");
+    const end = get(oauth, "refreshTokenExpiresAt");
+    const at = typeof end === "number" ? end : null;
+    if (get(oauth, "loginEnded") != null || (at !== null && at <= Date.now())) {
+      return { $: "ended", ended: at };
+    }
+    // Claude Code empties the tokens when a refresh is refused
+    return get(oauth, "refreshToken") === "" ? { $: "out" } : { $: "in", ends: at };
+  }
+
   export const sign_ins: Plan = {
     name     : "Claude",
     accounts : config.claude_accounts,
-    state    : (account) => config.claude_sign_in(config.claude_dir(account)),
+    state    : (account) => sign_in_state(config.claude_dir(account)),
     login,
   };
 
@@ -285,7 +301,7 @@ export namespace ClaudeSub {
       process.exitCode = run.exitCode ?? 1;
       return;
     }
-    const s = config.claude_sign_in(dir);
+    const s = sign_in_state(dir);
     const on = get(st, "loggedIn") === true && s.$ !== "ended";
     const type = get(st, "subscriptionType");
     const plan = type ? " (" + text_of(type) + " plan)" : "";
@@ -298,8 +314,8 @@ export namespace ClaudeSub {
     process.exitCode = on ? 0 : 1;
   }
 
-  export function ask(ask: Ask, on: (ev: Event) => void): Try {
-    const end = AskAI.end("");
+  export function ask(ask: Ask, on: (ev: Event) => void): ModelCall {
+    const end: End = { ok: false, text: "" };
     const abort = new AbortController();
     const limit = Limit.make(ask, on, abort.signal);
     const wake = () => limit.poke();
@@ -355,7 +371,7 @@ export namespace ClaudeSub {
   }
 
   function url(server: string): string {
-    return server + "?prefix=" + HELD;
+    return server + "?prefix=" + MCP_PREFIX;
   }
 
 
@@ -443,7 +459,7 @@ export namespace ClaudeSub {
     if (server === "") {
       return null;
     }
-    const out = await Agent.unless_stopped(code.q.setMcpServers(mcp(server)), signal);
+    const out = await Api.unless_stopped(code.q.setMcpServers(mcp(server)), signal);
     const err = out?.errors?.[MCP];
     return err === undefined ? null : "claude-sub couldn't reach Montroop's tools: " + err;
   }
@@ -472,8 +488,8 @@ export namespace ClaudeSub {
   }
 
   async function run(ask: Ask, on: (ev: Event) => void, signal: AbortSignal, limit: Limit): Promise<Partial<End>> {
-    const bin = ClaudeSub.bin();
-    const sdk = await ClaudeSub.sdk();
+    const binary = bin();
+    const sdk_found = await sdk();
     let seen: Live[] = [];
     let said = false;
     const emit: Emit = (kind, text, fresh) => {
@@ -502,7 +518,7 @@ export namespace ClaudeSub {
           if (patient && !(await slot(ask, signal))) {
             return {};
           }
-          code = start(sdk, bin, ask, patient);
+          code = start(sdk_found, binary, ask, patient);
           const fail = await connect(code, ask.server, signal);
           if (fail !== null) {
             return { text: fail, stop: "down" };
@@ -512,7 +528,7 @@ export namespace ClaudeSub {
           }
           // Claude Code passes on no note of its tools' list: Montroop gives them
           // in the first message
-          const notes = ask.server === "" ? [] : await Agent.notes(url(ask.server), signal);
+          const notes = ask.server === "" ? [] : await Api.notes(url(ask.server), signal);
           await first_message(code, ask, notes);
         } else {
           await go_on(code, ask, lead);
@@ -554,26 +570,26 @@ export namespace ClaudeSub {
         void close(code);
       }
       if (signal.aborted) {
-        Agent.fail("stopped", seen).entries.forEach((e) => on({ $: "Entry", ...e }));
+        Api.fail("stopped", seen).entries.forEach((e) => on({ $: "Entry", ...e }));
       }
     }
   }
 
   // a new Claude Code's message: the call's blocks and every message steered
-  // into the call so far (AskAI.steered)
+  // into the call so far (Api.steered)
   async function first_message(code: Code, ask: Ask, notes: string[]): Promise<void> {
-    await AskAI.steered(ask);
-    const blocks = Agent.noted(ask.blocks, notes).filter((b) => b.text !== "");
-    const taken = AskAI.taken(ask);
+    await Api.steered(ask);
+    const blocks = Api.noted(ask.blocks, notes).filter((b) => b.text !== "");
+    const taken = Api.taken(ask);
     code.box.put([...blocks.map((b) => b.text), ...taken.map((say) => say.text)], [...(ask.imgs ?? []), ...taken.flatMap((say) => say.imgs)], blocks.slice(0, -1).findLastIndex((b) => b.mark));
   }
 
   // a kept Claude Code's turn goes on (after a limit's reset: lead), with
   // the messages steered in since, in one message: two would start two turns
   async function go_on(code: Code, ask: Ask, lead: string[]): Promise<void> {
-    const say = await AskAI.steered(ask);
-    const texts = [...lead.map((text) => AskAI.labeled({ text, imgs: [], from: Prompts.sender("app") })), ...(say === null ? [] : [say.text])];
-    code.box.put(texts.length === 0 ? [AskAI.labeled({ text: Prompts.prompt("continue"), imgs: [], from: Prompts.sender("app") })] : texts, say?.imgs ?? []);
+    const say = await Api.steered(ask);
+    const texts = [...lead.map((text) => Prompts.labeled({ text, imgs: [], from: Prompts.sender("app") })), ...(say === null ? [] : [say.text])];
+    code.box.put(texts.length === 0 ? [Prompts.labeled({ text: Prompts.prompt("continue"), imgs: [], from: Prompts.sender("app") })] : texts, say?.imgs ?? []);
   }
 
   function died_before_saying(err: unknown, said: boolean, signal: AbortSignal): boolean {
@@ -616,7 +632,7 @@ export namespace ClaudeSub {
         Anthropic.live(msg.event, emit);
         const used = msg.event.type === "message_start" ? Anthropic.used(msg.event.message.usage ?? {}) : null;
         if (used !== null) {
-          Agent.cached(ask, used.read, used.write, used.input);
+          Api.cached(ask, used);
         }
       }
       if (msg.type === "rate_limit_event") {
@@ -654,7 +670,7 @@ export namespace ClaudeSub {
         if (ask.patient !== true) {
           console.error("claude-sub: " + said.slice(0, 300));
         }
-        return { text: BUSY_ERRORS.includes(err ?? "") ? BUSY : Agent.said(said), why: said, stop: "down", off: err !== undefined && OFF.includes(err), long: TOO_LONG.test(why) };
+        return { text: BUSY_ERRORS.includes(err ?? "") ? BUSY : Api.said(said), why: said, stop: "down", off: err !== undefined && OFF.includes(err), long: TOO_LONG.test(why) };
       }
       return { ok: true, text: msg.result.trim() };
     }
@@ -671,14 +687,14 @@ export namespace ClaudeSub {
 
   function backs(content: unknown[]): Array<{ kind: "echo"; text: string; of: string }> {
     const results = content.filter((b) => get(b, "type") === "tool_result");
-    return results.map((b) => ({ kind: "echo", text: (get(b, "is_error") ? "error: " : "") + (AskAI.show(get(b, "content")) || "(no output)"), of: text_of(get(b, "tool_use_id")) }));
+    return results.map((b) => ({ kind: "echo", text: (get(b, "is_error") ? "error: " : "") + (Api.show(get(b, "content")) || "(no output)"), of: text_of(get(b, "tool_use_id")) }));
   }
 
 }
 
 // the messages Claude Code reads, as they come; closed: it ends. A put's
 // text `mark` (-1: none) ends a cache entry, an hour's (ENV): the view's
-// mark (AskAI.view_blocks), so a turn reads the view the turn before
+// mark (Prefix.view_blocks), so a turn reads the view the turn before
 // cached. One only: a request takes four, and Claude Code marks
 // three of its own: our system prompt's shared part, before the
 // boundary, its own part (ClaudeSub.options), and its last message

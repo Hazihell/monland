@@ -1,156 +1,25 @@
-import type { Again, Kind, Parked, Vendor } from "./AskAI.ts";
-import * as Call from "./Call.ts";
-import * as Md from "./Md.ts";
-import { LABELS, type Fall, type Move, Pick } from "./Pick.ts";
-import { GLYPH, WHO } from "./Theme.ts";
-import type { Timer } from "./Timer.ts";
-import type { Item } from "./Todo.ts";
-import type { Bg, Job } from "./Machine.ts";
-import type { Mode, Status } from "./Session.ts";
-import type { Whose } from "./SignIns.ts";
-import type { Told } from "./Wire.ts";
-import { rec } from "./Json.ts";
-import { wake_read, type Outcome, type Read, type Sender } from "./Wake.ts";
+import type { Again, Kind, Parked, Whose } from "../../protocol/model.ts";
+import * as Call from "../../lib/call.ts";
+import * as Md from "../../lib/md.ts";
+import { LABELS, type Move, Pick } from "../../lib/pick.ts";
+import { type Answer, type Bg, type BgJob, type Entry, type Live, type Mate, MOVED, type Node, type Pack, type Part, PING, type Progress, RETRY, type Server, type Slash, SLOW, type State, SUMMARIES, type Sums, type Conversation, TICK, WIRE } from "../../protocol/app.ts";
+import { clock, limit_note } from "../../lib/time.ts";
+import { live_push, live_set } from "../../lib/live.ts";
+import { wake_read, type Outcome, type Read, type Sender } from "../../lib/wake.ts";
 
-export type Part = [number, number];
+const WHO: Record<string, string> = { work: "Report", note: "Note" };
 
-// pages: a message split in memory comes whole, under its first page's id;
-// echo: a tool call's result, logged in the call's message
-type Entry = { kind: Kind; text: string; echo?: string; date?: string; images?: string[]; of?: string; tool?: string; from?: string; pages?: number; signed_out?: Whose };
-
-export type Queued = { kind: Kind; text: string };
-
-// from: another agent's message, whose it is; origin: the chat its chain
-// of messages started in; call: the user's /name ran its skill, as the agent's
-// skill tool would: that call's message, logged right after it
-export type Pending = Queued & { images: string[]; act?: string; from?: string; origin?: string; call?: { of: string; text: string; result: number } };
+const GLYPH = {
+  open: "▾",
+};
 
 type Of = { tool: string; apart: boolean };
 
-type Node = { text: string; to: string };
-
-// of: a tool call's id, while it waits for its result
-export type Live = { kind: Kind; text: string; of?: string };
-
-// an agent as the chat list shows it: last, its last message's gist;
-// works, its subagents; edited: when its settings last changed while this
-// server runs, so a settings page open on it reads them again; waits, its
-// todo items waiting on the user
-export type Mate = { id: string; name: string; about: string; picture: string; unread: number; last: string; busy: boolean; archived: number; works?: SessionRow[]; edited?: number; waits: Waiting[] };
-
-export type Waiting = { id: number; text: string; since: number; noted: boolean; options?: string[] };
-
-// what a subagent waits on: a usage limit's reset
-export type Waits = "limit" | null;
-
-// a subagent as the app lists it: task, its first run's message; model
-// ("": its account's default) and effort ("": the model's), as names a
-// person reads; until, the reset of the usage limit it waits on; meter,
-// how full its context was at its latest request (null: none yet); last,
-// its latest line, and tool, whether that is a tool call's; started and
-// ended, its latest run's; at, when its record last changed; script: the
-// token's name of the script that started it ("": its agent); parent: the
-// id of the lead that started it ("": its agent); next, when its next
-// schedule comes (null: it has none)
-export type SessionRow = {
-  id: string; name: string; agent: string; parent: string; branch: string; task: string; model: string; effort: string; script: string;
-  status: Status; waits: Waits; until: number | null; meter: Meter | null; last: string; tool: boolean; started: number; ended: number | null; at: number; untold: boolean; next: number | null;
-};
-
-export type Meter = { tokens: number; window: number };
-
-// a subagent's page: its runs, the messages sent to it (heard: 1 taken
-// in, 0 not yet, -1 dropped as it was stopped), its schedules, its todo
-// list, its media files and a page of its log
-export type SessionPage = SessionRow & {
-  base: string; worktree: string; archived: boolean;
-  runs: Array<{ n: number; prompt: string; status: Status; attempts: number; why: string; report: string; started: number; ended: number | null }>;
-  says: Array<{ id: string; text: string; mode: Mode; heard: number; at: number }>;
-  timers: Timer[];
-  todo: Item[];
-  media: string[];
-  log: Told[];
-};
-
-// who a subagent is in its agent's chat
-export const SUBAGENT = "Subagent ";
-
 export type Report = { kind: Sender; name: string; outcome: Outcome | null; device: string; gist: string };
-
-// a subagent's media files the app shows inline, by name
-export const PICTURE = /\.(png|jpe?g|gif|webp|avif)$/i;
-export const VIDEO = /\.(mp4|webm|mov)$/i;
-
-export type Progress = { done: number; total: number; why: string | null; msgs: number; open: number[] };
 
 const PACE = 1e-4;
 
 export const OPENING = 1;
-
-// Leader mode's lines per agent: the default, the most
-export const LINES = 6;
-export const LINES_MOST = 30;
-
-export const SUMMARIES = "summaries";
-export type Wait = string;
-
-export type Sums = { done: number; total: number };
-
-type Turning = {
-  busy      : boolean;
-  wait      : Wait;
-  sums      : Sums | null;
-  again     : Again | null;
-  importing : Progress | null;
-};
-
-type ByRun = {
-  limit     : Parked | null;
-  queue     : Queued[];
-  sent      : number[];
-};
-
-type Offered = {
-  pick      : Pick | null;
-  vendors   : Vendor[];
-  models    : string[];
-  profiles? : Record<string, Fall[]>;
-};
-
-type ChatSet = {
-  timers    : Timer[];
-  todo      : Item[];
-  mcp       : Plug[];
-  skills    : Slash[];
-  talk      : Talk | null;
-  bg        : BgJob[];
-};
-
-type ServerSays = {
-  agent?    : string;
-  thinking? : boolean;
-  build?    : string;
-};
-
-type State = Turning & ByRun & Offered & ChatSet & ServerSays;
-
-export type Talk = { from: number; used: number; tokens: number; window: number; model: string; guess: boolean };
-
-export type Plug = { name: string; on: boolean };
-
-// a skill on an open device, which a message calls by /name; the first
-// device by name runs it when several have one of that name
-export type Slash = { name: string; description: string; device: string };
-
-// a message's /name: its first word, if a skill's name (Machine.skills)
-export const SLASH = /^\/([a-z0-9-]{1,64})(?=\s|$)/;
-
-// a shell call's command that outlasted its call and still runs on its
-// device, as job id
-export type BgJob = { device: string; id: string };
-
-// its call's result says so (Machine.ts)
-export const MOVED = "(moved to the background after ";
 const MOVED_AS = new RegExp("\\" + MOVED + "\\d+ s as job (\\w+), pid ", "g");
 
 // what the view holds of one agent's chat
@@ -166,7 +35,7 @@ type View = State & {
   agent : string;
   on    : string;
   greeted : boolean;
-  held  : string;
+  shown  : string;
   kept  : { agent: string; chat: Chat } | null;
   team  : Mate[];
   parts : Part[];
@@ -192,26 +61,7 @@ type View = State & {
   reopen: () => void;
 };
 
-type Pack = { nodes?: Record<string, Node>; whole?: Record<string, Entry> };
-
-export type Server =
-  | ({ $: "know" } & Pack)
-  | { $: "view"; parts: Part[]; turn: number }
-  | { $: "zoom"; id: number; n: number; parts: Part[] }
-  | ({ $: "entry"; id?: number; sent?: boolean } & Entry)
-  | { $: "delta"; kind: Kind; text: string; fresh?: boolean }
-  | { $: "live"; live: Live[] }
-  | ({ $: "state"; replaced?: string } & State)
-  | { $: "note"; text: string }
-  | { $: "team"; agents: Mate[] }
-  | { $: "error"; text: string; build?: string; wire?: number }
-  | ({ $: "ack"; id: string } & Answer)
-  | { $: "jobs"; ids: string[] }
-  | { $: "job"; id: string; job: Job };
-
 type Sent = { text: string; images?: Blob[] };
-
-export type Answer = { error?: string; status?: number; text?: string; going?: boolean };
 type Upload = BodyInit | AsyncIterable<string>;
 type Body   = () => Upload | Promise<Upload>;
 
@@ -263,32 +113,9 @@ type Phase = "typing" | "running";
 export type Knob = { text: string; move: Move; hint: string; choices: Choice[] };
 
 type Choice = { text: string; to: string; move: Move; here: boolean; vendor: string | null };
-
-export const TURN = "the main turn";
-
-export const WIRE = 8;
-
-export const PING  = 10000;
-export const RETRY = 1000;
-export const SLOW  = 30000;
-export const TICK  = "+";
-export const QUIT  = 4000;
-
-export const ACTIVE   = "active";
-export const IDLE     = "idle";
 export const USE_PING = 20000;
 
-export const FRAME = 2 ** 22;
-
 export const HINT = "Message Montroop";
-
-// a browser's sign-in, on the app's page and the server's own
-export const SIGN_IN = "This Montroop server is private. Run <code>troop serve login</code> on the computer it runs on, and type the code it prints here.";
-// to: the path of this server the browser goes to once signed in
-export function sign_in_form(to: string): string {
-  const value = to.replace(/[&<>"]/g, (c) => "&#" + c.charCodeAt(0) + ";");
-  return `<form class="code" method="post" action="/auth"><input type="hidden" name="to" value="${value}"><input name="code" inputmode="numeric" autocomplete="one-time-code" autofocus aria-label="Sign-in code"><button type="submit">Sign in</button></form>`;
-}
 
 const WAIT = "compressing…";
 const SUMS = "compressing earlier messages…";
@@ -297,57 +124,9 @@ const UNSENT = "Sends once connected.";
 const OLDER  = "This Montroop is older than the server: update it by running its installer again.";
 const NEWER  = "The server runs an older Montroop than this one: update it by running the installer there. Trying again every " + SLOW / 1000 + " s.";
 
-const MARKS: Array<[string, number, string]> = [
-  ["image/png", 0, "\x89PNG"],
-  ["image/jpeg", 0, "\xFF\xD8\xFF"],
-  ["image/gif", 0, "GIF8"],
-  ["image/webp", 8, "WEBP"],
-];
-export const HEAD   = 12;
-export const IMAGES = "Images are png, jpeg, gif or webp.";
-
-export const MEDIA = Md.MEDIA;
-const MEDIA_AS = Md.MEDIA_AS;
-
-export const STORED = /^[0-9a-f]{16}\.([a-z0-9]{1,10})$/;
-
-export function media_kind(url: string): string | null {
-  const m = /^\/(?:media|image)\/(?:[a-z0-9]{1,16}\/)?[0-9a-f]{16}\.([a-z0-9]{1,10})$/.exec(url);
-  return m === null ? null : ext_kind(m[1]);
-}
-
-export function ext_kind(ext: string): string | null {
-  const type = MEDIA.get(ext);
-  return type === undefined ? null : type === "text/html" ? "html" : type.split("/")[0];
-}
-
-export function store_file(url: string): boolean {
-  return /^\/media\/(?:[a-z0-9]{1,16}\/)?[^/]+$/.test(url) && STORED.test(url.slice(url.lastIndexOf("/") + 1)) && media_kind(url) === null;
-}
-
-export function media_ext(file: string): string {
-  const dot = file.lastIndexOf(".");
-  const ext = dot < 0 ? "" : file.slice(dot + 1).toLowerCase().replace(/[^a-z0-9]/g, "").slice(0, 10);
-  return MEDIA_AS.get(ext) ?? ext;
-}
-
-export function size_show(bytes: number): string {
-  const units = ["B", "KB", "MB", "GB"];
-  const k = Math.min(units.length - 1, Math.max(0, Math.floor(Math.log(Math.max(bytes, 1)) / Math.log(1024))));
-  const n = bytes / 1024 ** k;
-  return (k === 0 ? String(bytes) : n >= 100 ? n.toFixed(0) : n.toFixed(1)) + " " + units[k];
-}
-
-export const FIT    = 1568;
-export const IMAGE  = 2 ** 20;
-export const PIXELS = 2 ** 28;
-
-
 function Cap(text: string): Row {
   return { $: "Cap", text };
 }
-
-export const TOKEN = 3;
 
 // the skills a message box's text, while it is a / and part of a name, may
 // call: each name once, those it starts first, then those it is in;
@@ -362,7 +141,7 @@ export function slash_find(all: Slash[], text: string): Slash[] {
   return found.map((s) => ({ ...s, device: all.some((x) => x.name === s.name && x.device !== s.device) ? s.device : "" }));
 }
 
-export function talk_percent(talk: Talk): number {
+export function conversation_percent(talk: Conversation): number {
   return Math.ceil(talk.used * 100);
 }
 
@@ -371,7 +150,7 @@ function tokens_said(n: number): string {
   return n >= 1e6 ? +(n / 1e6).toFixed(1) + "M" : n >= 1e3 ? Math.round(n / 1e3) + "K" : String(n);
 }
 
-export function talk_tokens(talk: Talk): string {
+export function conversation_tokens(talk: Conversation): string {
   return "about " + tokens_said(talk.tokens) + " of " + talk.model + "'s " + tokens_said(talk.window) + " tokens" + (talk.guess ? ", guessed: no request yet" : ", in its last request and the messages since");
 }
 
@@ -398,7 +177,7 @@ export function view_new(agent: string): View {
     skills    : [],
     talk      : null,
     bg        : [],
-    held      : "",
+    shown      : "",
     kept      : null,
     parts     : [],
     turn      : Infinity,
@@ -442,12 +221,12 @@ export function view_switch(v: View, agent: string): Client[] {
 
 function view_to(v: View, agent: string): void {
   const back = v.kept?.agent === agent ? v.kept.chat : null;
-  if (v.held !== "") {
-    v.kept = { agent: v.held, chat: Object.fromEntries(CHAT.map((k) => [k, v[k]])) as Chat };
+  if (v.shown !== "") {
+    v.kept = { agent: v.shown, chat: Object.fromEntries(CHAT.map((k) => [k, v[k]])) as Chat };
   }
   view_chat(v);
   Object.assign(v, back ?? {});
-  [v.agent, v.held] = [agent, back === null ? "" : agent];
+  [v.agent, v.shown] = [agent, back === null ? "" : agent];
   // the open of a chat no longer wanted would take the link back to it
   v.out = v.out.filter((p) => p.msg.$ !== "open");
 }
@@ -477,9 +256,9 @@ export function view_hear(v: View, msg: Server): Client[] {
   if (msg.agent !== v.agent) {
     return [];
   }
-  if (msg.agent !== v.held) {
+  if (msg.agent !== v.shown) {
     view_chat(v);
-    v.held = msg.agent;
+    v.shown = msg.agent;
   }
   if (msg.agent !== was) {
     v.greeted = false;
@@ -583,13 +362,13 @@ export function view_adopt(v: View, copy: Server[]): void {
   const made = view_new(v.agent);
   copy.forEach((msg) => view_hear(made, msg));
   v.team = v.team.length === 0 ? made.team : v.team;
-  if (v.held !== "" || made.held !== v.agent) {
+  if (v.shown !== "" || made.shown !== v.agent) {
     return;
   }
   for (const k of [...CHAT, "vendors", "models", "profiles", "thinking"] as const) {
     Object.assign(v, { [k]: made[k] });
   }
-  v.held = v.agent;
+  v.shown = v.agent;
 }
 
 export function view_act(v: View, act: Act): Client[] {
@@ -783,19 +562,8 @@ function limit_show(limit: Parked): string {
   return limit_note(limit.vendor, limit.known ? "resumes" : "tries again", limit.until);
 }
 
-// the one usage-limit note: the parked wait's row, a call ended by one
-// (off in Limit.ts)
-export function limit_note(vendor: Vendor, does: string, until: number | null): string {
-  return "Usage limit on " + vendor + ", " + (until === null ? "reset time unknown" : does + " at " + clock(until));
-}
-
 export function lasted(s: number): string {
   return s < 60 ? s + "s" : s < 3600 ? Math.floor(s / 60) + "m" : Math.floor(s / 3600) + "h " + Math.floor((s % 3600) / 60) + "m";
-}
-
-export function clock(at: number, now = Date.now()): string {
-  const day = new Date(at).toDateString() === new Date(now).toDateString() ? {} : { weekday: "short", day: "numeric", month: "short" } as const;
-  return new Date(at).toLocaleString(undefined, { ...day, hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
 }
 
 export function progress_show(p: Progress): string {
@@ -1043,12 +811,6 @@ function link_note(v: View, a: Answer): void {
   }
 }
 
-export async function post(url: string, body: object): Promise<Record<string, unknown>> {
-  const res = await fetch(url, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) }).catch(() => null);
-  const out: unknown = res === null ? { error: "Can't reach the server." } : await res.json().catch(() => (res.ok ? {} : { error: "HTTP " + res.status }));
-  return { ...(rec(out) ? out : {}), ok: res?.ok === true, status: res?.status ?? 0 };
-}
-
 // one message is shown as itself, never as a fold of one; two and more
 // are a fold till opened, which shows its two halves
 // a message split in memory shows whole, once, at the first of its pages
@@ -1117,27 +879,6 @@ function sent_rows(sent: boolean, rows: Row[]): Row[] {
     SENT.set(row, made);
     return made;
   }) : rows;
-}
-
-export function live_push(live: Live[], kind: Kind, text: string, fresh = false): void {
-  const top = live[live.length - 1];
-  if (top !== undefined && top.kind === kind && !fresh) {
-    top.text += text;
-  } else {
-    live.push({ kind, text });
-  }
-}
-
-function live_set(live: Live[], now: Live[]): void {
-  const goes = live.every((l, k) => now[k]?.kind === l.kind && now[k].text.startsWith(l.text));
-  const held = goes ? live : [];
-  const next = now.map((l, k) => (k < held.length ? Object.assign(held[k], l) : l));
-  live.splice(0, live.length, ...next);
-}
-
-export function image_kind(head: Uint8Array): string | null {
-  const text = String.fromCharCode(...head.subarray(0, HEAD));
-  return MARKS.find(([, at, mark]) => text.slice(at, at + mark.length) === mark)?.[0] ?? null;
 }
 
 function entry_of(entry: Entry, before: Entry | undefined): Of {

@@ -1,9 +1,10 @@
 import { CaretRightIcon, ClockCounterClockwiseIcon } from "@phosphor-icons/react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { Diff } from "../../Diff.ts";
-import { text_of } from "../../Json.ts";
+import { Diff } from "../../lib/diff.ts";
+import { text_of } from "../../lib/json.ts";
 import type { Version } from "../../Team.ts";
-import * as View from "../../View.ts";
+import { post } from "../../lib/post.ts";
+import { clock } from "../../lib/time.ts";
 import { note } from "./Montroop.ts";
 
 type Got = { prompt: string; versions: Version[] };
@@ -25,7 +26,7 @@ function preview(v: Version, now: Set<string>): string {
 }
 
 function by(v: Version): string {
-  return "Replaced by " + (v.who ?? "you") + ", " + View.clock(v.at);
+  return "Replaced by " + (v.who ?? "you") + ", " + clock(v.at);
 }
 
 // a version beside the text now: what a revert takes out, what it brings back
@@ -36,12 +37,12 @@ function Opened({ url, v, now, shut, reverted }: { url: string; v: Version; now:
   useEffect(() => box.current?.showModal(), []);
   const revert = () => {
     setBusy(true);
-    void View.post(url, { id: v.id }).then((out) => {
+    void post(url, { id: v.id }).then((out) => {
       setBusy(false);
       if (out.error !== undefined) {
         return note(text_of(out.error));
       }
-      note("It is back as it was before " + View.clock(v.at) + ".");
+      note("It is back as it was before " + clock(v.at) + ".");
       reverted();
       box.current?.close();
     });

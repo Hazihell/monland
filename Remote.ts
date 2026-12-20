@@ -1,6 +1,6 @@
 // Remote
 // ======
-// The script door's CLI (Script): `troop message`, `troop notify` and
+// The CLI of scripts' calls (Script): `troop message`, `troop notify` and
 // `troop subagent`, each one call of the token's mon's tool, as a client of
 // the server at TROOP_URL (by default this computer's device's, else this
 // computer's), signed in with TROOP_TOKEN (Token). A text given as - is read
@@ -9,8 +9,8 @@
 
 import * as fs from "node:fs";
 import * as Client from "./Client.ts";
-import { err_why } from "./Err.ts";
-import { get, list, str } from "./Json.ts";
+import { err_why } from "./lib/err.ts";
+import { get, list, str } from "./lib/json.ts";
 
 type Said = { status: number; body: unknown };
 

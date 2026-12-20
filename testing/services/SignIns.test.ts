@@ -3,7 +3,8 @@ import { expect, jest, test } from "bun:test";
 import * as fs from "node:fs";
 import * as path from "node:path";
 import * as config from "../../Config.ts";
-import { SignIns, type Line, type Whose } from "../../SignIns.ts";
+import type { Whose } from "../../protocol/model.ts";
+import { SignIns, type Line } from "../../SignIns.ts";
 
 process.env.TROOP_VENDORS = "claude-sub";
 config.config_reload();

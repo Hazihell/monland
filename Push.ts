@@ -14,8 +14,8 @@ import * as fs from "node:fs";
 import * as net from "node:net";
 import * as config from "./Config.ts";
 import { write_whole } from "./Write.ts";
-import { err_why } from "./Err.ts";
-import { get, text_of } from "./Json.ts";
+import { err_why } from "./lib/err.ts";
+import { get, text_of } from "./lib/json.ts";
 
 type Sub = { endpoint: string; p256dh: string; auth: string };
 
@@ -241,8 +241,8 @@ export namespace Push {
   // a message to a browser. The answer's body is never read: the status
   // and Retry-After say all
   async function send(sub: Sub, text: string): Promise<Answer> {
-    const keys = Push.keys();
-    if (keys === null) {
+    const ours = keys();
+    if (ours === null) {
       return { status: 0, again: null };
     }
     // checked again here: a name may resolve elsewhere since it was taken
@@ -252,7 +252,7 @@ export namespace Push {
     }
     try {
       const headers = {
-        authorization      : vapid(sub.endpoint, keys),
+        authorization      : vapid(sub.endpoint, ours),
         "content-encoding" : "aes128gcm",
         "content-type"     : "application/octet-stream",
         ttl                : String(TTL),

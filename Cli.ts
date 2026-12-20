@@ -3,9 +3,9 @@
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
-import { err_why } from "./Err.ts";
+import { err_why } from "./lib/err.ts";
 import type { Part } from "./Service.ts";
-import * as Update from "./Update.ts";
+import { VERSION } from "./Version.ts";
 
 const SET = /^--env=(TROOP_DIR|XDG_CONFIG_HOME)=(.+)$/;
 // "--account NAME" reads as NAME, the argument of `troop serve claude login`
@@ -165,7 +165,7 @@ const TREE: Cmd = { use: "troop", about: "Montroop: open your server's address i
     { use: "revoke <id>", about: "revoke one" },
   ] },
   { use: "update", about: "bump the Agent SDK in your Montroop clone, test it and deploy it (`troop update help`)" },
-  { use: "version", about: "this Montroop's version", run: () => console.log("troop " + Update.VERSION) },
+  { use: "version", about: "this Montroop's version", run: () => console.log("troop " + VERSION) },
   { use: "help", about: "this" },
 ] };
 
@@ -210,13 +210,13 @@ const fits =
   (SETS.length === 0 || service_run !== null);
 
 // a script's commands read their own arguments, a text of any words
-const door = ["message", "notify", "subagent", "token"].includes(process.argv[2]) ? TREE.kids?.find((k) => key(k) === process.argv[2]) : undefined;
-if (door !== undefined) {
+const scripted = ["message", "notify", "subagent", "token"].includes(process.argv[2]) ? TREE.kids?.find((k) => key(k) === process.argv[2]) : undefined;
+if (scripted !== undefined) {
   const raw = process.argv.slice(2);
-  const asked = HELPS.includes(raw[1] ?? "") || (door.kids !== undefined && HELPS.includes(raw[2] ?? ""));
+  const asked = HELPS.includes(raw[1] ?? "") || (scripted.kids !== undefined && HELPS.includes(raw[2] ?? ""));
   const code = asked || raw.length === 1 ? 2 : raw[0] === "token" ? (await import("./Token.ts")).Token.cli(raw.slice(1)) : await (await import("./Remote.ts")).main(raw);
   if (code === 2) {
-    const all = rows(door, "troop " + door.use, 0);
+    const all = rows(scripted, "troop " + scripted.use, 0);
     const width = Math.max(31, ...all.map(([use]) => use.length + 2));
     console.log(all.map(([use, about]) => use.padEnd(width) + about).join("\n"));
   }
@@ -224,7 +224,7 @@ if (door !== undefined) {
 }
 
 if (REST[0] === "update") {
-  process.exit(await (await import("./Deploy.ts")).update(help ? ["help"] : ARGS.slice(ARGS.indexOf("update") + 1)));
+  process.exit(await (await import("./Update.ts")).update(help ? ["help"] : ARGS.slice(ARGS.indexOf("update") + 1)));
 } else if (help || !fits) {
   const head = trail.length === 1 ? TREE.use : [...trail.slice(0, -1), cmd.use].join(" ");
   const all = rows(cmd, head, 0);

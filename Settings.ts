@@ -1,10 +1,10 @@
 import * as fs from "node:fs";
 import * as config from "./Config.ts";
-import { LABELS } from "./Pick.ts";
+import { LABELS } from "./lib/pick.ts";
 import { write_whole } from "./Write.ts";
-import { err_code, err_why } from "./Err.ts";
-import { get, rec } from "./Json.ts";
-import { VERSION } from "./Update.ts";
+import { err_code, err_why } from "./lib/err.ts";
+import { get, rec } from "./lib/json.ts";
+import { VERSION } from "./Version.ts";
 
 export type Row = {
   key     : string;
@@ -187,7 +187,7 @@ export namespace Settings {
       return { ...out, wrote: true };
     }
     const saved = [...Object.keys(set), ...(profiles === undefined ? [] : ["profiles"]), ...Object.keys(keys).map((name) => "key." + name)];
-    return { status: 200, body: { ...Settings.page(), saved }, saved, wrote: saved.length > 0 };
+    return { status: 200, body: { ...page(), saved }, saved, wrote: saved.length > 0 };
   }
 
   function profiles_in(x: unknown): Record<string, string[]> | null {

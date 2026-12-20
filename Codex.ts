@@ -1,16 +1,16 @@
 // Codex
 // =====
 // The Codex driver: one Codex thread (`codex app-server`, JSON-RPC on its
-// stdio) in the job's folder, with Codex's own tools, sandbox, config,
+// stdio) in the launch's folder, with Codex's own tools, sandbox, config,
 // instructions and compaction, its home the account's (CODEX_HOME), resumed
 // by the thread's id, running until it has nothing left to do: no message
 // waiting, its turn over. Montroop adds to it only its tools, as Codex's
 // dynamic tools in a namespace of their own, each call run by the holder
-// (io.call); and the job's prompt and first message. Codex asks before
+// (io.call); and the launch's prompt and first message. Codex asks before
 // every command, file change and MCP call that isn't read-only (the
-// approval policy "untrusted"), so a job that may not write has its file
+// approval policy "untrusted"), so a launch that may not write has its file
 // changes declined; every other request is accepted at once. Codex asks
-// the user questions only in plan mode, which jobs don't use; one that
+// the user questions only in plan mode, which launches don't use; one that
 // does come is refused, as no one here answers it. The ChatGPT sign-in stays Montroop's own (ChatGPT): Codex is handed its access
 // token and asks for a fresh one when the backend refuses it, so it never
 // holds or refreshes the refresh token. A usage limit is waited out (Limit),
@@ -19,19 +19,17 @@
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
-import type { Out } from "./Agent.ts";
-import { AskAI } from "./AskAI.ts";
+import type { Out, Spec } from "./protocol/model.ts";
 import { BIN } from "./Browser.ts";
 import { ChatGPT } from "./ChatGPT.ts";
 import * as config from "./Config.ts";
-import { retold, type Driver, type Io, type Job } from "./Driver.ts";
-import { err_why } from "./Err.ts";
-import { get, list, rec, str } from "./Json.ts";
+import { retold, type Driver, type Io, type Launch } from "./Driver.ts";
+import { err_why } from "./lib/err.ts";
+import { get, list, rec, str } from "./lib/json.ts";
 import { Limit } from "./Limit.ts";
 import { Loop } from "./Loop.ts";
-import type { Spec } from "./Machine.ts";
 import * as Prompts from "./Prompts.ts";
-import { HELD, MCP, Wire, type Ev } from "./Wire.ts";
+import { MCP_PREFIX, MCP, Wire, type Ev } from "./Wire.ts";
 
 const NO_BIN = "Codex isn't here: install it (npm install -g @openai/codex), or set codex in config.json to its path.";
 
@@ -40,7 +38,7 @@ const NO_BIN = "Codex isn't here: install it (npm install -g @openai/codex), or 
 // run outside it, which is accepted too
 const POLICY = { approvalPolicy: "untrusted", sandbox: "workspace-write" };
 
-// what the model is told of a file change a job that may not write makes
+// what the model is told of a file change a launch that may not write makes
 const NO_WRITE = "This job may not write: its edits are denied.";
 
 // the server requests no one here answers, refused
@@ -59,10 +57,10 @@ type Proc = { stdin: Bun.FileSink; stdout: ReadableStream<Uint8Array<ArrayBuffer
 // the ChatGPT sign-in's access token last handed to Codex
 type Signin = { given: string };
 
-// what a request of Codex's is answered with: the job and the holder's Io,
+// what a request of Codex's is answered with: the launch and the holder's Io,
 // its sign-in, and note, what the model is told of an item once it's done
 // (null: none)
-type Answering = { job: Job; io: Io; signin: Signin; note: (item: string | null, text: string) => void };
+type Answering = { job: Launch; io: Io; signin: Signin; note: (item: string | null, text: string) => void };
 
 // how a turn ended: done (its last reply), cut by a usage limit (when it
 // resets, if told), or failed (why)
@@ -232,7 +230,7 @@ export namespace Codex {
 
   // a word of the app's to the model
   function labeled(text: string): string {
-    return AskAI.labeled({ text, imgs: [], from: Prompts.sender("app") });
+    return Prompts.labeled({ text, imgs: [], from: Prompts.sender("app") });
   }
 
   // the codex it runs: config.json's, else the one installed on this
@@ -247,12 +245,12 @@ export namespace Codex {
 
   // the account's Codex home: a plan's own folder (its sign-in stays
   // Montroop's), an API key's not served here
-  function home_of(job: Job): string {
-    if (job.account.kind !== "plan") {
+  function home_of(launch: Launch): string {
+    if (launch.account.kind !== "plan") {
       throw new Error("Codex runs on a ChatGPT plan's sign-in, not an API key.");
     }
-    fs.mkdirSync(job.account.dir, { recursive: true, mode: 0o700 });
-    return job.account.dir;
+    fs.mkdirSync(launch.account.dir, { recursive: true, mode: 0o700 });
+    return launch.account.dir;
   }
 
   // Codex reads its user instructions from its home (CODEX_HOME, the
@@ -279,12 +277,12 @@ export namespace Codex {
   }
 
   // its variables: the holder's, without another OpenAI credential, in its
-  // home, trusting the CA the holder's own requests trust, with the job's
+  // home, trusting the CA the holder's own requests trust, with the launch's
   // browser on PATH
-  function env(job: Job, home: string): Record<string, string | undefined> {
+  function env(launch: Launch, home: string): Record<string, string | undefined> {
     const own = Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^(OPENAI_|CODEX_)/.test(k)));
     const ca = process.env.CODEX_CA_CERTIFICATE ?? process.env.NODE_EXTRA_CA_CERTS;
-    return { ...own, CODEX_HOME: home, ...(ca === undefined ? {} : { CODEX_CA_CERTIFICATE: ca }), PATH: [path.join(job.dir, BIN), own.PATH].filter((p) => p !== undefined).join(path.delimiter) };
+    return { ...own, CODEX_HOME: home, ...(ca === undefined ? {} : { CODEX_CA_CERTIFICATE: ca }), PATH: [path.join(launch.dir, BIN), own.PATH].filter((p) => p !== undefined).join(path.delimiter) };
   }
 
   // the app-server on proc's stdio: on, a notification; serve, a request
@@ -344,17 +342,17 @@ export namespace Codex {
   }
 
   // the connection made, signed in, and the thread started or resumed: its id
-  async function setup(server: Server, job: Job, resume: string, signin: Signin): Promise<string> {
+  async function setup(server: Server, launch: Launch, resume: string, signin: Signin): Promise<string> {
     await server.ask("initialize", { clientInfo: { name: "montroop", title: "Montroop", version: "1" }, capabilities: { experimentalApi: true } });
     server.tell("initialized");
     await server.ask("account/login/start", { type: "chatgptAuthTokens", ...await tokens(signin, false) });
-    const shared = { cwd: job.cwd, model: job.model === "" ? null : job.model, ...POLICY, ...(job.speed === "" || job.speed === "slow" ? {} : { serviceTier: job.speed }) };
+    const shared = { cwd: launch.cwd, model: launch.model === "" ? null : launch.model, ...POLICY, ...(launch.speed === "" || launch.speed === "slow" ? {} : { serviceTier: launch.speed }) };
     if (resume !== "") {
       await server.ask("thread/resume", { threadId: resume, ...shared, excludeTurns: true });
       return resume;
     }
-    const developer = [job.system, job.own].filter((s) => s !== "").join("\n\n");
-    const r = await server.ask("thread/start", { ...shared, ...(developer === "" ? {} : { developerInstructions: developer }), dynamicTools: job.tools.length === 0 ? [] : [{ type: "namespace", name: MCP, description: "Montroop's tools.", tools: job.tools.map(tool) }] });
+    const developer = [launch.system, launch.own].filter((s) => s !== "").join("\n\n");
+    const r = await server.ask("thread/start", { ...shared, ...(developer === "" ? {} : { developerInstructions: developer }), dynamicTools: launch.tools.length === 0 ? [] : [{ type: "namespace", name: MCP, description: "Montroop's tools.", tools: launch.tools.map(tool) }] });
     const id = str(get(get(r, "thread"), "id"));
     if (id === undefined) {
       throw new Error("Codex started no thread.");
@@ -395,7 +393,7 @@ export namespace Codex {
   }
 
   // a request of Codex's: an approval, accepted but for a file change of
-  // a job that may not write; one of Montroop's tools run by the holder; a
+  // a launch that may not write; one of Montroop's tools run by the holder; a
   // fresh access token; what no one here can answer, refused
   async function answer(method: string, params: unknown, { job, io, signin, note }: Answering): Promise<unknown> {
     const item = str(get(params, "itemId")) ?? null;
@@ -462,7 +460,7 @@ export namespace Codex {
       case "fileChange":
         return [{ k: "tool", id, name: "apply_patch", input: Wire.clip(list(get(item, "changes")).map((ch) => str(get(ch, "path")) ?? "").join("\n")) }];
       case "dynamicToolCall":
-        return [{ k: "tool", id, name: HELD + (str(get(item, "tool")) ?? ""), input: Wire.clip(JSON.stringify(get(item, "arguments") ?? {})) }];
+        return [{ k: "tool", id, name: MCP_PREFIX + (str(get(item, "tool")) ?? ""), input: Wire.clip(JSON.stringify(get(item, "arguments") ?? {})) }];
       case "mcpToolCall":
         return [{ k: "tool", id, name: "mcp__" + (str(get(item, "server")) ?? "") + "__" + (str(get(item, "tool")) ?? ""), input: Wire.clip(JSON.stringify(get(item, "arguments") ?? {})) }];
       case "webSearch":

@@ -4,7 +4,7 @@ import * as config from "./Config.ts";
 import type { Room } from "./Memory.ts";
 import { Owner } from "./Owner.ts";
 import { Team } from "./Team.ts";
-import { MEDIA } from "./View.ts";
+import { MEDIA } from "./lib/media.ts";
 import files from "./ui/dist/files.ts";
 
 export const FULL = "Montroop's disk is full; try again soon.";

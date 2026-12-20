@@ -1,27 +1,27 @@
 // Loop
 // ====
-// The driver over a vendor's API (a Wire, Agent): Montroop runs the model's
+// The driver over a vendor's API (a VendorApi, Api): Montroop runs the model's
 // loop, each tool call it makes run through the holder (io.call) and its
 // result sent in the next request, till a turn ends with none. Its first
-// message is the job's first blocks and the holder's first message, and
+// message is the launch's first blocks and the holder's first message, and
 // the conversation is kept in a transcript in the holder's folder, which
 // a later holder resumes by its id. The messages that come in go in
 // before the next request, and those still waiting when a turn ends start
-// another. A usage limit is waited out (Agent.step).
+// another. A usage limit is waited out (Api.step).
 
 import * as fs from "node:fs";
 import * as path from "node:path";
-import { Agent, type Item, type Out, type Step, type Use, type Wire as Api } from "./Agent.ts";
-import { AskAI, type Ask, type Event, type Vendor } from "./AskAI.ts";
+import type { Ask, End, Event, Item, Out, Spec, Step, Use, VendorApi } from "./protocol/model.ts";
+import { Api } from "./Api.ts";
+import type { Vendor } from "./lib/pick.ts";
 import * as config from "./Config.ts";
-import type { Driver, Io, Job } from "./Driver.ts";
-import { err_why } from "./Err.ts";
-import { rec } from "./Json.ts";
+import type { Driver, Io, Launch } from "./Driver.ts";
+import { err_why } from "./lib/err.ts";
+import { rec } from "./lib/json.ts";
 import { Limit } from "./Limit.ts";
-import type { Spec } from "./Machine.ts";
 import { Wire } from "./Wire.ts";
 
-// a native conversation's blocks for the wires: its request's end marked,
+// a native conversation's blocks for the vendors' APIs: its request's end marked,
 // so each request caches all of it (Anthropic.body, OpenAI.body)
 const GROWS = [{ text: "", mark: true }];
 
@@ -33,20 +33,20 @@ export namespace Loop {
     return path.join(dir, "loop-" + sdk + ".jsonl");
   }
 
-  export function asked(job: Job, vendor: Vendor): Ask {
+  export function asked(launch: Launch, vendor: Vendor): Ask {
     return {
       vendor,
-      model    : job.model,
-      effort   : job.effort,
-      speed    : job.speed,
-      system   : job.system,
-      own      : job.own,
+      model    : launch.model,
+      effort   : launch.effort,
+      speed    : launch.speed,
+      system   : launch.system,
+      own      : launch.own,
       blocks   : GROWS,
       imgs     : [],
-      searches : job.web,
+      searches : launch.web,
       server   : "",
       patient  : true,
-      account  : job.account.id,
+      account  : launch.account.id,
     };
   }
 
@@ -61,19 +61,20 @@ export namespace Loop {
     };
   }
 
-  export function over<S, E>(wire: Api<S, E>, vendor: Vendor): Driver {
+  export function over<S, E>(api: VendorApi<S, E>, vendor: Vendor): Driver {
     return async (job, io) => {
-      const ask = { ...Loop.asked(job, vendor), used: (tokens: number) => io.emit({ k: "used", tokens }) };
-      const key = wire.auth ? "" : config.KEYS[wire.key];
-      if (!key && !wire.auth) {
-        return { ok: false, text: "no API key: set " + wire.key.toUpperCase() + "_API_KEY" };
+      const ask = { ...asked(job, vendor), used: (tokens: number) => io.emit({ k: "used", tokens }) };
+      const key = api.auth ? "" : config.KEYS[api.key];
+      if (!key && !api.auth) {
+        return { ok: false, text: "no API key: set " + api.key.toUpperCase() + "_API_KEY" };
       }
       const abort = new AbortController();
-      const on = Loop.limits(io);
-      const run = { ask, on, abort, end: AskAI.end(""), limit: Limit.make(ask, on, abort.signal) };
+      const on = limits(io);
+      const end: End = { ok: false, text: "" };
+      const run = { ask, on, abort, end, limit: Limit.make(ask, on, abort.signal) };
       const c = job.context;
       const id = c.resume === "" ? crypto.randomUUID() : c.resume;
-      const file = Loop.transcript(job.dir, id);
+      const file = transcript(job.dir, id);
       const items: Item[] = c.resume === "" ? [] : read(file);
       const keep = (more: Item[]) => {
         items.push(...more);
@@ -91,10 +92,10 @@ export namespace Loop {
       keep([{ $: "User", parts: [...(items.length === 0 ? c.first : []), ...c.run, { text, mark: false }].filter((b) => b.text !== ""), imgs: [] }]);
       for (;;) {
         keep(await steered(io, items));
-        const step = await Agent.step(wire, run, key, (max) => wire.body(ask, items, job.tools, max), items);
+        const step = await Api.step(api, run, key, (max) => api.body(ask, items, job.tools, max), items);
         told(io, step);
         if (step.stop === "down" || step.stop === "lost" || step.stop === "fail") {
-          return { ok: false, text: step.refusal?.say ?? Agent.said(step.why) };
+          return { ok: false, text: step.refusal?.say ?? Api.said(step.why) };
         }
         const turn: Item = { $: "Turn", out: step.out, open: step.open, container: step.container };
         if (step.stop === "again") {
@@ -149,7 +150,7 @@ export namespace Loop {
   }
 
   // the messages that came in, as one, unless a server tool call is open:
-  // only its results may follow it (Agent.steered)
+  // only its results may follow it (Api.steered)
   async function steered(io: Io, items: Item[]): Promise<Item[]> {
     const turn = items.findLast((item) => item.$ === "Turn");
     if (turn?.$ === "Turn" && turn.open === true) {
@@ -163,7 +164,7 @@ export namespace Loop {
   // it made it, a server tool's (a web search) with its result
   function told(io: Io, step: Step): void {
     const uses = new Map(step.uses.map((u) => [u.id, u]));
-    for (const e of Agent.paired(step.entries)) {
+    for (const e of Api.paired(step.entries)) {
       const use = e.of === undefined ? undefined : uses.get(e.of);
       if (e.kind === "reply") {
         io.emit({ k: "text", text: e.text });
@@ -178,7 +179,7 @@ export namespace Loop {
     }
   }
 
-  // a tool call run by the holder (Agent.use)
+  // a tool call run by the holder (Api.use)
   async function called(io: Io, tools: Spec[], use: Use): Promise<Out> {
     if (!tools.some((t) => t.name === use.name)) {
       return { text: "No tool " + use.name + ".", fail: true };

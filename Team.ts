@@ -1,7 +1,7 @@
 import * as config from "./Config.ts";
 import { Disk } from "./Disk.ts";
-import { get as field, rec } from "./Json.ts";
-import { DRAWN, look_wrong } from "./Looks.ts";
+import { get as field, rec } from "./lib/json.ts";
+import { DRAWN, look_wrong } from "./lib/looks.ts";
 import * as Prompts from "./Prompts.ts";
 
 // prompt null: the default, which follows renames until it's edited;
@@ -79,12 +79,12 @@ export namespace Team {
   }
 
   export function active(): Agent[] {
-    return Team.all().filter((a) => a.archived === 0);
+    return all().filter((a) => a.archived === 0);
   }
 
   // the oldest active agent, whose chat takes what belongs to no agent
   export function first(): Agent {
-    return Team.active()[0] ?? Team.all()[0];
+    return active()[0] ?? all()[0];
   }
 
   export function get(id: string): Agent | null {
@@ -92,11 +92,11 @@ export namespace Team {
   }
 
   export function by_name(name: string): Agent | null {
-    return Team.all().find((a) => a.name.toLowerCase() === name.trim().toLowerCase()) ?? null;
+    return all().find((a) => a.name.toLowerCase() === name.trim().toLowerCase()) ?? null;
   }
 
   export function prompt(a: Agent): string {
-    return a.prompt ?? Team.default_prompt(a.name);
+    return a.prompt ?? default_prompt(a.name);
   }
 
   export function default_prompt(name: string): string {
@@ -112,10 +112,10 @@ export namespace Team {
     const about = text("about").trim();
     const picture = text("picture").trim() || head_random();
     const own = text("prompt").trim();
-    const was = id === null ? "" : Team.get(id)?.claude ?? "";
+    const was = id === null ? "" : get(id)?.claude ?? "";
     const sent = typeof field(x, "claude") === "string" ? text("claude").trim() : null;
     const claude = sent === null ? was : sent === config.PERSONAL ? "" : sent;
-    const taken = Team.by_name(name);
+    const taken = by_name(name);
     if (name === "" || name.length > NAME) {
       return "A name is 1 to " + NAME + " characters.";
     }
@@ -144,7 +144,7 @@ export namespace Team {
     if (claude !== was && claude !== "" && !config.claude_accounts().includes(claude)) {
       return "No Claude account " + claude + " is signed in: run `troop serve claude login --account " + claude + "` on the server.";
     }
-    return { name, about, picture, prompt: own === Team.default_prompt(name) ? null : own, claude };
+    return { name, about, picture, prompt: own === default_prompt(name) ? null : own, claude };
   }
 
   // an edit of a: what x doesn't send stays as it is (a default prompt
@@ -158,8 +158,8 @@ export namespace Team {
       return odd + " is text.";
     }
     const name = field(x, "name");
-    const prompt = a.prompt ?? Team.default_prompt(typeof name === "string" ? name.trim() : a.name);
-    return Team.fields({ name: a.name, about: a.about, picture: a.picture, prompt, ...x }, a.id);
+    const prompt = a.prompt ?? default_prompt(typeof name === "string" ? name.trim() : a.name);
+    return fields({ name: a.name, about: a.about, picture: a.picture, prompt, ...x }, a.id);
   }
 
   // why an agent can't make this change of its own settings (leader: its
@@ -193,30 +193,30 @@ export namespace Team {
     let id = "";
     do {
       id = "a" + Math.random().toString(36).slice(2, 9);
-    } while (Team.get(id) !== null);
+    } while (get(id) !== null);
     return id;
   }
 
   export function add(f: Fields): Agent {
     const id = new_id();
     Disk.open().query("insert into agents (id, name, about, picture, prompt, made, claude) values (?, ?, ?, ?, ?, ?, ?)").run(id, f.name, f.about, f.picture, f.prompt, Date.now(), f.claude);
-    return Team.get(id) as Agent;
+    return get(id) as Agent;
   }
 
   export function set(id: string, f: Fields, who: Version["who"]): Agent | null {
     const db = Disk.open();
-    const was = Team.get(id);
+    const was = get(id);
     db.transaction(() => {
       if (was !== null && was.prompt !== f.prompt) {
         keep(id, was.prompt, who);
       }
       db.query("update agents set name = ?, about = ?, picture = ?, prompt = ?, claude = ? where id = ?").run(f.name, f.about, f.picture, f.prompt, f.claude, id);
     })();
-    return Team.get(id);
+    return get(id);
   }
 
   export function versions(a: Agent): Version[] {
-    return kept(a.id).map((v) => ({ ...v, prompt: v.prompt ?? Team.default_prompt(a.name) }));
+    return kept(a.id).map((v) => ({ ...v, prompt: v.prompt ?? default_prompt(a.name) }));
   }
 
   // the instructions for all mons, which every mon's system prompt
@@ -232,8 +232,8 @@ export namespace Team {
   // the rules set to text: why not, or null. The ones before go into
   // their history, unless they were none
   export function rules_set(text: string, who: Version["who"]): string | null {
-    const wrong = Team.rules_wrong(text);
-    const was = Team.rules();
+    const wrong = rules_wrong(text);
+    const was = rules();
     if (wrong !== null || text.trim() === was) {
       return wrong;
     }

@@ -4,19 +4,19 @@
 // the subagents idle for ARCHIVE_DAYS archived (Sessions.sweep), and each
 // week the worktrees in the agents' scratch folders that hold nothing to
 // keep and that nothing touched for WORKTREE_DAYS removed, their branches
-// kept (Worktree.retire).
+// kept (Worktree.remove_stale).
 
 import * as fs from "node:fs";
 import * as path from "node:path";
 import * as config from "./Config.ts";
 import { Disk } from "./Disk.ts";
-import { err_why } from "./Err.ts";
-import { Machine } from "./Machine.ts";
+import { err_why } from "./lib/err.ts";
+import { DeviceTools } from "./DeviceTools.ts";
 import { Session } from "./Session.ts";
 import { Sessions } from "./Sessions.ts";
 import { Team } from "./Team.ts";
 import { NOTE, Todo } from "./Todo.ts";
-import { size_show } from "./View.ts";
+import { size_show } from "./lib/media.ts";
 import { Worktree } from "./Worktree.ts";
 
 type Left = { agent: string; key: string; line: string };
@@ -53,8 +53,8 @@ function opened() {
 export namespace Cleanup {
 
   export function start(): void {
-    Cleanup.tick(Date.now());
-    setInterval(() => Cleanup.tick(Date.now()), TICK).unref();
+    tick(Date.now());
+    setInterval(() => tick(Date.now()), TICK).unref();
   }
 
   export function tick(now: number): void {
@@ -120,12 +120,12 @@ export namespace Cleanup {
     return left.map((l) => ({ ...l, line: clipped(l.line, LINE) })).filter((l) => (room -= l.line.length + 1) >= 0);
   }
 
-  // a worktree retired; an old folder that is no worktree, to tell
+  // a worktree removed; an old folder that is no worktree, to tell
   function swept(agent: string, c: string, before: number): Left[] {
     const git = path.join(c, ".git");
     const repo = fs.existsSync(git);
     if (repo && fs.statSync(git).isFile()) {
-      Worktree.retire(c, before);
+      Worktree.remove_stale(c, before);
       return [];
     }
     const at = fs.statSync(c).mtimeMs;
@@ -137,7 +137,7 @@ export namespace Cleanup {
 
   function scratch(before: number): Left[] {
     const owned = Session.list(null).map((s) => s.worktree);
-    const left = Team.all().flatMap((a) => candidates(Machine.agent_dir(a.id)).filter((c) => !owned.some((w) => overlaps(w, c))).flatMap((c) => swept(a.id, c, before)));
+    const left = Team.all().flatMap((a) => candidates(DeviceTools.agent_dir(a.id)).filter((c) => !owned.some((w) => overlaps(w, c))).flatMap((c) => swept(a.id, c, before)));
     Session.repos().filter((r) => fs.existsSync(r)).forEach(Worktree.prune);
     return left;
   }

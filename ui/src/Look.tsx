@@ -1,8 +1,9 @@
 import { CheckIcon } from "@phosphor-icons/react";
 import { useState, type CSSProperties, type ReactNode } from "react";
-import { text_of } from "../../Json.ts";
-import * as View from "../../View.ts";
-import { BODIES, DETAILS, LOOKS, type Part } from "../../Looks.ts";
+import { text_of } from "../../lib/json.ts";
+import type { Mate } from "../../protocol/app.ts";
+import { post } from "../../lib/post.ts";
+import { BODIES, DETAILS, LOOKS, type Part } from "../../lib/looks.ts";
 import { Avatar, look_of, look_text, Outline, type Look as Drawn, type Mood } from "./Avatar.tsx";
 import { Back, useBack } from "./Back.tsx";
 import { MOODS, useMontroop } from "./Montroop.ts";
@@ -22,7 +23,7 @@ async function save(agent: string, look: Drawn): Promise<string> {
   if (a === undefined) {
     return "Could not read the mon. Try again in a moment.";
   }
-  const out = await View.post("/api/agents/" + agent, { name: a.name, about: a.about, prompt: a.prompt, picture: look_text(look) });
+  const out = await post("/api/agents/" + agent, { name: a.name, about: a.about, prompt: a.prompt, picture: look_text(look) });
   return out.error === undefined ? "" : text_of(out.error, "Could not save the look.");
 }
 
@@ -36,7 +37,7 @@ function Colors({ list, on, pick, label }: { list: string[]; on: string; pick: (
 
 // the avatar's editor, opened once the agent is known: every pick shows on
 // the big one at once, in the mood chosen to try it
-function Editor({ agent, mate }: { agent: string; mate: View.Mate }): ReactNode {
+function Editor({ agent, mate }: { agent: string; mate: Mate }): ReactNode {
   const back = useBack("/a/" + agent + "/edit");
   const [look, setLook] = useState(() => look_of(mate.picture, agent));
   const [mood, setMood] = useState<Mood>("idle");

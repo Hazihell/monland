@@ -75,7 +75,7 @@ export namespace Diff {
 
   // a unified diff, cut after most lines
   export function unified(a: string, b: string, most: number): string {
-    const out = Diff.hunks(a, b).flatMap((h) => {
+    const out = hunks(a, b).flatMap((h) => {
       const [olds, news] = [h.lines.filter((l) => l.op !== "+").length, h.lines.filter((l) => l.op !== "-").length];
       return ["@@ -" + h.old_line + "," + olds + " +" + h.new_line + "," + news + " @@", ...h.lines.map((l) => l.op + l.text)];
     });

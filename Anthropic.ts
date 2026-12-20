@@ -1,6 +1,5 @@
-import type { Ask, Block, Img } from "./AskAI.ts";
-import { get, text_of } from "./Json.ts";
-import { Agent, type Emit, type Entry, type Item, type Step, type Tool, type Use, type Wire } from "./Agent.ts";
+import type { Ask, Block, Emit, Entry, Img, Item, Step, Spec, Use, VendorApi } from "./protocol/model.ts";
+import { get, parse, text_of } from "./lib/json.ts";
 
 type Content = {
   type         : string;
@@ -79,7 +78,7 @@ export namespace Anthropic {
     return out;
   }
 
-  function body(ask: Ask, items: Item[], tools: Tool[], max: number): unknown {
+  function body(ask: Ask, items: Item[], tools: Spec[], max: number): unknown {
     const defs: object[] = tools.map((t) => ({ name: t.name, description: t.info, input_schema: t.schema, eager_input_streaming: true }));
     if (ask.searches > 0) {
       // (pages read, not asked for: a call pause_turn left open needs its tool)
@@ -123,13 +122,13 @@ export namespace Anthropic {
         return { role: "assistant", content: [...item.out] };
       }
       case "Back": {
-        const content = item.backs.map((b) => ({
+        const results = item.backs.map((b) => ({
           type         : "tool_result",
           tool_use_id : b.id,
-          content     : Anthropic.content([b.out.text], b.out.imgs ?? []),
+          content     : content([b.out.text], b.out.imgs ?? []),
           is_error    : b.out.fail,
         }));
-        return { role: "user", content };
+        return { role: "user", content: results };
       }
     }
   }
@@ -232,13 +231,10 @@ export namespace Anthropic {
   }
 
   function step(st: State, ask: Ask): Step {
-    if (st.used !== null) {
-      Agent.cached(ask, st.used.read, st.used.write, st.used.input);
-    }
     const uses: Use[] = [];
     st.blocks.forEach((b, k) => {
       if (st.json[k] !== undefined) {
-        b.input = Agent.parse(st.json[k]);
+        b.input = parse(st.json[k] || "{}");
       }
       if (b.type === "tool_use") {
         uses.push({ id: b.id ?? "", name: b.name ?? "", input: b.input });
@@ -252,7 +248,7 @@ export namespace Anthropic {
     const open = out.some((b) => b.type === "server_tool_use" && !ran.has(b.id));
     const slow = ask.speed === "fast" && st.speed !== "fast";
     const note = slow ? "ran at " + st.speed + " speed" : "";
-    const step: Step = { out, uses, entries: entries(out, st.docs), stop: "done", why: "", note, open, container: st.container ?? undefined };
+    const step: Step = { out, uses, entries: entries(out, st.docs), stop: "done", why: "", note, open, container: st.container ?? undefined, used: st.used ?? undefined };
     if (st.error !== null) {
       const stop = st.error.type === "rate_limit_error" ? "limit" : ["overloaded_error", "api_error"].includes(st.error.type) ? "busy" : "fail";
       return { ...step, stop, why: st.error.type + ": " + st.error.message };
@@ -357,7 +353,7 @@ export namespace Anthropic {
     return JSON.stringify(c);
   }
 
-  export const wire: Wire<State, Event> = {
+  export const api: VendorApi<State, Event> = {
     key     : "anthropic",
     idle    : 300e3,
     url     : "https://api.anthropic.com/v1/messages",

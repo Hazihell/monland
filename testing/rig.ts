@@ -6,9 +6,9 @@
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
-import type { Job } from "../Driver.ts";
+import type { Launch } from "../Driver.ts";
 import { Hold } from "../Hold.ts";
-import { wake_text } from "../Wake.ts";
+import { wake_text } from "../lib/wake.ts";
 import { VERSION } from "../Wire.ts";
 import { ACCOUNT, EMAIL, type Order } from "./fake/server.ts";
 
@@ -442,10 +442,10 @@ export function signed(dir: string): string {
 // the folder of a holder before it, whose run it goes on with, its stderr
 // in its file stderr; env: its variables beyond the suite's and its home's
 // (home); more: its start's fields beyond these
-export async function hold(home: string, job: Omit<Job, "dir">, prompt: string, meanwhile = (_dir: string) => Promise.resolve(), dir = fs.mkdtempSync(path.join(os.tmpdir(), "hold-")), env: Record<string, string> = {}, more: object = {}): Promise<ReturnType<typeof Hold.told>> {
+export async function hold(home: string, launch: Omit<Launch, "dir">, prompt: string, meanwhile = (_dir: string) => Promise.resolve(), dir = fs.mkdtempSync(path.join(os.tmpdir(), "hold-")), env: Record<string, string> = {}, more: object = {}): Promise<ReturnType<typeof Hold.told>> {
   const ends = () => Hold.told(dir).filter((x) => x.ev.k === "end").length;
   const before = ends();
-  fs.writeFileSync(path.join(dir, "start.json"), JSON.stringify({ job, prompt, tools: job.tools, sock: path.join(dir, "hold.sock"), ...more }));
+  fs.writeFileSync(path.join(dir, "start.json"), JSON.stringify({ job: launch, prompt, tools: launch.tools, sock: path.join(dir, "hold.sock"), ...more }));
   const p = Bun.spawn(["bun", path.join(ROOT, "Cli.ts"), "hold", dir], { env: { ...process.env, TROOP_DIR: home, HOME: home, ...env }, stdio: ["ignore", "ignore", Bun.file(path.join(dir, "stderr"))] });
   await meanwhile(dir);
   // with no server to take what it told, it would wait a minute to exit

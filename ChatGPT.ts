@@ -1,11 +1,10 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
-import type { Ask } from "./AskAI.ts";
-import type { Emit, Item, Refusal, Tool, Wire } from "./Agent.ts";
+import type { Ask, Emit, Item, Refusal, Spec, VendorApi } from "./protocol/model.ts";
 import { OpenAI, type Event, type Output, type State } from "./OpenAI.ts";
 import * as config from "./Config.ts";
-import { err_why } from "./Err.ts";
-import { get, str, text_of } from "./Json.ts";
+import { err_why } from "./lib/err.ts";
+import { get, str, text_of } from "./lib/json.ts";
 import { write_whole } from "./Write.ts";
 
 type Tokens = { id_token: string; access_token: string; refresh_token: string; account_id: string };
@@ -256,7 +255,7 @@ export namespace ChatGPT {
   // the body Codex sends, its fields in its order, of openai-api's parts:
   // the system prompt as `instructions` (the backend requires it), no
   // max_output_tokens, cache breakpoints nor tool-call cap
-  function body(ask: Ask, items: Item[], tools: Tool[], max: number): unknown {
+  function body(ask: Ask, items: Item[], tools: Spec[], max: number): unknown {
     const api = OpenAI.body({ ...ask, speed: "slow" }, items, tools, max);
     return {
       model               : api.model,
@@ -344,7 +343,7 @@ export namespace ChatGPT {
     return typeof allowed === "boolean" ? allowed && get(limit, "limit_reached") !== true : null;
   }
 
-  export const wire: Wire<Sub, Event> = {
+  export const api: VendorApi<Sub, Event> = {
     key     : "",
     idle    : 1200e3,
     url     : RESPONSES,
@@ -352,7 +351,7 @@ export namespace ChatGPT {
     // the backend routes its cache by the session-id header
     headers : (token, ask) => ({ ...headers(token), "session-id": OpenAI.session(ask), "thread-id": OpenAI.session(ask) }),
     body    : (ask, items, tools, max) => body(ask, items, tools, max),
-    start   : (ask, items) => ({ ...OpenAI.wire.start(ask, items), items: [] }),
+    start   : (ask, items) => ({ ...OpenAI.api.start(ask, items), items: [] }),
     read    : (st, ev, on) => read(st, ev, on),
     begun   : (ev) => ev.type === "response.output_item.added",
     step    : (st, ask) => ({ ...OpenAI.step(st, ask), note: "" }),

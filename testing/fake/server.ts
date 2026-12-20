@@ -1,5 +1,5 @@
 import * as crypto from "node:crypto";
-import { get, list, str } from "../../Json.ts";
+import { get, list, str } from "../../lib/json.ts";
 import { CASES, type Kind, type Vendor } from "./cases.ts";
 
 export type Order =

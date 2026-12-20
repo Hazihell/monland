@@ -1,5 +1,6 @@
 import * as fs from "node:fs";
 import * as config from "./Config.ts";
+import type { Said } from "./protocol/model.ts";
 import AGENT from "./prompts/agent.md" with { type: "text" };
 import COMPACT from "./prompts/compact.md" with { type: "text" };
 import COMPACT_AGENT from "./prompts/compact-agent.md" with { type: "text" };
@@ -74,4 +75,8 @@ export function fill(text: string, vars: Record<string, string>): string {
 export function sender(key: "user" | "app" | "timer" | "job" | "agent"): string {
   const line = prompt("senders").split("\n").find((l) => l.startsWith(key + ":"));
   return line === undefined ? key : line.slice(key.length + 1).trim();
+}
+
+export function labeled(said: Said, working = false): string {
+  return prompt(working ? "message-working" : "message", { from: said.from }) + (working ? "\n" : "\n\n") + said.text;
 }

@@ -1,9 +1,10 @@
 import { ArrowSquareOutIcon, CheckCircleIcon, WarningIcon } from "@phosphor-icons/react";
 import { useEffect, useState, type ReactNode } from "react";
 import { create } from "zustand";
-import { text_of } from "../../Json.ts";
-import type { Line, State, Whose } from "../../SignIns.ts";
-import * as View from "../../View.ts";
+import { text_of } from "../../lib/json.ts";
+import type { Whose, SignInState } from "../../protocol/model.ts";
+import type { Line } from "../../SignIns.ts";
+import { post } from "../../lib/post.ts";
 
 type Step =
   | { $: "closed" }
@@ -30,13 +31,13 @@ function step_set(key: string, step: Step): void {
 
 async function start(whose: Whose, key: string): Promise<void> {
   step_set(key, { $: "starting" });
-  const out = await View.post("/api/signins", whose);
+  const out = await post("/api/signins", whose);
   step_set(key, out.error === undefined ? { $: "open", id: text_of(out.id), url: text_of(out.url), code: "", sending: false } : { $: "failed", why: text_of(out.error) });
 }
 
 async function send(key: string, step: Extract<Step, { $: "open" }>): Promise<void> {
   step_set(key, { ...step, sending: true });
-  const out = await View.post("/api/signins/code", { id: step.id, code: step.code });
+  const out = await post("/api/signins/code", { id: step.id, code: step.code });
   step_set(key, out.error === undefined ? { $: "done" } : { $: "failed", why: text_of(out.error) });
 }
 
@@ -86,7 +87,7 @@ function calendar_day(at: number): number {
   return Date.UTC(d.getFullYear(), d.getMonth(), d.getDate());
 }
 
-function said(s: State): string {
+function said(s: SignInState): string {
   return s.$ === "out" ? "Not signed in."
     : s.$ === "ended" ? "Its sign-in ended" + (s.ended === null ? "." : " " + when(s.ended) + ".")
     : s.ends === null ? "Signed in."
@@ -94,7 +95,7 @@ function said(s: State): string {
     : "Signed in till " + when(s.ends) + ".";
 }
 
-function soon(s: State): boolean {
+function soon(s: SignInState): boolean {
   return s.$ === "in" && s.ends !== null && s.ends - Date.now() <= WEEK;
 }
 

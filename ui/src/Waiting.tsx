@@ -1,10 +1,11 @@
 import { CaretDownIcon, ChatCircleTextIcon, CheckIcon } from "@phosphor-icons/react";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { useId, useState, type ReactNode } from "react";
-import { text_of } from "../../Json.ts";
-import * as Md from "../../Md.ts";
+import { text_of } from "../../lib/json.ts";
+import * as Md from "../../lib/md.ts";
 import type { Item } from "../../Todo.ts";
-import * as View from "../../View.ts";
+import { post } from "../../lib/post.ts";
+import type * as App from "../../protocol/app.ts";
 import { Face } from "./Avatar.tsx";
 import { Back } from "./Back.tsx";
 import { Blocks, short_links, Spans } from "./Markdown.tsx";
@@ -14,9 +15,9 @@ import { useNow } from "./Works.tsx";
 
 const MINUTE = 60e3;
 
-type Held = { agent: string; name: string; picture: string; w: View.Waiting };
+type WaitingItem = { agent: string; name: string; picture: string; w: App.Waiting };
 
-const key = (h: Held) => h.agent + "/" + h.w.id;
+const key = (h: WaitingItem) => h.agent + "/" + h.w.id;
 
 const todo_url = (agent: string) => "/api/agents/" + agent + "/todo";
 
@@ -47,7 +48,7 @@ export function ToChat({ agent, w, off = false }: { agent: string; w: { id: numb
   return <button type="button" className="round to-chat" aria-label="Add to chat" title="Add to chat" disabled={off} onClick={() => add(w)}><ChatCircleTextIcon size={20} /></button>;
 }
 
-function Card({ h, handled, tick }: { h: Held; handled: boolean; tick: () => void }): ReactNode {
+function Card({ h, handled, tick }: { h: WaitingItem; handled: boolean; tick: () => void }): ReactNode {
   const id = useId();
   const [open, setOpen] = useState(false);
   const [text, setText] = useState<string | null | undefined>(undefined);
@@ -55,7 +56,7 @@ function Card({ h, handled, tick }: { h: Held; handled: boolean; tick: () => voi
     setOpen(!open);
     if (!open && typeof text !== "string") {
       setText(undefined);
-      void View.post(todo_url(h.agent), { action: "show" }).then((out) => setText(out.ok === true ? (out.todo as Item[]).find((i) => i.id === h.w.id)?.note ?? "" : null));
+      void post(todo_url(h.agent), { action: "show" }).then((out) => setText(out.ok === true ? (out.todo as Item[]).find((i) => i.id === h.w.id)?.note ?? "" : null));
     }
   };
   return (
@@ -81,21 +82,21 @@ function Card({ h, handled, tick }: { h: Held; handled: boolean; tick: () => voi
 
 export function Waiting(): ReactNode {
   const team = useMontroop((s) => s.team);
-  const live = team.filter((m) => m.archived === 0).flatMap((m) => m.waits.map((w): Held => ({ agent: m.id, name: m.name, picture: m.picture, w })));
-  const [kept, setKept] = useState(() => new Map<string, Held>());
+  const live = team.filter((m) => m.archived === 0).flatMap((m) => m.waits.map((w): WaitingItem => ({ agent: m.id, name: m.name, picture: m.picture, w })));
+  const [kept, setKept] = useState(() => new Map<string, WaitingItem>());
   const [ticked, setTicked] = useState(() => new Set<string>());
   const fresh = live.filter((h) => JSON.stringify(kept.get(key(h))) !== JSON.stringify(h));
   if (fresh.length > 0) {
-    setKept(new Map([...kept, ...fresh.map((h): [string, Held] => [key(h), h])]));
+    setKept(new Map([...kept, ...fresh.map((h): [string, WaitingItem] => [key(h), h])]));
   }
   const waiting = new Set(live.map(key));
-  const mons = new Map<string, Held[]>();
+  const mons = new Map<string, WaitingItem[]>();
   for (const h of [...kept.values()].sort((a, b) => a.w.since - b.w.since)) {
     mons.set(h.agent, [...(mons.get(h.agent) ?? []), h]);
   }
-  const tick = (h: Held) => {
+  const tick = (h: WaitingItem) => {
     setTicked((all) => new Set(all).add(key(h)));
-    void View.post(todo_url(h.agent), { action: "update", items: [{ id: h.w.id, state: "done" }] }).then((out) => {
+    void post(todo_url(h.agent), { action: "update", items: [{ id: h.w.id, state: "done" }] }).then((out) => {
       if (out.ok !== true) {
         note(text_of(out.error, "Could not tick it."));
         setTicked((all) => new Set([...all].filter((k) => k !== key(h))));

@@ -1,16 +1,12 @@
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
-import type { Out } from "./Agent.ts";
-import { CAP, clip, clip_end } from "./Clip.ts";
-import { err_code, err_why } from "./Err.ts";
-import { get, list as listed, rec, text_of } from "./Json.ts";
-import { FIT, HEAD, IMAGE, image_kind, MOVED, PIXELS } from "./View.ts";
-
-// cwd: the agent whose scratch folder it runs in; session: the subagent
-// of that agent's that started it, whose report a job it moves to is, and
-// ask: which of that subagent's tasks it was for
-export type Job = { name: string; input: Record<string, unknown>; cwd: string; session?: string; ask?: number };
+import type { Out, Spec } from "./protocol/model.ts";
+import { CAP, clip, clip_end } from "./lib/clip.ts";
+import { err_code, err_why } from "./lib/err.ts";
+import { get, list as listed, rec, text_of } from "./lib/json.ts";
+import { type Bg, type DeviceRequest, MOVED } from "./protocol/app.ts";
+import { FIT, HEAD, IMAGE, image_kind, PIXELS } from "./lib/media.ts";
 
 type Stream = NonNullable<Probe["streams"]>[number];
 
@@ -18,9 +14,6 @@ type Probe = {
   streams? : { index?: number; codec_name?: string; width?: number; height?: number; sample_aspect_ratio?: string; avg_frame_rate?: string; r_frame_rate?: string; nb_frames?: string; duration?: string; side_data_list?: { rotation?: number }[] }[];
   format?  : { duration?: string; format_name?: string; start_time?: string };
 };
-
-// defer: Claude Code loads it only once the model finds it by ToolSearch
-export type Spec = { name: string; info: string; schema: object; defer?: boolean };
 
 // user: for the user to invoke, by /name in a message (its SKILL.md says
 // disable-model-invocation: true), so no prompt lists it
@@ -41,12 +34,6 @@ const UID = String(process.getuid?.() ?? "");
 const PS  = process.platform === "darwin" ? ["ps", "-wwE", "-U", UID, "-o", "pid=,pgid=,command="] : ["ps", "-wwe", "-u", UID, "-o", "pid=,pgid=,args=", "e"];
 
 const SHELLS = new Map<Bun.Subprocess, string>();
-
-// tag: what the server started a run timer's job with, told back as it
-// ends; none: a call's shell that outlasted it; session, ask: the
-// subagent that made that call and for which of its tasks, none for its
-// agent
-export type Bg = { id: string; agent: string; command: string; since: number; tag?: string; session?: string; ask?: number };
 
 // the shells that outlasted their call, and what the device does when one
 // starts or ends (Device.ts; text: its report, null for one ended with its
@@ -101,7 +88,7 @@ export function spec(name: string, info: string, fields: object, need: string[])
   return { name, info, schema };
 }
 
-export namespace Machine {
+export namespace DeviceTools {
 
   // a leading ~ is the home folder, as in a shell; ~user is left alone
   export function home(p: string): string {
@@ -116,20 +103,20 @@ export namespace Machine {
     return path.join(home(SCRATCH), path.basename(agent));
   }
 
-  export async function run(job: Job, signal: AbortSignal): Promise<Out> {
-    const cwd = agent_dir(job.cwd);
-    const input = job.input;
+  export async function run(request: DeviceRequest, signal: AbortSignal): Promise<Out> {
+    const cwd = agent_dir(request.cwd);
+    const input = request.input;
     const file = at(cwd, String(input.path));
     try {
       fs.mkdirSync(cwd, { recursive: true });
-      switch (job.name) {
+      switch (request.name) {
         case "shell": {
           const t = input.timeout ?? WAIT;
           const secs = typeof t === "number" || (typeof t === "string" && t.trim() !== "") ? Number(t) : NaN;
           if (!(Number.isInteger(secs) && secs >= TIMEOUT[0] && secs <= TIMEOUT[1])) {
             return { text: "shell's timeout is the seconds to wait for the command, a whole number from " + TIMEOUT[0] + " to " + TIMEOUT[1] + " (then it moves to the background). Nothing was run.", fail: true };
           }
-          return await shell(cwd, String(input.command), secs * 1e3, signal, job.session === undefined ? {} : { session: job.session, ask: job.ask ?? 0 });
+          return await shell(cwd, String(input.command), secs * 1e3, signal, request.session === undefined ? {} : { session: request.session, ask: request.ask ?? 0 });
         }
         // a run timer's command: a job from its start, with its variables
         case "run": {
@@ -173,7 +160,7 @@ export namespace Machine {
           return { text: "Removed " + agent_dir(agent) + ".", fail: false };
         }
         default: {
-          return { text: "No tool " + job.name + ".", fail: true };
+          return { text: "No tool " + request.name + ".", fail: true };
         }
       }
     } catch (err) {
@@ -192,15 +179,15 @@ export namespace Machine {
     const out = clip();
     SHELLS.set(proc, agent);
     const readers = decoded_output(proc);
-    const kill = () => {
+    const end_group = () => {
       if (!WIN || group_may_hold_job(proc)) {
-        Machine.kill(-proc.pid);
+        kill(-proc.pid);
       }
       readers.forEach((r) => {
         r.cancel().catch(() => undefined);
       });
     };
-    signal.addEventListener("abort", kill, { once: true });
+    signal.addEventListener("abort", end_group, { once: true });
     const jobs = path.join(path.dirname(cwd), "jobs");
     const log = { file: path.join(jobs, "." + crypto.randomUUID() + ".log"), ok: true };
     try {
@@ -221,7 +208,7 @@ export namespace Machine {
     };
     const read = read_into(readers, { add }).then(() => proc.exited);
     const ended = its.tag !== undefined ? "late" : await within(read, ms);
-    signal.removeEventListener("abort", kill);
+    signal.removeEventListener("abort", end_group);
     const shown = () => {
       const text = (WIN ? out.text().replace(/\r\n/g, "\n") : out.text()).replace(/\n$/, "");
       return text === "" ? "" : text + "\n";
@@ -697,7 +684,7 @@ export namespace Machine {
 
 }
 
-const DIR = Bun.hash(path.resolve(Machine.home(process.env.TROOP_DIR ?? "~/.montroop"))).toString(36);
+const DIR = Bun.hash(path.resolve(DeviceTools.home(process.env.TROOP_DIR ?? "~/.montroop"))).toString(36);
 const MARK = DIR + ":" + process.pid;
 
 // a SKILL.md's YAML frontmatter, from its first 64 KB; a regular file only,

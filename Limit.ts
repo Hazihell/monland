@@ -1,9 +1,10 @@
-import { AGAIN, type Ask, type Event, type Vendor } from "./AskAI.ts";
-import { TRIES } from "./Agent.ts";
+import type { Vendor } from "./lib/pick.ts";
+import { AGAIN, type Ask, type Event, TRIES } from "./protocol/model.ts";
 import { ChatGPT } from "./ChatGPT.ts";
 import * as config from "./Config.ts";
-import { Machine } from "./Machine.ts";
-import { limit_note } from "./View.ts";
+import { DeviceTools } from "./DeviceTools.ts";
+import type { Limits } from "./Wire.ts";
+import { limit_note } from "./lib/time.ts";
 
 export type Limit = {
   ask    : Ask;
@@ -15,9 +16,6 @@ export type Limit = {
 
 export type Off = { why: string; say: string; until?: number; limits: number; extra?: boolean };
 
-// the accounts known limited, each till when (null: lifted)
-export type Limits = Array<[string, number | null]>;
-
 // a vendor's account a call runs on (account: the sign-in's name, for a
 // vendor with several)
 type Account = { vendor: Vendor; account?: string };
@@ -26,7 +24,7 @@ type Account = { vendor: Vendor; account?: string };
 // service asked whether the limit is gone (by default the call itself,
 // woken); extra: it waits out extra usage, not a refusal, so only its
 // reset or resume ends it, as asking again would bill
-type Waiting = { key: string; vendor: Vendor; poke: () => void; probe: () => void; extra: boolean };
+type LimitWait = { key: string; vendor: Vendor; poke: () => void; probe: () => void; extra: boolean };
 
 const LONG  = 60e3;
 export const LIMIT = 1800e3;
@@ -47,7 +45,7 @@ const LIMITS = new Map<string, number>();
 // keeps track (a holder's; null: lifted)
 const MOVED: { on: boolean; limits: Map<string, number | null> } = { on: false, limits: new Map() };
 
-const PARKED = new Set<Waiting>();
+const PARKED = new Set<LimitWait>();
 
 const USAGE: Partial<Record<Vendor, () => Promise<boolean | null>>> = { "openai-sub": () => ChatGPT.clear() };
 const POLLS = new Map<string, Timer>();
@@ -72,7 +70,7 @@ export namespace Limit {
 
   // extra: what stopped it was extra usage, not a refusal
   export async function hit(l: Limit, told: number | null, acted: boolean, why: string, extra = false): Promise<Off | null> {
-    const { ms, known } = Limit.wait_for(told, l.n, l.ask.patient ? AGAIN : LIMIT);
+    const { ms, known } = wait_for(told, l.n, l.ask.patient ? AGAIN : LIMIT);
     if (ends(l.ask, acted, ms)) {
       return off(why, told, l.ask, l.n, extra);
     }
@@ -116,10 +114,10 @@ export namespace Limit {
       l.on({ $: "Limit", limit: { until: Date.now() + ms, known, vendor, extra } });
     }
     if (!parked) {
-      Limit.busy(l.on, ms);
+      busy(l.on, ms);
     }
     try {
-      await Limit.wait(l.ask, ms, AbortSignal.any([l.signal, wake.signal]), { extra });
+      await wait(l.ask, ms, AbortSignal.any([l.signal, wake.signal]), { extra });
     } finally {
       l.poke = () => {};
       if (parked) {
@@ -137,17 +135,17 @@ export namespace Limit {
   // (lift) or the service says the limit is gone (poll)
   export async function wait(on: Account, ms: number, signal: AbortSignal, how: { probe?: () => void; extra?: boolean } = {}): Promise<void> {
     if (ms < LONG) {
-      return Machine.nap(ms, signal);
+      return DeviceTools.nap(ms, signal);
     }
     const wake = new AbortController();
     const poke = () => wake.abort();
-    const me = { key: Limit.key(on), vendor: on.vendor, poke, probe: how.probe ?? poke, extra: how.extra === true };
+    const me = { key: key(on), vendor: on.vendor, poke, probe: how.probe ?? poke, extra: how.extra === true };
     PARKED.add(me);
     if (!me.extra) {
       poll_soon(me.key);
     }
     try {
-      await Machine.nap(ms, AbortSignal.any([signal, wake.signal]));
+      await DeviceTools.nap(ms, AbortSignal.any([signal, wake.signal]));
     } finally {
       PARKED.delete(me);
       poll_off(me.key);
@@ -167,7 +165,7 @@ export namespace Limit {
     if (Date.now() - (WOKE.get(key) ?? -Infinity) < POLL) {
       return;
     }
-    if (Limit.wake(key) > 0) {
+    if (wake(key) > 0) {
       WOKE.set(key, Date.now());
     }
   }
@@ -183,9 +181,9 @@ export namespace Limit {
   // asks the service now whether the limit key's account waits on is
   // gone, if it wasn't asked in the last minute
   export function recheck(on: Account): void {
-    const key = Limit.key(on);
-    if (POLLING.on && Date.now() - (PROBED.get(key) ?? -Infinity) >= LONG && asks(key)) {
-      void poll(key);
+    const limit_key = key(on);
+    if (POLLING.on && Date.now() - (PROBED.get(limit_key) ?? -Infinity) >= LONG && asks(limit_key)) {
+      void poll(limit_key);
     }
   }
 
@@ -272,7 +270,7 @@ export namespace Limit {
       PARKED.add(first);
       first.probe();
     } else if (usage !== undefined && await usage().catch(() => null) === true) {
-      Limit.wake(key);
+      wake(key);
     }
     if (asks(key)) {
       poll_soon(key);

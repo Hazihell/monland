@@ -329,7 +329,7 @@ export namespace Worktree {
       }
     }
     unnest(dir, force);
-    Worktree.prune(repo);
+    prune(repo);
     for (const w of all.filter((x) => x.branch !== "")) {
       if (git(repo, ["rev-parse", "--verify", "--quiet", "refs/heads/" + w.branch]).ok && (force || ahead(repo, w.branch, w.base) === 0)) {
         git(repo, ["branch", "-D", w.branch]);
@@ -348,7 +348,7 @@ export namespace Worktree {
 
   // the worktree in dir removed, its branch kept, once it holds nothing
   // found nowhere else (on a remote) and nothing touched it since before
-  export function retire(dir: string, before: number): void {
+  export function remove_stale(dir: string, before: number): void {
     const at = git(dir, ["rev-parse", "--path-format=absolute", "--show-toplevel", "--git-dir", "--git-common-dir"]);
     const [top, own, shared] = at.out.split("\n");
     if (!at.ok || top !== fs.realpathSync(dir) || own === shared) {
@@ -356,7 +356,7 @@ export namespace Worktree {
     }
     const touched = Math.max(...[dir, ...["HEAD", "index", "logs/HEAD"].map((f) => path.join(own, f))].map((f) => (fs.existsSync(f) ? fs.statSync(f).mtimeMs : 0)));
     if (touched < before && unsaved(dir, "").length === 0 && git(shared, ["worktree", "remove", "--force", dir]).ok) {
-      Worktree.prune(shared);
+      prune(shared);
     }
   }
 

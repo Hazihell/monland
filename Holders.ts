@@ -6,32 +6,32 @@
 // acks it, tries again while it runs, and once it's gone takes in what its
 // log holds past the last ack. What a holder runs for (a subagent, a main
 // agent's turn), and the calls of Montroop's tools it sends, are its
-// owner's business, told through the hooks each owner gives at boot.
+// runner's business, told through the hooks each runner gives at boot.
 
 import * as fs from "node:fs";
 import * as net from "node:net";
 import * as path from "node:path";
 import * as config from "./Config.ts";
-import { err_why } from "./Err.ts";
+import { err_why } from "./lib/err.ts";
 import { Hold, START, type Begin, type Start } from "./Hold.ts";
-import { rec } from "./Json.ts";
+import { rec } from "./lib/json.ts";
 import { active, command, halt, transient } from "./Service.ts";
 import { Wire, type Ev, type FromHold, type Told, type ToHold } from "./Wire.ts";
 
-// a holder as its owner keeps it: the id it goes by, its folder (with its
+// a holder as its runner keeps it: the id it goes by, its folder (with its
 // log), and the unit and socket of its latest launch ("": none yet)
 export type Holder = { id: string; dir: string; unit: string; sock: string };
 
-// held: the holder of id while it's to be linked to (its run live), with
+// holder: the holder of id while it's to be linked to (its run live), with
 // the last of its events taken in; null: none. told: an event, taken in
 // once, returning what's left to do once it's acked. welcome: a link's
 // first message. gone: the holder ended, its log taken in. call: one of
 // Montroop's tools to run for it; took: it has the result of a call. mine:
-// the holders this owner has, by id; acks: it acks what it took in itself
-// (ack), else each event is acked once told; live: a main turn's text as
+// the holders this runner has, by id; acks: it acks what it took in itself
+// (ack), else each event is acked once told; live: a mon turn's text as
 // it comes
-type On = {
-  held    : (id: string) => { holder: Holder; ack: number } | null;
+type Runner = {
+  holder    : (id: string) => { holder: Holder; ack: number } | null;
   told    : (id: string, t: Told) => () => void;
   welcome : (id: string) => void;
   gone    : (id: string, holder: Holder) => void;
@@ -54,24 +54,24 @@ const ENV = ["PATH", "LANG", "SHELL", "SSH_AUTH_SOCK", "XDG_CONFIG_HOME", "XDG_D
 
 const LINKS = new Map<string, Link>();
 
-const OWNERS: On[] = [];
+const RUNNERS: Runner[] = [];
 
-// what owns a holder no owner has
-const NONE: On = { held: () => null, told: () => () => {}, welcome: () => {}, gone: () => {}, call: () => {}, took: () => {}, mine: () => true };
+// what runs a holder no runner has
+const NONE: Runner = { holder: () => null, told: () => () => {}, welcome: () => {}, gone: () => {}, call: () => {}, took: () => {}, mine: () => true };
 
 export namespace Holders {
 
-  // an owner of holders, at the server's start, before any of its holders
+  // a runner of holders, at the server's start, before any of its holders
   // is adopted or launched
-  export function boot(on: On): void {
-    OWNERS.push(on);
+  export function boot(on: Runner): void {
+    RUNNERS.push(on);
   }
 
-  function owner(id: string): On {
-    return OWNERS.find((o) => o.mine(id)) ?? NONE;
+  function runner(id: string): Runner {
+    return RUNNERS.find((o) => o.mine(id)) ?? NONE;
   }
 
-  // what a holder told is taken in as far as seq, by an owner that acks
+  // what a holder told is taken in as far as seq, by a runner that acks
   // itself
   export function ack(id: string, seq: number): void {
     Wire.send(LINKS.get(id)?.sock, { $: "ack", seq });
@@ -92,8 +92,8 @@ export namespace Holders {
   // a holder found at the server's start: linked to again if it runs,
   // else taken as gone
   export function adopt(id: string): void {
-    const held = owner(id).held(id);
-    if (held !== null && alive(held.holder)) {
+    const linked = runner(id).holder(id);
+    if (linked !== null && alive(linked.holder)) {
       link(id);
     } else {
       gone(id);
@@ -118,7 +118,7 @@ export namespace Holders {
   }
 
   // a message for it, if linked (if not, the next link's welcome has its
-  // owner send what it still needs)
+  // runner send what it still needs)
   export function send(id: string, msg: ToHold): void {
     Wire.send(LINKS.get(id)?.sock, msg);
   }
@@ -145,17 +145,17 @@ export namespace Holders {
   }
 
   function link(id: string): void {
-    const held = owner(id).held(id);
+    const linked = runner(id).holder(id);
     const l = link_of(id);
-    if (held === null || l.sock !== null) {
+    if (linked === null || l.sock !== null) {
       return;
     }
-    const sock = net.createConnection(held.holder.sock);
+    const sock = net.createConnection(linked.holder.sock);
     l.sock = sock;
     sock.setEncoding("utf8");
     sock.on("connect", () => {
       l.tries = 0;
-      Wire.send(sock, { $: "hello", ack: owner(id).held(id)?.ack ?? 0 });
+      Wire.send(sock, { $: "hello", ack: runner(id).holder(id)?.ack ?? 0 });
     });
     sock.on("data", Wire.lines((msg) => {
       try {
@@ -188,7 +188,7 @@ export namespace Holders {
   // it's gone
   function lost(id: string): void {
     const l = LINKS.get(id);
-    if (l === undefined || owner(id).held(id) === null) {
+    if (l === undefined || runner(id).holder(id) === null) {
       return;
     }
     l.tries += 1;
@@ -201,22 +201,22 @@ export namespace Holders {
     }, Math.min(RETRY, 100 * l.tries));
   }
 
-  // what its log holds past the last ack taken in, then its owner told
+  // what its log holds past the last ack taken in, then its runner told
   function gone(id: string): void {
-    const on = owner(id);
-    const held = on.held(id);
-    if (held === null) {
+    const on = runner(id);
+    const linked = on.holder(id);
+    if (linked === null) {
       return;
     }
-    if (held.holder.sock !== "") {
-      fs.rmSync(held.holder.sock, { force: true });
+    if (linked.holder.sock !== "") {
+      fs.rmSync(linked.holder.sock, { force: true });
     }
-    Hold.told(held.holder.dir).filter((t) => t.seq > held.ack).forEach((t) => on.told(id, t)());
-    on.gone(id, held.holder);
+    Hold.told(linked.holder.dir).filter((t) => t.seq > linked.ack).forEach((t) => on.told(id, t)());
+    on.gone(id, linked.holder);
   }
 
   function got(id: string, sock: net.Socket, msg: Record<string, unknown>): void {
-    const on = owner(id);
+    const on = runner(id);
     if (msg.$ === "welcome") {
       on.welcome(id);
     } else if (msg.$ === "ev" && typeof msg.seq === "number" && rec(msg.ev)) {

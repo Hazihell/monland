@@ -1,7 +1,6 @@
-import type { Ask, Img } from "./AskAI.ts";
-import { Agent, type Emit, type Entry, type Item, type Step, type Tool, type Use, type Wire } from "./Agent.ts";
+import type { Ask, Emit, Entry, Img, Item, Step, Spec, Use, VendorApi } from "./protocol/model.ts";
 import * as config from "./Config.ts";
-import { get, str, text_of } from "./Json.ts";
+import { get, parse, str, text_of } from "./lib/json.ts";
 
 type Content = { type: string; text?: string; refusal?: string; annotations?: { type: string; title?: string; url?: string }[] };
 
@@ -25,7 +24,7 @@ const TRANSCRIBER = "gpt-transcribe";
 
 export namespace OpenAI {
 
-  export function body(ask: Ask, items: Item[], tools: Tool[], max: number) {
+  export function body(ask: Ask, items: Item[], tools: Spec[], max: number) {
     const tier = TIERS[ask.speed];
     if (!tier) {
       throw new Error("OpenAI has no speed " + ask.speed);
@@ -34,7 +33,7 @@ export namespace OpenAI {
     if (ask.searches > 0) {
       defs.push({ type: "web_search" });
     }
-    const system = { role: "developer", content: [{ type: "input_text", text: OpenAI.system(ask) }] };
+    const developer = { role: "developer", content: [{ type: "input_text", text: system(ask) }] };
     const cache = ask.blocks[ask.blocks.length - 1]?.mark ? undefined : { mode: "explicit" };
     return {
       model                : ask.model,
@@ -46,8 +45,8 @@ export namespace OpenAI {
       max_tool_calls       : ask.searches || undefined,
       service_tier         : tier,
       prompt_cache_options : cache,
-      prompt_cache_key     : OpenAI.session(ask),
-      input                : [system, ...items.flatMap(input)],
+      prompt_cache_key     : session(ask),
+      input                : [developer, ...items.flatMap(input)],
     };
   }
 
@@ -57,7 +56,7 @@ export namespace OpenAI {
   }
 
   export function session(ask: Ask): string {
-    return "troop-" + Bun.hash(JSON.stringify([OpenAI.sharer(ask), ask.model, OpenAI.system(ask)])).toString(36);
+    return "troop-" + Bun.hash(JSON.stringify([sharer(ask), ask.model, system(ask)])).toString(36);
   }
 
   export function sharer(ask: Ask): string {
@@ -151,19 +150,20 @@ export namespace OpenAI {
   export function step(st: State, ask: Ask): Step {
     const res: Res = st.res ?? { status: "failed", error: st.error, output: [] };
     const u = res.usage;
+    let used: Step["used"];
     if (typeof u?.input_tokens === "number") {
       const read = u.input_tokens_details?.cached_tokens ?? 0;
       const told = u.input_tokens_details?.cache_write_tokens;
       const write = typeof told === "number" ? told : null;
-      Agent.cached(ask, read, write, Math.max(0, u.input_tokens - read - (write ?? 0)));
+      used = { read, write, input: Math.max(0, u.input_tokens - read - (write ?? 0)) };
     }
     const out = res.output ?? [];
     const calls = out.filter((o) => o.type === "function_call");
-    const uses: Use[] = calls.map((o) => ({ id: o.call_id ?? "", name: o.name ?? "", input: Agent.parse(o.arguments ?? "") }));
+    const uses: Use[] = calls.map((o) => ({ id: o.call_id ?? "", name: o.name ?? "", input: parse(o.arguments || "{}") }));
     const ran = tier(res);
     const note = ran !== ask.speed ? "ran at " + ran + " speed" : "";
     const refusals = out.flatMap((o) => (o.type === "message" ? o.content ?? [] : [])).filter((c) => c.type === "refusal");
-    const step: Step = { out, uses, entries: out.flatMap(entries), stop: "done", why: "", note };
+    const step: Step = { out, uses, entries: out.flatMap(entries), stop: "done", why: "", note, used };
     if (res.status === "failed") {
       const stop = res.error?.code === "server_error" ? "busy" : res.error?.code === "rate_limit_exceeded" ? "limit" : "fail";
       return { ...step, stop, why: res.error?.message ?? "failed" };
@@ -218,16 +218,16 @@ export namespace OpenAI {
     return { text: str(get(out, "text")) };
   }
 
-  export const wire: Wire<State, Event> = {
+  export const api: VendorApi<State, Event> = {
     key     : "openai",
     idle    : 1200e3,
     url     : "https://api.openai.com/v1/responses",
     headers : (key) => ({ authorization: "Bearer " + key, "content-type": "application/json" }),
-    body    : OpenAI.body,
+    body    : body,
     start   : () => ({ res: null, error: null }),
-    read    : OpenAI.read,
+    read    : read,
     begun   : (ev) => ev.type === "response.output_item.added",
-    step    : OpenAI.step,
+    step    : step,
   };
 
 }

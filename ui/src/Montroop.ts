@@ -1,8 +1,9 @@
 import { create } from "zustand";
-import { get, parse as parsed } from "../../Json.ts";
-import type { Timer } from "../../Timer.ts";
+import { get, parse as parsed } from "../../lib/json.ts";
+import type { Timer } from "../../lib/timer.ts";
 import type { Item } from "../../Todo.ts";
-import * as View from "../../View.ts";
+import * as View from "./View.ts";
+import { ACTIVE, type Answer, type BgJob, IDLE, type Mate, type McpSwitch, type Progress, RETRY, type Server, type SessionRow, type Slash, type Conversation, type Waiting, WIRE } from "../../protocol/app.ts";
 import type { Mood } from "./Avatar.tsx";
 import { push_clear, push_keep } from "./Push.ts";
 
@@ -16,20 +17,20 @@ type Montroop = {
   // the chat held is all the link's own, not this browser's copy of it
   greeted   : boolean;
   offline   : boolean;
-  team      : View.Mate[];
+  team      : Mate[];
   rows      : View.Row[];
   tail      : View.Row[];
   stoppable : boolean;
   mood      : Mood;
   timers    : Timer[];
   todo      : Item[];
-  jobs      : View.BgJob[];
-  talk      : View.Talk | null;
+  jobs      : BgJob[];
+  talk      : Conversation | null;
   knobs     : View.Knob[];
-  plugs     : View.Plug[];
-  skills    : View.Slash[];
+  mcp     : McpSwitch[];
+  skills    : Slash[];
   hearing   : boolean;
-  importing : View.Progress | null;
+  importing : Progress | null;
   note      : string;
   // the note stays, with a button that loads the page again
   stale     : boolean;
@@ -62,7 +63,7 @@ const v = View.view_new(AGENT.exec(location.pathname)?.[1] ?? localStorage.getIt
 // the chat on screen, counted read by the server while the window has focus
 const SEEN = { agent: null as string | null, at: 0, on: false, ws: null as WebSocket | null };
 
-export const useMontroop = create<Montroop>(() => ({ signed: null, agent: v.agent, loaded: false, greeted: false, offline: false, team: [], rows: [], tail: [], stoppable: false, mood: "idle", timers: [], todo: [], jobs: [], talk: null, knobs: [], plugs: [], skills: [], hearing: false, importing: null, note: "", stale: false, intro: localStorage.getItem(INTRO) === null && !new URLSearchParams(location.search).has("skip"), welcome: false }));
+export const useMontroop = create<Montroop>(() => ({ signed: null, agent: v.agent, loaded: false, greeted: false, offline: false, team: [], rows: [], tail: [], stoppable: false, mood: "idle", timers: [], todo: [], jobs: [], talk: null, knobs: [], mcp: [], skills: [], hearing: false, importing: null, note: "", stale: false, intro: localStorage.getItem(INTRO) === null && !new URLSearchParams(location.search).has("skip"), welcome: false }));
 
 let due = false;
 // a piece of a reply streaming in changes only the tail: the chat's rows
@@ -83,7 +84,7 @@ function mood(): Mood {
 
 // an agent's mood in a list: the held chat's is known closely, another's
 // from what the team list says of it
-export function mood_of(m: View.Mate, s: { agent: string; loaded: boolean; mood: Mood }): Mood {
+export function mood_of(m: Mate, s: { agent: string; loaded: boolean; mood: Mood }): Mood {
   if (m.id === s.agent && s.loaded) {
     return s.mood === "idle" && m.unread > 0 ? "done" : s.mood;
   }
@@ -92,7 +93,7 @@ export function mood_of(m: View.Mate, s: { agent: string; loaded: boolean; mood:
 
 type WorkMood = "sleeping" | "working" | "error" | "done";
 
-export function work_mood(w: View.SessionRow): WorkMood | null {
+export function work_mood(w: SessionRow): WorkMood | null {
   return w.waits === "limit" ? "sleeping"
     : w.status === "running" ? "working"
     : w.status === "failed" ? "error"
@@ -109,7 +110,7 @@ const WORK_SAID: Record<WorkMood, [string, string]> = {
 
 // the subagents that matter now, in one sentence for a
 // screen reader
-export function works_said(works: View.SessionRow[]): string {
+export function works_said(works: SessionRow[]): string {
   const states = works.map(work_mood).filter((m) => m !== null);
   const counts = [...new Set(states)].map((k) => {
     const n = states.filter((x) => x === k).length;
@@ -145,8 +146,8 @@ function paint(): void {
   rows_due = false;
   useMontroop.setState({
     agent     : v.agent,
-    loaded    : v.held === v.agent,
-    greeted   : v.held === v.agent && v.on === v.agent && v.greeted,
+    loaded    : v.shown === v.agent,
+    greeted   : v.shown === v.agent && v.on === v.agent && v.greeted,
     offline   : View.view_offline(v),
     team      : v.team,
     rows      : body,
@@ -158,7 +159,7 @@ function paint(): void {
     jobs      : v.bg,
     talk      : v.talk,
     knobs     : View.view_pick(v),
-    plugs     : v.mcp,
+    mcp     : v.mcp,
     skills    : v.skills,
     hearing   : v.out.some((p) => p.msg.$ === "voice"),
     importing : v.importing,
@@ -172,11 +173,11 @@ function seen(): void {
   if (ws === null || !v.up || ws.readyState !== WebSocket.OPEN || (ws === SEEN.ws && on === SEEN.on && (!on || Date.now() - SEEN.at < View.USE_PING))) {
     return;
   }
-  ws.send(on ? View.ACTIVE : View.IDLE);
+  ws.send(on ? ACTIVE : IDLE);
   [SEEN.ws, SEEN.on, SEEN.at] = [ws, on, Date.now()];
 }
 
-function hear(msg: View.Server): void {
+function hear(msg: Server): void {
   // the server took no part in the link: a page older than it loads again
   // once nothing is lost by it, and says so meanwhile
   if (msg.$ === "error" && v.refused !== null) {
@@ -204,7 +205,7 @@ function hear(msg: View.Server): void {
     copy_keys().filter((k) => !v.team.some((m) => k === COPY + m.id)).forEach((k) => localStorage.removeItem(k));
   }
   if (msg.$ === "state") {
-    if (v.held === v.agent) {
+    if (v.shown === v.agent) {
       localStorage.setItem(LAST, v.agent);
     }
     renew_due(msg.build);
@@ -248,7 +249,7 @@ async function me(): Promise<boolean> {
       told = true;
       useMontroop.setState({ note: "Can't reach Montroop. Reconnecting…" });
     }
-    await new Promise((ok) => setTimeout(ok, View.RETRY));
+    await new Promise((ok) => setTimeout(ok, RETRY));
   }
 }
 
@@ -265,9 +266,9 @@ function copy_keys(): string[] {
 function copy_draw(): void {
   const opening = parsed(document.getElementById("opening")?.textContent ?? null);
   const team = parsed(localStorage.getItem(TEAM));
-  View.view_adopt(v, Array.isArray(opening) ? (opening as View.Server[]) : []);
-  if (v.team.length === 0 && get(team, "wire") === View.WIRE && Array.isArray(get(team, "team"))) {
-    v.team = (get(team, "team") as Array<Omit<View.Mate, "waits"> & { waits?: View.Waiting[] }>).map((m) => ({ ...m, waits: m.waits ?? [] }));
+  View.view_adopt(v, Array.isArray(opening) ? (opening as Server[]) : []);
+  if (v.team.length === 0 && get(team, "wire") === WIRE && Array.isArray(get(team, "team"))) {
+    v.team = (get(team, "team") as Array<Omit<Mate, "waits"> & { waits?: Waiting[] }>).map((m) => ({ ...m, waits: m.waits ?? [] }));
   }
   copy_take();
 }
@@ -276,8 +277,8 @@ function copy_draw(): void {
 function copy_take(): void {
   const copy = parsed(localStorage.getItem(copy_key()));
   const msgs = get(copy, "msgs");
-  if (get(copy, "wire") === View.WIRE && Array.isArray(msgs)) {
-    View.view_adopt(v, msgs as View.Server[]);
+  if (get(copy, "wire") === WIRE && Array.isArray(msgs)) {
+    View.view_adopt(v, msgs as Server[]);
   }
 }
 
@@ -292,10 +293,10 @@ function copy_keep(): void {
     return;
   }
   if (v.team.length > 0) {
-    const team = JSON.stringify({ wire: View.WIRE, team: v.team });
+    const team = JSON.stringify({ wire: WIRE, team: v.team });
     copy_put(TEAM, team, () => team);
   }
-  const ids = v.held === v.agent ? v.parts.map(([id]) => id) : [];
+  const ids = v.shown === v.agent ? v.parts.map(([id]) => id) : [];
   const key = copy_key();
   for (let k = Math.max(0, ids.length - COPY_PARTS); k < ids.length;) {
     const from = ids[k];
@@ -305,7 +306,7 @@ function copy_keep(): void {
     const msgs = View.view_copy(v, from);
     const said = JSON.stringify(msgs);
     if (said.length <= COPY_MOST) {
-      copy_put(key, said, () => JSON.stringify({ wire: View.WIRE, at: Date.now(), msgs }));
+      copy_put(key, said, () => JSON.stringify({ wire: WIRE, at: Date.now(), msgs }));
       return;
     }
     k += Math.max(1, Math.ceil((ids.length - k) * (1 - COPY_MOST / said.length)));
@@ -396,7 +397,7 @@ async function renew(): Promise<void> {
 // the importer, offered once on a computer to a chat that has only its
 // opening message, after the intro
 function welcome(): void {
-  if (localStorage.getItem(WELCOMED) === null && !useMontroop.getState().intro && DESK.matches && v.pick !== null && v.held === v.agent && v.parts.length === View.OPENING && v.importing === null) {
+  if (localStorage.getItem(WELCOMED) === null && !useMontroop.getState().intro && DESK.matches && v.pick !== null && v.shown === v.agent && v.parts.length === View.OPENING && v.importing === null) {
     localStorage.setItem(WELCOMED, "1");
     useMontroop.setState({ welcome: true });
   }
@@ -494,7 +495,7 @@ export function show(agent: string | null, read = true): void {
 // failed: a message the server refused, for the box to take back
 export function act(a: View.Act, failed?: () => void): void {
   const said = a.$ === "Send" ? a.text.trim() : "";
-  const back = (answer: View.Answer) => {
+  const back = (answer: Answer) => {
     if (answer.error !== undefined) {
       useMontroop.setState({ note: answer.error });
       failed?.();
@@ -507,7 +508,7 @@ export function act(a: View.Act, failed?: () => void): void {
 }
 
 // what was said in a recording, as the server heard it
-export function voice(audio: Blob): Promise<View.Answer> {
+export function voice(audio: Blob): Promise<Answer> {
   return new Promise((done) => {
     View.link_send(v, { $: "voice", type: audio.type, body: () => audio }, done);
     draw();
@@ -515,7 +516,7 @@ export function voice(audio: Blob): Promise<View.Answer> {
 }
 
 // past chats, read in this browser, into an agent's memory
-export function import_send(agent: string, body: () => Promise<Blob>): Promise<View.Answer> {
+export function import_send(agent: string, body: () => Promise<Blob>): Promise<Answer> {
   return new Promise((done) => {
     View.link_send(v, { $: "import", body, agent }, done);
     draw();

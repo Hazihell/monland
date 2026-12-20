@@ -1,6 +1,6 @@
 import { afterAll, expect, test } from "bun:test";
 import * as path from "node:path";
-import { WIRE } from "../../View.ts";
+import { WIRE } from "../../protocol/app.ts";
 import { account_signed, chat, down, fake, SUB, tag, Troop, until } from "../rig.ts";
 
 afterAll(down);

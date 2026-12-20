@@ -1,9 +1,17 @@
 import { Database } from "bun:sqlite";
 import * as crypto from "node:crypto";
 import { Disk } from "./Disk.ts";
-import { get, text_of } from "./Json.ts";
+import { get, text_of } from "./lib/json.ts";
 import { Push } from "./Push.ts";
-import { SIGN_IN, sign_in_form } from "./View.ts";
+
+// a browser's sign-in, on the app's page and the server's own
+const SIGN_IN = "This Montroop server is private. Run <code>troop serve login</code> on the computer it runs on, and type the code it prints here.";
+
+// to: the path of this server the browser goes to once signed in
+function sign_in_form(to: string): string {
+  const value = to.replace(/[&<>"]/g, (c) => "&#" + c.charCodeAt(0) + ";");
+  return `<form class="code" method="post" action="/auth"><input type="hidden" name="to" value="${value}"><input name="code" inputmode="numeric" autocomplete="one-time-code" autofocus aria-label="Sign-in code"><button type="submit">Sign in</button></form>`;
+}
 
 // a device's sign-in (session: the hash of its key), or the browser
 // sign-in code of `troop serve login` (tries: its wrong ones so far)
@@ -17,7 +25,7 @@ const ACTS = 7 * 864e5;
 
 const LINK  = 15 * 60 * 1000;
 const WAIT  = 5 * 60 * 1000;
-const ASKS  = 100;
+const PENDING_LINKS = 100;
 
 // a sign-in code's ticket is kept as the hash of this and the code
 const LOGIN = "login ";
@@ -164,8 +172,8 @@ export namespace Owner {
       case "/api/login": {
         const body: unknown = await req.json().catch(() => ({}));
         const key = text_of(get(body, "key"));
-        const asks = db.query("select count(*) n from tickets where expires >= ? and data ->> 'session' is not null").get(Date.now()) as { n: number };
-        if (key.length < 32 || asks.n >= ASKS) {
+        const pending = db.query("select count(*) n from tickets where expires >= ? and data ->> 'session' is not null").get(Date.now()) as { n: number };
+        if (key.length < 32 || pending.n >= PENDING_LINKS) {
           return Response.json({ error: key.length < 32 ? "No key." : "Too many sign-ins waiting: try again in 15 minutes." }, { status: key.length < 32 ? 400 : 429 });
         }
         const session = hash(key);
@@ -191,17 +199,17 @@ export namespace Owner {
         if (owner) {
           return Response.json({ ok: true });
         }
-        const hash = Owner.hash(token(req));
-        const waits = db.query("select 1 from tickets where expires >= ? and data ->> 'session' = ?").get(Date.now(), hash) !== null;
+        const hashed = hash(token(req));
+        const waits = db.query("select 1 from tickets where expires >= ? and data ->> 'session' = ?").get(Date.now(), hashed) !== null;
         if (!waits) {
           return Response.json({ error: "The sign-in link expired." }, { status: 410 });
         }
         const signed = await new Promise<boolean>((done) => {
           const timer = setTimeout(() => done(false), WAIT);
-          WAITS.set(hash, () => { clearTimeout(timer); done(true); });
+          WAITS.set(hashed, () => { clearTimeout(timer); done(true); });
           req.signal.addEventListener("abort", () => { clearTimeout(timer); done(false); });
         });
-        WAITS.delete(hash);
+        WAITS.delete(hashed);
         return Response.json({ ok: signed }, signed ? {} : { status: 408 });
       }
       case "/api/logout": {
@@ -292,10 +300,10 @@ export namespace Owner {
       }
       return page_login("That code didn't sign in. Check the code <code>troop serve login</code> printed, or run it again for a new one.", to);
     }
-    db.query("delete from sessions where hash = ?").run(hash(Owner.token(req)));
-    const token = random();
-    db.query("insert into sessions values (?, ?, ?)").run(hash(token), "a browser", Date.now());
-    return new Response(null, { status: 303, headers: { location: to, "set-cookie": COOKIE + "=" + token + cookie(req) } });
+    db.query("delete from sessions where hash = ?").run(hash(token(req)));
+    const fresh = random();
+    db.query("insert into sessions values (?, ?, ?)").run(hash(fresh), "a browser", Date.now());
+    return new Response(null, { status: 303, headers: { location: to, "set-cookie": COOKIE + "=" + fresh + cookie(req) } });
   }
 
   // a path of this server, never another site: else /

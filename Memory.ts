@@ -1,21 +1,29 @@
 import * as fs from "node:fs";
-import { AskAI, type Again, type Ask, type Block, type Call, type End as Answered, type Event, type Img, type Kind, type Say } from "./AskAI.ts";
-import { clip_page, text_pages } from "./Clip.ts";
+import type { Again, Ask, Block, End as Answered, Event, Img, Kind, Say, Whose, ModelCall } from "./protocol/model.ts";
+import { AskAI } from "./AskAI.ts";
+import { clip_page, text_pages } from "./lib/clip.ts";
 import * as config from "./Config.ts";
 import { Disk } from "./Disk.ts";
-import { err_why } from "./Err.ts";
+import { err_why } from "./lib/err.ts";
 import { Limit } from "./Limit.ts";
-import { Pick } from "./Pick.ts";
+import { Pick } from "./lib/pick.ts";
 import * as Prompts from "./Prompts.ts";
-import type { Whose } from "./SignIns.ts";
-import type { Timer } from "./Timer.ts";
-import { FIT, HEAD, IMAGE, image_kind, LINES, MEDIA, media_ext, PIXELS, STORED, TOKEN, type Pending } from "./View.ts";
+import type { Timer } from "./lib/timer.ts";
+import { LINES, type Queued } from "./protocol/app.ts";
+import { MEDIA, FIT, HEAD, IMAGE, image_kind, media_ext, PIXELS, STORED } from "./lib/media.ts";
 import { move_over } from "./Write.ts";
+
+// from: another agent's message, whose it is; origin: the chat its chain
+// of messages started in; call: the user's /name ran its skill, as the agent's
+// skill tool would: that call's message, logged right after it
+export type Pending = Queued & { images: string[]; act?: string; from?: string; origin?: string; call?: { of: string; text: string; result: number } };
+
+export const TOKEN = 3;
 
 type Root = Msg & { i: number; size: number; date: string };
 
 // from: the agent whose message it is, by id
-// held: what a held call's event that made it is known by (Held), so a
+// held: what a held call's event that made it is known by (MonTurn), so a
 // replay after a restart doesn't log it twice
 export type Msg = { kind: Kind; text: string; date?: string; images?: string[]; imported?: boolean; line?: string; more?: boolean; page?: boolean; act?: string; from?: string; held?: string; signed_out?: Whose } & Pair;
 
@@ -88,7 +96,7 @@ type Tree = {
   ready  : number[][][];
   busy   : Map<number, number>;
   sides  : Map<number, number>;
-  calls  : Map<Call, Sum>;
+  calls  : Map<ModelCall, Sum>;
   hold   : Array<string | null>;
   done   : boolean;
   wait   : Set<() => void>;
@@ -123,7 +131,7 @@ const DAY   = 864e5;
 const FDS   = 8;
 
 // Anthropic takes 32 MB a request, 20 images at full size: 20 of IMAGE
-// bytes (View.ts), in base64
+// bytes (lib/media.ts), in base64
 const PICS   = 20;
 
 const PIECE = 2 ** 20;
@@ -749,9 +757,9 @@ export namespace Memory {
     if (built(mem, part.l, part.i)) {
       return [];
     }
-    const halves = Memory.halves(part);
-    const here = halves.every((half) => built(mem, half.l, half.i)) ? [part] : [];
-    return [...here, ...halves.flatMap((half) => todo(mem, half))];
+    const pair = halves(part);
+    const here = pair.every((half) => built(mem, half.l, half.i)) ? [part] : [];
+    return [...here, ...pair.flatMap((half) => todo(mem, half))];
   }
 
   function running(mem: Memory, side: number): number {
@@ -840,7 +848,7 @@ export namespace Memory {
     parts.forEach(({ l, i }) => mem.made?.(l, i));
   }
 
-  function ask(mem: Memory, l: number, i: number, blocks: Block[]): Call {
+  function ask(mem: Memory, l: number, i: number, blocks: Block[]): ModelCall {
     const own = served(mem, l, i) === "compactor";
     const repick = () => ({ ...Pick.ask(config.COMPACTOR), account: mem.share().account });
     const told: { again: Again | null } = { again: null };
@@ -870,7 +878,7 @@ export namespace Memory {
     }
   }
 
-  function compact(mem: Memory, l: number, i: number, call: Call): Call["done"] {
+  function compact(mem: Memory, l: number, i: number, call: ModelCall): ModelCall["done"] {
     mem.calls.set(call, { l, i, kind: served(mem, l, i) });
     return call.done.finally(() => mem.calls.delete(call));
   }
@@ -1181,17 +1189,17 @@ export namespace Memory {
   }
 
   export function zoom(mem: Memory, id: number, n: number, at: number): string {
-    const part = Memory.part(mem, id, n);
+    const found = part(mem, id, n);
     const root = n === 1 ? message(mem, id) : null;
-    if (part === null) {
-      const roots = Memory.roots(mem.count).map((root) => ref(root)).join(", ");
-      return "No line " + id + "+" + n + ": n is a power of 2, id a multiple of n. The tree's roots: " + roots + ".";
+    if (found === null) {
+      const listed = roots(mem.count).map((root) => ref(root)).join(", ");
+      return "No line " + id + "+" + n + ": n is a power of 2, id a multiple of n. The tree's roots: " + listed + ".";
     }
     if (root !== null) {
       const images = at === 0 ? root.images : undefined;
       return id + "+0|" + show({ ...root, text: clip_page(root.text, at), images });
     }
-    return halves(part).map((half) => line(half, node(mem, half) ?? Prompts.prompt("not-summarized"))).join("\n");
+    return halves(found).map((half) => line(half, node(mem, half) ?? Prompts.prompt("not-summarized"))).join("\n");
   }
 
   export function date(mem: Memory, id: number): string {
@@ -1219,12 +1227,12 @@ export namespace Memory {
 
   export function card(mem: Memory, l: number, i: number): { h: string; t: string; k?: string } | null {
     const root = l === -1 ? message(mem, i) : null;
-    const part = Number.isInteger(l) && l >= 0 ? Memory.part(mem, i * 2 ** l, 2 ** l) : null;
-    const text = root?.text ?? (part && node(mem, part));
+    const found = Number.isInteger(l) && l >= 0 ? part(mem, i * 2 ** l, 2 ** l) : null;
+    const text = root?.text ?? (found && node(mem, found));
     if (typeof text !== "string") {
       return null;
     }
-    const [a, b] = part === null ? [i, i] : span(part);
+    const [a, b] = found === null ? [i, i] : span(found);
     const when = date(mem, a) + (a === b ? "" : " – " + date(mem, b));
     const head = root === null ? ["LVL" + l + " #" + a + (a === b ? "" : "-" + b), when, bytes(text) + " B"] : ["ROOT #" + i, when, root.kind, root.size + " B"];
     return { h: head.join(" · "), t: text, k: root?.kind };

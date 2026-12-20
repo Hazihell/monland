@@ -1,6 +1,6 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
-import { err_code } from "./Err.ts";
+import { err_code } from "./lib/err.ts";
 
 const WIN = process.platform === "win32";
 

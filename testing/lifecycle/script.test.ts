@@ -4,7 +4,7 @@ import * as crypto from "node:crypto";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
-import { WIRE } from "../../View.ts";
+import { WIRE } from "../../protocol/app.ts";
 import { chat, down, fake, gate, procs, ROOT, said, tag, Troop, until } from "../rig.ts";
 
 afterAll(down);
@@ -17,8 +17,8 @@ async function token(k: Troop, name: string, agent = k.agent): Promise<{ secret:
   return { secret: String(r.json.secret), id: String(r.json.id) };
 }
 
-// a call of the script door signed with secret ("": none)
-async function door(k: Troop, secret: string, method: string, p: string, body?: Json): Promise<{ status: number; json: Json }> {
+// a script's call signed with secret ("": none)
+async function script_call(k: Troop, secret: string, method: string, p: string, body?: Json): Promise<{ status: number; json: Json }> {
   const res = await fetch(k.url + p, { method, headers: { ...(secret === "" ? {} : { authorization: "Bearer " + secret }), "content-type": "application/json" }, body: body === undefined ? undefined : JSON.stringify(body) });
   return { status: res.status, json: (await res.json().catch(() => ({}))) as Json };
 }
@@ -50,19 +50,19 @@ test.concurrent("a token acts as its mon and nothing more: none, a stranger's or
   const [s] = await k.subagents({ task: t + ": work", name: "kept" });
   await s.status("done");
 
-  expect((await door(k, "", "POST", "/api/script/notify", { text: "x" })).status).toBe(401);
-  expect((await door(k, "troop_" + "0".repeat(43), "POST", "/api/script/notify", { text: "x" })).status).toBe(401);
-  expect((await door(k, mine.secret, "GET", "/api/me")).status).toBe(401);
-  expect((await door(k, mine.secret, "POST", "/api/sessions/" + s.id + "/stop")).status).toBe(401);
-  expect(await door(k, mine.secret, "POST", "/api/script/schedule", { message: "x", at: "2099-01-01 10:00", zone: "UTC" })).toEqual({ status: 409, json: { error: "No tool schedule for a script: message, subagent, notify." } });
-  expect(await door(k, theirs.secret, "POST", "/api/script/subagent", { action: "read", name: "kept" })).toEqual({ status: 409, json: { error: "You have no subagent \"kept\". Yours: none." } });
-  expect((await door(k, theirs.secret, "GET", "/api/script/subagent/" + s.id)).status).toBe(404);
-  expect((await door(k, mine.secret, "POST", "/api/script/subagent", { action: "read", name: "kept" })).status).toBe(200);
+  expect((await script_call(k, "", "POST", "/api/script/notify", { text: "x" })).status).toBe(401);
+  expect((await script_call(k, "troop_" + "0".repeat(43), "POST", "/api/script/notify", { text: "x" })).status).toBe(401);
+  expect((await script_call(k, mine.secret, "GET", "/api/me")).status).toBe(401);
+  expect((await script_call(k, mine.secret, "POST", "/api/sessions/" + s.id + "/stop")).status).toBe(401);
+  expect(await script_call(k, mine.secret, "POST", "/api/script/schedule", { message: "x", at: "2099-01-01 10:00", zone: "UTC" })).toEqual({ status: 409, json: { error: "No tool schedule for a script: message, subagent, notify." } });
+  expect(await script_call(k, theirs.secret, "POST", "/api/script/subagent", { action: "read", name: "kept" })).toEqual({ status: 409, json: { error: "You have no subagent \"kept\". Yours: none." } });
+  expect((await script_call(k, theirs.secret, "GET", "/api/script/subagent/" + s.id)).status).toBe(404);
+  expect((await script_call(k, mine.secret, "POST", "/api/script/subagent", { action: "read", name: "kept" })).status).toBe(200);
 
   expect((await k.api("POST", "/api/tokens/" + mine.id + "/revoke", {})).status).toBe(200);
-  expect((await door(k, mine.secret, "POST", "/api/script/subagent", { action: "list" })).status).toBe(401);
+  expect((await script_call(k, mine.secret, "POST", "/api/script/subagent", { action: "list" })).status).toBe(401);
   expect((await k.api("POST", "/api/agents/" + other + "/archive", {})).status).toBe(200);
-  expect(await door(k, theirs.secret, "POST", "/api/script/subagent", { action: "list" })).toEqual({ status: 403, json: { error: "Other is archived: restore it first." } });
+  expect(await script_call(k, theirs.secret, "POST", "/api/script/subagent", { action: "list" })).toEqual({ status: 403, json: { error: "Other is archived: restore it first." } });
 });
 
 test.concurrent("a script's message starts its mon's turn, as the script's; one to another mon says whose script it is", async () => {
@@ -107,7 +107,7 @@ test.concurrent("an ephemeral subagent is archived once its run is over, its fol
   const { secret } = await token(k, "eph");
   await fake.next(t + ": brief", { what: "reply", text: "kept-" + t });
 
-  const r = await door(k, secret, "POST", "/api/script/subagent", { action: "start", tasks: [{ task: t + ": brief", name: "eph", model: "haiku-5.5", ephemeral: true }] });
+  const r = await script_call(k, secret, "POST", "/api/script/subagent", { action: "start", tasks: [{ task: t + ": brief", name: "eph", model: "haiku-5.5", ephemeral: true }] });
   const id = String(((r.json.started as Json[])[0]).id);
   const page = await until("its archive", async () => {
     const p = (await k.api("GET", "/api/sessions/" + id)).json;
@@ -117,7 +117,7 @@ test.concurrent("an ephemeral subagent is archived once its run is over, its fol
   expect(fs.existsSync(String(page.worktree))).toBe(false);
   const projects = path.join(k.home, ".claude", "projects");
   expect(fs.readdirSync(projects).filter((f) => f.endsWith("-sessions-eph"))).toEqual([]);
-  expect(String((await door(k, secret, "POST", "/api/script/subagent", { action: "list" })).json.text).split("\n")[0]).toBe("You have no subagents.");
+  expect(String((await script_call(k, secret, "POST", "/api/script/subagent", { action: "list" })).json.text).split("\n")[0]).toBe("You have no subagents.");
 });
 
 test.concurrent("a bare subagent is told its brief and how to report, and offered no tool of Montroop's but its todo list; one with only pins gets the pins and no devices", async () => {
@@ -127,7 +127,7 @@ test.concurrent("a bare subagent is told its brief and how to report, and offere
   await k.tell(t + ": pin");
   await until("the pin", async () => JSON.stringify((await k.api("GET", "/api/pins")).json).includes("pin-" + t));
   const { secret } = await token(k, "lean");
-  const start = (name: string, context: string[]) => door(k, secret, "POST", "/api/script/subagent", { action: "start", tasks: [{ task: t + ": " + name, name, model: "haiku-5.5", context }] });
+  const start = (name: string, context: string[]) => script_call(k, secret, "POST", "/api/script/subagent", { action: "start", tasks: [{ task: t + ": " + name, name, model: "haiku-5.5", context }] });
   expect((await start("bare", [])).status).toBe(200);
   expect((await start("pinned", ["pins"])).status).toBe(200);
 
@@ -237,7 +237,7 @@ test.concurrent("a run timer runs its command on its device as a job, with a tok
 
   await until("the script's message", async () => await said(k, "[Script timer " + id + "] " + t + "-ran") === 1);
   const secret = fs.readFileSync(kept, "utf8").trim();
-  await until("its token revoked", async () => (await door(k, secret, "POST", "/api/script/subagent", { action: "list" })).status === 401);
+  await until("its token revoked", async () => (await script_call(k, secret, "POST", "/api/script/subagent", { action: "list" })).status === 401);
   await settled(k, t);
   expect((await chat(k)).filter((m) => m.kind === "work").map((m) => m.text)).toEqual(["[Script timer " + id + "] " + t + "-ran"]);
 });
@@ -297,11 +297,11 @@ test.concurrent("troop token makes a token on the server's computer, shown once,
   const id = /^Token ([0-9a-f]{8}) for Montroop \(backup-check\)/.exec(made.out)?.[1] ?? "";
   expect([made.code, id.length, secret.length > 40]).toEqual([0, 8, true]);
   expect(cli("list").out).toStartWith(id + "  Montroop        backup-check");
-  expect((await door(k, secret, "POST", "/api/script/subagent", { action: "list" })).status).toBe(200);
+  expect((await script_call(k, secret, "POST", "/api/script/subagent", { action: "list" })).status).toBe(200);
   expect(cli("create", "--agent", "Nobody")).toMatchObject({ code: 1, err: "troop: No mon \"Nobody\": one of Montroop.\n" });
 
   expect(cli("revoke", id)).toMatchObject({ code: 0, out: "Revoked " + id + ".\n" });
-  expect((await door(k, secret, "POST", "/api/script/subagent", { action: "list" })).status).toBe(401);
+  expect((await script_call(k, secret, "POST", "/api/script/subagent", { action: "list" })).status).toBe(401);
 });
 
 type Run = { id: string; job: { cwd: string; input: { tag: string; env: { TROOP_TOKEN: string } } } };
@@ -336,10 +336,10 @@ test.concurrent("a run its device answers it couldn't start is over: its token r
   const k = await Troop.up();
   const { box, run } = await sent(k);
   const secret = run.job.input.env.TROOP_TOKEN;
-  expect((await door(k, secret, "POST", "/api/script/subagent", { action: "list" })).status).toBe(200);
+  expect((await script_call(k, secret, "POST", "/api/script/subagent", { action: "list" })).status).toBe(200);
 
   await box.say({ $: "out", job: run.id, out: { text: "ENOENT: no such file or directory, mkdir", fail: true } });
-  expect((await door(k, secret, "POST", "/api/script/subagent", { action: "list" })).status).toBe(401);
+  expect((await script_call(k, secret, "POST", "/api/script/subagent", { action: "list" })).status).toBe(401);
 });
 
 test.concurrent("a run timer's run waits for its device to say what it runs, and while its last still runs is skipped", async () => {
@@ -383,7 +383,7 @@ test.concurrent("a run's token is revoked once its device, restarted with the se
   await k.start();
   box.start();
 
-  await until("its token revoked", async () => (await door(k, secret, "POST", "/api/script/subagent", { action: "list" })).status === 401, 25000);
+  await until("its token revoked", async () => (await script_call(k, secret, "POST", "/api/script/subagent", { action: "list" })).status === 401, 25000);
 });
 
 test.concurrent("a run timer's run its device process was killed during ends as the device starts again, so the next run is its only copy", async () => {
@@ -426,7 +426,7 @@ test.concurrent("a device's sign-in, which an agent may read on its computer, ca
 
   expect((await as_device("/api/tokens", { agent: k.agent, name: "stolen" })).status).toBe(403);
   expect((await as_device("/api/tokens/" + made.id + "/revoke", {})).status).toBe(403);
-  expect((await door(k, made.secret, "POST", "/api/script/subagent", { action: "list" })).status).toBe(200);
+  expect((await script_call(k, made.secret, "POST", "/api/script/subagent", { action: "list" })).status).toBe(200);
 });
 
 test.concurrent("a run's token stays while its device is away, though another device takes its name after a restart", async () => {
@@ -447,7 +447,7 @@ test.concurrent("a run's token stays while its device is away, though another de
   await until("the other device back, as box", () => other.used());
 
   await Bun.sleep(1000);
-  expect((await door(k, secret, "POST", "/api/script/subagent", { action: "list" })).status).toBe(200);
+  expect((await script_call(k, secret, "POST", "/api/script/subagent", { action: "list" })).status).toBe(200);
   fs.writeFileSync(dir + "/go", "");
 });
 
@@ -469,6 +469,6 @@ test.concurrent("a run's token stays while its device is away, though another de
   await until("lab back", () => lab.used());
 
   await Bun.sleep(1000);
-  expect((await door(k, secret, "POST", "/api/script/subagent", { action: "list" })).status).toBe(200);
+  expect((await script_call(k, secret, "POST", "/api/script/subagent", { action: "list" })).status).toBe(200);
   fs.writeFileSync(dir + "/go", "");
 });

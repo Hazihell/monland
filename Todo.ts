@@ -1,7 +1,6 @@
-import type { Out } from "./Agent.ts";
-import type { Block } from "./AskAI.ts";
+import type { Block, Out } from "./protocol/model.ts";
 import { Disk } from "./Disk.ts";
-import { get, list, rec, text_of } from "./Json.ts";
+import { get, list, rec, text_of } from "./lib/json.ts";
 
 export const STATES = ["open", "doing", "waiting", "done"] as const;
 

@@ -18,10 +18,10 @@ import { spawn } from "node:child_process";
 import * as fs from "node:fs";
 import * as path from "node:path";
 import type { Database } from "bun:sqlite";
-import type { Out } from "./Agent.ts";
+import type { Out } from "./protocol/model.ts";
 import { Disk } from "./Disk.ts";
-import { text_of } from "./Json.ts";
-import { Machine } from "./Machine.ts";
+import { text_of } from "./lib/json.ts";
+import { DeviceTools } from "./DeviceTools.ts";
 import type { Ev } from "./Wire.ts";
 import { Worktree } from "./Worktree.ts";
 
@@ -85,10 +85,10 @@ export namespace Setup {
       return { text: "A setup is for a repo: give repo with command.", fail: true };
     }
     if (given === "") {
-      const all = Setup.listed(agent);
+      const all = listed(agent);
       return { text: all.length === 0 ? "You have no worktree setups. Set one with repo and command." : all.join("\n"), fail: false };
     }
-    const top = Worktree.top(Machine.home(given));
+    const top = Worktree.top(DeviceTools.home(given));
     if ("why" in top) {
       return { text: top.why, fail: true };
     }

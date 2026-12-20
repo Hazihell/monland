@@ -2,7 +2,7 @@
 // =========
 // The subagent tool: an agent's workers, each on one task, each a session
 // of a provider, which Sessions runs, through restarts.
-// A task's options make its job: its model and effort (by default its
+// A task's options make its launch: its model and effort (by default its
 // agent's) pick its provider and account; context, the parts of its
 // agent's context it starts with (Brief: memory, mcp and browser pick
 // three of them one by one); repo, a worktree of its own on a new branch
@@ -13,24 +13,23 @@
 // the schedule tool too, reporting to it the workers it starts, which lead
 // none, so a tree is at most two subagents deep. Every task is checked
 // before any starts, and none starts while the computer is nearly out of
-// memory (Room); how many to start is the caller's call. The rest of what
+// memory (Capacity); how many to start is the caller's call. The rest of what
 // the tool does is Sessions'.
 
 import * as fs from "node:fs";
 import * as path from "node:path";
-import type { Out } from "./Agent.ts";
-import type { Block, Vendor } from "./AskAI.ts";
+import type { Block, Out } from "./protocol/model.ts";
 import { Brief, PARTS, type Part } from "./Brief.ts";
 import { Browser, MEDIA } from "./Browser.ts";
 import * as config from "./Config.ts";
-import type { Job } from "./Driver.ts";
-import { list, rec, text_of } from "./Json.ts";
-import { Machine } from "./Machine.ts";
+import type { Launch } from "./Driver.ts";
+import { list, rec, text_of } from "./lib/json.ts";
+import { DeviceTools } from "./DeviceTools.ts";
 import * as Names from "./Names.ts";
-import { Pick } from "./Pick.ts";
+import { Pick, type Vendor } from "./lib/pick.ts";
 import { Providers } from "./Providers.ts";
 import * as Prompts from "./Prompts.ts";
-import { Room } from "./Room.ts";
+import { Capacity } from "./Capacity.ts";
 import { transients } from "./Service.ts";
 import { Session, type Report } from "./Session.ts";
 import { Setup } from "./Setup.ts";
@@ -45,10 +44,10 @@ type Role = { model: string | null; effort: string | null };
 // a task checked: its name, model and effort as its agent's pick makes
 // them, its account, the parts of its context, the repo's top folder ("":
 // none), its base and its new branch ("": none)
-type Task = { task: string; name: string; role: Role; pick: Pick; account: Job["account"]; parts: Set<Part>; repo: string; base: string; branch: string; write: boolean; report: Report; ephemeral: boolean; lead: boolean };
+type Task = { task: string; name: string; role: Role; pick: Pick; account: Launch["account"]; parts: Set<Part>; repo: string; base: string; branch: string; write: boolean; report: Report; ephemeral: boolean; lead: boolean };
 
 // each vendor's account for an agent whose Claude account is claude
-const ACCOUNTS: Record<Vendor, (claude: string) => Job["account"]> = {
+const ACCOUNTS: Record<Vendor, (claude: string) => Launch["account"]> = {
   "claude-sub" : (claude) => ({ provider: "claude", id: claude, kind: "plan", dir: config.claude_dir(claude) }),
   "claude-api" : () => ({ provider: "claude", id: "key", kind: "key", dir: null }),
   "openai-sub" : () => ({ provider: "openai", id: "chatgpt", kind: "plan", dir: config.CODEX_HOME }),
@@ -98,7 +97,7 @@ export namespace Subagents {
     if (typeof view === "string") {
       return { text: view + " Nothing started.", fail: true };
     }
-    const no = Room.refused(Room.now(agent, lead));
+    const no = Capacity.refused(Capacity.now(agent, lead));
     if (no !== null) {
       return { text: no, fail: true };
     }
@@ -119,7 +118,7 @@ export namespace Subagents {
     // a lead asks no one: setups are its agent's to agree with the user
     const asks = lead !== null ? [] : repos.filter((r) => Setup.mark_asked(agent, r)).map((repo) => "\n\n" + Prompts.prompt("subagents-setup", { repo }));
     const started = live.map((m) => ({ id: m.id, name: m.name }));
-    return { text: (any ? "Started " : "") + said.join("; ") + "." + (any ? " This computer now: " + Room.said(Room.now(agent, lead)) + "." : "") + asks.join(""), fail: !any, data: { started } };
+    return { text: (any ? "Started " : "") + said.join("; ") + "." + (any ? " This computer now: " + Capacity.said(Capacity.now(agent, lead)) + "." : "") + asks.join(""), fail: !any, data: { started } };
   }
 
   // the parts of its context a task starts with: those context names ([]:
@@ -169,7 +168,7 @@ export namespace Subagents {
       const role: Role = { model: t.model === undefined ? null : text_of(t.model, "null"), effort: t.effort === undefined ? null : text_of(t.effort, "null") };
       const name = t.name === undefined ? fresh(taken) : text_of(t.name, "").trim();
       const repo = t.repo === undefined ? "" : text_of(t.repo, "").trim();
-      const top = repo === "" ? { dir: "", git: "" } : Worktree.top(Machine.home(repo));
+      const top = repo === "" ? { dir: "", git: "" } : Worktree.top(DeviceTools.home(repo));
       const pick = role.model !== null && !offered.has(role.model) ? null : picked(base, role);
       const vendor = pick?.vendor;
       const bad = task === "" ? "no task text" :
@@ -268,14 +267,14 @@ export namespace Subagents {
     }
   }
 
-  // a task's record and job, its folder or worktree made; its holder not
+  // a task's record and launch, its folder or worktree made; its holder not
   // launched yet. A string: why it can't be
   function start(agent: string, t: Task, view: Block[], script: string, lead: string | null): Session | string {
     const a = Team.get(agent);
     if (a === null) {
       return "No agent " + agent + ".";
     }
-    const folder = path.join(Machine.agent_dir(agent), "sessions", t.name);
+    const folder = path.join(DeviceTools.agent_dir(agent), "sessions", t.name);
     fs.mkdirSync(path.dirname(folder), { recursive: true });
     const why = t.repo === "" ? (fs.existsSync(folder) ? folder + " exists already" : null) : t.branch === "" ? Worktree.detach(t.repo, t.base, folder) : Worktree.make(t.repo, t.base, t.branch, folder);
     if (why !== null) {
@@ -292,9 +291,9 @@ export namespace Subagents {
     const own = "Your folder on this server's computer, where your own tools work: " + folder + (t.repo === "" ? "" : ", a worktree of " + t.repo + (t.branch === "" ? " at " + t.base + " on no branch; your edit tools are denied" : " on your branch " + t.branch + " from " + t.base)) + "." + instructions(t, folder) + (media === "" ? "" : "\n" + media);
     const { system, first } = Brief.subagent(a, lead === null ? null : Session.get(lead)?.name ?? null, view, t.repo !== "", own, HOOKS.tools, t.parts, Providers.skills(t.account));
     const model = Pick.model(t.pick.vendor, t.pick.model)?.id ?? t.pick.model;
-    const job: Omit<Job, "dir" | "tools"> = { account: t.account, model, effort: t.pick.effort, speed: t.pick.speed, system, own: "", context: { resume: "", first, run: [], brief: t.task }, cwd: folder, write: t.write, web: SEARCHES };
+    const launch: Omit<Launch, "dir" | "tools"> = { account: t.account, model, effort: t.pick.effort, speed: t.pick.speed, system, own: "", context: { resume: "", first, run: [], brief: t.task }, cwd: folder, write: t.write, web: SEARCHES };
     const kit = { mcp: t.parts.has("mcp"), devices: t.parts.has("devices"), skills: t.parts.has("skills"), lead: t.lead };
-    return Sessions.subagent({ id, name: t.name, agent, repo: t.repo, base: t.base, branch: t.branch, worktree: folder, provider: t.account.provider, account: t.account.id, model, effort: t.pick.effort, memory: t.parts.has("view") ? 1 : 0, write: t.write ? 1 : 0, dir, script, parent: lead ?? "", report: t.report, ephemeral: t.ephemeral ? 1 : 0 }, { job, ...kit }, t.task);
+    return Sessions.subagent({ id, name: t.name, agent, repo: t.repo, base: t.base, branch: t.branch, worktree: folder, provider: t.account.provider, account: t.account.id, model, effort: t.pick.effort, memory: t.parts.has("view") ? 1 : 0, write: t.write ? 1 : 0, dir, script, parent: lead ?? "", report: t.report, ephemeral: t.ephemeral ? 1 : 0 }, { job: launch, ...kit }, t.task);
   }
 
 }

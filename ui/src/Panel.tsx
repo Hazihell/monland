@@ -2,8 +2,10 @@ import { AlarmIcon, ClockClockwiseIcon, GearSixIcon, ListChecksIcon, PaintBrushI
 import { Link } from "@tanstack/react-router";
 import { useEffect, useRef, type ReactNode } from "react";
 import { Dots, useGone } from "./Pages.tsx";
-import { timer_runs, type Timer } from "../../Timer.ts";
-import * as View from "../../View.ts";
+import { timer_runs, type Timer } from "../../lib/timer.ts";
+import * as View from "./View.ts";
+import { clock } from "../../lib/time.ts";
+import type { BgJob } from "../../protocol/app.ts";
 import { act, useMontroop } from "./Montroop.ts";
 import { todo_left, TodoList, useTodo } from "./Todo.tsx";
 import { useWorks, work_live, WorkRows } from "./Works.tsx";
@@ -12,7 +14,7 @@ import { useWorks, work_live, WorkRows } from "./Works.tsx";
 // its settings; a menu dropped from its face on a phone, a column beside the
 // chat on a screen wide enough
 
-const NO_JOBS: View.BgJob[] = [];
+const NO_JOBS: BgJob[] = [];
 const NO_TIMERS: Timer[] = [];
 
 // the client holds one agent at a time: its jobs, timers and context are
@@ -31,7 +33,7 @@ export function useGoing(agent: string): number {
 }
 
 function useContext(agent: string): number | null {
-  return useMontroop((s) => (s.agent === agent && s.talk !== null ? View.talk_percent(s.talk) : null));
+  return useMontroop((s) => (s.agent === agent && s.talk !== null ? View.conversation_percent(s.talk) : null));
 }
 
 function Loading(): ReactNode {
@@ -63,7 +65,7 @@ export function RunList({ agent }: { agent: string }): ReactNode {
           {timer.run === undefined ? <AlarmIcon size={22} /> : <ClockClockwiseIcon size={22} />}
           <p>
             {timer.run === undefined || timer.text !== "" ? <span className="line-clamp-2 text-pretty">{timer.text}</span> : <span className="line-clamp-2 font-mono text-[0.84em]">{timer.run.command}</span>}
-            <small>Next {View.clock(Date.parse(timer.at))}</small>
+            <small>Next {clock(Date.parse(timer.at))}</small>
             <small className="one"><Dots parts={timer.cron === null ? ["Once" + timer_runs(timer)] : [<>cron <span className="font-mono text-[0.8125rem]">{timer.cron}</span></>, timer.zone + timer_runs(timer)]} /></small>
           </p>
           <button type="button" className="round gl" aria-label="Cancel the timer" title="Cancel" onClick={() => confirm("Cancel this timer?") && act({ $: "Unschedule", id: timer.id })}><XIcon size={16} weight="bold" /></button>
@@ -89,7 +91,7 @@ export function Context({ agent, label = false }: { agent: string; label?: boole
   if (talk === null) {
     return null;
   }
-  const full = View.talk_percent(talk);
+  const full = View.conversation_percent(talk);
   return (
     <>
       {label ? <h2 className="label pt-2">Context</h2> : null}
@@ -98,7 +100,7 @@ export function Context({ agent, label = false }: { agent: string; label?: boole
         <div className="my-2 h-2 overflow-hidden rounded-full bg-raise" role="meter" aria-label="Context used" aria-valuemin={0} aria-valuemax={100} aria-valuenow={full}>
           <div className="h-full rounded-full bg-act" style={{ width: Math.min(100, full) + "%" }} />
         </div>
-        <p className="text-[0.875rem] text-mid">{View.talk_tokens(talk)}</p>
+        <p className="text-[0.875rem] text-mid">{View.conversation_tokens(talk)}</p>
       </div>
     </>
   );

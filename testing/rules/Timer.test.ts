@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { timer_failed, timer_fired, timer_line, timer_new, timer_ran, timer_say, timer_started, type Timer } from "../../Timer.ts";
+import { timer_failed, timer_fired, timer_line, timer_new, timer_ran, timer_say, timer_started, type Timer } from "../../lib/timer.ts";
 
 // Wednesday 2026-11-25, 10:00 UTC
 const NOW = Date.parse("2026-11-25T10:00:00Z");

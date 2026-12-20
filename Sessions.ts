@@ -24,30 +24,30 @@
 
 import * as fs from "node:fs";
 import * as path from "node:path";
-import type { Out } from "./Agent.ts";
-import type { Vendor } from "./AskAI.ts";
+import type { Out, Spec } from "./protocol/model.ts";
 import { Browser, MEDIA } from "./Browser.ts";
-import { call_gist, call_parse } from "./Call.ts";
+import { call_gist, call_parse } from "./lib/call.ts";
 import * as config from "./Config.ts";
 import { Hold } from "./Hold.ts";
 import { Holders, type Holder } from "./Holders.ts";
 import { Limit } from "./Limit.ts";
-import { err_why } from "./Err.ts";
-import { get, parse, rec, str, text_of } from "./Json.ts";
+import { err_why } from "./lib/err.ts";
+import { get, parse, rec, str, text_of } from "./lib/json.ts";
 import { Owner } from "./Owner.ts";
-import { Room } from "./Room.ts";
+import { Capacity } from "./Capacity.ts";
 import { Setup } from "./Setup.ts";
-import { LABELS, Pick } from "./Pick.ts";
+import { LABELS, Pick, type Vendor } from "./lib/pick.ts";
 import { Providers } from "./Providers.ts";
-import type { Job } from "./Driver.ts";
-import type { Spec } from "./Machine.ts";
+import type { Launch } from "./Driver.ts";
 import { Session, type Effect, type Kept, type Mode, type Run } from "./Session.ts";
-import type { Wake } from "./Wake.ts";
+import type { Wake } from "./lib/wake.ts";
 import { Team } from "./Team.ts";
-import * as Timer from "./Timer.ts";
+import * as Timer from "./lib/timer.ts";
 import { Todo } from "./Todo.ts";
 import { Tools, type By } from "./Tools.ts";
-import { clock, PICTURE, VIDEO, type SessionPage, type SessionRow, type Waits } from "./View.ts";
+import type { SessionPage, SessionRow, Limited } from "./protocol/app.ts";
+import { PICTURE, VIDEO } from "./lib/media.ts";
+import { clock } from "./lib/time.ts";
 import { Wire, type Ev, type Told } from "./Wire.ts";
 import { type Loss, Worktree } from "./Worktree.ts";
 
@@ -55,11 +55,11 @@ import { type Loss, Worktree } from "./Worktree.ts";
 // a run started on it, or nothing (one with its request id came already)
 type Sent = "steered" | "queued" | "started" | "again";
 
-type Sub = { job: Omit<Job, "dir" | "tools">; mcp: boolean; devices: boolean; skills: boolean; lead: boolean };
+type Sub = { job: Omit<Launch, "dir" | "tools">; mcp: boolean; devices: boolean; skills: boolean; lead: boolean };
 
 // what a wait on a subagent sees: its state, and its latest run's result
 // (done) or why it ended so (failed, stopped)
-type Waited = { id: string; name: string; status: string; waits: Waits; result: string; why: string };
+type Waited = { id: string; name: string; status: string; waits: Limited; result: string; why: string };
 
 type Refused = { agent: string; session: string; name: string; why: string };
 
@@ -163,15 +163,15 @@ export namespace Sessions {
 
   // at the server's start, before it takes requests, once the agents'
   // chats are open: the wake messages not yet in a chat are sent again;
-  // the devices' jobs of calls a server before this one ran are kept for
+  // the devices' requests of calls a server before this one ran are kept for
   // their devices; a stopped session's holder still running (its server
   // killed midway) is stopped
   export function boot(tools: Tools, wake: (w: Wake) => Promise<boolean>, change: () => void): void {
     HOOKS.tools = tools;
     HOOKS.wake = wake;
     HOOKS.change = change;
-    Room.sample();
-    Holders.boot({ held, told: (id, t) => {
+    Capacity.sample();
+    Holders.boot({ holder: held, told: (id, t) => {
       const fx = take(id, t);
       return () => {
         after(id, fx);
@@ -552,7 +552,7 @@ export namespace Sessions {
     if (s === null || s.archived !== 0 || !Session.owed(w.id)) {
       return true;
     }
-    if (s.status !== "running" && Room.refused(Room.now(s.agent)) !== null) {
+    if (s.status !== "running" && Capacity.refused(Capacity.now(s.agent)) !== null) {
       return false;
     }
     const sent = say(s.id, w.text, w.id, "steer", null, "launch " + w.id);
@@ -817,7 +817,7 @@ export namespace Sessions {
   export function row(s: Session): SessionRow {
     const told = lately(s);
     const run = Session.run(s.id);
-    const waits: Waits = s.status === "running" && told.until !== null ? "limit" : null;
+    const waits: Limited = s.status === "running" && told.until !== null ? "limit" : null;
     const ended = run?.ended ?? null;
     const models = Pick.models([vendor(s)], LABELS).map(([, m]) => m);
     const model = models.find((m) => m.id === s.model || m.label === s.model);
@@ -919,7 +919,7 @@ export namespace Sessions {
         ...mine.filter((y) => y.parent === x.id).flatMap((y) => lines(y, depth + 1)),
       ];
       const rows = mine.length === 0 ? ["You have no subagents."] : tops.flatMap((x) => lines(x, 0));
-      return ok([...rows, ...(lead === null ? Setup.listed(agent) : []), "This computer: " + Room.said(Room.now(agent, lead)) + "."].join("\n"));
+      return ok([...rows, ...(lead === null ? Setup.listed(agent) : []), "This computer: " + Capacity.said(Capacity.now(agent, lead)) + "."].join("\n"));
     }
     const s = mine.find((x) => x.name === arg("name"));
     if (s === undefined) {
@@ -935,7 +935,7 @@ export namespace Sessions {
           return no("mode is steer or queue.");
         }
         // one done or stopped starts a new run
-        const floor = s.status === "running" ? null : Room.refused(Room.now(agent, lead));
+        const floor = s.status === "running" ? null : Capacity.refused(Capacity.now(agent, lead));
         const sent = say(s.id, arg("text"), arg("request"), mode, floor);
         return typeof sent !== "string" ? no(sent.why) : ok(SENT[sent] + " You get a message when it's done or needs you: don't wait for it.");
       }
@@ -961,7 +961,7 @@ export namespace Sessions {
   }
 
   function used(id: string): string {
-    const u = Room.used(id);
+    const u = Capacity.used(id);
     return u === null ? "" : ", " + u;
   }
 

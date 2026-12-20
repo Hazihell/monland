@@ -1,12 +1,12 @@
 // Script
 // ======
-// The door for scripts: a request signed with a token (Token) acts as the
+// What scripts call: a request signed with a token (Token) acts as the
 // token's mon, calling that mon's own tools as the mon's call of them
 // would (Tools.scripted), and nothing else; or
 // waits on one of that mon's subagents till its run is over. `troop
 // message`, `troop notify` and `troop subagent` (Remote) are its clients.
 
-import { rec } from "./Json.ts";
+import { rec } from "./lib/json.ts";
 import { Sessions } from "./Sessions.ts";
 import { Team } from "./Team.ts";
 import { Token } from "./Token.ts";

@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { call_gist, call_parse } from "../../Call.ts";
+import { call_gist, call_parse } from "../../lib/call.ts";
 
 test("a subagent call reads in one line as what it does to whom: a start as its first task's brief, under the names it starts", () => {
   const start = call_parse("mcp__montroop__subagent " + JSON.stringify({ action: "start", tasks: [{ task: "Build the parser.\nThen test it.", name: "builder", memory: false }, { task: "Review it.", name: "reviewer" }] }));

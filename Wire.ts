@@ -10,12 +10,8 @@
 // renamed, and only removed when the other side can do without them.
 
 import type * as net from "node:net";
-import type { Out } from "./Agent.ts";
-import type { End, Event, Img, Shared } from "./AskAI.ts";
-import { get, list, rec, text_of } from "./Json.ts";
-import type { Limits } from "./Limit.ts";
-import type { Spec } from "./Machine.ts";
-
+import type { End, Event, Img, Out, Spec } from "./protocol/model.ts";
+import { get, list, rec, text_of } from "./lib/json.ts";
 // a call of one of Montroop's tools, which the server runs, once however
 // often it's told (id: the provider's tool use id)
 export type Calling = { id: string; tool: string; input: Record<string, unknown> };
@@ -24,7 +20,7 @@ export type Calling = { id: string; tool: string; input: Record<string, unknown>
 // holder's (Code), which names each of its tools for the model
 // mcp__montroop__<name>
 export const MCP = "montroop";
-export const HELD = "mcp__" + MCP + "__";
+export const MCP_PREFIX = "mcp__" + MCP + "__";
 
 // what a run did. began: the provider's session id, which resumes it;
 // heard: a message the server sent went in; turn: the model finished a turn; limit: a usage limit stopped it,
@@ -59,14 +55,14 @@ export const VERSION = 12;
 
 const CLIP = 2000;
 
-// say: a message for the run (from and imgs: a main turn's, who sent it
+// say: a message for the run (from and imgs: a mon turn's, who sent it
 // and its pictures); result: what a call did, kept by the server till the
 // holder took it; context: what the server adds to a run's context now,
 // told again after its provider compacts it (Driver's Io); poke: the
 // owner says the usage limits were reset, so a wait for one asks again;
 // lifted: a call ran within the plan of the run's account, or the server
 // has the service asked whether its limit is gone, so a wait a refusal
-// began asks again; stop: a main turn is stopped; wake: a main turn's wait for a busy
+// began asks again; stop: a mon turn is stopped; wake: a mon turn's wait for a busy
 // service asks again now
 export type ToHold =
   | { $: "hello"; ack: number }
@@ -80,7 +76,7 @@ export type ToHold =
   | { $: "wake" };
 
 // call: told when made and again after each welcome till its result comes;
-// took: a result is in, the server forgets it; live: a main turn's text as
+// took: a result is in, the server forgets it; live: a mon turn's text as
 // it comes, sent only while linked, never kept
 export type FromHold =
   | { $: "welcome"; seq: number }
@@ -163,3 +159,11 @@ export namespace Wire {
   }
 
 }
+
+// the per-process state a call reads and changes, as a held call's holder
+// is given it and gives back what it changed (null: deleted): models down
+// for a while, and the view ends a Claude call marked
+export type Shared = { down: Array<[string, { until: number; why: string } | null]>; views: Array<[string, number]> };
+
+// the accounts known limited, each till when (null: lifted)
+export type Limits = Array<[string, number | null]>;

@@ -1,7 +1,6 @@
-import type { Block } from "./AskAI.ts";
-import type { Out } from "./Agent.ts";
+import type { Block, Out } from "./protocol/model.ts";
 import * as config from "./Config.ts";
-import { get, text_of } from "./Json.ts";
+import { get, text_of } from "./lib/json.ts";
 import fs from "node:fs";
 import { Team } from "./Team.ts";
 import { write_whole } from "./Write.ts";
