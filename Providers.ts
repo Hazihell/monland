@@ -27,11 +27,11 @@ type Kind = Job["account"]["kind"];
 const PROVIDERS: Record<string, Record<Kind, { vendor: Vendor; driver: () => Driver; sign_in?: Plan }>> = {
   claude: {
     plan : { vendor: "claude-sub", driver: () => Code.native, sign_in: ClaudeSub.sign_ins },
-    key  : { vendor: "claude-api", driver: () => Loop.over(Anthropic.wire, "claude-api") },
+    key  : { vendor: "claude-api", driver: () => Loop.over(Anthropic.api, "claude-api") },
   },
   openai: {
     plan : { vendor: "openai-sub", driver: () => Codex.native },
-    key  : { vendor: "openai-api", driver: () => Loop.over(OpenAI.wire, "openai-api") },
+    key  : { vendor: "openai-api", driver: () => Loop.over(OpenAI.api, "openai-api") },
   },
 };
 

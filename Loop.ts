@@ -1,6 +1,6 @@
 // Loop
 // ====
-// The driver over a vendor's API (a Wire, Agent): Montroop runs the model's
+// The driver over a vendor's API (a VendorApi, Api): Montroop runs the model's
 // loop, each tool call it makes run through the holder (io.call) and its
 // result sent in the next request, till a turn ends with none. Its first
 // message is the job's first blocks and the holder's first message, and
@@ -11,7 +11,7 @@
 
 import * as fs from "node:fs";
 import * as path from "node:path";
-import type { Ask, End, Event, Item, Out, Spec, Step, Use, Wire as ApiWire } from "./protocol/model.ts";
+import type { Ask, End, Event, Item, Out, Spec, Step, Use, VendorApi } from "./protocol/model.ts";
 import { Api } from "./Api.ts";
 import type { Vendor } from "./lib/pick.ts";
 import * as config from "./Config.ts";
@@ -21,7 +21,7 @@ import { rec } from "./lib/json.ts";
 import { Limit } from "./Limit.ts";
 import { Wire } from "./Wire.ts";
 
-// a native conversation's blocks for the wires: its request's end marked,
+// a native conversation's blocks for the vendors' APIs: its request's end marked,
 // so each request caches all of it (Anthropic.body, OpenAI.body)
 const GROWS = [{ text: "", mark: true }];
 
@@ -61,12 +61,12 @@ export namespace Loop {
     };
   }
 
-  export function over<S, E>(wire: ApiWire<S, E>, vendor: Vendor): Driver {
+  export function over<S, E>(api: VendorApi<S, E>, vendor: Vendor): Driver {
     return async (job, io) => {
       const ask = { ...Loop.asked(job, vendor), used: (tokens: number) => io.emit({ k: "used", tokens }) };
-      const key = wire.auth ? "" : config.KEYS[wire.key];
-      if (!key && !wire.auth) {
-        return { ok: false, text: "no API key: set " + wire.key.toUpperCase() + "_API_KEY" };
+      const key = api.auth ? "" : config.KEYS[api.key];
+      if (!key && !api.auth) {
+        return { ok: false, text: "no API key: set " + api.key.toUpperCase() + "_API_KEY" };
       }
       const abort = new AbortController();
       const on = Loop.limits(io);
@@ -92,7 +92,7 @@ export namespace Loop {
       keep([{ $: "User", parts: [...(items.length === 0 ? c.first : []), ...c.run, { text, mark: false }].filter((b) => b.text !== ""), imgs: [] }]);
       for (;;) {
         keep(await steered(io, items));
-        const step = await Api.step(wire, run, key, (max) => wire.body(ask, items, job.tools, max), items);
+        const step = await Api.step(api, run, key, (max) => api.body(ask, items, job.tools, max), items);
         told(io, step);
         if (step.stop === "down" || step.stop === "lost" || step.stop === "fail") {
           return { ok: false, text: step.refusal?.say ?? Api.said(step.why) };

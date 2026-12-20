@@ -2,7 +2,7 @@ import { ArrowSquareOutIcon, CheckCircleIcon, WarningIcon } from "@phosphor-icon
 import { useEffect, useState, type ReactNode } from "react";
 import { create } from "zustand";
 import { text_of } from "../../lib/json.ts";
-import type { Whose, State } from "../../protocol/model.ts";
+import type { Whose, SignInState } from "../../protocol/model.ts";
 import type { Line } from "../../SignIns.ts";
 import { post } from "../../lib/post.ts";
 
@@ -87,7 +87,7 @@ function calendar_day(at: number): number {
   return Date.UTC(d.getFullYear(), d.getMonth(), d.getDate());
 }
 
-function said(s: State): string {
+function said(s: SignInState): string {
   return s.$ === "out" ? "Not signed in."
     : s.$ === "ended" ? "Its sign-in ended" + (s.ended === null ? "." : " " + when(s.ended) + ".")
     : s.ends === null ? "Signed in."
@@ -95,7 +95,7 @@ function said(s: State): string {
     : "Signed in till " + when(s.ends) + ".";
 }
 
-function soon(s: State): boolean {
+function soon(s: SignInState): boolean {
   return s.$ === "in" && s.ends !== null && s.ends - Date.now() <= WEEK;
 }
 

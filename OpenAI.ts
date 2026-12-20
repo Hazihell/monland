@@ -1,4 +1,4 @@
-import type { Ask, Emit, Entry, Img, Item, Step, Spec, Use, Wire } from "./protocol/model.ts";
+import type { Ask, Emit, Entry, Img, Item, Step, Spec, Use, VendorApi } from "./protocol/model.ts";
 import * as config from "./Config.ts";
 import { get, parse, str, text_of } from "./lib/json.ts";
 
@@ -218,7 +218,7 @@ export namespace OpenAI {
     return { text: str(get(out, "text")) };
   }
 
-  export const wire: Wire<State, Event> = {
+  export const api: VendorApi<State, Event> = {
     key     : "openai",
     idle    : 1200e3,
     url     : "https://api.openai.com/v1/responses",

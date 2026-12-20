@@ -7,10 +7,10 @@
 import * as crypto from "node:crypto";
 import { err_why } from "./lib/err.ts";
 import { get, text_of } from "./lib/json.ts";
-import type { Whose, State, Done, Login, Plan } from "./protocol/model.ts";
+import type { Whose, SignInState, Done, Login, Plan } from "./protocol/model.ts";
 import { Providers } from "./Providers.ts";
 
-export type Line = Whose & { label: string; state: State };
+export type Line = Whose & { label: string; state: SignInState };
 
 type Pending = { id: string; whose: Whose; login: Login; timer: Timer };
 

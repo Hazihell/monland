@@ -7,9 +7,7 @@ import { Prefix } from "./Prefix.ts";
 import * as config from "./Config.ts";
 import { err_why } from "./lib/err.ts";
 import type { Shared } from "./Wire.ts";
-import { AGAIN, type Ask, type End, type Event, type Try } from "./protocol/model.ts";
-
-export type Call = Try;
+import { AGAIN, type Ask, type End, type Event, type ModelCall } from "./protocol/model.ts";
 
 // the longest a patient call waits for a refusal to lift (a ChatGPT
 // plan's limits last a week at most)
@@ -25,7 +23,7 @@ const MOVED: { on: boolean; down: Map<string, { until: number; why: string } | n
 
 export namespace AskAI {
 
-  export function ask(ask: Ask, on: (ev: Event) => void): Call {
+  export function ask(ask: Ask, on: (ev: Event) => void): ModelCall {
     const halt = new AbortController();
     // a patient call's wait between tries, which a wake since its last
     // try began ends (or skips)
@@ -39,7 +37,7 @@ export namespace AskAI {
       call.stop();
     };
     const { promise, resolve } = Promise.withResolvers<End>();
-    const out: Call = { wake, stop, done: promise };
+    const out: ModelCall = { wake, stop, done: promise };
     let picks = falls(ask);
     let account = ask.account;
     let whys: (string | null)[] = picks.map(() => null);
@@ -53,7 +51,7 @@ export namespace AskAI {
     let k = skip(0);
     let limits = ask.limits ?? 0;
     let reset: { until: number; vendor: Vendor } | undefined;
-    const go = (): Try => {
+    const go = (): ModelCall => {
       const run = picks[k];
       const from = k > 0 ? picks[k - 1] : null;
       const why = from === null ? "" : whys[k - 1] ?? DOWN.get(down_key(from, account))?.why ?? "";
@@ -157,7 +155,7 @@ export namespace AskAI {
     return { signal: moved.signal, done: () => config.RELOADED.delete(reread) };
   }
 
-  function start(ask: Ask, on: (ev: Event) => void): Try {
+  function start(ask: Ask, on: (ev: Event) => void): ModelCall {
     try {
       if (ask.vendor.startsWith("claude")) {
         ask = { ...ask, blocks: Prefix.view_blocks(ask) };

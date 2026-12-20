@@ -71,7 +71,7 @@ export type End = {
   signed_out?: Whose;
 };
 
-export type Try = {
+export type ModelCall = {
   wake : () => void;
   stop : () => void;
   done : Promise<End>;
@@ -118,7 +118,7 @@ export type Refusal = { why: string; say: string; until?: number };
 
 export type Emit = (kind: Kind, text: string, fresh?: boolean) => void;
 
-export type Wire<S, E> = {
+export type VendorApi<S, E> = {
   key     : string;
   auth?   : (refused: string | undefined) => Promise<string>;
   refusal?: (res: Response, body: string) => Refusal | null;
@@ -144,10 +144,10 @@ export type Spec = { name: string; info: string; schema: object; defer?: boolean
 
 export type Whose = { provider: string; account: string };
 
-export type State = { $: "in"; ends: number | null } | { $: "ended"; ended: number | null } | { $: "out" };
+export type SignInState = { $: "in"; ends: number | null } | { $: "ended"; ended: number | null } | { $: "out" };
 
 export type Done = { ok: true } | { ok: false; why: string };
 
 export type Login = { url: string; code: (text: string) => Promise<Done>; cancel: () => void };
 
-export type Plan = { name: string; accounts: () => string[]; state: (account: string) => State; login: (account: string) => Promise<Login> };
+export type Plan = { name: string; accounts: () => string[]; state: (account: string) => SignInState; login: (account: string) => Promise<Login> };

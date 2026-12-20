@@ -3,7 +3,7 @@
 // A main agent's turn in a holder of its own (Hold, Holders), so a server
 // restart or deploy doesn't cut it. Each call of the turn (Run) is one
 // holder, which runs the server's own call on what the server gives it
-// (AskAI.ask: its fallbacks, wires and limits, as in the server), its
+// (AskAI.ask: its fallbacks, vendor APIs and limits, as in the server), its
 // Montroop tools run here once each. What the call tells comes back as the
 // server's own events, which the chat logs as ever; an event is acked only
 // once the memory has what it made, and a memory message made from one is
@@ -15,8 +15,8 @@
 
 import * as fs from "node:fs";
 import * as path from "node:path";
-import type { Ask, End, Event, Out, Said } from "./protocol/model.ts";
-import { AskAI, type Call } from "./AskAI.ts";
+import type { Ask, End, Event, Out, Said, ModelCall } from "./protocol/model.ts";
+import { AskAI } from "./AskAI.ts";
 import { err_why } from "./lib/err.ts";
 import { START } from "./Hold.ts";
 import { Holders, type Holder } from "./Holders.ts";
@@ -139,7 +139,7 @@ export namespace Held {
     });
   }
 
-  export function asker(port: Port): (ask: Ask, on: (ev: Event) => void) => Call {
+  export function asker(port: Port): (ask: Ask, on: (ev: Event) => void) => ModelCall {
     return (ask, on) => {
       const n = Date.now();
       const holder = Holders.named(ID + port.id + "-" + n, path.join(port.dir, "held", String(n)), n);
@@ -156,13 +156,13 @@ export namespace Held {
   // to take over (Run.adopt): made gives it its events' sink, links to its
   // holder (or, gone, takes in its log), and stops it if the user stopped
   // it. A holder of the chat's that no call owns is stopped
-  export function adopt(port: Port): { made: (on: (ev: Event) => void) => Call; stopped: boolean } | null {
+  export function adopt(port: Port): { made: (on: (ev: Event) => void) => ModelCall; stopped: boolean } | null {
     const kept = read(port.dir);
     tidy(port, kept?.holder.dir ?? null);
     if (kept === null) {
       return null;
     }
-    const made = (on: (ev: Event) => void): Call => {
+    const made = (on: (ev: Event) => void): ModelCall => {
       const { t, call } = doing(port, kept, on, calls_of(kept.holder.dir));
       DOING.set(kept.holder.id, t);
       port.begin(kept.from);
@@ -180,7 +180,7 @@ export namespace Held {
     return { made, stopped: kept.stopped };
   }
 
-  function doing(port: Port, rec: Kept, on: (ev: Event) => void, calls: Doing["calls"]): { t: Doing; call: Call } {
+  function doing(port: Port, rec: Kept, on: (ev: Event) => void, calls: Doing["calls"]): { t: Doing; call: ModelCall } {
     const { promise, resolve } = Promise.withResolvers<End>();
     const t: Doing = { port, rec, on, done: resolve, ended: false, last: 0, says: new Map(), calls, chain: Promise.resolve(), halt: null, saved: 0, count: () => {} };
     return { t, call: { wake: () => wake(t), stop: () => stop(t), done: promise } };

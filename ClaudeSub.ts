@@ -3,7 +3,7 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import type { Options, Query, SDKMessage, SDKRateLimitInfo, SDKUserMessage, SpawnOptions, SyncHookJSONOutput } from "@anthropic-ai/claude-agent-sdk";
 import * as Prompts from "./Prompts.ts";
-import { type Ask, BUSY, type Emit, type End, type Event, type Img, TOO_LONG, type Try, type Done, type Login, type Plan, type State } from "./protocol/model.ts";
+import { type Ask, BUSY, type Emit, type End, type Event, type Img, TOO_LONG, type ModelCall, type Done, type Login, type Plan, type SignInState } from "./protocol/model.ts";
 import { Api } from "./Api.ts";
 import { Anthropic } from "./Anthropic.ts";
 import { LIMIT, Limit, type Off } from "./Limit.ts";
@@ -165,7 +165,7 @@ export namespace ClaudeSub {
 
   // a browser sign-in's end is unknown on macOS, where Claude Code keeps it
   // in the keychain
-  function sign_in_state(dir: string): State {
+  function sign_in_state(dir: string): SignInState {
     if (!config.claude_signed(dir)) {
       return { $: "out" };
     }
@@ -314,7 +314,7 @@ export namespace ClaudeSub {
     process.exitCode = on ? 0 : 1;
   }
 
-  export function ask(ask: Ask, on: (ev: Event) => void): Try {
+  export function ask(ask: Ask, on: (ev: Event) => void): ModelCall {
     const end: End = { ok: false, text: "" };
     const abort = new AbortController();
     const limit = Limit.make(ask, on, abort.signal);

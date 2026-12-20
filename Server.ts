@@ -3,8 +3,8 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
 import type { ServerWebSocket } from "bun";
-import type { Ask, End, Event, Kind, Out as Done, Parked, Said, Whose } from "./protocol/model.ts";
-import { AskAI, type Call } from "./AskAI.ts";
+import type { Ask, End, Event, Kind, Out as Done, Parked, Said, Whose, ModelCall } from "./protocol/model.ts";
+import { AskAI } from "./AskAI.ts";
 import { call_parse, call_text } from "./lib/call.ts";
 import { Cleanup } from "./Cleanup.ts";
 import { Diff } from "./lib/diff.ts";
@@ -69,7 +69,7 @@ type Msg = { id: number; end: number };
 
 type Eye = { parts: Part[]; from: number };
 
-type Check = { call: Call; goal: string };
+type Check = { call: ModelCall; goal: string };
 
 type Kept  = { a: number; b: number; said: number; spent: number };
 type Batch = Kept & { micros: number[][]; open: number[]; left: number; all: number };

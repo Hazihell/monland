@@ -1,6 +1,6 @@
 import * as fs from "node:fs";
-import type { Again, Ask, Block, End as Answered, Event, Img, Kind, Say, Whose } from "./protocol/model.ts";
-import { AskAI, type Call } from "./AskAI.ts";
+import type { Again, Ask, Block, End as Answered, Event, Img, Kind, Say, Whose, ModelCall } from "./protocol/model.ts";
+import { AskAI } from "./AskAI.ts";
 import { clip_page, text_pages } from "./lib/clip.ts";
 import * as config from "./Config.ts";
 import { Disk } from "./Disk.ts";
@@ -96,7 +96,7 @@ type Tree = {
   ready  : number[][][];
   busy   : Map<number, number>;
   sides  : Map<number, number>;
-  calls  : Map<Call, Sum>;
+  calls  : Map<ModelCall, Sum>;
   hold   : Array<string | null>;
   done   : boolean;
   wait   : Set<() => void>;
@@ -848,7 +848,7 @@ export namespace Memory {
     parts.forEach(({ l, i }) => mem.made?.(l, i));
   }
 
-  function ask(mem: Memory, l: number, i: number, blocks: Block[]): Call {
+  function ask(mem: Memory, l: number, i: number, blocks: Block[]): ModelCall {
     const own = served(mem, l, i) === "compactor";
     const repick = () => ({ ...Pick.ask(config.COMPACTOR), account: mem.share().account });
     const told: { again: Again | null } = { again: null };
@@ -878,7 +878,7 @@ export namespace Memory {
     }
   }
 
-  function compact(mem: Memory, l: number, i: number, call: Call): Call["done"] {
+  function compact(mem: Memory, l: number, i: number, call: ModelCall): ModelCall["done"] {
     mem.calls.set(call, { l, i, kind: served(mem, l, i) });
     return call.done.finally(() => mem.calls.delete(call));
   }

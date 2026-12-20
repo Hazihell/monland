@@ -1,4 +1,4 @@
-import type { Ask, Block, Emit, Entry, Img, Item, Step, Spec, Use, Wire } from "./protocol/model.ts";
+import type { Ask, Block, Emit, Entry, Img, Item, Step, Spec, Use, VendorApi } from "./protocol/model.ts";
 import { get, parse, text_of } from "./lib/json.ts";
 
 type Content = {
@@ -353,7 +353,7 @@ export namespace Anthropic {
     return JSON.stringify(c);
   }
 
-  export const wire: Wire<State, Event> = {
+  export const api: VendorApi<State, Event> = {
     key     : "anthropic",
     idle    : 300e3,
     url     : "https://api.anthropic.com/v1/messages",

@@ -1,5 +1,5 @@
-import type { Ask, End, Event, Parked } from "./protocol/model.ts";
-import { AskAI, type Call } from "./AskAI.ts";
+import type { Ask, End, Event, Parked, ModelCall } from "./protocol/model.ts";
+import { AskAI } from "./AskAI.ts";
 import type { Pick } from "./lib/pick.ts";
 import type { Live } from "./protocol/app.ts";
 import { err_stack, err_why } from "./lib/err.ts";
@@ -32,7 +32,7 @@ type Inbox<Q, M> = {
 };
 
 type Calling = {
-  call  : Call | null;
+  call  : ModelCall | null;
   live  : Live[];
   calls : Map<string, Waiting>;
   later : Later[];
@@ -59,7 +59,7 @@ type InboxHooks<Q, M> = {
 type CallHooks<Q, M> = {
   pick   : () => Pick;
   ask    : (run: Run<Q, M>, take: () => M[]) => Ask | null | Promise<Ask | null>;
-  asker  : (run: Run<Q, M>) => (ask: Ask, on: (ev: Event) => void) => Call;
+  asker  : (run: Run<Q, M>) => (ask: Ask, on: (ev: Event) => void) => ModelCall;
   ended  : (run: Run<Q, M>, end: End) => boolean | Promise<boolean>;
   on     : (run: Run<Q, M>, ev: Heard) => void;
 };
@@ -102,13 +102,13 @@ export namespace Run {
 
   // a run whose call a server before this one started, still running
   // (Held): its loop goes on from that call, made by made
-  export function adopt<Q, M>(run: Run<Q, M>, made: (on: (ev: Event) => void) => Call): void {
+  export function adopt<Q, M>(run: Run<Q, M>, made: (on: (ev: Event) => void) => ModelCall): void {
     if (!run.busy) {
       run.going = loop(run, made);
     }
   }
 
-  async function loop<Q, M>(run: Run<Q, M>, adopted: ((on: (ev: Event) => void) => Call) | null = null): Promise<void> {
+  async function loop<Q, M>(run: Run<Q, M>, adopted: ((on: (ev: Event) => void) => ModelCall) | null = null): Promise<void> {
     const kind = run.kind;
     run.busy = true;
     run.halt = new AbortController();
@@ -119,7 +119,7 @@ export namespace Run {
       }
       kind.begin(run);
       for (let go = true; go && (adopted !== null || run.wait.length > 0); ) {
-        let call: Call;
+        let call: ModelCall;
         if (adopted !== null) {
           call = run.call = adopted((ev) => heard(run, ev));
           adopted = null;

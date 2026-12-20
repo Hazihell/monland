@@ -1,4 +1,4 @@
-import { type Ask, type Back, type Block, BUSY, type Emit, type End, type Entry, type Event, type Item, type Out, type Say, type Spec, type Step, TOO_LONG, TRIES, type Try, type Use, type Wire } from "./protocol/model.ts";
+import { type Ask, type Back, type Block, BUSY, type Emit, type End, type Entry, type Event, type Item, type Out, type Say, type Spec, type Step, TOO_LONG, TRIES, type ModelCall, type Use, type VendorApi } from "./protocol/model.ts";
 import { Anthropic } from "./Anthropic.ts";
 import { OpenAI } from "./OpenAI.ts";
 import { ChatGPT } from "./ChatGPT.ts";
@@ -53,7 +53,7 @@ export namespace Api {
     ask.used?.(read + (write ?? 0) + input);
   }
 
-  export function ask(ask: Ask, on: (ev: Event) => void): Try {
+  export function ask(ask: Ask, on: (ev: Event) => void): ModelCall {
     const end: End = { ok: false, text: "" };
     const abort = new AbortController();
     const run: Doing = { ask, on, abort, end, limit: Limit.make(ask, on, abort.signal) };
@@ -65,11 +65,11 @@ export namespace Api {
     const done = (async () => {
       try {
         if (ask.vendor === "claude-api") {
-          await loop(Anthropic.wire, run);
+          await loop(Anthropic.api, run);
         } else if (ask.vendor === "openai-sub") {
-          await loop(ChatGPT.wire, run);
+          await loop(ChatGPT.api, run);
         } else {
-          await loop(OpenAI.wire, run);
+          await loop(OpenAI.api, run);
         }
       } catch (err) {
         end.text ||= err_why(err);
@@ -80,19 +80,19 @@ export namespace Api {
     return { wake, stop, done };
   }
 
-  async function loop<S, E>(wire: Wire<S, E>, run: Doing): Promise<void> {
+  async function loop<S, E>(api: VendorApi<S, E>, run: Doing): Promise<void> {
     const { ask, on, end } = run;
     const signal = run.abort.signal;
-    const key = wire.auth ? "" : config.KEYS[wire.key];
-    if (!key && !wire.auth) {
-      throw new Error("no API key: set " + wire.key.toUpperCase() + "_API_KEY");
+    const key = api.auth ? "" : config.KEYS[api.key];
+    if (!key && !api.auth) {
+      throw new Error("no API key: set " + api.key.toUpperCase() + "_API_KEY");
     }
     const { tools, notes } = await server(run);
     const kept = taken(ask);
     const parts = [...noted(ask.blocks, notes), ...kept.map((say) => ({ text: say.text, mark: false }))].filter((b) => b.text !== "");
     const items: Item[] = [{ $: "User", parts, imgs: [...(ask.imgs ?? []), ...kept.flatMap((say) => say.imgs)] }];
     while (!signal.aborted) {
-      const step = await Api.step(wire, run, key, (max) => wire.body(ask, items, tools, max), items);
+      const step = await Api.step(api, run, key, (max) => api.body(ask, items, tools, max), items);
       entries_queued_till_started(step).forEach(on);
       if (step.stop === "down" || step.stop === "lost" || step.stop === "fail") {
         end.text ||= step.refusal?.say ?? said(step.why);
@@ -132,7 +132,7 @@ export namespace Api {
     }
   }
 
-  export async function step<S, E>(wire: Wire<S, E>, run: Doing, key: string, make: (max: number) => unknown, items: Item[]): Promise<Step> {
+  export async function step<S, E>(api: VendorApi<S, E>, run: Doing, key: string, make: (max: number) => unknown, items: Item[]): Promise<Step> {
     const signal = run.abort.signal;
     const model = run.ask.model;
     const seat = seat_of(run.ask);
@@ -143,18 +143,18 @@ export namespace Api {
       for (let k = 0; !signal.aborted; ) {
         await give_way(seat, signal);
         const seen: Entry[] = [];
-        const token = await unless_stopped(token_of(wire, key, refused), signal);
+        const token = await unless_stopped(token_of(api, key, refused), signal);
         if (token === null) {
           return fail("stopped", seen);
         }
         await steer(run.ask, items);
-        const sent = typeof token === "string" ? request(wire, run, token, make(MAX), items, seen) : Promise.resolve({ res: null, step: token });
+        const sent = typeof token === "string" ? request(api, run, token, make(MAX), items, seen) : Promise.resolve({ res: null, step: token });
         const got = await unless_stopped(sent, signal);
         if (got === null) {
           return fail("stopped", seen);
         }
         const { res, step } = got;
-        if (res?.status === 401 && wire.auth && refused === undefined && typeof token === "string") {
+        if (res?.status === 401 && api.auth && refused === undefined && typeof token === "string") {
           refused = token;
           continue;
         }
@@ -275,12 +275,12 @@ export namespace Api {
     return after?.[1] ?? (told.length > 0 ? Math.max(...told.map(([, t]) => t)) : null);
   }
 
-  async function token_of<S, E>(wire: Wire<S, E>, key: string, refused: string | undefined): Promise<string | Step> {
-    if (wire.auth === undefined) {
+  async function token_of<S, E>(api: VendorApi<S, E>, key: string, refused: string | undefined): Promise<string | Step> {
+    if (api.auth === undefined) {
       return key;
     }
     try {
-      return await wire.auth(refused);
+      return await api.auth(refused);
     } catch (err) {
       if (!(err instanceof Error && "busy" in err && err.busy === true)) {
         throw err;
@@ -346,43 +346,43 @@ export namespace Api {
     }
   }
 
-  async function request<S, E>(wire: Wire<S, E>, run: Doing, key: string, body: unknown, items: Item[], seen: Entry[]): Promise<{ res: Response | null; step: Step }> {
+  async function request<S, E>(api: VendorApi<S, E>, run: Doing, key: string, body: unknown, items: Item[], seen: Entry[]): Promise<{ res: Response | null; step: Step }> {
     const flight = await Prefix.single_flight(run.ask);
     if (run.abort.signal.aborted) {
       flight.end();
       return { res: null, step: fail("stopped", []) };
     }
-    return send(wire, run, key, body, items, flight, seen);
+    return send(api, run, key, body, items, flight, seen);
   }
 
-  async function send<S, E>(wire: Wire<S, E>, run: Doing, key: string, body: unknown, items: Item[], flight: Flight, seen: Entry[]): Promise<{ res: Response | null; step: Step }> {
+  async function send<S, E>(api: VendorApi<S, E>, run: Doing, key: string, body: unknown, items: Item[], flight: Flight, seen: Entry[]): Promise<{ res: Response | null; step: Step }> {
     const idle = new AbortController();
-    const timer = setTimeout(() => idle.abort(new Error("no word from the API in " + wire.idle / 1e3 + " s")), wire.idle);
-    const st = wire.start(run.ask, items);
+    const timer = setTimeout(() => idle.abort(new Error("no word from the API in " + api.idle / 1e3 + " s")), api.idle);
+    const st = api.start(run.ask, items);
     const json = JSON.stringify(body);
     let res: Response | null = null;
     let step: Step;
     try {
-      res = await fetch(wire.url, {
+      res = await fetch(api.url, {
         method  : "POST",
-        headers : wire.headers(key, run.ask),
+        headers : api.headers(key, run.ask),
         body    : json,
         signal  : AbortSignal.any([run.abort.signal, idle.signal]),
         timeout : false,
       } as RequestInit);
       const text = res.ok && res.body ? null : await res.text();
-      const refusal = text === null ? null : wire.refusal?.(res, text) ?? null;
+      const refusal = text === null ? null : api.refusal?.(res, text) ?? null;
       const spent = text !== null && SPENT.test(text);
       const why = refusal?.why ?? "HTTP " + res.status + ": " + reason(text ?? "");
       const off = spent || OFF.includes(res.status) || refusal !== null;
       const stop = refusal !== null ? "down" : text !== null && limited(res, text) && !spent ? "limit" : text !== null && passing(res) && !spent ? "busy" : "down";
-      const until = text !== null && stop === "limit" ? wire.reset?.(res, text) ?? undefined : undefined;
+      const until = text !== null && stop === "limit" ? api.reset?.(res, text) ?? undefined : undefined;
       // a request the API answers ran within its account's limits
       const begun = () => {
         flight.begun();
         Limit.lift(Limit.key(run.ask));
       };
-      step = text !== null || res.body === null ? { ...fail(why, [], stop), off, refusal: refusal ?? undefined, until } : await stream(wire, run, res.body, timer, seen, st, begun);
+      step = text !== null || res.body === null ? { ...fail(why, [], stop), off, refusal: refusal ?? undefined, until } : await stream(api, run, res.body, timer, seen, st, begun);
     } catch (err) {
       step = fail(err_why(err), [], "busy");
     }
@@ -416,7 +416,7 @@ export namespace Api {
     return should === "true" || (should !== "false" && busy);
   }
 
-  async function stream<S, E>(wire: Wire<S, E>, run: Doing, body: ReadableStream<Uint8Array>, timer: Timer, seen: Entry[], st: S, begun: () => void): Promise<Step> {
+  async function stream<S, E>(api: VendorApi<S, E>, run: Doing, body: ReadableStream<Uint8Array>, timer: Timer, seen: Entry[], st: S, begun: () => void): Promise<Step> {
     const ask = run.ask;
     const on: Emit = (kind, text, fresh) => {
       if (!run.abort.signal.aborted) {
@@ -428,11 +428,11 @@ export namespace Api {
       for await (const data of events(body)) {
         const ev = JSON.parse(data) as E;
         timer.refresh();
-        if (wire.begun(ev)) {
+        if (api.begun(ev)) {
           begun();
         }
-        if (wire.read(st, ev, on)) {
-          const step = wire.step(st, ask);
+        if (api.read(st, ev, on)) {
+          const step = api.step(st, ask);
           if (step.used !== undefined) {
             cached(ask, step.used);
           }
