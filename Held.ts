@@ -89,9 +89,6 @@ const SAVE = 1000;
 
 const DOING = new Map<string, Doing>();
 
-// the calls made held, so the server's exit leaves them to their holders
-const MADE = new WeakSet<Call>();
-
 export namespace Held {
 
   // at the server's start, before any chat opens
@@ -142,12 +139,7 @@ export namespace Held {
     });
   }
 
-  // whether a call is a held one
-  export function is(call: Call | null): boolean {
-    return call !== null && MADE.has(call);
-  }
-
-  // a held call, as AskAI.ask makes one in the server
+  // a main turn's call, made in a holder of its own
   export function asker(port: Port): (ask: Ask, on: (ev: Event) => void) => Call {
     return (ask, on) => {
       const n = Date.now();
@@ -192,9 +184,7 @@ export namespace Held {
   function doing(port: Port, rec: Kept, on: (ev: Event) => void, calls: Doing["calls"]): { t: Doing; call: Call } {
     const { promise, resolve } = Promise.withResolvers<End>();
     const t: Doing = { port, rec, on, done: resolve, ended: false, last: 0, says: new Map(), calls, chain: Promise.resolve(), halt: null, saved: 0, count: () => {} };
-    const call: Call = { wake: () => wake(t), stop: () => stop(t), done: promise };
-    MADE.add(call);
-    return { t, call };
+    return { t, call: { wake: () => wake(t), stop: () => stop(t), done: promise } };
   }
 
   async function launch(t: Doing, ask: Ask): Promise<void> {

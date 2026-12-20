@@ -24,7 +24,6 @@ type Made = {
   after     : string;
   thinking  : boolean;
   off       : string[];
-  held      : string[] | "*";
 };
 
 export type McpServer = {
@@ -137,11 +136,6 @@ export let   ARCHIVE_DAYS  = MADE.archive;
 export let   WORKTREE_DAYS = MADE.worktree;
 // the MCP servers switched off in Settings, for every agent (config.json's mcp_off)
 export let   MCP_OFF    = MADE.off;
-// temporary, while main turns move into holders one mon at a time: the
-// mons whose turns run held (Held), config.json's held, a list of mon ids
-// or "*" for all; read as each call starts, so taking a mon off rolls it
-// back from its next call. Goes once every mon runs held
-let          HELD       = MADE.held;
 
 
 export const MEDIA_MAX  = (Number(config_get("media_mb", "")) || 1024) * 2 ** 20;
@@ -379,23 +373,7 @@ export function config_make(file: Record<string, unknown>): Made {
     after     : config_value(file, "after"),
     thinking  : config_value(file, "thinking") === "on",
     off       : items(file.mcp_off).filter((name): name is string => typeof name === "string"),
-    held      : config_held_of(file.held),
   };
-}
-
-function config_held_of(x: unknown): string[] | "*" {
-  if (x === undefined || x === "*") {
-    return x === "*" ? "*" : [];
-  }
-  if (!Array.isArray(x) || x.some((id) => typeof id !== "string")) {
-    throw new Error("config: held is \"*\" or a list of mon ids");
-  }
-  return x as string[];
-}
-
-// whether a mon's turns run held (HELD)
-export function config_held(id: string): boolean {
-  return HELD === "*" || HELD.includes(id);
 }
 
 export function config_mcp_off(off: string[]): void {
@@ -580,7 +558,6 @@ export function config_reload(): void {
   AFTER = made.after;
   THINKING = made.thinking;
   MCP_OFF = made.off;
-  HELD = made.held;
   Object.assign(KEYS, keys);
   RELOADED.forEach((f) => f());
 }

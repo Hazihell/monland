@@ -606,8 +606,8 @@ test.concurrent("the owner adds a waiting item to its mon's chat from its todo l
   await k.kill();
 });
 
-test.concurrent("the owner watches a held turn go on through a server restart, its live text and its answer shown without a reload", async () => {
-  const k = await Troop.up({ held: "*" });
+test.concurrent("the owner watches a mon's turn go on through a server restart, its live text and its answer shown without a reload", async () => {
+  const k = await Troop.up();
   const t = tag();
   await fake.next(t + ": go on", { what: "tool", calls: [["date", { id: 7 }], ["schedules", {}], ["date", { id: 8 }]], pace: 4000 });
   const page = await phone(k, true);

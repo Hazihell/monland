@@ -22,9 +22,9 @@ import * as Pins from "./Pins.ts";
 import { STATES, Todo } from "./Todo.ts";
 import { PING, type BgJob, type Slash } from "./View.ts";
 import { err_why } from "./Err.ts";
-import { get, list as items, rec, text_of } from "./Json.ts";
+import { get, list as items, text_of } from "./Json.ts";
 import { wake_relayed, wake_text } from "./Wake.ts";
-import { HELD, Wire } from "./Wire.ts";
+import { HELD } from "./Wire.ts";
 
 type Device = {
   who    : string;
@@ -87,8 +87,6 @@ export type Tools = {
   mcp     : Servers;
   held    : Map<string, Held>;
   left    : boolean;
-  key     : string;
-  url     : string;
   hub     : Hub;
   // the tools last left out of an agent's list for their names' length
   short   : Map<string, string>;
@@ -100,14 +98,6 @@ export type Tools = {
 export const SEARCHES = 10;
 
 const GRACE = 3 * PING;
-
-const CHATS = new Map<string, Tools>();
-let HTTP: ReturnType<typeof Bun.serve> | null = null;
-
-const RUNNING = new Map<string, Set<AbortController>>();
-const SESSION = "mcp-session-id";
-
-
 
 const LOOK = 3000;
 
@@ -259,22 +249,10 @@ function real(p: string): string {
 export namespace Tools {
 
   export function serve(hub: Hub): Tools {
-    const key = crypto.randomUUID();
-    const url = Tools.base() + key + "/";
     const run = (device: string, job: Job, signal: AbortSignal) => Tools.job(tools, device, job, signal, crypto.randomUUID());
     const mcp = Mcp.servers((text) => hub.note(text), run, (device) => live(tools.devices.get(device)), () => hub.off());
-    const tools: Tools = { devices: new Map(), seats: new Map(), mcp, held: new Map(), left: false, key, url, hub, short: new Map(), kept: new Map(), since: Date.now() };
-    CHATS.set(key, tools);
+    const tools: Tools = { devices: new Map(), seats: new Map(), mcp, held: new Map(), left: false, hub, short: new Map(), kept: new Map(), since: Date.now() };
     return tools;
-  }
-
-  export function base(): string {
-    HTTP ??= Bun.serve({ port: 0, hostname: "127.0.0.1", idleTimeout: 0, fetch: Tools.fetch });
-    return "http://127.0.0.1:" + HTTP.port + "/";
-  }
-
-  export function at(tools: Tools, who: string): string {
-    return tools.url + who;
   }
 
   // id, dir: the agent whose store the chat's media are in, and whose
@@ -338,96 +316,14 @@ export namespace Tools {
     return { text: text + "\n", mark: false };
   }
 
-  export async function fetch(req: Request): Promise<Response> {
-    const url = new URL(req.url);
-    const [, key, who, ...rest] = url.pathname.split("/");
-    const prefix = url.searchParams.get("prefix") ?? "";
-    const tools = CHATS.get(key);
-    const caller = tools?.seats.has(who) === true;
-    const msg: unknown = await req.json().catch(() => ({}));
-    const [asked, method, params] = [get(msg, "id"), get(msg, "method"), get(msg, "params")];
-    const id = crypto.randomUUID();
-    const session = req.headers.get(SESSION) ?? "";
-    const scope = [key, who, session].join("/") + "/";
-    if (asked === undefined && method === "notifications/cancelled" && get(params, "requestId") !== undefined) {
-      RUNNING.get(scope + JSON.stringify(get(params, "requestId")))?.forEach((c) => c.abort());
-    }
-    const cancel = new AbortController();
-    const signal = AbortSignal.any([req.signal, cancel.signal]);
-    const name = scope + JSON.stringify(asked);
-    if (asked !== undefined) {
-      RUNNING.set(name, (RUNNING.get(name) ?? new Set()).add(cancel));
-    }
-    try {
-      if (tools === undefined || rest.length > 0 || !caller) {
-        return new Response(null, { status: 404 });
-      }
-      if (req.method !== "POST") {
-        return new Response(null, { status: 405 });
-      }
-      if (asked === undefined) {
-        return new Response(null, { status: 202 });
-      }
-      const no = { error: { code: -32601, message: "no method " + String(method) } };
-      const out = await Tools.answer(tools, who, String(method), rec(params) ? params : {}, signal, id, prefix).then(
-        (result) => (result === null ? no : { result }),
-        (err: unknown) => ({ error: { code: -32603, message: err_why(err) } }),
-      );
-      return Response.json({ jsonrpc: "2.0", id: asked, ...out });
-    } finally {
-      const set = RUNNING.get(name);
-      if (set?.delete(cancel) && set.size === 0) {
-        RUNNING.delete(name);
-      }
-    }
-  }
-
-  // prefix: what the caller puts before each tool's name for the model,
-  // in the same NAME_MOST characters
-  export async function answer(tools: Tools, who: string, method: string, params: Record<string, unknown>, signal: AbortSignal, id: string, prefix = ""): Promise<object | null> {
-    switch (method) {
-      case "initialize": {
-        const protocolVersion = params.protocolVersion ?? "2025-06-18";
-        return { protocolVersion, capabilities: { tools: {} }, serverInfo: { name: "montroop", version: "1" } };
-      }
-      // notes only for a caller that puts them in the model's request
-      // (Agent.notes), heard only then: Claude Code drops them
-      case "tools/list": {
-        const got = await listing(tools, who, prefix, params.notes === true);
-        got.count();
-        const list = [...Tools.listed(tools, who), ...got.theirs].map(Wire.listed);
-        return params.notes !== true ? { tools: list } : { tools: list, notes: got.notes };
-      }
-      case "tools/call": {
-        const name = String(params.name);
-        const args = rec(params.arguments) ? params.arguments : {};
-        const has = Tools.listed(tools, who).some((t) => t.name === name);
-        const mcp = has ? null : Mcp.find(Tools.held(tools, who), name);
-        Mcp.used(tools.mcp);
-        const no: Out = { text: "No tool " + name + ".", fail: true };
-        const run = () => (has ? Tools.call(tools, who, name, args, signal, id) : mcp !== null ? Mcp.call(tools.mcp, mcp, name, args, signal) : Promise.resolve(no));
-        return Wire.content(has || mcp !== null ? await run() : no);
-      }
-      case "ping": {
-        return {};
-      }
-    }
-    return null;
-  }
-
-  // the devices' MCP tools who's turn holds (all), those that fit a name
-  // with the caller's prefix (theirs), and the notes the listing gives
-  // (none if notes is false), with what counts them told (and tells those
-  // left out in the chat)
-  async function listing(tools: Tools, who: string, prefix: string, notes: boolean): Promise<{ all: Spec[]; theirs: Spec[]; notes: string[]; count: () => void }> {
+  // the devices' MCP tools who's turn holds (all), and the notes the
+  // listing gives a caller that puts prefix before their names, with what
+  // counts them told (and tells those left out in the chat)
+  async function listing(tools: Tools, who: string, prefix: string): Promise<{ all: Spec[]; notes: string[]; count: () => void }> {
     const all = await Mcp.list(tools.mcp, Tools.held(tools, who));
-    const theirs = all.filter((t) => t.name.length <= NAME_MOST - prefix.length);
-    if (!notes) {
-      return { all, theirs, notes: [], count: () => {} };
-    }
-    const short = shortened(tools, who, all.filter((t) => !theirs.includes(t)).map((t) => t.name), prefix);
+    const short = shortened(tools, who, all.filter((t) => t.name.length > NAME_MOST - prefix.length).map((t) => t.name), prefix);
     const heard = Mcp.unheard(tools.mcp, Tools.off(tools), who);
-    return { all, theirs, notes: [...heard.notes, ...short.notes], count: () => (short.count(), heard.count()) };
+    return { all, notes: [...heard.notes, ...short.notes], count: () => (short.count(), heard.count()) };
   }
 
   // the agent is told of the tools its turn leaves out for a name too long
@@ -606,14 +502,13 @@ export namespace Tools {
     return [...own, ...(as.message ? [MESSAGE] : []), ...(as.lead ? LEAD() : []), ...mcp.filter((t) => t.name.length <= NAME_MOST - HELD.length)];
   }
 
-  // Montroop's tools a main turn of who's is offered in a holder (Held),
-  // as the endpoint lists them (answer):
+  // Montroop's tools a main turn of who's is offered in a holder (Held):
   // its own, then the devices' MCP tools (all of them: the holder leaves out
   // those too long for its caller's prefix); for each prefix a caller may
   // put before their names (none, or Claude Code's), the notes its listing
   // gives and what counts those told once the holder gave them
   export async function turn_kit(tools: Tools, who: string): Promise<{ kit: Spec[]; notes: Record<string, { notes: string[]; count: () => void }> }> {
-    const [api, code] = await Promise.all(["", HELD].map((prefix) => listing(tools, who, prefix, true)));
+    const [api, code] = await Promise.all(["", HELD].map((prefix) => listing(tools, who, prefix)));
     return { kit: [...Tools.listed(tools, who), ...api.all], notes: { "": api, [HELD]: code } };
   }
 

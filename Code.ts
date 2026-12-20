@@ -192,7 +192,7 @@ export namespace Code {
   }
 
   // texts as a message's blocks, the one at mark (-1: none) ending an
-  // hour's cache entry, as the server's own path marks the view's end
+  // hour's cache entry, as a main turn's call marks the view's end
   function marked_content(texts: string[], mark: number): object[] {
     return Anthropic.content(texts, []).map((b, k) => (k === mark ? { ...b, cache_control: HOUR } : b));
   }
@@ -253,7 +253,7 @@ export namespace Code {
   // Montroop's tools as an MCP server of the job's own, listed as given:
   // their JSON schemas whole (the SDK's tool() would turn them into
   // others), each loaded up front unless deferred, so the request is the
-  // one the server's own path sends (ClaudeSub.mcp, Tools.answer). Each
+  // one a main turn sends (ClaudeSub.mcp, the holder's endpoint). Each
   // call is run by the holder, under the provider's tool use id
   function montroop(io: Io, tools: Spec[]): McpSdkServerConfigWithInstance {
     const listed = tools.map((t) => ({ name: t.name, description: t.info, inputSchema: t.schema, _meta: { "anthropic/alwaysLoad": t.defer !== true } }));

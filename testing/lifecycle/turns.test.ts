@@ -18,11 +18,11 @@ config.config_reload();
 const SERVED: Array<ReturnType<typeof Bun.serve>> = [];
 afterAll(() => SERVED.forEach((s) => void s.stop(true)));
 
-// what both paths' tools' listing notes
+// what the tools' listing notes, to AskAI.ask in the test and to the holder
 const NOTE = "MCP server box_files works again.";
 
-// Montroop's tools as the server's endpoint answers them (Tools.answer),
-// each call's result out
+// Montroop's tools on an endpoint of the test's own, as a holder's
+// answers them, each call's result out
 function endpoint(tools: Spec[], prefix: string, out: string): string {
   let noted = false;
   const server = Bun.serve({ port: 0, hostname: "127.0.0.1", async fetch(req) {
@@ -91,7 +91,7 @@ const PNG: Img = { type: "image/png", data: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAY
 
 const VENDORS: Array<[Vendor, string]> = [["claude-sub", "claude-haiku-5-5"], ["claude-api", "claude-haiku-5-5"], ["openai-api", "gpt-6-luna"], ["openai-sub", "gpt-6-luna"]];
 
-test.concurrent.each(VENDORS)("%s: a held turn's requests are the server's own, a tool call's round trip and a picture included", async (vendor, model) => {
+test.concurrent.each(VENDORS)("%s: a mon's turn's requests in its holder are AskAI.ask's on the same ask, a tool call's round trip and a picture included", async (vendor, model) => {
   const t = tag();
   const tools = Tools.list(false, true);
   const blocks = [{ text: "<view>\n" + "a line of the view\n".repeat(200) + "</view>\n", mark: true }, { text: "Devices: box.\n", mark: false }, { text: t + ": compare", mark: true }];
@@ -110,7 +110,7 @@ test.concurrent.each(VENDORS)("%s: a held turn's requests are the server's own, 
 
 // (a request's mark is where the view ends but within reach of the last
 // view end a call marked, AskAI.view_blocks)
-test.concurrent("a held turn marks the view where the server's own call would, given the view ends the server marked before", async () => {
+test.concurrent("a mon's turn in its holder marks the view where AskAI.ask would, given the view ends the server marked before", async () => {
   const t = tag();
   const tools = Tools.list(false, true);
   const view = (n: number) => Array.from({ length: n }, (_, k) => ({ text: "<part " + k + " " + t + ">\n" + "a line\n".repeat(50), mark: k === n - 1 }));

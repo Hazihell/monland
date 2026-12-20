@@ -1,4 +1,4 @@
-import { AskAI, type Ask, type Call, type End, type Event, type Parked, type Said, type Steer } from "./AskAI.ts";
+import { AskAI, type Ask, type Call, type End, type Event, type Parked } from "./AskAI.ts";
 import type { Pick } from "./Pick.ts";
 import type { Live } from "./View.ts";
 import { err_stack, err_why } from "./Err.ts";
@@ -51,12 +51,11 @@ type LoopHooks<Q, M> = {
 
 type InboxHooks<Q, M> = {
   log    : (run: Run<Q, M>, q: Q) => M | Promise<M>;
-  say    : (q: Q, m: M) => Said;
   queued : (run: Run<Q, M>) => void;
   again  : (q: Q) => boolean;
 };
 
-// asker: what makes the call (AskAI.ask, or a holder's, Held)
+// asker: what makes the call, in a holder (Held)
 type CallHooks<Q, M> = {
   pick   : () => Pick;
   ask    : (run: Run<Q, M>, take: () => M[]) => Ask | null | Promise<Ask | null>;
@@ -120,7 +119,6 @@ export namespace Run {
       }
       kind.begin(run);
       for (let go = true; go && (adopted !== null || run.wait.length > 0); ) {
-        let live = true;
         let call: Call;
         if (adopted !== null) {
           call = run.call = adopted((ev) => heard(run, ev));
@@ -131,12 +129,10 @@ export namespace Run {
           if (ask === null || run.halt.signal.aborted) {
             break;
           }
-          const steer: Steer = { pending: () => live && run.queue.length > 0, take: () => (live ? steers(run) : Promise.resolve([])), taken: [] };
-          call = run.call = kind.asker(run)({ ...ask, steer }, (ev) => heard(run, ev));
+          call = run.call = kind.asker(run)(ask, (ev) => heard(run, ev));
         }
         kind.change();
         const end = await call.done;
-        live = false;
         run.call = null;
         kind.on(run, { $: "Ended" });
         go = await kind.ended(run, end);
@@ -192,24 +188,6 @@ export namespace Run {
       safe(run, () => run.kind.queued(run));
     }
     return logged;
-  }
-
-  // the messages queued, each taken off the queue before it is logged, for
-  // the running call to put in its next request
-  async function steers<Q, M>(run: Run<Q, M>): Promise<Said[]> {
-    const says: Said[] = [];
-    let changed = false;
-    for (let x = run.queue.shift(); x !== undefined; x = run.queue.shift()) {
-      const msg = await log(run, x, true);
-      if (msg !== null) {
-        says.push(run.kind.say(x.q, msg));
-      }
-      changed = true;
-    }
-    if (changed) {
-      safe(run, () => run.kind.queued(run));
-    }
-    return says;
   }
 
   // the first message queued that match picks, logged as taken by the

@@ -17,7 +17,6 @@ test("messages taken at once by a run at rest are each in every queue it saves u
       logged.push(q);
       return q;
     },
-    say    : () => ({}) as never,
     queued : (r) => saves.push({ queue: r.queue.map((x) => x.q), logged: [...logged] }),
     again  : () => false,
     pick   : () => ({}) as never,

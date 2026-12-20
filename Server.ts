@@ -175,9 +175,8 @@ export namespace Chat {
       pick   : () => chat.pick,
       begin  : () => Chat.begin(chat),
       log    : (_, post) => Chat.writing(chat, () => Promise.try(() => Chat.posted(chat, post))),
-      say    : (_, m) => Chat.said(chat.mem, m.id, m.end),
       ask    : (_, take) => Chat.call(chat, take),
-      asker  : () => (config.config_held(chat.id) ? Held.asker(port(chat)) : AskAI.ask),
+      asker  : () => Held.asker(port(chat)),
       queued : (run) => Chat.queued(chat, run),
       again  : (post) => post.kind === "user",
       ended  : (_, end) => Chat.ended(chat, end),
@@ -539,18 +538,11 @@ export namespace Chat {
     const text = (chat.stopped ? STOPPED_TOLD + "\n\n" : "") + says.map((say) => AskAI.labeled(say)).join("\n\n");
     chat.stopped = false;
     const imgs = says.flatMap((say) => say.imgs);
-    const server = Tools.at(chat.tools, chat.who);
     chat.eye = Chat.eye(mem, from);
     chat.socks.forEach((sock) => Chat.show(chat, sock));
     const blocks = [...view, ...Brief.blocks({ kind: "agent", chat: brief_chat(chat), leader: chat.leader }), { text: Prompts.prompt("turn") + "\n\n" + text, mark: true }];
-    const model = chat.pick.model;
-    const used = (tokens: number) => {
-      if (chat.pick.model === model) {
-        Chat.used(chat, tokens);
-      }
-    };
-    const ask = { ...Chat.share(chat, Chat.system(chat)), searches: SEARCHES, server, blocks, imgs, no_wait: true, limits, who: chat.who, used };
-    chat.model = model;
+    const ask = { ...Chat.share(chat, Chat.system(chat)), searches: SEARCHES, blocks, imgs, no_wait: true, limits, who: chat.who };
+    chat.model = chat.pick.model;
     chat.asked = true;
     return ask;
   }
@@ -2468,8 +2460,8 @@ export namespace Main {
       fs.rmSync(PID, { force: true });
       SignIns.end_all();
       Main.chats.forEach((chat) => {
-        // a held call goes on in its holder, which the next server takes over
-        if (Held.is(chat.main.call)) {
+        // a call goes on in its holder, which the next server takes over
+        if (chat.main.call !== null) {
           Memory.stop(chat.mem);
           return;
         }
