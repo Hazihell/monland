@@ -14,7 +14,6 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import type { HookInput, McpSdkServerConfigWithInstance, Options, SDKMessage, SDKRateLimitInfo, SDKResultMessage, SDKUserMessage, SyncHookJSONOutput } from "@anthropic-ai/claude-agent-sdk";
 import { Anthropic } from "./Anthropic.ts";
-import { AskAI } from "./AskAI.ts";
 import { BIN } from "./Browser.ts";
 import { CODE_ENV, ClaudeSub } from "./ClaudeSub.ts";
 import { MCP_VERSION } from "./Mcp.ts";
@@ -197,7 +196,7 @@ export namespace Code {
 
   // a word of the app's to the model (ClaudeSub.go_on)
   function labeled(text: string): string {
-    return AskAI.labeled({ text, imgs: [], from: Prompts.sender("app") });
+    return Prompts.labeled({ text, imgs: [], from: Prompts.sender("app") });
   }
 
   // the app's word that a limit's reset came (ClaudeSub.run)

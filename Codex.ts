@@ -20,7 +20,6 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import type { Out, Spec } from "./protocol/model.ts";
-import { AskAI } from "./AskAI.ts";
 import { BIN } from "./Browser.ts";
 import { ChatGPT } from "./ChatGPT.ts";
 import * as config from "./Config.ts";
@@ -231,7 +230,7 @@ export namespace Codex {
 
   // a word of the app's to the model
   function labeled(text: string): string {
-    return AskAI.labeled({ text, imgs: [], from: Prompts.sender("app") });
+    return Prompts.labeled({ text, imgs: [], from: Prompts.sender("app") });
   }
 
   // the codex it runs: config.json's, else the one installed on this

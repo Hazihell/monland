@@ -1,7 +1,6 @@
 import type { Ask, Emit, Entry, Img, Item, Step, Spec, Use, Wire } from "./protocol/model.ts";
-import { Agent } from "./Agent.ts";
 import * as config from "./Config.ts";
-import { get, str, text_of } from "./Json.ts";
+import { get, parse, str, text_of } from "./Json.ts";
 
 type Content = { type: string; text?: string; refusal?: string; annotations?: { type: string; title?: string; url?: string }[] };
 
@@ -151,19 +150,20 @@ export namespace OpenAI {
   export function step(st: State, ask: Ask): Step {
     const res: Res = st.res ?? { status: "failed", error: st.error, output: [] };
     const u = res.usage;
+    let used: Step["used"];
     if (typeof u?.input_tokens === "number") {
       const read = u.input_tokens_details?.cached_tokens ?? 0;
       const told = u.input_tokens_details?.cache_write_tokens;
       const write = typeof told === "number" ? told : null;
-      Agent.cached(ask, read, write, Math.max(0, u.input_tokens - read - (write ?? 0)));
+      used = { read, write, input: Math.max(0, u.input_tokens - read - (write ?? 0)) };
     }
     const out = res.output ?? [];
     const calls = out.filter((o) => o.type === "function_call");
-    const uses: Use[] = calls.map((o) => ({ id: o.call_id ?? "", name: o.name ?? "", input: Agent.parse(o.arguments ?? "") }));
+    const uses: Use[] = calls.map((o) => ({ id: o.call_id ?? "", name: o.name ?? "", input: parse(o.arguments || "{}") }));
     const ran = tier(res);
     const note = ran !== ask.speed ? "ran at " + ran + " speed" : "";
     const refusals = out.flatMap((o) => (o.type === "message" ? o.content ?? [] : [])).filter((c) => c.type === "refusal");
-    const step: Step = { out, uses, entries: out.flatMap(entries), stop: "done", why: "", note };
+    const step: Step = { out, uses, entries: out.flatMap(entries), stop: "done", why: "", note, used };
     if (res.status === "failed") {
       const stop = res.error?.code === "server_error" ? "busy" : res.error?.code === "rate_limit_exceeded" ? "limit" : "fail";
       return { ...step, stop, why: res.error?.message ?? "failed" };

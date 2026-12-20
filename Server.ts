@@ -506,7 +506,7 @@ async function call(chat: Chat, take: () => Msg[]): Promise<Ask | null> {
   const says = msgs.filter((m) => m.end > since).map((m) => said(mem, Math.max(m.id, since), m.end));
   const view = Memory.view(mem, since, mem.view.parts, mem.talk);
   Mcp.heard(chat.tools.mcp, Tools.off(chat.tools), chat.who);
-  const text = (chat.stopped ? STOPPED_TOLD + "\n\n" : "") + says.map((say) => AskAI.labeled(say)).join("\n\n");
+  const text = (chat.stopped ? STOPPED_TOLD + "\n\n" : "") + says.map((say) => Prompts.labeled(say)).join("\n\n");
   chat.stopped = false;
   const imgs = says.flatMap((say) => say.imgs);
   chat.eye = eye(mem, since);

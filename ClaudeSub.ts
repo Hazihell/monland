@@ -4,7 +4,6 @@ import * as path from "node:path";
 import type { Options, Query, SDKMessage, SDKRateLimitInfo, SDKUserMessage, SpawnOptions, SyncHookJSONOutput } from "@anthropic-ai/claude-agent-sdk";
 import * as Prompts from "./Prompts.ts";
 import { type Ask, BUSY, type Emit, type End, type Event, type Img, TOO_LONG, type Try } from "./protocol/model.ts";
-import { AskAI } from "./AskAI.ts";
 import { Agent } from "./Agent.ts";
 import { Anthropic } from "./Anthropic.ts";
 import { LIMIT, Limit, type Off } from "./Limit.ts";
@@ -300,7 +299,7 @@ export namespace ClaudeSub {
   }
 
   export function ask(ask: Ask, on: (ev: Event) => void): Try {
-    const end = AskAI.end("");
+    const end: End = { ok: false, text: "" };
     const abort = new AbortController();
     const limit = Limit.make(ask, on, abort.signal);
     const wake = () => limit.poke();
@@ -561,20 +560,20 @@ export namespace ClaudeSub {
   }
 
   // a new Claude Code's message: the call's blocks and every message steered
-  // into the call so far (AskAI.steered)
+  // into the call so far (Agent.steered)
   async function first_message(code: Code, ask: Ask, notes: string[]): Promise<void> {
-    await AskAI.steered(ask);
+    await Agent.steered(ask);
     const blocks = Agent.noted(ask.blocks, notes).filter((b) => b.text !== "");
-    const taken = AskAI.taken(ask);
+    const taken = Agent.taken(ask);
     code.box.put([...blocks.map((b) => b.text), ...taken.map((say) => say.text)], [...(ask.imgs ?? []), ...taken.flatMap((say) => say.imgs)], blocks.slice(0, -1).findLastIndex((b) => b.mark));
   }
 
   // a kept Claude Code's turn goes on (after a limit's reset: lead), with
   // the messages steered in since, in one message: two would start two turns
   async function go_on(code: Code, ask: Ask, lead: string[]): Promise<void> {
-    const say = await AskAI.steered(ask);
-    const texts = [...lead.map((text) => AskAI.labeled({ text, imgs: [], from: Prompts.sender("app") })), ...(say === null ? [] : [say.text])];
-    code.box.put(texts.length === 0 ? [AskAI.labeled({ text: Prompts.prompt("continue"), imgs: [], from: Prompts.sender("app") })] : texts, say?.imgs ?? []);
+    const say = await Agent.steered(ask);
+    const texts = [...lead.map((text) => Prompts.labeled({ text, imgs: [], from: Prompts.sender("app") })), ...(say === null ? [] : [say.text])];
+    code.box.put(texts.length === 0 ? [Prompts.labeled({ text: Prompts.prompt("continue"), imgs: [], from: Prompts.sender("app") })] : texts, say?.imgs ?? []);
   }
 
   function died_before_saying(err: unknown, said: boolean, signal: AbortSignal): boolean {
@@ -617,7 +616,7 @@ export namespace ClaudeSub {
         Anthropic.live(msg.event, emit);
         const used = msg.event.type === "message_start" ? Anthropic.used(msg.event.message.usage ?? {}) : null;
         if (used !== null) {
-          Agent.cached(ask, used.read, used.write, used.input);
+          Agent.cached(ask, used);
         }
       }
       if (msg.type === "rate_limit_event") {
@@ -672,14 +671,14 @@ export namespace ClaudeSub {
 
   function backs(content: unknown[]): Array<{ kind: "echo"; text: string; of: string }> {
     const results = content.filter((b) => get(b, "type") === "tool_result");
-    return results.map((b) => ({ kind: "echo", text: (get(b, "is_error") ? "error: " : "") + (AskAI.show(get(b, "content")) || "(no output)"), of: text_of(get(b, "tool_use_id")) }));
+    return results.map((b) => ({ kind: "echo", text: (get(b, "is_error") ? "error: " : "") + (Agent.show(get(b, "content")) || "(no output)"), of: text_of(get(b, "tool_use_id")) }));
   }
 
 }
 
 // the messages Claude Code reads, as they come; closed: it ends. A put's
 // text `mark` (-1: none) ends a cache entry, an hour's (ENV): the view's
-// mark (AskAI.view_blocks), so a turn reads the view the turn before
+// mark (Prefix.view_blocks), so a turn reads the view the turn before
 // cached. One only: a request takes four, and Claude Code marks
 // three of its own: our system prompt's shared part, before the
 // boundary, its own part (ClaudeSub.options), and its last message

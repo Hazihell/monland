@@ -105,7 +105,7 @@ test.concurrent.each(VENDORS)("%s: a mon's turn's requests in its holder are Ask
 });
 
 // (a request's mark is where the view ends but within reach of the last
-// view end a call marked, AskAI.view_blocks)
+// view end a call marked, Prefix.view_blocks)
 test.concurrent("a mon's turn in its holder marks the view where AskAI.ask would, given the view ends the server marked before", async () => {
   const t = tag();
   const tools = Tools.list(false, true);

@@ -96,7 +96,8 @@ export type Entry = { kind: Kind; text: string; of?: string };
 
 // open: a server tool call it made runs only with the next request (a client
 // call beside it came first), so only tool results may follow it; container:
-// where its code ran, for the next request of the turn to run on
+// where its code ran, for the next request of the turn to run on; used: its
+// input tokens read from the cache, written to it and neither
 export type Step = {
   out        : unknown[];
   uses       : Use[];
@@ -110,6 +111,7 @@ export type Step = {
   limits?    : number;
   open?      : boolean;
   container? : string;
+  used?      : { read: number; write: number | null; input: number };
 };
 
 export type Refusal = { why: string; say: string; until?: number };

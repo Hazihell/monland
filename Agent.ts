@@ -1,14 +1,16 @@
-import { type Ask, type Back, type Block, BUSY, type Emit, type End, type Entry, type Event, type Item, type Out, type Spec, type Step, TOO_LONG, TRIES, type Try, type Use, type Wire } from "./protocol/model.ts";
-import { AskAI, type Flight } from "./AskAI.ts";
+import { type Ask, type Back, type Block, BUSY, type Emit, type End, type Entry, type Event, type Item, type Out, type Say, type Spec, type Step, TOO_LONG, TRIES, type Try, type Use, type Wire } from "./protocol/model.ts";
 import { Anthropic } from "./Anthropic.ts";
 import { OpenAI } from "./OpenAI.ts";
 import { ChatGPT } from "./ChatGPT.ts";
+import { stream_lines } from "./Clip.ts";
 import { Limit } from "./Limit.ts";
 import { live_push } from "./View.ts";
 import { Machine } from "./Machine.ts";
+import { Prefix, type Flight } from "./Prefix.ts";
+import * as Prompts from "./Prompts.ts";
 import * as config from "./Config.ts";
 import { err_why } from "./Err.ts";
-import { get } from "./Json.ts";
+import { get, text_of } from "./Json.ts";
 
 type Doing = {
   ask   : Ask;
@@ -42,7 +44,7 @@ const ROOMS = new Map<string, Room>();
 
 export namespace Agent {
 
-  export function cached(ask: Ask, read: number, write: number | null, input: number): void {
+  export function cached(ask: Ask, { read, write, input }: NonNullable<Step["used"]>): void {
     const line = "cache " + ask.vendor + " " + ask.model + " " + (ask.who ?? "main") + ": read " + read + (write === null ? "" : ", write " + write) + ", uncached " + input;
     if (ask.cached !== undefined) {
       return ask.cached(line, read + (write ?? 0) + input);
@@ -52,7 +54,7 @@ export namespace Agent {
   }
 
   export function ask(ask: Ask, on: (ev: Event) => void): Try {
-    const end = AskAI.end("");
+    const end: End = { ok: false, text: "" };
     const abort = new AbortController();
     const run: Doing = { ask, on, abort, end, limit: Limit.make(ask, on, abort.signal) };
     const wake = () => run.limit.poke();
@@ -86,9 +88,9 @@ export namespace Agent {
       throw new Error("no API key: set " + wire.key.toUpperCase() + "_API_KEY");
     }
     const { tools, notes } = await server(run);
-    const taken = AskAI.taken(ask);
-    const parts = [...noted(ask.blocks, notes), ...taken.map((say) => ({ text: say.text, mark: false }))].filter((b) => b.text !== "");
-    const items: Item[] = [{ $: "User", parts, imgs: [...(ask.imgs ?? []), ...taken.flatMap((say) => say.imgs)] }];
+    const kept = taken(ask);
+    const parts = [...noted(ask.blocks, notes), ...kept.map((say) => ({ text: say.text, mark: false }))].filter((b) => b.text !== "");
+    const items: Item[] = [{ $: "User", parts, imgs: [...(ask.imgs ?? []), ...kept.flatMap((say) => say.imgs)] }];
     while (!signal.aborted) {
       const step = await Agent.step(wire, run, key, (max) => wire.body(ask, items, tools, max), items);
       entries_queued_till_started(step).forEach(on);
@@ -145,7 +147,7 @@ export namespace Agent {
         if (token === null) {
           return fail("stopped", seen);
         }
-        await steered(run.ask, items);
+        await steer(run.ask, items);
         const sent = typeof token === "string" ? request(wire, run, token, make(MAX), items, seen) : Promise.resolve({ res: null, step: token });
         const got = await unless_stopped(sent, signal);
         if (got === null) {
@@ -190,15 +192,29 @@ export namespace Agent {
   // messages that came in go in before each request: the first, one after
   // tool results, one asked again after a wait; not while a server tool call
   // is open
-  async function steered(ask: Ask, items: Item[]): Promise<void> {
+  async function steer(ask: Ask, items: Item[]): Promise<void> {
     const turn = items.findLast((item) => item.$ === "Turn");
     if (turn?.$ === "Turn" && turn.open === true) {
       return;
     }
-    const say = await AskAI.steered(ask);
+    const say = await steered(ask);
     if (say !== null) {
       items.push({ $: "User", parts: [{ text: say.text, mark: false }], imgs: say.imgs });
     }
+  }
+
+  export async function steered(ask: Ask): Promise<Say | null> {
+    const says = (await ask.steer?.take()) ?? [];
+    if (says.length === 0) {
+      return null;
+    }
+    const say = { text: says.map((s) => Prompts.labeled(s, true) + "\n\n" + Prompts.prompt("steer")).join("\n\n"), imgs: says.flatMap((s) => s.imgs) };
+    ask.steer?.taken.push(say);
+    return say;
+  }
+
+  export function taken(ask: Ask): Say[] {
+    return ask.steer?.taken ?? [];
   }
 
   function entries_queued_till_started(step: Step): Event[] {
@@ -331,7 +347,7 @@ export namespace Agent {
   }
 
   async function request<S, E>(wire: Wire<S, E>, run: Doing, key: string, body: unknown, items: Item[], seen: Entry[]): Promise<{ res: Response | null; step: Step }> {
-    const flight = await AskAI.single_flight(run.ask);
+    const flight = await Prefix.single_flight(run.ask);
     if (run.abort.signal.aborted) {
       flight.end();
       return { res: null, step: fail("stopped", []) };
@@ -417,6 +433,9 @@ export namespace Agent {
         }
         if (wire.read(st, ev, on)) {
           const step = wire.step(st, ask);
+          if (step.used !== undefined) {
+            cached(ask, step.used);
+          }
           return step.stop === "fail" || step.stop === "busy" || step.stop === "limit" ? fail(step.why, seen, step.stop) : step;
         }
       }
@@ -439,18 +458,12 @@ export namespace Agent {
   }
 
   async function* events(stream: ReadableStream<Uint8Array>) {
-    for await (const line of AskAI.lines(stream)) {
-      if (line.startsWith("data:") && line.slice(5).trim() !== "[DONE]") {
-        yield line.slice(5);
+    for await (const lines of stream_lines(stream)) {
+      for (const line of lines.map((l) => l.trim())) {
+        if (line.startsWith("data:") && line.slice(5).trim() !== "[DONE]") {
+          yield line.slice(5);
+        }
       }
-    }
-  }
-
-  export function parse(json: string): unknown {
-    try {
-      return JSON.parse(json || "{}") as unknown;
-    } catch {
-      return null;
     }
   }
 
@@ -496,10 +509,17 @@ export namespace Agent {
     return [...blocks.slice(0, -1), ...noted, ...blocks.slice(-1)];
   }
 
+  export function show(content: unknown): string {
+    if (typeof content === "string") {
+      return content;
+    }
+    return (Array.isArray(content) ? content : []).map((part: unknown) => text_of(get(part, "text"), "[" + text_of(get(part, "type"), "undefined") + "]")).join("\n");
+  }
+
   async function call(run: Doing, name: string, input: unknown): Promise<Out> {
     const res = await rpc(run.ask.server, run.abort.signal, "tools/call", { name, arguments: input });
     const imgs = res.content.flatMap((part) => (part.type === "image" ? [{ type: part.mimeType ?? "", data: part.data ?? "" }] : []));
-    return { text: AskAI.show(res.content), fail: res.isError === true, imgs };
+    return { text: show(res.content), fail: res.isError === true, imgs };
   }
 
   async function rpc<M extends keyof Rpc>(server: string, signal: AbortSignal, method: M, params: unknown): Promise<Rpc[M]> {

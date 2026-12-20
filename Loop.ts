@@ -11,10 +11,9 @@
 
 import * as fs from "node:fs";
 import * as path from "node:path";
-import type { Ask, Event, Item, Out, Spec, Step, Use, Wire as Api } from "./protocol/model.ts";
+import type { Ask, End, Event, Item, Out, Spec, Step, Use, Wire as Api } from "./protocol/model.ts";
 import { Agent } from "./Agent.ts";
 import type { Vendor } from "./Pick.ts";
-import { AskAI } from "./AskAI.ts";
 import * as config from "./Config.ts";
 import type { Driver, Io, Job } from "./Driver.ts";
 import { err_why } from "./Err.ts";
@@ -71,7 +70,8 @@ export namespace Loop {
       }
       const abort = new AbortController();
       const on = Loop.limits(io);
-      const run = { ask, on, abort, end: AskAI.end(""), limit: Limit.make(ask, on, abort.signal) };
+      const end: End = { ok: false, text: "" };
+      const run = { ask, on, abort, end, limit: Limit.make(ask, on, abort.signal) };
       const c = job.context;
       const id = c.resume === "" ? crypto.randomUUID() : c.resume;
       const file = Loop.transcript(job.dir, id);
