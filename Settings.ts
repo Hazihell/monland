@@ -4,7 +4,7 @@ import { LABELS } from "./lib/pick.ts";
 import { write_whole } from "./Write.ts";
 import { err_code, err_why } from "./lib/err.ts";
 import { get, rec } from "./lib/json.ts";
-import { VERSION } from "./Update.ts";
+import { VERSION } from "./Version.ts";
 
 export type Row = {
   key     : string;

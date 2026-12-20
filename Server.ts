@@ -23,7 +23,7 @@ import { Setup } from "./Setup.ts";
 import { SignIns } from "./SignIns.ts";
 import { Team, type Agent } from "./Team.ts";
 import * as Prompts from "./Prompts.ts";
-import { install_cmd } from "./Update.ts";
+import { install_cmd } from "./Version.ts";
 import { move_over } from "./Write.ts";
 import { LIMIT, Limit } from "./Limit.ts";
 import { looks_said } from "./lib/looks.ts";

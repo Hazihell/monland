@@ -5,7 +5,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { err_why } from "./lib/err.ts";
 import type { Part } from "./Service.ts";
-import * as Update from "./Update.ts";
+import { VERSION } from "./Version.ts";
 
 const SET = /^--env=(TROOP_DIR|XDG_CONFIG_HOME)=(.+)$/;
 // "--account NAME" reads as NAME, the argument of `troop serve claude login`
@@ -165,7 +165,7 @@ const TREE: Cmd = { use: "troop", about: "Montroop: open your server's address i
     { use: "revoke <id>", about: "revoke one" },
   ] },
   { use: "update", about: "bump the Agent SDK in your Montroop clone, test it and deploy it (`troop update help`)" },
-  { use: "version", about: "this Montroop's version", run: () => console.log("troop " + Update.VERSION) },
+  { use: "version", about: "this Montroop's version", run: () => console.log("troop " + VERSION) },
   { use: "help", about: "this" },
 ] };
 

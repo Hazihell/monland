@@ -12,7 +12,7 @@ import { get, rec, text_of } from "./lib/json.ts";
 import * as Service from "./Service.ts";
 import { wake_text } from "./lib/wake.ts";
 import { media_kind } from "./lib/media.ts";
-import { install_cmd } from "./Update.ts";
+import { install_cmd } from "./Version.ts";
 
 const LOCAL = process.platform === "darwin" ? child.spawnSync("scutil", ["--get", "LocalHostName"]).stdout?.toString().trim() : "";
 const HOST  = LOCAL || os.hostname();
