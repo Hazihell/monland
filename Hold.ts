@@ -14,7 +14,7 @@ import * as fs from "node:fs";
 import * as net from "node:net";
 import * as path from "node:path";
 import type { Out } from "./Agent.ts";
-import { AskAI, type Ask as Given, type End as Ended, type Img, type Said, type Shared, type Steer } from "./AskAI.ts";
+import { AskAI, type Ask as Given, type End as Ended, type Event, type Img, type Said, type Shared, type Steer } from "./AskAI.ts";
 import type { End, Inbox, Io, Job } from "./Driver.ts";
 import { err_why } from "./Err.ts";
 import { get, rec, str } from "./Json.ts";
@@ -51,7 +51,9 @@ type Box = { queue: Item[]; wake: () => void; shut: boolean };
 // the server runs till their results come, the messages the server sent
 // (by id), the driver's inbox, the connection that owns it now, how it
 // tells an event; turn: it runs a main turn, which the server may stop or
-// wake; context: what the server last said it adds to the run's context
+// wake; unsent: the turn's text as it came while no server was linked,
+// each after the event it followed (seq), for the next one; context: what
+// the server last said it adds to the run's context
 type Held = {
   out     : Outbox;
   calls   : Map<string, Sent>;
@@ -60,6 +62,7 @@ type Held = {
   conn    : net.Socket | null;
   emit    : Io["emit"];
   turn    : { stop: () => void; wake: () => void } | null;
+  unsent  : Array<{ seq: number; ev: Extract<Event, { $: "Delta" }> }>;
   context : string;
 };
 
@@ -129,8 +132,9 @@ export namespace Hold {
   }
 
   // a message from a connection: a hello takes the holder over (closing
-  // the one it had) and gets a welcome, then what isn't acked yet; the
-  // rest counts only from the connection that owns it
+  // the one it had) and gets a welcome, then what isn't acked yet with the
+  // turn's text unsent, in the order they came; the rest counts only from
+  // the connection that owns it
   function got(h: Held, msg: Record<string, unknown>, s: net.Socket): void {
     if (msg.$ === "hello") {
       if (h.conn !== null && h.conn !== s) {
@@ -139,7 +143,16 @@ export namespace Hold {
       h.conn = s;
       Wire.ack(h.out, Number(msg.ack) || 0);
       Wire.send(s, { $: "welcome", seq: h.out.seq });
-      h.out.kept.forEach((t) => Wire.send(s, { $: "ev", ...t }));
+      const unsent = h.unsent.splice(0);
+      const live = (before: number) => {
+        const n = unsent.findIndex((u) => u.seq >= before);
+        unsent.splice(0, n < 0 ? unsent.length : n).forEach((u) => Wire.send(s, { $: "live", ev: u.ev }));
+      };
+      h.out.kept.forEach((t) => {
+        live(t.seq);
+        Wire.send(s, { $: "ev", ...t });
+      });
+      live(Infinity);
       h.calls.forEach((c) => Wire.send(s, { $: "call", ...c.calling }));
     } else if (s !== h.conn) {
       return;
@@ -229,6 +242,9 @@ export namespace Hold {
     const shared = () => h.emit({ k: "shared", ai: AskAI.changed(), limits: Limit.changed() });
     const call = AskAI.ask({ ...t.ask, server: mcp.url, steer, cached: (line, tokens) => h.emit({ k: "used", tokens, line }) }, (ev) => {
       if (ev.$ === "Delta") {
+        if (h.conn === null) {
+          h.unsent.push({ seq: h.out.seq, ev });
+        }
         Wire.send(h.conn, { $: "live", ev });
         return;
       }
@@ -316,7 +332,7 @@ export namespace Hold {
       fs.writeSync(log, "\n");
     }
     const first: Item[] = "job" in start ? [{ id: "", text: start.prompt, from: "", imgs: [] }] : [];
-    const h: Held = { out: Wire.outbox(Hold.told(dir).at(-1)?.seq ?? 0), calls: new Map(), says: new Set(), box: { queue: first, wake: () => {}, shut: false }, conn: null, emit: () => {}, turn: "turn" in start ? { stop: () => {}, wake: () => {} } : null, context: "job" in start ? start.job.context.run.map((b) => b.text).join("") : "" };
+    const h: Held = { out: Wire.outbox(Hold.told(dir).at(-1)?.seq ?? 0), calls: new Map(), says: new Set(), box: { queue: first, wake: () => {}, shut: false }, conn: null, emit: () => {}, unsent: [], turn: "turn" in start ? { stop: () => {}, wake: () => {} } : null, context: "job" in start ? start.job.context.run.map((b) => b.text).join("") : "" };
     h.emit = (ev) => {
       if (TAKEN.has(ev.k)) {
         Setup.taken(dir);
