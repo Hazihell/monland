@@ -24,7 +24,7 @@ type Account = { vendor: Vendor; account?: string };
 // service asked whether the limit is gone (by default the call itself,
 // woken); extra: it waits out extra usage, not a refusal, so only its
 // reset or resume ends it, as asking again would bill
-type Waiting = { key: string; vendor: Vendor; poke: () => void; probe: () => void; extra: boolean };
+type LimitWait = { key: string; vendor: Vendor; poke: () => void; probe: () => void; extra: boolean };
 
 const LONG  = 60e3;
 export const LIMIT = 1800e3;
@@ -45,7 +45,7 @@ const LIMITS = new Map<string, number>();
 // keeps track (a holder's; null: lifted)
 const MOVED: { on: boolean; limits: Map<string, number | null> } = { on: false, limits: new Map() };
 
-const PARKED = new Set<Waiting>();
+const PARKED = new Set<LimitWait>();
 
 const USAGE: Partial<Record<Vendor, () => Promise<boolean | null>>> = { "openai-sub": () => ChatGPT.clear() };
 const POLLS = new Map<string, Timer>();

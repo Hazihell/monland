@@ -25,7 +25,7 @@ export type Mate = { id: string; name: string; about: string; picture: string; u
 export type Waiting = { id: number; text: string; since: number; noted: boolean; options?: string[] };
 
 // what a subagent waits on: a usage limit's reset
-export type Waits = "limit" | null;
+export type Limited = "limit" | null;
 
 // a subagent as the app lists it: task, its first run's message; model
 // ("": its account's default) and effort ("": the model's), as names a
@@ -38,7 +38,7 @@ export type Waits = "limit" | null;
 // schedule comes (null: it has none)
 export type SessionRow = {
   id: string; name: string; agent: string; parent: string; branch: string; task: string; model: string; effort: string; script: string;
-  status: Status; waits: Waits; until: number | null; meter: Meter | null; last: string; tool: boolean; started: number; ended: number | null; at: number; untold: boolean; next: number | null;
+  status: Status; waits: Limited; until: number | null; meter: Meter | null; last: string; tool: boolean; started: number; ended: number | null; at: number; untold: boolean; next: number | null;
 };
 
 export type Meter = { tokens: number; window: number };

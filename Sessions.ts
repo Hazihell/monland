@@ -45,7 +45,7 @@ import { Team } from "./Team.ts";
 import * as Timer from "./lib/timer.ts";
 import { Todo } from "./Todo.ts";
 import { Tools, type By } from "./Tools.ts";
-import type { SessionPage, SessionRow, Waits } from "./protocol/app.ts";
+import type { SessionPage, SessionRow, Limited } from "./protocol/app.ts";
 import { PICTURE, VIDEO } from "./lib/media.ts";
 import { clock } from "./lib/time.ts";
 import { Wire, type Ev, type Told } from "./Wire.ts";
@@ -59,7 +59,7 @@ type Sub = { job: Omit<Launch, "dir" | "tools">; mcp: boolean; devices: boolean;
 
 // what a wait on a subagent sees: its state, and its latest run's result
 // (done) or why it ended so (failed, stopped)
-type Waited = { id: string; name: string; status: string; waits: Waits; result: string; why: string };
+type Waited = { id: string; name: string; status: string; waits: Limited; result: string; why: string };
 
 type Refused = { agent: string; session: string; name: string; why: string };
 
@@ -817,7 +817,7 @@ export namespace Sessions {
   export function row(s: Session): SessionRow {
     const told = lately(s);
     const run = Session.run(s.id);
-    const waits: Waits = s.status === "running" && told.until !== null ? "limit" : null;
+    const waits: Limited = s.status === "running" && told.until !== null ? "limit" : null;
     const ended = run?.ended ?? null;
     const models = Pick.models([vendor(s)], LABELS).map(([, m]) => m);
     const model = models.find((m) => m.id === s.model || m.label === s.model);
