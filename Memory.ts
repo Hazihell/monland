@@ -152,7 +152,7 @@ export namespace Memory {
     fs.mkdirSync(dir, { recursive: true });
     const mem: Memory = {
       dir, fds: new Map(), count: 0, open: 0, pick: null, goal: null, talk: null, leader: false, lines: OVERVIEW_LINES, manage: null, talked: new Map(), used: null, used_at: 0, work: [], timers: [], origin: null, queue: [], held: [], nodes: new Map(), ready: [[], []],
-      view: { parts: [], size: 0, batch: false, high: VIEW_HIGH }, seen: { parts: [], size: 0, batch: false, high: config.COMPACTOR_CONTEXT },
+      view: { parts: [], size: 0, batch: false, high: VIEW_HIGH }, seen: { parts: [], size: 0, batch: false, high: config.SUMMARY_CONTEXT },
       busy: new Map(), sides: new Map(), calls: new Map(), hold: [null, "paused"], done: false, wait: new Set(), share, acted, again: null,
     };
     const stored = saved(dir);
@@ -792,7 +792,7 @@ export namespace Memory {
   async function build(mem: Memory, l: number, i: number, text: string): Promise<void> {
     const input = { text: task(l, i) + text + "\n</input>", mark: false };
     const upto = Math.min(ctx(l, i), first(mem, 0, side(mem, l, i)));
-    const blocks = [...view(mem, upto, last(mem, before(mem.seen.parts, upto), config.COMPACTOR_CONTEXT)), input];
+    const blocks = [...view(mem, upto, last(mem, before(mem.seen.parts, upto), config.SUMMARY_CONTEXT)), input];
     const { lines, end } = await ask_till_fits(mem, l, i, blocks);
     if (lines.length === 0 && cut_short(end)) {
       throw new Error(end.text);
@@ -806,7 +806,7 @@ export namespace Memory {
 
   async function ask_till_fits(mem: Memory, l: number, i: number, blocks: Block[]): Promise<{ lines: string[]; end: Answered }> {
     const lines: string[] = [];
-    let end = await compact(mem, l, i, ask(mem, l, i, blocks));
+    let end = await summary_call(mem, l, i, ask(mem, l, i, blocks));
     while (end.ok && end.text.trim() !== "") {
       const line = end.text.trim();
       lines.push(line);
@@ -814,7 +814,7 @@ export namespace Memory {
         break;
       }
       const note = { text: over(line), mark: false };
-      end = await compact(mem, l, i, ask(mem, l, i, [...blocks, note]));
+      end = await summary_call(mem, l, i, ask(mem, l, i, [...blocks, note]));
     }
     return { lines, end };
   }
@@ -850,7 +850,7 @@ export namespace Memory {
 
   function ask(mem: Memory, l: number, i: number, blocks: Block[]): ModelCall {
     const own = served(mem, l, i) === "compactor";
-    const repick = () => ({ ...Pick.ask(config.COMPACTOR), account: mem.share().account });
+    const repick = () => ({ ...Pick.ask(config.SUMMARY_MODEL), account: mem.share().account });
     const told: { again: Again | null } = { again: null };
     return AskAI.ask({ ...mem.share(), ...repick(), blocks, patient: true, repick, yields: own ? undefined : mem.dir, who: own ? "compactor" : "import" }, (ev) => heard(mem, own, ev, told));
   }
@@ -878,7 +878,7 @@ export namespace Memory {
     }
   }
 
-  function compact(mem: Memory, l: number, i: number, call: ModelCall): ModelCall["done"] {
+  function summary_call(mem: Memory, l: number, i: number, call: ModelCall): ModelCall["done"] {
     mem.calls.set(call, { l, i, kind: served(mem, l, i) });
     return call.done.finally(() => mem.calls.delete(call));
   }
@@ -910,7 +910,7 @@ export namespace Memory {
     const gone: Part[] = [];
     let changed = false;
     const sides = [0, 1].filter((side) => mem.hold[side] === null).map((side) => first(mem, 0, side));
-    mem.seen.high = config.COMPACTOR_CONTEXT;
+    mem.seen.high = config.SUMMARY_CONTEXT;
     reach(mem, mem.view, mem.count);
     reach(mem, mem.seen, Math.min(mem.count, ...sides));
     for (const view of [mem.view, mem.seen]) {
@@ -1035,7 +1035,7 @@ export namespace Memory {
   // a turn's wait for its memory, which first has the service asked
   // whether a usage limit its compactor waits out is gone
   export function settle(mem: Memory, end: number, signal: AbortSignal): Promise<string | null> {
-    AskAI.falls(Pick.ask(config.COMPACTOR)).forEach((p) => Limit.recheck({ vendor: p.vendor, account: mem.share().account }));
+    AskAI.falls(Pick.ask(config.SUMMARY_MODEL)).forEach((p) => Limit.recheck({ vendor: p.vendor, account: mem.share().account }));
     return new Promise((resolve) => {
       const check = () => {
         const built = first(mem) >= end;

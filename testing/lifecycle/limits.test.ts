@@ -49,7 +49,7 @@ async function replies(k: Troop, from: string): Promise<string[]> {
 // the agent's reply to t's first message, long enough for its compactor to
 // summarize, the compactor's call for it refused by a usage limit an hour
 // away, which every call on the account then meets till fake.lift(reset)
-async function compactor_limited(k: Troop, t: string, reset: number): Promise<void> {
+async function summary_model_limited(k: Troop, t: string, reset: number): Promise<void> {
   await fake.next(t + ": one", { what: "reply", text: t + "-answer, a long reply the compactor summarizes. ".repeat(14) });
   await fake.next("Compaction: " + t + "-answer", { what: "error", kind: "usage-limit", reset });
   await k.tell(t + ": one");
@@ -60,7 +60,7 @@ test.concurrent("a compactor call waiting out a usage limit asks again as soon a
   const k = await Troop.up(SUB);
   const t = tag();
   const reset = away();
-  await compactor_limited(k, t, reset);
+  await summary_model_limited(k, t, reset);
   await fake.lift(reset);
   await fake.next(t + ": hi", { what: "reply", text: t + "-other" });
   await k.tell(t + ": hi", await other(k));
@@ -72,7 +72,7 @@ test.concurrent("a new message asks the service again rather than wait behind a 
   const k = await Troop.up(SUB);
   const t = tag();
   const reset = away();
-  await compactor_limited(k, t, reset);
+  await summary_model_limited(k, t, reset);
   await fake.lift(reset);
   await fake.next(t + ": two", { what: "reply", text: t + "-two" });
   await k.tell(t + ": two");

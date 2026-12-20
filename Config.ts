@@ -127,8 +127,8 @@ export let   AFTER      = MADE.after;
 export let   THINKING   = MADE.thinking;
 export let   PICK       = MADE.pick;
 
-export let   COMPACTOR  = MADE.compactor;
-export let   COMPACTOR_CONTEXT = MADE.context;
+export let   SUMMARY_MODEL  = MADE.compactor;
+export let   SUMMARY_CONTEXT = MADE.context;
 export let   ARCHIVE_DAYS  = MADE.archive;
 export let   WORKTREE_DAYS = MADE.worktree;
 // the MCP servers switched off in Settings, for every agent (config.json's mcp_off)
@@ -348,7 +348,7 @@ export function config_make(file: Record<string, unknown>): Made {
     offer,
     pick      : config_run("pick", config_value(file, "pick"), offer),
     compactor : config_run("compactor", config_value(file, "compactor"), offer),
-    context   : config_context(config_value(file, "compactor_context")),
+    context   : summary_context_read(config_value(file, "compactor_context")),
     archive   : config_days(file, "archive_days"),
     worktree  : config_days(file, "worktree_days"),
     after     : config_value(file, "after"),
@@ -369,7 +369,7 @@ export function config_mcp_off(off: string[]): void {
   config_reload();
 }
 
-function config_context(text: string): number {
+function summary_context_read(text: string): number {
   const kb = Number(text.trim());
   if (!/^\d+$/.test(text.trim()) || kb < 1 || kb > 128) {
     throw new Error("config: compactor_context is no whole number of KB from 1 to 128: " + text);
@@ -532,8 +532,8 @@ export function config_reload(): void {
   OFFER.models = made.offer.models;
   OFFER.profiles = made.offer.profiles;
   PICK = made.pick;
-  COMPACTOR = made.compactor;
-  COMPACTOR_CONTEXT = made.context;
+  SUMMARY_MODEL = made.compactor;
+  SUMMARY_CONTEXT = made.context;
   ARCHIVE_DAYS = made.archive;
   WORKTREE_DAYS = made.worktree;
   AFTER = made.after;

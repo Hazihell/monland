@@ -108,8 +108,8 @@ export namespace SubmonTool {
       const t = tasks[k];
       const s = typeof m === "string" ? null : Submon.get(m.id);
       // its context, said when it isn't the default's
-      const context = t.parts.size === 0 ? "bare" : PARTS.some((p) => !t.parts.has(p) && (p !== "view" || t.repo === "")) ? "context: " + PARTS.filter((p) => t.parts.has(p)).join(", ") : null;
-      const knobs = [t.pick.model, t.pick.effort === "" ? null : "effort " + t.pick.effort, t.parts.has("view") ? "your view" : null, context, t.repo === "" ? null : (t.branch === "" ? "read-only" : "branch " + t.branch) + " in " + t.repo, t.report === "none" ? "reports to no one" : null, t.ephemeral ? "ephemeral" : null, t.lead ? "leads workers of its own" : null].filter((x) => x !== null);
+      const parts_said = t.parts.size === 0 ? "bare" : PARTS.some((p) => !t.parts.has(p) && (p !== "view" || t.repo === "")) ? "context: " + PARTS.filter((p) => t.parts.has(p)).join(", ") : null;
+      const knobs = [t.pick.model, t.pick.effort === "" ? null : "effort " + t.pick.effort, t.parts.has("view") ? "your view" : null, parts_said, t.repo === "" ? null : (t.branch === "" ? "read-only" : "branch " + t.branch) + " in " + t.repo, t.report === "none" ? "reports to no one" : null, t.ephemeral ? "ephemeral" : null, t.lead ? "leads workers of its own" : null].filter((x) => x !== null);
       return typeof m === "string" ? t.name + " not started: " + m : s?.status === "failed" ? t.name + " didn't start: " + (Submon.run(m.id)?.why ?? "") : t.name + " (" + knobs.join(", ") + ")";
     });
     const live = made.flatMap((m) => (typeof m === "string" || Submon.get(m.id)?.status === "failed" ? [] : [m]));
