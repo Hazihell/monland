@@ -66,10 +66,6 @@ const LEGACY: Record<string, string[]> = {
     "Owner.web_subscribe", "Owner.out", "Owner.confirm", "Owner.login", "Owner.relative",
     "Owner.page_login", "Owner.page_confirm", "Owner.safe", "Owner.page",
   ],
-  "Push.ts": [
-    "Push.gist", "Push.browsers", "Push.deliver", "Push.after", "Push.make_if_missing", "Push.read_keys",
-    "Push.point", "Push.encrypt", "Push.ecdh", "Push.vapid", "Push.subject", "Push.send",
-  ],
   "Server.ts": [
     "Msg", "Chat.open", "Chat.pick_name", "Chat.name", "Chat.you", "Chat.share",
     "Chat.account", "Chat.say", "Chat.read", "Chat.posted", "Chat.queued", "Chat.pictured", "Chat.writing",

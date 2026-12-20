@@ -80,38 +80,38 @@ export namespace Push {
 
   // who: the agent whose reply it is, its name and chat
   export function notify(db: Database, text: string, who: Who): void {
-    Push.browsers(db, text, who);
+    browsers(db, text, who);
   }
 
-  export function gist(text: string): string {
+  function gist(text: string): string {
     return text.replace(/\s+/g, " ").slice(0, GIST);
   }
 
   // a line for each push, whether it went, with no more of the
   // endpoint than its host
-  export function browsers(db: Database, text: string, who: Who): void {
+  function browsers(db: Database, text: string, who: Who): void {
     const subs = db.query("select endpoint, p256dh, auth from web_pushes").all() as Sub[];
-    const body = JSON.stringify({ text: Push.gist(text), ...who });
+    const body = JSON.stringify({ text: gist(text), ...who });
     if (subs.length === 0) {
       console.log("push " + who.title + ": no browser has notifications on");
     }
     for (const sub of subs) {
-      void Push.deliver(db, sub, body, who.title, true);
+      void deliver(db, sub, body, who.title, true);
     }
   }
 
   // tried once more when the push service was busy or didn't answer
-  export async function deliver(db: Database, sub: Sub, body: string, title: string, first: boolean): Promise<void> {
+  async function deliver(db: Database, sub: Sub, body: string, title: string, first: boolean): Promise<void> {
     const host = new URL(sub.endpoint).host;
     const at = Date.now();
-    const { status, again } = await Push.send(sub, body);
+    const { status, again } = await send(sub, body);
     const took = " in " + (Date.now() - at) + " ms";
     if (status === 404 || status === 410) {
       db.query("delete from web_pushes where endpoint = ?").run(sub.endpoint);
       console.log("push " + title + ": " + host + " " + status + took + ": that subscription is gone, removed");
     } else if (again !== null && first) {
       console.log("push " + title + ": " + host + " " + (status === 0 ? "no answer" : status) + took + ", again in " + Math.round(again / 1000) + " s");
-      setTimeout(() => void Push.deliver(db, sub, body, title, false), again);
+      setTimeout(() => void deliver(db, sub, body, title, false), again);
     } else if (status !== 0 && (status < 200 || status > 299)) {
       console.error("web push: " + host + ": HTTP " + status);
     } else if (status !== 0) {
@@ -121,7 +121,7 @@ export namespace Push {
 
   // Retry-After (RFC 9110 10.2.3): seconds or a date; else AGAIN; null
   // for none, past AGAIN_MOST
-  export function after(header: string | null): number | null {
+  function after(header: string | null): number | null {
     const now = Date.now();
     const at = header === null || header.trim() === "" ? NaN : /^\d+$/.test(header.trim()) ? now + Number(header) * 1000 : Date.parse(header);
     const wait = at > now ? at - now : AGAIN;
@@ -131,8 +131,8 @@ export namespace Push {
 
   export function keys(): Keys | null {
     if (KEYS === undefined) {
-      Push.make_if_missing();
-      KEYS = Push.read_keys();
+      make_if_missing();
+      KEYS = read_keys();
       if ("broken" in KEYS) {
         console.error(FILE + " is not a VAPID key pair, so web push is off: put the right file back, or delete it for a new pair (every browser then turns notifications on again). " + KEYS.broken);
       }
@@ -140,14 +140,14 @@ export namespace Push {
     return "broken" in KEYS ? null : KEYS;
   }
 
-  export function make_if_missing(): void {
+  function make_if_missing(): void {
     if (!fs.existsSync(FILE)) {
       const { privateKey } = crypto.generateKeyPairSync("ec", { namedCurve: "P-256" });
       write_whole(FILE, JSON.stringify(privateKey.export({ format: "jwk" })) + "\n");
     }
   }
 
-  export function read_keys(): Keys | Broken {
+  function read_keys(): Keys | Broken {
     try {
       const jwk = JSON.parse(fs.readFileSync(FILE, "utf8")) as JsonWebKey;
       crypto.createPrivateKey({ key: jwk, format: "jwk" });
@@ -165,7 +165,7 @@ export namespace Push {
     if (endpoint.length > URL_MAX || !URL.canParse(endpoint) || new URL(endpoint).protocol !== "https:") {
       return null;
     }
-    if (Buffer.from(auth, "base64url").length !== 16 || Push.point(p256dh) === null) {
+    if (Buffer.from(auth, "base64url").length !== 16 || point(p256dh) === null) {
       return null;
     }
     return { endpoint, p256dh, auth };
@@ -177,7 +177,7 @@ export namespace Push {
     return ips.some((ip) => INSIDE.check(ip.address, ip.family === 6 ? "ipv6" : "ipv4"));
   }
 
-  export function point(b64: string): crypto.KeyObject | null {
+  function point(b64: string): crypto.KeyObject | null {
     const raw = Buffer.from(b64, "base64url");
     if (raw.length !== 65 || raw[0] !== 4) {
       return null;
@@ -194,9 +194,9 @@ export namespace Push {
   // salt, the record size, the sender's one-off public key, then the one
   // record, the message padded by its delimiter (2: the last). The salt
   // and the sender's key are random
-  export function encrypt(sub: Sub, plain: Uint8Array): Buffer {
+  function encrypt(sub: Sub, plain: Uint8Array): Buffer {
     const salt = crypto.randomBytes(16);
-    const as = Push.ecdh();
+    const as = ecdh();
     const ua_public = Buffer.from(sub.p256dh, "base64url");
     const as_public = as.getPublicKey();
     const secret = as.computeSecret(ua_public);
@@ -214,7 +214,7 @@ export namespace Push {
     return Buffer.concat([salt, rs, Buffer.from([as_public.length]), as_public, record]);
   }
 
-  export function ecdh(): crypto.ECDH {
+  function ecdh(): crypto.ECDH {
     const ecdh = crypto.createECDH("prime256v1");
     ecdh.generateKeys();
     return ecdh;
@@ -222,11 +222,11 @@ export namespace Push {
 
   // a request's Authorization (RFC 8292): a token for the endpoint's
   // origin, signed with the server's key, and that key
-  export function vapid(endpoint: string, keys: Keys): string {
+  function vapid(endpoint: string, keys: Keys): string {
     const now = Date.now();
     const key = crypto.createPrivateKey({ key: keys.jwk, format: "jwk" });
     const b64 = (obj: object) => Buffer.from(JSON.stringify(obj)).toString("base64url");
-    const claims = { aud: new URL(endpoint).origin, exp: Math.floor(now / 1000) + AGE, sub: Push.subject() };
+    const claims = { aud: new URL(endpoint).origin, exp: Math.floor(now / 1000) + AGE, sub: subject() };
     const head = b64({ typ: "JWT", alg: "ES256" }) + "." + b64(claims);
     const sig = crypto.sign("sha256", Buffer.from(head), { key, dsaEncoding: "ieee-p1363" });
     return "vapid t=" + head + "." + sig.toString("base64url") + ", k=" + keys.public;
@@ -234,34 +234,34 @@ export namespace Push {
 
   // a fixed sender every push service takes (Apple's refuses one at
   // localhost or with no scheme, RFC 8292 asks for https: or mailto:)
-  export function subject(): string {
+  function subject(): string {
     return "https://github.com/Hazihell/montroop";
   }
 
   // a message to a browser. The answer's body is never read: the status
   // and Retry-After say all
-  export async function send(sub: Sub, text: string): Promise<Answer> {
+  async function send(sub: Sub, text: string): Promise<Answer> {
     const keys = Push.keys();
     if (keys === null) {
       return { status: 0, again: null };
     }
     // checked again here: a name may resolve elsewhere since it was taken
-    if (await Push.inside(sub.endpoint)) {
+    if (await inside(sub.endpoint)) {
       console.error("web push: " + new URL(sub.endpoint).host + ": inside the server's network, not sent");
       return { status: 0, again: null };
     }
     try {
       const headers = {
-        authorization      : Push.vapid(sub.endpoint, keys),
+        authorization      : vapid(sub.endpoint, keys),
         "content-encoding" : "aes128gcm",
         "content-type"     : "application/octet-stream",
         ttl                : String(TTL),
         urgency            : "high",
       };
-      const body = new Uint8Array(Push.encrypt(sub, Buffer.from(text)));
+      const body = new Uint8Array(encrypt(sub, Buffer.from(text)));
       const res = await fetch(sub.endpoint, { method: "POST", headers, body, redirect: "manual", signal: AbortSignal.timeout(ANSWER) });
       await res.body?.cancel().catch(() => null);
-      return { status: res.status, again: res.status === 429 || res.status >= 500 ? Push.after(res.headers.get("retry-after")) : null };
+      return { status: res.status, again: res.status === 429 || res.status >= 500 ? after(res.headers.get("retry-after")) : null };
     } catch (err) {
       console.error("web push: " + new URL(sub.endpoint).host + ": " + err_why(err));
       return { status: 0, again: AGAIN };
