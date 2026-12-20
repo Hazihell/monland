@@ -243,7 +243,7 @@ function run_new(args: { device?: unknown; command?: unknown; failures?: unknown
   return { device, command, tell, failed: 0, told: false, owed: null };
 }
 
-export function timer_after(t: Timer, now: number): Timer | null {
+function timer_after(t: Timer, now: number): Timer | null {
   const read = t.cron === null ? null : cron_read(t.cron);
   const next = read === null || typeof read === "string" ? null : cron_next(read, t.zone, now);
   return next === null ? null : { ...t, at: new Date(next).toISOString() };
