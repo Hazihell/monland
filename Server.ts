@@ -109,7 +109,7 @@ type Chat = Parts & Doing & Turn;
 const WIN        = process.platform === "win32";
 const PID        = config.DIR + "/server.pid";
 const SETTLE     = 200;
-// the order of the calls and of what waits for them (Chat.behind)
+// the order of the calls and of what waits for them (behind)
 const SEQ        = { n: 0 };
 
 const PIN_SWEEP     = 3600e3;
@@ -513,7 +513,7 @@ async function call(chat: Chat, take: () => Msg[]): Promise<Ask | null> {
   chat.eye = eye(mem, since);
   chat.socks.forEach((sock) => show(chat, sock));
   const blocks = [...view, ...Brief.blocks({ kind: "agent", chat: brief_chat(chat), leader: chat.leader }), { text: Prompts.prompt("turn") + "\n\n" + text, mark: true }];
-  const ask = { ...share(chat, Chat.system(chat)), searches: SEARCHES, blocks, imgs, no_wait: true, limits: limited, who: chat.who };
+  const ask = { ...share(chat, system(chat)), searches: SEARCHES, blocks, imgs, no_wait: true, limits: limited, who: chat.who };
   chat.model = chat.pick.model;
   chat.asked = true;
   return ask;
@@ -854,7 +854,7 @@ function meter(chat: Chat): Meter | null {
 function guess(chat: Chat): number {
   const mem = chat.mem;
   const blocks = [...Memory.view(mem, mem.count, mem.view.parts, mem.talk), ...Brief.blocks({ kind: "agent", chat: brief_chat(chat), leader: leader(chat) })];
-  const texts = [...Object.values(Chat.system(chat)), JSON.stringify(Tools.list()), ...blocks.map((b) => b.text)];
+  const texts = [...Object.values(system(chat)), JSON.stringify(Tools.list()), ...blocks.map((b) => b.text)];
   return Math.ceil(texts.reduce((n, text) => n + Memory.bytes(text), 0) / TOKEN);
 }
 
@@ -1036,7 +1036,7 @@ function opened(chat: Chat): void {
 // a push for a reply that counts as unread, in a turn the user, a timer
 // or a job started here, or that came back here from other agents: as
 // the call that wrote it ends; at the turn's end, a note it ended
-// in (no reply); a usage limit as the chat parks on it (Chat.park)
+// in (no reply); a usage limit as the chat parks on it (park)
 function phone(chat: Chat, done: boolean): void {
   const told = chat.told;
   chat.told = false;
@@ -1780,34 +1780,30 @@ function know(chat: Chat, sock: To, id: number, n: number): void {
   }
 }
 
-export namespace Chat {
+// the agent's own part: its name, unless its prompt starts with it
+function you(name: string, prompt: string): string {
+  const named = prompt.startsWith("You are " + name + ".") || prompt.startsWith("You are " + name + ",");
+  return Prompts.prompt("you", { intro: named ? "" : "You are " + name + ". ", prompt });
+}
 
-  // the agent's own part: its name, unless its prompt starts with it
-  function you(name: string, prompt: string): string {
-    const named = prompt.startsWith("You are " + name + ".") || prompt.startsWith("You are " + name + ",");
-    return Prompts.prompt("you", { intro: named ? "" : "You are " + name + ". ", prompt });
-  }
-
-  // what every agent shares: the fixed base, the team and the owner's
-  // instructions for all mons; then its own: who it is, its prompt
-  export function system(chat: Chat): { system: string; own: string } {
-    const agent = Team.get(chat.id);
-    const name = agent?.name ?? "";
-    const team = Prompts.prompt("team").split("\n").flatMap((line) => (line.includes("{name}") ? Team.active().map((a) => Prompts.fill(line, { name: a.name, about: a.about })) : [line]));
-    const rules = Team.rules();
-    const shared = [
-      Prompts.prompt("prompt"),
-      Prompts.prompt("instructions"),
-      Prompts.prompt("view", { whose: "Your", who: "you", its: "your" }),
-      team.join("\n"),
-      ...(rules === "" ? [] : [Prompts.prompt("rules", { rules })]),
-    ];
-    const own = [
-      you(name, agent === null ? "" : Team.prompt(agent)),
-    ];
-    return { system: shared.join("\n\n"), own: own.join("\n\n") };
-  }
-
+// what every agent shares: the fixed base, the team and the owner's
+// instructions for all mons; then its own: who it is, its prompt
+function system(chat: Chat): { system: string; own: string } {
+  const agent = Team.get(chat.id);
+  const name = agent?.name ?? "";
+  const team = Prompts.prompt("team").split("\n").flatMap((line) => (line.includes("{name}") ? Team.active().map((a) => Prompts.fill(line, { name: a.name, about: a.about })) : [line]));
+  const rules = Team.rules();
+  const shared = [
+    Prompts.prompt("prompt"),
+    Prompts.prompt("instructions"),
+    Prompts.prompt("view", { whose: "Your", who: "you", its: "your" }),
+    team.join("\n"),
+    ...(rules === "" ? [] : [Prompts.prompt("rules", { rules })]),
+  ];
+  const own = [
+    you(name, agent === null ? "" : Team.prompt(agent)),
+  ];
+  return { system: shared.join("\n\n"), own: own.join("\n\n") };
 }
 
 const chats = new Map<string, Chat>();
