@@ -4,7 +4,8 @@ import { useId, useState, type ReactNode } from "react";
 import { text_of } from "../../lib/json.ts";
 import * as Md from "../../lib/md.ts";
 import type { Item } from "../../Todo.ts";
-import * as View from "../../View.ts";
+import { post } from "../../lib/post.ts";
+import type * as App from "../../protocol/app.ts";
 import { Face } from "./Avatar.tsx";
 import { Back } from "./Back.tsx";
 import { Blocks, short_links, Spans } from "./Markdown.tsx";
@@ -14,7 +15,7 @@ import { useNow } from "./Works.tsx";
 
 const MINUTE = 60e3;
 
-type Held = { agent: string; name: string; picture: string; w: View.Waiting };
+type Held = { agent: string; name: string; picture: string; w: App.Waiting };
 
 const key = (h: Held) => h.agent + "/" + h.w.id;
 
@@ -55,7 +56,7 @@ function Card({ h, handled, tick }: { h: Held; handled: boolean; tick: () => voi
     setOpen(!open);
     if (!open && typeof text !== "string") {
       setText(undefined);
-      void View.post(todo_url(h.agent), { action: "show" }).then((out) => setText(out.ok === true ? (out.todo as Item[]).find((i) => i.id === h.w.id)?.note ?? "" : null));
+      void post(todo_url(h.agent), { action: "show" }).then((out) => setText(out.ok === true ? (out.todo as Item[]).find((i) => i.id === h.w.id)?.note ?? "" : null));
     }
   };
   return (
@@ -95,7 +96,7 @@ export function Waiting(): ReactNode {
   }
   const tick = (h: Held) => {
     setTicked((all) => new Set(all).add(key(h)));
-    void View.post(todo_url(h.agent), { action: "update", items: [{ id: h.w.id, state: "done" }] }).then((out) => {
+    void post(todo_url(h.agent), { action: "update", items: [{ id: h.w.id, state: "done" }] }).then((out) => {
       if (out.ok !== true) {
         note(text_of(out.error, "Could not tick it."));
         setTicked((all) => new Set([...all].filter((k) => k !== key(h))));

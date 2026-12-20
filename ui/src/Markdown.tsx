@@ -2,7 +2,7 @@ import { CheckIcon, CopyIcon, ListChecksIcon, PaperclipIcon } from "@phosphor-ic
 import { Link } from "@tanstack/react-router";
 import { Fragment, useEffect, useState, type CSSProperties, type ReactNode } from "react";
 import * as Md from "../../lib/md.ts";
-import * as View from "../../View.ts";
+import { media_kind, size_show, store_file } from "../../lib/media.ts";
 import { viewer_open } from "./Viewer.tsx";
 
 const COPIED = 1500;
@@ -45,7 +45,7 @@ async function size_ask(url: string): Promise<string> {
   const res = await fetch(url, { headers: { range: "bytes=0-0" } }).catch(() => null);
   res?.body?.cancel().catch(() => {});
   const total = /\/(\d+)$/.exec(res?.headers.get("content-range") ?? "")?.[1] ?? (res?.ok === true ? res.headers.get("content-length") : null);
-  return total == null ? "" : View.size_show(Number(total));
+  return total == null ? "" : size_show(Number(total));
 }
 
 // how big a stored file is, asked once
@@ -83,7 +83,7 @@ export function short_links(x: Md.Span[]): Md.Span[] {
 
 function Pict({ s }: { s: Extract<Md.Span, { $: "Pict" }> }): ReactNode {
   const title = s.t === "" ? undefined : s.t;
-  switch (View.media_kind(s.k)) {
+  switch (media_kind(s.k)) {
     case "image": {
       return <img className="media" src={s.k} alt={s.x} title={title} loading="lazy" role="button" tabIndex={0} onClick={(ev) => viewer_open(ev.currentTarget)} onKeyDown={(ev) => ev.key === "Enter" && viewer_open(ev.currentTarget)} />;
     }
@@ -97,7 +97,7 @@ function Pict({ s }: { s: Extract<Md.Span, { $: "Pict" }> }): ReactNode {
       return <iframe className="media h-96 w-full" src={s.k} title={s.t || s.x} sandbox="allow-same-origin allow-popups" loading="lazy" />;
     }
     default: {
-      return View.store_file(s.k) ? <Chip url={s.k} name={s.x} /> : <a href={s.k} title={title} target="_blank" rel="noopener">{s.x || s.k}</a>;
+      return store_file(s.k) ? <Chip url={s.k} name={s.x} /> : <a href={s.k} title={title} target="_blank" rel="noopener">{s.x || s.k}</a>;
     }
   }
 }
@@ -122,10 +122,10 @@ export function Spans({ x }: { x: Md.Span[] }): ReactNode {
       }
       case "Link": {
         const todo = TODO.exec(s.k);
-        const named = View.media_kind(s.k) !== null && Md.spans_text(s.x) === s.k;
+        const named = media_kind(s.k) !== null && Md.spans_text(s.x) === s.k;
         return todo !== null
           ? <Link key={k} to="/a/$agent/todo" params={{ agent: todo[1] }} hash={todo[2]} className="ref"><ListChecksIcon size={16} /><span><Spans x={s.x} /></span></Link>
-          : View.store_file(s.k)
+          : store_file(s.k)
           ? <Chip key={k} url={s.k} name={Md.spans_text(s.x)} />
           : <a key={k} href={s.k} title={named ? s.k : s.t === "" ? undefined : s.t} target="_blank" rel="noopener">{named ? s.k.split("/").pop() : <Spans x={s.x} />}</a>;
       }

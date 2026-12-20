@@ -4,13 +4,14 @@ import * as os from "node:os";
 import * as path from "node:path";
 import type { Out } from "./protocol/model.ts";
 import * as Client from "./Client.ts";
-import { JOBS, Machine, SCRATCH, WIN, type Job } from "./Machine.ts";
+import { FRAME, type Job, PING, QUIT, RETRY, type Server, SLOW, TICK, WIRE } from "./protocol/app.ts";
+import { JOBS, Machine, SCRATCH, WIN } from "./Machine.ts";
 import { Mcp } from "./Mcp.ts";
 import { err_code, err_why } from "./lib/err.ts";
 import { get, rec, text_of } from "./lib/json.ts";
 import * as Service from "./Service.ts";
 import { wake_text } from "./lib/wake.ts";
-import { FRAME, media_kind, PING, QUIT, RETRY, SLOW, TICK, WIRE, type Server } from "./View.ts";
+import { media_kind } from "./lib/media.ts";
 import { install_cmd } from "./Update.ts";
 
 const LOCAL = process.platform === "darwin" ? child.spawnSync("scutil", ["--get", "LocalHostName"]).stdout?.toString().trim() : "";

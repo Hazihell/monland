@@ -4,7 +4,7 @@ import { OpenAI } from "./OpenAI.ts";
 import { ChatGPT } from "./ChatGPT.ts";
 import { stream_lines } from "./lib/clip.ts";
 import { Limit } from "./Limit.ts";
-import { live_push } from "./View.ts";
+import { live_push } from "./lib/live.ts";
 import { Machine } from "./Machine.ts";
 import { Prefix, type Flight } from "./Prefix.ts";
 import * as Prompts from "./Prompts.ts";

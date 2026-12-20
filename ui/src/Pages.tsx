@@ -2,7 +2,8 @@ import { GearSixIcon, HandPalmIcon, PlusIcon, PushPinIcon, PushPinSlashIcon } fr
 import { Link, useLocation } from "@tanstack/react-router";
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import type { Pin } from "../../Pins.ts";
-import type * as View from "../../View.ts";
+import type { SessionRow } from "../../protocol/app.ts";
+import type * as App from "../../protocol/app.ts";
 import { Face } from "./Avatar.tsx";
 import { Back } from "./Back.tsx";
 import { MOODS, mood_of, show, useMontroop, work_mood, works_said } from "./Montroop.ts";
@@ -51,7 +52,7 @@ export function usePop(n: number, of = ""): string {
 }
 
 // an agent's subagents that matter now, as small faces of their own
-function minis_of(works: View.SessionRow[]): Mini[] {
+function minis_of(works: SessionRow[]): Mini[] {
   return works.flatMap((w) => {
     const mood = work_mood(w);
     return mood === null ? [] : [{ key: w.id, seed: work_seed(w), mood }];
@@ -61,7 +62,7 @@ function minis_of(works: View.SessionRow[]): Mini[] {
 // an agent as a row: its avatar acts out its mood, which only a screen
 // reader hears said, and the line under its name holds its last words;
 // beside its name, its subagents'
-function Mate({ m, size }: { m: View.Mate; size: number }): ReactNode {
+function Mate({ m, size }: { m: App.Mate; size: number }): ReactNode {
   const mood = useMontroop((s) => mood_of(m, s));
   const said = m.last === "" ? m.about : m.last;
   const pop = usePop(m.unread);

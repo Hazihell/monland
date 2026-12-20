@@ -16,7 +16,7 @@ import { Session } from "./Session.ts";
 import { Sessions } from "./Sessions.ts";
 import { Team } from "./Team.ts";
 import { NOTE, Todo } from "./Todo.ts";
-import { size_show } from "./View.ts";
+import { size_show } from "./lib/media.ts";
 import { Worktree } from "./Worktree.ts";
 
 type Left = { agent: string; key: string; line: string };

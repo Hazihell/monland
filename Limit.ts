@@ -4,7 +4,7 @@ import { ChatGPT } from "./ChatGPT.ts";
 import * as config from "./Config.ts";
 import { Machine } from "./Machine.ts";
 import type { Limits } from "./Wire.ts";
-import { limit_note } from "./View.ts";
+import { limit_note } from "./lib/time.ts";
 
 export type Limit = {
   ask    : Ask;

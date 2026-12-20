@@ -1,5 +1,5 @@
 import { get } from "../../lib/json.ts";
-import * as View from "../../View.ts";
+import { post } from "../../lib/post.ts";
 
 // this browser's notifications: off, on, blocked in its settings, or only
 // once on the Home Screen (an iPhone's Safari)
@@ -64,7 +64,7 @@ async function turn_on(push: Push): Promise<Record<string, unknown>> {
     await old.unsubscribe();
     return ask();
   });
-  return View.post("/api/webpush", sub.toJSON());
+  return post("/api/webpush", sub.toJSON());
 }
 
 async function turn_off(push: Push): Promise<Record<string, unknown>> {

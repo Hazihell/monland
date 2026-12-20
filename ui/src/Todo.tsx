@@ -3,7 +3,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNo
 import { text_of } from "../../lib/json.ts";
 import * as Md from "../../lib/md.ts";
 import type { Item } from "../../Todo.ts";
-import * as View from "../../View.ts";
+import { post } from "../../lib/post.ts";
 import { short_links, Spans } from "./Markdown.tsx";
 import { note } from "./Montroop.ts";
 import { useGone } from "./Pages.tsx";
@@ -40,7 +40,7 @@ export function useTodo(server: Item[], url: string): [Item[], Send] {
     if (tick !== null) {
       setTicks((t) => [...t, tick]);
     }
-    const out = await View.post(url, args);
+    const out = await post(url, args);
     if (tick !== null) {
       setTicks((t) => t.filter((x) => x !== tick));
     }

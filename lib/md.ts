@@ -1,3 +1,4 @@
+import { MEDIA } from "./media.ts";
 import { ENTITIES } from "./entities.ts";
 
 export type Span =
@@ -24,14 +25,6 @@ export type Block =
   | { $: "Tabl"; x: Span[][][]; a: string[] }
   | { $: "Diff"; k: string; x: Line[][] }
   | { $: "File"; k: string; n: number; x: string[] }
-
-export const MEDIA: ReadonlyMap<string, string> = new Map([
-  ["png", "image/png"], ["jpeg", "image/jpeg"], ["gif", "image/gif"], ["webp", "image/webp"], ["svg", "image/svg+xml"],
-  ["mp4", "video/mp4"], ["webm", "video/webm"], ["mov", "video/quicktime"],
-  ["mp3", "audio/mpeg"], ["m4a", "audio/mp4"], ["aac", "audio/aac"], ["ogg", "audio/ogg"], ["opus", "audio/ogg"], ["wav", "audio/wav"], ["weba", "audio/webm"],
-  ["html", "text/html"],
-]);
-export const MEDIA_AS: ReadonlyMap<string, string> = new Map([["jpg", "jpeg"], ["m4v", "mp4"], ["oga", "ogg"], ["htm", "html"]]);
 const FILE = String.raw`\/media\/(?:[a-z0-9]{1,16}\/)?[0-9a-f]{16}\.[a-z0-9]{1,10}`;
 const MEDIA_URL = new RegExp(FILE + String.raw`(?=\))`, "y");
 const STORED = new RegExp("^" + FILE + "$");

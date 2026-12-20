@@ -6,7 +6,7 @@ import { memo, useEffect, useState, type CSSProperties, type ReactNode } from "r
 import { create } from "zustand";
 import * as Call from "../../lib/call.ts";
 import type { Whose } from "../../protocol/model.ts";
-import * as View from "../../View.ts";
+import * as View from "./View.ts";
 import { Face } from "./Avatar.tsx";
 import { act, useMontroop } from "./Montroop.ts";
 import { Blocks, Copy } from "./Markdown.tsx";

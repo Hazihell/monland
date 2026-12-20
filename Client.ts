@@ -1,7 +1,8 @@
 import * as fs from "node:fs";
 import * as os from "node:os";
 import { get, rec, text_of } from "./lib/json.ts";
-import * as View from "./View.ts";
+import { RETRY } from "./protocol/app.ts";
+import { post } from "./lib/post.ts";
 import { write_whole } from "./Write.ts";
 
 const DIR   = (process.env.XDG_CONFIG_HOME || os.homedir() + "/.config") + "/montroop";
@@ -42,7 +43,7 @@ export async function signed(url: string, token: string | undefined): Promise<bo
 
 export async function login(url: string, what: string): Promise<string> {
   const key = Buffer.from(crypto.getRandomValues(new Uint8Array(32))).toString("base64url");
-  const out = await View.post(url + "/api/login", { key, what });
+  const out = await post(url + "/api/login", { key, what });
   const ticket = get(out, "ticket");
   if (typeof ticket !== "string") {
     fail(text_of(get(out, "error"), "no sign-in from " + url));
@@ -63,7 +64,7 @@ export async function login(url: string, what: string): Promise<string> {
       return key;
     }
     if (done?.status !== 408) {
-      await Bun.sleep(View.RETRY);
+      await Bun.sleep(RETRY);
     }
   }
 }

@@ -4,7 +4,7 @@ import { create } from "zustand";
 import { text_of } from "../../lib/json.ts";
 import type { Whose } from "../../protocol/model.ts";
 import type { Line, State } from "../../SignIns.ts";
-import * as View from "../../View.ts";
+import { post } from "../../lib/post.ts";
 
 type Step =
   | { $: "closed" }
@@ -31,13 +31,13 @@ function step_set(key: string, step: Step): void {
 
 async function start(whose: Whose, key: string): Promise<void> {
   step_set(key, { $: "starting" });
-  const out = await View.post("/api/signins", whose);
+  const out = await post("/api/signins", whose);
   step_set(key, out.error === undefined ? { $: "open", id: text_of(out.id), url: text_of(out.url), code: "", sending: false } : { $: "failed", why: text_of(out.error) });
 }
 
 async function send(key: string, step: Extract<Step, { $: "open" }>): Promise<void> {
   step_set(key, { ...step, sending: true });
-  const out = await View.post("/api/signins/code", { id: step.id, code: step.code });
+  const out = await post("/api/signins/code", { id: step.id, code: step.code });
   step_set(key, out.error === undefined ? { $: "done" } : { $: "failed", why: text_of(out.error) });
 }
 

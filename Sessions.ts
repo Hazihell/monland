@@ -45,7 +45,9 @@ import { Team } from "./Team.ts";
 import * as Timer from "./lib/timer.ts";
 import { Todo } from "./Todo.ts";
 import { Tools, type By } from "./Tools.ts";
-import { clock, PICTURE, VIDEO, type SessionPage, type SessionRow, type Waits } from "./View.ts";
+import type { SessionPage, SessionRow, Waits } from "./protocol/app.ts";
+import { PICTURE, VIDEO } from "./lib/media.ts";
+import { clock } from "./lib/time.ts";
 import { Wire, type Ev, type Told } from "./Wire.ts";
 import { type Loss, Worktree } from "./Worktree.ts";
 

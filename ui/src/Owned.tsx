@@ -5,7 +5,7 @@ import { err_why } from "../../lib/err.ts";
 import { text_of } from "../../lib/json.ts";
 import { LABELS, Pick, VENDORS, type Vendor } from "../../lib/pick.ts";
 import type { Key, Page, Row } from "../../Settings.ts";
-import * as View from "../../View.ts";
+import { post } from "../../lib/post.ts";
 import { holds, note } from "./Montroop.ts";
 
 // the server's settings as it last gave them, and over them what was
@@ -158,7 +158,7 @@ async function save(): Promise<void> {
   if (many === 0) {
     return;
   }
-  const out = await View.post("/api/settings", { version: page.version, set, keys, ...(profiles === undefined ? {} : { profiles }) });
+  const out = await post("/api/settings", { version: page.version, set, keys, ...(profiles === undefined ? {} : { profiles }) });
   const t = useSet.getState();
   if (out.ok !== true) {
     const key = out.key === undefined ? null : text_of(out.key, "null");

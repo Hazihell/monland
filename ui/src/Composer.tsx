@@ -1,6 +1,8 @@
 import { ArrowUpIcon, CaretDownIcon, CheckIcon, FileIcon, ListChecksIcon, MicrophoneIcon, PlusIcon, StopIcon, WarningIcon, XIcon } from "@phosphor-icons/react";
 import { useEffect, useId, useRef, useState, type ClipboardEvent, type KeyboardEvent, type MouseEvent, type ReactNode } from "react";
-import * as View from "../../View.ts";
+import * as View from "./View.ts";
+import type { Slash } from "../../protocol/app.ts";
+import { ext_kind, media_ext, media_kind, size_show } from "../../lib/media.ts";
 import { useStep } from "./Back.tsx";
 import { act, holds, note, useMontroop, voice } from "./Montroop.ts";
 import { useGone, useLeaving } from "./Pages.tsx";
@@ -71,7 +73,7 @@ function answer_of(xhr: XMLHttpRequest): { url: string } | { error: string } {
 }
 
 function md_of(item: Item): string {
-  return (View.media_kind(item.url) === null ? "" : "!") + "[" + item.name + "](" + item.url + ")";
+  return (media_kind(item.url) === null ? "" : "!") + "[" + item.name + "](" + item.url + ")";
 }
 
 // the sound's level as bars that move left, with the time recorded
@@ -183,7 +185,7 @@ function Knobs({ opener, shut, leaving, gone }: { opener: React.RefObject<HTMLBu
 // the skills a / at the start of the text calls, as it is typed: a tap or
 // click picks one, and the keys do in the text (Composer's key); closed, it
 // stays drawn, its last skills in it, until it has faded
-function Slashes({ id, found, on, choose, point, leaving, gone }: { id: string; found: View.Slash[]; on: number; choose: (s: View.Slash) => void; point: (k: number) => void; leaving: boolean; gone: () => void }): ReactNode {
+function Slashes({ id, found, on, choose, point, leaving, gone }: { id: string; found: Slash[]; on: number; choose: (s: Slash) => void; point: (k: number) => void; leaving: boolean; gone: () => void }): ReactNode {
   const list = useRef<HTMLDivElement>(null);
   useEffect(() => {
     document.getElementById(id + "-" + on)?.scrollIntoView({ block: "nearest" });
@@ -275,7 +277,7 @@ export function Composer({ agent, name }: { agent: string; name: string }): Reac
     el?.setSelectionRange(el.value.length, el.value.length);
   }, [agent, answer]);
 
-  const choose = (s: View.Slash) => {
+  const choose = (s: Slash) => {
     type("/" + s.name + " ");
     area.current?.focus();
   };
@@ -313,8 +315,8 @@ export function Composer({ agent, name }: { agent: string; name: string }): Reac
 
   const attach = (files: File[]) => {
     const added = files.map((f): Item => {
-      const ext = View.media_ext(f.name);
-      const kind = ext !== "" ? View.ext_kind(ext) ?? "file" : f.type.startsWith("image/") ? "image" : "file";
+      const ext = media_ext(f.name);
+      const kind = ext !== "" ? ext_kind(ext) ?? "file" : f.type.startsWith("image/") ? "image" : "file";
       return { key: ++KEYS, name: f.name.replace(/[[\]\\\n]/g, "") || "file", kind, size: f.size, state: "up", part: 0, url: "", peek: kind === "image" ? URL.createObjectURL(f) : "" };
     });
     setItems((all) => [...all, ...added]);
@@ -492,7 +494,7 @@ export function Composer({ agent, name }: { agent: string; name: string }): Reac
                   {item.peek !== "" ? <img src={item.peek} alt={item.name} onClick={(ev) => viewer_open(ev.currentTarget)} /> : item.state === "bad" ? <WarningIcon size={18} weight="fill" /> : <FileIcon size={18} />}
                   <span>
                     <b>{item.name}</b>
-                    <small>{item.state === "up" ? Math.round(item.part * 100) + "%" : item.state === "bad" ? "Failed" : View.size_show(item.size)}</small>
+                    <small>{item.state === "up" ? Math.round(item.part * 100) + "%" : item.state === "bad" ? "Failed" : size_show(item.size)}</small>
                   </span>
                   <button type="button" aria-label={"Remove " + item.name} onClick={() => drop(item)}><XIcon size={14} weight="bold" /></button>
                 </li>

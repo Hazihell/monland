@@ -2,7 +2,7 @@ import { KeyIcon } from "@phosphor-icons/react";
 import { useEffect, useState, type ReactNode } from "react";
 import { text_of } from "../../lib/json.ts";
 import type { Listed as Row } from "../../Token.ts";
-import * as View from "../../View.ts";
+import { post } from "../../lib/post.ts";
 import { note, useMontroop } from "./Montroop.ts";
 import { Dots } from "./Pages.tsx";
 
@@ -22,7 +22,7 @@ export function Tokens(): ReactNode {
   const load = () => void fetch("/api/tokens").then((res) => (res.ok ? (res.json() as Promise<Row[]>) : null), () => null).then(setRows);
   useEffect(load, []);
   const make = async () => {
-    const out = await View.post("/api/tokens", { agent: mon || mons[0]?.id || "", name });
+    const out = await post("/api/tokens", { agent: mon || mons[0]?.id || "", name });
     if (out.error !== undefined) {
       note(text_of(out.error));
       return;
@@ -35,7 +35,7 @@ export function Tokens(): ReactNode {
     if (!confirm("Revoke " + t.name + "? A script that signs in with it stops working.")) {
       return;
     }
-    const out = await View.post("/api/tokens/" + t.id + "/revoke", {});
+    const out = await post("/api/tokens/" + t.id + "/revoke", {});
     note(out.error === undefined ? t.name + " is revoked." : text_of(out.error));
     load();
   };

@@ -5,12 +5,8 @@ import type { Out, Spec } from "./protocol/model.ts";
 import { CAP, clip, clip_end } from "./lib/clip.ts";
 import { err_code, err_why } from "./lib/err.ts";
 import { get, list as listed, rec, text_of } from "./lib/json.ts";
-import { FIT, HEAD, IMAGE, image_kind, MOVED, PIXELS } from "./View.ts";
-
-// cwd: the agent whose scratch folder it runs in; session: the subagent
-// of that agent's that started it, whose report a job it moves to is, and
-// ask: which of that subagent's tasks it was for
-export type Job = { name: string; input: Record<string, unknown>; cwd: string; session?: string; ask?: number };
+import { type Bg, type Job, MOVED } from "./protocol/app.ts";
+import { FIT, HEAD, IMAGE, image_kind, PIXELS } from "./lib/media.ts";
 
 type Stream = NonNullable<Probe["streams"]>[number];
 
@@ -38,12 +34,6 @@ const UID = String(process.getuid?.() ?? "");
 const PS  = process.platform === "darwin" ? ["ps", "-wwE", "-U", UID, "-o", "pid=,pgid=,command="] : ["ps", "-wwe", "-u", UID, "-o", "pid=,pgid=,args=", "e"];
 
 const SHELLS = new Map<Bun.Subprocess, string>();
-
-// tag: what the server started a run timer's job with, told back as it
-// ends; none: a call's shell that outlasted it; session, ask: the
-// subagent that made that call and for which of its tasks, none for its
-// agent
-export type Bg = { id: string; agent: string; command: string; since: number; tag?: string; session?: string; ask?: number };
 
 // the shells that outlasted their call, and what the device does when one
 // starts or ends (Device.ts; text: its report, null for one ended with its

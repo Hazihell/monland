@@ -7,7 +7,8 @@ import { type Ask, BUSY, type Emit, type End, type Event, type Img, TOO_LONG, ty
 import { Api } from "./Api.ts";
 import { Anthropic } from "./Anthropic.ts";
 import { LIMIT, Limit, type Off } from "./Limit.ts";
-import { live_push, type Live } from "./View.ts";
+import type { Live } from "./protocol/app.ts";
+import { live_push } from "./lib/live.ts";
 import * as config from "./Config.ts";
 import { err_why } from "./lib/err.ts";
 import { get, parse, text_of } from "./lib/json.ts";

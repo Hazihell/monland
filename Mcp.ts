@@ -4,7 +4,8 @@ import { clip } from "./lib/clip.ts";
 import type * as config from "./Config.ts";
 import { err_why } from "./lib/err.ts";
 import { get, list as items, rec, text_of } from "./lib/json.ts";
-import { Machine, WIN, type Job } from "./Machine.ts";
+import type { Job } from "./protocol/app.ts";
+import { Machine, WIN } from "./Machine.ts";
 
 type Link = {
   ask   : (method: string, params: object, signal: AbortSignal) => Promise<unknown>;

@@ -3,7 +3,8 @@ import { Link, useNavigate } from "@tanstack/react-router";
 import { lazy, Suspense, useEffect, useRef, useState, type ReactNode } from "react";
 import { err_why } from "../../lib/err.ts";
 import { get, text_of } from "../../lib/json.ts";
-import * as View from "../../View.ts";
+import { post } from "../../lib/post.ts";
+import { LINES, LINES_MOST, type Mate } from "../../protocol/app.ts";
 import { Avatar, Face, look_of, look_text } from "./Avatar.tsx";
 import { Back } from "./Back.tsx";
 import { act, holds, note, show, useMontroop } from "./Montroop.ts";
@@ -98,7 +99,7 @@ function Fields({ a, all }: { a: Agent | null; all: All }): ReactNode {
     leader  : a?.leader ?? false,
     manage  : a?.manage ?? false,
     claude  : a?.claude ?? all.accounts[0] ?? "",
-    lines   : String(a?.lines ?? View.LINES),
+    lines   : String(a?.lines ?? LINES),
   }));
   const [form, setForm] = useState(first);
   // what the server has, as far as this page knows: an edit sends only what
@@ -149,7 +150,7 @@ function Fields({ a, all }: { a: Agent | null; all: All }): ReactNode {
       if (Object.keys(changed).length === 0) {
         return;
       }
-      const out = await View.post("/api/agents" + (a === null ? "" : "/" + a.id), changed);
+      const out = await post("/api/agents" + (a === null ? "" : "/" + a.id), changed);
       setWhy(out.error === undefined ? "" : text_of(out.error));
       if (out.error !== undefined) {
         return;
@@ -190,7 +191,7 @@ function Fields({ a, all }: { a: Agent | null; all: All }): ReactNode {
   };
   const archive = () => {
     if (a !== null && confirm("Archive " + a.name + "? It leaves the team. A running turn and its jobs finish; its timers pause. Settings can restore it.")) {
-      void View.post("/api/agents/" + a.id + "/archive", {}).then((out) => (out.error === undefined ? void navigate({ to: "/", replace: true }) : note(text_of(out.error))));
+      void post("/api/agents/" + a.id + "/archive", {}).then((out) => (out.error === undefined ? void navigate({ to: "/", replace: true }) : note(text_of(out.error))));
     }
   };
 
@@ -236,7 +237,7 @@ function Fields({ a, all }: { a: Agent | null; all: All }): ReactNode {
           </Set>
           {form.leader ? (
             <Set name="Lines per mon" about={Number.isInteger(Number(form.lines)) && Number(form.lines) >= 1 ? leader_cost(Number(form.lines), others) : undefined}>
-              <input className="field" type="number" inputMode="numeric" min={1} max={View.LINES_MOST} step={1} value={form.lines} onChange={(ev) => set({ lines: ev.target.value })} onBlur={left} />
+              <input className="field" type="number" inputMode="numeric" min={1} max={LINES_MOST} step={1} value={form.lines} onChange={(ev) => set({ lines: ev.target.value })} onBlur={left} />
             </Set>
           ) : null}
           {a === null ? null : <Plugs agent={a.id} />}
@@ -279,8 +280,8 @@ export function AgentPage({ agent }: { agent: string | null }): ReactNode {
 // the agents archived, each to restore or delete for good
 export function Archived(): ReactNode {
   const gone = useMontroop((s) => s.team).filter((m) => m.archived !== 0);
-  const restore = (m: View.Mate) => void View.post("/api/agents/" + m.id + "/restore", {}).then((out) => note(out.error === undefined ? m.name + " is back in the team." : text_of(out.error)));
-  const drop = async (m: View.Mate) => {
+  const restore = (m: Mate) => void post("/api/agents/" + m.id + "/restore", {}).then((out) => note(out.error === undefined ? m.name + " is back in the team." : text_of(out.error)));
+  const drop = async (m: Mate) => {
     const left = (await fetch("/api/agents/" + m.id + "/left").then((r) => r.json()).catch(() => ({ left: [] }))) as { left: string[] };
     const folders = left.left.length === 0 ? "" : "\n\nThese scratch folders stay, on devices not open now: " + left.left.join(", ") + ".";
     if (!confirm("Delete " + m.name + " for good? Its memory is deleted and can't be brought back, and so are its scratch folders on the open devices." + folders)) {

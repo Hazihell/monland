@@ -13,9 +13,11 @@ import type { Database } from "bun:sqlite";
 import type { Out } from "./protocol/model.ts";
 import { Disk } from "./Disk.ts";
 import { timer_fired, timer_say, type Timer } from "./lib/timer.ts";
-import { SUBAGENT } from "./View.ts";
 import { Wire, type Told } from "./Wire.ts";
 import { wake_text, type Wake } from "./lib/wake.ts";
+
+// who a subagent is in its agent's chat
+const SUBAGENT = "Subagent ";
 
 export type Status = "running" | "done" | "failed" | "stopped";
 

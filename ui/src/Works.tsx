@@ -3,7 +3,10 @@ import { Link } from "@tanstack/react-router";
 import { useEffect, useState, type ReactNode } from "react";
 import { text_of } from "../../lib/json.ts";
 import * as Md from "../../lib/md.ts";
-import * as View from "../../View.ts";
+import * as View from "./View.ts";
+import { post } from "../../lib/post.ts";
+import { clock } from "../../lib/time.ts";
+import type { Meter, SessionRow } from "../../protocol/app.ts";
 import { Face } from "./Avatar.tsx";
 import { note, useMontroop, work_mood } from "./Montroop.ts";
 import { Dots } from "./Pages.tsx";
@@ -12,34 +15,34 @@ import { Dots } from "./Pages.tsx";
 // each lead's workers under it (each opens its page, one at work stops
 // from there), and what they do
 
-const NO_WORKS: View.SessionRow[] = [];
+const NO_WORKS: SessionRow[] = [];
 
-export function useWorks(agent: string): View.SessionRow[] {
+export function useWorks(agent: string): SessionRow[] {
   return useMontroop((s) => s.team.find((m) => m.id === agent)?.works ?? NO_WORKS);
 }
 
-export function work_live(w: View.SessionRow): boolean {
+export function work_live(w: SessionRow): boolean {
   return w.status === "running";
 }
 
 // the workers a lead started, newest first
-export function work_workers(works: View.SessionRow[], w: View.SessionRow): View.SessionRow[] {
+export function work_workers(works: SessionRow[], w: SessionRow): SessionRow[] {
   return works.filter((x) => x.parent === w.id);
 }
 
 // whether a stop does something to it: it runs, has workers at work, or
 // schedules that would wake it
-export function work_stoppable(works: View.SessionRow[], w: View.SessionRow): boolean {
+export function work_stoppable(works: SessionRow[], w: SessionRow): boolean {
   return work_live(w) || w.next !== null || work_workers(works, w).some(work_live);
 }
 
-function work_waits(works: View.SessionRow[], w: View.SessionRow, now: number): string[] {
+function work_waits(works: SessionRow[], w: SessionRow, now: number): string[] {
   const n = work_workers(works, w).filter(work_live).length;
-  return [n === 0 ? "" : n + (n === 1 ? " worker" : " workers") + " at work", w.next === null ? "" : "wakes " + View.clock(w.next, now)];
+  return [n === 0 ? "" : n + (n === 1 ? " worker" : " workers") + " at work", w.next === null ? "" : "wakes " + clock(w.next, now)];
 }
 
 // what a submon's face is drawn from: the same face wherever it shows
-export function work_seed(w: View.SessionRow): string {
+export function work_seed(w: SessionRow): string {
   return "session/" + w.id;
 }
 
@@ -57,15 +60,15 @@ export function useNow(on: boolean): number {
 }
 
 // how long its latest run has run: till now, or till it ended
-function work_span(w: View.SessionRow, now: number): string {
+function work_span(w: SessionRow, now: number): string {
   return View.lasted(Math.max(0, Math.round(((w.ended ?? now) - w.started) / 1000)));
 }
 
-export function WorkFace({ w, size }: { w: View.SessionRow; size: number }): ReactNode {
+export function WorkFace({ w, size }: { w: SessionRow; size: number }): ReactNode {
   return <Face picture="" id={work_seed(w)} mood={work_mood(w) ?? "idle"} size={size} />;
 }
 
-export const STATES: Record<View.SessionRow["status"], string> = { running: "Running", done: "Done", failed: "Failed", stopped: "Stopped" };
+export const STATES: Record<SessionRow["status"], string> = { running: "Running", done: "Done", failed: "Failed", stopped: "Stopped" };
 
 function plain(said: string): string {
   const bare = Md.md_flat(said.replace(/^#{1,6}\s+/, ""));
@@ -73,29 +76,29 @@ function plain(said: string): string {
   return !/\|\s*:?-{3,}/.test(bare) ? bare : before !== "" ? before : bare.replace(/\s*\|[\s|:-]*/g, " · ").replace(/^ · | · $/g, "");
 }
 
-function work_state(w: View.SessionRow, now: number): string {
-  return w.waits === "limit" ? "Usage limit · " + (w.until === null || w.until <= now ? "trying again" : "resets " + View.clock(w.until, now))
+function work_state(w: SessionRow, now: number): string {
+  return w.waits === "limit" ? "Usage limit · " + (w.until === null || w.until <= now ? "trying again" : "resets " + clock(w.until, now))
     : w.status === "running" ? ""
     : STATES[w.status];
 }
 
 // what it does, in words, tinted by it
-export function WorkState({ w, now }: { w: View.SessionRow; now: number }): ReactNode {
+export function WorkState({ w, now }: { w: SessionRow; now: number }): ReactNode {
   const said = work_state(w, now);
   return said === "" ? null : <span className={"state " + (w.waits === null ? w.status : "waiting")}>{said}</span>;
 }
 
-function work_how(w: View.SessionRow): ReactNode[] {
+function work_how(w: SessionRow): ReactNode[] {
   return [w.model, w.effort, w.script === "" ? "" : "script " + w.script, w.meter === null ? null : <WorkMeter m={w.meter} />];
 }
 
-export function WorkLine({ w, now, waits = [], how = false }: { w: View.SessionRow; now: number; waits?: string[]; how?: boolean }): ReactNode {
+export function WorkLine({ w, now, waits = [], how = false }: { w: SessionRow; now: number; waits?: string[]; how?: boolean }): ReactNode {
   const parts = [work_state(w, now) === "" ? null : <WorkState w={w} now={now} />, <span className="tabular-nums">{work_span(w, now)}</span>, ...waits];
   return <Dots parts={how ? [...parts, ...work_how(w)] : parts} />;
 }
 
 // how full its context was at its latest request, as a small bar
-function WorkMeter({ m }: { m: View.Meter }): ReactNode {
+function WorkMeter({ m }: { m: Meter }): ReactNode {
   const full = Math.ceil((m.tokens * 100) / m.window);
   return (
     <span className="gauge" role="meter" aria-label="Context used" aria-valuemin={0} aria-valuemax={100} aria-valuenow={full}>
@@ -104,18 +107,18 @@ function WorkMeter({ m }: { m: View.Meter }): ReactNode {
   );
 }
 
-function WorkHow({ w }: { w: View.SessionRow }): ReactNode {
+function WorkHow({ w }: { w: SessionRow }): ReactNode {
   const parts = work_how(w);
   return parts.every((p) => p === null || p === "") ? null : <small className="how"><Dots parts={parts} /></small>;
 }
 
-export function WorkStop({ works, w }: { works: View.SessionRow[]; w: View.SessionRow }): ReactNode {
+export function WorkStop({ works, w }: { works: SessionRow[]; w: SessionRow }): ReactNode {
   return <button type="button" className="round gl" aria-label={"Stop " + w.name} title="Stop" onClick={() => work_stop(works, w)}><StopIcon size={14} weight="fill" /></button>;
 }
 
 // the server's answer, or null when it refused (said in a note)
 export async function work_act(id: string, act: "say" | "stop" | "resume" | "archive", body: object = {}): Promise<Record<string, unknown> | null> {
-  const out = await View.post("/api/sessions/" + id + "/" + act, body);
+  const out = await post("/api/sessions/" + id + "/" + act, body);
   if (out.ok !== true) {
     note(text_of(out.error, "Could not " + act + " the submon."));
     return null;
@@ -123,7 +126,7 @@ export async function work_act(id: string, act: "say" | "stop" | "resume" | "arc
   return out;
 }
 
-function work_stop(works: View.SessionRow[], w: View.SessionRow): void {
+function work_stop(works: SessionRow[], w: SessionRow): void {
   const lead = work_workers(works, w).length > 0 || w.next !== null;
   const asked = lead ? "Stop " + w.name + " and its workers? They stop at once and its schedules are cancelled; worktrees and branches stay, and a message starts each again." : "Stop " + w.name + "? It stops at once; its worktree and branch stay, and a message starts it again.";
   if (confirm(asked)) {

@@ -3,7 +3,15 @@ import * as crypto from "node:crypto";
 import { Disk } from "./Disk.ts";
 import { get, text_of } from "./lib/json.ts";
 import { Push } from "./Push.ts";
-import { SIGN_IN, sign_in_form } from "./View.ts";
+
+// a browser's sign-in, on the app's page and the server's own
+const SIGN_IN = "This Montroop server is private. Run <code>troop serve login</code> on the computer it runs on, and type the code it prints here.";
+
+// to: the path of this server the browser goes to once signed in
+function sign_in_form(to: string): string {
+  const value = to.replace(/[&<>"]/g, (c) => "&#" + c.charCodeAt(0) + ";");
+  return `<form class="code" method="post" action="/auth"><input type="hidden" name="to" value="${value}"><input name="code" inputmode="numeric" autocomplete="one-time-code" autofocus aria-label="Sign-in code"><button type="submit">Sign in</button></form>`;
+}
 
 // a device's sign-in (session: the hash of its key), or the browser
 // sign-in code of `troop serve login` (tries: its wrong ones so far)

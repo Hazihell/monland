@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { slash_find, view_act, view_body, view_copy, view_hear, view_new } from "../../View.ts";
+import { slash_find, view_act, view_body, view_copy, view_hear, view_new } from "../../ui/src/View.ts";
 
 // as the server lists them: by name, then by device
 const ALL = [

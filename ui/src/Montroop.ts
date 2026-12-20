@@ -2,7 +2,8 @@ import { create } from "zustand";
 import { get, parse as parsed } from "../../lib/json.ts";
 import type { Timer } from "../../lib/timer.ts";
 import type { Item } from "../../Todo.ts";
-import * as View from "../../View.ts";
+import * as View from "./View.ts";
+import { ACTIVE, type Answer, type BgJob, IDLE, type Mate, type Plug, type Progress, RETRY, type Server, type SessionRow, type Slash, type Talk, type Waiting, WIRE } from "../../protocol/app.ts";
 import type { Mood } from "./Avatar.tsx";
 import { push_clear, push_keep } from "./Push.ts";
 
@@ -16,20 +17,20 @@ type Montroop = {
   // the chat held is all the link's own, not this browser's copy of it
   greeted   : boolean;
   offline   : boolean;
-  team      : View.Mate[];
+  team      : Mate[];
   rows      : View.Row[];
   tail      : View.Row[];
   stoppable : boolean;
   mood      : Mood;
   timers    : Timer[];
   todo      : Item[];
-  jobs      : View.BgJob[];
-  talk      : View.Talk | null;
+  jobs      : BgJob[];
+  talk      : Talk | null;
   knobs     : View.Knob[];
-  plugs     : View.Plug[];
-  skills    : View.Slash[];
+  plugs     : Plug[];
+  skills    : Slash[];
   hearing   : boolean;
-  importing : View.Progress | null;
+  importing : Progress | null;
   note      : string;
   // the note stays, with a button that loads the page again
   stale     : boolean;
@@ -83,7 +84,7 @@ function mood(): Mood {
 
 // an agent's mood in a list: the held chat's is known closely, another's
 // from what the team list says of it
-export function mood_of(m: View.Mate, s: { agent: string; loaded: boolean; mood: Mood }): Mood {
+export function mood_of(m: Mate, s: { agent: string; loaded: boolean; mood: Mood }): Mood {
   if (m.id === s.agent && s.loaded) {
     return s.mood === "idle" && m.unread > 0 ? "done" : s.mood;
   }
@@ -92,7 +93,7 @@ export function mood_of(m: View.Mate, s: { agent: string; loaded: boolean; mood:
 
 type WorkMood = "sleeping" | "working" | "error" | "done";
 
-export function work_mood(w: View.SessionRow): WorkMood | null {
+export function work_mood(w: SessionRow): WorkMood | null {
   return w.waits === "limit" ? "sleeping"
     : w.status === "running" ? "working"
     : w.status === "failed" ? "error"
@@ -109,7 +110,7 @@ const WORK_SAID: Record<WorkMood, [string, string]> = {
 
 // the subagents that matter now, in one sentence for a
 // screen reader
-export function works_said(works: View.SessionRow[]): string {
+export function works_said(works: SessionRow[]): string {
   const states = works.map(work_mood).filter((m) => m !== null);
   const counts = [...new Set(states)].map((k) => {
     const n = states.filter((x) => x === k).length;
@@ -172,11 +173,11 @@ function seen(): void {
   if (ws === null || !v.up || ws.readyState !== WebSocket.OPEN || (ws === SEEN.ws && on === SEEN.on && (!on || Date.now() - SEEN.at < View.USE_PING))) {
     return;
   }
-  ws.send(on ? View.ACTIVE : View.IDLE);
+  ws.send(on ? ACTIVE : IDLE);
   [SEEN.ws, SEEN.on, SEEN.at] = [ws, on, Date.now()];
 }
 
-function hear(msg: View.Server): void {
+function hear(msg: Server): void {
   // the server took no part in the link: a page older than it loads again
   // once nothing is lost by it, and says so meanwhile
   if (msg.$ === "error" && v.refused !== null) {
@@ -248,7 +249,7 @@ async function me(): Promise<boolean> {
       told = true;
       useMontroop.setState({ note: "Can't reach Montroop. Reconnecting…" });
     }
-    await new Promise((ok) => setTimeout(ok, View.RETRY));
+    await new Promise((ok) => setTimeout(ok, RETRY));
   }
 }
 
@@ -265,9 +266,9 @@ function copy_keys(): string[] {
 function copy_draw(): void {
   const opening = parsed(document.getElementById("opening")?.textContent ?? null);
   const team = parsed(localStorage.getItem(TEAM));
-  View.view_adopt(v, Array.isArray(opening) ? (opening as View.Server[]) : []);
-  if (v.team.length === 0 && get(team, "wire") === View.WIRE && Array.isArray(get(team, "team"))) {
-    v.team = (get(team, "team") as Array<Omit<View.Mate, "waits"> & { waits?: View.Waiting[] }>).map((m) => ({ ...m, waits: m.waits ?? [] }));
+  View.view_adopt(v, Array.isArray(opening) ? (opening as Server[]) : []);
+  if (v.team.length === 0 && get(team, "wire") === WIRE && Array.isArray(get(team, "team"))) {
+    v.team = (get(team, "team") as Array<Omit<Mate, "waits"> & { waits?: Waiting[] }>).map((m) => ({ ...m, waits: m.waits ?? [] }));
   }
   copy_take();
 }
@@ -276,8 +277,8 @@ function copy_draw(): void {
 function copy_take(): void {
   const copy = parsed(localStorage.getItem(copy_key()));
   const msgs = get(copy, "msgs");
-  if (get(copy, "wire") === View.WIRE && Array.isArray(msgs)) {
-    View.view_adopt(v, msgs as View.Server[]);
+  if (get(copy, "wire") === WIRE && Array.isArray(msgs)) {
+    View.view_adopt(v, msgs as Server[]);
   }
 }
 
@@ -292,7 +293,7 @@ function copy_keep(): void {
     return;
   }
   if (v.team.length > 0) {
-    const team = JSON.stringify({ wire: View.WIRE, team: v.team });
+    const team = JSON.stringify({ wire: WIRE, team: v.team });
     copy_put(TEAM, team, () => team);
   }
   const ids = v.held === v.agent ? v.parts.map(([id]) => id) : [];
@@ -305,7 +306,7 @@ function copy_keep(): void {
     const msgs = View.view_copy(v, from);
     const said = JSON.stringify(msgs);
     if (said.length <= COPY_MOST) {
-      copy_put(key, said, () => JSON.stringify({ wire: View.WIRE, at: Date.now(), msgs }));
+      copy_put(key, said, () => JSON.stringify({ wire: WIRE, at: Date.now(), msgs }));
       return;
     }
     k += Math.max(1, Math.ceil((ids.length - k) * (1 - COPY_MOST / said.length)));
@@ -494,7 +495,7 @@ export function show(agent: string | null, read = true): void {
 // failed: a message the server refused, for the box to take back
 export function act(a: View.Act, failed?: () => void): void {
   const said = a.$ === "Send" ? a.text.trim() : "";
-  const back = (answer: View.Answer) => {
+  const back = (answer: Answer) => {
     if (answer.error !== undefined) {
       useMontroop.setState({ note: answer.error });
       failed?.();
@@ -507,7 +508,7 @@ export function act(a: View.Act, failed?: () => void): void {
 }
 
 // what was said in a recording, as the server heard it
-export function voice(audio: Blob): Promise<View.Answer> {
+export function voice(audio: Blob): Promise<Answer> {
   return new Promise((done) => {
     View.link_send(v, { $: "voice", type: audio.type, body: () => audio }, done);
     draw();
@@ -515,7 +516,7 @@ export function voice(audio: Blob): Promise<View.Answer> {
 }
 
 // past chats, read in this browser, into an agent's memory
-export function import_send(agent: string, body: () => Promise<Blob>): Promise<View.Answer> {
+export function import_send(agent: string, body: () => Promise<Blob>): Promise<Answer> {
   return new Promise((done) => {
     View.link_send(v, { $: "import", body, agent }, done);
     draw();

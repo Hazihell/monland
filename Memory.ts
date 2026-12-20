@@ -9,8 +9,16 @@ import { Limit } from "./Limit.ts";
 import { Pick } from "./lib/pick.ts";
 import * as Prompts from "./Prompts.ts";
 import type { Timer } from "./lib/timer.ts";
-import { FIT, HEAD, IMAGE, image_kind, LINES, MEDIA, media_ext, PIXELS, STORED, TOKEN, type Pending } from "./View.ts";
+import { LINES, type Queued } from "./protocol/app.ts";
+import { MEDIA, FIT, HEAD, IMAGE, image_kind, media_ext, PIXELS, STORED } from "./lib/media.ts";
 import { move_over } from "./Write.ts";
+
+// from: another agent's message, whose it is; origin: the chat its chain
+// of messages started in; call: the user's /name ran its skill, as the agent's
+// skill tool would: that call's message, logged right after it
+export type Pending = Queued & { images: string[]; act?: string; from?: string; origin?: string; call?: { of: string; text: string; result: number } };
+
+export const TOKEN = 3;
 
 type Root = Msg & { i: number; size: number; date: string };
 
@@ -123,7 +131,7 @@ const DAY   = 864e5;
 const FDS   = 8;
 
 // Anthropic takes 32 MB a request, 20 images at full size: 20 of IMAGE
-// bytes (View.ts), in base64
+// bytes (lib/media.ts), in base64
 const PICS   = 20;
 
 const PIECE = 2 ** 20;

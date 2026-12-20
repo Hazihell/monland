@@ -1,5 +1,5 @@
 import { afterAll, expect, test } from "bun:test";
-import { WIRE, type Mate } from "../../View.ts";
+import { type Mate, WIRE } from "../../protocol/app.ts";
 import { chat, down, fake, gate, tag, Troop, until, waiting } from "../rig.ts";
 
 afterAll(down);

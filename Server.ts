@@ -12,7 +12,7 @@ import { Disk } from "./Disk.ts";
 import { Mcp } from "./Mcp.ts";
 import * as Import from "./lib/import.ts";
 import * as Md from "./lib/md.ts";
-import { JOBS, Memory, type Msg as Log, type Pair, type Share } from "./Memory.ts";
+import { JOBS, Memory, type Msg as Log, type Pair, type Share, type Pending, TOKEN } from "./Memory.ts";
 import { OpenAI } from "./OpenAI.ts";
 import { Owner } from "./Owner.ts";
 import { Pick, type Vendor } from "./lib/pick.ts";
@@ -41,13 +41,21 @@ import { Subagents } from "./Subagents.ts";
 import { SEARCHES, Tools, type Ran, type Seat } from "./Tools.ts";
 import { Script } from "./Script.ts";
 import { Token } from "./Token.ts";
-import { ACTIVE, FRAME, IDLE, IMAGES, limit_note, LINES, LINES_MOST, live_push, PING, QUIT, SUMMARIES, TICK, TURN, WIRE, type Answer, type Live, type Part, type Pending, type Queued, type Server as Out, SLASH, type Sums, type Talk as Meter, TOKEN, type Wait, type Mate } from "./View.ts";
+import { ACTIVE, type Answer, FRAME, IDLE, LINES, LINES_MOST, type Live, type Mate, type Part, PING, type Queued, QUIT, type Server as Out, SUMMARIES, type Sums, type Talk as Meter, TICK, type Wait, WIRE } from "./protocol/app.ts";
+import { IMAGES } from "./lib/media.ts";
+import { limit_note } from "./lib/time.ts";
+import { live_push } from "./lib/live.ts";
 import * as Web from "./Web.ts";
 import * as config from "./Config.ts";
 import { err_stack, err_why } from "./lib/err.ts";
 import { get, rec, text_of } from "./lib/json.ts";
 import { wake_read, wake_relayed, wake_text, type Wake } from "./lib/wake.ts";
 import { Wire } from "./Wire.ts";
+
+const TURN = "the main turn";
+
+// a message's /name: its first word, if a skill's name (Machine.skills)
+const SLASH = /^\/([a-z0-9-]{1,64})(?=\s|$)/;
 
 // agent: the chat a browser shows, by its agent's id; joined: when it linked
 type Sock = ServerWebSocket<{ who: string; tab: string; wire: string | null; host: string | null; work: string; scratch: string | null; shell: string | null; device: string | null; seen: Set<string>; active: number; agent: string; joined: number }>;

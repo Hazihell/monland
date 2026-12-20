@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { err_why } from "../../lib/err.ts";
 import { text_of } from "../../lib/json.ts";
-import * as View from "../../View.ts";
+import { post } from "../../lib/post.ts";
 import { Archived, Set } from "./Agent.tsx";
 import { Back } from "./Back.tsx";
 import { holds, note, signed_out } from "./Montroop.ts";
@@ -71,7 +71,7 @@ function Rules(): ReactNode {
       return;
     }
     holds("rules", true);
-    void View.post("/api/rules", { prompt: text }).then((out) => {
+    void post("/api/rules", { prompt: text }).then((out) => {
       setWhy(out.error === undefined ? "" : text_of(out.error));
       if (out.error === undefined) {
         kept.current = text;
@@ -100,7 +100,7 @@ export function Settings(): ReactNode {
   const theme = usePrefs((s) => s.theme);
   const out = async () => {
     await push_sub().then((sub) => sub?.unsubscribe()).catch(() => {});
-    await View.post("/api/logout", {});
+    await post("/api/logout", {});
     signed_out();
   };
   return (
