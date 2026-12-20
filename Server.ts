@@ -41,7 +41,7 @@ import { Subagents } from "./Subagents.ts";
 import { SEARCHES, Tools, type Ran, type Seat } from "./Tools.ts";
 import { Script } from "./Script.ts";
 import { Token } from "./Token.ts";
-import { ACTIVE, type Answer, FRAME, IDLE, LINES, LINES_MOST, type Live, type Mate, type Part, PING, type Queued, QUIT, type Server as Out, SUMMARIES, type Sums, type Talk as Meter, TICK, type Wait, WIRE } from "./protocol/app.ts";
+import { ACTIVE, type Answer, FRAME, IDLE, LINES, LINES_MOST, type Live, type Mate, type Part, PING, type Queued, QUIT, type Server as Out, SUMMARIES, type Sums, type Conversation as Meter, TICK, type Wait, WIRE } from "./protocol/app.ts";
 import { IMAGES } from "./lib/media.ts";
 import { limit_note } from "./lib/time.ts";
 import { live_push } from "./lib/live.ts";

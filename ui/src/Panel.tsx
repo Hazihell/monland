@@ -33,7 +33,7 @@ export function useGoing(agent: string): number {
 }
 
 function useContext(agent: string): number | null {
-  return useMontroop((s) => (s.agent === agent && s.talk !== null ? View.talk_percent(s.talk) : null));
+  return useMontroop((s) => (s.agent === agent && s.talk !== null ? View.conversation_percent(s.talk) : null));
 }
 
 function Loading(): ReactNode {
@@ -91,7 +91,7 @@ export function Context({ agent, label = false }: { agent: string; label?: boole
   if (talk === null) {
     return null;
   }
-  const full = View.talk_percent(talk);
+  const full = View.conversation_percent(talk);
   return (
     <>
       {label ? <h2 className="label pt-2">Context</h2> : null}
@@ -100,7 +100,7 @@ export function Context({ agent, label = false }: { agent: string; label?: boole
         <div className="my-2 h-2 overflow-hidden rounded-full bg-raise" role="meter" aria-label="Context used" aria-valuemin={0} aria-valuemax={100} aria-valuenow={full}>
           <div className="h-full rounded-full bg-act" style={{ width: Math.min(100, full) + "%" }} />
         </div>
-        <p className="text-[0.875rem] text-mid">{View.talk_tokens(talk)}</p>
+        <p className="text-[0.875rem] text-mid">{View.conversation_tokens(talk)}</p>
       </div>
     </>
   );

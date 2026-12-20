@@ -3,7 +3,7 @@ import { get, parse as parsed } from "../../lib/json.ts";
 import type { Timer } from "../../lib/timer.ts";
 import type { Item } from "../../Todo.ts";
 import * as View from "./View.ts";
-import { ACTIVE, type Answer, type BgJob, IDLE, type Mate, type Plug, type Progress, RETRY, type Server, type SessionRow, type Slash, type Talk, type Waiting, WIRE } from "../../protocol/app.ts";
+import { ACTIVE, type Answer, type BgJob, IDLE, type Mate, type Plug, type Progress, RETRY, type Server, type SessionRow, type Slash, type Conversation, type Waiting, WIRE } from "../../protocol/app.ts";
 import type { Mood } from "./Avatar.tsx";
 import { push_clear, push_keep } from "./Push.ts";
 
@@ -25,7 +25,7 @@ type Montroop = {
   timers    : Timer[];
   todo      : Item[];
   jobs      : BgJob[];
-  talk      : Talk | null;
+  talk      : Conversation | null;
   knobs     : View.Knob[];
   plugs     : Plug[];
   skills    : Slash[];

@@ -2,7 +2,7 @@ import type { Again, Kind, Parked, Whose } from "../../protocol/model.ts";
 import * as Call from "../../lib/call.ts";
 import * as Md from "../../lib/md.ts";
 import { LABELS, type Move, Pick } from "../../lib/pick.ts";
-import { type Answer, type Bg, type BgJob, type Entry, type Live, type Mate, MOVED, type Node, type Pack, type Part, PING, type Progress, RETRY, type Server, type Slash, SLOW, type State, SUMMARIES, type Sums, type Talk, TICK, WIRE } from "../../protocol/app.ts";
+import { type Answer, type Bg, type BgJob, type Entry, type Live, type Mate, MOVED, type Node, type Pack, type Part, PING, type Progress, RETRY, type Server, type Slash, SLOW, type State, SUMMARIES, type Sums, type Conversation, TICK, WIRE } from "../../protocol/app.ts";
 import { clock, limit_note } from "../../lib/time.ts";
 import { live_push, live_set } from "../../lib/live.ts";
 import { wake_read, type Outcome, type Read, type Sender } from "../../lib/wake.ts";
@@ -141,7 +141,7 @@ export function slash_find(all: Slash[], text: string): Slash[] {
   return found.map((s) => ({ ...s, device: all.some((x) => x.name === s.name && x.device !== s.device) ? s.device : "" }));
 }
 
-export function talk_percent(talk: Talk): number {
+export function conversation_percent(talk: Conversation): number {
   return Math.ceil(talk.used * 100);
 }
 
@@ -150,7 +150,7 @@ function tokens_said(n: number): string {
   return n >= 1e6 ? +(n / 1e6).toFixed(1) + "M" : n >= 1e3 ? Math.round(n / 1e3) + "K" : String(n);
 }
 
-export function talk_tokens(talk: Talk): string {
+export function conversation_tokens(talk: Conversation): string {
   return "about " + tokens_said(talk.tokens) + " of " + talk.model + "'s " + tokens_said(talk.window) + " tokens" + (talk.guess ? ", guessed: no request yet" : ", in its last request and the messages since");
 }
 

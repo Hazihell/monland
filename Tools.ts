@@ -15,7 +15,7 @@ import { Subagents } from "./Subagents.ts";
 import { PARTS } from "./Brief.ts";
 import { MINUTES } from "./Setup.ts";
 import * as Prompts from "./Prompts.ts";
-import { Room } from "./Room.ts";
+import { Capacity } from "./Capacity.ts";
 import { Team } from "./Team.ts";
 import * as Timer from "./lib/timer.ts";
 import * as Pins from "./Pins.ts";
@@ -311,7 +311,7 @@ export namespace Tools {
 
   export function at_work(tools: Tools, who: string): Block {
     const jobs = [...tools.devices].flatMap(([device, d]) => d.bg.jobs.filter((j) => j.agent === who && j.session === undefined).map((j) => j.id + " (" + [device, j.command.replace(/\s+/g, " ").trim().slice(0, 60), Math.round((Date.now() - j.since) / 60e3) + " min"].join(", ") + ")"));
-    const text = (jobs.length === 0 ? "" : Prompts.prompt("jobs", { jobs: jobs.join(", ") }) + "\n") + Prompts.prompt("room", { room: Room.said(Room.now(who)) }) + "\n";
+    const text = (jobs.length === 0 ? "" : Prompts.prompt("jobs", { jobs: jobs.join(", ") }) + "\n") + Prompts.prompt("room", { room: Capacity.said(Capacity.now(who)) }) + "\n";
     return { text: text + "\n", mark: false };
   }
 

@@ -34,7 +34,7 @@ import { Limit } from "./Limit.ts";
 import { err_why } from "./lib/err.ts";
 import { get, parse, rec, str, text_of } from "./lib/json.ts";
 import { Owner } from "./Owner.ts";
-import { Room } from "./Room.ts";
+import { Capacity } from "./Capacity.ts";
 import { Setup } from "./Setup.ts";
 import { LABELS, Pick, type Vendor } from "./lib/pick.ts";
 import { Providers } from "./Providers.ts";
@@ -170,7 +170,7 @@ export namespace Sessions {
     HOOKS.tools = tools;
     HOOKS.wake = wake;
     HOOKS.change = change;
-    Room.sample();
+    Capacity.sample();
     Holders.boot({ holder: held, told: (id, t) => {
       const fx = take(id, t);
       return () => {
@@ -552,7 +552,7 @@ export namespace Sessions {
     if (s === null || s.archived !== 0 || !Session.owed(w.id)) {
       return true;
     }
-    if (s.status !== "running" && Room.refused(Room.now(s.agent)) !== null) {
+    if (s.status !== "running" && Capacity.refused(Capacity.now(s.agent)) !== null) {
       return false;
     }
     const sent = say(s.id, w.text, w.id, "steer", null, "launch " + w.id);
@@ -919,7 +919,7 @@ export namespace Sessions {
         ...mine.filter((y) => y.parent === x.id).flatMap((y) => lines(y, depth + 1)),
       ];
       const rows = mine.length === 0 ? ["You have no subagents."] : tops.flatMap((x) => lines(x, 0));
-      return ok([...rows, ...(lead === null ? Setup.listed(agent) : []), "This computer: " + Room.said(Room.now(agent, lead)) + "."].join("\n"));
+      return ok([...rows, ...(lead === null ? Setup.listed(agent) : []), "This computer: " + Capacity.said(Capacity.now(agent, lead)) + "."].join("\n"));
     }
     const s = mine.find((x) => x.name === arg("name"));
     if (s === undefined) {
@@ -935,7 +935,7 @@ export namespace Sessions {
           return no("mode is steer or queue.");
         }
         // one done or stopped starts a new run
-        const floor = s.status === "running" ? null : Room.refused(Room.now(agent, lead));
+        const floor = s.status === "running" ? null : Capacity.refused(Capacity.now(agent, lead));
         const sent = say(s.id, arg("text"), arg("request"), mode, floor);
         return typeof sent !== "string" ? no(sent.why) : ok(SENT[sent] + " You get a message when it's done or needs you: don't wait for it.");
       }
@@ -961,7 +961,7 @@ export namespace Sessions {
   }
 
   function used(id: string): string {
-    const u = Room.used(id);
+    const u = Capacity.used(id);
     return u === null ? "" : ", " + u;
   }
 

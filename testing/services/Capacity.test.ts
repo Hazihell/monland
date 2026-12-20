@@ -2,7 +2,7 @@ import { DIR } from "../home.ts";
 import { expect, test } from "bun:test";
 import * as fs from "node:fs";
 import * as path from "node:path";
-import { Room } from "../../Room.ts";
+import { Capacity } from "../../Capacity.ts";
 import { halt, transient } from "../../Service.ts";
 import { Session } from "../../Session.ts";
 import { until } from "../rig.ts";
@@ -29,15 +29,15 @@ test("a running subagent uses what its process tree uses now, and at most what i
   expect(transient(unit, "a test unit", ["sh", "-c", process.execPath + " " + child + "; touch " + gone + "; sleep 300"], {})).toBeNull();
   try {
     await until("it holds its memory", () => fs.existsSync(held));
-    expect(Room.used(id)).toMatch(/^uses now 0\.3 GB \(CPU not measured yet\); at most 0\.3 GB \(CPU not measured yet\) so far$/);
-    const busy = await until("its CPU measured", () => TOLD.exec(Room.used(id) ?? ""));
+    expect(Capacity.used(id)).toMatch(/^uses now 0\.3 GB \(CPU not measured yet\); at most 0\.3 GB \(CPU not measured yet\) so far$/);
+    const busy = await until("its CPU measured", () => TOLD.exec(Capacity.used(id) ?? ""));
     expect(Number(busy[1])).toBeGreaterThan(0.2);
     expect(busy[2]).toBe("0.3");
 
     fs.writeFileSync(drop, "");
     await until("its child ended", () => fs.existsSync(gone));
     const after = await until("its child's memory gone", () => {
-      const got = TOLD.exec(Room.used(id) ?? "");
+      const got = TOLD.exec(Capacity.used(id) ?? "");
       return got?.[2] === "0.0" && got;
     });
     expect(Number(after[3])).toBeGreaterThanOrEqual(Number(busy[1]));
@@ -45,12 +45,12 @@ test("a running subagent uses what its process tree uses now, and at most what i
 
     halt(unit);
     Session.move(id, "stop", "", null, () => false);
-    expect(await until("its run told as ended", () => Room.used(id)?.startsWith("used ") && Room.used(id))).toBe("used at most " + after[3] + " cores and 0.3 GB in its last run");
+    expect(await until("its run told as ended", () => Capacity.used(id)?.startsWith("used ") && Capacity.used(id))).toBe("used at most " + after[3] + " cores and 0.3 GB in its last run");
 
     // a new run, its holder not read yet: none of the last run's use is its
     expect(Session.again(id, "go on")).not.toBeNull();
     Session.set(id, { unit: "troop-hold-" + id + "-2" });
-    expect(Room.used(id)).toBeNull();
+    expect(Capacity.used(id)).toBeNull();
   } finally {
     halt(unit);
   }

@@ -95,7 +95,7 @@ type ChatSet = {
   todo      : Item[];
   mcp       : Plug[];
   skills    : Slash[];
-  talk      : Talk | null;
+  talk      : Conversation | null;
   bg        : BgJob[];
 };
 
@@ -107,7 +107,7 @@ type ServerSays = {
 
 export type State = Turning & ByRun & Offered & ChatSet & ServerSays;
 
-export type Talk = { from: number; used: number; tokens: number; window: number; model: string; guess: boolean };
+export type Conversation = { from: number; used: number; tokens: number; window: number; model: string; guess: boolean };
 
 export type Plug = { name: string; on: boolean };
 

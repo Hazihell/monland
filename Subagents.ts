@@ -13,7 +13,7 @@
 // the schedule tool too, reporting to it the workers it starts, which lead
 // none, so a tree is at most two subagents deep. Every task is checked
 // before any starts, and none starts while the computer is nearly out of
-// memory (Room); how many to start is the caller's call. The rest of what
+// memory (Capacity); how many to start is the caller's call. The rest of what
 // the tool does is Sessions'.
 
 import * as fs from "node:fs";
@@ -29,7 +29,7 @@ import * as Names from "./Names.ts";
 import { Pick, type Vendor } from "./lib/pick.ts";
 import { Providers } from "./Providers.ts";
 import * as Prompts from "./Prompts.ts";
-import { Room } from "./Room.ts";
+import { Capacity } from "./Capacity.ts";
 import { transients } from "./Service.ts";
 import { Session, type Report } from "./Session.ts";
 import { Setup } from "./Setup.ts";
@@ -97,7 +97,7 @@ export namespace Subagents {
     if (typeof view === "string") {
       return { text: view + " Nothing started.", fail: true };
     }
-    const no = Room.refused(Room.now(agent, lead));
+    const no = Capacity.refused(Capacity.now(agent, lead));
     if (no !== null) {
       return { text: no, fail: true };
     }
@@ -118,7 +118,7 @@ export namespace Subagents {
     // a lead asks no one: setups are its agent's to agree with the user
     const asks = lead !== null ? [] : repos.filter((r) => Setup.mark_asked(agent, r)).map((repo) => "\n\n" + Prompts.prompt("subagents-setup", { repo }));
     const started = live.map((m) => ({ id: m.id, name: m.name }));
-    return { text: (any ? "Started " : "") + said.join("; ") + "." + (any ? " This computer now: " + Room.said(Room.now(agent, lead)) + "." : "") + asks.join(""), fail: !any, data: { started } };
+    return { text: (any ? "Started " : "") + said.join("; ") + "." + (any ? " This computer now: " + Capacity.said(Capacity.now(agent, lead)) + "." : "") + asks.join(""), fail: !any, data: { started } };
   }
 
   // the parts of its context a task starts with: those context names ([]:

@@ -129,7 +129,7 @@ function Meter({ stream }: { stream: MediaStream }): ReactNode {
 function Knobs({ opener, shut, leaving, gone }: { opener: React.RefObject<HTMLButtonElement | null>; shut: () => void; leaving: boolean; gone: () => void }): ReactNode {
   const knobs = useMontroop((s) => s.knobs);
   const talk = useMontroop((s) => s.talk);
-  const used = talk === null ? 0 : View.talk_percent(talk);
+  const used = talk === null ? 0 : View.conversation_percent(talk);
   const sheet = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (!leaving) {
