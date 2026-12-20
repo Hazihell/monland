@@ -1,17 +1,17 @@
 // Setup
 // =====
-// An agent's setup for the new worktrees of a repo, so its subagents don't
+// A mon's setup for the new worktrees of a repo, so its submons don't
 // start in a bare checkout (no dependencies, no gitignored env files). Each
-// agent keeps one shell command per repo (its top folder) in montroop.db,
-// set with its subagent tool. When one of its workers gets a new worktree
-// of that repo, the setup is armed in the worker's folder; its holder,
+// mon keeps one shell command per repo (its top folder) in montroop.db,
+// set with its subagent tool. When one of its submons gets a new worktree
+// of that repo, the setup is armed in the submon's folder; its holder,
 // before the first turn, copies the repo's gitignored files that the repo's
 // .worktreeinclude names (as Claude Code does), then runs the command in
 // the worktree with TROOP_REPO (the repo's main checkout) and
 // TROOP_WORKTREE set, for at most MINUTES. The output's last lines go into
-// the worker's log; a setup that failed is told in its first message (again
+// the submon's log; a setup that failed is told in its first message (again
 // by the next holder, if one ends before the provider has that message), so
-// it can fix what it needs. An agent that starts its first worker on a repo
+// it can fix what it needs. A mon that starts its first submon on a repo
 // with no setup is told once to agree one with the user.
 
 import { spawn } from "node:child_process";
@@ -48,7 +48,7 @@ const KEPT = 8000;
 const LINES = 30;
 
 const SCHEMA = "create table if not exists setups (agent text not null, repo text not null, command text not null, primary key (agent, repo))";
-// the repos each agent was told to agree a setup for
+// the repos each mon was told to agree a setup for
 const ASKED = "create table if not exists setup_asks (agent text not null, repo text not null, primary key (agent, repo))";
 
 let MADE = false;
@@ -65,13 +65,13 @@ export namespace Setup {
     return db;
   }
 
-  // the agent's command for the repo's new worktrees; "": none
+  // the mon's command for the repo's new worktrees; "": none
   function command(mon: string, repo: string): string {
     const row = opened().query("select command from setups where agent = ? and repo = ?").get(mon, repo) as { command: string } | null;
     return row?.command ?? "";
   }
 
-  // each of the agent's setups, as list shows them
+  // each of the mon's setups, as list shows them
   export function listed(mon: string): string[] {
     const rows = opened().query("select repo, command from setups where agent = ? order by repo").all(mon) as Array<{ repo: string; command: string }>;
     return rows.map((r) => "Worktree setup for " + r.repo + ": " + r.command);
@@ -107,19 +107,19 @@ export namespace Setup {
     return { text: "Set: each new worktree of " + repo + " that a subagent of yours gets runs this in it before its first turn, with TROOP_REPO=" + repo + " and TROOP_WORKTREE its path, for at most " + MINUTES + " minutes: " + next + include, fail: false };
   }
 
-  // the agent, starting a worker on repo, marked as told to agree a setup
+  // the mon, starting a submon on repo, marked as told to agree a setup
   // for it with the user: true the first time, unless it has one
   export function mark_asked(mon: string, repo: string): boolean {
     return command(mon, repo) === "" && opened().query("insert into setup_asks (agent, repo) values (?, ?) on conflict do nothing").run(mon, repo).changes > 0;
   }
 
-  // an agent gone: its setups with it
+  // a mon gone: its setups with it
   export function drop(mon: string): void {
     opened().query("delete from setups where agent = ?").run(mon);
     opened().query("delete from setup_asks where agent = ?").run(mon);
   }
 
-  // a new worktree of repo, made for a subagent of agent's
+  // a new worktree of repo, made for a submon of mon's
   // whose folder is dir: its setup armed for its holder, if it has any
   export function arm(mon: string, repo: string, worktree: string, dir: string): void {
     const armed: Armed = { repo, worktree, command: command(mon, repo) };

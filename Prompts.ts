@@ -46,13 +46,13 @@ import YOU from "./prompts/you.md" with { type: "text" };
 
 // the fixed prompts, each read from its file in config.SHARE, which the
 // installer writes again each time, else the copy built in: the base of
-// every agent's system prompt (prompt), what the view is (view: an
-// agent's own, or its subagent's), where a folder's instructions are, for
+// every mon's system prompt (prompt), what the view is (view: an
+// mon's own, or its submon's), where a folder's instructions are, for
 // a reader whose harness doesn't load them (instructions), the owner's
 // instructions for all mons (rules), the compaction prompt, every summary's
 // and nothing else (compact: with one prompt for both, a turn sometimes
 // came back a summary), the parts the system prompt is laid out with, an
-// agent's default prompt, the goal check's, a new install's first reply,
+// mon's default prompt, the goal check's, a new install's first reply,
 // and the fixed text of each turn's and each compaction's request
 const BUILT = { agent: AGENT, compact: COMPACT, "compact-agent": COMPACT_AGENT, continue: CONTINUE, device: DEVICE, "device-shell": DEVICE_SHELL, devices: DEVICES, "devices-none": DEVICES_NONE, "devices-shared": DEVICES_SHARED, "go-on": GO_ON, goal: GOAL, "goal-ask": GOAL_ASK, "goal-no": GOAL_NO, hello: HELLO, instructions: INSTRUCTIONS, jobs: JOBS, leaf: LEAF, merge: MERGE, message: MESSAGE, "message-working": MESSAGE_WORKING, "not-summarized": NOT_SUMMARIZED, over: OVER, prompt: PROMPT, restarted: RESTARTED, room: ROOM, rules: RULES, senders: SENDERS, "signed-in": SIGNED_IN, skills: SKILLS, slash: SLASH, steer: STEER, subagent: SUBAGENT, "subagent-browser": SUBAGENT_BROWSER, "subagent-skills": SUBAGENT_SKILLS, "subagent-view": SUBAGENT_VIEW, "subagents-setup": SUBAGENTS_SETUP, talking: TALKING, team: TEAM, turn: TURN, leader: LEADER, view: VIEW, you: YOU };
 

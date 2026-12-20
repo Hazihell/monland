@@ -13,8 +13,8 @@ import { OVERVIEW_LINES, type Queued } from "./protocol/app.ts";
 import { MEDIA, FIT, HEAD, IMAGE, image_kind, media_ext, PIXELS, STORED } from "./lib/media.ts";
 import { move_over } from "./Write.ts";
 
-// from: another agent's message, whose it is; origin: the chat its chain
-// of messages started in; call: the user's /name ran its skill, as the agent's
+// from: another mon's message, whose it is; origin: the chat its chain
+// of messages started in; call: the user's /name ran its skill, as the mon's
 // skill tool would: that call's message, logged right after it
 export type Pending = Queued & { images: string[]; act?: string; from?: string; origin?: string; call?: { of: string; text: string; result: number } };
 
@@ -22,7 +22,7 @@ export const TOKEN = 3;
 
 type Root = Msg & { i: number; size: number; date: string };
 
-// from: the agent whose message it is, by id
+// from: the mon whose message it is, by id
 // held: what a held call's event that made it is known by (MonTurn), so a
 // replay after a restart doesn't log it twice
 export type Msg = { kind: Kind; text: string; date?: string; images?: string[]; imported?: boolean; line?: string; more?: boolean; page?: boolean; act?: string; from?: string; held?: string; signed_out?: Whose } & Pair;
@@ -53,7 +53,7 @@ type Kept = { parts: Array<[number, number]>; batch: boolean };
 type Saved = Kept & { seen: Kept; pick: object | null; goal: string | null; work: string[]; timers: Timer[]; talk: number | null; leader: boolean; lines: number; manage: boolean | null; used: number | null; used_at: number; origin: string | null };
 
 // main: the run's inbox, as it was last; held: what came for an archived
-// agent, delivered on its restore
+// mon, delivered on its restore
 type Queues = { main: Pending[]; held: Pending[] };
 
 type Rec = { i?: number; l?: number; act?: string; ans?: object };
@@ -67,7 +67,7 @@ type Logs = {
   open   : number;
 };
 
-// leader: each turn sees lines of the other agents' memories, this many
+// leader: each turn sees lines of the other mons' memories, this many
 type Chosen = {
   pick   : object | null;
   goal   : string | null;
@@ -565,7 +565,7 @@ export namespace Memory {
     return STORED.test(name) && fs.existsSync(file) ? file : image_file(mem, name);
   }
 
-  // another agent's stored file, kept in this one's store too
+  // another mon's stored file, kept in this one's store too
   export function media_keep(mem: Memory, file: string, name: string): void {
     const to = mem.dir + MEDIA_DIR + name;
     if (!fs.existsSync(to)) {

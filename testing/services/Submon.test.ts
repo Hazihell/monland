@@ -15,8 +15,8 @@ let made = 0;
 // no device runs a job for any session
 const none = (): boolean => false;
 
-// a subagent's record, as the subagent tool makes it; parent: the lead
-// that started it ("": its agent)
+// a submon's record, as the subagent tool makes it; parent: the lead
+// that started it ("": its mon)
 function submon(name = "s" + ++made, report: Report = "agent", parent = ""): Submon {
   const id = crypto.randomUUID().slice(0, 8);
   return Submon.add({ id, name, agent: "agent1", repo: "", base: "", branch: "", worktree: "/scratch/agent1/sessions/" + name, provider: "claude", account: "", model: "claude-haiku-5-5", effort: "low", memory: 1, write: 1, dir: path.join(DIR, "sessions", id), script: "", parent, report, ephemeral: 0 }, "the task");
@@ -30,13 +30,13 @@ function woke(fx: Effect[]): string[] {
   return fx.flatMap((f) => (f.do === "wake" ? [f.wake.text] : []));
 }
 
-// whom each wake goes to: a subagent's id, "" for the agent's chat
+// whom each wake goes to: a submon's id, "" for the mon's chat
 function to(fx: Effect[]): string[] {
   return fx.flatMap((f) => (f.do === "wake" ? [f.wake.session] : []));
 }
 
 // the wakes from s not yet delivered: whom each goes to ("" for the
-// agent's chat) and what it says
+// mon's chat) and what it says
 function from(s: Submon): Array<{ session: string; text: string }> {
   return Submon.unsent().filter((w) => w.text.startsWith(wake_text("subagent", s.name, ""))).map(({ session, text }) => ({ session, text }));
 }

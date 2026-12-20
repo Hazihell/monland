@@ -63,7 +63,7 @@ function Note(): ReactNode {
   );
 }
 
-// the first open of this browser: what Montroop is, in two scenes, gone at a tap
+// the first open of this browser: what Monhive is, in two scenes, gone at a tap
 function Intro(): ReactNode {
   const on = useMonhive((s) => s.intro);
   const [out, setOut] = useState(false);
@@ -96,7 +96,7 @@ function Intro(): ReactNode {
 }
 
 // a screen wide enough for the list beside the open chat, and one wider
-// still for the agent's own column beside that
+// still for the mon's own column beside that
 const WIDE = matchMedia("(min-width: 64rem)");
 const WIDER = matchMedia("(min-width: 80rem)");
 
@@ -151,7 +151,7 @@ function useLamps(el: HTMLElement | null): void {
 
 const MAC = /Mac|iPhone|iPad/.test(navigator.userAgent);
 
-// hides the agents' column and brings it back; a focus in the column as it
+// hides the mons' column and brings it back; a focus in the column as it
 // goes stays on the button
 function Tuck({ shown }: { shown: boolean }): ReactNode {
   const button = useRef<HTMLButtonElement>(null);
@@ -179,7 +179,7 @@ function Tuck({ shown }: { shown: boolean }): ReactNode {
   );
 }
 
-// no bar of places: the list is home, and all about one agent opens from
+// no bar of places: the list is home, and all about one mon opens from
 // its chat
 function Shell(): ReactNode {
   const signed = useMonhive((s) => s.signed);
@@ -234,7 +234,7 @@ function Tree({ mon }: { mon: string }): ReactNode {
 }
 
 // the name on a glass pill over the face's chin, and after it what the face
-// can't show: Montroop offline, or the agent archived (calm: not a fault).
+// can't show: Monhive offline, or the mon archived (calm: not a fault).
 // The pill's width follows its words; a note gone stays in it, fading, as it
 // narrows back to the name, which gives way first when both don't fit
 function Tag({ name, note, calm }: { name: string; note: string; calm: boolean }): ReactNode {
@@ -275,7 +275,7 @@ function Tag({ name, note, calm }: { name: string; note: string; calm: boolean }
   );
 }
 
-// an agent's chat
+// a mon's chat
 function Chat({ mon }: { mon: string }): ReactNode {
   const navigate = useNavigate();
   const mon_row = useMonhive((s) => s.team.find((m) => m.id === mon));
@@ -301,7 +301,7 @@ function Chat({ mon }: { mon: string }): ReactNode {
     show(mon);
     return () => show(null);
   }, [mon]);
-  // the server shows another agent's chat when it has none of this one
+  // the server shows another mon's chat when it has none of this one
   useEffect(() => useMonhive.subscribe((s) => {
     if (s.loaded && s.mon !== mon) {
       void navigate({ to: "/a/$agent", params: { agent: s.mon }, replace: true });

@@ -22,11 +22,11 @@ const PACE = 1e-4;
 export const OPENING = 1;
 const MOVED_AS = new RegExp("\\" + MOVED + "\\d+ s as job (\\w+), pid ", "g");
 
-// what the view holds of one agent's chat
+// what the view holds of one mon's chat
 const CHAT = ["busy", "wait", "importing", "limit", "queue", "sent", "sums", "again", "timers", "todo", "talk", "bg", "pick", "mcp", "skills", "parts", "turn", "nodes", "whole", "firsts", "open", "live", "minds"] as const;
 type Chat = { [K in (typeof CHAT)[number]]: View[K] };
 
-// agent: the agent whose chat is wanted; on: whose chat the server sends
+// mon: the mon whose chat is wanted; on: whose chat the server sends
 // the link now, as its last state said ("" before its first); greeted: all
 // the link sends first on it has come, the chat's live part last; held: whose
 // chat the view holds, "" for none yet, kept over a reconnect; kept:
@@ -203,7 +203,7 @@ export function view_new(mon: string): View {
   };
 }
 
-// to another agent's chat: what the view holds of the one before goes at
+// to another mon's chat: what the view holds of the one before goes at
 // once, kept for a switch back, and the server is asked for it: by
 // a link that's up; a link on its way up opens again for it, and one down
 // opens for it when it next tries
@@ -242,8 +242,8 @@ const OWN = ["team", "ack", "error", "note", "jobs", "job"];
 
 // a state says whose chat the server sends the link from now on:
 // what comes after it is the wanted chat's only when it is the wanted
-// agent's. A link opens for the wanted chat: its first state is another's
-// only when the server had no such agent (one deleted) and gave its own pick
+// mon's. A link opens for the wanted chat: its first state is another's
+// only when the server had no such mon (one deleted) and gave its own pick
 export function view_hear(v: View, msg: Server): Client[] {
   if (msg.$ !== "state" || msg.agent === undefined) {
     return view_heard(v, msg);
@@ -316,7 +316,7 @@ function view_heard(v: View, msg: Server): Client[] {
       const post = v.out.find((p) => p.msg.id === msg.id);
       v.out = v.out.filter((p) => p !== post);
       post?.done(msg);
-      // the server had no agent it was asked for (one deleted) and gave its
+      // the server had no mon it was asked for (one deleted) and gave its
       // own pick, whose chat came while it wasn't wanted
       if (post?.msg.$ === "open" && post.msg.agent === v.mon && v.on !== v.mon) {
         view_to(v, v.on);
@@ -470,7 +470,7 @@ function view_rows(v: View, parts: Part[]): Row[][] {
   return parts.map(([id, n]) => part_rows(v, id, n, v.turn, drawn));
 }
 
-// a busy agent looks busy: waiting for its model, writing, thinking,
+// a busy mon looks busy: waiting for its model, writing, thinking,
 // writing a tool call, waiting for its result
 const WAITING: Row = { $: "Cap", text: "", wait: true };
 const THINKING: Row = { $: "Cap", text: "Thinking", think: true };
@@ -498,7 +498,7 @@ function running(rows: Row[], from: number): Row[] {
 }
 
 // a shell call whose command still runs in the background runs too, the
-// agent busy or not
+// mon busy or not
 function backgrounded(rows: Row[], bg: BgJob[]): Row[] {
   if (bg.length === 0) {
     return rows;
@@ -573,7 +573,7 @@ export function progress_show(p: Progress): string {
   return phase + (p.why === null ? "" : " · paused");
 }
 
-// the user's Stop is for the agent's own turn: its subagents go on
+// the user's Stop is for the mon's own turn: its submons go on
 export function view_stoppable(v: View): boolean {
   return v.busy || v.limit !== null;
 }

@@ -21,12 +21,12 @@ const SW         = file_path(UI["/sw.js"]);
 
 const WEB: Record<string, string> = { ...UI, "/": PAGE };
 
-// the app's own places, each the page; an agent's are AGENT_PAGE's
+// the app's own places, each the page; a mon's are MON_PAGE's
 for (const place of ["/settings", "/new", "/waiting"]) {
   WEB[place] = PAGE;
 }
 
-// an agent's pages: /a/<id>, its /edit, /look, /running, /todo, /memory, /tree
+// a mon's pages: /a/<id>, its /edit, /look, /running, /todo, /memory, /tree
 // and /w/<session id>
 const MON_PAGE = /^\/a\/[a-z0-9]{1,16}(\/edit|\/look|\/running|\/todo|\/memory|\/tree|\/w\/[0-9a-f]{8})?$/;
 
@@ -102,7 +102,7 @@ export function file(pathname: string, req: Request, opening: (mon: string | nul
   if (!ASKED_AGAIN.includes(file)) {
     return new Response(Bun.file(file));
   }
-  // the page also names the first agent in the list, so a page cached for another goes
+  // the page also names the first mon in the list, so a page cached for another goes
   const first = file === PAGE ? Team.first().id : "";
   if (file === PAGE && req.headers.get("sec-fetch-mode") === "navigate") {
     return navigated(req, first, opening);

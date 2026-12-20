@@ -1,20 +1,20 @@
-// Subagents
-// =========
-// The subagent tool: an agent's workers, each on one task, each a session
-// of a provider, which Sessions runs, through restarts.
+// SubmonTool
+// ==========
+// The subagent tool: a mon's submons, each on one task, each a session
+// of a provider, which Submons runs, through restarts.
 // A task's options make its launch: its model and effort (by default its
-// agent's) pick its provider and account; context, the parts of its
-// agent's context it starts with (Brief: memory, mcp and browser pick
+// mon's) pick its provider and account; context, the parts of its
+// mon's context it starts with (Brief: memory, mcp and browser pick
 // three of them one by one); repo, a worktree of its own on a new branch
 // (troop/<name> unless named), or (write false) on none, its edit tools
 // denied; without one, a folder of its own; report, whether its end wakes
-// its agent (by default it does, unless a script started it); ephemeral,
-// archived once its run is over; subagents, a lead: it gets this tool and
-// the schedule tool too, reporting to it the workers it starts, which lead
-// none, so a tree is at most two subagents deep. Every task is checked
+// its mon (by default it does, unless a script started it); ephemeral,
+// archived once its run is over; submons, a lead: it gets this tool and
+// the schedule tool too, reporting to it the submons it starts, which lead
+// none, so a tree is at most two submons deep. Every task is checked
 // before any starts, and none starts while the computer is nearly out of
 // memory (Capacity); how many to start is the caller's call. The rest of what
-// the tool does is Sessions'.
+// the tool does is Submons'.
 
 import * as fs from "node:fs";
 import * as path from "node:path";
@@ -38,15 +38,15 @@ import { Team } from "./Team.ts";
 import { SEARCHES, type By, type Tools } from "./Tools.ts";
 import { Worktree } from "./Worktree.ts";
 
-// a task's own model and effort, null for its agent's
+// a task's own model and effort, null for its mon's
 type Role = { model: string | null; effort: string | null };
 
-// a task checked: its name, model and effort as its agent's pick makes
+// a task checked: its name, model and effort as its mon's pick makes
 // them, its account, the parts of its context, the repo's top folder ("":
 // none), its base and its new branch ("": none)
 type Task = { task: string; name: string; role: Role; pick: Pick; account: Launch["account"]; parts: Set<Part>; repo: string; base: string; branch: string; write: boolean; report: Report; ephemeral: boolean; lead: boolean };
 
-// each vendor's account for an agent whose Claude account is claude
+// each vendor's account for a mon whose Claude account is claude
 const ACCOUNTS: Record<Vendor, (claude: string) => Launch["account"]> = {
   "claude-sub" : (claude) => ({ provider: "claude", id: claude, kind: "plan", dir: config.claude_dir(claude) }),
   "claude-api" : () => ({ provider: "claude", id: "key", kind: "key", dir: null }),
@@ -57,8 +57,8 @@ const ACCOUNTS: Record<Vendor, (claude: string) => Launch["account"]> = {
 // a repo's work needs a provider with tools of its own in a folder
 const OWN_TOOLS: Vendor[] = ["claude-sub", "openai-sub"];
 
-// the server's: its tools; an agent's view now, or why there's none; its
-// pick, null for no such agent
+// the server's: its tools; a mon's view now, or why there's none; its
+// pick, null for no such mon
 const HOOKS = {
   tools : null as Tools | null,
   view  : (_mon: string) => Promise.resolve<Block[] | string>([]),
@@ -81,8 +81,8 @@ export namespace SubmonTool {
     return [...by].map(([levels, labels]) => labels.join(", ") + ": " + levels).join("; ");
   }
 
-  // the subagent tool, for its agent, a script whose token calls it as
-  // that agent's, or a lead of that agent's
+  // the subagent tool, for its mon, a script whose token calls it as
+  // that mon's, or a lead of that mon's
   export async function tool(mon: string, args: Record<string, unknown>, by: By): Promise<Out> {
     if (text_of(args.action, "") !== "start") {
       return Submons.act(mon, args, by);
@@ -115,14 +115,14 @@ export namespace SubmonTool {
     const live = made.flatMap((m) => (typeof m === "string" || Submon.get(m.id)?.status === "failed" ? [] : [m]));
     const any = live.length > 0;
     const repos = [...new Set(live.flatMap((m) => (m.repo === "" ? [] : [m.repo])))];
-    // a lead asks no one: setups are its agent's to agree with the user
+    // a lead asks no one: setups are its mon's to agree with the user
     const asks = lead !== null ? [] : repos.filter((r) => Setup.mark_asked(mon, r)).map((repo) => "\n\n" + Prompts.prompt("subagents-setup", { repo }));
     const started = live.map((m) => ({ id: m.id, name: m.name }));
     return { text: (any ? "Started " : "") + said.join("; ") + "." + (any ? " This computer now: " + Capacity.said(Capacity.now(mon, lead)) + "." : "") + asks.join(""), fail: !any, data: { started } };
   }
 
   // the parts of its context a task starts with: those context names ([]:
-  // none, a bare worker), else today's, which memory (its agent's view: by
+  // none, a bare submon), else today's, which memory (its mon's view: by
   // default only without a repo), mcp and browser pick; or why not
   function parts_of(t: Record<string, unknown>, repo: boolean): Set<Part> | string {
     const one = (["memory", "mcp", "browser"] as const).find((k) => t[k] !== undefined);
@@ -143,7 +143,7 @@ export namespace SubmonTool {
   }
 
   // the tasks given, each checked, or why one can't start (then none does);
-  // lead: the lead giving them, null for its agent
+  // lead: the lead giving them, null for its mon
   function checked(mon: string, given: unknown, script: string, lead: string | null): Task[] | string {
     const a = Team.get(mon);
     const base = HOOKS.pick(mon);
@@ -210,7 +210,7 @@ export namespace SubmonTool {
     return "Task " + (k + 1) + (task === "" ? "" : " (" + JSON.stringify(task.length > 60 ? task.slice(0, 60) + "…" : task) + ")") + ": " + why + ". Nothing started.";
   }
 
-  // the agent's pick on the task's model, and that model; null: it isn't
+  // the mon's pick on the task's model, and that model; null: it isn't
   // offered
   function on_model(base: Pick, role: Role): { given: Pick; model: ReturnType<typeof Pick.model> } | null {
     const given = role.model === null ? base : Pick.to_model(base, role.model, config.OFFER.vendors, config.OFFER);
@@ -223,7 +223,7 @@ export namespace SubmonTool {
     return role.effort === null || model === undefined || Pick.offers(model, role.effort) ? null : Pick.no_effort(model, role.effort);
   }
 
-  // the agent's pick with the task's model and effort (an effort its model
+  // the mon's pick with the task's model and effort (an effort its model
   // doesn't have: its model's default); null: its model isn't offered
   function picked(base: Pick, role: Role): Pick | null {
     const on = on_model(base, role);
@@ -248,7 +248,7 @@ export namespace SubmonTool {
   }
 
   // where its instructions are, when its harness doesn't load them: none
-  // on an API key (Montroop's loop), and Claude Code not a worktree's
+  // on an API key (Monhive's loop), and Claude Code not a worktree's
   // unlisted skills
   function instructions(t: Task, folder: string): string {
     if (t.account.kind === "key") {
@@ -257,7 +257,7 @@ export namespace SubmonTool {
     return t.account.provider === "claude" && t.repo !== "" && unlisted(folder) ? "\n" + Prompts.prompt("subagent-skills") : "";
   }
 
-  // a name none of the agent's subagents has: an adjective and an animal
+  // a name none of the mon's submons has: an adjective and an animal
   function fresh(taken: Set<string>): string {
     for (;;) {
       const name = Names.name_random();

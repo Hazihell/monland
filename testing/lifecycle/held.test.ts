@@ -117,7 +117,7 @@ for (const [name, more] of [["api", {}], ["claude code", SUB]] as const) {
   }, 60e3);
 }
 
-// whether the agent's turn runs
+// whether the mon's turn runs
 async function busy(k: Monhive): Promise<boolean> {
   const mons = (await k.api("GET", "/api/agents")).json as { agents: Array<{ id: string; busy: boolean }> };
   return mons.agents.find((a) => a.id === k.mon)?.busy === true;

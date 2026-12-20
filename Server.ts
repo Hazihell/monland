@@ -57,7 +57,7 @@ const TURN = "the main turn";
 // a message's /name: its first word, if a skill's name (DeviceTools.skills)
 const SLASH = /^\/([a-z0-9-]{1,64})(?=\s|$)/;
 
-// agent: the chat a browser shows, by its agent's id; joined: when it linked
+// mon: the chat a browser shows, by its mon's id; joined: when it linked
 type Sock = ServerWebSocket<{ who: string; tab: string; wire: string | null; host: string | null; work: string; scratch: string | null; shell: string | null; device: string | null; seen: Set<string>; active: number; mon: string; joined: number }>;
 
 // where a chat's messages go: a link, or a page being made
@@ -74,7 +74,7 @@ type Check = { call: ModelCall; goal: string };
 type Kept  = { a: number; b: number; said: number; spent: number };
 type Batch = Kept & { micros: number[][]; open: number[]; left: number; all: number };
 
-// id: its agent's, also its name at the tools and its scratch folder's
+// id: its mon's, also its name at the tools and its scratch folder's
 // (who)
 type Parts = {
   id    : string;
@@ -140,7 +140,7 @@ const WAKE       = 60000;
 const QUEUED_TEXT = 4000;
 
 // a held call's holder that dies is made again this many times in this
-// long at most, as a subagent's is (Sessions)
+// long at most, as a submon's is (Submons)
 const GONE    = 3;
 const GONE_IN = 5 * 60e3;
 
@@ -172,7 +172,7 @@ const HELLO_LINE = "reply: hello: Montroop, one endless chat kept in a memory tr
 // that: a chat's messages, as it opens, are most of what a page gets
 const WS_ZIP      = 64;
 
-// hello: the first agent of a new install, which says hello in its empty chat
+// hello: the first mon of a new install, which says hello in its empty chat
 function open(id: string, tools: Tools, hello = false): Chat {
   const mem = Memory.load(MONS_DIR + "/" + id, () => ({ system: Prompts.prompt("compact"), own: Prompts.prompt("compact-agent", { Name: Team.get(id)?.name ?? "" }), searches: 0, server: "", ...account(id) }), Owner.act_put);
   const cut = mem.work;
@@ -238,7 +238,7 @@ function share(chat: Chat, system: { system: string; own?: string }): Share {
   return { ...Pick.ask(chat.pick), ...system, searches: 0, server: "", ...account(chat.id) };
 }
 
-// the Claude account an agent's calls take, its compactor's too (none:
+// the Claude account a mon's calls take, its compactor's too (none:
 // personal)
 function account(id: string): { account?: string } {
   const claude = Team.get(id)?.claude ?? "";
@@ -269,7 +269,7 @@ async function say(chat: Chat, id: string, sizes: number[], body: Body): Promise
 }
 
 // a message's /name, when a skill on an open device has that name: the
-// skill tool's call for it, run as the agent's own call would be, for the
+// skill tool's call for it, run as the mon's own call would be, for the
 // turn that takes the message (a running one's too) to have it
 async function slashed(chat: Chat, text: string): Promise<{ call?: Pending["call"] }> {
   const name = SLASH.exec(text)?.[1];
@@ -292,7 +292,7 @@ async function read(body: Body, at: number, n: number): Promise<Buffer<ArrayBuff
 
 // the turn's origin, kept with the memory, so a turn cut and continued
 // (a restart, a usage limit, the goal) keeps it: the message that starts
-// a turn sets it, another agent's to its own, a timer's or job's to this
+// a turn sets it, another mon's to its own, a timer's or job's to this
 // chat (null), the app's own note leaves it; mid-turn only the user's
 // sets it, to this chat
 function posted(chat: Chat, post: Pending): Msg {
@@ -435,7 +435,7 @@ function begin(chat: Chat): void {
   chat.overview = overview(chat);
 }
 
-// Leader mode's block: the newest lines of every other active agent's
+// Overview's block: the newest lines of every other active mon's
 // memory, made as a turn begins, so each of its calls sends the same
 function overview(chat: Chat): string | null {
   if (!chat.mem.leader) {
@@ -625,9 +625,9 @@ function wake_sender(text: string): string {
   return wake?.kind === "job" ? Prompts.sender("job") : wake?.kind === "timer" ? Prompts.sender("timer") : wake?.who ?? Prompts.sender("timer");
 }
 
-// another agent's message, as it lands in that one's chat: a turn there;
-// by: a script's, as chat's agent's (its token's name; "": the agent's
-// own), which may message that agent itself too (to "": it)
+// another mon's message, as it lands in that one's chat: a turn there;
+// by: a script's, as chat's mon's (its token's name; "": the mon's
+// own), which may message that mon itself too (to "": it)
 async function message(chat: Chat, to: string, text: string, by: string): Promise<Done> {
   const me = name(chat);
   if (by !== "") {
@@ -997,7 +997,7 @@ function archived(chat: Chat): boolean {
   return (Team.get(chat.id)?.archived ?? 0) !== 0;
 }
 
-// what comes for an archived agent waits for its restore
+// what comes for an archived mon waits for its restore
 function held(chat: Chat, post: Pending): void {
   chat.mem.held.push(post);
   Memory.save_queue(chat.mem);
@@ -1011,7 +1011,7 @@ function report(chat: Chat, text: string): void {
   change(chat);
 }
 
-// a device's job report, or a subagent's wake message, acked once
+// a device's job report, or a submon's wake message, acked once
 // it's queued, and taken once: a device sends it again until acked, a
 // server's boot sends a wake again till its act is logged
 async function wake(chat: Chat, { id, agent: mon, text }: Wake): Promise<Answer> {
@@ -1272,7 +1272,7 @@ function go(chat: Chat, on: boolean): Answer {
 }
 
 // a held call its holder still runs goes on (MonTurn), one the user stopped
-// stopped; an archived agent's cut turn and inbox wait with what it
+// stopped; an archived mon's cut turn and inbox wait with what it
 // holds, for its restore
 function resume(chat: Chat, work: string[]): void {
   const text = Prompts.prompt("restarted");
@@ -1367,7 +1367,7 @@ function stop(chat: Chat, why: string | null): void {
   }
 }
 
-// why a turn ended early: the user's Stop is for the agent's next turn,
+// why a turn ended early: the user's Stop is for the mon's next turn,
 // anything else a note
 function halted(chat: Chat, why: string | null): void {
   if (why === STOPPED) {
@@ -1441,7 +1441,7 @@ function change(chat: Chat): void {
 }
 
 // the chat list's preview: the start of the last message the user, the
-// agent or another agent sent, never its tool calls, reports or notes
+// mon or another mon sent, never its tool calls, reports or notes
 function last(chat: Chat): string {
   const m = Memory.message(chat.mem, chat.gist);
   if (m === null) {
@@ -1660,7 +1660,7 @@ function no_mcp_server(chat: Chat, name: string): string | null {
   return chat.tools.mcp.all.has(name) ? null : "No MCP server " + name + ".";
 }
 
-// an MCP server switched on or off, for every agent
+// an MCP server switched on or off, for every mon
 function mcp_switch(chat: Chat, name: string, on: boolean): Answer {
   const no = no_mcp_server(chat, name);
   if (no !== null) {
@@ -1781,13 +1781,13 @@ function know(chat: Chat, sock: To, id: number, n: number): void {
   }
 }
 
-// the agent's own part: its name, unless its prompt starts with it
+// the mon's own part: its name, unless its prompt starts with it
 function you(name: string, prompt: string): string {
   const named = prompt.startsWith("You are " + name + ".") || prompt.startsWith("You are " + name + ",");
   return Prompts.prompt("you", { intro: named ? "" : "You are " + name + ". ", prompt });
 }
 
-// what every agent shares: the fixed base, the team and the owner's
+// what every mon shares: the fixed base, the team and the owner's
 // instructions for all mons; then its own: who it is, its prompt
 function system(chat: Chat): { system: string; own: string } {
   const mon = Team.get(chat.id);
@@ -1813,10 +1813,10 @@ const socks = new Set<Sock>();
 
 let tools: Tools;
 
-// /media/<agent>/<name> and /image/<agent>/<name>: a file in that agent's
-// store, else in any agent's (that agent deleted, or the file is with the
-// agent whose memory has the link), as a name is its file's hash; without
-// the agent (a link an early chat holds): in any agent's
+// /media/<agent>/<name> and /image/<agent>/<name>: a file in that mon's
+// store, else in any mon's (that mon deleted, or the file is with the
+// mon whose memory has the link), as a name is its file's hash; without
+// the mon (a link an early chat holds): in any mon's
 function stored(url: string): string | null {
   const m = /^\/(media|image)\/(?:([a-z0-9]{1,16})\/)?([^/]+)$/.exec(url);
   if (m === null) {
@@ -1833,7 +1833,7 @@ function stored(url: string): string | null {
   return null;
 }
 
-// an uploaded picture, kept in the agent's own store: /media/<id>/<name>
+// an uploaded picture, kept in the mon's own store: /media/<id>/<name>
 function own_picture(chat: Chat, picture: string): string {
   const name = /^\/media\/(?:[a-z0-9]{1,16}\/)?([^/]+)$/.exec(picture)?.[1];
   const file = name === undefined ? null : stored(picture);
@@ -1897,11 +1897,11 @@ function made_mon(x: unknown): Answer & { agent?: Mon } {
   return { agent: mon };
 }
 
-// Leader mode as a form sent it, what it didn't send as it was
+// Overview as a form sent it, what it didn't send as it was
 function knobs(x: unknown, now: { leader: boolean; lines: number }): { overview: boolean; overview_lines: number } | string {
   const [on, given] = [get(x, "leader"), get(x, "lines")];
   const overview_on = on === undefined ? now.leader : on === true || on === "on";
-  // with Leader mode off, or the field emptied, the lines saved stay
+  // with Overview off, or the field emptied, the lines saved stay
   const keep = !overview_on || given === undefined || given === "";
   const lines = keep ? now.lines : typeof given === "number" || (typeof given === "string" && /^\s*\d+\s*$/.test(given)) ? Number(given) : NaN;
   if (!Number.isInteger(lines) || lines < 1 || lines > OVERVIEW_LINES_MOST) {
@@ -1917,13 +1917,13 @@ function overview_set(chat: Chat, knobs: { overview: boolean; overview_lines: nu
   }
 }
 
-// whether an agent may use the agents tool: by its own setting, else
-// only the first agent
+// whether a mon may use the agents tool: by its own setting, else
+// only the first mon
 function manages(chat: Chat): boolean {
   return chat.mem.manage ?? chat.id === Team.first().id;
 }
 
-// the agents tool (Tools.ts AGENTS): no agent is deleted through it
+// the agents tool (Tools.ts MONS): no mon is deleted through it
 function mons_tool(chat: Chat, args: Record<string, unknown>): Done {
   const action = text_of(args.action, "");
   const name = text_of(args.name, "").trim();
@@ -1968,7 +1968,7 @@ function mons_tool(chat: Chat, args: Record<string, unknown>): Done {
   return out.error === undefined ? { text: (action === "archive" ? "Archived " : "Restored ") + them.name + ".", fail: false } : { text: out.error, fail: true };
 }
 
-// what the agents and settings tools show of an agent and compare when
+// what the mons and settings tools show of a mon and compare when
 // they edit one
 function settings_of(a: Mon, chat: Chat): Array<[string, string]> {
   const off = Tools.off(chat.tools);
@@ -1988,9 +1988,9 @@ function settings_of(a: Mon, chat: Chat): Array<[string, string]> {
   ];
 }
 
-// an agent's settings as the agents tool shows them, or (own) as the
+// a mon's settings as the agents tool shows them, or (own) as the
 // settings tool shows its own: what only the owner changes marked, and
-// its worktree setups in place of the MCP servers every agent shares
+// its worktree setups in place of the MCP servers every mon shares
 function shown(a: Mon, chat: Chat, own = false): string {
   const pick = chat.pick;
   const parts = (move: "model" | "effort") => Pick.parts(pick, move, config.OFFER).join(", ") || "none";
@@ -2041,7 +2041,7 @@ function follow(): void {
 
 export namespace Main {
 
-  // a note in the chats of the agents a pin held for
+  // a note in the chats of the mons a pin held for
   function pin_note(pin: Pins.Pin, text: string): void {
     Pins.homes(pin).forEach((id) => {
       const chat = chats.get(id);
@@ -2067,7 +2067,7 @@ export namespace Main {
     return Response.json(Pins.read());
   }
 
-  // where what has no agent of its own goes: the oldest active agent's chat
+  // where what has no mon of its own goes: the oldest active mon's chat
   function first(): Chat {
     return chats.get(Team.first().id) as Chat;
   }
@@ -2108,8 +2108,8 @@ export namespace Main {
     }
   }
 
-  // a device's acts go to the chat of the agent that ran them (else the
-  // oldest active agent's); a browser's to the chat it was made in (else the
+  // a device's acts go to the chat of the mon that ran them (else the
+  // oldest active mon's); a browser's to the chat it was made in (else the
   // one it shows), or open another
   function heard(sock: Sock, text: string): void {
     let msg: Record<string, unknown> = {};
@@ -2196,7 +2196,7 @@ export namespace Main {
     return out(typeof edited === "string" ? { error: edited } : {});
   }
 
-  // back to a version of an agent's prompt, as the owner's change
+  // back to a version of a mon's prompt, as the owner's change
   function revert(chat: Chat, a: Mon, id: unknown): Answer {
     const version = Team.versions(a).find((v) => v.id === id);
     if (version === undefined) {
@@ -2206,7 +2206,7 @@ export namespace Main {
     return typeof edited === "string" ? { error: edited } : {};
   }
 
-  // an agent's default prompt, its name left as {Name}
+  // a mon's default prompt, its name left as {Name}
   function template(): string {
     return Prompts.prompt("agent");
   }
@@ -2261,7 +2261,7 @@ export namespace Main {
           return refused;
         }
         const msg = { ...Object.fromEntries(new URL(req.url).searchParams), req };
-        // not another agent's chat for one that is gone
+        // not another mon's chat for one that is gone
         const asked = new URL(req.url).searchParams.get("agent");
         if (asked !== null && asked !== chat.id) {
           return Response.json({ error: "No agent " + asked + "." }, { status: 404 });
@@ -2303,7 +2303,7 @@ export namespace Main {
         if (req.method !== "POST" || req.body === null) {
           return new Response("a file is posted", { status: 405 });
         }
-        // a device's upload names the agent it is for
+        // a device's upload names the mon it is for
         const q = new URL(req.url).searchParams;
         const who = q.get("who");
         const to = (who === null ? undefined : chats.get(who)) ?? chat;
@@ -2540,20 +2540,20 @@ export namespace Main {
 
 }
 
-// an edit of an agent's settings, done: each setting it changed, as
+// an edit of a mon's settings, done: each setting it changed, as
 // "key: before → after", its prompt before and after, if that changed, and
 // whether the one before went into its history (a default prompt only
 // follows a new name)
 type Edited = { mon: Mon; changes: string[]; prompt: [string, string] | null; kept: boolean };
 
-// when each agent's settings last changed (Mate's edited)
+// when each mon's settings last changed (MonRow's edited)
 const EDITED = new Map<string, number>();
 
-// what the app's settings of an agent send
+// what the app's settings of a mon send
 const APP_FIELDS = ["name", "about", "picture", "prompt", "claude", "leader", "lines", "manage"];
 
 // an edit of there's settings, whoever makes it: the owner in the app (by
-// null), an agent with the agents tool, or there itself with the settings
+// null), a mon with the agents tool, or there itself with the settings
 // tool. What x doesn't give (or gives as null) stays; every value is
 // checked before any is saved
 function edit_mon(there: Chat, x: unknown, by: Chat | null): Edited | string {
@@ -2666,7 +2666,7 @@ function edit_answer(out: Edited | string, own: boolean, rules: [string, string]
   return { text: "Changed your settings:\n" + all.join("\n") + "\nThey apply from your next turn." + kept + ruled, fail: false };
 }
 
-// the settings tool (Tools.ts SETTINGS): an agent's own settings, none
+// the settings tool (Tools.ts SETTINGS): a mon's own settings, none
 // that only the owner changes
 function own_settings(chat: Chat, args: Record<string, unknown>): Done {
   const a = Team.get(chat.id);
@@ -2711,8 +2711,8 @@ async function rules_http(req: Request): Promise<Response> {
   return Response.json(why === null ? {} : { error: why }, { status: why === null ? 200 : 400 });
 }
 
-// a script's message, by its token's name, as chat's agent's: "[Script
-// name] text" in the chat of to (another agent's says whose script it is)
+// a script's message, by its token's name, as chat's mon's: "[Script
+// name] text" in the chat of to (another mon's says whose script it is)
 async function script_message(chat: Chat, to: string, text: string, by: string): Promise<Done> {
   const them = Team.by_name(to);
   const there = them === null ? undefined : chats.get(them.id);

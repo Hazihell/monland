@@ -75,8 +75,8 @@ export namespace Owner {
     return open().query("select 1 from sessions where hash = ?").get(hash(token(req))) !== null;
   }
 
-  // a browser's session: only one makes tokens or changes a subagent, not
-  // a device, whose sign-in an agent may read on its computer
+  // a browser's session: only one makes tokens or changes a submon, not
+  // a device, whose sign-in a mon may read on its computer
   export function browser(req: Request): boolean {
     return open().query("select 1 from sessions where hash = ? and what = 'a browser'").get(hash(token(req))) !== null;
   }

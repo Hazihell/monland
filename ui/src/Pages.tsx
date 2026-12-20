@@ -42,7 +42,7 @@ export function useGone(el: React.RefObject<HTMLElement | null>, leaving: boolea
 
 // " pop" once a count changed since it was first drawn, so its badge, keyed
 // by the count, pops in at each change in sight: not as a page first draws
-// it, nor as the same badge starts counting another agent's (of: whose)
+// it, nor as the same badge starts counting another mon's (of: whose)
 export function usePop(n: number, of = ""): string {
   const [last, setLast] = useState({ n, of, changed: false });
   if (last.of !== of || last.n !== n) {
@@ -51,7 +51,7 @@ export function usePop(n: number, of = ""): string {
   return last.changed ? " pop" : "";
 }
 
-// an agent's subagents that matter now, as small faces of their own
+// a mon's submons that matter now, as small faces of their own
 function minis_of(submons: SubmonRow[]): Mini[] {
   return submons.flatMap((w) => {
     const mood = submon_mood(w);
@@ -59,9 +59,9 @@ function minis_of(submons: SubmonRow[]): Mini[] {
   });
 }
 
-// an agent as a row: its avatar acts out its mood, which only a screen
+// a mon as a row: its avatar acts out its mood, which only a screen
 // reader hears said, and the line under its name holds its last words;
-// beside its name, its subagents'
+// beside its name, its submons'
 function MonItem({ m, size }: { m: App.MonRow; size: number }): ReactNode {
   const mood = useMonhive((s) => mood_of(m, s));
   const said = m.last === "" ? m.about : m.last;
@@ -96,7 +96,7 @@ function Waits({ side }: { side: boolean }): ReactNode {
   );
 }
 
-// the home screen: every agent with what it does now and its last words;
+// the home screen: every mon with what it does now and its last words;
 // on a wide screen, the list beside the open chat
 export function Mons({ side = false }: { side?: boolean }): ReactNode {
   const team = useMonhive((s) => s.team).filter((m) => m.archived === 0);
@@ -115,7 +115,7 @@ export function Mons({ side = false }: { side?: boolean }): ReactNode {
   );
 }
 
-// hold the agent for one of its pages, without its chat counted read
+// hold the mon for one of its pages, without its chat counted read
 function useHold(mon: string): void {
   useEffect(() => {
     show(mon, false);
@@ -123,7 +123,7 @@ function useHold(mon: string): void {
   }, [mon]);
 }
 
-// what goes on for one agent without the owner: its subagents, background
+// what goes on for one mon without the owner: its submons, background
 // jobs and timers
 export function Running({ mon }: { mon: string }): ReactNode {
   const name = useMonhive((s) => s.team.find((m) => m.id === mon)?.name ?? "");
@@ -179,9 +179,9 @@ export function MemoryHead({ mon }: { mon: string }): ReactNode {
   );
 }
 
-// what is kept: how full the agent's context is, and the pins, each
-// shared or held for some agents, shown all or one scope's (filter: null
-// for all, "" for the shared ones, else an agent's id)
+// what is kept: how full the mon's context is, and the pins, each
+// shared or held for some mons, shown all or one scope's (filter: null
+// for all, "" for the shared ones, else a mon's id)
 export function Memory({ mon }: { mon: string }): ReactNode {
   const team = useMonhive((s) => s.team);
   const [pins, setPins] = useState<Pin[] | null | undefined>(undefined);

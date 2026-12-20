@@ -483,7 +483,7 @@ export namespace Api {
     }
   }
 
-  // the tools' notes are for this request: Montroop counts them heard as it
+  // the tools' notes are for this request: Monhive counts them heard as it
   // gives them
   async function server(run: Doing): Promise<{ tools: Spec[]; notes: string[] }> {
     if (!run.ask.server) {

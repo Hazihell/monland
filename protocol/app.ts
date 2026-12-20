@@ -16,25 +16,25 @@ export type Queued = { kind: Kind; text: string };
 // of: a tool call's id, while it waits for its result
 export type Live = { kind: Kind; text: string; of?: string };
 
-// an agent as the chat list shows it: last, its last message's gist;
-// works, its subagents; edited: when its settings last changed while this
+// a mon as the chat list shows it: last, its last message's gist;
+// works, its submons; edited: when its settings last changed while this
 // server runs, so a settings page open on it reads them again; waits, its
 // todo items waiting on the user
 export type MonRow = { id: string; name: string; about: string; picture: string; unread: number; last: string; busy: boolean; archived: number; works?: SubmonRow[]; edited?: number; waits: Waiting[] };
 
 export type Waiting = { id: number; text: string; since: number; noted: boolean; options?: string[] };
 
-// what a subagent waits on: a usage limit's reset
+// what a submon waits on: a usage limit's reset
 export type Limited = "limit" | null;
 
-// a subagent as the app lists it: task, its first run's message; model
+// a submon as the app lists it: task, its first run's message; model
 // ("": its account's default) and effort ("": the model's), as names a
 // person reads; until, the reset of the usage limit it waits on; meter,
 // how full its context was at its latest request (null: none yet); last,
 // its latest line, and tool, whether that is a tool call's; started and
 // ended, its latest run's; at, when its record last changed; script: the
-// token's name of the script that started it ("": its agent); parent: the
-// id of the lead that started it ("": its agent); next, when its next
+// token's name of the script that started it ("": its mon); parent: the
+// id of the lead that started it ("": its mon); next, when its next
 // schedule comes (null: it has none)
 export type SubmonRow = {
   id: string; name: string; agent: string; parent: string; branch: string; task: string; model: string; effort: string; script: string;
@@ -43,7 +43,7 @@ export type SubmonRow = {
 
 export type Meter = { tokens: number; window: number };
 
-// a subagent's page: its runs, the messages sent to it (heard: 1 taken
+// a submon's page: its runs, the messages sent to it (heard: 1 taken
 // in, 0 not yet, -1 dropped as it was stopped), its schedules, its todo
 // list, its media files and a page of its log
 export type SubmonDetail = SubmonRow & {
@@ -58,7 +58,7 @@ export type SubmonDetail = SubmonRow & {
 
 export type Progress = { done: number; total: number; why: string | null; msgs: number; open: number[] };
 
-// Leader mode's lines per agent: the default, the most
+// Overview's lines per mon: the default, the most
 export const OVERVIEW_LINES = 6;
 
 export const OVERVIEW_LINES_MOST = 30;
@@ -163,11 +163,11 @@ export const FRAME = 2 ** 22;
 
 // tag: what the server started a run timer's job with, told back as it
 // ends; none: a call's shell that outlasted it; session, ask: the
-// subagent that made that call and for which of its tasks, none for its
-// agent
+// submon that made that call and for which of its tasks, none for its
+// mon
 export type Bg = { id: string; agent: string; command: string; since: number; tag?: string; session?: string; ask?: number };
 
-// cwd: the agent whose scratch folder it runs in; session: the subagent
-// of that agent's that started it, whose report a job it moves to is, and
-// ask: which of that subagent's tasks it was for
+// cwd: the mon whose scratch folder it runs in; session: the submon
+// of that mon's that started it, whose report a job it moves to is, and
+// ask: which of that submon's tasks it was for
 export type DeviceRequest = { name: string; input: Record<string, unknown>; cwd: string; session?: string; ask?: number };

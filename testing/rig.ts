@@ -1,4 +1,4 @@
-// What the suite's tests that run Montroop itself share: a Montroop server of
+// What the suite's tests that run Monhive itself share: a Monhive server of
 // their own (its own data folder and port, signed in), the fake models
 // (testing/fake, started by test.sh) steered as `fake` does, test repos,
 // and the processes running.
@@ -19,7 +19,7 @@ type Json = Record<string, unknown>;
 
 type Told = { seq: number; at: number; ev: Json & { k: string } };
 
-// how a test starts its work: a subagent its agent starts with the
+// how a test starts its work: a submon its mon starts with the
 // subagent tool, on Claude Code, or (codex) on Codex
 type Via = "subagent" | "codex";
 export const VIAS: Via[] = ["subagent", "codex"];
@@ -36,7 +36,7 @@ export function write(via: Via, file: string, content: string): [string, unknown
   return via !== "codex" ? ["Write", { file_path: file, content }] : ["apply_patch", "*** Begin Patch\n*** Add File: " + file + "\n+" + content + "\n*** End Patch\n"];
 }
 
-// a subagent task's model for via: Codex's on its ChatGPT plan for codex
+// a submon task's model for via: Codex's on its ChatGPT plan for codex
 export function model(via: Via): Record<string, string> {
   return via === "codex" ? { model: "gpt-6-luna" } : {};
 }
@@ -118,16 +118,16 @@ function port(): number {
   throw new Error("no port left");
 }
 
-// the agent's chat and compactor run on Montroop's own loop, so a turn starts
+// the mon's chat and compactor run on Monhive's own loop, so a turn starts
 // no Claude Code and a usage limit on claude-sub doesn't stop them: work
-// subagents (subagents()) run Claude Code on claude-sub all
+// submons (submons()) run Claude Code on claude-sub all
 // the same. A test of the chat on claude-sub passes SUB.
 const CHAT = "openai-api:gpt-6-luna:low:slow";
 const SUB_MODEL = "claude-sub:haiku-5.5:low:slow";
 export const SUB = { pick: SUB_MODEL, compactor: SUB_MODEL };
 const CODEX_CHAT = "claude-api:haiku-5.5:low:slow";
 
-// a Montroop server on a data folder of its own, with fake sign-ins to
+// a Monhive server on a data folder of its own, with fake sign-ins to
 // Claude; root: the checkout it runs (another version's, see older())
 export class Monhive {
   proc: Bun.Subprocess | null = null;
@@ -160,7 +160,7 @@ export class Monhive {
     return k;
   }
 
-  // a server for work via: for codex, one whose subagents on gpt-6-luna run
+  // a server for work via: for codex, one whose submons on gpt-6-luna run
   // Codex on its ChatGPT plan, its chat on an API key of another vendor's,
   // so a usage limit Codex meets leaves the chat be
   static async on(via: Via, more: Json = {}): Promise<Monhive> {
@@ -215,7 +215,7 @@ export class Monhive {
     return { status: res.status, json: json as Json };
   }
 
-  // a message from the owner into an agent's chat, as the app sends one
+  // a message from the owner into a mon's chat, as the app sends one
   async tell(text: string, mon = this.mon): Promise<void> {
     const res = await fetch(this.url + "/api/act?$=say&id=" + crypto.randomUUID() + "&sizes=&agent=" + mon, { method: "POST", headers: { cookie: this.cookie }, body: text });
     if (res.status !== 200) {
@@ -262,7 +262,7 @@ export class Monhive {
     return d;
   }
 
-  // a subagent or several its agent starts in one call of the subagent
+  // a submon or several its mon starts in one call of the subagent
   // tool, each on its task's options, by default on claude-sub's haiku-5.5
   async submons(...tasks: Json[]): Promise<Submon[]> {
     const t = tag();
@@ -276,7 +276,7 @@ export class Monhive {
     }));
   }
 
-  // a subagent its agent starts on repo, from main (codex: on Codex, the
+  // a submon its mon starts on repo, from main (codex: on Codex, the
   // server one of on("codex"))
   async work(via: Via, name: string, prompt: string, repo: string, more: Json = {}): Promise<Submon> {
     return (await this.submons({ task: prompt, name, repo, base: "main", ...model(via), ...more }))[0];
@@ -322,7 +322,7 @@ export class Submon {
 
   constructor(readonly k: Monhive, readonly id: string, readonly name: string) {}
 
-  // the start of a wake it sends its agent
+  // the start of a wake it sends its mon
   woke(body: string): string {
     return wake_text("subagent", this.name, body);
   }
@@ -403,7 +403,7 @@ function claude_signed(dir: string, global: string, own: string): void {
 }
 
 // whether a Claude Code on home's personal Claude sign-in (signed,
-// Troop.up) asked the fake for its feature flags
+// Monhive.up) asked the fake for its feature flags
 export async function flags_asked(home: string): Promise<boolean> {
   const own = (JSON.parse(fs.readFileSync(path.join(home, ".claude", ".credentials.json"), "utf8")) as { claudeAiOauth: { accessToken: string } }).claudeAiOauth.accessToken;
   return (await fake.seen("")).some((x) => x.path.startsWith("/api/eval/") && x.auth === "Bearer " + own);
@@ -531,7 +531,7 @@ export function repo(): string {
   return dir;
 }
 
-// an agent's chat as the app shows it: each message's kind and text
+// a mon's chat as the app shows it: each message's kind and text
 export async function chat(k: Monhive, mon = k.mon): Promise<Array<{ kind: string; text: string }>> {
   const meta = (await k.api("GET", "/api/tree?agent=" + mon)).json as { count: number };
   if (meta.count === 0) {
@@ -542,7 +542,7 @@ export async function chat(k: Monhive, mon = k.mon): Promise<Array<{ kind: strin
   return cards.flatMap((c) => (c === null ? [] : [{ kind: c.k ?? "", text: c.t }]));
 }
 
-// how many messages in an agent's chat start with text
+// how many messages in a mon's chat start with text
 export async function said(k: Monhive, text: string, mon = k.mon): Promise<number> {
   return (await chat(k, mon)).filter((m) => m.text.startsWith(text)).length;
 }

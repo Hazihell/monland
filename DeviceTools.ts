@@ -37,10 +37,10 @@ const SHELLS = new Map<Bun.Subprocess, string>();
 
 // the shells that outlasted their call, and what the device does when one
 // starts or ends (Device.ts; text: its report, null for one ended with its
-// agent; ok: it exited 0)
+// mon; ok: it exited 0)
 export const JOBS = { running: new Map<Bun.Subprocess, Bg>(), n: 0, changed: () => {}, ended: (_job: Bg, _text: string | null, _ok: boolean) => {} };
 
-// jobs ended with their agent: nothing is left to tell
+// jobs ended with their mon: nothing is left to tell
 const KILLED = new Set<Bun.Subprocess>();
 
 const GONE = 3000;
@@ -170,7 +170,7 @@ export namespace DeviceTools {
 
   // ms: how long the call waits for it before it moves to the background
   // as a job; its: what that job carries: a run timer's tag (a job at
-  // once, with its own variables), or the subagent that made the call
+  // once, with its own variables), or the submon that made the call
   async function shell(cwd: string, command: string, ms: number, signal: AbortSignal, its: { env?: Record<string, string>; tag?: string; submon?: string; ask?: number } = {}): Promise<Out> {
     SHELLS.forEach((_, p) => group_may_hold_job(p) || SHELLS.delete(p));
     const mon = path.basename(cwd);

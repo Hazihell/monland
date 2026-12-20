@@ -10,20 +10,20 @@ import { act, useMonhive } from "./Monhive.ts";
 import { todo_left, TodoList, useTodo } from "./Todo.tsx";
 import { useSubmons, submon_live, SubmonRows } from "./Submons.tsx";
 
-// everything about one agent past its chat: what goes on for it, its memory,
+// everything about one mon past its chat: what goes on for it, its memory,
 // its settings; a menu dropped from its face on a phone, a column beside the
 // chat on a screen wide enough
 
 const NO_JOBS: BgJob[] = [];
 const NO_TIMERS: Timer[] = [];
 
-// the client holds one agent at a time: its jobs, timers and context are
+// the client holds one mon at a time: its jobs, timers and context are
 // known only while it is that one
 function useHeld(mon: string): boolean {
   return useMonhive((s) => s.mon === mon && s.loaded);
 }
 
-// how many things work for the agent now: its subagents at work and its
+// how many things work for the mon now: its submons at work and its
 // background jobs; timers wait, so they don't count
 export function useGoing(mon: string): number {
   return useMonhive((s) => {
@@ -40,7 +40,7 @@ function Loading(): ReactNode {
   return <p className="wait px-5.5" role="status" aria-label="Loading"><i /><i /><i /></p>;
 }
 
-// the agent's subagents, background jobs and timers
+// the mon's submons, background jobs and timers
 export function RunList({ mon }: { mon: string }): ReactNode {
   const held = useHeld(mon);
   const submons = useSubmons(mon);
@@ -85,7 +85,7 @@ function HeldTodos({ mon }: { mon: string }): ReactNode {
   return <TodoList items={items} send={send} mon={mon} />;
 }
 
-// how full the agent's context is
+// how full the mon's context is
 export function Context({ mon, label = false }: { mon: string; label?: boolean }): ReactNode {
   const talk = useMonhive((s) => (s.mon === mon ? s.talk : null));
   if (talk === null) {
@@ -106,7 +106,7 @@ export function Context({ mon, label = false }: { mon: string; label?: boolean }
   );
 }
 
-// the agent as the head of its column, in words: the chat's header beside
+// the mon as the head of its column, in words: the chat's header beside
 // it already shows its face, and the face its mood
 function Who({ mon }: { mon: string }): ReactNode {
   const mon_row = useMonhive((s) => s.team.find((m) => m.id === mon));
@@ -118,7 +118,7 @@ function Who({ mon }: { mon: string }): ReactNode {
   );
 }
 
-// where to go from the agent, past what runs for it, which the column shows
+// where to go from the mon, past what runs for it, which the column shows
 function Places({ mon }: { mon: string }): ReactNode {
   const full = useContext(mon);
   return (
@@ -141,7 +141,7 @@ function Places({ mon }: { mon: string }): ReactNode {
   );
 }
 
-// a phone's menu of the agent's places, dropped from its face over the chat.
+// a phone's menu of the mon's places, dropped from its face over the chat.
 // Each place takes the menu's step in the history, so back from it lands on
 // the chat. Leaving: it takes nothing more, and says when it is gone
 export function Menu({ mon, face, close, leaving, gone }: { mon: string; face: HTMLElement | null; close: () => void; leaving: boolean; gone: () => void }): ReactNode {
@@ -220,7 +220,7 @@ export function Menu({ mon, face, close, leaving, gone }: { mon: string; face: H
 }
 
 // a wide screen's column beside the chat: its places, what runs for the
-// agent, then its todo list, which grows down with nothing under it. What
+// mon, then its todo list, which grows down with nothing under it. What
 // runs and the todo come with the chat, so only the chat says it loads
 export function Panel({ mon }: { mon: string }): ReactNode {
   const held = useHeld(mon);

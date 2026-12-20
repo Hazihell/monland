@@ -12,7 +12,7 @@ import { Versions } from "./Versions.tsx";
 
 const Importer = lazy(() => import("./Importer.tsx"));
 
-// an agent as its settings read and save it
+// a mon as its settings read and save it
 type MonSettings = { id: string; name: string; about: string; picture: string; prompt: string; own: boolean; template: string; archived: number; leader: boolean; lines: number; manage: boolean; claude: string };
 type All = { agents: MonSettings[]; template: string; accounts: string[] };
 type Form = Pick<MonSettings, "name" | "about" | "picture" | "prompt" | "leader" | "manage" | "claude"> & { lines: string };
@@ -25,7 +25,7 @@ async function mons_read(): Promise<All | null> {
   return res?.ok === true ? ((await res.json().catch(() => null)) as All | null) : null;
 }
 
-// what Leader mode adds to each request: about 400 B a line
+// what Overview adds to each request: about 400 B a line
 function overview_cost(lines: number, mons: number): string {
   if (mons === 0) {
     return "Adds nothing now: there are no other mons.";
@@ -35,7 +35,7 @@ function overview_cost(lines: number, mons: number): string {
   return "Adds about " + size + " KB to every request (" + lines + (lines === 1 ? " line" : " lines") + " × " + mons + (mons === 1 ? " mon" : " mons") + ").";
 }
 
-// a picture cropped square to 256 px, into the media store of an agent
+// a picture cropped square to 256 px, into the media store of a mon
 async function picture_up(file: File, mon: string): Promise<string> {
   const img = await createImageBitmap(file);
   const side = Math.min(img.width, img.height);
@@ -60,8 +60,8 @@ export function Set({ name, about, children }: { name?: string; about?: string; 
   );
 }
 
-// the MCP servers of the devices, each on or off for every agent; the client
-// holds the agent while its settings are open, to know which are on
+// the MCP servers of the devices, each on or off for every mon; the client
+// holds the mon while its settings are open, to know which are on
 function McpSwitches({ mon }: { mon: string }): ReactNode {
   const held = useMonhive((s) => s.mon === mon && s.loaded);
   const servers = useMonhive((s) => s.mcp);
@@ -85,7 +85,7 @@ function McpSwitches({ mon }: { mon: string }): ReactNode {
   );
 }
 
-// a's settings, saved as they change, or a new agent's, made with Create
+// a's settings, saved as they change, or a new mon's, made with Create
 function Fields({ a, all }: { a: MonSettings | null; all: All }): ReactNode {
   const navigate = useNavigate();
   const here = useMonhive((s) => s.mon);
@@ -103,7 +103,7 @@ function Fields({ a, all }: { a: MonSettings | null; all: All }): ReactNode {
   }));
   const [form, setForm] = useState(first);
   // what the server has, as far as this page knows: an edit sends only what
-  // differs, so it keeps what an agent changed meanwhile
+  // differs, so it keeps what a mon changed meanwhile
   const kept = useRef(first);
   // the prompt follows the name until it is written by hand
   const [template, setTemplate] = useState(a === null ? all.template : a.own ? null : a.template);
@@ -264,7 +264,7 @@ function Fields({ a, all }: { a: MonSettings | null; all: All }): ReactNode {
   );
 }
 
-// a new agent (agent null), or an agent's settings
+// a new mon (mon null), or a mon's settings
 export function MonPage({ mon }: { mon: string | null }): ReactNode {
   const [all, setAll] = useState<All | null | undefined>(undefined);
   useEffect(() => {
@@ -277,7 +277,7 @@ export function MonPage({ mon }: { mon: string | null }): ReactNode {
   return <Fields key={mon ?? "new"} a={a} all={all} />;
 }
 
-// the agents archived, each to restore or delete for good
+// the mons archived, each to restore or delete for good
 export function Archived(): ReactNode {
   const gone = useMonhive((s) => s.team).filter((m) => m.archived !== 0);
   const restore = (m: MonRow) => void post("/api/agents/" + m.id + "/restore", {}).then((out) => note(out.error === undefined ? m.name + " is back in the team." : text_of(out.error)));

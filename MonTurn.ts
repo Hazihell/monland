@@ -1,10 +1,10 @@
 // MonTurn
 // =======
-// A main agent's turn in a holder of its own (Hold, Holders), so a server
+// A mon's turn in a holder of its own (Hold, Holders), so a server
 // restart or deploy doesn't cut it. Each call of the turn (TurnCalls) is one
 // holder, which runs the server's own call on what the server gives it
 // (AskAI.ask: its fallbacks, vendor APIs and limits, as in the server), its
-// Montroop tools run here once each. What the call tells comes back as the
+// Monhive tools run here once each. What the call tells comes back as the
 // server's own events, which the chat logs as ever; an event is acked only
 // once the memory has what it made, and a memory message made from one is
 // known by a key, so a replay after a restart logs nothing twice. A
@@ -53,7 +53,7 @@ type Kept = { holder: Holder; ack: number; from: number; model: string; stopped:
 
 // a held call in this server: its chat, record and events' sink; done
 // once ended; the last event taken in; the messages sent it and not yet
-// heard, by act; the calls of Montroop's tools it sent, with
+// heard, by act; the calls of Monhive's tools it sent, with
 // their results once in (null: running here; kept from a server before:
 // started there, no result); the chain its events are taken in on; the
 // timer that halts it once stopped; when held.json was last written; what
@@ -322,7 +322,7 @@ export namespace MonTurn {
     }
   }
 
-  // a call of Montroop's tools the holder sent, run once: its result sent
+  // a call of Monhive's tools the holder sent, run once: its result sent
   // as soon as it's in, and again each time the holder tells the call again
   // till it took it; one a server before this one started runs again as
   // Tools.held_call says

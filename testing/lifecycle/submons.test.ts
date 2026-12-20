@@ -17,7 +17,7 @@ async function asked(match: string): Promise<number> {
   return Math.min(...(await fake.seen(match)).map((s) => Date.parse(s.at)));
 }
 
-// its chat on claude-sub, which calls Montroop's subagent tool through Claude Code
+// its chat on claude-sub, which calls Monhive's subagent tool through Claude Code
 test.concurrent("one with no repo starts with its agent's view, in a folder of its own, and zooms its agent's memory", async () => {
   const k = await Monhive.up(SUB);
   const t = tag();
@@ -283,7 +283,7 @@ for (const via of ["subagent", "codex"] as const) {
   });
 }
 
-// a subagent (more: its task's options) whose call of a device's shell
+// a submon (more: its task's options) whose call of a device's shell
 // moves to the background as a job, once its run is over (it replies t
 // waiting) with the job at work; go lets the job end (its report's run
 // replies t job over)

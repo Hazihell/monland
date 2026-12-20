@@ -1,8 +1,8 @@
 // Cleanup
 // =======
 // What finished work leaves behind, cleared as it goes stale: each hour
-// the subagents idle for ARCHIVE_DAYS archived (Sessions.sweep), and each
-// week the worktrees in the agents' scratch folders that hold nothing to
+// the submons idle for ARCHIVE_DAYS archived (Submons.sweep), and each
+// week the worktrees in the mons' scratch folders that hold nothing to
 // keep and that nothing touched for WORKTREE_DAYS removed, their branches
 // kept (Worktree.remove_stale).
 

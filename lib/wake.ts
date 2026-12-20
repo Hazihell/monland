@@ -1,5 +1,5 @@
-// "[Tag name] body" from a job, timer, subagent or script, "[name]" from
-// another agent: the sender is read back from the text, so a message stored
+// "[Tag name] body" from a job, timer, submon or script, "[name]" from
+// another mon: the sender is read back from the text, so a message stored
 // before reads the same
 
 // one to deliver: its id makes it taken once; agent: whose chat it goes to
@@ -34,7 +34,7 @@ export function wake_read(text: string): Read | null {
   return { kind, who: m[1], outcome: (ended?.[1] as Outcome | undefined) ?? null, text: m[2].slice(ended?.[0].length ?? 0) };
 }
 
-// a job's wake, told as agent's job, in a chat other than agent's
+// a job's wake, told as mon's job, in a chat other than mon's
 export function wake_relayed(text: string, mon: string): string {
   return text.replace("] ", "] " + mon + "'s job, ");
 }

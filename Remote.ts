@@ -4,7 +4,7 @@
 // `troop subagent`, each one call of the token's mon's tool, as a client of
 // the server at TROOP_URL (by default this computer's device's, else this
 // computer's), signed in with TROOP_TOKEN (Token). A text given as - is read
-// from stdin. 0: done; 1: the server said no, or the subagent waited on
+// from stdin. 0: done; 1: the server said no, or the submon waited on
 // failed or was stopped; 2: not a command.
 
 import * as fs from "node:fs";
@@ -72,7 +72,7 @@ function told(said: Said): number {
   return 0;
 }
 
-// a subagent started, waited on till its run is over: its result on
+// a submon started, waited on till its run is over: its result on
 // stdout, or why it failed or stopped on stderr
 async function waited(id: string): Promise<number> {
   for (;;) {

@@ -1,26 +1,26 @@
-// Sessions
-// ========
-// The server's side of subagents (Subagents), each a session: each run is
+// Submons
+// =======
+// The server's side of submons (SubmonTool), each a session: each run is
 // a holder's (Holders), running its provider's driver as its job file says,
 // in its worktree or a folder of its own; what it tells goes into the
-// session's record (Session); each call of Montroop's tools it sends
+// submon's record (Submon); each call of Monhive's tools it sends
 // runs here once (Tools), its result kept till the holder took it. On
-// boot the holders still running are adopted, and the sessions whose
+// boot the holders still running are adopted, and the submons whose
 // holder is gone marked as failed, to resume; a holder of one that died
 // is tried again by the server itself, and siblings started together
 // launch once the first has begun to answer. When its work is over, as
-// Session decides, the agent gets one message that starts its turn
+// Submon decides, the mon gets one message that starts its turn
 // ("[Subagent name] done: …"), and one for each message it sends with
 // its message tool ("… says: …"), each kept in the record till it's in the
-// agent's chat, so a restart neither loses nor repeats it (one that
+// mon's chat, so a restart neither loses nor repeats it (one that
 // reports to no one tells nothing). An ephemeral one is archived once
 // its run is over and its holder gone, its provider's transcript removed
 // with its folder. A lead (one started with the subagent and schedule
-// tools of its own, Subagents) is told the same way of its workers, and
-// of its schedules as they come, and any subagent of the devices' jobs it
+// tools of its own, SubmonTool) is told the same way of its submons, and
+// of its schedules as they come, and any submon of the devices' jobs it
 // started as they end: each message steers its run at work, or starts its
-// next. Stopping one stops its workers, and cancels its
-// schedules; archiving one archives its workers first.
+// next. Stopping one stops its submons, and cancels its
+// schedules; archiving one archives its submons first.
 
 import * as fs from "node:fs";
 import * as path from "node:path";
@@ -57,7 +57,7 @@ type Sent = "steered" | "queued" | "started" | "again";
 
 type SubmonJob = { job: Omit<Launch, "dir" | "tools">; mcp: boolean; devices: boolean; skills: boolean; lead: boolean };
 
-// what a wait on a subagent sees: its state, and its latest run's result
+// what a wait on a submon sees: its state, and its latest run's result
 // (done) or why it ended so (failed, stopped)
 type Waited = { id: string; name: string; status: string; waits: Limited; result: string; why: string };
 
@@ -80,8 +80,8 @@ const LINES = 50;
 const LINES_MOST = 200;
 const LINE = 300;
 
-// how long, at most, between tries to deliver a wake its agent's chat
-// or subagent didn't take
+// how long, at most, between tries to deliver a wake its mon's chat
+// or submon didn't take
 const REDELIVER = 60e3;
 
 // how long, at most, the schedules' bell waits before it looks again
@@ -93,7 +93,7 @@ const AGAIN = "Your process was stopped before you were done, so the outcome of 
 
 const GONE = "its holder ended before the run did";
 
-// a subagent's holder that died is tried again, this many times in this
+// a submon's holder that died is tried again, this many times in this
 // long at most
 const RETRIES = 3;
 const RETRIES_IN = 5 * 60e3;
@@ -118,12 +118,12 @@ const SENT: Record<Sent, string> = {
   again    : "A message with this request was sent already: not sent twice.",
 };
 
-// a file of a session's media folder, as the app asks for it; only
+// a file of a submon's media folder, as the app asks for it; only
 // pictures and videos (View's PICTURE, VIDEO) show in the page, the rest
 // download
 const FILE = /^[\w][\w.-]{0,200}$/;
 
-// what each session's log told lately, once known, as far as seq: its
+// what each submon's log told lately, once known, as far as seq: its
 // latest line and whether it is a tool call's; the reset of the usage
 // limit it waits on (null: none; a new holder waits on none till it says
 // so) and whether it's extra usage's; the tokens of its latest request
@@ -133,26 +133,26 @@ type Lately = { seq: number; last: string; tool: boolean; until: number | null; 
 const LATELY = new Map<string, Lately>();
 
 // the server's stand-ins for its runs' waits on usage limits (stand_in),
-// by session
+// by submon
 const STANDS = new Map<string, AbortController>();
 
 // the wakes being delivered
 const SENDING = new Set<string>();
-// the calls of Montroop's tools running here, by id, with their session
+// the calls of Monhive's tools running here, by id, with their submon
 const CALLS = new Map<string, { submon: string; stop: AbortController }>();
-// the times each subagent's holder was tried again lately
+// the times each submon's holder was tried again lately
 const TRIED = new Map<string, number[]>();
-// the subagents whose worktree waits for their holder to end, to be removed
+// the submons whose worktree waits for their holder to end, to be removed
 const TIDYING = new Set<string>();
-// the ephemeral subagents waiting for their holder to end, to be archived
+// the ephemeral submons waiting for their holder to end, to be archived
 const REAPING = new Set<string>();
-// the siblings started with a subagent, launched once it has begun to
+// the siblings started with a submon, launched once it has begun to
 // answer
 const FOLLOW = new Map<string, string[]>();
 // the bell for the next schedule due
 let RING: ReturnType<typeof setTimeout> | undefined;
-// the server's: its tools; wake, a message into an agent's chat once (id:
-// its act), false if it didn't take it; change, a session's row changed
+// the server's: its tools; wake, a message into a mon's chat once (id:
+// its act), false if it didn't take it; change, a submon's row changed
 const HOOKS = { tools: null as Tools | null, wake: (_: Wake) => Promise.resolve(false), change: () => {} };
 
 export namespace Submons {
@@ -161,10 +161,10 @@ export namespace Submons {
     return { id: s.id, dir: s.dir, unit: s.unit, sock: s.sock };
   }
 
-  // at the server's start, before it takes requests, once the agents'
+  // at the server's start, before it takes requests, once the mons'
   // chats are open: the wake messages not yet in a chat are sent again;
   // the devices' requests of calls a server before this one ran are kept for
-  // their devices; a stopped session's holder still running (its server
+  // their devices; a stopped submon's holder still running (its server
   // killed midway) is stopped
   export function boot(tools: Tools, wake: (w: Wake) => Promise<boolean>, change: () => void): void {
     HOOKS.tools = tools;
@@ -207,17 +207,17 @@ export namespace Submons {
     }
   }
 
-  // a live session's holder, to link to
+  // a live submon's holder, to link to
   function held(id: string): { holder: Holder; ack: number } | null {
     const s = Submon.get(id);
     return s === null || s.status !== "running" ? null : { holder: holder(s), ack: s.ack };
   }
 
-  // a run's holder started on its first message, resuming the session's
+  // a run's holder started on its first message, resuming the submon's
   // Claude Code session if it has one; one whose earlier holders never
-  // began one gets the session's first message before it; its unit and
+  // began one gets the submon's first message before it; its unit and
   // socket named in the record. null: started; else why not, and with
-  // about, its agent is told
+  // about, its mon is told
   function launch(s: Submon, prompt: string, about: string | null): string | null {
     const launches = s.launches + 1;
     const h = Holders.named(s.id, s.dir, launches);
@@ -256,12 +256,12 @@ export namespace Submons {
     return Holders.launch(h, "Montroop subagent " + s.name, { job, prompt, tools: kit_of(s, sub) });
   }
 
-  // Montroop's tools a subagent is offered, as its job says
+  // Monhive's tools a submon is offered, as its job says
   function kit_of(s: Submon, sub: SubmonJob): Spec[] {
     return HOOKS.tools === null ? [] : Tools.kit(HOOKS.tools, s.agent, { memory: s.memory === 1, mcp: sub.mcp, write: s.write === 1, devices: sub.devices, skills: sub.skills, message: s.report === "agent", lead: sub.lead });
   }
 
-  // a subagent's job, or why it can't be read
+  // a submon's job, or why it can't be read
   function job_of(s: Submon): SubmonJob | string {
     try {
       return JSON.parse(fs.readFileSync(path.join(s.dir, SUB), "utf8")) as SubmonJob;
@@ -270,14 +270,14 @@ export namespace Submons {
     }
   }
 
-  // a subagent made (Subagents), its job written in its folder
+  // a submon made (SubmonTool), its job written in its folder
   export function add(s: Parameters<typeof Submon.add>[0], sub: SubmonJob, task: string): Submon {
     fs.mkdirSync(s.dir, { recursive: true, mode: 0o700 });
     fs.writeFileSync(path.join(s.dir, SUB), JSON.stringify(sub) + "\n", { mode: 0o600 });
     return Submon.add(s, task);
   }
 
-  // subagents made together launched: the first now, the rest once it has
+  // submons made together launched: the first now, the rest once it has
   // begun to answer, so they find its view in the prompt cache; the first
   // that can't start lets the rest go at once
   export function begin(ids: string[]): void {
@@ -301,7 +301,7 @@ export namespace Submons {
     rest.forEach(next_run);
   }
 
-  // whether a subagent's holder may be tried again now, counted if so
+  // whether a submon's holder may be tried again now, counted if so
   function retry(id: string): boolean {
     const now = Date.now();
     const tried = (TRIED.get(id) ?? []).filter((at) => now - at < RETRIES_IN);
@@ -310,7 +310,7 @@ export namespace Submons {
   }
 
   // the holder is gone, its log taken in: a run it left unfinished
-  // failed, to resume, or a subagent's at work tried again; a run the
+  // failed, to resume, or a submon's at work tried again; a run the
   // record started whose holder never launched (the server stopped first)
   // launches
   function gone(id: string, was: Holder): void {
@@ -341,7 +341,7 @@ export namespace Submons {
     Submon.unheard(id).filter((say) => say.mode !== "queue").forEach((say) => Holders.send(id, { $: "say", id: say.id, text: say.text }));
   }
 
-  // a call of Montroop's tools its holder sent, run once: its result sent
+  // a call of Monhive's tools its holder sent, run once: its result sent
   // as soon as it's in, and again each time the holder tells the call
   // again till it took it. One a server before this one started runs
   // again, as Tools.held_call says
@@ -355,7 +355,7 @@ export namespace Submons {
       Holders.send(id, { $: "result", id: c, out: Wire.out(JSON.parse(kept.out)) });
       return;
     }
-    // a tool a subagent's options leave out is refused here too
+    // a tool a submon's options leave out is refused here too
     const sub = job_of(s);
     const offered = typeof sub !== "string" && kit_of(s, sub).some((t) => t.name === tool);
     if (!offered) {
@@ -510,7 +510,7 @@ export namespace Submons {
   }
 
   // what a run's holder starts on: a run tried again on a Claude Code
-  // session is told it was cut off
+  // submon is told it was cut off
   function prompt_of(s: Submon, run: Run): string {
     return run.attempts > 1 && s.sdk !== "" ? AGAIN + run.prompt : run.prompt;
   }
@@ -519,9 +519,9 @@ export namespace Submons {
     return run.n + "." + run.attempts;
   }
 
-  // into the agent's chat, unless it's there already, or to a lead;
+  // into the mon's chat, unless it's there already, or to a lead;
   // marked sent once it is. One not taken is tried again, less
-  // often each time, while the server runs and its agent is there, and at
+  // often each time, while the server runs and its mon is there, and at
   // its next boot
   function deliver(w: Kept): void {
     if (!SENDING.has(w.id)) {
@@ -544,7 +544,7 @@ export namespace Submons {
     });
   }
 
-  // a wake to a subagent, as a message from its request: false, to try
+  // a wake to a submon, as a message from its request: false, to try
   // again (its holder still stopping, or no room for a new run); one it
   // can't take any more (stood down, archived) is dropped
   function woken(w: Kept): boolean {
@@ -574,7 +574,7 @@ export namespace Submons {
     HOOKS.change();
   }
 
-  // a subagent's message to whoever started it (its message tool), kept
+  // a submon's message to whoever started it (its message tool), kept
   // once per call
   export function message(id: string, call: string, text: string): Out {
     if (text.trim() === "") {
@@ -584,7 +584,7 @@ export namespace Submons {
     return { text: "Sent.", fail: false };
   }
 
-  // the report of a device's job a subagent started, to it, as a message
+  // the report of a device's job a submon started, to it, as a message
   // that steers its run at work or starts its next (key: what makes it
   // taken once); false: it can't take one (gone, archived, stopped or
   // failed)
@@ -597,14 +597,14 @@ export namespace Submons {
     return true;
   }
 
-  // whether a device's job the subagent started for its latest task runs,
-  // or one a worker of its started for the worker's
+  // whether a device's job the submon started for its latest task runs,
+  // or one a submon of its started for the submon's
   function jobs(id: string): boolean {
     const s = Submon.get(id);
     return s !== null && HOOKS.tools !== null && (Tools.bg(HOOKS.tools, (j) => j.session === id && j.ask === s.asks).length > 0 || led_by(s).some((w) => jobs(w.id)));
   }
 
-  // which of its tasks a device's job the subagent starts now is for
+  // which of its tasks a device's job the submon starts now is for
   export function asks(id: string): number {
     return Submon.get(id)?.asks ?? 0;
   }
@@ -637,7 +637,7 @@ export namespace Submons {
     return { text: "Cancelled " + timer + ".", fail: false };
   }
 
-  // a message to a session: into its run if one is at work (steer), or
+  // a message to a submon: into its run if one is at work (steer), or
   // kept for its next run (queue), else it starts the next; request: the
   // caller's id for it, so a retry sends it once; about: a wake's, with no
   // caller to tell, whoever started it is told of a run that can't start;
@@ -679,7 +679,7 @@ export namespace Submons {
     return why === null ? "started" : { why };
   }
 
-  // the session's latest run tried again where it stopped (its holder
+  // the submon's latest run tried again where it stopped (its holder
   // gone, or stopped)
   function resume(id: string): string | null {
     const s = Submon.get(id);
@@ -699,9 +699,9 @@ export namespace Submons {
 
   // its holder and everything it started killed (the whole unit), its
   // browser closed; the messages it didn't take in are dropped with it; a
-  // lead's workers stopped first and its schedules cancelled (one whose run
-  // is over stands down so too). by: the user, or its agent stopping a
-  // lead's worker: whoever started it is told who; why: for its record
+  // lead's submons stopped first and its schedules cancelled (one whose run
+  // is over stands down so too). by: the user, or its mon stopping a
+  // lead's submon: whoever started it is told who; why: for its record
   function stop(id: string, by: "user" | "agent" | null, why = ""): string | null {
     const s = Submon.get(id);
     const run = Submon.run(id);
@@ -722,13 +722,13 @@ export namespace Submons {
     return null;
   }
 
-  // the subagents a lead started, not archived
+  // the submons a lead started, not archived
   function led_by(s: Submon): Submon[] {
     return Submon.list(s.agent).filter((x) => x.parent === s.id);
   }
 
   // its worktree and branch removed, the record kept, its schedules
-  // cancelled; a lead's workers archived first; force: even with work found
+  // cancelled; a lead's submons archived first; force: even with work found
   // nowhere else
   function archive(id: string, force: boolean): string | null {
     const s = Submon.get(id);
@@ -764,7 +764,7 @@ export namespace Submons {
     return null;
   }
 
-  // each subagent its agent started, with its workers, archived once
+  // each submon its mon started, with its submons, archived once
   // none of them was at work (a run, its holder, a device's job it
   // started, a schedule, a wake from or to it not yet delivered) for days
   // before now; one archiving would lose work of is left, with why; days
@@ -805,7 +805,7 @@ export namespace Submons {
     return [s, ...led_by(s).flatMap(family)];
   }
 
-  // what the session told, after seq, at most n; or with before, the
+  // what the submon told, after seq, at most n; or with before, the
   // last n before it
   function log(id: string, after: number, n: number, before: number | null): Told[] {
     const s = Submon.get(id);
@@ -813,7 +813,7 @@ export namespace Submons {
     return before === null ? all.filter((t) => t.seq > after).slice(0, n) : all.filter((t) => t.seq < before).slice(-n || all.length);
   }
 
-  // the subagent as the app shows it
+  // the submon as the app shows it
   export function row(s: Submon): SubmonRow {
     const told = lately(s);
     const run = Submon.run(s.id);
@@ -855,7 +855,7 @@ export namespace Submons {
     return { seq: t.seq, last: last === "" ? l.last : last, tool: last === "" ? l.tool : t.ev.k === "tool", until: t.ev.k === "limit" ? t.ev.until : GOES_ON.has(t.ev.k) ? null : l.until, extra: t.ev.k === "limit" ? t.ev.extra === true : l.extra, used: t.ev.k === "used" ? t.ev.tokens : l.used, window: t.ev.k === "used" && t.ev.window !== undefined ? t.ev.window : l.window };
   }
 
-  // the session's page, with a page of its log (log)
+  // the submon's page, with a page of its log (log)
   function page(s: Submon, after: number, n: number, before: number | null): SubmonDetail {
     return {
       ...row(s),
@@ -871,15 +871,15 @@ export namespace Submons {
     };
   }
 
-  // the session's media files, oldest first
+  // the submon's media files, oldest first
   function media(s: Submon): string[] {
     const dir = path.join(s.dir, MEDIA);
     const names = fs.existsSync(dir) ? fs.readdirSync(dir).filter((f) => FILE.test(f) && fs.statSync(path.join(dir, f)).isFile()) : [];
     return names.map((f) => ({ f, at: fs.statSync(path.join(dir, f)).mtimeMs })).sort((a, b) => a.at - b.at).map(({ f }) => f);
   }
 
-  // a subagent of agent's once its run is over, or ms on, or the waiter
-  // gone (as it is then); null: agent has no such subagent, archived or not
+  // a submon of mon's once its run is over, or ms on, or the waiter
+  // gone (as it is then); null: mon has no such submon, archived or not
   export async function waited(mon: string, id: string, ms: number, signal: AbortSignal): Promise<Waited | null> {
     const end = Date.now() + ms;
     for (;;) {
@@ -895,8 +895,8 @@ export namespace Submons {
     }
   }
 
-  // what the subagent tool does but start, by name: on all the agent's
-  // subagents, its leads' workers too, or on a lead's own workers
+  // what the subagent tool does but start, by name: on all the mon's
+  // submons, its leads' submons too, or on a lead's own submons
   export function act(mon: string, args: Record<string, unknown>, by: By): Out {
     const arg = (k: string) => (args[k] === undefined || args[k] === null ? "" : text_of(args[k]).trim());
     const ok = (text: string): Out => ({ text, fail: false });
@@ -986,7 +986,7 @@ export namespace Submons {
       "";
   }
 
-  // what an event shows as the session's latest line in the app; "": none
+  // what an event shows as the submon's latest line in the app; "": none
   function latest_of(ev: Ev): string {
     return line(ev.k === "tool" ? ev.name + " " + call_gist(call_parse(ev.name + " " + ev.input)) : body_of(ev), LINE);
   }

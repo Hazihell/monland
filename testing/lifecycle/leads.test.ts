@@ -9,12 +9,12 @@ afterAll(down);
 
 const LEAD = ["mcp__montroop__subagent", "mcp__montroop__schedule", "mcp__montroop__schedules", "mcp__montroop__unschedule"];
 
-// a subagent of k's agent, by name, once listed
+// a submon of k's mon, by name, once listed
 async function named(k: Monhive, name: string): Promise<{ id: string; status: string; parent: string }> {
   return await until("subagent " + name, async () => ((await k.api("GET", "/api/sessions?agent=" + k.mon)).json as unknown as Array<{ id: string; name: string; status: string; parent: string }>).find((x) => x.name === name));
 }
 
-// a gate()'s command in a worker's worktree let go, by the worker's name
+// a gate()'s command in a submon's worktree let go, by the submon's name
 async function open(k: Monhive, name: string, gate: string): Promise<void> {
   fs.writeFileSync(path.join((await page(k, (await named(k, name)).id)).worktree, gate), "");
 }

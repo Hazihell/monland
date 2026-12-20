@@ -91,7 +91,7 @@ const HOME = process.env.HOME || os.homedir();
 // with no CLAUDE_CONFIG_DIR, its global config beside it (~/.claude.json)
 export const CLAUDE_HOME = path.join(HOME, ".claude");
 
-// the Claude account an agent takes unless set to another: CLAUDE_HOME's
+// the Claude account a mon takes unless set to another: CLAUDE_HOME's
 export const PERSONAL = "personal";
 
 // another Claude account's name, its sign-in in DIR/claude-<name>
@@ -107,7 +107,7 @@ export const CODEX_HOME = DIR + "/codex";
 // the codex Codex runs ("": the one on PATH)
 export const CODEX      = config_path(config_get("codex", ""));
 
-// the agent-browser a subagent's browser runs ("": the one on PATH)
+// the agent-browser a submon's browser runs ("": the one on PATH)
 export const AGENT_BROWSER = config_path(config_get("agent_browser", ""));
 
 const ENV_KEYS: Record<string, string> = Object.fromEntries(Object.entries(VARS).map(([name, v]) => [name, config_key(v)]));
@@ -131,7 +131,7 @@ export let   SUMMARY_MODEL  = MADE.compactor;
 export let   SUMMARY_CONTEXT = MADE.context;
 export let   ARCHIVE_DAYS  = MADE.archive;
 export let   WORKTREE_DAYS = MADE.worktree;
-// the MCP servers switched off in Settings, for every agent (config.json's mcp_off)
+// the MCP servers switched off in Settings, for every mon (config.json's mcp_off)
 export let   MCP_OFF    = MADE.off;
 
 

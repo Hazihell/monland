@@ -11,7 +11,7 @@ afterAll(down);
 
 type Json = Record<string, unknown>;
 
-// a token made in the app's settings for agent, its secret and id
+// a token made in the app's settings for mon, its secret and id
 async function token(k: Monhive, name: string, mon = k.mon): Promise<{ secret: string; id: string }> {
   const r = await k.api("POST", "/api/tokens", { agent: mon, name });
   return { secret: String(r.json.secret), id: String(r.json.id) };
@@ -30,7 +30,7 @@ async function monhive(k: Monhive, secret: string, args: string[], stdin = ""): 
   return { code, out, err };
 }
 
-// a turn of the agent's on a message sent now has begun: whatever was
+// a turn of the mon's on a message sent now has begun: whatever was
 // sent to it before is in its chat by then
 async function settled(k: Monhive, t: string): Promise<void> {
   await k.tell(t + ": settle");
@@ -179,7 +179,7 @@ function decrypt(body: Buffer, ua: crypto.ECDH, auth: Buffer): string {
   return plain.subarray(0, plain.lastIndexOf(2)).toString("utf8");
 }
 
-// a timer of the agent's due now: the server killed, the timer's time set
+// a timer of the mon's due now: the server killed, the timer's time set
 // past in its saved chat, and the server started again, which runs what
 // came due while it was down
 // (the time it set)
@@ -214,12 +214,12 @@ async function link(k: Monhive, name: string, signin: string): Promise<Link> {
   };
 }
 
-// the agent's timers as its chat keeps them
+// the mon's timers as its chat keeps them
 function timers(k: Monhive): Array<{ id: string; at: string; run: { failed: number; owed: string | null } }> {
   return (JSON.parse(fs.readFileSync(path.join(k.dir, "agents", k.mon, "view.json"), "utf8")) as { timers: Array<{ id: string; at: string; run: { failed: number; owed: string | null } }> }).timers;
 }
 
-// a run timer the agent schedules with its schedule tool, on device box,
+// a run timer the mon schedules with its schedule tool, on device box,
 // its cron yearly so it comes only when a test makes it due
 async function scheduled(k: Monhive, t: string, command: string, more: Json = {}): Promise<string> {
   await fake.next(t + ": schedule", { what: "tool", calls: [["schedule", { action: "run", cron: "0 0 1 1 *", zone: "UTC", device: "box", command, ...more }]] });

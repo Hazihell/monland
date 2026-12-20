@@ -17,7 +17,7 @@ async function other(k: Monhive): Promise<string> {
 
 type State = { limit?: unknown; again?: { limit: boolean } | null };
 
-// the agent's chat state as the app is told it as it opens
+// the mon's chat state as the app is told it as it opens
 async function state(k: Monhive): Promise<State> {
   const ws = new WebSocket(k.url.replace("http", "ws") + "/ws?wire=" + WIRE + "&agent=" + k.mon, { headers: { cookie: k.cookie } } as unknown as string[]);
   try {
@@ -46,7 +46,7 @@ async function replies(k: Monhive, from: string): Promise<string[]> {
   return all.slice(all.findIndex((m) => m.text.startsWith(from))).filter((m) => m.kind === "reply").map((m) => m.text);
 }
 
-// the agent's reply to t's first message, long enough for its compactor to
+// the mon's reply to t's first message, long enough for its compactor to
 // summarize, the compactor's call for it refused by a usage limit an hour
 // away, which every call on the account then meets till fake.lift(reset)
 async function summary_model_limited(k: Monhive, t: string, reset: number): Promise<void> {

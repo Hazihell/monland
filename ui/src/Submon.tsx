@@ -20,7 +20,7 @@ import { todo_left, TodoList, useTodo } from "./Todo.tsx";
 import { viewer_open } from "./Viewer.tsx";
 import { useNow, useSubmons, submon_act, submon_live, submon_stoppable, led_by, STATES, SubmonFace, SubmonLine, SubmonState, SubmonStop } from "./Submons.tsx";
 
-// one subagent's page: what it is and does now, how it runs, its log as
+// one submon's page: what it is and does now, how it runs, its log as
 // it comes (newest at the bottom, followed while at the bottom), its
 // result and media, and a box to message it
 
@@ -34,14 +34,14 @@ const AS: Record<string, string> = { Bash: "shell", Read: "read", Write: "write"
 // what a log line for each kind of entry never shows
 const QUIET = new Set(["began", "heard", "result", "used", "lifted"]);
 
-// the subagent as the server has it; "gone": it has none such; null: it
+// the submon as the server has it; "gone": it has none such; null: it
 // could not be reached
 async function load(id: string, query: string): Promise<SubmonDetail | "gone" | null> {
   const res = await fetch("/api/sessions/" + id + "?" + query).catch(() => null);
   return res?.status === 404 ? "gone" : res?.ok === true ? ((await res.json()) as SubmonDetail) : null;
 }
 
-// the subagent and its log: the latest page, then what comes after it each
+// the submon and its log: the latest page, then what comes after it each
 // time its row in the team changes (moved) or again is called, and earlier
 // pages as asked
 function useDetail(id: string, moved: string): { d: SubmonDetail | null; log: Told[]; gone: boolean; earlier: () => void; again: () => void } {
@@ -80,7 +80,7 @@ function useDetail(id: string, moved: string): { d: SubmonDetail | null; log: To
   return { d, log, gone, earlier, again: () => setAsked((n) => n + 1) };
 }
 
-// a media file of the subagent's, a picture opening in the viewer
+// a media file of the submon's, a picture opening in the viewer
 function Media({ id, name }: { id: string; name: string }): ReactNode {
   const url = "/api/sessions/" + id + "/media/" + encodeURIComponent(name);
   if (VIDEO.test(name)) {
@@ -168,7 +168,7 @@ function Entry({ t, result, media, id }: { t: Told; result: { text: string; erro
   );
 }
 
-// the box that messages the subagent: steer goes into the run at work at
+// the box that messages the submon: steer goes into the run at work at
 // its next step, queue waits for the run to end; one that ended starts
 // again on either; sent: one went
 function SayBox({ id, name, live, sent }: { id: string; name: string; live: boolean; sent: () => void }): ReactNode {
@@ -218,8 +218,8 @@ function SayBox({ id, name, live, sent }: { id: string; name: string; live: bool
   );
 }
 
-// where it stands among its agent's subagents: the lead that started it,
-// the workers it leads, and the schedules that wake it, each worker and the
+// where it stands among its mon's submons: the lead that started it,
+// the submons it leads, and the schedules that wake it, each submon and the
 // lead opening its page
 function Kin({ mon, row, submons, timers, now }: { mon: string; row: SubmonRow; submons: SubmonRow[]; timers: Timer[]; now: number }): ReactNode {
   const lead = submons.find((w) => w.id === row.parent);

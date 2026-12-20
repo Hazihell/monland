@@ -3,7 +3,7 @@
 // What scripts call: a request signed with a token (Token) acts as the
 // token's mon, calling that mon's own tools as the mon's call of them
 // would (Tools.scripted), and nothing else; or
-// waits on one of that mon's subagents till its run is over. `troop
+// waits on one of that mon's submons till its run is over. `troop
 // message`, `troop notify` and `troop subagent` (Remote) are its clients.
 
 import { rec } from "./lib/json.ts";
@@ -19,7 +19,7 @@ export namespace Script {
 
   // POST /api/script/<tool> { its arguments }: the token's mon's tool, its
   // text and data back (409: the tool said no); GET
-  // /api/script/subagent/<id>?wait=<s>: that subagent's state once its
+  // /api/script/subagent/<id>?wait=<s>: that submon's state once its
   // run is over, or s on
   export async function http(req: Request, p: string, tools: Tools): Promise<Response> {
     const t = Token.of(req);

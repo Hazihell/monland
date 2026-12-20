@@ -11,8 +11,8 @@ import { Face } from "./Avatar.tsx";
 import { note, useMonhive, submon_mood } from "./Monhive.ts";
 import { Dots } from "./Pages.tsx";
 
-// an agent's subagents as the app shows them: in its list of what runs,
-// each lead's workers under it (each opens its page, one at work stops
+// a mon's submons as the app shows them: in its list of what runs,
+// each lead's submons under it (each opens its page, one at work stops
 // from there), and what they do
 
 const NO_SUBMONS: SubmonRow[] = [];
@@ -25,12 +25,12 @@ export function submon_live(w: SubmonRow): boolean {
   return w.status === "running";
 }
 
-// the workers a lead started, newest first
+// the submons a lead started, newest first
 export function led_by(submons: SubmonRow[], w: SubmonRow): SubmonRow[] {
   return submons.filter((x) => x.parent === w.id);
 }
 
-// whether a stop does something to it: it runs, has workers at work, or
+// whether a stop does something to it: it runs, has submons at work, or
 // schedules that would wake it
 export function submon_stoppable(submons: SubmonRow[], w: SubmonRow): boolean {
   return submon_live(w) || w.next !== null || led_by(submons, w).some(submon_live);

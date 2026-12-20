@@ -7,7 +7,7 @@ import { halt, transient } from "../../Service.ts";
 import { Submon } from "../../Submon.ts";
 import { until } from "../rig.ts";
 
-// a subagent's use as its agent is told it: cores and GB now, then at most
+// a submon's use as its mon is told it: cores and GB now, then at most
 const TOLD = /^uses now (\d+\.\d) cores and (\d+\.\d) GB; at most (\d+\.\d) cores and (\d+\.\d) GB so far$/;
 
 test("a running subagent uses what its process tree uses now, and at most what it used at a reading in its run, which is told after the run too, not as a new run's", async () => {

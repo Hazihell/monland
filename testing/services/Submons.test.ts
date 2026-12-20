@@ -37,7 +37,7 @@ test("a subagent's read shows the usage limit its run waits out", () => {
   expect(Submons.act("owner1", { action: "read", name: "mine" }, { as: "agent" }).text).toMatch(/\n1 limit: waits for a usage limit, till .*\d\d:\d\d$/);
 });
 
-// a subagent on a ChatGPT plan, its log as given, as the app lists it
+// a submon on a ChatGPT plan, its log as given, as the app lists it
 function listed(id: string, log: Ev[]): ReturnType<typeof Submons.row> {
   const s = Submon.add({ id, name: "s-" + id, agent: "owner2", repo: "", base: "", branch: "", worktree: "/scratch/owner2/sessions/s-" + id, provider: "openai", account: "chatgpt", model: "gpt-6.2-astra", effort: "high", memory: 0, write: 1, dir: path.join(DIR, "sessions", id), script: "", parent: "", report: "agent", ephemeral: 0 }, "tally the herons");
   fs.mkdirSync(s.dir, { recursive: true });

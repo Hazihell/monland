@@ -15,7 +15,7 @@ const TRY: Mood[] = ["idle", "thinking", "working", "writing", "asking", "done",
 
 type Saved = { id: string; name: string; about: string; prompt: string };
 
-// the agent's other fields go back as they are: the server takes an agent whole
+// the mon's other fields go back as they are: the server takes a mon whole
 async function save(mon: string, look: Drawn): Promise<string> {
   const res = await fetch("/api/agents").catch(() => null);
   const all = res?.ok === true ? ((await res.json().catch(() => null)) as { agents: Saved[] } | null) : null;
@@ -35,7 +35,7 @@ function Colors({ list, on, pick, label }: { list: string[]; on: string; pick: (
   );
 }
 
-// the avatar's editor, opened once the agent is known: every pick shows on
+// the avatar's editor, opened once the mon is known: every pick shows on
 // the big one at once, in the mood chosen to try it
 function Editor({ mon, mon_row }: { mon: string; mon_row: MonRow }): ReactNode {
   const back = useBack("/a/" + mon + "/edit");

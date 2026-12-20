@@ -70,7 +70,7 @@ let due = false;
 // are made again when anything else comes
 let rows_due = true;
 
-// what the agent of the chat held does now, as its avatar shows it
+// what the mon of the chat held does now, as its avatar shows it
 function mood(): Mood {
   if (View.view_offline(v) || v.limit !== null) {
     return "sleeping";
@@ -82,7 +82,7 @@ function mood(): Mood {
   return last.kind === "mind" ? "thinking" : last.kind === "reply" ? "writing" : "working";
 }
 
-// an agent's mood in a list: the held chat's is known closely, another's
+// a mon's mood in a list: the held chat's is known closely, another's
 // from what the team list says of it
 export function mood_of(m: MonRow, s: { mon: string; loaded: boolean; mood: Mood }): Mood {
   if (m.id === s.mon && s.loaded) {
@@ -108,7 +108,7 @@ const SUBMON_SAID: Record<SubmonMood, [string, string]> = {
   error    : ["failed", "failed"],
 };
 
-// the subagents that matter now, in one sentence for a
+// the submons that matter now, in one sentence for a
 // screen reader
 export function submons_said(submons: SubmonRow[]): string {
   const states = submons.map(submon_mood).filter((m) => m !== null);
@@ -200,7 +200,7 @@ function hear(msg: Server): void {
   for (const out of View.view_hear(v, msg)) {
     View.link_send(v, out);
   }
-  // an agent gone keeps no copy here
+  // a mon gone keeps no copy here
   if (msg.$ === "team") {
     copy_keys().filter((k) => !v.team.some((m) => k === COPY + m.id)).forEach((k) => localStorage.removeItem(k));
   }
@@ -474,8 +474,8 @@ export async function boot(go: (url: string) => void): Promise<void> {
   setInterval(seen, View.USE_PING);
 }
 
-// the chat the screen shows now, null for none (the agent list); read
-// false holds an agent for one of its pages (what runs, its memory)
+// the chat the screen shows now, null for none (the mon list); read
+// false holds a mon for one of its pages (what runs, its memory)
 // without its chat on screen
 export function show(mon: string | null, read = true): void {
   SEEN.agent = read ? mon : null;
@@ -515,7 +515,7 @@ export function voice(audio: Blob): Promise<Answer> {
   });
 }
 
-// past chats, read in this browser, into an agent's memory
+// past chats, read in this browser, into a mon's memory
 export function import_send(mon: string, body: () => Promise<Blob>): Promise<Answer> {
   return new Promise((done) => {
     View.link_send(v, { $: "import", body, agent: mon }, done);

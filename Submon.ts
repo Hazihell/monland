@@ -1,13 +1,13 @@
-// Session
-// =======
-// A subagent's record in montroop.db, kept across server restarts. A
-// session has runs (a message it works on until it's done with it), each
-// tried again (an attempt) when its holder died; the calls of Montroop's
+// Submon
+// ======
+// A submon's record in montroop.db, kept across server restarts. A
+// submon has runs (a message it works on until it's done with it), each
+// tried again (an attempt) when its holder died; the calls of Monhive's
 // tools its holder had the server run; the messages sent to it not yet
-// taken in; the messages that wake its agent or the subagent that started
+// taken in; the messages that wake its mon or the submon that started
 // it: that it's done once nothing is left under it, that it failed at
-// once, what it says with the message tool; the schedules of a subagent
-// that leads workers of its own.
+// once, what it says with the message tool; the schedules of a submon
+// that leads submons of its own.
 
 import type { Database } from "bun:sqlite";
 import type { Out } from "./protocol/model.ts";
@@ -16,7 +16,7 @@ import { timer_fired, timer_say, type Timer } from "./lib/timer.ts";
 import { Wire, type Told } from "./Wire.ts";
 import { wake_text, type Wake } from "./lib/wake.ts";
 
-// who a subagent is in its agent's chat
+// who a submon is in its mon's chat
 const SUBMON = "Subagent ";
 
 export type Status = "running" | "done" | "failed" | "stopped";
@@ -24,19 +24,19 @@ export type Status = "running" | "done" | "failed" | "stopped";
 // run: a new run or attempt
 type Step = "ended" | "failed" | "stop" | "run";
 
-// A subagent (one its agent started with the subagent tool) is a session:
-// it runs on its provider's driver, as its job file says (Sessions). repo:
+// A submon (one its mon started with the subagent tool) is a session:
+// it runs on its provider's driver, as its job file says (Submons). repo:
 // "" for none, its worktree then its own folder; branch: "" for none (no
 // repo, or a detached worktree); account: its account at its provider (a
 // Claude plan's name, "" for personal; key, an API key; chatgpt, the
 // ChatGPT plan); model, effort: its own ("": the account's default);
-// memory: 1 if it reads its agent's memory; write: 0 if its edit tools are
-// denied; dir: its folder in Montroop's, with its log; sdk: the
+// memory: 1 if it reads its mon's memory; write: 0 if its edit tools are
+// denied; dir: its folder in Monhive's, with its log; sdk: the
 // provider's session it resumes; ack: the last of its holder's events taken in; launches: its
 // holders so far; unit, sock: the latest one's systemd unit and socket, as
 // named at its launch; last: its latest words; script: the name of the
-// token whose script started it ("": its agent); parent: the id of the
-// subagent that started it ("": its agent); report: "agent" if its end
+// token whose script started it ("": its mon); parent: the id of the
+// submon that started it ("": its mon); report: "agent" if its end
 // wakes whoever started it, "none" if nothing does; ephemeral: 1 if it's
 // archived once its run is over; asks: how many messages whoever started
 // it has sent it, which tells which of the tasks it was given a device's
@@ -51,11 +51,11 @@ export type Submon = {
 
 export type Report = "agent" | "none";
 
-// report: what the session gave as the run's result
+// report: what the submon gave as the run's result
 export type Run = { session: string; n: number; prompt: string; status: Status; attempts: number; why: string; report: string; started: number; ended: number | null };
 
 // input: its arguments as JSON; out: what it did as JSON, null while it
-// runs; kept till its holder took the result, or the session's work ended
+// runs; kept till its holder took the result, or the submon's work ended
 type Called = { id: string; session: string; tool: string; input: string; out: string | null; at: number };
 
 // queue: taken in once the run at work ends; steer: into it now
@@ -63,13 +63,13 @@ export type Mode = "queue" | "steer";
 
 type Say = { id: string; session: string; text: string; mode: Mode; at: number };
 
-// a wake kept to deliver: into its agent's chat, or (session) to a
-// subagent (a lead, of its workers and schedules; any, of the devices'
+// a wake kept to deliver: into its mon's chat, or (session) to a
+// submon (a lead, of its submons and schedules; any, of the devices'
 // jobs it started), which it steers or runs again
 export type Kept = Wake & { session: string };
 
 // what the server does once a change to the record is in: deliver a wake;
-// stop the calls of Montroop's tools the session still runs, its work
+// stop the calls of Monhive's tools the submon still runs, its work
 // over; launch the run started on the messages not taken in
 export type Effect =
   | { do: "wake"; wake: Kept }
@@ -80,8 +80,8 @@ export type Effect =
 // step is taken)
 type Note = { about: string; text: string };
 
-// whether a device's job a session started for its latest task runs (or
-// a worker's of its, for the worker's), which the server knows and the
+// whether a device's job a submon started for its latest task runs (or
+// a submon's of its, for the submon's), which the server knows and the
 // record doesn't
 type Jobs = (submon: string) => boolean;
 
@@ -152,7 +152,7 @@ export namespace Submon {
     return NEXT[status][step] ?? null;
   }
 
-  // who it is in its agent's wakes
+  // who it is in its mon's wakes
   export function label(s: Pick<Submon, "name">): string {
     return SUBMON + s.name;
   }
@@ -172,7 +172,7 @@ export namespace Submon {
     return (opened().query("select * from work_sessions where id = ?").get(id) as Submon | null) ?? null;
   }
 
-  // an agent's sessions not archived, or everyone's, newest first
+  // a mon's submons not archived, or everyone's, newest first
   export function list(mon: string | null): Submon[] {
     return opened().query("select * from work_sessions where (? is null or agent = ?) and archived = 0 order by made desc").all(mon, mon) as Submon[];
   }
@@ -221,7 +221,7 @@ export namespace Submon {
     } else if (ev.k === "heard") {
       db.query("update work_says set heard = 1 where id = ?").run(ev.id);
     } else if (ev.k === "end") {
-      // a subagent's result is its last reply
+      // a submon's result is its last reply
       if (ev.ok && live) {
         db.query("update work_runs set report = ? where session = ? and n = (select max(n) from work_runs where session = ?)").run(ev.text, s.id, s.id);
       }
@@ -237,7 +237,7 @@ export namespace Submon {
     return [];
   }
 
-  // a step taken by the session and its latest run; the status it's in
+  // a step taken by the submon and its latest run; the status it's in
   // now, or null if the step can't happen in the one it was in. Out of
   // work, the calls it sent are forgotten; stopped, the messages it
   // hadn't taken in are dropped; failed, its schedules are cancelled
@@ -265,7 +265,7 @@ export namespace Submon {
 
   // a wake message kept to send, in the transaction of the step it tells,
   // to whoever started it: done once nothing is left under it (settled),
-  // failed or stopped at once, a failed one naming its workers still at
+  // failed or stopped at once, a failed one naming its submons still at
   // work; one that reports to no one wakes no one
   function noted(db: Database, s: Submon, about: string, to: Status, text: string, jobs: Jobs): Effect[] {
     if (to === "done") {
@@ -290,7 +290,7 @@ export namespace Submon {
     return kept(db, { id: "session " + id + " done " + latest.n + "." + latest.attempts, agent: s.agent, session: s.parent, text: wake_text("subagent", s.name, "done: " + Wire.clip(latest.report.trim() || NOTHING)) });
   }
 
-  // whether a worker of its is at work, a wake waits for it, a message to
+  // whether a submon of its is at work, a wake waits for it, a message to
   // it isn't taken in, or it has a schedule
   function busy(db: Database, id: string): boolean {
     const row = db.query("select exists (" + LEAD_SUBMONS + ") or exists (select 1 from work_wakes where session = ?1 and sent = 0) or exists (select 1 from work_says where session = ?1 and heard = 0) or exists (select 1 from work_timers where session = ?1) as busy").get(id) as { busy: number };
@@ -323,9 +323,9 @@ export namespace Submon {
   }
 
   // the server's own step out of work (its holder gone or never started,
-  // or stopped), with the wake that tells its agent, if any, and its
+  // or stopped), with the wake that tells its mon, if any, and its
   // lead's done if that left nothing under it; a stop with no note (a
-  // stopped lead stopping its workers first) tells the lead nothing; null:
+  // stopped lead stopping its submons first) tells the lead nothing; null:
   // it can't be taken now
   export function move(id: string, by: "failed" | "stop", why: string, note: Note | null, jobs: Jobs): Effect[] | null {
     const db = opened();
@@ -340,7 +340,7 @@ export namespace Submon {
   }
 
   // a new run (prompt) or, without, the latest run tried again; says: the
-  // messages it starts on, taken in as a queued one is. null: the session
+  // messages it starts on, taken in as a queued one is. null: the submon
   // is at work, or has none
   export function again(id: string, prompt: string | null, says: string[] = []): Run | null {
     const db = opened();
@@ -391,7 +391,7 @@ export namespace Submon {
     return opened().query("select * from work_calls where session = ?").all(submon) as Called[];
   }
 
-  // a call its holder sent, once; false: it came already, or the session
+  // a call its holder sent, once; false: it came already, or the submon
   // is out of work
   export function calling(c: Omit<Called, "out">): boolean {
     return opened().query("insert or ignore into work_calls (id, session, tool, input, at) select ?, ?, ?, ?, ? where exists (select 1 from work_sessions where id = ? and status = 'running')").run(c.id, c.session, c.tool, c.input, c.at, c.session).changes > 0;
@@ -405,7 +405,7 @@ export namespace Submon {
     opened().query("delete from work_calls where id = ?").run(id);
   }
 
-  // a message for the session; false: one with that id came already
+  // a message for the submon; false: one with that id came already
   export function say(s: Say): boolean {
     return opened().query("insert or ignore into work_says (id, session, text, mode, at) values (?, ?, ?, ?, ?)").run(s.id, s.session, s.text, s.mode, s.at).changes > 0;
   }
@@ -414,7 +414,7 @@ export namespace Submon {
     opened().query("delete from work_says where id = ?").run(id);
   }
 
-  // every message sent to the session; heard: 1 taken in by it, 0 not
+  // every message sent to the submon; heard: 1 taken in by it, 0 not
   // yet, -1 dropped (it was stopped first)
   export function says(submon: string): Array<Say & { heard: number }> {
     return opened().query("select id, session, text, mode, heard, at from work_says where session = ? order by at").all(submon) as Array<Say & { heard: number }>;
@@ -433,7 +433,7 @@ export namespace Submon {
     return opened().query("select 1 from work_wakes where id = ? and sent = 0").get(id) !== null;
   }
 
-  // whether a wake about the session (its end, a message of its) is still
+  // whether a wake about the submon (its end, a message of its) is still
   // to deliver to whoever started it
   export function untold(id: string): boolean {
     return opened().query("select 1 from work_wakes where substr(id, 1, length(?1)) = ?1 and sent = 0").get("session " + id + " ") !== null;
@@ -448,7 +448,7 @@ export namespace Submon {
     opened().query("update work_wakes set sent = 1 where id = ?").run(id);
   }
 
-  // a subagent's schedules, soonest first
+  // a submon's schedules, soonest first
   export function timers(submon: string): Timer[] {
     const rows = opened().query("select timer from work_timers where session = ?").all(submon) as Array<{ timer: string }>;
     return rows.map((r) => JSON.parse(r.timer) as Timer).sort((a, b) => Date.parse(a.at) - Date.parse(b.at));
@@ -458,12 +458,12 @@ export namespace Submon {
     opened().query("insert into work_timers (id, session, timer) values (?, ?, ?)").run(t.id, submon, JSON.stringify(t));
   }
 
-  // false: the subagent has no such schedule
+  // false: the submon has no such schedule
   export function untimed(submon: string, id: string): boolean {
     return opened().query("delete from work_timers where session = ? and id = ?").run(submon, id).changes > 0;
   }
 
-  // when the next schedule of any subagent comes; null: none
+  // when the next schedule of any submon comes; null: none
   export function next_due(): number | null {
     const all = (opened().query("select timer from work_timers").all() as Array<{ timer: string }>).map((r) => Date.parse((JSON.parse(r.timer) as Timer).at));
     return all.length === 0 ? null : Math.min(...all);
@@ -493,7 +493,7 @@ export namespace Submon {
     })();
   }
 
-  // a subagent stood down: its schedules cancelled and the wakes not yet
+  // a submon stood down: its schedules cancelled and the wakes not yet
   // delivered to it dropped; how many schedules it had
   export function quiet(submon: string): number {
     const db = opened();

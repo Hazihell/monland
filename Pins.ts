@@ -5,10 +5,10 @@ import fs from "node:fs";
 import { Team } from "./Team.ts";
 import { write_whole } from "./Write.ts";
 
-// what the agents learned about the user that must not fade with the
-// memory's compression: one line each, in pins.json in Montroop's dir.
-// mons: the agents it holds for, with their subagents (null: every
-// agent); ids run in one sequence across them all. A pin
+// what the mons learned about the user that must not fade with the
+// memory's compression: one line each, in pins.json in Monhive's dir.
+// mons: the mons it holds for, with their submons (null: every
+// mon); ids run in one sequence across them all. A pin
 // with until is temporary; a lasting one leaves when unused for STALE days
 export type Pin = {
   id    : number;
@@ -71,8 +71,8 @@ function name(id: string): string {
   return Team.get(id)?.name ?? id;
 }
 
-// where a pin's news goes: the active agents it holds for, or the first
-// agent for a shared one or one whose agents are all archived
+// where a pin's news goes: the active mons it holds for, or the first
+// mon for a shared one or one whose mons are all archived
 export function homes(pin: Pin): string[] {
   const active = Team.active().map((a) => a.id);
   const own = (pin.mons ?? []).filter((id) => active.includes(id));
@@ -91,8 +91,8 @@ export function line(pin: Pin): string {
   return pin.id + "|" + pin.text + (pin.from === null ? "" : " (#" + pin.from + ")") + (pin.until === null ? "" : " until " + pin.until);
 }
 
-// the block every turn of mon's gets after the chat (boss: the agent's
-// own, else one of its subagents' or sessions'): no used dates in it, so
+// the block every turn of mon's gets after the chat (for_mon: the mon's
+// own, else one of its submons'): no used dates in it, so
 // marking a pin used leaves the prompt's cache alone
 export function block(mon: string, for_mon: boolean): Block {
   const pins = read().filter((pin) => sees(pin, mon));
@@ -126,7 +126,7 @@ export function sweep(day = today()): { pin: Pin; why: string }[] {
   return gone;
 }
 
-// an agent deleted: it leaves its pins, and the pins only it had go
+// a mon deleted: it leaves its pins, and the pins only it had go
 export function drop(mon: string): void {
   const pins = read().map((pin) => ({ ...pin, mons: pin.mons?.filter((id) => id !== mon) ?? null }));
   write(pins.filter((pin) => pin.mons === null || pin.mons.length > 0));
@@ -165,7 +165,7 @@ function fields(args: Record<string, unknown>): Pick<Pin, "text" | "from" | "unt
   return { text, from, until };
 }
 
-// for: "all" (null), or the agents named, "me" the caller; by default
+// for: "all" (null), or the mons named, "me" the caller; by default
 // the caller alone
 function for_ids(want: unknown, mon: string): string[] | null | string {
   const names = (want === undefined || want === null ? ["me"] : Array.isArray(want) ? want : [want]).map((n) => text_of(n, "").trim());
@@ -194,7 +194,7 @@ function full_why(pins: Pin[], mons: string[] | null): string | null {
   return at === undefined ? null : name(at) + " has " + CAP + " pins of its own, the most kept: propose merges or drops to the user first.";
 }
 
-// the pin tool of mon, the agent calling it: it sees and changes only the
+// the pin tool of mon, the mon calling it: it sees and changes only the
 // pins shared or held for it
 export function tool(args: Record<string, unknown>, mon: string, day = today()): Out {
   const all = read();

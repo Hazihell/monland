@@ -5,7 +5,7 @@ import tailwind from "@tailwindcss/vite";
 import react, { reactCompilerPreset } from "@vitejs/plugin-react";
 import { defineConfig, type Plugin, type ProxyOptions } from "vite";
 
-// the page talks to a Montroop server: TROOP_SERVER names the one a dev or preview
+// the page talks to a Monhive server: TROOP_SERVER names the one a dev or preview
 // run passes its calls to
 const to = process.env.TROOP_SERVER;
 const paths = ["/api", "/auth", "/media", "/image"];

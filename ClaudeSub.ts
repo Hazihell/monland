@@ -22,15 +22,15 @@ const WEB = ["WebSearch"];
 
 // ToolSearch keeps the claude.ai connectors' tool definitions (~140k
 // tokens with four of them) out of every call until Claude looks one up;
-// Montroop's own tools stay loaded, by alwaysLoad in mcp()
+// Monhive's own tools stay loaded, by alwaysLoad in mcp()
 const TOOLS = [...WEB, "ToolSearch"];
 
 const MORE = ["Task", "DesignSync"];
 
-// what every Claude Code of Montroop's runs with, a mon's or a submon's,
+// what every Claude Code of Monhive's runs with, a mon's or a submon's,
 // beside the user's own settings: no updater (many sessions at once would
 // each update the one binary) and no session title asked of its model
-// (Montroop names its sessions)
+// (Monhive names its sessions)
 export const CODE_ENV = {
   CLAUDE_AGENT_SDK_CLIENT_APP        : "montroop",
   DISABLE_AUTOUPDATER                : "1",
@@ -124,7 +124,7 @@ const SLOTS = { busy: 0, waits: [] as Wait[], n: 0 };
 export namespace ClaudeSub {
 
   // the Claude Code it runs: config.json's, else the one installed on this
-  // computer's PATH (Montroop carries none of its own)
+  // computer's PATH (Monhive carries none of its own)
   export function bin(): string {
     const found = Bun.which(config.CLAUDE || "claude");
     if (found === null) {
@@ -526,7 +526,7 @@ export namespace ClaudeSub {
           if (signal.aborted) {
             return {};
           }
-          // Claude Code passes on no note of its tools' list: Montroop gives them
+          // Claude Code passes on no note of its tools' list: Monhive gives them
           // in the first message
           const notes = ask.server === "" ? [] : await Api.notes(url(ask.server), signal);
           await first_message(code, ask, notes);

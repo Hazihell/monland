@@ -27,7 +27,7 @@ function day(at: string | number): string {
 }
 
 // past Claude and ChatGPT chats, read in this browser, picked, then sent
-// into the agent's memory, whose tree the server builds meanwhile
+// into the mon's memory, whose tree the server builds meanwhile
 export default function Importer({ mon, shut }: { mon: string; shut: () => void }): ReactNode {
   const run = useMonhive((s) => s.importing);
   const box = useRef<HTMLDialogElement>(null);

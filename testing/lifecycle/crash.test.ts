@@ -5,7 +5,7 @@ const GONE = "its holder ended before the run did";
 
 afterAll(down);
 
-// a subagent's holder that dies is tried again three times in five minutes;
+// a submon's holder that dies is tried again three times in five minutes;
 // killed once more, it fails: five holders in one test, given twice the time
 const KILLS = 4;
 

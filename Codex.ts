@@ -4,14 +4,14 @@
 // stdio) in the launch's folder, with Codex's own tools, sandbox, config,
 // instructions and compaction, its home the account's (CODEX_HOME), resumed
 // by the thread's id, running until it has nothing left to do: no message
-// waiting, its turn over. Montroop adds to it only its tools, as Codex's
+// waiting, its turn over. Monhive adds to it only its tools, as Codex's
 // dynamic tools in a namespace of their own, each call run by the holder
 // (io.call); and the launch's prompt and first message. Codex asks before
 // every command, file change and MCP call that isn't read-only (the
 // approval policy "untrusted"), so a launch that may not write has its file
 // changes declined; every other request is accepted at once. Codex asks
 // the user questions only in plan mode, which launches don't use; one that
-// does come is refused, as no one here answers it. The ChatGPT sign-in stays Montroop's own (ChatGPT): Codex is handed its access
+// does come is refused, as no one here answers it. The ChatGPT sign-in stays Monhive's own (ChatGPT): Codex is handed its access
 // token and asks for a fresh one when the backend refuses it, so it never
 // holds or refreshes the refresh token. A usage limit is waited out (Limit),
 // then the run goes on with a new turn.
@@ -102,7 +102,7 @@ export namespace Codex {
     const queue: string[] = [];
     const steering = new Set<Promise<void>>();
     // what the model is told of an item once it's done (one of Codex's own
-    // subagents' told to the main thread)
+    // submons' told to the main thread)
     const notes = new Map<string, string>();
     const server = connect(proc, (method, params) => {
       const item = get(params, "item");
@@ -234,7 +234,7 @@ export namespace Codex {
   }
 
   // the codex it runs: config.json's, else the one installed on this
-  // computer's PATH (Montroop carries none of its own)
+  // computer's PATH (Monhive carries none of its own)
   function bin(): string {
     const found = config.CODEX || Bun.which("codex");
     if (found === null || found === "") {
@@ -244,7 +244,7 @@ export namespace Codex {
   }
 
   // the account's Codex home: a plan's own folder (its sign-in stays
-  // Montroop's), an API key's not served here
+  // Monhive's), an API key's not served here
   function home_of(launch: Launch): string {
     if (launch.account.kind !== "plan") {
       throw new Error("Codex runs on a ChatGPT plan's sign-in, not an API key.");
@@ -362,7 +362,7 @@ export namespace Codex {
 
   // the ChatGPT sign-in's access token as Codex takes it, and its
   // account; refused: the backend refused the one handed last, so one
-  // newer is taken (Montroop's own refreshed, unless it was already)
+  // newer is taken (Monhive's own refreshed, unless it was already)
   async function tokens(signin: Signin, refused: boolean): Promise<{ accessToken: string; chatgptAccountId: string; chatgptPlanType: string | null }> {
     const access = await ChatGPT.token(refused ? signin.given : undefined);
     signin.given = access;
@@ -393,7 +393,7 @@ export namespace Codex {
   }
 
   // a request of Codex's: an approval, accepted but for a file change of
-  // a launch that may not write; one of Montroop's tools run by the holder; a
+  // a launch that may not write; one of Monhive's tools run by the holder; a
   // fresh access token; what no one here can answer, refused
   async function answer(method: string, params: unknown, { job, io, signin, note }: Answering): Promise<unknown> {
     const item = str(get(params, "itemId")) ?? null;

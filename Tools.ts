@@ -39,7 +39,7 @@ type Device = {
 
 type Running = { link_id: string; request: DeviceRequest; out: Promise<Out>; end: (out: Out) => void };
 
-// a device's request a server before this one started for a subagent's
+// a device's request a server before this one started for a submon's
 // call, kept till the call asks for it again: its device's request again once
 // the device is back (tracked), its result out; settled: its outcome told
 // unknown, its device not back in time
@@ -47,8 +47,8 @@ type Kept = { device: string; request: DeviceRequest; out: Promise<Out>; end: (o
 
 type Link = { send: (msg: object) => void; live: () => boolean; work: string; scratch: string | null; shell: string | null };
 
-// who makes a call of an agent's tools: the agent itself, a script calling
-// as the agent with its token (Script), or one of its subagents (Sessions)
+// who makes a call of a mon's tools: the mon itself, a script calling
+// as the mon with its token (Script), or one of its submons (Submons)
 export type By = { as: "agent" } | { as: "script"; token: string } | { as: "subagent"; id: string };
 
 const MON: By = { as: "agent" };
@@ -57,7 +57,7 @@ const MON: By = { as: "agent" };
 // it was killed with its device
 export type Ran = "ok" | "failed" | "gone";
 
-// an agent's place at the tools: its memory, and its chat's hooks; ran: a
+// a mon's place at the tools: its memory, and its chat's hooks; ran: a
 // job a run timer started (tag: what it started it with) ended
 export type MonTools = {
   mem    : Memory;
@@ -66,14 +66,14 @@ export type MonTools = {
   timed  : () => void;
   ran    : (tag: string, ran: Ran, text: string) => void;
   message: (to: string, text: string, script: string) => Promise<Out>;
-  // the agents tool, for an agent whose Manage agents setting is on
+  // the agents tool, for a mon whose Manage agents setting is on
   mons : { on: () => boolean; run: (args: Record<string, unknown>) => Out };
-  // the settings tool, an agent's own
+  // the settings tool, a mon's own
   settings: (args: Record<string, unknown>) => Out;
 };
 
-// what the agents share: their notes on devices and MCP servers go to the
-// oldest active agent
+// what the mons share: their notes on devices and MCP servers go to the
+// oldest active mon
 type Hub = {
   note   : (text: string) => void;
   change : () => void;
@@ -87,7 +87,7 @@ export type Tools = {
   leases    : Map<string, Lease>;
   left    : boolean;
   hub     : Hub;
-  // the tools last left out of an agent's list for their names' length
+  // the tools last left out of a mon's list for their names' length
   short   : Map<string, string>;
   kept    : Map<string, Kept>;
   // when the server started
@@ -103,7 +103,7 @@ const LOOK = 3000;
 // the most a notification says
 const NOTIFY = 1000;
 
-// the tools a script may call as its token's agent's (Script)
+// the tools a script may call as its token's mon's (Script)
 const SCRIPTED = ["message", "subagent", "notify"];
 
 const OWN: Spec[] = [
@@ -124,7 +124,7 @@ const COMMAND = { type: "string", description: "Setup: a shell command, such as 
 const UNSCHEDULE = spec("unschedule", "Cancel a schedule, by its id.", { id: STR }, ["id"]);
 const ZONE = { type: "string", description: "An IANA time zone, such as Europe/Amsterdam or UTC." };
 // built at each listing: the subagent tool names the models offered now,
-// which Settings change while Montroop runs
+// which Settings change while Monhive runs
 const mon_tools = (): Spec[] => [
   spec("schedule", "Schedule a message to yourself (action wake, the default): at its time it reaches you as a new message from the timer, starting \"[Timer id]\", and starts a turn as a report does, whether or not the user is online. Write the message as the task to do then, whole: by then this turn is far back in the view. Or a command (action run): at its time it runs on device as a background job of yours, with TROOP_TOKEN and TROOP_URL set so it can call `troop message`, `troop notify` and `troop subagent` as you, and wakes no one: the script decides whether to (its message is only a label). A run its device is offline for runs once the device is back; one still running when the next comes skips that one; you get one message when failures runs in a row failed, and another only after a run succeeds. Give `at` for once, or `cron` for again and again, and the time zone both are read in (the user's).", {
     action  : { type: "string", enum: ["wake", "run"] },
@@ -152,7 +152,7 @@ const mon_tools = (): Spec[] => [
   spec("notify", "Send the user a notification now, on every device where they turned notifications on: text, and url, what a tap opens (a page of this app, such as /a/<your id>, or a web address; by default your chat). Your replies notify them already when they're away: use this only for what they asked to be told of.", { text: STR, url: STR }, ["text"]),
   spec("resume", "Wake every call on this server waiting for an AI service's usage limit (other turns, summaries), when the user says a limit was reset early. Each asks again once; one still limited waits again.", {}, []),
 ];
-// the subagent tool: an agent's, or (lead) a lead's, whose workers lead none
+// the subagent tool: a mon's, or (lead) a lead's, whose submons lead none
 const SUBMON = (lead: boolean): Spec => spec("subagent", "Subagents: workers of your own, each on one task, that run on their own for as long as it takes, through server restarts, each in its own folder on this server's computer (with a repo, its own worktree), with that computer's tools of its provider (files, shell, web) and Montroop's device tools. start: tasks, started at once in one call, their names returned at once; none starts while this computer is nearly out of memory. How many is your judgment: estimate what each needs from the project and the work (builds, installs, browsers and test suites take cores and gigabytes each; reading, searching and reviewing take little), leave room for other agents and the user's own work, mind the usage limits (many at once reach them sooner), and start fewer when unsure: more can start as these finish. Each turn, start and list tell this computer's free cores and memory and what the running ones use; list and read tell what each uses now and the most it used in its run (after a while, and kept once it ends), so you learn what a kind of task costs. It asks no one, and never waits on you while it runs: what it can't settle comes in its result. You get a message \"[Subagent name] done: …\" with its last reply, its result, once its work is over" + (lead ? "" : " (a lead's, once none of its workers runs and no schedule or message of its is left)") + ", \"failed: …\" at once" + (lead ? "" : " (a lead's workers go on)") + ", or \"stopped: …\" if someone else stops it; and \"[Subagent name] says: …\" for each message it sends you while it works; " + (lead ? "each reaches you in your run, or starts your next run once this one is over, so end your run rather than wait for one, read it to check, or schedule a check. Your own result reaches your agent only once none of your workers runs and no schedule or message of yours is left." : "each starts your turn, so don't wait for one, read it to check, or schedule a check.") + " send: a message (text) to it, by name: mode steer (default: into its work now) or queue (for its next run, once this one ends); to one done or stopped it starts a new run where it left off. A task, or a message that starts a run (queued, or to one done or stopped), that starts with a skill's /name invokes that skill as the user typing it would, on a Claude or ChatGPT plan: the user's skills and its provider's own. read: its state, what it waits on, what it uses, its result and its latest lines; after (a line's number) and n for its log from there. stop: stop it at once (why: for its record; its folder stays)" + (lead ? "" : "; a lead's workers stop with it and its schedules are cancelled, its run over or not") + ". list: your subagents" + (lead ? "" : ", each lead's workers under it") + ", with what each uses, and this computer's free cores and memory. archive: remove its folder, worktree and branch once its work is merged or not wanted (force: even with commits or changes found nowhere else); a repo's gitignored paths that tools make again can be listed with `git config --add troop.rebuildable PATH` in the repo, so archiving deletes them" + (lead ? "." : "; a lead's workers are archived with it. " + SETUP), {
   action  : { type: "string", enum: ["start", "send", "read", "stop", "list", "archive", ...(lead ? [] : ["setup"])] },
   tasks   : { type: "array", items: { type: "object", properties: {
@@ -182,9 +182,9 @@ const SUBMON = (lead: boolean): Spec => spec("subagent", "Subagents: workers of 
   force   : { type: "boolean" },
   ...(lead ? {} : { repo: { type: "string", description: "Setup: the repo's folder (~ is the home folder)." }, command: COMMAND }),
 }, ["action"]);
-// what a subagent that reports to whoever started it gets beside its tools
+// what a submon that reports to whoever started it gets beside its tools
 const MESSAGE = spec("message", "Message whoever started you, now, while you work: it reaches them as \"[Subagent <your name>] says: …\", and you don't wait for an answer. Only for what they need before your result, which reaches them by itself once you're done.", { text: STR }, ["text"]);
-// what a lead gets beside a subagent's tools: its subagent tool, and wakes
+// what a lead gets beside a submon's tools: its subagent tool, and wakes
 // of its own
 const LEAD = (): Spec[] => [
   SUBMON(true),
@@ -229,7 +229,7 @@ const KIT: Spec[] = TOOLS.map((t) => {
 });
 // the devices' tools that change a file
 const EDITS = ["write", "edit"];
-// Montroop's own tools that only read, run again after a restart cut them
+// Monhive's own tools that only read, run again after a restart cut them
 const READS = [...OWN.map((t) => t.name), "schedules"];
 // what a call a restart cut gets, when running it again could do twice
 // what it did
@@ -254,9 +254,9 @@ export namespace Tools {
     return tools;
   }
 
-  // id, dir: the agent whose store the chat's media are in, and whose
-  // scratch folders they are; worker: that agent's name, when one of its
-  // subagents is told, who shares them
+  // id, dir: the mon whose store the chat's media are in, and whose
+  // scratch folders they are; for_submon: that mon's name, when one of its
+  // submons is told, who shares them
   export function devices(tools: Tools, id: string, dir: string, for_submon: string | null): Block {
     const work  = (d: Device) => [...d.links.values()][0]?.work;
     const temp  = (d: Device) => [...d.links.values()][0]?.scratch ?? work(d);
@@ -322,7 +322,7 @@ export namespace Tools {
     return { all, notes: [...heard.notes, ...short.notes], count: () => (short.count(), heard.count()) };
   }
 
-  // the agent is told of the tools its turn leaves out for a name too long
+  // the mon is told of the tools its turn leaves out for a name too long
   // with the caller's prefix, when they change: in the turn's request, and
   // in its chat once counted
   function shortened(tools: Tools, who: string, names: string[], prefix: string): { notes: string[]; count: () => void } {
@@ -340,15 +340,15 @@ export namespace Tools {
     return { notes: now === "" ? [] : [note], count };
   }
 
-  // an agent gone: its seat, and what it was told
+  // a mon gone: its seat, and what it was told
   export function mon_drop(tools: Tools, who: string): void {
     tools.mons.delete(who);
     tools.short.delete(who);
     Mcp.forget(tools.mcp, who);
   }
 
-  // the same for every agent of the same settings, so one cached copy
-  // serves them all; sub: the ones a subagent may be offered
+  // the same for every mon of the same settings, so one cached copy
+  // serves them all; sub: the ones a submon may be offered
   export function list(sub = false, manage = false): Spec[] {
     return sub ? [...OWN, todo(true), ...KIT, SKILL] : [...OWN, todo(false), ...mon_tools(), SETTINGS, ...(manage ? [MONS] : []), ...KIT, SKILL];
   }
@@ -368,7 +368,7 @@ export namespace Tools {
     }
   }
 
-  // a script's call of one of its agent's tools, as the agent's own call
+  // a script's call of one of its mon's tools, as the mon's own call
   // of it
   export async function scripted(tools: Tools, who: string, by: string, name: string, args: Record<string, unknown>, signal: AbortSignal): Promise<Out> {
     if (!SCRIPTED.includes(name)) {
@@ -478,7 +478,7 @@ export namespace Tools {
   }
 
   // the device and request a tool of the devices' runs as: in who's folder,
-  // as the subagent's that called it, if one did
+  // as the submon's that called it, if one did
   function request_of(who: string, name: string, args: Record<string, unknown>, by: By): { device: string; request: DeviceRequest } {
     if (name === "skill") {
       return { device: String(args.device), request: { name, input: { name: String(args.name) }, cwd: "main" } };
@@ -487,7 +487,7 @@ export namespace Tools {
     return { device: String(device), request: { name, input, cwd: who, ...(by.as === "subagent" ? { session: by.id, ask: Submons.asks(by.id) } : {}) } };
   }
 
-  // Montroop's tools a subagent of who's is offered, as its options say:
+  // Monhive's tools a submon of who's is offered, as its options say:
   // the memory tools on who's memory, the devices' tools, the skill tool,
   // the message tool, a lead's own tools, and the devices' MCP tools as
   // last listed (write false: none that edits a file)
@@ -503,9 +503,9 @@ export namespace Tools {
     return { kit: [...listed(tools, who), ...api.all], notes: { "": api, [MCP_PREFIX]: code } };
   }
 
-  // a call held outside the server (who: its agent; by: a subagent's, one
+  // a call held outside the server (who: its mon; by: a submon's, one
   // of the tools kit offers, or a mon turn's (MonTurn), one of all its
-  // agent's tools). again: a server before this one started it: a device's
+  // mon's tools). again: a server before this one started it: a device's
   // request is found again by its id (id: the call's), the tools that only read
   // run again, and the outcome of any other is unknown. Its holder outlives
   // the server, so a call soon after the server started waits a while for
@@ -681,7 +681,7 @@ export namespace Tools {
   }
 
   // the run timers' jobs on the devices now, running or sent and not yet
-  // told back: each one's device, agent and what it was started with
+  // told back: each one's device, mon and what it was started with
   export function tags(tools: Tools): Array<{ device: string; mon: string; tag: string }> {
     return [...tools.devices].flatMap(([device, d]) => {
       const sent = [...d.requests.values()].flatMap((r) => (r.request.name === "run" ? [{ device, mon: r.request.cwd, tag: text_of(r.request.input.tag) }] : []));
@@ -878,9 +878,9 @@ export namespace Tools {
     run?.end(out);
   }
 
-  // a job's report goes to the subagent that started it if it can take
-  // it (id: what makes it taken once), else to its agent, or, told as its
-  // job, to the oldest active agent if that one is gone
+  // a job's report goes to the submon that started it if it can take
+  // it (id: what makes it taken once), else to its mon, or, told as its
+  // job, to the oldest active mon if that one is gone
   function report(tools: Tools, job: Pick<Bg, "agent" | "session">, id: string, text: string): void {
     if (job.session !== undefined && Submons.report(job.session, id, text)) {
       return;

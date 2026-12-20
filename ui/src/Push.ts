@@ -108,7 +108,7 @@ export async function push_keep(): Promise<void> {
   localStorage.setItem(NOTIFY, "on");
 }
 
-// all of Montroop's notifications go once the app is in view
+// all of Monhive's notifications go once the app is in view
 export function push_clear(): void {
   if (document.visibilityState === "visible" && "serviceWorker" in navigator) {
     navigator.serviceWorker.ready.then((reg) => reg.getNotifications()).then((notes) => notes.forEach((n) => n.close())).catch(() => {});

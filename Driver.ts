@@ -14,14 +14,14 @@ type Account = { provider: string; id: string } & ({ kind: "plan"; dir: string }
 
 // a run's launch: the holder's folder; its account, model (an API id; "":
 // the account's default, Claude Code's only), effort and speed ("": the
-// model's default); its system prompt, the part every worker of its kind
+// model's default); its system prompt, the part every submon of its kind
 // shares (it ends a cache entry) and its own; its context, which the
 // provider keeps: the session it resumes, "" for a new one, the blocks a
 // new one's first message starts with, then the blocks this run's first
 // message starts with, new or resumed, before the holder's first message,
 // and the brief it's told again after each compaction, "" for none;
 // the folder the provider's own tools work in (null: none); write: false
-// denies its edit tools; Montroop's tools, each run through io.call; the
+// denies its edit tools; Monhive's tools, each run through io.call; the
 // web searches a request may make
 export type Launch = {
   dir     : string;
@@ -43,7 +43,7 @@ export type Launch = {
 // close, the run takes no more, so a message sent after goes to the next
 export type Inbox = { pending: () => boolean; next: () => Promise<string | null>; close: () => void };
 
-// emit: an event told to the server and logged; call: one of Montroop's
+// emit: an event told to the server and logged; call: one of Monhive's
 // tools (Launch.tools), run once; context: what the server adds to the
 // context now
 export type Io = {

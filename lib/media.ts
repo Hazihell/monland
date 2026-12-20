@@ -7,7 +7,7 @@ export const MEDIA: ReadonlyMap<string, string> = new Map([
 
 const MEDIA_AS: ReadonlyMap<string, string> = new Map([["jpg", "jpeg"], ["m4v", "mp4"], ["oga", "ogg"], ["htm", "html"]]);
 
-// a subagent's media files the app shows inline, by name
+// a submon's media files the app shows inline, by name
 export const PICTURE = /\.(png|jpe?g|gif|webp|avif)$/i;
 
 export const VIDEO = /\.(mp4|webm|mov)$/i;

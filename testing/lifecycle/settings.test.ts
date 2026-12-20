@@ -5,7 +5,7 @@ afterAll(down);
 
 type Shown = { name: string; about: string; prompt: string; own: boolean; leader: boolean; lines: number; manage: boolean };
 
-// the agent calls its settings tool with args, as the fake model is told to,
+// the mon calls its settings tool with args, as the fake model is told to,
 // and ends its turn: the call's result as its chat shows it ("error: …" for
 // a call that failed)
 async function settings(k: Monhive, args: Record<string, unknown>): Promise<string> {
@@ -21,7 +21,7 @@ async function settings(k: Monhive, args: Record<string, unknown>): Promise<stri
   return call.slice(call.indexOf("\n") + 1);
 }
 
-// the agent's settings as the app reads them (what it has unread aside)
+// the mon's settings as the app reads them (what it has unread aside)
 async function shown(k: Monhive): Promise<Shown> {
   const all = (await k.api("GET", "/api/agents")).json as { agents: Array<Shown & { id: string; unread: number }> };
   const { unread: _, ...a } = all.agents.find((x) => x.id === k.mon) as Shown & { unread: number };
@@ -66,7 +66,7 @@ test.concurrent("the settings tool is offered to a mon, not to its subagents", a
   const k = await Monhive.up();
   const t = tag();
   await k.tell(t + ": hello");
-  // its own turn, before the subagent's start sends messages that would join it
+  // its own turn, before the submon's start sends messages that would join it
   await until("its turn", async () => (await fake.seen(t + ": hello")).length > 0);
   const [s] = await k.submons({ task: t + ": sub", name: "sb", memory: false });
   await s.status("done");
@@ -155,7 +155,7 @@ test.concurrent("the instructions for all mons are in every mon's model call fro
 
   await k.tell(t + ": after " + "and a long message the compactor summarizes. ".repeat(14));
   await k.tell(t + ": new", made.agent.id);
-  // its own turn, before the subagent's start sends messages that would join it
+  // its own turn, before the submon's start sends messages that would join it
   await until("its turn", async () => (await fake.seen(t + ": after")).length > 0);
   const [s] = await k.submons({ task: t + ": sub", name: "sb" });
   await s.status("done");

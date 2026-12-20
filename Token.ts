@@ -45,7 +45,7 @@ function opened() {
 
 export namespace Token {
 
-  // a new token for agent: its record, and itself, shown this once
+  // a new token for mon: its record, and itself, shown this once
   export function make(mon: string, name: string, kind: Kind, on = { device: "", signin: "" }): { token: Token; secret: string } {
     const db = opened();
     const now = Date.now();
@@ -66,7 +66,7 @@ export namespace Token {
     return opened().query("delete from tokens where id = ?").run(id).changes > 0;
   }
 
-  // whether a run of agent's named name on a device of signin's still
+  // whether a run of mon's named name on a device of signin's still
   // holds its token
   export function running(mon: string, name: string, signin: string): boolean {
     return opened().query("select 1 from tokens where kind = 'run' and agent = ? and name = ? and signin = ?").get(mon, name, signin) !== null;
@@ -80,7 +80,7 @@ export namespace Token {
     all.filter((t) => !running.includes(t.id)).forEach((t) => db.query("delete from tokens where id = ?").run(t.id));
   }
 
-  // every token of an agent deleted
+  // every token of a mon deleted
   export function drop(mon: string): void {
     opened().query("delete from tokens where agent = ?").run(mon);
   }
@@ -100,7 +100,7 @@ export namespace Token {
     return t;
   }
 
-  // a script's token for an agent named, made for the owner (the app's
+  // a script's token for a mon named, made for the owner (the app's
   // settings, `troop token create`): its record and itself, or why not
   function create(mon: string, name: string): { token: Token; secret: string } | string {
     const a = Team.by_name(mon) ?? Team.get(mon);
@@ -114,7 +114,7 @@ export namespace Token {
     return make(a.id, named, "script");
   }
 
-  // the app's settings: GET the scripts' tokens; POST { agent, name } makes
+  // the app's settings: GET the scripts' tokens; POST { mon, name } makes
   // one, shown once; POST /<id>/revoke revokes one. Only a browser makes or
   // revokes one: a device's sign-in may be read on its computer
   export async function http(req: Request, p: string): Promise<Response> {

@@ -10,8 +10,8 @@ export type Mon = { id: string; name: string; about: string; picture: string; pr
 
 type Fields = { name: string; about: string; picture: string; prompt: string | null; claude: string };
 
-// a prompt an agent had, or the rules, kept when it was changed (who: the
-// agent that changed it, by name; null: the owner); an agent's default one
+// a prompt a mon had, or the rules, kept when it was changed (who: the
+// mon that changed it, by name; null: the owner); a mon's default one
 // reads with its name now
 export type Version = { id: number; at: number; who: string | null; prompt: string };
 
@@ -23,7 +23,7 @@ const RULES = "create table if not exists rules (id integer primary key check (i
 
 const KEPT = 50;
 
-// the rules' versions are kept in prompts under this agent, which no agent's id is
+// the rules' versions are kept in prompts under this mon, which no mon's id is
 const RULED = "";
 
 const NAME  = 24;
@@ -38,7 +38,7 @@ const FIRST_ABOUT = "The user's assistant and first point of contact.";
 
 const TEXTS = ["name", "about", "picture", "prompt", "claude"];
 
-// what an agent sets of its own settings (the settings tool), and what only
+// what a mon sets of its own settings (the settings tool), and what only
 // the owner changes, in the app, with why
 const MINE = ["name", "about", "picture", "prompt", "rules", "model", "effort", "leader", "lines"];
 const OWNERS: Record<string, string> = {
@@ -47,7 +47,7 @@ const OWNERS: Record<string, string> = {
   mcp    : "The MCP servers are switched for every mon at once, by the user in the app.",
 };
 
-// a prompt replaced, kept as agent's newest version, the oldest past KEPT dropped
+// a prompt replaced, kept as mon's newest version, the oldest past KEPT dropped
 function keep(mon: string, prompt: string | null, who: Version["who"]): void {
   const db = Disk.open();
   db.query("insert into prompts (agent, at, who, prompt) values (?, ?, ?, ?)").run(mon, Date.now(), who, prompt);
@@ -60,7 +60,7 @@ function kept(mon: string): Array<Omit<Version, "prompt"> & { prompt: string | n
 
 export namespace Team {
 
-  // a new install's one agent, made now (null: there are agents already)
+  // a new install's one mon, made now (null: there are mons already)
   export function open(): string | null {
     const db = Disk.open();
     db.run(SCHEMA);
@@ -82,7 +82,7 @@ export namespace Team {
     return all().filter((a) => a.archived === 0);
   }
 
-  // the oldest active agent, whose chat takes what belongs to no agent
+  // the oldest active mon, whose chat takes what belongs to no mon
   export function first(): Mon {
     return active()[0] ?? all()[0];
   }
@@ -162,8 +162,8 @@ export namespace Team {
     return fields({ name: a.name, about: a.about, picture: a.picture, prompt, ...x }, a.id);
   }
 
-  // why an agent can't make this change of its own settings (leader: its
-  // Leader mode now), or null
+  // why a mon can't make this change of its own settings (overview: its
+  // Overview now), or null
   export function mine_refused(change: Record<string, unknown>, overview: boolean): string | null {
     const given = Object.keys(change);
     const owners = given.find((k) => Object.hasOwn(OWNERS, k));

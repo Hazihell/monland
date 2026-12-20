@@ -5,7 +5,7 @@ import { down, fake, git, repo, tag, Monhive, until } from "../rig.ts";
 
 afterAll(down);
 
-// the agent sets its setup for repo's new worktrees with its subagent tool
+// the mon sets its setup for repo's new worktrees with its subagent tool
 async function set_up(k: Monhive, repo: string, command: string): Promise<void> {
   const t = tag();
   await fake.next(t + ": set up", { what: "tool", calls: [["subagent", { action: "setup", repo, command }]] });

@@ -4,8 +4,8 @@
 // its own (Service), so a server restart or deploy leaves it running. The
 // server links to it over its socket, takes in what it tells (Wire) and
 // acks it, tries again while it runs, and once it's gone takes in what its
-// log holds past the last ack. What a holder runs for (a subagent, a main
-// agent's turn), and the calls of Montroop's tools it sends, are its
+// log holds past the last ack. What a holder runs for (a submon, a
+// mon's turn), and the calls of Monhive's tools it sends, are its
 // runner's business, told through the hooks each runner gives at boot.
 
 import * as fs from "node:fs";
@@ -26,7 +26,7 @@ export type Holder = { id: string; dir: string; unit: string; sock: string };
 // the last of its events taken in; null: none. told: an event, taken in
 // once, returning what's left to do once it's acked. welcome: a link's
 // first message. gone: the holder ended, its log taken in. call: one of
-// Montroop's tools to run for it; took: it has the result of a call. mine:
+// Monhive's tools to run for it; took: it has the result of a call. mine:
 // the holders this runner has, by id; acks: it acks what it took in itself
 // (ack), else each event is acked once told; live: a mon turn's text as
 // it comes

@@ -6,7 +6,7 @@ import { err_code } from "../../lib/err.ts";
 import type { Launch } from "../../Driver.ts";
 import { connect, fake, hold, signed, tag, tell } from "../rig.ts";
 
-// one of Montroop's tools a start offers
+// one of Monhive's tools a start offers
 const KIT = [{ name: "wipe", info: "Wipe the data.", schema: { type: "object", properties: {} } }];
 
 // a Codex job on a data folder's ChatGPT plan, in a folder of its own
@@ -16,7 +16,7 @@ function codex(home: string, more: Partial<Omit<Launch, "dir">> = {}): Omit<Laun
 }
 
 // a server of the test's own for the holder in dir: each call of
-// Montroop's tools answered "done"
+// Monhive's tools answered "done"
 async function owner(dir: string): Promise<void> {
   const send = (c: { write: (s: string) => unknown }, msg: object) => c.write(JSON.stringify(msg) + "\n");
   let rest = "";

@@ -17,7 +17,7 @@ import { Wire, type Calling, type Ev, type Outbox, type Told, type Shared, type 
 type Turn = { ask: Omit<Given, "server" | "steer" | "used" | "repick" | "cached">; notes: Record<string, string[]>; shared: { ai: Shared; limits: Limits } };
 
 // what one holder starts with: the launch its provider's driver runs and its
-// first message, or a mon turn; Montroop's tools it's offered, the socket
+// first message, or a mon turn; Monhive's tools it's offered, the socket
 // it listens on
 export type Begin = { tools: Spec[] } & ({ job: Omit<Launch, "dir">; prompt: string } | { turn: Turn });
 export type Start = Begin & { sock: string };
@@ -189,7 +189,7 @@ export namespace Hold {
     };
   }
 
-  // one of Montroop's tools, sent to the server, and again after each
+  // one of Monhive's tools, sent to the server, and again after each
   // hello till its result comes
   function call(h: Holding, kit: Spec[], calling: Calling): Promise<Out> {
     if (!kit.some((t) => t.name === calling.tool)) {
@@ -238,7 +238,7 @@ export namespace Hold {
     }
   }
 
-  // Montroop's tools for a mon turn's call, as the server's endpoint
+  // Monhive's tools for a mon turn's call, as the server's endpoint
   // answers them (Tools.answer) but with each call run through the holder
   // (call); notes: the first listing that asks for notes gets them, and
   // the server counts them told

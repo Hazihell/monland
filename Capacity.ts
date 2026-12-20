@@ -1,16 +1,16 @@
 // Capacity
 // ========
-// What this computer has free for more subagents, and what those running
-// use, measured, for an agent to judge how many more it starts: its cores
+// What this computer has free for more submons, and what those running
+// use, measured, for a mon to judge how many more it starts: its cores
 // and how busy they are, its memory available and in all, how many run
-// (across all agents, and the agent's own) and the CPU and memory each
+// (across all mons, and the mon's own) and the CPU and memory each
 // one's processes use (its holder, the model's CLI and all they started, as
 // Service measures a unit). How busy the cores are is read from /proc/stat,
 // sampled every SAMPLE from the server's start and averaged over the last
 // WINDOW, not from the load average, which counts tasks waiting on anything
 // (WSL's runs far above what the CPU does); where /proc/stat is missing,
 // the load average stands in. What the running ones use is sampled every
-// SAMPLE too, and again as an agent is told it, once FRESH old. Nothing
+// SAMPLE too, and again as a mon is told it, once FRESH old. Nothing
 // here caps how many start, but below FLOOR of memory available, none does:
 // the computer would run out.
 
@@ -28,8 +28,8 @@ type Total = Use & { missing: number };
 
 // the computer now: its cores, how many of them are busy (the last
 // WINDOW's average), its memory available and in all, in bytes; the
-// subagents running, and the agent's own of them; what
-// they use, and the agent's own
+// submons running, and the mon's own of them; what
+// they use, and the mon's own
 type State = { cores: number; busy: number; available: number; total: number; running: number; mine: number; used: Total; own: Total };
 
 // one's use: its unit, when it was last read and its CPU counters then
@@ -48,7 +48,7 @@ const FLOOR = GB;
 const SAMPLE = 5e3;
 const WINDOW = 60e3;
 
-// how old the running ones' use may be when an agent is told it, read
+// how old the running ones' use may be when a mon is told it, read
 // again if older
 const FRESH = 1e3;
 
@@ -58,14 +58,14 @@ const FRESH = 1e3;
 const TICKS: Array<{ at: number; line: string }> = [];
 let SAMPLED = false;
 
-// each subagent's use, by its id, kept after its run
+// each submon's use, by its id, kept after its run
 // till it's archived; and when they were last read
 const USED = new Map<string, Sampled>();
 let MEASURED = -Infinity;
 
 export namespace Capacity {
 
-  // the agent's own: its subagents, or with lead, that lead's own workers
+  // the mon's own: its submons, or with lead, that lead's own submons
   export function now(mon: string, lead: string | null = null): State {
     sample();
     fresh();
@@ -76,7 +76,7 @@ export namespace Capacity {
     return { cores, busy: share, available: available(), total: os.totalmem(), running: live.length, mine: mine.length, used: summed(live), own: summed(mine) };
   }
 
-  // the computer as an agent is told it
+  // the computer as a mon is told it
   export function said(s: State): string {
     // what's available rounded down, never told as more than it is
     const head = s.cores + " cores, " + Math.round((100 * s.busy) / s.cores) + "% busy; memory " + gb(Math.floor((s.available / GB) * 10) * (GB / 10)) + " available of " + gb(s.total) + "; ";
@@ -96,8 +96,8 @@ export namespace Capacity {
     return s.available >= FLOOR ? null : "Only " + Math.floor(s.available / MB) + " MB of memory is available on this computer, under the " + FLOOR / GB + " GB kept free so it doesn't run out. Nothing started: wait for some subagents to end, or do the work yourself. This computer: " + said(s) + ".";
   }
 
-  // what a subagent uses, or used in its last run, as its
-  // agent is told it; null: not measured
+  // what a submon uses, or used in its last run, as its
+  // mon is told it; null: not measured
   export function used(id: string): string | null {
     fresh();
     const u = USED.get(id);
