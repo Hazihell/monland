@@ -200,7 +200,7 @@ async function host_one(file: string, shown: string, url: string, token: string,
     }
     return { error: typeof out === "object" && out !== null && "error" in out && typeof out.error === "string" ? out.error : "HTTP " + res.status };
   } catch (err) {
-    return { error: signal.aborted ? "Stopped." : "Can't reach the server: " + (err instanceof Error ? err.message : String(err)) };
+    return { error: signal.aborted ? "Stopped." : "Can't reach the server: " + err_why(err) };
   }
 }
 

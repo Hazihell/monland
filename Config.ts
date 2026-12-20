@@ -10,9 +10,8 @@ import type { State } from "./SignIns.ts";
 import { install_cmd } from "./Update.ts";
 import { write_whole } from "./Write.ts";
 
-type ServerOnly = "runs a command";
-
-type Setting = { key: string; def: string; server_only: ServerOnly | null };
+// server_only: changed in config.json alone, as it runs a command
+type Setting = { key: string; def: string; server_only: boolean };
 
 export type From = "env" | "file" | "default";
 
@@ -57,15 +56,15 @@ export const SHARE = process.platform === "win32" ? (process.env.LOCALAPPDATA ??
 export const KEYS_PATH = DIR + "/keys.json";
 
 export const SETTINGS: Setting[] = [
-  { key: "vendors",   def: "claude-api",                        server_only: null },
-  { key: "models",    def: LABELS.join(),                       server_only: null },
-  { key: "pick",      def: "claude-api:sonnet-5.5:medium:slow", server_only: null },
-  { key: "compactor", def: "claude-api:sonnet-5.5:medium:slow", server_only: null },
-  { key: "compactor_context", def: "4",                         server_only: null },
-  { key: "thinking",  def: "off",                               server_only: null },
-  { key: "archive_days",  def: "3",                             server_only: null },
-  { key: "worktree_days", def: "14",                            server_only: null },
-  { key: "after",     def: "",                                  server_only: "runs a command" },
+  { key: "vendors",   def: "claude-api",                        server_only: false },
+  { key: "models",    def: LABELS.join(),                       server_only: false },
+  { key: "pick",      def: "claude-api:sonnet-5.5:medium:slow", server_only: false },
+  { key: "compactor", def: "claude-api:sonnet-5.5:medium:slow", server_only: false },
+  { key: "compactor_context", def: "4",                         server_only: false },
+  { key: "thinking",  def: "off",                               server_only: false },
+  { key: "archive_days",  def: "3",                             server_only: false },
+  { key: "worktree_days", def: "14",                            server_only: false },
+  { key: "after",     def: "",                                  server_only: true },
 ];
 
 const USABLE: Record<Vendor, string> = {
@@ -112,7 +111,7 @@ export const CLAUDE     = config_path(config_get("claude", ""));
 
 // Codex's home for the ChatGPT sign-in's work (CODEX_HOME): its own
 // config, instructions and threads; the sign-in stays CHATGPT
-export const CODEX_HOME = config_path(config_get("codex_home", DIR + "/codex"));
+export const CODEX_HOME = DIR + "/codex";
 
 // the codex Codex runs ("": the one on PATH)
 export const CODEX      = config_path(config_get("codex", ""));
@@ -219,7 +218,7 @@ export function config_keep(vendors: string[]): void {
   try {
     config_reload();
   } catch (err) {
-    console.error("troop: " + (err instanceof Error ? err.message : String(err)));
+    console.error("troop: " + err_why(err));
   }
 }
 

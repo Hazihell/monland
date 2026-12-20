@@ -9,6 +9,7 @@
 
 import * as fs from "node:fs";
 import * as Client from "./Client.ts";
+import { err_why } from "./Err.ts";
 import { get, list, str } from "./Json.ts";
 
 type Said = { status: number; body: unknown };
@@ -55,7 +56,7 @@ async function call(method: "GET" | "POST", p: string, body?: object): Promise<S
   try {
     res = await fetch(base + p, { method, headers: { ...Client.auth(token), "content-type": "application/json" }, body: body === undefined ? undefined : JSON.stringify(body) });
   } catch (err) {
-    throw new Error("can't reach the server at " + base + " (TROOP_URL): " + (err instanceof Error ? err.message : String(err)), { cause: err });
+    throw new Error("can't reach the server at " + base + " (TROOP_URL): " + err_why(err), { cause: err });
   }
   const got: unknown = await res.json().catch(() => null);
   return { status: res.status, body: got };
@@ -152,7 +153,7 @@ export async function main(argv: string[]): Promise<number> {
     const args = Object.hasOwn(body, action) ? body[action] : undefined;
     return args === undefined ? 2 : told(await call("POST", "/api/script/subagent", { action, ...args }));
   } catch (err) {
-    console.error("troop: " + (err instanceof Error ? err.message : String(err)));
+    console.error("troop: " + err_why(err));
     return 1;
   }
 }

@@ -1,3 +1,4 @@
+import { err_why } from "../../Err.ts";
 import { get, list, str } from "../../Json.ts";
 import type { Kind } from "./cases.ts";
 import { CONTROL, type Order } from "./server.ts";
@@ -101,6 +102,6 @@ async function main(args: string[]): Promise<void> {
 }
 
 await main(process.argv.slice(2)).catch((err: unknown) => {
-  console.error(err instanceof Error ? err.message : String(err));
+  console.error(err_why(err));
   process.exit(1);
 });
