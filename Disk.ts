@@ -1,17 +1,28 @@
 import { Database } from "bun:sqlite";
 import * as fs from "node:fs";
 import * as path from "node:path";
+import * as config from "./Config.ts";
 import { err_code, err_why } from "./Err.ts";
 
 const DIRTY = new Set<string>();
 let WAITS: Array<() => void> = [];
 let RUN: Promise<void> | null = null;
+let SHARED: Database | null = null;
 
 export namespace Disk {
 
+  // montroop.db, one handle for every store, each making its own tables
+  export function open(): Database {
+    if (SHARED === null) {
+      fs.mkdirSync(config.DIR, { recursive: true, mode: 0o700 });
+      SHARED = db(config.DIR + "/montroop.db");
+    }
+    return SHARED;
+  }
+
   // a db the processes share, each waiting its turn to write (the wait
   // set first: the switch to WAL locks too)
-  export function db(file: string): Database {
+  function db(file: string): Database {
     const db = new Database(file, { create: true });
     db.run("pragma busy_timeout = 10000; pragma journal_mode = wal; pragma synchronous = normal;");
     return db;

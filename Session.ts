@@ -11,7 +11,7 @@
 
 import type { Database } from "bun:sqlite";
 import type { Out } from "./Agent.ts";
-import { Owner } from "./Owner.ts";
+import { Disk } from "./Disk.ts";
 import { timer_fired, timer_say, type Timer } from "./Timer.ts";
 import { SUBAGENT } from "./View.ts";
 import { Wire, type Told } from "./Wire.ts";
@@ -135,7 +135,7 @@ function fit(db: Database, name: string, columns: string[]): void {
 export namespace Session {
 
   function opened() {
-    const db = Owner.open();
+    const db = Disk.open();
     if (!MADE) {
       db.transaction(() => {
         Object.entries(TABLES).forEach(([name, columns]) => fit(db, name, columns));

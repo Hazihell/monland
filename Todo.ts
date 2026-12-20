@@ -1,7 +1,7 @@
 import type { Out } from "./Agent.ts";
 import type { Block } from "./AskAI.ts";
+import { Disk } from "./Disk.ts";
 import { get, list, rec, text_of } from "./Json.ts";
-import { Owner } from "./Owner.ts";
 
 export const STATES = ["open", "doing", "waiting", "done"] as const;
 
@@ -32,7 +32,7 @@ const WATCHERS: Array<(whose: string) => void> = [];
 let MADE = false;
 
 function opened() {
-  const db = Owner.open();
+  const db = Disk.open();
   if (!MADE) {
     db.run("create table if not exists todos (whose text primary key, items text not null, next integer not null)");
     MADE = true;

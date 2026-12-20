@@ -62,7 +62,7 @@ const LEGACY: Record<string, string[]> = {
     "Memory.talking", "Memory.upto", "Memory.said", "Memory.talk_line", "Memory.levels",
   ],
   "Owner.ts": [
-    "FILE", "Owner.ticket", "Owner.ticket_read", "Owner.code", "Owner.cookie", "Owner.https",
+    "Owner.ticket", "Owner.ticket_read", "Owner.code", "Owner.cookie", "Owner.https",
     "Owner.web_subscribe", "Owner.out", "Owner.confirm", "Owner.login", "Owner.relative",
     "Owner.page_login", "Owner.page_confirm", "Owner.safe", "Owner.page",
   ],

@@ -9,9 +9,9 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
 import * as config from "./Config.ts";
+import { Disk } from "./Disk.ts";
 import { err_why } from "./Err.ts";
 import { Machine } from "./Machine.ts";
-import { Owner } from "./Owner.ts";
 import { Session } from "./Session.ts";
 import { Sessions } from "./Sessions.ts";
 import { Team } from "./Team.ts";
@@ -42,7 +42,7 @@ const SWEPT = "scratch swept";
 let MADE = false;
 
 function opened() {
-  const db = Owner.open();
+  const db = Disk.open();
   if (!MADE) {
     db.run("create table if not exists cleanup (key text primary key, at integer not null)");
     MADE = true;

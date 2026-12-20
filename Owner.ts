@@ -1,7 +1,5 @@
 import { Database } from "bun:sqlite";
 import * as crypto from "node:crypto";
-import * as fs from "node:fs";
-import * as config from "./Config.ts";
 import { Disk } from "./Disk.ts";
 import { get, text_of } from "./Json.ts";
 import { Push } from "./Push.ts";
@@ -10,8 +8,6 @@ import { SIGN_IN, sign_in_form } from "./View.ts";
 // a device's sign-in (session: the hash of its key), or the browser
 // sign-in code of `troop serve login` (tries: its wrong ones so far)
 type Ticket = { session: string | null; what: string; tries?: number };
-
-export const FILE = config.DIR + "/montroop.db";
 
 const COOKIE = "montroop";
 
@@ -38,18 +34,19 @@ create table if not exists acts     (id text primary key, ans text not null, at 
 create index if not exists acts_big on acts (at) where ans <> '{}';
 `;
 
-let DB: Database | null = null;
+let MADE = false;
 const WAITS = new Map<string, () => void>();
 
 export namespace Owner {
 
+  // the shared db, with the owner's tables made
   export function open(): Database {
-    if (DB === null) {
-      fs.mkdirSync(config.DIR, { recursive: true, mode: 0o700 });
-      DB = Disk.db(FILE);
-      DB.run(SCHEMA);
+    const db = Disk.open();
+    if (!MADE) {
+      db.run(SCHEMA);
+      MADE = true;
     }
-    return DB;
+    return db;
   }
 
   export function hash(token: string): string {

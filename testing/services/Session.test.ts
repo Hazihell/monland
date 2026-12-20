@@ -4,7 +4,7 @@ import { expect, test } from "bun:test";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
-import { Owner } from "../../Owner.ts";
+import { Disk } from "../../Disk.ts";
 import { Session, type Effect, type Report } from "../../Session.ts";
 import type { Timer } from "../../Timer.ts";
 import { wake_text } from "../../Wake.ts";
@@ -131,7 +131,7 @@ test("a session at work can't start another run; a done one runs again as its ne
 
 test("an event and the wake it makes are taken together, or neither is", () => {
   const s = session("brink");
-  const db = Owner.open();
+  const db = Disk.open();
   db.run("create trigger no_wake before insert on work_wakes begin select raise(abort, 'no wake'); end");
   expect(() => told(s, 1, { k: "end", ok: true, text: "ok" })).toThrow("no wake");
   expect(Session.get(s.id)).toMatchObject({ status: "running", ack: 0 });
