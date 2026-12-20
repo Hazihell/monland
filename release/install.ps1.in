@@ -21,9 +21,6 @@
 # nothing: stop it, run this, start it again. A terminal chat may stay
 # open (it keeps the old version till it quits).
 #
-# Every time, data from an older Montroop is brought to this version's layout
-# (upgrade.js, by the new troop.exe as bun: each step once, with the server
-# stopped meanwhile, and started again after).
 # It ends setting $LASTEXITCODE (0: installed, 1: not), never `exit`:
 # run by `irm | iex`, an exit would close your PowerShell window.
 
@@ -35,8 +32,6 @@
   $Sums = @{ 'x64' = '@SUM_windows-x64@'; 'arm64' = '@SUM_windows-arm64@' }
   $Self = "$Base/install.ps1"
   $tmp = $null
-  # the tasks this stopped, which a failure starts again (as install.sh does)
-  $stopped = @()
   try {
     if ([Environment]::OSVersion.Platform -ne 'Win32NT') {
       throw "this installer is Windows'; on Linux or macOS: curl -fsSL $Base/install.sh | sh"
@@ -74,8 +69,8 @@
     }
 
     # a Montroop device or server running (a troop.exe, or one by $bin's name or
-    # path) that no service runs: it would keep the old version, and its
-    # data must not change under it. One whose command line Windows doesn't
+    # path) that no service runs: it would keep the old version. One whose
+    # command line Windows doesn't
     # show (CIM failing, another user's, an elevated one) counts as
     # running; a service's supervisor (`--service`) and what it started, which the restart below
     # ends. A service that runs elevated (`sudo troop device -d`) shows no
@@ -130,58 +125,6 @@
     Expand-Archive -LiteralPath $zip -DestinationPath (Join-Path $tmp 'x')
     $exe = Join-Path $tmp 'x\troop.exe'
     if (-not (Test-Path -LiteralPath $exe)) { throw "$name holds no troop.exe; not installed" }
-    $upgrade = Join-Path $tmp 'upgrade.js'
-    [IO.File]::WriteAllText($upgrade, [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('@UPGRADE_JS_B64@')))
-
-    # no server may run on the data while its layout changes: troop-serve, if
-    # it runs, stops meanwhile, to start again below. A device keeps no data
-    # there
-    $halted = @()
-    $upgrading = $false
-    if (Test-Path -LiteralPath $dir -PathType Container) {
-      $env:BUN_BE_BUN = '1'
-      try { & $exe $upgrade check $dir } finally { Remove-Item Env:\BUN_BE_BUN -ErrorAction SilentlyContinue }
-      if ($LASTEXITCODE -eq 3) { $upgrading = $true } elseif ($LASTEXITCODE -ne 0) { throw "nothing changed; Montroop $Ver was not installed." }
-    }
-    if ($upgrading) {
-      if ($mine -match '\s"?serve"?(\s|$)') {
-        throw "your data must change with no Montroop server running, and this runs in a shell of troop-serve, which stopping would end. Nothing changed, and Montroop $Ver was not installed: run this installer in a terminal."
-      }
-      $halted = @(& $task 'troop-serve' | Where-Object { $_ -and ([string]$_.Description -match 'troop-made') -and ([string]$_.State -eq 'Running') })
-      # the tasks stopped, started again: "Nothing changed", else which
-      # stay stopped and how to start them
-      $restart = {
-        param($ts)
-        $left = @(foreach ($t in $ts) { try { Start-ScheduledTask -TaskName $t.TaskName -TaskPath '\' -ErrorAction Stop } catch { [pscustomobject]@{ Name = $t.TaskName; Why = $_.Exception.Message; High = ([string]$t.Principal.RunLevel -eq 'Highest') } } })
-        if ($left.Count -eq 0) { return 'Nothing changed' }
-        'Nothing changed but this: ' + (($left | ForEach-Object { $_.Name + ' (' + $_.Why + ')' }) -join ', ') + ' could not start again, so ' + $(if ($left.Count -eq 1) { 'it stays' } else { 'they stay' }) + ' stopped: start ' + $(if ($left.Count -eq 1) { 'it' } else { 'them' }) + ' with ' + (($left | ForEach-Object { 'schtasks /run /tn ' + $_.Name + $(if ($_.High) { ' (as administrator)' } else { '' }) }) -join ', ')
-      }
-      $done = @()
-      foreach ($t in $halted) {
-        try {
-          Stop-ScheduledTask -TaskName $t.TaskName -TaskPath '\' -ErrorAction Stop
-          $done += $t
-        } catch {
-          $why = $_.Exception.Message
-          throw ("could not stop the task " + $t.TaskName + " ($why). " + (& $restart $done) + ", and Montroop $Ver was not installed: run this again" + $(if ([string]$t.Principal.RunLevel -eq 'Highest') { ' as administrator' } else { '' }) + ".")
-        }
-      }
-      # the one whose pid server.pid holds must be gone (waited for up to
-      # 10 s), else nothing changes and the stopped tasks start again
-      $live = { $p = 0; try { $p = [int]((Get-Content -LiteralPath (Join-Path $dir 'server.pid') -ErrorAction Stop) | Select-Object -First 1) } catch {}; ($p -gt 0) -and ($null -ne (Get-Process -Id $p -ErrorAction SilentlyContinue)) }
-      for ($k = 0; $k -lt 20 -and (& $live); $k++) { Start-Sleep -Milliseconds 500 }
-      if (& $live) {
-        throw ("your data must change with no server running, but one still runs on it (its pid is in $dir\server.pid). " + (& $restart $halted) + ", and Montroop $Ver was not installed: stop it, run this again, then start it.")
-      }
-      $stopped = @($done)
-    }
-
-    # every time: older data to this version's layout, each step once
-    if (Test-Path -LiteralPath $dir -PathType Container) {
-      $env:BUN_BE_BUN = '1'
-      try { & $exe $upgrade $dir } finally { Remove-Item Env:\BUN_BE_BUN -ErrorAction SilentlyContinue }
-      if ($LASTEXITCODE -ne 0) { throw "bringing your data in $dir to Montroop $Ver's layout stopped halfway (see above): run this again. Montroop $Ver was not installed." }
-    }
     $share = Join-Path $env:LOCALAPPDATA 'montroop'
     New-Item -ItemType Directory -Force -Path $share | Out-Null
 @PROMPT_FILES_PS1@
@@ -243,25 +186,12 @@
     $made = @()
     try { $made = @('serve', 'device' | ForEach-Object { & $task "troop-$_" } | Where-Object { $_ -and ([string]$_.Description -match 'troop-made') -and ([string]$_.State -eq 'Running') }) } catch {}
     $made = @($made | Sort-Object { $mine -match ('\s"?' + ($_.TaskName -replace '^troop-', '') + '"?\s') }, { $_.TaskName -eq 'troop-device' })
-    $stopped = @()
-    foreach ($t in $halted) {
-      Write-Host ("  Starting " + $t.TaskName + " again, on Montroop $Ver.")
-      try { Start-ScheduledTask -TaskName $t.TaskName -TaskPath '\' -ErrorAction Stop } catch { Write-Host ("  Could not start " + $t.TaskName + ": run troop " + ($t.TaskName -replace '^troop-', '') + " -d to.") }
-    }
     foreach ($t in $made) {
       Write-Host ("  Restarting " + $t.TaskName + " on Montroop $Ver.")
       try { Start-ScheduledTask -TaskName $t.TaskName -TaskPath '\' -ErrorAction Stop } catch { Write-Host ("  Could not restart " + $t.TaskName + ": run " + $(if ([string]$t.Principal.RunLevel -eq 'Highest') { 'sudo ' } else { '' }) + "troop " + ($t.TaskName -replace '^troop-', '') + " -d to.") }
     }
   } catch {
     Write-Host ("troop: " + $_.Exception.Message) -ForegroundColor Red
-    foreach ($t in $stopped) {
-      try {
-        Start-ScheduledTask -TaskName $t.TaskName -TaskPath '\' -ErrorAction Stop
-        Write-Host ("  Started " + $t.TaskName + " again.")
-      } catch {
-        Write-Host ("  Could not start " + $t.TaskName + " again (" + $_.Exception.Message + "): start it with schtasks /run /tn " + $t.TaskName + $(if ([string]$t.Principal.RunLevel -eq 'Highest') { ' (as administrator)' } else { '' }) + ".")
-      }
-    }
     $global:LASTEXITCODE = 1
   } finally {
     if ($tmp) { Remove-Item -LiteralPath $tmp -Recurse -Force -ErrorAction SilentlyContinue }

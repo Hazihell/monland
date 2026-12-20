@@ -2367,13 +2367,6 @@ export namespace Main {
   export async function start(port: number): Promise<void> {
     Reap.start();
     await Lock.lock();
-    const older = config.config_older();
-    if (older !== null) {
-      throw new Error(older);
-    }
-    if (!fs.existsSync(AGENTS)) {
-      fs.writeFileSync(config.LAYOUT, config.LAYOUT_NOW + "\n");
-    }
     fs.writeFileSync(PID, String(process.pid));
     Owner.open();
     const hello = Team.open();

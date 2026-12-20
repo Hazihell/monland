@@ -12,10 +12,7 @@
 # run are restarted on the new troop once it is in place, last; a service you
 # made yourself is left alone (it keeps the old troop till you restart it).
 # Every time, it writes the fixed prompts troop reads to
-# ${XDG_DATA_HOME:-~/.local/share}/montroop (edits there are overwritten), and
-# brings data from an older Montroop to this version's layout (upgrade.js, by
-# the new troop as bun: each step once, with the server stopped meanwhile, and
-# started again after).
+# ${XDG_DATA_HOME:-~/.local/share}/montroop (edits there are overwritten).
 set -eu
 
 VER="@VER@"
@@ -25,24 +22,15 @@ BIN="${TROOP_BIN:-$HOME/.local/bin/troop}"
 RETRY="--retry 3 --retry-delay 2"
 curl -V 2>/dev/null | awk 'NR == 1 { split($2, v, "."); exit !(v[1] > 7 || (v[1] == 7 && v[2] >= 71)) }' && RETRY="$RETRY --retry-all-errors"
 
-# a failure or any exit after services were stopped starts them again,
-# on the version they ran
-fail() { again; printf 'troop: %s\n' "$*" >&2; exit 1; }
-made="" stopped="" stopped_list=""
-again() {
-  [ -n "$stopped" ] || return 0
-  stopped=""
-  svc start $stopped_list || true
-}
-# services by name: stopped, started, or restarted (systemd's or
-# launchd's doing, so it works from such a service's own shell, as
-# an install an agent runs there is: one systemctl for all, in their
-# order, the one this runs in last)
-svc() {
-  w=$1; shift
+fail() { printf 'troop: %s\n' "$*" >&2; exit 1; }
+made=""
+# services by name restarted (systemd's or launchd's doing, so it works
+# from such a service's own shell, as an install an agent runs there is:
+# one systemctl for all, in their order, the one this runs in last)
+restart() {
   case $os in
-    linux) case $w in stop) systemctl --user stop "$@";; *) systemctl --user reset-failed "$@" 2>/dev/null || true; systemctl --user "$w" --no-block "$@";; esac;;
-    darwin) for s; do case $w in stop) launchctl kill TERM "gui/$(id -u)/$s";; *) launchctl kickstart -k "gui/$(id -u)/$s";; esac; done;;
+    linux) systemctl --user reset-failed "$@" 2>/dev/null || true; systemctl --user restart --no-block "$@";;
+    darwin) for s; do launchctl kickstart -k "gui/$(id -u)/$s"; done;;
   esac
 }
 # whether this runs in service $1's process tree (its cgroup; on macOS
@@ -95,7 +83,7 @@ esac
 dir="${TROOP_DIR:-$HOME/.montroop}"
 
 tmp=$(mktemp -d)
-trap 'again; rm -rf "$tmp"' EXIT
+trap 'rm -rf "$tmp"' EXIT
 name="troop-$VER-$os-$arch.tar.gz"
 echo "downloading $BASE/$name"
 curl --proto '=https' --tlsv1.2 $RETRY -fL --progress-bar -o "$tmp/$name" "$BASE/$name" || fail "the download failed: $name"
@@ -125,52 +113,6 @@ live() {
   return 0
 }
 
-cat > "$tmp/upgrade.js" <<'TROOP_UPGRADE_JS'
-@UPGRADE_JS@
-TROOP_UPGRADE_JS
-
-# checked first: whether the data needs a layout step
-upgrading=""
-if [ -d "$dir" ]; then
-  rc=0
-  BUN_BE_BUN=1 "$new_troop" "$tmp/upgrade.js" check "$dir" || rc=$?
-  case $rc in
-    0) ;;
-    3) upgrading=1;;
-    *) fail "nothing changed; Montroop $VER was not installed.";;
-  esac
-fi
-
-# no server may run on the data while its layout changes: troop-serve, if
-# it runs, stops till it's done (not from its own shell: that stop would
-# end this). A device keeps no data there
-if [ -n "$upgrading" ]; then
-  halt=$(for s in $made; do [ "$s" != troop-serve ] || printf ' %s' "$s"; done)
-  for s in $halt; do
-    if inside "$s" "$dir"; then
-      fail "your data must change with no Montroop server running, and this runs in a shell of $s, which stopping would end. Nothing changed, and Montroop $VER was not installed: run this installer in a terminal."
-    fi
-  done
-  stopped_list="$halt"
-  if [ -n "${stopped_list# }" ]; then
-    stopped=1
-    svc stop $stopped_list
-    # launchd stops it by and by
-    for k in 1 2 3 4 5 6 7 8 9 10; do [ -z "$(live "$dir")" ] && break; sleep 1; done
-  fi
-  pid=$(live "$dir")
-  if [ -n "$pid" ]; then
-    printf 'troop: your data must change, but a server (pid %s) runs on it.\n' "$pid" >&2
-    printf 'Nothing changed, and Montroop %s was not installed. Stop it (kill %s, or stop the terminal or service it runs in), run this again:\n' "$VER" "$pid" >&2
-    printf '  curl -fsSL %s/install.sh | sh\nthen start it again (troop serve -d makes it a service that updates restart).\n' "$BASE" >&2
-    exit 1
-  fi
-fi
-
-# every time: older data to this version's layout, each step once
-if [ -d "$dir" ]; then
-  BUN_BE_BUN=1 "$new_troop" "$tmp/upgrade.js" "$dir" || fail "bringing your data in $dir to Montroop $VER's layout stopped halfway (see above): run this again. Montroop $VER was not installed."
-fi
 share="${XDG_DATA_HOME:-$HOME/.local/share}/montroop"
 mkdir -p "$share"
 @PROMPT_FILES@
@@ -194,14 +136,8 @@ esac
 first="" last=""
 for s in $made; do if inside "$s" "$dir"; then last="$last $s"; else first="$first $s"; fi; done
 made="$first$last"
-back="" rest=""
-for s in $made; do case " ${stopped:+$stopped_list} " in *" $s "*) back="$back $s";; *) rest="$rest $s";; esac; done
 if [ -n "$made" ]; then
-  [ -z "$back" ] || echo "  Starting$back again, on Montroop $VER."
-  [ -z "$rest" ] || echo "  Restarting$rest on Montroop $VER."
-  stopped=""
+  echo "  Restarting$made on Montroop $VER."
   rm -rf "$tmp"
-  [ -z "$back" ] || svc start $back || echo "  Could not start$back: run troop serve -d (or troop device -d) to."
-  [ -z "$rest" ] || svc restart $rest || echo "  Could not restart$rest: run troop serve -d (or troop device -d) to."
+  restart $made || echo "  Could not restart$made: run troop serve -d (or troop device -d) to."
 fi
-stopped=""
