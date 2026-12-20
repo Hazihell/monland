@@ -57,10 +57,9 @@ type Sent = "steered" | "queued" | "started" | "again";
 
 // a subagent's job, fixed at its start: the job its holders run (its
 // context's resume and its tools set at each launch), whether it gets the
-// devices' MCP tools, the devices' tools and the skill tool (one started
-// before those two were options gets them), and whether it leads: the
-// subagent and schedule tools of its own
-type Sub = { job: Omit<Job, "dir" | "tools">; mcp: boolean; devices?: boolean; skills?: boolean; lead?: boolean };
+// devices' MCP tools, the devices' tools and the skill tool, and whether
+// it leads: the subagent and schedule tools of its own
+type Sub = { job: Omit<Job, "dir" | "tools">; mcp: boolean; devices: boolean; skills: boolean; lead: boolean };
 
 // what a wait on a subagent sees: its state, and its latest run's result
 // (done) or why it ended so (failed, stopped)
@@ -263,7 +262,7 @@ export namespace Sessions {
 
   // Montroop's tools a subagent is offered, as its job says
   function kit_of(s: Session, sub: Sub): Spec[] {
-    return HOOKS.tools === null ? [] : Tools.kit(HOOKS.tools, s.agent, { memory: s.memory === 1, mcp: sub.mcp, write: s.write === 1, devices: sub.devices !== false, skills: sub.skills !== false, message: s.report === "agent", lead: sub.lead === true });
+    return HOOKS.tools === null ? [] : Tools.kit(HOOKS.tools, s.agent, { memory: s.memory === 1, mcp: sub.mcp, write: s.write === 1, devices: sub.devices, skills: sub.skills, message: s.report === "agent", lead: sub.lead });
   }
 
   // a subagent's job, or why it can't be read
