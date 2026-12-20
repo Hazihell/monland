@@ -131,8 +131,7 @@ export namespace Team {
     if (!picture_ok(picture)) {
       return "No picture " + picture + ".";
     }
-    // a look saved before is kept, though the app no longer draws one of its parts
-    const wrong = id !== null && Team.get(id)?.picture === picture ? null : look_wrong(picture);
+    const wrong = look_wrong(picture);
     if (wrong !== null) {
       return wrong;
     }

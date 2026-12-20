@@ -1,18 +1,12 @@
 import "../home.ts";
 import { expect, test } from "bun:test";
-import { Team, type Agent } from "../../Team.ts";
+import { Team } from "../../Team.ts";
 
 Team.open();
 
 test("an edit's text fields are text", () => {
   expect(Team.edit(Team.first(), { picture: 7 })).toBe("picture is text.");
   expect(Team.edit(Team.first(), { about: ["a"] })).toBe("about is text.");
-});
-
-test("a look saved before stays through an edit of another field, though the app no longer draws one of its parts", () => {
-  const old = "av:cube.goo.none.crown.ff5fa2.ffc93c";
-  const a = Team.set(Team.first().id, { name: "Montroop", about: "First.", picture: old, prompt: null, claude: "" }, null) as Agent;
-  expect(Team.edit(a, { about: "Still first." })).toMatchObject({ about: "Still first.", picture: old });
 });
 
 test("an agent sets its own name, look, prompt, the instructions for all mons, model, effort and Leader mode, but not what only the owner changes", () => {
