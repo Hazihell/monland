@@ -146,8 +146,8 @@ function paint(): void {
   rows_due = false;
   useMontroop.setState({
     agent     : v.agent,
-    loaded    : v.held === v.agent,
-    greeted   : v.held === v.agent && v.on === v.agent && v.greeted,
+    loaded    : v.shown === v.agent,
+    greeted   : v.shown === v.agent && v.on === v.agent && v.greeted,
     offline   : View.view_offline(v),
     team      : v.team,
     rows      : body,
@@ -205,7 +205,7 @@ function hear(msg: Server): void {
     copy_keys().filter((k) => !v.team.some((m) => k === COPY + m.id)).forEach((k) => localStorage.removeItem(k));
   }
   if (msg.$ === "state") {
-    if (v.held === v.agent) {
+    if (v.shown === v.agent) {
       localStorage.setItem(LAST, v.agent);
     }
     renew_due(msg.build);
@@ -296,7 +296,7 @@ function copy_keep(): void {
     const team = JSON.stringify({ wire: WIRE, team: v.team });
     copy_put(TEAM, team, () => team);
   }
-  const ids = v.held === v.agent ? v.parts.map(([id]) => id) : [];
+  const ids = v.shown === v.agent ? v.parts.map(([id]) => id) : [];
   const key = copy_key();
   for (let k = Math.max(0, ids.length - COPY_PARTS); k < ids.length;) {
     const from = ids[k];
@@ -397,7 +397,7 @@ async function renew(): Promise<void> {
 // the importer, offered once on a computer to a chat that has only its
 // opening message, after the intro
 function welcome(): void {
-  if (localStorage.getItem(WELCOMED) === null && !useMontroop.getState().intro && DESK.matches && v.pick !== null && v.held === v.agent && v.parts.length === View.OPENING && v.importing === null) {
+  if (localStorage.getItem(WELCOMED) === null && !useMontroop.getState().intro && DESK.matches && v.pick !== null && v.shown === v.agent && v.parts.length === View.OPENING && v.importing === null) {
     localStorage.setItem(WELCOMED, "1");
     useMontroop.setState({ welcome: true });
   }

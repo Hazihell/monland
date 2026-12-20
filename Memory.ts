@@ -23,7 +23,7 @@ export const TOKEN = 3;
 type Root = Msg & { i: number; size: number; date: string };
 
 // from: the agent whose message it is, by id
-// held: what a held call's event that made it is known by (Held), so a
+// held: what a held call's event that made it is known by (MonTurn), so a
 // replay after a restart doesn't log it twice
 export type Msg = { kind: Kind; text: string; date?: string; images?: string[]; imported?: boolean; line?: string; more?: boolean; page?: boolean; act?: string; from?: string; held?: string; signed_out?: Whose } & Pair;
 

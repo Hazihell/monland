@@ -43,7 +43,7 @@ export type Parked = { until: number; known: boolean; vendor: Vendor; extra?: bo
 
 export type Again = { why: string; until: number; limit: boolean };
 
-// key: a held call's (Held), what the memory message it makes is known
+// key: a held call's (MonTurn), what the memory message it makes is known
 // by, so a replay after a restart doesn't log it twice
 export type Event =
   | { $: "Delta"; kind: Kind; text: string; fresh?: boolean }

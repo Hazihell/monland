@@ -34,7 +34,7 @@ import * as Timer from "./lib/timer.ts";
 import * as Pins from "./Pins.ts";
 import { Todo, type Item } from "./Todo.ts";
 import { Brief } from "./Brief.ts";
-import { Held, type Port } from "./Held.ts";
+import { MonTurn, type Port } from "./MonTurn.ts";
 import { Session } from "./Session.ts";
 import { Sessions } from "./Sessions.ts";
 import { Subagents } from "./Subagents.ts";
@@ -91,7 +91,7 @@ type Parts = {
 type Doing = {
   acts  : Map<string, Promise<Answer>>;
   writes: Promise<unknown>;
-  held  : Array<() => void> | null;
+  deferred  : Array<() => void> | null;
   after : Promise<void>;
   bell  : ReturnType<typeof setTimeout> | undefined;
 };
@@ -181,7 +181,7 @@ function open(id: string, tools: Tools, hello = false): Chat {
     begin  : () => begin(chat),
     log    : (_, post) => writing(chat, () => Promise.try(() => posted(chat, post))),
     ask    : (_, take) => call(chat, take),
-    asker  : () => Held.asker(port(chat)),
+    asker  : () => MonTurn.asker(port(chat)),
     queued : (run) => queued(chat, run),
     again  : (post) => post.kind === "user",
     ended  : (_, end) => ended(chat, end),
@@ -195,7 +195,7 @@ function open(id: string, tools: Tools, hello = false): Chat {
   const pick = Pick.load(mem.pick, config.OFFER, config.PICK);
   const chat: Chat = {
     id, who: id, mem, tools, pick, socks: new Set(), acts: new Map(), main, model: "", check: null, asked: false,
-    eye: { parts: [], from: 0 }, after: Promise.resolve(), batch: null, writes: Promise.resolve(), held: null, sums: null, resume: null, limits: null, bell: undefined, fresh: true, told: false, gist: -1, stopped: false, leader: null, keyed: null, gone: [],
+    eye: { parts: [], from: 0 }, after: Promise.resolve(), batch: null, writes: Promise.resolve(), deferred: null, sums: null, resume: null, limits: null, bell: undefined, fresh: true, told: false, gist: -1, stopped: false, leader: null, keyed: null, gone: [],
   };
   const seat: Seat = { mem, note: (text) => note(chat, text), report: (text) => report(chat, text), timed: () => timed(chat), ran: (tag, ran, text) => timer_ran(chat, tag, ran, text), message: (to, text, by) => message(chat, to, text, by), agents: { on: () => manages(chat), run: (args) => agents_tool(chat, args) }, settings: (args) => own_settings(chat, args) };
   tools.seats.set(id, seat);
@@ -327,25 +327,25 @@ async function pictured(chat: Chat, text: string, had: string[]): Promise<string
 
 function writing<T>(chat: Chat, write: () => Promise<T>): Promise<T> {
   const run = chat.writes.then(async () => {
-    chat.held = [];
+    chat.deferred = [];
     try {
       return await write();
     } finally {
-      const held = chat.held ?? [];
-      chat.held = null;
+      const deferred = chat.deferred ?? [];
+      chat.deferred = null;
       chat.mem.open = 0;
-      held.forEach((step) => step());
+      deferred.forEach((step) => step());
     }
   });
   chat.writes = run.catch(() => {});
   return run;
 }
 
-function hold(chat: Chat, step: () => void): void {
-  if (chat.held === null) {
+function after_write(chat: Chat, step: () => void): void {
+  if (chat.deferred === null) {
     step();
   } else {
-    chat.held.push(step);
+    chat.deferred.push(step);
   }
 }
 
@@ -373,7 +373,7 @@ async function voice(chat: Chat, id: string, type: string, body: Body): Promise<
   return { text: got.text };
 }
 
-// what the chat lends a held call of its (Held)
+// what the chat lends a held call of its (MonTurn)
 function port(chat: Chat): Port {
   return {
     id     : chat.id,
@@ -387,7 +387,7 @@ function port(chat: Chat): Port {
     hear   : async (act) => {
       await Run.hear(chat.main, (q) => q.act === act);
     },
-    idle   : () => chat.held === null && Run.settled(chat.main),
+    idle   : () => chat.deferred === null && Run.settled(chat.main),
     used   : (model, tokens) => {
       if (Pick.ask(chat.pick).model === model) {
         used(chat, tokens);
@@ -711,7 +711,7 @@ function unpark(chat: Chat): boolean {
 }
 
 function note(chat: Chat, text: string, signed_out?: Whose): void {
-  hold(chat, () => noted(chat, text, undefined, signed_out));
+  after_write(chat, () => noted(chat, text, undefined, signed_out));
 }
 
 function noted(chat: Chat, text: string, held?: string, signed_out?: Whose): void {
@@ -766,7 +766,7 @@ function later(chat: Chat): void {
   }
 }
 
-// in a held call (Held), a message is known by its key: a call's by its
+// in a held call (MonTurn), a message is known by its key: a call's by its
 // id, any other by the event that made it; one logged already (a replay
 // after a restart) isn't again
 function put(chat: Chat, msg: Log, sent = false): Msg {
@@ -925,7 +925,7 @@ function on(chat: Chat, ev: Heard): void {
     if (call !== undefined) {
       call.started = true;
     }
-    hold(chat, () => {
+    after_write(chat, () => {
       const pair = of === undefined ? {} : { of, tool: run.calls.get(of)?.tool };
       if (kind === "echo" && run.calls.get(of ?? "")?.logged === false) {
         push(chat, kind, text, [], undefined, pair);
@@ -956,7 +956,7 @@ function ran(chat: Chat, ev: Extract<Event, { $: "Run" }>): void {
   }
   run.fell = now;
   const text = ev.from === null ? "Back on " + Pick.label(ev.run) + "." : Pick.label(ev.from) + " failed: " + ev.why.replace(/\.$/, "") + ". Going on with " + now + ".";
-  hold(chat, () => noted(chat, text, ev.key));
+  after_write(chat, () => noted(chat, text, ev.key));
 }
 
 // the calls with no result yet, and what waits for them, in order
@@ -970,7 +970,7 @@ function waiting(chat: Chat): Live[] {
 function unanswered(chat: Chat): void {
   const run = chat.main;
   const ids = [...run.calls.keys()];
-  hold(chat, () => {
+  after_write(chat, () => {
     flush(chat);
     ids.forEach((id) => run.calls.delete(id));
     later(chat);
@@ -1271,13 +1271,13 @@ function go(chat: Chat, on: boolean): Answer {
   return {};
 }
 
-// a held call its holder still runs goes on (Held), one the user stopped
+// a held call its holder still runs goes on (MonTurn), one the user stopped
 // stopped; an archived agent's cut turn and inbox wait with what it
 // holds, for its restore
 function resume(chat: Chat, work: string[]): void {
   const text = Prompts.prompt("restarted");
   const queued = chat.mem.queue.filter((post) => post.act === undefined || Owner.act_get(post.act) === null);
-  const held = Held.adopt(port(chat));
+  const held = MonTurn.adopt(port(chat));
   if (held !== null) {
     chat.model = chat.pick.model;
     chat.asked = true;
@@ -1313,7 +1313,7 @@ function fire(chat: Chat, now: number): void {
   if (archived(chat)) {
     return;
   }
-  hold(chat, () => {
+  after_write(chat, () => {
     const mem = chat.mem;
     const at = Math.max(now, Date.now());
     const dues = mem.timers.filter((t) => Date.parse(t.at) <= at && !Timer.timer_waits(t));
@@ -2374,7 +2374,7 @@ export namespace Main {
       },
       off    : () => config.MCP_OFF,
     });
-    Held.boot(tools);
+    MonTurn.boot(tools);
     Todo.watch((id) => {
       const chat = chats.get(id);
       if (chat !== undefined) {

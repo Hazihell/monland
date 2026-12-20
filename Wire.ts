@@ -20,7 +20,7 @@ export type Calling = { id: string; tool: string; input: Record<string, unknown>
 // holder's (Code), which names each of its tools for the model
 // mcp__montroop__<name>
 export const MCP = "montroop";
-export const HELD = "mcp__" + MCP + "__";
+export const MCP_PREFIX = "mcp__" + MCP + "__";
 
 // what a run did. began: the provider's session id, which resumes it;
 // heard: a message the server sent went in; turn: the model finished a turn; limit: a usage limit stopped it,

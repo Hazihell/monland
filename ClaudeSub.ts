@@ -12,7 +12,7 @@ import { live_push } from "./lib/live.ts";
 import * as config from "./Config.ts";
 import { err_why } from "./lib/err.ts";
 import { get, parse, text_of } from "./lib/json.ts";
-import { HELD, MCP } from "./Wire.ts";
+import { MCP_PREFIX, MCP } from "./Wire.ts";
 
 const SUMS = 4;
 
@@ -371,7 +371,7 @@ export namespace ClaudeSub {
   }
 
   function url(server: string): string {
-    return server + "?prefix=" + HELD;
+    return server + "?prefix=" + MCP_PREFIX;
   }
 
 

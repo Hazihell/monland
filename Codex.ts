@@ -29,7 +29,7 @@ import { get, list, rec, str } from "./lib/json.ts";
 import { Limit } from "./Limit.ts";
 import { Loop } from "./Loop.ts";
 import * as Prompts from "./Prompts.ts";
-import { HELD, MCP, Wire, type Ev } from "./Wire.ts";
+import { MCP_PREFIX, MCP, Wire, type Ev } from "./Wire.ts";
 
 const NO_BIN = "Codex isn't here: install it (npm install -g @openai/codex), or set codex in config.json to its path.";
 
@@ -460,7 +460,7 @@ export namespace Codex {
       case "fileChange":
         return [{ k: "tool", id, name: "apply_patch", input: Wire.clip(list(get(item, "changes")).map((ch) => str(get(ch, "path")) ?? "").join("\n")) }];
       case "dynamicToolCall":
-        return [{ k: "tool", id, name: HELD + (str(get(item, "tool")) ?? ""), input: Wire.clip(JSON.stringify(get(item, "arguments") ?? {})) }];
+        return [{ k: "tool", id, name: MCP_PREFIX + (str(get(item, "tool")) ?? ""), input: Wire.clip(JSON.stringify(get(item, "arguments") ?? {})) }];
       case "mcpToolCall":
         return [{ k: "tool", id, name: "mcp__" + (str(get(item, "server")) ?? "") + "__" + (str(get(item, "tool")) ?? ""), input: Wire.clip(JSON.stringify(get(item, "arguments") ?? {})) }];
       case "webSearch":

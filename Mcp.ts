@@ -47,7 +47,7 @@ type Run = (device: string, request: DeviceRequest, signal: AbortSignal) => Prom
 export type Servers = { all: Map<string, Server>; note: (text: string) => void; run: Run; open: (device: string) => boolean; off: () => string[] };
 
 // the servers a turn started with, which it keeps to its end
-export type Held = Servers["all"];
+export type Lease = Servers["all"];
 
 // a tool's name, as the model sees it, is at most this long at every
 // vendor Montroop talks to, tested 16 Nov 2026
@@ -98,20 +98,20 @@ export namespace Mcp {
 
   // a turn's servers: the ones on when it starts, kept to its end, so a
   // change (Settings' switch too) applies to the turns after it and cuts none
-  export function hold(servers: Servers): Held {
+  export function hold(servers: Servers): Lease {
     const all = on(servers);
     all.forEach((s) => (s.turns += 1));
     return all;
   }
 
-  export function free(servers: Servers, all: Held): void {
+  export function free(servers: Servers, all: Lease): void {
     all.forEach((s) => {
       s.turns -= 1;
       done(servers, s);
     });
   }
 
-  export function on(servers: Servers): Held {
+  export function on(servers: Servers): Lease {
     const off = servers.off();
     return new Map([...servers.all].filter(([name]) => !off.includes(name)));
   }
@@ -123,7 +123,7 @@ export namespace Mcp {
     }
   }
 
-  export async function list(servers: Servers, all: Held): Promise<Spec[]> {
+  export async function list(servers: Servers, all: Lease): Promise<Spec[]> {
     const on = [...all.values()].sort((a, b) => by_name(a.conf.name, b.conf.name));
     const waited = new AbortController();
     const late = Machine.nap(LIST_MS, waited.signal).then(() => null);
@@ -341,7 +341,7 @@ export namespace Mcp {
     }
   }
 
-  export function find(all: Held, name: string): Server | null {
+  export function find(all: Lease, name: string): Server | null {
     const at = name.indexOf("__");
     return (at > 0 ? all.get(name.slice(0, at)) : undefined) ?? null;
   }

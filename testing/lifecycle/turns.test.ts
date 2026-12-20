@@ -9,7 +9,7 @@ import { AskAI } from "../../AskAI.ts";
 import * as config from "../../Config.ts";
 import { Hold } from "../../Hold.ts";
 import { Tools } from "../../Tools.ts";
-import { HELD, type Shared } from "../../Wire.ts";
+import { MCP_PREFIX, type Shared } from "../../Wire.ts";
 import { connect, fake, ROOT, signed, tag, until } from "../rig.ts";
 
 signed(DIR);
@@ -43,7 +43,7 @@ function endpoint(tools: Spec[], prefix: string, out: string): string {
 function hold(ask: Ask, tools: Spec[], shared: Shared = { down: [], views: [] }): { dir: string; p: Bun.Subprocess } {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "turn-"));
   const { server: _server, ...plain } = ask;
-  fs.writeFileSync(path.join(dir, "start.json"), JSON.stringify({ tools, sock: path.join(dir, "hold.sock"), turn: { ask: plain, notes: { [ask.vendor === "claude-sub" ? HELD : ""]: [NOTE] }, shared: { ai: shared, limits: [] } } }));
+  fs.writeFileSync(path.join(dir, "start.json"), JSON.stringify({ tools, sock: path.join(dir, "hold.sock"), turn: { ask: plain, notes: { [ask.vendor === "claude-sub" ? MCP_PREFIX : ""]: [NOTE] }, shared: { ai: shared, limits: [] } } }));
   return { dir, p: Bun.spawn(["bun", path.join(ROOT, "Cli.ts"), "hold", dir], { env: { ...process.env, TROOP_DIR: DIR }, stdio: ["ignore", "ignore", "ignore"] }) };
 }
 
@@ -91,7 +91,7 @@ test.concurrent.each(VENDORS)("%s: a mon's turn's requests in its holder are Ask
   const t = tag();
   const tools = Tools.list(false, true);
   const blocks = [{ text: "<view>\n" + "a line of the view\n".repeat(200) + "</view>\n", mark: true }, { text: "Devices: box.\n", mark: false }, { text: t + ": compare", mark: true }];
-  const ask: Ask = { vendor, model, effort: "low", speed: "slow", system: "You are a test agent.", own: "Its own part.", blocks, imgs: [PNG], searches: 2, server: endpoint(tools, vendor === "claude-sub" ? HELD : "", t + " result"), no_wait: true, who: "main" };
+  const ask: Ask = { vendor, model, effort: "low", speed: "slow", system: "You are a test agent.", own: "Its own part.", blocks, imgs: [PNG], searches: 2, server: endpoint(tools, vendor === "claude-sub" ? MCP_PREFIX : "", t + " result"), no_wait: true, who: "main" };
   await fake.next(t + ": compare", { what: "tool", calls: [["date", { id: 3 }]] });
   expect((await AskAI.ask(ask, () => {}).done).ok).toBe(true);
   const first = unsessioned(await fake.body(t + ": compare"));

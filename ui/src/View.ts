@@ -35,7 +35,7 @@ type View = State & {
   agent : string;
   on    : string;
   greeted : boolean;
-  held  : string;
+  shown  : string;
   kept  : { agent: string; chat: Chat } | null;
   team  : Mate[];
   parts : Part[];
@@ -177,7 +177,7 @@ export function view_new(agent: string): View {
     skills    : [],
     talk      : null,
     bg        : [],
-    held      : "",
+    shown      : "",
     kept      : null,
     parts     : [],
     turn      : Infinity,
@@ -221,12 +221,12 @@ export function view_switch(v: View, agent: string): Client[] {
 
 function view_to(v: View, agent: string): void {
   const back = v.kept?.agent === agent ? v.kept.chat : null;
-  if (v.held !== "") {
-    v.kept = { agent: v.held, chat: Object.fromEntries(CHAT.map((k) => [k, v[k]])) as Chat };
+  if (v.shown !== "") {
+    v.kept = { agent: v.shown, chat: Object.fromEntries(CHAT.map((k) => [k, v[k]])) as Chat };
   }
   view_chat(v);
   Object.assign(v, back ?? {});
-  [v.agent, v.held] = [agent, back === null ? "" : agent];
+  [v.agent, v.shown] = [agent, back === null ? "" : agent];
   // the open of a chat no longer wanted would take the link back to it
   v.out = v.out.filter((p) => p.msg.$ !== "open");
 }
@@ -256,9 +256,9 @@ export function view_hear(v: View, msg: Server): Client[] {
   if (msg.agent !== v.agent) {
     return [];
   }
-  if (msg.agent !== v.held) {
+  if (msg.agent !== v.shown) {
     view_chat(v);
-    v.held = msg.agent;
+    v.shown = msg.agent;
   }
   if (msg.agent !== was) {
     v.greeted = false;
@@ -362,13 +362,13 @@ export function view_adopt(v: View, copy: Server[]): void {
   const made = view_new(v.agent);
   copy.forEach((msg) => view_hear(made, msg));
   v.team = v.team.length === 0 ? made.team : v.team;
-  if (v.held !== "" || made.held !== v.agent) {
+  if (v.shown !== "" || made.shown !== v.agent) {
     return;
   }
   for (const k of [...CHAT, "vendors", "models", "profiles", "thinking"] as const) {
     Object.assign(v, { [k]: made[k] });
   }
-  v.held = v.agent;
+  v.shown = v.agent;
 }
 
 export function view_act(v: View, act: Act): Client[] {

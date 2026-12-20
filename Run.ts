@@ -101,7 +101,7 @@ export namespace Run {
   }
 
   // a run whose call a server before this one started, still running
-  // (Held): its loop goes on from that call, made by made
+  // (MonTurn): its loop goes on from that call, made by made
   export function adopt<Q, M>(run: Run<Q, M>, made: (on: (ev: Event) => void) => ModelCall): void {
     if (!run.busy) {
       run.going = loop(run, made);
@@ -191,7 +191,7 @@ export namespace Run {
   }
 
   // the first message queued that match picks, logged as taken by the
-  // running call: a holder's call took it (Held); whether one was
+  // running call: a holder's call took it (MonTurn); whether one was
   export async function hear<Q, M>(run: Run<Q, M>, match: (q: Q) => boolean): Promise<boolean> {
     const k = run.queue.findIndex((x) => match(x.q));
     if (k < 0) {

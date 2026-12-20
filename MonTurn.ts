@@ -1,5 +1,5 @@
-// Held
-// ====
+// MonTurn
+// =======
 // A main agent's turn in a holder of its own (Hold, Holders), so a server
 // restart or deploy doesn't cut it. Each call of the turn (Run) is one
 // holder, which runs the server's own call on what the server gives it
@@ -89,7 +89,7 @@ const SAVE = 1000;
 
 const DOING = new Map<string, Doing>();
 
-export namespace Held {
+export namespace MonTurn {
 
   // at the server's start, before any chat opens
   export function boot(tools: Tools): void {

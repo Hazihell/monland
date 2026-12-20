@@ -6,7 +6,7 @@ import { Push } from "./Push.ts";
 import { Limit } from "./Limit.ts";
 import { type Bg, type BgJob, type DeviceRequest, PING, type Slash } from "./protocol/app.ts";
 import { INT, STR, TOOLS, spec, type Skill } from "./Machine.ts";
-import { Mcp, NAME_MOST, type Held, type Servers } from "./Mcp.ts";
+import { Mcp, NAME_MOST, type Lease, type Servers } from "./Mcp.ts";
 import { Memory } from "./Memory.ts";
 import { Search } from "./Search.ts";
 import { Holders } from "./Holders.ts";
@@ -23,7 +23,7 @@ import { STATES, Todo } from "./Todo.ts";
 import { err_why } from "./lib/err.ts";
 import { get, list as items, text_of } from "./lib/json.ts";
 import { wake_relayed, wake_text } from "./lib/wake.ts";
-import { HELD } from "./Wire.ts";
+import { MCP_PREFIX } from "./Wire.ts";
 
 type Device = {
   who    : string;
@@ -84,7 +84,7 @@ export type Tools = {
   devices : Map<string, Device>;
   seats   : Map<string, Seat>;
   mcp     : Servers;
-  held    : Map<string, Held>;
+  leases    : Map<string, Lease>;
   left    : boolean;
   hub     : Hub;
   // the tools last left out of an agent's list for their names' length
@@ -250,7 +250,7 @@ export namespace Tools {
   export function serve(hub: Hub): Tools {
     const run = (device: string, request: DeviceRequest, signal: AbortSignal) => Tools.on_device(tools, device, request, signal, crypto.randomUUID());
     const mcp = Mcp.servers((text) => hub.note(text), run, (device) => live(tools.devices.get(device)), () => hub.off());
-    const tools: Tools = { devices: new Map(), seats: new Map(), mcp, held: new Map(), left: false, hub, short: new Map(), kept: new Map(), since: Date.now() };
+    const tools: Tools = { devices: new Map(), seats: new Map(), mcp, leases: new Map(), left: false, hub, short: new Map(), kept: new Map(), since: Date.now() };
     return tools;
   }
 
@@ -316,7 +316,7 @@ export namespace Tools {
   }
 
   async function listing(tools: Tools, who: string, prefix: string): Promise<{ all: Spec[]; notes: string[]; count: () => void }> {
-    const all = await Mcp.list(tools.mcp, held(tools, who));
+    const all = await Mcp.list(tools.mcp, lease_of(tools, who));
     const short = shortened(tools, who, all.filter((t) => t.name.length > NAME_MOST - prefix.length).map((t) => t.name), prefix);
     const heard = Mcp.unheard(tools.mcp, off(tools), who);
     return { all, notes: [...heard.notes, ...short.notes], count: () => (short.count(), heard.count()) };
@@ -492,19 +492,19 @@ export namespace Tools {
   // the message tool, a lead's own tools, and the devices' MCP tools as
   // last listed (write false: none that edits a file)
   export function kit(tools: Tools, who: string, as: { memory: boolean; mcp: boolean; write: boolean; devices: boolean; skills: boolean; message: boolean; lead: boolean }): Spec[] {
-    const servers = !as.mcp ? [] : [...held(tools, who).values()].sort((a, b) => Mcp.by_name(a.conf.name, b.conf.name));
+    const servers = !as.mcp ? [] : [...lease_of(tools, who).values()].sort((a, b) => Mcp.by_name(a.conf.name, b.conf.name));
     const mcp = servers.flatMap((s) => Mcp.kept(s) ?? []);
     const own = list(true).filter((t) => (as.memory || !OWN.includes(t)) && (as.devices || !KIT.includes(t)) && (as.skills || t !== SKILL) && (as.write || !EDITS.includes(t.name)));
-    return [...own, ...(as.message ? [MESSAGE] : []), ...(as.lead ? LEAD() : []), ...mcp.filter((t) => t.name.length <= NAME_MOST - HELD.length)];
+    return [...own, ...(as.message ? [MESSAGE] : []), ...(as.lead ? LEAD() : []), ...mcp.filter((t) => t.name.length <= NAME_MOST - MCP_PREFIX.length)];
   }
 
   export async function turn_kit(tools: Tools, who: string): Promise<{ kit: Spec[]; notes: Record<string, { notes: string[]; count: () => void }> }> {
-    const [api, code] = await Promise.all(["", HELD].map((prefix) => listing(tools, who, prefix)));
-    return { kit: [...listed(tools, who), ...api.all], notes: { "": api, [HELD]: code } };
+    const [api, code] = await Promise.all(["", MCP_PREFIX].map((prefix) => listing(tools, who, prefix)));
+    return { kit: [...listed(tools, who), ...api.all], notes: { "": api, [MCP_PREFIX]: code } };
   }
 
   // a call held outside the server (who: its agent; by: a subagent's, one
-  // of the tools kit offers, or a main turn's (Held), one of all its
+  // of the tools kit offers, or a main turn's (MonTurn), one of all its
   // agent's tools). again: a server before this one started it: a device's
   // request is found again by its id (id: the call's), the tools that only read
   // run again, and the outcome of any other is unknown. Its holder outlives
@@ -521,7 +521,7 @@ export namespace Tools {
     if ((by.as === "agent" ? listed(tools, who) : [...list(true), MESSAGE, ...LEAD()]).some((t) => t.name === name)) {
       return again && !devices && !READS.includes(name) ? UNKNOWN : await call(tools, who, name, args, signal, id, by);
     }
-    const mcp = Mcp.find(held(tools, who), name);
+    const mcp = Mcp.find(lease_of(tools, who), name);
     if (mcp === null) {
       return { text: "No tool " + name + ".", fail: true };
     }
@@ -794,20 +794,20 @@ export namespace Tools {
   // a turn of who's starts, and ends
   export function hold(tools: Tools, who: string): void {
     free(tools, who);
-    tools.held.set(who, Mcp.hold(tools.mcp));
+    tools.leases.set(who, Mcp.hold(tools.mcp));
   }
 
   export function free(tools: Tools, who: string): void {
-    const all = tools.held.get(who);
-    tools.held.delete(who);
+    const all = tools.leases.get(who);
+    tools.leases.delete(who);
     if (all !== undefined) {
       Mcp.free(tools.mcp, all);
     }
   }
 
   // the servers who's turn holds, else the ones on now
-  function held(tools: Tools, who: string): Held {
-    return tools.held.get(who) ?? Mcp.on(tools.mcp);
+  function lease_of(tools: Tools, who: string): Lease {
+    return tools.leases.get(who) ?? Mcp.on(tools.mcp);
   }
 
   export function prune(tools: Tools, kept: Set<string>): void {
