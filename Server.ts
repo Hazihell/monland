@@ -534,7 +534,7 @@ export namespace Chat {
     const msgs = take();
     const says = msgs.filter((m) => m.end > from).map((m) => Chat.said(mem, Math.max(m.id, from), m.end));
     const view = Memory.view(mem, from, mem.view.parts, mem.talk);
-    Mcp.heard(chat.tools.mcp, Tools.off(chat.tools), chat.who, true);
+    Mcp.heard(chat.tools.mcp, Tools.off(chat.tools), chat.who);
     const text = (chat.stopped ? STOPPED_TOLD + "\n\n" : "") + says.map((say) => AskAI.labeled(say)).join("\n\n");
     chat.stopped = false;
     const imgs = says.flatMap((say) => say.imgs);

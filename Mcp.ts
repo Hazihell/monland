@@ -171,10 +171,10 @@ export namespace Mcp {
     }
   }
 
-  // the notes who hasn't heard yet, counted heard; viewed: only those of
-  // servers whose word shows in the chat
-  export function heard(servers: Servers, off: string[], who: string, viewed: boolean): string[] {
-    const told = Mcp.unheard(servers, off, who, viewed);
+  // the notes who hasn't heard yet of servers whose word shows in the
+  // chat, counted heard
+  export function heard(servers: Servers, off: string[], who: string): string[] {
+    const told = Mcp.unheard(servers, off, who, true);
     told.count();
     return told.notes;
   }
