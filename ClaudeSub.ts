@@ -4,7 +4,7 @@ import * as path from "node:path";
 import type { Options, Query, SDKMessage, SDKRateLimitInfo, SDKUserMessage, SpawnOptions, SyncHookJSONOutput } from "@anthropic-ai/claude-agent-sdk";
 import * as Prompts from "./Prompts.ts";
 import { type Ask, BUSY, type Emit, type End, type Event, type Img, TOO_LONG, type Try } from "./protocol/model.ts";
-import { Agent } from "./Agent.ts";
+import { Api } from "./Api.ts";
 import { Anthropic } from "./Anthropic.ts";
 import { LIMIT, Limit, type Off } from "./Limit.ts";
 import { live_push, type Live } from "./View.ts";
@@ -443,7 +443,7 @@ export namespace ClaudeSub {
     if (server === "") {
       return null;
     }
-    const out = await Agent.unless_stopped(code.q.setMcpServers(mcp(server)), signal);
+    const out = await Api.unless_stopped(code.q.setMcpServers(mcp(server)), signal);
     const err = out?.errors?.[MCP];
     return err === undefined ? null : "claude-sub couldn't reach Montroop's tools: " + err;
   }
@@ -512,7 +512,7 @@ export namespace ClaudeSub {
           }
           // Claude Code passes on no note of its tools' list: Montroop gives them
           // in the first message
-          const notes = ask.server === "" ? [] : await Agent.notes(url(ask.server), signal);
+          const notes = ask.server === "" ? [] : await Api.notes(url(ask.server), signal);
           await first_message(code, ask, notes);
         } else {
           await go_on(code, ask, lead);
@@ -554,24 +554,24 @@ export namespace ClaudeSub {
         void close(code);
       }
       if (signal.aborted) {
-        Agent.fail("stopped", seen).entries.forEach((e) => on({ $: "Entry", ...e }));
+        Api.fail("stopped", seen).entries.forEach((e) => on({ $: "Entry", ...e }));
       }
     }
   }
 
   // a new Claude Code's message: the call's blocks and every message steered
-  // into the call so far (Agent.steered)
+  // into the call so far (Api.steered)
   async function first_message(code: Code, ask: Ask, notes: string[]): Promise<void> {
-    await Agent.steered(ask);
-    const blocks = Agent.noted(ask.blocks, notes).filter((b) => b.text !== "");
-    const taken = Agent.taken(ask);
+    await Api.steered(ask);
+    const blocks = Api.noted(ask.blocks, notes).filter((b) => b.text !== "");
+    const taken = Api.taken(ask);
     code.box.put([...blocks.map((b) => b.text), ...taken.map((say) => say.text)], [...(ask.imgs ?? []), ...taken.flatMap((say) => say.imgs)], blocks.slice(0, -1).findLastIndex((b) => b.mark));
   }
 
   // a kept Claude Code's turn goes on (after a limit's reset: lead), with
   // the messages steered in since, in one message: two would start two turns
   async function go_on(code: Code, ask: Ask, lead: string[]): Promise<void> {
-    const say = await Agent.steered(ask);
+    const say = await Api.steered(ask);
     const texts = [...lead.map((text) => Prompts.labeled({ text, imgs: [], from: Prompts.sender("app") })), ...(say === null ? [] : [say.text])];
     code.box.put(texts.length === 0 ? [Prompts.labeled({ text: Prompts.prompt("continue"), imgs: [], from: Prompts.sender("app") })] : texts, say?.imgs ?? []);
   }
@@ -616,7 +616,7 @@ export namespace ClaudeSub {
         Anthropic.live(msg.event, emit);
         const used = msg.event.type === "message_start" ? Anthropic.used(msg.event.message.usage ?? {}) : null;
         if (used !== null) {
-          Agent.cached(ask, used);
+          Api.cached(ask, used);
         }
       }
       if (msg.type === "rate_limit_event") {
@@ -654,7 +654,7 @@ export namespace ClaudeSub {
         if (ask.patient !== true) {
           console.error("claude-sub: " + said.slice(0, 300));
         }
-        return { text: BUSY_ERRORS.includes(err ?? "") ? BUSY : Agent.said(said), why: said, stop: "down", off: err !== undefined && OFF.includes(err), long: TOO_LONG.test(why) };
+        return { text: BUSY_ERRORS.includes(err ?? "") ? BUSY : Api.said(said), why: said, stop: "down", off: err !== undefined && OFF.includes(err), long: TOO_LONG.test(why) };
       }
       return { ok: true, text: msg.result.trim() };
     }
@@ -671,7 +671,7 @@ export namespace ClaudeSub {
 
   function backs(content: unknown[]): Array<{ kind: "echo"; text: string; of: string }> {
     const results = content.filter((b) => get(b, "type") === "tool_result");
-    return results.map((b) => ({ kind: "echo", text: (get(b, "is_error") ? "error: " : "") + (Agent.show(get(b, "content")) || "(no output)"), of: text_of(get(b, "tool_use_id")) }));
+    return results.map((b) => ({ kind: "echo", text: (get(b, "is_error") ? "error: " : "") + (Api.show(get(b, "content")) || "(no output)"), of: text_of(get(b, "tool_use_id")) }));
   }
 
 }

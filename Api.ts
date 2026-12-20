@@ -42,7 +42,7 @@ const SPENT = /insufficient_quota|billing_hard_limit_reached|credit balance is t
 
 const ROOMS = new Map<string, Room>();
 
-export namespace Agent {
+export namespace Api {
 
   export function cached(ask: Ask, { read, write, input }: NonNullable<Step["used"]>): void {
     const line = "cache " + ask.vendor + " " + ask.model + " " + (ask.who ?? "main") + ": read " + read + (write === null ? "" : ", write " + write) + ", uncached " + input;
@@ -92,7 +92,7 @@ export namespace Agent {
     const parts = [...noted(ask.blocks, notes), ...kept.map((say) => ({ text: say.text, mark: false }))].filter((b) => b.text !== "");
     const items: Item[] = [{ $: "User", parts, imgs: [...(ask.imgs ?? []), ...kept.flatMap((say) => say.imgs)] }];
     while (!signal.aborted) {
-      const step = await Agent.step(wire, run, key, (max) => wire.body(ask, items, tools, max), items);
+      const step = await Api.step(wire, run, key, (max) => wire.body(ask, items, tools, max), items);
       entries_queued_till_started(step).forEach(on);
       if (step.stop === "down" || step.stop === "lost" || step.stop === "fail") {
         end.text ||= step.refusal?.say ?? said(step.why);

@@ -1,12 +1,12 @@
 import { expect, jest, test } from "bun:test";
-import { Agent } from "../../Agent.ts";
+import { Api } from "../../Api.ts";
 import { ClaudeSub } from "../../ClaudeSub.ts";
 import { Limit } from "../../Limit.ts";
 
 const NOW = Date.parse("2026-11-25T10:00:00Z");
 
 function reset(headers: Record<string, string>): number | null {
-  return Agent.reset(new Response(null, { headers }), NOW);
+  return Api.reset(new Response(null, { headers }), NOW);
 }
 
 test("a limit resets after the retry-after the vendor gives, in seconds or as a date", () => {
@@ -28,7 +28,7 @@ test("a reset untold, past, or too far for a timer is none", () => {
   expect(reset({})).toBeNull();
   expect(reset({ "anthropic-ratelimit-unified-reset": String(NOW / 1e3 - 60) })).toBeNull();
   expect(reset({ "retry-after": String(30 * 86400) })).toBeNull();
-  expect(Agent.reset(null, NOW)).toBeNull();
+  expect(Api.reset(null, NOW)).toBeNull();
 });
 
 test("a call waits for the reset it was told, else backs off doubling up to its pace", () => {

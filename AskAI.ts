@@ -1,4 +1,4 @@
-import { Agent } from "./Agent.ts";
+import { Api } from "./Api.ts";
 import { ClaudeSub } from "./ClaudeSub.ts";
 import { Limit } from "./Limit.ts";
 import { Machine } from "./Machine.ts";
@@ -162,7 +162,7 @@ export namespace AskAI {
       if (ask.vendor.startsWith("claude")) {
         ask = { ...ask, blocks: Prefix.view_blocks(ask) };
       }
-      return ask.vendor === "claude-sub" ? ClaudeSub.ask(ask, on) : Agent.ask(ask, on);
+      return ask.vendor === "claude-sub" ? ClaudeSub.ask(ask, on) : Api.ask(ask, on);
     } catch (err) {
       return { wake: () => {}, stop: () => {}, done: Promise.resolve({ ok: false, text: err_why(err) }) };
     }

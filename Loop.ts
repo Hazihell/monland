@@ -7,12 +7,12 @@
 // the conversation is kept in a transcript in the holder's folder, which
 // a later holder resumes by its id. The messages that come in go in
 // before the next request, and those still waiting when a turn ends start
-// another. A usage limit is waited out (Agent.step).
+// another. A usage limit is waited out (Api.step).
 
 import * as fs from "node:fs";
 import * as path from "node:path";
-import type { Ask, End, Event, Item, Out, Spec, Step, Use, Wire as Api } from "./protocol/model.ts";
-import { Agent } from "./Agent.ts";
+import type { Ask, End, Event, Item, Out, Spec, Step, Use, Wire as ApiWire } from "./protocol/model.ts";
+import { Api } from "./Api.ts";
 import type { Vendor } from "./Pick.ts";
 import * as config from "./Config.ts";
 import type { Driver, Io, Job } from "./Driver.ts";
@@ -61,7 +61,7 @@ export namespace Loop {
     };
   }
 
-  export function over<S, E>(wire: Api<S, E>, vendor: Vendor): Driver {
+  export function over<S, E>(wire: ApiWire<S, E>, vendor: Vendor): Driver {
     return async (job, io) => {
       const ask = { ...Loop.asked(job, vendor), used: (tokens: number) => io.emit({ k: "used", tokens }) };
       const key = wire.auth ? "" : config.KEYS[wire.key];
@@ -92,10 +92,10 @@ export namespace Loop {
       keep([{ $: "User", parts: [...(items.length === 0 ? c.first : []), ...c.run, { text, mark: false }].filter((b) => b.text !== ""), imgs: [] }]);
       for (;;) {
         keep(await steered(io, items));
-        const step = await Agent.step(wire, run, key, (max) => wire.body(ask, items, job.tools, max), items);
+        const step = await Api.step(wire, run, key, (max) => wire.body(ask, items, job.tools, max), items);
         told(io, step);
         if (step.stop === "down" || step.stop === "lost" || step.stop === "fail") {
-          return { ok: false, text: step.refusal?.say ?? Agent.said(step.why) };
+          return { ok: false, text: step.refusal?.say ?? Api.said(step.why) };
         }
         const turn: Item = { $: "Turn", out: step.out, open: step.open, container: step.container };
         if (step.stop === "again") {
@@ -150,7 +150,7 @@ export namespace Loop {
   }
 
   // the messages that came in, as one, unless a server tool call is open:
-  // only its results may follow it (Agent.steered)
+  // only its results may follow it (Api.steered)
   async function steered(io: Io, items: Item[]): Promise<Item[]> {
     const turn = items.findLast((item) => item.$ === "Turn");
     if (turn?.$ === "Turn" && turn.open === true) {
@@ -164,7 +164,7 @@ export namespace Loop {
   // it made it, a server tool's (a web search) with its result
   function told(io: Io, step: Step): void {
     const uses = new Map(step.uses.map((u) => [u.id, u]));
-    for (const e of Agent.paired(step.entries)) {
+    for (const e of Api.paired(step.entries)) {
       const use = e.of === undefined ? undefined : uses.get(e.of);
       if (e.kind === "reply") {
         io.emit({ k: "text", text: e.text });
@@ -179,7 +179,7 @@ export namespace Loop {
     }
   }
 
-  // a tool call run by the holder (Agent.use)
+  // a tool call run by the holder (Api.use)
   async function called(io: Io, tools: Spec[], use: Use): Promise<Out> {
     if (!tools.some((t) => t.name === use.name)) {
       return { text: "No tool " + use.name + ".", fail: true };
