@@ -150,11 +150,6 @@ export class Troop {
     // sign-ins and a key of its own, as the fake keeps a usage limit per credential
     const own = tag();
     claude_signed(path.join(k.home, ".claude"), path.join(k.home, ".claude.json"), own);
-    // a version before Claude Code ran on the owner's own folder keeps
-    // the personal sign-in in the data folder, and its jobs name that folder
-    if (root !== ROOT) {
-      claude_signed(path.join(k.dir, "claude-sub"), path.join(k.dir, "claude-sub", ".claude.json"), own);
-    }
     chatgpt_signed(path.join(k.dir, "chatgpt.json"), own);
     fs.writeFileSync(path.join(k.dir, "config.json"), JSON.stringify({ owner: "tester@example.com", vendors: "claude-sub,openai-api", pick: CHAT, compactor: CHAT, ...more }));
     fs.writeFileSync(path.join(k.dir, "keys.json"), JSON.stringify({ openai: "sk-proj-test-" + own, ...keys }));
