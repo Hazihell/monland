@@ -1,7 +1,7 @@
 // MonTurn
 // =======
 // A main agent's turn in a holder of its own (Hold, Holders), so a server
-// restart or deploy doesn't cut it. Each call of the turn (Run) is one
+// restart or deploy doesn't cut it. Each call of the turn (TurnCalls) is one
 // holder, which runs the server's own call on what the server gives it
 // (AskAI.ask: its fallbacks, vendor APIs and limits, as in the server), its
 // Montroop tools run here once each. What the call tells comes back as the
@@ -153,7 +153,7 @@ export namespace MonTurn {
   }
 
   // the call a server before this one left running for the chat, if any,
-  // to take over (Run.adopt): made gives it its events' sink, links to its
+  // to take over (TurnCalls.adopt): made gives it its events' sink, links to its
   // holder (or, gone, takes in its log), and stops it if the user stopped
   // it. A holder of the chat's that no call owns is stopped
   export function adopt(port: Port): { made: (on: (ev: Event) => void) => ModelCall; stopped: boolean } | null {
@@ -335,7 +335,7 @@ export namespace MonTurn {
     if (kept?.stop !== null && kept !== undefined) {
       return;
     }
-    // a stopped call's holder runs no more of them (Run.stop in the server)
+    // a stopped call's holder runs no more of them (TurnCalls.stop in the server)
     if (t.rec.stopped) {
       Holders.send(t.rec.holder.id, { $: "result", id: c, out: { text: "Stopped.", fail: true } });
       return;

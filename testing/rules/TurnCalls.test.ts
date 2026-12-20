@@ -1,12 +1,12 @@
 import { expect, test } from "bun:test";
-import { Run } from "../../Run.ts";
+import { TurnCalls } from "../../TurnCalls.ts";
 
 test("messages taken at once by a run at rest are each in every queue it saves until it is logged", async () => {
   const saves: Array<{ queue: string[]; logged: string[] }> = [];
   const logged: string[] = [];
   let write = (_: unknown) => {};
   const written = new Promise<unknown>((ok) => (write = ok));
-  const run = Run.make<string, string>("r", {
+  const run = TurnCalls.make<string, string>("r", {
     begin  : () => {},
     failed : () => {},
     ending : () => {},
@@ -26,7 +26,7 @@ test("messages taken at once by a run at rest are each in every queue it saves u
     on     : () => {},
     change : () => {},
   });
-  Run.take_all(run, ["a", "b", "c"]);
+  TurnCalls.take_all(run, ["a", "b", "c"]);
   write(null);
   await run.going;
 

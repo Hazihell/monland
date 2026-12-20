@@ -12,7 +12,7 @@ async function since(k: Troop, first: string): Promise<Array<{ kind: string; tex
   return all.slice(all.findIndex((m) => m.text.startsWith(first)));
 }
 
-// the holders of the server's main turns running now
+// the holders of the server's mon turns running now
 function turns(k: Troop): number[] {
   return procs().filter((p) => p.cmd.includes(" hold " + k.dir + "/agents/")).map((p) => p.pid);
 }

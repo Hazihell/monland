@@ -55,14 +55,14 @@ export const VERSION = 12;
 
 const CLIP = 2000;
 
-// say: a message for the run (from and imgs: a main turn's, who sent it
+// say: a message for the run (from and imgs: a mon turn's, who sent it
 // and its pictures); result: what a call did, kept by the server till the
 // holder took it; context: what the server adds to a run's context now,
 // told again after its provider compacts it (Driver's Io); poke: the
 // owner says the usage limits were reset, so a wait for one asks again;
 // lifted: a call ran within the plan of the run's account, or the server
 // has the service asked whether its limit is gone, so a wait a refusal
-// began asks again; stop: a main turn is stopped; wake: a main turn's wait for a busy
+// began asks again; stop: a mon turn is stopped; wake: a mon turn's wait for a busy
 // service asks again now
 export type ToHold =
   | { $: "hello"; ack: number }
@@ -76,7 +76,7 @@ export type ToHold =
   | { $: "wake" };
 
 // call: told when made and again after each welcome till its result comes;
-// took: a result is in, the server forgets it; live: a main turn's text as
+// took: a result is in, the server forgets it; live: a mon turn's text as
 // it comes, sent only while linked, never kept
 export type FromHold =
   | { $: "welcome"; seq: number }

@@ -28,7 +28,7 @@ import { move_over } from "./Write.ts";
 import { LIMIT, Limit } from "./Limit.ts";
 import { looks_said } from "./lib/looks.ts";
 import * as Lock from "./Lock.ts";
-import { Run, type Heard } from "./Run.ts";
+import { TurnCalls, type Heard } from "./TurnCalls.ts";
 import * as Service from "./Service.ts";
 import * as Timer from "./lib/timer.ts";
 import * as Pins from "./Pins.ts";
@@ -82,7 +82,7 @@ type Parts = {
   mem   : Memory;
   tools : Tools;
   socks : Set<Sock>;
-  main  : Run<Pending, Msg>;
+  turn  : TurnCalls<Pending, Msg>;
   pick  : Pick;
   eye   : Eye;
   batch : Batch | null;
@@ -176,7 +176,7 @@ const WS_ZIP      = 64;
 function open(id: string, tools: Tools, hello = false): Chat {
   const mem = Memory.load(AGENTS + "/" + id, () => ({ system: Prompts.prompt("compact"), own: Prompts.prompt("compact-agent", { Name: Team.get(id)?.name ?? "" }), searches: 0, server: "", ...account(id) }), Owner.act_put);
   const cut = mem.work;
-  const main = Run.make<Pending, Msg>(id, {
+  const main = TurnCalls.make<Pending, Msg>(id, {
     pick   : () => chat.pick,
     begin  : () => begin(chat),
     log    : (_, post) => writing(chat, () => Promise.try(() => posted(chat, post))),
@@ -194,7 +194,7 @@ function open(id: string, tools: Tools, hello = false): Chat {
   });
   const pick = Pick.load(mem.pick, config.OFFER, config.PICK);
   const chat: Chat = {
-    id, who: id, mem, tools, pick, socks: new Set(), acts: new Map(), main, model: "", check: null, asked: false,
+    id, who: id, mem, tools, pick, socks: new Set(), acts: new Map(), turn: main, model: "", check: null, asked: false,
     eye: { parts: [], from: 0 }, after: Promise.resolve(), batch: null, writes: Promise.resolve(), deferred: null, sums: null, resume: null, limits: null, bell: undefined, fresh: true, told: false, gist: -1, stopped: false, leader: null, keyed: null, gone: [],
   };
   const seat: Seat = { mem, note: (text) => note(chat, text), report: (text) => report(chat, text), timed: () => timed(chat), ran: (tag, ran, text) => timer_ran(chat, tag, ran, text), message: (to, text, by) => message(chat, to, text, by), agents: { on: () => manages(chat), run: (args) => agents_tool(chat, args) }, settings: (args) => own_settings(chat, args) };
@@ -246,7 +246,7 @@ function account(id: string): { account?: string } {
 }
 
 async function say(chat: Chat, id: string, sizes: number[], body: Body): Promise<Answer> {
-  if (chat.main.queue.some((x) => x.q.act === id)) {
+  if (chat.turn.queue.some((x) => x.q.act === id)) {
     return {};
   }
   if (archived(chat)) {
@@ -264,7 +264,7 @@ async function say(chat: Chat, id: string, sizes: number[], body: Body): Promise
   }
   const text = (await read(body, at, body.size - at)).toString("utf8");
   const pics = [...images, ...await pictured(chat, text, images)];
-  const why = await Run.take(chat.main, { kind: "user", text, images: pics, act: id, ...await slashed(chat, text) });
+  const why = await TurnCalls.take(chat.turn, { kind: "user", text, images: pics, act: id, ...await slashed(chat, text) });
   return why === null ? {} : { error: why };
 }
 
@@ -307,7 +307,7 @@ function posted(chat: Chat, post: Pending): Msg {
   return post.call === undefined ? msg : { id: msg.id, end: put(chat, { kind: "tool", tool: "skill", ...post.call }, true).end };
 }
 
-function queued(chat: Chat, run: Run<Pending, Msg>): void {
+function queued(chat: Chat, run: TurnCalls<Pending, Msg>): void {
   chat.check?.call.stop();
   chat.mem.queue = run.queue.map((x) => x.q);
   Memory.save_queue(chat.mem);
@@ -385,9 +385,9 @@ function port(chat: Chat): Port {
     end    : () => (chat.keyed = null),
     queued : () => steering(chat),
     hear   : async (act) => {
-      await Run.hear(chat.main, (q) => q.act === act);
+      await TurnCalls.hear(chat.turn, (q) => q.act === act);
     },
-    idle   : () => chat.deferred === null && Run.settled(chat.main),
+    idle   : () => chat.deferred === null && TurnCalls.settled(chat.turn),
     used   : (model, tokens) => {
       if (Pick.ask(chat.pick).model === model) {
         used(chat, tokens);
@@ -412,7 +412,7 @@ function keyed(chat: Chat, from: number): Map<string, number> {
 // the messages queued, each as the call gets it, with an act (one given
 // to one that had none, kept with the queue) a held call is told it by
 function steering(chat: Chat): Array<{ act: string; said: Said }> {
-  const queue = chat.main.queue;
+  const queue = chat.turn.queue;
   const fresh = queue.filter((x) => x.q.act === undefined);
   fresh.forEach((x) => (x.q.act = "said-" + crypto.randomUUID()));
   if (fresh.length > 0) {
@@ -455,7 +455,7 @@ function brief_chat(chat: Chat) {
 
 function ending(chat: Chat): void {
   Tools.free(chat.tools, chat.who);
-  const halt = chat.main.halt.signal;
+  const halt = chat.turn.halt.signal;
   const reason: unknown = halt.reason;
   const why = halt.aborted && typeof reason === "string" ? reason : null;
   halted(chat, why);
@@ -471,12 +471,12 @@ function finish(chat: Chat): void {
 }
 
 function from(chat: Chat): number {
-  return Memory.whole(chat.mem, chat.main.wait[0].id);
+  return Memory.whole(chat.mem, chat.turn.wait[0].id);
 }
 
 async function call(chat: Chat, take: () => Msg[]): Promise<Ask | null> {
   const mem = chat.mem;
-  const halt = chat.main.halt;
+  const halt = chat.turn.halt;
   const limited = limits(chat);
   unpark(chat);
   if (halt.signal.aborted) {
@@ -527,7 +527,7 @@ async function call(chat: Chat, take: () => Msg[]): Promise<Ask | null> {
 }
 
 async function ended(chat: Chat, end: End): Promise<boolean> {
-  const main = chat.main;
+  const main = chat.turn;
   const halt = main.halt;
   // a held call whose holder died: the turn goes on as after a restart,
   // GONE times in GONE_IN at most, then it fails
@@ -539,7 +539,7 @@ async function ended(chat: Chat, end: End): Promise<boolean> {
     if (archived(chat)) {
       held(chat, note);
     } else {
-      void Run.take(main, note);
+      void TurnCalls.take(main, note);
     }
     return true;
   }
@@ -563,7 +563,7 @@ async function ended(chat: Chat, end: End): Promise<boolean> {
     phone(chat, false);
   }
   const goal = chat.mem.goal;
-  if (end.ok && !halt.signal.aborted && !Run.waiting(main) && goal !== null) {
+  if (end.ok && !halt.signal.aborted && !TurnCalls.waiting(main) && goal !== null) {
     return checked(chat, check(chat, goal), halt);
   }
   return !halt.signal.aborted;
@@ -585,7 +585,7 @@ async function checked(chat: Chat, check: Check, halt: AbortController): Promise
   halt.signal.addEventListener("abort", () => call.stop(), { once: true });
   const end = await call.done;
   const mem = chat.mem;
-  const on = !halt.signal.aborted && mem.goal === goal && !Run.waiting(chat.main);
+  const on = !halt.signal.aborted && mem.goal === goal && !TurnCalls.waiting(chat.turn);
   chat.check = null;
   if (end.ok) {
     chat.limits = null;
@@ -598,7 +598,7 @@ async function checked(chat: Chat, check: Check, halt: AbortController): Promise
     mem.goal = null;
     Memory.save(mem);
   } else if (on) {
-    void Run.take(chat.main, { kind: "note", text: Prompts.prompt("goal-no"), images: [] });
+    void TurnCalls.take(chat.turn, { kind: "note", text: Prompts.prompt("goal-no"), images: [] });
   }
   return !halt.signal.aborted;
 }
@@ -642,7 +642,7 @@ async function message(chat: Chat, to: string, text: string, by: string): Promis
     return { text: them.name + " is archived.", fail: true };
   }
   const there = chats.get(them.id);
-  const why = there === undefined ? "No chat for " + them.name + "." : await Run.take(there.main, { kind: "work", text: wake_text("agent", me, text), images: [], from: chat.id, origin: chat.mem.origin ?? chat.id });
+  const why = there === undefined ? "No chat for " + them.name + "." : await TurnCalls.take(there.turn, { kind: "work", text: wake_text("agent", me, text), images: [], from: chat.id, origin: chat.mem.origin ?? chat.id });
   return why === null ? { text: "Sent to " + them.name + ". It doesn't answer by itself: a reply comes only if it messages you.", fail: false } : { text: why, fail: true };
 }
 
@@ -669,7 +669,7 @@ function park(chat: Chat, end: End, goal: string | null = null): void {
   const nap = new AbortController();
   chat.resume = { wake, goal, nap };
   chat.limits = { vendor, n };
-  chat.main.limit = { until, known, vendor };
+  chat.turn.limit = { until, known, vendor };
   const probe = () => ask_limit(chat, vendor, nap);
   void Limit.wait({ vendor, ...account(chat.id) }, ms, AbortSignal.any([wake.signal, nap.signal]), { probe, extra: end.extra }).then(() => go_on(chat, wake, goal));
   change(chat);
@@ -685,11 +685,11 @@ function go_on(chat: Chat, wake: AbortController, goal: string | null): void {
   if (goal === null || chat.mem.goal !== goal) {
     unpark(chat);
     if (goal === null) {
-      void Run.take(chat.main, { kind: "note", text: Prompts.prompt("go-on"), images: [] });
+      void TurnCalls.take(chat.turn, { kind: "note", text: Prompts.prompt("go-on"), images: [] });
     }
     return change(chat);
   }
-  chat.main.limit = null;
+  chat.turn.limit = null;
   change(chat);
   void checked(chat, check(chat, goal), wake).then(() => {
     if (chat.resume?.wake === wake) {
@@ -705,7 +705,7 @@ function unpark(chat: Chat): boolean {
     return false;
   }
   chat.resume = null;
-  chat.main.limit = null;
+  chat.turn.limit = null;
   parked.wake.abort();
   return true;
 }
@@ -722,7 +722,7 @@ function noted(chat: Chat, text: string, held?: string, signed_out?: Whose): voi
 // yet waits till each is logged with its result, so a call and its result
 // take the call's place; live: what the chat shows of it meanwhile
 function behind(chat: Chat, step: () => void, showing: Live): void {
-  const run = chat.main;
+  const run = chat.turn;
   const before = [...run.calls].filter(([, call]) => !call.logged).map(([of]) => of);
   if (before.length === 0 && run.later.length === 0) {
     step();
@@ -732,10 +732,10 @@ function behind(chat: Chat, step: () => void, showing: Live): void {
   live(chat, waiting(chat));
 }
 
-// sent: a message the run takes from its queue, shown queued till answered (Run.sent)
+// sent: a message the run takes from its queue, shown queued till answered (TurnCalls.sent)
 // a result is logged in its call's message
 function push(chat: Chat, kind: Kind, text: string, images: string[] = [], act?: string, pair: Pair & { from?: string } = {}, sent = false): Msg {
-  const run = chat.main;
+  const run = chat.turn;
   const call = kind === "echo" && pair.of !== undefined ? run.calls.get(pair.of) : undefined;
   if (call !== undefined && !call.logged && !mid_message(chat)) {
     call.logged = true;
@@ -756,7 +756,7 @@ function line_of(text: string): string | undefined {
 
 // what waited (behind), in order, once the calls before it are logged
 function later(chat: Chat): void {
-  const run = chat.main;
+  const run = chat.turn;
   const ran = run.later.length;
   while (run.later.length > 0 && run.later[0].before.every((of) => run.calls.get(of)?.logged !== false)) {
     run.later.shift()?.step();
@@ -798,7 +798,7 @@ function put(chat: Chat, msg: Log, sent = false): Msg {
 }
 
 function started_unlogged(chat: Chat) {
-  const run = chat.main;
+  const run = chat.turn;
   return [...run.calls].filter(([, call]) => !call.logged && call.started);
 }
 
@@ -881,7 +881,7 @@ function talk(chat: Chat, from: number | null): void {
 }
 
 function on(chat: Chat, ev: Heard): void {
-  const run = chat.main;
+  const run = chat.turn;
   if (ev.$ === "Ended") {
     run.limit = null;
     unanswered(chat);
@@ -942,13 +942,13 @@ function on(chat: Chat, ev: Heard): void {
 }
 
 function limit(chat: Chat, limit: Parked | null): void {
-  const run = chat.main;
+  const run = chat.turn;
   run.limit = limit;
   change(chat);
 }
 
 function ran(chat: Chat, ev: Extract<Event, { $: "Run" }>): void {
-  const run = chat.main;
+  const run = chat.turn;
   const now = ev.from === null ? null : Pick.label(ev.run);
   chat.model = ev.run.model;
   if (now === run.fell) {
@@ -961,14 +961,14 @@ function ran(chat: Chat, ev: Extract<Event, { $: "Run" }>): void {
 
 // the calls with no result yet, and what waits for them, in order
 function waiting(chat: Chat): Live[] {
-  const run = chat.main;
+  const run = chat.turn;
   const calls = [...run.calls].filter(([, call]) => !call.logged).map(([of, call]) => ({ n: call.n, live: { kind: "tool" as const, text: call.text, of } }));
   const later = run.later.map(({ n, live }) => ({ n, live }));
   return [...calls, ...later].sort((a, b) => a.n - b.n).map((x) => x.live);
 }
 
 function unanswered(chat: Chat): void {
-  const run = chat.main;
+  const run = chat.turn;
   const ids = [...run.calls.keys()];
   after_write(chat, () => {
     flush(chat);
@@ -980,7 +980,7 @@ function unanswered(chat: Chat): void {
 
 // the model is asked again once each call of its answer has its result
 function asks(chat: Chat, ev: Event): void {
-  const asked = ev.$ === "Entry" && ev.kind === "echo" && ev.of !== undefined && [...chat.main.calls.values()].every((call) => call.answered);
+  const asked = ev.$ === "Entry" && ev.kind === "echo" && ev.of !== undefined && [...chat.turn.calls.values()].every((call) => call.answered);
   if (asked !== chat.asked) {
     chat.asked = asked;
     change(chat);
@@ -988,7 +988,7 @@ function asks(chat: Chat, ev: Event): void {
 }
 
 function live(chat: Chat, live: Live[]): void {
-  const run = chat.main;
+  const run = chat.turn;
   run.live = live;
   all(chat, { $: "live", live });
 }
@@ -1007,7 +1007,7 @@ function report(chat: Chat, text: string): void {
   if (archived(chat)) {
     return held(chat, { kind: "work", text, images: [] });
   }
-  void Run.take(chat.main, { kind: "work", text, images: [] });
+  void TurnCalls.take(chat.turn, { kind: "work", text, images: [] });
   change(chat);
 }
 
@@ -1015,7 +1015,7 @@ function report(chat: Chat, text: string): void {
 // it's queued, and taken once: a device sends it again until acked, a
 // server's boot sends a wake again till its act is logged
 async function wake(chat: Chat, { id, agent, text }: Wake): Promise<Answer> {
-  if (chat.main.queue.some((x) => x.q.act === id) || chat.mem.held.some((q) => q.act === id) || Owner.act_get(id) !== null) {
+  if (chat.turn.queue.some((x) => x.q.act === id) || chat.mem.held.some((q) => q.act === id) || Owner.act_get(id) !== null) {
     return {};
   }
   text = agent === chat.who ? text : wake_relayed(text, agent);
@@ -1023,7 +1023,7 @@ async function wake(chat: Chat, { id, agent, text }: Wake): Promise<Answer> {
     held(chat, { kind: "work", text, images: [], act: id });
     return {};
   }
-  const why = await Run.take(chat.main, { kind: "work", text, images: [], act: id });
+  const why = await TurnCalls.take(chat.turn, { kind: "work", text, images: [], act: id });
   change(chat);
   return why === null ? {} : { error: why };
 }
@@ -1082,8 +1082,8 @@ function after(chat: Chat): void {
 }
 
 async function ingest(chat: Chat, id: string, body: Body): Promise<Answer> {
-  if (chat.main.busy || chat.batch !== null) {
-    return { error: (chat.main.busy ? "The mon is answering" : "An import is under way") + ": import again once it ends." };
+  if (chat.turn.busy || chat.batch !== null) {
+    return { error: (chat.turn.busy ? "The mon is answering" : "An import is under way") + ": import again once it ends." };
   }
   const imported = done(chat);
   let said = 0;
@@ -1281,7 +1281,7 @@ function resume(chat: Chat, work: string[]): void {
   if (held !== null) {
     chat.model = chat.pick.model;
     chat.asked = true;
-    Run.adopt(chat.main, held.made);
+    TurnCalls.adopt(chat.turn, held.made);
     if (held.stopped) {
       interrupt(chat, STOPPED);
     }
@@ -1293,7 +1293,7 @@ function resume(chat: Chat, work: string[]): void {
     Memory.save_queue(chat.mem);
     return;
   }
-  posts.forEach((post) => void Run.take(chat.main, post));
+  posts.forEach((post) => void TurnCalls.take(chat.turn, post));
 }
 
 // the bell for the next timer due, or (retry) RING on; a run owed rings
@@ -1324,16 +1324,16 @@ function fire(chat: Chat, now: number): void {
       }
       if (dues.length > 0) {
         const act = (t: Timer.Timer) => "timer " + t.id + " " + t.at;
-        const fresh = dues.filter((t) => Owner.act_get(act(t)) === null && !chat.main.queue.some((x) => x.q.act === act(t)));
+        const fresh = dues.filter((t) => Owner.act_get(act(t)) === null && !chat.turn.queue.some((x) => x.q.act === act(t)));
         mem.timers = mem.timers.flatMap((t) => (dues.includes(t) ? (Timer.timer_fired(t, at, fresh.includes(t)) ?? []) : [t]));
         // the messages saved queued before the timers are saved fired, as
         // the run may take them off its queue at once; a restart then logs
         // each once, by the act it carries
         const says: Pending[] = fresh.filter((t) => t.run === undefined).map((t) => ({ kind: "work", text: Timer.timer_say(t, at), images: [], act: act(t) }));
-        mem.queue = [...chat.main.queue.map((x) => x.q), ...says];
+        mem.queue = [...chat.turn.queue.map((x) => x.q), ...says];
         Memory.save_queue(mem);
         Memory.save(mem);
-        Run.take_all(chat.main, says);
+        TurnCalls.take_all(chat.turn, says);
       }
       timer_owed(chat);
       timed(chat);
@@ -1345,23 +1345,23 @@ function fire(chat: Chat, now: number): void {
 }
 
 function running(chat: Chat): string[] {
-  return chat.main.busy || chat.resume !== null ? [TURN] : [];
+  return chat.turn.busy || chat.resume !== null ? [TURN] : [];
 }
 
 function interrupt(chat: Chat, why: string | null): void {
   const parked = unpark(chat);
-  if (chat.main.busy) {
-    Run.stop(chat.main, why);
+  if (chat.turn.busy) {
+    TurnCalls.stop(chat.turn, why);
   } else if (parked) {
-    Run.drop(chat.main);
+    TurnCalls.drop(chat.turn);
     halted(chat, why);
     change(chat);
   }
 }
 
 function stop(chat: Chat, why: string | null): void {
-  const turn = chat.main.busy && !chat.main.halt.signal.aborted;
-  Run.stop(chat.main, turn ? why : null);
+  const turn = chat.turn.busy && !chat.turn.halt.signal.aborted;
+  TurnCalls.stop(chat.turn, turn ? why : null);
   if (!turn) {
     halted(chat, why);
   }
@@ -1395,7 +1395,7 @@ function state(chat: Chat): Out {
   const mcp = [...chat.tools.mcp.all.keys()].map((name) => ({ name, on: !off.includes(name) }));
   const talk = meter(chat);
   const shown = (text: string): string => (text.length > QUEUED_TEXT ? text.slice(0, QUEUED_TEXT) + "…" : text);
-  const run = chat.main;
+  const run = chat.turn;
   const queue: Queued[] = run.queue.map(({ q }) => ({ kind: q.kind, text: shown(q.text) }));
   const sent = run.sent.flatMap(({ m }) => Array.from({ length: m.end - m.id }, (_, k) => m.id + k));
   const bg = Tools.bg(chat.tools, (j) => j.agent === chat.who);
@@ -1408,10 +1408,10 @@ function sums(chat: Chat): Sums | null {
 }
 
 function waits(chat: Chat): Wait {
-  if (chat.main.call !== null) {
+  if (chat.turn.call !== null) {
     return chat.asked ? chat.model : "";
   }
-  const summing = chat.main.busy && chat.main.wait.length > 0 && Memory.first(chat.mem) < from(chat);
+  const summing = chat.turn.busy && chat.turn.wait.length > 0 && Memory.first(chat.mem) < from(chat);
   return summing ? SUMMARIES : "";
 }
 
@@ -1476,7 +1476,7 @@ function join(chat: Chat, sock: Sock, replaced?: string): void {
 function greet(chat: Chat, to: To, replaced?: string): void {
   send(to, { ...state(chat), ...(replaced === undefined ? {} : { replaced }) });
   show(chat, to);
-  send(to, { $: "live", live: chat.main.live });
+  send(to, { $: "live", live: chat.turn.live });
 }
 
 // \u003c for <, which could end the script element they are in
@@ -1649,7 +1649,7 @@ function pick_to(chat: Chat, pick: Pick): void {
     chat.mem.used = null;
   }
   chat.pick = chat.mem.pick = pick;
-  chat.main.fell = null;
+  chat.turn.fell = null;
   Memory.save(chat.mem);
   keep_picks();
   change(chat);
@@ -1861,7 +1861,7 @@ let teamed: ReturnType<typeof setTimeout> | undefined;
 function mates(): Mate[] {
   return Team.all().map((a) => {
     const chat = chats.get(a.id);
-    return { id: a.id, name: a.name, about: a.about, picture: a.picture, unread: a.unread, last: chat === undefined ? "" : last(chat), busy: chat?.main.busy === true, edited: EDITED.get(a.id) ?? 0, archived: a.archived, works: Session.list(a.id).map(Sessions.row), waits: Todo.items(a.id).flatMap((i) => (i.state === "waiting" ? [{ id: i.id, text: i.text, since: i.since ?? 0, noted: i.note !== undefined, ...(i.options === undefined ? {} : { options: i.options }) }] : [])) };
+    return { id: a.id, name: a.name, about: a.about, picture: a.picture, unread: a.unread, last: chat === undefined ? "" : last(chat), busy: chat?.turn.busy === true, edited: EDITED.get(a.id) ?? 0, archived: a.archived, works: Session.list(a.id).map(Sessions.row), waits: Todo.items(a.id).flatMap((i) => (i.state === "waiting" ? [{ id: i.id, text: i.text, since: i.since ?? 0, noted: i.note !== undefined, ...(i.options === undefined ? {} : { options: i.options }) }] : [])) };
   });
 }
 
@@ -2015,9 +2015,9 @@ function shelve(chat: Chat, on: boolean): Answer {
   Team.archive(chat.id, on);
   if (!on) {
     const held = chat.mem.held.splice(0);
-    chat.mem.queue = [...chat.main.queue.map((x) => x.q), ...held];
+    chat.mem.queue = [...chat.turn.queue.map((x) => x.q), ...held];
     Memory.save_queue(chat.mem);
-    held.forEach((post) => void Run.take(chat.main, post));
+    held.forEach((post) => void TurnCalls.take(chat.turn, post));
     timed(chat);
   }
   chats.forEach((c) => change(c));
@@ -2077,7 +2077,7 @@ export namespace Main {
       const mem = chat.mem;
       const last = mem.count === 0 ? null : Memory.at(mem, mem.count - 1).signed_out;
       if (last?.provider === whose.provider && last.account === whose.account) {
-        void Run.take(chat.main, { kind: "note", text: Prompts.prompt("signed-in"), images: [] });
+        void TurnCalls.take(chat.turn, { kind: "note", text: Prompts.prompt("signed-in"), images: [] });
       }
     }
   }
@@ -2220,7 +2220,7 @@ export namespace Main {
     if (!archived(chat)) {
       return { error: "Archive " + name(chat) + " before deleting it." };
     }
-    if (chat.main.busy) {
+    if (chat.turn.busy) {
       return { error: name(chat) + " is still finishing a turn: delete it once that ends." };
     }
     stop(chat, null);
@@ -2392,7 +2392,7 @@ export namespace Main {
       if (chat === undefined) {
         return "No agent " + agent + ".";
       }
-      const why = await Memory.settle(chat.mem, chat.mem.count, chat.main.halt.signal);
+      const why = await Memory.settle(chat.mem, chat.mem.count, chat.turn.halt.signal);
       return why ?? Memory.view(chat.mem, chat.mem.count, Memory.fitted(chat.mem));
     }, (agent) => chats.get(agent)?.pick ?? null);
     watch();
@@ -2463,7 +2463,7 @@ export namespace Main {
       fs.rmSync(PID, { force: true });
       SignIns.end_all();
       chats.forEach((chat) => {
-        if (chat.main.call !== null) {
+        if (chat.turn.call !== null) {
           Memory.stop(chat.mem);
           return;
         }
@@ -2471,7 +2471,7 @@ export namespace Main {
         // waited for it after it
         try {
           flush(chat);
-          chat.main.later.splice(0).forEach((l) => l.step());
+          chat.turn.later.splice(0).forEach((l) => l.step());
         } catch (err) {
           console.error("troop: " + err_stack(err));
         }
@@ -2726,7 +2726,7 @@ async function script_message(chat: Chat, to: string, text: string, by: string):
     return { text: "Say something.", fail: true };
   }
   const said = wake_text("script", by, text);
-  const why = await Run.take(there.main, { kind: "work", text: them.id === chat.id ? said : said.replace("] ", "] " + name(chat) + "'s script, "), images: [] });
+  const why = await TurnCalls.take(there.turn, { kind: "work", text: them.id === chat.id ? said : said.replace("] ", "] " + name(chat) + "'s script, "), images: [] });
   return why === null ? { text: "Sent to " + them.name + ".", fail: false } : { text: why, fail: true };
 }
 

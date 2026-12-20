@@ -504,7 +504,7 @@ export namespace Tools {
   }
 
   // a call held outside the server (who: its agent; by: a subagent's, one
-  // of the tools kit offers, or a main turn's (MonTurn), one of all its
+  // of the tools kit offers, or a mon turn's (MonTurn), one of all its
   // agent's tools). again: a server before this one started it: a device's
   // request is found again by its id (id: the call's), the tools that only read
   // run again, and the outcome of any other is unknown. Its holder outlives

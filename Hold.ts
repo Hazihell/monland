@@ -17,14 +17,14 @@ import { Wire, type Calling, type Ev, type Outbox, type Told, type Shared, type 
 type Turn = { ask: Omit<Given, "server" | "steer" | "used" | "repick" | "cached">; notes: Record<string, string[]>; shared: { ai: Shared; limits: Limits } };
 
 // what one holder starts with: the launch its provider's driver runs and its
-// first message, or a main turn; Montroop's tools it's offered, the socket
+// first message, or a mon turn; Montroop's tools it's offered, the socket
 // it listens on
 export type Begin = { tools: Spec[] } & ({ job: Omit<Launch, "dir">; prompt: string } | { turn: Turn });
 export type Start = Begin & { sock: string };
 
 type Sent = { calling: Calling; done: (out: Out) => void };
 
-// a message for the run, by the id the server sent it with (a main
+// a message for the run, by the id the server sent it with (a mon
 // turn's: who sent it, and its pictures)
 type Item = { id: string; text: string; from: string; imgs: Img[] };
 
@@ -34,7 +34,7 @@ type Box = { queue: Item[]; wake: () => void; shut: boolean };
 // a holder's state: what it told and the server hasn't acked, the calls
 // the server runs till their results come, the messages the server sent
 // (by id), the driver's inbox, the connection that owns it now, how it
-// tells an event; turn: it runs a main turn, which the server may stop or
+// tells an event; turn: it runs a mon turn, which the server may stop or
 // wake; unsent: the turn's text as it came while no server was linked,
 // each after the event it followed (seq), for the next one; context: what
 // the server last said it adds to the run's context
@@ -150,7 +150,7 @@ export namespace Hold {
     } else if (msg.$ === "say" && typeof msg.id === "string" && typeof msg.text === "string" && !h.says.has(msg.id) && !h.box.shut) {
       h.says.add(msg.id);
       if (h.turn !== null) {
-        // a main turn's message is heard when its call takes it (turn)
+        // a mon turn's message is heard when its call takes it (turn)
         put(h.box, { id: msg.id, text: msg.text, from: str(msg.from) ?? "", imgs: Wire.out({ imgs: msg.imgs }).imgs ?? [] });
         return;
       }
@@ -238,7 +238,7 @@ export namespace Hold {
     }
   }
 
-  // Montroop's tools for a main turn's call, as the server's endpoint
+  // Montroop's tools for a mon turn's call, as the server's endpoint
   // answers them (Tools.answer) but with each call run through the holder
   // (call); notes: the first listing that asks for notes gets them, and
   // the server counts them told
@@ -367,7 +367,7 @@ export namespace Hold {
     }
     h.box.shut = true;
     h.box.wake();
-    // the end is the last it tells: a main turn's server takes nothing after it
+    // the end is the last it tells: a mon turn's server takes nothing after it
     LIFTED.clear();
     [...due.keys()].forEach(tell);
     h.emit({ k: "end", ...end });

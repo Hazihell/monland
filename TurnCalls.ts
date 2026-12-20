@@ -6,7 +6,7 @@ import { err_stack, err_why } from "./lib/err.ts";
 
 // answered: its result came; n: its place among the calls and what
 // waits for them (Later)
-type Waiting = { text: string; tool: string; logged: boolean; started: boolean; answered: boolean; n: number };
+type ToolCall = { text: string; tool: string; logged: boolean; started: boolean; answered: boolean; n: number };
 
 // a message that waits for the calls before it (their ids) to be logged
 // with their results; live: what the chat shows of it meanwhile
@@ -34,45 +34,45 @@ type Inbox<Q, M> = {
 type Calling = {
   call  : ModelCall | null;
   live  : Live[];
-  calls : Map<string, Waiting>;
+  calls : Map<string, ToolCall>;
   later : Later[];
   limit : Parked | null;
   fell  : string | null;
 };
 
-export type Run<Q, M> = { name: string; kind: Kind<Q, M> } & Loop & Inbox<Q, M> & Calling;
+export type TurnCalls<Q, M> = { name: string; kind: Kind<Q, M> } & Loop & Inbox<Q, M> & Calling;
 
 type LoopHooks<Q, M> = {
-  begin  : (run: Run<Q, M>) => void;
-  failed : (run: Run<Q, M>, why: string) => void;
-  ending : (run: Run<Q, M>) => void;
-  finish : (run: Run<Q, M>) => void;
-  parked : (run: Run<Q, M>) => boolean;
+  begin  : (run: TurnCalls<Q, M>) => void;
+  failed : (run: TurnCalls<Q, M>, why: string) => void;
+  ending : (run: TurnCalls<Q, M>) => void;
+  finish : (run: TurnCalls<Q, M>) => void;
+  parked : (run: TurnCalls<Q, M>) => boolean;
 };
 
 type InboxHooks<Q, M> = {
-  log    : (run: Run<Q, M>, q: Q) => M | Promise<M>;
-  queued : (run: Run<Q, M>) => void;
+  log    : (run: TurnCalls<Q, M>, q: Q) => M | Promise<M>;
+  queued : (run: TurnCalls<Q, M>) => void;
   again  : (q: Q) => boolean;
 };
 
 type CallHooks<Q, M> = {
   pick   : () => Pick;
-  ask    : (run: Run<Q, M>, take: () => M[]) => Ask | null | Promise<Ask | null>;
-  asker  : (run: Run<Q, M>) => (ask: Ask, on: (ev: Event) => void) => ModelCall;
-  ended  : (run: Run<Q, M>, end: End) => boolean | Promise<boolean>;
-  on     : (run: Run<Q, M>, ev: Heard) => void;
+  ask    : (run: TurnCalls<Q, M>, take: () => M[]) => Ask | null | Promise<Ask | null>;
+  asker  : (run: TurnCalls<Q, M>) => (ask: Ask, on: (ev: Event) => void) => ModelCall;
+  ended  : (run: TurnCalls<Q, M>, end: End) => boolean | Promise<boolean>;
+  on     : (run: TurnCalls<Q, M>, ev: Heard) => void;
 };
 
 type Kind<Q, M> = LoopHooks<Q, M> & InboxHooks<Q, M> & CallHooks<Q, M> & { change: () => void };
 
-export namespace Run {
+export namespace TurnCalls {
 
-  export function make<Q, M>(name: string, kind: Kind<Q, M>): Run<Q, M> {
+  export function make<Q, M>(name: string, kind: Kind<Q, M>): TurnCalls<Q, M> {
     return { name, kind, busy: false, going: Promise.resolve(), call: null, queue: [], wait: [], sent: [], halt: new AbortController(), live: [], calls: new Map(), later: [], limit: null, fell: null };
   }
 
-  export function take<Q, M>(run: Run<Q, M>, q: Q): Promise<string | null> {
+  export function take<Q, M>(run: TurnCalls<Q, M>, q: Q): Promise<string | null> {
     const { promise, resolve } = Promise.withResolvers<string | null>();
     run.queue.push({ q, done: resolve });
     if (!run.busy) {
@@ -87,7 +87,7 @@ export namespace Run {
 
   // several messages at once, all in the queue before the run takes the
   // first, so no save of the queue in between leaves one out
-  export function take_all<Q, M>(run: Run<Q, M>, qs: Q[]): void {
+  export function take_all<Q, M>(run: TurnCalls<Q, M>, qs: Q[]): void {
     if (qs.length === 0) {
       return;
     }
@@ -102,13 +102,13 @@ export namespace Run {
 
   // a run whose call a server before this one started, still running
   // (MonTurn): its loop goes on from that call, made by made
-  export function adopt<Q, M>(run: Run<Q, M>, made: (on: (ev: Event) => void) => ModelCall): void {
+  export function adopt<Q, M>(run: TurnCalls<Q, M>, made: (on: (ev: Event) => void) => ModelCall): void {
     if (!run.busy) {
       run.going = loop(run, made);
     }
   }
 
-  async function loop<Q, M>(run: Run<Q, M>, adopted: ((on: (ev: Event) => void) => ModelCall) | null = null): Promise<void> {
+  async function loop<Q, M>(run: TurnCalls<Q, M>, adopted: ((on: (ev: Event) => void) => ModelCall) | null = null): Promise<void> {
     const kind = run.kind;
     run.busy = true;
     run.halt = new AbortController();
@@ -173,7 +173,7 @@ export namespace Run {
     }
   }
 
-  async function logs<Q, M>(run: Run<Q, M>): Promise<Q[]> {
+  async function logs<Q, M>(run: TurnCalls<Q, M>): Promise<Q[]> {
     const logged: Q[] = [];
     let changed = false;
     for (let x = run.queue.shift(); x !== undefined; x = run.queue.shift()) {
@@ -192,7 +192,7 @@ export namespace Run {
 
   // the first message queued that match picks, logged as taken by the
   // running call: a holder's call took it (MonTurn); whether one was
-  export async function hear<Q, M>(run: Run<Q, M>, match: (q: Q) => boolean): Promise<boolean> {
+  export async function hear<Q, M>(run: TurnCalls<Q, M>, match: (q: Q) => boolean): Promise<boolean> {
     const k = run.queue.findIndex((x) => match(x.q));
     if (k < 0) {
       return false;
@@ -203,7 +203,7 @@ export namespace Run {
     return msg !== null;
   }
 
-  async function log<Q, M>(run: Run<Q, M>, { q, done }: Queued<Q>, taken: boolean): Promise<M | null> {
+  async function log<Q, M>(run: TurnCalls<Q, M>, { q, done }: Queued<Q>, taken: boolean): Promise<M | null> {
     try {
       const got = run.kind.log(run, q);
       const msg = got instanceof Promise ? await got : got;
@@ -218,7 +218,7 @@ export namespace Run {
     }
   }
 
-  function heard<Q, M>(run: Run<Q, M>, ev: Event): void {
+  function heard<Q, M>(run: TurnCalls<Q, M>, ev: Event): void {
     if (run.sent.length > 0 && AskAI.answers(ev)) {
       run.sent = [];
       safe(run, run.kind.change);
@@ -227,17 +227,17 @@ export namespace Run {
   }
 
   // whether each call heard so far is logged, with nothing waiting for one
-  export function settled<Q, M>(run: Run<Q, M>): boolean {
+  export function settled<Q, M>(run: TurnCalls<Q, M>): boolean {
     return run.later.length === 0 && [...run.calls.values()].every((c) => c.logged);
   }
 
   // anything it hasn't answered yet: queued, or logged and sent to a model
   // that hasn't started answering
-  export function waiting<Q, M>(run: Run<Q, M>): boolean {
+  export function waiting<Q, M>(run: TurnCalls<Q, M>): boolean {
     return run.queue.length + run.sent.length > 0;
   }
 
-  function safe<Q, M>(run: Run<Q, M>, step: () => void): void {
+  function safe<Q, M>(run: TurnCalls<Q, M>, step: () => void): void {
     try {
       step();
     } catch (err) {
@@ -246,12 +246,12 @@ export namespace Run {
   }
 
   // an idle run's messages that nothing will answer now (Stop while parked)
-  export function drop<Q, M>(run: Run<Q, M>): void {
+  export function drop<Q, M>(run: TurnCalls<Q, M>): void {
     run.wait = [];
     run.sent = [];
   }
 
-  export function stop<Q, M>(run: Run<Q, M>, why: string | null): void {
+  export function stop<Q, M>(run: TurnCalls<Q, M>, why: string | null): void {
     run.halt.abort(why);
     run.call?.stop();
   }

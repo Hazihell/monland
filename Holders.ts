@@ -28,7 +28,7 @@ export type Holder = { id: string; dir: string; unit: string; sock: string };
 // first message. gone: the holder ended, its log taken in. call: one of
 // Montroop's tools to run for it; took: it has the result of a call. mine:
 // the holders this runner has, by id; acks: it acks what it took in itself
-// (ack), else each event is acked once told; live: a main turn's text as
+// (ack), else each event is acked once told; live: a mon turn's text as
 // it comes
 type Runner = {
   holder    : (id: string) => { holder: Holder; ack: number } | null;
