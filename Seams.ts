@@ -4,13 +4,6 @@ import ts from "typescript";
 const HERE = import.meta.dir;
 
 const LEGACY: Record<string, string[]> = {
-  "ChatGPT.ts": [
-    "Tokens", "Auth", "ChatGPT.json", "ChatGPT.save", "ChatGPT.got",
-    "ChatGPT.auth", "ChatGPT.due", "ChatGPT.busy", "ChatGPT.refreshed_elsewhere",
-    "ChatGPT.refreshed_elsewhere_soon", "ChatGPT.save_unless_refreshed_elsewhere", "ChatGPT.refresh",
-    "ChatGPT.exchange", "ChatGPT.device", "ChatGPT.logout", "ChatGPT.who", "ChatGPT.body",
-    "ChatGPT.unmark", "ChatGPT.headers", "ChatGPT.read", "ChatGPT.refusal", "ChatGPT.reset",
-  ],
   "ClaudeSub.ts": [
     "SUMS",
     "ClaudeSub.mcp", "ClaudeSub.url", "ClaudeSub.slot", "ClaudeSub.grant",

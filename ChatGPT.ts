@@ -8,9 +8,9 @@ import { err_why } from "./Err.ts";
 import { get, str, text_of } from "./Json.ts";
 import { write_whole } from "./Write.ts";
 
-export type Tokens = { id_token: string; access_token: string; refresh_token: string; account_id: string };
+type Tokens = { id_token: string; access_token: string; refresh_token: string; account_id: string };
 
-export type Auth = { auth_mode: "chatgpt"; OPENAI_API_KEY: null; tokens: Tokens; last_refresh: string };
+type Auth = { auth_mode: "chatgpt"; OPENAI_API_KEY: null; tokens: Tokens; last_refresh: string };
 
 type Sub = State & { items: Output[] };
 
@@ -53,7 +53,7 @@ export namespace ChatGPT {
     }
   }
 
-  export function json(text: string): unknown {
+  function json(text: string): unknown {
     try {
       return (JSON.parse(text) as unknown) ?? {};
     } catch {
@@ -73,75 +73,75 @@ export namespace ChatGPT {
     return auth as Auth;
   }
 
-  export function save(auth: Auth): void {
+  function save(auth: Auth): void {
     fs.mkdirSync(path.dirname(config.CHATGPT), { recursive: true, mode: 0o700 });
     write_whole(config.CHATGPT, JSON.stringify(auth, null, 2) + "\n");
   }
 
-  export function got(x: unknown): Got {
+  function got(x: unknown): Got {
     return { id_token: str(get(x, "id_token")), access_token: str(get(x, "access_token")), refresh_token: str(get(x, "refresh_token")) };
   }
 
-  export function auth(got: Got, old?: Tokens): Auth {
+  function auth(got: Got, old?: Tokens): Auth {
     const id_token = got.id_token ?? old?.id_token ?? "";
     const tokens: Tokens = {
       id_token,
       access_token  : got.access_token ?? "",
       refresh_token : got.refresh_token ?? old?.refresh_token ?? "",
-      account_id    : ChatGPT.claims(id_token)[CLAIMS]?.chatgpt_account_id ?? old?.account_id ?? "",
+      account_id    : claims(id_token)[CLAIMS]?.chatgpt_account_id ?? old?.account_id ?? "",
     };
     return { auth_mode: "chatgpt", OPENAI_API_KEY: null, tokens, last_refresh: new Date().toISOString() };
   }
 
-  export function due(auth: Auth): boolean {
+  function due(auth: Auth): boolean {
     const now = Date.now();
-    const exp = ChatGPT.claims(auth.tokens.access_token).exp;
+    const exp = claims(auth.tokens.access_token).exp;
     return typeof exp === "number" ? exp * 1000 <= now + EARLY : !(Date.parse(auth.last_refresh) > now - OLD);
   }
 
   export async function token(refused?: string): Promise<string> {
-    const auth = ChatGPT.load();
+    const auth = load();
     if (auth === null) {
       throw new Error("openai-sub is not signed in: " + SIGN_IN);
     }
-    if (auth.tokens.access_token !== refused && !ChatGPT.due(auth)) {
+    if (auth.tokens.access_token !== refused && !due(auth)) {
       return auth.tokens.access_token;
     }
-    REFRESHING ??= ChatGPT.refresh(auth).finally(() => (REFRESHING = null));
+    REFRESHING ??= refresh(auth).finally(() => (REFRESHING = null));
     return (await REFRESHING).tokens.access_token;
   }
 
-  export function busy(why: string): Error {
+  function busy(why: string): Error {
     return Object.assign(new Error("ChatGPT token refresh failed: " + why), { busy: true });
   }
 
-  export function refreshed_elsewhere(old: Auth): Auth | null {
-    const now = ChatGPT.load();
+  function refreshed_elsewhere(old: Auth): Auth | null {
+    const now = load();
     if (now === null) {
       throw new Error("openai-sub was signed out: " + SIGN_IN);
     }
     return now.tokens.refresh_token !== old.tokens.refresh_token ? now : null;
   }
 
-  export async function refreshed_elsewhere_soon(old: Auth): Promise<Auth | null> {
+  async function refreshed_elsewhere_soon(old: Auth): Promise<Auth | null> {
     for (const end = Date.now() + SETTLE; ; await Bun.sleep(250)) {
-      const now = ChatGPT.refreshed_elsewhere(old);
+      const now = refreshed_elsewhere(old);
       if (now !== null || Date.now() >= end) {
         return now;
       }
     }
   }
 
-  export function save_unless_refreshed_elsewhere(old: Auth, auth: Auth): Auth {
-    const now = ChatGPT.refreshed_elsewhere(old);
+  function save_unless_refreshed_elsewhere(old: Auth, auth: Auth): Auth {
+    const now = refreshed_elsewhere(old);
     if (now !== null) {
       return now;
     }
-    ChatGPT.save(auth);
+    save(auth);
     return auth;
   }
 
-  export async function refresh(old: Auth): Promise<Auth> {
+  async function refresh(old: Auth): Promise<Auth> {
     let res: Response;
     let text: string;
     try {
@@ -153,21 +153,21 @@ export namespace ChatGPT {
       });
       text = await res.text();
     } catch (err) {
-      throw ChatGPT.busy(err_why(err));
+      throw busy(err_why(err));
     }
-    const body = ChatGPT.json(text);
+    const body = json(text);
     if (!res.ok) {
       const error = get(body, "error");
       const code = (typeof error === "string" ? error : text_of(get(error, "code") ?? get(body, "code"))).toLowerCase();
       if (res.status === 429 || res.status >= 500) {
-        throw ChatGPT.busy("HTTP " + res.status);
+        throw busy("HTTP " + res.status);
       }
       if (res.status !== 401 && !GONE.includes(code)) {
         const told = get(body, "error_description") ?? get(error, "message");
         const why = typeof told === "string" ? ": " + told.slice(0, 200) : "";
         throw new Error("openai-sub couldn't renew its sign-in (HTTP " + res.status + (code ? ", " + code.slice(0, 60) : "") + ")" + why);
       }
-      const now = await ChatGPT.refreshed_elsewhere_soon(old);
+      const now = await refreshed_elsewhere_soon(old);
       if (now !== null) {
         return now;
       }
@@ -176,22 +176,22 @@ export namespace ChatGPT {
     if (typeof get(body, "access_token") !== "string") {
       throw new Error("openai-sub couldn't renew its sign-in: the answer held no access token");
     }
-    return ChatGPT.save_unless_refreshed_elsewhere(old, ChatGPT.auth(ChatGPT.got(body), old.tokens));
+    return save_unless_refreshed_elsewhere(old, auth(got(body), old.tokens));
   }
 
-  export async function exchange(code: string, redirect: string, verifier: string): Promise<Auth> {
+  async function exchange(code: string, redirect: string, verifier: string): Promise<Auth> {
     const form = new URLSearchParams({ grant_type: "authorization_code", client_id: CODEX_CLIENT, code, redirect_uri: redirect, code_verifier: verifier });
     const res = await fetch(ISSUER + "/oauth/token", { method: "POST", headers: { "content-type": "application/x-www-form-urlencoded" }, body: form, signal: AbortSignal.timeout(REQUEST) });
     const text = await res.text();
     if (!res.ok) {
       throw new Error("ChatGPT sign-in failed: HTTP " + res.status + ": " + text.slice(0, 300));
     }
-    const auth = ChatGPT.auth(ChatGPT.got(JSON.parse(text)));
-    ChatGPT.save(auth);
-    return auth;
+    const signed = auth(got(JSON.parse(text)));
+    save(signed);
+    return signed;
   }
 
-  export async function device(show: (url: string, code: string) => void): Promise<Auth> {
+  async function device(show: (url: string, code: string) => void): Promise<Auth> {
     const api = ISSUER + "/api/accounts/deviceauth";
     const post = (path: string, body: object) =>
       fetch(api + path, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body), signal: AbortSignal.timeout(REQUEST) });
@@ -208,7 +208,7 @@ export namespace ChatGPT {
       const poll = await post("/token", { device_auth_id: get(got, "device_auth_id"), user_code: code }).catch(() => null);
       if (poll?.ok) {
         const ok: unknown = await poll.json();
-        return ChatGPT.exchange(String(get(ok, "authorization_code")), ISSUER + "/deviceauth/callback", String(get(ok, "code_verifier")));
+        return exchange(String(get(ok, "authorization_code")), ISSUER + "/deviceauth/callback", String(get(ok, "code_verifier")));
       }
       if (poll !== null && poll.status !== 403 && poll.status !== 404 && poll.status < 500) {
         throw new Error("ChatGPT device sign-in failed: HTTP " + poll.status);
@@ -217,8 +217,8 @@ export namespace ChatGPT {
     throw new Error("ChatGPT device sign-in timed out after " + Math.round(DEVICE / 60e3) + " minutes");
   }
 
-  export async function logout(): Promise<string> {
-    const auth = ChatGPT.load();
+  async function logout(): Promise<string> {
+    const auth = load();
     if (auth === null) {
       return "Not signed in to ChatGPT.";
     }
@@ -232,36 +232,36 @@ export namespace ChatGPT {
     return "Signed out of ChatGPT" + (res?.ok ? "." : " (its token wasn't revoked: " + (res ? "HTTP " + res.status : "offline") + ").");
   }
 
-  export function who(auth: Auth): string {
-    const id = ChatGPT.claims(auth.tokens.id_token);
+  function who(auth: Auth): string {
+    const id = claims(auth.tokens.id_token);
     const plan = id[CLAIMS]?.chatgpt_plan_type;
     return (id.email ?? "an account") + (plan ? " (" + plan + " plan)" : "");
   }
 
   export async function cli(args: string[]): Promise<void> {
     if (args.includes("logout")) {
-      console.log(await ChatGPT.logout());
+      console.log(await logout());
       return;
     }
     if (args.includes("status")) {
-      const auth = ChatGPT.load();
-      console.log(auth === null ? "Not signed in to ChatGPT." : "Signed in to ChatGPT as " + ChatGPT.who(auth) + "; tokens in " + config.CHATGPT + ".");
+      const auth = load();
+      console.log(auth === null ? "Not signed in to ChatGPT." : "Signed in to ChatGPT as " + who(auth) + "; tokens in " + config.CHATGPT + ".");
       process.exitCode = auth === null ? 1 : 0;
       return;
     }
-    const auth = await ChatGPT.device((url, code) => console.log("To sign this server in to ChatGPT, open\n\n  " + url + "\n\nand enter the code\n\n  " + code + "\n\n(it expires in 15 minutes; enter it only if you started this sign-in)"));
-    console.log("\nSigned in to ChatGPT as " + ChatGPT.who(auth) + "; tokens in " + config.CHATGPT + ".\nOffer it with the config vendors=openai-sub (README).");
+    const auth = await device((url, code) => console.log("To sign this server in to ChatGPT, open\n\n  " + url + "\n\nand enter the code\n\n  " + code + "\n\n(it expires in 15 minutes; enter it only if you started this sign-in)"));
+    console.log("\nSigned in to ChatGPT as " + who(auth) + "; tokens in " + config.CHATGPT + ".\nOffer it with the config vendors=openai-sub (README).");
   }
 
   // the body Codex sends, its fields in its order, of openai-api's parts:
   // the system prompt as `instructions` (the backend requires it), no
   // max_output_tokens, cache breakpoints nor tool-call cap
-  export function body(ask: Ask, items: Item[], tools: Tool[], max: number): unknown {
+  function body(ask: Ask, items: Item[], tools: Tool[], max: number): unknown {
     const api = OpenAI.body({ ...ask, speed: "slow" }, items, tools, max);
     return {
       model               : api.model,
       instructions        : OpenAI.system(ask),
-      input               : api.input.slice(1).map(ChatGPT.unmark),
+      input               : api.input.slice(1).map(unmark),
       tools               : api.tools,
       tool_choice         : "auto",
       parallel_tool_calls : true,
@@ -274,7 +274,7 @@ export namespace ChatGPT {
     };
   }
 
-  export function unmark(item: unknown): unknown {
+  function unmark(item: unknown): unknown {
     const content = get(item, "content");
     if (get(item, "role") !== "user" || !Array.isArray(content)) {
       return item;
@@ -286,10 +286,10 @@ export namespace ChatGPT {
     }) });
   }
 
-  export function headers(token: string): Record<string, string> {
+  function headers(token: string): Record<string, string> {
     return {
       authorization        : "Bearer " + token,
-      "chatgpt-account-id" : ChatGPT.claims(token)[CLAIMS]?.chatgpt_account_id ?? ChatGPT.load()?.tokens.account_id ?? "",
+      "chatgpt-account-id" : claims(token)[CLAIMS]?.chatgpt_account_id ?? load()?.tokens.account_id ?? "",
       "openai-beta"        : "responses=experimental",
       "content-type"       : "application/json",
       accept               : "text/event-stream",
@@ -299,7 +299,7 @@ export namespace ChatGPT {
 
   // one stream event, as OpenAI.read takes it; the backend's last
   // response holds no output, so its output is the items streamed
-  export function read(st: Sub, ev: Event, on: Emit): boolean {
+  function read(st: Sub, ev: Event, on: Emit): boolean {
     if (ev.type === "response.output_item.done" && ev.item !== undefined) {
       st.items[ev.output_index ?? st.items.length] = ev.item;
     }
@@ -310,8 +310,8 @@ export namespace ChatGPT {
     return end;
   }
 
-  export function refusal(res: Response, text: string): Refusal | null {
-    const err = get(ChatGPT.json(text), "error") ?? {};
+  function refusal(res: Response, text: string): Refusal | null {
+    const err = get(json(text), "error") ?? {};
     const kind = [get(err, "type"), get(err, "code")].find((k) => typeof k === "string" && Object.hasOwn(LIMITS, k));
     if (res.status !== 429 || typeof kind !== "string") {
       return null;
@@ -322,8 +322,8 @@ export namespace ChatGPT {
     return { why, say: "the ChatGPT plan" + plan + " this server runs on " + LIMITS[kind] };
   }
 
-  export function reset(res: Response, text: string): number | null {
-    const err = get(ChatGPT.json(text), "error") ?? {};
+  function reset(res: Response, text: string): number | null {
+    const err = get(json(text), "error") ?? {};
     if (res.status !== 429 || ![get(err, "type"), get(err, "code")].includes("usage_limit_reached")) {
       return null;
     }
@@ -337,9 +337,9 @@ export namespace ChatGPT {
   // /status (codex-rs backend-client: GET wham/usage, its rate_limit's
   // `allowed`); null: can't tell
   export async function clear(): Promise<boolean | null> {
-    const { authorization, "chatgpt-account-id": account, originator } = ChatGPT.headers(await ChatGPT.token());
+    const { authorization, "chatgpt-account-id": account, originator } = headers(await token());
     const res = await fetch(USAGE, { headers: { authorization, "chatgpt-account-id": account, originator }, signal: AbortSignal.timeout(REQUEST) });
-    const limit = res.ok ? get(ChatGPT.json(await res.text()), "rate_limit") : null;
+    const limit = res.ok ? get(json(await res.text()), "rate_limit") : null;
     const allowed = get(limit, "allowed");
     return typeof allowed === "boolean" ? allowed && get(limit, "limit_reached") !== true : null;
   }
@@ -348,16 +348,16 @@ export namespace ChatGPT {
     key     : "",
     idle    : 1200e3,
     url     : RESPONSES,
-    auth    : (refused) => ChatGPT.token(refused),
+    auth    : (refused) => token(refused),
     // the backend routes its cache by the session-id header
-    headers : (token, ask) => ({ ...ChatGPT.headers(token), "session-id": OpenAI.session(ask), "thread-id": OpenAI.session(ask) }),
-    body    : (ask, items, tools, max) => ChatGPT.body(ask, items, tools, max),
+    headers : (token, ask) => ({ ...headers(token), "session-id": OpenAI.session(ask), "thread-id": OpenAI.session(ask) }),
+    body    : (ask, items, tools, max) => body(ask, items, tools, max),
     start   : (ask, items) => ({ ...OpenAI.wire.start(ask, items), items: [] }),
-    read    : (st, ev, on) => ChatGPT.read(st, ev, on),
+    read    : (st, ev, on) => read(st, ev, on),
     begun   : (ev) => ev.type === "response.output_item.added",
     step    : (st, ask) => ({ ...OpenAI.step(st, ask), note: "" }),
-    refusal : (res, text) => ChatGPT.refusal(res, text),
-    reset   : (res, text) => ChatGPT.reset(res, text),
+    refusal : (res, text) => refusal(res, text),
+    reset   : (res, text) => reset(res, text),
   };
 
 }
