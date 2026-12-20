@@ -85,7 +85,7 @@ export namespace Mcp {
     for (const [name, s] of servers.all) {
       if (JSON.stringify(want.get(name)) !== JSON.stringify(s.conf)) {
         s.gone = true;
-        Mcp.done(servers, s);
+        done(servers, s);
         servers.all.delete(name);
       }
     }
@@ -99,7 +99,7 @@ export namespace Mcp {
   // a turn's servers: the ones on when it starts, kept to its end, so a
   // change (Settings' switch too) applies to the turns after it and cuts none
   export function hold(servers: Servers): Held {
-    const all = Mcp.on(servers);
+    const all = on(servers);
     all.forEach((s) => (s.turns += 1));
     return all;
   }
@@ -107,7 +107,7 @@ export namespace Mcp {
   export function free(servers: Servers, all: Held): void {
     all.forEach((s) => {
       s.turns -= 1;
-      Mcp.done(servers, s);
+      done(servers, s);
     });
   }
 
@@ -119,17 +119,17 @@ export namespace Mcp {
   // a server removed, replaced or turned off closes once nothing uses it
   export function done(servers: Servers, s: Server): void {
     if ((s.gone || servers.off().includes(s.conf.name)) && s.calls === 0 && s.turns === 0) {
-      Mcp.close(s);
+      close(s);
     }
   }
 
   export async function list(servers: Servers, all: Held): Promise<Spec[]> {
-    const on = [...all.values()].sort((a, b) => Mcp.by_name(a.conf.name, b.conf.name));
+    const on = [...all.values()].sort((a, b) => by_name(a.conf.name, b.conf.name));
     const waited = new AbortController();
     const late = Machine.nap(LIST_MS, waited.signal).then(() => null);
     const now = Machine.nap(0, waited.signal).then(() => null);
     try {
-      const lists = await Promise.all(on.map((s) => Mcp.tools(servers, s, Mcp.kept(s) === null || s.stale ? late : now)));
+      const lists = await Promise.all(on.map((s) => tools(servers, s, kept(s) === null || s.stale ? late : now)));
       return lists.flat();
     } finally {
       waited.abort();
@@ -139,16 +139,16 @@ export namespace Mcp {
   // a server's tools once up or failed by `wait`'s end; else it goes on
   // starting, and its tools kept from the last hour stand for it. One with
   // some waits only for `now`, a 0 ms timer, which one already up beats
-  export async function tools(servers: Servers, s: Server, wait: Promise<null>): Promise<Spec[]> {
-    const got = await Promise.race([Mcp.start(servers, s), wait]);
-    return got === null ? Mcp.starting(servers, s) : typeof got === "string" ? Mcp.kept(s) ?? [] : got;
+  async function tools(servers: Servers, s: Server, wait: Promise<null>): Promise<Spec[]> {
+    const got = await Promise.race([start(servers, s), wait]);
+    return got === null ? starting(servers, s) : typeof got === "string" ? kept(s) ?? [] : got;
   }
 
   // the model is told only of tools left out
-  export function starting(servers: Servers, s: Server): Spec[] {
+  function starting(servers: Servers, s: Server): Spec[] {
     const kept = Mcp.kept(s);
     if (kept === null && s.said === null) {
-      Mcp.tell(servers, s, "is still starting; its tools are left out until it is up", false);
+      tell(servers, s, "is still starting; its tools are left out until it is up", false);
     }
     return kept ?? [];
   }
@@ -174,7 +174,7 @@ export namespace Mcp {
   // the notes who hasn't heard yet of servers whose word shows in the
   // chat, counted heard
   export function heard(servers: Servers, off: string[], who: string): string[] {
-    const told = Mcp.unheard(servers, off, who, true);
+    const told = unheard(servers, off, who, true);
     told.count();
     return told.notes;
   }
@@ -197,12 +197,12 @@ export namespace Mcp {
       }
       const left = s.left;
       counts.push(() => s.lefts.set(who, left));
-      notes.push(...(left === "" ? [] : [Mcp.left_note(s)]));
+      notes.push(...(left === "" ? [] : [left_note(s)]));
     }
     return { notes, count: () => counts.forEach((c) => c()) };
   }
 
-  export function left_note(s: Server): string {
+  function left_note(s: Server): string {
     return "MCP server " + s.conf.name + " has tools left out: " + s.left + ".";
   }
 
@@ -213,25 +213,25 @@ export namespace Mcp {
     });
   }
 
-  export async function start(servers: Servers, s: Server): Promise<Spec[] | string> {
+  async function start(servers: Servers, s: Server): Promise<Spec[] | string> {
     if (!servers.open(s.conf.device)) {
-      Mcp.close(s);
+      close(s);
       s.fail = null;
       const why = "can't run: device " + s.conf.device + " isn't open";
-      Mcp.tell(servers, s, why + (Mcp.kept(s) === null ? "; its tools are left out until it is" : "; its tools stay listed, but calls fail until it is"), false);
+      tell(servers, s, why + (kept(s) === null ? "; its tools are left out until it is" : "; its tools stay listed, but calls fail until it is"), false);
       return why;
     }
     if (s.link !== null && s.link.dead() !== null) {
-      Mcp.close(s);
+      close(s);
     }
     if (s.up === null && s.fail !== null && Date.now() < s.fail.till) {
       return s.fail.why;
     }
     if (s.up === null) {
-      s.up = Mcp.open(servers, s);
+      s.up = open(servers, s);
     } else if (s.stale) {
       s.stale = false;
-      s.up = s.up.then(() => Mcp.listed(servers, s, AbortSignal.timeout(START_MS))).catch((err: unknown) => "failed to list its tools: " + err_why(err));
+      s.up = s.up.then(() => listed(servers, s, AbortSignal.timeout(START_MS))).catch((err: unknown) => "failed to list its tools: " + err_why(err));
     }
     const up = s.up;
     const got = await up;
@@ -239,9 +239,9 @@ export namespace Mcp {
       return got;
     }
     if (typeof got === "string") {
-      Mcp.close(s);
+      close(s);
       s.fail = { why: got, till: Date.now() + RETRY_FAILED_START_MS };
-      Mcp.tell(servers, s, got + (Mcp.kept(s) === null ? "; its tools are left out until it starts" : "; its tools stay listed, but calls fail until it starts"), true);
+      tell(servers, s, got + (kept(s) === null ? "; its tools are left out until it starts" : "; its tools stay listed, but calls fail until it starts"), true);
       return got;
     }
     s.fail = null;
@@ -250,17 +250,17 @@ export namespace Mcp {
     return got;
   }
 
-  export async function open(servers: Servers, s: Server): Promise<Spec[] | string> {
+  async function open(servers: Servers, s: Server): Promise<Spec[] | string> {
     const timer = AbortSignal.timeout(START_MS);
     const changed = () => (s.stale = true);
     let up = false;
     let link: Link | null = null;
-    const died = (why: string) => up && s.link === link && Mcp.tell(servers, s, why + "; the next call starts it again", false);
+    const died = (why: string) => up && s.link === link && tell(servers, s, why + "; the next call starts it again", false);
     try {
-      link = s.link = Mcp.device(s.conf, servers.run, changed, died);
+      link = s.link = device(s.conf, servers.run, changed, died);
       await link.ask("initialize", INIT, timer);
       await link.tell("notifications/initialized", {}, timer);
-      const specs = await Mcp.listed(servers, s, timer);
+      const specs = await listed(servers, s, timer);
       up = true;
       return specs;
     } catch (err) {
@@ -271,7 +271,7 @@ export namespace Mcp {
   // its tools, named for the model; one whose name is over the vendors'
   // NAME_MOST characters or clashes with another's once made theirs, or
   // whose input schema they refuse, left out, logged and told the chat
-  export async function listed(servers: Servers, s: Server, signal: AbortSignal): Promise<Spec[]> {
+  async function listed(servers: Servers, s: Server, signal: AbortSignal): Promise<Spec[]> {
     const specs: Spec[] = [];
     const names = new Map<string, string>();
     const left: string[] = [];
@@ -282,9 +282,9 @@ export namespace Mcp {
       }
       const got = await s.link.ask("tools/list", cursor === undefined ? {} : { cursor }, signal);
       for (const tool of items(get(got, "tools"))) {
-        const name = Mcp.name(s.conf.name, String(get(tool, "name")));
+        const name = tool_name(s.conf.name, String(get(tool, "name")));
         const long = name.length > NAME_MOST ? "its name for the model, " + name + ", is over " + NAME_MOST + " characters" : null;
-        const schema = long ?? (names.has(name) ? "its name is another's for the model" : Mcp.schema(get(tool, "inputSchema")));
+        const schema = long ?? (names.has(name) ? "its name is another's for the model" : schema_of(get(tool, "inputSchema")));
         if (typeof schema === "string") {
           left.push(JSON.stringify(String(get(tool, "name"))) + " (" + schema + ")");
           continue;
@@ -301,11 +301,11 @@ export namespace Mcp {
       s.left = left.join(", ");
       if (s.left !== "") {
         console.error("troop: MCP server " + s.conf.name + " has tools left out: " + s.left);
-        Mcp.say(servers, s, Mcp.left_note(s));
+        say(servers, s, left_note(s));
       }
     }
     s.names = names;
-    return specs.sort((a, b) => Mcp.by_name(a.name, b.name));
+    return specs.sort((a, b) => by_name(a.name, b.name));
   }
 
   export function by_name(a: string, b: string): number {
@@ -314,7 +314,7 @@ export namespace Mcp {
 
   // an input schema the vendors take, else why none: an object's, with
   // properties (Anthropic refuses anyOf, oneOf and allOf at its top)
-  export function schema(given: unknown): object | string {
+  function schema_of(given: unknown): object | string {
     const obj = rec(given) ? given : {};
     if (obj.type !== undefined && obj.type !== "object") {
       return "its input isn't an object";
@@ -326,18 +326,18 @@ export namespace Mcp {
     return { ...obj, type: "object", properties: rec(obj.properties) ? obj.properties : {} };
   }
 
-  export function tell(servers: Servers, s: Server, why: string, show: boolean): void {
+  function tell(servers: Servers, s: Server, why: string, show: boolean): void {
     const text = "MCP server " + s.conf.name + " " + why + ".";
     if (text !== s.said) {
       s.said = text;
       s.shown = show;
       if (show) {
-        Mcp.say(servers, s, text);
+        say(servers, s, text);
       }
     }
   }
 
-  export function say(servers: Servers, s: Server, text: string): void {
+  function say(servers: Servers, s: Server, text: string): void {
     if (!s.gone) {
       servers.note(text);
     }
@@ -361,7 +361,7 @@ export namespace Mcp {
           return fail(head + "can't run: device " + s.conf.device + " isn't open.");
         }
         if (s.link === null || s.link.dead() !== null || !s.names.has(name)) {
-          const got = await Promise.race([Mcp.start(servers, s), stopped]);
+          const got = await Promise.race([start(servers, s), stopped]);
           if (got === null) {
             return fail("Stopped.");
           }
@@ -375,7 +375,7 @@ export namespace Mcp {
         }
         const timer = AbortSignal.timeout(s.conf.timeout * 1000);
         try {
-          return Mcp.out(await link.ask("tools/call", { name: s.names.get(name), arguments: args }, AbortSignal.any([signal, timer])));
+          return out(await link.ask("tools/call", { name: s.names.get(name), arguments: args }, AbortSignal.any([signal, timer])));
         } catch (err) {
           const why = link.dead();
           if (signal.aborted) {
@@ -393,11 +393,11 @@ export namespace Mcp {
       }
     } finally {
       s.calls -= 1;
-      Mcp.done(servers, s);
+      done(servers, s);
     }
   }
 
-  export function out(got: unknown): Out {
+  function out(got: unknown): Out {
     const texts: string[] = [];
     const imgs: Img[] = [];
     for (const part of items(get(got, "content"))) {
@@ -422,7 +422,7 @@ export namespace Mcp {
     return { text: text.text(), fail: get(got, "isError") === true, imgs };
   }
 
-  export function close(s: Server): void {
+  function close(s: Server): void {
     const link = s.link;
     s.link = null;
     link?.close();
@@ -431,16 +431,16 @@ export namespace Mcp {
     s.names = new Map();
   }
 
-  export function name(server: string, tool: string): string {
+  function tool_name(server: string, tool: string): string {
     return (server + "__" + tool).replace(/[^A-Za-z0-9_-]/g, "_");
   }
 
-  export function reason(signal: AbortSignal): Error {
+  function reason(signal: AbortSignal): Error {
     const why: unknown = signal.reason;
     return why instanceof Error ? why : new Error(why === undefined ? "stopped" : text_of(why));
   }
 
-  export function answer(msg: unknown): object {
+  function answer(msg: unknown): object {
     const id = get(msg, "id");
     if (get(msg, "method") === "ping") {
       return { jsonrpc: "2.0", id, result: {} };
@@ -448,7 +448,7 @@ export namespace Mcp {
     return { jsonrpc: "2.0", id, error: { code: -32601, message: "Montroop offers no " + String(get(msg, "method")) } };
   }
 
-  export async function* texts(stream: ReadableStream<Uint8Array>): AsyncGenerator<string> {
+  async function* texts(stream: ReadableStream<Uint8Array>): AsyncGenerator<string> {
     const reader = stream.getReader();
     const text = new TextDecoder();
     try {
@@ -460,7 +460,7 @@ export namespace Mcp {
     }
   }
 
-  export function stdio(conf: config.McpServer, changed: () => void, died: (why: string) => void): Link {
+  function stdio(conf: config.McpServer, changed: () => void, died: (why: string) => void): Link {
     const env = Object.fromEntries(PASS.flatMap((k) => {
       const v = process.env[k];
       return v === undefined ? [] : [[k, v]];
@@ -496,7 +496,7 @@ export namespace Mcp {
       const [id, method, error] = [get(msg, "id"), get(msg, "method"), get(msg, "error")];
       const w = waits.get(Number(id));
       if (method !== undefined && id !== undefined) {
-        write(Mcp.answer(msg));
+        write(answer(msg));
       } else if (method === "notifications/tools/list_changed") {
         changed();
       } else if (w !== undefined) {
@@ -519,7 +519,7 @@ export namespace Mcp {
     (async () => {
       let rest: string[] = [];
       let size = 0;
-      for await (const chunk of Mcp.texts(proc.stdout)) {
+      for await (const chunk of texts(proc.stdout)) {
         const parts = chunk.split("\n");
         rest.push(parts[0]);
         size += parts[0].length;
@@ -538,7 +538,7 @@ export namespace Mcp {
       end();
     });
     const err = (async () => {
-      for await (const chunk of Mcp.texts(proc.stderr)) {
+      for await (const chunk of texts(proc.stderr)) {
         tail = (tail + chunk).slice(-TAIL);
       }
     })().catch(() => {});
@@ -555,14 +555,14 @@ export namespace Mcp {
     };
     const ask = (method: string, params: object, signal: AbortSignal) => new Promise<unknown>((ok, no) => {
       if (dead !== null || signal.aborted) {
-        no(dead !== null ? new Error(dead) : Mcp.reason(signal));
+        no(dead !== null ? new Error(dead) : reason(signal));
         return;
       }
       const id = ++next;
       const stop = () => {
         waits.delete(id);
         void tell("notifications/cancelled", { requestId: id, reason: "stopped" });
-        no(Mcp.reason(signal));
+        no(reason(signal));
       };
       signal.addEventListener("abort", stop, { once: true });
       const done = () => signal.removeEventListener("abort", stop);
@@ -585,7 +585,7 @@ export namespace Mcp {
     return { ask, tell, close, dead: () => dead };
   }
 
-  export function device(conf: config.McpServer, run: Run, changed: () => void, died: (why: string) => void): Link {
+  function device(conf: config.McpServer, run: Run, changed: () => void, died: (why: string) => void): Link {
     const key = crypto.randomUUID();
     const job = (input: object): Job => ({ name: "mcp", input: { key, ...input }, cwd: "" });
     let dead: string | null = null;
@@ -595,7 +595,7 @@ export namespace Mcp {
       }
       const out = await run(conf.device, job(input), signal);
       if (signal.aborted) {
-        throw Mcp.reason(signal);
+        throw reason(signal);
       }
       if (out.fail) {
         throw new Error(out.text);
@@ -664,7 +664,7 @@ export namespace Mcp {
       }
       const run = { link: null as unknown as Link, changed: false };
       const changed = () => (run.changed = true);
-      run.link = conf.url ? Mcp.http(conf, changed) : Mcp.stdio(conf, changed, () => {});
+      run.link = conf.url ? http(conf, changed) : stdio(conf, changed, () => {});
       HERE.set(key, (s = run));
     }
     if (s === undefined) {
@@ -687,7 +687,7 @@ export namespace Mcp {
     HERE.clear();
   }
 
-  export function http(conf: config.McpServer, changed: () => void): Link {
+  function http(conf: config.McpServer, changed: () => void): Link {
     let session: string | null = null;
     let version: string | null = null;
     let dead: string | null = null;
@@ -712,7 +712,7 @@ export namespace Mcp {
     };
     const heard = (msg: unknown, id: number): unknown => {
       if (get(msg, "method") !== undefined && get(msg, "id") !== undefined) {
-        post(Mcp.answer(msg), AbortSignal.timeout(START_MS)).then((res) => res.body?.cancel(), () => undefined);
+        post(answer(msg), AbortSignal.timeout(START_MS)).then((res) => res.body?.cancel(), () => undefined);
       } else if (get(msg, "method") === "notifications/tools/list_changed") {
         changed();
       } else if (Number(get(msg, "id")) === id) {
@@ -734,7 +734,7 @@ export namespace Mcp {
         throw new Error("sent no body");
       }
       let text = "";
-      for await (const chunk of Mcp.texts(res.body)) {
+      for await (const chunk of texts(res.body)) {
         text += chunk;
         if (text.length > MESSAGE_MAX_CHARS) {
           throw new Error("sent a message over " + MESSAGE_MAX_CHARS + " characters");

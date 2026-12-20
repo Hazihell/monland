@@ -4,11 +4,6 @@ import ts from "typescript";
 const HERE = import.meta.dir;
 
 const LEGACY: Record<string, string[]> = {
-  "Mcp.ts": [
-    "Mcp.tools", "Mcp.starting", "Mcp.left_note", "Mcp.start", "Mcp.open", "Mcp.listed",
-    "Mcp.schema", "Mcp.tell", "Mcp.say", "Mcp.out", "Mcp.close", "Mcp.name", "Mcp.reason", "Mcp.answer",
-    "Mcp.texts", "Mcp.stdio", "Mcp.device", "Mcp.http",
-  ],
   "Memory.ts": [
     "Memory.saved", "Memory.open", "Memory.queues", "Memory.index", "Memory.scan", "Memory.slot",
     "Memory.place", "Memory.read", "Memory.fd", "Memory.pread", "Memory.slice", "Memory.path",
