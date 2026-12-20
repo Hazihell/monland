@@ -8,7 +8,7 @@ import { post } from "../../lib/post.ts";
 import { clock } from "../../lib/time.ts";
 import type { Meter, SubmonRow } from "../../protocol/app.ts";
 import { Face } from "./Avatar.tsx";
-import { note, useMontroop, submon_mood } from "./Montroop.ts";
+import { note, useMonhive, submon_mood } from "./Monhive.ts";
 import { Dots } from "./Pages.tsx";
 
 // an agent's subagents as the app shows them: in its list of what runs,
@@ -18,7 +18,7 @@ import { Dots } from "./Pages.tsx";
 const NO_SUBMONS: SubmonRow[] = [];
 
 export function useSubmons(mon: string): SubmonRow[] {
-  return useMontroop((s) => s.team.find((m) => m.id === mon)?.works ?? NO_SUBMONS);
+  return useMonhive((s) => s.team.find((m) => m.id === mon)?.works ?? NO_SUBMONS);
 }
 
 export function submon_live(w: SubmonRow): boolean {

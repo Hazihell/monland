@@ -1,5 +1,5 @@
 import { afterAll, expect, test } from "bun:test";
-import { down, fake, gate, kill, model, shell, Troop, procs, repo, said, tag, until, VIAS, waiting } from "../rig.ts";
+import { down, fake, gate, kill, model, shell, Monhive, procs, repo, said, tag, until, VIAS, waiting } from "../rig.ts";
 
 const GONE = "its holder ended before the run did";
 
@@ -10,7 +10,7 @@ afterAll(down);
 const KILLS = 4;
 
 test.concurrent("a holder killed more often than it's tried again fails the run once, leaves nothing of it running, and a resume finishes it", async () => {
-  const k = await Troop.up();
+  const k = await Monhive.up();
   const t = tag();
   for (let n = 0; n < KILLS; n++) {
     await fake.next(t + ": work", { what: "tool", calls: [["Bash", { command: gate(t) }]] });
@@ -38,7 +38,7 @@ const PROCESS = { "claude-code": { cmd: /\/claude(\s|$)/, why: "Claude Code proc
 
 for (const via of ["subagent", "codex"] as const) {
   test.concurrent(via + ": a holder killed mid-run is tried again with no message, told its last calls' outcome is unknown, and finishes", async () => {
-    const k = await Troop.on(via);
+    const k = await Monhive.on(via);
     const t = tag();
     await fake.next(t + ": work", { what: "tool", calls: [shell(via, gate(t))] });
     const [s] = await k.submons({ task: t + ": work", name: "rk", repo: repo(), base: "main", ...model(via) });
@@ -55,7 +55,7 @@ for (const via of ["subagent", "codex"] as const) {
 
 for (const via of VIAS) {
   test.concurrent(via + ": its provider's process killed under its holder fails the run, and its holder exits leaving nothing running", async () => {
-    const k = await Troop.on(via);
+    const k = await Monhive.on(via);
     const t = tag();
     const { cmd, why } = PROCESS[via === "codex" ? "codex" : "claude-code"];
     await fake.next(t + ": work", { what: "tool", calls: [shell(via, gate(t))] });
@@ -71,7 +71,7 @@ for (const via of VIAS) {
   });
 
   test.concurrent(via + ": a run that ends while the server is down is taken from its log at the next start, and the message queued for it runs next", async () => {
-    const k = await Troop.on(via);
+    const k = await Monhive.on(via);
     const t = tag();
     await fake.next(t + ": work", { what: "tool", calls: [shell(via, gate(t))] });
     const s = await k.work(via, "qd", t + ": work", repo());
@@ -94,7 +94,7 @@ for (const via of VIAS) {
   });
 
   test.concurrent(via + ": a holder whose run ended while the server was down is adopted while it waits to be acked, and its end wakes the agent once", async () => {
-    const k = await Troop.on(via);
+    const k = await Monhive.on(via);
     const t = tag();
     await fake.next(t + ": work", { what: "tool", calls: [shell(via, gate(t))] });
     await fake.next(t + "-done", { what: "reply", text: t + " finished" });
@@ -115,7 +115,7 @@ for (const via of VIAS) {
   });
 
   test.concurrent(via + ": a new server waits for the running one's lock, then takes over its running holders", async () => {
-    const k = await Troop.on(via);
+    const k = await Monhive.on(via);
     const t = tag();
     await fake.next(t + ": work", { what: "tool", calls: [shell(via, gate(t))] });
     const s = await k.work(via, "up", t + ": work", repo());

@@ -1,7 +1,7 @@
 import { afterAll, expect, test } from "bun:test";
 import * as fs from "node:fs";
 import * as path from "node:path";
-import { chat, down, fake, Troop, procs, repo, tag, until, VIAS } from "../rig.ts";
+import { chat, down, fake, Monhive, procs, repo, tag, until, VIAS } from "../rig.ts";
 
 afterAll(down);
 
@@ -14,7 +14,7 @@ function results(log: Log, text: string): Log {
 
 for (const via of VIAS) {
   test.concurrent(via + ": Montroop's shell runs on a device, in its agent's scratch folder there", async () => {
-    const k = await Troop.on(via);
+    const k = await Monhive.on(via);
     const t = tag();
     const box = await k.device("box");
     const mine = path.join(box.scratch, k.mon);
@@ -29,7 +29,7 @@ for (const via of VIAS) {
   });
 
   test.concurrent(via + ": Montroop's search finds its agent's chat", async () => {
-    const k = await Troop.on(via);
+    const k = await Monhive.on(via);
     const t = tag();
     await fake.next(t + ": remember", { what: "reply", text: "Noted." });
     await k.tell(t + ": remember the heron-" + t);
@@ -43,7 +43,7 @@ for (const via of VIAS) {
   });
 
   test.concurrent(via + ": a server killed in the middle of its shell call on a device gives it the result once it's back, the command run once", async () => {
-    const k = await Troop.on(via);
+    const k = await Monhive.on(via);
     const t = tag();
     const box = await k.device("box");
     const go = path.join(box.home, "go-" + t);
@@ -68,7 +68,7 @@ for (const via of VIAS) {
 }
 
 test.concurrent("a chain of messages between two mons goes on as long as they send them", async () => {
-  const k = await Troop.up();
+  const k = await Monhive.up();
   const t = tag();
   const other = ((await k.api("POST", "/api/agents", { name: "Other", about: "Another agent.", prompt: "You are Other." })).json as { agent: { id: string } }).agent.id;
   const to = (n: number) => (n % 2 === 1 ? "Other" : "Montroop");

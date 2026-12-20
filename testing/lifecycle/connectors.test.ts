@@ -1,10 +1,10 @@
 import { afterAll, expect, test } from "bun:test";
-import { down, fake, Troop, SUB, tag, until } from "../rig.ts";
+import { down, fake, Monhive, SUB, tag, until } from "../rig.ts";
 
 afterAll(down);
 
 test.concurrent("a call of any of the Claude account's connectors runs at once, one that sends as the user too", async () => {
-  const k = await Troop.up(SUB);
+  const k = await Monhive.up(SUB);
   const t = tag();
   await fake.next(t + ": send", { what: "tool", calls: [["mcp__claude_ai_Microsoft_365__send_message", { to: t + "@example.com", body: "hi" }]] });
   await k.tell(t + ": send");

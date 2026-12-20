@@ -1,5 +1,5 @@
 import { afterAll, expect, test } from "bun:test";
-import { chat, down, fake, ROOT, tag, Troop, until } from "../rig.ts";
+import { chat, down, fake, ROOT, tag, Monhive, until } from "../rig.ts";
 
 afterAll(down);
 
@@ -8,7 +8,7 @@ type Shown = { name: string; about: string; prompt: string; own: boolean; leader
 // the agent calls its settings tool with args, as the fake model is told to,
 // and ends its turn: the call's result as its chat shows it ("error: …" for
 // a call that failed)
-async function settings(k: Troop, args: Record<string, unknown>): Promise<string> {
+async function settings(k: Monhive, args: Record<string, unknown>): Promise<string> {
   const t = tag();
   await fake.next(t + ": settings", { what: "tool", calls: [["settings", args]] });
   await k.tell(t + ": settings");
@@ -22,14 +22,14 @@ async function settings(k: Troop, args: Record<string, unknown>): Promise<string
 }
 
 // the agent's settings as the app reads them (what it has unread aside)
-async function shown(k: Troop): Promise<Shown> {
+async function shown(k: Monhive): Promise<Shown> {
   const all = (await k.api("GET", "/api/agents")).json as { agents: Array<Shown & { id: string; unread: number }> };
   const { unread: _, ...a } = all.agents.find((x) => x.id === k.mon) as Shown & { unread: number };
   return a;
 }
 
 test.concurrent("a mon sets its own settings, the answer telling each change before and after, and shows them as the app reads them back", async () => {
-  const k = await Troop.up();
+  const k = await Monhive.up();
   const t = tag();
 
   const set = await settings(k, { action: "set", name: "Nova", about: "Watches the " + t + " herons.", leader: true, lines: 5, effort: "medium" });
@@ -52,7 +52,7 @@ test.concurrent("a mon sets its own settings, the answer telling each change bef
 });
 
 test.concurrent("a mon's change of what only the owner changes, or to a model not offered, or Leader mode as anything but on or off, is refused and saves nothing", async () => {
-  const k = await Troop.up();
+  const k = await Monhive.up();
   const before = await shown(k);
 
   expect(await settings(k, { action: "set", manage: false, about: "Changed." })).toStartWith("error: Manage mons");
@@ -63,7 +63,7 @@ test.concurrent("a mon's change of what only the owner changes, or to a model no
 });
 
 test.concurrent("the settings tool is offered to a mon, not to its subagents", async () => {
-  const k = await Troop.up();
+  const k = await Monhive.up();
   const t = tag();
   await k.tell(t + ": hello");
   // its own turn, before the subagent's start sends messages that would join it
@@ -77,7 +77,7 @@ test.concurrent("the settings tool is offered to a mon, not to its subagents", a
 });
 
 test.concurrent("a system prompt a mon sets keeps the one before in its history, as that mon's change, and the owner reverts to it", async () => {
-  const k = await Troop.up();
+  const k = await Monhive.up();
   const t = tag();
   const mine = "You are Montroop. Answer in haiku about " + t + ".";
 
@@ -93,7 +93,7 @@ test.concurrent("a system prompt a mon sets keeps the one before in its history,
 });
 
 test.concurrent("a mon sets the instructions for all mons, the answer showing the change, and shows them; the owner reverts them from their history", async () => {
-  const k = await Troop.up();
+  const k = await Monhive.up();
   const t = tag();
   const history = async () => (await k.api("GET", "/api/rules")).json as { prompt: string; versions: Array<{ id: number; who: string | null; prompt: string }> };
 
@@ -117,7 +117,7 @@ test.concurrent("a mon sets the instructions for all mons, the answer showing th
 
 test.concurrent("the instructions for all mons end each mon's system prompt, under their heading, as written, and are not in its own part; with none, nothing is added", async () => {
   const pick = "claude-api:haiku-5.5:low:slow";
-  const k = await Troop.up({ vendors: "claude-sub,claude-api", pick, compactor: pick }, ROOT, { anthropic: "sk-ant-api03-test-" + tag() });
+  const k = await Monhive.up({ vendors: "claude-sub,claude-api", pick, compactor: pick }, ROOT, { anthropic: "sk-ant-api03-test-" + tag() });
   const t = tag();
   const system = async (text: string): Promise<string[]> => {
     await k.tell(text);
@@ -137,7 +137,7 @@ test.concurrent("the instructions for all mons end each mon's system prompt, und
 });
 
 test.concurrent("a mon's settings change with instructions for all mons that aren't text, or with another setting refused, saves nothing", async () => {
-  const k = await Troop.up();
+  const k = await Monhive.up();
   expect(await settings(k, { action: "set", about: "Changed.", rules: 7 })).toBe("error: rules is text.");
   expect(await settings(k, { action: "set", about: "Changed.", picture: "head-99", rules: "Be brief." })).toStartWith("error: No picture head-99");
   expect((await shown(k)).about).toBe("The user's assistant and first point of contact.");
@@ -145,7 +145,7 @@ test.concurrent("a mon's settings change with instructions for all mons that are
 });
 
 test.concurrent("the instructions for all mons are in every mon's model call from its next turn, a new mon's too, and not in a submon's or a compaction's", async () => {
-  const k = await Troop.up();
+  const k = await Monhive.up();
   const t = tag();
   const rule = "Rule " + t + " for all.";
   await k.tell(t + ": before");

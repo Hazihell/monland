@@ -8,7 +8,7 @@ import * as Call from "../../lib/call.ts";
 import type { Whose } from "../../protocol/model.ts";
 import * as View from "./View.ts";
 import { Face } from "./Avatar.tsx";
-import { act, useMontroop } from "./Montroop.ts";
+import { act, useMonhive } from "./Monhive.ts";
 import { Blocks, Copy } from "./Markdown.tsx";
 import { Dots } from "./Pages.tsx";
 import { SignIn, useSigning } from "./SignIn.tsx";
@@ -115,7 +115,7 @@ function BoxHead({ row }: { row: Of<"Box"> }): ReactNode {
 }
 
 function Pics({ names }: { names: string[] }): ReactNode {
-  const mon = useMontroop((s) => s.mon);
+  const mon = useMonhive((s) => s.mon);
   if (names.length === 0) {
     return null;
   }
@@ -143,8 +143,8 @@ const SENT: Record<Exclude<View.Report["kind"], "subagent" | "agent">, Icon> = {
 const OUTCOMES: Record<NonNullable<View.Report["outcome"]>, string> = { ...STATES, says: "Says" };
 
 function ReportLine({ row, report }: { row: Of<"Msg">; report: View.Report }): ReactNode {
-  const mon = useMontroop((s) => s.mon);
-  const mon_row = useMontroop((s) => s.team.find((m) => m.id === row.from));
+  const mon = useMonhive((s) => s.mon);
+  const mon_row = useMonhive((s) => s.team.find((m) => m.id === row.from));
   const w = useSubmons(mon).find((x) => x.name === report.name);
   const [open, setOpen] = useState(false);
   const Sent = report.kind === "subagent" || report.kind === "agent" ? null : SENT[report.kind];
@@ -188,8 +188,8 @@ function Msg({ row }: { row: Of<"Msg"> }): ReactNode {
 }
 
 function SignedOut({ id, whose }: { id: number | null; whose: Whose }): ReactNode {
-  const place = useMontroop((s) => s.mon) + "#" + String(id);
-  const last = useMontroop((s) => s.rows.at(-1));
+  const place = useMonhive((s) => s.mon) + "#" + String(id);
+  const last = useMonhive((s) => s.rows.at(-1));
   const going = useSigning(place);
   return (last?.$ === "Msg" && last.id === id) || going ? <SignIn whose={whose} place={place} /> : null;
 }

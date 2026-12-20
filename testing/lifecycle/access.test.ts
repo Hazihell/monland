@@ -1,10 +1,10 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
-import { down, Troop } from "../rig.ts";
+import { down, Monhive } from "../rig.ts";
 
-let k: Troop;
+let k: Monhive;
 
 beforeAll(async () => {
-  k = await Troop.up();
+  k = await Monhive.up();
 });
 
 afterAll(down);

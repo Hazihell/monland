@@ -117,7 +117,7 @@ export namespace Code {
       disallowedTools            : [...DISALLOWED, ...(job.write ? [] : EDITS)],
       settings                   : SETTINGS,
       settingsDelivery           : "initialize",
-      mcpServers                 : { [MCP]: montroop(io, job.tools) },
+      mcpServers                 : { [MCP]: monhive(io, job.tools) },
       resume                     : id === "" ? undefined : id,
       canUseTool                 : (_, input) => Promise.resolve({ behavior: "allow", updatedInput: input }),
       hooks                      : {
@@ -248,7 +248,7 @@ export namespace Code {
   }
 
   // JSON schemas listed whole: the SDK's tool() would turn them into others
-  function montroop(io: Io, tools: Spec[]): McpSdkServerConfigWithInstance {
+  function monhive(io: Io, tools: Spec[]): McpSdkServerConfigWithInstance {
     const listed = tools.map((t) => ({ name: t.name, description: t.info, inputSchema: t.schema, _meta: { "anthropic/alwaysLoad": t.defer !== true } }));
     const answer = async (method: unknown, params: unknown): Promise<object> => {
       if (method === "initialize") {

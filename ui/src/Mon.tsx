@@ -7,7 +7,7 @@ import { post } from "../../lib/post.ts";
 import { OVERVIEW_LINES, OVERVIEW_LINES_MOST, type MonRow } from "../../protocol/app.ts";
 import { Avatar, Face, look_of, look_text } from "./Avatar.tsx";
 import { Back } from "./Back.tsx";
-import { act, holds, note, show, useMontroop } from "./Montroop.ts";
+import { act, holds, note, show, useMonhive } from "./Monhive.ts";
 import { Versions } from "./Versions.tsx";
 
 const Importer = lazy(() => import("./Importer.tsx"));
@@ -63,8 +63,8 @@ export function Set({ name, about, children }: { name?: string; about?: string; 
 // the MCP servers of the devices, each on or off for every agent; the client
 // holds the agent while its settings are open, to know which are on
 function McpSwitches({ mon }: { mon: string }): ReactNode {
-  const held = useMontroop((s) => s.mon === mon && s.loaded);
-  const servers = useMontroop((s) => s.mcp);
+  const held = useMonhive((s) => s.mon === mon && s.loaded);
+  const servers = useMonhive((s) => s.mcp);
   useEffect(() => {
     show(mon, false);
     return () => show(null);
@@ -88,8 +88,8 @@ function McpSwitches({ mon }: { mon: string }): ReactNode {
 // a's settings, saved as they change, or a new agent's, made with Create
 function Fields({ a, all }: { a: MonSettings | null; all: All }): ReactNode {
   const navigate = useNavigate();
-  const here = useMontroop((s) => s.mon);
-  const others = useMontroop((s) => s.team.filter((m) => m.archived === 0 && m.id !== a?.id).length);
+  const here = useMonhive((s) => s.mon);
+  const others = useMonhive((s) => s.team.filter((m) => m.archived === 0 && m.id !== a?.id).length);
   const [seed] = useState(() => String(Math.random()));
   const [first] = useState<Form>(() => ({
     name    : a?.name ?? "",
@@ -116,7 +116,7 @@ function Fields({ a, all }: { a: MonSettings | null; all: All }): ReactNode {
   const accounts = all.accounts.includes(form.claude) || form.claude === "" ? all.accounts : [...all.accounts, form.claude];
   // its settings changed elsewhere (by the mon itself, or another page): read
   // again, each field not being edited here taken as the server has it now
-  const edited = useMontroop((s) => s.team.find((m) => m.id === a?.id)?.edited ?? 0);
+  const edited = useMonhive((s) => s.team.find((m) => m.id === a?.id)?.edited ?? 0);
   const seen = useRef(edited);
   useEffect(() => {
     if (a === null || edited === seen.current) {
@@ -279,7 +279,7 @@ export function MonPage({ mon }: { mon: string | null }): ReactNode {
 
 // the agents archived, each to restore or delete for good
 export function Archived(): ReactNode {
-  const gone = useMontroop((s) => s.team).filter((m) => m.archived !== 0);
+  const gone = useMonhive((s) => s.team).filter((m) => m.archived !== 0);
   const restore = (m: MonRow) => void post("/api/agents/" + m.id + "/restore", {}).then((out) => note(out.error === undefined ? m.name + " is back in the team." : text_of(out.error)));
   const drop = async (m: MonRow) => {
     const left = (await fetch("/api/agents/" + m.id + "/left").then((r) => r.json()).catch(() => ({ left: [] }))) as { left: string[] };

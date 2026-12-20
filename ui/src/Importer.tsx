@@ -2,7 +2,7 @@ import { ArrowFatUpIcon, CommandIcon } from "@phosphor-icons/react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import * as Import from "../../lib/import.ts";
 import * as View from "./View.ts";
-import { import_flow, import_send, useMontroop } from "./Montroop.ts";
+import { import_flow, import_send, useMonhive } from "./Monhive.ts";
 
 type Read = { sessions: Import.Session[]; moved: number };
 
@@ -29,7 +29,7 @@ function day(at: string | number): string {
 // past Claude and ChatGPT chats, read in this browser, picked, then sent
 // into the agent's memory, whose tree the server builds meanwhile
 export default function Importer({ mon, shut }: { mon: string; shut: () => void }): ReactNode {
-  const run = useMontroop((s) => s.importing);
+  const run = useMonhive((s) => s.importing);
   const box = useRef<HTMLDialogElement>(null);
   const dir = useRef<HTMLInputElement>(null);
   const zip = useRef<HTMLInputElement>(null);

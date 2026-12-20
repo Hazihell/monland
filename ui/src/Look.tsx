@@ -6,7 +6,7 @@ import { post } from "../../lib/post.ts";
 import { BODIES, DETAILS, LOOKS, type Part } from "../../lib/looks.ts";
 import { Avatar, look_of, look_text, Outline, type Look as Drawn, type Mood } from "./Avatar.tsx";
 import { Back, useBack } from "./Back.tsx";
-import { MOODS, useMontroop } from "./Montroop.ts";
+import { MOODS, useMonhive } from "./Monhive.ts";
 
 type Swatch = CSSProperties & { "--s": string };
 
@@ -50,7 +50,7 @@ function Editor({ mon, mon_row }: { mon: string; mon_row: MonRow }): ReactNode {
       if (error === "") {
         back();
       } else {
-        useMontroop.setState({ note: error });
+        useMonhive.setState({ note: error });
       }
     });
   };
@@ -88,6 +88,6 @@ function Editor({ mon, mon_row }: { mon: string; mon_row: MonRow }): ReactNode {
 }
 
 export function Look({ mon }: { mon: string }): ReactNode {
-  const mon_row = useMontroop((s) => s.team.find((m) => m.id === mon));
+  const mon_row = useMonhive((s) => s.team.find((m) => m.id === mon));
   return mon_row === undefined ? <section className="page" /> : <Editor key={mon} mon={mon} mon_row={mon_row} />;
 }

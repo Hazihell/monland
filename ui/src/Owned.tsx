@@ -6,7 +6,7 @@ import { text_of } from "../../lib/json.ts";
 import { LABELS, Pick, VENDORS, type Vendor } from "../../lib/pick.ts";
 import type { Key, Page, Row } from "../../Settings.ts";
 import { post } from "../../lib/post.ts";
-import { holds, note } from "./Montroop.ts";
+import { holds, note } from "./Monhive.ts";
 
 // the server's settings as it last gave them, and over them what was
 // changed here and isn't saved yet; bad: what it refused, by setting

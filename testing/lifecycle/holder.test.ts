@@ -1,13 +1,13 @@
 import { afterAll, expect, test } from "bun:test";
 import * as fs from "node:fs";
 import * as path from "node:path";
-import { down, fake, gate, git, shell, Troop, repo, said, tag, until, VIAS, waiting } from "../rig.ts";
+import { down, fake, gate, git, shell, Monhive, repo, said, tag, until, VIAS, waiting } from "../rig.ts";
 
 afterAll(down);
 
 for (const via of VIAS) {
   test.concurrent(via + ": a second connection's hello takes the holder over, and the server takes it back and sees the run through", async () => {
-    const k = await Troop.on(via);
+    const k = await Monhive.on(via);
     const t = tag();
     await fake.next(t + ": work", { what: "tool", calls: [shell(via, gate(t))] });
     await fake.next(t + "-done", { what: "reply", text: t + " finished" });
@@ -32,7 +32,7 @@ for (const via of VIAS) {
 
 // what Claude Code alone does
 test.concurrent("a command left running in the background keeps it at work past its turn, till it ends", async () => {
-  const k = await Troop.up();
+  const k = await Monhive.up();
   const t = tag();
   await fake.next(t + ": work", { what: "tool", calls: [["Bash", { command: gate(t) + " > bg.txt", run_in_background: true }]] });
   const s = await k.work("subagent", "bg", t + ": work", repo());
@@ -45,7 +45,7 @@ test.concurrent("a command left running in the background keeps it at work past 
 });
 
 test.concurrent("a project's own deny rule still stops its call", async () => {
-  const k = await Troop.up();
+  const k = await Monhive.up();
   const t = tag();
   const r = repo();
   fs.mkdirSync(path.join(r, ".claude"));

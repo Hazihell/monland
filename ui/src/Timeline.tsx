@@ -2,7 +2,7 @@ import { LegendList, type LegendListRef } from "@legendapp/list/react";
 import { ArrowDownIcon } from "@phosphor-icons/react";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
-import { holds, useMontroop } from "./Montroop.ts";
+import { holds, useMonhive } from "./Monhive.ts";
 import { items_of, rose_keep, Row, useWork, type Item } from "./Rows.tsx";
 
 // more items than this coming at once stay still
@@ -40,10 +40,10 @@ function MineIcon(): ReactNode {
 // Each tap goes one of the user's messages further up, and the way shows as
 // long as one of them is above the face's room.
 export function Timeline({ head }: { head: HTMLElement | null }): ReactNode {
-  const rows = useMontroop((s) => s.rows);
-  const tail = useMontroop((s) => s.tail);
-  const greeted = useMontroop((s) => s.greeted);
-  const about = useMontroop((s) => s.team.find((m) => m.id === s.mon)?.about ?? "");
+  const rows = useMonhive((s) => s.rows);
+  const tail = useMonhive((s) => s.tail);
+  const greeted = useMonhive((s) => s.greeted);
+  const about = useMonhive((s) => s.team.find((m) => m.id === s.mon)?.about ?? "");
   const open = useWork((s) => s.open);
   const list = useRef<LegendListRef>(null);
   const [away, setAway] = useState(false);

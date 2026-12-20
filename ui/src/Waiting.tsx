@@ -9,7 +9,7 @@ import type * as App from "../../protocol/app.ts";
 import { Face } from "./Avatar.tsx";
 import { Back } from "./Back.tsx";
 import { Blocks, short_links, Spans } from "./Markdown.tsx";
-import { note, useMontroop } from "./Montroop.ts";
+import { note, useMonhive } from "./Monhive.ts";
 import { ref_add } from "./Refs.ts";
 import { useNow } from "./Submons.tsx";
 
@@ -81,7 +81,7 @@ function Card({ h, handled, tick }: { h: WaitingItem; handled: boolean; tick: ()
 }
 
 export function Waiting(): ReactNode {
-  const team = useMontroop((s) => s.team);
+  const team = useMonhive((s) => s.team);
   const live = team.filter((m) => m.archived === 0).flatMap((m) => m.waits.map((w): WaitingItem => ({ mon: m.id, name: m.name, picture: m.picture, w })));
   const [kept, setKept] = useState(() => new Map<string, WaitingItem>());
   const [ticked, setTicked] = useState(() => new Set<string>());

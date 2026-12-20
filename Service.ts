@@ -343,7 +343,7 @@ function win_admin_check(part: Part, had: string | null, verb: string): void {
   }
 }
 
-function win_task_troop_made(part: Part, n: string, had: string | null): boolean {
+function win_task_monhive_made(part: Part, n: string, had: string | null): boolean {
   if (had === null) {
     console.log("troop " + part + " isn't set up as a background service here: nothing to stop.");
     return false;
@@ -373,7 +373,7 @@ async function win_stop(part: Part): Promise<void> {
   step("processes looked up");
   const had = win_task(n);
   step("task looked up");
-  if (!win_task_troop_made(part, n, had)) {
+  if (!win_task_monhive_made(part, n, had)) {
     return;
   }
   win_admin_check(part, had, "stop");

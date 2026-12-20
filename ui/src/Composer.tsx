@@ -4,7 +4,7 @@ import * as View from "./View.ts";
 import type { Slash } from "../../protocol/app.ts";
 import { ext_kind, media_ext, media_kind, size_show } from "../../lib/media.ts";
 import { useStep } from "./Back.tsx";
-import { act, holds, note, useMontroop, voice } from "./Montroop.ts";
+import { act, holds, note, useMonhive, voice } from "./Monhive.ts";
 import { useGone, useLeaving } from "./Pages.tsx";
 import { answer_taken, ref_drop, ref_md, refs_clear, useAnswer, useRefs } from "./Refs.ts";
 import { viewer_open } from "./Viewer.tsx";
@@ -127,8 +127,8 @@ function Meter({ stream }: { stream: MediaStream }): ReactNode {
 // Escape closes it; closed, it stays drawn until it has slid away, and a
 // focus in it goes back to the pill
 function Knobs({ opener, shut, leaving, gone }: { opener: React.RefObject<HTMLButtonElement | null>; shut: () => void; leaving: boolean; gone: () => void }): ReactNode {
-  const knobs = useMontroop((s) => s.knobs);
-  const talk = useMontroop((s) => s.talk);
+  const knobs = useMonhive((s) => s.knobs);
+  const talk = useMonhive((s) => s.talk);
   const used = talk === null ? 0 : View.conversation_percent(talk);
   const sheet = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -204,11 +204,11 @@ function Slashes({ id, found, on, choose, point, leaving, gone }: { id: string; 
 }
 
 export function Composer({ mon, name }: { mon: string; name: string }): ReactNode {
-  const stoppable = useMontroop((s) => s.stoppable);
-  const asleep = useMontroop((s) => s.mood === "sleeping");
-  const knobs = useMontroop((s) => s.knobs);
-  const hearing = useMontroop((s) => s.hearing);
-  const skills = useMontroop((s) => s.skills);
+  const stoppable = useMonhive((s) => s.stoppable);
+  const asleep = useMonhive((s) => s.mood === "sleeping");
+  const knobs = useMonhive((s) => s.knobs);
+  const hearing = useMonhive((s) => s.hearing);
+  const skills = useMonhive((s) => s.skills);
   const draft = "montroop.draft." + mon;
   const [text, setText] = useState(() => sessionStorage.getItem(draft) ?? "");
   const [items, setItems] = useState<Item[]>([]);

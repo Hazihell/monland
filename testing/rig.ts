@@ -43,7 +43,7 @@ export function model(via: Via): Record<string, string> {
 
 // the servers and devices a test file started, killed after it
 // (afterAll(down)), so a failed test leaves none running
-const UP: Troop[] = [];
+const UP: Monhive[] = [];
 const DEVICES: Bun.Subprocess[] = [];
 
 type Page = {
@@ -129,7 +129,7 @@ const CODEX_CHAT = "claude-api:haiku-5.5:low:slow";
 
 // a Montroop server on a data folder of its own, with fake sign-ins to
 // Claude; root: the checkout it runs (another version's, see older())
-export class Troop {
+export class Monhive {
   proc: Bun.Subprocess | null = null;
   cookie = "";
   mon = "";
@@ -143,9 +143,9 @@ export class Troop {
 
   // more: config.json's settings beyond the suite's own; root: the checkout
   // the server runs from; keys: its API keys (keys.json)
-  static async up(more: Json = {}, root = ROOT, keys: Json = {}): Promise<Troop> {
+  static async up(more: Json = {}, root = ROOT, keys: Json = {}): Promise<Monhive> {
     const home = fs.mkdtempSync(path.join(os.tmpdir(), "troop-"));
-    const k = new Troop(path.join(home, ".montroop"), port(), root);
+    const k = new Monhive(path.join(home, ".montroop"), port(), root);
     UP.push(k);
     // sign-ins and a key of its own, as the fake keeps a usage limit per credential
     const own = tag();
@@ -163,8 +163,8 @@ export class Troop {
   // a server for work via: for codex, one whose subagents on gpt-6-luna run
   // Codex on its ChatGPT plan, its chat on an API key of another vendor's,
   // so a usage limit Codex meets leaves the chat be
-  static async on(via: Via, more: Json = {}): Promise<Troop> {
-    return via !== "codex" ? await Troop.up(more) : await Troop.up({ vendors: "claude-sub,claude-api,openai-sub", pick: CODEX_CHAT, compactor: CODEX_CHAT, ...more }, ROOT, { anthropic: "sk-ant-api03-test-" + tag() });
+  static async on(via: Via, more: Json = {}): Promise<Monhive> {
+    return via !== "codex" ? await Monhive.up(more) : await Monhive.up({ vendors: "claude-sub,claude-api,openai-sub", pick: CODEX_CHAT, compactor: CODEX_CHAT, ...more }, ROOT, { anthropic: "sk-ant-api03-test-" + tag() });
   }
 
   env(): Record<string, string> {
@@ -288,7 +288,7 @@ class Device {
   readonly scratch: string;
   proc: Bun.Subprocess<"ignore", "pipe", "ignore"> | null = null;
 
-  constructor(readonly home: string, readonly k: Troop) {
+  constructor(readonly home: string, readonly k: Monhive) {
     this.scratch = path.join(home, ".montroop", "scratch");
   }
 
@@ -320,7 +320,7 @@ class Device {
 export class Submon {
   worktree = "";
 
-  constructor(readonly k: Troop, readonly id: string, readonly name: string) {}
+  constructor(readonly k: Monhive, readonly id: string, readonly name: string) {}
 
   // the start of a wake it sends its agent
   woke(body: string): string {
@@ -532,7 +532,7 @@ export function repo(): string {
 }
 
 // an agent's chat as the app shows it: each message's kind and text
-export async function chat(k: Troop, mon = k.mon): Promise<Array<{ kind: string; text: string }>> {
+export async function chat(k: Monhive, mon = k.mon): Promise<Array<{ kind: string; text: string }>> {
   const meta = (await k.api("GET", "/api/tree?agent=" + mon)).json as { count: number };
   if (meta.count === 0) {
     return [];
@@ -543,6 +543,6 @@ export async function chat(k: Troop, mon = k.mon): Promise<Array<{ kind: string;
 }
 
 // how many messages in an agent's chat start with text
-export async function said(k: Troop, text: string, mon = k.mon): Promise<number> {
+export async function said(k: Monhive, text: string, mon = k.mon): Promise<number> {
   return (await chat(k, mon)).filter((m) => m.text.startsWith(text)).length;
 }

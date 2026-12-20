@@ -10,7 +10,7 @@ import { push_clear, push_keep } from "./Push.ts";
 // what the screen draws: taken from the view at most once a frame, so a
 // reply streaming in costs one render a frame however many pieces come;
 // rows are the chat's, tail what streams in and waits after them
-type Montroop = {
+type Monhive = {
   signed    : boolean | null;
   mon     : string;
   loaded    : boolean;
@@ -63,7 +63,7 @@ const v = View.view_new(MON.exec(location.pathname)?.[1] ?? localStorage.getItem
 // the chat on screen, counted read by the server while the window has focus
 const SEEN = { agent: null as string | null, at: 0, on: false, ws: null as WebSocket | null };
 
-export const useMontroop = create<Montroop>(() => ({ signed: null, mon: v.mon, loaded: false, greeted: false, offline: false, team: [], rows: [], tail: [], stoppable: false, mood: "idle", timers: [], todo: [], jobs: [], talk: null, knobs: [], mcp: [], skills: [], hearing: false, importing: null, note: "", stale: false, intro: localStorage.getItem(INTRO) === null && !new URLSearchParams(location.search).has("skip"), welcome: false }));
+export const useMonhive = create<Monhive>(() => ({ signed: null, mon: v.mon, loaded: false, greeted: false, offline: false, team: [], rows: [], tail: [], stoppable: false, mood: "idle", timers: [], todo: [], jobs: [], talk: null, knobs: [], mcp: [], skills: [], hearing: false, importing: null, note: "", stale: false, intro: localStorage.getItem(INTRO) === null && !new URLSearchParams(location.search).has("skip"), welcome: false }));
 
 let due = false;
 // a piece of a reply streaming in changes only the tail: the chat's rows
@@ -142,9 +142,9 @@ function draw(rows = true): void {
 function paint(): void {
   due = false;
   const note = v.notes.shift();
-  const body = rows_due ? View.view_body(v) : useMontroop.getState().rows;
+  const body = rows_due ? View.view_body(v) : useMonhive.getState().rows;
   rows_due = false;
-  useMontroop.setState({
+  useMonhive.setState({
     mon     : v.mon,
     loaded    : v.shown === v.mon,
     greeted   : v.shown === v.mon && v.on === v.mon && v.greeted,
@@ -186,13 +186,13 @@ function hear(msg: Server): void {
       renew_due(msg.build);
     }
     if (!RENEW.due || !renew_free()) {
-      useMontroop.setState({ note: old ? OLDER : msg.text, stale: old });
+      useMonhive.setState({ note: old ? OLDER : msg.text, stale: old });
     }
     draw();
     return;
   }
   if (msg.$ === "view" && v.refused !== null) {
-    useMontroop.setState({ note: "", stale: false });
+    useMonhive.setState({ note: "", stale: false });
   }
   if (msg.$ === "error") {
     v.notes.push(msg.text);
@@ -227,7 +227,7 @@ function lost(up: boolean): void {
     void fetch("/api/me").then((res) => {
       if (res.status === 401) {
         copies_drop();
-        useMontroop.setState({ signed: false });
+        useMonhive.setState({ signed: false });
       }
     }, () => {});
   }
@@ -241,13 +241,13 @@ async function me(): Promise<boolean> {
     const res = await fetch("/api/me").catch(() => null);
     if (res?.status === 200 || res?.status === 401) {
       if (told) {
-        useMontroop.setState({ note: "" });
+        useMonhive.setState({ note: "" });
       }
       return res.status === 200;
     }
     if (!told && Date.now() - from >= View.GRACE) {
       told = true;
-      useMontroop.setState({ note: "Can't reach Montroop. Reconnecting…" });
+      useMonhive.setState({ note: "Can't reach Montroop. Reconnecting…" });
     }
     await new Promise((ok) => setTimeout(ok, RETRY));
   }
@@ -397,20 +397,20 @@ async function renew(): Promise<void> {
 // the importer, offered once on a computer to a chat that has only its
 // opening message, after the intro
 function welcome(): void {
-  if (localStorage.getItem(WELCOMED) === null && !useMontroop.getState().intro && DESK.matches && v.pick !== null && v.shown === v.mon && v.parts.length === View.OPENING && v.importing === null) {
+  if (localStorage.getItem(WELCOMED) === null && !useMonhive.getState().intro && DESK.matches && v.pick !== null && v.shown === v.mon && v.parts.length === View.OPENING && v.importing === null) {
     localStorage.setItem(WELCOMED, "1");
-    useMontroop.setState({ welcome: true });
+    useMonhive.setState({ welcome: true });
   }
 }
 
 export function welcomed(): void {
-  useMontroop.setState({ welcome: false });
+  useMonhive.setState({ welcome: false });
 }
 
 // the intro played, or was skipped: once per browser
 export function intro_end(): void {
   localStorage.setItem(INTRO, "1");
-  useMontroop.setState({ intro: false });
+  useMonhive.setState({ intro: false });
   welcome();
 }
 
@@ -429,12 +429,12 @@ export async function boot(go: (url: string) => void): Promise<void> {
   // signed in as the page or this browser knows, else as /api/me says
   if (PAGE.signed === "out" || (PAGE.signed === undefined && localStorage.getItem(SIGNED) === null && !(await me()))) {
     copies_drop();
-    useMontroop.setState({ signed: false });
+    useMonhive.setState({ signed: false });
     return;
   }
   localStorage.setItem(SIGNED, "1");
   copy_draw();
-  useMontroop.setState({ signed: true });
+  useMonhive.setState({ signed: true });
   draw();
   void push_keep();
   push_clear();
@@ -497,7 +497,7 @@ export function act(a: View.Act, failed?: () => void): void {
   const said = a.$ === "Send" ? a.text.trim() : "";
   const back = (answer: Answer) => {
     if (answer.error !== undefined) {
-      useMontroop.setState({ note: answer.error });
+      useMonhive.setState({ note: answer.error });
       failed?.();
     }
   };
@@ -525,7 +525,7 @@ export function import_send(mon: string, body: () => Promise<Blob>): Promise<Ans
 
 // an import paused goes on, one going pauses
 export function import_flow(): void {
-  View.link_send(v, { $: "go", on: Boolean(v.importing?.why) }, (out) => out.error !== undefined && useMontroop.setState({ note: out.error }));
+  View.link_send(v, { $: "go", on: Boolean(v.importing?.why) }, (out) => out.error !== undefined && useMonhive.setState({ note: out.error }));
 }
 
 // signed out: nothing of the session stays in this browser
@@ -535,9 +535,9 @@ export function signed_out(): void {
 }
 
 export function note(text: string): void {
-  useMontroop.setState({ note: text });
+  useMonhive.setState({ note: text });
 }
 
 export function noted(): void {
-  useMontroop.setState({ note: "", stale: false });
+  useMonhive.setState({ note: "", stale: false });
 }

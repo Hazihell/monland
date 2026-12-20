@@ -6,7 +6,7 @@ import { timer_runs, type Timer } from "../../lib/timer.ts";
 import * as View from "./View.ts";
 import { clock } from "../../lib/time.ts";
 import type { BgJob } from "../../protocol/app.ts";
-import { act, useMontroop } from "./Montroop.ts";
+import { act, useMonhive } from "./Monhive.ts";
 import { todo_left, TodoList, useTodo } from "./Todo.tsx";
 import { useSubmons, submon_live, SubmonRows } from "./Submons.tsx";
 
@@ -20,20 +20,20 @@ const NO_TIMERS: Timer[] = [];
 // the client holds one agent at a time: its jobs, timers and context are
 // known only while it is that one
 function useHeld(mon: string): boolean {
-  return useMontroop((s) => s.mon === mon && s.loaded);
+  return useMonhive((s) => s.mon === mon && s.loaded);
 }
 
 // how many things work for the agent now: its subagents at work and its
 // background jobs; timers wait, so they don't count
 export function useGoing(mon: string): number {
-  return useMontroop((s) => {
+  return useMonhive((s) => {
     const mon_row = s.team.find((m) => m.id === mon);
     return (mon_row?.works?.filter(submon_live).length ?? 0) + (s.mon === mon ? s.jobs.length : 0);
   });
 }
 
 function useContext(mon: string): number | null {
-  return useMontroop((s) => (s.mon === mon && s.talk !== null ? View.conversation_percent(s.talk) : null));
+  return useMonhive((s) => (s.mon === mon && s.talk !== null ? View.conversation_percent(s.talk) : null));
 }
 
 function Loading(): ReactNode {
@@ -44,8 +44,8 @@ function Loading(): ReactNode {
 export function RunList({ mon }: { mon: string }): ReactNode {
   const held = useHeld(mon);
   const submons = useSubmons(mon);
-  const allJobs = useMontroop((s) => s.jobs);
-  const allTimers = useMontroop((s) => s.timers);
+  const allJobs = useMonhive((s) => s.jobs);
+  const allTimers = useMonhive((s) => s.timers);
   const jobs = held ? allJobs : NO_JOBS;
   const timers = held ? allTimers : NO_TIMERS;
   if (submons.length + jobs.length + timers.length === 0) {
@@ -81,13 +81,13 @@ export function Todos({ mon }: { mon: string }): ReactNode {
 }
 
 function HeldTodos({ mon }: { mon: string }): ReactNode {
-  const [items, send] = useTodo(useMontroop((s) => s.todo), "/api/agents/" + mon + "/todo");
+  const [items, send] = useTodo(useMonhive((s) => s.todo), "/api/agents/" + mon + "/todo");
   return <TodoList items={items} send={send} mon={mon} />;
 }
 
 // how full the agent's context is
 export function Context({ mon, label = false }: { mon: string; label?: boolean }): ReactNode {
-  const talk = useMontroop((s) => (s.mon === mon ? s.talk : null));
+  const talk = useMonhive((s) => (s.mon === mon ? s.talk : null));
   if (talk === null) {
     return null;
   }
@@ -109,7 +109,7 @@ export function Context({ mon, label = false }: { mon: string; label?: boolean }
 // the agent as the head of its column, in words: the chat's header beside
 // it already shows its face, and the face its mood
 function Who({ mon }: { mon: string }): ReactNode {
-  const mon_row = useMontroop((s) => s.team.find((m) => m.id === mon));
+  const mon_row = useMonhive((s) => s.team.find((m) => m.id === mon));
   return (
     <header className="mast">
       <h2>{mon_row?.name ?? ""}</h2>
@@ -146,12 +146,12 @@ function Places({ mon }: { mon: string }): ReactNode {
 // the chat. Leaving: it takes nothing more, and says when it is gone
 export function Menu({ mon, face, close, leaving, gone }: { mon: string; face: HTMLElement | null; close: () => void; leaving: boolean; gone: () => void }): ReactNode {
   const box = useRef<HTMLDivElement>(null);
-  const mon_row = useMontroop((s) => s.team.find((m) => m.id === mon));
+  const mon_row = useMonhive((s) => s.team.find((m) => m.id === mon));
   const going = useGoing(mon);
   const full = useContext(mon);
-  const left = useMontroop((s) => (s.mon === mon && s.loaded ? todo_left(s.todo) : 0));
-  const waits = useMontroop((s) => (s.mon === mon && s.loaded ? s.todo.filter((i) => i.state === "waiting").length : 0));
-  const offline = useMontroop((s) => s.offline);
+  const left = useMonhive((s) => (s.mon === mon && s.loaded ? todo_left(s.todo) : 0));
+  const waits = useMonhive((s) => (s.mon === mon && s.loaded ? s.todo.filter((i) => i.state === "waiting").length : 0));
+  const offline = useMonhive((s) => s.offline);
   const name = mon_row?.name ?? "";
   const note = offline ? "Offline" : (mon_row?.archived ?? 0) !== 0 ? "Archived" : "";
   useGone(box, leaving, gone);

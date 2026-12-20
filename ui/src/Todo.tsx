@@ -5,7 +5,7 @@ import * as Md from "../../lib/md.ts";
 import type { Item } from "../../Todo.ts";
 import { post } from "../../lib/post.ts";
 import { short_links, Spans } from "./Markdown.tsx";
-import { note } from "./Montroop.ts";
+import { note } from "./Monhive.ts";
 import { useGone } from "./Pages.tsx";
 import { Answers, ToChat } from "./Waiting.tsx";
 

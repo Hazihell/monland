@@ -3,30 +3,30 @@ import { afterAll, expect, test } from "bun:test";
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { wake_text } from "../../lib/wake.ts";
-import { down, fake, gate, said, tag, Troop, until, waiting } from "../rig.ts";
+import { down, fake, gate, said, tag, Monhive, until, waiting } from "../rig.ts";
 
 afterAll(down);
 
 const LEAD = ["mcp__montroop__subagent", "mcp__montroop__schedule", "mcp__montroop__schedules", "mcp__montroop__unschedule"];
 
 // a subagent of k's agent, by name, once listed
-async function named(k: Troop, name: string): Promise<{ id: string; status: string; parent: string }> {
+async function named(k: Monhive, name: string): Promise<{ id: string; status: string; parent: string }> {
   return await until("subagent " + name, async () => ((await k.api("GET", "/api/sessions?agent=" + k.mon)).json as unknown as Array<{ id: string; name: string; status: string; parent: string }>).find((x) => x.name === name));
 }
 
 // a gate()'s command in a worker's worktree let go, by the worker's name
-async function open(k: Troop, name: string, gate: string): Promise<void> {
+async function open(k: Monhive, name: string, gate: string): Promise<void> {
   fs.writeFileSync(path.join((await page(k, (await named(k, name)).id)).worktree, gate), "");
 }
 
 type Page = { status: string; archived: boolean; worktree: string; runs: Array<{ prompt: string; report: string }>; timers: Array<{ id: string; at: string }> };
 
-async function page(k: Troop, id: string): Promise<Page> {
+async function page(k: Monhive, id: string): Promise<Page> {
   return (await k.api("GET", "/api/sessions/" + id)).json as unknown as Page;
 }
 
 test.concurrent("a lead starts a worker of its own, whose result starts the lead's next run, which sees it; its agent hears only from the lead", async () => {
-  const k = await Troop.up();
+  const k = await Monhive.up();
   const t = tag();
   await fake.next(t + ": lead", { what: "tool", calls: [["subagent", { action: "start", tasks: [{ task: t + ": work", name: "wk", model: "haiku-5.5", memory: false }] }]] });
   await fake.next(t + ": work", { what: "tool", calls: [["Bash", { command: gate(t) }]] });
@@ -47,7 +47,7 @@ test.concurrent("a lead starts a worker of its own, whose result starts the lead
 });
 
 test.concurrent("a lead whose worker's device job outlasts the worker's run wakes its agent once, after the worker's result, which comes once the job's report was answered", async () => {
-  const k = await Troop.up();
+  const k = await Monhive.up();
   const t = tag();
   const box = await k.device("box");
   await fake.next(t + ": lead", { what: "tool", calls: [["subagent", { action: "start", tasks: [{ task: t + ": work", name: "wj", model: "haiku-5.5", memory: false }] }]] });
@@ -64,7 +64,7 @@ test.concurrent("a lead whose worker's device job outlasts the worker's run wake
 });
 
 test.concurrent("a lead with two workers wakes its agent once, when the last is over, with its last run's reply", async () => {
-  const k = await Troop.up();
+  const k = await Monhive.up();
   const t = tag();
   await fake.next(t + ": lead", { what: "tool", calls: [["subagent", { action: "start", tasks: [{ task: t + ": quick", name: "wq", model: "haiku-5.5", memory: false }, { task: t + ": slow", name: "ws", model: "haiku-5.5", memory: false }] }]] });
   await fake.next(t + ": quick", { what: "tool", calls: [["Bash", { command: gate(t + "q") }]] });
@@ -90,7 +90,7 @@ test.concurrent("a lead with two workers wakes its agent once, when the last is 
 });
 
 test.concurrent("a worker's message starts its lead's next run while it works, a lead's reaches its agent's chat, and one that reports to no one has no message tool", async () => {
-  const k = await Troop.up();
+  const k = await Monhive.up();
   const t = tag();
   await fake.next(t + ": lead", { what: "tool", calls: [["subagent", { action: "start", tasks: [{ task: t + ": work", name: "mw", model: "haiku-5.5", memory: false }] }]] });
   await fake.next(t + ": work", { what: "tool", calls: [["Bash", { command: gate(t + "m") }]] });
@@ -112,7 +112,7 @@ test.concurrent("a worker's message starts its lead's next run while it works, a
 });
 
 test.concurrent("a lead's schedule comes after its run is over, through a server restart, and starts its next run", async () => {
-  const k = await Troop.up();
+  const k = await Monhive.up();
   const t = tag();
   await fake.next(t + ": lead", { what: "tool", calls: [["schedule", { message: t + ": tick", cron: "0 0 1 1 *", zone: "UTC" }]] });
   const [lead] = await k.submons({ task: t + ": lead", name: "tk", subagents: true, memory: false });
@@ -132,7 +132,7 @@ test.concurrent("a lead's schedule comes after its run is over, through a server
 });
 
 test.concurrent("stopping a lead whose run is over stops its workers and cancels its schedules, waking no one; archiving it archives its workers first", async () => {
-  const k = await Troop.up();
+  const k = await Monhive.up();
   const t = tag();
   await fake.next(t + ": lead", { what: "tool", calls: [["subagent", { action: "start", tasks: [{ task: t + ": work", name: "gw", model: "haiku-5.5", memory: false }] }], ["schedule", { message: t + ": tick", cron: "0 0 1 1 *", zone: "UTC" }]] });
   await fake.next(t + ": work", { what: "tool", calls: [["Bash", { command: gate(t) }]] });
@@ -154,7 +154,7 @@ test.concurrent("stopping a lead whose run is over stops its workers and cancels
 });
 
 test.concurrent("a lead's worker its agent stops tells the lead who stopped it, which starts the lead's next run", async () => {
-  const k = await Troop.up();
+  const k = await Monhive.up();
   const t = tag();
   await fake.next(t + ": lead", { what: "tool", calls: [["subagent", { action: "start", tasks: [{ task: t + ": work", name: "sw", model: "haiku-5.5", memory: false }] }]] });
   await fake.next(t + ": work", { what: "tool", calls: [["Bash", { command: gate(t) }]] });
@@ -172,7 +172,7 @@ test.concurrent("a lead's worker its agent stops tells the lead who stopped it, 
 });
 
 test.concurrent("a lead's workers lead none: only a lead gets the subagent and schedule tools, and a lead can't give its workers subagents", async () => {
-  const k = await Troop.up();
+  const k = await Monhive.up();
   const t = tag();
   await fake.next(t + ": lead", { what: "tool", calls: [["subagent", { action: "start", tasks: [{ task: t + ": deeper", subagents: true }] }], ["subagent", { action: "start", tasks: [{ task: t + ": work", name: "lw", memory: false }] }]] });
   const [lead, plain] = await k.submons({ task: t + ": lead", name: "gd", subagents: true, memory: false }, { task: t + ": plain", name: "pl", memory: false });

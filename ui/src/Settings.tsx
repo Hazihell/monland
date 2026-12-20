@@ -4,7 +4,7 @@ import { text_of } from "../../lib/json.ts";
 import { post } from "../../lib/post.ts";
 import { Archived, Set } from "./Mon.tsx";
 import { Back } from "./Back.tsx";
-import { holds, note, signed_out } from "./Montroop.ts";
+import { holds, note, signed_out } from "./Monhive.ts";
 import { Owned } from "./Owned.tsx";
 import { SignIns } from "./SignIn.tsx";
 import { Tokens } from "./Tokens.tsx";

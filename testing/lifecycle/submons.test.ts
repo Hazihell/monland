@@ -1,7 +1,7 @@
 import { afterAll, expect, test } from "bun:test";
 import * as fs from "node:fs";
 import * as path from "node:path";
-import { chat, down, fake, gate, git, model, shell, Troop, repo, ROOT, said, SUB, tag, until, waiting, write, type Submon } from "../rig.ts";
+import { chat, down, fake, gate, git, model, shell, Monhive, repo, ROOT, said, SUB, tag, until, waiting, write, type Submon } from "../rig.ts";
 
 afterAll(down);
 
@@ -19,7 +19,7 @@ async function asked(match: string): Promise<number> {
 
 // its chat on claude-sub, which calls Montroop's subagent tool through Claude Code
 test.concurrent("one with no repo starts with its agent's view, in a folder of its own, and zooms its agent's memory", async () => {
-  const k = await Troop.up(SUB);
+  const k = await Monhive.up(SUB);
   const t = tag();
   await fake.next(t + ": remember", { what: "reply", text: "Noted." });
   await k.tell(t + ": remember the heron-" + t);
@@ -39,7 +39,7 @@ test.concurrent("one with no repo starts with its agent's view, in a folder of i
 });
 
 test.concurrent("codex: one with no repo starts with its agent's view, in a folder of its own, and zooms its agent's memory", async () => {
-  const k = await Troop.on("codex");
+  const k = await Monhive.on("codex");
   const t = tag();
   await fake.next(t + ": remember", { what: "reply", text: "Noted." });
   await k.tell(t + ": remember the heron-" + t);
@@ -58,7 +58,7 @@ test.concurrent("codex: one with no repo starts with its agent's view, in a fold
 });
 
 test.concurrent("three started at once: the first at once, the others once it has begun to answer, each waking its agent once", async () => {
-  const k = await Troop.up();
+  const k = await Monhive.up();
   const t = tag();
   await fake.next(t + ": one", { what: "stall", ms: 1500 });
   const all = await k.submons({ task: t + ": one", name: "s1" }, { task: t + ": two", name: "s2" }, { task: t + ": three", name: "s3" });
@@ -74,7 +74,7 @@ test.concurrent("three started at once: the first at once, the others once it ha
 
 for (const via of ["subagent", "codex"] as const) {
   test.concurrent(via + ": a review with write false works on a worktree on no branch, its edit tools denied, removed when its run ends", async () => {
-    const k = await Troop.on(via);
+    const k = await Monhive.on(via);
     const t = tag();
     const r = repo();
     const file = path.join(k.dir, "scratch", k.mon, "sessions", "rv", "written-" + t);
@@ -91,7 +91,7 @@ for (const via of ["subagent", "codex"] as const) {
 }
 
 test.concurrent("one given a branch works on that new branch, its start says so, and archive removes it", async () => {
-  const k = await Troop.up();
+  const k = await Monhive.up();
   const t = tag();
   const r = repo();
   const branch = "feat/" + t + "-named";
@@ -107,7 +107,7 @@ test.concurrent("one given a branch works on that new branch, its start says so,
 });
 
 test.concurrent("a Claude Code subagent's own isolated helpers get their worktrees beside the subagent's, from its HEAD, with the files .worktreeinclude names, none in the repo's checkout, and those that keep nothing go when its run ends", async () => {
-  const k = await Troop.up();
+  const k = await Monhive.up();
   const t = tag();
   const r = repo();
   fs.writeFileSync(path.join(r, ".gitignore"), ".env\n");
@@ -132,7 +132,7 @@ test.concurrent("a Claude Code subagent's own isolated helpers get their worktre
 });
 
 test.concurrent("a subagent with no repo that made its folder a repo keeps its isolated helper's worktree in that folder, so it goes with it", async () => {
-  const k = await Troop.up();
+  const k = await Monhive.up();
   const t = tag();
   const commit = (what: string) => "git -c user.email=a@example.com -c user.name=a commit -q --allow-empty -m " + what;
   await fake.next(t + ": init", { what: "tool", calls: [["Bash", { command: "git init -q -b main . && " + commit("init") }]] });
@@ -151,7 +151,7 @@ test.concurrent("a subagent with no repo that made its folder a repo keeps its i
 });
 
 test.concurrent("a start with a task whose branch can't be made starts none of its tasks, and says why", async () => {
-  const k = await Troop.up();
+  const k = await Monhive.up();
   const t = tag();
   const r = repo();
   const linked = path.join(path.dirname(r), "linked");
@@ -179,7 +179,7 @@ test.concurrent("a start with a task whose branch can't be made starts none of i
 });
 
 test.concurrent("a review stopped mid-run has its worktree removed once its holder has ended", async () => {
-  const k = await Troop.up();
+  const k = await Monhive.up();
   const t = tag();
   await fake.next(t + ": review", { what: "tool", calls: [["Bash", { command: gate(t) }]] });
   const [s] = await k.submons({ task: t + ": review", name: "rs", repo: repo(), base: "main", write: false });
@@ -191,7 +191,7 @@ test.concurrent("a review stopped mid-run has its worktree removed once its hold
 });
 
 test.concurrent("one lists with its task, model and effort, and how full its context was at its latest request", async () => {
-  const k = await Troop.up();
+  const k = await Monhive.up();
   const t = tag();
   await fake.next(t + ": count the herons", { what: "reply", text: "Twelve.", used: { input: 1200, read: 30000, write: 800 } });
   const [s] = await k.submons({ task: t + ": count the herons", name: "ls", model: "haiku-5.5", effort: "low", memory: false });
@@ -202,7 +202,7 @@ test.concurrent("one lists with its task, model and effort, and how full its con
 });
 
 test.concurrent("codex: one lists with its task and model, and how full its context was at its latest request", async () => {
-  const k = await Troop.on("codex");
+  const k = await Monhive.on("codex");
   const t = tag();
   await fake.next(t + ": count the herons", { what: "reply", text: "Twelve.", used: { input: 1200, read: 30000, write: 800 } });
   const [s] = await k.submons({ task: t + ": count the herons", name: "ls", memory: false, ...model("codex") });
@@ -212,7 +212,7 @@ test.concurrent("codex: one lists with its task and model, and how full its cont
 
 for (const via of ["subagent", "codex"] as const) {
   test.concurrent(via + ": one waiting out a usage limit lists as waiting on it, with its reset, till it is stopped, and not once resumed", async () => {
-    const k = await Troop.on(via);
+    const k = await Monhive.on(via);
     const t = tag();
     const reset = Date.now() + 3600e3;
     await fake.next(t + ": work", { what: "error", kind: "usage-limit", reset });
@@ -236,7 +236,7 @@ for (const via of ["subagent", "codex"] as const) {
   });
 
   test.concurrent(via + ": a usage limit is waited out in its holder, and it goes on by itself at the reset", async () => {
-    const k = await Troop.on(via);
+    const k = await Monhive.on(via);
     const t = tag();
     const reset = Date.now() + 3000;
     await fake.next(t + ": work", { what: "error", kind: "usage-limit", reset });
@@ -250,7 +250,7 @@ for (const via of ["subagent", "codex"] as const) {
   });
 
   test.concurrent(via + ": a long usage limit shows on its row, and the user's word that it was reset early (resume) has it ask again", async () => {
-    const k = await Troop.on(via);
+    const k = await Monhive.on(via);
     const t = tag();
     const reset = Date.now() + 3600e3;
     await fake.next(t + ": work", { what: "error", kind: "usage-limit", reset });
@@ -265,7 +265,7 @@ for (const via of ["subagent", "codex"] as const) {
   });
 
   test.concurrent(via + ": one at work through a server restart goes on in the same holder, and wakes its agent once", async () => {
-    const k = await Troop.on(via);
+    const k = await Monhive.on(via);
     const t = tag();
     await fake.next(t + ": work", { what: "tool", calls: [shell(via, gate(t))] });
     await fake.next(t + "-done", { what: "reply", text: t + " finished" });
@@ -287,7 +287,7 @@ for (const via of ["subagent", "codex"] as const) {
 // moves to the background as a job, once its run is over (it replies t
 // waiting) with the job at work; go lets the job end (its report's run
 // replies t job over)
-async function backgrounded(k: Troop, t: string, more: Record<string, unknown> = {}): Promise<{ s: Submon; go: () => void }> {
+async function backgrounded(k: Monhive, t: string, more: Record<string, unknown> = {}): Promise<{ s: Submon; go: () => void }> {
   const box = await k.device("box");
   await fake.next(t + ": work", { what: "tool", calls: [["shell", { device: "box", command: "echo " + t + "-bg; " + gate(t), timeout: 1 }]] });
   await fake.next(t + "-bg", { what: "reply", text: t + " waiting" });
@@ -298,7 +298,7 @@ async function backgrounded(k: Troop, t: string, more: Record<string, unknown> =
 }
 
 test.concurrent("a device's job a subagent's call moved to the background reports to that subagent, whose next run it starts, not to its agent", async () => {
-  const k = await Troop.up();
+  const k = await Monhive.up();
   const t = tag();
   const { s, go } = await backgrounded(k, t);
   go();
@@ -313,7 +313,7 @@ test.concurrent("a device's job a subagent's call moved to the background report
 });
 
 test.concurrent("a subagent whose device job outlasts its run wakes its agent once, after the run the job's report started, with that run's reply", async () => {
-  const k = await Troop.up();
+  const k = await Monhive.up();
   const t = tag();
   const { s, go } = await backgrounded(k, t);
   go();
@@ -323,7 +323,7 @@ test.concurrent("a subagent whose device job outlasts its run wakes its agent on
 });
 
 test.concurrent("a message to a subagent whose job for its task before still runs wakes its agent with its answer, and the job's report later with its own", async () => {
-  const k = await Troop.up();
+  const k = await Monhive.up();
   const t = tag();
   const { s, go } = await backgrounded(k, t);
   await fake.next(t + ": and", { what: "reply", text: t + " answered" });
@@ -338,7 +338,7 @@ test.concurrent("a message to a subagent whose job for its task before still run
 });
 
 test.concurrent("an ephemeral subagent whose device job outlasts its run is archived only after the run its report started, which wakes its agent", async () => {
-  const k = await Troop.up();
+  const k = await Monhive.up();
   const t = tag();
   const { s, go } = await backgrounded(k, t, { ephemeral: true });
   go();
@@ -350,7 +350,7 @@ test.concurrent("an ephemeral subagent whose device job outlasts its run is arch
 
 test.concurrent("one on an API key runs Montroop's loop, told to read a folder's instructions, and its calls of Montroop's tools, on a device and on its agent's memory, are answered; its latest request's tokens make its meter", async () => {
   const model = "claude-api:haiku-5.5:low:slow";
-  const k = await Troop.up({ vendors: "claude-api", pick: model, compactor: model }, ROOT, { anthropic: "sk-ant-api03-test-" + tag() });
+  const k = await Monhive.up({ vendors: "claude-api", pick: model, compactor: model }, ROOT, { anthropic: "sk-ant-api03-test-" + tag() });
   const t = tag();
   await k.device("box");
   await fake.next(t + ": work", { what: "tool", calls: [["shell", { device: "box", command: "echo " + t + "-ran" }], ["search", { query: "heron-" + t }]] });
@@ -370,7 +370,7 @@ test.concurrent("one on an API key runs Montroop's loop, told to read a folder's
 const FACTS = /\d+ cores, \d+% busy; memory \d+\.\d GB available of \d+\.\d GB; /;
 
 test.concurrent("the subagent tool starts every task it's given, however many, and its start and list tell the computer's resources", async () => {
-  const k = await Troop.up();
+  const k = await Monhive.up();
   const t = tag();
   const names = Array.from({ length: 11 }, (_, n) => "w" + n + "-" + t);
   await fake.next(t + ": start", { what: "tool", calls: [["subagent", { action: "start", tasks: names.map((name) => ({ task: t + ": " + name, name, model: "gpt-6-luna", memory: false })) }]] });
@@ -386,7 +386,7 @@ test.concurrent("the subagent tool starts every task it's given, however many, a
 });
 
 test.concurrent("a mon is told to split work into subagents and judge how many from the computer's resources, which each turn tells", async () => {
-  const k = await Troop.up();
+  const k = await Monhive.up();
   const t = tag();
   await k.tell(t + ": hello");
   await until("its turn", async () => (await fake.seen(t + ": hello")).length > 0);
@@ -398,7 +398,7 @@ test.concurrent("a mon is told to split work into subagents and judge how many f
 });
 
 test.concurrent("one is told the devices' skills, but not those Claude Code lists to it itself", async () => {
-  const k = await Troop.up();
+  const k = await Monhive.up();
   const t = tag();
   const d = await k.device("box", {}, { ["both-" + t]: "On the device and in Claude Code's own.", ["box-" + t]: "On the device only." });
   fs.mkdirSync(path.join(k.home, ".claude", "skills"), { recursive: true });
@@ -412,7 +412,7 @@ test.concurrent("one is told the devices' skills, but not those Claude Code list
 });
 
 test.concurrent("one on a repo whose .agents/skills Claude Code doesn't list is told where they are; on one that links them into .claude/skills it isn't", async () => {
-  const k = await Troop.up();
+  const k = await Monhive.up();
   const t = tag();
   const [apart, linked] = [repo(), repo()];
   for (const r of [apart, linked]) {

@@ -3,7 +3,7 @@ import { useEffect, useState, type ReactNode } from "react";
 import { text_of } from "../../lib/json.ts";
 import type { Listed as Row } from "../../Token.ts";
 import { post } from "../../lib/post.ts";
-import { note, useMontroop } from "./Montroop.ts";
+import { note, useMonhive } from "./Monhive.ts";
 import { Dots } from "./Pages.tsx";
 
 function day(at: number): string {
@@ -13,7 +13,7 @@ function day(at: number): string {
 // the tokens scripts sign in with, each acting as one mon: listed, made
 // (shown once, to copy) and revoked
 export function Tokens(): ReactNode {
-  const team = useMontroop((s) => s.team);
+  const team = useMonhive((s) => s.team);
   const mons = team.filter((m) => m.archived === 0);
   const [rows, setRows] = useState<Row[] | null>(null);
   const [mon, setMon] = useState("");

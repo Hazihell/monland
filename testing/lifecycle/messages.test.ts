@@ -2,7 +2,7 @@ import { afterAll, expect, test } from "bun:test";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
-import { down, fake, gate, git, shell, Troop, repo, said, tag, until, VIAS, waiting } from "../rig.ts";
+import { down, fake, gate, git, shell, Monhive, repo, said, tag, until, VIAS, waiting } from "../rig.ts";
 
 afterAll(down);
 
@@ -10,7 +10,7 @@ const AGAIN = "A message with this request was sent already: not sent twice.";
 
 for (const via of VIAS) {
   test.concurrent(via + ": a message sent twice with the same request goes in once, to a running one and to a done one", async () => {
-    const k = await Troop.on(via);
+    const k = await Monhive.on(via);
     const t = tag();
     await fake.next(t + ": work", { what: "tool", calls: [shell(via, gate(t))] });
     const s = await k.work(via, "so", t + ": work", repo());
@@ -33,7 +33,7 @@ for (const via of VIAS) {
   });
 
   test.concurrent(via + ": a message sent again with the same request while its holder is still stopping is told sent already, and goes in once", async () => {
-    const k = await Troop.on(via);
+    const k = await Monhive.on(via);
     const t = tag();
     await fake.next(t + ": work", { what: "tool", calls: [shell(via, gate(t))] });
     const s = await k.work(via, "ss", t + ": work", repo());
@@ -57,7 +57,7 @@ for (const via of VIAS) {
   });
 
   test.concurrent(via + ": a stop by its agent's tool wakes no one, a stop by the user wakes its agent once, and each ends what it runs", async () => {
-    const k = await Troop.on(via);
+    const k = await Monhive.on(via);
     const r = repo();
     const [ta, tb] = [tag(), tag()];
     await fake.next(ta + ": work", { what: "tool", calls: [shell(via, gate(ta))] });
@@ -77,7 +77,7 @@ for (const via of VIAS) {
   });
 
   test.concurrent(via + ": a force push to the main branch and a delete outside any project run at once, asking no one", async () => {
-    const k = await Troop.on(via);
+    const k = await Monhive.on(via);
     const r = repo();
     const outside = fs.mkdtempSync(path.join(os.homedir(), "outside-"));
     fs.writeFileSync(path.join(outside, "canary.txt"), "gone\n");

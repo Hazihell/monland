@@ -6,7 +6,7 @@ import type { SubmonRow } from "../../protocol/app.ts";
 import type * as App from "../../protocol/app.ts";
 import { Face } from "./Avatar.tsx";
 import { Back } from "./Back.tsx";
-import { MOODS, mood_of, show, useMontroop, submon_mood, submons_said } from "./Montroop.ts";
+import { MOODS, mood_of, show, useMonhive, submon_mood, submons_said } from "./Monhive.ts";
 import { Minis, type Mini } from "./Minis.tsx";
 import { submon_seed } from "./Submons.tsx";
 import { Context, RunList, Todos } from "./Panel.tsx";
@@ -63,7 +63,7 @@ function minis_of(submons: SubmonRow[]): Mini[] {
 // reader hears said, and the line under its name holds its last words;
 // beside its name, its subagents'
 function MonItem({ m, size }: { m: App.MonRow; size: number }): ReactNode {
-  const mood = useMontroop((s) => mood_of(m, s));
+  const mood = useMonhive((s) => mood_of(m, s));
   const said = m.last === "" ? m.about : m.last;
   const pop = usePop(m.unread);
   const submons = m.works ?? [];
@@ -83,10 +83,10 @@ function MonItem({ m, size }: { m: App.MonRow; size: number }): ReactNode {
 }
 
 function Waits({ side }: { side: boolean }): ReactNode {
-  const n = useMontroop((s) => s.team.reduce((sum, m) => sum + (m.archived === 0 ? m.waits.length : 0), 0));
+  const n = useMonhive((s) => s.team.reduce((sum, m) => sum + (m.archived === 0 ? m.waits.length : 0), 0));
   const pop = usePop(n);
   const path = useLocation().pathname;
-  const any = useMontroop((s) => s.team.some((m) => m.archived === 0));
+  const any = useMonhive((s) => s.team.some((m) => m.archived === 0));
   return (
     <Link to="/waiting" className={"waitrow" + (n === 0 ? " none" : "")} aria-current={side && path === "/" && any ? "page" : undefined}>
       <HandPalmIcon size={22} />
@@ -99,7 +99,7 @@ function Waits({ side }: { side: boolean }): ReactNode {
 // the home screen: every agent with what it does now and its last words;
 // on a wide screen, the list beside the open chat
 export function Mons({ side = false }: { side?: boolean }): ReactNode {
-  const team = useMontroop((s) => s.team).filter((m) => m.archived === 0);
+  const team = useMonhive((s) => s.team).filter((m) => m.archived === 0);
   return (
     <section className={side ? "list" : "page"}>
       <header className="head">
@@ -126,7 +126,7 @@ function useHold(mon: string): void {
 // what goes on for one agent without the owner: its subagents, background
 // jobs and timers
 export function Running({ mon }: { mon: string }): ReactNode {
-  const name = useMontroop((s) => s.team.find((m) => m.id === mon)?.name ?? "");
+  const name = useMonhive((s) => s.team.find((m) => m.id === mon)?.name ?? "");
   useHold(mon);
   return (
     <section className="page">
@@ -141,7 +141,7 @@ export function Running({ mon }: { mon: string }): ReactNode {
 }
 
 export function Todo({ mon }: { mon: string }): ReactNode {
-  const name = useMontroop((s) => s.team.find((m) => m.id === mon)?.name ?? "");
+  const name = useMonhive((s) => s.team.find((m) => m.id === mon)?.name ?? "");
   useHold(mon);
   return (
     <section className="page">
@@ -162,7 +162,7 @@ function pin_note(pin: Pin, names: Map<string, string>): ReactNode {
 }
 
 export function MemoryHead({ mon }: { mon: string }): ReactNode {
-  const name = useMontroop((s) => s.team.find((m) => m.id === mon)?.name ?? "");
+  const name = useMonhive((s) => s.team.find((m) => m.id === mon)?.name ?? "");
   return (
     <>
       <header className="head">
@@ -183,11 +183,11 @@ export function MemoryHead({ mon }: { mon: string }): ReactNode {
 // shared or held for some agents, shown all or one scope's (filter: null
 // for all, "" for the shared ones, else an agent's id)
 export function Memory({ mon }: { mon: string }): ReactNode {
-  const team = useMontroop((s) => s.team);
+  const team = useMonhive((s) => s.team);
   const [pins, setPins] = useState<Pin[] | null | undefined>(undefined);
   const [filter, setFilter] = useState<string | null>(null);
   const names = new Map(team.map((m) => [m.id, m.name]));
-  const context = useMontroop((s) => s.mon === mon && s.talk !== null);
+  const context = useMonhive((s) => s.mon === mon && s.talk !== null);
   const all = pins ?? [];
   const scopes: [string | null, string][] = [
     [null, "All"],

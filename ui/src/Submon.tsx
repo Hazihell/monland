@@ -13,7 +13,7 @@ import type { SubmonDetail, SubmonRow } from "../../protocol/app.ts";
 import type { Item } from "../../Todo.ts";
 import type { Told } from "../../Wire.ts";
 import { Back } from "./Back.tsx";
-import { note, show } from "./Montroop.ts";
+import { note, show } from "./Monhive.ts";
 import { Blocks } from "./Markdown.tsx";
 import { CallBody, ToolIcon } from "./Rows.tsx";
 import { todo_left, TodoList, useTodo } from "./Todo.tsx";

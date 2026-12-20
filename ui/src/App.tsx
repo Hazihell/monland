@@ -3,7 +3,7 @@ import { createRootRoute, createRoute, createRouter, lazyRouteComponent, Link, O
 import { Fragment, lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { Avatar, Face, look_of } from "./Avatar.tsx";
 import { Composer } from "./Composer.tsx";
-import { intro_end, MOODS, mood_of, noted, show, useMontroop, welcomed } from "./Montroop.ts";
+import { intro_end, MOODS, mood_of, noted, show, useMonhive, welcomed } from "./Monhive.ts";
 import { Back, steps_of, turn, TURNS, useBack, useEdgeBack, useStep } from "./Back.tsx";
 import { Mons, Memory, Running, Todo, useLeaving, usePop } from "./Pages.tsx";
 import { Menu, Panel, useGoing } from "./Panel.tsx";
@@ -45,8 +45,8 @@ function Wait(): ReactNode {
 }
 
 function Note(): ReactNode {
-  const note = useMontroop((s) => s.note);
-  const stale = useMontroop((s) => s.stale);
+  const note = useMonhive((s) => s.note);
+  const stale = useMonhive((s) => s.stale);
   useEffect(() => {
     const timer = note === "" || stale ? undefined : setTimeout(noted, NOTE);
     return () => clearTimeout(timer);
@@ -65,7 +65,7 @@ function Note(): ReactNode {
 
 // the first open of this browser: what Montroop is, in two scenes, gone at a tap
 function Intro(): ReactNode {
-  const on = useMontroop((s) => s.intro);
+  const on = useMonhive((s) => s.intro);
   const [out, setOut] = useState(false);
   useEffect(() => {
     if (!on) {
@@ -182,8 +182,8 @@ function Tuck({ shown }: { shown: boolean }): ReactNode {
 // no bar of places: the list is home, and all about one agent opens from
 // its chat
 function Shell(): ReactNode {
-  const signed = useMontroop((s) => s.signed);
-  const offline = useMontroop((s) => s.offline);
+  const signed = useMonhive((s) => s.signed);
+  const offline = useMonhive((s) => s.offline);
   const path = useLocation().pathname;
   const at = useMatches({ select: (all) => all.at(-1)?.routeId });
   const wide = useMedia(WIDE);
@@ -211,7 +211,7 @@ function Shell(): ReactNode {
 
 function Home(): ReactNode {
   const wide = useMedia(WIDE);
-  const any = useMontroop((s) => s.team.some((m) => m.archived === 0));
+  const any = useMonhive((s) => s.team.some((m) => m.archived === 0));
   const listed = usePrefs((s) => s.list);
   if (!wide) {
     return <Mons />;
@@ -278,11 +278,11 @@ function Tag({ name, note, calm }: { name: string; note: string; calm: boolean }
 // an agent's chat
 function Chat({ mon }: { mon: string }): ReactNode {
   const navigate = useNavigate();
-  const mon_row = useMontroop((s) => s.team.find((m) => m.id === mon));
-  const loaded = useMontroop((s) => s.loaded && s.mon === mon);
-  const mood = useMontroop((s) => (mon_row === undefined ? "idle" : mood_of(mon_row, s)));
-  const offline = useMontroop((s) => s.offline);
-  const welcome = useMontroop((s) => s.welcome);
+  const mon_row = useMonhive((s) => s.team.find((m) => m.id === mon));
+  const loaded = useMonhive((s) => s.loaded && s.mon === mon);
+  const mood = useMonhive((s) => (mon_row === undefined ? "idle" : mood_of(mon_row, s)));
+  const offline = useMonhive((s) => s.offline);
+  const welcome = useMonhive((s) => s.welcome);
   const [head, setHead] = useState<HTMLElement | null>(null);
   const [page, setPage] = useState<HTMLElement | null>(null);
   const back = useBack("/");
@@ -302,7 +302,7 @@ function Chat({ mon }: { mon: string }): ReactNode {
     return () => show(null);
   }, [mon]);
   // the server shows another agent's chat when it has none of this one
-  useEffect(() => useMontroop.subscribe((s) => {
+  useEffect(() => useMonhive.subscribe((s) => {
     if (s.loaded && s.mon !== mon) {
       void navigate({ to: "/a/$agent", params: { agent: s.mon }, replace: true });
     }
