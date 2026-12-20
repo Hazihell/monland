@@ -139,7 +139,7 @@ export type Server =
   | { $: "error"; text: string; build?: string; wire?: number }
   | ({ $: "ack"; id: string } & Answer)
   | { $: "jobs"; ids: string[] }
-  | { $: "job"; id: string; job: Job };
+  | { $: "job"; id: string; job: DeviceRequest };
 
 export type Answer = { error?: string; status?: number; text?: string; going?: boolean };
 
@@ -170,4 +170,4 @@ export type Bg = { id: string; agent: string; command: string; since: number; ta
 // cwd: the agent whose scratch folder it runs in; session: the subagent
 // of that agent's that started it, whose report a job it moves to is, and
 // ask: which of that subagent's tasks it was for
-export type Job = { name: string; input: Record<string, unknown>; cwd: string; session?: string; ask?: number };
+export type DeviceRequest = { name: string; input: Record<string, unknown>; cwd: string; session?: string; ask?: number };

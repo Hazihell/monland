@@ -1,9 +1,9 @@
 // Code
 // ====
-// The Claude Code driver: one Claude Code session in the job's folder,
+// The Claude Code driver: one Claude Code session in the launch's folder,
 // with its own tools, settings and compaction, resumed by its session id,
 // running until it has nothing left to do: no message waiting, no task in
-// the background. Montroop's tools (Job.tools) are an MCP server in it,
+// the background. Montroop's tools (Launch.tools) are an MCP server in it,
 // each call run by the holder (io.call); every other call runs as its own
 // settings say, never waiting on a permission prompt. A usage limit
 // is waited out (Limit), then the turn it cut goes on. It runs on the
@@ -17,7 +17,7 @@ import { Anthropic } from "./Anthropic.ts";
 import { BIN } from "./Browser.ts";
 import { CODE_ENV, ClaudeSub } from "./ClaudeSub.ts";
 import { MCP_VERSION } from "./Mcp.ts";
-import { retold, type Driver, type End, type Io, type Job } from "./Driver.ts";
+import { retold, type Driver, type End, type Io, type Launch } from "./Driver.ts";
 import { err_why } from "./lib/err.ts";
 import { get, list, rec, str } from "./lib/json.ts";
 import { Limit } from "./Limit.ts";
@@ -35,7 +35,7 @@ import { Worktree } from "./Worktree.ts";
 // Montroop's todo list, which the user sees, not a list of its own
 const DISALLOWED = ["Workflow", "ListAgents", "SendMessage", "ScheduleWakeup", "CronCreate", "CronDelete", "CronList", "RemoteTrigger", "Monitor", "PushNotification", "EnterWorktree", "ExitWorktree", "AskUserQuestion", "TodoWrite", "TaskCreate", "TaskGet", "TaskList", "TaskUpdate"];
 
-// what a job that may not write is denied
+// what a launch that may not write is denied
 const EDITS = ["Edit", "Write", "NotebookEdit"];
 
 // claude.ai's connectors left out; a project's AGENTS.md loaded beside any
@@ -165,11 +165,11 @@ export namespace Code {
   };
 
   // the account's sign-in folder Claude Code runs with
-  function signed_in(job: Job): string {
-    if (job.account.kind !== "plan") {
+  function signed_in(launch: Launch): string {
+    if (launch.account.kind !== "plan") {
       throw new Error("Claude Code runs on a plan's sign-in, not an API key.");
     }
-    return job.account.dir;
+    return launch.account.dir;
   }
 
   function again(input: HookInput, text: string): SyncHookJSONOutput {

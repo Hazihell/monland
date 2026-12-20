@@ -4,7 +4,7 @@ import * as net from "node:net";
 import * as path from "node:path";
 import type { Ask as Given, End as Ended, Event, Img, Out, Said, Spec, Steer } from "./protocol/model.ts";
 import { AskAI } from "./AskAI.ts";
-import type { End, Inbox, Io, Job } from "./Driver.ts";
+import type { End, Inbox, Io, Launch } from "./Driver.ts";
 import { err_why } from "./lib/err.ts";
 import { get, rec, str } from "./lib/json.ts";
 import { LIFTED, Limit } from "./Limit.ts";
@@ -16,10 +16,10 @@ import { Wire, type Calling, type Ev, type Outbox, type Told, type Shared, type 
 
 type Turn = { ask: Omit<Given, "server" | "steer" | "used" | "repick" | "cached">; notes: Record<string, string[]>; shared: { ai: Shared; limits: Limits } };
 
-// what one holder starts with: the job its provider's driver runs and its
+// what one holder starts with: the launch its provider's driver runs and its
 // first message, or a main turn; Montroop's tools it's offered, the socket
 // it listens on
-export type Begin = { tools: Spec[] } & ({ job: Omit<Job, "dir">; prompt: string } | { turn: Turn });
+export type Begin = { tools: Spec[] } & ({ job: Omit<Launch, "dir">; prompt: string } | { turn: Turn });
 export type Start = Begin & { sock: string };
 
 type Sent = { calling: Calling; done: (out: Out) => void };
@@ -356,11 +356,11 @@ export namespace Hold {
       if (failed !== "" && h.box.queue[0] !== undefined) {
         h.box.queue[0].text = failed + "\n\n" + h.box.queue[0].text;
       }
-      const job: Job = { ...start.job, dir, tools: start.tools };
-      const driver = Providers.driver(job);
+      const launch: Launch = { ...start.job, dir, tools: start.tools };
+      const driver = Providers.driver(launch);
       const io: Io = { emit: h.emit, inbox: inbox(h.box), call: (c) => call(h, start.tools, c), context: () => h.context };
       try {
-        end = typeof driver === "string" ? { ok: false, text: driver } : await driver(job, io);
+        end = typeof driver === "string" ? { ok: false, text: driver } : await driver(launch, io);
       } catch (err) {
         end = { ok: false, text: err_why(err) };
       }

@@ -4,7 +4,7 @@ import { clip } from "./lib/clip.ts";
 import type * as config from "./Config.ts";
 import { err_why } from "./lib/err.ts";
 import { get, list as items, rec, text_of } from "./lib/json.ts";
-import type { Job } from "./protocol/app.ts";
+import type { DeviceRequest } from "./protocol/app.ts";
 import { Machine, WIN } from "./Machine.ts";
 
 type Link = {
@@ -43,7 +43,7 @@ type Kept = {
 
 type Server = Kept & Started & Told;
 
-type Run = (device: string, job: Job, signal: AbortSignal) => Promise<Out>;
+type Run = (device: string, request: DeviceRequest, signal: AbortSignal) => Promise<Out>;
 export type Servers = { all: Map<string, Server>; note: (text: string) => void; run: Run; open: (device: string) => boolean; off: () => string[] };
 
 // the servers a turn started with, which it keeps to its end
@@ -585,13 +585,13 @@ export namespace Mcp {
 
   function device(conf: config.McpServer, run: Run, changed: () => void, died: (why: string) => void): Link {
     const key = crypto.randomUUID();
-    const job = (input: object): Job => ({ name: "mcp", input: { key, ...input }, cwd: "" });
+    const request = (input: object): DeviceRequest => ({ name: "mcp", input: { key, ...input }, cwd: "" });
     let dead: string | null = null;
     const send = async (input: object, signal: AbortSignal) => {
       if (dead !== null) {
         throw new Error(dead);
       }
-      const out = await run(conf.device, job(input), signal);
+      const out = await run(conf.device, request(input), signal);
       if (signal.aborted) {
         throw reason(signal);
       }
@@ -616,7 +616,7 @@ export namespace Mcp {
     const close = () => {
       if (dead === null) {
         dead = "was ended by troop";
-        run(conf.device, job({ method: "close" }), AbortSignal.timeout(START_MS)).catch(() => undefined);
+        run(conf.device, request({ method: "close" }), AbortSignal.timeout(START_MS)).catch(() => undefined);
       }
     };
     return { ask, tell, close, dead: () => dead };

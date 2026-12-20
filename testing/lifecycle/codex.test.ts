@@ -3,14 +3,14 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { err_code } from "../../lib/err.ts";
-import type { Job } from "../../Driver.ts";
+import type { Launch } from "../../Driver.ts";
 import { connect, fake, hold, signed, tag, tell } from "../rig.ts";
 
 // one of Montroop's tools a start offers
 const KIT = [{ name: "wipe", info: "Wipe the data.", schema: { type: "object", properties: {} } }];
 
 // a Codex job on a data folder's ChatGPT plan, in a folder of its own
-function codex(home: string, more: Partial<Omit<Job, "dir">> = {}): Omit<Job, "dir"> {
+function codex(home: string, more: Partial<Omit<Launch, "dir">> = {}): Omit<Launch, "dir"> {
   const cwd = fs.mkdtempSync(path.join(os.tmpdir(), "cwd-"));
   return { account: { provider: "openai", id: "chatgpt", kind: "plan", dir: path.join(home, "codex") }, model: "gpt-6-luna", effort: "low", speed: "slow", system: "You are a test agent.", own: "", context: { resume: "", first: [], run: [], brief: "" }, cwd, write: true, tools: [], web: 0, ...more };
 }

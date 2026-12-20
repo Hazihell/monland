@@ -3,7 +3,7 @@
 // The driver over a vendor's API (a VendorApi, Api): Montroop runs the model's
 // loop, each tool call it makes run through the holder (io.call) and its
 // result sent in the next request, till a turn ends with none. Its first
-// message is the job's first blocks and the holder's first message, and
+// message is the launch's first blocks and the holder's first message, and
 // the conversation is kept in a transcript in the holder's folder, which
 // a later holder resumes by its id. The messages that come in go in
 // before the next request, and those still waiting when a turn ends start
@@ -15,7 +15,7 @@ import type { Ask, End, Event, Item, Out, Spec, Step, Use, VendorApi } from "./p
 import { Api } from "./Api.ts";
 import type { Vendor } from "./lib/pick.ts";
 import * as config from "./Config.ts";
-import type { Driver, Io, Job } from "./Driver.ts";
+import type { Driver, Io, Launch } from "./Driver.ts";
 import { err_why } from "./lib/err.ts";
 import { rec } from "./lib/json.ts";
 import { Limit } from "./Limit.ts";
@@ -33,20 +33,20 @@ export namespace Loop {
     return path.join(dir, "loop-" + sdk + ".jsonl");
   }
 
-  export function asked(job: Job, vendor: Vendor): Ask {
+  export function asked(launch: Launch, vendor: Vendor): Ask {
     return {
       vendor,
-      model    : job.model,
-      effort   : job.effort,
-      speed    : job.speed,
-      system   : job.system,
-      own      : job.own,
+      model    : launch.model,
+      effort   : launch.effort,
+      speed    : launch.speed,
+      system   : launch.system,
+      own      : launch.own,
       blocks   : GROWS,
       imgs     : [],
-      searches : job.web,
+      searches : launch.web,
       server   : "",
       patient  : true,
-      account  : job.account.id,
+      account  : launch.account.id,
     };
   }
 

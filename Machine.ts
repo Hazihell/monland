@@ -5,7 +5,7 @@ import type { Out, Spec } from "./protocol/model.ts";
 import { CAP, clip, clip_end } from "./lib/clip.ts";
 import { err_code, err_why } from "./lib/err.ts";
 import { get, list as listed, rec, text_of } from "./lib/json.ts";
-import { type Bg, type Job, MOVED } from "./protocol/app.ts";
+import { type Bg, type DeviceRequest, MOVED } from "./protocol/app.ts";
 import { FIT, HEAD, IMAGE, image_kind, PIXELS } from "./lib/media.ts";
 
 type Stream = NonNullable<Probe["streams"]>[number];
@@ -103,20 +103,20 @@ export namespace Machine {
     return path.join(home(SCRATCH), path.basename(agent));
   }
 
-  export async function run(job: Job, signal: AbortSignal): Promise<Out> {
-    const cwd = agent_dir(job.cwd);
-    const input = job.input;
+  export async function run(request: DeviceRequest, signal: AbortSignal): Promise<Out> {
+    const cwd = agent_dir(request.cwd);
+    const input = request.input;
     const file = at(cwd, String(input.path));
     try {
       fs.mkdirSync(cwd, { recursive: true });
-      switch (job.name) {
+      switch (request.name) {
         case "shell": {
           const t = input.timeout ?? WAIT;
           const secs = typeof t === "number" || (typeof t === "string" && t.trim() !== "") ? Number(t) : NaN;
           if (!(Number.isInteger(secs) && secs >= TIMEOUT[0] && secs <= TIMEOUT[1])) {
             return { text: "shell's timeout is the seconds to wait for the command, a whole number from " + TIMEOUT[0] + " to " + TIMEOUT[1] + " (then it moves to the background). Nothing was run.", fail: true };
           }
-          return await shell(cwd, String(input.command), secs * 1e3, signal, job.session === undefined ? {} : { session: job.session, ask: job.ask ?? 0 });
+          return await shell(cwd, String(input.command), secs * 1e3, signal, request.session === undefined ? {} : { session: request.session, ask: request.ask ?? 0 });
         }
         // a run timer's command: a job from its start, with its variables
         case "run": {
@@ -160,7 +160,7 @@ export namespace Machine {
           return { text: "Removed " + agent_dir(agent) + ".", fail: false };
         }
         default: {
-          return { text: "No tool " + job.name + ".", fail: true };
+          return { text: "No tool " + request.name + ".", fail: true };
         }
       }
     } catch (err) {

@@ -38,7 +38,7 @@ import { Room } from "./Room.ts";
 import { Setup } from "./Setup.ts";
 import { LABELS, Pick, type Vendor } from "./lib/pick.ts";
 import { Providers } from "./Providers.ts";
-import type { Job } from "./Driver.ts";
+import type { Launch } from "./Driver.ts";
 import { Session, type Effect, type Kept, type Mode, type Run } from "./Session.ts";
 import type { Wake } from "./lib/wake.ts";
 import { Team } from "./Team.ts";
@@ -55,7 +55,7 @@ import { type Loss, Worktree } from "./Worktree.ts";
 // a run started on it, or nothing (one with its request id came already)
 type Sent = "steered" | "queued" | "started" | "again";
 
-type Sub = { job: Omit<Job, "dir" | "tools">; mcp: boolean; devices: boolean; skills: boolean; lead: boolean };
+type Sub = { job: Omit<Launch, "dir" | "tools">; mcp: boolean; devices: boolean; skills: boolean; lead: boolean };
 
 // what a wait on a subagent sees: its state, and its latest run's result
 // (done) or why it ended so (failed, stopped)
@@ -163,7 +163,7 @@ export namespace Sessions {
 
   // at the server's start, before it takes requests, once the agents'
   // chats are open: the wake messages not yet in a chat are sent again;
-  // the devices' jobs of calls a server before this one ran are kept for
+  // the devices' requests of calls a server before this one ran are kept for
   // their devices; a stopped session's holder still running (its server
   // killed midway) is stopped
   export function boot(tools: Tools, wake: (w: Wake) => Promise<boolean>, change: () => void): void {

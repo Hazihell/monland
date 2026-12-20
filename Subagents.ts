@@ -2,7 +2,7 @@
 // =========
 // The subagent tool: an agent's workers, each on one task, each a session
 // of a provider, which Sessions runs, through restarts.
-// A task's options make its job: its model and effort (by default its
+// A task's options make its launch: its model and effort (by default its
 // agent's) pick its provider and account; context, the parts of its
 // agent's context it starts with (Brief: memory, mcp and browser pick
 // three of them one by one); repo, a worktree of its own on a new branch
@@ -22,7 +22,7 @@ import type { Block, Out } from "./protocol/model.ts";
 import { Brief, PARTS, type Part } from "./Brief.ts";
 import { Browser, MEDIA } from "./Browser.ts";
 import * as config from "./Config.ts";
-import type { Job } from "./Driver.ts";
+import type { Launch } from "./Driver.ts";
 import { list, rec, text_of } from "./lib/json.ts";
 import { Machine } from "./Machine.ts";
 import * as Names from "./Names.ts";
@@ -44,10 +44,10 @@ type Role = { model: string | null; effort: string | null };
 // a task checked: its name, model and effort as its agent's pick makes
 // them, its account, the parts of its context, the repo's top folder ("":
 // none), its base and its new branch ("": none)
-type Task = { task: string; name: string; role: Role; pick: Pick; account: Job["account"]; parts: Set<Part>; repo: string; base: string; branch: string; write: boolean; report: Report; ephemeral: boolean; lead: boolean };
+type Task = { task: string; name: string; role: Role; pick: Pick; account: Launch["account"]; parts: Set<Part>; repo: string; base: string; branch: string; write: boolean; report: Report; ephemeral: boolean; lead: boolean };
 
 // each vendor's account for an agent whose Claude account is claude
-const ACCOUNTS: Record<Vendor, (claude: string) => Job["account"]> = {
+const ACCOUNTS: Record<Vendor, (claude: string) => Launch["account"]> = {
   "claude-sub" : (claude) => ({ provider: "claude", id: claude, kind: "plan", dir: config.claude_dir(claude) }),
   "claude-api" : () => ({ provider: "claude", id: "key", kind: "key", dir: null }),
   "openai-sub" : () => ({ provider: "openai", id: "chatgpt", kind: "plan", dir: config.CODEX_HOME }),
@@ -267,7 +267,7 @@ export namespace Subagents {
     }
   }
 
-  // a task's record and job, its folder or worktree made; its holder not
+  // a task's record and launch, its folder or worktree made; its holder not
   // launched yet. A string: why it can't be
   function start(agent: string, t: Task, view: Block[], script: string, lead: string | null): Session | string {
     const a = Team.get(agent);
@@ -291,9 +291,9 @@ export namespace Subagents {
     const own = "Your folder on this server's computer, where your own tools work: " + folder + (t.repo === "" ? "" : ", a worktree of " + t.repo + (t.branch === "" ? " at " + t.base + " on no branch; your edit tools are denied" : " on your branch " + t.branch + " from " + t.base)) + "." + instructions(t, folder) + (media === "" ? "" : "\n" + media);
     const { system, first } = Brief.subagent(a, lead === null ? null : Session.get(lead)?.name ?? null, view, t.repo !== "", own, HOOKS.tools, t.parts, Providers.skills(t.account));
     const model = Pick.model(t.pick.vendor, t.pick.model)?.id ?? t.pick.model;
-    const job: Omit<Job, "dir" | "tools"> = { account: t.account, model, effort: t.pick.effort, speed: t.pick.speed, system, own: "", context: { resume: "", first, run: [], brief: t.task }, cwd: folder, write: t.write, web: SEARCHES };
+    const launch: Omit<Launch, "dir" | "tools"> = { account: t.account, model, effort: t.pick.effort, speed: t.pick.speed, system, own: "", context: { resume: "", first, run: [], brief: t.task }, cwd: folder, write: t.write, web: SEARCHES };
     const kit = { mcp: t.parts.has("mcp"), devices: t.parts.has("devices"), skills: t.parts.has("skills"), lead: t.lead };
-    return Sessions.subagent({ id, name: t.name, agent, repo: t.repo, base: t.base, branch: t.branch, worktree: folder, provider: t.account.provider, account: t.account.id, model, effort: t.pick.effort, memory: t.parts.has("view") ? 1 : 0, write: t.write ? 1 : 0, dir, script, parent: lead ?? "", report: t.report, ephemeral: t.ephemeral ? 1 : 0 }, { job, ...kit }, t.task);
+    return Sessions.subagent({ id, name: t.name, agent, repo: t.repo, base: t.base, branch: t.branch, worktree: folder, provider: t.account.provider, account: t.account.id, model, effort: t.pick.effort, memory: t.parts.has("view") ? 1 : 0, write: t.write ? 1 : 0, dir, script, parent: lead ?? "", report: t.report, ephemeral: t.ephemeral ? 1 : 0 }, { job: launch, ...kit }, t.task);
   }
 
 }

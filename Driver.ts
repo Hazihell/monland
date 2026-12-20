@@ -1,9 +1,9 @@
 // Driver
 // ======
 // What runs a model's work in a holder (Hold), whichever provider it is: a
-// driver is given the job and the holder's Io, and runs until the work is
+// driver is given the launch and the holder's Io, and runs until the work is
 // done. The holder keeps the rest: the socket to the server, what was told
-// and not acked, the log. Providers picks a job's driver.
+// and not acked, the log. Providers picks a launch's driver.
 import type { Block, Out, Spec } from "./protocol/model.ts";
 import type { Calling, Ev } from "./Wire.ts";
 
@@ -12,7 +12,7 @@ import type { Calling, Ev } from "./Wire.ts";
 // (Config.claude_accounts)
 type Account = { provider: string; id: string } & ({ kind: "plan"; dir: string } | { kind: "key"; dir: null });
 
-// a run's job: the holder's folder; its account, model (an API id; "":
+// a run's launch: the holder's folder; its account, model (an API id; "":
 // the account's default, Claude Code's only), effort and speed ("": the
 // model's default); its system prompt, the part every worker of its kind
 // shares (it ends a cache entry) and its own; its context, which the
@@ -23,7 +23,7 @@ type Account = { provider: string; id: string } & ({ kind: "plan"; dir: string }
 // the folder the provider's own tools work in (null: none); write: false
 // denies its edit tools; Montroop's tools, each run through io.call; the
 // web searches a request may make
-export type Job = {
+export type Launch = {
   dir     : string;
   account : Account;
   model   : string;
@@ -44,7 +44,7 @@ export type Job = {
 export type Inbox = { pending: () => boolean; next: () => Promise<string | null>; close: () => void };
 
 // emit: an event told to the server and logged; call: one of Montroop's
-// tools (Job.tools), run once; context: what the server adds to the
+// tools (Launch.tools), run once; context: what the server adds to the
 // context now
 export type Io = {
   emit    : (ev: Ev) => void;
@@ -56,10 +56,10 @@ export type Io = {
 // what a run is told again once its provider compacted its context, whose
 // summary keeps nothing whole: its brief and what the server adds to the
 // context now; "" for nothing
-export function retold(job: Job, io: Io): string {
-  return [job.context.brief === "" ? "" : "Your task, as you were first given it:\n\n" + job.context.brief, io.context().trim()].filter((t) => t !== "").join("\n\n");
+export function retold(launch: Launch, io: Io): string {
+  return [launch.context.brief === "" ? "" : "Your task, as you were first given it:\n\n" + launch.context.brief, io.context().trim()].filter((t) => t !== "").join("\n\n");
 }
 
 export type End = { ok: boolean; text: string };
 
-export type Driver = (job: Job, io: Io) => Promise<End>;
+export type Driver = (launch: Launch, io: Io) => Promise<End>;

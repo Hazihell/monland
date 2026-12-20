@@ -4,7 +4,7 @@ import * as config from "./Config.ts";
 import { Owner } from "./Owner.ts";
 import { Push } from "./Push.ts";
 import { Limit } from "./Limit.ts";
-import { type Bg, type BgJob, type Job, PING, type Slash } from "./protocol/app.ts";
+import { type Bg, type BgJob, type DeviceRequest, PING, type Slash } from "./protocol/app.ts";
 import { INT, STR, TOOLS, spec, type Skill } from "./Machine.ts";
 import { Mcp, NAME_MOST, type Held, type Servers } from "./Mcp.ts";
 import { Memory } from "./Memory.ts";
@@ -29,7 +29,7 @@ type Device = {
   who    : string;
   host   : string;
   terms  : Map<string, Link>;
-  jobs   : Map<string, Running>;
+  requests   : Map<string, Running>;
   skills : Skill[];
   mcp    : config.McpServer[];
   why    : string;
@@ -37,13 +37,13 @@ type Device = {
   bg     : { term: string; jobs: Bg[] };
 };
 
-type Running = { term: string; job: Job; out: Promise<Out>; end: (out: Out) => void };
+type Running = { term: string; request: DeviceRequest; out: Promise<Out>; end: (out: Out) => void };
 
-// a device's job a server before this one started for a subagent's
-// call, kept till the call asks for it again: its device's job again once
+// a device's request a server before this one started for a subagent's
+// call, kept till the call asks for it again: its device's request again once
 // the device is back (tracked), its result out; settled: its outcome told
 // unknown, its device not back in time
-type Kept = { device: string; job: Job; out: Promise<Out>; end: (out: Out) => void; tracked: boolean; settled: boolean };
+type Kept = { device: string; request: DeviceRequest; out: Promise<Out>; end: (out: Out) => void; tracked: boolean; settled: boolean };
 
 type Link = { send: (msg: object) => void; live: () => boolean; work: string; scratch: string | null; shell: string | null };
 
@@ -248,7 +248,7 @@ function real(p: string): string {
 export namespace Tools {
 
   export function serve(hub: Hub): Tools {
-    const run = (device: string, job: Job, signal: AbortSignal) => Tools.job(tools, device, job, signal, crypto.randomUUID());
+    const run = (device: string, request: DeviceRequest, signal: AbortSignal) => Tools.on_device(tools, device, request, signal, crypto.randomUUID());
     const mcp = Mcp.servers((text) => hub.note(text), run, (device) => live(tools.devices.get(device)), () => hub.off());
     const tools: Tools = { devices: new Map(), seats: new Map(), mcp, held: new Map(), left: false, hub, short: new Map(), kept: new Map(), since: Date.now() };
     return tools;
@@ -284,7 +284,7 @@ export namespace Tools {
   export async function look(tools: Tools, only: string | null = null): Promise<void> {
     const live = opened(tools).filter(([name, d]) => (only === null || name === only) && [...d.terms.values()].some((t) => t.live()));
     await Promise.all(live.map(async ([name, d]) => {
-      const run = start_job(tools, name, { name: "skills", input: {}, cwd: "main" }, crypto.randomUUID());
+      const run = start_request(tools, name, { name: "skills", input: {}, cwd: "main" }, crypto.randomUUID());
       if (typeof run === "string") {
         return;
       }
@@ -471,20 +471,20 @@ export namespace Tools {
         return { text: n + held === 0 ? "No call was waiting for a usage limit." : woke, fail: false };
       }
       default: {
-        const at = job_of(who, name, args, by);
-        return job(tools, at.device, at.job, signal, id);
+        const at = request_of(who, name, args, by);
+        return on_device(tools, at.device, at.request, signal, id);
       }
     }
   }
 
-  // the device and job a tool of the devices' runs as: in who's folder,
+  // the device and request a tool of the devices' runs as: in who's folder,
   // as the subagent's that called it, if one did
-  function job_of(who: string, name: string, args: Record<string, unknown>, by: By): { device: string; job: Job } {
+  function request_of(who: string, name: string, args: Record<string, unknown>, by: By): { device: string; request: DeviceRequest } {
     if (name === "skill") {
-      return { device: String(args.device), job: { name, input: { name: String(args.name) }, cwd: "main" } };
+      return { device: String(args.device), request: { name, input: { name: String(args.name) }, cwd: "main" } };
     }
     const { device, ...input } = args;
-    return { device: String(device), job: { name, input, cwd: who, ...(by.as === "subagent" ? { session: by.id, ask: Sessions.asks(by.id) } : {}) } };
+    return { device: String(device), request: { name, input, cwd: who, ...(by.as === "subagent" ? { session: by.id, ask: Sessions.asks(by.id) } : {}) } };
   }
 
   // Montroop's tools a subagent of who's is offered, as its options say:
@@ -506,14 +506,14 @@ export namespace Tools {
   // a call held outside the server (who: its agent; by: a subagent's, one
   // of the tools kit offers, or a main turn's (Held), one of all its
   // agent's tools). again: a server before this one started it: a device's
-  // job is found again by its id (id: the call's), the tools that only read
+  // request is found again by its id (id: the call's), the tools that only read
   // run again, and the outcome of any other is unknown. Its holder outlives
   // the server, so a call soon after the server started waits a while for
   // its device to be back
   export async function held_call(tools: Tools, who: string, name: string, args: Record<string, unknown>, id: string, again: boolean, signal: AbortSignal, by: By): Promise<Out> {
     const devices = name === SKILL.name || KIT.some((t) => t.name === name);
     if (devices) {
-      const { device } = job_of(who, name, args, by);
+      const { device } = request_of(who, name, args, by);
       while (!live(tools.devices.get(device)) && Date.now() - tools.since < GRACE && !signal.aborted) {
         await Bun.sleep(100);
       }
@@ -534,15 +534,15 @@ export namespace Tools {
 
   // a call of a device's tool (by: whose), which a server before this
   // one started (id: the call's), kept till its device is back: then it's
-  // the device's job again, so the device neither stops it nor runs it
+  // the device's request again, so the device neither stops it nor runs it
   // twice; a device not back in time leaves its outcome unknown
   export function adopt(tools: Tools, who: string, name: string, args: Record<string, unknown>, id: string, by: By): void {
     if (tools.kept.has(id) || !(name === SKILL.name || KIT.some((t) => t.name === name))) {
       return;
     }
-    const { device, job } = job_of(who, name, args, by);
+    const { device, request } = request_of(who, name, args, by);
     const { promise, resolve } = Promise.withResolvers<Out>();
-    const k: Kept = { device, job, out: promise, end: resolve, tracked: false, settled: false };
+    const k: Kept = { device, request, out: promise, end: resolve, tracked: false, settled: false };
     tools.kept.set(id, k);
     setTimeout(() => {
       if (!k.tracked) {
@@ -615,7 +615,7 @@ export namespace Tools {
     if (!rejoined) {
       forget(tools, name);
     }
-    const d: Device = tools.devices.get(name) ?? { who, host, terms: new Map(), jobs: new Map(), skills: [], mcp: [], why: "", clash: "", bg: { term: "", jobs: [] } };
+    const d: Device = tools.devices.get(name) ?? { who, host, terms: new Map(), requests: new Map(), skills: [], mcp: [], why: "", clash: "", bg: { term: "", jobs: [] } };
     d.terms.set(term, link);
     tools.devices.set(name, d);
     for (const old of [...d.terms.keys()]) {
@@ -626,7 +626,7 @@ export namespace Tools {
     for (const [id, k] of tools.kept) {
       if (k.device === name && !k.tracked && !k.settled) {
         k.tracked = true;
-        void track(d, id, term, k.job).out.then(k.end);
+        void track(d, id, term, k.request).out.then(k.end);
       }
     }
     sync(d, term, () => true);
@@ -637,9 +637,9 @@ export namespace Tools {
 
   function sync(d: Device, term: string, fresh: (id: string) => boolean): void {
     const send = d.terms.get(term)?.send ?? (() => {});
-    const mine = [...d.jobs].filter(([, j]) => j.term === term);
+    const mine = [...d.requests].filter(([, j]) => j.term === term);
     send({ $: "jobs", ids: mine.map(([id]) => id) });
-    mine.filter(([id]) => fresh(id)).forEach(([id, j]) => send({ $: "job", id, job: j.job }));
+    mine.filter(([id]) => fresh(id)).forEach(([id, j]) => send({ $: "job", id, job: j.request }));
   }
 
   export function detach(tools: Tools, term: string, device: string, how = "stopped"): void {
@@ -647,9 +647,9 @@ export namespace Tools {
     if (d === undefined || !d.terms.delete(term)) {
       return;
     }
-    for (const job of d.jobs.values()) {
-      if (job.term === term) {
-        job.end({ text: "The device " + device + " that ran this " + how + ".", fail: true });
+    for (const request of d.requests.values()) {
+      if (request.term === term) {
+        request.end({ text: "The device " + device + " that ran this " + how + ".", fail: true });
       }
     }
     if (d.bg.term === term) {
@@ -684,7 +684,7 @@ export namespace Tools {
   // told back: each one's device, agent and what it was started with
   export function tags(tools: Tools): Array<{ device: string; agent: string; tag: string }> {
     return [...tools.devices].flatMap(([device, d]) => {
-      const sent = [...d.jobs.values()].flatMap((r) => (r.job.name === "run" ? [{ device, agent: r.job.cwd, tag: text_of(r.job.input.tag) }] : []));
+      const sent = [...d.requests.values()].flatMap((r) => (r.request.name === "run" ? [{ device, agent: r.request.cwd, tag: text_of(r.request.input.tag) }] : []));
       return [...sent, ...d.bg.jobs.flatMap((j) => (j.tag === undefined ? [] : [{ device, agent: j.agent, tag: j.tag }]))];
     });
   }
@@ -723,8 +723,8 @@ export namespace Tools {
     }
     tools.devices.delete(device);
     d.terms.clear();
-    for (const job of [...d.jobs.values()]) {
-      job.end({ text: "The device " + device + " that ran this was signed out.", fail: true });
+    for (const request of [...d.requests.values()]) {
+      request.end({ text: "The device " + device + " that ran this was signed out.", fail: true });
     }
     jobs_gone(tools, device, d, "was signed out");
     plug(tools);
@@ -831,10 +831,10 @@ export namespace Tools {
     return d;
   }
 
-  export function job(tools: Tools, device: string, job: Job, signal: AbortSignal, id: string): Promise<Out> {
+  export function on_device(tools: Tools, device: string, request: DeviceRequest, signal: AbortSignal, id: string): Promise<Out> {
     const kept = tools.kept.get(id);
     tools.kept.delete(id);
-    const run = tools.devices.get(device)?.jobs.get(id) ?? kept ?? start_job(tools, device, job, id);
+    const run = tools.devices.get(device)?.requests.get(id) ?? kept ?? start_request(tools, device, request, id);
     if (typeof run === "string") {
       return Promise.resolve({ text: run, fail: true });
     }
@@ -843,37 +843,37 @@ export namespace Tools {
     return run.out;
   }
 
-  function start_job(tools: Tools, device: string, job: Job, id: string): Running | string {
+  function start_request(tools: Tools, device: string, request: DeviceRequest, id: string): Running | string {
     const d = open(tools, device);
     if (typeof d === "string") {
       return d;
     }
     const terms = [...d.terms];
     const [term] = terms.filter(([, t]) => t.live()).at(-1) ?? terms[terms.length - 1];
-    const run = track(d, id, term, job);
+    const run = track(d, id, term, request);
     sync(d, term, (x) => x === id);
     return run;
   }
 
-  function track(d: Device, id: string, term: string, job: Job): Running {
+  function track(d: Device, id: string, term: string, request: DeviceRequest): Running {
     const { promise, resolve } = Promise.withResolvers<Out>();
     const end = (out: Out) => {
-      if (d.jobs.delete(id)) {
+      if (d.requests.delete(id)) {
         sync(d, term, () => false);
         resolve(out);
       }
     };
-    const run = { term, job, out: promise, end };
-    d.jobs.set(id, run);
+    const run = { term, request, out: promise, end };
+    d.requests.set(id, run);
     return run;
   }
 
-  // a job's answer from its device: a run timer's run it couldn't start
+  // a request's answer from its device: a run timer's run it couldn't start
   // ends with it, as no word of its end follows
   export function done(tools: Tools, device: string, id: string, out: Out): void {
-    const run = tools.devices.get(device)?.jobs.get(id);
-    if (run?.job.name === "run" && out.fail) {
-      tools.seats.get(run.job.cwd)?.ran(text_of(run.job.input.tag), "gone", out.text);
+    const run = tools.devices.get(device)?.requests.get(id);
+    if (run?.request.name === "run" && out.fail) {
+      tools.seats.get(run.request.cwd)?.ran(text_of(run.request.input.tag), "gone", out.text);
     }
     run?.end(out);
   }

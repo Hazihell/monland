@@ -2235,7 +2235,7 @@ export namespace Main {
     chat.socks.forEach((sock) => join(first(), sock, chat.id));
     team_soon();
     for (const [device] of Tools.opened(tools)) {
-      void Tools.job(tools, device, { name: "drop", input: { agent: chat.who }, cwd: "main" }, AbortSignal.timeout(60e3), crypto.randomUUID());
+      void Tools.on_device(tools, device, { name: "drop", input: { agent: chat.who }, cwd: "main" }, AbortSignal.timeout(60e3), crypto.randomUUID());
     }
     await chat.writes;
     Memory.stop(chat.mem);
@@ -2774,7 +2774,7 @@ function timer_run(chat: Chat, t: Timer.Timer, act: string): boolean {
   const { token, secret } = Token.make(chat.id, name, "run", { device: run.device, signin });
   const tag: Timer.Tag = { timer: t.id, run: token.id, once: t.cron === null, device: run.device };
   const job = { name: "run", input: { command: run.command, env: { TROOP_TOKEN: secret }, tag: JSON.stringify(tag) }, cwd: chat.who };
-  void Tools.job(chat.tools, run.device, job, new AbortController().signal, crypto.randomUUID()).then((out) => out.fail && console.error("troop: timer " + t.id + "'s run: " + out.text));
+  void Tools.on_device(chat.tools, run.device, job, new AbortController().signal, crypto.randomUUID()).then((out) => out.fail && console.error("troop: timer " + t.id + "'s run: " + out.text));
   return true;
 }
 

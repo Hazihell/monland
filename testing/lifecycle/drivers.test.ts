@@ -4,7 +4,7 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import * as config from "../../Config.ts";
-import type { Job } from "../../Driver.ts";
+import type { Launch } from "../../Driver.ts";
 import type { Spec } from "../../protocol/model.ts";
 import { Setup } from "../../Setup.ts";
 import type { Ev, Told } from "../../Wire.ts";
@@ -14,14 +14,14 @@ signed(DIR);
 config.config_reload();
 
 // the job of each driver, on a data folder's accounts
-const DRIVERS: Record<string, (home: string) => Omit<Job, "dir">> = {
+const DRIVERS: Record<string, (home: string) => Omit<Launch, "dir">> = {
   "claude-code, native": (home) => ({ ...base(home, "claude", "plan", "claude-haiku-5-5"), context: { resume: "", first: [], run: [], brief: "" }, cwd: fs.mkdtempSync(path.join(os.tmpdir(), "cwd-")) }),
   "anthropic api"      : (home) => ({ ...base(home, "claude", "key", "claude-haiku-5-5"), context: { resume: "", first: [], run: [], brief: "" } }),
   "openai api"         : (home) => ({ ...base(home, "openai", "key", "gpt-6-luna"), context: { resume: "", first: [], run: [], brief: "" } }),
   "codex"              : (home) => ({ ...base(home, "openai", "plan", "gpt-6-luna"), context: { resume: "", first: [], run: [], brief: "" }, cwd: fs.mkdtempSync(path.join(os.tmpdir(), "cwd-")) }),
 };
 
-function base(home: string, provider: string, kind: "plan" | "key", model: string): Omit<Job, "dir"> {
+function base(home: string, provider: string, kind: "plan" | "key", model: string): Omit<Launch, "dir"> {
   const account = kind === "plan" ? { provider, id: provider === "claude" ? "personal" : "chatgpt", kind, dir: path.join(home, provider === "claude" ? ".claude" : "codex") } : { provider, id: "key", kind, dir: null };
   return { account, model, effort: "low", speed: "slow", system: "You are a test agent.", own: "", context: { resume: "", first: [], run: [], brief: "" }, cwd: null, write: true, tools: [], web: 0 };
 }
