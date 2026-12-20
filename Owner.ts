@@ -25,7 +25,7 @@ const ACTS = 7 * 864e5;
 
 const LINK  = 15 * 60 * 1000;
 const WAIT  = 5 * 60 * 1000;
-const ASKS  = 100;
+const PENDING_LINKS = 100;
 
 // a sign-in code's ticket is kept as the hash of this and the code
 const LOGIN = "login ";
@@ -172,8 +172,8 @@ export namespace Owner {
       case "/api/login": {
         const body: unknown = await req.json().catch(() => ({}));
         const key = text_of(get(body, "key"));
-        const asks = db.query("select count(*) n from tickets where expires >= ? and data ->> 'session' is not null").get(Date.now()) as { n: number };
-        if (key.length < 32 || asks.n >= ASKS) {
+        const pending = db.query("select count(*) n from tickets where expires >= ? and data ->> 'session' is not null").get(Date.now()) as { n: number };
+        if (key.length < 32 || pending.n >= PENDING_LINKS) {
           return Response.json({ error: key.length < 32 ? "No key." : "Too many sign-ins waiting: try again in 15 minutes." }, { status: key.length < 32 ? 400 : 429 });
         }
         const session = hash(key);
