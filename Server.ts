@@ -2831,11 +2831,3 @@ function timer_ran(chat: Chat, text_tag: string, ran: Ran, text: string): void {
     Chat.change(chat);
   });
 }
-
-export async function serve(port: number): Promise<void> {
-  await Main.start(port);
-}
-
-if (import.meta.main) {
-  await serve(Number(process.argv[2] ?? 8788));
-}

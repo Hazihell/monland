@@ -360,10 +360,3 @@ export namespace ChatGPT {
   };
 
 }
-
-if (import.meta.main) {
-  await ChatGPT.cli(process.argv.slice(2)).catch((err: unknown) => {
-    console.error(err_why(err));
-    process.exit(1);
-  });
-}
