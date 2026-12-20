@@ -122,13 +122,13 @@ export namespace Anthropic {
         return { role: "assistant", content: [...item.out] };
       }
       case "Back": {
-        const content = item.backs.map((b) => ({
+        const results = item.backs.map((b) => ({
           type         : "tool_result",
           tool_use_id : b.id,
           content     : Anthropic.content([b.out.text], b.out.imgs ?? []),
           is_error    : b.out.fail,
         }));
-        return { role: "user", content };
+        return { role: "user", content: results };
       }
     }
   }

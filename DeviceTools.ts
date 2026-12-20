@@ -179,7 +179,7 @@ export namespace DeviceTools {
     const out = clip();
     SHELLS.set(proc, agent);
     const readers = decoded_output(proc);
-    const kill = () => {
+    const end_group = () => {
       if (!WIN || group_may_hold_job(proc)) {
         DeviceTools.kill(-proc.pid);
       }
@@ -187,7 +187,7 @@ export namespace DeviceTools {
         r.cancel().catch(() => undefined);
       });
     };
-    signal.addEventListener("abort", kill, { once: true });
+    signal.addEventListener("abort", end_group, { once: true });
     const jobs = path.join(path.dirname(cwd), "jobs");
     const log = { file: path.join(jobs, "." + crypto.randomUUID() + ".log"), ok: true };
     try {
@@ -208,7 +208,7 @@ export namespace DeviceTools {
     };
     const read = read_into(readers, { add }).then(() => proc.exited);
     const ended = its.tag !== undefined ? "late" : await within(read, ms);
-    signal.removeEventListener("abort", kill);
+    signal.removeEventListener("abort", end_group);
     const shown = () => {
       const text = (WIN ? out.text().replace(/\r\n/g, "\n") : out.text()).replace(/\n$/, "");
       return text === "" ? "" : text + "\n";

@@ -199,17 +199,17 @@ export namespace Owner {
         if (owner) {
           return Response.json({ ok: true });
         }
-        const hash = Owner.hash(token(req));
-        const waits = db.query("select 1 from tickets where expires >= ? and data ->> 'session' = ?").get(Date.now(), hash) !== null;
+        const hashed = Owner.hash(token(req));
+        const waits = db.query("select 1 from tickets where expires >= ? and data ->> 'session' = ?").get(Date.now(), hashed) !== null;
         if (!waits) {
           return Response.json({ error: "The sign-in link expired." }, { status: 410 });
         }
         const signed = await new Promise<boolean>((done) => {
           const timer = setTimeout(() => done(false), WAIT);
-          WAITS.set(hash, () => { clearTimeout(timer); done(true); });
+          WAITS.set(hashed, () => { clearTimeout(timer); done(true); });
           req.signal.addEventListener("abort", () => { clearTimeout(timer); done(false); });
         });
-        WAITS.delete(hash);
+        WAITS.delete(hashed);
         return Response.json({ ok: signed }, signed ? {} : { status: 408 });
       }
       case "/api/logout": {
@@ -301,9 +301,9 @@ export namespace Owner {
       return page_login("That code didn't sign in. Check the code <code>troop serve login</code> printed, or run it again for a new one.", to);
     }
     db.query("delete from sessions where hash = ?").run(hash(Owner.token(req)));
-    const token = random();
-    db.query("insert into sessions values (?, ?, ?)").run(hash(token), "a browser", Date.now());
-    return new Response(null, { status: 303, headers: { location: to, "set-cookie": COOKIE + "=" + token + cookie(req) } });
+    const fresh = random();
+    db.query("insert into sessions values (?, ?, ?)").run(hash(fresh), "a browser", Date.now());
+    return new Response(null, { status: 303, headers: { location: to, "set-cookie": COOKIE + "=" + fresh + cookie(req) } });
   }
 
   // a path of this server, never another site: else /

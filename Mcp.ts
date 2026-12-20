@@ -146,11 +146,11 @@ export namespace Mcp {
 
   // the model is told only of tools left out
   function starting(servers: Servers, s: Server): Spec[] {
-    const kept = Mcp.kept(s);
-    if (kept === null && s.said === null) {
+    const keeps = Mcp.kept(s);
+    if (keeps === null && s.said === null) {
       tell(servers, s, "is still starting; its tools are left out until it is up", false);
     }
-    return kept ?? [];
+    return keeps ?? [];
   }
 
   // the tools last listed within KEEP_MS, kept a while more

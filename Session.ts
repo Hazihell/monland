@@ -230,8 +230,8 @@ export namespace Session {
         return [{ do: "over" }];
       }
       const woke = noted(db, s, String(seq), to, ev.text, jobs);
-      const unheard = Session.unheard(s.id);
-      const next = unheard.length > 0 && rerun(db, s.id, unheard.map((say) => say.text).join("\n\n"), unheard.map((say) => say.id)) !== null;
+      const missed = Session.unheard(s.id);
+      const next = missed.length > 0 && rerun(db, s.id, missed.map((say) => say.text).join("\n\n"), missed.map((say) => say.id)) !== null;
       return [{ do: "over" }, ...woke, ...(next ? [{ do: "next" as const }] : []), ...settled(db, s.parent, jobs)];
     }
     return [];
@@ -283,11 +283,11 @@ export namespace Session {
   // task runs: the run its report starts tells instead)
   function settled(db: Database, id: string, jobs: Jobs): Effect[] {
     const s = Session.get(id);
-    const run = Session.run(id);
-    if (s === null || run === null || s.status !== "done" || s.report === "none" || busy(db, id) || jobs(id)) {
+    const latest = Session.run(id);
+    if (s === null || latest === null || s.status !== "done" || s.report === "none" || busy(db, id) || jobs(id)) {
       return [];
     }
-    return kept(db, { id: "session " + id + " done " + run.n + "." + run.attempts, agent: s.agent, session: s.parent, text: wake_text("subagent", s.name, "done: " + Wire.clip(run.report.trim() || NOTHING)) });
+    return kept(db, { id: "session " + id + " done " + latest.n + "." + latest.attempts, agent: s.agent, session: s.parent, text: wake_text("subagent", s.name, "done: " + Wire.clip(latest.report.trim() || NOTHING)) });
   }
 
   // whether a worker of its is at work, a wake waits for it, a message to
@@ -353,29 +353,29 @@ export namespace Session {
     const db = opened();
     return db.transaction(() => {
       const s = Session.get(id);
-      const run = Session.run(id);
-      if (s === null || run === null || s.status !== "running") {
+      const latest = Session.run(id);
+      if (s === null || latest === null || s.status !== "running") {
         return null;
       }
       db.query("update work_sessions set unit = '', sock = '', at = max(at + 1, ?) where id = ?").run(Date.now(), id);
-      db.query("update work_runs set attempts = attempts + 1, why = '' where session = ? and n = ?").run(id, run.n);
+      db.query("update work_runs set attempts = attempts + 1, why = '' where session = ? and n = ?").run(id, latest.n);
       return Session.run(id);
     })();
   }
 
   function rerun(db: Database, id: string, prompt: string | null, says: string[]): Run | null {
     const s = Session.get(id);
-    const run = Session.run(id);
-    if (s === null || run === null || next(s.status, "run") === null) {
+    const latest = Session.run(id);
+    if (s === null || latest === null || next(s.status, "run") === null) {
       return null;
     }
     const now = Date.now();
     // its holder not launched yet: its unit and socket are named at launch
     db.query("update work_sessions set status = 'running', unit = '', sock = '', at = max(at + 1, ?) where id = ?").run(now, id);
     if (prompt === null) {
-      db.query("update work_runs set status = 'running', attempts = attempts + 1, why = '', ended = null where session = ? and n = ?").run(id, run.n);
+      db.query("update work_runs set status = 'running', attempts = attempts + 1, why = '', ended = null where session = ? and n = ?").run(id, latest.n);
     } else {
-      db.query("insert into work_runs (session, n, prompt, status, started) values (?, ?, ?, 'running', ?)").run(id, run.n + 1, prompt, now);
+      db.query("insert into work_runs (session, n, prompt, status, started) values (?, ?, ?, 'running', ?)").run(id, latest.n + 1, prompt, now);
     }
     const heard = db.query("update work_says set heard = 1, mode = 'queue' where id = ?");
     says.forEach((say) => heard.run(say));

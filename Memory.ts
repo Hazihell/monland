@@ -757,9 +757,9 @@ export namespace Memory {
     if (built(mem, part.l, part.i)) {
       return [];
     }
-    const halves = Memory.halves(part);
-    const here = halves.every((half) => built(mem, half.l, half.i)) ? [part] : [];
-    return [...here, ...halves.flatMap((half) => todo(mem, half))];
+    const pair = Memory.halves(part);
+    const here = pair.every((half) => built(mem, half.l, half.i)) ? [part] : [];
+    return [...here, ...pair.flatMap((half) => todo(mem, half))];
   }
 
   function running(mem: Memory, side: number): number {
@@ -1189,17 +1189,17 @@ export namespace Memory {
   }
 
   export function zoom(mem: Memory, id: number, n: number, at: number): string {
-    const part = Memory.part(mem, id, n);
+    const found = Memory.part(mem, id, n);
     const root = n === 1 ? message(mem, id) : null;
-    if (part === null) {
-      const roots = Memory.roots(mem.count).map((root) => ref(root)).join(", ");
-      return "No line " + id + "+" + n + ": n is a power of 2, id a multiple of n. The tree's roots: " + roots + ".";
+    if (found === null) {
+      const listed = Memory.roots(mem.count).map((root) => ref(root)).join(", ");
+      return "No line " + id + "+" + n + ": n is a power of 2, id a multiple of n. The tree's roots: " + listed + ".";
     }
     if (root !== null) {
       const images = at === 0 ? root.images : undefined;
       return id + "+0|" + show({ ...root, text: clip_page(root.text, at), images });
     }
-    return halves(part).map((half) => line(half, node(mem, half) ?? Prompts.prompt("not-summarized"))).join("\n");
+    return halves(found).map((half) => line(half, node(mem, half) ?? Prompts.prompt("not-summarized"))).join("\n");
   }
 
   export function date(mem: Memory, id: number): string {
@@ -1227,12 +1227,12 @@ export namespace Memory {
 
   export function card(mem: Memory, l: number, i: number): { h: string; t: string; k?: string } | null {
     const root = l === -1 ? message(mem, i) : null;
-    const part = Number.isInteger(l) && l >= 0 ? Memory.part(mem, i * 2 ** l, 2 ** l) : null;
-    const text = root?.text ?? (part && node(mem, part));
+    const found = Number.isInteger(l) && l >= 0 ? Memory.part(mem, i * 2 ** l, 2 ** l) : null;
+    const text = root?.text ?? (found && node(mem, found));
     if (typeof text !== "string") {
       return null;
     }
-    const [a, b] = part === null ? [i, i] : span(part);
+    const [a, b] = found === null ? [i, i] : span(found);
     const when = date(mem, a) + (a === b ? "" : " – " + date(mem, b));
     const head = root === null ? ["LVL" + l + " #" + a + (a === b ? "" : "-" + b), when, bytes(text) + " B"] : ["ROOT #" + i, when, root.kind, root.size + " B"];
     return { h: head.join(" · "), t: text, k: root?.kind };

@@ -92,25 +92,25 @@ export namespace Api {
     const parts = [...noted(ask.blocks, notes), ...kept.map((say) => ({ text: say.text, mark: false }))].filter((b) => b.text !== "");
     const items: Item[] = [{ $: "User", parts, imgs: [...(ask.imgs ?? []), ...kept.flatMap((say) => say.imgs)] }];
     while (!signal.aborted) {
-      const step = await Api.step(api, run, key, (max) => api.body(ask, items, tools, max), items);
-      entries_queued_till_started(step).forEach(on);
-      if (step.stop === "down" || step.stop === "lost" || step.stop === "fail") {
-        end.text ||= step.refusal?.say ?? said(step.why);
-        end.why = step.why;
-        end.long = step.stop !== "lost" && TOO_LONG.test(step.why);
-        end.stop = step.stop;
-        end.off = step.off;
-        end.until = step.refusal?.until;
-        end.limits = step.limits;
+      const stepped = await Api.step(api, run, key, (max) => api.body(ask, items, tools, max), items);
+      entries_queued_till_started(stepped).forEach(on);
+      if (stepped.stop === "down" || stepped.stop === "lost" || stepped.stop === "fail") {
+        end.text ||= stepped.refusal?.say ?? said(stepped.why);
+        end.why = stepped.why;
+        end.long = stepped.stop !== "lost" && TOO_LONG.test(stepped.why);
+        end.stop = stepped.stop;
+        end.off = stepped.off;
+        end.until = stepped.refusal?.until;
+        end.limits = stepped.limits;
         return;
       }
-      items.push({ $: "Turn", out: step.out, open: step.open, container: step.container });
-      end.note = step.note || end.note;
-      if (step.stop === "again") {
+      items.push({ $: "Turn", out: stepped.out, open: stepped.open, container: stepped.container });
+      end.note = stepped.note || end.note;
+      if (stepped.stop === "again") {
         continue;
       }
       const backs: Back[] = [];
-      for (const tool_use of step.uses) {
+      for (const tool_use of stepped.uses) {
         if (signal.aborted) {
           return;
         }
@@ -125,7 +125,7 @@ export namespace Api {
       }
       if (backs.length === 0) {
         end.ok   = true;
-        end.text = step.entries.filter((e) => e.kind === "reply").map((e) => e.text).join("\n\n");
+        end.text = stepped.entries.filter((e) => e.kind === "reply").map((e) => e.text).join("\n\n");
         return;
       }
       items.push({ $: "Back", backs });

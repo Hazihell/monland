@@ -181,9 +181,9 @@ export namespace Limit {
   // asks the service now whether the limit key's account waits on is
   // gone, if it wasn't asked in the last minute
   export function recheck(on: Account): void {
-    const key = Limit.key(on);
-    if (POLLING.on && Date.now() - (PROBED.get(key) ?? -Infinity) >= LONG && asks(key)) {
-      void poll(key);
+    const limit_key = Limit.key(on);
+    if (POLLING.on && Date.now() - (PROBED.get(limit_key) ?? -Infinity) >= LONG && asks(limit_key)) {
+      void poll(limit_key);
     }
   }
 

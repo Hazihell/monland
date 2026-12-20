@@ -33,7 +33,7 @@ export namespace OpenAI {
     if (ask.searches > 0) {
       defs.push({ type: "web_search" });
     }
-    const system = { role: "developer", content: [{ type: "input_text", text: OpenAI.system(ask) }] };
+    const developer = { role: "developer", content: [{ type: "input_text", text: OpenAI.system(ask) }] };
     const cache = ask.blocks[ask.blocks.length - 1]?.mark ? undefined : { mode: "explicit" };
     return {
       model                : ask.model,
@@ -46,7 +46,7 @@ export namespace OpenAI {
       service_tier         : tier,
       prompt_cache_options : cache,
       prompt_cache_key     : OpenAI.session(ask),
-      input                : [system, ...items.flatMap(input)],
+      input                : [developer, ...items.flatMap(input)],
     };
   }
 

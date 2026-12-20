@@ -72,8 +72,8 @@ export namespace Capacity {
     const live = Session.list(null).filter((s) => s.status === "running");
     const mine = live.filter((s) => s.agent === agent && (lead === null || s.parent === lead));
     const cores = os.availableParallelism();
-    const busy = Capacity.busy(TICKS.length > 1 ? TICKS[0].line : null, TICKS.at(-1)?.line ?? null, os.loadavg()[0], cores);
-    return { cores, busy, available: available(), total: os.totalmem(), running: live.length, mine: mine.length, used: summed(live), own: summed(mine) };
+    const share = Capacity.busy(TICKS.length > 1 ? TICKS[0].line : null, TICKS.at(-1)?.line ?? null, os.loadavg()[0], cores);
+    return { cores, busy: share, available: available(), total: os.totalmem(), running: live.length, mine: mine.length, used: summed(live), own: summed(mine) };
   }
 
   // the computer as an agent is told it

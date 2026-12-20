@@ -86,7 +86,7 @@ export namespace Pick {
   }
 
   export function options(pick: Pick, move: Move, offer: Offer): Array<[string, Pick]> {
-    const model = Pick.model(pick.vendor, pick.model);
+    const found = Pick.model(pick.vendor, pick.model);
     const { profile: _, ...plain } = pick;
     const all = Pick.models(offer.vendors, offer.models).map(([v, m]): [string, Pick] => [m.label, Pick.on(plain, v, m)]);
     const profiles = Object.keys(offer.profiles ?? {}).flatMap((name): [string, Pick][] => {
@@ -98,10 +98,10 @@ export namespace Pick {
         return [...profiles, ...all];
       }
       case "effort": {
-        return (model?.efforts ?? []).map((effort) => [effort, { ...pick, effort }]);
+        return (found?.efforts ?? []).map((effort) => [effort, { ...pick, effort }]);
       }
       case "speed": {
-        return (model?.speeds ?? []).map((speed) => [speed, { ...pick, speed }]);
+        return (found?.speeds ?? []).map((speed) => [speed, { ...pick, speed }]);
       }
     }
   }
@@ -131,8 +131,8 @@ export namespace Pick {
     return [...new Set(Pick.options(pick, move, offer).map(([part]) => part))];
   }
 
-  export function to_model(pick: Pick, label: string, vendors: Vendor[], { models }: Offer): Pick | null {
-    const all = Pick.models(vendors, models).filter(([, m]) => m.label === label);
+  export function to_model(pick: Pick, label: string, vendors: Vendor[], { models: offered }: Offer): Pick | null {
+    const all = Pick.models(vendors, offered).filter(([, m]) => m.label === label);
     const hit = all.find(([v]) => v === pick.vendor) ?? all[0];
     return hit === undefined ? null : Pick.on(pick, hit[0], hit[1]);
   }
@@ -146,8 +146,8 @@ export namespace Pick {
   }
 
   export function ask(pick: Pick): Pick {
-    const model = Pick.model(pick.vendor, pick.model);
-    return { ...pick, model: model?.id ?? pick.model };
+    const found = Pick.model(pick.vendor, pick.model);
+    return { ...pick, model: found?.id ?? pick.model };
   }
 
   export function named(run: Pick): Pick {
@@ -158,8 +158,8 @@ export namespace Pick {
   export function falls(run: Pick, falls: Fall[]): Pick[] {
     const own = { vendor: run.vendor, model: run.model, effort: run.effort, speed: run.speed };
     const list = falls.map((f) => {
-      const on = Pick.on(own, f.vendor, f.model);
-      return Pick.ask({ ...on, effort: f.effort ?? on.effort, speed: f.speed ?? on.speed });
+      const picked = Pick.on(own, f.vendor, f.model);
+      return Pick.ask({ ...picked, effort: f.effort ?? picked.effort, speed: f.speed ?? picked.speed });
     });
     return [own, ...list].filter((p, k, all) => all.findIndex((q) => q.vendor === p.vendor && q.model === p.model) === k);
   }
@@ -169,22 +169,22 @@ export namespace Pick {
     if (fall === undefined) {
       return null;
     }
-    const on = Pick.on({ vendor: fall.vendor, model: fall.model.label, effort, speed }, fall.vendor, fall.model);
-    return { ...on, effort: fall.effort ?? on.effort, speed: fall.speed ?? on.speed, profile: name };
+    const picked = Pick.on({ vendor: fall.vendor, model: fall.model.label, effort, speed }, fall.vendor, fall.model);
+    return { ...picked, effort: fall.effort ?? picked.effort, speed: fall.speed ?? picked.speed, profile: name };
   }
 
   export function read(x: unknown, offer: Offer): Pick | null {
-    const [profile, effort, speed, label] = [get(x, "profile"), get(x, "effort"), get(x, "speed"), get(x, "model")];
-    if (profile !== undefined) {
-      const fall = typeof profile === "string" ? first(profile, offer) : undefined;
-      return typeof profile === "string" && fall !== undefined && typeof effort === "string" && Pick.offers(fall.model, effort) ? Pick.profile(profile, offer, effort, String(speed)) : null;
+    const [profile_name, effort, speed, label] = [get(x, "profile"), get(x, "effort"), get(x, "speed"), get(x, "model")];
+    if (profile_name !== undefined) {
+      const fall = typeof profile_name === "string" ? first(profile_name, offer) : undefined;
+      return typeof profile_name === "string" && fall !== undefined && typeof effort === "string" && Pick.offers(fall.model, effort) ? Pick.profile(profile_name, offer, effort, String(speed)) : null;
     }
     const vendor = offer.vendors.find((v) => v === get(x, "vendor"));
     if (vendor === undefined || typeof label !== "string" || !offer.models.includes(label)) {
       return null;
     }
-    const model = Pick.model(vendor, label);
-    if (model === undefined || typeof effort !== "string" || !Pick.offers(model, effort) || typeof speed !== "string" || !model.speeds.includes(speed)) {
+    const found = Pick.model(vendor, label);
+    if (found === undefined || typeof effort !== "string" || !Pick.offers(found, effort) || typeof speed !== "string" || !found.speeds.includes(speed)) {
       return null;
     }
     return { vendor, model: label, effort, speed };

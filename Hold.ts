@@ -317,17 +317,17 @@ export namespace Hold {
       Wire.send(h.conn, { $: "ev", ...told });
     };
     Limit.polled();
-    const told = new Map<string, number>();
+    const told_at = new Map<string, number>();
     const due = new Map<string, Timer>();
     const tell = (key: string) => {
       clearTimeout(due.get(key));
       due.delete(key);
-      told.set(key, Date.now());
+      told_at.set(key, Date.now());
       h.emit({ k: "lifted", key });
     };
     LIFTED.add((key) => {
       if (!due.has(key)) {
-        due.set(key, setTimeout(() => tell(key), Math.max(0, (told.get(key) ?? -Infinity) + TELL - Date.now())));
+        due.set(key, setTimeout(() => tell(key), Math.max(0, (told_at.get(key) ?? -Infinity) + TELL - Date.now())));
       }
     });
 

@@ -379,16 +379,16 @@ export namespace Tools {
   }
 
   export async function call(tools: Tools, who: string, name: string, args: Record<string, unknown>, signal: AbortSignal, id: string, by: By = AGENT): Promise<Out> {
-    const seat = tools.seats.get(who);
-    if (seat === undefined) {
+    const mine = tools.seats.get(who);
+    if (mine === undefined) {
       return { text: "No agent " + who + ".", fail: true };
     }
-    const mem = seat.mem;
+    const mem = mine.mem;
     switch (name) {
       case "zoom": {
         const other = args.agent !== undefined;
         const them = other ? Team.by_name(text_of(args.agent)) : null;
-        const there = !other ? seat : them === null || them.archived !== 0 ? undefined : Tools.seat(tools, them.id);
+        const there = !other ? mine : them === null || them.archived !== 0 ? undefined : Tools.seat(tools, them.id);
         if (there === undefined) {
           return { text: "No agent " + text_of(args.agent) + " in the team.", fail: true };
         }
@@ -424,7 +424,7 @@ export namespace Tools {
         if (run !== undefined && !tools.devices.has(run.device)) {
           return { text: "No device " + run.device + " is known: one of " + ([...tools.devices.keys()].join(", ") || "none") + ".", fail: true };
         }
-        return schedule(seat, timer);
+        return schedule(mine, timer);
       }
       case "pin": {
         return Pins.tool(args, who);
@@ -433,10 +433,10 @@ export namespace Tools {
         return by.as === "subagent" ? Todo.tool(by.id, args, true) : Todo.tool(who, args);
       }
       case "agents": {
-        return seat.agents.on() ? seat.agents.run(args) : { text: "Your Manage agents setting is off.", fail: true };
+        return mine.agents.on() ? mine.agents.run(args) : { text: "Your Manage agents setting is off.", fail: true };
       }
       case "settings": {
-        return seat.settings(args);
+        return mine.settings(args);
       }
       case "schedules": {
         if (by.as === "subagent") {
@@ -450,13 +450,13 @@ export namespace Tools {
         if (by.as === "subagent") {
           return Sessions.unschedule(by.id, id);
         }
-        return unschedule(seat, id) ? { text: "Cancelled " + id + ".", fail: false } : { text: "No schedule " + id + ".", fail: true };
+        return unschedule(mine, id) ? { text: "Cancelled " + id + ".", fail: false } : { text: "No schedule " + id + ".", fail: true };
       }
       case "message": {
         if (by.as === "subagent") {
           return Sessions.message(by.id, id, text_of(args.text));
         }
-        return await seat.message(text_of(args.agent), text_of(args.text), by.as === "script" ? by.token : "");
+        return await mine.message(text_of(args.agent), text_of(args.text), by.as === "script" ? by.token : "");
       }
       case "subagent": {
         return await Subagents.tool(who, args, by);

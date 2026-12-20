@@ -488,8 +488,8 @@ export namespace ClaudeSub {
   }
 
   async function run(ask: Ask, on: (ev: Event) => void, signal: AbortSignal, limit: Limit): Promise<Partial<End>> {
-    const bin = ClaudeSub.bin();
-    const sdk = await ClaudeSub.sdk();
+    const binary = ClaudeSub.bin();
+    const sdk_found = await ClaudeSub.sdk();
     let seen: Live[] = [];
     let said = false;
     const emit: Emit = (kind, text, fresh) => {
@@ -518,7 +518,7 @@ export namespace ClaudeSub {
           if (patient && !(await slot(ask, signal))) {
             return {};
           }
-          code = start(sdk, bin, ask, patient);
+          code = start(sdk_found, binary, ask, patient);
           const fail = await connect(code, ask.server, signal);
           if (fail !== null) {
             return { text: fail, stop: "down" };
