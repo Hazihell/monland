@@ -1105,7 +1105,7 @@
     padding: 0.875rem 1rem 0.9375rem;
     border-radius: 1.5rem;
   }
-  .msg.note, .msg.mind, .msg.team, .msg.tool, .msg.echo {
+  .msg.note, .msg.mind, .msg.tool, .msg.echo {
     color: var(--mid);
     font-size: 0.9375rem;
   }
