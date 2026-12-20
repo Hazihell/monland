@@ -16,7 +16,7 @@ import { err_why } from "./Err.ts";
 import { Hold, START, type Begin, type Start } from "./Hold.ts";
 import { rec } from "./Json.ts";
 import { active, command, halt, transient } from "./Service.ts";
-import { VERSION, Wire, type Ev, type FromHold, type Told, type ToHold } from "./Wire.ts";
+import { Wire, type Ev, type FromHold, type Told, type ToHold } from "./Wire.ts";
 
 // a holder as its owner keeps it: the id it goes by, its folder (with its
 // log), and the unit and socket of its latest launch ("": none yet)
@@ -155,7 +155,7 @@ export namespace Holders {
     sock.setEncoding("utf8");
     sock.on("connect", () => {
       l.tries = 0;
-      Wire.send(sock, { $: "hello", v: VERSION, ack: owner(id).held(id)?.ack ?? 0 });
+      Wire.send(sock, { $: "hello", ack: owner(id).held(id)?.ack ?? 0 });
     });
     sock.on("data", Wire.lines((msg) => {
       try {

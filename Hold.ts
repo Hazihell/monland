@@ -24,7 +24,7 @@ import { MCP_VERSION, NAME_MOST } from "./Mcp.ts";
 import { Providers } from "./Providers.ts";
 import { reap } from "./Service.ts";
 import { Setup } from "./Setup.ts";
-import { VERSION, Wire, type Calling, type Ev, type Outbox, type Told } from "./Wire.ts";
+import { Wire, type Calling, type Ev, type Outbox, type Told } from "./Wire.ts";
 
 // a main agent's turn (Held): the call as the server would make it (but
 // its closures and its tools' endpoint), the tools' notes for its first
@@ -138,7 +138,7 @@ export namespace Hold {
       }
       h.conn = s;
       Wire.ack(h.out, Number(msg.ack) || 0);
-      Wire.send(s, { $: "welcome", v: VERSION, seq: h.out.seq });
+      Wire.send(s, { $: "welcome", seq: h.out.seq });
       h.out.kept.forEach((t) => Wire.send(s, { $: "ev", ...t }));
       h.calls.forEach((c) => Wire.send(s, { $: "call", ...c.calling }));
     } else if (s !== h.conn) {
