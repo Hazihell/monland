@@ -143,3 +143,11 @@ export const TOO_LONG = /prompt is too long|context.length|context (limit|window
 export type Spec = { name: string; info: string; schema: object; defer?: boolean };
 
 export type Whose = { provider: string; account: string };
+
+export type State = { $: "in"; ends: number | null } | { $: "ended"; ended: number | null } | { $: "out" };
+
+export type Done = { ok: true } | { ok: false; why: string };
+
+export type Login = { url: string; code: (text: string) => Promise<Done>; cancel: () => void };
+
+export type Plan = { name: string; accounts: () => string[]; state: (account: string) => State; login: (account: string) => Promise<Login> };

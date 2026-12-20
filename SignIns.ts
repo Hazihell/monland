@@ -7,16 +7,8 @@
 import * as crypto from "node:crypto";
 import { err_why } from "./lib/err.ts";
 import { get, text_of } from "./lib/json.ts";
-import type { Whose } from "./protocol/model.ts";
+import type { Whose, State, Done, Login, Plan } from "./protocol/model.ts";
 import { Providers } from "./Providers.ts";
-
-export type State = { $: "in"; ends: number | null } | { $: "ended"; ended: number | null } | { $: "out" };
-
-export type Done = { ok: true } | { ok: false; why: string };
-
-export type Login = { url: string; code: (text: string) => Promise<Done>; cancel: () => void };
-
-export type Plan = { name: string; accounts: () => string[]; state: (account: string) => State; login: (account: string) => Promise<Login> };
 
 export type Line = Whose & { label: string; state: State };
 

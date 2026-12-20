@@ -5,7 +5,6 @@ import * as path from "node:path";
 import { err_code, err_why } from "./lib/err.ts";
 import { get, list as items, rec, text_of } from "./lib/json.ts";
 import { LABELS, VENDORS, Pick, type Fall, type Offer, type Vendor } from "./lib/pick.ts";
-import type { State } from "./SignIns.ts";
 import { write_whole } from "./Write.ts";
 
 type Setting = { key: string; def: string; server_only: boolean };
@@ -221,7 +220,7 @@ function config_usable(): Vendor[] {
   return (Object.keys(USABLE) as Vendor[]).filter((v) => has[v]);
 }
 
-function config_field(file: string, ...keys: string[]): unknown {
+export function config_field(file: string, ...keys: string[]): unknown {
   let at: unknown;
   try {
     at = JSON.parse(fs.readFileSync(file, "utf8"));
@@ -234,25 +233,9 @@ function config_field(file: string, ...keys: string[]): unknown {
   return at;
 }
 
-function claude_signed(dir: string): boolean {
+export function claude_signed(dir: string): boolean {
   const global = dir === CLAUDE_HOME ? HOME + "/.claude.json" : dir + "/.claude.json";
   return config_field(dir + "/.credentials.json", "claudeAiOauth") != null || config_field(global, "oauthAccount") != null;
-}
-
-// a browser sign-in's end is unknown on macOS, where Claude Code keeps it
-// in the keychain
-export function claude_sign_in(dir: string): State {
-  if (!claude_signed(dir)) {
-    return { $: "out" };
-  }
-  const oauth = config_field(dir + "/.credentials.json", "claudeAiOauth");
-  const end = get(oauth, "refreshTokenExpiresAt");
-  const at = typeof end === "number" ? end : null;
-  if (get(oauth, "loginEnded") != null || (at !== null && at <= Date.now())) {
-    return { $: "ended", ended: at };
-  }
-  // Claude Code empties the tokens when a refresh is refused
-  return get(oauth, "refreshToken") === "" ? { $: "out" } : { $: "in", ends: at };
 }
 
 // a Claude account's folder ("" or PERSONAL: CLAUDE_HOME)

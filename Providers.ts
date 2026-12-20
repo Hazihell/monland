@@ -15,12 +15,11 @@ import { ClaudeSub } from "./ClaudeSub.ts";
 import { Code } from "./Code.ts";
 import { Codex } from "./Codex.ts";
 import * as config from "./Config.ts";
+import type { Plan } from "./protocol/model.ts";
 import type { Driver, Job } from "./Driver.ts";
 import { Loop } from "./Loop.ts";
 import { OpenAI } from "./OpenAI.ts";
 import { LABELS, Pick, type Vendor } from "./lib/pick.ts";
-import type { Plan } from "./SignIns.ts";
-
 type Kind = Job["account"]["kind"];
 
 // each provider's accounts, as the vendors the rest of Montroop names, and

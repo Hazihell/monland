@@ -3,7 +3,7 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import type { Options, Query, SDKMessage, SDKRateLimitInfo, SDKUserMessage, SpawnOptions, SyncHookJSONOutput } from "@anthropic-ai/claude-agent-sdk";
 import * as Prompts from "./Prompts.ts";
-import { type Ask, BUSY, type Emit, type End, type Event, type Img, TOO_LONG, type Try } from "./protocol/model.ts";
+import { type Ask, BUSY, type Emit, type End, type Event, type Img, TOO_LONG, type Try, type Done, type Login, type Plan, type State } from "./protocol/model.ts";
 import { Api } from "./Api.ts";
 import { Anthropic } from "./Anthropic.ts";
 import { LIMIT, Limit, type Off } from "./Limit.ts";
@@ -12,7 +12,6 @@ import { live_push } from "./lib/live.ts";
 import * as config from "./Config.ts";
 import { err_why } from "./lib/err.ts";
 import { get, parse, text_of } from "./lib/json.ts";
-import type { Done, Login, Plan } from "./SignIns.ts";
 import { HELD, MCP } from "./Wire.ts";
 
 const SUMS = 4;
@@ -164,10 +163,26 @@ export namespace ClaudeSub {
     return new Date(ms).toISOString().slice(0, 10);
   }
 
+  // a browser sign-in's end is unknown on macOS, where Claude Code keeps it
+  // in the keychain
+  function sign_in_state(dir: string): State {
+    if (!config.claude_signed(dir)) {
+      return { $: "out" };
+    }
+    const oauth = config.config_field(dir + "/.credentials.json", "claudeAiOauth");
+    const end = get(oauth, "refreshTokenExpiresAt");
+    const at = typeof end === "number" ? end : null;
+    if (get(oauth, "loginEnded") != null || (at !== null && at <= Date.now())) {
+      return { $: "ended", ended: at };
+    }
+    // Claude Code empties the tokens when a refresh is refused
+    return get(oauth, "refreshToken") === "" ? { $: "out" } : { $: "in", ends: at };
+  }
+
   export const sign_ins: Plan = {
     name     : "Claude",
     accounts : config.claude_accounts,
-    state    : (account) => config.claude_sign_in(config.claude_dir(account)),
+    state    : (account) => sign_in_state(config.claude_dir(account)),
     login,
   };
 
@@ -286,7 +301,7 @@ export namespace ClaudeSub {
       process.exitCode = run.exitCode ?? 1;
       return;
     }
-    const s = config.claude_sign_in(dir);
+    const s = sign_in_state(dir);
     const on = get(st, "loggedIn") === true && s.$ !== "ended";
     const type = get(st, "subscriptionType");
     const plan = type ? " (" + text_of(type) + " plan)" : "";
