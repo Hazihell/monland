@@ -67,7 +67,7 @@ const FAST  = "fast-mode-2026-02-01";
 
 export namespace Anthropic {
 
-  export function headers(key: string, ask: Ask): Record<string, string> {
+  function headers(key: string, ask: Ask): Record<string, string> {
     const out: Record<string, string> = {
       "x-api-key"         : key,
       "anthropic-version" : "2023-06-01",
@@ -79,7 +79,7 @@ export namespace Anthropic {
     return out;
   }
 
-  export function body(ask: Ask, items: Item[], tools: Tool[], max: number): unknown {
+  function body(ask: Ask, items: Item[], tools: Tool[], max: number): unknown {
     const defs: object[] = tools.map((t) => ({ name: t.name, description: t.info, input_schema: t.schema, eager_input_streaming: true }));
     if (ask.searches > 0) {
       // (pages read, not asked for: a call pause_turn left open needs its tool)
@@ -88,7 +88,7 @@ export namespace Anthropic {
     }
     const messages: Message[] = [];
     for (const item of items) {
-      const msg = Anthropic.message(item, ask.blocks.at(-1));
+      const msg = message(item, ask.blocks.at(-1));
       const top = messages[messages.length - 1];
       if (top?.role === msg.role) {
         top.content.push(...msg.content);
@@ -113,7 +113,7 @@ export namespace Anthropic {
   }
 
   // tail: the call's last block, which the request's own mark covers
-  export function message(item: Item, tail?: Block): Message {
+  function message(item: Item, tail?: Block): Message {
     switch (item.$) {
       case "User": {
         const texts = item.parts.map((p) => ({ type: "text", text: p.text, cache_control: p.mark && p !== tail ? HOUR : undefined }));
@@ -143,28 +143,28 @@ export namespace Anthropic {
     return { type: "image", source: { type: "base64", media_type: img.type, data: img.data } };
   }
 
-  export function read(st: State, ev: Event, on: Emit): boolean {
+  function read(st: State, ev: Event, on: Emit): boolean {
     switch (ev.type) {
       case "message_start": {
-        Anthropic.usage(st, ev.message?.usage ?? {});
-        st.used = Anthropic.used(ev.message?.usage ?? {});
+        usage(st, ev.message?.usage ?? {});
+        st.used = used(ev.message?.usage ?? {});
         return false;
       }
       case "content_block_start": {
         st.blocks[ev.index ?? 0] = { type: "", ...ev.content_block };
-        Anthropic.live(ev, on);
+        live(ev, on);
         return false;
       }
       case "content_block_delta": {
-        Anthropic.delta(st, ev.index ?? 0, ev.delta ?? { type: "" });
-        Anthropic.live(ev, on);
+        delta(st, ev.index ?? 0, ev.delta ?? { type: "" });
+        live(ev, on);
         return false;
       }
       case "message_delta": {
         st.stop = ev.delta?.stop_reason ?? st.stop;
         st.why  = ev.delta?.stop_details ?? st.why;
         st.container = ev.delta?.container?.id ?? st.container;
-        Anthropic.usage(st, ev.usage ?? {});
+        usage(st, ev.usage ?? {});
         return false;
       }
       case "error": {
@@ -180,11 +180,11 @@ export namespace Anthropic {
     return typeof u.input_tokens === "number" ? { read: n(u.cache_read_input_tokens), write: n(u.cache_creation_input_tokens), input: u.input_tokens } : null;
   }
 
-  export function usage(st: State, u: Usage): void {
+  function usage(st: State, u: Usage): void {
     st.speed = u.speed === undefined ? st.speed : u.speed === "fast" ? "fast" : "slow";
   }
 
-  export function delta(st: State, k: number, delta: Delta): void {
+  function delta(st: State, k: number, delta: Delta): void {
     const block = st.blocks[k];
     switch (delta.type) {
       case "thinking_delta": {
@@ -231,7 +231,7 @@ export namespace Anthropic {
     }
   }
 
-  export function step(st: State, ask: Ask): Step {
+  function step(st: State, ask: Ask): Step {
     if (st.used !== null) {
       Agent.cached(ask, st.used.read, st.used.write, st.used.input);
     }
@@ -252,7 +252,7 @@ export namespace Anthropic {
     const open = out.some((b) => b.type === "server_tool_use" && !ran.has(b.id));
     const slow = ask.speed === "fast" && st.speed !== "fast";
     const note = slow ? "ran at " + st.speed + " speed" : "";
-    const step: Step = { out, uses, entries: Anthropic.entries(out, st.docs), stop: "done", why: "", note, open, container: st.container ?? undefined };
+    const step: Step = { out, uses, entries: entries(out, st.docs), stop: "done", why: "", note, open, container: st.container ?? undefined };
     if (st.error !== null) {
       const stop = st.error.type === "rate_limit_error" ? "limit" : ["overloaded_error", "api_error"].includes(st.error.type) ? "busy" : "fail";
       return { ...step, stop, why: st.error.type + ": " + st.error.message };
@@ -273,7 +273,7 @@ export namespace Anthropic {
   export function entries(out: Content[], docs: Doc[] = []): Entry[] {
     const entries: Entry[] = [];
     for (const b of out) {
-      const entry = Anthropic.entry(b);
+      const entry = entry_of(b);
       const top = entries[entries.length - 1];
       if (entry?.kind === "reply" && top?.kind === "reply") {
         top.text += entry.text;
@@ -281,17 +281,17 @@ export namespace Anthropic {
         entries.push(entry);
       }
     }
-    return [...entries, ...Anthropic.sources(out, [...docs, ...Anthropic.docs(out)])].map((e) => ({ ...e, text: e.text.trim() })).filter((e) => e.text);
+    return [...entries, ...sources(out, [...docs, ...docs_of(out)])].map((e) => ({ ...e, text: e.text.trim() })).filter((e) => e.text);
   }
 
   // the pages the answer cites, as OpenAI's are shown (entries in OpenAI.ts)
-  export function sources(out: Content[], docs: Doc[]): Entry[] {
-    const cited = out.flatMap((b) => (b.type === "text" && Array.isArray(b.citations) ? (b.citations as unknown[]) : [])).map((c) => Anthropic.cited(c, docs));
+  function sources(out: Content[], docs: Doc[]): Entry[] {
+    const cited = out.flatMap((b) => (b.type === "text" && Array.isArray(b.citations) ? (b.citations as unknown[]) : [])).map((c) => source_line(c, docs));
     const lines = [...new Set(cited)].filter(Boolean);
     return lines.length > 0 ? [{ kind: "echo", text: "sources:\n" + lines.join("\n") }] : [];
   }
 
-  export function cited(c: unknown, docs: Doc[]): string {
+  function source_line(c: unknown, docs: Doc[]): string {
     const url = get(c, "url");
     if (typeof url === "string") {
       return [text_of(get(c, "title")), url].filter(Boolean).join(" ");
@@ -304,7 +304,7 @@ export namespace Anthropic {
 
   // the pages of these blocks a citation can name: a direct web_fetch's;
   // one run from code is read by that code, not by Claude
-  export function docs(blocks: unknown[]): Doc[] {
+  function docs_of(blocks: unknown[]): Doc[] {
     return blocks.flatMap((b) => {
       const c = get(b, "content");
       const by = get(get(b, "caller"), "type");
@@ -313,7 +313,7 @@ export namespace Anthropic {
     });
   }
 
-  export function entry(b: Content): Entry | null {
+  function entry_of(b: Content): Entry | null {
     const c = b.content;
     switch (b.type) {
       case "text": {
@@ -327,14 +327,14 @@ export namespace Anthropic {
         return { kind: "tool", text: (b.name ?? "") + " " + JSON.stringify(b.input), of: b.id };
       }
     }
-    return b.type.endsWith("_tool_result") ? Anthropic.server_echo(c, b.tool_use_id) : null;
+    return b.type.endsWith("_tool_result") ? server_echo(c, b.tool_use_id) : null;
   }
 
-  export function server_echo(content: unknown, of: string | undefined): Entry {
-    return { kind: "echo", text: Anthropic.result_text(content) || "(no output)", of };
+  function server_echo(content: unknown, of: string | undefined): Entry {
+    return { kind: "echo", text: result_text(content) || "(no output)", of };
   }
 
-  export function result_text(c: unknown): string {
+  function result_text(c: unknown): string {
     if (Array.isArray(c)) {
       return c.map((r: unknown) => String(get(r, "title")) + " " + String(get(r, "url"))).join("\n");
     }
@@ -361,12 +361,12 @@ export namespace Anthropic {
     key     : "anthropic",
     idle    : 300e3,
     url     : "https://api.anthropic.com/v1/messages",
-    headers : Anthropic.headers,
-    body    : Anthropic.body,
-    start   : (_ask, items) => ({ blocks: [], json: [], stop: "", why: null, speed: "slow", error: null, used: null, docs: Anthropic.docs(items.flatMap((item) => (item.$ === "Turn" ? item.out : []))), container: null }),
-    read    : Anthropic.read,
+    headers : headers,
+    body    : body,
+    start   : (_ask, items) => ({ blocks: [], json: [], stop: "", why: null, speed: "slow", error: null, used: null, docs: docs_of(items.flatMap((item) => (item.$ === "Turn" ? item.out : []))), container: null }),
+    read    : read,
     begun   : (ev) => ev.type === "message_start",
-    step    : Anthropic.step,
+    step    : step,
   };
 
 }

@@ -4,11 +4,6 @@ import ts from "typescript";
 const HERE = import.meta.dir;
 
 const LEGACY: Record<string, string[]> = {
-  "Anthropic.ts": [
-    "Anthropic.headers", "Anthropic.body", "Anthropic.message", "Anthropic.read",
-    "Anthropic.usage", "Anthropic.delta", "Anthropic.step", "Anthropic.sources", "Anthropic.cited",
-    "Anthropic.docs", "Anthropic.entry", "Anthropic.server_echo", "Anthropic.result_text",
-  ],
   "AskAI.ts": [
     "AskAI.same", "AskAI.nap_till_woken", "AskAI.repicked", "AskAI.start", "AskAI.up",
     "AskAI.down", "AskAI.down_key", "AskAI.prefix_keys", "AskAI.view_blocks", "AskAI.warm_or_writing",
