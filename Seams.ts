@@ -4,14 +4,6 @@ import ts from "typescript";
 const HERE = import.meta.dir;
 
 const LEGACY: Record<string, string[]> = {
-  "Machine.ts": [
-    "Machine.shell", "Machine.job_id", "Machine.fenced", "Machine.exit", "Machine.spawn_in_group_marked",
-    "Machine.decoded_output", "Machine.read_into", "Machine.within", "Machine.group_may_hold_job",
-    "Machine.halt", "Machine.sweep", "Machine.read", "Machine.head", "Machine.side", "Machine.image",
-    "Machine.encoded", "Machine.image_as_is", "Machine.image_scaled", "Machine.video", "Machine.video_probe",
-    "Machine.frame_times", "Machine.sheet_layout", "Machine.seek_plan", "Machine.rate", "Machine.exec",
-    "Machine.write", "Machine.edit", "Machine.skills", "Machine.skill",
-  ],
   "Mcp.ts": [
     "Mcp.tools", "Mcp.starting", "Mcp.left_note", "Mcp.start", "Mcp.open", "Mcp.listed",
     "Mcp.schema", "Mcp.tell", "Mcp.say", "Mcp.out", "Mcp.close", "Mcp.name", "Mcp.reason", "Mcp.answer",
