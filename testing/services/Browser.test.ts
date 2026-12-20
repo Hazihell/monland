@@ -13,7 +13,6 @@ const { BIN, Browser } = await import("../../Browser.ts");
 const dir = path.join(DIR, "sessions", "5e551011");
 Browser.make(dir, "5e551011");
 
-// the session's browser command, run as its subagent runs it: on the PATH
 function browser(...args: string[]): { code: number; out: string[]; err: string } {
   const r = Bun.spawnSync(["browser", ...args], { env: { ...process.env, PATH: path.join(dir, BIN) + path.delimiter + process.env.PATH, AGENT_BROWSER_CDP: "9222", AGENT_BROWSER_AUTO_CONNECT: "1" } });
   return { code: r.exitCode, out: r.stdout.toString().split("\n").filter((l) => l !== ""), err: r.stderr.toString() };

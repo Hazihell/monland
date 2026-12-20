@@ -55,7 +55,6 @@ type InboxHooks<Q, M> = {
   again  : (q: Q) => boolean;
 };
 
-// asker: what makes the call, in a holder (Held)
 type CallHooks<Q, M> = {
   pick   : () => Pick;
   ask    : (run: Run<Q, M>, take: () => M[]) => Ask | null | Promise<Ask | null>;

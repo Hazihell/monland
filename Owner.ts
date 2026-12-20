@@ -39,7 +39,6 @@ const WAITS = new Map<string, () => void>();
 
 export namespace Owner {
 
-  // the shared db, with the owner's tables made
   export function open(): Database {
     const db = Disk.open();
     if (!MADE) {

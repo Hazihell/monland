@@ -316,9 +316,6 @@ export namespace Tools {
     return { text: text + "\n", mark: false };
   }
 
-  // the devices' MCP tools who's turn holds (all), and the notes the
-  // listing gives a caller that puts prefix before their names, with what
-  // counts them told (and tells those left out in the chat)
   async function listing(tools: Tools, who: string, prefix: string): Promise<{ all: Spec[]; notes: string[]; count: () => void }> {
     const all = await Mcp.list(tools.mcp, held(tools, who));
     const short = shortened(tools, who, all.filter((t) => t.name.length > NAME_MOST - prefix.length).map((t) => t.name), prefix);
@@ -502,11 +499,6 @@ export namespace Tools {
     return [...own, ...(as.message ? [MESSAGE] : []), ...(as.lead ? LEAD() : []), ...mcp.filter((t) => t.name.length <= NAME_MOST - HELD.length)];
   }
 
-  // Montroop's tools a main turn of who's is offered in a holder (Held):
-  // its own, then the devices' MCP tools (all of them: the holder leaves out
-  // those too long for its caller's prefix); for each prefix a caller may
-  // put before their names (none, or Claude Code's), the notes its listing
-  // gives and what counts those told once the holder gave them
   export async function turn_kit(tools: Tools, who: string): Promise<{ kit: Spec[]; notes: Record<string, { notes: string[]; count: () => void }> }> {
     const [api, code] = await Promise.all(["", HELD].map((prefix) => listing(tools, who, prefix)));
     return { kit: [...listed(tools, who), ...api.all], notes: { "": api, [HELD]: code } };

@@ -1,14 +1,3 @@
-// Hold
-// ====
-// `troop hold <dir>`: a holder, a process of its own (a unit the server
-// starts, Holders) so the run in it outlives a server restart. Its driver
-// (Driver) does the run, until it has nothing left to do, or (a main
-// agent's turn, Held) AskAI.ask does it, on the call the server gave, its
-// Montroop tools on an MCP endpoint of the holder's own; the holder tells
-// the server everything it does (Wire), has the server run Montroop's
-// tools, and passes on the messages sent to the run. A new worktree is
-// set up first (Setup). What it tells is also kept in its log, which the
-// server reads what it missed from once the holder is gone.
 
 import * as fs from "node:fs";
 import * as net from "node:net";
@@ -26,10 +15,6 @@ import { reap } from "./Service.ts";
 import { Setup } from "./Setup.ts";
 import { Wire, type Calling, type Ev, type Outbox, type Told } from "./Wire.ts";
 
-// a main agent's turn (Held): the call the server made of it (but its
-// closures and its tools' endpoint), the tools' notes for its first
-// listing, by the prefix its caller puts before their names, and the
-// server's per-process state it reads (AskAI.shared, Limit.shared)
 type Turn = { ask: Omit<Given, "server" | "steer" | "used" | "repick" | "cached">; notes: Record<string, string[]>; shared: { ai: Shared; limits: Limits } };
 
 // what one holder starts with: the job its provider's driver runs and its
@@ -131,10 +116,6 @@ export namespace Hold {
     });
   }
 
-  // a message from a connection: a hello takes the holder over (closing
-  // the one it had) and gets a welcome, then what isn't acked yet with the
-  // turn's text unsent, in the order they came; the rest counts only from
-  // the connection that owns it
   function got(h: Held, msg: Record<string, unknown>, s: net.Socket): void {
     if (msg.$ === "hello") {
       if (h.conn !== null && h.conn !== s) {
@@ -221,11 +202,6 @@ export namespace Hold {
     });
   }
 
-  // a main turn (Held): AskAI.ask, run here on what the server gave it,
-  // its tools on the holder's endpoint; the messages that come in steer
-  // it, each heard as it takes them; its events go to the server whole,
-  // its text as it comes outside the outbox; what it changed of the
-  // per-process state goes back on a fallback and at its end
   async function turn(h: Held, t: Turn, kit: Spec[]): Promise<Ended> {
     AskAI.share(t.shared.ai, true);
     Limit.share(t.shared.limits, true);

@@ -70,10 +70,9 @@
 
     # a Montroop device or server running (a troop.exe, or one by $bin's name or
     # path) that no service runs: it would keep the old version. One whose
-    # command line Windows doesn't
-    # show (CIM failing, another user's, an elevated one) counts as
-    # running; a service's supervisor (`--service`) and what it started, which the restart below
-    # ends. A service that runs elevated (`sudo troop device -d`) shows no
+    # command line Windows doesn't show (CIM failing, another user's, an
+    # elevated one) counts as running; a service's supervisor (`--service`)
+    # and what it started, which the restart below ends. A service that runs elevated (`sudo troop device -d`) shows no
     # command line to a shell that isn't: its supervisor and troop are known
     # by the pids it wrote (logs\<part>.pid), while its task runs
     $leaf = Split-Path -Leaf $bin

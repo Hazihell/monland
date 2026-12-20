@@ -119,7 +119,6 @@ test.concurrent("the instructions for all mons end each mon's system prompt, und
   const pick = "claude-api:haiku-5.5:low:slow";
   const k = await Troop.up({ vendors: "claude-sub,claude-api", pick, compactor: pick }, ROOT, { anthropic: "sk-ant-api03-test-" + tag() });
   const t = tag();
-  // the system prompt of the turn a message starts, as the model gets it: its shared part, then its own
   const system = async (text: string): Promise<string[]> => {
     await k.tell(text);
     await until("its turn's end", async () => {

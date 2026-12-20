@@ -11,7 +11,6 @@ let SHARED: Database | null = null;
 
 export namespace Disk {
 
-  // montroop.db, one handle for every store, each making its own tables
   export function open(): Database {
     if (SHARED === null) {
       fs.mkdirSync(config.DIR, { recursive: true, mode: 0o700 });

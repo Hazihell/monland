@@ -16,7 +16,6 @@ function signed_until(account: string, ends: number): void {
   fs.writeFileSync(path.join(dir, ".credentials.json"), JSON.stringify({ claudeAiOauth: { accessToken: "sk-ant-oat01-test-" + account, refreshToken: "sk-ant-ort01-test-" + account, expiresAt: ends, refreshTokenExpiresAt: ends, scopes: ["user:inference", "user:profile"], subscriptionType: "max" } }));
 }
 
-// the app's calls: list the sign-ins, start one, give it its code
 async function api(p: string, body?: unknown, signed: (whose: Whose) => void = () => {}): Promise<unknown> {
   const req = new Request("http://127.0.0.1" + p, body === undefined ? {} : { method: "POST", body: JSON.stringify(body) });
   return await (await SignIns.http(req, p, signed)).json();

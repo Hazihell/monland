@@ -33,7 +33,6 @@ export namespace Loop {
     return path.join(dir, "loop-" + sdk + ".jsonl");
   }
 
-  // the job as AskAI.ask takes a call: one that waits out what it can
   export function asked(job: Job, vendor: Vendor): Ask {
     return {
       vendor,

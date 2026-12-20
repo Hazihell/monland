@@ -55,10 +55,6 @@ import { type Loss, Worktree } from "./Worktree.ts";
 // a run started on it, or nothing (one with its request id came already)
 type Sent = "steered" | "queued" | "started" | "again";
 
-// a subagent's job, fixed at its start: the job its holders run (its
-// context's resume and its tools set at each launch), whether it gets the
-// devices' MCP tools, the devices' tools and the skill tool, and whether
-// it leads: the subagent and schedule tools of its own
 type Sub = { job: Omit<Job, "dir" | "tools">; mcp: boolean; devices: boolean; skills: boolean; lead: boolean };
 
 // what a wait on a subagent sees: its state, and its latest run's result
@@ -964,7 +960,6 @@ export namespace Sessions {
     }
   }
 
-  // what its processes use, after a comma; "": not measured
   function used(id: string): string {
     const u = Room.used(id);
     return u === null ? "" : ", " + u;

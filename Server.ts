@@ -109,7 +109,6 @@ type Chat = Parts & Doing & Turn;
 const WIN        = process.platform === "win32";
 const PID        = config.DIR + "/server.pid";
 const SETTLE     = 200;
-// the order of the calls and of what waits for them (behind)
 const SEQ        = { n: 0 };
 
 const PIN_SWEEP     = 3600e3;
@@ -1033,10 +1032,6 @@ function opened(chat: Chat): void {
   }
 }
 
-// a push for a reply that counts as unread, in a turn the user, a timer
-// or a job started here, or that came back here from other agents: as
-// the call that wrote it ends; at the turn's end, a note it ended
-// in (no reply); a usage limit as the chat parks on it (park)
 function phone(chat: Chat, done: boolean): void {
   const told = chat.told;
   chat.told = false;
@@ -1476,9 +1471,7 @@ function greet(chat: Chat, to: To, replaced?: string): void {
   send(to, { $: "live", live: chat.main.live });
 }
 
-// a page's first messages, as its link would be sent them, so it draws
-// its chat before the link is up; \u003c for <, which could end
-// the script element they are in
+// \u003c for <, which could end the script element they are in
 function opening(chat: Chat): string {
   const texts: string[] = [];
   const to = { data: { seen: new Set<string>() }, send: (text: string) => texts.push(text) };
@@ -2462,7 +2455,6 @@ export namespace Main {
       fs.rmSync(PID, { force: true });
       SignIns.end_all();
       chats.forEach((chat) => {
-        // a call goes on in its holder, which the next server takes over
         if (chat.main.call !== null) {
           Memory.stop(chat.mem);
           return;

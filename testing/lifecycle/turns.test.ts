@@ -18,11 +18,8 @@ config.config_reload();
 const SERVED: Array<ReturnType<typeof Bun.serve>> = [];
 afterAll(() => SERVED.forEach((s) => void s.stop(true)));
 
-// what the tools' listing notes, to AskAI.ask in the test and to the holder
 const NOTE = "MCP server box_files works again.";
 
-// Montroop's tools on an endpoint of the test's own, as a holder's
-// answers them, each call's result out
 function endpoint(tools: Spec[], prefix: string, out: string): string {
   let noted = false;
   const server = Bun.serve({ port: 0, hostname: "127.0.0.1", async fetch(req) {
@@ -42,8 +39,6 @@ function endpoint(tools: Spec[], prefix: string, out: string): string {
   return "http://127.0.0.1:" + server.port + "/";
 }
 
-// a held turn's holder started by hand on ask, its tools tools, the
-// process state shared: its folder and process
 function hold(ask: Ask, tools: Spec[], shared: Shared = { down: [], views: [] }): { dir: string; p: Bun.Subprocess } {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "turn-"));
   const { server: _server, ...plain } = ask;

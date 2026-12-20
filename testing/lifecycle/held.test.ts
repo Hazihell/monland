@@ -17,7 +17,6 @@ function turns(k: Troop): number[] {
   return procs().filter((p) => p.cmd.includes(" hold " + k.dir + "/agents/")).map((p) => p.pid);
 }
 
-// (SIGTERM: a deploy's restart; SIGKILL: a crash)
 for (const [name, more] of [["api", {}], ["claude code", SUB]] as const) {
   test.concurrent.each(["SIGTERM", "SIGKILL"] as const)(name + ": a mon's paced tool calls go on through a server stopped mid-turn (%s): each in memory once, in order, the reply once", async (sig) => {
     const k = await Troop.up(more);
@@ -47,9 +46,6 @@ test.concurrent("claude code: a mon's Claude Code asks for its feature flags", a
   await until("its flags asked for", () => flags_asked(k.home));
 });
 
-// what a scenario leaves in the chat from its first message on, each
-// message's kind and first line (a tool's name without Claude Code's
-// prefix for Montroop's tools), once its holders are gone
 async function shown(more: Record<string, unknown>, scenario: (k: Troop, t: string) => Promise<void>): Promise<string[][]> {
   const k = await Troop.up(more);
   const t = tag();

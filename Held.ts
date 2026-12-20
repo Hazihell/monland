@@ -139,7 +139,6 @@ export namespace Held {
     });
   }
 
-  // a main turn's call, made in a holder of its own
   export function asker(port: Port): (ask: Ask, on: (ev: Event) => void) => Call {
     return (ask, on) => {
       const n = Date.now();

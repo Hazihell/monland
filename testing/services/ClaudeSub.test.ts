@@ -32,7 +32,6 @@ test("another account runs on its own folder, on the owner's settings, instructi
 test("the owner's settings' word to Claude Code to send nothing beyond its model calls holds for a mon's on any account, and nothing else in their env steers it", () => {
   fs.writeFileSync(path.join(OWN, "settings.json"), JSON.stringify({ env: { CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1", DISABLE_TELEMETRY: 7, DO_NOT_TRACK: true, ANTHROPIC_MODEL: "claude-opus-4" } }));
 
-  // a Claude Code that prints the environment it runs in
   const printer = path.join(DIR, "claude-env.sh");
   fs.writeFileSync(printer, "#!/bin/sh\nenv\n", { mode: 0o755 });
   fs.writeFileSync(path.join(DIR, "config.json"), JSON.stringify({ claude: printer }));

@@ -9,7 +9,6 @@ import { LABELS, VENDORS, Pick, type Fall, type Offer } from "./Pick.ts";
 import type { State } from "./SignIns.ts";
 import { write_whole } from "./Write.ts";
 
-// server_only: changed in config.json alone, as it runs a command
 type Setting = { key: string; def: string; server_only: boolean };
 
 export type From = "env" | "file" | "default";

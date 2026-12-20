@@ -171,8 +171,6 @@ export namespace Mcp {
     }
   }
 
-  // the notes who hasn't heard yet of servers whose word shows in the
-  // chat, counted heard
   export function heard(servers: Servers, off: string[], who: string): string[] {
     const told = unheard(servers, off, who, true);
     told.count();
