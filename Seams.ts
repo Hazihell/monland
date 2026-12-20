@@ -25,11 +25,11 @@ const LEGACY: Record<string, string[]> = {
     "Tokens", "Auth", "ChatGPT.json", "ChatGPT.save", "ChatGPT.got",
     "ChatGPT.auth", "ChatGPT.due", "ChatGPT.busy", "ChatGPT.refreshed_elsewhere",
     "ChatGPT.refreshed_elsewhere_soon", "ChatGPT.save_unless_refreshed_elsewhere", "ChatGPT.refresh",
-    "ChatGPT.exchange", "ChatGPT.device", "ChatGPT.logout", "ChatGPT.who", "ChatGPT.cli", "ChatGPT.body",
+    "ChatGPT.exchange", "ChatGPT.device", "ChatGPT.logout", "ChatGPT.who", "ChatGPT.body",
     "ChatGPT.unmark", "ChatGPT.headers", "ChatGPT.read", "ChatGPT.refusal", "ChatGPT.reset",
   ],
   "ClaudeSub.ts": [
-    "SUMS", "ClaudeSub.cli",
+    "SUMS",
     "ClaudeSub.mcp", "ClaudeSub.url", "ClaudeSub.slot", "ClaudeSub.grant",
     "ClaudeSub.free", "ClaudeSub.start", "ClaudeSub.close", "ClaudeSub.read", "ClaudeSub.connect",
     "ClaudeSub.off", "ClaudeSub.run",
@@ -207,6 +207,14 @@ for (const file of files) {
   const visit = (node: ts.Node): void => {
     if (ts.isIdentifier(node) && (names.has(node.text) || ts.isImportClause(node.parent))) {
       mark_used(resolved(node), file);
+      if (ts.isPropertyAccessExpression(node.parent) && node.parent.name === node) {
+        const type = checker.getTypeAtLocation(node.parent.expression);
+        if (type.isUnion()) {
+          for (const part of type.types) {
+            mark_used(part.getProperty(node.text), file);
+          }
+        }
+      }
     }
     if (ts.isBindingElement(node) && ts.isObjectBindingPattern(node.parent)) {
       const key = node.propertyName ?? node.name;
