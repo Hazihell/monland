@@ -88,7 +88,7 @@ export function spec(name: string, info: string, fields: object, need: string[])
   return { name, info, schema };
 }
 
-export namespace Machine {
+export namespace DeviceTools {
 
   // a leading ~ is the home folder, as in a shell; ~user is left alone
   export function home(p: string): string {
@@ -181,7 +181,7 @@ export namespace Machine {
     const readers = decoded_output(proc);
     const kill = () => {
       if (!WIN || group_may_hold_job(proc)) {
-        Machine.kill(-proc.pid);
+        DeviceTools.kill(-proc.pid);
       }
       readers.forEach((r) => {
         r.cancel().catch(() => undefined);
@@ -684,7 +684,7 @@ export namespace Machine {
 
 }
 
-const DIR = Bun.hash(path.resolve(Machine.home(process.env.TROOP_DIR ?? "~/.montroop"))).toString(36);
+const DIR = Bun.hash(path.resolve(DeviceTools.home(process.env.TROOP_DIR ?? "~/.montroop"))).toString(36);
 const MARK = DIR + ":" + process.pid;
 
 // a SKILL.md's YAML frontmatter, from its first 64 KB; a regular file only,

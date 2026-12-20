@@ -24,7 +24,7 @@ import { Browser, MEDIA } from "./Browser.ts";
 import * as config from "./Config.ts";
 import type { Launch } from "./Driver.ts";
 import { list, rec, text_of } from "./lib/json.ts";
-import { Machine } from "./Machine.ts";
+import { DeviceTools } from "./DeviceTools.ts";
 import * as Names from "./Names.ts";
 import { Pick, type Vendor } from "./lib/pick.ts";
 import { Providers } from "./Providers.ts";
@@ -168,7 +168,7 @@ export namespace Subagents {
       const role: Role = { model: t.model === undefined ? null : text_of(t.model, "null"), effort: t.effort === undefined ? null : text_of(t.effort, "null") };
       const name = t.name === undefined ? fresh(taken) : text_of(t.name, "").trim();
       const repo = t.repo === undefined ? "" : text_of(t.repo, "").trim();
-      const top = repo === "" ? { dir: "", git: "" } : Worktree.top(Machine.home(repo));
+      const top = repo === "" ? { dir: "", git: "" } : Worktree.top(DeviceTools.home(repo));
       const pick = role.model !== null && !offered.has(role.model) ? null : picked(base, role);
       const vendor = pick?.vendor;
       const bad = task === "" ? "no task text" :
@@ -274,7 +274,7 @@ export namespace Subagents {
     if (a === null) {
       return "No agent " + agent + ".";
     }
-    const folder = path.join(Machine.agent_dir(agent), "sessions", t.name);
+    const folder = path.join(DeviceTools.agent_dir(agent), "sessions", t.name);
     fs.mkdirSync(path.dirname(folder), { recursive: true });
     const why = t.repo === "" ? (fs.existsSync(folder) ? folder + " exists already" : null) : t.branch === "" ? Worktree.detach(t.repo, t.base, folder) : Worktree.make(t.repo, t.base, t.branch, folder);
     if (why !== null) {

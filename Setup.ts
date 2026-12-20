@@ -21,7 +21,7 @@ import type { Database } from "bun:sqlite";
 import type { Out } from "./protocol/model.ts";
 import { Disk } from "./Disk.ts";
 import { text_of } from "./lib/json.ts";
-import { Machine } from "./Machine.ts";
+import { DeviceTools } from "./DeviceTools.ts";
 import type { Ev } from "./Wire.ts";
 import { Worktree } from "./Worktree.ts";
 
@@ -88,7 +88,7 @@ export namespace Setup {
       const all = Setup.listed(agent);
       return { text: all.length === 0 ? "You have no worktree setups. Set one with repo and command." : all.join("\n"), fail: false };
     }
-    const top = Worktree.top(Machine.home(given));
+    const top = Worktree.top(DeviceTools.home(given));
     if ("why" in top) {
       return { text: top.why, fail: true };
     }

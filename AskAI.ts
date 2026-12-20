@@ -1,7 +1,7 @@
 import { Api } from "./Api.ts";
 import { ClaudeSub } from "./ClaudeSub.ts";
 import { Limit } from "./Limit.ts";
-import { Machine } from "./Machine.ts";
+import { DeviceTools } from "./DeviceTools.ts";
 import { Pick, type Vendor } from "./lib/pick.ts";
 import { Prefix } from "./Prefix.ts";
 import * as config from "./Config.ts";
@@ -138,7 +138,7 @@ export namespace AskAI {
     const moved = repicked(ask, picks);
     try {
       const woken = AbortSignal.any([stopped, moved.signal]);
-      await (limited === null ? Machine.nap(ms, woken) : Limit.wait(limited, ms, woken, { extra: limited.extra }));
+      await (limited === null ? DeviceTools.nap(ms, woken) : Limit.wait(limited, ms, woken, { extra: limited.extra }));
     } finally {
       moved.done();
     }

@@ -5,7 +5,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { Cleanup } from "../../Cleanup.ts";
 import * as config from "../../Config.ts";
-import { Machine } from "../../Machine.ts";
+import { DeviceTools } from "../../DeviceTools.ts";
 import { Session } from "../../Session.ts";
 import { Sessions } from "../../Sessions.ts";
 import { Team } from "../../Team.ts";
@@ -175,7 +175,7 @@ test("the sweep has a submon's repo forget a worktree whose folder was removed b
 
 test("the weekly sweep removes a mon's old scratch worktree that is clean and pushed, keeping its branch; spares a dirty, an unpushed, a young one and a live submon's; tells of an old plain folder once and never deletes it", () => {
   const agent = mon();
-  const home = Machine.agent_dir(agent);
+  const home = DeviceTools.agent_dir(agent);
   const r = repo();
   const at = (name: string) => path.join(home, "sessions", name);
   for (const name of ["old", "dirty", "unpushed", "young", "live"]) {
@@ -203,7 +203,7 @@ test("the weekly sweep removes a mon's old scratch worktree that is clean and pu
 });
 
 test("with worktree_days 0 the sweep removes no scratch worktree", () => {
-  const home = Machine.agent_dir(mon());
+  const home = DeviceTools.agent_dir(mon());
   const r = repo();
   const dir = path.join(home, "sessions", "old");
   Worktree.make(r, "main", "scratch/off", dir);

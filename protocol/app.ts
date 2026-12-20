@@ -119,7 +119,7 @@ export type Slash = { name: string; description: string; device: string };
 // device, as job id
 export type BgJob = { device: string; id: string };
 
-// its call's result says so (Machine.ts)
+// its call's result says so (DeviceTools.ts)
 export const MOVED = "(moved to the background after ";
 
 export type Node = { text: string; to: string };

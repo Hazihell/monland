@@ -5,7 +5,7 @@ import { ChatGPT } from "./ChatGPT.ts";
 import { stream_lines } from "./lib/clip.ts";
 import { Limit } from "./Limit.ts";
 import { live_push } from "./lib/live.ts";
-import { Machine } from "./Machine.ts";
+import { DeviceTools } from "./DeviceTools.ts";
 import { Prefix, type Flight } from "./Prefix.ts";
 import * as Prompts from "./Prompts.ts";
 import * as config from "./Config.ts";
@@ -181,7 +181,7 @@ export namespace Api {
         const after = Number(res?.headers.get("retry-after") ?? "");
         const ms = (after > 0 ? after : 2 ** k) * 1e3;
         Limit.busy(run.on, ms);
-        await Machine.nap(ms, signal);
+        await DeviceTools.nap(ms, signal);
       }
       return fail("stopped", []);
     } finally {

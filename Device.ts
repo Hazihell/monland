@@ -5,7 +5,7 @@ import * as path from "node:path";
 import type { Out } from "./protocol/model.ts";
 import * as Client from "./Client.ts";
 import { FRAME, type DeviceRequest, PING, QUIT, RETRY, type Server, SLOW, TICK, WIRE } from "./protocol/app.ts";
-import { JOBS, Machine, SCRATCH, WIN } from "./Machine.ts";
+import { JOBS, DeviceTools, SCRATCH, WIN } from "./DeviceTools.ts";
 import { Mcp } from "./Mcp.ts";
 import { err_code, err_why } from "./lib/err.ts";
 import { get, rec, text_of } from "./lib/json.ts";
@@ -17,7 +17,7 @@ import { install_cmd } from "./Update.ts";
 const LOCAL = process.platform === "darwin" ? child.spawnSync("scutil", ["--get", "LocalHostName"]).stdout?.toString().trim() : "";
 const HOST  = LOCAL || os.hostname();
 const WORK  = "~/.montroop/work";
-const FILE  = Machine.home(process.env.TROOP_DIR ?? "~/.montroop") + "/config.json";
+const FILE  = DeviceTools.home(process.env.TROOP_DIR ?? "~/.montroop") + "/config.json";
 
 const LOOK = 2000;
 
@@ -131,8 +131,8 @@ export async function run(given: string | undefined): Promise<void> {
     }
     JOBS.changed();
   };
-  process.on("exit", Machine.end);
-  Machine.end_orphans();
+  process.on("exit", DeviceTools.end);
+  DeviceTools.end_orphans();
   on_stop(() => {
     if (quitting) {
       return;
@@ -156,9 +156,9 @@ function run_job(request: DeviceRequest, url: string, token: string, signal: Abo
   }
   // a run timer's command reaches the server at the address this device does
   if (request.name === "run") {
-    return Machine.run({ ...request, input: { ...request.input, env: { ...(rec(request.input.env) ? request.input.env : {}), TROOP_URL: url } } }, signal);
+    return DeviceTools.run({ ...request, input: { ...request.input, env: { ...(rec(request.input.env) ? request.input.env : {}), TROOP_URL: url } } }, signal);
   }
-  return Machine.run(request, signal);
+  return DeviceTools.run(request, signal);
 }
 
 function sendable_or_its_size(out: Out): Out {
@@ -173,11 +173,11 @@ function on_stop(stop: () => void): void {
 }
 
 async function host(request: DeviceRequest, url: string, token: string, signal: AbortSignal): Promise<{ text: string; fail: boolean }> {
-  const cwd = Machine.agent_dir(request.cwd);
+  const cwd = DeviceTools.agent_dir(request.cwd);
   const lines: string[] = [];
   let fail = false;
   for (const p of [request.input.paths ?? []].flat().map(String)) {
-    const out = await host_one(Machine.at(cwd, p), p, url + "/api/media?who=" + encodeURIComponent(request.cwd) + "&name=", token, signal);
+    const out = await host_one(DeviceTools.at(cwd, p), p, url + "/api/media?who=" + encodeURIComponent(request.cwd) + "&name=", token, signal);
     fail ||= "error" in out;
     const stored = "error" in out ? "" : out.url;
     lines.push("error" in out ? out.error : (media_kind(stored) === null ? "" : "!") + "[" + path.basename(p).replace(/[[\]\\\n]/g, "") + "](" + stored + ")");
@@ -211,7 +211,7 @@ function servers(): string | null {
     const file: unknown = fs.existsSync(FILE) ? JSON.parse(fs.readFileSync(FILE, "utf8")) : {};
     let mcp: unknown = get(file, "mcp") || {};
     if (typeof mcp === "string") {
-      mcp = JSON.parse(mcp.trim().startsWith("{") ? mcp : fs.readFileSync(Machine.home(mcp.trim()), "utf8"));
+      mcp = JSON.parse(mcp.trim().startsWith("{") ? mcp : fs.readFileSync(DeviceTools.home(mcp.trim()), "utf8"));
     }
     said = "";
     return JSON.stringify(mcp);

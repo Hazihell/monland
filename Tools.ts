@@ -5,7 +5,7 @@ import { Owner } from "./Owner.ts";
 import { Push } from "./Push.ts";
 import { Limit } from "./Limit.ts";
 import { type Bg, type BgJob, type DeviceRequest, PING, type Slash } from "./protocol/app.ts";
-import { INT, STR, TOOLS, spec, type Skill } from "./Machine.ts";
+import { INT, STR, TOOLS, spec, type Skill } from "./DeviceTools.ts";
 import { Mcp, NAME_MOST, type Lease, type Servers } from "./Mcp.ts";
 import { Memory } from "./Memory.ts";
 import { Search } from "./Search.ts";
@@ -28,16 +28,16 @@ import { MCP_PREFIX } from "./Wire.ts";
 type Device = {
   who    : string;
   host   : string;
-  terms  : Map<string, Link>;
+  links  : Map<string, Link>;
   requests   : Map<string, Running>;
   skills : Skill[];
   mcp    : config.McpServer[];
   why    : string;
   clash  : string;
-  bg     : { term: string; jobs: Bg[] };
+  bg     : { link_id: string; jobs: Bg[] };
 };
 
-type Running = { term: string; request: DeviceRequest; out: Promise<Out>; end: (out: Out) => void };
+type Running = { link_id: string; request: DeviceRequest; out: Promise<Out>; end: (out: Out) => void };
 
 // a device's request a server before this one started for a subagent's
 // call, kept till the call asks for it again: its device's request again once
@@ -258,9 +258,9 @@ export namespace Tools {
   // scratch folders they are; worker: that agent's name, when one of its
   // subagents is told, who shares them
   export function devices(tools: Tools, id: string, dir: string, worker: string | null): Block {
-    const work  = (d: Device) => [...d.terms.values()][0]?.work;
-    const temp  = (d: Device) => [...d.terms.values()][0]?.scratch ?? work(d);
-    const shell = (d: Device) => [...d.terms.values()][0]?.shell;
+    const work  = (d: Device) => [...d.links.values()][0]?.work;
+    const temp  = (d: Device) => [...d.links.values()][0]?.scratch ?? work(d);
+    const shell = (d: Device) => [...d.links.values()][0]?.shell;
     const line  = ([name, d]: [string, Device]) => Prompts.prompt("device", { name, work: work(d) ?? "", scratch: temp(d) ?? "" }) + (shell(d) ? Prompts.prompt("device-shell", { shell: shell(d) ?? "" }) : "");
     const lines = opened(tools).map(line);
     const shared = worker === null ? "" : " " + Prompts.prompt("devices-shared", { agent: worker });
@@ -282,7 +282,7 @@ export namespace Tools {
   }
 
   export async function look(tools: Tools, only: string | null = null): Promise<void> {
-    const live = opened(tools).filter(([name, d]) => (only === null || name === only) && [...d.terms.values()].some((t) => t.live()));
+    const live = opened(tools).filter(([name, d]) => (only === null || name === only) && [...d.links.values()].some((t) => t.live()));
     await Promise.all(live.map(async ([name, d]) => {
       const run = start_request(tools, name, { name: "skills", input: {}, cwd: "main" }, crypto.randomUUID());
       if (typeof run === "string") {
@@ -602,7 +602,7 @@ export namespace Tools {
     if (own !== undefined) {
       return { name: own, rejoined: true };
     }
-    const held = (d: Device | undefined) => d !== undefined && (d.who === who || kept.has(d.who) || [...d.terms.values()].some((t) => t.live()));
+    const held = (d: Device | undefined) => d !== undefined && (d.who === who || kept.has(d.who) || [...d.links.values()].some((t) => t.live()));
     let name = host;
     for (let k = 2; held(tools.devices.get(name)); k++) {
       name = host + "-" + k;
@@ -610,49 +610,49 @@ export namespace Tools {
     return { name, rejoined: false };
   }
 
-  export function attach(tools: Tools, term: string, host: string, who: string, link: Link, kept: Set<string>): string {
+  export function attach(tools: Tools, link_id: string, host: string, who: string, link: Link, kept: Set<string>): string {
     const { name, rejoined } = device_name(tools, host, who, kept);
     if (!rejoined) {
       forget(tools, name);
     }
-    const d: Device = tools.devices.get(name) ?? { who, host, terms: new Map(), requests: new Map(), skills: [], mcp: [], why: "", clash: "", bg: { term: "", jobs: [] } };
-    d.terms.set(term, link);
+    const d: Device = tools.devices.get(name) ?? { who, host, links: new Map(), requests: new Map(), skills: [], mcp: [], why: "", clash: "", bg: { link_id: "", jobs: [] } };
+    d.links.set(link_id, link);
     tools.devices.set(name, d);
-    for (const old of [...d.terms.keys()]) {
-      if (old !== term) {
+    for (const old of [...d.links.keys()]) {
+      if (old !== link_id) {
         detach(tools, old, name, "restarted");
       }
     }
     for (const [id, k] of tools.kept) {
       if (k.device === name && !k.tracked && !k.settled) {
         k.tracked = true;
-        void track(d, id, term, k.request).out.then(k.end);
+        void track(d, id, link_id, k.request).out.then(k.end);
       }
     }
-    sync(d, term, () => true);
+    sync(d, link_id, () => true);
     void look(tools, name);
     plug(tools);
     return name;
   }
 
-  function sync(d: Device, term: string, fresh: (id: string) => boolean): void {
-    const send = d.terms.get(term)?.send ?? (() => {});
-    const mine = [...d.requests].filter(([, j]) => j.term === term);
+  function sync(d: Device, link_id: string, fresh: (id: string) => boolean): void {
+    const send = d.links.get(link_id)?.send ?? (() => {});
+    const mine = [...d.requests].filter(([, j]) => j.link_id === link_id);
     send({ $: "jobs", ids: mine.map(([id]) => id) });
     mine.filter(([id]) => fresh(id)).forEach(([id, j]) => send({ $: "job", id, job: j.request }));
   }
 
-  export function detach(tools: Tools, term: string, device: string, how = "stopped"): void {
+  export function detach(tools: Tools, link_id: string, device: string, how = "stopped"): void {
     const d = tools.devices.get(device);
-    if (d === undefined || !d.terms.delete(term)) {
+    if (d === undefined || !d.links.delete(link_id)) {
       return;
     }
     for (const request of d.requests.values()) {
-      if (request.term === term) {
+      if (request.link_id === link_id) {
         request.end({ text: "The device " + device + " that ran this " + how + ".", fail: true });
       }
     }
-    if (d.bg.term === term) {
+    if (d.bg.link_id === link_id) {
       jobs_gone(tools, device, d, how);
     }
     plug(tools);
@@ -669,13 +669,13 @@ export namespace Tools {
         tools.seats.get(job.agent)?.ran(job.tag, "gone", said);
       }
     }
-    d.bg = { term: "", jobs: [] };
+    d.bg = { link_id: "", jobs: [] };
   }
 
-  export function running(tools: Tools, device: string, term: string, jobs: unknown): void {
+  export function running(tools: Tools, device: string, link_id: string, jobs: unknown): void {
     const d = tools.devices.get(device);
     if (d !== undefined) {
-      d.bg = { term, jobs: items(jobs).map((j) => ({ id: text_of(get(j, "id")), agent: text_of(get(j, "agent")), command: text_of(get(j, "command")), since: Number(get(j, "since")), ...(typeof get(j, "tag") === "string" ? { tag: String(get(j, "tag")) } : {}), ...(typeof get(j, "session") === "string" ? { session: String(get(j, "session")), ask: Number(get(j, "ask") ?? 0) } : {}) })) };
+      d.bg = { link_id: link_id, jobs: items(jobs).map((j) => ({ id: text_of(get(j, "id")), agent: text_of(get(j, "agent")), command: text_of(get(j, "command")), since: Number(get(j, "since")), ...(typeof get(j, "tag") === "string" ? { tag: String(get(j, "tag")) } : {}), ...(typeof get(j, "session") === "string" ? { session: String(get(j, "session")), ask: Number(get(j, "ask") ?? 0) } : {}) })) };
       tools.hub.change();
     }
   }
@@ -693,7 +693,7 @@ export namespace Tools {
   // which stays its own across restarts as its name may not; null: none has
   export function signin(tools: Tools, device: string): string | null {
     const d = tools.devices.get(device);
-    return d?.terms.get(d.bg.term)?.live() === true ? d.who : null;
+    return d?.links.get(d.bg.link_id)?.live() === true ? d.who : null;
   }
 
   // the jobs mine picks of those that run on the devices now
@@ -701,18 +701,18 @@ export namespace Tools {
     return [...tools.devices].flatMap(([device, d]) => d.bg.jobs.filter(mine).map((j) => ({ device, id: j.id })));
   }
 
-  function detach_unless_back(tools: Tools, term: string, device: string, link: Link): void {
-    if (tools.devices.get(device)?.terms.get(term) === link && !link.live()) {
-      detach(tools, term, device, "went away");
+  function detach_unless_back(tools: Tools, link_id: string, device: string, link: Link): void {
+    if (tools.devices.get(device)?.links.get(link_id) === link && !link.live()) {
+      detach(tools, link_id, device, "went away");
     }
   }
 
-  export function lost(tools: Tools, term: string, device: string): void {
-    const link = tools.devices.get(device)?.terms.get(term);
+  export function lost(tools: Tools, link_id: string, device: string): void {
+    const link = tools.devices.get(device)?.links.get(link_id);
     if (link === undefined || link.live()) {
       return;
     }
-    setTimeout(() => detach_unless_back(tools, term, device, link), GRACE).unref?.();
+    setTimeout(() => detach_unless_back(tools, link_id, device, link), GRACE).unref?.();
     plug(tools);
   }
 
@@ -722,7 +722,7 @@ export namespace Tools {
       return;
     }
     tools.devices.delete(device);
-    d.terms.clear();
+    d.links.clear();
     for (const request of [...d.requests.values()]) {
       request.end({ text: "The device " + device + " that ran this was signed out.", fail: true });
     }
@@ -788,7 +788,7 @@ export namespace Tools {
   }
 
   function live(d: Device | undefined): boolean {
-    return d !== undefined && [...d.terms.values()].some((t) => t.live());
+    return d !== undefined && [...d.links.values()].some((t) => t.live());
   }
 
   // a turn of who's starts, and ends
@@ -819,13 +819,13 @@ export namespace Tools {
   }
 
   export function opened(tools: Tools): [string, Device][] {
-    return [...tools.devices].filter(([, d]) => d.terms.size > 0).sort(([a], [b]) => Mcp.by_name(a, b));
+    return [...tools.devices].filter(([, d]) => d.links.size > 0).sort(([a], [b]) => Mcp.by_name(a, b));
   }
 
   function open(tools: Tools, device: string): Device | string {
     const d = tools.devices.get(device);
     const open = opened(tools).map(([name]) => name).join(", ") || "none";
-    if (d === undefined || d.terms.size === 0) {
+    if (d === undefined || d.links.size === 0) {
       return "No device " + device + " is open (its Montroop device isn't running). Open: " + open + ". Only the user starts it, so don't retry or wait: end your turn, saying what is left.";
     }
     return d;
@@ -848,22 +848,22 @@ export namespace Tools {
     if (typeof d === "string") {
       return d;
     }
-    const terms = [...d.terms];
-    const [term] = terms.filter(([, t]) => t.live()).at(-1) ?? terms[terms.length - 1];
-    const run = track(d, id, term, request);
-    sync(d, term, (x) => x === id);
+    const links = [...d.links];
+    const [link_id] = links.filter(([, l]) => l.live()).at(-1) ?? links[links.length - 1];
+    const run = track(d, id, link_id, request);
+    sync(d, link_id, (x) => x === id);
     return run;
   }
 
-  function track(d: Device, id: string, term: string, request: DeviceRequest): Running {
+  function track(d: Device, id: string, link_id: string, request: DeviceRequest): Running {
     const { promise, resolve } = Promise.withResolvers<Out>();
     const end = (out: Out) => {
       if (d.requests.delete(id)) {
-        sync(d, term, () => false);
+        sync(d, link_id, () => false);
         resolve(out);
       }
     };
-    const run = { term, request, out: promise, end };
+    const run = { link_id, request, out: promise, end };
     d.requests.set(id, run);
     return run;
   }

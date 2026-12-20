@@ -2,7 +2,7 @@ import type { Vendor } from "./lib/pick.ts";
 import { AGAIN, type Ask, type Event, TRIES } from "./protocol/model.ts";
 import { ChatGPT } from "./ChatGPT.ts";
 import * as config from "./Config.ts";
-import { Machine } from "./Machine.ts";
+import { DeviceTools } from "./DeviceTools.ts";
 import type { Limits } from "./Wire.ts";
 import { limit_note } from "./lib/time.ts";
 
@@ -135,7 +135,7 @@ export namespace Limit {
   // (lift) or the service says the limit is gone (poll)
   export async function wait(on: Account, ms: number, signal: AbortSignal, how: { probe?: () => void; extra?: boolean } = {}): Promise<void> {
     if (ms < LONG) {
-      return Machine.nap(ms, signal);
+      return DeviceTools.nap(ms, signal);
     }
     const wake = new AbortController();
     const poke = () => wake.abort();
@@ -145,7 +145,7 @@ export namespace Limit {
       poll_soon(me.key);
     }
     try {
-      await Machine.nap(ms, AbortSignal.any([signal, wake.signal]));
+      await DeviceTools.nap(ms, AbortSignal.any([signal, wake.signal]));
     } finally {
       PARKED.delete(me);
       poll_off(me.key);

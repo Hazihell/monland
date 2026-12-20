@@ -5,7 +5,7 @@ import type * as config from "./Config.ts";
 import { err_why } from "./lib/err.ts";
 import { get, list as items, rec, text_of } from "./lib/json.ts";
 import type { DeviceRequest } from "./protocol/app.ts";
-import { Machine, WIN } from "./Machine.ts";
+import { DeviceTools, WIN } from "./DeviceTools.ts";
 
 type Link = {
   ask   : (method: string, params: object, signal: AbortSignal) => Promise<unknown>;
@@ -126,8 +126,8 @@ export namespace Mcp {
   export async function list(servers: Servers, all: Lease): Promise<Spec[]> {
     const on = [...all.values()].sort((a, b) => by_name(a.conf.name, b.conf.name));
     const waited = new AbortController();
-    const late = Machine.nap(LIST_MS, waited.signal).then(() => null);
-    const now = Machine.nap(0, waited.signal).then(() => null);
+    const late = DeviceTools.nap(LIST_MS, waited.signal).then(() => null);
+    const now = DeviceTools.nap(0, waited.signal).then(() => null);
     try {
       const lists = await Promise.all(on.map((s) => tools(servers, s, kept(s) === null || s.stale ? late : now)));
       return lists.flat();
@@ -511,7 +511,7 @@ export namespace Mcp {
         try {
           process.kill(-proc.pid, "SIGTERM");
         } catch {}
-        setTimeout(() => Machine.kill(-proc.pid), KILL_AFTER_TERM_MS).unref();
+        setTimeout(() => DeviceTools.kill(-proc.pid), KILL_AFTER_TERM_MS).unref();
       }
     };
     (async () => {

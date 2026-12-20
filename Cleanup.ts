@@ -11,7 +11,7 @@ import * as path from "node:path";
 import * as config from "./Config.ts";
 import { Disk } from "./Disk.ts";
 import { err_why } from "./lib/err.ts";
-import { Machine } from "./Machine.ts";
+import { DeviceTools } from "./DeviceTools.ts";
 import { Session } from "./Session.ts";
 import { Sessions } from "./Sessions.ts";
 import { Team } from "./Team.ts";
@@ -137,7 +137,7 @@ export namespace Cleanup {
 
   function scratch(before: number): Left[] {
     const owned = Session.list(null).map((s) => s.worktree);
-    const left = Team.all().flatMap((a) => candidates(Machine.agent_dir(a.id)).filter((c) => !owned.some((w) => overlaps(w, c))).flatMap((c) => swept(a.id, c, before)));
+    const left = Team.all().flatMap((a) => candidates(DeviceTools.agent_dir(a.id)).filter((c) => !owned.some((w) => overlaps(w, c))).flatMap((c) => swept(a.id, c, before)));
     Session.repos().filter((r) => fs.existsSync(r)).forEach(Worktree.prune);
     return left;
   }

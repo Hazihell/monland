@@ -54,7 +54,7 @@ import { Wire } from "./Wire.ts";
 
 const TURN = "the main turn";
 
-// a message's /name: its first word, if a skill's name (Machine.skills)
+// a message's /name: its first word, if a skill's name (DeviceTools.skills)
 const SLASH = /^\/([a-z0-9-]{1,64})(?=\s|$)/;
 
 // agent: the chat a browser shows, by its agent's id; joined: when it linked
@@ -2213,7 +2213,7 @@ export namespace Main {
 
   // the scratch folders a delete can't reach: on devices not open now
   function left(chat: Chat): string[] {
-    return [...tools.devices].filter(([, d]) => ![...d.terms.values()].some((t) => t.live())).map(([name, d]) => name + ": " + ([...d.terms.values()][0]?.scratch ?? "~/.montroop/scratch") + "/" + chat.who);
+    return [...tools.devices].filter(([, d]) => ![...d.links.values()].some((t) => t.live())).map(([name, d]) => name + ": " + ([...d.links.values()][0]?.scratch ?? "~/.montroop/scratch") + "/" + chat.who);
   }
 
   async function forget(chat: Chat): Promise<Answer> {
