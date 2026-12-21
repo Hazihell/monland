@@ -7,7 +7,7 @@ import { write_whole } from "./Write.ts";
 
 // what the mons learned about the user that must not fade with the
 // memory's compression: one line each, in pins.json in Monhive's dir.
-// mons: the mons it holds for, with their submons (null: every
+// for: the mons it holds for, with their submons (null: every
 // mon); ids run in one sequence across them all. A pin
 // with until is temporary; a lasting one leaves when unused for STALE days
 export type Pin = {
@@ -15,7 +15,7 @@ export type Pin = {
   text  : string;
   from  : number | null;
   until : string | null;
-  mons  : string[] | null;
+  for  : string[] | null;
   made  : string;
   used  : string;
 };
@@ -64,7 +64,7 @@ export function read(): Pin[] {
 }
 
 function sees(pin: Pin, mon: string): boolean {
-  return pin.mons === null || pin.mons.includes(mon);
+  return pin.for === null || pin.for.includes(mon);
 }
 
 function name(id: string): string {
@@ -75,7 +75,7 @@ function name(id: string): string {
 // mon for a shared one or one whose mons are all archived
 export function homes(pin: Pin): string[] {
   const active = Team.active().map((a) => a.id);
-  const own = (pin.mons ?? []).filter((id) => active.includes(id));
+  const own = (pin.for ?? []).filter((id) => active.includes(id));
   return own.length === 0 ? [Team.first().id] : own;
 }
 
@@ -100,9 +100,9 @@ export function block(mon: string, for_mon: boolean): Block {
     return { text: pins.length === 0 ? "" : SUB_HEAD + "\n" + pins.map(line).join("\n") + "\n\n", mark: false };
   }
   const lines = (group: Pin[], also: (pin: Pin) => string) => (group.length === 0 ? "(None yet.)" : group.map((pin) => line(pin) + also(pin)).join("\n"));
-  const others = (pin: Pin) => (pin.mons ?? []).filter((id) => id !== mon);
-  const shared = lines(pins.filter((pin) => pin.mons === null), () => "");
-  const own = lines(pins.filter((pin) => pin.mons !== null), (pin) => (others(pin).length === 0 ? "" : " (also for " + scope(others(pin)) + ")"));
+  const others = (pin: Pin) => (pin.for ?? []).filter((id) => id !== mon);
+  const shared = lines(pins.filter((pin) => pin.for === null), () => "");
+  const own = lines(pins.filter((pin) => pin.for !== null), (pin) => (others(pin).length === 0 ? "" : " (also for " + scope(others(pin)) + ")"));
   return { text: [HEAD, ALL, shared, YOU, own].join("\n") + "\n\n", mark: false };
 }
 
@@ -128,8 +128,8 @@ export function sweep(day = today()): { pin: Pin; why: string }[] {
 
 // a mon deleted: it leaves its pins, and the pins only it had go
 export function drop(mon: string): void {
-  const pins = read().map((pin) => ({ ...pin, mons: pin.mons?.filter((id) => id !== mon) ?? null }));
-  write(pins.filter((pin) => pin.mons === null || pin.mons.length > 0));
+  const pins = read().map((pin) => ({ ...pin, for: pin.for?.filter((id) => id !== mon) ?? null }));
+  write(pins.filter((pin) => pin.for === null || pin.for.length > 0));
 }
 
 export function unpin(id: number): Pin | null {
@@ -188,9 +188,9 @@ function for_ids(want: unknown, mon: string): string[] | null | string {
 // of them is full
 function full_why(pins: Pin[], mons: string[] | null): string | null {
   if (mons === null) {
-    return pins.filter((p) => p.mons === null).length >= CAP ? "There are " + CAP + " pins for the whole team, the most kept: propose merges or drops to the user first." : null;
+    return pins.filter((p) => p.for === null).length >= CAP ? "There are " + CAP + " pins for the whole team, the most kept: propose merges or drops to the user first." : null;
   }
-  const at = mons.find((id) => pins.filter((p) => p.mons?.includes(id) === true).length >= CAP);
+  const at = mons.find((id) => pins.filter((p) => p.for?.includes(id) === true).length >= CAP);
   return at === undefined ? null : name(at) + " has " + CAP + " pins of its own, the most kept: propose merges or drops to the user first.";
 }
 
@@ -211,7 +211,7 @@ export function tool(args: Record<string, unknown>, mon: string, day = today()):
       if (why !== null) {
         return { text: why, fail: true };
       }
-      const pin: Pin = { id: Math.max(0, ...all.map((p) => p.id)) + 1, ...f, mons: to, made: day, used: day };
+      const pin: Pin = { id: Math.max(0, ...all.map((p) => p.id)) + 1, ...f, for: to, made: day, used: day };
       write([...all, pin]);
       return { text: "Pinned for " + scope(to) + ": " + line(pin), fail: false };
     }
@@ -222,7 +222,7 @@ export function tool(args: Record<string, unknown>, mon: string, day = today()):
         return { text: "No pin " + String(args.id) + ".", fail: true };
       }
       const f = fields({ text: old.text, from: old.from, until: old.until, ...args });
-      const to = args.for === undefined ? old.mons : for_ids(args.for, mon);
+      const to = args.for === undefined ? old.for : for_ids(args.for, mon);
       if (typeof f === "string" || typeof to === "string") {
         return { text: typeof f === "string" ? f : String(to), fail: true };
       }
@@ -230,7 +230,7 @@ export function tool(args: Record<string, unknown>, mon: string, day = today()):
       if (why !== null) {
         return { text: why, fail: true };
       }
-      const pin: Pin = { ...old, ...f, mons: to, used: day };
+      const pin: Pin = { ...old, ...f, for: to, used: day };
       write(all.map((p) => (p === old ? pin : p)));
       return { text: "Replaced " + line(old) + "\nwith " + line(pin) + ", for " + scope(to), fail: false };
     }

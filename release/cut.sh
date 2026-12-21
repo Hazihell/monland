@@ -149,7 +149,7 @@ echo "== publish"
 git -C "$REL" tag -a "$TAG" -m "monhive $VER" HEAD
 git -C "$REL" push origin "$TAG" 2>&1 | tail -1
 LATEST=(--latest); [ -z "$RC" ] || LATEST=(--prerelease --latest=false)
-timeout 1800 $GH release create "$TAG" -R Hazihell/monhive --verify-tag "${LATEST[@]}" --title "$VER" --notes-file "$B/notes.md" \
+timeout 1800 $GH release create "$TAG" -R Hazihell/montroop --verify-tag "${LATEST[@]}" --title "$VER" --notes-file "$B/notes.md" \
   install.sh install.ps1 SHA256SUMS install.sh.sig install.ps1.sig SHA256SUMS.sig monhive-$VER-*.tar.gz monhive-$VER-windows-*.zip 2>&1 | tail -1
 if [ -z "$RC" ]; then
   curl -sI https://github.com/Hazihell/montroop/releases/latest | grep -i '^location'

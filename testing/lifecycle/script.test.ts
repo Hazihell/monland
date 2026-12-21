@@ -185,7 +185,7 @@ function decrypt(body: Buffer, ua: crypto.ECDH, auth: Buffer): string {
 // (the time it set)
 async function due(k: Monhive, id: string): Promise<string> {
   await k.kill();
-  const file = path.join(k.dir, "agents", k.mon, "view.json");
+  const file = path.join(k.dir, "mons", k.mon, "chat.json");
   const view = JSON.parse(fs.readFileSync(file, "utf8")) as { timers: Json[] };
   const at = new Date(Date.now() - 1000).toISOString();
   view.timers = view.timers.map((x) => (x.id === id ? { ...x, at } : x));
@@ -216,7 +216,7 @@ async function link(k: Monhive, name: string, signin: string): Promise<Link> {
 
 // the mon's timers as its chat keeps them
 function timers(k: Monhive): Array<{ id: string; at: string; run: { failed: number; owed: string | null } }> {
-  return (JSON.parse(fs.readFileSync(path.join(k.dir, "agents", k.mon, "view.json"), "utf8")) as { timers: Array<{ id: string; at: string; run: { failed: number; owed: string | null } }> }).timers;
+  return (JSON.parse(fs.readFileSync(path.join(k.dir, "mons", k.mon, "chat.json"), "utf8")) as { timers: Array<{ id: string; at: string; run: { failed: number; owed: string | null } }> }).timers;
 }
 
 // a run timer the mon schedules with its schedule tool, on device box,

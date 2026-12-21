@@ -106,7 +106,7 @@ export async function smoke(bin: string): Promise<void> {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "monhive-smoke-"));
   const site = "http://127.0.0.1:" + (await free_port());
   const pick = "claude-sub:haiku-5.5:low:slow";
-  const env = { ...process.env, MONHIVE_DIR: tmp, MONHIVE_SERVICE: "serve", MONHIVE_VENDORS: "claude-sub", MONHIVE_PICK: pick, MONHIVE_COMPACTOR: pick, MONHIVE_CLAUDE: config.CLAUDE };
+  const env = { ...process.env, MONHIVE_DIR: tmp, MONHIVE_SERVICE: "serve", MONHIVE_VENDORS: "claude-sub", MONHIVE_DEFAULT_MODEL: pick, MONHIVE_SUMMARY_MODEL: pick, MONHIVE_CLAUDE: config.CLAUDE };
   const server = Bun.spawn([bin, "serve", site.replace(/.*:/, "")], { env, stdout: Bun.file(tmp + "/out.log"), stderr: Bun.file(tmp + "/out.log") });
   try {
     await until("server", UP, async () => ((await fetch(site)).ok ? true : null));

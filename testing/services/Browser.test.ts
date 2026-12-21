@@ -10,7 +10,7 @@ fs.writeFileSync(path.join(bin, "agent-browser"), "#!/bin/sh\necho \"cwd=$PWD\"\
 fs.writeFileSync(path.join(DIR, "config.json"), JSON.stringify({ agent_browser: path.join(bin, "agent-browser") }));
 const { BIN, Browser } = await import("../../Browser.ts");
 
-const dir = path.join(DIR, "sessions", "5e551011");
+const dir = path.join(DIR, "submons", "5e551011");
 Browser.make(dir, "5e551011");
 
 function browser(...args: string[]): { code: number; out: string[]; err: string } {

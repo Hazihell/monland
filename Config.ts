@@ -13,8 +13,8 @@ export type From = "env" | "file" | "default";
 
 type Made = {
   offer     : Offer;
-  pick      : Pick;
-  compactor : Pick;
+  default_model : Pick;
+  summary_model : Pick;
   context   : number;
   archive   : number;
   worktree  : number;
@@ -47,15 +47,15 @@ export const SHARE = process.platform === "win32" ? (process.env.LOCALAPPDATA ??
 export const KEYS_PATH = DIR + "/keys.json";
 
 export const SETTINGS: Setting[] = [
-  { key: "vendors",   def: "claude-api",                        server_only: false },
-  { key: "models",    def: LABELS.join(),                       server_only: false },
-  { key: "pick",      def: "claude-api:sonnet-5.5:medium:slow", server_only: false },
-  { key: "compactor", def: "claude-api:sonnet-5.5:medium:slow", server_only: false },
-  { key: "compactor_context", def: "4",                         server_only: false },
-  { key: "thinking",  def: "off",                               server_only: false },
-  { key: "archive_days",  def: "3",                             server_only: false },
-  { key: "worktree_days", def: "14",                            server_only: false },
-  { key: "after",     def: "",                                  server_only: true },
+  { key: "vendors",         def: "claude-api",                        server_only: false },
+  { key: "models",          def: LABELS.join(),                       server_only: false },
+  { key: "default_model",   def: "claude-api:sonnet-5.5:medium:slow", server_only: false },
+  { key: "summary_model",   def: "claude-api:sonnet-5.5:medium:slow", server_only: false },
+  { key: "summary_context", def: "4",                                 server_only: false },
+  { key: "thinking",        def: "off",                               server_only: false },
+  { key: "archive_days",    def: "3",                                 server_only: false },
+  { key: "worktree_days",   def: "14",                                server_only: false },
+  { key: "after",           def: "",                                  server_only: true },
 ];
 
 const USABLE: Record<Vendor, string> = {
@@ -125,9 +125,9 @@ export const OFFER: Offer = MADE.offer;
 
 export let   AFTER      = MADE.after;
 export let   THINKING   = MADE.thinking;
-export let   PICK       = MADE.pick;
+export let   PICK       = MADE.default_model;
 
-export let   SUMMARY_MODEL  = MADE.compactor;
+export let   SUMMARY_MODEL  = MADE.summary_model;
 export let   SUMMARY_CONTEXT = MADE.context;
 export let   ARCHIVE_DAYS  = MADE.archive;
 export let   WORKTREE_DAYS = MADE.worktree;
@@ -157,7 +157,7 @@ export function config_value(file: Record<string, unknown>, key: string): string
 
 export function config_default(file: Record<string, unknown>, key: string): { value: string; why: string } {
   const def = SETTINGS.find((s) => s.key === key)?.def ?? "";
-  if (key !== "vendors" && key !== "pick" && key !== "compactor") {
+  if (key !== "vendors" && key !== "default_model" && key !== "summary_model") {
     return { value: def, why: "" };
   }
   return key === "vendors" ? config_default_vendors(file, def, config_usable()) : config_default_pick(file, def, config_usable());
@@ -183,7 +183,7 @@ function config_default_pick(file: Record<string, unknown>, def: string, usable:
 }
 
 function config_named(file: Record<string, unknown>): Vendor[] {
-  const set = ["pick", "compactor"].map((key) => config_env_value(key) ?? config_str(file[key]) ?? "");
+  const set = ["default_model", "summary_model"].map((key) => config_env_value(key) ?? config_str(file[key]) ?? "");
   let profiles: unknown = file.profiles;
   try {
     profiles = process.env.MONHIVE_PROFILES === undefined ? profiles : JSON.parse(process.env.MONHIVE_PROFILES);
@@ -346,9 +346,9 @@ export function config_make(file: Record<string, unknown>): Made {
   offer.profiles = config_profiles(file, offer);
   return {
     offer,
-    pick      : config_run("pick", config_value(file, "pick"), offer),
-    compactor : config_run("compactor", config_value(file, "compactor"), offer),
-    context   : summary_context_read(config_value(file, "compactor_context")),
+    default_model : config_run("default_model", config_value(file, "default_model"), offer),
+    summary_model : config_run("summary_model", config_value(file, "summary_model"), offer),
+    context   : summary_context_read(config_value(file, "summary_context")),
     archive   : config_days(file, "archive_days"),
     worktree  : config_days(file, "worktree_days"),
     after     : config_value(file, "after"),
@@ -372,7 +372,7 @@ export function config_mcp_off(off: string[]): void {
 function summary_context_read(text: string): number {
   const kb = Number(text.trim());
   if (!/^\d+$/.test(text.trim()) || kb < 1 || kb > 128) {
-    throw new Error("config: compactor_context is no whole number of KB from 1 to 128: " + text);
+    throw new Error("config: summary_context is no whole number of KB from 1 to 128: " + text);
   }
   return kb * 1000;
 }
@@ -531,8 +531,8 @@ export function config_reload(): void {
   OFFER.vendors = made.offer.vendors;
   OFFER.models = made.offer.models;
   OFFER.profiles = made.offer.profiles;
-  PICK = made.pick;
-  SUMMARY_MODEL = made.compactor;
+  PICK = made.default_model;
+  SUMMARY_MODEL = made.summary_model;
   SUMMARY_CONTEXT = made.context;
   ARCHIVE_DAYS = made.archive;
   WORKTREE_DAYS = made.worktree;

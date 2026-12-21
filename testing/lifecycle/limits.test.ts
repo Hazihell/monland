@@ -46,17 +46,17 @@ async function replies(k: Monhive, from: string): Promise<string[]> {
   return all.slice(all.findIndex((m) => m.text.startsWith(from))).filter((m) => m.kind === "reply").map((m) => m.text);
 }
 
-// the mon's reply to t's first message, long enough for its compactor to
-// summarize, the compactor's call for it refused by a usage limit an hour
+// the mon's reply to t's first message, long enough for a summary to
+// take in, the summary call for it refused by a usage limit an hour
 // away, which every call on the account then meets till fake.lift(reset)
 async function summary_model_limited(k: Monhive, t: string, reset: number): Promise<void> {
-  await fake.next(t + ": one", { what: "reply", text: t + "-answer, a long reply the compactor summarizes. ".repeat(14) });
+  await fake.next(t + ": one", { what: "reply", text: t + "-answer, a long reply a summary takes in. ".repeat(14) });
   await fake.next("Summary: " + t + "-answer", { what: "error", kind: "usage-limit", reset });
   await k.tell(t + ": one");
-  await until("its compactor to wait on the limit", async () => (await state(k)).again?.limit === true);
+  await until("its summary to wait on the limit", async () => (await state(k)).again?.limit === true);
 }
 
-test.concurrent("a compactor call waiting out a usage limit asks again as soon as another call on its account gets through", async () => {
+test.concurrent("a summary call waiting out a usage limit asks again as soon as another call on its account gets through", async () => {
   const k = await Monhive.up(SUB);
   const t = tag();
   const reset = away();
@@ -65,7 +65,7 @@ test.concurrent("a compactor call waiting out a usage limit asks again as soon a
   await fake.next(t + ": hi", { what: "reply", text: t + "-other" });
   await k.tell(t + ": hi", await other(k));
 
-  await until("its compactor asked again", async () => (await fake.seen("Summary: " + t + "-answer")).length >= 2);
+  await until("its summary asked again", async () => (await fake.seen("Summary: " + t + "-answer")).length >= 2);
 });
 
 test.concurrent("a new message asks the service again rather than wait behind a usage limit that's gone", async () => {

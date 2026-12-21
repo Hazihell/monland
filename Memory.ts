@@ -23,9 +23,9 @@ export const TOKEN = 3;
 type Root = Msg & { i: number; size: number; date: string };
 
 // from: the mon whose message it is, by id
-// held: what a held call's event that made it is known by (MonTurn), so a
+// replay_key: what a held call's event that made it is known by (MonTurn), so a
 // replay after a restart doesn't log it twice
-export type Msg = { kind: Kind; text: string; date?: string; images?: string[]; imported?: boolean; line?: string; more?: boolean; page?: boolean; act?: string; from?: string; held?: string; signed_out?: Whose } & Pair;
+export type Msg = { kind: Kind; text: string; date?: string; images?: string[]; imported?: boolean; line?: string; more?: boolean; page?: boolean; act?: string; from?: string; replay_key?: string; signed_out?: Whose } & Pair;
 
 // result: a tool call's message holds its result too, after the newline
 // at result in its whole text
@@ -36,7 +36,7 @@ type Part = { l: number; i: number };
 type View = { parts: Part[]; size: number; batch: boolean; high: number };
 
 type Sum = Part & { kind: Served };
-type Served = "compactor" | "import";
+type Served = "summary" | "import";
 
 export type Share = Omit<Ask, "blocks">;
 
@@ -50,11 +50,11 @@ type Slot = { k: number; at: number; day: number; length: number } | null;
 
 type Kept = { parts: Array<[number, number]>; batch: boolean };
 
-type Saved = Kept & { seen: Kept; pick: object | null; goal: string | null; work: string[]; timers: Timer[]; talk: number | null; leader: boolean; lines: number; manage: boolean | null; used: number | null; used_at: number; origin: string | null };
+type Saved = Kept & { seen: Kept; pick: object | null; goal: string | null; work: string[]; timers: Timer[]; conversation: number | null; overview: boolean; overview_lines: number; manage: boolean | null; used: number | null; used_at: number; origin: string | null };
 
-// main: the run's inbox, as it was last; held: what came for an archived
+// mon: the run's inbox, as it was last; parked: what came for an archived
 // mon, delivered on its restore
-type Queues = { main: Pending[]; held: Pending[] };
+type Queues = { mon: Pending[]; parked: Pending[] };
 
 type Rec = { i?: number; l?: number; act?: string; ans?: object };
 
@@ -67,26 +67,26 @@ type Logs = {
   open   : number;
 };
 
-// leader: each turn sees lines of the other mons' memories, this many
+// overview: each turn sees overview_lines of the other mons' memories
 type Chosen = {
-  pick   : object | null;
-  goal   : string | null;
-  talk   : number | null;
-  leader : boolean;
-  lines  : number;
-  // manage: may use the agents tool (null: only the first)
-  manage : boolean | null;
-  talked : Map<number, number>;
-  used   : number | null;
-  used_at: number;
-  work   : string[];
-  timers : Timer[];
-  origin : string | null;
+  pick           : object | null;
+  goal           : string | null;
+  conversation   : number | null;
+  overview       : boolean;
+  overview_lines : number;
+  // manage: may use the mons tool (null: only the first)
+  manage         : boolean | null;
+  talked         : Map<number, number>;
+  used           : number | null;
+  used_at        : number;
+  work           : string[];
+  timers         : Timer[];
+  origin         : string | null;
 };
 
 type Unlogged = {
   queue  : Pending[];
-  held   : Pending[];
+  parked : Pending[];
 };
 
 type Tree = {
@@ -139,9 +139,9 @@ const PIECE = 2 ** 20;
 const NODE_RULER = "-".repeat(NODE);
 
 
-const IMAGES = "/docs/images/";
+const IMAGES = "/images/";
 
-const MEDIA_DIR = "/docs/media/";
+const MEDIA_DIR = "/media/";
 
 const PAGE_MAX = 4 * 2 ** 20;
 
@@ -151,24 +151,24 @@ export namespace Memory {
   export function load(dir: string, share: Memory["share"], acted: Memory["acted"]): Memory {
     fs.mkdirSync(dir, { recursive: true });
     const mem: Memory = {
-      dir, fds: new Map(), count: 0, open: 0, pick: null, goal: null, talk: null, leader: false, lines: OVERVIEW_LINES, manage: null, talked: new Map(), used: null, used_at: 0, work: [], timers: [], origin: null, queue: [], held: [], nodes: new Map(), ready: [[], []],
+      dir, fds: new Map(), count: 0, open: 0, pick: null, goal: null, conversation: null, overview: false, overview_lines: OVERVIEW_LINES, manage: null, talked: new Map(), used: null, used_at: 0, work: [], timers: [], origin: null, queue: [], parked: [], nodes: new Map(), ready: [[], []],
       view: { parts: [], size: 0, batch: false, high: VIEW_HIGH }, seen: { parts: [], size: 0, batch: false, high: config.SUMMARY_CONTEXT },
       busy: new Map(), sides: new Map(), calls: new Map(), hold: [null, "paused"], done: false, wait: new Set(), share, acted, again: null,
     };
     const stored = saved(dir);
     mem.pick = stored?.pick ?? null;
     mem.goal = stored?.goal ?? null;
-    mem.talk = stored?.talk ?? null;
-    mem.leader = stored?.leader ?? false;
-    mem.lines = stored?.lines ?? OVERVIEW_LINES;
+    mem.conversation = stored?.conversation ?? null;
+    mem.overview = stored?.overview ?? false;
+    mem.overview_lines = stored?.overview_lines ?? OVERVIEW_LINES;
     mem.manage = stored?.manage ?? null;
     mem.used = stored?.used ?? null;
     mem.work = stored?.work ?? [];
     mem.timers = stored?.timers ?? [];
     mem.origin = stored?.origin ?? null;
     const queued = queues(dir);
-    mem.queue = queued.main;
-    mem.held = queued.held;
+    mem.queue = queued.mon;
+    mem.parked = queued.parked;
     index(mem, "main");
     index(mem, "tree");
     mem.count = fs.statSync(dir + "/main.index").size / SLOT;
@@ -186,7 +186,7 @@ export namespace Memory {
 
   function saved(dir: string): Saved | null {
     try {
-      return JSON.parse(fs.readFileSync(dir + "/view.json", "utf8")) as Saved;
+      return JSON.parse(fs.readFileSync(dir + "/chat.json", "utf8")) as Saved;
     } catch {
       return null;
     }
@@ -200,9 +200,9 @@ export namespace Memory {
   }
 
   export function save(mem: Memory): void {
-    const file = mem.dir + "/view.json";
+    const file = mem.dir + "/chat.json";
     const [chat, seen] = [mem.view, mem.seen].map((view): Kept => ({ parts: view.parts.map((part) => [part.l, part.i]), batch: view.batch }));
-    fs.writeFileSync(file + ".new", JSON.stringify({ ...chat, seen, pick: mem.pick, goal: mem.goal, talk: mem.talk, leader: mem.leader, lines: mem.lines, manage: mem.manage, used: mem.used, used_at: mem.used_at, work: mem.work, timers: mem.timers, origin: mem.origin }));
+    fs.writeFileSync(file + ".new", JSON.stringify({ ...chat, seen, pick: mem.pick, goal: mem.goal, conversation: mem.conversation, overview: mem.overview, overview_lines: mem.overview_lines, manage: mem.manage, used: mem.used, used_at: mem.used_at, work: mem.work, timers: mem.timers, origin: mem.origin }));
     move_over(file + ".new", file);
     void Disk.wrote(file);
   }
@@ -211,13 +211,13 @@ export namespace Memory {
     try {
       return JSON.parse(fs.readFileSync(dir + "/queue.json", "utf8")) as Queues;
     } catch {
-      return { main: [], held: [] };
+      return { mon: [], parked: [] };
     }
   }
 
   export function save_queue(mem: Memory): void {
     const file = mem.dir + "/queue.json";
-    fs.writeFileSync(file + ".new", JSON.stringify({ main: mem.queue, held: mem.held }));
+    fs.writeFileSync(file + ".new", JSON.stringify({ mon: mem.queue, parked: mem.parked }));
     move_over(file + ".new", file);
     void Disk.wrote(file);
   }
@@ -418,7 +418,7 @@ export namespace Memory {
   }
 
   function show(root: Root): string {
-    const pics = (root.images ?? []).map((name) => "\n[image docs/images/" + name + "]");
+    const pics = (root.images ?? []).map((name) => "\n[image images/" + name + "]");
     const who  = root.imported && (root.kind === "reply" || root.kind === "tool") ? "ai" : root.kind;
     return who + ": " + root.text + pics.join("");
   }
@@ -774,7 +774,7 @@ export namespace Memory {
       pump(mem);
       fit(mem);
     }).catch((err: unknown) => {
-      console.error("compactor: node " + l + "/" + i + ": " + err_why(err));
+      console.error("summary: node " + l + "/" + i + ": " + err_why(err));
     });
   }
 
@@ -798,7 +798,7 @@ export namespace Memory {
       throw new Error(end.text);
     }
     if (lines.length === 0) {
-      console.error("compactor: node " + l + "/" + i + ": " + (end.ok ? "an empty line" : end.text) + "; clipped");
+      console.error("summary: node " + l + "/" + i + ": " + (end.ok ? "an empty line" : end.text) + "; clipped");
     }
     const line = lines.length === 0 ? cut(flat(text)) : shortest(lines);
     store(mem, [{ l, i, text: line }]);
@@ -828,7 +828,7 @@ export namespace Memory {
   }
 
   function served(mem: Memory, l: number, i: number): Served {
-    return side(mem, l, i) === 1 ? "import" : "compactor";
+    return side(mem, l, i) === 1 ? "import" : "summary";
   }
 
   function store(mem: Memory, parts: Array<Part & { text: string }>): void {
@@ -849,17 +849,17 @@ export namespace Memory {
   }
 
   function ask(mem: Memory, l: number, i: number, blocks: Block[]): ModelCall {
-    const own = served(mem, l, i) === "compactor";
+    const own = served(mem, l, i) === "summary";
     const repick = () => ({ ...Pick.ask(config.SUMMARY_MODEL), account: mem.share().account });
     const told: { again: Again | null } = { again: null };
-    return AskAI.ask({ ...mem.share(), ...repick(), blocks, patient: true, repick, yields: own ? undefined : mem.dir, who: own ? "compactor" : "import" }, (ev) => heard(mem, own, ev, told));
+    return AskAI.ask({ ...mem.share(), ...repick(), blocks, patient: true, repick, yields: own ? undefined : mem.dir, who: own ? "summary" : "import" }, (ev) => heard(mem, own, ev, told));
   }
 
   function heard(mem: Memory, own: boolean, ev: Event, told: { again: Again | null }): void {
     const failed = ev.$ === "Again" ? ev.again : null;
     if (failed !== null) {
       const now = Date.now();
-      const line = (own ? "compactor: " : "compactor (import): ") + failed.why.slice(0, 300).replace(/\.$/, "");
+      const line = (own ? "summary: " : "summary (import): ") + failed.why.slice(0, 300).replace(/\.$/, "");
       FAILED.forEach((at, seen) => now - at >= LOGGED && FAILED.delete(seen));
       if (!FAILED.has(line)) {
         FAILED.set(line, now);
@@ -915,7 +915,7 @@ export namespace Memory {
     reach(mem, mem.seen, Math.min(mem.count, ...sides));
     for (const view of [mem.view, mem.seen]) {
       const [parts, batch] = [view.parts.length, view.batch];
-      const talk = view === mem.view ? mem.talk : null;
+      const talk = view === mem.view ? mem.conversation : null;
       const hidden = talk === null ? 0 : unshown(mem, view, talk);
       if (view.size - hidden > view.high || (next && view.batch)) {
         const merged = merge(mem, view, talk ?? Infinity, hidden);
@@ -945,7 +945,7 @@ export namespace Memory {
   }
 
   export function fitted(mem: Memory): Part[] {
-    return mem.talk === null || mem.view.size <= mem.view.high ? mem.view.parts : merge(mem, mem.view).parts;
+    return mem.conversation === null || mem.view.size <= mem.view.high ? mem.view.parts : merge(mem, mem.view).parts;
   }
 
   function unshown(mem: Memory, view: View, talk: number): number {
@@ -1033,7 +1033,7 @@ export namespace Memory {
   }
 
   // a turn's wait for its memory, which first has the service asked
-  // whether a usage limit its compactor waits out is gone
+  // whether a usage limit its summaries wait out is gone
   export function settle(mem: Memory, end: number, signal: AbortSignal): Promise<string | null> {
     AskAI.falls(Pick.ask(config.SUMMARY_MODEL)).forEach((p) => Limit.recheck({ vendor: p.vendor, account: mem.share().account }));
     return new Promise((resolve) => {
@@ -1125,7 +1125,7 @@ export namespace Memory {
       return text === null ? [] : [line(part, text) + "\n"];
     });
     const said = Array.from({ length: Math.max(0, end - talk) }, (_, k) => talk_line(mem, talk + k) + "\n");
-    return [...lines, Prompts.prompt("talking", { id: String(talk), Name: mem.name?.() ?? "" }) + "\n", ...said];
+    return [...lines, Prompts.prompt("conversation", { id: String(talk), Name: mem.name?.() ?? "" }) + "\n", ...said];
   }
 
   function upto(mem: Memory, part: Part, end: number): Part[] {
@@ -1154,7 +1154,7 @@ export namespace Memory {
     return window_bytes * TALK_SHARE_OF_WINDOW - VIEW_HIGH;
   }
 
-  export function talk_size(mem: Memory, end = mem.count, from = mem.talk ?? end): number {
+  export function talk_size(mem: Memory, end = mem.count, from = mem.conversation ?? end): number {
     let size = 0;
     for (let i = from; i < end; i++) {
       let n = mem.talked.get(i);

@@ -24,7 +24,7 @@ import OVER from "./prompts/over.md" with { type: "text" };
 import MON from "./prompts/mon.md" with { type: "text" };
 import OVERVIEW from "./prompts/overview.md" with { type: "text" };
 import PROMPT from "./prompts/prompt.md" with { type: "text" };
-import ROOM from "./prompts/room.md" with { type: "text" };
+import CAPACITY from "./prompts/capacity.md" with { type: "text" };
 import RESTARTED from "./prompts/restarted.md" with { type: "text" };
 import SENDERS from "./prompts/senders.md" with { type: "text" };
 import SIGNED_IN from "./prompts/signed-in.md" with { type: "text" };
@@ -38,7 +38,7 @@ import SUBMON_VIEW from "./prompts/submon-view.md" with { type: "text" };
 import SUBMONS_SETUP from "./prompts/submons-setup.md" with { type: "text" };
 import SUMMARY from "./prompts/summary.md" with { type: "text" };
 import SUMMARY_MON from "./prompts/summary-mon.md" with { type: "text" };
-import TALKING from "./prompts/talking.md" with { type: "text" };
+import CONVERSATION from "./prompts/conversation.md" with { type: "text" };
 import TEAM from "./prompts/team.md" with { type: "text" };
 import TURN from "./prompts/turn.md" with { type: "text" };
 import VIEW from "./prompts/view.md" with { type: "text" };
@@ -54,7 +54,7 @@ import YOU from "./prompts/you.md" with { type: "text" };
 // sometimes came back a summary), the parts the system prompt is laid out
 // with, a mon's default prompt, the goal check's, a new install's first
 // reply, and the fixed text of each turn's and each summary's request
-const BUILT = { "agents-md": AGENTS_MD, continue: CONTINUE, device: DEVICE, "device-shell": DEVICE_SHELL, devices: DEVICES, "devices-none": DEVICES_NONE, "devices-shared": DEVICES_SHARED, "go-on": GO_ON, goal: GOAL, "goal-ask": GOAL_ASK, "goal-no": GOAL_NO, hello: HELLO, instructions: INSTRUCTIONS, jobs: JOBS, leaf: LEAF, merge: MERGE, message: MESSAGE, "message-working": MESSAGE_WORKING, mon: MON, "not-summarized": NOT_SUMMARIZED, over: OVER, overview: OVERVIEW, prompt: PROMPT, restarted: RESTARTED, room: ROOM, senders: SENDERS, "signed-in": SIGNED_IN, skills: SKILLS, slash: SLASH, steer: STEER, submon: SUBMON, "submon-browser": SUBMON_BROWSER, "submon-skills": SUBMON_SKILLS, "submon-view": SUBMON_VIEW, "submons-setup": SUBMONS_SETUP, summary: SUMMARY, "summary-mon": SUMMARY_MON, talking: TALKING, team: TEAM, turn: TURN, view: VIEW, you: YOU };
+const BUILT = { "agents-md": AGENTS_MD, capacity: CAPACITY, continue: CONTINUE, conversation: CONVERSATION, device: DEVICE, "device-shell": DEVICE_SHELL, devices: DEVICES, "devices-none": DEVICES_NONE, "devices-shared": DEVICES_SHARED, "go-on": GO_ON, goal: GOAL, "goal-ask": GOAL_ASK, "goal-no": GOAL_NO, hello: HELLO, instructions: INSTRUCTIONS, jobs: JOBS, leaf: LEAF, merge: MERGE, message: MESSAGE, "message-working": MESSAGE_WORKING, mon: MON, "not-summarized": NOT_SUMMARIZED, over: OVER, overview: OVERVIEW, prompt: PROMPT, restarted: RESTARTED, senders: SENDERS, "signed-in": SIGNED_IN, skills: SKILLS, slash: SLASH, steer: STEER, submon: SUBMON, "submon-browser": SUBMON_BROWSER, "submon-skills": SUBMON_SKILLS, "submon-view": SUBMON_VIEW, "submons-setup": SUBMONS_SETUP, summary: SUMMARY, "summary-mon": SUMMARY_MON, team: TEAM, turn: TURN, view: VIEW, you: YOU };
 
 type Which = keyof typeof BUILT;
 

@@ -274,7 +274,7 @@ export namespace SubmonTool {
     if (a === null) {
       return "No mon " + mon + ".";
     }
-    const folder = path.join(DeviceTools.mon_dir(mon), "sessions", t.name);
+    const folder = path.join(DeviceTools.mon_dir(mon), "submons", t.name);
     fs.mkdirSync(path.dirname(folder), { recursive: true });
     const why = t.repo === "" ? (fs.existsSync(folder) ? folder + " exists already" : null) : t.branch === "" ? Worktree.detach(t.repo, t.base, folder) : Worktree.make(t.repo, t.base, t.branch, folder);
     if (why !== null) {
@@ -293,7 +293,7 @@ export namespace SubmonTool {
     const model = Pick.model(t.pick.vendor, t.pick.model)?.id ?? t.pick.model;
     const launch: Omit<Launch, "dir" | "tools"> = { account: t.account, model, effort: t.pick.effort, speed: t.pick.speed, system, own: "", context: { resume: "", first, run: [], brief: t.task }, cwd: folder, write: t.write, web: SEARCHES };
     const kit = { mcp: t.parts.has("mcp"), devices: t.parts.has("devices"), skills: t.parts.has("skills"), lead: t.lead };
-    return Submons.add({ id, name: t.name, mon, repo: t.repo, base: t.base, branch: t.branch, worktree: folder, provider: t.account.provider, account: t.account.id, model, effort: t.pick.effort, memory: t.parts.has("view") ? 1 : 0, write: t.write ? 1 : 0, dir, script, lead: lead ?? "", report: t.report, ephemeral: t.ephemeral ? 1 : 0 }, { job: launch, ...kit }, t.task);
+    return Submons.add({ id, name: t.name, mon, repo: t.repo, base: t.base, branch: t.branch, worktree: folder, provider: t.account.provider, account: t.account.id, model, effort: t.pick.effort, memory: t.parts.has("view") ? 1 : 0, write: t.write ? 1 : 0, dir, script, lead: lead ?? "", report: t.report, ephemeral: t.ephemeral ? 1 : 0 }, { launch, ...kit }, t.task);
   }
 
 }

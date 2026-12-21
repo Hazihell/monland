@@ -555,7 +555,7 @@ function sums_show(sums: Sums | null, again: Again | null): string {
   }
   const when = again.limit ? "at " + clock(again.until) : "in " + Math.max(1, Math.ceil((again.until - Date.now()) / 60e3)) + " min";
   const why  = again.why.length > 120 ? again.why.slice(0, 120) + "…" : again.why.replace(/\.$/, "");
-  return head + " · compactor: " + why + ", asking again " + when;
+  return head + " · summaries: " + why + ", asking again " + when;
 }
 
 function limit_show(limit: Parked): string {

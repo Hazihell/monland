@@ -7,7 +7,7 @@ import { Submons } from "../../Submons.ts";
 import { Tools } from "../../Tools.ts";
 import type { Ev } from "../../Wire.ts";
 
-const mine = Submon.add({ id: "0123abcd", name: "mine", mon: "owner1", repo: "/repo", base: "main", branch: "monhive/mine", worktree: "/repo-mine", provider: "claude", account: "", model: "claude-haiku-5-5", effort: "low", memory: 0, write: 1, dir: path.join(DIR, "sessions", "0123abcd"), script: "", lead: "", report: "mon", ephemeral: 0 }, "the first message");
+const mine = Submon.add({ id: "0123abcd", name: "mine", mon: "owner1", repo: "/repo", base: "main", branch: "monhive/mine", worktree: "/repo-mine", provider: "claude", account: "", model: "claude-haiku-5-5", effort: "low", memory: 0, write: 1, dir: path.join(DIR, "submons", "0123abcd"), script: "", lead: "", report: "mon", ephemeral: 0 }, "the first message");
 
 test("a mon's submon tool lists only its own submons", () => {
   expect(Submons.act("owner1", { action: "list" }, { as: "mon" }).text.split("\n")[0]).toBe("mine: running, branch monhive/mine");
@@ -39,7 +39,7 @@ test("a submon's read shows the usage limit its run waits out", () => {
 
 // a submon on a ChatGPT plan, its log as given, as the app lists it
 function listed(id: string, log: Ev[]): ReturnType<typeof Submons.row> {
-  const s = Submon.add({ id, name: "s-" + id, mon: "owner2", repo: "", base: "", branch: "", worktree: "/scratch/owner2/sessions/s-" + id, provider: "openai", account: "chatgpt", model: "gpt-6.2-astra", effort: "high", memory: 0, write: 1, dir: path.join(DIR, "sessions", id), script: "", lead: "", report: "mon", ephemeral: 0 }, "tally the herons");
+  const s = Submon.add({ id, name: "s-" + id, mon: "owner2", repo: "", base: "", branch: "", worktree: "/scratch/owner2/submons/s-" + id, provider: "openai", account: "chatgpt", model: "gpt-6.2-astra", effort: "high", memory: 0, write: 1, dir: path.join(DIR, "submons", id), script: "", lead: "", report: "mon", ephemeral: 0 }, "tally the herons");
   fs.mkdirSync(s.dir, { recursive: true });
   fs.writeFileSync(path.join(s.dir, "log.jsonl"), log.map((ev, k) => JSON.stringify({ seq: k + 1, at: Date.now() + k, ev }) + "\n").join(""));
   return Submons.row(s);
@@ -66,7 +66,7 @@ test("one lists its latest line as a tool call's while that is its latest, and a
 });
 
 test("a mon's submon tool lists each lead's submons under it, and a lead's lists and reaches only its own submons", () => {
-  const add = (id: string, name: string, parent: string) => Submon.add({ id, name, mon: "owner3", repo: "", base: "", branch: "", worktree: "/scratch/owner3/sessions/" + name, provider: "claude", account: "", model: "claude-haiku-5-5", effort: "low", memory: 0, write: 1, dir: path.join(DIR, "sessions", id), script: "", lead: parent, report: "mon", ephemeral: 0 }, "the task of " + name);
+  const add = (id: string, name: string, parent: string) => Submon.add({ id, name, mon: "owner3", repo: "", base: "", branch: "", worktree: "/scratch/owner3/submons/" + name, provider: "claude", account: "", model: "claude-haiku-5-5", effort: "low", memory: 0, write: 1, dir: path.join(DIR, "submons", id), script: "", lead: parent, report: "mon", ephemeral: 0 }, "the task of " + name);
   const lead = add("3a000001", "lead", "");
   add("3a000002", "worker", lead.id);
   add("3a000003", "loner", "");
@@ -80,14 +80,14 @@ test("a mon's submon tool lists each lead's submons under it, and a lead's lists
 });
 
 test("stopping a failed submon stops it", () => {
-  const s = Submon.add({ id: "4b000001", name: "broke", mon: "owner4", repo: "", base: "", branch: "", worktree: "/scratch/owner4/sessions/broke", provider: "claude", account: "", model: "claude-haiku-5-5", effort: "low", memory: 0, write: 1, dir: path.join(DIR, "sessions", "4b000001"), script: "", lead: "", report: "mon", ephemeral: 0 }, "a task that fails");
+  const s = Submon.add({ id: "4b000001", name: "broke", mon: "owner4", repo: "", base: "", branch: "", worktree: "/scratch/owner4/submons/broke", provider: "claude", account: "", model: "claude-haiku-5-5", effort: "low", memory: 0, write: 1, dir: path.join(DIR, "submons", "4b000001"), script: "", lead: "", report: "mon", ephemeral: 0 }, "a task that fails");
   Submon.move(s.id, "failed", "it broke", null, () => false);
   expect(Submons.act("owner4", { action: "stop", name: "broke" }, { as: "mon" }).text).toStartWith("Stopped broke. Its folder stays");
   expect(Submon.get(s.id)?.status).toBe("stopped");
 });
 
 test("a finished submon is new till whoever started it is told it's done, and one that tells no one never is", () => {
-  const add = (id: string, report: "mon" | "none") => Submon.add({ id, name: "s-" + id, mon: "owner5", repo: "", base: "", branch: "", worktree: "/scratch/owner5/sessions/s-" + id, provider: "claude", account: "", model: "claude-haiku-5-5", effort: "low", memory: 0, write: 1, dir: path.join(DIR, "sessions", id), script: "", lead: "", report, ephemeral: 0 }, "a task");
+  const add = (id: string, report: "mon" | "none") => Submon.add({ id, name: "s-" + id, mon: "owner5", repo: "", base: "", branch: "", worktree: "/scratch/owner5/submons/s-" + id, provider: "claude", account: "", model: "claude-haiku-5-5", effort: "low", memory: 0, write: 1, dir: path.join(DIR, "submons", id), script: "", lead: "", report, ephemeral: 0 }, "a task");
   const end = (id: string) => Submon.apply(id, { seq: 1, at: 1, ev: { k: "end", ok: true, text: "Done." } }, () => false);
   const untold = (id: string) => Submons.row(Submon.get(id) as Submon).untold;
   const told = add("5c000001", "mon");

@@ -143,7 +143,7 @@ export namespace Cleanup {
   }
 
   function candidates(dir: string): string[] {
-    const submons_dir = path.join(dir, "sessions");
+    const submons_dir = path.join(dir, "submons");
     const top = [...folders(dir).filter((c) => c !== submons_dir), ...folders(submons_dir)];
     const nests = top.filter((c) => c.endsWith(".worktrees"));
     return [...top.filter((c) => !nests.includes(c)), ...nests.flatMap(folders)];

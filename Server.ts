@@ -120,7 +120,7 @@ const SETTLE     = 200;
 const SEQ        = { n: 0 };
 
 const PIN_SWEEP     = 3600e3;
-const MONS_DIR     = config.DIR + "/agents";
+const MONS_DIR     = config.DIR + "/mons";
 const TALK_FULL  = "Conversation mode switched itself off: it was full.";
 const TALK_SMALL = "Conversation mode switched itself off: too long for {model}.";
 const TALK_LONG  = "Conversation mode switched itself off: {model} refused the turn as too long.";
@@ -238,7 +238,7 @@ function share(chat: Chat, system: { system: string; own?: string }): Share {
   return { ...Pick.ask(chat.pick), ...system, searches: 0, server: "", ...account(chat.id) };
 }
 
-// the Claude account a mon's calls take, its compactor's too (none:
+// the Claude account a mon's calls take, its summaries' too (none:
 // personal)
 function account(id: string): { account?: string } {
   const claude = Team.get(id)?.account ?? "";
@@ -401,7 +401,7 @@ function port(chat: Chat): Port {
 function keyed(chat: Chat, from: number): Map<string, number> {
   const keys = new Map<string, number>();
   for (let i = from; i < chat.mem.count; i++) {
-    const key = Memory.message(chat.mem, i)?.held;
+    const key = Memory.message(chat.mem, i)?.replay_key;
     if (key !== undefined) {
       keys.set(key, i);
     }
@@ -438,12 +438,12 @@ function begin(chat: Chat): void {
 // Overview's block: the newest lines of every other active mon's
 // memory, made as a turn begins, so each of its calls sends the same
 function overview(chat: Chat): string | null {
-  if (!chat.mem.leader) {
+  if (!chat.mem.overview) {
     return null;
   }
   const others = Team.active().filter((a) => a.id !== chat.id).map((a) => {
     const there = chats.get(a.id);
-    const lines = there === undefined ? [] : Memory.tail(there.mem, chat.mem.lines);
+    const lines = there === undefined ? [] : Memory.tail(there.mem, chat.mem.overview_lines);
     return a.name + ":" + (lines.length === 0 ? " nothing yet" : "\n" + lines.join("\n"));
   });
   return Prompts.prompt("overview", { mons: others.join("\n\n") || "No other mons." }) + "\n\n";
@@ -512,7 +512,7 @@ async function call(chat: Chat, take: () => Msg[]): Promise<Ask | null> {
   chat.sums = null;
   const msgs = take();
   const says = msgs.filter((m) => m.end > since).map((m) => said(mem, Math.max(m.id, since), m.end));
-  const view = Memory.view(mem, since, mem.view.parts, mem.talk);
+  const view = Memory.view(mem, since, mem.view.parts, mem.conversation);
   Mcp.heard(chat.tools.mcp, Tools.off(chat.tools), chat.who);
   const text = (chat.stopped ? STOPPED_TOLD + "\n\n" : "") + says.map((say) => Prompts.labeled(say)).join("\n\n");
   chat.stopped = false;
@@ -553,7 +553,7 @@ async function ended(chat: Chat, end: End): Promise<boolean> {
       park(chat, end);
     }
   }
-  if (end.long && chat.mem.talk !== null) {
+  if (end.long && chat.mem.conversation !== null) {
     talk_off(chat, TALK_LONG);
   }
   if (end.note) {
@@ -715,7 +715,7 @@ function note(chat: Chat, text: string, signed_out?: Whose): void {
 }
 
 function noted(chat: Chat, text: string, held?: string, signed_out?: Whose): void {
-  behind(chat, () => put(chat, { kind: "note", text, held, signed_out }, false), { kind: "note", text });
+  behind(chat, () => put(chat, { kind: "note", text, replay_key: held, signed_out }, false), { kind: "note", text });
 }
 
 // a message that comes while calls written before it have no result
@@ -772,12 +772,12 @@ function later(chat: Chat): void {
 function put(chat: Chat, msg: Log, sent = false): Msg {
   const queued = sent ? { sent } : {};
   const first = chat.mem.open === 0;
-  const held = chat.keyed === null ? undefined : msg.of !== undefined && (msg.kind === "tool" || msg.kind === "echo") ? "call:" + msg.of : msg.held;
+  const held = chat.keyed === null ? undefined : msg.of !== undefined && (msg.kind === "tool" || msg.kind === "echo") ? "call:" + msg.of : msg.replay_key;
   const had = held === undefined ? undefined : chat.keyed?.get(held);
   if (had !== undefined) {
     return { id: had, end: chat.mem.count };
   }
-  const roots = Memory.push(chat.mem, [{ ...msg, held }]);
+  const roots = Memory.push(chat.mem, [{ ...msg, replay_key: held }]);
   if (held !== undefined) {
     chat.keyed?.set(held, roots[0].i);
   }
@@ -823,7 +823,7 @@ function flush(chat: Chat): void {
 
 function talked(chat: Chat, why = TALK_FULL): void {
   const mem = chat.mem;
-  if (mem.talk === null) {
+  if (mem.conversation === null) {
     return;
   }
   const gauge = meter(chat);
@@ -834,7 +834,7 @@ function talked(chat: Chat, why = TALK_FULL): void {
 }
 
 function talk_off(chat: Chat, why: string): void {
-  const from = chat.mem.talk;
+  const from = chat.mem.conversation;
   talk(chat, null);
   note(chat, why.replace("{id}", String(from)).replace("{model}", model_name(chat)));
 }
@@ -842,7 +842,7 @@ function talk_off(chat: Chat, why: string): void {
 function used(chat: Chat, tokens: number): void {
   chat.mem.used = tokens;
   chat.mem.used_at = chat.mem.count;
-  if (chat.mem.talk !== null) {
+  if (chat.mem.conversation !== null) {
     Memory.save(chat.mem);
     talked(chat);
   }
@@ -850,17 +850,17 @@ function used(chat: Chat, tokens: number): void {
 
 function meter(chat: Chat): Meter | null {
   const mem = chat.mem;
-  if (mem.talk === null) {
+  if (mem.conversation === null) {
     return null;
   }
   const window = Pick.window(chat.pick, config.OFFER);
   const tokens = mem.used === null ? guess(chat) : mem.used + Math.ceil(Memory.talk_size(mem, mem.count, mem.used_at) / TOKEN);
-  return { from: mem.talk, used: Math.min(1, tokens / window), tokens, window, model: model_name(chat), guess: mem.used === null };
+  return { from: mem.conversation, used: Math.min(1, tokens / window), tokens, window, model: model_name(chat), guess: mem.used === null };
 }
 
 function guess(chat: Chat): number {
   const mem = chat.mem;
-  const blocks = [...Memory.view(mem, mem.count, mem.view.parts, mem.talk), ...Brief.blocks({ kind: "mon", chat: brief_chat(chat), overview: overview(chat) })];
+  const blocks = [...Memory.view(mem, mem.count, mem.view.parts, mem.conversation), ...Brief.blocks({ kind: "mon", chat: brief_chat(chat), overview: overview(chat) })];
   const texts = [...Object.values(system(chat)), JSON.stringify(Tools.list()), ...blocks.map((b) => b.text)];
   return Math.ceil(texts.reduce((n, text) => n + Memory.bytes(text), 0) / TOKEN);
 }
@@ -874,7 +874,7 @@ function model_name(chat: Chat): string {
 }
 
 function talk(chat: Chat, from: number | null): void {
-  chat.mem.talk = from;
+  chat.mem.conversation = from;
   chat.mem.talked.clear();
   Memory.save(chat.mem);
   change(chat);
@@ -930,7 +930,7 @@ function on(chat: Chat, ev: Heard): void {
       if (kind === "echo" && run.calls.get(of ?? "")?.logged === false) {
         push(chat, kind, text, [], undefined, pair);
       } else {
-        behind(chat, () => put(chat, { kind, text, ...pair, held: key }, false), { kind, text });
+        behind(chat, () => put(chat, { kind, text, ...pair, replay_key: key }, false), { kind, text });
       }
       if (of !== undefined && run.calls.delete(of)) {
         live(chat, waiting(chat));
@@ -999,7 +999,7 @@ function archived(chat: Chat): boolean {
 
 // what comes for an archived mon waits for its restore
 function held(chat: Chat, post: Pending): void {
-  chat.mem.held.push(post);
+  chat.mem.parked.push(post);
   Memory.save_queue(chat.mem);
 }
 
@@ -1015,7 +1015,7 @@ function report(chat: Chat, text: string): void {
 // it's queued, and taken once: a device sends it again until acked, a
 // server's boot sends a wake again till its act is logged
 async function wake(chat: Chat, { id, mon, text }: Delivery): Promise<Answer> {
-  if (chat.turn.queue.some((x) => x.q.act === id) || chat.mem.held.some((q) => q.act === id) || Owner.act_get(id) !== null) {
+  if (chat.turn.queue.some((x) => x.q.act === id) || chat.mem.parked.some((q) => q.act === id) || Owner.act_get(id) !== null) {
     return {};
   }
   text = mon === chat.who ? text : delivery_relayed(text, mon);
@@ -1288,7 +1288,7 @@ function resume(chat: Chat, work: string[]): void {
   }
   const posts: Pending[] = [...(work.includes(TURN) && held === null ? [{ kind: "note" as const, text, images: [] }] : []), ...queued];
   if (archived(chat)) {
-    chat.mem.held = [...posts, ...chat.mem.held];
+    chat.mem.parked = [...posts, ...chat.mem.parked];
     chat.mem.queue = [];
     Memory.save_queue(chat.mem);
     return;
@@ -1624,13 +1624,13 @@ function set_state(chat: Chat, msg: Record<string, unknown>, device: string): An
     case "talk": {
       const on = msg.on === true || msg.on === "true";
       const mem = chat.mem;
-      if ((mem.talk !== null) === on) {
+      if ((mem.conversation !== null) === on) {
         return {};
       }
       const from = on ? Memory.talk_from(mem) : null;
-      mem.talk = from;
+      mem.conversation = from;
       if (from !== null && Memory.talk_size(mem) > room(chat)) {
-        mem.talk = null;
+        mem.conversation = null;
         mem.talked.clear();
         return { error: TALK_BIG.replace("{id}", String(from)) };
       }
@@ -1878,7 +1878,7 @@ function team_soon(): void {
 
 function made_mon(x: unknown): Answer & { agent?: Mon } {
   const fields = Team.fields(x, null);
-  const wanted = knobs(x, { leader: false, lines: OVERVIEW_LINES });
+  const wanted = knobs(x, { overview: false, overview_lines: OVERVIEW_LINES });
   if (typeof fields === "string") {
     return { error: fields };
   }
@@ -1898,12 +1898,12 @@ function made_mon(x: unknown): Answer & { agent?: Mon } {
 }
 
 // Overview as a form sent it, what it didn't send as it was
-function knobs(x: unknown, now: { leader: boolean; lines: number }): { overview: boolean; overview_lines: number } | string {
+function knobs(x: unknown, now: { overview: boolean; overview_lines: number }): { overview: boolean; overview_lines: number } | string {
   const [on, given] = [get(x, "overview"), get(x, "overview_lines")];
-  const overview_on = on === undefined ? now.leader : on === true || on === "on";
+  const overview_on = on === undefined ? now.overview : on === true || on === "on";
   // with Overview off, or the field emptied, the lines saved stay
   const keep = !overview_on || given === undefined || given === "";
-  const lines = keep ? now.lines : typeof given === "number" || (typeof given === "string" && /^\s*\d+\s*$/.test(given)) ? Number(given) : NaN;
+  const lines = keep ? now.overview_lines : typeof given === "number" || (typeof given === "string" && /^\s*\d+\s*$/.test(given)) ? Number(given) : NaN;
   if (!Number.isInteger(lines) || lines < 1 || lines > OVERVIEW_LINES_MOST) {
     return "Lines per mon is a whole number from 1 to " + OVERVIEW_LINES_MOST + ".";
   }
@@ -1911,8 +1911,8 @@ function knobs(x: unknown, now: { leader: boolean; lines: number }): { overview:
 }
 
 function overview_set(chat: Chat, knobs: { overview: boolean; overview_lines: number }): void {
-  if (chat.mem.leader !== knobs.overview || chat.mem.lines !== knobs.overview_lines) {
-    [chat.mem.leader, chat.mem.lines] = [knobs.overview, knobs.overview_lines];
+  if (chat.mem.overview !== knobs.overview || chat.mem.overview_lines !== knobs.overview_lines) {
+    [chat.mem.overview, chat.mem.overview_lines] = [knobs.overview, knobs.overview_lines];
     Memory.save(chat.mem);
   }
 }
@@ -1981,8 +1981,8 @@ function settings_of(a: Mon, chat: Chat): Array<[string, string]> {
     ["account", a.account || config.PERSONAL],
     ["model", pick.profile ?? pick.vendor + ":" + pick.model],
     ["effort", pick.effort || "none"],
-    ["overview", on(chat.mem.leader)],
-    ["overview_lines", String(chat.mem.lines)],
+    ["overview", on(chat.mem.overview)],
+    ["overview_lines", String(chat.mem.overview_lines)],
     ["manage", on(manages(chat))],
     ...[...chat.tools.mcp.all.keys()].map((n): [string, string] => ["mcp " + n, off.includes(n) ? "off" : "on"]),
   ];
@@ -2014,7 +2014,7 @@ function shown(a: Mon, chat: Chat, own = false): string {
 function archive(chat: Chat, on: boolean): Answer {
   Team.archive(chat.id, on);
   if (!on) {
-    const held = chat.mem.held.splice(0);
+    const held = chat.mem.parked.splice(0);
     chat.mem.queue = [...chat.turn.queue.map((x) => x.q), ...held];
     Memory.save_queue(chat.mem);
     held.forEach((post) => void TurnCalls.take(chat.turn, post));
@@ -2152,7 +2152,7 @@ export namespace Main {
     const mons = Team.all().map((a) => {
       const mem = chats.get(a.id)?.mem;
       const chat = chats.get(a.id);
-      return { ...a, claude: a.account || config.PERSONAL, prompt: Team.prompt(a), own: a.prompt !== null, template: template(), leader: mem?.leader ?? false, lines: mem?.lines ?? OVERVIEW_LINES, manage: chat === undefined ? false : manages(chat) };
+      return { ...a, claude: a.account || config.PERSONAL, prompt: Team.prompt(a), own: a.prompt !== null, template: template(), leader: mem?.overview ?? false, lines: mem?.overview_lines ?? OVERVIEW_LINES, manage: chat === undefined ? false : manages(chat) };
     });
     return Response.json({ agents: mons, template: template(), accounts: config.claude_accounts() });
   }
@@ -2689,7 +2689,7 @@ function own_settings(chat: Chat, args: Record<string, unknown>): Done {
   }
   const change = Object.fromEntries(Object.entries(args).filter(([k, v]) => k !== "action" && v !== null && v !== undefined));
   const { instructions: rules, ...rest } = change;
-  const why = Team.mine_refused(change, chat.mem.leader) ?? (rules === undefined ? null : typeof rules !== "string" ? "instructions is text." : Team.rules_wrong(rules));
+  const why = Team.mine_refused(change, chat.mem.overview) ?? (rules === undefined ? null : typeof rules !== "string" ? "instructions is text." : Team.rules_wrong(rules));
   if (why !== null) {
     return { text: why, fail: true };
   }

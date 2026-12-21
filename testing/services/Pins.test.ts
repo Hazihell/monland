@@ -129,7 +129,7 @@ test("a mon deleted leaves its pins: one held for it alone goes, one it shared s
   Pins.tool({ action: "add", text: "Deals alone." }, deals);
   Pins.tool({ action: "add", text: "Deals and Mail.", for: ["me", "Mail"] }, deals);
   Pins.drop(deals);
-  expect(Pins.read().map((p) => [p.text, p.mons])).toEqual([["Deals and Mail.", [mail]]]);
+  expect(Pins.read().map((p) => [p.text, p.for])).toEqual([["Deals and Mail.", [mail]]]);
 });
 
 test("a submon with no pins gets no pins block; the lead mon is told there are none yet", () => {

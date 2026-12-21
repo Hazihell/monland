@@ -118,13 +118,13 @@ function port(): number {
   throw new Error("no port left");
 }
 
-// the mon's chat and compactor run on Monhive's own loop, so a turn starts
+// the mon's chat and summaries run on Monhive's own loop, so a turn starts
 // no Claude Code and a usage limit on claude-sub doesn't stop them: work
 // submons (submons()) run Claude Code on claude-sub all
 // the same. A test of the chat on claude-sub passes SUB.
 const CHAT = "openai-api:gpt-6-luna:low:slow";
 const SUB_MODEL = "claude-sub:haiku-5.5:low:slow";
-export const SUB = { pick: SUB_MODEL, compactor: SUB_MODEL };
+export const SUB = { default_model: SUB_MODEL, summary_model: SUB_MODEL };
 const CODEX_CHAT = "claude-api:haiku-5.5:low:slow";
 
 // a Monhive server on a data folder of its own, with fake sign-ins to
@@ -151,7 +151,7 @@ export class Monhive {
     const own = tag();
     claude_signed(path.join(k.home, ".claude"), path.join(k.home, ".claude.json"), own);
     chatgpt_signed(path.join(k.dir, "chatgpt.json"), own);
-    fs.writeFileSync(path.join(k.dir, "config.json"), JSON.stringify({ owner: "tester@example.com", vendors: "claude-sub,openai-api", pick: CHAT, compactor: CHAT, ...more }));
+    fs.writeFileSync(path.join(k.dir, "config.json"), JSON.stringify({ owner: "tester@example.com", vendors: "claude-sub,openai-api", default_model: CHAT, summary_model: CHAT, ...more }));
     fs.writeFileSync(path.join(k.dir, "keys.json"), JSON.stringify({ openai: "sk-proj-test-" + own, ...keys }));
     await k.start();
     await k.login();
@@ -164,7 +164,7 @@ export class Monhive {
   // Codex on its ChatGPT plan, its chat on an API key of another vendor's,
   // so a usage limit Codex meets leaves the chat be
   static async on(via: Via, more: Json = {}): Promise<Monhive> {
-    return via !== "codex" ? await Monhive.up(more) : await Monhive.up({ vendors: "claude-sub,claude-api,openai-sub", pick: CODEX_CHAT, compactor: CODEX_CHAT, ...more }, ROOT, { anthropic: "sk-ant-api03-test-" + tag() });
+    return via !== "codex" ? await Monhive.up(more) : await Monhive.up({ vendors: "claude-sub,claude-api,openai-sub", default_model: CODEX_CHAT, summary_model: CODEX_CHAT, ...more }, ROOT, { anthropic: "sk-ant-api03-test-" + tag() });
   }
 
   env(): Record<string, string> {
@@ -330,7 +330,7 @@ export class Submon {
   }
 
   get dir(): string {
-    return path.join(this.k.dir, "sessions", this.id);
+    return path.join(this.k.dir, "submons", this.id);
   }
 
   async page(): Promise<Page> {

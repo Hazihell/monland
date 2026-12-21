@@ -25,16 +25,16 @@ const CLEAN = { set: {}, lists: {}, keys: {}, unset: [], profs: null, bad: {} };
 const useSet = create<Draft>(() => ({ page: undefined, ...CLEAN }));
 
 const SETTING: Record<string, [string, string]> = {
-  pick              : ["Default model", "For chats that haven't picked one."],
-  compactor         : ["Compactor model", "Writes the memory's summaries."],
+  default_model     : ["Default model", "For chats that haven't picked one."],
+  summary_model     : ["Summary model", "Writes the memory's summaries."],
   thinking          : ["Show thinking", "The model's thinking, in the chat."],
-  compactor_context : ["Compactor context", "KB of chat each summary sees (1–128)."],
+  summary_context   : ["Summary context", "KB of chat each summary sees (1–128)."],
   archive_days      : ["Archive finished submons", "Days a finished submon whose work is pushed stays before it's archived (0: never)."],
   worktree_days     : ["Remove old worktrees", "Days a clean, pushed worktree in a mon's scratch folder stays before the weekly sweep removes it (0: never)."],
 };
 
 const RANGE: Record<string, { min: number; max?: number }> = {
-  compactor_context : { min: 1, max: 128 },
+  summary_context   : { min: 1, max: 128 },
   archive_days      : { min: 0 },
   worktree_days     : { min: 0 },
 };
@@ -48,11 +48,11 @@ const VENDOR_KEY: Record<string, string> = { "claude-api": "anthropic", "openai-
 
 const GROUPS: Array<[string, string[]]> = [
   ["Chat", ["thinking"]],
-  ["Models", ["vendors", "pick", "compactor", "compactor_context"]],
+  ["Models", ["vendors", "default_model", "summary_model", "summary_context"]],
   ["Cleanup", ["archive_days", "worktree_days"]],
 ];
 
-const SAVED = ["thinking", "vendors", "models", "pick", "compactor", "compactor_context", "archive_days", "worktree_days"];
+const SAVED = ["thinking", "vendors", "models", "default_model", "summary_model", "summary_context", "archive_days", "worktree_days"];
 
 function list(text: string): string[] {
   return text.split(",").map((x) => x.trim()).filter((x) => x !== "");
@@ -306,7 +306,7 @@ function Profiles(): ReactNode {
   const edit = (i: number, to: (models: string[]) => string[]) => put(profs.map(([name, models], k): [string, string[]] => [name, k === i ? to([...models]) : models]));
   const renamed = (i: number, to: string) => {
     const was = profs[i][0].trim();
-    const set = Object.fromEntries(["pick", "compactor"].filter((k) => was !== "" && to.trim() !== "" && value_of(s, k) === was).map((k) => [k, to.trim()]));
+    const set = Object.fromEntries(["default_model", "summary_model"].filter((k) => was !== "" && to.trim() !== "" && value_of(s, k) === was).map((k) => [k, to.trim()]));
     change({ profs: profs.map(([name, models], k): [string, string[]] => [k === i ? to : name, models]), set: { ...s.set, ...set } }, "profiles");
   };
   return (
@@ -382,7 +382,7 @@ export function Owned(): ReactNode {
       {GROUPS.map(([title, all]) => (all.some((k) => shown.has(k)) ? (
         <Fragment key={title}>
           <h2 className="label">{title}</h2>
-          {all.filter((k) => shown.has(k)).map((k) => (k === "vendors" ? <Models key={k} /> : k === "pick" || k === "compactor" ? <Picked key={k} at={k} /> : <Plain key={k} at={k} />))}
+          {all.filter((k) => shown.has(k)).map((k) => (k === "vendors" ? <Models key={k} /> : k === "default_model" || k === "summary_model" ? <Picked key={k} at={k} /> : <Plain key={k} at={k} />))}
         </Fragment>
       ) : null))}
       {page.profiles === null ? null : <><h2 className="label">Profiles</h2><Profiles /></>}

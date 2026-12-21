@@ -29,7 +29,7 @@ test.concurrent("one with no repo starts with its mon's view, in a folder of its
   const [s] = await k.submons({ task: t + ": work", name: "mz" });
 
   const done = await s.status("done");
-  expect(done.worktree).toBe(path.join(k.dir, "scratch", k.mon, "sessions", "mz"));
+  expect(done.worktree).toBe(path.join(k.dir, "scratch", k.mon, "submons", "mz"));
   expect(fs.existsSync(done.worktree)).toBe(true);
   expect(results(done.log, "remember the heron-" + t).map((x) => x.ev.error)).toEqual([false]);
   const first = JSON.stringify((await fake.body(t + ": work") as { messages: unknown[] }).messages[0]);
@@ -49,7 +49,7 @@ test.concurrent("codex: one with no repo starts with its mon's view, in a folder
   const [s] = await k.submons({ task: t + ": work", name: "mz", ...model("codex") });
 
   const done = await s.status("done");
-  expect(done.worktree).toBe(path.join(k.dir, "scratch", k.mon, "sessions", "mz"));
+  expect(done.worktree).toBe(path.join(k.dir, "scratch", k.mon, "submons", "mz"));
   expect(results(done.log, "remember the heron-" + t).map((x) => x.ev.error)).toEqual([false]);
   const first = JSON.stringify(((await fake.body(t + ": work")) as { input: Array<{ role?: string }> }).input.findLast((i) => i.role === "user"));
   expect(first).toContain("<chat>");
@@ -77,7 +77,7 @@ for (const via of ["submon", "codex"] as const) {
     const k = await Monhive.on(via);
     const t = tag();
     const r = repo();
-    const file = path.join(k.dir, "scratch", k.mon, "sessions", "rv", "written-" + t);
+    const file = path.join(k.dir, "scratch", k.mon, "submons", "rv", "written-" + t);
     await fake.next(t + ": review", { what: "tool", calls: [write(via, file, "x")] });
     const [s] = await k.submons({ task: t + ": review", name: "rv", repo: r, base: "main", write: false, ...model(via) });
 
@@ -350,7 +350,7 @@ test.concurrent("an ephemeral submon whose device job outlasts its run is archiv
 
 test.concurrent("one on an API key runs Monhive's loop, told to read a folder's instructions, and its calls of Monhive's tools, on a device and on its mon's memory, are answered; its latest request's tokens make its meter", async () => {
   const model = "claude-api:haiku-5.5:low:slow";
-  const k = await Monhive.up({ vendors: "claude-api", pick: model, compactor: model }, ROOT, { anthropic: "sk-ant-api03-test-" + tag() });
+  const k = await Monhive.up({ vendors: "claude-api", default_model: model, summary_model: model }, ROOT, { anthropic: "sk-ant-api03-test-" + tag() });
   const t = tag();
   await k.device("box");
   await fake.next(t + ": work", { what: "tool", calls: [["shell", { device: "box", command: "echo " + t + "-ran" }], ["search", { query: "heron-" + t }]] });

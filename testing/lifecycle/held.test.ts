@@ -14,7 +14,7 @@ async function since(k: Monhive, first: string): Promise<Array<{ kind: string; t
 
 // the holders of the server's mon turns running now
 function turns(k: Monhive): number[] {
-  return procs().filter((p) => p.cmd.includes(" hold " + k.dir + "/agents/")).map((p) => p.pid);
+  return procs().filter((p) => p.cmd.includes(" hold " + k.dir + "/mons/")).map((p) => p.pid);
 }
 
 for (const [name, more] of [["api", {}], ["claude code", SUB]] as const) {
@@ -149,7 +149,7 @@ test.concurrent("a mon's turn tells its account's lifts before its end, the last
   await fake.next(t + ": go", { what: "stall", ms: 8000 });
   await k.tell(t + ": go");
   await until("the request after its call", async () => (await fake.seen(t + ": go")).length === 2);
-  const dir = procs().find((p) => p.cmd.includes(" hold " + k.dir + "/agents/"))?.cmd.split(" hold ")[1] ?? "";
+  const dir = procs().find((p) => p.cmd.includes(" hold " + k.dir + "/mons/"))?.cmd.split(" hold ")[1] ?? "";
   await k.kill();
 
   const told = await until("its end", () => {
@@ -171,7 +171,7 @@ test.concurrent("a mon's turn's call that can't be noted isn't run, and the mode
   await fake.next("couldn't be noted", { what: "reply", text: t + " told" });
   await k.tell(t + ": go");
   await until("the command running", () => waiting(t));
-  const held = path.join(k.dir, "agents", k.mon, "held");
+  const held = path.join(k.dir, "mons", k.mon, "turns");
   const calls = path.join(held, fs.readdirSync(held)[0], "calls.jsonl");
   fs.rmSync(calls);
   fs.mkdirSync(calls);
@@ -183,7 +183,7 @@ test.concurrent("a mon's turn's call that can't be noted isn't run, and the mode
 }, 60e3);
 
 test.concurrent("a mon's turn's fallback to the next model of its profile is told once", async () => {
-  const got = await shown({ vendors: "claude-sub,openai-api,claude-api", profiles: { duo: ["claude-api:haiku-5.5:low", "openai-api:gpt-6-luna:low"] }, pick: "duo" }, async (k, t) => {
+  const got = await shown({ vendors: "claude-sub,openai-api,claude-api", profiles: { duo: ["claude-api:haiku-5.5:low", "openai-api:gpt-6-luna:low"] }, default_model: "duo" }, async (k, t) => {
     await k.tell(t + ": go");
     await replied(k, t);
   });

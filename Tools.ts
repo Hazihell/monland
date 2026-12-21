@@ -264,7 +264,7 @@ export namespace Tools {
     const line  = ([name, d]: [string, Device]) => Prompts.prompt("device", { name, work: work(d) ?? "", scratch: temp(d) ?? "" }) + (shell(d) ? Prompts.prompt("device-shell", { shell: shell(d) ?? "" }) : "");
     const lines = opened(tools).map(line);
     const shared = for_submon === null ? "" : " " + Prompts.prompt("devices-shared", { mon: for_submon });
-    return { text: Prompts.prompt("devices", { devices: lines.length === 0 ? Prompts.prompt("devices-none") : lines.join("\n"), id, media: dir + "/docs/media/", shared }) + "\n\n", mark: false };
+    return { text: Prompts.prompt("devices", { devices: lines.length === 0 ? Prompts.prompt("devices-none") : lines.join("\n"), id, media: dir + "/media/", shared }) + "\n\n", mark: false };
   }
 
   // the devices' skills, but those for the user only and those in a folder
@@ -311,7 +311,7 @@ export namespace Tools {
 
   export function at_work(tools: Tools, who: string): Block {
     const jobs = [...tools.devices].flatMap(([device, d]) => d.bg.jobs.filter((j) => j.agent === who && j.session === undefined).map((j) => j.id + " (" + [device, j.command.replace(/\s+/g, " ").trim().slice(0, 60), Math.round((Date.now() - j.since) / 60e3) + " min"].join(", ") + ")"));
-    const text = (jobs.length === 0 ? "" : Prompts.prompt("jobs", { jobs: jobs.join(", ") }) + "\n") + Prompts.prompt("room", { room: Capacity.said(Capacity.now(who)) }) + "\n";
+    const text = (jobs.length === 0 ? "" : Prompts.prompt("jobs", { jobs: jobs.join(", ") }) + "\n") + Prompts.prompt("capacity", { capacity: Capacity.said(Capacity.now(who)) }) + "\n";
     return { text: text + "\n", mark: false };
   }
 

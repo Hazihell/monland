@@ -157,7 +157,7 @@ export function Todo({ mon }: { mon: string }): ReactNode {
 
 // a pin's line under its text: who it holds for, how long, when last used
 function pin_note(pin: Pin, names: Map<string, string>): ReactNode {
-  const scope = pin.mons === null ? "Shared" : pin.mons.map((id) => names.get(id) ?? id).join(", ");
+  const scope = pin.for === null ? "Shared" : pin.for.map((id) => names.get(id) ?? id).join(", ");
   return <small><Dots parts={[scope, pin.until === null ? "lasting" : "until " + pin.until, "used " + pin.used]} /></small>;
 }
 
@@ -191,11 +191,11 @@ export function Memory({ mon }: { mon: string }): ReactNode {
   const all = pins ?? [];
   const scopes: [string | null, string][] = [
     [null, "All"],
-    ...(all.some((p) => p.mons === null) ? [["", "Shared"] as [string, string]] : []),
-    ...team.filter((m) => all.some((p) => p.mons?.includes(m.id) === true)).map((m): [string, string] => [m.id, m.name]),
+    ...(all.some((p) => p.for === null) ? [["", "Shared"] as [string, string]] : []),
+    ...team.filter((m) => all.some((p) => p.for?.includes(m.id) === true)).map((m): [string, string] => [m.id, m.name]),
   ];
   const on = scopes.some(([key]) => key === filter) ? filter : null;
-  const shown = all.filter((p) => on === null || (on === "" ? p.mons === null : p.mons?.includes(on) === true));
+  const shown = all.filter((p) => on === null || (on === "" ? p.for === null : p.for?.includes(on) === true));
   useHold(mon);
   const load = (unpin: number | null) => {
     const init = unpin === null ? {} : { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ unpin }) };

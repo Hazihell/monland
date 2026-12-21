@@ -55,7 +55,7 @@ import { type Loss, Worktree } from "./Worktree.ts";
 // a run started on it, or nothing (one with its request id came already)
 type Sent = "steered" | "queued" | "started" | "again";
 
-type SubmonJob = { job: Omit<Launch, "dir" | "tools">; mcp: boolean; devices: boolean; skills: boolean; lead: boolean };
+type SubmonJob = { launch: Omit<Launch, "dir" | "tools">; mcp: boolean; devices: boolean; skills: boolean; lead: boolean };
 
 // what a wait on a submon sees: its state, and its latest run's result
 // (done) or why it ended so (failed, stopped)
@@ -63,9 +63,9 @@ type Waited = { id: string; name: string; status: string; waits: Limited; result
 
 type Refused = { mon: string; submon: string; name: string; why: string };
 
-export const DIR = path.join(config.DIR, "sessions");
+export const DIR = path.join(config.DIR, "submons");
 
-const SUB = "sub.json";
+const SUB = "submon.json";
 
 export const NAME = /^[a-z0-9][a-z0-9-]{0,39}$/;
 
@@ -252,7 +252,7 @@ export namespace Submons {
       }
       Setup.arm(s.mon, s.repo, s.worktree, s.dir);
     }
-    const job = { ...sub.job, context: { ...sub.job.context, resume: s.provider_session, run: [Todo.block(s.id)] }, tools: [] };
+    const job = { ...sub.launch, context: { ...sub.launch.context, resume: s.provider_session, run: [Todo.block(s.id)] }, tools: [] };
     return Holders.launch(h, "Monhive submon " + s.name, { job, prompt, tools: kit_of(s, sub) });
   }
 
@@ -460,7 +460,7 @@ export namespace Submons {
     if (why !== null) {
       console.error("monhive: ephemeral submon " + s.name + " not archived: " + why);
     } else if (typeof sub !== "string" && s.provider_session !== "") {
-      Providers.forget(sub.job.account, s.dir, s.provider_session);
+      Providers.forget(sub.launch.account, s.dir, s.provider_session);
     }
   }
 

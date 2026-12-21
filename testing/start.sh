@@ -28,7 +28,7 @@ up fake.log "fake up"
 
 if [ ! -f ~/.monhive/config.json ]; then
   mkdir -p ~/.monhive ~/.claude
-  echo '{ "vendors": "claude-sub,claude-api,openai-sub,openai-api", "pick": "claude-sub:sonnet-5.5:low:slow", "compactor": "claude-sub:haiku-5.5:low:slow" }' > ~/.monhive/config.json
+  echo '{ "vendors": "claude-sub,claude-api,openai-sub,openai-api", "default_model": "claude-sub:sonnet-5.5:low:slow", "summary_model": "claude-sub:haiku-5.5:low:slow" }' > ~/.monhive/config.json
   echo '{ "anthropic": "sk-ant-api03-rig-fake-key", "openai": "sk-proj-rig-fake-key" }' > ~/.monhive/keys.json
   echo '{"claudeAiOauth":{"accessToken":"sk-ant-oat01-rig-fake","refreshToken":"sk-ant-ort01-rig-fake","expiresAt":4102444800000,"scopes":["user:inference","user:profile","user:sessions:claude_code","user:mcp_servers"],"subscriptionType":"max"}}' > ~/.claude/.credentials.json
   monhive serve chatgpt login > $R/logs/chatgpt-login.log

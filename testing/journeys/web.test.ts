@@ -163,7 +163,7 @@ async function lines_shown(el: Locator): Promise<string[]> {
 
 test.concurrent("on a phone a line of parts apart by dots wraps between parts, no line starting or ending on a dot", async () => {
   const k = await Monhive.up();
-  await Bun.write(path.join(k.dir, "pins.json"), JSON.stringify([{ id: 1, text: "Answer in Portuguese.", from: null, until: "2026-12-31", mons: null, made: "2026-11-01", used: "2026-11-02" }]));
+  await Bun.write(path.join(k.dir, "pins.json"), JSON.stringify([{ id: 1, text: "Answer in Portuguese.", from: null, until: "2026-12-31", for: null, made: "2026-11-01", used: "2026-11-02" }]));
   const page = await phone(k, true);
   await page.setViewportSize({ width: 390, height: 844 });
   await page.addInitScript(() => ["monhive.intro", "monhive.welcomed"].forEach((key) => localStorage.setItem(key, "1")));
@@ -192,7 +192,7 @@ test.concurrent("the owner's settings page open on a mon shows what the mon chan
 
 test.concurrent("the owner sees on the memory page who each pin holds for, and shows only one mon's", async () => {
   const k = await Monhive.up();
-  const pin = (id: number, text: string, mons: string[] | null) => ({ id, text, from: null, until: null, mons, made: "2026-11-01", used: "2026-11-02" });
+  const pin = (id: number, text: string, mons: string[] | null) => ({ id, text, from: null, until: null, for: mons, made: "2026-11-01", used: "2026-11-02" });
   await Bun.write(path.join(k.dir, "pins.json"), JSON.stringify([pin(1, "Answer in Portuguese.", null), pin(2, "Track the heron count.", [k.mon])]));
   const page = await phone(k, true);
   await page.goto(k.url + "/a/" + k.mon + "/memory");

@@ -23,7 +23,7 @@ function old(text: string): string[] {
 
 test.concurrent("the prompts, and what a mon, a mon's submon and a lead's submon are told and offered, say mon, submon and Monhive", async () => {
   const pick = "claude-api:haiku-5.5:low:slow";
-  const k = await Monhive.up({ vendors: "claude-sub,claude-api", pick, compactor: pick }, ROOT, { anthropic: "sk-ant-api03-test-" + tag() });
+  const k = await Monhive.up({ vendors: "claude-sub,claude-api", default_model: pick, summary_model: pick }, ROOT, { anthropic: "sk-ant-api03-test-" + tag() });
   const t = tag();
   await k.device("box");
   await k.tell(t + ": hello");

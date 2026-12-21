@@ -117,7 +117,7 @@ test.concurrent("a mon sets the instructions for all mons, the answer showing th
 
 test.concurrent("the instructions for all mons end each mon's system prompt, under their heading, as written, and are not in its own part; with none, nothing is added", async () => {
   const pick = "claude-api:haiku-5.5:low:slow";
-  const k = await Monhive.up({ vendors: "claude-sub,claude-api", pick, compactor: pick }, ROOT, { anthropic: "sk-ant-api03-test-" + tag() });
+  const k = await Monhive.up({ vendors: "claude-sub,claude-api", default_model: pick, summary_model: pick }, ROOT, { anthropic: "sk-ant-api03-test-" + tag() });
   const t = tag();
   const system = async (text: string): Promise<string[]> => {
     await k.tell(text);
@@ -153,7 +153,7 @@ test.concurrent("the instructions for all mons are in every mon's model call fro
   expect((await k.api("POST", "/api/rules", { prompt: rule })).status).toBe(200);
   const made = (await k.api("POST", "/api/agents", { name: "Nova", about: "Watches the herons.", prompt: "You are Nova." })).json as { agent: { id: string } };
 
-  await k.tell(t + ": after " + "and a long message the compactor summarizes. ".repeat(14));
+  await k.tell(t + ": after " + "and a long message a summary takes in. ".repeat(14));
   await k.tell(t + ": new", made.agent.id);
   // its own turn, before the submon's start sends messages that would join it
   await until("its turn", async () => (await fake.seen(t + ": after")).length > 0);
