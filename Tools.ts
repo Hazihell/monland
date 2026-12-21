@@ -2,14 +2,10 @@ import * as fs from "node:fs";
 import { z } from "zod";
 import type { Block, Out, Spec } from "./protocol/model.ts";
 import * as config from "./Config.ts";
-import { Owner } from "./Owner.ts";
-import { Push } from "./Push.ts";
-import { Limit } from "./Limit.ts";
 import { type Bg, type BgJob, type DeviceRequest, PING, type Slash } from "./protocol/app.ts";
 import { DeviceTools, type Skill } from "./DeviceTools.ts";
 import { Mcp, NAME_MOST, type Lease, type Servers } from "./Mcp.ts";
 import type { Memory } from "./Memory.ts";
-import { Holders } from "./Holders.ts";
 import * as Prompts from "./Prompts.ts";
 import { Capacity } from "./Capacity.ts";
 import { Team } from "./Team.ts";
@@ -112,9 +108,6 @@ const GRACE = 3 * PING;
 
 const LOOK = 3000;
 
-// the most a notification says
-const NOTIFY = 1000;
-
 const DEVICE = z.string().describe("The name of the device to run on, one listed under Devices.");
 // the devices' tools that change a file
 const EDITS = ["write", "edit"];
@@ -135,27 +128,6 @@ const SKILL = tool_def({
   device : (args) => ({ device: args.device, request: { name: "skill", input: { name: args.name }, cwd: "main" } }),
 });
 export const DEVICE_TOOLS = [...DEVICES, SKILL];
-
-export const NOTIFY_TOOL = tool_def({
-  name : "notify",
-  info : "Send the user a notification now, on every device where they turned notifications on: text, and url, what a tap opens (a page of this app, such as /m/<your id>, or a web address; by default your chat). Your replies notify them already when they're away: use this only for what they asked to be told of.",
-  input: z.object({ text: z.string(), url: z.string().optional() }),
-  who  : ["mon", "script"],
-  run  : (args, call) => notify(call.who, args.text.trim(), (args.url ?? "").trim()),
-});
-
-export const LIMITS_TOOL = tool_def({
-  name : "limits_reset",
-  info : "Wake every call on this server waiting for an AI service's usage limit (other turns, summaries), when the user says a limit was reset early. Each asks again once; one still limited waits again.",
-  input: z.object({}),
-  who  : ["mon"],
-  run  : () => {
-    const n = Limit.resume();
-    const held = Holders.poke();
-    const woke = "Woke " + n + " call" + (n === 1 ? "" : "s") + " waiting for a usage limit" + (held === 0 ? "" : ", and told " + held + " running submon" + (held === 1 ? " or held turn" : "s or held turns") + " to ask again if one waits") + "; any still limited waits again.";
-    return { text: n + held === 0 ? "No call was waiting for a usage limit." : woke, fail: false };
-  },
-});
 
 // what a call a restart cut gets, when running it again could do twice
 // what it did
@@ -189,18 +161,6 @@ function real(p: string): string {
   } catch {
     return p;
   }
-}
-
-function notify(who: string, text: string, url: string): Out {
-  const name = Team.get(who)?.name ?? who;
-  if (text === "" || text.length > NOTIFY) {
-    return { text: "A notification's text has 1 to " + NOTIFY + " characters.", fail: true };
-  }
-  if (url !== "" && !(/^\/(?!\/)/.test(url) || /^https?:\/\/[^\s]+$/i.test(url))) {
-    return { text: "url is a path of this app (/m/…) or an http(s) address.", fail: true };
-  }
-  Push.notify(Owner.open(), text, { title: name, url: url || "/m/" + who, tag: "notify-" + who });
-  return { text: "Sent to the user's notifications.", fail: false };
 }
 
 export namespace Tools {

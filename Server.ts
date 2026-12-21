@@ -27,6 +27,7 @@ import * as Prompts from "./Prompts.ts";
 import { install_cmd } from "./Version.ts";
 import { move_over } from "./Write.ts";
 import { LIMIT, Limit } from "./Limit.ts";
+import { Holders } from "./Holders.ts";
 import { looks_said } from "./lib/looks.ts";
 import * as Lock from "./Lock.ts";
 import { TurnCalls, type Heard } from "./TurnCalls.ts";
@@ -40,7 +41,7 @@ import { MonTurn, type Port } from "./MonTurn.ts";
 import { Submon } from "./Submon.ts";
 import { Submons } from "./Submons.ts";
 import { SubmonTool } from "./SubmonTool.ts";
-import { DEVICE_TOOLS, LIMITS_TOOL, NOTIFY_TOOL, SEARCHES, tool_def, Tools, type MonTools, type Ran, type ToolDef } from "./Tools.ts";
+import { DEVICE_TOOLS, SEARCHES, tool_def, Tools, type MonTools, type Ran, type ToolDef } from "./Tools.ts";
 import { LEAD_TIMERS, MON_TIMERS, unschedule } from "./Timers.ts";
 import { Search } from "./Search.ts";
 import { Script } from "./Script.ts";
@@ -1927,7 +1928,7 @@ function manages(chat: Chat): boolean {
   return chat.mem.manage ?? chat.id === Team.first().id;
 }
 
-// the mons tool (Tools.ts MONS): no mon is deleted through it
+// the mons tool (MONS): no mon is deleted through it
 function mons_tool(chat: Chat, args: z.infer<typeof MONS_INPUT>): Done {
   const { action } = args;
   const name = (args.name ?? "").trim();
@@ -2094,6 +2095,42 @@ const SETTINGS = tool_def({
   input: SETTINGS_INPUT,
   who  : ["mon"],
   run  : (args, call) => on_chat(call.who, (chat) => own_settings(chat, args)),
+});
+
+// the most a notification says
+const NOTIFY = 1000;
+
+function notify(who: string, text: string, url: string): Done {
+  const name = Team.get(who)?.name ?? who;
+  if (text === "" || text.length > NOTIFY) {
+    return { text: "A notification's text has 1 to " + NOTIFY + " characters.", fail: true };
+  }
+  if (url !== "" && !(/^\/(?!\/)/.test(url) || /^https?:\/\/[^\s]+$/i.test(url))) {
+    return { text: "url is a path of this app (/m/…) or an http(s) address.", fail: true };
+  }
+  Push.notify(Owner.open(), text, { title: name, url: url || "/m/" + who, tag: "notify-" + who });
+  return { text: "Sent to the user's notifications.", fail: false };
+}
+
+const NOTIFY_TOOL = tool_def({
+  name : "notify",
+  info : "Send the user a notification now, on every device where they turned notifications on: text, and url, what a tap opens (a page of this app, such as /m/<your id>, or a web address; by default your chat). Your replies notify them already when they're away: use this only for what they asked to be told of.",
+  input: z.object({ text: z.string(), url: z.string().optional() }),
+  who  : ["mon", "script"],
+  run  : (args, call) => notify(call.who, args.text.trim(), (args.url ?? "").trim()),
+});
+
+const LIMITS_TOOL = tool_def({
+  name : "limits_reset",
+  info : "Wake every call on this server waiting for an AI service's usage limit (other turns, summaries), when the user says a limit was reset early. Each asks again once; one still limited waits again.",
+  input: z.object({}),
+  who  : ["mon"],
+  run  : () => {
+    const n = Limit.resume();
+    const held = Holders.poke();
+    const woke = "Woke " + n + " call" + (n === 1 ? "" : "s") + " waiting for a usage limit" + (held === 0 ? "" : ", and told " + held + " running submon" + (held === 1 ? " or held turn" : "s or held turns") + " to ask again if one waits") + "; any still limited waits again.";
+    return { text: n + held === 0 ? "No call was waiting for a usage limit." : woke, fail: false };
+  },
 });
 
 const TOOLS: ToolDef[] = [...Search.TOOLS, TODO, SUBMON_TODO, ...MON_TIMERS, MESSAGE, Pins.PIN, SubmonTool.TOOL, NOTIFY_TOOL, LIMITS_TOOL, SETTINGS, MONS, ...DEVICE_TOOLS, SubmonTool.MESSAGE, SubmonTool.LEAD_TOOL, ...LEAD_TIMERS];
@@ -2731,7 +2768,7 @@ function edit_answer(out: Edited | string, own: boolean, rules: [string, string]
   return { text: "Changed your settings:\n" + all.join("\n") + "\nThey apply from your next turn." + kept + ruled, fail: false };
 }
 
-// the settings tool (Tools.ts SETTINGS): a mon's own settings, none
+// the settings tool (SETTINGS): a mon's own settings, none
 // that only the owner changes
 function own_settings(chat: Chat, args: z.infer<typeof SETTINGS_INPUT>): Done {
   const a = Team.get(chat.id);
