@@ -2770,8 +2770,6 @@ function edit_answer(out: Edited | string, own: boolean, rules: [string, string]
   return { text: "Changed your settings:\n" + all.join("\n") + "\nThey apply from your next turn." + kept + ruled, fail: false };
 }
 
-// the settings tool (SETTINGS): a mon's own settings, none
-// that only the owner changes
 function own_settings(chat: Chat, args: z.infer<typeof SETTINGS_INPUT>): Done {
   const a = Team.get(chat.id);
   if (a === null) {

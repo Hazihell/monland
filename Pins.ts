@@ -187,8 +187,6 @@ function full_why(pins: Pin[], mons: string[] | null): string | null {
   return at === undefined ? null : name(at) + " has " + CAP + " pins of its own, the most kept: propose merges or drops to the user first.";
 }
 
-// the pin tool of mon, the mon calling it: it sees and changes only the
-// pins shared or held for it
 const INPUT = z.object({
   action : z.enum(["add", "replace", "unpin", "used"]),
   text   : z.string().optional(),

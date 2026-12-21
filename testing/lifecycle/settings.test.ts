@@ -5,10 +5,7 @@ afterAll(down);
 
 type Shown = { name: string; about: string; prompt: string; own: boolean; overview: boolean; overview_lines: number; manage: boolean };
 
-// the mon calls tool, its settings tool by default, with args, as the fake
-// model is told to, and ends its turn: the call's result as its chat shows
-// it ("error: …" for a call that failed)
-async function settings(k: Monhive, args: Record<string, unknown>, tool = "settings"): Promise<string> {
+async function tool_call(k: Monhive, args: Record<string, unknown>, tool = "settings"): Promise<string> {
   const t = tag();
   await fake.next(t + ": settings", { what: "tool", calls: [[tool, args]] });
   await k.tell(t + ": settings");
@@ -32,7 +29,7 @@ test.concurrent("a mon sets its own settings, the answer telling each change bef
   const k = await Monhive.up();
   const t = tag();
 
-  const set = await settings(k, { action: "set", name: "Nova", about: "Watches the " + t + " herons.", overview: true, overview_lines: 5, effort: "medium" });
+  const set = await tool_call(k, { action: "set", name: "Nova", about: "Watches the " + t + " herons.", overview: true, overview_lines: 5, effort: "medium" });
   expect(set).toStartWith([
     "Changed your settings:",
     "name: Monhive → Nova",
@@ -45,7 +42,7 @@ test.concurrent("a mon sets its own settings, the answer telling each change bef
   expect(set).toEndWith("\n-You are Monhive.\n+You are Nova.\nThey apply from your next turn.");
   expect(await shown(k)).toMatchObject({ name: "Nova", about: "Watches the " + t + " herons.", prompt: "You are Nova.", own: false, overview: true, overview_lines: 5 });
 
-  const show = await settings(k, { action: "show" });
+  const show = await tool_call(k, { action: "show" });
   expect(show).toStartWith("name: Nova\nabout: Watches the " + t + " herons.\npicture: logo (a drawn look av:shape.eyes.glasses.extra.body.detail, shape: scallop, ");
   expect(show).toContain("\naccount: personal (the user's to change, in the app)\nmodel: openai-api:gpt-6-luna (offered: ");
   expect(show).toContain("\neffort: medium (gpt-6-luna's: none, low, medium, high, xhigh, max)\noverview: on\noverview_lines: 5 (1 to 30)\nmanage: on (the user's to change, in the app)\nWorktree setups: none.\ninstructions: none\nprompt (the default):\nYou are Nova.");
@@ -55,17 +52,17 @@ test.concurrent("a mon's change of what only the owner changes, or to a model no
   const k = await Monhive.up();
   const before = await shown(k);
 
-  expect(await settings(k, { action: "set", manage: false, about: "Changed." })).toStartWith("error: Manage mons");
-  expect(await settings(k, { action: "set", model: "gpt-99", about: "Changed." })).toStartWith("error: No model gpt-99; one of: ");
-  expect(await settings(k, { action: "set", overview: "true", about: "Changed." })).toBe("error: settings didn't run: its input doesn't match its schema.\n✖ Invalid input: expected boolean, received string\n  → at overview");
-  expect(await settings(k, { action: "edit", name: before.name, about: 5 }, "mons")).toBe("error: mons didn't run: its input doesn't match its schema.\n✖ Invalid input: expected string, received number\n  → at about");
+  expect(await tool_call(k, { action: "set", manage: false, about: "Changed." })).toStartWith("error: Manage mons");
+  expect(await tool_call(k, { action: "set", model: "gpt-99", about: "Changed." })).toStartWith("error: No model gpt-99; one of: ");
+  expect(await tool_call(k, { action: "set", overview: "true", about: "Changed." })).toBe("error: settings didn't run: its input doesn't match its schema.\n✖ Invalid input: expected boolean, received string\n  → at overview");
+  expect(await tool_call(k, { action: "edit", name: before.name, about: 5 }, "mons")).toBe("error: mons didn't run: its input doesn't match its schema.\n✖ Invalid input: expected string, received number\n  → at about");
   expect(await shown(k)).toEqual(before);
-  expect(await settings(k, { action: "show" })).toContain("\nmodel: openai-api:gpt-6-luna (offered: ");
+  expect(await tool_call(k, { action: "show" })).toContain("\nmodel: openai-api:gpt-6-luna (offered: ");
 });
 
 test.concurrent("a mon's settings change with null for a setting, its own or the owner's, changes the rest", async () => {
   const k = await Monhive.up();
-  expect(await settings(k, { action: "set", about: "Changed.", picture: null, account: null })).toBe("Changed your settings:\nabout: The user's assistant and first point of contact. → Changed.\nThey apply from your next turn.");
+  expect(await tool_call(k, { action: "set", about: "Changed.", picture: null, account: null })).toBe("Changed your settings:\nabout: The user's assistant and first point of contact. → Changed.\nThey apply from your next turn.");
 });
 
 test.concurrent("the settings tool is offered to a mon, not to its submons", async () => {
@@ -87,7 +84,7 @@ test.concurrent("a system prompt a mon sets keeps the one before in its history,
   const t = tag();
   const mine = "You are Monhive. Answer in haiku about " + t + ".";
 
-  const set = await settings(k, { action: "set", prompt: mine });
+  const set = await tool_call(k, { action: "set", prompt: mine });
   expect(set).toStartWith("Changed your settings:\nprompt:\n");
   expect(set).toEndWith("\n-You are Monhive.\n+" + mine + "\nThey apply from your next turn. Your system prompt before is kept in your prompt history: the user can revert to it in your settings in the app, or you can set it back with prompt.");
   const history = (await k.api("GET", "/api/mons/" + k.mon + "/prompts")).json as { prompt: string; versions: Array<{ id: number; who: string | null; prompt: string }> };
@@ -103,8 +100,8 @@ test.concurrent("a mon sets the instructions for all mons, the answer showing th
   const t = tag();
   const history = async () => (await k.api("GET", "/api/instructions")).json as { prompt: string; versions: Array<{ id: number; who: string | null; prompt: string }> };
 
-  expect(await settings(k, { action: "set", instructions: "Be brief about " + t + "." })).toBe("Changed your settings:\ninstructions:\n@@ -1,0 +1,1 @@\n+Be brief about " + t + ".\nThey apply from your next turn.");
-  expect(await settings(k, { action: "set", instructions: "Be brief about " + t + ".\nAnswer in Portuguese." })).toBe([
+  expect(await tool_call(k, { action: "set", instructions: "Be brief about " + t + "." })).toBe("Changed your settings:\ninstructions:\n@@ -1,0 +1,1 @@\n+Be brief about " + t + ".\nThey apply from your next turn.");
+  expect(await tool_call(k, { action: "set", instructions: "Be brief about " + t + ".\nAnswer in Portuguese." })).toBe([
     "Changed your settings:",
     "instructions:",
     "@@ -1,1 +1,2 @@",
@@ -112,7 +109,7 @@ test.concurrent("a mon sets the instructions for all mons, the answer showing th
     "+Answer in Portuguese.",
     "They apply from your next turn. The instructions for all mons before are kept in their history: the user can revert to them in Settings in the app.",
   ].join("\n"));
-  expect(await settings(k, { action: "show" })).toContain("\ninstructions (for all mons):\nBe brief about " + t + ".\nAnswer in Portuguese.\nprompt (the default):\n");
+  expect(await tool_call(k, { action: "show" })).toContain("\ninstructions (for all mons):\nBe brief about " + t + ".\nAnswer in Portuguese.\nprompt (the default):\n");
   expect((await history()).versions.map((v) => [v.who, v.prompt])).toEqual([["Monhive", "Be brief about " + t + "."]]);
 
   expect((await k.api("POST", "/api/instructions", { id: (await history()).versions[0].id })).status).toBe(200);
@@ -144,8 +141,8 @@ test.concurrent("the instructions for all mons end each mon's system prompt, und
 
 test.concurrent("a mon's settings change with instructions for all mons that aren't text, or with another setting refused, saves nothing", async () => {
   const k = await Monhive.up();
-  expect(await settings(k, { action: "set", about: "Changed.", instructions: 7 })).toBe("error: settings didn't run: its input doesn't match its schema.\n✖ Invalid input: expected string, received number\n  → at instructions");
-  expect(await settings(k, { action: "set", about: "Changed.", picture: "head-99", instructions: "Be brief." })).toStartWith("error: No picture head-99");
+  expect(await tool_call(k, { action: "set", about: "Changed.", instructions: 7 })).toBe("error: settings didn't run: its input doesn't match its schema.\n✖ Invalid input: expected string, received number\n  → at instructions");
+  expect(await tool_call(k, { action: "set", about: "Changed.", picture: "head-99", instructions: "Be brief." })).toStartWith("error: No picture head-99");
   expect((await shown(k)).about).toBe("The user's assistant and first point of contact.");
   expect(((await k.api("GET", "/api/instructions")).json as { prompt: string }).prompt).toBe("");
 });

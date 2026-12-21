@@ -44,11 +44,11 @@ function mend(input: Record<string, unknown>, issue: Issue, exact: boolean): boo
   return false;
 }
 
-// the issue told of what was sent: for a null dropped, the null; for a value
-// put in a list, the value
 function as_sent(issue: Issue, sent: Issue[]): Issue {
-  const dropped = issue.input === undefined;
-  return sent.find((s) => s.path.every((key, k) => issue.path[k] === key) && (dropped ? s.path.length === issue.path.length : s.input === issue.input)) ?? issue;
+  const under = (s: Issue) => s.path.every((key, k) => issue.path[k] === key);
+  const null_dropped = (s: Issue) => under(s) && s.path.length === issue.path.length;
+  const put_in_list = (s: Issue) => under(s) && s.input === issue.input;
+  return sent.find(issue.input === undefined ? null_dropped : put_in_list) ?? issue;
 }
 
 function at(x: unknown, key: PropertyKey): unknown {
