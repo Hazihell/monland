@@ -51,7 +51,7 @@ export type Ev =
 export type Told = { seq: number; at: number; ev: Ev };
 
 // raised with each change to the messages: the upgrade test runs the holders of the version before
-export const VERSION = 12;
+export const VERSION = 13;
 
 const CLIP = 2000;
 

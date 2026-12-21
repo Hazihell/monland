@@ -1,8 +1,8 @@
 // Submons
 // =======
-// The server's side of submons (SubmonTool), each a session: each run is
-// a holder's (Holders), running its provider's driver as its job file says,
-// in its worktree or a folder of its own; what it tells goes into the
+// The server's side of submons (SubmonTool): each run is a
+// holder's (Holders), running its provider's driver as its launch says, in
+// its worktree or a folder of its own; what it tells goes into the
 // submon's record (Submon); each call of Monhive's tools it sends
 // runs here once (Tools), its result kept till the holder took it. On
 // boot the holders still running are adopted, and the submons whose
@@ -234,7 +234,7 @@ export namespace Submons {
     return null;
   }
 
-  // its holder on its job, in its folder (a worktree on no
+  // its holder on its launch, in its folder (a worktree on no
   // branch made again, and set up again, if its last run's end removed
   // it). null: started; else why not
   function start_holder(s: Submon, h: Holder, prompt: string): string | null {
@@ -252,25 +252,25 @@ export namespace Submons {
       }
       Setup.arm(s.mon, s.repo, s.worktree, s.dir);
     }
-    const job = { ...sub.launch, context: { ...sub.launch.context, resume: s.provider_session, run: [Todo.block(s.id)] }, tools: [] };
-    return Holders.launch(h, "Monhive submon " + s.name, { job, prompt, tools: kit_of(s, sub) });
+    const launch = { ...sub.launch, context: { ...sub.launch.context, resume: s.provider_session, run: [Todo.block(s.id)] }, tools: [] };
+    return Holders.launch(h, "Monhive submon " + s.name, { launch, prompt, tools: kit_of(s, sub) });
   }
 
-  // Monhive's tools a submon is offered, as its job says
+  // Monhive's tools a submon is offered, as its record says
   function kit_of(s: Submon, sub: SubmonJob): Spec[] {
     return HOOKS.tools === null ? [] : Tools.kit(HOOKS.tools, s.mon, { memory: s.memory === 1, mcp: sub.mcp, write: s.write === 1, devices: sub.devices, skills: sub.skills, message: s.report === "mon", lead: sub.lead });
   }
 
-  // a submon's job, or why it can't be read
+  // a submon's record, or why it can't be read
   function job_of(s: Submon): SubmonJob | string {
     try {
       return JSON.parse(fs.readFileSync(path.join(s.dir, SUB), "utf8")) as SubmonJob;
     } catch (err) {
-      return "its job can't be read: " + err_why(err);
+      return "its record can't be read: " + err_why(err);
     }
   }
 
-  // a submon made (SubmonTool), its job written in its folder
+  // a submon made (SubmonTool), its record written in its folder
   export function add(s: Parameters<typeof Submon.add>[0], sub: SubmonJob, task: string): Submon {
     fs.mkdirSync(s.dir, { recursive: true, mode: 0o700 });
     fs.writeFileSync(path.join(s.dir, SUB), JSON.stringify(sub) + "\n", { mode: 0o600 });

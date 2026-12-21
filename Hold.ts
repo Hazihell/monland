@@ -19,7 +19,7 @@ type Turn = { ask: Omit<Given, "server" | "steer" | "used" | "repick" | "cached"
 // what one holder starts with: the launch its provider's driver runs and its
 // first message, or a mon turn; Monhive's tools it's offered, the socket
 // it listens on
-export type Begin = { tools: Spec[] } & ({ job: Omit<Launch, "dir">; prompt: string } | { turn: Turn });
+export type Begin = { tools: Spec[] } & ({ launch: Omit<Launch, "dir">; prompt: string } | { turn: Turn });
 export type Start = Begin & { sock: string };
 
 type Sent = { calling: Calling; done: (out: Out) => void };
@@ -306,8 +306,8 @@ export namespace Hold {
     if (size > 0 && fs.readFileSync(file).at(size - 1) !== 0x0a) {
       fs.writeSync(log, "\n");
     }
-    const first: Item[] = "job" in start ? [{ id: "", text: start.prompt, from: "", imgs: [] }] : [];
-    const h: Holding = { out: Wire.outbox(told(dir).at(-1)?.seq ?? 0), calls: new Map(), says: new Set(), box: { queue: first, wake: () => {}, shut: false }, conn: null, emit: () => {}, unsent: [], turn: "turn" in start ? { stop: () => {}, wake: () => {} } : null, context: "job" in start ? start.job.context.run.map((b) => b.text).join("") : "" };
+    const first: Item[] = "launch" in start ? [{ id: "", text: start.prompt, from: "", imgs: [] }] : [];
+    const h: Holding = { out: Wire.outbox(told(dir).at(-1)?.seq ?? 0), calls: new Map(), says: new Set(), box: { queue: first, wake: () => {}, shut: false }, conn: null, emit: () => {}, unsent: [], turn: "turn" in start ? { stop: () => {}, wake: () => {} } : null, context: "launch" in start ? start.launch.context.run.map((b) => b.text).join("") : "" };
     h.emit = (ev) => {
       if (TAKEN.has(ev.k)) {
         Setup.taken(dir);
@@ -356,7 +356,7 @@ export namespace Hold {
       if (failed !== "" && h.box.queue[0] !== undefined) {
         h.box.queue[0].text = failed + "\n\n" + h.box.queue[0].text;
       }
-      const launch: Launch = { ...start.job, dir, tools: start.tools };
+      const launch: Launch = { ...start.launch, dir, tools: start.tools };
       const driver = Providers.driver(launch);
       const io: Io = { emit: h.emit, inbox: inbox(h.box), call: (c) => call(h, start.tools, c), context: () => h.context };
       try {

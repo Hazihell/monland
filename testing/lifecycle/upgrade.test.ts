@@ -11,8 +11,6 @@ test.concurrent("a submon's holder of the version before is adopted by this vers
   await fake.next(t + "-done", { what: "reply", text: t + " finished" });
   await fake.next(t + ": more", { what: "tool", calls: [["Bash", { command: gate(t + "b") }]] });
   await fake.next(t + "b-done", { what: "reply", text: t + " more done" });
-  // the version before starts submons once its mon's setting is on
-  await k.api("POST", "/api/mons/" + k.mon, { subagents: true });
   const [s] = await k.submons({ task: t + ": work", name: "old", repo: repo(), base: "main" });
   await until("the command running", () => waiting(t));
   const holder = s.holder();
