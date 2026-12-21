@@ -51,8 +51,6 @@ export type Submon = {
 
 export type Report = "mon" | "none";
 
-// message: what the run was started on; result: what the submon gave as
-// its result
 export type Run = { submon: string; n: number; message: string; status: Status; attempts: number; why: string; result: string; started: number; ended: number | null };
 
 // input: its arguments as JSON; out: what it did as JSON, null while it

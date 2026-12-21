@@ -23,9 +23,8 @@ type Sent = { blocks: Array<{ text: string } | { id: string; name: string; json:
 
 export const CONTROL = 9999;
 
-// the summary task, as Memory.ts words it, past its view (its prefix
-// any word: the version before names it otherwise)
-const TASK = /^\w+: (?:compress message \d+ |merge lines \d+\+\d+ and \d+\+\d+, )/m;
+// the summary task, as Memory.ts words it, past its view
+const TASK = /^(?:Summary|Compaction): (?:compress message \d+ |merge lines \d+\+\d+ and \d+\+\d+, )/m;
 
 const REMINDER = /<system-reminder>[\s\S]*?<\/system-reminder>/g;
 
