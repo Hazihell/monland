@@ -38,7 +38,7 @@ export async function serve(port: number): Promise<void> {
   const tools = Tools.serve({
     note       : (text) => Chat.note(Chat.first(), text),
     change     : () => {
-      Chat.chats.forEach((chat) => Chat.change(chat));
+      Chat.change_all();
       Chat.team_soon();
     },
     off        : () => config.MCP_OFF,
@@ -46,7 +46,7 @@ export async function serve(port: number): Promise<void> {
     taken      : Submons.report,
   }, TOOLS);
   Todo.watch((id) => {
-    const chat = Chat.chats.get(id);
+    const chat = Chat.get(id);
     if (chat !== undefined) {
       Chat.change(chat);
     }
@@ -60,18 +60,18 @@ export async function serve(port: number): Promise<void> {
     drops  : [Pins.drop, Todo.drop],
   });
   Submons.boot(tools, async (w) => {
-    const chat = Chat.chats.get(w.mon);
+    const chat = Chat.get(w.mon);
     return chat !== undefined && (await Chat.wake(chat, w)).error === undefined;
   }, () => Chat.team_soon());
   Cleanup.start();
   SubmonTool.boot(tools, async (mon) => {
-    const chat = Chat.chats.get(mon);
+    const chat = Chat.get(mon);
     if (chat === undefined) {
       return "No mon " + mon + ".";
     }
     const why = await Memory.settle(chat.mem, chat.mem.count, chat.turn.halt.signal);
     return why ?? Memory.view(chat.mem, chat.mem.count, Memory.fitted(chat.mem));
-  }, (mon) => Chat.chats.get(mon)?.pick ?? null);
+  }, (mon) => Chat.get(mon)?.pick ?? null);
   TeamAdmin.Settings.watch();
   Pins.sweeping();
   process.on("unhandledRejection", unowned);

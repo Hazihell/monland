@@ -70,7 +70,7 @@ function mons_tool(chat: Chat.Chat, args: z.infer<typeof MONS_INPUT>, tools: Too
     return out.mon === undefined ? { text: out.error ?? "Not made.", fail: true } : { text: "Made " + line(out.mon).replace(/\.$/, "") + ". Message it to brief it.", fail: false };
   }
   const them = Team.by_name(name);
-  const there = them === null ? undefined : Chat.chats.get(them.id);
+  const there = them === null ? undefined : Chat.get(them.id);
   if (them === null || there === undefined) {
     return { text: "No mon " + name + ".", fail: true };
   }
@@ -261,9 +261,9 @@ function edit_mon(there: Chat.Chat, x: unknown, by: Chat.Chat | null): Edited | 
   const changes = before.flatMap(([k, v]) => (after.get(k) === v ? [] : [k + ": " + v + " → " + (after.get(k) ?? "")]));
   const prompt = Team.prompt(now);
   if (changes.length > 0 || was !== prompt) {
-    Chat.EDITED.set(a.id, Date.now());
+    Chat.edited(a.id);
   }
-  Chat.chats.forEach((c) => Chat.change(c));
+  Chat.change_all();
   return { mon: now, changes, prompt: was === prompt ? null : [was, prompt], kept: a.prompt !== now.prompt };
 }
 
@@ -318,8 +318,8 @@ async function team(req: Request, tools: Tools): Promise<Response> {
     return Response.json(out, { status: out.error === undefined ? 200 : 400 });
   }
   const mons = Team.all().map((a) => {
-    const mem = Chat.chats.get(a.id)?.mem;
-    const chat = Chat.chats.get(a.id);
+    const mem = Chat.get(a.id)?.mem;
+    const chat = Chat.get(a.id);
     return { ...a, account: a.account || config.PERSONAL, prompt: Team.prompt(a), own: a.prompt !== null, overview: mem?.overview ?? false, overview_lines: mem?.overview_lines ?? OVERVIEW_LINES, manage: chat === undefined ? false : Chat.manages(chat) };
   });
   return Response.json({ mons, template: template(), accounts: config.claude_accounts() });
@@ -329,7 +329,7 @@ async function team(req: Request, tools: Tools): Promise<Response> {
 // only); GET /api/mons/<id>/left: the folders a delete leaves;
 // /prompts: GET its prompt's history, POST { id } to revert to a version
 async function mon_http(req: Request, id: string, what: string, tools: Tools): Promise<Response> {
-  const chat = Chat.chats.get(id);
+  const chat = Chat.get(id);
   const mon = Team.get(id);
   const out = (body: Answer) => Response.json(body, { status: body.error === undefined ? 200 : 400 });
   if (chat === undefined || mon === null) {

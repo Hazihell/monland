@@ -240,7 +240,7 @@ export namespace Settings {
     }
     if (out.wrote) {
       Chat.offer_all();
-      Chat.chats.forEach((chat) => Chat.change(chat));
+      Chat.change_all();
     }
     return Response.json(out.body, { status: out.status, headers: fresh });
   }

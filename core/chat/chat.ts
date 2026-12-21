@@ -1321,6 +1321,10 @@ export function change(chat: Chat): void {
   team_soon();
 }
 
+export function change_all(): void {
+  chats.forEach((c) => change(c));
+}
+
 // the chat list's preview: the start of the last message the user, the
 // mon or another mon sent, never its tool calls, reports or notes
 function last(chat: Chat): string {
@@ -1559,7 +1563,7 @@ export function mcp_switch(chat: Chat, name: string, on: boolean): Answer {
   if (!on) {
     Tools.mcp_stop(chat.tools, name);
   }
-  chats.forEach((c) => change(c));
+  change_all();
   return {};
 }
 
@@ -1688,7 +1692,11 @@ function system(chat: Chat): { system: string; own: string } {
   return { system: shared.join("\n\n"), own: own.join("\n\n") };
 }
 
-export const chats = new Map<string, Chat>();
+const chats = new Map<string, Chat>();
+
+export function get(id: string): Chat | undefined {
+  return chats.get(id);
+}
 
 let tools: Tools;
 
@@ -1770,7 +1778,7 @@ export function archive(chat: Chat, on: boolean): Answer {
     held.forEach((post) => void TurnCalls.take(chat.turn, post));
     timed(chat);
   }
-  chats.forEach((c) => change(c));
+  change_all();
   return {};
 }
 
@@ -1966,7 +1974,11 @@ export const MESSAGE = tool_def({
 });
 
 // when each mon's settings last changed (MonRow's edited)
-export const EDITED = new Map<string, number>();
+const EDITED = new Map<string, number>();
+
+export function edited(id: string): void {
+  EDITED.set(id, Date.now());
+}
 
 // a chat whose Claude account changed: what waits on a usage limit of the
 // old one asks again now, on the new one

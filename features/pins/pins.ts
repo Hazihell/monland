@@ -258,7 +258,7 @@ export const PIN = tool_def({
 // a note in the chats of the mons a pin held for
 function note(pin: Pin, text: string): void {
   homes(pin).forEach((id) => {
-    const chat = Chat.chats.get(id);
+    const chat = Chat.get(id);
     if (chat !== undefined) {
       Chat.note(chat, text);
     }

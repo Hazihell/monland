@@ -37,7 +37,7 @@ export namespace Scripts {
   // mon's says whose script it is)
   async function message(chat: Chat.Chat, to: string, text: string, by: string): Promise<Done> {
     const them = Team.by_name(to);
-    const there = them === null ? undefined : Chat.chats.get(them.id);
+    const there = them === null ? undefined : Chat.get(them.id);
     if (them === null || there === undefined) {
       return { text: "No mon " + to + ". The mons: " + (Team.active().map((a) => a.name).join(", ") || "none") + ".", fail: true };
     }
