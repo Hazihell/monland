@@ -5,9 +5,9 @@
 # from the checkout this script is in ($REL; REL=<worktree> builds another,
 # never published). VERSION decides what it cuts:
 #   N (18, 19, ...): a release, from origin/main as checked out in
-#     ~/Projects/montroop-wt/release, published as Latest;
+#     ~/Projects/monhive-wt/release, published as Latest;
 #   N.rcM (40.rc1, ...): a release candidate, from origin/rc as checked out
-#     in ~/Projects/montroop-wt/rc, published as a pre-release, never Latest,
+#     in ~/Projects/monhive-wt/rc, published as a pre-release, never Latest,
 #     so nothing installs it but its own install line.
 #   1. checks: worktree clean; to publish, = origin/main (origin/rc) and tag $VER unused
 #   2. `bun install --frozen-lockfile` then `bun run lint` (tsc, eslint, knip) in the dev container and
@@ -29,16 +29,16 @@ set -euo pipefail
 export PATH=$PATH:/home/linuxbrew/.linuxbrew/bin
 GH=/home/linuxbrew/.linuxbrew/bin/gh
 PODMAN=/usr/bin/podman
-DEV=~/Projects/montroop-dev
+DEV=~/Projects/monhive-dev
 REL=${REL:-$(cd "$(dirname "$0")/.." && pwd)}
 HERE=$REL/release
 cd "$REL"
 
 VER=$(sed -n 's/^export const VERSION = "\([^"]*\)";$/\1/p' Version.ts)
 if [[ "$VER" =~ ^[1-9][0-9]*$ ]]; then
-  RC="" MAIN=~/Projects/montroop-wt/release BRANCH=main
+  RC="" MAIN=~/Projects/monhive-wt/release BRANCH=main
 elif [[ "$VER" =~ ^[1-9][0-9]*\.rc[1-9][0-9]*$ ]]; then
-  RC=1 MAIN=~/Projects/montroop-wt/rc BRANCH=rc
+  RC=1 MAIN=~/Projects/monhive-wt/rc BRANCH=rc
 else
   echo "Version.ts VERSION '$VER' is neither a release number (18, 19, ...) nor a release candidate (40.rc1, 40.rc2, ...)"; exit 1
 fi
@@ -62,12 +62,12 @@ HEAD=$(git rev-parse HEAD)
 
 script() { python3 -I -c 'import json, sys; sys.exit(0 if sys.argv[2] in json.load(open(sys.argv[1])).get("scripts", {}) else 1)' "$REL/package.json" "$1"; }
 if script check; then
-  flock $DEV/heavy.lock $PODMAN run --rm --memory 3g -v "$REL:/src:z" -w /src localhost/montroop-dev:latest bash -lc 'bun install --frozen-lockfile' || { echo "check: bun install --frozen-lockfile failed"; exit 1; }
+  flock $DEV/heavy.lock $PODMAN run --rm --memory 3g -v "$REL:/src:z" -w /src localhost/monhive-dev:latest bash -lc 'bun install --frozen-lockfile' || { echo "check: bun install --frozen-lockfile failed"; exit 1; }
   if script lint && script test; then
-    flock $DEV/heavy.lock $PODMAN run --rm --memory 3g -v "$REL:/src:ro,z" -w /src localhost/montroop-dev:latest bash -lc 'bun run lint' || { echo "check: bun run lint failed"; exit 1; }
+    flock $DEV/heavy.lock $PODMAN run --rm --memory 3g -v "$REL:/src:ro,z" -w /src localhost/monhive-dev:latest bash -lc 'bun run lint' || { echo "check: bun run lint failed"; exit 1; }
     flock $DEV/heavy.lock bun run test || { echo "check: bun run test failed"; exit 1; }
   else
-    flock $DEV/heavy.lock $PODMAN run --rm --memory 3g -v "$REL:/src:ro,z" -w /src localhost/montroop-dev:latest bash -lc 'bun run check' || { echo "check: bun run check failed"; exit 1; }
+    flock $DEV/heavy.lock $PODMAN run --rm --memory 3g -v "$REL:/src:ro,z" -w /src localhost/monhive-dev:latest bash -lc 'bun run check' || { echo "check: bun run check failed"; exit 1; }
   fi
   echo "check: passed"
 else
@@ -81,7 +81,7 @@ B=$DEV/work-release/a$N/b$N
 if [ "${1:-}" = "--publish" ] && [ -f "$B/dist/install.sh" ]; then
   echo "== publishing the existing build in $B"
   [ "$(cat "$B/commit")" = "$HEAD" ] || { echo "$B is a build of another commit"; exit 1; }
-  SAYS=$($PODMAN run --rm -v "$B:/out:ro,z" localhost/montroop-dev:latest /out/linux-x64/monhive version)
+  SAYS=$($PODMAN run --rm -v "$B:/out:ro,z" localhost/monhive-dev:latest /out/linux-x64/monhive version)
   [ "$SAYS" = "monhive $VER" ] || { echo "the build says '$SAYS', not 'monhive $VER'"; exit 1; }
   [ -f "$B/dist/install.ps1" ] || { echo "$B has no install.ps1"; exit 1; }
   cd "$B/dist"; $HERE/sign.sh verify "$B/dist" "$PUB"; sha256sum -c --quiet SHA256SUMS
@@ -89,7 +89,7 @@ else
 echo "== build"
 [ ! -e "$B" ] || { echo "$B exists: remove it first"; exit 1; }
 mkdir -p "$B/dist"
-R=(flock $DEV/heavy.lock $PODMAN run --rm --memory 8g -e BUN_INSTALL_CACHE_DIR=/out/cache -v "$REL:/src:z" -v "$B:/out:z" -w /src localhost/montroop-dev:latest bash -lc)
+R=(flock $DEV/heavy.lock $PODMAN run --rm --memory 8g -e BUN_INSTALL_CACHE_DIR=/out/cache -v "$REL:/src:z" -v "$B:/out:z" -w /src localhost/monhive-dev:latest bash -lc)
 for t in linux-x64 linux-arm64 darwin-arm64 darwin-x64; do
   "${R[@]}" "bun Build.ts bun-$t /out/$t/monhive 2>&1 | tail -1 && tar -czf /out/dist/monhive-$VER-$t.tar.gz -C /out/$t monhive"
 done

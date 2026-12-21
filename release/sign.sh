@@ -3,13 +3,13 @@
 # DIR's SHA256SUMS, install.sh and install.ps1 with `ssh-keygen -Y`
 # (namespace monhive-<file name>, so one file's signature can't pass for
 # another's), against PUB, the repo's release/monhive.pub.
-# The private key is $MONHIVE_KEY (default ~/.config/montroop-release/montroop.key, mode
+# The private key is $MONHIVE_KEY (default ~/.config/monhive-release/monhive.key, mode
 # 600, no passphrase; keep a backup of it off the build computer). Make it once:
-#   ssh-keygen -t ed25519 -N '' -C montroop-release -f ~/.config/montroop-release/montroop.key
+#   ssh-keygen -t ed25519 -N '' -C monhive-release -f ~/.config/monhive-release/monhive.key
 # and put monhive.key.pub in the repo as release/monhive.pub.
 set -euo pipefail
 what=$1 dir=$2 pub=$3
-KEY=${MONHIVE_KEY:-$HOME/.config/montroop-release/montroop.key}
+KEY=${MONHIVE_KEY:-$HOME/.config/monhive-release/monhive.key}
 FILES="SHA256SUMS install.sh install.ps1"
 grep -q '^ssh-ed25519 AAAA' "$pub" || { echo "$pub holds no release key (still the placeholder?)"; exit 1; }
 want=$(cut -d' ' -f1-2 "$pub")
