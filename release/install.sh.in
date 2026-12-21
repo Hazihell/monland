@@ -25,7 +25,7 @@ curl -V 2>/dev/null | awk 'NR == 1 { split($2, v, "."); exit !(v[1] > 7 || (v[1]
 fail() { printf 'monhive: %s\n' "$*" >&2; exit 1; }
 made=""
 # services by name restarted (systemd's or launchd's doing, so it works
-# from such a service's own shell, as an install an agent runs there is:
+# from such a service's own shell, as an install a mon runs there is:
 # one systemctl for all, in their order, the one this runs in last)
 restart() {
   case $os in
@@ -131,7 +131,7 @@ case ":$PATH:" in
   *":$(dirname "$BIN"):"*) ;;
   *) echo "  $(dirname "$BIN") is not on your PATH; add it to run monhive by name.";;
 esac
-# last: run from a Monhive service's shell (an install an agent runs), its restart ends
+# last: run from a Monhive service's shell (an install a mon runs), its restart ends
 # this, so that one goes last, and the temp dir before
 first="" last=""
 for s in $made; do if inside "$s" "$dir"; then last="$last $s"; else first="$first $s"; fi; done
