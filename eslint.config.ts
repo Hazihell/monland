@@ -23,7 +23,6 @@ export default defineConfig(
       "@typescript-eslint/no-dynamic-delete": "off",
       // without noUncheckedIndexedAccess it calls every `xs[k] !== undefined` unnecessary, and it keeps signal.aborted narrowed to false across awaits
       "@typescript-eslint/no-unnecessary-condition": "off",
-      // eslint-suppressions.json lists the casts left, per file: it may only shrink
       "no-restricted-syntax": ["error", ...[
         "TSAsExpression[typeAnnotation.type!='TSUnknownKeyword']:has(CallExpression[callee.object.name='JSON'][callee.property.name='parse'])",
         "TSAsExpression[typeAnnotation.type!='TSUnknownKeyword']:has(CallExpression[callee.property.name='json'])",

@@ -134,13 +134,11 @@ export const DEVICE_TOOLS = [...DEVICES, SKILL];
 const UNKNOWN: Out = { text: "The server restarted during this call, so whether it ran is unknown: check before calling it again.", fail: true };
 
 function schema_of(input: z.ZodObject): object {
-  const { $schema, ...schema } = z.toJSONSchema(input, { io: "input", override: (x) => plain(x.jsonSchema) });
+  const { $schema, ...schema } = z.toJSONSchema(input, { io: "input", override: (x) => without_zod_extras(x.jsonSchema) });
   return { ...schema, required: schema.required ?? [] };
 }
 
-// what zod adds that the model needs no word of (a whole number's safe
-// range, a record's string keys, a loose object's any other field)
-function plain(schema: Record<string, unknown>): void {
+function without_zod_extras(schema: Record<string, unknown>): void {
   if (schema.minimum === Number.MIN_SAFE_INTEGER && schema.maximum === Number.MAX_SAFE_INTEGER) {
     delete schema.minimum;
     delete schema.maximum;

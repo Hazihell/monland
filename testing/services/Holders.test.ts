@@ -5,8 +5,6 @@ import * as path from "node:path";
 import { Holders } from "../../Holders.ts";
 import type { Told } from "../../Wire.ts";
 
-// a holder that, linked to, tells an event of a newer version's and then
-// one this side knows, and prints each ack it gets
 const HOLDER = `
 const net = require("node:net");
 net.createServer((s) => {
