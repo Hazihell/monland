@@ -8,12 +8,13 @@ import type { Memory } from "../memory/memory.ts";
 import { Prompts, Team } from "../team/team.ts";
 import { err_why } from "../../lib/err.ts";
 import { input_parse } from "../../lib/input.ts";
-import { get, list as items, text_of } from "../../lib/json.ts";
+import { text_of } from "../../lib/json.ts";
 import { delivery_relayed, delivery_text } from "../../lib/delivery.ts";
 import { MCP_PREFIX } from "../../protocol/hold.ts";
 
+// login: the hash of the sign-in it linked with
 type Device = {
-  who    : string;
+  login  : string;
   host   : string;
   links  : Map<string, Link>;
   requests   : Map<string, Running>;
@@ -420,12 +421,12 @@ export namespace Tools {
     return tools.mons.get(id);
   }
 
-  function device_name(tools: Tools, host: string, who: string, kept: Set<string>): { name: string; rejoined: boolean } {
-    const own = [...tools.devices].find(([, d]) => d.who === who && d.host === host)?.[0];
+  function device_name(tools: Tools, host: string, login: string, kept: Set<string>): { name: string; rejoined: boolean } {
+    const own = [...tools.devices].find(([, d]) => d.login === login && d.host === host)?.[0];
     if (own !== undefined) {
       return { name: own, rejoined: true };
     }
-    const held = (d: Device | undefined) => d !== undefined && (d.who === who || kept.has(d.who) || [...d.links.values()].some((t) => t.live()));
+    const held = (d: Device | undefined) => d !== undefined && (d.login === login || kept.has(d.login) || [...d.links.values()].some((t) => t.live()));
     let name = host;
     for (let k = 2; held(tools.devices.get(name)); k++) {
       name = host + "-" + k;
@@ -433,12 +434,12 @@ export namespace Tools {
     return { name, rejoined: false };
   }
 
-  export function attach(tools: Tools, link_id: string, host: string, who: string, link: Link, kept: Set<string>): string {
-    const { name, rejoined } = device_name(tools, host, who, kept);
+  export function attach(tools: Tools, link_id: string, host: string, login: string, link: Link, kept: Set<string>): string {
+    const { name, rejoined } = device_name(tools, host, login, kept);
     if (!rejoined) {
       forget(tools, name);
     }
-    const d: Device = tools.devices.get(name) ?? { who, host, links: new Map(), requests: new Map(), skills: [], mcp: [], why: "", clash: "", bg: { link_id: "", jobs: [] } };
+    const d: Device = tools.devices.get(name) ?? { login, host, links: new Map(), requests: new Map(), skills: [], mcp: [], why: "", clash: "", bg: { link_id: "", jobs: [] } };
     d.links.set(link_id, link);
     tools.devices.set(name, d);
     for (const old of [...d.links.keys()]) {
@@ -495,10 +496,10 @@ export namespace Tools {
     d.bg = { link_id: "", jobs: [] };
   }
 
-  export function running(tools: Tools, device: string, link_id: string, jobs: unknown): void {
+  export function running(tools: Tools, device: string, link_id: string, jobs: Bg[]): void {
     const d = tools.devices.get(device);
     if (d !== undefined) {
-      d.bg = { link_id, jobs: items(jobs).map((j) => ({ id: text_of(get(j, "id")), mon: text_of(get(j, "mon")), command: text_of(get(j, "command")), since: Number(get(j, "since")), ...(typeof get(j, "tag") === "string" ? { tag: String(get(j, "tag")) } : {}), ...(typeof get(j, "submon") === "string" ? { submon: String(get(j, "submon")), task_index: Number(get(j, "task_index") ?? 0) } : {}) })) };
+      d.bg = { link_id, jobs: jobs.map(({ task_index, ...j }) => (j.submon === undefined ? j : { ...j, task_index: task_index ?? 0 })) };
       tools.hub.change();
     }
   }
@@ -516,7 +517,7 @@ export namespace Tools {
   // which stays its own across restarts as its name may not; null: none has
   export function signin(tools: Tools, device: string): string | null {
     const d = tools.devices.get(device);
-    return d?.links.get(d.bg.link_id)?.live() === true ? d.who : null;
+    return d?.links.get(d.bg.link_id)?.live() === true ? d.login : null;
   }
 
   // the jobs mine picks of those that run on the devices now
@@ -635,7 +636,7 @@ export namespace Tools {
 
   export function prune(tools: Tools, kept: Set<string>): void {
     for (const [name, d] of [...tools.devices]) {
-      if (!kept.has(d.who)) {
+      if (!kept.has(d.login)) {
         forget(tools, name);
       }
     }

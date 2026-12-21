@@ -1,7 +1,7 @@
 import type { Fall, Pick, Vendor } from "../lib/pick.ts";
 import type { Timer } from "../lib/timer.ts";
 import type { Told } from "./hold.ts";
-import type { Again, Kind, Parked, SignInState, Whose } from "./model.ts";
+import type { Again, Kind, Out, Parked, SignInState, Whose } from "./model.ts";
 
 export type Part = [number, number];
 
@@ -140,6 +140,36 @@ export type Server =
   | { $: "request"; id: string; request: DeviceRequest };
 
 export type Answer = { error?: string; status?: number; text?: string; going?: boolean };
+
+// a page's change to a chat, sent on its link or posted to /api/act (its
+// fields in the query): go: an import goes on or pauses; unschedule: a
+// schedule goes, by its id, which is the act's too
+type Act =
+  | { $: "stop" }
+  | { $: "goal"; text: string | null }
+  | { $: "go"; on: boolean }
+  | { $: "pick"; to: Pick }
+  | { $: "mcp"; name: string; on: boolean }
+  | { $: "conversation"; on: boolean }
+  | { $: "unschedule"; id: string };
+
+// an act posted with its body to /api/act: say: a message after its
+// pictures, whose byte sizes sizes gives; import: a chat export; voice: a recording
+export type Posted = { $: "say"; sizes: number[] } | { $: "import" } | { $: "voice"; type: string };
+
+// what a page sends on its link, besides its acts: open: it shows the
+// chat of mon now; zoom: it opened a part of the tree
+export type Client = Act | { $: "open"; mon: string } | { $: "zoom"; part: Part };
+
+// what a device tells the server: servers, its MCP servers' settings;
+// running, its jobs; done, a job ended (tag: it was a run timer's,
+// which ok says how it ended; submon: the submon that started it); out:
+// what a request did
+export type FromDevice =
+  | { $: "servers"; mcp: unknown }
+  | { $: "running"; jobs: Bg[] }
+  | { $: "done"; mon: string; text: string; tag?: string; ok?: boolean; submon?: string }
+  | { $: "out"; request: string; out: Out };
 
 export const WIRE = 9;
 

@@ -6,8 +6,25 @@ import { err_why } from "../../lib/err.ts";
 import { BUILD, file } from "./files.ts";
 export { BUILD, FULL, full, media, room } from "./files.ts";
 
-// mon: the chat a browser shows, by its mon's id; joined: when it linked
-export type Sock = ServerWebSocket<{ who: string; tab: string; wire: string | null; host: string | null; work: string; scratch: string | null; shell: string | null; device: string | null; seen: Set<string>; active: number; mon: string; joined: number }>;
+// login: the hash of the sign-in it linked with; wire: the WIRE its program
+// speaks
+type Link = { login: string; wire: string | null };
+
+// mon: the chat it shows, by its mon's id; seen: the parts of it sent;
+// active: when it was last in use (0: not now)
+type Page = Link & { $: "page"; mon: string; seen: Set<string>; active: number };
+
+// tab: the link's own id; host: the name it asked for; device: the one the
+// server calls it, once attached; joined: when it linked
+export type Device = Link & { $: "device"; tab: string; host: string; device: string | null; work: string; scratch: string | null; shell: "PowerShell" | null; joined: number };
+
+export type Sock = ServerWebSocket<Page | Device>;
+
+export type PageSock = ServerWebSocket<Page>;
+
+export function page(ws: Sock): ws is PageSock {
+  return ws.data.$ === "page";
+}
 
 export type Route = { path: RegExp; script?: true; run: (req: Request, p: string, tools: Tools) => Promise<Response> | Response };
 
@@ -57,7 +74,7 @@ export function serve(port: number, tools: Tools, routes: Route[], links: Links)
   setInterval(() => {
     const kept = Owner.kept();
     socks.forEach((sock) => {
-      if (kept.has(sock.data.who)) {
+      if (kept.has(sock.data.login)) {
         sock.send(TICK);
         return;
       }
@@ -92,8 +109,11 @@ async function http(req: Request, server: Bun.Server<Sock["data"]>, tools: Tools
     }
     if (p === "/ws") {
       const q    = new URL(req.url).searchParams;
-      const who  = Owner.hash(Owner.token(req));
-      const data = { who, tab: q.get("tab") ?? "", wire: q.get("wire"), host: q.get("device"), work: q.get("work") ?? "~/.monhive/work", scratch: q.get("scratch"), shell: q.get("shell") === "PowerShell" ? "PowerShell" : null, device: null, seen: new Set<string>(), active: 0, mon: q.get("mon") ?? "", joined: Date.now() };
+      const link = { login: Owner.hash(Owner.token(req)), wire: q.get("wire") };
+      const host = q.get("device");
+      const data: Sock["data"] = host === null
+        ? { ...link, $: "page", mon: q.get("mon") ?? "", seen: new Set(), active: 0 }
+        : { ...link, $: "device", tab: q.get("tab") ?? "", host, device: null, work: q.get("work") ?? "~/.monhive/work", scratch: q.get("scratch"), shell: q.get("shell") === "PowerShell" ? "PowerShell" : null, joined: Date.now() };
       return server.upgrade(req, { data }) ? undefined : new Response("upgrade failed", { status: 400 });
     }
     return route === undefined ? new Response("not found", { status: 404 }) : await route.run(req, p, tools);

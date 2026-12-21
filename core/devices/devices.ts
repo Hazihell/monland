@@ -3,7 +3,7 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import type { Out } from "../../protocol/model.ts";
 import * as Client from "./client.ts";
-import { FRAME, type DeviceRequest, PING, QUIT, RETRY, type Server, SLOW, TICK, WIRE } from "../../protocol/app.ts";
+import { FRAME, type DeviceRequest, type FromDevice, PING, QUIT, RETRY, type Server, SLOW, TICK, WIRE } from "../../protocol/app.ts";
 import { JOBS, DeviceTools, SCRATCH, WIN } from "./device-tools.ts";
 import { Mcp } from "./mcp.ts";
 import { err_code, err_why } from "../../lib/err.ts";
@@ -42,11 +42,11 @@ export async function run(given: string | undefined): Promise<void> {
   console.log("monhive device " + name + " on " + url + ", work dir " + work);
   const query = "?tab=" + crypto.randomUUID() + "&wire=" + WIRE + "&device=" + encodeURIComponent(name) + "&work=" + encodeURIComponent(work) + "&scratch=" + encodeURIComponent(SCRATCH) + (WIN ? "&shell=PowerShell" : "");
   const asked = new Map<string, AbortController>();
-  const outs = new Map<string, { $: "out"; id: string; request: string; out: object } | { $: "done"; id: string; mon: string; text: string; tag?: string; ok?: boolean; submon?: string }>();
+  const outs = new Map<string, Extract<FromDevice, { $: "out" | "done" }> & { id: string }>();
   let ws: WebSocket | null = null;
   let quitting = false;
   let refused: boolean | null = null;
-  const send = (msg: object) => ws?.readyState === WebSocket.OPEN && ws.send(JSON.stringify(msg));
+  const send = (msg: FromDevice & { id: string }) => ws?.readyState === WebSocket.OPEN && ws.send(JSON.stringify(msg));
   let told = "";
   const tell = () => {
     const mcp = servers();

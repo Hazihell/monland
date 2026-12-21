@@ -2,7 +2,7 @@ import type { Again, Kind, Parked, Whose } from "../../protocol/model.ts";
 import * as Call from "../../lib/call.ts";
 import * as Md from "../../lib/md.ts";
 import { LABELS, type Move, Pick } from "../../lib/pick.ts";
-import { type Answer, type Bg, type BgJob, type Entry, type Live, type MonRow, MOVED, type Node, type Pack, type Part, PING, type Progress, RETRY, type Server, type Slash, SLOW, type State, SUMMARIES, type Sums, type Conversation, TICK, WIRE } from "../../protocol/app.ts";
+import { type Answer, type BgJob, type Client as OnLink, type Entry, type Live, type MonRow, MOVED, type Node, type Pack, type Part, PING, type Posted, type Progress, RETRY, type Server, type Slash, SLOW, type State, SUMMARIES, type Sums, type Conversation, TICK, WIRE } from "../../protocol/app.ts";
 import { clock, limit_note } from "../../lib/time.ts";
 import { live_push, live_set } from "../../lib/live.ts";
 import { delivery_read, type Outcome, type Read, type Sender } from "../../lib/delivery.ts";
@@ -65,22 +65,7 @@ type Sent = { text: string; images?: Blob[] };
 type Upload = BodyInit | AsyncIterable<string>;
 type Body   = () => Upload | Promise<Upload>;
 
-type Client =
-  | { $: "say"; sizes: number[]; body: Body; mon?: string }
-  | { $: "import"; body: Body; mon: string }
-  | { $: "voice"; type: string; body: Body }
-  | { $: "stop" }
-  | { $: "goal"; text: string | null }
-  | { $: "go"; on: boolean }
-  | { $: "pick"; to: Pick }
-  | { $: "mcp"; name: string; on: boolean }
-  | { $: "conversation"; on: boolean }
-  | { $: "out"; request: string; out: object }
-  | { $: "done"; mon: string; text: string }
-  | { $: "running"; jobs: Bg[] }
-  | { $: "unschedule"; id: string }
-  | { $: "zoom"; part: Part }
-  | { $: "open"; mon: string };
+type Client = OnLink | (Posted & { body: Body; mon?: string });
 
 type Post = { msg: Client & { id: string }; ws: WebSocket | null; done: (a: Answer) => void; said: string };
 

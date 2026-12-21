@@ -20,14 +20,13 @@ import { type Body, done, fresh, read } from "./body.ts";
 import * as Timer from "../../lib/timer.ts";
 import { MonTurn, type Port } from "./mon-turn.ts";
 import { SEARCHES, tool_def, Tools, type MonTools, type Ran } from "../tools/tools.ts";
-import { ACTIVE, type Answer, IDLE, type Live, type MonRow, type Part, type Queued, type Server as Out, type SubmonRow, SUMMARIES, type Sums, type TodoItem, type Conversation as Meter, type Wait } from "../../protocol/app.ts";
+import { ACTIVE, type Answer, type FromDevice as Wired, IDLE, type Live, type MonRow, type Part, type Queued, type Server as Out, type SubmonRow, SUMMARIES, type Sums, type TodoItem, type Conversation as Meter, type Wait } from "../../protocol/app.ts";
 import { IMAGES } from "../../lib/media.ts";
 import { limit_note } from "../../lib/time.ts";
 import { live_push } from "../../lib/live.ts";
 import * as Http from "../http/http.ts";
 import * as config from "../config/config.ts";
 import { err_stack, err_why } from "../../lib/err.ts";
-import { rec, text_of } from "../../lib/json.ts";
 import { delivery_read, delivery_relayed, delivery_text, type Delivery } from "../../lib/delivery.ts";
 import { Wire } from "../../protocol/hold.ts";
 export { TurnCalls } from "./turn-calls.ts";
@@ -54,7 +53,7 @@ type Parts = {
   id    : string;
   mem   : Memory;
   tools : Tools;
-  socks : Set<Http.Sock>;
+  socks : Set<Http.PageSock>;
   turn  : TurnCalls<Pending, Msg>;
   pick  : Pick;
   eye   : Eye;
@@ -114,7 +113,48 @@ const QUEUED_TEXT = 4000;
 const GONE    = 3;
 const GONE_IN = 5 * 60e3;
 
-const BODIES     = ["say", "import", "voice"];
+// what a page or device says on its link, and a page posts to /api/act:
+// each its act's id, and a page's the chat it was made in (else the one
+// it shows)
+const SAID = z.object({ id: z.string().min(1), mon: z.string().optional().catch(undefined) });
+
+// a page's act; on: in a query, "true" or "false"
+const ON = z.union([z.boolean(), z.enum(["true", "false"]).transform((on) => on === "true")]);
+const ACTS = [
+  z.object({ $: z.literal("stop") }),
+  z.object({ $: z.literal("goal"), text: z.string().nullable() }),
+  z.object({ $: z.literal("go"), on: ON }),
+  z.object({ $: z.literal("pick"), to: z.unknown() }),
+  z.object({ $: z.literal("mcp"), name: z.string(), on: ON }),
+  z.object({ $: z.literal("conversation"), on: ON }),
+  z.object({ $: z.literal("unschedule"), id: z.string() }),
+] as const;
+type Act = z.infer<(typeof ACTS)[number]>;
+
+const CLIENT = z.discriminatedUnion("$", [
+  ...ACTS,
+  z.object({ $: z.literal("open"), mon: z.string() }),
+  z.object({ $: z.literal("zoom"), part: z.tuple([z.number(), z.number()]) }),
+]);
+type Client = z.infer<typeof CLIENT>;
+
+// sizes: in the query, comma-separated
+const POSTED = z.discriminatedUnion("$", [
+  ...ACTS,
+  z.object({ $: z.literal("say"), sizes: z.string().transform((sizes) => sizes.split(",").filter(Boolean).map(Number)).pipe(z.array(z.number().int().nonnegative())) }),
+  z.object({ $: z.literal("import") }),
+  z.object({ $: z.literal("voice"), type: z.string() }),
+]);
+type Posted = Exclude<z.infer<typeof POSTED>, Act>;
+
+const JOB = z.object({ id: z.string(), mon: z.string(), command: z.string(), since: z.number(), tag: z.string().optional(), submon: z.string().optional(), task_index: z.number().optional() });
+const FROM_DEVICE = z.discriminatedUnion("$", [
+  z.object({ $: z.literal("servers"), mcp: z.unknown() }),
+  z.object({ $: z.literal("running"), jobs: z.array(JOB) }),
+  z.object({ $: z.literal("done"), mon: z.string(), text: z.string(), tag: z.string().optional(), ok: z.boolean().optional(), submon: z.string().optional() }),
+  z.object({ $: z.literal("out"), request: z.string(), out: z.unknown().transform(Wire.out) }),
+]) satisfies z.ZodType<Wired>;
+type FromDevice = z.infer<typeof FROM_DEVICE>;
 
 const PICTURED   = 20;
 
@@ -1260,7 +1300,7 @@ function all(chat: Chat, msg: Out): void {
   chat.socks.forEach((sock) => send(sock, msg));
 }
 
-function send(to: To, msg: object): void {
+function send(to: { send: To["send"] }, msg: object): void {
   const text = JSON.stringify(msg);
   to.send(text, text.length >= WS_ZIP);
 }
@@ -1348,7 +1388,7 @@ function gist(chat: Chat): number {
   return -1;
 }
 
-function join(chat: Chat, sock: Http.Sock, replaced?: string): void {
+function join(chat: Chat, sock: Http.PageSock, replaced?: string): void {
   sock.data.mon = chat.id;
   sock.data.seen = new Set();
   chat.socks.add(sock);
@@ -1371,77 +1411,41 @@ function opening(chat: Chat): string {
   return "[" + texts.join(",").replaceAll("<", "\\u003c") + "]";
 }
 
-async function answer(chat: Chat, sock: Http.Sock, msg: Record<string, unknown>): Promise<void> {
-  const out = await Promise.try(() => ask(chat, sock, msg) ?? apply(chat, msg, sock.data.device ?? "")).catch(fail);
-  send(sock, { $: "ack", id: text_of(msg.id), ...out });
+type Incoming<T> = { id: string; mon?: string; act: T };
+
+type Refused = { id: string; error: string };
+
+function incoming<T>(schema: z.ZodType<T>, x: unknown): Incoming<T> | Refused {
+  const head = SAID.safeParse(x);
+  const act = schema.safeParse(x);
+  if (!head.success) {
+    return { id: "", error: z.prettifyError(head.error) };
+  }
+  return act.success ? { ...head.data, act: act.data } : { id: head.data.id, error: z.prettifyError(act.error) };
+}
+
+async function answer(sock: Http.Sock, id: string, run: () => Answer | Promise<Answer>): Promise<void> {
+  const out = await Promise.try(run).catch(fail);
+  send(sock, { $: "ack", id, ...out });
 }
 
 function fail(err: unknown): Answer {
   return { error: err_why(err) };
 }
 
-function ask(chat: Chat, sock: Http.Sock, msg: Record<string, unknown>): Answer | null {
-  switch (msg.$) {
-    case "servers": {
-      if (sock.data.device !== null) {
-        Tools.servers(chat.tools, sock.data.device, msg.mcp);
-      }
-      return {};
-    }
-    case "running": {
-      if (sock.data.device !== null) {
-        const device = sock.data.device;
-        Tools.running(chat.tools, device, sock.data.tab, msg.jobs);
-        // a run started before this link that this device runs no more
-        // and never told the end of (it came back as a new process): its
-        // token revoked
-        const runs = Tools.tags(chat.tools).filter((x) => x.device === device).flatMap((x) => Timer.tag_read(x.tag)?.run ?? []);
-        Token.settle({ device, login: sock.data.who }, runs, sock.data.joined);
-        // the runs owed start once a device has said what it runs, so a
-        // run still running skips the next
-        chats.forEach((c) => hooks.owed(c));
-      }
-      return {};
-    }
-    case "zoom": {
-      if (!Array.isArray(msg.part)) {
-        throw new Error("A zoom has no part.");
-      }
-      const [id, n] = msg.part.map(Number);
-      if (n > 1 && Memory.part(chat.mem, id, n) !== null) {
-        const parts: Part[] = [[id, n / 2], [id + n / 2, n / 2]];
-        teach(chat, sock, parts);
-        send(sock, { $: "zoom", id, n, parts });
-      }
-      return {};
-    }
-  }
-  return null;
-}
-
-function apply(chat: Chat, msg: Record<string, unknown>, device: string): Promise<Answer> {
-  const id = String(msg.id);
+// an act done once, however often it's told: by its id
+function apply(chat: Chat, id: string, act: () => Answer | Promise<Answer>): Promise<Answer> {
   const was = chat.acts.get(id) ?? (Owner.act_get(id) as Answer | null);
   if (was !== null) {
     return Promise.resolve(was);
   }
-  const run = act(chat, id, msg, device).catch(fail).then(async (out) => {
+  const run = Promise.try(act).catch(fail).then(async (out) => {
     await Disk.synced();
     chat.acts.delete(id);
     return out;
   });
   chat.acts.set(id, run);
   return run;
-}
-
-async function act(chat: Chat, id: string, msg: Record<string, unknown>, device: string): Promise<Answer> {
-  if (msg.req instanceof Request && typeof msg.$ === "string" && BODIES.includes(msg.$)) {
-    return post(chat, id, msg.$, msg.req, msg);
-  }
-  if (msg.$ === "stop") {
-    return stop_recorded(chat, id);
-  }
-  return set_state(chat, msg, device);
 }
 
 function stop_recorded(chat: Chat, id: string): Answer {
@@ -1453,14 +1457,16 @@ function stop_recorded(chat: Chat, id: string): Answer {
   return {};
 }
 
-function set_state(chat: Chat, msg: Record<string, unknown>, device: string): Answer | Promise<Answer> {
-  switch (msg.$) {
+function set_state(chat: Chat, id: string, act: Act): Answer | Promise<Answer> {
+  switch (act.$) {
+    case "stop": {
+      return stop_recorded(chat, id);
+    }
     case "goal": {
-      const goal = msg.text === null ? null : text_of(msg.text, "undefined");
-      if (goal === chat.mem.goal) {
+      if (act.text === chat.mem.goal) {
         return {};
       }
-      chat.mem.goal = goal;
+      chat.mem.goal = act.text;
       Memory.save(chat.mem);
       chat.check?.call.stop();
       if (chat.resume !== null && chat.resume.goal !== null && unpark(chat)) {
@@ -1469,48 +1475,26 @@ function set_state(chat: Chat, msg: Record<string, unknown>, device: string): An
       return {};
     }
     case "go": {
-      return go(chat, msg.on === true || msg.on === "true");
+      return go(chat, act.on);
     }
     case "pick": {
-      const pick = Pick.read(msg.to, config.OFFER);
+      const pick = Pick.read(act.to, config.OFFER);
       if (pick === null) {
-        return { error: (Pick.refused(msg.to, config.OFFER) ?? "No pick " + JSON.stringify(msg.to)) + "." };
+        return { error: (Pick.refused(act.to, config.OFFER) ?? "No pick " + JSON.stringify(act.to)) + "." };
       }
       pick_to(chat, pick);
       return {};
     }
-    case "out": {
-      Tools.done(chat.tools, device, String(msg.request), Wire.out(msg.out));
-      return {};
-    }
-    case "done": {
-      if (device === "") {
-        return { error: "Only a device reports jobs." };
-      }
-      // a run timer's job, told once
-      if (typeof msg.tag === "string") {
-        if (Owner.act_get(String(msg.id)) === null) {
-          Owner.act_put(String(msg.id), {});
-          hooks.ran(chat, msg.tag, msg.ok === true ? "ok" : "failed", String(msg.text));
-        }
-        return {};
-      }
-      if (typeof msg.submon === "string" && tools.hub.taken(msg.submon, String(msg.id), String(msg.text))) {
-        return {};
-      }
-      return wake(chat, { id: String(msg.id), mon: typeof msg.mon === "string" ? msg.mon : chat.id, text: String(msg.text) });
-    }
     case "unschedule": {
-      unschedule({ mem: chat.mem, timed: () => timed(chat) }, String(msg.id));
+      unschedule({ mem: chat.mem, timed: () => timed(chat) }, act.id);
       return {};
     }
     case "conversation": {
-      const on = msg.on === true || msg.on === "true";
       const mem = chat.mem;
-      if ((mem.conversation !== null) === on) {
+      if ((mem.conversation !== null) === act.on) {
         return {};
       }
-      const from = on ? Memory.talk_from(mem) : null;
+      const from = act.on ? Memory.talk_from(mem) : null;
       mem.conversation = from;
       if (from !== null && Memory.talk_size(mem) > room(chat)) {
         mem.conversation = null;
@@ -1521,10 +1505,25 @@ function set_state(chat: Chat, msg: Record<string, unknown>, device: string): An
       return {};
     }
     case "mcp": {
-      return mcp_switch(chat, String(msg.name), msg.on === true || msg.on === "true");
+      return mcp_switch(chat, act.name, act.on);
     }
   }
-  return { error: "No act " + String(msg.$) + "." };
+}
+
+// a job a device ran ended: a run timer's is told once, else its report
+// goes to the submon that started it or to its mon
+function job_done(chat: Chat, id: string, done: Extract<FromDevice, { $: "done" }>): Answer | Promise<Answer> {
+  if (done.tag !== undefined) {
+    if (Owner.act_get(id) === null) {
+      Owner.act_put(id, {});
+      hooks.ran(chat, done.tag, done.ok === true ? "ok" : "failed", done.text);
+    }
+    return {};
+  }
+  if (done.submon !== undefined && tools.hub.taken(done.submon, id, done.text)) {
+    return {};
+  }
+  return wake(chat, { id, mon: done.mon, text: done.text });
 }
 
 export function pick_to(chat: Chat, pick: Pick): void {
@@ -1565,7 +1564,18 @@ export function mcp_switch(chat: Chat, name: string, on: boolean): Answer {
   return {};
 }
 
-async function post(chat: Chat, id: string, what: string, req: Request, msg: Record<string, unknown>): Promise<Answer> {
+function act_posted(chat: Chat, id: string, act: Act | Posted, req: Request): Answer | Promise<Answer> {
+  switch (act.$) {
+    case "say":
+    case "import":
+    case "voice": {
+      return post(chat, id, act, req);
+    }
+  }
+  return set_state(chat, id, act);
+}
+
+async function post(chat: Chat, id: string, act: Posted, req: Request): Promise<Answer> {
   if (Http.full()) {
     return { error: Http.FULL, status: 507 };
   }
@@ -1579,21 +1589,17 @@ async function post(chat: Chat, id: string, what: string, req: Request, msg: Rec
       await body.fh.write(got.value);
       body.size += got.value.length;
     }
-    switch (what) {
+    switch (act.$) {
       case "say": {
-        if (typeof msg.sizes !== "string") {
-          throw new Error("A say has no sizes.");
-        }
-        return await say(chat, id, msg.sizes.split(",").filter(Boolean).map(Number), body);
+        return await say(chat, id, act.sizes, body);
       }
       case "import": {
         return await writing(chat, () => ingest(chat, id, body));
       }
       case "voice": {
-        return await voice(chat, id, String(msg.type), body);
+        return await voice(chat, id, act.type, body);
       }
     }
-    return { error: "No act " + what + "." };
   } finally {
     await body.fh.close();
   }
@@ -1756,7 +1762,7 @@ export function team_soon(): void {
     teamed = setTimeout(() => {
       teamed = undefined;
       const msg = { $: "team", mons: mon_rows() };
-      Http.socks.forEach((sock) => sock.data.host === null && send(sock, msg));
+      Http.socks.forEach((sock) => Http.page(sock) && send(sock, msg));
     }, 100);
   }
 }
@@ -1819,24 +1825,23 @@ function chat_of(id: string | null): Chat {
   return (id === null ? undefined : chats.get(id)) ?? first();
 }
 
-function attach(sock: Http.Sock): void {
-  const { tab, host, work, scratch, shell } = sock.data;
-  if (host === null) {
-    return;
-  }
-  const link = { send: (msg: object) => send(sock, msg), live: () => Http.socks.has(sock), work, scratch, shell };
-  sock.data.device = Tools.attach(tools, tab, host, sock.data.who, link, Owner.kept());
-  if (sock.data.device !== host) {
-    send(sock, { $: "note", text: host + " was taken: the server calls this computer " + sock.data.device + "." });
+function attach(sock: Http.Sock, link: Http.Device): void {
+  const { tab, host, work, scratch, shell } = link;
+  const tool_link = { send: (msg: object) => send(sock, msg), live: () => Http.socks.has(sock), work, scratch, shell };
+  link.device = Tools.attach(tools, tab, host, link.login, tool_link, Owner.kept());
+  if (link.device !== host) {
+    send(sock, { $: "note", text: host + " was taken: the server calls this computer " + link.device + "." });
   }
 }
 
 function leave(sock: Http.Sock, quit: boolean): void {
-  chats.get(sock.data.mon)?.socks.delete(sock);
-  if (quit && sock.data.device !== null) {
-    Tools.detach(tools, sock.data.tab, sock.data.device);
-  } else if (sock.data.device !== null) {
-    Tools.lost(tools, sock.data.tab, sock.data.device);
+  const link = sock.data;
+  if (Http.page(sock)) {
+    chats.get(sock.data.mon)?.socks.delete(sock);
+  } else if (link.$ === "device" && link.device !== null && quit) {
+    Tools.detach(tools, link.tab, link.device);
+  } else if (link.$ === "device" && link.device !== null) {
+    Tools.lost(tools, link.tab, link.device);
   }
 }
 
@@ -1844,36 +1849,92 @@ function leave(sock: Http.Sock, quit: boolean): void {
 // oldest active mon's); a browser's to the chat it was made in (else the
 // one it shows), or open another
 function heard(sock: Http.Sock, text: string): void {
-  let msg: Record<string, unknown> = {};
+  let x: unknown;
   try {
-    const got: unknown = JSON.parse(text);
-    msg = rec(got) ? got : {};
+    x = JSON.parse(text);
   } catch (err) {
     return send(sock, { $: "ack", id: "", ...fail(err) });
   }
-  if (sock.data.device !== null) {
-    const who = msg.$ === "done" ? text_of(msg.mon) : "";
-    const chat = (who === "" ? undefined : chats.get(who)) ?? first();
-    return void answer(chat, sock, msg);
+  if (Http.page(sock)) {
+    page_heard(sock, incoming(CLIENT, x));
+  } else if (sock.data.$ === "device" && sock.data.device !== null) {
+    device_heard(sock, sock.data, sock.data.device, incoming(FROM_DEVICE, x));
   }
+}
+
+function page_heard(sock: Http.PageSock, got: Incoming<Client> | Refused): void {
+  if ("error" in got) {
+    return send(sock, { $: "ack", ...got });
+  }
+  const { id, act } = got;
   const shown = chats.get(sock.data.mon);
-  if (msg.$ === "open") {
+  if (act.$ === "open") {
     shown?.socks.delete(sock);
-    join(chat_of(text_of(msg.mon)), sock);
+    join(chat_of(act.mon), sock);
     sock.data.active = 0;
-    return send(sock, { $: "ack", id: text_of(msg.id) });
+    return send(sock, { $: "ack", id });
   }
   // the link may have left the chat an act was made in since; what
   // the link would be sent of a chat, only its own
-  const id = typeof msg.mon === "string" ? msg.mon : sock.data.mon;
-  const chat = chats.get(id);
+  const mon = got.mon ?? sock.data.mon;
+  const chat = chats.get(mon);
   if (chat === undefined) {
-    return send(sock, { $: "ack", id: text_of(msg.id), error: "No mon " + id + "." });
+    return send(sock, { $: "ack", id, error: "No mon " + mon + "." });
   }
-  if (chat !== shown && msg.$ === "zoom") {
-    return send(sock, { $: "ack", id: text_of(msg.id) });
+  if (act.$ === "zoom") {
+    if (chat === shown) {
+      zoom(chat, sock, act.part);
+    }
+    return send(sock, { $: "ack", id });
   }
-  void answer(chat, sock, msg);
+  void answer(sock, id, () => apply(chat, id, () => set_state(chat, id, act)));
+}
+
+function zoom(chat: Chat, sock: Http.PageSock, [id, n]: Part): void {
+  if (n > 1 && Memory.part(chat.mem, id, n) !== null) {
+    const parts: Part[] = [[id, n / 2], [id + n / 2, n / 2]];
+    teach(chat, sock, parts);
+    send(sock, { $: "zoom", id, n, parts });
+  }
+}
+
+function device_heard(sock: Http.Sock, link: Http.Device, device: string, got: Incoming<FromDevice> | Refused): void {
+  if ("error" in got) {
+    return send(sock, { $: "ack", ...got });
+  }
+  const { id, act } = got;
+  void answer(sock, id, () => device_act(link, device, id, act));
+}
+
+function device_act(link: Http.Device, device: string, id: string, act: FromDevice): Answer | Promise<Answer> {
+  switch (act.$) {
+    case "servers": {
+      Tools.servers(tools, device, act.mcp);
+      return {};
+    }
+    case "running": {
+      Tools.running(tools, device, link.tab, act.jobs);
+      // a run started before this link that this device runs no more
+      // and never told the end of (it came back as a new process): its
+      // token revoked
+      const runs = Tools.tags(tools).filter((x) => x.device === device).flatMap((x) => Timer.tag_read(x.tag)?.run ?? []);
+      Token.settle({ device, login: link.login }, runs, link.joined);
+      // the runs owed start once a device has said what it runs, so a
+      // run still running skips the next
+      chats.forEach((c) => hooks.owed(c));
+      return {};
+    }
+    case "done": {
+      const chat = chats.get(act.mon) ?? first();
+      return apply(chat, id, () => job_done(chat, id, act));
+    }
+    case "out": {
+      return apply(first(), id, () => {
+        Tools.done(tools, device, act.request, act.out);
+        return {};
+      });
+    }
+  }
 }
 
 export const ROUTES: Http.Route[] = [
@@ -1895,14 +1956,15 @@ export const ROUTES: Http.Route[] = [
       if (req.method !== "POST") {
         return new Response("an act is a POST", { status: 405 });
       }
-      const chat = chat_of(new URL(req.url).searchParams.get("mon"));
-      const msg = { ...Object.fromEntries(new URL(req.url).searchParams), req };
+      const q = new URL(req.url).searchParams;
+      const chat = chat_of(q.get("mon"));
       // not another mon's chat for one that is gone
-      const asked = new URL(req.url).searchParams.get("mon");
+      const asked = q.get("mon");
       if (asked !== null && asked !== chat.id) {
         return Response.json({ error: "No mon " + asked + "." }, { status: 404 });
       }
-      const out = await apply(chat, msg, "");
+      const got = incoming(POSTED, Object.fromEntries(q));
+      const out = "error" in got ? { error: got.error } : await apply(chat, got.id, () => act_posted(chat, got.id, got.act, req));
       return Response.json(out, { status: out.status ?? (out.error === undefined ? 200 : 400) });
     },
   },
@@ -1938,22 +2000,24 @@ export const ROUTES: Http.Route[] = [
 export const LINKS: Http.Links = {
   opening: (id) => opening(chat_of(id)),
   open   : (ws) => event("a socket", () => {
-    if (ws.data.host === null) {
+    if (Http.page(ws)) {
       send(ws, { $: "team", mons: mon_rows() });
       join(chat_of(ws.data.mon), ws);
-    } else {
-      attach(ws);
+    } else if (ws.data.$ === "device") {
+      attach(ws, ws.data);
     }
   }, () => ws.close(1011)),
   message: (ws, text) => {
-    if (text === ACTIVE || text === IDLE) {
+    if (text !== ACTIVE && text !== IDLE) {
+      if (Http.socks.has(ws)) {
+        heard(ws, text);
+      }
+    } else if (Http.page(ws)) {
       ws.data.active = text === ACTIVE ? Date.now() : 0;
       const chat = chats.get(ws.data.mon);
       if (text === ACTIVE && chat !== undefined && chat.socks.has(ws)) {
         opened(chat);
       }
-    } else if (Http.socks.has(ws)) {
-      heard(ws, text);
     }
   },
   close  : (ws, quit) => event("a socket", () => leave(ws, quit)),

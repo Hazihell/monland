@@ -203,11 +203,11 @@ async function due(k: Monhive, id: string): Promise<string> {
   return at;
 }
 
-type Link = { sent: Json[]; say: (msg: Json) => Promise<void> };
+type Link = { sent: Json[]; say: (msg: Json, id?: string | null) => Promise<Json> };
 
 // a link of device name's with its sign-in, as monhive device makes one,
 // that says nothing of itself: sent keeps what the server sends it, and
-// say resolves once the server acks
+// say gives the server's ack (id null: it's said with none)
 async function link(k: Monhive, name: string, signin: string): Promise<Link> {
   const sent: Json[] = [];
   const ws = new WebSocket(k.url.replace("http", "ws") + "/ws?wire=" + WIRE + "&tab=" + crypto.randomUUID() + "&device=" + name, { headers: { authorization: "Bearer " + signin } } as unknown as string[]);
@@ -215,10 +215,9 @@ async function link(k: Monhive, name: string, signin: string): Promise<Link> {
   await until("its link", () => sent.length > 0);
   return {
     sent,
-    say: async (msg) => {
-      const id = crypto.randomUUID();
-      ws.send(JSON.stringify({ id, ...msg }));
-      await until("its ack", () => sent.some((m) => m.$ === "ack" && m.id === id));
+    say: async (msg, id = crypto.randomUUID()) => {
+      ws.send(JSON.stringify(id === null ? msg : { id, ...msg }));
+      return await until("its ack", () => sent.find((m) => m.$ === "ack" && m.id === (id ?? "")));
     },
   };
 }
@@ -348,6 +347,18 @@ test.concurrent("a run its device answers it couldn't start is over: its token r
   expect((await script_call(k, secret, "POST", "/api/script/submon", { action: "list" })).status).toBe(200);
 
   await box.say({ $: "out", request: run.id, out: { text: "ENOENT: no such file or directory, mkdir", fail: true } });
+  expect((await script_call(k, secret, "POST", "/api/script/submon", { action: "list" })).status).toBe(401);
+});
+
+test.concurrent("a device's word that a run ended is refused without an id to take it once by, and taken with one", async () => {
+  const k = await Monhive.up();
+  const { box, run } = await sent(k);
+  const secret = run.request.input.env.MONHIVE_TOKEN;
+  const done = { $: "done", mon: run.request.cwd, text: "[Job j1] box: ended", tag: run.request.input.tag, ok: true };
+
+  expect((await box.say(done, null)).error).toContain("id");
+  expect((await script_call(k, secret, "POST", "/api/script/submon", { action: "list" })).status).toBe(200);
+  expect((await box.say(done)).error).toBeUndefined();
   expect((await script_call(k, secret, "POST", "/api/script/submon", { action: "list" })).status).toBe(401);
 });
 
