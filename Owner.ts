@@ -19,6 +19,9 @@ type Ticket = { login: string | null; what: string; tries?: number };
 
 const COOKIE = "monhive";
 
+// the cookie's name before the app was Monhive
+const OLD_COOKIE = "montroop";
+
 const KEEP = "; Path=/; HttpOnly; SameSite=Lax; Max-Age=31536000";
 
 const ACTS = 7 * 864e5;
@@ -62,13 +65,28 @@ export namespace Owner {
 
   export function token(req: Request): string {
     const auth = (req.headers.get("authorization") ?? "").replace(/^Bearer /, "");
-    const cookies = (req.headers.get("cookie") ?? "").split(/;\s*/);
-    const cookie = cookies.find((c) => c.startsWith(COOKIE + "=")) ?? "";
+    return auth || (cookie_of(req, COOKIE) ?? cookie_of(req, OLD_COOKIE) ?? "");
+  }
+
+  function cookie_of(req: Request, name: string): string | null {
+    const found = (req.headers.get("cookie") ?? "").split(/;\s*/).find((c) => c.startsWith(name + "="));
     try {
-      return auth || decodeURIComponent(cookie.slice(cookie.indexOf("=") + 1));
+      return found === undefined ? null : decodeURIComponent(found.slice(name.length + 1));
     } catch {
-      return "";
+      return null;
     }
+  }
+
+  // a browser signed in under the old cookie gets the new one in its place
+  export function renamed(req: Request, res: Response): Response {
+    const old = cookie_of(req, OLD_COOKIE);
+    if (old === null || cookie_of(req, COOKIE) !== null || open().query("select 1 from logins where hash = ?").get(hash(old)) === null) {
+      return res;
+    }
+    const headers = new Headers(res.headers);
+    headers.append("set-cookie", COOKIE + "=" + encodeURIComponent(old) + cookie(req));
+    headers.append("set-cookie", OLD_COOKIE + "=; Path=/; Max-Age=0");
+    return new Response(res.body, { status: res.status, statusText: res.statusText, headers });
   }
 
   export function is(req: Request): boolean {

@@ -2404,7 +2404,10 @@ export namespace Main {
       hostname           : "127.0.0.1",
       idleTimeout        : 0,
       maxRequestBodySize : Infinity,
-      fetch              : http,
+      fetch              : async (req, server) => {
+        const res = await http(req, server);
+        return res === undefined ? res : Owner.renamed(req, res);
+      },
       websocket          : {
         maxPayloadLength         : FRAME,
         backpressureLimit        : BUFFER,
