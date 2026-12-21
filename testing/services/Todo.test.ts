@@ -9,9 +9,9 @@ test("items added get the next ids, open unless given a state, on one line, and 
   expect(Todo.tool("m1", { action: "add", items: [{ text: "Tell the user" }] }).text).toEndWith("\n4|open|Tell the user");
 });
 
-test("an update changes only the fields given, a topic of \"\" clears it, and an id given as text is the same item", () => {
+test("an update changes only the fields given, and a topic of \"\" clears it", () => {
   plan("m2");
-  expect(Todo.tool("m2", { action: "update", items: [{ id: 1, state: "done" }, { id: "2", topic: "", text: "Test it well" }] }).text).toBe("Your todo list, as id|state|text:\n1|done|Write the parser\n2|open|Test it well\n3|doing|Ship it");
+  expect(Todo.tool("m2", { action: "update", items: [{ id: 1, state: "done" }, { id: 2, topic: "", text: "Test it well" }] }).text).toBe("Your todo list, as id|state|text:\n1|done|Write the parser\n2|open|Test it well\n3|doing|Ship it");
 });
 
 test("move puts an item at a position, 1 the top; remove takes items out, and no later item gets the id of one removed", () => {
@@ -39,12 +39,10 @@ test("a change refused says why and changes nothing", () => {
   expect(Todo.tool("m4", { action: "update", items: Array.from({ length: 101 }, () => ({ id: 1, state: "done" })) })).toEqual({ text: "At most 100 items a call.", fail: true });
   expect(Todo.tool("m4", { action: "remove", ids: Array.from({ length: 101 }, () => 1) })).toEqual({ text: "At most 100 items a call.", fail: true });
   expect(Todo.tool("m4", { action: "add", items: [{ text: "Fine", topic: "t".repeat(41) }] })).toEqual({ text: "A topic has at most 40 characters.", fail: true });
-  expect(Todo.tool("m4", { action: "update", items: [{ id: 1, state: "finished" }] })).toEqual({ text: "state is open, doing, waiting or done.", fail: true });
   expect(Todo.tool("m4", { action: "update", items: [{ id: 1, state: "done" }, { id: 9, state: "done" }] })).toEqual({ text: "No item 9.", fail: true });
   expect(Todo.tool("m4", { action: "move", id: 1, to: 4 })).toEqual({ text: "to is a position from 1 to 3.", fail: true });
   expect(Todo.tool("m4", { action: "remove", ids: [9] })).toEqual({ text: "No item 9.", fail: true });
   expect(Todo.tool("m4", { action: "add" })).toEqual({ text: "add takes items, each with its text.", fail: true });
-  expect(Todo.tool("m4", { action: "tick" })).toEqual({ text: "action is show, add, update, move or remove.", fail: true });
   expect(Todo.items("m4")).toEqual(before);
 });
 
@@ -77,7 +75,7 @@ test("an item waiting on the user says since when, from the moment it turned wai
   setSystemTime(new Date("2026-03-01T10:00:00Z"));
   Todo.tool("w1", { action: "add", items: [{ text: "Approve the release", state: "waiting" }, { text: "Pick a name" }] });
   setSystemTime(new Date("2026-03-01T11:00:00Z"));
-  Todo.tool("w1", { action: "update", items: [{ id: 1, text: "Approve the release, v2", since: 5 }, { id: 2, state: "waiting" }] });
+  Todo.tool("w1", { action: "update", items: [{ id: 1, text: "Approve the release, v2" }, { id: 2, state: "waiting" }] });
   expect(Todo.items("w1")).toEqual([
     { id: 1, text: "Approve the release, v2", state: "waiting", topic: null, since: Date.parse("2026-03-01T10:00:00Z") },
     { id: 2, text: "Pick a name", state: "waiting", topic: null, since: Date.parse("2026-03-01T11:00:00Z") },
@@ -100,11 +98,10 @@ test("a note is optional, at most 2000 characters, \"\" clears it, and only show
 });
 
 test("a submon's list takes no waiting items, and says why", () => {
-  Todo.tool("s8", { action: "add", items: [{ text: "Its own" }] }, true);
-  const refused = { text: "A submon's list has no waiting items: a submon reports what needs the user, and its mon lists that.", fail: true };
-  expect(Todo.tool("s8", { action: "add", items: [{ text: "Ask", state: "waiting" }] }, true)).toEqual(refused);
-  expect(Todo.tool("s8", { action: "update", items: [{ id: 1, state: "waiting" }] }, true)).toEqual(refused);
-  expect(Todo.items("s8")).toEqual([{ id: 1, text: "Its own", state: "open", topic: null }]);
+  const refused = "todo didn't run: its input doesn't match its schema.\n✖ A submon's list has no waiting items: a submon reports what needs the user, and its mon lists that.\n  → at items[0].state";
+  expect(Todo.asked({ action: "add", items: [{ text: "Ask", state: "waiting" }] }, true)).toBe(refused);
+  expect(Todo.asked({ action: "update", items: [{ id: 1, state: "waiting" }] }, true)).toBe(refused);
+  expect(Todo.asked({ action: "update", items: [{ id: 1, state: "waiting" }] }, false)).toEqual({ action: "update", items: [{ id: 1, state: "waiting" }] });
 });
 
 test("a waiting item takes up to 4 answers of one line, at most 80 characters each, [] clears them, and they go once it stops waiting", () => {
@@ -126,8 +123,6 @@ test("answers that break the limits, or for an item that won't be waiting, are r
   expect(Todo.tool("o2", { action: "update", items: [{ id: 1, options: ["a", "b", "c", "d", "e"] }] })).toEqual(limits);
   expect(Todo.tool("o2", { action: "update", items: [{ id: 1, options: ["y".repeat(81)] }] })).toEqual(limits);
   expect(Todo.tool("o2", { action: "update", items: [{ id: 1, options: ["Postgres", " \n "] }] })).toEqual(limits);
-  expect(Todo.tool("o2", { action: "update", items: [{ id: 1, options: "Postgres" }] })).toEqual(limits);
-  expect(Todo.tool("o2", { action: "update", items: [{ id: 1, options: [3] }] })).toEqual(limits);
   const waiting = { text: "Options are for a waiting item.", fail: true };
   expect(Todo.tool("o2", { action: "update", items: [{ id: 2, options: ["Now"] }] })).toEqual(waiting);
   expect(Todo.tool("o2", { action: "update", items: [{ id: 1, state: "done", options: ["Postgres"] }] })).toEqual(waiting);

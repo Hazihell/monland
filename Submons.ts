@@ -1075,7 +1075,8 @@ export namespace Submons {
       }
       case "todo": {
         const s = Submon.get(id);
-        const items = s === null || s.archived !== 0 ? "No submon " + id + "." : Todo.change(id, rec(body) ? body : {}, true);
+        const asked = Todo.asked(body, true);
+        const items = s === null || s.archived !== 0 ? "No submon " + id + "." : typeof asked === "string" ? asked : Todo.change(id, asked);
         return typeof items === "string" ? out(items) : out(null, { todo: items });
       }
       case "resume":

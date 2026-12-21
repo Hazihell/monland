@@ -33,7 +33,8 @@ import { TurnCalls, type Heard } from "./TurnCalls.ts";
 import * as Service from "./Service.ts";
 import * as Timer from "./lib/timer.ts";
 import * as Pins from "./Pins.ts";
-import { SUBMON_TODO, TODO, Todo, type Item } from "./Todo.ts";
+import { Todo, type Item } from "./Todo.ts";
+import { SUBMON_TODO, TODO } from "./TodoTool.ts";
 import { Brief } from "./Brief.ts";
 import { MonTurn, type Port } from "./MonTurn.ts";
 import { Submon } from "./Submon.ts";
@@ -2248,7 +2249,8 @@ export namespace Main {
       return out(revert(chat, mon, get(x, "id")));
     }
     if (what === "todo") {
-      const items = Todo.change(id, rec(x) ? x : {});
+      const asked = Todo.asked(x, false);
+      const items = typeof asked === "string" ? asked : Todo.change(id, asked);
       return out(typeof items === "string" ? { error: items } : { todo: items });
     }
     const sent = rec(x) ? Object.fromEntries(Object.entries(x).filter(([k]) => APP_FIELDS.includes(k))) : x;
