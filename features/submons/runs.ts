@@ -29,7 +29,7 @@ import { Browser, MEDIA, Setup, type Loss, Worktree } from "../../core/workspace
 import { call_gist, call_parse } from "../../lib/call.ts";
 import * as config from "../../core/config/config.ts";
 import { Hold, Holders, type Holder } from "../../core/holders/holders.ts";
-import { Limit, Providers } from "../../core/model/model.ts";
+import { Limit, Model } from "../../core/model/model.ts";
 import { err_why } from "../../lib/err.ts";
 import { get, parse, rec, str } from "../../lib/json.ts";
 import { Owner } from "../../core/auth/auth.ts";
@@ -457,7 +457,7 @@ export namespace Submons {
     if (why !== null) {
       console.error("monhive: ephemeral submon " + s.name + " not archived: " + why);
     } else if (typeof sub !== "string" && s.provider_session !== "") {
-      Providers.forget(sub.launch.account, s.dir, s.provider_session);
+      Model.forget(sub.launch.account, s.dir, s.provider_session);
     }
   }
 

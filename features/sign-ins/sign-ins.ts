@@ -1,7 +1,7 @@
 // SignIns
 // =======
 // A plan's browser sign-in, renewed from the app: the accounts of each
-// provider whose plan offers it (Providers), one login under way at a
+// provider whose plan offers it (Model.sign_ins), one login under way at a
 // time for each.
 
 import * as crypto from "node:crypto";
@@ -9,7 +9,7 @@ import { err_why } from "../../lib/err.ts";
 import { get, text_of } from "../../lib/json.ts";
 import type { SignInLine as Line } from "../../protocol/app.ts";
 import type { Whose, Done, Login, Plan } from "../../protocol/model.ts";
-import { Providers } from "../../core/model/model.ts";
+import { Model } from "../../core/model/model.ts";
 import * as Chat from "../../core/chat/chat.ts";
 import type { Route } from "../../core/http/http.ts";
 
@@ -22,7 +22,7 @@ const PENDING = new Map<string, Pending>();
 export namespace SignIns {
 
   function lines(): Line[] {
-    return Providers.sign_ins().flatMap(([provider, p]) => p.accounts().map((account) => ({ provider, account, label: Providers.label({ provider, account }), state: p.state(account) })));
+    return Model.sign_ins().flatMap(([provider, p]) => p.accounts().map((account) => ({ provider, account, label: Model.label({ provider, account }), state: p.state(account) })));
   }
 
   async function start(whose: Whose): Promise<{ id: string; url: string } | { error: string }> {
@@ -42,7 +42,7 @@ export namespace SignIns {
     const id = crypto.randomUUID();
     const timer = setTimeout(() => PENDING.get(key)?.id === id && drop(key), UNUSED);
     PENDING.set(key, { id, whose, login, timer });
-    console.log("monhive: signing in to " + Providers.label(whose));
+    console.log("monhive: signing in to " + Model.label(whose));
     return { id, url: login.url };
   }
 
@@ -56,7 +56,7 @@ export namespace SignIns {
     PENDING.delete(key);
     const done = await p.login.code(text);
     p.login.cancel();
-    console.log("monhive: " + (done.ok ? "signed in to " + Providers.label(p.whose) : "sign-in to " + Providers.label(p.whose) + " failed: " + done.why));
+    console.log("monhive: " + (done.ok ? "signed in to " + Model.label(p.whose) : "sign-in to " + Model.label(p.whose) + " failed: " + done.why));
     if (done.ok) {
       signed(p.whose);
     }
@@ -88,7 +88,7 @@ export namespace SignIns {
 }
 
 function plan(provider: string): Plan | undefined {
-  return Providers.sign_ins().find(([name]) => name === provider)?.[1];
+  return Model.sign_ins().find(([name]) => name === provider)?.[1];
 }
 
 function drop(key: string): void {

@@ -12,7 +12,7 @@
 import type { Database } from "bun:sqlite";
 import type { SubmonMode as Mode, SubmonStatus as Status } from "../../protocol/app.ts";
 import type { Out } from "../../protocol/model.ts";
-import { Disk } from "../../core/store/store.ts";
+import { Disk } from "../../core/disk/disk.ts";
 import { timer_fired, timer_say, type Timer } from "../../lib/timer.ts";
 import { Wire, type Told } from "../../protocol/hold.ts";
 import { delivery_text, type Delivery } from "../../lib/delivery.ts";

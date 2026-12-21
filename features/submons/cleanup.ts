@@ -9,7 +9,7 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
 import * as config from "../../core/config/config.ts";
-import { Disk } from "../../core/store/store.ts";
+import { Disk } from "../../core/disk/disk.ts";
 import { err_why } from "../../lib/err.ts";
 import { DeviceTools } from "../../core/devices/devices.ts";
 import { Submon } from "./submon.ts";

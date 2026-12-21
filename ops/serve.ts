@@ -5,7 +5,7 @@ import { Owner } from "../core/auth/auth.ts";
 import { Push } from "../core/push/push.ts";
 import { Reap } from "./reap.ts";
 import * as TeamAdmin from "../features/team-admin/team-admin.ts";
-import { SignIns } from "../features/providers/providers.ts";
+import { SignIns } from "../features/sign-ins/sign-ins.ts";
 import { Team } from "../core/team/team.ts";
 import { Holders } from "../core/holders/holders.ts";
 import * as Lock from "./lock.ts";
@@ -15,7 +15,7 @@ import { SUBMON_TODO, Todo, TODO } from "../features/todo/todo.ts";
 import { DEVICE_TOOLS, Tools, type ToolDef } from "../core/tools/tools.ts";
 import * as Timers from "../features/timers/timers.ts";
 import { Search } from "../features/search/search.ts";
-import { Script, Tokens } from "../features/scripts/scripts.ts";
+import { Scripts, Tokens } from "../features/scripts/scripts.ts";
 import * as Http from "../core/http/http.ts";
 import * as config from "../core/config/config.ts";
 import { err_stack } from "../lib/err.ts";
@@ -23,9 +23,9 @@ import * as Chat from "../core/chat/chat.ts";
 
 const PID = config.DIR + "/server.pid";
 
-const TOOLS: ToolDef[] = [...Search.TOOLS, TODO, SUBMON_TODO, ...Timers.MON_TIMERS, Chat.MESSAGE, Script.MESSAGE, Pins.PIN, SubmonTool.TOOL, Chat.NOTIFY, Holders.LIMITS, TeamAdmin.SETTINGS, TeamAdmin.MONS, ...DEVICE_TOOLS, SubmonTool.MESSAGE, SubmonTool.LEAD_TOOL, ...Timers.LEAD_TIMERS];
+const TOOLS: ToolDef[] = [...Search.TOOLS, TODO, SUBMON_TODO, ...Timers.MON_TIMERS, Chat.MESSAGE, Scripts.MESSAGE, Pins.PIN, SubmonTool.TOOL, Chat.NOTIFY, Holders.LIMITS, TeamAdmin.SETTINGS, TeamAdmin.MONS, ...DEVICE_TOOLS, SubmonTool.MESSAGE, SubmonTool.LEAD_TOOL, ...Timers.LEAD_TIMERS];
 
-const ROUTES: Http.Route[] = [...Chat.ROUTES, ...TeamAdmin.ROUTES, Todo.ROUTE, TeamAdmin.Settings.ROUTE, Team.ROUTE, Pins.ROUTE, Submons.ROUTE, Tokens.ROUTE, SignIns.ROUTE, Script.ROUTE];
+const ROUTES: Http.Route[] = [...Chat.ROUTES, ...TeamAdmin.ROUTES, Todo.ROUTE, TeamAdmin.Settings.ROUTE, Team.ROUTE, Pins.ROUTE, Submons.ROUTE, Tokens.ROUTE, SignIns.ROUTE, Scripts.ROUTE];
 
 export async function serve(port: number): Promise<void> {
   Reap.start();

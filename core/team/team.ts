@@ -1,6 +1,6 @@
 import type { PromptVersion as Version } from "../../protocol/app.ts";
 import * as config from "../config/config.ts";
-import { Disk } from "../store/store.ts";
+import { Disk } from "../disk/disk.ts";
 import { get as field, rec } from "../../lib/json.ts";
 import { DRAWN, look_wrong } from "../../lib/looks.ts";
 import * as Prompts from "./prompts.ts";

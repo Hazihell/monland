@@ -1,5 +1,5 @@
-// Script
-// ======
+// Scripts
+// =======
 // What scripts call: a request signed with a token (Token) acts as the
 // token's mon, calling that mon's own tools as the mon's call of them
 // would (Tools.scripted), and nothing else; or
@@ -17,12 +17,12 @@ import { delivery_text } from "../../lib/delivery.ts";
 import type { Route } from "../../core/http/http.ts";
 import * as Remote from "./remote.ts";
 export { Remote };
-export { Tokens } from "./token.ts";
+export { Tokens } from "./tokens.ts";
 
 // the longest one wait asks for answers in (s); its client asks again
 const WAIT_MOST = 55;
 
-export namespace Script {
+export namespace Scripts {
 
   // POST /api/script/<tool> { its arguments }: the token's mon's tool, its
   // text and data back (409: the tool said no); GET

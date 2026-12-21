@@ -27,7 +27,7 @@ import type { Launch } from "../../core/model/model.ts";
 import { DeviceTools } from "../../core/devices/devices.ts";
 import * as Names from "./names.ts";
 import { Pick, type Vendor } from "../../lib/pick.ts";
-import { Providers } from "../../core/model/model.ts";
+import { Model } from "../../core/model/model.ts";
 import { Prompts, Team } from "../../core/team/team.ts";
 import { Capacity } from "./capacity.ts";
 import { transients } from "../../core/service/service.ts";
@@ -343,7 +343,7 @@ export namespace SubmonTool {
     }
     const media = t.parts.has("browser") && Browser.make(dir, id) ? Prompts.prompt("submon-browser", { media: path.join(dir, MEDIA) }) : "";
     const own = "Your folder on this server's computer, where your own tools work: " + folder + (t.repo === "" ? "" : ", a worktree of " + t.repo + (t.branch === "" ? " at " + t.base + " on no branch; your edit tools are denied" : " on your branch " + t.branch + " from " + t.base)) + "." + instructions(t, folder) + (media === "" ? "" : "\n" + media);
-    const { system, first } = Brief.submon(a, lead === null ? null : Submon.get(lead)?.name ?? null, view, t.repo !== "", own, HOOKS.tools, t.parts, Providers.skills(t.account));
+    const { system, first } = Brief.submon(a, lead === null ? null : Submon.get(lead)?.name ?? null, view, t.repo !== "", own, HOOKS.tools, t.parts, Model.skills(t.account));
     const model = Pick.model(t.pick.vendor, t.pick.model)?.id ?? t.pick.model;
     const launch: Omit<Launch, "dir" | "tools"> = { account: t.account, model, effort: t.pick.effort, speed: t.pick.speed, system, own: "", context: { resume: "", first, run: [], task: t.task }, cwd: folder, write: t.write, web: SEARCHES };
     const kit = { mcp: t.parts.has("mcp"), devices: t.parts.has("devices"), skills: t.parts.has("skills"), lead: t.lead };

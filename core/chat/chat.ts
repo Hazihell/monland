@@ -1,9 +1,9 @@
 import * as fs from "node:fs";
 import { z } from "zod";
 import type { Ask, Block, End, Event, Kind, Out as Done, Parked, Said, Whose, ModelCall } from "../../protocol/model.ts";
-import { AskAI, OpenAI, LIMIT, Limit, Providers } from "../model/model.ts";
+import { AskAI, OpenAI, LIMIT, Limit, Model } from "../model/model.ts";
 import { call_parse, call_text } from "../../lib/call.ts";
-import { Disk } from "../store/store.ts";
+import { Disk } from "../disk/disk.ts";
 import { Mcp } from "../devices/devices.ts";
 import * as Import from "../../lib/import.ts";
 import * as Md from "../../lib/md.ts";
@@ -632,7 +632,7 @@ function failed(chat: Chat, why: string, signed_out?: Whose): void {
   if (signed_out === undefined) {
     note(chat, "No reply: " + why.replace(/\.$/, "") + ". Send a message to try again.");
   } else {
-    note(chat, "No reply: the sign-in to " + Providers.label(signed_out) + " is off or has ended. Once it's signed in again, this turn runs again.", signed_out);
+    note(chat, "No reply: the sign-in to " + Model.label(signed_out) + " is off or has ended. Once it's signed in again, this turn runs again.", signed_out);
   }
 }
 

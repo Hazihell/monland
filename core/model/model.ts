@@ -1,5 +1,5 @@
-// Providers
-// =========
+// Model
+// =====
 // Which driver runs a launch: its provider's, for the kind of account it
 // runs on. A plan runs on its provider's harness (Claude Code, Codex), an
 // API key on the API, with Monhive's own loop (Loop) over the vendor's
@@ -46,7 +46,7 @@ const PROVIDERS: Record<string, Record<Kind, { vendor: Vendor; driver: () => Dri
 // a provider's session id, as a file's name holds it
 const SDK = /^[\w-]{1,100}$/;
 
-export namespace Providers {
+export namespace Model {
 
   // what a provider keeps of a native session (id sdk) once nothing will
   // resume it, removed: Claude Code's and Codex's in the account's folder,

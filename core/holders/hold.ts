@@ -3,7 +3,7 @@ import * as fs from "node:fs";
 import * as net from "node:net";
 import * as path from "node:path";
 import type { Ask as Given, End as Ended, Event, Img, Out, Said, Spec, Steer } from "../../protocol/model.ts";
-import { AskAI, LIFTED, Limit, Providers } from "../model/model.ts";
+import { AskAI, LIFTED, Limit, Model } from "../model/model.ts";
 import type { End, Inbox, Io, Launch } from "../model/model.ts";
 import { err_why } from "../../lib/err.ts";
 import { get, rec } from "../../lib/json.ts";
@@ -348,7 +348,7 @@ export namespace Hold {
         h.box.queue[0].text = failed + "\n\n" + h.box.queue[0].text;
       }
       const launch: Launch = { ...start.launch, dir, tools: start.tools };
-      const driver = Providers.driver(launch);
+      const driver = Model.driver(launch);
       const io: Io = { emit: h.emit, inbox: inbox(h.box), call: (c) => call(h, start.tools, c), context: () => h.context };
       try {
         end = typeof driver === "string" ? { ok: false, text: driver } : await driver(launch, io);

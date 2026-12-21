@@ -7,7 +7,7 @@
 // run), made as the run starts and revoked as it ends.
 
 import type { ScriptToken } from "../../protocol/app.ts";
-import { Disk } from "../store/store.ts";
+import { Disk } from "../disk/disk.ts";
 import { Owner } from "./owner.ts";
 
 type Token = ScriptToken;

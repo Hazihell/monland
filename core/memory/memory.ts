@@ -3,7 +3,7 @@ import type { Again, Ask, Block, End as Answered, Event, Img, Kind, Say, Whose, 
 import { AskAI, Limit } from "../model/model.ts";
 import { clip_page, text_pages } from "../../lib/clip.ts";
 import * as config from "../config/config.ts";
-import { Disk } from "../store/store.ts";
+import { Disk } from "../disk/disk.ts";
 import { err_why } from "../../lib/err.ts";
 import { Pick } from "../../lib/pick.ts";
 import { Prompts } from "../team/team.ts";

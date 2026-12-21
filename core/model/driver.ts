@@ -3,7 +3,7 @@
 // What runs a model's work in a holder (Hold), whichever provider it is: a
 // driver is given the launch and the holder's Io, and runs until the work is
 // done. The holder keeps the rest: the socket to the server, what was told
-// and not acked, the log. Providers picks a launch's driver.
+// and not acked, the log. Model picks a launch's driver.
 import type { Block, Out, Spec } from "../../protocol/model.ts";
 import type { Calling, Ev } from "../../protocol/hold.ts";
 

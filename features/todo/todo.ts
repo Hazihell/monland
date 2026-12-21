@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { TODO_STATES, type TodoItem as Item } from "../../protocol/app.ts";
 import type { Block, Out } from "../../protocol/model.ts";
-import { Disk } from "../../core/store/store.ts";
+import { Disk } from "../../core/disk/disk.ts";
 import { tool_def } from "../../core/tools/tools.ts";
 import { input_parse } from "../../lib/input.ts";
 import { rec } from "../../lib/json.ts";

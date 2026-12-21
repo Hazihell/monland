@@ -4,7 +4,7 @@ import { expect, test } from "bun:test";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
-import { Disk } from "../../core/store/store.ts";
+import { Disk } from "../../core/disk/disk.ts";
 import { Submon, type Effect, type Report } from "../../features/submons/submons.ts";
 import type { Timer } from "../../lib/timer.ts";
 import { delivery_text } from "../../lib/delivery.ts";
