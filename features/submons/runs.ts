@@ -40,6 +40,7 @@ import type { Launch } from "../../core/model/model.ts";
 import { Submon, type Effect, type Kept, type Run } from "./submon.ts";
 import type { Delivery } from "../../lib/delivery.ts";
 import { Team } from "../../core/team/team.ts";
+import { SUBMON_ID } from "../../lib/ids.ts";
 import * as Timer from "../../lib/timer.ts";
 import { Todo } from "../todo/todo.ts";
 import { Tools, type By } from "../../core/tools/tools.ts";
@@ -68,6 +69,10 @@ const SUB = "submon.json";
 export const NAME = /^[a-z0-9][a-z0-9-]{0,39}$/;
 
 export const REQUEST = "send needs a request: an id of your own for this message (any new text); on a retry, the same one, so it's sent once.";
+
+const AT = "^/api/submons/(" + SUBMON_ID + ")";
+const ON_MEDIA = new RegExp(AT + "/media/([^/]+)$");
+const ON_ONE = new RegExp(AT + "(?:/(say|resume|stop|archive|todo))?$");
 
 const PAGE = 100;
 const PAGE_MOST = 1000;
@@ -1016,16 +1021,16 @@ export namespace Submons {
   }
 
   export const ROUTES: Route[] = [
-    posted(/^\/api\/submons\/[0-9a-f]{8}\/say$/, body(z.object({ text: z.string(), request: z.string().min(1).optional(), mode: z.enum(["queue", "steer"]).default("steer") })), (sent, req, p) => acted(req, p, (id) => {
+    posted(new RegExp(AT + "/say$"), body(z.object({ text: z.string(), request: z.string().min(1).optional(), mode: z.enum(["queue", "steer"]).default("steer") })), (sent, req, p) => acted(req, p, (id) => {
       const out = say(id, sent.text, sent.request ?? crypto.randomUUID(), sent.mode, null);
       return typeof out === "string" ? answer(id, null, { sent: SENT[out] }) : answer(id, out.why);
     }), http),
-    posted(/^\/api\/submons\/[0-9a-f]{8}\/todo$/, (x) => Todo.asked(x, true), (asked, req, p) => acted(req, p, (id) => {
+    posted(new RegExp(AT + "/todo$"), (x) => Todo.asked(x, true), (asked, req, p) => acted(req, p, (id) => {
       const s = Submon.get(id);
       const items = s === null || s.archived !== 0 ? "No submon " + id + "." : Todo.change(id, asked);
       return typeof items === "string" ? answer(id, items) : answer(id, null, { todo: items });
     }), http),
-    posted(/^\/api\/submons\/[0-9a-f]{8}(?:\/archive)?$/, body(z.object({ force: z.boolean().default(false) })), ({ force }, req, p) => acted(req, p, (id) => answer(id, archive(id, force))), http),
+    posted(new RegExp(AT + "(?:/archive)?$"), body(z.object({ force: z.boolean().default(false) })), ({ force }, req, p) => acted(req, p, (id) => answer(id, archive(id, force))), http),
     { path: /^\/api\/submons\//, run: http },
   ];
 
@@ -1040,7 +1045,7 @@ export namespace Submons {
 
   async function http(req: Request, p: string): Promise<Response> {
     const url = new URL(req.url);
-    const file = /^\/api\/submons\/([0-9a-f]{8})\/media\/([^/]+)$/.exec(p);
+    const file = ON_MEDIA.exec(p);
     if (file !== null) {
       const s = Submon.get(file[1]);
       let name = "";
@@ -1051,7 +1056,7 @@ export namespace Submons {
       const kept: Record<string, string> = PICTURE.test(name) || VIDEO.test(name) ? {} : { "content-type": "application/octet-stream", "content-disposition": "attachment" };
       return at !== null && (await at.exists()) ? new Response(at, { headers: { "cache-control": "private, max-age=3600", "x-content-type-options": "nosniff", ...kept } }) : new Response("not found", { status: 404 });
     }
-    const m = /^\/api\/submons\/([0-9a-f]{8})(?:\/(say|resume|stop|archive|todo))?$/.exec(p);
+    const m = ON_ONE.exec(p);
     if (m === null) {
       return Response.json({ error: "No such submon call." }, { status: 404 });
     }

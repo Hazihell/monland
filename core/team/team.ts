@@ -1,6 +1,7 @@
 import type { PromptVersion as Version } from "../../protocol/app.ts";
 import * as config from "../config/config.ts";
 import { Disk } from "../disk/disk.ts";
+import { MON_ID } from "../../lib/ids.ts";
 import { get as field, rec } from "../../lib/json.ts";
 import { DRAWN, look_wrong } from "../../lib/looks.ts";
 import * as Prompts from "./prompts.ts";
@@ -30,6 +31,8 @@ const OWN   = 64 * 1024;
 const HEADS = 24;
 
 const LOGO = "logo";
+
+const STORED = new RegExp("^/media/(?:" + MON_ID + "/)?[0-9a-f]{16}\\.(png|jpeg|webp)$");
 
 const FIRST_ABOUT = "The user's assistant and first point of contact.";
 
@@ -179,7 +182,7 @@ export namespace Team {
 
   function picture_ok(picture: string): boolean {
     const head = /^head-(\d\d)$/.exec(picture);
-    return (head !== null && Number(head[1]) >= 1 && Number(head[1]) <= HEADS) || /^\/media\/(?:[a-z0-9]{1,16}\/)?[0-9a-f]{16}\.(png|jpeg|webp)$/.test(picture) || picture === LOGO || DRAWN.test(picture);
+    return (head !== null && Number(head[1]) >= 1 && Number(head[1]) <= HEADS) || STORED.test(picture) || picture === LOGO || DRAWN.test(picture);
   }
 
   function head_random(): string {

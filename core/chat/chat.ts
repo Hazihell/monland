@@ -17,6 +17,7 @@ import { move_over } from "../write/write.ts";
 import { Setup } from "../workspace/workspace.ts";
 import { TurnCalls, type Heard } from "./turn-calls.ts";
 import { type Body, done, fresh, read } from "./body.ts";
+import { MON_ID } from "../../lib/ids.ts";
 import * as Timer from "../../lib/timer.ts";
 import { MonTurn, type Port } from "./mon-turn.ts";
 import { SEARCHES, tool_def, Tools, type MonTools, type Ran } from "../tools/tools.ts";
@@ -1699,12 +1700,16 @@ export function get(id: string): Chat | undefined {
 
 let tools: Tools;
 
+const STORED = new RegExp("^/(media|image)/(?:(" + MON_ID + ")/)?([^/]+)$");
+
+const MEDIA = new RegExp("^/media/(?:" + MON_ID + "/)?([^/]+)$");
+
 // /media/<mon>/<name> and /image/<mon>/<name>: a file in that mon's
 // store, else in any mon's (that mon deleted, or the file is with the
 // mon whose memory has the link), as a name is its file's hash; without
 // the mon (a link an early chat holds): in any mon's
 function stored(url: string): string | null {
-  const m = /^\/(media|image)\/(?:([a-z0-9]{1,16})\/)?([^/]+)$/.exec(url);
+  const m = STORED.exec(url);
   if (m === null) {
     return null;
   }
@@ -1721,7 +1726,7 @@ function stored(url: string): string | null {
 
 // an uploaded picture, kept in the mon's own store: /media/<id>/<name>
 export function own_picture(chat: Chat, picture: string): string {
-  const name = /^\/media\/(?:[a-z0-9]{1,16}\/)?([^/]+)$/.exec(picture)?.[1];
+  const name = MEDIA.exec(picture)?.[1];
   const file = name === undefined ? null : stored(picture);
   if (name === undefined || file === null) {
     return picture;

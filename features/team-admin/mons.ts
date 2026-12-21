@@ -3,6 +3,7 @@ import type { Out as Done } from "../../protocol/model.ts";
 import { type Answer, type Api, OVERVIEW_LINES, OVERVIEW_LINES_MOST } from "../../protocol/app.ts";
 import { Diff } from "../../lib/diff.ts";
 import { get, rec, text_of } from "../../lib/json.ts";
+import { MON_ID } from "../../lib/ids.ts";
 import { looks_said } from "../../lib/looks.ts";
 import { Pick } from "../../lib/pick.ts";
 import * as config from "../../core/config/config.ts";
@@ -310,7 +311,7 @@ function own_settings(chat: Chat.Chat, args: z.infer<typeof SETTINGS_INPUT>): Do
   return edit_answer(out, true, was === now ? null : [was, now]);
 }
 
-const MON = /^\/api\/mons\/([a-z0-9]{1,16})(?:\/(archive|restore|left|prompts))?$/;
+const MON = new RegExp("^/api/mons/(" + MON_ID + ")(?:/(archive|restore|left|prompts))?$");
 
 function team(): Response {
   const mons = Team.all().map((a) => {
@@ -387,11 +388,11 @@ export const ROUTES: Route[] = [
     const out = made_mon(sent, tools);
     return Response.json(out, { status: out.error === undefined ? 200 : 400 });
   }, team),
-  posted(/^\/api\/mons\/[a-z0-9]{1,16}$/, body(SENT), (sent, _req, p) => of_mon(p, (chat) => {
+  posted(new RegExp("^/api/mons/" + MON_ID + "$"), body(SENT), (sent, _req, p) => of_mon(p, (chat) => {
     const edited = edit_mon(chat, sent, null);
     return answer(typeof edited === "string" ? { error: edited } : {});
   }), mon_http),
-  posted(/^\/api\/mons\/[a-z0-9]{1,16}\/prompts$/, body(z.object({ id: z.number() })), ({ id }, _req, p) => of_mon(p, (chat, mon) => answer(revert(chat, mon, id))), mon_http),
+  posted(new RegExp("^/api/mons/" + MON_ID + "/prompts$"), body(z.object({ id: z.number() })), ({ id }, _req, p) => of_mon(p, (chat, mon) => answer(revert(chat, mon, id))), mon_http),
   { path: MON, run: mon_http },
   posted(/^\/api\/instructions$/, body(RULES), instructions, (req) => (req.method === "GET" ? Response.json({ prompt: Team.instructions(), versions: Team.instructions_versions() } satisfies Api["/api/instructions"]) : new Response("the instructions for all mons are read or set", { status: 405 }))),
 ];

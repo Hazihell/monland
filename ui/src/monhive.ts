@@ -1,5 +1,6 @@
 import { create } from "zustand";
 import { get, parse as parsed } from "../../lib/json.ts";
+import { MON_ID } from "../../lib/ids.ts";
 import type { Timer } from "../../lib/timer.ts";
 import * as View from "./view.ts";
 import { api } from "./api.ts";
@@ -38,7 +39,7 @@ type Monhive = {
   welcome   : boolean;
 };
 
-const MON = /^\/m\/([a-z0-9]{1,16})/;
+const MON = new RegExp("^/m/(" + MON_ID + ")");
 const LAST  = "monhive.mon";
 // this browser's own: that it is signed in, the team, and each chat's last
 // screens, drawn before the link is up

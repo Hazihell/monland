@@ -3,6 +3,7 @@ import { TODO_STATES, type TodoItem as Item } from "../../protocol/app.ts";
 import type { Block, Out } from "../../protocol/model.ts";
 import { Disk } from "../../core/disk/disk.ts";
 import { tool_def } from "../../core/tools/tools.ts";
+import { MON_ID } from "../../lib/ids.ts";
 import { input_parse } from "../../lib/input.ts";
 import { rec } from "../../lib/json.ts";
 import { Team } from "../../core/team/team.ts";
@@ -38,7 +39,7 @@ const OPTIONS = 4;
 
 const OPTION = 80;
 
-const MON_TODO = /^\/api\/mons\/([a-z0-9]{1,16})\/todo$/;
+const MON_TODO = new RegExp("^/api/mons/(" + MON_ID + ")/todo$");
 
 const HEAD = "Your todo list's open, doing and waiting items, as id|state|text, done ones left out (the todo tool changes it):";
 
