@@ -21,8 +21,11 @@ test("an exact tool's text and booleans are read only as sent, its numbers and n
   expect(input_parse("t", INPUT, { until: 7, all: "true" }, true)).toBe("t didn't run: its input doesn't match its schema.\n✖ Invalid input: expected string, received number\n  → at until\n✖ Invalid input: expected boolean, received string\n  → at all");
 });
 
-test("a tool's input that can't be read as meant fails naming the field, with what it expected", () => {
+test("a tool's input that can't be read as meant fails naming the field, with what it expected and what was sent there", () => {
   expect(input_parse("t", INPUT, { n: "five", until: true, all: "yes", items: [{ id: "2.5" }] })).toBe("t didn't run: its input doesn't match its schema.\n✖ Invalid input: expected number, received string\n  → at n\n✖ Invalid input: expected string, received boolean\n  → at until\n✖ Invalid input: expected boolean, received string\n  → at all\n✖ Invalid input: expected int, received number\n  → at items[0].id");
+  expect(input_parse("t", INPUT, { items: [{ id: null }] })).toBe("t didn't run: its input doesn't match its schema.\n✖ Invalid input: expected number, received null\n  → at items[0].id");
+  expect(input_parse("t", z.object({ ids: z.array(z.int()) }), { ids: "1,2" })).toBe("t didn't run: its input doesn't match its schema.\n✖ Invalid input: expected array, received string\n  → at ids");
+  expect(input_parse("t", INPUT, { items: { id: "x" } })).toBe("t didn't run: its input doesn't match its schema.\n✖ Invalid input: expected number, received string\n  → at items[0].id");
 });
 
 test("a tool's input its schema would wrap in a list without end is refused", () => {
