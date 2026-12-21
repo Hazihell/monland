@@ -118,7 +118,7 @@ test.concurrent("a lead's schedule comes after its run is over, through a server
   const [lead] = await k.submons({ task: t + ": lead", name: "tk", lead: true, memory: false });
   const [timer] = (await lead.status("done")).timers;
   await k.kill();
-  const db = new Database(path.join(k.dir, "montroop.db"));
+  const db = new Database(path.join(k.dir, "monhive.db"));
   db.query("update work_timers set timer = json_set(timer, '$.at', ?) where id = ?").run(new Date(Date.now() - 1000).toISOString(), timer.id);
   db.close();
   await k.start();

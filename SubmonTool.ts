@@ -6,7 +6,7 @@
 // mon's) pick its provider and account; parts, the parts of its
 // mon's context it starts with (Brief: memory, mcp and browser pick
 // three of them one by one); repo, a worktree of its own on a new branch
-// (troop/<name> unless named), or (write false) on none, its edit tools
+// (monhive/<name> unless named), or (write false) on none, its edit tools
 // denied; without one, a folder of its own; report, whether its end wakes
 // its mon (by default it does, unless a script started it); ephemeral,
 // archived once its run is over; lead, a lead: it gets this tool and
@@ -190,7 +190,7 @@ export namespace SubmonTool {
       }
       const write = t.write !== false;
       const named = text_of(t.branch, "").trim();
-      const branch = top.dir !== "" && write ? named || "troop/" + name : "";
+      const branch = top.dir !== "" && write ? named || "monhive/" + name : "";
       const other = branch === "" ? undefined : branches.find((b) => b.git === top.git && Worktree.clash(b.branch, branch))?.branch;
       const no_branch = named !== "" && branch === "" ? (top.dir === "" ? "branch needs a repo: without one it works in a folder of its own" : "branch needs write true: with write false it works on no branch") :
         branch === "" ? null :

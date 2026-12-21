@@ -142,7 +142,7 @@ export namespace Team {
       return "A system prompt holds at most " + OWN / 1024 + " KB.";
     }
     if (claude !== was && claude !== "" && !config.claude_accounts().includes(claude)) {
-      return "No Claude account " + claude + " is signed in: run `troop serve claude login --account " + claude + "` on the server.";
+      return "No Claude account " + claude + " is signed in: run `monhive serve claude login --account " + claude + "` on the server.";
     }
     return { name, about, picture, prompt: own === default_prompt(name) ? null : own, claude };
   }

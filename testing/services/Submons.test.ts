@@ -7,10 +7,10 @@ import { Submons } from "../../Submons.ts";
 import { Tools } from "../../Tools.ts";
 import type { Ev } from "../../Wire.ts";
 
-const mine = Submon.add({ id: "0123abcd", name: "mine", agent: "owner1", repo: "/repo", base: "main", branch: "troop/mine", worktree: "/repo-mine", provider: "claude", account: "", model: "claude-haiku-5-5", effort: "low", memory: 0, write: 1, dir: path.join(DIR, "sessions", "0123abcd"), script: "", parent: "", report: "mon", ephemeral: 0 }, "the first message");
+const mine = Submon.add({ id: "0123abcd", name: "mine", agent: "owner1", repo: "/repo", base: "main", branch: "monhive/mine", worktree: "/repo-mine", provider: "claude", account: "", model: "claude-haiku-5-5", effort: "low", memory: 0, write: 1, dir: path.join(DIR, "sessions", "0123abcd"), script: "", parent: "", report: "mon", ephemeral: 0 }, "the first message");
 
 test("a mon's submon tool lists only its own submons", () => {
-  expect(Submons.act("owner1", { action: "list" }, { as: "mon" }).text.split("\n")[0]).toBe("mine: running, branch troop/mine");
+  expect(Submons.act("owner1", { action: "list" }, { as: "mon" }).text.split("\n")[0]).toBe("mine: running, branch monhive/mine");
   expect(Submons.act("other1", { action: "list" }, { as: "mon" }).text.split("\n")[0]).toBe("You have no submons.");
 });
 

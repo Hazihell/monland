@@ -238,7 +238,7 @@ export namespace Api {
       const call = before.find((c) => c.kind === "tool" && c.of === undefined);
       const last = before.findLast((r) => r.kind === "echo" && r.of !== undefined && !gone.has(r) && web(r));
       if (call !== undefined) {
-        call.of = e.of = "troop-" + crypto.randomUUID();
+        call.of = e.of = "monhive-" + crypto.randomUUID();
       } else if (last !== undefined) {
         last.text += "\n" + e.text;
         gone.add(e);

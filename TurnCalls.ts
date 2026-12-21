@@ -241,7 +241,7 @@ export namespace TurnCalls {
     try {
       step();
     } catch (err) {
-      console.error("troop: " + run.name + ": " + err_stack(err));
+      console.error("monhive: " + run.name + ": " + err_stack(err));
     }
   }
 

@@ -45,7 +45,7 @@ export namespace SignIns {
     const id = crypto.randomUUID();
     const timer = setTimeout(() => PENDING.get(key)?.id === id && drop(key), UNUSED);
     PENDING.set(key, { id, whose, login, timer });
-    console.log("troop: signing in to " + label(whose));
+    console.log("monhive: signing in to " + label(whose));
     return { id, url: login.url };
   }
 
@@ -59,7 +59,7 @@ export namespace SignIns {
     PENDING.delete(key);
     const done = await p.login.code(text);
     p.login.cancel();
-    console.log("troop: " + (done.ok ? "signed in to " + label(p.whose) : "sign-in to " + label(p.whose) + " failed: " + done.why));
+    console.log("monhive: " + (done.ok ? "signed in to " + label(p.whose) : "sign-in to " + label(p.whose) + " failed: " + done.why));
     if (done.ok) {
       signed(p.whose);
     }

@@ -103,7 +103,7 @@ export namespace MonTurn {
       told    : (id, told) => {
         const t = DOING.get(id);
         if (t !== undefined) {
-          t.chain = t.chain.then(() => take(t, told)).catch((err: unknown) => console.error("troop: " + t.port.name + "'s held call: " + err_why(err)));
+          t.chain = t.chain.then(() => take(t, told)).catch((err: unknown) => console.error("monhive: " + t.port.name + "'s held call: " + err_why(err)));
         }
         return () => {};
       },
@@ -200,7 +200,7 @@ export namespace MonTurn {
     save(t);
     port.begin(t.rec.from);
     const { steer: _steer, used: _used, repick: _repick, server: _server, cached: _cached, ...plain } = ask;
-    const why = Holders.launch(holder, "Montroop turn of " + port.name, { tools: kit, turn: { ask: plain, notes: Object.fromEntries(Object.entries(notes).map(([prefix, n]) => [prefix, n.notes])), shared: { ai: AskAI.shared(), limits: Limit.shared() } } });
+    const why = Holders.launch(holder, "Monhive turn of " + port.name, { tools: kit, turn: { ask: plain, notes: Object.fromEntries(Object.entries(notes).map(([prefix, n]) => [prefix, n.notes])), shared: { ai: AskAI.shared(), limits: Limit.shared() } } });
     if (why !== null) {
       finish(t, { ok: false, text: "its holder didn't start: " + why });
       drop(t);
@@ -358,7 +358,7 @@ export namespace MonTurn {
         try {
           fs.appendFileSync(path.join(t.rec.holder.dir, CALLS), JSON.stringify({ id: c, out }) + "\n");
         } catch (err) {
-          console.error("troop: held call " + c + ": its result wasn't noted: " + err_why(err));
+          console.error("monhive: held call " + c + ": its result wasn't noted: " + err_why(err));
         }
       }
     });

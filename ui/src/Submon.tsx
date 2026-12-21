@@ -60,7 +60,7 @@ function useDetail(id: string, moved: string): { d: SubmonDetail | null; log: To
       if (got === null || got === "gone") {
         setGone(got === "gone");
         if (got === null) {
-          note("Can't reach Montroop: the submon shows again once it can.");
+          note("Can't reach Monhive: the submon shows again once it can.");
         }
         return;
       }

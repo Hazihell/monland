@@ -17,8 +17,8 @@ type Swatch = CSSProperties & { "--s": string };
 const THEMES: Array<[Theme, string]> = [["system", "Auto"], ["dark", "Dark"], ["light", "Light"]];
 
 const BELL: Record<Notify, string> = {
-  off     : "Replies on this device, when Montroop isn't open.",
-  on      : "Replies on this device, when Montroop isn't open.",
+  off     : "Replies on this device, when Monhive isn't open.",
+  on      : "Replies on this device, when Monhive isn't open.",
   blocked : "Blocked in this browser's settings for this site.",
   home    : "On iPhone and iPad: Share, then Add to Home Screen, and open it from there.",
 };

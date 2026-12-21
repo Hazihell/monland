@@ -38,12 +38,12 @@ export type McpServer = {
   keep    : string[];
 };
 
-export const DIR = config_path(process.env.TROOP_DIR ?? "~/.montroop");
+export const DIR = config_path(process.env.MONHIVE_DIR ?? "~/.monhive");
 
 export const FILE_PATH = DIR + "/config.json";
 
 // the fixed prompts' files, which the installer writes
-export const SHARE = process.platform === "win32" ? (process.env.LOCALAPPDATA ?? os.homedir() + "\\AppData\\Local") + "\\montroop" : (process.env.XDG_DATA_HOME || os.homedir() + "/.local/share") + "/montroop";
+export const SHARE = process.platform === "win32" ? (process.env.LOCALAPPDATA ?? os.homedir() + "\\AppData\\Local") + "\\monhive" : (process.env.XDG_DATA_HOME || os.homedir() + "/.local/share") + "/monhive";
 export const KEYS_PATH = DIR + "/keys.json";
 
 export const SETTINGS: Setting[] = [
@@ -71,7 +71,7 @@ const DEFAULT_MODEL: Record<Vendor, string> = {
   "openai-api" : "gpt-6.2-sol",
 };
 
-const NONE     = "Not signed in and no API key: sign in with `troop serve claude login` (or `troop serve chatgpt login`) on the server, or set a key in Settings";
+const NONE     = "Not signed in and no API key: sign in with `monhive serve claude login` (or `monhive serve chatgpt login`) on the server, or set a key in Settings";
 const NONE_WHY = "not signed in, no key";
 
 export const VARS: Record<string, string> = {
@@ -137,12 +137,12 @@ export let   MCP_OFF    = MADE.off;
 
 export const MEDIA_MAX  = (Number(config_get("media_mb", "")) || 1024) * 2 ** 20;
 
-const MCP_VAR = config_env_taken("TROOP_MCP");
+const MCP_VAR = config_env_taken("MONHIVE_MCP");
 export const MCP_ENV_NOTE: string | null = config_mcp_some(MCP_VAR)
-  ? "TROOP_MCP is set, but troop serve runs no MCP servers, so they are left out: put them in the mcp of a device's own ~/.montroop/config.json (for this computer, run troop device beside the server)."
+  ? "MONHIVE_MCP is set, but monhive serve runs no MCP servers, so they are left out: put them in the mcp of a device's own ~/.monhive/config.json (for this computer, run monhive device beside the server)."
   : null;
 export const MCP_FILE_STARTUP_NOTE: string | null = config_mcp_some(FILE.mcp)
-  ? "troop serve runs no MCP servers: the mcp in " + FILE_PATH + " runs only on a Monhive device that reads this file (troop device beside the server)."
+  ? "monhive serve runs no MCP servers: the mcp in " + FILE_PATH + " runs only on a Monhive device that reads this file (monhive device beside the server)."
   : null;
 
 function config_env_taken(name: string): string | undefined {
@@ -186,7 +186,7 @@ function config_named(file: Record<string, unknown>): Vendor[] {
   const set = ["pick", "compactor"].map((key) => config_env_value(key) ?? config_str(file[key]) ?? "");
   let profiles: unknown = file.profiles;
   try {
-    profiles = process.env.TROOP_PROFILES === undefined ? profiles : JSON.parse(process.env.TROOP_PROFILES);
+    profiles = process.env.MONHIVE_PROFILES === undefined ? profiles : JSON.parse(process.env.MONHIVE_PROFILES);
   } catch {
     profiles = null;
   }
@@ -204,7 +204,7 @@ export function config_keep(vendors: string[]): void {
   try {
     config_reload();
   } catch (err) {
-    console.error("troop: " + err_why(err));
+    console.error("monhive: " + err_why(err));
   }
 }
 
@@ -276,13 +276,13 @@ export function config_follow(): boolean {
     config_reload();
     return true;
   } catch (err) {
-    console.error("troop: the sign-ins changed, but " + err_why(err));
+    console.error("monhive: the sign-ins changed, but " + err_why(err));
     return false;
   }
 }
 
 function config_env_value(key: string): string | undefined {
-  return process.env["TROOP_" + key.toUpperCase()];
+  return process.env["MONHIVE_" + key.toUpperCase()];
 }
 
 function config_str(x: unknown): string | undefined {
@@ -400,7 +400,7 @@ function config_run(key: string, text: string, offer: Offer): Pick {
 }
 
 function config_profiles(file: Record<string, unknown>, offer: Offer): Record<string, Fall[]> {
-  const env = process.env.TROOP_PROFILES;
+  const env = process.env.MONHIVE_PROFILES;
   const all: unknown = env === undefined ? file.profiles ?? {} : JSON.parse(env);
   if (!rec(all)) {
     throw new Error("config: profiles is no object of names, each a list of models");

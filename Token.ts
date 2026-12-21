@@ -1,7 +1,7 @@
 // Token
 // =====
 // A script's sign-in: a token that acts as one mon, so what it may do is
-// what that mon's tools do (Script), nothing more. Kept in montroop.db
+// what that mon's tools do (Script), nothing more. Kept in monhive.db
 // beside the browsers' and devices' sign-ins (Owner) as its hash only: it
 // is shown once, as it's made. A run timer's run gets one of its own (kind
 // run), made as the run starts and revoked as it ends.
@@ -26,7 +26,7 @@ const SCHEMA = "create table if not exists tokens (id text primary key, hash tex
 
 const NAME = /^[\w][\w .:-]{0,39}$/;
 
-const PREFIX = "troop_";
+const PREFIX = "monhive_";
 
 // a run's token outlives a run its device never reported the end of no
 // longer than this
@@ -101,7 +101,7 @@ export namespace Token {
   }
 
   // a script's token for a mon named, made for the owner (the app's
-  // settings, `troop token create`): its record and itself, or why not
+  // settings, `monhive token create`): its record and itself, or why not
   function create(mon: string, name: string): { token: Token; secret: string } | string {
     const a = Team.by_name(mon) ?? Team.get(mon);
     if (a === null) {
@@ -140,7 +140,7 @@ export namespace Token {
     return typeof out === "string" ? Response.json({ error: out }, { status: 400 }) : Response.json({ ...shown(out.token), secret: out.secret });
   }
 
-  // `troop token create --agent <mon> [--name N]`, `list`, `revoke <id>`,
+  // `monhive token create --mon <mon> [--name N]`, `list`, `revoke <id>`,
   // on the server's computer, in its data folder; 0: done
   export function cli(words: string[]): number {
     const [verb, ...rest] = words;
@@ -151,33 +151,33 @@ export namespace Token {
     try {
       Team.all();
     } catch {
-      console.error("troop: no mons here yet: start the server (troop serve) first");
+      console.error("monhive: no mons here yet: start the server (monhive serve) first");
       return 1;
     }
     if (verb === "create") {
-      const mon = flag("--agent");
+      const mon = flag("--mon");
       if (mon === undefined) {
-        console.error("troop: token create needs --agent <mon>");
+        console.error("monhive: token create needs --mon <mon>");
         return 2;
       }
       const out = create(mon, flag("--name") ?? "");
       if (typeof out === "string") {
-        console.error("troop: " + out);
+        console.error("monhive: " + out);
         return 1;
       }
-      console.log("Token " + out.token.id + " for " + mon_name(out.token.agent) + " (" + out.token.name + "), shown only now:\n\n" + out.secret + "\n\nA script signs in with it as TROOP_TOKEN, with TROOP_URL its server's address (by default this computer's device's server, else this computer's).");
+      console.log("Token " + out.token.id + " for " + mon_name(out.token.agent) + " (" + out.token.name + "), shown only now:\n\n" + out.secret + "\n\nA script signs in with it as MONHIVE_TOKEN, with MONHIVE_URL its server's address (by default this computer's device's server, else this computer's).");
       return 0;
     }
     if (verb === "list") {
       const all = list();
       const when = (at: number) => (at > 0 ? new Date(at).toISOString().slice(0, 16).replace("T", " ") + " UTC" : "never");
       all.forEach((t) => console.log(t.id + "  " + mon_name(t.agent).padEnd(16) + t.name.padEnd(24) + " made " + when(t.made) + ", last used " + when(t.used)));
-      console.log(all.length === 0 ? "No tokens. `troop token create --agent <mon>` makes one." : "`troop token revoke <id>` revokes one.");
+      console.log(all.length === 0 ? "No tokens. `monhive token create --mon <mon>` makes one." : "`monhive token revoke <id>` revokes one.");
       return 0;
     }
     if (verb === "revoke" && rest.length === 1) {
       if (!revoke(rest[0])) {
-        console.error("troop: no token " + rest[0] + ": `troop token list` lists them");
+        console.error("monhive: no token " + rest[0] + ": `monhive token list` lists them");
         return 1;
       }
       console.log("Revoked " + rest[0] + ".");

@@ -4,7 +4,7 @@ import * as Md from "../../lib/md.ts";
 
 type Ref = { id: number; label: string };
 
-const KEY = "montroop.refs.";
+const KEY = "monhive.refs.";
 const LABEL = 60;
 
 function stored(): Record<string, Ref[]> {

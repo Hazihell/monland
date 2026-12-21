@@ -15,7 +15,7 @@ test("a running submon uses what its process tree uses now, and at most what it 
   const dir = path.join(DIR, "sessions", id);
   fs.mkdirSync(dir, { recursive: true });
   Submon.add({ id, name: "heavy", agent: "agent1", repo: "", base: "", branch: "", worktree: "/scratch/agent1/sessions/heavy", provider: "claude", account: "", model: "claude-haiku-5-5", effort: "low", memory: 0, write: 1, dir, script: "", parent: "", report: "mon", ephemeral: 0 }, "the task");
-  const unit = { name: "troop-hold-" + id + "-1", dir };
+  const unit = { name: "monhive-hold-" + id + "-1", dir };
   Submon.set(id, { unit: unit.name });
   const [held, drop, gone] = ["held", "drop", "gone"].map((f) => path.join(dir, f));
   // its shell's child holds 256 MB and keeps a core busy till it's let go
@@ -49,7 +49,7 @@ test("a running submon uses what its process tree uses now, and at most what it 
 
     // a new run, its holder not read yet: none of the last run's use is its
     expect(Submon.again(id, "go on")).not.toBeNull();
-    Submon.set(id, { unit: "troop-hold-" + id + "-2" });
+    Submon.set(id, { unit: "monhive-hold-" + id + "-2" });
     expect(Capacity.used(id)).toBeNull();
   } finally {
     halt(unit);

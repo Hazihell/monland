@@ -166,7 +166,7 @@ const OWN        = ["/ws"];
 // is gone (ask_limit)
 const PROBE      = "Reply with ok.";
 
-const HELLO_LINE = "reply: hello: Monhive, one endless chat kept in a memory tree, recent days in more detail; build anything for years; recalls the past (ad2cat.py); a chatbot with a memory system; troop device on the user's computers.";
+const HELLO_LINE = "reply: hello: Monhive, one endless chat kept in a memory tree, recent days in more detail; build anything for years; recalls the past (ad2cat.py); a chatbot with a memory system; monhive device on the user's computers.";
 
 // a message to a page this long or longer goes deflated, if the page takes
 // that: a chat's messages, as it opens, are most of what a page gets
@@ -1064,7 +1064,7 @@ function ring(chat: Chat, text: string, unread: boolean): void {
     console.log("push " + (mon?.name ?? chat.id) + ": skipped (" + not + ")");
     return;
   }
-  Push.notify(Owner.open(), text, { title: mon.name, url: "/a/" + mon.id, tag: "montroop-" + mon.id });
+  Push.notify(Owner.open(), text, { title: mon.name, url: "/a/" + mon.id, tag: "monhive-" + mon.id });
 }
 
 function after(chat: Chat): void {
@@ -1319,7 +1319,7 @@ function fire(chat: Chat, now: number): void {
     const dues = mem.timers.filter((t) => Date.parse(t.at) <= at && !Timer.timer_waits(t));
     try {
       if (dues.length > 0 && Web.full()) {
-        console.error("troop: the schedules wait: " + Web.FULL);
+        console.error("monhive: the schedules wait: " + Web.FULL);
         return timed(chat, true);
       }
       if (dues.length > 0) {
@@ -1338,7 +1338,7 @@ function fire(chat: Chat, now: number): void {
       timer_owed(chat);
       timed(chat);
     } catch (err) {
-      console.error("troop: the schedules failed: " + err_stack(err));
+      console.error("monhive: the schedules failed: " + err_stack(err));
       timed(chat, true);
     }
   });
@@ -2028,7 +2028,7 @@ function event(what: string, run: () => void, fail: () => void = () => {}): void
   try {
     run();
   } catch (err) {
-    console.error("troop: " + what + " failed: " + err_stack(err));
+    console.error("monhive: " + what + " failed: " + err_stack(err));
     fail();
   }
 }
@@ -2213,7 +2213,7 @@ export namespace Main {
 
   // the scratch folders a delete can't reach: on devices not open now
   function left(chat: Chat): string[] {
-    return [...tools.devices].filter(([, d]) => ![...d.links.values()].some((t) => t.live())).map(([name, d]) => name + ": " + ([...d.links.values()][0]?.scratch ?? "~/.montroop/scratch") + "/" + chat.who);
+    return [...tools.devices].filter(([, d]) => ![...d.links.values()].some((t) => t.live())).map(([name, d]) => name + ": " + ([...d.links.values()][0]?.scratch ?? "~/.monhive/scratch") + "/" + chat.who);
   }
 
   async function forget(chat: Chat): Promise<Answer> {
@@ -2346,7 +2346,7 @@ export namespace Main {
       if (p === "/ws") {
         const q    = new URL(req.url).searchParams;
         const who  = Owner.hash(Owner.token(req));
-        const data = { who, tab: q.get("tab") ?? "", wire: q.get("wire"), host: q.get("device"), work: q.get("work") ?? "~/.montroop/work", scratch: q.get("scratch"), shell: q.get("shell") === "PowerShell" ? "PowerShell" : null, device: null, seen: new Set<string>(), active: 0, mon: chat_of(q.get("agent")).id, joined: Date.now() };
+        const data = { who, tab: q.get("tab") ?? "", wire: q.get("wire"), host: q.get("device"), work: q.get("work") ?? "~/.monhive/work", scratch: q.get("scratch"), shell: q.get("shell") === "PowerShell" ? "PowerShell" : null, device: null, seen: new Set<string>(), active: 0, mon: chat_of(q.get("agent")).id, joined: Date.now() };
         return server.upgrade(req, { data }) ? undefined : new Response("upgrade failed", { status: 400 });
       }
       return await page(p, req);
@@ -2414,7 +2414,7 @@ export namespace Main {
         open(ws: Sock) {
           event("a socket", () => {
             if (ws.data.wire !== String(WIRE)) {
-              ws.send(JSON.stringify({ $: "error", text: "This page or Montroop is older than the server: reload or reopen it (its installer gives the latest).", build: Web.BUILD, wire: WIRE }));
+              ws.send(JSON.stringify({ $: "error", text: "This page or Monhive is older than the server: reload or reopen it (its installer gives the latest).", build: Web.BUILD, wire: WIRE }));
               return;
             }
             socks.add(ws);
@@ -2473,17 +2473,17 @@ export namespace Main {
           flush(chat);
           chat.turn.later.splice(0).forEach((l) => l.step());
         } catch (err) {
-          console.error("troop: " + err_stack(err));
+          console.error("monhive: " + err_stack(err));
         }
         stop(chat, null);
         Memory.stop(chat.mem);
       });
     });
-    console.log("troop: serving on port " + port + " (127.0.0.1), data in " + config.DIR);
+    console.log("monhive: serving on port " + port + " (127.0.0.1), data in " + config.DIR);
     Service.ready("serve");
     for (const note of [config.MCP_ENV_NOTE, config.MCP_FILE_STARTUP_NOTE]) {
       if (note !== null) {
-        console.error("troop: " + note);
+        console.error("monhive: " + note);
       }
     }
   }
@@ -2499,7 +2499,7 @@ export namespace Main {
     }
     const out = await Settings.save(req);
     if (out.saved.length > 0) {
-      console.log("troop: settings saved: " + out.saved.join(", "));
+      console.log("monhive: settings saved: " + out.saved.join(", "));
     }
     if (out.wrote) {
       offer_all();
@@ -2512,14 +2512,14 @@ export namespace Main {
   // which a watch on the file itself stops seeing
   function watch(): void {
     const names = [config.FILE_PATH, config.KEYS_PATH].map((f) => path.basename(f));
-    const off = (err: unknown) => console.error("troop: settings saved by hand apply after a restart: " + err_why(err));
+    const off = (err: unknown) => console.error("monhive: settings saved by hand apply after a restart: " + err_why(err));
     let settle: Timer | undefined;
     const reload = () => {
       try {
         config.config_reload();
         offer_all();
       } catch (err) {
-        console.error("troop: the settings changed on disk, but " + err_why(err) + "; the ones before stay");
+        console.error("monhive: the settings changed on disk, but " + err_why(err) + "; the ones before stay");
       }
     };
     try {
@@ -2535,7 +2535,7 @@ export namespace Main {
   }
 
   function unowned(err: unknown): void {
-    console.error("troop: a failure no one owned: " + err_stack(err));
+    console.error("monhive: a failure no one owned: " + err_stack(err));
   }
 
 }
@@ -2775,13 +2775,13 @@ function timer_run(chat: Chat, t: Timer.Timer, act: string): boolean {
   Owner.act_put(act, {});
   const name = "timer " + t.id;
   if (Token.running(chat.id, name, signin) || Tools.tags(chat.tools).some((x) => x.mon === chat.who && Timer.tag_read(x.tag)?.timer === t.id)) {
-    console.log("troop: timer " + t.id + "'s last run still runs: this one skipped");
+    console.log("monhive: timer " + t.id + "'s last run still runs: this one skipped");
     return true;
   }
   const { token, secret } = Token.make(chat.id, name, "run", { device: run.device, signin });
   const tag: Timer.Tag = { timer: t.id, run: token.id, once: t.cron === null, device: run.device };
-  const job = { name: "run", input: { command: run.command, env: { TROOP_TOKEN: secret }, tag: JSON.stringify(tag) }, cwd: chat.who };
-  void Tools.on_device(chat.tools, run.device, job, new AbortController().signal, crypto.randomUUID()).then((out) => out.fail && console.error("troop: timer " + t.id + "'s run: " + out.text));
+  const job = { name: "run", input: { command: run.command, env: { MONHIVE_TOKEN: secret }, tag: JSON.stringify(tag) }, cwd: chat.who };
+  void Tools.on_device(chat.tools, run.device, job, new AbortController().signal, crypto.randomUUID()).then((out) => out.fail && console.error("monhive: timer " + t.id + "'s run: " + out.text));
   return true;
 }
 
@@ -2800,7 +2800,7 @@ function timer_ran(chat: Chat, text_tag: string, ran: Ran, text: string): void {
   const t = chat.mem.timers.find((x) => x.id === tag.timer);
   const tell = (said: string) => wake(chat, { id: "timer " + tag.timer + " run " + tag.run, agent: chat.who, text: said }).then((out) => {
     if (out.error !== undefined) {
-      console.error("troop: timer " + tag.timer + ": its mon wasn't told: " + out.error);
+      console.error("monhive: timer " + tag.timer + ": its mon wasn't told: " + out.error);
     }
   });
   if (ran === "gone") {

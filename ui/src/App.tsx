@@ -32,7 +32,7 @@ function SignIn(): ReactNode {
     <form className="m-auto flex w-full max-w-sm flex-col items-start gap-3 p-6" method="post" action="/auth">
       <div className="-ml-[11.375px]"><Face picture="logo" id="" size={104} /></div>
       <h1 className="text-4xl font-extrabold tracking-tight">Sign in</h1>
-      <p className="text-mid text-pretty">This Montroop server is private. Run{"\u00a0"}<code className="font-mono text-[0.84em] whitespace-nowrap">troop serve login</code> on the computer it runs on, and type the code it prints here.</p>
+      <p className="text-mid text-pretty">This Monhive server is private. Run{"\u00a0"}<code className="font-mono text-[0.84em] whitespace-nowrap">monhive serve login</code> on the computer it runs on, and type the code it prints here.</p>
       <input type="hidden" name="to" value={location.pathname} />
       <input className="field font-mono text-xl tracking-[0.3em] placeholder:font-sans placeholder:text-base placeholder:tracking-normal" name="code" inputMode="numeric" autoComplete="one-time-code" autoFocus aria-label="Sign-in code" placeholder="6-digit code" />
       <button type="submit" className="pillbtn go w-full">Sign in</button>
@@ -90,7 +90,7 @@ function Intro(): ReactNode {
   return (
     <div className={"intro" + (out ? " out" : "")}>
       <div><p>Your entire life.</p><p>One single chat.</p></div>
-      <div><Avatar look={look_of("", "montroop")} mood="idle" size={88} lit /><h1>Montroop</h1></div>
+      <div><Avatar look={look_of("", "monhive")} mood="idle" size={88} lit /><h1>Monhive</h1></div>
     </div>
   );
 }
@@ -222,7 +222,7 @@ function Home(): ReactNode {
   return (
     <section className="page">
       <div className="m-auto grid max-w-xs justify-items-center gap-3 p-6 text-center">
-        <Avatar look={look_of("", "montroop")} mood="idle" size={88} lit />
+        <Avatar look={look_of("", "monhive")} mood="idle" size={88} lit />
         <p className="text-mid">{!listed ? "Show your mons to open a chat." : "Mons are your agents. Make your first one with the + button."}</p>
       </div>
     </section>

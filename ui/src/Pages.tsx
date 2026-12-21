@@ -105,7 +105,7 @@ export function Mons({ side = false }: { side?: boolean }): ReactNode {
       <header className="head">
         <h1>Mons</h1>
         <Link to="/new" className="round gl" aria-label="New mon"><PlusIcon size={22} weight="bold" /></Link>
-        <Link to="/settings" className="round gl" aria-label="Montroop's settings"><GearSixIcon size={22} /></Link>
+        <Link to="/settings" className="round gl" aria-label="Monhive's settings"><GearSixIcon size={22} /></Link>
       </header>
       <Waits side={side} />
       <div className="scroll mons">

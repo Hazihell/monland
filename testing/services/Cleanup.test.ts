@@ -37,9 +37,9 @@ function submon(mon: string, r: string | null): Submon {
   if (r === null) {
     fs.mkdirSync(worktree, { recursive: true });
   } else {
-    Worktree.make(r, "main", "troop/" + name, worktree);
+    Worktree.make(r, "main", "monhive/" + name, worktree);
   }
-  const s = Submon.add({ id, name, agent: mon, repo: r ?? "", base: r === null ? "" : "main", branch: r === null ? "" : "troop/" + name, worktree, provider: "claude", account: "", model: "claude-haiku-5-5", effort: "low", memory: 0, write: 1, dir: path.join(DIR, "sessions", id), script: "", parent: "", report: "mon", ephemeral: 0 }, "the task");
+  const s = Submon.add({ id, name, agent: mon, repo: r ?? "", base: r === null ? "" : "main", branch: r === null ? "" : "monhive/" + name, worktree, provider: "claude", account: "", model: "claude-haiku-5-5", effort: "low", memory: 0, write: 1, dir: path.join(DIR, "sessions", id), script: "", parent: "", report: "mon", ephemeral: 0 }, "the task");
   Submon.apply(s.id, { seq: 1, at: 1, ev: { k: "end", ok: true, text: "Done." } }, () => false).forEach((f) => f.do === "wake" && Submon.sent(f.wake.id));
   return s;
 }
@@ -163,7 +163,7 @@ test("a refused submon's item answered Keep, ticked done, is never posted again"
 
 test("the sweep has a submon's repo forget a worktree whose folder was removed by hand", () => {
   const r = repo();
-  const live = Submon.add({ id: crypto.randomUUID().slice(0, 8), name: "live", agent: "agent-d", repo: r, base: "main", branch: "troop/live", worktree: path.join(path.dirname(r), "live"), provider: "claude", account: "", model: "claude-haiku-5-5", effort: "low", memory: 0, write: 1, dir: path.join(DIR, "sessions", "live-d"), script: "", parent: "", report: "mon", ephemeral: 0 }, "the task");
+  const live = Submon.add({ id: crypto.randomUUID().slice(0, 8), name: "live", agent: "agent-d", repo: r, base: "main", branch: "monhive/live", worktree: path.join(path.dirname(r), "live"), provider: "claude", account: "", model: "claude-haiku-5-5", effort: "low", memory: 0, write: 1, dir: path.join(DIR, "sessions", "live-d"), script: "", parent: "", report: "mon", ephemeral: 0 }, "the task");
   Worktree.make(r, "main", live.branch, live.worktree);
   const gone = path.join(path.dirname(r), "gone");
   git(r, "worktree", "add", "-q", "--detach", gone, "main");
@@ -208,12 +208,12 @@ test("with worktree_days 0 the sweep removes no scratch worktree", () => {
   const dir = path.join(home, "sessions", "old");
   Worktree.make(r, "main", "scratch/off", dir);
   git(dir, "push", "-q", "origin", "scratch/off");
-  process.env.TROOP_WORKTREE_DAYS = "0";
+  process.env.MONHIVE_WORKTREE_DAYS = "0";
   config.config_reload();
   try {
     tick();
   } finally {
-    delete process.env.TROOP_WORKTREE_DAYS;
+    delete process.env.MONHIVE_WORKTREE_DAYS;
     config.config_reload();
   }
   expect(fs.existsSync(dir)).toBe(true);
@@ -224,9 +224,9 @@ test("an idle pushed submon whose report its mon hasn't received, or whose submo
   const lead = submon("agent-g", r);
   git(lead.worktree, "push", "-q", "origin", lead.branch);
   const worktree = path.join(path.dirname(r), "worker-g");
-  Worktree.make(r, "main", "troop/worker-g", worktree);
-  git(worktree, "push", "-q", "origin", "troop/worker-g");
-  const w = Submon.add({ id: crypto.randomUUID().slice(0, 8), name: "worker-g", agent: "agent-g", repo: r, base: "main", branch: "troop/worker-g", worktree, provider: "claude", account: "", model: "claude-haiku-5-5", effort: "low", memory: 0, write: 1, dir: path.join(DIR, "sessions", "worker-g"), script: "", parent: lead.id, report: "mon", ephemeral: 0 }, "the task");
+  Worktree.make(r, "main", "monhive/worker-g", worktree);
+  git(worktree, "push", "-q", "origin", "monhive/worker-g");
+  const w = Submon.add({ id: crypto.randomUUID().slice(0, 8), name: "worker-g", agent: "agent-g", repo: r, base: "main", branch: "monhive/worker-g", worktree, provider: "claude", account: "", model: "claude-haiku-5-5", effort: "low", memory: 0, write: 1, dir: path.join(DIR, "sessions", "worker-g"), script: "", parent: lead.id, report: "mon", ephemeral: 0 }, "the task");
   const wakes = Submon.apply(w.id, { seq: 1, at: 1, ev: { k: "end", ok: true, text: "Found it." } }, () => false).flatMap((f) => (f.do === "wake" ? [f.wake.id] : []));
   const now = Date.now();
 

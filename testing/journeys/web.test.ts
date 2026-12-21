@@ -17,7 +17,7 @@ afterAll(async () => {
 async function phone(k: Monhive, signed: boolean): Promise<Page> {
   const ctx = await browser.newContext({ viewport: { width: 412, height: 900 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true });
   if (signed) {
-    await ctx.addCookies([{ name: "montroop", value: k.cookie.slice("montroop=".length), url: k.url }]);
+    await ctx.addCookies([{ name: "monhive", value: k.cookie.slice("monhive=".length), url: k.url }]);
   }
   const page = await ctx.newPage();
   page.setDefaultTimeout(15000);
@@ -166,7 +166,7 @@ test.concurrent("on a phone a line of parts apart by dots wraps between parts, n
   await Bun.write(path.join(k.dir, "pins.json"), JSON.stringify([{ id: 1, text: "Answer in Portuguese.", from: null, until: "2026-12-31", mons: null, made: "2026-11-01", used: "2026-11-02" }]));
   const page = await phone(k, true);
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.addInitScript(() => ["montroop.intro", "montroop.welcomed"].forEach((key) => localStorage.setItem(key, "1")));
+  await page.addInitScript(() => ["monhive.intro", "monhive.welcomed"].forEach((key) => localStorage.setItem(key, "1")));
   await page.goto(k.url + "/a/" + k.mon + "/memory");
 
   const meta = page.getByText("Shared · until 2026-12-31 · used 2026-11-02");
@@ -356,8 +356,8 @@ test.concurrent("on a wide screen the owner's tick holds while it is sent though
   const url = "/api/agents/" + k.mon + "/todo";
   await k.api("POST", url, { action: "add", items: [{ text: "Write the report" }, { text: "Check the tests" }, { text: "Ship the build" }] });
   const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 } });
-  await ctx.addCookies([{ name: "montroop", value: k.cookie.slice("montroop=".length), url: k.url }]);
-  await ctx.addInitScript(() => ["montroop.intro", "montroop.welcomed"].forEach((k) => localStorage.setItem(k, "1")));
+  await ctx.addCookies([{ name: "monhive", value: k.cookie.slice("monhive=".length), url: k.url }]);
+  await ctx.addInitScript(() => ["monhive.intro", "monhive.welcomed"].forEach((k) => localStorage.setItem(k, "1")));
   const page = await ctx.newPage();
   page.setDefaultTimeout(15000);
   await page.goto(k.url + "/a/" + k.mon);
@@ -393,8 +393,8 @@ test.concurrent("on a wide screen what the owner ticks folds away once the point
   const k = await Monhive.up();
   await k.api("POST", "/api/agents/" + k.mon + "/todo", { action: "add", items: [{ text: "Write the report" }, { text: "Check the tests" }, { text: "Ship the build" }] });
   const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 } });
-  await ctx.addCookies([{ name: "montroop", value: k.cookie.slice("montroop=".length), url: k.url }]);
-  await ctx.addInitScript(() => ["montroop.intro", "montroop.welcomed"].forEach((k) => localStorage.setItem(k, "1")));
+  await ctx.addCookies([{ name: "monhive", value: k.cookie.slice("monhive=".length), url: k.url }]);
+  await ctx.addInitScript(() => ["monhive.intro", "monhive.welcomed"].forEach((k) => localStorage.setItem(k, "1")));
   const page = await ctx.newPage();
   page.setDefaultTimeout(15000);
   await page.goto(k.url + "/a/" + k.mon);
@@ -512,7 +512,7 @@ test.concurrent("down the list of mons, on a phone and beside a chat, what waits
   }
   const phone_page = await phone(k, true);
   const wide = await browser.newContext({ viewport: { width: 1440, height: 900 } });
-  await wide.addCookies([{ name: "montroop", value: k.cookie.slice("montroop=".length), url: k.url }]);
+  await wide.addCookies([{ name: "monhive", value: k.cookie.slice("monhive=".length), url: k.url }]);
 
   for (const page of [phone_page, await wide.newPage()]) {
     await page.goto(k.url + "/");
@@ -688,7 +688,7 @@ test.concurrent("the owner switches between two mons, fast and while one replies
     }
   }
   const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
-  await ctx.addCookies([{ name: "montroop", value: k.cookie.slice("montroop=".length), url: k.url }]);
+  await ctx.addCookies([{ name: "monhive", value: k.cookie.slice("monhive=".length), url: k.url }]);
   await ctx.addInitScript(watch, { Monhive: "ALPHA", Other: "BETA" });
   const page = await ctx.newPage();
   page.setDefaultTimeout(15000);
@@ -742,8 +742,8 @@ test.concurrent("the owner opens another mon as a note goes, before the next fra
   const k = await Monhive.up();
   const other = ((await k.api("POST", "/api/agents", { name: "Other", about: "Another mon.", prompt: "You are Other." })).json as { agent: { id: string } }).agent.id;
   const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
-  await ctx.addCookies([{ name: "montroop", value: k.cookie.slice("montroop=".length), url: k.url }]);
-  await ctx.addInitScript(() => ["montroop.intro", "montroop.welcomed"].forEach((k) => localStorage.setItem(k, "1")));
+  await ctx.addCookies([{ name: "monhive", value: k.cookie.slice("monhive=".length), url: k.url }]);
+  await ctx.addInitScript(() => ["monhive.intro", "monhive.welcomed"].forEach((k) => localStorage.setItem(k, "1")));
   await ctx.addInitScript(frames_held);
   const page = await ctx.newPage();
   page.setDefaultTimeout(15000);
@@ -906,7 +906,7 @@ test.concurrent("a sign-in done in the open app gives a later failure's note, an
   const line = page.locator(".set").filter({ hasText: "Claude · personal" });
   const notes = page.locator(".msg.note").filter({ hasText: "No reply: the sign-in to Claude · personal is off or has ended." });
 
-  await page.getByRole("link", { name: "Montroop's settings" }).tap();
+  await page.getByRole("link", { name: "Monhive's settings" }).tap();
   await line.getByText("Not signed in.").waitFor();
   await line.getByRole("button", { name: "Sign in" }).tap();
   const url = await line.getByRole("link", { name: "Open the sign-in page" }).getAttribute("href");
@@ -921,7 +921,7 @@ test.concurrent("a sign-in done in the open app gives a later failure's note, an
 
   await notes.nth(1).getByRole("button", { name: "Sign in" }).waitFor();
   await page.goBack();
-  await page.getByRole("link", { name: "Montroop's settings" }).tap();
+  await page.getByRole("link", { name: "Monhive's settings" }).tap();
   await line.getByText("Not signed in.").waitFor();
   await line.getByRole("button", { name: "Sign in" }).waitFor();
   await k.kill();
@@ -941,7 +941,7 @@ test.concurrent("Settings tells when each Claude sign-in ends, in the browser's 
   signed("old", { accessToken: "", refreshToken: "", refreshTokenExpiresAt: Date.parse("2026-11-30T12:00:00Z"), loginEnded: "time_limit" });
   signed("off", { accessToken: "", refreshToken: "", expiresAt: 0, refreshTokenExpiresAt: Date.parse("2099-01-31T12:00:00Z") });
   const ctx = await browser.newContext({ viewport: { width: 412, height: 900 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true, locale: "en-GB", timezoneId: "America/Sao_Paulo" });
-  await ctx.addCookies([{ name: "montroop", value: k.cookie.slice("montroop=".length), url: k.url }]);
+  await ctx.addCookies([{ name: "monhive", value: k.cookie.slice("monhive=".length), url: k.url }]);
   const page = await ctx.newPage();
   page.setDefaultTimeout(15000);
   await page.clock.setFixedTime(new Date("2099-03-01T12:00:00Z"));

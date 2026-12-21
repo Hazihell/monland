@@ -288,7 +288,7 @@ export function Archived(): ReactNode {
       return;
     }
     const res = await fetch("/api/agents/" + m.id, { method: "DELETE" }).catch(() => null);
-    const out = ((await res?.json().catch(() => null)) ?? { error: "Can't reach Montroop." }) as { error?: string };
+    const out = ((await res?.json().catch(() => null)) ?? { error: "Can't reach Monhive." }) as { error?: string };
     note(out.error ?? m.name + " is deleted.");
   };
   if (gone.length === 0) {

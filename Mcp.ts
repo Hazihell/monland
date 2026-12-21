@@ -64,7 +64,7 @@ const IMAGE_MAX_BYTES = 5 * 2 ** 20;
 const EXPIRED = "ended its session (HTTP 404)";
 
 export const MCP_VERSION = "2025-06-18";
-const INIT    = { protocolVersion: MCP_VERSION, capabilities: {}, clientInfo: { name: "montroop", version: "1" } };
+const INIT    = { protocolVersion: MCP_VERSION, capabilities: {}, clientInfo: { name: "monhive", version: "1" } };
 
 const TAIL = 1000;
 
@@ -298,7 +298,7 @@ export namespace Mcp {
     if (left.join(", ") !== s.left) {
       s.left = left.join(", ");
       if (s.left !== "") {
-        console.error("troop: MCP server " + s.conf.name + " has tools left out: " + s.left);
+        console.error("monhive: MCP server " + s.conf.name + " has tools left out: " + s.left);
         say(servers, s, left_note(s));
       }
     }

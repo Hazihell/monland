@@ -35,7 +35,7 @@ test.concurrent.each(WAYS)("%s: a new worktree runs its agent's setup before the
   const k = await Monhive.up();
   const t = tag();
   const r = with_env();
-  await set_up(k, r, "echo \"$TROOP_REPO|$TROOP_WORKTREE|$PWD|$(cat .env)\" > ../setup-" + t);
+  await set_up(k, r, "echo \"$MONHIVE_REPO|$MONHIVE_WORKTREE|$PWD|$(cat .env)\" > ../setup-" + t);
   await fake.next(t + ": work", { what: "reply", text: "Done." });
   const s = await k.work("submon", "su", t + ": work", r, { ...more });
 

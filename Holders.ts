@@ -86,7 +86,7 @@ export namespace Holders {
 
   // the unit and socket of a holder's launch n
   export function named(id: string, dir: string, n: number): Holder {
-    return { id, dir, unit: "troop-hold-" + id + "-" + n, sock: path.join(dir, "hold-" + n + ".sock") };
+    return { id, dir, unit: "monhive-hold-" + id + "-" + n, sock: path.join(dir, "hold-" + n + ".sock") };
   }
 
   // a holder found at the server's start: linked to again if it runs,
@@ -104,7 +104,7 @@ export namespace Holders {
   export function launch(h: Holder, about: string, start: Begin): string | null {
     const begin: Start = { ...start, sock: h.sock };
     fs.writeFileSync(path.join(h.dir, START), JSON.stringify(begin, null, 1) + "\n", { mode: 0o600 });
-    const env = { ...Object.fromEntries(ENV.flatMap((k) => (process.env[k] ? [[k, process.env[k]]] : []))), TROOP_DIR: config.DIR };
+    const env = { ...Object.fromEntries(ENV.flatMap((k) => (process.env[k] ? [[k, process.env[k]]] : []))), MONHIVE_DIR: config.DIR };
     const why = transient({ name: h.unit, dir: h.dir }, about, [...command(), "hold", h.dir], env);
     if (why === null) {
       unlink(h.id);
@@ -161,7 +161,7 @@ export namespace Holders {
       try {
         got(id, sock, msg);
       } catch (err) {
-        console.error("troop: holder " + id + ": " + err_why(err));
+        console.error("monhive: holder " + id + ": " + err_why(err));
       }
     }));
     sock.on("error", () => {});

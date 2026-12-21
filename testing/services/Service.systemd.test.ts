@@ -26,15 +26,15 @@ function calls(): string[] {
 
 test("where the user's systemd answers, a unit runs as a transient systemd user unit, found and stopped through it", () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "unit-"));
-  const unit = { name: "troop-hold-ab12cd34-1", dir };
+  const unit = { name: "monhive-hold-ab12cd34-1", dir };
 
-  expect(transient(unit, "Montroop subagent fix", ["/usr/bin/troop", "hold", dir], { TROOP_DIR: "/data", LANG: "C.UTF-8" })).toBeNull();
+  expect(transient(unit, "Monhive submon fix", ["/usr/bin/monhive", "hold", dir], { MONHIVE_DIR: "/data", LANG: "C.UTF-8" })).toBeNull();
   expect(calls()).toContain(
-    "systemd-run --user --collect --quiet --unit=troop-hold-ab12cd34-1 --description=Montroop subagent fix -p TimeoutStopSec=10 --setenv=TROOP_DIR=/data --setenv=LANG=C.UTF-8 -- /usr/bin/troop hold " + dir,
+    "systemd-run --user --collect --quiet --unit=monhive-hold-ab12cd34-1 --description=Monhive submon fix -p TimeoutStopSec=10 --setenv=MONHIVE_DIR=/data --setenv=LANG=C.UTF-8 -- /usr/bin/monhive hold " + dir,
   );
   expect(active(unit)).toBe(true);
   halt(unit);
-  expect(calls()).toEqual(["systemctl --user is-active troop-hold-ab12cd34-1", "systemctl --user stop --no-block troop-hold-ab12cd34-1"]);
+  expect(calls()).toEqual(["systemctl --user is-active monhive-hold-ab12cd34-1", "systemctl --user stop --no-block monhive-hold-ab12cd34-1"]);
 });
 
 // a unit's cgroup folder with these files
@@ -47,12 +47,12 @@ function cgroup(name: string, files: Record<string, string>): string {
 
 test("a systemd unit uses what its cgroup counts: all the CPU time its processes spent, and their memory but the page cache", () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "unit-"));
-  cgroup("troop-hold-ef56ab78-2", {
+  cgroup("monhive-hold-ef56ab78-2", {
     "cpu.stat": "usage_usec 2903572\nuser_usec 1885277\nsystem_usec 1018295\nnice_usec 0\n",
     "memory.stat": "anon 189616128\nfile 520192\nkernel 3887104\nkernel_stack 245760\nsock 0\nshmem 4096\nfile_mapped 0\n",
   });
 
-  expect(readings([{ name: "troop-hold-ef56ab78-2", dir }]).get("troop-hold-ef56ab78-2")).toEqual({ memory: 189620224, cpu: new Map([["", 2903572]]) });
+  expect(readings([{ name: "monhive-hold-ef56ab78-2", dir }]).get("monhive-hold-ef56ab78-2")).toEqual({ memory: 189620224, cpu: new Map([["", 2903572]]) });
 });
 
 test("a systemd unit whose cgroup keeps no counts (cgroup v1, or its controllers off) uses what the processes in it and in those under it hold and spent", async () => {
@@ -60,12 +60,12 @@ test("a systemd unit whose cgroup keeps no counts (cgroup v1, or its controllers
   const up = path.join(dir, "up");
   const p = Bun.spawn([process.execPath, "-e", "const held = Buffer.alloc(100 * 2 ** 20, 1); require(\"node:fs\").writeFileSync(" + JSON.stringify(up) + ", \"\"); setInterval(() => held[0]++, 1e3);"]);
   try {
-    const top = cgroup("troop-hold-0a1b2c3d-1", { "cgroup.procs": "" });
+    const top = cgroup("monhive-hold-0a1b2c3d-1", { "cgroup.procs": "" });
     fs.mkdirSync(path.join(top, "under"));
     fs.writeFileSync(path.join(top, "under", "cgroup.procs"), p.pid + "\n");
     await until("it holds its memory", () => fs.existsSync(up));
 
-    const got = readings([{ name: "troop-hold-0a1b2c3d-1", dir }]).get("troop-hold-0a1b2c3d-1");
+    const got = readings([{ name: "monhive-hold-0a1b2c3d-1", dir }]).get("monhive-hold-0a1b2c3d-1");
     expect(got?.memory).toBeGreaterThanOrEqual(100 * 2 ** 20);
     expect([...(got?.cpu.values() ?? [])].reduce((a, n) => a + n, 0)).toBeGreaterThan(0);
   } finally {

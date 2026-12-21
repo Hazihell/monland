@@ -72,7 +72,7 @@ export namespace Cleanup {
         opened().query("insert or replace into cleanup (key, at) values (?, ?)").run(SWEPT, now);
       }
     } catch (err) {
-      console.error("troop: the cleanup failed: " + err_why(err));
+      console.error("monhive: the cleanup failed: " + err_why(err));
     }
   }
 

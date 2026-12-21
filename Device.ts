@@ -16,8 +16,8 @@ import { install_cmd } from "./Version.ts";
 
 const LOCAL = process.platform === "darwin" ? child.spawnSync("scutil", ["--get", "LocalHostName"]).stdout?.toString().trim() : "";
 const HOST  = LOCAL || os.hostname();
-const WORK  = "~/.montroop/work";
-const FILE  = DeviceTools.home(process.env.TROOP_DIR ?? "~/.montroop") + "/config.json";
+const WORK  = "~/.monhive/work";
+const FILE  = DeviceTools.home(process.env.MONHIVE_DIR ?? "~/.monhive") + "/config.json";
 
 const LOOK = 2000;
 
@@ -38,7 +38,7 @@ export async function signin(given: string | undefined): Promise<{ url: string; 
 
 export async function run(given: string | undefined): Promise<void> {
   const { url, token, name, work } = await signin(given);
-  console.log("troop device " + name + " on " + url + ", work dir " + work);
+  console.log("monhive device " + name + " on " + url + ", work dir " + work);
   const query = "?tab=" + crypto.randomUUID() + "&wire=" + WIRE + "&device=" + encodeURIComponent(name) + "&work=" + encodeURIComponent(work) + "&scratch=" + encodeURIComponent(SCRATCH) + (WIN ? "&shell=PowerShell" : "");
   const jobs = new Map<string, AbortController>();
   const outs = new Map<string, { $: "out"; id: string; job: string; out: object } | { $: "done"; id: string; agent: string; text: string; tag?: string; ok?: boolean; session?: string }>();
@@ -85,12 +85,12 @@ export async function run(given: string | undefined): Promise<void> {
       } else if (msg.$ === "error" && !joined) {
         const old = (msg.wire ?? 0) > WIRE;
         if (refused !== old) {
-          console.error("troop: " + (old ? "this device's Montroop is older than the server: update it (" + install_cmd(process.platform === "win32") + "); it stops trying till then" : "the server runs an older Montroop than this device: update it by running the installer there; trying again every " + SLOW / 1000 + " s"));
+          console.error("monhive: " + (old ? "this device's Monhive is older than the server: update it (" + install_cmd(process.platform === "win32") + "); it stops trying till then" : "the server runs an older Monhive than this device: update it by running the installer there; trying again every " + SLOW / 1000 + " s"));
         }
         [refused, next] = [old, old ? null : SLOW];
         sock.close();
       } else if (msg.$ === "note" || msg.$ === "error") {
-        console.error("troop: " + msg.text);
+        console.error("monhive: " + msg.text);
       }
       if (msg.$ !== "error") {
         [joined, refused] = [true, null];
@@ -104,7 +104,7 @@ export async function run(given: string | undefined): Promise<void> {
       ws = null;
       Mcp.lost();
       if (!up && !await Client.signed(url, token)) {
-        Client.fail("this device is signed out: run troop device to sign it in again");
+        Client.fail("this device is signed out: run monhive device to sign it in again");
       }
       if (next !== null) {
         setTimeout(open, next);
@@ -156,7 +156,7 @@ function run_job(request: DeviceRequest, url: string, token: string, signal: Abo
   }
   // a run timer's command reaches the server at the address this device does
   if (request.name === "run") {
-    return DeviceTools.run({ ...request, input: { ...request.input, env: { ...(rec(request.input.env) ? request.input.env : {}), TROOP_URL: url } } }, signal);
+    return DeviceTools.run({ ...request, input: { ...request.input, env: { ...(rec(request.input.env) ? request.input.env : {}), MONHIVE_URL: url } } }, signal);
   }
   return DeviceTools.run(request, signal);
 }
@@ -220,7 +220,7 @@ function servers(): string | null {
     const why = err instanceof SyntaxError ? "isn't JSON" : "can't be read (" + (err_code(err) ?? String(err)) + ")";
     if (why !== said) {
       said = why;
-      console.error("troop: " + FILE + " or its mcp " + why + ": the MCP servers told stay as they were");
+      console.error("monhive: " + FILE + " or its mcp " + why + ": the MCP servers told stay as they were");
     }
     return null;
   }

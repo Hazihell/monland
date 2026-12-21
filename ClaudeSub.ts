@@ -32,7 +32,7 @@ const MORE = ["Task", "DesignSync"];
 // each update the one binary) and no session title asked of its model
 // (Monhive names its sessions)
 export const CODE_ENV = {
-  CLAUDE_AGENT_SDK_CLIENT_APP        : "montroop",
+  CLAUDE_AGENT_SDK_CLIENT_APP        : "monhive",
   DISABLE_AUTOUPDATER                : "1",
   CLAUDE_CODE_DISABLE_TERMINAL_TITLE : "1",
 };
@@ -156,7 +156,7 @@ export namespace ClaudeSub {
   }
 
   function login_cmd(account: string): string {
-    return "troop serve claude login" + (named(account) === "" ? "" : " --account " + account);
+    return "monhive serve claude login" + (named(account) === "" ? "" : " --account " + account);
   }
 
   function day(ms: number): string {
@@ -305,7 +305,7 @@ export namespace ClaudeSub {
     const on = get(st, "loggedIn") === true && s.$ !== "ended";
     const type = get(st, "subscriptionType");
     const plan = type ? " (" + text_of(type) + " plan)" : "";
-    const again = " Sign in again in Montroop's Settings, or with `" + login_cmd(account) + "` here.";
+    const again = " Sign in again in Monhive's Settings, or with `" + login_cmd(account) + "` here.";
     console.log(
       on ? "Signed in to Claude" + named(account) + " as " + text_of(get(st, "email"), "an account") + plan + "; sign-in in " + dir + "." + (s.$ === "in" && s.ends !== null ? " It ends " + day(s.ends) + "." : "") :
       s.$ === "ended" ? "Not signed in to Claude" + named(account) + ": its sign-in ended" + (s.ended === null ? "." : " " + day(s.ended) + ".") + again :

@@ -23,9 +23,9 @@ async function script_call(k: Monhive, secret: string, method: string, p: string
   return { status: res.status, json: (await res.json().catch(() => ({}))) as Json };
 }
 
-// troop run as a script signed in with secret, stdin given
+// monhive run as a script signed in with secret, stdin given
 async function monhive(k: Monhive, secret: string, args: string[], stdin = ""): Promise<{ code: number; out: string; err: string }> {
-  const p = Bun.spawn(["bun", path.join(ROOT, "Cli.ts"), ...args], { env: { ...(process.env as Record<string, string>), TROOP_TOKEN: secret, TROOP_URL: k.url }, stdin: new Response(stdin), stdout: "pipe", stderr: "pipe" });
+  const p = Bun.spawn(["bun", path.join(ROOT, "Cli.ts"), ...args], { env: { ...(process.env as Record<string, string>), MONHIVE_TOKEN: secret, MONHIVE_URL: k.url }, stdin: new Response(stdin), stdout: "pipe", stderr: "pipe" });
   const [out, err, code] = await Promise.all([new Response(p.stdout).text(), new Response(p.stderr).text(), p.exited]);
   return { code, out, err };
 }
@@ -51,7 +51,7 @@ test.concurrent("a token acts as its mon and nothing more: none, a stranger's or
   await s.status("done");
 
   expect((await script_call(k, "", "POST", "/api/script/notify", { text: "x" })).status).toBe(401);
-  expect((await script_call(k, "troop_" + "0".repeat(43), "POST", "/api/script/notify", { text: "x" })).status).toBe(401);
+  expect((await script_call(k, "monhive_" + "0".repeat(43), "POST", "/api/script/notify", { text: "x" })).status).toBe(401);
   expect((await script_call(k, mine.secret, "GET", "/api/me")).status).toBe(401);
   expect((await script_call(k, mine.secret, "POST", "/api/sessions/" + s.id + "/stop")).status).toBe(401);
   expect(await script_call(k, mine.secret, "POST", "/api/script/schedule", { message: "x", at: "2099-01-01 10:00", zone: "UTC" })).toEqual({ status: 409, json: { error: "No tool schedule for a script: message, submon, notify." } });
@@ -87,18 +87,18 @@ test.concurrent("submon start --wait prints its result; one a script starts repo
   await fake.next(t + ": loud", { what: "reply", text: "loud-" + t });
   await fake.next(t + ": slow", { what: "stall", ms: 25000 });
 
-  const quiet = await monhive(k, secret, ["subagent", "start", "--wait", "--name", "quiet", "--model", "haiku-5.5", "--brief", "-"], t + ": quiet");
+  const quiet = await monhive(k, secret, ["submon", "start", "--wait", "--name", "quiet", "--model", "haiku-5.5", "--task", "-"], t + ": quiet");
   expect([quiet.code, quiet.out]).toEqual([0, "quiet-" + t + "\n"]);
-  const loud = await monhive(k, secret, ["subagent", "start", "--wait", "--name", "loud", "--model", "haiku-5.5", "--report", "mon", "--brief", "-"], t + ": loud");
+  const loud = await monhive(k, secret, ["submon", "start", "--wait", "--name", "loud", "--model", "haiku-5.5", "--report", "mon", "--task", "-"], t + ": loud");
   expect([loud.code, loud.out]).toEqual([0, "loud-" + t + "\n"]);
   await until("loud's done wake", async () => await said(k, "[Submon loud] done: loud-" + t) === 1);
   expect(await said(k, "[Submon quiet]")).toBe(0);
 
-  const slow = monhive(k, secret, ["subagent", "start", "--wait", "--name", "slow", "--model", "haiku-5.5", "--brief", "-"], t + ": slow");
+  const slow = monhive(k, secret, ["submon", "start", "--wait", "--name", "slow", "--model", "haiku-5.5", "--task", "-"], t + ": slow");
   await until("slow at work", async () => (await fake.seen(t + ": slow")).length > 0);
-  expect((await monhive(k, secret, ["subagent", "stop", "slow"])).code).toBe(0);
+  expect((await monhive(k, secret, ["submon", "stop", "slow"])).code).toBe(0);
   const stopped = await slow;
-  expect([stopped.code, stopped.out, stopped.err.split("\n").at(-2)]).toEqual([1, "", "troop: slow stopped: "]);
+  expect([stopped.code, stopped.out, stopped.err.split("\n").at(-2)]).toEqual([1, "", "monhive: slow stopped: "]);
 });
 
 test.concurrent("an ephemeral submon is archived once its run is over, its folder and its transcript removed, its record kept", async () => {
@@ -157,7 +157,7 @@ test.concurrent("a script's notification reaches the owner's browsers through th
   expect((await k.api("POST", "/api/webpush", { endpoint, keys: { p256dh: ua.getPublicKey().toString("base64url"), auth: auth.toString("base64url") } })).status).toBe(200);
   const { secret } = await token(k, "alerts");
 
-  expect(await monhive(k, secret, ["notify", "alert-" + t, "--url", "ftp://example.com/page"])).toEqual({ code: 1, out: "", err: "troop: url is a path of this app (/a/…) or an http(s) address.\n" });
+  expect(await monhive(k, secret, ["notify", "alert-" + t, "--url", "ftp://example.com/page"])).toEqual({ code: 1, out: "", err: "monhive: url is a path of this app (/a/…) or an http(s) address.\n" });
   expect(await monhive(k, secret, ["notify", "alert-" + t, "--url", "https://example.com/page"])).toEqual({ code: 0, out: "Sent to the user's notifications.\n", err: "" });
   const [push] = await until("its push", async () => (await fake.pushes("/sub-" + t)).at(0) && (await fake.pushes("/sub-" + t)));
   expect(push.headers["content-encoding"]).toBe("aes128gcm");
@@ -196,7 +196,7 @@ async function due(k: Monhive, id: string): Promise<string> {
 
 type Link = { sent: Json[]; say: (msg: Json) => Promise<void> };
 
-// a link of device name's with its sign-in, as troop device makes one,
+// a link of device name's with its sign-in, as monhive device makes one,
 // that says nothing of itself: sent keeps what the server sends it, and
 // say resolves once the server acks
 async function link(k: Monhive, name: string, signin: string): Promise<Link> {
@@ -232,7 +232,7 @@ test.concurrent("a run timer runs its command on its device as a job, with a tok
   const t = tag();
   await k.device("box");
   const kept = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "run-")), "token");
-  const id = await scheduled(k, t, "echo \"$TROOP_TOKEN\" > " + kept + " && bun " + path.join(ROOT, "Cli.ts") + " message Monhive " + t + "-ran");
+  const id = await scheduled(k, t, "echo \"$MONHIVE_TOKEN\" > " + kept + " && bun " + path.join(ROOT, "Cli.ts") + " message Monhive " + t + "-ran");
   await due(k, id);
 
   await until("the script's message", async () => await said(k, "[Script timer " + id + "] " + t + "-ran") === 1);
@@ -286,25 +286,25 @@ test.concurrent("a run timer whose runs keep failing tells its mon once, though 
   expect([told.length, told[0].text.includes(t + "-broke")]).toEqual([1, true]);
 });
 
-test.concurrent("troop token makes a token on the server's computer, shown once, lists it by its mon and revokes it", async () => {
+test.concurrent("monhive token makes a token on the server's computer, shown once, lists it by its mon and revokes it", async () => {
   const k = await Monhive.up();
   const cli = (...args: string[]) => {
     const r = Bun.spawnSync(["bun", path.join(ROOT, "Cli.ts"), "token", ...args], { env: k.env() });
     return { code: r.exitCode, out: r.stdout.toString(), err: r.stderr.toString() };
   };
-  const made = cli("create", "--agent", "Monhive", "--name", "backup-check");
-  const secret = /troop_\S+/.exec(made.out)?.[0] ?? "";
+  const made = cli("create", "--mon", "Monhive", "--name", "backup-check");
+  const secret = /monhive_\S+/.exec(made.out)?.[0] ?? "";
   const id = /^Token ([0-9a-f]{8}) for Monhive \(backup-check\)/.exec(made.out)?.[1] ?? "";
   expect([made.code, id.length, secret.length > 40]).toEqual([0, 8, true]);
   expect(cli("list").out).toStartWith(id + "  Monhive         backup-check");
   expect((await script_call(k, secret, "POST", "/api/script/submon", { action: "list" })).status).toBe(200);
-  expect(cli("create", "--agent", "Nobody")).toMatchObject({ code: 1, err: "troop: No mon \"Nobody\": one of Monhive.\n" });
+  expect(cli("create", "--mon", "Nobody")).toMatchObject({ code: 1, err: "monhive: No mon \"Nobody\": one of Monhive.\n" });
 
   expect(cli("revoke", id)).toMatchObject({ code: 0, out: "Revoked " + id + ".\n" });
   expect((await script_call(k, secret, "POST", "/api/script/submon", { action: "list" })).status).toBe(401);
 });
 
-type Run = { id: string; job: { cwd: string; input: { tag: string; env: { TROOP_TOKEN: string } } } };
+type Run = { id: string; job: { cwd: string; input: { tag: string; env: { MONHIVE_TOKEN: string } } } };
 
 // the runs of run timers the server sent a link
 function runs(l: Link): Run[] {
@@ -315,7 +315,7 @@ function runs(l: Link): Run[] {
 // the timer's id, box's sign-in, its link and the run
 async function sent(k: Monhive): Promise<{ id: string; signin: string; box: Link; run: Run }> {
   const device = await k.device("box");
-  const signin = String((JSON.parse(fs.readFileSync(path.join(device.home, ".config", "montroop", "device.json"), "utf8")) as Json).token);
+  const signin = String((JSON.parse(fs.readFileSync(path.join(device.home, ".config", "monhive", "device.json"), "utf8")) as Json).token);
   const id = await scheduled(k, tag(), "sleep 600");
   await device.kill();
   await due(k, id);
@@ -335,7 +335,7 @@ async function owed_while_running(k: Monhive): Promise<{ signin: string; still: 
 test.concurrent("a run its device answers it couldn't start is over: its token revoked", async () => {
   const k = await Monhive.up();
   const { box, run } = await sent(k);
-  const secret = run.job.input.env.TROOP_TOKEN;
+  const secret = run.job.input.env.MONHIVE_TOKEN;
   expect((await script_call(k, secret, "POST", "/api/script/submon", { action: "list" })).status).toBe(200);
 
   await box.say({ $: "out", job: run.id, out: { text: "ENOENT: no such file or directory, mkdir", fail: true } });
@@ -358,7 +358,7 @@ test.concurrent("a run still running past the week its token lives is not starte
   const k = await Monhive.up();
   const { signin, still } = await owed_while_running(k);
   const box = await link(k, "box", signin);
-  const db = new Database(path.join(k.dir, "montroop.db"));
+  const db = new Database(path.join(k.dir, "monhive.db"));
   db.run("update tokens set made = made - 8 * 864e5 where kind = 'run'");
   db.close();
   // a token made drops the runs' tokens past their week
@@ -374,7 +374,7 @@ test.concurrent("a run's token is revoked once its device, restarted with the se
   const t = tag();
   const box = await k.device("box");
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "run-"));
-  const id = await scheduled(k, t, "echo \"$TROOP_TOKEN\" > " + dir + "/token; until [ -f " + dir + "/go ]; do sleep 0.05; done");
+  const id = await scheduled(k, t, "echo \"$MONHIVE_TOKEN\" > " + dir + "/token; until [ -f " + dir + "/go ]; do sleep 0.05; done");
   await due(k, id);
   await until("its run", () => fs.existsSync(dir + "/token") && fs.readFileSync(dir + "/token", "utf8").trim() !== "");
   const secret = fs.readFileSync(dir + "/token", "utf8").trim();
@@ -420,7 +420,7 @@ test.concurrent("a once run timer's one run that fails tells its mon at once", a
 test.concurrent("a device's sign-in, which a mon may read on its computer, can't make or revoke a script's token", async () => {
   const k = await Monhive.up();
   const box = await k.device("box");
-  const signin = String((JSON.parse(fs.readFileSync(path.join(box.home, ".config", "montroop", "device.json"), "utf8")) as Json).token);
+  const signin = String((JSON.parse(fs.readFileSync(path.join(box.home, ".config", "monhive", "device.json"), "utf8")) as Json).token);
   const made = await token(k, "kept");
   const as_device = (p: string, body: Json) => fetch(k.url + p, { method: "POST", headers: { authorization: "Bearer " + signin, "content-type": "application/json" }, body: JSON.stringify(body) });
 
@@ -434,7 +434,7 @@ test.concurrent("a run's token stays while its device is away, though another de
   const t = tag();
   const box = await k.device("box");
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "run-"));
-  const id = await scheduled(k, t, "echo \"$TROOP_TOKEN\" > " + dir + "/token; until [ -f " + dir + "/go ]; do sleep 0.05; done");
+  const id = await scheduled(k, t, "echo \"$MONHIVE_TOKEN\" > " + dir + "/token; until [ -f " + dir + "/go ]; do sleep 0.05; done");
   await due(k, id);
   await until("its run", () => fs.existsSync(dir + "/token") && fs.readFileSync(dir + "/token", "utf8").trim() !== "");
   const secret = fs.readFileSync(dir + "/token", "utf8").trim();
@@ -456,7 +456,7 @@ test.concurrent("a run's token stays while its device is away, though another de
   const t = tag();
   const box = await k.device("box");
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "run-"));
-  const id = await scheduled(k, t, "echo \"$TROOP_TOKEN\" > " + dir + "/token; until [ -f " + dir + "/go ]; do sleep 0.05; done");
+  const id = await scheduled(k, t, "echo \"$MONHIVE_TOKEN\" > " + dir + "/token; until [ -f " + dir + "/go ]; do sleep 0.05; done");
   await due(k, id);
   await until("its run", () => fs.existsSync(dir + "/token") && fs.readFileSync(dir + "/token", "utf8").trim() !== "");
   const secret = fs.readFileSync(dir + "/token", "utf8").trim();

@@ -1,4 +1,4 @@
-Devices: the user's computers that run troop device now, each with its work
+Devices: the user's computers that run monhive device now, each with its work
 dir, where the user's projects are, and its scratch dir. A task that needs
 one not listed can't be done now. Your scratch folder on each is
 <scratch>/{id}{shared}: keep your files and git worktrees there, never among

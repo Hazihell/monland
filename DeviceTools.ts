@@ -66,7 +66,7 @@ const REORDER = 16;
 
 const CELL = 16;
 
-export const SCRATCH = (process.env.TROOP_DIR ?? "~/.montroop").replace(/[\\/]+$/, "") + "/scratch";
+export const SCRATCH = (process.env.MONHIVE_DIR ?? "~/.monhive").replace(/[\\/]+$/, "") + "/scratch";
 
 const TIMEOUT = [1, 3600];
 
@@ -267,7 +267,7 @@ export namespace DeviceTools {
     const argv = WIN ? [SHELL, "-NoProfile", "-NonInteractive", "-Command", PWSH + command] : [SHELL, "-c", "exec 2>&1\n" + command];
     return Bun.spawn(argv, {
       cwd,
-      env         : { ...process.env, ...env, TROOP_RUN: MARK, TROOP_AGENT: mon },
+      env         : { ...process.env, ...env, MONHIVE_MARK: MARK, MONHIVE_MON: mon },
       stdin       : "ignore",
       stdout      : "pipe",
       stderr      : WIN ? "pipe" : "ignore",
@@ -352,7 +352,7 @@ export namespace DeviceTools {
     if (WIN) {
       return null; // no ps: a process that left its shell's tree lives on
     }
-    const marks = ["TROOP_RUN=" + MARK, ...(mon === null ? [] : ["TROOP_AGENT=" + mon])];
+    const marks = ["MONHIVE_MARK=" + MARK, ...(mon === null ? [] : ["MONHIVE_MON=" + mon])];
     const found = ps_lines().filter((words) => marks.every((m) => words.includes(m)));
     found.forEach((words) => kill(Number(words[0])));
     return found.length;
@@ -362,7 +362,7 @@ export namespace DeviceTools {
     if (WIN) {
       return;
     }
-    const mark = "TROOP_RUN=" + DIR + ":";
+    const mark = "MONHIVE_MARK=" + DIR + ":";
     const lines = ps_lines();
     // this process may be one a job started, its mark in its environment
     const own = lines.find((words) => Number(words[0]) === process.pid)?.[1];
@@ -684,7 +684,7 @@ export namespace DeviceTools {
 
 }
 
-const DIR = Bun.hash(path.resolve(DeviceTools.home(process.env.TROOP_DIR ?? "~/.montroop"))).toString(36);
+const DIR = Bun.hash(path.resolve(DeviceTools.home(process.env.MONHIVE_DIR ?? "~/.monhive"))).toString(36);
 const MARK = DIR + ":" + process.pid;
 
 // a SKILL.md's YAML frontmatter, from its first 64 KB; a regular file only,

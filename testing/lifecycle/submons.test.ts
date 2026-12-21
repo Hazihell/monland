@@ -85,7 +85,7 @@ for (const via of ["submon", "codex"] as const) {
     expect(done.log.find((x) => x.ev.k === "result")?.ev).toMatchObject({ error: true });
     await until("its worktree removed", () => !fs.existsSync(done.worktree));
     expect(fs.existsSync(file)).toBe(false);
-    expect(git(r, "branch", "--list", "troop/rv")).toBe("");
+    expect(git(r, "branch", "--list", "monhive/rv")).toBe("");
     await until("the done wake", async () => await said(k, s.woke("done:")) === 1);
   });
 }
@@ -99,7 +99,7 @@ test.concurrent("one given a branch works on that new branch, its start says so,
 
   await s.status("done");
   expect(git(s.worktree, "symbolic-ref", "--short", "HEAD")).toBe(branch);
-  expect(git(r, "branch", "--list", "troop/nb")).toBe("");
+  expect(git(r, "branch", "--list", "monhive/nb")).toBe("");
   expect(await fake.seen("branch " + branch + " in " + r + ")")).not.toEqual([]);
   await fake.next(t + ": archive", { what: "tool", calls: [["submon", { action: "archive", name: "nb" }]] });
   await k.tell(t + ": archive");
@@ -156,12 +156,12 @@ test.concurrent("a start with a task whose branch can't be made starts none of i
   const r = repo();
   const linked = path.join(path.dirname(r), "linked");
   git(r, "worktree", "add", "-q", "-b", "side-" + t, linked, "main");
-  git(r, "branch", "troop/kept", "main");
+  git(r, "branch", "monhive/kept", "main");
   const fine = { task: t + ": fine", name: "fine", repo: r, base: "main" };
   const starts: Array<[Array<Record<string, unknown>>, string]> = [
-    [[fine, { task: t + ": kept", name: "kept", repo: r }], "Task 2 (\"" + t + ": kept\"): The repo has a branch troop/kept already"],
+    [[fine, { task: t + ": kept", name: "kept", repo: r }], "Task 2 (\"" + t + ": kept\"): The repo has a branch monhive/kept already"],
     [[fine, { task: t + ": invalid", repo: r, branch: "bad.." + t }], "Task 2 (\"" + t + ": invalid\"): bad.." + t + " is no valid branch name"],
-    [[fine, { task: t + ": twice", repo: r, branch: "troop/fine" }], "Task 2 (\"" + t + ": twice\"): another of these tasks works on branch troop/fine in this repo already: give each its own. Nothing started."],
+    [[fine, { task: t + ": twice", repo: r, branch: "monhive/fine" }], "Task 2 (\"" + t + ": twice\"): another of these tasks works on branch monhive/fine in this repo already: give each its own. Nothing started."],
     [[{ task: t + ": here", repo: r, branch: "feat/" + t }, { task: t + ": linked", repo: linked, branch: "feat/" + t }], "Task 2 (\"" + t + ": linked\"): another of these tasks works on branch feat/" + t + " in this repo already: give each its own. Nothing started."],
     [[{ task: t + ": parent", repo: r, branch: "feat/" + t }, { task: t + ": child", repo: r, branch: "feat/" + t + "/more" }], "Task 2 (\"" + t + ": child\"): another of these tasks works on branch feat/" + t + " in this repo, so git can't keep feat/" + t + "/more beside it: pick another name. Nothing started."],
     [[{ task: t + ": review", repo: r, write: false, branch: "feat/" + t }], "Task 1 (\"" + t + ": review\"): branch needs write true: with write false it works on no branch. Nothing started."],
@@ -175,7 +175,7 @@ test.concurrent("a start with a task whose branch can't be made starts none of i
     expect(told).toContain(why);
   }
   expect((await k.api("GET", "/api/sessions?agent=" + k.mon)).json as unknown).toEqual([]);
-  expect(git(r, "branch", "--format=%(refname:short)").split("\n")).toEqual(["main", "side-" + t, "troop/kept"]);
+  expect(git(r, "branch", "--format=%(refname:short)").split("\n")).toEqual(["main", "monhive/kept", "side-" + t]);
 });
 
 test.concurrent("a review stopped mid-run has its worktree removed once its holder has ended", async () => {

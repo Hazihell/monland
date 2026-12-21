@@ -26,7 +26,7 @@ export namespace Reap {
     }
     const wait = waitpid();
     if (wait === null) {
-      console.error("troop: PID 1 can't reap orphans (no libc): run its container with --init");
+      console.error("monhive: PID 1 can't reap orphans (no libc): run its container with --init");
       return;
     }
     let last = new Set<number>();

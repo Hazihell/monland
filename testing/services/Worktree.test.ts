@@ -63,8 +63,8 @@ test("archiving removes the worktree and its branch, and no other branch", () =>
   const r = repo();
   git(r, "branch", "keep", "main");
   const dir = place(r, "wt");
-  Worktree.make(r, "main", "troop/done", dir);
-  expect(Worktree.remove(r, "main", "troop/done", dir, false)).toBeNull();
+  Worktree.make(r, "main", "monhive/done", dir);
+  expect(Worktree.remove(r, "main", "monhive/done", dir, false)).toBeNull();
   expect(fs.existsSync(dir)).toBe(false);
   expect(git(r, "branch", "--format=%(refname:short)").split("\n")).toEqual(["keep", "main"]);
 });
@@ -72,19 +72,19 @@ test("archiving removes the worktree and its branch, and no other branch", () =>
 test("archiving refuses to lose work found nowhere else, unless forced", () => {
   const r = repo();
   const dir = place(r, "wt");
-  Worktree.make(r, "main", "troop/work", dir);
+  Worktree.make(r, "main", "monhive/work", dir);
   git(dir, "commit", "-q", "--allow-empty", "-m", "mine");
   fs.writeFileSync(path.join(dir, "draft.txt"), "draft\n");
-  expect(Worktree.remove(r, "main", "troop/work", dir, false)).toBe(dir + " has 1 commit not pushed and 1 file not committed: push it first, or force");
+  expect(Worktree.remove(r, "main", "monhive/work", dir, false)).toBe(dir + " has 1 commit not pushed and 1 file not committed: push it first, or force");
   expect(fs.existsSync(path.join(dir, "draft.txt"))).toBe(true);
-  expect(Worktree.remove(r, "main", "troop/work", dir, true)).toBeNull();
-  expect([fs.existsSync(dir), git(r, "branch", "--list", "troop/work")]).toEqual([false, ""]);
+  expect(Worktree.remove(r, "main", "monhive/work", dir, true)).toBeNull();
+  expect([fs.existsSync(dir), git(r, "branch", "--list", "monhive/work")]).toEqual([false, ""]);
 });
 
 test("a helper's worktree is made beside the session's, on a branch of its own, from the HEAD it's made from", () => {
   const r = repo();
   const dir = place(r, "wt");
-  Worktree.make(r, "main", "troop/lead", dir);
+  Worktree.make(r, "main", "monhive/lead", dir);
   git(dir, "commit", "-q", "--allow-empty", "-m", "lead");
   expect(Worktree.helper(dir, dir, "agent-a1")).toEqual({ dir: dir + ".worktrees/agent-a1" });
   expect(git(dir + ".worktrees/agent-a1", "symbolic-ref", "--short", "HEAD")).toBe("worktree-agent-a1");
@@ -94,7 +94,7 @@ test("a helper's worktree is made beside the session's, on a branch of its own, 
 test("tidying removes the helpers that hold nothing found nowhere else, with their branches, and keeps the rest", () => {
   const r = repo();
   const dir = place(r, "wt");
-  Worktree.make(r, "main", "troop/lead", dir);
+  Worktree.make(r, "main", "monhive/lead", dir);
   for (const name of ["agent-idle", "agent-merged", "agent-busy"]) {
     Worktree.helper(dir, dir, name);
   }
@@ -103,7 +103,7 @@ test("tidying removes the helpers that hold nothing found nowhere else, with the
   git(dir + ".worktrees/agent-busy", "commit", "-q", "--allow-empty", "-m", "busy");
   Worktree.tidy(dir);
   expect(fs.readdirSync(dir + ".worktrees")).toEqual(["agent-busy"]);
-  expect(git(r, "branch", "--format=%(refname:short)").split("\n")).toEqual(["main", "troop/lead", "worktree-agent-busy"]);
+  expect(git(r, "branch", "--format=%(refname:short)").split("\n")).toEqual(["main", "monhive/lead", "worktree-agent-busy"]);
   git(dir, "merge", "-q", "--no-edit", "worktree-agent-busy");
   Worktree.tidy(dir);
   expect(fs.existsSync(dir + ".worktrees")).toBe(false);
@@ -112,13 +112,13 @@ test("tidying removes the helpers that hold nothing found nowhere else, with the
 test("archiving removes the worktrees of its helpers, and their branches, a helper's commits on its branch counting as saved", () => {
   const r = repo();
   const dir = place(r, "wt");
-  Worktree.make(r, "main", "troop/lead", dir);
+  Worktree.make(r, "main", "monhive/lead", dir);
   Worktree.helper(dir, dir, "agent-a1");
   Worktree.helper(dir, dir, "agent-a2");
   git(dir + ".worktrees/agent-a2", "commit", "-q", "--allow-empty", "-m", "helped");
   git(dir, "merge", "-q", "--ff-only", "worktree-agent-a2");
-  git(dir, "push", "-q", "origin", "troop/lead");
-  expect(Worktree.remove(r, "main", "troop/lead", dir, false)).toBeNull();
+  git(dir, "push", "-q", "origin", "monhive/lead");
+  expect(Worktree.remove(r, "main", "monhive/lead", dir, false)).toBeNull();
   expect([fs.existsSync(dir), fs.existsSync(dir + ".worktrees")]).toEqual([false, false]);
   expect(git(r, "branch", "--format=%(refname:short)").split("\n")).toEqual(["main"]);
 });
@@ -127,14 +127,14 @@ test("archiving refuses to lose a helper's work found nowhere else, unless force
   const r = repo();
   const dir = place(r, "wt");
   const [idle, busy] = [dir + ".worktrees/agent-a1", dir + ".worktrees/agent-a2"];
-  Worktree.make(r, "main", "troop/lead", dir);
+  Worktree.make(r, "main", "monhive/lead", dir);
   Worktree.helper(dir, dir, "agent-a1");
   Worktree.helper(dir, dir, "agent-a2");
   git(busy, "commit", "-q", "--allow-empty", "-m", "helped");
-  expect(Worktree.remove(r, "main", "troop/lead", dir, false)).toBe(busy + " has 1 commit not pushed: push it first, or force");
+  expect(Worktree.remove(r, "main", "monhive/lead", dir, false)).toBe(busy + " has 1 commit not pushed: push it first, or force");
   expect([fs.existsSync(dir), fs.existsSync(idle), fs.existsSync(busy)]).toEqual([true, true, true]);
-  expect(git(r, "branch", "--format=%(refname:short)").split("\n")).toEqual(["main", "troop/lead", "worktree-agent-a1", "worktree-agent-a2"]);
-  expect(Worktree.remove(r, "main", "troop/lead", dir, true)).toBeNull();
+  expect(git(r, "branch", "--format=%(refname:short)").split("\n")).toEqual(["main", "monhive/lead", "worktree-agent-a1", "worktree-agent-a2"]);
+  expect(Worktree.remove(r, "main", "monhive/lead", dir, true)).toBeNull();
   expect([fs.existsSync(dir), fs.existsSync(dir + ".worktrees")]).toEqual([false, false]);
   expect(git(r, "branch", "--format=%(refname:short)").split("\n")).toEqual(["main"]);
 });
@@ -142,12 +142,12 @@ test("archiving refuses to lose a helper's work found nowhere else, unless force
 test("archiving a helper that switched to another branch removes the helper's own branch, not that one", () => {
   const r = repo();
   const dir = place(r, "wt");
-  Worktree.make(r, "main", "troop/lead", dir);
+  Worktree.make(r, "main", "monhive/lead", dir);
   git(r, "branch", "release", "main");
   git(r, "push", "-q", "origin", "release");
   Worktree.helper(dir, dir, "agent-a1");
   git(dir + ".worktrees/agent-a1", "switch", "-q", "release");
-  expect(Worktree.remove(r, "main", "troop/lead", dir, true)).toBeNull();
+  expect(Worktree.remove(r, "main", "monhive/lead", dir, true)).toBeNull();
   expect(git(r, "branch", "--format=%(refname:short)").split("\n")).toEqual(["main", "release"]);
 });
 
@@ -181,10 +181,10 @@ test("a worktree on no branch goes with its changes, but not while a helper of i
 test("a branch pushed to a remote counts as saved", () => {
   const r = repo();
   const dir = place(r, "wt");
-  Worktree.make(r, "main", "troop/pushed", dir);
+  Worktree.make(r, "main", "monhive/pushed", dir);
   git(dir, "commit", "-q", "--allow-empty", "-m", "mine");
-  git(dir, "push", "-q", "origin", "troop/pushed");
-  expect(Worktree.remove(r, "main", "troop/pushed", dir, false)).toBeNull();
+  git(dir, "push", "-q", "origin", "monhive/pushed");
+  expect(Worktree.remove(r, "main", "monhive/pushed", dir, false)).toBeNull();
 });
 
 test("archiving refuses to lose an ignored file, in an ignored folder too, that the main worktree has no same copy of, or an untracked one the repo's settings hide", () => {
@@ -197,17 +197,17 @@ test("archiving refuses to lose an ignored file, in an ignored folder too, that 
   fs.mkdirSync(path.join(r, "node_modules", "x"), { recursive: true });
   fs.writeFileSync(path.join(r, "node_modules", "x", "index.js"), "1\n");
   const dir = place(r, "wt");
-  Worktree.make(r, "main", "troop/ignored", dir);
+  Worktree.make(r, "main", "monhive/ignored", dir);
   fs.writeFileSync(path.join(dir, ".env"), "KEY=same\n");
   fs.mkdirSync(path.join(dir, "node_modules", "x"), { recursive: true });
   fs.writeFileSync(path.join(dir, "node_modules", "x", "index.js"), "1\n");
   fs.mkdirSync(path.join(dir, "uploads"));
   fs.writeFileSync(path.join(dir, "uploads", "photo.jpg"), "only here\n");
   fs.writeFileSync(path.join(dir, "notes.txt"), "only here\n");
-  expect(Worktree.remove(r, "main", "troop/ignored", dir, false)).toBe(dir + " has 1 file not committed and ignored files kept nowhere else: push it first, or force");
+  expect(Worktree.remove(r, "main", "monhive/ignored", dir, false)).toBe(dir + " has 1 file not committed and ignored files kept nowhere else: push it first, or force");
   fs.rmSync(path.join(dir, "uploads"), { recursive: true });
   fs.rmSync(path.join(dir, "notes.txt"));
-  expect(Worktree.remove(r, "main", "troop/ignored", dir, false)).toBeNull();
+  expect(Worktree.remove(r, "main", "monhive/ignored", dir, false)).toBeNull();
   expect(fs.existsSync(dir)).toBe(false);
 });
 
@@ -218,10 +218,10 @@ test("archiving refuses, not fails, when an ignored file can't be compared with 
   git(r, "commit", "-qm", "ignore");
   fs.writeFileSync(path.join(r, "build"), "a file here\n");
   const dir = place(r, "wt");
-  Worktree.make(r, "main", "troop/unreadable", dir);
+  Worktree.make(r, "main", "monhive/unreadable", dir);
   fs.mkdirSync(path.join(dir, "build"));
   fs.writeFileSync(path.join(dir, "build", "out.js"), "only here\n");
-  expect(Worktree.remove(r, "main", "troop/unreadable", dir, false)).toBe(dir + " has ignored files kept nowhere else: push it first, or force");
+  expect(Worktree.remove(r, "main", "monhive/unreadable", dir, false)).toBe(dir + " has ignored files kept nowhere else: push it first, or force");
   expect(fs.existsSync(path.join(dir, "build", "out.js"))).toBe(true);
 });
 
@@ -231,17 +231,17 @@ test("archiving goes on refusing while any ignored file kept nowhere else is lef
   git(r, "add", ".gitignore");
   git(r, "commit", "-qm", "ignore");
   const dir = place(r, "wt");
-  Worktree.make(r, "main", "troop/lost", dir);
+  Worktree.make(r, "main", "monhive/lost", dir);
   fs.mkdirSync(path.join(dir, "uploads"));
   fs.writeFileSync(path.join(dir, "uploads", "a.jpg"), "a\n");
   fs.writeFileSync(path.join(dir, "notes.txt"), "n\n");
   const refused = dir + " has ignored files kept nowhere else: push it first, or force";
 
-  expect(Worktree.remove(r, "main", "troop/lost", dir, false)).toBe(refused);
+  expect(Worktree.remove(r, "main", "monhive/lost", dir, false)).toBe(refused);
   fs.rmSync(path.join(dir, "notes.txt"));
-  expect(Worktree.remove(r, "main", "troop/lost", dir, false)).toBe(refused);
+  expect(Worktree.remove(r, "main", "monhive/lost", dir, false)).toBe(refused);
   fs.rmSync(path.join(dir, "uploads", "a.jpg"));
-  expect(Worktree.remove(r, "main", "troop/lost", dir, false)).toBeNull();
+  expect(Worktree.remove(r, "main", "monhive/lost", dir, false)).toBeNull();
 });
 
 test("an ignored file kept nowhere else stops counting once it's committed and pushed", () => {
@@ -251,14 +251,14 @@ test("an ignored file kept nowhere else stops counting once it's committed and p
   git(r, "commit", "-qm", "ignore");
   git(r, "push", "-q", "origin", "main");
   const dir = place(r, "wt");
-  Worktree.make(r, "main", "troop/kept", dir);
+  Worktree.make(r, "main", "monhive/kept", dir);
   fs.writeFileSync(path.join(dir, "notes.txt"), "n\n");
 
-  expect(Worktree.remove(r, "main", "troop/kept", dir, false)).toBe(dir + " has ignored files kept nowhere else: push it first, or force");
+  expect(Worktree.remove(r, "main", "monhive/kept", dir, false)).toBe(dir + " has ignored files kept nowhere else: push it first, or force");
   git(dir, "add", "-f", "notes.txt");
   git(dir, "commit", "-qm", "notes");
-  git(dir, "push", "-q", "origin", "troop/kept");
-  expect(Worktree.remove(r, "main", "troop/kept", dir, false)).toBeNull();
+  git(dir, "push", "-q", "origin", "monhive/kept");
+  expect(Worktree.remove(r, "main", "monhive/kept", dir, false)).toBeNull();
 });
 
 test("archiving takes a worktree once the ignored file it was refused for is gone, even when a file of the same name took its folder's place", () => {
@@ -269,14 +269,14 @@ test("archiving takes a worktree once the ignored file it was refused for is gon
   fs.mkdirSync(path.join(r, "build"));
   fs.writeFileSync(path.join(r, "build", "x"), "same\n");
   const dir = place(r, "wt");
-  Worktree.make(r, "main", "troop/swapped", dir);
+  Worktree.make(r, "main", "monhive/swapped", dir);
   fs.mkdirSync(path.join(dir, "build", "x"), { recursive: true });
   fs.writeFileSync(path.join(dir, "build", "x", "y.js"), "only here\n");
 
-  expect(Worktree.remove(r, "main", "troop/swapped", dir, false)).toBe(dir + " has ignored files kept nowhere else: push it first, or force");
+  expect(Worktree.remove(r, "main", "monhive/swapped", dir, false)).toBe(dir + " has ignored files kept nowhere else: push it first, or force");
   fs.rmSync(path.join(dir, "build", "x"), { recursive: true });
   fs.writeFileSync(path.join(dir, "build", "x"), "same\n");
-  expect(Worktree.remove(r, "main", "troop/swapped", dir, false)).toBeNull();
+  expect(Worktree.remove(r, "main", "monhive/swapped", dir, false)).toBeNull();
 });
 
 test("archiving takes a worktree once the ignored file it was refused for became a folder the same as the main worktree's", () => {
@@ -287,15 +287,15 @@ test("archiving takes a worktree once the ignored file it was refused for became
   fs.mkdirSync(path.join(r, "build", "x"), { recursive: true });
   fs.writeFileSync(path.join(r, "build", "x", "y.js"), "same\n");
   const dir = place(r, "wt");
-  Worktree.make(r, "main", "troop/folded", dir);
+  Worktree.make(r, "main", "monhive/folded", dir);
   fs.mkdirSync(path.join(dir, "build"));
   fs.writeFileSync(path.join(dir, "build", "x"), "only here\n");
 
-  expect(Worktree.remove(r, "main", "troop/folded", dir, false)).toBe(dir + " has ignored files kept nowhere else: push it first, or force");
+  expect(Worktree.remove(r, "main", "monhive/folded", dir, false)).toBe(dir + " has ignored files kept nowhere else: push it first, or force");
   fs.rmSync(path.join(dir, "build", "x"));
   fs.mkdirSync(path.join(dir, "build", "x"));
   fs.writeFileSync(path.join(dir, "build", "x", "y.js"), "same\n");
-  expect(Worktree.remove(r, "main", "troop/folded", dir, false)).toBeNull();
+  expect(Worktree.remove(r, "main", "monhive/folded", dir, false)).toBeNull();
 });
 
 function ignoring(patterns: string, branch: string): { r: string; dir: string; put: (file: string, text: string) => void } {
@@ -313,7 +313,7 @@ function ignoring(patterns: string, branch: string): { r: string; dir: string; p
 }
 
 test("archiving deletes an ignored install folder beside its manifest, the main worktree having none of it, but keeps a worktree for photos ignored beside it", () => {
-  const { r, dir, put } = ignoring("node_modules/\n.venv/\nvendor/\nuploads/\n", "troop/deps");
+  const { r, dir, put } = ignoring("node_modules/\n.venv/\nvendor/\nuploads/\n", "monhive/deps");
   for (const manifest of ["package.json", "api/pyproject.toml", "web/composer.json"]) {
     fs.mkdirSync(path.dirname(path.join(r, manifest)), { recursive: true });
     fs.writeFileSync(path.join(r, manifest), "{}\n");
@@ -327,48 +327,48 @@ test("archiving deletes an ignored install folder beside its manifest, the main 
   put("web/vendor/autoload.php", "<?php\n");
   put("uploads/photo.jpg", "only here\n");
 
-  expect(Worktree.remove(r, "main", "troop/deps", dir, false)).toBe(dir + " has ignored files kept nowhere else: push it first, or force");
+  expect(Worktree.remove(r, "main", "monhive/deps", dir, false)).toBe(dir + " has ignored files kept nowhere else: push it first, or force");
   fs.rmSync(path.join(dir, "uploads"), { recursive: true });
-  expect(Worktree.remove(r, "main", "troop/deps", dir, false)).toBeNull();
+  expect(Worktree.remove(r, "main", "monhive/deps", dir, false)).toBeNull();
   expect(fs.existsSync(dir)).toBe(false);
 });
 
 test("archiving keeps an ignored install folder with no tracked manifest beside it", () => {
-  const { r, dir, put } = ignoring("node_modules/\npackage.json\n", "troop/bare");
+  const { r, dir, put } = ignoring("node_modules/\npackage.json\n", "monhive/bare");
   put("lib/node_modules/x/index.js", "1\n");
   put("tools/package.json", "{}\n");
   put("tools/node_modules/y/index.js", "2\n");
 
-  expect(Worktree.remove(r, "main", "troop/bare", dir, false)).toBe(dir + " has ignored files kept nowhere else: push it first, or force");
+  expect(Worktree.remove(r, "main", "monhive/bare", dir, false)).toBe(dir + " has ignored files kept nowhere else: push it first, or force");
   fs.rmSync(path.join(dir, "lib"), { recursive: true });
-  expect(Worktree.remove(r, "main", "troop/bare", dir, false)).toBe(dir + " has ignored files kept nowhere else: push it first, or force");
+  expect(Worktree.remove(r, "main", "monhive/bare", dir, false)).toBe(dir + " has ignored files kept nowhere else: push it first, or force");
 });
 
-test("archiving deletes ignored paths the repo lists in troop.rebuildable, and keeps the worktree for them while it lists none", () => {
-  const { r, dir, put } = ignoring(".generated\nsrc/e2e/\n", "troop/declared");
+test("archiving deletes ignored paths the repo lists in monhive.rebuildable, and keeps the worktree for them while it lists none", () => {
+  const { r, dir, put } = ignoring(".generated\nsrc/e2e/\n", "monhive/declared");
   put(".generated/schema.ts", "export {};\n");
   put("src/e2e/.auth/state.json", "{\"token\":\"t\"}\n");
   const refused = dir + " has ignored files kept nowhere else: push it first, or force";
 
-  expect(Worktree.remove(r, "main", "troop/declared", dir, false)).toBe(refused);
-  git(r, "config", "--add", "troop.rebuildable", ".generated");
-  expect(Worktree.remove(r, "main", "troop/declared", dir, false)).toBe(refused);
-  git(r, "config", "--add", "troop.rebuildable", "src/e2e/.auth/");
-  expect(Worktree.remove(r, "main", "troop/declared", dir, false)).toBeNull();
+  expect(Worktree.remove(r, "main", "monhive/declared", dir, false)).toBe(refused);
+  git(r, "config", "--add", "monhive.rebuildable", ".generated");
+  expect(Worktree.remove(r, "main", "monhive/declared", dir, false)).toBe(refused);
+  git(r, "config", "--add", "monhive.rebuildable", "src/e2e/.auth/");
+  expect(Worktree.remove(r, "main", "monhive/declared", dir, false)).toBeNull();
   expect(fs.existsSync(dir)).toBe(false);
 });
 
 test("archiving deletes an ignored folder that holds only empty folders", () => {
-  const { r, dir } = ignoring("cache/\n", "troop/empty");
+  const { r, dir } = ignoring("cache/\n", "monhive/empty");
   fs.mkdirSync(path.join(dir, "cache", "a", "b"), { recursive: true });
-  expect(Worktree.remove(r, "main", "troop/empty", dir, false)).toBeNull();
+  expect(Worktree.remove(r, "main", "monhive/empty", dir, false)).toBeNull();
   expect(fs.existsSync(dir)).toBe(false);
 });
 
 test("a file renamed and not committed counts as one file", () => {
   const r = repo();
   const dir = place(r, "wt");
-  Worktree.make(r, "main", "troop/renamed", dir);
+  Worktree.make(r, "main", "monhive/renamed", dir);
   git(dir, "mv", "README.md", "READ.md");
-  expect(Worktree.remove(r, "main", "troop/renamed", dir, false)).toBe(dir + " has 1 file not committed: push it first, or force");
+  expect(Worktree.remove(r, "main", "monhive/renamed", dir, false)).toBe(dir + " has 1 file not committed: push it first, or force");
 });

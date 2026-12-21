@@ -7,7 +7,7 @@ export const TOP = /^\/$/;
 // opened straight on a chat (a notification's tap, a link), the list sits
 // under it, so back lands there instead of leaving the app; once per tab
 function based(): void {
-  const KEY = "montroop.based";
+  const KEY = "monhive.based";
   if (sessionStorage.getItem(KEY) !== null) {
     return;
   }

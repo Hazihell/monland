@@ -32,7 +32,7 @@ const evs = (told: Told[]): Ev[] => told.map((x) => x.ev);
 const ECHO: Spec = { name: "echo", info: "Say text back.", schema: { type: "object", properties: { text: { type: "string" } }, required: ["text"] } };
 
 for (const [name, of] of Object.entries(DRIVERS)) {
-  test.concurrent(name + ": a tool call of Montroop's runs through the holder, its result goes back to the model in the same turn", async () => {
+  test.concurrent(name + ": a tool call of Monhive's runs through the holder, its result goes back to the model in the same turn", async () => {
     const t = tag();
     const home = signed(fs.mkdtempSync(path.join(os.tmpdir(), "home-")));
     await fake.next(t + ": work", { what: "tool", calls: [["echo", { text: t + " this one" }]] });
@@ -273,7 +273,7 @@ test.concurrent.each([
   const bin = fs.mkdtempSync(path.join(os.tmpdir(), "bin-"));
   fs.symlinkSync(process.execPath, path.join(bin, "bun"));
 
-  const told = evs(await hold(home, DRIVERS["claude-code, native"](home), t + ": work", undefined, undefined, { PATH: bin, TROOP_CLAUDE: claude }));
+  const told = evs(await hold(home, DRIVERS["claude-code, native"](home), t + ": work", undefined, undefined, { PATH: bin, MONHIVE_CLAUDE: claude }));
   expect(told.at(-1)).toEqual({ k: "end", ok: false, text });
 });
 

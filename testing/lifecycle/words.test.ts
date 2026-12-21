@@ -8,13 +8,11 @@ afterAll(down);
 // the words a model is never told for a mon, a submon and the app
 const OLD = /\b(?:sub)?agents?\b|\bworkers?\b|montroop|\btroop\b/gi;
 
-// where they may stand: the one definition, names from outside, paths,
-// and the CLI and git names the app still has
+// where they may stand: the one definition, names from outside, paths
 const KEPT = [
   /\bAI agents?\b/g,
   /AGENTS\.md|\.agents\/skills|agent-browser/g,
   /(?<![\w.])~?\/[^\s"'`\\,]+/g,
-  /`troop [a-z ]+`|`troop`|troop (?:device|message|notify|subagent)\b|troop\/<name>|troop\.rebuildable/g,
 ];
 
 // each old word left in text, with what's around it

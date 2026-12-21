@@ -46,7 +46,7 @@ export function Tokens(): ReactNode {
   return (
     <>
       <h2 className="label">Scripts</h2>
-      <p className="lede">A token lets a script act as one mon: message it, notify you and start its submons, with <code>troop message</code>, <code>troop notify</code> and <code>troop subagent</code>, signed in as <code>TROOP_TOKEN</code>. A mon's run timers get tokens of their own.</p>
+      <p className="lede">A token lets a script act as one mon: message it, notify you and start its submons, with <code>monhive message</code>, <code>monhive notify</code> and <code>monhive submon</code>, signed in as <code>MONHIVE_TOKEN</code>. A mon's run timers get tokens of their own.</p>
       {rows.map((t) => (
         <div key={t.id} className="item">
           <KeyIcon size={20} />

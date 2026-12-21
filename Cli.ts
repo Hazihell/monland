@@ -7,8 +7,8 @@ import { err_why } from "./lib/err.ts";
 import type { Part } from "./Service.ts";
 import { VERSION } from "./Version.ts";
 
-const SET = /^--env=(TROOP_DIR|XDG_CONFIG_HOME)=(.+)$/;
-// "--account NAME" reads as NAME, the argument of `troop serve claude login`
+const SET = /^--env=(MONHIVE_DIR|XDG_CONFIG_HOME)=(.+)$/;
+// "--account NAME" reads as NAME, the argument of `monhive serve claude login`
 const ARGS = process.argv.slice(2).filter((a) => !SET.test(a) && a !== "--account");
 const SETS = process.argv.slice(2).filter((a) => SET.test(a));
 for (const a of SETS) {
@@ -24,10 +24,10 @@ const HELPS = ["--help", "-h", "help"];
 const REST = ARGS.filter((a) => !WEB.test(a) && !FLAGS.includes(a) && !HELPS.includes(a));
 const FLAG = new Set(ARGS.filter((a) => FLAGS.includes(a)));
 
-const SERVICE = process.env.TROOP_SERVICE;
-const SUPERVISOR = Number(process.env.TROOP_SUPERVISOR ?? 0);
-delete process.env.TROOP_SERVICE;
-delete process.env.TROOP_SUPERVISOR;
+const SERVICE = process.env.MONHIVE_SERVICE;
+const SUPERVISOR = Number(process.env.MONHIVE_SUPERVISOR ?? 0);
+delete process.env.MONHIVE_SERVICE;
+delete process.env.MONHIVE_SUPERVISOR;
 
 type Cmd = {
   use: string;
@@ -44,16 +44,16 @@ const PORT = /^\d+$/;
 
 async function serve_free(): Promise<void> {
   const Service = await import("./Service.ts");
-  const dir = (process.env.TROOP_DIR ?? "~/.montroop").replace(/^~(?=[\\/]|$)/, os.homedir());
+  const dir = (process.env.MONHIVE_DIR ?? "~/.monhive").replace(/^~(?=[\\/]|$)/, os.homedir());
   const pid = Number(fs.existsSync(dir + "/server.pid") ? fs.readFileSync(dir + "/server.pid", "utf8") : 0);
   const up = pid > 0 && Service.ours("serve", [pid]).length > 0;
   if (up && Service.running("serve") === null) {
-    fail("a Montroop server runs here already (pid " + pid + "), not as troop serve -d's service: stop it first.");
+    fail("a Monhive server runs here already (pid " + pid + "), not as monhive serve -d's service: stop it first.");
   }
 }
 
 function fail(why: string): never {
-  console.error("troop: " + why);
+  console.error("monhive: " + why);
   process.exit(1);
 }
 
@@ -61,13 +61,13 @@ const WIN  = process.platform === "win32";
 const BUN  = /^bun(\.exe)?$/i.test(path.basename(process.execPath));
 
 function unmark_from_parent_shell(): void {
-  for (const k of ["TROOP_RUN", "TROOP_AGENT", "INVOCATION_ID"]) {
+  for (const k of ["MONHIVE_MARK", "MONHIVE_MON", "INVOCATION_ID"]) {
     delete process.env[k];
   }
 }
 
-// on Windows a running troop.exe can't be replaced, only renamed: the
-// installer leaves the one it replaced as troop.exe.old (or .old-<n>),
+// on Windows a running monhive.exe can't be replaced, only renamed: the
+// installer leaves the one it replaced as monhive.exe.old (or .old-<n>),
 // removed here once it no longer runs (one still running stays till a
 // later start). Only those names: any other file beside it is the user's
 if (WIN && !BUN) {
@@ -108,7 +108,7 @@ function service(part: Part, run: (arg?: string) => unknown): Cmd[] {
 function not_by_sudo(cmd: string): void {
   const user = process.env.SUDO_USER;
   if (!WIN && process.getuid?.() === 0 && user !== undefined) {
-    fail("Run `troop " + cmd + "` without sudo. To give the agent admin rights, set up passwordless sudo for " + user + ".");
+    fail("Run `monhive " + cmd + "` without sudo. To give your mons admin rights, set up passwordless sudo for " + user + ".");
   }
 }
 
@@ -126,7 +126,7 @@ function plan(name: "claude" | "chatgpt", about: string): Cmd {
   ] };
 }
 
-const TREE: Cmd = { use: "troop", about: "Montroop: open your server's address in a browser to chat", kids: [
+const TREE: Cmd = { use: "monhive", about: "Monhive: open your server's address in a browser to chat", kids: [
   { use: "device [url]", about: "this computer as a device of a server", url: true, run: async () => { await run_here("device"); await (await import("./Device.ts")).run(URL_); }, kids: service("device", async () => {
     unmark_from_parent_shell();
     const Service = await import("./Service.ts");
@@ -134,7 +134,7 @@ const TREE: Cmd = { use: "troop", about: "Montroop: open your server's address i
     await (await import("./Device.ts")).signin(URL_);
     await Service.start("device", [], admin);
   }) },
-  { use: "serve [port]", about: "your Montroop server (port 8788)", arg: PORT, run: async (port) => { await run_here("serve"); await (await import("./Server.ts")).Main.start(Number(port ?? 8788)); }, kids: [
+  { use: "serve [port]", about: "your Monhive server (port 8788)", arg: PORT, run: async (port) => { await run_here("serve"); await (await import("./Server.ts")).Main.start(Number(port ?? 8788)); }, kids: [
     ...service("serve", async (port) => {
       unmark_from_parent_shell();
       await serve_free();
@@ -142,30 +142,30 @@ const TREE: Cmd = { use: "troop", about: "Montroop: open your server's address i
       await Service.start("serve", port === undefined ? [] : [port], Service.admin("serve"));
     }),
     { use: "login", about: "a code that signs a browser in", run: async () => { (await import("./Owner.ts")).Owner.cli(); } },
-    { use: "sessions", about: "the browsers and devices signed in", run: async () => (await import("./Owner.ts")).Owner.sessions(), kids: [
-      { use: "revoke <n>|--all", about: "sign one out, or all", arg: /^(\d+|--all)$/, need: true, run: async (n) => (await import("./Owner.ts")).Owner.sessions(n).catch((err: unknown) => fail(err_why(err))) },
+    { use: "logins", about: "the browsers and devices signed in", run: async () => (await import("./Owner.ts")).Owner.logins(), kids: [
+      { use: "revoke <n>|--all", about: "sign one out, or all", arg: /^(\d+|--all)$/, need: true, run: async (n) => (await import("./Owner.ts")).Owner.logins(n).catch((err: unknown) => fail(err_why(err))) },
     ] },
     plan("claude", "your Claude plan (claude-sub)"),
     plan("chatgpt", "your ChatGPT plan (openai-sub)"),
   ] },
-  { use: "hold <dir>", about: "a subagent's holder (the server starts it)", arg: /^[/~]/, need: true, run: async (dir) => (await import("./Hold.ts")).Hold.main(dir ?? "") },
-  { use: "message <mon> <text>", about: "a script's message to a mon (as TROOP_TOKEN's mon, at TROOP_URL; - reads stdin)" },
+  { use: "hold <dir>", about: "a submon's holder (the server starts it)", arg: /^[/~]/, need: true, run: async (dir) => (await import("./Hold.ts")).Hold.main(dir ?? "") },
+  { use: "message <mon> <text>", about: "a script's message to a mon (as MONHIVE_TOKEN's mon, at MONHIVE_URL; - reads stdin)" },
   { use: "notify <text> [--url U]", about: "a script's notification to your browsers" },
-  { use: "subagent", about: "a script's subagents, as its token's mon's", kids: [
-    { use: "start --brief <file|->", about: "start one; --name, --model, --effort, --context bare|view,pins,devices,skills,mcp,browser, --repo, --base, --branch, --no-write, --report none|mon, --ephemeral, --wait (print its result once done)" },
+  { use: "submon", about: "a script's submons, as its token's mon's", kids: [
+    { use: "start --task <file|->", about: "start one; --name, --model, --effort, --parts bare|view,pins,devices,skills,mcp,browser, --repo, --base, --branch, --no-write, --report none|mon, --ephemeral, --wait (print its result once done)" },
     { use: "send <name> <text> [--queue]", about: "a message to it (- reads stdin)" },
     { use: "read <name> [--after N] [--n N]", about: "its state, result and latest lines" },
     { use: "stop <name> [--why W]", about: "stop it" },
-    { use: "list", about: "the mon's subagents" },
+    { use: "list", about: "the mon's submons" },
     { use: "archive <name> [--force]", about: "remove its folder, keep its record" },
   ] },
   { use: "token", about: "the tokens scripts sign in with, each acting as one mon (on the server's computer)", kids: [
-    { use: "create --agent <mon> [--name N]", about: "make one, shown only then" },
+    { use: "create --mon <mon> [--name N]", about: "make one, shown only then" },
     { use: "list", about: "the tokens" },
     { use: "revoke <id>", about: "revoke one" },
   ] },
-  { use: "update", about: "bump the Agent SDK in your Montroop clone, test it and deploy it (`troop update help`)" },
-  { use: "version", about: "this Montroop's version", run: () => console.log("troop " + VERSION) },
+  { use: "update", about: "bump the Agent SDK in your Monhive clone, test it and deploy it (`monhive update help`)" },
+  { use: "version", about: "this Monhive's version", run: () => console.log("monhive " + VERSION) },
   { use: "help", about: "this" },
 ] };
 
@@ -178,7 +178,7 @@ function rows(c: Cmd, head: string, depth: number): [string, string][] {
 const words = REST[0] === "-v" || REST[0] === "--version" ? ["version", ...REST.slice(1)] : [...REST];
 const help = ARGS.some((a) => HELPS.includes(a)) || ARGS.length === 0;
 let cmd = TREE;
-const trail = ["troop"];
+const trail = ["monhive"];
 while (words.length > 0) {
   const next = cmd.kids?.find((k) => key(k) === words[0]);
   if (next === undefined) {
@@ -210,13 +210,13 @@ const fits =
   (SETS.length === 0 || service_run !== null);
 
 // a script's commands read their own arguments, a text of any words
-const scripted = ["message", "notify", "subagent", "token"].includes(process.argv[2]) ? TREE.kids?.find((k) => key(k) === process.argv[2]) : undefined;
+const scripted = ["message", "notify", "submon", "token"].includes(process.argv[2]) ? TREE.kids?.find((k) => key(k) === process.argv[2]) : undefined;
 if (scripted !== undefined) {
   const raw = process.argv.slice(2);
   const asked = HELPS.includes(raw[1] ?? "") || (scripted.kids !== undefined && HELPS.includes(raw[2] ?? ""));
   const code = asked || raw.length === 1 ? 2 : raw[0] === "token" ? (await import("./Token.ts")).Token.cli(raw.slice(1)) : await (await import("./Remote.ts")).main(raw);
   if (code === 2) {
-    const all = rows(scripted, "troop " + scripted.use, 0);
+    const all = rows(scripted, "monhive " + scripted.use, 0);
     const width = Math.max(31, ...all.map(([use]) => use.length + 2));
     console.log(all.map(([use, about]) => use.padEnd(width) + about).join("\n"));
   }

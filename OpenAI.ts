@@ -56,7 +56,7 @@ export namespace OpenAI {
   }
 
   export function session(ask: Ask): string {
-    return "troop-" + Bun.hash(JSON.stringify([sharer(ask), ask.model, system(ask)])).toString(36);
+    return "monhive-" + Bun.hash(JSON.stringify([sharer(ask), ask.model, system(ask)])).toString(36);
   }
 
   export function sharer(ask: Ask): string {

@@ -39,20 +39,20 @@ type Monhive = {
 };
 
 const MON = /^\/a\/([a-z0-9]{1,16})/;
-const LAST  = "montroop.agent";
+const LAST  = "monhive.agent";
 // this browser's own: that it is signed in, the team, and each chat's last
 // screens, drawn before the link is up
-const SIGNED = "montroop.signed";
-const TEAM   = "montroop.team";
-const COPY   = "montroop.copy.";
+const SIGNED = "monhive.signed";
+const TEAM   = "monhive.team";
+const COPY   = "monhive.copy.";
 const COPY_MOST  = 2 ** 19;
 const COPY_PARTS = 120;
 const COPY_AFTER = 2000;
 // the build a reload was made for, and how many
-const BUILD = "montroop.build";
+const BUILD = "monhive.build";
 const RELOADS = 2;
-const INTRO = "montroop.intro";
-const WELCOMED = "montroop.welcomed";
+const INTRO = "monhive.intro";
+const WELCOMED = "monhive.welcomed";
 const OLDER = "This page is older than the server: reload it.";
 const DESK = matchMedia("(hover: hover)");
 
@@ -234,7 +234,7 @@ function lost(up: boolean): void {
 }
 
 // whether the server knows this browser, asked till it answers: "Can't
-// reach Montroop" once it has failed for the grace offline has
+// reach Monhive" once it has failed for the grace offline has
 async function me(): Promise<boolean> {
   const from = Date.now();
   for (let told = false; ;) {
@@ -247,7 +247,7 @@ async function me(): Promise<boolean> {
     }
     if (!told && Date.now() - from >= View.GRACE) {
       told = true;
-      useMonhive.setState({ note: "Can't reach Montroop. Reconnecting…" });
+      useMonhive.setState({ note: "Can't reach Monhive. Reconnecting…" });
     }
     await new Promise((ok) => setTimeout(ok, RETRY));
   }
@@ -381,7 +381,7 @@ async function renew(): Promise<void> {
   const tries = was === RENEW.due ? Number(n) : 0;
   const store = isSecureContext && "caches" in window ? window.caches : null;
   const keys = (await store?.keys().catch(() => [])) ?? [];
-  await Promise.all(store === null ? [] : keys.filter((k) => k.startsWith("montroop-shell")).map((k) => store.delete(k)));
+  await Promise.all(store === null ? [] : keys.filter((k) => k.startsWith("monhive-shell")).map((k) => store.delete(k)));
   if (tries > 0) {
     await fetch("/", { cache: "reload" }).catch(() => null);
   }
@@ -530,7 +530,7 @@ export function import_flow(): void {
 
 // signed out: nothing of the session stays in this browser
 export function signed_out(): void {
-  Object.keys(localStorage).filter((k) => k.startsWith("montroop.") && k !== "montroop.look" && k !== "montroop.notify" && k !== INTRO).forEach((k) => localStorage.removeItem(k));
+  Object.keys(localStorage).filter((k) => k.startsWith("monhive.") && k !== "monhive.look" && k !== "monhive.notify" && k !== INTRO).forEach((k) => localStorage.removeItem(k));
   location.assign("/");
 }
 

@@ -68,7 +68,7 @@ function answer_of(xhr: XMLHttpRequest): { url: string } | { error: string } {
   if (typeof out === "object" && out !== null && "url" in out && typeof out.url === "string") {
     return { url: out.url };
   }
-  const why = typeof out === "object" && out !== null && "error" in out && typeof out.error === "string" ? out.error : xhr.status === 0 ? "Can't reach Montroop." : "HTTP " + xhr.status;
+  const why = typeof out === "object" && out !== null && "error" in out && typeof out.error === "string" ? out.error : xhr.status === 0 ? "Can't reach Monhive." : "HTTP " + xhr.status;
   return { error: "Could not upload: " + why };
 }
 
@@ -209,7 +209,7 @@ export function Composer({ mon, name }: { mon: string; name: string }): ReactNod
   const knobs = useMonhive((s) => s.knobs);
   const hearing = useMonhive((s) => s.hearing);
   const skills = useMonhive((s) => s.skills);
-  const draft = "montroop.draft." + mon;
+  const draft = "monhive.draft." + mon;
   const [text, setText] = useState(() => sessionStorage.getItem(draft) ?? "");
   const [items, setItems] = useState<Item[]>([]);
   const refs = useRefs((s) => s[mon]) ?? [];
@@ -362,7 +362,7 @@ export function Composer({ mon, name }: { mon: string; name: string }): ReactNod
     }
     const got = await navigator.mediaDevices.getUserMedia({ audio: true }).catch(() => null);
     if (got === null) {
-      note("Montroop can't use the microphone.");
+      note("Monhive can't use the microphone.");
       return;
     }
     const made = new MediaRecorder(got, { mimeType: ["audio/webm", "audio/mp4"].find((t) => MediaRecorder.isTypeSupported(t)) });

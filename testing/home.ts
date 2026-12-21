@@ -5,7 +5,7 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 
-export const DIR = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "home-")), ".montroop");
+export const DIR = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "home-")), ".monhive");
 fs.mkdirSync(DIR, { recursive: true });
-process.env.TROOP_DIR = DIR;
+process.env.MONHIVE_DIR = DIR;
 process.env.HOME = DIR;

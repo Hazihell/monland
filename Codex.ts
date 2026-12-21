@@ -343,7 +343,7 @@ export namespace Codex {
 
   // the connection made, signed in, and the thread started or resumed: its id
   async function setup(server: Server, launch: Launch, resume: string, signin: Signin): Promise<string> {
-    await server.ask("initialize", { clientInfo: { name: "montroop", title: "Montroop", version: "1" }, capabilities: { experimentalApi: true } });
+    await server.ask("initialize", { clientInfo: { name: "monhive", title: "Monhive", version: "1" }, capabilities: { experimentalApi: true } });
     server.tell("initialized");
     await server.ask("account/login/start", { type: "chatgptAuthTokens", ...await tokens(signin, false) });
     const shared = { cwd: launch.cwd, model: launch.model === "" ? null : launch.model, ...POLICY, ...(launch.speed === "" || launch.speed === "slow" ? {} : { serviceTier: launch.speed }) };

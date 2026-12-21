@@ -1,6 +1,6 @@
 // Submon
 // ======
-// A submon's record in montroop.db, kept across server restarts. A
+// A submon's record in monhive.db, kept across server restarts. A
 // submon has runs (a message it works on until it's done with it), each
 // tried again (an attempt) when its holder died; the calls of Monhive's
 // tools its holder had the server run; the messages sent to it not yet
@@ -24,7 +24,7 @@ export type Status = "running" | "done" | "failed" | "stopped";
 // run: a new run or attempt
 type Step = "ended" | "failed" | "stop" | "run";
 
-// A submon (one its mon started with the subagent tool) is a session:
+// A submon (one its mon started with the submon tool) is a session:
 // it runs on its provider's driver, as its job file says (Submons). repo:
 // "" for none, its worktree then its own folder; branch: "" for none (no
 // repo, or a detached worktree); account: its account at its provider (a

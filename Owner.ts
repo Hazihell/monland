@@ -5,7 +5,7 @@ import { get, text_of } from "./lib/json.ts";
 import { Push } from "./Push.ts";
 
 // a browser's sign-in, on the app's page and the server's own
-const SIGN_IN = "This Montroop server is private. Run <code>troop serve login</code> on the computer it runs on, and type the code it prints here.";
+const SIGN_IN = "This Monhive server is private. Run <code>monhive serve login</code> on the computer it runs on, and type the code it prints here.";
 
 // to: the path of this server the browser goes to once signed in
 function sign_in_form(to: string): string {
@@ -14,10 +14,10 @@ function sign_in_form(to: string): string {
 }
 
 // a device's sign-in (session: the hash of its key), or the browser
-// sign-in code of `troop serve login` (tries: its wrong ones so far)
+// sign-in code of `monhive serve login` (tries: its wrong ones so far)
 type Ticket = { session: string | null; what: string; tries?: number };
 
-const COOKIE = "montroop";
+const COOKIE = "monhive";
 
 const KEEP = "; Path=/; HttpOnly; SameSite=Lax; Max-Age=31536000";
 
@@ -107,31 +107,31 @@ export namespace Owner {
     return new Set((open().query("select hash from sessions").all() as { hash: string }[]).map((r) => r.hash));
   }
 
-  export async function sessions(revoke?: string): Promise<void> {
+  export async function logins(revoke?: string): Promise<void> {
     const db = open();
     const rows = db.query("select hash, what, at from sessions order by rowid").all() as { hash: string; what: string; at: number }[];
     if (revoke === "--all") {
       db.query("delete from sessions").run();
-      return console.log("Signed out " + rows.length + " session" + (rows.length === 1 ? "" : "s") + ": every browser and device signs in again.");
+      return console.log("Signed out " + rows.length + " login" + (rows.length === 1 ? "" : "s") + ": every browser and device signs in again.");
     }
     if (revoke !== undefined) {
       const row = rows[Number(revoke) - 1];
       if (!/^\d+$/.test(revoke) || row === undefined) {
-        throw new Error("no session " + revoke + (rows.length === 0 ? ": there are none" : ": `troop serve sessions` numbers them 1 to " + rows.length));
+        throw new Error("no login " + revoke + (rows.length === 0 ? ": there are none" : ": `monhive serve logins` numbers them 1 to " + rows.length));
       }
       db.query("delete from sessions where hash = ?").run(row.hash);
-      return console.log("Signed out " + revoke + " (" + (row.what || "a session") + ").");
+      return console.log("Signed out " + revoke + " (" + (row.what || "a login") + ").");
     }
     const Client = await import("./Client.ts");
     const mine = new Map<string, string>([[hash(text_of(Client.read().token)), "this computer's device"]]);
     const kind = (what: string) => (what.startsWith("the device ") ? "device" : what === "a browser" ? "browser" : "-");
     const when = (at: number) => (at > 0 ? new Date(at).toISOString().slice(0, 16).replace("T", " ") + " UTC" : "(not kept then)");
     rows.forEach((r, i) => console.log(String(i + 1).padStart(3) + ". " + kind(r.what).padEnd(9) + (r.what || "-").padEnd(32) + " signed in " + when(r.at) + (mine.has(r.hash) ? "  (" + mine.get(r.hash) + ")" : "")));
-    console.log(rows.length === 0 ? "No sessions." : "Last use isn't tracked. `troop serve sessions revoke <n>` signs one out; `--all`, all.");
+    console.log(rows.length === 0 ? "No logins." : "Last use isn't tracked. `monhive serve logins revoke <n>` signs one out; `--all`, all.");
   }
 
   // one code at a time: a new one replaces the one before, in one write
-  // that another `troop serve login` waits for
+  // that another `monhive serve login` waits for
   export function cli(): void {
     const db = open();
     const code = String(crypto.randomInt(0, 1e6)).padStart(6, "0");
@@ -284,7 +284,7 @@ export namespace Owner {
     return page("Signed in", "You can close this tab and go back to " + safe(link.what) + ".");
   }
 
-  // a browser signs in with the code of `troop serve login`: used once, and
+  // a browser signs in with the code of `monhive serve login`: used once, and
   // gone after TRIES wrong ones; it stays on the address it came in on,
   // and goes to the path it was going to. A wrong code and no code get one
   // answer, so a guess learns nothing
@@ -296,9 +296,9 @@ export namespace Owner {
       const row = live === null ? null : (db.query("update tickets set data = json_set(data, '$.tries', (data ->> 'tries') + 1) where hash = ? returning data ->> 'tries' as tries").get(live.hash) as { tries: number } | null);
       if (live !== null && row !== null && row.tries >= TRIES) {
         db.query("delete from tickets where hash = ?").run(live.hash);
-        return page_login(TRIES + " wrong codes: this sign-in code works no more. Run <code>troop serve login</code> again for a new one.", to);
+        return page_login(TRIES + " wrong codes: this sign-in code works no more. Run <code>monhive serve login</code> again for a new one.", to);
       }
-      return page_login("That code didn't sign in. Check the code <code>troop serve login</code> printed, or run it again for a new one.", to);
+      return page_login("That code didn't sign in. Check the code <code>monhive serve login</code> printed, or run it again for a new one.", to);
     }
     db.query("delete from sessions where hash = ?").run(hash(token(req)));
     const fresh = random();
@@ -308,7 +308,7 @@ export namespace Owner {
 
   // a path of this server, never another site: else /
   function relative(to: string): string {
-    const base = "http://montroop.invalid";
+    const base = "http://monhive.invalid";
     try {
       const url = new URL(to, base);
       return to.startsWith("/") && url.origin === base && !url.pathname.startsWith("//") ? url.pathname + url.search : "/";
@@ -332,7 +332,7 @@ export namespace Owner {
   }
 
   function page(title: string, body: string): Response {
-    const page = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${title} · Montroop</title><link rel="stylesheet" href="/style.css"></head><body class="solo"><main><h1>${title}</h1><p class="sub">${body}</p></main></body></html>`;
+    const page = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${title} · Monhive</title><link rel="stylesheet" href="/style.css"></head><body class="solo"><main><h1>${title}</h1><p class="sub">${body}</p></main></body></html>`;
     return new Response(page, { headers: { "content-type": "text/html; charset=utf-8" } });
   }
 

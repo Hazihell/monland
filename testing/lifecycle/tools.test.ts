@@ -13,7 +13,7 @@ function results(log: Log, text: string): Log {
 }
 
 for (const via of VIAS) {
-  test.concurrent(via + ": Montroop's shell runs on a device, in its agent's scratch folder there", async () => {
+  test.concurrent(via + ": Monhive's shell runs on a device, in its agent's scratch folder there", async () => {
     const k = await Monhive.on(via);
     const t = tag();
     const box = await k.device("box");
@@ -28,7 +28,7 @@ for (const via of VIAS) {
     expect(ran[0].ev.text).toStartWith(mine + "\n" + t + "-ran\n(exit 0 in ");
   });
 
-  test.concurrent(via + ": Montroop's search finds its agent's chat", async () => {
+  test.concurrent(via + ": Monhive's search finds its agent's chat", async () => {
     const k = await Monhive.on(via);
     const t = tag();
     await fake.next(t + ": remember", { what: "reply", text: "Noted." });

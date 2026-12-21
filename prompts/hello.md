@@ -16,7 +16,7 @@ I'll remember:
 
 How? No new model. No magic. Just a regular chatbot with a neat memory system.
 
-I can also work on your computers: install `troop` there and run `troop device`.
+I can also work on your computers: install `monhive` there and run `monhive device`.
 
 ```
 {install}

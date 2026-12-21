@@ -115,14 +115,14 @@ export type Knob = { text: string; move: Move; hint: string; choices: Choice[] }
 type Choice = { text: string; to: string; move: Move; here: boolean; vendor: string | null };
 export const USE_PING = 20000;
 
-export const HINT = "Message Montroop";
+export const HINT = "Message Monhive";
 
 const WAIT = "compressing…";
 const SUMS = "compressing earlier messages…";
 
 const UNSENT = "Sends once connected.";
-const OLDER  = "This Montroop is older than the server: update it by running its installer again.";
-const NEWER  = "The server runs an older Montroop than this one: update it by running the installer there. Trying again every " + SLOW / 1000 + " s.";
+const OLDER  = "This Monhive is older than the server: update it by running its installer again.";
+const NEWER  = "The server runs an older Monhive than this one: update it by running the installer there. Trying again every " + SLOW / 1000 + " s.";
 
 function Cap(text: string): Row {
   return { $: "Cap", text };

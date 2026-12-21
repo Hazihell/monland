@@ -387,7 +387,7 @@ export function Owned(): ReactNode {
       ) : null))}
       {page.profiles === null ? null : <><h2 className="label">Profiles</h2><Profiles /></>}
       {keys.length === 0 ? null : <><h2 className="label">Keys</h2>{keys.map((k) => <Secret key={k.name} k={k} />)}</>}
-      <p className="lede pt-6">Montroop version {page.release}</p>
+      <p className="lede pt-6">Monhive version {page.release}</p>
     </form>
   );
 }

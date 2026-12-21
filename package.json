@@ -1,5 +1,5 @@
 {
-  "name": "montroop",
+  "name": "monhive",
   "private": true,
   "scripts": {
     "build": "bun Build.ts",

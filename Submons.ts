@@ -15,7 +15,7 @@
 // mon's chat, so a restart neither loses nor repeats it (one that
 // reports to no one tells nothing). An ephemeral one is archived once
 // its run is over and its holder gone, its provider's transcript removed
-// with its folder. A lead (one started with the subagent and schedule
+// with its folder. A lead (one started with the submon and schedule
 // tools of its own, SubmonTool) is told the same way of its submons, and
 // of its schedules as they come, and any submon of the devices' jobs it
 // started as they end: each message steers its run at work, or starts its
@@ -253,7 +253,7 @@ export namespace Submons {
       Setup.arm(s.agent, s.repo, s.worktree, s.dir);
     }
     const job = { ...sub.job, context: { ...sub.job.context, resume: s.sdk, run: [Todo.block(s.id)] }, tools: [] };
-    return Holders.launch(h, "Montroop subagent " + s.name, { job, prompt, tools: kit_of(s, sub) });
+    return Holders.launch(h, "Monhive submon " + s.name, { job, prompt, tools: kit_of(s, sub) });
   }
 
   // Monhive's tools a submon is offered, as its job says
@@ -458,7 +458,7 @@ export namespace Submons {
     const sub = job_of(s);
     const why = archive(id, false);
     if (why !== null) {
-      console.error("troop: ephemeral subagent " + s.name + " not archived: " + why);
+      console.error("monhive: ephemeral submon " + s.name + " not archived: " + why);
     } else if (typeof sub !== "string" && s.sdk !== "") {
       Providers.forget(sub.job.account, s.dir, s.sdk);
     }
@@ -895,7 +895,7 @@ export namespace Submons {
     }
   }
 
-  // what the subagent tool does but start, by name: on all the mon's
+  // what the submon tool does but start, by name: on all the mon's
   // submons, its leads' submons too, or on a lead's own submons
   export function act(mon: string, args: Record<string, unknown>, by: By): Out {
     const arg = (k: string) => (args[k] === undefined || args[k] === null ? "" : text_of(args[k]).trim());
@@ -1039,7 +1039,7 @@ export namespace Submons {
     }
     const m = /^\/api\/sessions(?:\/([0-9a-f]{8})(?:\/(say|resume|stop|archive|todo))?)?$/.exec(p);
     if (m === null) {
-      return Response.json({ error: "No such subagent call." }, { status: 404 });
+      return Response.json({ error: "No such submon call." }, { status: 404 });
     }
     const [, id, act] = m;
     const out = (why: string | null, more: object = {}) => {
@@ -1055,16 +1055,16 @@ export namespace Submons {
       const before = url.searchParams.has("before") ? Number(url.searchParams.get("before")) || Infinity : null;
       const asked = Number(url.searchParams.get("n") ?? PAGE);
       const n = Math.min(Math.max(0, Number.isNaN(asked) ? PAGE : asked), PAGE_MOST);
-      return s === null ? Response.json({ error: "No subagent " + id + "." }, { status: 404 }) : Response.json(page(s, after, n, before));
+      return s === null ? Response.json({ error: "No submon " + id + "." }, { status: 404 }) : Response.json(page(s, after, n, before));
     }
     if (req.method !== "POST") {
-      return new Response("a subagent act is a POST", { status: 405 });
+      return new Response("a submon act is a POST", { status: 405 });
     }
     if (!Owner.browser(req)) {
-      return Response.json({ error: "Change a subagent in the web app: a device can't." }, { status: 403 });
+      return Response.json({ error: "Change a submon in the web app: a device can't." }, { status: 403 });
     }
     if (id === undefined) {
-      return Response.json({ error: "A subagent is started with its agent's subagent tool." }, { status: 405 });
+      return Response.json({ error: "A submon is started with its mon's submon tool." }, { status: 405 });
     }
     const body: unknown = await req.json().catch(() => null);
     const text = (k: string) => str(get(body, k)) ?? "";
@@ -1075,7 +1075,7 @@ export namespace Submons {
       }
       case "todo": {
         const s = Submon.get(id);
-        const items = s === null || s.archived !== 0 ? "No subagent " + id + "." : Todo.change(id, rec(body) ? body : {}, true);
+        const items = s === null || s.archived !== 0 ? "No submon " + id + "." : Todo.change(id, rec(body) ? body : {}, true);
         return typeof items === "string" ? out(items) : out(null, { todo: items });
       }
       case "resume":

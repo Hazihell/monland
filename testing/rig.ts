@@ -144,8 +144,8 @@ export class Monhive {
   // more: config.json's settings beyond the suite's own; root: the checkout
   // the server runs from; keys: its API keys (keys.json)
   static async up(more: Json = {}, root = ROOT, keys: Json = {}): Promise<Monhive> {
-    const home = fs.mkdtempSync(path.join(os.tmpdir(), "troop-"));
-    const k = new Monhive(path.join(home, ".montroop"), port(), root);
+    const home = fs.mkdtempSync(path.join(os.tmpdir(), "monhive-"));
+    const k = new Monhive(path.join(home, ".monhive"), port(), root);
     UP.push(k);
     // sign-ins and a key of its own, as the fake keeps a usage limit per credential
     const own = tag();
@@ -168,7 +168,7 @@ export class Monhive {
   }
 
   env(): Record<string, string> {
-    return { ...(process.env as Record<string, string>), HOME: this.home, TROOP_DIR: this.dir };
+    return { ...(process.env as Record<string, string>), HOME: this.home, MONHIVE_DIR: this.dir };
   }
 
   // a server started on this data folder; up: once it serves
@@ -199,7 +199,7 @@ export class Monhive {
     const out = Bun.spawnSync(["bun", path.join(this.root, "Cli.ts"), "serve", "login"], { env: this.env() }).stdout.toString();
     const code = /\b(\d{6})\b/.exec(out)?.[1] ?? "";
     const res = await fetch(this.url + "/auth", { method: "POST", body: new URLSearchParams({ code }), redirect: "manual" });
-    this.cookie = res.headers.getSetCookie().map((c) => c.split(";")[0]).find((c) => c.startsWith("montroop=")) ?? "";
+    this.cookie = res.headers.getSetCookie().map((c) => c.split(";")[0]).find((c) => c.startsWith("monhive=")) ?? "";
     if (this.cookie === "") {
       throw new Error("sign-in failed: " + res.status + " " + out);
     }
@@ -223,7 +223,7 @@ export class Monhive {
     }
   }
 
-  // a device of this server's: troop device in a home of its own, signed in,
+  // a device of this server's: monhive device in a home of its own, signed in,
   // once the server has used it; mcp: the MCP servers it runs; skills: its
   // skills, by name, each with its description
   async device(name: string, mcp: Json = {}, skills: Record<string, string> = {}): Promise<Device> {
@@ -232,10 +232,10 @@ export class Monhive {
       fs.mkdirSync(path.join(home, ".agents", "skills", skill), { recursive: true });
       fs.writeFileSync(path.join(home, ".agents", "skills", skill, "SKILL.md"), "---\nname: " + skill + "\ndescription: " + description + "\n---\n");
     }
-    fs.mkdirSync(path.join(home, ".config", "montroop"), { recursive: true });
-    fs.mkdirSync(path.join(home, ".montroop"), { recursive: true });
-    fs.writeFileSync(path.join(home, ".montroop", "config.json"), JSON.stringify({ mcp }));
-    fs.writeFileSync(path.join(home, ".config", "montroop", "device.json"), JSON.stringify({ name, work: path.join(home, "work") }));
+    fs.mkdirSync(path.join(home, ".config", "monhive"), { recursive: true });
+    fs.mkdirSync(path.join(home, ".monhive"), { recursive: true });
+    fs.writeFileSync(path.join(home, ".monhive", "config.json"), JSON.stringify({ mcp }));
+    fs.writeFileSync(path.join(home, ".config", "monhive", "device.json"), JSON.stringify({ name, work: path.join(home, "work") }));
     const d = new Device(home, this);
     let out = "";
     void (async () => {
@@ -253,9 +253,9 @@ export class Monhive {
   // config makes one, once the server has used it
   async twin(of: Device, name: string): Promise<Device> {
     const home = fs.mkdtempSync(path.join(os.tmpdir(), "device-"));
-    const conf = JSON.parse(fs.readFileSync(path.join(of.home, ".config", "montroop", "device.json"), "utf8")) as Json;
-    fs.mkdirSync(path.join(home, ".config", "montroop"), { recursive: true });
-    fs.writeFileSync(path.join(home, ".config", "montroop", "device.json"), JSON.stringify({ ...conf, name, work: path.join(home, "work") }));
+    const conf = JSON.parse(fs.readFileSync(path.join(of.home, ".config", "monhive", "device.json"), "utf8")) as Json;
+    fs.mkdirSync(path.join(home, ".config", "monhive"), { recursive: true });
+    fs.writeFileSync(path.join(home, ".config", "monhive", "device.json"), JSON.stringify({ ...conf, name, work: path.join(home, "work") }));
     const d = new Device(home, this);
     d.start();
     await until("the server using " + name, () => d.used());
@@ -291,13 +291,13 @@ class Device {
   proc: Bun.Subprocess<"ignore", "pipe", "ignore"> | null = null;
 
   constructor(readonly home: string, readonly k: Monhive) {
-    this.scratch = path.join(home, ".montroop", "scratch");
+    this.scratch = path.join(home, ".monhive", "scratch");
   }
 
-  // troop device run in its home, on its server (signed in once it was)
+  // monhive device run in its home, on its server (signed in once it was)
   start(): Bun.Subprocess<"ignore", "pipe", "ignore"> {
     const conf = path.join(this.home, ".config");
-    this.proc = Bun.spawn(["bun", path.join(this.k.root, "Cli.ts"), "device", this.k.url], { cwd: this.home, env: { ...process.env as Record<string, string>, HOME: this.home, TROOP_DIR: path.join(this.home, ".montroop"), XDG_CONFIG_HOME: conf }, stdio: ["ignore", "pipe", "ignore"] });
+    this.proc = Bun.spawn(["bun", path.join(this.k.root, "Cli.ts"), "device", this.k.url], { cwd: this.home, env: { ...process.env as Record<string, string>, HOME: this.home, MONHIVE_DIR: path.join(this.home, ".monhive"), XDG_CONFIG_HOME: conf }, stdio: ["ignore", "pipe", "ignore"] });
     DEVICES.push(this.proc);
     return this.proc;
   }
@@ -417,7 +417,7 @@ export function account_signed(dir: string): string {
   return dir;
 }
 
-// a ChatGPT sign-in, as `troop serve chatgpt login` keeps it, its account
+// a ChatGPT sign-in, as `monhive serve chatgpt login` keeps it, its account
 // own
 function chatgpt_signed(file: string, own: string): void {
   const jwt = (claims: object) => [{ alg: "none" }, { exp: Math.floor(Date.now() / 1e3) + 10 * 86400, ...claims }].map((x) => Buffer.from(JSON.stringify(x)).toString("base64url")).join(".") + ".fake";
@@ -448,7 +448,7 @@ export async function hold(home: string, launch: Omit<Launch, "dir">, prompt: st
   const ends = () => Hold.told(dir).filter((x) => x.ev.k === "end").length;
   const before = ends();
   fs.writeFileSync(path.join(dir, "start.json"), JSON.stringify({ job: launch, prompt, tools: launch.tools, sock: path.join(dir, "hold.sock"), ...more }));
-  const p = Bun.spawn(["bun", path.join(ROOT, "Cli.ts"), "hold", dir], { env: { ...process.env, TROOP_DIR: home, HOME: home, ...env }, stdio: ["ignore", "ignore", Bun.file(path.join(dir, "stderr"))] });
+  const p = Bun.spawn(["bun", path.join(ROOT, "Cli.ts"), "hold", dir], { env: { ...process.env, MONHIVE_DIR: home, HOME: home, ...env }, stdio: ["ignore", "ignore", Bun.file(path.join(dir, "stderr"))] });
   await meanwhile(dir);
   // with no server to take what it told, it would wait a minute to exit
   await until("its run over", () => ends() > before, 25000);
