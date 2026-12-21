@@ -60,6 +60,11 @@ test.concurrent("a mon's change of what only the owner changes, or to a model no
   expect(await tool_call(k, { action: "show" })).toContain("\nmodel: openai-api:gpt-6-luna (offered: ");
 });
 
+test.concurrent("a mon makes another with the mons tool, the answer naming it with its about line once", async () => {
+  const k = await Monhive.up();
+  expect(await tool_call(k, { action: "create", name: "Heron", about: "Watches the herons." }, "mons")).toBe("Made Heron: Watches the herons. Message it to brief it.");
+});
+
 test.concurrent("a mon's settings change with null for a setting, its own or the owner's, changes the rest", async () => {
   const k = await Monhive.up();
   expect(await tool_call(k, { action: "set", about: "Changed.", picture: null, account: null })).toBe("Changed your settings:\nabout: The user's assistant and first point of contact. → Changed.\nThey apply from your next turn.");

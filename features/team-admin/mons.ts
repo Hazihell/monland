@@ -67,7 +67,7 @@ function mons_tool(chat: Chat.Chat, args: z.infer<typeof MONS_INPUT>, tools: Too
   if (action === "create") {
     const prompt = (args.prompt ?? "").trim();
     const out = made_mon({ name, about: args.about ?? "", picture: "", prompt: prompt === "" ? Team.default_prompt(name) : prompt }, tools);
-    return out.mon === undefined ? { text: out.error ?? "Not made.", fail: true } : { text: "Made " + line(out.mon) + ". Message it to brief it.", fail: false };
+    return out.mon === undefined ? { text: out.error ?? "Not made.", fail: true } : { text: "Made " + line(out.mon).replace(/\.$/, "") + ". Message it to brief it.", fail: false };
   }
   const them = Team.by_name(name);
   const there = them === null ? undefined : Chat.chats.get(them.id);
