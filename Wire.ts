@@ -15,14 +15,12 @@ import type { End, Event, Kind, Out, Spec } from "./protocol/model.ts";
 import { get, list, text_of } from "./lib/json.ts";
 import { VENDORS, type Pick } from "./lib/pick.ts";
 
-// what a tool did, kept to what out keeps
+type Every<T extends string> = { [K in T]: K };
+
 const IMG = z.object({ type: z.string(), data: z.string() });
 const OUT: z.ZodType<Out> = z.object({ text: z.string(), fail: z.boolean(), imgs: z.array(IMG).optional() });
 
-// the rest a message carries of other modules' shapes: loose, so a field
-// added there passes through, and every member of a set named, so one
-// added there fails to compile here
-const KIND = z.enum({ user: "user", work: "work", mind: "mind", reply: "reply", tool: "tool", echo: "echo", note: "note" } satisfies { [K in Kind]: K });
+const KIND = z.enum({ user: "user", work: "work", mind: "mind", reply: "reply", tool: "tool", echo: "echo", note: "note" } satisfies Every<Kind>);
 const VENDOR = z.enum(VENDORS);
 const PICK: z.ZodType<Pick> = z.looseObject({ vendor: VENDOR, model: z.string(), effort: z.string(), speed: z.string(), profile: z.string().optional() });
 const DELTA: z.ZodType<Extract<Event, { $: "Delta" }>> = z.looseObject({ $: z.literal("Delta"), kind: KIND, text: z.string(), fresh: z.boolean().optional() });
@@ -34,7 +32,7 @@ const EVENT: z.ZodType<Exclude<Event, { $: "Delta" }>> = z.discriminatedUnion("$
   z.looseObject({ $: z.literal("Run"), run: PICK, from: PICK.nullable(), why: z.string(), key: z.string().optional() }),
 ]);
 const END: z.ZodType<End> = z.looseObject({
-  ok: z.boolean(), text: z.string(), why: z.string().optional(), note: z.string().optional(), stop: z.enum({ fail: "fail", lost: "lost", down: "down" } satisfies { [K in NonNullable<End["stop"]>]: K }).optional(),
+  ok: z.boolean(), text: z.string(), why: z.string().optional(), note: z.string().optional(), stop: z.enum({ fail: "fail", lost: "lost", down: "down" } satisfies Every<NonNullable<End["stop"]>>).optional(),
   off: z.boolean().optional(), acted: z.boolean().optional(), until: z.number().optional(), long: z.boolean().optional(), limits: z.number().optional(), vendor: VENDOR.optional(),
   gone: z.boolean().optional(), extra: z.boolean().optional(), signed_out: z.looseObject({ provider: z.string(), account: z.string() }).optional(),
 });
@@ -120,8 +118,7 @@ export type ToHold = z.infer<typeof TO_HOLD>;
 
 // call: told when made and again after each welcome till its result comes;
 // took: a result is in, the server forgets it; live: a mon turn's text as
-// it comes, sent only while linked, never kept; ev null: an event this
-// side doesn't know, acked all the same
+// it comes, sent only while linked, never kept
 const FROM_HOLD = z.discriminatedUnion("$", [
   z.object({ $: z.literal("welcome"), seq: z.number() }),
   TOLD.extend({ $: z.literal("ev"), ev: EV.nullable().catch(null) }),
@@ -143,8 +140,6 @@ export namespace Wire {
     }
   }
 
-  // what comes in, cut into messages, each read by parse (one it refuses
-  // is dropped); a message can arrive in pieces, or several in one
   export function lines<T>(parse: (line: string) => T | null, on: (msg: T) => void): (chunk: string) => void {
     let rest = "";
     return (chunk) => {
@@ -158,17 +153,14 @@ export namespace Wire {
     };
   }
 
-  // a holder's message; null: no message this side knows
   export function from_hold(line: string): FromHold | null {
     return read(FROM_HOLD, line);
   }
 
-  // the server's message; null: no message this side knows
   export function to_hold(line: string): ToHold | null {
     return read(TO_HOLD, line);
   }
 
-  // a line of a holder's log; null: no event this side knows
   export function told(line: string): Told | null {
     return read(TOLD, line);
   }
