@@ -135,8 +135,19 @@ export const DEVICE_TOOLS = [...DEVICES, SKILL];
 const UNKNOWN: Out = { text: "The server restarted during this call, so whether it ran is unknown: check before calling it again.", fail: true };
 
 function schema_of(input: z.ZodObject): object {
-  const { $schema, ...schema } = z.toJSONSchema(input, { io: "input", override: (x) => without_zod_extras(x.jsonSchema) });
+  const { $schema, ...schema } = z.toJSONSchema(input, { io: "input", override: (x) => {
+    without_null(x.jsonSchema);
+    without_zod_extras(x.jsonSchema);
+  } });
   return { ...schema, required: schema.required ?? [] };
+}
+
+function without_null(schema: Record<string, unknown>): void {
+  const { anyOf } = schema;
+  if (Array.isArray(anyOf) && anyOf.length === 2 && JSON.stringify(anyOf[1]) === JSON.stringify({ type: "null" })) {
+    delete schema.anyOf;
+    Object.assign(schema, anyOf[0]);
+  }
 }
 
 function without_zod_extras(schema: Record<string, unknown>): void {

@@ -8,16 +8,16 @@ import { tool_def, Tools } from "../../Tools.ts";
 
 const HUB = { note: () => {}, change: () => {}, off: () => [], task_index: () => 0, taken: () => false };
 
-test("a tool's spec is its schema in JSON Schema, as the vendors were always given it: no safe-integer range, no record key type, no loose object's other fields, its least length after an array's items, and required even when empty", () => {
+test("a tool's spec is its schema in JSON Schema, as the vendors were always given it: no safe-integer range, no record key type, no loose object's other fields, its least length after an array's items, no null for a field that takes it as none, and required even when empty", () => {
   const run = () => ({ text: "", fail: false });
   const tools = Tools.serve(HUB, [
     tool_def({ name: "a", info: "A.", input: z.looseObject({ paths: z.array(z.string()).min(1), n: z.int().describe("How many.").optional(), env: z.record(z.string(), z.string()).optional() }), who: ["mon"], run }),
-    tool_def({ name: "b", info: "B.", input: z.object({ at: z.int().min(1).max(9).optional() }), who: ["mon"], run }),
+    tool_def({ name: "b", info: "B.", input: z.object({ at: z.int().min(1).max(9).optional(), until: z.string().describe("A day.").nullable().optional(), from: z.int().nullable().optional(), tags: z.array(z.string()).nullable().optional() }), who: ["mon"], run }),
   ]);
 
   expect(JSON.stringify(Tools.listed(tools, "m"))).toBe(JSON.stringify([
     { name: "a", info: "A.", schema: { type: "object", properties: { paths: { type: "array", items: { type: "string" }, minItems: 1 }, n: { type: "integer", description: "How many." }, env: { type: "object", additionalProperties: { type: "string" } } }, required: ["paths"] } },
-    { name: "b", info: "B.", schema: { type: "object", properties: { at: { type: "integer", minimum: 1, maximum: 9 } }, required: [] } },
+    { name: "b", info: "B.", schema: { type: "object", properties: { at: { type: "integer", minimum: 1, maximum: 9 }, until: { type: "string", description: "A day." }, from: { type: "integer" }, tags: { type: "array", items: { type: "string" } } }, required: [] } },
   ]));
 });
 

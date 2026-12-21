@@ -2,6 +2,14 @@ import "../home.ts";
 import { expect, setSystemTime, test } from "bun:test";
 import { Todo } from "../../Todo.ts";
 
+function asked(body: unknown): Exclude<ReturnType<typeof Todo.asked>, string> {
+  const change = Todo.asked(body, false);
+  if (typeof change === "string") {
+    throw new Error(change);
+  }
+  return change;
+}
+
 const plan = (whose: string) => Todo.tool(whose, { action: "add", items: [{ text: "Write the  parser\n" }, { text: "Test it", topic: "parser" }, { text: "Ship it", state: "doing" }] });
 
 test("items added get the next ids, open unless given a state, on one line, and the answer is the whole list", () => {
@@ -85,7 +93,7 @@ test("an item waiting on the user says since when, from the moment it turned wai
   expect(Todo.items("w1")[0]).toEqual({ id: 1, text: "Approve the release, v2", state: "open", topic: null });
 });
 
-test("a note is optional, at most 2000 characters, \"\" clears it, and only show gives it back, under a waiting item", () => {
+test("a note is optional, at most 2000 characters, \"\" or null clears it, and only show gives it back, under a waiting item", () => {
   expect(Todo.tool("w2", { action: "add", items: [{ text: "Answer the question", state: "waiting" }] }).fail).toBe(false);
   expect(Todo.tool("w2", { action: "add", items: [{ text: "Too long", state: "waiting", note: "x".repeat(2001) }] })).toEqual({ text: "A note has at most 2000 characters.", fail: true });
   const added = Todo.tool("w2", { action: "add", items: [{ text: "Merge PR 18", state: "waiting", note: "  Tests pass.\n\n- one\n- two\n" }, { text: "Later", note: "Not now." }] });
@@ -94,6 +102,9 @@ test("a note is optional, at most 2000 characters, \"\" clears it, and only show
   expect(Todo.block("w2").text).toBe("Your todo list's open, doing and waiting items, as id|state|text, done ones left out (the todo tool changes it):\n1|waiting|Answer the question\n2|waiting|Merge PR 18\n3|open|Later\n4|open|Long\n\n");
   expect(Todo.tool("w2", { action: "show" }).text).toBe("Your todo list, as id|state|text:\n1|waiting|Answer the question\n2|waiting|Merge PR 18\n  Tests pass.\n\n  - one\n  - two\n3|open|Later\n4|open|Long");
   Todo.tool("w2", { action: "update", items: [{ id: 2, note: "" }] });
+  expect(Todo.tool("w2", { action: "show" }).text).toBe("Your todo list, as id|state|text:\n1|waiting|Answer the question\n2|waiting|Merge PR 18\n3|open|Later\n4|open|Long");
+  Todo.tool("w2", { action: "update", items: [{ id: 2, note: "Tests pass." }] });
+  Todo.tool("w2", asked({ action: "update", items: [{ id: 2, note: null }] }));
   expect(Todo.tool("w2", { action: "show" }).text).toBe("Your todo list, as id|state|text:\n1|waiting|Answer the question\n2|waiting|Merge PR 18\n3|open|Later\n4|open|Long");
 });
 
@@ -104,10 +115,13 @@ test("a submon's list takes no waiting items, and says why", () => {
   expect(Todo.asked({ action: "update", items: [{ id: 1, state: "waiting" }] }, false)).toEqual({ action: "update", items: [{ id: 1, state: "waiting" }] });
 });
 
-test("a waiting item takes up to 4 answers of one line, at most 80 characters each, [] clears them, and they go once it stops waiting", () => {
+test("a waiting item takes up to 4 answers of one line, at most 80 characters each, [] or null clears them, and they go once it stops waiting", () => {
   expect(Todo.tool("o1", { action: "add", items: [{ text: "Which database?", state: "waiting", options: ["  Postgres\n", "SQLite", "y".repeat(80)] }, { text: "Ship it" }] }).fail).toBe(false);
   expect(Todo.items("o1")[0].options).toEqual(["Postgres", "SQLite", "y".repeat(80)]);
   Todo.tool("o1", { action: "update", items: [{ id: 1, options: [] }] });
+  expect(Todo.items("o1")[0].options).toBeUndefined();
+  Todo.tool("o1", { action: "update", items: [{ id: 1, options: ["SQLite"] }] });
+  Todo.tool("o1", asked({ action: "update", items: [{ id: 1, options: null }] }));
   expect(Todo.items("o1")[0].options).toBeUndefined();
   Todo.tool("o1", { action: "update", items: [{ id: 1, options: ["Postgres"] }] });
   Todo.tool("o1", { action: "update", items: [{ id: 1, state: "open" }] });

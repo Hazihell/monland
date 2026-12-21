@@ -192,8 +192,8 @@ function full_why(pins: Pin[], mons: string[] | null): string | null {
 const INPUT = z.object({
   action : z.enum(["add", "replace", "unpin", "used"]),
   text   : z.string().optional(),
-  from   : z.int().optional(),
-  until  : z.string().describe("YYYY-MM-DD: the last day a temporary pin holds.").optional(),
+  from   : z.int().nullable().optional(),
+  until  : z.string().describe("YYYY-MM-DD: the last day a temporary pin holds.").nullable().optional(),
   for    : z.array(z.string()).describe("Who it holds for, with their submons: [\"all\"] for the whole team, or mons' names (\"me\": you); by default you alone.").optional(),
   id     : z.int().optional(),
   ids    : z.array(z.int()).optional(),

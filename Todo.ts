@@ -24,7 +24,7 @@ function input<S extends z.ZodType, F extends z.ZodRawShape>(state: S, fields: F
   });
 }
 
-export const INPUT = input(z.enum(STATES), { note: z.string().optional(), options: z.array(z.string()).optional() });
+export const INPUT = input(z.enum(STATES), { note: z.string().nullable().optional(), options: z.array(z.string()).nullable().optional() });
 
 export const SUB_INPUT = input(z.enum(["open", "doing", "done"], { error: (issue) => (issue.input === "waiting" ? "A submon's list has no waiting items: a submon reports what needs the user, and its mon lists that." : undefined) }), {});
 
@@ -74,9 +74,9 @@ function one_line(x: string): string {
 
 function fields(x: NonNullable<Change["items"]>[number]): Fields | string {
   const text = x.text === undefined ? undefined : one_line(x.text);
-  const note = x.note?.trim();
+  const note = x.note === null ? "" : x.note?.trim();
   const topic = x.topic === undefined ? undefined : one_line(x.topic);
-  const options = x.options?.map(one_line);
+  const options = x.options === null ? [] : x.options?.map(one_line);
   if (text === "") {
     return "An item needs its text.";
   }
