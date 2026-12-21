@@ -49,8 +49,8 @@ export const KEYS_PATH = DIR + "/keys.json";
 export const SETTINGS: Setting[] = [
   { key: "vendors",         def: "claude-api",                        server_only: false },
   { key: "models",          def: LABELS.join(),                       server_only: false },
-  { key: "default_model",   def: "claude-api:sonnet-5.5:medium:slow", server_only: false },
-  { key: "summary_model",   def: "claude-api:sonnet-5.5:medium:slow", server_only: false },
+  { key: "default_model",   def: "claude-api:sonnet-5.6:medium:slow", server_only: false },
+  { key: "summary_model",   def: "claude-api:sonnet-5.6:medium:slow", server_only: false },
   { key: "summary_context", def: "4",                                 server_only: false },
   { key: "thinking",        def: "off",                               server_only: false },
   { key: "archive_days",    def: "3",                                 server_only: false },
@@ -65,9 +65,9 @@ const USABLE: Record<Vendor, string> = {
   "openai-api" : "OpenAI key set",
 };
 const DEFAULT_MODEL: Record<Vendor, string> = {
-  "claude-sub" : "sonnet-5.5",
+  "claude-sub" : "sonnet-5.6",
   "openai-sub" : "gpt-6.2-sol",
-  "claude-api" : "sonnet-5.5",
+  "claude-api" : "sonnet-5.6",
   "openai-api" : "gpt-6.2-sol",
 };
 
