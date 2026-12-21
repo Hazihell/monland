@@ -6,8 +6,6 @@ import { git, repo } from "../rig.ts";
 
 const CLI = path.resolve(import.meta.dir, "../../ops/cli.ts");
 
-// a clone whose main holds the CLI, checked out at main's older commit,
-// from before the CLI was there
 function behind(): string {
   const r = repo();
   const old = git(r, "rev-parse", "HEAD");

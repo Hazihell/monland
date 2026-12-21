@@ -1,8 +1,7 @@
 // SignIns
 // =======
 // A plan's browser sign-in, renewed from the app: the accounts of each
-// provider whose plan offers it (Model.sign_ins), one login under way at a
-// time for each.
+// provider whose plan offers it, one login under way at a time for each.
 
 import * as crypto from "node:crypto";
 import { err_why } from "../../lib/err.ts";
