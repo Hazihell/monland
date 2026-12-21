@@ -28,7 +28,7 @@ function useHeld(mon: string): boolean {
 export function useGoing(mon: string): number {
   return useMonhive((s) => {
     const mon_row = s.team.find((m) => m.id === mon);
-    return (mon_row?.works?.filter(submon_live).length ?? 0) + (s.mon === mon ? s.jobs.length : 0);
+    return (mon_row?.submons?.filter(submon_live).length ?? 0) + (s.mon === mon ? s.jobs.length : 0);
   });
 }
 
@@ -81,7 +81,7 @@ export function Todos({ mon }: { mon: string }): ReactNode {
 }
 
 function HeldTodos({ mon }: { mon: string }): ReactNode {
-  const [items, send] = useTodo(useMonhive((s) => s.todo), "/api/agents/" + mon + "/todo");
+  const [items, send] = useTodo(useMonhive((s) => s.todo), "/api/mons/" + mon + "/todo");
   return <TodoList items={items} send={send} mon={mon} />;
 }
 
@@ -123,18 +123,18 @@ function Places({ mon }: { mon: string }): ReactNode {
   const full = useContext(mon);
   return (
     <nav className="places" aria-label="The mon">
-      <Link to="/a/$agent/memory" params={{ agent: mon }} title="Context and pins">
+      <Link to="/m/$mon/memory" params={{ mon }} title="Context and pins">
         <BrainIcon size={20} />Memory
         {full === null ? null : <small>{full}%</small>}
       </Link>
-      <Link to="/a/$agent/tree" params={{ agent: mon }} title="All it remembers, as summaries of summaries">
+      <Link to="/m/$mon/tree" params={{ mon }} title="All it remembers, as summaries of summaries">
         <TreeStructureIcon size={20} />Tree
       </Link>
       <hr />
-      <Link to="/a/$agent/edit" params={{ agent: mon }} title="Prompt, account, MCP servers, history">
+      <Link to="/m/$mon/edit" params={{ mon }} title="Prompt, account, MCP servers, history">
         <GearSixIcon size={20} />Mon settings
       </Link>
-      <Link to="/a/$agent/look" params={{ agent: mon }} title="Draw its avatar">
+      <Link to="/m/$mon/look" params={{ mon }} title="Draw its avatar">
         <PaintBrushIcon size={20} />Its look
       </Link>
     </nav>
@@ -191,26 +191,26 @@ export function Menu({ mon, face, close, leaving, gone }: { mon: string; face: H
       <div ref={box} className={"menu" + (leaving ? " leaving" : "")} inert={leaving}>
         <p>{name}{note === "" ? null : <i>{note}</i>}</p>
         <div role="menu" aria-label={name || "The mon"}>
-          <Link role="menuitem" to="/a/$agent/running" params={{ agent: mon }} replace>
+          <Link role="menuitem" to="/m/$mon/running" params={{ mon }} replace>
             <PlayIcon size={20} />Running
             {going > 0 ? <small>{going} at work</small> : null}
           </Link>
-          <Link role="menuitem" to="/a/$agent/todo" params={{ agent: mon }} replace>
+          <Link role="menuitem" to="/m/$mon/todo" params={{ mon }} replace>
             <ListChecksIcon size={20} />Todo
             {left === 0 ? null : <small><Dots parts={[waits === 0 ? "" : waits + " waiting", left === waits ? "" : left - waits + " open"]} /></small>}
           </Link>
-          <Link role="menuitem" to="/a/$agent/memory" params={{ agent: mon }} replace>
+          <Link role="menuitem" to="/m/$mon/memory" params={{ mon }} replace>
             <BrainIcon size={20} />Memory
             {full === null ? null : <small>{full}%</small>}
           </Link>
-          <Link role="menuitem" to="/a/$agent/tree" params={{ agent: mon }} replace>
+          <Link role="menuitem" to="/m/$mon/tree" params={{ mon }} replace>
             <TreeStructureIcon size={20} />Tree
           </Link>
           <hr />
-          <Link role="menuitem" to="/a/$agent/edit" params={{ agent: mon }} replace>
+          <Link role="menuitem" to="/m/$mon/edit" params={{ mon }} replace>
             <GearSixIcon size={20} />Mon settings
           </Link>
-          <Link role="menuitem" to="/a/$agent/look" params={{ agent: mon }} replace>
+          <Link role="menuitem" to="/m/$mon/look" params={{ mon }} replace>
             <PaintBrushIcon size={20} />Its look
           </Link>
         </div>

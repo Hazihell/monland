@@ -28,7 +28,7 @@ for (const via of VIAS) {
       const p = await s.page();
       return p.status === "done" && p.runs.length === 2 ? p : null;
     });
-    expect(after.says.map((x) => x.id)).toEqual([s.id + "/dup-live", s.id + "/dup-done"]);
+    expect(after.messages.map((x) => x.id)).toEqual([s.id + "/dup-live", s.id + "/dup-done"]);
     expect(after.log.filter((x) => x.ev.k === "heard" && x.ev.id === s.id + "/dup-live")).toHaveLength(1);
   });
 
@@ -45,14 +45,14 @@ for (const via of VIAS) {
       throw new Error("no holder");
     }
     process.kill(holder, "SIGSTOP");
-    expect((await k.api("POST", "/api/sessions/" + s.id + "/stop", {})).status).toBe(200);
+    expect((await k.api("POST", "/api/submons/" + s.id + "/stop", {})).status).toBe(200);
     await s.status("stopped");
     const again = await s.say(t + ": steer", "dup-stopping");
     process.kill(holder, "SIGCONT");
     expect(again.json.sent ?? again.json.error).toBe(AGAIN);
     await until("its holder ended", () => s.holder() === null);
     const p = await s.page();
-    expect(p.says.map((x) => x.id)).toEqual([s.id + "/dup-stopping"]);
+    expect(p.messages.map((x) => x.id)).toEqual([s.id + "/dup-stopping"]);
     expect(p.log.filter((x) => x.ev.k === "heard" && x.ev.id === s.id + "/dup-stopping")).toHaveLength(1);
   });
 
@@ -69,7 +69,7 @@ for (const via of VIAS) {
     await fake.next(ta + ": stop st-a", { what: "tool", calls: [["submon", { action: "stop", name: "st-a" }]] });
     await k.tell(ta + ": stop st-a");
     await a.status("stopped");
-    expect((await k.api("POST", "/api/sessions/" + b.id + "/stop", {})).status).toBe(200);
+    expect((await k.api("POST", "/api/submons/" + b.id + "/stop", {})).status).toBe(200);
     await b.status("stopped");
     await until("both commands ended", () => !waiting(ta) && !waiting(tb));
     await until("the user's stop's wake", async () => await said(k, b.woke("stopped: by the user.")) === 1);

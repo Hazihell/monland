@@ -58,12 +58,12 @@ export function useStep(mon: string, step: keyof Steps): [boolean, () => void, (
   const open = useSearch({ strict: false, select: (s: Steps) => s[step] === 1 });
   const navigate = useNavigate();
   const router = useRouter();
-  const show_it = useCallback(() => void navigate({ to: "/a/$agent", params: { agent: mon }, search: step === "about" ? { about: 1 } : { knobs: 1 } }), [navigate, mon, step]);
+  const show_it = useCallback(() => void navigate({ to: "/m/$mon", params: { mon }, search: step === "about" ? { about: 1 } : { knobs: 1 } }), [navigate, mon, step]);
   const hide = useCallback(() => {
     if ((router.history.location.state as { __TSR_index?: number }).__TSR_index !== 0) {
       router.history.back();
     } else {
-      void navigate({ to: "/a/$agent", params: { agent: mon }, search: {}, replace: true });
+      void navigate({ to: "/m/$mon", params: { mon }, search: {}, replace: true });
     }
   }, [router, navigate, mon]);
   return [open, show_it, hide];

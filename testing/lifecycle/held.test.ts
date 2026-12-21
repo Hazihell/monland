@@ -96,7 +96,7 @@ for (const [name, more] of [["api", {}], ["claude code", SUB]] as const) {
       await k.tell(t + ": go");
       await until("its first call", async () => (await fake.seen(t + ": go")).length > 0);
       await Bun.sleep(800);
-      expect((await k.api("POST", "/api/act?$=stop&id=" + crypto.randomUUID() + "&agent=" + k.mon)).status).toBe(200);
+      expect((await k.api("POST", "/api/act?$=stop&id=" + crypto.randomUUID() + "&mon=" + k.mon)).status).toBe(200);
       await until("its turn over", async () => !(await busy(k)));
       await k.tell(t + ": next");
       await until("the next turn", async () => (await fake.seen(t + ": next")).length > 0);
@@ -119,8 +119,8 @@ for (const [name, more] of [["api", {}], ["claude code", SUB]] as const) {
 
 // whether the mon's turn runs
 async function busy(k: Monhive): Promise<boolean> {
-  const mons = (await k.api("GET", "/api/agents")).json as { agents: Array<{ id: string; busy: boolean }> };
-  return mons.agents.find((a) => a.id === k.mon)?.busy === true;
+  const mons = (await k.api("GET", "/api/mons")).json as { mons: Array<{ id: string; busy: boolean }> };
+  return mons.mons.find((a) => a.id === k.mon)?.busy === true;
 }
 
 // (the search's result has the message, so the request after it takes the
@@ -241,7 +241,7 @@ test.concurrent("a mon's turn the user stops just before a server restart stays 
   await until("its call asked", async () => (await fake.seen(t + ": go")).length > 0);
   const [holder] = turns(k);
   process.kill(holder, "SIGSTOP");
-  expect((await k.api("POST", "/api/act?$=stop&id=" + crypto.randomUUID() + "&agent=" + k.mon)).status).toBe(200);
+  expect((await k.api("POST", "/api/act?$=stop&id=" + crypto.randomUUID() + "&mon=" + k.mon)).status).toBe(200);
   await k.kill();
   process.kill(holder, "SIGCONT");
   await k.start();
@@ -261,7 +261,7 @@ test.concurrent("a mon's turn stopped as soon as it's sent ends at once, its hol
   await fake.next(t + ": go", { what: "stall", ms: 15000 });
   await k.tell(t + ": go");
   const at = Date.now();
-  expect((await k.api("POST", "/api/act?$=stop&id=" + crypto.randomUUID() + "&agent=" + k.mon)).status).toBe(200);
+  expect((await k.api("POST", "/api/act?$=stop&id=" + crypto.randomUUID() + "&mon=" + k.mon)).status).toBe(200);
   await until("its turn over", async () => !(await busy(k)), 8000);
   expect(Date.now() - at).toBeLessThan(8000);
   await until("its holder gone", () => turns(k).length === 0);

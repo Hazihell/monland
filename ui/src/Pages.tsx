@@ -66,15 +66,15 @@ function MonItem({ m, size }: { m: App.MonRow; size: number }): ReactNode {
   const mood = useMonhive((s) => mood_of(m, s));
   const said = m.last === "" ? m.about : m.last;
   const pop = usePop(m.unread);
-  const submons = m.works ?? [];
+  const submons = m.submons ?? [];
   return (
-    <Link to="/a/$agent" params={{ agent: m.id }} className="ag">
+    <Link to="/m/$mon" params={{ mon: m.id }} className="ag">
       <Face picture={m.picture} id={m.id} mood={mood} size={size} />
       <div>
         <p className="named"><b>{m.name}</b><Minis items={minis_of(submons)} label={submons_said(submons)} /></p>
         <small>{MOODS[mood] === "" ? null : <span className="sr-only">{MOODS[mood] + ". "}</span>}{said}</small>
         <span className="trail">
-          {m.waits.length > 0 ? <span className="waits-n" aria-label={m.waits.length + " waiting on you"}><HandPalmIcon size={16} />{m.waits.length}</span> : null}
+          {m.waiting.length > 0 ? <span className="waits-n" aria-label={m.waiting.length + " waiting on you"}><HandPalmIcon size={16} />{m.waiting.length}</span> : null}
           {m.unread > 0 ? <span key={m.unread} className={"badge" + pop} aria-label={m.unread + " unread"}>{m.unread > 99 ? "99+" : m.unread}</span> : null}
         </span>
       </div>
@@ -83,7 +83,7 @@ function MonItem({ m, size }: { m: App.MonRow; size: number }): ReactNode {
 }
 
 function Waits({ side }: { side: boolean }): ReactNode {
-  const n = useMonhive((s) => s.team.reduce((sum, m) => sum + (m.archived === 0 ? m.waits.length : 0), 0));
+  const n = useMonhive((s) => s.team.reduce((sum, m) => sum + (m.archived === 0 ? m.waiting.length : 0), 0));
   const pop = usePop(n);
   const path = useLocation().pathname;
   const any = useMonhive((s) => s.team.some((m) => m.archived === 0));
@@ -131,7 +131,7 @@ export function Running({ mon }: { mon: string }): ReactNode {
   return (
     <section className="page">
       <header className="head">
-        <Back to={"/a/" + mon} label="Back to the chat" />
+        <Back to={"/m/" + mon} label="Back to the chat" />
         <h1>Running</h1>
       </header>
       {name === "" ? null : <p className="lede">{name}'s submons, background jobs and timers.</p>}
@@ -146,7 +146,7 @@ export function Todo({ mon }: { mon: string }): ReactNode {
   return (
     <section className="page">
       <header className="head">
-        <Back to={"/a/" + mon} label="Back to the chat" />
+        <Back to={"/m/" + mon} label="Back to the chat" />
         <h1>Todo</h1>
       </header>
       {name === "" ? null : <p className="lede">{name} keeps its plan here, and what you leave for later.</p>}
@@ -166,14 +166,14 @@ export function MemoryHead({ mon }: { mon: string }): ReactNode {
   return (
     <>
       <header className="head">
-        <Back to={"/a/" + mon} label="Back to the chat" />
+        <Back to={"/m/" + mon} label="Back to the chat" />
         <h1>Memory</h1>
       </header>
       {name === "" ? null : <p className="lede">{name}'s context and memory.</p>}
       <nav className="seg gl mb-2" aria-label="Memory">
-        <Link to="/a/$agent/memory" params={{ agent: mon }} replace>Pins</Link>
-        <Link to="/a/$agent/tree" params={{ agent: mon }} hash="view" replace activeOptions={{ includeHash: true }}>View</Link>
-        <Link to="/a/$agent/tree" params={{ agent: mon }} replace activeOptions={{ includeHash: true }}>Tree</Link>
+        <Link to="/m/$mon/memory" params={{ mon }} replace>Pins</Link>
+        <Link to="/m/$mon/tree" params={{ mon }} hash="view" replace activeOptions={{ includeHash: true }}>View</Link>
+        <Link to="/m/$mon/tree" params={{ mon }} replace activeOptions={{ includeHash: true }}>Tree</Link>
       </nav>
     </>
   );

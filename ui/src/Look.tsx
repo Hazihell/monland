@@ -17,13 +17,13 @@ type Saved = { id: string; name: string; about: string; prompt: string };
 
 // the mon's other fields go back as they are: the server takes a mon whole
 async function save(mon: string, look: Drawn): Promise<string> {
-  const res = await fetch("/api/agents").catch(() => null);
-  const all = res?.ok === true ? ((await res.json().catch(() => null)) as { agents: Saved[] } | null) : null;
-  const a = all?.agents.find((x) => x.id === mon);
+  const res = await fetch("/api/mons").catch(() => null);
+  const all = res?.ok === true ? ((await res.json().catch(() => null)) as { mons: Saved[] } | null) : null;
+  const a = all?.mons.find((x) => x.id === mon);
   if (a === undefined) {
     return "Could not read the mon. Try again in a moment.";
   }
-  const out = await post("/api/agents/" + mon, { name: a.name, about: a.about, prompt: a.prompt, picture: look_text(look) });
+  const out = await post("/api/mons/" + mon, { name: a.name, about: a.about, prompt: a.prompt, picture: look_text(look) });
   return out.error === undefined ? "" : text_of(out.error, "Could not save the look.");
 }
 
@@ -38,7 +38,7 @@ function Colors({ list, on, pick, label }: { list: string[]; on: string; pick: (
 // the avatar's editor, opened once the mon is known: every pick shows on
 // the big one at once, in the mood chosen to try it
 function Editor({ mon, mon_row }: { mon: string; mon_row: MonRow }): ReactNode {
-  const back = useBack("/a/" + mon + "/edit");
+  const back = useBack("/m/" + mon + "/edit");
   const [look, setLook] = useState(() => look_of(mon_row.picture, mon));
   const [mood, setMood] = useState<Mood>("idle");
   const [part, setPart] = useState<Part>("shape");
@@ -57,7 +57,7 @@ function Editor({ mon, mon_row }: { mon: string; mon_row: MonRow }): ReactNode {
   return (
     <section className="page">
       <header className="head">
-        <Back to={"/a/" + mon + "/edit"} label="Back to its settings" />
+        <Back to={"/m/" + mon + "/edit"} label="Back to its settings" />
         <h1>{mon_row.name}</h1>
         <button type="button" className="round go" aria-label="Save the look" disabled={saving} onClick={done}><CheckIcon size={22} weight="bold" /></button>
       </header>

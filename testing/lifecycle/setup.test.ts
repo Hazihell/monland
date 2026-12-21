@@ -58,7 +58,7 @@ test.concurrent("a review's worktree on no branch, made again for its next run, 
   await fake.next(t + ": again", { what: "reply", text: "Reviewed again." });
   expect((await s.say(t + ": again", "r-" + t)).status).toBe(200);
 
-  await until("its second run done", async () => (await s.page()).runs.at(-1)?.report === "Reviewed again.");
+  await until("its second run done", async () => (await s.page()).runs.at(-1)?.result === "Reviewed again.");
   expect(fs.readFileSync(path.join(path.dirname(s.worktree), "setup-" + t), "utf8")).toBe("run\nrun\n");
 });
 
@@ -97,7 +97,7 @@ test.concurrent("a submon of another mon gets no setup of this mon's", async () 
   const t = tag();
   const r = repo();
   await set_up(k, r, "touch ../setup-" + t);
-  const other = ((await k.api("POST", "/api/agents", { name: "Other", about: "Another agent.", prompt: "You are Other." })).json as { agent: { id: string } }).agent.id;
+  const other = ((await k.api("POST", "/api/mons", { name: "Other", about: "Another agent.", prompt: "You are Other." })).json as { mon: { id: string } }).mon.id;
   await fake.next(t + ": work", { what: "reply", text: "Done." });
   k.mon = other;
   const [s] = await k.submons({ task: t + ": work", name: "so", repo: r, base: "main" });

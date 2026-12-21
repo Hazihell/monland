@@ -37,7 +37,7 @@ const QUIET = new Set(["began", "heard", "result", "used", "lifted"]);
 // the submon as the server has it; "gone": it has none such; null: it
 // could not be reached
 async function load(id: string, query: string): Promise<SubmonDetail | "gone" | null> {
-  const res = await fetch("/api/sessions/" + id + "?" + query).catch(() => null);
+  const res = await fetch("/api/submons/" + id + "?" + query).catch(() => null);
   return res?.status === 404 ? "gone" : res?.ok === true ? ((await res.json()) as SubmonDetail) : null;
 }
 
@@ -82,7 +82,7 @@ function useDetail(id: string, moved: string): { d: SubmonDetail | null; log: To
 
 // a media file of the submon's, a picture opening in the viewer
 function Media({ id, name }: { id: string; name: string }): ReactNode {
-  const url = "/api/sessions/" + id + "/media/" + encodeURIComponent(name);
+  const url = "/api/submons/" + id + "/media/" + encodeURIComponent(name);
   if (VIDEO.test(name)) {
     return <video className="media" src={url} controls playsInline preload="metadata" aria-label={name} />;
   }
@@ -222,22 +222,22 @@ function SayBox({ id, name, live, sent }: { id: string; name: string; live: bool
 // the submons it leads, and the schedules that wake it, each submon and the
 // lead opening its page
 function Kin({ mon, row, submons, timers, now }: { mon: string; row: SubmonRow; submons: SubmonRow[]; timers: Timer[]; now: number }): ReactNode {
-  const lead = submons.find((w) => w.id === row.parent);
+  const lead = submons.find((w) => w.id === row.lead);
   const below = led_by(submons, row);
   if (lead === undefined && below.length === 0 && timers.length === 0) {
     return null;
   }
   return (
     <nav className="work-kin" aria-label="Its lead, workers and schedules">
-      {lead === undefined ? null : <Link to="/a/$agent/w/$id" params={{ agent: mon, id: lead.id }}><SubmonFace w={lead} size={22} /><span>Lead <b>{lead.name}</b></span></Link>}
-      {below.map((w) => <Link key={w.id} to="/a/$agent/w/$id" params={{ agent: mon, id: w.id }}><SubmonFace w={w} size={22} /><b>{w.name}</b><SubmonState w={w} now={now} /></Link>)}
+      {lead === undefined ? null : <Link to="/m/$mon/s/$submon" params={{ mon: mon, submon: lead.id }}><SubmonFace w={lead} size={22} /><span>Lead <b>{lead.name}</b></span></Link>}
+      {below.map((w) => <Link key={w.id} to="/m/$mon/s/$submon" params={{ mon: mon, submon: w.id }}><SubmonFace w={w} size={22} /><b>{w.name}</b><SubmonState w={w} now={now} /></Link>)}
       {timers.map((t) => <span key={t.id} title={timer_line(t)}><AlarmIcon size={16} />Wakes {clock(Date.parse(t.at), now)}{t.cron === null ? "" : ", then again"}</span>)}
     </nav>
   );
 }
 
 function Plan({ id, todo }: { id: string; todo: Item[] }): ReactNode {
-  const [items, send] = useTodo(todo, "/api/sessions/" + id + "/todo");
+  const [items, send] = useTodo(todo, "/api/submons/" + id + "/todo");
   const [open, setOpen] = useState(false);
   const at = items.find((i) => i.state === "doing") ?? items.find((i) => i.state === "open");
   return (
@@ -256,7 +256,7 @@ function Plan({ id, todo }: { id: string; todo: Item[] }): ReactNode {
 // the log and what goes with it: the messages sent, in the order things
 // came; its media under the entry that names it, the rest at the end
 function Log({ d, log, id, live, earlier }: { d: SubmonDetail; log: Told[]; id: string; live: boolean; earlier: () => void }): ReactNode {
-  const working = live && d.waits !== "limit";
+  const working = live && d.limited !== "limit";
   const results = new Map(log.flatMap((t) => (t.ev.k === "result" ? [[t.ev.id, { text: t.ev.text, error: t.ev.error }] as const] : [])));
   const placed = new Map<number, string[]>();
   const rest = d.media.filter((m) => {
@@ -271,11 +271,11 @@ function Log({ d, log, id, live, earlier }: { d: SubmonDetail; log: Told[]; id: 
   // each run's first message, and those steered into a run at work or
   // dropped by a stop; one queued is a run's first once taken in
   const sent = [
-    ...d.runs.map((r) => ({ key: "run" + r.n, text: r.prompt, at: r.started, why: "" })),
-    ...d.says.filter((s) => s.heard === -1 || (s.heard === 1 && s.mode !== "queue")).map((s) => ({ key: s.id, text: s.text, at: s.at, why: s.heard === -1 ? "Dropped: it was stopped first" : "" })),
+    ...d.runs.map((r) => ({ key: "run" + r.n, text: r.message, at: r.started, why: "" })),
+    ...d.messages.filter((s) => s.heard === -1 || (s.heard === 1 && s.mode !== "queue")).map((s) => ({ key: s.id, text: s.text, at: s.at, why: s.heard === -1 ? "Dropped: it was stopped first" : "" })),
   ].filter((m) => all || m.at >= from).sort((a, b) => a.at - b.at);
-  const waiting = d.says.filter((s) => s.heard === 0);
-  const report = d.runs.at(-1)?.report ?? "";
+  const waiting = d.messages.filter((s) => s.heard === 0);
+  const report = d.runs.at(-1)?.result ?? "";
   const told = report !== "" && !live;
   const flow: Array<{ key: string; node: ReactNode }> = [];
   let k = 0;
@@ -354,19 +354,19 @@ export function SubmonPage({ mon, id }: { mon: string; id: string }): ReactNode 
   if (gone) {
     return (
       <section className="page">
-        <header className="head"><Back to={"/a/" + mon + "/running"} label="Back to what runs" /><h1>Submon</h1></header>
+        <header className="head"><Back to={"/m/" + mon + "/running"} label="Back to what runs" /><h1>Submon</h1></header>
         <p className="empty">This submon is gone: archived, or never was.</p>
       </section>
     );
   }
   const name = row?.name ?? d?.name ?? "";
   const stopped = row?.status === "failed" || row?.status === "stopped";
-  const archived = () => void navigate({ to: "/a/$agent/running", params: { agent: mon }, replace: true });
+  const archived = () => void navigate({ to: "/m/$mon/running", params: { mon }, replace: true });
   const archive = async () => {
     if (!confirm("Archive " + name + "? Its worktree and branch are removed; its record stays.")) {
       return;
     }
-    const out = await post("/api/sessions/" + id + "/archive", { force: false });
+    const out = await post("/api/submons/" + id + "/archive", { force: false });
     const sure = out.ok === true || confirm(text_of(out.error, "Could not archive it.") + "\n\nArchive it anyway? Work found nowhere else is lost for good.");
     if (out.ok === true || (sure && (await submon_act(id, "archive", { force: true })) !== null)) {
       archived();
@@ -375,7 +375,7 @@ export function SubmonPage({ mon, id }: { mon: string; id: string }): ReactNode 
   return (
     <section className="page work-page">
       <header className="head">
-        <Back to={"/a/" + mon + "/running"} label="Back to what runs" />
+        <Back to={"/m/" + mon + "/running"} label="Back to what runs" />
         {row === undefined ? null : <SubmonFace w={row} size={40} />}
         <h1 title={name}>{name}</h1>
         {stoppable && row !== undefined ? <SubmonStop submons={submons} w={row} /> : null}

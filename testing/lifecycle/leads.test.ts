@@ -10,8 +10,8 @@ afterAll(down);
 const LEAD = ["mcp__monhive__submon", "mcp__monhive__schedule", "mcp__monhive__schedules", "mcp__monhive__unschedule"];
 
 // a submon of k's mon, by name, once listed
-async function named(k: Monhive, name: string): Promise<{ id: string; status: string; parent: string }> {
-  return await until("submon " + name, async () => ((await k.api("GET", "/api/sessions?agent=" + k.mon)).json as unknown as Array<{ id: string; name: string; status: string; parent: string }>).find((x) => x.name === name));
+async function named(k: Monhive, name: string): Promise<{ id: string; status: string; lead: string }> {
+  return await until("submon " + name, async () => ((await k.api("GET", "/api/submons?mon=" + k.mon)).json as unknown as Array<{ id: string; name: string; status: string; lead: string }>).find((x) => x.name === name));
 }
 
 // a gate()'s command in a submon's worktree let go, by the submon's name
@@ -19,10 +19,10 @@ async function open(k: Monhive, name: string, gate: string): Promise<void> {
   fs.writeFileSync(path.join((await page(k, (await named(k, name)).id)).worktree, gate), "");
 }
 
-type Page = { status: string; archived: boolean; worktree: string; runs: Array<{ prompt: string; report: string }>; timers: Array<{ id: string; at: string }> };
+type Page = { status: string; archived: boolean; worktree: string; runs: Array<{ message: string; result: string }>; timers: Array<{ id: string; at: string }> };
 
 async function page(k: Monhive, id: string): Promise<Page> {
-  return (await k.api("GET", "/api/sessions/" + id)).json as unknown as Page;
+  return (await k.api("GET", "/api/submons/" + id)).json as unknown as Page;
 }
 
 test.concurrent("a lead starts a submon of its own, whose result starts the lead's next run, which sees it; its mon hears only from the lead", async () => {
@@ -40,8 +40,8 @@ test.concurrent("a lead starts a submon of its own, whose result starts the lead
     const p = await lead.page();
     return p.runs.length === 2 && p.status === "done" ? p : null;
   });
-  expect(done.runs[1]).toMatchObject({ prompt: delivery_text("submon", "wk", "done: " + t + " worked"), report: t + " led" });
-  expect(await named(k, "wk")).toMatchObject({ status: "done", parent: lead.id });
+  expect(done.runs[1]).toMatchObject({ message: delivery_text("submon", "wk", "done: " + t + " worked"), result: t + " led" });
+  expect(await named(k, "wk")).toMatchObject({ status: "done", lead: lead.id });
   await until("the lead's wake", async () => await said(k, lead.woke("done: " + t + " led")) === 1);
   expect(await said(k, delivery_text("submon", "wk", ""))).toBe(0);
 });
@@ -104,7 +104,7 @@ test.concurrent("a submon's message starts its lead's next run while it works, a
     const p = await lead.page();
     return p.runs.length === 2 && p.status === "done" ? p : null;
   });
-  expect([ran.runs[1].prompt, waiting(t)]).toEqual([delivery_text("submon", "mw", "says: " + t + " halfway"), true]);
+  expect([ran.runs[1].message, waiting(t)]).toEqual([delivery_text("submon", "mw", "says: " + t + " halfway"), true]);
   await until("the lead's message", async () => await said(k, lead.woke("says: " + t + " news")) === 1);
   await quiet.status("done");
   const offered = async (match: string) => (await fake.seen(match))[0].tools.includes("mcp__monhive__message");
@@ -127,7 +127,7 @@ test.concurrent("a lead's schedule comes after its run is over, through a server
     const p = await lead.page();
     return p.runs.length === 2 && p.status === "done" ? p : null;
   });
-  expect(ran.runs[1].prompt).toBe("[Timer " + timer.id + "]\n" + t + ": tick");
+  expect(ran.runs[1].message).toBe("[Timer " + timer.id + "]\n" + t + ": tick");
   expect(ran.timers).toEqual([{ ...timer, at: new Date(Date.UTC(new Date().getUTCFullYear() + 1, 0, 1)).toISOString() }]);
 });
 
@@ -160,7 +160,7 @@ test.concurrent("a lead's submon its mon stops tells the lead who stopped it, wh
   await fake.next(t + ": work", { what: "tool", calls: [["Bash", { command: gate(t) }]] });
   const [lead] = await k.submons({ task: t + ": lead", name: "sl", lead: true, memory: false });
   await until("the lead's run over, its worker at work", async () => (await lead.page()).status === "done" && waiting(t));
-  const { agents: mons } = (await k.api("GET", "/api/agents")).json as { agents: Array<{ id: string; name: string }> };
+  const { mons } = (await k.api("GET", "/api/mons")).json as { mons: Array<{ id: string; name: string }> };
   await fake.next(t + ": stop", { what: "tool", calls: [["submon", { action: "stop", name: "sw" }]] });
   await k.tell(t + ": stop");
 
@@ -168,7 +168,7 @@ test.concurrent("a lead's submon its mon stops tells the lead who stopped it, wh
     const p = await lead.page();
     return p.runs.length === 2 && p.status === "done" ? p : null;
   });
-  expect(ran.runs[1].prompt).toStartWith(delivery_text("submon", "sw", "stopped: by " + mons.find((a) => a.id === k.mon)?.name + ". "));
+  expect(ran.runs[1].message).toStartWith(delivery_text("submon", "sw", "stopped: by " + mons.find((a) => a.id === k.mon)?.name + ". "));
 });
 
 test.concurrent("a lead's submons lead none: only a lead gets the submon and schedule tools, and a lead can't give its submons a lead of their own", async () => {

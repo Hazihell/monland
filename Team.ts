@@ -221,19 +221,19 @@ export namespace Team {
 
   // the instructions for all mons, which every mon's system prompt
   // carries ("": none)
-  export function rules(): string {
+  export function instructions(): string {
     return (Disk.open().query("select prompt from instructions").get() as { prompt: string } | null)?.prompt ?? "";
   }
 
-  export function rules_wrong(text: string): string | null {
+  export function instructions_wrong(text: string): string | null {
     return text.trim().length > OWN ? "The instructions for all mons hold at most " + OWN / 1024 + " KB." : null;
   }
 
   // the rules set to text: why not, or null. The ones before go into
   // their history, unless they were none
-  export function rules_set(text: string, who: Version["who"]): string | null {
-    const wrong = rules_wrong(text);
-    const was = rules();
+  export function instructions_set(text: string, who: Version["who"]): string | null {
+    const wrong = instructions_wrong(text);
+    const was = instructions();
     if (wrong !== null || text.trim() === was) {
       return wrong;
     }
@@ -247,7 +247,7 @@ export namespace Team {
     return null;
   }
 
-  export function rules_versions(): Version[] {
+  export function instructions_versions(): Version[] {
     return kept(RULED) as Version[];
   }
 

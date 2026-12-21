@@ -172,7 +172,7 @@ function Knobs({ opener, shut, leaving, gone }: { opener: React.RefObject<HTMLBu
         <h3>memory</h3>
         <div className="seg">
           {MODES.map(([name], k) => (
-            <button key={name} type="button" role="menuitemradio" aria-checked={(talk !== null) === (k === 1)} aria-pressed={(talk !== null) === (k === 1)} onClick={() => (talk !== null) === (k === 1) || act({ $: "Talk", on: k === 1 })}>{name}</button>
+            <button key={name} type="button" role="menuitemradio" aria-checked={(talk !== null) === (k === 1)} aria-pressed={(talk !== null) === (k === 1)} onClick={() => (talk !== null) === (k === 1) || act({ $: "Conversation", on: k === 1 })}>{name}</button>
           ))}
         </div>
         <p className="hint">{MODES[talk === null ? 0 : 1][1]}{talk === null ? "" : " Context " + used + "% used."}</p>
@@ -323,7 +323,7 @@ export function Composer({ mon, name }: { mon: string; name: string }): ReactNod
     added.forEach((item, k) => {
       const xhr = new XMLHttpRequest();
       ups.current.set(item.key, xhr);
-      xhr.open("POST", "/api/media?agent=" + encodeURIComponent(mon) + "&name=" + encodeURIComponent(files[k].name));
+      xhr.open("POST", "/api/media?mon=" + encodeURIComponent(mon) + "&name=" + encodeURIComponent(files[k].name));
       xhr.upload.onprogress = (ev) => change(item.key, { part: ev.lengthComputable ? ev.loaded / ev.total : 0 });
       xhr.onloadend = () => {
         if (ups.current.get(item.key) !== xhr) {

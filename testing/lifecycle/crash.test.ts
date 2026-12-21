@@ -27,7 +27,7 @@ test.concurrent("a holder killed more often than it's tried again fails the run 
   expect((await s.status("failed")).runs[0].why).toBe(GONE);
   await until("its holder gone", () => s.holder() === null);
   expect(waiting(t)).toBe(false);
-  expect((await k.api("POST", "/api/sessions/" + s.id + "/resume", {})).status).toBe(200);
+  expect((await k.api("POST", "/api/submons/" + s.id + "/resume", {})).status).toBe(200);
   expect((await s.status("done")).runs).toMatchObject([{ n: 1, status: "done", attempts: KILLS + 1 }]);
   await until("the done wake", async () => await said(k, s.woke("done:")) === 1);
   expect(await said(k, s.woke("failed: ") + GONE)).toBe(1);

@@ -110,8 +110,8 @@ function useMedia(query: MediaQueryList): boolean {
 
 // where the ground's lamps sit for each screen
 function lamps(path: string): string {
-  const own = /^\/a\/[^/]+\/(running|todo|memory|tree|w)\b/.exec(path)?.[1];
-  return own === "tree" ? "memory" : own === "w" || own === "todo" ? "running" : own ?? (/^\/a\/[^/]+$/.test(path) ? "chat" : "team");
+  const own = /^\/m\/[^/]+\/(running|todo|memory|tree|s)\b/.exec(path)?.[1];
+  return own === "tree" ? "memory" : own === "s" || own === "todo" ? "running" : own ?? (/^\/m\/[^/]+$/.test(path) ? "chat" : "team");
 }
 
 // the view transition's own animations, once they have started: a phone
@@ -188,7 +188,7 @@ function Shell(): ReactNode {
   const at = useMatches({ select: (all) => all.at(-1)?.routeId });
   const wide = useMedia(WIDE);
   const listed = usePrefs((s) => s.list);
-  const split = wide && (path === "/" || path.startsWith("/a/") || path === "/new" || path === "/waiting" || path === "/settings");
+  const split = wide && (path === "/" || path.startsWith("/m/") || path === "/new" || path === "/waiting" || path === "/settings");
   // with the column away the button takes the top left corner: a chat's floating
   // head has it level with its own buttons, and a page with a back button of
   // its own moves over for it
@@ -289,7 +289,7 @@ function Chat({ mon }: { mon: string }): ReactNode {
   const wider = useMedia(WIDER);
   const shown = usePrefs((s) => s.panel);
   const going = useGoing(mon);
-  const waits = mon_row?.waits.length ?? 0;
+  const waits = mon_row?.waiting.length ?? 0;
   const pop = usePop(going, mon);
   const popWaits = usePop(waits, mon);
   const [menu, openMenu, closeMenu] = useStep(mon, "about");
@@ -304,7 +304,7 @@ function Chat({ mon }: { mon: string }): ReactNode {
   // the server shows another mon's chat when it has none of this one
   useEffect(() => useMonhive.subscribe((s) => {
     if (s.loaded && s.mon !== mon) {
-      void navigate({ to: "/a/$agent", params: { agent: s.mon }, replace: true });
+      void navigate({ to: "/m/$mon", params: { mon: s.mon }, replace: true });
     }
   }), [mon, navigate]);
   const archived = (mon_row?.archived ?? 0) !== 0;
@@ -315,14 +315,14 @@ function Chat({ mon }: { mon: string }): ReactNode {
       <div className="chat relative flex min-h-0 flex-1 flex-col">
         <header className="top">
           <Back to="/" label="Back to your mons" />
-          {going > 0 && !panel ? <Link to="/a/$agent/running" params={{ agent: mon }} className="runs-n" aria-label={going + " at work"}><PlayIcon size={16} /><b key={going} className={pop}>{going}</b></Link> : null}
+          {going > 0 && !panel ? <Link to="/m/$mon/running" params={{ mon }} className="runs-n" aria-label={going + " at work"}><PlayIcon size={16} /><b key={going} className={pop}>{going}</b></Link> : null}
           <button ref={setFace} type="button" className="isl" aria-haspopup={wider ? undefined : "menu"} aria-expanded={wider ? panel : menu} aria-label={[mon_row?.name ?? "This mon", doing].filter((t) => t !== "").join(", ")} onClick={() => (wider ? panel_set(!shown) : openMenu())}>
             <span className={archived ? "grayscale-60" : undefined}>
               <Face picture={mon_row?.picture ?? ""} id={mon} mood={mood} size={FACE} />
             </span>
             <Tag name={mon_row?.name ?? ""} note={note} calm={!offline} />
           </button>
-          {waits > 0 && !panel ? <Link to="/a/$agent/todo" params={{ agent: mon }} className="waits-n" aria-label={waits + " waiting on you"}><HandPalmIcon size={16} /><b key={waits} className={popWaits}>{waits}</b></Link> : null}
+          {waits > 0 && !panel ? <Link to="/m/$mon/todo" params={{ mon }} className="waits-n" aria-label={waits + " waiting on you"}><HandPalmIcon size={16} /><b key={waits} className={popWaits}>{waits}</b></Link> : null}
           <span ref={setHead} className="top-end" />
           {drawn === false ? null : <Menu mon={mon} face={face} close={closeMenu} leaving={drawn === "leaving"} gone={gone} />}
         </header>
@@ -339,15 +339,15 @@ function Chat({ mon }: { mon: string }): ReactNode {
 
 const root     = createRootRoute({ component: Shell });
 const home     = createRoute({ getParentRoute: () => root, path: "/", component: Home });
-const chat     = createRoute({ getParentRoute: () => root, path: "/a/$agent", validateSearch: steps_of, component: () => <Chat mon={chat.useParams().agent} /> });
+const chat     = createRoute({ getParentRoute: () => root, path: "/m/$mon", validateSearch: steps_of, component: () => <Chat mon={chat.useParams().mon} /> });
 const fresh    = createRoute({ getParentRoute: () => root, path: "/new", component: () => <MonPage mon={null} /> });
-const edit     = createRoute({ getParentRoute: () => root, path: "/a/$agent/edit", component: () => <MonPage mon={edit.useParams().agent} /> });
-const look     = createRoute({ getParentRoute: () => root, path: "/a/$agent/look", component: () => <Look mon={look.useParams().agent} /> });
-const running  = createRoute({ getParentRoute: () => root, path: "/a/$agent/running", component: () => <Running mon={running.useParams().agent} /> });
-const todo     = createRoute({ getParentRoute: () => root, path: "/a/$agent/todo", component: () => <Todo mon={todo.useParams().agent} /> });
-const submon     = createRoute({ getParentRoute: () => root, path: "/a/$agent/w/$id", component: () => <SubmonPage key={submon.useParams().id} mon={submon.useParams().agent} id={submon.useParams().id} /> });
-const memory   = createRoute({ getParentRoute: () => root, path: "/a/$agent/memory", component: () => <Memory mon={memory.useParams().agent} /> });
-const tree     = createRoute({ getParentRoute: () => root, path: "/a/$agent/tree", component: () => <Tree mon={tree.useParams().agent} /> });
+const edit     = createRoute({ getParentRoute: () => root, path: "/m/$mon/edit", component: () => <MonPage mon={edit.useParams().mon} /> });
+const look     = createRoute({ getParentRoute: () => root, path: "/m/$mon/look", component: () => <Look mon={look.useParams().mon} /> });
+const running  = createRoute({ getParentRoute: () => root, path: "/m/$mon/running", component: () => <Running mon={running.useParams().mon} /> });
+const todo     = createRoute({ getParentRoute: () => root, path: "/m/$mon/todo", component: () => <Todo mon={todo.useParams().mon} /> });
+const submon   = createRoute({ getParentRoute: () => root, path: "/m/$mon/s/$submon", component: () => <SubmonPage key={submon.useParams().submon} mon={submon.useParams().mon} id={submon.useParams().submon} /> });
+const memory   = createRoute({ getParentRoute: () => root, path: "/m/$mon/memory", component: () => <Memory mon={memory.useParams().mon} /> });
+const tree     = createRoute({ getParentRoute: () => root, path: "/m/$mon/tree", component: () => <Tree mon={tree.useParams().mon} /> });
 const settings = createRoute({ getParentRoute: () => root, path: "/settings", component: Settings });
 const waiting  = createRoute({ getParentRoute: () => root, path: "/waiting", component: Waiting });
 

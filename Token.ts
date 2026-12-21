@@ -136,7 +136,7 @@ export namespace Token {
     }
     const body: unknown = await req.json().catch(() => null);
     const field = (k: string) => text_of(get(body, k));
-    const out = create(field("agent"), field("name"));
+    const out = create(field("mon"), field("name"));
     return typeof out === "string" ? Response.json({ error: out }, { status: 400 }) : Response.json({ ...shown(out.token), secret: out.secret });
   }
 

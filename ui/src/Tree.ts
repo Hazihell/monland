@@ -30,17 +30,17 @@ type Mid = { key: string; d: number; m: number };
 type Which = "TREE" | "VIEW";
 
 const S = {
-  agent : "",
+  mon   : "",
   want  : null as Which | null,
   asked : 0,
   run   : null as { show: (which: Which) => void; stop: () => void } | null,
 };
 
 export function tree_show(which: Which, mon: string): void {
-  if (mon !== S.agent) {
+  if (mon !== S.mon) {
     tree_hide();
   }
-  S.agent = mon;
+  S.mon = mon;
   const was = S.want;
   S.want = which;
   levels(which);
@@ -53,7 +53,7 @@ export function tree_show(which: Which, mon: string): void {
     return;
   }
   const me = ++S.asked;
-  fetch("/api/tree?agent=" + encodeURIComponent(S.agent)).then((r) => (r.ok ? (r.json() as Promise<Meta>) : Promise.reject(new Error("HTTP " + r.status)))).then((meta) => {
+  fetch("/api/tree?mon=" + encodeURIComponent(S.mon)).then((r) => (r.ok ? (r.json() as Promise<Meta>) : Promise.reject(new Error("HTTP " + r.status)))).then((meta) => {
     if (me === S.asked && S.want !== null) {
       S.run = start(meta);
       S.run.show(S.want);
@@ -254,7 +254,7 @@ const load = () => {
       moving || draw();
     };
     part.forEach((k) => got.set(k, null));
-    fetch("/api/tree?agent=" + encodeURIComponent(S.agent) + "&get=" + part.join(","), { signal }).then((r) => r.json() as Promise<(Got | null)[]>).then(put, () => put(part.map((k) => ({ h: k, t: "Could not load this: reload the page." }))));
+    fetch("/api/tree?mon=" + encodeURIComponent(S.mon) + "&get=" + part.join(","), { signal }).then((r) => r.json() as Promise<(Got | null)[]>).then(put, () => put(part.map((k) => ({ h: k, t: "Could not load this: reload the page." }))));
   }
 };
 // (an ease draws the cards in sight before it too: `old`, at `y0`)

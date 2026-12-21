@@ -23,7 +23,7 @@ export const OPENING = 1;
 const MOVED_AS = new RegExp("\\" + MOVED + "\\d+ s as job (\\w+), pid ", "g");
 
 // what the view holds of one mon's chat
-const CHAT = ["busy", "wait", "importing", "limit", "queue", "sent", "sums", "again", "timers", "todo", "talk", "bg", "pick", "mcp", "skills", "parts", "turn", "nodes", "whole", "firsts", "open", "live", "minds"] as const;
+const CHAT = ["busy", "wait", "importing", "limit", "queue", "sent", "sums", "again", "timers", "todo", "conversation", "bg", "pick", "mcp", "skills", "parts", "turn", "nodes", "whole", "firsts", "open", "live", "minds"] as const;
 type Chat = { [K in (typeof CHAT)[number]]: View[K] };
 
 // mon: the mon whose chat is wanted; on: whose chat the server sends
@@ -66,21 +66,21 @@ type Upload = BodyInit | AsyncIterable<string>;
 type Body   = () => Upload | Promise<Upload>;
 
 type Client =
-  | { $: "say"; sizes: number[]; body: Body; agent?: string }
-  | { $: "import"; body: Body; agent: string }
+  | { $: "say"; sizes: number[]; body: Body; mon?: string }
+  | { $: "import"; body: Body; mon: string }
   | { $: "voice"; type: string; body: Body }
   | { $: "stop" }
   | { $: "goal"; text: string | null }
   | { $: "go"; on: boolean }
   | { $: "pick"; to: Pick }
   | { $: "mcp"; name: string; on: boolean }
-  | { $: "talk"; on: boolean }
-  | { $: "out"; job: string; out: object }
-  | { $: "done"; agent: string; text: string }
+  | { $: "conversation"; on: boolean }
+  | { $: "out"; request: string; out: object }
+  | { $: "done"; mon: string; text: string }
   | { $: "running"; jobs: Bg[] }
   | { $: "unschedule"; id: string }
   | { $: "zoom"; part: Part }
-  | { $: "open"; agent: string };
+  | { $: "open"; mon: string };
 
 type Post = { msg: Client & { id: string }; ws: WebSocket | null; done: (a: Answer) => void; said: string };
 
@@ -97,8 +97,8 @@ export type Act =
   | { $: "Open"; id: number; n: number }
   | { $: "Shut"; id: number; n: number }
   | { $: "Unschedule"; id: string }
-  | { $: "Plug"; name: string }
-  | { $: "Talk"; on: boolean }
+  | { $: "McpSwitch"; name: string }
+  | { $: "Conversation"; on: boolean }
 
 export type Row =
   | { $: "Sum"; id: number; n: number; msgs: number; text: string }
@@ -175,7 +175,7 @@ export function view_new(mon: string): View {
     todo      : [],
     mcp       : [],
     skills    : [],
-    talk      : null,
+    conversation      : null,
     bg        : [],
     shown      : "",
     kept      : null,
@@ -213,7 +213,7 @@ export function view_switch(v: View, mon: string): Client[] {
   }
   view_to(v, mon);
   if (v.up) {
-    return [{ $: "open", agent: mon }];
+    return [{ $: "open", mon }];
   }
   v.reopen();
   return [];
@@ -238,29 +238,29 @@ function view_chat(v: View): void {
   }
 }
 
-const OWN = ["team", "ack", "error", "note", "jobs", "job"];
+const OWN = ["team", "ack", "error", "note", "requests", "request"];
 
 // a state says whose chat the server sends the link from now on:
 // what comes after it is the wanted chat's only when it is the wanted
 // mon's. A link opens for the wanted chat: its first state is another's
 // only when the server had no such mon (one deleted) and gave its own pick
 export function view_hear(v: View, msg: Server): Client[] {
-  if (msg.$ !== "state" || msg.agent === undefined) {
+  if (msg.$ !== "state" || msg.mon === undefined) {
     return view_heard(v, msg);
   }
   const was = v.on;
-  v.on = msg.agent;
-  if (msg.agent !== v.mon && (was === "" || msg.replaced === v.mon)) {
-    view_to(v, msg.agent);
+  v.on = msg.mon;
+  if (msg.mon !== v.mon && (was === "" || msg.replaced === v.mon)) {
+    view_to(v, msg.mon);
   }
-  if (msg.agent !== v.mon) {
+  if (msg.mon !== v.mon) {
     return [];
   }
-  if (msg.agent !== v.shown) {
+  if (msg.mon !== v.shown) {
     view_chat(v);
-    v.shown = msg.agent;
+    v.shown = msg.mon;
   }
-  if (msg.agent !== was) {
+  if (msg.mon !== was) {
     v.greeted = false;
   }
   return view_heard(v, msg);
@@ -272,7 +272,7 @@ function view_heard(v: View, msg: Server): Client[] {
   }
   switch (msg.$) {
     case "team": {
-      v.team = msg.agents;
+      v.team = msg.mons;
       return [];
     }
     case "know": {
@@ -285,8 +285,8 @@ function view_heard(v: View, msg: Server): Client[] {
       return [];
     }
     case "zoom":
-    case "jobs":
-    case "job": {
+    case "requests":
+    case "request": {
       return [];
     }
     case "entry": {
@@ -303,7 +303,7 @@ function view_heard(v: View, msg: Server): Client[] {
       return [];
     }
     case "state": {
-      const { $, agent: mon, replaced, ...state } = msg;
+      const { $, mon, replaced, ...state } = msg;
       Object.assign(v, state);
       return [];
     }
@@ -318,9 +318,9 @@ function view_heard(v: View, msg: Server): Client[] {
       post?.done(msg);
       // the server had no mon it was asked for (one deleted) and gave its
       // own pick, whose chat came while it wasn't wanted
-      if (post?.msg.$ === "open" && post.msg.agent === v.mon && v.on !== v.mon) {
+      if (post?.msg.$ === "open" && post.msg.mon === v.mon && v.on !== v.mon) {
         view_to(v, v.on);
-        return [{ $: "open", agent: v.mon }];
+        return [{ $: "open", mon: v.mon }];
       }
       return [];
     }
@@ -350,9 +350,9 @@ export function view_copy(v: View, from: number): Server[] {
       nodes[id + "+" + n] = node;
     }
   }
-  const { busy, wait, sums, again, importing, limit, queue, sent, pick, vendors, models, profiles, timers, todo, mcp, skills, talk, bg, thinking } = v;
-  const state = { busy, wait, sums, again, importing, limit, queue, sent, pick, vendors, models, profiles, timers, todo, mcp, skills, talk, bg, thinking };
-  return [{ $: "state", agent: v.mon, ...state }, { $: "know", nodes, whole }, { $: "view", parts, turn: v.turn }, { $: "live", live: v.live }];
+  const { busy, wait, sums, again, importing, limit, queue, sent, pick, vendors, models, profiles, timers, todo, mcp, skills, conversation, bg, thinking } = v;
+  const state = { busy, wait, sums, again, importing, limit, queue, sent, pick, vendors, models, profiles, timers, todo, mcp, skills, conversation, bg, thinking };
+  return [{ $: "state", mon: v.mon, ...state }, { $: "know", nodes, whole }, { $: "view", parts, turn: v.turn }, { $: "live", live: v.live }];
 }
 
 // a copy of the wanted chat, or a page's first messages, while the view
@@ -419,10 +419,10 @@ export function view_act(v: View, act: Act): Client[] {
     case "Unschedule": {
       return [{ $: "unschedule", id: act.id }];
     }
-    case "Talk": {
-      return [{ $: "talk", on: act.on }];
+    case "Conversation": {
+      return [{ $: "conversation", on: act.on }];
     }
-    case "Plug": {
+    case "McpSwitch": {
       const asked = v.out.flatMap((p) => (p.msg.$ === "mcp" && p.msg.name === act.name ? [p.msg.on] : [])).at(-1);
       const on = asked ?? v.mcp.find((p) => p.name === act.name)?.on;
       if (on === undefined) {
@@ -658,7 +658,7 @@ export function link_open(v: View, link: Link): void {
   v.retry = null;
   // the link opens for the wanted chat: an open sent before is spent
   v.out = v.out.filter((p) => p.msg.$ !== "open");
-  const ws   = link.open("?tab=" + v.tab + "&wire=" + WIRE + "&agent=" + v.mon);
+  const ws   = link.open("?tab=" + v.tab + "&wire=" + WIRE + "&mon=" + v.mon);
   let heard  = Date.now();
   const tick = setInterval(() => {
     if (Date.now() - heard > PING) {
@@ -793,7 +793,7 @@ function woken(v: View): boolean {
 }
 
 export function link_send(v: View, msg: Client, done = (a: Answer) => link_note(v, a), said = ""): void {
-  const to = "agent" in msg ? {} : { agent: v.mon };
+  const to = "mon" in msg ? {} : { mon: v.mon };
   v.out.push({ msg: { id: uuid(), ...msg, ...to }, ws: null, done, said });
   v.flush();
 }

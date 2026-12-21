@@ -20,7 +20,7 @@ export type Live = { kind: Kind; text: string; of?: string };
 // works, its submons; edited: when its settings last changed while this
 // server runs, so a settings page open on it reads them again; waits, its
 // todo items waiting on the user
-export type MonRow = { id: string; name: string; about: string; picture: string; unread: number; last: string; busy: boolean; archived: number; works?: SubmonRow[]; edited?: number; waits: Waiting[] };
+export type MonRow = { id: string; name: string; about: string; picture: string; unread: number; last: string; busy: boolean; archived: number; submons?: SubmonRow[]; edited?: number; waiting: Waiting[] };
 
 export type Waiting = { id: number; text: string; since: number; noted: boolean; options?: string[] };
 
@@ -37,8 +37,8 @@ export type Limited = "limit" | null;
 // id of the lead that started it ("": its mon); next, when its next
 // schedule comes (null: it has none)
 export type SubmonRow = {
-  id: string; name: string; agent: string; parent: string; branch: string; task: string; model: string; effort: string; script: string;
-  status: Status; waits: Limited; until: number | null; meter: Meter | null; last: string; tool: boolean; started: number; ended: number | null; at: number; untold: boolean; next: number | null;
+  id: string; name: string; mon: string; lead: string; branch: string; task: string; model: string; effort: string; script: string;
+  status: Status; limited: Limited; until: number | null; meter: Meter | null; last: string; tool: boolean; started: number; ended: number | null; at: number; untold: boolean; next: number | null;
 };
 
 export type Meter = { tokens: number; window: number };
@@ -48,8 +48,8 @@ export type Meter = { tokens: number; window: number };
 // list, its media files and a page of its log
 export type SubmonDetail = SubmonRow & {
   base: string; worktree: string; archived: boolean;
-  runs: Array<{ n: number; prompt: string; status: Status; attempts: number; why: string; report: string; started: number; ended: number | null }>;
-  says: Array<{ id: string; text: string; mode: Mode; heard: number; at: number }>;
+  runs: Array<{ n: number; message: string; status: Status; attempts: number; why: string; result: string; started: number; ended: number | null }>;
+  messages: Array<{ id: string; text: string; mode: Mode; heard: number; at: number }>;
   timers: Timer[];
   todo: Item[];
   media: string[];
@@ -95,12 +95,12 @@ type ChatSet = {
   todo      : Item[];
   mcp       : McpSwitch[];
   skills    : Slash[];
-  talk      : Conversation | null;
+  conversation      : Conversation | null;
   bg        : BgJob[];
 };
 
 type ServerSays = {
-  agent?    : string;
+  mon?    : string;
   thinking? : boolean;
   build?    : string;
 };
@@ -135,15 +135,15 @@ export type Server =
   | { $: "live"; live: Live[] }
   | ({ $: "state"; replaced?: string } & State)
   | { $: "note"; text: string }
-  | { $: "team"; agents: MonRow[] }
+  | { $: "team"; mons: MonRow[] }
   | { $: "error"; text: string; build?: string; wire?: number }
   | ({ $: "ack"; id: string } & Answer)
-  | { $: "jobs"; ids: string[] }
-  | { $: "job"; id: string; job: DeviceRequest };
+  | { $: "requests"; ids: string[] }
+  | { $: "request"; id: string; request: DeviceRequest };
 
 export type Answer = { error?: string; status?: number; text?: string; going?: boolean };
 
-export const WIRE = 8;
+export const WIRE = 9;
 
 export const PING  = 10000;
 
@@ -165,9 +165,9 @@ export const FRAME = 2 ** 22;
 // ends; none: a call's shell that outlasted it; session, ask: the
 // submon that made that call and for which of its tasks, none for its
 // mon
-export type Bg = { id: string; agent: string; command: string; since: number; tag?: string; session?: string; ask?: number };
+export type Bg = { id: string; mon: string; command: string; since: number; tag?: string; submon?: string; task_index?: number };
 
 // cwd: the mon whose scratch folder it runs in; session: the submon
 // of that mon's that started it, whose report a job it moves to is, and
 // ask: which of that submon's tasks it was for
-export type DeviceRequest = { name: string; input: Record<string, unknown>; cwd: string; session?: string; ask?: number };
+export type DeviceRequest = { name: string; input: Record<string, unknown>; cwd: string; submon?: string; task_index?: number };

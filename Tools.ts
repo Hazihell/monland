@@ -111,7 +111,7 @@ const OWN: Spec[] = [
   spec("search", "Search every message in this chat for a literal, case-insensitive word or phrase (1–500 characters), however old. Returns oldest first: message id, UTC date, kind and a short matching excerpt; zoom(id, 1) opens the full message. since/until are inclusive YYYY-MM-DD dates. limit defaults to 20, at most 100. after continues after a message id. No regular expressions.", { query: STR, since: STR, until: STR, limit: INT, after: INT }, ["query"]),
   spec("date", "The date and time of message id.", { id: INT }, ["id"]),
 ];
-const todo = (sub: boolean): Spec => spec("todo", "Your todo list, kept across turns, summaries and server restarts, and shown to the user, who may tick, add and edit items too. Keep it for work of several steps or topics, and for what the user leaves for later: add items as they come up, set the one you work on doing and each done once it is, so it always shows where things stand. " + (sub ? "Its open and doing items" : "Set an item waiting for what needs the user (an answer, a decision, an approval): it is listed for them with every mon's waiting items on one screen. Its text says what you need from them, with the full link when there is one; its note, if you want one, holds proof, options or longer context (markdown, at most 2000 characters; \"\": none), and only show gives it back. It may carry options, up to 4 short answers (one line, at most 80 characters each) the user can pick with a tap; they go once it stops waiting. Waiting is only a label and never blocks you: go on with other work. A message of the user's that links the item (/a/<your id>/todo#<id>) is about it; the item stays waiting until you set it open, doing or done once you acted on the answer. Its open, doing and waiting items") + " are put in your context as you work, outside any summary; done ones only the user sees. show: the list as it is now, the user's changes too. add: items, each with its text and, to group it by, a topic. update: items by id, only the fields given change (topic \"\": none). move: the item id to position to (1: the top). remove: items by ids. Each answers with the whole list.", {
+const todo = (sub: boolean): Spec => spec("todo", "Your todo list, kept across turns, summaries and server restarts, and shown to the user, who may tick, add and edit items too. Keep it for work of several steps or topics, and for what the user leaves for later: add items as they come up, set the one you work on doing and each done once it is, so it always shows where things stand. " + (sub ? "Its open and doing items" : "Set an item waiting for what needs the user (an answer, a decision, an approval): it is listed for them with every mon's waiting items on one screen. Its text says what you need from them, with the full link when there is one; its note, if you want one, holds proof, options or longer context (markdown, at most 2000 characters; \"\": none), and only show gives it back. It may carry options, up to 4 short answers (one line, at most 80 characters each) the user can pick with a tap; they go once it stops waiting. Waiting is only a label and never blocks you: go on with other work. A message of the user's that links the item (/m/<your id>/todo#<id>) is about it; the item stays waiting until you set it open, doing or done once you acted on the answer. Its open, doing and waiting items") + " are put in your context as you work, outside any summary; done ones only the user sees. show: the list as it is now, the user's changes too. add: items, each with its text and, to group it by, a topic. update: items by id, only the fields given change (topic \"\": none). move: the item id to position to (1: the top). remove: items by ids. Each answers with the whole list.", {
   action : { type: "string", enum: ["show", "add", "update", "move", "remove"] },
   items  : { type: "array", items: { type: "object", properties: { id: INT, text: STR, state: { type: "string", enum: STATES.filter((s) => !sub || s !== "waiting") }, topic: STR, ...(sub ? {} : { note: STR, options: { type: "array", items: STR } }) } } },
   id     : INT,
@@ -149,7 +149,7 @@ const mon_tools = (): Spec[] => [
     ids    : { type: "array", items: INT },
   }, ["action"]),
   SUBMON(false),
-  spec("notify", "Send the user a notification now, on every device where they turned notifications on: text, and url, what a tap opens (a page of this app, such as /a/<your id>, or a web address; by default your chat). Your replies notify them already when they're away: use this only for what they asked to be told of.", { text: STR, url: STR }, ["text"]),
+  spec("notify", "Send the user a notification now, on every device where they turned notifications on: text, and url, what a tap opens (a page of this app, such as /m/<your id>, or a web address; by default your chat). Your replies notify them already when they're away: use this only for what they asked to be told of.", { text: STR, url: STR }, ["text"]),
   spec("limits_reset", "Wake every call on this server waiting for an AI service's usage limit (other turns, summaries), when the user says a limit was reset early. Each asks again once; one still limited waits again.", {}, []),
 ];
 // the submon tool: a mon's, or (lead) a lead's, whose submons lead none
@@ -270,7 +270,7 @@ export namespace Tools {
   // the devices' skills, but those for the user only and those in a folder
   // its reader's provider lists itself (own: their real paths on this computer)
   export function skills(tools: Tools, own: ReadonlySet<string>): Block {
-    const listed = (s: Skill) => !s.user && !own.has(real(s.dir));
+    const listed = (s: Skill) => !s.user_only && !own.has(real(s.dir));
     const lines = opened(tools).flatMap(([name, d]) => d.skills.filter(listed).toSorted((a, b) => Mcp.by_name(a.name, b.name)).map((s) => "- " + name + ": " + s.name + ": " + s.description));
     return { text: lines.length === 0 ? "" : Prompts.prompt("skills") + "\n" + lines.join("\n") + "\n\n", mark: false };
   }
@@ -310,7 +310,7 @@ export namespace Tools {
   }
 
   export function at_work(tools: Tools, who: string): Block {
-    const jobs = [...tools.devices].flatMap(([device, d]) => d.bg.jobs.filter((j) => j.agent === who && j.session === undefined).map((j) => j.id + " (" + [device, j.command.replace(/\s+/g, " ").trim().slice(0, 60), Math.round((Date.now() - j.since) / 60e3) + " min"].join(", ") + ")"));
+    const jobs = [...tools.devices].flatMap(([device, d]) => d.bg.jobs.filter((j) => j.mon === who && j.submon === undefined).map((j) => j.id + " (" + [device, j.command.replace(/\s+/g, " ").trim().slice(0, 60), Math.round((Date.now() - j.since) / 60e3) + " min"].join(", ") + ")"));
     const text = (jobs.length === 0 ? "" : Prompts.prompt("jobs", { jobs: jobs.join(", ") }) + "\n") + Prompts.prompt("capacity", { capacity: Capacity.said(Capacity.now(who)) }) + "\n";
     return { text: text + "\n", mark: false };
   }
@@ -484,7 +484,7 @@ export namespace Tools {
       return { device: String(args.device), request: { name, input: { name: String(args.name) }, cwd: "main" } };
     }
     const { device, ...input } = args;
-    return { device: String(device), request: { name, input, cwd: who, ...(by.as === "submon" ? { session: by.id, ask: Submons.asks(by.id) } : {}) } };
+    return { device: String(device), request: { name, input, cwd: who, ...(by.as === "submon" ? { submon: by.id, task_index: Submons.asks(by.id) } : {}) } };
   }
 
   // Monhive's tools a submon of who's is offered, as its options say:
@@ -565,9 +565,9 @@ export namespace Tools {
       return { text: "A notification's text has 1 to " + NOTIFY + " characters.", fail: true };
     }
     if (url !== "" && !(/^\/(?!\/)/.test(url) || /^https?:\/\/[^\s]+$/i.test(url))) {
-      return { text: "url is a path of this app (/a/…) or an http(s) address.", fail: true };
+      return { text: "url is a path of this app (/m/…) or an http(s) address.", fail: true };
     }
-    Push.notify(Owner.open(), text, { title: name, url: url || "/a/" + who, tag: "notify-" + who });
+    Push.notify(Owner.open(), text, { title: name, url: url || "/m/" + who, tag: "notify-" + who });
     return { text: "Sent to the user's notifications.", fail: false };
   }
 
@@ -638,8 +638,8 @@ export namespace Tools {
   function sync(d: Device, link_id: string, fresh: (id: string) => boolean): void {
     const send = d.links.get(link_id)?.send ?? (() => {});
     const mine = [...d.requests].filter(([, j]) => j.link_id === link_id);
-    send({ $: "jobs", ids: mine.map(([id]) => id) });
-    mine.filter(([id]) => fresh(id)).forEach(([id, j]) => send({ $: "job", id, job: j.request }));
+    send({ $: "requests", ids: mine.map(([id]) => id) });
+    mine.filter(([id]) => fresh(id)).forEach(([id, j]) => send({ $: "request", id, request: j.request }));
   }
 
   export function detach(tools: Tools, link_id: string, device: string, how = "stopped"): void {
@@ -666,7 +666,7 @@ export namespace Tools {
       if (job.tag === undefined) {
         report(tools, job, ["job", device, job.id, job.since, how].join(" "), delivery_text("job", job.id, device + ": " + said));
       } else if (how !== "went away") {
-        tools.mons.get(job.agent)?.ran(job.tag, "gone", said);
+        tools.mons.get(job.mon)?.ran(job.tag, "gone", said);
       }
     }
     d.bg = { link_id: "", jobs: [] };
@@ -675,7 +675,7 @@ export namespace Tools {
   export function running(tools: Tools, device: string, link_id: string, jobs: unknown): void {
     const d = tools.devices.get(device);
     if (d !== undefined) {
-      d.bg = { link_id, jobs: items(jobs).map((j) => ({ id: text_of(get(j, "id")), agent: text_of(get(j, "agent")), command: text_of(get(j, "command")), since: Number(get(j, "since")), ...(typeof get(j, "tag") === "string" ? { tag: String(get(j, "tag")) } : {}), ...(typeof get(j, "session") === "string" ? { session: String(get(j, "session")), ask: Number(get(j, "ask") ?? 0) } : {}) })) };
+      d.bg = { link_id, jobs: items(jobs).map((j) => ({ id: text_of(get(j, "id")), mon: text_of(get(j, "mon")), command: text_of(get(j, "command")), since: Number(get(j, "since")), ...(typeof get(j, "tag") === "string" ? { tag: String(get(j, "tag")) } : {}), ...(typeof get(j, "submon") === "string" ? { submon: String(get(j, "submon")), task_index: Number(get(j, "task_index") ?? 0) } : {}) })) };
       tools.hub.change();
     }
   }
@@ -685,7 +685,7 @@ export namespace Tools {
   export function tags(tools: Tools): Array<{ device: string; mon: string; tag: string }> {
     return [...tools.devices].flatMap(([device, d]) => {
       const sent = [...d.requests.values()].flatMap((r) => (r.request.name === "run" ? [{ device, mon: r.request.cwd, tag: text_of(r.request.input.tag) }] : []));
-      return [...sent, ...d.bg.jobs.flatMap((j) => (j.tag === undefined ? [] : [{ device, mon: j.agent, tag: j.tag }]))];
+      return [...sent, ...d.bg.jobs.flatMap((j) => (j.tag === undefined ? [] : [{ device, mon: j.mon, tag: j.tag }]))];
     });
   }
 
@@ -881,12 +881,12 @@ export namespace Tools {
   // a job's report goes to the submon that started it if it can take
   // it (id: what makes it taken once), else to its mon, or, told as its
   // job, to the oldest active mon if that one is gone
-  function report(tools: Tools, job: Pick<Bg, "agent" | "session">, id: string, text: string): void {
-    if (job.session !== undefined && Submons.report(job.session, id, text)) {
+  function report(tools: Tools, job: Pick<Bg, "mon" | "submon">, id: string, text: string): void {
+    if (job.submon !== undefined && Submons.report(job.submon, id, text)) {
       return;
     }
-    const mine = tools.mons.get(job.agent);
-    (mine ?? tools.mons.get(Team.first().id))?.report(mine === undefined ? delivery_relayed(text, job.agent) : text);
+    const mine = tools.mons.get(job.mon);
+    (mine ?? tools.mons.get(Team.first().id))?.report(mine === undefined ? delivery_relayed(text, job.mon) : text);
   }
 
 }

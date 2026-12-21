@@ -17,7 +17,7 @@ type Probe = {
 
 // user: for the user to invoke, by /name in a message (its SKILL.md says
 // disable-model-invocation: true), so no prompt lists it
-export type Skill = { name: string; description: string; dir: string; user: boolean };
+export type Skill = { name: string; description: string; dir: string; user_only: boolean };
 
 type Op = { s: " " | "-" | "+"; x: string };
 
@@ -116,7 +116,7 @@ export namespace DeviceTools {
           if (!(Number.isInteger(secs) && secs >= TIMEOUT[0] && secs <= TIMEOUT[1])) {
             return { text: "shell's timeout is the seconds to wait for the command, a whole number from " + TIMEOUT[0] + " to " + TIMEOUT[1] + " (then it moves to the background). Nothing was run.", fail: true };
           }
-          return await shell(cwd, String(input.command), secs * 1e3, signal, request.session === undefined ? {} : { submon: request.session, ask: request.ask ?? 0 });
+          return await shell(cwd, String(input.command), secs * 1e3, signal, request.submon === undefined ? {} : { submon: request.submon, ask: request.task_index ?? 0 });
         }
         // a run timer's command: a job from its start, with its variables
         case "run": {
@@ -151,7 +151,7 @@ export namespace DeviceTools {
           return skill(os.homedir(), String(input.name));
         }
         case "drop": {
-          const mon = path.basename(String(input.agent));
+          const mon = path.basename(String(input.mon));
           if (mon === "main" || mon === "jobs" || mon === "") {
             return { text: "Not a mon's folder: " + mon, fail: true };
           }
@@ -215,7 +215,7 @@ export namespace DeviceTools {
     };
     const took = () => (performance.now() - start) / 1000;
     if (ended === "late" && !signal.aborted) {
-      const job: Bg = { id: job_id(jobs), agent: mon, command, since: Date.now(), ...(its.tag === undefined ? {} : { tag: its.tag }), ...(its.submon === undefined ? {} : { session: its.submon, ask: its.ask ?? 0 }) };
+      const job: Bg = { id: job_id(jobs), mon, command, since: Date.now(), ...(its.tag === undefined ? {} : { tag: its.tag }), ...(its.submon === undefined ? {} : { submon: its.submon, task_index: its.ask ?? 0 }) };
       const spool = log.file;
       log.file = path.join(jobs, job.id + ".log");
       try {
@@ -342,7 +342,7 @@ export namespace DeviceTools {
 
   function sweep(mon: string | null): number | null {
     if (mon !== null) {
-      JOBS.running.forEach((job, proc) => job.agent === mon && KILLED.add(proc));
+      JOBS.running.forEach((job, proc) => job.mon === mon && KILLED.add(proc));
     }
     for (const [proc, who] of SHELLS) {
       if ((mon === null || who === mon) && group_may_hold_job(proc)) {
@@ -655,7 +655,7 @@ export namespace DeviceTools {
       const [named, description] = [get(head, "name"), get(head, "description")];
       const ok = typeof named === "string" && /^[a-z0-9-]{1,64}$/.test(named) && typeof description === "string" && description.trim() !== "";
       if (ok && !found.has(named)) {
-        found.set(named, { name: named, description: description.trim().replace(/\s+/g, " ").slice(0, 1024), dir: path.dirname(file), user: get(head, "disable-model-invocation") === true });
+        found.set(named, { name: named, description: description.trim().replace(/\s+/g, " ").slice(0, 1024), dir: path.dirname(file), user_only: get(head, "disable-model-invocation") === true });
       }
     }
     return [...found.values()];

@@ -12,14 +12,14 @@ function away(): number {
 }
 
 async function other(k: Monhive): Promise<string> {
-  return ((await k.api("POST", "/api/agents", { name: "Other", about: "Another mon.", prompt: "You are Other." })).json.agent as { id: string }).id;
+  return ((await k.api("POST", "/api/mons", { name: "Other", about: "Another mon.", prompt: "You are Other." })).json.mon as { id: string }).id;
 }
 
 type State = { limit?: unknown; again?: { limit: boolean } | null };
 
 // the mon's chat state as the app is told it as it opens
 async function state(k: Monhive): Promise<State> {
-  const ws = new WebSocket(k.url.replace("http", "ws") + "/ws?wire=" + WIRE + "&agent=" + k.mon, { headers: { cookie: k.cookie } } as unknown as string[]);
+  const ws = new WebSocket(k.url.replace("http", "ws") + "/ws?wire=" + WIRE + "&mon=" + k.mon, { headers: { cookie: k.cookie } } as unknown as string[]);
   try {
     return await new Promise<State>((ok) => {
       ws.onmessage = (m) => {
@@ -100,7 +100,7 @@ test.concurrent("a submon waiting out a usage limit goes on as soon as another s
   const reset = away();
   await fake.next(t + ": work", { what: "error", kind: "usage-limit", reset });
   const [s] = await k.submons({ task: t + ": work", name: "la", memory: false });
-  await until("it waits on the limit", async () => (await s.page()).waits === "limit");
+  await until("it waits on the limit", async () => (await s.page()).limited === "limit");
   await fake.lift(reset);
   await k.submons({ task: t + ": more", name: "lb", memory: false });
 
@@ -113,7 +113,7 @@ test.concurrent("a message to a submon waiting out a usage limit has it ask agai
   const reset = away();
   await fake.next(t + ": work", { what: "error", kind: "usage-limit", reset });
   const [s] = await k.submons({ task: t + ": work", name: "lm", memory: false });
-  await until("it waits on the limit", async () => (await s.page()).waits === "limit");
+  await until("it waits on the limit", async () => (await s.page()).limited === "limit");
   await fake.lift(reset);
   expect((await s.say(t + ": go on", t + "-r")).status).toBe(200);
 
@@ -127,7 +127,7 @@ test.concurrent("a mon whose Claude account is switched while it waits out a usa
   await fake.next(t + ": go", { what: "error", kind: "usage-limit", reset: away() });
   await k.tell(t + ": go");
   await parked(k);
-  const r = await k.api("POST", "/api/agents/" + k.mon, { claude: "work" });
+  const r = await k.api("POST", "/api/mons/" + k.mon, { account: "work" });
   expect(r.json.error).toBeUndefined();
 
   await until("its reply", async () => (await replies(k, t + ": go")).length > 0);

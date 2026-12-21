@@ -174,7 +174,7 @@ test.concurrent("a start with a task whose branch can't be made starts none of i
   for (const [, why] of starts) {
     expect(told).toContain(why);
   }
-  expect((await k.api("GET", "/api/sessions?agent=" + k.mon)).json as unknown).toEqual([]);
+  expect((await k.api("GET", "/api/submons?mon=" + k.mon)).json as unknown).toEqual([]);
   expect(git(r, "branch", "--format=%(refname:short)").split("\n")).toEqual(["main", "monhive/kept", "side-" + t]);
 });
 
@@ -184,7 +184,7 @@ test.concurrent("a review stopped mid-run has its worktree removed once its hold
   await fake.next(t + ": review", { what: "tool", calls: [["Bash", { command: gate(t) }]] });
   const [s] = await k.submons({ task: t + ": review", name: "rs", repo: repo(), base: "main", write: false });
   await until("the command running", () => waiting(t));
-  expect((await k.api("POST", "/api/sessions/" + s.id + "/stop", {})).status).toBe(200);
+  expect((await k.api("POST", "/api/submons/" + s.id + "/stop", {})).status).toBe(200);
 
   await until("its worktree removed", () => !fs.existsSync(s.worktree));
   expect(waiting(t)).toBe(false);
@@ -220,19 +220,19 @@ for (const via of ["submon", "codex"] as const) {
 
     const parked = await until("it waits on the limit", async () => {
       const p = await s.page();
-      return p.waits === "limit" ? p : null;
+      return p.limited === "limit" ? p : null;
     });
     expect(parked).toMatchObject({ status: "running", meter: null });
     // the reset as the provider tells it, in whole seconds
     expect(Math.abs((parked.until ?? 0) - reset)).toBeLessThan(1000);
-    expect((await k.api("POST", "/api/sessions/" + s.id + "/stop", {})).status).toBe(200);
-    expect(await s.status("stopped")).toMatchObject({ waits: null, until: null });
+    expect((await k.api("POST", "/api/submons/" + s.id + "/stop", {})).status).toBe(200);
+    expect(await s.status("stopped")).toMatchObject({ limited: null, until: null });
     await fake.lift(reset);
     await fake.next(t + ": work", { what: "stall", ms: 3000 });
     await until("its holder gone", () => s.holder() === null);
-    expect((await k.api("POST", "/api/sessions/" + s.id + "/resume", {})).status).toBe(200);
+    expect((await k.api("POST", "/api/submons/" + s.id + "/resume", {})).status).toBe(200);
 
-    expect(await s.status("running")).toMatchObject({ waits: null, until: null });
+    expect(await s.status("running")).toMatchObject({ limited: null, until: null });
   });
 
   test.concurrent(via + ": a usage limit is waited out in its holder, and it goes on by itself at the reset", async () => {
@@ -255,7 +255,7 @@ for (const via of ["submon", "codex"] as const) {
     const reset = Date.now() + 3600e3;
     await fake.next(t + ": work", { what: "error", kind: "usage-limit", reset });
     const [s] = await k.submons({ task: t + ": work", name: "lr", memory: false, ...model(via) });
-    await until("its row waiting on the limit", async () => (await s.page()).waits === "limit");
+    await until("its row waiting on the limit", async () => (await s.page()).limited === "limit");
     await fake.lift(reset);
     await fake.next(t + ": it was reset", { what: "tool", calls: [["limits_reset", {}]] });
     await k.tell(t + ": it was reset");
@@ -277,7 +277,7 @@ for (const via of ["submon", "codex"] as const) {
 
     expect(s.holder()).toBe(holder);
     s.open(t);
-    expect((await s.status("done")).runs).toMatchObject([{ n: 1, status: "done", attempts: 1, report: t + " finished" }]);
+    expect((await s.status("done")).runs).toMatchObject([{ n: 1, status: "done", attempts: 1, result: t + " finished" }]);
     await until("the done wake", async () => await said(k, s.woke("done: ") + t + " finished") === 1);
     expect(await said(k, s.woke("failed:"))).toBe(0);
   });
@@ -307,8 +307,8 @@ test.concurrent("a device's job a submon's call moved to the background reports 
     const p = await s.page();
     return p.runs.length === 2 && p.status === "done" ? p : null;
   });
-  expect(done.runs[1].prompt).toMatch(new RegExp("^\\[Job j\\d+\\] box: exit 0 in \\d+ s, [\\s\\S]*" + t + "-done"));
-  expect(done.runs[1].report).toBe(t + " job over");
+  expect(done.runs[1].message).toMatch(new RegExp("^\\[Job j\\d+\\] box: exit 0 in \\d+ s, [\\s\\S]*" + t + "-done"));
+  expect(done.runs[1].result).toBe(t + " job over");
   expect(await said(k, "[Job ")).toBe(0);
 });
 
@@ -361,7 +361,7 @@ test.concurrent("one on an API key runs Monhive's loop, told to read a folder's 
   expect(results(done.log, t + "-ran").map((x) => x.ev.error)).toEqual([false]);
   expect(results(done.log, "Nothing in this chat matches.").map((x) => x.ev.error)).toEqual([false]);
   expect(new Set((await fake.seen(t + ": work")).map((x) => x.vendor))).toEqual(new Set(["claude-api"]));
-  expect(done.runs[0].report).toBe(t + " finished");
+  expect(done.runs[0].result).toBe(t + " finished");
   expect(done.meter).toEqual({ tokens: 41500, window: 1e6 });
   expect(JSON.stringify(await fake.body(t + ": work"))).toContain("read its AGENTS.md");
 });
@@ -382,7 +382,7 @@ test.concurrent("the submon tool starts every task it's given, however many, and
   expect(started).toMatch(new RegExp("This computer now: " + FACTS.source));
   const listed = await until("the list", async () => (await fake.last("w10-" + t + ": ")).at(-1)?.text);
   expect(listed).toMatch(new RegExp("This computer: " + FACTS.source));
-  expect(((await k.api("GET", "/api/sessions?agent=" + k.mon)).json as unknown as Array<{ name: string }>).map((x) => x.name).sort()).toEqual([...names].sort());
+  expect(((await k.api("GET", "/api/submons?mon=" + k.mon)).json as unknown as Array<{ name: string }>).map((x) => x.name).sort()).toEqual([...names].sort());
 });
 
 test.concurrent("a mon is told to split work into submons and judge how many from the computer's resources, which each turn tells", async () => {
@@ -411,7 +411,7 @@ test.concurrent("one is told the devices' skills, but not those Claude Code list
   expect(first).not.toContain("- box: both-" + t);
 });
 
-test.concurrent("one on a repo whose .mons/skills Claude Code doesn't list is told where they are; on one that links them into .claude/skills it isn't", async () => {
+test.concurrent("one on a repo whose .agents/skills Claude Code doesn't list is told where they are; on one that links them into .claude/skills it isn't", async () => {
   const k = await Monhive.up();
   const t = tag();
   const [apart, linked] = [repo(), repo()];

@@ -3,7 +3,7 @@ import { chat, down, fake, ROOT, tag, Monhive, until } from "../rig.ts";
 
 afterAll(down);
 
-type Shown = { name: string; about: string; prompt: string; own: boolean; leader: boolean; lines: number; manage: boolean };
+type Shown = { name: string; about: string; prompt: string; own: boolean; overview: boolean; overview_lines: number; manage: boolean };
 
 // the mon calls its settings tool with args, as the fake model is told to,
 // and ends its turn: the call's result as its chat shows it ("error: …" for
@@ -23,8 +23,8 @@ async function settings(k: Monhive, args: Record<string, unknown>): Promise<stri
 
 // the mon's settings as the app reads them (what it has unread aside)
 async function shown(k: Monhive): Promise<Shown> {
-  const all = (await k.api("GET", "/api/agents")).json as { agents: Array<Shown & { id: string; unread: number }> };
-  const { unread: _, ...a } = all.agents.find((x) => x.id === k.mon) as Shown & { unread: number };
+  const all = (await k.api("GET", "/api/mons")).json as { mons: Array<Shown & { id: string; unread: number }> };
+  const { unread: _, ...a } = all.mons.find((x) => x.id === k.mon) as Shown & { unread: number };
   return a;
 }
 
@@ -43,7 +43,7 @@ test.concurrent("a mon sets its own settings, the answer telling each change bef
     "prompt:",
   ].join("\n"));
   expect(set).toEndWith("\n-You are Monhive.\n+You are Nova.\nThey apply from your next turn.");
-  expect(await shown(k)).toMatchObject({ name: "Nova", about: "Watches the " + t + " herons.", prompt: "You are Nova.", own: false, leader: true, lines: 5 });
+  expect(await shown(k)).toMatchObject({ name: "Nova", about: "Watches the " + t + " herons.", prompt: "You are Nova.", own: false, overview: true, overview_lines: 5 });
 
   const show = await settings(k, { action: "show" });
   expect(show).toStartWith("name: Nova\nabout: Watches the " + t + " herons.\npicture: logo (a drawn look av:shape.eyes.glasses.extra.body.detail, shape: scallop, ");
@@ -84,18 +84,18 @@ test.concurrent("a system prompt a mon sets keeps the one before in its history,
   const set = await settings(k, { action: "set", prompt: mine });
   expect(set).toStartWith("Changed your settings:\nprompt:\n");
   expect(set).toEndWith("\n-You are Monhive.\n+" + mine + "\nThey apply from your next turn. Your system prompt before is kept in your prompt history: the user can revert to it in your settings in the app, or you can set it back with prompt.");
-  const history = (await k.api("GET", "/api/agents/" + k.mon + "/prompts")).json as { prompt: string; versions: Array<{ id: number; who: string | null; prompt: string }> };
+  const history = (await k.api("GET", "/api/mons/" + k.mon + "/prompts")).json as { prompt: string; versions: Array<{ id: number; who: string | null; prompt: string }> };
   expect(history.prompt).toBe(mine);
   expect(history.versions.map((v) => [v.who, v.prompt])).toEqual([["Monhive", "You are Monhive."]]);
 
-  expect((await k.api("POST", "/api/agents/" + k.mon + "/prompts", { id: history.versions[0].id })).status).toBe(200);
+  expect((await k.api("POST", "/api/mons/" + k.mon + "/prompts", { id: history.versions[0].id })).status).toBe(200);
   expect(await shown(k)).toMatchObject({ prompt: "You are Monhive.", own: false });
 });
 
 test.concurrent("a mon sets the instructions for all mons, the answer showing the change, and shows them; the owner reverts them from their history", async () => {
   const k = await Monhive.up();
   const t = tag();
-  const history = async () => (await k.api("GET", "/api/rules")).json as { prompt: string; versions: Array<{ id: number; who: string | null; prompt: string }> };
+  const history = async () => (await k.api("GET", "/api/instructions")).json as { prompt: string; versions: Array<{ id: number; who: string | null; prompt: string }> };
 
   expect(await settings(k, { action: "set", instructions: "Be brief about " + t + "." })).toBe("Changed your settings:\ninstructions:\n@@ -1,0 +1,1 @@\n+Be brief about " + t + ".\nThey apply from your next turn.");
   expect(await settings(k, { action: "set", instructions: "Be brief about " + t + ".\nAnswer in Portuguese." })).toBe([
@@ -109,10 +109,10 @@ test.concurrent("a mon sets the instructions for all mons, the answer showing th
   expect(await settings(k, { action: "show" })).toContain("\ninstructions (for all mons):\nBe brief about " + t + ".\nAnswer in Portuguese.\nprompt (the default):\n");
   expect((await history()).versions.map((v) => [v.who, v.prompt])).toEqual([["Monhive", "Be brief about " + t + "."]]);
 
-  expect((await k.api("POST", "/api/rules", { id: (await history()).versions[0].id })).status).toBe(200);
+  expect((await k.api("POST", "/api/instructions", { id: (await history()).versions[0].id })).status).toBe(200);
   expect((await history()).prompt).toBe("Be brief about " + t + ".");
   expect((await history()).versions.map((v) => [v.who, v.prompt])).toEqual([[null, "Be brief about " + t + ".\nAnswer in Portuguese."], ["Monhive", "Be brief about " + t + "."]]);
-  expect(await k.api("POST", "/api/rules", { id: -1 })).toEqual({ status: 400, json: { error: "That version is no longer kept." } });
+  expect(await k.api("POST", "/api/instructions", { id: -1 })).toEqual({ status: 400, json: { error: "That version is no longer kept." } });
 });
 
 test.concurrent("the instructions for all mons end each mon's system prompt, under their heading, as written, and are not in its own part; with none, nothing is added", async () => {
@@ -130,9 +130,9 @@ test.concurrent("the instructions for all mons end each mon's system prompt, und
 
   const [plain, own] = await system(t + ": plain");
   expect(plain).not.toContain("# Instructions for all mons");
-  expect((await k.api("POST", "/api/rules", { prompt: "Say {name} and {instructions} as they are." })).status).toBe(200);
+  expect((await k.api("POST", "/api/instructions", { prompt: "Say {name} and {instructions} as they are." })).status).toBe(200);
   expect(await system(t + ": ruled")).toEqual([plain + "\n\n# Instructions for all mons\n\nThe user's instructions for every mon of the team:\n\nSay {name} and {instructions} as they are.", own]);
-  expect((await k.api("POST", "/api/rules", { prompt: "" })).status).toBe(200);
+  expect((await k.api("POST", "/api/instructions", { prompt: "" })).status).toBe(200);
   expect(await system(t + ": none")).toEqual([plain, own]);
 });
 
@@ -141,7 +141,7 @@ test.concurrent("a mon's settings change with instructions for all mons that are
   expect(await settings(k, { action: "set", about: "Changed.", instructions: 7 })).toBe("error: instructions is text.");
   expect(await settings(k, { action: "set", about: "Changed.", picture: "head-99", instructions: "Be brief." })).toStartWith("error: No picture head-99");
   expect((await shown(k)).about).toBe("The user's assistant and first point of contact.");
-  expect(((await k.api("GET", "/api/rules")).json as { prompt: string }).prompt).toBe("");
+  expect(((await k.api("GET", "/api/instructions")).json as { prompt: string }).prompt).toBe("");
 });
 
 test.concurrent("the instructions for all mons are in every mon's model call from its next turn, a new mon's too, and not in a submon's or a compaction's", async () => {
@@ -150,11 +150,11 @@ test.concurrent("the instructions for all mons are in every mon's model call fro
   const rule = "Rule " + t + " for all.";
   await k.tell(t + ": before");
   await until("its turn", async () => (await fake.seen(t + ": before")).length > 0);
-  expect((await k.api("POST", "/api/rules", { prompt: rule })).status).toBe(200);
-  const made = (await k.api("POST", "/api/agents", { name: "Nova", about: "Watches the herons.", prompt: "You are Nova." })).json as { agent: { id: string } };
+  expect((await k.api("POST", "/api/instructions", { prompt: rule })).status).toBe(200);
+  const made = (await k.api("POST", "/api/mons", { name: "Nova", about: "Watches the herons.", prompt: "You are Nova." })).json as { mon: { id: string } };
 
   await k.tell(t + ": after " + "and a long message a summary takes in. ".repeat(14));
-  await k.tell(t + ": new", made.agent.id);
+  await k.tell(t + ": new", made.mon.id);
   // its own turn, before the submon's start sends messages that would join it
   await until("its turn", async () => (await fake.seen(t + ": after")).length > 0);
   const [s] = await k.submons({ task: t + ": sub", name: "sb" });

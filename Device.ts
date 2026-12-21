@@ -40,8 +40,8 @@ export async function run(given: string | undefined): Promise<void> {
   const { url, token, name, work } = await signin(given);
   console.log("monhive device " + name + " on " + url + ", work dir " + work);
   const query = "?tab=" + crypto.randomUUID() + "&wire=" + WIRE + "&device=" + encodeURIComponent(name) + "&work=" + encodeURIComponent(work) + "&scratch=" + encodeURIComponent(SCRATCH) + (WIN ? "&shell=PowerShell" : "");
-  const jobs = new Map<string, AbortController>();
-  const outs = new Map<string, { $: "out"; id: string; job: string; out: object } | { $: "done"; id: string; agent: string; text: string; tag?: string; ok?: boolean; session?: string }>();
+  const asked = new Map<string, AbortController>();
+  const outs = new Map<string, { $: "out"; id: string; request: string; out: object } | { $: "done"; id: string; mon: string; text: string; tag?: string; ok?: boolean; submon?: string }>();
   let ws: WebSocket | null = null;
   let quitting = false;
   let refused: boolean | null = null;
@@ -76,10 +76,10 @@ export async function run(given: string | undefined): Promise<void> {
         return;
       }
       const msg = JSON.parse(String(ev.data)) as Server;
-      if (msg.$ === "job" && !jobs.has(msg.id) && ![...outs.values()].some((o) => o.$ === "out" && o.job === msg.id)) {
-        void job(msg.id, msg.job);
-      } else if (msg.$ === "jobs") {
-        jobs.forEach((abort, id) => msg.ids.includes(id) || abort.abort());
+      if (msg.$ === "request" && !asked.has(msg.id) && ![...outs.values()].some((o) => o.$ === "out" && o.request === msg.id)) {
+        void serve(msg.id, msg.request);
+      } else if (msg.$ === "requests") {
+        asked.forEach((abort, id) => msg.ids.includes(id) || abort.abort());
       } else if (msg.$ === "ack") {
         outs.delete(msg.id);
       } else if (msg.$ === "error" && !joined) {
@@ -111,12 +111,12 @@ export async function run(given: string | undefined): Promise<void> {
       }
     };
   };
-  const job = async (id: string, request: DeviceRequest) => {
+  const serve = async (id: string, request: DeviceRequest) => {
     const abort = new AbortController();
-    jobs.set(id, abort);
-    const out = await run_job(request, url, token, abort.signal);
-    jobs.delete(id);
-    const act = { $: "out" as const, id: crypto.randomUUID(), job: id, out: sendable_or_its_size(out) };
+    asked.set(id, abort);
+    const out = await run_request(request, url, token, abort.signal);
+    asked.delete(id);
+    const act = { $: "out" as const, id: crypto.randomUUID(), request: id, out: sendable_or_its_size(out) };
     outs.set(act.id, act);
     send(act);
   };
@@ -125,7 +125,7 @@ export async function run(given: string | undefined): Promise<void> {
   // no word of its end
   JOBS.ended = (job, text, ok) => {
     if (text !== null) {
-      const done = { $: "done" as const, id: crypto.randomUUID(), agent: job.agent, text: delivery_text("job", job.id, name + ": " + text), ...(job.tag === undefined ? {} : { tag: job.tag, ok }), ...(job.session === undefined ? {} : { session: job.session }) };
+      const done = { $: "done" as const, id: crypto.randomUUID(), mon: job.mon, text: delivery_text("job", job.id, name + ": " + text), ...(job.tag === undefined ? {} : { tag: job.tag, ok }), ...(job.submon === undefined ? {} : { submon: job.submon }) };
       outs.set(done.id, done);
       send(done);
     }
@@ -147,7 +147,7 @@ export async function run(given: string | undefined): Promise<void> {
   open();
 }
 
-function run_job(request: DeviceRequest, url: string, token: string, signal: AbortSignal): Promise<Out> {
+function run_request(request: DeviceRequest, url: string, token: string, signal: AbortSignal): Promise<Out> {
   if (request.name === "host") {
     return host(request, url, token, signal);
   }

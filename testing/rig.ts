@@ -47,10 +47,10 @@ const UP: Monhive[] = [];
 const DEVICES: Bun.Subprocess[] = [];
 
 type Page = {
-  status: string; waits: string | null; until: number | null; worktree: string; archived: boolean; timers: Array<{ id: string; at: string }>;
+  status: string; limited: string | null; until: number | null; worktree: string; archived: boolean; timers: Array<{ id: string; at: string }>;
   task: string; model: string; effort: string; meter: { tokens: number; window: number } | null;
-  runs: Array<{ n: number; prompt: string; status: string; attempts: number; why: string; report: string }>;
-  says: Array<{ id: string; heard: number }>; todo: Array<{ id: number; text: string; state: string; topic: string | null }>; log: Told[];
+  runs: Array<{ n: number; message: string; status: string; attempts: number; why: string; result: string }>;
+  messages: Array<{ id: string; heard: number }>; todo: Array<{ id: number; text: string; state: string; topic: string | null }>; log: Told[];
 };
 
 export async function until<T>(what: string, f: () => T | null | undefined | false | Promise<T | null | undefined | false>, ms = 20000): Promise<T> {
@@ -155,8 +155,8 @@ export class Monhive {
     fs.writeFileSync(path.join(k.dir, "keys.json"), JSON.stringify({ openai: "sk-proj-test-" + own, ...keys }));
     await k.start();
     await k.login();
-    const mons = (await k.api("GET", "/api/agents")).json as { agents: Array<{ id: string }> };
-    k.mon = mons.agents[0].id;
+    const mons = (await k.api("GET", "/api/mons")).json as { mons: Array<{ id: string }> };
+    k.mon = mons.mons[0].id;
     return k;
   }
 
@@ -217,7 +217,7 @@ export class Monhive {
 
   // a message from the owner into a mon's chat, as the app sends one
   async tell(text: string, mon = this.mon): Promise<void> {
-    const res = await fetch(this.url + "/api/act?$=say&id=" + crypto.randomUUID() + "&sizes=&agent=" + mon, { method: "POST", headers: { cookie: this.cookie }, body: text });
+    const res = await fetch(this.url + "/api/act?$=say&id=" + crypto.randomUUID() + "&sizes=&mon=" + mon, { method: "POST", headers: { cookie: this.cookie }, body: text });
     if (res.status !== 200) {
       throw new Error("tell: " + res.status + " " + await res.text());
     }
@@ -271,7 +271,7 @@ export class Monhive {
     await fake.next(t + ": start", { what: "tool", calls: [[tool, { action: "start", tasks: tasks.map((task) => ({ model: "haiku-5.5", ...task })) }]] });
     await this.tell(t + ": start");
     return await Promise.all(tasks.map(async (task) => {
-      const row = await until("submon " + String(task.name), async () => ((await this.api("GET", "/api/sessions?agent=" + this.mon)).json as unknown as Array<{ id: string; name: string }>).find((x) => x.name === task.name));
+      const row = await until("submon " + String(task.name), async () => ((await this.api("GET", "/api/submons?mon=" + this.mon)).json as unknown as Array<{ id: string; name: string }>).find((x) => x.name === task.name));
       const s = new Submon(this, row.id, row.name);
       s.worktree = (await s.page()).worktree;
       return s;
@@ -334,7 +334,7 @@ export class Submon {
   }
 
   async page(): Promise<Page> {
-    const r = await this.k.api("GET", "/api/sessions/" + this.id + "?n=1000");
+    const r = await this.k.api("GET", "/api/submons/" + this.id + "?n=1000");
     if (r.status !== 200) {
       throw new Error("session " + this.id + ": " + r.status);
     }
@@ -349,7 +349,7 @@ export class Submon {
   }
 
   async say(text: string, request: string, mode = "steer"): Promise<{ status: number; json: Json }> {
-    return await this.k.api("POST", "/api/sessions/" + this.id + "/say", { text, request, mode });
+    return await this.k.api("POST", "/api/submons/" + this.id + "/say", { text, request, mode });
   }
 
   // what its holder logged, read with the server down too
@@ -535,12 +535,12 @@ export function repo(): string {
 
 // a mon's chat as the app shows it: each message's kind and text
 export async function chat(k: Monhive, mon = k.mon): Promise<Array<{ kind: string; text: string }>> {
-  const meta = (await k.api("GET", "/api/tree?agent=" + mon)).json as { count: number };
+  const meta = (await k.api("GET", "/api/tree?mon=" + mon)).json as { count: number };
   if (meta.count === 0) {
     return [];
   }
   const keys = Array.from({ length: meta.count }, (_, i) => "-1." + i).join(",");
-  const cards = (await k.api("GET", "/api/tree?agent=" + mon + "&get=" + keys)).json as unknown as Array<{ k?: string; t: string } | null>;
+  const cards = (await k.api("GET", "/api/tree?mon=" + mon + "&get=" + keys)).json as unknown as Array<{ k?: string; t: string } | null>;
   return cards.flatMap((c) => (c === null ? [] : [{ kind: c.k ?? "", text: c.t }]));
 }
 

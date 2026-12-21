@@ -1059,12 +1059,12 @@ function phone(chat: Chat, done: boolean): void {
 
 function ring(chat: Chat, text: string, unread: boolean): void {
   const mon = Team.get(chat.id);
-  const not = mon === null ? "not a team agent" : chat.mem.origin !== null ? "a turn from " + (Team.get(chat.mem.origin)?.name ?? "another agent") : seen(chat) ? "seen" : !unread ? "not unread" : null;
+  const not = mon === null ? "not a team mon" : chat.mem.origin !== null ? "a turn from " + (Team.get(chat.mem.origin)?.name ?? "another mon") : seen(chat) ? "seen" : !unread ? "not unread" : null;
   if (mon === null || not !== null) {
     console.log("push " + (mon?.name ?? chat.id) + ": skipped (" + not + ")");
     return;
   }
-  Push.notify(Owner.open(), text, { title: mon.name, url: "/a/" + mon.id, tag: "monhive-" + mon.id });
+  Push.notify(Owner.open(), text, { title: mon.name, url: "/m/" + mon.id, tag: "monhive-" + mon.id });
 }
 
 function after(chat: Chat): void {
@@ -1398,8 +1398,8 @@ function state(chat: Chat): Out {
   const run = chat.turn;
   const queue: Queued[] = run.queue.map(({ q }) => ({ kind: q.kind, text: shown(q.text) }));
   const sent = run.sent.flatMap(({ m }) => Array.from({ length: m.end - m.id }, (_, k) => m.id + k));
-  const bg = Tools.bg(chat.tools, (j) => j.agent === chat.who);
-  return { $: "state", agent: chat.id, busy: run.busy, wait: waits(chat), pick: chat.pick, ...config.OFFER, importing, limit: run.limit, queue, sent, sums: sums(chat), again: chat.mem.again, timers, todo: Todo.items(chat.id), mcp, skills: Tools.slashes(chat.tools), talk, bg, build: Web.BUILD, thinking: config.THINKING };
+  const bg = Tools.bg(chat.tools, (j) => j.mon === chat.who);
+  return { $: "state", mon: chat.id, busy: run.busy, wait: waits(chat), pick: chat.pick, ...config.OFFER, importing, limit: run.limit, queue, sent, sums: sums(chat), again: chat.mem.again, timers, todo: Todo.items(chat.id), mcp, skills: Tools.slashes(chat.tools), conversation: talk, bg, build: Web.BUILD, thinking: config.THINKING };
 }
 
 function sums(chat: Chat): Sums | null {
@@ -1483,7 +1483,7 @@ function greet(chat: Chat, to: To, replaced?: string): void {
 function opening(chat: Chat): string {
   const texts: string[] = [];
   const to = { data: { seen: new Set<string>() }, send: (text: string) => texts.push(text) };
-  send(to, { $: "team", agents: mon_rows() });
+  send(to, { $: "team", mons: mon_rows() });
   greet(chat, to);
   return "[" + texts.join(",").replaceAll("<", "\\u003c") + "]";
 }
@@ -1597,7 +1597,7 @@ function set_state(chat: Chat, msg: Record<string, unknown>, device: string): An
       return {};
     }
     case "out": {
-      Tools.done(chat.tools, device, String(msg.job), Wire.out(msg.out));
+      Tools.done(chat.tools, device, String(msg.request), Wire.out(msg.out));
       return {};
     }
     case "done": {
@@ -1612,16 +1612,16 @@ function set_state(chat: Chat, msg: Record<string, unknown>, device: string): An
         }
         return {};
       }
-      if (typeof msg.session === "string" && Submons.report(msg.session, String(msg.id), String(msg.text))) {
+      if (typeof msg.submon === "string" && Submons.report(msg.submon, String(msg.id), String(msg.text))) {
         return {};
       }
-      return wake(chat, { id: String(msg.id), mon: typeof msg.agent === "string" ? msg.agent : chat.who, text: String(msg.text) });
+      return wake(chat, { id: String(msg.id), mon: typeof msg.mon === "string" ? msg.mon : chat.who, text: String(msg.text) });
     }
     case "unschedule": {
       Tools.unschedule({ mem: chat.mem, timed: () => timed(chat) }, String(msg.id));
       return {};
     }
-    case "talk": {
+    case "conversation": {
       const on = msg.on === true || msg.on === "true";
       const mem = chat.mem;
       if ((mem.conversation !== null) === on) {
@@ -1793,7 +1793,7 @@ function system(chat: Chat): { system: string; own: string } {
   const mon = Team.get(chat.id);
   const name = mon?.name ?? "";
   const team = Prompts.prompt("team").split("\n").flatMap((line) => (line.includes("{name}") ? Team.active().map((a) => Prompts.fill(line, { name: a.name, about: a.about })) : [line]));
-  const rules = Team.rules();
+  const rules = Team.instructions();
   const shared = [
     Prompts.prompt("prompt"),
     Prompts.prompt("agents-md"),
@@ -1813,7 +1813,7 @@ const socks = new Set<Sock>();
 
 let tools: Tools;
 
-// /media/<agent>/<name> and /image/<agent>/<name>: a file in that mon's
+// /media/<mon>/<name> and /image/<mon>/<name>: a file in that mon's
 // store, else in any mon's (that mon deleted, or the file is with the
 // mon whose memory has the link), as a name is its file's hash; without
 // the mon (a link an early chat holds): in any mon's
@@ -1861,7 +1861,7 @@ let teamed: ReturnType<typeof setTimeout> | undefined;
 function mon_rows(): MonRow[] {
   return Team.all().map((a) => {
     const chat = chats.get(a.id);
-    return { id: a.id, name: a.name, about: a.about, picture: a.picture, unread: a.unread, last: chat === undefined ? "" : last(chat), busy: chat?.turn.busy === true, edited: EDITED.get(a.id) ?? 0, archived: a.archived, works: Submon.list(a.id).map(Submons.row), waits: Todo.items(a.id).flatMap((i) => (i.state === "waiting" ? [{ id: i.id, text: i.text, since: i.since ?? 0, noted: i.note !== undefined, ...(i.options === undefined ? {} : { options: i.options }) }] : [])) };
+    return { id: a.id, name: a.name, about: a.about, picture: a.picture, unread: a.unread, last: chat === undefined ? "" : last(chat), busy: chat?.turn.busy === true, edited: EDITED.get(a.id) ?? 0, archived: a.archived, submons: Submon.list(a.id).map(Submons.row), waiting: Todo.items(a.id).flatMap((i) => (i.state === "waiting" ? [{ id: i.id, text: i.text, since: i.since ?? 0, noted: i.note !== undefined, ...(i.options === undefined ? {} : { options: i.options }) }] : [])) };
   });
 }
 
@@ -1870,13 +1870,13 @@ function team_soon(): void {
   if (teamed === undefined) {
     teamed = setTimeout(() => {
       teamed = undefined;
-      const msg = { $: "team", agents: mon_rows() };
+      const msg = { $: "team", mons: mon_rows() };
       socks.forEach((sock) => sock.data.host === null && send(sock, msg));
     }, 100);
   }
 }
 
-function made_mon(x: unknown): Answer & { agent?: Mon } {
+function made_mon(x: unknown): Answer & { mon?: Mon } {
   const fields = Team.fields(x, null);
   const wanted = knobs(x, { overview: false, overview_lines: OVERVIEW_LINES });
   if (typeof fields === "string") {
@@ -1894,7 +1894,7 @@ function made_mon(x: unknown): Answer & { agent?: Mon } {
   Memory.save(chat.mem);
   const mon = Team.set(made.id, { ...fields, picture: own_picture(chat, fields.picture) }, null) ?? made;
   team_soon();
-  return { agent: mon };
+  return { mon };
 }
 
 // Overview as a form sent it, what it didn't send as it was
@@ -1934,7 +1934,7 @@ function mons_tool(chat: Chat, args: Record<string, unknown>): Done {
   if (action === "create") {
     const prompt = text_of(args.prompt, "").trim();
     const out = made_mon({ name, about: text_of(args.about, ""), picture: "", prompt: prompt === "" ? Team.default_prompt(name) : prompt });
-    return out.agent === undefined ? { text: out.error ?? "Not made.", fail: true } : { text: "Made " + line(out.agent) + ". Message it to brief it.", fail: false };
+    return out.mon === undefined ? { text: out.error ?? "Not made.", fail: true } : { text: "Made " + line(out.mon) + ". Message it to brief it.", fail: false };
   }
   if (!["show", "edit", "archive", "restore"].includes(action)) {
     return { text: "action is list, show, create, edit, archive or restore.", fail: true };
@@ -2006,7 +2006,7 @@ function shown(a: Mon, chat: Chat, own = false): string {
   const lines = settings_of(a, chat).filter(([k]) => !own || !k.startsWith("mcp ")).map(([k, v]) => k + ": " + v + (Object.hasOwn(more, k) ? " (" + more[k] + ")" : ""));
   const mcp = own ? [] : chat.tools.mcp.all.size === 0 ? ["mcp: none set up"] : [];
   const setups = Setup.listed(chat.id);
-  const rules = Team.rules();
+  const rules = Team.instructions();
   const after = own ? [setups.length === 0 ? "Worktree setups: none." : setups.join("\n"), rules === "" ? "instructions: none" : "instructions (for all mons):\n" + rules] : ["archived: " + (a.archived === 0 ? "no" : "yes")];
   return [...lines, ...mcp, ...after, "prompt (" + (a.prompt === null ? "the default" : own ? "your own" : "its own") + "):", Team.prompt(a)].join("\n");
 }
@@ -2120,23 +2120,23 @@ export namespace Main {
       return send(sock, { $: "ack", id: "", ...fail(err) });
     }
     if (sock.data.device !== null) {
-      const who = msg.$ === "done" ? text_of(msg.agent) : "";
+      const who = msg.$ === "done" ? text_of(msg.mon) : "";
       const chat = (who === "" ? undefined : chats.get(who)) ?? first();
       return void answer(chat, sock, msg);
     }
     const shown = chats.get(sock.data.mon);
     if (msg.$ === "open") {
       shown?.socks.delete(sock);
-      join(chat_of(text_of(msg.agent)), sock);
+      join(chat_of(text_of(msg.mon)), sock);
       sock.data.active = 0;
       return send(sock, { $: "ack", id: text_of(msg.id) });
     }
     // the link may have left the chat an act was made in since; what
     // the link would be sent of a chat, only its own
-    const id = typeof msg.agent === "string" ? msg.agent : sock.data.mon;
+    const id = typeof msg.mon === "string" ? msg.mon : sock.data.mon;
     const chat = chats.get(id);
     if (chat === undefined) {
-      return send(sock, { $: "ack", id: text_of(msg.id), error: "No agent " + id + "." });
+      return send(sock, { $: "ack", id: text_of(msg.id), error: "No mon " + id + "." });
     }
     if (chat !== shown && msg.$ === "zoom") {
       return send(sock, { $: "ack", id: text_of(msg.id) });
@@ -2146,26 +2146,26 @@ export namespace Main {
 
   async function team(req: Request): Promise<Response> {
     if (req.method === "POST") {
-      const out = made_mon(form(await req.json().catch(() => null)));
+      const out = made_mon(await req.json().catch(() => null));
       return Response.json(out, { status: out.error === undefined ? 200 : 400 });
     }
     const mons = Team.all().map((a) => {
       const mem = chats.get(a.id)?.mem;
       const chat = chats.get(a.id);
-      return { ...a, claude: a.account || config.PERSONAL, prompt: Team.prompt(a), own: a.prompt !== null, template: template(), leader: mem?.overview ?? false, lines: mem?.overview_lines ?? OVERVIEW_LINES, manage: chat === undefined ? false : manages(chat) };
+      return { ...a, account: a.account || config.PERSONAL, prompt: Team.prompt(a), own: a.prompt !== null, overview: mem?.overview ?? false, overview_lines: mem?.overview_lines ?? OVERVIEW_LINES, manage: chat === undefined ? false : manages(chat) };
     });
-    return Response.json({ agents: mons, template: template(), accounts: config.claude_accounts() });
+    return Response.json({ mons, template: template(), accounts: config.claude_accounts() });
   }
 
-  // /api/agents/<id>: edit; /archive, /restore; DELETE: delete (archived
-  // only); GET /api/agents/<id>/left: the folders a delete leaves;
+  // /api/mons/<id>: edit; /archive, /restore; DELETE: delete (archived
+  // only); GET /api/mons/<id>/left: the folders a delete leaves;
   // /prompts: GET its prompt's history, POST { id } to revert to a version
   async function mon_http(req: Request, id: string, what: string): Promise<Response> {
     const chat = chats.get(id);
     const mon = Team.get(id);
     const out = (body: Answer & { todo?: Item[] }) => Response.json(body, { status: body.error === undefined ? 200 : 400 });
     if (chat === undefined || mon === null) {
-      return out({ error: "No agent " + id + "." });
+      return out({ error: "No mon " + id + "." });
     }
     if (req.method === "GET" && what === "left") {
       return Response.json({ left: left(chat) });
@@ -2177,7 +2177,7 @@ export namespace Main {
       return out(await forget(chat));
     }
     if (req.method !== "POST") {
-      return new Response("an agent is edited with a POST", { status: 405 });
+      return new Response("a mon is edited with a POST", { status: 405 });
     }
     if (what === "archive" || what === "restore") {
       const last = what === "archive" && Team.active().every((a) => a.id === id);
@@ -2191,7 +2191,7 @@ export namespace Main {
       const items = Todo.change(id, rec(x) ? x : {});
       return out(typeof items === "string" ? { error: items } : { todo: items });
     }
-    const sent = rec(x) ? form(Object.fromEntries(Object.entries(x).filter(([k]) => APP_FIELDS.includes(k)))) : x;
+    const sent = rec(x) ? Object.fromEntries(Object.entries(x).filter(([k]) => APP_FIELDS.includes(k))) : x;
     const edited = edit_mon(chat, sent, null);
     return out(typeof edited === "string" ? { error: edited } : {});
   }
@@ -2235,7 +2235,7 @@ export namespace Main {
     chat.socks.forEach((sock) => join(first(), sock, chat.id));
     team_soon();
     for (const [device] of Tools.opened(tools)) {
-      void Tools.on_device(tools, device, { name: "drop", input: { agent: chat.who }, cwd: "main" }, AbortSignal.timeout(60e3), crypto.randomUUID());
+      void Tools.on_device(tools, device, { name: "drop", input: { mon: chat.who }, cwd: "main" }, AbortSignal.timeout(60e3), crypto.randomUUID());
     }
     await chat.writes;
     Memory.stop(chat.mem);
@@ -2244,7 +2244,7 @@ export namespace Main {
   }
 
   async function page(p: string, req: Request): Promise<Response> {
-    const chat = chat_of(new URL(req.url).searchParams.get("agent"));
+    const chat = chat_of(new URL(req.url).searchParams.get("mon"));
     const mem = chat.mem;
     switch (p) {
       case "/api/tree": {
@@ -2262,9 +2262,9 @@ export namespace Main {
         }
         const msg = { ...Object.fromEntries(new URL(req.url).searchParams), req };
         // not another mon's chat for one that is gone
-        const asked = new URL(req.url).searchParams.get("agent");
+        const asked = new URL(req.url).searchParams.get("mon");
         if (asked !== null && asked !== chat.id) {
-          return Response.json({ error: "No agent " + asked + "." }, { status: 404 });
+          return Response.json({ error: "No mon " + asked + "." }, { status: 404 });
         }
         const out = await apply(chat, msg, "");
         return Response.json(out, { status: out.status ?? (out.error === undefined ? 200 : 400) });
@@ -2272,17 +2272,17 @@ export namespace Main {
       case "/api/imported": {
         return Response.json(done(chat));
       }
-      case "/api/agents": {
+      case "/api/mons": {
         return await team(req);
       }
     }
-    if (p === "/api/sessions" || p.startsWith("/api/sessions/")) {
+    if (p === "/api/submons" || p.startsWith("/api/submons/")) {
       return await Submons.http(req, p);
     }
     if (p === "/api/tokens" || p.startsWith("/api/tokens/")) {
       return await Token.http(req, p);
     }
-    const one = /^\/api\/agents\/([a-z0-9]{1,16})(?:\/(archive|restore|left|prompts|todo))?$/.exec(p);
+    const one = /^\/api\/mons\/([a-z0-9]{1,16})(?:\/(archive|restore|left|prompts|todo))?$/.exec(p);
     if (one !== null) {
       return await mon_http(req, one[1], one[2] ?? "");
     }
@@ -2293,8 +2293,8 @@ export namespace Main {
       case "/api/settings": {
         return await settings(req);
       }
-      case "/api/rules": {
-        return await rules_http(req);
+      case "/api/instructions": {
+        return await instructions_http(req);
       }
       case "/api/pins": {
         return await pins(req);
@@ -2346,7 +2346,7 @@ export namespace Main {
       if (p === "/ws") {
         const q    = new URL(req.url).searchParams;
         const who  = Owner.hash(Owner.token(req));
-        const data = { who, tab: q.get("tab") ?? "", wire: q.get("wire"), host: q.get("device"), work: q.get("work") ?? "~/.monhive/work", scratch: q.get("scratch"), shell: q.get("shell") === "PowerShell" ? "PowerShell" : null, device: null, seen: new Set<string>(), active: 0, mon: chat_of(q.get("agent")).id, joined: Date.now() };
+        const data = { who, tab: q.get("tab") ?? "", wire: q.get("wire"), host: q.get("device"), work: q.get("work") ?? "~/.monhive/work", scratch: q.get("scratch"), shell: q.get("shell") === "PowerShell" ? "PowerShell" : null, device: null, seen: new Set<string>(), active: 0, mon: chat_of(q.get("mon")).id, joined: Date.now() };
         return server.upgrade(req, { data }) ? undefined : new Response("upgrade failed", { status: 400 });
       }
       return await page(p, req);
@@ -2419,7 +2419,7 @@ export namespace Main {
             }
             socks.add(ws);
             if (ws.data.host === null) {
-              send(ws, { $: "team", agents: mon_rows() });
+              send(ws, { $: "team", mons: mon_rows() });
               join(chat_of(ws.data.mon), ws);
             } else {
               attach(ws);
@@ -2550,14 +2550,7 @@ type Edited = { mon: Mon; changes: string[]; prompt: [string, string] | null; ke
 const EDITED = new Map<string, number>();
 
 // what the app's settings of a mon send
-const APP_FIELDS = ["name", "about", "picture", "prompt", "claude", "leader", "lines", "manage"];
-
-// the app's form's fields named as the mons and settings tools name them
-const FORM: Record<string, string> = { claude: "account", leader: "overview", lines: "overview_lines" };
-
-function form(x: unknown): unknown {
-  return rec(x) ? Object.fromEntries(Object.entries(x).map(([k, v]) => [FORM[k] ?? k, v])) : x;
-}
+const APP_FIELDS = ["name", "about", "picture", "prompt", "account", "overview", "overview_lines", "manage"];
 
 // an edit of there's settings, whoever makes it: the owner in the app (by
 // null), a mon with the mons tool, or there itself with the settings
@@ -2689,32 +2682,32 @@ function own_settings(chat: Chat, args: Record<string, unknown>): Done {
   }
   const change = Object.fromEntries(Object.entries(args).filter(([k, v]) => k !== "action" && v !== null && v !== undefined));
   const { instructions: rules, ...rest } = change;
-  const why = Team.mine_refused(change, chat.mem.overview) ?? (rules === undefined ? null : typeof rules !== "string" ? "instructions is text." : Team.rules_wrong(rules));
+  const why = Team.mine_refused(change, chat.mem.overview) ?? (rules === undefined ? null : typeof rules !== "string" ? "instructions is text." : Team.instructions_wrong(rules));
   if (why !== null) {
     return { text: why, fail: true };
   }
   const out = edit_mon(chat, rest, chat);
-  const was = Team.rules();
+  const was = Team.instructions();
   if (typeof out !== "string" && typeof rules === "string") {
-    Team.rules_set(rules, name(chat));
+    Team.instructions_set(rules, name(chat));
   }
-  const now = Team.rules();
+  const now = Team.instructions();
   return edit_answer(out, true, was === now ? null : [was, now]);
 }
 
-// /api/rules: GET the instructions for all mons and their history; POST
+// /api/instructions: GET the instructions for all mons and their history; POST
 // { prompt } to set them, or { id } to revert to a version, as the owner
-async function rules_http(req: Request): Promise<Response> {
+async function instructions_http(req: Request): Promise<Response> {
   if (req.method === "GET") {
-    return Response.json({ prompt: Team.rules(), versions: Team.rules_versions() });
+    return Response.json({ prompt: Team.instructions(), versions: Team.instructions_versions() });
   }
   if (req.method !== "POST") {
     return new Response("the instructions for all mons are read or set", { status: 405 });
   }
   const x: unknown = await req.json().catch(() => null);
   const id = get(x, "id");
-  const prompt = id === undefined ? get(x, "prompt") : Team.rules_versions().find((v) => v.id === id)?.prompt;
-  const why = typeof prompt === "string" ? Team.rules_set(prompt, null) : id === undefined ? "prompt is text." : "That version is no longer kept.";
+  const prompt = id === undefined ? get(x, "prompt") : Team.instructions_versions().find((v) => v.id === id)?.prompt;
+  const why = typeof prompt === "string" ? Team.instructions_set(prompt, null) : id === undefined ? "prompt is text." : "That version is no longer kept.";
   return Response.json(why === null ? {} : { error: why }, { status: why === null ? 200 : 400 });
 }
 

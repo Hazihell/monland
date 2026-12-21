@@ -2,7 +2,7 @@ const CACHE = "monhive-shell-{build}";
 // the files a page needs to open offline, as the server names this build's
 const SHELL = "{shell}".split(" ");
 const PAGES = ["/", "/settings", "/new"];
-// an agent's replies in its one notification, newest first
+// a mon's replies in its one notification, newest first
 const SHOWN = 5;
 
 self.addEventListener("install", (ev) => {
@@ -16,7 +16,7 @@ self.addEventListener("activate", (ev) => {
 self.addEventListener("fetch", (ev) => {
   const req = ev.request;
   const url = new URL(req.url);
-  const page = req.mode === "navigate" && (PAGES.includes(url.pathname) || /^\/a\/[a-z0-9]+(\/edit|\/look|\/running|\/memory|\/tree|\/w\/[0-9a-f]{8})?$/.test(url.pathname));
+  const page = req.mode === "navigate" && (PAGES.includes(url.pathname) || /^\/m\/[a-z0-9]+(\/edit|\/look|\/running|\/todo|\/memory|\/tree|\/s\/[0-9a-f]{8})?$/.test(url.pathname));
   if (req.method !== "GET" || url.origin !== location.origin || !(page || SHELL.includes(url.pathname))) {
     return;
   }
@@ -39,7 +39,7 @@ async function kept(req, key) {
   return res;
 }
 
-// a reply of an agent: its name and chat; no picture, which Android would
+// a reply of a mon: its name and chat; no picture, which Android would
 // show on the right, not where a messaging app has it, but Monhive's mark
 // in the status bar
 self.addEventListener("push", (ev) => {
@@ -52,8 +52,8 @@ self.addEventListener("push", (ev) => {
 
 // every push shows: the server pushes none for a chat in view.
 // Pushes show one after another, each after the one before, failed or not:
-// one that read an agent's notification while another was shown lost the
-// other's line, even of another agent's
+// one that read a mon's notification while another was shown lost the
+// other's line, even of another mon's
 let showing = Promise.resolve();
 
 function notify(msg) {

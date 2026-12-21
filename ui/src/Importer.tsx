@@ -45,7 +45,7 @@ export default function Importer({ mon, shut }: { mon: string; shut: () => void 
   useEffect(() => {
     box.current?.showModal();
     box.current?.focus();
-    void fetch("/api/imported?agent=" + encodeURIComponent(mon)).then((res) => res.json()).then((d) => setDone(d as Import.Done), () => {});
+    void fetch("/api/imported?mon=" + encodeURIComponent(mon)).then((res) => res.json()).then((d) => setDone(d as Import.Done), () => {});
   }, [mon]);
 
   const reads = [...found.values()];

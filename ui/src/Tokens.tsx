@@ -22,7 +22,7 @@ export function Tokens(): ReactNode {
   const load = () => void fetch("/api/tokens").then((res) => (res.ok ? (res.json() as Promise<Row[]>) : null), () => null).then(setRows);
   useEffect(load, []);
   const make = async () => {
-    const out = await post("/api/tokens", { agent: mon || mons[0]?.id || "", name });
+    const out = await post("/api/tokens", { mon: mon || mons[0]?.id || "", name });
     if (out.error !== undefined) {
       note(text_of(out.error));
       return;

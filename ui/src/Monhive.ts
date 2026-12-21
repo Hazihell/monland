@@ -38,8 +38,8 @@ type Monhive = {
   welcome   : boolean;
 };
 
-const MON = /^\/a\/([a-z0-9]{1,16})/;
-const LAST  = "monhive.agent";
+const MON = /^\/m\/([a-z0-9]{1,16})/;
+const LAST  = "monhive.mon";
 // this browser's own: that it is signed in, the team, and each chat's last
 // screens, drawn before the link is up
 const SIGNED = "monhive.signed";
@@ -61,7 +61,7 @@ const PAGE = document.documentElement.dataset;
 const v = View.view_new(MON.exec(location.pathname)?.[1] ?? localStorage.getItem(LAST) ?? PAGE.first ?? "");
 
 // the chat on screen, counted read by the server while the window has focus
-const SEEN = { agent: null as string | null, at: 0, on: false, ws: null as WebSocket | null };
+const SEEN = { mon: null as string | null, at: 0, on: false, ws: null as WebSocket | null };
 
 export const useMonhive = create<Monhive>(() => ({ signed: null, mon: v.mon, loaded: false, greeted: false, offline: false, team: [], rows: [], tail: [], stoppable: false, mood: "idle", timers: [], todo: [], jobs: [], talk: null, knobs: [], mcp: [], skills: [], hearing: false, importing: null, note: "", stale: false, intro: localStorage.getItem(INTRO) === null && !new URLSearchParams(location.search).has("skip"), welcome: false }));
 
@@ -94,7 +94,7 @@ export function mood_of(m: MonRow, s: { mon: string; loaded: boolean; mood: Mood
 type SubmonMood = "sleeping" | "working" | "error" | "done";
 
 export function submon_mood(w: SubmonRow): SubmonMood | null {
-  return w.waits === "limit" ? "sleeping"
+  return w.limited === "limit" ? "sleeping"
     : w.status === "running" ? "working"
     : w.status === "failed" ? "error"
     : w.status === "done" && w.untold ? "done"
@@ -157,7 +157,7 @@ function paint(): void {
     timers    : v.timers,
     todo      : v.todo,
     jobs      : v.bg,
-    talk      : v.talk,
+    talk      : v.conversation,
     knobs     : View.view_pick(v),
     mcp     : v.mcp,
     skills    : v.skills,
@@ -168,7 +168,7 @@ function paint(): void {
 }
 
 function seen(): void {
-  const on = SEEN.agent === v.mon && document.visibilityState === "visible" && document.hasFocus();
+  const on = SEEN.mon === v.mon && document.visibilityState === "visible" && document.hasFocus();
   const ws = v.ws;
   if (ws === null || !v.up || ws.readyState !== WebSocket.OPEN || (ws === SEEN.ws && on === SEEN.on && (!on || Date.now() - SEEN.at < View.USE_PING))) {
     return;
@@ -268,7 +268,7 @@ function copy_draw(): void {
   const team = parsed(localStorage.getItem(TEAM));
   View.view_adopt(v, Array.isArray(opening) ? (opening as Server[]) : []);
   if (v.team.length === 0 && get(team, "wire") === WIRE && Array.isArray(get(team, "team"))) {
-    v.team = (get(team, "team") as Array<Omit<MonRow, "waits"> & { waits?: Waiting[] }>).map((m) => ({ ...m, waits: m.waits ?? [] }));
+    v.team = (get(team, "team") as Array<Omit<MonRow, "waiting"> & { waiting?: Waiting[] }>).map((m) => ({ ...m, waiting: m.waiting ?? [] }));
   }
   copy_take();
 }
@@ -478,7 +478,7 @@ export async function boot(go: (url: string) => void): Promise<void> {
 // false holds a mon for one of its pages (what runs, its memory)
 // without its chat on screen
 export function show(mon: string | null, read = true): void {
-  SEEN.agent = read ? mon : null;
+  SEEN.mon = read ? mon : null;
   for (const out of mon === null ? [] : View.view_switch(v, mon)) {
     View.link_send(v, out);
   }
@@ -518,7 +518,7 @@ export function voice(audio: Blob): Promise<Answer> {
 // past chats, read in this browser, into a mon's memory
 export function import_send(mon: string, body: () => Promise<Blob>): Promise<Answer> {
   return new Promise((done) => {
-    View.link_send(v, { $: "import", body, agent: mon }, done);
+    View.link_send(v, { $: "import", body, mon }, done);
     draw();
   });
 }

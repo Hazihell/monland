@@ -55,5 +55,5 @@ export function refs_clear(mon: string): void {
 }
 
 export function ref_md(mon: string, r: Ref): string {
-  return "[Todo " + r.id + (r.label === "" ? "" : ": " + r.label) + "](/a/" + mon + "/todo#" + r.id + ")";
+  return "[Todo " + r.id + (r.label === "" ? "" : ": " + r.label) + "](/m/" + mon + "/todo#" + r.id + ")";
 }

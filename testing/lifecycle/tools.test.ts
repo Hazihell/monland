@@ -70,7 +70,7 @@ for (const via of VIAS) {
 test.concurrent("a chain of messages between two mons goes on as long as they send them", async () => {
   const k = await Monhive.up();
   const t = tag();
-  const other = ((await k.api("POST", "/api/agents", { name: "Other", about: "Another agent.", prompt: "You are Other." })).json as { agent: { id: string } }).agent.id;
+  const other = ((await k.api("POST", "/api/mons", { name: "Other", about: "Another agent.", prompt: "You are Other." })).json as { mon: { id: string } }).mon.id;
   const to = (n: number) => (n % 2 === 1 ? "Other" : "Monhive");
   await fake.next(t + ": start the chain", { what: "tool", calls: [["message", { mon: "Other", text: t + "-m1" }]] });
   for (let n = 1; n < 7; n++) {

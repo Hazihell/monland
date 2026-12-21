@@ -18,7 +18,7 @@ import { Dots } from "./Pages.tsx";
 const NO_SUBMONS: SubmonRow[] = [];
 
 export function useSubmons(mon: string): SubmonRow[] {
-  return useMonhive((s) => s.team.find((m) => m.id === mon)?.works ?? NO_SUBMONS);
+  return useMonhive((s) => s.team.find((m) => m.id === mon)?.submons ?? NO_SUBMONS);
 }
 
 export function submon_live(w: SubmonRow): boolean {
@@ -27,7 +27,7 @@ export function submon_live(w: SubmonRow): boolean {
 
 // the submons a lead started, newest first
 export function led_by(submons: SubmonRow[], w: SubmonRow): SubmonRow[] {
-  return submons.filter((x) => x.parent === w.id);
+  return submons.filter((x) => x.lead === w.id);
 }
 
 // whether a stop does something to it: it runs, has submons at work, or
@@ -77,7 +77,7 @@ function plain(said: string): string {
 }
 
 function submon_state(w: SubmonRow, now: number): string {
-  return w.waits === "limit" ? "Usage limit · " + (w.until === null || w.until <= now ? "trying again" : "resets " + clock(w.until, now))
+  return w.limited === "limit" ? "Usage limit · " + (w.until === null || w.until <= now ? "trying again" : "resets " + clock(w.until, now))
     : w.status === "running" ? ""
     : STATES[w.status];
 }
@@ -85,7 +85,7 @@ function submon_state(w: SubmonRow, now: number): string {
 // what it does, in words, tinted by it
 export function SubmonState({ w, now }: { w: SubmonRow; now: number }): ReactNode {
   const said = submon_state(w, now);
-  return said === "" ? null : <span className={"state " + (w.waits === null ? w.status : "waiting")}>{said}</span>;
+  return said === "" ? null : <span className={"state " + (w.limited === null ? w.status : "waiting")}>{said}</span>;
 }
 
 function submon_how(w: SubmonRow): ReactNode[] {
@@ -118,7 +118,7 @@ export function SubmonStop({ submons, w }: { submons: SubmonRow[]; w: SubmonRow 
 
 // the server's answer, or null when it refused (said in a note)
 export async function submon_act(id: string, act: "say" | "stop" | "resume" | "archive", body: object = {}): Promise<Record<string, unknown> | null> {
-  const out = await post("/api/sessions/" + id + "/" + act, body);
+  const out = await post("/api/submons/" + id + "/" + act, body);
   if (out.ok !== true) {
     note(text_of(out.error, "Could not " + act + " the submon."));
     return null;
@@ -137,15 +137,15 @@ function submon_stop(submons: SubmonRow[], w: SubmonRow): void {
 export function SubmonRows({ mon, ended }: { mon: string; ended: boolean }): ReactNode {
   const submons = useSubmons(mon);
   const now = useNow(submons.some(submon_live));
-  const leads = submons.filter((w) => !submons.some((x) => x.id === w.parent));
+  const leads = submons.filter((w) => !submons.some((x) => x.id === w.lead));
   const shown = leads.filter((w) => submon_stoppable(submons, w) !== ended).flatMap((w) => [w, ...led_by(submons, w)]);
   const rows = shown.map((w) => {
-    const sub = submons.some((x) => x.id === w.parent);
+    const sub = submons.some((x) => x.id === w.lead);
     const waits = submon_waits(submons, w, now);
     const stoppable = submon_stoppable(submons, w);
     return (
       <div key={w.id} className={"item work" + (sub ? " sub" : "")}>
-        <Link to="/a/$agent/w/$id" params={{ agent: mon, id: w.id }} className="go">
+        <Link to="/m/$mon/s/$submon" params={{ mon: mon, submon: w.id }} className="go">
           <SubmonFace w={w} size={sub ? 28 : 32} />
           <p>
             <span className="named"><b className="font-semibold">{w.name}</b><small><SubmonLine w={w} now={now} waits={waits} /></small></span>

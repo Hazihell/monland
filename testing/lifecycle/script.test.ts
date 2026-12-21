@@ -13,7 +13,7 @@ type Json = Record<string, unknown>;
 
 // a token made in the app's settings for mon, its secret and id
 async function token(k: Monhive, name: string, mon = k.mon): Promise<{ secret: string; id: string }> {
-  const r = await k.api("POST", "/api/tokens", { agent: mon, name });
+  const r = await k.api("POST", "/api/tokens", { mon: mon, name });
   return { secret: String(r.json.secret), id: String(r.json.id) };
 }
 
@@ -38,7 +38,7 @@ async function settled(k: Monhive, t: string): Promise<void> {
 }
 
 async function mon_add(k: Monhive, name: string): Promise<string> {
-  return String(((await k.api("POST", "/api/agents", { name, about: "Another mon.", prompt: "You are " + name + "." })).json.agent as Json).id);
+  return String(((await k.api("POST", "/api/mons", { name, about: "Another mon.", prompt: "You are " + name + "." })).json.mon as Json).id);
 }
 
 test.concurrent("a token acts as its mon and nothing more: none, a stranger's or a revoked one is refused, it signs nothing else in, reaches no other mon's submons and calls only the scripts' tools", async () => {
@@ -53,7 +53,7 @@ test.concurrent("a token acts as its mon and nothing more: none, a stranger's or
   expect((await script_call(k, "", "POST", "/api/script/notify", { text: "x" })).status).toBe(401);
   expect((await script_call(k, "monhive_" + "0".repeat(43), "POST", "/api/script/notify", { text: "x" })).status).toBe(401);
   expect((await script_call(k, mine.secret, "GET", "/api/me")).status).toBe(401);
-  expect((await script_call(k, mine.secret, "POST", "/api/sessions/" + s.id + "/stop")).status).toBe(401);
+  expect((await script_call(k, mine.secret, "POST", "/api/submons/" + s.id + "/stop")).status).toBe(401);
   expect(await script_call(k, mine.secret, "POST", "/api/script/schedule", { message: "x", at: "2099-01-01 10:00", zone: "UTC" })).toEqual({ status: 409, json: { error: "No tool schedule for a script: message, submon, notify." } });
   expect(await script_call(k, theirs.secret, "POST", "/api/script/submon", { action: "read", name: "kept" })).toEqual({ status: 409, json: { error: "You have no submon \"kept\". Yours: none." } });
   expect((await script_call(k, theirs.secret, "GET", "/api/script/submon/" + s.id)).status).toBe(404);
@@ -61,7 +61,7 @@ test.concurrent("a token acts as its mon and nothing more: none, a stranger's or
 
   expect((await k.api("POST", "/api/tokens/" + mine.id + "/revoke", {})).status).toBe(200);
   expect((await script_call(k, mine.secret, "POST", "/api/script/submon", { action: "list" })).status).toBe(401);
-  expect((await k.api("POST", "/api/agents/" + other + "/archive", {})).status).toBe(200);
+  expect((await k.api("POST", "/api/mons/" + other + "/archive", {})).status).toBe(200);
   expect(await script_call(k, theirs.secret, "POST", "/api/script/submon", { action: "list" })).toEqual({ status: 403, json: { error: "Other is archived: restore it first." } });
 });
 
@@ -110,10 +110,10 @@ test.concurrent("an ephemeral submon is archived once its run is over, its folde
   const r = await script_call(k, secret, "POST", "/api/script/submon", { action: "start", tasks: [{ task: t + ": brief", name: "eph", model: "haiku-5.5", ephemeral: true }] });
   const id = String(((r.json.started as Json[])[0]).id);
   const page = await until("its archive", async () => {
-    const p = (await k.api("GET", "/api/sessions/" + id)).json;
+    const p = (await k.api("GET", "/api/submons/" + id)).json;
     return p.archived === true ? p : null;
   });
-  expect([page.status, (page.runs as Json[])[0].report]).toEqual(["done", "kept-" + t]);
+  expect([page.status, (page.runs as Json[])[0].result]).toEqual(["done", "kept-" + t]);
   expect(fs.existsSync(String(page.worktree))).toBe(false);
   const projects = path.join(k.home, ".claude", "projects");
   expect(fs.readdirSync(projects).filter((f) => f.endsWith("-sessions-eph"))).toEqual([]);
@@ -157,7 +157,7 @@ test.concurrent("a script's notification reaches the owner's browsers through th
   expect((await k.api("POST", "/api/webpush", { endpoint, keys: { p256dh: ua.getPublicKey().toString("base64url"), auth: auth.toString("base64url") } })).status).toBe(200);
   const { secret } = await token(k, "alerts");
 
-  expect(await monhive(k, secret, ["notify", "alert-" + t, "--url", "ftp://example.com/page"])).toEqual({ code: 1, out: "", err: "monhive: url is a path of this app (/a/…) or an http(s) address.\n" });
+  expect(await monhive(k, secret, ["notify", "alert-" + t, "--url", "ftp://example.com/page"])).toEqual({ code: 1, out: "", err: "monhive: url is a path of this app (/m/…) or an http(s) address.\n" });
   expect(await monhive(k, secret, ["notify", "alert-" + t, "--url", "https://example.com/page"])).toEqual({ code: 0, out: "Sent to the user's notifications.\n", err: "" });
   const [push] = await until("its push", async () => (await fake.pushes("/sub-" + t)).at(0) && (await fake.pushes("/sub-" + t)));
   expect(push.headers["content-encoding"]).toBe("aes128gcm");
@@ -304,11 +304,11 @@ test.concurrent("monhive token makes a token on the server's computer, shown onc
   expect((await script_call(k, secret, "POST", "/api/script/submon", { action: "list" })).status).toBe(401);
 });
 
-type Run = { id: string; job: { cwd: string; input: { tag: string; env: { MONHIVE_TOKEN: string } } } };
+type Run = { id: string; request: { cwd: string; input: { tag: string; env: { MONHIVE_TOKEN: string } } } };
 
 // the runs of run timers the server sent a link
 function runs(l: Link): Run[] {
-  return l.sent.filter((m) => m.$ === "job" && (m.job as Json).name === "run") as Run[];
+  return l.sent.filter((m) => m.$ === "request" && (m.request as Json).name === "run") as Run[];
 }
 
 // a run timer's run sent to device box, which a scripted link stands for:
@@ -329,16 +329,16 @@ async function sent(k: Monhive): Promise<{ id: string; signin: string; box: Link
 async function owed_while_running(k: Monhive): Promise<{ signin: string; still: Json[] }> {
   const { id, signin, run } = await sent(k);
   await due(k, id);
-  return { signin, still: [{ id: "j1", agent: run.job.cwd, command: "sleep 600", since: Date.now(), tag: run.job.input.tag }] };
+  return { signin, still: [{ id: "j1", mon: run.request.cwd, command: "sleep 600", since: Date.now(), tag: run.request.input.tag }] };
 }
 
 test.concurrent("a run its device answers it couldn't start is over: its token revoked", async () => {
   const k = await Monhive.up();
   const { box, run } = await sent(k);
-  const secret = run.job.input.env.MONHIVE_TOKEN;
+  const secret = run.request.input.env.MONHIVE_TOKEN;
   expect((await script_call(k, secret, "POST", "/api/script/submon", { action: "list" })).status).toBe(200);
 
-  await box.say({ $: "out", job: run.id, out: { text: "ENOENT: no such file or directory, mkdir", fail: true } });
+  await box.say({ $: "out", request: run.id, out: { text: "ENOENT: no such file or directory, mkdir", fail: true } });
   expect((await script_call(k, secret, "POST", "/api/script/submon", { action: "list" })).status).toBe(401);
 });
 
@@ -424,7 +424,7 @@ test.concurrent("a device's sign-in, which a mon may read on its computer, can't
   const made = await token(k, "kept");
   const as_device = (p: string, body: Json) => fetch(k.url + p, { method: "POST", headers: { authorization: "Bearer " + signin, "content-type": "application/json" }, body: JSON.stringify(body) });
 
-  expect((await as_device("/api/tokens", { agent: k.mon, name: "stolen" })).status).toBe(403);
+  expect((await as_device("/api/tokens", { mon: k.mon, name: "stolen" })).status).toBe(403);
   expect((await as_device("/api/tokens/" + made.id + "/revoke", {})).status).toBe(403);
   expect((await script_call(k, made.secret, "POST", "/api/script/submon", { action: "list" })).status).toBe(200);
 });

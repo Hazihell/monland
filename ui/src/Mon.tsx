@@ -13,15 +13,15 @@ import { Versions } from "./Versions.tsx";
 const Importer = lazy(() => import("./Importer.tsx"));
 
 // a mon as its settings read and save it
-type MonSettings = { id: string; name: string; about: string; picture: string; prompt: string; own: boolean; template: string; archived: number; leader: boolean; lines: number; manage: boolean; claude: string };
-type All = { agents: MonSettings[]; template: string; accounts: string[] };
-type Form = Pick<MonSettings, "name" | "about" | "picture" | "prompt" | "leader" | "manage" | "claude"> & { lines: string };
+type MonSettings = { id: string; name: string; about: string; picture: string; prompt: string; own: boolean; archived: number; overview: boolean; overview_lines: number; manage: boolean; account: string };
+type All = { mons: MonSettings[]; template: string; accounts: string[] };
+type Form = Pick<MonSettings, "name" | "about" | "picture" | "prompt" | "overview" | "manage" | "account"> & { overview_lines: string };
 
 const NAME = 24;
 const ABOUT = 120;
 
 async function mons_read(): Promise<All | null> {
-  const res = await fetch("/api/agents").catch(() => null);
+  const res = await fetch("/api/mons").catch(() => null);
   return res?.ok === true ? ((await res.json().catch(() => null)) as All | null) : null;
 }
 
@@ -43,7 +43,7 @@ async function picture_up(file: File, mon: string): Promise<string> {
   canvas.width = canvas.height = Math.min(256, side);
   canvas.getContext("2d")?.drawImage(img, (img.width - side) / 2, (img.height - side) / 2, side, side, 0, 0, canvas.width, canvas.height);
   const blob = await new Promise<Blob | null>((ok) => canvas.toBlob(ok, "image/png"));
-  const res = await fetch("/api/media?name=picture.png&agent=" + encodeURIComponent(mon), { method: "POST", body: blob });
+  const res = await fetch("/api/media?name=picture.png&mon=" + encodeURIComponent(mon), { method: "POST", body: blob });
   const out = (await res.json()) as { url?: string; error?: string };
   if (out.url === undefined) {
     throw new Error(out.error ?? "HTTP " + res.status);
@@ -78,7 +78,7 @@ function McpSwitches({ mon }: { mon: string }): ReactNode {
       {servers.length === 0 ? <p className="lede">None set up. Add them as <code>mcp</code> in a device's own config.json: they run on that device.</p> : servers.map((p) => (
         <label key={p.name} className="set">
           <span>{p.name}</span>
-          <input type="checkbox" role="switch" className="switch" checked={p.on} onChange={() => act({ $: "Plug", name: p.name })} />
+          <input type="checkbox" role="switch" className="switch" checked={p.on} onChange={() => act({ $: "McpSwitch", name: p.name })} />
         </label>
       ))}
     </>
@@ -96,24 +96,24 @@ function Fields({ a, all }: { a: MonSettings | null; all: All }): ReactNode {
     about   : a?.about ?? "",
     picture : a?.picture ?? look_text(look_of("", seed)),
     prompt  : a?.prompt ?? "",
-    leader  : a?.leader ?? false,
+    overview: a?.overview ?? false,
     manage  : a?.manage ?? false,
-    claude  : a?.claude ?? all.accounts[0] ?? "",
-    lines   : String(a?.lines ?? OVERVIEW_LINES),
+    account : a?.account ?? all.accounts[0] ?? "",
+    overview_lines: String(a?.overview_lines ?? OVERVIEW_LINES),
   }));
   const [form, setForm] = useState(first);
   // what the server has, as far as this page knows: an edit sends only what
   // differs, so it keeps what a mon changed meanwhile
   const kept = useRef(first);
   // the prompt follows the name until it is written by hand
-  const [template, setTemplate] = useState(a === null ? all.template : a.own ? null : a.template);
+  const [template, setTemplate] = useState(a?.own === true ? null : all.template);
   const [why, setWhy] = useState("");
   const [busy, setBusy] = useState(false);
   const [saved, setSaved] = useState(0);
   const [importing, setImporting] = useState(false);
   const saves = useRef(Promise.resolve());
   const file = useRef<HTMLInputElement>(null);
-  const accounts = all.accounts.includes(form.claude) || form.claude === "" ? all.accounts : [...all.accounts, form.claude];
+  const accounts = all.accounts.includes(form.account) || form.account === "" ? all.accounts : [...all.accounts, form.account];
   // its settings changed elsewhere (by the mon itself, or another page): read
   // again, each field not being edited here taken as the server has it now
   const edited = useMonhive((s) => s.team.find((m) => m.id === a?.id)?.edited ?? 0);
@@ -125,32 +125,32 @@ function Fields({ a, all }: { a: MonSettings | null; all: All }): ReactNode {
     seen.current = edited;
     const typed = form.prompt !== kept.current.prompt;
     void mons_read().then((got) => {
-      const now = got?.agents.find((x) => x.id === a.id);
-      if (now === undefined) {
+      const now = got?.mons.find((x) => x.id === a.id);
+      if (got === null || now === undefined) {
         return;
       }
       const was = kept.current;
-      const fresh: Form = { name: now.name, about: now.about, picture: now.picture, prompt: now.prompt, leader: now.leader, manage: now.manage, claude: now.claude, lines: String(now.lines) };
+      const fresh: Form = { name: now.name, about: now.about, picture: now.picture, prompt: now.prompt, overview: now.overview, manage: now.manage, account: now.account, overview_lines: String(now.overview_lines) };
       kept.current = fresh;
       setForm((f) => Object.fromEntries(Object.entries(f).map(([k, v]) => [k, v === was[k as keyof Form] ? fresh[k as keyof Form] : v])) as Form);
       if (fresh.prompt !== was.prompt) {
         setSaved((n) => n + 1);
         if (!typed) {
-          setTemplate(now.own ? null : now.template);
+          setTemplate(now.own ? null : got.template);
         }
       }
     });
   }, [a, edited, form.prompt]);
 
   const send = (next: Form) => {
-    holds("agent", true);
+    holds("mon", true);
     const last = saves.current.then(async () => {
       // a prompt that follows the name is the server's to follow
-      const changed = a === null ? { ...next, ...(accounts.length < 2 ? { claude: undefined } : {}) } : Object.fromEntries(Object.entries(next).filter(([k, v]) => kept.current[k as keyof Form] !== v && !(k === "prompt" && template !== null)));
+      const changed = a === null ? { ...next, ...(accounts.length < 2 ? { account: undefined } : {}) } : Object.fromEntries(Object.entries(next).filter(([k, v]) => kept.current[k as keyof Form] !== v && !(k === "prompt" && template !== null)));
       if (Object.keys(changed).length === 0) {
         return;
       }
-      const out = await post("/api/agents" + (a === null ? "" : "/" + a.id), changed);
+      const out = await post("/api/mons" + (a === null ? "" : "/" + a.id), changed);
       setWhy(out.error === undefined ? "" : text_of(out.error));
       if (out.error !== undefined) {
         return;
@@ -160,9 +160,9 @@ function Fields({ a, all }: { a: MonSettings | null; all: All }): ReactNode {
         setSaved((n) => n + 1);
       }
       if (a === null) {
-        void navigate({ to: "/a/$agent", params: { agent: text_of(get(out.agent, "id")) } });
+        void navigate({ to: "/m/$mon", params: { mon: text_of(get(out.mon, "id")) } });
       }
-    }).finally(() => holds("agent", saves.current !== last));
+    }).finally(() => holds("mon", saves.current !== last));
     saves.current = last;
     return last;
   };
@@ -191,14 +191,14 @@ function Fields({ a, all }: { a: MonSettings | null; all: All }): ReactNode {
   };
   const archive = () => {
     if (a !== null && confirm("Archive " + a.name + "? It leaves the team. A running turn and its jobs finish; its timers pause. Settings can restore it.")) {
-      void post("/api/agents/" + a.id + "/archive", {}).then((out) => (out.error === undefined ? void navigate({ to: "/", replace: true }) : note(text_of(out.error))));
+      void post("/api/mons/" + a.id + "/archive", {}).then((out) => (out.error === undefined ? void navigate({ to: "/", replace: true }) : note(text_of(out.error))));
     }
   };
 
   return (
     <section className="page settings">
       <header className="head">
-        {a === null ? <Back to="/" label="Back to your mons" /> : <Back to={"/a/" + a.id} label="Back to the chat" />}
+        {a === null ? <Back to="/" label="Back to your mons" /> : <Back to={"/m/" + a.id} label="Back to the chat" />}
         <h1>{a === null ? "New mon" : form.name}</h1>
       </header>
       <div className="scroll">
@@ -208,7 +208,7 @@ function Fields({ a, all }: { a: MonSettings | null; all: All }): ReactNode {
             <div className="flex flex-wrap justify-center gap-2">
               {a === null
                 ? <button type="button" className="pillbtn small" onClick={() => set({ picture: look_text(look_of("", String(Math.random()))) })}><ShuffleIcon size={18} weight="bold" />Another look</button>
-                : <Link to="/a/$agent/look" params={{ agent: a.id }} className="pillbtn small"><Avatar look={look_of(form.picture, a.id)} size={22} />Draw its look</Link>}
+                : <Link to="/m/$mon/look" params={{ mon: a.id }} className="pillbtn small"><Avatar look={look_of(form.picture, a.id)} size={22} />Draw its look</Link>}
               <button type="button" className="pillbtn small" disabled={busy} onClick={() => file.current?.click()}><UploadSimpleIcon size={18} weight="bold" />{busy ? "Uploading…" : "Upload a picture"}</button>
               <input ref={file} type="file" accept="image/png,image/jpeg,image/webp,image/gif" hidden onChange={(ev) => { upload(ev.target.files?.[0]); ev.target.value = ""; }} />
             </div>
@@ -224,7 +224,7 @@ function Fields({ a, all }: { a: MonSettings | null; all: All }): ReactNode {
           </Set>
           {accounts.length < 2 ? null : (
             <Set name="Claude account" about="The Claude sign-in it, its submons and its memory's summaries use, with that account's usage limits and connectors.">
-              <select className="field" value={form.claude} onChange={(ev) => set({ claude: ev.target.value }, true)}>
+              <select className="field" value={form.account} onChange={(ev) => set({ account: ev.target.value }, true)}>
                 {accounts.map((c) => <option key={c} value={c}>{c}{all.accounts.includes(c) ? "" : " (signed out)"}</option>)}
               </select>
             </Set>
@@ -233,15 +233,15 @@ function Fields({ a, all }: { a: MonSettings | null; all: All }): ReactNode {
             <input type="checkbox" role="switch" className="switch" checked={form.manage} onChange={(ev) => set({ manage: ev.target.checked }, true)} />
           </Set>
           <Set name="Leader mode" about="Each turn, the newest lines of every other mon's memory, to zoom into.">
-            <input type="checkbox" role="switch" className="switch" checked={form.leader} onChange={(ev) => set({ leader: ev.target.checked }, true)} />
+            <input type="checkbox" role="switch" className="switch" checked={form.overview} onChange={(ev) => set({ overview: ev.target.checked }, true)} />
           </Set>
-          {form.leader ? (
-            <Set name="Lines per mon" about={Number.isInteger(Number(form.lines)) && Number(form.lines) >= 1 ? overview_cost(Number(form.lines), others) : undefined}>
-              <input className="field" type="number" inputMode="numeric" min={1} max={OVERVIEW_LINES_MOST} step={1} value={form.lines} onChange={(ev) => set({ lines: ev.target.value })} onBlur={left} />
+          {form.overview ? (
+            <Set name="Lines per mon" about={Number.isInteger(Number(form.overview_lines)) && Number(form.overview_lines) >= 1 ? overview_cost(Number(form.overview_lines), others) : undefined}>
+              <input className="field" type="number" inputMode="numeric" min={1} max={OVERVIEW_LINES_MOST} step={1} value={form.overview_lines} onChange={(ev) => set({ overview_lines: ev.target.value })} onBlur={left} />
             </Set>
           ) : null}
           {a === null ? null : <McpSwitches mon={a.id} />}
-          {a === null ? null : <Versions url={"/api/agents/" + a.id + "/prompts"} title="Prompt history" saved={saved} reverted={(prompt) => { kept.current = { ...kept.current, prompt }; setTemplate(prompt === a.template.replaceAll("{Name}", form.name.trim()) ? a.template : null); setForm((f) => ({ ...f, prompt })); }} />}
+          {a === null ? null : <Versions url={"/api/mons/" + a.id + "/prompts"} title="Prompt history" saved={saved} reverted={(prompt) => { kept.current = { ...kept.current, prompt }; setTemplate(prompt === all.template.replaceAll("{Name}", form.name.trim()) ? all.template : null); setForm((f) => ({ ...f, prompt })); }} />}
           {why === "" ? null : <p className="px-5.5 pt-3 text-[0.9375rem] text-bad" role="alert">{why}</p>}
           {a === null ? <div className="flex justify-end px-5.5 pt-5"><button type="submit" className="pillbtn go">Create</button></div> : (
             <>
@@ -270,7 +270,7 @@ export function MonPage({ mon }: { mon: string | null }): ReactNode {
   useEffect(() => {
     void mons_read().then(setAll);
   }, [mon]);
-  const a = mon === null ? null : all?.agents.find((x) => x.id === mon);
+  const a = mon === null ? null : all?.mons.find((x) => x.id === mon);
   if (all == null || a === undefined) {
     return <section className="page"><p className="lede pt-8">{all === undefined ? "" : all === null ? "Could not read the mons. Try again in a moment." : "No such mon."}</p></section>;
   }
@@ -280,14 +280,14 @@ export function MonPage({ mon }: { mon: string | null }): ReactNode {
 // the mons archived, each to restore or delete for good
 export function Archived(): ReactNode {
   const gone = useMonhive((s) => s.team).filter((m) => m.archived !== 0);
-  const restore = (m: MonRow) => void post("/api/agents/" + m.id + "/restore", {}).then((out) => note(out.error === undefined ? m.name + " is back in the team." : text_of(out.error)));
+  const restore = (m: MonRow) => void post("/api/mons/" + m.id + "/restore", {}).then((out) => note(out.error === undefined ? m.name + " is back in the team." : text_of(out.error)));
   const drop = async (m: MonRow) => {
-    const left = (await fetch("/api/agents/" + m.id + "/left").then((r) => r.json()).catch(() => ({ left: [] }))) as { left: string[] };
+    const left = (await fetch("/api/mons/" + m.id + "/left").then((r) => r.json()).catch(() => ({ left: [] }))) as { left: string[] };
     const folders = left.left.length === 0 ? "" : "\n\nThese scratch folders stay, on devices not open now: " + left.left.join(", ") + ".";
     if (!confirm("Delete " + m.name + " for good? Its memory is deleted and can't be brought back, and so are its scratch folders on the open devices." + folders)) {
       return;
     }
-    const res = await fetch("/api/agents/" + m.id, { method: "DELETE" }).catch(() => null);
+    const res = await fetch("/api/mons/" + m.id, { method: "DELETE" }).catch(() => null);
     const out = ((await res?.json().catch(() => null)) ?? { error: "Can't reach Monhive." }) as { error?: string };
     note(out.error ?? m.name + " is deleted.");
   };

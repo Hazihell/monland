@@ -10,7 +10,7 @@ afterAll(down);
 type Note = { text: string; signed_out?: unknown };
 
 async function notes(k: Monhive): Promise<Note[]> {
-  const ws = new WebSocket(k.url.replace("http", "ws") + "/ws?wire=" + WIRE + "&agent=" + k.mon, { headers: { cookie: k.cookie } } as unknown as string[]);
+  const ws = new WebSocket(k.url.replace("http", "ws") + "/ws?wire=" + WIRE + "&mon=" + k.mon, { headers: { cookie: k.cookie } } as unknown as string[]);
   const told: Note[] = [];
   try {
     return await new Promise<Note[]>((ok) => {

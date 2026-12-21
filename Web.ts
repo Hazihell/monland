@@ -26,9 +26,9 @@ for (const place of ["/settings", "/new", "/waiting"]) {
   WEB[place] = PAGE;
 }
 
-// a mon's pages: /a/<id>, its /edit, /look, /running, /todo, /memory, /tree
-// and /w/<session id>
-const MON_PAGE = /^\/a\/[a-z0-9]{1,16}(\/edit|\/look|\/running|\/todo|\/memory|\/tree|\/w\/[0-9a-f]{8})?$/;
+// a mon's pages: /m/<id>, its /edit, /look, /running, /todo, /memory, /tree
+// and /s/<submon id>
+const MON_PAGE = /^\/m\/[a-z0-9]{1,16}(\/edit|\/look|\/running|\/todo|\/memory|\/tree|\/s\/[0-9a-f]{8})?$/;
 
 // vite names these by what is in them, so one never changes
 const NAMED_BY_HASH = "/assets/";
@@ -124,7 +124,7 @@ export function file(pathname: string, req: Request, opening: (mon: string | nul
 function navigated(req: Request, first: string, opening: (mon: string | null) => string): Response {
   const url = new URL(req.url);
   const signed = Owner.is(req);
-  const id = /^\/a\/([a-z0-9]{1,16})/.exec(url.pathname)?.[1] ?? null;
+  const id = /^\/m\/([a-z0-9]{1,16})/.exec(url.pathname)?.[1] ?? null;
   const page = INDEX.replace("<html ", `<html data-first="${first}" data-signed="${signed ? "in" : "out"}" `);
   const made = signed ? page.replace("</body>", () => `<script type="application/json" id="opening">${opening(id)}</script>\n</body>`) : page;
   const headers = { "content-type": "text/html;charset=utf-8", "cache-control": "no-store", vary: "accept-encoding" };

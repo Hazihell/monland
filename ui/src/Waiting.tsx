@@ -19,7 +19,7 @@ type WaitingItem = { mon: string; name: string; picture: string; w: App.Waiting 
 
 const key = (h: WaitingItem) => h.mon + "/" + h.w.id;
 
-const todo_url = (mon: string) => "/api/agents/" + mon + "/todo";
+const todo_url = (mon: string) => "/api/mons/" + mon + "/todo";
 
 function Age({ since }: { since: number }): ReactNode {
   const m = Math.floor((useNow(true) - since) / MINUTE);
@@ -30,7 +30,7 @@ function useAdd(mon: string): (w: { id: number; text: string }, answer?: string)
   const navigate = useNavigate();
   return (w, answer) => {
     ref_add(mon, w, answer);
-    void navigate({ to: "/a/$agent", params: { agent: mon } });
+    void navigate({ to: "/m/$mon", params: { mon } });
   };
 }
 
@@ -82,7 +82,7 @@ function Card({ h, handled, tick }: { h: WaitingItem; handled: boolean; tick: ()
 
 export function Waiting(): ReactNode {
   const team = useMonhive((s) => s.team);
-  const live = team.filter((m) => m.archived === 0).flatMap((m) => m.waits.map((w): WaitingItem => ({ mon: m.id, name: m.name, picture: m.picture, w })));
+  const live = team.filter((m) => m.archived === 0).flatMap((m) => m.waiting.map((w): WaitingItem => ({ mon: m.id, name: m.name, picture: m.picture, w })));
   const [kept, setKept] = useState(() => new Map<string, WaitingItem>());
   const [ticked, setTicked] = useState(() => new Set<string>());
   const fresh = live.filter((h) => JSON.stringify(kept.get(key(h))) !== JSON.stringify(h));
@@ -113,7 +113,7 @@ export function Waiting(): ReactNode {
         {mons.size === 0 ? <p className="lede">Nothing waits on you. What a mon needs from you, an answer, a decision or an approval, shows here.</p> : null}
         {[...mons].map(([mon, items]) => (
           <div key={mon} role="group" aria-label={items[0].name} className="waits">
-            <Link to="/a/$agent" params={{ agent: mon }}>
+            <Link to="/m/$mon" params={{ mon }}>
               <Face picture={items[0].picture} id={mon} size={32} />
               <b>{items[0].name}</b>
             </Link>

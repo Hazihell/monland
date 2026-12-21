@@ -47,7 +47,7 @@ function listed(id: string, log: Ev[]): ReturnType<typeof Submons.row> {
 
 test("one waiting out a usage limit lists as waiting on it, with its reset, and how full its context was at its latest request, in its plan's window", () => {
   expect(listed("89abcd01", [{ k: "used", tokens: 68000 }, { k: "text", text: "Counting." }, { k: "limit", until: 1795620000000 }])).toMatchObject({
-    task: "tally the herons", model: "gpt-6.2-astra", effort: "high", status: "running", waits: "limit", until: 1795620000000, meter: { tokens: 68000, window: 272000 },
+    task: "tally the herons", model: "gpt-6.2-astra", effort: "high", status: "running", limited: "limit", until: 1795620000000, meter: { tokens: 68000, window: 272000 },
   });
 });
 
@@ -56,7 +56,7 @@ test("one whose provider told the window it measures its context against lists h
 });
 
 test("one that went on after a usage limit no longer lists as waiting on it", () => {
-  expect(listed("89abcd02", [{ k: "limit", until: 1795620000000 }, { k: "text", text: "Going on." }])).toMatchObject({ status: "running", waits: null, until: null, meter: null, last: "Going on." });
+  expect(listed("89abcd02", [{ k: "limit", until: 1795620000000 }, { k: "text", text: "Going on." }])).toMatchObject({ status: "running", limited: null, until: null, meter: null, last: "Going on." });
 });
 
 test("one lists its latest line as a tool call's while that is its latest, and as words once it says something", () => {
