@@ -7,10 +7,13 @@
 // message`, `monhive notify` and `monhive submon` (Remote) are its clients.
 
 import { rec } from "../../lib/json.ts";
-import { Submons } from "../submons/runs.ts";
+import { Submons } from "../submons/submons.ts";
 import { Team } from "../../core/team/team.ts";
 import { Token } from "./token.ts";
 import { Tools } from "../../core/tools/tools.ts";
+import * as Remote from "./remote.ts";
+export { Remote };
+export { Token } from "./token.ts";
 
 // the longest one wait asks for answers in (s); its client asks again
 const WAIT_MOST = 55;

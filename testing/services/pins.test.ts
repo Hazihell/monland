@@ -2,7 +2,7 @@ import "../home.ts";
 import { beforeEach, expect, test } from "bun:test";
 import fs from "node:fs";
 import { DIR } from "../home.ts";
-import { Brief, PARTS } from "../../features/submons/brief.ts";
+import { Brief, PARTS } from "../../features/submons/submons.ts";
 import * as Pins from "../../features/pins/pins.ts";
 import { Team } from "../../core/team/team.ts";
 import { input_parse } from "../../lib/input.ts";

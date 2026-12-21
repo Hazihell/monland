@@ -1,7 +1,7 @@
 import { z } from "zod";
 import type { Out } from "../../protocol/model.ts";
 import { Memory } from "../../core/memory/memory.ts";
-import { Submons } from "../submons/runs.ts";
+import { Submons } from "../submons/submons.ts";
 import * as Timer from "../../lib/timer.ts";
 import { tool_def, type MonTools, type ToolDef } from "../../core/tools/tools.ts";
 

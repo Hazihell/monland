@@ -4,9 +4,9 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import * as config from "../../core/config/config.ts";
-import type { Launch } from "../../core/model/driver.ts";
+import type { Launch } from "../../core/model/model.ts";
 import type { Spec } from "../../protocol/model.ts";
-import { Setup } from "../../core/workspace/setup.ts";
+import { Setup } from "../../core/workspace/workspace.ts";
 import type { Ev, Told } from "../../protocol/hold.ts";
 import { account_signed, connect, fake, flags_asked, hold, repo, signed, tag, tell } from "../rig.ts";
 

@@ -8,7 +8,7 @@ const bin = path.join(path.dirname(DIR), "bin");
 fs.mkdirSync(bin, { recursive: true });
 fs.writeFileSync(path.join(bin, "agent-browser"), "#!/bin/sh\necho \"cwd=$PWD\"\nfor a in \"$@\"; do echo \"arg=$a\"; done\nenv | grep '^AGENT_BROWSER' || true\n", { mode: 0o755 });
 fs.writeFileSync(path.join(DIR, "config.json"), JSON.stringify({ agent_browser: path.join(bin, "agent-browser") }));
-const { BIN, Browser } = await import("../../core/workspace/browser.ts");
+const { BIN, Browser } = await import("../../core/workspace/workspace.ts");
 
 const dir = path.join(DIR, "submons", "5e551011");
 Browser.make(dir, "5e551011");

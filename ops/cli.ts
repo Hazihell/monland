@@ -114,7 +114,7 @@ function not_by_sudo(cmd: string): void {
 
 function plan(name: "claude" | "chatgpt", about: string): Cmd {
   const cli = async (word: string, account?: string) => {
-    const mod = name === "claude" ? (await import("../core/model/claude-sub.ts")).ClaudeSub : (await import("../core/model/chatgpt.ts")).ChatGPT;
+    const mod = name === "claude" ? (await import("../core/model/model.ts")).ClaudeSub : (await import("../core/model/model.ts")).ChatGPT;
     await mod.cli(account === undefined ? [word] : [word, account]).catch((err: unknown) => fail(err_why(err)));
   };
   // Claude: one account per sign-in, personal unless named
@@ -148,7 +148,7 @@ const TREE: Cmd = { use: "monhive", about: "Monhive: open your server's address 
     plan("claude", "your Claude plan (claude-sub)"),
     plan("chatgpt", "your ChatGPT plan (openai-sub)"),
   ] },
-  { use: "hold <dir>", about: "a submon's holder (the server starts it)", arg: /^[/~]/, need: true, run: async (dir) => (await import("../core/holders/hold.ts")).Hold.main(dir ?? "") },
+  { use: "hold <dir>", about: "a submon's holder (the server starts it)", arg: /^[/~]/, need: true, run: async (dir) => (await import("../core/holders/holders.ts")).Hold.main(dir ?? "") },
   { use: "message <mon> <text>", about: "a script's message to a mon (as MONHIVE_TOKEN's mon, at MONHIVE_URL; - reads stdin)" },
   { use: "notify <text> [--url U]", about: "a script's notification to your browsers" },
   { use: "submon", about: "a script's submons, as its token's mon's", kids: [
@@ -214,7 +214,7 @@ const scripted = ["message", "notify", "submon", "token"].includes(process.argv[
 if (scripted !== undefined) {
   const raw = process.argv.slice(2);
   const asked = HELPS.includes(raw[1] ?? "") || (scripted.kids !== undefined && HELPS.includes(raw[2] ?? ""));
-  const code = asked || raw.length === 1 ? 2 : raw[0] === "token" ? (await import("../features/scripts/token.ts")).Token.cli(raw.slice(1)) : await (await import("../features/scripts/remote.ts")).main(raw);
+  const code = asked || raw.length === 1 ? 2 : raw[0] === "token" ? (await import("../features/scripts/scripts.ts")).Token.cli(raw.slice(1)) : await (await import("../features/scripts/scripts.ts")).Remote.main(raw);
   if (code === 2) {
     const all = rows(scripted, "monhive " + scripted.use, 0);
     const width = Math.max(31, ...all.map(([use]) => use.length + 2));

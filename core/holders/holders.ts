@@ -16,6 +16,7 @@ import { err_why } from "../../lib/err.ts";
 import { Hold, START, type Begin, type Start } from "./hold.ts";
 import { active, command, halt, transient } from "../service/service.ts";
 import { Wire, type FromHold, type Told, type ToHold } from "../../protocol/hold.ts";
+export { Hold, START } from "./hold.ts";
 
 // a holder as its runner keeps it: the id it goes by, its folder (with its
 // log), and the unit and socket of its latest launch ("": none yet)

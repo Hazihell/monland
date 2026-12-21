@@ -25,20 +25,17 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
 import type { Out, Spec } from "../../protocol/model.ts";
-import { Browser, MEDIA } from "../../core/workspace/browser.ts";
+import { Browser, MEDIA, Setup, type Loss, Worktree } from "../../core/workspace/workspace.ts";
 import { call_gist, call_parse } from "../../lib/call.ts";
 import * as config from "../../core/config/config.ts";
-import { Hold } from "../../core/holders/hold.ts";
-import { Holders, type Holder } from "../../core/holders/holders.ts";
-import { Limit } from "../../core/model/limit.ts";
+import { Hold, Holders, type Holder } from "../../core/holders/holders.ts";
+import { Limit, Providers } from "../../core/model/model.ts";
 import { err_why } from "../../lib/err.ts";
 import { get, parse, rec, str } from "../../lib/json.ts";
 import { Owner } from "../../core/auth/auth.ts";
 import { Capacity } from "./capacity.ts";
-import { Setup } from "../../core/workspace/setup.ts";
 import { LABELS, Pick, type Vendor } from "../../lib/pick.ts";
-import { Providers } from "../../core/model/model.ts";
-import type { Launch } from "../../core/model/driver.ts";
+import type { Launch } from "../../core/model/model.ts";
 import { Submon, type Effect, type Kept, type Run } from "./submon.ts";
 import type { Delivery } from "../../lib/delivery.ts";
 import { Team } from "../../core/team/team.ts";
@@ -49,7 +46,6 @@ import type { SubmonDetail, SubmonMode, SubmonRow, Limited } from "../../protoco
 import { PICTURE, VIDEO } from "../../lib/media.ts";
 import { clock } from "../../lib/time.ts";
 import { Wire, type Ev, type Told } from "../../protocol/hold.ts";
-import { type Loss, Worktree } from "../../core/workspace/worktree.ts";
 
 // what became of a message: into the run at work, kept for the next run,
 // a run started on it, or nothing (one with its request id came already)

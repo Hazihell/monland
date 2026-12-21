@@ -2,9 +2,8 @@ import { DIR } from "../home.ts";
 import { expect, test } from "bun:test";
 import * as fs from "node:fs";
 import * as path from "node:path";
-import { Capacity } from "../../features/submons/capacity.ts";
+import { Capacity, Submon } from "../../features/submons/submons.ts";
 import { halt, transient } from "../../core/service/service.ts";
-import { Submon } from "../../features/submons/submon.ts";
 import { until } from "../rig.ts";
 
 // a submon's use as its mon is told it: cores and GB now, then at most

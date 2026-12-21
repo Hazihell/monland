@@ -2,7 +2,7 @@ import * as child from "node:child_process";
 import * as fs from "node:fs";
 import * as path from "node:path";
 import type { Options, Query, SDKMessage, SDKRateLimitInfo, SDKUserMessage, SpawnOptions, SyncHookJSONOutput } from "@anthropic-ai/claude-agent-sdk";
-import * as Prompts from "../team/prompts.ts";
+import { Prompts } from "../team/team.ts";
 import { type Ask, BUSY, type Emit, type End, type Event, type Img, TOO_LONG, type ModelCall, type Done, type Login, type Plan, type SignInState } from "../../protocol/model.ts";
 import { Api } from "./api.ts";
 import { Anthropic } from "./anthropic.ts";

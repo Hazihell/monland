@@ -2,7 +2,7 @@ import { DIR } from "../home.ts";
 import { expect, test } from "bun:test";
 import * as fs from "node:fs";
 import * as path from "node:path";
-import { ClaudeSub } from "../../core/model/claude-sub.ts";
+import { ClaudeSub } from "../../core/model/model.ts";
 
 // the owner's own Claude Code folder, in the test's home (home.ts)
 const OWN = path.join(DIR, ".claude");

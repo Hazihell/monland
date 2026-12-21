@@ -14,19 +14,17 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import type { HookInput, McpSdkServerConfigWithInstance, Options, SDKMessage, SDKRateLimitInfo, SDKResultMessage, SDKUserMessage, SyncHookJSONOutput } from "@anthropic-ai/claude-agent-sdk";
 import { Anthropic } from "./anthropic.ts";
-import { BIN } from "../workspace/browser.ts";
+import { BIN, Setup, Worktree } from "../workspace/workspace.ts";
 import { CODE_ENV, ClaudeSub } from "./claude-sub.ts";
-import { MCP_VERSION } from "../devices/mcp.ts";
+import { MCP_VERSION } from "../devices/devices.ts";
 import { retold, type Driver, type End, type Io, type Launch } from "./driver.ts";
 import { err_why } from "../../lib/err.ts";
 import { get, list, rec, str } from "../../lib/json.ts";
 import { Limit } from "./limit.ts";
 import { Loop } from "./loop.ts";
 import type { Spec } from "../../protocol/model.ts";
-import * as Prompts from "../team/prompts.ts";
-import { Setup } from "../workspace/setup.ts";
+import { Prompts } from "../team/team.ts";
 import { MCP, Wire, type Ev } from "../../protocol/hold.ts";
-import { Worktree } from "../workspace/worktree.ts";
 
 // it doesn't act past the holder's control or its own run: no workflows,
 // teammates or messages to other sessions, no schedules, wakeups, remote

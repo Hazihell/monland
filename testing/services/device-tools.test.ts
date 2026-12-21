@@ -4,14 +4,14 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { DIR } from "../home.ts";
-import { DeviceTools } from "../../core/devices/device-tools.ts";
+import { DeviceTools } from "../../core/devices/devices.ts";
 
 const ROOT = path.resolve(import.meta.dir, "../..");
 
 // command runs with JOB_DIR, the folder of what it leaves
 async function device(command = "sleep 600"): Promise<{ proc: Bun.Subprocess; job: number; dir: string }> {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "job-"));
-  const code = "import { DeviceTools } from './core/devices/device-tools.ts'; await DeviceTools.run({ name: 'run', input: { command: process.env.CMD, env: { JOB_DIR: process.env.JOB_DIR }, tag: '{}' }, cwd: 'a' }, new AbortController().signal, { url: '', token: '' }); setInterval(() => {}, 1e3);";
+  const code = "import { DeviceTools } from './core/devices/devices.ts'; await DeviceTools.run({ name: 'run', input: { command: process.env.CMD, env: { JOB_DIR: process.env.JOB_DIR }, tag: '{}' }, cwd: 'a' }, new AbortController().signal, { url: '', token: '' }); setInterval(() => {}, 1e3);";
   const proc = Bun.spawn([process.execPath, "-e", code], { cwd: ROOT, env: { ...process.env, JOB_DIR: dir, CMD: "echo $$ > \"$JOB_DIR/pid\"; " + command } });
   const job = Number(await within(() => fs.existsSync(dir + "/pid") && fs.readFileSync(dir + "/pid", "utf8")));
   return { proc, job, dir };
@@ -73,7 +73,7 @@ test("a device process started from a job of a killed one on its dir, with that 
   const mark = (await within(() => fs.existsSync(dead.dir + "/mark") && fs.readFileSync(dead.dir + "/mark", "utf8"))).trim();
   await killed(dead);
 
-  const code = "import { DeviceTools } from './core/devices/device-tools.ts'; DeviceTools.end_orphans(); console.log('alive');";
+  const code = "import { DeviceTools } from './core/devices/devices.ts'; DeviceTools.end_orphans(); console.log('alive');";
   const after = Bun.spawnSync([process.execPath, "-e", code], { cwd: ROOT, env: { ...process.env, MONHIVE_MARK: mark } });
   expect(after.stdout.toString()).toBe("alive\n");
   await gone(dead.job);

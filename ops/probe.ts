@@ -40,8 +40,8 @@ function total(u: Used): number {
 export async function gate_turns(dir: string): Promise<number> {
   const salt = Date.now().toString(36);
   const system = `You are a cache test (${salt}). Reply with the single word ok.\n` + "Rules: be brief. ".repeat(200);
-  const { AskAI } = (await import(path.join(dir, "core/model/ask-ai.ts"))) as { AskAI: { ask: (ask: Ask, on: () => void) => Asked } };
-  const { ClaudeSub } = (await import(path.join(dir, "core/model/claude-sub.ts"))) as { ClaudeSub: { bin: () => string } };
+  const { AskAI } = (await import(path.join(dir, "core/model/model.ts"))) as { AskAI: { ask: (ask: Ask, on: () => void) => Asked } };
+  const { ClaudeSub } = (await import(path.join(dir, "core/model/model.ts"))) as { ClaudeSub: { bin: () => string } };
   const used: Used[] = [];
   let lines: Used[] = [];
   const log = console.error.bind(console);

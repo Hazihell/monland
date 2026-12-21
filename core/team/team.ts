@@ -4,6 +4,7 @@ import { Disk } from "../store/store.ts";
 import { get as field, rec } from "../../lib/json.ts";
 import { DRAWN, look_wrong } from "../../lib/looks.ts";
 import * as Prompts from "./prompts.ts";
+export { Prompts };
 
 // prompt null: the default, which follows renames until it's edited;
 // claude: its Claude account ("": personal, config.PERSONAL)

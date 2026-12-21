@@ -1,6 +1,6 @@
 import type { Block } from "../../protocol/model.ts";
 import * as Pins from "../pins/pins.ts";
-import * as Prompts from "../../core/team/prompts.ts";
+import { Prompts } from "../../core/team/team.ts";
 import { Todo } from "../todo/todo.ts";
 import { Tools } from "../../core/tools/tools.ts";
 

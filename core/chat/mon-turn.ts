@@ -16,12 +16,10 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
 import type { Ask, End, Event, Out, Said, ModelCall } from "../../protocol/model.ts";
-import { AskAI } from "../model/ask-ai.ts";
+import { AskAI, Limit } from "../model/model.ts";
 import { err_why } from "../../lib/err.ts";
-import { START } from "../holders/hold.ts";
-import { Holders, type Holder } from "../holders/holders.ts";
+import { START, Holders, type Holder } from "../holders/holders.ts";
 import { parse, rec } from "../../lib/json.ts";
-import { Limit } from "../model/limit.ts";
 import { Tools } from "../tools/tools.ts";
 import { Wire, type Told, type ToHold } from "../../protocol/hold.ts";
 

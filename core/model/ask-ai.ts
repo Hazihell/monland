@@ -1,7 +1,7 @@
 import { Api } from "./api.ts";
 import { ClaudeSub } from "./claude-sub.ts";
 import { Limit } from "./limit.ts";
-import { DeviceTools } from "../devices/device-tools.ts";
+import { DeviceTools } from "../devices/devices.ts";
 import { Pick, type Vendor } from "../../lib/pick.ts";
 import { Prefix } from "./prefix.ts";
 import * as config from "../config/config.ts";

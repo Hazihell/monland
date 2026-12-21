@@ -3,7 +3,7 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { err_code } from "../../lib/err.ts";
-import type { Launch } from "../../core/model/driver.ts";
+import type { Launch } from "../../core/model/model.ts";
 import { connect, fake, hold, signed, tag, tell } from "../rig.ts";
 
 // one of Monhive's tools a start offers

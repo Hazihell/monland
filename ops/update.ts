@@ -5,7 +5,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { parseArgs } from "node:util";
 import * as config from "../core/config/config.ts";
-import { ClaudeSub, CODE_MIN } from "../core/model/claude-sub.ts";
+import { ClaudeSub, CODE_MIN } from "../core/model/model.ts";
 import { err_why } from "../lib/err.ts";
 import { gate_turns, smoke } from "./probe.ts";
 import { get, text_of } from "../lib/json.ts";
@@ -296,7 +296,7 @@ function rig(log: string, work: string): void {
 
 function gate(dir: string, src: () => string): number {
   const d = path.resolve(dir);
-  if (!fs.existsSync(d + "/core/model/ask-ai.ts") || !fs.existsSync(d + "/node_modules")) {
+  if (!fs.existsSync(d + "/core/model/model.ts") || !fs.existsSync(d + "/node_modules")) {
     throw new Stop(d + " is no Monhive checkout with its dependencies installed (bun install)");
   }
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "monhive-gate-"));

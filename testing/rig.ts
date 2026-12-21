@@ -6,8 +6,8 @@
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
-import type { Launch } from "../core/model/driver.ts";
-import { Hold } from "../core/holders/hold.ts";
+import type { Launch } from "../core/model/model.ts";
+import { Hold } from "../core/holders/holders.ts";
 import { delivery_text } from "../lib/delivery.ts";
 import { VERSION } from "../protocol/hold.ts";
 import { ACCOUNT, EMAIL, type Order } from "./fake/server.ts";

@@ -3,14 +3,12 @@ import { expect, test } from "bun:test";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
-import { Cleanup } from "../../features/submons/cleanup.ts";
+import { Cleanup, Submon, Submons } from "../../features/submons/submons.ts";
 import * as config from "../../core/config/config.ts";
-import { DeviceTools } from "../../core/devices/device-tools.ts";
-import { Submon } from "../../features/submons/submon.ts";
-import { Submons } from "../../features/submons/runs.ts";
+import { DeviceTools } from "../../core/devices/devices.ts";
 import { Team } from "../../core/team/team.ts";
 import { Todo } from "../../features/todo/todo.ts";
-import { Worktree } from "../../core/workspace/worktree.ts";
+import { Worktree } from "../../core/workspace/workspace.ts";
 import { git, repo } from "../rig.ts";
 
 const DAY = 864e5;

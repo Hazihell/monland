@@ -11,6 +11,9 @@ import { get, text_of } from "../../lib/json.ts";
 import * as Service from "../service/service.ts";
 import { delivery_text } from "../../lib/delivery.ts";
 import { install_cmd } from "../../lib/version.ts";
+export { Client };
+export { DeviceTools, type Skill } from "./device-tools.ts";
+export { MCP_VERSION, Mcp, NAME_MOST, type Lease, type Servers } from "./mcp.ts";
 
 const LOCAL = process.platform === "darwin" ? child.spawnSync("scutil", ["--get", "LocalHostName"]).stdout?.toString().trim() : "";
 const HOST  = LOCAL || os.hostname();

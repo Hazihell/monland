@@ -5,7 +5,7 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { Disk } from "../../core/store/store.ts";
-import { Submon, type Effect, type Report } from "../../features/submons/submon.ts";
+import { Submon, type Effect, type Report } from "../../features/submons/submons.ts";
 import type { Timer } from "../../lib/timer.ts";
 import { delivery_text } from "../../lib/delivery.ts";
 import type { Ev } from "../../protocol/hold.ts";
@@ -149,7 +149,7 @@ test("a record from an earlier version's tables opens with today's columns, its 
   db.run("insert into submon_runs values ('a1d5e551', 1, 'the old message', 'done', 1, '', 1, 1)");
   db.run("insert into submon_calls values ('c1', 'a1d5e551', '{}', null, 1)");
   db.close();
-  const read = "import { Submon } from './features/submons/submon.ts'; console.log(JSON.stringify({ s: Submon.get('a1d5e551'), runs: Submon.runs('a1d5e551'), calls: Submon.calls('a1d5e551') }))";
+  const read = "import { Submon } from './features/submons/submons.ts'; console.log(JSON.stringify({ s: Submon.get('a1d5e551'), runs: Submon.runs('a1d5e551'), calls: Submon.calls('a1d5e551') }))";
   const out = Bun.spawnSync(["bun", "-e", read], { cwd: path.resolve(import.meta.dir, "../.."), env: { ...process.env, MONHIVE_DIR: dir } });
   const got = JSON.parse(out.stdout.toString()) as { s: Record<string, unknown>; runs: Record<string, unknown>[]; calls: unknown[] };
   expect(got.s).toMatchObject({ name: "old", status: "done", ack: 3, launches: 2, archived: 0, legacy: 7, effort: "", memory: 0, write: 1 });

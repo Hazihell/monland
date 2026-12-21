@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { TurnCalls } from "../../core/chat/turn-calls.ts";
+import { TurnCalls } from "../../core/chat/chat.ts";
 
 test("messages taken at once by a run at rest are each in every queue it saves until it is logged", async () => {
   const saves: Array<{ queue: string[]; logged: string[] }> = [];

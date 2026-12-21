@@ -11,13 +11,13 @@ import * as path from "node:path";
 import * as config from "../../core/config/config.ts";
 import { Disk } from "../../core/store/store.ts";
 import { err_why } from "../../lib/err.ts";
-import { DeviceTools } from "../../core/devices/device-tools.ts";
+import { DeviceTools } from "../../core/devices/devices.ts";
 import { Submon } from "./submon.ts";
 import { Submons } from "./runs.ts";
 import { Team } from "../../core/team/team.ts";
 import { NOTE, Todo } from "../todo/todo.ts";
 import { size_show } from "../../lib/media.ts";
-import { Worktree } from "../../core/workspace/worktree.ts";
+import { Worktree } from "../../core/workspace/workspace.ts";
 
 type Left = { mon: string; key: string; line: string };
 

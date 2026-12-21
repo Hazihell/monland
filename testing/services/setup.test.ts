@@ -3,8 +3,8 @@ import { expect, test } from "bun:test";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
-import { Submons } from "../../features/submons/runs.ts";
-import { Setup } from "../../core/workspace/setup.ts";
+import { Submons } from "../../features/submons/submons.ts";
+import { Setup } from "../../core/workspace/workspace.ts";
 import type { Ev } from "../../protocol/hold.ts";
 
 // a git repo with one commit, by its top folder

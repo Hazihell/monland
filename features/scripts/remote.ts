@@ -8,7 +8,7 @@
 // failed or was stopped; 2: not a command.
 
 import * as fs from "node:fs";
-import * as Client from "../../core/devices/client.ts";
+import { Client } from "../../core/devices/devices.ts";
 import { err_why } from "../../lib/err.ts";
 import { get, list, str } from "../../lib/json.ts";
 

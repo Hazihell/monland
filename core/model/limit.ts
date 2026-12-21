@@ -2,7 +2,7 @@ import type { Vendor } from "../../lib/pick.ts";
 import { AGAIN, type Ask, type Event, TRIES } from "../../protocol/model.ts";
 import { ChatGPT } from "./chatgpt.ts";
 import * as config from "../config/config.ts";
-import { DeviceTools } from "../devices/device-tools.ts";
+import { DeviceTools } from "../devices/devices.ts";
 import type { Limits } from "../../protocol/hold.ts";
 import { limit_note } from "../../lib/time.ts";
 

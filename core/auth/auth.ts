@@ -144,7 +144,7 @@ export namespace Owner {
       db.query("delete from logins where hash = ?").run(row.hash);
       return console.log("Signed out " + revoke + " (" + (row.what || "a login") + ").");
     }
-    const Client = await import("../devices/client.ts");
+    const { Client } = await import("../devices/devices.ts");
     const mine = new Map<string, string>([[hash(text_of(Client.read().token)), "this computer's device"]]);
     const kind = (what: string) => (what.startsWith("the device ") ? "device" : what === "a browser" ? "browser" : "-");
     const when = (at: number) => (at > 0 ? new Date(at).toISOString().slice(0, 16).replace("T", " ") + " UTC" : "(not kept then)");
