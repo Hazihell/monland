@@ -194,11 +194,6 @@
       "count": 1
     }
   },
-  "ui/src/Mon.tsx": {
-    "no-restricted-syntax": {
-      "count": 2
-    }
-  },
   "ui/src/Owned.tsx": {
     "no-restricted-syntax": {
       "count": 1
@@ -206,7 +201,7 @@
   },
   "ui/src/view.ts": {
     "no-restricted-syntax": {
-      "count": 2
+      "count": 1
     }
   }
 }

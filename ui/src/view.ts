@@ -3,6 +3,7 @@ import * as Call from "../../lib/call.ts";
 import * as Md from "../../lib/md.ts";
 import { LABELS, type Move, Pick } from "../../lib/pick.ts";
 import { type Answer, type BgJob, type Client as OnLink, type Entry, type Live, type MonRow, MOVED, type Node, type Pack, type Part, PING, type Posted, type Progress, RETRY, type Server, type Slash, SLOW, type State, SUMMARIES, type Sums, type Conversation, TICK, WIRE } from "../../protocol/app.ts";
+import type { Got } from "./api.ts";
 import { clock, limit_note } from "../../lib/time.ts";
 import { live_push, live_set } from "../../lib/live.ts";
 import { delivery_read, type Outcome, type Read, type Sender } from "../../lib/delivery.ts";
@@ -71,7 +72,7 @@ type Post = { msg: Client & { id: string }; ws: WebSocket | null; done: (a: Answ
 
 type Link = {
   open : (query: string) => WebSocket;
-  post : (path: string, body: Upload) => Promise<Response>;
+  post : (query: Record<string, string>, body: Upload) => Promise<Got<Answer>>;
   hear : (msg: Server) => void;
   lost : (up: boolean) => void;
 };
@@ -696,10 +697,10 @@ export function link_open(v: View, link: Link): void {
   }
   async function upload(post: Post, msg: Extract<Post["msg"], { body: Body }>): Promise<void> {
     const { body, ...rest } = msg;
-    const query = Object.entries(rest).map(([k, x]) => k + "=" + encodeURIComponent(String(x)));
-    const res = await link.post("/api/act?" + query.join("&"), await body()).catch(() => null);
-    const out = (await res?.json().catch(() => null)) as Answer | null | undefined;
-    if (out != null) {
+    const query = Object.fromEntries(Object.entries(rest).map(([k, x]) => [k, String(x)]));
+    const got = await link.post(query, await body());
+    const out = got.ok ? got.data : got.error === null ? null : { error: got.error };
+    if (out !== null) {
       link.hear({ $: "ack", id: post.msg.id, ...out });
     } else if (post.ws === ws && v.ws === ws) {
       drop();

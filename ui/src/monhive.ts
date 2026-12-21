@@ -442,7 +442,7 @@ export async function boot(go: (url: string) => void): Promise<void> {
   [v.down, v.woke] = [Date.now(), Date.now()];
   View.link_open(v, {
     open : (query) => new WebSocket(location.origin.replace(/^http/, "ws") + "/ws" + query),
-    post : (path, body) => fetch(path, { method: "POST", body: body as BodyInit }),
+    post : (query, body) => api("/api/act", { query, init: { method: "POST", body: body as BodyInit } }),
     hear,
     lost,
   });

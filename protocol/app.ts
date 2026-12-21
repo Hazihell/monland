@@ -257,10 +257,13 @@ export type TreeMeta = { count: number; has: string[]; parts: Part[]; view: Tree
 export type Api = {
   "/api/me"              : { ok: true };
   "/api/mons"            : MonsPage;
+  "/api/mons/:id"        : Answer;
   "/api/mons/:id/left"   : { left: string[] };
   "/api/mons/:id/prompts": PromptHistory;
   "/api/instructions"    : PromptHistory;
   "/api/submons/:id"     : SubmonDetail;
+  "/api/act"             : Answer;
+  "/api/media"           : { name: string; url: string };
   "/api/tree"            : TreeMeta | (TreeCard | null)[];
   "/api/imported"        : Done;
   "/api/pins"            : Pin[];

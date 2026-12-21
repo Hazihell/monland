@@ -33,6 +33,8 @@ function overview_cost(lines: number, mons: number): string {
   return "Adds about " + size + " KB to every request (" + lines + (lines === 1 ? " line" : " lines") + " × " + mons + (mons === 1 ? " mon" : " mons") + ").";
 }
 
+const UNREACHED = "Can't reach Monhive.";
+
 // a picture cropped square to 256 px, into the media store of a mon
 async function picture_up(file: File, mon: string): Promise<string> {
   const img = await createImageBitmap(file);
@@ -41,12 +43,11 @@ async function picture_up(file: File, mon: string): Promise<string> {
   canvas.width = canvas.height = Math.min(256, side);
   canvas.getContext("2d")?.drawImage(img, (img.width - side) / 2, (img.height - side) / 2, side, side, 0, 0, canvas.width, canvas.height);
   const blob = await new Promise<Blob | null>((ok) => canvas.toBlob(ok, "image/png"));
-  const res = await fetch("/api/media?name=picture.png&mon=" + encodeURIComponent(mon), { method: "POST", body: blob });
-  const out = (await res.json()) as { url?: string; error?: string };
-  if (out.url === undefined) {
-    throw new Error(out.error ?? "HTTP " + res.status);
+  const got = await api("/api/media", { query: { name: "picture.png", mon }, init: { method: "POST", body: blob } });
+  if (!got.ok) {
+    throw new Error(got.error ?? (got.status === null ? UNREACHED : "HTTP " + got.status));
   }
-  return out.url;
+  return got.data.url;
 }
 
 export function Set({ name, about, children }: { name?: string; about?: string; children: ReactNode }): ReactNode {
@@ -280,15 +281,14 @@ export function Archived(): ReactNode {
   const gone = useMonhive((s) => s.team).filter((m) => m.archived !== 0);
   const restore = (m: MonRow) => void post("/api/mons/" + m.id + "/restore", {}).then((out) => note(out.error === undefined ? m.name + " is back in the team." : text_of(out.error)));
   const drop = async (m: MonRow) => {
-    const got = await api("/api/mons/:id/left", { id: m.id });
-    const left = got.ok ? got.data.left : [];
+    const listed = await api("/api/mons/:id/left", { id: m.id });
+    const left = listed.ok ? listed.data.left : [];
     const folders = left.length === 0 ? "" : "\n\nThese scratch folders stay, on devices not open now: " + left.join(", ") + ".";
     if (!confirm("Delete " + m.name + " for good? Its memory is deleted and can't be brought back, and so are its scratch folders on the open devices." + folders)) {
       return;
     }
-    const res = await fetch("/api/mons/" + m.id, { method: "DELETE" }).catch(() => null);
-    const out = ((await res?.json().catch(() => null)) ?? { error: "Can't reach Monhive." }) as { error?: string };
-    note(out.error ?? m.name + " is deleted.");
+    const got = await api("/api/mons/:id", { id: m.id, init: { method: "DELETE" } });
+    note(got.ok ? m.name + " is deleted." : got.error ?? UNREACHED);
   };
   if (gone.length === 0) {
     return null;

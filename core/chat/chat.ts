@@ -1963,7 +1963,7 @@ export const ROUTES: Http.Route[] = [
       }
       const got = incoming(POSTED, Object.fromEntries(q));
       const out = "error" in got ? { error: got.error } : await once(chat, got.id, () => act_posted(chat, got.id, got.act, req));
-      return Response.json(out, { status: out.status ?? (out.error === undefined ? 200 : 400) });
+      return Response.json(out satisfies Api["/api/act"], { status: out.status ?? (out.error === undefined ? 200 : 400) });
     },
   },
   { path: /^\/api\/imported$/, run: (req) => Response.json(done(chat_of(new URL(req.url).searchParams.get("mon")).mem) satisfies Api["/api/imported"]) },
@@ -1981,7 +1981,7 @@ export const ROUTES: Http.Route[] = [
       const size = req.headers.get("content-length");
       const room = Http.room(file, size === null ? null : Number(size));
       const out = typeof room === "string" ? { error: room } : await Memory.media_add(to.mem, req.body, file, room);
-      return Response.json("error" in out ? out : { ...out, url: "/media/" + to.id + "/" + out.name }, { status: "error" in out ? 400 : 200 });
+      return "error" in out ? Response.json(out, { status: 400 }) : Response.json({ ...out, url: "/media/" + to.id + "/" + out.name } satisfies Api["/api/media"]);
     },
   },
   { path: /^\/media\//, run: (req, p) => Http.media(stored(p), req) },
