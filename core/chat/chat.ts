@@ -50,10 +50,8 @@ type Kept  = { a: number; b: number; said: number; spent: number };
 type Batch = Kept & { micros: number[][]; open: number[]; left: number; all: number };
 
 // id: its mon's, also its name at the tools and its scratch folder's
-// (who)
 type Parts = {
   id    : string;
-  who   : string;
   mem   : Memory;
   tools : Tools;
   socks : Set<Http.Sock>;
@@ -172,7 +170,7 @@ export function open(id: string, tools: Tools, hello = false): Chat {
   });
   const pick = Pick.load(mem.pick, config.OFFER, config.PICK);
   const chat: Chat = {
-    id, who: id, mem, tools, pick, socks: new Set(), acts: new Map(), turn: main, model: "", check: null, asked: false,
+    id, mem, tools, pick, socks: new Set(), acts: new Map(), turn: main, model: "", check: null, asked: false,
     eye: { parts: [], from: 0 }, after: Promise.resolve(), batch: null, writes: Promise.resolve(), deferred: null, sums: null, resume: null, limits: null, bell: undefined, fresh: true, told: false, gist: -1, stopped: false, overview: null, keyed: null, gone: [],
   };
   const mon_tools: MonTools = { mem, note: (text) => note(chat, text), report: (text) => report(chat, text), timed: () => timed(chat), ran: (tag, ran, text) => hooks.ran(chat, tag, ran, text), manages: () => manages(chat) };
@@ -257,7 +255,7 @@ async function slashed(chat: Chat, text: string): Promise<{ call?: Pending["call
   }
   const input = { device, name };
   const of = "slash-" + crypto.randomUUID();
-  const out = await Tools.call(chat.tools, chat.who, "skill", input, AbortSignal.timeout(SLASH_WAIT), of);
+  const out = await Tools.call(chat.tools, chat.id, "skill", input, AbortSignal.timeout(SLASH_WAIT), of);
   const head = "skill " + JSON.stringify(input);
   return { call: { of, text: head + "\n" + (out.fail ? "error: " : "") + out.text, result: head.length } };
 }
@@ -388,7 +386,7 @@ function said_of(chat: Chat, post: Pending): Said {
 
 function begin(chat: Chat): void {
   Tools.left(chat.tools);
-  Tools.hold(chat.tools, chat.who);
+  Tools.hold(chat.tools, chat.id);
   chat.overview = overview(chat);
 }
 
@@ -415,7 +413,7 @@ function overview_block(overview: string | null): Block[] {
 }
 
 function ending(chat: Chat): void {
-  Tools.free(chat.tools, chat.who);
+  Tools.free(chat.tools, chat.id);
   const halt = chat.turn.halt.signal;
   const reason: unknown = halt.reason;
   const why = halt.aborted && typeof reason === "string" ? reason : null;
@@ -474,14 +472,14 @@ async function call(chat: Chat, take: () => Msg[]): Promise<Ask | null> {
   const msgs = take();
   const says = msgs.filter((m) => m.end > since).map((m) => said(mem, Math.max(m.id, since), m.end));
   const view = Memory.view(mem, since, mem.view.parts, mem.conversation);
-  Mcp.heard(chat.tools.mcp, Tools.off(chat.tools), chat.who);
+  Mcp.heard(chat.tools.mcp, Tools.off(chat.tools), chat.id);
   const text = (chat.stopped ? STOPPED_TOLD + "\n\n" : "") + says.map((say) => Prompts.labeled(say)).join("\n\n");
   chat.stopped = false;
   const imgs = says.flatMap((say) => say.imgs);
   chat.eye = eye(mem, since);
   chat.socks.forEach((sock) => show(chat, sock));
   const blocks = [...view, ...parts(chat, chat.overview), { text: Prompts.prompt("turn") + "\n\n" + text, mark: true }];
-  const ask = { ...share(chat, system(chat)), searches: SEARCHES, blocks, imgs, no_wait: true, limits: limited, who: chat.who };
+  const ask = { ...share(chat, system(chat)), searches: SEARCHES, blocks, imgs, no_wait: true, limits: limited, who: chat.id };
   chat.model = chat.pick.model;
   chat.asked = true;
   return ask;
@@ -974,7 +972,7 @@ export async function wake(chat: Chat, { id, mon, text }: Delivery): Promise<Ans
   if (chat.turn.queue.some((x) => x.q.act === id) || chat.mem.parked.some((q) => q.act === id) || Owner.act_get(id) !== null) {
     return {};
   }
-  text = mon === chat.who ? text : delivery_relayed(text, mon);
+  text = mon === chat.id ? text : delivery_relayed(text, mon);
   if (archived(chat)) {
     held(chat, { kind: "work", text, images: [], act: id });
     return {};
@@ -1279,7 +1277,7 @@ function state(chat: Chat): Out {
   const run = chat.turn;
   const queue: Queued[] = run.queue.map(({ q }) => ({ kind: q.kind, text: shown(q.text) }));
   const sent = run.sent.flatMap(({ m }) => Array.from({ length: m.end - m.id }, (_, k) => m.id + k));
-  const bg = Tools.bg(chat.tools, (j) => j.mon === chat.who);
+  const bg = Tools.bg(chat.tools, (j) => j.mon === chat.id);
   return { $: "state", mon: chat.id, busy: run.busy, wait: waits(chat), pick: chat.pick, ...config.OFFER, importing, limit: run.limit, queue, sent, sums: sums(chat), again: chat.mem.again, timers, todo: hooks.todo(chat.id), mcp, skills: Tools.slashes(chat.tools), conversation: talk, bg, build: Http.BUILD, thinking: config.THINKING };
 }
 
@@ -1500,7 +1498,7 @@ function set_state(chat: Chat, msg: Record<string, unknown>, device: string): An
       if (typeof msg.submon === "string" && tools.hub.taken(msg.submon, String(msg.id), String(msg.text))) {
         return {};
       }
-      return wake(chat, { id: String(msg.id), mon: typeof msg.mon === "string" ? msg.mon : chat.who, text: String(msg.text) });
+      return wake(chat, { id: String(msg.id), mon: typeof msg.mon === "string" ? msg.mon : chat.id, text: String(msg.text) });
     }
     case "unschedule": {
       unschedule({ mem: chat.mem, timed: () => timed(chat) }, String(msg.id));
@@ -2025,7 +2023,7 @@ export async function forget(chat: Chat): Promise<Answer> {
   TurnCalls.stop(chat.turn, null);
   clearTimeout(chat.bell);
   chats.delete(chat.id);
-  Tools.mon_drop(tools, chat.who);
+  Tools.mon_drop(tools, chat.id);
   Team.drop(chat.id);
   Token.drop(chat.id);
   Setup.drop(chat.id);
@@ -2033,7 +2031,7 @@ export async function forget(chat: Chat): Promise<Answer> {
   chat.socks.forEach((sock) => join(first(), sock, chat.id));
   team_soon();
   for (const [device] of Tools.opened(tools)) {
-    void Tools.on_device(tools, device, { name: "drop", input: { mon: chat.who }, cwd: "main" }, AbortSignal.timeout(60e3), crypto.randomUUID());
+    void Tools.on_device(tools, device, { name: "drop", input: { mon: chat.id }, cwd: "main" }, AbortSignal.timeout(60e3), crypto.randomUUID());
   }
   await chat.writes;
   Memory.stop(chat.mem);

@@ -377,7 +377,7 @@ function template(): string {
 
 // the scratch folders a delete can't reach: on devices not open now
 function left(chat: Chat.Chat, tools: Tools): string[] {
-  return [...tools.devices].filter(([, d]) => ![...d.links.values()].some((t) => t.live())).map(([name, d]) => name + ": " + ([...d.links.values()][0]?.scratch ?? "~/.monhive/scratch") + "/" + chat.who);
+  return [...tools.devices].filter(([, d]) => ![...d.links.values()].some((t) => t.live())).map(([name, d]) => name + ": " + ([...d.links.values()][0]?.scratch ?? "~/.monhive/scratch") + "/" + chat.id);
 }
 
 export const ROUTES: Route[] = [

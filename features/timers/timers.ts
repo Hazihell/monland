@@ -118,13 +118,13 @@ function run(chat: Chat.Chat, t: Timer.Timer, act: string): boolean {
   }
   Owner.act_put(act, {});
   const name = "timer " + t.id;
-  if (Token.running(chat.id, name, signin) || Tools.tags(chat.tools).some((x) => x.mon === chat.who && Timer.tag_read(x.tag)?.timer === t.id)) {
+  if (Token.running(chat.id, name, signin) || Tools.tags(chat.tools).some((x) => x.mon === chat.id && Timer.tag_read(x.tag)?.timer === t.id)) {
     console.log("monhive: timer " + t.id + "'s last run still runs: this one skipped");
     return true;
   }
   const { token, secret } = Token.make(chat.id, name, "run", { device: run.device, login: signin });
   const tag: Timer.Tag = { timer: t.id, run: token.id, once: t.cron === null, device: run.device };
-  const job = { name: "run", input: { command: run.command, env: { MONHIVE_TOKEN: secret }, tag: JSON.stringify(tag) }, cwd: chat.who };
+  const job = { name: "run", input: { command: run.command, env: { MONHIVE_TOKEN: secret }, tag: JSON.stringify(tag) }, cwd: chat.id };
   void Tools.on_device(chat.tools, run.device, job, new AbortController().signal, crypto.randomUUID()).then((out) => out.fail && console.error("monhive: timer " + t.id + "'s run: " + out.text));
   return true;
 }
@@ -142,7 +142,7 @@ export function ran(chat: Chat.Chat, text_tag: string, ran: Ran, text: string): 
   }
   Token.revoke(tag.run);
   const t = chat.mem.timers.find((x) => x.id === tag.timer);
-  const tell = (said: string) => Chat.wake(chat, { id: "timer " + tag.timer + " run " + tag.run, mon: chat.who, text: said }).then((out) => {
+  const tell = (said: string) => Chat.wake(chat, { id: "timer " + tag.timer + " run " + tag.run, mon: chat.id, text: said }).then((out) => {
     if (out.error !== undefined) {
       console.error("monhive: timer " + tag.timer + ": its mon wasn't told: " + out.error);
     }
