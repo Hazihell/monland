@@ -2,7 +2,7 @@ import { DIR } from "../home.ts";
 import { expect, test } from "bun:test";
 import * as fs from "node:fs";
 import * as path from "node:path";
-import { Memory } from "../../Memory.ts";
+import { Memory } from "../../core/memory/Memory.ts";
 
 const TEXTS = ["one", "two", "three", "four"];
 

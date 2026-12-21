@@ -28,7 +28,7 @@ export default defineConfig(
         ":matches(TSAsExpression, TSTypeAssertion)[typeAnnotation.type!='TSUnknownKeyword']:has(CallExpression[callee.property.name='json'])",
         ":matches(TSAsExpression, TSTypeAssertion)[typeAnnotation.type!='TSUnknownKeyword']:has(CallExpression[callee.property.name=/^(get|all)$/][callee.object.callee.property.name=/^(query|prepare)$/])",
         ":matches(TSAsExpression, TSTypeAssertion)[expression.type=/^(TSAsExpression|TSTypeAssertion)$/][expression.typeAnnotation.type='TSUnknownKeyword']",
-      ].map((selector) => ({ selector, message: "Outside data is parsed, not cast: a zod schema, the type inferred from it, and one parse function returning T | null (or T | string, the error), as Wire.ts reads the holder wire (Wire.from_hold)." }))],
+      ].map((selector) => ({ selector, message: "Outside data is parsed, not cast: a zod schema, the type inferred from it, and one parse function returning T | null (or T | string, the error), as protocol/Wire.ts reads the holder wire (Wire.from_hold)." }))],
     },
   },
   { files: ["ui/src/*.tsx"], extends: [hooks.configs.flat.recommended] },

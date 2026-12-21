@@ -1,7 +1,7 @@
 import "../home.ts";
 import { expect, test } from "bun:test";
-import { Team } from "../../Team.ts";
-import { Token } from "../../Token.ts";
+import { Team } from "../../core/team/Team.ts";
+import { Token } from "../../features/scripts/Token.ts";
 
 Team.open();
 

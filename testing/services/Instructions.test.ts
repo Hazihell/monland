@@ -1,7 +1,7 @@
 import "../home.ts";
 import { expect, test } from "bun:test";
-import { Brief } from "../../Brief.ts";
-import { Team } from "../../Team.ts";
+import { Brief } from "../../features/submons/Brief.ts";
+import { Team } from "../../core/team/Team.ts";
 
 Team.open();
 

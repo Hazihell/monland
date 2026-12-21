@@ -2,7 +2,7 @@ import { DIR } from "../home.ts";
 import { expect, test } from "bun:test";
 import * as fs from "node:fs";
 import * as path from "node:path";
-import { ClaudeSub } from "../../ClaudeSub.ts";
+import { ClaudeSub } from "../../core/model/ClaudeSub.ts";
 
 // the owner's own Claude Code folder, in the test's home (home.ts)
 const OWN = path.join(DIR, ".claude");
@@ -44,7 +44,7 @@ test("the owner's settings' word to Claude Code to send nothing beyond its model
 });
 
 function status(account: string): { code: number | null; out: string; err: string } {
-  const p = Bun.spawnSync(["bun", path.resolve(import.meta.dir, "../../Cli.ts"), "serve", "claude", "status", "--account", account], { env: process.env, stdout: "pipe", stderr: "pipe" });
+  const p = Bun.spawnSync(["bun", path.resolve(import.meta.dir, "../../ops/Cli.ts"), "serve", "claude", "status", "--account", account], { env: process.env, stdout: "pipe", stderr: "pipe" });
   return { code: p.exitCode, out: p.stdout.toString(), err: p.stderr.toString() };
 }
 

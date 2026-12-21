@@ -3,7 +3,7 @@ import { expect, test } from "bun:test";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
-import { active, halt, transient, readings } from "../../Service.ts";
+import { active, halt, transient, readings } from "../../core/service/Service.ts";
 import { until } from "../rig.ts";
 
 // a user's systemd, faked: systemctl and systemd-run that log how they're

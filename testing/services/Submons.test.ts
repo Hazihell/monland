@@ -2,12 +2,12 @@ import { DIR } from "../home.ts";
 import { expect, test } from "bun:test";
 import * as fs from "node:fs";
 import * as path from "node:path";
-import { Memory } from "../../Memory.ts";
-import { Submon } from "../../Submon.ts";
-import { Submons } from "../../Submons.ts";
-import { SubmonTool } from "../../SubmonTool.ts";
-import { Tools } from "../../Tools.ts";
-import type { Ev } from "../../Wire.ts";
+import { Memory } from "../../core/memory/Memory.ts";
+import { Submon } from "../../features/submons/Submon.ts";
+import { Submons } from "../../features/submons/Submons.ts";
+import { SubmonTool } from "../../features/submons/SubmonTool.ts";
+import { Tools } from "../../core/tools/Tools.ts";
+import type { Ev } from "../../protocol/Wire.ts";
 
 const mine = Submon.add({ id: "0123abcd", name: "mine", mon: "owner1", repo: "/repo", base: "main", branch: "monhive/mine", worktree: "/repo-mine", provider: "claude", account: "", model: "claude-haiku-5-5", effort: "low", memory: 0, write: 1, dir: path.join(DIR, "submons", "0123abcd"), script: "", lead: "", report: "mon", ephemeral: 0 }, "the first message");
 

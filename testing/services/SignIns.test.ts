@@ -2,9 +2,9 @@ import { DIR } from "../home.ts";
 import { expect, jest, test } from "bun:test";
 import * as fs from "node:fs";
 import * as path from "node:path";
-import * as config from "../../Config.ts";
+import * as config from "../../core/config/Config.ts";
 import type { Whose } from "../../protocol/model.ts";
-import { SignIns, type Line } from "../../SignIns.ts";
+import { SignIns, type Line } from "../../features/providers/SignIns.ts";
 
 process.env.MONHIVE_VENDORS = "claude-sub";
 config.config_reload();

@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import * as fs from "node:fs";
 import * as path from "node:path";
-import { Worktree } from "../../Worktree.ts";
+import { Worktree } from "../../core/workspace/Worktree.ts";
 import { git, repo } from "../rig.ts";
 
 function place(r: string, name: string): string {

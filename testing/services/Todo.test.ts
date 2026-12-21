@@ -1,6 +1,6 @@
 import "../home.ts";
 import { expect, setSystemTime, test } from "bun:test";
-import { Todo } from "../../Todo.ts";
+import { Todo } from "../../features/todo/Todo.ts";
 
 function asked(body: unknown): Exclude<ReturnType<typeof Todo.asked>, string> {
   const change = Todo.asked(body, false);

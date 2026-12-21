@@ -5,12 +5,12 @@ import * as os from "node:os";
 import * as path from "node:path";
 import type { Vendor } from "../../lib/pick.ts";
 import type { Ask, Img, Spec } from "../../protocol/model.ts";
-import { AskAI } from "../../AskAI.ts";
-import * as config from "../../Config.ts";
-import { Hold } from "../../Hold.ts";
-import { Search } from "../../Search.ts";
-import { DEVICE_TOOLS, Tools } from "../../Tools.ts";
-import { MCP_PREFIX, type Shared } from "../../Wire.ts";
+import { AskAI } from "../../core/model/AskAI.ts";
+import * as config from "../../core/config/Config.ts";
+import { Hold } from "../../core/holders/Hold.ts";
+import { Search } from "../../features/search/Search.ts";
+import { DEVICE_TOOLS, Tools } from "../../core/tools/Tools.ts";
+import { MCP_PREFIX, type Shared } from "../../protocol/Wire.ts";
 import { connect, fake, ROOT, signed, tag, until } from "../rig.ts";
 
 signed(DIR);
@@ -45,7 +45,7 @@ function hold(ask: Ask, tools: Spec[], shared: Shared = { down: [], views: [] })
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "turn-"));
   const { server: _server, ...plain } = ask;
   fs.writeFileSync(path.join(dir, "start.json"), JSON.stringify({ tools, sock: path.join(dir, "hold.sock"), turn: { ask: plain, notes: { [ask.vendor === "claude-sub" ? MCP_PREFIX : ""]: [NOTE] }, shared: { ai: shared, limits: [] } } }));
-  return { dir, p: Bun.spawn(["bun", path.join(ROOT, "Cli.ts"), "hold", dir], { env: { ...process.env, MONHIVE_DIR: DIR }, stdio: ["ignore", "ignore", "ignore"] }) };
+  return { dir, p: Bun.spawn(["bun", path.join(ROOT, "ops/Cli.ts"), "hold", dir], { env: { ...process.env, MONHIVE_DIR: DIR }, stdio: ["ignore", "ignore", "ignore"] }) };
 }
 
 // a held turn's holder run by hand on ask, its tools tools, a server of

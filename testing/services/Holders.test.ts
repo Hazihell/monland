@@ -2,8 +2,8 @@ import { DIR } from "../home.ts";
 import { expect, test } from "bun:test";
 import * as fs from "node:fs";
 import * as path from "node:path";
-import { Holders } from "../../Holders.ts";
-import type { Told } from "../../Wire.ts";
+import { Holders } from "../../core/holders/Holders.ts";
+import type { Told } from "../../protocol/Wire.ts";
 
 const HOLDER = `
 const net = require("node:net");

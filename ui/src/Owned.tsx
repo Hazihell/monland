@@ -4,7 +4,7 @@ import { create } from "zustand";
 import { err_why } from "../../lib/err.ts";
 import { text_of } from "../../lib/json.ts";
 import { LABELS, Pick, VENDORS, type Vendor } from "../../lib/pick.ts";
-import type { Key, Page, Row } from "../../Settings.ts";
+import type { Key, Page, Row } from "../../features/team-admin/Settings.ts";
 import { post } from "../../lib/post.ts";
 import { holds, note } from "./Monhive.ts";
 

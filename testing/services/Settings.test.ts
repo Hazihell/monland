@@ -1,7 +1,7 @@
 import "../home.ts";
 import { expect, test } from "bun:test";
-import * as config from "../../Config.ts";
-import { Settings } from "../../Settings.ts";
+import * as config from "../../core/config/Config.ts";
+import { Settings } from "../../features/team-admin/Settings.ts";
 
 async function save(set: Record<string, string>): Promise<{ status: number; body: object }> {
   const req = new Request("http://127.0.0.1/api/settings", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ version: Settings.page().version, set }) });

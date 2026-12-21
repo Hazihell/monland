@@ -3,9 +3,9 @@ import { expect, test } from "bun:test";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
-import { Submons } from "../../Submons.ts";
-import { Setup } from "../../Setup.ts";
-import type { Ev } from "../../Wire.ts";
+import { Submons } from "../../features/submons/Submons.ts";
+import { Setup } from "../../core/workspace/Setup.ts";
+import type { Ev } from "../../protocol/Wire.ts";
 
 // a git repo with one commit, by its top folder
 function repo(): string {

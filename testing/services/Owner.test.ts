@@ -1,6 +1,6 @@
 import "../home.ts";
 import { expect, spyOn, test } from "bun:test";
-import { Owner } from "../../Owner.ts";
+import { Owner } from "../../core/auth/Owner.ts";
 
 const URL = "http://127.0.0.1:8788/api/mons";
 

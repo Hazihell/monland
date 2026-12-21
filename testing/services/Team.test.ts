@@ -1,6 +1,6 @@
 import "../home.ts";
 import { expect, test } from "bun:test";
-import { Team } from "../../Team.ts";
+import { Team } from "../../core/team/Team.ts";
 
 Team.open();
 

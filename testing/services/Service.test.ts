@@ -3,7 +3,7 @@ import { expect, test } from "bun:test";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
-import { active, halt, transient, readings } from "../../Service.ts";
+import { active, halt, transient, readings } from "../../core/service/Service.ts";
 import { procs, tag, until } from "../rig.ts";
 
 // the suite has no systemd: units run detached

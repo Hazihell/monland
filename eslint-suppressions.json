@@ -1,120 +1,120 @@
 {
-  "Api.ts": {
+  "core/model/Api.ts": {
     "no-restricted-syntax": {
       "count": 2
     }
   },
-  "ChatGPT.ts": {
+  "core/model/ChatGPT.ts": {
     "no-restricted-syntax": {
       "count": 1
     }
   },
-  "Cleanup.ts": {
+  "features/submons/Cleanup.ts": {
     "no-restricted-syntax": {
       "count": 1
     }
   },
-  "Client.ts": {
+  "core/devices/Client.ts": {
     "no-restricted-syntax": {
       "count": 1
     }
   },
-  "Code.ts": {
+  "core/model/Code.ts": {
     "no-restricted-syntax": {
       "count": 1
     }
   },
-  "Codex.ts": {
+  "core/model/Codex.ts": {
     "no-restricted-syntax": {
       "count": 1
     }
   },
-  "Device.ts": {
+  "core/devices/Device.ts": {
     "no-restricted-syntax": {
       "count": 1
     }
   },
-  "DeviceTools.ts": {
+  "core/devices/DeviceTools.ts": {
     "no-restricted-syntax": {
       "count": 1
     }
   },
-  "Hold.ts": {
+  "core/holders/Hold.ts": {
     "no-restricted-syntax": {
       "count": 1
     }
   },
-  "Mcp.ts": {
+  "core/devices/Mcp.ts": {
     "no-restricted-syntax": {
       "count": 1
     }
   },
-  "Memory.ts": {
+  "core/memory/Memory.ts": {
     "no-restricted-syntax": {
       "count": 4
     }
   },
-  "Owner.ts": {
+  "core/auth/Owner.ts": {
     "no-restricted-syntax": {
       "count": 9
     }
   },
-  "Probe.ts": {
+  "ops/Probe.ts": {
     "no-restricted-syntax": {
       "count": 2
     }
   },
-  "Push.ts": {
+  "core/push/Push.ts": {
     "no-restricted-syntax": {
       "count": 2
     }
   },
-  "Search.ts": {
+  "features/search/Search.ts": {
     "no-restricted-syntax": {
       "count": 2
     }
   },
-  "Server.ts": {
+  "core/chat/Server.ts": {
     "no-restricted-syntax": {
       "count": 1
     }
   },
-  "Setup.ts": {
+  "core/workspace/Setup.ts": {
     "no-restricted-syntax": {
       "count": 3
     }
   },
-  "Submon.ts": {
+  "features/submons/Submon.ts": {
     "no-restricted-syntax": {
       "count": 20
     }
   },
-  "Submons.ts": {
+  "features/submons/Submons.ts": {
     "no-restricted-syntax": {
       "count": 1
     }
   },
-  "Team.ts": {
+  "core/team/Team.ts": {
     "no-restricted-syntax": {
       "count": 4
     }
   },
-  "Todo.ts": {
+  "features/todo/Todo.ts": {
     "no-restricted-syntax": {
       "count": 2
     }
   },
-  "Token.ts": {
+  "features/scripts/Token.ts": {
     "no-restricted-syntax": {
       "count": 3
     }
   },
-  "Tools.ts": {
+  "core/tools/Tools.ts": {
     "no-restricted-syntax": {
       "count": 1
     }
   },
-  "Update.ts": {
+  "ops/Update.ts": {
     "no-restricted-syntax": {
       "count": 3
     }

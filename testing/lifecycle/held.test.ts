@@ -1,7 +1,7 @@
 import { afterAll, expect, test } from "bun:test";
 import * as fs from "node:fs";
 import * as path from "node:path";
-import { Hold } from "../../Hold.ts";
+import { Hold } from "../../core/holders/Hold.ts";
 import { chat, down, fake, flags_asked, gate, procs, ROOT, SUB, tag, Monhive, until, waiting } from "../rig.ts";
 
 afterAll(down);
@@ -271,7 +271,7 @@ test.concurrent("a mon's turn stopped as soon as it's sent ends at once, its hol
 }, 60e3);
 
 // (a limit a minute or more away as the call meets it parks the chat in
-// the server, Limit.ts LONG; its reset starts the call again)
+// the server, core/model/Limit.ts LONG; its reset starts the call again)
 const PARK = 75e3;
 
 test.concurrent("claude code: a mon's turn's usage limit parks the chat with no holder running, and its reset goes on", async () => {

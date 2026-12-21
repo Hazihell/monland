@@ -2,9 +2,9 @@ import "../home.ts";
 import { expect, test } from "bun:test";
 import { z } from "zod";
 import { DIR } from "../home.ts";
-import { Memory } from "../../Memory.ts";
-import { Search } from "../../Search.ts";
-import { tool_def, Tools } from "../../Tools.ts";
+import { Memory } from "../../core/memory/Memory.ts";
+import { Search } from "../../features/search/Search.ts";
+import { tool_def, Tools } from "../../core/tools/Tools.ts";
 
 const HUB = { note: () => {}, change: () => {}, off: () => [], task_index: () => 0, taken: () => false };
 

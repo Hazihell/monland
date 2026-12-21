@@ -1,7 +1,7 @@
 import { expect, jest, test } from "bun:test";
-import { Api } from "../../Api.ts";
-import { ClaudeSub } from "../../ClaudeSub.ts";
-import { Limit } from "../../Limit.ts";
+import { Api } from "../../core/model/Api.ts";
+import { ClaudeSub } from "../../core/model/ClaudeSub.ts";
+import { Limit } from "../../core/model/Limit.ts";
 
 const NOW = Date.parse("2026-11-25T10:00:00Z");
 

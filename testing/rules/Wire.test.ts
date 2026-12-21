@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { Wire, type FromHold, type ToHold } from "../../Wire.ts";
+import { Wire, type FromHold, type ToHold } from "../../protocol/Wire.ts";
 
 function to_hold(chunks: string[]): ToHold[] {
   const got: ToHold[] = [];

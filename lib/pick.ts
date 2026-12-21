@@ -44,7 +44,7 @@ const OPENAI: Model[] = [
   { label: "gpt-6-luna",    id: "gpt-6-luna",    speeds: ["slow", "fast"], efforts: NONE, effort: "medium", window: 272e3 },
 ];
 
-// a ChatGPT plan's (ChatGPT.ts): fast is its priority tier, no ultrafast
+// a ChatGPT plan's (core/model/ChatGPT.ts): fast is its priority tier, no ultrafast
 const PLAN_WINDOWS: Record<string, number> = { "gpt-6.2-astra": 272e3, "gpt-6.2-sol": 500e3 };
 const PLAN: Model[] = OPENAI.map((m) => ({ ...m, speeds: m.speeds.filter((s) => s !== "ultrafast"), window: PLAN_WINDOWS[m.label] ?? m.window }));
 

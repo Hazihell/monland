@@ -3,7 +3,7 @@ import { Link, useNavigate } from "@tanstack/react-router";
 import { useId, useState, type ReactNode } from "react";
 import { text_of } from "../../lib/json.ts";
 import * as Md from "../../lib/md.ts";
-import type { Item } from "../../Todo.ts";
+import type { Item } from "../../features/todo/Todo.ts";
 import { post } from "../../lib/post.ts";
 import type * as App from "../../protocol/app.ts";
 import { Face } from "./Avatar.tsx";

@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { Capacity } from "../../Capacity.ts";
+import { Capacity } from "../../features/submons/Capacity.ts";
 
 const GB = 2 ** 30;
 const NONE = { cores: 0, memory: 0, missing: 0 };

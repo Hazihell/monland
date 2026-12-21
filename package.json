@@ -2,9 +2,9 @@
   "name": "monhive",
   "private": true,
   "scripts": {
-    "build": "bun Build.ts",
+    "build": "bun ops/Build.ts",
     "ui": "vite build",
-    "lint": "tsc && bun --bun eslint && knip && bun Seams.ts",
+    "lint": "tsc && bun --bun eslint && knip && bun ops/Seams.ts",
     "check": "bun run lint && bun run test",
     "test": "testing/test.sh"
   },
