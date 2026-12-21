@@ -201,7 +201,7 @@ export namespace SubmonTool {
       }
       taken.add(name);
       branches.push({ git: top.git, branch });
-      out.push({ task, name, role, pick, account: ACCOUNTS[pick.vendor](a.claude), parts, repo: top.dir, base: top.dir === "" ? "" : Worktree.named(top.dir, text_of(t.base ?? "", "").trim() || "HEAD"), branch, write, report, ephemeral: t.ephemeral === true, lead: t.lead === true });
+      out.push({ task, name, role, pick, account: ACCOUNTS[pick.vendor](a.account), parts, repo: top.dir, base: top.dir === "" ? "" : Worktree.named(top.dir, text_of(t.base ?? "", "").trim() || "HEAD"), branch, write, report, ephemeral: t.ephemeral === true, lead: t.lead === true });
     }
     return out;
   }
@@ -293,7 +293,7 @@ export namespace SubmonTool {
     const model = Pick.model(t.pick.vendor, t.pick.model)?.id ?? t.pick.model;
     const launch: Omit<Launch, "dir" | "tools"> = { account: t.account, model, effort: t.pick.effort, speed: t.pick.speed, system, own: "", context: { resume: "", first, run: [], brief: t.task }, cwd: folder, write: t.write, web: SEARCHES };
     const kit = { mcp: t.parts.has("mcp"), devices: t.parts.has("devices"), skills: t.parts.has("skills"), lead: t.lead };
-    return Submons.add({ id, name: t.name, agent: mon, repo: t.repo, base: t.base, branch: t.branch, worktree: folder, provider: t.account.provider, account: t.account.id, model, effort: t.pick.effort, memory: t.parts.has("view") ? 1 : 0, write: t.write ? 1 : 0, dir, script, parent: lead ?? "", report: t.report, ephemeral: t.ephemeral ? 1 : 0 }, { job: launch, ...kit }, t.task);
+    return Submons.add({ id, name: t.name, mon, repo: t.repo, base: t.base, branch: t.branch, worktree: folder, provider: t.account.provider, account: t.account.id, model, effort: t.pick.effort, memory: t.parts.has("view") ? 1 : 0, write: t.write ? 1 : 0, dir, script, lead: lead ?? "", report: t.report, ephemeral: t.ephemeral ? 1 : 0 }, { job: launch, ...kit }, t.task);
   }
 
 }

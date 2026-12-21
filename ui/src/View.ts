@@ -5,7 +5,7 @@ import { LABELS, type Move, Pick } from "../../lib/pick.ts";
 import { type Answer, type Bg, type BgJob, type Entry, type Live, type MonRow, MOVED, type Node, type Pack, type Part, PING, type Progress, RETRY, type Server, type Slash, SLOW, type State, SUMMARIES, type Sums, type Conversation, TICK, WIRE } from "../../protocol/app.ts";
 import { clock, limit_note } from "../../lib/time.ts";
 import { live_push, live_set } from "../../lib/live.ts";
-import { wake_read, type Outcome, type Read, type Sender } from "../../lib/wake.ts";
+import { delivery_read, type Outcome, type Read, type Sender } from "../../lib/delivery.ts";
 
 const WHO: Record<string, string> = { work: "Report", note: "Note" };
 
@@ -887,7 +887,7 @@ function entry_of(entry: Entry, before: Entry | undefined): Of {
 
 function entry_rows(id: number | null, kind: Kind, text: string, images: string[] = [], of: Of = { tool: "", apart: false }, from?: string, pair?: string, signed_out?: Whose): Row[] {
   const call = kind === "tool" ? Call.call_parse(text) : null;
-  const read = kind === "work" ? wake_read(text) : null;
+  const read = kind === "work" ? delivery_read(text) : null;
   const wake = read?.outcome === "stopped" && read.text.startsWith("by ") ? { ...read, outcome: null, text: "Stopped " + read.text } : read;
   const label = of.apart ? "↳ " + (of.tool === "" ? "" : Call.tool_name(of.tool) + " ") + "result" : "result";
   const said = wake === null ? text : wake.outcome === null ? wake.text : wake.text.charAt(0).toUpperCase() + wake.text.slice(1);

@@ -2,7 +2,7 @@ import { Database } from "bun:sqlite";
 import { afterAll, expect, test } from "bun:test";
 import * as fs from "node:fs";
 import * as path from "node:path";
-import { wake_text } from "../../lib/wake.ts";
+import { delivery_text } from "../../lib/delivery.ts";
 import { down, fake, gate, said, tag, Monhive, until, waiting } from "../rig.ts";
 
 afterAll(down);
@@ -31,7 +31,7 @@ test.concurrent("a lead starts a submon of its own, whose result starts the lead
   await fake.next(t + ": lead", { what: "tool", calls: [["submon", { action: "start", tasks: [{ task: t + ": work", name: "wk", model: "haiku-5.5", memory: false }] }]] });
   await fake.next(t + ": work", { what: "tool", calls: [["Bash", { command: gate(t) }]] });
   await fake.next(t + "-done", { what: "reply", text: t + " worked" });
-  await fake.next(wake_text("submon", "wk", "done: " + t + " worked"), { what: "reply", text: t + " led" });
+  await fake.next(delivery_text("submon", "wk", "done: " + t + " worked"), { what: "reply", text: t + " led" });
   const [lead] = await k.submons({ task: t + ": lead", name: "ld", lead: true, memory: false });
   await until("the lead's run over, its worker at work", async () => (await lead.page()).status === "done" && waiting(t));
   await open(k, "wk", t);
@@ -40,10 +40,10 @@ test.concurrent("a lead starts a submon of its own, whose result starts the lead
     const p = await lead.page();
     return p.runs.length === 2 && p.status === "done" ? p : null;
   });
-  expect(done.runs[1]).toMatchObject({ prompt: wake_text("submon", "wk", "done: " + t + " worked"), report: t + " led" });
+  expect(done.runs[1]).toMatchObject({ prompt: delivery_text("submon", "wk", "done: " + t + " worked"), report: t + " led" });
   expect(await named(k, "wk")).toMatchObject({ status: "done", parent: lead.id });
   await until("the lead's wake", async () => await said(k, lead.woke("done: " + t + " led")) === 1);
-  expect(await said(k, wake_text("submon", "wk", ""))).toBe(0);
+  expect(await said(k, delivery_text("submon", "wk", ""))).toBe(0);
 });
 
 test.concurrent("a lead whose submon's device job outlasts the submon's run wakes its mon once, after the submon's result, which comes once the job's report was answered", async () => {
@@ -54,7 +54,7 @@ test.concurrent("a lead whose submon's device job outlasts the submon's run wake
   await fake.next(t + ": work", { what: "tool", calls: [["shell", { device: "box", command: "echo " + t + "-bg; " + gate(t), timeout: 1 }]] });
   await fake.next(t + "-bg", { what: "reply", text: t + " waiting" });
   await fake.next(t + "-done", { what: "reply", text: t + " worked" });
-  await fake.next(wake_text("submon", "wj", "done: " + t + " worked"), { what: "reply", text: t + " led" });
+  await fake.next(delivery_text("submon", "wj", "done: " + t + " worked"), { what: "reply", text: t + " led" });
   const [lead] = await k.submons({ task: t + ": lead", name: "lj", lead: true, memory: false });
   await until("the lead's and its worker's runs over, the job at work", async () => (await lead.page()).status === "done" && (await named(k, "wj")).status === "done" && waiting(t));
   fs.writeFileSync(path.join(box.scratch, k.mon, t), "");
@@ -71,8 +71,8 @@ test.concurrent("a lead with two submons wakes its mon once, when the last is ov
   await fake.next(t + "q-done", { what: "reply", text: t + " quick done" });
   await fake.next(t + ": slow", { what: "tool", calls: [["Bash", { command: gate(t) }]] });
   await fake.next(t + "-done", { what: "reply", text: t + " slow done" });
-  await fake.next(wake_text("submon", "wq", "done: " + t + " quick done"), { what: "reply", text: t + " led one" });
-  await fake.next(wake_text("submon", "ws", "done: " + t + " slow done"), { what: "reply", text: t + " led both" });
+  await fake.next(delivery_text("submon", "wq", "done: " + t + " quick done"), { what: "reply", text: t + " led one" });
+  await fake.next(delivery_text("submon", "ws", "done: " + t + " slow done"), { what: "reply", text: t + " led both" });
   const [lead] = await k.submons({ task: t + ": lead", name: "lt", lead: true, memory: false });
   await until("the lead's run over, the quick worker at work", async () => (await lead.page()).status === "done" && waiting(t + "q"));
   expect(await said(k, lead.woke("done:"))).toBe(0);
@@ -95,7 +95,7 @@ test.concurrent("a submon's message starts its lead's next run while it works, a
   await fake.next(t + ": lead", { what: "tool", calls: [["submon", { action: "start", tasks: [{ task: t + ": work", name: "mw", model: "haiku-5.5", memory: false }] }]] });
   await fake.next(t + ": work", { what: "tool", calls: [["Bash", { command: gate(t + "m") }]] });
   await fake.next(t + "m-done", { what: "tool", calls: [["message", { text: t + " halfway" }], ["Bash", { command: gate(t) }]] });
-  await fake.next(wake_text("submon", "mw", "says: " + t + " halfway"), { what: "tool", calls: [["message", { text: t + " news" }]] });
+  await fake.next(delivery_text("submon", "mw", "says: " + t + " halfway"), { what: "tool", calls: [["message", { text: t + " news" }]] });
   const [lead, quiet] = await k.submons({ task: t + ": lead", name: "ml", lead: true, memory: false }, { task: t + ": quiet", name: "mq", report: "none", memory: false });
   await until("the lead's run over, its worker at work", async () => (await lead.page()).status === "done" && waiting(t + "m"));
   await open(k, "mw", t + "m");
@@ -104,7 +104,7 @@ test.concurrent("a submon's message starts its lead's next run while it works, a
     const p = await lead.page();
     return p.runs.length === 2 && p.status === "done" ? p : null;
   });
-  expect([ran.runs[1].prompt, waiting(t)]).toEqual([wake_text("submon", "mw", "says: " + t + " halfway"), true]);
+  expect([ran.runs[1].prompt, waiting(t)]).toEqual([delivery_text("submon", "mw", "says: " + t + " halfway"), true]);
   await until("the lead's message", async () => await said(k, lead.woke("says: " + t + " news")) === 1);
   await quiet.status("done");
   const offered = async (match: string) => (await fake.seen(match))[0].tools.includes("mcp__monhive__message");
@@ -119,7 +119,7 @@ test.concurrent("a lead's schedule comes after its run is over, through a server
   const [timer] = (await lead.status("done")).timers;
   await k.kill();
   const db = new Database(path.join(k.dir, "monhive.db"));
-  db.query("update work_timers set timer = json_set(timer, '$.at', ?) where id = ?").run(new Date(Date.now() - 1000).toISOString(), timer.id);
+  db.query("update submon_timers set timer = json_set(timer, '$.at', ?) where id = ?").run(new Date(Date.now() - 1000).toISOString(), timer.id);
   db.close();
   await k.start();
 
@@ -150,7 +150,7 @@ test.concurrent("stopping a lead whose run is over stops its submons and cancels
   await k.tell(t + ": archive");
   await until("both archived", async () => (await page(k, submon.id)).archived && (await lead.page()).archived);
   expect([fs.existsSync(lead.worktree), (await lead.page()).runs.length]).toEqual([false, 1]);
-  expect(await said(k, wake_text("submon", "gw", ""))).toBe(0);
+  expect(await said(k, delivery_text("submon", "gw", ""))).toBe(0);
 });
 
 test.concurrent("a lead's submon its mon stops tells the lead who stopped it, which starts the lead's next run", async () => {
@@ -168,7 +168,7 @@ test.concurrent("a lead's submon its mon stops tells the lead who stopped it, wh
     const p = await lead.page();
     return p.runs.length === 2 && p.status === "done" ? p : null;
   });
-  expect(ran.runs[1].prompt).toStartWith(wake_text("submon", "sw", "stopped: by " + mons.find((a) => a.id === k.mon)?.name + ". "));
+  expect(ran.runs[1].prompt).toStartWith(delivery_text("submon", "sw", "stopped: by " + mons.find((a) => a.id === k.mon)?.name + ". "));
 });
 
 test.concurrent("a lead's submons lead none: only a lead gets the submon and schedule tools, and a lead can't give its submons a lead of their own", async () => {

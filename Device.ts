@@ -10,7 +10,7 @@ import { Mcp } from "./Mcp.ts";
 import { err_code, err_why } from "./lib/err.ts";
 import { get, rec, text_of } from "./lib/json.ts";
 import * as Service from "./Service.ts";
-import { wake_text } from "./lib/wake.ts";
+import { delivery_text } from "./lib/delivery.ts";
 import { media_kind } from "./lib/media.ts";
 import { install_cmd } from "./Version.ts";
 
@@ -125,7 +125,7 @@ export async function run(given: string | undefined): Promise<void> {
   // no word of its end
   JOBS.ended = (job, text, ok) => {
     if (text !== null) {
-      const done = { $: "done" as const, id: crypto.randomUUID(), agent: job.agent, text: wake_text("job", job.id, name + ": " + text), ...(job.tag === undefined ? {} : { tag: job.tag, ok }), ...(job.session === undefined ? {} : { session: job.session }) };
+      const done = { $: "done" as const, id: crypto.randomUUID(), agent: job.agent, text: delivery_text("job", job.id, name + ": " + text), ...(job.tag === undefined ? {} : { tag: job.tag, ok }), ...(job.session === undefined ? {} : { session: job.session }) };
       outs.set(done.id, done);
       send(done);
     }

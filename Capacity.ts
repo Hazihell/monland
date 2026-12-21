@@ -70,7 +70,7 @@ export namespace Capacity {
     sample();
     fresh();
     const live = Submon.list(null).filter((s) => s.status === "running");
-    const mine = live.filter((s) => s.agent === mon && (lead === null || s.parent === lead));
+    const mine = live.filter((s) => s.mon === mon && (lead === null || s.lead === lead));
     const cores = os.availableParallelism();
     const share = busy(TICKS.length > 1 ? TICKS[0].line : null, TICKS.at(-1)?.line ?? null, os.loadavg()[0], cores);
     return { cores, busy: share, available: available(), total: os.totalmem(), running: live.length, mine: mine.length, used: summed(live), own: summed(mine) };

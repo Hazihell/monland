@@ -14,15 +14,15 @@ import { Team } from "./Team.ts";
 type Kind = "script" | "run";
 
 // used: when it last signed a request in (0: never)
-type Token = { id: string; agent: string; name: string; kind: Kind; made: number; used: number };
+type Token = { id: string; mon: string; name: string; kind: Kind; made: number; used: number };
 
 // a token as the app lists it, its mon by name
 export type Listed = Token & { mon: string };
 
-// device, signin: the device a run's job runs on, by its name and its
+// device, login: the device a run's job runs on, by its name and its
 // sign-in, which together stay its own across restarts ("": a script's
 // token)
-const SCHEMA = "create table if not exists tokens (id text primary key, hash text not null unique, agent text not null, name text not null, kind text not null, made integer not null, used integer not null default 0, device text not null default '', signin text not null default '')";
+const SCHEMA = "create table if not exists tokens (id text primary key, hash text not null unique, mon text not null, name text not null, kind text not null, made integer not null, used integer not null default 0, device text not null default '', login text not null default '')";
 
 const NAME = /^[\w][\w .:-]{0,39}$/;
 
@@ -46,19 +46,19 @@ function opened() {
 export namespace Token {
 
   // a new token for mon: its record, and itself, shown this once
-  export function make(mon: string, name: string, kind: Kind, on = { device: "", signin: "" }): { token: Token; secret: string } {
+  export function make(mon: string, name: string, kind: Kind, on = { device: "", login: "" }): { token: Token; secret: string } {
     const db = opened();
     const now = Date.now();
     db.query("delete from tokens where kind = 'run' and made < ?").run(now - RUN_MOST);
     const secret = PREFIX + Owner.random();
-    const token: Token = { id: crypto.randomUUID().slice(0, 8), agent: mon, name, kind, made: now, used: 0 };
-    db.query("insert into tokens (id, hash, agent, name, kind, made, device, signin) values (?, ?, ?, ?, ?, ?, ?, ?)").run(token.id, Owner.hash(secret), mon, name, kind, now, on.device, on.signin);
+    const token: Token = { id: crypto.randomUUID().slice(0, 8), mon, name, kind, made: now, used: 0 };
+    db.query("insert into tokens (id, hash, mon, name, kind, made, device, login) values (?, ?, ?, ?, ?, ?, ?, ?)").run(token.id, Owner.hash(secret), mon, name, kind, now, on.device, on.login);
     return { token, secret };
   }
 
   // the scripts' tokens, oldest first (a run's comes and goes with it)
   function list(): Token[] {
-    return opened().query("select id, agent, name, kind, made, used from tokens where kind = 'script' order by made").all() as Token[];
+    return opened().query("select id, mon, name, kind, made, used from tokens where kind = 'script' order by made").all() as Token[];
   }
 
   // false: no such token
@@ -66,23 +66,23 @@ export namespace Token {
     return opened().query("delete from tokens where id = ?").run(id).changes > 0;
   }
 
-  // whether a run of mon's named name on a device of signin's still
+  // whether a run of mon's named name on a device of login's still
   // holds its token
-  export function running(mon: string, name: string, signin: string): boolean {
-    return opened().query("select 1 from tokens where kind = 'run' and agent = ? and name = ? and signin = ?").get(mon, name, signin) !== null;
+  export function running(mon: string, name: string, login: string): boolean {
+    return opened().query("select 1 from tokens where kind = 'run' and mon = ? and name = ? and login = ?").get(mon, name, login) !== null;
   }
 
   // the tokens of the runs on a device, made before before, that it runs
   // no more (running: their ids), revoked
-  export function settle(on: { device: string; signin: string }, running: string[], before: number): void {
+  export function settle(on: { device: string; login: string }, running: string[], before: number): void {
     const db = opened();
-    const all = db.query("select id from tokens where kind = 'run' and device = ? and signin = ? and made < ?").all(on.device, on.signin, before) as Array<{ id: string }>;
+    const all = db.query("select id from tokens where kind = 'run' and device = ? and login = ? and made < ?").all(on.device, on.login, before) as Array<{ id: string }>;
     all.filter((t) => !running.includes(t.id)).forEach((t) => db.query("delete from tokens where id = ?").run(t.id));
   }
 
   // every token of a mon deleted
   export function drop(mon: string): void {
-    opened().query("delete from tokens where agent = ?").run(mon);
+    opened().query("delete from tokens where mon = ?").run(mon);
   }
 
   // the token a request is signed with (Authorization: Bearer), its use
@@ -93,7 +93,7 @@ export namespace Token {
       return null;
     }
     const db = opened();
-    const t = db.query("select id, agent, name, kind, made, used from tokens where hash = ?").get(Owner.hash(secret)) as Token | null;
+    const t = db.query("select id, mon, name, kind, made, used from tokens where hash = ?").get(Owner.hash(secret)) as Token | null;
     if (t !== null) {
       db.query("update tokens set used = ? where id = ?").run(Date.now(), t.id);
     }
@@ -165,13 +165,13 @@ export namespace Token {
         console.error("monhive: " + out);
         return 1;
       }
-      console.log("Token " + out.token.id + " for " + mon_name(out.token.agent) + " (" + out.token.name + "), shown only now:\n\n" + out.secret + "\n\nA script signs in with it as MONHIVE_TOKEN, with MONHIVE_URL its server's address (by default this computer's device's server, else this computer's).");
+      console.log("Token " + out.token.id + " for " + mon_name(out.token.mon) + " (" + out.token.name + "), shown only now:\n\n" + out.secret + "\n\nA script signs in with it as MONHIVE_TOKEN, with MONHIVE_URL its server's address (by default this computer's device's server, else this computer's).");
       return 0;
     }
     if (verb === "list") {
       const all = list();
       const when = (at: number) => (at > 0 ? new Date(at).toISOString().slice(0, 16).replace("T", " ") + " UTC" : "never");
-      all.forEach((t) => console.log(t.id + "  " + mon_name(t.agent).padEnd(16) + t.name.padEnd(24) + " made " + when(t.made) + ", last used " + when(t.used)));
+      all.forEach((t) => console.log(t.id + "  " + mon_name(t.mon).padEnd(16) + t.name.padEnd(24) + " made " + when(t.made) + ", last used " + when(t.used)));
       console.log(all.length === 0 ? "No tokens. `monhive token create --mon <mon>` makes one." : "`monhive token revoke <id>` revokes one.");
       return 0;
     }
@@ -191,7 +191,7 @@ export namespace Token {
   }
 
   function shown(t: Token): Listed {
-    return { ...t, mon: mon_name(t.agent) };
+    return { ...t, mon: mon_name(t.mon) };
   }
 
 }

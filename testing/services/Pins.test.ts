@@ -8,7 +8,7 @@ import { Team } from "../../Team.ts";
 
 Team.open();
 const lead = Team.first().id;
-const fields = { about: "", picture: "head-01", prompt: null, claude: "" };
+const fields = { about: "", picture: "head-01", prompt: null, account: "" };
 const deals = Team.add({ name: "Deals", ...fields }).id;
 const mail = Team.add({ name: "Mail", ...fields }).id;
 const inbox = Team.add({ name: "Inbox", ...fields }).id;

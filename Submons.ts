@@ -40,7 +40,7 @@ import { LABELS, Pick, type Vendor } from "./lib/pick.ts";
 import { Providers } from "./Providers.ts";
 import type { Launch } from "./Driver.ts";
 import { Submon, type Effect, type Kept, type Mode, type Run } from "./Submon.ts";
-import type { Wake } from "./lib/wake.ts";
+import type { Delivery } from "./lib/delivery.ts";
 import { Team } from "./Team.ts";
 import * as Timer from "./lib/timer.ts";
 import { Todo } from "./Todo.ts";
@@ -153,7 +153,7 @@ const FOLLOW = new Map<string, string[]>();
 let RING: ReturnType<typeof setTimeout> | undefined;
 // the server's: its tools; wake, a message into a mon's chat once (id:
 // its act), false if it didn't take it; change, a submon's row changed
-const HOOKS = { tools: null as Tools | null, wake: (_: Wake) => Promise.resolve(false), change: () => {} };
+const HOOKS = { tools: null as Tools | null, wake: (_: Delivery) => Promise.resolve(false), change: () => {} };
 
 export namespace Submons {
 
@@ -166,7 +166,7 @@ export namespace Submons {
   // the devices' requests of calls a server before this one ran are kept for
   // their devices; a stopped submon's holder still running (its server
   // killed midway) is stopped
-  export function boot(tools: Tools, wake: (w: Wake) => Promise<boolean>, change: () => void): void {
+  export function boot(tools: Tools, wake: (w: Delivery) => Promise<boolean>, change: () => void): void {
     HOOKS.tools = tools;
     HOOKS.wake = wake;
     HOOKS.change = change;
@@ -191,7 +191,7 @@ export namespace Submons {
     ring();
     for (const s of Submon.list(null)) {
       if (s.status === "running") {
-        Submon.calls(s.id).filter((c) => c.out === null).forEach((c) => Tools.adopt(tools, s.agent, c.tool, args_of(c.input), c.id, { as: "submon", id: s.id }));
+        Submon.calls(s.id).filter((c) => c.out === null).forEach((c) => Tools.adopt(tools, s.mon, c.tool, args_of(c.input), c.id, { as: "submon", id: s.id }));
         Holders.adopt(s.id);
         const { until, extra } = lately(s);
         if (until !== null && until > Date.now()) {
@@ -223,7 +223,7 @@ export namespace Submons {
     const h = Holders.named(s.id, s.dir, launches);
     Submon.set(s.id, { launches, unit: h.unit, sock: h.sock });
     LATELY.set(s.id, { ...lately(s), until: null });
-    const first = s.launches > 0 && s.sdk === "" ? Submon.runs(s.id)[0]?.prompt ?? prompt : prompt;
+    const first = s.launches > 0 && s.provider_session === "" ? Submon.runs(s.id)[0]?.message ?? prompt : prompt;
     const text = first === prompt ? prompt : first + "\n\n" + prompt;
     const why = start_holder(s, h, text);
     if (why !== null) {
@@ -250,15 +250,15 @@ export namespace Submons {
       if (why !== null) {
         return why;
       }
-      Setup.arm(s.agent, s.repo, s.worktree, s.dir);
+      Setup.arm(s.mon, s.repo, s.worktree, s.dir);
     }
-    const job = { ...sub.job, context: { ...sub.job.context, resume: s.sdk, run: [Todo.block(s.id)] }, tools: [] };
+    const job = { ...sub.job, context: { ...sub.job.context, resume: s.provider_session, run: [Todo.block(s.id)] }, tools: [] };
     return Holders.launch(h, "Monhive submon " + s.name, { job, prompt, tools: kit_of(s, sub) });
   }
 
   // Monhive's tools a submon is offered, as its job says
   function kit_of(s: Submon, sub: SubmonJob): Spec[] {
-    return HOOKS.tools === null ? [] : Tools.kit(HOOKS.tools, s.agent, { memory: s.memory === 1, mcp: sub.mcp, write: s.write === 1, devices: sub.devices, skills: sub.skills, message: s.report === "mon", lead: sub.lead });
+    return HOOKS.tools === null ? [] : Tools.kit(HOOKS.tools, s.mon, { memory: s.memory === 1, mcp: sub.mcp, write: s.write === 1, devices: sub.devices, skills: sub.skills, message: s.report === "mon", lead: sub.lead });
   }
 
   // a submon's job, or why it can't be read
@@ -289,7 +289,7 @@ export namespace Submons {
     FOLLOW.set(s.id, rest);
     setTimeout(() => release(s.id), LEAD).unref();
     const run = Submon.run(s.id);
-    if (launch(s, run?.prompt ?? "", null) !== null) {
+    if (launch(s, run?.message ?? "", null) !== null) {
       release(s.id);
     }
   }
@@ -362,12 +362,12 @@ export namespace Submons {
       Holders.send(id, { $: "result", id: c, out: { text: "No tool " + tool + ".", fail: true } });
       return;
     }
-    if (kept === null && !Submon.calling({ id: c, session: id, tool, input: JSON.stringify(input), at: Date.now() })) {
+    if (kept === null && !Submon.calling({ id: c, submon: id, tool, input: JSON.stringify(input), at: Date.now() })) {
       return;
     }
     const stop = new AbortController();
     CALLS.set(c, { submon: id, stop });
-    void Tools.held_call(HOOKS.tools, s.agent, tool, input, c, kept !== null, stop.signal, { as: "submon", id }).catch((err: unknown) => ({ text: err_why(err), fail: true })).then((out) => {
+    void Tools.held_call(HOOKS.tools, s.mon, tool, input, c, kept !== null, stop.signal, { as: "submon", id }).catch((err: unknown) => ({ text: err_why(err), fail: true })).then((out) => {
       CALLS.delete(c);
       Submon.called(c, out);
       Holders.send(id, { $: "result", id: c, out });
@@ -424,8 +424,8 @@ export namespace Submons {
   // what a change to the record leaves to do, done once it's in
   function after(id: string, fx: Effect[]): void {
     for (const f of fx) {
-      if (f.do === "wake") {
-        deliver(f.wake);
+      if (f.do === "deliver") {
+        deliver(f.delivery);
       } else if (f.do === "over") {
         [...CALLS.values()].filter((c) => c.submon === id).forEach((c) => c.stop.abort());
       } else {
@@ -459,8 +459,8 @@ export namespace Submons {
     const why = archive(id, false);
     if (why !== null) {
       console.error("monhive: ephemeral submon " + s.name + " not archived: " + why);
-    } else if (typeof sub !== "string" && s.sdk !== "") {
-      Providers.forget(sub.job.account, s.dir, s.sdk);
+    } else if (typeof sub !== "string" && s.provider_session !== "") {
+      Providers.forget(sub.job.account, s.dir, s.provider_session);
     }
   }
 
@@ -512,7 +512,7 @@ export namespace Submons {
   // what a run's holder starts on: a run tried again on a Claude Code
   // submon is told it was cut off
   function prompt_of(s: Submon, run: Run): string {
-    return run.attempts > 1 && s.sdk !== "" ? AGAIN + run.prompt : run.prompt;
+    return run.attempts > 1 && s.provider_session !== "" ? AGAIN + run.message : run.message;
   }
 
   function attempt(run: { n: number; attempts: number }): string {
@@ -531,12 +531,12 @@ export namespace Submons {
   }
 
   function redeliver(w: Kept, tries: number): void {
-    const took = w.session !== "" ? Promise.resolve(woken(w)) : Owner.act_get(w.id) === null ? HOOKS.wake(w).catch(() => false) : Promise.resolve(true);
+    const took = w.submon !== "" ? Promise.resolve(woken(w)) : Owner.act_get(w.id) === null ? HOOKS.wake(w).catch(() => false) : Promise.resolve(true);
     void took.then((ok) => {
       if (ok) {
         Submon.sent(w.id);
       }
-      if (ok || Team.get(w.agent) === null) {
+      if (ok || Team.get(w.mon) === null) {
         SENDING.delete(w.id);
       } else {
         setTimeout(() => redeliver(w, tries + 1), Math.min(REDELIVER, 1000 * 2 ** tries)).unref();
@@ -548,11 +548,11 @@ export namespace Submons {
   // again (its holder still stopping, or no room for a new run); one it
   // can't take any more (stood down, archived) is dropped
   function woken(w: Kept): boolean {
-    const s = Submon.get(w.session);
+    const s = Submon.get(w.submon);
     if (s === null || s.archived !== 0 || !Submon.owed(w.id)) {
       return true;
     }
-    if (s.status !== "running" && Capacity.refused(Capacity.now(s.agent)) !== null) {
+    if (s.status !== "running" && Capacity.refused(Capacity.now(s.mon)) !== null) {
       return false;
     }
     const sent = say(s.id, w.text, w.id, "steer", null, "launch " + w.id);
@@ -569,7 +569,7 @@ export namespace Submons {
   }
 
   function fire(): void {
-    Submon.due(Date.now()).forEach((f) => f.do === "wake" && deliver(f.wake));
+    Submon.due(Date.now()).forEach((f) => f.do === "deliver" && deliver(f.delivery));
     ring();
     HOOKS.change();
   }
@@ -601,12 +601,12 @@ export namespace Submons {
   // or one a submon of its started for the submon's
   function jobs(id: string): boolean {
     const s = Submon.get(id);
-    return s !== null && HOOKS.tools !== null && (Tools.bg(HOOKS.tools, (j) => j.session === id && j.ask === s.asks).length > 0 || led_by(s).some((w) => jobs(w.id)));
+    return s !== null && HOOKS.tools !== null && (Tools.bg(HOOKS.tools, (j) => j.session === id && j.ask === s.messages).length > 0 || led_by(s).some((w) => jobs(w.id)));
   }
 
   // which of its tasks a device's job the submon starts now is for
   export function asks(id: string): number {
-    return Submon.get(id)?.asks ?? 0;
+    return Submon.get(id)?.messages ?? 0;
   }
 
   // a lead's schedule kept, or why not
@@ -662,7 +662,7 @@ export namespace Submons {
     if (!live && Holders.alive(holder(s))) {
       return { why: STOPPING };
     }
-    const fresh = Submon.say({ id: key, session: id, text, mode, at: Date.now() });
+    const fresh = Submon.say({ id: key, submon: id, text, mode, at: Date.now() });
     if (fresh && about === null) {
       Submon.asked(id);
     }
@@ -709,7 +709,7 @@ export namespace Submons {
       return "No submon " + id + ".";
     }
     const below = led_by(s).filter((w) => stop(w.id, null, "its lead " + s.name + " was stopped") === null).length + Submon.quiet(id);
-    const who = by === "user" ? "the user" : by === "mon" && s.parent !== "" ? Team.get(s.agent)?.name ?? "its mon" : null;
+    const who = by === "user" ? "the user" : by === "mon" && s.lead !== "" ? Team.get(s.mon)?.name ?? "its mon" : null;
     const fx = Submon.move(id, "stop", why, who === null ? null : { about: "stop " + attempt(run), text: "by " + who + ". " + kept(s) + ": send it a message to go on." }, jobs);
     if (fx === null) {
       HOOKS.change();
@@ -724,7 +724,7 @@ export namespace Submons {
 
   // the submons a lead started, not archived
   function led_by(s: Submon): Submon[] {
-    return Submon.list(s.agent).filter((x) => x.parent === s.id);
+    return Submon.list(s.mon).filter((x) => x.lead === s.id);
   }
 
   // its worktree and branch removed, the record kept, its schedules
@@ -773,8 +773,8 @@ export namespace Submons {
     if (days === 0) {
       return [];
     }
-    const owed = new Set(Submon.unsent().map((w) => w.session));
-    return Submon.list(null).filter((s) => s.parent === "").flatMap((s) => {
+    const owed = new Set(Submon.unsent().map((w) => w.submon));
+    return Submon.list(null).filter((s) => s.lead === "").flatMap((s) => {
       const all = family(s);
       const busy = all.some((x) => x.status === "running" || Holders.alive(holder(x)) || Submon.timers(x.id).length > 0 || Submon.untold(x.id) || owed.has(x.id) || (HOOKS.tools !== null && Tools.bg(HOOKS.tools, (j) => j.session === x.id).length > 0));
       if (busy || Math.max(...all.map((x) => x.at)) > now - days * DAY) {
@@ -782,7 +782,7 @@ export namespace Submons {
       }
       const folder = all.find((x) => place(x) === "folder");
       const why = folder === undefined ? archive(s.id, false) : (folder === s ? "its" : "its submon " + folder.name + "'s") + " folder isn't a git worktree, so archiving would delete it";
-      return why === null ? [] : [{ mon: s.agent, submon: s.id, name: s.name, why }];
+      return why === null ? [] : [{ mon: s.mon, submon: s.id, name: s.name, why }];
     });
   }
 
@@ -825,7 +825,7 @@ export namespace Submons {
     const window = told.window ?? model?.window ?? Math.min(...models.map((m) => m.window));
     const next = Submon.timers(s.id)[0];
     return {
-      id: s.id, name: s.name, agent: s.agent, parent: s.parent, branch: s.branch, task: line(Submon.task(s.id), LINE), model: model?.label ?? s.model, effort: s.effort, script: s.script,
+      id: s.id, name: s.name, agent: s.mon, parent: s.lead, branch: s.branch, task: line(Submon.task(s.id), LINE), model: model?.label ?? s.model, effort: s.effort, script: s.script,
       status: s.status, waits, until: waits === "limit" ? told.until : null, meter: told.used === null ? null : { tokens: told.used, window },
       last: told.last, tool: told.tool, started: run?.started ?? s.made, ended, at: s.at, untold: ended !== null && Submon.untold(s.id), next: next === undefined ? null : Date.parse(next.at),
     };
@@ -862,7 +862,7 @@ export namespace Submons {
       base      : s.base,
       worktree  : s.worktree,
       archived  : s.archived !== 0,
-      runs      : Submon.runs(s.id).map(({ n: k, prompt, status, attempts, why, report, started, ended }) => ({ n: k, prompt, status, attempts, why, report, started, ended })),
+      runs      : Submon.runs(s.id).map(({ n: k, message: prompt, status, attempts, why, result: report, started, ended }) => ({ n: k, prompt, status, attempts, why, report, started, ended })),
       says      : Submon.says(s.id).map(({ id, text, mode, heard, at }) => ({ id, text, mode, heard, at })),
       timers    : Submon.timers(s.id),
       todo      : Todo.items(s.id),
@@ -884,12 +884,12 @@ export namespace Submons {
     const end = Date.now() + ms;
     for (;;) {
       const s = Submon.get(id);
-      if (s === null || s.agent !== mon) {
+      if (s === null || s.mon !== mon) {
         return null;
       }
       const run = Submon.run(id);
       if (s.status !== "running" || Date.now() >= end || signal.aborted) {
-        return { id, name: s.name, status: s.status, waits: row(s).waits, result: s.status === "done" ? run?.report ?? "" : "", why: run?.why ?? "" };
+        return { id, name: s.name, status: s.status, waits: row(s).waits, result: s.status === "done" ? run?.result ?? "" : "", why: run?.why ?? "" };
       }
       await Bun.sleep(200);
     }
@@ -903,7 +903,7 @@ export namespace Submons {
     const no = (text: string): Out => ({ text, fail: true });
     const lead = by.as === "submon" ? by.id : null;
     const all = Submon.list(mon);
-    const mine = (lead === null ? all : all.filter((x) => x.parent === lead)).map(row);
+    const mine = (lead === null ? all : all.filter((x) => x.lead === lead)).map(row);
     const action = arg("action");
     const actions = ["start", "send", "read", "stop", "list", "archive", ...(lead === null ? ["setup"] : [])];
     if (!actions.includes(action)) {
@@ -1008,7 +1008,7 @@ export namespace Submons {
     const where = { folder: "Folder " + p.worktree, detached: "Worktree " + p.worktree + " at " + p.base + ", on no branch", branch: "Branch " + p.branch + " from " + p.base + ", worktree " + p.worktree }[place(s)];
     const how = " Model " + s.model + (s.effort === "" ? "" : ", effort " + s.effort) + ".";
     const head = Submon.label(s) + ": " + p.status + (run === null ? "" : ", run " + run.n + (run.attempts > 1 ? " (attempt " + run.attempts + ")" : "")) + used(s.id) + ". " + where + ", media " + path.join(s.dir, MEDIA) + "." + how;
-    const lead = s.parent === "" ? null : Submon.get(s.parent);
+    const lead = s.lead === "" ? null : Submon.get(s.lead);
     const below = led_by(s);
     const lines = [
       head,

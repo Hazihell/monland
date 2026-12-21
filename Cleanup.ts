@@ -59,8 +59,8 @@ export namespace Cleanup {
 
   export function tick(now: number): void {
     try {
-      for (const r of Submons.sweep(now, config.ARCHIVE_DAYS).filter((x) => fresh("session " + x.submon))) {
-        tell(r.mon, ["session " + r.submon], asked(r), now);
+      for (const r of Submons.sweep(now, config.ARCHIVE_DAYS).filter((x) => fresh("submon " + x.submon))) {
+        tell(r.mon, ["submon " + r.submon], asked(r), now);
       }
       const swept = opened().query("select at from cleanup where key = ?").get(SWEPT) as { at: number } | null;
       if (config.WORKTREE_DAYS > 0 && (swept === null || now - swept.at >= WEEK)) {

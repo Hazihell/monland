@@ -22,7 +22,7 @@ import * as Pins from "./Pins.ts";
 import { STATES, Todo } from "./Todo.ts";
 import { err_why } from "./lib/err.ts";
 import { get, list as items, text_of } from "./lib/json.ts";
-import { wake_relayed, wake_text } from "./lib/wake.ts";
+import { delivery_relayed, delivery_text } from "./lib/delivery.ts";
 import { MCP_PREFIX } from "./Wire.ts";
 
 type Device = {
@@ -664,7 +664,7 @@ export namespace Tools {
     const said = how === "stopped" ? "killed, the device stopped" : "no word on it: the device " + how + " while it ran" + (how === "went away" ? "; its report follows if the device comes back" : "");
     for (const job of d.bg.jobs) {
       if (job.tag === undefined) {
-        report(tools, job, ["job", device, job.id, job.since, how].join(" "), wake_text("job", job.id, device + ": " + said));
+        report(tools, job, ["job", device, job.id, job.since, how].join(" "), delivery_text("job", job.id, device + ": " + said));
       } else if (how !== "went away") {
         tools.mons.get(job.agent)?.ran(job.tag, "gone", said);
       }
@@ -886,7 +886,7 @@ export namespace Tools {
       return;
     }
     const mine = tools.mons.get(job.agent);
-    (mine ?? tools.mons.get(Team.first().id))?.report(mine === undefined ? wake_relayed(text, job.agent) : text);
+    (mine ?? tools.mons.get(Team.first().id))?.report(mine === undefined ? delivery_relayed(text, job.agent) : text);
   }
 
 }

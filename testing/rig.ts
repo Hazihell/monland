@@ -8,7 +8,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 import type { Launch } from "../Driver.ts";
 import { Hold } from "../Hold.ts";
-import { wake_text } from "../lib/wake.ts";
+import { delivery_text } from "../lib/delivery.ts";
 import { VERSION } from "../Wire.ts";
 import { ACCOUNT, EMAIL, type Order } from "./fake/server.ts";
 
@@ -326,7 +326,7 @@ export class Submon {
 
   // the start of a wake it sends its mon
   woke(body: string): string {
-    return wake_text("submon", this.name, body);
+    return delivery_text("submon", this.name, body);
   }
 
   get dir(): string {

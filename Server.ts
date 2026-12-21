@@ -49,7 +49,7 @@ import * as Web from "./Web.ts";
 import * as config from "./Config.ts";
 import { err_stack, err_why } from "./lib/err.ts";
 import { get, rec, text_of } from "./lib/json.ts";
-import { wake_read, wake_relayed, wake_text, type Wake } from "./lib/wake.ts";
+import { delivery_read, delivery_relayed, delivery_text, type Delivery } from "./lib/delivery.ts";
 import { Wire } from "./Wire.ts";
 
 const TURN = "the main turn";
@@ -241,7 +241,7 @@ function share(chat: Chat, system: { system: string; own?: string }): Share {
 // the Claude account a mon's calls take, its compactor's too (none:
 // personal)
 function account(id: string): { account?: string } {
-  const claude = Team.get(id)?.claude ?? "";
+  const claude = Team.get(id)?.account ?? "";
   return claude === "" ? {} : { account: claude };
 }
 
@@ -621,7 +621,7 @@ function called({ text, echo }: { text: string; echo?: string }): string {
 }
 
 function wake_sender(text: string): string {
-  const wake = wake_read(text);
+  const wake = delivery_read(text);
   return wake?.kind === "job" ? Prompts.sender("job") : wake?.kind === "timer" ? Prompts.sender("timer") : wake?.who ?? Prompts.sender("timer");
 }
 
@@ -642,7 +642,7 @@ async function message(chat: Chat, to: string, text: string, by: string): Promis
     return { text: them.name + " is archived.", fail: true };
   }
   const there = chats.get(them.id);
-  const why = there === undefined ? "No chat for " + them.name + "." : await TurnCalls.take(there.turn, { kind: "work", text: wake_text("mon", me, text), images: [], from: chat.id, origin: chat.mem.origin ?? chat.id });
+  const why = there === undefined ? "No chat for " + them.name + "." : await TurnCalls.take(there.turn, { kind: "work", text: delivery_text("mon", me, text), images: [], from: chat.id, origin: chat.mem.origin ?? chat.id });
   return why === null ? { text: "Sent to " + them.name + ". It doesn't answer by itself: a reply comes only if it messages you.", fail: false } : { text: why, fail: true };
 }
 
@@ -1014,11 +1014,11 @@ function report(chat: Chat, text: string): void {
 // a device's job report, or a submon's wake message, acked once
 // it's queued, and taken once: a device sends it again until acked, a
 // server's boot sends a wake again till its act is logged
-async function wake(chat: Chat, { id, agent: mon, text }: Wake): Promise<Answer> {
+async function wake(chat: Chat, { id, mon, text }: Delivery): Promise<Answer> {
   if (chat.turn.queue.some((x) => x.q.act === id) || chat.mem.held.some((q) => q.act === id) || Owner.act_get(id) !== null) {
     return {};
   }
-  text = mon === chat.who ? text : wake_relayed(text, mon);
+  text = mon === chat.who ? text : delivery_relayed(text, mon);
   if (archived(chat)) {
     held(chat, { kind: "work", text, images: [], act: id });
     return {};
@@ -1513,7 +1513,7 @@ function ask(chat: Chat, sock: Sock, msg: Record<string, unknown>): Answer | nul
         // and never told the end of (it came back as a new process): its
         // token revoked
         const runs = Tools.tags(chat.tools).filter((x) => x.device === device).flatMap((x) => Timer.tag_read(x.tag)?.run ?? []);
-        Token.settle({ device, signin: sock.data.who }, runs, sock.data.joined);
+        Token.settle({ device, login: sock.data.who }, runs, sock.data.joined);
         // the runs owed start once a device has said what it runs, so a
         // run still running skips the next
         chats.forEach((c) => timer_owed(c));
@@ -1615,7 +1615,7 @@ function set_state(chat: Chat, msg: Record<string, unknown>, device: string): An
       if (typeof msg.session === "string" && Submons.report(msg.session, String(msg.id), String(msg.text))) {
         return {};
       }
-      return wake(chat, { id: String(msg.id), agent: typeof msg.agent === "string" ? msg.agent : chat.who, text: String(msg.text) });
+      return wake(chat, { id: String(msg.id), mon: typeof msg.agent === "string" ? msg.agent : chat.who, text: String(msg.text) });
     }
     case "unschedule": {
       Tools.unschedule({ mem: chat.mem, timed: () => timed(chat) }, String(msg.id));
@@ -1978,7 +1978,7 @@ function settings_of(a: Mon, chat: Chat): Array<[string, string]> {
     ["name", a.name],
     ["about", a.about],
     ["picture", a.picture],
-    ["account", a.claude || config.PERSONAL],
+    ["account", a.account || config.PERSONAL],
     ["model", pick.profile ?? pick.vendor + ":" + pick.model],
     ["effort", pick.effort || "none"],
     ["overview", on(chat.mem.leader)],
@@ -2152,7 +2152,7 @@ export namespace Main {
     const mons = Team.all().map((a) => {
       const mem = chats.get(a.id)?.mem;
       const chat = chats.get(a.id);
-      return { ...a, claude: a.claude || config.PERSONAL, prompt: Team.prompt(a), own: a.prompt !== null, template: template(), leader: mem?.leader ?? false, lines: mem?.lines ?? OVERVIEW_LINES, manage: chat === undefined ? false : manages(chat) };
+      return { ...a, claude: a.account || config.PERSONAL, prompt: Team.prompt(a), own: a.prompt !== null, template: template(), leader: mem?.leader ?? false, lines: mem?.lines ?? OVERVIEW_LINES, manage: chat === undefined ? false : manages(chat) };
     });
     return Response.json({ agents: mons, template: template(), accounts: config.claude_accounts() });
   }
@@ -2383,7 +2383,7 @@ export namespace Main {
     });
     Team.all().forEach((mon) => open(mon.id, tools, mon.id === hello));
     Submons.boot(tools, async (w) => {
-      const chat = chats.get(w.agent);
+      const chat = chats.get(w.mon);
       return chat !== undefined && (await wake(chat, w)).error === undefined;
     }, () => team_soon());
     Cleanup.start();
@@ -2610,7 +2610,7 @@ function edit_mon(there: Chat, x: unknown, by: Chat | null): Edited | string {
   }
   const was = Team.prompt(a);
   const now = Team.set(a.id, { ...fields, picture: own_picture(there, fields.picture) }, by === null ? null : name(by)) ?? a;
-  if (now.claude !== a.claude) {
+  if (now.account !== a.account) {
     moved(there);
   }
   overview_set(there, wanted);
@@ -2732,7 +2732,7 @@ async function script_message(chat: Chat, to: string, text: string, by: string):
   if (text.trim() === "") {
     return { text: "Say something.", fail: true };
   }
-  const said = wake_text("script", by, text);
+  const said = delivery_text("script", by, text);
   const why = await TurnCalls.take(there.turn, { kind: "work", text: them.id === chat.id ? said : said.replace("] ", "] " + name(chat) + "'s script, "), images: [] });
   return why === null ? { text: "Sent to " + them.name + ".", fail: false } : { text: why, fail: true };
 }
@@ -2778,7 +2778,7 @@ function timer_run(chat: Chat, t: Timer.Timer, act: string): boolean {
     console.log("monhive: timer " + t.id + "'s last run still runs: this one skipped");
     return true;
   }
-  const { token, secret } = Token.make(chat.id, name, "run", { device: run.device, signin });
+  const { token, secret } = Token.make(chat.id, name, "run", { device: run.device, login: signin });
   const tag: Timer.Tag = { timer: t.id, run: token.id, once: t.cron === null, device: run.device };
   const job = { name: "run", input: { command: run.command, env: { MONHIVE_TOKEN: secret }, tag: JSON.stringify(tag) }, cwd: chat.who };
   void Tools.on_device(chat.tools, run.device, job, new AbortController().signal, crypto.randomUUID()).then((out) => out.fail && console.error("monhive: timer " + t.id + "'s run: " + out.text));
@@ -2798,7 +2798,7 @@ function timer_ran(chat: Chat, text_tag: string, ran: Ran, text: string): void {
   }
   Token.revoke(tag.run);
   const t = chat.mem.timers.find((x) => x.id === tag.timer);
-  const tell = (said: string) => wake(chat, { id: "timer " + tag.timer + " run " + tag.run, agent: chat.who, text: said }).then((out) => {
+  const tell = (said: string) => wake(chat, { id: "timer " + tag.timer + " run " + tag.run, mon: chat.who, text: said }).then((out) => {
     if (out.error !== undefined) {
       console.error("monhive: timer " + tag.timer + ": its mon wasn't told: " + out.error);
     }

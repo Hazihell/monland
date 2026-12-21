@@ -26,7 +26,7 @@ export namespace Script {
     if (t === null) {
       return Response.json({ error: "No token, or one revoked: a script signs in with MONHIVE_TOKEN." }, { status: 401 });
     }
-    const mon = Team.get(t.agent);
+    const mon = Team.get(t.mon);
     if (mon === null || mon.archived !== 0) {
       return Response.json({ error: mon === null ? "This token's mon is gone." : mon.name + " is archived: restore it first." }, { status: 403 });
     }
@@ -34,7 +34,7 @@ export namespace Script {
     if (one !== null && req.method === "GET") {
       const s = Number(new URL(req.url).searchParams.get("wait") ?? 0);
       const ms = Math.min(Math.max(0, Number.isFinite(s) ? s : 0), WAIT_MOST) * 1000;
-      const waited = await Submons.waited(t.agent, one[1], ms, req.signal);
+      const waited = await Submons.waited(t.mon, one[1], ms, req.signal);
       return waited === null ? Response.json({ error: "No submon " + one[1] + " of " + mon.name + "'s." }, { status: 404 }) : Response.json(waited);
     }
     const tool = /^\/api\/script\/([a-z]+)$/.exec(p)?.[1];
@@ -48,7 +48,7 @@ export namespace Script {
     if (!rec(args)) {
       return Response.json({ error: "A call's body is its arguments, a JSON object." }, { status: 400 });
     }
-    const out = await Tools.scripted(tools, t.agent, t.name, tool, args, req.signal);
+    const out = await Tools.scripted(tools, t.mon, t.name, tool, args, req.signal);
     return Response.json(out.fail ? { error: out.text } : { text: out.text, ...out.data }, { status: out.fail ? 409 : 200 });
   }
 

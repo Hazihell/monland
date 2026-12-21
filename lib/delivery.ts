@@ -2,8 +2,8 @@
 // another mon: the sender is read back from the text, so a message stored
 // before reads the same
 
-// one to deliver: its id makes it taken once; agent: whose chat it goes to
-export type Wake = { id: string; agent: string; text: string };
+// a message kept to deliver: its id makes it taken once; mon: whose chat it goes to
+export type Delivery = { id: string; mon: string; text: string };
 
 type Tagged = "job" | "timer" | "submon" | "script";
 
@@ -17,14 +17,14 @@ const READ = /^\[([^\]\n]+)\]\s*([\s\S]*?)\s*$/;
 
 const OUTCOME = /^(done|failed|stopped|says): /;
 
-export function wake_text(kind: Sender, name: string, body: string): string {
+export function delivery_text(kind: Sender, name: string, body: string): string {
   const tag = kind === "mon" ? "" : TAGS[kind] + " ";
   return "[" + tag + name + "]" + (kind === "timer" ? "\n" : " ") + body;
 }
 
 export type Read = { kind: Tagged | null; who: string; outcome: Outcome | null; text: string };
 
-export function wake_read(text: string): Read | null {
+export function delivery_read(text: string): Read | null {
   const m = READ.exec(text);
   if (m === null) {
     return null;
@@ -35,6 +35,6 @@ export function wake_read(text: string): Read | null {
 }
 
 // a job's wake, told as mon's job, in a chat other than mon's
-export function wake_relayed(text: string, mon: string): string {
+export function delivery_relayed(text: string, mon: string): string {
   return text.replace("] ", "] " + mon + "'s job, ");
 }

@@ -47,9 +47,9 @@ const DRAIN = 2000;
 const KEPT = 8000;
 const LINES = 30;
 
-const SCHEMA = "create table if not exists setups (agent text not null, repo text not null, command text not null, primary key (agent, repo))";
+const SCHEMA = "create table if not exists setups (mon text not null, repo text not null, command text not null, primary key (mon, repo))";
 // the repos each mon was told to agree a setup for
-const ASKED = "create table if not exists setup_asks (agent text not null, repo text not null, primary key (agent, repo))";
+const ASKED = "create table if not exists setup_told (mon text not null, repo text not null, primary key (mon, repo))";
 
 let MADE = false;
 
@@ -67,13 +67,13 @@ export namespace Setup {
 
   // the mon's command for the repo's new worktrees; "": none
   function command(mon: string, repo: string): string {
-    const row = opened().query("select command from setups where agent = ? and repo = ?").get(mon, repo) as { command: string } | null;
+    const row = opened().query("select command from setups where mon = ? and repo = ?").get(mon, repo) as { command: string } | null;
     return row?.command ?? "";
   }
 
   // each of the mon's setups, as list shows them
   export function listed(mon: string): string[] {
-    const rows = opened().query("select repo, command from setups where agent = ? order by repo").all(mon) as Array<{ repo: string; command: string }>;
+    const rows = opened().query("select repo, command from setups where mon = ? order by repo").all(mon) as Array<{ repo: string; command: string }>;
     return rows.map((r) => "Worktree setup for " + r.repo + ": " + r.command);
   }
 
@@ -100,23 +100,23 @@ export namespace Setup {
     }
     const next = text_of(args.command).trim();
     if (next === "") {
-      opened().query("delete from setups where agent = ? and repo = ?").run(mon, repo);
+      opened().query("delete from setups where mon = ? and repo = ?").run(mon, repo);
       return { text: "Cleared the worktree setup for " + repo + "." + include, fail: false };
     }
-    opened().query("insert into setups (agent, repo, command) values (?, ?, ?) on conflict (agent, repo) do update set command = excluded.command").run(mon, repo, next);
+    opened().query("insert into setups (mon, repo, command) values (?, ?, ?) on conflict (mon, repo) do update set command = excluded.command").run(mon, repo, next);
     return { text: "Set: each new worktree of " + repo + " that a submon of yours gets runs this in it before its first turn, with MONHIVE_REPO=" + repo + " and MONHIVE_WORKTREE its path, for at most " + MINUTES + " minutes: " + next + include, fail: false };
   }
 
   // the mon, starting a submon on repo, marked as told to agree a setup
   // for it with the user: true the first time, unless it has one
   export function mark_asked(mon: string, repo: string): boolean {
-    return command(mon, repo) === "" && opened().query("insert into setup_asks (agent, repo) values (?, ?) on conflict do nothing").run(mon, repo).changes > 0;
+    return command(mon, repo) === "" && opened().query("insert into setup_told (mon, repo) values (?, ?) on conflict do nothing").run(mon, repo).changes > 0;
   }
 
   // a mon gone: its setups with it
   export function drop(mon: string): void {
-    opened().query("delete from setups where agent = ?").run(mon);
-    opened().query("delete from setup_asks where agent = ?").run(mon);
+    opened().query("delete from setups where mon = ?").run(mon);
+    opened().query("delete from setup_told where mon = ?").run(mon);
   }
 
   // a new worktree of repo, made for a submon of mon's

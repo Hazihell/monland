@@ -1,5 +1,5 @@
 import { parse, rec, text_of } from "./json.ts";
-import { wake_text } from "./wake.ts";
+import { delivery_text } from "./delivery.ts";
 
 // a run timer's job: its command, run on device as a background job with
 // its mon's token in its environment, waking no one; its mon is told once
@@ -252,7 +252,7 @@ function timer_after(t: Timer, now: number): Timer | null {
 export function timer_say(t: Timer, now: number): string {
   const due = Date.parse(t.at);
   const late = now - due > LATE ? "\n\n(Due " + wall_show(due, t.zone) + " " + t.zone + "; it came late, at " + wall_show(now, t.zone) + ".)" : "";
-  return wake_text("timer", t.id, t.text + late);
+  return delivery_text("timer", t.id, t.text + late);
 }
 
 // a run timer's job's tag: the timer, its run's token, whether it runs
@@ -300,7 +300,7 @@ export function timer_ran(t: Timer & { run: Run }, ok: boolean): { timer: Timer 
 // one's report, its job's (last)
 export function timer_failed(t: { id: string; cron: string | null; run: Pick<Run, "device" | "failed"> }, last: string): string {
   const runs = t.cron === null ? "Its one run, on " + t.run.device + ", failed." : "Its command, run on " + t.run.device + ", failed " + t.run.failed + " time" + (t.run.failed === 1 ? "" : "s") + " in a row. It goes on running; you're told again only once a run succeeds and later ones fail.";
-  return wake_text("timer", t.id, runs + " The last run: " + last);
+  return delivery_text("timer", t.id, runs + " The last run: " + last);
 }
 
 export function timer_when(t: Timer): string {
