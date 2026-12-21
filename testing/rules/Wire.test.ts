@@ -52,6 +52,10 @@ test("a log line with an event this side doesn't know is skipped", () => {
   expect(Wire.told(JSON.stringify(newer_field))).toEqual(newer_field);
 });
 
+test("a run's end with a way to stop this side doesn't know still ends it", () => {
+  expect(Wire.told(JSON.stringify({ seq: 3, at: 3, ev: { k: "end", ok: false, text: "x", stop: "newer", vendor: "newer-api" } }))).toEqual({ seq: 3, at: 3, ev: { k: "end", ok: false, text: "x" } });
+});
+
 test("what a holder tells is numbered on from where its log left off, and kept till acked", () => {
   const box = Wire.outbox(7);
   Wire.push(box, { k: "text", text: "a" }, 100);

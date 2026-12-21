@@ -32,8 +32,8 @@ const EVENT: z.ZodType<Exclude<Event, { $: "Delta" }>> = z.discriminatedUnion("$
   z.looseObject({ $: z.literal("Run"), run: PICK, from: PICK.nullable(), why: z.string(), key: z.string().optional() }),
 ]);
 const END: z.ZodType<End> = z.looseObject({
-  ok: z.boolean(), text: z.string(), why: z.string().optional(), note: z.string().optional(), stop: z.enum({ fail: "fail", lost: "lost", down: "down" } satisfies Every<NonNullable<End["stop"]>>).optional(),
-  off: z.boolean().optional(), acted: z.boolean().optional(), until: z.number().optional(), long: z.boolean().optional(), limits: z.number().optional(), vendor: VENDOR.optional(),
+  ok: z.boolean(), text: z.string(), why: z.string().optional(), note: z.string().optional(), stop: z.enum({ fail: "fail", lost: "lost", down: "down" } satisfies Every<NonNullable<End["stop"]>>).optional().catch(undefined),
+  off: z.boolean().optional(), acted: z.boolean().optional(), until: z.number().optional(), long: z.boolean().optional(), limits: z.number().optional(), vendor: VENDOR.optional().catch(undefined),
   gone: z.boolean().optional(), extra: z.boolean().optional(), signed_out: z.looseObject({ provider: z.string(), account: z.string() }).optional(),
 });
 
