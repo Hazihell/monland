@@ -26,23 +26,23 @@ function why_not(file: string, target: string): string | null {
   const [from, to] = [file, target].map((f) => (f.startsWith("ui/src/") ? "ui/src" : f.split("/")[0]));
   const home = module_of(target);
   const entry = home === null ? null : home + "/" + path.posix.basename(home) + ".ts";
-  if ((to === "core" || to === "features") && home === null) {
-    return target + " sits in " + to + "/ itself: it goes in a module's folder, " + to + "/<module>/.";
-  }
   if ((from === "lib" || from === "protocol" || from === "ui/src") && !["lib", "protocol", from].includes(to)) {
     return (from === "ui/src" ? "From outside ui/, the app" : from + "/") + " imports code only from lib/ and protocol/.";
   }
   if (from === "core" && to === "features") {
-    return "core/ imports no feature (" + entry + "): the feature registers with core/ instead.";
+    return "core/ imports no feature (" + (entry ?? target) + "): the feature registers with core/ instead.";
   }
   if (from === "features" && to === "features" && home !== module_of(file)) {
-    return "A feature imports core/ entries, lib/ and protocol/, not another feature (" + entry + ").";
+    return "A feature imports core/ entries, lib/ and protocol/, not another feature (" + (entry ?? target) + ").";
   }
   if (to === "ops" && from !== "ops") {
     return "Only ops/ imports ops/.";
   }
   if (to === "ui/src" && ["core", "features", "ops"].includes(from)) {
     return "The server imports nothing from ui/src: what both use goes in lib/ or protocol/.";
+  }
+  if ((to === "core" || to === "features") && home === null) {
+    return target + " sits in " + to + "/ itself: it goes in a module's folder, " + to + "/<module>/.";
   }
   if (home !== null && home !== module_of(file) && target !== entry) {
     return "Import " + entry + ": from outside " + home + "/, only its entry is imported.";
