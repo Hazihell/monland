@@ -11,7 +11,6 @@ type Options = { since?: string; until?: string; limit?: number; after?: number 
 
 export namespace Search {
 
-  // the tools on a mon's memory: a submon gets its mon's
   export const TOOLS: ToolDef[] = [
     tool_def({
       name  : "zoom",
@@ -19,10 +18,10 @@ export namespace Search {
       input : z.object({ id: z.int(), n: z.int().optional(), at: z.int().optional(), mon: z.string().optional() }),
       who   : ["mon", "submon"],
       needs : ["memory"],
-      reads : true,
+      rerun : true,
       run   : (args, call) => {
         const them = args.mon === undefined ? null : Team.by_name(args.mon);
-        const there = args.mon === undefined ? call.mon : them === null || them.archived !== 0 ? undefined : call.tools.mons.get(them.id);
+        const there = args.mon === undefined ? call.seat : them === null || them.archived !== 0 ? undefined : call.tools.mons.get(them.id);
         if (there === undefined) {
           return { text: "No mon " + (args.mon ?? "") + " in the team.", fail: true };
         }
@@ -37,10 +36,10 @@ export namespace Search {
       input : z.object({ query: z.string(), since: z.string().optional(), until: z.string().optional(), limit: z.int().optional(), after: z.int().optional() }),
       who   : ["mon", "submon"],
       needs : ["memory"],
-      reads : true,
+      rerun : true,
       run   : async (args, call) => {
         try {
-          const found = await find(call.mon.mem, args.query, args, call.signal);
+          const found = await find(call.seat.mem, args.query, args, call.signal);
           const lines = found.hits.map((hit) => "#" + hit.id + " " + hit.date.slice(0, 10) + " " + hit.kind + ": " + hit.text);
           return { text: lines.length === 0 ? "Nothing in this chat matches." : lines.join("\n") + (found.more ? "\n(more matched: continue with after=" + found.hits.at(-1)?.id + ", or narrow the dates.)" : ""), fail: false };
         } catch (err) {
@@ -54,8 +53,8 @@ export namespace Search {
       input : z.object({ id: z.int() }),
       who   : ["mon", "submon"],
       needs : ["memory"],
-      reads : true,
-      run   : (args, call) => ({ text: Memory.date(call.mon.mem, args.id), fail: false }),
+      rerun : true,
+      run   : (args, call) => ({ text: Memory.date(call.seat.mem, args.id), fail: false }),
     }),
   ];
 

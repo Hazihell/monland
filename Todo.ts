@@ -14,7 +14,6 @@ export type Item = { id: number; text: string; state: State; topic: string | nul
 
 type Fields = Partial<Omit<Item, "id" | "since">>;
 
-// what a change gives, each list's own fields after the item's
 function input<S extends z.ZodType, F extends z.ZodRawShape>(state: S, fields: F) {
   return z.object({
     action : z.enum(["show", "add", "update", "move", "remove"]),
@@ -27,7 +26,6 @@ function input<S extends z.ZodType, F extends z.ZodRawShape>(state: S, fields: F
 
 export const INPUT = input(z.enum(STATES), { note: z.string().optional(), options: z.array(z.string()).optional() });
 
-// a submon's, whose items never wait on the user
 export const SUB_INPUT = input(z.enum(["open", "doing", "done"], { error: (issue) => (issue.input === "waiting" ? "A submon's list has no waiting items: a submon reports what needs the user, and its mon lists that." : undefined) }), {});
 
 type Change = z.infer<typeof INPUT>;
@@ -201,9 +199,8 @@ export namespace Todo {
     return after;
   }
 
-  // a change the user asked for on a page (sub: to a submon's list)
-  export function asked(body: unknown, sub: boolean): Change | string {
-    return input_parse("todo", sub ? SUB_INPUT : INPUT, rec(body) ? body : {});
+  export function asked(body: unknown, submon: boolean): Change | string {
+    return input_parse("todo", submon ? SUB_INPUT : INPUT, rec(body) ? body : {});
   }
 
   export function tool(whose: string, args: Change): Out {

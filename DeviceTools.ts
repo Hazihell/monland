@@ -74,20 +74,16 @@ const WAIT = 60;
 
 const EDIT = z.object({ path: z.string(), old: z.string(), new: z.string(), all: z.boolean().optional() });
 
-// where a request runs: its mon's folder (cwd), and the server this device
-// reports to, which a run timer's command calls and host sends files to
-type Here = { cwd: string; request: DeviceRequest; signal: AbortSignal; url: string; token: string };
+type Here = { cwd: string; request: DeviceRequest; signal: AbortSignal; server: { url: string; token: string } };
 
 type DeviceTool<S extends z.ZodObject = z.ZodObject> = { name: string; input: S; run(args: z.infer<S>, here: Here): Out | Promise<Out> };
 
-// a tool the model is offered (the server adds which device)
 type Offered = DeviceTool & { info: string };
 
 function offered<S extends z.ZodObject>(tool: DeviceTool<S> & { info: string }): DeviceTool<S> & { info: string } {
   return tool;
 }
 
-// one the server asks for itself
 function asked<S extends z.ZodObject>(tool: DeviceTool<S>): DeviceTool<S> {
   return tool;
 }
@@ -147,11 +143,10 @@ export namespace DeviceTools {
   ];
 
   const ASKED: DeviceTool[] = [
-    // a run timer's command: a job from its start, with its variables
     asked({
       name: "run",
       input: z.object({ command: z.string(), env: z.record(z.string(), z.string()), tag: z.string() }),
-      run: (args, here) => shell(here.cwd, args.command, 0, here.signal, { env: { ...args.env, MONHIVE_URL: here.url }, tag: args.tag }),
+      run: (args, here) => shell(here.cwd, args.command, 0, here.signal, { env: { ...args.env, MONHIVE_URL: here.server.url }, tag: args.tag }),
     }),
     asked({ name: "skills", input: z.object({}), run: () => ({ text: JSON.stringify(skills(os.homedir())), fail: false }) }),
     asked({ name: "skill", input: z.object({ name: z.string() }), run: (args) => skill(os.homedir(), args.name) }),
@@ -160,7 +155,6 @@ export namespace DeviceTools {
 
   const BY_NAME = new Map([...TOOLS, ...ASKED].map((t) => [t.name, t]));
 
-  // server: where this device reports to, and its sign-in there
   export async function run(request: DeviceRequest, signal: AbortSignal, server: { url: string; token: string }): Promise<Out> {
     const tool = BY_NAME.get(request.name);
     if (tool === undefined) {
@@ -173,7 +167,7 @@ export namespace DeviceTools {
     const cwd = mon_dir(request.cwd);
     try {
       fs.mkdirSync(cwd, { recursive: true });
-      return await tool.run(args, { cwd, request, signal, ...server });
+      return await tool.run(args, { cwd, request, signal, server });
     } catch (err) {
       return { text: err_why(err), fail: true };
     }
@@ -643,7 +637,7 @@ export namespace DeviceTools {
     const lines: string[] = [];
     let fail = false;
     for (const p of paths) {
-      const out = await host_one(at(here.cwd, p), p, here.url + "/api/media?who=" + encodeURIComponent(here.request.cwd) + "&name=", here.token, here.signal);
+      const out = await host_one(at(here.cwd, p), p, here.server.url + "/api/media?who=" + encodeURIComponent(here.request.cwd) + "&name=", here.server.token, here.signal);
       fail ||= "error" in out;
       const stored = "error" in out ? "" : out.url;
       lines.push("error" in out ? out.error : (media_kind(stored) === null ? "" : "!") + "[" + path.basename(p).replace(/[[\]\\\n]/g, "") + "](" + stored + ")");

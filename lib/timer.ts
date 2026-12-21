@@ -11,7 +11,6 @@ type Run = { device: string; command: string; tell: number; failed: number; told
 // text: a wake timer's message, a run timer's label ("": its command)
 export type Timer = { id: string; text: string; at: string; cron: string | null; zone: string; run?: Run };
 
-// what a schedule call gives
 type Given = { message?: string; at?: string; cron?: string; zone: string; action?: "wake" | "run"; device?: string; command?: string; failures?: number };
 
 type Cron = { sets: Array<Set<number>>; day: boolean; week: boolean };

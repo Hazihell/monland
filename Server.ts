@@ -2040,7 +2040,6 @@ function follow(): void {
   }
 }
 
-// a tool of the chat of the mon whose call it is
 function on_chat(who: string, run: (chat: Chat) => Done | Promise<Done>): Done | Promise<Done> {
   const chat = chats.get(who);
   return chat === undefined ? { text: "No mon " + who + ".", fail: true } : run(chat);
@@ -2067,7 +2066,6 @@ const MONS_INPUT = z.object({
   mcp    : z.record(z.string(), z.boolean()).describe("Edit: MCP servers by name, each true (on) or false (off); this switches them for every mon.").optional(),
 });
 
-// unknown fields kept, for set to refuse by name
 const SETTINGS_INPUT = z.looseObject({
   action   : z.enum(["show", "set"]),
   name     : z.string().describe("Set: your new name.").optional(),
@@ -2098,7 +2096,6 @@ const SETTINGS = tool_def({
   run  : (args, call) => on_chat(call.who, (chat) => own_settings(chat, args)),
 });
 
-// the tools, in the order each caller is offered them
 const TOOLS: ToolDef[] = [...Search.TOOLS, TODO, SUBMON_TODO, ...MON_TIMERS, MESSAGE, Pins.PIN, SubmonTool.TOOL, NOTIFY_TOOL, LIMITS_TOOL, SETTINGS, MONS, ...DEVICE_TOOLS, SubmonTool.MESSAGE, SubmonTool.LEAD_TOOL, ...LEAD_TIMERS];
 
 export namespace Main {
@@ -2430,14 +2427,14 @@ export namespace Main {
     const hello = Team.open();
     Push.keys();
     tools = Tools.serve({
-      note   : (text) => note(first(), text),
-      change : () => {
+      note       : (text) => note(first(), text),
+      change     : () => {
         chats.forEach((chat) => change(chat));
         team_soon();
       },
-      off    : () => config.MCP_OFF,
-      asks   : Submons.asks,
-      taken  : Submons.report,
+      off        : () => config.MCP_OFF,
+      task_index : Submons.asks,
+      taken      : Submons.report,
     }, TOOLS);
     MonTurn.boot(tools);
     Todo.watch((id) => {

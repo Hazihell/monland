@@ -47,27 +47,19 @@ export type By = { as: "mon" } | { as: "script"; token: string } | { as: "submon
 
 const MON: By = { as: "mon" };
 
-// what a caller is offered a tool for beyond who it is: a submon's options
-// (the memory tools, the devices', their skills, the ones that change a
-// file, a message to its mon, a lead's own) or a mon's Manage mons setting
 type Need = "memory" | "devices" | "skills" | "write" | "message" | "lead" | "manage";
 
-// a mon's, beside manage
-const MINE: Need[] = ["memory", "devices", "skills", "write"];
+const MON_HAS: Need[] = ["memory", "devices", "skills", "write"];
 
-// a call of a tool: whose (who: its mon, mon: its seat), by whom, its id
-type Call<W extends By["as"] = By["as"]> = { tools: Tools; who: string; mon: MonTools; by: By & { as: W }; signal: AbortSignal; id: string };
+type Call<W extends By["as"] = By["as"]> = { tools: Tools; who: string; seat: MonTools; by: By & { as: W }; signal: AbortSignal; id: string };
 
-// one of the tools: its input checked against the schema the model is
-// shown before it runs, here (run) or as a request on a device; reads: it
-// only reads, so a call a restart cut runs again
 export type ToolDef<S extends z.ZodObject = z.ZodObject, W extends By["as"] = By["as"]> = {
   name   : string;
   info   : string;
   input  : S;
   who    : W[];
   needs? : Need[];
-  reads? : boolean;
+  rerun? : boolean;
 } & ({ run(args: z.infer<S>, call: Call<W>): Out | Promise<Out> } | { device(args: z.infer<S>, call: Pick<Call<W>, "tools" | "who" | "by">): { device: string; request: DeviceRequest } });
 
 export function tool_def<S extends z.ZodObject, W extends By["as"]>(def: ToolDef<S, W>): ToolDef<S, W> {
@@ -79,8 +71,7 @@ export function tool_def<S extends z.ZodObject, W extends By["as"]>(def: ToolDef
 export type Ran = "ok" | "failed" | "gone";
 
 // a mon's place at the tools: its memory, and its chat's hooks; ran: a
-// job a run timer started (tag: what it started it with) ended; manages:
-// its Manage mons setting is on
+// job a run timer started (tag: what it started it with) ended
 export type MonTools = {
   mem     : Memory;
   note    : (text: string) => void;
@@ -91,14 +82,13 @@ export type MonTools = {
 };
 
 // what the mons share: their notes on devices and MCP servers go to the
-// oldest active mon; a submon's jobs: the task it is on (asks), and its
-// report of one taken, if it can take it
+// oldest active mon
 type Hub = {
-  note   : (text: string) => void;
-  change : () => void;
-  off    : () => string[];
-  asks   : (submon: string) => number;
-  taken  : (submon: string, key: string, text: string) => boolean;
+  note       : (text: string) => void;
+  change     : () => void;
+  off        : () => string[];
+  task_index : (submon: string) => number;
+  taken      : (submon: string, key: string, text: string) => boolean;
 };
 
 export type Tools = {
@@ -113,7 +103,6 @@ export type Tools = {
   kept    : Map<string, Kept>;
   // when the server started
   since   : number;
-  // each caller's tools by name, in the order they are listed
   defs    : Map<By["as"], Map<string, ToolDef>>;
 };
 
@@ -135,7 +124,7 @@ const DEVICES: ToolDef[] = DeviceTools.TOOLS.map((t) => tool_def({
   input  : z.object({ device: DEVICE, ...t.input.shape }),
   who    : ["mon", "submon"],
   needs  : EDITS.includes(t.name) ? ["devices", "write"] : ["devices"],
-  device : ({ device, ...input }, call) => ({ device, request: { name: t.name, input, cwd: call.who, ...(call.by.as === "submon" ? { submon: call.by.id, task_index: call.tools.hub.asks(call.by.id) } : {}) } }),
+  device : ({ device, ...input }, call) => ({ device, request: { name: t.name, input, cwd: call.who, ...(call.by.as === "submon" ? { submon: call.by.id, task_index: call.tools.hub.task_index(call.by.id) } : {}) } }),
 }));
 const SKILL = tool_def({
   name   : "skill",
@@ -172,15 +161,13 @@ export const LIMITS_TOOL = tool_def({
 // what it did
 const UNKNOWN: Out = { text: "The server restarted during this call, so whether it ran is unknown: check before calling it again.", fail: true };
 
-// the JSON Schema of a tool's input, as the vendors are given it
 function schema_of(input: z.ZodObject): object {
   const { $schema, ...schema } = z.toJSONSchema(input, { io: "input", override: (x) => plain(x.jsonSchema) });
   return { ...schema, required: schema.required ?? [] };
 }
 
 // what zod adds that the model needs no word of (a whole number's safe
-// range, a record's string keys, a loose object's any other field), and an
-// array's least length after its items, as the vendors were always given it
+// range, a record's string keys, a loose object's any other field)
 function plain(schema: Record<string, unknown>): void {
   if (schema.minimum === Number.MIN_SAFE_INTEGER && schema.maximum === Number.MAX_SAFE_INTEGER) {
     delete schema.minimum;
@@ -204,9 +191,6 @@ function real(p: string): string {
   }
 }
 
-// a notification to every browser of the owner's with them on, as
-// who's; url: what a tap opens, a path of the app or a web page ("": who's
-// chat)
 function notify(who: string, text: string, url: string): Out {
   const name = Team.get(who)?.name ?? who;
   if (text === "" || text.length > NOTIFY) {
@@ -221,7 +205,6 @@ function notify(who: string, text: string, url: string): Out {
 
 export namespace Tools {
 
-  // defs: the tools, in the order each caller is offered them
   export function serve(hub: Hub, defs: ToolDef[]): Tools {
     const run = (device: string, request: DeviceRequest, signal: AbortSignal) => on_device(tools, device, request, signal, crypto.randomUUID());
     const mcp = Mcp.servers((text) => hub.note(text), run, (device) => live(tools.devices.get(device)), () => hub.off());
@@ -334,7 +317,7 @@ export namespace Tools {
   }
 
   // the same for every mon of the same settings, so one cached copy
-  // serves them all; has: what the caller is offered tools for
+  // serves them all
   function list(tools: Tools, by: By["as"], has: readonly Need[]): Spec[] {
     return [...(tools.defs.get(by)?.values() ?? [])].filter((def) => fits(def, has)).map((def) => ({ name: def.name, info: def.info, schema: schema_of(def.input) }));
   }
@@ -344,7 +327,7 @@ export namespace Tools {
   }
 
   function mine(tools: Tools, who: string): Need[] {
-    return tools.mons.get(who)?.manages() === true ? [...MINE, "manage"] : MINE;
+    return tools.mons.get(who)?.manages() === true ? [...MON_HAS, "manage"] : MON_HAS;
   }
 
   export function listed(tools: Tools, who: string): Spec[] {
@@ -374,8 +357,8 @@ export namespace Tools {
   }
 
   export async function call(tools: Tools, who: string, name: string, args: Record<string, unknown>, signal: AbortSignal, id: string, by: By = MON): Promise<Out> {
-    const mon = tools.mons.get(who);
-    if (mon === undefined) {
+    const seat = tools.mons.get(who);
+    if (seat === undefined) {
       return { text: "No mon " + who + ".", fail: true };
     }
     const def = tools.defs.get(by.as)?.get(name);
@@ -390,11 +373,9 @@ export namespace Tools {
       const at = def.device(parsed, { tools, who, by });
       return await on_device(tools, at.device, at.request, signal, id);
     }
-    return await def.run(parsed, { tools, who, mon, by, signal, id });
+    return await def.run(parsed, { tools, who, seat, by, signal, id });
   }
 
-  // the device and request a call of a device's tool runs as; null for a
-  // call of another tool, or one its schema refuses
   function at_device(tools: Tools, who: string, def: ToolDef | undefined, args: Record<string, unknown>, by: By): { device: string; request: DeviceRequest } | null {
     if (def === undefined || !("device" in def)) {
       return null;
@@ -433,7 +414,7 @@ export namespace Tools {
       while (at !== null && !live(tools.devices.get(at.device)) && Date.now() - tools.since < GRACE && !signal.aborted) {
         await Bun.sleep(100);
       }
-      return again && !("device" in def) && def.reads !== true ? UNKNOWN : await call(tools, who, name, args, signal, id, by);
+      return again && !("device" in def) && def.rerun !== true ? UNKNOWN : await call(tools, who, name, args, signal, id, by);
     }
     const mcp = Mcp.find(lease_of(tools, who), name);
     if (mcp === null) {

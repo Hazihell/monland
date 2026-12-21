@@ -6,7 +6,7 @@ import { Search } from "../../Search.ts";
 import { Tools } from "../../Tools.ts";
 
 test("a mon's tool called with a field of the wrong type fails saying which, before it runs", async () => {
-  const tools = Tools.serve({ note: () => {}, change: () => {}, off: () => [], asks: () => 0, taken: () => false }, Search.TOOLS);
+  const tools = Tools.serve({ note: () => {}, change: () => {}, off: () => [], task_index: () => 0, taken: () => false }, Search.TOOLS);
   const mem = Memory.load(DIR + "/mons/m", () => ({ system: "", own: "", searches: 0, server: "" }), () => {});
   tools.mons.set("m", { mem, note: () => {}, report: () => {}, timed: () => {}, ran: () => {}, manages: () => false });
 

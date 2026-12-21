@@ -9,8 +9,6 @@ const ZONE = z.string().describe("An IANA time zone, such as Europe/Amsterdam or
 const AT = z.string().describe("Once: YYYY-MM-DD HH:MM, in zone.");
 const UNSCHEDULE = { name: "unschedule", info: "Cancel a timer, by its id.", input: z.object({ id: z.string() }) };
 
-// a mon's timers, kept with its chat: a message to itself, or a command
-// a device runs
 export const MON_TIMERS: ToolDef[] = [
   tool_def({
     name : "schedule",
@@ -32,7 +30,7 @@ export const MON_TIMERS: ToolDef[] = [
       if (run !== undefined && !call.tools.devices.has(run.device)) {
         return { text: "No device " + run.device + " is known: one of " + ([...call.tools.devices.keys()].join(", ") || "none") + ".", fail: true };
       }
-      return schedule(call.mon, timer);
+      return schedule(call.seat, timer);
     },
   }),
   tool_def({
@@ -40,16 +38,15 @@ export const MON_TIMERS: ToolDef[] = [
     info : "List the chat's timers: id, when each comes next, its message or command.",
     input: z.object({}),
     who  : ["mon"],
-    reads: true,
+    rerun: true,
     run  : (_args, call) => {
-      const lines = call.mon.mem.timers.map(Timer.timer_line);
+      const lines = call.seat.mem.timers.map(Timer.timer_line);
       return { text: lines.length === 0 ? "No timers." : lines.join("\n"), fail: false };
     },
   }),
-  tool_def({ ...UNSCHEDULE, who: ["mon"], run: (args, call) => (unschedule(call.mon, args.id) ? { text: "Cancelled " + args.id + ".", fail: false } : { text: "No timer " + args.id + ".", fail: true }) }),
+  tool_def({ ...UNSCHEDULE, who: ["mon"], run: (args, call) => (unschedule(call.seat, args.id) ? { text: "Cancelled " + args.id + ".", fail: false } : { text: "No timer " + args.id + ".", fail: true }) }),
 ];
 
-// a lead's own timers, messages to itself
 export const LEAD_TIMERS: ToolDef[] = [
   tool_def({
     name : "schedule",
@@ -64,7 +61,7 @@ export const LEAD_TIMERS: ToolDef[] = [
     needs: ["lead"],
     run  : (args, call) => Submons.schedule(call.by.id, Timer.timer_new(args, Date.now())),
   }),
-  tool_def({ name: "schedules", info: "List your timers: id, when each comes next, its message.", input: z.object({}), who: ["submon"], needs: ["lead"], reads: true, run: (_args, call) => Submons.schedules(call.by.id) }),
+  tool_def({ name: "schedules", info: "List your timers: id, when each comes next, its message.", input: z.object({}), who: ["submon"], needs: ["lead"], rerun: true, run: (_args, call) => Submons.schedules(call.by.id) }),
   tool_def({ ...UNSCHEDULE, who: ["submon"], needs: ["lead"], run: (args, call) => Submons.unschedule(call.by.id, args.id) }),
 ];
 
