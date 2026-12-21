@@ -2780,8 +2780,9 @@ function own_settings(chat: Chat, args: z.infer<typeof SETTINGS_INPUT>): Done {
   if (args.action === "show") {
     return { text: shown(a, chat, true), fail: false };
   }
-  const { action, ...change } = args;
-  const { instructions: rules, ...rest } = change;
+  const { action, instructions: rules, ...given } = args;
+  const rest = Object.fromEntries(Object.entries(given).filter(([, v]) => v !== null));
+  const change = rules === undefined ? rest : { ...rest, instructions: rules };
   const why = Team.mine_refused(change, chat.mem.overview) ?? (rules === undefined ? null : Team.instructions_wrong(rules));
   if (why !== null) {
     return { text: why, fail: true };
