@@ -19,9 +19,6 @@ type Ticket = { login: string | null; what: string; tries?: number };
 
 const COOKIE = "monhive";
 
-// the cookie's name before the app was Monhive
-const OLD_COOKIE = "montroop";
-
 const KEEP = "; Path=/; HttpOnly; SameSite=Lax; Max-Age=31536000";
 
 const ACTS = 7 * 864e5;
@@ -65,36 +62,16 @@ export namespace Owner {
 
   export function token(req: Request): string {
     const auth = (req.headers.get("authorization") ?? "").replace(/^Bearer /, "");
-    return auth || (cookie_of(req, COOKIE) ?? cookie_of(req, OLD_COOKIE) ?? "");
-  }
-
-  function cookie_of(req: Request, name: string): string | null {
-    const found = (req.headers.get("cookie") ?? "").split(/;\s*/).find((c) => c.startsWith(name + "="));
+    const found = (req.headers.get("cookie") ?? "").split(/;\s*/).find((c) => c.startsWith(COOKIE + "="));
     try {
-      return found === undefined ? null : decodeURIComponent(found.slice(name.length + 1));
+      return auth || (found === undefined ? "" : decodeURIComponent(found.slice(COOKIE.length + 1)));
     } catch {
-      return null;
+      return "";
     }
-  }
-
-  // a browser signed in under the old cookie gets the new one in its place
-  export function renamed(req: Request, res: Response): Response {
-    const old = cookie_of(req, OLD_COOKIE);
-    if (old === null || cookie_of(req, COOKIE) !== null || !known(old)) {
-      return res;
-    }
-    const headers = new Headers(res.headers);
-    headers.append("set-cookie", COOKIE + "=" + encodeURIComponent(old) + cookie(req));
-    headers.append("set-cookie", OLD_COOKIE + "=; Path=/; Max-Age=0");
-    return new Response(res.body, { status: res.status, statusText: res.statusText, headers });
   }
 
   export function is(req: Request): boolean {
-    return known(token(req));
-  }
-
-  function known(token: string): boolean {
-    return open().query("select 1 from logins where hash = ?").get(hash(token)) !== null;
+    return open().query("select 1 from logins where hash = ?").get(hash(token(req))) !== null;
   }
 
   // a browser's login: only one makes tokens or changes a submon, not
@@ -279,10 +256,7 @@ export namespace Owner {
   }
 
   function out(): Response {
-    const headers = new Headers();
-    headers.append("set-cookie", COOKIE + "=; Path=/; Max-Age=0");
-    headers.append("set-cookie", OLD_COOKIE + "=; Path=/; Max-Age=0");
-    return new Response(null, { status: 204, headers });
+    return new Response(null, { status: 204, headers: { "set-cookie": COOKIE + "=; Path=/; Max-Age=0" } });
   }
 
   async function confirm(req: Request): Promise<Response> {

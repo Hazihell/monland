@@ -30,10 +30,7 @@ export function serve(port: number, tools: Tools, routes: Route[], links: Links)
     hostname           : "127.0.0.1",
     idleTimeout        : 0,
     maxRequestBodySize : Infinity,
-    fetch              : async (req, server) => {
-      const res = await http(req, server, tools, routes, links);
-      return res === undefined ? res : Owner.renamed(req, res);
-    },
+    fetch              : (req, server) => http(req, server, tools, routes, links),
     websocket          : {
       maxPayloadLength         : FRAME,
       backpressureLimit        : BUFFER,
