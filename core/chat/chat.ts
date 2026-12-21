@@ -1,5 +1,3 @@
-#!/usr/bin/env bun
-
 import * as fs from "node:fs";
 import { z } from "zod";
 import type { Ask, Block, End, Event, Kind, Out as Done, Parked, Said, Whose, ModelCall } from "../../protocol/model.ts";
@@ -25,8 +23,7 @@ import { ACTIVE, type Answer, IDLE, type Live, type MonRow, type Part, type Queu
 import { IMAGES } from "../../lib/media.ts";
 import { limit_note } from "../../lib/time.ts";
 import { live_push } from "../../lib/live.ts";
-import * as Web from "../http/http.ts";
-import { type Links, type Route, type Sock, socks } from "../http/http.ts";
+import * as Http from "../http/http.ts";
 import * as config from "../config/config.ts";
 import { err_stack, err_why } from "../../lib/err.ts";
 import { get, rec, text_of } from "../../lib/json.ts";
@@ -60,7 +57,7 @@ type Parts = {
   who   : string;
   mem   : Memory;
   tools : Tools;
-  socks : Set<Sock>;
+  socks : Set<Http.Sock>;
   turn  : TurnCalls<Pending, Msg>;
   pick  : Pick;
   eye   : Eye;
@@ -1303,8 +1300,8 @@ function fire(chat: Chat, now: number): void {
     const at = Math.max(now, Date.now());
     const dues = mem.timers.filter((t) => Date.parse(t.at) <= at && !Timer.timer_waits(t));
     try {
-      if (dues.length > 0 && Web.full()) {
-        console.error("monhive: the schedules wait: " + Web.FULL);
+      if (dues.length > 0 && Http.full()) {
+        console.error("monhive: the schedules wait: " + Http.FULL);
         return timed(chat, true);
       }
       if (dues.length > 0) {
@@ -1376,7 +1373,7 @@ function state(chat: Chat): Out {
   const queue: Queued[] = run.queue.map(({ q }) => ({ kind: q.kind, text: shown(q.text) }));
   const sent = run.sent.flatMap(({ m }) => Array.from({ length: m.end - m.id }, (_, k) => m.id + k));
   const bg = Tools.bg(chat.tools, (j) => j.mon === chat.who);
-  return { $: "state", mon: chat.id, busy: run.busy, wait: waits(chat), pick: chat.pick, ...config.OFFER, importing, limit: run.limit, queue, sent, sums: sums(chat), again: chat.mem.again, timers, todo: hooks.todo(chat.id), mcp, skills: Tools.slashes(chat.tools), conversation: talk, bg, build: Web.BUILD, thinking: config.THINKING };
+  return { $: "state", mon: chat.id, busy: run.busy, wait: waits(chat), pick: chat.pick, ...config.OFFER, importing, limit: run.limit, queue, sent, sums: sums(chat), again: chat.mem.again, timers, todo: hooks.todo(chat.id), mcp, skills: Tools.slashes(chat.tools), conversation: talk, bg, build: Http.BUILD, thinking: config.THINKING };
 }
 
 function sums(chat: Chat): Sums | null {
@@ -1442,7 +1439,7 @@ function gist(chat: Chat): number {
   return -1;
 }
 
-function join(chat: Chat, sock: Sock, replaced?: string): void {
+function join(chat: Chat, sock: Http.Sock, replaced?: string): void {
   sock.data.mon = chat.id;
   sock.data.seen = new Set();
   chat.socks.add(sock);
@@ -1465,7 +1462,7 @@ function opening(chat: Chat): string {
   return "[" + texts.join(",").replaceAll("<", "\\u003c") + "]";
 }
 
-async function answer(chat: Chat, sock: Sock, msg: Record<string, unknown>): Promise<void> {
+async function answer(chat: Chat, sock: Http.Sock, msg: Record<string, unknown>): Promise<void> {
   const out = await Promise.try(() => ask(chat, sock, msg) ?? apply(chat, msg, sock.data.device ?? "")).catch(fail);
   send(sock, { $: "ack", id: text_of(msg.id), ...out });
 }
@@ -1474,7 +1471,7 @@ function fail(err: unknown): Answer {
   return { error: err_why(err) };
 }
 
-function ask(chat: Chat, sock: Sock, msg: Record<string, unknown>): Answer | null {
+function ask(chat: Chat, sock: Http.Sock, msg: Record<string, unknown>): Answer | null {
   switch (msg.$) {
     case "servers": {
       if (sock.data.device !== null) {
@@ -1660,8 +1657,8 @@ export function mcp_switch(chat: Chat, name: string, on: boolean): Answer {
 }
 
 async function post(chat: Chat, id: string, what: string, req: Request, msg: Record<string, unknown>): Promise<Answer> {
-  if (Web.full()) {
-    return { error: Web.FULL, status: 507 };
+  if (Http.full()) {
+    return { error: Http.FULL, status: 507 };
   }
   const file = chat.mem.dir + "/up/" + crypto.randomUUID();
   fs.mkdirSync(chat.mem.dir + "/up", { recursive: true });
@@ -1846,7 +1843,7 @@ export function team_soon(): void {
     teamed = setTimeout(() => {
       teamed = undefined;
       const msg = { $: "team", mons: mon_rows() };
-      socks.forEach((sock) => sock.data.host === null && send(sock, msg));
+      Http.socks.forEach((sock) => sock.data.host === null && send(sock, msg));
     }, 100);
   }
 }
@@ -1909,19 +1906,19 @@ function chat_of(id: string | null): Chat {
   return (id === null ? undefined : chats.get(id)) ?? first();
 }
 
-function attach(sock: Sock): void {
+function attach(sock: Http.Sock): void {
   const { tab, host, work, scratch, shell } = sock.data;
   if (host === null) {
     return;
   }
-  const link = { send: (msg: object) => send(sock, msg), live: () => socks.has(sock), work, scratch, shell };
+  const link = { send: (msg: object) => send(sock, msg), live: () => Http.socks.has(sock), work, scratch, shell };
   sock.data.device = Tools.attach(tools, tab, host, sock.data.who, link, Owner.kept());
   if (sock.data.device !== host) {
     send(sock, { $: "note", text: host + " was taken: the server calls this computer " + sock.data.device + "." });
   }
 }
 
-function leave(sock: Sock, quit: boolean): void {
+function leave(sock: Http.Sock, quit: boolean): void {
   chats.get(sock.data.mon)?.socks.delete(sock);
   if (quit && sock.data.device !== null) {
     Tools.detach(tools, sock.data.tab, sock.data.device);
@@ -1933,7 +1930,7 @@ function leave(sock: Sock, quit: boolean): void {
 // a device's acts go to the chat of the mon that ran them (else the
 // oldest active mon's); a browser's to the chat it was made in (else the
 // one it shows), or open another
-function heard(sock: Sock, text: string): void {
+function heard(sock: Http.Sock, text: string): void {
   let msg: Record<string, unknown> = {};
   try {
     const got: unknown = JSON.parse(text);
@@ -1966,7 +1963,7 @@ function heard(sock: Sock, text: string): void {
   void answer(chat, sock, msg);
 }
 
-export const ROUTES: Route[] = [
+export const ROUTES: Http.Route[] = [
   {
     path: /^\/api\/tree$/,
     run : (req) => {
@@ -2009,12 +2006,12 @@ export const ROUTES: Route[] = [
       const to = (who === null ? undefined : chats.get(who)) ?? chat_of(q.get("mon"));
       const file = q.get("name") ?? "";
       const size = req.headers.get("content-length");
-      const room = Web.room(file, size === null ? null : Number(size));
+      const room = Http.room(file, size === null ? null : Number(size));
       const out = typeof room === "string" ? { error: room } : await Memory.media_add(to.mem, req.body, file, room);
       return Response.json("error" in out ? out : { ...out, url: "/media/" + to.id + "/" + out.name }, { status: "error" in out ? 400 : 200 });
     },
   },
-  { path: /^\/media\//, run: (req, p) => Web.media(stored(p), req) },
+  { path: /^\/media\//, run: (req, p) => Http.media(stored(p), req) },
   {
     path: /^\/image\//,
     run : (_req, p) => {
@@ -2025,7 +2022,7 @@ export const ROUTES: Route[] = [
   },
 ];
 
-export const LINKS: Links = {
+export const LINKS: Http.Links = {
   opening: (id) => opening(chat_of(id)),
   open   : (ws) => event("a socket", () => {
     if (ws.data.host === null) {
@@ -2042,7 +2039,7 @@ export const LINKS: Links = {
       if (text === ACTIVE && chat !== undefined && chat.socks.has(ws)) {
         opened(chat);
       }
-    } else if (socks.has(ws)) {
+    } else if (Http.socks.has(ws)) {
       heard(ws, text);
     }
   },

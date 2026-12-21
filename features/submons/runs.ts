@@ -116,7 +116,7 @@ const SENT: Record<Sent, string> = {
 };
 
 // a file of a submon's media folder, as the app asks for it; only
-// pictures and videos (View's PICTURE, VIDEO) show in the page, the rest
+// pictures and videos (lib/media.ts's PICTURE, VIDEO) show in the page, the rest
 // download
 const FILE = /^[\w][\w.-]{0,200}$/;
 
