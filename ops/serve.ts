@@ -26,7 +26,7 @@ const PID = config.DIR + "/server.pid";
 
 const TOOLS: ToolDef[] = [...Search.TOOLS, TODO, SUBMON_TODO, ...Timers.MON_TIMERS, Chat.MESSAGE, Scripts.MESSAGE, Pins.PIN, SubmonTool.TOOL, NOTIFY, Holders.LIMITS, TeamAdmin.SETTINGS, TeamAdmin.MONS, ...DEVICE_TOOLS, SubmonTool.MESSAGE, SubmonTool.LEAD_TOOL, ...Timers.LEAD_TIMERS];
 
-const ROUTES: Http.Route[] = [...Chat.ROUTES, ...TeamAdmin.ROUTES, Todo.ROUTE, TeamAdmin.Settings.ROUTE, Team.ROUTE, Pins.ROUTE, Submons.ROUTE, Tokens.ROUTE, SignIns.ROUTE, Scripts.ROUTE];
+const ROUTES: Http.Route[] = [...Chat.ROUTES, ...TeamAdmin.ROUTES, Todo.ROUTE, TeamAdmin.Settings.ROUTE, Pins.ROUTE, ...Submons.ROUTES, ...Tokens.ROUTES, ...SignIns.ROUTES, Scripts.ROUTE];
 
 export async function serve(port: number): Promise<void> {
   Reap.start();

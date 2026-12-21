@@ -6,8 +6,7 @@ import fs from "node:fs";
 import { Team } from "../../core/team/team.ts";
 import { tool_def } from "../../core/tools/tools.ts";
 import { write_whole } from "../../core/write/write.ts";
-import type { Route } from "../../core/http/http.ts";
-import { get } from "../../lib/json.ts";
+import { body, posted } from "../../core/http/http.ts";
 import * as Chat from "../../core/chat/chat.ts";
 
 // what the mons learned about the user that must not fade with the
@@ -273,16 +272,11 @@ export function sweeping(): void {
   setInterval(swept, SWEEP).unref();
 }
 
-// the memory page's list of pins: read them, or unpin one ({ unpin: id })
-export const ROUTE: Route = {
-  path: /^\/api\/pins$/,
-  run : async (req) => {
-    if (req.method === "POST") {
-      const pin = unpin(Number(get(await req.json().catch(() => null), "unpin")));
-      if (pin !== null) {
-        note(pin, "📌 unpinned by the user: " + line(pin));
-      }
-    }
-    return Response.json(read());
-  },
-};
+// the memory page's list of pins: read them, or unpin one
+export const ROUTE = posted(/^\/api\/pins$/, body(z.object({ unpin: z.number() })), ({ unpin: id }) => {
+  const pin = unpin(id);
+  if (pin !== null) {
+    note(pin, "📌 unpinned by the user: " + line(pin));
+  }
+  return Response.json(read());
+}, () => Response.json(read()));

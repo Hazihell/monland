@@ -27,11 +27,12 @@ import * as path from "node:path";
 import type { Out, Spec } from "../../protocol/model.ts";
 import { Browser, MEDIA, Setup, type Loss, Worktree } from "../../core/workspace/workspace.ts";
 import { call_gist, call_parse } from "../../lib/call.ts";
+import { z } from "zod";
 import * as config from "../../core/config/config.ts";
 import { Hold, Holders, type Holder } from "../../core/holders/holders.ts";
 import { Limit, Model } from "../../core/model/model.ts";
 import { err_why } from "../../lib/err.ts";
-import { get, parse, rec, str } from "../../lib/json.ts";
+import { parse, rec } from "../../lib/json.ts";
 import { Owner } from "../../core/auth/auth.ts";
 import { Capacity } from "./capacity.ts";
 import { LABELS, Pick, type Vendor } from "../../lib/pick.ts";
@@ -42,7 +43,7 @@ import { Team } from "../../core/team/team.ts";
 import * as Timer from "../../lib/timer.ts";
 import { Todo } from "../todo/todo.ts";
 import { Tools, type By } from "../../core/tools/tools.ts";
-import type { Route } from "../../core/http/http.ts";
+import { body, posted, type Route } from "../../core/http/http.ts";
 import type { SubmonDetail, SubmonMode, SubmonRow, Limited } from "../../protocol/app.ts";
 import { PICTURE, VIDEO } from "../../lib/media.ts";
 import { clock } from "../../lib/time.ts";
@@ -1014,7 +1015,33 @@ export namespace Submons {
     return lines.join("\n");
   }
 
-  export const ROUTE: Route = { path: /^\/api\/submons\//, run: http };
+  // what the app posts to one submon besides resume and stop: say a
+  // message (request: its id, which takes it once), change its todo list,
+  // or archive it (force: what it leaves goes too)
+  export const ROUTES: Route[] = [
+    posted(/^\/api\/submons\/[0-9a-f]{8}\/say$/, body(z.object({ text: z.string(), request: z.string().min(1).optional(), mode: z.enum(["queue", "steer"]).default("steer") })), (sent, req, p) => acted(req, p, (id) => {
+      const out = say(id, sent.text, sent.request ?? crypto.randomUUID(), sent.mode, null);
+      return typeof out === "string" ? answer(id, null, { sent: SENT[out] }) : answer(id, out.why);
+    }), http),
+    posted(/^\/api\/submons\/[0-9a-f]{8}\/todo$/, (x) => Todo.asked(x, true), (asked, req, p) => acted(req, p, (id) => {
+      const s = Submon.get(id);
+      const items = s === null || s.archived !== 0 ? "No submon " + id + "." : Todo.change(id, asked);
+      return typeof items === "string" ? answer(id, items) : answer(id, null, { todo: items });
+    }), http),
+    posted(/^\/api\/submons\/[0-9a-f]{8}(?:\/archive)?$/, body(z.object({ force: z.boolean().default(false) })), ({ force }, req, p) => acted(req, p, (id) => answer(id, archive(id, force))), http),
+    { path: /^\/api\/submons\//, run: http },
+  ];
+
+  // a change to the submon whose id is in the path, only from a browser
+  function acted(req: Request, p: string, run: (id: string) => Response): Response {
+    return Owner.browser(req) ? run(p.split("/")[3]) : Response.json({ error: "Change a submon in the web app: a device can't." }, { status: 403 });
+  }
+
+  // the submon's row and more, or why the act was refused
+  function answer(id: string, why: string | null, more: object = {}): Response {
+    const s = Submon.get(id);
+    return Response.json(why === null ? { ...(s === null ? {} : row(s)), ...more } : { error: why }, { status: why === null ? 200 : 409 });
+  }
 
   async function http(req: Request, p: string): Promise<Response> {
     const url = new URL(req.url);
@@ -1034,10 +1061,6 @@ export namespace Submons {
       return Response.json({ error: "No such submon call." }, { status: 404 });
     }
     const [, id, act] = m;
-    const out = (why: string | null, more: object = {}) => {
-      const s = Submon.get(id);
-      return Response.json(why === null ? { ...(s === null ? {} : row(s)), ...more } : { error: why }, { status: why === null ? 200 : 409 });
-    };
     if (req.method === "GET" && act === undefined) {
       const s = Submon.get(id);
       const after = Number(url.searchParams.get("after") ?? 0) || 0;
@@ -1049,29 +1072,8 @@ export namespace Submons {
     if (req.method !== "POST") {
       return new Response("a submon act is a POST", { status: 405 });
     }
-    if (!Owner.browser(req)) {
-      return Response.json({ error: "Change a submon in the web app: a device can't." }, { status: 403 });
-    }
-    const body: unknown = await req.json().catch(() => null);
-    const text = (k: string) => str(get(body, k)) ?? "";
-    switch (act) {
-      case "say": {
-        const sent = say(id, text("text"), text("request") || crypto.randomUUID(), text("mode") === "queue" ? "queue" : "steer", null);
-        return typeof sent === "string" ? out(null, { sent: SENT[sent] }) : out(sent.why);
-      }
-      case "todo": {
-        const s = Submon.get(id);
-        const asked = Todo.asked(body, true);
-        const items = s === null || s.archived !== 0 ? "No submon " + id + "." : typeof asked === "string" ? asked : Todo.change(id, asked);
-        return typeof items === "string" ? out(items) : out(null, { todo: items });
-      }
-      case "resume":
-        return out(resume(id));
-      case "stop":
-        return out(stop(id, "user"));
-      default:
-        return out(archive(id, get(body, "force") === true));
-    }
+    // the other acts' POSTs are routes of their own
+    return acted(req, p, () => answer(id, act === "resume" ? resume(id) : stop(id, "user")));
   }
 
 }

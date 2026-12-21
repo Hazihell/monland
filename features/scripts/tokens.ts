@@ -1,8 +1,8 @@
+import { z } from "zod";
 import type { ListedToken, ScriptToken } from "../../protocol/app.ts";
-import { get, text_of } from "../../lib/json.ts";
 import { Owner, Token } from "../../core/auth/auth.ts";
 import { Team } from "../../core/team/team.ts";
-import type { Route } from "../../core/http/http.ts";
+import { body, posted, type Route } from "../../core/http/http.ts";
 
 const NAME = /^[\w][\w .:-]{0,39}$/;
 
@@ -25,9 +25,18 @@ export namespace Tokens {
   // the app's settings: GET the scripts' tokens; POST { mon, name } makes
   // one, shown once; POST /<id>/revoke revokes one. Only a browser makes or
   // revokes one: a device's sign-in may be read on its computer
-  export const ROUTE: Route = { path: /^\/api\/tokens(\/|$)/, run: http };
+  export const ROUTES: Route[] = [
+    posted(/^\/api\/tokens$/, body(z.object({ mon: z.string(), name: z.string().default("") })), ({ mon, name }, req) => {
+      if (!Owner.browser(req)) {
+        return refused();
+      }
+      const out = create(mon, name);
+      return typeof out === "string" ? Response.json({ error: out }, { status: 400 }) : Response.json({ ...shown(out.token), secret: out.secret });
+    }, http),
+    { path: /^\/api\/tokens(\/|$)/, run: http },
+  ];
 
-  export async function http(req: Request, p: string): Promise<Response> {
+  export function http(req: Request, p: string): Response {
     const one = /^\/api\/tokens(?:\/([0-9a-f]{8})\/revoke)?$/.exec(p);
     if (one === null) {
       return Response.json({ error: "No such token call." }, { status: 404 });
@@ -35,19 +44,17 @@ export namespace Tokens {
     if (req.method === "GET" && one[1] === undefined) {
       return Response.json(Token.list().map(shown));
     }
-    if (req.method !== "POST") {
+    if (req.method !== "POST" || one[1] === undefined) {
       return new Response("a token is made or revoked with a POST", { status: 405 });
     }
     if (!Owner.browser(req)) {
-      return Response.json({ error: "Make or revoke a token in the web app: a device can't." }, { status: 403 });
+      return refused();
     }
-    if (one[1] !== undefined) {
-      return Token.revoke(one[1]) ? Response.json({}) : Response.json({ error: "No token " + one[1] + "." }, { status: 404 });
-    }
-    const body: unknown = await req.json().catch(() => null);
-    const field = (k: string) => text_of(get(body, k));
-    const out = create(field("mon"), field("name"));
-    return typeof out === "string" ? Response.json({ error: out }, { status: 400 }) : Response.json({ ...shown(out.token), secret: out.secret });
+    return Token.revoke(one[1]) ? Response.json({}) : Response.json({ error: "No token " + one[1] + "." }, { status: 404 });
+  }
+
+  function refused(): Response {
+    return Response.json({ error: "Make or revoke a token in the web app: a device can't." }, { status: 403 });
   }
 
   // `monhive token create --mon <mon> [--name N]`, `list`, `revoke <id>`,

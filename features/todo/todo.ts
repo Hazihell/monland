@@ -6,7 +6,7 @@ import { tool_def } from "../../core/tools/tools.ts";
 import { input_parse } from "../../lib/input.ts";
 import { rec } from "../../lib/json.ts";
 import { Team } from "../../core/team/team.ts";
-import type { Route } from "../../core/http/http.ts";
+import { posted } from "../../core/http/http.ts";
 
 type Fields = Partial<Omit<Item, "id" | "since">>;
 
@@ -197,21 +197,14 @@ export namespace Todo {
     return after;
   }
 
-  export const ROUTE: Route = {
-    path: MON_TODO,
-    run : async (req, p) => {
-      const id = MON_TODO.exec(p)?.[1] ?? "";
-      if (Team.get(id) === null) {
-        return Response.json({ error: "No mon " + id + "." }, { status: 400 });
-      }
-      if (req.method !== "POST") {
-        return new Response("a mon is edited with a POST", { status: 405 });
-      }
-      const given = asked(await req.json().catch(() => null), false);
-      const items = typeof given === "string" ? given : change(id, given);
-      return typeof items === "string" ? Response.json({ error: items }, { status: 400 }) : Response.json({ todo: items });
-    },
-  };
+  export const ROUTE = posted(MON_TODO, (x) => asked(x, false), (given, _req, p) => {
+    const id = MON_TODO.exec(p)?.[1] ?? "";
+    const items = Team.get(id) === null ? "No mon " + id + "." : change(id, given);
+    return typeof items === "string" ? Response.json({ error: items }, { status: 400 }) : Response.json({ todo: items });
+  }, (_req, p) => {
+    const id = MON_TODO.exec(p)?.[1] ?? "";
+    return Team.get(id) === null ? Response.json({ error: "No mon " + id + "." }, { status: 400 }) : new Response("a mon is edited with a POST", { status: 405 });
+  });
 
   export function asked(body: unknown, submon: boolean): Change | string {
     return input_parse("todo", submon ? SUB_INPUT : INPUT, rec(body) ? body : {});

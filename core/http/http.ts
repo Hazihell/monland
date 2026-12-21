@@ -1,4 +1,5 @@
 import type { ServerWebSocket } from "bun";
+import { z } from "zod";
 import { Owner } from "../auth/auth.ts";
 import type { Tools } from "../tools/tools.ts";
 import { FRAME, PING, QUIT, TICK, WIRE } from "../../protocol/app.ts";
@@ -26,7 +27,32 @@ export function page(ws: Sock): ws is PageSock {
   return ws.data.$ === "page";
 }
 
-export type Route = { path: RegExp; script?: true; run: (req: Request, p: string, tools: Tools) => Promise<Response> | Response };
+type Run = (req: Request, p: string, tools: Tools) => Promise<Response> | Response;
+
+export type Route = { path: RegExp; script?: true; run: Run };
+
+// a route whose POSTs carry a JSON body: parse reads it, and one it
+// refuses is answered 400 with why before post runs; other methods go to
+// run
+export function posted<B>(path: RegExp, parse: (x: unknown) => B | string, post: (body: B, req: Request, p: string, tools: Tools) => Promise<Response> | Response, run: Run): Route {
+  return {
+    path,
+    run: async (req, p, tools) => {
+      if (req.method !== "POST") {
+        return run(req, p, tools);
+      }
+      const body = parse(await req.json().catch(() => undefined));
+      return typeof body === "string" ? Response.json({ error: body }, { status: 400 }) : post(body, req, p, tools);
+    },
+  };
+}
+
+export function body<B>(schema: z.ZodType<B>): (x: unknown) => B | string {
+  return (x) => {
+    const got = schema.safeParse(x);
+    return got.success ? got.data : z.prettifyError(got.error);
+  };
+}
 
 export type Links = {
   opening : (mon: string | null) => string;

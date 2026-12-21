@@ -1,13 +1,14 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
+import { z } from "zod";
 import * as config from "../../core/config/config.ts";
 import type { KeyRow as Key, SettingFrom as From, SettingRow as Row, SettingsPage as Page } from "../../protocol/app.ts";
 import { LABELS } from "../../lib/pick.ts";
 import { write_whole } from "../../core/write/write.ts";
 import { err_code, err_why } from "../../lib/err.ts";
-import { get, rec } from "../../lib/json.ts";
+import { rec } from "../../lib/json.ts";
 import { VERSION } from "../../lib/version.ts";
-import type { Route } from "../../core/http/http.ts";
+import { body, type Route } from "../../core/http/http.ts";
 import * as Chat from "../../core/chat/chat.ts";
 
 type Out = { status: number; body: object; saved: string[]; wrote: boolean };
@@ -24,6 +25,10 @@ const SETTLE = 200;
 
 const TAIL = 4;
 const MASK = 20;
+
+// what the settings page saves: the version of them it read, the settings
+// and keys it changed (null: back to the default) and the profiles
+const SAVED = body(z.object({ version: z.string(), set: z.record(z.string(), z.unknown()).default({}), keys: z.record(z.string(), z.unknown()).default({}), profiles: z.unknown().optional() }));
 
 export namespace Settings {
 
@@ -76,15 +81,17 @@ export namespace Settings {
     if (text.length > BODY) {
       return refuse(413, "Too large.");
     }
-    let body: unknown;
+    let x: unknown;
     try {
-      body = JSON.parse(text);
+      x = JSON.parse(text);
     } catch {
       return refuse(400, "Not JSON.");
     }
-    const set = record(get(body, "set"));
-    const keys = record(get(body, "keys"));
-    const given = get(body, "profiles");
+    const sent = SAVED(x);
+    if (typeof sent === "string") {
+      return refuse(400, sent);
+    }
+    const { set, keys, profiles: given } = sent;
     const profiles = given === undefined ? undefined : given === null ? null : profiles_in(given);
     let snap: config.Snapshot;
     try {
@@ -92,7 +99,7 @@ export namespace Settings {
     } catch (err) {
       return refuse(409, err_why(err).replace(/^config: /, "") + ": fix it on the server first.");
     }
-    if (get(body, "version") !== snap.version) {
+    if (sent.version !== snap.version) {
       return refuse(409, "The settings changed since this page read them (another tab, or config.json edited by hand). Reload to see them, then save again.");
     }
     let file: Record<string, unknown>;
