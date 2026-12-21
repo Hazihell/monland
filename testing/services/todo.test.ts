@@ -1,5 +1,6 @@
 import "../home.ts";
 import { expect, setSystemTime, test } from "bun:test";
+import { Disk } from "../../core/disk/disk.ts";
 import { Todo } from "../../features/todo/todo.ts";
 
 function asked(body: unknown): Exclude<ReturnType<typeof Todo.asked>, string> {
@@ -142,4 +143,22 @@ test("answers that break the limits, or for an item that won't be waiting, are r
   expect(Todo.tool("o2", { action: "update", items: [{ id: 1, state: "done", options: ["Postgres"] }] })).toEqual(waiting);
   expect(Todo.tool("o2", { action: "add", items: [{ text: "Pick one", options: ["A", "B"] }] })).toEqual(waiting);
   expect(Todo.items("o2")).toEqual(before);
+});
+
+test("a list with an item in a state this version doesn't know shows as empty and takes no change, so a later version finds it as it left it", () => {
+  plan("m-later");
+  const kept = () => Disk.open().query("select items, next from todos where whose = 'm-later'").get();
+  Disk.open().run("update todos set items = json_set(items, '$[0].state', 'blocked') where whose = 'm-later'");
+  const was = kept();
+
+  expect(Todo.items("m-later")).toEqual([]);
+  expect(() => plan("m-later")).toThrow("this version can't read the row m-later of todos");
+  expect(kept()).toEqual(was);
+});
+
+test("a change keeps what a later version wrote beside an item's fields", () => {
+  plan("m-more");
+  Disk.open().run("update todos set items = json_set(items, '$[0].due', '2027-01-01') where whose = 'm-more'");
+  Todo.tool("m-more", { action: "update", items: [{ id: 1, state: "done" }] });
+  expect(Todo.items("m-more")[0]).toEqual({ id: 1, text: "Write the parser", state: "done", topic: null, due: "2027-01-01" } as ReturnType<typeof Todo.items>[number]);
 });

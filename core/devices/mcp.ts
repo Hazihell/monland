@@ -3,6 +3,7 @@ import type { Img, Out, Spec } from "../../protocol/model.ts";
 import { clip } from "../../lib/clip.ts";
 import type * as config from "../config/config.ts";
 import { err_why } from "../../lib/err.ts";
+import type { DeviceName, MonId } from "../../lib/ids.ts";
 import { get, list as items, rec, text_of } from "../../lib/json.ts";
 import type { DeviceRequest } from "../../protocol/app.ts";
 import { DeviceTools, WIN } from "./device-tools.ts";
@@ -43,8 +44,8 @@ type Kept = {
 
 type Server = Kept & Started & Told;
 
-type Run = (device: string, request: DeviceRequest, signal: AbortSignal) => Promise<Out>;
-export type Servers = { all: Map<string, Server>; note: (text: string) => void; run: Run; open: (device: string) => boolean; off: () => string[] };
+type Run = (device: DeviceName, request: DeviceRequest, signal: AbortSignal) => Promise<Out>;
+export type Servers = { all: Map<string, Server>; note: (text: string) => void; run: Run; open: (device: DeviceName) => boolean; off: () => string[] };
 
 // the servers a turn started with, which it keeps to its end
 export type Lease = Servers["all"];
@@ -76,7 +77,7 @@ const HERE = new Map<string, { link: Link; changed: boolean }>();
 
 export namespace Mcp {
 
-  export function servers(note: (text: string) => void, run: Run, open: (device: string) => boolean, off: () => string[]): Servers {
+  export function servers(note: (text: string) => void, run: Run, open: (device: DeviceName) => boolean, off: () => string[]): Servers {
     return { all: new Map(), note, run, open, off };
   }
 
@@ -171,14 +172,14 @@ export namespace Mcp {
     }
   }
 
-  export function heard(servers: Servers, off: string[], who: string): string[] {
+  export function heard(servers: Servers, off: string[], who: MonId): string[] {
     const told = unheard(servers, off, who, true);
     told.count();
     return told.notes;
   }
 
   // the notes who hasn't heard yet, and what counts those heard
-  export function unheard(servers: Servers, off: string[], who: string, viewed = false): { notes: string[]; count: () => void } {
+  export function unheard(servers: Servers, off: string[], who: MonId, viewed = false): { notes: string[]; count: () => void } {
     const notes: string[] = [];
     const counts: Array<() => void> = [];
     for (const s of servers.all.values()) {
@@ -204,7 +205,7 @@ export namespace Mcp {
     return "MCP server " + s.conf.name + " has tools left out: " + s.left + ".";
   }
 
-  export function forget(servers: Servers, who: string): void {
+  export function forget(servers: Servers, who: MonId): void {
     servers.all.forEach((s) => {
       s.heard.delete(who);
       s.lefts.delete(who);

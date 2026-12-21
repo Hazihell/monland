@@ -12,12 +12,16 @@ import * as crypto from "node:crypto";
 import * as dns from "node:dns";
 import * as fs from "node:fs";
 import * as net from "node:net";
+import { z } from "zod";
 import * as config from "../config/config.ts";
+import { Disk } from "../disk/disk.ts";
 import { write_whole } from "../write/write.ts";
 import { err_why } from "../../lib/err.ts";
 import { get, text_of } from "../../lib/json.ts";
 
-type Sub = { endpoint: string; p256dh: string; auth: string };
+const SUB = z.object({ endpoint: z.string(), p256dh: z.string(), auth: z.string() });
+
+type Sub = z.infer<typeof SUB>;
 
 type Who = { title: string; url: string; tag: string };
 
@@ -90,7 +94,7 @@ export namespace Push {
   // a line for each push, whether it went, with no more of the
   // endpoint than its host
   function browsers(db: Database, text: string, who: Who): void {
-    const subs = db.query("select endpoint, p256dh, auth from web_pushes").all() as Sub[];
+    const subs = db.query("select * from web_pushes").all().map((x) => Disk.row("web_pushes", SUB, x));
     const body = JSON.stringify({ text: gist(text), ...who });
     if (subs.length === 0) {
       console.log("push " + who.title + ": no browser has notifications on");

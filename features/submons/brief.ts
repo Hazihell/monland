@@ -2,6 +2,7 @@ import type { Block } from "../../protocol/model.ts";
 import * as Pins from "../pins/pins.ts";
 import { Prompts } from "../../core/team/team.ts";
 import { Tools } from "../../core/tools/tools.ts";
+import type { MonId } from "../../lib/ids.ts";
 
 // the parts of a submon's context it may start with: its mon's view
 // (and the memory tools on it), the pins, the devices (and their tools),
@@ -22,7 +23,7 @@ export namespace Brief {
   // worktree's instructions, named by its path, come first in the first
   // message. A bare one (no parts) is told only how to report: to its
   // mon, or to the lead (its name) that started it
-  export function submon(mon: { id: string; name: string }, lead: string | null, view: Block[], repo: boolean, own: string, tools: Tools | null, parts: ReadonlySet<Part>, own_skills: ReadonlySet<string>): { system: string; first: Block[] } {
+  export function submon(mon: { id: MonId; name: string }, lead: string | null, view: Block[], repo: boolean, own: string, tools: Tools | null, parts: ReadonlySet<Part>, own_skills: ReadonlySet<string>): { system: string; first: Block[] } {
     const by = lead === null ? mon.name + ", one of the user's mons (their AI agents in Monhive)," : lead + ", a submon of " + mon.name + " (one of the user's mons, their AI agents in Monhive),";
     const intro = Prompts.prompt("submon", { by, to: lead ?? mon.name });
     if (parts.size === 0) {

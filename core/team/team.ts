@@ -1,15 +1,26 @@
+import { z } from "zod";
 import type { PromptVersion as Version } from "../../protocol/app.ts";
 import * as config from "../config/config.ts";
 import { Disk } from "../disk/disk.ts";
-import { MON_ID } from "../../lib/ids.ts";
+import { MON_ID, type MonId } from "../../lib/ids.ts";
 import { get as field, rec } from "../../lib/json.ts";
 import { DRAWN, look_wrong } from "../../lib/looks.ts";
 import * as Prompts from "./prompts.ts";
 export { Prompts };
 
 // prompt null: the default, which follows renames until it's edited;
-// claude: its Claude account ("": personal, config.PERSONAL)
-export type Mon = { id: string; name: string; about: string; picture: string; prompt: string | null; archived: number; made: number; unread: number; account: string };
+// archived: when it was, null while it isn't; account: its Claude account
+// ("": personal, config.PERSONAL)
+const ROW = z.object({
+  id: z.string().brand<"MonId">(), name: z.string(), about: z.string(), picture: z.string(), prompt: z.string().nullable(),
+  archived: z.number().transform((at) => (at === 0 ? null : at)), made: z.number(), unread: z.number(), account: z.string(),
+});
+
+export type Mon = z.infer<typeof ROW>;
+
+const VERSION_ROW = z.object({ id: z.number(), at: z.number(), who: z.string().nullable(), prompt: z.string().nullable() });
+
+const RULES_ROW = z.object({ prompt: z.string() });
 
 type Fields = { name: string; about: string; picture: string; prompt: string | null; account: string };
 
@@ -48,20 +59,20 @@ const OWNERS: Record<string, string> = {
 };
 
 // a prompt replaced, kept as mon's newest version, the oldest past KEPT dropped
-function keep(mon: string, prompt: string | null, who: Version["who"]): void {
+function keep(mon: MonId | typeof RULED, prompt: string | null, who: Version["who"]): void {
   const db = Disk.open();
   db.query("insert into prompt_versions (mon, at, who, prompt) values (?, ?, ?, ?)").run(mon, Date.now(), who, prompt);
   db.query("delete from prompt_versions where mon = ? and id not in (select id from prompt_versions where mon = ? order by id desc limit ?)").run(mon, mon, KEPT);
 }
 
-function kept(mon: string): Array<Omit<Version, "prompt"> & { prompt: string | null }> {
-  return Disk.open().query("select id, at, who, prompt from prompt_versions where mon = ? order by id desc").all(mon) as Array<Omit<Version, "prompt"> & { prompt: string | null }>;
+function kept(mon: MonId | typeof RULED): Array<z.infer<typeof VERSION_ROW>> {
+  return Disk.open().query("select * from prompt_versions where mon = ? order by id desc").all(mon).map((x) => Disk.row("prompt_versions", VERSION_ROW, x));
 }
 
 export namespace Team {
 
   // a new install's one mon, made now (null: there are mons already)
-  export function open(): string | null {
+  export function open(): MonId | null {
     const db = Disk.open();
     db.run(SCHEMA);
     db.run(PROMPTS);
@@ -74,12 +85,16 @@ export namespace Team {
     return id;
   }
 
+  function read(x: unknown): Mon {
+    return Disk.row("mons", ROW, x);
+  }
+
   export function all(): Mon[] {
-    return Disk.open().query("select * from mons order by made, id").all() as Mon[];
+    return Disk.open().query("select * from mons order by made, id").all().map(read);
   }
 
   export function active(): Mon[] {
-    return all().filter((a) => a.archived === 0);
+    return all().filter((a) => a.archived === null);
   }
 
   // the oldest active mon, whose chat takes what belongs to no mon
@@ -88,7 +103,8 @@ export namespace Team {
   }
 
   export function get(id: string): Mon | null {
-    return (Disk.open().query("select * from mons where id = ?").get(id) as Mon | null) ?? null;
+    const row = Disk.open().query("select * from mons where id = ?").get(id);
+    return row === null ? null : read(row);
   }
 
   export function by_name(name: string): Mon | null {
@@ -106,7 +122,7 @@ export namespace Team {
   // the fields a form sent, checked: a text saying what's wrong, or the
   // fields to keep (a prompt that is the default is kept as none; no
   // Claude account sent: the one it has)
-  export function fields(x: unknown, id: string | null): Fields | string {
+  export function fields(x: unknown, id: MonId | null): Fields | string {
     const text = (k: string) => (typeof field(x, k) === "string" ? String(field(x, k)) : "");
     const name = text("name").trim();
     const about = text("about").trim();
@@ -123,7 +139,7 @@ export namespace Team {
       return "A name has no @.";
     }
     if (taken !== null && taken.id !== id) {
-      return taken.name + " is taken" + (taken.archived === 0 ? "." : ", by an archived mon.");
+      return taken.name + " is taken" + (taken.archived === null ? "." : ", by an archived mon.");
     }
     if (about === "" || about.length > ABOUT || /[\r\n]/.test(about)) {
       return "A description is one line of 1 to " + ABOUT + " characters.";
@@ -189,21 +205,22 @@ export namespace Team {
     return "head-" + String(1 + Math.floor(Math.random() * HEADS)).padStart(2, "0");
   }
 
-  function new_id(): string {
-    let id = "";
-    do {
-      id = "a" + Math.random().toString(36).slice(2, 9);
-    } while (get(id) !== null);
-    return id;
+  function new_id(): MonId {
+    for (;;) {
+      const id = ("a" + Math.random().toString(36).slice(2, 9)) as MonId;
+      if (get(id) === null) {
+        return id;
+      }
+    }
   }
 
   export function add(f: Fields): Mon {
     const id = new_id();
     Disk.open().query("insert into mons (id, name, about, picture, prompt, made, account) values (?, ?, ?, ?, ?, ?, ?)").run(id, f.name, f.about, f.picture, f.prompt, Date.now(), f.account);
-    return get(id) as Mon;
+    return read(Disk.open().query("select * from mons where id = ?").get(id));
   }
 
-  export function set(id: string, f: Fields, who: Version["who"]): Mon | null {
+  export function set(id: MonId, f: Fields, who: Version["who"]): Mon | null {
     const db = Disk.open();
     const was = get(id);
     db.transaction(() => {
@@ -222,7 +239,8 @@ export namespace Team {
   // the instructions for all mons, which every mon's system prompt
   // carries ("": none)
   export function instructions(): string {
-    return (Disk.open().query("select prompt from instructions").get() as { prompt: string } | null)?.prompt ?? "";
+    const row = Disk.open().query("select * from instructions").get();
+    return row === null ? "" : Disk.row("instructions", RULES_ROW, row).prompt;
   }
 
   export function instructions_wrong(text: string): string | null {
@@ -248,19 +266,19 @@ export namespace Team {
   }
 
   export function instructions_versions(): Version[] {
-    return kept(RULED) as Version[];
+    return kept(RULED).map((v) => ({ ...v, prompt: v.prompt ?? "" }));
   }
 
-  export function archive(id: string, on: boolean): void {
+  export function archive(id: MonId, on: boolean): void {
     Disk.open().query("update mons set archived = ? where id = ?").run(on ? Date.now() : 0, id);
   }
 
-  export function drop(id: string): void {
+  export function drop(id: MonId): void {
     Disk.open().query("delete from mons where id = ?").run(id);
     Disk.open().query("delete from prompt_versions where mon = ?").run(id);
   }
 
-  export function unread(id: string, n: number | null): void {
+  export function unread(id: MonId, n: number | null): void {
     const sql = n === null ? "update mons set unread = unread + 1 where id = ?" : "update mons set unread = ? where id = ?";
     Disk.open().query(sql).run(...(n === null ? [id] : [n, id]));
   }

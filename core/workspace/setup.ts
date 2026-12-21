@@ -18,9 +18,11 @@ import { spawn } from "node:child_process";
 import * as fs from "node:fs";
 import * as path from "node:path";
 import type { Database } from "bun:sqlite";
+import { z } from "zod";
 import type { Out } from "../../protocol/model.ts";
 import { Disk } from "../disk/disk.ts";
 import { DeviceTools } from "../devices/devices.ts";
+import type { MonId } from "../../lib/ids.ts";
 import type { Ev } from "../../protocol/hold.ts";
 import { Worktree } from "./worktree.ts";
 
@@ -50,6 +52,8 @@ const SCHEMA = "create table if not exists setups (mon text not null, repo text 
 // the repos each mon was told to agree a setup for
 const ASKED = "create table if not exists setup_told (mon text not null, repo text not null, primary key (mon, repo))";
 
+const ROW = z.object({ mon: z.string(), repo: z.string(), command: z.string() });
+
 let MADE = false;
 
 export namespace Setup {
@@ -65,20 +69,23 @@ export namespace Setup {
   }
 
   // the mon's command for the repo's new worktrees; "": none
-  function command(mon: string, repo: string): string {
-    const row = opened().query("select command from setups where mon = ? and repo = ?").get(mon, repo) as { command: string } | null;
-    return row?.command ?? "";
+  function command(mon: MonId, repo: string): string {
+    const row = opened().query("select * from setups where mon = ? and repo = ?").get(mon, repo);
+    return row === null ? "" : read(row).command;
+  }
+
+  function read(x: unknown): z.infer<typeof ROW> {
+    return Disk.row("setups", ROW, x);
   }
 
   // each of the mon's setups, as list shows them
-  export function listed(mon: string): string[] {
-    const rows = opened().query("select repo, command from setups where mon = ? order by repo").all(mon) as Array<{ repo: string; command: string }>;
-    return rows.map((r) => "Worktree setup for " + r.repo + ": " + r.command);
+  export function listed(mon: MonId): string[] {
+    return opened().query("select * from setups where mon = ? order by repo").all(mon).map(read).map((r) => "Worktree setup for " + r.repo + ": " + r.command);
   }
 
   // the submon tool's setup action: repo's command
   // shown (no command given), set, or cleared (an empty one)
-  export function tool(mon: string, args: { repo?: string; command?: string }): Out {
+  export function tool(mon: MonId, args: { repo?: string; command?: string }): Out {
     const given = (args.repo ?? "").trim();
     if (given === "" && args.command !== undefined) {
       return { text: "A setup is for a repo: give repo with command.", fail: true };
@@ -108,19 +115,19 @@ export namespace Setup {
 
   // the mon, starting a submon on repo, marked as told to agree a setup
   // for it with the user: true the first time, unless it has one
-  export function mark_asked(mon: string, repo: string): boolean {
+  export function mark_asked(mon: MonId, repo: string): boolean {
     return command(mon, repo) === "" && opened().query("insert into setup_told (mon, repo) values (?, ?) on conflict do nothing").run(mon, repo).changes > 0;
   }
 
   // a mon gone: its setups with it
-  export function drop(mon: string): void {
+  export function drop(mon: MonId): void {
     opened().query("delete from setups where mon = ?").run(mon);
     opened().query("delete from setup_told where mon = ?").run(mon);
   }
 
   // a new worktree of repo, made for a submon of mon's
   // whose folder is dir: its setup armed for its holder, if it has any
-  export function arm(mon: string, repo: string, worktree: string, dir: string): void {
+  export function arm(mon: MonId, { repo, worktree, dir }: { repo: string; worktree: string; dir: string }): void {
     const armed: Armed = { repo, worktree, command: command(mon, repo) };
     if (armed.command !== "" || fs.existsSync(path.join(repo, INCLUDE))) {
       fs.writeFileSync(path.join(dir, FILE), JSON.stringify(armed) + "\n", { mode: 0o600 });
@@ -142,7 +149,7 @@ export namespace Setup {
     }
     fs.rmSync(path.join(dir, FAILED), { force: true });
     emit({ k: "setup", ok: null, text: armed.command });
-    const copy = included(armed.repo, armed.worktree);
+    const copy = included(armed);
     const ran = armed.command === "" ? { why: null, out: "" } : await shell(armed);
     const out = last([copy, ran.out].filter((t) => t !== "").join("\n"));
     const why = ran.why ?? (copy === "" ? null : "copying the files " + INCLUDE + " names failed");
@@ -173,7 +180,7 @@ export namespace Setup {
   // the repo's untracked, gitignored files that its .worktreeinclude
   // names, copied into the worktree unless there already; "" when all
   // went well, else what failed
-  export function included(repo: string, worktree: string): string {
+  export function included({ repo, worktree }: Omit<Armed, "command">): string {
     const list = path.join(repo, INCLUDE);
     if (!fs.existsSync(list)) {
       return "";

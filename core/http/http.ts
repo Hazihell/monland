@@ -4,14 +4,15 @@ import { Owner } from "../auth/auth.ts";
 import type { Tools } from "../tools/tools.ts";
 import { FRAME, PING, QUIT, TICK, WIRE } from "../../protocol/app.ts";
 import { err_why } from "../../lib/err.ts";
+import type { DeviceName, LoginHash } from "../../lib/ids.ts";
 import { BUILD, file } from "./files.ts";
 export { BUILD, FULL, full, media, room } from "./files.ts";
 
-type Link = { login: string; wire: string | null };
+type Link = { login: LoginHash; wire: string | null };
 
 type Page = Link & { $: "page"; mon: string; seen: Set<string>; active: number };
 
-export type Device = Link & { $: "device"; tab: string; host: string; device: string | null; work: string; scratch: string | null; shell: "PowerShell" | null; joined: number };
+export type Device = Link & { $: "device"; tab: string; host: string; device: DeviceName | null; work: string; scratch: string | null; shell: "PowerShell" | null; joined: number };
 
 export type Sock = ServerWebSocket<Page | Device>;
 
@@ -50,7 +51,7 @@ export type Links = {
   open    : (ws: Sock) => void;
   message : (ws: Sock, text: string) => void;
   close   : (ws: Sock, quit: boolean) => void;
-  tick    : (kept: Set<string>) => void;
+  tick    : (kept: Set<LoginHash>) => void;
 };
 
 // what a socket may hold unsent (Bun's default, 16 MiB, drops the rest)
@@ -126,7 +127,7 @@ async function http(req: Request, server: Bun.Server<Sock["data"]>, tools: Tools
     }
     if (p === "/ws") {
       const q    = new URL(req.url).searchParams;
-      const link = { login: Owner.hash(Owner.token(req)), wire: q.get("wire") };
+      const link = { login: Owner.login_of(req), wire: q.get("wire") };
       const host = q.get("device");
       const data: Sock["data"] = host === null
         ? { ...link, $: "page", mon: q.get("mon") ?? "", seen: new Set(), active: 0 }

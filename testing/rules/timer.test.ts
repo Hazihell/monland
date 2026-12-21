@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
 import { timer_failed, timer_fired, timer_line, timer_new, timer_ran, timer_say, timer_started, type Timer } from "../../lib/timer.ts";
+import { device_name, timer_id } from "../ids.ts";
 
 // Wednesday 2026-11-25, 10:00 UTC
 const NOW = Date.parse("2026-11-25T10:00:00Z");
@@ -59,13 +60,13 @@ test("a schedule takes either a time or a cron, a message and a real zone", () =
 });
 
 test("a cron that came is set to its next time; a one-off isn't", () => {
-  const daily: Timer = { id: "t1", text: "x", at: "2026-11-25T09:00:00.000Z", cron: "0 9 * * *", zone: "UTC" };
+  const daily: Timer = { id: timer_id("t1"), text: "x", at: "2026-11-25T09:00:00.000Z", cron: "0 9 * * *", zone: "UTC" };
   expect(timer_fired(daily, Date.parse("2026-11-25T09:00:30Z"), true)?.at).toBe("2026-11-26T09:00:00.000Z");
   expect(timer_fired({ ...daily, cron: null }, NOW, true)).toBeNull();
 });
 
 test("a schedule that comes over a minute late says so", () => {
-  const t: Timer = { id: "t1", text: "Water the plants.", at: "2026-11-25T09:00:00.000Z", cron: null, zone: "UTC" };
+  const t: Timer = { id: timer_id("t1"), text: "Water the plants.", at: "2026-11-25T09:00:00.000Z", cron: null, zone: "UTC" };
   expect(timer_say(t, Date.parse("2026-11-25T09:00:59Z"))).not.toContain("came late");
   expect(timer_say(t, Date.parse("2026-11-25T09:05:00Z"))).toEndWith("Water the plants.\n\n(Due 2026-11-25 09:00 UTC; it came late, at 2026-11-25 09:05.)");
 });
@@ -79,8 +80,8 @@ test("a run timer runs a command on a device, every minute at most often, its la
 });
 
 test("a run timer that came due owes its run till it starts: a cron's goes on to its next time, a once one stays till its run", () => {
-  const run = { device: "box", command: "x", tell: 3, failed: 0, told: false, owed: null };
-  const cron: Timer = { id: "t1", text: "", at: "2026-11-25T10:00:00.000Z", cron: "*/5 * * * *", zone: "UTC", run };
+  const run = { device: device_name("box"), command: "x", tell: 3, failed: 0, told: false, owed: null };
+  const cron: Timer = { id: timer_id("t1"), text: "", at: "2026-11-25T10:00:00.000Z", cron: "*/5 * * * *", zone: "UTC", run };
   const once: Timer = { ...cron, cron: null };
   const at = Date.parse("2026-11-25T10:00:10Z");
   expect(timer_fired(cron, at, true)).toEqual({ ...cron, at: "2026-11-25T10:05:00.000Z", run: { ...run, owed: "2026-11-25T10:00:00.000Z" } });
@@ -92,8 +93,8 @@ test("a run timer that came due owes its run till it starts: a cron's goes on to
 });
 
 test("a run timer is listed by its command, its device, a run it owes and its failures in a row", () => {
-  const run = { device: "box", command: "./check.sh  --all", tell: 3, failed: 2, told: false, owed: "2026-11-25T10:00:00.000Z" };
-  const t: Timer = { id: "t1", text: "", at: "2026-11-25T10:05:00.000Z", cron: "*/5 * * * *", zone: "UTC", run };
+  const run = { device: device_name("box"), command: "./check.sh  --all", tell: 3, failed: 2, told: false, owed: "2026-11-25T10:00:00.000Z" };
+  const t: Timer = { id: timer_id("t1"), text: "", at: "2026-11-25T10:05:00.000Z", cron: "*/5 * * * *", zone: "UTC", run };
   expect(timer_line(t)).toBe("t1: cron */5 * * * *, next 2026-11-25 10:05 UTC, runs on box (a run waits for it to be open), 2 failed in a row: run \"./check.sh --all\"");
   expect(timer_line({ ...t, text: "Nightly check", run: { ...run, failed: 0, owed: null } })).toBe("t1: cron */5 * * * *, next 2026-11-25 10:05 UTC, runs on box: run \"./check.sh --all\" (Nightly check)");
 });
@@ -115,6 +116,6 @@ test("a run timer tells its mon once its failures in a row come to its number, a
 });
 
 test("a run timer's failures are told with the last run's report; a once timer's one run as itself", () => {
-  expect(timer_failed({ id: "t1", cron: "* * * * *", run: { device: "box", failed: 3 } }, "exit 1")).toBe("[Timer t1]\nIts command, run on box, failed 3 times in a row. It goes on running; you're told again only once a run succeeds and later ones fail. The last run: exit 1");
-  expect(timer_failed({ id: "t2", cron: null, run: { device: "box", failed: 1 } }, "exit 1")).toBe("[Timer t2]\nIts one run, on box, failed. The last run: exit 1");
+  expect(timer_failed({ id: timer_id("t1"), cron: "* * * * *", run: { device: device_name("box"), failed: 3 } }, "exit 1")).toBe("[Timer t1]\nIts command, run on box, failed 3 times in a row. It goes on running; you're told again only once a run succeeds and later ones fail. The last run: exit 1");
+  expect(timer_failed({ id: timer_id("t2"), cron: null, run: { device: device_name("box"), failed: 1 } }, "exit 1")).toBe("[Timer t2]\nIts one run, on box, failed. The last run: exit 1");
 });

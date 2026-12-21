@@ -44,7 +44,7 @@ export namespace Scripts {
     if (them === null || there === undefined) {
       return { text: "No mon " + to + ". The mons: " + (Team.active().map((a) => a.name).join(", ") || "none") + ".", fail: true };
     }
-    if (them.archived !== 0) {
+    if (them.archived !== null) {
       return { text: them.name + " is archived.", fail: true };
     }
     if (text.trim() === "") {
@@ -61,7 +61,7 @@ export namespace Scripts {
       return Response.json({ error: "No token, or one revoked: a script signs in with MONHIVE_TOKEN." }, { status: 401 });
     }
     const mon = Team.get(t.mon);
-    if (mon === null || mon.archived !== 0) {
+    if (mon === null || mon.archived !== null) {
       return Response.json({ error: mon === null ? "This token's mon is gone." : mon.name + " is archived: restore it first." }, { status: 403 });
     }
     const one = SUBMON.exec(p);
@@ -82,7 +82,7 @@ export namespace Scripts {
     if (!rec(args)) {
       return Response.json({ error: "A call's body is its arguments, a JSON object." }, { status: 400 });
     }
-    const out = await Tools.scripted(tools, t.mon, t.name, tool, args, req.signal);
+    const out = await Tools.scripted(tools, t.mon, t.name, { name: tool, args }, req.signal);
     return Response.json(out.fail ? { error: out.text } : { text: out.text, ...out.data }, { status: out.fail ? 409 : 200 });
   }
 

@@ -1,15 +1,16 @@
 import { parse, rec } from "./json.ts";
 import { delivery_text } from "./delivery.ts";
+import type { DeviceName, TimerId, TokenId } from "./ids.ts";
 
 // a run timer's job: its command, run on device as a background job with
 // its mon's token in its environment, waking no one; its mon is told once
 // tell runs in a row failed (failed: how many have; told: it was, since the
 // last run that didn't fail); owed: the time of a run that waits for its
 // device, offline then, or null
-type Run = { device: string; command: string; tell: number; failed: number; told: boolean; owed: string | null };
+type Run = { device: DeviceName; command: string; tell: number; failed: number; told: boolean; owed: string | null };
 
 // text: a wake timer's message, a run timer's label ("": its command)
-export type Timer = { id: string; text: string; at: string; cron: string | null; zone: string; run?: Run };
+export type Timer = { id: TimerId; text: string; at: string; cron: string | null; zone: string; run?: Run };
 
 type Given = { message?: string; at?: string; cron?: string; zone: string; action?: "wake" | "run"; device?: string; command?: string; failures?: number };
 
@@ -221,7 +222,7 @@ export function timer_new(args: Given, now: number): Timer | string {
   if (ms <= now) {
     return wall_show(ms, zone) + " " + zone + " has passed; it is " + wall_show(now, zone) + " there now.";
   }
-  const id = crypto.randomUUID().slice(0, 6);
+  const id = crypto.randomUUID().slice(0, 6) as TimerId;
   return { id, text, at: new Date(ms).toISOString(), cron: cron === null ? null : cron.trim(), zone, ...(run === null ? {} : { run }) };
 }
 
@@ -238,7 +239,7 @@ function run_new(args: Given): Run | string {
   if (tell < 1 || tell > TELL_MOST) {
     return "failures is a whole number from 1 to " + TELL_MOST + ": how many runs in a row fail before you're told.";
   }
-  return { device, command, tell, failed: 0, told: false, owed: null };
+  return { device: device as DeviceName, command, tell, failed: 0, told: false, owed: null };
 }
 
 function timer_after(t: Timer, now: number): Timer | null {
@@ -255,11 +256,11 @@ export function timer_say(t: Timer, now: number): string {
 
 // a run timer's job's tag: the timer, its run's token, whether it runs
 // once, its device; told back by the device as the job ends
-export type Tag = { timer: string; run: string; once: boolean; device: string };
+export type Tag = { timer: TimerId; run: TokenId; once: boolean; device: DeviceName };
 
 export function tag_read(text: string): Tag | null {
   const x = parse(text);
-  return rec(x) && typeof x.timer === "string" && typeof x.run === "string" && typeof x.device === "string" ? { timer: x.timer, run: x.run, once: x.once === true, device: x.device } : null;
+  return rec(x) && typeof x.timer === "string" && typeof x.run === "string" && typeof x.device === "string" ? { timer: x.timer as TimerId, run: x.run as TokenId, once: x.once === true, device: x.device as DeviceName } : null;
 }
 
 // a once run timer whose run waits for its device: due no more

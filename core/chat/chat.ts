@@ -17,7 +17,7 @@ import { move_over } from "../write/write.ts";
 import { Setup } from "../workspace/workspace.ts";
 import { TurnCalls, type Heard } from "./turn-calls.ts";
 import { type Body, done, fresh, read } from "./body.ts";
-import { MON_ID } from "../../lib/ids.ts";
+import { type DeviceName, MON_ID, type MonId } from "../../lib/ids.ts";
 import * as Timer from "../../lib/timer.ts";
 import { MonTurn, type Port } from "./mon-turn.ts";
 import { SEARCHES, tool_def, Tools, type MonTools, type Ran } from "../tools/tools.ts";
@@ -51,7 +51,7 @@ type Batch = Kept & { micros: number[][]; open: number[]; left: number; all: num
 
 // id: its mon's, also its name at the tools and its scratch folder's
 type Parts = {
-  id    : string;
+  id    : MonId;
   mem   : Memory;
   tools : Tools;
   socks : Set<Http.PageSock>;
@@ -146,11 +146,11 @@ const POSTED = z.discriminatedUnion("$", [
 ]) satisfies z.ZodType<Read<Exclude<Says, { $: "open" | "zoom" }> | Posts>>;
 type Posted = Exclude<z.infer<typeof POSTED>, Act>;
 
-const JOB = z.object({ id: z.string(), mon: z.string(), command: z.string(), since: z.number(), tag: z.string().optional(), submon: z.string().optional(), task_index: z.number().optional() });
+const JOB = z.object({ id: z.string(), mon: z.string().brand<"MonId">(), command: z.string(), since: z.number(), tag: z.string().optional(), submon: z.string().brand<"SubmonId">().optional(), task_index: z.number().optional() });
 const FROM_DEVICE = z.discriminatedUnion("$", [
   z.object({ $: z.literal("servers"), mcp: z.unknown() }),
   z.object({ $: z.literal("running"), jobs: z.array(JOB) }),
-  z.object({ $: z.literal("done"), mon: z.string(), text: z.string(), tag: z.string().optional(), ok: z.boolean().optional(), submon: z.string().optional() }),
+  z.object({ $: z.literal("done"), mon: z.string().brand<"MonId">(), text: z.string(), tag: z.string().optional(), ok: z.boolean().optional(), submon: z.string().brand<"SubmonId">().optional() }),
   z.object({ $: z.literal("out"), request: z.string(), out: z.unknown().transform(Wire.out) }),
 ]) satisfies z.ZodType<Wired>;
 type FromDevice = z.infer<typeof FROM_DEVICE>;
@@ -173,11 +173,11 @@ const WS_ZIP      = 64;
 // parts: in the order the prompt cache keys on
 type Hooks = {
   parts  : Array<(chat: Chat) => Block>;
-  todo   : (mon: string) => TodoItem[];
-  submons: (mon: string) => SubmonRow[];
+  todo   : (mon: MonId) => TodoItem[];
+  submons: (mon: MonId) => SubmonRow[];
   owed   : (chat: Chat) => void;
   ran    : (chat: Chat, tag: string, ran: Ran, text: string) => void;
-  drops  : Array<(mon: string) => void>;
+  drops  : Array<(mon: MonId) => void>;
 };
 
 let hooks: Hooks;
@@ -188,7 +188,7 @@ export function boot(t: Tools, hello: string | null, h: Hooks): void {
   Team.all().forEach((mon) => open(mon.id, tools, mon.id === hello));
 }
 
-export function open(id: string, tools: Tools, hello = false): Chat {
+export function open(id: MonId, tools: Tools, hello = false): Chat {
   const mem = Memory.load(MONS_DIR + "/" + id, () => ({ system: Prompts.prompt("summary"), own: Prompts.prompt("summary-mon", { Name: Team.get(id)?.name ?? "" }), searches: 0, server: "", ...account(id) }), Owner.act_put);
   const cut = mem.work;
   const main = TurnCalls.make<Pending, Msg>(id, {
@@ -255,7 +255,7 @@ function share(chat: Chat, system: { system: string; own?: string }): Share {
 
 // the Claude account a mon's calls take, its summaries' too (none:
 // personal)
-function account(id: string): { account?: string } {
+function account(id: MonId): { account?: string } {
   const claude = Team.get(id)?.account ?? "";
   return claude === "" ? {} : { account: claude };
 }
@@ -294,7 +294,7 @@ async function slashed(chat: Chat, text: string): Promise<{ call?: Pending["call
   }
   const input = { device, name };
   const of = "slash-" + crypto.randomUUID();
-  const out = await Tools.call(chat.tools, chat.id, "skill", input, AbortSignal.timeout(SLASH_WAIT), of);
+  const out = await Tools.call(chat.tools, chat.id, { id: of, name: "skill", args: input }, AbortSignal.timeout(SLASH_WAIT));
   const head = "skill " + JSON.stringify(input);
   return { call: { of, text: head + "\n" + (out.fail ? "error: " : "") + out.text, result: head.length } };
 }
@@ -631,7 +631,7 @@ async function message(chat: Chat, to: string, text: string): Promise<Done> {
     const others = Team.active().filter((a) => a.id !== chat.id).map((a) => a.name);
     return { text: (them === null ? "No mon " + to + "." : "That's you.") + " The others: " + (others.join(", ") || "none") + ".", fail: true };
   }
-  if (them.archived !== 0) {
+  if (them.archived !== null) {
     return { text: them.name + " is archived.", fail: true };
   }
   const there = chats.get(them.id);
@@ -987,7 +987,7 @@ function live(chat: Chat, live: Live[]): void {
 }
 
 export function archived(chat: Chat): boolean {
-  return (Team.get(chat.id)?.archived ?? 0) !== 0;
+  return (Team.get(chat.id)?.archived ?? null) !== null;
 }
 
 // what comes for an archived mon waits for its restore
@@ -1433,7 +1433,7 @@ function fail(err: unknown): Answer {
 }
 
 function once(chat: Chat, id: string, act: () => Answer | Promise<Answer>): Promise<Answer> {
-  const was = chat.acts.get(id) ?? (Owner.act_get(id) as Answer | null);
+  const was = chat.acts.get(id) ?? Owner.act_get(id);
   if (was !== null) {
     return Promise.resolve(was);
   }
@@ -1752,7 +1752,7 @@ let teamed: ReturnType<typeof setTimeout> | undefined;
 function mon_rows(): MonRow[] {
   return Team.all().map((a) => {
     const chat = chats.get(a.id);
-    return { id: a.id, name: a.name, about: a.about, picture: a.picture, unread: a.unread, last: chat === undefined ? "" : last(chat), busy: chat?.turn.busy === true, edited: EDITED.get(a.id) ?? 0, archived: a.archived, submons: hooks.submons(a.id), waiting: hooks.todo(a.id).flatMap((i) => (i.state === "waiting" ? [{ id: i.id, text: i.text, since: i.since ?? 0, noted: i.note !== undefined, ...(i.options === undefined ? {} : { options: i.options }) }] : [])) };
+    return { id: a.id, name: a.name, about: a.about, picture: a.picture, unread: a.unread, last: chat === undefined ? "" : last(chat), busy: chat?.turn.busy === true, edited: EDITED.get(a.id) ?? 0, archived: a.archived ?? 0, submons: hooks.submons(a.id), waiting: hooks.todo(a.id).flatMap((i) => (i.state === "waiting" ? [{ id: i.id, text: i.text, since: i.since ?? 0, noted: i.note !== undefined, ...(i.options === undefined ? {} : { options: i.options }) }] : [])) };
   });
 }
 
@@ -1896,7 +1896,7 @@ function zoom(chat: Chat, sock: Http.PageSock, [id, n]: Part): void {
   }
 }
 
-function device_heard(sock: Http.Sock, link: Http.Device, device: string, got: Incoming<FromDevice> | Refused): void {
+function device_heard(sock: Http.Sock, link: Http.Device, device: DeviceName, got: Incoming<FromDevice> | Refused): void {
   if ("error" in got) {
     return send(sock, { $: "ack", ...got });
   }
@@ -1904,7 +1904,7 @@ function device_heard(sock: Http.Sock, link: Http.Device, device: string, got: I
   void answer(sock, id, () => device_act(link, device, id, act));
 }
 
-function device_act(link: Http.Device, device: string, id: string, act: FromDevice): Answer | Promise<Answer> {
+function device_act(link: Http.Device, device: DeviceName, id: string, act: FromDevice): Answer | Promise<Answer> {
   switch (act.$) {
     case "servers": {
       Tools.servers(tools, device, act.mcp);
@@ -2034,9 +2034,9 @@ export const MESSAGE = tool_def({
 });
 
 // when each mon's settings last changed (MonRow's edited)
-const EDITED = new Map<string, number>();
+const EDITED = new Map<MonId, number>();
 
-export function edited(id: string): void {
+export function edited(id: MonId): void {
   EDITED.set(id, Date.now());
 }
 

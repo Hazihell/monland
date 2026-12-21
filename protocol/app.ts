@@ -1,5 +1,6 @@
 import type { Done } from "../lib/import.ts";
 import type { Fall, Pick, Vendor } from "../lib/pick.ts";
+import type { DeviceName, MonId, SubmonId, TokenId } from "../lib/ids.ts";
 import type { Timer } from "../lib/timer.ts";
 import type { Told } from "./hold.ts";
 import type { Again, Kind, Out, Parked, SignInState, Whose } from "./model.ts";
@@ -19,7 +20,7 @@ export type Live = { kind: Kind; text: string; of?: string };
 // works, its submons; edited: when its settings last changed while this
 // server runs, so a settings page open on it reads them again; waits, its
 // todo items waiting on the user
-export type MonRow = { id: string; name: string; about: string; picture: string; unread: number; last: string; busy: boolean; archived: number; submons?: SubmonRow[]; edited?: number; waiting: Waiting[] };
+export type MonRow = { id: MonId; name: string; about: string; picture: string; unread: number; last: string; busy: boolean; archived: number; submons?: SubmonRow[]; edited?: number; waiting: Waiting[] };
 
 export type Waiting = { id: number; text: string; since: number; noted: boolean; options?: string[] };
 
@@ -36,24 +37,30 @@ export type Limited = "limit" | null;
 // id of the lead that started it ("": its mon); next, when its next
 // schedule comes (null: it has none)
 export type SubmonRow = {
-  id: string; name: string; mon: string; lead: string; branch: string; task: string; model: string; effort: string; script: string;
+  id: SubmonId; name: string; mon: MonId; lead: SubmonId | ""; branch: string; task: string; model: string; effort: string; script: string;
   status: SubmonStatus; limited: Limited; until: number | null; meter: Meter | null; last: string; tool: boolean; started: number; ended: number | null; at: number; untold: boolean; next: number | null;
 };
 
 export type Meter = { tokens: number; window: number };
 
 // a submon's page: its runs, the messages sent to it (heard: 1 taken
-// in, 0 not yet, -1 dropped as it was stopped), its schedules, its todo
+// in, 0 not yet, -1 dropped as it was stopped; mode answer: one an earlier
+// version kept, to a question its submon asked), its schedules, its todo
 // list, its media files and a page of its log
 export type SubmonDetail = SubmonRow & {
   base: string; worktree: string; archived: boolean;
-  runs: Array<{ n: number; message: string; status: SubmonStatus; attempts: number; why: string; result: string; started: number; ended: number | null }>;
-  messages: Array<{ id: string; text: string; mode: SubmonMode; heard: number; at: number }>;
+  runs: SubmonRun[];
+  messages: Array<{ id: string; text: string; mode: SubmonMode | "answer"; heard: -1 | 0 | 1; at: number }>;
   timers: Timer[];
   todo: TodoItem[];
   media: string[];
   log: Told[];
 };
+
+// ended: null while it runs
+export type SubmonRun =
+  { n: number; message: string; attempts: number; why: string; result: string; started: number }
+  & ({ status: "running"; ended: null } | { status: Exclude<SubmonStatus, "running">; ended: number });
 
 export type Progress = { done: number; total: number; why: string | null; msgs: number; open: number[] };
 
@@ -116,7 +123,7 @@ export type Slash = { name: string; description: string; device: string };
 
 // a shell call's command that outlasted its call and still runs on its
 // device, as job id
-export type BgJob = { device: string; id: string };
+export type BgJob = { device: DeviceName; id: string };
 
 // its call's result says so (core/devices/device-tools.ts)
 export const MOVED = "(moved to the background after ";
@@ -158,7 +165,7 @@ export type Client = Act | { $: "open"; mon: string } | { $: "zoom"; part: Part 
 export type FromDevice =
   | { $: "servers"; mcp: unknown }
   | { $: "running"; jobs: Bg[] }
-  | { $: "done"; mon: string; text: string; tag?: string; ok?: boolean; submon?: string }
+  | { $: "done"; mon: MonId; text: string; tag?: string; ok?: boolean; submon?: SubmonId }
   | { $: "out"; request: string; out: Out };
 
 export const WIRE = 9;
@@ -183,12 +190,12 @@ export const FRAME = 2 ** 22;
 // ends; none: a call's shell that outlasted it; session, ask: the
 // submon that made that call and for which of its tasks, none for its
 // mon
-export type Bg = { id: string; mon: string; command: string; since: number; tag?: string; submon?: string; task_index?: number };
+export type Bg = { id: string; mon: MonId; command: string; since: number; tag?: string; submon?: SubmonId; task_index?: number };
 
-// cwd: the mon whose scratch folder it runs in; session: the submon
-// of that mon's that started it, whose report a job it moves to is, and
+// cwd: the mon whose scratch folder it runs in ("": none); session: the
+// submon of that mon's that started it, whose report a job it moves to is, and
 // ask: which of that submon's tasks it was for
-export type DeviceRequest = { name: string; input: Record<string, unknown>; cwd: string; submon?: string; task_index?: number };
+export type DeviceRequest = { name: string; input: Record<string, unknown>; cwd: MonId | "main" | ""; submon?: SubmonId; task_index?: number };
 
 export type SubmonStatus = "running" | "done" | "failed" | "stopped";
 
@@ -206,13 +213,13 @@ export type Pin = {
   text  : string;
   from  : number | null;
   until : string | null;
-  for  : string[] | null;
+  for  : MonId[] | null;
   made  : string;
   used  : string;
 };
 
 // used: when it last signed a request in (0: never)
-export type ScriptToken = { id: string; mon: string; name: string; kind: "script" | "run"; made: number; used: number };
+export type ScriptToken = { id: TokenId; mon: MonId; name: string; kind: "script" | "run"; made: number; used: number };
 
 // a token as the app lists it, with its mon's name
 export type ListedToken = ScriptToken & { mon_name: string };
@@ -242,7 +249,7 @@ export type SettingsPage = { version: string; release: string; settings: Setting
 
 // a mon as its settings read and save it
 export type MonSettings = {
-  id: string; name: string; about: string; picture: string; prompt: string; archived: number; made: number; unread: number; account: string;
+  id: MonId; name: string; about: string; picture: string; prompt: string; archived: number; made: number; unread: number; account: string;
   own: boolean; overview: boolean; overview_lines: number; manage: boolean;
 };
 

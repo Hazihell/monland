@@ -25,6 +25,11 @@ const INPUT = input(z.enum(TODO_STATES), { note: z.string().nullable().optional(
 
 const SUB_INPUT = input(z.enum(["open", "doing", "done"], { error: (issue) => (issue.input === "waiting" ? "A submon's list has no waiting items: a submon reports what needs the user, and its mon lists that." : undefined) }), {});
 
+// loose: a change writes back what a later version kept with an item
+const ITEM: z.ZodType<Item> = z.looseObject({ id: z.number(), text: z.string(), state: z.enum(TODO_STATES), topic: z.string().nullable(), note: z.string().optional(), since: z.number().optional(), options: z.array(z.string()).optional() });
+
+const ROW = z.object({ items: Disk.json(z.array(ITEM)), next: z.number() });
+
 type Change = z.infer<typeof INPUT>;
 
 const MOST = 100;
@@ -56,11 +61,18 @@ function opened() {
   return db;
 }
 
+function rows(whose: string): unknown[] {
+  return opened().query("select * from todos where whose = ?").all(whose);
+}
+
+function read_row(x: unknown): z.infer<typeof ROW> {
+  return Disk.row("todos", ROW, x);
+}
+
 // next: the id the next item gets; an id is never given again, so one an
 // mon or a page still holds can't name an item added since
 function read(whose: string): { items: Item[]; next: number } {
-  const row = opened().query("select items, next from todos where whose = ?").get(whose) as { items: string; next: number } | null;
-  return row === null ? { items: [], next: 1 } : { items: JSON.parse(row.items) as Item[], next: row.next };
+  return rows(whose).map(read_row)[0] ?? { items: [], next: 1 };
 }
 
 function line(item: Item): string {
@@ -105,8 +117,9 @@ function kept(item: Item, given: Fields): Item | string {
 
 export namespace Todo {
 
+  // none for a list this version can't read, which no change writes over
   export function items(whose: string): Item[] {
-    return read(whose).items;
+    return Disk.readable(rows(whose), read_row)[0]?.items ?? [];
   }
 
   // fn: told whose list each change is to, made by its mon or the owner

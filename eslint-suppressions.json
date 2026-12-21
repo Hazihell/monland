@@ -1,14 +1,4 @@
 {
-  "core/auth/owner.ts": {
-    "no-restricted-syntax": {
-      "count": 9
-    }
-  },
-  "core/auth/token.ts": {
-    "no-restricted-syntax": {
-      "count": 3
-    }
-  },
   "core/chat/chat.ts": {
     "no-restricted-syntax": {
       "count": 1
@@ -66,12 +56,7 @@
   },
   "core/push/push.ts": {
     "no-restricted-syntax": {
-      "count": 2
-    }
-  },
-  "core/team/team.ts": {
-    "no-restricted-syntax": {
-      "count": 4
+      "count": 1
     }
   },
   "core/tools/tools.ts": {
@@ -81,32 +66,12 @@
   },
   "core/workspace/setup.ts": {
     "no-restricted-syntax": {
-      "count": 3
-    }
-  },
-  "features/search/search.ts": {
-    "no-restricted-syntax": {
-      "count": 2
-    }
-  },
-  "features/submons/cleanup.ts": {
-    "no-restricted-syntax": {
       "count": 1
     }
   },
   "features/submons/runs.ts": {
     "no-restricted-syntax": {
       "count": 1
-    }
-  },
-  "features/submons/submon.ts": {
-    "no-restricted-syntax": {
-      "count": 20
-    }
-  },
-  "features/todo/todo.ts": {
-    "no-restricted-syntax": {
-      "count": 2
     }
   },
   "ops/probe.ts": {

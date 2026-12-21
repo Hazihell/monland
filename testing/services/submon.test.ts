@@ -6,9 +6,11 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { Disk } from "../../core/disk/disk.ts";
 import { Submon } from "../../features/submons/submons.ts";
+import type { SubmonId } from "../../lib/ids.ts";
 import type { Timer } from "../../lib/timer.ts";
 import { delivery_text } from "../../lib/delivery.ts";
 import type { Ev } from "../../protocol/hold.ts";
+import { submon_id, mon_id, timer_id } from "../ids.ts";
 
 let made = 0;
 
@@ -18,10 +20,10 @@ type Effect = ReturnType<typeof Submon.apply>[number];
 const none = (): boolean => false;
 
 // a submon's record, as the submon tool makes it; lead: the id of the
-// lead that started it ("": its mon)
-function submon(name = "s" + ++made, report: Submon["report"] = "mon", lead = ""): Submon {
-  const id = crypto.randomUUID().slice(0, 8);
-  return Submon.add({ id, name, mon: "mon1", repo: "", base: "", branch: "", worktree: "/scratch/mon1/submons/" + name, provider: "claude", account: "", model: "claude-haiku-5-5", effort: "low", memory: 1, write: 1, dir: path.join(DIR, "submons", id), script: "", lead, report, ephemeral: 0 }, "the task");
+// lead that started it (null: its mon)
+function submon(name = "s" + ++made, report: Submon["report"] = "mon", lead: SubmonId | null = null, mon = mon_id("mon1")): Submon {
+  const id = submon_id(crypto.randomUUID().slice(0, 8));
+  return Submon.add({ id, name, mon, repo: null, base: null, branch: null, worktree: "/scratch/mon1/submons/" + name, provider: "claude", account: "", model: "claude-haiku-5-5", effort: "low", memory: true, write: true, dir: path.join(DIR, "submons", id), script: null, lead, report, ephemeral: false }, "the task");
 }
 
 function told(s: Submon, seq: number, ev: Ev): Effect[] {
@@ -32,20 +34,20 @@ function woke(fx: Effect[]): string[] {
   return fx.flatMap((f) => (f.do === "deliver" ? [f.delivery.text] : []));
 }
 
-// whom each wake goes to: a submon's id, "" for the mon's chat
-function to(fx: Effect[]): string[] {
+// whom each wake goes to: a submon's id, null for the mon's chat
+function to(fx: Effect[]): Array<string | null> {
   return fx.flatMap((f) => (f.do === "deliver" ? [f.delivery.submon] : []));
 }
 
-// the wakes from s not yet delivered: whom each goes to ("" for the
+// the wakes from s not yet delivered: whom each goes to (null for the
 // mon's chat) and what it says
-function from(s: Submon): Array<{ submon: string; text: string }> {
+function from(s: Submon): Array<{ submon: string | null; text: string }> {
   return Submon.unsent().filter((w) => w.text.startsWith(delivery_text("submon", s.name, ""))).map(({ submon, text }) => ({ submon, text }));
 }
 
 // a wake schedule as the schedule tool makes one, due at at
 function timer(id: string, at: number, cron: string | null = null): Timer {
-  return { id, text: "Check on the submons.", at: new Date(at).toISOString(), cron, zone: "UTC" };
+  return { id: timer_id(id), text: "Check on the submons.", at: new Date(at).toISOString(), cron, zone: "UTC" };
 }
 
 test("a run that ends badly fails, saying why", () => {
@@ -154,7 +156,10 @@ test("a record from an earlier version's tables opens with today's columns, its 
   const read = "import { Submon } from './features/submons/submons.ts'; console.log(JSON.stringify({ s: Submon.get('a1d5e551'), runs: Submon.runs('a1d5e551'), calls: Submon.calls('a1d5e551') }))";
   const out = Bun.spawnSync(["bun", "-e", read], { cwd: path.resolve(import.meta.dir, "../.."), env: { ...process.env, MONHIVE_DIR: dir } });
   const got = JSON.parse(out.stdout.toString()) as { s: Record<string, unknown>; runs: Record<string, unknown>[]; calls: unknown[] };
-  expect(got.s).toMatchObject({ name: "old", status: "done", ack: 3, launches: 2, archived: 0, legacy: 7, effort: "", memory: 0, write: 1 });
+  expect(got.s).toMatchObject({ name: "old", status: "done", ack: 3, launches: 2, archived: false, effort: "", memory: false, write: true });
+  const after = new Database(path.join(dir, "monhive.db"));
+  expect(after.query("select legacy from submons").all()).toEqual([{ legacy: 7 }]);
+  after.close();
   expect(got.runs).toMatchObject([{ n: 1, message: "the old message", result: "" }]);
   expect(got.calls).toEqual([]);
 });
@@ -175,7 +180,7 @@ test("a lead done while a submon of its runs, a schedule of its is kept or a wak
   told(w1, 1, { k: "end", ok: true, text: "One." });
   expect(from(lead)).toEqual([]);
   told(w2, 1, { k: "end", ok: false, text: "boom" });
-  expect(from(lead)).toEqual([{ submon: "", text: delivery_text("submon", "boss", "done: Handed out.") }]);
+  expect(from(lead)).toEqual([{ submon: null, text: delivery_text("submon", "boss", "done: Handed out.") }]);
   Submon.again(w1.id, "Again.");
   told(w1, 2, { k: "end", ok: true, text: "Two." });
   expect(from(lead)).toHaveLength(1);
@@ -195,7 +200,7 @@ test("a lead done whose last submon, one that reports to no one, is stopped by t
   told(lead, 1, { k: "end", ok: true, text: "Waiting on silent." });
   expect(from(lead)).toEqual([]);
   Submon.move(w.id, "stop", "", { about: "stop 1.1", text: "by the user." }, none);
-  expect(from(lead)).toEqual([{ submon: "", text: delivery_text("submon", "overseer", "done: Waiting on silent.") }]);
+  expect(from(lead)).toEqual([{ submon: null, text: delivery_text("submon", "overseer", "done: Waiting on silent.") }]);
 });
 
 test("a lead that fails reports at once, naming its submons still at work, and its schedules are cancelled", () => {
@@ -231,4 +236,28 @@ test("a lead stood down has its schedules cancelled and the wakes not yet delive
   expect(Submon.timers(lead.id)).toEqual([]);
   expect(Submon.owed(wake.id)).toBe(false);
   expect(Submon.unsent().map((x) => x.id)).not.toContain(wake.id);
+});
+
+test("a record a later version left in a status this one doesn't know is refused, saying so, and the mon's others are still listed", () => {
+  const mon = mon_id("later1");
+  const [s, other] = [submon("later", "mon", null, mon), submon("today", "mon", null, mon)];
+  Disk.open().query("update submons set status = 'paused' where id = ?").run(s.id);
+
+  expect(() => Submon.get(s.id)).toThrow("this version can't read the row " + s.id + " of submons: status \"paused\"");
+  expect(Submon.list(mon).map((x) => x.id)).toEqual([other.id]);
+});
+
+test("a run a later version left in a status this one doesn't know is refused, saying so", () => {
+  const s = submon("later-run");
+  Disk.open().query("update submon_runs set status = 'paused' where submon = ?").run(s.id);
+  expect(() => Submon.runs(s.id)).toThrow("this version can't read the row " + s.id + " of submon_runs: status \"paused\"");
+  expect(Submon.task(s.id)).toBe("the task");
+});
+
+test("a submon's end is taken in though its lead's record can't be read", () => {
+  const lead = submon("later-lead");
+  const w = submon("later-sub", "mon", lead.id);
+  Disk.open().query("update submons set status = 'paused' where id = ?").run(lead.id);
+  told(w, 1, { k: "end", ok: true, text: "Merged." });
+  expect(Submon.get(w.id)?.status).toBe("done");
 });

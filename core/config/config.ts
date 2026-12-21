@@ -4,6 +4,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 import type { SettingFrom as From } from "../../protocol/app.ts";
 import { err_code, err_why } from "../../lib/err.ts";
+import type { DeviceName } from "../../lib/ids.ts";
 import { get, list as items, rec, text_of } from "../../lib/json.ts";
 import { LABELS, VENDORS, Pick, type Fall, type Offer, type Vendor } from "../../lib/pick.ts";
 import { write_whole } from "../write/write.ts";
@@ -24,7 +25,7 @@ type Made = {
 
 export type McpServer = {
   name    : string;
-  device  : string;
+  device  : DeviceName;
   command : string;
   args    : string[];
   env     : Record<string, string>;
@@ -435,7 +436,7 @@ function config_vendors(text: string): Vendor[] {
   return list;
 }
 
-export function config_mcp_prefix(device: string): string {
+export function config_mcp_prefix(device: DeviceName): string {
   return device.replace(/[^A-Za-z0-9-]/g, "-");
 }
 
@@ -451,7 +452,7 @@ function config_mcp_some(raw: unknown): boolean {
   return typeof all === "object" && all !== null && Object.keys(all).length > 0;
 }
 
-export function config_mcp(raw: unknown, device: string, notes: string[] = []): McpServer[] {
+export function config_mcp(raw: unknown, device: DeviceName, notes: string[] = []): McpServer[] {
   const all = get(raw, "mcpServers") ?? raw;
   if (!rec(all)) {
     throw new Error("config: mcp must be an object of servers by name");
@@ -466,7 +467,7 @@ export function config_mcp(raw: unknown, device: string, notes: string[] = []): 
   });
 }
 
-function config_server(name: string, s: unknown, device: string): McpServer {
+function config_server(name: string, s: unknown, device: DeviceName): McpServer {
   const bad = (why: string) => new Error("config: mcp server " + JSON.stringify(name) + " " + why);
   const strs = (list: unknown, what: string): string[] => {
     if (list !== undefined && (!Array.isArray(list) || list.some((x) => typeof x !== "string"))) {

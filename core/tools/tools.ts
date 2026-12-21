@@ -7,13 +7,14 @@ import { DeviceTools, type Skill, Mcp, NAME_MOST, type Lease, type Servers } fro
 import type { Memory } from "../memory/memory.ts";
 import { Prompts, Team } from "../team/team.ts";
 import { err_why } from "../../lib/err.ts";
+import type { DeviceName, LoginHash, MonId, SubmonId } from "../../lib/ids.ts";
 import { input_parse } from "../../lib/input.ts";
 import { text_of } from "../../lib/json.ts";
 import { delivery_relayed, delivery_text } from "../../lib/delivery.ts";
 import { MCP_PREFIX } from "../../protocol/hold.ts";
 
 type Device = {
-  login  : string;
+  login  : LoginHash;
   host   : string;
   links  : Map<string, Link>;
   requests   : Map<string, Running>;
@@ -30,21 +31,24 @@ type Running = { link_id: string; request: DeviceRequest; out: Promise<Out>; end
 // call, kept till the call asks for it again: its device's request again once
 // the device is back (tracked), its result out; settled: its outcome told
 // unknown, its device not back in time
-type Kept = { device: string; request: DeviceRequest; out: Promise<Out>; end: (out: Out) => void; tracked: boolean; settled: boolean };
+type Kept = { device: DeviceName; request: DeviceRequest; out: Promise<Out>; end: (out: Out) => void; tracked: boolean; settled: boolean };
 
 type Link = { send: (msg: object) => void; live: () => boolean; work: string; scratch: string | null; shell: string | null };
 
 // who makes a call of a mon's tools: the mon itself, a script calling
 // as the mon with its token (Scripts), or one of its submons (Submons)
-export type By = { as: "mon" } | { as: "script"; token: string } | { as: "submon"; id: string };
+export type By = { as: "mon" } | { as: "script"; token: string } | { as: "submon"; id: SubmonId };
 
 const MON: By = { as: "mon" };
+
+// a call as it's made: args, its input as sent
+type Asked = { id: string; name: string; args: Record<string, unknown> };
 
 type Need = "memory" | "devices" | "skills" | "write" | "message" | "lead" | "manage";
 
 const MON_HAS: Need[] = ["memory", "devices", "skills", "write"];
 
-type Call<W extends By["as"] = By["as"]> = { tools: Tools; who: string; seat: MonTools; by: By & { as: W }; signal: AbortSignal; id: string };
+type Call<W extends By["as"] = By["as"]> = { tools: Tools; who: MonId; seat: MonTools; by: By & { as: W }; signal: AbortSignal; id: string };
 
 export type ToolDef<S extends z.ZodObject = z.ZodObject, W extends By["as"] = By["as"]> = {
   name   : string;
@@ -54,7 +58,7 @@ export type ToolDef<S extends z.ZodObject = z.ZodObject, W extends By["as"] = By
   needs? : Need[];
   rerun? : boolean;
   exact? : boolean;
-} & ({ run(args: z.infer<S>, call: Call<W>): Out | Promise<Out> } | { device(args: z.infer<S>, call: Pick<Call<W>, "tools" | "who" | "by">): { device: string; request: DeviceRequest } });
+} & ({ run(args: z.infer<S>, call: Call<W>): Out | Promise<Out> } | { device(args: z.infer<S>, call: Pick<Call<W>, "tools" | "who" | "by">): { device: DeviceName; request: DeviceRequest } });
 
 export function tool_def<S extends z.ZodObject, W extends By["as"]>(def: ToolDef<S, W>): ToolDef<S, W> {
   return def;
@@ -81,19 +85,19 @@ type Hub = {
   note       : (text: string) => void;
   change     : () => void;
   off        : () => string[];
-  task_index : (submon: string) => number;
-  taken      : (submon: string, key: string, text: string) => boolean;
+  task_index : (submon: SubmonId) => number;
+  taken      : (submon: SubmonId, key: string, text: string) => boolean;
 };
 
 export type Tools = {
-  devices : Map<string, Device>;
-  mons   : Map<string, MonTools>;
+  devices : Map<DeviceName, Device>;
+  mons   : Map<MonId, MonTools>;
   mcp     : Servers;
-  leases    : Map<string, Lease>;
+  leases    : Map<MonId, Lease>;
   left    : boolean;
   hub     : Hub;
   // the tools last left out of a mon's list for their names' length
-  short   : Map<string, string>;
+  short   : Map<MonId, string>;
   kept    : Map<string, Kept>;
   // when the server started
   since   : number;
@@ -106,7 +110,7 @@ const GRACE = 3 * PING;
 
 const LOOK = 3000;
 
-const DEVICE = z.string().describe("The name of the device to run on, one listed under Devices.");
+const DEVICE = z.string().brand<"DeviceName">().describe("The name of the device to run on, one listed under Devices.");
 // the devices' tools that change a file
 const EDITS = ["write", "edit"];
 const DEVICES: ToolDef[] = DeviceTools.TOOLS.map((t) => tool_def({
@@ -174,7 +178,7 @@ function real(p: string): string {
 export namespace Tools {
 
   export function serve(hub: Hub, defs: ToolDef[]): Tools {
-    const run = (device: string, request: DeviceRequest, signal: AbortSignal) => on_device(tools, device, request, signal, crypto.randomUUID());
+    const run = (device: DeviceName, request: DeviceRequest, signal: AbortSignal) => on_device(tools, device, request, signal, crypto.randomUUID());
     const mcp = Mcp.servers((text) => hub.note(text), run, (device) => live(tools.devices.get(device)), () => hub.off());
     const tools: Tools = { devices: new Map(), mons: new Map(), mcp, leases: new Map(), left: false, hub, short: new Map(), kept: new Map(), since: Date.now(), defs: new Map() };
     defs.forEach((def) => register(tools, def));
@@ -194,7 +198,7 @@ export namespace Tools {
   // id, dir: the mon whose store the chat's media are in, and whose
   // scratch folders they are; for_submon: that mon's name, when one of its
   // submons is told, who shares them
-  export function devices(tools: Tools, id: string, dir: string, for_submon: string | null): Block {
+  export function devices(tools: Tools, id: MonId, dir: string, for_submon: string | null): Block {
     const work  = (d: Device) => [...d.links.values()][0]?.work;
     const temp  = (d: Device) => [...d.links.values()][0]?.scratch ?? work(d);
     const shell = (d: Device) => [...d.links.values()][0]?.shell;
@@ -218,7 +222,7 @@ export namespace Tools {
     return opened(tools).flatMap(([device, d]) => d.skills.map((s) => ({ name: s.name, description: s.description, device }))).toSorted((a, b) => Mcp.by_name(a.name, b.name));
   }
 
-  export async function look(tools: Tools, only: string | null = null): Promise<void> {
+  export async function look(tools: Tools, only: DeviceName | null = null): Promise<void> {
     const live = opened(tools).filter(([name, d]) => (only === null || name === only) && [...d.links.values()].some((t) => t.live()));
     await Promise.all(live.map(async ([name, d]) => {
       const run = start_request(tools, name, { name: "skills", input: {}, cwd: "main" }, crypto.randomUUID());
@@ -246,13 +250,13 @@ export namespace Tools {
     }));
   }
 
-  export function at_work(tools: Tools, who: string, capacity: string): Block {
+  export function at_work(tools: Tools, who: MonId, capacity: string): Block {
     const jobs = [...tools.devices].flatMap(([device, d]) => d.bg.jobs.filter((j) => j.mon === who && j.submon === undefined).map((j) => j.id + " (" + [device, j.command.replace(/\s+/g, " ").trim().slice(0, 60), Math.round((Date.now() - j.since) / 60e3) + " min"].join(", ") + ")"));
     const text = (jobs.length === 0 ? "" : Prompts.prompt("jobs", { jobs: jobs.join(", ") }) + "\n") + Prompts.prompt("capacity", { capacity }) + "\n";
     return { text: text + "\n", mark: false };
   }
 
-  async function listing(tools: Tools, who: string, prefix: string): Promise<{ all: Spec[]; notes: string[]; count: () => void }> {
+  async function listing(tools: Tools, who: MonId, prefix: string): Promise<{ all: Spec[]; notes: string[]; count: () => void }> {
     const all = await Mcp.list(tools.mcp, lease_of(tools, who));
     const short = shortened(tools, who, all.filter((t) => t.name.length > NAME_MOST - prefix.length).map((t) => t.name), prefix);
     const heard = Mcp.unheard(tools.mcp, off(tools), who);
@@ -262,7 +266,7 @@ export namespace Tools {
   // the mon is told of the tools its turn leaves out for a name too long
   // with the caller's prefix, when they change: in the turn's request, and
   // in its chat once counted
-  function shortened(tools: Tools, who: string, names: string[], prefix: string): { notes: string[]; count: () => void } {
+  function shortened(tools: Tools, who: MonId, names: string[], prefix: string): { notes: string[]; count: () => void } {
     const now = names.join(", ");
     if (now === (tools.short.get(who) ?? "")) {
       return { notes: [], count: () => {} };
@@ -278,7 +282,7 @@ export namespace Tools {
   }
 
   // a mon gone: its seat, and what it was told
-  export function mon_drop(tools: Tools, who: string): void {
+  export function mon_drop(tools: Tools, who: MonId): void {
     tools.mons.delete(who);
     tools.short.delete(who);
     Mcp.forget(tools.mcp, who);
@@ -294,11 +298,11 @@ export namespace Tools {
     return (def.needs ?? []).every((need) => has.includes(need));
   }
 
-  function mine(tools: Tools, who: string): Need[] {
+  function mine(tools: Tools, who: MonId): Need[] {
     return tools.mons.get(who)?.manages() === true ? [...MON_HAS, "manage"] : MON_HAS;
   }
 
-  export function listed(tools: Tools, who: string): Spec[] {
+  export function listed(tools: Tools, who: MonId): Spec[] {
     return list(tools, "mon", mine(tools, who));
   }
 
@@ -315,16 +319,15 @@ export namespace Tools {
 
   // a script's call of one of its mon's tools, as the mon's own call
   // of it
-  export async function scripted(tools: Tools, who: string, by: string, name: string, args: Record<string, unknown>, signal: AbortSignal): Promise<Out> {
+  export async function scripted(tools: Tools, who: MonId, by: string, { name, args }: Omit<Asked, "id">, signal: AbortSignal): Promise<Out> {
     const theirs = tools.defs.get("script") ?? new Map<string, ToolDef>();
     if (!theirs.has(name)) {
       return { text: "No tool " + name + " for a script: " + [...theirs.keys()].join(", ") + ".", fail: true };
     }
-    const id = crypto.randomUUID();
-    return await call(tools, who, name, args, signal, id, { as: "script", token: by });
+    return await call(tools, who, { id: crypto.randomUUID(), name, args }, signal, { as: "script", token: by });
   }
 
-  export async function call(tools: Tools, who: string, name: string, args: Record<string, unknown>, signal: AbortSignal, id: string, by: By = MON): Promise<Out> {
+  export async function call(tools: Tools, who: MonId, { id, name, args }: Asked, signal: AbortSignal, by: By = MON): Promise<Out> {
     const seat = tools.mons.get(who);
     if (seat === undefined) {
       return { text: "No mon " + who + ".", fail: true };
@@ -344,7 +347,7 @@ export namespace Tools {
     return await def.run(parsed, { tools, who, seat, by, signal, id });
   }
 
-  function at_device(tools: Tools, who: string, def: ToolDef | undefined, args: Record<string, unknown>, by: By): { device: string; request: DeviceRequest } | null {
+  function at_device(tools: Tools, who: MonId, def: ToolDef | undefined, args: Record<string, unknown>, by: By): { device: DeviceName; request: DeviceRequest } | null {
     if (def === undefined || !("device" in def)) {
       return null;
     }
@@ -356,14 +359,14 @@ export namespace Tools {
   // the memory tools on who's memory, the devices' tools, the skill tool,
   // the message tool, a lead's own tools, and the devices' MCP tools as
   // last listed (write false: none that edits a file)
-  export function kit(tools: Tools, who: string, as: { memory: boolean; mcp: boolean; write: boolean; devices: boolean; skills: boolean; message: boolean; lead: boolean }): Spec[] {
+  export function kit(tools: Tools, who: MonId, as: { memory: boolean; mcp: boolean; write: boolean; devices: boolean; skills: boolean; message: boolean; lead: boolean }): Spec[] {
     const servers = !as.mcp ? [] : [...lease_of(tools, who).values()].sort((a, b) => Mcp.by_name(a.conf.name, b.conf.name));
     const mcp = servers.flatMap((s) => Mcp.kept(s) ?? []);
     const has = (["memory", "devices", "skills", "write", "message", "lead"] as const).filter((need) => as[need]);
     return [...list(tools, "submon", has), ...mcp.filter((t) => t.name.length <= NAME_MOST - MCP_PREFIX.length)];
   }
 
-  export async function turn_kit(tools: Tools, who: string): Promise<{ kit: Spec[]; notes: Record<string, { notes: string[]; count: () => void }> }> {
+  export async function turn_kit(tools: Tools, who: MonId): Promise<{ kit: Spec[]; notes: Record<string, { notes: string[]; count: () => void }> }> {
     const [api, code] = await Promise.all(["", MCP_PREFIX].map((prefix) => listing(tools, who, prefix)));
     return { kit: [...listed(tools, who), ...api.all], notes: { "": api, [MCP_PREFIX]: code } };
   }
@@ -375,14 +378,15 @@ export namespace Tools {
   // run again, and the outcome of any other is unknown. Its holder outlives
   // the server, so a call soon after the server started waits a while for
   // its device to be back
-  export async function held_call(tools: Tools, who: string, name: string, args: Record<string, unknown>, id: string, again: boolean, signal: AbortSignal, by: By): Promise<Out> {
+  export async function held_call(tools: Tools, who: MonId, asked: Asked, again: boolean, signal: AbortSignal, by: By): Promise<Out> {
+    const { name, args } = asked;
     const def = tools.defs.get(by.as)?.get(name);
     if (def !== undefined && (by.as !== "mon" || fits(def, mine(tools, who)))) {
       const at = at_device(tools, who, def, args, by);
       while (at !== null && !live(tools.devices.get(at.device)) && Date.now() - tools.since < GRACE && !signal.aborted) {
         await Bun.sleep(100);
       }
-      return again && !("device" in def) && def.rerun !== true ? UNKNOWN : await call(tools, who, name, args, signal, id, by);
+      return again && !("device" in def) && def.rerun !== true ? UNKNOWN : await call(tools, who, asked, signal, by);
     }
     const mcp = Mcp.find(lease_of(tools, who), name);
     if (mcp === null) {
@@ -399,7 +403,7 @@ export namespace Tools {
   // one started (id: the call's), kept till its device is back: then it's
   // the device's request again, so the device neither stops it nor runs it
   // twice; a device not back in time leaves its outcome unknown
-  export function adopt(tools: Tools, who: string, name: string, args: Record<string, unknown>, id: string, by: By): void {
+  export function adopt(tools: Tools, who: MonId, { id, name, args }: Asked, by: By): void {
     const at = tools.kept.has(id) ? null : at_device(tools, who, tools.defs.get(by.as)?.get(name), args, by);
     if (at === null) {
       return;
@@ -416,24 +420,25 @@ export namespace Tools {
     }, GRACE).unref();
   }
 
-  export function mon_of(tools: Tools, id: string): MonTools | undefined {
+  export function mon_of(tools: Tools, id: MonId): MonTools | undefined {
     return tools.mons.get(id);
   }
 
-  function device_name(tools: Tools, host: string, login: string, kept: Set<string>): { name: string; rejoined: boolean } {
+  function device_name(tools: Tools, host: string, login: LoginHash, kept: Set<LoginHash>): { name: DeviceName; rejoined: boolean } {
     const own = [...tools.devices].find(([, d]) => d.login === login && d.host === host)?.[0];
     if (own !== undefined) {
       return { name: own, rejoined: true };
     }
     const held = (d: Device | undefined) => d !== undefined && (d.login === login || kept.has(d.login) || [...d.links.values()].some((t) => t.live()));
-    let name = host;
-    for (let k = 2; held(tools.devices.get(name)); k++) {
-      name = host + "-" + k;
+    for (let k = 1; ; k++) {
+      const name = (k === 1 ? host : host + "-" + k) as DeviceName;
+      if (!held(tools.devices.get(name))) {
+        return { name, rejoined: false };
+      }
     }
-    return { name, rejoined: false };
   }
 
-  export function attach(tools: Tools, link_id: string, host: string, login: string, link: Link, kept: Set<string>): string {
+  export function attach(tools: Tools, link_id: string, host: string, login: LoginHash, link: Link, kept: Set<LoginHash>): DeviceName {
     const { name, rejoined } = device_name(tools, host, login, kept);
     if (!rejoined) {
       forget(tools, name);
@@ -465,7 +470,7 @@ export namespace Tools {
     mine.filter(([id]) => fresh(id)).forEach(([id, j]) => send({ $: "request", id, request: j.request }));
   }
 
-  export function detach(tools: Tools, link_id: string, device: string, how = "stopped"): void {
+  export function detach(tools: Tools, link_id: string, device: DeviceName, how = "stopped"): void {
     const d = tools.devices.get(device);
     if (d === undefined || !d.links.delete(link_id)) {
       return;
@@ -483,7 +488,7 @@ export namespace Tools {
 
   // only a device that stops kills its jobs; one gone otherwise may still
   // run them, and one that comes back reports them
-  function jobs_gone(tools: Tools, device: string, d: Device, how: string): void {
+  function jobs_gone(tools: Tools, device: DeviceName, d: Device, how: string): void {
     const said = how === "stopped" ? "killed, the device stopped" : "no word on it: the device " + how + " while it ran" + (how === "went away" ? "; its report follows if the device comes back" : "");
     for (const job of d.bg.jobs) {
       if (job.tag === undefined) {
@@ -495,7 +500,7 @@ export namespace Tools {
     d.bg = { link_id: "", jobs: [] };
   }
 
-  export function running(tools: Tools, device: string, link_id: string, jobs: Bg[]): void {
+  export function running(tools: Tools, device: DeviceName, link_id: string, jobs: Bg[]): void {
     const d = tools.devices.get(device);
     if (d !== undefined) {
       d.bg = { link_id, jobs: jobs.map(({ task_index, ...j }) => (j.submon === undefined ? j : { ...j, task_index: task_index ?? 0 })) };
@@ -505,7 +510,7 @@ export namespace Tools {
 
   // the run timers' jobs on the devices now, running or sent and not yet
   // told back: each one's device, mon and what it was started with
-  export function tags(tools: Tools): Array<{ device: string; mon: string; tag: string }> {
+  export function tags(tools: Tools): Array<{ device: DeviceName; mon: DeviceRequest["cwd"]; tag: string }> {
     return [...tools.devices].flatMap(([device, d]) => {
       const sent = [...d.requests.values()].flatMap((r) => (r.request.name === "run" ? [{ device, mon: r.request.cwd, tag: text_of(r.request.input.tag) }] : []));
       return [...sent, ...d.bg.jobs.flatMap((j) => (j.tag === undefined ? [] : [{ device, mon: j.mon, tag: j.tag }]))];
@@ -514,7 +519,7 @@ export namespace Tools {
 
   // the sign-in of a device that has said what it runs on a link live now,
   // which stays its own across restarts as its name may not; null: none has
-  export function signin(tools: Tools, device: string): string | null {
+  export function signin(tools: Tools, device: DeviceName): LoginHash | null {
     const d = tools.devices.get(device);
     return d?.links.get(d.bg.link_id)?.live() === true ? d.login : null;
   }
@@ -524,13 +529,13 @@ export namespace Tools {
     return [...tools.devices].flatMap(([device, d]) => d.bg.jobs.filter(mine).map((j) => ({ device, id: j.id })));
   }
 
-  function detach_unless_back(tools: Tools, link_id: string, device: string, link: Link): void {
+  function detach_unless_back(tools: Tools, link_id: string, device: DeviceName, link: Link): void {
     if (tools.devices.get(device)?.links.get(link_id) === link && !link.live()) {
       detach(tools, link_id, device, "went away");
     }
   }
 
-  export function lost(tools: Tools, link_id: string, device: string): void {
+  export function lost(tools: Tools, link_id: string, device: DeviceName): void {
     const link = tools.devices.get(device)?.links.get(link_id);
     if (link === undefined || link.live()) {
       return;
@@ -539,7 +544,7 @@ export namespace Tools {
     mcp_sync(tools);
   }
 
-  function forget(tools: Tools, device: string): void {
+  function forget(tools: Tools, device: DeviceName): void {
     const d = tools.devices.get(device);
     if (d === undefined) {
       return;
@@ -553,7 +558,7 @@ export namespace Tools {
     mcp_sync(tools);
   }
 
-  export function servers(tools: Tools, device: string, mcp: unknown): void {
+  export function servers(tools: Tools, device: DeviceName, mcp: unknown): void {
     const d = tools.devices.get(device);
     if (d === undefined) {
       return;
@@ -581,7 +586,7 @@ export namespace Tools {
   }
 
   function mcp_sync(tools: Tools): void {
-    const prefix_device = new Map<string, string>();
+    const prefix_device = new Map<string, DeviceName>();
     const next: config.McpServer[] = [];
     for (const [name, d] of tools.devices) {
       const prefix = config.config_mcp_prefix(name);
@@ -615,12 +620,12 @@ export namespace Tools {
   }
 
   // a turn of who's starts, and ends
-  export function hold(tools: Tools, who: string): void {
+  export function hold(tools: Tools, who: MonId): void {
     free(tools, who);
     tools.leases.set(who, Mcp.hold(tools.mcp));
   }
 
-  export function free(tools: Tools, who: string): void {
+  export function free(tools: Tools, who: MonId): void {
     const all = tools.leases.get(who);
     tools.leases.delete(who);
     if (all !== undefined) {
@@ -629,11 +634,11 @@ export namespace Tools {
   }
 
   // the servers who's turn holds, else the ones on now
-  function lease_of(tools: Tools, who: string): Lease {
+  function lease_of(tools: Tools, who: MonId): Lease {
     return tools.leases.get(who) ?? Mcp.on(tools.mcp);
   }
 
-  export function prune(tools: Tools, kept: Set<string>): void {
+  export function prune(tools: Tools, kept: Set<LoginHash>): void {
     for (const [name, d] of [...tools.devices]) {
       if (!kept.has(d.login)) {
         forget(tools, name);
@@ -641,11 +646,11 @@ export namespace Tools {
     }
   }
 
-  export function opened(tools: Tools): [string, Device][] {
+  export function opened(tools: Tools): [DeviceName, Device][] {
     return [...tools.devices].filter(([, d]) => d.links.size > 0).sort(([a], [b]) => Mcp.by_name(a, b));
   }
 
-  function open(tools: Tools, device: string): Device | string {
+  function open(tools: Tools, device: DeviceName): Device | string {
     const d = tools.devices.get(device);
     const open = opened(tools).map(([name]) => name).join(", ") || "none";
     if (d === undefined || d.links.size === 0) {
@@ -654,7 +659,7 @@ export namespace Tools {
     return d;
   }
 
-  export function on_device(tools: Tools, device: string, request: DeviceRequest, signal: AbortSignal, id: string): Promise<Out> {
+  export function on_device(tools: Tools, device: DeviceName, request: DeviceRequest, signal: AbortSignal, id: string): Promise<Out> {
     const kept = tools.kept.get(id);
     tools.kept.delete(id);
     const run = tools.devices.get(device)?.requests.get(id) ?? kept ?? start_request(tools, device, request, id);
@@ -666,7 +671,7 @@ export namespace Tools {
     return run.out;
   }
 
-  function start_request(tools: Tools, device: string, request: DeviceRequest, id: string): Running | string {
+  function start_request(tools: Tools, device: DeviceName, request: DeviceRequest, id: string): Running | string {
     const d = open(tools, device);
     if (typeof d === "string") {
       return d;
@@ -693,9 +698,9 @@ export namespace Tools {
 
   // a request's answer from its device: a run timer's run it couldn't start
   // ends with it, as no word of its end follows
-  export function done(tools: Tools, device: string, id: string, out: Out): void {
+  export function done(tools: Tools, device: DeviceName, id: string, out: Out): void {
     const run = tools.devices.get(device)?.requests.get(id);
-    if (run?.request.name === "run" && out.fail) {
+    if (run?.request.name === "run" && out.fail && run.request.cwd !== "main" && run.request.cwd !== "") {
       tools.mons.get(run.request.cwd)?.ran(text_of(run.request.input.tag), "gone", out.text);
     }
     run?.end(out);

@@ -4,6 +4,7 @@ import fs from "node:fs";
 import { DIR } from "../home.ts";
 import * as Pins from "../../features/pins/pins.ts";
 import { Team } from "../../core/team/team.ts";
+import type { MonId } from "../../lib/ids.ts";
 import { input_parse } from "../../lib/input.ts";
 
 Team.open();
@@ -21,7 +22,7 @@ function asked(given: Record<string, unknown>): Parameters<typeof Pins.tool>[0] 
   return args;
 }
 
-const texts = (mon: string, for_mon: boolean) => Pins.block(mon, for_mon).text;
+const texts = (mon: MonId, for_mon: boolean) => Pins.block(mon, for_mon).text;
 
 beforeEach(() => {
   fs.rmSync(DIR + "/pins.json", { force: true });

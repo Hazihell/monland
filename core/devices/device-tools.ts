@@ -10,6 +10,7 @@ import { input_parse } from "../../lib/input.ts";
 import { type Bg, type DeviceRequest, MOVED } from "../../protocol/app.ts";
 import { FIT, HEAD, IMAGE, image_kind, media_kind, PIXELS } from "../../lib/media.ts";
 import * as Client from "./client.ts";
+import type { MonId, SubmonId } from "../../lib/ids.ts";
 
 type Stream = NonNullable<Probe["streams"]>[number];
 
@@ -200,9 +201,9 @@ export namespace DeviceTools {
   // ms: how long the call waits for it before it moves to the background
   // as a job; its: what that job carries: a run timer's tag (a job at
   // once, with its own variables), or the submon that made the call
-  async function shell(cwd: string, command: string, ms: number, signal: AbortSignal, its: { env?: Record<string, string>; tag?: string; submon?: string; ask?: number } = {}): Promise<Out> {
+  async function shell(cwd: string, command: string, ms: number, signal: AbortSignal, its: { env?: Record<string, string>; tag?: string; submon?: SubmonId; ask?: number } = {}): Promise<Out> {
     SHELLS.forEach((_, p) => group_may_hold_job(p) || SHELLS.delete(p));
-    const mon = path.basename(cwd);
+    const mon = path.basename(cwd) as MonId;
     const start = performance.now();
     const proc = spawn_in_group_marked(cwd, command, mon, its.env ?? {});
     const out = clip();
@@ -292,7 +293,7 @@ export namespace DeviceTools {
     return proc.signalCode ? "killed by " + proc.signalCode : "exit " + String(proc.exitCode);
   }
 
-  function spawn_in_group_marked(cwd: string, command: string, mon: string, env: Record<string, string>): Bun.Subprocess<"ignore", "pipe", "pipe" | "ignore"> {
+  function spawn_in_group_marked(cwd: string, command: string, mon: MonId, env: Record<string, string>): Bun.Subprocess<"ignore", "pipe", "pipe" | "ignore"> {
     const argv = WIN ? [SHELL, "-NoProfile", "-NonInteractive", "-Command", PWSH + command] : [SHELL, "-c", "exec 2>&1\n" + command];
     return Bun.spawn(argv, {
       cwd,

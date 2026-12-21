@@ -64,7 +64,7 @@ function overview_set(chat: Chat.Chat, knobs: { overview: boolean; overview_line
 function mons_tool(chat: Chat.Chat, args: z.infer<typeof MONS_INPUT>, tools: Tools): Done {
   const { action } = args;
   const name = (args.name ?? "").trim();
-  const line = (a: Mon) => a.name + (a.archived === 0 ? "" : " (archived)") + ": " + a.about;
+  const line = (a: Mon) => a.name + (a.archived === null ? "" : " (archived)") + ": " + a.about;
   if (action === "list") {
     return { text: Team.all().map(line).join("\n"), fail: false };
   }
@@ -86,7 +86,7 @@ function mons_tool(chat: Chat.Chat, args: z.infer<typeof MONS_INPUT>, tools: Too
     return edit_answer(edit_mon(there, sent, chat), false, null);
   }
   if (action === "archive") {
-    if (them.archived !== 0) {
+    if (them.archived !== null) {
       return { text: them.name + " is archived already.", fail: true };
     }
     if (them.id === chat.id) {
@@ -95,7 +95,7 @@ function mons_tool(chat: Chat.Chat, args: z.infer<typeof MONS_INPUT>, tools: Too
     if (Team.active().every((a) => a.id === them.id)) {
       return { text: them.name + " is the last active mon, so it can't be archived.", fail: true };
     }
-  } else if (them.archived === 0) {
+  } else if (them.archived === null) {
     return { text: them.name + " isn't archived.", fail: true };
   }
   const out = Chat.archive(there, action === "archive");
@@ -141,7 +141,7 @@ function shown(a: Mon, chat: Chat.Chat, own = false): string {
   const mcp = own ? [] : chat.tools.mcp.all.size === 0 ? ["mcp: none set up"] : [];
   const setups = Setup.listed(chat.id);
   const rules = Team.instructions();
-  const after = own ? [setups.length === 0 ? "Worktree setups: none." : setups.join("\n"), rules === "" ? "instructions: none" : "instructions (for all mons):\n" + rules] : ["archived: " + (a.archived === 0 ? "no" : "yes")];
+  const after = own ? [setups.length === 0 ? "Worktree setups: none." : setups.join("\n"), rules === "" ? "instructions: none" : "instructions (for all mons):\n" + rules] : ["archived: " + (a.archived === null ? "no" : "yes")];
   return [...lines, ...mcp, ...after, "prompt (" + (a.prompt === null ? "the default" : own ? "your own" : "its own") + "):", Team.prompt(a)].join("\n");
 }
 
@@ -317,7 +317,7 @@ function team(): Response {
   const mons = Team.all().map((a) => {
     const mem = Chat.get(a.id)?.mem;
     const chat = Chat.get(a.id);
-    return { ...a, account: a.account || config.PERSONAL, prompt: Team.prompt(a), own: a.prompt !== null, overview: mem?.overview ?? false, overview_lines: mem?.overview_lines ?? OVERVIEW_LINES, manage: chat === undefined ? false : Chat.manages(chat) };
+    return { ...a, archived: a.archived ?? 0, account: a.account || config.PERSONAL, prompt: Team.prompt(a), own: a.prompt !== null, overview: mem?.overview ?? false, overview_lines: mem?.overview_lines ?? OVERVIEW_LINES, manage: chat === undefined ? false : Chat.manages(chat) };
   });
   return Response.json({ mons, template: template(), accounts: config.claude_accounts() } satisfies Api["/api/mons"]);
 }

@@ -6,7 +6,12 @@ import { Memory } from "../../core/memory/memory.ts";
 import { Team } from "../../core/team/team.ts";
 import { tool_def, type ToolDef } from "../../core/tools/tools.ts";
 
-type Hit = { id: number; date: string; kind: string; text: string };
+const HIT = z.object({ id: z.number(), date: z.string(), kind: z.string(), text: z.string() });
+
+type Hit = z.infer<typeof HIT>;
+
+const LAST = z.object({ id: z.number() });
+
 type Options = { since?: string; until?: string; limit?: number; after?: number };
 
 export namespace Search {
@@ -21,7 +26,7 @@ export namespace Search {
       rerun : true,
       run   : (args, call) => {
         const them = args.mon === undefined ? null : Team.by_name(args.mon);
-        const there = args.mon === undefined ? call.seat : them === null || them.archived !== 0 ? undefined : call.tools.mons.get(them.id);
+        const there = args.mon === undefined ? call.seat : them === null || them.archived !== null ? undefined : call.tools.mons.get(them.id);
         if (there === undefined) {
           return { text: "No mon " + (args.mon ?? "") + " in the team.", fail: true };
         }
@@ -74,7 +79,7 @@ export namespace Search {
     const db = new Database(mem.dir + "/search.sqlite", { create: true });
     try {
       db.run("CREATE VIRTUAL TABLE IF NOT EXISTS messages USING fts5(text, original UNINDEXED, date UNINDEXED, kind UNINDEXED, tokenize='trigram')");
-      const last = () => (db.query("SELECT coalesce(max(rowid), -1) AS id FROM messages").get() as { id: number }).id;
+      const last = () => LAST.parse(db.query("SELECT coalesce(max(rowid), -1) AS id FROM messages").get()).id;
       const insert = db.query("INSERT INTO messages(rowid, text, original, date, kind) VALUES (?, ?, ?, ?, ?)");
       const end = mem.count;
       while (last() + 1 < end) {
@@ -94,7 +99,7 @@ export namespace Search {
       const match = indexed ? 'messages MATCH ? AND ' : '';
       const sql = "SELECT rowid AS id, date, kind, original AS text FROM messages WHERE " + match + "rowid > ? AND rowid < ? AND substr(date, 1, 10) >= ? AND substr(date, 1, 10) <= ? AND instr(text, ?) > 0 ORDER BY rowid LIMIT ?";
       const params = [after, end, opts.since ?? "", opts.until ?? "9999-12-31", want, limit + 1];
-      const rows = db.query(sql).all(...(indexed ? ['"' + want.replaceAll('"', '""') + '"', ...params] : params)) as Hit[];
+      const rows = db.query(sql).all(...(indexed ? ['"' + want.replaceAll('"', '""') + '"', ...params] : params)).map((x) => HIT.parse(x));
       const hits = rows.slice(0, limit).map((row) => {
         const at = row.text.toLowerCase().indexOf(want);
         const start = Math.max(0, at - 60);

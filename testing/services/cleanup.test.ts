@@ -6,10 +6,13 @@ import * as path from "node:path";
 import { Cleanup, Submon, Submons } from "../../features/submons/submons.ts";
 import * as config from "../../core/config/config.ts";
 import { DeviceTools } from "../../core/devices/devices.ts";
+import { Disk } from "../../core/disk/disk.ts";
 import { Team } from "../../core/team/team.ts";
 import { Todo } from "../../features/todo/todo.ts";
 import { Worktree } from "../../core/workspace/workspace.ts";
+import type { MonId } from "../../lib/ids.ts";
 import { git, repo } from "../rig.ts";
+import { mon_id, submon_id } from "../ids.ts";
 
 const DAY = 864e5;
 
@@ -28,42 +31,42 @@ function tick(): number {
 
 let made = 0;
 
-function submon(mon: string, r: string | null): Submon {
+function submon(mon: MonId, r: string | null): Submon {
   const name = "sub" + ++made;
-  const id = crypto.randomUUID().slice(0, 8);
+  const id = submon_id(crypto.randomUUID().slice(0, 8));
   const worktree = r === null ? path.join(DIR, "folders", name) : path.join(path.dirname(r), name);
   if (r === null) {
     fs.mkdirSync(worktree, { recursive: true });
   } else {
-    Worktree.make(r, "main", "monhive/" + name, worktree);
+    Worktree.make({ repo: r, base: "main", branch: "monhive/" + name, dir: worktree });
   }
-  const s = Submon.add({ id, name, mon, repo: r ?? "", base: r === null ? "" : "main", branch: r === null ? "" : "monhive/" + name, worktree, provider: "claude", account: "", model: "claude-haiku-5-5", effort: "low", memory: 0, write: 1, dir: path.join(DIR, "submons", id), script: "", lead: "", report: "mon", ephemeral: 0 }, "the task");
+  const s = Submon.add({ id, name, mon, ...(r === null ? { repo: null, base: null, branch: null } : { repo: r, base: "main", branch: "monhive/" + name }), worktree, provider: "claude", account: "", model: "claude-haiku-5-5", effort: "low", memory: false, write: true, dir: path.join(DIR, "submons", id), script: null, lead: null, report: "mon", ephemeral: false }, "the task");
   Submon.apply(s.id, { seq: 1, at: 1, ev: { k: "end", ok: true, text: "Done." } }, () => false).forEach((f) => f.do === "deliver" && Submon.sent(f.delivery.id));
   return s;
 }
 
-function mon_add(): string {
+function mon_add(): MonId {
   return Team.add({ name: "Mon" + ++made, about: "", picture: "", prompt: null, account: "" }).id;
 }
 
 test("a finished submon idle for the days set, its work pushed, is archived: its worktree and branch gone, its record kept; one idle for less, or with 0 days set, is not", () => {
   const r = repo();
-  const s = submon("mon-a", r);
+  const s = submon(mon_id("mon-a"), r);
   git(s.worktree, "commit", "-q", "--allow-empty", "-m", "work");
-  git(s.worktree, "push", "-q", "origin", s.branch);
+  git(s.worktree, "push", "-q", "origin", "monhive/" + s.name);
   const now = Date.now();
 
   expect(Submons.sweep(now + 2 * DAY, 3)).toEqual([]);
   expect(Submons.sweep(now + 30 * DAY, 0)).toEqual([]);
-  expect([Submon.get(s.id)?.archived, fs.existsSync(s.worktree)]).toEqual([0, true]);
+  expect([Submon.get(s.id)?.archived, fs.existsSync(s.worktree)]).toEqual([false, true]);
 
   expect(Submons.sweep(now + 4 * DAY, 3)).toEqual([]);
-  expect([Submon.get(s.id)?.archived, fs.existsSync(s.worktree), git(r, "branch", "--list", s.branch)]).toEqual([1, false, ""]);
+  expect([Submon.get(s.id)?.archived, fs.existsSync(s.worktree), git(r, "branch", "--list", "monhive/" + s.name)]).toEqual([true, false, ""]);
 });
 
 test("an idle submon with commits on no remote keeps its worktree, and its mon gets one waiting item asking whether to archive it, however many sweeps; once pushed, a later sweep archives it", () => {
   const r = repo();
-  const s = submon("mon-b", r);
+  const s = submon(mon_id("mon-b"), r);
   git(s.worktree, "commit", "-q", "--allow-empty", "-m", "work");
 
   tick();
@@ -71,36 +74,36 @@ test("an idle submon with commits on no remote keeps its worktree, and its mon g
   expect(fs.existsSync(s.worktree)).toBe(true);
   expect(Todo.items("mon-b").map((i) => [i.state, i.topic, i.text, i.note, i.options])).toEqual([["waiting", "Cleanup", "Archive submon " + s.name + "? It holds 1 commit kept nowhere else.", "1 commit not pushed", ["Archive", "Keep"]]]);
 
-  git(s.worktree, "push", "-q", "origin", s.branch);
+  git(s.worktree, "push", "-q", "origin", "monhive/" + s.name);
   tick();
-  expect([Submon.get(s.id)?.archived, fs.existsSync(s.worktree)]).toEqual([1, false]);
+  expect([Submon.get(s.id)?.archived, fs.existsSync(s.worktree)]).toEqual([true, false]);
   expect(Todo.items("mon-b")).toHaveLength(1);
 });
 
 test("an idle submon in a plain folder isn't archived nor its folder deleted, and its mon is told once", () => {
-  const s = submon("mon-c", null);
+  const s = submon(mon_id("mon-c"), null);
   fs.writeFileSync(path.join(s.worktree, "notes.txt"), "notes\n");
 
   tick();
   tick();
-  expect([Submon.get(s.id)?.archived, fs.readFileSync(path.join(s.worktree, "notes.txt"), "utf8")]).toEqual([0, "notes\n"]);
+  expect([Submon.get(s.id)?.archived, fs.readFileSync(path.join(s.worktree, "notes.txt"), "utf8")]).toEqual([false, "notes\n"]);
   expect(Todo.items("mon-c").map((i) => [i.state, i.topic, i.text, i.note])).toEqual([["waiting", "Cleanup", "Archive submon " + s.name + "? It holds 1 file (6 B) kept nowhere else.", "notes.txt: 6 B"]]);
 });
 
 test("an idle submon in an empty plain folder isn't archived, and its item says the folder would go though it holds no file", () => {
-  const s = submon("mon-j", null);
+  const s = submon(mon_id("mon-j"), null);
 
   tick();
-  expect([Submon.get(s.id)?.archived, fs.existsSync(s.worktree)]).toEqual([0, true]);
+  expect([Submon.get(s.id)?.archived, fs.existsSync(s.worktree)]).toEqual([false, true]);
   expect(Todo.items("mon-j").map((i) => [i.text, i.options])).toEqual([["Archive submon " + s.name + "? Its folder isn't in git, so archiving deletes it, though it holds no file.", ["Archive", "Keep"]]]);
 });
 
 test("a lead with a commit on no remote, its submon in an empty plain folder, gets an item naming the commit", () => {
-  const lead = submon("mon-k", repo());
+  const lead = submon(mon_id("mon-k"), repo());
   git(lead.worktree, "commit", "-q", "--allow-empty", "-m", "work");
   const folder = path.join(DIR, "folders", "sub-k");
   fs.mkdirSync(folder, { recursive: true });
-  const w = Submon.add({ id: crypto.randomUUID().slice(0, 8), name: "sub-k", mon: "mon-k", repo: "", base: "", branch: "", worktree: folder, provider: "claude", account: "", model: "claude-haiku-5-5", effort: "low", memory: 0, write: 1, dir: path.join(DIR, "submons", "sub-k"), script: "", lead: lead.id, report: "mon", ephemeral: 0 }, "the task");
+  const w = Submon.add({ id: submon_id(crypto.randomUUID().slice(0, 8)), name: "sub-k", mon: mon_id("mon-k"), repo: null, base: null, branch: null, worktree: folder, provider: "claude", account: "", model: "claude-haiku-5-5", effort: "low", memory: false, write: true, dir: path.join(DIR, "submons", "sub-k"), script: null, lead: lead.id, report: "mon", ephemeral: false }, "the task");
   Submon.apply(w.id, { seq: 1, at: 1, ev: { k: "end", ok: true, text: "Done." } }, () => false).forEach((f) => f.do === "deliver" && Submon.sent(f.delivery.id));
 
   tick();
@@ -108,10 +111,10 @@ test("a lead with a commit on no remote, its submon in an empty plain folder, ge
 });
 
 test("a lead with a file not committed, its submon's plain folder gone, gets an item saying Monhive couldn't tell, never one saying it holds nothing", () => {
-  const lead = submon("mon-l", repo());
+  const lead = submon(mon_id("mon-l"), repo());
   fs.writeFileSync(path.join(lead.worktree, "a.txt"), "a\n");
   const folder = path.join(DIR, "folders", "sub-l");
-  const w = Submon.add({ id: crypto.randomUUID().slice(0, 8), name: "sub-l", mon: "mon-l", repo: "", base: "", branch: "", worktree: folder, provider: "claude", account: "", model: "claude-haiku-5-5", effort: "low", memory: 0, write: 1, dir: path.join(DIR, "submons", "sub-l"), script: "", lead: lead.id, report: "mon", ephemeral: 0 }, "the task");
+  const w = Submon.add({ id: submon_id(crypto.randomUUID().slice(0, 8)), name: "sub-l", mon: mon_id("mon-l"), repo: null, base: null, branch: null, worktree: folder, provider: "claude", account: "", model: "claude-haiku-5-5", effort: "low", memory: false, write: true, dir: path.join(DIR, "submons", "sub-l"), script: null, lead: lead.id, report: "mon", ephemeral: false }, "the task");
   Submon.apply(w.id, { seq: 1, at: 1, ev: { k: "end", ok: true, text: "Done." } }, () => false).forEach((f) => f.do === "deliver" && Submon.sent(f.delivery.id));
 
   tick();
@@ -124,8 +127,8 @@ test("each refused submon of a mon gets a waiting item of its own, saying in pla
   fs.writeFileSync(path.join(r, "package.json"), "{}\n");
   git(r, "add", ".");
   git(r, "commit", "-qm", "ignore");
-  const photos = submon("mon-h", r);
-  const drafts = submon("mon-h", repo());
+  const photos = submon(mon_id("mon-h"), r);
+  const drafts = submon(mon_id("mon-h"), repo());
   git(photos.worktree, "commit", "-q", "--allow-empty", "-m", "one");
   git(photos.worktree, "commit", "-q", "--allow-empty", "-m", "two");
   const put = (dir: string, file: string, bytes: number) => {
@@ -148,7 +151,7 @@ test("each refused submon of a mon gets a waiting item of its own, saying in pla
 });
 
 test("a refused submon's item answered Keep, ticked done, is never posted again", () => {
-  const s = submon("mon-i", repo());
+  const s = submon(mon_id("mon-i"), repo());
   fs.writeFileSync(path.join(s.worktree, "draft.txt"), "draft\n");
 
   tick();
@@ -161,8 +164,8 @@ test("a refused submon's item answered Keep, ticked done, is never posted again"
 
 test("the sweep has a submon's repo forget a worktree whose folder was removed by hand", () => {
   const r = repo();
-  const live = Submon.add({ id: crypto.randomUUID().slice(0, 8), name: "live", mon: "mon-d", repo: r, base: "main", branch: "monhive/live", worktree: path.join(path.dirname(r), "live"), provider: "claude", account: "", model: "claude-haiku-5-5", effort: "low", memory: 0, write: 1, dir: path.join(DIR, "submons", "live-d"), script: "", lead: "", report: "mon", ephemeral: 0 }, "the task");
-  Worktree.make(r, "main", live.branch, live.worktree);
+  const live = Submon.add({ id: submon_id(crypto.randomUUID().slice(0, 8)), name: "live", mon: mon_id("mon-d"), repo: r, base: "main", branch: "monhive/live", worktree: path.join(path.dirname(r), "live"), provider: "claude", account: "", model: "claude-haiku-5-5", effort: "low", memory: false, write: true, dir: path.join(DIR, "submons", "live-d"), script: null, lead: null, report: "mon", ephemeral: false }, "the task");
+  Worktree.make({ repo: r, base: "main", branch: "monhive/live", dir: live.worktree });
   const gone = path.join(path.dirname(r), "gone");
   git(r, "worktree", "add", "-q", "--detach", gone, "main");
   fs.rmSync(gone, { recursive: true });
@@ -177,7 +180,7 @@ test("the weekly sweep removes a mon's old scratch worktree that is clean and pu
   const r = repo();
   const at = (name: string) => path.join(home, "submons", name);
   for (const name of ["old", "dirty", "unpushed", "young", "live"]) {
-    Worktree.make(r, "main", "scratch/" + name, at(name));
+    Worktree.make({ repo: r, base: "main", branch: "scratch/" + name, dir: at(name) });
   }
   git(at("old"), "push", "-q", "origin", "scratch/old");
   git(at("dirty"), "push", "-q", "origin", "scratch/dirty");
@@ -185,7 +188,7 @@ test("the weekly sweep removes a mon's old scratch worktree that is clean and pu
   git(at("unpushed"), "commit", "-q", "--allow-empty", "-m", "mine");
   git(at("young"), "push", "-q", "origin", "scratch/young");
   git(at("live"), "push", "-q", "origin", "scratch/live");
-  Submon.add({ id: crypto.randomUUID().slice(0, 8), name: "live", mon, repo: r, base: "main", branch: "scratch/live", worktree: at("live"), provider: "claude", account: "", model: "claude-haiku-5-5", effort: "low", memory: 0, write: 1, dir: path.join(DIR, "submons", "live-e"), script: "", lead: "", report: "mon", ephemeral: 0 }, "the task");
+  Submon.add({ id: submon_id(crypto.randomUUID().slice(0, 8)), name: "live", mon, repo: r, base: "main", branch: "scratch/live", worktree: at("live"), provider: "claude", account: "", model: "claude-haiku-5-5", effort: "low", memory: false, write: true, dir: path.join(DIR, "submons", "live-e"), script: null, lead: null, report: "mon", ephemeral: false }, "the task");
   const notes = path.join(home, "notes");
   fs.mkdirSync(notes, { recursive: true });
   fs.utimesSync(notes, new Date("2026-01-02T12:00:00Z"), new Date("2026-01-02T12:00:00Z"));
@@ -200,11 +203,25 @@ test("the weekly sweep removes a mon's old scratch worktree that is clean and pu
   expect(Todo.items(mon).map((i) => [i.state, i.topic, i.text, i.note])).toEqual([["waiting", "Cleanup", "1 old scratch folder kept: only a clean worktree whose work is on a remote is removed", notes + ": not a git worktree, untouched since 2026-01-02"]]);
 });
 
+test("the sweep spares the worktree of a submon whose record a later version left in a status this one doesn't know", () => {
+  const mon = mon_add();
+  const r = repo();
+  const dir = path.join(DeviceTools.mon_dir(mon), "submons", "later");
+  Worktree.make({ repo: r, base: "main", branch: "scratch/later", dir });
+  git(dir, "push", "-q", "origin", "scratch/later");
+  const id = submon_id("6d000001");
+  Submon.add({ id, name: "later", mon, repo: r, base: "main", branch: "scratch/later", worktree: dir, provider: "claude", account: "", model: "claude-haiku-5-5", effort: "low", memory: false, write: true, dir: path.join(DIR, "submons", id), script: null, lead: null, report: "mon", ephemeral: false }, "the task");
+  Disk.open().query("update submons set status = 'paused' where id = ?").run(id);
+
+  tick();
+  expect(fs.existsSync(dir)).toBe(true);
+});
+
 test("with worktree_days 0 the sweep removes no scratch worktree", () => {
   const home = DeviceTools.mon_dir(mon_add());
   const r = repo();
   const dir = path.join(home, "submons", "old");
-  Worktree.make(r, "main", "scratch/off", dir);
+  Worktree.make({ repo: r, base: "main", branch: "scratch/off", dir });
   git(dir, "push", "-q", "origin", "scratch/off");
   process.env.MONHIVE_WORKTREE_DAYS = "0";
   config.config_reload();
@@ -219,21 +236,21 @@ test("with worktree_days 0 the sweep removes no scratch worktree", () => {
 
 test("an idle pushed submon whose report its mon hasn't received, or whose submon's report its lead hasn't, isn't archived till it has", () => {
   const r = repo();
-  const lead = submon("mon-g", r);
-  git(lead.worktree, "push", "-q", "origin", lead.branch);
+  const lead = submon(mon_id("mon-g"), r);
+  git(lead.worktree, "push", "-q", "origin", "monhive/" + lead.name);
   const worktree = path.join(path.dirname(r), "sub-g");
-  Worktree.make(r, "main", "monhive/sub-g", worktree);
+  Worktree.make({ repo: r, base: "main", branch: "monhive/sub-g", dir: worktree });
   git(worktree, "push", "-q", "origin", "monhive/sub-g");
-  const w = Submon.add({ id: crypto.randomUUID().slice(0, 8), name: "sub-g", mon: "mon-g", repo: r, base: "main", branch: "monhive/sub-g", worktree, provider: "claude", account: "", model: "claude-haiku-5-5", effort: "low", memory: 0, write: 1, dir: path.join(DIR, "submons", "sub-g"), script: "", lead: lead.id, report: "mon", ephemeral: 0 }, "the task");
+  const w = Submon.add({ id: submon_id(crypto.randomUUID().slice(0, 8)), name: "sub-g", mon: mon_id("mon-g"), repo: r, base: "main", branch: "monhive/sub-g", worktree, provider: "claude", account: "", model: "claude-haiku-5-5", effort: "low", memory: false, write: true, dir: path.join(DIR, "submons", "sub-g"), script: null, lead: lead.id, report: "mon", ephemeral: false }, "the task");
   const wakes = Submon.apply(w.id, { seq: 1, at: 1, ev: { k: "end", ok: true, text: "Found it." } }, () => false).flatMap((f) => (f.do === "deliver" ? [f.delivery.id] : []));
   const now = Date.now();
 
   const refused = () => Submons.sweep(now + 4 * DAY, 3).filter((x) => x.mon === "mon-g");
 
   expect(refused()).toEqual([]);
-  expect([Submon.get(lead.id)?.archived, Submon.get(w.id)?.archived]).toEqual([0, 0]);
+  expect([Submon.get(lead.id)?.archived, Submon.get(w.id)?.archived]).toEqual([false, false]);
 
   wakes.forEach(Submon.sent);
   expect(refused()).toEqual([]);
-  expect([Submon.get(lead.id)?.archived, Submon.get(w.id)?.archived]).toEqual([1, 1]);
+  expect([Submon.get(lead.id)?.archived, Submon.get(w.id)?.archived]).toEqual([true, true]);
 });

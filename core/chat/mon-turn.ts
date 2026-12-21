@@ -19,6 +19,7 @@ import type { Ask, End, Event, Out, Said, ModelCall } from "../../protocol/model
 import { AskAI, Limit } from "../model/model.ts";
 import { err_why } from "../../lib/err.ts";
 import { START, Holders, type Holder } from "../holders/holders.ts";
+import type { MonId } from "../../lib/ids.ts";
 import { parse, rec } from "../../lib/json.ts";
 import { Tools } from "../tools/tools.ts";
 import { Wire, type Told, type ToHold } from "../../protocol/hold.ts";
@@ -31,7 +32,7 @@ import { Wire, type Told, type ToHold } from "../../protocol/hold.ts";
 // memory has all the chat took in; used, the tokens of a request of the
 // model's
 export type Port = {
-  id     : string;
+  id     : MonId;
   name   : string;
   dir    : string;
   tools  : Tools;
@@ -168,7 +169,7 @@ export namespace MonTurn {
         if (c.out === null) {
           const input = calls_input(kept.holder.dir, id);
           if (input !== null) {
-            Tools.adopt(port.tools, port.id, input.tool, input.input, id, { as: "mon" });
+            Tools.adopt(port.tools, port.id, { id, name: input.tool, args: input.input }, { as: "mon" });
           }
         }
       }
@@ -349,7 +350,7 @@ export namespace MonTurn {
     }
     const stop = new AbortController();
     t.calls.set(c, { out: null, stop });
-    void Tools.held_call(tools, t.port.id, tool, input, c, kept !== undefined, stop.signal, { as: "mon" }).catch((err: unknown) => ({ text: err_why(err), fail: true })).then((out) => {
+    void Tools.held_call(tools, t.port.id, { id: c, name: tool, args: input }, kept !== undefined, stop.signal, { as: "mon" }).catch((err: unknown) => ({ text: err_why(err), fail: true })).then((out) => {
       t.calls.set(c, { out, stop: null });
       if (!t.ended) {
         Holders.send(t.rec.holder.id, { $: "result", id: c, out });

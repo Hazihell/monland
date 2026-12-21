@@ -5,6 +5,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { DIR } from "../home.ts";
 import { DeviceTools } from "../../core/devices/devices.ts";
+import { mon_id } from "../ids.ts";
 
 const ROOT = path.resolve(import.meta.dir, "../..");
 
@@ -83,12 +84,12 @@ test("a device tool called without a field its schema needs fails saying which, 
   const signal = new AbortController().signal;
   const server = { url: "", token: "" };
 
-  expect(await DeviceTools.run({ name: "write", input: { path: "a.txt" }, cwd: "w" }, signal, server)).toEqual({ text: "write didn't run: its input doesn't match its schema.\n✖ Invalid input: expected string, received undefined\n  → at content", fail: true });
+  expect(await DeviceTools.run({ name: "write", input: { path: "a.txt" }, cwd: mon_id("w") }, signal, server)).toEqual({ text: "write didn't run: its input doesn't match its schema.\n✖ Invalid input: expected string, received undefined\n  → at content", fail: true });
   expect(fs.existsSync(path.join(DIR, "scratch/w/a.txt"))).toBe(false);
-  expect(await DeviceTools.run({ name: "shell", input: {}, cwd: "w" }, signal, server)).toEqual({ text: "shell didn't run: its input doesn't match its schema.\n✖ Invalid input: expected string, received undefined\n  → at command", fail: true });
+  expect(await DeviceTools.run({ name: "shell", input: {}, cwd: mon_id("w") }, signal, server)).toEqual({ text: "shell didn't run: its input doesn't match its schema.\n✖ Invalid input: expected string, received undefined\n  → at command", fail: true });
 });
 
 test("shell's timeout out of range says what it is, and runs nothing", async () => {
-  expect(await DeviceTools.run({ name: "shell", input: { command: "touch ran", timeout: 99999 }, cwd: "w" }, new AbortController().signal, { url: "", token: "" })).toEqual({ text: "shell didn't run: its input doesn't match its schema.\n✖ the seconds to wait for the command, a whole number from 1 to 3600 (then it moves to the background)\n  → at timeout", fail: true });
+  expect(await DeviceTools.run({ name: "shell", input: { command: "touch ran", timeout: 99999 }, cwd: mon_id("w") }, new AbortController().signal, { url: "", token: "" })).toEqual({ text: "shell didn't run: its input doesn't match its schema.\n✖ the seconds to wait for the command, a whole number from 1 to 3600 (then it moves to the background)\n  → at timeout", fail: true });
   expect(fs.existsSync(path.join(DIR, "scratch/w/ran"))).toBe(false);
 });
