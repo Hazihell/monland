@@ -120,12 +120,17 @@ test.concurrent("an ephemeral submon is archived once its run is over, its folde
   expect(String((await script_call(k, secret, "POST", "/api/script/submon", { action: "list" })).json.text).split("\n")[0]).toBe("You have no submons.");
 });
 
-test.concurrent("a bare submon is told its brief and how to report, and offered no tool of Monhive's but its todo list; one with only pins gets the pins and no devices", async () => {
+test.concurrent("a bare submon is told its brief and how to report, and offered no tool of Monhive's but its todo list; one with only pins gets its mon's pins, not another mon's, and no devices; neither gets the instructions for all mons", async () => {
   const k = await Monhive.up();
   const t = tag();
-  await fake.next(t + ": pin", { what: "tool", calls: [["pin", { action: "add", text: "pin-" + t, from: 0 }]] });
+  expect((await k.api("POST", "/api/mons", { name: "Other", about: "Another mon.", prompt: "You are Other." })).status).toBe(200);
+  expect((await k.api("POST", "/api/instructions", { prompt: "rule-" + t })).status).toBe(200);
+  await fake.next(t + ": pin", { what: "tool", calls: [["pin", { action: "add", text: "pin-" + t, from: 0 }], ["pin", { action: "add", text: "other-" + t, for: ["Other"], from: 0 }]] });
   await k.tell(t + ": pin");
-  await until("the pin", async () => JSON.stringify((await k.api("GET", "/api/pins")).json).includes("pin-" + t));
+  await until("the pins", async () => {
+    const pins = JSON.stringify((await k.api("GET", "/api/pins")).json);
+    return pins.includes("pin-" + t) && pins.includes("other-" + t);
+  });
   const { secret } = await token(k, "lean");
   const start = (name: string, parts: string[]) => script_call(k, secret, "POST", "/api/script/submon", { action: "start", tasks: [{ task: t + ": " + name, name, model: "haiku-5.5", parts }] });
   expect((await start("bare", [])).status).toBe(200);
@@ -143,6 +148,8 @@ test.concurrent("a bare submon is told its brief and how to report, and offered 
   expect(first.flatMap((c) => (c.type === "text" && c.text?.startsWith("<system-reminder>") !== true ? [c.text?.trim()] : []))).toEqual([t + ": bare"]);
   expect(monhive(bare)).toEqual(["mcp__monhive__todo"]);
   expect(JSON.stringify(pinned.system)).toContain("pin-" + t);
+  expect(JSON.stringify(pinned.system)).not.toContain("other-" + t);
+  expect([bare, pinned].map((b) => JSON.stringify(b.system).includes("rule-" + t))).toEqual([false, false]);
   expect(JSON.stringify(pinned.messages)).not.toContain(devices);
   expect(monhive(pinned)).toEqual(["mcp__monhive__todo"]);
 });

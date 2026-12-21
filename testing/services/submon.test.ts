@@ -5,19 +5,21 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { Disk } from "../../core/disk/disk.ts";
-import { Submon, type Effect, type Report } from "../../features/submons/submons.ts";
+import { Submon } from "../../features/submons/submons.ts";
 import type { Timer } from "../../lib/timer.ts";
 import { delivery_text } from "../../lib/delivery.ts";
 import type { Ev } from "../../protocol/hold.ts";
 
 let made = 0;
 
+type Effect = ReturnType<typeof Submon.apply>[number];
+
 // no device runs a job for any submon
 const none = (): boolean => false;
 
 // a submon's record, as the submon tool makes it; lead: the id of the
 // lead that started it ("": its mon)
-function submon(name = "s" + ++made, report: Report = "mon", lead = ""): Submon {
+function submon(name = "s" + ++made, report: Submon["report"] = "mon", lead = ""): Submon {
   const id = crypto.randomUUID().slice(0, 8);
   return Submon.add({ id, name, mon: "mon1", repo: "", base: "", branch: "", worktree: "/scratch/mon1/submons/" + name, provider: "claude", account: "", model: "claude-haiku-5-5", effort: "low", memory: 1, write: 1, dir: path.join(DIR, "submons", id), script: "", lead, report, ephemeral: 0 }, "the task");
 }

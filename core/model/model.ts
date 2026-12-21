@@ -20,7 +20,6 @@ import type { Driver, Launch } from "./driver.ts";
 import { Loop } from "./loop.ts";
 import { OpenAI } from "./openai.ts";
 import { LABELS, Pick, type Vendor } from "../../lib/pick.ts";
-export { Api } from "./api.ts";
 export { AskAI } from "./ask-ai.ts";
 export { ChatGPT } from "./chatgpt.ts";
 export { CODE_MIN, ClaudeSub } from "./claude-sub.ts";

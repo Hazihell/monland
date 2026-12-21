@@ -2,7 +2,6 @@ import "../home.ts";
 import { beforeEach, expect, test } from "bun:test";
 import fs from "node:fs";
 import { DIR } from "../home.ts";
-import { Brief, PARTS } from "../../features/submons/submons.ts";
 import * as Pins from "../../features/pins/pins.ts";
 import { Team } from "../../core/team/team.ts";
 import { input_parse } from "../../lib/input.ts";
@@ -63,13 +62,6 @@ test("a pin for a few mons reaches each of them, named to each with the others i
   expect(texts(mail, true)).toContain("1|No mailbox rules. (also for Inbox)");
   expect(texts(inbox, true)).toContain("1|No mailbox rules. (also for Mail)");
   expect(texts(deals, true)).not.toContain("No mailbox rules.");
-});
-
-test("a submon's prompt carries its mon's pins and not another mon's", () => {
-  Pins.tool({ action: "add", text: "Deals rule." }, deals);
-  Pins.tool({ action: "add", text: "Mail rule." }, mail);
-  const sub = Brief.submon({ id: mail, name: "Mail" }, null, [], false, "own", null, new Set(PARTS), new Set()).system;
-  expect([sub.includes("Deals rule."), sub.includes("Mail rule.")]).toEqual([false, true]);
 });
 
 test("a mon sees and changes only the pins shared or held for it", () => {

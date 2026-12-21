@@ -1,6 +1,5 @@
 import "../home.ts";
 import { expect, test } from "bun:test";
-import { Brief } from "../../features/submons/submons.ts";
 import { Team } from "../../core/team/team.ts";
 
 Team.open();
@@ -39,13 +38,4 @@ test("instructions past 64 KB are refused and save nothing", () => {
   expect(Team.instructions_set("x".repeat(64 * 1024 + 1), null)).toBe("The instructions for all mons hold at most 64 KB.");
   expect(Team.instructions()).toBe("Be brief.");
   expect(Team.instructions_set(" " + "x".repeat(64 * 1024) + " ", null)).toBeNull();
-});
-
-test("a submon's brief has no instructions for all mons", () => {
-  fresh();
-  Team.instructions_set("Rule x7q.", null);
-  const mon = { id: Team.first().id, name: "Mon" };
-  for (const parts of [new Set<never>(), new Set(["view", "pins"] as const)]) {
-    expect(JSON.stringify(Brief.submon(mon, null, [{ text: "A view.", mark: false }], true, "here", null, parts, new Set()))).not.toContain("x7q");
-  }
 });

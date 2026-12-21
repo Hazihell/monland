@@ -1,10 +1,11 @@
 import { expect, jest, test } from "bun:test";
-import { Api, ClaudeSub, Limit } from "../../core/model/model.ts";
+import { ClaudeSub, Limit } from "../../core/model/model.ts";
+import { limit_reset } from "../../lib/time.ts";
 
 const NOW = Date.parse("2026-11-25T10:00:00Z");
 
 function reset(headers: Record<string, string>): number | null {
-  return Api.reset(new Response(null, { headers }), NOW);
+  return limit_reset(new Response(null, { headers }), NOW);
 }
 
 test("a limit resets after the retry-after the vendor gives, in seconds or as a date", () => {
@@ -26,7 +27,7 @@ test("a reset untold, past, or too far for a timer is none", () => {
   expect(reset({})).toBeNull();
   expect(reset({ "anthropic-ratelimit-unified-reset": String(NOW / 1e3 - 60) })).toBeNull();
   expect(reset({ "retry-after": String(30 * 86400) })).toBeNull();
-  expect(Api.reset(null, NOW)).toBeNull();
+  expect(limit_reset(null, NOW)).toBeNull();
 });
 
 test("a call waits for the reset it was told, else backs off doubling up to its pace", () => {
