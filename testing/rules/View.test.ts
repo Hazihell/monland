@@ -67,3 +67,21 @@ test("a submon stopped by the user reads as one sentence, in its line and opened
     [{ kind: "submon", name: "scout", outcome: "stopped", device: "", gist: "its device went away." }, [{ $: "Para", x: [{ $: "Text", x: "Its device went away." }] }]],
   ]);
 });
+
+test("an MCP server's switch asks for the other state than the server's, or than the one asked last while the server hasn't answered", () => {
+  const v = view_new("a");
+  v.mcp = [{ name: "github", on: true }, { name: "linear", on: false }];
+  expect(view_act(v, { $: "McpSwitch", name: "github" })).toEqual([{ $: "mcp", name: "github", on: false }]);
+  expect(view_act(v, { $: "McpSwitch", name: "linear" })).toEqual([{ $: "mcp", name: "linear", on: true }]);
+  v.out.push({ msg: { id: "1", $: "mcp", name: "github", on: false }, ws: null, done: () => {}, said: "" });
+  expect(view_act(v, { $: "McpSwitch", name: "github" })).toEqual([{ $: "mcp", name: "github", on: true }]);
+});
+
+test("a switch of an MCP server the chat doesn't have sends nothing and says which it has", () => {
+  const v = view_new("a");
+  v.mcp = [{ name: "github", on: true }, { name: "linear", on: false }];
+  expect(view_act(v, { $: "McpSwitch", name: "jira" })).toEqual([]);
+  v.mcp = [];
+  expect(view_act(v, { $: "McpSwitch", name: "jira" })).toEqual([]);
+  expect(v.notes).toEqual(["No MCP server jira; one of: github, linear.", "No MCP server jira; none is set up."]);
+});

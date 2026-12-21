@@ -548,3 +548,19 @@ export async function chat(k: Monhive, mon = k.mon): Promise<Array<{ kind: strin
 export async function said(k: Monhive, text: string, mon = k.mon): Promise<number> {
   return (await chat(k, mon)).filter((m) => m.text.startsWith(text)).length;
 }
+
+// the words never shown for a mon, a submon and the app
+const OLD = /\b(?:sub)?agents?\b|\bworkers?\b|montroop|\btroop\b/gi;
+
+// where they may stand: the one definition, names from outside, paths
+const KEPT = [
+  /\bAI agents?\b/g,
+  /AGENTS\.md|\.agents\/skills|agent-browser|Agent SDK/g,
+  /(?<![\w.])~?\/[^\s"'`\\,]+/g,
+];
+
+// each old word left in text, with what's around it
+export function old_words(text: string): string[] {
+  const left = KEPT.reduce((t, kept) => t.replace(kept, ""), text.replace(/<chat>[\s\S]*?<\/chat>/g, ""));
+  return [...left.matchAll(OLD)].map((m) => left.slice(Math.max(0, m.index - 40), m.index + m[0].length + 40));
+}
