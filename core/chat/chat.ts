@@ -1417,10 +1417,10 @@ type Refused = { id: string; error: string };
 
 function incoming<T>(schema: z.ZodType<T>, x: unknown): Incoming<T> | Refused {
   const head = SAID.safeParse(x);
-  const act = schema.safeParse(x);
   if (!head.success) {
     return { id: "", error: z.prettifyError(head.error) };
   }
+  const act = schema.safeParse(x);
   return act.success ? { ...head.data, act: act.data } : { id: head.data.id, error: z.prettifyError(act.error) };
 }
 
@@ -1838,10 +1838,8 @@ function leave(sock: Http.Sock, quit: boolean): void {
   const link = sock.data;
   if (Http.page(sock)) {
     chats.get(sock.data.mon)?.socks.delete(sock);
-  } else if (link.$ === "device" && link.device !== null && quit) {
-    Tools.detach(tools, link.tab, link.device);
   } else if (link.$ === "device" && link.device !== null) {
-    Tools.lost(tools, link.tab, link.device);
+    (quit ? Tools.detach : Tools.lost)(tools, link.tab, link.device);
   }
 }
 
