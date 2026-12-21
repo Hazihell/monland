@@ -71,10 +71,10 @@ test.concurrent("a chain of messages between two mons goes on as long as they se
   const k = await Monhive.up();
   const t = tag();
   const other = ((await k.api("POST", "/api/agents", { name: "Other", about: "Another agent.", prompt: "You are Other." })).json as { agent: { id: string } }).agent.id;
-  const to = (n: number) => (n % 2 === 1 ? "Other" : "Montroop");
-  await fake.next(t + ": start the chain", { what: "tool", calls: [["message", { agent: "Other", text: t + "-m1" }]] });
+  const to = (n: number) => (n % 2 === 1 ? "Other" : "Monhive");
+  await fake.next(t + ": start the chain", { what: "tool", calls: [["message", { mon: "Other", text: t + "-m1" }]] });
   for (let n = 1; n < 7; n++) {
-    await fake.next(t + "-m" + n, { what: "tool", calls: [["message", { agent: to(n + 1), text: t + "-m" + (n + 1) }]] });
+    await fake.next(t + "-m" + n, { what: "tool", calls: [["message", { mon: to(n + 1), text: t + "-m" + (n + 1) }]] });
   }
   await k.tell(t + ": start the chain");
 

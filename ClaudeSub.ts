@@ -59,7 +59,7 @@ const ENV = {
   CLAUDE_CODE_NO_MODEL_FALLBACK            : "1",
   CLAUDE_CODE_DISABLE_REFUSAL_FALLBACK     : "1",
   CLAUDE_CODE_MAX_OUTPUT_TOKENS            : "128000",
-  MCP_TIMEOUT                              : "60000", // connecting to Montroop's tools, whose list takes up to 5 s
+  MCP_TIMEOUT                              : "60000", // connecting to Monhive's tools, whose list takes up to 5 s
   ...CODE_ENV,
 };
 
@@ -148,7 +148,7 @@ export namespace ClaudeSub {
   }
 
   function sign_in(account: string): string {
-    return "claude-sub" + named(account) + " is not signed in, or its sign-in ended: sign in again in Montroop's Settings, or with `" + login_cmd(account) + "` on the server";
+    return "claude-sub" + named(account) + " is not signed in, or its sign-in ended: sign in again in Monhive's Settings, or with `" + login_cmd(account) + "` on the server";
   }
 
   function named(account: string): string {
@@ -461,7 +461,7 @@ export namespace ClaudeSub {
     }
     const out = await Api.unless_stopped(code.q.setMcpServers(mcp(server)), signal);
     const err = out?.errors?.[MCP];
-    return err === undefined ? null : "claude-sub couldn't reach Montroop's tools: " + err;
+    return err === undefined ? null : "claude-sub couldn't reach Monhive's tools: " + err;
   }
 
   // when a limit Claude Code told resets (ms since 1970; null: not told).

@@ -104,7 +104,7 @@ export namespace Setup {
       return { text: "Cleared the worktree setup for " + repo + "." + include, fail: false };
     }
     opened().query("insert into setups (agent, repo, command) values (?, ?, ?) on conflict (agent, repo) do update set command = excluded.command").run(mon, repo, next);
-    return { text: "Set: each new worktree of " + repo + " that a subagent of yours gets runs this in it before its first turn, with TROOP_REPO=" + repo + " and TROOP_WORKTREE its path, for at most " + MINUTES + " minutes: " + next + include, fail: false };
+    return { text: "Set: each new worktree of " + repo + " that a submon of yours gets runs this in it before its first turn, with TROOP_REPO=" + repo + " and TROOP_WORKTREE its path, for at most " + MINUTES + " minutes: " + next + include, fail: false };
   }
 
   // the mon, starting a submon on repo, marked as told to agree a setup
@@ -147,7 +147,7 @@ export namespace Setup {
     const ran = armed.command === "" ? { why: null, out: "" } : await shell(armed);
     const out = last([copy, ran.out].filter((t) => t !== "").join("\n"));
     const why = ran.why ?? (copy === "" ? null : "copying the files " + INCLUDE + " names failed");
-    const note = why === null ? "" : "The setup of your worktree failed (" + why + "). Your agent sets it to run in each new worktree of " + armed.repo + (armed.command === "" ? "" : ": " + armed.command) + "\nIts last lines:\n" + (out || "(none)") + "\n\nFix what your task needs of it (dependencies, env files) before you go on.";
+    const note = why === null ? "" : "The setup of your worktree failed (" + why + "). Your mon sets it to run in each new worktree of " + armed.repo + (armed.command === "" ? "" : ": " + armed.command) + "\nIts last lines:\n" + (out || "(none)") + "\n\nFix what your task needs of it (dependencies, env files) before you go on.";
     if (note !== "") {
       fs.writeFileSync(path.join(dir, FAILED), note, { mode: 0o600 });
     }

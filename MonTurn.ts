@@ -170,7 +170,7 @@ export namespace MonTurn {
         if (c.out === null) {
           const input = calls_input(kept.holder.dir, id);
           if (input !== null) {
-            Tools.adopt(port.tools, port.id, input.tool, input.input, id, { as: "agent" });
+            Tools.adopt(port.tools, port.id, input.tool, input.input, id, { as: "mon" });
           }
         }
       }
@@ -351,7 +351,7 @@ export namespace MonTurn {
     }
     const stop = new AbortController();
     t.calls.set(c, { out: null, stop });
-    void Tools.held_call(tools, t.port.id, tool, input, c, kept !== undefined, stop.signal, { as: "agent" }).catch((err: unknown) => ({ text: err_why(err), fail: true })).then((out) => {
+    void Tools.held_call(tools, t.port.id, tool, input, c, kept !== undefined, stop.signal, { as: "mon" }).catch((err: unknown) => ({ text: err_why(err), fail: true })).then((out) => {
       t.calls.set(c, { out, stop: null });
       if (!t.ended) {
         Holders.send(t.rec.holder.id, { $: "result", id: c, out });

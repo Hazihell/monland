@@ -11,7 +11,7 @@ export type Order =
 
 type Said = { role: string; text: string; marked: boolean };
 
-type Seen = { n: number; at: string; vendor: string; path: string; model: string; answer: string; system: string; tools: string[]; said: Said[]; latest: string; compaction: boolean; headers: Record<string, string>; body: unknown };
+type Seen = { n: number; at: string; vendor: string; path: string; model: string; answer: string; system: string; tools: string[]; said: Said[]; latest: string; summary: boolean; headers: Record<string, string>; body: unknown };
 
 type Used = { input: number; read: number; write: number };
 
@@ -23,8 +23,9 @@ type Sent = { blocks: Array<{ text: string } | { id: string; name: string; json:
 
 export const CONTROL = 9999;
 
-// the compactor's task, as Memory.ts words it, past its view
-const TASK = /^Compaction: (?:compress message \d+ |merge lines \d+\+\d+ and \d+\+\d+, )/m;
+// the summary task, as Memory.ts words it, past its view (its prefix
+// any word: the version before names it otherwise)
+const TASK = /^\w+: (?:compress message \d+ |merge lines \d+\+\d+ and \d+\+\d+, )/m;
 
 const REMINDER = /<system-reminder>[\s\S]*?<\/system-reminder>/g;
 
@@ -130,14 +131,14 @@ function cache(segs: string[], marks: number[], lookback = Infinity): Used {
   return { input: Math.max(1, total - read - write), read, write };
 }
 
-// whether match names a call: a compactor's only by "Compaction:" and, if
+// whether match names a call: a summary's only by "Summary:" and, if
 // any, a text its task has, as its orders and lookups are the test's own
-function names(match: string, latest: string, compaction: boolean): boolean {
-  return compaction ? match.startsWith("Compaction:") && latest.includes(match.slice("Compaction:".length).trim()) : latest.includes(match);
+function names(match: string, latest: string, summary: boolean): boolean {
+  return summary ? match.startsWith("Summary:") && latest.includes(match.slice("Summary:".length).trim()) : latest.includes(match);
 }
 
-function pick(latest: string, compaction: boolean): Order {
-  const k = QUEUE.findIndex((o) => names(o.match, latest, compaction));
+function pick(latest: string, summary: boolean): Order {
+  const k = QUEUE.findIndex((o) => names(o.match, latest, summary));
   if (k >= 0) {
     return QUEUE.splice(k, 1)[0];
   }
@@ -147,7 +148,7 @@ function pick(latest: string, compaction: boolean): Order {
   if (running !== null) {
     return { what: "tool", calls: [["wait", { cell_id: running[1] }]] };
   }
-  return { what: "reply", text: compaction ? summed(latest.split("<input>").pop() ?? "") : "ok" };
+  return { what: "reply", text: summary ? summed(latest.split("<input>").pop() ?? "") : "ok" };
 }
 
 function summed(text: string): string {
@@ -478,13 +479,13 @@ async function model(req: Request, vendor: Vendor, url: URL): Promise<Response> 
   const newest = vendor.startsWith("claude") || answered < 0 ? [got.said.findLast((m) => m.role !== "system")] : got.said.slice(answered + 1).filter((m) => m.role !== "system" && m.role !== "developer");
   const latest = newest.map((m) => ((m?.text ?? "").replace(REMINDER, "").replace(/<chat>[\s\S]*<\/chat>/, "").split(/^A new message from [^:\n]+:$/m).pop() ?? "").trim()).join("\n");
   const first = got.said.find((m) => m.role === "user")?.text.replace(REMINDER, "") ?? "";
-  const compaction = TASK.test(first.replace(/<chat>[\s\S]*<\/chat>/, ""));
+  const summary = TASK.test(first.replace(/<chat>[\s\S]*<\/chat>/, ""));
   const limited = limit_key(vendor, req);
   const until = LIMITED.get(limited) ?? 0;
   // Codex compacting its thread: its summary, as the backend keeps it,
   // taking no order
   const compacting = get(list(get(body, "input")).at(-1), "type") === "compaction_trigger";
-  const order: Order = until > Date.now() ? { what: "error", kind: "usage-limit", reset: until } : compacting ? { what: "reply", text: "" } : pick(latest, compaction);
+  const order: Order = until > Date.now() ? { what: "error", kind: "usage-limit", reset: until } : compacting ? { what: "reply", text: "" } : pick(latest, summary);
   // the tools offered: the request's own, and (Codex on a lighter request)
   // those an input item adds; a namespace's tools each as namespace__name,
   // but those of "functions", the model's own namespace
@@ -495,7 +496,7 @@ async function model(req: Request, vendor: Vendor, url: URL): Promise<Response> 
     return { name: (own === undefined ? "" : own + "__") + (str(get(m, "name")) ?? ""), ns: own, free: get(m, "type") === "custom" };
   }));
   const tools = offered.map((t) => t.name);
-  LOG.push({ n: LOG.length + 1, at: new Date().toISOString(), vendor, path: url.pathname, model: name, answer: JSON.stringify(order), system: got.system, tools, said: got.said, latest, compaction, headers: Object.fromEntries(req.headers), body });
+  LOG.push({ n: LOG.length + 1, at: new Date().toISOString(), vendor, path: url.pathname, model: name, answer: JSON.stringify(order), system: got.system, tools, said: got.said, latest, summary, headers: Object.fromEntries(req.headers), body });
   const claude = vendor.startsWith("claude");
   if (order.what === "error") {
     if (order.kind === "usage-limit") {
@@ -559,7 +560,7 @@ async function control(req: Request): Promise<Response> {
     return json(200, {});
   }
   const match = url.searchParams.get("match") ?? "";
-  const seen = LOG.filter((s) => (match === "" || names(match, s.latest, s.compaction)) && (url.pathname !== "/last" || s.model !== ""));
+  const seen = LOG.filter((s) => (match === "" || names(match, s.latest, s.summary)) && (url.pathname !== "/last" || s.model !== ""));
   const brief = (s: Seen) => ({ ...s, body: undefined, said: undefined, system: undefined, headers: undefined, latest: s.latest.slice(0, 120), auth: s.headers.authorization ?? s.headers["x-api-key"] ?? "" });
   return json(200, { queue: QUEUE, log: url.pathname === "/last" ? seen.slice(-1) : seen.map(brief) });
 }
@@ -586,7 +587,7 @@ if (import.meta.main) {
         return json(200, { input_tokens: tokens(await req.text()) });
       }
       const { answer, called } = url.pathname === "/v1/mcp_servers" ? { answer: connectors(), called: "" } : url.hostname === "mcp-proxy.anthropic.com" ? await connector(req) : { answer: await sign_in(url, req), called: "" };
-      LOG.push({ n: LOG.length + 1, at: new Date().toISOString(), vendor: url.hostname, path: url.pathname, model: "", answer: answer === null ? "{}" : String(answer.status), system: "", tools: [], said: [], latest: called, compaction: false, headers: Object.fromEntries(req.headers), body: null });
+      LOG.push({ n: LOG.length + 1, at: new Date().toISOString(), vendor: url.hostname, path: url.pathname, model: "", answer: answer === null ? "{}" : String(answer.status), system: "", tools: [], said: [], latest: called, summary: false, headers: Object.fromEntries(req.headers), body: null });
       return answer ?? json(200, {});
     },
   });

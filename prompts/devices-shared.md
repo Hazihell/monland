@@ -1,1 +1,1 @@
-(shared with {agent}'s other workers: use a folder named for you inside it)
+(shared with {mon}'s other submons: use a folder named for you inside it)

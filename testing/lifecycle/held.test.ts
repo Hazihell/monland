@@ -31,7 +31,7 @@ for (const [name, more] of [["api", {}], ["claude code", SUB]] as const) {
     await k.login();
 
     await until("its reply", async () => (await since(k, t + ": go")).some((m) => m.kind === "reply"), 25000);
-    const got = (await since(k, t + ": go")).map((m) => [m.kind, m.text.split("\n")[0].replace(/^mcp__montroop__/, "")]);
+    const got = (await since(k, t + ": go")).map((m) => [m.kind, m.text.split("\n")[0].replace(/^mcp__monhive__/, "")]);
     expect(got.filter(([kind]) => kind !== "note")).toEqual([["user", t + ": go"], ["tool", 'date {"id":0}'], ["tool", "schedules {}"], ["tool", 'date {"id":1}'], ["reply", "ok"]]);
     expect(got.filter(([kind]) => kind === "note")).toEqual([]);
     await until("its holder gone", () => turns(k).length === 0);
@@ -50,7 +50,7 @@ async function shown(more: Record<string, unknown>, scenario: (k: Monhive, t: st
   const k = await Monhive.up(more);
   const t = tag();
   await scenario(k, t);
-  const got = (await since(k, t + ": go")).map((m) => [m.kind, m.text.split("\n")[0].replace(/^mcp__montroop__/, "").replaceAll(t, "T")]);
+  const got = (await since(k, t + ": go")).map((m) => [m.kind, m.text.split("\n")[0].replace(/^mcp__monhive__/, "").replaceAll(t, "T")]);
   await until("its holders gone", () => turns(k).length === 0);
   return got;
 }
@@ -337,7 +337,7 @@ test.concurrent("claude code: its process killed mid device call under a mon's t
 }, 60e3);
 
 // a device's MCP tool whose name Claude Code's prefix leaves out (with its
-// server's prefix, box_long__, over 113 characters)
+// server's prefix, box_long__, over 114 characters)
 const LONG = "look_up_" + "the_heron_count_".repeat(6) + "now";
 
 test.concurrent("claude code: the notes a mon's turn's tools give are in its first request once", async () => {
@@ -350,7 +350,7 @@ test.concurrent("claude code: the notes a mon's turn's tools give are in its fir
   await k.tell(t + ": again");
   await replied(k, t, 2);
   const got = [await notes(t + ": go"), await notes(t + ": again")];
-  expect(got).toEqual([["Note: MCP tools left out, their names over the 113 characters this model takes (128, with mcp__montroop__ before each): box_long__" + LONG + "."], []]);
+  expect(got).toEqual([["Note: MCP tools left out, their names over the 114 characters this model takes (128, with mcp__monhive__ before each): box_long__" + LONG + "."], []]);
 }, 60e3);
 
 test.concurrent("claude code: a mon's turn whose holder keeps dying is started again three times, then fails with a note", async () => {

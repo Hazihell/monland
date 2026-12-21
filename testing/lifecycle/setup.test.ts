@@ -5,10 +5,10 @@ import { down, fake, git, repo, tag, Monhive, until } from "../rig.ts";
 
 afterAll(down);
 
-// the mon sets its setup for repo's new worktrees with its subagent tool
+// the mon sets its setup for repo's new worktrees with its submon tool
 async function set_up(k: Monhive, repo: string, command: string): Promise<void> {
   const t = tag();
-  await fake.next(t + ": set up", { what: "tool", calls: [["subagent", { action: "setup", repo, command }]] });
+  await fake.next(t + ": set up", { what: "tool", calls: [["submon", { action: "setup", repo, command }]] });
   await k.tell(t + ": set up");
   await until("the setup set", async () => (await fake.seen("Set: each new worktree of " + repo)).length > 0);
 }
@@ -27,7 +27,7 @@ function with_env(): string {
 }
 
 const WAYS = [
-  ["a subagent", {}],
+  ["a submon", {}],
   ["a review on no branch", { write: false }],
 ] as const;
 
@@ -37,7 +37,7 @@ test.concurrent.each(WAYS)("%s: a new worktree runs its agent's setup before the
   const r = with_env();
   await set_up(k, r, "echo \"$TROOP_REPO|$TROOP_WORKTREE|$PWD|$(cat .env)\" > ../setup-" + t);
   await fake.next(t + ": work", { what: "reply", text: "Done." });
-  const s = await k.work("subagent", "su", t + ": work", r, { ...more });
+  const s = await k.work("submon", "su", t + ": work", r, { ...more });
 
   const done = await s.status("done");
   expect(fs.readFileSync(path.join(path.dirname(s.worktree), "setup-" + t), "utf8")).toBe([r, s.worktree, s.worktree, "SECRET=1"].join("|") + "\n");
@@ -82,7 +82,7 @@ test.concurrent.each(WAYS)("%s: a setup that fails still starts it, its first me
   const r = repo();
   await set_up(k, r, "echo installing; echo broken-" + t + " >&2; exit 3");
   await fake.next(t + ": work", { what: "reply", text: "Fixed it." });
-  const s = await k.work("subagent", "sf", t + ": work", r, { ...more });
+  const s = await k.work("submon", "sf", t + ": work", r, { ...more });
 
   const done = await s.status("done");
   expect(done.log.filter((x) => x.ev.k === "setup").map((x) => [x.ev.ok, x.ev.text])).toEqual([[null, "echo installing; echo broken-" + t + " >&2; exit 3"], [false, "installing\nbroken-" + t]]);
@@ -92,7 +92,7 @@ test.concurrent.each(WAYS)("%s: a setup that fails still starts it, its first me
   expect(first).toContain(t + ": work");
 });
 
-test.concurrent("a submon of another agent gets no setup of this agent's", async () => {
+test.concurrent("a submon of another mon gets no setup of this mon's", async () => {
   const k = await Monhive.up();
   const t = tag();
   const r = repo();

@@ -66,7 +66,7 @@ for (const via of VIAS) {
     const b = await k.work(via, "st-b", tb + ": work", r);
     await until("both commands running", () => waiting(ta) && waiting(tb));
 
-    await fake.next(ta + ": stop st-a", { what: "tool", calls: [["subagent", { action: "stop", name: "st-a" }]] });
+    await fake.next(ta + ": stop st-a", { what: "tool", calls: [["submon", { action: "stop", name: "st-a" }]] });
     await k.tell(ta + ": stop st-a");
     await a.status("stopped");
     expect((await k.api("POST", "/api/sessions/" + b.id + "/stop", {})).status).toBe(200);

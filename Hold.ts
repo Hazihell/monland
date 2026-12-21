@@ -12,7 +12,7 @@ import { MCP_VERSION, NAME_MOST } from "./Mcp.ts";
 import { Providers } from "./Providers.ts";
 import { reap } from "./Service.ts";
 import { Setup } from "./Setup.ts";
-import { Wire, type Calling, type Ev, type Outbox, type Told, type Shared, type Limits } from "./Wire.ts";
+import { MCP, Wire, type Calling, type Ev, type Outbox, type Told, type Shared, type Limits } from "./Wire.ts";
 
 type Turn = { ask: Omit<Given, "server" | "steer" | "used" | "repick" | "cached">; notes: Record<string, string[]>; shared: { ai: Shared; limits: Limits } };
 
@@ -279,7 +279,7 @@ export namespace Hold {
   async function answered(h: Holding, kit: Spec[], id: string, method: string, params: Record<string, unknown>, prefix: string, notes: (prefix: string) => string[]): Promise<object | null> {
     switch (method) {
       case "initialize": {
-        return { protocolVersion: params.protocolVersion ?? MCP_VERSION, capabilities: { tools: {} }, serverInfo: { name: "montroop", version: "1" } };
+        return { protocolVersion: params.protocolVersion ?? MCP_VERSION, capabilities: { tools: {} }, serverInfo: { name: MCP, version: "1" } };
       }
       case "tools/list": {
         const list = kit.filter((t) => t.name.length <= NAME_MOST - prefix.length).map(Wire.listed);

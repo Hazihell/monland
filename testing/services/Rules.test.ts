@@ -41,7 +41,7 @@ test("instructions past 64 KB are refused and save nothing", () => {
   expect(Team.rules_set(" " + "x".repeat(64 * 1024) + " ", null)).toBeNull();
 });
 
-test("a subagent's brief has no instructions for all mons", () => {
+test("a submon's brief has no instructions for all mons", () => {
   fresh();
   Team.rules_set("Rule x7q.", null);
   const mon = { id: Team.first().id, name: "Mon" };

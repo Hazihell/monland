@@ -20,9 +20,9 @@ type Json = Record<string, unknown>;
 type Told = { seq: number; at: number; ev: Json & { k: string } };
 
 // how a test starts its work: a submon its mon starts with the
-// subagent tool, on Claude Code, or (codex) on Codex
-type Via = "subagent" | "codex";
-export const VIAS: Via[] = ["subagent", "codex"];
+// submon tool, on Claude Code, or (codex) on Codex
+type Via = "submon" | "codex";
+export const VIAS: Via[] = ["submon", "codex"];
 
 // a shell command as the model of via calls it; outside: it writes past
 // the workspace (a worktree's git folder), so Codex asks to run it outside
@@ -262,14 +262,16 @@ export class Monhive {
     return d;
   }
 
-  // a submon or several its mon starts in one call of the subagent
-  // tool, each on its task's options, by default on claude-sub's haiku-5.5
+  // a submon or several its mon starts in one call of the submon tool
+  // (the version before may name it subagent), each on its task's options,
+  // by default on claude-sub's haiku-5.5
   async submons(...tasks: Json[]): Promise<Submon[]> {
     const t = tag();
-    await fake.next(t + ": start", { what: "tool", calls: [["subagent", { action: "start", tasks: tasks.map((task) => ({ model: "haiku-5.5", ...task })) }]] });
+    const tool = fs.readFileSync(path.join(this.root, "Tools.ts"), "utf8").includes('spec("submon"') ? "submon" : "subagent";
+    await fake.next(t + ": start", { what: "tool", calls: [[tool, { action: "start", tasks: tasks.map((task) => ({ model: "haiku-5.5", ...task })) }]] });
     await this.tell(t + ": start");
     return await Promise.all(tasks.map(async (task) => {
-      const row = await until("subagent " + String(task.name), async () => ((await this.api("GET", "/api/sessions?agent=" + this.mon)).json as unknown as Array<{ id: string; name: string }>).find((x) => x.name === task.name));
+      const row = await until("submon " + String(task.name), async () => ((await this.api("GET", "/api/sessions?agent=" + this.mon)).json as unknown as Array<{ id: string; name: string }>).find((x) => x.name === task.name));
       const s = new Submon(this, row.id, row.name);
       s.worktree = (await s.page()).worktree;
       return s;
@@ -324,7 +326,7 @@ export class Submon {
 
   // the start of a wake it sends its mon
   woke(body: string): string {
-    return wake_text("subagent", this.name, body);
+    return wake_text("submon", this.name, body);
   }
 
   get dir(): string {

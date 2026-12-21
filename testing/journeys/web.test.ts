@@ -28,7 +28,7 @@ test.concurrent("on a phone the keyboard goes down once a message is sent", asyn
   const k = await Monhive.up();
   const page = await phone(k, true);
   await page.goto(k.url + "/a/" + k.mon);
-  const box = page.getByRole("textbox", { name: "Message Montroop" });
+  const box = page.getByRole("textbox", { name: "Message Monhive" });
   await box.fill("j-keys: a message");
   await page.getByRole("button", { name: "Send" }).tap();
   await page.getByText("j-keys: a message").first().waitFor();
@@ -36,7 +36,7 @@ test.concurrent("on a phone the keyboard goes down once a message is sent", asyn
   await k.kill();
 });
 
-test.concurrent("the owner signs in with a code, opens an agent and gets its answer", async () => {
+test.concurrent("the owner signs in with a code, opens a mon and gets its answer", async () => {
   const k = await Monhive.up();
   await fake.next("j1: what's the plan?", { what: "reply", text: "The plan is ready." });
   const page = await phone(k, false);
@@ -45,25 +45,25 @@ test.concurrent("the owner signs in with a code, opens an agent and gets its ans
   await page.getByRole("textbox", { name: "code" }).fill(/\b(\d{6})\b/.exec(out)?.[1] ?? "");
   await page.keyboard.press("Enter");
 
-  await page.getByRole("link", { name: /^Montroop(?!'s settings)/ }).click();
-  await page.getByRole("textbox", { name: "Message Montroop" }).fill("j1: what's the plan?");
+  await page.getByRole("link", { name: /^Monhive(?!'s settings)/ }).click();
+  await page.getByRole("textbox", { name: "Message Monhive" }).fill("j1: what's the plan?");
   await page.getByRole("button", { name: "Send" }).click();
   await page.getByText("The plan is ready.").first().waitFor();
   expect(new URL(page.url()).pathname).toBe("/a/" + k.mon);
   await k.kill();
 });
 
-test.concurrent("the owner opens a subagent from what runs, reads its result, and sends it on", async () => {
+test.concurrent("the owner opens a submon from what runs, reads its result, and sends it on", async () => {
   const k = await Monhive.up();
   await fake.next("j2: fix the typo", { what: "reply", text: "Fixed the typo in README.md." });
   await fake.next("j2: and the other one", { what: "reply", text: "Fixed the other one too." });
-  const s = await k.work("subagent", "typo", "j2: fix the typo", repo());
+  const s = await k.work("submon", "typo", "j2: fix the typo", repo());
   await s.status("done");
   await until("its holder ended", () => s.holder() === null);
   const page = await phone(k, true);
   await page.goto(k.url + "/a/" + k.mon);
 
-  await page.getByRole("button", { name: "Montroop", exact: true }).click();
+  await page.getByRole("button", { name: "Monhive", exact: true }).click();
   await page.getByRole("menuitem", { name: "Running" }).click();
   await page.getByRole("link", { name: /^typo/ }).click();
   await page.getByRole("heading", { name: "typo" }).waitFor();
@@ -75,7 +75,7 @@ test.concurrent("the owner opens a subagent from what runs, reads its result, an
   await k.kill();
 });
 
-test.concurrent("a subagent's report shows in its agent's chat as one folded line, which opens to the whole report", async () => {
+test.concurrent("a submon's report shows in its mon's chat as one folded line, which opens to the whole report", async () => {
   const k = await Monhive.up();
   const t = tag();
   await fake.next(t + ": survey", { what: "reply", text: "## Heron survey\n\n" + t + " herons stay all winter." });
@@ -92,7 +92,7 @@ test.concurrent("a subagent's report shows in its agent's chat as one folded lin
   await k.kill();
 });
 
-test.concurrent("the owner sees in what runs a subagent's task and model, and that it waits on a usage limit till its reset, and opens it", async () => {
+test.concurrent("the owner sees in what runs a submon's task and model, and that it waits on a usage limit till its reset, and opens it", async () => {
   const k = await Monhive.up();
   await fake.next("j3: tally the herons", { what: "error", kind: "usage-limit", reset: Date.now() + 3600e3 });
   const [s] = await k.submons({ task: "j3: tally the herons", name: "tally", model: "haiku-5.5", memory: false });
@@ -112,12 +112,12 @@ test.concurrent("the owner sees in what runs a subagent's task and model, and th
   await k.kill();
 });
 
-test.concurrent("the owner sees in what runs a lead's worker under it and what the lead waits on, and goes from the worker's page to the lead's", async () => {
+test.concurrent("the owner sees in what runs a lead's submon under it and what the lead waits on, and goes from the submon's page to the lead's", async () => {
   const k = await Monhive.up();
   const t = tag();
-  await fake.next(t + ": lead", { what: "tool", calls: [["subagent", { action: "start", tasks: [{ task: t + ": work", name: "jw", model: "haiku-5.5", memory: false }] }], ["schedule", { message: t + ": tick", cron: "0 0 1 1 *", zone: "UTC" }]] });
+  await fake.next(t + ": lead", { what: "tool", calls: [["submon", { action: "start", tasks: [{ task: t + ": work", name: "jw", model: "haiku-5.5", memory: false }] }], ["schedule", { message: t + ": tick", cron: "0 0 1 1 *", zone: "UTC" }]] });
   await fake.next(t + ": work", { what: "tool", calls: [["Bash", { command: gate(t) }]] });
-  const [lead] = await k.submons({ task: t + ": lead", name: "jl", subagents: true, memory: false });
+  const [lead] = await k.submons({ task: t + ": lead", name: "jl", lead: true, memory: false });
   await until("the lead's run over, its worker at work", async () => (await lead.page()).status === "done" && waiting(t));
   const page = await phone(k, true);
   await page.goto(k.url + "/a/" + k.mon + "/running");
@@ -198,8 +198,8 @@ test.concurrent("the owner sees on the memory page who each pin holds for, and s
   await page.goto(k.url + "/a/" + k.mon + "/memory");
 
   await page.getByText("Shared · lasting · used 2026-11-02").waitFor();
-  await page.getByText("Montroop · lasting · used 2026-11-02").waitFor();
-  await page.getByRole("group", { name: "Show the pins of" }).getByRole("button", { name: "Montroop" }).click();
+  await page.getByText("Monhive · lasting · used 2026-11-02").waitFor();
+  await page.getByRole("group", { name: "Show the pins of" }).getByRole("button", { name: "Monhive" }).click();
   await page.getByText("Answer in Portuguese.").waitFor({ state: "detached" });
   expect(await page.getByText("Track the heron count.").isVisible()).toBe(true);
   await k.kill();
@@ -214,7 +214,7 @@ test.concurrent("the owner opens a mon's todo list from its menu, ticks what it 
   const page = await phone(k, true);
   await page.goto(k.url + "/a/" + k.mon);
 
-  await page.getByRole("button", { name: "Montroop", exact: true }).click();
+  await page.getByRole("button", { name: "Monhive", exact: true }).click();
   await page.getByRole("menuitem", { name: "Todo 3 open" }).click();
   await page.getByRole("group", { name: "ops" }).getByRole("button", { name: "Open: Tell the team" }).waitFor();
   await page.getByRole("button", { name: "Doing: Rotate the keys" }).click();
@@ -344,7 +344,7 @@ test.concurrent("the owner adds an open item of a mon's todo list to its chat, a
   await page.getByRole("button", { name: "Add to chat" }).tap();
   await page.getByRole("button", { name: "Remove todo 1" }).waitFor();
   expect(new URL(page.url()).pathname).toBe("/a/" + k.mon);
-  await page.getByRole("textbox", { name: "Message Montroop" }).fill(t + ": these first");
+  await page.getByRole("textbox", { name: "Message Monhive" }).fill(t + ": these first");
   await page.getByRole("button", { name: "Send" }).tap();
   expect(await until("the message kept", async () => (await chat(k)).find((m) => m.text.startsWith(t))?.text)).toBe(t + ": these first\n\n[Todo 1: Write the release notes](/a/" + k.mon + "/todo#1)");
   expect(((await k.api("POST", url, { action: "show" })).json.todo as Array<{ state: string }>).map((i) => i.state)).toEqual(["open"]);
@@ -485,7 +485,7 @@ test.concurrent("the owner sees every mon's items waiting on them, grouped by mo
   await page.getByRole("article").first().getByRole("button", { name: "Add to chat" }).click();
   await page.getByRole("button", { name: "Remove todo 2" }).waitFor();
   expect(new URL(page.url()).pathname).toBe("/a/" + k.mon);
-  await page.getByRole("textbox", { name: "Message Montroop" }).fill(t + ": merged");
+  await page.getByRole("textbox", { name: "Message Monhive" }).fill(t + ": merged");
   await page.getByRole("button", { name: "Send" }).click();
   const chip = page.getByRole("link", { name: "Todo 2: Approve PR 18" });
   expect(await chip.getAttribute("href")).toBe("/a/" + k.mon + "/todo#2");
@@ -518,7 +518,7 @@ test.concurrent("down the list of mons, on a phone and beside a chat, what waits
     await page.goto(k.url + "/");
     const list = page.locator("section", { has: page.getByRole("heading", { name: "Mons" }) });
     const row = (name: RegExp) => list.getByRole("link", { name });
-    const [monhive, a, b] = [row(/^Montroop(?!'s settings)/), row(/^Alder/), row(/^Birch/)];
+    const [monhive, a, b] = [row(/^Monhive(?!'s settings)/), row(/^Alder/), row(/^Birch/)];
     const left = (l: Locator) => l.evaluate((el) => Math.round(el.getBoundingClientRect().left));
     const right = (l: Locator) => l.evaluate((el) => Math.round(el.getBoundingClientRect().right));
     await monhive.getByLabel("10 unread").waitFor();
@@ -565,7 +565,7 @@ test.concurrent("the owner adds a waiting item to its mon's chat from its todo l
   await k.tell(t + ": ask");
   await until("its turn on it", async () => (await chat(k)).some((m) => m.kind === "reply"));
   const page = await phone(k, true);
-  const box = page.getByRole("textbox", { name: "Message Montroop" });
+  const box = page.getByRole("textbox", { name: "Message Monhive" });
   const typed = () => box.evaluate((el: HTMLTextAreaElement) => [el.value, document.activeElement === el, el.selectionStart, el.selectionEnd]);
   const answers = page.getByRole("group", { name: "Answers" }).getByRole("button");
   const users = async () => (await chat(k)).filter((m) => m.kind === "user").length;
@@ -612,7 +612,7 @@ test.concurrent("the owner watches a mon's turn go on through a server restart, 
   await fake.next(t + ": go on", { what: "tool", calls: [["date", { id: 7 }], ["schedules", {}], ["date", { id: 8 }]], pace: 4000 });
   const page = await phone(k, true);
   await page.goto(k.url + "/a/" + k.mon);
-  await page.getByRole("textbox", { name: "Message Montroop" }).fill(t + ": go on");
+  await page.getByRole("textbox", { name: "Message Monhive" }).fill(t + ": go on");
   await page.getByRole("button", { name: "Send" }).click();
   await until("its call asked", async () => (await fake.seen(t + ": go on")).length > 0);
   await k.kill();
@@ -689,12 +689,12 @@ test.concurrent("the owner switches between two mons, fast and while one replies
   }
   const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
   await ctx.addCookies([{ name: "montroop", value: k.cookie.slice("montroop=".length), url: k.url }]);
-  await ctx.addInitScript(watch, { Montroop: "ALPHA", Other: "BETA" });
+  await ctx.addInitScript(watch, { Monhive: "ALPHA", Other: "BETA" });
   const page = await ctx.newPage();
   page.setDefaultTimeout(15000);
   await page.goto(k.url + "/a/" + k.mon);
   const side = page.locator("#agents");
-  const mons = { ALPHA: side.getByRole("link", { name: /^Montroop(?!.s settings)/ }), BETA: side.getByRole("link", { name: /^Other/ }) };
+  const mons = { ALPHA: side.getByRole("link", { name: /^Monhive(?!.s settings)/ }), BETA: side.getByRole("link", { name: /^Other/ }) };
   const open = async (who: "ALPHA" | "BETA", last: string) => {
     await mons[who].click();
     await page.locator(".talk").getByText(last).first().waitFor();
@@ -748,7 +748,7 @@ test.concurrent("the owner opens another mon as a note goes, before the next fra
   const page = await ctx.newPage();
   page.setDefaultTimeout(15000);
   await page.goto(k.url + "/a/" + k.mon);
-  await page.getByRole("textbox", { name: "Message Montroop" }).fill("/nope");
+  await page.getByRole("textbox", { name: "Message Monhive" }).fill("/nope");
   await page.getByRole("button", { name: "Send" }).click();
   const dismiss = page.getByRole("status").getByRole("button", { name: "Dismiss" });
   await dismiss.waitFor();
@@ -770,7 +770,7 @@ test.concurrent("the owner types / and picks one of the devices' skills from the
   await k.device("box", {}, { ["deploy-" + t]: "Check a deploy.", ["release-" + t]: "Draft release notes.", ["review-" + t]: "Review a pull request." });
   const page = await phone(k, true);
   await page.goto(k.url + "/a/" + k.mon);
-  const box = page.getByRole("textbox", { name: "Message Montroop" });
+  const box = page.getByRole("textbox", { name: "Message Monhive" });
   const skills = page.getByRole("listbox", { name: "Skills" }).getByRole("option");
 
   await box.fill("/");
@@ -809,7 +809,7 @@ test.concurrent("on a phone a reply's code block of long lines and its table fit
   const page = await phone(k, true);
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto(k.url + "/a/" + k.mon);
-  await page.getByRole("textbox", { name: "Message Montroop" }).fill("j-wrap: standup");
+  await page.getByRole("textbox", { name: "Message Monhive" }).fill("j-wrap: standup");
   await page.getByRole("button", { name: "Send" }).click();
   const block = page.locator(".talk pre").filter({ hasText: "- Payers:" }).last();
   const box = page.locator(".talk .tablebox").filter({ hasText: "checkout widget" }).last();
@@ -869,7 +869,7 @@ test.concurrent("the owner pastes a long link with no spaces and sees it wrap in
   await page.goto(k.url + "/a/" + k.mon);
   const right = (el: Element) => el.getBoundingClientRect().right;
 
-  const box = page.getByRole("textbox", { name: "Message Montroop" });
+  const box = page.getByRole("textbox", { name: "Message Monhive" });
   await box.fill(link);
   expect(await box.evaluate(right)).toBeLessThanOrEqual(412);
   await page.getByRole("button", { name: "Send" }).click();
@@ -916,7 +916,7 @@ test.concurrent("a sign-in done in the open app gives a later failure's note, an
   await page.goBack();
   await fake.next(t + ": again", { what: "error", kind: "auth-expired", reset: 0 });
   await k.tell(t + ": again");
-  await page.getByRole("link", { name: /^Montroop(?!'s settings)/ }).tap();
+  await page.getByRole("link", { name: /^Monhive(?!'s settings)/ }).tap();
   await until("the second note", async () => (await notes.count()) === 2 && off());
 
   await notes.nth(1).getByRole("button", { name: "Sign in" }).waitFor();

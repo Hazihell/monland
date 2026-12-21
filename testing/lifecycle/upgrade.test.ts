@@ -4,7 +4,7 @@ import { down, fake, gate, Monhive, older, procs, repo, ROOT, said, tag, until, 
 
 afterAll(down);
 
-test.concurrent("a subagent's holder of the version before is adopted by this version's server and its run seen through; it then runs again on this version's holder", async () => {
+test.concurrent("a submon's holder of the version before is adopted by this version's server and its run seen through; it then runs again on this version's holder", async () => {
   const k = await Monhive.up({}, older());
   const t = tag();
   await fake.next(t + ": work", { what: "tool", calls: [["Bash", { command: gate(t) }]] });

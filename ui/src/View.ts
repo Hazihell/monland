@@ -903,8 +903,8 @@ function report_of(wake: Read): Report {
   const first = wake.text.split("\n").find((line) => line.trim() !== "") ?? "";
   const job = wake.kind === "job" ? /^([^:\n]+): (.*?)(?:, output in .*)?$/.exec(first) : null;
   const bare = wake.who.slice(wake.who.indexOf(" ") + 1);
-  const name = wake.kind === null ? wake.who : wake.kind === "subagent" ? bare : wake.kind + " " + bare;
-  return { kind: wake.kind ?? "agent", name, outcome: job !== null && /^exit [1-9]/.test(job[2]) ? "failed" : wake.outcome, device: job?.[1] ?? "", gist: job === null ? Md.md_flat(first.replace(/^#{1,6}\s+/, "")) : job[2].replace(/ in (\d+) s$/, (_, n: string) => " in " + lasted(Number(n))) };
+  const name = wake.kind === null ? wake.who : wake.kind === "submon" ? bare : wake.kind + " " + bare;
+  return { kind: wake.kind ?? "mon", name, outcome: job !== null && /^exit [1-9]/.test(job[2]) ? "failed" : wake.outcome, device: job?.[1] ?? "", gist: job === null ? Md.md_flat(first.replace(/^#{1,6}\s+/, "")) : job[2].replace(/ in (\d+) s$/, (_, n: string) => " in " + lasted(Number(n))) };
 }
 
 function entry_body(kind: Kind, text: string, label: string, tool: string): Md.Block[] {

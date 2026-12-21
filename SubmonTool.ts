@@ -1,15 +1,15 @@
 // SubmonTool
 // ==========
-// The subagent tool: a mon's submons, each on one task, each a session
+// The submon tool: a mon's submons, each on one task, each a session
 // of a provider, which Submons runs, through restarts.
 // A task's options make its launch: its model and effort (by default its
-// mon's) pick its provider and account; context, the parts of its
+// mon's) pick its provider and account; parts, the parts of its
 // mon's context it starts with (Brief: memory, mcp and browser pick
 // three of them one by one); repo, a worktree of its own on a new branch
 // (troop/<name> unless named), or (write false) on none, its edit tools
 // denied; without one, a folder of its own; report, whether its end wakes
 // its mon (by default it does, unless a script started it); ephemeral,
-// archived once its run is over; submons, a lead: it gets this tool and
+// archived once its run is over; lead, a lead: it gets this tool and
 // the schedule tool too, reporting to it the submons it starts, which lead
 // none, so a tree is at most two submons deep. Every task is checked
 // before any starts, and none starts while the computer is nearly out of
@@ -81,14 +81,14 @@ export namespace SubmonTool {
     return [...by].map(([levels, labels]) => labels.join(", ") + ": " + levels).join("; ");
   }
 
-  // the subagent tool, for its mon, a script whose token calls it as
+  // the submon tool, for its mon, a script whose token calls it as
   // that mon's, or a lead of that mon's
   export async function tool(mon: string, args: Record<string, unknown>, by: By): Promise<Out> {
     if (text_of(args.action, "") !== "start") {
       return Submons.act(mon, args, by);
     }
     const script = by.as === "script" ? by.token : "";
-    const lead = by.as === "subagent" ? by.id : null;
+    const lead = by.as === "submon" ? by.id : null;
     const tasks = checked(mon, args.tasks, script, lead);
     if (typeof tasks === "string") {
       return { text: tasks, fail: true };
@@ -108,32 +108,32 @@ export namespace SubmonTool {
       const t = tasks[k];
       const s = typeof m === "string" ? null : Submon.get(m.id);
       // its context, said when it isn't the default's
-      const parts_said = t.parts.size === 0 ? "bare" : PARTS.some((p) => !t.parts.has(p) && (p !== "view" || t.repo === "")) ? "context: " + PARTS.filter((p) => t.parts.has(p)).join(", ") : null;
-      const knobs = [t.pick.model, t.pick.effort === "" ? null : "effort " + t.pick.effort, t.parts.has("view") ? "your view" : null, parts_said, t.repo === "" ? null : (t.branch === "" ? "read-only" : "branch " + t.branch) + " in " + t.repo, t.report === "none" ? "reports to no one" : null, t.ephemeral ? "ephemeral" : null, t.lead ? "leads workers of its own" : null].filter((x) => x !== null);
+      const parts_said = t.parts.size === 0 ? "bare" : PARTS.some((p) => !t.parts.has(p) && (p !== "view" || t.repo === "")) ? "parts: " + PARTS.filter((p) => t.parts.has(p)).join(", ") : null;
+      const knobs = [t.pick.model, t.pick.effort === "" ? null : "effort " + t.pick.effort, t.parts.has("view") ? "your view" : null, parts_said, t.repo === "" ? null : (t.branch === "" ? "read-only" : "branch " + t.branch) + " in " + t.repo, t.report === "none" ? "reports to no one" : null, t.ephemeral ? "ephemeral" : null, t.lead ? "a lead" : null].filter((x) => x !== null);
       return typeof m === "string" ? t.name + " not started: " + m : s?.status === "failed" ? t.name + " didn't start: " + (Submon.run(m.id)?.why ?? "") : t.name + " (" + knobs.join(", ") + ")";
     });
     const live = made.flatMap((m) => (typeof m === "string" || Submon.get(m.id)?.status === "failed" ? [] : [m]));
     const any = live.length > 0;
     const repos = [...new Set(live.flatMap((m) => (m.repo === "" ? [] : [m.repo])))];
     // a lead asks no one: setups are its mon's to agree with the user
-    const asks = lead !== null ? [] : repos.filter((r) => Setup.mark_asked(mon, r)).map((repo) => "\n\n" + Prompts.prompt("subagents-setup", { repo }));
+    const asks = lead !== null ? [] : repos.filter((r) => Setup.mark_asked(mon, r)).map((repo) => "\n\n" + Prompts.prompt("submons-setup", { repo }));
     const started = live.map((m) => ({ id: m.id, name: m.name }));
     return { text: (any ? "Started " : "") + said.join("; ") + "." + (any ? " This computer now: " + Capacity.said(Capacity.now(mon, lead)) + "." : "") + asks.join(""), fail: !any, data: { started } };
   }
 
-  // the parts of its context a task starts with: those context names ([]:
+  // the parts of its context a task starts with: the parts given ([]:
   // none, a bare submon), else today's, which memory (its mon's view: by
   // default only without a repo), mcp and browser pick; or why not
   function parts_of(t: Record<string, unknown>, repo: boolean): Set<Part> | string {
     const one = (["memory", "mcp", "browser"] as const).find((k) => t[k] !== undefined);
-    if (t.context !== undefined && one !== undefined) {
-      return "give context or " + one + ", not both: context names every part it starts with";
+    if (t.parts !== undefined && one !== undefined) {
+      return "give parts or " + one + ", not both: parts names every part it starts with";
     }
-    if (t.context !== undefined) {
-      const named = Array.isArray(t.context) ? t.context.map((x) => text_of(x)) : null;
+    if (t.parts !== undefined) {
+      const named = Array.isArray(t.parts) ? t.parts.map((x) => text_of(x)) : null;
       const bad = named?.find((p) => !(PARTS as readonly string[]).includes(p));
       if (named === null || bad !== undefined) {
-        return (bad === undefined ? "context is a list of parts" : "no context part " + JSON.stringify(bad)) + ": of " + PARTS.join(", ") + "; [] for none";
+        return (bad === undefined ? "parts is a list of parts" : "no part " + JSON.stringify(bad)) + ": of " + PARTS.join(", ") + "; [] for none";
       }
       return new Set(named as Part[]);
     }
@@ -148,14 +148,14 @@ export namespace SubmonTool {
     const a = Team.get(mon);
     const base = HOOKS.pick(mon);
     if (a === null || base === null) {
-      return "No agent " + mon + ".";
+      return "No mon " + mon + ".";
     }
     const all = list(given);
     if (all.length === 0) {
       return "No tasks. Nothing started.";
     }
     if (!transients()) {
-      return "Subagents run as systemd user units, and systemd-run isn't here. Nothing started.";
+      return "Submons run as systemd user units, and systemd-run isn't here. Nothing started.";
     }
     const taken = new Set(Submon.list(mon).map((s) => s.name));
     // each task's branch and its repo's git folder, so no two clash
@@ -173,18 +173,18 @@ export namespace SubmonTool {
       const vendor = pick?.vendor;
       const bad = task === "" ? "no task text" :
         !NAME.test(name) ? "a name is 1 to 40 lowercase letters, digits and dashes" :
-        taken.has(name) ? "you have a subagent " + name + " already: pick another name, or leave it out" :
+        taken.has(name) ? "you have a submon " + name + " already: pick another name, or leave it out" :
         pick === null || vendor === undefined ? "no model " + (role.model ?? base.model) + "; one of " + [...offered].join(", ") :
         no_effort(base, role) ?? ("why" in top ? top.why : repo !== "" && !OWN_TOOLS.includes(vendor) ? pick.model + " has no tools of its own to work on a repo with: pick a model on a Claude or ChatGPT plan" : null);
       if (bad !== null || pick === null || "why" in top) {
         return refused(k, task, bad ?? "");
       }
       const parts = parts_of(t, top.dir !== "");
-      const report = t.report === undefined ? (script === "" ? "agent" : "none") : t.report === "agent" || t.report === "none" ? t.report : null;
+      const report = t.report === undefined ? (script === "" ? "mon" : "none") : t.report === "mon" || t.report === "none" ? t.report : null;
       if (typeof parts === "string" || report === null || (t.ephemeral !== undefined && typeof t.ephemeral !== "boolean")) {
-        return refused(k, task, typeof parts === "string" ? parts : report === null ? "report is agent or none" : "ephemeral is true or false");
+        return refused(k, task, typeof parts === "string" ? parts : report === null ? "report is mon or none" : "ephemeral is true or false");
       }
-      const no_lead = t.subagents !== undefined && typeof t.subagents !== "boolean" ? "subagents is true or false" : t.subagents !== true ? null : lead !== null ? "your workers lead none: subagents is your agent's to give" : t.ephemeral === true ? "a lead isn't ephemeral: its runs end while its workers work" : null;
+      const no_lead = t.lead !== undefined && typeof t.lead !== "boolean" ? "lead is true or false" : t.lead !== true ? null : lead !== null ? "your submons lead none: lead is your mon's to give" : t.ephemeral === true ? "a lead isn't ephemeral: its runs end while its submons work" : null;
       if (no_lead !== null) {
         return refused(k, task, no_lead);
       }
@@ -201,7 +201,7 @@ export namespace SubmonTool {
       }
       taken.add(name);
       branches.push({ git: top.git, branch });
-      out.push({ task, name, role, pick, account: ACCOUNTS[pick.vendor](a.claude), parts, repo: top.dir, base: top.dir === "" ? "" : Worktree.named(top.dir, text_of(t.base ?? "", "").trim() || "HEAD"), branch, write, report, ephemeral: t.ephemeral === true, lead: t.subagents === true });
+      out.push({ task, name, role, pick, account: ACCOUNTS[pick.vendor](a.claude), parts, repo: top.dir, base: top.dir === "" ? "" : Worktree.named(top.dir, text_of(t.base ?? "", "").trim() || "HEAD"), branch, write, report, ephemeral: t.ephemeral === true, lead: t.lead === true });
     }
     return out;
   }
@@ -252,9 +252,9 @@ export namespace SubmonTool {
   // unlisted skills
   function instructions(t: Task, folder: string): string {
     if (t.account.kind === "key") {
-      return "\n" + Prompts.prompt("instructions");
+      return "\n" + Prompts.prompt("agents-md");
     }
-    return t.account.provider === "claude" && t.repo !== "" && unlisted(folder) ? "\n" + Prompts.prompt("subagent-skills") : "";
+    return t.account.provider === "claude" && t.repo !== "" && unlisted(folder) ? "\n" + Prompts.prompt("submon-skills") : "";
   }
 
   // a name none of the mon's submons has: an adjective and an animal
@@ -272,7 +272,7 @@ export namespace SubmonTool {
   function start(mon: string, t: Task, view: Block[], script: string, lead: string | null): Submon | string {
     const a = Team.get(mon);
     if (a === null) {
-      return "No agent " + mon + ".";
+      return "No mon " + mon + ".";
     }
     const folder = path.join(DeviceTools.mon_dir(mon), "sessions", t.name);
     fs.mkdirSync(path.dirname(folder), { recursive: true });
@@ -287,7 +287,7 @@ export namespace SubmonTool {
     if (t.repo !== "") {
       Setup.arm(mon, t.repo, folder, dir);
     }
-    const media = t.parts.has("browser") && Browser.make(dir, id) ? Prompts.prompt("subagent-browser", { media: path.join(dir, MEDIA) }) : "";
+    const media = t.parts.has("browser") && Browser.make(dir, id) ? Prompts.prompt("submon-browser", { media: path.join(dir, MEDIA) }) : "";
     const own = "Your folder on this server's computer, where your own tools work: " + folder + (t.repo === "" ? "" : ", a worktree of " + t.repo + (t.branch === "" ? " at " + t.base + " on no branch; your edit tools are denied" : " on your branch " + t.branch + " from " + t.base)) + "." + instructions(t, folder) + (media === "" ? "" : "\n" + media);
     const { system, first } = Brief.submon(a, lead === null ? null : Submon.get(lead)?.name ?? null, view, t.repo !== "", own, HOOKS.tools, t.parts, Providers.skills(t.account));
     const model = Pick.model(t.pick.vendor, t.pick.model)?.id ?? t.pick.model;

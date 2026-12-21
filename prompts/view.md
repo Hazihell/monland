@@ -7,9 +7,8 @@ inside <chat> tags, as one-line summaries:
 
 Each message has a kind: user (the user's words), reply ({its} replies),
 tool ({its} tool calls, each with its result after it), echo (a tool result
-logged apart from its call), work (a message from another agent, a
-subagent, the timer, a job or a script, starting "[Name]", "[Subagent
-name]", "[Timer id]", "[Job id]" or "[Script name]"), ai (another AI's
+logged apart from its call), work (a message from any other sender,
+starting with its tag in brackets), ai (another AI's
 replies and tool calls, from an imported chat), note (the app's own notes,
 and memories from before this chat).
 

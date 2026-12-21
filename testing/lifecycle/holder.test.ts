@@ -35,7 +35,7 @@ test.concurrent("a command left running in the background keeps it at work past 
   const k = await Monhive.up();
   const t = tag();
   await fake.next(t + ": work", { what: "tool", calls: [["Bash", { command: gate(t) + " > bg.txt", run_in_background: true }]] });
-  const s = await k.work("subagent", "bg", t + ": work", repo());
+  const s = await k.work("submon", "bg", t + ": work", repo());
   await until("its first turn's end", () => s.logged().some((x) => x.ev.k === "turn"));
   expect((await s.page()).status).toBe("running");
   s.open(t);
@@ -53,7 +53,7 @@ test.concurrent("a project's own deny rule still stops its call", async () => {
   git(r, "add", ".");
   git(r, "commit", "-qm", "deny touch");
   await fake.next(t + ": work", { what: "tool", calls: [["Bash", { command: "touch denied-" + t }]] });
-  const s = await k.work("subagent", "dn", t + ": work", r);
+  const s = await k.work("submon", "dn", t + ": work", r);
 
   const done = await s.status("done");
   expect(done.log.find((x) => x.ev.k === "result")?.ev).toMatchObject({ error: true });

@@ -18,8 +18,8 @@ export type Calling = { id: string; tool: string; input: Record<string, unknown>
 
 // Monhive's one MCP server in Claude Code, the server's (ClaudeSub) and a
 // holder's (Code), which names each of its tools for the model
-// mcp__montroop__<name>
-export const MCP = "montroop";
+// mcp__monhive__<name>
+export const MCP = "monhive";
 export const MCP_PREFIX = "mcp__" + MCP + "__";
 
 // what a run did. began: the provider's session id, which resumes it;

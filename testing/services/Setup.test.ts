@@ -21,20 +21,20 @@ function repo(): string {
 test("a mon's worktree setup for a repo is set, shown, listed and cleared with its tools, and no other mon's", () => {
   const r = repo();
   const command = "cp \"$TROOP_REPO\"/.env* . 2>/dev/null; bun install --frozen-lockfile";
-  expect(Submons.act("setter1", { action: "setup", repo: r }, { as: "agent" })).toEqual({ text: "No worktree setup for " + r + ".", fail: false });
-  expect(Submons.act("setter1", { action: "setup", repo: r + "/", command }, { as: "agent" }).text).toStartWith("Set: ");
-  expect(Submons.act("setter1", { action: "setup", repo: r }, { as: "agent" })).toEqual({ text: "Worktree setup for " + r + ": " + command, fail: false });
-  expect(Submons.act("setter1", { action: "list" }, { as: "agent" }).text).toContain("\nWorktree setup for " + r + ": " + command);
-  expect(Submons.act("setter2", { action: "setup", repo: r }, { as: "agent" })).toEqual({ text: "No worktree setup for " + r + ".", fail: false });
-  expect(Submons.act("setter2", { action: "list" }, { as: "agent" }).text.split("\n").slice(0, -1)).toEqual(["You have no subagents."]);
+  expect(Submons.act("setter1", { action: "setup", repo: r }, { as: "mon" })).toEqual({ text: "No worktree setup for " + r + ".", fail: false });
+  expect(Submons.act("setter1", { action: "setup", repo: r + "/", command }, { as: "mon" }).text).toStartWith("Set: ");
+  expect(Submons.act("setter1", { action: "setup", repo: r }, { as: "mon" })).toEqual({ text: "Worktree setup for " + r + ": " + command, fail: false });
+  expect(Submons.act("setter1", { action: "list" }, { as: "mon" }).text).toContain("\nWorktree setup for " + r + ": " + command);
+  expect(Submons.act("setter2", { action: "setup", repo: r }, { as: "mon" })).toEqual({ text: "No worktree setup for " + r + ".", fail: false });
+  expect(Submons.act("setter2", { action: "list" }, { as: "mon" }).text.split("\n").slice(0, -1)).toEqual(["You have no submons."]);
 
-  expect(Submons.act("setter1", { action: "setup", repo: r, command: "" }, { as: "agent" })).toEqual({ text: "Cleared the worktree setup for " + r + ".", fail: false });
-  expect(Submons.act("setter1", { action: "setup", repo: r }, { as: "agent" })).toEqual({ text: "No worktree setup for " + r + ".", fail: false });
+  expect(Submons.act("setter1", { action: "setup", repo: r, command: "" }, { as: "mon" })).toEqual({ text: "Cleared the worktree setup for " + r + ".", fail: false });
+  expect(Submons.act("setter1", { action: "setup", repo: r }, { as: "mon" })).toEqual({ text: "No worktree setup for " + r + ".", fail: false });
 });
 
 test("a mon is told to agree a repo's setup once, never for a repo with a setup, and each mon for itself", () => {
   const [bare, set] = [repo(), repo()];
-  Submons.act("asker1", { action: "setup", repo: set, command: "true" }, { as: "agent" });
+  Submons.act("asker1", { action: "setup", repo: set, command: "true" }, { as: "mon" });
   expect([Setup.mark_asked("asker1", bare), Setup.mark_asked("asker1", bare)]).toEqual([true, false]);
   expect(Setup.mark_asked("asker1", set)).toBe(false);
   expect(Setup.mark_asked("asker2", bare)).toBe(true);
@@ -42,20 +42,20 @@ test("a mon is told to agree a repo's setup once, never for a repo with a setup,
 
 test("a setup is for a git repo only", () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "plain-"));
-  const out = Submons.act("setter3", { action: "setup", repo: dir, command: "true" }, { as: "agent" });
+  const out = Submons.act("setter3", { action: "setup", repo: dir, command: "true" }, { as: "mon" });
   expect(out.fail).toBe(true);
   expect(out.text).toStartWith(dir + " is no git repository");
 });
 
 test("a setup command needs its repo", () => {
-  expect(Submons.act("setter4", { action: "setup", command: "true" }, { as: "agent" })).toEqual({ text: "A setup is for a repo: give repo with command.", fail: true });
+  expect(Submons.act("setter4", { action: "setup", command: "true" }, { as: "mon" })).toEqual({ text: "A setup is for a repo: give repo with command.", fail: true });
 });
 
 test("a failed setup runs once, and is told again to each holder till its run began", async () => {
   const r = repo();
   const worktree = fs.mkdtempSync(path.join(os.tmpdir(), "worktree-"));
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "holder-"));
-  Submons.act("setter5", { action: "setup", repo: r, command: "echo ran >> ../runs-" + path.basename(worktree) + "; echo broken >&2; exit 2" }, { as: "agent" });
+  Submons.act("setter5", { action: "setup", repo: r, command: "echo ran >> ../runs-" + path.basename(worktree) + "; echo broken >&2; exit 2" }, { as: "mon" });
   Setup.arm("setter5", r, worktree, dir);
   const told: Ev[] = [];
 
@@ -73,7 +73,7 @@ test("a setup's output and errors are told in the order it wrote them", async ()
   const r = repo();
   const worktree = fs.mkdtempSync(path.join(os.tmpdir(), "worktree-"));
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "holder-"));
-  Submons.act("setter6", { action: "setup", repo: r, command: "for i in 1 2 3 4 5 6; do echo out$i; echo err$i >&2; done; exit 1" }, { as: "agent" });
+  Submons.act("setter6", { action: "setup", repo: r, command: "for i in 1 2 3 4 5 6; do echo out$i; echo err$i >&2; done; exit 1" }, { as: "mon" });
   Setup.arm("setter6", r, worktree, dir);
   const told: Ev[] = [];
 

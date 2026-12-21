@@ -81,9 +81,9 @@ export namespace Capacity {
     // what's available rounded down, never told as more than it is
     const head = s.cores + " cores, " + Math.round((100 * s.busy) / s.cores) + "% busy; memory " + gb(Math.floor((s.available / GB) * 10) * (GB / 10)) + " available of " + gb(s.total) + "; ";
     if (s.running === 0) {
-      return head + "no subagents running";
+      return head + "no submons running";
     }
-    const all = s.running + (s.running === 1 ? " subagent" : " subagents") + " running across all agents";
+    const all = s.running + (s.running === 1 ? " submon" : " submons") + " running across all mons";
     const own = s.mine === 0 ? ", none of them yours" : s.mine === s.running ? (s.running === 1 ? ", yours" : ", all of them yours") : ", " + s.mine + " of them yours";
     if (s.used.memory === null) {
       return head + all + own + (s.running === 1 ? ": its use isn't measured yet" : ": their use isn't measured yet");
@@ -93,7 +93,7 @@ export namespace Capacity {
 
   // why nothing may start now; null: it may
   export function refused(s: State): string | null {
-    return s.available >= FLOOR ? null : "Only " + Math.floor(s.available / MB) + " MB of memory is available on this computer, under the " + FLOOR / GB + " GB kept free so it doesn't run out. Nothing started: wait for some subagents to end, or do the work yourself. This computer: " + said(s) + ".";
+    return s.available >= FLOOR ? null : "Only " + Math.floor(s.available / MB) + " MB of memory is available on this computer, under the " + FLOOR / GB + " GB kept free so it doesn't run out. Nothing started: wait for some submons to end, or do the work yourself. This computer: " + said(s) + ".";
   }
 
   // what a submon uses, or used in its last run, as its

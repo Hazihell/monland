@@ -19,7 +19,7 @@ const NONE: ReadonlySet<string> = new Set();
 // a mon's turn, a mon's goal check; overview: Overview's block, if
 // on
 type For =
-  | { kind: "agent"; chat: Chat; overview: string | null }
+  | { kind: "mon"; chat: Chat; overview: string | null }
   | { kind: "goal"; overview: string | null };
 
 // what a submon is told beside its view, in one place for every kind
@@ -45,13 +45,13 @@ export namespace Brief {
   // message. A bare one (no parts) is told only how to report: to its
   // mon, or to the lead (its name) that started it
   export function submon(mon: { id: string; name: string }, lead: string | null, view: Block[], repo: boolean, own: string, tools: Tools | null, parts: ReadonlySet<Part>, own_skills: ReadonlySet<string>): { system: string; first: Block[] } {
-    const by = lead === null ? mon.name + ", one of the user's AI agents in Montroop," : lead + ", a subagent of " + mon.name + " (one of the user's AI agents in Montroop),";
-    const intro = Prompts.prompt("subagent", { by, agent: lead ?? mon.name });
+    const by = lead === null ? mon.name + ", one of the user's mons (their AI agents in Monhive)," : lead + ", a submon of " + mon.name + " (one of the user's mons, their AI agents in Monhive),";
+    const intro = Prompts.prompt("submon", { by, to: lead ?? mon.name });
     if (parts.size === 0) {
       return { system: intro, first: [] };
     }
     const pins = parts.has("pins") ? Pins.block(mon.id, false).text.trim() : "";
-    const told = view.length === 0 ? [] : [{ text: Prompts.prompt("view", { whose: mon.name + "'s", who: mon.name, its: "its" }) + "\n\n" + Prompts.prompt("subagent-view") + "\n\n", mark: false }, ...view];
+    const told = view.length === 0 ? [] : [{ text: Prompts.prompt("view", { whose: mon.name + "'s", who: mon.name, its: "its" }) + "\n\n" + Prompts.prompt("submon-view") + "\n\n", mark: false }, ...view];
     const shared = [intro, pins, ...(repo ? told.map((b) => b.text.trim()) : [])].filter((t) => t !== "").join("\n\n");
     const dir = tools === null ? undefined : Tools.mon_of(tools, mon.id)?.mem.dir;
     const kit = tools === null || dir === undefined ? [] : [...(parts.has("devices") ? [Tools.devices(tools, mon.id, dir, mon.name)] : []), ...(parts.has("skills") ? [Tools.skills(tools, own_skills)] : [])];

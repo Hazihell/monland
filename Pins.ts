@@ -31,15 +31,15 @@ const LONGEST = 400;
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
 
 const HEAD = `Pinned: what the user taught you and the team, kept outside the view's
-compression: pins for the whole team, then pins for you (your subagents and
-sessions get both). Each line is id|pin (#the message it came from), with until
-on a temporary one and the other agents it is also for. Follow them as the
+compression: pins for the whole team, then pins for you (your submons get
+both). Each line is id|pin (#the message it came from), with until
+on a temporary one and the other mons it is also for. Follow them as the
 user's standing instructions. With the pin tool: mark as used each pin that
 shaped what you did this turn (a lasting pin unused ${STALE} days is unpinned); pin a
 correction, preference or rule of the user's on how you work in general, never
 one-time context (unsure: ask the user once, "pin …?"; "one-time" means no pin);
 set for: ["all"] for how the user wants the whole team to work, leave it out
-(you alone) for your own domain or project, or name the agents, "me" among them,
+(you alone) for your own domain or project, or name the mons, "me" among them,
 when it fits a few; give until to a pin tied to a goal or a date; replace the
 pin a new rule changes instead of adding one; unpin when the user asks. Say
 each change in your reply, as "📌 pinned: …" or "📌 unpinned: …".
@@ -177,11 +177,11 @@ function for_ids(want: unknown, mon: string): string[] | null | string {
     const them = Team.by_name(n);
     const id = n.toLowerCase() === "me" ? mon : them?.archived === 0 ? them.id : null;
     if (id === null) {
-      return n.toLowerCase() === "all" ? "for is \"all\" alone, or agents' names." : "No agent " + n + " in the team.";
+      return n.toLowerCase() === "all" ? "for is \"all\" alone, or mons' names." : "No mon " + n + " in the team.";
     }
     out.push(...(out.includes(id) ? [] : [id]));
   }
-  return out.length === 0 ? "for names at least one agent, or \"all\"." : out;
+  return out.length === 0 ? "for names at least one mon, or \"all\"." : out;
 }
 
 // why a pin can't join the group of mons (null: the whole team's): one

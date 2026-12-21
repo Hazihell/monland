@@ -352,7 +352,7 @@ export namespace Codex {
       return resume;
     }
     const developer = [launch.system, launch.own].filter((s) => s !== "").join("\n\n");
-    const r = await server.ask("thread/start", { ...shared, ...(developer === "" ? {} : { developerInstructions: developer }), dynamicTools: launch.tools.length === 0 ? [] : [{ type: "namespace", name: MCP, description: "Montroop's tools.", tools: launch.tools.map(tool) }] });
+    const r = await server.ask("thread/start", { ...shared, ...(developer === "" ? {} : { developerInstructions: developer }), dynamicTools: launch.tools.length === 0 ? [] : [{ type: "namespace", name: MCP, description: "Monhive's tools.", tools: launch.tools.map(tool) }] });
     const id = str(get(get(r, "thread"), "id"));
     if (id === undefined) {
       throw new Error("Codex started no thread.");

@@ -152,7 +152,7 @@ const TREE: Cmd = { use: "troop", about: "Montroop: open your server's address i
   { use: "message <mon> <text>", about: "a script's message to a mon (as TROOP_TOKEN's mon, at TROOP_URL; - reads stdin)" },
   { use: "notify <text> [--url U]", about: "a script's notification to your browsers" },
   { use: "subagent", about: "a script's subagents, as its token's mon's", kids: [
-    { use: "start --brief <file|->", about: "start one; --name, --model, --effort, --context bare|view,pins,devices,skills,mcp,browser, --repo, --base, --branch, --no-write, --report none|agent, --ephemeral, --wait (print its result once done)" },
+    { use: "start --brief <file|->", about: "start one; --name, --model, --effort, --context bare|view,pins,devices,skills,mcp,browser, --repo, --base, --branch, --no-write, --report none|mon, --ephemeral, --wait (print its result once done)" },
     { use: "send <name> <text> [--queue]", about: "a message to it (- reads stdin)" },
     { use: "read <name> [--after N] [--n N]", about: "its state, result and latest lines" },
     { use: "stop <name> [--why W]", about: "stop it" },

@@ -97,7 +97,7 @@ export namespace Cleanup {
       return { text: ask + "Its folder isn't in git, so archiving deletes it, though it holds no file.", note: "", options: OPTIONS };
     }
     if (at.commits === null || at.entries === null || at.commits + files === 0) {
-      return { text: ask + "Montroop couldn't tell what archiving it would delete.", note: clipped(r.why, NOTE), options: OPTIONS };
+      return { text: ask + "Monhive couldn't tell what archiving it would delete.", note: clipped(r.why, NOTE), options: OPTIONS };
     }
     const commits = at.commits > 0 ? [count(at.commits, "commit")] : [];
     const held = [...commits, ...(files > 0 ? [count(files, "file") + " (" + size_show(at.entries.reduce((n, e) => n + e.bytes, 0)) + ")"] : [])].join(" and ");

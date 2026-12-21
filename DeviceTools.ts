@@ -153,7 +153,7 @@ export namespace DeviceTools {
         case "drop": {
           const mon = path.basename(String(input.agent));
           if (mon === "main" || mon === "jobs" || mon === "") {
-            return { text: "Not an agent's folder: " + mon, fail: true };
+            return { text: "Not a mon's folder: " + mon, fail: true };
           }
           await halt(mon);
           fs.rmSync(mon_dir(mon), { recursive: true, force: true });

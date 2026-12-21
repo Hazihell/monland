@@ -17,7 +17,7 @@ import { Wire, type Told } from "./Wire.ts";
 import { wake_text, type Wake } from "./lib/wake.ts";
 
 // who a submon is in its mon's chat
-const SUBMON = "Subagent ";
+const SUBMON = "Submon ";
 
 export type Status = "running" | "done" | "failed" | "stopped";
 
@@ -36,7 +36,7 @@ type Step = "ended" | "failed" | "stop" | "run";
 // holders so far; unit, sock: the latest one's systemd unit and socket, as
 // named at its launch; last: its latest words; script: the name of the
 // token whose script started it ("": its mon); parent: the id of the
-// submon that started it ("": its mon); report: "agent" if its end
+// submon that started it ("": its mon); report: "mon" if its end
 // wakes whoever started it, "none" if nothing does; ephemeral: 1 if it's
 // archived once its run is over; asks: how many messages whoever started
 // it has sent it, which tells which of the tasks it was given a device's
@@ -49,7 +49,7 @@ export type Submon = {
   script: string; parent: string; report: Report; ephemeral: number; asks: number;
 };
 
-export type Report = "agent" | "none";
+export type Report = "mon" | "none";
 
 // report: what the submon gave as the run's result
 export type Run = { session: string; n: number; prompt: string; status: Status; attempts: number; why: string; report: string; started: number; ended: number | null };
@@ -97,7 +97,7 @@ const NEXT: Record<Status, Partial<Record<Step, Status>>> = {
 // default) has the table rebuilt with this version's columns, its rows
 // copied as far as they allow. Otherwise columns a later version added stay.
 const TABLES: Record<string, string[]> = {
-  work_sessions   : ["id text primary key", "name text not null", "agent text not null", "repo text not null", "base text not null", "branch text not null", "worktree text not null", "account text not null", "model text not null", "provider text not null default ''", "effort text not null default ''", "memory integer not null default 0", "write integer not null default 1", "dir text not null", "status text not null", "sdk text not null default ''", "ack integer not null default 0", "launches integer not null default 0", "unit text not null default ''", "sock text not null default ''", "last text not null default ''", "made integer not null", "at integer not null", "archived integer not null default 0", "script text not null default ''", "report text not null default 'agent'", "ephemeral integer not null default 0", "parent text not null default ''", "asks integer not null default 0"],
+  work_sessions   : ["id text primary key", "name text not null", "agent text not null", "repo text not null", "base text not null", "branch text not null", "worktree text not null", "account text not null", "model text not null", "provider text not null default ''", "effort text not null default ''", "memory integer not null default 0", "write integer not null default 1", "dir text not null", "status text not null", "sdk text not null default ''", "ack integer not null default 0", "launches integer not null default 0", "unit text not null default ''", "sock text not null default ''", "last text not null default ''", "made integer not null", "at integer not null", "archived integer not null default 0", "script text not null default ''", "report text not null default 'mon'", "ephemeral integer not null default 0", "parent text not null default ''", "asks integer not null default 0"],
   work_runs       : ["session text not null", "n integer not null", "prompt text not null", "status text not null", "attempts integer not null default 1", "why text not null default ''", "report text not null default ''", "started integer not null", "ended integer", "primary key (session, n)"],
   work_says       : ["id text primary key", "session text not null", "text text not null", "mode text not null default 'steer'", "heard integer not null default 0", "at integer not null"],
   work_calls      : ["id text primary key", "session text not null", "tool text not null", "input text not null", "out text", "at integer not null"],
@@ -275,7 +275,7 @@ export namespace Submon {
       return [];
     }
     const left = to === "failed" ? (db.query(LEAD_SUBMONS + " order by made, name").all(s.id) as Array<{ name: string }>).map((w) => w.name) : [];
-    return kept(db, { id: "session " + s.id + " " + about, agent: s.agent, session: s.parent, text: wake_text("subagent", s.name, to + ": " + Wire.clip(text.trim() || NOTHING) + (left.length === 0 ? "" : "\n\nIts workers still at work: " + left.join(", ") + ".")) });
+    return kept(db, { id: "session " + s.id + " " + about, agent: s.agent, session: s.parent, text: wake_text("submon", s.name, to + ": " + Wire.clip(text.trim() || NOTHING) + (left.length === 0 ? "" : "\n\nIts submons still at work: " + left.join(", ") + ".")) });
   }
 
   // its done wake, once per run, kept once its run is done and nothing is
@@ -287,7 +287,7 @@ export namespace Submon {
     if (s === null || latest === null || s.status !== "done" || s.report === "none" || busy(db, id) || jobs(id)) {
       return [];
     }
-    return kept(db, { id: "session " + id + " done " + latest.n + "." + latest.attempts, agent: s.agent, session: s.parent, text: wake_text("subagent", s.name, "done: " + Wire.clip(latest.report.trim() || NOTHING)) });
+    return kept(db, { id: "session " + id + " done " + latest.n + "." + latest.attempts, agent: s.agent, session: s.parent, text: wake_text("submon", s.name, "done: " + Wire.clip(latest.report.trim() || NOTHING)) });
   }
 
   // whether a submon of its is at work, a wake waits for it, a message to
@@ -306,7 +306,7 @@ export namespace Submon {
   // call's id, so a call taken again keeps it once
   export function message(id: string, call: string, text: string): Effect[] {
     const s = get(id);
-    return s === null ? [] : kept(opened(), { id: "session " + id + " message " + call, agent: s.agent, session: s.parent, text: wake_text("subagent", s.name, "says: " + Wire.clip(text.trim())) });
+    return s === null ? [] : kept(opened(), { id: "session " + id + " message " + call, agent: s.agent, session: s.parent, text: wake_text("submon", s.name, "says: " + Wire.clip(text.trim())) });
   }
 
   // a message from whoever started it: a new task, after which a device's

@@ -7,39 +7,39 @@ import { Submons } from "../../Submons.ts";
 import { Tools } from "../../Tools.ts";
 import type { Ev } from "../../Wire.ts";
 
-const mine = Submon.add({ id: "0123abcd", name: "mine", agent: "owner1", repo: "/repo", base: "main", branch: "troop/mine", worktree: "/repo-mine", provider: "claude", account: "", model: "claude-haiku-5-5", effort: "low", memory: 0, write: 1, dir: path.join(DIR, "sessions", "0123abcd"), script: "", parent: "", report: "agent", ephemeral: 0 }, "the first message");
+const mine = Submon.add({ id: "0123abcd", name: "mine", agent: "owner1", repo: "/repo", base: "main", branch: "troop/mine", worktree: "/repo-mine", provider: "claude", account: "", model: "claude-haiku-5-5", effort: "low", memory: 0, write: 1, dir: path.join(DIR, "sessions", "0123abcd"), script: "", parent: "", report: "mon", ephemeral: 0 }, "the first message");
 
-test("an agent's subagent tool lists only its own subagents", () => {
-  expect(Submons.act("owner1", { action: "list" }, { as: "agent" }).text.split("\n")[0]).toBe("mine: running, branch troop/mine");
-  expect(Submons.act("other1", { action: "list" }, { as: "agent" }).text.split("\n")[0]).toBe("You have no subagents.");
+test("a mon's submon tool lists only its own submons", () => {
+  expect(Submons.act("owner1", { action: "list" }, { as: "mon" }).text.split("\n")[0]).toBe("mine: running, branch troop/mine");
+  expect(Submons.act("other1", { action: "list" }, { as: "mon" }).text.split("\n")[0]).toBe("You have no submons.");
 });
 
-test("another agent can't read, send to, stop or archive a subagent", () => {
+test("another mon can't read, send to, stop or archive a submon", () => {
   for (const action of ["read", "send", "stop", "archive"]) {
-    expect([action, Submons.act("other1", { action, name: "mine", text: "hello", request: "r-1" }, { as: "agent" })]).toEqual([action, { text: "You have no subagent \"mine\". Yours: none.", fail: true }]);
+    expect([action, Submons.act("other1", { action, name: "mine", text: "hello", request: "r-1" }, { as: "mon" })]).toEqual([action, { text: "You have no submon \"mine\". Yours: none.", fail: true }]);
   }
   expect(Submon.get(mine.id)).toMatchObject({ status: "running", archived: 0 });
   expect(Submon.says(mine.id)).toEqual([]);
 });
 
-test("a message sent with the subagent tool needs a request, so a retry sends it once", () => {
-  expect(Submons.act("owner1", { action: "send", name: "mine", text: "hello" }, { as: "agent" })).toEqual({ text: "send needs a request: an id of your own for this message (any new text); on a retry, the same one, so it's sent once.", fail: true });
+test("a message sent with the submon tool needs a request, so a retry sends it once", () => {
+  expect(Submons.act("owner1", { action: "send", name: "mine", text: "hello" }, { as: "mon" })).toEqual({ text: "send needs a request: an id of your own for this message (any new text); on a retry, the same one, so it's sent once.", fail: true });
 });
 
-test("the subagent tool an agent is given says send needs a request", () => {
-  const submon = Tools.list().find((t) => t.name === "subagent");
+test("the submon tool a mon is given says send needs a request", () => {
+  const submon = Tools.list().find((t) => t.name === "submon");
   expect(submon?.schema).toHaveProperty("properties.request.description", "send needs a request: an id of your own for this message (any new text); on a retry, the same one, so it's sent once.");
 });
 
-test("a subagent's read shows the usage limit its run waits out", () => {
+test("a submon's read shows the usage limit its run waits out", () => {
   fs.mkdirSync(mine.dir, { recursive: true });
   fs.writeFileSync(path.join(mine.dir, "log.jsonl"), JSON.stringify({ seq: 1, at: 1, ev: { k: "limit", until: Date.now() + 3600e3 } }) + "\n");
-  expect(Submons.act("owner1", { action: "read", name: "mine" }, { as: "agent" }).text).toMatch(/\n1 limit: waits for a usage limit, till .*\d\d:\d\d$/);
+  expect(Submons.act("owner1", { action: "read", name: "mine" }, { as: "mon" }).text).toMatch(/\n1 limit: waits for a usage limit, till .*\d\d:\d\d$/);
 });
 
 // a submon on a ChatGPT plan, its log as given, as the app lists it
 function listed(id: string, log: Ev[]): ReturnType<typeof Submons.row> {
-  const s = Submon.add({ id, name: "s-" + id, agent: "owner2", repo: "", base: "", branch: "", worktree: "/scratch/owner2/sessions/s-" + id, provider: "openai", account: "chatgpt", model: "gpt-6.2-astra", effort: "high", memory: 0, write: 1, dir: path.join(DIR, "sessions", id), script: "", parent: "", report: "agent", ephemeral: 0 }, "tally the herons");
+  const s = Submon.add({ id, name: "s-" + id, agent: "owner2", repo: "", base: "", branch: "", worktree: "/scratch/owner2/sessions/s-" + id, provider: "openai", account: "chatgpt", model: "gpt-6.2-astra", effort: "high", memory: 0, write: 1, dir: path.join(DIR, "sessions", id), script: "", parent: "", report: "mon", ephemeral: 0 }, "tally the herons");
   fs.mkdirSync(s.dir, { recursive: true });
   fs.writeFileSync(path.join(s.dir, "log.jsonl"), log.map((ev, k) => JSON.stringify({ seq: k + 1, at: Date.now() + k, ev }) + "\n").join(""));
   return Submons.row(s);
@@ -65,32 +65,32 @@ test("one lists its latest line as a tool call's while that is its latest, and a
   expect(listed("89abcd05", [call, { k: "text", text: "Tested." }])).toMatchObject({ last: "Tested.", tool: false });
 });
 
-test("an agent's subagent tool lists each lead's workers under it, and a lead's lists and reaches only its own workers", () => {
-  const add = (id: string, name: string, parent: string) => Submon.add({ id, name, agent: "owner3", repo: "", base: "", branch: "", worktree: "/scratch/owner3/sessions/" + name, provider: "claude", account: "", model: "claude-haiku-5-5", effort: "low", memory: 0, write: 1, dir: path.join(DIR, "sessions", id), script: "", parent, report: "agent", ephemeral: 0 }, "the task of " + name);
+test("a mon's submon tool lists each lead's submons under it, and a lead's lists and reaches only its own submons", () => {
+  const add = (id: string, name: string, parent: string) => Submon.add({ id, name, agent: "owner3", repo: "", base: "", branch: "", worktree: "/scratch/owner3/sessions/" + name, provider: "claude", account: "", model: "claude-haiku-5-5", effort: "low", memory: 0, write: 1, dir: path.join(DIR, "sessions", id), script: "", parent, report: "mon", ephemeral: 0 }, "the task of " + name);
   const lead = add("3a000001", "lead", "");
   add("3a000002", "worker", lead.id);
   add("3a000003", "loner", "");
 
-  const rows = Submons.act("owner3", { action: "list" }, { as: "agent" }).text.split("\n").slice(0, 3);
-  expect(rows.toSorted()).toEqual(["  worker (lead's worker): running", "lead: running", "loner: running"]);
-  expect(rows[rows.indexOf("lead: running") + 1]).toBe("  worker (lead's worker): running");
-  expect(Submons.act("owner3", { action: "list" }, { as: "subagent", id: lead.id }).text.split("\n")[0]).toBe("worker: running");
-  expect(Submons.act("owner3", { action: "stop", name: "loner" }, { as: "subagent", id: lead.id })).toEqual({ text: "You have no subagent \"loner\". Yours: worker.", fail: true });
-  expect(Submons.act("owner3", { action: "setup", repo: "/repo" }, { as: "subagent", id: lead.id })).toEqual({ text: "action is start, send, read, stop, list or archive.", fail: true });
+  const rows = Submons.act("owner3", { action: "list" }, { as: "mon" }).text.split("\n").slice(0, 3);
+  expect(rows.toSorted()).toEqual(["  worker (lead's submon): running", "lead: running", "loner: running"]);
+  expect(rows[rows.indexOf("lead: running") + 1]).toBe("  worker (lead's submon): running");
+  expect(Submons.act("owner3", { action: "list" }, { as: "submon", id: lead.id }).text.split("\n")[0]).toBe("worker: running");
+  expect(Submons.act("owner3", { action: "stop", name: "loner" }, { as: "submon", id: lead.id })).toEqual({ text: "You have no submon \"loner\". Yours: worker.", fail: true });
+  expect(Submons.act("owner3", { action: "setup", repo: "/repo" }, { as: "submon", id: lead.id })).toEqual({ text: "action is start, send, read, stop, list or archive.", fail: true });
 });
 
-test("stopping a failed subagent stops it", () => {
-  const s = Submon.add({ id: "4b000001", name: "broke", agent: "owner4", repo: "", base: "", branch: "", worktree: "/scratch/owner4/sessions/broke", provider: "claude", account: "", model: "claude-haiku-5-5", effort: "low", memory: 0, write: 1, dir: path.join(DIR, "sessions", "4b000001"), script: "", parent: "", report: "agent", ephemeral: 0 }, "a task that fails");
+test("stopping a failed submon stops it", () => {
+  const s = Submon.add({ id: "4b000001", name: "broke", agent: "owner4", repo: "", base: "", branch: "", worktree: "/scratch/owner4/sessions/broke", provider: "claude", account: "", model: "claude-haiku-5-5", effort: "low", memory: 0, write: 1, dir: path.join(DIR, "sessions", "4b000001"), script: "", parent: "", report: "mon", ephemeral: 0 }, "a task that fails");
   Submon.move(s.id, "failed", "it broke", null, () => false);
-  expect(Submons.act("owner4", { action: "stop", name: "broke" }, { as: "agent" }).text).toStartWith("Stopped broke. Its folder stays");
+  expect(Submons.act("owner4", { action: "stop", name: "broke" }, { as: "mon" }).text).toStartWith("Stopped broke. Its folder stays");
   expect(Submon.get(s.id)?.status).toBe("stopped");
 });
 
-test("a finished subagent is new till whoever started it is told it's done, and one that tells no one never is", () => {
-  const add = (id: string, report: "agent" | "none") => Submon.add({ id, name: "s-" + id, agent: "owner5", repo: "", base: "", branch: "", worktree: "/scratch/owner5/sessions/s-" + id, provider: "claude", account: "", model: "claude-haiku-5-5", effort: "low", memory: 0, write: 1, dir: path.join(DIR, "sessions", id), script: "", parent: "", report, ephemeral: 0 }, "a task");
+test("a finished submon is new till whoever started it is told it's done, and one that tells no one never is", () => {
+  const add = (id: string, report: "mon" | "none") => Submon.add({ id, name: "s-" + id, agent: "owner5", repo: "", base: "", branch: "", worktree: "/scratch/owner5/sessions/s-" + id, provider: "claude", account: "", model: "claude-haiku-5-5", effort: "low", memory: 0, write: 1, dir: path.join(DIR, "sessions", id), script: "", parent: "", report, ephemeral: 0 }, "a task");
   const end = (id: string) => Submon.apply(id, { seq: 1, at: 1, ev: { k: "end", ok: true, text: "Done." } }, () => false);
   const untold = (id: string) => Submons.row(Submon.get(id) as Submon).untold;
-  const told = add("5c000001", "agent");
+  const told = add("5c000001", "mon");
   const quiet = add("5c000002", "none");
 
   const wakes = end(told.id).flatMap((f) => (f.do === "wake" ? [f.wake.id] : []));

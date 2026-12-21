@@ -36,14 +36,14 @@ const LOGO = "logo";
 
 const FIRST_ABOUT = "The user's assistant and first point of contact.";
 
-const TEXTS = ["name", "about", "picture", "prompt", "claude"];
+const TEXTS = ["name", "about", "picture", "prompt", "account"];
 
 // what a mon sets of its own settings (the settings tool), and what only
 // the owner changes, in the app, with why
-const MINE = ["name", "about", "picture", "prompt", "rules", "model", "effort", "leader", "lines"];
+const MINE = ["name", "about", "picture", "prompt", "instructions", "model", "effort", "overview", "overview_lines"];
 const OWNERS: Record<string, string> = {
   manage : "Manage mons, which gives power over the other mons, is the user's to turn on or off, in your settings in the app.",
-  claude : "Your Claude account is the user's to pick, in your settings in the app.",
+  account: "Your Claude account is the user's to pick, in your settings in the app.",
   mcp    : "The MCP servers are switched for every mon at once, by the user in the app.",
 };
 
@@ -70,7 +70,7 @@ export namespace Team {
       return null;
     }
     const id = new_id();
-    db.query("insert into agents (id, name, about, picture, prompt, made) values (?, ?, ?, ?, null, 0)").run(id, "Montroop", FIRST_ABOUT, LOGO);
+    db.query("insert into agents (id, name, about, picture, prompt, made) values (?, ?, ?, ?, null, 0)").run(id, "Monhive", FIRST_ABOUT, LOGO);
     return id;
   }
 
@@ -100,7 +100,7 @@ export namespace Team {
   }
 
   export function default_prompt(name: string): string {
-    return Prompts.prompt("agent", { Name: name });
+    return Prompts.prompt("mon", { Name: name });
   }
 
   // the fields a form sent, checked: a text saying what's wrong, or the
@@ -113,7 +113,7 @@ export namespace Team {
     const picture = text("picture").trim() || head_random();
     const own = text("prompt").trim();
     const was = id === null ? "" : get(id)?.claude ?? "";
-    const sent = typeof field(x, "claude") === "string" ? text("claude").trim() : null;
+    const sent = typeof field(x, "account") === "string" ? text("account").trim() : null;
     const claude = sent === null ? was : sent === config.PERSONAL ? "" : sent;
     const taken = by_name(name);
     if (name === "" || name.length > NAME) {
@@ -123,7 +123,7 @@ export namespace Team {
       return "A name has no @.";
     }
     if (taken !== null && taken.id !== id) {
-      return taken.name + " is taken" + (taken.archived === 0 ? "." : ", by an archived agent.");
+      return taken.name + " is taken" + (taken.archived === 0 ? "." : ", by an archived mon.");
     }
     if (about === "" || about.length > ABOUT || /[\r\n]/.test(about)) {
       return "A description is one line of 1 to " + ABOUT + " characters.";
@@ -174,8 +174,8 @@ export namespace Team {
     if (odd !== undefined) {
       return "No setting " + odd + ": set takes " + MINE.join(", ") + ".";
     }
-    if (given.includes("lines") && !(given.includes("leader") ? change.leader === true : overview)) {
-      return "lines is Leader mode's: set it with leader true, or once Leader mode is on.";
+    if (given.includes("overview_lines") && !(given.includes("overview") ? change.overview === true : overview)) {
+      return "overview_lines is Overview's: set it with overview true, or once Overview is on.";
     }
     return null;
   }

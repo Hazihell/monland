@@ -51,7 +51,7 @@ async function replies(k: Monhive, from: string): Promise<string[]> {
 // away, which every call on the account then meets till fake.lift(reset)
 async function summary_model_limited(k: Monhive, t: string, reset: number): Promise<void> {
   await fake.next(t + ": one", { what: "reply", text: t + "-answer, a long reply the compactor summarizes. ".repeat(14) });
-  await fake.next("Compaction: " + t + "-answer", { what: "error", kind: "usage-limit", reset });
+  await fake.next("Summary: " + t + "-answer", { what: "error", kind: "usage-limit", reset });
   await k.tell(t + ": one");
   await until("its compactor to wait on the limit", async () => (await state(k)).again?.limit === true);
 }
@@ -65,7 +65,7 @@ test.concurrent("a compactor call waiting out a usage limit asks again as soon a
   await fake.next(t + ": hi", { what: "reply", text: t + "-other" });
   await k.tell(t + ": hi", await other(k));
 
-  await until("its compactor asked again", async () => (await fake.seen("Compaction: " + t + "-answer")).length >= 2);
+  await until("its compactor asked again", async () => (await fake.seen("Summary: " + t + "-answer")).length >= 2);
 });
 
 test.concurrent("a new message asks the service again rather than wait behind a usage limit that's gone", async () => {
@@ -94,7 +94,7 @@ test.concurrent("a chat waiting out a usage limit goes on as soon as another cal
   await until("its reply", async () => (await replies(k, t + ": go")).length > 0);
 });
 
-test.concurrent("a subagent waiting out a usage limit goes on as soon as another subagent's call on its account gets through", async () => {
+test.concurrent("a submon waiting out a usage limit goes on as soon as another submon's call on its account gets through", async () => {
   const k = await Monhive.up();
   const t = tag();
   const reset = away();
@@ -107,7 +107,7 @@ test.concurrent("a subagent waiting out a usage limit goes on as soon as another
   expect((await s.status("done")).runs).toMatchObject([{ n: 1, status: "done", attempts: 1 }]);
 });
 
-test.concurrent("a message to a subagent waiting out a usage limit has it ask again", async () => {
+test.concurrent("a message to a submon waiting out a usage limit has it ask again", async () => {
   const k = await Monhive.up();
   const t = tag();
   const reset = away();
@@ -120,7 +120,7 @@ test.concurrent("a message to a subagent waiting out a usage limit has it ask ag
   expect((await s.status("done")).runs).toMatchObject([{ n: 1, status: "done", attempts: 1 }]);
 });
 
-test.concurrent("an agent whose Claude account is switched while it waits out a usage limit goes on at once on the new one", async () => {
+test.concurrent("a mon whose Claude account is switched while it waits out a usage limit goes on at once on the new one", async () => {
   const k = await Monhive.up(SUB);
   const t = tag();
   account_signed(path.join(k.dir, "claude-work"));

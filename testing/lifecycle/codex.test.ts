@@ -84,7 +84,7 @@ test.concurrent("codex: its commands, file changes and tool calls run at once, i
     "tools.exec_command(" + JSON.stringify({ cmd: "touch " + path.join(outside, "escalated.txt"), sandbox_permissions: "require_escalated", justification: "It must." }) + ")",
     "tools.apply_patch(" + patch("*** Add File: e.txt\n+x\n") + ")",
     "tools.apply_patch(" + patch("*** Add File: " + path.join(outside, "patched.txt") + "\n+x\n") + ")",
-    "tools.montroop__wipe({})",
+    "tools.monhive__wipe({})",
     "tools.mcp__probe__wipe({})",
   ])] });
 
@@ -118,7 +118,7 @@ test.concurrent("codex: a new thread's first message starts with the job's first
   expect(input.findLast((i) => i.role === "user")?.content?.map((c) => c.text)).toEqual(["The view " + t + ".\n", "Devices: none.\n", "The list " + t + ".\n", t + ": work"]);
 });
 
-test.concurrent("codex: a later holder resumes the thread, its history and Montroop's tools kept, its first message starting with its run's blocks only", async () => {
+test.concurrent("codex: a later holder resumes the thread, its history and Monhive's tools kept, its first message starting with its run's blocks only", async () => {
   const t = tag();
   const home = signed(fs.mkdtempSync(path.join(os.tmpdir(), "home-")));
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "hold-"));
@@ -137,7 +137,7 @@ test.concurrent("codex: a later holder resumes the thread, its history and Montr
   expect(body).not.toContain("The view " + t + ".");
 });
 
-test.concurrent("codex: the ChatGPT sign-in stays Montroop's: a token due is refreshed by Montroop, and Codex keeps none of it", async () => {
+test.concurrent("codex: the ChatGPT sign-in stays Monhive's: a token due is refreshed by Monhive, and Codex keeps none of it", async () => {
   const t = tag();
   const home = signed(fs.mkdtempSync(path.join(os.tmpdir(), "home-")));
   const file = path.join(home, "chatgpt.json");
@@ -166,7 +166,7 @@ test.concurrent("codex: the ChatGPT sign-in stays Montroop's: a token due is ref
 });
 
 // (alone: the fake refuses the next renewal of any ChatGPT sign-in)
-test("codex: an access token the backend refuses has Codex ask Montroop's sign-in for a fresh one", async () => {
+test("codex: an access token the backend refuses has Codex ask Monhive's sign-in for a fresh one", async () => {
   const t = tag();
   const home = signed(fs.mkdtempSync(path.join(os.tmpdir(), "home-")));
   const since = new Date().toISOString();
@@ -220,7 +220,7 @@ test.concurrent("codex: the owner's own instructions for Codex are in its reques
   expect(JSON.stringify(await fake.body(t + ": work"))).toContain("Owner's rule " + t + ".");
 });
 
-test.concurrent("codex: a file change its own subagent makes is written", async () => {
+test.concurrent("codex: a file change its own submon makes is written", async () => {
   const t = tag();
   const home = signed(fs.mkdtempSync(path.join(os.tmpdir(), "home-")));
   const job = codex(home);

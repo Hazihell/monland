@@ -76,7 +76,7 @@ function told(said: Said): number {
 // stdout, or why it failed or stopped on stderr
 async function waited(id: string): Promise<number> {
   for (;;) {
-    const said = await call("GET", "/api/script/subagent/" + id + "?wait=" + WAIT);
+    const said = await call("GET", "/api/script/submon/" + id + "?wait=" + WAIT);
     const status = str(get(said.body, "status"));
     if (said.status !== 200 || status === undefined) {
       return told(said);
@@ -89,7 +89,7 @@ async function waited(id: string): Promise<number> {
   }
 }
 
-// the subagent tool's start, of one task, from flags
+// the submon tool's start, of one task, from flags
 async function start(flags: Map<string, string>): Promise<number> {
   const brief = flags.get("--brief");
   if (brief === undefined) {
@@ -103,7 +103,7 @@ async function start(flags: Map<string, string>): Promise<number> {
   }
   const context = flags.get("--context");
   if (context !== undefined) {
-    task.context = context === "bare" ? [] : context.split(",").map((p) => p.trim()).filter((p) => p !== "");
+    task.parts = context === "bare" ? [] : context.split(",").map((p) => p.trim()).filter((p) => p !== "");
   }
   if (flags.has("--no-write")) {
     task.write = false;
@@ -111,7 +111,7 @@ async function start(flags: Map<string, string>): Promise<number> {
   if (flags.has("--ephemeral")) {
     task.ephemeral = true;
   }
-  const said = await call("POST", "/api/script/subagent", { action: "start", tasks: [task] });
+  const said = await call("POST", "/api/script/submon", { action: "start", tasks: [task] });
   const id = str(get(list(get(said.body, "started"))[0], "id"));
   if (!flags.has("--wait") || said.status !== 200 || id === undefined) {
     return told(said);
@@ -130,7 +130,7 @@ export async function main(argv: string[]): Promise<number> {
   const { words, flags } = got;
   try {
     if (cmd === "message" && words.length === 2) {
-      return told(await call("POST", "/api/script/message", { agent: words[0], text: text(words[1]) }));
+      return told(await call("POST", "/api/script/message", { mon: words[0], text: text(words[1]) }));
     }
     if (cmd === "notify" && words.length === 1) {
       return told(await call("POST", "/api/script/notify", { text: text(words[0]), url: flags.get("--url") ?? "" }));
@@ -151,7 +151,7 @@ export async function main(argv: string[]): Promise<number> {
       return await start(flags);
     }
     const args = Object.hasOwn(body, action) ? body[action] : undefined;
-    return args === undefined ? 2 : told(await call("POST", "/api/script/subagent", { action, ...args }));
+    return args === undefined ? 2 : told(await call("POST", "/api/script/submon", { action, ...args }));
   } catch (err) {
     console.error("troop: " + err_why(err));
     return 1;

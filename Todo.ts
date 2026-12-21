@@ -73,7 +73,7 @@ function fields(x: Record<string, unknown>, sub: boolean): Fields | string {
     return "state is open, doing, waiting or done.";
   }
   if (sub && state === "waiting") {
-    return "A subagent's list has no waiting items: a subagent reports what needs the user, and its agent lists that.";
+    return "A submon's list has no waiting items: a submon reports what needs the user, and its mon lists that.";
   }
   if (note !== undefined && note.length > NOTE) {
     return "A note has at most " + NOTE + " characters.";

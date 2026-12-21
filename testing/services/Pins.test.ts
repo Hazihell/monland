@@ -19,21 +19,21 @@ beforeEach(() => {
   fs.rmSync(DIR + "/pins.json", { force: true });
 });
 
-test("a pin added gets the next id, holds for the agent that added it unless for says otherwise, and shows with where it came from and till when", () => {
+test("a pin added gets the next id, holds for the mon that added it unless for says otherwise, and shows with where it came from and till when", () => {
   expect(Pins.tool({ action: "add", text: "Call him Sam.", from: 9, for: ["all"] }, lead, "2026-11-01")).toEqual({ text: "Pinned for the whole team: 1|Call him Sam. (#9)", fail: false });
   expect(Pins.tool({ action: "add", text: "Deals  only\nnew ones.", until: "2026-11-30" }, deals, "2026-11-01")).toEqual({ text: "Pinned for Deals: 2|Deals only new ones. until 2026-11-30", fail: false });
 });
 
-test("a pin needs its text on one short line, until as a date, and agents of the team to hold for", () => {
+test("a pin needs its text on one short line, until as a date, and mons of the team to hold for", () => {
   expect(Pins.tool({ action: "add", text: "  " }, lead)).toEqual({ text: "A pin needs its text.", fail: true });
   expect(Pins.tool({ action: "add", text: "x".repeat(401) }, lead)).toEqual({ text: "A pin is one line of at most 400 bytes: shorten it.", fail: true });
   expect(Pins.tool({ action: "add", text: "ok", until: "next week" }, lead)).toEqual({ text: "until is a date, YYYY-MM-DD.", fail: true });
-  expect(Pins.tool({ action: "add", text: "ok", for: ["Deals", "Nobody"] }, lead)).toEqual({ text: "No agent Nobody in the team.", fail: true });
-  expect(Pins.tool({ action: "add", text: "ok", for: ["all", "Mail"] }, lead)).toEqual({ text: "for is \"all\" alone, or agents' names.", fail: true });
+  expect(Pins.tool({ action: "add", text: "ok", for: ["Deals", "Nobody"] }, lead)).toEqual({ text: "No mon Nobody in the team.", fail: true });
+  expect(Pins.tool({ action: "add", text: "ok", for: ["all", "Mail"] }, lead)).toEqual({ text: "for is \"all\" alone, or mons' names.", fail: true });
   expect(Pins.read()).toEqual([]);
 });
 
-test("a pin for one agent reaches it and its workers, and no other agent or theirs", () => {
+test("a pin for one mon reaches it and its submons, and no other mon or theirs", () => {
   Pins.tool({ action: "add", text: "Track the TV price." }, deals);
   expect(texts(deals, true)).toContain("Pinned for you:\n1|Track the TV price.");
   expect(texts(deals, false)).toContain("1|Track the TV price.");
@@ -41,7 +41,7 @@ test("a pin for one agent reaches it and its workers, and no other agent or thei
   expect(texts(mail, false)).toBe("");
 });
 
-test("a shared pin reaches every agent and every agent's workers", () => {
+test("a shared pin reaches every mon and every mon's submons", () => {
   Pins.tool({ action: "add", text: "Brazilian time.", for: "all" }, mail);
   for (const mon of [lead, deals, mail]) {
     expect(texts(mon, true)).toContain("Pinned for the whole team:\n1|Brazilian time.\nPinned for you:\n(None yet.)");
@@ -49,21 +49,21 @@ test("a shared pin reaches every agent and every agent's workers", () => {
   }
 });
 
-test("a pin for a few agents reaches each of them, named to each with the others it holds for", () => {
+test("a pin for a few mons reaches each of them, named to each with the others it holds for", () => {
   expect(Pins.tool({ action: "add", text: "No mailbox rules.", for: ["me", "Inbox"] }, mail).text).toBe("Pinned for Mail, Inbox: 1|No mailbox rules.");
   expect(texts(mail, true)).toContain("1|No mailbox rules. (also for Inbox)");
   expect(texts(inbox, true)).toContain("1|No mailbox rules. (also for Mail)");
   expect(texts(deals, true)).not.toContain("No mailbox rules.");
 });
 
-test("a subagent's prompt carries its agent's pins and not another agent's", () => {
+test("a submon's prompt carries its mon's pins and not another mon's", () => {
   Pins.tool({ action: "add", text: "Deals rule." }, deals);
   Pins.tool({ action: "add", text: "Mail rule." }, mail);
   const sub = Brief.submon({ id: mail, name: "Mail" }, null, [], false, "own", null, new Set(PARTS), new Set()).system;
   expect([sub.includes("Deals rule."), sub.includes("Mail rule.")]).toEqual([false, true]);
 });
 
-test("an agent sees and changes only the pins shared or held for it", () => {
+test("a mon sees and changes only the pins shared or held for it", () => {
   Pins.tool({ action: "add", text: "Deals rule." }, deals);
   expect(Pins.tool({ action: "replace", id: 1, text: "Taken over." }, mail)).toEqual({ text: "No pin 1.", fail: true });
   expect(Pins.tool({ action: "unpin", ids: [1] }, mail)).toEqual({ text: "No pin 1.", fail: true });
@@ -71,7 +71,7 @@ test("an agent sees and changes only the pins shared or held for it", () => {
   expect(Pins.read().map((p) => p.text)).toEqual(["Deals rule."]);
 });
 
-test("ids run in one sequence across every agent's pins", () => {
+test("ids run in one sequence across every mon's pins", () => {
   Pins.tool({ action: "add", text: "a" }, deals);
   Pins.tool({ action: "add", text: "b" }, mail);
   Pins.tool({ action: "add", text: "c", for: ["all"] }, lead);
@@ -115,7 +115,7 @@ test("a temporary pin leaves after its until, a lasting one when unused for 45 d
   expect(Pins.read().map((p) => p.text)).toEqual(["Used lately."]);
 });
 
-test("news of a pin goes to the active agents it held for, else to the first agent", () => {
+test("news of a pin goes to the active mons it held for, else to the first mon", () => {
   const gone = Team.add({ name: "Gone", ...fields }).id;
   Pins.tool({ action: "add", text: "mail and inbox", for: ["Mail", "Inbox"] }, mail);
   Pins.tool({ action: "add", text: "shared", for: ["all"] }, mail);
@@ -125,14 +125,14 @@ test("news of a pin goes to the active agents it held for, else to the first age
   expect(Pins.read().map(Pins.homes)).toEqual([[mail, inbox], [lead], [mail], [lead]]);
 });
 
-test("an agent deleted leaves its pins: one held for it alone goes, one it shared stays for the others", () => {
+test("a mon deleted leaves its pins: one held for it alone goes, one it shared stays for the others", () => {
   Pins.tool({ action: "add", text: "Deals alone." }, deals);
   Pins.tool({ action: "add", text: "Deals and Mail.", for: ["me", "Mail"] }, deals);
   Pins.drop(deals);
   expect(Pins.read().map((p) => [p.text, p.mons])).toEqual([["Deals and Mail.", [mail]]]);
 });
 
-test("a subagent with no pins gets no pins block; the lead agent is told there are none yet", () => {
+test("a submon with no pins gets no pins block; the lead mon is told there are none yet", () => {
   expect(texts(lead, false)).toBe("");
   expect(texts(lead, true)).toContain("Pinned for the whole team:\n(None yet.)\nPinned for you:\n(None yet.)");
 });

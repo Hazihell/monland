@@ -166,7 +166,7 @@ const OWN        = ["/ws"];
 // is gone (ask_limit)
 const PROBE      = "Reply with ok.";
 
-const HELLO_LINE = "reply: hello: Montroop, one endless chat kept in a memory tree, recent days in more detail; build anything for years; recalls the past (ad2cat.py); a chatbot with a memory system; troop device on the user's computers.";
+const HELLO_LINE = "reply: hello: Monhive, one endless chat kept in a memory tree, recent days in more detail; build anything for years; recalls the past (ad2cat.py); a chatbot with a memory system; troop device on the user's computers.";
 
 // a message to a page this long or longer goes deflated, if the page takes
 // that: a chat's messages, as it opens, are most of what a page gets
@@ -174,7 +174,7 @@ const WS_ZIP      = 64;
 
 // hello: the first mon of a new install, which says hello in its empty chat
 function open(id: string, tools: Tools, hello = false): Chat {
-  const mem = Memory.load(MONS_DIR + "/" + id, () => ({ system: Prompts.prompt("compact"), own: Prompts.prompt("compact-agent", { Name: Team.get(id)?.name ?? "" }), searches: 0, server: "", ...account(id) }), Owner.act_put);
+  const mem = Memory.load(MONS_DIR + "/" + id, () => ({ system: Prompts.prompt("summary"), own: Prompts.prompt("summary-mon", { Name: Team.get(id)?.name ?? "" }), searches: 0, server: "", ...account(id) }), Owner.act_put);
   const cut = mem.work;
   const main = TurnCalls.make<Pending, Msg>(id, {
     pick   : () => chat.pick,
@@ -425,7 +425,7 @@ function steering(chat: Chat): Array<{ act: string; said: Said }> {
 // a message queued as the model gets it once logged (said)
 function said_of(chat: Chat, post: Pending): Said {
   const text = post.text.toWellFormed();
-  const from = post.kind === "user" ? Prompts.sender("user") : post.kind !== "work" ? Prompts.sender("app") : post.from !== undefined ? Team.get(post.from)?.name ?? Prompts.sender("agent") : wake_sender(text);
+  const from = post.kind === "user" ? Prompts.sender("user") : post.kind !== "work" ? Prompts.sender("app") : post.from !== undefined ? Team.get(post.from)?.name ?? Prompts.sender("mon") : wake_sender(text);
   return { text: text + (post.call === undefined ? "" : called(Memory.call_of(post.call))), imgs: Memory.images_named(chat.mem, post.images), from };
 }
 
@@ -446,7 +446,7 @@ function overview(chat: Chat): string | null {
     const lines = there === undefined ? [] : Memory.tail(there.mem, chat.mem.lines);
     return a.name + ":" + (lines.length === 0 ? " nothing yet" : "\n" + lines.join("\n"));
   });
-  return Prompts.prompt("leader", { agents: others.join("\n\n") || "No other agents." }) + "\n\n";
+  return Prompts.prompt("overview", { mons: others.join("\n\n") || "No other mons." }) + "\n\n";
 }
 
 function brief_chat(chat: Chat) {
@@ -519,7 +519,7 @@ async function call(chat: Chat, take: () => Msg[]): Promise<Ask | null> {
   const imgs = says.flatMap((say) => say.imgs);
   chat.eye = eye(mem, since);
   chat.socks.forEach((sock) => show(chat, sock));
-  const blocks = [...view, ...Brief.blocks({ kind: "agent", chat: brief_chat(chat), overview: chat.overview }), { text: Prompts.prompt("turn") + "\n\n" + text, mark: true }];
+  const blocks = [...view, ...Brief.blocks({ kind: "mon", chat: brief_chat(chat), overview: chat.overview }), { text: Prompts.prompt("turn") + "\n\n" + text, mark: true }];
   const ask = { ...share(chat, system(chat)), searches: SEARCHES, blocks, imgs, no_wait: true, limits: limited, who: chat.who };
   chat.model = chat.pick.model;
   chat.asked = true;
@@ -609,7 +609,7 @@ async function checked(chat: Chat, check: Check, halt: AbortController): Promise
 function said(mem: Memory, a: number, b: number): Said {
   const { kind, text } = Memory.at(mem, a);
   const sender = Memory.at(mem, a).from;
-  const from = kind === "user" ? Prompts.sender("user") : kind !== "work" ? Prompts.sender("app") : sender !== undefined ? Team.get(sender)?.name ?? Prompts.sender("agent") : wake_sender(text);
+  const from = kind === "user" ? Prompts.sender("user") : kind !== "work" ? Prompts.sender("app") : sender !== undefined ? Team.get(sender)?.name ?? Prompts.sender("mon") : wake_sender(text);
   const k = Array.from({ length: b - a }, (_, j) => a + j).find((i) => Memory.at(mem, i).kind === "tool") ?? b;
   const said = Memory.say(mem, a, k);
   return { ...said, text: said.text + (k === b ? "" : called(Memory.call_of({ text: Memory.say(mem, k, b).text, result: Memory.at(mem, k).result }))), from };
@@ -636,13 +636,13 @@ async function message(chat: Chat, to: string, text: string, by: string): Promis
   const them = Team.by_name(to);
   if (them === null || them.id === chat.id) {
     const others = Team.active().filter((a) => a.id !== chat.id).map((a) => a.name);
-    return { text: (them === null ? "No agent " + to + "." : "That's you.") + " The others: " + (others.join(", ") || "none") + ".", fail: true };
+    return { text: (them === null ? "No mon " + to + "." : "That's you.") + " The others: " + (others.join(", ") || "none") + ".", fail: true };
   }
   if (them.archived !== 0) {
     return { text: them.name + " is archived.", fail: true };
   }
   const there = chats.get(them.id);
-  const why = there === undefined ? "No chat for " + them.name + "." : await TurnCalls.take(there.turn, { kind: "work", text: wake_text("agent", me, text), images: [], from: chat.id, origin: chat.mem.origin ?? chat.id });
+  const why = there === undefined ? "No chat for " + them.name + "." : await TurnCalls.take(there.turn, { kind: "work", text: wake_text("mon", me, text), images: [], from: chat.id, origin: chat.mem.origin ?? chat.id });
   return why === null ? { text: "Sent to " + them.name + ". It doesn't answer by itself: a reply comes only if it messages you.", fail: false } : { text: why, fail: true };
 }
 
@@ -860,7 +860,7 @@ function meter(chat: Chat): Meter | null {
 
 function guess(chat: Chat): number {
   const mem = chat.mem;
-  const blocks = [...Memory.view(mem, mem.count, mem.view.parts, mem.talk), ...Brief.blocks({ kind: "agent", chat: brief_chat(chat), overview: overview(chat) })];
+  const blocks = [...Memory.view(mem, mem.count, mem.view.parts, mem.talk), ...Brief.blocks({ kind: "mon", chat: brief_chat(chat), overview: overview(chat) })];
   const texts = [...Object.values(system(chat)), JSON.stringify(Tools.list()), ...blocks.map((b) => b.text)];
   return Math.ceil(texts.reduce((n, text) => n + Memory.bytes(text), 0) / TOKEN);
 }
@@ -1796,10 +1796,10 @@ function system(chat: Chat): { system: string; own: string } {
   const rules = Team.rules();
   const shared = [
     Prompts.prompt("prompt"),
-    Prompts.prompt("instructions"),
+    Prompts.prompt("agents-md"),
     Prompts.prompt("view", { whose: "Your", who: "you", its: "your" }),
     team.join("\n"),
-    ...(rules === "" ? [] : [Prompts.prompt("rules", { rules })]),
+    ...(rules === "" ? [] : [Prompts.prompt("instructions", { instructions: rules })]),
   ];
   const own = [
     you(name, mon === null ? "" : Team.prompt(mon)),
@@ -1899,7 +1899,7 @@ function made_mon(x: unknown): Answer & { agent?: Mon } {
 
 // Overview as a form sent it, what it didn't send as it was
 function knobs(x: unknown, now: { leader: boolean; lines: number }): { overview: boolean; overview_lines: number } | string {
-  const [on, given] = [get(x, "leader"), get(x, "lines")];
+  const [on, given] = [get(x, "overview"), get(x, "overview_lines")];
   const overview_on = on === undefined ? now.leader : on === true || on === "on";
   // with Overview off, or the field emptied, the lines saved stay
   const keep = !overview_on || given === undefined || given === "";
@@ -1917,13 +1917,13 @@ function overview_set(chat: Chat, knobs: { overview: boolean; overview_lines: nu
   }
 }
 
-// whether a mon may use the agents tool: by its own setting, else
+// whether a mon may use the mons tool: by its own setting, else
 // only the first mon
 function manages(chat: Chat): boolean {
   return chat.mem.manage ?? chat.id === Team.first().id;
 }
 
-// the agents tool (Tools.ts MONS): no mon is deleted through it
+// the mons tool (Tools.ts MONS): no mon is deleted through it
 function mons_tool(chat: Chat, args: Record<string, unknown>): Done {
   const action = text_of(args.action, "");
   const name = text_of(args.name, "").trim();
@@ -1942,13 +1942,13 @@ function mons_tool(chat: Chat, args: Record<string, unknown>): Done {
   const them = Team.by_name(name);
   const there = them === null ? undefined : chats.get(them.id);
   if (them === null || there === undefined) {
-    return { text: "No agent " + name + ".", fail: true };
+    return { text: "No mon " + name + ".", fail: true };
   }
   if (action === "show") {
     return { text: shown(them, there), fail: false };
   }
   if (action === "edit") {
-    const sent = Object.fromEntries(["rename", "about", "picture", "prompt", "claude", "model", "effort", "mcp"].filter((k) => args[k] !== undefined).map((k) => [k === "rename" ? "name" : k, args[k]]));
+    const sent = Object.fromEntries(["rename", "about", "picture", "prompt", "account", "model", "effort", "mcp"].filter((k) => args[k] !== undefined).map((k) => [k === "rename" ? "name" : k, args[k]]));
     return edit_answer(edit_mon(there, sent, chat), false, null);
   }
   if (action === "archive") {
@@ -1959,7 +1959,7 @@ function mons_tool(chat: Chat, args: Record<string, unknown>): Done {
       return { text: "You can't archive yourself.", fail: true };
     }
     if (Team.active().every((a) => a.id === them.id)) {
-      return { text: them.name + " is the last active agent, so it can't be archived.", fail: true };
+      return { text: them.name + " is the last active mon, so it can't be archived.", fail: true };
     }
   } else if (them.archived === 0) {
     return { text: them.name + " isn't archived.", fail: true };
@@ -1978,17 +1978,17 @@ function settings_of(a: Mon, chat: Chat): Array<[string, string]> {
     ["name", a.name],
     ["about", a.about],
     ["picture", a.picture],
-    ["claude", a.claude || config.PERSONAL],
+    ["account", a.claude || config.PERSONAL],
     ["model", pick.profile ?? pick.vendor + ":" + pick.model],
     ["effort", pick.effort || "none"],
-    ["leader", on(chat.mem.leader)],
-    ["lines", String(chat.mem.lines)],
+    ["overview", on(chat.mem.leader)],
+    ["overview_lines", String(chat.mem.lines)],
     ["manage", on(manages(chat))],
     ...[...chat.tools.mcp.all.keys()].map((n): [string, string] => ["mcp " + n, off.includes(n) ? "off" : "on"]),
   ];
 }
 
-// a mon's settings as the agents tool shows them, or (own) as the
+// a mon's settings as the mons tool shows them, or (own) as the
 // settings tool shows its own: what only the owner changes marked, and
 // its worktree setups in place of the MCP servers every mon shares
 function shown(a: Mon, chat: Chat, own = false): string {
@@ -1996,10 +1996,10 @@ function shown(a: Mon, chat: Chat, own = false): string {
   const parts = (move: "model" | "effort") => Pick.parts(pick, move, config.OFFER).join(", ") || "none";
   const owners = "the user's to change, in the app";
   const more: Record<string, string> = {
-    claude : own ? owners : "signed in: " + config.claude_accounts().join(", "),
+    account: own ? owners : "signed in: " + config.claude_accounts().join(", "),
     model  : "offered: " + parts("model") + "; vendors: " + config.OFFER.vendors.join(", "),
     effort : pick.model + "'s: " + parts("effort"),
-    lines  : "1 to " + OVERVIEW_LINES_MOST,
+    overview_lines: "1 to " + OVERVIEW_LINES_MOST,
     ...(own ? { picture: looks_said() } : {}),
     ...(own ? { manage: owners } : {}),
   };
@@ -2007,7 +2007,7 @@ function shown(a: Mon, chat: Chat, own = false): string {
   const mcp = own ? [] : chat.tools.mcp.all.size === 0 ? ["mcp: none set up"] : [];
   const setups = Setup.listed(chat.id);
   const rules = Team.rules();
-  const after = own ? [setups.length === 0 ? "Worktree setups: none." : setups.join("\n"), rules === "" ? "rules: none" : "rules (the instructions for all mons):\n" + rules] : ["archived: " + (a.archived === 0 ? "no" : "yes")];
+  const after = own ? [setups.length === 0 ? "Worktree setups: none." : setups.join("\n"), rules === "" ? "instructions: none" : "instructions (for all mons):\n" + rules] : ["archived: " + (a.archived === 0 ? "no" : "yes")];
   return [...lines, ...mcp, ...after, "prompt (" + (a.prompt === null ? "the default" : own ? "your own" : "its own") + "):", Team.prompt(a)].join("\n");
 }
 
@@ -2146,7 +2146,7 @@ export namespace Main {
 
   async function team(req: Request): Promise<Response> {
     if (req.method === "POST") {
-      const out = made_mon(await req.json().catch(() => null));
+      const out = made_mon(form(await req.json().catch(() => null)));
       return Response.json(out, { status: out.error === undefined ? 200 : 400 });
     }
     const mons = Team.all().map((a) => {
@@ -2191,7 +2191,7 @@ export namespace Main {
       const items = Todo.change(id, rec(x) ? x : {});
       return out(typeof items === "string" ? { error: items } : { todo: items });
     }
-    const sent = rec(x) ? Object.fromEntries(Object.entries(x).filter(([k]) => APP_FIELDS.includes(k))) : x;
+    const sent = rec(x) ? form(Object.fromEntries(Object.entries(x).filter(([k]) => APP_FIELDS.includes(k)))) : x;
     const edited = edit_mon(chat, sent, null);
     return out(typeof edited === "string" ? { error: edited } : {});
   }
@@ -2208,7 +2208,7 @@ export namespace Main {
 
   // a mon's default prompt, its name left as {Name}
   function template(): string {
-    return Prompts.prompt("agent");
+    return Prompts.prompt("mon");
   }
 
   // the scratch folders a delete can't reach: on devices not open now
@@ -2390,7 +2390,7 @@ export namespace Main {
     SubmonTool.boot(tools, async (mon) => {
       const chat = chats.get(mon);
       if (chat === undefined) {
-        return "No agent " + mon + ".";
+        return "No mon " + mon + ".";
       }
       const why = await Memory.settle(chat.mem, chat.mem.count, chat.turn.halt.signal);
       return why ?? Memory.view(chat.mem, chat.mem.count, Memory.fitted(chat.mem));
@@ -2552,14 +2552,21 @@ const EDITED = new Map<string, number>();
 // what the app's settings of a mon send
 const APP_FIELDS = ["name", "about", "picture", "prompt", "claude", "leader", "lines", "manage"];
 
+// the app's form's fields named as the mons and settings tools name them
+const FORM: Record<string, string> = { claude: "account", leader: "overview", lines: "overview_lines" };
+
+function form(x: unknown): unknown {
+  return rec(x) ? Object.fromEntries(Object.entries(x).map(([k, v]) => [FORM[k] ?? k, v])) : x;
+}
+
 // an edit of there's settings, whoever makes it: the owner in the app (by
-// null), a mon with the agents tool, or there itself with the settings
+// null), a mon with the mons tool, or there itself with the settings
 // tool. What x doesn't give (or gives as null) stays; every value is
 // checked before any is saved
 function edit_mon(there: Chat, x: unknown, by: Chat | null): Edited | string {
   const a = Team.get(there.id);
   if (a === null) {
-    return "No agent " + there.id + ".";
+    return "No mon " + there.id + ".";
   }
   if (!rec(x)) {
     return "An edit is a JSON object.";
@@ -2581,7 +2588,7 @@ function edit_mon(there: Chat, x: unknown, by: Chat | null): Edited | string {
     }
     pick = to;
   }
-  const flag = ["leader", "manage"].find((k) => sent[k] !== undefined && typeof sent[k] !== "boolean");
+  const flag = ["overview", "manage"].find((k) => sent[k] !== undefined && typeof sent[k] !== "boolean");
   if (flag !== undefined) {
     return flag + " is true or false.";
   }
@@ -2647,14 +2654,14 @@ function ask_limit(chat: Chat, vendor: Vendor, nap: AbortController): void {
   });
 }
 
-// an edit's answer to the agents tool, or (own) to the settings tool, with
+// an edit's answer to the mons tool, or (own) to the settings tool, with
 // the instructions for all mons before and after, if it changed them
 function edit_answer(out: Edited | string, own: boolean, rules: [string, string] | null): Done {
   if (typeof out === "string") {
     return { text: out, fail: true };
   }
   const name = out.mon.name;
-  const all = [...out.changes, ...(out.prompt === null ? [] : ["prompt:", Diff.unified(out.prompt[0], out.prompt[1], DIFF_LINES)]), ...(rules === null ? [] : ["rules:", Diff.unified(rules[0], rules[1], DIFF_LINES)])];
+  const all = [...out.changes, ...(out.prompt === null ? [] : ["prompt:", Diff.unified(out.prompt[0], out.prompt[1], DIFF_LINES)]), ...(rules === null ? [] : ["instructions:", Diff.unified(rules[0], rules[1], DIFF_LINES)])];
   if (all.length === 0) {
     return { text: "Nothing changed: " + (own ? "you have" : name + " has") + " these settings already.", fail: false };
   }
@@ -2672,7 +2679,7 @@ function own_settings(chat: Chat, args: Record<string, unknown>): Done {
   const a = Team.get(chat.id);
   const action = text_of(args.action, "");
   if (a === null) {
-    return { text: "No agent " + chat.id + ".", fail: true };
+    return { text: "No mon " + chat.id + ".", fail: true };
   }
   if (action === "show") {
     return { text: shown(a, chat, true), fail: false };
@@ -2681,8 +2688,8 @@ function own_settings(chat: Chat, args: Record<string, unknown>): Done {
     return { text: "action is show or set.", fail: true };
   }
   const change = Object.fromEntries(Object.entries(args).filter(([k, v]) => k !== "action" && v !== null && v !== undefined));
-  const { rules, ...rest } = change;
-  const why = Team.mine_refused(change, chat.mem.leader) ?? (rules === undefined ? null : typeof rules !== "string" ? "rules is text." : Team.rules_wrong(rules));
+  const { instructions: rules, ...rest } = change;
+  const why = Team.mine_refused(change, chat.mem.leader) ?? (rules === undefined ? null : typeof rules !== "string" ? "instructions is text." : Team.rules_wrong(rules));
   if (why !== null) {
     return { text: why, fail: true };
   }

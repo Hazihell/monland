@@ -60,7 +60,7 @@ test.concurrent("a mon's open todo items stay in its turns once the turn that ad
   const herons = "Count the " + t + " herons" + " on the far shore of the lake".repeat(12);
   await fake.next(t + ": plan", { what: "tool", calls: [["todo", { action: "add", items: [{ text: herons, state: "doing" }, { text: "Tell the user", state: "done" }] }]] });
   await turn(k, t + ": plan");
-  await until("the summary of the call that added them", async () => (await fake.seen("Compaction: Count the " + t + " herons")).length > 0);
+  await until("the summary of the call that added them", async () => (await fake.seen("Summary: Count the " + t + " herons")).length > 0);
 
   await turn(k, t + ": now");
   const now = await sent(t + ": now");

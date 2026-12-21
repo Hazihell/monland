@@ -7,7 +7,7 @@ import { ClaudeSub } from "../../ClaudeSub.ts";
 // the owner's own Claude Code folder, in the test's home (home.ts)
 const OWN = path.join(DIR, ".claude");
 
-test("the personal account runs Claude Code on its own default folder, with no config folder of Montroop's", () => {
+test("the personal account runs Claude Code on its own default folder, with no config folder of Monhive's", () => {
   expect(ClaudeSub.home(OWN)).toEqual({});
 });
 

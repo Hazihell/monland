@@ -31,7 +31,7 @@ test("the session's browser refuses whatever would attach it to another browser,
   expect(browser("--cdp", "9222", "get", "url").err).toBe("browser: '--cdp' isn't taken here: this is your own browser, it connects to no other and takes one command at a time\n");
 });
 
-test("it runs agent-browser on the session's own session, profile and settings, from its media folder, without the variables that would point it elsewhere", () => {
+test("it runs mon-browser on the session's own session, profile and settings, from its media folder, without the variables that would point it elsewhere", () => {
   const out = browser("open", "http://127.0.0.1:8000/").out;
   expect(out.filter((l) => l.startsWith("AGENT_BROWSER"))).toEqual([]);
   const [cwd, ...args] = out.map((l) => l.replace(/^\w+=/, ""));

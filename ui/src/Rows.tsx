@@ -138,7 +138,7 @@ export function CallBody({ call }: { call: Call.Call }): ReactNode {
   );
 }
 
-const SENT: Record<Exclude<View.Report["kind"], "subagent" | "agent">, Icon> = { job: TerminalWindowIcon, timer: AlarmIcon, script: ScrollIcon };
+const SENT: Record<Exclude<View.Report["kind"], "submon" | "mon">, Icon> = { job: TerminalWindowIcon, timer: AlarmIcon, script: ScrollIcon };
 
 const OUTCOMES: Record<NonNullable<View.Report["outcome"]>, string> = { ...STATES, says: "Says" };
 
@@ -147,12 +147,12 @@ function ReportLine({ row, report }: { row: Of<"Msg">; report: View.Report }): R
   const mon_row = useMonhive((s) => s.team.find((m) => m.id === row.from));
   const w = useSubmons(mon).find((x) => x.name === report.name);
   const [open, setOpen] = useState(false);
-  const Sent = report.kind === "subagent" || report.kind === "agent" ? null : SENT[report.kind];
+  const Sent = report.kind === "submon" || report.kind === "mon" ? null : SENT[report.kind];
   return (
     <details className="line wake" open={open} onToggle={(ev) => setOpen(ev.currentTarget.open)}>
       <summary>
         {Sent !== null ? <Sent size={17} />
-          : report.kind === "agent" ? <Face picture={mon_row?.picture ?? ""} id={row.from ?? ""} size={20} />
+          : report.kind === "mon" ? <Face picture={mon_row?.picture ?? ""} id={row.from ?? ""} size={20} />
           : w === undefined ? <UserCircleDashedIcon size={17} /> : <SubmonFace w={w} size={20} />}
         <b>{mon_row?.name ?? report.name}</b>
         <Dots parts={[report.outcome === null ? null : <span className={"state " + report.outcome}>{OUTCOMES[report.outcome]}</span>, open ? null : report.gist]} />

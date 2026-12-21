@@ -232,7 +232,7 @@ test.concurrent("claude-code, native: Claude Code's tools that act past its hold
   expect(told.find((e) => e.k === "result")).toMatchObject({ error: true });
 });
 
-test.concurrent("claude-code, native: Claude Code's own todo and task tools don't run, even with the owner's settings turning them on: its list is Montroop's", async () => {
+test.concurrent("claude-code, native: Claude Code's own todo and task tools don't run, even with the owner's settings turning them on: its list is Monhive's", async () => {
   const t = tag();
   const home = signed(fs.mkdtempSync(path.join(os.tmpdir(), "home-")));
   fs.writeFileSync(path.join(home, ".claude", "settings.json"), JSON.stringify({ env: { CLAUDE_CODE_ENABLE_TODO_TOOLS: "1" } }));

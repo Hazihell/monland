@@ -19,7 +19,7 @@ export namespace Script {
 
   // POST /api/script/<tool> { its arguments }: the token's mon's tool, its
   // text and data back (409: the tool said no); GET
-  // /api/script/subagent/<id>?wait=<s>: that submon's state once its
+  // /api/script/submon/<id>?wait=<s>: that submon's state once its
   // run is over, or s on
   export async function http(req: Request, p: string, tools: Tools): Promise<Response> {
     const t = Token.of(req);
@@ -30,12 +30,12 @@ export namespace Script {
     if (mon === null || mon.archived !== 0) {
       return Response.json({ error: mon === null ? "This token's mon is gone." : mon.name + " is archived: restore it first." }, { status: 403 });
     }
-    const one = /^\/api\/script\/subagent\/([0-9a-f]{8})$/.exec(p);
+    const one = /^\/api\/script\/submon\/([0-9a-f]{8})$/.exec(p);
     if (one !== null && req.method === "GET") {
       const s = Number(new URL(req.url).searchParams.get("wait") ?? 0);
       const ms = Math.min(Math.max(0, Number.isFinite(s) ? s : 0), WAIT_MOST) * 1000;
       const waited = await Submons.waited(t.agent, one[1], ms, req.signal);
-      return waited === null ? Response.json({ error: "No subagent " + one[1] + " of " + mon.name + "'s." }, { status: 404 }) : Response.json(waited);
+      return waited === null ? Response.json({ error: "No submon " + one[1] + " of " + mon.name + "'s." }, { status: 404 }) : Response.json(waited);
     }
     const tool = /^\/api\/script\/([a-z]+)$/.exec(p)?.[1];
     if (tool === undefined) {

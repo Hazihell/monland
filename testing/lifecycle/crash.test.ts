@@ -36,7 +36,7 @@ test.concurrent("a holder killed more often than it's tried again fails the run 
 // each provider's process, under its holder, and how its run fails once killed
 const PROCESS = { "claude-code": { cmd: /\/claude(\s|$)/, why: "Claude Code process terminated by signal SIGKILL" }, codex: { cmd: /\/codex app-server/, why: "Codex process terminated by signal SIGKILL" } };
 
-for (const via of ["subagent", "codex"] as const) {
+for (const via of ["submon", "codex"] as const) {
   test.concurrent(via + ": a holder killed mid-run is tried again with no message, told its last calls' outcome is unknown, and finishes", async () => {
     const k = await Monhive.on(via);
     const t = tag();
@@ -76,7 +76,7 @@ for (const via of VIAS) {
     await fake.next(t + ": work", { what: "tool", calls: [shell(via, gate(t))] });
     const s = await k.work(via, "qd", t + ": work", repo());
     await until("the command running", () => waiting(t));
-    expect((await s.say(t + ": next", "q-1", "queue")).json.sent).toBe("Queued: it starts the subagent's next run once this one ends.");
+    expect((await s.say(t + ": next", "q-1", "queue")).json.sent).toBe("Queued: it starts the submon's next run once this one ends.");
     await k.kill();
     s.open(t);
     await until("the run's end logged", () => s.logged().some((x) => x.ev.k === "end"));
