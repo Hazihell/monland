@@ -31,10 +31,13 @@ export const VENDORS: Vendor[] = ["claude-api", "openai-api", "openai-sub", "cla
 // and what a request at each level is answered; defaults by their docs
 // each vendor's models from large to small, as the picker shows them
 const CLAUDE = ["low", "medium", "high", "xhigh", "max"];
-const FABLE : Model = { label: "fable-5.2",  id: "claude-fable-5-2",  speeds: ["slow"], efforts: CLAUDE, effort: "high", window: 1e6 };
-const OPUS  : Model = { label: "opus-5.5",   id: "claude-opus-5-5",   speeds: ["slow", "fast"], efforts: CLAUDE, effort: "medium", window: 1e6 };
-const SONNET: Model = { label: "sonnet-5.5", id: "claude-sonnet-5-5", speeds: ["slow"], efforts: CLAUDE, effort: "high", window: 1e6 };
-const HAIKU : Model = { label: "haiku-5.5",  id: "claude-haiku-5-5",  speeds: ["slow"], efforts: CLAUDE, effort: "medium", window: 1e6 };
+// fast mode: Opus 5.6 has it only on Google Cloud, not at Anthropic's API
+const FABLE    : Model = { label: "fable-5.2",  id: "claude-fable-5-2",  speeds: ["slow"], efforts: CLAUDE, effort: "high", window: 1e6 };
+const OPUS     : Model = { label: "opus-5.6",   id: "claude-opus-5-6",   speeds: ["slow"], efforts: CLAUDE, effort: "medium", window: 1e6 };
+const OPUS_55  : Model = { label: "opus-5.5",   id: "claude-opus-5-5",   speeds: ["slow", "fast"], efforts: CLAUDE, effort: "medium", window: 1e6 };
+const SONNET   : Model = { label: "sonnet-5.6", id: "claude-sonnet-5-6", speeds: ["slow"], efforts: CLAUDE, effort: "medium", window: 1e6 };
+const SONNET_55: Model = { label: "sonnet-5.5", id: "claude-sonnet-5-5", speeds: ["slow"], efforts: CLAUDE, effort: "high", window: 1e6 };
+const HAIKU    : Model = { label: "haiku-5.5",  id: "claude-haiku-5-5",  speeds: ["slow"], efforts: CLAUDE, effort: "medium", window: 1e6 };
 const GPT  = ["low", "medium", "high", "xhigh", "max"];
 const NONE = ["none", ...GPT];
 const OPENAI: Model[] = [
@@ -49,10 +52,10 @@ const PLAN_WINDOWS: Record<string, number> = { "gpt-6.2-astra": 272e3, "gpt-6.2-
 const PLAN: Model[] = OPENAI.map((m) => ({ ...m, speeds: m.speeds.filter((s) => s !== "ultrafast"), window: PLAN_WINDOWS[m.label] ?? m.window }));
 
 const MODELS: Record<Vendor, Model[]> = {
-  "claude-api": [FABLE, OPUS, SONNET, HAIKU],
+  "claude-api": [FABLE, OPUS, OPUS_55, SONNET, SONNET_55, HAIKU],
   "openai-api": OPENAI,
   "openai-sub": PLAN,
-  "claude-sub": [FABLE, { ...OPUS, speeds: ["slow"] }, SONNET, HAIKU],
+  "claude-sub": [FABLE, OPUS, { ...OPUS_55, speeds: ["slow"] }, SONNET, SONNET_55, HAIKU],
 };
 
 const SPEEDS = ["slow", "fast", "ultrafast"];
