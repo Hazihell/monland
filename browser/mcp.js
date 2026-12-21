@@ -39,7 +39,7 @@ async function remember() {
   let needsRoger = false;
   try {
     for (const page of browser.contexts()[0].pages()) {
-      if (!['http:', 'https:', 'about:'].includes(new URL(page.url()).protocol)) throw new Error('Close private browser settings before agent access');
+      if (!['http:', 'https:', 'about:'].includes(new URL(page.url()).protocol)) throw new Error('Close the settings and other internal pages of the browser first');
       if (['http:', 'https:'].includes(new URL(page.url()).protocol) && await challenge(page)) needsRoger = true;
       for (const frame of page.frames()) {
         const values = await frame.locator('input[type=password]').evaluateAll(inputs => inputs.map(input => input.value));

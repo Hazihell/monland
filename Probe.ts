@@ -28,7 +28,7 @@ const ANSWER = 180e3;
 
 // Each turn adds more than the API's 20-block lookback to the view; AskAI marks the previous turn's end too, as the server's calls do
 function blocks(salt: string, size: number): Ask["blocks"] {
-  const line = (i: number) => `#${i} [${salt}] the user and the agent discussed item ${i}: a plan step, some file paths, a decision about topic ${(i * 7919) % 1000}, and what to do next.\n`;
+  const line = (i: number) => `#${i} [${salt}] the user and the mon discussed item ${i}: a plan step, some file paths, a decision about topic ${(i * 7919) % 1000}, and what to do next.\n`;
   const view = Array.from({ length: size }, (_, k) => ({ text: [0, 1, 2, 3].map((i) => line(k * 4 + i)).join(""), mark: k === size - 1 }));
   return [{ text: "<chat>\n", mark: false }, ...view, { text: "</chat>\n", mark: false }, { text: "A new message from user: Say ok.", mark: true }];
 }
