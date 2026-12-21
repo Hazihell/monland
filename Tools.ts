@@ -56,6 +56,7 @@ export type ToolDef<S extends z.ZodObject = z.ZodObject, W extends By["as"] = By
   who    : W[];
   needs? : Need[];
   rerun? : boolean;
+  exact? : boolean;
 } & ({ run(args: z.infer<S>, call: Call<W>): Out | Promise<Out> } | { device(args: z.infer<S>, call: Pick<Call<W>, "tools" | "who" | "by">): { device: string; request: DeviceRequest } });
 
 export function tool_def<S extends z.ZodObject, W extends By["as"]>(def: ToolDef<S, W>): ToolDef<S, W> {
@@ -323,7 +324,7 @@ export namespace Tools {
     if (def === undefined) {
       return { text: "No tool " + name + ".", fail: true };
     }
-    const parsed = input_parse(name, def.input, args);
+    const parsed = input_parse(name, def.input, args, def.exact);
     if (typeof parsed === "string") {
       return { text: parsed, fail: true };
     }
@@ -338,7 +339,7 @@ export namespace Tools {
     if (def === undefined || !("device" in def)) {
       return null;
     }
-    const parsed = input_parse(def.name, def.input, args);
+    const parsed = input_parse(def.name, def.input, args, def.exact);
     return typeof parsed === "string" ? null : def.device(parsed, { tools, who, by });
   }
 

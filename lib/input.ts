@@ -2,20 +2,20 @@ import { z } from "zod";
 
 const MENDS = 8;
 
-export function input_parse<S extends z.ZodObject>(name: string, schema: S, given: Record<string, unknown>): z.infer<S> | string {
+export function input_parse<S extends z.ZodObject>(name: string, schema: S, given: Record<string, unknown>, exact = false): z.infer<S> | string {
   const input = structuredClone(given);
   for (let pass = 0; ; pass++) {
     const got = schema.safeParse(input);
     if (got.success) {
       return got.data;
     }
-    if (pass === MENDS || !got.error.issues.map((issue) => mend(input, issue)).includes(true)) {
+    if (pass === MENDS || !got.error.issues.map((issue) => mend(input, issue, exact)).includes(true)) {
       return name + " didn't run: its input doesn't match its schema.\n" + z.prettifyError(got.error);
     }
   }
 }
 
-function mend(input: Record<string, unknown>, issue: z.core.$ZodIssue): boolean {
+function mend(input: Record<string, unknown>, issue: z.core.$ZodIssue, exact: boolean): boolean {
   const key = issue.path.at(-1);
   const holder = issue.path.slice(0, -1).reduce<unknown>(at, input);
   if (key === undefined || typeof holder !== "object" || holder === null) {
@@ -28,6 +28,12 @@ function mend(input: Record<string, unknown>, issue: z.core.$ZodIssue): boolean 
   }
   if (expected === "number" && typeof value === "string" && /^\s*-?\d+(\.\d+)?\s*$/.test(value)) {
     return Reflect.set(holder, key, Number(value));
+  }
+  if (expected === "string" && typeof value === "number" && !exact) {
+    return Reflect.set(holder, key, String(value));
+  }
+  if (expected === "boolean" && (value === "true" || value === "false") && !exact) {
+    return Reflect.set(holder, key, value === "true");
   }
   if (expected === "array" && value !== undefined) {
     return Reflect.set(holder, key, [value]);

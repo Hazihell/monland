@@ -5,12 +5,12 @@ afterAll(down);
 
 type Shown = { name: string; about: string; prompt: string; own: boolean; overview: boolean; overview_lines: number; manage: boolean };
 
-// the mon calls its settings tool with args, as the fake model is told to,
-// and ends its turn: the call's result as its chat shows it ("error: …" for
-// a call that failed)
-async function settings(k: Monhive, args: Record<string, unknown>): Promise<string> {
+// the mon calls tool, its settings tool by default, with args, as the fake
+// model is told to, and ends its turn: the call's result as its chat shows
+// it ("error: …" for a call that failed)
+async function settings(k: Monhive, args: Record<string, unknown>, tool = "settings"): Promise<string> {
   const t = tag();
-  await fake.next(t + ": settings", { what: "tool", calls: [["settings", args]] });
+  await fake.next(t + ": settings", { what: "tool", calls: [[tool, args]] });
   await k.tell(t + ": settings");
   const call = await until("its call and its turn's end", async () => {
     const all = await chat(k);
@@ -51,13 +51,14 @@ test.concurrent("a mon sets its own settings, the answer telling each change bef
   expect(show).toContain("\neffort: medium (gpt-6-luna's: none, low, medium, high, xhigh, max)\noverview: on\noverview_lines: 5 (1 to 30)\nmanage: on (the user's to change, in the app)\nWorktree setups: none.\ninstructions: none\nprompt (the default):\nYou are Nova.");
 });
 
-test.concurrent("a mon's change of what only the owner changes, or to a model not offered, or Overview as anything but on or off, is refused and saves nothing", async () => {
+test.concurrent("a mon's change of what only the owner changes, or to a model not offered, or Overview as anything but on or off, or a mon's text as anything but text, is refused and saves nothing", async () => {
   const k = await Monhive.up();
   const before = await shown(k);
 
   expect(await settings(k, { action: "set", manage: false, about: "Changed." })).toStartWith("error: Manage mons");
   expect(await settings(k, { action: "set", model: "gpt-99", about: "Changed." })).toStartWith("error: No model gpt-99; one of: ");
   expect(await settings(k, { action: "set", overview: "true", about: "Changed." })).toBe("error: settings didn't run: its input doesn't match its schema.\n✖ Invalid input: expected boolean, received string\n  → at overview");
+  expect(await settings(k, { action: "edit", name: before.name, about: 5 }, "mons")).toBe("error: mons didn't run: its input doesn't match its schema.\n✖ Invalid input: expected string, received number\n  → at about");
   expect(await shown(k)).toEqual(before);
   expect(await settings(k, { action: "show" })).toContain("\nmodel: openai-api:gpt-6-luna (offered: ");
 });

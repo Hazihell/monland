@@ -2084,6 +2084,7 @@ const MONS = tool_def({
   name : "mons",
   info : "Manage the team's mons: list them (archived ones too), show one's settings by name, its system prompt included, create one (name, about: one line for the chat list and the other mons, prompt: its system prompt, by default the standard one), edit one by name, yourself too (only the fields given change; the answer says what changed), archive one by name (its chat and memory stay, and Settings or restore brings it back) or restore an archived one. No mon is ever deleted here. Create, edit, archive or restore only when the user asked for that change, or agreed to what you proposed; to brief a new mon, message it after creating it.",
   input: MONS_INPUT,
+  exact: true,
   who  : ["mon"],
   needs: ["manage"],
   run  : (args, call) => on_chat(call.who, (chat) => (manages(chat) ? mons_tool(chat, args) : { text: "Your Manage mons setting is off.", fail: true })),
@@ -2093,6 +2094,7 @@ const SETTINGS = tool_def({
   name : "settings",
   info : "Your own settings, the ones the user sees in your settings in the app. show: each of them, your system prompt, your worktree setups and the instructions for all mons. set: only the fields given change, each checked first, and the answer says what changed, before → after; a changed system prompt keeps the old one in your prompt history, for the user to revert to in the app. Changes apply from your next turn. Change a setting only when the user asked for that change, or agreed to what you proposed. Manage mons, your Claude account and the MCP servers are the user's to change, in the app.",
   input: SETTINGS_INPUT,
+  exact: true,
   who  : ["mon"],
   run  : (args, call) => on_chat(call.who, (chat) => own_settings(chat, args)),
 });
