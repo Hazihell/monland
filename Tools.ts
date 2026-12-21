@@ -156,6 +156,7 @@ function without_zod_extras(schema: Record<string, unknown>): void {
     delete schema.maximum;
   }
   delete schema.propertyNames;
+  // moved last only to keep the specs' bytes, and so the prompt cache, as before
   if (schema.minItems !== undefined) {
     const { minItems } = schema;
     delete schema.minItems;
