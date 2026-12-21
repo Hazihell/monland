@@ -79,7 +79,7 @@ export type ModelCall = {
 
 export const AGAIN = 60e3;
 
-// data: what a script's call of a tool gets beside its text (Script)
+// data: what a script's call of a tool gets beside its text (Scripts)
 export type Out = { text: string; fail: boolean; imgs?: Img[]; data?: object };
 
 

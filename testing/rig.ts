@@ -6,14 +6,17 @@
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
-import type { Launch } from "../Driver.ts";
-import { Hold } from "../Hold.ts";
+import type { Launch } from "../core/model/model.ts";
+import { Hold } from "../core/holders/holders.ts";
 import { delivery_text } from "../lib/delivery.ts";
-import { VERSION } from "../Wire.ts";
+import { VERSION } from "../protocol/hold.ts";
+import { type MonRow, type SubmonRow, WIRE } from "../protocol/app.ts";
+import { get } from "../lib/json.ts";
 import { ACCOUNT, EMAIL, type Order } from "./fake/server.ts";
 
 export const ROOT = path.resolve(import.meta.dir, "..");
 const CONTROL = "http://127.0.0.1:9999";
+const CLI_BEFORE_FOLDERS = "Cli.ts";
 
 type Json = Record<string, unknown>;
 
@@ -141,6 +144,11 @@ export class Monhive {
     this.home = path.dirname(dir);
   }
 
+  get cli(): string {
+    const cli = path.join(this.root, "ops/cli.ts");
+    return fs.existsSync(cli) ? cli : path.join(this.root, CLI_BEFORE_FOLDERS);
+  }
+
   // more: config.json's settings beyond the suite's own; root: the checkout
   // the server runs from; keys: its API keys (keys.json)
   static async up(more: Json = {}, root = ROOT, keys: Json = {}): Promise<Monhive> {
@@ -174,7 +182,7 @@ export class Monhive {
   // a server started on this data folder; up: once it serves
   spawn(): Bun.Subprocess {
     const log = fs.openSync(path.join(this.home, "serve.log"), "a");
-    const proc = Bun.spawn(["bun", path.join(this.root, "Cli.ts"), "serve", String(this.port)], { cwd: this.home, env: this.env(), stdio: ["ignore", log, log] });
+    const proc = Bun.spawn(["bun", this.cli, "serve", String(this.port)], { cwd: this.home, env: this.env(), stdio: ["ignore", log, log] });
     fs.closeSync(log);
     return proc;
   }
@@ -196,7 +204,7 @@ export class Monhive {
   }
 
   async login(): Promise<void> {
-    const out = Bun.spawnSync(["bun", path.join(this.root, "Cli.ts"), "serve", "login"], { env: this.env() }).stdout.toString();
+    const out = Bun.spawnSync(["bun", this.cli, "serve", "login"], { env: this.env() }).stdout.toString();
     const code = /\b(\d{6})\b/.exec(out)?.[1] ?? "";
     const res = await fetch(this.url + "/auth", { method: "POST", body: new URLSearchParams({ code }), redirect: "manual" });
     this.cookie = res.headers.getSetCookie().map((c) => c.split(";")[0]).find((c) => c.startsWith("monhive=")) ?? "";
@@ -213,6 +221,26 @@ export class Monhive {
       json = JSON.parse(text);
     } catch {}
     return { status: res.status, json: json as Json };
+  }
+
+  async team(): Promise<MonRow[]> {
+    const ws = new WebSocket(this.url.replace("http", "ws") + "/ws?wire=" + WIRE, { headers: { cookie: this.cookie } } as unknown as string[]);
+    try {
+      return await new Promise<MonRow[]>((ok) => {
+        ws.onmessage = (m) => {
+          const msg: unknown = String(m.data).startsWith("{") ? JSON.parse(String(m.data)) : null;
+          if (get(msg, "$") === "team") {
+            ok(get(msg, "mons") as MonRow[]);
+          }
+        };
+      });
+    } finally {
+      ws.close();
+    }
+  }
+
+  async listed(mon = this.mon): Promise<SubmonRow[]> {
+    return (await this.team()).find((m) => m.id === mon)?.submons ?? [];
   }
 
   // a message from the owner into a mon's chat, as the app sends one
@@ -269,7 +297,7 @@ export class Monhive {
     await fake.next(t + ": start", { what: "tool", calls: [["submon", { action: "start", tasks: tasks.map((task) => ({ model: "haiku-5.5", ...task })) }]] });
     await this.tell(t + ": start");
     return await Promise.all(tasks.map(async (task) => {
-      const row = await until("submon " + String(task.name), async () => ((await this.api("GET", "/api/submons?mon=" + this.mon)).json as unknown as Array<{ id: string; name: string }>).find((x) => x.name === task.name));
+      const row = await until("submon " + String(task.name), async () => (await this.listed()).find((x) => x.name === task.name));
       const s = new Submon(this, row.id, row.name);
       s.worktree = (await s.page()).worktree;
       return s;
@@ -295,7 +323,7 @@ class Device {
   // monhive device run in its home, on its server (signed in once it was)
   start(): Bun.Subprocess<"ignore", "pipe", "ignore"> {
     const conf = path.join(this.home, ".config");
-    this.proc = Bun.spawn(["bun", path.join(this.k.root, "Cli.ts"), "device", this.k.url], { cwd: this.home, env: { ...process.env as Record<string, string>, HOME: this.home, MONHIVE_DIR: path.join(this.home, ".monhive"), XDG_CONFIG_HOME: conf }, stdio: ["ignore", "pipe", "ignore"] });
+    this.proc = Bun.spawn(["bun", this.k.cli, "device", this.k.url], { cwd: this.home, env: { ...process.env as Record<string, string>, HOME: this.home, MONHIVE_DIR: path.join(this.home, ".monhive"), XDG_CONFIG_HOME: conf }, stdio: ["ignore", "pipe", "ignore"] });
     DEVICES.push(this.proc);
     return this.proc;
   }
@@ -374,7 +402,7 @@ export function older(): string {
   if (OLDER !== null) {
     return OLDER;
   }
-  const raised = git(ROOT, "log", "--reverse", "--format=%H", "-S", "export const VERSION = " + VERSION + ";", "--", "Wire.ts").split("\n")[0];
+  const raised = git(ROOT, "log", "--reverse", "--format=%H", "-S", "export const VERSION = " + VERSION + ";", "--", "protocol/hold.ts", "Wire.ts").split("\n")[0];
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "older-"));
   const r = Bun.spawnSync(["sh", "-c", "git -C \"$1\" archive \"$2^\" | tar -x -C \"$3\"", "sh", ROOT, raised, dir], { stderr: "pipe" });
   if (r.exitCode !== 0 || raised === "") {
@@ -446,7 +474,7 @@ export async function hold(home: string, launch: Omit<Launch, "dir">, message: s
   const ends = () => Hold.told(dir).filter((x) => x.ev.k === "end").length;
   const before = ends();
   fs.writeFileSync(path.join(dir, "start.json"), JSON.stringify({ launch, message, tools: launch.tools, sock: path.join(dir, "hold.sock"), ...more }));
-  const p = Bun.spawn(["bun", path.join(ROOT, "Cli.ts"), "hold", dir], { env: { ...process.env, MONHIVE_DIR: home, HOME: home, ...env }, stdio: ["ignore", "ignore", Bun.file(path.join(dir, "stderr"))] });
+  const p = Bun.spawn(["bun", path.join(ROOT, "ops/cli.ts"), "hold", dir], { env: { ...process.env, MONHIVE_DIR: home, HOME: home, ...env }, stdio: ["ignore", "ignore", Bun.file(path.join(dir, "stderr"))] });
   await meanwhile(dir);
   // with no server to take what it told, it would wait a minute to exit
   await until("its run over", () => ends() > before, 25000);

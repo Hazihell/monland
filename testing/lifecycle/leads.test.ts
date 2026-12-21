@@ -11,7 +11,7 @@ const LEAD = ["mcp__monhive__submon", "mcp__monhive__schedule", "mcp__monhive__s
 
 // a submon of k's mon, by name, once listed
 async function named(k: Monhive, name: string): Promise<{ id: string; status: string; lead: string }> {
-  return await until("submon " + name, async () => ((await k.api("GET", "/api/submons?mon=" + k.mon)).json as unknown as Array<{ id: string; name: string; status: string; lead: string }>).find((x) => x.name === name));
+  return await until("submon " + name, async () => (await k.listed()).find((x) => x.name === name));
 }
 
 // a gate()'s command in a submon's worktree let go, by the submon's name

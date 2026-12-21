@@ -26,7 +26,7 @@ test.concurrent("the prompts, and what a mon, a mon's submon and a lead's submon
 });
 
 test.concurrent("the CLI's help says mon, submon and Monhive", () => {
-  const help = (...args: string[]) => Bun.spawnSync([process.execPath, path.join(ROOT, "Cli.ts"), ...args]).stdout.toString();
+  const help = (...args: string[]) => Bun.spawnSync([process.execPath, path.join(ROOT, "ops/cli.ts"), ...args]).stdout.toString();
   for (const args of [["help"], ["update", "help"]]) {
     const out = help(...args);
     expect([args, out.includes("monhive"), old_words(out)]).toEqual([args, true, []]);

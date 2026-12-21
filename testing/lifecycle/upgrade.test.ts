@@ -24,7 +24,7 @@ test.concurrent("a submon's holder of the version before is adopted by this vers
   await until("the done wake", async () => await said(k, s.woke("done: ") + t + " finished") === 1);
   await until("its holder ended", () => s.holder() === null);
   expect((await s.say(t + ": more", "more-1")).status).toBe(200);
-  await until("this version's holder", () => s.holder() !== null && procs().some((p) => p.pid === s.holder() && p.cmd.includes(path.join(ROOT, "Cli.ts"))));
+  await until("this version's holder", () => s.holder() !== null && procs().some((p) => p.pid === s.holder() && p.cmd.includes(path.join(ROOT, "ops/cli.ts"))));
   await until("its command running", () => waiting(t + "b"));
   s.open(t + "b");
   const next = await until("the next run done", async () => {

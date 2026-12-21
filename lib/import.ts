@@ -7,7 +7,7 @@ import { get, list, text_of } from "./json.ts";
 type Msg = { kind: Kind; text: string; date: string; result?: number; call?: string };
 
 // a message's page as an import sends it: the server joins a message's
-// pages again (Server.ts reads)
+// pages again (core/chat/chat.ts reads)
 type Page = { kind: Kind; text: string; date: string; page?: boolean; result?: number };
 
 // what an import sends of a message: all of it, or of a call imported

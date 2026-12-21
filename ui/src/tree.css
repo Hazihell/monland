@@ -1,4 +1,4 @@
-/* The memory tree (Tree.ts draws and moves it): its own rules, on the app's tokens. */
+/* The memory tree (tree.ts draws and moves it): its own rules, on the app's tokens. */
 #tree {
   --block: var(--glass);
   --frame: var(--edge);

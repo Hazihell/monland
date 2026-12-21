@@ -174,7 +174,7 @@ test.concurrent("a start with a task whose branch can't be made starts none of i
   for (const [, why] of starts) {
     expect(told).toContain(why);
   }
-  expect((await k.api("GET", "/api/submons?mon=" + k.mon)).json as unknown).toEqual([]);
+  expect(await k.listed()).toEqual([]);
   expect(git(r, "branch", "--format=%(refname:short)").split("\n")).toEqual(["main", "monhive/kept", "side-" + t]);
 });
 
@@ -382,7 +382,7 @@ test.concurrent("the submon tool starts every task it's given, however many, and
   expect(started).toMatch(new RegExp("This computer now: " + FACTS.source));
   const listed = await until("the list", async () => (await fake.last("w10-" + t + ": ")).at(-1)?.text);
   expect(listed).toMatch(new RegExp("This computer: " + FACTS.source));
-  expect(((await k.api("GET", "/api/submons?mon=" + k.mon)).json as unknown as Array<{ name: string }>).map((x) => x.name).sort()).toEqual([...names].sort());
+  expect((await k.listed()).map((x) => x.name).sort()).toEqual([...names].sort());
 });
 
 test.concurrent("a mon is told to split work into submons and judge how many from the computer's resources, which each turn tells", async () => {

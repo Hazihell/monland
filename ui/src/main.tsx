@@ -1,9 +1,9 @@
-import { TOP } from "./Based.ts";
+import { TOP } from "./based.ts";
 import { RouterProvider } from "@tanstack/react-router";
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { router } from "./App.tsx";
-import { boot } from "./Monhive.ts";
+import { boot } from "./monhive.ts";
 import "./app.css";
 
 const app = document.getElementById("app");

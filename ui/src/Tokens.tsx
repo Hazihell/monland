@@ -1,10 +1,10 @@
 import { KeyIcon } from "@phosphor-icons/react";
 import { useEffect, useState, type ReactNode } from "react";
 import { text_of } from "../../lib/json.ts";
-import type { Listed as Row } from "../../Token.ts";
+import type { ListedToken as Row } from "../../protocol/app.ts";
 import { post } from "../../lib/post.ts";
-import { note, useMonhive } from "./Monhive.ts";
-import { Dots } from "./Pages.tsx";
+import { note, useMonhive } from "./monhive.ts";
+import { Dots } from "./Dots.tsx";
 
 function day(at: number): string {
   return new Date(at).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" });

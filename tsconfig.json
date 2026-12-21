@@ -16,5 +16,5 @@
     "noFallthroughCasesInSwitch": true,
     "noImplicitOverride": true
   },
-  "include": ["*.ts", "protocol/*.ts", "lib/*.ts", "ui/src/*.ts", "ui/src/*.tsx", "testing/*.ts", "testing/*/*.ts"]
+  "include": ["*.ts", "core/*/*.ts", "features/*/*.ts", "ops/*.ts", "protocol/*.ts", "lib/*.ts", "ui/src/*.ts", "ui/src/*.tsx", "testing/*.ts", "testing/*/*.ts"]
 }

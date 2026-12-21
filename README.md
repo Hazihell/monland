@@ -58,7 +58,7 @@ Use
 - **Conversation mode:** the mode menu left of the model picker. From then on, your and the mon's messages stay word for word in its context, for a real back-and-forth. It costs more per turn and turns itself off when the model's context window fills up.
 - `monhive help` lists every command.
 
-From source (Bun): `bun install`, `bun run ui`, `bun Cli.ts <command>`, `bun run build` for a single `monhive` program.
+From source (Bun): `bun install`, `bun run ui`, `bun ops/cli.ts <command>`, `bun run build` for a single `monhive` program.
 
 Uninstall
 ---------

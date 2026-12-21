@@ -7,7 +7,7 @@ import { post } from "../../lib/post.ts";
 import { OVERVIEW_LINES, OVERVIEW_LINES_MOST, type MonRow } from "../../protocol/app.ts";
 import { Avatar, Face, look_of, look_text } from "./Avatar.tsx";
 import { Back } from "./Back.tsx";
-import { act, holds, note, show, useMonhive } from "./Monhive.ts";
+import { act, holds, note, show, useMonhive } from "./monhive.ts";
 import { Versions } from "./Versions.tsx";
 
 const Importer = lazy(() => import("./Importer.tsx"));

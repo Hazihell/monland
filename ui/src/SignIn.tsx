@@ -3,7 +3,7 @@ import { useEffect, useState, type ReactNode } from "react";
 import { create } from "zustand";
 import { text_of } from "../../lib/json.ts";
 import type { Whose, SignInState } from "../../protocol/model.ts";
-import type { Line } from "../../SignIns.ts";
+import type { SignInLine as Line } from "../../protocol/app.ts";
 import { post } from "../../lib/post.ts";
 
 type Step =

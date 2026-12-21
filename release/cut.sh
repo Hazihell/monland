@@ -1,5 +1,5 @@
 #!/bin/bash
-# cut.sh [--publish]: builds the release named by Version.ts's VERSION
+# cut.sh [--publish]: builds the release named by lib/version.ts's VERSION
 # (the one source of the version: `monhive version`, the tag and release
 # title, the archive names, install.sh and install.ps1 all come from it)
 # from the checkout this script is in ($REL; REL=<worktree> builds another,
@@ -24,7 +24,7 @@
 #      unless every signature checks): tags $VER, pushes the tag, creates the
 #      GitHub release (Latest, or a pre-release) with notes reviews/release/notes-$N.md
 #      plus the key and every file's sha256
-# Bump VERSION in Version.ts (a commit on main or rc) before each cut.
+# Bump VERSION in lib/version.ts (a commit on main or rc) before each cut.
 set -euo pipefail
 export PATH=$PATH:/home/linuxbrew/.linuxbrew/bin
 GH=/home/linuxbrew/.linuxbrew/bin/gh
@@ -34,13 +34,13 @@ REL=${REL:-$(cd "$(dirname "$0")/.." && pwd)}
 HERE=$REL/release
 cd "$REL"
 
-VER=$(sed -n 's/^export const VERSION = "\([^"]*\)";$/\1/p' Version.ts)
+VER=$(sed -n 's/^export const VERSION = "\([^"]*\)";$/\1/p' lib/version.ts)
 if [[ "$VER" =~ ^[1-9][0-9]*$ ]]; then
   RC="" MAIN=~/Projects/monhive-wt/release BRANCH=main
 elif [[ "$VER" =~ ^[1-9][0-9]*\.rc[1-9][0-9]*$ ]]; then
   RC=1 MAIN=~/Projects/monhive-wt/rc BRANCH=rc
 else
-  echo "Version.ts VERSION '$VER' is neither a release number (18, 19, ...) nor a release candidate (40.rc1, 40.rc2, ...)"; exit 1
+  echo "lib/version.ts VERSION '$VER' is neither a release number (18, 19, ...) nor a release candidate (40.rc1, 40.rc2, ...)"; exit 1
 fi
 # whether $REL is $MAIN, the worktree that publishes
 MAINS=""; [ "$(pwd -P)" != "$(cd "$MAIN" 2>/dev/null && pwd -P)" ] || MAINS=1
@@ -91,10 +91,10 @@ echo "== build"
 mkdir -p "$B/dist"
 R=(flock $DEV/heavy.lock $PODMAN run --rm --memory 8g -e BUN_INSTALL_CACHE_DIR=/out/cache -v "$REL:/src:z" -v "$B:/out:z" -w /src localhost/monhive-dev:latest bash -lc)
 for t in linux-x64 linux-arm64 darwin-arm64 darwin-x64; do
-  "${R[@]}" "bun Build.ts bun-$t /out/$t/monhive 2>&1 | tail -1 && tar -czf /out/dist/monhive-$VER-$t.tar.gz -C /out/$t monhive"
+  "${R[@]}" "bun ops/build.ts bun-$t /out/$t/monhive 2>&1 | tail -1 && tar -czf /out/dist/monhive-$VER-$t.tar.gz -C /out/$t monhive"
 done
 for a in x64 arm64; do
-  "${R[@]}" "bun Build.ts bun-windows-$a /out/windows-$a/monhive.exe 2>&1 | tail -1"
+  "${R[@]}" "bun ops/build.ts bun-windows-$a /out/windows-$a/monhive.exe 2>&1 | tail -1"
 done
 SAYS=$("${R[@]}" "/out/linux-x64/monhive version")
 $PODMAN unshare rm -rf "$B/cache"; $PODMAN unshare chown -R 0:0 "$B"

@@ -25,7 +25,7 @@ async function script_call(k: Monhive, secret: string, method: string, p: string
 
 // monhive run as a script signed in with secret, stdin given
 async function monhive(k: Monhive, secret: string, args: string[], stdin = ""): Promise<{ code: number; out: string; err: string }> {
-  const p = Bun.spawn(["bun", path.join(ROOT, "Cli.ts"), ...args], { env: { ...(process.env as Record<string, string>), MONHIVE_TOKEN: secret, MONHIVE_URL: k.url }, stdin: new Response(stdin), stdout: "pipe", stderr: "pipe" });
+  const p = Bun.spawn(["bun", path.join(ROOT, "ops/cli.ts"), ...args], { env: { ...(process.env as Record<string, string>), MONHIVE_TOKEN: secret, MONHIVE_URL: k.url }, stdin: new Response(stdin), stdout: "pipe", stderr: "pipe" });
   const [out, err, code] = await Promise.all([new Response(p.stdout).text(), new Response(p.stderr).text(), p.exited]);
   return { code, out, err };
 }
@@ -120,20 +120,27 @@ test.concurrent("an ephemeral submon is archived once its run is over, its folde
   expect(String((await script_call(k, secret, "POST", "/api/script/submon", { action: "list" })).json.text).split("\n")[0]).toBe("You have no submons.");
 });
 
-test.concurrent("a bare submon is told its brief and how to report, and offered no tool of Monhive's but its todo list; one with only pins gets the pins and no devices", async () => {
+test.concurrent("a bare submon is told its brief and how to report, and offered no tool of Monhive's but its todo list; one with only pins gets its mon's pins, not another mon's, and no devices; none gets the instructions for all mons, with its view or without", async () => {
   const k = await Monhive.up();
   const t = tag();
-  await fake.next(t + ": pin", { what: "tool", calls: [["pin", { action: "add", text: "pin-" + t, from: 0 }]] });
+  expect((await k.api("POST", "/api/mons", { name: "Other", about: "Another mon.", prompt: "You are Other." })).status).toBe(200);
+  expect((await k.api("POST", "/api/instructions", { prompt: "rule-" + t })).status).toBe(200);
+  await fake.next(t + ": pin", { what: "tool", calls: [["pin", { action: "add", text: "pin-" + t, from: 0 }], ["pin", { action: "add", text: "other-" + t, for: ["Other"], from: 0 }]] });
   await k.tell(t + ": pin");
-  await until("the pin", async () => JSON.stringify((await k.api("GET", "/api/pins")).json).includes("pin-" + t));
+  await until("the pins", async () => {
+    const pins = JSON.stringify((await k.api("GET", "/api/pins")).json);
+    return pins.includes("pin-" + t) && pins.includes("other-" + t);
+  });
   const { secret } = await token(k, "lean");
   const start = (name: string, parts: string[]) => script_call(k, secret, "POST", "/api/script/submon", { action: "start", tasks: [{ task: t + ": " + name, name, model: "haiku-5.5", parts }] });
   expect((await start("bare", [])).status).toBe(200);
   expect((await start("pinned", ["pins"])).status).toBe(200);
+  expect((await start("viewed", ["view", "pins"])).status).toBe(200);
 
   type Body = { system: unknown; messages: unknown; tools?: Array<{ name: string }> };
   const bare = await until("the bare one's call", async () => (await fake.body(t + ": bare")) as Body | null);
   const pinned = await until("the pinned one's call", async () => (await fake.body(t + ": pinned")) as Body | null);
+  const viewed = await until("the viewed one's call", async () => (await fake.body(t + ": viewed")) as Body | null);
   const monhive = (b: Body) => (b.tools ?? []).map((x) => x.name).filter((n) => n.startsWith("mcp__monhive__"));
   const prompt = (name: string) => JSON.stringify(fs.readFileSync(path.join(ROOT, "prompts", name + ".md"), "utf8").trim()).slice(1, -1);
   const devices = prompt("devices").split("\\n")[0];
@@ -143,6 +150,8 @@ test.concurrent("a bare submon is told its brief and how to report, and offered 
   expect(first.flatMap((c) => (c.type === "text" && c.text?.startsWith("<system-reminder>") !== true ? [c.text?.trim()] : []))).toEqual([t + ": bare"]);
   expect(monhive(bare)).toEqual(["mcp__monhive__todo"]);
   expect(JSON.stringify(pinned.system)).toContain("pin-" + t);
+  expect(JSON.stringify(pinned.system)).not.toContain("other-" + t);
+  expect([bare, pinned, viewed].map((b) => JSON.stringify([b.system, b.messages]).includes("rule-" + t))).toEqual([false, false, false]);
   expect(JSON.stringify(pinned.messages)).not.toContain(devices);
   expect(monhive(pinned)).toEqual(["mcp__monhive__todo"]);
 });
@@ -232,7 +241,7 @@ test.concurrent("a run timer runs its command on its device as a job, with a tok
   const t = tag();
   await k.device("box");
   const kept = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "run-")), "token");
-  const id = await scheduled(k, t, "echo \"$MONHIVE_TOKEN\" > " + kept + " && bun " + path.join(ROOT, "Cli.ts") + " message Monhive " + t + "-ran");
+  const id = await scheduled(k, t, "echo \"$MONHIVE_TOKEN\" > " + kept + " && bun " + path.join(ROOT, "ops/cli.ts") + " message Monhive " + t + "-ran");
   await due(k, id);
 
   await until("the script's message", async () => await said(k, "[Script timer " + id + "] " + t + "-ran") === 1);
@@ -289,7 +298,7 @@ test.concurrent("a run timer whose runs keep failing tells its mon once, though 
 test.concurrent("monhive token makes a token on the server's computer, shown once, lists it by its mon and revokes it", async () => {
   const k = await Monhive.up();
   const cli = (...args: string[]) => {
-    const r = Bun.spawnSync(["bun", path.join(ROOT, "Cli.ts"), "token", ...args], { env: k.env() });
+    const r = Bun.spawnSync(["bun", path.join(ROOT, "ops/cli.ts"), "token", ...args], { env: k.env() });
     return { code: r.exitCode, out: r.stdout.toString(), err: r.stderr.toString() };
   };
   const made = cli("create", "--mon", "Monhive", "--name", "backup-check");

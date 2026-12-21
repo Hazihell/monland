@@ -1,9 +1,7 @@
 import type { Fall, Pick, Vendor } from "../lib/pick.ts";
 import type { Timer } from "../lib/timer.ts";
-import type { Mode, Status } from "../Submon.ts";
-import type { Item } from "../Todo.ts";
-import type { Told } from "../Wire.ts";
-import type { Again, Kind, Parked, Whose } from "./model.ts";
+import type { Told } from "./hold.ts";
+import type { Again, Kind, Parked, SignInState, Whose } from "./model.ts";
 
 export type Part = [number, number];
 
@@ -38,7 +36,7 @@ export type Limited = "limit" | null;
 // schedule comes (null: it has none)
 export type SubmonRow = {
   id: string; name: string; mon: string; lead: string; branch: string; task: string; model: string; effort: string; script: string;
-  status: Status; limited: Limited; until: number | null; meter: Meter | null; last: string; tool: boolean; started: number; ended: number | null; at: number; untold: boolean; next: number | null;
+  status: SubmonStatus; limited: Limited; until: number | null; meter: Meter | null; last: string; tool: boolean; started: number; ended: number | null; at: number; untold: boolean; next: number | null;
 };
 
 export type Meter = { tokens: number; window: number };
@@ -48,10 +46,10 @@ export type Meter = { tokens: number; window: number };
 // list, its media files and a page of its log
 export type SubmonDetail = SubmonRow & {
   base: string; worktree: string; archived: boolean;
-  runs: Array<{ n: number; message: string; status: Status; attempts: number; why: string; result: string; started: number; ended: number | null }>;
-  messages: Array<{ id: string; text: string; mode: Mode; heard: number; at: number }>;
+  runs: Array<{ n: number; message: string; status: SubmonStatus; attempts: number; why: string; result: string; started: number; ended: number | null }>;
+  messages: Array<{ id: string; text: string; mode: SubmonMode; heard: number; at: number }>;
   timers: Timer[];
-  todo: Item[];
+  todo: TodoItem[];
   media: string[];
   log: Told[];
 };
@@ -92,7 +90,7 @@ type Offered = {
 
 type ChatSet = {
   timers    : Timer[];
-  todo      : Item[];
+  todo      : TodoItem[];
   mcp       : McpSwitch[];
   skills    : Slash[];
   conversation      : Conversation | null;
@@ -119,7 +117,7 @@ export type Slash = { name: string; description: string; device: string };
 // device, as job id
 export type BgJob = { device: string; id: string };
 
-// its call's result says so (DeviceTools.ts)
+// its call's result says so (core/devices/device-tools.ts)
 export const MOVED = "(moved to the background after ";
 
 export type Node = { text: string; to: string };
@@ -171,3 +169,53 @@ export type Bg = { id: string; mon: string; command: string; since: number; tag?
 // of that mon's that started it, whose report a job it moves to is, and
 // ask: which of that submon's tasks it was for
 export type DeviceRequest = { name: string; input: Record<string, unknown>; cwd: string; submon?: string; task_index?: number };
+
+export type SubmonStatus = "running" | "done" | "failed" | "stopped";
+
+// queue: taken in once the run at work ends; steer: into it now
+export type SubmonMode = "queue" | "steer";
+
+export const TODO_STATES = ["open", "doing", "waiting", "done"] as const;
+
+// note: what a waiting item's text has no room for, only show gives back;
+// since: when it turned waiting, while it is
+export type TodoItem = { id: number; text: string; state: (typeof TODO_STATES)[number]; topic: string | null; note?: string; since?: number; options?: string[] };
+
+export type Pin = {
+  id    : number;
+  text  : string;
+  from  : number | null;
+  until : string | null;
+  for  : string[] | null;
+  made  : string;
+  used  : string;
+};
+
+// used: when it last signed a request in (0: never)
+export type ScriptToken = { id: string; mon: string; name: string; kind: "script" | "run"; made: number; used: number };
+
+// a token as the app lists it, with its mon's name
+export type ListedToken = ScriptToken & { mon_name: string };
+
+// a prompt a mon had, or the rules, kept when it was changed (who: the
+// mon that changed it, by name; null: the owner); a mon's default one
+// reads with its name now
+export type PromptVersion = { id: number; at: number; who: string | null; prompt: string };
+
+export type SignInLine = Whose & { label: string; state: SignInState };
+
+export type SettingFrom = "env" | "file" | "default";
+
+export type SettingRow = {
+  key     : string;
+  value   : string;
+  def     : string;
+  why     : string;
+  from    : SettingFrom;
+  env     : string;
+  web     : boolean;
+};
+
+export type KeyRow = { name: string; env: string; from: SettingFrom; tail: string };
+
+export type SettingsPage = { version: string; release: string; settings: SettingRow[]; keys: KeyRow[]; profiles: Record<string, string[]> | null; error: string | null; none: string | null };

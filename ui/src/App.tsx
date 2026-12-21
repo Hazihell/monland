@@ -3,11 +3,12 @@ import { createRootRoute, createRoute, createRouter, lazyRouteComponent, Link, O
 import { Fragment, lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { Avatar, Face, look_of } from "./Avatar.tsx";
 import { Composer } from "./Composer.tsx";
-import { intro_end, MOODS, mood_of, noted, show, useMonhive, welcomed } from "./Monhive.ts";
+import { intro_end, MOODS, mood_of, noted, show, useMonhive, welcomed } from "./monhive.ts";
 import { Back, steps_of, turn, TURNS, useBack, useEdgeBack, useStep } from "./Back.tsx";
-import { Mons, Memory, Running, Todo, useLeaving, usePop } from "./Pages.tsx";
+import { useLeaving } from "./leaving.ts";
+import { Mons, Memory, Running, Todo, usePop } from "./Pages.tsx";
 import { Menu, Panel, useGoing } from "./Panel.tsx";
-import { list_set, panel_set, usePrefs } from "./Prefs.ts";
+import { list_set, panel_set, usePrefs } from "./prefs.ts";
 import { Timeline } from "./Timeline.tsx";
 import { Viewer } from "./Viewer.tsx";
 import { Waiting } from "./Waiting.tsx";
