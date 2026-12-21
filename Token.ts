@@ -16,8 +16,8 @@ type Kind = "script" | "run";
 // used: when it last signed a request in (0: never)
 type Token = { id: string; mon: string; name: string; kind: Kind; made: number; used: number };
 
-// a token as the app lists it, its mon by name
-export type Listed = Token & { mon: string };
+// a token as the app lists it, with its mon's name
+export type Listed = Token & { mon_name: string };
 
 // device, login: the device a run's job runs on, by its name and its
 // sign-in, which together stay its own across restarts ("": a script's
@@ -191,7 +191,7 @@ export namespace Token {
   }
 
   function shown(t: Token): Listed {
-    return { ...t, mon: mon_name(t.mon) };
+    return { ...t, mon_name: mon_name(t.mon) };
   }
 
 }
