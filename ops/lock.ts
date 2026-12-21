@@ -1,7 +1,7 @@
 import * as fs from "node:fs";
 import * as net from "node:net";
-import * as config from "../config/config.ts";
-import { err_code } from "../../lib/err.ts";
+import * as config from "../core/config/config.ts";
+import { err_code } from "../lib/err.ts";
 
 const LOCK       = config.DIR + "/lock";
 const LOCK_PID   = LOCK + ".pid";

@@ -134,7 +134,7 @@ const TREE: Cmd = { use: "monhive", about: "Monhive: open your server's address 
     await (await import("../core/devices/devices.ts")).signin(URL_);
     await Service.start("device", [], admin);
   }) },
-  { use: "serve [port]", about: "your Monhive server (port 8788)", arg: PORT, run: async (port) => { await run_here("serve"); await (await import("../core/chat/chat.ts")).Main.start(Number(port ?? 8788)); }, kids: [
+  { use: "serve [port]", about: "your Monhive server (port 8788)", arg: PORT, run: async (port) => { await run_here("serve"); await (await import("./serve.ts")).serve(Number(port ?? 8788)); }, kids: [
     ...service("serve", async (port) => {
       unmark_from_parent_shell();
       await serve_free();
