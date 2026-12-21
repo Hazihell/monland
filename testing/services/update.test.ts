@@ -34,3 +34,28 @@ test("a clone whose branch to build has no Monhive is refused, though its checko
   git(r, "branch", "-q", "old", "HEAD~1");
   expect(check(r, "old")).toEqual({ code: 1, err: "monhive update: no Monhive clone at " + r + ": give it with --src DIR (it is remembered)\n" });
 });
+
+function candidate(dir: string): string {
+  fs.mkdirSync(path.join(dir, "ops"), { recursive: true });
+  fs.mkdirSync(path.join(dir, "node_modules"), { recursive: true });
+  fs.writeFileSync(path.join(dir, "ops/cli.ts"), 'console.log("candidate " + process.argv.slice(2).join(" ") + " in " + process.env.MONHIVE_GATE);\n');
+  return dir;
+}
+
+function gate(env: Record<string, string>, ...dir: string[]): { code: number | null; out: string } {
+  const { MONHIVE_GATE: _, ...rest } = process.env;
+  const p = Bun.spawnSync(["bun", CLI, "update", "gate", ...dir], { env: { ...rest, MONHIVE_UPDATES: path.join(DIR, "updates"), ...env }, stdout: "pipe", stderr: "pipe" });
+  return { code: p.exitCode, out: p.stdout.toString() + p.stderr.toString() };
+}
+
+test("the cache gate runs the candidate's own CLI on the candidate", () => {
+  const d = candidate(fs.mkdtempSync(path.join(DIR, "candidate-")));
+  expect(gate({}, d)).toEqual({ code: 0, out: "candidate update gate in " + d + "\n" });
+});
+
+test("the cache gate's default candidate is the clone as checked out, whatever its origin names", () => {
+  const r = candidate(repo());
+  git(r, "add", ".");
+  git(r, "commit", "-qm", "the CLI");
+  expect(gate({ MONHIVE_SRC: r })).toEqual({ code: 0, out: "candidate update gate in " + r + "\n" });
+});

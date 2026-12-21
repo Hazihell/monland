@@ -537,7 +537,7 @@ export async function update(args: string[]): Promise<number> {
       case "rollback":
         return await rollback(rest);
       case "gate":
-        return process.env.MONHIVE_GATE === undefined ? gate(rest[0] ?? source(undefined, undefined).src) : await gate_turns(process.env.MONHIVE_GATE);
+        return process.env.MONHIVE_GATE === undefined ? gate(rest[0] ?? source(undefined, "HEAD").src) : await gate_turns(process.env.MONHIVE_GATE);
       default:
         console.log(HELP);
         return sub === "help" ? 0 : 2;
