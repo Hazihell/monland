@@ -194,7 +194,7 @@ test.concurrent("anthropic api: a failed worktree setup is told in the first mes
   const began = evs(await hold(home, job, t + ": one", undefined, dir)).find((e) => e.k === "began");
   const resumed = { ...job, context: { resume: String(began?.sdk), first: [], run: [], task: "" } };
   const r = repo();
-  Setup.tool("setup-" + t, { action: "setup", repo: r, command: "echo broken-" + t + "; exit 4" });
+  Setup.tool("setup-" + t, { repo: r, command: "echo broken-" + t + "; exit 4" });
   Setup.arm("setup-" + t, r, fs.mkdtempSync(path.join(os.tmpdir(), "worktree-")), dir);
   await fake.next(t + ": two", { what: "reply", text: t + " second answer" });
   await hold(home, resumed, t + ": two", undefined, dir);
