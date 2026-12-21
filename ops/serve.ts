@@ -15,6 +15,7 @@ import { SUBMON_TODO, Todo, TODO } from "../features/todo/todo.ts";
 import { DEVICE_TOOLS, Tools, type ToolDef } from "../core/tools/tools.ts";
 import * as Timers from "../features/timers/timers.ts";
 import { Search } from "../features/search/search.ts";
+import { NOTIFY } from "../features/notify/notify.ts";
 import { Scripts, Tokens } from "../features/scripts/scripts.ts";
 import * as Http from "../core/http/http.ts";
 import * as config from "../core/config/config.ts";
@@ -23,7 +24,7 @@ import * as Chat from "../core/chat/chat.ts";
 
 const PID = config.DIR + "/server.pid";
 
-const TOOLS: ToolDef[] = [...Search.TOOLS, TODO, SUBMON_TODO, ...Timers.MON_TIMERS, Chat.MESSAGE, Scripts.MESSAGE, Pins.PIN, SubmonTool.TOOL, Chat.NOTIFY, Holders.LIMITS, TeamAdmin.SETTINGS, TeamAdmin.MONS, ...DEVICE_TOOLS, SubmonTool.MESSAGE, SubmonTool.LEAD_TOOL, ...Timers.LEAD_TIMERS];
+const TOOLS: ToolDef[] = [...Search.TOOLS, TODO, SUBMON_TODO, ...Timers.MON_TIMERS, Chat.MESSAGE, Scripts.MESSAGE, Pins.PIN, SubmonTool.TOOL, NOTIFY, Holders.LIMITS, TeamAdmin.SETTINGS, TeamAdmin.MONS, ...DEVICE_TOOLS, SubmonTool.MESSAGE, SubmonTool.LEAD_TOOL, ...Timers.LEAD_TIMERS];
 
 const ROUTES: Http.Route[] = [...Chat.ROUTES, ...TeamAdmin.ROUTES, Todo.ROUTE, TeamAdmin.Settings.ROUTE, Team.ROUTE, Pins.ROUTE, Submons.ROUTE, Tokens.ROUTE, SignIns.ROUTE, Scripts.ROUTE];
 
