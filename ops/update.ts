@@ -25,6 +25,7 @@ const SNAPSHOTS = UPDATES + "/snapshots";
 const LOGS = UPDATES + "/logs";
 const KEPT = 5;
 const PENDING = UPDATES + "/pending.json";
+const CLI = "ops/cli.ts";
 
 const SDK = "@anthropic-ai/claude-agent-sdk";
 const REGISTRY = "https://registry.npmjs.org/" + SDK;
@@ -68,16 +69,17 @@ function compare(a: string, b: string): number {
   return x.reduce((d, n, k) => d || n - (y[k] ?? 0), 0) || x.length - y.length;
 }
 
-function source(flag: string | undefined): string {
+function source(flag: string | undefined, branch: string | undefined): { src: string; base: string } {
   const saved = fs.existsSync(UPDATES + "/src") ? fs.readFileSync(UPDATES + "/src", "utf8").trim() : "";
   const dir = path.resolve(flag ?? process.env.MONHIVE_SRC ?? (saved || process.cwd()));
   const top = git(dir, "rev-parse", "--show-toplevel");
-  if (!top.ok || !fs.existsSync(top.out + "/ops/cli.ts")) {
+  const base = top.ok ? (branch ?? trunk(top.out)) : null;
+  if (base === null || !git(top.out, "cat-file", "-e", base + ":" + CLI).ok) {
     throw new Stop("no Monhive clone at " + dir + ": give it with --src DIR (it is remembered)");
   }
   fs.mkdirSync(UPDATES, { recursive: true, mode: 0o700 });
   fs.writeFileSync(UPDATES + "/src", top.out + "\n");
-  return top.out;
+  return { src: top.out, base };
 }
 
 // the branch the clone's origin names as its default, as a local branch
@@ -215,8 +217,8 @@ async function sdk_lines(src: string, base: string, target: string | undefined, 
 
 async function check(args: string[]): Promise<number> {
   const { values } = parseArgs({ args, options: { src: { type: "string" }, base: { type: "string" }, sdk: { type: "string" }, all: { type: "boolean" } } });
-  const src = source(values.src);
-  const sdk = await sdk_lines(src, values.base ?? trunk(src), values.sdk, values.all === true).catch((err: unknown) => ({ lines: ["  could not check the SDK: " + err_why(err)], available: false, reasons: ["the SDK could not be checked"] }));
+  const { src, base } = source(values.src, values.base);
+  const sdk = await sdk_lines(src, base, values.sdk, values.all === true).catch((err: unknown) => ({ lines: ["  could not check the SDK: " + err_why(err)], available: false, reasons: ["the SDK could not be checked"] }));
   const verdict = sdk.reasons.length > 0 ? "NEEDS A LOOK on our side: " + sdk.reasons.join("; ") : sdk.available ? "update available, and nothing in it needs work on our side that these checks can see: `monhive update apply --dry-run` tests it, `monhive update apply` deploys it" : "up to date";
   console.log("monhive update check: " + verdict + "\n\nAgent SDK\n" + sdk.lines.join("\n"));
   return 0;
@@ -294,9 +296,9 @@ function rig(log: string, work: string): void {
   }
 }
 
-function gate(dir: string, src: () => string): number {
+function gate(dir: string): number {
   const d = path.resolve(dir);
-  if (!fs.existsSync(d + "/core/model/model.ts") || !fs.existsSync(d + "/node_modules")) {
+  if (!fs.existsSync(path.join(d, CLI)) || !fs.existsSync(d + "/node_modules")) {
     throw new Stop(d + " is no Monhive checkout with its dependencies installed (bun install)");
   }
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "monhive-gate-"));
@@ -307,8 +309,7 @@ function gate(dir: string, src: () => string): number {
     if (bun === null) {
       throw new Stop("the cache gate imports the candidate's code: it needs bun");
     }
-    const cli = compiled ? src() + "/ops/cli.ts" : Bun.main;
-    return child.spawnSync(bun, [cli, "update", "gate"], { env, stdio: "inherit", timeout: 600e3 }).status ?? 1;
+    return child.spawnSync(bun, [path.join(d, CLI), "update", "gate"], { env, stdio: "inherit", timeout: 600e3 }).status ?? 1;
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
   }
@@ -429,8 +430,7 @@ function unfinished(): boolean {
 
 async function apply(args: string[]): Promise<number> {
   const { values, positionals } = parseArgs({ args, allowPositionals: true, options: { src: { type: "string" }, bin: { type: "string" }, base: { type: "string" }, "dry-run": { type: "boolean" }, resume: { type: "boolean" }, discard: { type: "boolean" } } });
-  const src = source(values.src);
-  const base = values.base ?? trunk(src);
+  const { src, base } = source(values.src, values.base);
   const bin = bin_path(values.bin);
   const resumed = values.resume === true;
   const asked: { wants: string[] } = resumed && fs.existsSync(PENDING) ? (JSON.parse(fs.readFileSync(PENDING, "utf8")) as { wants: string[] }) : { wants: positionals.length === 0 ? ["sdk"] : positionals };
@@ -490,7 +490,7 @@ async function apply(args: string[]): Promise<number> {
   rig(log, WORK);
   logged(log, "bun run build", ["bun", "run", "build"], WORK);
   console.log("==> cache gate (real claude-sub turns on the plan, in no chat)");
-  const gated = gate(WORK, () => src);
+  const gated = gate(WORK);
   if (gated !== 0) {
     throw new Stop("the cache gate failed: nothing was deployed. The candidate is in " + WORK + " (commit " + commit.slice(0, 9) + ").");
   }
@@ -537,7 +537,7 @@ export async function update(args: string[]): Promise<number> {
       case "rollback":
         return await rollback(rest);
       case "gate":
-        return process.env.MONHIVE_GATE === undefined ? gate(rest[0] ?? source(undefined), () => source(undefined)) : await gate_turns(process.env.MONHIVE_GATE);
+        return process.env.MONHIVE_GATE === undefined ? gate(rest[0] ?? source(undefined, undefined).src) : await gate_turns(process.env.MONHIVE_GATE);
       default:
         console.log(HELP);
         return sub === "help" ? 0 : 2;
