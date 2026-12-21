@@ -15,7 +15,7 @@ import * as Chat from "../../core/chat/chat.ts";
 
 const DIFF_LINES = 120;
 
-const SENT = z.object({ name: z.string(), about: z.string(), picture: z.string(), prompt: z.string(), account: z.string(), overview: z.boolean(), overview_lines: z.union([z.number(), z.string()]), manage: z.boolean() }).partial();
+const SENT = z.object({ name: z.string().nullish(), about: z.string().nullish(), picture: z.string().nullish(), prompt: z.string().nullish(), account: z.string().nullish(), overview: z.boolean().nullish(), overview_lines: z.union([z.number(), z.string()]).nullish(), manage: z.boolean().nullish() });
 type Sent = z.infer<typeof SENT>;
 
 function made_mon(x: Sent, tools: Tools): Answer & { mon?: Mon } {

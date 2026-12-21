@@ -20,7 +20,7 @@ import { type Body, done, fresh, read } from "./body.ts";
 import * as Timer from "../../lib/timer.ts";
 import { MonTurn, type Port } from "./mon-turn.ts";
 import { SEARCHES, tool_def, Tools, type MonTools, type Ran } from "../tools/tools.ts";
-import { ACTIVE, type Answer, type Api, type FromDevice as Wired, IDLE, type Live, type MonRow, type Part, type Queued, type Server as Out, type SubmonRow, SUMMARIES, type Sums, type TodoItem, type Conversation as Meter, type Wait } from "../../protocol/app.ts";
+import { ACTIVE, type Answer, type Api, type Client as Says, type FromDevice as Wired, IDLE, type Live, type MonRow, type Part, type Posted as Posts, type Queued, type Server as Out, type SubmonRow, SUMMARIES, type Sums, type TodoItem, type Conversation as Meter, type Wait } from "../../protocol/app.ts";
 import { IMAGES } from "../../lib/media.ts";
 import { limit_note } from "../../lib/time.ts";
 import { live_push } from "../../lib/live.ts";
@@ -115,6 +115,9 @@ const GONE_IN = 5 * 60e3;
 
 const SAID = z.object({ id: z.string().min(1), mon: z.string().optional().catch(undefined) });
 
+// a page's message as heard: a pick's choice is read against the offer after
+type Read<T> = T extends { $: "pick" } ? Omit<T, "to"> & { to: unknown } : T;
+
 const ON = z.union([z.boolean(), z.enum(["true", "false"]).transform((on) => on === "true")]);
 const ACTS = [
   z.object({ $: z.literal("stop") }),
@@ -131,7 +134,7 @@ const CLIENT = z.discriminatedUnion("$", [
   ...ACTS,
   z.object({ $: z.literal("open"), mon: z.string() }),
   z.object({ $: z.literal("zoom"), part: z.tuple([z.number(), z.number()]) }),
-]);
+]) satisfies z.ZodType<Read<Says>>;
 type Client = z.infer<typeof CLIENT>;
 
 const POSTED = z.discriminatedUnion("$", [
@@ -139,7 +142,7 @@ const POSTED = z.discriminatedUnion("$", [
   z.object({ $: z.literal("say"), sizes: z.string().transform((sizes) => sizes.split(",").filter(Boolean).map(Number)).pipe(z.array(z.number().int().nonnegative())) }),
   z.object({ $: z.literal("import") }),
   z.object({ $: z.literal("voice"), type: z.string() }),
-]);
+]) satisfies z.ZodType<Read<Exclude<Says, { $: "open" | "zoom" }> | Posts>>;
 type Posted = Exclude<z.infer<typeof POSTED>, Act>;
 
 const JOB = z.object({ id: z.string(), mon: z.string(), command: z.string(), since: z.number(), tag: z.string().optional(), submon: z.string().optional(), task_index: z.number().optional() });
