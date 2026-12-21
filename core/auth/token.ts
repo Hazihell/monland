@@ -1,7 +1,7 @@
 // Token
 // =====
 // A script's sign-in: a token that acts as one mon, so what it may do is
-// what that mon's tools do (Script), nothing more. Kept in monhive.db
+// what that mon's tools do (Scripts), nothing more. Kept in monhive.db
 // beside the browsers' and devices' sign-ins (Owner) as its hash only: it
 // is shown once, as it's made. A run timer's run gets one of its own (kind
 // run), made as the run starts and revoked as it ends.

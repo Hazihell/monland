@@ -35,7 +35,7 @@ type Kept = { device: string; request: DeviceRequest; out: Promise<Out>; end: (o
 type Link = { send: (msg: object) => void; live: () => boolean; work: string; scratch: string | null; shell: string | null };
 
 // who makes a call of a mon's tools: the mon itself, a script calling
-// as the mon with its token (Script), or one of its submons (Submons)
+// as the mon with its token (Scripts), or one of its submons (Submons)
 export type By = { as: "mon" } | { as: "script"; token: string } | { as: "submon"; id: string };
 
 const MON: By = { as: "mon" };

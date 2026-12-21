@@ -16,18 +16,19 @@ export async function read(body: Body, at: number, n: number): Promise<Buffer<Ar
   return buf.subarray(0, got.bytesRead);
 }
 
-async function* pieces(body: Body, at: number, cut: (text: string) => string[]): AsyncGenerator<[string[], boolean]> {
+async function* lines(body: Body): AsyncGenerator<string[]> {
   const dec = new TextDecoder();
   let rest = "";
+  let at = 0;
   do {
     const buf = await read(body, at, READ);
     at += buf.length;
-    const all = cut(rest + dec.decode(buf, { stream: at < body.size }));
+    const all = (rest + dec.decode(buf, { stream: at < body.size })).split("\n");
     rest = at < body.size ? all.pop() ?? "" : "";
     if (rest.length > READ) {
       throw new Error("A line over " + READ + " characters: no import sends it.");
     }
-    yield [all, at < body.size];
+    yield all;
   } while (at < body.size);
 }
 
@@ -35,9 +36,9 @@ async function* pieces(body: Body, at: number, cut: (text: string) => string[]):
 // memory pages it as a chat's (Memory.pages)
 async function* reads(body: Body): AsyncGenerator<Log[]> {
   let open: Log | null = null;
-  for await (const [lines] of pieces(body, 0, (text) => text.split("\n"))) {
+  for await (const got of lines(body)) {
     const out: Log[] = [];
-    for (const m of lines.filter((line) => line !== "").map((line) => imported(JSON.parse(line)))) {
+    for (const m of got.filter((line) => line !== "").map((line) => imported(JSON.parse(line)))) {
       if (open !== null && m.page === true && m.kind === open.kind) {
         open.text += m.text;
         continue;

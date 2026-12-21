@@ -1,6 +1,6 @@
 // Remote
 // ======
-// The CLI of scripts' calls (Script): `monhive message`, `monhive notify` and
+// The CLI of scripts' calls (Scripts): `monhive message`, `monhive notify` and
 // `monhive submon`, each one call of the token's mon's tool, as a client of
 // the server at MONHIVE_URL (by default this computer's device's, else this
 // computer's), signed in with MONHIVE_TOKEN (Token). A text given as - is read
