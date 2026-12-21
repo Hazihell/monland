@@ -19,15 +19,15 @@ if (gone.length > 0) {
 }
 
 function module_of(file: string): string | null {
-  return /^(core|features)\/[a-z-]+(?=\/)/.exec(file)?.[0] ?? null;
+  return /^(core|features)\/[^/]+(?=\/)/.exec(file)?.[0] ?? null;
 }
 
 function why_not(file: string, target: string): string | null {
   const [from, to] = [file, target].map((f) => (f.startsWith("ui/src/") ? "ui/src" : f.split("/")[0]));
   const home = module_of(target);
   const entry = home === null ? null : home + "/" + path.posix.basename(home) + ".ts";
-  if (home !== null && home !== module_of(file) && target !== entry) {
-    return "Import " + entry + ": from outside " + home + "/, only its entry is imported.";
+  if ((to === "core" || to === "features") && home === null) {
+    return target + " sits in " + to + "/ itself: it goes in a module's folder, " + to + "/<module>/.";
   }
   if ((from === "lib" || from === "protocol" || from === "ui/src") && !["lib", "protocol", from].includes(to)) {
     return (from === "ui/src" ? "From outside ui/, the app" : from + "/") + " imports code only from lib/ and protocol/.";
@@ -43,6 +43,9 @@ function why_not(file: string, target: string): string | null {
   }
   if (to === "ui/src" && ["core", "features", "ops"].includes(from)) {
     return "The server imports nothing from ui/src: what both use goes in lib/ or protocol/.";
+  }
+  if (home !== null && home !== module_of(file) && target !== entry) {
+    return "Import " + entry + ": from outside " + home + "/, only its entry is imported.";
   }
   return null;
 }
@@ -69,7 +72,9 @@ const folders: Rule.RuleModule = {
       ImportDeclaration: (node) => check(node, node.source.value),
       ExportNamedDeclaration: (node) => check(node, node.source?.value),
       ExportAllDeclaration: (node) => check(node, node.source.value),
-      ImportExpression: (node) => node.source.type === "Literal" && check(node, node.source.value),
+      ImportExpression: (node) => check(node, node.source.type === "Literal" ? node.source.value : node.source.type === "TemplateLiteral" && node.source.expressions.length === 0 ? node.source.quasis[0].value.cooked : null),
+      "CallExpression[callee.name='require'] > Literal.arguments": (node: Rule.Node) => node.type === "Literal" && check(node, node.value),
+      "TSExternalModuleReference > Literal": (node: Rule.Node) => node.type === "Literal" && check(node, node.value),
       "TSImportType > Literal": (node: Rule.Node) => node.type === "Literal" && check(node, node.value),
       "Program:exit": (node) => [...allowed].filter((target) => !seen.has(target)).forEach((target) => context.report({ node, message: "No longer imported: drop " + target + " from " + file + "'s UNTIL_MOVED in eslint.config.ts." })),
     };
