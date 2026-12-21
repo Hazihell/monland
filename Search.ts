@@ -1,13 +1,64 @@
 import { Database } from "bun:sqlite";
 import { setImmediate } from "node:timers/promises";
+import { z } from "zod";
+import { err_why } from "./lib/err.ts";
 import { Memory } from "./Memory.ts";
+import { Team } from "./Team.ts";
+import { tool_def, type ToolDef } from "./Tools.ts";
 
 type Hit = { id: number; date: string; kind: string; text: string };
 type Options = { since?: string; until?: string; limit?: number; after?: number };
 
 export namespace Search {
 
-  export async function find(mem: Memory, query: string, opts: Options, signal: AbortSignal): Promise<{ hits: Hit[]; more: boolean }> {
+  export const TOOLS: ToolDef[] = [
+    tool_def({
+      name  : "zoom",
+      info  : "Open the line id+n of the view into the two lines of n/2 under it; n = 1 gives the message whole, with its images. A long text comes in pages from character at, saying where to go on. With mon, a line of that mon's memory, by its name.",
+      input : z.object({ id: z.int(), n: z.int().optional(), at: z.int().optional(), mon: z.string().optional() }),
+      who   : ["mon", "submon"],
+      needs : ["memory"],
+      rerun : true,
+      run   : (args, call) => {
+        const them = args.mon === undefined ? null : Team.by_name(args.mon);
+        const there = args.mon === undefined ? call.seat : them === null || them.archived !== 0 ? undefined : call.tools.mons.get(them.id);
+        if (there === undefined) {
+          return { text: "No mon " + (args.mon ?? "") + " in the team.", fail: true };
+        }
+        const [n, at] = [args.n ?? 1, args.at ?? 0];
+        const imgs = n === 1 && at === 0 ? Memory.images(there.mem, args.id) : [];
+        return { text: Memory.zoom(there.mem, args.id, n, at), fail: false, imgs };
+      },
+    }),
+    tool_def({
+      name  : "search",
+      info  : "Search every message in this chat for a literal, case-insensitive word or phrase (1–500 characters), however old. Returns oldest first: message id, UTC date, kind and a short matching excerpt; zoom(id, 1) opens the full message. since/until are inclusive YYYY-MM-DD dates. limit defaults to 20, at most 100. after continues after a message id. No regular expressions.",
+      input : z.object({ query: z.string(), since: z.string().optional(), until: z.string().optional(), limit: z.int().optional(), after: z.int().optional() }),
+      who   : ["mon", "submon"],
+      needs : ["memory"],
+      rerun : true,
+      run   : async (args, call) => {
+        try {
+          const found = await find(call.seat.mem, args.query, args, call.signal);
+          const lines = found.hits.map((hit) => "#" + hit.id + " " + hit.date.slice(0, 10) + " " + hit.kind + ": " + hit.text);
+          return { text: lines.length === 0 ? "Nothing in this chat matches." : lines.join("\n") + (found.more ? "\n(more matched: continue with after=" + found.hits.at(-1)?.id + ", or narrow the dates.)" : ""), fail: false };
+        } catch (err) {
+          return { text: err_why(err), fail: true };
+        }
+      },
+    }),
+    tool_def({
+      name  : "date",
+      info  : "The date and time of message id.",
+      input : z.object({ id: z.int() }),
+      who   : ["mon", "submon"],
+      needs : ["memory"],
+      rerun : true,
+      run   : (args, call) => ({ text: Memory.date(call.seat.mem, args.id), fail: false }),
+    }),
+  ];
+
+  async function find(mem: Memory, query: string, opts: Options, signal: AbortSignal): Promise<{ hits: Hit[]; more: boolean }> {
     if (query.trim() === "" || query.length > 500) {
       throw new Error("Give a word or phrase of 1 to 500 characters.");
     }

@@ -2,8 +2,10 @@ import { DIR } from "../home.ts";
 import { expect, test } from "bun:test";
 import * as fs from "node:fs";
 import * as path from "node:path";
+import { Memory } from "../../Memory.ts";
 import { Submon } from "../../Submon.ts";
 import { Submons } from "../../Submons.ts";
+import { SubmonTool } from "../../SubmonTool.ts";
 import { Tools } from "../../Tools.ts";
 import type { Ev } from "../../Wire.ts";
 
@@ -15,7 +17,7 @@ test("a mon's submon tool lists only its own submons", () => {
 });
 
 test("another mon can't read, send to, stop or archive a submon", () => {
-  for (const action of ["read", "send", "stop", "archive"]) {
+  for (const action of ["read", "send", "stop", "archive"] as const) {
     expect([action, Submons.act("other1", { action, name: "mine", text: "hello", request: "r-1" }, { as: "mon" })]).toEqual([action, { text: "You have no submon \"mine\". Yours: none.", fail: true }]);
   }
   expect(Submon.get(mine.id)).toMatchObject({ status: "running", archived: 0 });
@@ -27,7 +29,8 @@ test("a message sent with the submon tool needs a request, so a retry sends it o
 });
 
 test("the submon tool a mon is given says send needs a request", () => {
-  const submon = Tools.list().find((t) => t.name === "submon");
+  const tools = Tools.serve({ note: () => {}, change: () => {}, off: () => [], task_index: () => 0, taken: () => false }, [SubmonTool.TOOL]);
+  const submon = Tools.listed(tools, "owner1").find((t) => t.name === "submon");
   expect(submon?.schema).toHaveProperty("properties.request.description", "send needs a request: an id of your own for this message (any new text); on a retry, the same one, so it's sent once.");
 });
 
@@ -65,7 +68,7 @@ test("one lists its latest line as a tool call's while that is its latest, and a
   expect(listed("89abcd05", [call, { k: "text", text: "Tested." }])).toMatchObject({ last: "Tested.", tool: false });
 });
 
-test("a mon's submon tool lists each lead's submons under it, and a lead's lists and reaches only its own submons", () => {
+test("a mon's submon tool lists each lead's submons under it, and a lead's lists and reaches only its own submons", async () => {
   const add = (id: string, name: string, lead: string) => Submon.add({ id, name, mon: "owner3", repo: "", base: "", branch: "", worktree: "/scratch/owner3/submons/" + name, provider: "claude", account: "", model: "claude-haiku-5-5", effort: "low", memory: 0, write: 1, dir: path.join(DIR, "submons", id), script: "", lead, report: "mon", ephemeral: 0 }, "the task of " + name);
   const lead = add("3a000001", "lead", "");
   add("3a000002", "sub", lead.id);
@@ -76,7 +79,9 @@ test("a mon's submon tool lists each lead's submons under it, and a lead's lists
   expect(rows[rows.indexOf("lead: running") + 1]).toBe("  sub (lead's submon): running");
   expect(Submons.act("owner3", { action: "list" }, { as: "submon", id: lead.id }).text.split("\n")[0]).toBe("sub: running");
   expect(Submons.act("owner3", { action: "stop", name: "loner" }, { as: "submon", id: lead.id })).toEqual({ text: "You have no submon \"loner\". Yours: sub.", fail: true });
-  expect(Submons.act("owner3", { action: "setup", repo: "/repo" }, { as: "submon", id: lead.id })).toEqual({ text: "action is start, send, read, stop, list or archive.", fail: true });
+  const tools = Tools.serve({ note: () => {}, change: () => {}, off: () => [], task_index: () => 0, taken: () => false }, [SubmonTool.LEAD_TOOL]);
+  tools.mons.set("owner3", { mem: Memory.load(DIR + "/mons/owner3", () => ({ system: "", own: "", searches: 0, server: "" }), () => {}), note: () => {}, report: () => {}, timed: () => {}, ran: () => {}, manages: () => false });
+  expect(await Tools.call(tools, "owner3", "submon", { action: "setup", repo: "/repo" }, new AbortController().signal, "c1", { as: "submon", id: lead.id })).toEqual({ text: "submon didn't run: its input doesn't match its schema.\n✖ Invalid option: expected one of \"start\"|\"send\"|\"read\"|\"stop\"|\"list\"|\"archive\"\n  → at action", fail: true });
 });
 
 test("stopping a failed submon stops it", () => {

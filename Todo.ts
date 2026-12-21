@@ -1,8 +1,10 @@
+import { z } from "zod";
 import type { Block, Out } from "./protocol/model.ts";
 import { Disk } from "./Disk.ts";
-import { get, list, rec, text_of } from "./lib/json.ts";
+import { input_parse } from "./lib/input.ts";
+import { rec } from "./lib/json.ts";
 
-export const STATES = ["open", "doing", "waiting", "done"] as const;
+const STATES = ["open", "doing", "waiting", "done"] as const;
 
 type State = (typeof STATES)[number];
 
@@ -11,6 +13,22 @@ type State = (typeof STATES)[number];
 export type Item = { id: number; text: string; state: State; topic: string | null; note?: string; since?: number; options?: string[] };
 
 type Fields = Partial<Omit<Item, "id" | "since">>;
+
+function input<S extends z.ZodType, F extends z.ZodRawShape>(state: S, fields: F) {
+  return z.object({
+    action : z.enum(["show", "add", "update", "move", "remove"]),
+    items  : z.array(z.object({ id: z.int().optional(), text: z.string().optional(), state: state.optional(), topic: z.string().optional(), ...fields })).optional(),
+    id     : z.int().optional(),
+    to     : z.int().optional(),
+    ids    : z.array(z.int()).optional(),
+  });
+}
+
+export const INPUT = input(z.enum(STATES), { note: z.string().nullable().optional(), options: z.array(z.string()).nullable().optional() });
+
+export const SUB_INPUT = input(z.enum(["open", "doing", "done"], { error: (issue) => (issue.input === "waiting" ? "A submon's list has no waiting items: a submon reports what needs the user, and its mon lists that." : undefined) }), {});
+
+type Change = z.infer<typeof INPUT>;
 
 const MOST = 100;
 
@@ -50,16 +68,15 @@ function line(item: Item): string {
   return item.id + "|" + item.state + "|" + (item.topic === null ? "" : "[" + item.topic + "] ") + item.text;
 }
 
-function one_line(x: unknown): string {
-  return text_of(x).replace(/\s+/g, " ").trim();
+function one_line(x: string): string {
+  return x.replace(/\s+/g, " ").trim();
 }
 
-function fields(x: Record<string, unknown>, sub: boolean): Fields | string {
+function fields(x: NonNullable<Change["items"]>[number]): Fields | string {
   const text = x.text === undefined ? undefined : one_line(x.text);
-  const note = x.note === undefined ? undefined : text_of(x.note).trim();
-  const topic = x.topic === undefined || x.topic === null ? undefined : one_line(x.topic);
-  const state = x.state === undefined ? undefined : STATES.find((s) => s === x.state);
-  const options = x.options === undefined ? undefined : list(x.options).map((o) => (typeof o === "string" ? one_line(o) : ""));
+  const note = x.note === null ? "" : x.note?.trim();
+  const topic = x.topic === undefined ? undefined : one_line(x.topic);
+  const options = x.options === null ? [] : x.options?.map(one_line);
   if (text === "") {
     return "An item needs its text.";
   }
@@ -69,19 +86,13 @@ function fields(x: Record<string, unknown>, sub: boolean): Fields | string {
   if (topic !== undefined && topic.length > TOPIC) {
     return "A topic has at most " + TOPIC + " characters.";
   }
-  if (x.state !== undefined && state === undefined) {
-    return "state is open, doing, waiting or done.";
-  }
-  if (sub && state === "waiting") {
-    return "A submon's list has no waiting items: a submon reports what needs the user, and its mon lists that.";
-  }
   if (note !== undefined && note.length > NOTE) {
     return "A note has at most " + NOTE + " characters.";
   }
-  if (options !== undefined && (!Array.isArray(x.options) || options.length > OPTIONS || options.some((o) => o === "" || o.length > OPTION))) {
+  if (options !== undefined && (options.length > OPTIONS || options.some((o) => o === "" || o.length > OPTION))) {
     return "options are at most " + OPTIONS + " answers, each one line of at most " + OPTION + " characters.";
   }
-  return { ...(text === undefined ? {} : { text }), ...(state === undefined ? {} : { state }), ...(topic === undefined ? {} : { topic: topic === "" ? null : topic }), ...(note === undefined ? {} : { note }), ...(options === undefined ? {} : { options }) };
+  return { ...(text === undefined ? {} : { text }), ...(x.state === undefined ? {} : { state: x.state }), ...(topic === undefined ? {} : { topic: topic === "" ? null : topic }), ...(note === undefined ? {} : { note }), ...(options === undefined ? {} : { options }) };
 }
 
 function kept(item: Item, given: Fields): Item | string {
@@ -91,10 +102,6 @@ function kept(item: Item, given: Fields): Item | string {
     return "Options are for a waiting item.";
   }
   return { ...rest, ...(note === undefined || note === "" ? {} : { note }), ...(waiting ? { since: since ?? Date.now() } : {}), ...(waiting && options !== undefined && options.length > 0 ? { options } : {}) };
-}
-
-function ids(x: unknown): number[] {
-  return list(x).map(Number).filter(Number.isInteger);
 }
 
 export namespace Todo {
@@ -108,10 +115,10 @@ export namespace Todo {
     WATCHERS.push(fn);
   }
 
-  export function change(whose: string, args: Record<string, unknown>, sub = false): Item[] | string {
+  export function change(whose: string, args: Change): Item[] | string {
     const { items: all, next } = read(whose);
-    const given = list(get(args, "items")).filter(rec);
-    if (given.length > MOST || list(args.ids).length > MOST) {
+    const given = args.items ?? [];
+    if (given.length > MOST || (args.ids?.length ?? 0) > MOST) {
       return "At most " + MOST + " items a call.";
     }
     if (args.action === "show") {
@@ -128,7 +135,7 @@ export namespace Todo {
           }
           const made: Item[] = [];
           for (const x of given) {
-            const f = fields(x, sub);
+            const f = fields(x);
             if (typeof f === "string") {
               return f;
             }
@@ -149,13 +156,13 @@ export namespace Todo {
           }
           let out = all;
           for (const x of given) {
-            const f = fields(x, sub);
+            const f = fields(x);
             if (typeof f === "string") {
               return f;
             }
-            const was = out.find((i) => i.id === Number(x.id));
+            const was = out.find((i) => i.id === x.id);
             if (was === undefined) {
-              return "No item " + text_of(x.id, "without an id") + ".";
+              return "No item " + (x.id ?? "without an id") + ".";
             }
             const item = kept({ ...was, ...f }, f);
             if (typeof item === "string") {
@@ -166,24 +173,21 @@ export namespace Todo {
           return out;
         }
         case "move": {
-          const item = all.find((i) => i.id === Number(args.id));
-          const to = Number(args.to);
+          const item = all.find((i) => i.id === args.id);
+          const to = args.to ?? 0;
           if (item === undefined) {
-            return "No item " + text_of(args.id, "without an id") + ".";
+            return "No item " + (args.id ?? "without an id") + ".";
           }
-          if (!Number.isInteger(to) || to < 1 || to > all.length) {
+          if (to < 1 || to > all.length) {
             return "to is a position from 1 to " + all.length + ".";
           }
           const rest = all.filter((i) => i !== item);
           return [...rest.slice(0, to - 1), item, ...rest.slice(to - 1)];
         }
         case "remove": {
-          const gone = ids(args.ids);
+          const gone = args.ids ?? [];
           const left = all.filter((i) => !gone.includes(i.id));
           return left.length === all.length ? "No item " + (gone.join(", ") || "named: ids lists them") + "." : left;
-        }
-        default: {
-          return "action is show, add, update, move or remove.";
         }
       }
     })();
@@ -195,8 +199,12 @@ export namespace Todo {
     return after;
   }
 
-  export function tool(whose: string, args: Record<string, unknown>, sub = false): Out {
-    const out = change(whose, args, sub);
+  export function asked(body: unknown, submon: boolean): Change | string {
+    return input_parse("todo", submon ? SUB_INPUT : INPUT, rec(body) ? body : {});
+  }
+
+  export function tool(whose: string, args: Change): Out {
+    const out = change(whose, args);
     if (typeof out === "string") {
       return { text: out, fail: true };
     }

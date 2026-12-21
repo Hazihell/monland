@@ -18,12 +18,12 @@
 
 import * as fs from "node:fs";
 import * as path from "node:path";
+import { z } from "zod";
 import type { Block, Out } from "./protocol/model.ts";
 import { Brief, PARTS, type Part } from "./Brief.ts";
 import { Browser, MEDIA } from "./Browser.ts";
 import * as config from "./Config.ts";
 import type { Launch } from "./Driver.ts";
-import { list, rec, text_of } from "./lib/json.ts";
 import { DeviceTools } from "./DeviceTools.ts";
 import * as Names from "./Names.ts";
 import { Pick, type Vendor } from "./lib/pick.ts";
@@ -32,11 +32,16 @@ import * as Prompts from "./Prompts.ts";
 import { Capacity } from "./Capacity.ts";
 import { transients } from "./Service.ts";
 import { Submon, type Report } from "./Submon.ts";
-import { Setup } from "./Setup.ts";
-import { DIR, NAME, Submons } from "./Submons.ts";
+import { MINUTES, Setup } from "./Setup.ts";
+import { DIR, NAME, REQUEST, Submons } from "./Submons.ts";
 import { Team } from "./Team.ts";
-import { SEARCHES, type By, type Tools } from "./Tools.ts";
+import { SEARCHES, tool_def, type By, type Tools } from "./Tools.ts";
 import { Worktree } from "./Worktree.ts";
+
+const SETUP = "setup: what each new worktree of a repo runs before its first turn, so it doesn't start bare (no dependencies, no gitignored env files): repo and command set it, an empty command clears it, no command shows it, no repo lists them all. The command runs in the worktree with your shell, with MONHIVE_REPO (the repo's main checkout) and MONHIVE_WORKTREE set, for at most " + MINUTES + " minutes, after the gitignored files the repo's .worktreeinclude names are copied in; one that fails is told to the submon in its first message, with its last lines.";
+const COMMAND = "Setup: a shell command, such as cp \"$MONHIVE_REPO\"/.env* . 2>/dev/null; bun install --frozen-lockfile";
+
+const ACTIONS = ["start", "send", "read", "stop", "list", "archive"] as const;
 
 // a task's own model and effort, null for its mon's
 type Role = { model: string | null; effort: string | null };
@@ -71,8 +76,66 @@ export namespace SubmonTool {
     Object.assign(HOOKS, { tools, view, pick });
   }
 
+  function submon_info(lead: boolean): string {
+    return "Your submons, each on one task, run on their own for as long as it takes, through server restarts, each in its own folder on this server's computer (with a repo, its own worktree), with that computer's tools of its provider (files, shell, web) and Monhive's device tools. start: tasks, started at once in one call, their names returned at once; none starts while this computer is nearly out of memory. How many is your judgment: estimate what each needs from the project and the work (builds, installs, browsers and test suites take cores and gigabytes each; reading, searching and reviewing take little), leave room for other mons and the user's own work, mind the usage limits (many at once reach them sooner), and start fewer when unsure: more can start as these finish. Each turn, start and list tell this computer's free cores and memory and what the running ones use; list and read tell what each uses now and the most it used in its run (after a while, and kept once it ends), so you learn what a kind of task costs. It asks no one, and never waits on you while it runs: what it can't settle comes in its result. You get a message \"[Submon name] done: …\" with its last reply, its result, once its work is over" + (lead ? "" : " (a lead's, once none of its submons runs and no timer or message of its is left)") + ", \"failed: …\" at once" + (lead ? "" : " (a lead's submons go on)") + ", or \"stopped: …\" if someone else stops it; and \"[Submon name] says: …\" for each message it sends you while it works; " + (lead ? "each reaches you in your run, or starts your next run once this one is over, so end your run rather than wait for one, read it to check, or schedule a check. Your own result reaches your mon only once none of your submons runs and no timer or message of yours is left." : "each starts your turn, so don't wait for one, read it to check, or schedule a check.") + " send: a message (text) to it, by name: mode steer (default: into its work now) or queue (for its next run, once this one ends); to one done or stopped it starts a new run where it left off. A task, or a message that starts a run (queued, or to one done or stopped), that starts with a skill's /name invokes that skill as the user typing it would, on a Claude or ChatGPT plan: the user's skills and its provider's own. read: its state, what it waits on, what it uses, its result and its latest lines; after (a line's number) and n for its log from there. stop: stop it at once (why: for its record; its folder stays)" + (lead ? "" : "; a lead's submons stop with it and its timers are cancelled, its run over or not") + ". list: your submons" + (lead ? "" : ", each lead's submons under it") + ", with what each uses, and this computer's free cores and memory. archive: remove its folder, worktree and branch once its work is merged or not wanted (force: even with commits or changes found nowhere else); a repo's gitignored paths that tools make again can be listed with `git config --add monhive.rebuildable PATH` in the repo, so archiving deletes them" + (lead ? "." : "; a lead's submons are archived with it. " + SETUP);
+  }
+
+  function task_fields(lead: boolean) {
+    return {
+      task   : z.string().describe("Its whole brief: it knows only this, what the other options give it, and the pins."),
+      name   : z.string().describe("1 to 40 lowercase letters, digits and dashes, none of " + (lead ? "your mon's" : "your") + " other submons'; by default a new one.").optional(),
+      model  : z.string().describe("Its model, one offered here; by default, " + (lead ? "your mon's" : "yours") + ". Set it only when the user asks for that model or vendor, since another vendor may cost more. A repo needs a Claude plan's model.").optional(),
+      effort : z.string().describe("How hard it thinks, one of its model's own levels (" + efforts() + "); by default, as hard as " + (lead ? "your mon" : "you") + ", or its model's default level if it has no level of that name.").optional(),
+      memory : z.boolean().describe("Whether it starts with " + (lead ? "your mon's" : "your") + " view and can zoom, search and date " + (lead ? "its" : "your") + " memory; by default true without a repo, false with one.").optional(),
+      repo   : z.string().describe("A git repo's folder on this server's computer (~ is the home folder): it works in its own worktree, on a new branch (branch) from base. Without, in a folder of its own.").optional(),
+      base   : z.string().describe("The ref its worktree starts from; by default the repo's HEAD.").optional(),
+      branch : z.string().describe("With repo and write true: its new branch's name, one the repo doesn't have yet; default monhive/<name>.").optional(),
+      write  : z.boolean().describe("false: a worktree at base on no branch, its edit tools denied, removed when its run ends: for reviews and research. Default true.").optional(),
+      mcp    : z.boolean().describe("Whether it gets the devices' MCP tools; default true.").optional(),
+      browser: z.boolean().describe("Whether it gets a headless browser of its own (when agent-browser is on this server's computer); default true.").optional(),
+      parts  : z.array(z.enum(PARTS)).describe("In place of memory, mcp and browser: every part of " + (lead ? "your mon's" : "your") + " context it starts with (view: " + (lead ? "its" : "your") + " view and memory tools; pins; devices: the devices and their tools; skills; mcp; browser). [] for a bare submon: only its brief, how to report, its todo list and its provider's own tools. Default: as memory, mcp and browser say, the rest all.").optional(),
+      report : z.enum(["mon", "none"]).describe("none: nothing it does wakes you; read it for its result. Default mon: it reports to you.").optional(),
+      ephemeral: z.boolean().describe("true: archived once its run is over, its folder and transcript removed, its record kept. Default false.").optional(),
+    };
+  }
+
+  function lead_input() {
+    return z.object({
+      action  : z.enum(ACTIONS),
+      tasks   : z.array(z.looseObject(task_fields(true))).optional(),
+      name    : z.string().describe("The submon's name, for send, read, stop and archive.").optional(),
+      text    : z.string().optional(),
+      mode    : z.enum(["steer", "queue"]).optional(),
+      request : z.string().describe(REQUEST).optional(),
+      after   : z.int().optional(),
+      n       : z.int().optional(),
+      why     : z.string().optional(),
+      force   : z.boolean().optional(),
+    });
+  }
+
+  function mon_input() {
+    return lead_input().extend({
+      action  : z.enum([...ACTIONS, "setup"]),
+      tasks   : z.array(z.object({ ...task_fields(false), lead: z.boolean().describe("true: a lead, which starts submons of its own, for work that outlasts one run, such as a program of changes it hands out, checks and sees through: it gets this tool (its submons get none) and the schedule tool, for timers of its own; its submons' ends and its timers each reach it in its run, or start its next one. Not with ephemeral. Default false.").optional() })).optional(),
+      repo    : z.string().describe("Setup: the repo's folder (~ is the home folder).").optional(),
+      command : z.string().describe(COMMAND).optional(),
+    });
+  }
+
+  type Given = z.infer<ReturnType<typeof mon_input>> | z.infer<ReturnType<typeof lead_input>>;
+
+  type TaskGiven = NonNullable<Given["tasks"]>[number];
+
+  // the inputs are built at each listing: the models offered change while Monhive runs
+  export const TOOL = tool_def({ name: "submon", info: submon_info(false), get input() { return mon_input(); }, who: ["mon", "script"], run: (args, call) => tool(call.who, args, call.by) });
+
+  export const LEAD_TOOL = tool_def({ name: "submon", info: submon_info(true), get input() { return lead_input(); }, who: ["submon"], needs: ["lead"], run: (args, call) => tool(call.who, args, call.by) });
+
+  export const MESSAGE = tool_def({ name: "message", info: "Message whoever started you, now, while you work: it reaches them as \"[Submon <your name>] says: …\", and you don't wait for an answer. Only for what they need before your result, which reaches them by itself once you're done.", input: z.object({ text: z.string() }), who: ["submon"], needs: ["message"], run: (args, call) => Submons.message(call.by.id, call.id, args.text) });
+
   // each offered model's efforts, for the tool's description
-  export function efforts(): string {
+  function efforts(): string {
     const by = new Map<string, string[]>();
     for (const [, m] of Pick.models(config.OFFER.vendors, config.OFFER.models)) {
       const levels = m.efforts.length === 0 ? "none to set" : m.efforts.join(", ");
@@ -83,13 +146,14 @@ export namespace SubmonTool {
 
   // the submon tool, for its mon, a script whose token calls it as
   // that mon's, or a lead of that mon's
-  export async function tool(mon: string, args: Record<string, unknown>, by: By): Promise<Out> {
-    if (text_of(args.action, "") !== "start") {
-      return Submons.act(mon, args, by);
+  async function tool(mon: string, args: Given, by: By): Promise<Out> {
+    const { action } = args;
+    if (action !== "start") {
+      return Submons.act(mon, { ...args, action }, by);
     }
     const script = by.as === "script" ? by.token : "";
     const lead = by.as === "submon" ? by.id : null;
-    const tasks = checked(mon, args.tasks, script, lead);
+    const tasks = checked(mon, args.tasks ?? [], script, lead);
     if (typeof tasks === "string") {
       return { text: tasks, fail: true };
     }
@@ -124,34 +188,28 @@ export namespace SubmonTool {
   // the parts of its context a task starts with: the parts given ([]:
   // none, a bare submon), else today's, which memory (its mon's view: by
   // default only without a repo), mcp and browser pick; or why not
-  function parts_of(t: Record<string, unknown>, repo: boolean): Set<Part> | string {
+  function parts_of(t: TaskGiven, repo: boolean): Set<Part> | string {
     const one = (["memory", "mcp", "browser"] as const).find((k) => t[k] !== undefined);
     if (t.parts !== undefined && one !== undefined) {
       return "give parts or " + one + ", not both: parts names every part it starts with";
     }
     if (t.parts !== undefined) {
-      const named = Array.isArray(t.parts) ? t.parts.map((x) => text_of(x)) : null;
-      const bad = named?.find((p) => !(PARTS as readonly string[]).includes(p));
-      if (named === null || bad !== undefined) {
-        return (bad === undefined ? "parts is a list of parts" : "no part " + JSON.stringify(bad)) + ": of " + PARTS.join(", ") + "; [] for none";
-      }
-      return new Set(named as Part[]);
+      return new Set(t.parts);
     }
-    const view = typeof t.memory === "boolean" ? t.memory : !repo;
+    const view = t.memory ?? !repo;
     const off = new Set<Part>([...(view ? [] : ["view" as const]), ...(t.mcp === false ? ["mcp" as const] : []), ...(t.browser === false ? ["browser" as const] : [])]);
     return new Set(PARTS.filter((p) => !off.has(p)));
   }
 
   // the tasks given, each checked, or why one can't start (then none does);
   // lead: the lead giving them, null for its mon
-  function checked(mon: string, given: unknown, script: string, lead: string | null): Task[] | string {
+  function checked(mon: string, given: TaskGiven[], script: string, lead: string | null): Task[] | string {
     const a = Team.get(mon);
     const base = HOOKS.pick(mon);
     if (a === null || base === null) {
       return "No mon " + mon + ".";
     }
-    const all = list(given);
-    if (all.length === 0) {
+    if (given.length === 0) {
       return "No tasks. Nothing started.";
     }
     if (!transients()) {
@@ -162,12 +220,11 @@ export namespace SubmonTool {
     const branches: Array<{ git: string; branch: string }> = [];
     const offered = new Set(Pick.models(config.OFFER.vendors, config.OFFER.models).map(([, m]) => m.label));
     const out: Task[] = [];
-    for (const [k, x] of all.entries()) {
-      const t: Record<string, unknown> = typeof x === "string" ? { task: x } : rec(x) ? x : {};
-      const task = typeof t.task === "string" ? t.task.trim() : "";
-      const role: Role = { model: t.model === undefined ? null : text_of(t.model, "null"), effort: t.effort === undefined ? null : text_of(t.effort, "null") };
-      const name = t.name === undefined ? fresh(taken) : text_of(t.name, "").trim();
-      const repo = t.repo === undefined ? "" : text_of(t.repo, "").trim();
+    for (const [k, t] of given.entries()) {
+      const task = t.task.trim();
+      const role: Role = { model: t.model ?? null, effort: t.effort ?? null };
+      const name = t.name === undefined ? fresh(taken) : t.name.trim();
+      const repo = (t.repo ?? "").trim();
       const top = repo === "" ? { dir: "", git: "" } : Worktree.top(DeviceTools.home(repo));
       const pick = role.model !== null && !offered.has(role.model) ? null : picked(base, role);
       const vendor = pick?.vendor;
@@ -180,16 +237,16 @@ export namespace SubmonTool {
         return refused(k, task, bad ?? "");
       }
       const parts = parts_of(t, top.dir !== "");
-      const report = t.report === undefined ? (script === "" ? "mon" : "none") : t.report === "mon" || t.report === "none" ? t.report : null;
-      if (typeof parts === "string" || report === null || (t.ephemeral !== undefined && typeof t.ephemeral !== "boolean")) {
-        return refused(k, task, typeof parts === "string" ? parts : report === null ? "report is mon or none" : "ephemeral is true or false");
+      const report = t.report ?? (script === "" ? "mon" : "none");
+      if (typeof parts === "string") {
+        return refused(k, task, parts);
       }
-      const no_lead = t.lead !== undefined && typeof t.lead !== "boolean" ? "lead is true or false" : t.lead !== true ? null : lead !== null ? "your submons lead none: lead is your mon's to give" : t.ephemeral === true ? "a lead isn't ephemeral: its runs end while its submons work" : null;
+      const no_lead = t.lead !== true ? null : lead !== null ? "your submons lead none: lead is your mon's to give" : t.ephemeral === true ? "a lead isn't ephemeral: its runs end while its submons work" : null;
       if (no_lead !== null) {
         return refused(k, task, no_lead);
       }
       const write = t.write !== false;
-      const named = text_of(t.branch, "").trim();
+      const named = (t.branch ?? "").trim();
       const branch = top.dir !== "" && write ? named || "monhive/" + name : "";
       const other = branch === "" ? undefined : branches.find((b) => b.git === top.git && Worktree.clash(b.branch, branch))?.branch;
       const no_branch = named !== "" && branch === "" ? (top.dir === "" ? "branch needs a repo: without one it works in a folder of its own" : "branch needs write true: with write false it works on no branch") :
@@ -201,7 +258,7 @@ export namespace SubmonTool {
       }
       taken.add(name);
       branches.push({ git: top.git, branch });
-      out.push({ task, name, role, pick, account: ACCOUNTS[pick.vendor](a.account), parts, repo: top.dir, base: top.dir === "" ? "" : Worktree.named(top.dir, text_of(t.base ?? "", "").trim() || "HEAD"), branch, write, report, ephemeral: t.ephemeral === true, lead: t.lead === true });
+      out.push({ task, name, role, pick, account: ACCOUNTS[pick.vendor](a.account), parts, repo: top.dir, base: top.dir === "" ? "" : Worktree.named(top.dir, (t.base ?? "").trim() || "HEAD"), branch, write, report, ephemeral: t.ephemeral === true, lead: t.lead === true });
     }
     return out;
   }

@@ -1,8 +1,9 @@
+import { z } from "zod";
 import type { Block, Out } from "./protocol/model.ts";
 import * as config from "./Config.ts";
-import { get, text_of } from "./lib/json.ts";
 import fs from "node:fs";
 import { Team } from "./Team.ts";
+import { tool_def } from "./Tools.ts";
 import { write_whole } from "./Write.ts";
 
 // what the mons learned about the user that must not fade with the
@@ -141,23 +142,15 @@ export function unpin(id: number): Pin | null {
   return pin;
 }
 
-function ids(args: Record<string, unknown>): number[] {
-  const all = get(args, "ids");
-  return Array.isArray(all) ? all.map(Number).filter(Number.isInteger) : [];
-}
-
-function fields(args: Record<string, unknown>): Pick<Pin, "text" | "from" | "until"> | string {
-  const text = text_of(args.text, "").replace(/\s+/g, " ").trim();
-  const from = args.from === undefined || args.from === null ? null : Number(args.from);
-  const until = args.until === undefined || args.until === null || args.until === "" ? null : text_of(args.until, "");
+function fields(given: { text?: string; from?: number | null; until?: string | null }): Pick<Pin, "text" | "from" | "until"> | string {
+  const text = (given.text ?? "").replace(/\s+/g, " ").trim();
+  const from = given.from ?? null;
+  const until = given.until === undefined || given.until === null || given.until === "" ? null : given.until;
   if (text === "") {
     return "A pin needs its text.";
   }
   if (Buffer.byteLength(text) > LONGEST) {
     return "A pin is one line of at most " + LONGEST + " bytes: shorten it.";
-  }
-  if (from !== null && !Number.isInteger(from)) {
-    return "from is the id of the message the pin came from.";
   }
   if (until !== null && (!DAY.test(until) || Number.isNaN(Date.parse(until)))) {
     return "until is a date, YYYY-MM-DD.";
@@ -167,8 +160,8 @@ function fields(args: Record<string, unknown>): Pick<Pin, "text" | "from" | "unt
 
 // for: "all" (null), or the mons named, "me" the caller; by default
 // the caller alone
-function for_ids(want: unknown, mon: string): string[] | null | string {
-  const names = (want === undefined || want === null ? ["me"] : Array.isArray(want) ? want : [want]).map((n) => text_of(n, "").trim());
+function for_ids(want: string[] | undefined, mon: string): string[] | null | string {
+  const names = (want ?? ["me"]).map((n) => n.trim());
   if (names.length === 1 && names[0].toLowerCase() === "all") {
     return null;
   }
@@ -194,13 +187,20 @@ function full_why(pins: Pin[], mons: string[] | null): string | null {
   return at === undefined ? null : name(at) + " has " + CAP + " pins of its own, the most kept: propose merges or drops to the user first.";
 }
 
-// the pin tool of mon, the mon calling it: it sees and changes only the
-// pins shared or held for it
-export function tool(args: Record<string, unknown>, mon: string, day = today()): Out {
+const INPUT = z.object({
+  action : z.enum(["add", "replace", "unpin", "used"]),
+  text   : z.string().optional(),
+  from   : z.int().nullable().optional(),
+  until  : z.string().describe("YYYY-MM-DD: the last day a temporary pin holds.").nullable().optional(),
+  for    : z.array(z.string()).describe("Who it holds for, with their submons: [\"all\"] for the whole team, or mons' names (\"me\": you); by default you alone.").optional(),
+  id     : z.int().optional(),
+  ids    : z.array(z.int()).optional(),
+});
+
+export function tool(args: z.infer<typeof INPUT>, mon: string, day = today()): Out {
   const all = read();
   const pins = all.filter((pin) => sees(pin, mon));
-  const action = text_of(args.action, "");
-  switch (action) {
+  switch (args.action) {
     case "add": {
       const f = fields(args);
       const to = for_ids(args.for, mon);
@@ -216,10 +216,9 @@ export function tool(args: Record<string, unknown>, mon: string, day = today()):
       return { text: "Pinned for " + scope(to) + ": " + line(pin), fail: false };
     }
     case "replace": {
-      const id = Number(args.id);
-      const old = pins.find((p) => p.id === id);
+      const old = pins.find((p) => p.id === args.id);
       if (old === undefined) {
-        return { text: "No pin " + String(args.id) + ".", fail: true };
+        return { text: "No pin " + (args.id ?? "without an id") + ".", fail: true };
       }
       const f = fields({ text: old.text, from: old.from, until: old.until, ...args });
       const to = args.for === undefined ? old.for : for_ids(args.for, mon);
@@ -235,22 +234,27 @@ export function tool(args: Record<string, unknown>, mon: string, day = today()):
       return { text: "Replaced " + line(old) + "\nwith " + line(pin) + ", for " + scope(to), fail: false };
     }
     case "unpin": {
-      const want = ids(args);
+      const want = args.ids ?? [];
       const gone = pins.filter((p) => want.includes(p.id));
       if (gone.length === 0) {
-        return { text: "No pin " + want.join(", ") + ".", fail: true };
+        return { text: "No pin " + (want.join(", ") || "named: ids lists them") + ".", fail: true };
       }
       write(all.filter((p) => !gone.includes(p)));
       return { text: "Unpinned " + gone.map(line).join("\n"), fail: false };
     }
     case "used": {
-      const want = ids(args);
+      const want = args.ids ?? [];
       const hit = pins.filter((p) => want.includes(p.id));
       write(all.map((p) => (hit.includes(p) ? { ...p, used: day } : p)));
-      return { text: hit.length === 0 ? "No pin " + want.join(", ") + "." : "Marked used: " + hit.map((p) => p.id).join(", ") + ".", fail: hit.length === 0 };
-    }
-    default: {
-      return { text: "action is add, replace, unpin or used.", fail: true };
+      return { text: hit.length === 0 ? "No pin " + (want.join(", ") || "named: ids lists them") + "." : "Marked used: " + hit.map((p) => p.id).join(", ") + ".", fail: hit.length === 0 };
     }
   }
 }
+
+export const PIN = tool_def({
+  name : "pin",
+  info : "Change the pins, listed under Pinned: add one (text, from: the id of the message it came from, until: YYYY-MM-DD for a temporary one, for: who it holds for), replace one by id (only the fields given change; for moves it), unpin some by ids, or mark some used by ids.",
+  input: INPUT,
+  who  : ["mon"],
+  run  : (args, call) => tool(args, call.who),
+});

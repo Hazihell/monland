@@ -32,7 +32,7 @@ import { Hold } from "./Hold.ts";
 import { Holders, type Holder } from "./Holders.ts";
 import { Limit } from "./Limit.ts";
 import { err_why } from "./lib/err.ts";
-import { get, parse, rec, str, text_of } from "./lib/json.ts";
+import { get, parse, rec, str } from "./lib/json.ts";
 import { Owner } from "./Owner.ts";
 import { Capacity } from "./Capacity.ts";
 import { Setup } from "./Setup.ts";
@@ -897,18 +897,14 @@ export namespace Submons {
 
   // what the submon tool does but start, by name: on all the mon's
   // submons, its leads' submons too, or on a lead's own submons
-  export function act(mon: string, args: Record<string, unknown>, by: By): Out {
-    const arg = (k: string) => (args[k] === undefined || args[k] === null ? "" : text_of(args[k]).trim());
+  export function act(mon: string, args: { action: "send" | "read" | "stop" | "list" | "archive" | "setup"; name?: string; text?: string; mode?: "steer" | "queue"; request?: string; after?: number; n?: number; why?: string; force?: boolean; repo?: string; command?: string }, by: By): Out {
+    const arg = (k: "name" | "text" | "request" | "why") => (args[k] ?? "").trim();
     const ok = (text: string): Out => ({ text, fail: false });
     const no = (text: string): Out => ({ text, fail: true });
     const lead = by.as === "submon" ? by.id : null;
     const all = Submon.list(mon);
     const mine = (lead === null ? all : all.filter((x) => x.lead === lead)).map(row);
-    const action = arg("action");
-    const actions = ["start", "send", "read", "stop", "list", "archive", ...(lead === null ? ["setup"] : [])];
-    if (!actions.includes(action)) {
-      return no("action is " + actions.slice(0, -1).join(", ") + " or " + actions.at(-1) + ".");
-    }
+    const { action } = args;
     if (action === "setup") {
       return Setup.tool(mon, args);
     }
@@ -927,12 +923,9 @@ export namespace Submons {
     }
     switch (action) {
       case "send": {
-        const mode = arg("mode") || "steer";
+        const mode = args.mode ?? "steer";
         if (arg("request") === "") {
           return no(REQUEST);
-        }
-        if (mode !== "steer" && mode !== "queue") {
-          return no("mode is steer or queue.");
         }
         // one done or stopped starts a new run
         const floor = s.status === "running" ? null : Capacity.refused(Capacity.now(mon, lead));
@@ -941,7 +934,7 @@ export namespace Submons {
       }
       case "read": {
         const record = Submon.get(s.id);
-        return record === null ? no("No submon " + s.name + ".") : ok(read(record, args.after === undefined ? null : Number(args.after) || 0, Number(args.n) || LINES));
+        return record === null ? no("No submon " + s.name + ".") : ok(read(record, args.after ?? null, args.n || LINES));
       }
       case "stop": {
         const why = stop(s.id, lead === null ? "mon" : null, arg("why"));
@@ -1075,7 +1068,8 @@ export namespace Submons {
       }
       case "todo": {
         const s = Submon.get(id);
-        const items = s === null || s.archived !== 0 ? "No submon " + id + "." : Todo.change(id, rec(body) ? body : {}, true);
+        const asked = Todo.asked(body, true);
+        const items = s === null || s.archived !== 0 ? "No submon " + id + "." : typeof asked === "string" ? asked : Todo.change(id, asked);
         return typeof items === "string" ? out(items) : out(null, { todo: items });
       }
       case "resume":

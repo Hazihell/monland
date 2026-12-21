@@ -5,6 +5,7 @@ import { DIR } from "../home.ts";
 import { Brief, PARTS } from "../../Brief.ts";
 import * as Pins from "../../Pins.ts";
 import { Team } from "../../Team.ts";
+import { input_parse } from "../../lib/input.ts";
 
 Team.open();
 const lead = Team.first().id;
@@ -12,6 +13,14 @@ const fields = { about: "", picture: "head-01", prompt: null, account: "" };
 const deals = Team.add({ name: "Deals", ...fields }).id;
 const mail = Team.add({ name: "Mail", ...fields }).id;
 const inbox = Team.add({ name: "Inbox", ...fields }).id;
+
+function asked(given: Record<string, unknown>): Parameters<typeof Pins.tool>[0] {
+  const args = input_parse("pin", Pins.PIN.input, given);
+  if (typeof args === "string") {
+    throw new Error(args);
+  }
+  return args;
+}
 
 const texts = (mon: string, for_mon: boolean) => Pins.block(mon, for_mon).text;
 
@@ -42,7 +51,7 @@ test("a pin for one mon reaches it and its submons, and no other mon or theirs",
 });
 
 test("a shared pin reaches every mon and every mon's submons", () => {
-  Pins.tool({ action: "add", text: "Brazilian time.", for: "all" }, mail);
+  Pins.tool({ action: "add", text: "Brazilian time.", for: ["all"] }, mail);
   for (const mon of [lead, deals, mail]) {
     expect(texts(mon, true)).toContain("Pinned for the whole team:\n1|Brazilian time.\nPinned for you:\n(None yet.)");
     expect(texts(mon, false)).toContain("1|Brazilian time.");
@@ -71,6 +80,12 @@ test("a mon sees and changes only the pins shared or held for it", () => {
   expect(Pins.read().map((p) => p.text)).toEqual(["Deals rule."]);
 });
 
+test("a pin call that names no pin says how to name one", () => {
+  expect(Pins.tool({ action: "replace", text: "No id." }, lead)).toEqual({ text: "No pin without an id.", fail: true });
+  expect(Pins.tool({ action: "unpin" }, lead)).toEqual({ text: "No pin named: ids lists them.", fail: true });
+  expect(Pins.tool({ action: "used" }, lead)).toEqual({ text: "No pin named: ids lists them.", fail: true });
+});
+
 test("ids run in one sequence across every mon's pins", () => {
   Pins.tool({ action: "add", text: "a" }, deals);
   Pins.tool({ action: "add", text: "b" }, mail);
@@ -81,6 +96,12 @@ test("ids run in one sequence across every mon's pins", () => {
 test("a pin replaced keeps where it came from, its until and who it holds for unless given new ones", () => {
   Pins.tool({ action: "add", text: "Old rule.", from: 3, until: "2026-12-01" }, deals, "2026-11-01");
   expect(Pins.tool({ action: "replace", id: 1, text: "New rule." }, deals, "2026-11-02")).toEqual({ text: "Replaced 1|Old rule. (#3) until 2026-12-01\nwith 1|New rule. (#3) until 2026-12-01, for Deals", fail: false });
+});
+
+test("a pin replaced with until or from null holds for good, or no longer says where it came from", () => {
+  Pins.tool({ action: "add", text: "Old rule.", from: 3, until: "2026-12-01" }, deals, "2026-11-01");
+  expect(Pins.tool(asked({ action: "replace", id: 1, until: null }), deals, "2026-11-02")).toEqual({ text: "Replaced 1|Old rule. (#3) until 2026-12-01\nwith 1|Old rule. (#3), for Deals", fail: false });
+  expect(Pins.tool(asked({ action: "replace", id: 1, from: null }), deals, "2026-11-02")).toEqual({ text: "Replaced 1|Old rule. (#3)\nwith 1|Old rule., for Deals", fail: false });
 });
 
 test("a pin replaced with for moves to who it names", () => {

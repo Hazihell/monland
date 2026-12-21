@@ -20,7 +20,6 @@ import * as path from "node:path";
 import type { Database } from "bun:sqlite";
 import type { Out } from "./protocol/model.ts";
 import { Disk } from "./Disk.ts";
-import { text_of } from "./lib/json.ts";
 import { DeviceTools } from "./DeviceTools.ts";
 import type { Ev } from "./Wire.ts";
 import { Worktree } from "./Worktree.ts";
@@ -79,9 +78,9 @@ export namespace Setup {
 
   // the submon tool's setup action: repo's command
   // shown (no command given), set, or cleared (an empty one)
-  export function tool(mon: string, args: Record<string, unknown>): Out {
-    const given = text_of(args.repo, "").trim();
-    if (given === "" && args.command !== undefined && args.command !== null) {
+  export function tool(mon: string, args: { repo?: string; command?: string }): Out {
+    const given = (args.repo ?? "").trim();
+    if (given === "" && args.command !== undefined) {
       return { text: "A setup is for a repo: give repo with command.", fail: true };
     }
     if (given === "") {
@@ -94,11 +93,11 @@ export namespace Setup {
     }
     const repo = top.dir;
     const include = fs.existsSync(path.join(repo, INCLUDE)) ? " Its " + INCLUDE + "'s gitignored files are copied in first." : "";
-    if (args.command === undefined || args.command === null) {
+    if (args.command === undefined) {
       const now = command(mon, repo);
       return { text: (now === "" ? "No worktree setup for " + repo + "." : "Worktree setup for " + repo + ": " + now) + include, fail: false };
     }
-    const next = text_of(args.command).trim();
+    const next = args.command.trim();
     if (next === "") {
       opened().query("delete from setups where mon = ? and repo = ?").run(mon, repo);
       return { text: "Cleared the worktree setup for " + repo + "." + include, fail: false };

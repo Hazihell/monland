@@ -1,0 +1,262 @@
+{
+  "Api.ts": {
+    "no-restricted-syntax": {
+      "count": 2
+    }
+  },
+  "ChatGPT.ts": {
+    "no-restricted-syntax": {
+      "count": 1
+    }
+  },
+  "Cleanup.ts": {
+    "no-restricted-syntax": {
+      "count": 1
+    }
+  },
+  "Client.ts": {
+    "no-restricted-syntax": {
+      "count": 1
+    }
+  },
+  "Code.ts": {
+    "no-restricted-syntax": {
+      "count": 1
+    }
+  },
+  "Codex.ts": {
+    "no-restricted-syntax": {
+      "count": 1
+    }
+  },
+  "Device.ts": {
+    "no-restricted-syntax": {
+      "count": 1
+    }
+  },
+  "DeviceTools.ts": {
+    "no-restricted-syntax": {
+      "count": 1
+    }
+  },
+  "Hold.ts": {
+    "no-restricted-syntax": {
+      "count": 1
+    }
+  },
+  "Mcp.ts": {
+    "no-restricted-syntax": {
+      "count": 1
+    }
+  },
+  "Memory.ts": {
+    "no-restricted-syntax": {
+      "count": 4
+    }
+  },
+  "Owner.ts": {
+    "no-restricted-syntax": {
+      "count": 9
+    }
+  },
+  "Probe.ts": {
+    "no-restricted-syntax": {
+      "count": 2
+    }
+  },
+  "Push.ts": {
+    "no-restricted-syntax": {
+      "count": 2
+    }
+  },
+  "Search.ts": {
+    "no-restricted-syntax": {
+      "count": 2
+    }
+  },
+  "Server.ts": {
+    "no-restricted-syntax": {
+      "count": 1
+    }
+  },
+  "Setup.ts": {
+    "no-restricted-syntax": {
+      "count": 3
+    }
+  },
+  "Submon.ts": {
+    "no-restricted-syntax": {
+      "count": 20
+    }
+  },
+  "Submons.ts": {
+    "no-restricted-syntax": {
+      "count": 1
+    }
+  },
+  "Team.ts": {
+    "no-restricted-syntax": {
+      "count": 4
+    }
+  },
+  "Todo.ts": {
+    "no-restricted-syntax": {
+      "count": 2
+    }
+  },
+  "Token.ts": {
+    "no-restricted-syntax": {
+      "count": 3
+    }
+  },
+  "Tools.ts": {
+    "no-restricted-syntax": {
+      "count": 1
+    }
+  },
+  "Update.ts": {
+    "no-restricted-syntax": {
+      "count": 3
+    }
+  },
+  "testing/fake/mcp.ts": {
+    "no-restricted-syntax": {
+      "count": 1
+    }
+  },
+  "testing/fake/server.ts": {
+    "no-restricted-syntax": {
+      "count": 1
+    }
+  },
+  "testing/journeys/web.test.ts": {
+    "no-restricted-syntax": {
+      "count": 7
+    }
+  },
+  "testing/lifecycle/codex.test.ts": {
+    "no-restricted-syntax": {
+      "count": 3
+    }
+  },
+  "testing/lifecycle/drivers.test.ts": {
+    "no-restricted-syntax": {
+      "count": 1
+    }
+  },
+  "testing/lifecycle/holder.test.ts": {
+    "no-restricted-syntax": {
+      "count": 1
+    }
+  },
+  "testing/lifecycle/leads.test.ts": {
+    "no-restricted-syntax": {
+      "count": 2
+    }
+  },
+  "testing/lifecycle/limits.test.ts": {
+    "no-restricted-syntax": {
+      "count": 2
+    }
+  },
+  "testing/lifecycle/script.test.ts": {
+    "no-restricted-syntax": {
+      "count": 7
+    }
+  },
+  "testing/lifecycle/signin.test.ts": {
+    "no-restricted-syntax": {
+      "count": 3
+    }
+  },
+  "testing/lifecycle/submons.test.ts": {
+    "no-restricted-syntax": {
+      "count": 1
+    }
+  },
+  "testing/lifecycle/todo.test.ts": {
+    "no-restricted-syntax": {
+      "count": 3
+    }
+  },
+  "testing/lifecycle/turns.test.ts": {
+    "no-restricted-syntax": {
+      "count": 3
+    }
+  },
+  "testing/rig.ts": {
+    "no-restricted-syntax": {
+      "count": 9
+    }
+  },
+  "testing/services/Submon.test.ts": {
+    "no-restricted-syntax": {
+      "count": 1
+    }
+  },
+  "testing/services/Token.test.ts": {
+    "no-restricted-syntax": {
+      "count": 1
+    }
+  },
+  "ui/src/Look.tsx": {
+    "no-restricted-syntax": {
+      "count": 1
+    }
+  },
+  "ui/src/Mon.tsx": {
+    "no-restricted-syntax": {
+      "count": 4
+    }
+  },
+  "ui/src/Owned.tsx": {
+    "no-restricted-syntax": {
+      "count": 2
+    }
+  },
+  "ui/src/Pages.tsx": {
+    "no-restricted-syntax": {
+      "count": 1
+    }
+  },
+  "ui/src/Push.ts": {
+    "no-restricted-syntax": {
+      "count": 1
+    }
+  },
+  "ui/src/Settings.tsx": {
+    "no-restricted-syntax": {
+      "count": 1
+    }
+  },
+  "ui/src/SignIn.tsx": {
+    "no-restricted-syntax": {
+      "count": 1
+    }
+  },
+  "ui/src/Submon.tsx": {
+    "no-restricted-syntax": {
+      "count": 1
+    }
+  },
+  "ui/src/Tokens.tsx": {
+    "no-restricted-syntax": {
+      "count": 1
+    }
+  },
+  "ui/src/Tree.ts": {
+    "no-restricted-syntax": {
+      "count": 2
+    }
+  },
+  "ui/src/Versions.tsx": {
+    "no-restricted-syntax": {
+      "count": 1
+    }
+  },
+  "ui/src/View.ts": {
+    "no-restricted-syntax": {
+      "count": 2
+    }
+  }
+}

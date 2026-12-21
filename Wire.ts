@@ -10,17 +10,53 @@
 // renamed, and only removed when the other side can do without them.
 
 import type * as net from "node:net";
-import type { End, Event, Img, Out, Spec } from "./protocol/model.ts";
-import { get, list, rec, text_of } from "./lib/json.ts";
+import { z } from "zod";
+import type { End, Event, Kind, Out, Spec } from "./protocol/model.ts";
+import { get, list, text_of } from "./lib/json.ts";
+import { VENDORS, type Pick } from "./lib/pick.ts";
+
+type Every<T extends string> = { [K in T]: K };
+
+const IMG = z.object({ type: z.string(), data: z.string() });
+const OUT: z.ZodType<Out> = z.object({ text: z.string(), fail: z.boolean(), imgs: z.array(IMG).optional() });
+
+const KIND = z.enum({ user: "user", work: "work", mind: "mind", reply: "reply", tool: "tool", echo: "echo", note: "note" } satisfies Every<Kind>);
+const VENDOR = z.enum(VENDORS);
+const PICK: z.ZodType<Pick> = z.looseObject({ vendor: VENDOR, model: z.string(), effort: z.string(), speed: z.string(), profile: z.string().optional() });
+const DELTA: z.ZodType<Extract<Event, { $: "Delta" }>> = z.looseObject({ $: z.literal("Delta"), kind: KIND, text: z.string(), fresh: z.boolean().optional() });
+const EVENT: z.ZodType<Exclude<Event, { $: "Delta" }>> = z.discriminatedUnion("$", [
+  z.looseObject({ $: z.literal("Entry"), kind: KIND, text: z.string(), of: z.string().optional(), queued: z.boolean().optional(), key: z.string().optional() }),
+  z.looseObject({ $: z.literal("Start"), of: z.string() }),
+  z.looseObject({ $: z.literal("Limit"), limit: z.looseObject({ until: z.number(), known: z.boolean(), vendor: VENDOR, extra: z.boolean().optional() }).nullable() }),
+  z.looseObject({ $: z.literal("Again"), again: z.looseObject({ why: z.string(), until: z.number(), limit: z.boolean() }).nullable() }),
+  z.looseObject({ $: z.literal("Run"), run: PICK, from: PICK.nullable(), why: z.string(), key: z.string().optional() }),
+]);
+const END: z.ZodType<End> = z.looseObject({
+  ok: z.boolean(), text: z.string(), why: z.string().optional(), note: z.string().optional(), stop: z.enum({ fail: "fail", lost: "lost", down: "down" } satisfies Every<NonNullable<End["stop"]>>).optional().catch(undefined),
+  off: z.boolean().optional(), acted: z.boolean().optional(), until: z.number().optional(), long: z.boolean().optional(), limits: z.number().optional(), vendor: VENDOR.optional().catch(undefined),
+  gone: z.boolean().optional(), extra: z.boolean().optional(), signed_out: z.looseObject({ provider: z.string(), account: z.string() }).optional(),
+});
+
 // a call of one of Monhive's tools, which the server runs, once however
 // often it's told (id: the provider's tool use id)
-export type Calling = { id: string; tool: string; input: Record<string, unknown> };
+const CALLING = z.object({ id: z.string(), tool: z.string(), input: z.record(z.string(), z.unknown()) });
+export type Calling = z.infer<typeof CALLING>;
 
 // Monhive's one MCP server in Claude Code, the server's (ClaudeSub) and a
 // holder's (Code), which names each of its tools for the model
 // mcp__monhive__<name>
 export const MCP = "monhive";
 export const MCP_PREFIX = "mcp__" + MCP + "__";
+
+// the per-process state a call reads and changes, as a held call's holder
+// is given it and gives back what it changed (null: deleted): models down
+// for a while, and the view ends a Claude call marked
+const SHARED = z.object({ down: z.array(z.tuple([z.string(), z.object({ until: z.number(), why: z.string() }).nullable()])), views: z.array(z.tuple([z.string(), z.number()])) });
+export type Shared = z.infer<typeof SHARED>;
+
+// the accounts known limited, each till when (null: lifted)
+const LIMITS = z.array(z.tuple([z.string(), z.number().nullable()]));
+export type Limits = z.infer<typeof LIMITS>;
 
 // what a run did. began: the provider's session id, which resumes it;
 // heard: a message the server sent went in; turn: the model finished a turn; limit: a usage limit stopped it,
@@ -31,24 +67,27 @@ export const MCP_PREFIX = "mcp__" + MCP + "__";
 // account of key (Limit.lift); setup: its new worktree's setup began (ok null,
 // text: its command) or ended (text: its output's last lines); end: the
 // holder's run is over and it exits
-export type Ev =
-  | { k: "began"; sdk: string }
-  | { k: "text"; text: string }
-  | { k: "tool"; id: string; name: string; input: string }
-  | { k: "result"; id: string; text: string; error: boolean }
-  | { k: "heard"; id: string }
-  | { k: "compacted" }
-  | { k: "turn"; ok: boolean; text: string }
-  | { k: "limit"; until: number; extra?: boolean }
-  | { k: "used"; tokens: number; window?: number; line?: string }
-  | { k: "lifted"; key: string }
-  | { k: "setup"; ok: boolean | null; text: string }
-  | { k: "event"; ev: Exclude<Event, { $: "Delta" }> }
-  | { k: "shared"; ai: Shared; limits: Limits }
-  | { k: "listed"; prefix: string }
-  | ({ k: "end" } & End);
+const EV = z.union([
+  z.object({ k: z.literal("began"), sdk: z.string() }),
+  z.object({ k: z.literal("text"), text: z.string() }),
+  z.object({ k: z.literal("tool"), id: z.string(), name: z.string(), input: z.string() }),
+  z.object({ k: z.literal("result"), id: z.string(), text: z.string(), error: z.boolean() }),
+  z.object({ k: z.literal("heard"), id: z.string() }),
+  z.object({ k: z.literal("compacted") }),
+  z.object({ k: z.literal("turn"), ok: z.boolean(), text: z.string() }),
+  z.object({ k: z.literal("limit"), until: z.number(), extra: z.boolean().optional() }),
+  z.object({ k: z.literal("used"), tokens: z.number(), window: z.number().optional(), line: z.string().optional() }),
+  z.object({ k: z.literal("lifted"), key: z.string() }),
+  z.object({ k: z.literal("setup"), ok: z.boolean().nullable(), text: z.string() }),
+  z.object({ k: z.literal("event"), ev: EVENT }),
+  z.object({ k: z.literal("shared"), ai: SHARED, limits: LIMITS }),
+  z.object({ k: z.literal("listed"), prefix: z.string() }),
+  z.object({ k: z.literal("end") }).and(END),
+]);
+export type Ev = z.infer<typeof EV>;
 
-export type Told = { seq: number; at: number; ev: Ev };
+const TOLD = z.object({ seq: z.number(), at: z.number(), ev: EV });
+export type Told = z.infer<typeof TOLD>;
 
 // raised with each change to the messages: the upgrade test runs the holders of the version before
 export const VERSION = 13;
@@ -64,26 +103,30 @@ const CLIP = 2000;
 // has the service asked whether its limit is gone, so a wait a refusal
 // began asks again; stop: a mon turn is stopped; wake: a mon turn's wait for a busy
 // service asks again now
-export type ToHold =
-  | { $: "hello"; ack: number }
-  | { $: "ack"; seq: number }
-  | { $: "say"; id: string; text: string; from?: string; imgs?: Img[] }
-  | { $: "result"; id: string; out: Out }
-  | { $: "context"; text: string }
-  | { $: "poke" }
-  | { $: "lifted" }
-  | { $: "stop" }
-  | { $: "wake" };
+const TO_HOLD = z.discriminatedUnion("$", [
+  z.object({ $: z.literal("hello"), ack: z.number() }),
+  z.object({ $: z.literal("ack"), seq: z.number() }),
+  z.object({ $: z.literal("say"), id: z.string(), text: z.string(), from: z.string().optional(), imgs: z.array(IMG).optional() }),
+  z.object({ $: z.literal("result"), id: z.string(), out: OUT }),
+  z.object({ $: z.literal("context"), text: z.string() }),
+  z.object({ $: z.literal("poke") }),
+  z.object({ $: z.literal("lifted") }),
+  z.object({ $: z.literal("stop") }),
+  z.object({ $: z.literal("wake") }),
+]);
+export type ToHold = z.infer<typeof TO_HOLD>;
 
 // call: told when made and again after each welcome till its result comes;
 // took: a result is in, the server forgets it; live: a mon turn's text as
 // it comes, sent only while linked, never kept
-export type FromHold =
-  | { $: "welcome"; seq: number }
-  | ({ $: "ev" } & Told)
-  | ({ $: "call" } & Calling)
-  | { $: "took"; id: string }
-  | { $: "live"; ev: Extract<Event, { $: "Delta" }> };
+const FROM_HOLD = z.discriminatedUnion("$", [
+  z.object({ $: z.literal("welcome"), seq: z.number() }),
+  TOLD.extend({ $: z.literal("ev"), ev: EV.nullable().catch(null) }),
+  CALLING.extend({ $: z.literal("call") }),
+  z.object({ $: z.literal("took"), id: z.string() }),
+  z.object({ $: z.literal("live"), ev: DELTA }),
+]);
+export type FromHold = z.infer<typeof FROM_HOLD>;
 
 export type Outbox = { seq: number; kept: Told[] };
 
@@ -97,23 +140,29 @@ export namespace Wire {
     }
   }
 
-  // what comes in, cut into messages (a line that is no JSON object is
-  // dropped); a message can arrive in pieces, or several in one
-  export function lines(on: (msg: Record<string, unknown>) => void): (chunk: string) => void {
+  export function lines<T>(parse: (line: string) => T | null, on: (msg: T) => void): (chunk: string) => void {
     let rest = "";
     return (chunk) => {
       const parts = (rest + chunk).split("\n");
       rest = parts.pop() ?? "";
-      for (const part of parts) {
-        let msg: unknown = null;
-        try {
-          msg = JSON.parse(part);
-        } catch {}
-        if (rec(msg)) {
+      for (const msg of parts.map(parse)) {
+        if (msg !== null) {
           on(msg);
         }
       }
     };
+  }
+
+  export function from_hold(line: string): FromHold | null {
+    return read(FROM_HOLD, line);
+  }
+
+  export function to_hold(line: string): ToHold | null {
+    return read(TO_HOLD, line);
+  }
+
+  export function told(line: string): Told | null {
+    return read(TOLD, line);
   }
 
   // a text told cut to what a message carries
@@ -160,10 +209,11 @@ export namespace Wire {
 
 }
 
-// the per-process state a call reads and changes, as a held call's holder
-// is given it and gives back what it changed (null: deleted): models down
-// for a while, and the view ends a Claude call marked
-export type Shared = { down: Array<[string, { until: number; why: string } | null]>; views: Array<[string, number]> };
-
-// the accounts known limited, each till when (null: lifted)
-export type Limits = Array<[string, number | null]>;
+function read<T>(schema: z.ZodType<T>, line: string): T | null {
+  try {
+    const got = schema.safeParse(JSON.parse(line));
+    return got.success ? got.data : null;
+  } catch {
+    return null;
+  }
+}

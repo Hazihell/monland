@@ -1,17 +1,15 @@
 import * as child from "node:child_process";
 import * as fs from "node:fs";
 import * as os from "node:os";
-import * as path from "node:path";
 import type { Out } from "./protocol/model.ts";
 import * as Client from "./Client.ts";
 import { FRAME, type DeviceRequest, PING, QUIT, RETRY, type Server, SLOW, TICK, WIRE } from "./protocol/app.ts";
 import { JOBS, DeviceTools, SCRATCH, WIN } from "./DeviceTools.ts";
 import { Mcp } from "./Mcp.ts";
 import { err_code, err_why } from "./lib/err.ts";
-import { get, rec, text_of } from "./lib/json.ts";
+import { get, text_of } from "./lib/json.ts";
 import * as Service from "./Service.ts";
 import { delivery_text } from "./lib/delivery.ts";
-import { media_kind } from "./lib/media.ts";
 import { install_cmd } from "./Version.ts";
 
 const LOCAL = process.platform === "darwin" ? child.spawnSync("scutil", ["--get", "LocalHostName"]).stdout?.toString().trim() : "";
@@ -148,17 +146,10 @@ export async function run(given: string | undefined): Promise<void> {
 }
 
 function run_request(request: DeviceRequest, url: string, token: string, signal: AbortSignal): Promise<Out> {
-  if (request.name === "host") {
-    return host(request, url, token, signal);
-  }
   if (request.name === "mcp") {
     return Mcp.here(request.input, signal).catch((err: unknown) => ({ text: err_why(err), fail: true }));
   }
-  // a run timer's command reaches the server at the address this device does
-  if (request.name === "run") {
-    return DeviceTools.run({ ...request, input: { ...request.input, env: { ...(rec(request.input.env) ? request.input.env : {}), MONHIVE_URL: url } } }, signal);
-  }
-  return DeviceTools.run(request, signal);
+  return DeviceTools.run(request, signal, { url, token });
 }
 
 function sendable_or_its_size(out: Out): Out {
@@ -169,39 +160,6 @@ function sendable_or_its_size(out: Out): Out {
 function on_stop(stop: () => void): void {
   for (const sig of Service.STOP_SIGNALS) {
     process.on(sig, stop);
-  }
-}
-
-async function host(request: DeviceRequest, url: string, token: string, signal: AbortSignal): Promise<{ text: string; fail: boolean }> {
-  const cwd = DeviceTools.mon_dir(request.cwd);
-  const lines: string[] = [];
-  let fail = false;
-  for (const p of [request.input.paths ?? []].flat().map(String)) {
-    const out = await host_one(DeviceTools.at(cwd, p), p, url + "/api/media?who=" + encodeURIComponent(request.cwd) + "&name=", token, signal);
-    fail ||= "error" in out;
-    const stored = "error" in out ? "" : out.url;
-    lines.push("error" in out ? out.error : (media_kind(stored) === null ? "" : "!") + "[" + path.basename(p).replace(/[[\]\\\n]/g, "") + "](" + stored + ")");
-  }
-  return { text: lines.join("\n"), fail };
-}
-
-async function host_one(file: string, shown: string, url: string, token: string, signal: AbortSignal): Promise<{ url: string } | { error: string }> {
-  if (signal.aborted) {
-    return { error: "Stopped." };
-  }
-  const stat = fs.statSync(file, { throwIfNoEntry: false });
-  if (stat === undefined || !stat.isFile()) {
-    return { error: stat === undefined ? "No file " + shown + "." : shown + " is not a file." };
-  }
-  try {
-    const res = await fetch(url + encodeURIComponent(path.basename(file)), { method: "POST", headers: Client.auth(token), body: Bun.file(file), signal });
-    const out: unknown = await res.json().catch(() => null);
-    if (typeof out === "object" && out !== null && "url" in out && typeof out.url === "string") {
-      return { url: out.url };
-    }
-    return { error: typeof out === "object" && out !== null && "error" in out && typeof out.error === "string" ? out.error : "HTTP " + res.status };
-  } catch (err) {
-    return { error: signal.aborted ? "Stopped." : "Can't reach the server: " + err_why(err) };
   }
 }
 
