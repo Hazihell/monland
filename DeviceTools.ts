@@ -69,6 +69,7 @@ const CELL = 16;
 export const SCRATCH = (process.env.MONHIVE_DIR ?? "~/.monhive").replace(/[\\/]+$/, "") + "/scratch";
 
 const TIMEOUT = [1, 3600];
+const TIMEOUT_WRONG = { error: "the seconds to wait for the command, a whole number from " + TIMEOUT[0] + " to " + TIMEOUT[1] + " (then it moves to the background)" };
 
 const WAIT = 60;
 
@@ -107,7 +108,7 @@ export namespace DeviceTools {
     offered({
       name: "shell",
       info: "Run a command with the device's shell ($SHELL -c), stdout and stderr together, and return its output, then its exit code and time, as (exit 0 in 0.4 s); output past " + CAP + " characters keeps its head and tail. Each call is a new shell. The call waits until the command and everything holding its output end, up to timeout seconds. A command still running then moves to the background as a job: the call returns its output so far, its pid and its log file, and when it ends, its exit code and output reach you as a new message from a job, starting \"[Job id]\" (Jobs running lists those at work, and a later call can end one by its pid; stopping your turn leaves them running). So run builds and tests in the call, however long they take, and never sleep a fixed time to wait for something. Start only a server that never ends detached (&, with its own output file). Stopping the device kills every process the calls started.",
-      input: z.object({ command: z.string(), timeout: z.int().min(TIMEOUT[0]).max(TIMEOUT[1]).describe("Seconds to wait here, " + TIMEOUT[0] + " to " + TIMEOUT[1] + " (default " + WAIT + "): then the command moves to the background and reports back when it ends.").optional() }),
+      input: z.object({ command: z.string(), timeout: z.int(TIMEOUT_WRONG).min(TIMEOUT[0], TIMEOUT_WRONG).max(TIMEOUT[1], TIMEOUT_WRONG).describe("Seconds to wait here, " + TIMEOUT[0] + " to " + TIMEOUT[1] + " (default " + WAIT + "): then the command moves to the background and reports back when it ends.").optional() }),
       run: (args, here) => shell(here.cwd, args.command, (args.timeout ?? WAIT) * 1e3, here.signal, here.request.submon === undefined ? {} : { submon: here.request.submon, ask: here.request.task_index ?? 0 }),
     }),
     offered({
