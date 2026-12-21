@@ -14,9 +14,8 @@ import * as path from "node:path";
 import * as config from "./Config.ts";
 import { err_why } from "./lib/err.ts";
 import { Hold, START, type Begin, type Start } from "./Hold.ts";
-import { rec } from "./lib/json.ts";
 import { active, command, halt, transient } from "./Service.ts";
-import { Wire, type Ev, type FromHold, type Told, type ToHold } from "./Wire.ts";
+import { Wire, type FromHold, type Told, type ToHold } from "./Wire.ts";
 
 // a holder as its runner keeps it: the id it goes by, its folder (with its
 // log), and the unit and socket of its latest launch ("": none yet)
@@ -157,7 +156,7 @@ export namespace Holders {
       l.tries = 0;
       Wire.send(sock, { $: "hello", ack: runner(id).holder(id)?.ack ?? 0 });
     });
-    sock.on("data", Wire.lines((msg) => {
+    sock.on("data", Wire.lines(Wire.from_hold, (msg) => {
       try {
         got(id, sock, msg);
       } catch (err) {
@@ -215,22 +214,23 @@ export namespace Holders {
     on.gone(id, linked.holder);
   }
 
-  function got(id: string, sock: net.Socket, msg: Record<string, unknown>): void {
+  function got(id: string, sock: net.Socket, msg: FromHold): void {
     const on = runner(id);
     if (msg.$ === "welcome") {
       on.welcome(id);
-    } else if (msg.$ === "ev" && typeof msg.seq === "number" && rec(msg.ev)) {
-      const then = on.told(id, { seq: msg.seq, at: Number(msg.at) || Date.now(), ev: msg.ev as Ev });
+    } else if (msg.$ === "ev") {
+      const { seq, at, ev } = msg;
+      const then = ev === null ? () => {} : on.told(id, { seq, at, ev });
       if (on.acks !== true) {
-        Wire.send(sock, { $: "ack", seq: msg.seq });
+        Wire.send(sock, { $: "ack", seq });
       }
       then();
-    } else if (msg.$ === "call" && typeof msg.id === "string" && typeof msg.tool === "string") {
-      on.call(id, msg.id, msg.tool, rec(msg.input) ? msg.input : {});
-    } else if (msg.$ === "took" && typeof msg.id === "string") {
+    } else if (msg.$ === "call") {
+      on.call(id, msg.id, msg.tool, msg.input);
+    } else if (msg.$ === "took") {
       on.took(id, msg.id);
-    } else if (msg.$ === "live" && rec(msg.ev)) {
-      on.live?.(id, msg.ev as Extract<FromHold, { $: "live" }>["ev"]);
+    } else if (msg.$ === "live") {
+      on.live?.(id, msg.ev);
     }
   }
 

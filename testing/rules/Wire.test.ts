@@ -1,23 +1,55 @@
 import { expect, test } from "bun:test";
-import { Wire } from "../../Wire.ts";
+import { Wire, type FromHold, type ToHold } from "../../Wire.ts";
 
-function cut(chunks: string[]): Array<Record<string, unknown>> {
-  const got: Array<Record<string, unknown>> = [];
-  const take = Wire.lines((msg) => got.push(msg));
+function to_hold(chunks: string[]): ToHold[] {
+  const got: ToHold[] = [];
+  const take = Wire.lines(Wire.to_hold, (msg) => got.push(msg));
   chunks.forEach(take);
   return got;
 }
 
+function from_hold(lines: object[]): FromHold[] {
+  const got: FromHold[] = [];
+  Wire.lines(Wire.from_hold, (msg) => got.push(msg))(lines.map((x) => JSON.stringify(x) + "\n").join(""));
+  return got;
+}
+
 test("a message that arrives in pieces is read once it's whole", () => {
-  expect(cut(["{\"$\":\"ack\",", "\"seq\":4}", "\n"])).toEqual([{ $: "ack", seq: 4 }]);
+  expect(to_hold(["{\"$\":\"ack\",", "\"seq\":4}", "\n"])).toEqual([{ $: "ack", seq: 4 }]);
 });
 
 test("several messages in one piece are read in order", () => {
-  expect(cut(["{\"$\":\"ack\",\"seq\":1}\n{\"$\":\"ack\",\"seq\":2}\n{\"$\":\"hel"])).toEqual([{ $: "ack", seq: 1 }, { $: "ack", seq: 2 }]);
+  expect(to_hold(["{\"$\":\"ack\",\"seq\":1}\n{\"$\":\"ack\",\"seq\":2}\n{\"$\":\"hel"])).toEqual([{ $: "ack", seq: 1 }, { $: "ack", seq: 2 }]);
 });
 
-test("a line that is no JSON object is dropped", () => {
-  expect(cut(["garbage\n[1,2]\n\"text\"\nnull\n{\"$\":\"ack\",\"seq\":3}\n"])).toEqual([{ $: "ack", seq: 3 }]);
+test("a line that is no message this side knows is dropped", () => {
+  expect(to_hold(["garbage\n[1,2]\n\"text\"\nnull\n{\"$\":\"ack\",\"seq\":\"3\"}\n{\"$\":\"ack\"}\n{\"$\":\"newer\"}\n{\"$\":\"say\",\"id\":\"m1\"}\n{\"$\":\"ack\",\"seq\":3}\n"])).toEqual([{ $: "ack", seq: 3 }]);
+  expect(from_hold([
+    { $: "call", id: "c1", tool: "shell" },
+    { $: "ev", at: 1, ev: { k: "text", text: "a" } },
+    { $: "live", ev: { $: "Entry", kind: "reply", text: "a" } },
+    { $: "took", id: "c1" },
+  ])).toEqual([{ $: "took", id: "c1" }]);
+});
+
+test("an event a holder tells that this side doesn't know comes without it, to be acked", () => {
+  expect(from_hold([
+    { $: "ev", seq: 5, at: 100, ev: { k: "newer", text: "a" } },
+    { $: "ev", seq: 6, at: 200, ev: { k: "event", ev: { $: "Newer" } } },
+    { $: "ev", seq: 7, at: 300, ev: { k: "text" } },
+    { $: "ev", seq: 8, at: 400, ev: { k: "text", text: "b" } },
+  ])).toEqual([
+    { $: "ev", seq: 5, at: 100, ev: null },
+    { $: "ev", seq: 6, at: 200, ev: null },
+    { $: "ev", seq: 7, at: 300, ev: null },
+    { $: "ev", seq: 8, at: 400, ev: { k: "text", text: "b" } },
+  ]);
+});
+
+test("a log line with an event this side doesn't know is skipped", () => {
+  expect(Wire.told(JSON.stringify({ seq: 1, at: 1, ev: { k: "newer" } }))).toBeNull();
+  const newer_field = { seq: 2, at: 2, ev: { k: "end" as const, ok: true, text: "done", later: 1 } };
+  expect(Wire.told(JSON.stringify(newer_field))).toEqual(newer_field);
 });
 
 test("what a holder tells is numbered on from where its log left off, and kept till acked", () => {

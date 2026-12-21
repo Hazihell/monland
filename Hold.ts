@@ -6,13 +6,13 @@ import type { Ask as Given, End as Ended, Event, Img, Out, Said, Spec, Steer } f
 import { AskAI } from "./AskAI.ts";
 import type { End, Inbox, Io, Launch } from "./Driver.ts";
 import { err_why } from "./lib/err.ts";
-import { get, rec, str } from "./lib/json.ts";
+import { get, rec } from "./lib/json.ts";
 import { LIFTED, Limit } from "./Limit.ts";
 import { MCP_VERSION, NAME_MOST } from "./Mcp.ts";
 import { Providers } from "./Providers.ts";
 import { reap } from "./Service.ts";
 import { Setup } from "./Setup.ts";
-import { MCP, Wire, type Calling, type Ev, type Outbox, type Told, type Shared, type Limits } from "./Wire.ts";
+import { MCP, Wire, type Calling, type Ev, type Outbox, type Told, type ToHold, type Shared, type Limits } from "./Wire.ts";
 
 type Turn = { ask: Omit<Given, "server" | "steer" | "used" | "repick" | "cached">; notes: Record<string, string[]>; shared: { ai: Shared; limits: Limits } };
 
@@ -105,23 +105,16 @@ export namespace Hold {
   }
 
   function lines(text: string): Told[] {
-    return text.split("\n").flatMap((line) => {
-      try {
-        const t: unknown = JSON.parse(line);
-        return rec(t) && typeof t.seq === "number" && rec(t.ev) ? [t as Told] : [];
-      } catch {
-        return [];
-      }
-    });
+    return text.split("\n").flatMap((line) => Wire.told(line) ?? []);
   }
 
-  function got(h: Holding, msg: Record<string, unknown>, s: net.Socket): void {
+  function got(h: Holding, msg: ToHold, s: net.Socket): void {
     if (msg.$ === "hello") {
       if (h.conn !== null && h.conn !== s) {
         h.conn.destroy();
       }
       h.conn = s;
-      Wire.ack(h.out, Number(msg.ack) || 0);
+      Wire.ack(h.out, msg.ack);
       Wire.send(s, { $: "welcome", seq: h.out.seq });
       const unsent = h.unsent.splice(0);
       const live = (before: number) => {
@@ -137,21 +130,21 @@ export namespace Hold {
     } else if (s !== h.conn) {
       return;
     } else if (msg.$ === "ack") {
-      Wire.ack(h.out, Number(msg.seq) || 0);
+      Wire.ack(h.out, msg.seq);
     } else if (msg.$ === "poke") {
       Limit.resume();
     } else if (msg.$ === "lifted") {
       Limit.wake();
-    } else if (msg.$ === "result" && typeof msg.id === "string") {
+    } else if (msg.$ === "result") {
       const sent = h.calls.get(msg.id);
       h.calls.delete(msg.id);
       Wire.send(s, { $: "took", id: msg.id });
-      sent?.done(Wire.out(msg.out));
-    } else if (msg.$ === "say" && typeof msg.id === "string" && typeof msg.text === "string" && !h.says.has(msg.id) && !h.box.shut) {
+      sent?.done(msg.out);
+    } else if (msg.$ === "say" && !h.says.has(msg.id) && !h.box.shut) {
       h.says.add(msg.id);
       if (h.turn !== null) {
         // a mon turn's message is heard when its call takes it (turn)
-        put(h.box, { id: msg.id, text: msg.text, from: str(msg.from) ?? "", imgs: Wire.out({ imgs: msg.imgs }).imgs ?? [] });
+        put(h.box, { id: msg.id, text: msg.text, from: msg.from ?? "", imgs: msg.imgs ?? [] });
         return;
       }
       put(h.box, { id: msg.id, text: msg.text, from: "", imgs: [] });
@@ -159,7 +152,7 @@ export namespace Hold {
       // a message asks the service again rather than wait out a usage
       // limit that may be gone
       Limit.wake();
-    } else if (msg.$ === "context" && typeof msg.text === "string") {
+    } else if (msg.$ === "context") {
       h.context = msg.text;
     } else if (msg.$ === "stop") {
       h.turn?.stop();
@@ -334,7 +327,7 @@ export namespace Hold {
     fs.rmSync(start.sock, { force: true });
     const server = net.createServer((s) => {
       s.setEncoding("utf8");
-      s.on("data", Wire.lines((msg) => got(h, msg, s)));
+      s.on("data", Wire.lines(Wire.to_hold, (msg) => got(h, msg, s)));
       s.on("error", () => {});
       s.on("close", () => {
         if (h.conn === s) {
