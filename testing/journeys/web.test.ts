@@ -453,7 +453,7 @@ test.concurrent("the owner sees a submon's todo list folded to what it works on 
   await plan.getByText("0/2").click();
   await page.getByRole("button", { name: "Open: Count the gulls" }).click();
   await plan.getByText("1/2").waitFor();
-  expect((await s.page()).todo.map((i) => i.state)).toEqual(["doing", "done"]);
+  await until("the tick saved", async () => (await s.page()).todo.map((i) => i.state).join() === "doing,done");
   await k.kill();
 });
 
