@@ -142,9 +142,6 @@ export type Server =
 
 export type Answer = { error?: string; status?: number; text?: string; going?: boolean };
 
-// a page's change to a chat, sent on its link or posted to /api/act (its
-// fields in the query): go: an import goes on or pauses; unschedule: a
-// schedule goes, by its id, which is the act's too
 type Act =
   | { $: "stop" }
   | { $: "goal"; text: string | null }
@@ -154,18 +151,10 @@ type Act =
   | { $: "conversation"; on: boolean }
   | { $: "unschedule"; id: string };
 
-// an act posted with its body to /api/act: say: a message after its
-// pictures, whose byte sizes sizes gives; import: a chat export; voice: a recording
 export type Posted = { $: "say"; sizes: number[] } | { $: "import" } | { $: "voice"; type: string };
 
-// what a page sends on its link, besides its acts: open: it shows the
-// chat of mon now; zoom: it opened a part of the tree
 export type Client = Act | { $: "open"; mon: string } | { $: "zoom"; part: Part };
 
-// what a device tells the server: servers, its MCP servers' settings;
-// running, its jobs; done, a job ended (tag: it was a run timer's,
-// which ok says how it ended; submon: the submon that started it); out:
-// what a request did
 export type FromDevice =
   | { $: "servers"; mcp: unknown }
   | { $: "running"; jobs: Bg[] }
@@ -261,14 +250,10 @@ export type MonsPage = { mons: MonSettings[]; template: string; accounts: string
 
 export type PromptHistory = { prompt: string; versions: PromptVersion[] };
 
-// a part of a mon's memory tree as its page shows it: h, its heading; t,
-// its text; k, a message's kind
 export type TreeCard = { h: string; t: string; k?: string };
 
 export type TreeMeta = { count: number; has: string[]; parts: Part[]; view: TreeCard[] };
 
-// what the app's JSON routes answer, by route (:id, a part of its path);
-// /api/tree gives its meta, or with get= the cards asked for
 export type Api = {
   "/api/me"              : { ok: true };
   "/api/mons"            : MonsPage;

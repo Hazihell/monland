@@ -70,9 +70,6 @@ function Opened({ url, v, now, shut, reverted }: { url: string; v: Version; now:
   );
 }
 
-// the texts mon's prompt had (null: the instructions'), newest first, each
-// kept when it was changed, to revert to one, under title; read again when
-// saved changes, and when one opens
 export function Versions({ mon, title, saved, reverted }: { mon: string | null; title: string; saved: number; reverted: (prompt: string) => void }): ReactNode {
   const url = mon === null ? "/api/instructions" : "/api/mons/" + mon + "/prompts";
   const [got, setGot] = useState<PromptHistory | null | undefined>(undefined);

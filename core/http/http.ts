@@ -7,16 +7,10 @@ import { err_why } from "../../lib/err.ts";
 import { BUILD, file } from "./files.ts";
 export { BUILD, FULL, full, media, room } from "./files.ts";
 
-// login: the hash of the sign-in it linked with; wire: the WIRE its program
-// speaks
 type Link = { login: string; wire: string | null };
 
-// mon: the chat it shows, by its mon's id; seen: the parts of it sent;
-// active: when it was last in use (0: not now)
 type Page = Link & { $: "page"; mon: string; seen: Set<string>; active: number };
 
-// tab: the link's own id; host: the name it asked for; device: the one the
-// server calls it, once attached; joined: when it linked
 export type Device = Link & { $: "device"; tab: string; host: string; device: string | null; work: string; scratch: string | null; shell: "PowerShell" | null; joined: number };
 
 export type Sock = ServerWebSocket<Page | Device>;
@@ -31,9 +25,6 @@ type Run = (req: Request, p: string, tools: Tools) => Promise<Response> | Respon
 
 export type Route = { path: RegExp; script?: true; run: Run };
 
-// a route whose POSTs carry a JSON body: parse reads it, and one it
-// refuses is answered 400 with why before post runs; other methods go to
-// run
 export function posted<B>(path: RegExp, parse: (x: unknown) => B | string, post: (body: B, req: Request, p: string, tools: Tools) => Promise<Response> | Response, run: Run): Route {
   return {
     path,

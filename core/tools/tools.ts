@@ -12,7 +12,6 @@ import { text_of } from "../../lib/json.ts";
 import { delivery_relayed, delivery_text } from "../../lib/delivery.ts";
 import { MCP_PREFIX } from "../../protocol/hold.ts";
 
-// login: the hash of the sign-in it linked with
 type Device = {
   login  : string;
   host   : string;

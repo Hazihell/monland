@@ -15,7 +15,6 @@ import * as Chat from "../../core/chat/chat.ts";
 
 const DIFF_LINES = 120;
 
-// a mon's settings as the app sends them: what it leaves out stays
 const SENT = z.object({ name: z.string(), about: z.string(), picture: z.string(), prompt: z.string(), account: z.string(), overview: z.boolean(), overview_lines: z.union([z.number(), z.string()]), manage: z.boolean() }).partial();
 type Sent = z.infer<typeof SENT>;
 
@@ -326,7 +325,6 @@ function answer(out: Answer): Response {
   return Response.json(out, { status: out.error === undefined ? 200 : 400 });
 }
 
-// a route of the mon whose id is in its path, and what follows it
 function of_mon(p: string, run: (chat: Chat.Chat, mon: Mon, what: string) => Response | Promise<Response>): Response | Promise<Response> {
   const [, id = "", what = ""] = MON.exec(p) ?? [];
   const chat = Chat.get(id);
@@ -356,8 +354,6 @@ function mon_http(req: Request, p: string, tools: Tools): Response | Promise<Res
   });
 }
 
-// the instructions for all mons: set to prompt, or the version of them id
-// back
 const RULES = z.object({ id: z.number(), prompt: z.string() }).partial();
 
 function instructions({ id, prompt: sent }: z.infer<typeof RULES>): Response {

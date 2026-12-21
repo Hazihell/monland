@@ -66,7 +66,6 @@ export namespace SignIns {
     [...PENDING.keys()].forEach(drop);
   }
 
-  // the sign-ins listed, or one started
   export const ROUTES: Route[] = [
     posted(/^\/api\/signins$/, body(z.object({ provider: z.string(), account: z.string() })), async (whose) => {
       const out = await start(whose);

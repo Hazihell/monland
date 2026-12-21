@@ -1015,9 +1015,6 @@ export namespace Submons {
     return lines.join("\n");
   }
 
-  // what the app posts to one submon besides resume and stop: say a
-  // message (request: its id, which takes it once), change its todo list,
-  // or archive it (force: what it leaves goes too)
   export const ROUTES: Route[] = [
     posted(/^\/api\/submons\/[0-9a-f]{8}\/say$/, body(z.object({ text: z.string(), request: z.string().min(1).optional(), mode: z.enum(["queue", "steer"]).default("steer") })), (sent, req, p) => acted(req, p, (id) => {
       const out = say(id, sent.text, sent.request ?? crypto.randomUUID(), sent.mode, null);
@@ -1032,12 +1029,10 @@ export namespace Submons {
     { path: /^\/api\/submons\//, run: http },
   ];
 
-  // a change to the submon whose id is in the path, only from a browser
   function acted(req: Request, p: string, run: (id: string) => Response): Response {
     return Owner.browser(req) ? run(p.split("/")[3]) : Response.json({ error: "Change a submon in the web app: a device can't." }, { status: 403 });
   }
 
-  // the submon's row and more, or why the act was refused
   function answer(id: string, why: string | null, more: object = {}): Response {
     const s = Submon.get(id);
     return Response.json(why === null ? { ...(s === null ? {} : row(s)), ...more } : { error: why }, { status: why === null ? 200 : 409 });
@@ -1069,10 +1064,9 @@ export namespace Submons {
       const n = Math.min(Math.max(0, Number.isNaN(asked) ? PAGE : asked), PAGE_MOST);
       return s === null ? Response.json({ error: "No submon " + id + "." }, { status: 404 }) : Response.json(page(s, after, n, before) satisfies Api["/api/submons/:id"]);
     }
-    if (req.method !== "POST") {
+    if (req.method !== "POST" || (act !== "resume" && act !== "stop")) {
       return new Response("a submon act is a POST", { status: 405 });
     }
-    // the other acts' POSTs are routes of their own
     return acted(req, p, () => answer(id, act === "resume" ? resume(id) : stop(id, "user")));
   }
 

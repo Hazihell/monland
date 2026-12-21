@@ -205,9 +205,6 @@ async function due(k: Monhive, id: string): Promise<string> {
 
 type Link = { sent: Json[]; say: (msg: Json, id?: string | null) => Promise<Json> };
 
-// a link of device name's with its sign-in, as monhive device makes one,
-// that says nothing of itself: sent keeps what the server sends it, and
-// say gives the server's ack (id null: it's said with none)
 async function link(k: Monhive, name: string, signin: string): Promise<Link> {
   const sent: Json[] = [];
   const ws = new WebSocket(k.url.replace("http", "ws") + "/ws?wire=" + WIRE + "&tab=" + crypto.randomUUID() + "&device=" + name, { headers: { authorization: "Bearer " + signin } } as unknown as string[]);

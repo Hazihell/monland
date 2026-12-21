@@ -113,12 +113,8 @@ const QUEUED_TEXT = 4000;
 const GONE    = 3;
 const GONE_IN = 5 * 60e3;
 
-// what a page or device says on its link, and a page posts to /api/act:
-// each its act's id, and a page's the chat it was made in (else the one
-// it shows)
 const SAID = z.object({ id: z.string().min(1), mon: z.string().optional().catch(undefined) });
 
-// a page's act; on: in a query, "true" or "false"
 const ON = z.union([z.boolean(), z.enum(["true", "false"]).transform((on) => on === "true")]);
 const ACTS = [
   z.object({ $: z.literal("stop") }),
@@ -138,7 +134,6 @@ const CLIENT = z.discriminatedUnion("$", [
 ]);
 type Client = z.infer<typeof CLIENT>;
 
-// sizes: in the query, comma-separated
 const POSTED = z.discriminatedUnion("$", [
   ...ACTS,
   z.object({ $: z.literal("say"), sizes: z.string().transform((sizes) => sizes.split(",").filter(Boolean).map(Number)).pipe(z.array(z.number().int().nonnegative())) }),
@@ -1433,8 +1428,7 @@ function fail(err: unknown): Answer {
   return { error: err_why(err) };
 }
 
-// an act done once, however often it's told: by its id
-function apply(chat: Chat, id: string, act: () => Answer | Promise<Answer>): Promise<Answer> {
+function once(chat: Chat, id: string, act: () => Answer | Promise<Answer>): Promise<Answer> {
   const was = chat.acts.get(id) ?? (Owner.act_get(id) as Answer | null);
   if (was !== null) {
     return Promise.resolve(was);
@@ -1510,8 +1504,6 @@ function set_state(chat: Chat, id: string, act: Act): Answer | Promise<Answer> {
   }
 }
 
-// a job a device ran ended: a run timer's is told once, else its report
-// goes to the submon that started it or to its mon
 function job_done(chat: Chat, id: string, done: Extract<FromDevice, { $: "done" }>): Answer | Promise<Answer> {
   if (done.tag !== undefined) {
     if (Owner.act_get(id) === null) {
@@ -1885,7 +1877,7 @@ function page_heard(sock: Http.PageSock, got: Incoming<Client> | Refused): void 
     }
     return send(sock, { $: "ack", id });
   }
-  void answer(sock, id, () => apply(chat, id, () => set_state(chat, id, act)));
+  void answer(sock, id, () => once(chat, id, () => set_state(chat, id, act)));
 }
 
 function zoom(chat: Chat, sock: Http.PageSock, [id, n]: Part): void {
@@ -1924,10 +1916,10 @@ function device_act(link: Http.Device, device: string, id: string, act: FromDevi
     }
     case "done": {
       const chat = chats.get(act.mon) ?? first();
-      return apply(chat, id, () => job_done(chat, id, act));
+      return once(chat, id, () => job_done(chat, id, act));
     }
     case "out": {
-      return apply(first(), id, () => {
+      return once(first(), id, () => {
         Tools.done(tools, device, act.request, act.out);
         return {};
       });
@@ -1962,7 +1954,7 @@ export const ROUTES: Http.Route[] = [
         return Response.json({ error: "No mon " + asked + "." }, { status: 404 });
       }
       const got = incoming(POSTED, Object.fromEntries(q));
-      const out = "error" in got ? { error: got.error } : await apply(chat, got.id, () => act_posted(chat, got.id, got.act, req));
+      const out = "error" in got ? { error: got.error } : await once(chat, got.id, () => act_posted(chat, got.id, got.act, req));
       return Response.json(out, { status: out.status ?? (out.error === undefined ? 200 : 400) });
     },
   },

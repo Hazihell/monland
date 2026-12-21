@@ -26,8 +26,6 @@ const SETTLE = 200;
 const TAIL = 4;
 const MASK = 20;
 
-// what the settings page saves: the version of them it read, the settings
-// and keys it changed (null: back to the default) and the profiles
 const SAVED = body(z.object({ version: z.string(), set: z.record(z.string(), z.unknown()).default({}), keys: z.record(z.string(), z.unknown()).default({}), profiles: z.unknown().optional() }));
 
 export namespace Settings {
