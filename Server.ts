@@ -1928,20 +1928,17 @@ function manages(chat: Chat): boolean {
 }
 
 // the mons tool (Tools.ts MONS): no mon is deleted through it
-function mons_tool(chat: Chat, args: Record<string, unknown>): Done {
-  const action = text_of(args.action, "");
-  const name = text_of(args.name, "").trim();
+function mons_tool(chat: Chat, args: z.infer<typeof MONS_INPUT>): Done {
+  const { action } = args;
+  const name = (args.name ?? "").trim();
   const line = (a: Mon) => a.name + (a.archived === 0 ? "" : " (archived)") + ": " + a.about;
   if (action === "list") {
     return { text: Team.all().map(line).join("\n"), fail: false };
   }
   if (action === "create") {
-    const prompt = text_of(args.prompt, "").trim();
-    const out = made_mon({ name, about: text_of(args.about, ""), picture: "", prompt: prompt === "" ? Team.default_prompt(name) : prompt });
+    const prompt = (args.prompt ?? "").trim();
+    const out = made_mon({ name, about: args.about ?? "", picture: "", prompt: prompt === "" ? Team.default_prompt(name) : prompt });
     return out.mon === undefined ? { text: out.error ?? "Not made.", fail: true } : { text: "Made " + line(out.mon) + ". Message it to brief it.", fail: false };
-  }
-  if (!["show", "edit", "archive", "restore"].includes(action)) {
-    return { text: "action is list, show, create, edit, archive or restore.", fail: true };
   }
   const them = Team.by_name(name);
   const there = them === null ? undefined : chats.get(them.id);
@@ -1952,7 +1949,7 @@ function mons_tool(chat: Chat, args: Record<string, unknown>): Done {
     return { text: shown(them, there), fail: false };
   }
   if (action === "edit") {
-    const sent = Object.fromEntries(["rename", "about", "picture", "prompt", "account", "model", "effort", "mcp"].filter((k) => args[k] !== undefined).map((k) => [k === "rename" ? "name" : k, args[k]]));
+    const sent = Object.fromEntries((["rename", "about", "picture", "prompt", "account", "model", "effort", "mcp"] as const).filter((k) => args[k] !== undefined).map((k) => [k === "rename" ? "name" : k, args[k]]));
     return edit_answer(edit_mon(there, sent, chat), false, null);
   }
   if (action === "archive") {
@@ -2057,42 +2054,46 @@ const MESSAGE = tool_def({
   run  : (args, call) => on_chat(call.who, (chat) => message(chat, args.mon, args.text, call.by.as === "script" ? call.by.token : "")),
 });
 
+const MONS_INPUT = z.object({
+  action : z.enum(["list", "show", "create", "edit", "archive", "restore"]),
+  name   : z.string().optional(),
+  rename : z.string().describe("Edit: its new name.").optional(),
+  about  : z.string().optional(),
+  prompt : z.string().describe("Its whole system prompt; an edit keeps the old one in its history, which the user can revert to.").optional(),
+  picture: z.string().describe("Edit: head-01 to head-24, or a picture show gave.").optional(),
+  account: z.string().describe("Edit: its Claude account, one show lists as signed in.").optional(),
+  model  : z.string().describe("Edit: the model its chat runs on, one show lists as offered.").optional(),
+  effort : z.string().describe("Edit: how hard its model thinks, one of the levels show lists.").optional(),
+  mcp    : z.record(z.string(), z.boolean()).describe("Edit: MCP servers by name, each true (on) or false (off); this switches them for every mon.").optional(),
+});
+
+// unknown fields kept, for set to refuse by name
+const SETTINGS_INPUT = z.looseObject({
+  action   : z.enum(["show", "set"]),
+  name     : z.string().describe("Set: your new name.").optional(),
+  about    : z.string().describe("Set: your one line for the chat list and the other mons.").optional(),
+  picture  : z.string().describe("Set: a drawn look, av:shape.eyes.glasses.extra.body.detail, of the parts show lists.").optional(),
+  prompt   : z.string().describe("Set: your whole system prompt: lasting rules only, never a one-time step or setup.").optional(),
+  instructions: z.string().describe("Set: the instructions for all mons, one text every mon's system prompt carries, yours included; \"\" for none. The text before is kept in its history. Change it only when the user asks.").optional(),
+  model    : z.string().describe("Set: the model your chat runs on, one show lists as offered; vendor:model for another vendor's.").optional(),
+  effort   : z.string().describe("Set: how hard your model thinks, one of the levels show lists.").optional(),
+  overview : z.boolean().describe("Set: Overview, the newest lines of every other mon's memory in each turn.").optional(),
+  overview_lines: z.int().describe("Set: Overview's lines per mon.").optional(),
+});
+
 const MONS = tool_def({
   name : "mons",
   info : "Manage the team's mons: list them (archived ones too), show one's settings by name, its system prompt included, create one (name, about: one line for the chat list and the other mons, prompt: its system prompt, by default the standard one), edit one by name, yourself too (only the fields given change; the answer says what changed), archive one by name (its chat and memory stay, and Settings or restore brings it back) or restore an archived one. No mon is ever deleted here. Create, edit, archive or restore only when the user asked for that change, or agreed to what you proposed; to brief a new mon, message it after creating it.",
-  input: z.object({
-    action : z.enum(["list", "show", "create", "edit", "archive", "restore"]),
-    name   : z.string().optional(),
-    rename : z.string().describe("Edit: its new name.").optional(),
-    about  : z.string().optional(),
-    prompt : z.string().describe("Its whole system prompt; an edit keeps the old one in its history, which the user can revert to.").optional(),
-    picture: z.string().describe("Edit: head-01 to head-24, or a picture show gave.").optional(),
-    account: z.string().describe("Edit: its Claude account, one show lists as signed in.").optional(),
-    model  : z.string().describe("Edit: the model its chat runs on, one show lists as offered.").optional(),
-    effort : z.string().describe("Edit: how hard its model thinks, one of the levels show lists.").optional(),
-    mcp    : z.record(z.string(), z.boolean()).describe("Edit: MCP servers by name, each true (on) or false (off); this switches them for every mon.").optional(),
-  }),
+  input: MONS_INPUT,
   who  : ["mon"],
   needs: ["manage"],
   run  : (args, call) => on_chat(call.who, (chat) => (manages(chat) ? mons_tool(chat, args) : { text: "Your Manage mons setting is off.", fail: true })),
 });
 
-// unknown fields kept, for set to refuse by name
 const SETTINGS = tool_def({
   name : "settings",
   info : "Your own settings, the ones the user sees in your settings in the app. show: each of them, your system prompt, your worktree setups and the instructions for all mons. set: only the fields given change, each checked first, and the answer says what changed, before → after; a changed system prompt keeps the old one in your prompt history, for the user to revert to in the app. Changes apply from your next turn. Change a setting only when the user asked for that change, or agreed to what you proposed. Manage mons, your Claude account and the MCP servers are the user's to change, in the app.",
-  input: z.looseObject({
-    action   : z.enum(["show", "set"]),
-    name     : z.string().describe("Set: your new name.").optional(),
-    about    : z.string().describe("Set: your one line for the chat list and the other mons.").optional(),
-    picture  : z.string().describe("Set: a drawn look, av:shape.eyes.glasses.extra.body.detail, of the parts show lists.").optional(),
-    prompt   : z.string().describe("Set: your whole system prompt: lasting rules only, never a one-time step or setup.").optional(),
-    instructions: z.string().describe("Set: the instructions for all mons, one text every mon's system prompt carries, yours included; \"\" for none. The text before is kept in its history. Change it only when the user asks.").optional(),
-    model    : z.string().describe("Set: the model your chat runs on, one show lists as offered; vendor:model for another vendor's.").optional(),
-    effort   : z.string().describe("Set: how hard your model thinks, one of the levels show lists.").optional(),
-    overview : z.boolean().describe("Set: Overview, the newest lines of every other mon's memory in each turn.").optional(),
-    overview_lines: z.int().describe("Set: Overview's lines per mon.").optional(),
-  }),
+  input: SETTINGS_INPUT,
   who  : ["mon"],
   run  : (args, call) => on_chat(call.who, (chat) => own_settings(chat, args)),
 });
@@ -2735,27 +2736,23 @@ function edit_answer(out: Edited | string, own: boolean, rules: [string, string]
 
 // the settings tool (Tools.ts SETTINGS): a mon's own settings, none
 // that only the owner changes
-function own_settings(chat: Chat, args: Record<string, unknown>): Done {
+function own_settings(chat: Chat, args: z.infer<typeof SETTINGS_INPUT>): Done {
   const a = Team.get(chat.id);
-  const action = text_of(args.action, "");
   if (a === null) {
     return { text: "No mon " + chat.id + ".", fail: true };
   }
-  if (action === "show") {
+  if (args.action === "show") {
     return { text: shown(a, chat, true), fail: false };
   }
-  if (action !== "set") {
-    return { text: "action is show or set.", fail: true };
-  }
-  const change = Object.fromEntries(Object.entries(args).filter(([k, v]) => k !== "action" && v !== null && v !== undefined));
+  const { action, ...change } = args;
   const { instructions: rules, ...rest } = change;
-  const why = Team.mine_refused(change, chat.mem.overview) ?? (rules === undefined ? null : typeof rules !== "string" ? "instructions is text." : Team.instructions_wrong(rules));
+  const why = Team.mine_refused(change, chat.mem.overview) ?? (rules === undefined ? null : Team.instructions_wrong(rules));
   if (why !== null) {
     return { text: why, fail: true };
   }
   const out = edit_mon(chat, rest, chat);
   const was = Team.instructions();
-  if (typeof out !== "string" && typeof rules === "string") {
+  if (typeof out !== "string" && rules !== undefined) {
     Team.instructions_set(rules, name(chat));
   }
   const now = Team.instructions();
