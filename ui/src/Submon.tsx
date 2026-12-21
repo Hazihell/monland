@@ -228,7 +228,7 @@ function Kin({ mon, row, submons, timers, now }: { mon: string; row: SubmonRow; 
     return null;
   }
   return (
-    <nav className="work-kin" aria-label="Its lead, submons and timers">
+    <nav className="submon-kin" aria-label="Its lead, submons and timers">
       {lead === undefined ? null : <Link to="/m/$mon/s/$submon" params={{ mon, submon: lead.id }}><SubmonFace w={lead} size={22} /><span>Lead <b>{lead.name}</b></span></Link>}
       {below.map((w) => <Link key={w.id} to="/m/$mon/s/$submon" params={{ mon, submon: w.id }}><SubmonFace w={w} size={22} /><b>{w.name}</b><SubmonState w={w} now={now} /></Link>)}
       {timers.map((t) => <span key={t.id} title={timer_line(t)}><AlarmIcon size={16} />Timer {clock(Date.parse(t.at), now)}{t.cron === null ? "" : ", then again"}</span>)}
@@ -241,7 +241,7 @@ function Plan({ id, todo }: { id: string; todo: Item[] }): ReactNode {
   const [open, setOpen] = useState(false);
   const at = items.find((i) => i.state === "doing") ?? items.find((i) => i.state === "open");
   return (
-    <details className="work-todo" open={open} onToggle={(ev) => setOpen(ev.currentTarget.open)}>
+    <details className="submon-todo" open={open} onToggle={(ev) => setOpen(ev.currentTarget.open)}>
       <summary>
         <ListChecksIcon size={18} />
         <span>{items.length === 0 ? "Todo" : at === undefined ? "All done" : at.text}</span>
@@ -373,7 +373,7 @@ export function SubmonPage({ mon, id }: { mon: string; id: string }): ReactNode 
     }
   };
   return (
-    <section className="page work-page">
+    <section className="page submon-page">
       <header className="head">
         <Back to={"/m/" + mon + "/running"} label="Back to what runs" />
         {row === undefined ? null : <SubmonFace w={row} size={40} />}
@@ -382,13 +382,13 @@ export function SubmonPage({ mon, id }: { mon: string; id: string }): ReactNode 
         {stopped ? <button type="button" className="round go" aria-label="Resume" title="Resume" onClick={() => void submon_act(id, "resume")}><ArrowClockwiseIcon size={18} weight="bold" /></button> : null}
         {row !== undefined && !live && !led_by(submons, row).some(submon_live) ? <button type="button" className="round gl" aria-label="Archive" title="Archive" onClick={() => void archive()}><ArchiveIcon size={20} /></button> : null}
       </header>
-      <div className="work-sub">
+      <div className="submon-sub">
         <p>{row === undefined ? d === null ? "" : d.archived ? "Archived" : STATES[d.status] : <SubmonLine w={row} now={now} how />}</p>
         {d === null || d.branch === "" ? null : <p><bdi className="branch">{d.branch}</bdi></p>}
       </div>
       {row === undefined ? null : <Kin mon={mon} row={row} submons={submons} timers={d?.timers ?? []} now={now} />}
       {d === null || d.archived ? null : <Plan id={id} todo={d.todo} />}
-      <div ref={scroll} className="scroll work-log" onScroll={scrolled}>
+      <div ref={scroll} className="scroll submon-log" onScroll={scrolled}>
         <div>
           {d === null ? <p className="wait" role="status" aria-label="Loading"><i /><i /><i /></p> : <Log d={d} log={log} id={id} live={live} earlier={earlier} />}
         </div>

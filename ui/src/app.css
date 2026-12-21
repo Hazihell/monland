@@ -2753,10 +2753,10 @@
     color: var(--bad);
   }
 
-  .work-page .head > .round + .av {
+  .submon-page .head > .round + .av {
     margin-left: 0.375rem;
   }
-  .work-page .head h1 {
+  .submon-page .head h1 {
     overflow: hidden;
     font-size: 1.75rem;
     line-height: 1.2;
@@ -2764,7 +2764,7 @@
     white-space: nowrap;
   }
   @media (max-width: 30rem) {
-    .work-page .head h1 {
+    .submon-page .head h1 {
       display: -webkit-box;
       font-size: 1.375rem;
       line-height: 1.05;
@@ -2774,14 +2774,14 @@
       -webkit-line-clamp: 2;
     }
   }
-  .work-sub {
+  .submon-sub {
     margin-inline: var(--gut);
     padding: 0 1.375rem 0.75rem;
     color: var(--mid);
     font-size: 0.875rem;
     line-height: 1.375rem;
   }
-  .work-sub .branch {
+  .submon-sub .branch {
     display: block;
     overflow: hidden;
     font-family: var(--font-mono);
@@ -2791,7 +2791,7 @@
   }
   /* its lead, submons and timers: one row of chips, scrolled sideways
      when they don't fit */
-  .work-kin {
+  .submon-kin {
     display: flex;
     gap: 0.5rem;
     overflow-x: auto;
@@ -2799,7 +2799,7 @@
     padding: 0 1.375rem 0.75rem;
     scrollbar-width: none;
   }
-  .work-kin > * {
+  .submon-kin > * {
     display: inline-flex;
     flex: none;
     align-items: center;
@@ -2812,25 +2812,25 @@
     font-size: 0.875rem;
     white-space: nowrap;
   }
-  .work-kin > span {
+  .submon-kin > span {
     padding-left: 0.75rem;
   }
-  .work-kin b {
+  .submon-kin b {
     color: var(--ink);
     font-weight: 600;
   }
-  .work-kin > a:active {
+  .submon-kin > a:active {
     background: var(--raise);
   }
-  .work-log {
+  .submon-log {
     --depth: 0;
     padding-bottom: 0.75rem;
     mask-image: linear-gradient(to bottom, transparent, #000 0.75rem);
   }
-  .work-log .line > summary {
+  .submon-log .line > summary {
     padding-right: calc(1.375rem - 6.5px);
   }
-  .work-log .msg.user {
+  .submon-log .msg.user {
     max-width: 88%;
   }
   .report > .prose:first-child > :first-child {
@@ -3281,20 +3281,20 @@
   .todo-done > summary > svg {
     width: 2.75rem;
   }
-  .todo-done > summary > svg, .work-todo > summary > svg:last-child {
+  .todo-done > summary > svg, .submon-todo > summary > svg:last-child {
     flex: none;
     color: var(--dim);
     transition: transform 180ms var(--ease-out);
   }
-  .todo-done[open] > summary > svg, .work-todo[open] > summary > svg:last-child {
+  .todo-done[open] > summary > svg, .submon-todo[open] > summary > svg:last-child {
     transform: rotate(90deg);
   }
-  .work-todo {
+  .submon-todo {
     margin: 0 calc(var(--gut) + 1.375rem) 0.5rem;
     border: 1px solid var(--edge);
     border-radius: 1.375rem;
   }
-  .work-todo > summary {
+  .submon-todo > summary {
     display: flex;
     align-items: center;
     gap: 0.5rem;
@@ -3304,14 +3304,14 @@
     font-size: 0.875rem;
     list-style: none;
   }
-  .work-todo > summary::-webkit-details-marker {
+  .submon-todo > summary::-webkit-details-marker {
     display: none;
   }
-  .work-todo > summary > svg:first-child {
+  .submon-todo > summary > svg:first-child {
     flex: none;
     color: var(--act-ink);
   }
-  .work-todo > summary > span {
+  .submon-todo > summary > span {
     flex: 1;
     min-width: 0;
     overflow: hidden;
@@ -3319,11 +3319,11 @@
     text-overflow: ellipsis;
     white-space: nowrap;
   }
-  .work-todo > summary > b {
+  .submon-todo > summary > b {
     font-weight: 600;
     font-variant-numeric: tabular-nums;
   }
-  .work-todo > .todos {
+  .submon-todo > .todos {
     max-height: 45dvh;
     overflow-y: auto;
     overscroll-behavior: contain;

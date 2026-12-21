@@ -431,10 +431,10 @@ test.concurrent("the owner adds the first item to the todo list of a submon that
   const page = await phone(k, true);
   await page.goto(k.url + "/m/" + k.mon + "/s/" + s.id);
 
-  await page.locator(".work-todo > summary").click();
+  await page.locator(".submon-todo > summary").click();
   await page.getByRole("textbox", { name: "Add an item" }).fill("Check the " + t + " logs");
   await page.keyboard.press("Enter");
-  await page.locator(".work-todo > summary").getByText("Check the " + t + " logs").waitFor();
+  await page.locator(".submon-todo > summary").getByText("Check the " + t + " logs").waitFor();
   expect((await s.page()).todo).toEqual([{ id: 1, text: "Check the " + t + " logs", state: "open", topic: null }]);
   await k.kill();
 });
@@ -448,7 +448,7 @@ test.concurrent("the owner sees a submon's todo list folded to what it works on 
   const page = await phone(k, true);
   await page.goto(k.url + "/m/" + k.mon + "/s/" + s.id);
 
-  const plan = page.locator(".work-todo > summary");
+  const plan = page.locator(".submon-todo > summary");
   await plan.getByText("Walk the shore").waitFor();
   await plan.getByText("0/2").click();
   await page.getByRole("button", { name: "Open: Count the gulls" }).click();
