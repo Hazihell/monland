@@ -1,8 +1,7 @@
 import { GearSixIcon, HandPalmIcon, PlusIcon, PushPinIcon, PushPinSlashIcon } from "@phosphor-icons/react";
 import { Link, useLocation } from "@tanstack/react-router";
 import { useCallback, useEffect, useState, type ReactNode } from "react";
-import type { Pin } from "../../features/pins/pins.ts";
-import type { SubmonRow } from "../../protocol/app.ts";
+import type { Pin, SubmonRow } from "../../protocol/app.ts";
 import type * as App from "../../protocol/app.ts";
 import { Face } from "./Avatar.tsx";
 import { Back } from "./Back.tsx";

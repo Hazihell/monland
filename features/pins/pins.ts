@@ -1,4 +1,5 @@
 import { z } from "zod";
+import type { Pin } from "../../protocol/app.ts";
 import type { Block, Out } from "../../protocol/model.ts";
 import * as config from "../../core/config/config.ts";
 import fs from "node:fs";
@@ -11,16 +12,6 @@ import { write_whole } from "../../core/write/write.ts";
 // for: the mons it holds for, with their submons (null: every
 // mon); ids run in one sequence across them all. A pin
 // with until is temporary; a lasting one leaves when unused for STALE days
-export type Pin = {
-  id    : number;
-  text  : string;
-  from  : number | null;
-  until : string | null;
-  for  : string[] | null;
-  made  : string;
-  used  : string;
-};
-
 const FILE = config.DIR + "/pins.json";
 
 const CAP = 60;

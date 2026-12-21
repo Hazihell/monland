@@ -2,14 +2,13 @@ import * as crypto from "node:crypto";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
+import type { SettingFrom as From } from "../../protocol/app.ts";
 import { err_code, err_why } from "../../lib/err.ts";
 import { get, list as items, rec, text_of } from "../../lib/json.ts";
 import { LABELS, VENDORS, Pick, type Fall, type Offer, type Vendor } from "../../lib/pick.ts";
 import { write_whole } from "../write/write.ts";
 
 type Setting = { key: string; def: string; server_only: boolean };
-
-export type From = "env" | "file" | "default";
 
 type Made = {
   offer     : Offer;

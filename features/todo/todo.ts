@@ -1,16 +1,9 @@
 import { z } from "zod";
+import { TODO_STATES, type TodoItem as Item } from "../../protocol/app.ts";
 import type { Block, Out } from "../../protocol/model.ts";
 import { Disk } from "../../core/store/store.ts";
 import { input_parse } from "../../lib/input.ts";
 import { rec } from "../../lib/json.ts";
-
-const STATES = ["open", "doing", "waiting", "done"] as const;
-
-type State = (typeof STATES)[number];
-
-// note: what a waiting item's text has no room for, only show gives back;
-// since: when it turned waiting, while it is
-export type Item = { id: number; text: string; state: State; topic: string | null; note?: string; since?: number; options?: string[] };
 
 type Fields = Partial<Omit<Item, "id" | "since">>;
 
@@ -24,7 +17,7 @@ function input<S extends z.ZodType, F extends z.ZodRawShape>(state: S, fields: F
   });
 }
 
-export const INPUT = input(z.enum(STATES), { note: z.string().nullable().optional(), options: z.array(z.string()).nullable().optional() });
+export const INPUT = input(z.enum(TODO_STATES), { note: z.string().nullable().optional(), options: z.array(z.string()).nullable().optional() });
 
 export const SUB_INPUT = input(z.enum(["open", "doing", "done"], { error: (issue) => (issue.input === "waiting" ? "A submon's list has no waiting items: a submon reports what needs the user, and its mon lists that." : undefined) }), {});
 

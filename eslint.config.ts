@@ -35,7 +35,7 @@ export default defineConfig(
   {
     files: ["ui/src/**"],
     rules: {
-      "@typescript-eslint/no-restricted-imports": ["error", { patterns: [{ regex: String.raw`^\.\./(?!\.\./(lib|protocol)/[a-z0-9-]+\.ts$)`, allowTypeImports: true, message: "From outside ui/, the app imports code only from lib/ and protocol/." }] }],
+      "@typescript-eslint/no-restricted-imports": ["error", { patterns: [{ regex: String.raw`^\.\./(?!\.\./(lib|protocol)/[a-z0-9-]+\.ts$)`, message: "From outside ui/, the app imports code only from lib/ and protocol/." }] }],
     },
   },
   { files: ["**/*.js"], extends: [tseslint.configs.disableTypeChecked] },

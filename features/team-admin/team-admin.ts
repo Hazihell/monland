@@ -1,24 +1,11 @@
 import * as fs from "node:fs";
 import * as config from "../../core/config/config.ts";
+import type { KeyRow as Key, SettingFrom as From, SettingRow as Row, SettingsPage as Page } from "../../protocol/app.ts";
 import { LABELS } from "../../lib/pick.ts";
 import { write_whole } from "../../core/write/write.ts";
 import { err_code, err_why } from "../../lib/err.ts";
 import { get, rec } from "../../lib/json.ts";
 import { VERSION } from "../../lib/version.ts";
-
-export type Row = {
-  key     : string;
-  value   : string;
-  def     : string;
-  why     : string;
-  from    : config.From;
-  env     : string;
-  web     : boolean;
-};
-
-export type Key = { name: string; env: string; from: config.From; tail: string };
-
-export type Page = { version: string; release: string; settings: Row[]; keys: Key[]; profiles: Record<string, string[]> | null; error: string | null; none: string | null };
 
 type Out = { status: number; body: object; saved: string[]; wrote: boolean };
 
@@ -54,7 +41,7 @@ export namespace Settings {
     }
     const settings = config.SETTINGS.map((s): Row => {
       const env = "MONHIVE_" + s.key.toUpperCase();
-      const from: config.From = process.env[env] !== undefined ? "env" : file[s.key] !== undefined && file[s.key] !== null ? "file" : "default";
+      const from: From = process.env[env] !== undefined ? "env" : file[s.key] !== undefined && file[s.key] !== null ? "file" : "default";
       const value = config.config_value(file, s.key);
       const def = config.config_default(file, s.key);
       return { key: s.key, value, def: def.value, why: def.why, from, env, web: !s.server_only };

@@ -10,6 +10,7 @@
 // that leads submons of its own.
 
 import type { Database } from "bun:sqlite";
+import type { SubmonMode as Mode, SubmonStatus as Status } from "../../protocol/app.ts";
 import type { Out } from "../../protocol/model.ts";
 import { Disk } from "../../core/store/store.ts";
 import { timer_fired, timer_say, type Timer } from "../../lib/timer.ts";
@@ -18,8 +19,6 @@ import { delivery_text, type Delivery } from "../../lib/delivery.ts";
 
 // who a submon is in its mon's chat
 const SUBMON = "Submon ";
-
-export type Status = "running" | "done" | "failed" | "stopped";
 
 // run: a new run or attempt
 type Step = "ended" | "failed" | "stop" | "run";
@@ -56,9 +55,6 @@ export type Run = { submon: string; n: number; message: string; status: Status; 
 // input: its arguments as JSON; out: what it did as JSON, null while it
 // runs; kept till its holder took the result, or the submon's work ended
 type Called = { id: string; submon: string; tool: string; input: string; out: string | null; at: number };
-
-// queue: taken in once the run at work ends; steer: into it now
-export type Mode = "queue" | "steer";
 
 type Say = { id: string; submon: string; text: string; mode: Mode; at: number };
 

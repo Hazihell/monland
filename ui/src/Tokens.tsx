@@ -1,7 +1,7 @@
 import { KeyIcon } from "@phosphor-icons/react";
 import { useEffect, useState, type ReactNode } from "react";
 import { text_of } from "../../lib/json.ts";
-import type { Listed as Row } from "../../features/scripts/token.ts";
+import type { ListedToken as Row } from "../../protocol/app.ts";
 import { post } from "../../lib/post.ts";
 import { note, useMonhive } from "./monhive.ts";
 import { Dots } from "./Pages.tsx";

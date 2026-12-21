@@ -34,7 +34,7 @@ import { TurnCalls, type Heard } from "./turn-calls.ts";
 import * as Service from "../service/service.ts";
 import * as Timer from "../../lib/timer.ts";
 import * as Pins from "../../features/pins/pins.ts";
-import { Todo, type Item } from "../../features/todo/todo.ts";
+import { Todo } from "../../features/todo/todo.ts";
 import { SUBMON_TODO, TODO } from "../../features/todo/todo-tool.ts";
 import { Brief } from "../../features/submons/brief.ts";
 import { MonTurn, type Port } from "./mon-turn.ts";
@@ -46,7 +46,7 @@ import { LEAD_TIMERS, MON_TIMERS, unschedule } from "../../features/timers/timer
 import { Search } from "../../features/search/search.ts";
 import { Script } from "../../features/scripts/scripts.ts";
 import { Token } from "../../features/scripts/token.ts";
-import { ACTIVE, type Answer, FRAME, IDLE, OVERVIEW_LINES, OVERVIEW_LINES_MOST, type Live, type MonRow, type Part, PING, type Queued, QUIT, type Server as Out, SUMMARIES, type Sums, type Conversation as Meter, TICK, type Wait, WIRE } from "../../protocol/app.ts";
+import { ACTIVE, type Answer, FRAME, IDLE, OVERVIEW_LINES, OVERVIEW_LINES_MOST, type Live, type MonRow, type Part, PING, type Queued, QUIT, type Server as Out, SUMMARIES, type Pin, type Sums, type Conversation as Meter, TICK, type TodoItem, type Wait, WIRE } from "../../protocol/app.ts";
 import { IMAGES } from "../../lib/media.ts";
 import { limit_note } from "../../lib/time.ts";
 import { live_push } from "../../lib/live.ts";
@@ -2140,7 +2140,7 @@ const TOOLS: ToolDef[] = [...Search.TOOLS, TODO, SUBMON_TODO, ...MON_TIMERS, MES
 export namespace Main {
 
   // a note in the chats of the mons a pin held for
-  function pin_note(pin: Pins.Pin, text: string): void {
+  function pin_note(pin: Pin, text: string): void {
     Pins.homes(pin).forEach((id) => {
       const chat = chats.get(id);
       if (chat !== undefined) {
@@ -2261,7 +2261,7 @@ export namespace Main {
   async function mon_http(req: Request, id: string, what: string): Promise<Response> {
     const chat = chats.get(id);
     const mon = Team.get(id);
-    const out = (body: Answer & { todo?: Item[] }) => Response.json(body, { status: body.error === undefined ? 200 : 400 });
+    const out = (body: Answer & { todo?: TodoItem[] }) => Response.json(body, { status: body.error === undefined ? 200 : 400 });
     if (chat === undefined || mon === null) {
       return out({ error: "No mon " + id + "." });
     }

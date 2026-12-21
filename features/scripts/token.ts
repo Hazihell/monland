@@ -6,18 +6,15 @@
 // is shown once, as it's made. A run timer's run gets one of its own (kind
 // run), made as the run starts and revoked as it ends.
 
+import type { ListedToken, ScriptToken } from "../../protocol/app.ts";
 import { Disk } from "../../core/store/store.ts";
 import { get, text_of } from "../../lib/json.ts";
 import { Owner } from "../../core/auth/auth.ts";
 import { Team } from "../../core/team/team.ts";
 
-type Kind = "script" | "run";
+type Token = ScriptToken;
 
-// used: when it last signed a request in (0: never)
-type Token = { id: string; mon: string; name: string; kind: Kind; made: number; used: number };
-
-// a token as the app lists it, with its mon's name
-export type Listed = Token & { mon_name: string };
+type Kind = Token["kind"];
 
 // device, login: the device a run's job runs on, by its name and its
 // sign-in, which together stay its own across restarts ("": a script's
@@ -190,7 +187,7 @@ export namespace Token {
     return Team.get(id)?.name ?? id;
   }
 
-  function shown(t: Token): Listed {
+  function shown(t: Token): ListedToken {
     return { ...t, mon_name: mon_name(t.mon) };
   }
 

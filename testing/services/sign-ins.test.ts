@@ -4,7 +4,8 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import * as config from "../../core/config/config.ts";
 import type { Whose } from "../../protocol/model.ts";
-import { SignIns, type Line } from "../../features/providers/providers.ts";
+import type { SignInLine as Line } from "../../protocol/app.ts";
+import { SignIns } from "../../features/providers/providers.ts";
 
 process.env.MONHIVE_VENDORS = "claude-sub";
 config.config_reload();

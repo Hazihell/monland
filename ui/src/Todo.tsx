@@ -2,7 +2,7 @@ import { CaretRightIcon, CheckIcon, HandPalmIcon, PlusIcon, TrashIcon } from "@p
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { text_of } from "../../lib/json.ts";
 import * as Md from "../../lib/md.ts";
-import type { Item } from "../../features/todo/todo.ts";
+import type { TodoItem as Item } from "../../protocol/app.ts";
 import { post } from "../../lib/post.ts";
 import { short_links, Spans } from "./Markdown.tsx";
 import { note } from "./monhive.ts";

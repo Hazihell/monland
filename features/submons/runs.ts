@@ -39,13 +39,13 @@ import { Setup } from "../../core/workspace/setup.ts";
 import { LABELS, Pick, type Vendor } from "../../lib/pick.ts";
 import { Providers } from "../../core/model/model.ts";
 import type { Launch } from "../../core/model/driver.ts";
-import { Submon, type Effect, type Kept, type Mode, type Run } from "./submon.ts";
+import { Submon, type Effect, type Kept, type Run } from "./submon.ts";
 import type { Delivery } from "../../lib/delivery.ts";
 import { Team } from "../../core/team/team.ts";
 import * as Timer from "../../lib/timer.ts";
 import { Todo } from "../todo/todo.ts";
 import { Tools, type By } from "../../core/tools/tools.ts";
-import type { SubmonDetail, SubmonRow, Limited } from "../../protocol/app.ts";
+import type { SubmonDetail, SubmonMode, SubmonRow, Limited } from "../../protocol/app.ts";
 import { PICTURE, VIDEO } from "../../lib/media.ts";
 import { clock } from "../../lib/time.ts";
 import { Wire, type Ev, type Told } from "../../protocol/hold.ts";
@@ -642,7 +642,7 @@ export namespace Submons {
   // caller's id for it, so a retry sends it once; about: a wake's, with no
   // caller to tell, whoever started it is told of a run that can't start;
   // none: a message from whoever started it, a new task
-  function say(id: string, text: string, request: string, mode: Mode, floor: string | null, about: string | null = null): Sent | { why: string } {
+  function say(id: string, text: string, request: string, mode: SubmonMode, floor: string | null, about: string | null = null): Sent | { why: string } {
     const s = Submon.get(id);
     if (s === null || s.archived !== 0) {
       return { why: "No submon " + id + "." };

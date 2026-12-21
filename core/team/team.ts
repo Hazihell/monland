@@ -1,3 +1,4 @@
+import type { PromptVersion as Version } from "../../protocol/app.ts";
 import * as config from "../config/config.ts";
 import { Disk } from "../store/store.ts";
 import { get as field, rec } from "../../lib/json.ts";
@@ -9,11 +10,6 @@ import * as Prompts from "./prompts.ts";
 export type Mon = { id: string; name: string; about: string; picture: string; prompt: string | null; archived: number; made: number; unread: number; account: string };
 
 type Fields = { name: string; about: string; picture: string; prompt: string | null; account: string };
-
-// a prompt a mon had, or the rules, kept when it was changed (who: the
-// mon that changed it, by name; null: the owner); a mon's default one
-// reads with its name now
-export type Version = { id: number; at: number; who: string | null; prompt: string };
 
 const SCHEMA = "create table if not exists mons (id text primary key, name text not null, about text not null, picture text not null, prompt text, archived integer not null default 0, made integer not null, unread integer not null default 0, account text not null default '')";
 
