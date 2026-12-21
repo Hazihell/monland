@@ -3,6 +3,7 @@ import * as crypto from "node:crypto";
 import { Disk } from "../disk/disk.ts";
 import { get, text_of } from "../../lib/json.ts";
 import { Push } from "../push/push.ts";
+import type { Api } from "../../protocol/app.ts";
 
 // a browser's sign-in, on the app's page and the server's own
 const SIGN_IN = "This Monhive server is private. Run <code>monhive serve login</code> on the computer it runs on, and type the code it prints here.";
@@ -221,7 +222,7 @@ export namespace Owner {
     }
     switch (url.pathname) {
       case "/api/me": {
-        return Response.json({ ok: true });
+        return Response.json({ ok: true } satisfies Api["/api/me"]);
       }
       case "/api/webpush": {
         return web_subscribe(req);
@@ -236,7 +237,7 @@ export namespace Owner {
     if (req.method === "GET") {
       const endpoint = new URL(req.url).searchParams.get("endpoint") ?? "";
       const row = db.query("select 1 from web_pushes where endpoint = ? and login = ?").get(endpoint, login);
-      return Response.json({ key: Push.keys()?.public ?? null, on: row !== null });
+      return Response.json({ key: Push.keys()?.public ?? null, on: row !== null } satisfies Api["/api/webpush"]);
     }
     const body: unknown = await req.json().catch(() => null);
     if (req.method === "DELETE") {

@@ -6,7 +6,7 @@
 import * as crypto from "node:crypto";
 import { z } from "zod";
 import { err_why } from "../../lib/err.ts";
-import type { SignInLine as Line } from "../../protocol/app.ts";
+import type { Api, SignInLine as Line } from "../../protocol/app.ts";
 import type { Whose, Done, Login, Plan } from "../../protocol/model.ts";
 import { Model } from "../../core/model/model.ts";
 import * as Chat from "../../core/chat/chat.ts";
@@ -71,7 +71,7 @@ export namespace SignIns {
     posted(/^\/api\/signins$/, body(z.object({ provider: z.string(), account: z.string() })), async (whose) => {
       const out = await start(whose);
       return Response.json(out, { status: "error" in out ? 400 : 200 });
-    }, (req) => (req.method === "GET" ? Response.json(lines(), { headers: { "cache-control": "no-store" } }) : not_posted())),
+    }, (req) => (req.method === "GET" ? Response.json(lines() satisfies Api["/api/signins"], { headers: { "cache-control": "no-store" } }) : not_posted())),
     posted(/^\/api\/signins\/code$/, body(z.object({ id: z.string(), code: z.string() })), async ({ id, code: text }) => {
       const done = await code(id, text, Chat.signed_in);
       return Response.json(done.ok ? {} : { error: done.why }, { status: done.ok ? 200 : 400 });

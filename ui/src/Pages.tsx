@@ -3,6 +3,7 @@ import { Link, useLocation } from "@tanstack/react-router";
 import { useEffect, useState, type ReactNode } from "react";
 import type { Pin, SubmonRow } from "../../protocol/app.ts";
 import type * as App from "../../protocol/app.ts";
+import { api } from "./api.ts";
 import { Face } from "./Avatar.tsx";
 import { Back } from "./Back.tsx";
 import { Dots } from "./Dots.tsx";
@@ -170,7 +171,7 @@ export function Memory({ mon }: { mon: string }): ReactNode {
   useHold(mon);
   const load = (unpin: number | null) => {
     const init = unpin === null ? {} : { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ unpin }) };
-    void fetch("/api/pins", init).then((res) => (res.ok ? (res.json() as Promise<Pin[]>) : null), () => null).then(setPins);
+    void api("/api/pins", { init }).then((got) => setPins(got.ok ? got.data : null));
   };
   useEffect(() => load(null), []);
   return (

@@ -1,6 +1,6 @@
 import { z } from "zod";
 import type { Out as Done } from "../../protocol/model.ts";
-import { type Answer, OVERVIEW_LINES, OVERVIEW_LINES_MOST } from "../../protocol/app.ts";
+import { type Answer, type Api, OVERVIEW_LINES, OVERVIEW_LINES_MOST } from "../../protocol/app.ts";
 import { Diff } from "../../lib/diff.ts";
 import { get, rec, text_of } from "../../lib/json.ts";
 import { looks_said } from "../../lib/looks.ts";
@@ -319,7 +319,7 @@ function team(): Response {
     const chat = Chat.get(a.id);
     return { ...a, account: a.account || config.PERSONAL, prompt: Team.prompt(a), own: a.prompt !== null, overview: mem?.overview ?? false, overview_lines: mem?.overview_lines ?? OVERVIEW_LINES, manage: chat === undefined ? false : Chat.manages(chat) };
   });
-  return Response.json({ mons, template: template(), accounts: config.claude_accounts() });
+  return Response.json({ mons, template: template(), accounts: config.claude_accounts() } satisfies Api["/api/mons"]);
 }
 
 function answer(out: Answer): Response {
@@ -340,10 +340,10 @@ function of_mon(p: string, run: (chat: Chat.Chat, mon: Mon, what: string) => Res
 function mon_http(req: Request, p: string, tools: Tools): Response | Promise<Response> {
   return of_mon(p, async (chat, mon, what) => {
     if (req.method === "GET" && what === "left") {
-      return Response.json({ left: left(chat, tools) });
+      return Response.json({ left: left(chat, tools) } satisfies Api["/api/mons/:id/left"]);
     }
     if (req.method === "GET" && what === "prompts") {
-      return Response.json({ prompt: Team.prompt(mon), versions: Team.versions(mon) });
+      return Response.json({ prompt: Team.prompt(mon), versions: Team.versions(mon) } satisfies Api["/api/mons/:id/prompts"]);
     }
     if (req.method === "DELETE" && what === "") {
       return answer(await Chat.forget(chat));
@@ -397,5 +397,5 @@ export const ROUTES: Route[] = [
   }), mon_http),
   posted(/^\/api\/mons\/[a-z0-9]{1,16}\/prompts$/, body(z.object({ id: z.number() })), ({ id }, _req, p) => of_mon(p, (chat, mon) => answer(revert(chat, mon, id))), mon_http),
   { path: MON, run: mon_http },
-  posted(/^\/api\/instructions$/, body(RULES), instructions, (req) => (req.method === "GET" ? Response.json({ prompt: Team.instructions(), versions: Team.instructions_versions() }) : new Response("the instructions for all mons are read or set", { status: 405 }))),
+  posted(/^\/api\/instructions$/, body(RULES), instructions, (req) => (req.method === "GET" ? Response.json({ prompt: Team.instructions(), versions: Team.instructions_versions() } satisfies Api["/api/instructions"]) : new Response("the instructions for all mons are read or set", { status: 405 }))),
 ];

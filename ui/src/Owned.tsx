@@ -6,6 +6,7 @@ import { text_of } from "../../lib/json.ts";
 import { LABELS, Pick, VENDORS, type Vendor } from "../../lib/pick.ts";
 import type { KeyRow as Key, SettingRow as Row, SettingsPage as Page } from "../../protocol/app.ts";
 import { post } from "../../lib/post.ts";
+import { api } from "./api.ts";
 import { holds, note } from "./monhive.ts";
 
 // the server's settings as it last gave them, and over them what was
@@ -365,7 +366,7 @@ function Secret({ k }: { k: Key }): ReactNode {
 // the server's settings, each saved as it's changed
 export function Owned(): ReactNode {
   const page = useSet((s) => s.page);
-  const load = () => void fetch("/api/settings").then((res) => (res.ok ? (res.json() as Promise<Page>) : null), () => null).then((got) => useSet.setState({ page: got, ...CLEAN }));
+  const load = () => void api("/api/settings").then((got) => useSet.setState({ page: got.ok ? got.data : null, ...CLEAN }));
   useEffect(load, []);
   if (page === undefined) {
     return null;

@@ -5,6 +5,7 @@ import { text_of } from "../../lib/json.ts";
 import type { Whose, SignInState } from "../../protocol/model.ts";
 import type { SignInLine as Line } from "../../protocol/app.ts";
 import { post } from "../../lib/post.ts";
+import { api } from "./api.ts";
 
 type Step =
   | { $: "closed" }
@@ -120,7 +121,7 @@ export function SignIns(): ReactNode {
   const [lines, setLines] = useState<Line[] | null>(null);
   const done = useSteps((s) => Object.values(s).filter((step) => step.$ === "done").length);
   useEffect(() => {
-    void fetch("/api/signins").then((res) => (res.ok ? (res.json() as Promise<Line[]>) : null), () => null).then(setLines);
+    void api("/api/signins").then((got) => setLines(got.ok ? got.data : null));
   }, [done]);
   if (lines === null || lines.length === 0) {
     return null;

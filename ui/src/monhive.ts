@@ -2,6 +2,7 @@ import { create } from "zustand";
 import { get, parse as parsed } from "../../lib/json.ts";
 import type { Timer } from "../../lib/timer.ts";
 import * as View from "./view.ts";
+import { api } from "./api.ts";
 import { ACTIVE, type Answer, type BgJob, IDLE, type MonRow, type McpSwitch, type Progress, RETRY, type Server, type SubmonRow, type Slash, type Conversation, type TodoItem as Item, type Waiting, WIRE } from "../../protocol/app.ts";
 import type { Mood } from "./Avatar.tsx";
 import { push_clear, push_keep } from "./push.ts";
@@ -223,12 +224,12 @@ function lost(up: boolean): void {
   draw();
   setTimeout(() => draw(), View.GRACE + 100);
   if (!up) {
-    void fetch("/api/me").then((res) => {
-      if (res.status === 401) {
+    void api("/api/me").then((got) => {
+      if (!got.ok && got.status === 401) {
         copies_drop();
         useMonhive.setState({ signed: false });
       }
-    }, () => {});
+    });
   }
 }
 
@@ -237,12 +238,12 @@ function lost(up: boolean): void {
 async function me(): Promise<boolean> {
   const from = Date.now();
   for (let told = false; ;) {
-    const res = await fetch("/api/me").catch(() => null);
-    if (res?.status === 200 || res?.status === 401) {
+    const got = await api("/api/me");
+    if (got.ok || got.status === 401) {
       if (told) {
         useMonhive.setState({ note: "" });
       }
-      return res.status === 200;
+      return got.ok;
     }
     if (!told && Date.now() - from >= View.GRACE) {
       told = true;

@@ -1,5 +1,6 @@
 import { get } from "../../lib/json.ts";
 import { post } from "../../lib/post.ts";
+import { api } from "./api.ts";
 
 // this browser's notifications: off, on, blocked in its settings, or only
 // once on the Home Screen (an iPhone's Safari)
@@ -41,8 +42,8 @@ export async function push_state(): Promise<Bell | null> {
   const wait = new Promise<undefined>((ok) => setTimeout(ok, 3000, undefined));
   const reg = (await navigator.serviceWorker.getRegistration()) ?? (await Promise.race([navigator.serviceWorker.ready, wait]));
   const sub = await push_sub();
-  const res = await fetch("/api/webpush" + (sub === null ? "" : "?endpoint=" + encodeURIComponent(sub.endpoint))).catch(() => null);
-  const out = res?.ok === true ? ((await res.json()) as { key: string | null; on: boolean }) : null;
+  const got = await api("/api/webpush", { query: sub === null ? {} : { endpoint: sub.endpoint } });
+  const out = got.ok ? got.data : null;
   if (reg === undefined || out === null || out.key === null) {
     return null;
   }

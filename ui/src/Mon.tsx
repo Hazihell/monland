@@ -4,7 +4,8 @@ import { lazy, Suspense, useEffect, useRef, useState, type ReactNode } from "rea
 import { err_why } from "../../lib/err.ts";
 import { get, text_of } from "../../lib/json.ts";
 import { post } from "../../lib/post.ts";
-import { OVERVIEW_LINES, OVERVIEW_LINES_MOST, type MonRow } from "../../protocol/app.ts";
+import { OVERVIEW_LINES, OVERVIEW_LINES_MOST, type MonRow, type MonSettings, type MonsPage as All } from "../../protocol/app.ts";
+import { api } from "./api.ts";
 import { Avatar, Face, look_of, look_text } from "./Avatar.tsx";
 import { Back } from "./Back.tsx";
 import { act, holds, note, show, useMonhive } from "./monhive.ts";
@@ -12,17 +13,14 @@ import { Versions } from "./Versions.tsx";
 
 const Importer = lazy(() => import("./Importer.tsx"));
 
-// a mon as its settings read and save it
-type MonSettings = { id: string; name: string; about: string; picture: string; prompt: string; own: boolean; archived: number; overview: boolean; overview_lines: number; manage: boolean; account: string };
-type All = { mons: MonSettings[]; template: string; accounts: string[] };
 type Form = Pick<MonSettings, "name" | "about" | "picture" | "prompt" | "overview" | "manage" | "account"> & { overview_lines: string };
 
 const NAME = 24;
 const ABOUT = 120;
 
 async function mons_read(): Promise<All | null> {
-  const res = await fetch("/api/mons").catch(() => null);
-  return res?.ok === true ? ((await res.json().catch(() => null)) as All | null) : null;
+  const got = await api("/api/mons");
+  return got.ok ? got.data : null;
 }
 
 // what Overview adds to each request: about 400 B a line
@@ -241,7 +239,7 @@ function Fields({ a, all }: { a: MonSettings | null; all: All }): ReactNode {
             </Set>
           ) : null}
           {a === null ? null : <McpSwitches mon={a.id} />}
-          {a === null ? null : <Versions url={"/api/mons/" + a.id + "/prompts"} title="Prompt history" saved={saved} reverted={(prompt) => { kept.current = { ...kept.current, prompt }; setTemplate(prompt === all.template.replaceAll("{Name}", form.name.trim()) ? all.template : null); setForm((f) => ({ ...f, prompt })); }} />}
+          {a === null ? null : <Versions mon={a.id} title="Prompt history" saved={saved} reverted={(prompt) => { kept.current = { ...kept.current, prompt }; setTemplate(prompt === all.template.replaceAll("{Name}", form.name.trim()) ? all.template : null); setForm((f) => ({ ...f, prompt })); }} />}
           {why === "" ? null : <p className="px-5.5 pt-3 text-[0.9375rem] text-bad" role="alert">{why}</p>}
           {a === null ? <div className="flex justify-end px-5.5 pt-5"><button type="submit" className="pillbtn go">Create</button></div> : (
             <>
@@ -282,8 +280,9 @@ export function Archived(): ReactNode {
   const gone = useMonhive((s) => s.team).filter((m) => m.archived !== 0);
   const restore = (m: MonRow) => void post("/api/mons/" + m.id + "/restore", {}).then((out) => note(out.error === undefined ? m.name + " is back in the team." : text_of(out.error)));
   const drop = async (m: MonRow) => {
-    const left = (await fetch("/api/mons/" + m.id + "/left").then((r) => r.json()).catch(() => ({ left: [] }))) as { left: string[] };
-    const folders = left.left.length === 0 ? "" : "\n\nThese scratch folders stay, on devices not open now: " + left.left.join(", ") + ".";
+    const got = await api("/api/mons/:id/left", { id: m.id });
+    const left = got.ok ? got.data.left : [];
+    const folders = left.length === 0 ? "" : "\n\nThese scratch folders stay, on devices not open now: " + left.join(", ") + ".";
     if (!confirm("Delete " + m.name + " for good? Its memory is deleted and can't be brought back, and so are its scratch folders on the open devices." + folders)) {
       return;
     }

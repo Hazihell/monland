@@ -2,7 +2,7 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import { z } from "zod";
 import * as config from "../../core/config/config.ts";
-import type { KeyRow as Key, SettingFrom as From, SettingRow as Row, SettingsPage as Page } from "../../protocol/app.ts";
+import type { Api, KeyRow as Key, SettingFrom as From, SettingRow as Row, SettingsPage as Page } from "../../protocol/app.ts";
 import { LABELS } from "../../lib/pick.ts";
 import { write_whole } from "../../core/write/write.ts";
 import { err_code, err_why } from "../../lib/err.ts";
@@ -236,7 +236,7 @@ export namespace Settings {
     const fresh = { "cache-control": "no-store" };
     if (req.method === "GET") {
       Chat.follow();
-      return Response.json(page(), { headers: fresh });
+      return Response.json(page() satisfies Api["/api/settings"], { headers: fresh });
     }
     if (req.method !== "POST") {
       return new Response("settings are read or saved", { status: 405 });

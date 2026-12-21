@@ -1,3 +1,4 @@
+import type { Done } from "../lib/import.ts";
 import type { Fall, Pick, Vendor } from "../lib/pick.ts";
 import type { Timer } from "../lib/timer.ts";
 import type { Told } from "./hold.ts";
@@ -249,3 +250,37 @@ export type SettingRow = {
 export type KeyRow = { name: string; env: string; from: SettingFrom; tail: string };
 
 export type SettingsPage = { version: string; release: string; settings: SettingRow[]; keys: KeyRow[]; profiles: Record<string, string[]> | null; error: string | null; none: string | null };
+
+// a mon as its settings read and save it
+export type MonSettings = {
+  id: string; name: string; about: string; picture: string; prompt: string; archived: number; made: number; unread: number; account: string;
+  own: boolean; overview: boolean; overview_lines: number; manage: boolean;
+};
+
+export type MonsPage = { mons: MonSettings[]; template: string; accounts: string[] };
+
+export type PromptHistory = { prompt: string; versions: PromptVersion[] };
+
+// a part of a mon's memory tree as its page shows it: h, its heading; t,
+// its text; k, a message's kind
+export type TreeCard = { h: string; t: string; k?: string };
+
+export type TreeMeta = { count: number; has: string[]; parts: Part[]; view: TreeCard[] };
+
+// what the app's JSON routes answer, by route (:id, a part of its path);
+// /api/tree gives its meta, or with get= the cards asked for
+export type Api = {
+  "/api/me"              : { ok: true };
+  "/api/mons"            : MonsPage;
+  "/api/mons/:id/left"   : { left: string[] };
+  "/api/mons/:id/prompts": PromptHistory;
+  "/api/instructions"    : PromptHistory;
+  "/api/submons/:id"     : SubmonDetail;
+  "/api/tree"            : TreeMeta | (TreeCard | null)[];
+  "/api/imported"        : Done;
+  "/api/pins"            : Pin[];
+  "/api/tokens"          : ListedToken[];
+  "/api/signins"         : SignInLine[];
+  "/api/settings"        : SettingsPage;
+  "/api/webpush"         : { key: string | null; on: boolean };
+};

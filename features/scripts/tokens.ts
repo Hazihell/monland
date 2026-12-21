@@ -1,5 +1,5 @@
 import { z } from "zod";
-import type { ListedToken, ScriptToken } from "../../protocol/app.ts";
+import type { Api, ListedToken, ScriptToken } from "../../protocol/app.ts";
 import { Owner, Token } from "../../core/auth/auth.ts";
 import { Team } from "../../core/team/team.ts";
 import { body, posted, type Route } from "../../core/http/http.ts";
@@ -42,7 +42,7 @@ export namespace Tokens {
       return Response.json({ error: "No such token call." }, { status: 404 });
     }
     if (req.method === "GET" && one[1] === undefined) {
-      return Response.json(Token.list().map(shown));
+      return Response.json(Token.list().map(shown) satisfies Api["/api/tokens"]);
     }
     if (req.method !== "POST" || one[1] === undefined) {
       return new Response("a token is made or revoked with a POST", { status: 405 });

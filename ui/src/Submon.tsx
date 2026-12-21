@@ -11,6 +11,7 @@ import { clock } from "../../lib/time.ts";
 import { PICTURE, VIDEO } from "../../lib/media.ts";
 import type { SubmonDetail, SubmonRow, TodoItem as Item } from "../../protocol/app.ts";
 import type { Told } from "../../protocol/hold.ts";
+import { api } from "./api.ts";
 import { Back } from "./Back.tsx";
 import { note, show } from "./monhive.ts";
 import { Blocks } from "./Markdown.tsx";
@@ -35,9 +36,9 @@ const QUIET = new Set(["began", "heard", "result", "used", "lifted"]);
 
 // the submon as the server has it; "gone": it has none such; null: it
 // could not be reached
-async function load(id: string, query: string): Promise<SubmonDetail | "gone" | null> {
-  const res = await fetch("/api/submons/" + id + "?" + query).catch(() => null);
-  return res?.status === 404 ? "gone" : res?.ok === true ? ((await res.json()) as SubmonDetail) : null;
+async function load(id: string, query: Record<string, string>): Promise<SubmonDetail | "gone" | null> {
+  const got = await api("/api/submons/:id", { id, query });
+  return got.ok ? got.data : got.status === 404 ? "gone" : null;
 }
 
 // the submon and its log: the latest page, then what comes after it each
@@ -52,7 +53,7 @@ function useDetail(id: string, moved: string): { d: SubmonDetail | null; log: To
   useEffect(() => {
     let on = true;
     const after = last.current;
-    void load(id, after < 0 ? "before=&n=" + PAGE : "after=" + after + "&n=1000").then((got) => {
+    void load(id, after < 0 ? { before: "", n: String(PAGE) } : { after: String(after), n: "1000" }).then((got) => {
       if (!on) {
         return;
       }
@@ -74,7 +75,7 @@ function useDetail(id: string, moved: string): { d: SubmonDetail | null; log: To
   }, [id, moved, asked]);
   const earlier = () => {
     const first = log[0]?.seq ?? 0;
-    void load(id, "before=" + first + "&n=" + PAGE).then((got) => typeof got === "object" && got !== null && setLog((was) => [...got.log, ...was.filter((t) => t.seq >= first)]));
+    void load(id, { before: String(first), n: String(PAGE) }).then((got) => typeof got === "object" && got !== null && setLog((was) => [...got.log, ...was.filter((t) => t.seq >= first)]));
   };
   return { d, log, gone, earlier, again: () => setAsked((n) => n + 1) };
 }

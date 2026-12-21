@@ -44,7 +44,7 @@ import * as Timer from "../../lib/timer.ts";
 import { Todo } from "../todo/todo.ts";
 import { Tools, type By } from "../../core/tools/tools.ts";
 import { body, posted, type Route } from "../../core/http/http.ts";
-import type { SubmonDetail, SubmonMode, SubmonRow, Limited } from "../../protocol/app.ts";
+import type { Api, SubmonDetail, SubmonMode, SubmonRow, Limited } from "../../protocol/app.ts";
 import { PICTURE, VIDEO } from "../../lib/media.ts";
 import { clock } from "../../lib/time.ts";
 import { Wire, type Ev, type Told } from "../../protocol/hold.ts";
@@ -1067,7 +1067,7 @@ export namespace Submons {
       const before = url.searchParams.has("before") ? Number(url.searchParams.get("before")) || Infinity : null;
       const asked = Number(url.searchParams.get("n") ?? PAGE);
       const n = Math.min(Math.max(0, Number.isNaN(asked) ? PAGE : asked), PAGE_MOST);
-      return s === null ? Response.json({ error: "No submon " + id + "." }, { status: 404 }) : Response.json(page(s, after, n, before));
+      return s === null ? Response.json({ error: "No submon " + id + "." }, { status: 404 }) : Response.json(page(s, after, n, before) satisfies Api["/api/submons/:id"]);
     }
     if (req.method !== "POST") {
       return new Response("a submon act is a POST", { status: 405 });

@@ -3,6 +3,7 @@ import { err_why } from "../../lib/err.ts";
 import { text_of } from "../../lib/json.ts";
 import { post } from "../../lib/post.ts";
 import { Archived, Set } from "./Mon.tsx";
+import { api } from "./api.ts";
 import { Back } from "./Back.tsx";
 import { holds, note, signed_out } from "./monhive.ts";
 import { Owned } from "./Owned.tsx";
@@ -61,10 +62,12 @@ function Rules(): ReactNode {
   // what the server has, as far as this page knows
   const kept = useRef("");
   useEffect(() => {
-    void fetch("/api/instructions").then((res) => (res.ok ? res.json() as Promise<{ prompt: string }> : Promise.reject(new Error("HTTP " + res.status)))).then((got) => {
-      kept.current = got.prompt;
-      setText(got.prompt);
-    }, () => setText(null));
+    void api("/api/instructions").then((got) => {
+      if (got.ok) {
+        kept.current = got.data.prompt;
+      }
+      setText(got.ok ? got.data.prompt : null);
+    });
   }, []);
   const left = () => {
     if (text == null || text === kept.current) {
@@ -88,7 +91,7 @@ function Rules(): ReactNode {
             <textarea className="field" aria-label="Instructions" rows={6} value={text} onChange={(ev) => setText(ev.target.value)} onBlur={left} />
           </Set>
           {why === "" ? null : <p className="px-5.5 pt-3 text-[0.9375rem] text-bad" role="alert">{why}</p>}
-          <Versions url="/api/instructions" title="Earlier instructions" saved={saved} reverted={(prompt) => { kept.current = prompt; setText(prompt); }} />
+          <Versions mon={null} title="Earlier instructions" saved={saved} reverted={(prompt) => { kept.current = prompt; setText(prompt); }} />
         </>
       )}
     </>

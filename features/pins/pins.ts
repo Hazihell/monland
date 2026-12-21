@@ -1,5 +1,5 @@
 import { z } from "zod";
-import type { Pin } from "../../protocol/app.ts";
+import type { Api, Pin } from "../../protocol/app.ts";
 import type { Block, Out } from "../../protocol/model.ts";
 import * as config from "../../core/config/config.ts";
 import fs from "node:fs";
@@ -278,5 +278,5 @@ export const ROUTE = posted(/^\/api\/pins$/, body(z.object({ unpin: z.number() }
   if (pin !== null) {
     note(pin, "📌 unpinned by the user: " + line(pin));
   }
-  return Response.json(read());
-}, () => Response.json(read()));
+  return Response.json(read() satisfies Api["/api/pins"]);
+}, () => Response.json(read() satisfies Api["/api/pins"]));

@@ -2,6 +2,7 @@ import { ArrowFatUpIcon, CommandIcon } from "@phosphor-icons/react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import * as Import from "../../lib/import.ts";
 import * as View from "./view.ts";
+import { api } from "./api.ts";
 import { import_flow, import_send, useMonhive } from "./monhive.ts";
 
 type Read = { sessions: Import.Session[]; moved: number };
@@ -45,7 +46,7 @@ export default function Importer({ mon, shut }: { mon: string; shut: () => void 
   useEffect(() => {
     box.current?.showModal();
     box.current?.focus();
-    void fetch("/api/imported?mon=" + encodeURIComponent(mon)).then((res) => res.json()).then((d) => setDone(d as Import.Done), () => {});
+    void api("/api/imported", { query: { mon } }).then((got) => got.ok && setDone(got.data));
   }, [mon]);
 
   const reads = [...found.values()];

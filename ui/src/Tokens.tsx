@@ -3,6 +3,7 @@ import { useEffect, useState, type ReactNode } from "react";
 import { text_of } from "../../lib/json.ts";
 import type { ListedToken as Row } from "../../protocol/app.ts";
 import { post } from "../../lib/post.ts";
+import { api } from "./api.ts";
 import { note, useMonhive } from "./monhive.ts";
 import { Dots } from "./Dots.tsx";
 
@@ -19,7 +20,7 @@ export function Tokens(): ReactNode {
   const [mon, setMon] = useState("");
   const [name, setName] = useState("");
   const [made, setMade] = useState<{ name: string; secret: string } | null>(null);
-  const load = () => void fetch("/api/tokens").then((res) => (res.ok ? (res.json() as Promise<Row[]>) : null), () => null).then(setRows);
+  const load = () => void api("/api/tokens").then((got) => setRows(got.ok ? got.data : null));
   useEffect(load, []);
   const make = async () => {
     const out = await post("/api/tokens", { mon: mon || mons[0]?.id || "", name });

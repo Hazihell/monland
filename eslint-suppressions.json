@@ -194,59 +194,14 @@
       "count": 1
     }
   },
-  "ui/src/Look.tsx": {
-    "no-restricted-syntax": {
-      "count": 1
-    }
-  },
   "ui/src/Mon.tsx": {
     "no-restricted-syntax": {
-      "count": 4
+      "count": 2
     }
   },
   "ui/src/Owned.tsx": {
     "no-restricted-syntax": {
-      "count": 2
-    }
-  },
-  "ui/src/Pages.tsx": {
-    "no-restricted-syntax": {
       "count": 1
-    }
-  },
-  "ui/src/Settings.tsx": {
-    "no-restricted-syntax": {
-      "count": 1
-    }
-  },
-  "ui/src/SignIn.tsx": {
-    "no-restricted-syntax": {
-      "count": 1
-    }
-  },
-  "ui/src/Submon.tsx": {
-    "no-restricted-syntax": {
-      "count": 1
-    }
-  },
-  "ui/src/Tokens.tsx": {
-    "no-restricted-syntax": {
-      "count": 1
-    }
-  },
-  "ui/src/Versions.tsx": {
-    "no-restricted-syntax": {
-      "count": 1
-    }
-  },
-  "ui/src/push.ts": {
-    "no-restricted-syntax": {
-      "count": 1
-    }
-  },
-  "ui/src/tree.ts": {
-    "no-restricted-syntax": {
-      "count": 2
     }
   },
   "ui/src/view.ts": {

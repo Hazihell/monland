@@ -20,7 +20,7 @@ import { type Body, done, fresh, read } from "./body.ts";
 import * as Timer from "../../lib/timer.ts";
 import { MonTurn, type Port } from "./mon-turn.ts";
 import { SEARCHES, tool_def, Tools, type MonTools, type Ran } from "../tools/tools.ts";
-import { ACTIVE, type Answer, type FromDevice as Wired, IDLE, type Live, type MonRow, type Part, type Queued, type Server as Out, type SubmonRow, SUMMARIES, type Sums, type TodoItem, type Conversation as Meter, type Wait } from "../../protocol/app.ts";
+import { ACTIVE, type Answer, type Api, type FromDevice as Wired, IDLE, type Live, type MonRow, type Part, type Queued, type Server as Out, type SubmonRow, SUMMARIES, type Sums, type TodoItem, type Conversation as Meter, type Wait } from "../../protocol/app.ts";
 import { IMAGES } from "../../lib/media.ts";
 import { limit_note } from "../../lib/time.ts";
 import { live_push } from "../../lib/live.ts";
@@ -1944,10 +1944,10 @@ export const ROUTES: Http.Route[] = [
       const mem = chat_of(new URL(req.url).searchParams.get("mon")).mem;
       const q = new URL(req.url).searchParams.get("get");
       if (q === null) {
-        return Response.json(Memory.meta(mem));
+        return Response.json(Memory.meta(mem) satisfies Api["/api/tree"]);
       }
       const get = q.split(",").slice(0, 200);
-      return Response.json(get.map((key) => Memory.card(mem, ...(key.split(".").map(Number) as [number, number]))));
+      return Response.json(get.map((key) => Memory.card(mem, ...(key.split(".").map(Number) as [number, number]))) satisfies Api["/api/tree"]);
     },
   },
   {
@@ -1968,7 +1968,7 @@ export const ROUTES: Http.Route[] = [
       return Response.json(out, { status: out.status ?? (out.error === undefined ? 200 : 400) });
     },
   },
-  { path: /^\/api\/imported$/, run: (req) => Response.json(done(chat_of(new URL(req.url).searchParams.get("mon")).mem)) },
+  { path: /^\/api\/imported$/, run: (req) => Response.json(done(chat_of(new URL(req.url).searchParams.get("mon")).mem) satisfies Api["/api/imported"]) },
   {
     path: /^\/api\/media$/,
     run : async (req) => {
