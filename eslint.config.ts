@@ -1,6 +1,82 @@
+import * as fs from "node:fs";
+import * as path from "node:path";
+import type { Rule } from "eslint";
 import { defineConfig } from "eslint/config";
 import hooks from "eslint-plugin-react-hooks";
 import tseslint from "typescript-eslint";
+
+const UNTIL_MOVED: Record<string, string[]> = {
+  "core/chat/chat.ts": ["features/pins/pins.ts", "features/providers/providers.ts", "features/scripts/scripts.ts", "features/search/search.ts", "features/submons/submons.ts", "features/team-admin/team-admin.ts", "features/timers/timers.ts", "features/todo/todo.ts"],
+  "core/tools/tools.ts": ["features/submons/capacity.ts"],
+  "features/scripts/scripts.ts": ["features/submons/submons.ts"],
+  "features/submons/brief.ts": ["features/pins/pins.ts", "features/todo/todo.ts"],
+  "features/submons/cleanup.ts": ["features/todo/todo.ts"],
+  "features/submons/runs.ts": ["features/todo/todo.ts"],
+  "features/timers/timers.ts": ["features/submons/submons.ts"],
+};
+
+const gone = Object.keys(UNTIL_MOVED).filter((file) => !fs.existsSync(path.join(import.meta.dirname, file)));
+if (gone.length > 0) {
+  throw new Error("UNTIL_MOVED in eslint.config.ts names files that are gone: " + gone.join(", "));
+}
+
+function module_of(file: string): string | null {
+  return /^(core|features)\/[a-z-]+(?=\/)/.exec(file)?.[0] ?? null;
+}
+
+function why_not(file: string, target: string): string | null {
+  const [from, to] = [file, target].map((f) => (f.startsWith("ui/src/") ? "ui/src" : f.split("/")[0]));
+  const home = module_of(target);
+  const entry = home === null ? null : home + "/" + path.posix.basename(home) + ".ts";
+  if (home !== null && home !== module_of(file) && target !== entry) {
+    return "Import " + entry + ": from outside " + home + "/, only its entry is imported.";
+  }
+  if ((from === "lib" || from === "protocol" || from === "ui/src") && !["lib", "protocol", from].includes(to)) {
+    return (from === "ui/src" ? "From outside ui/, the app" : from + "/") + " imports code only from lib/ and protocol/.";
+  }
+  if (from === "core" && to === "features") {
+    return "core/ imports no feature (" + entry + "): the feature registers with core/ instead.";
+  }
+  if (from === "features" && to === "features" && home !== module_of(file)) {
+    return "A feature imports core/ entries, lib/ and protocol/, not another feature (" + entry + ").";
+  }
+  if (to === "ops" && from !== "ops") {
+    return "Only ops/ imports ops/.";
+  }
+  if (to === "ui/src" && ["core", "features", "ops"].includes(from)) {
+    return "The server imports nothing from ui/src: what both use goes in lib/ or protocol/.";
+  }
+  return null;
+}
+
+const folders: Rule.RuleModule = {
+  meta: { type: "problem", schema: [] },
+  create(context) {
+    const file = path.relative(import.meta.dirname, context.filename).split(path.sep).join("/");
+    const allowed = new Set(UNTIL_MOVED[file] ?? []);
+    const seen = new Set<string>();
+    const check = (node: Rule.Node, spec: unknown) => {
+      if (typeof spec !== "string" || !spec.startsWith(".")) {
+        return;
+      }
+      const target = path.posix.join(path.posix.dirname(file), spec);
+      const why = why_not(file, target);
+      if (why !== null && allowed.has(target)) {
+        seen.add(target);
+      } else if (why !== null) {
+        context.report({ node, message: why });
+      }
+    };
+    return {
+      ImportDeclaration: (node) => check(node, node.source.value),
+      ExportNamedDeclaration: (node) => check(node, node.source?.value),
+      ExportAllDeclaration: (node) => check(node, node.source.value),
+      ImportExpression: (node) => node.source.type === "Literal" && check(node, node.source.value),
+      "TSImportType > Literal": (node: Rule.Node) => node.type === "Literal" && check(node, node.value),
+      "Program:exit": (node) => [...allowed].filter((target) => !seen.has(target)).forEach((target) => context.report({ node, message: "No longer imported: drop " + target + " from " + file + "'s UNTIL_MOVED in eslint.config.ts." })),
+    };
+  },
+};
 
 export default defineConfig(
   { ignores: ["ui/dist", ".impeccable"] },
@@ -32,11 +108,6 @@ export default defineConfig(
     },
   },
   { files: ["ui/src/*.{ts,tsx}"], extends: [hooks.configs.flat.recommended] },
-  {
-    files: ["ui/src/**"],
-    rules: {
-      "@typescript-eslint/no-restricted-imports": ["error", { patterns: [{ regex: String.raw`^\.\./(?!\.\./(lib|protocol)/[a-z0-9-]+\.ts$)`, message: "From outside ui/, the app imports code only from lib/ and protocol/." }] }],
-    },
-  },
+  { plugins: { local: { rules: { folders } } }, rules: { "local/folders": "error" } },
   { files: ["**/*.js"], extends: [tseslint.configs.disableTypeChecked] },
 );
