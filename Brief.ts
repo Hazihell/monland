@@ -25,7 +25,7 @@ type For =
 // what a submon is told beside its view, in one place for every kind
 export namespace Brief {
   // after the view, before the call's own last block, in an order the
-  // prompt cache keys on: pins, devices, skills, at work, todo, leader
+  // prompt cache keys on: pins, devices, skills, at work, todo, overview
   export function blocks(f: For): Block[] {
     const overview = f.overview === null ? [] : [{ text: f.overview, mark: false }];
     if (f.kind === "goal") {

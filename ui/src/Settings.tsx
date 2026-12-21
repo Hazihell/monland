@@ -70,14 +70,14 @@ function Rules(): ReactNode {
     if (text == null || text === kept.current) {
       return;
     }
-    holds("rules", true);
+    holds("instructions", true);
     void post("/api/instructions", { prompt: text }).then((out) => {
       setWhy(out.error === undefined ? "" : text_of(out.error));
       if (out.error === undefined) {
         kept.current = text;
         setSaved((n) => n + 1);
       }
-    }).finally(() => holds("rules", false));
+    }).finally(() => holds("instructions", false));
   };
   return (
     <>
