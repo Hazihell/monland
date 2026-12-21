@@ -1,7 +1,8 @@
 import { AlarmIcon, ClockClockwiseIcon, GearSixIcon, ListChecksIcon, PaintBrushIcon, PlayIcon, TerminalWindowIcon, TreeStructureIcon, BrainIcon, XIcon } from "@phosphor-icons/react";
 import { Link } from "@tanstack/react-router";
 import { useEffect, useRef, type ReactNode } from "react";
-import { Dots, useGone } from "./Pages.tsx";
+import { Dots } from "./Dots.tsx";
+import { useGone } from "./leaving.ts";
 import { timer_runs, type Timer } from "../../lib/timer.ts";
 import * as View from "./view.ts";
 import { clock } from "../../lib/time.ts";

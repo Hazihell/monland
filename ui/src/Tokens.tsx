@@ -4,7 +4,7 @@ import { text_of } from "../../lib/json.ts";
 import type { ListedToken as Row } from "../../protocol/app.ts";
 import { post } from "../../lib/post.ts";
 import { note, useMonhive } from "./monhive.ts";
-import { Dots } from "./Pages.tsx";
+import { Dots } from "./Dots.tsx";
 
 function day(at: number): string {
   return new Date(at).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" });

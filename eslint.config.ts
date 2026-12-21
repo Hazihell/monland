@@ -31,7 +31,7 @@ export default defineConfig(
       ].map((selector) => ({ selector, message: "Outside data is parsed, not cast: a zod schema, the type inferred from it, and one parse function returning T | null (or T | string, the error), as protocol/hold.ts reads the holder wire (Wire.from_hold)." }))],
     },
   },
-  { files: ["ui/src/*.tsx"], extends: [hooks.configs.flat.recommended] },
+  { files: ["ui/src/*.{ts,tsx}"], extends: [hooks.configs.flat.recommended] },
   {
     files: ["ui/src/**"],
     rules: {

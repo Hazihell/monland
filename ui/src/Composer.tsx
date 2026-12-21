@@ -5,7 +5,7 @@ import type { Slash } from "../../protocol/app.ts";
 import { ext_kind, media_ext, media_kind, size_show } from "../../lib/media.ts";
 import { useStep } from "./Back.tsx";
 import { act, holds, note, useMonhive, voice } from "./monhive.ts";
-import { useGone, useLeaving } from "./Pages.tsx";
+import { useGone, useLeaving } from "./leaving.ts";
 import { answer_taken, ref_drop, ref_md, refs_clear, useAnswer, useRefs } from "./refs.ts";
 import { viewer_open } from "./Viewer.tsx";
 

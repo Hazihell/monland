@@ -1,43 +1,15 @@
 import { GearSixIcon, HandPalmIcon, PlusIcon, PushPinIcon, PushPinSlashIcon } from "@phosphor-icons/react";
 import { Link, useLocation } from "@tanstack/react-router";
-import { useCallback, useEffect, useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import type { Pin, SubmonRow } from "../../protocol/app.ts";
 import type * as App from "../../protocol/app.ts";
 import { Face } from "./Avatar.tsx";
 import { Back } from "./Back.tsx";
+import { Dots } from "./Dots.tsx";
 import { MOODS, mood_of, show, useMonhive, submon_mood, submons_said } from "./monhive.ts";
 import { Minis, type Mini } from "./Minis.tsx";
 import { submon_seed } from "./Submons.tsx";
 import { Context, RunList, Todos } from "./Panel.tsx";
-
-export function Dots({ parts }: { parts: ReactNode[] }): ReactNode {
-  return <span className="dots">{parts.filter((p) => p !== null && p !== "").map((p, k) => <span key={k}>{k === 0 ? null : <i> · </i>}{p}</span>)}</span>;
-}
-
-// what is shown stays drawn, leaving, after it closes, until it says it
-// is gone
-export function useLeaving(on: boolean): ["on" | "leaving" | false, () => void] {
-  const [kept, setKept] = useState(on);
-  if (on && !kept) {
-    setKept(true);
-  }
-  const gone = useCallback(() => setKept(false), []);
-  return [on ? "on" : kept ? "leaving" : false, gone];
-}
-
-// once el, leaving, has finished its animations, gone
-export function useGone(el: React.RefObject<HTMLElement | null>, leaving: boolean, gone: () => void): void {
-  useEffect(() => {
-    if (!leaving) {
-      return undefined;
-    }
-    let on = true;
-    void Promise.allSettled((el.current?.getAnimations() ?? []).map((move) => move.finished)).then(() => on && gone());
-    return () => {
-      on = false;
-    };
-  }, [el, leaving, gone]);
-}
 
 // " pop" once a count changed since it was first drawn, so its badge, keyed
 // by the count, pops in at each change in sight: not as a page first draws

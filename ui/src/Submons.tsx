@@ -9,7 +9,7 @@ import { clock } from "../../lib/time.ts";
 import type { Meter, SubmonRow } from "../../protocol/app.ts";
 import { Face } from "./Avatar.tsx";
 import { note, useMonhive, submon_mood } from "./monhive.ts";
-import { Dots } from "./Pages.tsx";
+import { Dots } from "./Dots.tsx";
 
 // a mon's submons as the app shows them: in its list of what runs,
 // each lead's submons under it (each opens its page, one at work stops

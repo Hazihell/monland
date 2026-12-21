@@ -6,7 +6,7 @@ import type { TodoItem as Item } from "../../protocol/app.ts";
 import { post } from "../../lib/post.ts";
 import { short_links, Spans } from "./Markdown.tsx";
 import { note } from "./monhive.ts";
-import { useGone } from "./Pages.tsx";
+import { useGone } from "./leaving.ts";
 import { Answers, ToChat } from "./Waiting.tsx";
 
 type Send = (args: Record<string, unknown>) => Promise<boolean>;
