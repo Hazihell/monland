@@ -120,7 +120,7 @@ test.concurrent("an ephemeral submon is archived once its run is over, its folde
   expect(String((await script_call(k, secret, "POST", "/api/script/submon", { action: "list" })).json.text).split("\n")[0]).toBe("You have no submons.");
 });
 
-test.concurrent("a bare submon is told its brief and how to report, and offered no tool of Monhive's but its todo list; one with only pins gets its mon's pins, not another mon's, and no devices; neither gets the instructions for all mons", async () => {
+test.concurrent("a bare submon is told its brief and how to report, and offered no tool of Monhive's but its todo list; one with only pins gets its mon's pins, not another mon's, and no devices; none gets the instructions for all mons, with its view or without", async () => {
   const k = await Monhive.up();
   const t = tag();
   expect((await k.api("POST", "/api/mons", { name: "Other", about: "Another mon.", prompt: "You are Other." })).status).toBe(200);
@@ -135,10 +135,12 @@ test.concurrent("a bare submon is told its brief and how to report, and offered 
   const start = (name: string, parts: string[]) => script_call(k, secret, "POST", "/api/script/submon", { action: "start", tasks: [{ task: t + ": " + name, name, model: "haiku-5.5", parts }] });
   expect((await start("bare", [])).status).toBe(200);
   expect((await start("pinned", ["pins"])).status).toBe(200);
+  expect((await start("viewed", ["view", "pins"])).status).toBe(200);
 
   type Body = { system: unknown; messages: unknown; tools?: Array<{ name: string }> };
   const bare = await until("the bare one's call", async () => (await fake.body(t + ": bare")) as Body | null);
   const pinned = await until("the pinned one's call", async () => (await fake.body(t + ": pinned")) as Body | null);
+  const viewed = await until("the viewed one's call", async () => (await fake.body(t + ": viewed")) as Body | null);
   const monhive = (b: Body) => (b.tools ?? []).map((x) => x.name).filter((n) => n.startsWith("mcp__monhive__"));
   const prompt = (name: string) => JSON.stringify(fs.readFileSync(path.join(ROOT, "prompts", name + ".md"), "utf8").trim()).slice(1, -1);
   const devices = prompt("devices").split("\\n")[0];
@@ -149,7 +151,7 @@ test.concurrent("a bare submon is told its brief and how to report, and offered 
   expect(monhive(bare)).toEqual(["mcp__monhive__todo"]);
   expect(JSON.stringify(pinned.system)).toContain("pin-" + t);
   expect(JSON.stringify(pinned.system)).not.toContain("other-" + t);
-  expect([bare, pinned].map((b) => JSON.stringify(b.system).includes("rule-" + t))).toEqual([false, false]);
+  expect([bare, pinned, viewed].map((b) => JSON.stringify([b.system, b.messages]).includes("rule-" + t))).toEqual([false, false, false]);
   expect(JSON.stringify(pinned.messages)).not.toContain(devices);
   expect(monhive(pinned)).toEqual(["mcp__monhive__todo"]);
 });
