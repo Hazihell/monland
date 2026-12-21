@@ -33,7 +33,7 @@ test.concurrent("a lead starts a submon of its own, whose result starts the lead
   await fake.next(t + "-done", { what: "reply", text: t + " worked" });
   await fake.next(delivery_text("submon", "wk", "done: " + t + " worked"), { what: "reply", text: t + " led" });
   const [lead] = await k.submons({ task: t + ": lead", name: "ld", lead: true, memory: false });
-  await until("the lead's run over, its worker at work", async () => (await lead.page()).status === "done" && waiting(t));
+  await until("the lead's run over, its submon at work", async () => (await lead.page()).status === "done" && waiting(t));
   await open(k, "wk", t);
 
   const done = await until("the lead's second run done", async () => {
@@ -56,7 +56,7 @@ test.concurrent("a lead whose submon's device job outlasts the submon's run wake
   await fake.next(t + "-done", { what: "reply", text: t + " worked" });
   await fake.next(delivery_text("submon", "wj", "done: " + t + " worked"), { what: "reply", text: t + " led" });
   const [lead] = await k.submons({ task: t + ": lead", name: "lj", lead: true, memory: false });
-  await until("the lead's and its worker's runs over, the job at work", async () => (await lead.page()).status === "done" && (await named(k, "wj")).status === "done" && waiting(t));
+  await until("the lead's and its submon's runs over, the job at work", async () => (await lead.page()).status === "done" && (await named(k, "wj")).status === "done" && waiting(t));
   fs.writeFileSync(path.join(box.scratch, k.mon, t), "");
 
   await until("the lead's wake", async () => await said(k, lead.woke("done: " + t + " led")) === 1);
@@ -74,11 +74,11 @@ test.concurrent("a lead with two submons wakes its mon once, when the last is ov
   await fake.next(delivery_text("submon", "wq", "done: " + t + " quick done"), { what: "reply", text: t + " led one" });
   await fake.next(delivery_text("submon", "ws", "done: " + t + " slow done"), { what: "reply", text: t + " led both" });
   const [lead] = await k.submons({ task: t + ": lead", name: "lt", lead: true, memory: false });
-  await until("the lead's run over, the quick worker at work", async () => (await lead.page()).status === "done" && waiting(t + "q"));
+  await until("the lead's run over, the quick submon at work", async () => (await lead.page()).status === "done" && waiting(t + "q"));
   expect(await said(k, lead.woke("done:"))).toBe(0);
   await open(k, "wq", t + "q");
 
-  await until("the lead's second run done, the slow worker at work", async () => {
+  await until("the lead's second run done, the slow submon at work", async () => {
     const p = await lead.page();
     return p.runs.length === 2 && p.status === "done" && waiting(t);
   });
@@ -97,7 +97,7 @@ test.concurrent("a submon's message starts its lead's next run while it works, a
   await fake.next(t + "m-done", { what: "tool", calls: [["message", { text: t + " halfway" }], ["Bash", { command: gate(t) }]] });
   await fake.next(delivery_text("submon", "mw", "says: " + t + " halfway"), { what: "tool", calls: [["message", { text: t + " news" }]] });
   const [lead, quiet] = await k.submons({ task: t + ": lead", name: "ml", lead: true, memory: false }, { task: t + ": quiet", name: "mq", report: "none", memory: false });
-  await until("the lead's run over, its worker at work", async () => (await lead.page()).status === "done" && waiting(t + "m"));
+  await until("the lead's run over, its submon at work", async () => (await lead.page()).status === "done" && waiting(t + "m"));
   await open(k, "mw", t + "m");
 
   const ran = await until("the lead's second run done", async () => {
@@ -137,12 +137,12 @@ test.concurrent("stopping a lead whose run is over stops its submons and cancels
   await fake.next(t + ": lead", { what: "tool", calls: [["submon", { action: "start", tasks: [{ task: t + ": work", name: "gw", model: "haiku-5.5", memory: false }] }], ["schedule", { message: t + ": tick", cron: "0 0 1 1 *", zone: "UTC" }]] });
   await fake.next(t + ": work", { what: "tool", calls: [["Bash", { command: gate(t) }]] });
   const [lead] = await k.submons({ task: t + ": lead", name: "gl", lead: true, memory: false });
-  await until("the lead's run over, its worker at work", async () => (await lead.page()).status === "done" && waiting(t));
+  await until("the lead's run over, its submon at work", async () => (await lead.page()).status === "done" && waiting(t));
   const submon = await named(k, "gw");
   await fake.next(t + ": stop", { what: "tool", calls: [["submon", { action: "stop", name: "gl" }]] });
   await k.tell(t + ": stop");
 
-  await until("the worker stopped", async () => (await page(k, submon.id)).status === "stopped");
+  await until("the submon stopped", async () => (await page(k, submon.id)).status === "stopped");
   await until("its command killed", () => !waiting(t));
   expect(await lead.page()).toMatchObject({ status: "done", timers: [] });
   expect(await until("the stop's answer", async () => (await fake.last("Stopped gl.")).at(-1)?.text)).toStartWith("Stopped gl. Its submons are stopped and its timers cancelled; it was done already.");
@@ -159,7 +159,7 @@ test.concurrent("a lead's submon its mon stops tells the lead who stopped it, wh
   await fake.next(t + ": lead", { what: "tool", calls: [["submon", { action: "start", tasks: [{ task: t + ": work", name: "sw", model: "haiku-5.5", memory: false }] }]] });
   await fake.next(t + ": work", { what: "tool", calls: [["Bash", { command: gate(t) }]] });
   const [lead] = await k.submons({ task: t + ": lead", name: "sl", lead: true, memory: false });
-  await until("the lead's run over, its worker at work", async () => (await lead.page()).status === "done" && waiting(t));
+  await until("the lead's run over, its submon at work", async () => (await lead.page()).status === "done" && waiting(t));
   const { mons } = (await k.api("GET", "/api/mons")).json as { mons: Array<{ id: string; name: string }> };
   await fake.next(t + ": stop", { what: "tool", calls: [["submon", { action: "stop", name: "sw" }]] });
   await k.tell(t + ": stop");
@@ -176,7 +176,7 @@ test.concurrent("a lead's submons lead none: only a lead gets the submon and sch
   const t = tag();
   await fake.next(t + ": lead", { what: "tool", calls: [["submon", { action: "start", tasks: [{ task: t + ": deeper", lead: true }] }], ["submon", { action: "start", tasks: [{ task: t + ": work", name: "lw", memory: false }] }]] });
   const [lead, plain] = await k.submons({ task: t + ": lead", name: "gd", lead: true, memory: false }, { task: t + ": plain", name: "pl", memory: false });
-  await Promise.all([named(k, "lw").then((w) => until("the worker done", async () => (await page(k, w.id)).status === "done")), plain.status("done")]);
+  await Promise.all([named(k, "lw").then((w) => until("the submon done", async () => (await page(k, w.id)).status === "done")), plain.status("done")]);
 
   const offered = async (match: string) => (await fake.seen(match))[0].tools.filter((x) => LEAD.includes(x)).toSorted();
   expect(await offered(t + ": lead")).toEqual(LEAD.toSorted());

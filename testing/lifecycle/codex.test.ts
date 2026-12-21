@@ -12,7 +12,7 @@ const KIT = [{ name: "wipe", info: "Wipe the data.", schema: { type: "object", p
 // a Codex job on a data folder's ChatGPT plan, in a folder of its own
 function codex(home: string, more: Partial<Omit<Launch, "dir">> = {}): Omit<Launch, "dir"> {
   const cwd = fs.mkdtempSync(path.join(os.tmpdir(), "cwd-"));
-  return { account: { provider: "openai", id: "chatgpt", kind: "plan", dir: path.join(home, "codex") }, model: "gpt-6-luna", effort: "low", speed: "slow", system: "You are a test agent.", own: "", context: { resume: "", first: [], run: [], task: "" }, cwd, write: true, tools: [], web: 0, ...more };
+  return { account: { provider: "openai", id: "chatgpt", kind: "plan", dir: path.join(home, "codex") }, model: "gpt-6-luna", effort: "low", speed: "slow", system: "You are a test mon.", own: "", context: { resume: "", first: [], run: [], task: "" }, cwd, write: true, tools: [], web: 0, ...more };
 }
 
 // a server of the test's own for the holder in dir: each call of
@@ -110,11 +110,11 @@ test.concurrent("codex: a job that may not write has its file changes denied, as
 test.concurrent("codex: a new thread's first message starts with the job's first blocks, then its run's, after its prompt as instructions of the developer's", async () => {
   const t = tag();
   const home = signed(fs.mkdtempSync(path.join(os.tmpdir(), "home-")));
-  const job = codex(home, { system: "You are the test agent " + t + ".", context: { resume: "", first: [{ text: "The view " + t + ".\n", mark: true }, { text: "Devices: none.\n", mark: false }], run: [{ text: "The list " + t + ".\n", mark: false }], task: "" } });
+  const job = codex(home, { system: "You are the test mon " + t + ".", context: { resume: "", first: [{ text: "The view " + t + ".\n", mark: true }, { text: "Devices: none.\n", mark: false }], run: [{ text: "The list " + t + ".\n", mark: false }], task: "" } });
 
   expect((await hold(home, job, t + ": work")).at(-1)?.ev).toEqual({ k: "end", ok: true, text: "ok" });
   const input = ((await fake.body(t + ": work")) as { input: Array<{ role?: string; content?: Array<{ text?: string }> }> }).input;
-  expect(input.filter((i) => i.role === "developer").some((i) => i.content?.some((c) => c.text === "You are the test agent " + t + "."))).toBe(true);
+  expect(input.filter((i) => i.role === "developer").some((i) => i.content?.some((c) => c.text === "You are the test mon " + t + "."))).toBe(true);
   expect(input.findLast((i) => i.role === "user")?.content?.map((c) => c.text)).toEqual(["The view " + t + ".\n", "Devices: none.\n", "The list " + t + ".\n", t + ": work"]);
 });
 

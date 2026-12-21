@@ -23,7 +23,7 @@ test.concurrent("one with no repo starts with its mon's view, in a folder of its
   const t = tag();
   await fake.next(t + ": remember", { what: "reply", text: "Noted." });
   await k.tell(t + ": remember the heron-" + t);
-  await until("the agent's answer", async () => (await chat(k)).some((m) => m.text === "Noted."));
+  await until("the mon's answer", async () => (await chat(k)).some((m) => m.text === "Noted."));
   const id = (await chat(k)).findIndex((m) => m.text.startsWith(t + ": remember"));
   await fake.next(t + ": work", { what: "tool", calls: [["zoom", { id, n: 1 }]] });
   const [s] = await k.submons({ task: t + ": work", name: "mz" });
@@ -43,7 +43,7 @@ test.concurrent("codex: one with no repo starts with its mon's view, in a folder
   const t = tag();
   await fake.next(t + ": remember", { what: "reply", text: "Noted." });
   await k.tell(t + ": remember the heron-" + t);
-  await until("the agent's answer", async () => (await chat(k)).some((m) => m.text === "Noted."));
+  await until("the mon's answer", async () => (await chat(k)).some((m) => m.text === "Noted."));
   const id = (await chat(k)).findIndex((m) => m.text.startsWith(t + ": remember"));
   await fake.next(t + ": work", { what: "tool", calls: [["zoom", { id, n: 1 }]] });
   const [s] = await k.submons({ task: t + ": work", name: "mz", ...model("codex") });
@@ -264,7 +264,7 @@ for (const via of ["submon", "codex"] as const) {
     await until("the done wake", async () => await said(k, s.woke("done:")) === 1);
   });
 
-  test.concurrent(via + ": one at work through a server restart goes on in the same holder, and wakes its agent once", async () => {
+  test.concurrent(via + ": one at work through a server restart goes on in the same holder, and wakes its mon once", async () => {
     const k = await Monhive.on(via);
     const t = tag();
     await fake.next(t + ": work", { what: "tool", calls: [shell(via, gate(t))] });

@@ -118,7 +118,7 @@ test.concurrent("the owner sees in what runs a lead's submon under it and what t
   await fake.next(t + ": lead", { what: "tool", calls: [["submon", { action: "start", tasks: [{ task: t + ": work", name: "jw", model: "haiku-5.5", memory: false }] }], ["schedule", { message: t + ": tick", cron: "0 0 1 1 *", zone: "UTC" }]] });
   await fake.next(t + ": work", { what: "tool", calls: [["Bash", { command: gate(t) }]] });
   const [lead] = await k.submons({ task: t + ": lead", name: "jl", lead: true, memory: false });
-  await until("the lead's run over, its worker at work", async () => (await lead.page()).status === "done" && waiting(t));
+  await until("the lead's run over, its submon at work", async () => (await lead.page()).status === "done" && waiting(t));
   const page = await phone(k, true);
   await page.goto(k.url + "/m/" + k.mon + "/running");
 
@@ -134,7 +134,7 @@ test.concurrent("the owner sees in what runs a lead's submon under it and what t
   await kin.getByRole("link", { name: /^jw/ }).waitFor();
   await kin.getByText(/^Timer .*\d\d:\d\d, then again$/).waitFor();
   await k.api("POST", "/api/submons/" + lead.id + "/stop", {});
-  await until("its worker's command killed", () => !waiting(t));
+  await until("its submon's command killed", () => !waiting(t));
   await k.kill();
 });
 

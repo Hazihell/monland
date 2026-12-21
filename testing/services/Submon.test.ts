@@ -15,11 +15,11 @@ let made = 0;
 // no device runs a job for any submon
 const none = (): boolean => false;
 
-// a submon's record, as the submon tool makes it; parent: the lead
-// that started it ("": its mon)
-function submon(name = "s" + ++made, report: Report = "mon", parent = ""): Submon {
+// a submon's record, as the submon tool makes it; lead: the id of the
+// lead that started it ("": its mon)
+function submon(name = "s" + ++made, report: Report = "mon", lead = ""): Submon {
   const id = crypto.randomUUID().slice(0, 8);
-  return Submon.add({ id, name, mon: "mon1", repo: "", base: "", branch: "", worktree: "/scratch/mon1/submons/" + name, provider: "claude", account: "", model: "claude-haiku-5-5", effort: "low", memory: 1, write: 1, dir: path.join(DIR, "submons", id), script: "", lead: parent, report, ephemeral: 0 }, "the task");
+  return Submon.add({ id, name, mon: "mon1", repo: "", base: "", branch: "", worktree: "/scratch/mon1/submons/" + name, provider: "claude", account: "", model: "claude-haiku-5-5", effort: "low", memory: 1, write: 1, dir: path.join(DIR, "submons", id), script: "", lead, report, ephemeral: 0 }, "the task");
 }
 
 function told(s: Submon, seq: number, ev: Ev): Effect[] {
@@ -43,7 +43,7 @@ function from(s: Submon): Array<{ submon: string; text: string }> {
 
 // a wake schedule as the schedule tool makes one, due at at
 function timer(id: string, at: number, cron: string | null = null): Timer {
-  return { id, text: "Check on the workers.", at: new Date(at).toISOString(), cron, zone: "UTC" };
+  return { id, text: "Check on the submons.", at: new Date(at).toISOString(), cron, zone: "UTC" };
 }
 
 test("a run that ends badly fails, saying why", () => {
@@ -87,7 +87,7 @@ test("one that reports to no one never wakes its mon: not as it ends, or is stop
 
 test("a usage limit wakes no one, for a mon's submon or a lead's submon, and it stays at work", () => {
   const s = submon("spent");
-  const w = submon("spent-worker", "mon", submon("spent-lead").id);
+  const w = submon("spent-sub", "mon", submon("spent-lead").id);
   expect([...woke(told(s, 1, { k: "limit", until: Date.now() + 2 * 3600e3 })), ...woke(told(w, 1, { k: "limit", until: Date.now() + 2 * 3600e3 }))]).toEqual([]);
   expect([...from(s), ...from(w)]).toEqual([]);
   expect([Submon.get(s.id)?.status, Submon.get(w.id)?.status]).toEqual(["running", "running"]);
@@ -159,9 +159,9 @@ test("a record from an earlier version's tables opens with today's columns, its 
 
 test("a lead's submon reports to the lead, not to their mon, as it ends or is stopped", () => {
   const lead = submon("lead");
-  const w = submon("worker", "mon", lead.id);
+  const w = submon("sub", "mon", lead.id);
   const fx = told(w, 1, { k: "end", ok: true, text: "Merged." });
-  expect([woke(fx), to(fx)]).toEqual([[delivery_text("submon", "worker", "done: Merged.")], [lead.id]]);
+  expect([woke(fx), to(fx)]).toEqual([[delivery_text("submon", "sub", "done: Merged.")], [lead.id]]);
   expect(Submon.again(w.id, "Once more.")).not.toBeNull();
   expect(to(Submon.move(w.id, "stop", "", { about: "stop 2.1", text: "by the user." }, none) ?? [])).toEqual([lead.id]);
 });
@@ -214,7 +214,7 @@ test("a lead's schedule due wakes it once, at the time it was due, and a cron on
   Submon.timed(lead.id, timer("t3" + lead.id.slice(0, 4), at + 7200e3));
 
   const fx = Submon.due(at + 1000).filter((f) => f.do === "deliver" && f.delivery.submon === lead.id);
-  expect(woke(fx).toSorted()).toEqual(["[Timer t1" + lead.id.slice(0, 4) + "]\nCheck on the workers.", "[Timer t2" + lead.id.slice(0, 4) + "]\nCheck on the workers."]);
+  expect(woke(fx).toSorted()).toEqual(["[Timer t1" + lead.id.slice(0, 4) + "]\nCheck on the submons.", "[Timer t2" + lead.id.slice(0, 4) + "]\nCheck on the submons."]);
   expect(Submon.timers(lead.id).map((t) => [t.id, t.at])).toEqual([["t2" + lead.id.slice(0, 4), "2020-01-06T13:00:00.000Z"], ["t3" + lead.id.slice(0, 4), "2020-01-06T14:00:00.000Z"]]);
   expect(woke(Submon.due(at + 2000).filter((f) => f.do === "deliver" && f.delivery.submon === lead.id))).toEqual([]);
 });

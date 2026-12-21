@@ -93,7 +93,7 @@ for (const via of VIAS) {
     expect(await said(k, s.woke("failed:"))).toBe(0);
   });
 
-  test.concurrent(via + ": a holder whose run ended while the server was down is adopted while it waits to be acked, and its end wakes the agent once", async () => {
+  test.concurrent(via + ": a holder whose run ended while the server was down is adopted while it waits to be acked, and its end wakes the mon once", async () => {
     const k = await Monhive.on(via);
     const t = tag();
     await fake.next(t + ": work", { what: "tool", calls: [shell(via, gate(t))] });

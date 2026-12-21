@@ -31,7 +31,7 @@ const WAYS = [
   ["a review on no branch", { write: false }],
 ] as const;
 
-test.concurrent.each(WAYS)("%s: a new worktree runs its agent's setup before the first turn, in the worktree with the repo and its path, the files .worktreeinclude names copied in first", async (_what, more) => {
+test.concurrent.each(WAYS)("%s: a new worktree runs its mon's setup before the first turn, in the worktree with the repo and its path, the files .worktreeinclude names copied in first", async (_what, more) => {
   const k = await Monhive.up();
   const t = tag();
   const r = with_env();
@@ -97,7 +97,7 @@ test.concurrent("a submon of another mon gets no setup of this mon's", async () 
   const t = tag();
   const r = repo();
   await set_up(k, r, "touch ../setup-" + t);
-  const other = ((await k.api("POST", "/api/mons", { name: "Other", about: "Another agent.", prompt: "You are Other." })).json as { mon: { id: string } }).mon.id;
+  const other = ((await k.api("POST", "/api/mons", { name: "Other", about: "Another mon.", prompt: "You are Other." })).json as { mon: { id: string } }).mon.id;
   await fake.next(t + ": work", { what: "reply", text: "Done." });
   k.mon = other;
   const [s] = await k.submons({ task: t + ": work", name: "so", repo: r, base: "main" });

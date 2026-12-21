@@ -23,7 +23,7 @@ const DRIVERS: Record<string, (home: string) => Omit<Launch, "dir">> = {
 
 function base(home: string, provider: string, kind: "plan" | "key", model: string): Omit<Launch, "dir"> {
   const account = kind === "plan" ? { provider, id: provider === "claude" ? "personal" : "chatgpt", kind, dir: path.join(home, provider === "claude" ? ".claude" : "codex") } : { provider, id: "key", kind, dir: null };
-  return { account, model, effort: "low", speed: "slow", system: "You are a test agent.", own: "", context: { resume: "", first: [], run: [], task: "" }, cwd: null, write: true, tools: [], web: 0 };
+  return { account, model, effort: "low", speed: "slow", system: "You are a test mon.", own: "", context: { resume: "", first: [], run: [], task: "" }, cwd: null, write: true, tools: [], web: 0 };
 }
 
 const evs = (told: Told[]): Ev[] => told.map((x) => x.ev);

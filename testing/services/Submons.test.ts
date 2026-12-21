@@ -66,16 +66,16 @@ test("one lists its latest line as a tool call's while that is its latest, and a
 });
 
 test("a mon's submon tool lists each lead's submons under it, and a lead's lists and reaches only its own submons", () => {
-  const add = (id: string, name: string, parent: string) => Submon.add({ id, name, mon: "owner3", repo: "", base: "", branch: "", worktree: "/scratch/owner3/submons/" + name, provider: "claude", account: "", model: "claude-haiku-5-5", effort: "low", memory: 0, write: 1, dir: path.join(DIR, "submons", id), script: "", lead: parent, report: "mon", ephemeral: 0 }, "the task of " + name);
+  const add = (id: string, name: string, lead: string) => Submon.add({ id, name, mon: "owner3", repo: "", base: "", branch: "", worktree: "/scratch/owner3/submons/" + name, provider: "claude", account: "", model: "claude-haiku-5-5", effort: "low", memory: 0, write: 1, dir: path.join(DIR, "submons", id), script: "", lead, report: "mon", ephemeral: 0 }, "the task of " + name);
   const lead = add("3a000001", "lead", "");
-  add("3a000002", "worker", lead.id);
+  add("3a000002", "sub", lead.id);
   add("3a000003", "loner", "");
 
   const rows = Submons.act("owner3", { action: "list" }, { as: "mon" }).text.split("\n").slice(0, 3);
-  expect(rows.toSorted()).toEqual(["  worker (lead's submon): running", "lead: running", "loner: running"]);
-  expect(rows[rows.indexOf("lead: running") + 1]).toBe("  worker (lead's submon): running");
-  expect(Submons.act("owner3", { action: "list" }, { as: "submon", id: lead.id }).text.split("\n")[0]).toBe("worker: running");
-  expect(Submons.act("owner3", { action: "stop", name: "loner" }, { as: "submon", id: lead.id })).toEqual({ text: "You have no submon \"loner\". Yours: worker.", fail: true });
+  expect(rows.toSorted()).toEqual(["  sub (lead's submon): running", "lead: running", "loner: running"]);
+  expect(rows[rows.indexOf("lead: running") + 1]).toBe("  sub (lead's submon): running");
+  expect(Submons.act("owner3", { action: "list" }, { as: "submon", id: lead.id }).text.split("\n")[0]).toBe("sub: running");
+  expect(Submons.act("owner3", { action: "stop", name: "loner" }, { as: "submon", id: lead.id })).toEqual({ text: "You have no submon \"loner\". Yours: sub.", fail: true });
   expect(Submons.act("owner3", { action: "setup", repo: "/repo" }, { as: "submon", id: lead.id })).toEqual({ text: "action is start, send, read, stop, list or archive.", fail: true });
 });
 

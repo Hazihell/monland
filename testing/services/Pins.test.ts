@@ -84,12 +84,12 @@ test("a pin replaced keeps where it came from, its until and who it holds for un
 });
 
 test("a pin replaced with for moves to who it names", () => {
-  Pins.tool({ action: "add", text: "Every agent should know this." }, deals);
+  Pins.tool({ action: "add", text: "Every mon should know this." }, deals);
   Pins.tool({ action: "replace", id: 1, for: ["all"] }, deals);
-  expect(texts(mail, true)).toContain("Pinned for the whole team:\n1|Every agent should know this.");
+  expect(texts(mail, true)).toContain("Pinned for the whole team:\n1|Every mon should know this.");
   Pins.tool({ action: "replace", id: 1, for: ["Mail"] }, deals);
-  expect(texts(mail, true)).toContain("Pinned for you:\n1|Every agent should know this.");
-  expect(texts(deals, true)).not.toContain("Every agent should know this.");
+  expect(texts(mail, true)).toContain("Pinned for you:\n1|Every mon should know this.");
+  expect(texts(deals, true)).not.toContain("Every mon should know this.");
 });
 
 test("each group holds 60 pins: one full refuses more, the others still take them", () => {

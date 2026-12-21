@@ -13,7 +13,7 @@ function results(log: Log, text: string): Log {
 }
 
 for (const via of VIAS) {
-  test.concurrent(via + ": Monhive's shell runs on a device, in its agent's scratch folder there", async () => {
+  test.concurrent(via + ": Monhive's shell runs on a device, in its mon's scratch folder there", async () => {
     const k = await Monhive.on(via);
     const t = tag();
     const box = await k.device("box");
@@ -28,12 +28,12 @@ for (const via of VIAS) {
     expect(ran[0].ev.text).toStartWith(mine + "\n" + t + "-ran\n(exit 0 in ");
   });
 
-  test.concurrent(via + ": Monhive's search finds its agent's chat", async () => {
+  test.concurrent(via + ": Monhive's search finds its mon's chat", async () => {
     const k = await Monhive.on(via);
     const t = tag();
     await fake.next(t + ": remember", { what: "reply", text: "Noted." });
     await k.tell(t + ": remember the heron-" + t);
-    await until("the agent's answer", async () => (await chat(k)).some((m) => m.text === "Noted."));
+    await until("the mon's answer", async () => (await chat(k)).some((m) => m.text === "Noted."));
     await fake.next(t + ": work", { what: "tool", calls: [["search", { query: "heron-" + t }]] });
     await fake.next("remember the heron-" + t, { what: "reply", text: t + " found" });
     const s = await k.work(via, "se", t + ": work", repo(), { memory: true });
@@ -70,7 +70,7 @@ for (const via of VIAS) {
 test.concurrent("a chain of messages between two mons goes on as long as they send them", async () => {
   const k = await Monhive.up();
   const t = tag();
-  const other = ((await k.api("POST", "/api/mons", { name: "Other", about: "Another agent.", prompt: "You are Other." })).json as { mon: { id: string } }).mon.id;
+  const other = ((await k.api("POST", "/api/mons", { name: "Other", about: "Another mon.", prompt: "You are Other." })).json as { mon: { id: string } }).mon.id;
   const to = (n: number) => (n % 2 === 1 ? "Other" : "Monhive");
   await fake.next(t + ": start the chain", { what: "tool", calls: [["message", { mon: "Other", text: t + "-m1" }]] });
   for (let n = 1; n < 7; n++) {

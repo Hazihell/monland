@@ -56,7 +56,7 @@ for (const via of VIAS) {
     expect(p.log.filter((x) => x.ev.k === "heard" && x.ev.id === s.id + "/dup-stopping")).toHaveLength(1);
   });
 
-  test.concurrent(via + ": a stop by its agent's tool wakes no one, a stop by the user wakes its agent once, and each ends what it runs", async () => {
+  test.concurrent(via + ": a stop by its mon's tool wakes no one, a stop by the user wakes its mon once, and each ends what it runs", async () => {
     const k = await Monhive.on(via);
     const r = repo();
     const [ta, tb] = [tag(), tag()];
