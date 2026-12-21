@@ -228,10 +228,10 @@ function Kin({ mon, row, submons, timers, now }: { mon: string; row: SubmonRow; 
     return null;
   }
   return (
-    <nav className="work-kin" aria-label="Its lead, workers and schedules">
-      {lead === undefined ? null : <Link to="/m/$mon/s/$submon" params={{ mon: mon, submon: lead.id }}><SubmonFace w={lead} size={22} /><span>Lead <b>{lead.name}</b></span></Link>}
-      {below.map((w) => <Link key={w.id} to="/m/$mon/s/$submon" params={{ mon: mon, submon: w.id }}><SubmonFace w={w} size={22} /><b>{w.name}</b><SubmonState w={w} now={now} /></Link>)}
-      {timers.map((t) => <span key={t.id} title={timer_line(t)}><AlarmIcon size={16} />Wakes {clock(Date.parse(t.at), now)}{t.cron === null ? "" : ", then again"}</span>)}
+    <nav className="work-kin" aria-label="Its lead, submons and timers">
+      {lead === undefined ? null : <Link to="/m/$mon/s/$submon" params={{ mon, submon: lead.id }}><SubmonFace w={lead} size={22} /><span>Lead <b>{lead.name}</b></span></Link>}
+      {below.map((w) => <Link key={w.id} to="/m/$mon/s/$submon" params={{ mon, submon: w.id }}><SubmonFace w={w} size={22} /><b>{w.name}</b><SubmonState w={w} now={now} /></Link>)}
+      {timers.map((t) => <span key={t.id} title={timer_line(t)}><AlarmIcon size={16} />Timer {clock(Date.parse(t.at), now)}{t.cron === null ? "" : ", then again"}</span>)}
     </nav>
   );
 }

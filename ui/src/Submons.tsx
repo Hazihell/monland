@@ -38,7 +38,7 @@ export function submon_stoppable(submons: SubmonRow[], w: SubmonRow): boolean {
 
 function submon_waits(submons: SubmonRow[], w: SubmonRow, now: number): string[] {
   const n = led_by(submons, w).filter(submon_live).length;
-  return [n === 0 ? "" : n + (n === 1 ? " worker" : " workers") + " at work", w.next === null ? "" : "wakes " + clock(w.next, now)];
+  return [n === 0 ? "" : n + (n === 1 ? " submon" : " submons") + " at work", w.next === null ? "" : "timer " + clock(w.next, now)];
 }
 
 // what a submon's face is drawn from: the same face wherever it shows
@@ -128,7 +128,7 @@ export async function submon_act(id: string, act: "say" | "stop" | "resume" | "a
 
 function submon_stop(submons: SubmonRow[], w: SubmonRow): void {
   const lead = led_by(submons, w).length > 0 || w.next !== null;
-  const asked = lead ? "Stop " + w.name + " and its workers? They stop at once and its schedules are cancelled; worktrees and branches stay, and a message starts each again." : "Stop " + w.name + "? It stops at once; its worktree and branch stay, and a message starts it again.";
+  const asked = lead ? "Stop " + w.name + " and its submons? They stop at once and its timers are cancelled; worktrees and branches stay, and a message starts each again." : "Stop " + w.name + "? It stops at once; its worktree and branch stay, and a message starts it again.";
   if (confirm(asked)) {
     void submon_act(w.id, "stop");
   }
@@ -145,7 +145,7 @@ export function SubmonRows({ mon, ended }: { mon: string; ended: boolean }): Rea
     const stoppable = submon_stoppable(submons, w);
     return (
       <div key={w.id} className={"item work" + (sub ? " sub" : "")}>
-        <Link to="/m/$mon/s/$submon" params={{ mon: mon, submon: w.id }} className="go">
+        <Link to="/m/$mon/s/$submon" params={{ mon, submon: w.id }} className="go">
           <SubmonFace w={w} size={sub ? 28 : 32} />
           <p>
             <span className="named"><b className="font-semibold">{w.name}</b><small><SubmonLine w={w} now={now} waits={waits} /></small></span>
@@ -159,5 +159,5 @@ export function SubmonRows({ mon, ended }: { mon: string; ended: boolean }): Rea
       </div>
     );
   });
-  return ended && rows.length > 0 ? <div className="ended"><h3>Finished</h3>{rows}</div> : rows;
+  return ended && rows.length > 0 ? <div className="ended"><h3>Done</h3>{rows}</div> : rows;
 }

@@ -124,15 +124,15 @@ test.concurrent("the owner sees in what runs a lead's submon under it and what t
 
   const rows = page.locator(".item.work");
   await rows.nth(1).getByRole("link", { name: /^jw/ }).waitFor();
-  await rows.nth(0).getByText(/^Done · \S+ · 1 worker at work · wakes /).waitFor();
+  await rows.nth(0).getByText(/^Done · \S+ · 1 submon at work · timer /).waitFor();
   expect(await rows.evaluateAll((all) => all.map((r) => r.classList.contains("sub")))).toEqual([false, true]);
   await page.getByRole("link", { name: /^jw/ }).click();
   await page.getByRole("heading", { name: "jw" }).waitFor();
   await page.getByRole("link", { name: "Lead jl" }).click();
   await page.getByRole("heading", { name: "jl" }).waitFor();
-  const kin = page.getByRole("navigation", { name: "Its lead, workers and schedules" });
+  const kin = page.getByRole("navigation", { name: "Its lead, submons and timers" });
   await kin.getByRole("link", { name: /^jw/ }).waitFor();
-  await kin.getByText(/^Wakes .*\d\d:\d\d, then again$/).waitFor();
+  await kin.getByText(/^Timer .*\d\d:\d\d, then again$/).waitFor();
   await k.api("POST", "/api/submons/" + lead.id + "/stop", {});
   await until("its worker's command killed", () => !waiting(t));
   await k.kill();
@@ -180,13 +180,13 @@ test.concurrent("the owner's settings page open on a mon shows what the mon chan
   const page = await phone(k, true);
   await page.goto(k.url + "/m/" + k.mon + "/edit");
   await page.getByText("Prompt history").waitFor();
-  await page.getByRole("textbox", { name: "Description" }).fill("Typed by the owner.");
+  await page.getByRole("textbox", { name: "About" }).fill("Typed by the owner.");
   await fake.next(t + ": rename", { what: "tool", calls: [["settings", { action: "set", name: "Nova", about: "Watches the herons.", prompt: "You are Nova. Answer in haiku." }]] });
   await k.tell(t + ": rename");
 
   await until("the name shown", async () => await page.getByRole("textbox", { name: "Name" }).inputValue() === "Nova");
   expect(await page.getByRole("textbox", { name: "System prompt" }).inputValue()).toBe("You are Nova. Answer in haiku.");
-  expect(await page.getByRole("textbox", { name: "Description" }).inputValue()).toBe("Typed by the owner.");
+  expect(await page.getByRole("textbox", { name: "About" }).inputValue()).toBe("Typed by the owner.");
   await k.kill();
 });
 
@@ -693,7 +693,7 @@ test.concurrent("the owner switches between two mons, fast and while one replies
   const page = await ctx.newPage();
   page.setDefaultTimeout(15000);
   await page.goto(k.url + "/m/" + k.mon);
-  const side = page.locator("#agents");
+  const side = page.locator("#mons");
   const mons = { ALPHA: side.getByRole("link", { name: /^Monhive(?!.s settings)/ }), BETA: side.getByRole("link", { name: /^Other/ }) };
   const open = async (who: "ALPHA" | "BETA", last: string) => {
     await mons[who].click();
@@ -754,7 +754,7 @@ test.concurrent("the owner opens another mon as a note goes, before the next fra
   await dismiss.waitFor();
 
   await page.evaluate(() => void ((window as unknown as { hold: boolean }).hold = true));
-  await page.locator("#agents").getByRole("link", { name: /^Other/ }).click();
+  await page.locator("#mons").getByRole("link", { name: /^Other/ }).click();
   await page.getByRole("textbox", { name: "Message Other" }).waitFor();
   await dismiss.click();
   await page.evaluate(() => (window as unknown as { go: () => void }).go());

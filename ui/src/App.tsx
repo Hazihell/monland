@@ -157,7 +157,7 @@ function Tuck({ shown }: { shown: boolean }): ReactNode {
   const button = useRef<HTMLButtonElement>(null);
   const flip = useCallback(() => {
     const on = !usePrefs.getState().list;
-    if (!on && document.getElementById("agents")?.contains(document.activeElement) === true) {
+    if (!on && document.getElementById("mons")?.contains(document.activeElement) === true) {
       button.current?.focus({ preventScroll: true });
     }
     list_set(on);
@@ -173,7 +173,7 @@ function Tuck({ shown }: { shown: boolean }): ReactNode {
     return () => removeEventListener("keydown", key);
   }, [flip]);
   return (
-    <button ref={button} type="button" className="tuck round gl" aria-label="Mons" aria-controls="agents" aria-expanded={shown} aria-keyshortcuts={MAC ? "Meta+B" : "Control+B"} title={(shown ? "Hide" : "Show") + " your mons (" + (MAC ? "⌘B" : "Ctrl+B") + ")"} onClick={flip}>
+    <button ref={button} type="button" className="tuck round gl" aria-label="Mons" aria-controls="mons" aria-expanded={shown} aria-keyshortcuts={MAC ? "Meta+B" : "Control+B"} title={(shown ? "Hide" : "Show") + " your mons (" + (MAC ? "⌘B" : "Ctrl+B") + ")"} onClick={flip}>
       <SidebarSimpleIcon size={22} />
     </button>
   );
@@ -201,7 +201,7 @@ function Shell(): ReactNode {
   return (
     <div className={"shell" + (split ? " split" : "") + tucked + (offline ? " offline" : "")}>
       <div ref={setAurora} className="aurora"><i /><i /><i /></div>
-      {signed ? <>{split ? <aside id="agents" className="side" inert={!listed}><Mons side /></aside> : null}<Outlet />{split ? <Tuck shown={listed} /> : null}</> : <div className="flex h-full"><SignIn /></div>}
+      {signed ? <>{split ? <aside id="mons" className="side" inert={!listed}><Mons side /></aside> : null}<Outlet />{split ? <Tuck shown={listed} /> : null}</> : <div className="flex h-full"><SignIn /></div>}
       <Note />
       <Viewer />
       <Intro />
@@ -223,7 +223,7 @@ function Home(): ReactNode {
     <section className="page">
       <div className="m-auto grid max-w-xs justify-items-center gap-3 p-6 text-center">
         <Avatar look={look_of("", "monhive")} mood="idle" size={88} lit />
-        <p className="text-mid">{!listed ? "Show your mons to open a chat." : "Mons are your agents. Make your first one with the + button."}</p>
+        <p className="text-mid">{!listed ? "Show your mons to open a chat." : "Make your first mon with the + button."}</p>
       </div>
     </section>
   );

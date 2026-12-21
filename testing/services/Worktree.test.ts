@@ -40,8 +40,8 @@ test("a branch the repo has already, locally or on a remote, is refused", () => 
   git(r, "branch", "fix/taken", "main");
   git(r, "push", "-q", "origin", "main:feat/remote-only");
   git(r, "fetch", "-q", "origin");
-  expect(Worktree.make(r, "main", "fix/taken", place(r, "a"))).toBe("The repo has a branch fix/taken already: a session works on a new branch, so pick another name");
-  expect(Worktree.make(r, "main", "feat/remote-only", place(r, "b"))).toBe("The repo has a branch origin/feat/remote-only already: a session works on a new branch, so pick another name");
+  expect(Worktree.make(r, "main", "fix/taken", place(r, "a"))).toBe("The repo has a branch fix/taken already: a submon works on a new branch, so pick another name");
+  expect(Worktree.make(r, "main", "feat/remote-only", place(r, "b"))).toBe("The repo has a branch origin/feat/remote-only already: a submon works on a new branch, so pick another name");
 });
 
 test("a branch git couldn't keep beside one the repo or its remote has, a folder of it or its parent, is refused", () => {

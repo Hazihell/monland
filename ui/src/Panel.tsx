@@ -134,7 +134,7 @@ function Places({ mon }: { mon: string }): ReactNode {
       <Link to="/m/$mon/edit" params={{ mon }} title="Prompt, account, MCP servers, history">
         <GearSixIcon size={20} />Mon settings
       </Link>
-      <Link to="/m/$mon/look" params={{ mon }} title="Draw its avatar">
+      <Link to="/m/$mon/look" params={{ mon }} title="Draw its look">
         <PaintBrushIcon size={20} />Its look
       </Link>
     </nav>

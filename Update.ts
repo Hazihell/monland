@@ -37,13 +37,13 @@ const RIG = "monhive-update-rig";
 const SHOWN = 25;
 const WAIT = 90e3;
 
-const HELP = `monhive update check [--all]            what the Agent SDK has new, and where it touches what we rely on
+const HELP = `monhive update check [--all]          what the Agent SDK has new, and where it touches what we rely on
 monhive update apply [sdk[=VERSION]] [--dry-run]
                                      bump the SDK in a worktree, test, then install and restart
-monhive update apply current            the same for the clone's main as it is, nothing bumped
-monhive update apply --resume           go on after you fixed what it stopped on
-monhive update rollback                 put the previous binary back and restart
-monhive update gate [dir]               the cache test alone, on a checkout (default: this clone)
+monhive update apply current          the same for the clone's main as it is, nothing bumped
+monhive update apply --resume         go on after you fixed what it stopped on
+monhive update rollback               put the previous binary back and restart
+monhive update gate [dir]             the cache test alone, on a checkout (default: this clone)
 Options: --src DIR (the git clone; remembered), --bin FILE (where monhive is installed), --base BRANCH (the default branch of the clone's origin)`;
 
 function sh(cmd: string[]): Out {

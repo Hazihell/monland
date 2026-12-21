@@ -83,7 +83,7 @@ export namespace Worktree {
       const space = spaces.find((x) => ref.startsWith(x.at) && clash(ref.slice(x.at.length), branch));
       if (space !== undefined) {
         const had = ref.slice(space.at.length);
-        const why = had === branch ? ": a session works on a new branch, so pick another name" : space.remote === "" ? ", so git can't keep " + branch + " beside it: pick another name" : ", so " + branch + " couldn't be pushed to " + space.remote + ": pick another name";
+        const why = had === branch ? ": a submon works on a new branch, so pick another name" : space.remote === "" ? ", so git can't keep " + branch + " beside it: pick another name" : ", so " + branch + " couldn't be pushed to " + space.remote + ": pick another name";
         return "The repo has a branch " + (space.remote === "" ? "" : space.remote + "/") + had + " already" + why;
       }
     }

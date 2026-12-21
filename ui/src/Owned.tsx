@@ -29,7 +29,7 @@ const SETTING: Record<string, [string, string]> = {
   summary_model     : ["Summary model", "Writes the memory's summaries."],
   thinking          : ["Show thinking", "The model's thinking, in the chat."],
   summary_context   : ["Summary context", "KB of chat each summary sees (1–128)."],
-  archive_days      : ["Archive finished submons", "Days a finished submon whose work is pushed stays before it's archived (0: never)."],
+  archive_days      : ["Archive done submons", "Days a done submon whose work is pushed stays before it's archived (0: never)."],
   worktree_days     : ["Remove old worktrees", "Days a clean, pushed worktree in a mon's scratch folder stays before the weekly sweep removes it (0: never)."],
 };
 

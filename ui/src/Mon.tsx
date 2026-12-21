@@ -216,7 +216,7 @@ function Fields({ a, all }: { a: MonSettings | null; all: All }): ReactNode {
           <Set name="Name">
             <input className="field" maxLength={NAME} spellCheck={false} value={form.name} onChange={(ev) => set({ name: ev.target.value })} onBlur={left} />
           </Set>
-          <Set name="Description" about="For the team list and the other mons.">
+          <Set name="About" about="For the team list and the other mons.">
             <input className="field" maxLength={ABOUT} value={form.about} onChange={(ev) => set({ about: ev.target.value })} onBlur={left} />
           </Set>
           <Set name="System prompt" about="Who it is and what it does.">
@@ -232,7 +232,7 @@ function Fields({ a, all }: { a: MonSettings | null; all: All }): ReactNode {
           <Set name="Manage mons" about="It may create, edit, archive and restore mons, when you ask it to. None is deleted.">
             <input type="checkbox" role="switch" className="switch" checked={form.manage} onChange={(ev) => set({ manage: ev.target.checked }, true)} />
           </Set>
-          <Set name="Leader mode" about="Each turn, the newest lines of every other mon's memory, to zoom into.">
+          <Set name="Overview" about="Each turn, the newest lines of every other mon's memory, to zoom into.">
             <input type="checkbox" role="switch" className="switch" checked={form.overview} onChange={(ev) => set({ overview: ev.target.checked }, true)} />
           </Set>
           {form.overview ? (
