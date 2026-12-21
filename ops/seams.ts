@@ -51,8 +51,8 @@ function resolved(id: ts.Identifier): ts.Symbol | undefined {
 // what a file takes from a module it imports when it runs: `lazy(() =>
 // import("./X.tsx"))` X's default, `lazyRouteComponent(() =>
 // import("./X.tsx"), "Name")` its Name, and an import by a path built at
-// run time, `(await import(path.join(dir, "X.ts"))) as { X: { f: … } }`,
-// what its cast names
+// run time from a checkout's root, `(await import(path.join(dir,
+// "core/x/x.ts"))) as { X: { f: … } }`, what its cast names
 function mark_loaded(call: ts.CallExpression, file: ts.SourceFile): void {
   const [spec] = call.arguments;
   let up: ts.Node = call.parent;
@@ -69,7 +69,7 @@ function mark_loaded(call: ts.CallExpression, file: ts.SourceFile): void {
     return;
   }
   const named = literals(spec).find((text) => /\.tsx?$/.test(text));
-  const source = named === undefined ? undefined : program.getSourceFile(path.resolve(path.dirname(file.fileName), named));
+  const source = named === undefined ? undefined : program.getSourceFile(path.resolve(ROOT, named));
   const mod = source === undefined ? undefined : checker.getSymbolAtLocation(source);
   while (ts.isAwaitExpression(up) || ts.isParenthesizedExpression(up)) {
     up = up.parent;
