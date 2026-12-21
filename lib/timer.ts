@@ -1,4 +1,4 @@
-import { parse, rec, text_of } from "./json.ts";
+import { parse, rec } from "./json.ts";
 import { delivery_text } from "./delivery.ts";
 
 // a run timer's job: its command, run on device as a background job with
@@ -10,6 +10,9 @@ type Run = { device: string; command: string; tell: number; failed: number; told
 
 // text: a wake timer's message, a run timer's label ("": its command)
 export type Timer = { id: string; text: string; at: string; cron: string | null; zone: string; run?: Run };
+
+// what a schedule call gives
+type Given = { message?: string; at?: string; cron?: string; zone: string; action?: "wake" | "run"; device?: string; command?: string; failures?: number };
 
 type Cron = { sets: Array<Set<number>>; day: boolean; week: boolean };
 
@@ -181,19 +184,15 @@ function at_read(text: string, zone: string): number | string {
   return ms ?? text + " doesn't exist in " + zone + ": a daylight-saving change skips it.";
 }
 
-export function timer_new(args: { message?: unknown; at?: unknown; cron?: unknown; zone?: unknown; action?: unknown; device?: unknown; command?: unknown; failures?: unknown }, now: number): Timer | string {
-  const text = text_of(args.message).trim();
-  const zone = text_of(args.zone);
-  const [at, cron] = [args.at, args.cron].map((x) => (x === undefined || x === null || x === "" ? null : text_of(x)));
-  const action = text_of(args.action, "wake");
-  const run = action === "run" ? run_new(args) : null;
-  if (action !== "wake" && action !== "run") {
-    return "action is wake (a message to you) or run (a command on a device).";
-  }
+export function timer_new(args: Given, now: number): Timer | string {
+  const text = (args.message ?? "").trim();
+  const zone = args.zone;
+  const [at, cron] = [args.at, args.cron].map((x) => (x === undefined || x === "" ? null : x));
+  const run = args.action === "run" ? run_new(args) : null;
   if (typeof run === "string") {
     return run;
   }
-  if (run === null && [args.device, args.command, args.failures].some((x) => x !== undefined && x !== null)) {
+  if (run === null && [args.device, args.command, args.failures].some((x) => x !== undefined)) {
     return "device, command and failures are a run timer's: give action run.";
   }
   if ((run === null && text === "") || text.length > TEXT) {
@@ -227,17 +226,17 @@ export function timer_new(args: { message?: unknown; at?: unknown; cron?: unknow
   return { id, text, at: new Date(ms).toISOString(), cron: cron === null ? null : cron.trim(), zone, ...(run === null ? {} : { run }) };
 }
 
-function run_new(args: { device?: unknown; command?: unknown; failures?: unknown }): Run | string {
-  const device = text_of(args.device).trim();
-  const command = text_of(args.command).trim();
-  const tell = args.failures === undefined || args.failures === null ? TELL : Number(args.failures);
+function run_new(args: Given): Run | string {
+  const device = (args.device ?? "").trim();
+  const command = (args.command ?? "").trim();
+  const tell = args.failures ?? TELL;
   if (device === "") {
     return "A run timer needs device: the device its command runs on.";
   }
   if (command === "" || command.length > TEXT) {
     return "A run timer's command has 1 to " + TEXT + " characters.";
   }
-  if (!Number.isInteger(tell) || tell < 1 || tell > TELL_MOST) {
+  if (tell < 1 || tell > TELL_MOST) {
     return "failures is a whole number from 1 to " + TELL_MOST + ": how many runs in a row fail before you're told.";
   }
   return { device, command, tell, failed: 0, told: false, owed: null };

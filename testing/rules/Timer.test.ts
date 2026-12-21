@@ -76,7 +76,6 @@ test("a run timer runs a command on a device, every minute at most often, its la
   expect(timer_new({ action: "run", device: "box", command: " ", cron: "* * * * *", zone: "UTC" }, NOW)).toBe("A run timer's command has 1 to 2000 characters.");
   expect(timer_new({ action: "run", device: "box", command: "x", failures: 0, cron: "* * * * *", zone: "UTC" }, NOW)).toBe("failures is a whole number from 1 to 100: how many runs in a row fail before you're told.");
   expect(timer_new({ message: "x", device: "box", cron: "0 9 * * *", zone: "UTC" }, NOW)).toBe("device, command and failures are a run timer's: give action run.");
-  expect(timer_new({ message: "x", action: "watch", cron: "0 9 * * *", zone: "UTC" }, NOW)).toBe("action is wake (a message to you) or run (a command on a device).");
 });
 
 test("a run timer that came due owes its run till it starts: a cron's goes on to its next time, a once one stays till its run", () => {
