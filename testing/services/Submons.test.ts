@@ -4,6 +4,7 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import { Submon } from "../../Submon.ts";
 import { Submons } from "../../Submons.ts";
+import { SubmonTool } from "../../SubmonTool.ts";
 import { Tools } from "../../Tools.ts";
 import type { Ev } from "../../Wire.ts";
 
@@ -27,7 +28,8 @@ test("a message sent with the submon tool needs a request, so a retry sends it o
 });
 
 test("the submon tool a mon is given says send needs a request", () => {
-  const submon = Tools.list().find((t) => t.name === "submon");
+  const tools = Tools.serve({ note: () => {}, change: () => {}, off: () => [], asks: () => 0, taken: () => false }, [SubmonTool.TOOL]);
+  const submon = Tools.listed(tools, "owner1").find((t) => t.name === "submon");
   expect(submon?.schema).toHaveProperty("properties.request.description", "send needs a request: an id of your own for this message (any new text); on a retry, the same one, so it's sent once.");
 });
 

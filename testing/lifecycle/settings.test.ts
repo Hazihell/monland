@@ -57,7 +57,7 @@ test.concurrent("a mon's change of what only the owner changes, or to a model no
 
   expect(await settings(k, { action: "set", manage: false, about: "Changed." })).toStartWith("error: Manage mons");
   expect(await settings(k, { action: "set", model: "gpt-99", about: "Changed." })).toStartWith("error: No model gpt-99; one of: ");
-  expect(await settings(k, { action: "set", overview: "true", about: "Changed." })).toBe("error: overview is true or false.");
+  expect(await settings(k, { action: "set", overview: "true", about: "Changed." })).toBe("error: settings didn't run: its input doesn't match its schema.\n✖ Invalid input: expected boolean, received string\n  → at overview");
   expect(await shown(k)).toEqual(before);
   expect(await settings(k, { action: "show" })).toContain("\nmodel: openai-api:gpt-6-luna (offered: ");
 });
@@ -138,7 +138,7 @@ test.concurrent("the instructions for all mons end each mon's system prompt, und
 
 test.concurrent("a mon's settings change with instructions for all mons that aren't text, or with another setting refused, saves nothing", async () => {
   const k = await Monhive.up();
-  expect(await settings(k, { action: "set", about: "Changed.", instructions: 7 })).toBe("error: instructions is text.");
+  expect(await settings(k, { action: "set", about: "Changed.", instructions: 7 })).toBe("error: settings didn't run: its input doesn't match its schema.\n✖ Invalid input: expected string, received number\n  → at instructions");
   expect(await settings(k, { action: "set", about: "Changed.", picture: "head-99", instructions: "Be brief." })).toStartWith("error: No picture head-99");
   expect((await shown(k)).about).toBe("The user's assistant and first point of contact.");
   expect(((await k.api("GET", "/api/instructions")).json as { prompt: string }).prompt).toBe("");

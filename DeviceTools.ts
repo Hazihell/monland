@@ -1,12 +1,15 @@
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
-import type { Out, Spec } from "./protocol/model.ts";
+import { z } from "zod";
+import type { Out } from "./protocol/model.ts";
 import { CAP, clip, clip_end } from "./lib/clip.ts";
 import { err_code, err_why } from "./lib/err.ts";
-import { get, list as listed, rec, text_of } from "./lib/json.ts";
+import { get } from "./lib/json.ts";
+import { input_parse } from "./lib/input.ts";
 import { type Bg, type DeviceRequest, MOVED } from "./protocol/app.ts";
-import { FIT, HEAD, IMAGE, image_kind, PIXELS } from "./lib/media.ts";
+import { FIT, HEAD, IMAGE, image_kind, media_kind, PIXELS } from "./lib/media.ts";
+import * as Client from "./Client.ts";
 
 type Stream = NonNullable<Probe["streams"]>[number];
 
@@ -47,9 +50,6 @@ const GONE = 3000;
 
 const CONTEXT = 3;
 
-export const STR = { type: "string" };
-export const INT = { type: "integer" };
-
 const SHEET = 100;
 
 const GAP = 4;
@@ -72,20 +72,24 @@ const TIMEOUT = [1, 3600];
 
 const WAIT = 60;
 
-const EDIT = { type: "object", properties: { path: STR, old: STR, new: STR, all: { type: "boolean" } }, required: ["path", "old", "new"] };
+const EDIT = z.object({ path: z.string(), old: z.string(), new: z.string(), all: z.boolean().optional() });
 
-export const TOOLS: Spec[] = [
-  spec("shell", "Run a command with the device's shell ($SHELL -c), stdout and stderr together, and return its output, then its exit code and time, as (exit 0 in 0.4 s); output past " + CAP + " characters keeps its head and tail. Each call is a new shell. The call waits until the command and everything holding its output end, up to timeout seconds. A command still running then moves to the background as a job: the call returns its output so far, its pid and its log file, and when it ends, its exit code and output reach you as a new message from a job, starting \"[Job id]\" (Jobs running lists those at work, and a later call can end one by its pid; stopping your turn leaves them running). So run builds and tests in the call, however long they take, and never sleep a fixed time to wait for something. Start only a server that never ends detached (&, with its own output file). Stopping the device kills every process the calls started.", { command: STR, timeout: { type: "integer", minimum: TIMEOUT[0], maximum: TIMEOUT[1], description: "Seconds to wait here, " + TIMEOUT[0] + " to " + TIMEOUT[1] + " (default " + WAIT + "): then the command moves to the background and reports back when it ends." } }, ["command"]),
-  spec("read", "Read a text file. offset: the first line to show (from 1); limit: how many lines; at: the character of the first line to start from. It ends saying the lines shown, as [lines 4-7 of 15]; output past " + CAP + " characters comes in pages, saying where to go on. An image file (png, jpeg, gif, webp) comes as the picture, scaled to fit " + FIT + " px, or max_side px if given (a GIF shows its first frame; view_video plays it).", { path: STR, offset: INT, limit: INT, at: INT, max_side: INT }, ["path"]),
-  spec("write", "Write a whole file, making its directories. Answers a unified diff of what changed (a new file: all its lines added).", { path: STR, content: STR }, ["path", "content"]),
-  spec("view_video", "See part of a video (any file ffmpeg opens: mp4, mkv, webm, mov, avi, gif...) as ONE image: a grid of its frames, row by row, each stamped with its frame number (top) and time (bottom), fitting " + FIT + " px, or max_side px. It also answers a line on the whole video (duration, fps, frames, size). start and end: the range, ends included, in frames from 0 (or seconds, with unit \"second\"); by default the whole video. step: take every step-th frame; by default the one that gives at most 16. Each frame gets smaller as more share the sheet: past about 25 they get hard to read, and " + SHEET + " is the most. For a long stretch, raise step, narrow the range, or call again on the next range. Needs ffmpeg and ffprobe on the device.", { path: STR, start: { type: "number" }, end: { type: "number" }, unit: { type: "string", enum: ["frame", "second"] }, step: INT, max_side: INT }, ["path"]),
-  spec("host", "Put files of this device in the chat's media store and answer a markdown line per file: ![name](/media/…) for images (png, jpeg, gif, webp, svg), video (mp4, webm, mov), audio (mp3, m4a, aac, ogg, opus, wav) and small HTML/CSS pages (html; no scripts: none run), [name](/media/…) for any other file (a pdf, a zip), a link to download. Nothing shows until you put that line in your reply, where the user should see it.", { paths: { type: "array", items: STR, minItems: 1 } }, ["paths"]),
-  spec("edit", "Replace text in files: the edits in order, each on its file as the edits before it left it. old must match exactly, whitespace included, and only once, unless all is true, which replaces every match. If any edit fails, no file is changed. Answers a unified diff of each file.", { edits: { type: "array", items: EDIT, minItems: 1 } }, ["edits"]),
-];
+// where a request runs: its mon's folder (cwd), and the server this device
+// reports to, which a run timer's command calls and host sends files to
+type Here = { cwd: string; request: DeviceRequest; signal: AbortSignal; url: string; token: string };
 
-export function spec(name: string, info: string, fields: object, need: string[]): Spec {
-  const schema = { type: "object", properties: fields, required: need };
-  return { name, info, schema };
+type DeviceTool<S extends z.ZodObject = z.ZodObject> = { name: string; input: S; run(args: z.infer<S>, here: Here): Out | Promise<Out> };
+
+// a tool the model is offered (the server adds which device)
+type Offered = DeviceTool & { info: string };
+
+function offered<S extends z.ZodObject>(tool: DeviceTool<S> & { info: string }): DeviceTool<S> & { info: string } {
+  return tool;
+}
+
+// one the server asks for itself
+function asked<S extends z.ZodObject>(tool: DeviceTool<S>): DeviceTool<S> {
+  return tool;
 }
 
 export namespace DeviceTools {
@@ -95,7 +99,7 @@ export namespace DeviceTools {
     return p.replace(/^~(?=[\\/]|$)/, os.homedir());
   }
 
-  export function at(cwd: string, p: string): string {
+  function at(cwd: string, p: string): string {
     return path.resolve(cwd, home(p));
   }
 
@@ -103,69 +107,99 @@ export namespace DeviceTools {
     return path.join(home(SCRATCH), path.basename(mon));
   }
 
-  export async function run(request: DeviceRequest, signal: AbortSignal): Promise<Out> {
+  export const TOOLS: Offered[] = [
+    offered({
+      name: "shell",
+      info: "Run a command with the device's shell ($SHELL -c), stdout and stderr together, and return its output, then its exit code and time, as (exit 0 in 0.4 s); output past " + CAP + " characters keeps its head and tail. Each call is a new shell. The call waits until the command and everything holding its output end, up to timeout seconds. A command still running then moves to the background as a job: the call returns its output so far, its pid and its log file, and when it ends, its exit code and output reach you as a new message from a job, starting \"[Job id]\" (Jobs running lists those at work, and a later call can end one by its pid; stopping your turn leaves them running). So run builds and tests in the call, however long they take, and never sleep a fixed time to wait for something. Start only a server that never ends detached (&, with its own output file). Stopping the device kills every process the calls started.",
+      input: z.object({ command: z.string(), timeout: z.int().min(TIMEOUT[0]).max(TIMEOUT[1]).describe("Seconds to wait here, " + TIMEOUT[0] + " to " + TIMEOUT[1] + " (default " + WAIT + "): then the command moves to the background and reports back when it ends.").optional() }),
+      run: (args, here) => shell(here.cwd, args.command, (args.timeout ?? WAIT) * 1e3, here.signal, here.request.submon === undefined ? {} : { submon: here.request.submon, ask: here.request.task_index ?? 0 }),
+    }),
+    offered({
+      name: "read",
+      info: "Read a text file. offset: the first line to show (from 1); limit: how many lines; at: the character of the first line to start from. It ends saying the lines shown, as [lines 4-7 of 15]; output past " + CAP + " characters comes in pages, saying where to go on. An image file (png, jpeg, gif, webp) comes as the picture, scaled to fit " + FIT + " px, or max_side px if given (a GIF shows its first frame; view_video plays it).",
+      input: z.object({ path: z.string(), offset: z.int().optional(), limit: z.int().optional(), at: z.int().optional(), max_side: z.int().optional() }),
+      run: (args, here) => read_file(at(here.cwd, args.path), args),
+    }),
+    offered({
+      name: "write",
+      info: "Write a whole file, making its directories. Answers a unified diff of what changed (a new file: all its lines added).",
+      input: z.object({ path: z.string(), content: z.string() }),
+      run: (args, here) => write(at(here.cwd, args.path), args.path, args.content),
+    }),
+    offered({
+      name: "view_video",
+      info: "See part of a video (any file ffmpeg opens: mp4, mkv, webm, mov, avi, gif...) as ONE image: a grid of its frames, row by row, each stamped with its frame number (top) and time (bottom), fitting " + FIT + " px, or max_side px. It also answers a line on the whole video (duration, fps, frames, size). start and end: the range, ends included, in frames from 0 (or seconds, with unit \"second\"); by default the whole video. step: take every step-th frame; by default the one that gives at most 16. Each frame gets smaller as more share the sheet: past about 25 they get hard to read, and " + SHEET + " is the most. For a long stretch, raise step, narrow the range, or call again on the next range. Needs ffmpeg and ffprobe on the device.",
+      input: z.object({ path: z.string(), start: z.number().optional(), end: z.number().optional(), unit: z.enum(["frame", "second"]).optional(), step: z.int().optional(), max_side: z.int().optional() }),
+      run: (args, here) => video(at(here.cwd, args.path), args, here.signal),
+    }),
+    offered({
+      name: "host",
+      info: "Put files of this device in the chat's media store and answer a markdown line per file: ![name](/media/…) for images (png, jpeg, gif, webp, svg), video (mp4, webm, mov), audio (mp3, m4a, aac, ogg, opus, wav) and small HTML/CSS pages (html; no scripts: none run), [name](/media/…) for any other file (a pdf, a zip), a link to download. Nothing shows until you put that line in your reply, where the user should see it.",
+      input: z.object({ paths: z.array(z.string()).min(1) }),
+      run: (args, here) => host(args.paths, here),
+    }),
+    offered({
+      name: "edit",
+      info: "Replace text in files: the edits in order, each on its file as the edits before it left it. old must match exactly, whitespace included, and only once, unless all is true, which replaces every match. If any edit fails, no file is changed. Answers a unified diff of each file.",
+      input: z.object({ edits: z.array(EDIT).min(1) }),
+      run: (args, here) => edit(here.cwd, args.edits),
+    }),
+  ];
+
+  const ASKED: DeviceTool[] = [
+    // a run timer's command: a job from its start, with its variables
+    asked({
+      name: "run",
+      input: z.object({ command: z.string(), env: z.record(z.string(), z.string()), tag: z.string() }),
+      run: (args, here) => shell(here.cwd, args.command, 0, here.signal, { env: { ...args.env, MONHIVE_URL: here.url }, tag: args.tag }),
+    }),
+    asked({ name: "skills", input: z.object({}), run: () => ({ text: JSON.stringify(skills(os.homedir())), fail: false }) }),
+    asked({ name: "skill", input: z.object({ name: z.string() }), run: (args) => skill(os.homedir(), args.name) }),
+    asked({ name: "drop", input: z.object({ mon: z.string() }), run: (args) => drop(args.mon) }),
+  ];
+
+  const BY_NAME = new Map([...TOOLS, ...ASKED].map((t) => [t.name, t]));
+
+  // server: where this device reports to, and its sign-in there
+  export async function run(request: DeviceRequest, signal: AbortSignal, server: { url: string; token: string }): Promise<Out> {
+    const tool = BY_NAME.get(request.name);
+    if (tool === undefined) {
+      return { text: "No tool " + request.name + ".", fail: true };
+    }
+    const args = input_parse(request.name, tool.input, request.input);
+    if (typeof args === "string") {
+      return { text: args, fail: true };
+    }
     const cwd = mon_dir(request.cwd);
-    const input = request.input;
-    const file = at(cwd, String(input.path));
     try {
       fs.mkdirSync(cwd, { recursive: true });
-      switch (request.name) {
-        case "shell": {
-          const t = input.timeout ?? WAIT;
-          const secs = typeof t === "number" || (typeof t === "string" && t.trim() !== "") ? Number(t) : NaN;
-          if (!(Number.isInteger(secs) && secs >= TIMEOUT[0] && secs <= TIMEOUT[1])) {
-            return { text: "shell's timeout is the seconds to wait for the command, a whole number from " + TIMEOUT[0] + " to " + TIMEOUT[1] + " (then it moves to the background). Nothing was run.", fail: true };
-          }
-          return await shell(cwd, String(input.command), secs * 1e3, signal, request.submon === undefined ? {} : { submon: request.submon, ask: request.task_index ?? 0 });
-        }
-        // a run timer's command: a job from its start, with its variables
-        case "run": {
-          const env = Object.fromEntries(Object.entries(rec(input.env) ? input.env : {}).map(([k, v]) => [k, String(v)]));
-          return await shell(cwd, String(input.command), 0, signal, { env, tag: text_of(input.tag) });
-        }
-        case "read": {
-          const kind = image_kind(head(file));
-          const data = kind === null ? null : fs.readFileSync(file);
-          const shown = data === null || kind === null ? null : await image(data, kind, side(input.max_side));
-          if (shown !== null) {
-            return shown;
-          }
-          if (data?.includes(0)) {
-            return { text: "Not a readable " + String(kind) + " (" + data.length + " bytes).", fail: true };
-          }
-          return read(file, Number(input.offset ?? 1), Number(input.limit ?? Infinity), Number(input.at ?? 0));
-        }
-        case "view_video": {
-          return await video(file, input, signal);
-        }
-        case "write": {
-          return write(file, String(input.path), String(input.content));
-        }
-        case "edit": {
-          return edit(cwd, input.edits);
-        }
-        case "skills": {
-          return { text: JSON.stringify(skills(os.homedir())), fail: false };
-        }
-        case "skill": {
-          return skill(os.homedir(), String(input.name));
-        }
-        case "drop": {
-          const mon = path.basename(String(input.mon));
-          if (mon === "main" || mon === "jobs" || mon === "") {
-            return { text: "Not a mon's folder: " + mon, fail: true };
-          }
-          await halt(mon);
-          fs.rmSync(mon_dir(mon), { recursive: true, force: true });
-          return { text: "Removed " + mon_dir(mon) + ".", fail: false };
-        }
-        default: {
-          return { text: "No tool " + request.name + ".", fail: true };
-        }
-      }
+      return await tool.run(args, { cwd, request, signal, ...server });
     } catch (err) {
       return { text: err_why(err), fail: true };
     }
+  }
+
+  async function read_file(file: string, args: { offset?: number; limit?: number; at?: number; max_side?: number }): Promise<Out> {
+    const kind = image_kind(head(file));
+    const data = kind === null ? null : fs.readFileSync(file);
+    const shown = data === null || kind === null ? null : await image(data, kind, side(args.max_side));
+    if (shown !== null) {
+      return shown;
+    }
+    if (data?.includes(0)) {
+      return { text: "Not a readable " + String(kind) + " (" + data.length + " bytes).", fail: true };
+    }
+    return read(file, args.offset ?? 1, args.limit ?? Infinity, args.at ?? 0);
+  }
+
+  async function drop(given: string): Promise<Out> {
+    const mon = path.basename(given);
+    if (mon === "main" || mon === "jobs" || mon === "") {
+      return { text: "Not a mon's folder: " + mon, fail: true };
+    }
+    await halt(mon);
+    fs.rmSync(mon_dir(mon), { recursive: true, force: true });
+    return { text: "Removed " + mon_dir(mon) + ".", fail: false };
   }
 
   // ms: how long the call waits for it before it moves to the background
@@ -413,9 +447,8 @@ export namespace DeviceTools {
     }
   }
 
-  function side(max: unknown): number {
-    const n = Math.floor(Number(max));
-    return n >= 1 && n < FIT ? n : FIT;
+  function side(max: number | undefined): number {
+    return max !== undefined && max >= 1 && max < FIT ? max : FIT;
   }
 
   async function image(data: Buffer, kind: string, side: number): Promise<Out | null> {
@@ -460,19 +493,18 @@ export namespace DeviceTools {
     return { text: "[image " + w + "x" + h + how + "]", fail: false, imgs: [{ type: "image/" + as, data: Buffer.from(out).toString("base64") }] };
   }
 
-  async function video(file: string, input: Record<string, unknown>, signal: AbortSignal): Promise<Out> {
+  async function video(file: string, input: { path: string; start?: number; end?: number; unit?: "frame" | "second"; step?: number; max_side?: number }, signal: AbortSignal): Promise<Out> {
     const [ffmpeg, ffprobe] = ["ffmpeg", "ffprobe"].map((bin) => Bun.which(bin, { PATH: process.env.PATH ?? "" }));
     if (ffmpeg === null || ffprobe === null) {
       return { text: "view_video needs ffmpeg and ffprobe, which aren't installed on this device. Install ffmpeg (e.g. apt install ffmpeg / brew install ffmpeg / winget install ffmpeg) and try again.", fail: true };
     }
-    const probed = await video_probe(ffprobe, file, String(input.path), signal);
+    const probed = await video_probe(ffprobe, file, input.path, signal);
     if ("text" in probed) {
       return probed;
     }
     const { json, stream } = probed;
     const sec    = input.unit === "second";
-    const given  = (x: unknown) => x !== undefined && x !== null;
-    const [s0, s1] = [given(input.start) ? Number(input.start) : 0, given(input.end) ? Number(input.end) : Infinity];
+    const [s0, s1] = [input.start ?? 0, input.end ?? Infinity];
     const { times, whole } = await frame_times(ffprobe, file, stream.index, Number(json.format?.start_time) || 0, sec, s1, signal);
     const fps    = rate(stream.avg_frame_rate) || rate(stream.r_frame_rate);
     const secs   = Number(stream.duration ?? json.format?.duration);
@@ -482,15 +514,15 @@ export namespace DeviceTools {
     const [sa, sb] = (stream.sample_aspect_ratio ?? "").split(":").map(Number);
     const wide   = Number(stream.width) * (sa > 0 && sb > 0 ? sa / sb : 1);
     const [w0, h0] = turned ? [Number(stream.height), wide] : [wide, Number(stream.height)];
-    const about  = String(input.path) + ": " + (secs > 0 ? +secs.toFixed(3) + " s, " : "") + +fps.toFixed(3) + " fps, " + total + ", " + Math.round(w0) + "x" + Math.round(h0) + ", " + String(stream.codec_name);
+    const about  = input.path + ": " + (secs > 0 ? +secs.toFixed(3) + " s, " : "") + +fps.toFixed(3) + " fps, " + total + ", " + Math.round(w0) + "x" + Math.round(h0) + ", " + String(stream.codec_name);
     if (sec && times === null && !(fps > 0)) {
       return { text: about + "\nIts frame times are unknown: give start and end in frames.", fail: true };
     }
     const frame  = (t: number, last: boolean) => (!sec ? Math.round(t) : times === null ? Math.round(t * fps) : last ? times.filter((x) => x <= t + 1e-6).length - 1 : times.filter((x) => x < t - 1e-6).length);
     const start  = frame(s0, false);
     const most   = nb > 0 ? nb - 1 : times !== null ? times.length - 1 : Infinity;
-    const end    = Math.min(given(input.end) ? frame(s1, true) : most === Infinity ? start + 15 * (Number(input.step) || 1) : most, most);
-    const step   = given(input.step) ? Math.floor(Number(input.step)) : Math.max(1, Math.ceil((end - start + 1) / 16));
+    const end    = Math.min(input.end !== undefined ? frame(s1, true) : most === Infinity ? start + 15 * (input.step || 1) : most, most);
+    const step   = input.step ?? Math.max(1, Math.ceil((end - start + 1) / 16));
     const why    = !(s0 >= 0) ? "start must be 0 or more" : start > most ? "start is past the last frame" : !(end >= start) ? "end must not be before start" : !(step >= 1) ? "step must be 1 or more" : "";
     if (why !== "") {
       return { text: about + "\n" + why + ".", fail: true };
@@ -607,6 +639,38 @@ export namespace DeviceTools {
     return { out: Buffer.from(out), err, code: await proc.exited };
   }
 
+  async function host(paths: string[], here: Here): Promise<Out> {
+    const lines: string[] = [];
+    let fail = false;
+    for (const p of paths) {
+      const out = await host_one(at(here.cwd, p), p, here.url + "/api/media?who=" + encodeURIComponent(here.request.cwd) + "&name=", here.token, here.signal);
+      fail ||= "error" in out;
+      const stored = "error" in out ? "" : out.url;
+      lines.push("error" in out ? out.error : (media_kind(stored) === null ? "" : "!") + "[" + path.basename(p).replace(/[[\]\\\n]/g, "") + "](" + stored + ")");
+    }
+    return { text: lines.join("\n"), fail };
+  }
+
+  async function host_one(file: string, shown: string, url: string, token: string, signal: AbortSignal): Promise<{ url: string } | { error: string }> {
+    if (signal.aborted) {
+      return { error: "Stopped." };
+    }
+    const stat = fs.statSync(file, { throwIfNoEntry: false });
+    if (stat === undefined || !stat.isFile()) {
+      return { error: stat === undefined ? "No file " + shown + "." : shown + " is not a file." };
+    }
+    try {
+      const res = await fetch(url + encodeURIComponent(path.basename(file)), { method: "POST", headers: Client.auth(token), body: Bun.file(file), signal });
+      const out: unknown = await res.json().catch(() => null);
+      if (typeof out === "object" && out !== null && "url" in out && typeof out.url === "string") {
+        return { url: out.url };
+      }
+      return { error: typeof out === "object" && out !== null && "error" in out && typeof out.error === "string" ? out.error : "HTTP " + res.status };
+    } catch (err) {
+      return { error: signal.aborted ? "Stopped." : "Can't reach the server: " + err_why(err) };
+    }
+  }
+
   function write(file: string, shown: string, content: string): Out {
     const was = fs.existsSync(file) ? fs.readFileSync(file, "utf8") : "";
     fs.mkdirSync(path.dirname(file), { recursive: true });
@@ -614,23 +678,19 @@ export namespace DeviceTools {
     return { text: text_diff(shown, was, content), fail: false };
   }
 
-  function edit(cwd: string, edits: unknown): Out {
+  function edit(cwd: string, edits: Array<z.infer<typeof EDIT>>): Out {
     const files = new Map<string, { shown: string; was: string; text: string }>();
-    for (const [k, e] of listed(edits).entries()) {
-      const file  = at(cwd, String(get(e, "path")));
+    for (const [k, e] of edits.entries()) {
+      const file  = at(cwd, e.path);
       const known = files.get(file);
       const was   = known?.was ?? (fs.existsSync(file) ? fs.readFileSync(file, "utf8") : null);
       const text  = known?.text ?? was ?? "";
-      const old   = text_of(get(e, "old"));
-      const count = old === "" ? 0 : text.split(old).length - 1;
-      const why   = was === null ? "no such file" : count === 0 ? "old was not found" : count > 1 && get(e, "all") !== true ? "old matches " + count + " times; give more context, or all" : "";
+      const count = e.old === "" ? 0 : text.split(e.old).length - 1;
+      const why   = was === null ? "no such file" : count === 0 ? "old was not found" : count > 1 && e.all !== true ? "old matches " + count + " times; give more context, or all" : "";
       if (why !== "" || was === null) {
-        return { text: "Edit " + (k + 1) + " (" + String(get(e, "path")) + "): " + why + ". No file was changed.", fail: true };
+        return { text: "Edit " + (k + 1) + " (" + e.path + "): " + why + ". No file was changed.", fail: true };
       }
-      files.set(file, { shown: known?.shown ?? String(get(e, "path")), was, text: text.split(old).join(String(get(e, "new"))) });
-    }
-    if (files.size === 0) {
-      return { text: "edits is empty: give a list of {path, old, new}.", fail: true };
+      files.set(file, { shown: known?.shown ?? e.path, was, text: text.split(e.old).join(e.new) });
     }
     for (const [file, f] of files) {
       fs.writeFileSync(file, f.text);

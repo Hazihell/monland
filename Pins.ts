@@ -1,8 +1,10 @@
+import { z } from "zod";
 import type { Block, Out } from "./protocol/model.ts";
 import * as config from "./Config.ts";
 import { get, text_of } from "./lib/json.ts";
 import fs from "node:fs";
 import { Team } from "./Team.ts";
+import { tool_def } from "./Tools.ts";
 import { write_whole } from "./Write.ts";
 
 // what the mons learned about the user that must not fade with the
@@ -254,3 +256,19 @@ export function tool(args: Record<string, unknown>, mon: string, day = today()):
     }
   }
 }
+
+export const PIN = tool_def({
+  name : "pin",
+  info : "Change the pins, listed under Pinned: add one (text, from: the id of the message it came from, until: YYYY-MM-DD for a temporary one, for: who it holds for), replace one by id (only the fields given change; for moves it), unpin some by ids, or mark some used by ids.",
+  input: z.object({
+    action : z.enum(["add", "replace", "unpin", "used"]),
+    text   : z.string().optional(),
+    from   : z.int().optional(),
+    until  : z.string().describe("YYYY-MM-DD: the last day a temporary pin holds.").optional(),
+    for    : z.array(z.string()).describe("Who it holds for, with their submons: [\"all\"] for the whole team, or mons' names (\"me\": you); by default you alone.").optional(),
+    id     : z.int().optional(),
+    ids    : z.array(z.int()).optional(),
+  }),
+  who  : ["mon"],
+  run  : (args, call) => tool(args, call.who),
+});

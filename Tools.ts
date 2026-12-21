@@ -1,26 +1,20 @@
 import * as fs from "node:fs";
+import { z } from "zod";
 import type { Block, Out, Spec } from "./protocol/model.ts";
 import * as config from "./Config.ts";
 import { Owner } from "./Owner.ts";
 import { Push } from "./Push.ts";
 import { Limit } from "./Limit.ts";
 import { type Bg, type BgJob, type DeviceRequest, PING, type Slash } from "./protocol/app.ts";
-import { INT, STR, TOOLS, spec, type Skill } from "./DeviceTools.ts";
+import { DeviceTools, type Skill } from "./DeviceTools.ts";
 import { Mcp, NAME_MOST, type Lease, type Servers } from "./Mcp.ts";
-import { Memory } from "./Memory.ts";
-import { Search } from "./Search.ts";
+import type { Memory } from "./Memory.ts";
 import { Holders } from "./Holders.ts";
-import { REQUEST, Submons } from "./Submons.ts";
-import { SubmonTool } from "./SubmonTool.ts";
-import { PARTS } from "./Brief.ts";
-import { MINUTES } from "./Setup.ts";
 import * as Prompts from "./Prompts.ts";
 import { Capacity } from "./Capacity.ts";
 import { Team } from "./Team.ts";
-import * as Timer from "./lib/timer.ts";
-import * as Pins from "./Pins.ts";
-import { STATES, Todo } from "./Todo.ts";
 import { err_why } from "./lib/err.ts";
+import { input_parse } from "./lib/input.ts";
 import { get, list as items, text_of } from "./lib/json.ts";
 import { delivery_relayed, delivery_text } from "./lib/delivery.ts";
 import { MCP_PREFIX } from "./Wire.ts";
@@ -53,31 +47,58 @@ export type By = { as: "mon" } | { as: "script"; token: string } | { as: "submon
 
 const MON: By = { as: "mon" };
 
+// what a caller is offered a tool for beyond who it is: a submon's options
+// (the memory tools, the devices', their skills, the ones that change a
+// file, a message to its mon, a lead's own) or a mon's Manage mons setting
+type Need = "memory" | "devices" | "skills" | "write" | "message" | "lead" | "manage";
+
+// a mon's, beside manage
+const MINE: Need[] = ["memory", "devices", "skills", "write"];
+
+// a call of a tool: whose (who: its mon, mon: its seat), by whom, its id
+type Call<W extends By["as"] = By["as"]> = { tools: Tools; who: string; mon: MonTools; by: By & { as: W }; signal: AbortSignal; id: string };
+
+// one of the tools: its input checked against the schema the model is
+// shown before it runs, here (run) or as a request on a device; reads: it
+// only reads, so a call a restart cut runs again
+export type ToolDef<S extends z.ZodObject = z.ZodObject, W extends By["as"] = By["as"]> = {
+  name   : string;
+  info   : string;
+  input  : S;
+  who    : W[];
+  needs? : Need[];
+  reads? : boolean;
+} & ({ run(args: z.infer<S>, call: Call<W>): Out | Promise<Out> } | { device(args: z.infer<S>, call: Pick<Call<W>, "tools" | "who" | "by">): { device: string; request: DeviceRequest } });
+
+export function tool_def<S extends z.ZodObject, W extends By["as"]>(def: ToolDef<S, W>): ToolDef<S, W> {
+  return def;
+}
+
 // what became of a run timer's run: its command ended, exit 0 or not, or
 // it was killed with its device
 export type Ran = "ok" | "failed" | "gone";
 
 // a mon's place at the tools: its memory, and its chat's hooks; ran: a
-// job a run timer started (tag: what it started it with) ended
+// job a run timer started (tag: what it started it with) ended; manages:
+// its Manage mons setting is on
 export type MonTools = {
-  mem    : Memory;
-  note   : (text: string) => void;
-  report : (text: string) => void;
-  timed  : () => void;
-  ran    : (tag: string, ran: Ran, text: string) => void;
-  message: (to: string, text: string, script: string) => Promise<Out>;
-  // the mons tool, for a mon whose Manage mons setting is on
-  mons : { on: () => boolean; run: (args: Record<string, unknown>) => Out };
-  // the settings tool, a mon's own
-  settings: (args: Record<string, unknown>) => Out;
+  mem     : Memory;
+  note    : (text: string) => void;
+  report  : (text: string) => void;
+  timed   : () => void;
+  ran     : (tag: string, ran: Ran, text: string) => void;
+  manages : () => boolean;
 };
 
 // what the mons share: their notes on devices and MCP servers go to the
-// oldest active mon
+// oldest active mon; a submon's jobs: the task it is on (asks), and its
+// report of one taken, if it can take it
 type Hub = {
   note   : (text: string) => void;
   change : () => void;
   off    : () => string[];
+  asks   : (submon: string) => number;
+  taken  : (submon: string, key: string, text: string) => boolean;
 };
 
 export type Tools = {
@@ -92,6 +113,8 @@ export type Tools = {
   kept    : Map<string, Kept>;
   // when the server started
   since   : number;
+  // each caller's tools by name, in the order they are listed
+  defs    : Map<By["as"], Map<string, ToolDef>>;
 };
 
 export const SEARCHES = 10;
@@ -103,138 +126,74 @@ const LOOK = 3000;
 // the most a notification says
 const NOTIFY = 1000;
 
-// the tools a script may call as its token's mon's (Script)
-const SCRIPTED = ["message", "submon", "notify"];
-
-const OWN: Spec[] = [
-  spec("zoom", "Open the line id+n of the view into the two lines of n/2 under it; n = 1 gives the message whole, with its images. A long text comes in pages from character at, saying where to go on. With mon, a line of that mon's memory, by its name.", { id: INT, n: INT, at: INT, mon: STR }, ["id"]),
-  spec("search", "Search every message in this chat for a literal, case-insensitive word or phrase (1–500 characters), however old. Returns oldest first: message id, UTC date, kind and a short matching excerpt; zoom(id, 1) opens the full message. since/until are inclusive YYYY-MM-DD dates. limit defaults to 20, at most 100. after continues after a message id. No regular expressions.", { query: STR, since: STR, until: STR, limit: INT, after: INT }, ["query"]),
-  spec("date", "The date and time of message id.", { id: INT }, ["id"]),
-];
-const todo = (sub: boolean): Spec => spec("todo", "Your todo list, kept across turns, summaries and server restarts, and shown to the user, who may tick, add and edit items too. Keep it for work of several steps or topics, and for what the user leaves for later: add items as they come up, set the one you work on doing and each done once it is, so it always shows where things stand. " + (sub ? "Its open and doing items" : "Set an item waiting for what needs the user (an answer, a decision, an approval): it is listed for them with every mon's waiting items on one screen. Its text says what you need from them, with the full link when there is one; its note, if you want one, holds proof, options or longer context (markdown, at most 2000 characters; \"\": none), and only show gives it back. It may carry options, up to 4 short answers (one line, at most 80 characters each) the user can pick with a tap; they go once it stops waiting. Waiting is only a label and never blocks you: go on with other work. A message of the user's that links the item (/m/<your id>/todo#<id>) is about it; the item stays waiting until you set it open, doing or done once you acted on the answer. Its open, doing and waiting items") + " are put in your context as you work, outside any summary; done ones only the user sees. show: the list as it is now, the user's changes too. add: items, each with its text and, to group it by, a topic. update: items by id, only the fields given change (topic \"\": none). move: the item id to position to (1: the top). remove: items by ids. Each answers with the whole list.", {
-  action : { type: "string", enum: ["show", "add", "update", "move", "remove"] },
-  items  : { type: "array", items: { type: "object", properties: { id: INT, text: STR, state: { type: "string", enum: STATES.filter((s) => !sub || s !== "waiting") }, topic: STR, ...(sub ? {} : { note: STR, options: { type: "array", items: STR } }) } } },
-  id     : INT,
-  to     : INT,
-  ids    : { type: "array", items: INT },
-}, ["action"]);
-// the submon tool's setup action
-const SETUP = "setup: what each new worktree of a repo runs before its first turn, so it doesn't start bare (no dependencies, no gitignored env files): repo and command set it, an empty command clears it, no command shows it, no repo lists them all. The command runs in the worktree with your shell, with MONHIVE_REPO (the repo's main checkout) and MONHIVE_WORKTREE set, for at most " + MINUTES + " minutes, after the gitignored files the repo's .worktreeinclude names are copied in; one that fails is told to the submon in its first message, with its last lines.";
-const COMMAND = { type: "string", description: "Setup: a shell command, such as cp \"$MONHIVE_REPO\"/.env* . 2>/dev/null; bun install --frozen-lockfile" };
-const UNSCHEDULE = spec("unschedule", "Cancel a timer, by its id.", { id: STR }, ["id"]);
-const ZONE = { type: "string", description: "An IANA time zone, such as Europe/Amsterdam or UTC." };
-// built at each listing: the submon tool names the models offered now,
-// which Settings change while Monhive runs
-const mon_tools = (): Spec[] => [
-  spec("schedule", "Schedule a message to yourself (action wake, the default): at its time it reaches you as a new message from the timer, starting \"[Timer id]\", and starts a turn as a report does, whether or not the user is online. Write the message as the task to do then, whole: by then this turn is far back in the view. Or a command (action run): at its time it runs on device as a background job of yours, with MONHIVE_TOKEN and MONHIVE_URL set so it can call `monhive message`, `monhive notify` and `monhive submon` as you, and wakes no one: the script decides whether to (its message is only a label). A run its device is offline for runs once the device is back; one still running when the next comes skips that one; you get one message when failures runs in a row failed, and another only after a run succeeds. Give `at` for once, or `cron` for again and again, and the time zone both are read in (the user's).", {
-    action  : { type: "string", enum: ["wake", "run"] },
-    message : STR,
-    at      : { type: "string", description: "Once: YYYY-MM-DD HH:MM, in zone." },
-    cron    : { type: "string", description: "Again and again: minute hour day month weekday, as cron, in zone (\"0 8 * * mon-fri\": weekdays at 08:00); a wake's times at least 5 minutes apart, a run's at least one." },
-    zone    : ZONE,
-    device  : { type: "string", description: "Run: the device its command runs on, one listed under Devices." },
-    command : { type: "string", description: "Run: a shell command, run in your scratch folder there." },
-    failures: { type: "integer", description: "Run: how many runs in a row fail before you're told; default 3." },
-  }, ["zone"]),
-  spec("schedules", "List the chat's timers: id, when each comes next, its message or command.", {}, []),
-  UNSCHEDULE,
-  spec("message", "Message another mon of the team, by name. Only send useful messages: no thanks, confirmations, acknowledgements. A message that needs no answer gets none. It lands in their chat as a new message from you, starting \"[your name]\", and starts a turn there; one at work gets it right after its current tool calls. No one answers by itself: the only way to answer a mon is to call message to it, and your plain reply stays in your own chat, for the user. A submon's message is answered with the submon tool, never with this one.", { mon: STR, text: STR }, ["mon", "text"]),
-  spec("pin", "Change the pins, listed under Pinned: add one (text, from: the id of the message it came from, until: YYYY-MM-DD for a temporary one, for: who it holds for), replace one by id (only the fields given change; for moves it), unpin some by ids, or mark some used by ids.", {
-    action : { type: "string", enum: ["add", "replace", "unpin", "used"] },
-    text   : STR,
-    from   : INT,
-    until  : { type: "string", description: "YYYY-MM-DD: the last day a temporary pin holds." },
-    for    : { type: "array", items: STR, description: "Who it holds for, with their submons: [\"all\"] for the whole team, or mons' names (\"me\": you); by default you alone." },
-    id     : INT,
-    ids    : { type: "array", items: INT },
-  }, ["action"]),
-  SUBMON(false),
-  spec("notify", "Send the user a notification now, on every device where they turned notifications on: text, and url, what a tap opens (a page of this app, such as /m/<your id>, or a web address; by default your chat). Your replies notify them already when they're away: use this only for what they asked to be told of.", { text: STR, url: STR }, ["text"]),
-  spec("limits_reset", "Wake every call on this server waiting for an AI service's usage limit (other turns, summaries), when the user says a limit was reset early. Each asks again once; one still limited waits again.", {}, []),
-];
-// the submon tool: a mon's, or (lead) a lead's, whose submons lead none
-const SUBMON = (lead: boolean): Spec => spec("submon", "Your submons, each on one task, run on their own for as long as it takes, through server restarts, each in its own folder on this server's computer (with a repo, its own worktree), with that computer's tools of its provider (files, shell, web) and Monhive's device tools. start: tasks, started at once in one call, their names returned at once; none starts while this computer is nearly out of memory. How many is your judgment: estimate what each needs from the project and the work (builds, installs, browsers and test suites take cores and gigabytes each; reading, searching and reviewing take little), leave room for other mons and the user's own work, mind the usage limits (many at once reach them sooner), and start fewer when unsure: more can start as these finish. Each turn, start and list tell this computer's free cores and memory and what the running ones use; list and read tell what each uses now and the most it used in its run (after a while, and kept once it ends), so you learn what a kind of task costs. It asks no one, and never waits on you while it runs: what it can't settle comes in its result. You get a message \"[Submon name] done: …\" with its last reply, its result, once its work is over" + (lead ? "" : " (a lead's, once none of its submons runs and no timer or message of its is left)") + ", \"failed: …\" at once" + (lead ? "" : " (a lead's submons go on)") + ", or \"stopped: …\" if someone else stops it; and \"[Submon name] says: …\" for each message it sends you while it works; " + (lead ? "each reaches you in your run, or starts your next run once this one is over, so end your run rather than wait for one, read it to check, or schedule a check. Your own result reaches your mon only once none of your submons runs and no timer or message of yours is left." : "each starts your turn, so don't wait for one, read it to check, or schedule a check.") + " send: a message (text) to it, by name: mode steer (default: into its work now) or queue (for its next run, once this one ends); to one done or stopped it starts a new run where it left off. A task, or a message that starts a run (queued, or to one done or stopped), that starts with a skill's /name invokes that skill as the user typing it would, on a Claude or ChatGPT plan: the user's skills and its provider's own. read: its state, what it waits on, what it uses, its result and its latest lines; after (a line's number) and n for its log from there. stop: stop it at once (why: for its record; its folder stays)" + (lead ? "" : "; a lead's submons stop with it and its timers are cancelled, its run over or not") + ". list: your submons" + (lead ? "" : ", each lead's submons under it") + ", with what each uses, and this computer's free cores and memory. archive: remove its folder, worktree and branch once its work is merged or not wanted (force: even with commits or changes found nowhere else); a repo's gitignored paths that tools make again can be listed with `git config --add monhive.rebuildable PATH` in the repo, so archiving deletes them" + (lead ? "." : "; a lead's submons are archived with it. " + SETUP), {
-  action  : { type: "string", enum: ["start", "send", "read", "stop", "list", "archive", ...(lead ? [] : ["setup"])] },
-  tasks   : { type: "array", items: { type: "object", properties: {
-    task   : { type: "string", description: "Its whole brief: it knows only this, what the other options give it, and the pins." },
-    name   : { type: "string", description: "1 to 40 lowercase letters, digits and dashes, none of " + (lead ? "your mon's" : "your") + " other submons'; by default a new one." },
-    model  : { type: "string", description: "Its model, one offered here; by default, " + (lead ? "your mon's" : "yours") + ". Set it only when the user asks for that model or vendor, since another vendor may cost more. A repo needs a Claude plan's model." },
-    effort : { type: "string", description: "How hard it thinks, one of its model's own levels (" + SubmonTool.efforts() + "); by default, as hard as " + (lead ? "your mon" : "you") + ", or its model's default level if it has no level of that name." },
-    memory : { type: "boolean", description: "Whether it starts with " + (lead ? "your mon's" : "your") + " view and can zoom, search and date " + (lead ? "its" : "your") + " memory; by default true without a repo, false with one." },
-    repo   : { type: "string", description: "A git repo's folder on this server's computer (~ is the home folder): it works in its own worktree, on a new branch (branch) from base. Without, in a folder of its own." },
-    base   : { type: "string", description: "The ref its worktree starts from; by default the repo's HEAD." },
-    branch : { type: "string", description: "With repo and write true: its new branch's name, one the repo doesn't have yet; default monhive/<name>." },
-    write  : { type: "boolean", description: "false: a worktree at base on no branch, its edit tools denied, removed when its run ends: for reviews and research. Default true." },
-    mcp    : { type: "boolean", description: "Whether it gets the devices' MCP tools; default true." },
-    browser: { type: "boolean", description: "Whether it gets a headless browser of its own (when agent-browser is on this server's computer); default true." },
-    parts  : { type: "array", items: { type: "string", enum: [...PARTS] }, description: "In place of memory, mcp and browser: every part of " + (lead ? "your mon's" : "your") + " context it starts with (view: " + (lead ? "its" : "your") + " view and memory tools; pins; devices: the devices and their tools; skills; mcp; browser). [] for a bare submon: only its brief, how to report, its todo list and its provider's own tools. Default: as memory, mcp and browser say, the rest all." },
-    report : { type: "string", enum: ["mon", "none"], description: "none: nothing it does wakes you; read it for its result. Default mon: it reports to you." },
-    ephemeral: { type: "boolean", description: "true: archived once its run is over, its folder and transcript removed, its record kept. Default false." },
-    ...(lead ? {} : { lead: { type: "boolean", description: "true: a lead, which starts submons of its own, for work that outlasts one run, such as a program of changes it hands out, checks and sees through: it gets this tool (its submons get none) and the schedule tool, for timers of its own; its submons' ends and its timers each reach it in its run, or start its next one. Not with ephemeral. Default false." } }),
-  }, required: ["task"] } },
-  name    : { type: "string", description: "The submon's name, for send, read, stop and archive." },
-  text    : STR,
-  mode    : { type: "string", enum: ["steer", "queue"] },
-  request : { type: "string", description: REQUEST },
-  after   : INT,
-  n       : INT,
-  why     : STR,
-  force   : { type: "boolean" },
-  ...(lead ? {} : { repo: { type: "string", description: "Setup: the repo's folder (~ is the home folder)." }, command: COMMAND }),
-}, ["action"]);
-// what a submon that reports to whoever started it gets beside its tools
-const MESSAGE = spec("message", "Message whoever started you, now, while you work: it reaches them as \"[Submon <your name>] says: …\", and you don't wait for an answer. Only for what they need before your result, which reaches them by itself once you're done.", { text: STR }, ["text"]);
-// what a lead gets beside a submon's tools: its submon tool, and timers
-// of its own
-const LEAD = (): Spec[] => [
-  SUBMON(true),
-  spec("schedule", "Schedule a message to yourself: at its time it reaches you as a new message from the timer, starting \"[Timer id]\", in your run if you're at work, else it starts your next run. Write the message as the task to do then, whole: by then this run is far back. Give `at` for once, or `cron` for again and again, and the time zone both are read in. Your timers are cancelled when you're stopped or archived.", {
-    message : STR,
-    at      : { type: "string", description: "Once: YYYY-MM-DD HH:MM, in zone." },
-    cron    : { type: "string", description: "Again and again: minute hour day month weekday, as cron, in zone (\"0 * * * *\": hourly), its times at least 5 minutes apart." },
-    zone    : ZONE,
-  }, ["message", "zone"]),
-  spec("schedules", "List your timers: id, when each comes next, its message.", {}, []),
-  UNSCHEDULE,
-];
-const MONS = spec("mons", "Manage the team's mons: list them (archived ones too), show one's settings by name, its system prompt included, create one (name, about: one line for the chat list and the other mons, prompt: its system prompt, by default the standard one), edit one by name, yourself too (only the fields given change; the answer says what changed), archive one by name (its chat and memory stay, and Settings or restore brings it back) or restore an archived one. No mon is ever deleted here. Create, edit, archive or restore only when the user asked for that change, or agreed to what you proposed; to brief a new mon, message it after creating it.", {
-  action : { type: "string", enum: ["list", "show", "create", "edit", "archive", "restore"] },
-  name   : STR,
-  rename : { type: "string", description: "Edit: its new name." },
-  about  : STR,
-  prompt : { type: "string", description: "Its whole system prompt; an edit keeps the old one in its history, which the user can revert to." },
-  picture: { type: "string", description: "Edit: head-01 to head-24, or a picture show gave." },
-  account: { type: "string", description: "Edit: its Claude account, one show lists as signed in." },
-  model  : { type: "string", description: "Edit: the model its chat runs on, one show lists as offered." },
-  effort : { type: "string", description: "Edit: how hard its model thinks, one of the levels show lists." },
-  mcp    : { type: "object", additionalProperties: { type: "boolean" }, description: "Edit: MCP servers by name, each true (on) or false (off); this switches them for every mon." },
-}, ["action"]);
-const SETTINGS = spec("settings", "Your own settings, the ones the user sees in your settings in the app. show: each of them, your system prompt, your worktree setups and the instructions for all mons. set: only the fields given change, each checked first, and the answer says what changed, before → after; a changed system prompt keeps the old one in your prompt history, for the user to revert to in the app. Changes apply from your next turn. Change a setting only when the user asked for that change, or agreed to what you proposed. Manage mons, your Claude account and the MCP servers are the user's to change, in the app.", {
-  action   : { type: "string", enum: ["show", "set"] },
-  name     : { type: "string", description: "Set: your new name." },
-  about    : { type: "string", description: "Set: your one line for the chat list and the other mons." },
-  picture  : { type: "string", description: "Set: a drawn look, av:shape.eyes.glasses.extra.body.detail, of the parts show lists." },
-  prompt   : { type: "string", description: "Set: your whole system prompt: lasting rules only, never a one-time step or setup." },
-  instructions: { type: "string", description: "Set: the instructions for all mons, one text every mon's system prompt carries, yours included; \"\" for none. The text before is kept in its history. Change it only when the user asks." },
-  model    : { type: "string", description: "Set: the model your chat runs on, one show lists as offered; vendor:model for another vendor's." },
-  effort   : { type: "string", description: "Set: how hard your model thinks, one of the levels show lists." },
-  overview : { type: "boolean", description: "Set: Overview, the newest lines of every other mon's memory in each turn." },
-  overview_lines: { type: "integer", description: "Set: Overview's lines per mon." },
-}, ["action"]);
-const DEVICE = { device: { type: "string", description: "The name of the device to run on, one listed under Devices." } };
-const KIT: Spec[] = TOOLS.map((t) => {
-  const schema = t.schema as { properties: object; required: string[] };
-  const info = t.info + " It runs on the device named; a relative path is in your scratch folder there, and ~ is the home folder.";
-  return spec(t.name, info, { ...DEVICE, ...schema.properties }, ["device", ...schema.required]);
-});
+const DEVICE = z.string().describe("The name of the device to run on, one listed under Devices.");
 // the devices' tools that change a file
 const EDITS = ["write", "edit"];
-// Monhive's own tools that only read, run again after a restart cut them
-const READS = [...OWN.map((t) => t.name), "schedules"];
+const DEVICES: ToolDef[] = DeviceTools.TOOLS.map((t) => tool_def({
+  name   : t.name,
+  info   : t.info + " It runs on the device named; a relative path is in your scratch folder there, and ~ is the home folder.",
+  input  : z.object({ device: DEVICE, ...t.input.shape }),
+  who    : ["mon", "submon"],
+  needs  : EDITS.includes(t.name) ? ["devices", "write"] : ["devices"],
+  device : ({ device, ...input }, call) => ({ device, request: { name: t.name, input, cwd: call.who, ...(call.by.as === "submon" ? { submon: call.by.id, task_index: call.tools.hub.asks(call.by.id) } : {}) } }),
+}));
+const SKILL = tool_def({
+  name   : "skill",
+  info   : "Load a skill listed under Skills, when a task matches its description, before you do the task, then follow it: its SKILL.md, with the folder its other files are in on that device (read or run them there with your other tools).",
+  input  : z.object({ device: DEVICE, name: z.string() }),
+  who    : ["mon", "submon"],
+  needs  : ["skills"],
+  device : (args) => ({ device: args.device, request: { name: "skill", input: { name: args.name }, cwd: "main" } }),
+});
+export const DEVICE_TOOLS = [...DEVICES, SKILL];
+
+export const NOTIFY_TOOL = tool_def({
+  name : "notify",
+  info : "Send the user a notification now, on every device where they turned notifications on: text, and url, what a tap opens (a page of this app, such as /m/<your id>, or a web address; by default your chat). Your replies notify them already when they're away: use this only for what they asked to be told of.",
+  input: z.object({ text: z.string(), url: z.string().optional() }),
+  who  : ["mon", "script"],
+  run  : (args, call) => notify(call.who, args.text.trim(), (args.url ?? "").trim()),
+});
+
+export const LIMITS_TOOL = tool_def({
+  name : "limits_reset",
+  info : "Wake every call on this server waiting for an AI service's usage limit (other turns, summaries), when the user says a limit was reset early. Each asks again once; one still limited waits again.",
+  input: z.object({}),
+  who  : ["mon"],
+  run  : () => {
+    const n = Limit.resume();
+    const held = Holders.poke();
+    const woke = "Woke " + n + " call" + (n === 1 ? "" : "s") + " waiting for a usage limit" + (held === 0 ? "" : ", and told " + held + " running submon" + (held === 1 ? " or held turn" : "s or held turns") + " to ask again if one waits") + "; any still limited waits again.";
+    return { text: n + held === 0 ? "No call was waiting for a usage limit." : woke, fail: false };
+  },
+});
+
 // what a call a restart cut gets, when running it again could do twice
 // what it did
 const UNKNOWN: Out = { text: "The server restarted during this call, so whether it ran is unknown: check before calling it again.", fail: true };
-const SKILL: Spec = spec("skill", "Load a skill listed under Skills, when a task matches its description, before you do the task, then follow it: its SKILL.md, with the folder its other files are in on that device (read or run them there with your other tools).", { ...DEVICE, name: STR }, ["device", "name"]);
+
+// the JSON Schema of a tool's input, as the vendors are given it
+function schema_of(input: z.ZodObject): object {
+  const { $schema, ...schema } = z.toJSONSchema(input, { io: "input", override: (x) => plain(x.jsonSchema) });
+  return { ...schema, required: schema.required ?? [] };
+}
+
+// what zod adds that the model needs no word of (a whole number's safe
+// range, a record's string keys, a loose object's any other field), and an
+// array's least length after its items, as the vendors were always given it
+function plain(schema: Record<string, unknown>): void {
+  if (schema.minimum === Number.MIN_SAFE_INTEGER && schema.maximum === Number.MAX_SAFE_INTEGER) {
+    delete schema.minimum;
+    delete schema.maximum;
+  }
+  delete schema.propertyNames;
+  if (schema.minItems !== undefined) {
+    const { minItems } = schema;
+    delete schema.minItems;
+    schema.minItems = minItems;
+  }
+  if (JSON.stringify(schema.additionalProperties) === "{}") delete schema.additionalProperties;
+}
 
 // a path where it really is on this computer; as given if it isn't here
 function real(p: string): string {
@@ -245,13 +204,40 @@ function real(p: string): string {
   }
 }
 
+// a notification to every browser of the owner's with them on, as
+// who's; url: what a tap opens, a path of the app or a web page ("": who's
+// chat)
+function notify(who: string, text: string, url: string): Out {
+  const name = Team.get(who)?.name ?? who;
+  if (text === "" || text.length > NOTIFY) {
+    return { text: "A notification's text has 1 to " + NOTIFY + " characters.", fail: true };
+  }
+  if (url !== "" && !(/^\/(?!\/)/.test(url) || /^https?:\/\/[^\s]+$/i.test(url))) {
+    return { text: "url is a path of this app (/m/…) or an http(s) address.", fail: true };
+  }
+  Push.notify(Owner.open(), text, { title: name, url: url || "/m/" + who, tag: "notify-" + who });
+  return { text: "Sent to the user's notifications.", fail: false };
+}
+
 export namespace Tools {
 
-  export function serve(hub: Hub): Tools {
+  // defs: the tools, in the order each caller is offered them
+  export function serve(hub: Hub, defs: ToolDef[]): Tools {
     const run = (device: string, request: DeviceRequest, signal: AbortSignal) => on_device(tools, device, request, signal, crypto.randomUUID());
     const mcp = Mcp.servers((text) => hub.note(text), run, (device) => live(tools.devices.get(device)), () => hub.off());
-    const tools: Tools = { devices: new Map(), mons: new Map(), mcp, leases: new Map(), left: false, hub, short: new Map(), kept: new Map(), since: Date.now() };
+    const tools: Tools = { devices: new Map(), mons: new Map(), mcp, leases: new Map(), left: false, hub, short: new Map(), kept: new Map(), since: Date.now(), defs: new Map() };
+    defs.forEach((def) => register(tools, def));
     return tools;
+  }
+
+  function register(tools: Tools, def: ToolDef): void {
+    for (const who of def.who) {
+      const theirs = tools.defs.get(who) ?? new Map<string, ToolDef>();
+      if (theirs.has(def.name)) {
+        throw new Error("Two tools " + def.name + " for a " + who + ".");
+      }
+      tools.defs.set(who, theirs.set(def.name, def));
+    }
   }
 
   // id, dir: the mon whose store the chat's media are in, and whose
@@ -348,13 +334,21 @@ export namespace Tools {
   }
 
   // the same for every mon of the same settings, so one cached copy
-  // serves them all; sub: the ones a submon may be offered
-  export function list(sub = false, manage = false): Spec[] {
-    return sub ? [...OWN, todo(true), ...KIT, SKILL] : [...OWN, todo(false), ...mon_tools(), SETTINGS, ...(manage ? [MONS] : []), ...KIT, SKILL];
+  // serves them all; has: what the caller is offered tools for
+  function list(tools: Tools, by: By["as"], has: readonly Need[]): Spec[] {
+    return [...(tools.defs.get(by)?.values() ?? [])].filter((def) => fits(def, has)).map((def) => ({ name: def.name, info: def.info, schema: schema_of(def.input) }));
   }
 
-  function listed(tools: Tools, who: string): Spec[] {
-    return list(false, tools.mons.get(who)?.mons.on() === true);
+  function fits(def: ToolDef, has: readonly Need[]): boolean {
+    return (def.needs ?? []).every((need) => has.includes(need));
+  }
+
+  function mine(tools: Tools, who: string): Need[] {
+    return tools.mons.get(who)?.manages() === true ? [...MINE, "manage"] : MINE;
+  }
+
+  export function listed(tools: Tools, who: string): Spec[] {
+    return list(tools, "mon", mine(tools, who));
   }
 
   export function off(tools: Tools): string[] {
@@ -371,120 +365,42 @@ export namespace Tools {
   // a script's call of one of its mon's tools, as the mon's own call
   // of it
   export async function scripted(tools: Tools, who: string, by: string, name: string, args: Record<string, unknown>, signal: AbortSignal): Promise<Out> {
-    if (!SCRIPTED.includes(name)) {
-      return { text: "No tool " + name + " for a script: " + SCRIPTED.join(", ") + ".", fail: true };
+    const theirs = tools.defs.get("script") ?? new Map<string, ToolDef>();
+    if (!theirs.has(name)) {
+      return { text: "No tool " + name + " for a script: " + [...theirs.keys()].join(", ") + ".", fail: true };
     }
     const id = crypto.randomUUID();
     return await call(tools, who, name, args, signal, id, { as: "script", token: by });
   }
 
   export async function call(tools: Tools, who: string, name: string, args: Record<string, unknown>, signal: AbortSignal, id: string, by: By = MON): Promise<Out> {
-    const mine = tools.mons.get(who);
-    if (mine === undefined) {
+    const mon = tools.mons.get(who);
+    if (mon === undefined) {
       return { text: "No mon " + who + ".", fail: true };
     }
-    const mem = mine.mem;
-    switch (name) {
-      case "zoom": {
-        const other = args.mon !== undefined;
-        const them = other ? Team.by_name(text_of(args.mon)) : null;
-        const there = !other ? mine : them === null || them.archived !== 0 ? undefined : mon_of(tools, them.id);
-        if (there === undefined) {
-          return { text: "No mon " + text_of(args.mon) + " in the team.", fail: true };
-        }
-        const id = Number(args.id);
-        const n = Number(args.n ?? 1);
-        const at = Number(args.at ?? 0);
-        const imgs = n === 1 && at === 0 ? Memory.images(there.mem, id) : [];
-        return { text: Memory.zoom(there.mem, id, n, at), fail: false, imgs };
-      }
-      case "date": {
-        return { text: Memory.date(mem, Number(args.id)), fail: false };
-      }
-      case "search": {
-        try {
-          const found = await Search.find(mem, text_of(args.query, ""), {
-            since: args.since === undefined ? undefined : text_of(args.since, ""),
-            until: args.until === undefined ? undefined : text_of(args.until, ""),
-            limit: args.limit === undefined ? undefined : Number(args.limit),
-            after: args.after === undefined ? undefined : Number(args.after),
-          }, signal);
-          const lines = found.hits.map((hit) => "#" + hit.id + " " + hit.date.slice(0, 10) + " " + hit.kind + ": " + hit.text);
-          return { text: lines.length === 0 ? "Nothing in this chat matches." : lines.join("\n") + (found.more ? "\n(more matched: continue with after=" + found.hits.at(-1)?.id + ", or narrow the dates.)" : ""), fail: false };
-        } catch (err) {
-          return { text: err_why(err), fail: true };
-        }
-      }
-      case "schedule": {
-        if (by.as === "submon") {
-          return Submons.schedule(by.id, Timer.timer_new({ message: args.message, at: args.at, cron: args.cron, zone: args.zone }, Date.now()));
-        }
-        const timer = Timer.timer_new(args, Date.now());
-        const run = typeof timer === "string" ? undefined : timer.run;
-        if (run !== undefined && !tools.devices.has(run.device)) {
-          return { text: "No device " + run.device + " is known: one of " + ([...tools.devices.keys()].join(", ") || "none") + ".", fail: true };
-        }
-        return schedule(mine, timer);
-      }
-      case "pin": {
-        return Pins.tool(args, who);
-      }
-      case "todo": {
-        return by.as === "submon" ? Todo.tool(by.id, args, true) : Todo.tool(who, args);
-      }
-      case "mons": {
-        return mine.mons.on() ? mine.mons.run(args) : { text: "Your Manage mons setting is off.", fail: true };
-      }
-      case "settings": {
-        return mine.settings(args);
-      }
-      case "schedules": {
-        if (by.as === "submon") {
-          return Submons.schedules(by.id);
-        }
-        const lines = mem.timers.map(Timer.timer_line);
-        return { text: lines.length === 0 ? "No timers." : lines.join("\n"), fail: false };
-      }
-      case "unschedule": {
-        const id = String(args.id);
-        if (by.as === "submon") {
-          return Submons.unschedule(by.id, id);
-        }
-        return unschedule(mine, id) ? { text: "Cancelled " + id + ".", fail: false } : { text: "No timer " + id + ".", fail: true };
-      }
-      case "message": {
-        if (by.as === "submon") {
-          return Submons.message(by.id, id, text_of(args.text));
-        }
-        return await mine.message(text_of(args.mon), text_of(args.text), by.as === "script" ? by.token : "");
-      }
-      case "submon": {
-        return await SubmonTool.tool(who, args, by);
-      }
-      case "notify": {
-        return notify(who, text_of(args.text).trim(), text_of(args.url).trim());
-      }
-      case "limits_reset": {
-        const n = Limit.resume();
-        const held = Holders.poke();
-        const woke = "Woke " + n + " call" + (n === 1 ? "" : "s") + " waiting for a usage limit" + (held === 0 ? "" : ", and told " + held + " running submon" + (held === 1 ? " or held turn" : "s or held turns") + " to ask again if one waits") + "; any still limited waits again.";
-        return { text: n + held === 0 ? "No call was waiting for a usage limit." : woke, fail: false };
-      }
-      default: {
-        const at = request_of(who, name, args, by);
-        return on_device(tools, at.device, at.request, signal, id);
-      }
+    const def = tools.defs.get(by.as)?.get(name);
+    if (def === undefined) {
+      return { text: "No tool " + name + ".", fail: true };
     }
+    const parsed = input_parse(name, def.input, args);
+    if (typeof parsed === "string") {
+      return { text: parsed, fail: true };
+    }
+    if ("device" in def) {
+      const at = def.device(parsed, { tools, who, by });
+      return await on_device(tools, at.device, at.request, signal, id);
+    }
+    return await def.run(parsed, { tools, who, mon, by, signal, id });
   }
 
-  // the device and request a tool of the devices' runs as: in who's folder,
-  // as the submon's that called it, if one did
-  function request_of(who: string, name: string, args: Record<string, unknown>, by: By): { device: string; request: DeviceRequest } {
-    if (name === "skill") {
-      return { device: String(args.device), request: { name, input: { name: String(args.name) }, cwd: "main" } };
+  // the device and request a call of a device's tool runs as; null for a
+  // call of another tool, or one its schema refuses
+  function at_device(tools: Tools, who: string, def: ToolDef | undefined, args: Record<string, unknown>, by: By): { device: string; request: DeviceRequest } | null {
+    if (def === undefined || !("device" in def)) {
+      return null;
     }
-    const { device, ...input } = args;
-    return { device: String(device), request: { name, input, cwd: who, ...(by.as === "submon" ? { submon: by.id, task_index: Submons.asks(by.id) } : {}) } };
+    const parsed = input_parse(def.name, def.input, args);
+    return typeof parsed === "string" ? null : def.device(parsed, { tools, who, by });
   }
 
   // Monhive's tools a submon of who's is offered, as its options say:
@@ -494,8 +410,8 @@ export namespace Tools {
   export function kit(tools: Tools, who: string, as: { memory: boolean; mcp: boolean; write: boolean; devices: boolean; skills: boolean; message: boolean; lead: boolean }): Spec[] {
     const servers = !as.mcp ? [] : [...lease_of(tools, who).values()].sort((a, b) => Mcp.by_name(a.conf.name, b.conf.name));
     const mcp = servers.flatMap((s) => Mcp.kept(s) ?? []);
-    const own = list(true).filter((t) => (as.memory || !OWN.includes(t)) && (as.devices || !KIT.includes(t)) && (as.skills || t !== SKILL) && (as.write || !EDITS.includes(t.name)));
-    return [...own, ...(as.message ? [MESSAGE] : []), ...(as.lead ? LEAD() : []), ...mcp.filter((t) => t.name.length <= NAME_MOST - MCP_PREFIX.length)];
+    const has = (["memory", "devices", "skills", "write", "message", "lead"] as const).filter((need) => as[need]);
+    return [...list(tools, "submon", has), ...mcp.filter((t) => t.name.length <= NAME_MOST - MCP_PREFIX.length)];
   }
 
   export async function turn_kit(tools: Tools, who: string): Promise<{ kit: Spec[]; notes: Record<string, { notes: string[]; count: () => void }> }> {
@@ -511,15 +427,13 @@ export namespace Tools {
   // the server, so a call soon after the server started waits a while for
   // its device to be back
   export async function held_call(tools: Tools, who: string, name: string, args: Record<string, unknown>, id: string, again: boolean, signal: AbortSignal, by: By): Promise<Out> {
-    const devices = name === SKILL.name || KIT.some((t) => t.name === name);
-    if (devices) {
-      const { device } = request_of(who, name, args, by);
-      while (!live(tools.devices.get(device)) && Date.now() - tools.since < GRACE && !signal.aborted) {
+    const def = tools.defs.get(by.as)?.get(name);
+    if (def !== undefined && (by.as !== "mon" || fits(def, mine(tools, who)))) {
+      const at = at_device(tools, who, def, args, by);
+      while (at !== null && !live(tools.devices.get(at.device)) && Date.now() - tools.since < GRACE && !signal.aborted) {
         await Bun.sleep(100);
       }
-    }
-    if ((by.as === "mon" ? listed(tools, who) : [...list(true), MESSAGE, ...LEAD()]).some((t) => t.name === name)) {
-      return again && !devices && !READS.includes(name) ? UNKNOWN : await call(tools, who, name, args, signal, id, by);
+      return again && !("device" in def) && def.reads !== true ? UNKNOWN : await call(tools, who, name, args, signal, id, by);
     }
     const mcp = Mcp.find(lease_of(tools, who), name);
     if (mcp === null) {
@@ -537,10 +451,11 @@ export namespace Tools {
   // the device's request again, so the device neither stops it nor runs it
   // twice; a device not back in time leaves its outcome unknown
   export function adopt(tools: Tools, who: string, name: string, args: Record<string, unknown>, id: string, by: By): void {
-    if (tools.kept.has(id) || !(name === SKILL.name || KIT.some((t) => t.name === name))) {
+    const at = tools.kept.has(id) ? null : at_device(tools, who, tools.defs.get(by.as)?.get(name), args, by);
+    if (at === null) {
       return;
     }
-    const { device, request } = request_of(who, name, args, by);
+    const { device, request } = at;
     const { promise, resolve } = Promise.withResolvers<Out>();
     const k: Kept = { device, request, out: promise, end: resolve, tracked: false, settled: false };
     tools.kept.set(id, k);
@@ -554,47 +469,6 @@ export namespace Tools {
 
   export function mon_of(tools: Tools, id: string): MonTools | undefined {
     return tools.mons.get(id);
-  }
-
-  // a notification to every browser of the owner's with them on, as
-  // who's; url: what a tap opens, a path of the app or a web page ("": who's
-  // chat)
-  function notify(who: string, text: string, url: string): Out {
-    const name = Team.get(who)?.name ?? who;
-    if (text === "" || text.length > NOTIFY) {
-      return { text: "A notification's text has 1 to " + NOTIFY + " characters.", fail: true };
-    }
-    if (url !== "" && !(/^\/(?!\/)/.test(url) || /^https?:\/\/[^\s]+$/i.test(url))) {
-      return { text: "url is a path of this app (/m/…) or an http(s) address.", fail: true };
-    }
-    Push.notify(Owner.open(), text, { title: name, url: url || "/m/" + who, tag: "notify-" + who });
-    return { text: "Sent to the user's notifications.", fail: false };
-  }
-
-  function schedule(mon: MonTools, timer: Timer.Timer | string): Out {
-    const mem = mon.mem;
-    if (typeof timer !== "string" && mem.timers.length >= Timer.TIMERS) {
-      timer = "The chat has " + Timer.TIMERS + " timers, the most it keeps: cancel one first.";
-    }
-    if (typeof timer === "string") {
-      return { text: timer, fail: true };
-    }
-    mem.timers = [...mem.timers, timer];
-    Memory.save(mem);
-    mon.timed();
-    return { text: "Scheduled " + timer.id + ": " + Timer.timer_when(timer) + ".", fail: false };
-  }
-
-  export function unschedule(mon: Pick<MonTools, "mem" | "timed">, id: string): boolean {
-    const mem = mon.mem;
-    const left = mem.timers.filter((t) => t.id !== id);
-    if (left.length === mem.timers.length) {
-      return false;
-    }
-    mem.timers = left;
-    Memory.save(mem);
-    mon.timed();
-    return true;
   }
 
   function device_name(tools: Tools, host: string, who: string, kept: Set<string>): { name: string; rejoined: boolean } {
@@ -882,7 +756,7 @@ export namespace Tools {
   // it (id: what makes it taken once), else to its mon, or, told as its
   // job, to the oldest active mon if that one is gone
   function report(tools: Tools, job: Pick<Bg, "mon" | "submon">, id: string, text: string): void {
-    if (job.submon !== undefined && Submons.report(job.submon, id, text)) {
+    if (job.submon !== undefined && tools.hub.taken(job.submon, id, text)) {
       return;
     }
     const mine = tools.mons.get(job.mon);

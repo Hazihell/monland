@@ -3,6 +3,7 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
 import type { ServerWebSocket } from "bun";
+import { z } from "zod";
 import type { Ask, End, Event, Kind, Out as Done, Parked, Said, Whose, ModelCall } from "./protocol/model.ts";
 import { AskAI } from "./AskAI.ts";
 import { call_parse, call_text } from "./lib/call.ts";
@@ -32,13 +33,15 @@ import { TurnCalls, type Heard } from "./TurnCalls.ts";
 import * as Service from "./Service.ts";
 import * as Timer from "./lib/timer.ts";
 import * as Pins from "./Pins.ts";
-import { Todo, type Item } from "./Todo.ts";
+import { SUBMON_TODO, TODO, Todo, type Item } from "./Todo.ts";
 import { Brief } from "./Brief.ts";
 import { MonTurn, type Port } from "./MonTurn.ts";
 import { Submon } from "./Submon.ts";
 import { Submons } from "./Submons.ts";
 import { SubmonTool } from "./SubmonTool.ts";
-import { SEARCHES, Tools, type Ran, type MonTools } from "./Tools.ts";
+import { DEVICE_TOOLS, LIMITS_TOOL, NOTIFY_TOOL, SEARCHES, tool_def, Tools, type MonTools, type Ran, type ToolDef } from "./Tools.ts";
+import { LEAD_TIMERS, MON_TIMERS, unschedule } from "./Timers.ts";
+import { Search } from "./Search.ts";
 import { Script } from "./Script.ts";
 import { Token } from "./Token.ts";
 import { ACTIVE, type Answer, FRAME, IDLE, OVERVIEW_LINES, OVERVIEW_LINES_MOST, type Live, type MonRow, type Part, PING, type Queued, QUIT, type Server as Out, SUMMARIES, type Sums, type Conversation as Meter, TICK, type Wait, WIRE } from "./protocol/app.ts";
@@ -197,7 +200,7 @@ function open(id: string, tools: Tools, hello = false): Chat {
     id, who: id, mem, tools, pick, socks: new Set(), acts: new Map(), turn: main, model: "", check: null, asked: false,
     eye: { parts: [], from: 0 }, after: Promise.resolve(), batch: null, writes: Promise.resolve(), deferred: null, sums: null, resume: null, limits: null, bell: undefined, fresh: true, told: false, gist: -1, stopped: false, overview: null, keyed: null, gone: [],
   };
-  const mon_tools: MonTools = { mem, note: (text) => note(chat, text), report: (text) => report(chat, text), timed: () => timed(chat), ran: (tag, ran, text) => timer_ran(chat, tag, ran, text), message: (to, text, by) => message(chat, to, text, by), mons: { on: () => manages(chat), run: (args) => mons_tool(chat, args) }, settings: (args) => own_settings(chat, args) };
+  const mon_tools: MonTools = { mem, note: (text) => note(chat, text), report: (text) => report(chat, text), timed: () => timed(chat), ran: (tag, ran, text) => timer_ran(chat, tag, ran, text), manages: () => manages(chat) };
   tools.mons.set(id, mon_tools);
   chats.set(id, chat);
   keep_picks();
@@ -861,7 +864,7 @@ function meter(chat: Chat): Meter | null {
 function guess(chat: Chat): number {
   const mem = chat.mem;
   const blocks = [...Memory.view(mem, mem.count, mem.view.parts, mem.conversation), ...Brief.blocks({ kind: "mon", chat: brief_chat(chat), overview: overview(chat) })];
-  const texts = [...Object.values(system(chat)), JSON.stringify(Tools.list()), ...blocks.map((b) => b.text)];
+  const texts = [...Object.values(system(chat)), JSON.stringify(Tools.listed(chat.tools, chat.id)), ...blocks.map((b) => b.text)];
   return Math.ceil(texts.reduce((n, text) => n + Memory.bytes(text), 0) / TOKEN);
 }
 
@@ -1618,7 +1621,7 @@ function set_state(chat: Chat, msg: Record<string, unknown>, device: string): An
       return wake(chat, { id: String(msg.id), mon: typeof msg.mon === "string" ? msg.mon : chat.who, text: String(msg.text) });
     }
     case "unschedule": {
-      Tools.unschedule({ mem: chat.mem, timed: () => timed(chat) }, String(msg.id));
+      unschedule({ mem: chat.mem, timed: () => timed(chat) }, String(msg.id));
       return {};
     }
     case "conversation": {
@@ -2039,6 +2042,63 @@ function follow(): void {
   }
 }
 
+// a tool of the chat of the mon whose call it is
+function on_chat(who: string, run: (chat: Chat) => Done | Promise<Done>): Done | Promise<Done> {
+  const chat = chats.get(who);
+  return chat === undefined ? { text: "No mon " + who + ".", fail: true } : run(chat);
+}
+
+const MESSAGE = tool_def({
+  name : "message",
+  info : "Message another mon of the team, by name. Only send useful messages: no thanks, confirmations, acknowledgements. A message that needs no answer gets none. It lands in their chat as a new message from you, starting \"[your name]\", and starts a turn there; one at work gets it right after its current tool calls. No one answers by itself: the only way to answer a mon is to call message to it, and your plain reply stays in your own chat, for the user. A submon's message is answered with the submon tool, never with this one.",
+  input: z.object({ mon: z.string(), text: z.string() }),
+  who  : ["mon", "script"],
+  run  : (args, call) => on_chat(call.who, (chat) => message(chat, args.mon, args.text, call.by.as === "script" ? call.by.token : "")),
+});
+
+const MONS = tool_def({
+  name : "mons",
+  info : "Manage the team's mons: list them (archived ones too), show one's settings by name, its system prompt included, create one (name, about: one line for the chat list and the other mons, prompt: its system prompt, by default the standard one), edit one by name, yourself too (only the fields given change; the answer says what changed), archive one by name (its chat and memory stay, and Settings or restore brings it back) or restore an archived one. No mon is ever deleted here. Create, edit, archive or restore only when the user asked for that change, or agreed to what you proposed; to brief a new mon, message it after creating it.",
+  input: z.object({
+    action : z.enum(["list", "show", "create", "edit", "archive", "restore"]),
+    name   : z.string().optional(),
+    rename : z.string().describe("Edit: its new name.").optional(),
+    about  : z.string().optional(),
+    prompt : z.string().describe("Its whole system prompt; an edit keeps the old one in its history, which the user can revert to.").optional(),
+    picture: z.string().describe("Edit: head-01 to head-24, or a picture show gave.").optional(),
+    account: z.string().describe("Edit: its Claude account, one show lists as signed in.").optional(),
+    model  : z.string().describe("Edit: the model its chat runs on, one show lists as offered.").optional(),
+    effort : z.string().describe("Edit: how hard its model thinks, one of the levels show lists.").optional(),
+    mcp    : z.record(z.string(), z.boolean()).describe("Edit: MCP servers by name, each true (on) or false (off); this switches them for every mon.").optional(),
+  }),
+  who  : ["mon"],
+  needs: ["manage"],
+  run  : (args, call) => on_chat(call.who, (chat) => (manages(chat) ? mons_tool(chat, args) : { text: "Your Manage mons setting is off.", fail: true })),
+});
+
+// unknown fields kept, for set to refuse by name
+const SETTINGS = tool_def({
+  name : "settings",
+  info : "Your own settings, the ones the user sees in your settings in the app. show: each of them, your system prompt, your worktree setups and the instructions for all mons. set: only the fields given change, each checked first, and the answer says what changed, before → after; a changed system prompt keeps the old one in your prompt history, for the user to revert to in the app. Changes apply from your next turn. Change a setting only when the user asked for that change, or agreed to what you proposed. Manage mons, your Claude account and the MCP servers are the user's to change, in the app.",
+  input: z.looseObject({
+    action   : z.enum(["show", "set"]),
+    name     : z.string().describe("Set: your new name.").optional(),
+    about    : z.string().describe("Set: your one line for the chat list and the other mons.").optional(),
+    picture  : z.string().describe("Set: a drawn look, av:shape.eyes.glasses.extra.body.detail, of the parts show lists.").optional(),
+    prompt   : z.string().describe("Set: your whole system prompt: lasting rules only, never a one-time step or setup.").optional(),
+    instructions: z.string().describe("Set: the instructions for all mons, one text every mon's system prompt carries, yours included; \"\" for none. The text before is kept in its history. Change it only when the user asks.").optional(),
+    model    : z.string().describe("Set: the model your chat runs on, one show lists as offered; vendor:model for another vendor's.").optional(),
+    effort   : z.string().describe("Set: how hard your model thinks, one of the levels show lists.").optional(),
+    overview : z.boolean().describe("Set: Overview, the newest lines of every other mon's memory in each turn.").optional(),
+    overview_lines: z.int().describe("Set: Overview's lines per mon.").optional(),
+  }),
+  who  : ["mon"],
+  run  : (args, call) => on_chat(call.who, (chat) => own_settings(chat, args)),
+});
+
+// the tools, in the order each caller is offered them
+const TOOLS: ToolDef[] = [...Search.TOOLS, TODO, SUBMON_TODO, ...MON_TIMERS, MESSAGE, Pins.PIN, SubmonTool.TOOL, NOTIFY_TOOL, LIMITS_TOOL, SETTINGS, MONS, ...DEVICE_TOOLS, SubmonTool.MESSAGE, SubmonTool.LEAD_TOOL, ...LEAD_TIMERS];
+
 export namespace Main {
 
   // a note in the chats of the mons a pin held for
@@ -2373,7 +2433,9 @@ export namespace Main {
         team_soon();
       },
       off    : () => config.MCP_OFF,
-    });
+      asks   : Submons.asks,
+      taken  : Submons.report,
+    }, TOOLS);
     MonTurn.boot(tools);
     Todo.watch((id) => {
       const chat = chats.get(id);
