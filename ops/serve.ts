@@ -1,7 +1,7 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { z } from "zod";
-import type { Out as Done, Whose } from "../protocol/model.ts";
+import type { Out as Done } from "../protocol/model.ts";
 import { Limit } from "../core/model/model.ts";
 import { Cleanup, Submons, SubmonTool } from "../features/submons/submons.ts";
 import { Diff } from "../lib/diff.ts";
@@ -24,8 +24,8 @@ import { DEVICE_TOOLS, tool_def, Tools, type ToolDef } from "../core/tools/tools
 import { LEAD_TIMERS, MON_TIMERS } from "../features/timers/timers.ts";
 import { Search } from "../features/search/search.ts";
 import { Script, Token } from "../features/scripts/scripts.ts";
-import { ACTIVE, type Answer, FRAME, IDLE, OVERVIEW_LINES, OVERVIEW_LINES_MOST, PING, QUIT, type Pin, TICK, type TodoItem, WIRE } from "../protocol/app.ts";
-import * as Web from "../core/http/http.ts";
+import { type Answer, OVERVIEW_LINES, OVERVIEW_LINES_MOST, type Pin, type TodoItem } from "../protocol/app.ts";
+import * as Http from "../core/http/http.ts";
 import * as config from "../core/config/config.ts";
 import { err_stack, err_why } from "../lib/err.ts";
 import { get, rec, text_of } from "../lib/json.ts";
@@ -35,9 +35,6 @@ const PID        = config.DIR + "/server.pid";
 const SETTLE     = 200;
 const PIN_SWEEP     = 3600e3;
 const DIFF_LINES = 120;
-// what a socket may hold unsent (Bun's default, 16 MiB, drops the rest)
-const BUFFER     = 2 ** 31 - 1;
-const OWN        = ["/ws"];
 let tools: Tools;
 
 function made_mon(x: unknown): Answer & { mon?: Mon } {
@@ -80,7 +77,6 @@ function overview_set(chat: Chat.Chat, knobs: { overview: boolean; overview_line
     Memory.save(chat.mem);
   }
 }
-
 
 // the mons tool (MONS): no mon is deleted through it
 function mons_tool(chat: Chat.Chat, args: z.infer<typeof MONS_INPUT>): Done {
@@ -167,7 +163,6 @@ function shown(a: Mon, chat: Chat.Chat, own = false): string {
   return [...lines, ...mcp, ...after, "prompt (" + (a.prompt === null ? "the default" : own ? "your own" : "its own") + "):", Team.prompt(a)].join("\n");
 }
 
-
 const MONS_INPUT = z.object({
   action : z.enum(["list", "show", "create", "edit", "archive", "restore"]),
   name   : z.string().optional(),
@@ -251,7 +246,6 @@ const LIMITS_TOOL = tool_def({
 
 const TOOLS: ToolDef[] = [...Search.TOOLS, TODO, SUBMON_TODO, ...MON_TIMERS, Chat.MESSAGE, Pins.PIN, SubmonTool.TOOL, NOTIFY_TOOL, LIMITS_TOOL, SETTINGS, MONS, ...DEVICE_TOOLS, SubmonTool.MESSAGE, SubmonTool.LEAD_TOOL, ...LEAD_TIMERS];
 
-
 // a note in the chats of the mons a pin held for
 function pin_note(pin: Pin, text: string): void {
   Pins.homes(pin).forEach((id) => {
@@ -278,82 +272,7 @@ async function pins(req: Request): Promise<Response> {
   return Response.json(Pins.read());
 }
 
-// where what has no mon of its own goes: the oldest active mon's chat
-function first(): Chat.Chat {
-  return Chat.chats.get(Team.first().id) as Chat.Chat;
-}
-
-function signed_in(whose: Whose): void {
-  for (const chat of Chat.chats.values()) {
-    const mem = chat.mem;
-    const last = mem.count === 0 ? null : Memory.at(mem, mem.count - 1).signed_out;
-    if (last?.provider === whose.provider && last.account === whose.account) {
-      void Chat.TurnCalls.take(chat.turn, { kind: "note", text: Prompts.prompt("signed-in"), images: [] });
-    }
-  }
-}
-
-function chat_of(id: string | null): Chat.Chat {
-  return (id === null ? undefined : Chat.chats.get(id)) ?? first();
-}
-
-function attach(sock: Chat.Sock): void {
-  const { tab, host, work, scratch, shell } = sock.data;
-  if (host === null) {
-    return;
-  }
-  const link = { send: (msg: object) => Chat.send(sock, msg), live: () => Chat.socks.has(sock), work, scratch, shell };
-  sock.data.device = Tools.attach(tools, tab, host, sock.data.who, link, Owner.kept());
-  if (sock.data.device !== host) {
-    Chat.send(sock, { $: "note", text: host + " was taken: the server calls this computer " + sock.data.device + "." });
-  }
-}
-
-function leave(sock: Chat.Sock, quit: boolean): void {
-  Chat.socks.delete(sock);
-  Chat.chats.get(sock.data.mon)?.socks.delete(sock);
-  if (quit && sock.data.device !== null) {
-    Tools.detach(tools, sock.data.tab, sock.data.device);
-  } else if (sock.data.device !== null) {
-    Tools.lost(tools, sock.data.tab, sock.data.device);
-  }
-}
-
-// a device's acts go to the chat of the mon that ran them (else the
-// oldest active mon's); a browser's to the chat it was made in (else the
-// one it shows), or open another
-function heard(sock: Chat.Sock, text: string): void {
-  let msg: Record<string, unknown> = {};
-  try {
-    const got: unknown = JSON.parse(text);
-    msg = rec(got) ? got : {};
-  } catch (err) {
-    return Chat.send(sock, { $: "ack", id: "", ...Chat.fail(err) });
-  }
-  if (sock.data.device !== null) {
-    const who = msg.$ === "done" ? text_of(msg.mon) : "";
-    const chat = (who === "" ? undefined : Chat.chats.get(who)) ?? first();
-    return void Chat.answer(chat, sock, msg);
-  }
-  const shown = Chat.chats.get(sock.data.mon);
-  if (msg.$ === "open") {
-    shown?.socks.delete(sock);
-    Chat.join(chat_of(text_of(msg.mon)), sock);
-    sock.data.active = 0;
-    return Chat.send(sock, { $: "ack", id: text_of(msg.id) });
-  }
-  // the link may have left the chat an act was made in since; what
-  // the link would be sent of a chat, only its own
-  const id = typeof msg.mon === "string" ? msg.mon : sock.data.mon;
-  const chat = Chat.chats.get(id);
-  if (chat === undefined) {
-    return Chat.send(sock, { $: "ack", id: text_of(msg.id), error: "No mon " + id + "." });
-  }
-  if (chat !== shown && msg.$ === "zoom") {
-    return Chat.send(sock, { $: "ack", id: text_of(msg.id) });
-  }
-  void Chat.answer(chat, sock, msg);
-}
+const MON = /^\/api\/mons\/([a-z0-9]{1,16})(?:\/(archive|restore|left|prompts|todo))?$/;
 
 async function team(req: Request): Promise<Response> {
   if (req.method === "POST") {
@@ -444,7 +363,7 @@ async function forget(chat: Chat.Chat): Promise<Answer> {
   Setup.drop(chat.id);
   Pins.drop(chat.id);
   Todo.drop(chat.id);
-  chat.socks.forEach((sock) => Chat.join(first(), sock, chat.id));
+  chat.socks.forEach((sock) => Chat.join(Chat.first(), sock, chat.id));
   Chat.team_soon();
   for (const [device] of Tools.opened(tools)) {
     void Tools.on_device(tools, device, { name: "drop", input: { mon: chat.who }, cwd: "main" }, AbortSignal.timeout(60e3), crypto.randomUUID());
@@ -455,121 +374,18 @@ async function forget(chat: Chat.Chat): Promise<Answer> {
   return {};
 }
 
-async function page(p: string, req: Request): Promise<Response> {
-  const chat = chat_of(new URL(req.url).searchParams.get("mon"));
-  const mem = chat.mem;
-  switch (p) {
-    case "/api/tree": {
-      const q = new URL(req.url).searchParams.get("get");
-      if (q === null) {
-        return Response.json(Memory.meta(mem));
-      }
-      const get = q.split(",").slice(0, 200);
-      return Response.json(get.map((key) => Memory.card(mem, ...(key.split(".").map(Number) as [number, number]))));
-    }
-    case "/api/act": {
-      const refused = post_only(req);
-      if (refused !== null) {
-        return refused;
-      }
-      const msg = { ...Object.fromEntries(new URL(req.url).searchParams), req };
-      // not another mon's chat for one that is gone
-      const asked = new URL(req.url).searchParams.get("mon");
-      if (asked !== null && asked !== chat.id) {
-        return Response.json({ error: "No mon " + asked + "." }, { status: 404 });
-      }
-      const out = await Chat.apply(chat, msg, "");
-      return Response.json(out, { status: out.status ?? (out.error === undefined ? 200 : 400) });
-    }
-    case "/api/imported": {
-      return Response.json(Chat.done(chat));
-    }
-    case "/api/mons": {
-      return await team(req);
-    }
-  }
-  if (p === "/api/submons" || p.startsWith("/api/submons/")) {
-    return await Submons.http(req, p);
-  }
-  if (p === "/api/tokens" || p.startsWith("/api/tokens/")) {
-    return await Token.http(req, p);
-  }
-  const one = /^\/api\/mons\/([a-z0-9]{1,16})(?:\/(archive|restore|left|prompts|todo))?$/.exec(p);
-  if (one !== null) {
-    return await mon_http(req, one[1], one[2] ?? "");
-  }
-  if (p === "/api/signins" || p === "/api/signins/code") {
-    return await SignIns.http(req, p, signed_in);
-  }
-  switch (p) {
-    case "/api/settings": {
-      return await settings(req);
-    }
-    case "/api/instructions": {
-      return await instructions_http(req);
-    }
-    case "/api/pins": {
-      return await pins(req);
-    }
-    case "/api/media": {
-      if (req.method !== "POST" || req.body === null) {
-        return new Response("a file is posted", { status: 405 });
-      }
-      // a device's upload names the mon it is for
-      const q = new URL(req.url).searchParams;
-      const who = q.get("who");
-      const to = (who === null ? undefined : Chat.chats.get(who)) ?? chat;
-      const file = q.get("name") ?? "";
-      const size = req.headers.get("content-length");
-      const room = Web.room(file, size === null ? null : Number(size));
-      const out = typeof room === "string" ? { error: room } : await Memory.media_add(to.mem, req.body, file, room);
-      return Response.json("error" in out ? out : { ...out, url: "/media/" + to.id + "/" + out.name }, { status: "error" in out ? 400 : 200 });
-    }
-  }
-  if (p.startsWith("/media/")) {
-    return Web.media(Chat.stored(p), req);
-  }
-  const file = Chat.stored(p);
-  const keep = { "cache-control": "private, max-age=31536000, immutable" };
-  return file === null ? new Response("not found", { status: 404 }) : new Response(Bun.file(file), { headers: keep });
-}
-
-async function http(req: Request, server: Bun.Server<Chat.Sock["data"]>): Promise<Response | undefined> {
-  const p = new URL(req.url).pathname;
-  const away = /^(cross|same)-site$/.test(req.headers.get("sec-fetch-site") ?? "");
-  if (away && (req.method !== "GET" || p.startsWith("/api/") || p === "/ws")) {
-    return new Response("not from another site", { status: 403 });
-  }
-  try {
-    const own = await Owner.http(req);
-    if (own !== null) {
-      return own;
-    }
-    if (!OWN.includes(p) && !p.startsWith("/image/") && !p.startsWith("/media/") && !p.startsWith("/api/")) {
-      return Web.file(p, req, (id) => Chat.opening(chat_of(id)));
-    }
-    // a script's, signed with its token, not the owner's sign-in
-    if (p.startsWith("/api/script/")) {
-      return await Script.http(req, p, tools);
-    }
-    if (!Owner.is(req)) {
-      return new Response("sign in first", { status: 401 });
-    }
-    if (p === "/ws") {
-      const q    = new URL(req.url).searchParams;
-      const who  = Owner.hash(Owner.token(req));
-      const data = { who, tab: q.get("tab") ?? "", wire: q.get("wire"), host: q.get("device"), work: q.get("work") ?? "~/.monhive/work", scratch: q.get("scratch"), shell: q.get("shell") === "PowerShell" ? "PowerShell" : null, device: null, seen: new Set<string>(), active: 0, mon: chat_of(q.get("mon")).id, joined: Date.now() };
-      return server.upgrade(req, { data }) ? undefined : new Response("upgrade failed", { status: 400 });
-    }
-    return await page(p, req);
-  } catch (err) {
-    return Response.json({ error: err_why(err) }, { status: 500 });
-  }
-}
-
-function post_only(req: Request): Response | null {
-  return req.method === "POST" ? null : new Response("an act is a POST", { status: 405 });
-}
+const ROUTES: Http.Route[] = [
+  ...Chat.ROUTES,
+  { path: /^\/api\/mons$/, run: team },
+  { path: MON, run: (req, p) => mon_http(req, MON.exec(p)?.[1] ?? "", MON.exec(p)?.[2] ?? "") },
+  { path: /^\/api\/settings$/, run: settings },
+  { path: /^\/api\/instructions$/, run: instructions_http },
+  { path: /^\/api\/pins$/, run: pins },
+  Submons.ROUTE,
+  Token.ROUTE,
+  SignIns.ROUTE,
+  Script.ROUTE,
+];
 
 export async function serve(port: number): Promise<void> {
   Reap.start();
@@ -579,7 +395,7 @@ export async function serve(port: number): Promise<void> {
   const hello = Team.open();
   Push.keys();
   tools = Tools.serve({
-    note       : (text) => Chat.note(first(), text),
+    note       : (text) => Chat.note(Chat.first(), text),
     change     : () => {
       Chat.chats.forEach((chat) => Chat.change(chat));
       Chat.team_soon();
@@ -612,66 +428,7 @@ export async function serve(port: number): Promise<void> {
   pin_sweep();
   setInterval(() => pin_sweep(), PIN_SWEEP).unref();
   process.on("unhandledRejection", unowned);
-  Bun.serve<Chat.Sock["data"]>({
-    port,
-    hostname           : "127.0.0.1",
-    idleTimeout        : 0,
-    maxRequestBodySize : Infinity,
-    fetch              : async (req, server) => {
-      const res = await http(req, server);
-      return res === undefined ? res : Owner.renamed(req, res);
-    },
-    websocket          : {
-      maxPayloadLength         : FRAME,
-      backpressureLimit        : BUFFER,
-      closeOnBackpressureLimit : true,
-      perMessageDeflate        : { compress: "dedicated", decompress: false },
-      idleTimeout              : PING / 1000,
-      open(ws: Chat.Sock) {
-        Chat.event("a socket", () => {
-          if (ws.data.wire !== String(WIRE)) {
-            ws.send(JSON.stringify({ $: "error", text: "This page or Monhive is older than the server: reload or reopen it (its installer gives the latest).", build: Web.BUILD, wire: WIRE }));
-            return;
-          }
-          Chat.socks.add(ws);
-          if (ws.data.host === null) {
-            Chat.send(ws, { $: "team", mons: Chat.mon_rows() });
-            Chat.join(chat_of(ws.data.mon), ws);
-          } else {
-            attach(ws);
-          }
-        }, () => ws.close(1011));
-      },
-      message(ws: Chat.Sock, data) {
-        const text = String(data);
-        if (text === ACTIVE || text === IDLE) {
-          ws.data.active = text === ACTIVE ? Date.now() : 0;
-          const chat = Chat.chats.get(ws.data.mon);
-          if (text === ACTIVE && chat !== undefined && chat.socks.has(ws)) {
-            Chat.opened(chat);
-          }
-        } else if (Chat.socks.has(ws)) {
-          heard(ws, text);
-        }
-      },
-      close(ws: Chat.Sock, code) {
-        Chat.event("a socket", () => leave(ws, code === QUIT));
-      },
-    },
-  });
-  setInterval(() => {
-    const kept = Owner.kept();
-    Chat.socks.forEach((sock) => {
-      if (kept.has(sock.data.who)) {
-        sock.send(TICK);
-        return;
-      }
-      leave(sock, true);
-      sock.close(QUIT, "signed out");
-    });
-    Tools.prune(tools, kept);
-    Chat.follow();
-  }, PING / 2);
+  Http.serve(port, tools, ROUTES, Chat.LINKS);
   for (const sig of ["SIGTERM", "SIGINT", "SIGHUP"]) {
     process.on(sig, () => process.exit(0));
   }
@@ -754,7 +511,6 @@ function unowned(err: unknown): void {
   console.error("monhive: a failure no one owned: " + err_stack(err));
 }
 
-
 // an edit of a mon's settings, done: each setting it changed, as
 // "key: before → after", its prompt before and after, if that changed, and
 // whether the one before went into its history (a default prompt only
@@ -835,7 +591,6 @@ function edit_mon(there: Chat.Chat, x: unknown, by: Chat.Chat | null): Edited | 
   Chat.chats.forEach((c) => Chat.change(c));
   return { mon: now, changes, prompt: was === prompt ? null : [was, prompt], kept: a.prompt !== now.prompt };
 }
-
 
 // an edit's answer to the mons tool, or (own) to the settings tool, with
 // the instructions for all mons before and after, if it changed them

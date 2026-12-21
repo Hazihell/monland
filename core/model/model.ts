@@ -15,7 +15,7 @@ import { ClaudeSub } from "./claude-sub.ts";
 import { Code } from "./code.ts";
 import { Codex } from "./codex.ts";
 import * as config from "../config/config.ts";
-import type { Plan } from "../../protocol/model.ts";
+import type { Plan, Whose } from "../../protocol/model.ts";
 import type { Driver, Launch } from "./driver.ts";
 import { Loop } from "./loop.ts";
 import { OpenAI } from "./openai.ts";
@@ -75,6 +75,11 @@ export namespace Providers {
       return Pick.no_effort(model, launch.effort) + ".";
     }
     return driver();
+  }
+
+  // an account a plan signs in, as the user is told of it
+  export function label(whose: Whose): string {
+    return (sign_ins().find(([name]) => name === whose.provider)?.[1].name ?? whose.provider) + " · " + whose.account;
   }
 
   export function sign_ins(): Array<[string, Plan]> {

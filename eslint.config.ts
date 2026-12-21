@@ -6,7 +6,7 @@ import hooks from "eslint-plugin-react-hooks";
 import tseslint from "typescript-eslint";
 
 const UNTIL_MOVED: Record<string, string[]> = {
-  "core/chat/chat.ts": ["features/providers/providers.ts", "features/scripts/scripts.ts", "features/submons/submons.ts", "features/timers/timers.ts", "features/todo/todo.ts"],
+  "core/chat/chat.ts": ["features/scripts/scripts.ts", "features/submons/submons.ts", "features/timers/timers.ts", "features/todo/todo.ts"],
   "core/tools/tools.ts": ["features/submons/capacity.ts"],
   "features/scripts/scripts.ts": ["features/submons/submons.ts"],
   "features/submons/brief.ts": ["features/pins/pins.ts", "features/todo/todo.ts"],

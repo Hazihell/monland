@@ -11,6 +11,7 @@ import { Submons } from "../submons/submons.ts";
 import { Team } from "../../core/team/team.ts";
 import { Token } from "./token.ts";
 import { Tools } from "../../core/tools/tools.ts";
+import type { Route } from "../../core/http/http.ts";
 import * as Remote from "./remote.ts";
 export { Remote };
 export { Token } from "./token.ts";
@@ -24,7 +25,9 @@ export namespace Script {
   // text and data back (409: the tool said no); GET
   // /api/script/submon/<id>?wait=<s>: that submon's state once its
   // run is over, or s on
-  export async function http(req: Request, p: string, tools: Tools): Promise<Response> {
+  export const ROUTE: Route = { path: /^\/api\/script\//, token: true, run: http };
+
+  async function http(req: Request, p: string, tools: Tools): Promise<Response> {
     const t = Token.of(req);
     if (t === null) {
       return Response.json({ error: "No token, or one revoked: a script signs in with MONHIVE_TOKEN." }, { status: 401 });

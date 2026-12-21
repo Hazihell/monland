@@ -9,7 +9,7 @@ beforeAll(async () => {
 
 afterAll(down);
 
-const CALLS = [["GET", ""], ["GET", "/0123abcd"], ["POST", "/0123abcd/say"], ["POST", "/0123abcd/stop"], ["POST", "/0123abcd/archive"], ["POST", "/0123abcd/resume"], ["POST", ""]];
+const CALLS = [["GET", "/0123abcd"], ["POST", "/0123abcd/say"], ["POST", "/0123abcd/stop"], ["POST", "/0123abcd/archive"], ["POST", "/0123abcd/resume"]];
 
 test("the sessions' calls answer only the signed-in owner; a malformed sign-in cookie reads as signed out", async () => {
   const stranger = "0".repeat(43);

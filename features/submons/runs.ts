@@ -42,6 +42,7 @@ import { Team } from "../../core/team/team.ts";
 import * as Timer from "../../lib/timer.ts";
 import { Todo } from "../todo/todo.ts";
 import { Tools, type By } from "../../core/tools/tools.ts";
+import type { Route } from "../../core/http/http.ts";
 import type { SubmonDetail, SubmonMode, SubmonRow, Limited } from "../../protocol/app.ts";
 import { PICTURE, VIDEO } from "../../lib/media.ts";
 import { clock } from "../../lib/time.ts";
@@ -1013,7 +1014,9 @@ export namespace Submons {
     return lines.join("\n");
   }
 
-  export async function http(req: Request, p: string): Promise<Response> {
+  export const ROUTE: Route = { path: /^\/api\/submons\//, run: http };
+
+  async function http(req: Request, p: string): Promise<Response> {
     const url = new URL(req.url);
     const file = /^\/api\/submons\/([0-9a-f]{8})\/media\/([^/]+)$/.exec(p);
     if (file !== null) {
@@ -1026,7 +1029,7 @@ export namespace Submons {
       const kept: Record<string, string> = PICTURE.test(name) || VIDEO.test(name) ? {} : { "content-type": "application/octet-stream", "content-disposition": "attachment" };
       return at !== null && (await at.exists()) ? new Response(at, { headers: { "cache-control": "private, max-age=3600", "x-content-type-options": "nosniff", ...kept } }) : new Response("not found", { status: 404 });
     }
-    const m = /^\/api\/submons(?:\/([0-9a-f]{8})(?:\/(say|resume|stop|archive|todo))?)?$/.exec(p);
+    const m = /^\/api\/submons\/([0-9a-f]{8})(?:\/(say|resume|stop|archive|todo))?$/.exec(p);
     if (m === null) {
       return Response.json({ error: "No such submon call." }, { status: 404 });
     }
@@ -1036,9 +1039,6 @@ export namespace Submons {
       return Response.json(why === null ? { ...(s === null ? {} : row(s)), ...more } : { error: why }, { status: why === null ? 200 : 409 });
     };
     if (req.method === "GET" && act === undefined) {
-      if (id === undefined) {
-        return Response.json(Submon.list(url.searchParams.get("mon")).map(row));
-      }
       const s = Submon.get(id);
       const after = Number(url.searchParams.get("after") ?? 0) || 0;
       const before = url.searchParams.has("before") ? Number(url.searchParams.get("before")) || Infinity : null;
@@ -1051,9 +1051,6 @@ export namespace Submons {
     }
     if (!Owner.browser(req)) {
       return Response.json({ error: "Change a submon in the web app: a device can't." }, { status: 403 });
-    }
-    if (id === undefined) {
-      return Response.json({ error: "A submon is started with its mon's submon tool." }, { status: 405 });
     }
     const body: unknown = await req.json().catch(() => null);
     const text = (k: string) => str(get(body, k)) ?? "";

@@ -71,7 +71,7 @@ test.concurrent("a mon's open todo items stay in its turns once the turn that ad
 test.concurrent("a submon's todo list is its own: its open items open each later run of its, and come back, with the owner's changes, once its provider compacted its context", async () => {
   const k = await Monhive.up();
   const t = tag();
-  const at = async (id: string) => ((await k.api("GET", "/api/submons")).json as unknown as Array<{ id: string; at: number }>).find((r) => r.id === id)?.at ?? 0;
+  const at = async (id: string) => (await k.listed()).find((r) => r.id === id)?.at ?? 0;
   await fake.next(t + ": map", { what: "tool", calls: [["todo", { action: "add", items: [{ text: "Map the " + t + " coast" }] }]] });
   await fake.next(t + ": count", { what: "tool", calls: [["todo", { action: "add", items: [{ text: "Count the " + t + " gulls" }] }]] });
   const [map, count] = await k.submons({ task: t + ": map", name: "map" }, { task: t + ": count", name: "count" });

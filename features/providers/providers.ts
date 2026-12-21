@@ -10,6 +10,8 @@ import { get, text_of } from "../../lib/json.ts";
 import type { SignInLine as Line } from "../../protocol/app.ts";
 import type { Whose, Done, Login, Plan } from "../../protocol/model.ts";
 import { Providers } from "../../core/model/model.ts";
+import * as Chat from "../../core/chat/chat.ts";
+import type { Route } from "../../core/http/http.ts";
 
 type Pending = { id: string; whose: Whose; login: Login; timer: Timer };
 
@@ -19,12 +21,8 @@ const PENDING = new Map<string, Pending>();
 
 export namespace SignIns {
 
-  export function label(whose: Whose): string {
-    return (plan(whose.provider)?.name ?? whose.provider) + " · " + whose.account;
-  }
-
   function lines(): Line[] {
-    return Providers.sign_ins().flatMap(([provider, p]) => p.accounts().map((account) => ({ provider, account, label: label({ provider, account }), state: p.state(account) })));
+    return Providers.sign_ins().flatMap(([provider, p]) => p.accounts().map((account) => ({ provider, account, label: Providers.label({ provider, account }), state: p.state(account) })));
   }
 
   async function start(whose: Whose): Promise<{ id: string; url: string } | { error: string }> {
@@ -44,7 +42,7 @@ export namespace SignIns {
     const id = crypto.randomUUID();
     const timer = setTimeout(() => PENDING.get(key)?.id === id && drop(key), UNUSED);
     PENDING.set(key, { id, whose, login, timer });
-    console.log("monhive: signing in to " + label(whose));
+    console.log("monhive: signing in to " + Providers.label(whose));
     return { id, url: login.url };
   }
 
@@ -58,7 +56,7 @@ export namespace SignIns {
     PENDING.delete(key);
     const done = await p.login.code(text);
     p.login.cancel();
-    console.log("monhive: " + (done.ok ? "signed in to " + label(p.whose) : "sign-in to " + label(p.whose) + " failed: " + done.why));
+    console.log("monhive: " + (done.ok ? "signed in to " + Providers.label(p.whose) : "sign-in to " + Providers.label(p.whose) + " failed: " + done.why));
     if (done.ok) {
       signed(p.whose);
     }
@@ -68,6 +66,8 @@ export namespace SignIns {
   export function end_all(): void {
     [...PENDING.keys()].forEach(drop);
   }
+
+  export const ROUTE: Route = { path: /^\/api\/signins(\/code)?$/, run: (req, p) => http(req, p, Chat.signed_in) };
 
   export async function http(req: Request, p: string, signed: (whose: Whose) => void): Promise<Response> {
     if (p === "/api/signins" && req.method === "GET") {

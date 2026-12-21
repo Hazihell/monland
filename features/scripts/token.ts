@@ -11,6 +11,7 @@ import { Disk } from "../../core/store/store.ts";
 import { get, text_of } from "../../lib/json.ts";
 import { Owner } from "../../core/auth/auth.ts";
 import { Team } from "../../core/team/team.ts";
+import type { Route } from "../../core/http/http.ts";
 
 type Token = ScriptToken;
 
@@ -114,6 +115,8 @@ export namespace Token {
   // the app's settings: GET the scripts' tokens; POST { mon, name } makes
   // one, shown once; POST /<id>/revoke revokes one. Only a browser makes or
   // revokes one: a device's sign-in may be read on its computer
+  export const ROUTE: Route = { path: /^\/api\/tokens(\/|$)/, run: http };
+
   export async function http(req: Request, p: string): Promise<Response> {
     const one = /^\/api\/tokens(?:\/([0-9a-f]{8})\/revoke)?$/.exec(p);
     if (one === null) {

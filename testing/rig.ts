@@ -10,6 +10,8 @@ import type { Launch } from "../core/model/model.ts";
 import { Hold } from "../core/holders/holders.ts";
 import { delivery_text } from "../lib/delivery.ts";
 import { VERSION } from "../protocol/hold.ts";
+import { type MonRow, type SubmonRow, WIRE } from "../protocol/app.ts";
+import { get } from "../lib/json.ts";
 import { ACCOUNT, EMAIL, type Order } from "./fake/server.ts";
 
 export const ROOT = path.resolve(import.meta.dir, "..");
@@ -221,6 +223,28 @@ export class Monhive {
     return { status: res.status, json: json as Json };
   }
 
+  // the chat list, as a page's link gets it first
+  async team(): Promise<MonRow[]> {
+    const ws = new WebSocket(this.url.replace("http", "ws") + "/ws?wire=" + WIRE, { headers: { cookie: this.cookie } } as unknown as string[]);
+    try {
+      return await new Promise<MonRow[]>((ok) => {
+        ws.onmessage = (m) => {
+          const msg: unknown = String(m.data).startsWith("{") ? JSON.parse(String(m.data)) : null;
+          if (get(msg, "$") === "team") {
+            ok(get(msg, "mons") as MonRow[]);
+          }
+        };
+      });
+    } finally {
+      ws.close();
+    }
+  }
+
+  // mon's submons, as the chat list shows them
+  async listed(mon = this.mon): Promise<SubmonRow[]> {
+    return (await this.team()).find((m) => m.id === mon)?.submons ?? [];
+  }
+
   // a message from the owner into a mon's chat, as the app sends one
   async tell(text: string, mon = this.mon): Promise<void> {
     const res = await fetch(this.url + "/api/act?$=say&id=" + crypto.randomUUID() + "&sizes=&mon=" + mon, { method: "POST", headers: { cookie: this.cookie }, body: text });
@@ -275,7 +299,7 @@ export class Monhive {
     await fake.next(t + ": start", { what: "tool", calls: [["submon", { action: "start", tasks: tasks.map((task) => ({ model: "haiku-5.5", ...task })) }]] });
     await this.tell(t + ": start");
     return await Promise.all(tasks.map(async (task) => {
-      const row = await until("submon " + String(task.name), async () => ((await this.api("GET", "/api/submons?mon=" + this.mon)).json as unknown as Array<{ id: string; name: string }>).find((x) => x.name === task.name));
+      const row = await until("submon " + String(task.name), async () => (await this.listed()).find((x) => x.name === task.name));
       const s = new Submon(this, row.id, row.name);
       s.worktree = (await s.page()).worktree;
       return s;

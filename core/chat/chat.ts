@@ -1,10 +1,9 @@
 #!/usr/bin/env bun
 
 import * as fs from "node:fs";
-import type { ServerWebSocket } from "bun";
 import { z } from "zod";
 import type { Ask, End, Event, Kind, Out as Done, Parked, Said, Whose, ModelCall } from "../../protocol/model.ts";
-import { AskAI, OpenAI, LIMIT, Limit } from "../model/model.ts";
+import { AskAI, OpenAI, LIMIT, Limit, Providers } from "../model/model.ts";
 import { call_parse, call_text } from "../../lib/call.ts";
 import { Brief, Submon, Submons } from "../../features/submons/submons.ts";
 import { Disk } from "../store/store.ts";
@@ -15,7 +14,6 @@ import { JOBS, Memory, type Msg as Log, type Pair, type Share, type Pending, TOK
 import { Owner } from "../auth/auth.ts";
 import { Pick, type Vendor } from "../../lib/pick.ts";
 import { ACTIVE_MS, Push } from "../push/push.ts";
-import { SignIns } from "../../features/providers/providers.ts";
 import { Team, Prompts } from "../team/team.ts";
 import { install_cmd } from "../../lib/version.ts";
 import { move_over } from "../write/write.ts";
@@ -26,14 +24,15 @@ import { MonTurn, type Port } from "./mon-turn.ts";
 import { SEARCHES, tool_def, Tools, type MonTools, type Ran } from "../tools/tools.ts";
 import { unschedule } from "../../features/timers/timers.ts";
 import { Token } from "../../features/scripts/scripts.ts";
-import { type Answer, type Live, type MonRow, type Part, type Queued, type Server as Out, SUMMARIES, type Sums, type Conversation as Meter, type Wait } from "../../protocol/app.ts";
+import { ACTIVE, type Answer, IDLE, type Live, type MonRow, type Part, type Queued, type Server as Out, SUMMARIES, type Sums, type Conversation as Meter, type Wait } from "../../protocol/app.ts";
 import { IMAGES } from "../../lib/media.ts";
 import { limit_note } from "../../lib/time.ts";
 import { live_push } from "../../lib/live.ts";
 import * as Web from "../http/http.ts";
+import { type Links, type Route, type Sock, socks } from "../http/http.ts";
 import * as config from "../config/config.ts";
 import { err_stack, err_why } from "../../lib/err.ts";
-import { get, text_of } from "../../lib/json.ts";
+import { get, rec, text_of } from "../../lib/json.ts";
 import { delivery_read, delivery_relayed, delivery_text, type Delivery } from "../../lib/delivery.ts";
 import { Wire } from "../../protocol/hold.ts";
 export { TurnCalls } from "./turn-calls.ts";
@@ -42,9 +41,6 @@ const TURN = "the main turn";
 
 // a message's /name: its first word, if a skill's name (DeviceTools.skills)
 const SLASH = /^\/([a-z0-9-]{1,64})(?=\s|$)/;
-
-// mon: the chat a browser shows, by its mon's id; joined: when it linked
-export type Sock = ServerWebSocket<{ who: string; tab: string; wire: string | null; host: string | null; work: string; scratch: string | null; shell: string | null; device: string | null; seen: Set<string>; active: number; mon: string; joined: number }>;
 
 // where a chat's messages go: a link, or a page being made
 type To = { data: { seen: Set<string> }; send: (text: string, compress?: boolean) => unknown };
@@ -127,7 +123,6 @@ const QUEUED_TEXT = 4000;
 const GONE    = 3;
 const GONE_IN = 5 * 60e3;
 
-
 const BODIES     = ["say", "import", "voice"];
 
 const PAIR       = 200;
@@ -138,8 +133,6 @@ const PICTURED   = 20;
 const SLASH_WAIT = 10e3;
 
 const READ       = 2 ** 20;
-
-
 
 // the message of a call that only asks whether an account's usage limit
 // is gone (ask_limit)
@@ -153,7 +146,8 @@ const WS_ZIP      = 64;
 
 // every mon's chat, on the server's tools; hello: the first mon of a new
 // install, which says hello in its empty chat
-export function boot(tools: Tools, hello: string | null): void {
+export function boot(t: Tools, hello: string | null): void {
+  tools = t;
   MonTurn.boot(tools);
   Team.all().forEach((mon) => open(mon.id, tools, mon.id === hello));
 }
@@ -635,7 +629,7 @@ function failed(chat: Chat, why: string, signed_out?: Whose): void {
   if (signed_out === undefined) {
     note(chat, "No reply: " + why.replace(/\.$/, "") + ". Send a message to try again.");
   } else {
-    note(chat, "No reply: the sign-in to " + SignIns.label(signed_out) + " is off or has ended. Once it's signed in again, this turn runs again.", signed_out);
+    note(chat, "No reply: the sign-in to " + Providers.label(signed_out) + " is off or has ended. Once it's signed in again, this turn runs again.", signed_out);
   }
 }
 
@@ -1018,7 +1012,7 @@ function seen(chat: Chat): boolean {
   return [...chat.socks].some((sock) => Date.now() - sock.data.active < ACTIVE_MS);
 }
 
-export function opened(chat: Chat): void {
+function opened(chat: Chat): void {
   if ((Team.get(chat.id)?.unread ?? 0) > 0) {
     Team.unread(chat.id, 0);
     team_soon();
@@ -1172,7 +1166,7 @@ async function* fresh(body: Body, done: Import.Done): AsyncGenerator<Log[]> {
   }
 }
 
-export function done(chat: Chat): Import.Done {
+function done(chat: Chat): Import.Done {
   const done: Import.Done = {};
   let key = "";
   for (let i = 0; i < chat.mem.count; i++) {
@@ -1366,7 +1360,7 @@ function all(chat: Chat, msg: Out): void {
   chat.socks.forEach((sock) => send(sock, msg));
 }
 
-export function send(to: To, msg: object): void {
+function send(to: To, msg: object): void {
   const text = JSON.stringify(msg);
   to.send(text, text.length >= WS_ZIP);
 }
@@ -1465,7 +1459,7 @@ function greet(chat: Chat, to: To, replaced?: string): void {
 }
 
 // \u003c for <, which could end the script element they are in
-export function opening(chat: Chat): string {
+function opening(chat: Chat): string {
   const texts: string[] = [];
   const to = { data: { seen: new Set<string>() }, send: (text: string) => texts.push(text) };
   send(to, { $: "team", mons: mon_rows() });
@@ -1473,12 +1467,12 @@ export function opening(chat: Chat): string {
   return "[" + texts.join(",").replaceAll("<", "\\u003c") + "]";
 }
 
-export async function answer(chat: Chat, sock: Sock, msg: Record<string, unknown>): Promise<void> {
+async function answer(chat: Chat, sock: Sock, msg: Record<string, unknown>): Promise<void> {
   const out = await Promise.try(() => ask(chat, sock, msg) ?? apply(chat, msg, sock.data.device ?? "")).catch(fail);
   send(sock, { $: "ack", id: text_of(msg.id), ...out });
 }
 
-export function fail(err: unknown): Answer {
+function fail(err: unknown): Answer {
   return { error: err_why(err) };
 }
 
@@ -1521,7 +1515,7 @@ function ask(chat: Chat, sock: Sock, msg: Record<string, unknown>): Answer | nul
   return null;
 }
 
-export function apply(chat: Chat, msg: Record<string, unknown>, device: string): Promise<Answer> {
+function apply(chat: Chat, msg: Record<string, unknown>, device: string): Promise<Answer> {
   const id = String(msg.id);
   const was = chat.acts.get(id) ?? (Owner.act_get(id) as Answer | null);
   if (was !== null) {
@@ -1794,14 +1788,13 @@ function system(chat: Chat): { system: string; own: string } {
 
 export const chats = new Map<string, Chat>();
 
-export const socks = new Set<Sock>();
-
+let tools: Tools;
 
 // /media/<mon>/<name> and /image/<mon>/<name>: a file in that mon's
 // store, else in any mon's (that mon deleted, or the file is with the
 // mon whose memory has the link), as a name is its file's hash; without
 // the mon (a link an early chat holds): in any mon's
-export function stored(url: string): string | null {
+function stored(url: string): string | null {
   const m = /^\/(media|image)\/(?:([a-z0-9]{1,16})\/)?([^/]+)$/.exec(url);
   if (m === null) {
     return null;
@@ -1842,7 +1835,7 @@ export function offer_all(): void {
 
 let teamed: ReturnType<typeof setTimeout> | undefined;
 
-export function mon_rows(): MonRow[] {
+function mon_rows(): MonRow[] {
   return Team.all().map((a) => {
     const chat = chats.get(a.id);
     return { id: a.id, name: a.name, about: a.about, picture: a.picture, unread: a.unread, last: chat === undefined ? "" : last(chat), busy: chat?.turn.busy === true, edited: EDITED.get(a.id) ?? 0, archived: a.archived, submons: Submon.list(a.id).map(Submons.row), waiting: Todo.items(a.id).flatMap((i) => (i.state === "waiting" ? [{ id: i.id, text: i.text, since: i.since ?? 0, noted: i.note !== undefined, ...(i.options === undefined ? {} : { options: i.options }) }] : [])) };
@@ -1879,7 +1872,7 @@ export function archive(chat: Chat, on: boolean): Answer {
   return {};
 }
 
-export function event(what: string, run: () => void, fail: () => void = () => {}): void {
+function event(what: string, run: () => void, fail: () => void = () => {}): void {
   try {
     run();
   } catch (err) {
@@ -1899,6 +1892,170 @@ export function on_chat(who: string, run: (chat: Chat) => Done | Promise<Done>):
   return chat === undefined ? { text: "No mon " + who + ".", fail: true } : run(chat);
 }
 
+// where what has no mon of its own goes: the oldest active mon's chat
+export function first(): Chat {
+  return chats.get(Team.first().id) as Chat;
+}
+
+export function signed_in(whose: Whose): void {
+  for (const chat of chats.values()) {
+    const mem = chat.mem;
+    const last = mem.count === 0 ? null : Memory.at(mem, mem.count - 1).signed_out;
+    if (last?.provider === whose.provider && last.account === whose.account) {
+      void TurnCalls.take(chat.turn, { kind: "note", text: Prompts.prompt("signed-in"), images: [] });
+    }
+  }
+}
+
+function chat_of(id: string | null): Chat {
+  return (id === null ? undefined : chats.get(id)) ?? first();
+}
+
+function attach(sock: Sock): void {
+  const { tab, host, work, scratch, shell } = sock.data;
+  if (host === null) {
+    return;
+  }
+  const link = { send: (msg: object) => send(sock, msg), live: () => socks.has(sock), work, scratch, shell };
+  sock.data.device = Tools.attach(tools, tab, host, sock.data.who, link, Owner.kept());
+  if (sock.data.device !== host) {
+    send(sock, { $: "note", text: host + " was taken: the server calls this computer " + sock.data.device + "." });
+  }
+}
+
+function leave(sock: Sock, quit: boolean): void {
+  chats.get(sock.data.mon)?.socks.delete(sock);
+  if (quit && sock.data.device !== null) {
+    Tools.detach(tools, sock.data.tab, sock.data.device);
+  } else if (sock.data.device !== null) {
+    Tools.lost(tools, sock.data.tab, sock.data.device);
+  }
+}
+
+// a device's acts go to the chat of the mon that ran them (else the
+// oldest active mon's); a browser's to the chat it was made in (else the
+// one it shows), or open another
+function heard(sock: Sock, text: string): void {
+  let msg: Record<string, unknown> = {};
+  try {
+    const got: unknown = JSON.parse(text);
+    msg = rec(got) ? got : {};
+  } catch (err) {
+    return send(sock, { $: "ack", id: "", ...fail(err) });
+  }
+  if (sock.data.device !== null) {
+    const who = msg.$ === "done" ? text_of(msg.mon) : "";
+    const chat = (who === "" ? undefined : chats.get(who)) ?? first();
+    return void answer(chat, sock, msg);
+  }
+  const shown = chats.get(sock.data.mon);
+  if (msg.$ === "open") {
+    shown?.socks.delete(sock);
+    join(chat_of(text_of(msg.mon)), sock);
+    sock.data.active = 0;
+    return send(sock, { $: "ack", id: text_of(msg.id) });
+  }
+  // the link may have left the chat an act was made in since; what
+  // the link would be sent of a chat, only its own
+  const id = typeof msg.mon === "string" ? msg.mon : sock.data.mon;
+  const chat = chats.get(id);
+  if (chat === undefined) {
+    return send(sock, { $: "ack", id: text_of(msg.id), error: "No mon " + id + "." });
+  }
+  if (chat !== shown && msg.$ === "zoom") {
+    return send(sock, { $: "ack", id: text_of(msg.id) });
+  }
+  void answer(chat, sock, msg);
+}
+
+// what a page asks of the chat it shows (?mon=, else the first's)
+export const ROUTES: Route[] = [
+  {
+    path: /^\/api\/tree$/,
+    run : (req) => {
+      const mem = chat_of(new URL(req.url).searchParams.get("mon")).mem;
+      const q = new URL(req.url).searchParams.get("get");
+      if (q === null) {
+        return Response.json(Memory.meta(mem));
+      }
+      const get = q.split(",").slice(0, 200);
+      return Response.json(get.map((key) => Memory.card(mem, ...(key.split(".").map(Number) as [number, number]))));
+    },
+  },
+  {
+    path: /^\/api\/act$/,
+    run : async (req) => {
+      if (req.method !== "POST") {
+        return new Response("an act is a POST", { status: 405 });
+      }
+      const chat = chat_of(new URL(req.url).searchParams.get("mon"));
+      const msg = { ...Object.fromEntries(new URL(req.url).searchParams), req };
+      // not another mon's chat for one that is gone
+      const asked = new URL(req.url).searchParams.get("mon");
+      if (asked !== null && asked !== chat.id) {
+        return Response.json({ error: "No mon " + asked + "." }, { status: 404 });
+      }
+      const out = await apply(chat, msg, "");
+      return Response.json(out, { status: out.status ?? (out.error === undefined ? 200 : 400) });
+    },
+  },
+  { path: /^\/api\/imported$/, run: (req) => Response.json(done(chat_of(new URL(req.url).searchParams.get("mon")))) },
+  {
+    path: /^\/api\/media$/,
+    run : async (req) => {
+      if (req.method !== "POST" || req.body === null) {
+        return new Response("a file is posted", { status: 405 });
+      }
+      // a device's upload names the mon it is for
+      const q = new URL(req.url).searchParams;
+      const who = q.get("who");
+      const to = (who === null ? undefined : chats.get(who)) ?? chat_of(q.get("mon"));
+      const file = q.get("name") ?? "";
+      const size = req.headers.get("content-length");
+      const room = Web.room(file, size === null ? null : Number(size));
+      const out = typeof room === "string" ? { error: room } : await Memory.media_add(to.mem, req.body, file, room);
+      return Response.json("error" in out ? out : { ...out, url: "/media/" + to.id + "/" + out.name }, { status: "error" in out ? 400 : 200 });
+    },
+  },
+  { path: /^\/media\//, run: (req, p) => Web.media(stored(p), req) },
+  {
+    path: /^\/image\//,
+    run : (_req, p) => {
+      const file = stored(p);
+      const keep = { "cache-control": "private, max-age=31536000, immutable" };
+      return file === null ? new Response("not found", { status: 404 }) : new Response(Bun.file(file), { headers: keep });
+    },
+  },
+];
+
+export const LINKS: Links = {
+  page   : (id) => opening(chat_of(id)),
+  open   : (ws) => event("a socket", () => {
+    if (ws.data.host === null) {
+      send(ws, { $: "team", mons: mon_rows() });
+      join(chat_of(ws.data.mon), ws);
+    } else {
+      attach(ws);
+    }
+  }, () => ws.close(1011)),
+  message: (ws, text) => {
+    if (text === ACTIVE || text === IDLE) {
+      ws.data.active = text === ACTIVE ? Date.now() : 0;
+      const chat = chats.get(ws.data.mon);
+      if (text === ACTIVE && chat !== undefined && chat.socks.has(ws)) {
+        opened(chat);
+      }
+    } else if (socks.has(ws)) {
+      heard(ws, text);
+    }
+  },
+  close  : (ws, quit) => event("a socket", () => leave(ws, quit)),
+  tick   : (kept) => {
+    Tools.prune(tools, kept);
+    follow();
+  },
+};
+
 export const MESSAGE = tool_def({
   name : "message",
   info : "Message another mon of the team, by name. Only send useful messages: no thanks, confirmations, acknowledgements. A message that needs no answer gets none. It lands in their chat as a new message from you, starting \"[your name]\", and starts a turn there; one at work gets it right after its current tool calls. No one answers by itself: the only way to answer a mon is to call message to it, and your plain reply stays in your own chat, for the user. A submon's message is answered with the submon tool, never with this one.",
@@ -1906,7 +2063,6 @@ export const MESSAGE = tool_def({
   who  : ["mon", "script"],
   run  : (args, call) => on_chat(call.who, (chat) => message(chat, args.mon, args.text, call.by.as === "script" ? call.by.token : "")),
 });
-
 
 // when each mon's settings last changed (MonRow's edited)
 export const EDITED = new Map<string, number>();
