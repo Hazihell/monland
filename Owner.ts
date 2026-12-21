@@ -80,7 +80,7 @@ export namespace Owner {
   // a browser signed in under the old cookie gets the new one in its place
   export function renamed(req: Request, res: Response): Response {
     const old = cookie_of(req, OLD_COOKIE);
-    if (old === null || cookie_of(req, COOKIE) !== null || open().query("select 1 from logins where hash = ?").get(hash(old)) === null) {
+    if (old === null || cookie_of(req, COOKIE) !== null || !known(old)) {
       return res;
     }
     const headers = new Headers(res.headers);
@@ -90,7 +90,11 @@ export namespace Owner {
   }
 
   export function is(req: Request): boolean {
-    return open().query("select 1 from logins where hash = ?").get(hash(token(req))) !== null;
+    return known(token(req));
+  }
+
+  function known(token: string): boolean {
+    return open().query("select 1 from logins where hash = ?").get(hash(token)) !== null;
   }
 
   // a browser's login: only one makes tokens or changes a submon, not
@@ -275,7 +279,10 @@ export namespace Owner {
   }
 
   function out(): Response {
-    return new Response(null, { status: 204, headers: { "set-cookie": COOKIE + "=; Path=/; Max-Age=0" } });
+    const headers = new Headers();
+    headers.append("set-cookie", COOKIE + "=; Path=/; Max-Age=0");
+    headers.append("set-cookie", OLD_COOKIE + "=; Path=/; Max-Age=0");
+    return new Response(null, { status: 204, headers });
   }
 
   async function confirm(req: Request): Promise<Response> {

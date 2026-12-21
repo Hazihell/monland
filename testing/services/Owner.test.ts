@@ -30,3 +30,11 @@ test("an old montroop cookie that no login has is turned away and not swapped", 
   expect(Owner.is(old)).toBe(false);
   expect(Owner.renamed(old, new Response("sign in first", { status: 401 })).headers.getSetCookie()).toEqual([]);
 });
+
+test("signing out under the old montroop cookie signs the browser out and clears both cookies", async () => {
+  const value = await signed_in();
+  const old = new Request("http://127.0.0.1:8788/api/logout", { method: "POST", headers: { cookie: "montroop=" + value } });
+  const res = await Owner.http(old);
+  expect(res?.headers.getSetCookie()).toEqual(["monhive=; Path=/; Max-Age=0", "montroop=; Path=/; Max-Age=0"]);
+  expect(Owner.is(new Request(URL, { headers: { cookie: "monhive=" + value } }))).toBe(false);
+});
