@@ -80,6 +80,12 @@ test("a mon sees and changes only the pins shared or held for it", () => {
   expect(Pins.read().map((p) => p.text)).toEqual(["Deals rule."]);
 });
 
+test("a pin call that names no pin says how to name one", () => {
+  expect(Pins.tool({ action: "replace", text: "No id." }, lead)).toEqual({ text: "No pin without an id.", fail: true });
+  expect(Pins.tool({ action: "unpin" }, lead)).toEqual({ text: "No pin named: ids lists them.", fail: true });
+  expect(Pins.tool({ action: "used" }, lead)).toEqual({ text: "No pin named: ids lists them.", fail: true });
+});
+
 test("ids run in one sequence across every mon's pins", () => {
   Pins.tool({ action: "add", text: "a" }, deals);
   Pins.tool({ action: "add", text: "b" }, mail);

@@ -218,7 +218,7 @@ export function tool(args: z.infer<typeof INPUT>, mon: string, day = today()): O
     case "replace": {
       const old = pins.find((p) => p.id === args.id);
       if (old === undefined) {
-        return { text: "No pin " + args.id + ".", fail: true };
+        return { text: "No pin " + (args.id ?? "without an id") + ".", fail: true };
       }
       const f = fields({ text: old.text, from: old.from, until: old.until, ...args });
       const to = args.for === undefined ? old.for : for_ids(args.for, mon);
@@ -237,7 +237,7 @@ export function tool(args: z.infer<typeof INPUT>, mon: string, day = today()): O
       const want = args.ids ?? [];
       const gone = pins.filter((p) => want.includes(p.id));
       if (gone.length === 0) {
-        return { text: "No pin " + want.join(", ") + ".", fail: true };
+        return { text: "No pin " + (want.join(", ") || "named: ids lists them") + ".", fail: true };
       }
       write(all.filter((p) => !gone.includes(p)));
       return { text: "Unpinned " + gone.map(line).join("\n"), fail: false };
@@ -246,7 +246,7 @@ export function tool(args: z.infer<typeof INPUT>, mon: string, day = today()): O
       const want = args.ids ?? [];
       const hit = pins.filter((p) => want.includes(p.id));
       write(all.map((p) => (hit.includes(p) ? { ...p, used: day } : p)));
-      return { text: hit.length === 0 ? "No pin " + want.join(", ") + "." : "Marked used: " + hit.map((p) => p.id).join(", ") + ".", fail: hit.length === 0 };
+      return { text: hit.length === 0 ? "No pin " + (want.join(", ") || "named: ids lists them") + "." : "Marked used: " + hit.map((p) => p.id).join(", ") + ".", fail: hit.length === 0 };
     }
   }
 }
