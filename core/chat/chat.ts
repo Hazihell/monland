@@ -1344,14 +1344,6 @@ function interrupt(chat: Chat, why: string | null): void {
   }
 }
 
-function stop(chat: Chat, why: string | null): void {
-  const turn = chat.turn.busy && !chat.turn.halt.signal.aborted;
-  TurnCalls.stop(chat.turn, turn ? why : null);
-  if (!turn) {
-    halted(chat, why);
-  }
-}
-
 // why a turn ended early: the user's Stop is for the mon's next turn,
 // anything else a note
 function halted(chat: Chat, why: string | null): void {
@@ -2137,7 +2129,7 @@ export async function forget(chat: Chat): Promise<Answer> {
   if (chat.turn.busy) {
     return { error: name(chat) + " is still finishing a turn: delete it once that ends." };
   }
-  stop(chat, null);
+  TurnCalls.stop(chat.turn, null);
   clearTimeout(chat.bell);
   chats.delete(chat.id);
   Tools.mon_drop(tools, chat.who);
@@ -2170,7 +2162,7 @@ export function end(): void {
     } catch (err) {
       console.error("monhive: " + err_stack(err));
     }
-    stop(chat, null);
+    TurnCalls.stop(chat.turn, null);
     Memory.stop(chat.mem);
   });
 }
