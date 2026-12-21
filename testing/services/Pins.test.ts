@@ -42,7 +42,7 @@ test("a pin for one mon reaches it and its submons, and no other mon or theirs",
 });
 
 test("a shared pin reaches every mon and every mon's submons", () => {
-  Pins.tool({ action: "add", text: "Brazilian time.", for: "all" }, mail);
+  Pins.tool({ action: "add", text: "Brazilian time.", for: ["all"] }, mail);
   for (const mon of [lead, deals, mail]) {
     expect(texts(mon, true)).toContain("Pinned for the whole team:\n1|Brazilian time.\nPinned for you:\n(None yet.)");
     expect(texts(mon, false)).toContain("1|Brazilian time.");
