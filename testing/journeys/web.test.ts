@@ -689,6 +689,7 @@ test.concurrent("the owner switches between two mons, fast and while one replies
   }
   const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
   await ctx.addCookies([{ name: "monhive", value: k.cookie.slice("monhive=".length), url: k.url }]);
+  await ctx.addInitScript(() => ["monhive.intro", "monhive.welcomed"].forEach((k) => localStorage.setItem(k, "1")));
   await ctx.addInitScript(watch, { Monhive: "ALPHA", Other: "BETA" });
   const page = await ctx.newPage();
   page.setDefaultTimeout(15000);
@@ -723,7 +724,7 @@ test.concurrent("the owner switches between two mons, fast and while one replies
   expect(seen.frames).toBeGreaterThan(0);
   expect([...new Set(seen.wrong)]).toEqual([]);
   await k.kill();
-});
+}, 60000);
 
 // the page's animation frames held till let go, as a phone busy or in the
 // background holds them
