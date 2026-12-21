@@ -83,10 +83,10 @@ async function http(req: Request, server: Bun.Server<Sock["data"]>, tools: Tools
     if (own !== null) {
       return own;
     }
-    if (p !== "/ws" && !p.startsWith("/image/") && !p.startsWith("/media/") && !p.startsWith("/api/")) {
+    const route = routes.find((r) => r.path.test(p));
+    if (route === undefined && p !== "/ws" && !p.startsWith("/api/")) {
       return file(p, req, links.opening);
     }
-    const route = routes.find((r) => r.path.test(p));
     if (route?.script === true) {
       return await route.run(req, p, tools);
     }
