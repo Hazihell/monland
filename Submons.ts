@@ -218,13 +218,13 @@ export namespace Submons {
   // began one gets the submon's first message before it; its unit and
   // socket named in the record. null: started; else why not, and with
   // about, its mon is told
-  function launch(s: Submon, prompt: string, about: string | null): string | null {
+  function launch(s: Submon, message: string, about: string | null): string | null {
     const launches = s.launches + 1;
     const h = Holders.named(s.id, s.dir, launches);
     Submon.set(s.id, { launches, unit: h.unit, sock: h.sock });
     LATELY.set(s.id, { ...lately(s), until: null });
-    const first = s.launches > 0 && s.provider_session === "" ? Submon.runs(s.id)[0]?.message ?? prompt : prompt;
-    const text = first === prompt ? prompt : first + "\n\n" + prompt;
+    const first = s.launches > 0 && s.provider_session === "" ? Submon.runs(s.id)[0]?.message ?? message : message;
+    const text = first === message ? message : first + "\n\n" + message;
     const why = start_holder(s, h, text);
     if (why !== null) {
       after(s.id, Submon.move(s.id, "failed", why, about === null ? null : { about, text: why }, jobs) ?? []);
@@ -237,7 +237,7 @@ export namespace Submons {
   // its holder on its launch, in its folder (a worktree on no
   // branch made again, and set up again, if its last run's end removed
   // it). null: started; else why not
-  function start_holder(s: Submon, h: Holder, prompt: string): string | null {
+  function start_holder(s: Submon, h: Holder, message: string): string | null {
     const sub = job_of(s);
     if (typeof sub === "string") {
       return sub;
@@ -253,7 +253,7 @@ export namespace Submons {
       Setup.arm(s.mon, s.repo, s.worktree, s.dir);
     }
     const launch = { ...sub.launch, context: { ...sub.launch.context, resume: s.provider_session, run: [Todo.block(s.id)] }, tools: [] };
-    return Holders.launch(h, "Monhive submon " + s.name, { launch, prompt, tools: kit_of(s, sub) });
+    return Holders.launch(h, "Monhive submon " + s.name, { launch, message, tools: kit_of(s, sub) });
   }
 
   // Monhive's tools a submon is offered, as its record says

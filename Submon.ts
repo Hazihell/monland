@@ -156,13 +156,13 @@ export namespace Submon {
     return SUBMON + s.name;
   }
 
-  // a new record, its first run started on prompt
-  export function add(s: Omit<Submon, "status" | "provider_session" | "ack" | "launches" | "unit" | "sock" | "last" | "made" | "at" | "archived" | "messages">, prompt: string): Submon {
+  // a new record, its first run started on message
+  export function add(s: Omit<Submon, "status" | "provider_session" | "ack" | "launches" | "unit" | "sock" | "last" | "made" | "at" | "archived" | "messages">, message: string): Submon {
     const db = opened();
     const now = Date.now();
     db.transaction(() => {
       db.query("insert into submons (id, name, mon, repo, base, branch, worktree, account, model, provider, effort, memory, write, dir, status, made, at, script, lead, report, ephemeral) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'running', ?, ?, ?, ?, ?, ?)").run(s.id, s.name, s.mon, s.repo, s.base, s.branch, s.worktree, s.account, s.model, s.provider, s.effort, s.memory, s.write, s.dir, now, now, s.script, s.lead, s.report, s.ephemeral);
-      db.query("insert into submon_runs (submon, n, message, status, started) values (?, 1, ?, 'running', ?)").run(s.id, prompt, now);
+      db.query("insert into submon_runs (submon, n, message, status, started) values (?, 1, ?, 'running', ?)").run(s.id, message, now);
     })();
     return get(s.id) as Submon;
   }
@@ -338,12 +338,12 @@ export namespace Submon {
     })();
   }
 
-  // a new run (prompt) or, without, the latest run tried again; says: the
+  // a new run (message) or, without, the latest run tried again; says: the
   // messages it starts on, taken in as a queued one is. null: the submon
   // is at work, or has none
-  export function again(id: string, prompt: string | null, says: string[] = []): Run | null {
+  export function again(id: string, message: string | null, says: string[] = []): Run | null {
     const db = opened();
-    return db.transaction(() => rerun(db, id, prompt, says))();
+    return db.transaction(() => rerun(db, id, message, says))();
   }
 
   // its latest run tried again on a new holder while it's at work (its
@@ -362,7 +362,7 @@ export namespace Submon {
     })();
   }
 
-  function rerun(db: Database, id: string, prompt: string | null, says: string[]): Run | null {
+  function rerun(db: Database, id: string, message: string | null, says: string[]): Run | null {
     const s = get(id);
     const latest = run(id);
     if (s === null || latest === null || next(s.status, "run") === null) {
@@ -371,10 +371,10 @@ export namespace Submon {
     const now = Date.now();
     // its holder not launched yet: its unit and socket are named at launch
     db.query("update submons set status = 'running', unit = '', sock = '', at = max(at + 1, ?) where id = ?").run(now, id);
-    if (prompt === null) {
+    if (message === null) {
       db.query("update submon_runs set status = 'running', attempts = attempts + 1, why = '', ended = null where submon = ? and n = ?").run(id, latest.n);
     } else {
-      db.query("insert into submon_runs (submon, n, message, status, started) values (?, ?, ?, 'running', ?)").run(id, latest.n + 1, prompt, now);
+      db.query("insert into submon_runs (submon, n, message, status, started) values (?, ?, ?, 'running', ?)").run(id, latest.n + 1, message, now);
     }
     const heard = db.query("update submon_messages set heard = 1, mode = 'queue' where id = ?");
     says.forEach((say) => heard.run(say));

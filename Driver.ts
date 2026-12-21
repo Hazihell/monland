@@ -19,7 +19,7 @@ type Account = { provider: string; id: string } & ({ kind: "plan"; dir: string }
 // provider keeps: the session it resumes, "" for a new one, the blocks a
 // new one's first message starts with, then the blocks this run's first
 // message starts with, new or resumed, before the holder's first message,
-// and the brief it's told again after each compaction, "" for none;
+// and the task it's told again after each compaction, "" for none;
 // the folder the provider's own tools work in (null: none); write: false
 // denies its edit tools; Monhive's tools, each run through io.call; the
 // web searches a request may make
@@ -31,7 +31,7 @@ export type Launch = {
   speed   : string;
   system  : string;
   own     : string;
-  context : { resume: string; first: Block[]; run: Block[]; brief: string };
+  context : { resume: string; first: Block[]; run: Block[]; task: string };
   cwd     : string | null;
   write   : boolean;
   tools   : Spec[];
@@ -54,10 +54,10 @@ export type Io = {
 };
 
 // what a run is told again once its provider compacted its context, whose
-// summary keeps nothing whole: its brief and what the server adds to the
+// summary keeps nothing whole: its task and what the server adds to the
 // context now; "" for nothing
 export function retold(launch: Launch, io: Io): string {
-  return [launch.context.brief === "" ? "" : "Your task, as you were first given it:\n\n" + launch.context.brief, io.context().trim()].filter((t) => t !== "").join("\n\n");
+  return [launch.context.task === "" ? "" : "Your task, as you were first given it:\n\n" + launch.context.task, io.context().trim()].filter((t) => t !== "").join("\n\n");
 }
 
 export type End = { ok: boolean; text: string };
