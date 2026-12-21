@@ -1,12 +1,12 @@
 import { ArrowUpIcon, CaretDownIcon, CheckIcon, FileIcon, ListChecksIcon, MicrophoneIcon, PlusIcon, StopIcon, WarningIcon, XIcon } from "@phosphor-icons/react";
 import { useEffect, useId, useRef, useState, type ClipboardEvent, type KeyboardEvent, type MouseEvent, type ReactNode } from "react";
-import * as View from "./View.ts";
+import * as View from "./view.ts";
 import type { Slash } from "../../protocol/app.ts";
 import { ext_kind, media_ext, media_kind, size_show } from "../../lib/media.ts";
 import { useStep } from "./Back.tsx";
-import { act, holds, note, useMonhive, voice } from "./Monhive.ts";
+import { act, holds, note, useMonhive, voice } from "./monhive.ts";
 import { useGone, useLeaving } from "./Pages.tsx";
-import { answer_taken, ref_drop, ref_md, refs_clear, useAnswer, useRefs } from "./Refs.ts";
+import { answer_taken, ref_drop, ref_md, refs_clear, useAnswer, useRefs } from "./refs.ts";
 import { viewer_open } from "./Viewer.tsx";
 
 // on a phone Enter is a new line: its keyboard has no Shift+Enter

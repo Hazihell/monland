@@ -41,7 +41,7 @@ test.concurrent("the owner signs in with a code, opens a mon and gets its answer
   await fake.next("j1: what's the plan?", { what: "reply", text: "The plan is ready." });
   const page = await phone(k, false);
   await page.goto(k.url + "/");
-  const out = Bun.spawnSync(["bun", path.resolve(import.meta.dir, "../../ops/Cli.ts"), "serve", "login"], { env: k.env() }).stdout.toString();
+  const out = Bun.spawnSync(["bun", path.resolve(import.meta.dir, "../../ops/cli.ts"), "serve", "login"], { env: k.env() }).stdout.toString();
   await page.getByRole("textbox", { name: "code" }).fill(/\b(\d{6})\b/.exec(out)?.[1] ?? "");
   await page.keyboard.press("Enter");
 

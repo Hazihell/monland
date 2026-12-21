@@ -6,9 +6,9 @@ import { memo, useEffect, useState, type CSSProperties, type ReactNode } from "r
 import { create } from "zustand";
 import * as Call from "../../lib/call.ts";
 import type { Whose } from "../../protocol/model.ts";
-import * as View from "./View.ts";
+import * as View from "./view.ts";
 import { Face } from "./Avatar.tsx";
-import { act, useMonhive } from "./Monhive.ts";
+import { act, useMonhive } from "./monhive.ts";
 import { Blocks, Copy } from "./Markdown.tsx";
 import { Dots } from "./Pages.tsx";
 import { SignIn, useSigning } from "./SignIn.tsx";

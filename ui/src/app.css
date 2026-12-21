@@ -24,7 +24,7 @@
   src: url("./fonts/GeistMono-400-600.woff2") format("woff2");
 }
 
-/* The palette is neutral but for one color, --act, which the owner picks: Prefs.ts sets it, with
+/* The palette is neutral but for one color, --act, which the owner picks: prefs.ts sets it, with
    the ink that reads on it. Every tinted surface is mixed from it here. */
 :root {
   --line: 43.25rem;

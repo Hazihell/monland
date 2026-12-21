@@ -4,9 +4,9 @@ import { create } from "zustand";
 import { err_why } from "../../lib/err.ts";
 import { text_of } from "../../lib/json.ts";
 import { LABELS, Pick, VENDORS, type Vendor } from "../../lib/pick.ts";
-import type { Key, Page, Row } from "../../features/team-admin/Settings.ts";
+import type { Key, Page, Row } from "../../features/team-admin/team-admin.ts";
 import { post } from "../../lib/post.ts";
-import { holds, note } from "./Monhive.ts";
+import { holds, note } from "./monhive.ts";
 
 // the server's settings as it last gave them, and over them what was
 // changed here and isn't saved yet; bad: what it refused, by setting

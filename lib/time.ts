@@ -6,7 +6,7 @@ export function clock(at: number, now = Date.now()): string {
 }
 
 // the one usage-limit note: the parked wait's row, a call ended by one
-// (off in core/model/Limit.ts)
+// (off in core/model/limit.ts)
 export function limit_note(vendor: Vendor, does: string, until: number | null): string {
   return "Usage limit on " + vendor + ", " + (until === null ? "reset time unknown" : does + " at " + clock(until));
 }

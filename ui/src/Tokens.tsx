@@ -1,9 +1,9 @@
 import { KeyIcon } from "@phosphor-icons/react";
 import { useEffect, useState, type ReactNode } from "react";
 import { text_of } from "../../lib/json.ts";
-import type { Listed as Row } from "../../features/scripts/Token.ts";
+import type { Listed as Row } from "../../features/scripts/token.ts";
 import { post } from "../../lib/post.ts";
-import { note, useMonhive } from "./Monhive.ts";
+import { note, useMonhive } from "./monhive.ts";
 import { Dots } from "./Pages.tsx";
 
 function day(at: number): string {

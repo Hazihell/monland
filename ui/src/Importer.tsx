@@ -1,8 +1,8 @@
 import { ArrowFatUpIcon, CommandIcon } from "@phosphor-icons/react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import * as Import from "../../lib/import.ts";
-import * as View from "./View.ts";
-import { import_flow, import_send, useMonhive } from "./Monhive.ts";
+import * as View from "./view.ts";
+import { import_flow, import_send, useMonhive } from "./monhive.ts";
 
 type Read = { sessions: Import.Session[]; moved: number };
 

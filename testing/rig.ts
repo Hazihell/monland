@@ -6,10 +6,10 @@
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
-import type { Launch } from "../core/model/Driver.ts";
-import { Hold } from "../core/holders/Hold.ts";
+import type { Launch } from "../core/model/driver.ts";
+import { Hold } from "../core/holders/hold.ts";
 import { delivery_text } from "../lib/delivery.ts";
-import { VERSION } from "../protocol/Wire.ts";
+import { VERSION } from "../protocol/hold.ts";
 import { ACCOUNT, EMAIL, type Order } from "./fake/server.ts";
 
 export const ROOT = path.resolve(import.meta.dir, "..");
@@ -174,7 +174,7 @@ export class Monhive {
   // a server started on this data folder; up: once it serves
   spawn(): Bun.Subprocess {
     const log = fs.openSync(path.join(this.home, "serve.log"), "a");
-    const proc = Bun.spawn(["bun", path.join(this.root, "ops/Cli.ts"), "serve", String(this.port)], { cwd: this.home, env: this.env(), stdio: ["ignore", log, log] });
+    const proc = Bun.spawn(["bun", path.join(this.root, "ops/cli.ts"), "serve", String(this.port)], { cwd: this.home, env: this.env(), stdio: ["ignore", log, log] });
     fs.closeSync(log);
     return proc;
   }
@@ -196,7 +196,7 @@ export class Monhive {
   }
 
   async login(): Promise<void> {
-    const out = Bun.spawnSync(["bun", path.join(this.root, "ops/Cli.ts"), "serve", "login"], { env: this.env() }).stdout.toString();
+    const out = Bun.spawnSync(["bun", path.join(this.root, "ops/cli.ts"), "serve", "login"], { env: this.env() }).stdout.toString();
     const code = /\b(\d{6})\b/.exec(out)?.[1] ?? "";
     const res = await fetch(this.url + "/auth", { method: "POST", body: new URLSearchParams({ code }), redirect: "manual" });
     this.cookie = res.headers.getSetCookie().map((c) => c.split(";")[0]).find((c) => c.startsWith("monhive=")) ?? "";
@@ -295,7 +295,7 @@ class Device {
   // monhive device run in its home, on its server (signed in once it was)
   start(): Bun.Subprocess<"ignore", "pipe", "ignore"> {
     const conf = path.join(this.home, ".config");
-    this.proc = Bun.spawn(["bun", path.join(this.k.root, "ops/Cli.ts"), "device", this.k.url], { cwd: this.home, env: { ...process.env as Record<string, string>, HOME: this.home, MONHIVE_DIR: path.join(this.home, ".monhive"), XDG_CONFIG_HOME: conf }, stdio: ["ignore", "pipe", "ignore"] });
+    this.proc = Bun.spawn(["bun", path.join(this.k.root, "ops/cli.ts"), "device", this.k.url], { cwd: this.home, env: { ...process.env as Record<string, string>, HOME: this.home, MONHIVE_DIR: path.join(this.home, ".monhive"), XDG_CONFIG_HOME: conf }, stdio: ["ignore", "pipe", "ignore"] });
     DEVICES.push(this.proc);
     return this.proc;
   }
@@ -374,7 +374,7 @@ export function older(): string {
   if (OLDER !== null) {
     return OLDER;
   }
-  const raised = git(ROOT, "log", "--reverse", "--format=%H", "-S", "export const VERSION = " + VERSION + ";", "--", "protocol/Wire.ts").split("\n")[0];
+  const raised = git(ROOT, "log", "--reverse", "--format=%H", "-S", "export const VERSION = " + VERSION + ";", "--", "protocol/hold.ts").split("\n")[0];
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "older-"));
   const r = Bun.spawnSync(["sh", "-c", "git -C \"$1\" archive \"$2^\" | tar -x -C \"$3\"", "sh", ROOT, raised, dir], { stderr: "pipe" });
   if (r.exitCode !== 0 || raised === "") {
@@ -446,7 +446,7 @@ export async function hold(home: string, launch: Omit<Launch, "dir">, message: s
   const ends = () => Hold.told(dir).filter((x) => x.ev.k === "end").length;
   const before = ends();
   fs.writeFileSync(path.join(dir, "start.json"), JSON.stringify({ launch, message, tools: launch.tools, sock: path.join(dir, "hold.sock"), ...more }));
-  const p = Bun.spawn(["bun", path.join(ROOT, "ops/Cli.ts"), "hold", dir], { env: { ...process.env, MONHIVE_DIR: home, HOME: home, ...env }, stdio: ["ignore", "ignore", Bun.file(path.join(dir, "stderr"))] });
+  const p = Bun.spawn(["bun", path.join(ROOT, "ops/cli.ts"), "hold", dir], { env: { ...process.env, MONHIVE_DIR: home, HOME: home, ...env }, stdio: ["ignore", "ignore", Bun.file(path.join(dir, "stderr"))] });
   await meanwhile(dir);
   // with no server to take what it told, it would wait a minute to exit
   await until("its run over", () => ends() > before, 25000);

@@ -3,10 +3,10 @@ import { Link } from "@tanstack/react-router";
 import { useEffect, useRef, type ReactNode } from "react";
 import { Dots, useGone } from "./Pages.tsx";
 import { timer_runs, type Timer } from "../../lib/timer.ts";
-import * as View from "./View.ts";
+import * as View from "./view.ts";
 import { clock } from "../../lib/time.ts";
 import type { BgJob } from "../../protocol/app.ts";
-import { act, useMonhive } from "./Monhive.ts";
+import { act, useMonhive } from "./monhive.ts";
 import { todo_left, TodoList, useTodo } from "./Todo.tsx";
 import { useSubmons, submon_live, SubmonRows } from "./Submons.tsx";
 

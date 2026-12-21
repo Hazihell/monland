@@ -4,12 +4,12 @@ import { text_of } from "../../lib/json.ts";
 import { post } from "../../lib/post.ts";
 import { Archived, Set } from "./Mon.tsx";
 import { Back } from "./Back.tsx";
-import { holds, note, signed_out } from "./Monhive.ts";
+import { holds, note, signed_out } from "./monhive.ts";
 import { Owned } from "./Owned.tsx";
 import { SignIns } from "./SignIn.tsx";
 import { Tokens } from "./Tokens.tsx";
-import { ACCENTS, prefs_set, usePrefs, type Theme } from "./Prefs.ts";
-import { push_state, push_sub, push_turn, type Bell, type Notify } from "./Push.ts";
+import { ACCENTS, prefs_set, usePrefs, type Theme } from "./prefs.ts";
+import { push_state, push_sub, push_turn, type Bell, type Notify } from "./push.ts";
 import { Versions } from "./Versions.tsx";
 
 type Swatch = CSSProperties & { "--s": string };

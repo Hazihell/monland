@@ -25,7 +25,7 @@ async function script_call(k: Monhive, secret: string, method: string, p: string
 
 // monhive run as a script signed in with secret, stdin given
 async function monhive(k: Monhive, secret: string, args: string[], stdin = ""): Promise<{ code: number; out: string; err: string }> {
-  const p = Bun.spawn(["bun", path.join(ROOT, "ops/Cli.ts"), ...args], { env: { ...(process.env as Record<string, string>), MONHIVE_TOKEN: secret, MONHIVE_URL: k.url }, stdin: new Response(stdin), stdout: "pipe", stderr: "pipe" });
+  const p = Bun.spawn(["bun", path.join(ROOT, "ops/cli.ts"), ...args], { env: { ...(process.env as Record<string, string>), MONHIVE_TOKEN: secret, MONHIVE_URL: k.url }, stdin: new Response(stdin), stdout: "pipe", stderr: "pipe" });
   const [out, err, code] = await Promise.all([new Response(p.stdout).text(), new Response(p.stderr).text(), p.exited]);
   return { code, out, err };
 }
@@ -232,7 +232,7 @@ test.concurrent("a run timer runs its command on its device as a job, with a tok
   const t = tag();
   await k.device("box");
   const kept = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "run-")), "token");
-  const id = await scheduled(k, t, "echo \"$MONHIVE_TOKEN\" > " + kept + " && bun " + path.join(ROOT, "ops/Cli.ts") + " message Monhive " + t + "-ran");
+  const id = await scheduled(k, t, "echo \"$MONHIVE_TOKEN\" > " + kept + " && bun " + path.join(ROOT, "ops/cli.ts") + " message Monhive " + t + "-ran");
   await due(k, id);
 
   await until("the script's message", async () => await said(k, "[Script timer " + id + "] " + t + "-ran") === 1);
@@ -289,7 +289,7 @@ test.concurrent("a run timer whose runs keep failing tells its mon once, though 
 test.concurrent("monhive token makes a token on the server's computer, shown once, lists it by its mon and revokes it", async () => {
   const k = await Monhive.up();
   const cli = (...args: string[]) => {
-    const r = Bun.spawnSync(["bun", path.join(ROOT, "ops/Cli.ts"), "token", ...args], { env: k.env() });
+    const r = Bun.spawnSync(["bun", path.join(ROOT, "ops/cli.ts"), "token", ...args], { env: k.env() });
     return { code: r.exitCode, out: r.stdout.toString(), err: r.stderr.toString() };
   };
   const made = cli("create", "--mon", "Monhive", "--name", "backup-check");

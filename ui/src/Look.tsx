@@ -6,7 +6,7 @@ import { post } from "../../lib/post.ts";
 import { BODIES, DETAILS, LOOKS, type Part } from "../../lib/looks.ts";
 import { Avatar, look_of, look_text, Outline, type Look as Drawn, type Mood } from "./Avatar.tsx";
 import { Back, useBack } from "./Back.tsx";
-import { MOODS, useMonhive } from "./Monhive.ts";
+import { MOODS, useMonhive } from "./monhive.ts";
 
 type Swatch = CSSProperties & { "--s": string };
 

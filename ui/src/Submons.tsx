@@ -3,12 +3,12 @@ import { Link } from "@tanstack/react-router";
 import { useEffect, useState, type ReactNode } from "react";
 import { text_of } from "../../lib/json.ts";
 import * as Md from "../../lib/md.ts";
-import * as View from "./View.ts";
+import * as View from "./view.ts";
 import { post } from "../../lib/post.ts";
 import { clock } from "../../lib/time.ts";
 import type { Meter, SubmonRow } from "../../protocol/app.ts";
 import { Face } from "./Avatar.tsx";
-import { note, useMonhive, submon_mood } from "./Monhive.ts";
+import { note, useMonhive, submon_mood } from "./monhive.ts";
 import { Dots } from "./Pages.tsx";
 
 // a mon's submons as the app shows them: in its list of what runs,

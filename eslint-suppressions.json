@@ -1,120 +1,120 @@
 {
-  "core/model/Api.ts": {
+  "core/model/api.ts": {
     "no-restricted-syntax": {
       "count": 2
     }
   },
-  "core/model/ChatGPT.ts": {
+  "core/model/chatgpt.ts": {
     "no-restricted-syntax": {
       "count": 1
     }
   },
-  "features/submons/Cleanup.ts": {
+  "features/submons/cleanup.ts": {
     "no-restricted-syntax": {
       "count": 1
     }
   },
-  "core/devices/Client.ts": {
+  "core/devices/client.ts": {
     "no-restricted-syntax": {
       "count": 1
     }
   },
-  "core/model/Code.ts": {
+  "core/model/code.ts": {
     "no-restricted-syntax": {
       "count": 1
     }
   },
-  "core/model/Codex.ts": {
+  "core/model/codex.ts": {
     "no-restricted-syntax": {
       "count": 1
     }
   },
-  "core/devices/Device.ts": {
+  "core/devices/devices.ts": {
     "no-restricted-syntax": {
       "count": 1
     }
   },
-  "core/devices/DeviceTools.ts": {
+  "core/devices/device-tools.ts": {
     "no-restricted-syntax": {
       "count": 1
     }
   },
-  "core/holders/Hold.ts": {
+  "core/holders/hold.ts": {
     "no-restricted-syntax": {
       "count": 1
     }
   },
-  "core/devices/Mcp.ts": {
+  "core/devices/mcp.ts": {
     "no-restricted-syntax": {
       "count": 1
     }
   },
-  "core/memory/Memory.ts": {
+  "core/memory/memory.ts": {
     "no-restricted-syntax": {
       "count": 4
     }
   },
-  "core/auth/Owner.ts": {
+  "core/auth/auth.ts": {
     "no-restricted-syntax": {
       "count": 9
     }
   },
-  "ops/Probe.ts": {
+  "ops/probe.ts": {
     "no-restricted-syntax": {
       "count": 2
     }
   },
-  "core/push/Push.ts": {
+  "core/push/push.ts": {
     "no-restricted-syntax": {
       "count": 2
     }
   },
-  "features/search/Search.ts": {
+  "features/search/search.ts": {
     "no-restricted-syntax": {
       "count": 2
     }
   },
-  "core/chat/Server.ts": {
+  "core/chat/chat.ts": {
     "no-restricted-syntax": {
       "count": 1
     }
   },
-  "core/workspace/Setup.ts": {
+  "core/workspace/setup.ts": {
     "no-restricted-syntax": {
       "count": 3
     }
   },
-  "features/submons/Submon.ts": {
+  "features/submons/submon.ts": {
     "no-restricted-syntax": {
       "count": 20
     }
   },
-  "features/submons/Submons.ts": {
+  "features/submons/runs.ts": {
     "no-restricted-syntax": {
       "count": 1
     }
   },
-  "core/team/Team.ts": {
+  "core/team/team.ts": {
     "no-restricted-syntax": {
       "count": 4
     }
   },
-  "features/todo/Todo.ts": {
+  "features/todo/todo.ts": {
     "no-restricted-syntax": {
       "count": 2
     }
   },
-  "features/scripts/Token.ts": {
+  "features/scripts/token.ts": {
     "no-restricted-syntax": {
       "count": 3
     }
   },
-  "core/tools/Tools.ts": {
+  "core/tools/tools.ts": {
     "no-restricted-syntax": {
       "count": 1
     }
   },
-  "ops/Update.ts": {
+  "ops/update.ts": {
     "no-restricted-syntax": {
       "count": 3
     }
@@ -189,12 +189,12 @@
       "count": 9
     }
   },
-  "testing/services/Submon.test.ts": {
+  "testing/services/submon.test.ts": {
     "no-restricted-syntax": {
       "count": 1
     }
   },
-  "testing/services/Token.test.ts": {
+  "testing/services/token.test.ts": {
     "no-restricted-syntax": {
       "count": 1
     }
@@ -219,7 +219,7 @@
       "count": 1
     }
   },
-  "ui/src/Push.ts": {
+  "ui/src/push.ts": {
     "no-restricted-syntax": {
       "count": 1
     }
@@ -244,7 +244,7 @@
       "count": 1
     }
   },
-  "ui/src/Tree.ts": {
+  "ui/src/tree.ts": {
     "no-restricted-syntax": {
       "count": 2
     }
@@ -254,7 +254,7 @@
       "count": 1
     }
   },
-  "ui/src/View.ts": {
+  "ui/src/view.ts": {
     "no-restricted-syntax": {
       "count": 2
     }

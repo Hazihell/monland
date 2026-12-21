@@ -1,8 +1,8 @@
 import type { Fall, Pick, Vendor } from "../lib/pick.ts";
 import type { Timer } from "../lib/timer.ts";
-import type { Mode, Status } from "../features/submons/Submon.ts";
-import type { Item } from "../features/todo/Todo.ts";
-import type { Told } from "./Wire.ts";
+import type { Mode, Status } from "../features/submons/submon.ts";
+import type { Item } from "../features/todo/todo.ts";
+import type { Told } from "./hold.ts";
 import type { Again, Kind, Parked, Whose } from "./model.ts";
 
 export type Part = [number, number];
@@ -119,7 +119,7 @@ export type Slash = { name: string; description: string; device: string };
 // device, as job id
 export type BgJob = { device: string; id: string };
 
-// its call's result says so (core/devices/DeviceTools.ts)
+// its call's result says so (core/devices/device-tools.ts)
 export const MOVED = "(moved to the background after ";
 
 export type Node = { text: string; to: string };

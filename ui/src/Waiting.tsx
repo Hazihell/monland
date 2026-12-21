@@ -3,14 +3,14 @@ import { Link, useNavigate } from "@tanstack/react-router";
 import { useId, useState, type ReactNode } from "react";
 import { text_of } from "../../lib/json.ts";
 import * as Md from "../../lib/md.ts";
-import type { Item } from "../../features/todo/Todo.ts";
+import type { Item } from "../../features/todo/todo.ts";
 import { post } from "../../lib/post.ts";
 import type * as App from "../../protocol/app.ts";
 import { Face } from "./Avatar.tsx";
 import { Back } from "./Back.tsx";
 import { Blocks, short_links, Spans } from "./Markdown.tsx";
-import { note, useMonhive } from "./Monhive.ts";
-import { ref_add } from "./Refs.ts";
+import { note, useMonhive } from "./monhive.ts";
+import { ref_add } from "./refs.ts";
 import { useNow } from "./Submons.tsx";
 
 const MINUTE = 60e3;
