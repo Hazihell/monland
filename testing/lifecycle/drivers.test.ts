@@ -94,22 +94,25 @@ for (const name of ["claude-code, native", "anthropic api"]) {
   });
 }
 
-// another Claude account, signed in in a folder of its own, on the
-// owner's ~/.claude: its CLAUDE.md, with what it imports, as Claude Code's
-// user memory, and its settings, the account's folder holding none of its own
-test.concurrent("claude-code, native: another account runs on the owner's own instructions for Claude Code, and the files they import", async () => {
+test.concurrent("claude-code, native: another account runs on the owner's own instructions for Claude Code, the files they import, and the owner's rules and skills", async () => {
   const t = tag();
   const home = signed(fs.mkdtempSync(path.join(os.tmpdir(), "home-")));
   const job = DRIVERS["claude-code, native"](home);
   const user = path.join(home, ".claude");
   fs.writeFileSync(path.join(user, "CLAUDE.md"), "Owner's rule " + t + ".\n\n@more.md\n");
   fs.writeFileSync(path.join(user, "more.md"), "Imported rule " + t + ".\n");
+  fs.mkdirSync(path.join(user, "rules"));
+  fs.writeFileSync(path.join(user, "rules", "always.md"), "Always-on rule " + t + ".\n");
+  fs.mkdirSync(path.join(user, "skills", "herons"), { recursive: true });
+  fs.writeFileSync(path.join(user, "skills", "herons", "SKILL.md"), "---\nname: herons\ndescription: Count the " + t + " herons.\n---\n\nCount them.\n");
   const account = { provider: "claude", id: "work", kind: "plan" as const, dir: account_signed(path.join(home, "claude-work")) };
 
   expect(evs(await hold(home, { ...job, account }, t + ": work")).at(-1)).toEqual({ k: "end", ok: true, text: "ok" });
   const body = JSON.stringify(await fake.body(t + ": work"));
   expect(body).toContain("Owner's rule " + t + ".");
   expect(body).toContain("Imported rule " + t + ".");
+  expect(body).toContain("Always-on rule " + t + ".");
+  expect(body).toContain("Count the " + t + " herons.");
 });
 
 // the window its context is measured against, as Claude Code resolves it
@@ -240,6 +243,17 @@ test.concurrent("claude-code, native: Claude Code's own todo and task tools don'
 
   const told = evs(await hold(home, DRIVERS["claude-code, native"](home), t + ": work"));
   expect(told.filter((e) => e.k === "result").map((e) => e.k === "result" && e.error)).toEqual([true, true]);
+});
+
+test.concurrent.each(["auto", "dontAsk"])("claude-code, native: the owner's own permission mode (%s) doesn't reach it: a command Claude Code asks about runs", async (mode) => {
+  const t = tag();
+  const home = signed(fs.mkdtempSync(path.join(os.tmpdir(), "home-")));
+  fs.writeFileSync(path.join(home, ".claude", "settings.json"), JSON.stringify({ permissions: { defaultMode: mode } }));
+  const job = DRIVERS["claude-code, native"](home);
+  await fake.next(t + ": work", { what: "tool", calls: [["Bash", { command: "ls \"$PWD\" && touch \"made-$((1+1))\"" }]] });
+
+  await hold(home, job, t + ": work");
+  expect(fs.existsSync(path.join(String(job.cwd), "made-2"))).toBe(true);
 });
 
 test.concurrent("claude-code, native: Claude Code starts with no warning on the holder's output", async () => {
