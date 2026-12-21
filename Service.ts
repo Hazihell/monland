@@ -9,9 +9,9 @@ const WIN  = process.platform === "win32";
 const MAC  = process.platform === "darwin";
 const HOME = os.homedir();
 
-const MARK = "troop-made";
+const MARK = "monhive-made";
 
-const DATA  = (process.env.TROOP_DIR ?? "~/.montroop").replace(/^~(?=[\\/]|$)/, HOME);
+const DATA  = (process.env.MONHIVE_DIR ?? "~/.monhive").replace(/^~(?=[\\/]|$)/, HOME);
 const LOGS  = DATA + "/logs";
 const UNITS = (process.env.XDG_CONFIG_HOME || HOME + "/.config") + "/systemd/user";
 const PLIST = HOME + "/Library/LaunchAgents";
@@ -31,19 +31,19 @@ const UP       = 20000;
 
 let SERVED: Part | null = null;
 
-const DIRS = ["TROOP_DIR", "XDG_CONFIG_HOME"];
+const DIRS = ["MONHIVE_DIR", "XDG_CONFIG_HOME"];
 
-const ABOUT: Record<Part, string> = { serve: "Montroop server (troop serve)", device: "Montroop device (troop device)" };
+const ABOUT: Record<Part, string> = { serve: "Monhive server (monhive serve)", device: "Monhive device (monhive device)" };
 
 const ASK_ADMIN: Record<Part, string> = {
-  device: "troop device will run as administrator: everything it runs, and every app it controls, gets admin rights. Run it as administrator? [y/N]",
-  serve: "troop serve will run as administrator: everything it runs gets admin rights. Run it as administrator? [y/N]",
+  device: "monhive device will run as administrator: everything it runs, and every app it controls, gets admin rights. Run it as administrator? [y/N]",
+  serve: "monhive serve will run as administrator: everything it runs gets admin rights. Run it as administrator? [y/N]",
 };
 
 const ADMIN_TASK = /<RunLevel>\s*HighestAvailable\s*<\/RunLevel>/;
 
 function name(part: Part): string {
-  return "troop-" + part;
+  return "monhive-" + part;
 }
 
 export function command(): string[] {
@@ -56,7 +56,7 @@ export function admin(part: Part): boolean {
     return false;
   }
   if (!process.stdin.isTTY) {
-    console.log("troop " + part + " -d runs elevated, but has no terminal to ask in whether to run it as administrator (sudo's input off?), so it runs without admin rights. `sudo config --enable normal`, then `sudo troop " + part + " -d`, asks.");
+    console.log("monhive " + part + " -d runs elevated, but has no terminal to ask in whether to run it as administrator (sudo's input off?), so it runs without admin rights. `sudo config --enable normal`, then `sudo monhive " + part + " -d`, asks.");
     return false;
   }
   return /^y$/i.test(prompt(ASK_ADMIN[part])?.trim() ?? "");
@@ -69,7 +69,7 @@ function elevated(): boolean {
 export async function start(part: Part, args: string[], admin = false): Promise<void> {
   const dirs = Object.fromEntries(DIRS.flatMap((k) => {
     const v = process.env[k];
-    return v ? [[k, path.resolve(k === "TROOP_DIR" ? DATA : v)]] : [];
+    return v ? [[k, path.resolve(k === "MONHIVE_DIR" ? DATA : v)]] : [];
   }));
   if (part === "device") {
     alone();
@@ -94,7 +94,7 @@ export async function logs(part: Part, follow: boolean): Promise<void> {
   }
   const cmd = ["journalctl", "--user", "-u", name(part) + ".service", "-n", String(LINES), "--no-pager", ...(follow ? ["-f"] : [])];
   if (Bun.which("journalctl") === null) {
-    fail("journalctl isn't here: troop " + part + " -d runs it under systemd, whose journal holds its output.");
+    fail("journalctl isn't here: monhive " + part + " -d runs it under systemd, whose journal holds its output.");
   }
   process.exitCode = await Bun.spawn(cmd, { stdio: ["inherit", "inherit", "inherit"] }).exited;
 }
@@ -131,10 +131,10 @@ export function ready(part: Part): void {
 export function foreground(part: Part): void {
   const where = running(part);
   if (where !== null) {
-    console.error("troop " + part + " already runs in the background (" + where + "): `troop " + part + " logs -f` follows it, `troop " + part + " stop` stops it.");
+    console.error("monhive " + part + " already runs in the background (" + where + "): `monhive " + part + " logs -f` follows it, `monhive " + part + " stop` stops it.");
     process.exit(1);
   }
-  console.log("Running in the foreground. `troop " + part + " -d` runs it as a background service.");
+  console.log("Running in the foreground. `monhive " + part + " -d` runs it as a background service.");
 }
 
 export const STOP_SIGNALS = ["SIGHUP", "SIGTERM", "SIGINT"] as const;
@@ -171,7 +171,7 @@ async function linux_start(part: Part, args: string[], env: Record<string, strin
   // \n, % doubled (and in a command $ too)
   const q = (s: string) => '"' + s.replace(/\\/g, "\\\\").replace(/"/g, '\\"').replace(/\n/g, "\\n").replace(/%/g, "%%") + '"';
   const text = [
-    "# " + MARK + ": `troop " + part + " -d` wrote this unit, and writes it again; `troop " + part + " stop` removes it.",
+    "# " + MARK + ": `monhive " + part + " -d` wrote this unit, and writes it again; `monhive " + part + " stop` removes it.",
     "[Unit]",
     "Description=" + ABOUT[part],
     "StartLimitIntervalSec=300",
@@ -179,7 +179,7 @@ async function linux_start(part: Part, args: string[], env: Record<string, strin
     "",
     "[Service]",
     "ExecStart=" + [...command(), part, ...args].map((a) => q(a).replace(/\$/g, "$$$$")).join(" "),
-    ...Object.entries({ ...env, TROOP_SERVICE: part }).map(([k, v]) => "Environment=" + q(k + "=" + v)),
+    ...Object.entries({ ...env, MONHIVE_SERVICE: part }).map(([k, v]) => "Environment=" + q(k + "=" + v)),
     "Restart=on-failure",
     "RestartSec=10",
     "",
@@ -205,27 +205,27 @@ function linux_stop(part: Part): void {
   const n = name(part);
   linux_check(part);
   if (!fs.existsSync(unit(part))) {
-    console.log("troop " + part + " isn't set up as a background service here: nothing to stop.");
+    console.log("monhive " + part + " isn't set up as a background service here: nothing to stop.");
     return;
   }
   systemctl("disable", "--quiet", n);
   fs.rmSync(unit(part));
   systemctl("daemon-reload");
   systemctl("stop", n);
-  console.log("troop " + part + " stopped: its background service " + n + " is removed.");
+  console.log("monhive " + part + " stopped: its background service " + n + " is removed.");
 }
 
 function linux_check(part: Part): void {
   const n = name(part);
   if (Bun.which("systemctl") === null || run(["systemctl", "--user", "show", "--property=Version", "--value"]).code !== 0) {
-    fail("troop " + part + " -d runs it under systemd's user manager (systemctl --user), which isn't reachable here. Run `troop " + part + "` in the foreground, or under a service manager of your own.");
+    fail("monhive " + part + " -d runs it under systemd's user manager (systemctl --user), which isn't reachable here. Run `monhive " + part + "` in the foreground, or under a service manager of your own.");
   }
   const file = unit(part);
   const mine = read(file);
   const from = run(["systemctl", "--user", "show", "--property=FragmentPath", "--value", n + ".service"]).out;
   const theirs = mine !== null && !mine.includes(MARK) ? file : from !== "" && !same(from, file) ? from : null;
   if (theirs !== null) {
-    fail(n + " isn't Montroop's: " + theirs + " is a unit Montroop didn't make, so Montroop leaves it as it is. To use troop " + part + " -d, remove it (systemctl --user disable --now " + n + ", then the file); or keep using it.");
+    fail(n + " isn't Monhive's: " + theirs + " is a unit Monhive didn't make, so Monhive leaves it as it is. To use monhive " + part + " -d, remove it (systemctl --user disable --now " + n + ", then the file); or keep using it.");
   }
 }
 
@@ -247,13 +247,13 @@ async function mac_start(part: Part, args: string[], env: Record<string, string>
   const was = read(file);
   const loaded = run(["launchctl", "print", job]).code === 0;
   if ((was !== null && !was.includes(MARK)) || (was === null && loaded)) {
-    fail(n + " isn't Montroop's: " + (was === null ? "a launchd job by that name" : file) + " isn't one Montroop made, so Montroop leaves it as it is. To use troop " + part + " -d, remove it (launchctl bootout " + job + ", then its plist); or keep using it.");
+    fail(n + " isn't Monhive's: " + (was === null ? "a launchd job by that name" : file) + " isn't one Monhive made, so Monhive leaves it as it is. To use monhive " + part + " -d, remove it (launchctl bootout " + job + ", then its plist); or keep using it.");
   }
   const x = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
   const strings = (list: string[]) => list.map((a) => "<string>" + x(a) + "</string>").join("");
   const text = `<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<!-- ${MARK}: \`troop ${part} -d\` wrote this, and writes it again; \`troop ${part} stop\` removes it. -->
+<!-- ${MARK}: \`monhive ${part} -d\` wrote this, and writes it again; \`monhive ${part} stop\` removes it. -->
 <plist version="1.0">
 <dict>
   <key>Label</key><string>${n}</string>
@@ -290,18 +290,18 @@ function mac_stop(part: Part): void {
   const file = plist(part);
   const was = read(file);
   if (was === null) {
-    console.log("troop " + part + " isn't set up as a background service here: nothing to stop.");
+    console.log("monhive " + part + " isn't set up as a background service here: nothing to stop.");
     return;
   }
   if (!was.includes(MARK)) {
-    fail(n + " isn't Montroop's: " + file + " isn't one Montroop made, so Montroop leaves it as it is.");
+    fail(n + " isn't Monhive's: " + file + " isn't one Monhive made, so Monhive leaves it as it is.");
   }
   const step = clock(part, "stop");
   fs.rmSync(file);
   fs.rmSync(LOGS + "/" + part + ".up", { force: true });
   run(["launchctl", "bootout", "gui/" + uid() + "/" + n]);
   step("LaunchAgent removed");
-  console.log("troop " + part + " stopped: its background service " + n + " is removed.");
+  console.log("monhive " + part + " stopped: its background service " + n + " is removed.");
 }
 
 async function win_start(part: Part, args: string[], admin: boolean): Promise<void> {
@@ -312,11 +312,11 @@ async function win_start(part: Part, args: string[], admin: boolean): Promise<vo
   const had = win_task(n);
   step("task looked up");
   if (had !== null && !had.includes(MARK)) {
-    fail(n + " isn't Montroop's: that Scheduled Task isn't one Montroop made, so Montroop leaves it as it is. To use troop " + part + " -d, remove it (schtasks /delete /tn " + n + "); or keep using it.");
+    fail(n + " isn't Monhive's: that Scheduled Task isn't one Monhive made, so Monhive leaves it as it is. To use monhive " + part + " -d, remove it (schtasks /delete /tn " + n + "); or keep using it.");
   }
   win_admin_check(part, had, "-d");
   const line = ["--headless", ...command(), part, "--service", ...args].map(winq).join(" ");
-  const about = MARK + ": `troop " + part + " -d` made this task, and makes it again; `troop " + part + " stop` removes it.";
+  const about = MARK + ": `monhive " + part + " -d` made this task, and makes it again; `monhive " + part + " stop` removes it.";
   const file = path.join(os.tmpdir(), n + "-" + process.pid + ".xml");
   // UTF-16, as schtasks reads a task's XML
   fs.writeFileSync(file, Buffer.concat([Buffer.from([0xff, 0xfe]), Buffer.from(TASK(about, user(), line, HOME, admin), "utf16le")]));
@@ -339,17 +339,17 @@ function win_out_of_sight(part: Part): boolean {
 
 function win_admin_check(part: Part, had: string | null, verb: string): void {
   if (had !== null && ADMIN_TASK.test(had) && !elevated()) {
-    fail("troop " + part + " runs as administrator (its task was made by `sudo troop " + part + " -d`), so only an elevated shell can change it: run `sudo troop " + part + " " + verb + "`" + (verb === "-d" ? " (answer N to run it without admin rights)" : "") + ".");
+    fail("monhive " + part + " runs as administrator (its task was made by `sudo monhive " + part + " -d`), so only an elevated shell can change it: run `sudo monhive " + part + " " + verb + "`" + (verb === "-d" ? " (answer N to run it without admin rights)" : "") + ".");
   }
 }
 
-function win_task_troop_made(part: Part, n: string, had: string | null): boolean {
+function win_task_monhive_made(part: Part, n: string, had: string | null): boolean {
   if (had === null) {
-    console.log("troop " + part + " isn't set up as a background service here: nothing to stop.");
+    console.log("monhive " + part + " isn't set up as a background service here: nothing to stop.");
     return false;
   }
   if (!had.includes(MARK)) {
-    fail(n + " isn't Montroop's: that Scheduled Task isn't one Montroop made, so Montroop leaves it as it is.");
+    fail(n + " isn't Monhive's: that Scheduled Task isn't one Monhive made, so Monhive leaves it as it is.");
   }
   return true;
 }
@@ -373,7 +373,7 @@ async function win_stop(part: Part): Promise<void> {
   step("processes looked up");
   const had = win_task(n);
   step("task looked up");
-  if (!win_task_troop_made(part, n, had)) {
+  if (!win_task_monhive_made(part, n, had)) {
     return;
   }
   win_admin_check(part, had, "stop");
@@ -385,8 +385,8 @@ async function win_stop(part: Part): Promise<void> {
   schtasks("/delete", "/tn", "\\" + n, "/f");
   step("task removed");
   await win_quit(part, all[0], mine);
-  step("its Montroop ended");
-  console.log("troop " + part + " stopped: its background service " + n + " is removed.");
+  step("its Monhive ended");
+  console.log("monhive " + part + " stopped: its background service " + n + " is removed.");
 }
 
 function TASK(about: string, who: string, line: string, dir: string, admin: boolean): string {
@@ -486,12 +486,12 @@ async function run_restarting(part: Part, args: string[], file: string, log: (li
   let [tries, code] = [0, 0];
   while (true) {
     const began = Date.now();
-    const env = { ...process.env, TROOP_SERVICE: part, TROOP_SUPERVISOR: String(process.pid) };
+    const env = { ...process.env, MONHIVE_SERVICE: part, MONHIVE_SUPERVISOR: String(process.pid) };
     const child = (run.child = Bun.spawn([...command(), part, ...args], { env, stdin: "ignore", stdout: "pipe", stderr: "pipe", windowsHide: true }));
     fs.writeFileSync(file, process.pid + " " + child.pid + "\n");
     await Promise.all([lines(child.stdout, log), lines(child.stderr, log), child.exited]);
     code = child.exitCode ?? 1;
-    log("troop " + part + " ended (exit " + code + ")");
+    log("monhive " + part + " ended (exit " + code + ")");
     tries = Date.now() - began > RAN ? 1 : tries + 1;
     if (code === 0 || run.stopping || tries > RESTARTS) {
       return code;
@@ -541,7 +541,7 @@ async function lines(stream: ReadableStream<Uint8Array>, put: (line: string) => 
 async function file_logs(part: Part, follow: boolean): Promise<void> {
   const file = LOGS + "/" + part + ".log";
   if (!fs.existsSync(file)) {
-    fail("no log at " + file + " yet: it's written by troop " + part + " -d's background service.");
+    fail("no log at " + file + " yet: it's written by monhive " + part + " -d's background service.");
   }
   let at = fs.statSync(file).size;
   const text = fs.readFileSync(file, "utf8");
@@ -581,13 +581,13 @@ function supervised(part: Part, was: string | null): boolean | null {
 }
 
 function say(part: Part, up: "up" | "late" | "down", where: string): void {
-  const logs = "`troop " + part + " logs` shows why.";
+  const logs = "`monhive " + part + " logs` shows why.";
   if (up === "up") {
-    console.log("troop " + part + " runs in the background, as " + where + ": `troop " + part + " logs -f` follows it, `troop " + part + " stop` removes it.");
+    console.log("monhive " + part + " runs in the background, as " + where + ": `monhive " + part + " logs -f` follows it, `monhive " + part + " stop` removes it.");
   } else if (up === "late") {
-    console.log("troop " + part + " runs as " + where + ", but " + (part === "device" ? "hasn't linked to its server" : "isn't listening yet") + " after " + UP / 1000 + " s: " + logs);
+    console.log("monhive " + part + " runs as " + where + ", but " + (part === "device" ? "hasn't linked to its server" : "isn't listening yet") + " after " + UP / 1000 + " s: " + logs);
   } else {
-    console.log("troop " + part + " is set up as " + where + ", but isn't running: " + logs);
+    console.log("monhive " + part + " is set up as " + where + ", but isn't running: " + logs);
   }
 }
 
@@ -598,7 +598,7 @@ function clock(part: Part, verb: string): (what: string) => void {
     if (WIN || MAC) {
       try {
         fs.mkdirSync(LOGS, { recursive: true, mode: 0o700 });
-        fs.appendFileSync(LOGS + "/" + part + ".log", new Date().toISOString() + " troop " + part + " " + verb + ": " + what + " in " + ((now - last) / 1000).toFixed(2) + " s\n");
+        fs.appendFileSync(LOGS + "/" + part + ".log", new Date().toISOString() + " monhive " + part + " " + verb + ": " + what + " in " + ((now - last) / 1000).toFixed(2) + " s\n");
       } catch {}
     }
     last = now;
@@ -623,7 +623,7 @@ function alone(): void {
   const theirs = (pid: number) => (WIN || MAC ? service.includes(pid) : (read("/proc/" + pid + "/cgroup") ?? "").includes("/" + name("device") + ".service"));
   const found = procs("CommandLine LIKE '%device%'").filter(([pid, line]) => pid !== process.pid && runs(line, "device", '(\\s+"?https?://[^\\s"]*"?)?\\s*$') && !theirs(pid));
   if (found.length > 0) {
-    console.error("troop: warning: a Montroop device runs here in the foreground already (pid " + found.map(([pid]) => pid).join(", ") + "). With the same sign-in (device.json) the two take turns as one device: stop it.");
+    console.error("monhive: warning: a Monhive device runs here in the foreground already (pid " + found.map(([pid]) => pid).join(", ") + "). With the same sign-in (device.json) the two take turns as one device: stop it.");
   }
 }
 
@@ -635,7 +635,7 @@ function runs(line: string, part: Part, then = "(\\s|$)"): boolean {
 
 function procs(wql: string): Array<[number, string]> {
   const out = WIN
-    ? run([pwsh(), "-NoProfile", "-NonInteractive", "-Command", "Get-CimInstance Win32_Process -Filter $env:TROOP_WQL | ForEach-Object { [string]$_.ProcessId + ' ' + $_.CommandLine }"], { TROOP_WQL: wql }).out
+    ? run([pwsh(), "-NoProfile", "-NonInteractive", "-Command", "Get-CimInstance Win32_Process -Filter $env:MONHIVE_WQL | ForEach-Object { [string]$_.ProcessId + ' ' + $_.CommandLine }"], { MONHIVE_WQL: wql }).out
     : run(["ps", "-A", "-ww", "-o", "pid=,args="]).out;
   return out.split(/\r?\n/).flatMap((line): Array<[number, string]> => {
     const m = line.trim().match(/^(\d+)\s*(.*)$/);
@@ -703,7 +703,7 @@ type Unit = { name: string; dir: string };
 // a detached unit's own variable: its name, which it and all it starts
 // carry, as a systemd unit's processes are in its cgroup. Its name is the
 // one holders already running were started with, so they're found again
-const UNIT_MARK = "TROOP_HOLD";
+const UNIT_MARK = "MONHIVE_HOLD";
 
 // the variables a systemd unit has from the user's manager, which a
 // detached one takes from its starter
@@ -981,6 +981,6 @@ export function output(r: { out: string; err: string }): string {
 }
 
 function fail(why: string): never {
-  console.error("troop: " + why);
+  console.error("monhive: " + why);
   process.exit(1);
 }

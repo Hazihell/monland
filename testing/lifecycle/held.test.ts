@@ -2,24 +2,24 @@ import { afterAll, expect, test } from "bun:test";
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { Hold } from "../../Hold.ts";
-import { chat, down, fake, flags_asked, gate, procs, ROOT, SUB, tag, Troop, until, waiting } from "../rig.ts";
+import { chat, down, fake, flags_asked, gate, procs, ROOT, SUB, tag, Monhive, until, waiting } from "../rig.ts";
 
 afterAll(down);
 
 // the chat's messages from the one that starts with first on
-async function since(k: Troop, first: string): Promise<Array<{ kind: string; text: string }>> {
+async function since(k: Monhive, first: string): Promise<Array<{ kind: string; text: string }>> {
   const all = await chat(k);
   return all.slice(all.findIndex((m) => m.text.startsWith(first)));
 }
 
 // the holders of the server's mon turns running now
-function turns(k: Troop): number[] {
-  return procs().filter((p) => p.cmd.includes(" hold " + k.dir + "/agents/")).map((p) => p.pid);
+function turns(k: Monhive): number[] {
+  return procs().filter((p) => p.cmd.includes(" hold " + k.dir + "/mons/")).map((p) => p.pid);
 }
 
 for (const [name, more] of [["api", {}], ["claude code", SUB]] as const) {
   test.concurrent.each(["SIGTERM", "SIGKILL"] as const)(name + ": a mon's paced tool calls go on through a server stopped mid-turn (%s): each in memory once, in order, the reply once", async (sig) => {
-    const k = await Troop.up(more);
+    const k = await Monhive.up(more);
     const t = tag();
     await fake.next(t + ": go", { what: "tool", calls: [["date", { id: 0 }], ["schedules", {}], ["date", { id: 1 }]], pace: 1500 });
     await k.tell(t + ": go");
@@ -31,7 +31,7 @@ for (const [name, more] of [["api", {}], ["claude code", SUB]] as const) {
     await k.login();
 
     await until("its reply", async () => (await since(k, t + ": go")).some((m) => m.kind === "reply"), 25000);
-    const got = (await since(k, t + ": go")).map((m) => [m.kind, m.text.split("\n")[0].replace(/^mcp__montroop__/, "")]);
+    const got = (await since(k, t + ": go")).map((m) => [m.kind, m.text.split("\n")[0].replace(/^mcp__monhive__/, "")]);
     expect(got.filter(([kind]) => kind !== "note")).toEqual([["user", t + ": go"], ["tool", 'date {"id":0}'], ["tool", "schedules {}"], ["tool", 'date {"id":1}'], ["reply", "ok"]]);
     expect(got.filter(([kind]) => kind === "note")).toEqual([]);
     await until("its holder gone", () => turns(k).length === 0);
@@ -39,24 +39,24 @@ for (const [name, more] of [["api", {}], ["claude code", SUB]] as const) {
 }
 
 test.concurrent("claude code: a mon's Claude Code asks for its feature flags", async () => {
-  const k = await Troop.up(SUB);
+  const k = await Monhive.up(SUB);
   const t = tag();
   await k.tell(t + ": go");
 
   await until("its flags asked for", () => flags_asked(k.home));
 });
 
-async function shown(more: Record<string, unknown>, scenario: (k: Troop, t: string) => Promise<void>): Promise<string[][]> {
-  const k = await Troop.up(more);
+async function shown(more: Record<string, unknown>, scenario: (k: Monhive, t: string) => Promise<void>): Promise<string[][]> {
+  const k = await Monhive.up(more);
   const t = tag();
   await scenario(k, t);
-  const got = (await since(k, t + ": go")).map((m) => [m.kind, m.text.split("\n")[0].replace(/^mcp__montroop__/, "").replaceAll(t, "T")]);
+  const got = (await since(k, t + ": go")).map((m) => [m.kind, m.text.split("\n")[0].replace(/^mcp__monhive__/, "").replaceAll(t, "T")]);
   await until("its holders gone", () => turns(k).length === 0);
   return got;
 }
 
 // a turn's reply logged
-async function replied(k: Troop, t: string, n = 1, ms = 25000): Promise<void> {
+async function replied(k: Monhive, t: string, n = 1, ms = 25000): Promise<void> {
   await until("its reply", async () => (await since(k, t + ": go")).filter((m) => m.kind === "reply").length >= n, ms);
 }
 
@@ -96,7 +96,7 @@ for (const [name, more] of [["api", {}], ["claude code", SUB]] as const) {
       await k.tell(t + ": go");
       await until("its first call", async () => (await fake.seen(t + ": go")).length > 0);
       await Bun.sleep(800);
-      expect((await k.api("POST", "/api/act?$=stop&id=" + crypto.randomUUID() + "&agent=" + k.agent)).status).toBe(200);
+      expect((await k.api("POST", "/api/act?$=stop&id=" + crypto.randomUUID() + "&mon=" + k.mon)).status).toBe(200);
       await until("its turn over", async () => !(await busy(k)));
       await k.tell(t + ": next");
       await until("the next turn", async () => (await fake.seen(t + ": next")).length > 0);
@@ -117,16 +117,16 @@ for (const [name, more] of [["api", {}], ["claude code", SUB]] as const) {
   }, 60e3);
 }
 
-// whether the agent's turn runs
-async function busy(k: Troop): Promise<boolean> {
-  const agents = (await k.api("GET", "/api/agents")).json as { agents: Array<{ id: string; busy: boolean }> };
-  return agents.agents.find((a) => a.id === k.agent)?.busy === true;
+// whether the mon's turn runs
+async function busy(k: Monhive): Promise<boolean> {
+  const mons = (await k.api("GET", "/api/mons")).json as { mons: Array<{ id: string; busy: boolean }> };
+  return mons.mons.find((a) => a.id === k.mon)?.busy === true;
 }
 
 // (the search's result has the message, so the request after it takes the
 // stall)
 test.concurrent("a mon's turn whose holder is killed starts again, told the server restarted, what it logged kept once", async () => {
-  const k = await Troop.up();
+  const k = await Monhive.up();
   const t = tag();
   await fake.next(t + ": go", { what: "tool", calls: [["search", { query: t }]] });
   await fake.next(t + ": go", { what: "stall", ms: 8000 });
@@ -143,13 +143,13 @@ test.concurrent("a mon's turn whose holder is killed starts again, told the serv
 // (its second request runs within the minute that holds back the lift it
 // tells; the server is down as it ends, so its holder's log stays to read)
 test.concurrent("a mon's turn tells its account's lifts before its end, the last thing it tells", async () => {
-  const k = await Troop.up();
+  const k = await Monhive.up();
   const t = tag();
   await fake.next(t + ": go", { what: "tool", calls: [["search", { query: t }]] });
   await fake.next(t + ": go", { what: "stall", ms: 8000 });
   await k.tell(t + ": go");
   await until("the request after its call", async () => (await fake.seen(t + ": go")).length === 2);
-  const dir = procs().find((p) => p.cmd.includes(" hold " + k.dir + "/agents/"))?.cmd.split(" hold ")[1] ?? "";
+  const dir = procs().find((p) => p.cmd.includes(" hold " + k.dir + "/mons/"))?.cmd.split(" hold ")[1] ?? "";
   await k.kill();
 
   const told = await until("its end", () => {
@@ -163,7 +163,7 @@ test.concurrent("a mon's turn tells its account's lifts before its end, the last
 }, 60e3);
 
 test.concurrent("a mon's turn's call that can't be noted isn't run, and the model is told so", async () => {
-  const k = await Troop.up();
+  const k = await Monhive.up();
   const t = tag();
   const box = await k.device("box");
   await fake.next(t + ": go", { what: "tool", calls: [["shell", { device: "box", command: gate(t) }]] });
@@ -171,11 +171,11 @@ test.concurrent("a mon's turn's call that can't be noted isn't run, and the mode
   await fake.next("couldn't be noted", { what: "reply", text: t + " told" });
   await k.tell(t + ": go");
   await until("the command running", () => waiting(t));
-  const held = path.join(k.dir, "agents", k.agent, "held");
+  const held = path.join(k.dir, "mons", k.mon, "turns");
   const calls = path.join(held, fs.readdirSync(held)[0], "calls.jsonl");
   fs.rmSync(calls);
   fs.mkdirSync(calls);
-  fs.writeFileSync(path.join(box.scratch, k.agent, t), "");
+  fs.writeFileSync(path.join(box.scratch, k.mon, t), "");
 
   await until("its reply", async () => (await since(k, t + ": go")).some((m) => m.text === t + " told"), 25000);
   const tools = (await since(k, t + ": go")).filter((m) => m.kind === "tool").map((m) => m.text);
@@ -183,7 +183,7 @@ test.concurrent("a mon's turn's call that can't be noted isn't run, and the mode
 }, 60e3);
 
 test.concurrent("a mon's turn's fallback to the next model of its profile is told once", async () => {
-  const got = await shown({ vendors: "claude-sub,openai-api,claude-api", profiles: { duo: ["claude-api:haiku-5.5:low", "openai-api:gpt-6-luna:low"] }, pick: "duo" }, async (k, t) => {
+  const got = await shown({ vendors: "claude-sub,openai-api,claude-api", profiles: { duo: ["claude-api:haiku-5.5:low", "openai-api:gpt-6-luna:low"] }, default_model: "duo" }, async (k, t) => {
     await k.tell(t + ": go");
     await replied(k, t);
   });
@@ -191,10 +191,10 @@ test.concurrent("a mon's turn's fallback to the next model of its profile is tol
 }, 60e3);
 
 test.concurrent("a mon's turn's call of a device's tool runs once through a server killed while it runs, and its result reaches the model", async () => {
-  const k = await Troop.up();
+  const k = await Monhive.up();
   const t = tag();
   const box = await k.device("box");
-  const file = path.join(box.scratch, k.agent, "ran-" + t);
+  const file = path.join(box.scratch, k.mon, "ran-" + t);
   await fake.next(t + ": go", { what: "tool", calls: [["shell", { device: "box", command: "sleep 2; echo once >> " + file + "; echo " + t + "-ran" }]] });
   await fake.next(t + "-ran", { what: "reply", text: t + " done" });
   await k.tell(t + ": go");
@@ -224,24 +224,24 @@ test.concurrent("claude code: its process killed under a mon's turn ends it with
 }, 60e3);
 
 test.concurrent("a mon's turn's word on its prompt cache is in the server's log once", async () => {
-  const k = await Troop.up();
+  const k = await Monhive.up();
   const t = tag();
   await k.tell(t + ": go");
   await replied(k, t);
-  const got = fs.readFileSync(path.join(k.home, "serve.log"), "utf8").split("\n").filter((l) => l.startsWith("cache ") && l.includes(" " + k.agent + ": ")).map((l) => l.replace(k.agent, "A"));
+  const got = fs.readFileSync(path.join(k.home, "serve.log"), "utf8").split("\n").filter((l) => l.startsWith("cache ") && l.includes(" " + k.mon + ": ")).map((l) => l.replace(k.mon, "A"));
   expect(got).toHaveLength(1);
   expect(got[0]).toMatch(/^cache openai-api gpt-6-luna A: read 0, write \d+, uncached \d+$/);
 }, 60e3);
 
 test.concurrent("a mon's turn the user stops just before a server restart stays stopped, and the next turn is told", async () => {
-  const k = await Troop.up();
+  const k = await Monhive.up();
   const t = tag();
   await fake.next(t + ": go", { what: "stall", ms: 15000 });
   await k.tell(t + ": go");
   await until("its call asked", async () => (await fake.seen(t + ": go")).length > 0);
   const [holder] = turns(k);
   process.kill(holder, "SIGSTOP");
-  expect((await k.api("POST", "/api/act?$=stop&id=" + crypto.randomUUID() + "&agent=" + k.agent)).status).toBe(200);
+  expect((await k.api("POST", "/api/act?$=stop&id=" + crypto.randomUUID() + "&mon=" + k.mon)).status).toBe(200);
   await k.kill();
   process.kill(holder, "SIGCONT");
   await k.start();
@@ -256,12 +256,12 @@ test.concurrent("a mon's turn the user stops just before a server restart stays 
 }, 60e3);
 
 test.concurrent("a mon's turn stopped as soon as it's sent ends at once, its holder gone, and the next turn is told", async () => {
-  const k = await Troop.up();
+  const k = await Monhive.up();
   const t = tag();
   await fake.next(t + ": go", { what: "stall", ms: 15000 });
   await k.tell(t + ": go");
   const at = Date.now();
-  expect((await k.api("POST", "/api/act?$=stop&id=" + crypto.randomUUID() + "&agent=" + k.agent)).status).toBe(200);
+  expect((await k.api("POST", "/api/act?$=stop&id=" + crypto.randomUUID() + "&mon=" + k.mon)).status).toBe(200);
   await until("its turn over", async () => !(await busy(k)), 8000);
   expect(Date.now() - at).toBeLessThan(8000);
   await until("its holder gone", () => turns(k).length === 0);
@@ -309,7 +309,7 @@ function sleeping(t: string): boolean {
 }
 
 test.concurrent("a mon's turn whose holder is killed mid device call has the command stopped, and starts again told the server restarted", async () => {
-  const k = await Troop.up();
+  const k = await Monhive.up();
   const t = tag();
   await k.device("box");
   await fake.next(t + ": go", { what: "tool", calls: [["shell", { device: "box", command: sleeper(t) }]] });
@@ -337,11 +337,11 @@ test.concurrent("claude code: its process killed mid device call under a mon's t
 }, 60e3);
 
 // a device's MCP tool whose name Claude Code's prefix leaves out (with its
-// server's prefix, box_long__, over 113 characters)
+// server's prefix, box_long__, over 114 characters)
 const LONG = "look_up_" + "the_heron_count_".repeat(6) + "now";
 
 test.concurrent("claude code: the notes a mon's turn's tools give are in its first request once", async () => {
-  const k = await Troop.up(SUB);
+  const k = await Monhive.up(SUB);
   const t = tag();
   await k.device("box", { long: { command: "bun", args: [path.join(ROOT, "testing", "fake", "mcp.ts"), LONG] } });
   const notes = async (text: string) => (await fake.last(text)).flatMap((m) => m.text.split("\n").filter((l) => l.startsWith("Note: ")));
@@ -350,11 +350,11 @@ test.concurrent("claude code: the notes a mon's turn's tools give are in its fir
   await k.tell(t + ": again");
   await replied(k, t, 2);
   const got = [await notes(t + ": go"), await notes(t + ": again")];
-  expect(got).toEqual([["Note: MCP tools left out, their names over the 113 characters this model takes (128, with mcp__montroop__ before each): box_long__" + LONG + "."], []]);
+  expect(got).toEqual([["Note: MCP tools left out, their names over the 114 characters this model takes (128, with mcp__monhive__ before each): box_long__" + LONG + "."], []]);
 }, 60e3);
 
 test.concurrent("claude code: a mon's turn whose holder keeps dying is started again three times, then fails with a note", async () => {
-  const k = await Troop.up(SUB);
+  const k = await Monhive.up(SUB);
   const t = tag();
   await k.tell(t + ": go");
   const killed: number[] = [];

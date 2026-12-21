@@ -5,7 +5,7 @@ import { text_of } from "../../lib/json.ts";
 import type { Version } from "../../Team.ts";
 import { post } from "../../lib/post.ts";
 import { clock } from "../../lib/time.ts";
-import { note } from "./Montroop.ts";
+import { note } from "./Monhive.ts";
 
 type Got = { prompt: string; versions: Version[] };
 

@@ -1,7 +1,22 @@
 # Glossary
 
-- **Montroop**: the product. The CLI is `troop`.
-- **Mon**: one of your agents, with one chat that never ends. In code: an agent (`Agent`, `Team`).
-- **Instructions for all mons**: the owner's one text that every mon's system prompt carries, not a submon's. In code: the rules (`Team.rules`, `/api/rules`, the settings tool's `rules`).
-- **Submon**: a worker a mon starts for one task with its `subagent` tool. In code: a subagent, kept as a session (`Session`) that a holder runs.
-- **Lead**: a submon started with the subagent and schedule tools of its own (the `subagent` tool's `subagents` option): it starts workers, submons whose results and its schedules each start its next run; its workers start none. In code: a session whose job has `lead`, and its workers' `parent`.
+- **Monhive**: the product. The CLI is `monhive`, its data folder `~/.monhive`.
+- **Mon**: one of your AI agents in Monhive, with one chat that never ends and a memory of summaries of it.
+- **Submon**: what a mon starts for one task, with its `submon` tool; it runs in a holder, in a folder of its own or a worktree of a repo, and its result goes to whoever started it.
+- **Lead**: a submon started with `lead`: it starts submons of its own (which start none) and schedules timers, and each of their results starts its next run.
+- **Mon turn**: what a mon does with the messages it is given, from the first model call to its reply.
+- **Holder**: a process that runs a submon's run or a mon turn outside the server, so a restart or deploy leaves it running.
+- **Delivery**: a message kept for a mon or a submon (a submon's result, a timer, a background job's end, a script's message) until it is taken in.
+- **Timer**: a time a mon or a submon set with its schedule tool, once or on a cron: a wake timer gives it a message, a run timer runs a command on a device.
+- **Background job**: a command a device runs past its tool call's answer; its end is delivered.
+- **Device**: a computer running `monhive device`, where a mon's tools run.
+- **Login**: a browser or device signed in to the server.
+- **Token**: the credential a script signs in with, acting as one mon.
+- **Instructions for all mons**: the owner's one text that every mon's system prompt carries, not a submon's.
+- **Overview**: a mon setting: each turn it sees the newest lines of every other mon's memory.
+- **Conversation mode**: from a chosen message on, a mon sees its chat's messages word for word instead of as summary lines.
+- **Summary**: Monhive's own condensing of a chat into its memory tree; **compaction** is only the provider's own condensing of its context.
+- **Provider**: the company whose models run: Anthropic or OpenAI.
+- **Plan**: a subscription signed in on the server (Claude or ChatGPT), as against an API key.
+- **Vendor**: a provider with a way to pay for it, which is how a model is offered: `claude-api`, `claude-sub`, `openai-api`, `openai-sub`.
+- **Driver**: what runs a holder's work for its vendor: Claude Code for a Claude plan, Codex for a ChatGPT plan, Monhive's own loop for an API key.

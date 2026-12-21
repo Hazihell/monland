@@ -1,19 +1,17 @@
 import { afterAll, expect, test } from "bun:test";
 import * as path from "node:path";
-import { down, fake, gate, Troop, older, procs, repo, ROOT, said, tag, until, waiting } from "../rig.ts";
+import { down, fake, gate, Monhive, older, procs, repo, ROOT, said, tag, until, waiting } from "../rig.ts";
 
 afterAll(down);
 
-test.concurrent("a subagent's holder of the version before is adopted by this version's server and its run seen through; it then runs again on this version's holder", async () => {
-  const k = await Troop.up({}, older());
+test.concurrent("a submon's holder of the version before is adopted by this version's server and its run seen through; it then runs again on this version's holder", async () => {
+  const k = await Monhive.up({}, older());
   const t = tag();
   await fake.next(t + ": work", { what: "tool", calls: [["Bash", { command: gate(t) }]] });
   await fake.next(t + "-done", { what: "reply", text: t + " finished" });
   await fake.next(t + ": more", { what: "tool", calls: [["Bash", { command: gate(t + "b") }]] });
   await fake.next(t + "b-done", { what: "reply", text: t + " more done" });
-  // the version before starts subagents once its agent's setting is on
-  await k.api("POST", "/api/agents/" + k.agent, { subagents: true });
-  const [s] = await k.subagents({ task: t + ": work", name: "old", repo: repo(), base: "main" });
+  const [s] = await k.submons({ task: t + ": work", name: "old", repo: repo(), base: "main" });
   await until("the command running", () => waiting(t));
   const holder = s.holder();
   await k.kill();

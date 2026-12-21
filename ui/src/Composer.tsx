@@ -4,7 +4,7 @@ import * as View from "./View.ts";
 import type { Slash } from "../../protocol/app.ts";
 import { ext_kind, media_ext, media_kind, size_show } from "../../lib/media.ts";
 import { useStep } from "./Back.tsx";
-import { act, holds, note, useMontroop, voice } from "./Montroop.ts";
+import { act, holds, note, useMonhive, voice } from "./Monhive.ts";
 import { useGone, useLeaving } from "./Pages.tsx";
 import { answer_taken, ref_drop, ref_md, refs_clear, useAnswer, useRefs } from "./Refs.ts";
 import { viewer_open } from "./Viewer.tsx";
@@ -68,7 +68,7 @@ function answer_of(xhr: XMLHttpRequest): { url: string } | { error: string } {
   if (typeof out === "object" && out !== null && "url" in out && typeof out.url === "string") {
     return { url: out.url };
   }
-  const why = typeof out === "object" && out !== null && "error" in out && typeof out.error === "string" ? out.error : xhr.status === 0 ? "Can't reach Montroop." : "HTTP " + xhr.status;
+  const why = typeof out === "object" && out !== null && "error" in out && typeof out.error === "string" ? out.error : xhr.status === 0 ? "Can't reach Monhive." : "HTTP " + xhr.status;
   return { error: "Could not upload: " + why };
 }
 
@@ -127,8 +127,8 @@ function Meter({ stream }: { stream: MediaStream }): ReactNode {
 // Escape closes it; closed, it stays drawn until it has slid away, and a
 // focus in it goes back to the pill
 function Knobs({ opener, shut, leaving, gone }: { opener: React.RefObject<HTMLButtonElement | null>; shut: () => void; leaving: boolean; gone: () => void }): ReactNode {
-  const knobs = useMontroop((s) => s.knobs);
-  const talk = useMontroop((s) => s.talk);
+  const knobs = useMonhive((s) => s.knobs);
+  const talk = useMonhive((s) => s.talk);
   const used = talk === null ? 0 : View.conversation_percent(talk);
   const sheet = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -172,7 +172,7 @@ function Knobs({ opener, shut, leaving, gone }: { opener: React.RefObject<HTMLBu
         <h3>memory</h3>
         <div className="seg">
           {MODES.map(([name], k) => (
-            <button key={name} type="button" role="menuitemradio" aria-checked={(talk !== null) === (k === 1)} aria-pressed={(talk !== null) === (k === 1)} onClick={() => (talk !== null) === (k === 1) || act({ $: "Talk", on: k === 1 })}>{name}</button>
+            <button key={name} type="button" role="menuitemradio" aria-checked={(talk !== null) === (k === 1)} aria-pressed={(talk !== null) === (k === 1)} onClick={() => (talk !== null) === (k === 1) || act({ $: "Conversation", on: k === 1 })}>{name}</button>
           ))}
         </div>
         <p className="hint">{MODES[talk === null ? 0 : 1][1]}{talk === null ? "" : " Context " + used + "% used."}</p>
@@ -203,20 +203,20 @@ function Slashes({ id, found, on, choose, point, leaving, gone }: { id: string; 
   );
 }
 
-export function Composer({ agent, name }: { agent: string; name: string }): ReactNode {
-  const stoppable = useMontroop((s) => s.stoppable);
-  const asleep = useMontroop((s) => s.mood === "sleeping");
-  const knobs = useMontroop((s) => s.knobs);
-  const hearing = useMontroop((s) => s.hearing);
-  const skills = useMontroop((s) => s.skills);
-  const draft = "montroop.draft." + agent;
+export function Composer({ mon, name }: { mon: string; name: string }): ReactNode {
+  const stoppable = useMonhive((s) => s.stoppable);
+  const asleep = useMonhive((s) => s.mood === "sleeping");
+  const knobs = useMonhive((s) => s.knobs);
+  const hearing = useMonhive((s) => s.hearing);
+  const skills = useMonhive((s) => s.skills);
+  const draft = "monhive.draft." + mon;
   const [text, setText] = useState(() => sessionStorage.getItem(draft) ?? "");
   const [items, setItems] = useState<Item[]>([]);
-  const refs = useRefs((s) => s[agent]) ?? [];
-  const answer = useAnswer((s) => s[agent]);
+  const refs = useRefs((s) => s[mon]) ?? [];
+  const answer = useAnswer((s) => s[mon]);
   const [had, setHad] = useState<string>();
   const [stream, setStream] = useState<MediaStream | null>(null);
-  const [shown, show_knobs, shut] = useStep(agent, "knobs");
+  const [shown, show_knobs, shut] = useStep(mon, "knobs");
   const [menu, gone] = useLeaving(shown);
   const [focused, setFocused] = useState(false);
   // opened with the picker on a phone, the box stays open, its keyboard put
@@ -271,11 +271,11 @@ export function Composer({ agent, name }: { agent: string; name: string }): Reac
     if (answer === undefined) {
       return;
     }
-    answer_taken(agent);
+    answer_taken(mon);
     const el = area.current;
     el?.focus();
     el?.setSelectionRange(el.value.length, el.value.length);
-  }, [agent, answer]);
+  }, [mon, answer]);
 
   const choose = (s: Slash) => {
     type("/" + s.name + " ");
@@ -294,12 +294,12 @@ export function Composer({ agent, name }: { agent: string; name: string }): Reac
       return;
     }
     after.current = false;
-    const said = [text.trim(), [...refs.map((r) => ref_md(agent, r)), ...now.map(md_of)].join("\n")].filter((t) => t !== "").join("\n\n");
+    const said = [text.trim(), [...refs.map((r) => ref_md(mon, r)), ...now.map(md_of)].join("\n")].filter((t) => t !== "").join("\n\n");
     act({ $: "Send", text: said }, () => setText((t) => (t.trim() === "" ? said : t)));
     now.forEach((i) => i.peek !== "" && URL.revokeObjectURL(i.peek));
     type("");
     setItems([]);
-    refs_clear(agent);
+    refs_clear(mon);
     TOUCH && area.current?.blur();
   };
 
@@ -323,7 +323,7 @@ export function Composer({ agent, name }: { agent: string; name: string }): Reac
     added.forEach((item, k) => {
       const xhr = new XMLHttpRequest();
       ups.current.set(item.key, xhr);
-      xhr.open("POST", "/api/media?agent=" + encodeURIComponent(agent) + "&name=" + encodeURIComponent(files[k].name));
+      xhr.open("POST", "/api/media?mon=" + encodeURIComponent(mon) + "&name=" + encodeURIComponent(files[k].name));
       xhr.upload.onprogress = (ev) => change(item.key, { part: ev.lengthComputable ? ev.loaded / ev.total : 0 });
       xhr.onloadend = () => {
         if (ups.current.get(item.key) !== xhr) {
@@ -362,7 +362,7 @@ export function Composer({ agent, name }: { agent: string; name: string }): Reac
     }
     const got = await navigator.mediaDevices.getUserMedia({ audio: true }).catch(() => null);
     if (got === null) {
-      note("Montroop can't use the microphone.");
+      note("Monhive can't use the microphone.");
       return;
     }
     const made = new MediaRecorder(got, { mimeType: ["audio/webm", "audio/mp4"].find((t) => MediaRecorder.isTypeSupported(t)) });
@@ -486,7 +486,7 @@ export function Composer({ agent, name }: { agent: string; name: string }): Reac
                     <b>{r.label === "" ? "Todo " + r.id : r.label}</b>
                     <small>Todo {r.id}</small>
                   </span>
-                  <button type="button" aria-label={"Remove todo " + r.id} onClick={() => ref_drop(agent, r.id)}><XIcon size={14} weight="bold" /></button>
+                  <button type="button" aria-label={"Remove todo " + r.id} onClick={() => ref_drop(mon, r.id)}><XIcon size={14} weight="bold" /></button>
                 </li>
               ))}
               {items.map((item) => (

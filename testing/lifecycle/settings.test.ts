@@ -1,14 +1,14 @@
 import { afterAll, expect, test } from "bun:test";
-import { chat, down, fake, ROOT, tag, Troop, until } from "../rig.ts";
+import { chat, down, fake, ROOT, tag, Monhive, until } from "../rig.ts";
 
 afterAll(down);
 
-type Shown = { name: string; about: string; prompt: string; own: boolean; leader: boolean; lines: number; manage: boolean };
+type Shown = { name: string; about: string; prompt: string; own: boolean; overview: boolean; overview_lines: number; manage: boolean };
 
-// the agent calls its settings tool with args, as the fake model is told to,
+// the mon calls its settings tool with args, as the fake model is told to,
 // and ends its turn: the call's result as its chat shows it ("error: …" for
 // a call that failed)
-async function settings(k: Troop, args: Record<string, unknown>): Promise<string> {
+async function settings(k: Monhive, args: Record<string, unknown>): Promise<string> {
   const t = tag();
   await fake.next(t + ": settings", { what: "tool", calls: [["settings", args]] });
   await k.tell(t + ": settings");
@@ -21,103 +21,103 @@ async function settings(k: Troop, args: Record<string, unknown>): Promise<string
   return call.slice(call.indexOf("\n") + 1);
 }
 
-// the agent's settings as the app reads them (what it has unread aside)
-async function shown(k: Troop): Promise<Shown> {
-  const all = (await k.api("GET", "/api/agents")).json as { agents: Array<Shown & { id: string; unread: number }> };
-  const { unread: _, ...a } = all.agents.find((x) => x.id === k.agent) as Shown & { unread: number };
+// the mon's settings as the app reads them (what it has unread aside)
+async function shown(k: Monhive): Promise<Shown> {
+  const all = (await k.api("GET", "/api/mons")).json as { mons: Array<Shown & { id: string; unread: number }> };
+  const { unread: _, ...a } = all.mons.find((x) => x.id === k.mon) as Shown & { unread: number };
   return a;
 }
 
 test.concurrent("a mon sets its own settings, the answer telling each change before and after, and shows them as the app reads them back", async () => {
-  const k = await Troop.up();
+  const k = await Monhive.up();
   const t = tag();
 
-  const set = await settings(k, { action: "set", name: "Nova", about: "Watches the " + t + " herons.", leader: true, lines: 5, effort: "medium" });
+  const set = await settings(k, { action: "set", name: "Nova", about: "Watches the " + t + " herons.", overview: true, overview_lines: 5, effort: "medium" });
   expect(set).toStartWith([
     "Changed your settings:",
-    "name: Montroop → Nova",
+    "name: Monhive → Nova",
     "about: The user's assistant and first point of contact. → Watches the " + t + " herons.",
     "effort: low → medium",
-    "leader: off → on",
-    "lines: 6 → 5",
+    "overview: off → on",
+    "overview_lines: 6 → 5",
     "prompt:",
   ].join("\n"));
-  expect(set).toEndWith("\n-You are Montroop.\n+You are Nova.\nThey apply from your next turn.");
-  expect(await shown(k)).toMatchObject({ name: "Nova", about: "Watches the " + t + " herons.", prompt: "You are Nova.", own: false, leader: true, lines: 5 });
+  expect(set).toEndWith("\n-You are Monhive.\n+You are Nova.\nThey apply from your next turn.");
+  expect(await shown(k)).toMatchObject({ name: "Nova", about: "Watches the " + t + " herons.", prompt: "You are Nova.", own: false, overview: true, overview_lines: 5 });
 
   const show = await settings(k, { action: "show" });
   expect(show).toStartWith("name: Nova\nabout: Watches the " + t + " herons.\npicture: logo (a drawn look av:shape.eyes.glasses.extra.body.detail, shape: scallop, ");
-  expect(show).toContain("\nclaude: personal (the user's to change, in the app)\nmodel: openai-api:gpt-6-luna (offered: ");
-  expect(show).toContain("\neffort: medium (gpt-6-luna's: none, low, medium, high, xhigh, max)\nleader: on\nlines: 5 (1 to 30)\nmanage: on (the user's to change, in the app)\nWorktree setups: none.\nrules: none\nprompt (the default):\nYou are Nova.");
+  expect(show).toContain("\naccount: personal (the user's to change, in the app)\nmodel: openai-api:gpt-6-luna (offered: ");
+  expect(show).toContain("\neffort: medium (gpt-6-luna's: none, low, medium, high, xhigh, max)\noverview: on\noverview_lines: 5 (1 to 30)\nmanage: on (the user's to change, in the app)\nWorktree setups: none.\ninstructions: none\nprompt (the default):\nYou are Nova.");
 });
 
-test.concurrent("a mon's change of what only the owner changes, or to a model not offered, or Leader mode as anything but on or off, is refused and saves nothing", async () => {
-  const k = await Troop.up();
+test.concurrent("a mon's change of what only the owner changes, or to a model not offered, or Overview as anything but on or off, is refused and saves nothing", async () => {
+  const k = await Monhive.up();
   const before = await shown(k);
 
   expect(await settings(k, { action: "set", manage: false, about: "Changed." })).toStartWith("error: Manage mons");
   expect(await settings(k, { action: "set", model: "gpt-99", about: "Changed." })).toStartWith("error: No model gpt-99; one of: ");
-  expect(await settings(k, { action: "set", leader: "true", about: "Changed." })).toBe("error: leader is true or false.");
+  expect(await settings(k, { action: "set", overview: "true", about: "Changed." })).toBe("error: overview is true or false.");
   expect(await shown(k)).toEqual(before);
   expect(await settings(k, { action: "show" })).toContain("\nmodel: openai-api:gpt-6-luna (offered: ");
 });
 
-test.concurrent("the settings tool is offered to a mon, not to its subagents", async () => {
-  const k = await Troop.up();
+test.concurrent("the settings tool is offered to a mon, not to its submons", async () => {
+  const k = await Monhive.up();
   const t = tag();
   await k.tell(t + ": hello");
-  // its own turn, before the subagent's start sends messages that would join it
+  // its own turn, before the submon's start sends messages that would join it
   await until("its turn", async () => (await fake.seen(t + ": hello")).length > 0);
-  const [s] = await k.subagents({ task: t + ": sub", name: "sb", memory: false });
+  const [s] = await k.submons({ task: t + ": sub", name: "sb", memory: false });
   await s.status("done");
 
-  const offered = async (text: string) => (await until("a request with " + text, async () => (await fake.seen(text))[0])).tools.map((n) => n.replace(/^mcp__montroop__/, ""));
+  const offered = async (text: string) => (await until("a request with " + text, async () => (await fake.seen(text))[0])).tools.map((n) => n.replace(/^mcp__monhive__/, ""));
   expect(await offered(t + ": hello")).toContain("settings");
   expect(await offered(t + ": sub")).not.toContain("settings");
 });
 
 test.concurrent("a system prompt a mon sets keeps the one before in its history, as that mon's change, and the owner reverts to it", async () => {
-  const k = await Troop.up();
+  const k = await Monhive.up();
   const t = tag();
-  const mine = "You are Montroop. Answer in haiku about " + t + ".";
+  const mine = "You are Monhive. Answer in haiku about " + t + ".";
 
   const set = await settings(k, { action: "set", prompt: mine });
   expect(set).toStartWith("Changed your settings:\nprompt:\n");
-  expect(set).toEndWith("\n-You are Montroop.\n+" + mine + "\nThey apply from your next turn. Your system prompt before is kept in your prompt history: the user can revert to it in your settings in the app, or you can set it back with prompt.");
-  const history = (await k.api("GET", "/api/agents/" + k.agent + "/prompts")).json as { prompt: string; versions: Array<{ id: number; who: string | null; prompt: string }> };
+  expect(set).toEndWith("\n-You are Monhive.\n+" + mine + "\nThey apply from your next turn. Your system prompt before is kept in your prompt history: the user can revert to it in your settings in the app, or you can set it back with prompt.");
+  const history = (await k.api("GET", "/api/mons/" + k.mon + "/prompts")).json as { prompt: string; versions: Array<{ id: number; who: string | null; prompt: string }> };
   expect(history.prompt).toBe(mine);
-  expect(history.versions.map((v) => [v.who, v.prompt])).toEqual([["Montroop", "You are Montroop."]]);
+  expect(history.versions.map((v) => [v.who, v.prompt])).toEqual([["Monhive", "You are Monhive."]]);
 
-  expect((await k.api("POST", "/api/agents/" + k.agent + "/prompts", { id: history.versions[0].id })).status).toBe(200);
-  expect(await shown(k)).toMatchObject({ prompt: "You are Montroop.", own: false });
+  expect((await k.api("POST", "/api/mons/" + k.mon + "/prompts", { id: history.versions[0].id })).status).toBe(200);
+  expect(await shown(k)).toMatchObject({ prompt: "You are Monhive.", own: false });
 });
 
 test.concurrent("a mon sets the instructions for all mons, the answer showing the change, and shows them; the owner reverts them from their history", async () => {
-  const k = await Troop.up();
+  const k = await Monhive.up();
   const t = tag();
-  const history = async () => (await k.api("GET", "/api/rules")).json as { prompt: string; versions: Array<{ id: number; who: string | null; prompt: string }> };
+  const history = async () => (await k.api("GET", "/api/instructions")).json as { prompt: string; versions: Array<{ id: number; who: string | null; prompt: string }> };
 
-  expect(await settings(k, { action: "set", rules: "Be brief about " + t + "." })).toBe("Changed your settings:\nrules:\n@@ -1,0 +1,1 @@\n+Be brief about " + t + ".\nThey apply from your next turn.");
-  expect(await settings(k, { action: "set", rules: "Be brief about " + t + ".\nAnswer in Portuguese." })).toBe([
+  expect(await settings(k, { action: "set", instructions: "Be brief about " + t + "." })).toBe("Changed your settings:\ninstructions:\n@@ -1,0 +1,1 @@\n+Be brief about " + t + ".\nThey apply from your next turn.");
+  expect(await settings(k, { action: "set", instructions: "Be brief about " + t + ".\nAnswer in Portuguese." })).toBe([
     "Changed your settings:",
-    "rules:",
+    "instructions:",
     "@@ -1,1 +1,2 @@",
     " Be brief about " + t + ".",
     "+Answer in Portuguese.",
     "They apply from your next turn. The instructions for all mons before are kept in their history: the user can revert to them in Settings in the app.",
   ].join("\n"));
-  expect(await settings(k, { action: "show" })).toContain("\nrules (the instructions for all mons):\nBe brief about " + t + ".\nAnswer in Portuguese.\nprompt (the default):\n");
-  expect((await history()).versions.map((v) => [v.who, v.prompt])).toEqual([["Montroop", "Be brief about " + t + "."]]);
+  expect(await settings(k, { action: "show" })).toContain("\ninstructions (for all mons):\nBe brief about " + t + ".\nAnswer in Portuguese.\nprompt (the default):\n");
+  expect((await history()).versions.map((v) => [v.who, v.prompt])).toEqual([["Monhive", "Be brief about " + t + "."]]);
 
-  expect((await k.api("POST", "/api/rules", { id: (await history()).versions[0].id })).status).toBe(200);
+  expect((await k.api("POST", "/api/instructions", { id: (await history()).versions[0].id })).status).toBe(200);
   expect((await history()).prompt).toBe("Be brief about " + t + ".");
-  expect((await history()).versions.map((v) => [v.who, v.prompt])).toEqual([[null, "Be brief about " + t + ".\nAnswer in Portuguese."], ["Montroop", "Be brief about " + t + "."]]);
-  expect(await k.api("POST", "/api/rules", { id: -1 })).toEqual({ status: 400, json: { error: "That version is no longer kept." } });
+  expect((await history()).versions.map((v) => [v.who, v.prompt])).toEqual([[null, "Be brief about " + t + ".\nAnswer in Portuguese."], ["Monhive", "Be brief about " + t + "."]]);
+  expect(await k.api("POST", "/api/instructions", { id: -1 })).toEqual({ status: 400, json: { error: "That version is no longer kept." } });
 });
 
 test.concurrent("the instructions for all mons end each mon's system prompt, under their heading, as written, and are not in its own part; with none, nothing is added", async () => {
   const pick = "claude-api:haiku-5.5:low:slow";
-  const k = await Troop.up({ vendors: "claude-sub,claude-api", pick, compactor: pick }, ROOT, { anthropic: "sk-ant-api03-test-" + tag() });
+  const k = await Monhive.up({ vendors: "claude-sub,claude-api", default_model: pick, summary_model: pick }, ROOT, { anthropic: "sk-ant-api03-test-" + tag() });
   const t = tag();
   const system = async (text: string): Promise<string[]> => {
     await k.tell(text);
@@ -130,34 +130,34 @@ test.concurrent("the instructions for all mons end each mon's system prompt, und
 
   const [plain, own] = await system(t + ": plain");
   expect(plain).not.toContain("# Instructions for all mons");
-  expect((await k.api("POST", "/api/rules", { prompt: "Say {name} and {rules} as they are." })).status).toBe(200);
-  expect(await system(t + ": ruled")).toEqual([plain + "\n\n# Instructions for all mons\n\nThe user's instructions for every agent of the team:\n\nSay {name} and {rules} as they are.", own]);
-  expect((await k.api("POST", "/api/rules", { prompt: "" })).status).toBe(200);
+  expect((await k.api("POST", "/api/instructions", { prompt: "Say {name} and {instructions} as they are." })).status).toBe(200);
+  expect(await system(t + ": ruled")).toEqual([plain + "\n\n# Instructions for all mons\n\nThe user's instructions for every mon of the team:\n\nSay {name} and {instructions} as they are.", own]);
+  expect((await k.api("POST", "/api/instructions", { prompt: "" })).status).toBe(200);
   expect(await system(t + ": none")).toEqual([plain, own]);
 });
 
 test.concurrent("a mon's settings change with instructions for all mons that aren't text, or with another setting refused, saves nothing", async () => {
-  const k = await Troop.up();
-  expect(await settings(k, { action: "set", about: "Changed.", rules: 7 })).toBe("error: rules is text.");
-  expect(await settings(k, { action: "set", about: "Changed.", picture: "head-99", rules: "Be brief." })).toStartWith("error: No picture head-99");
+  const k = await Monhive.up();
+  expect(await settings(k, { action: "set", about: "Changed.", instructions: 7 })).toBe("error: instructions is text.");
+  expect(await settings(k, { action: "set", about: "Changed.", picture: "head-99", instructions: "Be brief." })).toStartWith("error: No picture head-99");
   expect((await shown(k)).about).toBe("The user's assistant and first point of contact.");
-  expect(((await k.api("GET", "/api/rules")).json as { prompt: string }).prompt).toBe("");
+  expect(((await k.api("GET", "/api/instructions")).json as { prompt: string }).prompt).toBe("");
 });
 
 test.concurrent("the instructions for all mons are in every mon's model call from its next turn, a new mon's too, and not in a submon's or a compaction's", async () => {
-  const k = await Troop.up();
+  const k = await Monhive.up();
   const t = tag();
   const rule = "Rule " + t + " for all.";
   await k.tell(t + ": before");
   await until("its turn", async () => (await fake.seen(t + ": before")).length > 0);
-  expect((await k.api("POST", "/api/rules", { prompt: rule })).status).toBe(200);
-  const made = (await k.api("POST", "/api/agents", { name: "Nova", about: "Watches the herons.", prompt: "You are Nova." })).json as { agent: { id: string } };
+  expect((await k.api("POST", "/api/instructions", { prompt: rule })).status).toBe(200);
+  const made = (await k.api("POST", "/api/mons", { name: "Nova", about: "Watches the herons.", prompt: "You are Nova." })).json as { mon: { id: string } };
 
-  await k.tell(t + ": after " + "and a long message the compactor summarizes. ".repeat(14));
-  await k.tell(t + ": new", made.agent.id);
-  // its own turn, before the subagent's start sends messages that would join it
+  await k.tell(t + ": after " + "and a long message a summary takes in. ".repeat(14));
+  await k.tell(t + ": new", made.mon.id);
+  // its own turn, before the submon's start sends messages that would join it
   await until("its turn", async () => (await fake.seen(t + ": after")).length > 0);
-  const [s] = await k.subagents({ task: t + ": sub", name: "sb" });
+  const [s] = await k.submons({ task: t + ": sub", name: "sb" });
   await s.status("done");
 
   const sent = async (match: string) => JSON.stringify(await until("a request with " + match, async () => await fake.body(match)));
@@ -165,5 +165,5 @@ test.concurrent("the instructions for all mons are in every mon's model call fro
   expect(await sent(t + ": after")).toContain(rule);
   expect(await sent(t + ": new")).toContain(rule);
   expect(await sent(t + ": sub")).not.toContain(rule);
-  expect(await sent("Compaction: " + t + ": after")).not.toContain(rule);
+  expect(await sent("Summary: " + t + ": after")).not.toContain(rule);
 });

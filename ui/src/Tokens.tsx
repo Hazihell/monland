@@ -3,7 +3,7 @@ import { useEffect, useState, type ReactNode } from "react";
 import { text_of } from "../../lib/json.ts";
 import type { Listed as Row } from "../../Token.ts";
 import { post } from "../../lib/post.ts";
-import { note, useMontroop } from "./Montroop.ts";
+import { note, useMonhive } from "./Monhive.ts";
 import { Dots } from "./Pages.tsx";
 
 function day(at: number): string {
@@ -13,7 +13,7 @@ function day(at: number): string {
 // the tokens scripts sign in with, each acting as one mon: listed, made
 // (shown once, to copy) and revoked
 export function Tokens(): ReactNode {
-  const team = useMontroop((s) => s.team);
+  const team = useMonhive((s) => s.team);
   const mons = team.filter((m) => m.archived === 0);
   const [rows, setRows] = useState<Row[] | null>(null);
   const [mon, setMon] = useState("");
@@ -22,7 +22,7 @@ export function Tokens(): ReactNode {
   const load = () => void fetch("/api/tokens").then((res) => (res.ok ? (res.json() as Promise<Row[]>) : null), () => null).then(setRows);
   useEffect(load, []);
   const make = async () => {
-    const out = await post("/api/tokens", { agent: mon || mons[0]?.id || "", name });
+    const out = await post("/api/tokens", { mon: mon || mons[0]?.id || "", name });
     if (out.error !== undefined) {
       note(text_of(out.error));
       return;
@@ -46,11 +46,11 @@ export function Tokens(): ReactNode {
   return (
     <>
       <h2 className="label">Scripts</h2>
-      <p className="lede">A token lets a script act as one mon: message it, notify you and start its submons, with <code>troop message</code>, <code>troop notify</code> and <code>troop subagent</code>, signed in as <code>TROOP_TOKEN</code>. A mon's run timers get tokens of their own.</p>
+      <p className="lede">A token lets a script act as one mon: message it, notify you and start its submons, with <code>monhive message</code>, <code>monhive notify</code> and <code>monhive submon</code>, signed in as <code>MONHIVE_TOKEN</code>. A mon's run timers get tokens of their own.</p>
       {rows.map((t) => (
         <div key={t.id} className="item">
           <KeyIcon size={20} />
-          <p><span className="font-semibold">{t.name}</span><small><Dots parts={["as " + t.mon, "made " + day(t.made), t.used === 0 ? "never used" : "last used " + day(t.used)]} /></small></p>
+          <p><span className="font-semibold">{t.name}</span><small><Dots parts={["as " + t.mon_name, "made " + day(t.made), t.used === 0 ? "never used" : "last used " + day(t.used)]} /></small></p>
           <button type="button" className="pillbtn small" onClick={() => void revoke(t)}>Revoke</button>
         </div>
       ))}

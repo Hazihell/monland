@@ -53,7 +53,7 @@ export namespace Settings {
       error ??= "keys.json can't be read: fix it on the server (or remove it); nothing can be saved here till then.";
     }
     const settings = config.SETTINGS.map((s): Row => {
-      const env = "TROOP_" + s.key.toUpperCase();
+      const env = "MONHIVE_" + s.key.toUpperCase();
       const from: config.From = process.env[env] !== undefined ? "env" : file[s.key] !== undefined && file[s.key] !== null ? "file" : "default";
       const value = config.config_value(file, s.key);
       const def = config.config_default(file, s.key);
@@ -64,7 +64,7 @@ export namespace Settings {
       const key = from === "env" ? config.KEYS[name] : keys[name] ?? "";
       return { name, env, from, tail: tail(key) };
     });
-    const profiles = process.env.TROOP_PROFILES !== undefined ? null : profiles_in(file.profiles) ?? {};
+    const profiles = process.env.MONHIVE_PROFILES !== undefined ? null : profiles_in(file.profiles) ?? {};
     return { version: snap.version, release: VERSION, settings, keys: shown, profiles, error, none: config.config_none() };
   }
 
@@ -119,7 +119,7 @@ export namespace Settings {
     const next = { ...file };
     for (const [key, value] of Object.entries(set)) {
       const s = config.SETTINGS.find((s) => s.key === key);
-      const env = "TROOP_" + key.toUpperCase();
+      const env = "MONHIVE_" + key.toUpperCase();
       if (s === undefined) {
         return refuse(400, "No setting " + JSON.stringify(key) + ".");
       }
@@ -139,8 +139,8 @@ export namespace Settings {
       next[key] = value.trim();
     }
     if (profiles !== undefined) {
-      if (process.env.TROOP_PROFILES !== undefined) {
-        return refuse(409, "TROOP_PROFILES sets the profiles: unset it on the server to change them here.", "profiles");
+      if (process.env.MONHIVE_PROFILES !== undefined) {
+        return refuse(409, "MONHIVE_PROFILES sets the profiles: unset it on the server to change them here.", "profiles");
       }
       if (given !== null && profiles === null) {
         return refuse(400, "Each profile needs a name (up to " + NAME + " characters, no \":\") and one to " + RANKS + " models.", "profiles");
@@ -225,7 +225,7 @@ export namespace Settings {
     } catch (err) {
       const text = err_why(err).replace(/^config: /, "");
       const key = text.startsWith("profile") ? "profiles" : config.SETTINGS.find((s) => text.startsWith(s.key + " "))?.key;
-      const pick = key === "pick" || key === "compactor";
+      const pick = key === "default_model" || key === "summary_model";
       const error = pick ? config.config_value(file, key) + " isn't offered by the vendors and models checked: pick another." : key === "vendors" ? "There is no vendor " + text.replace(/^vendors can't offer /, "") + "." : text + ".";
       return { error, key };
     }

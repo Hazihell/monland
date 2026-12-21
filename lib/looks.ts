@@ -1,7 +1,7 @@
-// A drawn look: an agent's picture as "av:shape.eyes.glasses.extra.body.detail",
+// A drawn look: a mon's picture as "av:shape.eyes.glasses.extra.body.detail",
 // four parts the app draws (ui/src/Avatar.tsx) and two colors as six hex
 // digits, the app's own offered first. The order is the app's, which an
-// agent's first look is picked by.
+// mon's first look is picked by.
 
 export const LOOKS = {
   shape   : ["scallop", "circle", "squircle", "pill", "triangle", "bear", "flower", "clover", "heart", "ghost"],
@@ -29,7 +29,7 @@ export function look_wrong(picture: string): string | null {
   return k === -1 ? null : "No " + parts[k] + " " + m[k + 1] + " in a drawn look; one of: " + LOOKS[parts[k]].join(", ") + ".";
 }
 
-// the parts and colors, as a line for an agent
+// the parts and colors, as a line for a mon
 export function looks_said(): string {
   const parts = (Object.keys(LOOKS) as Part[]).map((part) => part + ": " + LOOKS[part].join(", "));
   return "a drawn look av:shape.eyes.glasses.extra.body.detail, " + parts.join("; ") + "; body and detail: six hex digits, such as body " + BODIES.join(", ") + "; detail " + DETAILS.join(", ");

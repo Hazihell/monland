@@ -40,7 +40,7 @@ function opened() {
 }
 
 // next: the id the next item gets; an id is never given again, so one an
-// agent or a page still holds can't name an item added since
+// mon or a page still holds can't name an item added since
 function read(whose: string): { items: Item[]; next: number } {
   const row = opened().query("select items, next from todos where whose = ?").get(whose) as { items: string; next: number } | null;
   return row === null ? { items: [], next: 1 } : { items: JSON.parse(row.items) as Item[], next: row.next };
@@ -73,7 +73,7 @@ function fields(x: Record<string, unknown>, sub: boolean): Fields | string {
     return "state is open, doing, waiting or done.";
   }
   if (sub && state === "waiting") {
-    return "A subagent's list has no waiting items: a subagent reports what needs the user, and its agent lists that.";
+    return "A submon's list has no waiting items: a submon reports what needs the user, and its mon lists that.";
   }
   if (note !== undefined && note.length > NOTE) {
     return "A note has at most " + NOTE + " characters.";
@@ -103,7 +103,7 @@ export namespace Todo {
     return read(whose).items;
   }
 
-  // fn: told whose list each change is to, made by its agent or the owner
+  // fn: told whose list each change is to, made by its mon or the owner
   export function watch(fn: (whose: string) => void): void {
     WATCHERS.push(fn);
   }

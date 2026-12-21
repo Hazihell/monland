@@ -2,7 +2,7 @@
 // =========
 // Which driver runs a launch: its provider's, for the kind of account it
 // runs on. A plan runs on its provider's harness (Claude Code, Codex), an
-// API key on the API, with Montroop's own loop (Loop) over the vendor's
+// API key on the API, with Monhive's own loop (Loop) over the vendor's
 // wire. A model or
 // effort the provider doesn't offer is refused before any call; Claude
 // Code takes names of its own for its models too (opus), as its default.
@@ -22,7 +22,7 @@ import { OpenAI } from "./OpenAI.ts";
 import { LABELS, Pick, type Vendor } from "./lib/pick.ts";
 type Kind = Launch["account"]["kind"];
 
-// each provider's accounts, as the vendors the rest of Montroop names, and
+// each provider's accounts, as the vendors the rest of Monhive names, and
 // the driver for a launch on each
 const PROVIDERS: Record<string, Record<Kind, { vendor: Vendor; driver: () => Driver; sign_in?: Plan }>> = {
   claude: {

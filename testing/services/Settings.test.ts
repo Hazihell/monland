@@ -26,8 +26,8 @@ test("a submon is archived after 3 idle days and a scratch worktree removed afte
   expect(await save({ worktree_days: "a week" })).toEqual({ status: 400, body: { error: "worktree_days is no whole number of days (0: never): a week.", key: "worktree_days" } });
   expect([config.ARCHIVE_DAYS, config.WORKTREE_DAYS]).toEqual([7, 0]);
 
-  process.env.TROOP_ARCHIVE_DAYS = "1";
+  process.env.MONHIVE_ARCHIVE_DAYS = "1";
   config.config_reload();
   expect(config.ARCHIVE_DAYS).toBe(1);
-  delete process.env.TROOP_ARCHIVE_DAYS;
+  delete process.env.MONHIVE_ARCHIVE_DAYS;
 });

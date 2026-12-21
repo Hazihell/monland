@@ -1,6 +1,6 @@
 import type { Fall, Pick, Vendor } from "../lib/pick.ts";
 import type { Timer } from "../lib/timer.ts";
-import type { Mode, Status } from "../Session.ts";
+import type { Mode, Status } from "../Submon.ts";
 import type { Item } from "../Todo.ts";
 import type { Told } from "../Wire.ts";
 import type { Again, Kind, Parked, Whose } from "./model.ts";
@@ -16,40 +16,40 @@ export type Queued = { kind: Kind; text: string };
 // of: a tool call's id, while it waits for its result
 export type Live = { kind: Kind; text: string; of?: string };
 
-// an agent as the chat list shows it: last, its last message's gist;
-// works, its subagents; edited: when its settings last changed while this
+// a mon as the chat list shows it: last, its last message's gist;
+// works, its submons; edited: when its settings last changed while this
 // server runs, so a settings page open on it reads them again; waits, its
 // todo items waiting on the user
-export type Mate = { id: string; name: string; about: string; picture: string; unread: number; last: string; busy: boolean; archived: number; works?: SessionRow[]; edited?: number; waits: Waiting[] };
+export type MonRow = { id: string; name: string; about: string; picture: string; unread: number; last: string; busy: boolean; archived: number; submons?: SubmonRow[]; edited?: number; waiting: Waiting[] };
 
 export type Waiting = { id: number; text: string; since: number; noted: boolean; options?: string[] };
 
-// what a subagent waits on: a usage limit's reset
+// what a submon waits on: a usage limit's reset
 export type Limited = "limit" | null;
 
-// a subagent as the app lists it: task, its first run's message; model
+// a submon as the app lists it: task, its first run's message; model
 // ("": its account's default) and effort ("": the model's), as names a
 // person reads; until, the reset of the usage limit it waits on; meter,
 // how full its context was at its latest request (null: none yet); last,
 // its latest line, and tool, whether that is a tool call's; started and
 // ended, its latest run's; at, when its record last changed; script: the
-// token's name of the script that started it ("": its agent); parent: the
-// id of the lead that started it ("": its agent); next, when its next
+// token's name of the script that started it ("": its mon); parent: the
+// id of the lead that started it ("": its mon); next, when its next
 // schedule comes (null: it has none)
-export type SessionRow = {
-  id: string; name: string; agent: string; parent: string; branch: string; task: string; model: string; effort: string; script: string;
-  status: Status; waits: Limited; until: number | null; meter: Meter | null; last: string; tool: boolean; started: number; ended: number | null; at: number; untold: boolean; next: number | null;
+export type SubmonRow = {
+  id: string; name: string; mon: string; lead: string; branch: string; task: string; model: string; effort: string; script: string;
+  status: Status; limited: Limited; until: number | null; meter: Meter | null; last: string; tool: boolean; started: number; ended: number | null; at: number; untold: boolean; next: number | null;
 };
 
 export type Meter = { tokens: number; window: number };
 
-// a subagent's page: its runs, the messages sent to it (heard: 1 taken
+// a submon's page: its runs, the messages sent to it (heard: 1 taken
 // in, 0 not yet, -1 dropped as it was stopped), its schedules, its todo
 // list, its media files and a page of its log
-export type SessionPage = SessionRow & {
+export type SubmonDetail = SubmonRow & {
   base: string; worktree: string; archived: boolean;
-  runs: Array<{ n: number; prompt: string; status: Status; attempts: number; why: string; report: string; started: number; ended: number | null }>;
-  says: Array<{ id: string; text: string; mode: Mode; heard: number; at: number }>;
+  runs: Array<{ n: number; message: string; status: Status; attempts: number; why: string; result: string; started: number; ended: number | null }>;
+  messages: Array<{ id: string; text: string; mode: Mode; heard: number; at: number }>;
   timers: Timer[];
   todo: Item[];
   media: string[];
@@ -58,10 +58,10 @@ export type SessionPage = SessionRow & {
 
 export type Progress = { done: number; total: number; why: string | null; msgs: number; open: number[] };
 
-// Leader mode's lines per agent: the default, the most
-export const LINES = 6;
+// Overview's lines per mon: the default, the most
+export const OVERVIEW_LINES = 6;
 
-export const LINES_MOST = 30;
+export const OVERVIEW_LINES_MOST = 30;
 
 export const SUMMARIES = "summaries";
 
@@ -95,12 +95,12 @@ type ChatSet = {
   todo      : Item[];
   mcp       : McpSwitch[];
   skills    : Slash[];
-  talk      : Conversation | null;
+  conversation      : Conversation | null;
   bg        : BgJob[];
 };
 
 type ServerSays = {
-  agent?    : string;
+  mon?    : string;
   thinking? : boolean;
   build?    : string;
 };
@@ -135,15 +135,15 @@ export type Server =
   | { $: "live"; live: Live[] }
   | ({ $: "state"; replaced?: string } & State)
   | { $: "note"; text: string }
-  | { $: "team"; agents: Mate[] }
+  | { $: "team"; mons: MonRow[] }
   | { $: "error"; text: string; build?: string; wire?: number }
   | ({ $: "ack"; id: string } & Answer)
-  | { $: "jobs"; ids: string[] }
-  | { $: "job"; id: string; job: DeviceRequest };
+  | { $: "requests"; ids: string[] }
+  | { $: "request"; id: string; request: DeviceRequest };
 
 export type Answer = { error?: string; status?: number; text?: string; going?: boolean };
 
-export const WIRE = 8;
+export const WIRE = 9;
 
 export const PING  = 10000;
 
@@ -163,11 +163,11 @@ export const FRAME = 2 ** 22;
 
 // tag: what the server started a run timer's job with, told back as it
 // ends; none: a call's shell that outlasted it; session, ask: the
-// subagent that made that call and for which of its tasks, none for its
-// agent
-export type Bg = { id: string; agent: string; command: string; since: number; tag?: string; session?: string; ask?: number };
+// submon that made that call and for which of its tasks, none for its
+// mon
+export type Bg = { id: string; mon: string; command: string; since: number; tag?: string; submon?: string; task_index?: number };
 
-// cwd: the agent whose scratch folder it runs in; session: the subagent
-// of that agent's that started it, whose report a job it moves to is, and
-// ask: which of that subagent's tasks it was for
-export type DeviceRequest = { name: string; input: Record<string, unknown>; cwd: string; session?: string; ask?: number };
+// cwd: the mon whose scratch folder it runs in; session: the submon
+// of that mon's that started it, whose report a job it moves to is, and
+// ask: which of that submon's tasks it was for
+export type DeviceRequest = { name: string; input: Record<string, unknown>; cwd: string; submon?: string; task_index?: number };

@@ -218,7 +218,7 @@ export namespace Pick {
     return model !== undefined && typeof effort === "string" && !offers(model, effort) ? no_effort(model, effort) : null;
   }
 
-  // one saved by an older Montroop at an effort its model doesn't have loads at
+  // one saved by an older Monhive at an effort its model doesn't have loads at
   // the model's default
   export function load(saved: object | null, offer: Offer, def: Pick): Pick {
     const x = saved ?? def;

@@ -1,4 +1,4 @@
-// a subagent's default name: an adjective and an animal, as brave-otter
+// a submon's default name: an adjective and an animal, as brave-otter
 const ADJS = `
 big small tiny huge giant little tall short long round flat thick thin deep
 soft hard smooth rough fuzzy fluffy shiny crunchy crispy leafy spiky hot cold

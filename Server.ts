@@ -21,7 +21,7 @@ import { Reap } from "./Reap.ts";
 import { Settings } from "./Settings.ts";
 import { Setup } from "./Setup.ts";
 import { SignIns } from "./SignIns.ts";
-import { Team, type Agent } from "./Team.ts";
+import { Team, type Mon } from "./Team.ts";
 import * as Prompts from "./Prompts.ts";
 import { install_cmd } from "./Version.ts";
 import { move_over } from "./Write.ts";
@@ -35,13 +35,13 @@ import * as Pins from "./Pins.ts";
 import { Todo, type Item } from "./Todo.ts";
 import { Brief } from "./Brief.ts";
 import { MonTurn, type Port } from "./MonTurn.ts";
-import { Session } from "./Session.ts";
-import { Sessions } from "./Sessions.ts";
-import { Subagents } from "./Subagents.ts";
-import { SEARCHES, Tools, type Ran, type Seat } from "./Tools.ts";
+import { Submon } from "./Submon.ts";
+import { Submons } from "./Submons.ts";
+import { SubmonTool } from "./SubmonTool.ts";
+import { SEARCHES, Tools, type Ran, type MonTools } from "./Tools.ts";
 import { Script } from "./Script.ts";
 import { Token } from "./Token.ts";
-import { ACTIVE, type Answer, FRAME, IDLE, LINES, LINES_MOST, type Live, type Mate, type Part, PING, type Queued, QUIT, type Server as Out, SUMMARIES, type Sums, type Conversation as Meter, TICK, type Wait, WIRE } from "./protocol/app.ts";
+import { ACTIVE, type Answer, FRAME, IDLE, OVERVIEW_LINES, OVERVIEW_LINES_MOST, type Live, type MonRow, type Part, PING, type Queued, QUIT, type Server as Out, SUMMARIES, type Sums, type Conversation as Meter, TICK, type Wait, WIRE } from "./protocol/app.ts";
 import { IMAGES } from "./lib/media.ts";
 import { limit_note } from "./lib/time.ts";
 import { live_push } from "./lib/live.ts";
@@ -49,7 +49,7 @@ import * as Web from "./Web.ts";
 import * as config from "./Config.ts";
 import { err_stack, err_why } from "./lib/err.ts";
 import { get, rec, text_of } from "./lib/json.ts";
-import { wake_read, wake_relayed, wake_text, type Wake } from "./lib/wake.ts";
+import { delivery_read, delivery_relayed, delivery_text, type Delivery } from "./lib/delivery.ts";
 import { Wire } from "./Wire.ts";
 
 const TURN = "the main turn";
@@ -57,8 +57,8 @@ const TURN = "the main turn";
 // a message's /name: its first word, if a skill's name (DeviceTools.skills)
 const SLASH = /^\/([a-z0-9-]{1,64})(?=\s|$)/;
 
-// agent: the chat a browser shows, by its agent's id; joined: when it linked
-type Sock = ServerWebSocket<{ who: string; tab: string; wire: string | null; host: string | null; work: string; scratch: string | null; shell: string | null; device: string | null; seen: Set<string>; active: number; agent: string; joined: number }>;
+// mon: the chat a browser shows, by its mon's id; joined: when it linked
+type Sock = ServerWebSocket<{ who: string; tab: string; wire: string | null; host: string | null; work: string; scratch: string | null; shell: string | null; device: string | null; seen: Set<string>; active: number; mon: string; joined: number }>;
 
 // where a chat's messages go: a link, or a page being made
 type To = { data: { seen: Set<string> }; send: (text: string, compress?: boolean) => unknown };
@@ -74,7 +74,7 @@ type Check = { call: ModelCall; goal: string };
 type Kept  = { a: number; b: number; said: number; spent: number };
 type Batch = Kept & { micros: number[][]; open: number[]; left: number; all: number };
 
-// id: its agent's, also its name at the tools and its scratch folder's
+// id: its mon's, also its name at the tools and its scratch folder's
 // (who)
 type Parts = {
   id    : string;
@@ -107,7 +107,7 @@ type Turn = {
   told  : boolean;
   gist  : number;
   stopped: boolean;
-  leader: string | null;
+  overview: string | null;
   keyed : Map<string, number> | null;
   gone  : number[];
 };
@@ -120,7 +120,7 @@ const SETTLE     = 200;
 const SEQ        = { n: 0 };
 
 const PIN_SWEEP     = 3600e3;
-const AGENTS     = config.DIR + "/agents";
+const MONS_DIR     = config.DIR + "/mons";
 const TALK_FULL  = "Conversation mode switched itself off: it was full.";
 const TALK_SMALL = "Conversation mode switched itself off: too long for {model}.";
 const TALK_LONG  = "Conversation mode switched itself off: {model} refused the turn as too long.";
@@ -140,7 +140,7 @@ const WAKE       = 60000;
 const QUEUED_TEXT = 4000;
 
 // a held call's holder that dies is made again this many times in this
-// long at most, as a subagent's is (Sessions)
+// long at most, as a submon's is (Submons)
 const GONE    = 3;
 const GONE_IN = 5 * 60e3;
 
@@ -166,15 +166,15 @@ const OWN        = ["/ws"];
 // is gone (ask_limit)
 const PROBE      = "Reply with ok.";
 
-const HELLO_LINE = "reply: hello: Montroop, one endless chat kept in a memory tree, recent days in more detail; build anything for years; recalls the past (ad2cat.py); a chatbot with a memory system; troop device on the user's computers.";
+const HELLO_LINE = "reply: hello: Monhive, one endless chat kept in a memory tree, recent days in more detail; build anything for years; recalls the past (ad2cat.py); a chatbot with a memory system; monhive device on the user's computers.";
 
 // a message to a page this long or longer goes deflated, if the page takes
 // that: a chat's messages, as it opens, are most of what a page gets
 const WS_ZIP      = 64;
 
-// hello: the first agent of a new install, which says hello in its empty chat
+// hello: the first mon of a new install, which says hello in its empty chat
 function open(id: string, tools: Tools, hello = false): Chat {
-  const mem = Memory.load(AGENTS + "/" + id, () => ({ system: Prompts.prompt("compact"), own: Prompts.prompt("compact-agent", { Name: Team.get(id)?.name ?? "" }), searches: 0, server: "", ...account(id) }), Owner.act_put);
+  const mem = Memory.load(MONS_DIR + "/" + id, () => ({ system: Prompts.prompt("summary"), own: Prompts.prompt("summary-mon", { Name: Team.get(id)?.name ?? "" }), searches: 0, server: "", ...account(id) }), Owner.act_put);
   const cut = mem.work;
   const main = TurnCalls.make<Pending, Msg>(id, {
     pick   : () => chat.pick,
@@ -195,10 +195,10 @@ function open(id: string, tools: Tools, hello = false): Chat {
   const pick = Pick.load(mem.pick, config.OFFER, config.PICK);
   const chat: Chat = {
     id, who: id, mem, tools, pick, socks: new Set(), acts: new Map(), turn: main, model: "", check: null, asked: false,
-    eye: { parts: [], from: 0 }, after: Promise.resolve(), batch: null, writes: Promise.resolve(), deferred: null, sums: null, resume: null, limits: null, bell: undefined, fresh: true, told: false, gist: -1, stopped: false, leader: null, keyed: null, gone: [],
+    eye: { parts: [], from: 0 }, after: Promise.resolve(), batch: null, writes: Promise.resolve(), deferred: null, sums: null, resume: null, limits: null, bell: undefined, fresh: true, told: false, gist: -1, stopped: false, overview: null, keyed: null, gone: [],
   };
-  const seat: Seat = { mem, note: (text) => note(chat, text), report: (text) => report(chat, text), timed: () => timed(chat), ran: (tag, ran, text) => timer_ran(chat, tag, ran, text), message: (to, text, by) => message(chat, to, text, by), agents: { on: () => manages(chat), run: (args) => agents_tool(chat, args) }, settings: (args) => own_settings(chat, args) };
-  tools.seats.set(id, seat);
+  const mon_tools: MonTools = { mem, note: (text) => note(chat, text), report: (text) => report(chat, text), timed: () => timed(chat), ran: (tag, ran, text) => timer_ran(chat, tag, ran, text), message: (to, text, by) => message(chat, to, text, by), mons: { on: () => manages(chat), run: (args) => mons_tool(chat, args) }, settings: (args) => own_settings(chat, args) };
+  tools.mons.set(id, mon_tools);
   chats.set(id, chat);
   keep_picks();
   const saved = mem.pick === null ? null : pick_name(mem.pick as Pick);
@@ -238,10 +238,10 @@ function share(chat: Chat, system: { system: string; own?: string }): Share {
   return { ...Pick.ask(chat.pick), ...system, searches: 0, server: "", ...account(chat.id) };
 }
 
-// the Claude account an agent's calls take, its compactor's too (none:
+// the Claude account a mon's calls take, its summaries' too (none:
 // personal)
 function account(id: string): { account?: string } {
-  const claude = Team.get(id)?.claude ?? "";
+  const claude = Team.get(id)?.account ?? "";
   return claude === "" ? {} : { account: claude };
 }
 
@@ -269,7 +269,7 @@ async function say(chat: Chat, id: string, sizes: number[], body: Body): Promise
 }
 
 // a message's /name, when a skill on an open device has that name: the
-// skill tool's call for it, run as the agent's own call would be, for the
+// skill tool's call for it, run as the mon's own call would be, for the
 // turn that takes the message (a running one's too) to have it
 async function slashed(chat: Chat, text: string): Promise<{ call?: Pending["call"] }> {
   const name = SLASH.exec(text)?.[1];
@@ -292,7 +292,7 @@ async function read(body: Body, at: number, n: number): Promise<Buffer<ArrayBuff
 
 // the turn's origin, kept with the memory, so a turn cut and continued
 // (a restart, a usage limit, the goal) keeps it: the message that starts
-// a turn sets it, another agent's to its own, a timer's or job's to this
+// a turn sets it, another mon's to its own, a timer's or job's to this
 // chat (null), the app's own note leaves it; mid-turn only the user's
 // sets it, to this chat
 function posted(chat: Chat, post: Pending): Msg {
@@ -401,7 +401,7 @@ function port(chat: Chat): Port {
 function keyed(chat: Chat, from: number): Map<string, number> {
   const keys = new Map<string, number>();
   for (let i = from; i < chat.mem.count; i++) {
-    const key = Memory.message(chat.mem, i)?.held;
+    const key = Memory.message(chat.mem, i)?.replay_key;
     if (key !== undefined) {
       keys.set(key, i);
     }
@@ -425,28 +425,28 @@ function steering(chat: Chat): Array<{ act: string; said: Said }> {
 // a message queued as the model gets it once logged (said)
 function said_of(chat: Chat, post: Pending): Said {
   const text = post.text.toWellFormed();
-  const from = post.kind === "user" ? Prompts.sender("user") : post.kind !== "work" ? Prompts.sender("app") : post.from !== undefined ? Team.get(post.from)?.name ?? Prompts.sender("agent") : wake_sender(text);
+  const from = post.kind === "user" ? Prompts.sender("user") : post.kind !== "work" ? Prompts.sender("app") : post.from !== undefined ? Team.get(post.from)?.name ?? Prompts.sender("mon") : wake_sender(text);
   return { text: text + (post.call === undefined ? "" : called(Memory.call_of(post.call))), imgs: Memory.images_named(chat.mem, post.images), from };
 }
 
 function begin(chat: Chat): void {
   Tools.left(chat.tools);
   Tools.hold(chat.tools, chat.who);
-  chat.leader = leader(chat);
+  chat.overview = overview(chat);
 }
 
-// Leader mode's block: the newest lines of every other active agent's
+// Overview's block: the newest lines of every other active mon's
 // memory, made as a turn begins, so each of its calls sends the same
-function leader(chat: Chat): string | null {
-  if (!chat.mem.leader) {
+function overview(chat: Chat): string | null {
+  if (!chat.mem.overview) {
     return null;
   }
   const others = Team.active().filter((a) => a.id !== chat.id).map((a) => {
     const there = chats.get(a.id);
-    const lines = there === undefined ? [] : Memory.tail(there.mem, chat.mem.lines);
+    const lines = there === undefined ? [] : Memory.tail(there.mem, chat.mem.overview_lines);
     return a.name + ":" + (lines.length === 0 ? " nothing yet" : "\n" + lines.join("\n"));
   });
-  return Prompts.prompt("leader", { agents: others.join("\n\n") || "No other agents." }) + "\n\n";
+  return Prompts.prompt("overview", { mons: others.join("\n\n") || "No other mons." }) + "\n\n";
 }
 
 function brief_chat(chat: Chat) {
@@ -512,14 +512,14 @@ async function call(chat: Chat, take: () => Msg[]): Promise<Ask | null> {
   chat.sums = null;
   const msgs = take();
   const says = msgs.filter((m) => m.end > since).map((m) => said(mem, Math.max(m.id, since), m.end));
-  const view = Memory.view(mem, since, mem.view.parts, mem.talk);
+  const view = Memory.view(mem, since, mem.view.parts, mem.conversation);
   Mcp.heard(chat.tools.mcp, Tools.off(chat.tools), chat.who);
   const text = (chat.stopped ? STOPPED_TOLD + "\n\n" : "") + says.map((say) => Prompts.labeled(say)).join("\n\n");
   chat.stopped = false;
   const imgs = says.flatMap((say) => say.imgs);
   chat.eye = eye(mem, since);
   chat.socks.forEach((sock) => show(chat, sock));
-  const blocks = [...view, ...Brief.blocks({ kind: "agent", chat: brief_chat(chat), leader: chat.leader }), { text: Prompts.prompt("turn") + "\n\n" + text, mark: true }];
+  const blocks = [...view, ...Brief.blocks({ kind: "mon", chat: brief_chat(chat), overview: chat.overview }), { text: Prompts.prompt("turn") + "\n\n" + text, mark: true }];
   const ask = { ...share(chat, system(chat)), searches: SEARCHES, blocks, imgs, no_wait: true, limits: limited, who: chat.who };
   chat.model = chat.pick.model;
   chat.asked = true;
@@ -553,7 +553,7 @@ async function ended(chat: Chat, end: End): Promise<boolean> {
       park(chat, end);
     }
   }
-  if (end.long && chat.mem.talk !== null) {
+  if (end.long && chat.mem.conversation !== null) {
     talk_off(chat, TALK_LONG);
   }
   if (end.note) {
@@ -576,7 +576,7 @@ function check(chat: Chat, goal: string): Check {
     const msg = Memory.at(mem, i);
     return Memory.line({ l: 0, i }, msg.kind + ": " + msg.text) + "\n";
   });
-  const blocks = [...Memory.view(mem, at, Memory.fitted(mem)), ...Brief.blocks({ kind: "goal", leader: chat.leader }), { text: tail.join("") + "\n" + Prompts.prompt("goal-ask") + "\n\n" + goal, mark: true }];
+  const blocks = [...Memory.view(mem, at, Memory.fitted(mem)), ...Brief.blocks({ kind: "goal", overview: chat.overview }), { text: tail.join("") + "\n" + Prompts.prompt("goal-ask") + "\n\n" + goal, mark: true }];
   return { call: AskAI.ask({ ...share(chat, { system: Prompts.prompt("goal", { Name: name(chat) }) }), blocks, no_wait: true, limits: limits(chat), who: "goal" }, () => {}), goal };
 }
 
@@ -609,7 +609,7 @@ async function checked(chat: Chat, check: Check, halt: AbortController): Promise
 function said(mem: Memory, a: number, b: number): Said {
   const { kind, text } = Memory.at(mem, a);
   const sender = Memory.at(mem, a).from;
-  const from = kind === "user" ? Prompts.sender("user") : kind !== "work" ? Prompts.sender("app") : sender !== undefined ? Team.get(sender)?.name ?? Prompts.sender("agent") : wake_sender(text);
+  const from = kind === "user" ? Prompts.sender("user") : kind !== "work" ? Prompts.sender("app") : sender !== undefined ? Team.get(sender)?.name ?? Prompts.sender("mon") : wake_sender(text);
   const k = Array.from({ length: b - a }, (_, j) => a + j).find((i) => Memory.at(mem, i).kind === "tool") ?? b;
   const said = Memory.say(mem, a, k);
   return { ...said, text: said.text + (k === b ? "" : called(Memory.call_of({ text: Memory.say(mem, k, b).text, result: Memory.at(mem, k).result }))), from };
@@ -621,13 +621,13 @@ function called({ text, echo }: { text: string; echo?: string }): string {
 }
 
 function wake_sender(text: string): string {
-  const wake = wake_read(text);
+  const wake = delivery_read(text);
   return wake?.kind === "job" ? Prompts.sender("job") : wake?.kind === "timer" ? Prompts.sender("timer") : wake?.who ?? Prompts.sender("timer");
 }
 
-// another agent's message, as it lands in that one's chat: a turn there;
-// by: a script's, as chat's agent's (its token's name; "": the agent's
-// own), which may message that agent itself too (to "": it)
+// another mon's message, as it lands in that one's chat: a turn there;
+// by: a script's, as chat's mon's (its token's name; "": the mon's
+// own), which may message that mon itself too (to "": it)
 async function message(chat: Chat, to: string, text: string, by: string): Promise<Done> {
   const me = name(chat);
   if (by !== "") {
@@ -636,13 +636,13 @@ async function message(chat: Chat, to: string, text: string, by: string): Promis
   const them = Team.by_name(to);
   if (them === null || them.id === chat.id) {
     const others = Team.active().filter((a) => a.id !== chat.id).map((a) => a.name);
-    return { text: (them === null ? "No agent " + to + "." : "That's you.") + " The others: " + (others.join(", ") || "none") + ".", fail: true };
+    return { text: (them === null ? "No mon " + to + "." : "That's you.") + " The others: " + (others.join(", ") || "none") + ".", fail: true };
   }
   if (them.archived !== 0) {
     return { text: them.name + " is archived.", fail: true };
   }
   const there = chats.get(them.id);
-  const why = there === undefined ? "No chat for " + them.name + "." : await TurnCalls.take(there.turn, { kind: "work", text: wake_text("agent", me, text), images: [], from: chat.id, origin: chat.mem.origin ?? chat.id });
+  const why = there === undefined ? "No chat for " + them.name + "." : await TurnCalls.take(there.turn, { kind: "work", text: delivery_text("mon", me, text), images: [], from: chat.id, origin: chat.mem.origin ?? chat.id });
   return why === null ? { text: "Sent to " + them.name + ". It doesn't answer by itself: a reply comes only if it messages you.", fail: false } : { text: why, fail: true };
 }
 
@@ -715,7 +715,7 @@ function note(chat: Chat, text: string, signed_out?: Whose): void {
 }
 
 function noted(chat: Chat, text: string, held?: string, signed_out?: Whose): void {
-  behind(chat, () => put(chat, { kind: "note", text, held, signed_out }, false), { kind: "note", text });
+  behind(chat, () => put(chat, { kind: "note", text, replay_key: held, signed_out }, false), { kind: "note", text });
 }
 
 // a message that comes while calls written before it have no result
@@ -772,12 +772,12 @@ function later(chat: Chat): void {
 function put(chat: Chat, msg: Log, sent = false): Msg {
   const queued = sent ? { sent } : {};
   const first = chat.mem.open === 0;
-  const held = chat.keyed === null ? undefined : msg.of !== undefined && (msg.kind === "tool" || msg.kind === "echo") ? "call:" + msg.of : msg.held;
+  const held = chat.keyed === null ? undefined : msg.of !== undefined && (msg.kind === "tool" || msg.kind === "echo") ? "call:" + msg.of : msg.replay_key;
   const had = held === undefined ? undefined : chat.keyed?.get(held);
   if (had !== undefined) {
     return { id: had, end: chat.mem.count };
   }
-  const roots = Memory.push(chat.mem, [{ ...msg, held }]);
+  const roots = Memory.push(chat.mem, [{ ...msg, replay_key: held }]);
   if (held !== undefined) {
     chat.keyed?.set(held, roots[0].i);
   }
@@ -823,7 +823,7 @@ function flush(chat: Chat): void {
 
 function talked(chat: Chat, why = TALK_FULL): void {
   const mem = chat.mem;
-  if (mem.talk === null) {
+  if (mem.conversation === null) {
     return;
   }
   const gauge = meter(chat);
@@ -834,7 +834,7 @@ function talked(chat: Chat, why = TALK_FULL): void {
 }
 
 function talk_off(chat: Chat, why: string): void {
-  const from = chat.mem.talk;
+  const from = chat.mem.conversation;
   talk(chat, null);
   note(chat, why.replace("{id}", String(from)).replace("{model}", model_name(chat)));
 }
@@ -842,7 +842,7 @@ function talk_off(chat: Chat, why: string): void {
 function used(chat: Chat, tokens: number): void {
   chat.mem.used = tokens;
   chat.mem.used_at = chat.mem.count;
-  if (chat.mem.talk !== null) {
+  if (chat.mem.conversation !== null) {
     Memory.save(chat.mem);
     talked(chat);
   }
@@ -850,17 +850,17 @@ function used(chat: Chat, tokens: number): void {
 
 function meter(chat: Chat): Meter | null {
   const mem = chat.mem;
-  if (mem.talk === null) {
+  if (mem.conversation === null) {
     return null;
   }
   const window = Pick.window(chat.pick, config.OFFER);
   const tokens = mem.used === null ? guess(chat) : mem.used + Math.ceil(Memory.talk_size(mem, mem.count, mem.used_at) / TOKEN);
-  return { from: mem.talk, used: Math.min(1, tokens / window), tokens, window, model: model_name(chat), guess: mem.used === null };
+  return { from: mem.conversation, used: Math.min(1, tokens / window), tokens, window, model: model_name(chat), guess: mem.used === null };
 }
 
 function guess(chat: Chat): number {
   const mem = chat.mem;
-  const blocks = [...Memory.view(mem, mem.count, mem.view.parts, mem.talk), ...Brief.blocks({ kind: "agent", chat: brief_chat(chat), leader: leader(chat) })];
+  const blocks = [...Memory.view(mem, mem.count, mem.view.parts, mem.conversation), ...Brief.blocks({ kind: "mon", chat: brief_chat(chat), overview: overview(chat) })];
   const texts = [...Object.values(system(chat)), JSON.stringify(Tools.list()), ...blocks.map((b) => b.text)];
   return Math.ceil(texts.reduce((n, text) => n + Memory.bytes(text), 0) / TOKEN);
 }
@@ -874,7 +874,7 @@ function model_name(chat: Chat): string {
 }
 
 function talk(chat: Chat, from: number | null): void {
-  chat.mem.talk = from;
+  chat.mem.conversation = from;
   chat.mem.talked.clear();
   Memory.save(chat.mem);
   change(chat);
@@ -930,7 +930,7 @@ function on(chat: Chat, ev: Heard): void {
       if (kind === "echo" && run.calls.get(of ?? "")?.logged === false) {
         push(chat, kind, text, [], undefined, pair);
       } else {
-        behind(chat, () => put(chat, { kind, text, ...pair, held: key }, false), { kind, text });
+        behind(chat, () => put(chat, { kind, text, ...pair, replay_key: key }, false), { kind, text });
       }
       if (of !== undefined && run.calls.delete(of)) {
         live(chat, waiting(chat));
@@ -997,9 +997,9 @@ function archived(chat: Chat): boolean {
   return (Team.get(chat.id)?.archived ?? 0) !== 0;
 }
 
-// what comes for an archived agent waits for its restore
+// what comes for an archived mon waits for its restore
 function held(chat: Chat, post: Pending): void {
-  chat.mem.held.push(post);
+  chat.mem.parked.push(post);
   Memory.save_queue(chat.mem);
 }
 
@@ -1011,14 +1011,14 @@ function report(chat: Chat, text: string): void {
   change(chat);
 }
 
-// a device's job report, or a subagent's wake message, acked once
+// a device's job report, or a submon's wake message, acked once
 // it's queued, and taken once: a device sends it again until acked, a
 // server's boot sends a wake again till its act is logged
-async function wake(chat: Chat, { id, agent, text }: Wake): Promise<Answer> {
-  if (chat.turn.queue.some((x) => x.q.act === id) || chat.mem.held.some((q) => q.act === id) || Owner.act_get(id) !== null) {
+async function wake(chat: Chat, { id, mon, text }: Delivery): Promise<Answer> {
+  if (chat.turn.queue.some((x) => x.q.act === id) || chat.mem.parked.some((q) => q.act === id) || Owner.act_get(id) !== null) {
     return {};
   }
-  text = agent === chat.who ? text : wake_relayed(text, agent);
+  text = mon === chat.who ? text : delivery_relayed(text, mon);
   if (archived(chat)) {
     held(chat, { kind: "work", text, images: [], act: id });
     return {};
@@ -1058,13 +1058,13 @@ function phone(chat: Chat, done: boolean): void {
 }
 
 function ring(chat: Chat, text: string, unread: boolean): void {
-  const agent = Team.get(chat.id);
-  const not = agent === null ? "not a team agent" : chat.mem.origin !== null ? "a turn from " + (Team.get(chat.mem.origin)?.name ?? "another agent") : seen(chat) ? "seen" : !unread ? "not unread" : null;
-  if (agent === null || not !== null) {
-    console.log("push " + (agent?.name ?? chat.id) + ": skipped (" + not + ")");
+  const mon = Team.get(chat.id);
+  const not = mon === null ? "not a team mon" : chat.mem.origin !== null ? "a turn from " + (Team.get(chat.mem.origin)?.name ?? "another mon") : seen(chat) ? "seen" : !unread ? "not unread" : null;
+  if (mon === null || not !== null) {
+    console.log("push " + (mon?.name ?? chat.id) + ": skipped (" + not + ")");
     return;
   }
-  Push.notify(Owner.open(), text, { title: agent.name, url: "/a/" + agent.id, tag: "montroop-" + agent.id });
+  Push.notify(Owner.open(), text, { title: mon.name, url: "/m/" + mon.id, tag: "monhive-" + mon.id });
 }
 
 function after(chat: Chat): void {
@@ -1272,7 +1272,7 @@ function go(chat: Chat, on: boolean): Answer {
 }
 
 // a held call its holder still runs goes on (MonTurn), one the user stopped
-// stopped; an archived agent's cut turn and inbox wait with what it
+// stopped; an archived mon's cut turn and inbox wait with what it
 // holds, for its restore
 function resume(chat: Chat, work: string[]): void {
   const text = Prompts.prompt("restarted");
@@ -1288,7 +1288,7 @@ function resume(chat: Chat, work: string[]): void {
   }
   const posts: Pending[] = [...(work.includes(TURN) && held === null ? [{ kind: "note" as const, text, images: [] }] : []), ...queued];
   if (archived(chat)) {
-    chat.mem.held = [...posts, ...chat.mem.held];
+    chat.mem.parked = [...posts, ...chat.mem.parked];
     chat.mem.queue = [];
     Memory.save_queue(chat.mem);
     return;
@@ -1319,7 +1319,7 @@ function fire(chat: Chat, now: number): void {
     const dues = mem.timers.filter((t) => Date.parse(t.at) <= at && !Timer.timer_waits(t));
     try {
       if (dues.length > 0 && Web.full()) {
-        console.error("troop: the schedules wait: " + Web.FULL);
+        console.error("monhive: the schedules wait: " + Web.FULL);
         return timed(chat, true);
       }
       if (dues.length > 0) {
@@ -1338,7 +1338,7 @@ function fire(chat: Chat, now: number): void {
       timer_owed(chat);
       timed(chat);
     } catch (err) {
-      console.error("troop: the schedules failed: " + err_stack(err));
+      console.error("monhive: the schedules failed: " + err_stack(err));
       timed(chat, true);
     }
   });
@@ -1367,7 +1367,7 @@ function stop(chat: Chat, why: string | null): void {
   }
 }
 
-// why a turn ended early: the user's Stop is for the agent's next turn,
+// why a turn ended early: the user's Stop is for the mon's next turn,
 // anything else a note
 function halted(chat: Chat, why: string | null): void {
   if (why === STOPPED) {
@@ -1398,8 +1398,8 @@ function state(chat: Chat): Out {
   const run = chat.turn;
   const queue: Queued[] = run.queue.map(({ q }) => ({ kind: q.kind, text: shown(q.text) }));
   const sent = run.sent.flatMap(({ m }) => Array.from({ length: m.end - m.id }, (_, k) => m.id + k));
-  const bg = Tools.bg(chat.tools, (j) => j.agent === chat.who);
-  return { $: "state", agent: chat.id, busy: run.busy, wait: waits(chat), pick: chat.pick, ...config.OFFER, importing, limit: run.limit, queue, sent, sums: sums(chat), again: chat.mem.again, timers, todo: Todo.items(chat.id), mcp, skills: Tools.slashes(chat.tools), talk, bg, build: Web.BUILD, thinking: config.THINKING };
+  const bg = Tools.bg(chat.tools, (j) => j.mon === chat.who);
+  return { $: "state", mon: chat.id, busy: run.busy, wait: waits(chat), pick: chat.pick, ...config.OFFER, importing, limit: run.limit, queue, sent, sums: sums(chat), again: chat.mem.again, timers, todo: Todo.items(chat.id), mcp, skills: Tools.slashes(chat.tools), conversation: talk, bg, build: Web.BUILD, thinking: config.THINKING };
 }
 
 function sums(chat: Chat): Sums | null {
@@ -1441,7 +1441,7 @@ function change(chat: Chat): void {
 }
 
 // the chat list's preview: the start of the last message the user, the
-// agent or another agent sent, never its tool calls, reports or notes
+// mon or another mon sent, never its tool calls, reports or notes
 function last(chat: Chat): string {
   const m = Memory.message(chat.mem, chat.gist);
   if (m === null) {
@@ -1466,7 +1466,7 @@ function gist(chat: Chat): number {
 }
 
 function join(chat: Chat, sock: Sock, replaced?: string): void {
-  sock.data.agent = chat.id;
+  sock.data.mon = chat.id;
   sock.data.seen = new Set();
   chat.socks.add(sock);
   greet(chat, sock, replaced);
@@ -1483,7 +1483,7 @@ function greet(chat: Chat, to: To, replaced?: string): void {
 function opening(chat: Chat): string {
   const texts: string[] = [];
   const to = { data: { seen: new Set<string>() }, send: (text: string) => texts.push(text) };
-  send(to, { $: "team", agents: mates() });
+  send(to, { $: "team", mons: mon_rows() });
   greet(chat, to);
   return "[" + texts.join(",").replaceAll("<", "\\u003c") + "]";
 }
@@ -1513,7 +1513,7 @@ function ask(chat: Chat, sock: Sock, msg: Record<string, unknown>): Answer | nul
         // and never told the end of (it came back as a new process): its
         // token revoked
         const runs = Tools.tags(chat.tools).filter((x) => x.device === device).flatMap((x) => Timer.tag_read(x.tag)?.run ?? []);
-        Token.settle({ device, signin: sock.data.who }, runs, sock.data.joined);
+        Token.settle({ device, login: sock.data.who }, runs, sock.data.joined);
         // the runs owed start once a device has said what it runs, so a
         // run still running skips the next
         chats.forEach((c) => timer_owed(c));
@@ -1597,7 +1597,7 @@ function set_state(chat: Chat, msg: Record<string, unknown>, device: string): An
       return {};
     }
     case "out": {
-      Tools.done(chat.tools, device, String(msg.job), Wire.out(msg.out));
+      Tools.done(chat.tools, device, String(msg.request), Wire.out(msg.out));
       return {};
     }
     case "done": {
@@ -1612,25 +1612,25 @@ function set_state(chat: Chat, msg: Record<string, unknown>, device: string): An
         }
         return {};
       }
-      if (typeof msg.session === "string" && Sessions.report(msg.session, String(msg.id), String(msg.text))) {
+      if (typeof msg.submon === "string" && Submons.report(msg.submon, String(msg.id), String(msg.text))) {
         return {};
       }
-      return wake(chat, { id: String(msg.id), agent: typeof msg.agent === "string" ? msg.agent : chat.who, text: String(msg.text) });
+      return wake(chat, { id: String(msg.id), mon: typeof msg.mon === "string" ? msg.mon : chat.who, text: String(msg.text) });
     }
     case "unschedule": {
       Tools.unschedule({ mem: chat.mem, timed: () => timed(chat) }, String(msg.id));
       return {};
     }
-    case "talk": {
+    case "conversation": {
       const on = msg.on === true || msg.on === "true";
       const mem = chat.mem;
-      if ((mem.talk !== null) === on) {
+      if ((mem.conversation !== null) === on) {
         return {};
       }
       const from = on ? Memory.talk_from(mem) : null;
-      mem.talk = from;
+      mem.conversation = from;
       if (from !== null && Memory.talk_size(mem) > room(chat)) {
-        mem.talk = null;
+        mem.conversation = null;
         mem.talked.clear();
         return { error: TALK_BIG.replace("{id}", String(from)) };
       }
@@ -1660,7 +1660,7 @@ function no_mcp_server(chat: Chat, name: string): string | null {
   return chat.tools.mcp.all.has(name) ? null : "No MCP server " + name + ".";
 }
 
-// an MCP server switched on or off, for every agent
+// an MCP server switched on or off, for every mon
 function mcp_switch(chat: Chat, name: string, on: boolean): Answer {
   const no = no_mcp_server(chat, name);
   if (no !== null) {
@@ -1781,28 +1781,28 @@ function know(chat: Chat, sock: To, id: number, n: number): void {
   }
 }
 
-// the agent's own part: its name, unless its prompt starts with it
+// the mon's own part: its name, unless its prompt starts with it
 function you(name: string, prompt: string): string {
   const named = prompt.startsWith("You are " + name + ".") || prompt.startsWith("You are " + name + ",");
   return Prompts.prompt("you", { intro: named ? "" : "You are " + name + ". ", prompt });
 }
 
-// what every agent shares: the fixed base, the team and the owner's
+// what every mon shares: the fixed base, the team and the owner's
 // instructions for all mons; then its own: who it is, its prompt
 function system(chat: Chat): { system: string; own: string } {
-  const agent = Team.get(chat.id);
-  const name = agent?.name ?? "";
+  const mon = Team.get(chat.id);
+  const name = mon?.name ?? "";
   const team = Prompts.prompt("team").split("\n").flatMap((line) => (line.includes("{name}") ? Team.active().map((a) => Prompts.fill(line, { name: a.name, about: a.about })) : [line]));
-  const rules = Team.rules();
+  const rules = Team.instructions();
   const shared = [
     Prompts.prompt("prompt"),
-    Prompts.prompt("instructions"),
+    Prompts.prompt("agents-md"),
     Prompts.prompt("view", { whose: "Your", who: "you", its: "your" }),
     team.join("\n"),
-    ...(rules === "" ? [] : [Prompts.prompt("rules", { rules })]),
+    ...(rules === "" ? [] : [Prompts.prompt("instructions", { instructions: rules })]),
   ];
   const own = [
-    you(name, agent === null ? "" : Team.prompt(agent)),
+    you(name, mon === null ? "" : Team.prompt(mon)),
   ];
   return { system: shared.join("\n\n"), own: own.join("\n\n") };
 }
@@ -1813,10 +1813,10 @@ const socks = new Set<Sock>();
 
 let tools: Tools;
 
-// /media/<agent>/<name> and /image/<agent>/<name>: a file in that agent's
-// store, else in any agent's (that agent deleted, or the file is with the
-// agent whose memory has the link), as a name is its file's hash; without
-// the agent (a link an early chat holds): in any agent's
+// /media/<mon>/<name> and /image/<mon>/<name>: a file in that mon's
+// store, else in any mon's (that mon deleted, or the file is with the
+// mon whose memory has the link), as a name is its file's hash; without
+// the mon (a link an early chat holds): in any mon's
 function stored(url: string): string | null {
   const m = /^\/(media|image)\/(?:([a-z0-9]{1,16})\/)?([^/]+)$/.exec(url);
   if (m === null) {
@@ -1833,7 +1833,7 @@ function stored(url: string): string | null {
   return null;
 }
 
-// an uploaded picture, kept in the agent's own store: /media/<id>/<name>
+// an uploaded picture, kept in the mon's own store: /media/<id>/<name>
 function own_picture(chat: Chat, picture: string): string {
   const name = /^\/media\/(?:[a-z0-9]{1,16}\/)?([^/]+)$/.exec(picture)?.[1];
   const file = name === undefined ? null : stored(picture);
@@ -1858,10 +1858,10 @@ function offer_all(): void {
 
 let teamed: ReturnType<typeof setTimeout> | undefined;
 
-function mates(): Mate[] {
+function mon_rows(): MonRow[] {
   return Team.all().map((a) => {
     const chat = chats.get(a.id);
-    return { id: a.id, name: a.name, about: a.about, picture: a.picture, unread: a.unread, last: chat === undefined ? "" : last(chat), busy: chat?.turn.busy === true, edited: EDITED.get(a.id) ?? 0, archived: a.archived, works: Session.list(a.id).map(Sessions.row), waits: Todo.items(a.id).flatMap((i) => (i.state === "waiting" ? [{ id: i.id, text: i.text, since: i.since ?? 0, noted: i.note !== undefined, ...(i.options === undefined ? {} : { options: i.options }) }] : [])) };
+    return { id: a.id, name: a.name, about: a.about, picture: a.picture, unread: a.unread, last: chat === undefined ? "" : last(chat), busy: chat?.turn.busy === true, edited: EDITED.get(a.id) ?? 0, archived: a.archived, submons: Submon.list(a.id).map(Submons.row), waiting: Todo.items(a.id).flatMap((i) => (i.state === "waiting" ? [{ id: i.id, text: i.text, since: i.since ?? 0, noted: i.note !== undefined, ...(i.options === undefined ? {} : { options: i.options }) }] : [])) };
   });
 }
 
@@ -1870,15 +1870,15 @@ function team_soon(): void {
   if (teamed === undefined) {
     teamed = setTimeout(() => {
       teamed = undefined;
-      const msg = { $: "team", agents: mates() };
+      const msg = { $: "team", mons: mon_rows() };
       socks.forEach((sock) => sock.data.host === null && send(sock, msg));
     }, 100);
   }
 }
 
-function made_agent(x: unknown): Answer & { agent?: Agent } {
+function made_mon(x: unknown): Answer & { mon?: Mon } {
   const fields = Team.fields(x, null);
-  const wanted = knobs(x, { leader: false, lines: LINES });
+  const wanted = knobs(x, { overview: false, overview_lines: OVERVIEW_LINES });
   if (typeof fields === "string") {
     return { error: fields };
   }
@@ -1887,54 +1887,54 @@ function made_agent(x: unknown): Answer & { agent?: Agent } {
   }
   const made = Team.add(fields);
   const chat = open(made.id, tools);
-  lead_set(chat, wanted);
+  overview_set(chat, wanted);
   if (get(x, "manage") === true) {
     chat.mem.manage = true;
   }
   Memory.save(chat.mem);
-  const agent = Team.set(made.id, { ...fields, picture: own_picture(chat, fields.picture) }, null) ?? made;
+  const mon = Team.set(made.id, { ...fields, picture: own_picture(chat, fields.picture) }, null) ?? made;
   team_soon();
-  return { agent };
+  return { mon };
 }
 
-// Leader mode as a form sent it, what it didn't send as it was
-function knobs(x: unknown, now: { leader: boolean; lines: number }): { leader: boolean; lines: number } | string {
-  const [on, given] = [get(x, "leader"), get(x, "lines")];
-  const leader = on === undefined ? now.leader : on === true || on === "on";
-  // with Leader mode off, or the field emptied, the lines saved stay
-  const keep = !leader || given === undefined || given === "";
-  const lines = keep ? now.lines : typeof given === "number" || (typeof given === "string" && /^\s*\d+\s*$/.test(given)) ? Number(given) : NaN;
-  if (!Number.isInteger(lines) || lines < 1 || lines > LINES_MOST) {
-    return "Lines per mon is a whole number from 1 to " + LINES_MOST + ".";
+// Overview as a form sent it, what it didn't send as it was
+function knobs(x: unknown, now: { overview: boolean; overview_lines: number }): { overview: boolean; overview_lines: number } | string {
+  const [on, given] = [get(x, "overview"), get(x, "overview_lines")];
+  const overview_on = on === undefined ? now.overview : on === true || on === "on";
+  // with Overview off, or the field emptied, the lines saved stay
+  const keep = !overview_on || given === undefined || given === "";
+  const lines = keep ? now.overview_lines : typeof given === "number" || (typeof given === "string" && /^\s*\d+\s*$/.test(given)) ? Number(given) : NaN;
+  if (!Number.isInteger(lines) || lines < 1 || lines > OVERVIEW_LINES_MOST) {
+    return "Lines per mon is a whole number from 1 to " + OVERVIEW_LINES_MOST + ".";
   }
-  return { leader, lines };
+  return { overview: overview_on, overview_lines: lines };
 }
 
-function lead_set(chat: Chat, knobs: { leader: boolean; lines: number }): void {
-  if (chat.mem.leader !== knobs.leader || chat.mem.lines !== knobs.lines) {
-    [chat.mem.leader, chat.mem.lines] = [knobs.leader, knobs.lines];
+function overview_set(chat: Chat, knobs: { overview: boolean; overview_lines: number }): void {
+  if (chat.mem.overview !== knobs.overview || chat.mem.overview_lines !== knobs.overview_lines) {
+    [chat.mem.overview, chat.mem.overview_lines] = [knobs.overview, knobs.overview_lines];
     Memory.save(chat.mem);
   }
 }
 
-// whether an agent may use the agents tool: by its own setting, else
-// only the first agent
+// whether a mon may use the mons tool: by its own setting, else
+// only the first mon
 function manages(chat: Chat): boolean {
   return chat.mem.manage ?? chat.id === Team.first().id;
 }
 
-// the agents tool (Tools.ts AGENTS): no agent is deleted through it
-function agents_tool(chat: Chat, args: Record<string, unknown>): Done {
+// the mons tool (Tools.ts MONS): no mon is deleted through it
+function mons_tool(chat: Chat, args: Record<string, unknown>): Done {
   const action = text_of(args.action, "");
   const name = text_of(args.name, "").trim();
-  const line = (a: Agent) => a.name + (a.archived === 0 ? "" : " (archived)") + ": " + a.about;
+  const line = (a: Mon) => a.name + (a.archived === 0 ? "" : " (archived)") + ": " + a.about;
   if (action === "list") {
     return { text: Team.all().map(line).join("\n"), fail: false };
   }
   if (action === "create") {
     const prompt = text_of(args.prompt, "").trim();
-    const out = made_agent({ name, about: text_of(args.about, ""), picture: "", prompt: prompt === "" ? Team.default_prompt(name) : prompt });
-    return out.agent === undefined ? { text: out.error ?? "Not made.", fail: true } : { text: "Made " + line(out.agent) + ". Message it to brief it.", fail: false };
+    const out = made_mon({ name, about: text_of(args.about, ""), picture: "", prompt: prompt === "" ? Team.default_prompt(name) : prompt });
+    return out.mon === undefined ? { text: out.error ?? "Not made.", fail: true } : { text: "Made " + line(out.mon) + ". Message it to brief it.", fail: false };
   }
   if (!["show", "edit", "archive", "restore"].includes(action)) {
     return { text: "action is list, show, create, edit, archive or restore.", fail: true };
@@ -1942,13 +1942,13 @@ function agents_tool(chat: Chat, args: Record<string, unknown>): Done {
   const them = Team.by_name(name);
   const there = them === null ? undefined : chats.get(them.id);
   if (them === null || there === undefined) {
-    return { text: "No agent " + name + ".", fail: true };
+    return { text: "No mon " + name + ".", fail: true };
   }
   if (action === "show") {
     return { text: shown(them, there), fail: false };
   }
   if (action === "edit") {
-    const sent = Object.fromEntries(["rename", "about", "picture", "prompt", "claude", "model", "effort", "mcp"].filter((k) => args[k] !== undefined).map((k) => [k === "rename" ? "name" : k, args[k]]));
+    const sent = Object.fromEntries(["rename", "about", "picture", "prompt", "account", "model", "effort", "mcp"].filter((k) => args[k] !== undefined).map((k) => [k === "rename" ? "name" : k, args[k]]));
     return edit_answer(edit_mon(there, sent, chat), false, null);
   }
   if (action === "archive") {
@@ -1959,7 +1959,7 @@ function agents_tool(chat: Chat, args: Record<string, unknown>): Done {
       return { text: "You can't archive yourself.", fail: true };
     }
     if (Team.active().every((a) => a.id === them.id)) {
-      return { text: them.name + " is the last active agent, so it can't be archived.", fail: true };
+      return { text: them.name + " is the last active mon, so it can't be archived.", fail: true };
     }
   } else if (them.archived === 0) {
     return { text: them.name + " isn't archived.", fail: true };
@@ -1968,9 +1968,9 @@ function agents_tool(chat: Chat, args: Record<string, unknown>): Done {
   return out.error === undefined ? { text: (action === "archive" ? "Archived " : "Restored ") + them.name + ".", fail: false } : { text: out.error, fail: true };
 }
 
-// what the agents and settings tools show of an agent and compare when
+// what the mons and settings tools show of a mon and compare when
 // they edit one
-function settings_of(a: Agent, chat: Chat): Array<[string, string]> {
+function settings_of(a: Mon, chat: Chat): Array<[string, string]> {
   const off = Tools.off(chat.tools);
   const pick = chat.pick;
   const on = (yes: boolean) => (yes ? "on" : "off");
@@ -1978,43 +1978,43 @@ function settings_of(a: Agent, chat: Chat): Array<[string, string]> {
     ["name", a.name],
     ["about", a.about],
     ["picture", a.picture],
-    ["claude", a.claude || config.PERSONAL],
+    ["account", a.account || config.PERSONAL],
     ["model", pick.profile ?? pick.vendor + ":" + pick.model],
     ["effort", pick.effort || "none"],
-    ["leader", on(chat.mem.leader)],
-    ["lines", String(chat.mem.lines)],
+    ["overview", on(chat.mem.overview)],
+    ["overview_lines", String(chat.mem.overview_lines)],
     ["manage", on(manages(chat))],
     ...[...chat.tools.mcp.all.keys()].map((n): [string, string] => ["mcp " + n, off.includes(n) ? "off" : "on"]),
   ];
 }
 
-// an agent's settings as the agents tool shows them, or (own) as the
+// a mon's settings as the mons tool shows them, or (own) as the
 // settings tool shows its own: what only the owner changes marked, and
-// its worktree setups in place of the MCP servers every agent shares
-function shown(a: Agent, chat: Chat, own = false): string {
+// its worktree setups in place of the MCP servers every mon shares
+function shown(a: Mon, chat: Chat, own = false): string {
   const pick = chat.pick;
   const parts = (move: "model" | "effort") => Pick.parts(pick, move, config.OFFER).join(", ") || "none";
   const owners = "the user's to change, in the app";
   const more: Record<string, string> = {
-    claude : own ? owners : "signed in: " + config.claude_accounts().join(", "),
+    account: own ? owners : "signed in: " + config.claude_accounts().join(", "),
     model  : "offered: " + parts("model") + "; vendors: " + config.OFFER.vendors.join(", "),
     effort : pick.model + "'s: " + parts("effort"),
-    lines  : "1 to " + LINES_MOST,
+    overview_lines: "1 to " + OVERVIEW_LINES_MOST,
     ...(own ? { picture: looks_said() } : {}),
     ...(own ? { manage: owners } : {}),
   };
   const lines = settings_of(a, chat).filter(([k]) => !own || !k.startsWith("mcp ")).map(([k, v]) => k + ": " + v + (Object.hasOwn(more, k) ? " (" + more[k] + ")" : ""));
   const mcp = own ? [] : chat.tools.mcp.all.size === 0 ? ["mcp: none set up"] : [];
   const setups = Setup.listed(chat.id);
-  const rules = Team.rules();
-  const after = own ? [setups.length === 0 ? "Worktree setups: none." : setups.join("\n"), rules === "" ? "rules: none" : "rules (the instructions for all mons):\n" + rules] : ["archived: " + (a.archived === 0 ? "no" : "yes")];
+  const rules = Team.instructions();
+  const after = own ? [setups.length === 0 ? "Worktree setups: none." : setups.join("\n"), rules === "" ? "instructions: none" : "instructions (for all mons):\n" + rules] : ["archived: " + (a.archived === 0 ? "no" : "yes")];
   return [...lines, ...mcp, ...after, "prompt (" + (a.prompt === null ? "the default" : own ? "your own" : "its own") + "):", Team.prompt(a)].join("\n");
 }
 
 function archive(chat: Chat, on: boolean): Answer {
   Team.archive(chat.id, on);
   if (!on) {
-    const held = chat.mem.held.splice(0);
+    const held = chat.mem.parked.splice(0);
     chat.mem.queue = [...chat.turn.queue.map((x) => x.q), ...held];
     Memory.save_queue(chat.mem);
     held.forEach((post) => void TurnCalls.take(chat.turn, post));
@@ -2028,7 +2028,7 @@ function event(what: string, run: () => void, fail: () => void = () => {}): void
   try {
     run();
   } catch (err) {
-    console.error("troop: " + what + " failed: " + err_stack(err));
+    console.error("monhive: " + what + " failed: " + err_stack(err));
     fail();
   }
 }
@@ -2041,7 +2041,7 @@ function follow(): void {
 
 export namespace Main {
 
-  // a note in the chats of the agents a pin held for
+  // a note in the chats of the mons a pin held for
   function pin_note(pin: Pins.Pin, text: string): void {
     Pins.homes(pin).forEach((id) => {
       const chat = chats.get(id);
@@ -2067,7 +2067,7 @@ export namespace Main {
     return Response.json(Pins.read());
   }
 
-  // where what has no agent of its own goes: the oldest active agent's chat
+  // where what has no mon of its own goes: the oldest active mon's chat
   function first(): Chat {
     return chats.get(Team.first().id) as Chat;
   }
@@ -2100,7 +2100,7 @@ export namespace Main {
 
   function leave(sock: Sock, quit: boolean): void {
     socks.delete(sock);
-    chats.get(sock.data.agent)?.socks.delete(sock);
+    chats.get(sock.data.mon)?.socks.delete(sock);
     if (quit && sock.data.device !== null) {
       Tools.detach(tools, sock.data.tab, sock.data.device);
     } else if (sock.data.device !== null) {
@@ -2108,8 +2108,8 @@ export namespace Main {
     }
   }
 
-  // a device's acts go to the chat of the agent that ran them (else the
-  // oldest active agent's); a browser's to the chat it was made in (else the
+  // a device's acts go to the chat of the mon that ran them (else the
+  // oldest active mon's); a browser's to the chat it was made in (else the
   // one it shows), or open another
   function heard(sock: Sock, text: string): void {
     let msg: Record<string, unknown> = {};
@@ -2120,23 +2120,23 @@ export namespace Main {
       return send(sock, { $: "ack", id: "", ...fail(err) });
     }
     if (sock.data.device !== null) {
-      const who = msg.$ === "done" ? text_of(msg.agent) : "";
+      const who = msg.$ === "done" ? text_of(msg.mon) : "";
       const chat = (who === "" ? undefined : chats.get(who)) ?? first();
       return void answer(chat, sock, msg);
     }
-    const shown = chats.get(sock.data.agent);
+    const shown = chats.get(sock.data.mon);
     if (msg.$ === "open") {
       shown?.socks.delete(sock);
-      join(chat_of(text_of(msg.agent)), sock);
+      join(chat_of(text_of(msg.mon)), sock);
       sock.data.active = 0;
       return send(sock, { $: "ack", id: text_of(msg.id) });
     }
     // the link may have left the chat an act was made in since; what
     // the link would be sent of a chat, only its own
-    const id = typeof msg.agent === "string" ? msg.agent : sock.data.agent;
+    const id = typeof msg.mon === "string" ? msg.mon : sock.data.mon;
     const chat = chats.get(id);
     if (chat === undefined) {
-      return send(sock, { $: "ack", id: text_of(msg.id), error: "No agent " + id + "." });
+      return send(sock, { $: "ack", id: text_of(msg.id), error: "No mon " + id + "." });
     }
     if (chat !== shown && msg.$ === "zoom") {
       return send(sock, { $: "ack", id: text_of(msg.id) });
@@ -2146,38 +2146,38 @@ export namespace Main {
 
   async function team(req: Request): Promise<Response> {
     if (req.method === "POST") {
-      const out = made_agent(await req.json().catch(() => null));
+      const out = made_mon(await req.json().catch(() => null));
       return Response.json(out, { status: out.error === undefined ? 200 : 400 });
     }
-    const agents = Team.all().map((a) => {
+    const mons = Team.all().map((a) => {
       const mem = chats.get(a.id)?.mem;
       const chat = chats.get(a.id);
-      return { ...a, claude: a.claude || config.PERSONAL, prompt: Team.prompt(a), own: a.prompt !== null, template: template(), leader: mem?.leader ?? false, lines: mem?.lines ?? LINES, manage: chat === undefined ? false : manages(chat) };
+      return { ...a, account: a.account || config.PERSONAL, prompt: Team.prompt(a), own: a.prompt !== null, overview: mem?.overview ?? false, overview_lines: mem?.overview_lines ?? OVERVIEW_LINES, manage: chat === undefined ? false : manages(chat) };
     });
-    return Response.json({ agents, template: template(), accounts: config.claude_accounts() });
+    return Response.json({ mons, template: template(), accounts: config.claude_accounts() });
   }
 
-  // /api/agents/<id>: edit; /archive, /restore; DELETE: delete (archived
-  // only); GET /api/agents/<id>/left: the folders a delete leaves;
+  // /api/mons/<id>: edit; /archive, /restore; DELETE: delete (archived
+  // only); GET /api/mons/<id>/left: the folders a delete leaves;
   // /prompts: GET its prompt's history, POST { id } to revert to a version
-  async function agent(req: Request, id: string, what: string): Promise<Response> {
+  async function mon_http(req: Request, id: string, what: string): Promise<Response> {
     const chat = chats.get(id);
-    const agent = Team.get(id);
+    const mon = Team.get(id);
     const out = (body: Answer & { todo?: Item[] }) => Response.json(body, { status: body.error === undefined ? 200 : 400 });
-    if (chat === undefined || agent === null) {
-      return out({ error: "No agent " + id + "." });
+    if (chat === undefined || mon === null) {
+      return out({ error: "No mon " + id + "." });
     }
     if (req.method === "GET" && what === "left") {
       return Response.json({ left: left(chat) });
     }
     if (req.method === "GET" && what === "prompts") {
-      return Response.json({ prompt: Team.prompt(agent), versions: Team.versions(agent) });
+      return Response.json({ prompt: Team.prompt(mon), versions: Team.versions(mon) });
     }
     if (req.method === "DELETE" && what === "") {
       return out(await forget(chat));
     }
     if (req.method !== "POST") {
-      return new Response("an agent is edited with a POST", { status: 405 });
+      return new Response("a mon is edited with a POST", { status: 405 });
     }
     if (what === "archive" || what === "restore") {
       const last = what === "archive" && Team.active().every((a) => a.id === id);
@@ -2185,7 +2185,7 @@ export namespace Main {
     }
     const x: unknown = await req.json().catch(() => null);
     if (what === "prompts") {
-      return out(revert(chat, agent, get(x, "id")));
+      return out(revert(chat, mon, get(x, "id")));
     }
     if (what === "todo") {
       const items = Todo.change(id, rec(x) ? x : {});
@@ -2196,8 +2196,8 @@ export namespace Main {
     return out(typeof edited === "string" ? { error: edited } : {});
   }
 
-  // back to a version of an agent's prompt, as the owner's change
-  function revert(chat: Chat, a: Agent, id: unknown): Answer {
+  // back to a version of a mon's prompt, as the owner's change
+  function revert(chat: Chat, a: Mon, id: unknown): Answer {
     const version = Team.versions(a).find((v) => v.id === id);
     if (version === undefined) {
       return { error: "That version is no longer kept." };
@@ -2206,14 +2206,14 @@ export namespace Main {
     return typeof edited === "string" ? { error: edited } : {};
   }
 
-  // an agent's default prompt, its name left as {Name}
+  // a mon's default prompt, its name left as {Name}
   function template(): string {
-    return Prompts.prompt("agent");
+    return Prompts.prompt("mon");
   }
 
   // the scratch folders a delete can't reach: on devices not open now
   function left(chat: Chat): string[] {
-    return [...tools.devices].filter(([, d]) => ![...d.links.values()].some((t) => t.live())).map(([name, d]) => name + ": " + ([...d.links.values()][0]?.scratch ?? "~/.montroop/scratch") + "/" + chat.who);
+    return [...tools.devices].filter(([, d]) => ![...d.links.values()].some((t) => t.live())).map(([name, d]) => name + ": " + ([...d.links.values()][0]?.scratch ?? "~/.monhive/scratch") + "/" + chat.who);
   }
 
   async function forget(chat: Chat): Promise<Answer> {
@@ -2226,7 +2226,7 @@ export namespace Main {
     stop(chat, null);
     clearTimeout(chat.bell);
     chats.delete(chat.id);
-    Tools.unseat(tools, chat.who);
+    Tools.mon_drop(tools, chat.who);
     Team.drop(chat.id);
     Token.drop(chat.id);
     Setup.drop(chat.id);
@@ -2235,7 +2235,7 @@ export namespace Main {
     chat.socks.forEach((sock) => join(first(), sock, chat.id));
     team_soon();
     for (const [device] of Tools.opened(tools)) {
-      void Tools.on_device(tools, device, { name: "drop", input: { agent: chat.who }, cwd: "main" }, AbortSignal.timeout(60e3), crypto.randomUUID());
+      void Tools.on_device(tools, device, { name: "drop", input: { mon: chat.who }, cwd: "main" }, AbortSignal.timeout(60e3), crypto.randomUUID());
     }
     await chat.writes;
     Memory.stop(chat.mem);
@@ -2244,7 +2244,7 @@ export namespace Main {
   }
 
   async function page(p: string, req: Request): Promise<Response> {
-    const chat = chat_of(new URL(req.url).searchParams.get("agent"));
+    const chat = chat_of(new URL(req.url).searchParams.get("mon"));
     const mem = chat.mem;
     switch (p) {
       case "/api/tree": {
@@ -2261,10 +2261,10 @@ export namespace Main {
           return refused;
         }
         const msg = { ...Object.fromEntries(new URL(req.url).searchParams), req };
-        // not another agent's chat for one that is gone
-        const asked = new URL(req.url).searchParams.get("agent");
+        // not another mon's chat for one that is gone
+        const asked = new URL(req.url).searchParams.get("mon");
         if (asked !== null && asked !== chat.id) {
-          return Response.json({ error: "No agent " + asked + "." }, { status: 404 });
+          return Response.json({ error: "No mon " + asked + "." }, { status: 404 });
         }
         const out = await apply(chat, msg, "");
         return Response.json(out, { status: out.status ?? (out.error === undefined ? 200 : 400) });
@@ -2272,19 +2272,19 @@ export namespace Main {
       case "/api/imported": {
         return Response.json(done(chat));
       }
-      case "/api/agents": {
+      case "/api/mons": {
         return await team(req);
       }
     }
-    if (p === "/api/sessions" || p.startsWith("/api/sessions/")) {
-      return await Sessions.http(req, p);
+    if (p === "/api/submons" || p.startsWith("/api/submons/")) {
+      return await Submons.http(req, p);
     }
     if (p === "/api/tokens" || p.startsWith("/api/tokens/")) {
       return await Token.http(req, p);
     }
-    const one = /^\/api\/agents\/([a-z0-9]{1,16})(?:\/(archive|restore|left|prompts|todo))?$/.exec(p);
+    const one = /^\/api\/mons\/([a-z0-9]{1,16})(?:\/(archive|restore|left|prompts|todo))?$/.exec(p);
     if (one !== null) {
-      return await agent(req, one[1], one[2] ?? "");
+      return await mon_http(req, one[1], one[2] ?? "");
     }
     if (p === "/api/signins" || p === "/api/signins/code") {
       return await SignIns.http(req, p, signed_in);
@@ -2293,8 +2293,8 @@ export namespace Main {
       case "/api/settings": {
         return await settings(req);
       }
-      case "/api/rules": {
-        return await rules_http(req);
+      case "/api/instructions": {
+        return await instructions_http(req);
       }
       case "/api/pins": {
         return await pins(req);
@@ -2303,7 +2303,7 @@ export namespace Main {
         if (req.method !== "POST" || req.body === null) {
           return new Response("a file is posted", { status: 405 });
         }
-        // a device's upload names the agent it is for
+        // a device's upload names the mon it is for
         const q = new URL(req.url).searchParams;
         const who = q.get("who");
         const to = (who === null ? undefined : chats.get(who)) ?? chat;
@@ -2346,7 +2346,7 @@ export namespace Main {
       if (p === "/ws") {
         const q    = new URL(req.url).searchParams;
         const who  = Owner.hash(Owner.token(req));
-        const data = { who, tab: q.get("tab") ?? "", wire: q.get("wire"), host: q.get("device"), work: q.get("work") ?? "~/.montroop/work", scratch: q.get("scratch"), shell: q.get("shell") === "PowerShell" ? "PowerShell" : null, device: null, seen: new Set<string>(), active: 0, agent: chat_of(q.get("agent")).id, joined: Date.now() };
+        const data = { who, tab: q.get("tab") ?? "", wire: q.get("wire"), host: q.get("device"), work: q.get("work") ?? "~/.monhive/work", scratch: q.get("scratch"), shell: q.get("shell") === "PowerShell" ? "PowerShell" : null, device: null, seen: new Set<string>(), active: 0, mon: chat_of(q.get("mon")).id, joined: Date.now() };
         return server.upgrade(req, { data }) ? undefined : new Response("upgrade failed", { status: 400 });
       }
       return await page(p, req);
@@ -2381,30 +2381,33 @@ export namespace Main {
         change(chat);
       }
     });
-    Team.all().forEach((agent) => open(agent.id, tools, agent.id === hello));
-    Sessions.boot(tools, async (w) => {
-      const chat = chats.get(w.agent);
+    Team.all().forEach((mon) => open(mon.id, tools, mon.id === hello));
+    Submons.boot(tools, async (w) => {
+      const chat = chats.get(w.mon);
       return chat !== undefined && (await wake(chat, w)).error === undefined;
     }, () => team_soon());
     Cleanup.start();
-    Subagents.boot(tools, async (agent) => {
-      const chat = chats.get(agent);
+    SubmonTool.boot(tools, async (mon) => {
+      const chat = chats.get(mon);
       if (chat === undefined) {
-        return "No agent " + agent + ".";
+        return "No mon " + mon + ".";
       }
       const why = await Memory.settle(chat.mem, chat.mem.count, chat.turn.halt.signal);
       return why ?? Memory.view(chat.mem, chat.mem.count, Memory.fitted(chat.mem));
-    }, (agent) => chats.get(agent)?.pick ?? null);
+    }, (mon) => chats.get(mon)?.pick ?? null);
     watch();
     pin_sweep();
     setInterval(() => pin_sweep(), PIN_SWEEP).unref();
     process.on("unhandledRejection", unowned);
     Bun.serve<Sock["data"]>({
-      port               : port,
+      port,
       hostname           : "127.0.0.1",
       idleTimeout        : 0,
       maxRequestBodySize : Infinity,
-      fetch              : http,
+      fetch              : async (req, server) => {
+        const res = await http(req, server);
+        return res === undefined ? res : Owner.renamed(req, res);
+      },
       websocket          : {
         maxPayloadLength         : FRAME,
         backpressureLimit        : BUFFER,
@@ -2414,13 +2417,13 @@ export namespace Main {
         open(ws: Sock) {
           event("a socket", () => {
             if (ws.data.wire !== String(WIRE)) {
-              ws.send(JSON.stringify({ $: "error", text: "This page or Montroop is older than the server: reload or reopen it (its installer gives the latest).", build: Web.BUILD, wire: WIRE }));
+              ws.send(JSON.stringify({ $: "error", text: "This page or Monhive is older than the server: reload or reopen it (its installer gives the latest).", build: Web.BUILD, wire: WIRE }));
               return;
             }
             socks.add(ws);
             if (ws.data.host === null) {
-              send(ws, { $: "team", agents: mates() });
-              join(chat_of(ws.data.agent), ws);
+              send(ws, { $: "team", mons: mon_rows() });
+              join(chat_of(ws.data.mon), ws);
             } else {
               attach(ws);
             }
@@ -2430,7 +2433,7 @@ export namespace Main {
           const text = String(data);
           if (text === ACTIVE || text === IDLE) {
             ws.data.active = text === ACTIVE ? Date.now() : 0;
-            const chat = chats.get(ws.data.agent);
+            const chat = chats.get(ws.data.mon);
             if (text === ACTIVE && chat !== undefined && chat.socks.has(ws)) {
               opened(chat);
             }
@@ -2473,17 +2476,17 @@ export namespace Main {
           flush(chat);
           chat.turn.later.splice(0).forEach((l) => l.step());
         } catch (err) {
-          console.error("troop: " + err_stack(err));
+          console.error("monhive: " + err_stack(err));
         }
         stop(chat, null);
         Memory.stop(chat.mem);
       });
     });
-    console.log("troop: serving on port " + port + " (127.0.0.1), data in " + config.DIR);
+    console.log("monhive: serving on port " + port + " (127.0.0.1), data in " + config.DIR);
     Service.ready("serve");
     for (const note of [config.MCP_ENV_NOTE, config.MCP_FILE_STARTUP_NOTE]) {
       if (note !== null) {
-        console.error("troop: " + note);
+        console.error("monhive: " + note);
       }
     }
   }
@@ -2499,7 +2502,7 @@ export namespace Main {
     }
     const out = await Settings.save(req);
     if (out.saved.length > 0) {
-      console.log("troop: settings saved: " + out.saved.join(", "));
+      console.log("monhive: settings saved: " + out.saved.join(", "));
     }
     if (out.wrote) {
       offer_all();
@@ -2512,14 +2515,14 @@ export namespace Main {
   // which a watch on the file itself stops seeing
   function watch(): void {
     const names = [config.FILE_PATH, config.KEYS_PATH].map((f) => path.basename(f));
-    const off = (err: unknown) => console.error("troop: settings saved by hand apply after a restart: " + err_why(err));
+    const off = (err: unknown) => console.error("monhive: settings saved by hand apply after a restart: " + err_why(err));
     let settle: Timer | undefined;
     const reload = () => {
       try {
         config.config_reload();
         offer_all();
       } catch (err) {
-        console.error("troop: the settings changed on disk, but " + err_why(err) + "; the ones before stay");
+        console.error("monhive: the settings changed on disk, but " + err_why(err) + "; the ones before stay");
       }
     };
     try {
@@ -2535,31 +2538,31 @@ export namespace Main {
   }
 
   function unowned(err: unknown): void {
-    console.error("troop: a failure no one owned: " + err_stack(err));
+    console.error("monhive: a failure no one owned: " + err_stack(err));
   }
 
 }
 
-// an edit of an agent's settings, done: each setting it changed, as
+// an edit of a mon's settings, done: each setting it changed, as
 // "key: before → after", its prompt before and after, if that changed, and
 // whether the one before went into its history (a default prompt only
 // follows a new name)
-type Edited = { agent: Agent; changes: string[]; prompt: [string, string] | null; kept: boolean };
+type Edited = { mon: Mon; changes: string[]; prompt: [string, string] | null; kept: boolean };
 
-// when each agent's settings last changed (Mate's edited)
+// when each mon's settings last changed (MonRow's edited)
 const EDITED = new Map<string, number>();
 
-// what the app's settings of an agent send
-const APP_FIELDS = ["name", "about", "picture", "prompt", "claude", "leader", "lines", "manage"];
+// what the app's settings of a mon send
+const APP_FIELDS = ["name", "about", "picture", "prompt", "account", "overview", "overview_lines", "manage"];
 
 // an edit of there's settings, whoever makes it: the owner in the app (by
-// null), an agent with the agents tool, or there itself with the settings
+// null), a mon with the mons tool, or there itself with the settings
 // tool. What x doesn't give (or gives as null) stays; every value is
 // checked before any is saved
 function edit_mon(there: Chat, x: unknown, by: Chat | null): Edited | string {
   const a = Team.get(there.id);
   if (a === null) {
-    return "No agent " + there.id + ".";
+    return "No mon " + there.id + ".";
   }
   if (!rec(x)) {
     return "An edit is a JSON object.";
@@ -2581,7 +2584,7 @@ function edit_mon(there: Chat, x: unknown, by: Chat | null): Edited | string {
     }
     pick = to;
   }
-  const flag = ["leader", "manage"].find((k) => sent[k] !== undefined && typeof sent[k] !== "boolean");
+  const flag = ["overview", "manage"].find((k) => sent[k] !== undefined && typeof sent[k] !== "boolean");
   if (flag !== undefined) {
     return flag + " is true or false.";
   }
@@ -2603,10 +2606,10 @@ function edit_mon(there: Chat, x: unknown, by: Chat | null): Edited | string {
   }
   const was = Team.prompt(a);
   const now = Team.set(a.id, { ...fields, picture: own_picture(there, fields.picture) }, by === null ? null : name(by)) ?? a;
-  if (now.claude !== a.claude) {
+  if (now.account !== a.account) {
     moved(there);
   }
-  lead_set(there, wanted);
+  overview_set(there, wanted);
   if (typeof sent.manage === "boolean" && sent.manage !== manages(there)) {
     there.mem.manage = sent.manage;
     Memory.save(there.mem);
@@ -2621,7 +2624,7 @@ function edit_mon(there: Chat, x: unknown, by: Chat | null): Edited | string {
     EDITED.set(a.id, Date.now());
   }
   chats.forEach((c) => change(c));
-  return { agent: now, changes, prompt: was === prompt ? null : [was, prompt], kept: a.prompt !== now.prompt };
+  return { mon: now, changes, prompt: was === prompt ? null : [was, prompt], kept: a.prompt !== now.prompt };
 }
 
 // a chat whose Claude account changed: what waits on a usage limit of the
@@ -2647,14 +2650,14 @@ function ask_limit(chat: Chat, vendor: Vendor, nap: AbortController): void {
   });
 }
 
-// an edit's answer to the agents tool, or (own) to the settings tool, with
+// an edit's answer to the mons tool, or (own) to the settings tool, with
 // the instructions for all mons before and after, if it changed them
 function edit_answer(out: Edited | string, own: boolean, rules: [string, string] | null): Done {
   if (typeof out === "string") {
     return { text: out, fail: true };
   }
-  const name = out.agent.name;
-  const all = [...out.changes, ...(out.prompt === null ? [] : ["prompt:", Diff.unified(out.prompt[0], out.prompt[1], DIFF_LINES)]), ...(rules === null ? [] : ["rules:", Diff.unified(rules[0], rules[1], DIFF_LINES)])];
+  const name = out.mon.name;
+  const all = [...out.changes, ...(out.prompt === null ? [] : ["prompt:", Diff.unified(out.prompt[0], out.prompt[1], DIFF_LINES)]), ...(rules === null ? [] : ["instructions:", Diff.unified(rules[0], rules[1], DIFF_LINES)])];
   if (all.length === 0) {
     return { text: "Nothing changed: " + (own ? "you have" : name + " has") + " these settings already.", fail: false };
   }
@@ -2666,13 +2669,13 @@ function edit_answer(out: Edited | string, own: boolean, rules: [string, string]
   return { text: "Changed your settings:\n" + all.join("\n") + "\nThey apply from your next turn." + kept + ruled, fail: false };
 }
 
-// the settings tool (Tools.ts SETTINGS): an agent's own settings, none
+// the settings tool (Tools.ts SETTINGS): a mon's own settings, none
 // that only the owner changes
 function own_settings(chat: Chat, args: Record<string, unknown>): Done {
   const a = Team.get(chat.id);
   const action = text_of(args.action, "");
   if (a === null) {
-    return { text: "No agent " + chat.id + ".", fail: true };
+    return { text: "No mon " + chat.id + ".", fail: true };
   }
   if (action === "show") {
     return { text: shown(a, chat, true), fail: false };
@@ -2681,38 +2684,38 @@ function own_settings(chat: Chat, args: Record<string, unknown>): Done {
     return { text: "action is show or set.", fail: true };
   }
   const change = Object.fromEntries(Object.entries(args).filter(([k, v]) => k !== "action" && v !== null && v !== undefined));
-  const { rules, ...rest } = change;
-  const why = Team.mine_refused(change, chat.mem.leader) ?? (rules === undefined ? null : typeof rules !== "string" ? "rules is text." : Team.rules_wrong(rules));
+  const { instructions: rules, ...rest } = change;
+  const why = Team.mine_refused(change, chat.mem.overview) ?? (rules === undefined ? null : typeof rules !== "string" ? "instructions is text." : Team.instructions_wrong(rules));
   if (why !== null) {
     return { text: why, fail: true };
   }
   const out = edit_mon(chat, rest, chat);
-  const was = Team.rules();
+  const was = Team.instructions();
   if (typeof out !== "string" && typeof rules === "string") {
-    Team.rules_set(rules, name(chat));
+    Team.instructions_set(rules, name(chat));
   }
-  const now = Team.rules();
+  const now = Team.instructions();
   return edit_answer(out, true, was === now ? null : [was, now]);
 }
 
-// /api/rules: GET the instructions for all mons and their history; POST
+// /api/instructions: GET the instructions for all mons and their history; POST
 // { prompt } to set them, or { id } to revert to a version, as the owner
-async function rules_http(req: Request): Promise<Response> {
+async function instructions_http(req: Request): Promise<Response> {
   if (req.method === "GET") {
-    return Response.json({ prompt: Team.rules(), versions: Team.rules_versions() });
+    return Response.json({ prompt: Team.instructions(), versions: Team.instructions_versions() });
   }
   if (req.method !== "POST") {
     return new Response("the instructions for all mons are read or set", { status: 405 });
   }
   const x: unknown = await req.json().catch(() => null);
   const id = get(x, "id");
-  const prompt = id === undefined ? get(x, "prompt") : Team.rules_versions().find((v) => v.id === id)?.prompt;
-  const why = typeof prompt === "string" ? Team.rules_set(prompt, null) : id === undefined ? "prompt is text." : "That version is no longer kept.";
+  const prompt = id === undefined ? get(x, "prompt") : Team.instructions_versions().find((v) => v.id === id)?.prompt;
+  const why = typeof prompt === "string" ? Team.instructions_set(prompt, null) : id === undefined ? "prompt is text." : "That version is no longer kept.";
   return Response.json(why === null ? {} : { error: why }, { status: why === null ? 200 : 400 });
 }
 
-// a script's message, by its token's name, as chat's agent's: "[Script
-// name] text" in the chat of to (another agent's says whose script it is)
+// a script's message, by its token's name, as chat's mon's: "[Script
+// name] text" in the chat of to (another mon's says whose script it is)
 async function script_message(chat: Chat, to: string, text: string, by: string): Promise<Done> {
   const them = Team.by_name(to);
   const there = them === null ? undefined : chats.get(them.id);
@@ -2725,7 +2728,7 @@ async function script_message(chat: Chat, to: string, text: string, by: string):
   if (text.trim() === "") {
     return { text: "Say something.", fail: true };
   }
-  const said = wake_text("script", by, text);
+  const said = delivery_text("script", by, text);
   const why = await TurnCalls.take(there.turn, { kind: "work", text: them.id === chat.id ? said : said.replace("] ", "] " + name(chat) + "'s script, "), images: [] });
   return why === null ? { text: "Sent to " + them.name + ".", fail: false } : { text: why, fail: true };
 }
@@ -2767,14 +2770,14 @@ function timer_run(chat: Chat, t: Timer.Timer, act: string): boolean {
   }
   Owner.act_put(act, {});
   const name = "timer " + t.id;
-  if (Token.running(chat.id, name, signin) || Tools.tags(chat.tools).some((x) => x.agent === chat.who && Timer.tag_read(x.tag)?.timer === t.id)) {
-    console.log("troop: timer " + t.id + "'s last run still runs: this one skipped");
+  if (Token.running(chat.id, name, signin) || Tools.tags(chat.tools).some((x) => x.mon === chat.who && Timer.tag_read(x.tag)?.timer === t.id)) {
+    console.log("monhive: timer " + t.id + "'s last run still runs: this one skipped");
     return true;
   }
-  const { token, secret } = Token.make(chat.id, name, "run", { device: run.device, signin });
+  const { token, secret } = Token.make(chat.id, name, "run", { device: run.device, login: signin });
   const tag: Timer.Tag = { timer: t.id, run: token.id, once: t.cron === null, device: run.device };
-  const job = { name: "run", input: { command: run.command, env: { TROOP_TOKEN: secret }, tag: JSON.stringify(tag) }, cwd: chat.who };
-  void Tools.on_device(chat.tools, run.device, job, new AbortController().signal, crypto.randomUUID()).then((out) => out.fail && console.error("troop: timer " + t.id + "'s run: " + out.text));
+  const job = { name: "run", input: { command: run.command, env: { MONHIVE_TOKEN: secret }, tag: JSON.stringify(tag) }, cwd: chat.who };
+  void Tools.on_device(chat.tools, run.device, job, new AbortController().signal, crypto.randomUUID()).then((out) => out.fail && console.error("monhive: timer " + t.id + "'s run: " + out.text));
   return true;
 }
 
@@ -2791,9 +2794,9 @@ function timer_ran(chat: Chat, text_tag: string, ran: Ran, text: string): void {
   }
   Token.revoke(tag.run);
   const t = chat.mem.timers.find((x) => x.id === tag.timer);
-  const tell = (said: string) => wake(chat, { id: "timer " + tag.timer + " run " + tag.run, agent: chat.who, text: said }).then((out) => {
+  const tell = (said: string) => wake(chat, { id: "timer " + tag.timer + " run " + tag.run, mon: chat.who, text: said }).then((out) => {
     if (out.error !== undefined) {
-      console.error("troop: timer " + tag.timer + ": its mon wasn't told: " + out.error);
+      console.error("monhive: timer " + tag.timer + ": its mon wasn't told: " + out.error);
     }
   });
   if (ran === "gone") {

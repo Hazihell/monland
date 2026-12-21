@@ -1,31 +1,31 @@
 #!/bin/sh
-# Installs Montroop @VER@ (github.com/Hazihell/montroop):
+# Installs Monhive @VER@ (github.com/Hazihell/montroop):
 #   curl -fsSL https://github.com/Hazihell/montroop/releases/latest/download/install.sh | sh
 # (or this release's own: .../releases/download/@VER@/install.sh, the only
 # line for a release candidate, N.rcM)
 #
-# Downloads troop-<ver>-<os>-<arch>.tar.gz from this release, checks its
-# sha256, and moves the executable to $TROOP_BIN (default ~/.local/bin/troop).
-# No sudo. With TROOP_BIN set to an installed troop, it replaces that one in
-# place. The background services troop made (`troop serve -d`, `troop device -d`: a systemd
-# user unit or LaunchAgent troop-serve / troop-device holding "troop-made") that
-# run are restarted on the new troop once it is in place, last; a service you
-# made yourself is left alone (it keeps the old troop till you restart it).
-# Every time, it writes the fixed prompts troop reads to
-# ${XDG_DATA_HOME:-~/.local/share}/montroop (edits there are overwritten).
+# Downloads monhive-<ver>-<os>-<arch>.tar.gz from this release, checks its
+# sha256, and moves the executable to $MONHIVE_BIN (default ~/.local/bin/monhive).
+# No sudo. With MONHIVE_BIN set to an installed monhive, it replaces that one in
+# place. The background services monhive made (`monhive serve -d`, `monhive device -d`: a systemd
+# user unit or LaunchAgent monhive-serve / monhive-device holding "monhive-made") that
+# run are restarted on the new monhive once it is in place, last; a service you
+# made yourself is left alone (it keeps the old monhive till you restart it).
+# Every time, it writes the fixed prompts monhive reads to
+# ${XDG_DATA_HOME:-~/.local/share}/monhive (edits there are overwritten).
 set -eu
 
 VER="@VER@"
 BASE="https://github.com/Hazihell/montroop/releases/download/$VER"
-BIN="${TROOP_BIN:-$HOME/.local/bin/troop}"
+BIN="${MONHIVE_BIN:-$HOME/.local/bin/monhive}"
 # a dropped connection is tried again (every error, from curl 7.71 on)
 RETRY="--retry 3 --retry-delay 2"
 curl -V 2>/dev/null | awk 'NR == 1 { split($2, v, "."); exit !(v[1] > 7 || (v[1] == 7 && v[2] >= 71)) }' && RETRY="$RETRY --retry-all-errors"
 
-fail() { printf 'troop: %s\n' "$*" >&2; exit 1; }
+fail() { printf 'monhive: %s\n' "$*" >&2; exit 1; }
 made=""
 # services by name restarted (systemd's or launchd's doing, so it works
-# from such a service's own shell, as an install an agent runs there is:
+# from such a service's own shell, as an install a mon runs there is:
 # one systemctl for all, in their order, the one this runs in last)
 restart() {
   case $os in
@@ -80,11 +80,11 @@ case $os-$arch in
   linux-arm64) sum="@SUM_linux-arm64@";;
   linux-x64) sum="@SUM_linux-x64@";;
 esac
-dir="${TROOP_DIR:-$HOME/.montroop}"
+dir="${MONHIVE_DIR:-$HOME/.monhive}"
 
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
-name="troop-$VER-$os-$arch.tar.gz"
+name="monhive-$VER-$os-$arch.tar.gz"
 echo "downloading $BASE/$name"
 curl --proto '=https' --tlsv1.2 $RETRY -fL --progress-bar -o "$tmp/$name" "$BASE/$name" || fail "the download failed: $name"
 if command -v sha256sum >/dev/null 2>&1; then
@@ -95,11 +95,11 @@ else
   fail "sha256sum or shasum is needed to verify the download"
 fi
 tar -xzf "$tmp/$name" -C "$tmp"
-new_troop="$tmp/troop"
+new_monhive="$tmp/monhive"
 
-# the services troop made that run now
+# the services monhive made that run now
 for p in serve device; do
-  if grep -qs troop-made "$(unit "troop-$p")" && up "troop-$p"; then made="$made troop-$p"; fi
+  if grep -qs monhive-made "$(unit "monhive-$p")" && up "monhive-$p"; then made="$made monhive-$p"; fi
 done
 
 # a live pid among the data dir's server sockets (hand<k>.<pid>) and server.pid
@@ -113,31 +113,31 @@ live() {
   return 0
 }
 
-share="${XDG_DATA_HOME:-$HOME/.local/share}/montroop"
+share="${XDG_DATA_HOME:-$HOME/.local/share}/monhive"
 mkdir -p "$share"
 @PROMPT_FILES@
 mkdir -p "$(dirname "$BIN")"
-# copied beside $BIN, then renamed over it: a running troop
+# copied beside $BIN, then renamed over it: a running monhive
 # keeps its old file, and /tmp may be another file system
-cp "$new_troop" "$BIN.new.$$" && chmod 755 "$BIN.new.$$" && mv -f "$BIN.new.$$" "$BIN" || { rm -f "$BIN.new.$$"; fail "could not write $BIN"; }
+cp "$new_monhive" "$BIN.new.$$" && chmod 755 "$BIN.new.$$" && mv -f "$BIN.new.$$" "$BIN" || { rm -f "$BIN.new.$$"; fail "could not write $BIN"; }
 echo
-case $VER in *.rc*) echo "  Montroop $VER (release candidate) is installed at $BIN.";; *) echo "  Montroop $VER is installed at $BIN.";; esac
-echo "  Server: troop serve -d   Device: troop device -d <url>"
+case $VER in *.rc*) echo "  Monhive $VER (release candidate) is installed at $BIN.";; *) echo "  Monhive $VER is installed at $BIN.";; esac
+echo "  Server: monhive serve -d   Device: monhive device -d <url>"
 case " $made " in
-  *" troop-serve "*) ;;
-  *) [ -z "$(live "$dir")" ] || echo "  The troop server running now keeps the old version until it restarts.";;
+  *" monhive-serve "*) ;;
+  *) [ -z "$(live "$dir")" ] || echo "  The monhive server running now keeps the old version until it restarts.";;
 esac
 case ":$PATH:" in
   *":$(dirname "$BIN"):"*) ;;
-  *) echo "  $(dirname "$BIN") is not on your PATH; add it to run troop by name.";;
+  *) echo "  $(dirname "$BIN") is not on your PATH; add it to run monhive by name.";;
 esac
-# last: run from a Montroop service's shell (an install an agent runs), its restart ends
+# last: run from a Monhive service's shell (an install a mon runs), its restart ends
 # this, so that one goes last, and the temp dir before
 first="" last=""
 for s in $made; do if inside "$s" "$dir"; then last="$last $s"; else first="$first $s"; fi; done
 made="$first$last"
 if [ -n "$made" ]; then
-  echo "  Restarting$made on Montroop $VER."
+  echo "  Restarting$made on Monhive $VER."
   rm -rf "$tmp"
-  restart $made || echo "  Could not restart$made: run troop serve -d (or troop device -d) to."
+  restart $made || echo "  Could not restart$made: run monhive serve -d (or monhive device -d) to."
 fi

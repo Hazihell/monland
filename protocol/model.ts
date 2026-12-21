@@ -11,8 +11,8 @@ export type Said = Say & { from: string };
 
 export type Block = { text: string; mark: boolean };
 
-// system: the part every agent shares, which ends a cache entry; own:
-// the agent's own part after it
+// system: the part every mon shares, which ends a cache entry; own:
+// the mon's own part after it
 export type Ask = Pick & {
   system    : string;
   own?      : string;

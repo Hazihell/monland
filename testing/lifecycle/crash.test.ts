@@ -1,21 +1,21 @@
 import { afterAll, expect, test } from "bun:test";
-import { down, fake, gate, kill, model, shell, Troop, procs, repo, said, tag, until, VIAS, waiting } from "../rig.ts";
+import { down, fake, gate, kill, model, shell, Monhive, procs, repo, said, tag, until, VIAS, waiting } from "../rig.ts";
 
 const GONE = "its holder ended before the run did";
 
 afterAll(down);
 
-// a subagent's holder that dies is tried again three times in five minutes;
+// a submon's holder that dies is tried again three times in five minutes;
 // killed once more, it fails: five holders in one test, given twice the time
 const KILLS = 4;
 
 test.concurrent("a holder killed more often than it's tried again fails the run once, leaves nothing of it running, and a resume finishes it", async () => {
-  const k = await Troop.up();
+  const k = await Monhive.up();
   const t = tag();
   for (let n = 0; n < KILLS; n++) {
     await fake.next(t + ": work", { what: "tool", calls: [["Bash", { command: gate(t) }]] });
   }
-  const [s] = await k.subagents({ task: t + ": work", name: "hk", repo: repo(), base: "main" });
+  const [s] = await k.submons({ task: t + ": work", name: "hk", repo: repo(), base: "main" });
   let last: number | null = null;
   for (let n = 0; n < KILLS; n++) {
     const holder = await until("a holder at work", () => waiting(t) && s.holder() !== last && s.holder());
@@ -27,7 +27,7 @@ test.concurrent("a holder killed more often than it's tried again fails the run 
   expect((await s.status("failed")).runs[0].why).toBe(GONE);
   await until("its holder gone", () => s.holder() === null);
   expect(waiting(t)).toBe(false);
-  expect((await k.api("POST", "/api/sessions/" + s.id + "/resume", {})).status).toBe(200);
+  expect((await k.api("POST", "/api/submons/" + s.id + "/resume", {})).status).toBe(200);
   expect((await s.status("done")).runs).toMatchObject([{ n: 1, status: "done", attempts: KILLS + 1 }]);
   await until("the done wake", async () => await said(k, s.woke("done:")) === 1);
   expect(await said(k, s.woke("failed: ") + GONE)).toBe(1);
@@ -36,12 +36,12 @@ test.concurrent("a holder killed more often than it's tried again fails the run 
 // each provider's process, under its holder, and how its run fails once killed
 const PROCESS = { "claude-code": { cmd: /\/claude(\s|$)/, why: "Claude Code process terminated by signal SIGKILL" }, codex: { cmd: /\/codex app-server/, why: "Codex process terminated by signal SIGKILL" } };
 
-for (const via of ["subagent", "codex"] as const) {
+for (const via of ["submon", "codex"] as const) {
   test.concurrent(via + ": a holder killed mid-run is tried again with no message, told its last calls' outcome is unknown, and finishes", async () => {
-    const k = await Troop.on(via);
+    const k = await Monhive.on(via);
     const t = tag();
     await fake.next(t + ": work", { what: "tool", calls: [shell(via, gate(t))] });
-    const [s] = await k.subagents({ task: t + ": work", name: "rk", repo: repo(), base: "main", ...model(via) });
+    const [s] = await k.submons({ task: t + ": work", name: "rk", repo: repo(), base: "main", ...model(via) });
     await until("the command running", () => waiting(t));
     const first = s.holder();
     kill(first);
@@ -55,7 +55,7 @@ for (const via of ["subagent", "codex"] as const) {
 
 for (const via of VIAS) {
   test.concurrent(via + ": its provider's process killed under its holder fails the run, and its holder exits leaving nothing running", async () => {
-    const k = await Troop.on(via);
+    const k = await Monhive.on(via);
     const t = tag();
     const { cmd, why } = PROCESS[via === "codex" ? "codex" : "claude-code"];
     await fake.next(t + ": work", { what: "tool", calls: [shell(via, gate(t))] });
@@ -71,12 +71,12 @@ for (const via of VIAS) {
   });
 
   test.concurrent(via + ": a run that ends while the server is down is taken from its log at the next start, and the message queued for it runs next", async () => {
-    const k = await Troop.on(via);
+    const k = await Monhive.on(via);
     const t = tag();
     await fake.next(t + ": work", { what: "tool", calls: [shell(via, gate(t))] });
     const s = await k.work(via, "qd", t + ": work", repo());
     await until("the command running", () => waiting(t));
-    expect((await s.say(t + ": next", "q-1", "queue")).json.sent).toBe("Queued: it starts the subagent's next run once this one ends.");
+    expect((await s.say(t + ": next", "q-1", "queue")).json.sent).toBe("Queued: it starts the submon's next run once this one ends.");
     await k.kill();
     s.open(t);
     await until("the run's end logged", () => s.logged().some((x) => x.ev.k === "end"));
@@ -93,8 +93,8 @@ for (const via of VIAS) {
     expect(await said(k, s.woke("failed:"))).toBe(0);
   });
 
-  test.concurrent(via + ": a holder whose run ended while the server was down is adopted while it waits to be acked, and its end wakes the agent once", async () => {
-    const k = await Troop.on(via);
+  test.concurrent(via + ": a holder whose run ended while the server was down is adopted while it waits to be acked, and its end wakes the mon once", async () => {
+    const k = await Monhive.on(via);
     const t = tag();
     await fake.next(t + ": work", { what: "tool", calls: [shell(via, gate(t))] });
     await fake.next(t + "-done", { what: "reply", text: t + " finished" });
@@ -115,7 +115,7 @@ for (const via of VIAS) {
   });
 
   test.concurrent(via + ": a new server waits for the running one's lock, then takes over its running holders", async () => {
-    const k = await Troop.on(via);
+    const k = await Monhive.on(via);
     const t = tag();
     await fake.next(t + ": work", { what: "tool", calls: [shell(via, gate(t))] });
     const s = await k.work(via, "up", t + ": work", repo());

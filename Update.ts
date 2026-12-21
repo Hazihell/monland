@@ -18,7 +18,7 @@ type Entry = { version: string; text: string };
 
 class Stop extends Error {}
 
-const UPDATES = process.env.TROOP_UPDATES ?? path.join(os.homedir(), ".montroop-updates");
+const UPDATES = process.env.MONHIVE_UPDATES ?? path.join(os.homedir(), ".monhive-updates");
 const WORK = UPDATES + "/work";
 const PREVIOUS = UPDATES + "/previous";
 const SNAPSHOTS = UPDATES + "/snapshots";
@@ -32,19 +32,19 @@ const CHANGELOGS = {
   sdk  : "https://raw.githubusercontent.com/anthropics/claude-agent-sdk-typescript/main/CHANGELOG.md",
   code : "https://raw.githubusercontent.com/anthropics/claude-code/main/CHANGELOG.md",
 };
-const UNITS = ["troop-serve", "troop-device"];
-const RIG = "troop-update-rig";
+const UNITS = ["monhive-serve", "monhive-device"];
+const RIG = "monhive-update-rig";
 const SHOWN = 25;
 const WAIT = 90e3;
 
-const HELP = `troop update check [--all]            what the Agent SDK has new, and where it touches what we rely on
-troop update apply [sdk[=VERSION]] [--dry-run]
+const HELP = `monhive update check [--all]          what the Agent SDK has new, and where it touches what we rely on
+monhive update apply [sdk[=VERSION]] [--dry-run]
                                      bump the SDK in a worktree, test, then install and restart
-troop update apply current            the same for the clone's main as it is, nothing bumped
-troop update apply --resume           go on after you fixed what it stopped on
-troop update rollback                 put the previous binary back and restart
-troop update gate [dir]               the cache test alone, on a checkout (default: this clone)
-Options: --src DIR (the git clone; remembered), --bin FILE (where troop is installed), --base BRANCH (the default branch of the clone's origin)`;
+monhive update apply current          the same for the clone's main as it is, nothing bumped
+monhive update apply --resume         go on after you fixed what it stopped on
+monhive update rollback               put the previous binary back and restart
+monhive update gate [dir]             the cache test alone, on a checkout (default: this clone)
+Options: --src DIR (the git clone; remembered), --bin FILE (where monhive is installed), --base BRANCH (the default branch of the clone's origin)`;
 
 function sh(cmd: string[]): Out {
   const p = Bun.spawnSync(cmd, { env: { ...process.env, GIT_TERMINAL_PROMPT: "0" }, stdout: "pipe", stderr: "pipe" });
@@ -70,10 +70,10 @@ function compare(a: string, b: string): number {
 
 function source(flag: string | undefined): string {
   const saved = fs.existsSync(UPDATES + "/src") ? fs.readFileSync(UPDATES + "/src", "utf8").trim() : "";
-  const dir = path.resolve(flag ?? process.env.TROOP_SRC ?? (saved || process.cwd()));
+  const dir = path.resolve(flag ?? process.env.MONHIVE_SRC ?? (saved || process.cwd()));
   const top = git(dir, "rev-parse", "--show-toplevel");
   if (!top.ok || !fs.existsSync(top.out + "/Cli.ts")) {
-    throw new Stop("no Montroop clone at " + dir + ": give it with --src DIR (it is remembered)");
+    throw new Stop("no Monhive clone at " + dir + ": give it with --src DIR (it is remembered)");
   }
   fs.mkdirSync(UPDATES, { recursive: true, mode: 0o700 });
   fs.writeFileSync(UPDATES + "/src", top.out + "\n");
@@ -173,7 +173,7 @@ async function sdk_lines(src: string, base: string, target: string | undefined, 
   const to = target ?? latest;
   const here = installed();
   const runs = /^\d+\.\d+\.\d+/.exec(here)?.[0];
-  const old = runs !== undefined && compare(runs, CODE_MIN) < 0 ? ["the Claude Code here is " + runs + ", older than the " + CODE_MIN + " Montroop needs"] : [];
+  const old = runs !== undefined && compare(runs, CODE_MIN) < 0 ? ["the Claude Code here is " + runs + ", older than the " + CODE_MIN + " Monhive needs"] : [];
   if (compare(to, pinned) <= 0) {
     return { lines: ["  pinned " + pinned + " is the latest"], available: false, reasons: old };
   }
@@ -217,8 +217,8 @@ async function check(args: string[]): Promise<number> {
   const { values } = parseArgs({ args, options: { src: { type: "string" }, base: { type: "string" }, sdk: { type: "string" }, all: { type: "boolean" } } });
   const src = source(values.src);
   const sdk = await sdk_lines(src, values.base ?? trunk(src), values.sdk, values.all === true).catch((err: unknown) => ({ lines: ["  could not check the SDK: " + err_why(err)], available: false, reasons: ["the SDK could not be checked"] }));
-  const verdict = sdk.reasons.length > 0 ? "NEEDS A LOOK on our side: " + sdk.reasons.join("; ") : sdk.available ? "update available, and nothing in it needs work on our side that these checks can see: `troop update apply --dry-run` tests it, `troop update apply` deploys it" : "up to date";
-  console.log("troop update check: " + verdict + "\n\nAgent SDK\n" + sdk.lines.join("\n"));
+  const verdict = sdk.reasons.length > 0 ? "NEEDS A LOOK on our side: " + sdk.reasons.join("; ") : sdk.available ? "update available, and nothing in it needs work on our side that these checks can see: `monhive update apply --dry-run` tests it, `monhive update apply` deploys it" : "up to date";
+  console.log("monhive update check: " + verdict + "\n\nAgent SDK\n" + sdk.lines.join("\n"));
   return 0;
 }
 
@@ -226,21 +226,21 @@ function snapshot(): string {
   const data = config.DIR;
   const dir = SNAPSHOTS + "/" + stamp();
   fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
-  const skip = (name: string) => /^claude-/.test(name) || name === "lock" || name === "server.pid" || /^montroop\.db/.test(name);
+  const skip = (name: string) => /^claude-/.test(name) || name === "lock" || name === "server.pid" || /^monhive\.db/.test(name);
   for (const name of fs.readdirSync(data).filter((n) => !skip(n))) {
     // a held turn's socket lives only as long as its holder: nothing to restore
     fs.cpSync(path.join(data, name), path.join(dir, name), { recursive: true, preserveTimestamps: true, verbatimSymlinks: true, filter: (from) => !fs.lstatSync(from).isSocket() });
   }
-  const db = path.join(data, "montroop.db");
+  const db = path.join(data, "monhive.db");
   if (fs.existsSync(db)) {
     const from = new Database(db, { readonly: true });
-    from.run("VACUUM INTO '" + path.join(dir, "montroop.db").replace(/'/g, "''") + "'");
+    from.run("VACUUM INTO '" + path.join(dir, "monhive.db").replace(/'/g, "''") + "'");
     from.close();
-    const copy = new Database(path.join(dir, "montroop.db"), { readonly: true });
+    const copy = new Database(path.join(dir, "monhive.db"), { readonly: true });
     const check = copy.query("pragma integrity_check").get();
     copy.close();
     if (get(check, "integrity_check") !== "ok") {
-      throw new Stop("the backup of montroop.db failed its integrity check: " + JSON.stringify(check));
+      throw new Stop("the backup of monhive.db failed its integrity check: " + JSON.stringify(check));
     }
   }
   for (const old of fs.readdirSync(SNAPSHOTS).sort().slice(0, -KEPT)) {
@@ -272,7 +272,7 @@ function engine(): string {
 function rig(log: string, work: string): void {
   const docker = engine();
   const stop = () => sh([docker, "rm", "-f", RIG]);
-  const context = fs.mkdtempSync(path.join(os.tmpdir(), "troop-rig-"));
+  const context = fs.mkdtempSync(path.join(os.tmpdir(), "monhive-rig-"));
   for (const f of ["package.json", "bun.lock"]) {
     fs.copyFileSync(path.join(work, f), path.join(context, f));
   }
@@ -297,11 +297,11 @@ function rig(log: string, work: string): void {
 function gate(dir: string, src: () => string): number {
   const d = path.resolve(dir);
   if (!fs.existsSync(d + "/AskAI.ts") || !fs.existsSync(d + "/node_modules")) {
-    throw new Stop(d + " is no Montroop checkout with its dependencies installed (bun install)");
+    throw new Stop(d + " is no Monhive checkout with its dependencies installed (bun install)");
   }
-  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "troop-gate-"));
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "monhive-gate-"));
   try {
-    const env = { ...process.env, TROOP_DIR: tmp, TROOP_CLAUDE: config.CLAUDE, TROOP_GATE: d };
+    const env = { ...process.env, MONHIVE_DIR: tmp, MONHIVE_CLAUDE: config.CLAUDE, MONHIVE_GATE: d };
     const compiled = /^(\/\$bunfs|B:\\~BUN)/.test(Bun.main);
     const bun = compiled ? Bun.which("bun") : process.execPath;
     if (bun === null) {
@@ -322,7 +322,7 @@ function units_of(bin: string): string[] {
 }
 
 function local_site(): string {
-  const port = /\bargv\[\]=\S+ serve (\d+)/.exec(sh(["systemctl", "--user", "show", "-p", "ExecStart", "troop-serve"]).out)?.[1] ?? "8788";
+  const port = /\bargv\[\]=\S+ serve (\d+)/.exec(sh(["systemctl", "--user", "show", "-p", "ExecStart", "monhive-serve"]).out)?.[1] ?? "8788";
   return "http://127.0.0.1:" + port;
 }
 
@@ -349,7 +349,7 @@ async function restart(units: string[]): Promise<void> {
     if (!r.ok) {
       throw new Stop("systemctl restart " + u + ": " + r.err);
     }
-    if (u === "troop-serve") {
+    if (u === "monhive-serve") {
       await serving();
     }
   }
@@ -373,7 +373,7 @@ function keep_previous(bin: string, snap: string, commit: string): void {
   fs.mkdirSync(PREVIOUS, { recursive: true, mode: 0o700 });
   const now = UPDATES + "/current.json";
   if (fs.existsSync(bin)) {
-    const kept = PREVIOUS + "/troop";
+    const kept = PREVIOUS + "/monhive";
     fs.rmSync(kept + ".new", { force: true });
     try {
       fs.linkSync(bin, kept + ".new");
@@ -387,25 +387,25 @@ function keep_previous(bin: string, snap: string, commit: string): void {
 }
 
 function bin_path(flag: string | undefined): string {
-  return path.resolve(flag ?? process.env.TROOP_INSTALL ?? path.join(os.homedir(), ".local/bin/troop"));
+  return path.resolve(flag ?? process.env.MONHIVE_INSTALL ?? path.join(os.homedir(), ".local/bin/monhive"));
 }
 
 async function rollback(args: string[]): Promise<number> {
   const { values } = parseArgs({ args, options: { bin: { type: "string" } } });
   const bin = bin_path(values.bin);
-  if (!fs.existsSync(PREVIOUS + "/troop")) {
-    throw new Stop("no previous binary kept yet (" + PREVIOUS + "/troop): nothing was deployed with `troop update apply`");
+  if (!fs.existsSync(PREVIOUS + "/monhive")) {
+    throw new Stop("no previous binary kept yet (" + PREVIOUS + "/monhive): nothing was deployed with `monhive update apply`");
   }
   const info = fs.existsSync(PREVIOUS + "/info.json") ? (JSON.parse(fs.readFileSync(PREVIOUS + "/info.json", "utf8")) as Record<string, unknown>) : {};
-  install(PREVIOUS + "/troop", bin);
+  install(PREVIOUS + "/monhive", bin);
   fs.writeFileSync(UPDATES + "/current.json", JSON.stringify({ commit: info.commit, at: info.at }));
-  console.log("put back " + bin + " from " + PREVIOUS + "/troop" + (info.commit === undefined ? "" : " (commit " + text_of(info.commit).slice(0, 9) + ", deployed " + text_of(info.at) + ")"));
+  console.log("put back " + bin + " from " + PREVIOUS + "/monhive" + (info.commit === undefined ? "" : " (commit " + text_of(info.commit).slice(0, 9) + ", deployed " + text_of(info.at) + ")"));
   const units = units_of(bin);
   await restart(units);
   if (units.length === 0) {
     console.log("no systemd service runs " + bin + ": restart yours");
   }
-  console.log("data: a snapshot from before the update is in " + text_of(info.snapshot, SNAPSHOTS) + " (montroop.db is a consistent backup); the rollback leaves ~/.montroop as it is");
+  console.log("data: a snapshot from before the update is in " + text_of(info.snapshot, SNAPSHOTS) + " (monhive.db is a consistent backup); the rollback leaves ~/.monhive as it is");
   return 0;
 }
 
@@ -439,7 +439,7 @@ async function apply(args: string[]): Promise<number> {
     throw new Stop("apply takes sdk[=VERSION] or current, not " + asked.wants.join(" "));
   }
   if (!resumed && unfinished() && values.discard !== true) {
-    throw new Stop("an earlier attempt waits in " + WORK + " with unfinished work: `troop update apply --resume` goes on with it, --discard drops it");
+    throw new Stop("an earlier attempt waits in " + WORK + " with unfinished work: `monhive update apply --resume` goes on with it, --discard drops it");
   }
   fs.mkdirSync(LOGS, { recursive: true, mode: 0o700 });
   const log = LOGS + "/" + stamp() + ".log";
@@ -449,7 +449,7 @@ async function apply(args: string[]): Promise<number> {
   console.log("log: " + log);
   const units = units_of(bin);
   if (values.bin === undefined && units.length === 0 && values["dry-run"] !== true && process.platform === "linux") {
-    throw new Stop("no systemd user service runs " + bin + " (troop serve -d, troop device -d), so nothing could be restarted onto the new build: nothing was changed. --bin FILE installs somewhere else.");
+    throw new Stop("no systemd user service runs " + bin + " (monhive serve -d, monhive device -d), so nothing could be restarted onto the new build: nothing was changed. --bin FILE installs somewhere else.");
   }
 
   let note = resumed ? "resumed " + asked.wants.join(" ") + "; " : "";
@@ -480,7 +480,7 @@ async function apply(args: string[]): Promise<number> {
   }
   if (!resumed && note === "" && !asked.wants.includes("current")) {
     git(src, "worktree", "remove", "--force", WORK);
-    console.log("nothing to update (`troop update apply current` rebuilds and deploys " + base + " as it is)");
+    console.log("nothing to update (`monhive update apply current` rebuilds and deploys " + base + " as it is)");
     return 0;
   }
   const commit = git(WORK, "rev-parse", "HEAD").out;
@@ -500,29 +500,29 @@ async function apply(args: string[]): Promise<number> {
   }
 
   // only a deploy can harm the data, so a dry run takes no snapshot
-  console.log("==> snapshot ~/.montroop (claude-<name>, the other Claude accounts' sign-ins, left out)");
+  console.log("==> snapshot ~/.monhive (claude-<name>, the other Claude accounts' sign-ins, left out)");
   const snap = snapshot();
   console.log("    " + snap);
   const was = fs.existsSync(bin);
   keep_previous(bin, snap, commit);
-  install(WORK + "/troop", bin);
+  install(WORK + "/monhive", bin);
   console.log("==> installed " + bin + " (commit " + commit.slice(0, 9) + ")");
   try {
     await restart(units);
     console.log("==> smoke: a real turn on a scratch server of the installed binary");
     await smoke(bin);
   } catch (err) {
-    console.error("troop update: the deployed build failed: " + err_why(err));
+    console.error("monhive update: the deployed build failed: " + err_why(err));
     if (was) {
       console.error("rolling back");
-      await rollback(["--bin", bin]).catch((e: unknown) => console.error("rollback failed: " + err_why(e) + "\nby hand: cp " + PREVIOUS + "/troop " + bin + " && systemctl --user restart troop-serve troop-device"));
+      await rollback(["--bin", bin]).catch((e: unknown) => console.error("rollback failed: " + err_why(e) + "\nby hand: cp " + PREVIOUS + "/monhive " + bin + " && systemctl --user restart monhive-serve monhive-device"));
     }
     return 1;
   }
   const main = git(src, "rev-parse", "--abbrev-ref", "HEAD").out === base && git(src, "status", "--porcelain", "--untracked-files=no").out === "";
   const merged = main && commit !== git(src, "rev-parse", base).out ? git(src, "merge", "--ff-only", commit).ok : commit === git(src, "rev-parse", base).out;
   console.log("deployed " + (note || base + " as it is; ") + "commit " + commit.slice(0, 9) + ". " + (merged ? base + " has it." : "Merge it into " + base + ": git merge --ff-only " + commit.slice(0, 9)));
-  console.log("Back out: `troop update rollback` (if troop won't start: " + PREVIOUS + "/troop update rollback). Data snapshot: " + snap);
+  console.log("Back out: `monhive update rollback` (if monhive won't start: " + PREVIOUS + "/monhive update rollback). Data snapshot: " + snap);
   return 0;
 }
 
@@ -537,13 +537,13 @@ export async function update(args: string[]): Promise<number> {
       case "rollback":
         return await rollback(rest);
       case "gate":
-        return process.env.TROOP_GATE === undefined ? gate(rest[0] ?? source(undefined), () => source(undefined)) : await gate_turns(process.env.TROOP_GATE);
+        return process.env.MONHIVE_GATE === undefined ? gate(rest[0] ?? source(undefined), () => source(undefined)) : await gate_turns(process.env.MONHIVE_GATE);
       default:
         console.log(HELP);
         return sub === "help" ? 0 : 2;
     }
   } catch (err) {
-    console.error("troop update: " + (err instanceof Stop ? err.message : err_why(err)));
+    console.error("monhive update: " + (err instanceof Stop ? err.message : err_why(err)));
     return 1;
   }
 }

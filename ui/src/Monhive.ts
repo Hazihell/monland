@@ -3,21 +3,21 @@ import { get, parse as parsed } from "../../lib/json.ts";
 import type { Timer } from "../../lib/timer.ts";
 import type { Item } from "../../Todo.ts";
 import * as View from "./View.ts";
-import { ACTIVE, type Answer, type BgJob, IDLE, type Mate, type McpSwitch, type Progress, RETRY, type Server, type SessionRow, type Slash, type Conversation, type Waiting, WIRE } from "../../protocol/app.ts";
+import { ACTIVE, type Answer, type BgJob, IDLE, type MonRow, type McpSwitch, type Progress, RETRY, type Server, type SubmonRow, type Slash, type Conversation, type Waiting, WIRE } from "../../protocol/app.ts";
 import type { Mood } from "./Avatar.tsx";
 import { push_clear, push_keep } from "./Push.ts";
 
 // what the screen draws: taken from the view at most once a frame, so a
 // reply streaming in costs one render a frame however many pieces come;
 // rows are the chat's, tail what streams in and waits after them
-type Montroop = {
+type Monhive = {
   signed    : boolean | null;
-  agent     : string;
+  mon     : string;
   loaded    : boolean;
   // the chat held is all the link's own, not this browser's copy of it
   greeted   : boolean;
   offline   : boolean;
-  team      : Mate[];
+  team      : MonRow[];
   rows      : View.Row[];
   tail      : View.Row[];
   stoppable : boolean;
@@ -38,39 +38,39 @@ type Montroop = {
   welcome   : boolean;
 };
 
-const AGENT = /^\/a\/([a-z0-9]{1,16})/;
-const LAST  = "montroop.agent";
+const MON = /^\/m\/([a-z0-9]{1,16})/;
+const LAST  = "monhive.mon";
 // this browser's own: that it is signed in, the team, and each chat's last
 // screens, drawn before the link is up
-const SIGNED = "montroop.signed";
-const TEAM   = "montroop.team";
-const COPY   = "montroop.copy.";
+const SIGNED = "monhive.signed";
+const TEAM   = "monhive.team";
+const COPY   = "monhive.copy.";
 const COPY_MOST  = 2 ** 19;
 const COPY_PARTS = 120;
 const COPY_AFTER = 2000;
 // the build a reload was made for, and how many
-const BUILD = "montroop.build";
+const BUILD = "monhive.build";
 const RELOADS = 2;
-const INTRO = "montroop.intro";
-const WELCOMED = "montroop.welcomed";
+const INTRO = "monhive.intro";
+const WELCOMED = "monhive.welcomed";
 const OLDER = "This page is older than the server: reload it.";
 const DESK = matchMedia("(hover: hover)");
 
 const PAGE = document.documentElement.dataset;
 
-const v = View.view_new(AGENT.exec(location.pathname)?.[1] ?? localStorage.getItem(LAST) ?? PAGE.first ?? "");
+const v = View.view_new(MON.exec(location.pathname)?.[1] ?? localStorage.getItem(LAST) ?? PAGE.first ?? "");
 
 // the chat on screen, counted read by the server while the window has focus
-const SEEN = { agent: null as string | null, at: 0, on: false, ws: null as WebSocket | null };
+const SEEN = { mon: null as string | null, at: 0, on: false, ws: null as WebSocket | null };
 
-export const useMontroop = create<Montroop>(() => ({ signed: null, agent: v.agent, loaded: false, greeted: false, offline: false, team: [], rows: [], tail: [], stoppable: false, mood: "idle", timers: [], todo: [], jobs: [], talk: null, knobs: [], mcp: [], skills: [], hearing: false, importing: null, note: "", stale: false, intro: localStorage.getItem(INTRO) === null && !new URLSearchParams(location.search).has("skip"), welcome: false }));
+export const useMonhive = create<Monhive>(() => ({ signed: null, mon: v.mon, loaded: false, greeted: false, offline: false, team: [], rows: [], tail: [], stoppable: false, mood: "idle", timers: [], todo: [], jobs: [], talk: null, knobs: [], mcp: [], skills: [], hearing: false, importing: null, note: "", stale: false, intro: localStorage.getItem(INTRO) === null && !new URLSearchParams(location.search).has("skip"), welcome: false }));
 
 let due = false;
 // a piece of a reply streaming in changes only the tail: the chat's rows
 // are made again when anything else comes
 let rows_due = true;
 
-// what the agent of the chat held does now, as its avatar shows it
+// what the mon of the chat held does now, as its avatar shows it
 function mood(): Mood {
   if (View.view_offline(v) || v.limit !== null) {
     return "sleeping";
@@ -82,39 +82,39 @@ function mood(): Mood {
   return last.kind === "mind" ? "thinking" : last.kind === "reply" ? "writing" : "working";
 }
 
-// an agent's mood in a list: the held chat's is known closely, another's
+// a mon's mood in a list: the held chat's is known closely, another's
 // from what the team list says of it
-export function mood_of(m: Mate, s: { agent: string; loaded: boolean; mood: Mood }): Mood {
-  if (m.id === s.agent && s.loaded) {
+export function mood_of(m: MonRow, s: { mon: string; loaded: boolean; mood: Mood }): Mood {
+  if (m.id === s.mon && s.loaded) {
     return s.mood === "idle" && m.unread > 0 ? "done" : s.mood;
   }
   return m.busy ? "working" : m.unread > 0 ? "done" : "idle";
 }
 
-type WorkMood = "sleeping" | "working" | "error" | "done";
+type SubmonMood = "sleeping" | "working" | "error" | "done";
 
-export function work_mood(w: SessionRow): WorkMood | null {
-  return w.waits === "limit" ? "sleeping"
+export function submon_mood(w: SubmonRow): SubmonMood | null {
+  return w.limited === "limit" ? "sleeping"
     : w.status === "running" ? "working"
     : w.status === "failed" ? "error"
     : w.status === "done" && w.untold ? "done"
     : null;
 }
 
-const WORK_SAID: Record<WorkMood, [string, string]> = {
+const SUBMON_SAID: Record<SubmonMood, [string, string]> = {
   working  : ["working", "working"],
   sleeping : ["waits on a usage limit", "wait on a usage limit"],
   done     : ["done", "done"],
   error    : ["failed", "failed"],
 };
 
-// the subagents that matter now, in one sentence for a
+// the submons that matter now, in one sentence for a
 // screen reader
-export function works_said(works: SessionRow[]): string {
-  const states = works.map(work_mood).filter((m) => m !== null);
+export function submons_said(submons: SubmonRow[]): string {
+  const states = submons.map(submon_mood).filter((m) => m !== null);
   const counts = [...new Set(states)].map((k) => {
     const n = states.filter((x) => x === k).length;
-    return n + " " + WORK_SAID[k][n === 1 ? 0 : 1];
+    return n + " " + SUBMON_SAID[k][n === 1 ? 0 : 1];
   });
   return states.length === 0 ? "" : "Its work: " + counts.join(", ");
 }
@@ -142,12 +142,12 @@ function draw(rows = true): void {
 function paint(): void {
   due = false;
   const note = v.notes.shift();
-  const body = rows_due ? View.view_body(v) : useMontroop.getState().rows;
+  const body = rows_due ? View.view_body(v) : useMonhive.getState().rows;
   rows_due = false;
-  useMontroop.setState({
-    agent     : v.agent,
-    loaded    : v.shown === v.agent,
-    greeted   : v.shown === v.agent && v.on === v.agent && v.greeted,
+  useMonhive.setState({
+    mon     : v.mon,
+    loaded    : v.shown === v.mon,
+    greeted   : v.shown === v.mon && v.on === v.mon && v.greeted,
     offline   : View.view_offline(v),
     team      : v.team,
     rows      : body,
@@ -157,7 +157,7 @@ function paint(): void {
     timers    : v.timers,
     todo      : v.todo,
     jobs      : v.bg,
-    talk      : v.talk,
+    talk      : v.conversation,
     knobs     : View.view_pick(v),
     mcp     : v.mcp,
     skills    : v.skills,
@@ -168,7 +168,7 @@ function paint(): void {
 }
 
 function seen(): void {
-  const on = SEEN.agent === v.agent && document.visibilityState === "visible" && document.hasFocus();
+  const on = SEEN.mon === v.mon && document.visibilityState === "visible" && document.hasFocus();
   const ws = v.ws;
   if (ws === null || !v.up || ws.readyState !== WebSocket.OPEN || (ws === SEEN.ws && on === SEEN.on && (!on || Date.now() - SEEN.at < View.USE_PING))) {
     return;
@@ -186,13 +186,13 @@ function hear(msg: Server): void {
       renew_due(msg.build);
     }
     if (!RENEW.due || !renew_free()) {
-      useMontroop.setState({ note: old ? OLDER : msg.text, stale: old });
+      useMonhive.setState({ note: old ? OLDER : msg.text, stale: old });
     }
     draw();
     return;
   }
   if (msg.$ === "view" && v.refused !== null) {
-    useMontroop.setState({ note: "", stale: false });
+    useMonhive.setState({ note: "", stale: false });
   }
   if (msg.$ === "error") {
     v.notes.push(msg.text);
@@ -200,13 +200,13 @@ function hear(msg: Server): void {
   for (const out of View.view_hear(v, msg)) {
     View.link_send(v, out);
   }
-  // an agent gone keeps no copy here
+  // a mon gone keeps no copy here
   if (msg.$ === "team") {
     copy_keys().filter((k) => !v.team.some((m) => k === COPY + m.id)).forEach((k) => localStorage.removeItem(k));
   }
   if (msg.$ === "state") {
-    if (v.shown === v.agent) {
-      localStorage.setItem(LAST, v.agent);
+    if (v.shown === v.mon) {
+      localStorage.setItem(LAST, v.mon);
     }
     renew_due(msg.build);
     welcome();
@@ -227,34 +227,34 @@ function lost(up: boolean): void {
     void fetch("/api/me").then((res) => {
       if (res.status === 401) {
         copies_drop();
-        useMontroop.setState({ signed: false });
+        useMonhive.setState({ signed: false });
       }
     }, () => {});
   }
 }
 
 // whether the server knows this browser, asked till it answers: "Can't
-// reach Montroop" once it has failed for the grace offline has
+// reach Monhive" once it has failed for the grace offline has
 async function me(): Promise<boolean> {
   const from = Date.now();
   for (let told = false; ;) {
     const res = await fetch("/api/me").catch(() => null);
     if (res?.status === 200 || res?.status === 401) {
       if (told) {
-        useMontroop.setState({ note: "" });
+        useMonhive.setState({ note: "" });
       }
       return res.status === 200;
     }
     if (!told && Date.now() - from >= View.GRACE) {
       told = true;
-      useMontroop.setState({ note: "Can't reach Montroop. Reconnecting…" });
+      useMonhive.setState({ note: "Can't reach Monhive. Reconnecting…" });
     }
     await new Promise((ok) => setTimeout(ok, RETRY));
   }
 }
 
 function copy_key(): string {
-  return COPY + v.agent;
+  return COPY + v.mon;
 }
 
 function copy_keys(): string[] {
@@ -268,7 +268,7 @@ function copy_draw(): void {
   const team = parsed(localStorage.getItem(TEAM));
   View.view_adopt(v, Array.isArray(opening) ? (opening as Server[]) : []);
   if (v.team.length === 0 && get(team, "wire") === WIRE && Array.isArray(get(team, "team"))) {
-    v.team = (get(team, "team") as Array<Omit<Mate, "waits"> & { waits?: Waiting[] }>).map((m) => ({ ...m, waits: m.waits ?? [] }));
+    v.team = (get(team, "team") as Array<Omit<MonRow, "waiting"> & { waiting?: Waiting[] }>).map((m) => ({ ...m, waiting: m.waiting ?? [] }));
   }
   copy_take();
 }
@@ -296,7 +296,7 @@ function copy_keep(): void {
     const team = JSON.stringify({ wire: WIRE, team: v.team });
     copy_put(TEAM, team, () => team);
   }
-  const ids = v.shown === v.agent ? v.parts.map(([id]) => id) : [];
+  const ids = v.shown === v.mon ? v.parts.map(([id]) => id) : [];
   const key = copy_key();
   for (let k = Math.max(0, ids.length - COPY_PARTS); k < ids.length;) {
     const from = ids[k];
@@ -381,7 +381,7 @@ async function renew(): Promise<void> {
   const tries = was === RENEW.due ? Number(n) : 0;
   const store = isSecureContext && "caches" in window ? window.caches : null;
   const keys = (await store?.keys().catch(() => [])) ?? [];
-  await Promise.all(store === null ? [] : keys.filter((k) => k.startsWith("montroop-shell")).map((k) => store.delete(k)));
+  await Promise.all(store === null ? [] : keys.filter((k) => k.startsWith("monhive-shell")).map((k) => store.delete(k)));
   if (tries > 0) {
     await fetch("/", { cache: "reload" }).catch(() => null);
   }
@@ -397,20 +397,20 @@ async function renew(): Promise<void> {
 // the importer, offered once on a computer to a chat that has only its
 // opening message, after the intro
 function welcome(): void {
-  if (localStorage.getItem(WELCOMED) === null && !useMontroop.getState().intro && DESK.matches && v.pick !== null && v.shown === v.agent && v.parts.length === View.OPENING && v.importing === null) {
+  if (localStorage.getItem(WELCOMED) === null && !useMonhive.getState().intro && DESK.matches && v.pick !== null && v.shown === v.mon && v.parts.length === View.OPENING && v.importing === null) {
     localStorage.setItem(WELCOMED, "1");
-    useMontroop.setState({ welcome: true });
+    useMonhive.setState({ welcome: true });
   }
 }
 
 export function welcomed(): void {
-  useMontroop.setState({ welcome: false });
+  useMonhive.setState({ welcome: false });
 }
 
 // the intro played, or was skipped: once per browser
 export function intro_end(): void {
   localStorage.setItem(INTRO, "1");
-  useMontroop.setState({ intro: false });
+  useMonhive.setState({ intro: false });
   welcome();
 }
 
@@ -429,12 +429,12 @@ export async function boot(go: (url: string) => void): Promise<void> {
   // signed in as the page or this browser knows, else as /api/me says
   if (PAGE.signed === "out" || (PAGE.signed === undefined && localStorage.getItem(SIGNED) === null && !(await me()))) {
     copies_drop();
-    useMontroop.setState({ signed: false });
+    useMonhive.setState({ signed: false });
     return;
   }
   localStorage.setItem(SIGNED, "1");
   copy_draw();
-  useMontroop.setState({ signed: true });
+  useMonhive.setState({ signed: true });
   draw();
   void push_keep();
   push_clear();
@@ -442,8 +442,8 @@ export async function boot(go: (url: string) => void): Promise<void> {
   View.link_open(v, {
     open : (query) => new WebSocket(location.origin.replace(/^http/, "ws") + "/ws" + query),
     post : (path, body) => fetch(path, { method: "POST", body: body as BodyInit }),
-    hear : hear,
-    lost : lost,
+    hear,
+    lost,
   });
   document.addEventListener("visibilitychange", () => {
     if (document.visibilityState === "visible") {
@@ -474,15 +474,15 @@ export async function boot(go: (url: string) => void): Promise<void> {
   setInterval(seen, View.USE_PING);
 }
 
-// the chat the screen shows now, null for none (the agent list); read
-// false holds an agent for one of its pages (what runs, its memory)
+// the chat the screen shows now, null for none (the mon list); read
+// false holds a mon for one of its pages (what runs, its memory)
 // without its chat on screen
-export function show(agent: string | null, read = true): void {
-  SEEN.agent = read ? agent : null;
-  for (const out of agent === null ? [] : View.view_switch(v, agent)) {
+export function show(mon: string | null, read = true): void {
+  SEEN.mon = read ? mon : null;
+  for (const out of mon === null ? [] : View.view_switch(v, mon)) {
     View.link_send(v, out);
   }
-  if (agent !== null) {
+  if (mon !== null) {
     copy_take();
   }
   seen();
@@ -497,7 +497,7 @@ export function act(a: View.Act, failed?: () => void): void {
   const said = a.$ === "Send" ? a.text.trim() : "";
   const back = (answer: Answer) => {
     if (answer.error !== undefined) {
-      useMontroop.setState({ note: answer.error });
+      useMonhive.setState({ note: answer.error });
       failed?.();
     }
   };
@@ -515,29 +515,29 @@ export function voice(audio: Blob): Promise<Answer> {
   });
 }
 
-// past chats, read in this browser, into an agent's memory
-export function import_send(agent: string, body: () => Promise<Blob>): Promise<Answer> {
+// past chats, read in this browser, into a mon's memory
+export function import_send(mon: string, body: () => Promise<Blob>): Promise<Answer> {
   return new Promise((done) => {
-    View.link_send(v, { $: "import", body, agent }, done);
+    View.link_send(v, { $: "import", body, mon }, done);
     draw();
   });
 }
 
 // an import paused goes on, one going pauses
 export function import_flow(): void {
-  View.link_send(v, { $: "go", on: Boolean(v.importing?.why) }, (out) => out.error !== undefined && useMontroop.setState({ note: out.error }));
+  View.link_send(v, { $: "go", on: Boolean(v.importing?.why) }, (out) => out.error !== undefined && useMonhive.setState({ note: out.error }));
 }
 
 // signed out: nothing of the session stays in this browser
 export function signed_out(): void {
-  Object.keys(localStorage).filter((k) => k.startsWith("montroop.") && k !== "montroop.look" && k !== "montroop.notify" && k !== INTRO).forEach((k) => localStorage.removeItem(k));
+  Object.keys(localStorage).filter((k) => k.startsWith("monhive.") && k !== "monhive.look" && k !== "monhive.notify" && k !== INTRO).forEach((k) => localStorage.removeItem(k));
   location.assign("/");
 }
 
 export function note(text: string): void {
-  useMontroop.setState({ note: text });
+  useMonhive.setState({ note: text });
 }
 
 export function noted(): void {
-  useMontroop.setState({ note: "", stale: false });
+  useMonhive.setState({ note: "", stale: false });
 }

@@ -10,7 +10,7 @@ import { CallToolRequestSchema, ListToolsRequestSchema } from '@modelcontextprot
 import { saved } from './store.js';
 import { challenge } from './challenge.js';
 
-const endpoint = process.env.TROOP_BROWSER_ENDPOINT ?? 'http://127.0.0.1:9222';
+const endpoint = process.env.MONHIVE_BROWSER_ENDPOINT ?? 'http://127.0.0.1:9222';
 const withheld = new Set(['browser_install', 'browser_close']);
 const secrets = new Set();
 let secretEntries = {};
@@ -23,7 +23,7 @@ const upstreamSecrets = new Proxy({}, {
   getOwnPropertyDescriptor: () => ({ enumerable: true, configurable: true }),
   get: (_target, key) => secretEntries[key],
 });
-const outputDir = process.env.TROOP_BROWSER_OUTPUT ?? `${homedir()}/.local/state/montroop-browser/mcp`;
+const outputDir = process.env.MONHIVE_BROWSER_OUTPUT ?? `${homedir()}/.local/state/monhive-browser/mcp`;
 mkdirSync(outputDir, { recursive: true, mode: 0o700 });
 const upstream = await createConnection({ outputDir, browser: { cdpEndpoint: endpoint }, secrets: upstreamSecrets, snapshot: { mode: 'full' } });
 const [local, remote] = InMemoryTransport.createLinkedPair();
@@ -39,7 +39,7 @@ async function remember() {
   let needsRoger = false;
   try {
     for (const page of browser.contexts()[0].pages()) {
-      if (!['http:', 'https:', 'about:'].includes(new URL(page.url()).protocol)) throw new Error('Close private browser settings before agent access');
+      if (!['http:', 'https:', 'about:'].includes(new URL(page.url()).protocol)) throw new Error('Close the settings and other internal pages of the browser first');
       if (['http:', 'https:'].includes(new URL(page.url()).protocol) && await challenge(page)) needsRoger = true;
       for (const frame of page.frames()) {
         const values = await frame.locator('input[type=password]').evaluateAll(inputs => inputs.map(input => input.value));

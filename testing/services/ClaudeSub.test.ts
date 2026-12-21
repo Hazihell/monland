@@ -7,7 +7,7 @@ import { ClaudeSub } from "../../ClaudeSub.ts";
 // the owner's own Claude Code folder, in the test's home (home.ts)
 const OWN = path.join(DIR, ".claude");
 
-test("the personal account runs Claude Code on its own default folder, with no config folder of Montroop's", () => {
+test("the personal account runs Claude Code on its own default folder, with no config folder of Monhive's", () => {
   expect(ClaudeSub.home(OWN)).toEqual({});
 });
 
@@ -67,6 +67,6 @@ test("an ended browser sign-in's status says when it ended and how to sign in ag
   browser_signed("lapsed", Date.UTC(2026, 10, 30, 12));
 
   for (const account of ["old", "lapsed"]) {
-    expect(status(account)).toEqual({ code: 1, out: "Not signed in to Claude (account " + account + "): its sign-in ended 2026-11-30. Sign in again in Montroop's Settings, or with `troop serve claude login --account " + account + "` here.\n", err: "" });
+    expect(status(account)).toEqual({ code: 1, out: "Not signed in to Claude (account " + account + "): its sign-in ended 2026-11-30. Sign in again in Monhive's Settings, or with `monhive serve claude login --account " + account + "` here.\n", err: "" });
   }
 });

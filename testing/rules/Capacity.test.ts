@@ -6,20 +6,20 @@ const NONE = { cores: 0, memory: 0, missing: 0 };
 const IDLE = { cores: 16, busy: 0, available: 64 * GB, total: 64 * GB, running: 0, mine: 0, used: NONE, own: NONE };
 const HEAD = "16 cores, 0% busy; memory 64.0 GB available of 64.0 GB; ";
 
-test("the computer is told as its cores, how busy, its memory, and what the subagents running use, in all and the agent's own", () => {
-  expect(Capacity.said({ ...IDLE, busy: 3.68, available: 18.42 * GB, total: 31.2 * GB, running: 5, mine: 2, used: { cores: 2.34, memory: 3.1 * GB, missing: 0 }, own: { cores: 0.8, memory: 1.25 * GB, missing: 0 } })).toBe("16 cores, 23% busy; memory 18.4 GB available of 31.2 GB; 5 subagents running across all agents, 2 of them yours: they use 2.3 cores and 3.1 GB, yours 0.8 cores and 1.3 GB");
-  expect(Capacity.said({ ...IDLE, running: 3, mine: 3, used: { cores: 1, memory: 2 * GB, missing: 0 }, own: { cores: 1, memory: 2 * GB, missing: 0 } })).toBe(HEAD + "3 subagents running across all agents, all of them yours: they use 1.0 cores and 2.0 GB");
-  expect(Capacity.said(IDLE)).toBe(HEAD + "no subagents running");
+test("the computer is told as its cores, how busy, its memory, and what the submons running use, in all and the mon's own", () => {
+  expect(Capacity.said({ ...IDLE, busy: 3.68, available: 18.42 * GB, total: 31.2 * GB, running: 5, mine: 2, used: { cores: 2.34, memory: 3.1 * GB, missing: 0 }, own: { cores: 0.8, memory: 1.25 * GB, missing: 0 } })).toBe("16 cores, 23% busy; memory 18.4 GB available of 31.2 GB; 5 submons running across all mons, 2 of them yours: they use 2.3 cores and 3.1 GB, yours 0.8 cores and 1.3 GB");
+  expect(Capacity.said({ ...IDLE, running: 3, mine: 3, used: { cores: 1, memory: 2 * GB, missing: 0 }, own: { cores: 1, memory: 2 * GB, missing: 0 } })).toBe(HEAD + "3 submons running across all mons, all of them yours: they use 1.0 cores and 2.0 GB");
+  expect(Capacity.said(IDLE)).toBe(HEAD + "no submons running");
 });
 
 test("what isn't measured yet is told so, not as nothing used", () => {
-  expect(Capacity.said({ ...IDLE, running: 1, used: { cores: null, memory: 0.3 * GB, missing: 0 } })).toBe(HEAD + "1 subagent running across all agents, none of them yours: it uses 0.3 GB (CPU not measured yet)");
-  expect(Capacity.said({ ...IDLE, running: 2, mine: 1, used: { cores: null, memory: null, missing: 2 }, own: { cores: null, memory: null, missing: 1 } })).toBe(HEAD + "2 subagents running across all agents, 1 of them yours: their use isn't measured yet");
-  expect(Capacity.said({ ...IDLE, running: 3, mine: 1, used: { cores: 0.5, memory: 0.5 * GB, missing: 2 }, own: { cores: null, memory: null, missing: 1 } })).toBe(HEAD + "3 subagents running across all agents, 1 of them yours: they use 0.5 cores and 0.5 GB (2 of them not measured yet), yours not measured yet");
+  expect(Capacity.said({ ...IDLE, running: 1, used: { cores: null, memory: 0.3 * GB, missing: 0 } })).toBe(HEAD + "1 submon running across all mons, none of them yours: it uses 0.3 GB (CPU not measured yet)");
+  expect(Capacity.said({ ...IDLE, running: 2, mine: 1, used: { cores: null, memory: null, missing: 2 }, own: { cores: null, memory: null, missing: 1 } })).toBe(HEAD + "2 submons running across all mons, 1 of them yours: their use isn't measured yet");
+  expect(Capacity.said({ ...IDLE, running: 3, mine: 1, used: { cores: 0.5, memory: 0.5 * GB, missing: 2 }, own: { cores: null, memory: null, missing: 1 } })).toBe(HEAD + "3 submons running across all mons, 1 of them yours: they use 0.5 cores and 0.5 GB (2 of them not measured yet), yours not measured yet");
 });
 
 test("nothing starts with under 1 GB of memory available, saying so with the computer's facts", () => {
-  expect(Capacity.refused({ ...IDLE, available: 0.96 * GB })).toBe("Only 983 MB of memory is available on this computer, under the 1 GB kept free so it doesn't run out. Nothing started: wait for some subagents to end, or do the work yourself. This computer: 16 cores, 0% busy; memory 0.9 GB available of 64.0 GB; no subagents running.");
+  expect(Capacity.refused({ ...IDLE, available: 0.96 * GB })).toBe("Only 983 MB of memory is available on this computer, under the 1 GB kept free so it doesn't run out. Nothing started: wait for some submons to end, or do the work yourself. This computer: 16 cores, 0% busy; memory 0.9 GB available of 64.0 GB; no submons running.");
   expect(Capacity.refused({ ...IDLE, available: 1 * GB })).toBeNull();
 });
 

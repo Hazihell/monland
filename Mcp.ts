@@ -23,7 +23,7 @@ type Started = {
   kept  : { specs: Spec[]; at: number } | null;
 };
 
-// left: its tools left out (listed), lefts: what each agent was told of
+// left: its tools left out (listed), lefts: what each mon was told of
 // that
 type Told = {
   said  : string | null;
@@ -50,7 +50,7 @@ export type Servers = { all: Map<string, Server>; note: (text: string) => void; 
 export type Lease = Servers["all"];
 
 // a tool's name, as the model sees it, is at most this long at every
-// vendor Montroop talks to, tested 16 Nov 2026
+// vendor Monhive talks to, tested 16 Nov 2026
 export const NAME_MOST = 128;
 
 const START_MS = 60e3;
@@ -64,7 +64,7 @@ const IMAGE_MAX_BYTES = 5 * 2 ** 20;
 const EXPIRED = "ended its session (HTTP 404)";
 
 export const MCP_VERSION = "2025-06-18";
-const INIT    = { protocolVersion: MCP_VERSION, capabilities: {}, clientInfo: { name: "montroop", version: "1" } };
+const INIT    = { protocolVersion: MCP_VERSION, capabilities: {}, clientInfo: { name: "monhive", version: "1" } };
 
 const TAIL = 1000;
 
@@ -298,7 +298,7 @@ export namespace Mcp {
     if (left.join(", ") !== s.left) {
       s.left = left.join(", ");
       if (s.left !== "") {
-        console.error("troop: MCP server " + s.conf.name + " has tools left out: " + s.left);
+        console.error("monhive: MCP server " + s.conf.name + " has tools left out: " + s.left);
         say(servers, s, left_note(s));
       }
     }
@@ -385,7 +385,7 @@ export namespace Mcp {
           if (again && why?.startsWith(EXPIRED)) {
             continue;
           }
-          const next = why === "was ended by troop" ? "." : "; the next call starts it again.";
+          const next = why === "was ended by Monhive" ? "." : "; the next call starts it again.";
           return fail(head + (why === null ? "failed: " + err_why(err) + "." : why + next));
         }
       }
@@ -443,7 +443,7 @@ export namespace Mcp {
     if (get(msg, "method") === "ping") {
       return { jsonrpc: "2.0", id, result: {} };
     }
-    return { jsonrpc: "2.0", id, error: { code: -32601, message: "Montroop offers no " + String(get(msg, "method")) } };
+    return { jsonrpc: "2.0", id, error: { code: -32601, message: "Monhive offers no " + String(get(msg, "method")) } };
   }
 
   async function* texts(stream: ReadableStream<Uint8Array>): AsyncGenerator<string> {
@@ -532,7 +532,7 @@ export namespace Mcp {
         lines.forEach((line) => line.trim() !== "" && heard(line));
       }
     })().catch((err: unknown) => {
-      fail(err_why(err) + "; troop ended it");
+      fail(err_why(err) + "; Monhive ended it");
       end();
     });
     const err = (async () => {
@@ -577,7 +577,7 @@ export namespace Mcp {
       write({ jsonrpc: "2.0", id, method, params });
     });
     const close = () => {
-      fail(dead ?? "was ended by troop");
+      fail(dead ?? "was ended by Monhive");
       end();
     };
     return { ask, tell, close, dead: () => dead };
@@ -615,7 +615,7 @@ export namespace Mcp {
     const tell = (method: string, params: object, signal = AbortSignal.timeout(START_MS)) => send({ method, params, tell: true }, signal).then(() => {});
     const close = () => {
       if (dead === null) {
-        dead = "was ended by troop";
+        dead = "was ended by Monhive";
         run(conf.device, request({ method: "close" }), AbortSignal.timeout(START_MS)).catch(() => undefined);
       }
     };
@@ -666,7 +666,7 @@ export namespace Mcp {
       HERE.set(key, (s = run));
     }
     if (s === undefined) {
-      return answer({ dead: "isn't running: troop there restarted or lost the server" });
+      return answer({ dead: "isn't running: Monhive there restarted or lost the server" });
     }
     try {
       const result = input.tell ? await s.link.tell(method, params) : await s.link.ask(method, params, signal);
@@ -779,7 +779,7 @@ export namespace Mcp {
         return get(msg, "result");
       } catch (err) {
         if (err_why(err).startsWith("sent a message over")) {
-          end(err_why(err) + "; troop ended it");
+          end(err_why(err) + "; Monhive ended it");
         }
         throw dead !== null ? new Error(dead) : err;
       } finally {
@@ -795,7 +795,7 @@ export namespace Mcp {
         }
       }
     };
-    return { ask, tell, close: () => end("was ended by troop"), dead: () => dead };
+    return { ask, tell, close: () => end("was ended by Monhive"), dead: () => dead };
   }
 
 }

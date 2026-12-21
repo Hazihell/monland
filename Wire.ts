@@ -12,14 +12,14 @@
 import type * as net from "node:net";
 import type { End, Event, Img, Out, Spec } from "./protocol/model.ts";
 import { get, list, rec, text_of } from "./lib/json.ts";
-// a call of one of Montroop's tools, which the server runs, once however
+// a call of one of Monhive's tools, which the server runs, once however
 // often it's told (id: the provider's tool use id)
 export type Calling = { id: string; tool: string; input: Record<string, unknown> };
 
-// Montroop's one MCP server in Claude Code, the server's (ClaudeSub) and a
+// Monhive's one MCP server in Claude Code, the server's (ClaudeSub) and a
 // holder's (Code), which names each of its tools for the model
-// mcp__montroop__<name>
-export const MCP = "montroop";
+// mcp__monhive__<name>
+export const MCP = "monhive";
 export const MCP_PREFIX = "mcp__" + MCP + "__";
 
 // what a run did. began: the provider's session id, which resumes it;
@@ -51,7 +51,7 @@ export type Ev =
 export type Told = { seq: number; at: number; ev: Ev };
 
 // raised with each change to the messages: the upgrade test runs the holders of the version before
-export const VERSION = 12;
+export const VERSION = 13;
 
 const CLIP = 2000;
 
@@ -131,8 +131,8 @@ export namespace Wire {
     return { text: text_of(get(x, "text")), fail: get(x, "fail") === true, ...(get(x, "imgs") === undefined ? {} : { imgs }) };
   }
 
-  // one of Montroop's tools as an MCP listing gives it (a deferred one
-  // overrides alwaysLoad on Montroop's server, tested 20 Nov 2026)
+  // one of Monhive's tools as an MCP listing gives it (a deferred one
+  // overrides alwaysLoad on Monhive's server, tested 20 Nov 2026)
   export function listed(t: Spec): object {
     return { name: t.name, description: t.info, inputSchema: t.schema, ...(t.defer === true ? { _meta: { "anthropic/alwaysLoad": false } } : {}) };
   }

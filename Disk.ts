@@ -14,7 +14,7 @@ export namespace Disk {
   export function open(): Database {
     if (SHARED === null) {
       fs.mkdirSync(config.DIR, { recursive: true, mode: 0o700 });
-      SHARED = db(config.DIR + "/montroop.db");
+      SHARED = db(config.DIR + "/monhive.db");
     }
     return SHARED;
   }

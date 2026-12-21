@@ -4,8 +4,8 @@
 // its own (Service), so a server restart or deploy leaves it running. The
 // server links to it over its socket, takes in what it tells (Wire) and
 // acks it, tries again while it runs, and once it's gone takes in what its
-// log holds past the last ack. What a holder runs for (a subagent, a main
-// agent's turn), and the calls of Montroop's tools it sends, are its
+// log holds past the last ack. What a holder runs for (a submon, a
+// mon's turn), and the calls of Monhive's tools it sends, are its
 // runner's business, told through the hooks each runner gives at boot.
 
 import * as fs from "node:fs";
@@ -26,7 +26,7 @@ export type Holder = { id: string; dir: string; unit: string; sock: string };
 // the last of its events taken in; null: none. told: an event, taken in
 // once, returning what's left to do once it's acked. welcome: a link's
 // first message. gone: the holder ended, its log taken in. call: one of
-// Montroop's tools to run for it; took: it has the result of a call. mine:
+// Monhive's tools to run for it; took: it has the result of a call. mine:
 // the holders this runner has, by id; acks: it acks what it took in itself
 // (ack), else each event is acked once told; live: a mon turn's text as
 // it comes
@@ -86,7 +86,7 @@ export namespace Holders {
 
   // the unit and socket of a holder's launch n
   export function named(id: string, dir: string, n: number): Holder {
-    return { id, dir, unit: "troop-hold-" + id + "-" + n, sock: path.join(dir, "hold-" + n + ".sock") };
+    return { id, dir, unit: "monhive-hold-" + id + "-" + n, sock: path.join(dir, "hold-" + n + ".sock") };
   }
 
   // a holder found at the server's start: linked to again if it runs,
@@ -104,7 +104,7 @@ export namespace Holders {
   export function launch(h: Holder, about: string, start: Begin): string | null {
     const begin: Start = { ...start, sock: h.sock };
     fs.writeFileSync(path.join(h.dir, START), JSON.stringify(begin, null, 1) + "\n", { mode: 0o600 });
-    const env = { ...Object.fromEntries(ENV.flatMap((k) => (process.env[k] ? [[k, process.env[k]]] : []))), TROOP_DIR: config.DIR };
+    const env = { ...Object.fromEntries(ENV.flatMap((k) => (process.env[k] ? [[k, process.env[k]]] : []))), MONHIVE_DIR: config.DIR };
     const why = transient({ name: h.unit, dir: h.dir }, about, [...command(), "hold", h.dir], env);
     if (why === null) {
       unlink(h.id);
@@ -161,7 +161,7 @@ export namespace Holders {
       try {
         got(id, sock, msg);
       } catch (err) {
-        console.error("troop: holder " + id + ": " + err_why(err));
+        console.error("monhive: holder " + id + ": " + err_why(err));
       }
     }));
     sock.on("error", () => {});

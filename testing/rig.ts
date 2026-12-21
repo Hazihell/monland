@@ -1,4 +1,4 @@
-// What the suite's tests that run Montroop itself share: a Montroop server of
+// What the suite's tests that run Monhive itself share: a Monhive server of
 // their own (its own data folder and port, signed in), the fake models
 // (testing/fake, started by test.sh) steered as `fake` does, test repos,
 // and the processes running.
@@ -8,7 +8,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 import type { Launch } from "../Driver.ts";
 import { Hold } from "../Hold.ts";
-import { wake_text } from "../lib/wake.ts";
+import { delivery_text } from "../lib/delivery.ts";
 import { VERSION } from "../Wire.ts";
 import { ACCOUNT, EMAIL, type Order } from "./fake/server.ts";
 
@@ -19,10 +19,10 @@ type Json = Record<string, unknown>;
 
 type Told = { seq: number; at: number; ev: Json & { k: string } };
 
-// how a test starts its work: a subagent its agent starts with the
-// subagent tool, on Claude Code, or (codex) on Codex
-type Via = "subagent" | "codex";
-export const VIAS: Via[] = ["subagent", "codex"];
+// how a test starts its work: a submon its mon starts with the
+// submon tool, on Claude Code, or (codex) on Codex
+type Via = "submon" | "codex";
+export const VIAS: Via[] = ["submon", "codex"];
 
 // a shell command as the model of via calls it; outside: it writes past
 // the workspace (a worktree's git folder), so Codex asks to run it outside
@@ -36,21 +36,21 @@ export function write(via: Via, file: string, content: string): [string, unknown
   return via !== "codex" ? ["Write", { file_path: file, content }] : ["apply_patch", "*** Begin Patch\n*** Add File: " + file + "\n+" + content + "\n*** End Patch\n"];
 }
 
-// a subagent task's model for via: Codex's on its ChatGPT plan for codex
+// a submon task's model for via: Codex's on its ChatGPT plan for codex
 export function model(via: Via): Record<string, string> {
   return via === "codex" ? { model: "gpt-6-luna" } : {};
 }
 
 // the servers and devices a test file started, killed after it
 // (afterAll(down)), so a failed test leaves none running
-const UP: Troop[] = [];
+const UP: Monhive[] = [];
 const DEVICES: Bun.Subprocess[] = [];
 
 type Page = {
-  status: string; waits: string | null; until: number | null; worktree: string; archived: boolean; timers: Array<{ id: string; at: string }>;
+  status: string; limited: string | null; until: number | null; worktree: string; archived: boolean; timers: Array<{ id: string; at: string }>;
   task: string; model: string; effort: string; meter: { tokens: number; window: number } | null;
-  runs: Array<{ n: number; prompt: string; status: string; attempts: number; why: string; report: string }>;
-  says: Array<{ id: string; heard: number }>; todo: Array<{ id: number; text: string; state: string; topic: string | null }>; log: Told[];
+  runs: Array<{ n: number; message: string; status: string; attempts: number; why: string; result: string }>;
+  messages: Array<{ id: string; heard: number }>; todo: Array<{ id: number; text: string; state: string; topic: string | null }>; log: Told[];
 };
 
 export async function until<T>(what: string, f: () => T | null | undefined | false | Promise<T | null | undefined | false>, ms = 20000): Promise<T> {
@@ -118,21 +118,21 @@ function port(): number {
   throw new Error("no port left");
 }
 
-// the agent's chat and compactor run on Montroop's own loop, so a turn starts
+// the mon's chat and summaries run on Monhive's own loop, so a turn starts
 // no Claude Code and a usage limit on claude-sub doesn't stop them: work
-// subagents (subagents()) run Claude Code on claude-sub all
+// submons (submons()) run Claude Code on claude-sub all
 // the same. A test of the chat on claude-sub passes SUB.
 const CHAT = "openai-api:gpt-6-luna:low:slow";
 const SUB_MODEL = "claude-sub:haiku-5.5:low:slow";
-export const SUB = { pick: SUB_MODEL, compactor: SUB_MODEL };
+export const SUB = { default_model: SUB_MODEL, summary_model: SUB_MODEL };
 const CODEX_CHAT = "claude-api:haiku-5.5:low:slow";
 
-// a Montroop server on a data folder of its own, with fake sign-ins to
+// a Monhive server on a data folder of its own, with fake sign-ins to
 // Claude; root: the checkout it runs (another version's, see older())
-export class Troop {
+export class Monhive {
   proc: Bun.Subprocess | null = null;
   cookie = "";
-  agent = "";
+  mon = "";
   readonly url: string;
   readonly home: string;
 
@@ -143,32 +143,32 @@ export class Troop {
 
   // more: config.json's settings beyond the suite's own; root: the checkout
   // the server runs from; keys: its API keys (keys.json)
-  static async up(more: Json = {}, root = ROOT, keys: Json = {}): Promise<Troop> {
-    const home = fs.mkdtempSync(path.join(os.tmpdir(), "troop-"));
-    const k = new Troop(path.join(home, ".montroop"), port(), root);
+  static async up(more: Json = {}, root = ROOT, keys: Json = {}): Promise<Monhive> {
+    const home = fs.mkdtempSync(path.join(os.tmpdir(), "monhive-"));
+    const k = new Monhive(path.join(home, ".monhive"), port(), root);
     UP.push(k);
     // sign-ins and a key of its own, as the fake keeps a usage limit per credential
     const own = tag();
     claude_signed(path.join(k.home, ".claude"), path.join(k.home, ".claude.json"), own);
     chatgpt_signed(path.join(k.dir, "chatgpt.json"), own);
-    fs.writeFileSync(path.join(k.dir, "config.json"), JSON.stringify({ owner: "tester@example.com", vendors: "claude-sub,openai-api", pick: CHAT, compactor: CHAT, ...more }));
+    fs.writeFileSync(path.join(k.dir, "config.json"), JSON.stringify({ owner: "tester@example.com", vendors: "claude-sub,openai-api", default_model: CHAT, summary_model: CHAT, ...more }));
     fs.writeFileSync(path.join(k.dir, "keys.json"), JSON.stringify({ openai: "sk-proj-test-" + own, ...keys }));
     await k.start();
     await k.login();
-    const agents = (await k.api("GET", "/api/agents")).json as { agents: Array<{ id: string }> };
-    k.agent = agents.agents[0].id;
+    const mons = (await k.api("GET", "/api/mons")).json as { mons: Array<{ id: string }> };
+    k.mon = mons.mons[0].id;
     return k;
   }
 
-  // a server for work via: for codex, one whose subagents on gpt-6-luna run
+  // a server for work via: for codex, one whose submons on gpt-6-luna run
   // Codex on its ChatGPT plan, its chat on an API key of another vendor's,
   // so a usage limit Codex meets leaves the chat be
-  static async on(via: Via, more: Json = {}): Promise<Troop> {
-    return via !== "codex" ? await Troop.up(more) : await Troop.up({ vendors: "claude-sub,claude-api,openai-sub", pick: CODEX_CHAT, compactor: CODEX_CHAT, ...more }, ROOT, { anthropic: "sk-ant-api03-test-" + tag() });
+  static async on(via: Via, more: Json = {}): Promise<Monhive> {
+    return via !== "codex" ? await Monhive.up(more) : await Monhive.up({ vendors: "claude-sub,claude-api,openai-sub", default_model: CODEX_CHAT, summary_model: CODEX_CHAT, ...more }, ROOT, { anthropic: "sk-ant-api03-test-" + tag() });
   }
 
   env(): Record<string, string> {
-    return { ...(process.env as Record<string, string>), HOME: this.home, TROOP_DIR: this.dir };
+    return { ...(process.env as Record<string, string>), HOME: this.home, MONHIVE_DIR: this.dir };
   }
 
   // a server started on this data folder; up: once it serves
@@ -199,7 +199,7 @@ export class Troop {
     const out = Bun.spawnSync(["bun", path.join(this.root, "Cli.ts"), "serve", "login"], { env: this.env() }).stdout.toString();
     const code = /\b(\d{6})\b/.exec(out)?.[1] ?? "";
     const res = await fetch(this.url + "/auth", { method: "POST", body: new URLSearchParams({ code }), redirect: "manual" });
-    this.cookie = res.headers.getSetCookie().map((c) => c.split(";")[0]).find((c) => c.startsWith("montroop=")) ?? "";
+    this.cookie = res.headers.getSetCookie().map((c) => c.split(";")[0]).find((c) => c.startsWith("monhive=")) ?? "";
     if (this.cookie === "") {
       throw new Error("sign-in failed: " + res.status + " " + out);
     }
@@ -215,15 +215,15 @@ export class Troop {
     return { status: res.status, json: json as Json };
   }
 
-  // a message from the owner into an agent's chat, as the app sends one
-  async tell(text: string, agent = this.agent): Promise<void> {
-    const res = await fetch(this.url + "/api/act?$=say&id=" + crypto.randomUUID() + "&sizes=&agent=" + agent, { method: "POST", headers: { cookie: this.cookie }, body: text });
+  // a message from the owner into a mon's chat, as the app sends one
+  async tell(text: string, mon = this.mon): Promise<void> {
+    const res = await fetch(this.url + "/api/act?$=say&id=" + crypto.randomUUID() + "&sizes=&mon=" + mon, { method: "POST", headers: { cookie: this.cookie }, body: text });
     if (res.status !== 200) {
       throw new Error("tell: " + res.status + " " + await res.text());
     }
   }
 
-  // a device of this server's: troop device in a home of its own, signed in,
+  // a device of this server's: monhive device in a home of its own, signed in,
   // once the server has used it; mcp: the MCP servers it runs; skills: its
   // skills, by name, each with its description
   async device(name: string, mcp: Json = {}, skills: Record<string, string> = {}): Promise<Device> {
@@ -232,10 +232,10 @@ export class Troop {
       fs.mkdirSync(path.join(home, ".agents", "skills", skill), { recursive: true });
       fs.writeFileSync(path.join(home, ".agents", "skills", skill, "SKILL.md"), "---\nname: " + skill + "\ndescription: " + description + "\n---\n");
     }
-    fs.mkdirSync(path.join(home, ".config", "montroop"), { recursive: true });
-    fs.mkdirSync(path.join(home, ".montroop"), { recursive: true });
-    fs.writeFileSync(path.join(home, ".montroop", "config.json"), JSON.stringify({ mcp }));
-    fs.writeFileSync(path.join(home, ".config", "montroop", "device.json"), JSON.stringify({ name, work: path.join(home, "work") }));
+    fs.mkdirSync(path.join(home, ".config", "monhive"), { recursive: true });
+    fs.mkdirSync(path.join(home, ".monhive"), { recursive: true });
+    fs.writeFileSync(path.join(home, ".monhive", "config.json"), JSON.stringify({ mcp }));
+    fs.writeFileSync(path.join(home, ".config", "monhive", "device.json"), JSON.stringify({ name, work: path.join(home, "work") }));
     const d = new Device(home, this);
     let out = "";
     void (async () => {
@@ -253,33 +253,33 @@ export class Troop {
   // config makes one, once the server has used it
   async twin(of: Device, name: string): Promise<Device> {
     const home = fs.mkdtempSync(path.join(os.tmpdir(), "device-"));
-    const conf = JSON.parse(fs.readFileSync(path.join(of.home, ".config", "montroop", "device.json"), "utf8")) as Json;
-    fs.mkdirSync(path.join(home, ".config", "montroop"), { recursive: true });
-    fs.writeFileSync(path.join(home, ".config", "montroop", "device.json"), JSON.stringify({ ...conf, name, work: path.join(home, "work") }));
+    const conf = JSON.parse(fs.readFileSync(path.join(of.home, ".config", "monhive", "device.json"), "utf8")) as Json;
+    fs.mkdirSync(path.join(home, ".config", "monhive"), { recursive: true });
+    fs.writeFileSync(path.join(home, ".config", "monhive", "device.json"), JSON.stringify({ ...conf, name, work: path.join(home, "work") }));
     const d = new Device(home, this);
     d.start();
     await until("the server using " + name, () => d.used());
     return d;
   }
 
-  // a subagent or several its agent starts in one call of the subagent
-  // tool, each on its task's options, by default on claude-sub's haiku-5.5
-  async subagents(...tasks: Json[]): Promise<Session[]> {
+  // a submon or several its mon starts in one call of the submon tool, each
+  // on its task's options, by default on claude-sub's haiku-5.5
+  async submons(...tasks: Json[]): Promise<Submon[]> {
     const t = tag();
-    await fake.next(t + ": start", { what: "tool", calls: [["subagent", { action: "start", tasks: tasks.map((task) => ({ model: "haiku-5.5", ...task })) }]] });
+    await fake.next(t + ": start", { what: "tool", calls: [["submon", { action: "start", tasks: tasks.map((task) => ({ model: "haiku-5.5", ...task })) }]] });
     await this.tell(t + ": start");
     return await Promise.all(tasks.map(async (task) => {
-      const row = await until("subagent " + String(task.name), async () => ((await this.api("GET", "/api/sessions?agent=" + this.agent)).json as unknown as Array<{ id: string; name: string }>).find((x) => x.name === task.name));
-      const s = new Session(this, row.id, row.name);
+      const row = await until("submon " + String(task.name), async () => ((await this.api("GET", "/api/submons?mon=" + this.mon)).json as unknown as Array<{ id: string; name: string }>).find((x) => x.name === task.name));
+      const s = new Submon(this, row.id, row.name);
       s.worktree = (await s.page()).worktree;
       return s;
     }));
   }
 
-  // a subagent its agent starts on repo, from main (codex: on Codex, the
+  // a submon its mon starts on repo, from main (codex: on Codex, the
   // server one of on("codex"))
-  async work(via: Via, name: string, prompt: string, repo: string, more: Json = {}): Promise<Session> {
-    return (await this.subagents({ task: prompt, name, repo, base: "main", ...model(via), ...more }))[0];
+  async work(via: Via, name: string, prompt: string, repo: string, more: Json = {}): Promise<Submon> {
+    return (await this.submons({ task: prompt, name, repo, base: "main", ...model(via), ...more }))[0];
   }
 }
 
@@ -288,14 +288,14 @@ class Device {
   readonly scratch: string;
   proc: Bun.Subprocess<"ignore", "pipe", "ignore"> | null = null;
 
-  constructor(readonly home: string, readonly k: Troop) {
-    this.scratch = path.join(home, ".montroop", "scratch");
+  constructor(readonly home: string, readonly k: Monhive) {
+    this.scratch = path.join(home, ".monhive", "scratch");
   }
 
-  // troop device run in its home, on its server (signed in once it was)
+  // monhive device run in its home, on its server (signed in once it was)
   start(): Bun.Subprocess<"ignore", "pipe", "ignore"> {
     const conf = path.join(this.home, ".config");
-    this.proc = Bun.spawn(["bun", path.join(this.k.root, "Cli.ts"), "device", this.k.url], { cwd: this.home, env: { ...process.env as Record<string, string>, HOME: this.home, TROOP_DIR: path.join(this.home, ".montroop"), XDG_CONFIG_HOME: conf }, stdio: ["ignore", "pipe", "ignore"] });
+    this.proc = Bun.spawn(["bun", path.join(this.k.root, "Cli.ts"), "device", this.k.url], { cwd: this.home, env: { ...process.env as Record<string, string>, HOME: this.home, MONHIVE_DIR: path.join(this.home, ".monhive"), XDG_CONFIG_HOME: conf }, stdio: ["ignore", "pipe", "ignore"] });
     DEVICES.push(this.proc);
     return this.proc;
   }
@@ -317,22 +317,22 @@ class Device {
   }
 }
 
-export class Session {
+export class Submon {
   worktree = "";
 
-  constructor(readonly k: Troop, readonly id: string, readonly name: string) {}
+  constructor(readonly k: Monhive, readonly id: string, readonly name: string) {}
 
-  // the start of a wake it sends its agent
+  // the start of a wake it sends its mon
   woke(body: string): string {
-    return wake_text("subagent", this.name, body);
+    return delivery_text("submon", this.name, body);
   }
 
   get dir(): string {
-    return path.join(this.k.dir, "sessions", this.id);
+    return path.join(this.k.dir, "submons", this.id);
   }
 
   async page(): Promise<Page> {
-    const r = await this.k.api("GET", "/api/sessions/" + this.id + "?n=1000");
+    const r = await this.k.api("GET", "/api/submons/" + this.id + "?n=1000");
     if (r.status !== 200) {
       throw new Error("session " + this.id + ": " + r.status);
     }
@@ -347,7 +347,7 @@ export class Session {
   }
 
   async say(text: string, request: string, mode = "steer"): Promise<{ status: number; json: Json }> {
-    return await this.k.api("POST", "/api/sessions/" + this.id + "/say", { text, request, mode });
+    return await this.k.api("POST", "/api/submons/" + this.id + "/say", { text, request, mode });
   }
 
   // what its holder logged, read with the server down too
@@ -403,7 +403,7 @@ function claude_signed(dir: string, global: string, own: string): void {
 }
 
 // whether a Claude Code on home's personal Claude sign-in (signed,
-// Troop.up) asked the fake for its feature flags
+// Monhive.up) asked the fake for its feature flags
 export async function flags_asked(home: string): Promise<boolean> {
   const own = (JSON.parse(fs.readFileSync(path.join(home, ".claude", ".credentials.json"), "utf8")) as { claudeAiOauth: { accessToken: string } }).claudeAiOauth.accessToken;
   return (await fake.seen("")).some((x) => x.path.startsWith("/api/eval/") && x.auth === "Bearer " + own);
@@ -415,7 +415,7 @@ export function account_signed(dir: string): string {
   return dir;
 }
 
-// a ChatGPT sign-in, as `troop serve chatgpt login` keeps it, its account
+// a ChatGPT sign-in, as `monhive serve chatgpt login` keeps it, its account
 // own
 function chatgpt_signed(file: string, own: string): void {
   const jwt = (claims: object) => [{ alg: "none" }, { exp: Math.floor(Date.now() / 1e3) + 10 * 86400, ...claims }].map((x) => Buffer.from(JSON.stringify(x)).toString("base64url")).join(".") + ".fake";
@@ -436,17 +436,17 @@ export function signed(dir: string): string {
   return dir;
 }
 
-// a holder run on job by hand, its first message prompt (given: none, the
-// job's blocks are its context), no server linked to it but what
+// a holder run on launch by hand, its first message (given: none, the
+// launch's blocks are its context), no server linked to it but what
 // meanwhile does: what it told, each with when, once its run is over; dir:
 // the folder of a holder before it, whose run it goes on with, its stderr
 // in its file stderr; env: its variables beyond the suite's and its home's
 // (home); more: its start's fields beyond these
-export async function hold(home: string, launch: Omit<Launch, "dir">, prompt: string, meanwhile = (_dir: string) => Promise.resolve(), dir = fs.mkdtempSync(path.join(os.tmpdir(), "hold-")), env: Record<string, string> = {}, more: object = {}): Promise<ReturnType<typeof Hold.told>> {
+export async function hold(home: string, launch: Omit<Launch, "dir">, message: string, meanwhile = (_dir: string) => Promise.resolve(), dir = fs.mkdtempSync(path.join(os.tmpdir(), "hold-")), env: Record<string, string> = {}, more: object = {}): Promise<ReturnType<typeof Hold.told>> {
   const ends = () => Hold.told(dir).filter((x) => x.ev.k === "end").length;
   const before = ends();
-  fs.writeFileSync(path.join(dir, "start.json"), JSON.stringify({ job: launch, prompt, tools: launch.tools, sock: path.join(dir, "hold.sock"), ...more }));
-  const p = Bun.spawn(["bun", path.join(ROOT, "Cli.ts"), "hold", dir], { env: { ...process.env, TROOP_DIR: home, HOME: home, ...env }, stdio: ["ignore", "ignore", Bun.file(path.join(dir, "stderr"))] });
+  fs.writeFileSync(path.join(dir, "start.json"), JSON.stringify({ launch, message, tools: launch.tools, sock: path.join(dir, "hold.sock"), ...more }));
+  const p = Bun.spawn(["bun", path.join(ROOT, "Cli.ts"), "hold", dir], { env: { ...process.env, MONHIVE_DIR: home, HOME: home, ...env }, stdio: ["ignore", "ignore", Bun.file(path.join(dir, "stderr"))] });
   await meanwhile(dir);
   // with no server to take what it told, it would wait a minute to exit
   await until("its run over", () => ends() > before, 25000);
@@ -531,18 +531,31 @@ export function repo(): string {
   return dir;
 }
 
-// an agent's chat as the app shows it: each message's kind and text
-export async function chat(k: Troop, agent = k.agent): Promise<Array<{ kind: string; text: string }>> {
-  const meta = (await k.api("GET", "/api/tree?agent=" + agent)).json as { count: number };
+// a mon's chat as the app shows it: each message's kind and text
+export async function chat(k: Monhive, mon = k.mon): Promise<Array<{ kind: string; text: string }>> {
+  const meta = (await k.api("GET", "/api/tree?mon=" + mon)).json as { count: number };
   if (meta.count === 0) {
     return [];
   }
   const keys = Array.from({ length: meta.count }, (_, i) => "-1." + i).join(",");
-  const cards = (await k.api("GET", "/api/tree?agent=" + agent + "&get=" + keys)).json as unknown as Array<{ k?: string; t: string } | null>;
+  const cards = (await k.api("GET", "/api/tree?mon=" + mon + "&get=" + keys)).json as unknown as Array<{ k?: string; t: string } | null>;
   return cards.flatMap((c) => (c === null ? [] : [{ kind: c.k ?? "", text: c.t }]));
 }
 
-// how many messages in an agent's chat start with text
-export async function said(k: Troop, text: string, agent = k.agent): Promise<number> {
-  return (await chat(k, agent)).filter((m) => m.text.startsWith(text)).length;
+// how many messages in a mon's chat start with text
+export async function said(k: Monhive, text: string, mon = k.mon): Promise<number> {
+  return (await chat(k, mon)).filter((m) => m.text.startsWith(text)).length;
+}
+
+const OLD = /\b(?:sub)?agents?\b|\bworkers?\b|montroop|\btroop\b/gi;
+
+const KEPT = [
+  /\bAI agents?\b/g,
+  /AGENTS\.md|\.agents\/skills|agent-browser|Agent SDK/g,
+  /(?<![\w.])~?\/[^\s"'`\\,]+/g,
+];
+
+export function old_words(text: string): string[] {
+  const left = KEPT.reduce((t, kept) => t.replace(kept, ""), text.replace(/<chat>[\s\S]*?<\/chat>/g, ""));
+  return [...left.matchAll(OLD)].map((m) => left.slice(Math.max(0, m.index - 40), m.index + m[0].length + 40));
 }

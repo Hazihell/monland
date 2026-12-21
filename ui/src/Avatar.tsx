@@ -1,7 +1,7 @@
 import { useId, type CSSProperties, type ReactNode } from "react";
 import { BODIES, DETAILS, DRAWN, LOOKS } from "../../lib/looks.ts";
 
-// An agent's avatar: a character drawn as one SVG from four picks and two
+// A mon's avatar: a character drawn as one SVG from four picks and two
 // colors. avatar.css moves it from the mood class on its root, so the
 // drawing is the same for every mood.
 
@@ -156,7 +156,7 @@ const FX =
   `<g class="fx-done">${star(20, 34, 1)}${star(101, 26, 1.25)}${star(106, 62, 0.8)}</g>` +
   `<g class="fx-error"><path d="M94 40q5 7 5 10a5 5 0 0 1-10 0q0-3 5-10Z" fill="#7cc4ff"/></g>`;
 
-// the look an agent has before its owner draws one: picked by its id, so it
+// the look a mon has before its owner draws one: picked by its id, so it
 // is the same on every screen
 function look_first(id: string): Look {
   let h = 2166136261;
@@ -170,7 +170,7 @@ function look_first(id: string): Look {
   return { shape: pick(LOOKS.shape), eyes: pick(LOOKS.eyes), glasses: pick(["none", "none", ...LOOKS.glasses]), extra: pick(LOOKS.extra), c: pick(BODIES.slice(0, 9)), c2: pick(DETAILS) };
 }
 
-// an agent's picture as a look: a drawn one's own, else its first look
+// a mon's picture as a look: a drawn one's own, else its first look
 export function look_of(picture: string, id: string): Look {
   const m = DRAWN.exec(picture);
   if (m === null || !(m[1] in SHAPES) || !(m[2] in EYES) || !(m[3] in GLASSES) || !(m[4] in EXTRAS)) {
@@ -214,7 +214,7 @@ export function Outline({ shape, size }: { shape: string; size: number }): React
 // the loop of public/mark.svg, on its 64 grid
 const LOOP = "M32 32c-4.73-7.27-9.47-10.5-14.2-10.5a10.5 10.5 0 0 0 0 21c4.73 0 9.47-3.23 14.2-10.5s9.47-10.5 14.2-10.5a10.5 10.5 0 0 1 0 21c-4.73 0-9.47-3.23-14.2-10.5z";
 
-// the picture "logo": Montroop's mark as a launcher shows the app's icon
+// the picture "logo": Monhive's mark as a launcher shows the app's icon
 function Logo({ size }: { size: number }): ReactNode {
   return (
     <svg className="face" style={{ background: "none" }} width={size} height={size} viewBox="0 0 64 64" aria-hidden="true">
@@ -224,7 +224,7 @@ function Logo({ size }: { size: number }): ReactNode {
   );
 }
 
-// an agent's face wherever it shows: its uploaded picture, Montroop's mark, else its avatar
+// a mon's face wherever it shows: its uploaded picture, Monhive's mark, else its avatar
 export function Face({ picture, id, mood, size, lit }: { picture: string; id: string; mood?: Mood; size: number; lit?: boolean }): ReactNode {
   if (picture === "logo") {
     return <Logo size={size} />;

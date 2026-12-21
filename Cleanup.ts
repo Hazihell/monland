@@ -1,8 +1,8 @@
 // Cleanup
 // =======
 // What finished work leaves behind, cleared as it goes stale: each hour
-// the subagents idle for ARCHIVE_DAYS archived (Sessions.sweep), and each
-// week the worktrees in the agents' scratch folders that hold nothing to
+// the submons idle for ARCHIVE_DAYS archived (Submons.sweep), and each
+// week the worktrees in the mons' scratch folders that hold nothing to
 // keep and that nothing touched for WORKTREE_DAYS removed, their branches
 // kept (Worktree.remove_stale).
 
@@ -12,14 +12,14 @@ import * as config from "./Config.ts";
 import { Disk } from "./Disk.ts";
 import { err_why } from "./lib/err.ts";
 import { DeviceTools } from "./DeviceTools.ts";
-import { Session } from "./Session.ts";
-import { Sessions } from "./Sessions.ts";
+import { Submon } from "./Submon.ts";
+import { Submons } from "./Submons.ts";
 import { Team } from "./Team.ts";
 import { NOTE, Todo } from "./Todo.ts";
 import { size_show } from "./lib/media.ts";
 import { Worktree } from "./Worktree.ts";
 
-type Left = { agent: string; key: string; line: string };
+type Left = { mon: string; key: string; line: string };
 
 const FOLDERS = (n: number) => n + " old scratch folder" + (n === 1 ? "" : "s") + " kept: only a clean worktree whose work is on a remote is removed";
 
@@ -59,20 +59,20 @@ export namespace Cleanup {
 
   export function tick(now: number): void {
     try {
-      for (const r of Sessions.sweep(now, config.ARCHIVE_DAYS).filter((x) => fresh("session " + x.session))) {
-        tell(r.agent, ["session " + r.session], asked(r), now);
+      for (const r of Submons.sweep(now, config.ARCHIVE_DAYS).filter((x) => fresh("submon " + x.submon))) {
+        tell(r.mon, ["submon " + r.submon], asked(r), now);
       }
       const swept = opened().query("select at from cleanup where key = ?").get(SWEPT) as { at: number } | null;
       if (config.WORKTREE_DAYS > 0 && (swept === null || now - swept.at >= WEEK)) {
         const left = scratch(now - config.WORKTREE_DAYS * DAY).filter((l) => fresh(l.key));
-        for (const agent of new Set(left.map((l) => l.agent))) {
-          const told = fitted(left.filter((l) => l.agent === agent));
-          tell(agent, told.map((l) => l.key), { text: FOLDERS(told.length), note: told.map((l) => l.line).join("\n") }, now);
+        for (const mon of new Set(left.map((l) => l.mon))) {
+          const told = fitted(left.filter((l) => l.mon === mon));
+          tell(mon, told.map((l) => l.key), { text: FOLDERS(told.length), note: told.map((l) => l.line).join("\n") }, now);
         }
         opened().query("insert or replace into cleanup (key, at) values (?, ?)").run(SWEPT, now);
       }
     } catch (err) {
-      console.error("troop: the cleanup failed: " + err_why(err));
+      console.error("monhive: the cleanup failed: " + err_why(err));
     }
   }
 
@@ -80,24 +80,24 @@ export namespace Cleanup {
     return opened().query("select 1 from cleanup where key = ?").get(key) === null;
   }
 
-  function tell(agent: string, keys: string[], item: { text: string; note: string; options?: string[] }, now: number): void {
+  function tell(mon: string, keys: string[], item: { text: string; note: string; options?: string[] }, now: number): void {
     const db = opened();
     db.transaction(() => {
-      if (typeof Todo.change(agent, { action: "add", items: [{ ...item, state: "waiting", topic: TOPIC }] }) !== "string") {
+      if (typeof Todo.change(mon, { action: "add", items: [{ ...item, state: "waiting", topic: TOPIC }] }) !== "string") {
         keys.forEach((k) => db.query("insert or ignore into cleanup (key, at) values (?, ?)").run(k, now));
       }
     })();
   }
 
-  function asked(r: { name: string; session: string; why: string }): { text: string; note: string; options: string[] } {
-    const at = Sessions.at_stake(r.session);
+  function asked(r: { name: string; submon: string; why: string }): { text: string; note: string; options: string[] } {
+    const at = Submons.at_stake(r.submon);
     const ask = "Archive submon " + r.name + "? ";
     const files = at.entries?.reduce((n, e) => n + e.files, 0) ?? 0;
     if (at.plain && at.commits === 0 && at.entries !== null && files === 0) {
       return { text: ask + "Its folder isn't in git, so archiving deletes it, though it holds no file.", note: "", options: OPTIONS };
     }
     if (at.commits === null || at.entries === null || at.commits + files === 0) {
-      return { text: ask + "Montroop couldn't tell what archiving it would delete.", note: clipped(r.why, NOTE), options: OPTIONS };
+      return { text: ask + "Monhive couldn't tell what archiving it would delete.", note: clipped(r.why, NOTE), options: OPTIONS };
     }
     const commits = at.commits > 0 ? [count(at.commits, "commit")] : [];
     const held = [...commits, ...(files > 0 ? [count(files, "file") + " (" + size_show(at.entries.reduce((n, e) => n + e.bytes, 0)) + ")"] : [])].join(" and ");
@@ -121,7 +121,7 @@ export namespace Cleanup {
   }
 
   // a worktree removed; an old folder that is no worktree, to tell
-  function swept(agent: string, c: string, before: number): Left[] {
+  function swept(mon: string, c: string, before: number): Left[] {
     const git = path.join(c, ".git");
     const repo = fs.existsSync(git);
     if (repo && fs.statSync(git).isFile()) {
@@ -132,19 +132,19 @@ export namespace Cleanup {
     if (at >= before || (repo && Worktree.linked(c))) {
       return [];
     }
-    return [{ agent, key: "folder " + c, line: c + ": " + (repo ? "a clone, not a worktree" : "not a git worktree") + ", untouched since " + new Date(at).toISOString().slice(0, 10) }];
+    return [{ mon, key: "folder " + c, line: c + ": " + (repo ? "a clone, not a worktree" : "not a git worktree") + ", untouched since " + new Date(at).toISOString().slice(0, 10) }];
   }
 
   function scratch(before: number): Left[] {
-    const owned = Session.list(null).map((s) => s.worktree);
-    const left = Team.all().flatMap((a) => candidates(DeviceTools.agent_dir(a.id)).filter((c) => !owned.some((w) => overlaps(w, c))).flatMap((c) => swept(a.id, c, before)));
-    Session.repos().filter((r) => fs.existsSync(r)).forEach(Worktree.prune);
+    const owned = Submon.list(null).map((s) => s.worktree);
+    const left = Team.all().flatMap((a) => candidates(DeviceTools.mon_dir(a.id)).filter((c) => !owned.some((w) => overlaps(w, c))).flatMap((c) => swept(a.id, c, before)));
+    Submon.repos().filter((r) => fs.existsSync(r)).forEach(Worktree.prune);
     return left;
   }
 
   function candidates(dir: string): string[] {
-    const sessions = path.join(dir, "sessions");
-    const top = [...folders(dir).filter((c) => c !== sessions), ...folders(sessions)];
+    const submons_dir = path.join(dir, "submons");
+    const top = [...folders(dir).filter((c) => c !== submons_dir), ...folders(submons_dir)];
     const nests = top.filter((c) => c.endsWith(".worktrees"));
     return [...top.filter((c) => !nests.includes(c)), ...nests.flatMap(folders)];
   }

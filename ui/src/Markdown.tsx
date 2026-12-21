@@ -8,7 +8,7 @@ import { viewer_open } from "./Viewer.tsx";
 const COPIED = 1500;
 const SHORT = 10;
 
-const TODO = /^\/a\/([a-z0-9]{1,16})\/todo#(\d+)$/;
+const TODO = /^\/m\/([a-z0-9]{1,16})\/todo#(\d+)$/;
 
 const LONG = /(\S{16,})/;
 const BREAK = /(?<=[^/]\/|\w[-_])(?=\w)|(?=[?&#]\w)/;
@@ -124,7 +124,7 @@ export function Spans({ x }: { x: Md.Span[] }): ReactNode {
         const todo = TODO.exec(s.k);
         const named = media_kind(s.k) !== null && Md.spans_text(s.x) === s.k;
         return todo !== null
-          ? <Link key={k} to="/a/$agent/todo" params={{ agent: todo[1] }} hash={todo[2]} className="ref"><ListChecksIcon size={16} /><span><Spans x={s.x} /></span></Link>
+          ? <Link key={k} to="/m/$mon/todo" params={{ mon: todo[1] }} hash={todo[2]} className="ref"><ListChecksIcon size={16} /><span><Spans x={s.x} /></span></Link>
           : store_file(s.k)
           ? <Chip key={k} url={s.k} name={Md.spans_text(s.x)} />
           : <a key={k} href={s.k} title={named ? s.k : s.t === "" ? undefined : s.t} target="_blank" rel="noopener">{named ? s.k.split("/").pop() : <Spans x={s.x} />}</a>;

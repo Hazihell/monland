@@ -2,25 +2,25 @@
 # The test suite (`bun run test [path ...]`), in namespaces of its own: no
 # network, so no real model is ever called (the fake models answer as the
 # vendors' hosts), its own processes, ports, /etc/hosts and home, on a
-# tmpfs gone with it, and no systemd, so subagents' holders run
+# tmpfs gone with it, and no systemd, so submons' holders run
 # detached.
 set -eu
 cd "$(dirname "$0")/.."
 NS=(unshare --user --map-root-user --mount --net --pid --fork --mount-proc)
-if [ "${TROOP_TEST_DIR:-}" = "" ] || [ $$ != 1 ]; then
+if [ "${MONHIVE_TEST_DIR:-}" = "" ] || [ $$ != 1 ]; then
   "${NS[@]}" true 2> /dev/null || {
     echo "The suite runs in a user namespace of its own: this system refuses them to unprivileged users (on Ubuntu: sudo sysctl kernel.apparmor_restrict_unprivileged_userns=0)." >&2
     exit 1
   }
-  TROOP_TEST_DIR=$(mktemp -d -t troop-test.XXXXXX)
-  trap 'rmdir "$TROOP_TEST_DIR"' EXIT
-  export TROOP_TEST_DIR TROOP_TEST_BUN="${TROOP_TEST_BUN:-$(bun -e "console.log(process.execPath)")}"
+  MONHIVE_TEST_DIR=$(mktemp -d -t monhive-test.XXXXXX)
+  trap 'rmdir "$MONHIVE_TEST_DIR"' EXIT
+  export MONHIVE_TEST_DIR MONHIVE_TEST_BUN="${MONHIVE_TEST_BUN:-$(bun -e "console.log(process.execPath)")}"
   export PLAYWRIGHT_BROWSERS_PATH="${PLAYWRIGHT_BROWSERS_PATH:-$HOME/.cache/ms-playwright}"
   "${NS[@]}" "$0" "$@"
   exit
 fi
 
-T=$TROOP_TEST_DIR
+T=$MONHIVE_TEST_DIR
 mount -t tmpfs -o mode=700 tmpfs "$T"
 ip link set lo up
 HOSTS="api.anthropic.com claude.com platform.claude.com console.anthropic.com mcp-proxy.anthropic.com claude.ai api.openai.com auth.openai.com chatgpt.com"
@@ -33,12 +33,12 @@ mount --bind "$T/hosts" /etc/hosts
 mkdir -p "$T/certs" "$T/bin" "$T/home" "$T/run" "$T/tmp"
 (
   cd "$T/certs"
-  openssl req -x509 -newkey rsa:2048 -nodes -keyout ca.key -out ca.pem -days 2 -subj "/CN=Montroop tests" 2> /dev/null
+  openssl req -x509 -newkey rsa:2048 -nodes -keyout ca.key -out ca.pem -days 2 -subj "/CN=Monhive tests" 2> /dev/null
   openssl req -newkey rsa:2048 -nodes -keyout server.key -out server.csr -subj "/CN=fake" 2> /dev/null
   echo "subjectAltName=DNS:${HOSTS// /,DNS:},DNS:$PUSH" > san.ext
   openssl x509 -req -in server.csr -CA ca.pem -CAkey ca.key -CAcreateserial -days 2 -extfile san.ext -out server.pem 2> /dev/null
 )
-ln -s "$TROOP_TEST_BUN" "$T/bin/bun"
+ln -s "$MONHIVE_TEST_BUN" "$T/bin/bun"
 # the Claude Code the pinned Agent SDK was built for, as the one installed
 ln -s "$PWD"/node_modules/@anthropic-ai/claude-agent-sdk-*/claude "$T/bin/claude"
 [ -x "$T/bin/claude" ] || { echo "No Claude Code in node_modules: run bun install." >&2; exit 1; }

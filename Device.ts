@@ -10,14 +10,14 @@ import { Mcp } from "./Mcp.ts";
 import { err_code, err_why } from "./lib/err.ts";
 import { get, rec, text_of } from "./lib/json.ts";
 import * as Service from "./Service.ts";
-import { wake_text } from "./lib/wake.ts";
+import { delivery_text } from "./lib/delivery.ts";
 import { media_kind } from "./lib/media.ts";
 import { install_cmd } from "./Version.ts";
 
 const LOCAL = process.platform === "darwin" ? child.spawnSync("scutil", ["--get", "LocalHostName"]).stdout?.toString().trim() : "";
 const HOST  = LOCAL || os.hostname();
-const WORK  = "~/.montroop/work";
-const FILE  = DeviceTools.home(process.env.TROOP_DIR ?? "~/.montroop") + "/config.json";
+const WORK  = "~/.monhive/work";
+const FILE  = DeviceTools.home(process.env.MONHIVE_DIR ?? "~/.monhive") + "/config.json";
 
 const LOOK = 2000;
 
@@ -38,10 +38,10 @@ export async function signin(given: string | undefined): Promise<{ url: string; 
 
 export async function run(given: string | undefined): Promise<void> {
   const { url, token, name, work } = await signin(given);
-  console.log("troop device " + name + " on " + url + ", work dir " + work);
+  console.log("monhive device " + name + " on " + url + ", work dir " + work);
   const query = "?tab=" + crypto.randomUUID() + "&wire=" + WIRE + "&device=" + encodeURIComponent(name) + "&work=" + encodeURIComponent(work) + "&scratch=" + encodeURIComponent(SCRATCH) + (WIN ? "&shell=PowerShell" : "");
-  const jobs = new Map<string, AbortController>();
-  const outs = new Map<string, { $: "out"; id: string; job: string; out: object } | { $: "done"; id: string; agent: string; text: string; tag?: string; ok?: boolean; session?: string }>();
+  const asked = new Map<string, AbortController>();
+  const outs = new Map<string, { $: "out"; id: string; request: string; out: object } | { $: "done"; id: string; mon: string; text: string; tag?: string; ok?: boolean; submon?: string }>();
   let ws: WebSocket | null = null;
   let quitting = false;
   let refused: boolean | null = null;
@@ -76,21 +76,21 @@ export async function run(given: string | undefined): Promise<void> {
         return;
       }
       const msg = JSON.parse(String(ev.data)) as Server;
-      if (msg.$ === "job" && !jobs.has(msg.id) && ![...outs.values()].some((o) => o.$ === "out" && o.job === msg.id)) {
-        void job(msg.id, msg.job);
-      } else if (msg.$ === "jobs") {
-        jobs.forEach((abort, id) => msg.ids.includes(id) || abort.abort());
+      if (msg.$ === "request" && !asked.has(msg.id) && ![...outs.values()].some((o) => o.$ === "out" && o.request === msg.id)) {
+        void serve(msg.id, msg.request);
+      } else if (msg.$ === "requests") {
+        asked.forEach((abort, id) => msg.ids.includes(id) || abort.abort());
       } else if (msg.$ === "ack") {
         outs.delete(msg.id);
       } else if (msg.$ === "error" && !joined) {
         const old = (msg.wire ?? 0) > WIRE;
         if (refused !== old) {
-          console.error("troop: " + (old ? "this device's Montroop is older than the server: update it (" + install_cmd(process.platform === "win32") + "); it stops trying till then" : "the server runs an older Montroop than this device: update it by running the installer there; trying again every " + SLOW / 1000 + " s"));
+          console.error("monhive: " + (old ? "this device's Monhive is older than the server: update it (" + install_cmd(process.platform === "win32") + "); it stops trying till then" : "the server runs an older Monhive than this device: update it by running the installer there; trying again every " + SLOW / 1000 + " s"));
         }
         [refused, next] = [old, old ? null : SLOW];
         sock.close();
       } else if (msg.$ === "note" || msg.$ === "error") {
-        console.error("troop: " + msg.text);
+        console.error("monhive: " + msg.text);
       }
       if (msg.$ !== "error") {
         [joined, refused] = [true, null];
@@ -104,19 +104,19 @@ export async function run(given: string | undefined): Promise<void> {
       ws = null;
       Mcp.lost();
       if (!up && !await Client.signed(url, token)) {
-        Client.fail("this device is signed out: run troop device to sign it in again");
+        Client.fail("this device is signed out: run monhive device to sign it in again");
       }
       if (next !== null) {
         setTimeout(open, next);
       }
     };
   };
-  const job = async (id: string, request: DeviceRequest) => {
+  const serve = async (id: string, request: DeviceRequest) => {
     const abort = new AbortController();
-    jobs.set(id, abort);
-    const out = await run_job(request, url, token, abort.signal);
-    jobs.delete(id);
-    const act = { $: "out" as const, id: crypto.randomUUID(), job: id, out: sendable_or_its_size(out) };
+    asked.set(id, abort);
+    const out = await run_request(request, url, token, abort.signal);
+    asked.delete(id);
+    const act = { $: "out" as const, id: crypto.randomUUID(), request: id, out: sendable_or_its_size(out) };
     outs.set(act.id, act);
     send(act);
   };
@@ -125,7 +125,7 @@ export async function run(given: string | undefined): Promise<void> {
   // no word of its end
   JOBS.ended = (job, text, ok) => {
     if (text !== null) {
-      const done = { $: "done" as const, id: crypto.randomUUID(), agent: job.agent, text: wake_text("job", job.id, name + ": " + text), ...(job.tag === undefined ? {} : { tag: job.tag, ok }), ...(job.session === undefined ? {} : { session: job.session }) };
+      const done = { $: "done" as const, id: crypto.randomUUID(), mon: job.mon, text: delivery_text("job", job.id, name + ": " + text), ...(job.tag === undefined ? {} : { tag: job.tag, ok }), ...(job.submon === undefined ? {} : { submon: job.submon }) };
       outs.set(done.id, done);
       send(done);
     }
@@ -147,7 +147,7 @@ export async function run(given: string | undefined): Promise<void> {
   open();
 }
 
-function run_job(request: DeviceRequest, url: string, token: string, signal: AbortSignal): Promise<Out> {
+function run_request(request: DeviceRequest, url: string, token: string, signal: AbortSignal): Promise<Out> {
   if (request.name === "host") {
     return host(request, url, token, signal);
   }
@@ -156,7 +156,7 @@ function run_job(request: DeviceRequest, url: string, token: string, signal: Abo
   }
   // a run timer's command reaches the server at the address this device does
   if (request.name === "run") {
-    return DeviceTools.run({ ...request, input: { ...request.input, env: { ...(rec(request.input.env) ? request.input.env : {}), TROOP_URL: url } } }, signal);
+    return DeviceTools.run({ ...request, input: { ...request.input, env: { ...(rec(request.input.env) ? request.input.env : {}), MONHIVE_URL: url } } }, signal);
   }
   return DeviceTools.run(request, signal);
 }
@@ -173,7 +173,7 @@ function on_stop(stop: () => void): void {
 }
 
 async function host(request: DeviceRequest, url: string, token: string, signal: AbortSignal): Promise<{ text: string; fail: boolean }> {
-  const cwd = DeviceTools.agent_dir(request.cwd);
+  const cwd = DeviceTools.mon_dir(request.cwd);
   const lines: string[] = [];
   let fail = false;
   for (const p of [request.input.paths ?? []].flat().map(String)) {
@@ -220,7 +220,7 @@ function servers(): string | null {
     const why = err instanceof SyntaxError ? "isn't JSON" : "can't be read (" + (err_code(err) ?? String(err)) + ")";
     if (why !== said) {
       said = why;
-      console.error("troop: " + FILE + " or its mcp " + why + ": the MCP servers told stay as they were");
+      console.error("monhive: " + FILE + " or its mcp " + why + ": the MCP servers told stay as they were");
     }
     return null;
   }

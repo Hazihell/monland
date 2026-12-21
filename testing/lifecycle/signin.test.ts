@@ -3,14 +3,14 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { WIRE } from "../../protocol/app.ts";
-import { down, fake, SUB, tag, Troop, until } from "../rig.ts";
+import { down, fake, SUB, tag, Monhive, until } from "../rig.ts";
 
 afterAll(down);
 
 type Note = { text: string; signed_out?: unknown };
 
-async function notes(k: Troop): Promise<Note[]> {
-  const ws = new WebSocket(k.url.replace("http", "ws") + "/ws?wire=" + WIRE + "&agent=" + k.agent, { headers: { cookie: k.cookie } } as unknown as string[]);
+async function notes(k: Monhive): Promise<Note[]> {
+  const ws = new WebSocket(k.url.replace("http", "ws") + "/ws?wire=" + WIRE + "&mon=" + k.mon, { headers: { cookie: k.cookie } } as unknown as string[]);
   const told: Note[] = [];
   try {
     return await new Promise<Note[]>((ok) => {
@@ -28,7 +28,7 @@ async function notes(k: Troop): Promise<Note[]> {
 }
 
 test.concurrent("a mon whose Claude sign-in the service refuses says so with the account, which signed in again from the app runs the turn again on its new sign-in", async () => {
-  const k = await Troop.up(SUB);
+  const k = await Monhive.up(SUB);
   const t = tag();
   await fake.next(t + ": hi", { what: "error", kind: "auth-expired", reset: 0 });
   await k.tell(t + ": hi");
@@ -47,7 +47,7 @@ test.concurrent("a mon whose Claude sign-in the service refuses says so with the
 test.concurrent("a sign-in link Claude Code writes in pieces is given whole", async () => {
   const bin = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "pieces-")), "claude");
   fs.writeFileSync(bin, "#!/bin/sh\nprintf 'Opening browser… visit:\\nhttps://claude.ai/oauth/authorize?z-'\nsleep 0.3\nprintf 'pieces\\nPaste code here if prompted > '\nread code\n", { mode: 0o755 });
-  const k = await Troop.up({ ...SUB, claude: bin });
+  const k = await Monhive.up({ ...SUB, claude: bin });
 
   expect((await k.api("POST", "/api/signins", { provider: "claude", account: "personal" })).json).toMatchObject({ url: "https://claude.ai/oauth/authorize?z-pieces" });
 });

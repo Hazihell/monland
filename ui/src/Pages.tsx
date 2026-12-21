@@ -2,13 +2,13 @@ import { GearSixIcon, HandPalmIcon, PlusIcon, PushPinIcon, PushPinSlashIcon } fr
 import { Link, useLocation } from "@tanstack/react-router";
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import type { Pin } from "../../Pins.ts";
-import type { SessionRow } from "../../protocol/app.ts";
+import type { SubmonRow } from "../../protocol/app.ts";
 import type * as App from "../../protocol/app.ts";
 import { Face } from "./Avatar.tsx";
 import { Back } from "./Back.tsx";
-import { MOODS, mood_of, show, useMontroop, work_mood, works_said } from "./Montroop.ts";
+import { MOODS, mood_of, show, useMonhive, submon_mood, submons_said } from "./Monhive.ts";
 import { Minis, type Mini } from "./Minis.tsx";
-import { work_seed } from "./Works.tsx";
+import { submon_seed } from "./Submons.tsx";
 import { Context, RunList, Todos } from "./Panel.tsx";
 
 export function Dots({ parts }: { parts: ReactNode[] }): ReactNode {
@@ -42,7 +42,7 @@ export function useGone(el: React.RefObject<HTMLElement | null>, leaving: boolea
 
 // " pop" once a count changed since it was first drawn, so its badge, keyed
 // by the count, pops in at each change in sight: not as a page first draws
-// it, nor as the same badge starts counting another agent's (of: whose)
+// it, nor as the same badge starts counting another mon's (of: whose)
 export function usePop(n: number, of = ""): string {
   const [last, setLast] = useState({ n, of, changed: false });
   if (last.of !== of || last.n !== n) {
@@ -51,30 +51,30 @@ export function usePop(n: number, of = ""): string {
   return last.changed ? " pop" : "";
 }
 
-// an agent's subagents that matter now, as small faces of their own
-function minis_of(works: SessionRow[]): Mini[] {
-  return works.flatMap((w) => {
-    const mood = work_mood(w);
-    return mood === null ? [] : [{ key: w.id, seed: work_seed(w), mood }];
+// a mon's submons that matter now, as small faces of their own
+function minis_of(submons: SubmonRow[]): Mini[] {
+  return submons.flatMap((w) => {
+    const mood = submon_mood(w);
+    return mood === null ? [] : [{ key: w.id, seed: submon_seed(w), mood }];
   });
 }
 
-// an agent as a row: its avatar acts out its mood, which only a screen
+// a mon as a row: its avatar acts out its mood, which only a screen
 // reader hears said, and the line under its name holds its last words;
-// beside its name, its subagents'
-function Mate({ m, size }: { m: App.Mate; size: number }): ReactNode {
-  const mood = useMontroop((s) => mood_of(m, s));
+// beside its name, its submons'
+function MonItem({ m, size }: { m: App.MonRow; size: number }): ReactNode {
+  const mood = useMonhive((s) => mood_of(m, s));
   const said = m.last === "" ? m.about : m.last;
   const pop = usePop(m.unread);
-  const works = m.works ?? [];
+  const submons = m.submons ?? [];
   return (
-    <Link to="/a/$agent" params={{ agent: m.id }} className="ag">
+    <Link to="/m/$mon" params={{ mon: m.id }} className="ag">
       <Face picture={m.picture} id={m.id} mood={mood} size={size} />
       <div>
-        <p className="named"><b>{m.name}</b><Minis items={minis_of(works)} label={works_said(works)} /></p>
+        <p className="named"><b>{m.name}</b><Minis items={minis_of(submons)} label={submons_said(submons)} /></p>
         <small>{MOODS[mood] === "" ? null : <span className="sr-only">{MOODS[mood] + ". "}</span>}{said}</small>
         <span className="trail">
-          {m.waits.length > 0 ? <span className="waits-n" aria-label={m.waits.length + " waiting on you"}><HandPalmIcon size={16} />{m.waits.length}</span> : null}
+          {m.waiting.length > 0 ? <span className="waits-n" aria-label={m.waiting.length + " waiting on you"}><HandPalmIcon size={16} />{m.waiting.length}</span> : null}
           {m.unread > 0 ? <span key={m.unread} className={"badge" + pop} aria-label={m.unread + " unread"}>{m.unread > 99 ? "99+" : m.unread}</span> : null}
         </span>
       </div>
@@ -83,10 +83,10 @@ function Mate({ m, size }: { m: App.Mate; size: number }): ReactNode {
 }
 
 function Waits({ side }: { side: boolean }): ReactNode {
-  const n = useMontroop((s) => s.team.reduce((sum, m) => sum + (m.archived === 0 ? m.waits.length : 0), 0));
+  const n = useMonhive((s) => s.team.reduce((sum, m) => sum + (m.archived === 0 ? m.waiting.length : 0), 0));
   const pop = usePop(n);
   const path = useLocation().pathname;
-  const any = useMontroop((s) => s.team.some((m) => m.archived === 0));
+  const any = useMonhive((s) => s.team.some((m) => m.archived === 0));
   return (
     <Link to="/waiting" className={"waitrow" + (n === 0 ? " none" : "")} aria-current={side && path === "/" && any ? "page" : undefined}>
       <HandPalmIcon size={22} />
@@ -96,107 +96,107 @@ function Waits({ side }: { side: boolean }): ReactNode {
   );
 }
 
-// the home screen: every agent with what it does now and its last words;
+// the home screen: every mon with what it does now and its last words;
 // on a wide screen, the list beside the open chat
-export function Agents({ side = false }: { side?: boolean }): ReactNode {
-  const team = useMontroop((s) => s.team).filter((m) => m.archived === 0);
+export function Mons({ side = false }: { side?: boolean }): ReactNode {
+  const team = useMonhive((s) => s.team).filter((m) => m.archived === 0);
   return (
     <section className={side ? "list" : "page"}>
       <header className="head">
         <h1>Mons</h1>
         <Link to="/new" className="round gl" aria-label="New mon"><PlusIcon size={22} weight="bold" /></Link>
-        <Link to="/settings" className="round gl" aria-label="Montroop's settings"><GearSixIcon size={22} /></Link>
+        <Link to="/settings" className="round gl" aria-label="Monhive's settings"><GearSixIcon size={22} /></Link>
       </header>
       <Waits side={side} />
       <div className="scroll mons">
-        {team.map((m) => <Mate key={m.id} m={m} size={side ? 56 : 68} />)}
+        {team.map((m) => <MonItem key={m.id} m={m} size={side ? 56 : 68} />)}
       </div>
     </section>
   );
 }
 
-// hold the agent for one of its pages, without its chat counted read
-function useHold(agent: string): void {
+// hold the mon for one of its pages, without its chat counted read
+function useHold(mon: string): void {
   useEffect(() => {
-    show(agent, false);
+    show(mon, false);
     return () => show(null);
-  }, [agent]);
+  }, [mon]);
 }
 
-// what goes on for one agent without the owner: its subagents, background
+// what goes on for one mon without the owner: its submons, background
 // jobs and timers
-export function Running({ agent }: { agent: string }): ReactNode {
-  const name = useMontroop((s) => s.team.find((m) => m.id === agent)?.name ?? "");
-  useHold(agent);
+export function Running({ mon }: { mon: string }): ReactNode {
+  const name = useMonhive((s) => s.team.find((m) => m.id === mon)?.name ?? "");
+  useHold(mon);
   return (
     <section className="page">
       <header className="head">
-        <Back to={"/a/" + agent} label="Back to the chat" />
+        <Back to={"/m/" + mon} label="Back to the chat" />
         <h1>Running</h1>
       </header>
       {name === "" ? null : <p className="lede">{name}'s submons, background jobs and timers.</p>}
-      <div className="scroll"><RunList agent={agent} /></div>
+      <div className="scroll"><RunList mon={mon} /></div>
     </section>
   );
 }
 
-export function Todo({ agent }: { agent: string }): ReactNode {
-  const name = useMontroop((s) => s.team.find((m) => m.id === agent)?.name ?? "");
-  useHold(agent);
+export function Todo({ mon }: { mon: string }): ReactNode {
+  const name = useMonhive((s) => s.team.find((m) => m.id === mon)?.name ?? "");
+  useHold(mon);
   return (
     <section className="page">
       <header className="head">
-        <Back to={"/a/" + agent} label="Back to the chat" />
+        <Back to={"/m/" + mon} label="Back to the chat" />
         <h1>Todo</h1>
       </header>
       {name === "" ? null : <p className="lede">{name} keeps its plan here, and what you leave for later.</p>}
-      <div className="scroll"><Todos agent={agent} /></div>
+      <div className="scroll"><Todos mon={mon} /></div>
     </section>
   );
 }
 
 // a pin's line under its text: who it holds for, how long, when last used
 function pin_note(pin: Pin, names: Map<string, string>): ReactNode {
-  const scope = pin.mons === null ? "Shared" : pin.mons.map((id) => names.get(id) ?? id).join(", ");
+  const scope = pin.for === null ? "Shared" : pin.for.map((id) => names.get(id) ?? id).join(", ");
   return <small><Dots parts={[scope, pin.until === null ? "lasting" : "until " + pin.until, "used " + pin.used]} /></small>;
 }
 
-export function MemoryHead({ agent }: { agent: string }): ReactNode {
-  const name = useMontroop((s) => s.team.find((m) => m.id === agent)?.name ?? "");
+export function MemoryHead({ mon }: { mon: string }): ReactNode {
+  const name = useMonhive((s) => s.team.find((m) => m.id === mon)?.name ?? "");
   return (
     <>
       <header className="head">
-        <Back to={"/a/" + agent} label="Back to the chat" />
+        <Back to={"/m/" + mon} label="Back to the chat" />
         <h1>Memory</h1>
       </header>
       {name === "" ? null : <p className="lede">{name}'s context and memory.</p>}
       <nav className="seg gl mb-2" aria-label="Memory">
-        <Link to="/a/$agent/memory" params={{ agent }} replace>Pins</Link>
-        <Link to="/a/$agent/tree" params={{ agent }} hash="view" replace activeOptions={{ includeHash: true }}>View</Link>
-        <Link to="/a/$agent/tree" params={{ agent }} replace activeOptions={{ includeHash: true }}>Tree</Link>
+        <Link to="/m/$mon/memory" params={{ mon }} replace>Pins</Link>
+        <Link to="/m/$mon/tree" params={{ mon }} hash="view" replace activeOptions={{ includeHash: true }}>View</Link>
+        <Link to="/m/$mon/tree" params={{ mon }} replace activeOptions={{ includeHash: true }}>Tree</Link>
       </nav>
     </>
   );
 }
 
-// what is kept: how full the agent's context is, and the pins, each
-// shared or held for some agents, shown all or one scope's (filter: null
-// for all, "" for the shared ones, else an agent's id)
-export function Memory({ agent }: { agent: string }): ReactNode {
-  const team = useMontroop((s) => s.team);
+// what is kept: how full the mon's context is, and the pins, each
+// shared or held for some mons, shown all or one scope's (filter: null
+// for all, "" for the shared ones, else a mon's id)
+export function Memory({ mon }: { mon: string }): ReactNode {
+  const team = useMonhive((s) => s.team);
   const [pins, setPins] = useState<Pin[] | null | undefined>(undefined);
   const [filter, setFilter] = useState<string | null>(null);
   const names = new Map(team.map((m) => [m.id, m.name]));
-  const context = useMontroop((s) => s.agent === agent && s.talk !== null);
+  const context = useMonhive((s) => s.mon === mon && s.talk !== null);
   const all = pins ?? [];
   const scopes: [string | null, string][] = [
     [null, "All"],
-    ...(all.some((p) => p.mons === null) ? [["", "Shared"] as [string, string]] : []),
-    ...team.filter((m) => all.some((p) => p.mons?.includes(m.id) === true)).map((m): [string, string] => [m.id, m.name]),
+    ...(all.some((p) => p.for === null) ? [["", "Shared"] as [string, string]] : []),
+    ...team.filter((m) => all.some((p) => p.for?.includes(m.id) === true)).map((m): [string, string] => [m.id, m.name]),
   ];
   const on = scopes.some(([key]) => key === filter) ? filter : null;
-  const shown = all.filter((p) => on === null || (on === "" ? p.mons === null : p.mons?.includes(on) === true));
-  useHold(agent);
+  const shown = all.filter((p) => on === null || (on === "" ? p.for === null : p.for?.includes(on) === true));
+  useHold(mon);
   const load = (unpin: number | null) => {
     const init = unpin === null ? {} : { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ unpin }) };
     void fetch("/api/pins", init).then((res) => (res.ok ? (res.json() as Promise<Pin[]>) : null), () => null).then(setPins);
@@ -204,9 +204,9 @@ export function Memory({ agent }: { agent: string }): ReactNode {
   useEffect(() => load(null), []);
   return (
     <section className="page">
-      <MemoryHead agent={agent} />
+      <MemoryHead mon={mon} />
       <div className="scroll">
-        <Context agent={agent} label />
+        <Context mon={mon} label />
         {context ? <h2 className="label">Pins</h2> : null}
         <p className="lede pb-3">What your mons learned about you and keep outside the memory's compression, shared with every mon or held for a few.</p>
         {scopes.length < 3 ? null : (

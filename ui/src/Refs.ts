@@ -4,7 +4,7 @@ import * as Md from "../../lib/md.ts";
 
 type Ref = { id: number; label: string };
 
-const KEY = "montroop.refs.";
+const KEY = "monhive.refs.";
 const LABEL = 60;
 
 function stored(): Record<string, Ref[]> {
@@ -16,13 +16,13 @@ function stored(): Record<string, Ref[]> {
 
 export const useRefs = create<Record<string, Ref[]>>(stored);
 
-function put(agent: string, refs: Ref[]): void {
+function put(mon: string, refs: Ref[]): void {
   if (refs.length === 0) {
-    sessionStorage.removeItem(KEY + agent);
+    sessionStorage.removeItem(KEY + mon);
   } else {
-    sessionStorage.setItem(KEY + agent, JSON.stringify(refs));
+    sessionStorage.setItem(KEY + mon, JSON.stringify(refs));
   }
-  useRefs.setState({ [agent]: refs });
+  useRefs.setState({ [mon]: refs });
 }
 
 function label_of(text: string): string {
@@ -32,28 +32,28 @@ function label_of(text: string): string {
 
 export const useAnswer = create<Record<string, string | undefined>>(() => ({}));
 
-export function answer_taken(agent: string): void {
-  useAnswer.setState({ [agent]: undefined });
+export function answer_taken(mon: string): void {
+  useAnswer.setState({ [mon]: undefined });
 }
 
-export function ref_add(agent: string, w: { id: number; text: string }, answer?: string): void {
-  const now = useRefs.getState()[agent] ?? [];
+export function ref_add(mon: string, w: { id: number; text: string }, answer?: string): void {
+  const now = useRefs.getState()[mon] ?? [];
   if (!now.some((r) => r.id === w.id)) {
-    put(agent, [...now, { id: w.id, label: label_of(w.text) }]);
+    put(mon, [...now, { id: w.id, label: label_of(w.text) }]);
   }
   if (answer !== undefined) {
-    useAnswer.setState({ [agent]: answer });
+    useAnswer.setState({ [mon]: answer });
   }
 }
 
-export function ref_drop(agent: string, id: number): void {
-  put(agent, (useRefs.getState()[agent] ?? []).filter((r) => r.id !== id));
+export function ref_drop(mon: string, id: number): void {
+  put(mon, (useRefs.getState()[mon] ?? []).filter((r) => r.id !== id));
 }
 
-export function refs_clear(agent: string): void {
-  put(agent, []);
+export function refs_clear(mon: string): void {
+  put(mon, []);
 }
 
-export function ref_md(agent: string, r: Ref): string {
-  return "[Todo " + r.id + (r.label === "" ? "" : ": " + r.label) + "](/a/" + agent + "/todo#" + r.id + ")";
+export function ref_md(mon: string, r: Ref): string {
+  return "[Todo " + r.id + (r.label === "" ? "" : ": " + r.label) + "](/m/" + mon + "/todo#" + r.id + ")";
 }

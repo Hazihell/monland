@@ -78,7 +78,7 @@ let KEYS: Keys | Broken | undefined;
 
 export namespace Push {
 
-  // who: the agent whose reply it is, its name and chat
+  // who: the mon whose reply it is, its name and chat
   export function notify(db: Database, text: string, who: Who): void {
     browsers(db, text, who);
   }

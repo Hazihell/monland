@@ -13,8 +13,8 @@ export type From = "env" | "file" | "default";
 
 type Made = {
   offer     : Offer;
-  pick      : Pick;
-  compactor : Pick;
+  default_model : Pick;
+  summary_model : Pick;
   context   : number;
   archive   : number;
   worktree  : number;
@@ -38,24 +38,24 @@ export type McpServer = {
   keep    : string[];
 };
 
-export const DIR = config_path(process.env.TROOP_DIR ?? "~/.montroop");
+export const DIR = config_path(process.env.MONHIVE_DIR ?? "~/.monhive");
 
 export const FILE_PATH = DIR + "/config.json";
 
 // the fixed prompts' files, which the installer writes
-export const SHARE = process.platform === "win32" ? (process.env.LOCALAPPDATA ?? os.homedir() + "\\AppData\\Local") + "\\montroop" : (process.env.XDG_DATA_HOME || os.homedir() + "/.local/share") + "/montroop";
+export const SHARE = process.platform === "win32" ? (process.env.LOCALAPPDATA ?? os.homedir() + "\\AppData\\Local") + "\\monhive" : (process.env.XDG_DATA_HOME || os.homedir() + "/.local/share") + "/monhive";
 export const KEYS_PATH = DIR + "/keys.json";
 
 export const SETTINGS: Setting[] = [
-  { key: "vendors",   def: "claude-api",                        server_only: false },
-  { key: "models",    def: LABELS.join(),                       server_only: false },
-  { key: "pick",      def: "claude-api:sonnet-5.5:medium:slow", server_only: false },
-  { key: "compactor", def: "claude-api:sonnet-5.5:medium:slow", server_only: false },
-  { key: "compactor_context", def: "4",                         server_only: false },
-  { key: "thinking",  def: "off",                               server_only: false },
-  { key: "archive_days",  def: "3",                             server_only: false },
-  { key: "worktree_days", def: "14",                            server_only: false },
-  { key: "after",     def: "",                                  server_only: true },
+  { key: "vendors",         def: "claude-api",                        server_only: false },
+  { key: "models",          def: LABELS.join(),                       server_only: false },
+  { key: "default_model",   def: "claude-api:sonnet-5.5:medium:slow", server_only: false },
+  { key: "summary_model",   def: "claude-api:sonnet-5.5:medium:slow", server_only: false },
+  { key: "summary_context", def: "4",                                 server_only: false },
+  { key: "thinking",        def: "off",                               server_only: false },
+  { key: "archive_days",    def: "3",                                 server_only: false },
+  { key: "worktree_days",   def: "14",                                server_only: false },
+  { key: "after",           def: "",                                  server_only: true },
 ];
 
 const USABLE: Record<Vendor, string> = {
@@ -71,7 +71,7 @@ const DEFAULT_MODEL: Record<Vendor, string> = {
   "openai-api" : "gpt-6.2-sol",
 };
 
-const NONE     = "Not signed in and no API key: sign in with `troop serve claude login` (or `troop serve chatgpt login`) on the server, or set a key in Settings";
+const NONE     = "Not signed in and no API key: sign in with `monhive serve claude login` (or `monhive serve chatgpt login`) on the server, or set a key in Settings";
 const NONE_WHY = "not signed in, no key";
 
 export const VARS: Record<string, string> = {
@@ -91,7 +91,7 @@ const HOME = process.env.HOME || os.homedir();
 // with no CLAUDE_CONFIG_DIR, its global config beside it (~/.claude.json)
 export const CLAUDE_HOME = path.join(HOME, ".claude");
 
-// the Claude account an agent takes unless set to another: CLAUDE_HOME's
+// the Claude account a mon takes unless set to another: CLAUDE_HOME's
 export const PERSONAL = "personal";
 
 // another Claude account's name, its sign-in in DIR/claude-<name>
@@ -107,7 +107,7 @@ export const CODEX_HOME = DIR + "/codex";
 // the codex Codex runs ("": the one on PATH)
 export const CODEX      = config_path(config_get("codex", ""));
 
-// the agent-browser a subagent's browser runs ("": the one on PATH)
+// the agent-browser a submon's browser runs ("": the one on PATH)
 export const AGENT_BROWSER = config_path(config_get("agent_browser", ""));
 
 const ENV_KEYS: Record<string, string> = Object.fromEntries(Object.entries(VARS).map(([name, v]) => [name, config_key(v)]));
@@ -125,24 +125,24 @@ export const OFFER: Offer = MADE.offer;
 
 export let   AFTER      = MADE.after;
 export let   THINKING   = MADE.thinking;
-export let   PICK       = MADE.pick;
+export let   PICK       = MADE.default_model;
 
-export let   COMPACTOR  = MADE.compactor;
-export let   COMPACTOR_CONTEXT = MADE.context;
+export let   SUMMARY_MODEL  = MADE.summary_model;
+export let   SUMMARY_CONTEXT = MADE.context;
 export let   ARCHIVE_DAYS  = MADE.archive;
 export let   WORKTREE_DAYS = MADE.worktree;
-// the MCP servers switched off in Settings, for every agent (config.json's mcp_off)
+// the MCP servers switched off in Settings, for every mon (config.json's mcp_off)
 export let   MCP_OFF    = MADE.off;
 
 
 export const MEDIA_MAX  = (Number(config_get("media_mb", "")) || 1024) * 2 ** 20;
 
-const MCP_VAR = config_env_taken("TROOP_MCP");
+const MCP_VAR = config_env_taken("MONHIVE_MCP");
 export const MCP_ENV_NOTE: string | null = config_mcp_some(MCP_VAR)
-  ? "TROOP_MCP is set, but troop serve runs no MCP servers, so they are left out: put them in the mcp of a device's own ~/.montroop/config.json (for this computer, run troop device beside the server)."
+  ? "MONHIVE_MCP is set, but monhive serve runs no MCP servers, so they are left out: put them in the mcp of a device's own ~/.monhive/config.json (for this computer, run monhive device beside the server)."
   : null;
 export const MCP_FILE_STARTUP_NOTE: string | null = config_mcp_some(FILE.mcp)
-  ? "troop serve runs no MCP servers: the mcp in " + FILE_PATH + " runs only on a Montroop device that reads this file (troop device beside the server)."
+  ? "monhive serve runs no MCP servers: the mcp in " + FILE_PATH + " runs only on a Monhive device that reads this file (monhive device beside the server)."
   : null;
 
 function config_env_taken(name: string): string | undefined {
@@ -157,7 +157,7 @@ export function config_value(file: Record<string, unknown>, key: string): string
 
 export function config_default(file: Record<string, unknown>, key: string): { value: string; why: string } {
   const def = SETTINGS.find((s) => s.key === key)?.def ?? "";
-  if (key !== "vendors" && key !== "pick" && key !== "compactor") {
+  if (key !== "vendors" && key !== "default_model" && key !== "summary_model") {
     return { value: def, why: "" };
   }
   return key === "vendors" ? config_default_vendors(file, def, config_usable()) : config_default_pick(file, def, config_usable());
@@ -183,10 +183,10 @@ function config_default_pick(file: Record<string, unknown>, def: string, usable:
 }
 
 function config_named(file: Record<string, unknown>): Vendor[] {
-  const set = ["pick", "compactor"].map((key) => config_env_value(key) ?? config_str(file[key]) ?? "");
+  const set = ["default_model", "summary_model"].map((key) => config_env_value(key) ?? config_str(file[key]) ?? "");
   let profiles: unknown = file.profiles;
   try {
-    profiles = process.env.TROOP_PROFILES === undefined ? profiles : JSON.parse(process.env.TROOP_PROFILES);
+    profiles = process.env.MONHIVE_PROFILES === undefined ? profiles : JSON.parse(process.env.MONHIVE_PROFILES);
   } catch {
     profiles = null;
   }
@@ -204,7 +204,7 @@ export function config_keep(vendors: string[]): void {
   try {
     config_reload();
   } catch (err) {
-    console.error("troop: " + err_why(err));
+    console.error("monhive: " + err_why(err));
   }
 }
 
@@ -276,13 +276,13 @@ export function config_follow(): boolean {
     config_reload();
     return true;
   } catch (err) {
-    console.error("troop: the sign-ins changed, but " + err_why(err));
+    console.error("monhive: the sign-ins changed, but " + err_why(err));
     return false;
   }
 }
 
 function config_env_value(key: string): string | undefined {
-  return process.env["TROOP_" + key.toUpperCase()];
+  return process.env["MONHIVE_" + key.toUpperCase()];
 }
 
 function config_str(x: unknown): string | undefined {
@@ -346,9 +346,9 @@ export function config_make(file: Record<string, unknown>): Made {
   offer.profiles = config_profiles(file, offer);
   return {
     offer,
-    pick      : config_run("pick", config_value(file, "pick"), offer),
-    compactor : config_run("compactor", config_value(file, "compactor"), offer),
-    context   : config_context(config_value(file, "compactor_context")),
+    default_model : config_run("default_model", config_value(file, "default_model"), offer),
+    summary_model : config_run("summary_model", config_value(file, "summary_model"), offer),
+    context   : summary_context_read(config_value(file, "summary_context")),
     archive   : config_days(file, "archive_days"),
     worktree  : config_days(file, "worktree_days"),
     after     : config_value(file, "after"),
@@ -369,10 +369,10 @@ export function config_mcp_off(off: string[]): void {
   config_reload();
 }
 
-function config_context(text: string): number {
+function summary_context_read(text: string): number {
   const kb = Number(text.trim());
   if (!/^\d+$/.test(text.trim()) || kb < 1 || kb > 128) {
-    throw new Error("config: compactor_context is no whole number of KB from 1 to 128: " + text);
+    throw new Error("config: summary_context is no whole number of KB from 1 to 128: " + text);
   }
   return kb * 1000;
 }
@@ -400,7 +400,7 @@ function config_run(key: string, text: string, offer: Offer): Pick {
 }
 
 function config_profiles(file: Record<string, unknown>, offer: Offer): Record<string, Fall[]> {
-  const env = process.env.TROOP_PROFILES;
+  const env = process.env.MONHIVE_PROFILES;
   const all: unknown = env === undefined ? file.profiles ?? {} : JSON.parse(env);
   if (!rec(all)) {
     throw new Error("config: profiles is no object of names, each a list of models");
@@ -511,7 +511,7 @@ function config_server(name: string, s: unknown, device: string): McpServer {
     }
     return { ...server, url: s.url, headers: map(s.headers, "headers") };
   }
-  throw bad("has type " + JSON.stringify(type) + "; Montroop runs stdio and http (streamable HTTP) servers");
+  throw bad("has type " + JSON.stringify(type) + "; Monhive runs stdio and http (streamable HTTP) servers");
 }
 
 function config_key(name: string): string {
@@ -531,9 +531,9 @@ export function config_reload(): void {
   OFFER.vendors = made.offer.vendors;
   OFFER.models = made.offer.models;
   OFFER.profiles = made.offer.profiles;
-  PICK = made.pick;
-  COMPACTOR = made.compactor;
-  COMPACTOR_CONTEXT = made.context;
+  PICK = made.default_model;
+  SUMMARY_MODEL = made.summary_model;
+  SUMMARY_CONTEXT = made.context;
   ARCHIVE_DAYS = made.archive;
   WORKTREE_DAYS = made.worktree;
   AFTER = made.after;

@@ -10,8 +10,8 @@ import { Mcp, NAME_MOST, type Lease, type Servers } from "./Mcp.ts";
 import { Memory } from "./Memory.ts";
 import { Search } from "./Search.ts";
 import { Holders } from "./Holders.ts";
-import { REQUEST, Sessions } from "./Sessions.ts";
-import { Subagents } from "./Subagents.ts";
+import { REQUEST, Submons } from "./Submons.ts";
+import { SubmonTool } from "./SubmonTool.ts";
 import { PARTS } from "./Brief.ts";
 import { MINUTES } from "./Setup.ts";
 import * as Prompts from "./Prompts.ts";
@@ -22,7 +22,7 @@ import * as Pins from "./Pins.ts";
 import { STATES, Todo } from "./Todo.ts";
 import { err_why } from "./lib/err.ts";
 import { get, list as items, text_of } from "./lib/json.ts";
-import { wake_relayed, wake_text } from "./lib/wake.ts";
+import { delivery_relayed, delivery_text } from "./lib/delivery.ts";
 import { MCP_PREFIX } from "./Wire.ts";
 
 type Device = {
@@ -39,7 +39,7 @@ type Device = {
 
 type Running = { link_id: string; request: DeviceRequest; out: Promise<Out>; end: (out: Out) => void };
 
-// a device's request a server before this one started for a subagent's
+// a device's request a server before this one started for a submon's
 // call, kept till the call asks for it again: its device's request again once
 // the device is back (tracked), its result out; settled: its outcome told
 // unknown, its device not back in time
@@ -47,33 +47,33 @@ type Kept = { device: string; request: DeviceRequest; out: Promise<Out>; end: (o
 
 type Link = { send: (msg: object) => void; live: () => boolean; work: string; scratch: string | null; shell: string | null };
 
-// who makes a call of an agent's tools: the agent itself, a script calling
-// as the agent with its token (Script), or one of its subagents (Sessions)
-export type By = { as: "agent" } | { as: "script"; token: string } | { as: "subagent"; id: string };
+// who makes a call of a mon's tools: the mon itself, a script calling
+// as the mon with its token (Script), or one of its submons (Submons)
+export type By = { as: "mon" } | { as: "script"; token: string } | { as: "submon"; id: string };
 
-const AGENT: By = { as: "agent" };
+const MON: By = { as: "mon" };
 
 // what became of a run timer's run: its command ended, exit 0 or not, or
 // it was killed with its device
 export type Ran = "ok" | "failed" | "gone";
 
-// an agent's place at the tools: its memory, and its chat's hooks; ran: a
+// a mon's place at the tools: its memory, and its chat's hooks; ran: a
 // job a run timer started (tag: what it started it with) ended
-export type Seat = {
+export type MonTools = {
   mem    : Memory;
   note   : (text: string) => void;
   report : (text: string) => void;
   timed  : () => void;
   ran    : (tag: string, ran: Ran, text: string) => void;
   message: (to: string, text: string, script: string) => Promise<Out>;
-  // the agents tool, for an agent whose Manage agents setting is on
-  agents : { on: () => boolean; run: (args: Record<string, unknown>) => Out };
-  // the settings tool, an agent's own
+  // the mons tool, for a mon whose Manage mons setting is on
+  mons : { on: () => boolean; run: (args: Record<string, unknown>) => Out };
+  // the settings tool, a mon's own
   settings: (args: Record<string, unknown>) => Out;
 };
 
-// what the agents share: their notes on devices and MCP servers go to the
-// oldest active agent
+// what the mons share: their notes on devices and MCP servers go to the
+// oldest active mon
 type Hub = {
   note   : (text: string) => void;
   change : () => void;
@@ -82,12 +82,12 @@ type Hub = {
 
 export type Tools = {
   devices : Map<string, Device>;
-  seats   : Map<string, Seat>;
+  mons   : Map<string, MonTools>;
   mcp     : Servers;
   leases    : Map<string, Lease>;
   left    : boolean;
   hub     : Hub;
-  // the tools last left out of an agent's list for their names' length
+  // the tools last left out of a mon's list for their names' length
   short   : Map<string, string>;
   kept    : Map<string, Kept>;
   // when the server started
@@ -103,30 +103,30 @@ const LOOK = 3000;
 // the most a notification says
 const NOTIFY = 1000;
 
-// the tools a script may call as its token's agent's (Script)
-const SCRIPTED = ["message", "subagent", "notify"];
+// the tools a script may call as its token's mon's (Script)
+const SCRIPTED = ["message", "submon", "notify"];
 
 const OWN: Spec[] = [
-  spec("zoom", "Open the line id+n of the view into the two lines of n/2 under it; n = 1 gives the message whole, with its images. A long text comes in pages from character at, saying where to go on. With agent, a line of that agent's memory, by its name.", { id: INT, n: INT, at: INT, agent: STR }, ["id"]),
+  spec("zoom", "Open the line id+n of the view into the two lines of n/2 under it; n = 1 gives the message whole, with its images. A long text comes in pages from character at, saying where to go on. With mon, a line of that mon's memory, by its name.", { id: INT, n: INT, at: INT, mon: STR }, ["id"]),
   spec("search", "Search every message in this chat for a literal, case-insensitive word or phrase (1–500 characters), however old. Returns oldest first: message id, UTC date, kind and a short matching excerpt; zoom(id, 1) opens the full message. since/until are inclusive YYYY-MM-DD dates. limit defaults to 20, at most 100. after continues after a message id. No regular expressions.", { query: STR, since: STR, until: STR, limit: INT, after: INT }, ["query"]),
   spec("date", "The date and time of message id.", { id: INT }, ["id"]),
 ];
-const todo = (sub: boolean): Spec => spec("todo", "Your todo list, kept across turns, summaries and server restarts, and shown to the user, who may tick, add and edit items too. Keep it for work of several steps or topics, and for what the user leaves for later: add items as they come up, set the one you work on doing and each done once it is, so it always shows where things stand. " + (sub ? "Its open and doing items" : "Set an item waiting for what needs the user (an answer, a decision, an approval): it is listed for them with every agent's waiting items on one screen. Its text says what you need from them, with the full link when there is one; its note, if you want one, holds proof, options or longer context (markdown, at most 2000 characters; \"\": none), and only show gives it back. It may carry options, up to 4 short answers (one line, at most 80 characters each) the user can pick with a tap; they go once it stops waiting. Waiting is only a label and never blocks you: go on with other work. A message of the user's that links the item (/a/<your id>/todo#<id>) is about it; the item stays waiting until you set it open, doing or done once you acted on the answer. Its open, doing and waiting items") + " are put in your context as you work, outside any summary; done ones only the user sees. show: the list as it is now, the user's changes too. add: items, each with its text and, to group it by, a topic. update: items by id, only the fields given change (topic \"\": none). move: the item id to position to (1: the top). remove: items by ids. Each answers with the whole list.", {
+const todo = (sub: boolean): Spec => spec("todo", "Your todo list, kept across turns, summaries and server restarts, and shown to the user, who may tick, add and edit items too. Keep it for work of several steps or topics, and for what the user leaves for later: add items as they come up, set the one you work on doing and each done once it is, so it always shows where things stand. " + (sub ? "Its open and doing items" : "Set an item waiting for what needs the user (an answer, a decision, an approval): it is listed for them with every mon's waiting items on one screen. Its text says what you need from them, with the full link when there is one; its note, if you want one, holds proof, options or longer context (markdown, at most 2000 characters; \"\": none), and only show gives it back. It may carry options, up to 4 short answers (one line, at most 80 characters each) the user can pick with a tap; they go once it stops waiting. Waiting is only a label and never blocks you: go on with other work. A message of the user's that links the item (/m/<your id>/todo#<id>) is about it; the item stays waiting until you set it open, doing or done once you acted on the answer. Its open, doing and waiting items") + " are put in your context as you work, outside any summary; done ones only the user sees. show: the list as it is now, the user's changes too. add: items, each with its text and, to group it by, a topic. update: items by id, only the fields given change (topic \"\": none). move: the item id to position to (1: the top). remove: items by ids. Each answers with the whole list.", {
   action : { type: "string", enum: ["show", "add", "update", "move", "remove"] },
   items  : { type: "array", items: { type: "object", properties: { id: INT, text: STR, state: { type: "string", enum: STATES.filter((s) => !sub || s !== "waiting") }, topic: STR, ...(sub ? {} : { note: STR, options: { type: "array", items: STR } }) } } },
   id     : INT,
   to     : INT,
   ids    : { type: "array", items: INT },
 }, ["action"]);
-// the subagent tool's setup action
-const SETUP = "setup: what each new worktree of a repo runs before its first turn, so it doesn't start bare (no dependencies, no gitignored env files): repo and command set it, an empty command clears it, no command shows it, no repo lists them all. The command runs in the worktree with your shell, with TROOP_REPO (the repo's main checkout) and TROOP_WORKTREE set, for at most " + MINUTES + " minutes, after the gitignored files the repo's .worktreeinclude names are copied in; one that fails is told to the worker in its first message, with its last lines.";
-const COMMAND = { type: "string", description: "Setup: a shell command, such as cp \"$TROOP_REPO\"/.env* . 2>/dev/null; bun install --frozen-lockfile" };
-const UNSCHEDULE = spec("unschedule", "Cancel a schedule, by its id.", { id: STR }, ["id"]);
+// the submon tool's setup action
+const SETUP = "setup: what each new worktree of a repo runs before its first turn, so it doesn't start bare (no dependencies, no gitignored env files): repo and command set it, an empty command clears it, no command shows it, no repo lists them all. The command runs in the worktree with your shell, with MONHIVE_REPO (the repo's main checkout) and MONHIVE_WORKTREE set, for at most " + MINUTES + " minutes, after the gitignored files the repo's .worktreeinclude names are copied in; one that fails is told to the submon in its first message, with its last lines.";
+const COMMAND = { type: "string", description: "Setup: a shell command, such as cp \"$MONHIVE_REPO\"/.env* . 2>/dev/null; bun install --frozen-lockfile" };
+const UNSCHEDULE = spec("unschedule", "Cancel a timer, by its id.", { id: STR }, ["id"]);
 const ZONE = { type: "string", description: "An IANA time zone, such as Europe/Amsterdam or UTC." };
-// built at each listing: the subagent tool names the models offered now,
-// which Settings change while Montroop runs
-const boss = (): Spec[] => [
-  spec("schedule", "Schedule a message to yourself (action wake, the default): at its time it reaches you as a new message from the timer, starting \"[Timer id]\", and starts a turn as a report does, whether or not the user is online. Write the message as the task to do then, whole: by then this turn is far back in the view. Or a command (action run): at its time it runs on device as a background job of yours, with TROOP_TOKEN and TROOP_URL set so it can call `troop message`, `troop notify` and `troop subagent` as you, and wakes no one: the script decides whether to (its message is only a label). A run its device is offline for runs once the device is back; one still running when the next comes skips that one; you get one message when failures runs in a row failed, and another only after a run succeeds. Give `at` for once, or `cron` for again and again, and the time zone both are read in (the user's).", {
+// built at each listing: the submon tool names the models offered now,
+// which Settings change while Monhive runs
+const mon_tools = (): Spec[] => [
+  spec("schedule", "Schedule a message to yourself (action wake, the default): at its time it reaches you as a new message from the timer, starting \"[Timer id]\", and starts a turn as a report does, whether or not the user is online. Write the message as the task to do then, whole: by then this turn is far back in the view. Or a command (action run): at its time it runs on device as a background job of yours, with MONHIVE_TOKEN and MONHIVE_URL set so it can call `monhive message`, `monhive notify` and `monhive submon` as you, and wakes no one: the script decides whether to (its message is only a label). A run its device is offline for runs once the device is back; one still running when the next comes skips that one; you get one message when failures runs in a row failed, and another only after a run succeeds. Give `at` for once, or `cron` for again and again, and the time zone both are read in (the user's).", {
     action  : { type: "string", enum: ["wake", "run"] },
     message : STR,
     at      : { type: "string", description: "Once: YYYY-MM-DD HH:MM, in zone." },
@@ -136,43 +136,43 @@ const boss = (): Spec[] => [
     command : { type: "string", description: "Run: a shell command, run in your scratch folder there." },
     failures: { type: "integer", description: "Run: how many runs in a row fail before you're told; default 3." },
   }, ["zone"]),
-  spec("schedules", "List the chat's schedules: id, when each comes next, its message or command.", {}, []),
+  spec("schedules", "List the chat's timers: id, when each comes next, its message or command.", {}, []),
   UNSCHEDULE,
-  spec("message", "Message another agent of the team, by name. Only send useful messages: no thanks, confirmations, acknowledgements. A message that needs no answer gets none. It lands in their chat as a new message from you, starting \"[your name]\", and starts a turn there; one at work gets it right after its current tool calls. No one answers by itself: the only way to answer an agent is to call message to it, and your plain reply stays in your own chat, for the user. A subagent's message is answered with the subagent tool, never with this one.", { agent: STR, text: STR }, ["agent", "text"]),
+  spec("message", "Message another mon of the team, by name. Only send useful messages: no thanks, confirmations, acknowledgements. A message that needs no answer gets none. It lands in their chat as a new message from you, starting \"[your name]\", and starts a turn there; one at work gets it right after its current tool calls. No one answers by itself: the only way to answer a mon is to call message to it, and your plain reply stays in your own chat, for the user. A submon's message is answered with the submon tool, never with this one.", { mon: STR, text: STR }, ["mon", "text"]),
   spec("pin", "Change the pins, listed under Pinned: add one (text, from: the id of the message it came from, until: YYYY-MM-DD for a temporary one, for: who it holds for), replace one by id (only the fields given change; for moves it), unpin some by ids, or mark some used by ids.", {
     action : { type: "string", enum: ["add", "replace", "unpin", "used"] },
     text   : STR,
     from   : INT,
     until  : { type: "string", description: "YYYY-MM-DD: the last day a temporary pin holds." },
-    for    : { type: "array", items: STR, description: "Who it holds for, with their subagents: [\"all\"] for the whole team, or agents' names (\"me\": you); by default you alone." },
+    for    : { type: "array", items: STR, description: "Who it holds for, with their submons: [\"all\"] for the whole team, or mons' names (\"me\": you); by default you alone." },
     id     : INT,
     ids    : { type: "array", items: INT },
   }, ["action"]),
-  SUBAGENT(false),
-  spec("notify", "Send the user a notification now, on every device where they turned notifications on: text, and url, what a tap opens (a page of this app, such as /a/<your id>, or a web address; by default your chat). Your replies notify them already when they're away: use this only for what they asked to be told of.", { text: STR, url: STR }, ["text"]),
-  spec("resume", "Wake every call on this server waiting for an AI service's usage limit (other turns, summaries), when the user says a limit was reset early. Each asks again once; one still limited waits again.", {}, []),
+  SUBMON(false),
+  spec("notify", "Send the user a notification now, on every device where they turned notifications on: text, and url, what a tap opens (a page of this app, such as /m/<your id>, or a web address; by default your chat). Your replies notify them already when they're away: use this only for what they asked to be told of.", { text: STR, url: STR }, ["text"]),
+  spec("limits_reset", "Wake every call on this server waiting for an AI service's usage limit (other turns, summaries), when the user says a limit was reset early. Each asks again once; one still limited waits again.", {}, []),
 ];
-// the subagent tool: an agent's, or (lead) a lead's, whose workers lead none
-const SUBAGENT = (lead: boolean): Spec => spec("subagent", "Subagents: workers of your own, each on one task, that run on their own for as long as it takes, through server restarts, each in its own folder on this server's computer (with a repo, its own worktree), with that computer's tools of its provider (files, shell, web) and Montroop's device tools. start: tasks, started at once in one call, their names returned at once; none starts while this computer is nearly out of memory. How many is your judgment: estimate what each needs from the project and the work (builds, installs, browsers and test suites take cores and gigabytes each; reading, searching and reviewing take little), leave room for other agents and the user's own work, mind the usage limits (many at once reach them sooner), and start fewer when unsure: more can start as these finish. Each turn, start and list tell this computer's free cores and memory and what the running ones use; list and read tell what each uses now and the most it used in its run (after a while, and kept once it ends), so you learn what a kind of task costs. It asks no one, and never waits on you while it runs: what it can't settle comes in its result. You get a message \"[Subagent name] done: …\" with its last reply, its result, once its work is over" + (lead ? "" : " (a lead's, once none of its workers runs and no schedule or message of its is left)") + ", \"failed: …\" at once" + (lead ? "" : " (a lead's workers go on)") + ", or \"stopped: …\" if someone else stops it; and \"[Subagent name] says: …\" for each message it sends you while it works; " + (lead ? "each reaches you in your run, or starts your next run once this one is over, so end your run rather than wait for one, read it to check, or schedule a check. Your own result reaches your agent only once none of your workers runs and no schedule or message of yours is left." : "each starts your turn, so don't wait for one, read it to check, or schedule a check.") + " send: a message (text) to it, by name: mode steer (default: into its work now) or queue (for its next run, once this one ends); to one done or stopped it starts a new run where it left off. A task, or a message that starts a run (queued, or to one done or stopped), that starts with a skill's /name invokes that skill as the user typing it would, on a Claude or ChatGPT plan: the user's skills and its provider's own. read: its state, what it waits on, what it uses, its result and its latest lines; after (a line's number) and n for its log from there. stop: stop it at once (why: for its record; its folder stays)" + (lead ? "" : "; a lead's workers stop with it and its schedules are cancelled, its run over or not") + ". list: your subagents" + (lead ? "" : ", each lead's workers under it") + ", with what each uses, and this computer's free cores and memory. archive: remove its folder, worktree and branch once its work is merged or not wanted (force: even with commits or changes found nowhere else); a repo's gitignored paths that tools make again can be listed with `git config --add troop.rebuildable PATH` in the repo, so archiving deletes them" + (lead ? "." : "; a lead's workers are archived with it. " + SETUP), {
+// the submon tool: a mon's, or (lead) a lead's, whose submons lead none
+const SUBMON = (lead: boolean): Spec => spec("submon", "Your submons, each on one task, run on their own for as long as it takes, through server restarts, each in its own folder on this server's computer (with a repo, its own worktree), with that computer's tools of its provider (files, shell, web) and Monhive's device tools. start: tasks, started at once in one call, their names returned at once; none starts while this computer is nearly out of memory. How many is your judgment: estimate what each needs from the project and the work (builds, installs, browsers and test suites take cores and gigabytes each; reading, searching and reviewing take little), leave room for other mons and the user's own work, mind the usage limits (many at once reach them sooner), and start fewer when unsure: more can start as these finish. Each turn, start and list tell this computer's free cores and memory and what the running ones use; list and read tell what each uses now and the most it used in its run (after a while, and kept once it ends), so you learn what a kind of task costs. It asks no one, and never waits on you while it runs: what it can't settle comes in its result. You get a message \"[Submon name] done: …\" with its last reply, its result, once its work is over" + (lead ? "" : " (a lead's, once none of its submons runs and no timer or message of its is left)") + ", \"failed: …\" at once" + (lead ? "" : " (a lead's submons go on)") + ", or \"stopped: …\" if someone else stops it; and \"[Submon name] says: …\" for each message it sends you while it works; " + (lead ? "each reaches you in your run, or starts your next run once this one is over, so end your run rather than wait for one, read it to check, or schedule a check. Your own result reaches your mon only once none of your submons runs and no timer or message of yours is left." : "each starts your turn, so don't wait for one, read it to check, or schedule a check.") + " send: a message (text) to it, by name: mode steer (default: into its work now) or queue (for its next run, once this one ends); to one done or stopped it starts a new run where it left off. A task, or a message that starts a run (queued, or to one done or stopped), that starts with a skill's /name invokes that skill as the user typing it would, on a Claude or ChatGPT plan: the user's skills and its provider's own. read: its state, what it waits on, what it uses, its result and its latest lines; after (a line's number) and n for its log from there. stop: stop it at once (why: for its record; its folder stays)" + (lead ? "" : "; a lead's submons stop with it and its timers are cancelled, its run over or not") + ". list: your submons" + (lead ? "" : ", each lead's submons under it") + ", with what each uses, and this computer's free cores and memory. archive: remove its folder, worktree and branch once its work is merged or not wanted (force: even with commits or changes found nowhere else); a repo's gitignored paths that tools make again can be listed with `git config --add monhive.rebuildable PATH` in the repo, so archiving deletes them" + (lead ? "." : "; a lead's submons are archived with it. " + SETUP), {
   action  : { type: "string", enum: ["start", "send", "read", "stop", "list", "archive", ...(lead ? [] : ["setup"])] },
   tasks   : { type: "array", items: { type: "object", properties: {
     task   : { type: "string", description: "Its whole brief: it knows only this, what the other options give it, and the pins." },
-    name   : { type: "string", description: "1 to 40 lowercase letters, digits and dashes, none of " + (lead ? "your agent's" : "your") + " other subagents'; by default a new one." },
-    model  : { type: "string", description: "Its model, one offered here; by default, " + (lead ? "your agent's" : "yours") + ". Set it only when the user asks for that model or vendor, since another vendor may cost more. A repo needs a Claude plan's model." },
-    effort : { type: "string", description: "How hard it thinks, one of its model's own levels (" + Subagents.efforts() + "); by default, as hard as " + (lead ? "your agent" : "you") + ", or its model's default level if it has no level of that name." },
-    memory : { type: "boolean", description: "Whether it starts with " + (lead ? "your agent's" : "your") + " view and can zoom, search and date " + (lead ? "its" : "your") + " memory; by default true without a repo, false with one." },
+    name   : { type: "string", description: "1 to 40 lowercase letters, digits and dashes, none of " + (lead ? "your mon's" : "your") + " other submons'; by default a new one." },
+    model  : { type: "string", description: "Its model, one offered here; by default, " + (lead ? "your mon's" : "yours") + ". Set it only when the user asks for that model or vendor, since another vendor may cost more. A repo needs a Claude plan's model." },
+    effort : { type: "string", description: "How hard it thinks, one of its model's own levels (" + SubmonTool.efforts() + "); by default, as hard as " + (lead ? "your mon" : "you") + ", or its model's default level if it has no level of that name." },
+    memory : { type: "boolean", description: "Whether it starts with " + (lead ? "your mon's" : "your") + " view and can zoom, search and date " + (lead ? "its" : "your") + " memory; by default true without a repo, false with one." },
     repo   : { type: "string", description: "A git repo's folder on this server's computer (~ is the home folder): it works in its own worktree, on a new branch (branch) from base. Without, in a folder of its own." },
     base   : { type: "string", description: "The ref its worktree starts from; by default the repo's HEAD." },
-    branch : { type: "string", description: "With repo and write true: its new branch's name, one the repo doesn't have yet; default troop/<name>." },
+    branch : { type: "string", description: "With repo and write true: its new branch's name, one the repo doesn't have yet; default monhive/<name>." },
     write  : { type: "boolean", description: "false: a worktree at base on no branch, its edit tools denied, removed when its run ends: for reviews and research. Default true." },
     mcp    : { type: "boolean", description: "Whether it gets the devices' MCP tools; default true." },
     browser: { type: "boolean", description: "Whether it gets a headless browser of its own (when agent-browser is on this server's computer); default true." },
-    context: { type: "array", items: { type: "string", enum: [...PARTS] }, description: "In place of memory, mcp and browser: every part of " + (lead ? "your agent's" : "your") + " context it starts with (view: " + (lead ? "its" : "your") + " view and memory tools; pins; devices: the devices and their tools; skills; mcp; browser). [] for a bare worker: only its brief, how to report, its todo list and its provider's own tools. Default: as memory, mcp and browser say, the rest all." },
-    report : { type: "string", enum: ["agent", "none"], description: "none: nothing it does wakes you; read it for its result. Default agent: it reports to you." },
+    parts  : { type: "array", items: { type: "string", enum: [...PARTS] }, description: "In place of memory, mcp and browser: every part of " + (lead ? "your mon's" : "your") + " context it starts with (view: " + (lead ? "its" : "your") + " view and memory tools; pins; devices: the devices and their tools; skills; mcp; browser). [] for a bare submon: only its brief, how to report, its todo list and its provider's own tools. Default: as memory, mcp and browser say, the rest all." },
+    report : { type: "string", enum: ["mon", "none"], description: "none: nothing it does wakes you; read it for its result. Default mon: it reports to you." },
     ephemeral: { type: "boolean", description: "true: archived once its run is over, its folder and transcript removed, its record kept. Default false." },
-    ...(lead ? {} : { subagents: { type: "boolean", description: "true: it leads workers of its own, for work that outlasts one run, such as a program of changes it hands out, checks and sees through: it gets this tool (its workers get none) and the schedule tool, for wakes of its own; its workers' ends and its schedules each reach it in its run, or start its next one. Not with ephemeral. Default false." } }),
+    ...(lead ? {} : { lead: { type: "boolean", description: "true: a lead, which starts submons of its own, for work that outlasts one run, such as a program of changes it hands out, checks and sees through: it gets this tool (its submons get none) and the schedule tool, for timers of its own; its submons' ends and its timers each reach it in its run, or start its next one. Not with ephemeral. Default false." } }),
   }, required: ["task"] } },
-  name    : { type: "string", description: "The subagent's name, for send, read, stop and archive." },
+  name    : { type: "string", description: "The submon's name, for send, read, stop and archive." },
   text    : STR,
   mode    : { type: "string", enum: ["steer", "queue"] },
   request : { type: "string", description: REQUEST },
@@ -182,32 +182,32 @@ const SUBAGENT = (lead: boolean): Spec => spec("subagent", "Subagents: workers o
   force   : { type: "boolean" },
   ...(lead ? {} : { repo: { type: "string", description: "Setup: the repo's folder (~ is the home folder)." }, command: COMMAND }),
 }, ["action"]);
-// what a subagent that reports to whoever started it gets beside its tools
-const MESSAGE = spec("message", "Message whoever started you, now, while you work: it reaches them as \"[Subagent <your name>] says: …\", and you don't wait for an answer. Only for what they need before your result, which reaches them by itself once you're done.", { text: STR }, ["text"]);
-// what a lead gets beside a subagent's tools: its subagent tool, and wakes
+// what a submon that reports to whoever started it gets beside its tools
+const MESSAGE = spec("message", "Message whoever started you, now, while you work: it reaches them as \"[Submon <your name>] says: …\", and you don't wait for an answer. Only for what they need before your result, which reaches them by itself once you're done.", { text: STR }, ["text"]);
+// what a lead gets beside a submon's tools: its submon tool, and timers
 // of its own
 const LEAD = (): Spec[] => [
-  SUBAGENT(true),
-  spec("schedule", "Schedule a message to yourself: at its time it reaches you as a new message from the timer, starting \"[Timer id]\", in your run if you're at work, else it starts your next run. Write the message as the task to do then, whole: by then this run is far back. Give `at` for once, or `cron` for again and again, and the time zone both are read in. Your schedules are cancelled when you're stopped or archived.", {
+  SUBMON(true),
+  spec("schedule", "Schedule a message to yourself: at its time it reaches you as a new message from the timer, starting \"[Timer id]\", in your run if you're at work, else it starts your next run. Write the message as the task to do then, whole: by then this run is far back. Give `at` for once, or `cron` for again and again, and the time zone both are read in. Your timers are cancelled when you're stopped or archived.", {
     message : STR,
     at      : { type: "string", description: "Once: YYYY-MM-DD HH:MM, in zone." },
     cron    : { type: "string", description: "Again and again: minute hour day month weekday, as cron, in zone (\"0 * * * *\": hourly), its times at least 5 minutes apart." },
     zone    : ZONE,
   }, ["message", "zone"]),
-  spec("schedules", "List your schedules: id, when each comes next, its message.", {}, []),
+  spec("schedules", "List your timers: id, when each comes next, its message.", {}, []),
   UNSCHEDULE,
 ];
-const AGENTS = spec("agents", "Manage the team's agents: list them (archived ones too), show one's settings by name, its system prompt included, create one (name, about: one line for the chat list and the other agents, prompt: its system prompt, by default the standard one), edit one by name, yourself too (only the fields given change; the answer says what changed), archive one by name (its chat and memory stay, and Settings or restore brings it back) or restore an archived one. No agent is ever deleted here. Create, edit, archive or restore only when the user asked for that change, or agreed to what you proposed; to brief a new agent, message it after creating it.", {
+const MONS = spec("mons", "Manage the team's mons: list them (archived ones too), show one's settings by name, its system prompt included, create one (name, about: one line for the chat list and the other mons, prompt: its system prompt, by default the standard one), edit one by name, yourself too (only the fields given change; the answer says what changed), archive one by name (its chat and memory stay, and Settings or restore brings it back) or restore an archived one. No mon is ever deleted here. Create, edit, archive or restore only when the user asked for that change, or agreed to what you proposed; to brief a new mon, message it after creating it.", {
   action : { type: "string", enum: ["list", "show", "create", "edit", "archive", "restore"] },
   name   : STR,
   rename : { type: "string", description: "Edit: its new name." },
   about  : STR,
   prompt : { type: "string", description: "Its whole system prompt; an edit keeps the old one in its history, which the user can revert to." },
   picture: { type: "string", description: "Edit: head-01 to head-24, or a picture show gave." },
-  claude : { type: "string", description: "Edit: its Claude account, one show lists as signed in." },
+  account: { type: "string", description: "Edit: its Claude account, one show lists as signed in." },
   model  : { type: "string", description: "Edit: the model its chat runs on, one show lists as offered." },
   effort : { type: "string", description: "Edit: how hard its model thinks, one of the levels show lists." },
-  mcp    : { type: "object", additionalProperties: { type: "boolean" }, description: "Edit: MCP servers by name, each true (on) or false (off); this switches them for every agent." },
+  mcp    : { type: "object", additionalProperties: { type: "boolean" }, description: "Edit: MCP servers by name, each true (on) or false (off); this switches them for every mon." },
 }, ["action"]);
 const SETTINGS = spec("settings", "Your own settings, the ones the user sees in your settings in the app. show: each of them, your system prompt, your worktree setups and the instructions for all mons. set: only the fields given change, each checked first, and the answer says what changed, before → after; a changed system prompt keeps the old one in your prompt history, for the user to revert to in the app. Changes apply from your next turn. Change a setting only when the user asked for that change, or agreed to what you proposed. Manage mons, your Claude account and the MCP servers are the user's to change, in the app.", {
   action   : { type: "string", enum: ["show", "set"] },
@@ -215,11 +215,11 @@ const SETTINGS = spec("settings", "Your own settings, the ones the user sees in 
   about    : { type: "string", description: "Set: your one line for the chat list and the other mons." },
   picture  : { type: "string", description: "Set: a drawn look, av:shape.eyes.glasses.extra.body.detail, of the parts show lists." },
   prompt   : { type: "string", description: "Set: your whole system prompt: lasting rules only, never a one-time step or setup." },
-  rules    : { type: "string", description: "Set: the instructions for all mons, one text every mon's system prompt carries, yours included; \"\" for none. The text before is kept in its history. Change it only when the user asks." },
+  instructions: { type: "string", description: "Set: the instructions for all mons, one text every mon's system prompt carries, yours included; \"\" for none. The text before is kept in its history. Change it only when the user asks." },
   model    : { type: "string", description: "Set: the model your chat runs on, one show lists as offered; vendor:model for another vendor's." },
   effort   : { type: "string", description: "Set: how hard your model thinks, one of the levels show lists." },
-  leader   : { type: "boolean", description: "Set: Leader mode, the newest lines of every other mon's memory in each turn." },
-  lines    : { type: "integer", description: "Set: Leader mode's lines per mon." },
+  overview : { type: "boolean", description: "Set: Overview, the newest lines of every other mon's memory in each turn." },
+  overview_lines: { type: "integer", description: "Set: Overview's lines per mon." },
 }, ["action"]);
 const DEVICE = { device: { type: "string", description: "The name of the device to run on, one listed under Devices." } };
 const KIT: Spec[] = TOOLS.map((t) => {
@@ -229,7 +229,7 @@ const KIT: Spec[] = TOOLS.map((t) => {
 });
 // the devices' tools that change a file
 const EDITS = ["write", "edit"];
-// Montroop's own tools that only read, run again after a restart cut them
+// Monhive's own tools that only read, run again after a restart cut them
 const READS = [...OWN.map((t) => t.name), "schedules"];
 // what a call a restart cut gets, when running it again could do twice
 // what it did
@@ -250,27 +250,27 @@ export namespace Tools {
   export function serve(hub: Hub): Tools {
     const run = (device: string, request: DeviceRequest, signal: AbortSignal) => on_device(tools, device, request, signal, crypto.randomUUID());
     const mcp = Mcp.servers((text) => hub.note(text), run, (device) => live(tools.devices.get(device)), () => hub.off());
-    const tools: Tools = { devices: new Map(), seats: new Map(), mcp, leases: new Map(), left: false, hub, short: new Map(), kept: new Map(), since: Date.now() };
+    const tools: Tools = { devices: new Map(), mons: new Map(), mcp, leases: new Map(), left: false, hub, short: new Map(), kept: new Map(), since: Date.now() };
     return tools;
   }
 
-  // id, dir: the agent whose store the chat's media are in, and whose
-  // scratch folders they are; worker: that agent's name, when one of its
-  // subagents is told, who shares them
-  export function devices(tools: Tools, id: string, dir: string, worker: string | null): Block {
+  // id, dir: the mon whose store the chat's media are in, and whose
+  // scratch folders they are; for_submon: that mon's name, when one of its
+  // submons is told, who shares them
+  export function devices(tools: Tools, id: string, dir: string, for_submon: string | null): Block {
     const work  = (d: Device) => [...d.links.values()][0]?.work;
     const temp  = (d: Device) => [...d.links.values()][0]?.scratch ?? work(d);
     const shell = (d: Device) => [...d.links.values()][0]?.shell;
     const line  = ([name, d]: [string, Device]) => Prompts.prompt("device", { name, work: work(d) ?? "", scratch: temp(d) ?? "" }) + (shell(d) ? Prompts.prompt("device-shell", { shell: shell(d) ?? "" }) : "");
     const lines = opened(tools).map(line);
-    const shared = worker === null ? "" : " " + Prompts.prompt("devices-shared", { agent: worker });
-    return { text: Prompts.prompt("devices", { devices: lines.length === 0 ? Prompts.prompt("devices-none") : lines.join("\n"), id, media: dir + "/docs/media/", shared }) + "\n\n", mark: false };
+    const shared = for_submon === null ? "" : " " + Prompts.prompt("devices-shared", { mon: for_submon });
+    return { text: Prompts.prompt("devices", { devices: lines.length === 0 ? Prompts.prompt("devices-none") : lines.join("\n"), id, media: dir + "/media/", shared }) + "\n\n", mark: false };
   }
 
   // the devices' skills, but those for the user only and those in a folder
   // its reader's provider lists itself (own: their real paths on this computer)
   export function skills(tools: Tools, own: ReadonlySet<string>): Block {
-    const listed = (s: Skill) => !s.user && !own.has(real(s.dir));
+    const listed = (s: Skill) => !s.user_only && !own.has(real(s.dir));
     const lines = opened(tools).flatMap(([name, d]) => d.skills.filter(listed).toSorted((a, b) => Mcp.by_name(a.name, b.name)).map((s) => "- " + name + ": " + s.name + ": " + s.description));
     return { text: lines.length === 0 ? "" : Prompts.prompt("skills") + "\n" + lines.join("\n") + "\n\n", mark: false };
   }
@@ -310,8 +310,8 @@ export namespace Tools {
   }
 
   export function at_work(tools: Tools, who: string): Block {
-    const jobs = [...tools.devices].flatMap(([device, d]) => d.bg.jobs.filter((j) => j.agent === who && j.session === undefined).map((j) => j.id + " (" + [device, j.command.replace(/\s+/g, " ").trim().slice(0, 60), Math.round((Date.now() - j.since) / 60e3) + " min"].join(", ") + ")"));
-    const text = (jobs.length === 0 ? "" : Prompts.prompt("jobs", { jobs: jobs.join(", ") }) + "\n") + Prompts.prompt("room", { room: Capacity.said(Capacity.now(who)) }) + "\n";
+    const jobs = [...tools.devices].flatMap(([device, d]) => d.bg.jobs.filter((j) => j.mon === who && j.submon === undefined).map((j) => j.id + " (" + [device, j.command.replace(/\s+/g, " ").trim().slice(0, 60), Math.round((Date.now() - j.since) / 60e3) + " min"].join(", ") + ")"));
+    const text = (jobs.length === 0 ? "" : Prompts.prompt("jobs", { jobs: jobs.join(", ") }) + "\n") + Prompts.prompt("capacity", { capacity: Capacity.said(Capacity.now(who)) }) + "\n";
     return { text: text + "\n", mark: false };
   }
 
@@ -322,7 +322,7 @@ export namespace Tools {
     return { all, notes: [...heard.notes, ...short.notes], count: () => (short.count(), heard.count()) };
   }
 
-  // the agent is told of the tools its turn leaves out for a name too long
+  // the mon is told of the tools its turn leaves out for a name too long
   // with the caller's prefix, when they change: in the turn's request, and
   // in its chat once counted
   function shortened(tools: Tools, who: string, names: string[], prefix: string): { notes: string[]; count: () => void } {
@@ -334,27 +334,27 @@ export namespace Tools {
     const count = () => {
       tools.short.set(who, now);
       if (now !== "") {
-        tools.seats.get(who)?.note(note);
+        tools.mons.get(who)?.note(note);
       }
     };
     return { notes: now === "" ? [] : [note], count };
   }
 
-  // an agent gone: its seat, and what it was told
-  export function unseat(tools: Tools, who: string): void {
-    tools.seats.delete(who);
+  // a mon gone: its seat, and what it was told
+  export function mon_drop(tools: Tools, who: string): void {
+    tools.mons.delete(who);
     tools.short.delete(who);
     Mcp.forget(tools.mcp, who);
   }
 
-  // the same for every agent of the same settings, so one cached copy
-  // serves them all; sub: the ones a subagent may be offered
+  // the same for every mon of the same settings, so one cached copy
+  // serves them all; sub: the ones a submon may be offered
   export function list(sub = false, manage = false): Spec[] {
-    return sub ? [...OWN, todo(true), ...KIT, SKILL] : [...OWN, todo(false), ...boss(), SETTINGS, ...(manage ? [AGENTS] : []), ...KIT, SKILL];
+    return sub ? [...OWN, todo(true), ...KIT, SKILL] : [...OWN, todo(false), ...mon_tools(), SETTINGS, ...(manage ? [MONS] : []), ...KIT, SKILL];
   }
 
   function listed(tools: Tools, who: string): Spec[] {
-    return list(false, tools.seats.get(who)?.agents.on() === true);
+    return list(false, tools.mons.get(who)?.mons.on() === true);
   }
 
   export function off(tools: Tools): string[] {
@@ -368,7 +368,7 @@ export namespace Tools {
     }
   }
 
-  // a script's call of one of its agent's tools, as the agent's own call
+  // a script's call of one of its mon's tools, as the mon's own call
   // of it
   export async function scripted(tools: Tools, who: string, by: string, name: string, args: Record<string, unknown>, signal: AbortSignal): Promise<Out> {
     if (!SCRIPTED.includes(name)) {
@@ -378,19 +378,19 @@ export namespace Tools {
     return await call(tools, who, name, args, signal, id, { as: "script", token: by });
   }
 
-  export async function call(tools: Tools, who: string, name: string, args: Record<string, unknown>, signal: AbortSignal, id: string, by: By = AGENT): Promise<Out> {
-    const mine = tools.seats.get(who);
+  export async function call(tools: Tools, who: string, name: string, args: Record<string, unknown>, signal: AbortSignal, id: string, by: By = MON): Promise<Out> {
+    const mine = tools.mons.get(who);
     if (mine === undefined) {
-      return { text: "No agent " + who + ".", fail: true };
+      return { text: "No mon " + who + ".", fail: true };
     }
     const mem = mine.mem;
     switch (name) {
       case "zoom": {
-        const other = args.agent !== undefined;
-        const them = other ? Team.by_name(text_of(args.agent)) : null;
-        const there = !other ? mine : them === null || them.archived !== 0 ? undefined : seat(tools, them.id);
+        const other = args.mon !== undefined;
+        const them = other ? Team.by_name(text_of(args.mon)) : null;
+        const there = !other ? mine : them === null || them.archived !== 0 ? undefined : mon_of(tools, them.id);
         if (there === undefined) {
-          return { text: "No agent " + text_of(args.agent) + " in the team.", fail: true };
+          return { text: "No mon " + text_of(args.mon) + " in the team.", fail: true };
         }
         const id = Number(args.id);
         const n = Number(args.n ?? 1);
@@ -416,8 +416,8 @@ export namespace Tools {
         }
       }
       case "schedule": {
-        if (by.as === "subagent") {
-          return Sessions.schedule(by.id, Timer.timer_new({ message: args.message, at: args.at, cron: args.cron, zone: args.zone }, Date.now()));
+        if (by.as === "submon") {
+          return Submons.schedule(by.id, Timer.timer_new({ message: args.message, at: args.at, cron: args.cron, zone: args.zone }, Date.now()));
         }
         const timer = Timer.timer_new(args, Date.now());
         const run = typeof timer === "string" ? undefined : timer.run;
@@ -430,44 +430,44 @@ export namespace Tools {
         return Pins.tool(args, who);
       }
       case "todo": {
-        return by.as === "subagent" ? Todo.tool(by.id, args, true) : Todo.tool(who, args);
+        return by.as === "submon" ? Todo.tool(by.id, args, true) : Todo.tool(who, args);
       }
-      case "agents": {
-        return mine.agents.on() ? mine.agents.run(args) : { text: "Your Manage agents setting is off.", fail: true };
+      case "mons": {
+        return mine.mons.on() ? mine.mons.run(args) : { text: "Your Manage mons setting is off.", fail: true };
       }
       case "settings": {
         return mine.settings(args);
       }
       case "schedules": {
-        if (by.as === "subagent") {
-          return Sessions.schedules(by.id);
+        if (by.as === "submon") {
+          return Submons.schedules(by.id);
         }
         const lines = mem.timers.map(Timer.timer_line);
-        return { text: lines.length === 0 ? "No schedules." : lines.join("\n"), fail: false };
+        return { text: lines.length === 0 ? "No timers." : lines.join("\n"), fail: false };
       }
       case "unschedule": {
         const id = String(args.id);
-        if (by.as === "subagent") {
-          return Sessions.unschedule(by.id, id);
+        if (by.as === "submon") {
+          return Submons.unschedule(by.id, id);
         }
-        return unschedule(mine, id) ? { text: "Cancelled " + id + ".", fail: false } : { text: "No schedule " + id + ".", fail: true };
+        return unschedule(mine, id) ? { text: "Cancelled " + id + ".", fail: false } : { text: "No timer " + id + ".", fail: true };
       }
       case "message": {
-        if (by.as === "subagent") {
-          return Sessions.message(by.id, id, text_of(args.text));
+        if (by.as === "submon") {
+          return Submons.message(by.id, id, text_of(args.text));
         }
-        return await mine.message(text_of(args.agent), text_of(args.text), by.as === "script" ? by.token : "");
+        return await mine.message(text_of(args.mon), text_of(args.text), by.as === "script" ? by.token : "");
       }
-      case "subagent": {
-        return await Subagents.tool(who, args, by);
+      case "submon": {
+        return await SubmonTool.tool(who, args, by);
       }
       case "notify": {
         return notify(who, text_of(args.text).trim(), text_of(args.url).trim());
       }
-      case "resume": {
+      case "limits_reset": {
         const n = Limit.resume();
         const held = Holders.poke();
-        const woke = "Woke " + n + " call" + (n === 1 ? "" : "s") + " waiting for a usage limit" + (held === 0 ? "" : ", and told " + held + " running subagent" + (held === 1 ? " or held turn" : "s or held turns") + " to ask again if one waits") + "; any still limited waits again.";
+        const woke = "Woke " + n + " call" + (n === 1 ? "" : "s") + " waiting for a usage limit" + (held === 0 ? "" : ", and told " + held + " running submon" + (held === 1 ? " or held turn" : "s or held turns") + " to ask again if one waits") + "; any still limited waits again.";
         return { text: n + held === 0 ? "No call was waiting for a usage limit." : woke, fail: false };
       }
       default: {
@@ -478,16 +478,16 @@ export namespace Tools {
   }
 
   // the device and request a tool of the devices' runs as: in who's folder,
-  // as the subagent's that called it, if one did
+  // as the submon's that called it, if one did
   function request_of(who: string, name: string, args: Record<string, unknown>, by: By): { device: string; request: DeviceRequest } {
     if (name === "skill") {
       return { device: String(args.device), request: { name, input: { name: String(args.name) }, cwd: "main" } };
     }
     const { device, ...input } = args;
-    return { device: String(device), request: { name, input, cwd: who, ...(by.as === "subagent" ? { session: by.id, ask: Sessions.asks(by.id) } : {}) } };
+    return { device: String(device), request: { name, input, cwd: who, ...(by.as === "submon" ? { submon: by.id, task_index: Submons.asks(by.id) } : {}) } };
   }
 
-  // Montroop's tools a subagent of who's is offered, as its options say:
+  // Monhive's tools a submon of who's is offered, as its options say:
   // the memory tools on who's memory, the devices' tools, the skill tool,
   // the message tool, a lead's own tools, and the devices' MCP tools as
   // last listed (write false: none that edits a file)
@@ -503,9 +503,9 @@ export namespace Tools {
     return { kit: [...listed(tools, who), ...api.all], notes: { "": api, [MCP_PREFIX]: code } };
   }
 
-  // a call held outside the server (who: its agent; by: a subagent's, one
+  // a call held outside the server (who: its mon; by: a submon's, one
   // of the tools kit offers, or a mon turn's (MonTurn), one of all its
-  // agent's tools). again: a server before this one started it: a device's
+  // mon's tools). again: a server before this one started it: a device's
   // request is found again by its id (id: the call's), the tools that only read
   // run again, and the outcome of any other is unknown. Its holder outlives
   // the server, so a call soon after the server started waits a while for
@@ -518,7 +518,7 @@ export namespace Tools {
         await Bun.sleep(100);
       }
     }
-    if ((by.as === "agent" ? listed(tools, who) : [...list(true), MESSAGE, ...LEAD()]).some((t) => t.name === name)) {
+    if ((by.as === "mon" ? listed(tools, who) : [...list(true), MESSAGE, ...LEAD()]).some((t) => t.name === name)) {
       return again && !devices && !READS.includes(name) ? UNKNOWN : await call(tools, who, name, args, signal, id, by);
     }
     const mcp = Mcp.find(lease_of(tools, who), name);
@@ -552,8 +552,8 @@ export namespace Tools {
     }, GRACE).unref();
   }
 
-  export function seat(tools: Tools, id: string): Seat | undefined {
-    return tools.seats.get(id);
+  export function mon_of(tools: Tools, id: string): MonTools | undefined {
+    return tools.mons.get(id);
   }
 
   // a notification to every browser of the owner's with them on, as
@@ -565,35 +565,35 @@ export namespace Tools {
       return { text: "A notification's text has 1 to " + NOTIFY + " characters.", fail: true };
     }
     if (url !== "" && !(/^\/(?!\/)/.test(url) || /^https?:\/\/[^\s]+$/i.test(url))) {
-      return { text: "url is a path of this app (/a/…) or an http(s) address.", fail: true };
+      return { text: "url is a path of this app (/m/…) or an http(s) address.", fail: true };
     }
-    Push.notify(Owner.open(), text, { title: name, url: url || "/a/" + who, tag: "notify-" + who });
+    Push.notify(Owner.open(), text, { title: name, url: url || "/m/" + who, tag: "notify-" + who });
     return { text: "Sent to the user's notifications.", fail: false };
   }
 
-  function schedule(seat: Seat, timer: Timer.Timer | string): Out {
-    const mem = seat.mem;
+  function schedule(mon: MonTools, timer: Timer.Timer | string): Out {
+    const mem = mon.mem;
     if (typeof timer !== "string" && mem.timers.length >= Timer.TIMERS) {
-      timer = "The chat has " + Timer.TIMERS + " schedules, the most it keeps: cancel one first.";
+      timer = "The chat has " + Timer.TIMERS + " timers, the most it keeps: cancel one first.";
     }
     if (typeof timer === "string") {
       return { text: timer, fail: true };
     }
     mem.timers = [...mem.timers, timer];
     Memory.save(mem);
-    seat.timed();
+    mon.timed();
     return { text: "Scheduled " + timer.id + ": " + Timer.timer_when(timer) + ".", fail: false };
   }
 
-  export function unschedule(seat: Pick<Seat, "mem" | "timed">, id: string): boolean {
-    const mem = seat.mem;
+  export function unschedule(mon: Pick<MonTools, "mem" | "timed">, id: string): boolean {
+    const mem = mon.mem;
     const left = mem.timers.filter((t) => t.id !== id);
     if (left.length === mem.timers.length) {
       return false;
     }
     mem.timers = left;
     Memory.save(mem);
-    seat.timed();
+    mon.timed();
     return true;
   }
 
@@ -638,8 +638,8 @@ export namespace Tools {
   function sync(d: Device, link_id: string, fresh: (id: string) => boolean): void {
     const send = d.links.get(link_id)?.send ?? (() => {});
     const mine = [...d.requests].filter(([, j]) => j.link_id === link_id);
-    send({ $: "jobs", ids: mine.map(([id]) => id) });
-    mine.filter(([id]) => fresh(id)).forEach(([id, j]) => send({ $: "job", id, job: j.request }));
+    send({ $: "requests", ids: mine.map(([id]) => id) });
+    mine.filter(([id]) => fresh(id)).forEach(([id, j]) => send({ $: "request", id, request: j.request }));
   }
 
   export function detach(tools: Tools, link_id: string, device: string, how = "stopped"): void {
@@ -664,9 +664,9 @@ export namespace Tools {
     const said = how === "stopped" ? "killed, the device stopped" : "no word on it: the device " + how + " while it ran" + (how === "went away" ? "; its report follows if the device comes back" : "");
     for (const job of d.bg.jobs) {
       if (job.tag === undefined) {
-        report(tools, job, ["job", device, job.id, job.since, how].join(" "), wake_text("job", job.id, device + ": " + said));
+        report(tools, job, ["job", device, job.id, job.since, how].join(" "), delivery_text("job", job.id, device + ": " + said));
       } else if (how !== "went away") {
-        tools.seats.get(job.agent)?.ran(job.tag, "gone", said);
+        tools.mons.get(job.mon)?.ran(job.tag, "gone", said);
       }
     }
     d.bg = { link_id: "", jobs: [] };
@@ -675,17 +675,17 @@ export namespace Tools {
   export function running(tools: Tools, device: string, link_id: string, jobs: unknown): void {
     const d = tools.devices.get(device);
     if (d !== undefined) {
-      d.bg = { link_id, jobs: items(jobs).map((j) => ({ id: text_of(get(j, "id")), agent: text_of(get(j, "agent")), command: text_of(get(j, "command")), since: Number(get(j, "since")), ...(typeof get(j, "tag") === "string" ? { tag: String(get(j, "tag")) } : {}), ...(typeof get(j, "session") === "string" ? { session: String(get(j, "session")), ask: Number(get(j, "ask") ?? 0) } : {}) })) };
+      d.bg = { link_id, jobs: items(jobs).map((j) => ({ id: text_of(get(j, "id")), mon: text_of(get(j, "mon")), command: text_of(get(j, "command")), since: Number(get(j, "since")), ...(typeof get(j, "tag") === "string" ? { tag: String(get(j, "tag")) } : {}), ...(typeof get(j, "submon") === "string" ? { submon: String(get(j, "submon")), task_index: Number(get(j, "task_index") ?? 0) } : {}) })) };
       tools.hub.change();
     }
   }
 
   // the run timers' jobs on the devices now, running or sent and not yet
-  // told back: each one's device, agent and what it was started with
-  export function tags(tools: Tools): Array<{ device: string; agent: string; tag: string }> {
+  // told back: each one's device, mon and what it was started with
+  export function tags(tools: Tools): Array<{ device: string; mon: string; tag: string }> {
     return [...tools.devices].flatMap(([device, d]) => {
-      const sent = [...d.requests.values()].flatMap((r) => (r.request.name === "run" ? [{ device, agent: r.request.cwd, tag: text_of(r.request.input.tag) }] : []));
-      return [...sent, ...d.bg.jobs.flatMap((j) => (j.tag === undefined ? [] : [{ device, agent: j.agent, tag: j.tag }]))];
+      const sent = [...d.requests.values()].flatMap((r) => (r.request.name === "run" ? [{ device, mon: r.request.cwd, tag: text_of(r.request.input.tag) }] : []));
+      return [...sent, ...d.bg.jobs.flatMap((j) => (j.tag === undefined ? [] : [{ device, mon: j.mon, tag: j.tag }]))];
     });
   }
 
@@ -746,7 +746,7 @@ export namespace Tools {
     if (why !== d.why) {
       d.why = why;
       if (why !== "") {
-        console.error("troop: device " + device + ": " + why);
+        console.error("monhive: device " + device + ": " + why);
         tools.hub.note("The device " + device + "'s MCP servers: " + why + ".");
       }
     }
@@ -754,7 +754,7 @@ export namespace Tools {
   }
 
   function same_prefix_note(name: string, prefix: string, other: string): string {
-    return "The device " + name + "'s MCP servers are left out: their tools would be named " + prefix + "_…, as the device " + other + "'s are. Rename one of the two (name in its ~/.config/montroop/device.json).";
+    return "The device " + name + "'s MCP servers are left out: their tools would be named " + prefix + "_…, as the device " + other + "'s are. Rename one of the two (name in its ~/.config/monhive/device.json).";
   }
 
   function mcp_sync(tools: Tools): void {
@@ -767,7 +767,7 @@ export namespace Tools {
       if (clash !== d.clash) {
         d.clash = clash;
         if (clash !== "") {
-          console.error("troop: " + clash);
+          console.error("monhive: " + clash);
           tools.hub.note(clash);
         }
       }
@@ -826,7 +826,7 @@ export namespace Tools {
     const d = tools.devices.get(device);
     const open = opened(tools).map(([name]) => name).join(", ") || "none";
     if (d === undefined || d.links.size === 0) {
-      return "No device " + device + " is open (its Montroop device isn't running). Open: " + open + ". Only the user starts it, so don't retry or wait: end your turn, saying what is left.";
+      return "No device " + device + " is open (its Monhive device isn't running). Open: " + open + ". Only the user starts it, so don't retry or wait: end your turn, saying what is left.";
     }
     return d;
   }
@@ -873,20 +873,20 @@ export namespace Tools {
   export function done(tools: Tools, device: string, id: string, out: Out): void {
     const run = tools.devices.get(device)?.requests.get(id);
     if (run?.request.name === "run" && out.fail) {
-      tools.seats.get(run.request.cwd)?.ran(text_of(run.request.input.tag), "gone", out.text);
+      tools.mons.get(run.request.cwd)?.ran(text_of(run.request.input.tag), "gone", out.text);
     }
     run?.end(out);
   }
 
-  // a job's report goes to the subagent that started it if it can take
-  // it (id: what makes it taken once), else to its agent, or, told as its
-  // job, to the oldest active agent if that one is gone
-  function report(tools: Tools, job: Pick<Bg, "agent" | "session">, id: string, text: string): void {
-    if (job.session !== undefined && Sessions.report(job.session, id, text)) {
+  // a job's report goes to the submon that started it if it can take
+  // it (id: what makes it taken once), else to its mon, or, told as its
+  // job, to the oldest active mon if that one is gone
+  function report(tools: Tools, job: Pick<Bg, "mon" | "submon">, id: string, text: string): void {
+    if (job.submon !== undefined && Submons.report(job.submon, id, text)) {
       return;
     }
-    const seat = tools.seats.get(job.agent);
-    (seat ?? tools.seats.get(Team.first().id))?.report(seat === undefined ? wake_relayed(text, job.agent) : text);
+    const mine = tools.mons.get(job.mon);
+    (mine ?? tools.mons.get(Team.first().id))?.report(mine === undefined ? delivery_relayed(text, job.mon) : text);
   }
 
 }

@@ -1,15 +1,15 @@
 // MonTurn
 // =======
-// A main agent's turn in a holder of its own (Hold, Holders), so a server
+// A mon's turn in a holder of its own (Hold, Holders), so a server
 // restart or deploy doesn't cut it. Each call of the turn (TurnCalls) is one
 // holder, which runs the server's own call on what the server gives it
 // (AskAI.ask: its fallbacks, vendor APIs and limits, as in the server), its
-// Montroop tools run here once each. What the call tells comes back as the
+// Monhive tools run here once each. What the call tells comes back as the
 // server's own events, which the chat logs as ever; an event is acked only
 // once the memory has what it made, and a memory message made from one is
 // known by a key, so a replay after a restart logs nothing twice. A
 // message that comes in while the call works goes to the holder, and is
-// logged when the call takes it. The chat keeps its holder in held.json,
+// logged when the call takes it. The chat keeps its holder in turn.json,
 // so a server that starts while it runs takes the turn over; a holder
 // gone before its end leaves the turn to be started again.
 
@@ -46,17 +46,17 @@ export type Port = {
   used   : (model: string, tokens: number) => void;
 };
 
-// a chat's held call as held.json keeps it: its holder, the last event
+// a chat's held call as turn.json keeps it: its holder, the last event
 // acked, the memory's count as it started, its model, and whether the user
 // stopped it
 type Kept = { holder: Holder; ack: number; from: number; model: string; stopped: boolean };
 
 // a held call in this server: its chat, record and events' sink; done
 // once ended; the last event taken in; the messages sent it and not yet
-// heard, by act; the calls of Montroop's tools it sent, with
+// heard, by act; the calls of Monhive's tools it sent, with
 // their results once in (null: running here; kept from a server before:
 // started there, no result); the chain its events are taken in on; the
-// timer that halts it once stopped; when held.json was last written; what
+// timer that halts it once stopped; when turn.json was last written; what
 // counts its tools' notes told, once its holder gave them for a prefix (a
 // server before this one counted them, or not)
 type Doing = {
@@ -74,7 +74,7 @@ type Doing = {
   count   : (prefix: string) => void;
 };
 
-const FILE = "held.json";
+const FILE = "turn.json";
 const CALLS = "calls.jsonl";
 
 // a held call's holder: its id names its chat
@@ -83,7 +83,7 @@ const ID = "turn-";
 // how long a stopped call's holder has to end before it's halted
 const STOPPING = 10e3;
 
-// how often, at most, held.json is written as the ack moves (a replay
+// how often, at most, turn.json is written as the ack moves (a replay
 // from an older ack logs nothing twice)
 const SAVE = 1000;
 
@@ -103,7 +103,7 @@ export namespace MonTurn {
       told    : (id, told) => {
         const t = DOING.get(id);
         if (t !== undefined) {
-          t.chain = t.chain.then(() => take(t, told)).catch((err: unknown) => console.error("troop: " + t.port.name + "'s held call: " + err_why(err)));
+          t.chain = t.chain.then(() => take(t, told)).catch((err: unknown) => console.error("monhive: " + t.port.name + "'s held call: " + err_why(err)));
         }
         return () => {};
       },
@@ -142,7 +142,7 @@ export namespace MonTurn {
   export function asker(port: Port): (ask: Ask, on: (ev: Event) => void) => ModelCall {
     return (ask, on) => {
       const n = Date.now();
-      const holder = Holders.named(ID + port.id + "-" + n, path.join(port.dir, "held", String(n)), n);
+      const holder = Holders.named(ID + port.id + "-" + n, path.join(port.dir, "turns", String(n)), n);
       const { t, call } = doing(port, { holder, ack: 0, from: port.count(), model: ask.model, stopped: false }, on, new Map());
       void launch(t, ask).catch((err: unknown) => {
         finish(t, { ok: false, text: err_why(err) });
@@ -170,7 +170,7 @@ export namespace MonTurn {
         if (c.out === null) {
           const input = calls_input(kept.holder.dir, id);
           if (input !== null) {
-            Tools.adopt(port.tools, port.id, input.tool, input.input, id, { as: "agent" });
+            Tools.adopt(port.tools, port.id, input.tool, input.input, id, { as: "mon" });
           }
         }
       }
@@ -200,7 +200,7 @@ export namespace MonTurn {
     save(t);
     port.begin(t.rec.from);
     const { steer: _steer, used: _used, repick: _repick, server: _server, cached: _cached, ...plain } = ask;
-    const why = Holders.launch(holder, "Montroop turn of " + port.name, { tools: kit, turn: { ask: plain, notes: Object.fromEntries(Object.entries(notes).map(([prefix, n]) => [prefix, n.notes])), shared: { ai: AskAI.shared(), limits: Limit.shared() } } });
+    const why = Holders.launch(holder, "Monhive turn of " + port.name, { tools: kit, turn: { ask: plain, notes: Object.fromEntries(Object.entries(notes).map(([prefix, n]) => [prefix, n.notes])), shared: { ai: AskAI.shared(), limits: Limit.shared() } } });
     if (why !== null) {
       finish(t, { ok: false, text: "its holder didn't start: " + why });
       drop(t);
@@ -322,7 +322,7 @@ export namespace MonTurn {
     }
   }
 
-  // a call of Montroop's tools the holder sent, run once: its result sent
+  // a call of Monhive's tools the holder sent, run once: its result sent
   // as soon as it's in, and again each time the holder tells the call again
   // till it took it; one a server before this one started runs again as
   // Tools.held_call says
@@ -351,14 +351,14 @@ export namespace MonTurn {
     }
     const stop = new AbortController();
     t.calls.set(c, { out: null, stop });
-    void Tools.held_call(tools, t.port.id, tool, input, c, kept !== undefined, stop.signal, { as: "agent" }).catch((err: unknown) => ({ text: err_why(err), fail: true })).then((out) => {
+    void Tools.held_call(tools, t.port.id, tool, input, c, kept !== undefined, stop.signal, { as: "mon" }).catch((err: unknown) => ({ text: err_why(err), fail: true })).then((out) => {
       t.calls.set(c, { out, stop: null });
       if (!t.ended) {
         Holders.send(t.rec.holder.id, { $: "result", id: c, out });
         try {
           fs.appendFileSync(path.join(t.rec.holder.dir, CALLS), JSON.stringify({ id: c, out }) + "\n");
         } catch (err) {
-          console.error("troop: held call " + c + ": its result wasn't noted: " + err_why(err));
+          console.error("monhive: held call " + c + ": its result wasn't noted: " + err_why(err));
         }
       }
     });
@@ -411,7 +411,7 @@ export namespace MonTurn {
   // the chat's holders' folders but keep's: a holder still running in one
   // is stopped (no call owns it), and the folder removed once it has ended
   function tidy(port: Port, keep: string | null): void {
-    const top = path.join(port.dir, "held");
+    const top = path.join(port.dir, "turns");
     for (const n of fs.existsSync(top) ? fs.readdirSync(top) : []) {
       const dir = path.join(top, n);
       if (dir === keep || !fs.existsSync(path.join(dir, START))) {

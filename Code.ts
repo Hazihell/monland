@@ -3,7 +3,7 @@
 // The Claude Code driver: one Claude Code session in the launch's folder,
 // with its own tools, settings and compaction, resumed by its session id,
 // running until it has nothing left to do: no message waiting, no task in
-// the background. Montroop's tools (Launch.tools) are an MCP server in it,
+// the background. Monhive's tools (Launch.tools) are an MCP server in it,
 // each call run by the holder (io.call); every other call runs as its own
 // settings say, never waiting on a permission prompt. A usage limit
 // is waited out (Limit), then the turn it cut goes on. It runs on the
@@ -32,7 +32,7 @@ import { Worktree } from "./Worktree.ts";
 // teammates or messages to other sessions, no schedules, wakeups, remote
 // triggers or monitors that fire after its turn, no switching worktrees;
 // it asks no one: what it can't settle goes in its result; and it keeps
-// Montroop's todo list, which the user sees, not a list of its own
+// Monhive's todo list, which the user sees, not a list of its own
 const DISALLOWED = ["Workflow", "ListAgents", "SendMessage", "ScheduleWakeup", "CronCreate", "CronDelete", "CronList", "RemoteTrigger", "Monitor", "PushNotification", "EnterWorktree", "ExitWorktree", "AskUserQuestion", "TodoWrite", "TaskCreate", "TaskGet", "TaskList", "TaskUpdate"];
 
 // what a launch that may not write is denied
@@ -60,7 +60,7 @@ export namespace Code {
 
   // the files of a native session (id sdk) Claude Code keeps in its config
   // folder dir: its transcript in projects/<its folder>/, and the folder
-  // of its subagents' and tools' files beside it; that projects folder too
+  // of its submons' and tools' files beside it; that projects folder too
   // when it holds nothing else but empty folders
   export function transcripts(dir: string, sdk: string): string[] {
     const projects = path.join(dir, "projects");
@@ -117,7 +117,7 @@ export namespace Code {
       disallowedTools            : [...DISALLOWED, ...(job.write ? [] : EDITS)],
       settings                   : SETTINGS,
       settingsDelivery           : "initialize",
-      mcpServers                 : { [MCP]: montroop(io, job.tools) },
+      mcpServers                 : { [MCP]: monhive(io, job.tools) },
       resume                     : id === "" ? undefined : id,
       canUseTool                 : (_, input) => Promise.resolve({ behavior: "allow", updatedInput: input }),
       hooks                      : {
@@ -176,7 +176,7 @@ export namespace Code {
     return input.hook_event_name === "SessionStart" && input.source === "compact" && text !== "" ? { hookSpecificOutput: { hookEventName: "SessionStart", additionalContext: text } } : {};
   }
 
-  // the worktree of a subagent that Claude Code's Agent runs isolated
+  // the worktree of a submon that Claude Code's Agent runs isolated
   function isolated(input: HookInput, folder: string): SyncHookJSONOutput {
     if (input.hook_event_name !== "WorktreeCreate") {
       return {};
@@ -248,7 +248,7 @@ export namespace Code {
   }
 
   // JSON schemas listed whole: the SDK's tool() would turn them into others
-  function montroop(io: Io, tools: Spec[]): McpSdkServerConfigWithInstance {
+  function monhive(io: Io, tools: Spec[]): McpSdkServerConfigWithInstance {
     const listed = tools.map((t) => ({ name: t.name, description: t.info, inputSchema: t.schema, _meta: { "anthropic/alwaysLoad": t.defer !== true } }));
     const answer = async (method: unknown, params: unknown): Promise<object> => {
       if (method === "initialize") {
@@ -326,7 +326,7 @@ export namespace Code {
   }
 
   // what a message of Claude Code's tells the server (only the session's
-  // own, not its subagents')
+  // own, not its submons')
   function told_of(msg: SDKMessage): Ev[] {
     if (msg.type === "assistant" && msg.parent_tool_use_id === null) {
       return msg.message.content.flatMap((b): Ev[] =>

@@ -1,10 +1,10 @@
 // Remote
 // ======
-// The CLI of scripts' calls (Script): `troop message`, `troop notify` and
-// `troop subagent`, each one call of the token's mon's tool, as a client of
-// the server at TROOP_URL (by default this computer's device's, else this
-// computer's), signed in with TROOP_TOKEN (Token). A text given as - is read
-// from stdin. 0: done; 1: the server said no, or the subagent waited on
+// The CLI of scripts' calls (Script): `monhive message`, `monhive notify` and
+// `monhive submon`, each one call of the token's mon's tool, as a client of
+// the server at MONHIVE_URL (by default this computer's device's, else this
+// computer's), signed in with MONHIVE_TOKEN (Token). A text given as - is read
+// from stdin. 0: done; 1: the server said no, or the submon waited on
 // failed or was stopped; 2: not a command.
 
 import * as fs from "node:fs";
@@ -18,7 +18,7 @@ type Said = { status: number; body: unknown };
 const WAIT = 50;
 
 // the flags a command takes a value after; the rest stand alone
-const VALUED = ["--brief", "--name", "--model", "--effort", "--context", "--repo", "--base", "--branch", "--report", "--url", "--after", "--n", "--why"];
+const VALUED = ["--task", "--name", "--model", "--effort", "--parts", "--repo", "--base", "--branch", "--report", "--url", "--after", "--n", "--why"];
 const ALONE = ["--wait", "--ephemeral", "--no-write", "--queue", "--force"];
 
 // a command's words, and its flags; null: a flag it doesn't know, or one
@@ -48,15 +48,15 @@ function text(given: string): string {
 
 async function call(method: "GET" | "POST", p: string, body?: object): Promise<Said> {
   const base = Client.server(undefined, Client.read());
-  const token = process.env.TROOP_TOKEN ?? "";
+  const token = process.env.MONHIVE_TOKEN ?? "";
   if (token === "") {
-    throw new Error("no TROOP_TOKEN: make one with `troop token create --agent <mon>`, or in the app's settings");
+    throw new Error("no MONHIVE_TOKEN: make one with `monhive token create --mon <mon>`, or in the app's settings");
   }
   let res: Response;
   try {
     res = await fetch(base + p, { method, headers: { ...Client.auth(token), "content-type": "application/json" }, body: body === undefined ? undefined : JSON.stringify(body) });
   } catch (err) {
-    throw new Error("can't reach the server at " + base + " (TROOP_URL): " + err_why(err), { cause: err });
+    throw new Error("can't reach the server at " + base + " (MONHIVE_URL): " + err_why(err), { cause: err });
   }
   const got: unknown = await res.json().catch(() => null);
   return { status: res.status, body: got };
@@ -65,45 +65,45 @@ async function call(method: "GET" | "POST", p: string, body?: object): Promise<S
 // a call's answer told: its text on stdout, or why not on stderr; 0: done
 function told(said: Said): number {
   if (said.status !== 200) {
-    console.error("troop: " + (str(get(said.body, "error")) ?? "HTTP " + said.status));
+    console.error("monhive: " + (str(get(said.body, "error")) ?? "HTTP " + said.status));
     return 1;
   }
   console.log(str(get(said.body, "text")) ?? "");
   return 0;
 }
 
-// a subagent started, waited on till its run is over: its result on
+// a submon started, waited on till its run is over: its result on
 // stdout, or why it failed or stopped on stderr
 async function waited(id: string): Promise<number> {
   for (;;) {
-    const said = await call("GET", "/api/script/subagent/" + id + "?wait=" + WAIT);
+    const said = await call("GET", "/api/script/submon/" + id + "?wait=" + WAIT);
     const status = str(get(said.body, "status"));
     if (said.status !== 200 || status === undefined) {
       return told(said);
     }
     if (status !== "running") {
       const ok = status === "done";
-      (ok ? console.log : console.error)(ok ? str(get(said.body, "result")) ?? "" : "troop: " + str(get(said.body, "name")) + " " + status + ": " + (str(get(said.body, "why")) ?? ""));
+      (ok ? console.log : console.error)(ok ? str(get(said.body, "result")) ?? "" : "monhive: " + str(get(said.body, "name")) + " " + status + ": " + (str(get(said.body, "why")) ?? ""));
       return ok ? 0 : 1;
     }
   }
 }
 
-// the subagent tool's start, of one task, from flags
+// the submon tool's start, of one task, from flags
 async function start(flags: Map<string, string>): Promise<number> {
-  const brief = flags.get("--brief");
-  if (brief === undefined) {
+  const task_file = flags.get("--task");
+  if (task_file === undefined) {
     return 2;
   }
-  const task: Record<string, unknown> = { task: brief === "-" ? text("-") : fs.readFileSync(brief, "utf8") };
+  const task: Record<string, unknown> = { task: task_file === "-" ? text("-") : fs.readFileSync(task_file, "utf8") };
   for (const [flag, key] of [["--name", "name"], ["--model", "model"], ["--effort", "effort"], ["--repo", "repo"], ["--base", "base"], ["--branch", "branch"], ["--report", "report"]]) {
     if (flags.has(flag)) {
       task[key] = flags.get(flag);
     }
   }
-  const context = flags.get("--context");
-  if (context !== undefined) {
-    task.context = context === "bare" ? [] : context.split(",").map((p) => p.trim()).filter((p) => p !== "");
+  const parts = flags.get("--parts");
+  if (parts !== undefined) {
+    task.parts = parts === "bare" ? [] : parts.split(",").map((p) => p.trim()).filter((p) => p !== "");
   }
   if (flags.has("--no-write")) {
     task.write = false;
@@ -111,7 +111,7 @@ async function start(flags: Map<string, string>): Promise<number> {
   if (flags.has("--ephemeral")) {
     task.ephemeral = true;
   }
-  const said = await call("POST", "/api/script/subagent", { action: "start", tasks: [task] });
+  const said = await call("POST", "/api/script/submon", { action: "start", tasks: [task] });
   const id = str(get(list(get(said.body, "started"))[0], "id"));
   if (!flags.has("--wait") || said.status !== 200 || id === undefined) {
     return told(said);
@@ -120,7 +120,7 @@ async function start(flags: Map<string, string>): Promise<number> {
   return await waited(id);
 }
 
-// argv: the words after troop
+// argv: the words after monhive
 export async function main(argv: string[]): Promise<number> {
   const [cmd, ...rest] = argv;
   const got = read(rest);
@@ -130,12 +130,12 @@ export async function main(argv: string[]): Promise<number> {
   const { words, flags } = got;
   try {
     if (cmd === "message" && words.length === 2) {
-      return told(await call("POST", "/api/script/message", { agent: words[0], text: text(words[1]) }));
+      return told(await call("POST", "/api/script/message", { mon: words[0], text: text(words[1]) }));
     }
     if (cmd === "notify" && words.length === 1) {
       return told(await call("POST", "/api/script/notify", { text: text(words[0]), url: flags.get("--url") ?? "" }));
     }
-    if (cmd !== "subagent") {
+    if (cmd !== "submon") {
       return 2;
     }
     const [action, name, said] = words;
@@ -151,9 +151,9 @@ export async function main(argv: string[]): Promise<number> {
       return await start(flags);
     }
     const args = Object.hasOwn(body, action) ? body[action] : undefined;
-    return args === undefined ? 2 : told(await call("POST", "/api/script/subagent", { action, ...args }));
+    return args === undefined ? 2 : told(await call("POST", "/api/script/submon", { action, ...args }));
   } catch (err) {
-    console.error("troop: " + err_why(err));
+    console.error("monhive: " + err_why(err));
     return 1;
   }
 }

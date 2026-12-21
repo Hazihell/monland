@@ -63,7 +63,7 @@ test("the context's block holds the open and doing items, none done, and nothing
   expect(Todo.block("m6").text).toBe("");
 });
 
-test("each agent and each submon has a list of its own, and a dropped one is gone", () => {
+test("each mon and each submon has a list of its own, and a dropped one is gone", () => {
   plan("m7");
   Todo.tool("s7", { action: "add", items: [{ text: "Its own" }] });
   expect(Todo.items("m7").map((i) => i.text)).toEqual(["Write the parser", "Test it", "Ship it"]);
@@ -99,9 +99,9 @@ test("a note is optional, at most 2000 characters, \"\" clears it, and only show
   expect(Todo.tool("w2", { action: "show" }).text).toBe("Your todo list, as id|state|text:\n1|waiting|Answer the question\n2|waiting|Merge PR 18\n3|open|Later\n4|open|Long");
 });
 
-test("a subagent's list takes no waiting items, and says why", () => {
+test("a submon's list takes no waiting items, and says why", () => {
   Todo.tool("s8", { action: "add", items: [{ text: "Its own" }] }, true);
-  const refused = { text: "A subagent's list has no waiting items: a subagent reports what needs the user, and its agent lists that.", fail: true };
+  const refused = { text: "A submon's list has no waiting items: a submon reports what needs the user, and its mon lists that.", fail: true };
   expect(Todo.tool("s8", { action: "add", items: [{ text: "Ask", state: "waiting" }] }, true)).toEqual(refused);
   expect(Todo.tool("s8", { action: "update", items: [{ id: 1, state: "waiting" }] }, true)).toEqual(refused);
   expect(Todo.items("s8")).toEqual([{ id: 1, text: "Its own", state: "open", topic: null }]);

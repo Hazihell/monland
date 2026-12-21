@@ -2,9 +2,9 @@ import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 
 import { err_why } from "../../lib/err.ts";
 import { text_of } from "../../lib/json.ts";
 import { post } from "../../lib/post.ts";
-import { Archived, Set } from "./Agent.tsx";
+import { Archived, Set } from "./Mon.tsx";
 import { Back } from "./Back.tsx";
-import { holds, note, signed_out } from "./Montroop.ts";
+import { holds, note, signed_out } from "./Monhive.ts";
 import { Owned } from "./Owned.tsx";
 import { SignIns } from "./SignIn.tsx";
 import { Tokens } from "./Tokens.tsx";
@@ -17,8 +17,8 @@ type Swatch = CSSProperties & { "--s": string };
 const THEMES: Array<[Theme, string]> = [["system", "Auto"], ["dark", "Dark"], ["light", "Light"]];
 
 const BELL: Record<Notify, string> = {
-  off     : "Replies on this device, when Montroop isn't open.",
-  on      : "Replies on this device, when Montroop isn't open.",
+  off     : "Replies on this device, when Monhive isn't open.",
+  on      : "Replies on this device, when Monhive isn't open.",
   blocked : "Blocked in this browser's settings for this site.",
   home    : "On iPhone and iPad: Share, then Add to Home Screen, and open it from there.",
 };
@@ -61,7 +61,7 @@ function Rules(): ReactNode {
   // what the server has, as far as this page knows
   const kept = useRef("");
   useEffect(() => {
-    void fetch("/api/rules").then((res) => (res.ok ? res.json() as Promise<{ prompt: string }> : Promise.reject(new Error("HTTP " + res.status)))).then((got) => {
+    void fetch("/api/instructions").then((res) => (res.ok ? res.json() as Promise<{ prompt: string }> : Promise.reject(new Error("HTTP " + res.status)))).then((got) => {
       kept.current = got.prompt;
       setText(got.prompt);
     }, () => setText(null));
@@ -70,14 +70,14 @@ function Rules(): ReactNode {
     if (text == null || text === kept.current) {
       return;
     }
-    holds("rules", true);
-    void post("/api/rules", { prompt: text }).then((out) => {
+    holds("instructions", true);
+    void post("/api/instructions", { prompt: text }).then((out) => {
       setWhy(out.error === undefined ? "" : text_of(out.error));
       if (out.error === undefined) {
         kept.current = text;
         setSaved((n) => n + 1);
       }
-    }).finally(() => holds("rules", false));
+    }).finally(() => holds("instructions", false));
   };
   return (
     <>
@@ -88,7 +88,7 @@ function Rules(): ReactNode {
             <textarea className="field" aria-label="Instructions" rows={6} value={text} onChange={(ev) => setText(ev.target.value)} onBlur={left} />
           </Set>
           {why === "" ? null : <p className="px-5.5 pt-3 text-[0.9375rem] text-bad" role="alert">{why}</p>}
-          <Versions url="/api/rules" title="Earlier instructions" saved={saved} reverted={(prompt) => { kept.current = prompt; setText(prompt); }} />
+          <Versions url="/api/instructions" title="Earlier instructions" saved={saved} reverted={(prompt) => { kept.current = prompt; setText(prompt); }} />
         </>
       )}
     </>

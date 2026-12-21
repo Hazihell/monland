@@ -7,7 +7,7 @@ import { Team } from "./Team.ts";
 import { MEDIA } from "./lib/media.ts";
 import files from "./ui/dist/files.ts";
 
-export const FULL = "Montroop's disk is full; try again soon.";
+export const FULL = "Monhive's disk is full; try again soon.";
 const SPARE      = 2 ** 30;
 
 const PAGE_CSP   = "default-src 'none'; style-src 'unsafe-inline'; img-src 'self' data:; media-src 'self'; font-src data:; form-action 'none'; base-uri 'none'; frame-ancestors 'self'; sandbox allow-same-origin allow-popups";
@@ -21,14 +21,14 @@ const SW         = file_path(UI["/sw.js"]);
 
 const WEB: Record<string, string> = { ...UI, "/": PAGE };
 
-// the app's own places, each the page; an agent's are AGENT_PAGE's
+// the app's own places, each the page; a mon's are MON_PAGE's
 for (const place of ["/settings", "/new", "/waiting"]) {
   WEB[place] = PAGE;
 }
 
-// an agent's pages: /a/<id>, its /edit, /look, /running, /todo, /memory, /tree
-// and /w/<session id>
-const AGENT_PAGE = /^\/a\/[a-z0-9]{1,16}(\/edit|\/look|\/running|\/todo|\/memory|\/tree|\/w\/[0-9a-f]{8})?$/;
+// a mon's pages: /m/<id>, its /edit, /look, /running, /todo, /memory, /tree
+// and /s/<submon id>
+const MON_PAGE = /^\/m\/[a-z0-9]{1,16}(\/edit|\/look|\/running|\/todo|\/memory|\/tree|\/s\/[0-9a-f]{8})?$/;
 
 // vite names these by what is in them, so one never changes
 const NAMED_BY_HASH = "/assets/";
@@ -82,8 +82,8 @@ function file_path(x: unknown): string {
   return x;
 }
 
-export function file(pathname: string, req: Request, opening: (agent: string | null) => string): Response {
-  const file = WEB[AGENT_PAGE.test(pathname) ? "/" : pathname];
+export function file(pathname: string, req: Request, opening: (mon: string | null) => string): Response {
+  const file = WEB[MON_PAGE.test(pathname) ? "/" : pathname];
   if (file === undefined) {
     return new Response("not found", { status: 404 });
   }
@@ -102,7 +102,7 @@ export function file(pathname: string, req: Request, opening: (agent: string | n
   if (!ASKED_AGAIN.includes(file)) {
     return new Response(Bun.file(file));
   }
-  // the page also names the first agent in the list, so a page cached for another goes
+  // the page also names the first mon in the list, so a page cached for another goes
   const first = file === PAGE ? Team.first().id : "";
   if (file === PAGE && req.headers.get("sec-fetch-mode") === "navigate") {
     return navigated(req, first, opening);
@@ -121,10 +121,10 @@ export function file(pathname: string, req: Request, opening: (agent: string | n
 
 // a page the browser opens itself, not one the service worker keeps,
 // says whether it is signed in, and brings its chat's first messages
-function navigated(req: Request, first: string, opening: (agent: string | null) => string): Response {
+function navigated(req: Request, first: string, opening: (mon: string | null) => string): Response {
   const url = new URL(req.url);
   const signed = Owner.is(req);
-  const id = /^\/a\/([a-z0-9]{1,16})/.exec(url.pathname)?.[1] ?? null;
+  const id = /^\/m\/([a-z0-9]{1,16})/.exec(url.pathname)?.[1] ?? null;
   const page = INDEX.replace("<html ", `<html data-first="${first}" data-signed="${signed ? "in" : "out"}" `);
   const made = signed ? page.replace("</body>", () => `<script type="application/json" id="opening">${opening(id)}</script>\n</body>`) : page;
   const headers = { "content-type": "text/html;charset=utf-8", "cache-control": "no-store", vary: "accept-encoding" };

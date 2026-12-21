@@ -31,7 +31,7 @@ function endpoint(tools: Spec[], prefix: string, out: string): string {
     const listed = tools.filter((t) => t.name.length <= 128 - prefix.length).map((t) => ({ name: t.name, description: t.info, inputSchema: t.schema, ...(t.defer === true ? { _meta: { "anthropic/alwaysLoad": false } } : {}) }));
     const notes = msg.params?.notes === true && !noted ? [NOTE] : [];
     noted ||= msg.params?.notes === true;
-    const result = msg.method === "initialize" ? { protocolVersion: msg.params?.protocolVersion ?? "2025-06-18", capabilities: { tools: {} }, serverInfo: { name: "montroop", version: "1" } }
+    const result = msg.method === "initialize" ? { protocolVersion: msg.params?.protocolVersion ?? "2025-06-18", capabilities: { tools: {} }, serverInfo: { name: "monhive", version: "1" } }
       : msg.method === "tools/list" ? { tools: listed, ...(msg.params?.notes === true ? { notes } : {}) }
       : msg.method === "tools/call" ? { content: [{ type: "text", text: out }], isError: false } : {};
     return Response.json({ jsonrpc: "2.0", id: msg.id, result });
@@ -44,7 +44,7 @@ function hold(ask: Ask, tools: Spec[], shared: Shared = { down: [], views: [] })
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "turn-"));
   const { server: _server, ...plain } = ask;
   fs.writeFileSync(path.join(dir, "start.json"), JSON.stringify({ tools, sock: path.join(dir, "hold.sock"), turn: { ask: plain, notes: { [ask.vendor === "claude-sub" ? MCP_PREFIX : ""]: [NOTE] }, shared: { ai: shared, limits: [] } } }));
-  return { dir, p: Bun.spawn(["bun", path.join(ROOT, "Cli.ts"), "hold", dir], { env: { ...process.env, TROOP_DIR: DIR }, stdio: ["ignore", "ignore", "ignore"] }) };
+  return { dir, p: Bun.spawn(["bun", path.join(ROOT, "Cli.ts"), "hold", dir], { env: { ...process.env, MONHIVE_DIR: DIR }, stdio: ["ignore", "ignore", "ignore"] }) };
 }
 
 // a held turn's holder run by hand on ask, its tools tools, a server of
@@ -91,7 +91,7 @@ test.concurrent.each(VENDORS)("%s: a mon's turn's requests in its holder are Ask
   const t = tag();
   const tools = Tools.list(false, true);
   const blocks = [{ text: "<view>\n" + "a line of the view\n".repeat(200) + "</view>\n", mark: true }, { text: "Devices: box.\n", mark: false }, { text: t + ": compare", mark: true }];
-  const ask: Ask = { vendor, model, effort: "low", speed: "slow", system: "You are a test agent.", own: "Its own part.", blocks, imgs: [PNG], searches: 2, server: endpoint(tools, vendor === "claude-sub" ? MCP_PREFIX : "", t + " result"), no_wait: true, who: "main" };
+  const ask: Ask = { vendor, model, effort: "low", speed: "slow", system: "You are a test mon.", own: "Its own part.", blocks, imgs: [PNG], searches: 2, server: endpoint(tools, vendor === "claude-sub" ? MCP_PREFIX : "", t + " result"), no_wait: true, who: "main" };
   await fake.next(t + ": compare", { what: "tool", calls: [["date", { id: 3 }]] });
   expect((await AskAI.ask(ask, () => {}).done).ok).toBe(true);
   const first = unsessioned(await fake.body(t + ": compare"));
@@ -110,7 +110,7 @@ test.concurrent("a mon's turn in its holder marks the view where AskAI.ask would
   const t = tag();
   const tools = Tools.list(false, true);
   const view = (n: number) => Array.from({ length: n }, (_, k) => ({ text: "<part " + k + " " + t + ">\n" + "a line\n".repeat(50), mark: k === n - 1 }));
-  const ask = (n: number, last: string): Ask => ({ vendor: "claude-api", model: "claude-haiku-5-5", effort: "low", speed: "slow", system: "You are a test agent.", blocks: [...view(n), { text: last, mark: true }], searches: 0, server: endpoint(tools, "", t + " result"), no_wait: true });
+  const ask = (n: number, last: string): Ask => ({ vendor: "claude-api", model: "claude-haiku-5-5", effort: "low", speed: "slow", system: "You are a test mon.", blocks: [...view(n), { text: last, mark: true }], searches: 0, server: endpoint(tools, "", t + " result"), no_wait: true });
   expect((await AskAI.ask(ask(5, t + ": one"), () => {}).done).ok).toBe(true);
   const shared = AskAI.shared();
 
@@ -125,7 +125,7 @@ test.concurrent("a mon's turn in its holder marks the view where AskAI.ask would
 
 test.concurrent("a held turn's text that comes before a server links to its holder reaches the server as it links, in order with what it told", async () => {
   const t = tag();
-  const ask: Ask = { vendor: "claude-api", model: "claude-haiku-5-5", effort: "low", speed: "slow", system: "You are a test agent.", blocks: [{ text: t + ": think", mark: true }], searches: 0, server: "", no_wait: true };
+  const ask: Ask = { vendor: "claude-api", model: "claude-haiku-5-5", effort: "low", speed: "slow", system: "You are a test mon.", blocks: [{ text: t + ": think", mark: true }], searches: 0, server: "", no_wait: true };
   await fake.next(t + ": think", { what: "reply", think: "", text: t + " thought" });
   const { dir, p } = hold(ask, []);
   await until("its call asked", async () => (await fake.seen(t + ": think")).length > 0);

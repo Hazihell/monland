@@ -1,14 +1,14 @@
 import { afterAll, expect, test } from "bun:test";
 import * as fs from "node:fs";
 import * as path from "node:path";
-import { down, fake, git, repo, tag, Troop, until } from "../rig.ts";
+import { down, fake, git, repo, tag, Monhive, until } from "../rig.ts";
 
 afterAll(down);
 
-// the agent sets its setup for repo's new worktrees with its subagent tool
-async function set_up(k: Troop, repo: string, command: string): Promise<void> {
+// the mon sets its setup for repo's new worktrees with its submon tool
+async function set_up(k: Monhive, repo: string, command: string): Promise<void> {
   const t = tag();
-  await fake.next(t + ": set up", { what: "tool", calls: [["subagent", { action: "setup", repo, command }]] });
+  await fake.next(t + ": set up", { what: "tool", calls: [["submon", { action: "setup", repo, command }]] });
   await k.tell(t + ": set up");
   await until("the setup set", async () => (await fake.seen("Set: each new worktree of " + repo)).length > 0);
 }
@@ -27,17 +27,17 @@ function with_env(): string {
 }
 
 const WAYS = [
-  ["a subagent", {}],
+  ["a submon", {}],
   ["a review on no branch", { write: false }],
 ] as const;
 
-test.concurrent.each(WAYS)("%s: a new worktree runs its agent's setup before the first turn, in the worktree with the repo and its path, the files .worktreeinclude names copied in first", async (_what, more) => {
-  const k = await Troop.up();
+test.concurrent.each(WAYS)("%s: a new worktree runs its mon's setup before the first turn, in the worktree with the repo and its path, the files .worktreeinclude names copied in first", async (_what, more) => {
+  const k = await Monhive.up();
   const t = tag();
   const r = with_env();
-  await set_up(k, r, "echo \"$TROOP_REPO|$TROOP_WORKTREE|$PWD|$(cat .env)\" > ../setup-" + t);
+  await set_up(k, r, "echo \"$MONHIVE_REPO|$MONHIVE_WORKTREE|$PWD|$(cat .env)\" > ../setup-" + t);
   await fake.next(t + ": work", { what: "reply", text: "Done." });
-  const s = await k.work("subagent", "su", t + ": work", r, { ...more });
+  const s = await k.work("submon", "su", t + ": work", r, { ...more });
 
   const done = await s.status("done");
   expect(fs.readFileSync(path.join(path.dirname(s.worktree), "setup-" + t), "utf8")).toBe([r, s.worktree, s.worktree, "SECRET=1"].join("|") + "\n");
@@ -47,27 +47,27 @@ test.concurrent.each(WAYS)("%s: a new worktree runs its agent's setup before the
 });
 
 test.concurrent("a review's worktree on no branch, made again for its next run, is set up again", async () => {
-  const k = await Troop.up();
+  const k = await Monhive.up();
   const t = tag();
   const r = repo();
   await set_up(k, r, "echo run >> ../setup-" + t);
   await fake.next(t + ": review", { what: "reply", text: "Reviewed." });
-  const [s] = await k.subagents({ task: t + ": review", name: "sr", repo: r, base: "main", write: false });
+  const [s] = await k.submons({ task: t + ": review", name: "sr", repo: r, base: "main", write: false });
   await s.status("done");
   await until("its worktree removed", () => !fs.existsSync(s.worktree));
   await fake.next(t + ": again", { what: "reply", text: "Reviewed again." });
   expect((await s.say(t + ": again", "r-" + t)).status).toBe(200);
 
-  await until("its second run done", async () => (await s.page()).runs.at(-1)?.report === "Reviewed again.");
+  await until("its second run done", async () => (await s.page()).runs.at(-1)?.result === "Reviewed again.");
   expect(fs.readFileSync(path.join(path.dirname(s.worktree), "setup-" + t), "utf8")).toBe("run\nrun\n");
 });
 
 test.concurrent("a worktree's .worktreeinclude files are copied even with no setup command, and no other gitignored file", async () => {
-  const k = await Troop.up();
+  const k = await Monhive.up();
   const t = tag();
   const r = with_env();
   await fake.next(t + ": work", { what: "tool", calls: [["Bash", { command: "ls -a" }]] });
-  const [s] = await k.subagents({ task: t + ": work", name: "si", repo: r, base: "main" });
+  const [s] = await k.submons({ task: t + ": work", name: "si", repo: r, base: "main" });
 
   const done = await s.status("done");
   const result = done.log.find((x) => x.ev.k === "result")?.ev.text;
@@ -77,12 +77,12 @@ test.concurrent("a worktree's .worktreeinclude files are copied even with no set
 });
 
 test.concurrent.each(WAYS)("%s: a setup that fails still starts it, its first message telling it so with the setup's last lines", async (_what, more) => {
-  const k = await Troop.up();
+  const k = await Monhive.up();
   const t = tag();
   const r = repo();
   await set_up(k, r, "echo installing; echo broken-" + t + " >&2; exit 3");
   await fake.next(t + ": work", { what: "reply", text: "Fixed it." });
-  const s = await k.work("subagent", "sf", t + ": work", r, { ...more });
+  const s = await k.work("submon", "sf", t + ": work", r, { ...more });
 
   const done = await s.status("done");
   expect(done.log.filter((x) => x.ev.k === "setup").map((x) => [x.ev.ok, x.ev.text])).toEqual([[null, "echo installing; echo broken-" + t + " >&2; exit 3"], [false, "installing\nbroken-" + t]]);
@@ -92,15 +92,15 @@ test.concurrent.each(WAYS)("%s: a setup that fails still starts it, its first me
   expect(first).toContain(t + ": work");
 });
 
-test.concurrent("a submon of another agent gets no setup of this agent's", async () => {
-  const k = await Troop.up();
+test.concurrent("a submon of another mon gets no setup of this mon's", async () => {
+  const k = await Monhive.up();
   const t = tag();
   const r = repo();
   await set_up(k, r, "touch ../setup-" + t);
-  const other = ((await k.api("POST", "/api/agents", { name: "Other", about: "Another agent.", prompt: "You are Other." })).json as { agent: { id: string } }).agent.id;
+  const other = ((await k.api("POST", "/api/mons", { name: "Other", about: "Another mon.", prompt: "You are Other." })).json as { mon: { id: string } }).mon.id;
   await fake.next(t + ": work", { what: "reply", text: "Done." });
-  k.agent = other;
-  const [s] = await k.subagents({ task: t + ": work", name: "so", repo: r, base: "main" });
+  k.mon = other;
+  const [s] = await k.submons({ task: t + ": work", name: "so", repo: r, base: "main" });
 
   const page = await s.status("done");
   expect(fs.existsSync(path.join(path.dirname(page.worktree), "setup-" + t))).toBe(false);
@@ -108,12 +108,12 @@ test.concurrent("a submon of another agent gets no setup of this agent's", async
 });
 
 test.concurrent("a mon starting a submon on a repo with no setup is told, in the start's result, to agree one with the user; one with no repo isn't", async () => {
-  const k = await Troop.up();
+  const k = await Monhive.up();
   const t = tag();
   const r = repo();
   const start = async (name: string, more: Record<string, string>) => {
     await fake.next(t + ": " + name, { what: "reply", text: "Done." });
-    await k.subagents({ task: t + ": " + name, name, ...more });
+    await k.submons({ task: t + ": " + name, name, ...more });
     return await until("its start's result", async () => (await fake.last("Started " + name + " (")).at(-1)?.text);
   };
 

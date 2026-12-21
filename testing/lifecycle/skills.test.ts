@@ -1,19 +1,19 @@
 import { afterAll, expect, test } from "bun:test";
 import * as fs from "node:fs";
 import * as path from "node:path";
-import { chat, down, fake, tag, Troop, until } from "../rig.ts";
+import { chat, down, fake, tag, Monhive, until } from "../rig.ts";
 
 afterAll(down);
 
 // the chat's messages from the one that starts with first on, each its kind
 // and first line
-async function since(k: Troop, first: string): Promise<string[][]> {
+async function since(k: Monhive, first: string): Promise<string[][]> {
   const all = await chat(k);
   return all.slice(all.findIndex((m) => m.text.startsWith(first))).map((m) => [m.kind, m.text.split("\n")[0]]);
 }
 
 test.concurrent("a message's /name gives its turn the skill as the mon's own skill call would, logged after it; a user-only skill isn't listed to the mon, and an unknown /name is text", async () => {
-  const k = await Troop.up();
+  const k = await Monhive.up();
   const t = tag();
   const d = await k.device("box", {}, { ["sk-" + t]: "One for the model." });
   const own = path.join(d.home, ".agents", "skills", "own-" + t);

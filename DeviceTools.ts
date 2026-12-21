@@ -17,7 +17,7 @@ type Probe = {
 
 // user: for the user to invoke, by /name in a message (its SKILL.md says
 // disable-model-invocation: true), so no prompt lists it
-export type Skill = { name: string; description: string; dir: string; user: boolean };
+export type Skill = { name: string; description: string; dir: string; user_only: boolean };
 
 type Op = { s: " " | "-" | "+"; x: string };
 
@@ -37,10 +37,10 @@ const SHELLS = new Map<Bun.Subprocess, string>();
 
 // the shells that outlasted their call, and what the device does when one
 // starts or ends (Device.ts; text: its report, null for one ended with its
-// agent; ok: it exited 0)
+// mon; ok: it exited 0)
 export const JOBS = { running: new Map<Bun.Subprocess, Bg>(), n: 0, changed: () => {}, ended: (_job: Bg, _text: string | null, _ok: boolean) => {} };
 
-// jobs ended with their agent: nothing is left to tell
+// jobs ended with their mon: nothing is left to tell
 const KILLED = new Set<Bun.Subprocess>();
 
 const GONE = 3000;
@@ -66,7 +66,7 @@ const REORDER = 16;
 
 const CELL = 16;
 
-export const SCRATCH = (process.env.TROOP_DIR ?? "~/.montroop").replace(/[\\/]+$/, "") + "/scratch";
+export const SCRATCH = (process.env.MONHIVE_DIR ?? "~/.monhive").replace(/[\\/]+$/, "") + "/scratch";
 
 const TIMEOUT = [1, 3600];
 
@@ -99,12 +99,12 @@ export namespace DeviceTools {
     return path.resolve(cwd, home(p));
   }
 
-  export function agent_dir(agent: string): string {
-    return path.join(home(SCRATCH), path.basename(agent));
+  export function mon_dir(mon: string): string {
+    return path.join(home(SCRATCH), path.basename(mon));
   }
 
   export async function run(request: DeviceRequest, signal: AbortSignal): Promise<Out> {
-    const cwd = agent_dir(request.cwd);
+    const cwd = mon_dir(request.cwd);
     const input = request.input;
     const file = at(cwd, String(input.path));
     try {
@@ -116,7 +116,7 @@ export namespace DeviceTools {
           if (!(Number.isInteger(secs) && secs >= TIMEOUT[0] && secs <= TIMEOUT[1])) {
             return { text: "shell's timeout is the seconds to wait for the command, a whole number from " + TIMEOUT[0] + " to " + TIMEOUT[1] + " (then it moves to the background). Nothing was run.", fail: true };
           }
-          return await shell(cwd, String(input.command), secs * 1e3, signal, request.session === undefined ? {} : { session: request.session, ask: request.ask ?? 0 });
+          return await shell(cwd, String(input.command), secs * 1e3, signal, request.submon === undefined ? {} : { submon: request.submon, ask: request.task_index ?? 0 });
         }
         // a run timer's command: a job from its start, with its variables
         case "run": {
@@ -151,13 +151,13 @@ export namespace DeviceTools {
           return skill(os.homedir(), String(input.name));
         }
         case "drop": {
-          const agent = path.basename(String(input.agent));
-          if (agent === "main" || agent === "jobs" || agent === "") {
-            return { text: "Not an agent's folder: " + agent, fail: true };
+          const mon = path.basename(String(input.mon));
+          if (mon === "main" || mon === "jobs" || mon === "") {
+            return { text: "Not a mon's folder: " + mon, fail: true };
           }
-          await halt(agent);
-          fs.rmSync(agent_dir(agent), { recursive: true, force: true });
-          return { text: "Removed " + agent_dir(agent) + ".", fail: false };
+          await halt(mon);
+          fs.rmSync(mon_dir(mon), { recursive: true, force: true });
+          return { text: "Removed " + mon_dir(mon) + ".", fail: false };
         }
         default: {
           return { text: "No tool " + request.name + ".", fail: true };
@@ -170,14 +170,14 @@ export namespace DeviceTools {
 
   // ms: how long the call waits for it before it moves to the background
   // as a job; its: what that job carries: a run timer's tag (a job at
-  // once, with its own variables), or the subagent that made the call
-  async function shell(cwd: string, command: string, ms: number, signal: AbortSignal, its: { env?: Record<string, string>; tag?: string; session?: string; ask?: number } = {}): Promise<Out> {
+  // once, with its own variables), or the submon that made the call
+  async function shell(cwd: string, command: string, ms: number, signal: AbortSignal, its: { env?: Record<string, string>; tag?: string; submon?: string; ask?: number } = {}): Promise<Out> {
     SHELLS.forEach((_, p) => group_may_hold_job(p) || SHELLS.delete(p));
-    const agent = path.basename(cwd);
+    const mon = path.basename(cwd);
     const start = performance.now();
-    const proc = spawn_in_group_marked(cwd, command, agent, its.env ?? {});
+    const proc = spawn_in_group_marked(cwd, command, mon, its.env ?? {});
     const out = clip();
-    SHELLS.set(proc, agent);
+    SHELLS.set(proc, mon);
     const readers = decoded_output(proc);
     const end_group = () => {
       if (!WIN || group_may_hold_job(proc)) {
@@ -215,7 +215,7 @@ export namespace DeviceTools {
     };
     const took = () => (performance.now() - start) / 1000;
     if (ended === "late" && !signal.aborted) {
-      const job: Bg = { id: job_id(jobs), agent, command, since: Date.now(), ...(its.tag === undefined ? {} : { tag: its.tag }), ...(its.session === undefined ? {} : { session: its.session, ask: its.ask ?? 0 }) };
+      const job: Bg = { id: job_id(jobs), mon, command, since: Date.now(), ...(its.tag === undefined ? {} : { tag: its.tag }), ...(its.submon === undefined ? {} : { submon: its.submon, task_index: its.ask ?? 0 }) };
       const spool = log.file;
       log.file = path.join(jobs, job.id + ".log");
       try {
@@ -263,11 +263,11 @@ export namespace DeviceTools {
     return proc.signalCode ? "killed by " + proc.signalCode : "exit " + String(proc.exitCode);
   }
 
-  function spawn_in_group_marked(cwd: string, command: string, agent: string, env: Record<string, string>): Bun.Subprocess<"ignore", "pipe", "pipe" | "ignore"> {
+  function spawn_in_group_marked(cwd: string, command: string, mon: string, env: Record<string, string>): Bun.Subprocess<"ignore", "pipe", "pipe" | "ignore"> {
     const argv = WIN ? [SHELL, "-NoProfile", "-NonInteractive", "-Command", PWSH + command] : [SHELL, "-c", "exec 2>&1\n" + command];
     return Bun.spawn(argv, {
-      cwd         : cwd,
-      env         : { ...process.env, ...env, TROOP_RUN: MARK, TROOP_AGENT: agent },
+      cwd,
+      env         : { ...process.env, ...env, MONHIVE_MARK: MARK, MONHIVE_MON: mon },
       stdin       : "ignore",
       stdout      : "pipe",
       stderr      : WIN ? "pipe" : "ignore",
@@ -331,28 +331,28 @@ export namespace DeviceTools {
   }
 
   // its background jobs too, which then report nothing
-  async function halt(agent: string): Promise<void> {
+  async function halt(mon: string): Promise<void> {
     const until = Date.now() + GONE;
-    let left = sweep(agent);
+    let left = sweep(mon);
     while (left !== null && left > 0 && Date.now() < until) {
       await Bun.sleep(100);
-      left = sweep(agent);
+      left = sweep(mon);
     }
   }
 
-  function sweep(agent: string | null): number | null {
-    if (agent !== null) {
-      JOBS.running.forEach((job, proc) => job.agent === agent && KILLED.add(proc));
+  function sweep(mon: string | null): number | null {
+    if (mon !== null) {
+      JOBS.running.forEach((job, proc) => job.mon === mon && KILLED.add(proc));
     }
     for (const [proc, who] of SHELLS) {
-      if ((agent === null || who === agent) && group_may_hold_job(proc)) {
+      if ((mon === null || who === mon) && group_may_hold_job(proc)) {
         kill(-proc.pid);
       }
     }
     if (WIN) {
       return null; // no ps: a process that left its shell's tree lives on
     }
-    const marks = ["TROOP_RUN=" + MARK, ...(agent === null ? [] : ["TROOP_AGENT=" + agent])];
+    const marks = ["MONHIVE_MARK=" + MARK, ...(mon === null ? [] : ["MONHIVE_MON=" + mon])];
     const found = ps_lines().filter((words) => marks.every((m) => words.includes(m)));
     found.forEach((words) => kill(Number(words[0])));
     return found.length;
@@ -362,7 +362,7 @@ export namespace DeviceTools {
     if (WIN) {
       return;
     }
-    const mark = "TROOP_RUN=" + DIR + ":";
+    const mark = "MONHIVE_MARK=" + DIR + ":";
     const lines = ps_lines();
     // this process may be one a job started, its mark in its environment
     const own = lines.find((words) => Number(words[0]) === process.pid)?.[1];
@@ -655,7 +655,7 @@ export namespace DeviceTools {
       const [named, description] = [get(head, "name"), get(head, "description")];
       const ok = typeof named === "string" && /^[a-z0-9-]{1,64}$/.test(named) && typeof description === "string" && description.trim() !== "";
       if (ok && !found.has(named)) {
-        found.set(named, { name: named, description: description.trim().replace(/\s+/g, " ").slice(0, 1024), dir: path.dirname(file), user: get(head, "disable-model-invocation") === true });
+        found.set(named, { name: named, description: description.trim().replace(/\s+/g, " ").slice(0, 1024), dir: path.dirname(file), user_only: get(head, "disable-model-invocation") === true });
       }
     }
     return [...found.values()];
@@ -684,7 +684,7 @@ export namespace DeviceTools {
 
 }
 
-const DIR = Bun.hash(path.resolve(DeviceTools.home(process.env.TROOP_DIR ?? "~/.montroop"))).toString(36);
+const DIR = Bun.hash(path.resolve(DeviceTools.home(process.env.MONHIVE_DIR ?? "~/.monhive"))).toString(36);
 const MARK = DIR + ":" + process.pid;
 
 // a SKILL.md's YAML frontmatter, from its first 64 KB; a regular file only,

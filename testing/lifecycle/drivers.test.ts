@@ -15,24 +15,24 @@ config.config_reload();
 
 // the job of each driver, on a data folder's accounts
 const DRIVERS: Record<string, (home: string) => Omit<Launch, "dir">> = {
-  "claude-code, native": (home) => ({ ...base(home, "claude", "plan", "claude-haiku-5-5"), context: { resume: "", first: [], run: [], brief: "" }, cwd: fs.mkdtempSync(path.join(os.tmpdir(), "cwd-")) }),
-  "anthropic api"      : (home) => ({ ...base(home, "claude", "key", "claude-haiku-5-5"), context: { resume: "", first: [], run: [], brief: "" } }),
-  "openai api"         : (home) => ({ ...base(home, "openai", "key", "gpt-6-luna"), context: { resume: "", first: [], run: [], brief: "" } }),
-  "codex"              : (home) => ({ ...base(home, "openai", "plan", "gpt-6-luna"), context: { resume: "", first: [], run: [], brief: "" }, cwd: fs.mkdtempSync(path.join(os.tmpdir(), "cwd-")) }),
+  "claude-code, native": (home) => ({ ...base(home, "claude", "plan", "claude-haiku-5-5"), context: { resume: "", first: [], run: [], task: "" }, cwd: fs.mkdtempSync(path.join(os.tmpdir(), "cwd-")) }),
+  "anthropic api"      : (home) => ({ ...base(home, "claude", "key", "claude-haiku-5-5"), context: { resume: "", first: [], run: [], task: "" } }),
+  "openai api"         : (home) => ({ ...base(home, "openai", "key", "gpt-6-luna"), context: { resume: "", first: [], run: [], task: "" } }),
+  "codex"              : (home) => ({ ...base(home, "openai", "plan", "gpt-6-luna"), context: { resume: "", first: [], run: [], task: "" }, cwd: fs.mkdtempSync(path.join(os.tmpdir(), "cwd-")) }),
 };
 
 function base(home: string, provider: string, kind: "plan" | "key", model: string): Omit<Launch, "dir"> {
   const account = kind === "plan" ? { provider, id: provider === "claude" ? "personal" : "chatgpt", kind, dir: path.join(home, provider === "claude" ? ".claude" : "codex") } : { provider, id: "key", kind, dir: null };
-  return { account, model, effort: "low", speed: "slow", system: "You are a test agent.", own: "", context: { resume: "", first: [], run: [], brief: "" }, cwd: null, write: true, tools: [], web: 0 };
+  return { account, model, effort: "low", speed: "slow", system: "You are a test mon.", own: "", context: { resume: "", first: [], run: [], task: "" }, cwd: null, write: true, tools: [], web: 0 };
 }
 
 const evs = (told: Told[]): Ev[] => told.map((x) => x.ev);
 
-// one of Montroop's tools, which the server runs for the holder
+// one of Monhive's tools, which the server runs for the holder
 const ECHO: Spec = { name: "echo", info: "Say text back.", schema: { type: "object", properties: { text: { type: "string" } }, required: ["text"] } };
 
 for (const [name, of] of Object.entries(DRIVERS)) {
-  test.concurrent(name + ": a tool call of Montroop's runs through the holder, its result goes back to the model in the same turn", async () => {
+  test.concurrent(name + ": a tool call of Monhive's runs through the holder, its result goes back to the model in the same turn", async () => {
     const t = tag();
     const home = signed(fs.mkdtempSync(path.join(os.tmpdir(), "home-")));
     await fake.next(t + ": work", { what: "tool", calls: [["echo", { text: t + " this one" }]] });
@@ -85,7 +85,7 @@ for (const name of ["claude-code, native", "anthropic api"]) {
   test.concurrent(name + ": a new conversation's first message starts with the job's first blocks, a marked one ending a cache entry, then its run's", async () => {
     const t = tag();
     const home = signed(fs.mkdtempSync(path.join(os.tmpdir(), "home-")));
-    const job = { ...DRIVERS[name](home), context: { resume: "", first: [{ text: "The view " + t + ".\n", mark: true }, { text: "Devices: none.\n", mark: false }], run: [{ text: "The list " + t + ".\n", mark: false }], brief: "" } };
+    const job = { ...DRIVERS[name](home), context: { resume: "", first: [{ text: "The view " + t + ".\n", mark: true }, { text: "Devices: none.\n", mark: false }], run: [{ text: "The list " + t + ".\n", mark: false }], task: "" } };
 
     expect(evs(await hold(home, job, t + ": work")).at(-1)).toEqual({ k: "end", ok: true, text: "ok" });
     const first = ((await fake.body(t + ": work")) as { messages: Array<{ content: Array<{ text?: string; cache_control?: unknown }> }> }).messages[0].content.filter((b) => !(b.text ?? "").startsWith("<system-reminder>"));
@@ -137,20 +137,20 @@ test.concurrent("claude-code, native: Claude Code asks for its feature flags", a
   expect(await flags_asked(home)).toBe(true);
 });
 
-test.concurrent("claude-code, native: a brief and the server's latest word on its context are told again after a compaction", async () => {
+test.concurrent("claude-code, native: a task and the server's latest word on its context are told again after a compaction", async () => {
   const t = tag();
   const home = signed(fs.mkdtempSync(path.join(os.tmpdir(), "home-")));
-  const job = { ...DRIVERS["claude-code, native"](home), context: { resume: "", first: [], run: [{ text: "The list " + t + " at first.\n\n", mark: false }], brief: "The brief " + t + "." } };
+  const job = { ...DRIVERS["claude-code, native"](home), context: { resume: "", first: [], run: [{ text: "The list " + t + " at first.\n\n", mark: false }], task: "The task " + t + "." } };
   await fake.next(t + ": work", { what: "stall", ms: 2000 });
 
   const told = evs(await hold(home, job, t + ": work", async (dir) => {
     await tell(dir, { $: "context", text: "The list " + t + " now.\n\n" }, { $: "say", id: t + "-1", text: "/compact" }, { $: "say", id: t + "-2", text: t + ": after" });
   }));
   expect(told).toContainEqual({ k: "compacted" });
-  expect(JSON.stringify(await fake.body(t + ": after"))).toContain("Your task, as you were first given it:\\n\\nThe brief " + t + ".\\n\\nThe list " + t + " now.");
+  expect(JSON.stringify(await fake.body(t + ": after"))).toContain("Your task, as you were first given it:\\n\\nThe task " + t + ".\\n\\nThe list " + t + " now.");
 });
 
-// a server of the test's own for a holder: each call of Montroop's tools
+// a server of the test's own for a holder: each call of Monhive's tools
 // answered with what out makes of its input, says sent to the run just
 // before the first result
 async function serve(dir: string, out: (input: Record<string, unknown>) => string, says: object[] = []): Promise<void> {
@@ -180,7 +180,7 @@ test.concurrent("anthropic api: a later holder resumes the conversation from its
   const began = evs(await hold(home, job, t + ": one", undefined, dir)).find((e) => e.k === "began");
   await fake.next(t + ": two", { what: "reply", text: t + " second answer" });
 
-  const told = evs(await hold(home, { ...job, context: { resume: String(began?.sdk), first: [], run: [], brief: "" } }, t + ": two", undefined, dir));
+  const told = evs(await hold(home, { ...job, context: { resume: String(began?.sdk), first: [], run: [], task: "" } }, t + ": two", undefined, dir));
   expect(told.at(-1)).toEqual({ k: "end", ok: true, text: t + " second answer" });
   expect((await fake.last(t + ": two")).map((m) => [m.role, m.text])).toEqual([["user", t + ": one"], ["assistant", t + " first answer"], ["user", t + ": two"]]);
 });
@@ -192,7 +192,7 @@ test.concurrent("anthropic api: a failed worktree setup is told in the first mes
   const job = DRIVERS["anthropic api"](home);
   await fake.next(t + ": one", { what: "reply", text: t + " first answer" });
   const began = evs(await hold(home, job, t + ": one", undefined, dir)).find((e) => e.k === "began");
-  const resumed = { ...job, context: { resume: String(began?.sdk), first: [], run: [], brief: "" } };
+  const resumed = { ...job, context: { resume: String(began?.sdk), first: [], run: [], task: "" } };
   const r = repo();
   Setup.tool("setup-" + t, { action: "setup", repo: r, command: "echo broken-" + t + "; exit 4" });
   Setup.arm("setup-" + t, r, fs.mkdtempSync(path.join(os.tmpdir(), "worktree-")), dir);
@@ -232,7 +232,7 @@ test.concurrent("claude-code, native: Claude Code's tools that act past its hold
   expect(told.find((e) => e.k === "result")).toMatchObject({ error: true });
 });
 
-test.concurrent("claude-code, native: Claude Code's own todo and task tools don't run, even with the owner's settings turning them on: its list is Montroop's", async () => {
+test.concurrent("claude-code, native: Claude Code's own todo and task tools don't run, even with the owner's settings turning them on: its list is Monhive's", async () => {
   const t = tag();
   const home = signed(fs.mkdtempSync(path.join(os.tmpdir(), "home-")));
   fs.writeFileSync(path.join(home, ".claude", "settings.json"), JSON.stringify({ env: { CLAUDE_CODE_ENABLE_TODO_TOOLS: "1" } }));
@@ -273,7 +273,7 @@ test.concurrent.each([
   const bin = fs.mkdtempSync(path.join(os.tmpdir(), "bin-"));
   fs.symlinkSync(process.execPath, path.join(bin, "bun"));
 
-  const told = evs(await hold(home, DRIVERS["claude-code, native"](home), t + ": work", undefined, undefined, { PATH: bin, TROOP_CLAUDE: claude }));
+  const told = evs(await hold(home, DRIVERS["claude-code, native"](home), t + ": work", undefined, undefined, { PATH: bin, MONHIVE_CLAUDE: claude }));
   expect(told.at(-1)).toEqual({ k: "end", ok: false, text });
 });
 

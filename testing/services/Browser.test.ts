@@ -10,7 +10,7 @@ fs.writeFileSync(path.join(bin, "agent-browser"), "#!/bin/sh\necho \"cwd=$PWD\"\
 fs.writeFileSync(path.join(DIR, "config.json"), JSON.stringify({ agent_browser: path.join(bin, "agent-browser") }));
 const { BIN, Browser } = await import("../../Browser.ts");
 
-const dir = path.join(DIR, "sessions", "5e551011");
+const dir = path.join(DIR, "submons", "5e551011");
 Browser.make(dir, "5e551011");
 
 function browser(...args: string[]): { code: number; out: string[]; err: string } {
@@ -31,13 +31,13 @@ test("the session's browser refuses whatever would attach it to another browser,
   expect(browser("--cdp", "9222", "get", "url").err).toBe("browser: '--cdp' isn't taken here: this is your own browser, it connects to no other and takes one command at a time\n");
 });
 
-test("it runs agent-browser on the session's own session, profile and settings, from its media folder, without the variables that would point it elsewhere", () => {
+test("it runs mon-browser on the session's own session, profile and settings, from its media folder, without the variables that would point it elsewhere", () => {
   const out = browser("open", "http://127.0.0.1:8000/").out;
   expect(out.filter((l) => l.startsWith("AGENT_BROWSER"))).toEqual([]);
   const [cwd, ...args] = out.map((l) => l.replace(/^\w+=/, ""));
   expect(cwd).toBe(path.join(dir, "media"));
   const flag = (name: string) => (args.includes(name) ? args[args.indexOf(name) + 1] : "missing " + name);
-  expect([flag("--session"), flag("--namespace"), flag("--profile"), flag("--config"), flag("--idle-timeout")]).toEqual(["5e551011", "montroop", path.join(dir, "browser"), path.join(dir, "browser.json"), "30m"]);
+  expect([flag("--session"), flag("--namespace"), flag("--profile"), flag("--config"), flag("--idle-timeout")]).toEqual(["5e551011", "monhive", path.join(dir, "browser"), path.join(dir, "browser.json"), "30m"]);
   expect(args).toContain("--no-auto-connect");
   expect(args.slice(-2)).toEqual(["open", "http://127.0.0.1:8000/"]);
 });

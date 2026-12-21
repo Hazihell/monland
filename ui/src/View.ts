@@ -2,10 +2,10 @@ import type { Again, Kind, Parked, Whose } from "../../protocol/model.ts";
 import * as Call from "../../lib/call.ts";
 import * as Md from "../../lib/md.ts";
 import { LABELS, type Move, Pick } from "../../lib/pick.ts";
-import { type Answer, type Bg, type BgJob, type Entry, type Live, type Mate, MOVED, type Node, type Pack, type Part, PING, type Progress, RETRY, type Server, type Slash, SLOW, type State, SUMMARIES, type Sums, type Conversation, TICK, WIRE } from "../../protocol/app.ts";
+import { type Answer, type Bg, type BgJob, type Entry, type Live, type MonRow, MOVED, type Node, type Pack, type Part, PING, type Progress, RETRY, type Server, type Slash, SLOW, type State, SUMMARIES, type Sums, type Conversation, TICK, WIRE } from "../../protocol/app.ts";
 import { clock, limit_note } from "../../lib/time.ts";
 import { live_push, live_set } from "../../lib/live.ts";
-import { wake_read, type Outcome, type Read, type Sender } from "../../lib/wake.ts";
+import { delivery_read, type Outcome, type Read, type Sender } from "../../lib/delivery.ts";
 
 const WHO: Record<string, string> = { work: "Report", note: "Note" };
 
@@ -22,22 +22,22 @@ const PACE = 1e-4;
 export const OPENING = 1;
 const MOVED_AS = new RegExp("\\" + MOVED + "\\d+ s as job (\\w+), pid ", "g");
 
-// what the view holds of one agent's chat
-const CHAT = ["busy", "wait", "importing", "limit", "queue", "sent", "sums", "again", "timers", "todo", "talk", "bg", "pick", "mcp", "skills", "parts", "turn", "nodes", "whole", "firsts", "open", "live", "minds"] as const;
+// what the view holds of one mon's chat
+const CHAT = ["busy", "wait", "importing", "limit", "queue", "sent", "sums", "again", "timers", "todo", "conversation", "bg", "pick", "mcp", "skills", "parts", "turn", "nodes", "whole", "firsts", "open", "live", "minds"] as const;
 type Chat = { [K in (typeof CHAT)[number]]: View[K] };
 
-// agent: the agent whose chat is wanted; on: whose chat the server sends
+// mon: the mon whose chat is wanted; on: whose chat the server sends
 // the link now, as its last state said ("" before its first); greeted: all
 // the link sends first on it has come, the chat's live part last; held: whose
 // chat the view holds, "" for none yet, kept over a reconnect; kept:
 // the one it held before the last switch, shown again on a switch back
 type View = State & {
-  agent : string;
+  mon : string;
   on    : string;
   greeted : boolean;
   shown  : string;
-  kept  : { agent: string; chat: Chat } | null;
-  team  : Mate[];
+  kept  : { mon: string; chat: Chat } | null;
+  team  : MonRow[];
   parts : Part[];
   turn  : number;
   nodes : Map<string, Node>;
@@ -66,21 +66,21 @@ type Upload = BodyInit | AsyncIterable<string>;
 type Body   = () => Upload | Promise<Upload>;
 
 type Client =
-  | { $: "say"; sizes: number[]; body: Body; agent?: string }
-  | { $: "import"; body: Body; agent: string }
+  | { $: "say"; sizes: number[]; body: Body; mon?: string }
+  | { $: "import"; body: Body; mon: string }
   | { $: "voice"; type: string; body: Body }
   | { $: "stop" }
   | { $: "goal"; text: string | null }
   | { $: "go"; on: boolean }
   | { $: "pick"; to: Pick }
   | { $: "mcp"; name: string; on: boolean }
-  | { $: "talk"; on: boolean }
-  | { $: "out"; job: string; out: object }
-  | { $: "done"; agent: string; text: string }
+  | { $: "conversation"; on: boolean }
+  | { $: "out"; request: string; out: object }
+  | { $: "done"; mon: string; text: string }
   | { $: "running"; jobs: Bg[] }
   | { $: "unschedule"; id: string }
   | { $: "zoom"; part: Part }
-  | { $: "open"; agent: string };
+  | { $: "open"; mon: string };
 
 type Post = { msg: Client & { id: string }; ws: WebSocket | null; done: (a: Answer) => void; said: string };
 
@@ -97,8 +97,8 @@ export type Act =
   | { $: "Open"; id: number; n: number }
   | { $: "Shut"; id: number; n: number }
   | { $: "Unschedule"; id: string }
-  | { $: "Plug"; name: string }
-  | { $: "Talk"; on: boolean }
+  | { $: "McpSwitch"; name: string }
+  | { $: "Conversation"; on: boolean }
 
 export type Row =
   | { $: "Sum"; id: number; n: number; msgs: number; text: string }
@@ -115,14 +115,14 @@ export type Knob = { text: string; move: Move; hint: string; choices: Choice[] }
 type Choice = { text: string; to: string; move: Move; here: boolean; vendor: string | null };
 export const USE_PING = 20000;
 
-export const HINT = "Message Montroop";
+export const HINT = "Message Monhive";
 
 const WAIT = "compressing…";
 const SUMS = "compressing earlier messages…";
 
 const UNSENT = "Sends once connected.";
-const OLDER  = "This Montroop is older than the server: update it by running its installer again.";
-const NEWER  = "The server runs an older Montroop than this one: update it by running the installer there. Trying again every " + SLOW / 1000 + " s.";
+const OLDER  = "This Monhive is older than the server: update it by running its installer again.";
+const NEWER  = "The server runs an older Monhive than this one: update it by running the installer there. Trying again every " + SLOW / 1000 + " s.";
 
 function Cap(text: string): Row {
   return { $: "Cap", text };
@@ -154,9 +154,9 @@ export function conversation_tokens(talk: Conversation): string {
   return "about " + tokens_said(talk.tokens) + " of " + talk.model + "'s " + tokens_said(talk.window) + " tokens" + (talk.guess ? ", guessed: no request yet" : ", in its last request and the messages since");
 }
 
-export function view_new(agent: string): View {
+export function view_new(mon: string): View {
   return {
-    agent     : agent,
+    mon,
     on        : "",
     greeted   : false,
     team      : [],
@@ -175,7 +175,7 @@ export function view_new(agent: string): View {
     todo      : [],
     mcp       : [],
     skills    : [],
-    talk      : null,
+    conversation      : null,
     bg        : [],
     shown      : "",
     kept      : null,
@@ -203,76 +203,76 @@ export function view_new(agent: string): View {
   };
 }
 
-// to another agent's chat: what the view holds of the one before goes at
+// to another mon's chat: what the view holds of the one before goes at
 // once, kept for a switch back, and the server is asked for it: by
 // a link that's up; a link on its way up opens again for it, and one down
 // opens for it when it next tries
-export function view_switch(v: View, agent: string): Client[] {
-  if (v.agent === agent) {
+export function view_switch(v: View, mon: string): Client[] {
+  if (v.mon === mon) {
     return [];
   }
-  view_to(v, agent);
+  view_to(v, mon);
   if (v.up) {
-    return [{ $: "open", agent }];
+    return [{ $: "open", mon }];
   }
   v.reopen();
   return [];
 }
 
-function view_to(v: View, agent: string): void {
-  const back = v.kept?.agent === agent ? v.kept.chat : null;
+function view_to(v: View, mon: string): void {
+  const back = v.kept?.mon === mon ? v.kept.chat : null;
   if (v.shown !== "") {
-    v.kept = { agent: v.shown, chat: Object.fromEntries(CHAT.map((k) => [k, v[k]])) as Chat };
+    v.kept = { mon: v.shown, chat: Object.fromEntries(CHAT.map((k) => [k, v[k]])) as Chat };
   }
   view_chat(v);
   Object.assign(v, back ?? {});
-  [v.agent, v.shown] = [agent, back === null ? "" : agent];
+  [v.mon, v.shown] = [mon, back === null ? "" : mon];
   // the open of a chat no longer wanted would take the link back to it
   v.out = v.out.filter((p) => p.msg.$ !== "open");
 }
 
 function view_chat(v: View): void {
-  const fresh = view_new(v.agent);
+  const fresh = view_new(v.mon);
   for (const k of CHAT) {
     Object.assign(v, { [k]: fresh[k] });
   }
 }
 
-const OWN = ["team", "ack", "error", "note", "jobs", "job"];
+const OWN = ["team", "ack", "error", "note", "requests", "request"];
 
 // a state says whose chat the server sends the link from now on:
 // what comes after it is the wanted chat's only when it is the wanted
-// agent's. A link opens for the wanted chat: its first state is another's
-// only when the server had no such agent (one deleted) and gave its own pick
+// mon's. A link opens for the wanted chat: its first state is another's
+// only when the server had no such mon (one deleted) and gave its own pick
 export function view_hear(v: View, msg: Server): Client[] {
-  if (msg.$ !== "state" || msg.agent === undefined) {
+  if (msg.$ !== "state" || msg.mon === undefined) {
     return view_heard(v, msg);
   }
   const was = v.on;
-  v.on = msg.agent;
-  if (msg.agent !== v.agent && (was === "" || msg.replaced === v.agent)) {
-    view_to(v, msg.agent);
+  v.on = msg.mon;
+  if (msg.mon !== v.mon && (was === "" || msg.replaced === v.mon)) {
+    view_to(v, msg.mon);
   }
-  if (msg.agent !== v.agent) {
+  if (msg.mon !== v.mon) {
     return [];
   }
-  if (msg.agent !== v.shown) {
+  if (msg.mon !== v.shown) {
     view_chat(v);
-    v.shown = msg.agent;
+    v.shown = msg.mon;
   }
-  if (msg.agent !== was) {
+  if (msg.mon !== was) {
     v.greeted = false;
   }
   return view_heard(v, msg);
 }
 
 function view_heard(v: View, msg: Server): Client[] {
-  if (!OWN.includes(msg.$) && v.on !== v.agent) {
+  if (!OWN.includes(msg.$) && v.on !== v.mon) {
     return [];
   }
   switch (msg.$) {
     case "team": {
-      v.team = msg.agents;
+      v.team = msg.mons;
       return [];
     }
     case "know": {
@@ -285,8 +285,8 @@ function view_heard(v: View, msg: Server): Client[] {
       return [];
     }
     case "zoom":
-    case "jobs":
-    case "job": {
+    case "requests":
+    case "request": {
       return [];
     }
     case "entry": {
@@ -303,7 +303,7 @@ function view_heard(v: View, msg: Server): Client[] {
       return [];
     }
     case "state": {
-      const { $, agent, replaced, ...state } = msg;
+      const { $, mon, replaced, ...state } = msg;
       Object.assign(v, state);
       return [];
     }
@@ -316,11 +316,11 @@ function view_heard(v: View, msg: Server): Client[] {
       const post = v.out.find((p) => p.msg.id === msg.id);
       v.out = v.out.filter((p) => p !== post);
       post?.done(msg);
-      // the server had no agent it was asked for (one deleted) and gave its
+      // the server had no mon it was asked for (one deleted) and gave its
       // own pick, whose chat came while it wasn't wanted
-      if (post?.msg.$ === "open" && post.msg.agent === v.agent && v.on !== v.agent) {
+      if (post?.msg.$ === "open" && post.msg.mon === v.mon && v.on !== v.mon) {
         view_to(v, v.on);
-        return [{ $: "open", agent: v.agent }];
+        return [{ $: "open", mon: v.mon }];
       }
       return [];
     }
@@ -350,25 +350,25 @@ export function view_copy(v: View, from: number): Server[] {
       nodes[id + "+" + n] = node;
     }
   }
-  const { busy, wait, sums, again, importing, limit, queue, sent, pick, vendors, models, profiles, timers, todo, mcp, skills, talk, bg, thinking } = v;
-  const state = { busy, wait, sums, again, importing, limit, queue, sent, pick, vendors, models, profiles, timers, todo, mcp, skills, talk, bg, thinking };
-  return [{ $: "state", agent: v.agent, ...state }, { $: "know", nodes, whole }, { $: "view", parts, turn: v.turn }, { $: "live", live: v.live }];
+  const { busy, wait, sums, again, importing, limit, queue, sent, pick, vendors, models, profiles, timers, todo, mcp, skills, conversation, bg, thinking } = v;
+  const state = { busy, wait, sums, again, importing, limit, queue, sent, pick, vendors, models, profiles, timers, todo, mcp, skills, conversation, bg, thinking };
+  return [{ $: "state", mon: v.mon, ...state }, { $: "know", nodes, whole }, { $: "view", parts, turn: v.turn }, { $: "live", live: v.live }];
 }
 
 // a copy of the wanted chat, or a page's first messages, while the view
 // holds none of it: held as a link's chat is over a reconnect, so
 // the link's own replaces it in place
 export function view_adopt(v: View, copy: Server[]): void {
-  const made = view_new(v.agent);
+  const made = view_new(v.mon);
   copy.forEach((msg) => view_hear(made, msg));
   v.team = v.team.length === 0 ? made.team : v.team;
-  if (v.shown !== "" || made.shown !== v.agent) {
+  if (v.shown !== "" || made.shown !== v.mon) {
     return;
   }
   for (const k of [...CHAT, "vendors", "models", "profiles", "thinking"] as const) {
     Object.assign(v, { [k]: made[k] });
   }
-  v.shown = v.agent;
+  v.shown = v.mon;
 }
 
 export function view_act(v: View, act: Act): Client[] {
@@ -419,10 +419,10 @@ export function view_act(v: View, act: Act): Client[] {
     case "Unschedule": {
       return [{ $: "unschedule", id: act.id }];
     }
-    case "Talk": {
-      return [{ $: "talk", on: act.on }];
+    case "Conversation": {
+      return [{ $: "conversation", on: act.on }];
     }
-    case "Plug": {
+    case "McpSwitch": {
       const asked = v.out.flatMap((p) => (p.msg.$ === "mcp" && p.msg.name === act.name ? [p.msg.on] : [])).at(-1);
       const on = asked ?? v.mcp.find((p) => p.name === act.name)?.on;
       if (on === undefined) {
@@ -470,7 +470,7 @@ function view_rows(v: View, parts: Part[]): Row[][] {
   return parts.map(([id, n]) => part_rows(v, id, n, v.turn, drawn));
 }
 
-// a busy agent looks busy: waiting for its model, writing, thinking,
+// a busy mon looks busy: waiting for its model, writing, thinking,
 // writing a tool call, waiting for its result
 const WAITING: Row = { $: "Cap", text: "", wait: true };
 const THINKING: Row = { $: "Cap", text: "Thinking", think: true };
@@ -498,7 +498,7 @@ function running(rows: Row[], from: number): Row[] {
 }
 
 // a shell call whose command still runs in the background runs too, the
-// agent busy or not
+// mon busy or not
 function backgrounded(rows: Row[], bg: BgJob[]): Row[] {
   if (bg.length === 0) {
     return rows;
@@ -555,7 +555,7 @@ function sums_show(sums: Sums | null, again: Again | null): string {
   }
   const when = again.limit ? "at " + clock(again.until) : "in " + Math.max(1, Math.ceil((again.until - Date.now()) / 60e3)) + " min";
   const why  = again.why.length > 120 ? again.why.slice(0, 120) + "…" : again.why.replace(/\.$/, "");
-  return head + " · compactor: " + why + ", asking again " + when;
+  return head + " · summaries: " + why + ", asking again " + when;
 }
 
 function limit_show(limit: Parked): string {
@@ -573,7 +573,7 @@ export function progress_show(p: Progress): string {
   return phase + (p.why === null ? "" : " · paused");
 }
 
-// the user's Stop is for the agent's own turn: its subagents go on
+// the user's Stop is for the mon's own turn: its submons go on
 export function view_stoppable(v: View): boolean {
   return v.busy || v.limit !== null;
 }
@@ -658,7 +658,7 @@ export function link_open(v: View, link: Link): void {
   v.retry = null;
   // the link opens for the wanted chat: an open sent before is spent
   v.out = v.out.filter((p) => p.msg.$ !== "open");
-  const ws   = link.open("?tab=" + v.tab + "&wire=" + WIRE + "&agent=" + v.agent);
+  const ws   = link.open("?tab=" + v.tab + "&wire=" + WIRE + "&mon=" + v.mon);
   let heard  = Date.now();
   const tick = setInterval(() => {
     if (Date.now() - heard > PING) {
@@ -793,7 +793,7 @@ function woken(v: View): boolean {
 }
 
 export function link_send(v: View, msg: Client, done = (a: Answer) => link_note(v, a), said = ""): void {
-  const to = "agent" in msg ? {} : { agent: v.agent };
+  const to = "mon" in msg ? {} : { mon: v.mon };
   v.out.push({ msg: { id: uuid(), ...msg, ...to }, ws: null, done, said });
   v.flush();
 }
@@ -887,7 +887,7 @@ function entry_of(entry: Entry, before: Entry | undefined): Of {
 
 function entry_rows(id: number | null, kind: Kind, text: string, images: string[] = [], of: Of = { tool: "", apart: false }, from?: string, pair?: string, signed_out?: Whose): Row[] {
   const call = kind === "tool" ? Call.call_parse(text) : null;
-  const read = kind === "work" ? wake_read(text) : null;
+  const read = kind === "work" ? delivery_read(text) : null;
   const wake = read?.outcome === "stopped" && read.text.startsWith("by ") ? { ...read, outcome: null, text: "Stopped " + read.text } : read;
   const label = of.apart ? "↳ " + (of.tool === "" ? "" : Call.tool_name(of.tool) + " ") + "result" : "result";
   const said = wake === null ? text : wake.outcome === null ? wake.text : wake.text.charAt(0).toUpperCase() + wake.text.slice(1);
@@ -903,8 +903,8 @@ function report_of(wake: Read): Report {
   const first = wake.text.split("\n").find((line) => line.trim() !== "") ?? "";
   const job = wake.kind === "job" ? /^([^:\n]+): (.*?)(?:, output in .*)?$/.exec(first) : null;
   const bare = wake.who.slice(wake.who.indexOf(" ") + 1);
-  const name = wake.kind === null ? wake.who : wake.kind === "subagent" ? bare : wake.kind + " " + bare;
-  return { kind: wake.kind ?? "agent", name, outcome: job !== null && /^exit [1-9]/.test(job[2]) ? "failed" : wake.outcome, device: job?.[1] ?? "", gist: job === null ? Md.md_flat(first.replace(/^#{1,6}\s+/, "")) : job[2].replace(/ in (\d+) s$/, (_, n: string) => " in " + lasted(Number(n))) };
+  const name = wake.kind === null ? wake.who : wake.kind === "submon" ? bare : wake.kind + " " + bare;
+  return { kind: wake.kind ?? "mon", name, outcome: job !== null && /^exit [1-9]/.test(job[2]) ? "failed" : wake.outcome, device: job?.[1] ?? "", gist: job === null ? Md.md_flat(first.replace(/^#{1,6}\s+/, "")) : job[2].replace(/ in (\d+) s$/, (_, n: string) => " in " + lasted(Number(n))) };
 }
 
 function entry_body(kind: Kind, text: string, label: string, tool: string): Md.Block[] {

@@ -5,7 +5,7 @@ import { RETRY } from "./protocol/app.ts";
 import { post } from "./lib/post.ts";
 import { write_whole } from "./Write.ts";
 
-const DIR   = (process.env.XDG_CONFIG_HOME || os.homedir() + "/.config") + "/montroop";
+const DIR   = (process.env.XDG_CONFIG_HOME || os.homedir() + "/.config") + "/monhive";
 const FILE  = DIR + "/device.json";
 const LOCAL = "http://127.0.0.1:8788";
 
@@ -26,7 +26,7 @@ export function write(conf: object): void {
 }
 
 export function server(given: string | undefined, conf: Record<string, unknown>): string {
-  return (given ?? process.env.TROOP_URL ?? (typeof conf.url === "string" ? conf.url : undefined) ?? LOCAL).replace(/\/$/, "");
+  return (given ?? process.env.MONHIVE_URL ?? (typeof conf.url === "string" ? conf.url : undefined) ?? LOCAL).replace(/\/$/, "");
 }
 
 export function auth(token: string | undefined): Record<string, string> {
@@ -50,14 +50,14 @@ export async function login(url: string, what: string): Promise<string> {
   }
   const link = url + "/auth?t=" + ticket;
   console.log("To sign " + what + " in to " + url + ", open this link in a browser signed in there");
-  console.log("(on the server's computer, `troop serve login` gives a code that signs a browser in):\n\n  " + link + "\n");
+  console.log("(on the server's computer, `monhive serve login` gives a code that signs a browser in):\n\n  " + link + "\n");
   console.log("and type this code: " + String(get(out, "code")) + "\n");
   const wait = { headers: auth(key), timeout: false } as RequestInit;
   while (true) {
     const done = await fetch(url + "/api/wait", wait).catch(() => null);
     const ans: unknown = (await done?.json().catch(() => ({}))) ?? {};
     if (done?.status === 410) {
-      fail("the sign-in link expired: run troop again");
+      fail("the sign-in link expired: run monhive again");
     }
     if (done?.ok && get(ans, "ok")) {
       console.log("Signed in.");
@@ -70,6 +70,6 @@ export async function login(url: string, what: string): Promise<string> {
 }
 
 export function fail(why: string): never {
-  console.error("troop: " + why);
+  console.error("monhive: " + why);
   process.exit(1);
 }

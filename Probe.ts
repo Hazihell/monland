@@ -28,7 +28,7 @@ const ANSWER = 180e3;
 
 // Each turn adds more than the API's 20-block lookback to the view; AskAI marks the previous turn's end too, as the server's calls do
 function blocks(salt: string, size: number): Ask["blocks"] {
-  const line = (i: number) => `#${i} [${salt}] the user and the agent discussed item ${i}: a plan step, some file paths, a decision about topic ${(i * 7919) % 1000}, and what to do next.\n`;
+  const line = (i: number) => `#${i} [${salt}] the user and the mon discussed item ${i}: a plan step, some file paths, a decision about topic ${(i * 7919) % 1000}, and what to do next.\n`;
   const view = Array.from({ length: size }, (_, k) => ({ text: [0, 1, 2, 3].map((i) => line(k * 4 + i)).join(""), mark: k === size - 1 }));
   return [{ text: "<chat>\n", mark: false }, ...view, { text: "</chat>\n", mark: false }, { text: "A new message from user: Say ok.", mark: true }];
 }
@@ -103,10 +103,10 @@ async function until<T>(what: string, ms: number, probe: () => Promise<T | null>
 }
 
 export async function smoke(bin: string): Promise<void> {
-  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "troop-smoke-"));
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "monhive-smoke-"));
   const site = "http://127.0.0.1:" + (await free_port());
   const pick = "claude-sub:haiku-5.5:low:slow";
-  const env = { ...process.env, TROOP_DIR: tmp, TROOP_SERVICE: "serve", TROOP_VENDORS: "claude-sub", TROOP_PICK: pick, TROOP_COMPACTOR: pick, TROOP_CLAUDE: config.CLAUDE };
+  const env = { ...process.env, MONHIVE_DIR: tmp, MONHIVE_SERVICE: "serve", MONHIVE_VENDORS: "claude-sub", MONHIVE_DEFAULT_MODEL: pick, MONHIVE_SUMMARY_MODEL: pick, MONHIVE_CLAUDE: config.CLAUDE };
   const server = Bun.spawn([bin, "serve", site.replace(/.*:/, "")], { env, stdout: Bun.file(tmp + "/out.log"), stderr: Bun.file(tmp + "/out.log") });
   try {
     await until("server", UP, async () => ((await fetch(site)).ok ? true : null));

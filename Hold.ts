@@ -12,14 +12,14 @@ import { MCP_VERSION, NAME_MOST } from "./Mcp.ts";
 import { Providers } from "./Providers.ts";
 import { reap } from "./Service.ts";
 import { Setup } from "./Setup.ts";
-import { Wire, type Calling, type Ev, type Outbox, type Told, type Shared, type Limits } from "./Wire.ts";
+import { MCP, Wire, type Calling, type Ev, type Outbox, type Told, type Shared, type Limits } from "./Wire.ts";
 
 type Turn = { ask: Omit<Given, "server" | "steer" | "used" | "repick" | "cached">; notes: Record<string, string[]>; shared: { ai: Shared; limits: Limits } };
 
 // what one holder starts with: the launch its provider's driver runs and its
-// first message, or a mon turn; Montroop's tools it's offered, the socket
+// first message, or a mon turn; Monhive's tools it's offered, the socket
 // it listens on
-export type Begin = { tools: Spec[] } & ({ job: Omit<Launch, "dir">; prompt: string } | { turn: Turn });
+export type Begin = { tools: Spec[] } & ({ launch: Omit<Launch, "dir">; message: string } | { turn: Turn });
 export type Start = Begin & { sock: string };
 
 type Sent = { calling: Calling; done: (out: Out) => void };
@@ -189,7 +189,7 @@ export namespace Hold {
     };
   }
 
-  // one of Montroop's tools, sent to the server, and again after each
+  // one of Monhive's tools, sent to the server, and again after each
   // hello till its result comes
   function call(h: Holding, kit: Spec[], calling: Calling): Promise<Out> {
     if (!kit.some((t) => t.name === calling.tool)) {
@@ -238,7 +238,7 @@ export namespace Hold {
     }
   }
 
-  // Montroop's tools for a mon turn's call, as the server's endpoint
+  // Monhive's tools for a mon turn's call, as the server's endpoint
   // answers them (Tools.answer) but with each call run through the holder
   // (call); notes: the first listing that asks for notes gets them, and
   // the server counts them told
@@ -279,7 +279,7 @@ export namespace Hold {
   async function answered(h: Holding, kit: Spec[], id: string, method: string, params: Record<string, unknown>, prefix: string, notes: (prefix: string) => string[]): Promise<object | null> {
     switch (method) {
       case "initialize": {
-        return { protocolVersion: params.protocolVersion ?? MCP_VERSION, capabilities: { tools: {} }, serverInfo: { name: "montroop", version: "1" } };
+        return { protocolVersion: params.protocolVersion ?? MCP_VERSION, capabilities: { tools: {} }, serverInfo: { name: MCP, version: "1" } };
       }
       case "tools/list": {
         const list = kit.filter((t) => t.name.length <= NAME_MOST - prefix.length).map(Wire.listed);
@@ -306,8 +306,8 @@ export namespace Hold {
     if (size > 0 && fs.readFileSync(file).at(size - 1) !== 0x0a) {
       fs.writeSync(log, "\n");
     }
-    const first: Item[] = "job" in start ? [{ id: "", text: start.prompt, from: "", imgs: [] }] : [];
-    const h: Holding = { out: Wire.outbox(told(dir).at(-1)?.seq ?? 0), calls: new Map(), says: new Set(), box: { queue: first, wake: () => {}, shut: false }, conn: null, emit: () => {}, unsent: [], turn: "turn" in start ? { stop: () => {}, wake: () => {} } : null, context: "job" in start ? start.job.context.run.map((b) => b.text).join("") : "" };
+    const first: Item[] = "launch" in start ? [{ id: "", text: start.message, from: "", imgs: [] }] : [];
+    const h: Holding = { out: Wire.outbox(told(dir).at(-1)?.seq ?? 0), calls: new Map(), says: new Set(), box: { queue: first, wake: () => {}, shut: false }, conn: null, emit: () => {}, unsent: [], turn: "turn" in start ? { stop: () => {}, wake: () => {} } : null, context: "launch" in start ? start.launch.context.run.map((b) => b.text).join("") : "" };
     h.emit = (ev) => {
       if (TAKEN.has(ev.k)) {
         Setup.taken(dir);
@@ -356,7 +356,7 @@ export namespace Hold {
       if (failed !== "" && h.box.queue[0] !== undefined) {
         h.box.queue[0].text = failed + "\n\n" + h.box.queue[0].text;
       }
-      const launch: Launch = { ...start.job, dir, tools: start.tools };
+      const launch: Launch = { ...start.launch, dir, tools: start.tools };
       const driver = Providers.driver(launch);
       const io: Io = { emit: h.emit, inbox: inbox(h.box), call: (c) => call(h, start.tools, c), context: () => h.context };
       try {

@@ -1,6 +1,6 @@
 // Worktree
 // ========
-// A subagent's own branch and worktree of a repo: made from a base ref
+// A submon's own branch and worktree of a repo: made from a base ref
 // when it starts, kept when it ends, removed when it's archived, but not
 // while it holds work found nowhere else (unless forced); or a worktree on
 // no branch, for work that keeps nothing. The worktrees its own helpers
@@ -83,7 +83,7 @@ export namespace Worktree {
       const space = spaces.find((x) => ref.startsWith(x.at) && clash(ref.slice(x.at.length), branch));
       if (space !== undefined) {
         const had = ref.slice(space.at.length);
-        const why = had === branch ? ": a session works on a new branch, so pick another name" : space.remote === "" ? ", so git can't keep " + branch + " beside it: pick another name" : ", so " + branch + " couldn't be pushed to " + space.remote + ": pick another name";
+        const why = had === branch ? ": a submon works on a new branch, so pick another name" : space.remote === "" ? ", so git can't keep " + branch + " beside it: pick another name" : ", so " + branch + " couldn't be pushed to " + space.remote + ": pick another name";
         return "The repo has a branch " + (space.remote === "" ? "" : space.remote + "/") + had + " already" + why;
       }
     }
@@ -161,7 +161,7 @@ export namespace Worktree {
   }
 
   function rebuilt(dir: string): (p: string) => boolean {
-    const set = git(dir, ["config", "--get-all", "troop.rebuildable"]);
+    const set = git(dir, ["config", "--get-all", "monhive.rebuildable"]);
     const declared = set.ok ? set.out.split("\n").map((d) => path.posix.normalize(d).replace(/^\/+|\/+$/g, "")).filter((d) => d !== "" && d !== ".") : [];
     const manifests = new Map<string, boolean>();
     const tracked = (m: string) => {

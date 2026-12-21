@@ -4,19 +4,19 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import { Capacity } from "../../Capacity.ts";
 import { halt, transient } from "../../Service.ts";
-import { Session } from "../../Session.ts";
+import { Submon } from "../../Submon.ts";
 import { until } from "../rig.ts";
 
-// a subagent's use as its agent is told it: cores and GB now, then at most
+// a submon's use as its mon is told it: cores and GB now, then at most
 const TOLD = /^uses now (\d+\.\d) cores and (\d+\.\d) GB; at most (\d+\.\d) cores and (\d+\.\d) GB so far$/;
 
-test("a running subagent uses what its process tree uses now, and at most what it used at a reading in its run, which is told after the run too, not as a new run's", async () => {
+test("a running submon uses what its process tree uses now, and at most what it used at a reading in its run, which is told after the run too, not as a new run's", async () => {
   const id = crypto.randomUUID().slice(0, 8);
-  const dir = path.join(DIR, "sessions", id);
+  const dir = path.join(DIR, "submons", id);
   fs.mkdirSync(dir, { recursive: true });
-  Session.add({ id, name: "heavy", agent: "agent1", repo: "", base: "", branch: "", worktree: "/scratch/agent1/sessions/heavy", provider: "claude", account: "", model: "claude-haiku-5-5", effort: "low", memory: 0, write: 1, dir, script: "", parent: "", report: "agent", ephemeral: 0 }, "the task");
-  const unit = { name: "troop-hold-" + id + "-1", dir };
-  Session.set(id, { unit: unit.name });
+  Submon.add({ id, name: "heavy", mon: "mon1", repo: "", base: "", branch: "", worktree: "/scratch/mon1/submons/heavy", provider: "claude", account: "", model: "claude-haiku-5-5", effort: "low", memory: 0, write: 1, dir, script: "", lead: "", report: "mon", ephemeral: 0 }, "the task");
+  const unit = { name: "monhive-hold-" + id + "-1", dir };
+  Submon.set(id, { unit: unit.name });
   const [held, drop, gone] = ["held", "drop", "gone"].map((f) => path.join(dir, f));
   // its shell's child holds 256 MB and keeps a core busy till it's let go
   const child = path.join(dir, "child.ts");
@@ -44,12 +44,12 @@ test("a running subagent uses what its process tree uses now, and at most what i
     expect(after[4]).toBe("0.3");
 
     halt(unit);
-    Session.move(id, "stop", "", null, () => false);
+    Submon.move(id, "stop", "", null, () => false);
     expect(await until("its run told as ended", () => Capacity.used(id)?.startsWith("used ") && Capacity.used(id))).toBe("used at most " + after[3] + " cores and 0.3 GB in its last run");
 
     // a new run, its holder not read yet: none of the last run's use is its
-    expect(Session.again(id, "go on")).not.toBeNull();
-    Session.set(id, { unit: "troop-hold-" + id + "-2" });
+    expect(Submon.again(id, "go on")).not.toBeNull();
+    Submon.set(id, { unit: "monhive-hold-" + id + "-2" });
     expect(Capacity.used(id)).toBeNull();
   } finally {
     halt(unit);
