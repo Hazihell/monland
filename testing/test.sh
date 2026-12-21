@@ -2,7 +2,7 @@
 # The test suite (`bun run test [path ...]`), in namespaces of its own: no
 # network, so no real model is ever called (the fake models answer as the
 # vendors' hosts), its own processes, ports, /etc/hosts and home, on a
-# tmpfs gone with it, and no systemd, so subagents' holders run
+# tmpfs gone with it, and no systemd, so submons' holders run
 # detached.
 set -eu
 cd "$(dirname "$0")/.."
