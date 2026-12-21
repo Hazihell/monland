@@ -23,6 +23,13 @@ export default defineConfig(
       "@typescript-eslint/no-dynamic-delete": "off",
       // without noUncheckedIndexedAccess it calls every `xs[k] !== undefined` unnecessary, and it keeps signal.aborted narrowed to false across awaits
       "@typescript-eslint/no-unnecessary-condition": "off",
+      // eslint-suppressions.json lists the casts left, per file: it may only shrink
+      "no-restricted-syntax": ["error", ...[
+        "TSAsExpression[typeAnnotation.type!='TSUnknownKeyword']:has(CallExpression[callee.object.name='JSON'][callee.property.name='parse'])",
+        "TSAsExpression[typeAnnotation.type!='TSUnknownKeyword']:has(CallExpression[callee.property.name='json'])",
+        "TSAsExpression[typeAnnotation.type!='TSUnknownKeyword']:has(CallExpression[callee.property.name=/^(get|all)$/][callee.object.callee.property.name=/^(query|prepare)$/])",
+        "TSAsExpression[expression.type='TSAsExpression'][expression.typeAnnotation.type='TSUnknownKeyword']",
+      ].map((selector) => ({ selector, message: "Outside data is parsed, not cast: a zod schema, the type inferred from it, and one parse function returning T | null (or T | string, the error), as Wire.ts reads the holder wire (Wire.from_hold)." }))],
     },
   },
   { files: ["ui/src/*.tsx"], extends: [hooks.configs.flat.recommended] },
