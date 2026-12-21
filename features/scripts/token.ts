@@ -1,106 +1,17 @@
-// Token
-// =====
-// A script's sign-in: a token that acts as one mon, so what it may do is
-// what that mon's tools do (Script), nothing more. Kept in monhive.db
-// beside the browsers' and devices' sign-ins (Owner) as its hash only: it
-// is shown once, as it's made. A run timer's run gets one of its own (kind
-// run), made as the run starts and revoked as it ends.
-
 import type { ListedToken, ScriptToken } from "../../protocol/app.ts";
-import { Disk } from "../../core/store/store.ts";
 import { get, text_of } from "../../lib/json.ts";
-import { Owner } from "../../core/auth/auth.ts";
+import { Owner, Token } from "../../core/auth/auth.ts";
 import { Team } from "../../core/team/team.ts";
 import type { Route } from "../../core/http/http.ts";
 
-type Token = ScriptToken;
-
-type Kind = Token["kind"];
-
-// device, login: the device a run's job runs on, by its name and its
-// sign-in, which together stay its own across restarts ("": a script's
-// token)
-const SCHEMA = "create table if not exists tokens (id text primary key, hash text not null unique, mon text not null, name text not null, kind text not null, made integer not null, used integer not null default 0, device text not null default '', login text not null default '')";
-
 const NAME = /^[\w][\w .:-]{0,39}$/;
 
-const PREFIX = "monhive_";
-
-// a run's token outlives a run its device never reported the end of no
-// longer than this
-const RUN_MOST = 7 * 864e5;
-
-let MADE = false;
-
-function opened() {
-  const db = Disk.open();
-  if (!MADE) {
-    db.run(SCHEMA);
-    MADE = true;
-  }
-  return db;
-}
-
-export namespace Token {
-
-  // a new token for mon: its record, and itself, shown this once
-  export function make(mon: string, name: string, kind: Kind, on = { device: "", login: "" }): { token: Token; secret: string } {
-    const db = opened();
-    const now = Date.now();
-    db.query("delete from tokens where kind = 'run' and made < ?").run(now - RUN_MOST);
-    const secret = PREFIX + Owner.random();
-    const token: Token = { id: crypto.randomUUID().slice(0, 8), mon, name, kind, made: now, used: 0 };
-    db.query("insert into tokens (id, hash, mon, name, kind, made, device, login) values (?, ?, ?, ?, ?, ?, ?, ?)").run(token.id, Owner.hash(secret), mon, name, kind, now, on.device, on.login);
-    return { token, secret };
-  }
-
-  // the scripts' tokens, oldest first (a run's comes and goes with it)
-  function list(): Token[] {
-    return opened().query("select id, mon, name, kind, made, used from tokens where kind = 'script' order by made").all() as Token[];
-  }
-
-  // false: no such token
-  export function revoke(id: string): boolean {
-    return opened().query("delete from tokens where id = ?").run(id).changes > 0;
-  }
-
-  // whether a run of mon's named name on a device of login's still
-  // holds its token
-  export function running(mon: string, name: string, login: string): boolean {
-    return opened().query("select 1 from tokens where kind = 'run' and mon = ? and name = ? and login = ?").get(mon, name, login) !== null;
-  }
-
-  // the tokens of the runs on a device, made before before, that it runs
-  // no more (running: their ids), revoked
-  export function settle(on: { device: string; login: string }, running: string[], before: number): void {
-    const db = opened();
-    const all = db.query("select id from tokens where kind = 'run' and device = ? and login = ? and made < ?").all(on.device, on.login, before) as Array<{ id: string }>;
-    all.filter((t) => !running.includes(t.id)).forEach((t) => db.query("delete from tokens where id = ?").run(t.id));
-  }
-
-  // every token of a mon deleted
-  export function drop(mon: string): void {
-    opened().query("delete from tokens where mon = ?").run(mon);
-  }
-
-  // the token a request is signed with (Authorization: Bearer), its use
-  // noted; null: none, or one revoked
-  export function of(req: Request): Token | null {
-    const secret = (req.headers.get("authorization") ?? "").replace(/^Bearer\s+/i, "").trim();
-    if (!secret.startsWith(PREFIX)) {
-      return null;
-    }
-    const db = opened();
-    const t = db.query("select id, mon, name, kind, made, used from tokens where hash = ?").get(Owner.hash(secret)) as Token | null;
-    if (t !== null) {
-      db.query("update tokens set used = ? where id = ?").run(Date.now(), t.id);
-    }
-    return t;
-  }
+// the scripts' tokens as the owner makes, lists and revokes them
+export namespace Tokens {
 
   // a script's token for a mon named, made for the owner (the app's
   // settings, `monhive token create`): its record and itself, or why not
-  function create(mon: string, name: string): { token: Token; secret: string } | string {
+  function create(mon: string, name: string): { token: ScriptToken; secret: string } | string {
     const a = Team.by_name(mon) ?? Team.get(mon);
     if (a === null) {
       return "No mon " + JSON.stringify(mon) + ": one of " + (Team.all().map((x) => x.name).join(", ") || "none") + ".";
@@ -109,7 +20,7 @@ export namespace Token {
     if (!NAME.test(named)) {
       return "A token's name is 1 to 40 letters, digits, spaces and . : _ -, starting with a letter or digit.";
     }
-    return make(a.id, named, "script");
+    return Token.make(a.id, named, "script");
   }
 
   // the app's settings: GET the scripts' tokens; POST { mon, name } makes
@@ -123,7 +34,7 @@ export namespace Token {
       return Response.json({ error: "No such token call." }, { status: 404 });
     }
     if (req.method === "GET" && one[1] === undefined) {
-      return Response.json(list().map(shown));
+      return Response.json(Token.list().map(shown));
     }
     if (req.method !== "POST") {
       return new Response("a token is made or revoked with a POST", { status: 405 });
@@ -132,7 +43,7 @@ export namespace Token {
       return Response.json({ error: "Make or revoke a token in the web app: a device can't." }, { status: 403 });
     }
     if (one[1] !== undefined) {
-      return revoke(one[1]) ? Response.json({}) : Response.json({ error: "No token " + one[1] + "." }, { status: 404 });
+      return Token.revoke(one[1]) ? Response.json({}) : Response.json({ error: "No token " + one[1] + "." }, { status: 404 });
     }
     const body: unknown = await req.json().catch(() => null);
     const field = (k: string) => text_of(get(body, k));
@@ -169,14 +80,14 @@ export namespace Token {
       return 0;
     }
     if (verb === "list") {
-      const all = list();
+      const all = Token.list();
       const when = (at: number) => (at > 0 ? new Date(at).toISOString().slice(0, 16).replace("T", " ") + " UTC" : "never");
       all.forEach((t) => console.log(t.id + "  " + mon_name(t.mon).padEnd(16) + t.name.padEnd(24) + " made " + when(t.made) + ", last used " + when(t.used)));
       console.log(all.length === 0 ? "No tokens. `monhive token create --mon <mon>` makes one." : "`monhive token revoke <id>` revokes one.");
       return 0;
     }
     if (verb === "revoke" && rest.length === 1) {
-      if (!revoke(rest[0])) {
+      if (!Token.revoke(rest[0])) {
         console.error("monhive: no token " + rest[0] + ": `monhive token list` lists them");
         return 1;
       }
@@ -190,7 +101,7 @@ export namespace Token {
     return Team.get(id)?.name ?? id;
   }
 
-  function shown(t: Token): ListedToken {
+  function shown(t: ScriptToken): ListedToken {
     return { ...t, mon_name: mon_name(t.mon) };
   }
 

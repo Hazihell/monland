@@ -5,6 +5,8 @@ import { Disk } from "../../core/store/store.ts";
 import { tool_def } from "../../core/tools/tools.ts";
 import { input_parse } from "../../lib/input.ts";
 import { rec } from "../../lib/json.ts";
+import { Team } from "../../core/team/team.ts";
+import type { Route } from "../../core/http/http.ts";
 
 type Fields = Partial<Omit<Item, "id" | "since">>;
 
@@ -35,6 +37,8 @@ export const NOTE = 2000;
 const OPTIONS = 4;
 
 const OPTION = 80;
+
+const MON_TODO = /^\/api\/mons\/([a-z0-9]{1,16})\/todo$/;
 
 const HEAD = "Your todo list's open, doing and waiting items, as id|state|text, done ones left out (the todo tool changes it):";
 
@@ -192,6 +196,23 @@ export namespace Todo {
     }
     return after;
   }
+
+  // POST /api/mons/<id>/todo: the owner's change to a mon's list
+  export const ROUTE: Route = {
+    path: MON_TODO,
+    run : async (req, p) => {
+      const id = MON_TODO.exec(p)?.[1] ?? "";
+      if (Team.get(id) === null) {
+        return Response.json({ error: "No mon " + id + "." }, { status: 400 });
+      }
+      if (req.method !== "POST") {
+        return new Response("a mon is edited with a POST", { status: 405 });
+      }
+      const given = asked(await req.json().catch(() => null), false);
+      const items = typeof given === "string" ? given : change(id, given);
+      return typeof items === "string" ? Response.json({ error: items }, { status: 400 }) : Response.json({ todo: items });
+    },
+  };
 
   export function asked(body: unknown, submon: boolean): Change | string {
     return input_parse("todo", submon ? SUB_INPUT : INPUT, rec(body) ? body : {});

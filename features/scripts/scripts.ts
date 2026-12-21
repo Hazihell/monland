@@ -9,12 +9,15 @@
 import { rec } from "../../lib/json.ts";
 import { Submons } from "../submons/submons.ts";
 import { Team } from "../../core/team/team.ts";
-import { Token } from "./token.ts";
-import { Tools } from "../../core/tools/tools.ts";
+import { Token } from "../../core/auth/auth.ts";
+import { tool_def, Tools } from "../../core/tools/tools.ts";
+import * as Chat from "../../core/chat/chat.ts";
+import type { Out as Done } from "../../protocol/model.ts";
+import { delivery_text } from "../../lib/delivery.ts";
 import type { Route } from "../../core/http/http.ts";
 import * as Remote from "./remote.ts";
 export { Remote };
-export { Token } from "./token.ts";
+export { Tokens } from "./token.ts";
 
 // the longest one wait asks for answers in (s); its client asks again
 const WAIT_MOST = 55;
@@ -26,6 +29,29 @@ export namespace Script {
   // /api/script/submon/<id>?wait=<s>: that submon's state once its
   // run is over, or s on
   export const ROUTE: Route = { path: /^\/api\/script\//, token: true, run: http };
+
+  // the mons' message tool, as a script calls it
+  export const MESSAGE = tool_def({ name: Chat.MESSAGE.name, info: Chat.MESSAGE.info, input: Chat.MESSAGE.input, who: ["script"], run: (args, call) => Chat.on_chat(call.who, (chat) => message(chat, args.mon.trim() === "" ? Chat.name(chat) : args.mon, args.text, call.by.token)) });
+
+  // a script's message, by its token's name, as chat's mon's: "[Script
+  // name] text" in the chat of to, by default its mon's own (another
+  // mon's says whose script it is)
+  async function message(chat: Chat.Chat, to: string, text: string, by: string): Promise<Done> {
+    const them = Team.by_name(to);
+    const there = them === null ? undefined : Chat.chats.get(them.id);
+    if (them === null || there === undefined) {
+      return { text: "No mon " + to + ". The mons: " + (Team.active().map((a) => a.name).join(", ") || "none") + ".", fail: true };
+    }
+    if (them.archived !== 0) {
+      return { text: them.name + " is archived.", fail: true };
+    }
+    if (text.trim() === "") {
+      return { text: "Say something.", fail: true };
+    }
+    const said = delivery_text("script", by, text);
+    const why = await Chat.TurnCalls.take(there.turn, { kind: "work", text: them.id === chat.id ? said : said.replace("] ", "] " + Chat.name(chat) + "'s script, "), images: [] });
+    return why === null ? { text: "Sent to " + them.name + ".", fail: false } : { text: why, fail: true };
+  }
 
   async function http(req: Request, p: string, tools: Tools): Promise<Response> {
     const t = Token.of(req);

@@ -6,7 +6,6 @@ import { type Bg, type BgJob, type DeviceRequest, PING, type Slash } from "../..
 import { DeviceTools, type Skill, Mcp, NAME_MOST, type Lease, type Servers } from "../devices/devices.ts";
 import type { Memory } from "../memory/memory.ts";
 import { Prompts, Team } from "../team/team.ts";
-import { Capacity } from "../../features/submons/capacity.ts";
 import { err_why } from "../../lib/err.ts";
 import { input_parse } from "../../lib/input.ts";
 import { get, list as items, text_of } from "../../lib/json.ts";
@@ -247,9 +246,9 @@ export namespace Tools {
     }));
   }
 
-  export function at_work(tools: Tools, who: string): Block {
+  export function at_work(tools: Tools, who: string, capacity: string): Block {
     const jobs = [...tools.devices].flatMap(([device, d]) => d.bg.jobs.filter((j) => j.mon === who && j.submon === undefined).map((j) => j.id + " (" + [device, j.command.replace(/\s+/g, " ").trim().slice(0, 60), Math.round((Date.now() - j.since) / 60e3) + " min"].join(", ") + ")"));
-    const text = (jobs.length === 0 ? "" : Prompts.prompt("jobs", { jobs: jobs.join(", ") }) + "\n") + Prompts.prompt("capacity", { capacity: Capacity.said(Capacity.now(who)) }) + "\n";
+    const text = (jobs.length === 0 ? "" : Prompts.prompt("jobs", { jobs: jobs.join(", ") }) + "\n") + Prompts.prompt("capacity", { capacity }) + "\n";
     return { text: text + "\n", mark: false };
   }
 

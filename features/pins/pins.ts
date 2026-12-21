@@ -6,6 +6,9 @@ import fs from "node:fs";
 import { Team } from "../../core/team/team.ts";
 import { tool_def } from "../../core/tools/tools.ts";
 import { write_whole } from "../../core/write/write.ts";
+import type { Route } from "../../core/http/http.ts";
+import { get } from "../../lib/json.ts";
+import * as Chat from "../../core/chat/chat.ts";
 
 // what the mons learned about the user that must not fade with the
 // memory's compression: one line each, in pins.json in Monhive's dir.
@@ -21,6 +24,8 @@ const STALE = 45;
 const LONGEST = 400;
 
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
+
+const SWEEP = 3600e3;
 
 const HEAD = `Pinned: what the user taught you and the team, kept outside the view's
 compression: pins for the whole team, then pins for you (your submons get
@@ -79,7 +84,7 @@ function write(pins: Pin[]): void {
   write_whole(FILE, JSON.stringify(pins, null, 1) + "\n");
 }
 
-export function line(pin: Pin): string {
+function line(pin: Pin): string {
   return pin.id + "|" + pin.text + (pin.from === null ? "" : " (#" + pin.from + ")") + (pin.until === null ? "" : " until " + pin.until);
 }
 
@@ -124,7 +129,7 @@ export function drop(mon: string): void {
   write(pins.filter((pin) => pin.for === null || pin.for.length > 0));
 }
 
-export function unpin(id: number): Pin | null {
+function unpin(id: number): Pin | null {
   const pins = read();
   const pin = pins.find((p) => p.id === id) ?? null;
   if (pin !== null) {
@@ -249,3 +254,35 @@ export const PIN = tool_def({
   who  : ["mon"],
   run  : (args, call) => tool(args, call.who),
 });
+
+// a note in the chats of the mons a pin held for
+function note(pin: Pin, text: string): void {
+  homes(pin).forEach((id) => {
+    const chat = Chat.chats.get(id);
+    if (chat !== undefined) {
+      Chat.note(chat, text);
+    }
+  });
+}
+
+// the pins whose time is up leave quietly, a note each, no push: now,
+// then every SWEEP
+export function sweeping(): void {
+  const swept = () => sweep().forEach(({ pin, why }) => note(pin, "📌 unpinned (" + why + "): " + line(pin)));
+  swept();
+  setInterval(swept, SWEEP).unref();
+}
+
+// the memory page's list of pins: read them, or unpin one ({ unpin: id })
+export const ROUTE: Route = {
+  path: /^\/api\/pins$/,
+  run : async (req) => {
+    if (req.method === "POST") {
+      const pin = unpin(Number(get(await req.json().catch(() => null), "unpin")));
+      if (pin !== null) {
+        note(pin, "📌 unpinned by the user: " + line(pin));
+      }
+    }
+    return Response.json(read());
+  },
+};

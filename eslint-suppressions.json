@@ -1,7 +1,12 @@
 {
-  "core/auth/auth.ts": {
+  "core/auth/owner.ts": {
     "no-restricted-syntax": {
       "count": 9
+    }
+  },
+  "core/auth/token.ts": {
+    "no-restricted-syntax": {
+      "count": 3
     }
   },
   "core/chat/chat.ts": {
@@ -75,11 +80,6 @@
     }
   },
   "core/workspace/setup.ts": {
-    "no-restricted-syntax": {
-      "count": 3
-    }
-  },
-  "features/scripts/token.ts": {
     "no-restricted-syntax": {
       "count": 3
     }

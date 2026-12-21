@@ -1,10 +1,7 @@
 import type { Block } from "../../protocol/model.ts";
 import * as Pins from "../pins/pins.ts";
 import { Prompts } from "../../core/team/team.ts";
-import { Todo } from "../todo/todo.ts";
 import { Tools } from "../../core/tools/tools.ts";
-
-type Chat = { tools: Tools; id: string; dir: string };
 
 // the parts of a submon's context it may start with: its mon's view
 // (and the memory tools on it), the pins, the devices (and their tools),
@@ -14,27 +11,8 @@ export const PARTS = ["view", "pins", "devices", "skills", "mcp", "browser"] as 
 
 export type Part = (typeof PARTS)[number];
 
-const NONE: ReadonlySet<string> = new Set();
-
-// a mon's turn, a mon's goal check; overview: Overview's block, if
-// on
-type For =
-  | { kind: "mon"; chat: Chat; overview: string | null }
-  | { kind: "goal"; overview: string | null };
-
-// what a submon is told beside its view, in one place for every kind
+// what a submon is told beside its view
 export namespace Brief {
-  // after the view, before the call's own last block, in an order the
-  // prompt cache keys on: pins, devices, skills, at work, todo, overview
-  export function blocks(f: For): Block[] {
-    const overview = f.overview === null ? [] : [{ text: f.overview, mark: false }];
-    if (f.kind === "goal") {
-      return overview;
-    }
-    const { tools, id, dir } = f.chat;
-    return [Pins.block(id, true), Tools.devices(tools, id, dir, null), Tools.skills(tools, NONE), Tools.at_work(tools, id), Todo.block(id), ...overview];
-  }
-
   // a submon's system prompt, the same for its mon's submons of the
   // same parts so they share a cache entry, and its first message's blocks
   // before its task: those of its parts (view: its mon's, after what it

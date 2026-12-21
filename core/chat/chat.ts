@@ -2,29 +2,26 @@
 
 import * as fs from "node:fs";
 import { z } from "zod";
-import type { Ask, End, Event, Kind, Out as Done, Parked, Said, Whose, ModelCall } from "../../protocol/model.ts";
+import type { Ask, Block, End, Event, Kind, Out as Done, Parked, Said, Whose, ModelCall } from "../../protocol/model.ts";
 import { AskAI, OpenAI, LIMIT, Limit, Providers } from "../model/model.ts";
 import { call_parse, call_text } from "../../lib/call.ts";
-import { Brief, Submon, Submons } from "../../features/submons/submons.ts";
 import { Disk } from "../store/store.ts";
 import { Mcp } from "../devices/devices.ts";
 import * as Import from "../../lib/import.ts";
 import * as Md from "../../lib/md.ts";
 import { JOBS, Memory, type Msg as Log, type Pair, type Share, type Pending, TOKEN } from "../memory/memory.ts";
-import { Owner } from "../auth/auth.ts";
+import { Owner, Token } from "../auth/auth.ts";
 import { Pick, type Vendor } from "../../lib/pick.ts";
 import { ACTIVE_MS, Push } from "../push/push.ts";
 import { Team, Prompts } from "../team/team.ts";
 import { install_cmd } from "../../lib/version.ts";
 import { move_over } from "../write/write.ts";
+import { Setup } from "../workspace/workspace.ts";
 import { TurnCalls, type Heard } from "./turn-calls.ts";
 import * as Timer from "../../lib/timer.ts";
-import { Todo } from "../../features/todo/todo.ts";
 import { MonTurn, type Port } from "./mon-turn.ts";
 import { SEARCHES, tool_def, Tools, type MonTools, type Ran } from "../tools/tools.ts";
-import { unschedule } from "../../features/timers/timers.ts";
-import { Token } from "../../features/scripts/scripts.ts";
-import { ACTIVE, type Answer, IDLE, type Live, type MonRow, type Part, type Queued, type Server as Out, SUMMARIES, type Sums, type Conversation as Meter, type Wait } from "../../protocol/app.ts";
+import { ACTIVE, type Answer, IDLE, type Live, type MonRow, type Part, type Queued, type Server as Out, type SubmonRow, SUMMARIES, type Sums, type TodoItem, type Conversation as Meter, type Wait } from "../../protocol/app.ts";
 import { IMAGES } from "../../lib/media.ts";
 import { limit_note } from "../../lib/time.ts";
 import { live_push } from "../../lib/live.ts";
@@ -144,10 +141,25 @@ const HELLO_LINE = "reply: hello: Monhive, one endless chat kept in a memory tre
 // that: a chat's messages, as it opens, are most of what a page gets
 const WS_ZIP      = 64;
 
+// what the features give every chat, set as the server starts: parts, a
+// turn's blocks after its view, in the order the prompt cache keys on;
+// todo and submons, a mon's for the page; owed and ran, its run timers'
+// runs (Tools' MonTools.ran); drops, what a deleted mon leaves in each
+type Hooks = {
+  parts  : Array<(chat: Chat) => Block>;
+  todo   : (mon: string) => TodoItem[];
+  submons: (mon: string) => SubmonRow[];
+  owed   : (chat: Chat) => void;
+  ran    : (chat: Chat, tag: string, ran: Ran, text: string) => void;
+  drops  : Array<(mon: string) => void>;
+};
+
+let hooks: Hooks;
+
 // every mon's chat, on the server's tools; hello: the first mon of a new
 // install, which says hello in its empty chat
-export function boot(t: Tools, hello: string | null): void {
-  tools = t;
+export function boot(t: Tools, hello: string | null, h: Hooks): void {
+  [tools, hooks] = [t, h];
   MonTurn.boot(tools);
   Team.all().forEach((mon) => open(mon.id, tools, mon.id === hello));
 }
@@ -176,7 +188,7 @@ export function open(id: string, tools: Tools, hello = false): Chat {
     id, who: id, mem, tools, pick, socks: new Set(), acts: new Map(), turn: main, model: "", check: null, asked: false,
     eye: { parts: [], from: 0 }, after: Promise.resolve(), batch: null, writes: Promise.resolve(), deferred: null, sums: null, resume: null, limits: null, bell: undefined, fresh: true, told: false, gist: -1, stopped: false, overview: null, keyed: null, gone: [],
   };
-  const mon_tools: MonTools = { mem, note: (text) => note(chat, text), report: (text) => report(chat, text), timed: () => timed(chat), ran: (tag, ran, text) => timer_ran(chat, tag, ran, text), manages: () => manages(chat) };
+  const mon_tools: MonTools = { mem, note: (text) => note(chat, text), report: (text) => report(chat, text), timed: () => timed(chat), ran: (tag, ran, text) => hooks.ran(chat, tag, ran, text), manages: () => manages(chat) };
   tools.mons.set(id, mon_tools);
   chats.set(id, chat);
   keep_picks();
@@ -428,8 +440,13 @@ function overview(chat: Chat): string | null {
   return Prompts.prompt("overview", { mons: others.join("\n\n") || "No other mons." }) + "\n\n";
 }
 
-function brief_chat(chat: Chat) {
-  return { tools: chat.tools, id: chat.id, dir: chat.mem.dir };
+// a turn's blocks after its view, Overview's last, if on
+function parts(chat: Chat, overview: string | null): Block[] {
+  return [...hooks.parts.map((part) => part(chat)), ...overview_block(overview)];
+}
+
+function overview_block(overview: string | null): Block[] {
+  return overview === null ? [] : [{ text: overview, mark: false }];
 }
 
 function ending(chat: Chat): void {
@@ -498,7 +515,7 @@ async function call(chat: Chat, take: () => Msg[]): Promise<Ask | null> {
   const imgs = says.flatMap((say) => say.imgs);
   chat.eye = eye(mem, since);
   chat.socks.forEach((sock) => show(chat, sock));
-  const blocks = [...view, ...Brief.blocks({ kind: "mon", chat: brief_chat(chat), overview: chat.overview }), { text: Prompts.prompt("turn") + "\n\n" + text, mark: true }];
+  const blocks = [...view, ...parts(chat, chat.overview), { text: Prompts.prompt("turn") + "\n\n" + text, mark: true }];
   const ask = { ...share(chat, system(chat)), searches: SEARCHES, blocks, imgs, no_wait: true, limits: limited, who: chat.who };
   chat.model = chat.pick.model;
   chat.asked = true;
@@ -555,7 +572,7 @@ function check(chat: Chat, goal: string): Check {
     const msg = Memory.at(mem, i);
     return Memory.line({ l: 0, i }, msg.kind + ": " + msg.text) + "\n";
   });
-  const blocks = [...Memory.view(mem, at, Memory.fitted(mem)), ...Brief.blocks({ kind: "goal", overview: chat.overview }), { text: tail.join("") + "\n" + Prompts.prompt("goal-ask") + "\n\n" + goal, mark: true }];
+  const blocks = [...Memory.view(mem, at, Memory.fitted(mem)), ...overview_block(chat.overview), { text: tail.join("") + "\n" + Prompts.prompt("goal-ask") + "\n\n" + goal, mark: true }];
   return { call: AskAI.ask({ ...share(chat, { system: Prompts.prompt("goal", { Name: name(chat) }) }), blocks, no_wait: true, limits: limits(chat), who: "goal" }, () => {}), goal };
 }
 
@@ -604,14 +621,9 @@ function wake_sender(text: string): string {
   return wake?.kind === "job" ? Prompts.sender("job") : wake?.kind === "timer" ? Prompts.sender("timer") : wake?.who ?? Prompts.sender("timer");
 }
 
-// another mon's message, as it lands in that one's chat: a turn there;
-// by: a script's, as chat's mon's (its token's name; "": the mon's
-// own), which may message that mon itself too (to "": it)
-async function message(chat: Chat, to: string, text: string, by: string): Promise<Done> {
+// another mon's message, as it lands in that one's chat: a turn there
+async function message(chat: Chat, to: string, text: string): Promise<Done> {
   const me = name(chat);
-  if (by !== "") {
-    return await script_message(chat, to.trim() === "" ? me : to, text, by);
-  }
   const them = Team.by_name(to);
   if (them === null || them.id === chat.id) {
     const others = Team.active().filter((a) => a.id !== chat.id).map((a) => a.name);
@@ -787,7 +799,7 @@ function mid_message(chat: Chat): boolean {
 
 // calls logged with no result: one never got it, or a message came
 // before it did
-export function flush(chat: Chat): void {
+function flush(chat: Chat): void {
   const left = started_unlogged(chat);
   if (left.length === 0 || mid_message(chat)) {
     return;
@@ -839,7 +851,7 @@ function meter(chat: Chat): Meter | null {
 
 function guess(chat: Chat): number {
   const mem = chat.mem;
-  const blocks = [...Memory.view(mem, mem.count, mem.view.parts, mem.conversation), ...Brief.blocks({ kind: "mon", chat: brief_chat(chat), overview: overview(chat) })];
+  const blocks = [...Memory.view(mem, mem.count, mem.view.parts, mem.conversation), ...parts(chat, overview(chat))];
   const texts = [...Object.values(system(chat)), JSON.stringify(Tools.listed(chat.tools, chat.id)), ...blocks.map((b) => b.text)];
   return Math.ceil(texts.reduce((n, text) => n + Memory.bytes(text), 0) / TOKEN);
 }
@@ -1277,7 +1289,7 @@ function resume(chat: Chat, work: string[]): void {
 
 // the bell for the next timer due, or (retry) RING on; a run owed rings
 // RING on too, to try its device again
-function timed(chat: Chat, retry = false): void {
+export function timed(chat: Chat, retry = false): void {
   clearTimeout(chat.bell);
   const owed = chat.mem.timers.some((t) => t.run !== undefined && t.run.owed !== null);
   const next = Math.min(...chat.mem.timers.filter((t) => !Timer.timer_waits(t)).map((t) => Date.parse(t.at)));
@@ -1314,7 +1326,7 @@ function fire(chat: Chat, now: number): void {
         Memory.save(mem);
         TurnCalls.take_all(chat.turn, says);
       }
-      timer_owed(chat);
+      hooks.owed(chat);
       timed(chat);
     } catch (err) {
       console.error("monhive: the schedules failed: " + err_stack(err));
@@ -1338,7 +1350,7 @@ function interrupt(chat: Chat, why: string | null): void {
   }
 }
 
-export function stop(chat: Chat, why: string | null): void {
+function stop(chat: Chat, why: string | null): void {
   const turn = chat.turn.busy && !chat.turn.halt.signal.aborted;
   TurnCalls.stop(chat.turn, turn ? why : null);
   if (!turn) {
@@ -1378,7 +1390,7 @@ function state(chat: Chat): Out {
   const queue: Queued[] = run.queue.map(({ q }) => ({ kind: q.kind, text: shown(q.text) }));
   const sent = run.sent.flatMap(({ m }) => Array.from({ length: m.end - m.id }, (_, k) => m.id + k));
   const bg = Tools.bg(chat.tools, (j) => j.mon === chat.who);
-  return { $: "state", mon: chat.id, busy: run.busy, wait: waits(chat), pick: chat.pick, ...config.OFFER, importing, limit: run.limit, queue, sent, sums: sums(chat), again: chat.mem.again, timers, todo: Todo.items(chat.id), mcp, skills: Tools.slashes(chat.tools), conversation: talk, bg, build: Web.BUILD, thinking: config.THINKING };
+  return { $: "state", mon: chat.id, busy: run.busy, wait: waits(chat), pick: chat.pick, ...config.OFFER, importing, limit: run.limit, queue, sent, sums: sums(chat), again: chat.mem.again, timers, todo: hooks.todo(chat.id), mcp, skills: Tools.slashes(chat.tools), conversation: talk, bg, build: Web.BUILD, thinking: config.THINKING };
 }
 
 function sums(chat: Chat): Sums | null {
@@ -1444,7 +1456,7 @@ function gist(chat: Chat): number {
   return -1;
 }
 
-export function join(chat: Chat, sock: Sock, replaced?: string): void {
+function join(chat: Chat, sock: Sock, replaced?: string): void {
   sock.data.mon = chat.id;
   sock.data.seen = new Set();
   chat.socks.add(sock);
@@ -1495,7 +1507,7 @@ function ask(chat: Chat, sock: Sock, msg: Record<string, unknown>): Answer | nul
         Token.settle({ device, login: sock.data.who }, runs, sock.data.joined);
         // the runs owed start once a device has said what it runs, so a
         // run still running skips the next
-        chats.forEach((c) => timer_owed(c));
+        chats.forEach((c) => hooks.owed(c));
       }
       return {};
     }
@@ -1587,11 +1599,11 @@ function set_state(chat: Chat, msg: Record<string, unknown>, device: string): An
       if (typeof msg.tag === "string") {
         if (Owner.act_get(String(msg.id)) === null) {
           Owner.act_put(String(msg.id), {});
-          timer_ran(chat, msg.tag, msg.ok === true ? "ok" : "failed", String(msg.text));
+          hooks.ran(chat, msg.tag, msg.ok === true ? "ok" : "failed", String(msg.text));
         }
         return {};
       }
-      if (typeof msg.submon === "string" && Submons.report(msg.submon, String(msg.id), String(msg.text))) {
+      if (typeof msg.submon === "string" && tools.hub.taken(msg.submon, String(msg.id), String(msg.text))) {
         return {};
       }
       return wake(chat, { id: String(msg.id), mon: typeof msg.mon === "string" ? msg.mon : chat.who, text: String(msg.text) });
@@ -1838,7 +1850,7 @@ let teamed: ReturnType<typeof setTimeout> | undefined;
 function mon_rows(): MonRow[] {
   return Team.all().map((a) => {
     const chat = chats.get(a.id);
-    return { id: a.id, name: a.name, about: a.about, picture: a.picture, unread: a.unread, last: chat === undefined ? "" : last(chat), busy: chat?.turn.busy === true, edited: EDITED.get(a.id) ?? 0, archived: a.archived, submons: Submon.list(a.id).map(Submons.row), waiting: Todo.items(a.id).flatMap((i) => (i.state === "waiting" ? [{ id: i.id, text: i.text, since: i.since ?? 0, noted: i.note !== undefined, ...(i.options === undefined ? {} : { options: i.options }) }] : [])) };
+    return { id: a.id, name: a.name, about: a.about, picture: a.picture, unread: a.unread, last: chat === undefined ? "" : last(chat), busy: chat?.turn.busy === true, edited: EDITED.get(a.id) ?? 0, archived: a.archived, submons: hooks.submons(a.id), waiting: hooks.todo(a.id).flatMap((i) => (i.state === "waiting" ? [{ id: i.id, text: i.text, since: i.since ?? 0, noted: i.note !== undefined, ...(i.options === undefined ? {} : { options: i.options }) }] : [])) };
   });
 }
 
@@ -2060,8 +2072,31 @@ export const MESSAGE = tool_def({
   name : "message",
   info : "Message another mon of the team, by name. Only send useful messages: no thanks, confirmations, acknowledgements. A message that needs no answer gets none. It lands in their chat as a new message from you, starting \"[your name]\", and starts a turn there; one at work gets it right after its current tool calls. No one answers by itself: the only way to answer a mon is to call message to it, and your plain reply stays in your own chat, for the user. A submon's message is answered with the submon tool, never with this one.",
   input: z.object({ mon: z.string(), text: z.string() }),
+  who  : ["mon"],
+  run  : (args, call) => on_chat(call.who, (chat) => message(chat, args.mon, args.text)),
+});
+
+// the most a notification says
+const NOTIFY_MOST = 1000;
+
+function notify(who: string, text: string, url: string): Done {
+  const name = Team.get(who)?.name ?? who;
+  if (text === "" || text.length > NOTIFY_MOST) {
+    return { text: "A notification's text has 1 to " + NOTIFY_MOST + " characters.", fail: true };
+  }
+  if (url !== "" && !(/^\/(?!\/)/.test(url) || /^https?:\/\/[^\s]+$/i.test(url))) {
+    return { text: "url is a path of this app (/m/…) or an http(s) address.", fail: true };
+  }
+  Push.notify(Owner.open(), text, { title: name, url: url || "/m/" + who, tag: "notify-" + who });
+  return { text: "Sent to the user's notifications.", fail: false };
+}
+
+export const NOTIFY = tool_def({
+  name : "notify",
+  info : "Send the user a notification now, on every device where they turned notifications on: text, and url, what a tap opens (a page of this app, such as /m/<your id>, or a web address; by default your chat). Your replies notify them already when they're away: use this only for what they asked to be told of.",
+  input: z.object({ text: z.string(), url: z.string().optional() }),
   who  : ["mon", "script"],
-  run  : (args, call) => on_chat(call.who, (chat) => message(chat, args.mon, args.text, call.by.as === "script" ? call.by.token : "")),
+  run  : (args, call) => notify(call.who, args.text.trim(), (args.url ?? "").trim()),
 });
 
 // when each mon's settings last changed (MonRow's edited)
@@ -2090,104 +2125,63 @@ function ask_limit(chat: Chat, vendor: Vendor, nap: AbortController): void {
   });
 }
 
-// a script's message, by its token's name, as chat's mon's: "[Script
-// name] text" in the chat of to (another mon's says whose script it is)
-async function script_message(chat: Chat, to: string, text: string, by: string): Promise<Done> {
-  const them = Team.by_name(to);
-  const there = them === null ? undefined : chats.get(them.id);
-  if (them === null || there === undefined) {
-    return { text: "No mon " + to + ". The mons: " + (Team.active().map((a) => a.name).join(", ") || "none") + ".", fail: true };
-  }
-  if (them.archived !== 0) {
-    return { text: them.name + " is archived.", fail: true };
-  }
-  if (text.trim() === "") {
-    return { text: "Say something.", fail: true };
-  }
-  const said = delivery_text("script", by, text);
-  const why = await TurnCalls.take(there.turn, { kind: "work", text: them.id === chat.id ? said : said.replace("] ", "] " + name(chat) + "'s script, "), images: [] });
-  return why === null ? { text: "Sent to " + them.name + ".", fail: false } : { text: why, fail: true };
-}
-
-// the runs run timers owe, each started when it can be (timer_run); a
-// once timer's goes with its run
-function timer_owed(chat: Chat): void {
-  if (archived(chat)) {
-    return;
-  }
-  const mem = chat.mem;
-  let changed = false;
-  mem.timers = mem.timers.flatMap((t) => {
-    if (t.run === undefined || t.run.owed === null) {
-      return [t];
-    }
-    const act = "timer " + t.id + " " + t.run.owed;
-    if (Owner.act_get(act) === null && !timer_run(chat, t, act)) {
-      return [t];
-    }
-    changed = true;
-    return Timer.timer_started({ ...t, run: t.run }) ?? [];
-  });
-  if (changed) {
-    Memory.save(mem);
-    timed(chat);
-  }
-}
-
-// a run timer's command started as a job on its device, with a token of
-// its own for its mon, held till the device tells its end (timer_ran, or
-// Token.settle); false: its device isn't linked now, or hasn't said yet
-// what it runs
-function timer_run(chat: Chat, t: Timer.Timer, act: string): boolean {
-  const run = t.run;
-  const signin = run === undefined ? null : Tools.signin(chat.tools, run.device);
-  if (run === undefined || signin === null) {
+export function unschedule(mon: { mem: MonTools["mem"]; timed: MonTools["timed"] }, id: string): boolean {
+  const mem = mon.mem;
+  const left = mem.timers.filter((t) => t.id !== id);
+  if (left.length === mem.timers.length) {
     return false;
   }
-  Owner.act_put(act, {});
-  const name = "timer " + t.id;
-  if (Token.running(chat.id, name, signin) || Tools.tags(chat.tools).some((x) => x.mon === chat.who && Timer.tag_read(x.tag)?.timer === t.id)) {
-    console.log("monhive: timer " + t.id + "'s last run still runs: this one skipped");
-    return true;
-  }
-  const { token, secret } = Token.make(chat.id, name, "run", { device: run.device, login: signin });
-  const tag: Timer.Tag = { timer: t.id, run: token.id, once: t.cron === null, device: run.device };
-  const job = { name: "run", input: { command: run.command, env: { MONHIVE_TOKEN: secret }, tag: JSON.stringify(tag) }, cwd: chat.who };
-  void Tools.on_device(chat.tools, run.device, job, new AbortController().signal, crypto.randomUUID()).then((out) => out.fail && console.error("monhive: timer " + t.id + "'s run: " + out.text));
+  mem.timers = left;
+  Memory.save(mem);
+  mon.timed();
   return true;
 }
 
-// a run timer's run ended: its token revoked; one that failed counted,
-// its mon told once they come to the timer's number (Timer.timer_ran);
-// the one run of a once timer that failed told at once. Told as a wake of
-// the run's, so a restart doesn't repeat it, and the timer saved told only
-// once the wake is logged or queued, so a restart before that doesn't lose
-// it (one after it, before the save, may have the next failure tell again)
-function timer_ran(chat: Chat, text_tag: string, ran: Ran, text: string): void {
-  const tag = Timer.tag_read(text_tag);
-  if (tag === null) {
-    return;
+// a mon deleted (archived first, its turn over): its chat, its memory
+// and what each part of the app kept of it
+export async function forget(chat: Chat): Promise<Answer> {
+  if (!archived(chat)) {
+    return { error: "Archive " + name(chat) + " before deleting it." };
   }
-  Token.revoke(tag.run);
-  const t = chat.mem.timers.find((x) => x.id === tag.timer);
-  const tell = (said: string) => wake(chat, { id: "timer " + tag.timer + " run " + tag.run, mon: chat.who, text: said }).then((out) => {
-    if (out.error !== undefined) {
-      console.error("monhive: timer " + tag.timer + ": its mon wasn't told: " + out.error);
+  if (chat.turn.busy) {
+    return { error: name(chat) + " is still finishing a turn: delete it once that ends." };
+  }
+  stop(chat, null);
+  clearTimeout(chat.bell);
+  chats.delete(chat.id);
+  Tools.mon_drop(tools, chat.who);
+  Team.drop(chat.id);
+  Token.drop(chat.id);
+  Setup.drop(chat.id);
+  hooks.drops.forEach((drop) => drop(chat.id));
+  chat.socks.forEach((sock) => join(first(), sock, chat.id));
+  team_soon();
+  for (const [device] of Tools.opened(tools)) {
+    void Tools.on_device(tools, device, { name: "drop", input: { mon: chat.who }, cwd: "main" }, AbortSignal.timeout(60e3), crypto.randomUUID());
+  }
+  await chat.writes;
+  Memory.stop(chat.mem);
+  fs.rmSync(chat.mem.dir, { recursive: true, force: true });
+  return {};
+}
+
+// the server exits: each chat's memory stopped, after it logged a call
+// cut by the exit, with no result, and what waited for it after it
+export function end(): void {
+  chats.forEach((chat) => {
+    if (chat.turn.call !== null) {
+      Memory.stop(chat.mem);
+      return;
     }
-  });
-  if (ran === "gone") {
-    return;
-  }
-  if (t?.run === undefined) {
-    if (ran === "failed" && tag.once) {
-      void tell(Timer.timer_failed({ id: tag.timer, cron: null, run: { device: tag.device, failed: 1 } }, text));
+    // a call cut by the restart is logged, with no result, and what
+    // waited for it after it
+    try {
+      flush(chat);
+      chat.turn.later.splice(0).forEach((l) => l.step());
+    } catch (err) {
+      console.error("monhive: " + err_stack(err));
     }
-    return;
-  }
-  const { timer, tell: told } = Timer.timer_ran({ ...t, run: t.run }, ran === "ok");
-  chat.mem.timers = chat.mem.timers.map((x) => (x === t ? timer : x));
-  void (told ? tell(Timer.timer_failed(timer, text)) : Promise.resolve()).then(() => {
-    Memory.save(chat.mem);
-    change(chat);
+    stop(chat, null);
+    Memory.stop(chat.mem);
   });
 }

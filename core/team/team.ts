@@ -262,4 +262,22 @@ export namespace Team {
     Disk.open().query(sql).run(...(n === null ? [id] : [n, id]));
   }
 
+  // /api/instructions: GET the instructions for all mons and their history; POST
+  // { prompt } to set them, or { id } to revert to a version, as the owner
+  export const ROUTE = { path: /^\/api\/instructions$/, run: instructions_http };
+
+  async function instructions_http(req: Request): Promise<Response> {
+    if (req.method === "GET") {
+      return Response.json({ prompt: instructions(), versions: instructions_versions() });
+    }
+    if (req.method !== "POST") {
+      return new Response("the instructions for all mons are read or set", { status: 405 });
+    }
+    const x: unknown = await req.json().catch(() => null);
+    const id = field(x, "id");
+    const prompt = id === undefined ? field(x, "prompt") : instructions_versions().find((v) => v.id === id)?.prompt;
+    const why = typeof prompt === "string" ? instructions_set(prompt, null) : id === undefined ? "prompt is text." : "That version is no longer kept.";
+    return Response.json(why === null ? {} : { error: why }, { status: why === null ? 200 : 400 });
+  }
+
 }

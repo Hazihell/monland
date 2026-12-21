@@ -214,7 +214,7 @@ const scripted = ["message", "notify", "submon", "token"].includes(process.argv[
 if (scripted !== undefined) {
   const raw = process.argv.slice(2);
   const asked = HELPS.includes(raw[1] ?? "") || (scripted.kids !== undefined && HELPS.includes(raw[2] ?? ""));
-  const code = asked || raw.length === 1 ? 2 : raw[0] === "token" ? (await import("../features/scripts/scripts.ts")).Token.cli(raw.slice(1)) : await (await import("../features/scripts/scripts.ts")).Remote.main(raw);
+  const code = asked || raw.length === 1 ? 2 : raw[0] === "token" ? (await import("../features/scripts/scripts.ts")).Tokens.cli(raw.slice(1)) : await (await import("../features/scripts/scripts.ts")).Remote.main(raw);
   if (code === 2) {
     const all = rows(scripted, "monhive " + scripted.use, 0);
     const width = Math.max(31, ...all.map(([use]) => use.length + 2));

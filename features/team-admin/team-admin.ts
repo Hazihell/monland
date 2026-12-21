@@ -1,4 +1,5 @@
 import * as fs from "node:fs";
+import * as path from "node:path";
 import * as config from "../../core/config/config.ts";
 import type { KeyRow as Key, SettingFrom as From, SettingRow as Row, SettingsPage as Page } from "../../protocol/app.ts";
 import { LABELS } from "../../lib/pick.ts";
@@ -6,6 +7,9 @@ import { write_whole } from "../../core/write/write.ts";
 import { err_code, err_why } from "../../lib/err.ts";
 import { get, rec } from "../../lib/json.ts";
 import { VERSION } from "../../lib/version.ts";
+import type { Route } from "../../core/http/http.ts";
+import * as Chat from "../../core/chat/chat.ts";
+export { MONS, ROUTES, SETTINGS } from "./mons.ts";
 
 type Out = { status: number; body: object; saved: string[]; wrote: boolean };
 
@@ -17,9 +21,10 @@ const PROFILES = 50;
 const RANKS    = 20;
 const NAME     = 60;
 
+const SETTLE = 200;
+
 const TAIL = 4;
 const MASK = 20;
-
 
 export namespace Settings {
 
@@ -217,6 +222,54 @@ export namespace Settings {
       return { error, key };
     }
     return null;
+  }
+
+  export const ROUTE: Route = { path: /^\/api\/settings$/, run: settings };
+
+  async function settings(req: Request): Promise<Response> {
+    const fresh = { "cache-control": "no-store" };
+    if (req.method === "GET") {
+      Chat.follow();
+      return Response.json(page(), { headers: fresh });
+    }
+    if (req.method !== "POST") {
+      return new Response("settings are read or saved", { status: 405 });
+    }
+    const out = await save(req);
+    if (out.saved.length > 0) {
+      console.log("monhive: settings saved: " + out.saved.join(", "));
+    }
+    if (out.wrote) {
+      Chat.offer_all();
+      Chat.chats.forEach((chat) => Chat.change(chat));
+    }
+    return Response.json(out.body, { status: out.status, headers: fresh });
+  }
+
+  // an editor or Settings saves by moving a new file over the old one,
+  // which a watch on the file itself stops seeing
+  export function watch(): void {
+    const names = [config.FILE_PATH, config.KEYS_PATH].map((f) => path.basename(f));
+    const off = (err: unknown) => console.error("monhive: settings saved by hand apply after a restart: " + err_why(err));
+    let settle: Timer | undefined;
+    const reload = () => {
+      try {
+        config.config_reload();
+        Chat.offer_all();
+      } catch (err) {
+        console.error("monhive: the settings changed on disk, but " + err_why(err) + "; the ones before stay");
+      }
+    };
+    try {
+      fs.watch(config.DIR, (_, name) => {
+        if (name === null || names.includes(path.basename(name))) {
+          clearTimeout(settle);
+          settle = setTimeout(reload, SETTLE);
+        }
+      }).on("error", off);
+    } catch (err) {
+      off(err);
+    }
   }
 
 }

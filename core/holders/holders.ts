@@ -11,7 +11,10 @@
 import * as fs from "node:fs";
 import * as net from "node:net";
 import * as path from "node:path";
+import { z } from "zod";
 import * as config from "../config/config.ts";
+import { Limit } from "../model/model.ts";
+import { tool_def } from "../tools/tools.ts";
 import { err_why } from "../../lib/err.ts";
 import { Hold, START, type Begin, type Start } from "./hold.ts";
 import { active, command, halt, transient } from "../service/service.ts";
@@ -78,7 +81,7 @@ export namespace Holders {
   }
 
   // every holder linked told the usage limits were reset; how many
-  export function poke(): number {
+  function poke(): number {
     const linked = [...LINKS.values()].filter((l) => l.sock !== null);
     linked.forEach((l) => Wire.send(l.sock, { $: "poke" }));
     return linked.length;
@@ -234,5 +237,18 @@ export namespace Holders {
       on.live?.(id, msg.ev);
     }
   }
+
+  export const LIMITS = tool_def({
+    name : "limits_reset",
+    info : "Wake every call on this server waiting for an AI service's usage limit (other turns, summaries), when the user says a limit was reset early. Each asks again once; one still limited waits again.",
+    input: z.object({}),
+    who  : ["mon"],
+    run  : () => {
+      const n = Limit.resume();
+      const held = poke();
+      const woke = "Woke " + n + " call" + (n === 1 ? "" : "s") + " waiting for a usage limit" + (held === 0 ? "" : ", and told " + held + " running submon" + (held === 1 ? " or held turn" : "s or held turns") + " to ask again if one waits") + "; any still limited waits again.";
+      return { text: n + held === 0 ? "No call was waiting for a usage limit." : woke, fail: false };
+    },
+  });
 
 }
