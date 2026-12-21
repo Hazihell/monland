@@ -23,9 +23,6 @@ import * as Chat from "../core/chat/chat.ts";
 
 const PID = config.DIR + "/server.pid";
 
-// the skills a turn leaves out: none
-const NONE: ReadonlySet<string> = new Set();
-
 const TOOLS: ToolDef[] = [...Search.TOOLS, TODO, SUBMON_TODO, ...Timers.MON_TIMERS, Chat.MESSAGE, Script.MESSAGE, Pins.PIN, SubmonTool.TOOL, Chat.NOTIFY, Holders.LIMITS, TeamAdmin.SETTINGS, TeamAdmin.MONS, ...DEVICE_TOOLS, SubmonTool.MESSAGE, SubmonTool.LEAD_TOOL, ...Timers.LEAD_TIMERS];
 
 const ROUTES: Http.Route[] = [...Chat.ROUTES, ...TeamAdmin.ROUTES, Todo.ROUTE, TeamAdmin.Settings.ROUTE, Team.ROUTE, Pins.ROUTE, Submons.ROUTE, Tokens.ROUTE, SignIns.ROUTE, Script.ROUTE];
@@ -54,7 +51,7 @@ export async function serve(port: number): Promise<void> {
     }
   });
   Chat.boot(tools, hello, {
-    parts  : [(c) => Pins.block(c.id, true), (c) => Tools.devices(c.tools, c.id, c.mem.dir, null), (c) => Tools.skills(c.tools, NONE), (c) => Tools.at_work(c.tools, c.id, Capacity.said(Capacity.now(c.id))), (c) => Todo.block(c.id)],
+    parts  : [(c) => Pins.block(c.id, true), (c) => Tools.devices(c.tools, c.id, c.mem.dir, null), (c) => Tools.skills(c.tools, new Set()), (c) => Tools.at_work(c.tools, c.id, Capacity.said(Capacity.now(c.id))), (c) => Todo.block(c.id)],
     todo   : Todo.items,
     submons: (mon) => Submon.list(mon).map(Submons.row),
     owed   : Timers.owed,

@@ -6,7 +6,6 @@ import type { Route } from "../../core/http/http.ts";
 
 const NAME = /^[\w][\w .:-]{0,39}$/;
 
-// the scripts' tokens as the owner makes, lists and revokes them
 export namespace Tokens {
 
   // a script's token for a mon named, made for the owner (the app's

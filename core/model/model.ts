@@ -77,7 +77,6 @@ export namespace Providers {
     return driver();
   }
 
-  // an account a plan signs in, as the user is told of it
   export function label(whose: Whose): string {
     return (sign_ins().find(([name]) => name === whose.provider)?.[1].name ?? whose.provider) + " · " + whose.account;
   }

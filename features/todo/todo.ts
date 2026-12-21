@@ -197,7 +197,6 @@ export namespace Todo {
     return after;
   }
 
-  // POST /api/mons/<id>/todo: the owner's change to a mon's list
   export const ROUTE: Route = {
     path: MON_TODO,
     run : async (req, p) => {

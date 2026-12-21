@@ -28,9 +28,8 @@ export namespace Script {
   // text and data back (409: the tool said no); GET
   // /api/script/submon/<id>?wait=<s>: that submon's state once its
   // run is over, or s on
-  export const ROUTE: Route = { path: /^\/api\/script\//, token: true, run: http };
+  export const ROUTE: Route = { path: /^\/api\/script\//, script: true, run: http };
 
-  // the mons' message tool, as a script calls it
   export const MESSAGE = tool_def({ name: Chat.MESSAGE.name, info: Chat.MESSAGE.info, input: Chat.MESSAGE.input, who: ["script"], run: (args, call) => Chat.on_chat(call.who, (chat) => message(chat, args.mon.trim() === "" ? Chat.name(chat) : args.mon, args.text, call.by.token)) });
 
   // a script's message, by its token's name, as chat's mon's: "[Script

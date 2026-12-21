@@ -9,15 +9,10 @@ export { BUILD, FULL, full, media, room } from "./files.ts";
 // mon: the chat a browser shows, by its mon's id; joined: when it linked
 export type Sock = ServerWebSocket<{ who: string; tab: string; wire: string | null; host: string | null; work: string; scratch: string | null; shell: string | null; device: string | null; seen: Set<string>; active: number; mon: string; joined: number }>;
 
-// a path the server answers, by the module that owns it; token: signed
-// with a script's token, not the owner's sign-in
-export type Route = { path: RegExp; token?: true; run: (req: Request, p: string, tools: Tools) => Promise<Response> | Response };
+export type Route = { path: RegExp; script?: true; run: (req: Request, p: string, tools: Tools) => Promise<Response> | Response };
 
-// what the app does with its links: page, the first messages of a page
-// opened on a mon's chat (null: the first's); close: quit, it left for
-// good; tick: after each tick has closed the links signed out
 export type Links = {
-  page    : (mon: string | null) => string;
+  opening : (mon: string | null) => string;
   open    : (ws: Sock) => void;
   message : (ws: Sock, text: string) => void;
   close   : (ws: Sock, quit: boolean) => void;
@@ -89,10 +84,10 @@ async function http(req: Request, server: Bun.Server<Sock["data"]>, tools: Tools
       return own;
     }
     if (p !== "/ws" && !p.startsWith("/image/") && !p.startsWith("/media/") && !p.startsWith("/api/")) {
-      return file(p, req, links.page);
+      return file(p, req, links.opening);
     }
     const route = routes.find((r) => r.path.test(p));
-    if (route?.token === true) {
+    if (route?.script === true) {
       return await route.run(req, p, tools);
     }
     if (!Owner.is(req)) {

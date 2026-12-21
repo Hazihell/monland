@@ -223,7 +223,6 @@ export class Monhive {
     return { status: res.status, json: json as Json };
   }
 
-  // the chat list, as a page's link gets it first
   async team(): Promise<MonRow[]> {
     const ws = new WebSocket(this.url.replace("http", "ws") + "/ws?wire=" + WIRE, { headers: { cookie: this.cookie } } as unknown as string[]);
     try {
@@ -240,7 +239,6 @@ export class Monhive {
     }
   }
 
-  // mon's submons, as the chat list shows them
   async listed(mon = this.mon): Promise<SubmonRow[]> {
     return (await this.team()).find((m) => m.id === mon)?.submons ?? [];
   }

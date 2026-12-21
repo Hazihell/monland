@@ -141,10 +141,7 @@ const HELLO_LINE = "reply: hello: Monhive, one endless chat kept in a memory tre
 // that: a chat's messages, as it opens, are most of what a page gets
 const WS_ZIP      = 64;
 
-// what the features give every chat, set as the server starts: parts, a
-// turn's blocks after its view, in the order the prompt cache keys on;
-// todo and submons, a mon's for the page; owed and ran, its run timers'
-// runs (Tools' MonTools.ran); drops, what a deleted mon leaves in each
+// parts: in the order the prompt cache keys on
 type Hooks = {
   parts  : Array<(chat: Chat) => Block>;
   todo   : (mon: string) => TodoItem[];
@@ -156,8 +153,6 @@ type Hooks = {
 
 let hooks: Hooks;
 
-// every mon's chat, on the server's tools; hello: the first mon of a new
-// install, which says hello in its empty chat
 export function boot(t: Tools, hello: string | null, h: Hooks): void {
   [tools, hooks] = [t, h];
   MonTurn.boot(tools);
@@ -440,7 +435,6 @@ function overview(chat: Chat): string | null {
   return Prompts.prompt("overview", { mons: others.join("\n\n") || "No other mons." }) + "\n\n";
 }
 
-// a turn's blocks after its view, Overview's last, if on
 function parts(chat: Chat, overview: string | null): Block[] {
   return [...hooks.parts.map((part) => part(chat)), ...overview_block(overview)];
 }
@@ -1980,7 +1974,6 @@ function heard(sock: Sock, text: string): void {
   void answer(chat, sock, msg);
 }
 
-// what a page asks of the chat it shows (?mon=, else the first's)
 export const ROUTES: Route[] = [
   {
     path: /^\/api\/tree$/,
@@ -2041,7 +2034,7 @@ export const ROUTES: Route[] = [
 ];
 
 export const LINKS: Links = {
-  page   : (id) => opening(chat_of(id)),
+  opening: (id) => opening(chat_of(id)),
   open   : (ws) => event("a socket", () => {
     if (ws.data.host === null) {
       send(ws, { $: "team", mons: mon_rows() });
@@ -2137,8 +2130,6 @@ export function unschedule(mon: { mem: MonTools["mem"]; timed: MonTools["timed"]
   return true;
 }
 
-// a mon deleted (archived first, its turn over): its chat, its memory
-// and what each part of the app kept of it
 export async function forget(chat: Chat): Promise<Answer> {
   if (!archived(chat)) {
     return { error: "Archive " + name(chat) + " before deleting it." };
@@ -2165,8 +2156,6 @@ export async function forget(chat: Chat): Promise<Answer> {
   return {};
 }
 
-// the server exits: each chat's memory stopped, after it logged a call
-// cut by the exit, with no result, and what waited for it after it
 export function end(): void {
   chats.forEach((chat) => {
     if (chat.turn.call !== null) {
