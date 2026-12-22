@@ -130,8 +130,17 @@ export namespace Pick {
     const same = list.filter(([part, p]) => [part, ...(p.profile === undefined ? [p.vendor + ":" + part] : [])].some((x) => x === to || (move === "model" && x === latest(to))));
     const like = list.filter(([part]) => part.toLowerCase().includes(to.toLowerCase()));
     const one  = like.length === 1 ? like[0] : like.filter(mine).length === 1 ? like.find(mine) : undefined;
-    const hit  = same.find(mine) ?? same.find(([, p]) => p.profile !== undefined);
-    return hit?.[1] ?? untold(pick, move, offer, to) ?? (same[0] ?? one)?.[1] ?? null;
+    const hit  = same.find(mine) ?? same[0] ?? (move === "effort" ? undefined : one);
+    return hit === undefined ? untold(pick, move, offer, to) ?? one?.[1] ?? null : at_home(pick, hit[1], offer, to);
+  }
+
+  // a name only its vendor's twin lists (claude-api's, on claude-sub) is its
+  // own vendor's too while that one has no list, so no plan's chat moves to
+  // a paid key unasked
+  function at_home(from: Pick, hit: Pick, offer: Offer, to: string): Pick {
+    const provider = (vendor: Vendor) => vendor.split("-")[0];
+    const twin = hit.profile === undefined && provider(hit.vendor) === provider(from.vendor) && offer.listed[from.vendor] === undefined && !to.startsWith(hit.vendor + ":");
+    return twin ? { ...hit, vendor: from.vendor } : hit;
   }
 
   function latest(name: string): string {
@@ -166,7 +175,8 @@ export namespace Pick {
 
   export function to_model(pick: Pick, to: string, offer: Offer): Pick | null {
     const all = models(offer.vendors, offer).filter(([vendor, model]) => [name({ model }), vendor_model({ vendor, model })].some((x) => x === to || x === latest(to))).map((hit) => on(pick, ...hit));
-    return all.find((p) => p.vendor === pick.vendor) ?? untold(pick, "model", offer, to) ?? all[0] ?? null;
+    const hit = all.find((p) => p.vendor === pick.vendor) ?? all.at(0);
+    return hit === undefined ? untold(pick, "model", offer, to) : at_home(pick, hit, offer, to);
   }
 
   export function twin(vendor: Vendor, model: Choice, { vendors, listed }: Offer): boolean {

@@ -50,12 +50,24 @@ test("a model is picked exactly or by its family, which stays its latest; one hi
   }
 });
 
-test("a model of a vendor that hasn't listed any yet is taken as given, and stays on the pick's own vendor though another lists it, unless that one is named", () => {
+test("a model of a vendor that hasn't listed any yet is taken as given, and stays on the pick's own vendor though its provider's other one lists it, unless that one is named", () => {
   expect(moved("claude-sub:sonnet-7.1:low:slow", "model", "claude-api:sonnet-8")).toBe("claude-api:sonnet-8:low:slow");
   for (const [to, on] of [["opus-7.1", "claude-api:opus-7.1:low:slow"], ["claude-sub:opus-7.1", "claude-sub:opus-7.1:low:slow"], ["claude-sub:opus", "claude-sub:latest-opus:low:slow"]]) {
     expect(moved("claude-api:sonnet-8:low:slow", "model", to)).toBe(on);
     expect(Pick.label(Pick.to_model(pick("claude-api:sonnet-8:low:slow"), to, OFFER) ?? pick("claude-sub:haiku-7::slow"))).toBe(on);
   }
+});
+
+test("a model of another provider's, a part of a name or a profile is found though the pick's own vendor hasn't listed any yet", () => {
+  const offer: Offer = { ...OFFER, profiles: { "Deep work": [{ vendor: "claude-sub", model: { $: "latest", family: "opus" } }] }, listed: { "claude-sub": OFFER.listed["claude-sub"] } };
+  const to = (from: string, name: string) => {
+    const got = Pick.moved(pick(from), "model", offer, name);
+    return typeof got === "string" ? got : got.profile ?? Pick.label(got);
+  };
+  expect(to("openai-api:gpt-9-vega:low:slow", "opus-7.1")).toBe("claude-sub:opus-7.1:low:slow");
+  expect(to("openai-api:gpt-9-vega:low:slow", "deep")).toBe("Deep work");
+  expect(to("claude-api:sonnet-8:low:slow", "haiku")).toBe("claude-api:haiku-7::slow");
+  expect(Pick.label(Pick.to_model(pick("openai-api:gpt-9-vega:low:slow"), "opus", offer) ?? pick("claude-sub:haiku-7::slow"))).toBe("claude-sub:latest-opus:low:slow");
 });
 
 test("a pick moved to another model leaves its fast speed behind", () => {

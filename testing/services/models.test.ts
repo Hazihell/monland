@@ -40,11 +40,15 @@ test("each vendor's models are listed as it starts, those that don't chat left o
     save("keys.json", { anthropic: config.section("keys").anthropic, openai: "sk-proj-test-" + of });
     config.config_reload();
   };
-  await fake.list("openai-api", slow, ["gpt-9-lyra"], 1000);
+  await fake.list("openai-api", slow, ["gpt-9-lyra"], 3000);
   await fake.list("openai-api", own, ["gpt-10-nano", "gpt-10-rigel"]);
   key(slow);
   key(own);
-  await until("the new key's list, the old one's still under way", () => listed("openai-api").join() === "gpt-10-nano,gpt-10-rigel");
+  const at = Date.now();
+  await until("the new key's list", () => listed("openai-api").join() === "gpt-10-nano,gpt-10-rigel");
+  expect(Date.now() - at).toBeLessThan(2000);
+  await Bun.sleep(3500);
+  expect(listed("openai-api")).toEqual(["gpt-10-nano", "gpt-10-rigel"]);
   expect(Models.run(pick("openai-api", "latest-default")).model).toBe("gpt-10-rigel");
   expect(Models.run(pick("claude-sub", "opus")).model).toBe("claude-opus-7-1");
 });

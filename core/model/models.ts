@@ -101,7 +101,7 @@ export namespace Models {
     if (now?.stamp === stamp) {
       return now.done;
     }
-    const done = (now?.done ?? Promise.resolve()).then(() => read(vendor, account, stamp)).finally(() => {
+    const done = read(vendor, account, stamp).finally(() => {
       if (READING.get(key)?.done === done) {
         READING.delete(key);
       }
@@ -112,10 +112,14 @@ export namespace Models {
 
   async function read(vendor: Vendor, account: string, stamp: string | null): Promise<void> {
     const key = vendor + "/" + account;
+    const outdated = () => READING.get(key)?.stamp !== stamp;
     try {
       const signal = AbortSignal.timeout(LIST_WAIT);
       const late = new Promise<never>((_, no) => signal.addEventListener("abort", () => no(new Error("no answer in " + LIST_WAIT / 1e3 + " s")), { once: true }));
       const { models, latest } = await Promise.race([LISTINGS[vendor].list(account, signal), late]);
+      if (outdated()) {
+        return;
+      }
       if (models.length === 0) {
         throw new Error("it listed none");
       }
@@ -123,6 +127,9 @@ export namespace Models {
       FAILED.delete(key);
       save();
     } catch (err) {
+      if (outdated()) {
+        return;
+      }
       const why = err_why(err);
       if (FAILED.get(key)?.why !== why) {
         console.error("monhive: " + key + "'s models couldn't be listed: " + why);
@@ -195,13 +202,6 @@ export namespace Models {
     if (store().windows[vendor + ":" + id] !== tokens) {
       store().windows[vendor + ":" + id] = tokens;
       save();
-    }
-  }
-
-  export function overran(pick: Pick, tokens: number, claude = ""): void {
-    const { vendor, model } = run(pick, claude);
-    if (told(vendor, model, claude) === null) {
-      learn(vendor, model, tokens);
     }
   }
 

@@ -209,7 +209,7 @@ export namespace ClaudeSub {
       const abortController = new AbortController();
       signal.addEventListener("abort", () => abortController.abort(), { once: true });
       const box = inbox();
-      const q = query({ prompt: box.read(), options: { abortController, env: env(dir), cwd: dir, tools: [], settingSources: [], persistSession: false, settings: { disableClaudeAiConnectors: true }, pathToClaudeCodeExecutable: bin() } });
+      const q = query({ prompt: box.read(), options: { abortController, env: env(dir), cwd: dir, tools: [], settingSources: [], persistSession: false, settings: { disableClaudeAiConnectors: true }, settingsDelivery: "initialize", pathToClaudeCodeExecutable: bin() } });
       try {
         await q.initializationResult();
         await Bun.sleep(LIST_SETTLE);
