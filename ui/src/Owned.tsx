@@ -1,5 +1,6 @@
 import { ArrowDownIcon, ArrowUpIcon, CaretDownIcon, XIcon } from "@phosphor-icons/react";
 import { Fragment, useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { flushSync } from "react-dom";
 import { create } from "zustand";
 import { err_why } from "../../lib/err.ts";
 import { is_vendor, Pick, VENDORS, type Choice, type Shown, type Vendor } from "../../lib/pick.ts";
@@ -303,20 +304,30 @@ function Hidden(): ReactNode {
   const named = (x: string) => (lister(x).length === 0 ? x : Pick.said({ vendor: lister(x)[0], model: { $: "exact", label: x } }, offer));
   const left = new Set(Pick.models(VENDORS, offer).flatMap(([, model]) => (model.$ === "exact" ? [model.label] : [])));
   const groups = Map.groupBy(left, (x) => lister(x).join(", "));
+  const row = useRef<HTMLDivElement>(null);
+  // the button pressed, or the select, may be gone with it
+  const put = (x: string, hide: boolean) => {
+    const at = offer.hidden.indexOf(x);
+    flushSync(() => flip(s, "hidden_models", x, hide));
+    const select = row.current?.querySelector("select");
+    const shows = [...row.current?.querySelectorAll<HTMLElement>("li button") ?? []];
+    const next = hide ? select ?? shows.at(-1) : shows[at] ?? shows.at(-1) ?? select;
+    next?.focus();
+  };
   return (
-    <div className="set">
+    <div ref={row} className="set">
       <span>Hidden models<small>Every model listed is offered, new ones too, but for these.</small></span>
       {offer.hidden.length === 0 ? null : (
         <ul className="hidden-models">
           {offer.hidden.map((x) => (
             <li key={x}>
               <span>{named(x)} <small>{lister(x).join(", ") || "not listed now"}</small></span>
-              <button type="button" className="pillbtn small" aria-label={"Show " + named(x)} onClick={() => flip(s, "hidden_models", x, false)}>Show</button>
+              <button type="button" className="pillbtn small" aria-label={"Show " + named(x)} onClick={() => put(x, false)}>Show</button>
             </li>
           ))}
         </ul>
       )}
-      {groups.size === 0 ? null : <Chooser label="Hide a model" verb="Hide" groups={[...groups].map(([vendors, models]) => [vendors, models.map((x) => [x, named(x)])])} onPick={(x) => flip(s, "hidden_models", x, true)} />}
+      {groups.size === 0 ? null : <Chooser label="Hide a model" verb="Hide" groups={[...groups].map(([vendors, models]) => [vendors, models.map((x) => [x, named(x)])])} onPick={(x) => put(x, true)} />}
       <Err at="hidden_models" />
     </div>
   );

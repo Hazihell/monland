@@ -1208,6 +1208,29 @@ test.concurrent("a long model name shortens in the pill beside its effort, and a
   await k.kill();
 });
 
+test.concurrent("the focus stays by the hidden models: on the Show that takes a shown one's place, and on the last one once every model is hidden", async () => {
+  const key = "sk-ant-api03-test-" + tag();
+  const pick = "claude-api:latest-default::slow";
+  await fake.list("claude-api", key, ["claude-opus-7-1", "claude-sonnet-7-1", "claude-haiku-7-1"]);
+  const k = await Monhive.up({ vendors: "claude-api", default_model: pick, summary_model: pick, hidden_models: "opus-7.1,sonnet-7.1" }, ROOT, { anthropic: key });
+  const page = await phone(k, true);
+  await page.goto(k.url + "/settings");
+  const show = (name: string) => page.getByRole("button", { name: "Show " + name });
+  const hide = page.getByRole("combobox", { name: "Hide a model" });
+  const focused = async (of: Locator) => await of.evaluate((el) => el === document.activeElement);
+
+  await hide.selectOption("haiku-7.1");
+  await page.getByRole("button", { name: "Hide", exact: true }).press("Enter");
+  expect([await hide.count(), await focused(show("haiku-7.1"))]).toEqual([0, true]);
+  await show("opus-7.1").press("Enter");
+  expect(await focused(show("sonnet-7.1"))).toBe(true);
+  await show("haiku-7.1").press("Enter");
+  expect(await focused(show("sonnet-7.1"))).toBe(true);
+  await show("sonnet-7.1").press("Enter");
+  expect(await focused(hide)).toBe(true);
+  await k.kill();
+});
+
 test.concurrent("an effort is typed in the picker and in Settings where the vendor tells none, and sent as typed", async () => {
   const k = await Monhive.up({ vendors: "openai-api", default_model: "openai-api:latest-default::slow" });
   const page = await phone(k, true);
