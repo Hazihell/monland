@@ -1,6 +1,9 @@
 import { z } from "zod";
 import type { Ask, Block, Emit, Entry, Img, Item, Step, Spec, Use, VendorApi } from "../../protocol/model.ts";
+import * as config from "../config/config.ts";
 import { get, parse, text_of } from "../../lib/json.ts";
+import type { Model } from "../../lib/pick.ts";
+import { Listing } from "./listing.ts";
 
 const TEXT  = z.string().nullish().catch(undefined);
 const PIECE = z.string().catch("");
@@ -58,6 +61,20 @@ const EVENT = z.discriminatedUnion("type", [
 
 type Event = z.infer<typeof EVENT>;
 
+const LEVELS = z.record(z.string(), z.unknown()).catch({}).transform((levels) => Object.keys(levels).filter((level) => get(levels[level], "supported") === true));
+
+const ROWS = z.object({ data: z.array(z.object({
+  id               : z.string(),
+  lifecycle        : TEXT,
+  line             : TEXT,
+  max_input_tokens : COUNT,
+  capabilities     : z.object({ effort: LEVELS }).nullish().catch(null),
+})) });
+
+// the line its latest stands for the vendor's default: the API names none,
+// and its newest model may be its dearest
+const DEFAULT_LINE = "sonnet";
+
 // a page web_fetch read, as its citations name it: by its index among
 // those of the request and its answer
 type Doc = { url: string; title: string };
@@ -94,12 +111,17 @@ const FETCH = { type: "web_fetch_20260318", name: "web_fetch", allowed_callers: 
 
 const FAST  = "fast-mode-2026-02-01";
 
+const VERSION = "2023-06-01";
+
+// newest first
+const MODELS = "https://api.anthropic.com/v1/models?limit=1000";
+
 export namespace Anthropic {
 
   function headers(key: string, ask: Ask): Record<string, string> {
     const out: Record<string, string> = {
       "x-api-key"         : key,
-      "anthropic-version" : "2023-06-01",
+      "anthropic-version" : VERSION,
       "content-type"      : "application/json",
     };
     if (ask.speed === "fast") {
@@ -395,6 +417,39 @@ export namespace Anthropic {
     }
     return JSON.stringify(c);
   }
+
+  // claude-opus-5-6 as opus-5.6
+  export function label(id: string): string {
+    return id.replace(/^claude-/, "").replace(/(\d)-(\d{1,2})(?!\d)/g, "$1.$2");
+  }
+
+  export function id(label: string): string {
+    return "claude-" + label.replaceAll(".", "-");
+  }
+
+  export const listing: Listing = {
+    account  : () => "key",
+    accounts : () => ["key"],
+    stamp    : () => (config.section("keys").anthropic === "" ? null : Listing.stamp(config.section("keys").anthropic)),
+    label,
+    id,
+    alias    : () => null,
+    list     : async (_, signal) => {
+      const { data } = await Listing.get(MODELS, { "x-api-key": config.section("keys").anthropic, "anthropic-version": VERSION }, ROWS, signal);
+      const rows = data.filter((row) => row.lifecycle !== "retired");
+      const latest: Record<string, string> = {};
+      rows.forEach(({ line, id }) => {
+        if (line) {
+          latest[line] ??= label(id);
+        }
+      });
+      const first = latest[DEFAULT_LINE] ?? rows.map((row) => label(row.id))[0];
+      return {
+        models : rows.map((row): Model => ({ label: label(row.id), id: row.id, speeds: ["slow", "fast"], efforts: row.capabilities?.effort ?? null, effort: null, window: row.max_input_tokens ?? null })),
+        latest : first === undefined ? {} : { default: first, ...latest },
+      };
+    },
+  };
 
   export const api: VendorApi<State, Event> = {
     key     : "anthropic",

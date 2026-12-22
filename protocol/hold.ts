@@ -65,7 +65,8 @@ export type Limits = z.infer<typeof LIMITS>;
 // till until (ms since 1970), when it goes on by itself (extra: it's extra
 // usage, not a refusal); used: the tokens
 // of its latest request, and the window its provider measures them
-// against when it tells one; lifted: a call ran within the plan of the
+// against when it tells one; window: how much a model (its vendor's id)
+// takes, as its provider told it; lifted: a call ran within the plan of the
 // account of key (Limit.lift); setup: its new worktree's setup began (ok null,
 // text: its command) or ended (text: its output's last lines); end: the
 // holder's run is over and it exits
@@ -79,6 +80,7 @@ const EV = z.union([
   z.object({ k: z.literal("turn"), ok: z.boolean(), text: z.string() }),
   z.object({ k: z.literal("limit"), until: z.number(), extra: z.boolean().optional() }),
   z.object({ k: z.literal("used"), tokens: z.number(), window: z.number().optional(), line: z.string().optional() }),
+  z.object({ k: z.literal("window"), vendor: VENDOR, model: z.string(), tokens: z.number() }),
   z.object({ k: z.literal("lifted"), key: z.string() }),
   z.object({ k: z.literal("setup"), ok: z.boolean().nullable(), text: z.string() }),
   z.object({ k: z.literal("event"), ev: EVENT }),
@@ -92,7 +94,7 @@ const TOLD = z.object({ seq: z.number(), at: z.number(), ev: EV });
 export type Told = z.infer<typeof TOLD>;
 
 // raised with each change to the messages: the upgrade test runs the holders of the version before
-export const VERSION = 13;
+export const VERSION = 14;
 
 const CLIP = 2000;
 

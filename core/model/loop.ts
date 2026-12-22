@@ -45,6 +45,8 @@ export namespace Loop {
     return {
       vendor,
       model    : launch.model,
+      name     : launch.model,
+      falls    : [],
       effort   : launch.effort || null,
       speed    : launch.speed,
       system   : launch.system,

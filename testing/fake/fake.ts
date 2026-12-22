@@ -7,14 +7,15 @@ const USE = `fake reply "text"              the next call streams this text
 fake reply --think "t" "text"  the same after 5 s of thinking, then its text "t" ("" for none)
 fake tool NAME 'JSON' [...]    the next call asks for these tools; --pace 2s: each after the one before
                                by that long, as Claude Code passes each on once it is written
-fake error KIND [--reset 5m]   the next call fails: prompt-too-long, overloaded, rate-limit, usage-limit, auth-expired
+fake error KIND [--reset 5m]   the next call fails: prompt-too-long, overloaded, rate-limit, usage-limit, auth-expired, no-model
 fake stall 60s | fake cut      the next stream hangs that long, or drops halfway
+fake models VENDOR 'JSON'      the models a vendor lists from now on: ids, or null for a list that fails
 fake log | fake last [--json]  what the app sent: every call, or the last one (--json: its headers and body)
 fake clear                     forget what's queued, limits and refused sign-ins
 --match TEXT                   only for the call whose latest message contains TEXT (the newest part of a turn's message, or a tool's result);
                                "Summary: TEXT": only for the summary call whose task contains TEXT`;
 
-const KINDS: Kind[] = ["prompt-too-long", "overloaded", "rate-limit", "usage-limit", "auth-expired"];
+const KINDS: Kind[] = ["prompt-too-long", "overloaded", "rate-limit", "usage-limit", "auth-expired", "no-model"];
 
 const BASE = "http://127.0.0.1:" + CONTROL;
 
@@ -90,6 +91,10 @@ async function main(args: string[]): Promise<void> {
     }
     const queue = list(get(got, "queue"));
     console.log(queue.length === 0 ? "queue: empty" : "queue: " + queue.map((o) => JSON.stringify(o)).join(", "));
+    return;
+  }
+  if (what === "models") {
+    await fetch(BASE + "/models", { method: "POST", body: JSON.stringify({ vendor: args[0], own: "", wait: 0, models: JSON.parse(args[1]) as unknown }) });
     return;
   }
   if (what === "clear") {

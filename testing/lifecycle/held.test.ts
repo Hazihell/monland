@@ -183,7 +183,7 @@ test.concurrent("a mon's turn's call that can't be noted isn't run, and the mode
 }, 60e3);
 
 test.concurrent("a mon's turn's fallback to the next model of its profile is told once", async () => {
-  const got = await shown({ vendors: "claude-sub,openai-api,claude-api", profiles: { duo: ["claude-api:haiku-5.5:low", "openai-api:gpt-6-luna:low"] }, default_model: "duo" }, async (k, t) => {
+  const got = await shown({ vendors: "claude-sub,openai-api,claude-api", profiles: { duo: ["claude-api:haiku-7.1:low", "openai-api:gpt-9-vega:low"] }, default_model: "duo" }, async (k, t) => {
     await k.tell(t + ": go");
     await replied(k, t);
   });
@@ -230,7 +230,7 @@ test.concurrent("a mon's turn's word on its prompt cache is in the server's log 
   await replied(k, t);
   const got = fs.readFileSync(path.join(k.home, "serve.log"), "utf8").split("\n").filter((l) => l.startsWith("cache ") && l.includes(" " + k.mon + ": ")).map((l) => l.replace(k.mon, "A"));
   expect(got).toHaveLength(1);
-  expect(got[0]).toMatch(/^cache openai-api gpt-6-luna A: read 0, write \d+, uncached \d+$/);
+  expect(got[0]).toMatch(/^cache openai-api gpt-9-vega A: read 0, write \d+, uncached \d+$/);
 }, 60e3);
 
 test.concurrent("a mon's turn the user stops just before a server restart stays stopped, and the next turn is told", async () => {

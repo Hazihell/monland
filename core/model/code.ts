@@ -338,7 +338,7 @@ export namespace Code {
       return [{ k: "compacted" }];
     }
     if (msg.type === "result") {
-      return [{ k: "turn", ...outcome(msg) }];
+      return [...ClaudeSub.windows(msg).map(([model, tokens]): Ev => ({ k: "window", vendor: "claude-sub", model, tokens })), { k: "turn", ...outcome(msg) }];
     }
     return [];
   }

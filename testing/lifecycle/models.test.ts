@@ -1,0 +1,159 @@
+import { afterAll, expect, test } from "bun:test";
+import * as fs from "node:fs";
+import * as os from "node:os";
+import * as path from "node:path";
+import type { ModelsPage } from "../../protocol/app.ts";
+import { get, parse } from "../../lib/json.ts";
+import type { Vendor } from "../../lib/pick.ts";
+import { chat, claude_at, down, fake, Monhive, ROOT, tag, until } from "../rig.ts";
+
+afterAll(down);
+
+type On = { k: Monhive; own: string; claude: string };
+
+// a server whose chat and summaries run on a pick, on one vendor; own: in
+// its credential there; claude: its Claude Code
+async function on(vendor: Vendor, model: string): Promise<On> {
+  const claude = claude_at(path.join(fs.mkdtempSync(path.join(os.tmpdir(), "claude-")), "claude"), "7-1");
+  const pick = vendor + ":" + model + ":low:slow";
+  const key = "sk-ant-api03-test-" + tag();
+  const k = await Monhive.up({ vendors: vendor, default_model: pick, summary_model: pick, claude }, ROOT, { anthropic: key });
+  await until("its first list", async () => (await lists(k)).models.length > 0);
+  return { k, own: vendor === "claude-api" ? key : k.own, claude };
+}
+
+async function lists(k: Monhive, method = "GET"): Promise<{ models: string[]; latest: Record<string, string>; error: string | null }> {
+  const { lists: [row] } = (await k.api(method, "/api/models")).json as ModelsPage;
+  return { models: row.models.map((m) => m.label), latest: row.latest, error: row.error };
+}
+
+// the model its vendor was asked for on a message
+async function ran(k: Monhive, text: string): Promise<string> {
+  const said = text + " " + tag();
+  await k.tell(said);
+  await until("its reply", async () => (await chat(k)).at(-1)?.kind === "reply" && (await chat(k)).some((m) => m.text === said));
+  return (await until("its call", async () => (await fake.seen(said))[0])).model;
+}
+
+// /model, as the app sends it; why it's refused, if it is
+function pick(k: Monhive, vendor: Vendor, model: string): Promise<unknown> {
+  return new Promise((done) => {
+    const ws = k.link();
+    const id = tag();
+    ws.onopen = () => ws.send(JSON.stringify({ $: "pick", id, mon: k.mon, to: { vendor, model, effort: "low", speed: "slow" } }));
+    ws.onmessage = (m) => {
+      const msg = parse(String(m.data));
+      if (get(msg, "$") === "ack" && get(msg, "id") === id) {
+        ws.close();
+        done(get(msg, "error"));
+      }
+    };
+  });
+}
+
+type Case = { vendor: Vendor; family: string; was: [string, string]; now: [string, string]; release: (at: On) => Promise<void> };
+
+const CASES: Case[] = [
+  { vendor: "claude-api", family: "opus", was: ["opus-7.1", "claude-opus-7-1"], now: ["opus-7.2", "claude-opus-7-2"], release: ({ own }) => fake.list("claude-api", own, ["claude-opus-7-2", "claude-opus-7-1"]) },
+  { vendor: "openai-api", family: "default", was: ["gpt-9-vega", "gpt-9-vega"], now: ["gpt-10-rigel", "gpt-10-rigel"], release: ({ own }) => fake.list("openai-api", own, ["gpt-10-rigel", "gpt-9-vega"]) },
+  {
+    vendor: "claude-sub", family: "opus", was: ["opus-7.1", "claude-opus-7-1"], now: ["opus-7.2", "claude-opus-7-2"], release: ({ own, claude }) => {
+      claude_at(claude, "7-2");
+      return fake.list("claude-sub", own, ["claude-opus-7-1"]);
+    },
+  },
+  {
+    // (Codex keeps its list for 5 minutes, which this ends)
+    vendor: "openai-sub", family: "default", was: ["gpt-9-vega", "gpt-9-vega"], now: ["gpt-10-rigel", "gpt-10-rigel"], release: ({ own, k }) => {
+      fs.rmSync(path.join(k.dir, "codex", "models_cache.json"), { force: true });
+      return fake.list("openai-sub", own, ["gpt-10-rigel", "gpt-9-vega"]);
+    },
+  },
+];
+
+test.concurrent.each(CASES)("$vendor: a model it starts listing is offered, picked and run with no restart; its family's latest moves to it, an exact pick stays", async ({ vendor, family, was, now, release }) => {
+  const at = await on(vendor, "latest-" + family);
+  const { k } = at;
+  expect((await lists(k)).models).not.toContain(now[0]);
+  expect(await ran(k, "before")).toBe(was[1]);
+
+  await release(at);
+  const listed = await lists(k, "POST");
+  expect(listed.models).toContain(now[0]);
+  expect(listed.latest[family]).toBe(now[0]);
+
+  expect(await ran(k, "latest")).toBe(now[1]);
+  expect(await pick(k, vendor, was[0])).toBeUndefined();
+  expect(await ran(k, "exact")).toBe(was[1]);
+  expect(await pick(k, vendor, now[0])).toBeUndefined();
+  expect(await ran(k, "new")).toBe(now[1]);
+});
+
+test.concurrent("an updated Claude Code's models are listed with no refresh asked for", async () => {
+  const { k, claude } = await on("claude-sub", "latest-opus");
+  claude_at(claude, "7-2");
+  // (its settings read anew, as the server looks for an update then too)
+  fs.appendFileSync(path.join(k.dir, "config.json"), "\n");
+  await until("its new models", async () => (await lists(k)).latest.opus === "opus-7.2");
+});
+
+test.concurrent("a submon started on a family runs its latest as its mon's account lists it then, and stays on it once the latest moves", async () => {
+  const { k, own } = await on("claude-api", "latest-sonnet");
+  const t = tag();
+  const [s] = await k.submons({ task: t + ": one", name: "one", model: "opus", memory: false });
+  expect((await s.status("done")).model).toBe("opus-7.1");
+
+  await fake.list("claude-api", own, ["claude-opus-7-2", "claude-sonnet-7-1"]);
+  await lists(k, "POST");
+  await until("its next message taken", async () => (await s.say(t + ": more", t)).status === 200);
+  await until("its second run", async () => (await s.page()).runs[1]?.status === "done");
+  expect((await fake.seen(t + ": more"))[0].model).toBe("claude-opus-7-1");
+  const [two] = await k.submons({ task: t + ": two", name: "two", model: "latest-opus", memory: false });
+  expect((await two.status("done")).model).toBe("opus-7.2");
+});
+
+test.concurrent("a list that fails, comes empty or takes long leaves the last one in use, through a restart, and holds up neither the start nor a turn", async () => {
+  const { k, own } = await on("openai-api", "latest-default");
+  const known = ["gpt-9-vega", "gpt-9-lyra"];
+  for (const [models, why] of [[null, "HTTP 500"], [[], "it listed none"]] as const) {
+    await fake.list("openai-api", own, models === null ? null : []);
+    expect(await lists(k, "POST")).toEqual({ models: known, latest: { default: "gpt-9-vega" }, error: why });
+  }
+
+  await fake.list("openai-api", own, ["gpt-10-rigel"], 15000);
+  await k.kill();
+  await k.start();
+  expect(await ran(k, "while it lists")).toBe("gpt-9-vega");
+  expect((await lists(k)).models).toEqual(known);
+});
+
+test.concurrent("a saved pick its vendor no longer lists is still asked for, and its refusal says so with the models listed now, in the chat and for a submon", async () => {
+  const { k } = await on("openai-api", "gpt-8-altair");
+  const t = tag();
+  expect(await ran(k, "still there")).toBe("gpt-8-altair");
+
+  const says = "The model `gpt-8-altair` does not exist or you do not have access to it. openai-api doesn't list gpt-8-altair now: pick one of latest-default, gpt-9-vega, gpt-9-lyra.";
+  await fake.next(t + ": go", { what: "error", kind: "no-model", reset: 0 });
+  await k.tell(t + ": go");
+  const note = await until("its refusal", async () => (await chat(k)).find((m) => m.text.includes("does not exist")));
+  expect(note.text).toContain(says);
+
+  await fake.next(t + ": sub", { what: "error", kind: "no-model", reset: 0 });
+  await fake.next(t + ": start", { what: "tool", calls: [["submon", { action: "start", tasks: [{ task: t + ": sub", name: "sub", memory: false }] }]] });
+  await k.tell(t + ": start");
+  const row = await until("its submon failed", async () => (await k.listed()).find((x) => x.name === "sub" && x.status === "failed"));
+  const page = (await k.api("GET", "/api/submons/" + row.id)).json as { runs: Array<{ why: string }> };
+  expect(page.runs[0].why).toContain(says);
+});
+
+test.concurrent("a model hidden in Settings is offered no more to pick, one listed later is, and a chat on it goes on", async () => {
+  const { k, own } = await on("claude-api", "sonnet-7.1");
+  const { version } = (await k.api("GET", "/api/settings")).json as { version: string };
+  expect((await k.api("POST", "/api/settings", { version, set: { hidden_models: "sonnet-7.1,haiku-7.1" }, keys: {} })).status).toBe(200);
+
+  expect(await ran(k, "hidden")).toBe("claude-sonnet-7-1");
+  expect(await pick(k, "claude-api", "haiku-7.1")).toBe("No model haiku-7.1 on claude-api; one of: latest-default, latest-opus, latest-sonnet, latest-haiku, opus-7.1, sonnet-7.");
+  await fake.list("claude-api", own, ["claude-opus-7-2", "claude-haiku-7-1"]);
+  await lists(k, "POST");
+  expect(await pick(k, "claude-api", "opus-7.2")).toBeUndefined();
+});

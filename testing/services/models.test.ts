@@ -1,0 +1,50 @@
+import { DIR } from "../home.ts";
+import { beforeAll, expect, test } from "bun:test";
+import * as fs from "node:fs";
+import * as path from "node:path";
+import * as config from "../../core/config/config.ts";
+import { Models } from "../../core/model/model.ts";
+import { Pick, type Vendor } from "../../lib/pick.ts";
+import { fake, signed, tag, until } from "../rig.ts";
+
+const pick = (vendor: Vendor, model: string): Pick => Pick.of({ vendor, model, effort: "", speed: "slow" });
+
+const listed = (vendor: Vendor) => Models.page().lists.find((l) => l.vendor === vendor)?.models.map((m) => m.label) ?? [];
+
+const save = (file: string, x: object) => fs.writeFileSync(path.join(DIR, file), JSON.stringify(x));
+
+beforeAll(() => {
+  signed(DIR);
+  save("config.json", { vendors: "claude-sub,claude-api,openai-sub,openai-api" });
+  config.config_reload();
+});
+
+test("before any list, a family runs as its vendor's own alias where it takes one, an exact model by its id", () => {
+  expect(Models.run(pick("claude-sub", "latest-opus"))).toEqual({ vendor: "claude-sub", model: "opus", name: "latest-opus", effort: null, speed: "slow", falls: [] });
+  expect(Models.run(pick("claude-sub", "opus-6.3")).model).toBe("claude-opus-6-3");
+});
+
+test("each vendor's models are listed as it starts, those that don't chat left out, and again once its key changes, with no refresh asked for", async () => {
+  Models.start(() => {});
+  await until("the first lists", () => Models.page().lists.every((l) => l.at !== null));
+  expect(Object.fromEntries(Models.page().lists.map((l) => [l.vendor, [l.latest.default, l.models.map((m) => m.label)]]))).toEqual({
+    "claude-api" : ["sonnet-7.1", ["opus-7.1", "sonnet-7.1", "haiku-7.1", "sonnet-7"]],
+    "claude-sub" : ["opus-7.1", ["opus-7.1", "fable-7.1", "sonnet-7.1", "haiku-7.1", "sonnet-7"]],
+    "openai-api" : ["gpt-9-vega", ["gpt-9-vega", "gpt-9-lyra"]],
+    "openai-sub" : ["gpt-9-vega", ["gpt-9-vega", "gpt-9-lyra"]],
+  });
+
+  const own = tag();
+  await fake.list("openai-api", own, ["gpt-10-rigel"]);
+  save("keys.json", { anthropic: config.section("keys").anthropic, openai: "sk-proj-test-" + own });
+  config.config_reload();
+  await until("the new key's list", () => listed("openai-api").join() === "gpt-10-rigel");
+});
+
+test("a window neither its vendor nor a run told is guessed at 200k, and is the one its latest run told from then on", () => {
+  const vega = pick("openai-sub", "gpt-9-vega");
+  expect(Models.window(vega)).toEqual({ tokens: 200000, guessed: true });
+  Models.learn("openai-sub", "gpt-9-vega", 258400);
+  expect(Models.window(vega)).toEqual({ tokens: 258400, guessed: false });
+  expect(Models.window(pick("claude-api", "opus-7.1"))).toEqual({ tokens: 1000000, guessed: false });
+});

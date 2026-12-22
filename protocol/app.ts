@@ -1,5 +1,5 @@
 import type { Done } from "../lib/import.ts";
-import type { Fall, SentPick, Vendor } from "../lib/pick.ts";
+import type { Listed, Offer, SentPick, Vendor } from "../lib/pick.ts";
 import type { DeviceName, MonId, SubmonId, TokenId } from "../lib/ids.ts";
 import type { StoredTimer } from "../lib/timer.ts";
 import type { Told } from "./hold.ts";
@@ -88,12 +88,8 @@ type ByRun = {
   sent      : number[];
 };
 
-type Offered = {
-  pick      : SentPick | null;
-  vendors   : Vendor[];
-  models    : string[];
-  profiles? : Record<string, Fall[]>;
-};
+// the models its chat can pick from, as its accounts list them
+type Offered = { pick: SentPick | null } & Offer;
 
 type ChatSet = {
   timers    : StoredTimer[];
@@ -167,7 +163,7 @@ export type FromDevice =
   | { $: "done"; mon: MonId; text: string; tag?: string; ok?: boolean; submon?: SubmonId }
   | { $: "out"; request: string; out: Out };
 
-export const WIRE = 9;
+export const WIRE = 10;
 
 export const PING  = 10000;
 
@@ -244,7 +240,12 @@ export type SettingRow = {
 
 export type KeyRow = { name: string; from: SettingFrom; tail: string };
 
-export type SettingsPage = { version: string; release: string; settings: SettingRow[]; keys: KeyRow[]; profiles: Record<string, string[]> | null; error: string | null; none: string | null };
+export type SettingsPage = { version: string; release: string; settings: SettingRow[]; keys: KeyRow[]; profiles: Record<string, string[]> | null; offer: Offer; error: string | null; none: string | null };
+
+// at: when it was last listed (null: never); error: why its latest try failed
+export type ListedRow = Listed & { vendor: Vendor; account: string; at: number | null; error: string | null };
+
+export type ModelsPage = { lists: ListedRow[]; hidden: string[] };
 
 // a mon as its settings read and save it
 export type MonSettings = {
@@ -278,5 +279,6 @@ export type Api = {
   "/api/tokens"          : ListedToken[];
   "/api/signins"         : SignInLine[];
   "/api/settings"        : SettingsPage;
+  "/api/models"          : ModelsPage;
   "/api/webpush"         : { key: string | null; on: boolean };
 };

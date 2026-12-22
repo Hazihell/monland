@@ -3,7 +3,8 @@ import * as path from "node:path";
 import { z } from "zod";
 import * as config from "../../core/config/config.ts";
 import type { Api, KeyRow as Key, SettingRow as Row, SettingsPage as Page } from "../../protocol/app.ts";
-import { LABELS } from "../../lib/pick.ts";
+import { Models } from "../../core/model/model.ts";
+import { Pick } from "../../lib/pick.ts";
 import { BadSetting, DATA_DIR } from "../../lib/env.ts";
 import { err_code, err_why } from "../../lib/err.ts";
 import { VERSION } from "../../lib/version.ts";
@@ -47,7 +48,7 @@ export namespace Settings {
       return { name, from, tail: tail(from === "env" ? config.section("keys")[name] : keys[name] ?? "") };
     });
     const profiles = config.config_set_by("profiles") !== null ? null : file.profiles ?? {};
-    return { version: snap.version, release: VERSION, settings, keys: shown, profiles, error, none: config.config_none() };
+    return { version: snap.version, release: VERSION, settings, keys: shown, profiles, offer: Models.offer_all(), error, none: config.config_none() };
   }
 
   function tail(key: string): string {
@@ -174,13 +175,8 @@ export namespace Settings {
     if ("vendors" in changes && config.config_value(file, "vendors").trim() === "") {
       return { error: "Offer at least one vendor.", key: "vendors" };
     }
-    const models = config.config_value(file, "models").split(",").map((m) => m.trim());
-    const unknown = models.find((m) => !LABELS.includes(m));
-    if ("models" in changes && unknown !== undefined) {
-      return { error: unknown === "" ? "Offer at least one model." : "There is no model " + unknown + ".", key: "models" };
-    }
     try {
-      config.config_make(file);
+      return unoffered(config.config_make(file).models, changes);
     } catch (err) {
       const text = err_why(err);
       const key = err instanceof BadSetting ? err.key : undefined;
@@ -188,8 +184,32 @@ export namespace Settings {
       const error = pick && text.startsWith(key + " is no ") ? config.config_value(file, key) + " isn't offered by the vendors and models checked: pick another." : key === "vendors" ? "There is no vendor " + text.replace(/^vendors can't offer /, "") + "." : text + ".";
       return { error, key };
     }
+  }
+
+  // the changed picks and profiles, as an account's list has them
+  function unoffered({ offer: allowed, default_model, summary_model }: ReturnType<typeof config.config_make>["models"], changes: Partial<config.File>): { error: string; key: string } | null {
+    const offer = { ...Models.offer_all(), ...allowed };
+    for (const [key, pick] of Object.entries({ default_model, summary_model })) {
+      const why = key in changes && pick.profile === undefined ? Pick.refused(pick, offer) : null;
+      if (why !== null) {
+        return { error: why + ".", key };
+      }
+    }
+    for (const [name, falls] of "profiles" in changes ? Object.entries(offer.profiles) : []) {
+      const why = falls.map((fall) => Pick.refused(fall, offer)).find((no) => no !== null);
+      if (why !== undefined) {
+        return { error: "profile " + JSON.stringify(name) + ": " + why + ".", key: "profiles" };
+      }
+    }
     return null;
   }
+
+  export const MODELS: Route = { path: /^\/api\/models$/, run: async (req) => {
+    if (req.method === "POST") {
+      await Models.refresh();
+    }
+    return Response.json(Models.page() satisfies Api["/api/models"], { headers: { "cache-control": "no-store" } });
+  } };
 
   export const ROUTE: Route = { path: /^\/api\/settings$/, run: settings };
 

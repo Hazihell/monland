@@ -23,7 +23,7 @@ const none = (): boolean => false;
 // lead that started it (null: its mon)
 function submon(name = "s" + ++made, report: Submon["report"] = "mon", lead: SubmonId | null = null, mon = mon_id("mon1")): Submon {
   const id = submon_id(crypto.randomUUID().slice(0, 8));
-  return Submon.add({ id, name, mon, repo: null, base: null, branch: null, worktree: "/scratch/mon1/submons/" + name, provider: "claude", account: "", model: "claude-haiku-5-5", effort: "low", memory: true, write: true, dir: path.join(DIR, "submons", id), script: null, lead, report, ephemeral: false }, "the task");
+  return Submon.add({ id, name, mon, repo: null, base: null, branch: null, worktree: "/scratch/mon1/submons/" + name, provider: "claude", account: "", model: "claude-haiku-7-1", effort: "low", memory: true, write: true, dir: path.join(DIR, "submons", id), script: null, lead, report, ephemeral: false }, "the task");
 }
 
 function told(s: Submon, seq: number, ev: Ev): Effect[] {

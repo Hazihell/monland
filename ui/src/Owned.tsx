@@ -2,7 +2,7 @@ import { ArrowDownIcon, ArrowUpIcon, XIcon } from "@phosphor-icons/react";
 import { Fragment, useEffect, type ReactNode } from "react";
 import { create } from "zustand";
 import { err_why } from "../../lib/err.ts";
-import { is_vendor, LABELS, Pick, VENDORS, type Vendor } from "../../lib/pick.ts";
+import { is_vendor, Pick, VENDORS, type Vendor } from "../../lib/pick.ts";
 import type { KeyRow as Key, SettingRow as Row, SettingsPage as Page } from "../../protocol/app.ts";
 import { api, failure, posting } from "./api.ts";
 import { holds, note } from "./monhive.ts";
@@ -51,9 +51,9 @@ const GROUPS: Array<[string, string[]]> = [
   ["Cleanup", ["archive_days", "worktree_days"]],
 ];
 
-const SAVED = ["thinking", "vendors", "models", "default_model", "summary_model", "summary_context", "archive_days", "worktree_days"];
+const SAVED = ["thinking", "vendors", "hidden_models", "default_model", "summary_model", "summary_context", "archive_days", "worktree_days"];
 
-const OFFERED = ["vendors", "models"];
+const OFFERED = ["vendors", "hidden_models"];
 const REFUSED_OVER: Partial<Record<string, string[]>> = { default_model: [...OFFERED, "profiles"], summary_model: [...OFFERED, "profiles"], profiles: OFFERED };
 
 function list(text: string): string[] {
@@ -130,7 +130,7 @@ async function save(): Promise<void> {
   const set: Record<string, string | null> = {};
   const keys: Record<string, string | null> = {};
   for (const r of page.settings.filter((x) => SAVED.includes(x.key) && x.web && x.from !== "env" && !(x.key in s.bad))) {
-    const lists = r.key === "vendors" || r.key === "models";
+    const lists = r.key === "vendors" || r.key === "hidden_models";
     const now = lists ? (s.lists[r.key] === undefined ? r.value : list_changed(list(r.value), s.lists[r.key])?.join(",") ?? r.value) : s.set[r.key]?.trim() ?? r.value;
     if (s.unset.includes(r.key)) {
       set[r.key] = null;
@@ -199,10 +199,11 @@ function Reset({ keys, what, text = "Reset" }: { keys: string[]; what: string; t
 // under it; a model none of whose vendors is on is dimmed
 function Models(): ReactNode {
   const s = useSet();
-  const [vendors, models] = [listed(s, "vendors"), listed(s, "models")];
+  const [vendors, hidden] = [listed(s, "vendors"), listed(s, "hidden_models")];
+  const lists = page_of(s)?.offer.listed ?? {};
   const fams: Array<{ vendors: Vendor[]; labels: string[] }> = [];
   for (const v of VENDORS) {
-    const labels = Pick.models([v], LABELS).map(([, m]) => m.label);
+    const labels = (lists[v]?.models ?? []).map((m) => m.label);
     const fam = fams.find((f) => f.labels.some((l) => labels.includes(l)));
     if (fam === undefined) {
       fams.push({ vendors: [v], labels });
@@ -212,26 +213,27 @@ function Models(): ReactNode {
     }
   }
   const flip = (key: string, all: string[], x: string, on: boolean) => change({ lists: { ...s.lists, [key]: on ? [...all, x] : all.filter((y) => y !== x) } }, true);
-  const box = (key: string, all: string[], x: string, dim: boolean) => (
-    <label key={x} className={"opt" + (dim ? " off" : "")}><input type="checkbox" checked={all.includes(x)} onChange={(ev) => flip(key, all, x, ev.target.checked)} /> {x}</label>
+  const box = (x: string, checked: boolean, dim: boolean, to: (on: boolean) => void) => (
+    <label key={x} className={"opt" + (dim ? " off" : "")}><input type="checkbox" checked={checked} onChange={(ev) => to(ev.target.checked)} /> {x}</label>
   );
+  const model = (x: string) => box(x, !hidden.includes(x), !vendors.some((v) => is_vendor(v) && lists[v]?.models.some((m) => m.label === x)), (on) => flip("hidden_models", hidden, x, !on));
   const keyless = vendors.filter((v) => {
     const key = page_of(s)?.keys.find((k) => k.name === VENDOR_KEY[v]);
     return key !== undefined && (key.from === "default" || s.unset.includes("key." + key.name)) && (s.keys[key.name] ?? "").trim() === "";
   });
-  const odd = models.filter((x) => !LABELS.includes(x));
+  const odd = hidden.filter((x) => !fams.some((f) => f.labels.includes(x)));
   const rows = Math.max(...fams.map((f) => f.labels.length));
   return (
     <div className="set">
       <span><small>What chats can pick from. A dimmed model has none of its vendors on.</small></span>
       <div className="models" style={{ gridTemplateColumns: `repeat(${fams.length}, 1fr)` }}>
-        {fams.map((f) => <div key={f.vendors.join()} className="vendors">{f.vendors.map((v) => box("vendors", vendors, v, false))}</div>)}
-        {Array.from({ length: rows }, (_, k) => fams.map((f, j) => (f.labels[k] === undefined ? <span key={j + "/" + k} /> : box("models", models, f.labels[k], !Pick.models(VENDORS, [f.labels[k]]).some(([v]) => vendors.includes(v))))))}
-        {odd.map((x) => box("models", models, x, false))}
+        {fams.map((f) => <div key={f.vendors.join()} className="vendors">{f.vendors.map((v) => box(v, vendors.includes(v), false, (on) => flip("vendors", vendors, v, on)))}</div>)}
+        {Array.from({ length: rows }, (_, k) => fams.map((f, j) => (f.labels[k] === undefined ? <span key={j + "/" + k} /> : model(f.labels[k]))))}
+        {odd.map(model)}
       </div>
       {keyless.length === 0 ? null : <p className="text-[0.875rem] text-bad">{keyless.join(" and ") + (keyless.length === 1 ? " has" : " have") + " no key set: its calls will fail till one is."}</p>}
-      {row_of(s, "vendors")?.from === "file" || row_of(s, "models")?.from === "file" ? <Reset keys={["vendors", "models"]} what="the vendors and models" /> : null}
-      <Err at="vendors" /><Err at="models" />
+      {row_of(s, "vendors")?.from === "file" || row_of(s, "hidden_models")?.from === "file" ? <Reset keys={["vendors", "hidden_models"]} what="the vendors and models" /> : null}
+      <Err at="vendors" /><Err at="hidden_models" />
     </div>
   );
 }
@@ -241,18 +243,19 @@ function Picked({ at }: { at: string }): ReactNode {
   const s = useSet();
   const r = row_of(s, at);
   const value = value_of(s, at);
-  const [vendors, models] = [listed(s, "vendors"), listed(s, "models")];
+  const vendors = listed(s, "vendors");
+  const offer = { listed: page_of(s)?.offer.listed ?? {}, hidden: listed(s, "hidden_models") };
   const profiles = profs_of(s).map(([name]) => name.trim()).filter((name) => name !== "");
   const { vendor, model = "", effort = "", speed = "" } = Pick.fields(value);
-  const m = is_vendor(vendor) ? Pick.model(vendor, model) : undefined;
+  const m = is_vendor(vendor) ? Pick.found(Pick.of({ vendor, model, effort, speed }), offer) : undefined;
   const parts: Array<["vendor" | "model" | "effort" | "speed", string[], string]> = [["vendor", [...VENDORS.filter((v) => vendors.includes(v)), ...profiles], vendor]];
   if (vendor !== "" && !profiles.includes(vendor)) {
-    parts.push(["model", is_vendor(vendor) ? Pick.models([vendor], models).map(([, x]) => x.label) : [], model]);
-    (m?.efforts ?? []).length > 0 && parts.push(["effort", m?.efforts ?? [], effort]);
+    parts.push(["model", is_vendor(vendor) ? Pick.models([vendor], offer).map(([, x]) => Pick.name({ model: x })) : [], model]);
+    m?.efforts?.length !== 0 && parts.push(["effort", ["", ...m?.efforts ?? [effort].filter((x) => x !== "")], effort]);
     parts.push(["speed", m?.speeds ?? [], speed]);
   }
   const pick = (field: (typeof parts)[number][0], to: string) => {
-    change({ set: { ...s.set, [at]: Pick.mend({ vendor, model, effort, speed, [field]: to }, models, profiles) } }, true);
+    change({ set: { ...s.set, [at]: Pick.mend({ vendor, model, effort, speed, [field]: to }, offer, profiles) } }, true);
   };
   return (
     <div className="set">
@@ -261,7 +264,7 @@ function Picked({ at }: { at: string }): ReactNode {
         {parts.map(([field, all, on]) => (
           <select key={field} className="field" aria-label={field[0].toUpperCase() + field.slice(1)} value={on} onChange={(ev) => pick(field, ev.target.value)}>
             {all.includes(on) ? null : <option value={on}>{on === "" ? "None" : on + " (not offered)"}</option>}
-            {all.map((x) => <option key={x} value={x}>{x}</option>)}
+            {all.map((x) => <option key={x} value={x}>{x === "" ? "Default" : x}</option>)}
           </select>
         ))}
       </div>
@@ -298,7 +301,7 @@ function Plain({ at }: { at: string }): ReactNode {
 function Profiles(): ReactNode {
   const s = useSet();
   const profs = profs_of(s);
-  const offered = Pick.models(VENDORS.filter((v) => listed(s, "vendors").includes(v)), listed(s, "models"));
+  const offered = Pick.models(VENDORS.filter((v) => listed(s, "vendors").includes(v)), { listed: page_of(s)?.offer.listed ?? {}, hidden: listed(s, "hidden_models") });
   const put = (next: Array<[string, string[]]>, now = true) => change({ profs: next }, now);
   const edit = (i: number, to: (models: string[]) => string[]) => put(profs.map(([name, models], k): [string, string[]] => [name, k === i ? to([...models]) : models]));
   const renamed = (i: number, to: string) => {
@@ -311,7 +314,7 @@ function Profiles(): ReactNode {
       <span><small>Falls back to the next model when one is out.</small></span>
       {profs.map(([name, models], i) => {
         const ranks = models.map((text) => ({ text, ...Pick.fields(text) }));
-        const left = offered.filter(([v, m]) => !ranks.some((r) => r.vendor === v && r.model === m.label));
+        const left = offered.filter(([v, m]) => !ranks.some((r) => r.vendor === v && r.model === Pick.name({ model: m })));
         return (
           <div key={i} className="prof">
             <div className="flex gap-2">
@@ -331,7 +334,7 @@ function Profiles(): ReactNode {
             {left.length === 0 ? null : (
               <select className="field" aria-label="Add model" value="" onChange={(ev) => ev.target.value !== "" && edit(i, (l) => [...l, ev.target.value])}>
                 <option value="">Add model</option>
-                {[...new Set(left.map(([v]) => v))].map((v) => <optgroup key={v} label={v}>{left.filter(([of]) => of === v).map(([, m]) => <option key={m.label} value={Pick.text({ vendor: v, model: m.label })}>{m.label}</option>)}</optgroup>)}
+                {[...new Set(left.map(([v]) => v))].map((v) => <optgroup key={v} label={v}>{left.filter(([of]) => of === v).map(([, model]) => Pick.name({ model })).map((model) => <option key={model} value={Pick.text({ vendor: v, model })}>{model}</option>)}</optgroup>)}
               </select>
             )}
           </div>

@@ -16,10 +16,10 @@ config.config_reload();
 
 // the job of each driver, on a data folder's accounts
 const DRIVERS: Record<string, (home: string) => Omit<Launch, "dir">> = {
-  "claude-code, native": (home) => ({ ...base(home, "claude", "plan", "claude-haiku-5-5"), context: { resume: "", first: [], run: [], task: "" }, cwd: fs.mkdtempSync(path.join(os.tmpdir(), "cwd-")) }),
-  "anthropic api"      : (home) => ({ ...base(home, "claude", "key", "claude-haiku-5-5"), context: { resume: "", first: [], run: [], task: "" } }),
-  "openai api"         : (home) => ({ ...base(home, "openai", "key", "gpt-6-luna"), context: { resume: "", first: [], run: [], task: "" } }),
-  "codex"              : (home) => ({ ...base(home, "openai", "plan", "gpt-6-luna"), context: { resume: "", first: [], run: [], task: "" }, cwd: fs.mkdtempSync(path.join(os.tmpdir(), "cwd-")) }),
+  "claude-code, native": (home) => ({ ...base(home, "claude", "plan", "claude-haiku-7-1"), context: { resume: "", first: [], run: [], task: "" }, cwd: fs.mkdtempSync(path.join(os.tmpdir(), "cwd-")) }),
+  "anthropic api"      : (home) => ({ ...base(home, "claude", "key", "claude-haiku-7-1"), context: { resume: "", first: [], run: [], task: "" } }),
+  "openai api"         : (home) => ({ ...base(home, "openai", "key", "gpt-9-vega"), context: { resume: "", first: [], run: [], task: "" } }),
+  "codex"              : (home) => ({ ...base(home, "openai", "plan", "gpt-9-vega"), context: { resume: "", first: [], run: [], task: "" }, cwd: fs.mkdtempSync(path.join(os.tmpdir(), "cwd-")) }),
 };
 
 function base(home: string, provider: string, kind: "plan" | "key", model: string): Omit<Launch, "dir"> {
@@ -294,8 +294,6 @@ test.concurrent.each([
 
 // a job no driver can run is refused before any call
 test.concurrent.each([
-  ["a model without the effort", { ...DRIVERS["openai api"](DIR), effort: "turbo" }, "gpt-6-luna has no effort turbo; one of none, low, medium, high, xhigh, max."],
-  ["no such model", { ...DRIVERS["anthropic api"](DIR), model: "claude-nine" }, "No model claude-nine on claude-api."],
   ["no such provider", { ...DRIVERS["anthropic api"](DIR), account: { provider: "acme", id: "key", kind: "key" as const, dir: null } }, "No provider acme; one of claude, openai."],
   ["Claude Code with no folder", { ...DRIVERS["claude-code, native"](DIR), cwd: null }, "Claude Code works in a folder, and this job names none."],
 ])("%s: refused", async (_what, job, why) => {

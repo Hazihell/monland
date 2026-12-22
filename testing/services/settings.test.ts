@@ -28,6 +28,6 @@ test("a submon is archived after 3 idle days and a scratch worktree removed afte
 });
 
 test("a model with a part too many is refused and changes nothing", async () => {
-  expect(await save({ default_model: "claude-api:sonnet-5.6:medium:slow:low" })).toEqual({ status: 400, body: { error: "claude-api:sonnet-5.6:medium:slow:low isn't offered by the vendors and models checked: pick another.", key: "default_model" } });
-  expect(shown("default_model")?.value).toBe("claude-api:sonnet-5.6:medium:slow");
+  expect(await save({ default_model: "claude-api:sonnet-7.1:medium:slow:low" })).toEqual({ status: 400, body: { error: "claude-api:sonnet-7.1:medium:slow:low isn't offered by the vendors and models checked: pick another.", key: "default_model" } });
+  expect(shown("default_model")?.value).toBe("claude-api:latest-default::slow");
 });

@@ -1,7 +1,7 @@
 import type { Again, Kind, Parked, Whose } from "../../protocol/model.ts";
 import * as Call from "../../lib/call.ts";
 import * as Md from "../../lib/md.ts";
-import { LABELS, type Move, Pick } from "../../lib/pick.ts";
+import { type Move, Pick } from "../../lib/pick.ts";
 import { type Answer, type BgJob, type Client as OnLink, type Entry, type Live, type MonRow, MOVED, type Node, type Pack, type Part, PING, type Posted, type Progress, RETRY, type Server, type Slash, SLOW, type State, SUMMARIES, type Sums, type Conversation, TICK, WIRE } from "../../protocol/app.ts";
 import type { Got } from "./api.ts";
 import { again_said, limit_note } from "../../lib/time.ts";
@@ -151,7 +151,9 @@ export function view_new(mon: string): View {
     wait      : "",
     pick      : null,
     vendors   : [],
-    models    : LABELS,
+    hidden    : [],
+    profiles  : {},
+    listed    : {},
     importing : null,
     limit     : null,
     queue     : [],
@@ -337,8 +339,8 @@ export function view_copy(v: View, from: number): Server[] {
       nodes[id + "+" + n] = node;
     }
   }
-  const { busy, wait, sums, again, importing, limit, queue, sent, pick, vendors, models, profiles, timers, todo, mcp, skills, conversation, bg, thinking } = v;
-  const state = { busy, wait, sums, again, importing, limit, queue, sent, pick, vendors, models, profiles, timers, todo, mcp, skills, conversation, bg, thinking };
+  const { busy, wait, sums, again, importing, limit, queue, sent, pick, vendors, hidden, profiles, listed, timers, todo, mcp, skills, conversation, bg, thinking } = v;
+  const state = { busy, wait, sums, again, importing, limit, queue, sent, pick, vendors, hidden, profiles, listed, timers, todo, mcp, skills, conversation, bg, thinking };
   return [{ $: "state", mon: v.mon, ...state }, { $: "know", nodes, whole }, { $: "view", parts, turn: v.turn }, { $: "live", live: v.live }];
 }
 
@@ -352,7 +354,7 @@ export function view_adopt(v: View, copy: Server[]): void {
   if (v.shown !== "" || made.shown !== v.mon) {
     return;
   }
-  for (const k of [...CHAT, "vendors", "models", "profiles", "thinking"] as const) {
+  for (const k of [...CHAT, "vendors", "hidden", "profiles", "listed", "thinking"] as const) {
     Object.assign(v, { [k]: made[k] });
   }
   v.shown = v.mon;
@@ -571,12 +573,13 @@ export function view_pick(v: View): Knob[] {
 function view_knobs(v: View, pick: Pick): Knob[] {
   const { effort, speed, profile } = pick;
   const model = Pick.name(pick);
-  const ranks = (v.profiles?.[profile ?? ""] ?? []).map((f) => f.model.label).join(", ");
-  const whose = Pick.twin(pick.vendor, model, v.vendors) ? ", " + pick.vendor : "";
+  const ranks = (v.profiles[profile ?? ""] ?? []).map(Pick.name).join(", ");
+  const whose = Pick.twin(pick.vendor, pick.model, v) ? ", " + pick.vendor : "";
   const choices = (move: Move) => view_choices(pick, move, v);
+  const levels = choices("effort");
   return [
     { text: profile ?? model, move: "model", hint: profile === undefined ? model + whose : profile + ": " + ranks, choices: choices("model") },
-    ...(effort === null ? [] : [{ text: effort, move: "effort" as const, hint: effort + " effort", choices: choices("effort") }]),
+    ...(levels.length === 0 ? [] : [{ text: effort ?? "default", move: "effort" as const, hint: (effort ?? "default") + " effort", choices: levels }]),
     { text: speed, move: "speed", hint: speed, choices: choices("speed") },
   ];
 }

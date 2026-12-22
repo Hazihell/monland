@@ -95,14 +95,14 @@ test.concurrent("a submon's report shows in its mon's chat as one folded line, w
 test.concurrent("the owner sees in what runs a submon's task and model, and that it waits on a usage limit till its reset, and opens it", async () => {
   const k = await Monhive.up();
   await fake.next("j3: tally the herons", { what: "error", kind: "usage-limit", reset: Date.now() + 3600e3 });
-  const [s] = await k.submons({ task: "j3: tally the herons", name: "tally", model: "haiku-5.5", memory: false });
+  const [s] = await k.submons({ task: "j3: tally the herons", name: "tally", model: "haiku-7.1", memory: false });
   await until("it waits on the limit", async () => (await s.page()).limited === "limit");
   const page = await phone(k, true);
   await page.goto(k.url + "/m/" + k.mon + "/running");
 
   const row = page.getByRole("link", { name: /^tally/ });
   await row.getByText("j3: tally the herons").waitFor();
-  await row.getByText(/^haiku-5\.5/).waitFor();
+  await row.getByText(/^haiku-7\.1/).waitFor();
   await row.getByText(/^Usage limit · resets .*\d\d:\d\d$/).waitFor();
   await row.click();
   await page.getByRole("heading", { name: "tally" }).waitFor();
@@ -115,7 +115,7 @@ test.concurrent("the owner sees in what runs a submon's task and model, and that
 test.concurrent("the owner sees in what runs a lead's submon under it and what the lead waits on, and goes from the submon's page to the lead's", async () => {
   const k = await Monhive.up();
   const t = tag();
-  await fake.next(t + ": lead", { what: "tool", calls: [["submon", { action: "start", tasks: [{ task: t + ": work", name: "jw", model: "haiku-5.5", memory: false }] }], ["schedule", { message: t + ": tick", cron: "0 0 1 1 *", zone: "UTC" }]] });
+  await fake.next(t + ": lead", { what: "tool", calls: [["submon", { action: "start", tasks: [{ task: t + ": work", name: "jw", model: "haiku-7.1", memory: false }] }], ["schedule", { message: t + ": tick", cron: "0 0 1 1 *", zone: "UTC" }]] });
   await fake.next(t + ": work", { what: "tool", calls: [["Bash", { command: gate(t) }]] });
   const [lead] = await k.submons({ task: t + ": lead", name: "jl", lead: true, memory: false });
   await until("the lead's run over, its submon at work", async () => (await lead.page()).status === "done" && waiting(t));
@@ -1021,7 +1021,7 @@ test.concurrent("Settings tells when each Claude sign-in ends, in the browser's 
 });
 
 test.concurrent("Settings sends what the server refused once, not again and again, and saves the rest once what it was refused over is changed back", async () => {
-  const best = ["claude-sub:opus-5.6:high:slow", "openai-api:gpt-6-luna:low:slow"];
+  const best = ["claude-sub:opus-7.1:high:slow", "openai-api:gpt-9-vega:low:slow"];
   const k = await Monhive.up({ profiles: { best } });
   const page = await phone(k, true);
   const saves: number[] = [];
@@ -1031,37 +1031,37 @@ test.concurrent("Settings sends what the server refused once, not again and agai
     }
   });
   await page.goto(k.url + "/settings");
-  const opus = page.getByRole("checkbox", { name: "opus-5.6", exact: true });
+  const claude = page.getByRole("checkbox", { name: "claude-sub", exact: true });
   const thinking = page.getByRole("switch", { name: /^Show thinking/ });
-  const refused = page.getByRole("alert").filter({ hasText: "opus-5.6" });
+  const refused = page.getByRole("alert").filter({ hasText: "opus-7.1" });
   const thinks = await thinking.isChecked();
 
-  await opus.uncheck();
-  await page.getByRole("button", { name: "Move opus-5.6 down" }).click();
+  await claude.uncheck();
+  await page.getByRole("button", { name: "Move opus-7.1 down" }).click();
   await thinking.click();
   await Bun.sleep(1500);
   expect(saves.length).toBeLessThan(10);
   expect(saves.filter((status) => status !== 400)).toEqual([]);
   expect(await refused.count()).toBe(1);
 
-  await opus.check();
+  await claude.check();
   await until("the profile's new order and the switch saved", async () => {
     const now = (await k.api("GET", "/api/settings")).json as { profiles: Record<string, string[]>; settings: Array<{ key: string; value: string }> };
     return now.profiles.best.join() === best.toReversed().join() && now.settings.find((x) => x.key === "thinking")?.value === (thinks ? "off" : "on");
   });
   expect(await refused.count()).toBe(0);
 
-  const luna = page.getByRole("checkbox", { name: "gpt-6-luna", exact: true });
-  const unoffered = page.getByRole("alert").filter({ hasText: "gpt-6-luna" });
-  await luna.uncheck();
+  const openai = page.getByRole("checkbox", { name: "openai-api", exact: true });
+  const unoffered = page.getByRole("alert").filter({ hasText: "gpt-9-vega" });
+  await openai.uncheck();
   await unoffered.first().waitFor();
-  await luna.check();
+  await openai.check();
   await unoffered.waitFor({ state: "detached" });
   await k.kill();
 });
 
 test.concurrent("a profile's name changed in Settings while the save of the one before, refused, is on its way is saved, and one changed from another's is no longer said to be the same", async () => {
-  const k = await Monhive.up({ profiles: { best: ["openai-api:gpt-6-luna:low:slow"] } });
+  const k = await Monhive.up({ profiles: { best: ["openai-api:gpt-9-vega:low:slow"] } });
   const page = await phone(k, true);
   let go = () => {};
   const typed = new Promise<void>((ok) => (go = ok));
@@ -1122,7 +1122,7 @@ test.concurrent("a default model refused over its profile stays, and is said to 
   await until("the switch saved", async () => (await saved())[0] === "on");
   expect(await refused.count()).toBe(1);
   await page.getByRole("button", { name: "Delete" }).last().click();
-  await page.getByRole("combobox", { name: "Add model" }).selectOption({ label: "gpt-6-luna" });
+  await page.getByRole("combobox", { name: "Add model" }).selectOption({ label: "gpt-9-vega" });
   await until("the profile and the default saved", async () => (await saved()).join(" ") === "on mine mine");
 
   let go = () => {};

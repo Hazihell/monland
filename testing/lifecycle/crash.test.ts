@@ -64,7 +64,7 @@ for (const via of VIAS) {
     const holder = s.holder();
     kill(procs().find((p) => p.ppid === holder && cmd.test(p.cmd))?.pid);
 
-    expect((await s.status("failed")).runs[0].why).toBe(why);
+    expect((await s.status("failed")).runs[0].why).toStartWith(why);
     await until("its holder gone", () => s.holder() === null);
     expect(waiting(t)).toBe(false);
     await until("the failed wake", async () => await said(k, s.woke("failed: " + why)) === 1);

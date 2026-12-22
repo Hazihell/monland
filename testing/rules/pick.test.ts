@@ -1,25 +1,81 @@
 import { expect, test } from "bun:test";
-import { Pick, type Offer } from "../../lib/pick.ts";
+import { Pick, type Model, type Offer } from "../../lib/pick.ts";
 
-const OFFER: Offer = { vendors: ["claude-api", "openai-api"], models: ["sonnet-5.6", "gpt-6-luna"] };
+const levels = ["low", "medium", "high"];
 
-test("a pick's text reads as its vendor, exact model, effort and speed, and is written back the same", () => {
-  const pick = Pick.parse("default_model", "openai-api:gpt-6-luna:none:fast", OFFER);
-  expect(pick).toEqual({ vendor: "openai-api", model: { $: "exact", label: "gpt-6-luna" }, effort: "none", speed: "fast" });
-  expect(typeof pick === "string" ? pick : Pick.label(pick)).toBe("openai-api:gpt-6-luna:none:fast");
+const claude = (label: string, more: Partial<Model> = {}): Model => ({ label, id: "claude-" + label.replaceAll(".", "-"), speeds: ["slow"], efforts: levels, effort: null, window: null, ...more });
+
+const OFFER: Offer = {
+  vendors: ["claude-sub", "claude-api", "openai-api"], hidden: ["sonnet-7"], profiles: {},
+  listed: {
+    "claude-sub": { models: [claude("opus-7.1"), claude("sonnet-7.1"), claude("sonnet-7"), claude("haiku-7", { efforts: [] })], latest: { default: "opus-7.1", opus: "opus-7.1", sonnet: "sonnet-7.1" } },
+    "openai-api": { models: [{ label: "gpt-9-vega", id: "gpt-9-vega", speeds: ["slow", "fast"], efforts: null, effort: null, window: null }], latest: { default: "gpt-9-vega" } },
+  },
+};
+
+const pick = (text: string): Pick => {
+  const got = Pick.parse("pick", text, OFFER);
+  if (typeof got === "string") {
+    throw new Error(got);
+  }
+  return got;
+};
+
+const moved = (from: string, move: "model" | "effort", to: string) => {
+  const got = Pick.moved(pick(from), move, OFFER, to);
+  return typeof got === "string" ? got : Pick.label(got);
+};
+
+test("a pick's text reads as its vendor, exact model or a family's latest, effort (none: the vendor's default) and speed, and is written back the same", () => {
+  expect(pick("openai-api:gpt-9-vega:none:fast")).toEqual({ vendor: "openai-api", model: { $: "exact", label: "gpt-9-vega" }, effort: "none", speed: "fast" });
+  expect(pick("claude-sub:latest-opus::slow")).toEqual({ vendor: "claude-sub", model: { $: "latest", family: "opus" }, effort: null, speed: "slow" });
+  for (const text of ["openai-api:gpt-9-vega:none:fast", "claude-sub:latest-opus::slow"]) {
+    expect(Pick.label(pick(text))).toBe(text);
+  }
 });
 
-test("a pick's text that names no offered vendor, model or speed, or has a field too few or too many, is refused with the text; one at an effort its model lacks, with those it has", () => {
-  for (const text of ["claude-sub:sonnet-5.6:medium:slow", "claude-api:opus-5.6:medium:slow", "claude-api:sonnet-5.6:medium:fast", "claude-api:sonnet-5.6:medium", "claude-api:sonnet-5.6:medium:slow:", "nope", ""]) {
+test("a pick's text that names no offered vendor or no speed, or has a field too few or too many, is refused with the text", () => {
+  for (const text of ["openai-sub:gpt-9-vega:medium:slow", "claude-api:sonnet-7.1:medium:warp", "claude-api:sonnet-7.1:medium", "claude-api:sonnet-7.1:medium:slow:", "nope", ""]) {
     expect(Pick.parse("default_model", text, OFFER)).toBe("default_model is no vendor:model:effort:speed or profile offered here: " + text);
   }
-  expect(Pick.parse("default_model", "claude-api:sonnet-5.6:turbo:slow", OFFER)).toBe("default_model: sonnet-5.6 has no effort turbo; one of low, medium, high, xhigh, max");
+});
+
+test("a model is picked exactly or by its family, which stays its latest; one hidden or not listed is refused with those offered", () => {
+  expect(moved("claude-sub:sonnet-7.1:low:slow", "model", "opus")).toBe("claude-sub:latest-opus:low:slow");
+  expect(moved("claude-sub:sonnet-7.1:low:slow", "model", "latest-opus")).toBe("claude-sub:latest-opus:low:slow");
+  expect(moved("claude-sub:sonnet-7.1:low:slow", "model", "opus-7.1")).toBe("claude-sub:opus-7.1:low:slow");
+  expect(moved("claude-sub:sonnet-7.1:low:slow", "model", "openai-api:gpt-9-vega")).toBe("openai-api:gpt-9-vega:low:slow");
+  for (const gone of ["sonnet-7", "opus-6"]) {
+    expect(moved("claude-sub:haiku-7::slow", "model", "claude-sub:" + gone)).toBe("No model claude-sub:" + gone + "; one of: latest-default, latest-opus, latest-sonnet, opus-7.1, sonnet-7.1, haiku-7, gpt-9-vega.");
+  }
+});
+
+test("a model of a vendor that hasn't listed any yet is taken as given", () => {
+  expect(moved("claude-sub:sonnet-7.1:low:slow", "model", "claude-api:sonnet-8")).toBe("claude-api:sonnet-8:low:slow");
+});
+
+test("an effort is one its model has, or any where its vendor tells none, and default leaves it to the vendor", () => {
+  expect(moved("claude-sub:latest-opus:low:slow", "effort", "high")).toBe("claude-sub:latest-opus:high:slow");
+  expect(moved("claude-sub:latest-opus:low:slow", "effort", "default")).toBe("claude-sub:latest-opus::slow");
+  expect(moved("claude-sub:latest-opus:low:slow", "effort", "turbo")).toBe("No effort turbo on latest-opus; one of: default, low, medium, high.");
+  expect(moved("claude-sub:haiku-7::slow", "effort", "low")).toBe("haiku-7 has no effort to set.");
+  expect(moved("openai-api:gpt-9-vega:low:slow", "effort", "turbo")).toBe("openai-api:gpt-9-vega:turbo:slow");
+});
+
+test("a saved pick of a model no longer listed, or hidden since, stays as it was, and is told from one that is listed", () => {
+  const def = pick("claude-sub:latest-default::slow");
+  const saved = (model: string) => Pick.load({ vendor: "claude-sub", model, effort: "medium", speed: "slow" }, OFFER, def);
+  expect(["opus-6", "sonnet-7", "opus-7.1"].map((model) => [Pick.label(saved(model)), Pick.unlisted(saved(model), OFFER)])).toEqual([
+    ["claude-sub:opus-6:medium:slow", true], ["claude-sub:sonnet-7:medium:slow", false], ["claude-sub:opus-7.1:medium:slow", false],
+  ]);
+  expect(Pick.label(Pick.load({ vendor: "gone", model: "opus-7.1", effort: "", speed: "slow" }, OFFER, def))).toBe("claude-sub:latest-default::slow");
 });
 
 test("a pick whose field changed to one its other fields don't go with moves those to what its vendor and model have", () => {
-  const mend = (vendor: string, model: string, effort: string, speed: string) => Pick.mend({ vendor, model, effort, speed }, OFFER.models, ["duo"]);
-  expect(mend("claude-api", "gpt-6-luna", "none", "fast")).toBe("claude-api:sonnet-5.6:medium:slow");
-  expect(mend("openai-api", "gpt-6-luna", "high", "fast")).toBe("openai-api:gpt-6-luna:high:fast");
-  expect(mend("duo", "gpt-6-luna", "high", "fast")).toBe("duo");
-  expect(mend("gone", "gpt-6-luna", "high", "fast")).toBe("gone:gpt-6-luna:high:fast");
+  const mend = (vendor: string, model: string, effort: string, speed: string) => Pick.mend({ vendor, model, effort, speed }, OFFER, ["duo"]);
+  expect(mend("claude-sub", "gpt-9-vega", "none", "fast")).toBe("claude-sub:latest-default::slow");
+  expect(mend("claude-sub", "haiku-7", "high", "slow")).toBe("claude-sub:haiku-7::slow");
+  expect(mend("openai-api", "gpt-9-vega", "high", "fast")).toBe("openai-api:gpt-9-vega:high:fast");
+  expect(mend("duo", "gpt-9-vega", "high", "fast")).toBe("duo");
+  expect(mend("gone", "gpt-9-vega", "high", "fast")).toBe("gone:gpt-9-vega:high:fast");
 });

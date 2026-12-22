@@ -14,7 +14,7 @@ test("a running submon uses what its process tree uses now, and at most what it 
   const id = submon_id(crypto.randomUUID().slice(0, 8));
   const dir = path.join(DIR, "submons", id);
   fs.mkdirSync(dir, { recursive: true });
-  Submon.add({ id, name: "heavy", mon: mon_id("mon1"), repo: null, base: null, branch: null, worktree: "/scratch/mon1/submons/heavy", provider: "claude", account: "", model: "claude-haiku-5-5", effort: "low", memory: false, write: true, dir, script: null, lead: null, report: "mon", ephemeral: false }, "the task");
+  Submon.add({ id, name: "heavy", mon: mon_id("mon1"), repo: null, base: null, branch: null, worktree: "/scratch/mon1/submons/heavy", provider: "claude", account: "", model: "claude-haiku-7-1", effort: "low", memory: false, write: true, dir, script: null, lead: null, report: "mon", ephemeral: false }, "the task");
   const unit = { name: "monhive-hold-" + id + "-1", dir };
   Submon.set(id, { unit: unit.name });
   const [held, drop, gone] = ["held", "drop", "gone"].map((f) => path.join(dir, f));

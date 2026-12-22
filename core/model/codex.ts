@@ -32,6 +32,10 @@ import { Loop } from "./loop.ts";
 import { Prompts } from "../team/team.ts";
 import { MCP_PREFIX, MCP, Wire, type Ev } from "../../protocol/hold.ts";
 import { ENV, environment } from "../../lib/env.ts";
+import type { Listed, Model } from "../../lib/pick.ts";
+import { Listing } from "./listing.ts";
+
+const ACCOUNT = "chatgpt";
 
 const NO_BIN = "Codex isn't here: install it (npm install -g @openai/codex), or set codex in config.json to its path.";
 
@@ -82,7 +86,7 @@ const OTHER = z.object({ method: z.literal("other") });
 const NOTICE = z.discriminatedUnion("method", [
   z.object({ method: z.literal("account/rateLimits/updated"), params: z.object({ rateLimits: LIMITS }) }),
   z.object({ method: z.enum(["item/started", "item/completed"]), params: z.object({ threadId: TEXT, item: ITEM }) }),
-  z.object({ method: z.literal("thread/tokenUsage/updated"), params: z.object({ threadId: TEXT, tokenUsage: z.object({ last: z.object({ inputTokens: z.number() }) }) }) }),
+  z.object({ method: z.literal("thread/tokenUsage/updated"), params: z.object({ threadId: TEXT, tokenUsage: z.object({ last: z.object({ inputTokens: z.number() }), modelContextWindow: COUNT }) }) }),
   z.object({ method: z.literal("turn/completed"), params: z.object({ threadId: TEXT, turn: TURN }) }),
   OTHER,
 ]).catch({ method: "other" });
@@ -102,6 +106,17 @@ const ASKED = z.discriminatedUnion("method", [
 ]).catch({ method: "other" });
 
 type Asked = z.infer<typeof ASKED>;
+
+const TIERS = z.array(z.unknown()).catch([]);
+
+const ROWS = z.object({ data: z.array(z.object({
+  model                     : z.string(),
+  supportedReasoningEfforts : z.array(z.object({ reasoningEffort: z.string() })),
+  defaultReasoningEffort    : TEXT,
+  serviceTiers              : TIERS,
+  additionalSpeedTiers      : TIERS,
+  isDefault                 : z.boolean().catch(false),
+})), nextCursor: TEXT });
 
 // the app-server: a request and its result, a notification, and why it
 // ended once it has
@@ -141,13 +156,14 @@ export namespace Codex {
     instructions(home);
     const proc = Bun.spawn([bin(), "app-server"], {
       cwd    : job.cwd,
-      env    : env(job, home),
+      env    : env(home, path.join(job.dir, BIN)),
       stdin  : "pipe",
       stdout : "pipe",
       stderr : fs.openSync(path.join(job.dir, "codex.log"), "a"),
     });
     const signin: Signin = { given: "" };
     const limit = Limit.make(Loop.asked(job, "openai-sub"), Loop.limits(io), new AbortController().signal);
+    let window = 0;
     // the latest word on its usage limits
     let limits: Limits = null;
     let thread = c.resume;
@@ -200,7 +216,11 @@ export namespace Codex {
           return;
         }
         case "thread/tokenUsage/updated": {
-          const tokens = told.params.tokenUsage.last.inputTokens;
+          const { last: { inputTokens: tokens }, modelContextWindow: now } = told.params.tokenUsage;
+          if (now && now !== window) {
+            window = now;
+            io.emit({ k: "window", vendor: "openai-sub", model: job.model, tokens: now });
+          }
           if (tokens > 0) {
             io.emit({ k: "used", tokens });
           }
@@ -297,6 +317,50 @@ export namespace Codex {
     }
   };
 
+  export const listing: Listing = {
+    account  : () => ACCOUNT,
+    accounts : () => [ACCOUNT],
+    stamp    : () => {
+      const auth = ChatGPT.load();
+      return auth === null ? null : Listing.stamp(Listing.program(bin()), auth.tokens.account_id, ChatGPT.claims(auth.tokens.access_token)["https://api.openai.com/auth"]?.chatgpt_plan_type);
+    },
+    label    : (id) => id,
+    id       : (label) => label,
+    alias    : () => null,
+    list     : async (_, signal): Promise<Listed> => {
+      const home = config.CODEX_HOME;
+      fs.mkdirSync(home, { recursive: true, mode: 0o700 });
+      const proc = Bun.spawn([bin(), "app-server"], { cwd: home, env: env(home), stdin: "pipe", stdout: "pipe", stderr: "ignore", signal });
+      const signin: Signin = { given: "" };
+      const server = connect(proc, () => {}, async (asked) => {
+        if (asked.method !== "account/chatgptAuthTokens/refresh") {
+          throw new Error(UNANSWERED);
+        }
+        return await tokens(signin, true);
+      });
+      const rows: z.infer<typeof ROWS>["data"] = [];
+      try {
+        await sign(server, signin);
+        for (let cursor: string | null | undefined = null; cursor !== undefined; ) {
+          const page: z.infer<typeof ROWS> = ROWS.parse(await server.ask("model/list", { cursor }));
+          rows.push(...page.data);
+          cursor = page.nextCursor ?? undefined;
+        }
+      } finally {
+        proc.kill();
+      }
+      const first = rows.find((row) => row.isDefault)?.model;
+      return {
+        models : rows.map((row): Model => ({ label: row.model, id: row.model, speeds: fast(row) ? ["slow", "fast"] : ["slow"], efforts: row.supportedReasoningEfforts.map((level) => level.reasoningEffort), effort: row.defaultReasoningEffort ?? null, window: null })),
+        latest : first === undefined ? {} : { default: first },
+      };
+    },
+  };
+
+  function fast({ serviceTiers, additionalSpeedTiers }: z.infer<typeof ROWS>["data"][number]): boolean {
+    return [...serviceTiers.map((tier) => get(tier, "id")), ...additionalSpeedTiers].some((tier) => tier === "fast" || tier === "priority");
+  }
+
   // a word of the app's to the model
   function labeled(text: string): string {
     return Prompts.labeled({ text, imgs: [], from: Prompts.sender("app") });
@@ -348,10 +412,10 @@ export namespace Codex {
   // its variables: the holder's, without another OpenAI credential, in its
   // home, trusting the CA the holder's own requests trust, with the launch's
   // browser on PATH
-  function env(launch: Launch, home: string): Record<string, string | undefined> {
+  function env(home: string, browser?: string): Record<string, string | undefined> {
     const own = Object.fromEntries(Object.entries(environment()).filter(([k]) => !/^(OPENAI_|CODEX_)/.test(k)));
     const ca = ENV.CODEX_CA_CERTIFICATE ?? ENV.NODE_EXTRA_CA_CERTS;
-    return { ...own, CODEX_HOME: home, ...(ca === undefined ? {} : { CODEX_CA_CERTIFICATE: ca }), PATH: [path.join(launch.dir, BIN), own.PATH].filter((p) => p !== undefined).join(path.delimiter) };
+    return { ...own, CODEX_HOME: home, ...(ca === undefined ? {} : { CODEX_CA_CERTIFICATE: ca }), PATH: [browser, own.PATH].filter((p) => p !== undefined).join(path.delimiter) };
   }
 
   // the app-server on proc's stdio: on, a notification; serve, a request
@@ -408,11 +472,15 @@ export namespace Codex {
     };
   }
 
-  // the connection made, signed in, and the thread started or resumed: its id
-  async function setup(server: Server, launch: Launch, resume: string, signin: Signin): Promise<string> {
+  async function sign(server: Server, signin: Signin): Promise<void> {
     await server.ask("initialize", { clientInfo: { name: "monhive", title: "Monhive", version: "1" }, capabilities: { experimentalApi: true } });
     server.tell("initialized");
     await server.ask("account/login/start", { type: "chatgptAuthTokens", ...await tokens(signin, false) });
+  }
+
+  // the connection made, signed in, and the thread started or resumed: its id
+  async function setup(server: Server, launch: Launch, resume: string, signin: Signin): Promise<string> {
+    await sign(server, signin);
     const shared = { cwd: launch.cwd, model: launch.model === "" ? null : launch.model, ...POLICY, ...(launch.speed === "" || launch.speed === "slow" ? {} : { serviceTier: launch.speed }) };
     if (resume !== "") {
       await server.ask("thread/resume", { threadId: resume, ...shared, excludeTurns: true });

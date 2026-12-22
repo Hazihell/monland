@@ -1,7 +1,7 @@
 import * as fs from "node:fs";
 import { z } from "zod";
 import type { Ask, Block, End, Event, Kind, Limited, Out as Done, Parked, Said, Whose, ModelCall } from "../../protocol/model.ts";
-import { AskAI, OpenAI, LIMIT, Limit, Model } from "../model/model.ts";
+import { AskAI, OpenAI, LIMIT, Limit, Model, Models } from "../model/model.ts";
 import { call_parse, call_text } from "../../lib/call.ts";
 import { Disk } from "../disk/disk.ts";
 import { Mcp } from "../devices/devices.ts";
@@ -9,7 +9,7 @@ import * as Import from "../../lib/import.ts";
 import * as Md from "../../lib/md.ts";
 import { JOBS, Memory, type Msg as Log, type Pair, type Picked, type Share, type Pending, TOKEN } from "../memory/memory.ts";
 import { Owner, Token } from "../auth/auth.ts";
-import { Pick, type Vendor } from "../../lib/pick.ts";
+import { Pick, VENDORS, type Offer, type Run, type Vendor } from "../../lib/pick.ts";
 import { ACTIVE_MS, Push } from "../push/push.ts";
 import { Team, Prompts } from "../team/team.ts";
 import { install_cmd } from "../../lib/version.ts";
@@ -120,15 +120,13 @@ const GONE_IN = 5 * 60e3;
 
 const SAID = z.object({ id: z.string().min(1), mon: z.string().optional().catch(undefined) });
 
-// a page's message as heard: a pick's choice is read against the offer after
-type Read<T> = T extends { $: "pick" } ? Omit<T, "to"> & { to: unknown } : T;
-
+const PICK = z.object({ vendor: z.enum(VENDORS), model: z.string(), effort: z.string(), speed: z.string(), profile: z.string().optional() });
 const ON = z.union([z.boolean(), z.enum(["true", "false"]).transform((on) => on === "true")]);
 const ACTS = [
   z.object({ $: z.literal("stop") }),
   z.object({ $: z.literal("goal"), text: z.string().nullable() }),
   z.object({ $: z.literal("go"), on: ON }),
-  z.object({ $: z.literal("pick"), to: z.unknown() }),
+  z.object({ $: z.literal("pick"), to: PICK }),
   z.object({ $: z.literal("mcp"), name: z.string(), on: ON }),
   z.object({ $: z.literal("conversation"), on: ON }),
   z.object({ $: z.literal("unschedule"), id: z.string() }),
@@ -139,7 +137,7 @@ const CLIENT = z.discriminatedUnion("$", [
   ...ACTS,
   z.object({ $: z.literal("open"), mon: z.string() }),
   z.object({ $: z.literal("zoom"), part: z.tuple([z.number(), z.number()]) }),
-]) satisfies z.ZodType<Read<Says>>;
+]) satisfies z.ZodType<Says>;
 type Client = z.infer<typeof CLIENT>;
 
 const POSTED = z.discriminatedUnion("$", [
@@ -147,7 +145,7 @@ const POSTED = z.discriminatedUnion("$", [
   z.object({ $: z.literal("say"), sizes: z.string().transform((sizes) => sizes.split(",").filter(Boolean).map(Number)).pipe(z.array(z.number().int().nonnegative())) }),
   z.object({ $: z.literal("import") }),
   z.object({ $: z.literal("voice"), type: z.string() }),
-]) satisfies z.ZodType<Read<Exclude<Says, { $: "open" | "zoom" }> | Posts>>;
+]) satisfies z.ZodType<Exclude<Says, { $: "open" | "zoom" }> | Posts>;
 type Posted = Exclude<z.infer<typeof POSTED>, Act>;
 
 const JOB = z.object({ id: z.string(), mon: z.string().brand<"MonId">(), command: z.string(), since: z.number(), tag: z.string().optional(), submon: z.string().brand<"SubmonId">().optional(), task_index: z.number().optional() });
@@ -211,7 +209,7 @@ export function open(id: MonId, tools: Tools, hello = false): Chat {
     on     : (_, ev) => on(chat, ev),
     change : () => change(chat),
   });
-  const pick = Pick.load(mem.pick, config.section("models").offer, config.section("models").default_model);
+  const pick = Pick.load(mem.pick, Models.offer(account(id).account), config.section("models").default_model);
   const chat: Chat = {
     id, mem, tools, pick, socks: new Set(), acts: new Map(), turn: main, model: "", check: null, asked: false,
     eye: { parts: [], from: 0 }, after: Promise.resolve(), batch: null, writes: Promise.resolve(), deferred: null, sums: null, resume: null, limits: null, bell: undefined, fresh: true, told: false, gist: -1, stopped: false, overview: null, keyed: null, gone: [],
@@ -254,7 +252,15 @@ export function name(chat: Chat): string {
 }
 
 function share(chat: Chat, system: { system: string; own?: string }): Share {
-  return { ...Pick.ask(chat.pick), ...system, searches: 0, server: "", ...account(chat.id) };
+  return { ...run_now(chat), ...system, searches: 0, server: "", ...account(chat.id) };
+}
+
+function run_now(chat: Chat): Run {
+  return Models.run(chat.pick, account(chat.id).account);
+}
+
+export function offered(chat: Chat): Offer {
+  return Models.offer(account(chat.id).account);
 }
 
 // the Claude account a mon's calls take, its summaries' too (none:
@@ -387,7 +393,7 @@ function port(chat: Chat): Port {
     },
     idle   : () => chat.deferred === null && TurnCalls.settled(chat.turn),
     used   : (model, tokens) => {
-      if (Pick.ask(chat.pick).model === model) {
+      if (run_now(chat).model === model) {
         used(chat, tokens);
       }
     },
@@ -523,7 +529,7 @@ async function call(chat: Chat, take: () => Msg[]): Promise<Ask | null> {
   chat.socks.forEach((sock) => show(chat, sock));
   const blocks = [...view, ...parts(chat, chat.overview), { text: Prompts.prompt("turn") + "\n\n" + text, mark: true }];
   const ask = { ...share(chat, system(chat)), searches: SEARCHES, blocks, imgs, no_wait: true, limits: limited, who: chat.id };
-  chat.model = Pick.name(chat.pick);
+  chat.model = ask.name;
   chat.asked = true;
   return ask;
 }
@@ -552,7 +558,8 @@ async function ended(chat: Chat, end: End): Promise<boolean> {
     if (end.failure.$ === "limit") {
       park(chat, end.failure);
     } else {
-      failed(chat, end.text, end.failure.$ === "signed_out" ? end.failure.whose : undefined);
+      const off = end.failure.$ === "fail" || end.failure.$ === "error" || (end.failure.$ === "down" && end.failure.off);
+      failed(chat, off ? Models.why(end.text, AskAI.falls(run_now(chat)), account(chat.id).account) : end.text, end.failure.$ === "signed_out" ? end.failure.whose : undefined);
     }
   }
   if (!end.ok && end.long && chat.mem.conversation !== null) {
@@ -822,7 +829,7 @@ function talked(chat: Chat, why = TALK_FULL): void {
     return;
   }
   const gauge = meter(chat);
-  if (gauge === null || gauge.tokens < gauge.window * TALK_OFF_AT) {
+  if (gauge === null || gauge.tokens < gauge.window * TALK_OFF_AT || Models.window(chat.pick, account(chat.id).account).guessed) {
     return all(chat, state(chat));
   }
   talk_off(chat, why);
@@ -848,7 +855,7 @@ function meter(chat: Chat): Meter | null {
   if (mem.conversation === null) {
     return null;
   }
-  const window = Pick.window(chat.pick, config.section("models").offer);
+  const window = Models.window(chat.pick, account(chat.id).account).tokens;
   const tokens = mem.used === null ? guess(chat) : mem.used + Math.ceil(Memory.talk_size(mem, mem.count, mem.used_at) / TOKEN);
   return { from: mem.conversation, used: Math.min(1, tokens / window), tokens, window, model: model_name(chat), guess: mem.used === null };
 }
@@ -861,7 +868,7 @@ function guess(chat: Chat): number {
 }
 
 function room(chat: Chat): number {
-  return Memory.talk_room(Pick.window(chat.pick, config.section("models").offer));
+  return Memory.talk_room(Models.window(chat.pick, account(chat.id).account).tokens);
 }
 
 function model_name(chat: Chat): string {
@@ -1207,7 +1214,7 @@ function resume(chat: Chat, work: string[]): void {
   const queued = chat.mem.queue.filter((post) => post.act === undefined || Owner.act_get(post.act) === null);
   const held = MonTurn.adopt(port(chat));
   if (held !== null) {
-    chat.model = Pick.name(chat.pick);
+    chat.model = run_now(chat).name;
     chat.asked = true;
     TurnCalls.adopt(chat.turn, held.made);
     if (held.stopped) {
@@ -1319,7 +1326,7 @@ function state(chat: Chat): Out {
   const queue: Queued[] = run.queue.map(({ q }) => ({ kind: q.kind, text: shown(q.text) }));
   const sent = run.sent.flatMap(({ m }) => Array.from({ length: m.end - m.id }, (_, k) => m.id + k));
   const bg = Tools.bg(chat.tools, (j) => j.mon === chat.id);
-  return { $: "state", mon: chat.id, busy: run.busy, wait: waits(chat), pick: Pick.sent(chat.pick), ...config.section("models").offer, importing, limit: run.limit, queue, sent, sums: sums(chat), again: chat.mem.again, timers, todo: hooks.todo(chat.id), mcp, skills: Tools.slashes(chat.tools), conversation: talk, bg, build: Http.BUILD, thinking: config.section("chat").thinking };
+  return { $: "state", mon: chat.id, busy: run.busy, wait: waits(chat), pick: Pick.sent(chat.pick), ...offered(chat), importing, limit: run.limit, queue, sent, sums: sums(chat), again: chat.mem.again, timers, todo: hooks.todo(chat.id), mcp, skills: Tools.slashes(chat.tools), conversation: talk, bg, build: Http.BUILD, thinking: config.section("chat").thinking };
 }
 
 function sums(chat: Chat): Sums | null {
@@ -1336,7 +1343,7 @@ function waits(chat: Chat): Wait {
 }
 
 function offer(chat: Chat): void {
-  const pick = Pick.load(chat.mem.pick, config.section("models").offer, config.section("models").default_model);
+  const pick = Pick.load(chat.mem.pick, offered(chat), config.section("models").default_model);
   const saved = chat.mem.pick === null ? null : pick_name(chat.mem.pick);
   chat.pick = pick;
   if (saved !== null && saved !== pick_name(Pick.sent(pick))) {
@@ -1478,7 +1485,7 @@ function set_state(chat: Chat, id: string, act: Act): Answer | Promise<Answer> {
       return go(chat, act.on);
     }
     case "pick": {
-      const pick = Pick.read(act.to, config.section("models").offer);
+      const pick = Pick.read(act.to, offered(chat), chat.pick);
       if (typeof pick === "string") {
         return { error: pick + "." };
       }
@@ -1814,6 +1821,7 @@ export function first(): Chat {
 }
 
 export function signed_in(whose: Whose): void {
+  Models.signed_in(whose);
   for (const chat of chats.values()) {
     const mem = chat.mem;
     const last = mem.count === 0 ? null : Memory.at(mem, mem.count - 1).signed_out;
@@ -2053,11 +2061,11 @@ export function moved(chat: Chat): void {
 // tells whether its usage limit is gone: if it got through, the chat's
 // wait (nap) ends
 function ask_limit(chat: Chat, vendor: Vendor, nap: AbortController): void {
-  const run = AskAI.falls(Pick.ask(chat.pick)).find((r) => r.vendor === vendor);
+  const run = AskAI.falls(run_now(chat)).find((r) => r.vendor === vendor);
   if (run === undefined) {
     return;
   }
-  void AskAI.ask({ ...run, system: PROBE, blocks: [{ text: PROBE, mark: false }], searches: 0, server: "", no_wait: true, ...account(chat.id), who: "probe" }, () => {}).done.then((end) => {
+  void AskAI.ask({ ...run, falls: [], system: PROBE, blocks: [{ text: PROBE, mark: false }], searches: 0, server: "", no_wait: true, ...account(chat.id), who: "probe" }, () => {}).done.then((end) => {
     if (end.ok) {
       nap.abort();
     }
