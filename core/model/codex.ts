@@ -120,8 +120,8 @@ const ROWS = z.object({ data: z.array(z.object({
   isDefault                 : z.boolean().catch(false),
 })), nextCursor: TEXT });
 
-// where Codex keeps its models list, which tells the windows its app-server
-// doesn't
+// where Codex keeps the models list OpenAI gave it, which tells the windows
+// its app-server doesn't
 const CATALOG = "models_cache.json";
 
 const WINDOWS = z.object({ models: z.array(z.object({ slug: z.string(), context_window: COUNT, effective_context_window_percent: COUNT })) });
@@ -337,7 +337,11 @@ export namespace Codex {
     alias    : () => null,
     list     : async (_, signal): Promise<Listed> => {
       const home = config.CODEX_HOME;
+      const catalog = path.join(home, CATALOG);
       fs.mkdirSync(home, { recursive: true, mode: 0o700 });
+      // Codex (0.173.0) writes it only once OpenAI answered, and with no answer
+      // lists the models it comes with, as if they were the account's
+      fs.rmSync(catalog, { force: true });
       const proc = Bun.spawn([bin(), "app-server"], { cwd: home, env: env(home), stdin: "pipe", stdout: "pipe", stderr: "ignore", signal });
       const signin: Signin = { given: "" };
       const server = connect(proc, () => {}, async (asked) => {
@@ -357,7 +361,10 @@ export namespace Codex {
       } finally {
         proc.kill();
       }
-      const window = windows(home);
+      if (!fs.existsSync(catalog)) {
+        throw new Error("OpenAI gave Codex no list");
+      }
+      const window = windows(catalog);
       const first = rows.find((row) => row.isDefault)?.model;
       return {
         models : rows.map((row): Model => ({ label: row.model, name: row.displayName ?? row.model, id: row.model, speeds: fast(row) ? ["slow", "fast"] : ["slow"], efforts: row.supportedReasoningEfforts.map((level) => level.reasoningEffort), effort: row.defaultReasoningEffort ?? null, window: window.get(row.model) ?? null })),
@@ -366,9 +373,9 @@ export namespace Codex {
     },
   };
 
-  function windows(home: string): Map<string, number> {
+  function windows(catalog: string): Map<string, number> {
     try {
-      return new Map(read_json(path.join(home, CATALOG), WINDOWS)?.models.flatMap(({ slug, context_window: whole, effective_context_window_percent: part }) => (whole ? [[slug, Math.floor(whole * (part ?? 100) / 100)]] : [])));
+      return new Map(read_json(catalog, WINDOWS)?.models.flatMap(({ slug, context_window: whole, effective_context_window_percent: part }) => (whole ? [[slug, Math.floor(whole * (part ?? 100) / 100)]] : [])));
     } catch {
       return new Map();
     }

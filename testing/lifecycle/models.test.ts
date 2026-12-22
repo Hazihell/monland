@@ -2,6 +2,7 @@ import { afterAll, expect, test } from "bun:test";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
+import { z } from "zod";
 import type { ModelsPage } from "../../protocol/app.ts";
 import { get, parse } from "../../lib/json.ts";
 import type { Vendor } from "../../lib/pick.ts";
@@ -58,13 +59,7 @@ const CASES: Case[] = [
       return fake.list("claude-sub", own, ["claude-opus-7-1"]);
     },
   },
-  {
-    // (Codex keeps its list for 5 minutes, which this ends)
-    vendor: "openai-sub", family: "default", was: ["gpt-9-vega", "gpt-9-vega"], now: ["gpt-10-rigel", "gpt-10-rigel"], name: "GPT-9-Vega", release: ({ own, k }) => {
-      fs.rmSync(path.join(k.dir, "codex", "models_cache.json"), { force: true });
-      return fake.list("openai-sub", own, ["gpt-10-rigel", "gpt-9-vega"]);
-    },
-  },
+  { vendor: "openai-sub", family: "default", was: ["gpt-9-vega", "gpt-9-vega"], now: ["gpt-10-rigel", "gpt-10-rigel"], name: "GPT-9-Vega", release: ({ own }) => fake.list("openai-sub", own, ["gpt-10-rigel", "gpt-9-vega"]) },
 ];
 
 test.concurrent.each(CASES)("$vendor: a model it starts listing is offered, picked and run with no restart; its family's latest moves to it, an exact pick stays; each has its vendor's name for it", async ({ vendor, family, was, now, name, release }) => {
@@ -130,6 +125,20 @@ test.concurrent("a list that fails, comes empty or takes long leaves the last on
   await k.start();
   expect(await ran(k, "while it lists")).toBe("gpt-9-vega");
   expect((await lists(k)).models).toEqual(known);
+});
+
+test.concurrent("a ChatGPT plan's list that fails leaves the last one in use, not the models Codex comes with, whatever Codex kept of its own", async () => {
+  const { k, own } = await on("openai-sub", "latest-default");
+  const cache = path.join(k.dir, "codex", "models_cache.json");
+  const kept = z.looseObject({}).parse(parse(fs.readFileSync(cache, "utf8")));
+  await fake.list("openai-sub", own, null);
+  for (const was of [kept, { ...kept, fetched_at: "2026-01-01T00:00:00Z" }, { ...kept, client_version: "0.1.0" }]) {
+    fs.writeFileSync(cache, JSON.stringify(was));
+    expect(await lists(k, "POST")).toEqual({ models: ["gpt-9-vega", "gpt-9-lyra"], names: ["GPT-9-Vega", "GPT-9-Lyra"], latest: { default: "gpt-9-vega" }, error: "OpenAI gave Codex no list" });
+  }
+  await k.kill();
+  await k.start();
+  expect(await ran(k, "after a restart")).toBe("gpt-9-vega");
 });
 
 test.concurrent("a saved pick its vendor no longer lists is still asked for, and its refusal says so with the models listed now, in the chat and for a submon", async () => {
