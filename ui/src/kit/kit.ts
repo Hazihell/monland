@@ -1,10 +1,13 @@
+import { cn } from "cn";
+import { buttonVariants as button_classes } from "./ui/button.tsx";
+
 export { Alert, AlertTitle, AlertDescription, AlertAction } from "./ui/alert.tsx";
 export { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger } from "./ui/alert-dialog.tsx";
 export { Attachment, AttachmentGroup, AttachmentMedia, AttachmentContent, AttachmentTitle, AttachmentDescription, AttachmentActions, AttachmentAction } from "./ui/attachment.tsx";
 export { Avatar, AvatarImage, AvatarFallback } from "./ui/avatar.tsx";
 export { Badge } from "./ui/badge.tsx";
 export { Bubble, BubbleContent } from "./ui/bubble.tsx";
-export { Button, buttonVariants } from "./ui/button.tsx";
+export { Button } from "./ui/button.tsx";
 export { Card, CardHeader, CardFooter, CardTitle, CardAction, CardDescription, CardContent } from "./ui/card.tsx";
 export { Checkbox } from "./ui/checkbox.tsx";
 export { CodeBlock, CodeBlockHeader, CodeBlockTitle, CodeBlockActions, CodeBlockCopyButton, CodeBlockContent, CodeBlockLine } from "./ui/code-block.tsx";
@@ -36,3 +39,6 @@ export { ToggleGroup, ToggleGroupItem } from "./ui/toggle-group.tsx";
 export { Tooltip, TooltipTrigger, TooltipContent, TooltipProvider } from "./ui/tooltip.tsx";
 export { Trace, TraceLine, TraceIcon, TraceTitle, TraceDescription, TraceCollapsible, TraceCollapsibleTrigger, TraceCollapsibleContent } from "./ui/trace.tsx";
 export { useHighlightedCode } from "./ui/use-highlighted-code.ts";
+
+// the registry's own gives classes that undo each other (an outline's border is lost), which Button merges for itself
+export const buttonVariants: typeof button_classes = (look) => cn(button_classes(look));
