@@ -71,6 +71,9 @@ const RUN_ROW: z.ZodType<SubmonRun> = z.discriminatedUnion("status", [
   z.object({ ...RUN, status: z.literal("running"), ...RAN, ended: z.null() }),
   z.object({ ...RUN, status: z.enum(["done", "failed", "stopped"]), ...RAN, ended: z.number() }),
 ]);
+const LATEST_ROW = z.object({ ...RUN, ...RAN });
+
+export type Latest = z.infer<typeof LATEST_ROW>;
 
 // out: what it did, null while it runs; kept till its holder took the
 // result, or the submon's work ended
@@ -205,12 +208,6 @@ export namespace Submon {
     return Disk.row("submons", SUBMON_ROW, x);
   }
 
-  function read_with_run(x: unknown): Submon {
-    const s = read(x);
-    run(s.id);
-    return s;
-  }
-
   export function id_of(id: string): SubmonId | null {
     const row = opened().query("select id from submons where id = ?").get(id);
     return row === null ? null : ID_ROW.parse(row).id;
@@ -222,13 +219,24 @@ export namespace Submon {
   }
 
   export function readable(id: SubmonId): Submon | null {
-    return Disk.readable(opened().query("select * from submons where id = ?").all(id), read_with_run)[0] ?? null;
+    return Disk.readable(opened().query("select * from submons where id = ?").all(id), read)[0] ?? null;
   }
 
   // a mon's submons not archived, or everyone's, newest first, those this
-  // version can't read, or whose latest run it can't, left out
+  // version can't read left out
   export function list(mon: MonId | null): Submon[] {
-    return Disk.readable(opened().query("select * from submons where (? is null or mon = ?) and archived = 0 order by made desc").all(mon, mon), read_with_run);
+    return Disk.readable(opened().query("select * from submons where (? is null or mon = ?) and archived = 0 order by made desc").all(mon, mon), read);
+  }
+
+  // a lead's submons not archived, as list gives them
+  export function led_by(lead: SubmonId): Submon[] {
+    return Disk.readable(opened().query("select * from submons where lead = ? and archived = 0 order by made desc").all(lead), read);
+  }
+
+  // the names a mon's submons not archived have, or a lead's, those this
+  // version can't read too
+  export function names(mon: MonId, lead: SubmonId | null): string[] {
+    return opened().query("select name from submons where mon = ? and (? is null or lead = ?) and archived = 0").all(mon, lead, lead).map((x) => NAME_ROW.parse(x).name);
   }
 
   export function worktrees(): string[] {
@@ -255,9 +263,20 @@ export namespace Submon {
     return row === null ? "" : MESSAGE_ROW.parse(row).message;
   }
 
+  function latest_row(id: SubmonId): unknown {
+    return opened().query("select * from submon_runs where submon = ? order by n desc limit 1").get(id);
+  }
+
   export function run(id: SubmonId): SubmonRun | null {
-    const row = opened().query("select * from submon_runs where submon = ? order by n desc limit 1").get(id);
+    const row = latest_row(id);
     return row === null ? null : read_run(row);
+  }
+
+  // its latest run without its status, which is the submon's own: one in a
+  // status only a later version knows holds up nothing
+  export function latest(id: SubmonId): Latest | null {
+    const row = latest_row(id);
+    return row === null ? null : Disk.row("submon_runs", LATEST_ROW, row);
   }
 
   // one event of its holder's taken into the record with its ack, in one
@@ -347,11 +366,11 @@ export namespace Submon {
   // task runs: the run its report starts tells instead)
   function settled(db: Database, id: SubmonId, jobs: Jobs): Effect[] {
     const s = readable(id);
-    const latest = s === null ? null : run(id);
-    if (s === null || latest === null || s.status !== "done" || s.report === "none" || busy(db, id) || jobs(id)) {
+    const last = s === null ? null : latest(id);
+    if (s === null || last === null || s.status !== "done" || s.report === "none" || busy(db, id) || jobs(id)) {
       return [];
     }
-    return kept(db, { id: "submon " + id + " done " + latest.n + "." + latest.attempts, mon: s.mon, submon: s.lead, text: delivery_text("submon", s.name, "done: " + Wire.clip(latest.result.trim() || NOTHING)) });
+    return kept(db, { id: "submon " + id + " done " + last.n + "." + last.attempts, mon: s.mon, submon: s.lead, text: delivery_text("submon", s.name, "done: " + Wire.clip(last.result.trim() || NOTHING)) });
   }
 
   // whether a submon of its is at work, a wake waits for it, a message to
@@ -416,29 +435,29 @@ export namespace Submon {
     const db = opened();
     return db.transaction(() => {
       const s = get(id);
-      const latest = run(id);
-      if (s === null || latest === null || s.status !== "running") {
+      const last = latest(id);
+      if (s === null || last === null || s.status !== "running") {
         return null;
       }
       db.query("update submons set unit = '', sock = '', at = max(at + 1, ?) where id = ?").run(Date.now(), id);
-      db.query("update submon_runs set attempts = attempts + 1, why = '' where submon = ? and n = ?").run(id, latest.n);
+      db.query("update submon_runs set status = 'running', attempts = attempts + 1, why = '', ended = null where submon = ? and n = ?").run(id, last.n);
       return run(id);
     })();
   }
 
   function rerun(db: Database, id: SubmonId, message: string | null, says: string[]): SubmonRun | null {
     const s = get(id);
-    const latest = run(id);
-    if (s === null || latest === null || next(s.status, "run") === null) {
+    const last = latest(id);
+    if (s === null || last === null || next(s.status, "run") === null) {
       return null;
     }
     const now = Date.now();
     // its holder not launched yet: its unit and socket are named at launch
     db.query("update submons set status = 'running', unit = '', sock = '', at = max(at + 1, ?) where id = ?").run(now, id);
     if (message === null) {
-      db.query("update submon_runs set status = 'running', attempts = attempts + 1, why = '', ended = null where submon = ? and n = ?").run(id, latest.n);
+      db.query("update submon_runs set status = 'running', attempts = attempts + 1, why = '', ended = null where submon = ? and n = ?").run(id, last.n);
     } else {
-      db.query("insert into submon_runs (submon, n, message, status, started) values (?, ?, ?, 'running', ?)").run(id, latest.n + 1, message, now);
+      db.query("insert into submon_runs (submon, n, message, status, started) values (?, ?, ?, 'running', ?)").run(id, last.n + 1, message, now);
     }
     const heard = db.query("update submon_messages set heard = 1, mode = 'queue' where id = ?");
     says.forEach((say) => heard.run(say));
@@ -482,14 +501,18 @@ export namespace Submon {
     opened().query("delete from submon_messages where id = ?").run(id);
   }
 
+  function read_say(x: unknown): Sent {
+    return Disk.row("submon_messages", SAY_ROW, x);
+  }
+
   // every message sent to the submon; heard: 1 taken in by it, 0 not
   // yet, -1 dropped (it was stopped first)
   export function says(submon: SubmonId): Sent[] {
-    return opened().query("select * from submon_messages where submon = ? order by at").all(submon).map((x) => Disk.row("submon_messages", SAY_ROW, x));
+    return opened().query("select * from submon_messages where submon = ? order by at").all(submon).map(read_say);
   }
 
   export function unheard(submon: SubmonId): Sent[] {
-    return says(submon).filter((say) => say.heard === 0);
+    return opened().query("select * from submon_messages where submon = ? and heard = 0 order by at").all(submon).map(read_say);
   }
 
   export function unsent(): Kept[] {

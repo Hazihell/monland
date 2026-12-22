@@ -5,6 +5,7 @@ import * as path from "node:path";
 import { Memory } from "../../core/memory/memory.ts";
 import { Submon, Submons, SubmonTool } from "../../features/submons/submons.ts";
 import { Tools } from "../../core/tools/tools.ts";
+import { Disk } from "../../core/disk/disk.ts";
 import type { SubmonId } from "../../lib/ids.ts";
 import type { Ev } from "../../protocol/hold.ts";
 import { mon_id, submon_id } from "../ids.ts";
@@ -104,4 +105,21 @@ test("a finished submon is new till whoever started it is told it's done, and on
   expect([untold(told.id), untold(quiet.id)]).toEqual([true, false]);
   wakes.forEach(Submon.sent);
   expect(untold(told.id)).toBe(false);
+});
+
+test("a submon whose latest run a later version left in a status this one doesn't know is listed by its own status", () => {
+  const s = Submon.add({ ...mine, id: submon_id("0123abce"), name: "later", mon: mon_id("owner5"), dir: path.join(DIR, "submons", "0123abce") }, "the task");
+  Disk.open().query("update submon_runs set status = 'paused' where submon = ?").run(s.id);
+  expect(Submons.act(mon_id("owner5"), { action: "list" }, { as: "mon" }).text.split("\n")[0]).toBe("later: running, branch monhive/mine");
+});
+
+test("a lead isn't archived while this version can't read the record of a submon under it", () => {
+  const lead = Submon.add({ ...mine, id: submon_id("0123abcf"), name: "boss", mon: mon_id("owner6") }, "the task");
+  const w = Submon.add({ ...mine, id: submon_id("0123abd0"), name: "hand", mon: mon_id("owner6"), lead: lead.id }, "a part");
+  Submon.apply(lead.id, { seq: 1, at: 1, ev: { k: "end", ok: true, text: "Handed out." } }, () => false);
+  Disk.open().query("update submons set status = 'paused' where id = ?").run(w.id);
+
+  expect(Submons.act(mon_id("owner6"), { action: "archive", name: "boss", force: true }, { as: "mon" })).toEqual({ text: "A later version of Monhive wrote its submon hand and this one can't read it, so neither is archived.", fail: true });
+  expect(Submons.sweep(Date.now() + 30 * 864e5, 3).filter((r) => r.submon === lead.id)).toEqual([]);
+  expect(Submon.get(lead.id)?.archived).toBe(false);
 });

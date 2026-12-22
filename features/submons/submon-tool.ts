@@ -172,7 +172,7 @@ export namespace SubmonTool {
       // its context, said when it isn't the default's
       const parts_said = t.parts.size === 0 ? "bare" : PARTS.some((p) => !t.parts.has(p) && (p !== "view" || t.place.repo === null)) ? "parts: " + PARTS.filter((p) => t.parts.has(p)).join(", ") : null;
       const knobs = [t.pick.model, t.pick.effort === "" ? null : "effort " + t.pick.effort, t.parts.has("view") ? "your view" : null, parts_said, t.place.repo === null ? null : (t.place.branch === null ? "read-only" : "branch " + t.place.branch) + " in " + t.place.repo, t.report === "none" ? "reports to no one" : null, t.ephemeral ? "ephemeral" : null, t.lead ? "a lead" : null].filter((x) => x !== null);
-      return typeof m === "string" ? t.name + " not started: " + m : s?.status === "failed" ? t.name + " didn't start: " + (Submon.run(m.id)?.why ?? "") : t.name + " (" + knobs.join(", ") + ")";
+      return typeof m === "string" ? t.name + " not started: " + m : s?.status === "failed" ? t.name + " didn't start: " + (Submon.latest(m.id)?.why ?? "") : t.name + " (" + knobs.join(", ") + ")";
     });
     const live = made.flatMap((m) => (typeof m === "string" || Submon.get(m.id)?.status === "failed" ? [] : [m]));
     const any = live.length > 0;
@@ -213,7 +213,7 @@ export namespace SubmonTool {
     if (!transients()) {
       return "Submons run as systemd user units, and systemd-run isn't here. Nothing started.";
     }
-    const taken = new Set(Submon.list(mon).map((s) => s.name));
+    const taken = new Set(Submon.names(mon, null));
     // each task's branch and its repo's git folder, so no two clash
     const branches: Array<{ git: string; branch: string }> = [];
     const offered = new Set(Pick.models(config.OFFER.vendors, config.OFFER.models).map(([, m]) => m.label));

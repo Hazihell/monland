@@ -33,10 +33,11 @@ import { Hold, Holders, type Holder } from "../../core/holders/holders.ts";
 import { Limit, Model } from "../../core/model/model.ts";
 import { err_why } from "../../lib/err.ts";
 import { Owner } from "../../core/auth/auth.ts";
+import { Disk } from "../../core/disk/disk.ts";
 import { Capacity } from "./capacity.ts";
 import { LABELS, Pick, type Vendor } from "../../lib/pick.ts";
 import type { Launch } from "../../core/model/model.ts";
-import { Submon, type Effect, type Kept } from "./submon.ts";
+import { Submon, type Effect, type Kept, type Latest } from "./submon.ts";
 import type { Delivery } from "../../lib/delivery.ts";
 import { Team } from "../../core/team/team.ts";
 import { type MonId, SUBMON_ID, type SubmonId } from "../../lib/ids.ts";
@@ -44,7 +45,7 @@ import * as Timer from "../../lib/timer.ts";
 import { Todo } from "../todo/todo.ts";
 import { Tools, type By } from "../../core/tools/tools.ts";
 import { body, posted, type Route } from "../../core/http/http.ts";
-import type { Api, SubmonDetail, SubmonMode, SubmonRow, SubmonRun, Limited } from "../../protocol/app.ts";
+import type { Api, SubmonDetail, SubmonMode, SubmonRow, Limited } from "../../protocol/app.ts";
 import { PICTURE, VIDEO } from "../../lib/media.ts";
 import { clock } from "../../lib/time.ts";
 import type { Ev, Told } from "../../protocol/hold.ts";
@@ -235,7 +236,7 @@ export namespace Submons {
     const h = Holders.named(s.id, s.dir, launches);
     Submon.set(s.id, { launches, unit: h.unit, sock: h.sock });
     LATELY.set(s.id, { ...lately(s), until: null });
-    const first = s.launches > 0 && s.provider_session === null ? Submon.runs(s.id)[0]?.message ?? message : message;
+    const first = s.launches > 0 && s.provider_session === null ? Submon.task(s.id) : message;
     const text = first === message ? message : first + "\n\n" + message;
     const why = start_holder(s, h, text);
     if (why !== null) {
@@ -299,7 +300,7 @@ export namespace Submons {
     }
     FOLLOW.set(s.id, rest);
     setTimeout(() => release(s.id), LEAD).unref();
-    const run = Submon.run(s.id);
+    const run = Submon.latest(s.id);
     if (launch(s, run?.message ?? "", null) !== null) {
       release(s.id);
     }
@@ -326,7 +327,7 @@ export namespace Submons {
   // launches
   function gone(id: SubmonId, was: Holder): void {
     const now = Submon.get(id);
-    const run = Submon.run(id);
+    const run = Submon.latest(id);
     if (now !== null && run !== null && now.status === "running") {
       const again = now.unit === was.unit && now.unit !== "" && retry(id) ? Submon.retry(id) : null;
       const s = again === null ? null : Submon.get(id);
@@ -509,7 +510,7 @@ export namespace Submons {
   // one didn't take in
   function next_run(id: SubmonId): void {
     const s = Submon.get(id);
-    const run = Submon.run(id);
+    const run = Submon.latest(id);
     if (s !== null && run !== null && s.status === "running") {
       launch(s, prompt_of(s, run), "launch " + attempt(run));
     }
@@ -517,11 +518,11 @@ export namespace Submons {
 
   // what a run's holder starts on: a run tried again on a Claude Code
   // submon is told it was cut off
-  function prompt_of(s: Submon, run: SubmonRun): string {
+  function prompt_of(s: Submon, run: Latest): string {
     return run.attempts > 1 && s.provider_session !== null ? AGAIN + run.message : run.message;
   }
 
-  function attempt(run: { n: number; attempts: number }): string {
+  function attempt(run: Latest): string {
     return run.n + "." + run.attempts;
   }
 
@@ -609,7 +610,7 @@ export namespace Submons {
   // or one a submon of its started for the submon's
   function jobs(id: SubmonId): boolean {
     const s = Submon.get(id);
-    return s !== null && HOOKS.tools !== null && (Tools.bg(HOOKS.tools, (j) => j.submon === id && j.task_index === s.messages).length > 0 || led_by(s).some((w) => jobs(w.id)));
+    return s !== null && HOOKS.tools !== null && (Tools.bg(HOOKS.tools, (j) => j.submon === id && j.task_index === s.messages).length > 0 || Submon.led_by(s.id).some((w) => jobs(w.id)));
   }
 
   // which of its tasks a device's job the submon starts now is for
@@ -691,7 +692,7 @@ export namespace Submons {
   // gone, or stopped)
   function resume(id: SubmonId): string | null {
     const s = Submon.get(id);
-    const last = Submon.run(id);
+    const last = Submon.latest(id);
     if (s === null || last === null || s.archived) {
       return "No submon " + id + ".";
     }
@@ -712,11 +713,11 @@ export namespace Submons {
   // lead's submon: whoever started it is told who; why: for its record
   function stop(id: SubmonId, by: "user" | "mon" | null, why = ""): string | null {
     const s = Submon.get(id);
-    const run = Submon.run(id);
+    const run = Submon.latest(id);
     if (s === null || run === null) {
       return "No submon " + id + ".";
     }
-    const below = led_by(s).filter((w) => stop(w.id, null, "its lead " + s.name + " was stopped") === null).length + Submon.quiet(id);
+    const below = Submon.led_by(s.id).filter((w) => stop(w.id, null, "its lead " + s.name + " was stopped") === null).length + Submon.quiet(id);
     const who = by === "user" ? "the user" : by === "mon" && s.lead !== null ? Team.get(s.mon)?.name ?? "its mon" : null;
     const fx = Submon.move(id, "stop", why, who === null ? null : { about: "stop " + attempt(run), text: "by " + who + ". " + kept(s) + ": send it a message to go on." }, jobs);
     if (fx === null) {
@@ -730,9 +731,10 @@ export namespace Submons {
     return null;
   }
 
-  // the submons a lead started, not archived
-  function led_by(s: Submon): Submon[] {
-    return Submon.list(s.mon).filter((x) => x.lead === s.id);
+  // a submon a lead started whose record this version can't read, by name
+  function unread_under(s: Submon): string | undefined {
+    const read = new Set(Submon.led_by(s.id).map((w) => w.name));
+    return Submon.names(s.mon, s.id).find((name) => !read.has(name));
   }
 
   // its worktree and branch removed, the record kept, its schedules
@@ -743,11 +745,15 @@ export namespace Submons {
     if (s === null || s.archived) {
       return "No submon " + id + ".";
     }
-    const busy = [s, ...led_by(s)].find((x) => x.status === "running");
+    const busy = [s, ...Submon.led_by(s.id)].find((x) => x.status === "running");
     if (busy !== undefined) {
       return Submon.label(busy) + " is " + busy.status + ": stop it first.";
     }
-    for (const w of led_by(s)) {
+    const unread = unread_under(s);
+    if (unread !== undefined) {
+      return "A later version of Monhive wrote its submon " + unread + " and this one can't read it, so neither is archived.";
+    }
+    for (const w of Submon.led_by(s.id)) {
       const why = archive(w.id, force);
       if (why !== null) {
         return "Its submon " + w.name + " isn't archived: " + why;
@@ -784,7 +790,7 @@ export namespace Submons {
     const owed = new Set(Submon.unsent().map((w) => w.submon));
     return Submon.list(null).filter((s) => s.lead === null).flatMap((s) => {
       const all = family(s);
-      const busy = all.some((x) => x.status === "running" || Holders.alive(holder(x)) || Submon.timers(x.id).length > 0 || Submon.untold(x.id) || owed.has(x.id) || (HOOKS.tools !== null && Tools.bg(HOOKS.tools, (j) => j.submon === x.id).length > 0));
+      const busy = all.some((x) => x.status === "running" || unread_under(x) !== undefined || Holders.alive(holder(x)) || Submon.timers(x.id).length > 0 || Submon.untold(x.id) || owed.has(x.id) || (HOOKS.tools !== null && Tools.bg(HOOKS.tools, (j) => j.submon === x.id).length > 0));
       if (busy || Math.max(...all.map((x) => x.at)) > now - days * DAY) {
         return [];
       }
@@ -810,7 +816,7 @@ export namespace Submons {
   }
 
   function family(s: Submon): Submon[] {
-    return [s, ...led_by(s).flatMap(family)];
+    return [s, ...Submon.led_by(s.id).flatMap(family)];
   }
 
   // what the submon told, after seq, at most n; or with before, the
@@ -824,7 +830,7 @@ export namespace Submons {
   // the submon as the app shows it
   export function row(s: Submon): SubmonRow {
     const told = lately(s);
-    const run = Submon.run(s.id);
+    const [run = null] = Disk.readable([s.id], Submon.run);
     const waits: Limited = s.status === "running" && told.until !== null ? "limit" : null;
     const ended = run?.ended ?? null;
     const models = Pick.models([vendor(s)], LABELS).map(([, m]) => m);
@@ -895,7 +901,7 @@ export namespace Submons {
       if (s === null || s.mon !== mon) {
         return null;
       }
-      const run = Submon.run(s.id);
+      const run = Submon.latest(s.id);
       if (s.status !== "running" || Date.now() >= end || signal.aborted) {
         return { id: s.id, name: s.name, status: s.status, limited: row(s).limited, result: s.status === "done" ? run?.result ?? "" : "", why: run?.why ?? "" };
       }
@@ -1010,7 +1016,7 @@ export namespace Submons {
     const how = " Model " + s.model + (s.effort === "" ? "" : ", effort " + s.effort) + ".";
     const head = Submon.label(s) + ": " + p.status + (run === null ? "" : ", run " + run.n + (run.attempts > 1 ? " (attempt " + run.attempts + ")" : "")) + used(s.id) + ". " + where + ", media " + path.join(s.dir, MEDIA) + "." + how;
     const lead = s.lead === null ? null : Submon.readable(s.lead);
-    const below = led_by(s);
+    const below = Submon.led_by(s.id);
     const lines = [
       head,
       ...(lead === null ? [] : ["Started by " + Submon.label(lead) + "."]),

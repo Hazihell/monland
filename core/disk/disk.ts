@@ -49,7 +49,7 @@ export namespace Disk {
     return got.data;
   }
 
-  export function readable<T>(rows: unknown[], read: (x: unknown) => T): T[] {
+  export function readable<X, T>(rows: X[], read: (x: X) => T): T[] {
     return rows.flatMap((x) => {
       try {
         return [read(x)];
