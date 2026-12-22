@@ -529,6 +529,26 @@ test.concurrent("on a wide screen what the owner ticks folds away once the point
   await k.kill();
 });
 
+test.concurrent("a change to a todo item that is refused says why where the owner can read it, over the item still open", async () => {
+  const k = await Monhive.up();
+  await k.api("POST", "/api/mons/" + k.mon + "/todo", { action: "add", items: [{ text: "Write the report" }] });
+  const page = await phone(k, true);
+  await page.goto(k.url + "/m/" + k.mon + "/todo");
+  await page.route("**/api/mons/*/todo", (r) => r.fulfill({ status: 400, json: { error: "The list could not be written." } }));
+
+  await page.getByText("Write the report", { exact: true }).tap();
+  await page.getByRole("textbox", { name: "The item" }).fill("Write it today");
+  await page.getByRole("button", { name: "Save" }).tap();
+  const why = page.getByText("The list could not be written.").first();
+  await why.waitFor();
+  await until("nothing over it", async () => await why.evaluate((el) => {
+    const r = el.getBoundingClientRect();
+    return document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)?.contains(el) === true;
+  }));
+  expect(await page.getByRole("textbox", { name: "The item" }).inputValue()).toBe("Write it today");
+  await k.kill();
+});
+
 test.concurrent("a page older than its server loads itself again, a note up or not", async () => {
   const k = await Monhive.up();
   const page = await phone(k, true);
