@@ -144,7 +144,7 @@ const HANG = "*:block *:ps-(--hang) *:-indent-(--hang)";
 
 function Code({ lang, text }: { lang: string; text: string }): ReactNode {
   const bare = lang === "";
-  const copy = <CodeBlockActions className="[[data-slot=code-block]>&]:opacity-100"><CodeBlockCopyButton value={text} /></CodeBlockActions>;
+  const copy = <CodeBlockActions className="[[data-slot=code-block]>&]:opacity-100"><CodeBlockCopyButton value={text} variant={bare ? "ghost" : "outline"} /></CodeBlockActions>;
   return (
     <CodeBlock size="sm">
       {bare ? copy : <CodeBlockHeader><CodeBlockTitle>{lang}</CodeBlockTitle>{copy}</CodeBlockHeader>}

@@ -188,7 +188,7 @@ function SayBox({ id, name, live, sent }: { id: string; name: string; live: bool
               <Hint text="Into the run now, at its next step"><ToggleGroupItem value="steer">Steer</ToggleGroupItem></Hint>
               <Hint text="After this run ends"><ToggleGroupItem value="queue">Queue</ToggleGroupItem></Hint>
             </ToggleGroup>
-          ) : <InputGroupText className="min-w-0"><span className="truncate">Starts it again where it left off</span></InputGroupText>}
+          ) : <InputGroupText className="min-w-0 font-normal"><span className="truncate">Starts it again where it left off</span></InputGroupText>}
           <InputGroupButton type="submit" variant={blank ? "secondary" : "default"} size="icon-sm" className="ms-auto size-9" aria-label="Send" disabled={blank || sending}><ArrowUpIcon weight="bold" /></InputGroupButton>
         </InputGroupAddon>
       </InputGroup>

@@ -175,7 +175,7 @@ function Knobs({ box }: { box: React.RefObject<HTMLElement | null> }): ReactNode
       {shown.filter((k) => k !== model).map((k) => (
         <DropdownMenuRadioGroup key={k.move} className="flex flex-wrap gap-1 pb-1.5" value={here(k)} onValueChange={move(k)}>
           <DropdownMenuLabel className={cn(PART, "w-full capitalize")}>{k.move}</DropdownMenuLabel>
-          {k.choices.map((c) => <DropdownMenuRadioItem key={c.to} value={c.to} className={BESIDE}><span className="truncate">{c.text}{c.note === null ? null : <small> {c.note}</small>}</span></DropdownMenuRadioItem>)}
+          {k.choices.map((c) => <DropdownMenuRadioItem key={c.to} value={c.to} tabIndex={c.here ? 0 : -1} className={BESIDE}><span className="truncate">{c.text}{c.note === null ? null : <small> {c.note}</small>}</span></DropdownMenuRadioItem>)}
           {k.free ? <Level /> : null}
         </DropdownMenuRadioGroup>
       ))}
@@ -211,7 +211,7 @@ function Slashes({ id, found, on, choose, point, leaving, gone }: { id: string; 
   }, [id, on]);
   useGone(list, leaving, gone);
   return (
-    <div ref={list} id={id + "-skills"} className={cn("absolute inset-x-0 bottom-full z-4 mb-2 grid max-h-[min(31rem,62dvh)] overflow-y-auto overscroll-contain rounded-3xl bg-popover p-1.5 text-popover-foreground shadow-lg ring-1 ring-foreground/5 duration-100 dark:ring-foreground/10", leaving ? "animate-out fill-mode-forwards fade-out-0" : "animate-in fade-in-0")} inert={leaving} role="listbox" aria-label="Skills">
+    <div ref={list} id={id + "-skills"} className={cn("absolute inset-x-0 bottom-full z-4 mb-2 grid max-h-[min(31rem,62dvh)] overflow-y-auto overscroll-contain rounded-3xl bg-popover p-1.5 text-popover-foreground shadow-lg ring-1 ring-foreground/5 duration-100 dark:ring-foreground/20", leaving ? "animate-out fill-mode-forwards fade-out-0" : "animate-in fade-in-0")} inert={leaving} role="listbox" aria-label="Skills">
       {found.map((s, k) => (
         <button key={s.name} id={id + "-" + k} type="button" role="option" className="grid min-h-11 gap-0.5 rounded-2xl px-3 py-2 text-left aria-selected:bg-accent" aria-selected={k === on} tabIndex={-1} onClick={() => choose(s)} onPointerMove={(ev) => ev.pointerType === "mouse" && k !== on && point(k)}>
           <span className="flex items-baseline gap-2"><b className="truncate font-medium">/{s.name}</b>{s.device === "" ? null : <span className="shrink-0 text-xs text-muted-foreground">{s.device}</span>}</span>
@@ -518,7 +518,7 @@ export function Composer({ mon, name }: { mon: string; name: string }): ReactNod
             <label htmlFor={id} aria-hidden className={cn("cursor-text truncate px-1.5 text-base leading-9 font-normal", open && "invisible -translate-y-2 opacity-0")}>{hint}</label>
             {knobs.length === 0 ? null : (
               <DropdownMenu highlightItemOnHover={false} open={shown} onOpenChange={(on) => (on ? pick() : shut())} onOpenChangeComplete={setDrawn}>
-                <DropdownMenuTrigger render={<InputGroupButton size="sm" className={cn("group max-w-full min-w-0 justify-self-start px-2.5 text-muted-foreground pointer-coarse:h-9 aria-expanded:bg-act/15 aria-expanded:text-foreground", open ? "in-[.offline]:opacity-45" : "invisible translate-y-1.5 opacity-0")} />}>
+                <DropdownMenuTrigger render={<InputGroupButton size="sm" className={cn("group max-w-full min-w-0 justify-self-start px-2.5 text-muted-foreground pointer-coarse:h-9 aria-expanded:bg-act/15 aria-expanded:text-foreground dark:aria-expanded:hover:bg-act/15", open ? "in-[.offline]:opacity-45" : "invisible translate-y-1.5 opacity-0")} />}>
                   <span className="truncate">{model.text}</span>
                   <span className="max-w-24 shrink-0 truncate">· {level.text}</span>
                   <CaretDownIcon className="transition-transform group-aria-expanded:rotate-180" />

@@ -1401,7 +1401,7 @@ test.concurrent("the focus stays by the hidden models: on the Show that takes a 
   await k.kill();
 });
 
-test.concurrent("with a mouse, an effort being typed in the picker keeps the caret as the pointer passes over the choices", async () => {
+test.concurrent("with a mouse, the picker opens on the effort in use, and an effort being typed there keeps the caret as the pointer passes over the choices", async () => {
   const k = await Monhive.up({ vendors: "openai-api", default_model: "openai-api:latest-default::slow" });
   const ctx = await browser.newContext({ viewport: { width: 1280, height: 900 } });
   await ctx.addCookies([{ name: "monhive", value: k.cookie.slice("monhive=".length), url: k.url }]);
@@ -1410,6 +1410,7 @@ test.concurrent("with a mouse, an effort being typed in the picker keeps the car
   page.setDefaultTimeout(15000);
   await page.goto(k.url + "/m/" + k.mon);
   await page.getByRole("button", { name: "Default: gpt-9-vega · default" }).click();
+  await page.getByRole("menuitemradio", { name: "default", exact: true }).and(page.locator(":focus")).waitFor();
   const effort = page.getByRole("textbox", { name: "Other effort" });
   await effort.click();
   await page.keyboard.type("tur");

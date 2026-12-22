@@ -81,6 +81,9 @@
   html, body, #app {
     height: 100%;
   }
+  html {
+    overscroll-behavior: none;
+  }
   body {
     background: var(--ground);
     color: var(--ink);
@@ -89,7 +92,6 @@
     line-height: var(--text-base--line-height);
     caret-color: var(--act);
     -webkit-tap-highlight-color: transparent;
-    overscroll-behavior: none;
     scrollbar-color: var(--edge) transparent;
     scrollbar-width: thin;
   }
