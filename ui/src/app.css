@@ -40,9 +40,6 @@
   --raise: light-dark(#0000000f, #ffffff1a);
   --edge: light-dark(#0000001a, #ffffff1c);
   --solid: light-dark(#fffffff5, #131317f7);
-  --island: light-dark(#ffffffd9, #000000b8);
-  --float: light-dark(#ffffffd9, #2a2a30d9);
-  --float-edge: light-dark(#0000000f, #ffffff1f);
   --ok: light-dark(#12754a, #4cc38a);
   --bad: light-dark(#bf3328, #f0766a);
   --act-ink: light-dark(color-mix(in oklab, var(--act) 70%, #000), color-mix(in oklab, var(--act) 45%, #fff));
@@ -196,12 +193,6 @@
   }
   .round:active {
     transform: scale(0.94);
-  }
-  .round.gl {
-    border: 1px solid var(--float-edge);
-    background: var(--float);
-    box-shadow: 0 4px 16px light-dark(#0000001a, #00000059);
-    backdrop-filter: blur(16px) saturate(1.6);
   }
   .round.go, .pillbtn.go {
     background: var(--act);
