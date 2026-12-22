@@ -106,7 +106,7 @@ export function Chat(): ReactNode {
         <CodeBlock variant="destructive" size="sm"><CodeBlockContent wrap>Error: the server did not answer</CodeBlockContent></CodeBlock>
       </Piece>
       <Piece name="attachment">
-        <AttachmentGroup>
+        <Line>
           {(["done", "uploading", "processing", "error", "idle"] as const).map((state) => (
             <Attachment key={state} state={state}>
               <AttachmentMedia>{state === "uploading" ? <Spinner /> : <FileTextIcon />}</AttachmentMedia>
@@ -114,12 +114,12 @@ export function Chat(): ReactNode {
               <AttachmentActions><AttachmentAction aria-label="Remove tickets.pdf"><XIcon /></AttachmentAction></AttachmentActions>
             </Attachment>
           ))}
-        </AttachmentGroup>
-        <Line>
+        </Line>
+        <AttachmentGroup>
           <Attachment orientation="vertical"><AttachmentMedia variant="image"><img src="/mark.svg" alt="" /></AttachmentMedia><AttachmentContent><AttachmentTitle>mark.svg</AttachmentTitle></AttachmentContent></Attachment>
           <Attachment size="sm"><AttachmentMedia><FileTextIcon /></AttachmentMedia><AttachmentContent><AttachmentTitle>Small</AttachmentTitle></AttachmentContent></Attachment>
           <Attachment size="xs"><AttachmentMedia><FileTextIcon /></AttachmentMedia><AttachmentContent><AttachmentTitle>Extra small</AttachmentTitle></AttachmentContent></Attachment>
-        </Line>
+        </AttachmentGroup>
       </Piece>
     </>
   );
