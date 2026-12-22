@@ -180,7 +180,7 @@ export namespace Submon {
     if (!MADE) {
       db.transaction(() => {
         Object.entries(TABLES).forEach(([name, columns]) => fit(db, name, columns));
-      })();
+      }).immediate();
       MADE = true;
     }
     return db;
@@ -295,7 +295,7 @@ export namespace Submon {
       // at: later with each change, so the app sees each one
       db.query("update submons set ack = ?, at = max(at + 1, ?) where id = ?").run(told.seq, Date.now(), id);
       return out;
-    })();
+    }).immediate();
   }
 
   function taken(db: Database, s: Submon, { seq, ev }: Told, jobs: Jobs): Effect[] {
@@ -428,7 +428,7 @@ export namespace Submon {
         return null;
       }
       return [{ do: "over" as const }, ...(note === null ? [] : noted(db, s, note.about, to, note.text, jobs)), ...(s.lead !== null && (by === "failed" || note !== null) ? settled(db, s.lead, jobs) : [])];
-    })();
+    }).immediate();
   }
 
   // a new run (message) or, without, the latest run tried again; says: the
@@ -436,7 +436,7 @@ export namespace Submon {
   // is at work, or has none
   export function again(id: SubmonId, message: string | null, says: string[] = []): SubmonRun | null {
     const db = opened();
-    return db.transaction(() => rerun(db, id, message, says))();
+    return db.transaction(() => rerun(db, id, message, says)).immediate();
   }
 
   // its latest run tried again on a new holder while it's at work (its
@@ -452,7 +452,7 @@ export namespace Submon {
       db.query("update submons set unit = '', sock = '', at = max(at + 1, ?) where id = ?").run(Date.now(), id);
       db.query("update submon_runs set status = 'running', attempts = attempts + 1, why = '', ended = null where submon = ? and n = ?").run(id, last.n);
       return run(id);
-    })();
+    }).immediate();
   }
 
   function rerun(db: Database, id: SubmonId, message: string | null, says: string[]): SubmonRun | null {
@@ -592,7 +592,7 @@ export namespace Submon {
         db.query("update submon_timers set timer = ? where id = ?").run(JSON.stringify(timer_stored(next)), id);
       }
       return kept(db, { id: "timer " + timer.id + " " + timer.at, mon, submon, text: timer_say(timer, at) });
-    }))();
+    })).immediate();
   }
 
   // a submon stood down: its schedules cancelled and the wakes not yet

@@ -92,7 +92,7 @@ export namespace Cleanup {
       if (typeof Todo.change(mon, { action: "add", items: [{ ...item, state: "waiting", topic: TOPIC }] }) !== "string") {
         keys.forEach((k) => db.query("insert or ignore into cleanup (key, at) values (?, ?)").run(k, now));
       }
-    })();
+    }).immediate();
   }
 
   function asked(r: { name: string; submon: SubmonId; why: string }): { text: string; note: string; options: string[] } {

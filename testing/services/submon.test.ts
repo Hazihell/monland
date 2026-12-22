@@ -295,3 +295,27 @@ test("messages a later version kept in a mode this one doesn't know, or taken in
   expect(told(s, 1, { k: "end", ok: true, text: "Done." }).map((f) => f.do)).toEqual(["over", "next"]);
   expect(Submon.run(s.id)).toMatchObject({ n: 2, message: "And the tests.", status: "running" });
 });
+
+test("events are taken in while another process writes to the database, each waiting its turn", async () => {
+  const s = submon("busy");
+  const writer = Bun.spawn(["bun", "-e", `
+    const db = new (require("bun:sqlite").Database)(process.argv[1]);
+    db.run("pragma busy_timeout = 10000");
+    db.run("create table if not exists other (n)");
+    console.log("writes");
+    for (;;) {
+      db.run("insert into other values (1)");
+      await Bun.sleep(1);
+    }
+  `, path.join(DIR, "monhive.db")], { stdout: "pipe" });
+  await writer.stdout.getReader().read();
+  try {
+    for (let seq = 1; seq <= 5000; seq++) {
+      told(s, seq, { k: "text", text: "line " + seq });
+    }
+  } finally {
+    writer.kill();
+    await writer.exited;
+  }
+  expect(Submon.get(s.id)).toMatchObject({ ack: 5000, last: "line 5000" });
+});
