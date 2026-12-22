@@ -90,7 +90,6 @@ afterEach(() => {
   setSystemTime();
 });
 
-// a chat with one message, its mon at work
 function working(thinking = true): ReturnType<typeof view_new> {
   const v = view_new("a");
   view_hear(v, view_copy(v, 0)[0]);

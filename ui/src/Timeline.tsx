@@ -10,7 +10,6 @@ import { items_of, rose_keep, Row, useWork, type Item } from "./Rows.tsx";
 
 // more items than this coming at once stay still
 const FEW = 3;
-// how far from the end still counts as there, in px
 const NEAR = 48;
 
 const said = (item: Item): boolean => item.row.$ === "Msg" && item.row.kind === "user";

@@ -140,7 +140,6 @@ function indent(line: string): number {
   return w;
 }
 
-// its long lines go on under their own text, past the line's start
 const HANG = "*:block *:ps-(--hang) *:-indent-(--hang)";
 
 function Code({ lang, text }: { lang: string; text: string }): ReactNode {

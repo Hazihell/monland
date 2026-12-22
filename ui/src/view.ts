@@ -26,9 +26,7 @@ const MOVED_AS = new RegExp("\\" + MOVED + "\\d+ s as job (\\w+), pid ", "g");
 
 // what the view holds of one mon's chat
 const CHAT = ["busy", "wait", "importing", "limit", "queue", "sent", "sums", "again", "timers", "todo", "conversation", "bg", "pick", "mcp", "skills", "parts", "turn", "nodes", "whole", "firsts", "open", "live", "thoughts", "asides"] as const;
-// a thinking part while it streams or until its entry comes: when its first
-// piece came, and when what the model went on with did
-type Thought = { live: Live; from: number; to: number | null };
+type Thought = { live: Live; began: number; ended: number | null };
 
 type Chat = { [K in (typeof CHAT)[number]]: View[K] };
 
@@ -505,17 +503,17 @@ function thoughts_time(v: View): void {
     }
     let thought = v.thoughts.find((t) => t.live === l);
     if (thought === undefined) {
-      thought = { live: l, from: now, to: null };
+      thought = { live: l, began: now, ended: null };
       v.thoughts.push(thought);
     }
     if (k < v.live.length - 1) {
-      thought.to ??= now;
+      thought.ended ??= now;
     }
   });
 }
 
 function took(thought: Thought | undefined): number | null {
-  return thought === undefined ? null : Math.max(1, Math.round(((thought.to ?? Date.now()) - thought.from) / 1000));
+  return thought === undefined ? null : Math.max(1, Math.round(((thought.ended ?? Date.now()) - thought.began) / 1000));
 }
 
 // a tool call of the turn going on with no result yet runs
@@ -630,13 +628,13 @@ function view_models(pick: Pick, v: View): Choice[] {
   const offered = Pick.options(pick, "model", v).map(([, to]) => to);
   const at = offered.findIndex((to) => head(to) === head(pick));
   const all = offered.some((to) => key(to) === key(pick)) ? offered : offered.toSpliced(at < 0 ? offered.length : at, 0, pick);
-  return all.map((to, i) => ({
+  return all.map((to) => ({
     text   : to.profile ?? Pick.title(to, v),
     note   : to.profile === undefined ? Pick.note(to, v) : null,
     to     : key(to),
     move   : "model",
     here   : key(to) === key(pick),
-    vendor : i === 0 || head(all[i - 1]) !== head(to) ? head(to) : null,
+    vendor : head(to),
   }));
 }
 
@@ -669,12 +667,11 @@ function view_entry(v: View, msg: Server & { $: "entry" }): void {
     }
   } else if (last !== undefined) {
     const at = last[0] + last[1] - 1;
-    v.asides.set(at, [...(v.asides.get(at) ?? []), msg.kind === "mind" ? mind_row(msg.text, thought_ended(v, msg.text)) : Cap(msg.text)]);
+    v.asides.set(at, [...(v.asides.get(at) ?? []), msg.kind === "mind" ? mind_row(msg.text, thought_take(v, msg.text)) : Cap(msg.text)]);
   }
 }
 
-// how long the thinking whose entry came took: null when none of it streamed
-function thought_ended(v: View, text: string): number | null {
+function thought_take(v: View, text: string): number | null {
   const at = v.thoughts.findIndex((t) => text.trim().startsWith(t.live.text.trim()));
   return took(v.thoughts.splice(0, at + 1).at(-1));
 }

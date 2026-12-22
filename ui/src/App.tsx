@@ -23,8 +23,7 @@ const Settings  = lazyRouteComponent(() => import("./Settings.tsx"), "Settings")
 const SubmonPage  = lazyRouteComponent(() => import("./Submon.tsx"), "SubmonPage");
 
 const NOTE = 6000;
-// how long the mouse rests on a button before it says what it is
-const HINT = 500;
+const HINT_DELAY = 500;
 // the face over a chat, in px: .isl's height
 const FACE = 76;
 // the intro's two scenes, then its fade
@@ -202,7 +201,7 @@ function Shell(): ReactNode {
     return null;
   }
   return (
-    <TooltipProvider delay={HINT}>
+    <TooltipProvider delay={HINT_DELAY}>
       <div className={"shell" + (split ? " split" : "") + tucked + (offline ? " offline" : "")}>
         <div ref={setAurora} className="aurora"><i /><i /><i /></div>
         {signed === "in" ? <>{split ? <aside id="mons" className="side" inert={!listed}><Mons side /></aside> : null}<Outlet />{split ? <Tuck shown={listed} /> : null}</> : <div className="flex h-full"><SignIn /></div>}

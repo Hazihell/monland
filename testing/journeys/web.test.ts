@@ -514,6 +514,30 @@ test.concurrent("the owner sees a submon's todo list folded to what it works on 
   await k.kill();
 });
 
+test.concurrent("archiving a submon asks first, and once more, saying why, when it has work found nowhere else", async () => {
+  const k = await Monhive.up();
+  const t = tag();
+  const [s] = await k.submons({ task: t + ": rest", name: "rest", repo: repo(), base: "main", memory: false });
+  await s.status("done");
+  fs.writeFileSync(path.join((await s.page()).worktree, "draft.md"), "Not saved anywhere else.");
+  const page = await phone(k, true);
+  await page.goto(k.url + "/m/" + k.mon + "/s/" + s.id);
+  const archived = async () => (await s.page()).archived;
+
+  await page.getByRole("button", { name: "Archive" }).tap();
+  await page.getByRole("alertdialog", { name: "Archive rest?" }).getByRole("button", { name: "Cancel" }).tap();
+  await page.getByRole("alertdialog").waitFor({ state: "detached" });
+  expect(await archived()).toBe(false);
+  await page.getByRole("button", { name: "Archive" }).tap();
+  await page.getByRole("alertdialog", { name: "Archive rest?" }).getByRole("button", { name: "Archive" }).tap();
+  const again = page.getByRole("alertdialog", { name: "Archive it anyway?" });
+  await again.getByText("1 file not committed").waitFor();
+  expect(await archived()).toBe(false);
+  await again.getByRole("button", { name: "Archive anyway" }).tap();
+  await until("the submon archived", archived);
+  await k.kill();
+});
+
 test.concurrent("the owner sees every mon's items waiting on them, grouped by mon and oldest first, a link shortened to its host and path with the whole of it on hover, and adds one to a chat", async () => {
   const k = await Monhive.up();
   const t = tag();

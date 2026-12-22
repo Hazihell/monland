@@ -231,7 +231,6 @@ function Plan({ id, todo }: { id: string; todo: Item[] }): ReactNode {
   );
 }
 
-// asks before it archives, and once more, saying why, when the server would lose work by it
 function Archive({ id, name, done }: { id: string; name: string; done: () => void }): ReactNode {
   const [open, setOpen] = useState(false);
   const [why, setWhy] = useState<string | null>(null);

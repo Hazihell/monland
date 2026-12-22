@@ -21,7 +21,6 @@ export function viewer_open(img: HTMLImageElement): void {
   useViewer.setState({ pics, at: Math.max(0, all.indexOf(img)), open: true });
 }
 
-// a picture or a video of the chat, at its own size
 function Framed({ className, children }: { className?: string; children: ReactNode }): ReactNode {
   return (
     <Attachment orientation="vertical" className="w-fit overflow-hidden rounded-2xl border-0 bg-transparent has-data-[slot=attachment-media]:p-0">

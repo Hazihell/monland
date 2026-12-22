@@ -157,8 +157,7 @@ function Level(): ReactNode {
   );
 }
 
-// choices short enough to stand side by side
-const SIDE = "min-w-0 max-w-full flex-1 basis-auto justify-center px-2.5 pointer-coarse:min-h-11 data-checked:bg-accent *:data-[slot$=indicator]:hidden";
+const BESIDE = "min-w-0 max-w-full flex-1 basis-auto justify-center px-2.5 pointer-coarse:min-h-11 data-checked:bg-accent *:data-[slot$=indicator]:hidden";
 
 // the model, effort, speed and memory mode of the chat, over the box
 function Knobs({ box }: { box: React.RefObject<HTMLElement | null> }): ReactNode {
@@ -174,22 +173,22 @@ function Knobs({ box }: { box: React.RefObject<HTMLElement | null> }): ReactNode
       {shown.filter((k) => k !== model).map((k) => (
         <DropdownMenuRadioGroup key={k.move} className="flex flex-wrap gap-1 pb-1.5" value={here(k)} onValueChange={move(k)}>
           <DropdownMenuLabel className="w-full pb-1 capitalize">{k.move}</DropdownMenuLabel>
-          {k.choices.map((c) => <DropdownMenuRadioItem key={c.to} value={c.to} className={SIDE}><span className="truncate">{c.text}{c.note === null ? null : <small> {c.note}</small>}</span></DropdownMenuRadioItem>)}
+          {k.choices.map((c) => <DropdownMenuRadioItem key={c.to} value={c.to} className={BESIDE}><span className="truncate">{c.text}{c.note === null ? null : <small> {c.note}</small>}</span></DropdownMenuRadioItem>)}
           {k.free ? <Level /> : null}
         </DropdownMenuRadioGroup>
       ))}
       <DropdownMenuRadioGroup className="flex flex-wrap gap-1 pb-1.5" value={memory} onValueChange={(to: number) => to === memory || act({ $: "Conversation", on: to === 1 })}>
         <DropdownMenuLabel className="w-full pb-1">Memory</DropdownMenuLabel>
-        {MODES.map(([name], k) => <DropdownMenuRadioItem key={name} value={k} className={SIDE}>{name}</DropdownMenuRadioItem>)}
+        {MODES.map(([name], k) => <DropdownMenuRadioItem key={name} value={k} className={BESIDE}>{name}</DropdownMenuRadioItem>)}
         <p className="px-3 pt-1 text-xs text-muted-foreground">{MODES[memory][1]}{talk?.meter ? " Context " + View.conversation_percent(talk.meter) + "% used." : ""}</p>
       </DropdownMenuRadioGroup>
       {model === undefined ? null : (
         <DropdownMenuRadioGroup className="flex min-h-28 shrink! flex-col" value={here(model)} onValueChange={move(model)}>
           <DropdownMenuLabel className="pb-1">Model</DropdownMenuLabel>
           <div className="min-h-0 scroll-fade overflow-y-auto overscroll-contain">
-            {sold(model.choices).map(([vendor, choices]) => (
+            {[...Map.groupBy(model.choices, (c) => c.vendor)].map(([vendor, choices]) => (
               <DropdownMenuGroup key={vendor}>
-                {vendor === "" ? null : <DropdownMenuLabel className="pt-1.5 pb-1">{vendor}</DropdownMenuLabel>}
+                <DropdownMenuLabel className="pt-1.5 pb-1">{vendor}</DropdownMenuLabel>
                 {choices.map((c) => <DropdownMenuRadioItem key={c.to} value={c.to} closeOnClick className="pointer-coarse:min-h-11"><span>{c.text}{c.note === null ? null : <small className="text-muted-foreground"> {c.note}</small>}</span></DropdownMenuRadioItem>)}
               </DropdownMenuGroup>
             ))}
@@ -198,20 +197,6 @@ function Knobs({ box }: { box: React.RefObject<HTMLElement | null> }): ReactNode
       )}
     </DropdownMenuContent>
   );
-}
-
-// the models under the vendor that sells them: the first of each names it
-function sold(choices: View.Knob["choices"]): Array<[string, View.Knob["choices"]]> {
-  const out: Array<[string, View.Knob["choices"]]> = [];
-  for (const c of choices) {
-    const last = out.at(-1);
-    if (last === undefined || c.vendor !== null) {
-      out.push([c.vendor ?? "", [c]]);
-    } else {
-      last[1].push(c);
-    }
-  }
-  return out;
 }
 
 // the skills a / at the start of the text calls, as it is typed: a tap or

@@ -261,9 +261,8 @@ function WorkHead({ row }: { row: Work }): ReactNode {
   );
 }
 
-// a tool call, its input and result under it once opened; path: its gist is one, whose end says most
-export function ToolLine({ icon, name, gist, path = false, state, children, aside = null }: {
-  icon: string; name: string; gist: string; path?: boolean; state: "running" | "error" | undefined; children: ReactNode; aside?: ReactNode;
+export function ToolLine({ icon, name, gist, keep_end = false, state, children, aside = null }: {
+  icon: string; name: string; gist: string; keep_end?: boolean; state: "running" | "error" | undefined; children: ReactNode; aside?: ReactNode;
 }): ReactNode {
   return (
     <TraceCollapsible>
@@ -271,7 +270,7 @@ export function ToolLine({ icon, name, gist, path = false, state, children, asid
         <TraceLine status={state}>
           <TraceIcon><ToolIcon name={icon} /></TraceIcon>
           {name === "" ? null : <TraceTitle className="shrink-0 font-medium">{name}</TraceTitle>}
-          <span className={cn("min-w-0 truncate font-mono text-xs", path && "text-left [direction:rtl]")}><bdi>{gist}</bdi></span>
+          <span className={cn("min-w-0 truncate font-mono text-xs", keep_end && "text-left [direction:rtl]")}><bdi>{gist}</bdi></span>
           {aside}
           {state === "error" ? <XCircleIcon weight="fill" className="size-4 shrink-0" aria-label="Failed" /> : null}
         </TraceLine>
@@ -289,7 +288,7 @@ function Line({ row }: { row: Of<"Line"> }): ReactNode {
       icon={c.name}
       name={c.name}
       gist={c.head.trim().replace(/\s*\n\s*/g, " ")}
-      path={c.name === "write" || c.name === "edit"}
+      keep_end={c.name === "write" || c.name === "edit"}
       state={row.phase !== undefined ? "running" : failed(row) ? "error" : undefined}
       aside={<>{lines === null ? null : <Changed n={lines} />}{c.device === "" ? null : <TraceDescription>{c.device}</TraceDescription>}</>}
     >
@@ -355,7 +354,6 @@ export function rose_keep(keys: ReadonlySet<string>): void {
   [...ROSE].filter((key) => !keys.has(key)).forEach((key) => ROSE.delete(key));
 }
 
-// a row's place in the column of the chat
 export function Place({ depth = 0, thin = false, rise = false, children }: { depth?: number; thin?: boolean; rise?: boolean; children: ReactNode }): ReactNode {
   return (
     <div data-slot="row" className={cn("mx-auto max-w-[calc(var(--line)+2*var(--side))] ps-[calc(var(--side)+var(--depth)*0.75rem)] pe-(--side) wrap-anywhere", thin ? "py-0.5" : "py-2", rise && "animate-in duration-200 ease-out slide-in-from-bottom-2")} style={{ "--depth": depth } as CSSProperties}>{children}</div>
