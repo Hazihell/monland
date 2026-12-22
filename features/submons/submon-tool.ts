@@ -29,7 +29,7 @@ import * as Names from "./names.ts";
 import { Pick, type Vendor } from "../../lib/pick.ts";
 import { Model } from "../../core/model/model.ts";
 import { Prompts, Team } from "../../core/team/team.ts";
-import type { MonId, SubmonId } from "../../lib/ids.ts";
+import { type MonId, short_id, type SubmonId } from "../../lib/ids.ts";
 import { Capacity } from "./capacity.ts";
 import { transients } from "../../core/service/service.ts";
 import { type Place, Submon, type Report } from "./submon.ts";
@@ -339,7 +339,7 @@ export namespace SubmonTool {
       return why;
     }
     fs.mkdirSync(folder, { recursive: true });
-    const id = crypto.randomUUID().slice(0, 8) as SubmonId;
+    const id = short_id(8) as SubmonId;
     const dir = path.join(DIR, id);
     fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
     if (t.place.repo !== null) {

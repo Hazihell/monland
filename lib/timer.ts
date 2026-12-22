@@ -1,6 +1,6 @@
 import { parse, rec } from "./json.ts";
 import { delivery_text } from "./delivery.ts";
-import type { DeviceName, TimerId, TokenId } from "./ids.ts";
+import { type DeviceName, short_id, type TimerId, type TokenId } from "./ids.ts";
 
 // a run timer's job: its command, run on device as a background job with
 // its mon's token in its environment, waking no one; its mon is told once
@@ -226,7 +226,7 @@ export function timer_new(args: Given, now: number): Timer | string {
   if (ms <= now) {
     return wall_show(ms, zone) + " " + zone + " has passed; it is " + wall_show(now, zone) + " there now.";
   }
-  const id = crypto.randomUUID().slice(0, 6) as TimerId;
+  const id = short_id(6) as TimerId;
   const times = { id, at: new Date(ms).toISOString(), cron: cron === null ? null : cron.trim(), zone };
   return run === null ? { ...times, $: "wake", text } : { ...times, $: "run", label: text, run };
 }

@@ -1,6 +1,7 @@
 import * as fs from "node:fs";
 import * as os from "node:os";
 import { z } from "zod";
+import { random_token } from "../../lib/ids.ts";
 import { get, text_of } from "../../lib/json.ts";
 import { RETRY } from "../../protocol/app.ts";
 import { post } from "../../lib/post.ts";
@@ -42,7 +43,7 @@ export async function signed(url: string, token: string | undefined): Promise<bo
 }
 
 export async function login(url: string, what: string): Promise<string> {
-  const key = Buffer.from(crypto.getRandomValues(new Uint8Array(32))).toString("base64url");
+  const key = random_token();
   const out = await post(url + "/api/login", { key, what });
   const ticket = get(out, "ticket");
   if (typeof ticket !== "string") {

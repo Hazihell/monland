@@ -9,7 +9,7 @@
 import { z } from "zod";
 import type { ScriptToken } from "../../protocol/app.ts";
 import { Disk } from "../disk/disk.ts";
-import type { DeviceName, LoginHash, MonId, TokenId } from "../../lib/ids.ts";
+import { type DeviceName, type LoginHash, type MonId, random_token, short_id, type TokenId } from "../../lib/ids.ts";
 import { Owner } from "./owner.ts";
 
 type Token = ScriptToken;
@@ -51,8 +51,8 @@ export namespace Token {
     const db = opened();
     const now = Date.now();
     db.query("delete from tokens where kind = 'run' and made < ?").run(now - RUN_MOST);
-    const secret = PREFIX + Owner.random();
-    const token: Token = { id: crypto.randomUUID().slice(0, 8) as TokenId, mon, name, kind, made: now, used: 0 };
+    const secret = PREFIX + random_token();
+    const token: Token = { id: short_id(8) as TokenId, mon, name, kind, made: now, used: 0 };
     db.query("insert into tokens (id, hash, mon, name, kind, made, device, login) values (?, ?, ?, ?, ?, ?, ?, ?)").run(token.id, Owner.hash(secret), mon, name, kind, now, on?.device ?? "", on?.login ?? "");
     return { token, secret };
   }

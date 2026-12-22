@@ -4,7 +4,7 @@ import { z } from "zod";
 import { Disk } from "../disk/disk.ts";
 import { get, text_of } from "../../lib/json.ts";
 import { Push } from "../push/push.ts";
-import type { LoginHash } from "../../lib/ids.ts";
+import { type LoginHash, random_token } from "../../lib/ids.ts";
 import { minute_utc } from "../../lib/time.ts";
 import type { Answer, Api } from "../../protocol/app.ts";
 
@@ -106,13 +106,9 @@ export namespace Owner {
     return open().query("select 1 from logins where hash = ? and what = 'a browser'").get(login_of(req)) !== null;
   }
 
-  export function random(): string {
-    return Buffer.from(crypto.getRandomValues(new Uint8Array(32))).toString("base64url");
-  }
-
   function ticket_of(login: LoginHash, what: string): string {
     const db = open();
-    const token = random();
+    const token = random_token();
     db.query("delete from tickets where expires < ?").run(Date.now());
     db.query("insert into tickets values (?, ?, ?)").run(hash(token), JSON.stringify({ login, what }), Date.now() + LINK);
     return token;
@@ -336,7 +332,7 @@ export namespace Owner {
       return page_login("That code didn't sign in. Check the code <code>monhive serve login</code> printed, or run it again for a new one.", to);
     }
     db.query("delete from logins where hash = ?").run(login_of(req));
-    const fresh = random();
+    const fresh = random_token();
     db.query("insert into logins values (?, ?, ?)").run(hash(fresh), "a browser", Date.now());
     return new Response(null, { status: 303, headers: { location: to, "set-cookie": COOKIE + "=" + fresh + cookie(req) } });
   }

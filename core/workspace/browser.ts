@@ -11,6 +11,7 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
 import * as config from "../config/config.ts";
+import { quoted } from "../../lib/shell.ts";
 
 export const BIN = "bin";
 export const MEDIA = "media";
@@ -27,8 +28,6 @@ const COMMANDS = ["connect", "batch", "mcp"];
 const KEPT = ["HOME", "PATH", "LANG", "TMPDIR", "XDG_RUNTIME_DIR"];
 
 const REFUSED = ["--cdp", "--auto-connect", "--profile", "--session", "--session-name", "--namespace", "--config", "--provider", "-p", "--executable-path", "--headed", "--state", "--restore", "--extension", "--args"];
-
-const quote = (s: string) => "'" + s.replaceAll("'", "'\\''") + "'";
 
 export namespace Browser {
 
@@ -50,7 +49,7 @@ export namespace Browser {
     fs.mkdirSync(path.join(dir, BIN), { recursive: true });
     fs.mkdirSync(media, { recursive: true });
     fs.writeFileSync(path.join(dir, SETTINGS), "{}\n");
-    const env = KEPT.flatMap((k) => (process.env[k] ? [k + "=" + quote(process.env[k])] : []));
+    const env = KEPT.flatMap((k) => (process.env[k] ? [k + "=" + quoted(process.env[k])] : []));
     const flags = ["--session", id, "--namespace", NAMESPACE, "--profile", path.join(dir, PROFILE), "--config", path.join(dir, SETTINGS), "--no-auto-connect", "--idle-timeout", IDLE];
     const text = [
       "#!/bin/sh",
@@ -59,8 +58,8 @@ export namespace Browser {
       "    " + [...COMMANDS, ...REFUSED.flatMap((f) => [f, f + "=*"])].join("|") + ") echo \"browser: '$a' isn't taken here: this is your own browser, it connects to no other and takes one command at a time\" >&2; exit 2;;",
       "  esac",
       "done",
-      "cd " + quote(media) + " || exit 1",
-      "exec env -i " + env.join(" ") + " " + quote(exe) + " " + flags.map(quote).join(" ") + " \"$@\"",
+      "cd " + quoted(media) + " || exit 1",
+      "exec env -i " + env.join(" ") + " " + quoted(exe) + " " + flags.map(quoted).join(" ") + " \"$@\"",
       "",
     ].join("\n");
     fs.writeFileSync(script(dir), text, { mode: 0o700 });

@@ -2,6 +2,7 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { err_code, err_why } from "../../lib/err.ts";
+import { quoted } from "../../lib/shell.ts";
 import { until } from "../../lib/wait.ts";
 
 export type Part = "serve" | "device";
@@ -277,7 +278,7 @@ async function mac_start(part: Part, args: string[], env: Record<string, string>
   if (loaded && was === text) {
     run(["launchctl", "kickstart", "-k", job]);
   } else {
-    const again = (loaded ? "launchctl bootout '" + job + "' 2>/dev/null; " : "") + "launchctl bootstrap gui/" + uid() + " '" + file.replace(/'/g, "'\\''") + "'";
+    const again = (loaded ? "launchctl bootout " + quoted(job) + " 2>/dev/null; " : "") + "launchctl bootstrap gui/" + uid() + " " + quoted(file);
     await Bun.spawn(["/bin/sh", "-c", again], { detached: true, stdio: ["ignore", "inherit", "inherit"] }).exited;
   }
   step("LaunchAgent started");

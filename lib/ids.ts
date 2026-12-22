@@ -17,3 +17,11 @@ export type LoginHash = Id<"LoginHash">;
 export const MON_ID = "[a-z0-9]{1,16}";
 
 export const SUBMON_ID = "[0-9a-f]{8}";
+
+export function short_id(length: number): string {
+  return crypto.randomUUID().slice(0, length);
+}
+
+export function random_token(): string {
+  return Buffer.from(crypto.getRandomValues(new Uint8Array(32))).toString("base64url");
+}
