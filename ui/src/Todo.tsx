@@ -1,9 +1,8 @@
 import { CaretRightIcon, CheckIcon, HandPalmIcon, PlusIcon, TrashIcon } from "@phosphor-icons/react";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
-import { text_of } from "../../lib/json.ts";
 import * as Md from "../../lib/md.ts";
 import type { TodoItem as Item } from "../../protocol/app.ts";
-import { post } from "../../lib/post.ts";
+import { api, failure, posting } from "./api.ts";
 import { short_links, Spans } from "./Markdown.tsx";
 import { note } from "./monhive.ts";
 import { useGone } from "./leaving.ts";
@@ -23,7 +22,7 @@ const SAYS: Record<Item["state"], string> = { open: "Open: ", doing: "Doing: ", 
 // that comes meanwhile doesn't take it back. The list a change answers with
 // shows till the next one comes; one that came before the answer may be the
 // newer of the two, so it stays, with the tick over it till the next
-export function useTodo(server: Item[], url: string): [Item[], Send] {
+export function useTodo(server: Item[], route: "/api/mons/:id/todo" | "/api/submons/:id/todo", id: string): [Item[], Send] {
   const [ours, setOurs] = useState<{ base: Item[]; items: Item[] } | null>(null);
   const [ticks, setTicks] = useState<Tick[]>([]);
   const now = useRef(server);
@@ -43,16 +42,16 @@ export function useTodo(server: Item[], url: string): [Item[], Send] {
       setTicks((t) => [...t, tick]);
     }
     const was = now.current;
-    const out = await post(url, args);
+    const got = await api(route, { id, init: posting(args) });
     const list = now.current;
     if (tick !== null) {
-      setTicks((t) => [...t.filter((x) => x !== tick && (x.over === "sending" || x.over === list)), ...(out.ok === true && list !== was ? [{ ...tick, over: list }] : [])]);
+      setTicks((t) => [...t.filter((x) => x !== tick && (x.over === "sending" || x.over === list)), ...(got.ok && list !== was ? [{ ...tick, over: list }] : [])]);
     }
-    if (out.ok !== true) {
-      note(text_of(out.error, "Could not change the list."));
+    if (!got.ok) {
+      note(failure(got));
     }
-    setOurs(out.ok === true && list === was ? { base: list, items: out.todo as Item[] } : null);
-    return out.ok === true;
+    setOurs(got.ok && list === was ? { base: list, items: got.data.todo } : null);
+    return got.ok;
   };
   return [all, send];
 }

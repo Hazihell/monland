@@ -82,7 +82,7 @@ export function Todos({ mon }: { mon: string }): ReactNode {
 }
 
 function HeldTodos({ mon }: { mon: string }): ReactNode {
-  const [items, send] = useTodo(useMonhive((s) => s.todo), "/api/mons/" + mon + "/todo");
+  const [items, send] = useTodo(useMonhive((s) => s.todo), "/api/mons/:id/todo", mon);
   return <TodoList items={items} send={send} mon={mon} />;
 }
 

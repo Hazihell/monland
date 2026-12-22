@@ -266,8 +266,10 @@ export type Api = {
   "/api/mons/:id"        : Answer;
   "/api/mons/:id/left"   : { left: string[] };
   "/api/mons/:id/prompts": PromptHistory;
+  "/api/mons/:id/todo"   : { todo: TodoItem[] };
   "/api/instructions"    : PromptHistory;
   "/api/submons/:id"     : SubmonDetail;
+  "/api/submons/:id/todo": { todo: TodoItem[] };
   "/api/act"             : Answer;
   "/api/media"           : { name: string; url: string };
   "/api/tree"            : TreeMeta | (TreeCard | null)[];

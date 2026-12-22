@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { TODO_STATES, type TodoItem as Item } from "../../protocol/app.ts";
+import { type Api, TODO_STATES, type TodoItem as Item } from "../../protocol/app.ts";
 import type { Block, Out } from "../../protocol/model.ts";
 import { Disk } from "../../core/disk/disk.ts";
 import { tool_def } from "../../core/tools/tools.ts";
@@ -217,7 +217,7 @@ export namespace Todo {
   export const ROUTE = posted(MON_TODO, (x) => asked(x, false), (given, _req, p) => {
     const id = MON_TODO.exec(p)?.[1] ?? "";
     const items = Team.get(id) === null ? "No mon " + id + "." : change(id, given);
-    return typeof items === "string" ? Response.json({ error: items }, { status: 400 }) : Response.json({ todo: items });
+    return typeof items === "string" ? Response.json({ error: items }, { status: 400 }) : Response.json({ todo: items } satisfies Api["/api/mons/:id/todo"]);
   }, (_req, p) => {
     const id = MON_TODO.exec(p)?.[1] ?? "";
     return Team.get(id) === null ? Response.json({ error: "No mon " + id + "." }, { status: 400 }) : new Response("a mon is edited with a POST", { status: 405 });

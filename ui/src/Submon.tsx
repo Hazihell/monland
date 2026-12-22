@@ -237,7 +237,7 @@ function Kin({ mon, row, submons, timers, now }: { mon: string; row: SubmonRow; 
 }
 
 function Plan({ id, todo }: { id: string; todo: Item[] }): ReactNode {
-  const [items, send] = useTodo(todo, "/api/submons/" + id + "/todo");
+  const [items, send] = useTodo(todo, "/api/submons/:id/todo", id);
   const [open, setOpen] = useState(false);
   const at = items.find((i) => i.state === "doing") ?? items.find((i) => i.state === "open");
   return (
