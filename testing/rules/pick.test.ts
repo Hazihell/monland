@@ -70,6 +70,19 @@ test("a model of another provider's, a part of a name or a profile is found thou
   expect(Pick.label(Pick.to_model(pick("openai-api:gpt-9-vega:low:slow"), "opus", offer) ?? pick("claude-sub:haiku-7::slow"))).toBe("claude-sub:latest-opus:low:slow");
 });
 
+test("a profile named as a family or a model is what its name picks; the model it's named as is picked with its vendor", () => {
+  const named = ["opus", "default", "latest-sonnet", "opus-7.1"];
+  const offer: Offer = { ...OFFER, profiles: Object.fromEntries(named.map((name) => [name, [{ vendor: "claude-sub", model: { $: "exact", label: "haiku-7" } }]])) };
+  const to = (from: string, name: string) => {
+    const got = Pick.moved(pick(from), "model", offer, name);
+    return typeof got === "string" ? got : [got.profile, Pick.name(got)];
+  };
+  for (const from of ["claude-sub:sonnet-7.1:low:slow", "openai-api:gpt-9-vega:low:slow", "claude-api:sonnet-8:low:slow"]) {
+    expect(named.map((name) => to(from, name))).toEqual(named.map((name) => [name, "haiku-7"]));
+    expect(["claude-sub:opus", "claude-sub:latest-sonnet", "claude-sub:opus-7.1", "sonnet"].map((name) => to(from, name))).toEqual([[undefined, "latest-opus"], [undefined, "latest-sonnet"], [undefined, "opus-7.1"], [undefined, "latest-sonnet"]]);
+  }
+});
+
 test("a pick moved to another model leaves its fast speed behind", () => {
   expect(moved("openai-api:gpt-9-vega:low:fast", "model", "gpt-9-vega")).toBe("openai-api:gpt-9-vega:low:fast");
   expect(moved("openai-api:gpt-9-lyra:low:fast", "model", "gpt-9-vega")).toBe("openai-api:gpt-9-vega:low:slow");

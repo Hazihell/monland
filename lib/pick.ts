@@ -216,7 +216,7 @@ export namespace Pick {
     const same = list.filter(([part, p]) => part === to || (move === "model" && p.profile === undefined && names(p, offer).some((x) => x === to || x === latest(to))));
     const like = list.filter(([part]) => part.toLowerCase().includes(to.toLowerCase()));
     const one  = like.length === 1 ? like[0] : like.filter(mine).length === 1 ? like.find(mine) : undefined;
-    const hit  = same.find(mine) ?? same[0] ?? (move === "effort" ? undefined : one);
+    const hit  = same.find(([, p]) => p.profile !== undefined) ?? same.find(mine) ?? same[0] ?? (move === "effort" ? undefined : one);
     return hit === undefined ? untold(pick, move, offer, to) ?? one?.[1] ?? null : at_home(pick, hit[1], offer, to);
   }
 
