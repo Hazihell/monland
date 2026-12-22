@@ -562,6 +562,19 @@ test.concurrent("a change to a todo item that is refused says why where the owne
   await k.kill();
 });
 
+test.concurrent("on a phone the mon's menu opens over a note that is up, its first places in reach", async () => {
+  const k = await Monhive.up();
+  const page = await phone(k, true);
+  await page.goto(k.url + "/m/" + k.mon);
+  await page.getByRole("textbox", { name: "Message Monhive" }).fill("/nope");
+  await page.getByRole("button", { name: "Send" }).tap();
+  await page.getByText(/is no command or skill/).first().waitFor();
+  await page.getByRole("button", { name: "Monhive", exact: true }).tap();
+  await page.getByRole("menuitem", { name: "Todo" }).tap({ timeout: 4000 });
+  await page.waitForURL("**/todo");
+  await k.kill();
+});
+
 test.concurrent("a page older than its server loads itself again, a note up or not", async () => {
   const k = await Monhive.up();
   const page = await phone(k, true);
