@@ -12,18 +12,19 @@ import * as fs from "node:fs";
 import * as net from "node:net";
 import * as path from "node:path";
 import { z } from "zod";
-import * as config from "../config/config.ts";
 import { Limit } from "../model/model.ts";
 import { tool_def } from "../tools/tools.ts";
 import { err_why } from "../../lib/err.ts";
 import { Hold, START, type Begin, type Start } from "./hold.ts";
 import { active, command, halt, transient } from "../service/service.ts";
 import { Wire, type FromHold, type Told, type ToHold } from "../../protocol/hold.ts";
+import { DATA_DIR, variables_set } from "../../lib/env.ts";
 export { Hold, START } from "./hold.ts";
 
 // a holder as its runner keeps it: the id it goes by, its folder (with its
 // log), and the unit and socket of its latest launch ("": none yet)
-export type Holder = { id: string; dir: string; unit: string; sock: string };
+export const HOLDER = z.looseObject({ id: z.string(), dir: z.string(), unit: z.string(), sock: z.string() });
+export type Holder = z.infer<typeof HOLDER>;
 
 // holder: the holder of id while it's to be linked to (its run live), with
 // the last of its events taken in; null: none. told: an event, taken in
@@ -52,8 +53,10 @@ type Link = { sock: net.Socket | null; tries: number; timer: Timer | null };
 // how long, at most, between tries to reach a holder that runs
 const RETRY = 5000;
 
+const FAILED_RETRY = 1000;
+
 // the variables a holder works with, from the server's
-const ENV = ["PATH", "LANG", "SHELL", "SSH_AUTH_SOCK", "XDG_CONFIG_HOME", "XDG_DATA_HOME", "NODE_EXTRA_CA_CERTS"];
+const PASSED = ["PATH", "LANG", "SHELL", "SSH_AUTH_SOCK", "XDG_CONFIG_HOME", "XDG_DATA_HOME", "NODE_EXTRA_CA_CERTS"];
 
 const LINKS = new Map<string, Link>();
 
@@ -88,18 +91,22 @@ export namespace Holders {
   }
 
   // the unit and socket of a holder's launch n
-  export function named(id: string, dir: string, n: number): Holder {
+  export function named({ id, dir, n }: { id: string; dir: string; n: number }): Holder {
     return { id, dir, unit: "monhive-hold-" + id + "-" + n, sock: path.join(dir, "hold-" + n + ".sock") };
   }
 
   // a holder found at the server's start: linked to again if it runs,
   // else taken as gone
   export function adopt(id: string): void {
-    const linked = runner(id).holder(id);
-    if (linked !== null && alive(linked.holder)) {
-      link(id);
-    } else {
-      gone(id);
+    try {
+      const linked = runner(id).holder(id);
+      if (linked !== null && alive(linked.holder)) {
+        link(id);
+      } else {
+        gone(id);
+      }
+    } catch (err) {
+      relink_later(id, err);
     }
   }
 
@@ -107,7 +114,7 @@ export namespace Holders {
   export function launch(h: Holder, about: string, start: Begin): string | null {
     const begin: Start = { ...start, sock: h.sock };
     fs.writeFileSync(path.join(h.dir, START), JSON.stringify(begin, null, 1) + "\n", { mode: 0o600 });
-    const env = { ...Object.fromEntries(ENV.flatMap((k) => (process.env[k] ? [[k, process.env[k]]] : []))), MONHIVE_DIR: config.DIR };
+    const env = { ...variables_set(PASSED), MONHIVE_DIR: DATA_DIR };
     const why = transient({ name: h.unit, dir: h.dir }, about, [...command(), "hold", h.dir], env);
     if (why === null) {
       unlink(h.id);
@@ -161,10 +168,13 @@ export namespace Holders {
       Wire.send(sock, { $: "hello", ack: runner(id).holder(id)?.ack ?? 0 });
     });
     sock.on("data", Wire.lines(Wire.from_hold, (msg) => {
+      if (l.sock !== sock) {
+        return;
+      }
       try {
         got(id, sock, msg);
       } catch (err) {
-        console.error("monhive: holder " + id + ": " + err_why(err));
+        relink_later(id, err);
       }
     }));
     sock.on("error", () => {});
@@ -195,13 +205,24 @@ export namespace Holders {
       return;
     }
     l.tries += 1;
+    adopt_in(id, Math.min(RETRY, 100 * l.tries));
+  }
+
+  function relink_later(id: string, err: unknown): void {
+    console.error("monhive: holder " + id + ": " + err_why(err));
+    unlink(id);
+    adopt_in(id, FAILED_RETRY);
+  }
+
+  function adopt_in(id: string, wait: number): void {
+    const l = link_of(id);
     clearTimeout(l.timer ?? undefined);
     l.timer = setTimeout(() => {
       l.timer = null;
       if (l.sock === null) {
         adopt(id);
       }
-    }, Math.min(RETRY, 100 * l.tries));
+    }, wait);
   }
 
   // what its log holds past the last ack taken in, then its runner told

@@ -1,16 +1,22 @@
 import { create } from "zustand";
 import { get, parse as parsed } from "../../lib/json.ts";
-import type { Timer } from "../../lib/timer.ts";
+import { MON_ID } from "../../lib/ids.ts";
+import type { StoredTimer } from "../../lib/timer.ts";
+import { until } from "../../lib/wait.ts";
 import * as View from "./view.ts";
+import { api } from "./api.ts";
 import { ACTIVE, type Answer, type BgJob, IDLE, type MonRow, type McpSwitch, type Progress, RETRY, type Server, type SubmonRow, type Slash, type Conversation, type TodoItem as Item, type Waiting, WIRE } from "../../protocol/app.ts";
 import type { Mood } from "./Avatar.tsx";
 import { push_clear, push_keep } from "./push.ts";
+
+// a note goes by itself; stale stays, with a button that loads the page again
+type Banner = { $: "note" | "stale"; text: string };
 
 // what the screen draws: taken from the view at most once a frame, so a
 // reply streaming in costs one render a frame however many pieces come;
 // rows are the chat's, tail what streams in and waits after them
 type Monhive = {
-  signed    : boolean | null;
+  signed    : "unknown" | "in" | "out";
   mon     : string;
   loaded    : boolean;
   // the chat held is all the link's own, not this browser's copy of it
@@ -21,7 +27,7 @@ type Monhive = {
   tail      : View.Row[];
   stoppable : boolean;
   mood      : Mood;
-  timers    : Timer[];
+  timers    : StoredTimer[];
   todo      : Item[];
   jobs      : BgJob[];
   talk      : Conversation | null;
@@ -30,14 +36,12 @@ type Monhive = {
   skills    : Slash[];
   hearing   : boolean;
   importing : Progress | null;
-  note      : string;
-  // the note stays, with a button that loads the page again
-  stale     : boolean;
+  banner    : Banner | null;
   intro     : boolean;
   welcome   : boolean;
 };
 
-const MON = /^\/m\/([a-z0-9]{1,16})/;
+const MON = new RegExp("^/m/(" + MON_ID + ")");
 const LAST  = "monhive.mon";
 // this browser's own: that it is signed in, the team, and each chat's last
 // screens, drawn before the link is up
@@ -62,7 +66,7 @@ const v = View.view_new(MON.exec(location.pathname)?.[1] ?? localStorage.getItem
 // the chat on screen, counted read by the server while the window has focus
 const SEEN = { mon: null as string | null, at: 0, on: false, ws: null as WebSocket | null };
 
-export const useMonhive = create<Monhive>(() => ({ signed: null, mon: v.mon, loaded: false, greeted: false, offline: false, team: [], rows: [], tail: [], stoppable: false, mood: "idle", timers: [], todo: [], jobs: [], talk: null, knobs: [], mcp: [], skills: [], hearing: false, importing: null, note: "", stale: false, intro: localStorage.getItem(INTRO) === null && !new URLSearchParams(location.search).has("skip"), welcome: false }));
+export const useMonhive = create<Monhive>(() => ({ signed: "unknown", mon: v.mon, loaded: false, greeted: false, offline: false, team: [], rows: [], tail: [], stoppable: false, mood: "idle", timers: [], todo: [], jobs: [], talk: null, knobs: [], mcp: [], skills: [], hearing: false, importing: null, banner: null, intro: localStorage.getItem(INTRO) === null && !new URLSearchParams(location.search).has("skip"), welcome: false }));
 
 let due = false;
 // a piece of a reply streaming in changes only the tail: the chat's rows
@@ -138,9 +142,13 @@ function draw(rows = true): void {
   requestAnimationFrame(paint);
 }
 
+function said(text: string): Banner {
+  return { $: useMonhive.getState().banner?.$ ?? "note", text };
+}
+
 function paint(): void {
   due = false;
-  const note = v.notes.shift();
+  const text = v.notes.shift();
   const body = rows_due ? View.view_body(v) : useMonhive.getState().rows;
   rows_due = false;
   useMonhive.setState({
@@ -162,7 +170,7 @@ function paint(): void {
     skills    : v.skills,
     hearing   : v.out.some((p) => p.msg.$ === "voice"),
     importing : v.importing,
-    ...(note === undefined ? {} : { note }),
+    banner    : text === undefined ? useMonhive.getState().banner : said(text),
   });
 }
 
@@ -185,13 +193,13 @@ function hear(msg: Server): void {
       renew_due(msg.build);
     }
     if (!RENEW.due || !renew_free()) {
-      useMonhive.setState({ note: old ? OLDER : msg.text, stale: old });
+      useMonhive.setState({ banner: old ? { $: "stale", text: OLDER } : { $: "note", text: msg.text } });
     }
     draw();
     return;
   }
   if (msg.$ === "view" && v.refused !== null) {
-    useMonhive.setState({ note: "", stale: false });
+    noted();
   }
   if (msg.$ === "error") {
     v.notes.push(msg.text);
@@ -223,12 +231,12 @@ function lost(up: boolean): void {
   draw();
   setTimeout(() => draw(), View.GRACE + 100);
   if (!up) {
-    void fetch("/api/me").then((res) => {
-      if (res.status === 401) {
+    void api("/api/me").then((got) => {
+      if (!got.ok && got.status === 401) {
         copies_drop();
-        useMonhive.setState({ signed: false });
+        useMonhive.setState({ signed: "out" });
       }
-    }, () => {});
+    });
   }
 }
 
@@ -236,20 +244,22 @@ function lost(up: boolean): void {
 // reach Monhive" once it has failed for the grace offline has
 async function me(): Promise<boolean> {
   const from = Date.now();
-  for (let told = false; ;) {
-    const res = await fetch("/api/me").catch(() => null);
-    if (res?.status === 200 || res?.status === 401) {
-      if (told) {
-        useMonhive.setState({ note: "" });
+  let told = false;
+  const known = await until(async () => {
+    const got = await api("/api/me");
+    if (!got.ok && got.status !== 401) {
+      if (!told && Date.now() - from >= View.GRACE) {
+        told = true;
+        note("Can't reach Monhive. Reconnecting…");
       }
-      return res.status === 200;
+      return null;
     }
-    if (!told && Date.now() - from >= View.GRACE) {
-      told = true;
-      useMonhive.setState({ note: "Can't reach Monhive. Reconnecting…" });
-    }
-    await new Promise((ok) => setTimeout(ok, RETRY));
+    return got;
+  }, RETRY);
+  if (told) {
+    noted();
   }
+  return known?.ok === true;
 }
 
 function copy_key(): string {
@@ -428,19 +438,19 @@ export async function boot(go: (url: string) => void): Promise<void> {
   // signed in as the page or this browser knows, else as /api/me says
   if (PAGE.signed === "out" || (PAGE.signed === undefined && localStorage.getItem(SIGNED) === null && !(await me()))) {
     copies_drop();
-    useMonhive.setState({ signed: false });
+    useMonhive.setState({ signed: "out" });
     return;
   }
   localStorage.setItem(SIGNED, "1");
   copy_draw();
-  useMonhive.setState({ signed: true });
+  useMonhive.setState({ signed: "in" });
   draw();
   void push_keep();
   push_clear();
   [v.down, v.woke] = [Date.now(), Date.now()];
   View.link_open(v, {
     open : (query) => new WebSocket(location.origin.replace(/^http/, "ws") + "/ws" + query),
-    post : (path, body) => fetch(path, { method: "POST", body: body as BodyInit }),
+    post : (query, body) => api("/api/act", { query, init: { method: "POST", body: body as BodyInit } }),
     hear,
     lost,
   });
@@ -496,7 +506,7 @@ export function act(a: View.Act, failed?: () => void): void {
   const said = a.$ === "Send" ? a.text.trim() : "";
   const back = (answer: Answer) => {
     if (answer.error !== undefined) {
-      useMonhive.setState({ note: answer.error });
+      note(answer.error);
       failed?.();
     }
   };
@@ -524,7 +534,7 @@ export function import_send(mon: string, body: () => Promise<Blob>): Promise<Ans
 
 // an import paused goes on, one going pauses
 export function import_flow(): void {
-  View.link_send(v, { $: "go", on: Boolean(v.importing?.why) }, (out) => out.error !== undefined && useMonhive.setState({ note: out.error }));
+  View.link_send(v, { $: "go", on: Boolean(v.importing?.why) }, (out) => out.error !== undefined && note(out.error));
 }
 
 // signed out: nothing of the session stays in this browser
@@ -534,9 +544,9 @@ export function signed_out(): void {
 }
 
 export function note(text: string): void {
-  useMonhive.setState({ note: text });
+  useMonhive.setState({ banner: said(text) });
 }
 
 export function noted(): void {
-  useMonhive.setState({ note: "", stale: false });
+  useMonhive.setState({ banner: null });
 }

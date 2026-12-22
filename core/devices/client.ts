@@ -1,32 +1,33 @@
 import * as fs from "node:fs";
-import * as os from "node:os";
-import { get, rec, text_of } from "../../lib/json.ts";
+import { z } from "zod";
+import { random_token } from "../../lib/ids.ts";
+import { get, text_of } from "../../lib/json.ts";
 import { RETRY } from "../../protocol/app.ts";
 import { post } from "../../lib/post.ts";
-import { write_whole } from "../write/write.ts";
+import { read_json, write_whole } from "../write/write.ts";
+import { CONFIG_HOME, ENV } from "../../lib/env.ts";
 
-const DIR   = (process.env.XDG_CONFIG_HOME || os.homedir() + "/.config") + "/monhive";
+const DIR   = CONFIG_HOME + "/monhive";
 const FILE  = DIR + "/device.json";
 const LOCAL = "http://127.0.0.1:8788";
 
 export const Socket = WebSocket as unknown as new (url: string, options: Bun.WebSocketOptions) => WebSocket;
 
-export function read(): Record<string, unknown> {
-  try {
-    const json: unknown = JSON.parse(fs.readFileSync(FILE, "utf8"));
-    return rec(json) ? json : {};
-  } catch {
-    return {};
-  }
+const CONF = z.looseObject({ url: z.string().optional(), token: z.string().optional(), name: z.string().optional(), work: z.string().optional() });
+
+type Conf = z.infer<typeof CONF>;
+
+export function read(): Conf {
+  return read_json(FILE, CONF) ?? {};
 }
 
-export function write(conf: object): void {
+export function write(conf: Conf): void {
   fs.mkdirSync(DIR, { recursive: true, mode: 0o700 });
   write_whole(FILE, JSON.stringify(conf, null, 2) + "\n");
 }
 
-export function server(given: string | undefined, conf: Record<string, unknown>): string {
-  return (given ?? process.env.MONHIVE_URL ?? (typeof conf.url === "string" ? conf.url : undefined) ?? LOCAL).replace(/\/$/, "");
+export function server(given: string | undefined, conf: Conf): string {
+  return (given ?? ENV.MONHIVE_URL ?? conf.url ?? LOCAL).replace(/\/$/, "");
 }
 
 export function auth(token: string | undefined): Record<string, string> {
@@ -42,7 +43,7 @@ export async function signed(url: string, token: string | undefined): Promise<bo
 }
 
 export async function login(url: string, what: string): Promise<string> {
-  const key = Buffer.from(crypto.getRandomValues(new Uint8Array(32))).toString("base64url");
+  const key = random_token();
   const out = await post(url + "/api/login", { key, what });
   const ticket = get(out, "ticket");
   if (typeof ticket !== "string") {

@@ -56,6 +56,18 @@ test("a run's end with a way to stop this side doesn't know still ends it", () =
   expect(Wire.told(JSON.stringify({ seq: 3, at: 3, ev: { k: "end", ok: false, text: "x", stop: "newer", vendor: "newer-api" } }))).toEqual({ seq: 3, at: 3, ev: { k: "end", ok: false, text: "x" } });
 });
 
+test("a call's end goes over the wire flat, and is read back as what stopped it", () => {
+  const limit = { ok: false as const, text: "resets at 3 PM", failure: { $: "limit" as const, until: 900, limits: 2, vendor: "claude-sub" as const, extra: false } };
+  const limit_flat = { ok: false, text: "resets at 3 PM", stop: "down" as const, off: true, until: 900, limits: 2, vendor: "claude-sub" as const, extra: false };
+  expect(Wire.ended(limit)).toEqual(limit_flat);
+  expect(Wire.end(limit_flat)).toEqual(limit);
+  const signed_out = { ok: false as const, text: "signed out", failure: { $: "signed_out" as const, whose: { provider: "claude", account: "work" } } };
+  const signed_out_flat = { ok: false, text: "signed out", signed_out: { provider: "claude", account: "work" } };
+  expect(Wire.ended(signed_out)).toEqual(signed_out_flat);
+  expect(Wire.end(signed_out_flat)).toEqual(signed_out);
+  expect(Wire.end({ ok: false, text: "cut", stop: "lost" })).toEqual({ ok: false, text: "cut", failure: { $: "lost" } });
+});
+
 test("what a holder tells is numbered on from where its log left off, and kept till acked", () => {
   const box = Wire.outbox(7);
   Wire.push(box, { k: "text", text: "a" }, 100);

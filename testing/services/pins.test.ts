@@ -4,6 +4,7 @@ import fs from "node:fs";
 import { DIR } from "../home.ts";
 import * as Pins from "../../features/pins/pins.ts";
 import { Team } from "../../core/team/team.ts";
+import type { MonId } from "../../lib/ids.ts";
 import { input_parse } from "../../lib/input.ts";
 
 Team.open();
@@ -21,7 +22,7 @@ function asked(given: Record<string, unknown>): Parameters<typeof Pins.tool>[0] 
   return args;
 }
 
-const texts = (mon: string, for_mon: boolean) => Pins.block(mon, for_mon).text;
+const texts = (mon: MonId, for_mon: boolean) => Pins.block(mon, for_mon).text;
 
 beforeEach(() => {
   fs.rmSync(DIR + "/pins.json", { force: true });
@@ -148,4 +149,22 @@ test("a mon deleted leaves its pins: one held for it alone goes, one it shared s
 test("a submon with no pins gets no pins block; the lead mon is told there are none yet", () => {
   expect(texts(lead, false)).toBe("");
   expect(texts(lead, true)).toContain("Pinned for the whole team:\n(None yet.)\nPinned for you:\n(None yet.)");
+});
+
+test("pins a later version wrote in a way this one can't read are shown as none and never written over: a change is refused, naming the file", () => {
+  const later = "[{\"id\":1,\"text\":[\"Call him Sam.\"]}]";
+  fs.writeFileSync(DIR + "/pins.json", later);
+  expect(Pins.read()).toEqual([]);
+  const out = Pins.tool({ action: "add", text: "Brazilian time." }, lead);
+  expect(out.fail).toBe(true);
+  expect(out.text).toStartWith("The pins can't be changed: this version can't read " + DIR + "/pins.json: 0.text: ");
+  Pins.drop(mail);
+  expect(fs.readFileSync(DIR + "/pins.json", "utf8")).toBe(later);
+});
+
+test("an empty pins file holds no pins, and takes a new one", () => {
+  fs.writeFileSync(DIR + "/pins.json", "");
+  expect(Pins.read()).toEqual([]);
+  expect(Pins.tool({ action: "add", text: "Brazilian time." }, lead).fail).toBe(false);
+  expect(Pins.read().map((p) => p.text)).toEqual(["Brazilian time."]);
 });

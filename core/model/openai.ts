@@ -1,20 +1,50 @@
+import { z } from "zod";
 import type { Ask, Emit, Entry, Img, Item, Step, Spec, Use, VendorApi } from "../../protocol/model.ts";
 import * as config from "../config/config.ts";
 import { get, parse, str, text_of } from "../../lib/json.ts";
 
-type Content = { type: string; text?: string; refusal?: string; annotations?: { type: string; title?: string; url?: string }[] };
+const TEXT  = z.string().optional().catch(undefined);
+const PIECE = z.string().catch("");
+const COUNT = z.number().optional().catch(undefined);
 
-export type Output = { type: string; call_id?: string; name?: string; arguments?: string; summary?: { text: string }[]; content?: Content[]; action?: unknown };
+const OTHER = z.object({ type: z.literal("other") });
 
-type Fail = { code?: string; message?: string } | null;
+const ITEM = z.discriminatedUnion("type", [
+  z.object({ type: z.literal("reasoning"), summary: z.array(z.object({ text: PIECE })).catch([]) }),
+  z.object({ type: z.literal("message"), content: z.array(z.object({ type: PIECE, text: PIECE, refusal: PIECE, annotations: z.array(z.object({ type: PIECE, title: PIECE, url: PIECE })).catch([]) })).catch([]) }),
+  z.object({ type: z.literal("function_call"), call_id: PIECE, name: PIECE, arguments: PIECE }),
+  z.object({ type: z.literal("web_search_call"), action: z.unknown().optional() }),
+  OTHER,
+]).catch({ type: "other" });
 
-type Usage = { input_tokens?: unknown; input_tokens_details?: { cached_tokens?: number; cache_write_tokens?: unknown } };
+type Told = z.infer<typeof ITEM>;
 
-type Res = { status?: string; error?: Fail; output?: Output[]; usage?: Usage; service_tier?: string; incomplete_details?: { reason?: string } };
+// an item goes back to the API whole
+const OUTPUT = z.unknown().transform((sent) => ({ sent, told: ITEM.parse(sent) }));
 
-export type Event = { type: string; delta?: string; item?: Output; response?: Res; error?: Fail; code?: string; message?: string; summary_index?: number; output_index?: number };
+export type Output = z.infer<typeof OUTPUT>;
 
-export type State = { res: Res | null; error: Fail };
+const FAIL = z.object({ code: TEXT, message: TEXT }).nullish().catch(null);
+
+type Fail = z.infer<typeof FAIL>;
+
+const USAGE = z.object({ input_tokens: COUNT, input_tokens_details: z.object({ cached_tokens: COUNT, cache_write_tokens: COUNT }).optional().catch(undefined) }).optional().catch(undefined);
+
+const RES = z.object({ status: TEXT, error: FAIL, output: z.array(OUTPUT).catch([]), usage: USAGE, service_tier: TEXT, incomplete_details: z.object({ reason: TEXT }).nullish().catch(null) }).nullable().catch(null);
+
+const EVENT = z.discriminatedUnion("type", [
+  z.object({ type: z.enum(["response.output_text.delta", "response.function_call_arguments.delta", "response.reasoning_summary_text.delta"]), delta: PIECE }),
+  z.object({ type: z.literal("response.output_item.added"), item: OUTPUT }),
+  z.object({ type: z.literal("response.output_item.done"), item: OUTPUT, output_index: COUNT }),
+  z.object({ type: z.literal("response.reasoning_summary_part.added"), summary_index: z.number().catch(0) }),
+  z.object({ type: z.enum(["response.completed", "response.incomplete", "response.failed"]), response: RES }),
+  z.object({ type: z.literal("error"), error: FAIL, code: TEXT, message: TEXT }),
+  OTHER,
+]).catch({ type: "other" });
+
+export type Event = z.infer<typeof EVENT>;
+
+export type State = { res: z.infer<typeof RES>; error: Fail };
 
 const TIERS: Record<string, string> = { slow: "default", fast: "fast", ultrafast: "ultrafast" };
 
@@ -40,7 +70,7 @@ export namespace OpenAI {
       stream               : true,
       store                : false,
       tools                : defs,
-      reasoning            : { effort: ask.effort === "" ? undefined : ask.effort, summary: "auto", context: "all_turns" },
+      reasoning            : { effort: ask.effort ?? undefined, summary: "auto", context: "all_turns" },
       max_output_tokens    : max,
       max_tool_calls       : ask.searches || undefined,
       service_tier         : tier,
@@ -85,33 +115,37 @@ export namespace OpenAI {
     return { type: "input_image", image_url: "data:" + img.type + ";base64," + img.data };
   }
 
+  export function event(sent: unknown): Event {
+    return EVENT.parse(sent);
+  }
+
   export function read(st: State, ev: Event, on: Emit): boolean {
     switch (ev.type) {
       case "response.output_text.delta": {
-        on("reply", ev.delta ?? "");
+        on("reply", ev.delta);
         return false;
       }
       case "response.output_item.added": {
-        live(ev.item ?? { type: "" }, on);
+        live(ev.item.told, on);
         return false;
       }
       // a search's query comes only with its item done
       case "response.output_item.done": {
-        if (ev.item?.type === "web_search_call") {
-          on("tool", JSON.stringify(ev.item.action ?? {}));
+        if (ev.item.told.type === "web_search_call") {
+          on("tool", JSON.stringify(ev.item.told.action ?? {}));
         }
         return false;
       }
       case "response.function_call_arguments.delta": {
-        on("tool", ev.delta ?? "");
+        on("tool", ev.delta);
         return false;
       }
       case "response.reasoning_summary_text.delta": {
-        on("mind", ev.delta ?? "");
+        on("mind", ev.delta);
         return false;
       }
       case "response.reasoning_summary_part.added": {
-        if ((ev.summary_index ?? 0) > 0) {
+        if (ev.summary_index > 0) {
           on("mind", "\n\n");
         }
         return false;
@@ -119,7 +153,7 @@ export namespace OpenAI {
       case "response.completed":
       case "response.incomplete":
       case "response.failed": {
-        st.res = ev.response ?? null;
+        st.res = ev.response;
         return true;
       }
       case "error": {
@@ -130,9 +164,9 @@ export namespace OpenAI {
     return false;
   }
 
-  function live(item: Output, on: Emit): void {
+  function live(item: Told, on: Emit): void {
     if (item.type === "function_call") {
-      on("tool", (item.name ?? "") + " ", true);
+      on("tool", item.name + " ", true);
     }
     if (item.type === "web_search_call") {
       on("tool", "web_search ", true);
@@ -142,31 +176,32 @@ export namespace OpenAI {
     }
   }
 
-  function tier(res: Res): string {
-    const tier = res.service_tier === "priority" ? "fast" : res.service_tier;
+  function tier(told: string | undefined): string {
+    const tier = told === "priority" ? "fast" : told;
     return tier !== undefined && tier in TIERS ? tier : "slow";
   }
 
   export function step(st: State, ask: Ask): Step {
-    const res: Res = st.res ?? { status: "failed", error: st.error, output: [] };
-    const u = res.usage;
+    const res = st.res;
+    const u = res?.usage;
     let used: Step["used"];
-    if (typeof u?.input_tokens === "number") {
+    if (u?.input_tokens !== undefined) {
       const read = u.input_tokens_details?.cached_tokens ?? 0;
-      const told = u.input_tokens_details?.cache_write_tokens;
-      const write = typeof told === "number" ? told : null;
+      const write = u.input_tokens_details?.cache_write_tokens ?? null;
       used = { read, write, input: Math.max(0, u.input_tokens - read - (write ?? 0)) };
     }
-    const out = res.output ?? [];
-    const calls = out.filter((o) => o.type === "function_call");
-    const uses: Use[] = calls.map((o) => ({ id: o.call_id ?? "", name: o.name ?? "", input: parse(o.arguments || "{}") }));
-    const ran = tier(res);
+    const output = res?.output ?? [];
+    const out = output.map((o) => o.sent);
+    const told = output.map((o) => o.told);
+    const uses = told.flatMap((o): Use[] => (o.type === "function_call" ? [{ id: o.call_id, name: o.name, input: parse(o.arguments || "{}") }] : []));
+    const ran = tier(res?.service_tier);
     const note = ran !== ask.speed ? "ran at " + ran + " speed" : "";
-    const refusals = out.flatMap((o) => (o.type === "message" ? o.content ?? [] : [])).filter((c) => c.type === "refusal");
-    const step: Step = { out, uses, entries: out.flatMap(entries), stop: "done", why: "", note, used };
-    if (res.status === "failed") {
-      const stop = res.error?.code === "server_error" ? "busy" : res.error?.code === "rate_limit_exceeded" ? "limit" : "fail";
-      return { ...step, stop, why: res.error?.message ?? "failed" };
+    const refusals = told.flatMap((o) => (o.type === "message" ? o.content : [])).filter((c) => c.type === "refusal");
+    const step: Step = { out, uses, entries: told.flatMap(entries), stop: "done", why: "", note, used };
+    if (res === null || res.status === "failed") {
+      const error = res === null ? st.error : res.error;
+      const stop = error?.code === "server_error" ? "busy" : error?.code === "rate_limit_exceeded" ? "limit" : "fail";
+      return { ...step, stop, why: error?.message ?? "failed" };
     }
     if (res.status === "incomplete") {
       return { ...step, stop: "fail", why: "incomplete: " + String(res.incomplete_details?.reason) };
@@ -177,23 +212,22 @@ export namespace OpenAI {
     return { ...step, stop: uses.length > 0 ? "tools" : "done" };
   }
 
-  function entries(o: Output): Entry[] {
+  function entries(o: Told): Entry[] {
     switch (o.type) {
       case "reasoning": {
-        const text = (o.summary ?? []).map((s) => s.text).join("\n\n").trim();
+        const text = o.summary.map((s) => s.text).join("\n\n").trim();
         return text ? [{ kind: "mind", text }] : [];
       }
       case "message": {
-        const content = o.content ?? [];
-        const text = content.map((c) => c.text ?? "").join("").trim();
-        const urls = content.flatMap((c) => c.annotations ?? []).filter((a) => a.type === "url_citation");
-        const cited = [...new Set(urls.map((a) => String(a.title) + " " + String(a.url)))];
+        const text = o.content.map((c) => c.text).join("").trim();
+        const urls = o.content.flatMap((c) => c.annotations).filter((a) => a.type === "url_citation");
+        const cited = [...new Set(urls.map((a) => a.title + " " + a.url))];
         const reply: Entry[] = text ? [{ kind: "reply", text }] : [];
         const sources: Entry[] = cited.length > 0 ? [{ kind: "echo", text: "sources:\n" + cited.join("\n") }] : [];
         return [...reply, ...sources];
       }
       case "function_call": {
-        return [{ kind: "tool", text: String(o.name) + " " + String(o.arguments), of: o.call_id }];
+        return [{ kind: "tool", text: o.name + " " + o.arguments, of: o.call_id }];
       }
       case "web_search_call": {
         return [{ kind: "tool", text: "web_search " + JSON.stringify(o.action ?? {}) }];
@@ -203,13 +237,13 @@ export namespace OpenAI {
   }
 
   export async function transcribe(audio: Blob): Promise<{ text: string | undefined }> {
-    if (!config.KEYS.openai) {
+    if (!config.section("keys").openai) {
       throw new Error("Voice needs an OpenAI key");
     }
     const form = new FormData();
     form.append("model", TRANSCRIBER);
     form.append("file", audio, "voice." + audio.type.split(/[/;]/)[1]);
-    const init = { method: "POST", headers: { authorization: "Bearer " + config.KEYS.openai }, body: form };
+    const init = { method: "POST", headers: { authorization: "Bearer " + config.section("keys").openai }, body: form };
     const res = await fetch("https://api.openai.com/v1/audio/transcriptions", init);
     const out: unknown = await res.json().catch(() => ({}));
     if (!res.ok) {
@@ -224,6 +258,7 @@ export namespace OpenAI {
     url     : "https://api.openai.com/v1/responses",
     headers : (key) => ({ authorization: "Bearer " + key, "content-type": "application/json" }),
     body    : body,
+    event   : event,
     start   : () => ({ res: null, error: null }),
     read    : read,
     begun   : (ev) => ev.type === "response.output_item.added",

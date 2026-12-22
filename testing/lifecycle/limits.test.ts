@@ -1,4 +1,5 @@
 import { afterAll, expect, test } from "bun:test";
+import * as fs from "node:fs";
 import * as path from "node:path";
 import { WIRE } from "../../protocol/app.ts";
 import { account_signed, chat, down, fake, SUB, tag, Monhive, until } from "../rig.ts";
@@ -61,6 +62,7 @@ test.concurrent("a summary call waiting out a usage limit asks again as soon as 
   const t = tag();
   const reset = away();
   await summary_model_limited(k, t, reset);
+  expect(fs.readFileSync(path.join(k.home, "serve.log"), "utf8")).toMatch(/^summary: .*; asking again at (.* )?\d\d:\d\d$/m);
   await fake.lift(reset);
   await fake.next(t + ": hi", { what: "reply", text: t + "-other" });
   await k.tell(t + ": hi", await other(k));

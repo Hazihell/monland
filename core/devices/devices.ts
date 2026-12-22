@@ -1,16 +1,18 @@
 import * as child from "node:child_process";
 import * as fs from "node:fs";
 import * as os from "node:os";
+import { z } from "zod";
 import type { Out } from "../../protocol/model.ts";
 import * as Client from "./client.ts";
-import { FRAME, type DeviceRequest, PING, QUIT, RETRY, type Server, SLOW, TICK, WIRE } from "../../protocol/app.ts";
+import { FRAME, type FromDevice, PING, QUIT, RETRY, SLOW, TICK, WIRE } from "../../protocol/app.ts";
 import { JOBS, DeviceTools, SCRATCH, WIN } from "./device-tools.ts";
 import { Mcp } from "./mcp.ts";
 import { err_code, err_why } from "../../lib/err.ts";
-import { get, text_of } from "../../lib/json.ts";
+import { get, parse } from "../../lib/json.ts";
 import * as Service from "../service/service.ts";
 import { delivery_text } from "../../lib/delivery.ts";
 import { install_cmd } from "../../lib/version.ts";
+import { DATA_DIR, from_home } from "../../lib/env.ts";
 export { Client };
 export { DeviceTools, type Skill } from "./device-tools.ts";
 export { MCP_VERSION, Mcp, NAME_MOST, type Lease, type Servers } from "./mcp.ts";
@@ -18,7 +20,7 @@ export { MCP_VERSION, Mcp, NAME_MOST, type Lease, type Servers } from "./mcp.ts"
 const LOCAL = process.platform === "darwin" ? child.spawnSync("scutil", ["--get", "LocalHostName"]).stdout?.toString().trim() : "";
 const HOST  = LOCAL || os.hostname();
 const WORK  = "~/.monhive/work";
-const FILE  = DeviceTools.home(process.env.MONHIVE_DIR ?? "~/.monhive") + "/config.json";
+const FILE  = DATA_DIR + "/config.json";
 
 const LOOK = 2000;
 
@@ -26,12 +28,25 @@ const BYE = 2000;
 
 const SENDABLE = FRAME - 1024;
 
+const FROM_SERVER = z.discriminatedUnion("$", [
+  z.object({ $: z.literal("request"), id: z.string(), request: z.unknown() }),
+  z.object({ $: z.literal("requests"), ids: z.array(z.string()) }),
+  z.object({ $: z.literal("ack"), id: z.string() }),
+  z.object({ $: z.literal("error"), text: z.string(), wire: z.number().optional() }),
+  z.object({ $: z.literal("note"), text: z.string() }),
+]);
+
 export async function signin(given: string | undefined): Promise<{ url: string; token: string; name: string; work: string }> {
-  const conf = Client.read();
+  let conf;
+  try {
+    conf = Client.read();
+  } catch (err) {
+    Client.fail(err_why(err));
+  }
   const url = Client.server(given, conf);
-  const name = text_of(conf.name, HOST);
-  const work = text_of(conf.work, WORK);
-  const saved = conf.url === url && typeof conf.token === "string" ? conf.token : undefined;
+  const name = conf.name ?? HOST;
+  const work = conf.work ?? WORK;
+  const saved = conf.url === url ? conf.token : undefined;
   const token = saved !== undefined && await Client.signed(url, saved) ? saved : await Client.login(url, "the device " + name);
   Client.write({ ...conf, url, token, name, work });
   return { url, token, name, work };
@@ -42,11 +57,11 @@ export async function run(given: string | undefined): Promise<void> {
   console.log("monhive device " + name + " on " + url + ", work dir " + work);
   const query = "?tab=" + crypto.randomUUID() + "&wire=" + WIRE + "&device=" + encodeURIComponent(name) + "&work=" + encodeURIComponent(work) + "&scratch=" + encodeURIComponent(SCRATCH) + (WIN ? "&shell=PowerShell" : "");
   const asked = new Map<string, AbortController>();
-  const outs = new Map<string, { $: "out"; id: string; request: string; out: object } | { $: "done"; id: string; mon: string; text: string; tag?: string; ok?: boolean; submon?: string }>();
+  const outs = new Map<string, Extract<FromDevice, { $: "out" | "done" }> & { id: string }>();
   let ws: WebSocket | null = null;
   let quitting = false;
   let refused: boolean | null = null;
-  const send = (msg: object) => ws?.readyState === WebSocket.OPEN && ws.send(JSON.stringify(msg));
+  const send = (msg: FromDevice & { id: string }) => ws?.readyState === WebSocket.OPEN && ws.send(JSON.stringify(msg));
   let told = "";
   const tell = () => {
     const mcp = servers();
@@ -76,24 +91,24 @@ export async function run(given: string | undefined): Promise<void> {
       if (ev.data === TICK) {
         return;
       }
-      const msg = JSON.parse(String(ev.data)) as Server;
-      if (msg.$ === "request" && !asked.has(msg.id) && ![...outs.values()].some((o) => o.$ === "out" && o.request === msg.id)) {
+      const msg = FROM_SERVER.safeParse(parse(String(ev.data))).data;
+      if (msg?.$ === "request" && !asked.has(msg.id) && ![...outs.values()].some((o) => o.$ === "out" && o.request === msg.id)) {
         void serve(msg.id, msg.request);
-      } else if (msg.$ === "requests") {
+      } else if (msg?.$ === "requests") {
         asked.forEach((abort, id) => msg.ids.includes(id) || abort.abort());
-      } else if (msg.$ === "ack") {
+      } else if (msg?.$ === "ack") {
         outs.delete(msg.id);
-      } else if (msg.$ === "error" && !joined) {
+      } else if (msg?.$ === "error" && !joined) {
         const old = (msg.wire ?? 0) > WIRE;
         if (refused !== old) {
           console.error("monhive: " + (old ? "this device's Monhive is older than the server: update it (" + install_cmd(process.platform === "win32") + "); it stops trying till then" : "the server runs an older Monhive than this device: update it by running the installer there; trying again every " + SLOW / 1000 + " s"));
         }
         [refused, next] = [old, old ? null : SLOW];
         sock.close();
-      } else if (msg.$ === "note" || msg.$ === "error") {
+      } else if (msg?.$ === "note" || msg?.$ === "error") {
         console.error("monhive: " + msg.text);
       }
-      if (msg.$ !== "error") {
+      if (msg?.$ !== "error") {
         [joined, refused] = [true, null];
       }
     };
@@ -112,7 +127,7 @@ export async function run(given: string | undefined): Promise<void> {
       }
     };
   };
-  const serve = async (id: string, request: DeviceRequest) => {
+  const serve = async (id: string, request: unknown) => {
     const abort = new AbortController();
     asked.set(id, abort);
     const out = await run_request(request, url, token, abort.signal);
@@ -148,9 +163,9 @@ export async function run(given: string | undefined): Promise<void> {
   open();
 }
 
-function run_request(request: DeviceRequest, url: string, token: string, signal: AbortSignal): Promise<Out> {
-  if (request.name === "mcp") {
-    return Mcp.here(request.input, signal).catch((err: unknown) => ({ text: err_why(err), fail: true }));
+function run_request(request: unknown, url: string, token: string, signal: AbortSignal): Promise<Out> {
+  if (get(request, "name") === "mcp") {
+    return Mcp.here(get(request, "input"), signal).catch((err: unknown) => ({ text: err_why(err), fail: true }));
   }
   return DeviceTools.run(request, signal, { url, token });
 }
@@ -172,7 +187,7 @@ function servers(): string | null {
     const file: unknown = fs.existsSync(FILE) ? JSON.parse(fs.readFileSync(FILE, "utf8")) : {};
     let mcp: unknown = get(file, "mcp") || {};
     if (typeof mcp === "string") {
-      mcp = JSON.parse(mcp.trim().startsWith("{") ? mcp : fs.readFileSync(DeviceTools.home(mcp.trim()), "utf8"));
+      mcp = JSON.parse(mcp.trim().startsWith("{") ? mcp : fs.readFileSync(from_home(mcp.trim()), "utf8"));
     }
     said = "";
     return JSON.stringify(mcp);

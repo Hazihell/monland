@@ -175,3 +175,16 @@ test.concurrent("the instructions for all mons are in every mon's model call fro
   expect(await sent(t + ": sub")).not.toContain(rule);
   expect(await sent("Summary: " + t + ": after")).not.toContain(rule);
 });
+
+test.concurrent("the memory page unpins a pin by its id; a body without a number to unpin is refused and unpins nothing", async () => {
+  const k = await Monhive.up();
+  await tool_call(k, { action: "add", text: "Answer in Portuguese." }, "pin");
+  const pinned = [{ id: 1, text: "Answer in Portuguese." }];
+  expect((await k.api("GET", "/api/pins")).json).toMatchObject(pinned);
+
+  for (const body of [{}, { unpin: "1" }]) {
+    expect((await k.api("POST", "/api/pins", body)).status).toBe(400);
+  }
+  expect((await k.api("GET", "/api/pins")).json).toMatchObject(pinned);
+  expect((await k.api("POST", "/api/pins", { unpin: 1 })).json).toMatchObject([]);
+});

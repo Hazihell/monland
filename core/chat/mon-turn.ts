@@ -15,12 +15,16 @@
 
 import * as fs from "node:fs";
 import * as path from "node:path";
-import type { Ask, End, Event, Out, Said, ModelCall } from "../../protocol/model.ts";
+import { z } from "zod";
+import { type Ask, broke, type End, type Event, type Out, type Said, type ModelCall } from "../../protocol/model.ts";
 import { AskAI, Limit } from "../model/model.ts";
 import { err_why } from "../../lib/err.ts";
-import { START, Holders, type Holder } from "../holders/holders.ts";
+import { START, HOLDER, Holders } from "../holders/holders.ts";
+import type { MonId } from "../../lib/ids.ts";
 import { parse, rec } from "../../lib/json.ts";
 import { Tools } from "../tools/tools.ts";
+import { Disk } from "../disk/disk.ts";
+import { read_json } from "../write/write.ts";
 import { Wire, type Told, type ToHold } from "../../protocol/hold.ts";
 
 // what a chat lends its held calls: its id, name and memory folder, its
@@ -31,7 +35,7 @@ import { Wire, type Told, type ToHold } from "../../protocol/hold.ts";
 // memory has all the chat took in; used, the tokens of a request of the
 // model's
 export type Port = {
-  id     : string;
+  id     : MonId;
   name   : string;
   dir    : string;
   tools  : Tools;
@@ -47,7 +51,9 @@ export type Port = {
 // a chat's held call as turn.json keeps it: its holder, the last event
 // acked, the memory's count as it started, its model, and whether the user
 // stopped it
-type Kept = { holder: Holder; ack: number; from: number; model: string; stopped: boolean };
+const KEPT = z.looseObject({ holder: HOLDER, ack: z.number(), from: z.number(), model: z.string(), stopped: z.boolean() });
+
+type Kept = z.infer<typeof KEPT>;
 
 // a held call in this server: its chat, record and events' sink; done
 // once ended; the last event taken in; the messages sent it and not yet
@@ -140,10 +146,10 @@ export namespace MonTurn {
   export function asker(port: Port): (ask: Ask, on: (ev: Event) => void) => ModelCall {
     return (ask, on) => {
       const n = Date.now();
-      const holder = Holders.named(ID + port.id + "-" + n, path.join(port.dir, "turns", String(n)), n);
+      const holder = Holders.named({ id: ID + port.id + "-" + n, dir: path.join(port.dir, "turns", String(n)), n });
       const { t, call } = doing(port, { holder, ack: 0, from: port.count(), model: ask.model, stopped: false }, on, new Map());
       void launch(t, ask).catch((err: unknown) => {
-        finish(t, { ok: false, text: err_why(err) });
+        finish(t, broke(err_why(err)));
         drop(t);
       });
       return call;
@@ -155,7 +161,7 @@ export namespace MonTurn {
   // holder (or, gone, takes in its log), and stops it if the user stopped
   // it. A holder of the chat's that no call owns is stopped
   export function adopt(port: Port): { made: (on: (ev: Event) => void) => ModelCall; stopped: boolean } | null {
-    const kept = read(port.dir);
+    const [kept = null] = Disk.readable([path.join(port.dir, FILE)], (file) => read_json(file, KEPT));
     tidy(port, kept?.holder.dir ?? null);
     if (kept === null) {
       return null;
@@ -168,7 +174,7 @@ export namespace MonTurn {
         if (c.out === null) {
           const input = calls_input(kept.holder.dir, id);
           if (input !== null) {
-            Tools.adopt(port.tools, port.id, input.tool, input.input, id, { as: "mon" });
+            Tools.adopt(port.tools, port.id, { id, name: input.tool, args: input.input }, { as: "mon" });
           }
         }
       }
@@ -189,7 +195,7 @@ export namespace MonTurn {
     const { kit, notes } = await Tools.turn_kit(port.tools, port.id);
     t.count = (prefix) => notes[prefix]?.count();
     if (t.ended || t.rec.stopped) {
-      finish(t, { ok: false, text: "stopped" });
+      finish(t, broke("stopped"));
       return;
     }
     const holder = t.rec.holder;
@@ -198,9 +204,9 @@ export namespace MonTurn {
     save(t);
     port.begin(t.rec.from);
     const { steer: _steer, used: _used, repick: _repick, server: _server, cached: _cached, ...plain } = ask;
-    const why = Holders.launch(holder, "Monhive turn of " + port.name, { tools: kit, turn: { ask: plain, notes: Object.fromEntries(Object.entries(notes).map(([prefix, n]) => [prefix, n.notes])), shared: { ai: AskAI.shared(), limits: Limit.shared() } } });
+    const why = Holders.launch(holder, "Monhive turn of " + port.name, { tools: kit, turn: { ask: { ...plain, effort: plain.effort ?? "" }, notes: Object.fromEntries(Object.entries(notes).map(([prefix, n]) => [prefix, n.notes])), shared: { ai: AskAI.shared(), limits: Limit.shared() } } });
     if (why !== null) {
-      finish(t, { ok: false, text: "its holder didn't start: " + why });
+      finish(t, broke("its holder didn't start: " + why));
       drop(t);
       return;
     }
@@ -234,8 +240,7 @@ export namespace MonTurn {
       t.count(ev.prefix);
       t.count = () => {};
     } else if (ev.k === "end") {
-      const { k: _k, ...end } = ev;
-      finish(t, end);
+      finish(t, Wire.end(ev));
       return;
     }
     if (t.port.idle() && told.seq > t.rec.ack) {
@@ -248,9 +253,9 @@ export namespace MonTurn {
   }
 
   // the holder gone (its log taken in): a call it didn't end is to be
-  // made again, by its chat (End.gone)
+  // made again, by its chat
   function gone(t: Doing): void {
-    finish(t, { ok: false, text: "its holder ended before the call did", gone: true });
+    finish(t, { ok: false, text: "its holder ended before the call did", failure: { $: "gone" } });
     drop(t);
   }
 
@@ -309,7 +314,7 @@ export namespace MonTurn {
     Holders.send(t.rec.holder.id, { $: "stop" });
     const halted = () => {
       Holders.stop(t.rec.holder);
-      finish(t, { ok: false, text: "stopped" });
+      finish(t, broke("stopped"));
       drop(t);
     };
     t.halt = setTimeout(() => {
@@ -349,7 +354,7 @@ export namespace MonTurn {
     }
     const stop = new AbortController();
     t.calls.set(c, { out: null, stop });
-    void Tools.held_call(tools, t.port.id, tool, input, c, kept !== undefined, stop.signal, { as: "mon" }).catch((err: unknown) => ({ text: err_why(err), fail: true })).then((out) => {
+    void Tools.held_call(tools, t.port.id, { id: c, name: tool, args: input }, kept !== undefined, stop.signal, { as: "mon" }).catch((err: unknown) => ({ text: err_why(err), fail: true })).then((out) => {
       t.calls.set(c, { out, stop: null });
       if (!t.ended) {
         Holders.send(t.rec.holder.id, { $: "result", id: c, out });
@@ -397,15 +402,6 @@ export namespace MonTurn {
     fs.renameSync(file + ".new", file);
   }
 
-  function read(dir: string): Kept | null {
-    try {
-      const x = parse(fs.readFileSync(path.join(dir, FILE), "utf8"));
-      return rec(x) && rec(x.holder) && typeof x.ack === "number" && typeof x.from === "number" ? (x as Kept) : null;
-    } catch {
-      return null;
-    }
-  }
-
   // the chat's holders' folders but keep's: a holder still running in one
   // is stopped (no call owns it), and the folder removed once it has ended
   function tidy(port: Port, keep: string | null): void {
@@ -415,7 +411,7 @@ export namespace MonTurn {
       if (dir === keep || !fs.existsSync(path.join(dir, START))) {
         continue;
       }
-      const holder = Holders.named(ID + port.id + "-" + n, dir, Number(n));
+      const holder = Holders.named({ id: ID + port.id + "-" + n, dir, n: Number(n) });
       if (Holders.alive(holder)) {
         Holders.stop(holder);
       } else {

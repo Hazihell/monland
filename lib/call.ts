@@ -1,4 +1,4 @@
-import { get, rec, text_of } from "./json.ts";
+import { get, parse, rec, text_of } from "./json.ts";
 import type * as Md from "./md.ts";
 
 export type Call = { name: string; head: string; device: string; blocks: Md.Code[] };
@@ -162,10 +162,6 @@ function input_parse(text: string): Record<string, unknown> | null {
 }
 
 function object_parse(text: string): Record<string, unknown> | null {
-  try {
-    const x: unknown = JSON.parse(text);
-    return rec(x) ? x : null;
-  } catch {
-    return null;
-  }
+  const x = parse(text);
+  return rec(x) ? x : null;
 }

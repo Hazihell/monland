@@ -3,6 +3,8 @@ import { Link, useLocation } from "@tanstack/react-router";
 import { useEffect, useState, type ReactNode } from "react";
 import type { Pin, SubmonRow } from "../../protocol/app.ts";
 import type * as App from "../../protocol/app.ts";
+import type { MonId } from "../../lib/ids.ts";
+import { api } from "./api.ts";
 import { Face } from "./Avatar.tsx";
 import { Back } from "./Back.tsx";
 import { Dots } from "./Dots.tsx";
@@ -150,27 +152,29 @@ export function MemoryHead({ mon }: { mon: string }): ReactNode {
   );
 }
 
+type Scope = MonId | "" | null;
+
 // what is kept: how full the mon's context is, and the pins, each
 // shared or held for some mons, shown all or one scope's (filter: null
 // for all, "" for the shared ones, else a mon's id)
 export function Memory({ mon }: { mon: string }): ReactNode {
   const team = useMonhive((s) => s.team);
   const [pins, setPins] = useState<Pin[] | null | undefined>(undefined);
-  const [filter, setFilter] = useState<string | null>(null);
+  const [filter, setFilter] = useState<Scope>(null);
   const names = new Map(team.map((m) => [m.id, m.name]));
   const context = useMonhive((s) => s.mon === mon && s.talk !== null);
   const all = pins ?? [];
-  const scopes: [string | null, string][] = [
+  const scopes: [Scope, string][] = [
     [null, "All"],
-    ...(all.some((p) => p.for === null) ? [["", "Shared"] as [string, string]] : []),
-    ...team.filter((m) => all.some((p) => p.for?.includes(m.id) === true)).map((m): [string, string] => [m.id, m.name]),
+    ...(all.some((p) => p.for === null) ? [["", "Shared"] as [Scope, string]] : []),
+    ...team.filter((m) => all.some((p) => p.for?.includes(m.id) === true)).map((m): [Scope, string] => [m.id, m.name]),
   ];
   const on = scopes.some(([key]) => key === filter) ? filter : null;
   const shown = all.filter((p) => on === null || (on === "" ? p.for === null : p.for?.includes(on) === true));
   useHold(mon);
   const load = (unpin: number | null) => {
     const init = unpin === null ? {} : { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ unpin }) };
-    void fetch("/api/pins", init).then((res) => (res.ok ? (res.json() as Promise<Pin[]>) : null), () => null).then(setPins);
+    void api("/api/pins", { init }).then((got) => setPins(got.ok ? got.data : null));
   };
   useEffect(() => load(null), []);
   return (

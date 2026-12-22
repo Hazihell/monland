@@ -1,4 +1,6 @@
 import * as Md from "../../lib/md.ts";
+import type { TreeCard as Got, TreeMeta as Meta } from "../../protocol/app.ts";
+import { api } from "./api.ts";
 
 function must<T>(x: T | null | undefined, what: string): T {
   if (x === null || x === undefined) {
@@ -6,10 +8,6 @@ function must<T>(x: T | null | undefined, what: string): T {
   }
   return x;
 }
-
-type Meta = { count: number; has: string[]; parts: [number, number][]; view: Got[] };
-
-type Got = { h: string; t: string; k?: string };
 
 type Card = HTMLDivElement & {
   firstChild: HTMLElement; lastChild: HTMLElement;
@@ -53,14 +51,15 @@ export function tree_show(which: Which, mon: string): void {
     return;
   }
   const me = ++S.asked;
-  fetch("/api/tree?mon=" + encodeURIComponent(S.mon)).then((r) => (r.ok ? (r.json() as Promise<Meta>) : Promise.reject(new Error("HTTP " + r.status)))).then((meta) => {
-    if (me === S.asked && S.want !== null) {
-      S.run = start(meta);
+  void api("/api/tree", { query: { mon: S.mon } }).then((got) => {
+    if (me !== S.asked || S.want === null) {
+      return;
+    }
+    if (got.ok && !Array.isArray(got.data)) {
+      S.run = start(got.data);
       S.run.show(S.want);
       focus(S.want);
-    }
-  }, () => {
-    if (me === S.asked && S.want !== null) {
+    } else {
       S.want = null;
       $(".legend").textContent = "Could not read the memory. Try again in a moment.";
       $(".legend").classList.remove("key");
@@ -254,7 +253,7 @@ const load = () => {
       moving || draw();
     };
     part.forEach((k) => got.set(k, null));
-    fetch("/api/tree?mon=" + encodeURIComponent(S.mon) + "&get=" + part.join(","), { signal }).then((r) => r.json() as Promise<(Got | null)[]>).then(put, () => put(part.map((k) => ({ h: k, t: "Could not load this: reload the page." }))));
+    void api("/api/tree", { query: { mon: S.mon, get: part.join(",") }, init: { signal } }).then((res) => put(res.ok && Array.isArray(res.data) ? res.data : part.map((k) => ({ h: k, t: "Could not load this: reload the page." }))));
   }
 };
 // (an ease draws the cards in sight before it too: `old`, at `y0`)

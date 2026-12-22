@@ -4,13 +4,13 @@
 // provider whose plan offers it, one login under way at a time for each.
 
 import * as crypto from "node:crypto";
+import { z } from "zod";
 import { err_why } from "../../lib/err.ts";
-import { get, text_of } from "../../lib/json.ts";
-import type { SignInLine as Line } from "../../protocol/app.ts";
+import type { Api, SignInLine as Line } from "../../protocol/app.ts";
 import type { Whose, Done, Login, Plan } from "../../protocol/model.ts";
 import { Model } from "../../core/model/model.ts";
 import * as Chat from "../../core/chat/chat.ts";
-import type { Route } from "../../core/http/http.ts";
+import { body, posted, type Route } from "../../core/http/http.ts";
 
 type Pending = { id: string; whose: Whose; login: Login; timer: Timer };
 
@@ -20,11 +20,11 @@ const PENDING = new Map<string, Pending>();
 
 export namespace SignIns {
 
-  function lines(): Line[] {
+  export function lines(): Line[] {
     return Model.sign_ins().flatMap(([provider, p]) => p.accounts().map((account) => ({ provider, account, label: Model.label({ provider, account }), state: p.state(account) })));
   }
 
-  async function start(whose: Whose): Promise<{ id: string; url: string } | { error: string }> {
+  export async function start(whose: Whose): Promise<{ id: string; url: string } | { error: string }> {
     const p = plan(whose.provider);
     if (p === undefined) {
       return { error: "No sign-in here for " + whose.provider + "." };
@@ -45,7 +45,7 @@ export namespace SignIns {
     return { id, url: login.url };
   }
 
-  async function code(id: string, text: string, signed: (whose: Whose) => void): Promise<Done> {
+  export async function code(id: string, text: string, signed: (whose: Whose) => void): Promise<Done> {
     const found = [...PENDING].find(([, p]) => p.id === id);
     if (found === undefined) {
       return { ok: false, why: "This sign-in is over: start it again." };
@@ -66,22 +66,19 @@ export namespace SignIns {
     [...PENDING.keys()].forEach(drop);
   }
 
-  export const ROUTE: Route = { path: /^\/api\/signins(\/code)?$/, run: (req, p) => http(req, p, Chat.signed_in) };
-
-  export async function http(req: Request, p: string, signed: (whose: Whose) => void): Promise<Response> {
-    if (p === "/api/signins" && req.method === "GET") {
-      return Response.json(lines(), { headers: { "cache-control": "no-store" } });
-    }
-    if (req.method !== "POST") {
-      return new Response("sign-ins are listed, or started and finished with a POST", { status: 405 });
-    }
-    const body: unknown = await req.json().catch(() => null);
-    if (p === "/api/signins") {
-      const out = await start({ provider: text_of(get(body, "provider")), account: text_of(get(body, "account")) });
+  export const ROUTES: Route[] = [
+    posted(/^\/api\/signins$/, body(z.object({ provider: z.string(), account: z.string() })), async (whose) => {
+      const out = await start(whose);
       return Response.json(out, { status: "error" in out ? 400 : 200 });
-    }
-    const done = await code(text_of(get(body, "id")), text_of(get(body, "code")), signed);
-    return Response.json(done.ok ? {} : { error: done.why }, { status: done.ok ? 200 : 400 });
+    }, (req) => (req.method === "GET" ? Response.json(lines() satisfies Api["/api/signins"], { headers: { "cache-control": "no-store" } }) : not_posted())),
+    posted(/^\/api\/signins\/code$/, body(z.object({ id: z.string(), code: z.string() })), async ({ id, code: text }) => {
+      const done = await code(id, text, Chat.signed_in);
+      return Response.json(done.ok ? {} : { error: done.why }, { status: done.ok ? 200 : 400 });
+    }, not_posted),
+  ];
+
+  function not_posted(): Response {
+    return new Response("sign-ins are listed, or started and finished with a POST", { status: 405 });
   }
 
 }

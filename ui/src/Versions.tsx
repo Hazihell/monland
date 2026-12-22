@@ -2,21 +2,20 @@ import { CaretRightIcon, ClockCounterClockwiseIcon } from "@phosphor-icons/react
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Diff } from "../../lib/diff.ts";
 import { text_of } from "../../lib/json.ts";
-import type { PromptVersion as Version } from "../../protocol/app.ts";
+import type { PromptHistory, PromptVersion as Version } from "../../protocol/app.ts";
 import { post } from "../../lib/post.ts";
 import { clock } from "../../lib/time.ts";
+import { api } from "./api.ts";
 import { note } from "./monhive.ts";
-
-type Got = { prompt: string; versions: Version[] };
 
 const FIRST = 3;
 
 // each kind of line's class and what a screen reader says for its sign
 const OPS: Record<"-" | "+" | " ", [string | undefined, string | undefined]> = { "-": ["del", "taken out"], "+": ["add", "brought back"], " ": [undefined, undefined] };
 
-async function versions_read(url: string): Promise<Got | null> {
-  const res = await fetch(url).catch(() => null);
-  return res?.ok === true ? ((await res.json().catch(() => null)) as Got | null) : null;
+async function versions_read(mon: string | null): Promise<PromptHistory | null> {
+  const got = await (mon === null ? api("/api/instructions") : api("/api/mons/:id/prompts", { id: mon }));
+  return got.ok ? got.data : null;
 }
 
 // its first line the text now lacks, else its first
@@ -71,17 +70,15 @@ function Opened({ url, v, now, shut, reverted }: { url: string; v: Version; now:
   );
 }
 
-// the texts a prompt had, newest first, each kept when it was changed, as
-// url gives them and reverts to one, under title; read again when saved
-// changes, and when one opens
-export function Versions({ url, title, saved, reverted }: { url: string; title: string; saved: number; reverted: (prompt: string) => void }): ReactNode {
-  const [got, setGot] = useState<Got | null | undefined>(undefined);
+export function Versions({ mon, title, saved, reverted }: { mon: string | null; title: string; saved: number; reverted: (prompt: string) => void }): ReactNode {
+  const url = mon === null ? "/api/instructions" : "/api/mons/" + mon + "/prompts";
+  const [got, setGot] = useState<PromptHistory | null | undefined>(undefined);
   const [open, setOpen] = useState<Version | null>(null);
   const [all, setAll] = useState(false);
   const [read, setRead] = useState(0);
   useEffect(() => {
-    void versions_read(url).then(setGot);
-  }, [url, saved, read]);
+    void versions_read(mon).then(setGot);
+  }, [mon, saved, read]);
   const shown = got == null ? [] : all ? got.versions : got.versions.slice(0, FIRST);
   const now = new Set(got?.prompt.split("\n"));
   return (

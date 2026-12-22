@@ -2,23 +2,40 @@
 import * as fs from "node:fs";
 import * as net from "node:net";
 import * as path from "node:path";
-import type { Ask as Given, End as Ended, Event, Img, Out, Said, Spec, Steer } from "../../protocol/model.ts";
-import { AskAI, LIFTED, Limit, Model } from "../model/model.ts";
-import type { End, Inbox, Io, Launch } from "../model/model.ts";
+import { z } from "zod";
+import type { Ask as Given, End, Event, Img, Out, Said, Spec, Steer } from "../../protocol/model.ts";
+import { AskAI, LAUNCH, LIFTED, Limit, Model } from "../model/model.ts";
+import type { Inbox, Io, Launch } from "../model/model.ts";
 import { err_why } from "../../lib/err.ts";
 import { get, rec } from "../../lib/json.ts";
+import { until } from "../../lib/wait.ts";
 import { MCP_VERSION, NAME_MOST } from "../devices/devices.ts";
 import { reap } from "../service/service.ts";
+import { read_json } from "../write/write.ts";
 import { Setup } from "../workspace/workspace.ts";
-import { MCP, Wire, type Calling, type Ev, type Outbox, type Told, type ToHold, type Shared, type Limits } from "../../protocol/hold.ts";
+import { IMG, LIMITS, MCP, PICK, SHARED, Wire, type Calling, type Ev, type Outbox, type Told, type ToHold } from "../../protocol/hold.ts";
 
-type Turn = { ask: Omit<Given, "server" | "steer" | "used" | "repick" | "cached">; notes: Record<string, string[]>; shared: { ai: Shared; limits: Limits } };
+type Asked = Omit<Given, "server" | "steer" | "used" | "repick" | "cached">;
+
+const ASKED: z.ZodType<Asked> = z.intersection(PICK, z.looseObject({
+  system: z.string(), own: z.string().optional(), blocks: z.array(z.object({ text: z.string(), mark: z.boolean() })), imgs: z.array(IMG).optional(), searches: z.number(),
+  patient: z.boolean().optional(), yields: z.string().optional(), probe: z.boolean().optional(), fallback: z.boolean().optional(), no_wait: z.boolean().optional(),
+  limits: z.number().optional(), who: z.string().optional(), account: z.string().optional(),
+})).transform((ask) => ({ ...ask, effort: ask.effort || null }));
+
+const TURN = z.object({ ask: ASKED, notes: z.record(z.string(), z.array(z.string())), shared: z.object({ ai: SHARED, limits: LIMITS }) });
+
+type Turn = z.infer<typeof TURN>;
+
+const SPECS: z.ZodType<Spec[]> = z.array(z.object({ name: z.string(), info: z.string(), schema: z.looseObject({}), defer: z.boolean().optional() }));
 
 // what one holder starts with: the launch its provider's driver runs and its
 // first message, or a mon turn; Monhive's tools it's offered, the socket
 // it listens on
-export type Begin = { tools: Spec[] } & ({ launch: Omit<Launch, "dir">; message: string } | { turn: Turn });
-export type Start = Begin & { sock: string };
+const BEGIN = z.object({ tools: SPECS }).and(z.union([z.object({ launch: LAUNCH, message: z.string() }), z.object({ turn: TURN })]));
+export type Begin = z.infer<typeof BEGIN>;
+const STARTED = BEGIN.and(z.object({ sock: z.string() }));
+export type Start = z.infer<typeof STARTED>;
 
 type Sent = { calling: Calling; done: (out: Out) => void };
 
@@ -192,7 +209,7 @@ export namespace Hold {
     });
   }
 
-  async function turn(h: Holding, t: Turn, kit: Spec[]): Promise<Ended> {
+  async function turn(h: Holding, t: Turn, kit: Spec[]): Promise<End> {
     AskAI.share(t.shared.ai, true);
     Limit.share(t.shared.limits, true);
     const mcp = endpoint(h, kit, t.notes);
@@ -289,7 +306,10 @@ export namespace Hold {
   }
 
   export async function main(dir: string): Promise<void> {
-    const start = JSON.parse(fs.readFileSync(path.join(dir, START), "utf8")) as Start;
+    const start = read_json(path.join(dir, START), STARTED);
+    if (start === null) {
+      throw new Error("no " + START + " in " + dir);
+    }
     const file = path.join(dir, LOG);
     const log = fs.openSync(file, "a");
     // a holder killed mid-line left it unended: the next line starts anew
@@ -335,12 +355,12 @@ export namespace Hold {
     });
     await new Promise<void>((ok) => server.listen(start.sock, ok));
 
-    let end: End | Ended;
+    let end: Extract<Ev, { k: "end" }>;
     if ("turn" in start) {
       try {
-        end = await turn(h, start.turn, start.tools);
+        end = { k: "end", ...Wire.ended(await turn(h, start.turn, start.tools)) };
       } catch (err) {
-        end = { ok: false, text: err_why(err) };
+        end = { k: "end", ok: false, text: err_why(err) };
       }
     } else {
       const failed = await Setup.run(dir, h.emit);
@@ -351,9 +371,9 @@ export namespace Hold {
       const driver = Model.driver(launch);
       const io: Io = { emit: h.emit, inbox: inbox(h.box), call: (c) => call(h, start.tools, c), context: () => h.context };
       try {
-        end = typeof driver === "string" ? { ok: false, text: driver } : await driver(launch, io);
+        end = { k: "end", ...(typeof driver === "string" ? { ok: false, text: driver } : await driver(launch, io)) };
       } catch (err) {
-        end = { ok: false, text: err_why(err) };
+        end = { k: "end", ok: false, text: err_why(err) };
       }
     }
     h.box.shut = true;
@@ -361,10 +381,8 @@ export namespace Hold {
     // the end is the last it tells: a mon turn's server takes nothing after it
     LIFTED.clear();
     [...due.keys()].forEach(tell);
-    h.emit({ k: "end", ...end });
-    for (const at = Date.now(); h.out.kept.length > 0 && Date.now() - at < LINGER; ) {
-      await Bun.sleep(200);
-    }
+    h.emit(end);
+    await until(() => h.out.kept.length === 0, 200, LINGER);
     server.close();
     fs.rmSync(start.sock, { force: true });
     fs.closeSync(log);

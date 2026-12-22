@@ -4,22 +4,20 @@ import { text_of } from "../../lib/json.ts";
 import type { MonRow } from "../../protocol/app.ts";
 import { post } from "../../lib/post.ts";
 import { BODIES, DETAILS, LOOKS, type Part } from "../../lib/looks.ts";
+import { api } from "./api.ts";
 import { Avatar, look_of, look_text, Outline, type Look as Drawn, type Mood } from "./Avatar.tsx";
 import { Back, useBack } from "./Back.tsx";
-import { MOODS, useMonhive } from "./monhive.ts";
+import { MOODS, note, useMonhive } from "./monhive.ts";
 
 type Swatch = CSSProperties & { "--s": string };
 
 const PARTS: Array<[Part, string]> = [["shape", "Shape"], ["eyes", "Eyes"], ["glasses", "Glasses"], ["extra", "Extras"]];
 const TRY: Mood[] = ["idle", "thinking", "working", "writing", "asking", "done", "sleeping"];
 
-type Saved = { id: string; name: string; about: string; prompt: string };
-
 // the mon's other fields go back as they are: the server takes a mon whole
 async function save(mon: string, look: Drawn): Promise<string> {
-  const res = await fetch("/api/mons").catch(() => null);
-  const all = res?.ok === true ? ((await res.json().catch(() => null)) as { mons: Saved[] } | null) : null;
-  const a = all?.mons.find((x) => x.id === mon);
+  const got = await api("/api/mons");
+  const a = got.ok ? got.data.mons.find((x) => x.id === mon) : undefined;
   if (a === undefined) {
     return "Could not read the mon. Try again in a moment.";
   }
@@ -50,7 +48,7 @@ function Editor({ mon, mon_row }: { mon: string; mon_row: MonRow }): ReactNode {
       if (error === "") {
         back();
       } else {
-        useMonhive.setState({ note: error });
+        note(error);
       }
     });
   };

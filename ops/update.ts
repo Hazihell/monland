@@ -4,11 +4,15 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { parseArgs } from "node:util";
+import { z } from "zod";
 import * as config from "../core/config/config.ts";
 import { ClaudeSub, CODE_MIN } from "../core/model/model.ts";
 import { err_why } from "../lib/err.ts";
 import { gate_turns, smoke } from "./probe.ts";
 import { get, text_of } from "../lib/json.ts";
+import { until } from "../lib/wait.ts";
+import { read_json } from "../core/write/write.ts";
+import { DATA_DIR, ENV, environment } from "../lib/env.ts";
 
 type Out = { ok: boolean; out: string; err: string };
 
@@ -18,13 +22,17 @@ type Entry = { version: string; text: string };
 
 class Stop extends Error {}
 
-const UPDATES = process.env.MONHIVE_UPDATES ?? path.join(os.homedir(), ".monhive-updates");
+const UPDATES = ENV.MONHIVE_UPDATES ?? path.join(os.homedir(), ".monhive-updates");
 const WORK = UPDATES + "/work";
 const PREVIOUS = UPDATES + "/previous";
 const SNAPSHOTS = UPDATES + "/snapshots";
 const LOGS = UPDATES + "/logs";
 const KEPT = 5;
 const PENDING = UPDATES + "/pending.json";
+const ASKED = z.object({ wants: z.array(z.string()) });
+
+const DEPLOYED = z.looseObject({ commit: z.string().optional(), at: z.string().optional() });
+const REPLACED = DEPLOYED.extend({ snapshot: z.string() });
 const CLI = "ops/cli.ts";
 
 const SDK = "@anthropic-ai/claude-agent-sdk";
@@ -48,7 +56,7 @@ monhive update gate [dir]             the cache test alone, on a checkout (defau
 Options: --src DIR (the git clone; remembered), --bin FILE (where monhive is installed), --base BRANCH (the default branch of the clone's origin)`;
 
 function sh(cmd: string[]): Out {
-  const p = Bun.spawnSync(cmd, { env: { ...process.env, GIT_TERMINAL_PROMPT: "0" }, stdout: "pipe", stderr: "pipe" });
+  const p = Bun.spawnSync(cmd, { env: { ...environment(), GIT_TERMINAL_PROMPT: "0" }, stdout: "pipe", stderr: "pipe" });
   return { ok: p.exitCode === 0, out: p.stdout.toString().trim(), err: p.stderr.toString().trim() };
 }
 
@@ -71,7 +79,7 @@ function compare(a: string, b: string): number {
 
 function source(flag: string | undefined, branch: string | undefined): { src: string; base: string } {
   const saved = fs.existsSync(UPDATES + "/src") ? fs.readFileSync(UPDATES + "/src", "utf8").trim() : "";
-  const dir = path.resolve(flag ?? process.env.MONHIVE_SRC ?? (saved || process.cwd()));
+  const dir = path.resolve(flag ?? ENV.MONHIVE_SRC ?? (saved || process.cwd()));
   const top = git(dir, "rev-parse", "--show-toplevel");
   const base = top.ok ? (branch ?? trunk(top.out)) : null;
   if (base === null || !git(top.out, "cat-file", "-e", base + ":" + CLI).ok) {
@@ -225,7 +233,7 @@ async function check(args: string[]): Promise<number> {
 }
 
 function snapshot(): string {
-  const data = config.DIR;
+  const data = DATA_DIR;
   const dir = SNAPSHOTS + "/" + stamp();
   fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
   const skip = (name: string) => /^claude-/.test(name) || name === "lock" || name === "server.pid" || /^monhive\.db/.test(name);
@@ -271,7 +279,7 @@ function engine(): string {
   return bin;
 }
 
-function rig(log: string, work: string): void {
+async function rig(log: string, work: string): Promise<void> {
   const docker = engine();
   const stop = () => sh([docker, "rm", "-f", RIG]);
   const context = fs.mkdtempSync(path.join(os.tmpdir(), "monhive-rig-"));
@@ -286,10 +294,12 @@ function rig(log: string, work: string): void {
   stop();
   try {
     logged(log, "test rig: start", [docker, "run", "-d", "--name", RIG, "--network", "none", "-v", work + ":/src:ro,z", RIG], work);
-    for (const end = Date.now() + 240e3; !sh([docker, "logs", RIG]).out.concat(sh([docker, "logs", RIG]).err).includes("rig up"); Bun.sleepSync(1000)) {
-      if (Date.now() > end || sh([docker, "inspect", "-f", "{{.State.Running}}", RIG]).out !== "true") {
-        throw new Stop("the test rig did not come up: " + sh([docker, "logs", RIG]).err.split("\n").slice(-15).join("\n"));
-      }
+    const told = await until(() => {
+      const { out, err } = sh([docker, "logs", RIG]);
+      return (out + err).includes("rig up") ? "up" : sh([docker, "inspect", "-f", "{{.State.Running}}", RIG]).out !== "true" && "down";
+    }, 1000, 240e3);
+    if (told !== "up") {
+      throw new Stop("the test rig did not come up: " + sh([docker, "logs", RIG]).err.split("\n").slice(-15).join("\n"));
     }
   } finally {
     stop();
@@ -303,7 +313,7 @@ function gate(dir: string): number {
   }
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "monhive-gate-"));
   try {
-    const env = { ...process.env, MONHIVE_DIR: tmp, MONHIVE_CLAUDE: config.CLAUDE, MONHIVE_GATE: d };
+    const env = { ...environment(), MONHIVE_DIR: tmp, MONHIVE_CLAUDE: config.section("programs").claude, MONHIVE_GATE: d };
     const compiled = /^(\/\$bunfs|B:\\~BUN)/.test(Bun.main);
     const bun = compiled ? Bun.which("bun") : process.execPath;
     if (bun === null) {
@@ -329,18 +339,14 @@ function local_site(): string {
 
 async function serving(): Promise<string> {
   const site = local_site();
-  const end = Date.now() + WAIT;
-  for (;;) {
+  const build = await until(async () => {
     const page = await fetch(site, { signal: AbortSignal.timeout(5e3) }).then((r) => r.text()).catch(() => "");
-    const build = /data-build="([^"]+)"/.exec(page)?.[1];
-    if (build !== undefined) {
-      return build;
-    }
-    if (Date.now() > end) {
-      throw new Stop("the server at " + site + " did not answer in " + WAIT / 1000 + " s");
-    }
-    await Bun.sleep(1000);
+    return /data-build="([^"]+)"/.exec(page)?.[1] ?? null;
+  }, 1000, WAIT);
+  if (build === null) {
+    throw new Stop("the server at " + site + " did not answer in " + WAIT / 1000 + " s");
   }
+  return build;
 }
 
 async function restart(units: string[]): Promise<void> {
@@ -382,13 +388,13 @@ function keep_previous(bin: string, snap: string, commit: string): void {
       fs.copyFileSync(bin, kept + ".new");
     }
     fs.renameSync(kept + ".new", kept);
-    fs.writeFileSync(PREVIOUS + "/info.json", JSON.stringify({ ...(fs.existsSync(now) ? (JSON.parse(fs.readFileSync(now, "utf8")) as object) : {}), snapshot: snap }));
+    fs.writeFileSync(PREVIOUS + "/info.json", JSON.stringify({ ...read_json(now, DEPLOYED), snapshot: snap }));
   }
   fs.writeFileSync(now, JSON.stringify({ commit, at: new Date().toISOString() }));
 }
 
 function bin_path(flag: string | undefined): string {
-  return path.resolve(flag ?? process.env.MONHIVE_INSTALL ?? path.join(os.homedir(), ".local/bin/monhive"));
+  return path.resolve(flag ?? ENV.MONHIVE_INSTALL ?? path.join(os.homedir(), ".local/bin/monhive"));
 }
 
 async function rollback(args: string[]): Promise<number> {
@@ -397,16 +403,16 @@ async function rollback(args: string[]): Promise<number> {
   if (!fs.existsSync(PREVIOUS + "/monhive")) {
     throw new Stop("no previous binary kept yet (" + PREVIOUS + "/monhive): nothing was deployed with `monhive update apply`");
   }
-  const info = fs.existsSync(PREVIOUS + "/info.json") ? (JSON.parse(fs.readFileSync(PREVIOUS + "/info.json", "utf8")) as Record<string, unknown>) : {};
+  const info = read_json(PREVIOUS + "/info.json", REPLACED);
   install(PREVIOUS + "/monhive", bin);
-  fs.writeFileSync(UPDATES + "/current.json", JSON.stringify({ commit: info.commit, at: info.at }));
-  console.log("put back " + bin + " from " + PREVIOUS + "/monhive" + (info.commit === undefined ? "" : " (commit " + text_of(info.commit).slice(0, 9) + ", deployed " + text_of(info.at) + ")"));
+  fs.writeFileSync(UPDATES + "/current.json", JSON.stringify({ commit: info?.commit, at: info?.at }));
+  console.log("put back " + bin + " from " + PREVIOUS + "/monhive" + (info?.commit === undefined ? "" : " (commit " + info.commit.slice(0, 9) + ", deployed " + text_of(info.at) + ")"));
   const units = units_of(bin);
   await restart(units);
   if (units.length === 0) {
     console.log("no systemd service runs " + bin + ": restart yours");
   }
-  console.log("data: a snapshot from before the update is in " + text_of(info.snapshot, SNAPSHOTS) + " (monhive.db is a consistent backup); the rollback leaves ~/.monhive as it is");
+  console.log("data: a snapshot from before the update is in " + (info?.snapshot ?? SNAPSHOTS) + " (monhive.db is a consistent backup); the rollback leaves ~/.monhive as it is");
   return 0;
 }
 
@@ -433,7 +439,7 @@ async function apply(args: string[]): Promise<number> {
   const { src, base } = source(values.src, values.base);
   const bin = bin_path(values.bin);
   const resumed = values.resume === true;
-  const asked: { wants: string[] } = resumed && fs.existsSync(PENDING) ? (JSON.parse(fs.readFileSync(PENDING, "utf8")) as { wants: string[] }) : { wants: positionals.length === 0 ? ["sdk"] : positionals };
+  const asked = (resumed ? read_json(PENDING, ASKED) : null) ?? { wants: positionals.length === 0 ? ["sdk"] : positionals };
   const sdk_word = asked.wants.find((w) => w === "sdk" || w.startsWith("sdk="));
   if (asked.wants.some((w) => w !== "current" && w !== sdk_word)) {
     throw new Stop("apply takes sdk[=VERSION] or current, not " + asked.wants.join(" "));
@@ -487,7 +493,7 @@ async function apply(args: string[]): Promise<number> {
 
   logged(log, "bun install", ["bun", "install", "--frozen-lockfile"], WORK);
   logged(log, "bun run check", ["bun", "run", "check"], WORK);
-  rig(log, WORK);
+  await rig(log, WORK);
   logged(log, "bun run build", ["bun", "run", "build"], WORK);
   console.log("==> cache gate (real claude-sub turns on the plan, in no chat)");
   const gated = gate(WORK);
@@ -537,7 +543,7 @@ export async function update(args: string[]): Promise<number> {
       case "rollback":
         return await rollback(rest);
       case "gate":
-        return process.env.MONHIVE_GATE === undefined ? gate(rest[0] ?? source(undefined, "HEAD").src) : await gate_turns(process.env.MONHIVE_GATE);
+        return ENV.MONHIVE_GATE === undefined ? gate(rest[0] ?? source(undefined, "HEAD").src) : await gate_turns(ENV.MONHIVE_GATE);
       default:
         console.log(HELP);
         return sub === "help" ? 0 : 2;

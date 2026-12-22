@@ -1,7 +1,6 @@
 #!/usr/bin/env bun
 
 import * as fs from "node:fs";
-import * as os from "node:os";
 import * as path from "node:path";
 import { err_why } from "../lib/err.ts";
 import type { Part } from "../core/service/service.ts";
@@ -24,10 +23,9 @@ const HELPS = ["--help", "-h", "help"];
 const REST = ARGS.filter((a) => !WEB.test(a) && !FLAGS.includes(a) && !HELPS.includes(a));
 const FLAG = new Set(ARGS.filter((a) => FLAGS.includes(a)));
 
-const SERVICE = process.env.MONHIVE_SERVICE;
-const SUPERVISOR = Number(process.env.MONHIVE_SUPERVISOR ?? 0);
-delete process.env.MONHIVE_SERVICE;
-delete process.env.MONHIVE_SUPERVISOR;
+// after the --env= given, which it reads
+const { BadSetting, DATA_DIR, ENV, take } = await import("../lib/env.ts").catch((err: unknown) => fail(err_why(err)));
+unset("MONHIVE_SERVICE", "MONHIVE_SUPERVISOR");
 
 type Cmd = {
   use: string;
@@ -44,8 +42,8 @@ const PORT = /^\d+$/;
 
 async function serve_free(): Promise<void> {
   const Service = await import("../core/service/service.ts");
-  const dir = (process.env.MONHIVE_DIR ?? "~/.monhive").replace(/^~(?=[\\/]|$)/, os.homedir());
-  const pid = Number(fs.existsSync(dir + "/server.pid") ? fs.readFileSync(dir + "/server.pid", "utf8") : 0);
+  const file = DATA_DIR + "/server.pid";
+  const pid = Number(fs.existsSync(file) ? fs.readFileSync(file, "utf8") : 0);
   const up = pid > 0 && Service.ours("serve", [pid]).length > 0;
   if (up && Service.running("serve") === null) {
     fail("a Monhive server runs here already (pid " + pid + "), not as monhive serve -d's service: stop it first.");
@@ -60,10 +58,19 @@ function fail(why: string): never {
 const WIN  = process.platform === "win32";
 const BUN  = /^bun(\.exe)?$/i.test(path.basename(process.execPath));
 
+function unset(...names: string[]): void {
+  names.forEach(take);
+}
+
 function unmark_from_parent_shell(): void {
-  for (const k of ["MONHIVE_MARK", "MONHIVE_MON", "INVOCATION_ID"]) {
-    delete process.env[k];
+  unset("MONHIVE_MARK", "MONHIVE_MON", "INVOCATION_ID");
+}
+
+function refused(err: unknown): never {
+  if (err instanceof BadSetting) {
+    fail(err.message);
   }
+  throw err;
 }
 
 // on Windows a running monhive.exe can't be replaced, only renamed: the
@@ -90,7 +97,7 @@ if (WIN && !BUN) {
 async function run_here(part: Part): Promise<void> {
   not_by_sudo(part);
   const Service = await import("../core/service/service.ts");
-  if (SERVICE === undefined) {
+  if (ENV.MONHIVE_SERVICE === undefined) {
     Service.foreground(part);
   } else {
     Service.served(part);
@@ -106,7 +113,7 @@ function service(part: Part, run: (arg?: string) => unknown): Cmd[] {
 }
 
 function not_by_sudo(cmd: string): void {
-  const user = process.env.SUDO_USER;
+  const user = ENV.SUDO_USER;
   if (!WIN && process.getuid?.() === 0 && user !== undefined) {
     fail("Run `monhive " + cmd + "` without sudo. To give your mons admin rights, set up passwordless sudo for " + user + ".");
   }
@@ -195,8 +202,8 @@ if (daemon !== undefined) {
   trail.push("-d");
 }
 
-if (SUPERVISOR > 0) {
-  (await import("../core/service/service.ts")).watch(SUPERVISOR, part ?? undefined);
+if (ENV.MONHIVE_SUPERVISOR !== undefined) {
+  (await import("../core/service/service.ts")).watch(ENV.MONHIVE_SUPERVISOR, part ?? undefined);
 }
 
 const service_run = FLAG.has("--service") && trail.length === 2 && FLAG.size === 1 ? part : null;
@@ -214,7 +221,7 @@ const scripted = ["message", "notify", "submon", "token"].includes(process.argv[
 if (scripted !== undefined) {
   const raw = process.argv.slice(2);
   const asked = HELPS.includes(raw[1] ?? "") || (scripted.kids !== undefined && HELPS.includes(raw[2] ?? ""));
-  const code = asked || raw.length === 1 ? 2 : raw[0] === "token" ? (await import("../features/scripts/scripts.ts")).Tokens.cli(raw.slice(1)) : await (await import("../features/scripts/scripts.ts")).Remote.main(raw);
+  const code = asked || raw.length === 1 ? 2 : raw[0] === "token" ? (await import("../features/scripts/scripts.ts").catch(refused)).Tokens.cli(raw.slice(1)) : await (await import("../features/scripts/scripts.ts").catch(refused)).Remote.main(raw);
   if (code === 2) {
     const all = rows(scripted, "monhive " + scripted.use, 0);
     const width = Math.max(31, ...all.map(([use]) => use.length + 2));
@@ -224,7 +231,7 @@ if (scripted !== undefined) {
 }
 
 if (REST[0] === "update") {
-  process.exit(await (await import("./update.ts")).update(help ? ["help"] : ARGS.slice(ARGS.indexOf("update") + 1)));
+  process.exit(await (await import("./update.ts").catch(refused)).update(help ? ["help"] : ARGS.slice(ARGS.indexOf("update") + 1)));
 } else if (help || !fits) {
   const head = trail.length === 1 ? TREE.use : [...trail.slice(0, -1), cmd.use].join(" ");
   const all = rows(cmd, head, 0);
@@ -234,5 +241,5 @@ if (REST[0] === "update") {
 } else if (service_run !== null) {
   await (await import("../core/service/service.ts")).supervise(service_run, REST.slice(1).concat(URL_ ?? []));
 } else {
-  await cmd.run?.(arg);
+  await Promise.resolve(cmd.run?.(arg)).catch(refused);
 }

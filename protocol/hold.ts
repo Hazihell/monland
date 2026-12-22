@@ -11,18 +11,18 @@
 
 import type * as net from "node:net";
 import { z } from "zod";
-import type { End, Event, Kind, Out, Spec } from "./model.ts";
-import { get, list, text_of } from "../lib/json.ts";
-import { VENDORS, type Pick } from "../lib/pick.ts";
+import type { End, Event, Failure, Kind, Out, Spec, Whose } from "./model.ts";
+import { get, list, parse, text_of } from "../lib/json.ts";
+import { VENDORS, type SentPick, type Vendor } from "../lib/pick.ts";
 
 type Every<T extends string> = { [K in T]: K };
 
-const IMG = z.object({ type: z.string(), data: z.string() });
-const OUT: z.ZodType<Out> = z.object({ text: z.string(), fail: z.boolean(), imgs: z.array(IMG).optional() });
+export const IMG = z.object({ type: z.string(), data: z.string() });
+export const OUT: z.ZodType<Out> = z.object({ text: z.string(), fail: z.boolean(), imgs: z.array(IMG).optional() });
 
-const KIND = z.enum({ user: "user", work: "work", mind: "mind", reply: "reply", tool: "tool", echo: "echo", note: "note" } satisfies Every<Kind>);
+export const KIND = z.enum({ user: "user", work: "work", mind: "mind", reply: "reply", tool: "tool", echo: "echo", note: "note" } satisfies Every<Kind>);
 const VENDOR = z.enum(VENDORS);
-const PICK: z.ZodType<Pick> = z.looseObject({ vendor: VENDOR, model: z.string(), effort: z.string(), speed: z.string(), profile: z.string().optional() });
+export const PICK: z.ZodType<SentPick> = z.looseObject({ vendor: VENDOR, model: z.string(), effort: z.string(), speed: z.string(), profile: z.string().optional() });
 const DELTA: z.ZodType<Extract<Event, { $: "Delta" }>> = z.looseObject({ $: z.literal("Delta"), kind: KIND, text: z.string(), fresh: z.boolean().optional() });
 const EVENT: z.ZodType<Exclude<Event, { $: "Delta" }>> = z.discriminatedUnion("$", [
   z.looseObject({ $: z.literal("Entry"), kind: KIND, text: z.string(), of: z.string().optional(), queued: z.boolean().optional(), key: z.string().optional() }),
@@ -31,10 +31,12 @@ const EVENT: z.ZodType<Exclude<Event, { $: "Delta" }>> = z.discriminatedUnion("$
   z.looseObject({ $: z.literal("Again"), again: z.looseObject({ why: z.string(), until: z.number(), limit: z.boolean() }).nullable() }),
   z.looseObject({ $: z.literal("Run"), run: PICK, from: PICK.nullable(), why: z.string(), key: z.string().optional() }),
 ]);
-const END: z.ZodType<End> = z.looseObject({
-  ok: z.boolean(), text: z.string(), why: z.string().optional(), note: z.string().optional(), stop: z.enum({ fail: "fail", lost: "lost", down: "down" } satisfies Every<NonNullable<End["stop"]>>).optional().catch(undefined),
+
+type Ended = { ok: boolean; text: string; why?: string; note?: string; stop?: "fail" | "lost" | "down"; off?: boolean; acted?: boolean; until?: number; long?: boolean; limits?: number; vendor?: Vendor; extra?: boolean; signed_out?: Whose };
+const ENDED: z.ZodType<Ended> = z.looseObject({
+  ok: z.boolean(), text: z.string(), why: z.string().optional(), note: z.string().optional(), stop: z.enum({ fail: "fail", lost: "lost", down: "down" } satisfies Every<NonNullable<Ended["stop"]>>).optional().catch(undefined),
   off: z.boolean().optional(), acted: z.boolean().optional(), until: z.number().optional(), long: z.boolean().optional(), limits: z.number().optional(), vendor: VENDOR.optional().catch(undefined),
-  gone: z.boolean().optional(), extra: z.boolean().optional(), signed_out: z.looseObject({ provider: z.string(), account: z.string() }).optional(),
+  extra: z.boolean().optional(), signed_out: z.looseObject({ provider: z.string(), account: z.string() }).optional(),
 });
 
 // a call of one of Monhive's tools, which the server runs, once however
@@ -51,11 +53,11 @@ export const MCP_PREFIX = "mcp__" + MCP + "__";
 // the per-process state a call reads and changes, as a held call's holder
 // is given it and gives back what it changed (null: deleted): models down
 // for a while, and the view ends a Claude call marked
-const SHARED = z.object({ down: z.array(z.tuple([z.string(), z.object({ until: z.number(), why: z.string() }).nullable()])), views: z.array(z.tuple([z.string(), z.number()])) });
+export const SHARED = z.object({ down: z.array(z.tuple([z.string(), z.object({ until: z.number(), why: z.string() }).nullable()])), views: z.array(z.tuple([z.string(), z.number()])) });
 export type Shared = z.infer<typeof SHARED>;
 
 // the accounts known limited, each till when (null: lifted)
-const LIMITS = z.array(z.tuple([z.string(), z.number().nullable()]));
+export const LIMITS = z.array(z.tuple([z.string(), z.number().nullable()]));
 export type Limits = z.infer<typeof LIMITS>;
 
 // what a run did. began: the provider's session id, which resumes it;
@@ -82,7 +84,7 @@ const EV = z.union([
   z.object({ k: z.literal("event"), ev: EVENT }),
   z.object({ k: z.literal("shared"), ai: SHARED, limits: LIMITS }),
   z.object({ k: z.literal("listed"), prefix: z.string() }),
-  z.object({ k: z.literal("end") }).and(END),
+  z.object({ k: z.literal("end") }).and(ENDED),
 ]);
 export type Ev = z.infer<typeof EV>;
 
@@ -192,6 +194,36 @@ export namespace Wire {
     return { content: [{ type: "text", text: out.text }, ...imgs], isError: out.fail };
   }
 
+  export function ended(end: End): Ended {
+    if (end.ok) {
+      return { ok: true, text: end.text, note: end.note };
+    }
+    const { failure, ...told } = end;
+    switch (failure.$) {
+      case "fail":
+      case "lost": {
+        return { ...told, stop: failure.$ };
+      }
+      case "down": {
+        return { ...told, stop: "down", off: failure.off };
+      }
+      case "limit": {
+        return { ...told, stop: "down", off: true, until: failure.until ?? undefined, limits: failure.limits, vendor: failure.vendor, extra: failure.extra };
+      }
+      case "signed_out": {
+        return { ...told, signed_out: failure.whose };
+      }
+      case "error":
+      case "gone": {
+        return told;
+      }
+    }
+  }
+
+  export function end({ ok, text, note, why, acted, long, ...rest }: Ended): End {
+    return ok ? { ok, text, note } : { ok, text, note, why, acted, long, failure: failure(rest) };
+  }
+
   export function outbox(seq: number): Outbox {
     return { seq, kept: [] };
   }
@@ -209,11 +241,16 @@ export namespace Wire {
 
 }
 
-function read<T>(schema: z.ZodType<T>, line: string): T | null {
-  try {
-    const got = schema.safeParse(JSON.parse(line));
-    return got.success ? got.data : null;
-  } catch {
-    return null;
+function failure({ stop, off, until, limits, vendor, extra, signed_out }: Omit<Ended, "ok" | "text">): Failure {
+  if (limits !== undefined && vendor !== undefined) {
+    return { $: "limit", until: until ?? null, limits, vendor, extra: extra === true };
   }
+  if (signed_out !== undefined) {
+    return { $: "signed_out", whose: signed_out };
+  }
+  return stop === "down" ? { $: stop, off: off === true } : { $: stop ?? "error" };
+}
+
+function read<T>(schema: z.ZodType<T>, line: string): T | null {
+  return schema.safeParse(parse(line)).data ?? null;
 }

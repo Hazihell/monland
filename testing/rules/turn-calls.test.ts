@@ -6,11 +6,12 @@ test("messages taken at once by a run at rest are each in every queue it saves u
   const logged: string[] = [];
   let write = (_: unknown) => {};
   const written = new Promise<unknown>((ok) => (write = ok));
+  const over = Promise.withResolvers<unknown>();
   const run = TurnCalls.make<string, string>("r", {
     begin  : () => {},
     failed : () => {},
     ending : () => {},
-    finish : () => {},
+    finish : over.resolve,
     parked : () => false,
     log    : async (_, q) => {
       await written;
@@ -28,7 +29,7 @@ test("messages taken at once by a run at rest are each in every queue it saves u
   });
   TurnCalls.take_all(run, ["a", "b", "c"]);
   write(null);
-  await run.going;
+  await over.promise;
 
   expect(logged).toEqual(["a", "b", "c"]);
   for (const save of saves) {

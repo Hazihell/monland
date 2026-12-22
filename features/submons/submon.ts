@@ -10,10 +10,13 @@
 // that leads submons of its own.
 
 import type { Database } from "bun:sqlite";
-import type { SubmonMode as Mode, SubmonStatus as Status } from "../../protocol/app.ts";
+import { z } from "zod";
+import type { SubmonDetail, SubmonMode as Mode, SubmonRun, SubmonStatus as Status } from "../../protocol/app.ts";
 import type { Out } from "../../protocol/model.ts";
 import { Disk } from "../../core/disk/disk.ts";
-import { timer_fired, timer_say, type Timer } from "../../lib/timer.ts";
+import type { MonId, SubmonId } from "../../lib/ids.ts";
+import { timer_fired, timer_say, timer_stored, type Timer } from "../../lib/timer.ts";
+import { TIMER } from "../../lib/timer-stored.ts";
 import { Wire, type Told } from "../../protocol/hold.ts";
 import { delivery_text, type Delivery } from "../../lib/delivery.ts";
 
@@ -23,45 +26,86 @@ const SUBMON = "Submon ";
 // run: a new run or attempt
 type Step = "ended" | "failed" | "stop" | "run";
 
+export type Place = { repo: null; base: null; branch: null } | { repo: string; base: string; branch: string | null };
+
+const ID = z.string().brand<"SubmonId">();
+const MON = z.string().brand<"MonId">();
+const NAMED = Disk.none(z.string());
+const STATUS = z.enum(["running", "done", "failed", "stopped"]);
+const REPORT = z.enum(["mon", "none"]).catch("mon");
+
 // A submon (one its mon started with the submon tool) is a session:
 // it runs on its provider's driver, as its job file says (Submons). repo:
-// "" for none, its worktree then its own folder; branch: "" for none (no
-// repo, or a detached worktree); account: its account at its provider (a
-// Claude plan's name, "" for personal; key, an API key; chatgpt, the
-// ChatGPT plan); model, effort: its own ("": the account's default);
-// memory: 1 if it reads its mon's memory; write: 0 if its edit tools are
-// denied; dir: its folder in Monhive's, with its log; provider_session:
-// the provider's session it resumes; ack: the last of its holder's events taken in; launches: its
-// holders so far; unit, sock: the latest one's systemd unit and socket, as
+// null for none, its worktree then its own folder; branch: null for a
+// detached worktree; account: its account at its provider (a Claude plan's
+// name, "" for personal; key, an API key; chatgpt, the ChatGPT plan);
+// model, effort: its own ("": the account's default); memory: whether it
+// reads its mon's memory; write: false if its edit tools are denied; dir:
+// its folder in Monhive's, with its log; provider_session: the provider's
+// session it resumes; ack: the last of its holder's events taken in;
+// launches: its holders so far; unit, sock: the latest one's systemd unit and socket, as
 // named at its launch; last: its latest words; script: the name of the
-// token whose script started it ("": its mon); lead: the id of the
-// submon that started it ("": its mon); report: "mon" if its end
-// wakes whoever started it, "none" if nothing does; ephemeral: 1 if it's
+// token whose script started it (null: its mon); lead: the id of the
+// submon that started it (null: its mon); report: "mon" if its end
+// wakes whoever started it, "none" if nothing does; ephemeral: whether it's
 // archived once its run is over; messages: how many messages whoever started
 // it has sent it, which tells which of the tasks it was given a device's
 // job it started is for
-export type Submon = {
-  id: string; name: string; mon: string; repo: string; base: string; branch: string; worktree: string;
-  provider: string; account: string; model: string; effort: string; memory: number; write: number;
-  dir: string; status: Status; provider_session: string; ack: number; launches: number;
-  unit: string; sock: string; last: string; made: number; at: number; archived: number;
-  script: string; lead: string; report: Report; ephemeral: number; messages: number;
-};
+const SUBMON_ROW = z.object({
+  id: ID, name: z.string(), mon: MON, repo: NAMED, base: z.string(), branch: NAMED, worktree: z.string(),
+  provider: z.string(), account: z.string(), model: z.string(), effort: z.string(), memory: Disk.FLAG, write: Disk.FLAG,
+  dir: z.string(), status: STATUS, provider_session: NAMED, ack: z.number(), launches: z.number(),
+  unit: z.string(), sock: z.string(), last: z.string(), made: z.number(), at: z.number(), archived: Disk.FLAG,
+  script: NAMED, lead: Disk.none(ID), report: REPORT, ephemeral: Disk.FLAG, messages: z.number(),
+}).transform(({ repo, base, branch, ...s }) => {
+  const at: Place = repo === null ? { repo, base: null, branch: null } : { repo, base, branch };
+  return { ...s, ...at };
+});
 
-export type Report = "mon" | "none";
+export type Submon = z.infer<typeof SUBMON_ROW>;
 
-export type Run = { submon: string; n: number; message: string; status: Status; attempts: number; why: string; result: string; started: number; ended: number | null };
+type Made = Omit<Submon, "repo" | "base" | "branch" | "status" | "provider_session" | "ack" | "launches" | "unit" | "sock" | "last" | "made" | "at" | "archived" | "messages"> & Place;
 
-// input: its arguments as JSON; out: what it did as JSON, null while it
-// runs; kept till its holder took the result, or the submon's work ended
-type Called = { id: string; submon: string; tool: string; input: string; out: string | null; at: number };
+export type Report = Submon["report"];
 
-type Say = { id: string; submon: string; text: string; mode: Mode; at: number };
+const RUN = { n: z.number(), message: z.string() };
+const RAN = { attempts: z.number(), why: z.string(), result: z.string(), started: z.number() };
+const RUN_ROW: z.ZodType<SubmonRun> = z.discriminatedUnion("status", [
+  z.object({ ...RUN, status: z.literal("running"), ...RAN, ended: z.null() }),
+  z.object({ ...RUN, status: z.enum(["done", "failed", "stopped"]), ...RAN, ended: z.number() }),
+]);
+const LATEST_ROW = z.object({ ...RUN, ...RAN });
 
-// a delivery kept: into its mon's chat, or (submon) to a
+export type Latest = z.infer<typeof LATEST_ROW>;
+
+// out: what it did, null while it runs; kept till its holder took the
+// result, or the submon's work ended
+const CALL_ROW = z.object({ id: z.string(), submon: ID, tool: z.string(), input: Disk.json(z.record(z.string(), z.unknown()).catch({})), out: Disk.json(z.unknown().transform((x) => Wire.out(x))).nullable(), at: z.number() });
+
+type Called = z.infer<typeof CALL_ROW>;
+
+type Say = { id: string; submon: SubmonId; text: string; mode: Mode; at: number };
+
+type Sent = SubmonDetail["messages"][number];
+
+const SAY_ROW: z.ZodType<Sent> = z.object({ id: z.string(), text: z.string(), mode: z.enum(["queue", "steer", "answer"]).catch("steer"), heard: z.literal([-1, 0, 1]).catch(1), at: z.number() });
+
+const TIMER_ROW = z.object({ id: z.string(), mon: MON, submon: ID, timer: Disk.json(TIMER) });
+
+// a delivery kept: into its mon's chat (submon null), or to a
 // submon (a lead, of its submons and schedules; any, of the devices'
 // jobs it started), which it steers or runs again
-export type Kept = Delivery & { submon: string };
+const DELIVERY_ROW = z.object({ id: z.string(), mon: MON, submon: Disk.none(ID), text: z.string() });
+
+export type Kept = Delivery & z.infer<typeof DELIVERY_ROW>;
+
+const ID_ROW = z.object({ id: ID });
+const SETTLES_ROW = z.object({ name: z.string(), mon: MON, lead: Disk.none(ID), report: REPORT, status: STATUS.nullable().catch(null), ran: STATUS.nullable().catch(null) });
+const MESSAGES_ROW = z.object({ messages: z.number() });
+const NAME_ROW = z.object({ name: z.string() });
+const MESSAGE_ROW = z.object({ message: z.string() });
+const REPO_ROW = z.object({ repo: z.string() });
+const WORKTREE_ROW = z.object({ worktree: z.string() });
 
 // what the server does once a change to the record is in: a delivery;
 // stop the calls of Monhive's tools the submon still runs, its work
@@ -78,7 +122,7 @@ type Note = { about: string; text: string };
 // whether a device's job a submon started for its latest task runs (or
 // a submon's of its, for the submon's), which the server knows and the
 // record doesn't
-type Jobs = (submon: string) => boolean;
+type Jobs = (submon: SubmonId) => boolean;
 
 const NEXT: Record<Status, Partial<Record<Step, Status>>> = {
   running : { ended: "done", failed: "failed", stop: "stopped" },
@@ -110,7 +154,7 @@ const LEAD_SUBMONS = "select name from submons where lead = ?1 and archived = 0 
 
 function fit(db: Database, name: string, columns: string[]): void {
   db.run("create table if not exists " + name + " (" + columns.join(", ") + ")");
-  const had = new Set((db.query("select name from pragma_table_info(?)").all(name) as { name: string }[]).map((c) => c.name));
+  const had = new Set(db.query("select name from pragma_table_info(?)").all(name).map((c) => NAME_ROW.parse(c).name));
   const missing = columns.filter((c) => !c.startsWith("primary key") && !had.has(c.split(" ")[0]));
   try {
     missing.forEach((c) => db.run("alter table " + name + " add column " + c));
@@ -136,7 +180,7 @@ export namespace Submon {
     if (!MADE) {
       db.transaction(() => {
         Object.entries(TABLES).forEach(([name, columns]) => fit(db, name, columns));
-      })();
+      }).immediate();
       MADE = true;
     }
     return db;
@@ -153,47 +197,94 @@ export namespace Submon {
   }
 
   // a new record, its first run started on message
-  export function add(s: Omit<Submon, "status" | "provider_session" | "ack" | "launches" | "unit" | "sock" | "last" | "made" | "at" | "archived" | "messages">, message: string): Submon {
+  export function add(s: Made, message: string): Submon {
     const db = opened();
     const now = Date.now();
     db.transaction(() => {
-      db.query("insert into submons (id, name, mon, repo, base, branch, worktree, account, model, provider, effort, memory, write, dir, status, made, at, script, lead, report, ephemeral) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'running', ?, ?, ?, ?, ?, ?)").run(s.id, s.name, s.mon, s.repo, s.base, s.branch, s.worktree, s.account, s.model, s.provider, s.effort, s.memory, s.write, s.dir, now, now, s.script, s.lead, s.report, s.ephemeral);
+      db.query("insert into submons (id, name, mon, repo, base, branch, worktree, account, model, provider, effort, memory, write, dir, status, made, at, script, lead, report, ephemeral) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'running', ?, ?, ?, ?, ?, ?)").run(s.id, s.name, s.mon, s.repo ?? "", s.base ?? "", s.branch ?? "", s.worktree, s.account, s.model, s.provider, s.effort, s.memory, s.write, s.dir, now, now, s.script ?? "", s.lead ?? "", s.report, s.ephemeral);
       db.query("insert into submon_runs (submon, n, message, status, started) values (?, 1, ?, 'running', ?)").run(s.id, message, now);
     })();
-    return get(s.id) as Submon;
+    return read(db.query("select * from submons where id = ?").get(s.id));
+  }
+
+  function read(x: unknown): Submon {
+    return Disk.row("submons", SUBMON_ROW, x);
+  }
+
+  export function id_of(id: string): SubmonId | null {
+    const row = opened().query("select id from submons where id = ?").get(id);
+    return row === null ? null : ID_ROW.parse(row).id;
   }
 
   export function get(id: string): Submon | null {
-    return (opened().query("select * from submons where id = ?").get(id) as Submon | null) ?? null;
+    const row = opened().query("select * from submons where id = ?").get(id);
+    return row === null ? null : read(row);
   }
 
-  // a mon's submons not archived, or everyone's, newest first
-  export function list(mon: string | null): Submon[] {
-    return opened().query("select * from submons where (? is null or mon = ?) and archived = 0 order by made desc").all(mon, mon) as Submon[];
+  export function readable(id: SubmonId): Submon | null {
+    return Disk.readable(opened().query("select * from submons where id = ?").all(id), read)[0] ?? null;
+  }
+
+  // a mon's submons not archived, or everyone's, newest first, those this
+  // version can't read left out
+  export function list(mon: MonId | null): Submon[] {
+    return Disk.readable(opened().query("select * from submons where (? is null or mon = ?) and archived = 0 order by made desc").all(mon, mon), read);
+  }
+
+  // a lead's submons not archived, those this version can't read left out
+  export function led_by(lead: SubmonId): Submon[] {
+    return Disk.readable(opened().query("select * from submons where lead = ? and archived = 0 order by made desc").all(lead), read);
+  }
+
+  // the names a mon's submons not archived have, or a lead's, those this
+  // version can't read too
+  export function names(mon: MonId, lead: SubmonId | null): string[] {
+    return opened().query("select name from submons where mon = ? and (? is null or lead = ?) and archived = 0").all(mon, lead, lead).map((x) => NAME_ROW.parse(x).name);
+  }
+
+  export function worktrees(): string[] {
+    return opened().query("select worktree from submons where archived = 0").all().map((x) => WORKTREE_ROW.parse(x).worktree);
   }
 
   // no fields: only at moves on, so the app sees a change to what it shows
-  export function set(id: string, fields: Partial<Pick<Submon, "launches" | "unit" | "sock" | "archived">>): void {
+  export function set(id: SubmonId, fields: Partial<Pick<Submon, "launches" | "unit" | "sock" | "archived">>): void {
     const keys = Object.keys(fields) as Array<keyof typeof fields>;
     opened().query("update submons set " + [...keys.map((k) => k + " = ?"), "at = max(at + 1, ?)"].join(", ") + " where id = ?").run(...keys.map((k) => fields[k] ?? null), Date.now(), id);
   }
 
-  export function runs(id: string): Run[] {
-    return opened().query("select * from submon_runs where submon = ? order by n").all(id) as Run[];
+  function read_run(x: unknown): SubmonRun {
+    return Disk.row("submon_runs", RUN_ROW, x);
+  }
+
+  export function runs(id: SubmonId): SubmonRun[] {
+    return opened().query("select * from submon_runs where submon = ? order by n").all(id).map(read_run);
   }
 
   // what its first run was started on
-  export function task(id: string): string {
-    return (opened().query("select message from submon_runs where submon = ? order by n limit 1").get(id) as { message: string } | null)?.message ?? "";
+  export function task(id: SubmonId): string {
+    const row = opened().query("select message from submon_runs where submon = ? order by n limit 1").get(id);
+    return row === null ? "" : MESSAGE_ROW.parse(row).message;
   }
 
-  export function run(id: string): Run | null {
-    return (opened().query("select * from submon_runs where submon = ? order by n desc limit 1").get(id) as Run | null) ?? null;
+  function latest_row(id: SubmonId): unknown {
+    return opened().query("select * from submon_runs where submon = ? order by n desc limit 1").get(id);
+  }
+
+  export function run(id: SubmonId): SubmonRun | null {
+    const row = latest_row(id);
+    return row === null ? null : read_run(row);
+  }
+
+  // its latest run without its status, which is the submon's own: one in a
+  // status only a later version knows holds up nothing
+  export function latest(id: SubmonId): Latest | null {
+    const row = latest_row(id);
+    return row === null ? null : Disk.row("submon_runs", LATEST_ROW, row);
   }
 
   // one event of its holder's taken into the record with its ack, in one
   // transaction: what the server does after it, none for one taken already
-  export function apply(id: string, told: Told, jobs: Jobs): Effect[] {
+  export function apply(id: SubmonId, told: Told, jobs: Jobs): Effect[] {
     const db = opened();
     return db.transaction(() => {
       const s = get(id);
@@ -204,7 +295,7 @@ export namespace Submon {
       // at: later with each change, so the app sees each one
       db.query("update submons set ack = ?, at = max(at + 1, ?) where id = ?").run(told.seq, Date.now(), id);
       return out;
-    })();
+    }).immediate();
   }
 
   function taken(db: Database, s: Submon, { seq, ev }: Told, jobs: Jobs): Effect[] {
@@ -227,7 +318,7 @@ export namespace Submon {
       const woke = noted(db, s, String(seq), to, ev.text, jobs);
       const missed = unheard(s.id);
       const next = missed.length > 0 && rerun(db, s.id, missed.map((say) => say.text).join("\n\n"), missed.map((say) => say.id)) !== null;
-      return [{ do: "over" }, ...woke, ...(next ? [{ do: "next" as const }] : []), ...settled(db, s.lead, jobs)];
+      return [{ do: "over" }, ...woke, ...(next ? [{ do: "next" as const }] : []), ...(s.lead === null ? [] : settled(db, s.lead, jobs))];
     }
     return [];
   }
@@ -236,7 +327,7 @@ export namespace Submon {
   // now, or null if the step can't happen in the one it was in. Out of
   // work, the calls it sent are forgotten; stopped, the messages it
   // hadn't taken in are dropped; failed, its schedules are cancelled
-  function step(db: Database, id: string, by: Step, why = ""): Status | null {
+  function step(db: Database, id: SubmonId, by: Step, why = ""): Status | null {
     const s = get(id);
     const to = s === null ? null : next(s.status, by);
     if (to === null) {
@@ -269,50 +360,56 @@ export namespace Submon {
     if (s.report === "none") {
       return [];
     }
-    const left = to === "failed" ? (db.query(LEAD_SUBMONS + " order by made, name").all(s.id) as Array<{ name: string }>).map((w) => w.name) : [];
+    const left = to === "failed" ? db.query(LEAD_SUBMONS + " order by made, name").all(s.id).map((x) => NAME_ROW.parse(x).name) : [];
     return kept(db, { id: "submon " + s.id + " " + about, mon: s.mon, submon: s.lead, text: delivery_text("submon", s.name, to + ": " + Wire.clip(text.trim() || NOTHING) + (left.length === 0 ? "" : "\n\nIts submons still at work: " + left.join(", ") + ".")) });
   }
 
   // its done wake, once per run, kept once its run is done and nothing is
   // left under it (busy, and no device's job it started for its latest
-  // task runs: the run its report starts tells instead)
-  function settled(db: Database, id: string, jobs: Jobs): Effect[] {
-    const s = get(id);
-    const latest = run(id);
-    if (s === null || latest === null || s.status !== "done" || s.report === "none" || busy(db, id) || jobs(id)) {
+  // task runs: the run its report starts tells instead). In a status this
+  // version doesn't know, it's done if its run is
+  function settled(db: Database, id: SubmonId, jobs: Jobs): Effect[] {
+    const row = db.query("select s.name, s.mon, s.lead, s.report, s.status, r.status as ran from submons s join submon_runs r on r.submon = s.id where s.id = ? order by r.n desc limit 1").get(id);
+    const s = row === null ? null : Disk.row("submons", SETTLES_ROW, row);
+    const last = latest(id);
+    if (s === null || last === null || (s.status ?? s.ran) !== "done" || s.report === "none" || busy(db, id) || jobs(id)) {
       return [];
     }
-    return kept(db, { id: "submon " + id + " done " + latest.n + "." + latest.attempts, mon: s.mon, submon: s.lead, text: delivery_text("submon", s.name, "done: " + Wire.clip(latest.result.trim() || NOTHING)) });
+    return kept(db, { id: "submon " + id + " done " + last.n + "." + last.attempts, mon: s.mon, submon: s.lead, text: delivery_text("submon", s.name, "done: " + Wire.clip(last.result.trim() || NOTHING)) });
   }
 
   // whether a submon of its is at work, a wake waits for it, a message to
   // it isn't taken in, or it has a schedule
-  function busy(db: Database, id: string): boolean {
-    const row = db.query("select exists (" + LEAD_SUBMONS + ") or exists (select 1 from submon_deliveries where submon = ?1 and sent = 0) or exists (select 1 from submon_messages where submon = ?1 and heard = 0) or exists (select 1 from submon_timers where submon = ?1) as busy").get(id) as { busy: number };
-    return row.busy === 1;
+  function busy(db: Database, id: SubmonId): boolean {
+    return db.query("select 1 where exists (" + LEAD_SUBMONS + ") or exists (select 1 from submon_deliveries where submon = ?1 and sent = 0) or exists (select 1 from submon_messages where submon = ?1 and heard = 0) or exists (select 1 from submon_timers where submon = ?1)").get(id) !== null;
   }
 
   function kept(db: Database, delivery: Kept): Effect[] {
-    const fresh = db.query("insert or ignore into submon_deliveries (id, mon, submon, text, at) values (?, ?, ?, ?, ?)").run(delivery.id, delivery.mon, delivery.submon, delivery.text, Date.now()).changes > 0;
+    const fresh = db.query("insert or ignore into submon_deliveries (id, mon, submon, text, at) values (?, ?, ?, ?, ?)").run(delivery.id, delivery.mon, delivery.submon ?? "", delivery.text, Date.now()).changes > 0;
     return fresh ? [{ do: "deliver", delivery }] : [];
   }
 
   // a message it sends whoever started it, kept to deliver; call: its tool
   // call's id, so a call taken again keeps it once
-  export function message(id: string, call: string, text: string): Effect[] {
+  export function message(id: SubmonId, { call, text }: { call: string; text: string }): Effect[] {
     const s = get(id);
     return s === null ? [] : kept(opened(), { id: "submon " + id + " message " + call, mon: s.mon, submon: s.lead, text: delivery_text("submon", s.name, "says: " + Wire.clip(text.trim())) });
   }
 
   // a message from whoever started it: a new task, after which a device's
   // job it started for one before keeps no word of the new one back
-  export function asked(id: string): void {
+  export function asked(id: SubmonId): void {
     opened().query("update submons set messages = messages + 1 where id = ?").run(id);
+  }
+
+  export function task_index(id: SubmonId): number {
+    const row = opened().query("select messages from submons where id = ?").get(id);
+    return row === null ? 0 : MESSAGES_ROW.parse(row).messages;
   }
 
   // the report of a device's job it started, kept to deliver to it (key:
   // what makes it kept once)
-  export function report(id: string, key: string, text: string): Effect[] {
+  export function report(id: SubmonId, { key, text }: { key: string; text: string }): Effect[] {
     const s = get(id);
     return s === null ? [] : kept(opened(), { id: key, mon: s.mon, submon: id, text });
   }
@@ -322,7 +419,7 @@ export namespace Submon {
   // lead's done if that left nothing under it; a stop with no note (a
   // stopped lead stopping its submons first) tells the lead nothing; null:
   // it can't be taken now
-  export function move(id: string, by: "failed" | "stop", why: string, note: Note | null, jobs: Jobs): Effect[] | null {
+  export function move(id: SubmonId, by: "failed" | "stop", why: string, note: Note | null, jobs: Jobs): Effect[] | null {
     const db = opened();
     return db.transaction(() => {
       const s = get(id);
@@ -330,66 +427,71 @@ export namespace Submon {
       if (s === null || to === null) {
         return null;
       }
-      return [{ do: "over" as const }, ...(note === null ? [] : noted(db, s, note.about, to, note.text, jobs)), ...(by === "failed" || note !== null ? settled(db, s.lead, jobs) : [])];
-    })();
+      return [{ do: "over" as const }, ...(note === null ? [] : noted(db, s, note.about, to, note.text, jobs)), ...(s.lead !== null && (by === "failed" || note !== null) ? settled(db, s.lead, jobs) : [])];
+    }).immediate();
   }
 
   // a new run (message) or, without, the latest run tried again; says: the
   // messages it starts on, taken in as a queued one is. null: the submon
   // is at work, or has none
-  export function again(id: string, message: string | null, says: string[] = []): Run | null {
+  export function again(id: SubmonId, message: string | null, says: string[] = []): SubmonRun | null {
     const db = opened();
-    return db.transaction(() => rerun(db, id, message, says))();
+    return db.transaction(() => rerun(db, id, message, says)).immediate();
   }
 
   // its latest run tried again on a new holder while it's at work (its
   // holder gone); null: it can't be now
-  export function retry(id: string): Run | null {
+  export function retry(id: SubmonId): SubmonRun | null {
     const db = opened();
     return db.transaction(() => {
       const s = get(id);
-      const latest = run(id);
-      if (s === null || latest === null || s.status !== "running") {
+      const last = latest(id);
+      if (s === null || last === null || s.status !== "running") {
         return null;
       }
       db.query("update submons set unit = '', sock = '', at = max(at + 1, ?) where id = ?").run(Date.now(), id);
-      db.query("update submon_runs set attempts = attempts + 1, why = '' where submon = ? and n = ?").run(id, latest.n);
+      db.query("update submon_runs set status = 'running', attempts = attempts + 1, why = '', ended = null where submon = ? and n = ?").run(id, last.n);
       return run(id);
-    })();
+    }).immediate();
   }
 
-  function rerun(db: Database, id: string, message: string | null, says: string[]): Run | null {
+  function rerun(db: Database, id: SubmonId, message: string | null, says: string[]): SubmonRun | null {
     const s = get(id);
-    const latest = run(id);
-    if (s === null || latest === null || next(s.status, "run") === null) {
+    const last = latest(id);
+    if (s === null || last === null || next(s.status, "run") === null) {
       return null;
     }
     const now = Date.now();
     // its holder not launched yet: its unit and socket are named at launch
     db.query("update submons set status = 'running', unit = '', sock = '', at = max(at + 1, ?) where id = ?").run(now, id);
     if (message === null) {
-      db.query("update submon_runs set status = 'running', attempts = attempts + 1, why = '', ended = null where submon = ? and n = ?").run(id, latest.n);
+      db.query("update submon_runs set status = 'running', attempts = attempts + 1, why = '', ended = null where submon = ? and n = ?").run(id, last.n);
     } else {
-      db.query("insert into submon_runs (submon, n, message, status, started) values (?, ?, ?, 'running', ?)").run(id, latest.n + 1, message, now);
+      db.query("insert into submon_runs (submon, n, message, status, started) values (?, ?, ?, 'running', ?)").run(id, last.n + 1, message, now);
     }
     const heard = db.query("update submon_messages set heard = 1, mode = 'queue' where id = ?");
     says.forEach((say) => heard.run(say));
     return run(id);
   }
 
+  function read_call(x: unknown): Called {
+    return Disk.row("submon_calls", CALL_ROW, x);
+  }
+
   export function call(id: string): Called | null {
-    return (opened().query("select * from submon_calls where id = ?").get(id) as Called | null) ?? null;
+    const row = opened().query("select * from submon_calls where id = ?").get(id);
+    return row === null ? null : read_call(row);
   }
 
   // the calls its holder sent that run or ran
-  export function calls(submon: string): Called[] {
-    return opened().query("select * from submon_calls where submon = ?").all(submon) as Called[];
+  export function calls(submon: SubmonId): Called[] {
+    return opened().query("select * from submon_calls where submon = ?").all(submon).map(read_call);
   }
 
   // a call its holder sent, once; false: it came already, or the submon
   // is out of work
   export function calling(c: Omit<Called, "out">): boolean {
-    return opened().query("insert or ignore into submon_calls (id, submon, tool, input, at) select ?, ?, ?, ?, ? where exists (select 1 from submons where id = ? and status = 'running')").run(c.id, c.submon, c.tool, c.input, c.at, c.submon).changes > 0;
+    return opened().query("insert or ignore into submon_calls (id, submon, tool, input, at) select ?, ?, ?, ?, ? where exists (select 1 from submons where id = ? and status = 'running')").run(c.id, c.submon, c.tool, JSON.stringify(c.input), c.at, c.submon).changes > 0;
   }
 
   export function called(id: string, out: Out): void {
@@ -409,18 +511,22 @@ export namespace Submon {
     opened().query("delete from submon_messages where id = ?").run(id);
   }
 
-  // every message sent to the submon; heard: 1 taken in by it, 0 not
-  // yet, -1 dropped (it was stopped first)
-  export function says(submon: string): Array<Say & { heard: number }> {
-    return opened().query("select id, submon, text, mode, heard, at from submon_messages where submon = ? order by at").all(submon) as Array<Say & { heard: number }>;
+  function read_say(x: unknown): Sent {
+    return Disk.row("submon_messages", SAY_ROW, x);
   }
 
-  export function unheard(submon: string): Say[] {
-    return opened().query("select id, submon, text, mode, at from submon_messages where submon = ? and heard = 0 order by at").all(submon) as Say[];
+  // every message sent to the submon; heard: 1 taken in by it, 0 not
+  // yet, -1 dropped (it was stopped first)
+  export function says(submon: SubmonId): Sent[] {
+    return opened().query("select * from submon_messages where submon = ? order by at").all(submon).map(read_say);
+  }
+
+  export function unheard(submon: SubmonId): Sent[] {
+    return opened().query("select * from submon_messages where submon = ? and heard = 0 order by at").all(submon).map(read_say);
   }
 
   export function unsent(): Kept[] {
-    return opened().query("select id, mon, submon, text from submon_deliveries where sent = 0 order by at").all() as Kept[];
+    return opened().query("select * from submon_deliveries where sent = 0 order by at").all().map((x) => Disk.row("submon_deliveries", DELIVERY_ROW, x));
   }
 
   // whether a wake is still to deliver
@@ -430,13 +536,13 @@ export namespace Submon {
 
   // whether a wake about the submon (its end, a message of its) is still
   // to deliver to whoever started it
-  export function untold(id: string): boolean {
+  export function untold(id: SubmonId): boolean {
     return opened().query("select 1 from submon_deliveries where substr(id, 1, length(?1)) = ?1 and sent = 0").get("submon " + id + " ") !== null;
   }
 
   // the repos of every record, archived or not
   export function repos(): string[] {
-    return (opened().query("select distinct repo from submons where repo != ''").all() as Array<{ repo: string }>).map((r) => r.repo);
+    return opened().query("select distinct repo from submons where repo != ''").all().map((x) => REPO_ROW.parse(x).repo);
   }
 
   export function sent(id: string): void {
@@ -444,23 +550,32 @@ export namespace Submon {
   }
 
   // a submon's schedules, soonest first
-  export function timers(submon: string): Timer[] {
-    const rows = opened().query("select timer from submon_timers where submon = ?").all(submon) as Array<{ timer: string }>;
-    return rows.map((r) => JSON.parse(r.timer) as Timer).sort((a, b) => Date.parse(a.at) - Date.parse(b.at));
+  export function timers(submon: SubmonId): Timer[] {
+    return all_timers(submon).map((r) => r.timer).sort((a, b) => Date.parse(a.at) - Date.parse(b.at));
   }
 
-  export function timed(submon: string, t: Timer): void {
-    opened().query("insert into submon_timers (id, submon, timer) values (?, ?, ?)").run(t.id, submon, JSON.stringify(t));
+  // whether it has a schedule, one this version can't read too
+  export function scheduled(submon: SubmonId): boolean {
+    return opened().query("select 1 from submon_timers where submon = ?").get(submon) !== null;
+  }
+
+  function all_timers(submon: SubmonId | null): Array<z.infer<typeof TIMER_ROW>> {
+    const rows = opened().query("select t.id, t.submon, t.timer, s.mon from submon_timers t join submons s on s.id = t.submon where ? is null or t.submon = ? order by t.rowid").all(submon, submon);
+    return Disk.readable(rows, (x) => Disk.row("submon_timers", TIMER_ROW, x));
+  }
+
+  export function timed(submon: SubmonId, t: Timer): void {
+    opened().query("insert into submon_timers (id, submon, timer) values (?, ?, ?)").run(t.id, submon, JSON.stringify(timer_stored(t)));
   }
 
   // false: the submon has no such schedule
-  export function untimed(submon: string, id: string): boolean {
+  export function untimed(submon: SubmonId, id: string): boolean {
     return opened().query("delete from submon_timers where submon = ? and id = ?").run(submon, id).changes > 0;
   }
 
   // when the next schedule of any submon comes; null: none
   export function next_due(): number | null {
-    const all = (opened().query("select timer from submon_timers").all() as Array<{ timer: string }>).map((r) => Date.parse((JSON.parse(r.timer) as Timer).at));
+    const all = all_timers(null).map((r) => Date.parse(r.timer.at));
     return all.length === 0 ? null : Math.min(...all);
   }
 
@@ -469,28 +584,20 @@ export namespace Submon {
   // kept twice
   export function due(at: number): Effect[] {
     const db = opened();
-    return db.transaction(() => {
-      const rows = db.query("select id, submon, timer from submon_timers").all() as Array<{ id: string; submon: string; timer: string }>;
-      return rows.flatMap((r) => {
-        const t = JSON.parse(r.timer) as Timer;
-        const s = get(r.submon);
-        if (Date.parse(t.at) > at || s === null) {
-          return [];
-        }
-        const next = timer_fired(t, at, true);
-        if (next === null) {
-          db.query("delete from submon_timers where id = ?").run(r.id);
-        } else {
-          db.query("update submon_timers set timer = ? where id = ?").run(JSON.stringify(next), r.id);
-        }
-        return kept(db, { id: "timer " + t.id + " " + t.at, mon: s.mon, submon: s.id, text: timer_say(t, at) });
-      });
-    })();
+    return db.transaction(() => all_timers(null).filter((r) => Date.parse(r.timer.at) <= at).flatMap(({ id, mon, submon, timer }) => {
+      const next = timer_fired(timer, at, true);
+      if (next === null) {
+        db.query("delete from submon_timers where id = ?").run(id);
+      } else {
+        db.query("update submon_timers set timer = ? where id = ?").run(JSON.stringify(timer_stored(next)), id);
+      }
+      return kept(db, { id: "timer " + timer.id + " " + timer.at, mon, submon, text: timer_say(timer, at) });
+    })).immediate();
   }
 
   // a submon stood down: its schedules cancelled and the wakes not yet
   // delivered to it dropped; how many schedules it had
-  export function quiet(submon: string): number {
+  export function quiet(submon: SubmonId): number {
     const db = opened();
     return db.transaction(() => {
       db.query("update submon_deliveries set sent = 1 where submon = ? and sent = 0").run(submon);

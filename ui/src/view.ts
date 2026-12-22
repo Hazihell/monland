@@ -2,9 +2,11 @@ import type { Again, Kind, Parked, Whose } from "../../protocol/model.ts";
 import * as Call from "../../lib/call.ts";
 import * as Md from "../../lib/md.ts";
 import { LABELS, type Move, Pick } from "../../lib/pick.ts";
-import { type Answer, type Bg, type BgJob, type Entry, type Live, type MonRow, MOVED, type Node, type Pack, type Part, PING, type Progress, RETRY, type Server, type Slash, SLOW, type State, SUMMARIES, type Sums, type Conversation, TICK, WIRE } from "../../protocol/app.ts";
-import { clock, limit_note } from "../../lib/time.ts";
+import { type Answer, type BgJob, type Client as OnLink, type Entry, type Live, type MonRow, MOVED, type Node, type Pack, type Part, PING, type Posted, type Progress, RETRY, type Server, type Slash, SLOW, type State, SUMMARIES, type Sums, type Conversation, TICK, WIRE } from "../../protocol/app.ts";
+import type { Got } from "./api.ts";
+import { again_said, limit_note } from "../../lib/time.ts";
 import { live_push, live_set } from "../../lib/live.ts";
+import { backoff } from "../../lib/wait.ts";
 import { delivery_read, type Outcome, type Read, type Sender } from "../../lib/delivery.ts";
 
 const WHO: Record<string, string> = { work: "Report", note: "Note" };
@@ -65,28 +67,13 @@ type Sent = { text: string; images?: Blob[] };
 type Upload = BodyInit | AsyncIterable<string>;
 type Body   = () => Upload | Promise<Upload>;
 
-type Client =
-  | { $: "say"; sizes: number[]; body: Body; mon?: string }
-  | { $: "import"; body: Body; mon: string }
-  | { $: "voice"; type: string; body: Body }
-  | { $: "stop" }
-  | { $: "goal"; text: string | null }
-  | { $: "go"; on: boolean }
-  | { $: "pick"; to: Pick }
-  | { $: "mcp"; name: string; on: boolean }
-  | { $: "conversation"; on: boolean }
-  | { $: "out"; request: string; out: object }
-  | { $: "done"; mon: string; text: string }
-  | { $: "running"; jobs: Bg[] }
-  | { $: "unschedule"; id: string }
-  | { $: "zoom"; part: Part }
-  | { $: "open"; mon: string };
+type Client = OnLink | (Posted & { body: Body; mon?: string });
 
 type Post = { msg: Client & { id: string }; ws: WebSocket | null; done: (a: Answer) => void; said: string };
 
 type Link = {
   open : (query: string) => WebSocket;
-  post : (path: string, body: Upload) => Promise<Response>;
+  post : (query: Record<string, string>, body: Upload) => Promise<Got<Answer>>;
   hear : (msg: Server) => void;
   lost : (up: boolean) => void;
 };
@@ -401,12 +388,12 @@ export function view_act(v: View, act: Act): Client[] {
       if (from === null) {
         return [];
       }
-      const to = Pick.moved(from, act.move, v, act.to);
+      const to = Pick.moved(Pick.of(from), act.move, v, act.to);
       if (typeof to === "string") {
         v.notes.push(to);
         return [];
       }
-      return [{ $: "pick", to }];
+      return [{ $: "pick", to: Pick.sent(to) }];
     }
     case "Open": {
       v.open.set(act.id + "+" + act.n, true);
@@ -553,9 +540,8 @@ function sums_show(sums: Sums | null, again: Again | null): string {
   if (again === null) {
     return head;
   }
-  const when = again.limit ? "at " + clock(again.until) : "in " + Math.max(1, Math.ceil((again.until - Date.now()) / 60e3)) + " min";
   const why  = again.why.length > 120 ? again.why.slice(0, 120) + "…" : again.why.replace(/\.$/, "");
-  return head + " · summaries: " + why + ", asking again " + when;
+  return head + " · summaries: " + why + ", asking again " + again_said(again);
 }
 
 function limit_show(limit: Parked): string {
@@ -579,17 +565,18 @@ export function view_stoppable(v: View): boolean {
 }
 
 export function view_pick(v: View): Knob[] {
-  return v.pick === null ? [] : view_knobs(v, v.pick);
+  return v.pick === null ? [] : view_knobs(v, Pick.of(v.pick));
 }
 
 function view_knobs(v: View, pick: Pick): Knob[] {
-  const { model, effort, speed, profile } = pick;
+  const { effort, speed, profile } = pick;
+  const model = Pick.name(pick);
   const ranks = (v.profiles?.[profile ?? ""] ?? []).map((f) => f.model.label).join(", ");
   const whose = Pick.twin(pick.vendor, model, v.vendors) ? ", " + pick.vendor : "";
   const choices = (move: Move) => view_choices(pick, move, v);
   return [
     { text: profile ?? model, move: "model", hint: profile === undefined ? model + whose : profile + ": " + ranks, choices: choices("model") },
-    ...(effort === "" ? [] : [{ text: effort, move: "effort" as const, hint: effort + " effort", choices: choices("effort") }]),
+    ...(effort === null ? [] : [{ text: effort, move: "effort" as const, hint: effort + " effort", choices: choices("effort") }]),
     { text: speed, move: "speed", hint: speed, choices: choices("speed") },
   ];
 }
@@ -599,8 +586,8 @@ function view_choices(pick: Pick, move: Move, v: View): Choice[] {
     const head = (p: Pick) => p.profile !== undefined ? "profiles" : p.vendor;
     const vendor = move === "model" && (i === 0 || head(all[i - 1][1]) !== head(to)) ? head(to) : null;
     const here = move !== "model" ? Pick.label(to) === Pick.label(pick) : to.profile !== undefined ? to.profile === pick.profile : pick.profile === undefined && Pick.label(to) === Pick.label(pick);
-    const by = move === "model" && to.profile === undefined ? to.vendor + ":" + text : text;
-    return { text: move === "model" ? to.profile ?? to.model : text, to: by, move, here, vendor };
+    const by = move === "model" && to.profile === undefined ? Pick.vendor_model(to) : text;
+    return { text: move === "model" ? to.profile ?? Pick.name(to) : text, to: by, move, here, vendor };
   });
 }
 
@@ -695,7 +682,7 @@ export function link_open(v: View, link: Link): void {
       v.down = Date.now();
     }
     link.lost(up);
-    const wait = v.tries === 0 ? 0 : woken(v) ? RETRY : Math.min(BACKOFF, RETRY * 2 ** (v.tries - 1));
+    const wait = v.tries === 0 ? 0 : woken(v) ? RETRY : backoff(v.tries - 1, BACKOFF);
     v.tries++;
     v.retry = setTimeout(() => link_open(v, link), wait);
   }
@@ -711,10 +698,10 @@ export function link_open(v: View, link: Link): void {
   }
   async function upload(post: Post, msg: Extract<Post["msg"], { body: Body }>): Promise<void> {
     const { body, ...rest } = msg;
-    const query = Object.entries(rest).map(([k, x]) => k + "=" + encodeURIComponent(String(x)));
-    const res = await link.post("/api/act?" + query.join("&"), await body()).catch(() => null);
-    const out = (await res?.json().catch(() => null)) as Answer | null | undefined;
-    if (out != null) {
+    const query = Object.fromEntries(Object.entries(rest).map(([k, x]) => [k, String(x)]));
+    const got = await link.post(query, await body());
+    const out = got.ok ? got.data : got.error === null ? null : { error: got.error };
+    if (out !== null) {
       link.hear({ $: "ack", id: post.msg.id, ...out });
     } else if (post.ws === ws && v.ws === ws) {
       drop();

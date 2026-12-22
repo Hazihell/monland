@@ -8,18 +8,21 @@
 
 import * as fs from "node:fs";
 import * as path from "node:path";
+import { z } from "zod";
 import * as config from "../../core/config/config.ts";
 import { Disk } from "../../core/disk/disk.ts";
 import { err_why } from "../../lib/err.ts";
+import type { MonId, SubmonId } from "../../lib/ids.ts";
 import { DeviceTools } from "../../core/devices/devices.ts";
 import { Submon } from "./submon.ts";
 import { Submons } from "./runs.ts";
 import { Team } from "../../core/team/team.ts";
 import { NOTE, Todo } from "../todo/todo.ts";
 import { size_show } from "../../lib/media.ts";
+import { day_utc } from "../../lib/time.ts";
 import { Worktree } from "../../core/workspace/workspace.ts";
 
-type Left = { mon: string; key: string; line: string };
+type Left = { mon: MonId; key: string; line: string };
 
 const FOLDERS = (n: number) => n + " old scratch folder" + (n === 1 ? "" : "s") + " kept: only a clean worktree whose work is on a remote is removed";
 
@@ -38,6 +41,8 @@ const TICK = 3600e3;
 const WEEK = 7 * DAY;
 
 const SWEPT = "scratch swept";
+
+const SWEEP_ROW = z.object({ key: z.string(), at: z.number() });
 
 let MADE = false;
 
@@ -59,12 +64,13 @@ export namespace Cleanup {
 
   export function tick(now: number): void {
     try {
-      for (const r of Submons.sweep(now, config.ARCHIVE_DAYS).filter((x) => fresh("submon " + x.submon))) {
+      for (const r of Submons.sweep(now, config.section("cleanup").archive_days).filter((x) => fresh("submon " + x.submon))) {
         tell(r.mon, ["submon " + r.submon], asked(r), now);
       }
-      const swept = opened().query("select at from cleanup where key = ?").get(SWEPT) as { at: number } | null;
-      if (config.WORKTREE_DAYS > 0 && (swept === null || now - swept.at >= WEEK)) {
-        const left = scratch(now - config.WORKTREE_DAYS * DAY).filter((l) => fresh(l.key));
+      const row = opened().query("select * from cleanup where key = ?").get(SWEPT);
+      const swept = row === null ? null : Disk.row("cleanup", SWEEP_ROW, row);
+      if (config.section("cleanup").worktree_days > 0 && (swept === null || now - swept.at >= WEEK)) {
+        const left = scratch(now - config.section("cleanup").worktree_days * DAY).filter((l) => fresh(l.key));
         for (const mon of new Set(left.map((l) => l.mon))) {
           const told = fitted(left.filter((l) => l.mon === mon));
           tell(mon, told.map((l) => l.key), { text: FOLDERS(told.length), note: told.map((l) => l.line).join("\n") }, now);
@@ -80,16 +86,16 @@ export namespace Cleanup {
     return opened().query("select 1 from cleanup where key = ?").get(key) === null;
   }
 
-  function tell(mon: string, keys: string[], item: { text: string; note: string; options?: string[] }, now: number): void {
+  function tell(mon: MonId, keys: string[], item: { text: string; note: string; options?: string[] }, now: number): void {
     const db = opened();
     db.transaction(() => {
       if (typeof Todo.change(mon, { action: "add", items: [{ ...item, state: "waiting", topic: TOPIC }] }) !== "string") {
         keys.forEach((k) => db.query("insert or ignore into cleanup (key, at) values (?, ?)").run(k, now));
       }
-    })();
+    }).immediate();
   }
 
-  function asked(r: { name: string; submon: string; why: string }): { text: string; note: string; options: string[] } {
+  function asked(r: { name: string; submon: SubmonId; why: string }): { text: string; note: string; options: string[] } {
     const at = Submons.at_stake(r.submon);
     const ask = "Archive submon " + r.name + "? ";
     const files = at.entries?.reduce((n, e) => n + e.files, 0) ?? 0;
@@ -121,7 +127,7 @@ export namespace Cleanup {
   }
 
   // a worktree removed; an old folder that is no worktree, to tell
-  function swept(mon: string, c: string, before: number): Left[] {
+  function swept(mon: MonId, c: string, before: number): Left[] {
     const git = path.join(c, ".git");
     const repo = fs.existsSync(git);
     if (repo && fs.statSync(git).isFile()) {
@@ -132,11 +138,11 @@ export namespace Cleanup {
     if (at >= before || (repo && Worktree.linked(c))) {
       return [];
     }
-    return [{ mon, key: "folder " + c, line: c + ": " + (repo ? "a clone, not a worktree" : "not a git worktree") + ", untouched since " + new Date(at).toISOString().slice(0, 10) }];
+    return [{ mon, key: "folder " + c, line: c + ": " + (repo ? "a clone, not a worktree" : "not a git worktree") + ", untouched since " + day_utc(at) }];
   }
 
   function scratch(before: number): Left[] {
-    const owned = Submon.list(null).map((s) => s.worktree);
+    const owned = Submon.worktrees();
     const left = Team.all().flatMap((a) => candidates(DeviceTools.mon_dir(a.id)).filter((c) => !owned.some((w) => overlaps(w, c))).flatMap((c) => swept(a.id, c, before)));
     Submon.repos().filter((r) => fs.existsSync(r)).forEach(Worktree.prune);
     return left;

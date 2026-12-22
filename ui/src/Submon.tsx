@@ -4,13 +4,14 @@ import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type 
 import * as Call from "../../lib/call.ts";
 import { get, text_of } from "../../lib/json.ts";
 import * as Md from "../../lib/md.ts";
-import { timer_line, type Timer } from "../../lib/timer.ts";
+import { type StoredTimer, timer_line, timer_read } from "../../lib/timer.ts";
 import * as View from "./view.ts";
 import { post } from "../../lib/post.ts";
 import { clock } from "../../lib/time.ts";
 import { PICTURE, VIDEO } from "../../lib/media.ts";
 import type { SubmonDetail, SubmonRow, TodoItem as Item } from "../../protocol/app.ts";
 import type { Told } from "../../protocol/hold.ts";
+import { api } from "./api.ts";
 import { Back } from "./Back.tsx";
 import { note, show } from "./monhive.ts";
 import { Blocks } from "./Markdown.tsx";
@@ -35,9 +36,9 @@ const QUIET = new Set(["began", "heard", "result", "used", "lifted"]);
 
 // the submon as the server has it; "gone": it has none such; null: it
 // could not be reached
-async function load(id: string, query: string): Promise<SubmonDetail | "gone" | null> {
-  const res = await fetch("/api/submons/" + id + "?" + query).catch(() => null);
-  return res?.status === 404 ? "gone" : res?.ok === true ? ((await res.json()) as SubmonDetail) : null;
+async function load(id: string, query: Record<string, string>): Promise<SubmonDetail | "gone" | null> {
+  const got = await api("/api/submons/:id", { id, query });
+  return got.ok ? got.data : got.status === 404 ? "gone" : null;
 }
 
 // the submon and its log: the latest page, then what comes after it each
@@ -52,7 +53,7 @@ function useDetail(id: string, moved: string): { d: SubmonDetail | null; log: To
   useEffect(() => {
     let on = true;
     const after = last.current;
-    void load(id, after < 0 ? "before=&n=" + PAGE : "after=" + after + "&n=1000").then((got) => {
+    void load(id, after < 0 ? { before: "", n: String(PAGE) } : { after: String(after), n: "1000" }).then((got) => {
       if (!on) {
         return;
       }
@@ -74,7 +75,7 @@ function useDetail(id: string, moved: string): { d: SubmonDetail | null; log: To
   }, [id, moved, asked]);
   const earlier = () => {
     const first = log[0]?.seq ?? 0;
-    void load(id, "before=" + first + "&n=" + PAGE).then((got) => typeof got === "object" && got !== null && setLog((was) => [...got.log, ...was.filter((t) => t.seq >= first)]));
+    void load(id, { before: String(first), n: String(PAGE) }).then((got) => typeof got === "object" && got !== null && setLog((was) => [...got.log, ...was.filter((t) => t.seq >= first)]));
   };
   return { d, log, gone, earlier, again: () => setAsked((n) => n + 1) };
 }
@@ -220,7 +221,7 @@ function SayBox({ id, name, live, sent }: { id: string; name: string; live: bool
 // where it stands among its mon's submons: the lead that started it,
 // the submons it leads, and the schedules that wake it, each submon and the
 // lead opening its page
-function Kin({ mon, row, submons, timers, now }: { mon: string; row: SubmonRow; submons: SubmonRow[]; timers: Timer[]; now: number }): ReactNode {
+function Kin({ mon, row, submons, timers, now }: { mon: string; row: SubmonRow; submons: SubmonRow[]; timers: StoredTimer[]; now: number }): ReactNode {
   const lead = submons.find((w) => w.id === row.lead);
   const below = led_by(submons, row);
   if (lead === undefined && below.length === 0 && timers.length === 0) {
@@ -230,13 +231,13 @@ function Kin({ mon, row, submons, timers, now }: { mon: string; row: SubmonRow; 
     <nav className="submon-kin" aria-label="Its lead, submons and timers">
       {lead === undefined ? null : <Link to="/m/$mon/s/$submon" params={{ mon, submon: lead.id }}><SubmonFace w={lead} size={22} /><span>Lead <b>{lead.name}</b></span></Link>}
       {below.map((w) => <Link key={w.id} to="/m/$mon/s/$submon" params={{ mon, submon: w.id }}><SubmonFace w={w} size={22} /><b>{w.name}</b><SubmonState w={w} now={now} /></Link>)}
-      {timers.map((t) => <span key={t.id} title={timer_line(t)}><AlarmIcon size={16} />Timer {clock(Date.parse(t.at), now)}{t.cron === null ? "" : ", then again"}</span>)}
+      {timers.map((t) => <span key={t.id} title={timer_line(timer_read(t))}><AlarmIcon size={16} />Timer {clock(Date.parse(t.at), now)}{t.cron === null ? "" : ", then again"}</span>)}
     </nav>
   );
 }
 
 function Plan({ id, todo }: { id: string; todo: Item[] }): ReactNode {
-  const [items, send] = useTodo(todo, "/api/submons/" + id + "/todo");
+  const [items, send] = useTodo(todo, "/api/submons/:id/todo", id);
   const [open, setOpen] = useState(false);
   const at = items.find((i) => i.state === "doing") ?? items.find((i) => i.state === "open");
   return (

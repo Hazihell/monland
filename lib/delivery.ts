@@ -1,9 +1,11 @@
+import type { MonId } from "./ids.ts";
+
 // "[Tag name] body" from a job, timer, submon or script, "[name]" from
 // another mon: the sender is read back from the text, so a message stored
 // before reads the same
 
 // a message kept to deliver: its id makes it taken once; mon: whose chat it goes to
-export type Delivery = { id: string; mon: string; text: string };
+export type Delivery = { id: string; mon: MonId; text: string };
 
 type Tagged = "job" | "timer" | "submon" | "script";
 

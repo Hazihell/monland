@@ -1,8 +1,9 @@
 import { z } from "zod";
 import type { Out as Done } from "../../protocol/model.ts";
-import { type Answer, OVERVIEW_LINES, OVERVIEW_LINES_MOST } from "../../protocol/app.ts";
+import { type Answer, type Api, OVERVIEW_LINES, OVERVIEW_LINES_MOST } from "../../protocol/app.ts";
 import { Diff } from "../../lib/diff.ts";
 import { get, rec, text_of } from "../../lib/json.ts";
+import { MON_ID } from "../../lib/ids.ts";
 import { looks_said } from "../../lib/looks.ts";
 import { Pick } from "../../lib/pick.ts";
 import * as config from "../../core/config/config.ts";
@@ -10,30 +11,37 @@ import { Memory } from "../../core/memory/memory.ts";
 import { Setup } from "../../core/workspace/workspace.ts";
 import { Team, type Mon, Prompts } from "../../core/team/team.ts";
 import { tool_def, Tools } from "../../core/tools/tools.ts";
-import type { Route } from "../../core/http/http.ts";
+import { body, posted, type Route } from "../../core/http/http.ts";
 import * as Chat from "../../core/chat/chat.ts";
 
 const DIFF_LINES = 120;
 
-function made_mon(x: unknown, tools: Tools): Answer & { mon?: Mon } {
+const SENT = z.object({ name: z.string().nullish(), about: z.string().nullish(), picture: z.string().nullish(), prompt: z.string().nullish(), account: z.string().nullish(), overview: z.boolean().nullish(), overview_lines: z.union([z.number(), z.string()]).nullish(), manage: z.boolean().nullish() });
+type Sent = z.infer<typeof SENT>;
+
+function shown_archived(a: Mon): Omit<Mon, "archived"> & { archived: number } {
+  return { ...a, archived: a.archived ?? 0 };
+}
+
+function made_mon(x: Sent, tools: Tools): Mon | string {
   const fields = Team.fields(x, null);
   const wanted = knobs(x, { overview: false, overview_lines: OVERVIEW_LINES });
   if (typeof fields === "string") {
-    return { error: fields };
+    return fields;
   }
   if (typeof wanted === "string") {
-    return { error: wanted };
+    return wanted;
   }
   const made = Team.add(fields);
   const chat = Chat.open(made.id, tools);
   overview_set(chat, wanted);
-  if (get(x, "manage") === true) {
+  if (x.manage === true) {
     chat.mem.manage = true;
   }
   Memory.save(chat.mem);
   const mon = Team.set(made.id, { ...fields, picture: Chat.own_picture(chat, fields.picture) }, null) ?? made;
   Chat.team_soon();
-  return { mon };
+  return mon;
 }
 
 // Overview as a form sent it, what it didn't send as it was
@@ -60,14 +68,14 @@ function overview_set(chat: Chat.Chat, knobs: { overview: boolean; overview_line
 function mons_tool(chat: Chat.Chat, args: z.infer<typeof MONS_INPUT>, tools: Tools): Done {
   const { action } = args;
   const name = (args.name ?? "").trim();
-  const line = (a: Mon) => a.name + (a.archived === 0 ? "" : " (archived)") + ": " + a.about;
+  const line = (a: Mon) => a.name + (a.archived === null ? "" : " (archived)") + ": " + a.about;
   if (action === "list") {
     return { text: Team.all().map(line).join("\n"), fail: false };
   }
   if (action === "create") {
     const prompt = (args.prompt ?? "").trim();
     const out = made_mon({ name, about: args.about ?? "", picture: "", prompt: prompt === "" ? Team.default_prompt(name) : prompt }, tools);
-    return out.mon === undefined ? { text: out.error ?? "Not made.", fail: true } : { text: "Made " + line(out.mon).replace(/\.$/, "") + ". Message it to brief it.", fail: false };
+    return typeof out === "string" ? { text: out, fail: true } : { text: "Made " + line(out).replace(/\.$/, "") + ". Message it to brief it.", fail: false };
   }
   const them = Team.by_name(name);
   const there = them === null ? undefined : Chat.get(them.id);
@@ -82,7 +90,7 @@ function mons_tool(chat: Chat.Chat, args: z.infer<typeof MONS_INPUT>, tools: Too
     return edit_answer(edit_mon(there, sent, chat), false, null);
   }
   if (action === "archive") {
-    if (them.archived !== 0) {
+    if (them.archived !== null) {
       return { text: them.name + " is archived already.", fail: true };
     }
     if (them.id === chat.id) {
@@ -91,7 +99,7 @@ function mons_tool(chat: Chat.Chat, args: z.infer<typeof MONS_INPUT>, tools: Too
     if (Team.active().every((a) => a.id === them.id)) {
       return { text: them.name + " is the last active mon, so it can't be archived.", fail: true };
     }
-  } else if (them.archived === 0) {
+  } else if (them.archived === null) {
     return { text: them.name + " isn't archived.", fail: true };
   }
   const out = Chat.archive(there, action === "archive");
@@ -109,8 +117,8 @@ function settings_of(a: Mon, chat: Chat.Chat): Array<[string, string]> {
     ["about", a.about],
     ["picture", a.picture],
     ["account", a.account || config.PERSONAL],
-    ["model", pick.profile ?? pick.vendor + ":" + pick.model],
-    ["effort", pick.effort || "none"],
+    ["model", pick.profile ?? Pick.text({ vendor: pick.vendor, model: Pick.name(pick) })],
+    ["effort", pick.effort ?? "none"],
     ["overview", on(chat.mem.overview)],
     ["overview_lines", String(chat.mem.overview_lines)],
     ["manage", on(Chat.manages(chat))],
@@ -123,12 +131,12 @@ function settings_of(a: Mon, chat: Chat.Chat): Array<[string, string]> {
 // its worktree setups in place of the MCP servers every mon shares
 function shown(a: Mon, chat: Chat.Chat, own = false): string {
   const pick = chat.pick;
-  const parts = (move: "model" | "effort") => Pick.parts(pick, move, config.OFFER).join(", ") || "none";
+  const parts = (move: "model" | "effort") => Pick.parts(pick, move, config.section("models").offer).join(", ") || "none";
   const owners = "the user's to change, in the app";
   const more: Record<string, string> = {
     account: own ? owners : "signed in: " + config.claude_accounts().join(", "),
-    model  : "offered: " + parts("model") + "; vendors: " + config.OFFER.vendors.join(", "),
-    effort : pick.model + "'s: " + parts("effort"),
+    model  : "offered: " + parts("model") + "; vendors: " + config.section("models").offer.vendors.join(", "),
+    effort : Pick.name(pick) + "'s: " + parts("effort"),
     overview_lines: "1 to " + OVERVIEW_LINES_MOST,
     ...(own ? { picture: looks_said() } : {}),
     ...(own ? { manage: owners } : {}),
@@ -137,7 +145,7 @@ function shown(a: Mon, chat: Chat.Chat, own = false): string {
   const mcp = own ? [] : chat.tools.mcp.all.size === 0 ? ["mcp: none set up"] : [];
   const setups = Setup.listed(chat.id);
   const rules = Team.instructions();
-  const after = own ? [setups.length === 0 ? "Worktree setups: none." : setups.join("\n"), rules === "" ? "instructions: none" : "instructions (for all mons):\n" + rules] : ["archived: " + (a.archived === 0 ? "no" : "yes")];
+  const after = own ? [setups.length === 0 ? "Worktree setups: none." : setups.join("\n"), rules === "" ? "instructions: none" : "instructions (for all mons):\n" + rules] : ["archived: " + (a.archived === null ? "no" : "yes")];
   return [...lines, ...mcp, ...after, "prompt (" + (a.prompt === null ? "the default" : own ? "your own" : "its own") + "):", Team.prompt(a)].join("\n");
 }
 
@@ -192,9 +200,6 @@ export const SETTINGS = tool_def({
 // follows a new name)
 type Edited = { mon: Mon; changes: string[]; prompt: [string, string] | null; kept: boolean };
 
-// what the app's settings of a mon send
-const APP_FIELDS = ["name", "about", "picture", "prompt", "account", "overview", "overview_lines", "manage"];
-
 // an edit of there's settings, whoever makes it: the owner in the app (by
 // null), a mon with the mons tool, or there itself with the settings
 // tool. What x doesn't give (or gives as null) stays; every value is
@@ -218,7 +223,7 @@ function edit_mon(there: Chat.Chat, x: unknown, by: Chat.Chat | null): Edited | 
   }
   let pick = there.pick;
   for (const move of ["model", "effort"] as const) {
-    const to = sent[move] === undefined ? pick : Pick.moved(pick, move, config.OFFER, text_of(sent[move]).trim());
+    const to = sent[move] === undefined ? pick : Pick.moved(pick, move, config.section("models").offer, text_of(sent[move]).trim());
     if (typeof to === "string") {
       return to;
     }
@@ -310,58 +315,60 @@ function own_settings(chat: Chat.Chat, args: z.infer<typeof SETTINGS_INPUT>): Do
   return edit_answer(out, true, was === now ? null : [was, now]);
 }
 
-const MON = /^\/api\/mons\/([a-z0-9]{1,16})(?:\/(archive|restore|left|prompts))?$/;
+const MON = new RegExp("^/api/mons/(" + MON_ID + ")(?:/(archive|restore|left|prompts))?$");
 
-async function team(req: Request, tools: Tools): Promise<Response> {
-  if (req.method === "POST") {
-    const out = made_mon(await req.json().catch(() => null), tools);
-    return Response.json(out, { status: out.error === undefined ? 200 : 400 });
-  }
+function team(): Response {
   const mons = Team.all().map((a) => {
     const mem = Chat.get(a.id)?.mem;
     const chat = Chat.get(a.id);
-    return { ...a, account: a.account || config.PERSONAL, prompt: Team.prompt(a), own: a.prompt !== null, overview: mem?.overview ?? false, overview_lines: mem?.overview_lines ?? OVERVIEW_LINES, manage: chat === undefined ? false : Chat.manages(chat) };
+    return { ...shown_archived(a), account: a.account || config.PERSONAL, prompt: Team.prompt(a), own: a.prompt !== null, overview: mem?.overview ?? false, overview_lines: mem?.overview_lines ?? OVERVIEW_LINES, manage: chat === undefined ? false : Chat.manages(chat) };
   });
-  return Response.json({ mons, template: template(), accounts: config.claude_accounts() });
+  return Response.json({ mons, template: template(), accounts: config.claude_accounts() } satisfies Api["/api/mons"]);
 }
 
-// /api/mons/<id>: edit; /archive, /restore; DELETE: delete (archived
-// only); GET /api/mons/<id>/left: the folders a delete leaves;
-// /prompts: GET its prompt's history, POST { id } to revert to a version
-async function mon_http(req: Request, id: string, what: string, tools: Tools): Promise<Response> {
+function answer(out: Answer): Response {
+  return Response.json(out, { status: out.error === undefined ? 200 : 400 });
+}
+
+function of_mon(p: string, run: (chat: Chat.Chat, mon: Mon, what: string) => Response | Promise<Response>): Response | Promise<Response> {
+  const [, id = "", what = ""] = MON.exec(p) ?? [];
   const chat = Chat.get(id);
   const mon = Team.get(id);
-  const out = (body: Answer) => Response.json(body, { status: body.error === undefined ? 200 : 400 });
-  if (chat === undefined || mon === null) {
-    return out({ error: "No mon " + id + "." });
-  }
-  if (req.method === "GET" && what === "left") {
-    return Response.json({ left: left(chat, tools) });
-  }
-  if (req.method === "GET" && what === "prompts") {
-    return Response.json({ prompt: Team.prompt(mon), versions: Team.versions(mon) });
-  }
-  if (req.method === "DELETE" && what === "") {
-    return out(await Chat.forget(chat));
-  }
-  if (req.method !== "POST") {
-    return new Response("a mon is edited with a POST", { status: 405 });
-  }
-  if (what === "archive" || what === "restore") {
-    const last = what === "archive" && Team.active().every((a) => a.id === id);
-    return out(last ? { error: Chat.name(chat) + " is the last active mon, so it can't be archived." } : Chat.archive(chat, what === "archive"));
-  }
-  const x: unknown = await req.json().catch(() => null);
-  if (what === "prompts") {
-    return out(revert(chat, mon, get(x, "id")));
-  }
-  const sent = rec(x) ? Object.fromEntries(Object.entries(x).filter(([k]) => APP_FIELDS.includes(k))) : x;
-  const edited = edit_mon(chat, sent, null);
-  return out(typeof edited === "string" ? { error: edited } : {});
+  return chat === undefined || mon === null ? answer({ error: "No mon " + id + "." }) : run(chat, mon, what);
+}
+
+// /api/mons/<id>: edit (posted); /archive, /restore; DELETE: delete
+// (archived only); GET /api/mons/<id>/left: the folders a delete leaves;
+// /prompts: GET its prompt's history, POST { id } to revert to a version
+function mon_http(req: Request, p: string, tools: Tools): Response | Promise<Response> {
+  return of_mon(p, async (chat, mon, what) => {
+    if (req.method === "GET" && what === "left") {
+      return Response.json({ left: left(chat, tools) } satisfies Api["/api/mons/:id/left"]);
+    }
+    if (req.method === "GET" && what === "prompts") {
+      return Response.json({ prompt: Team.prompt(mon), versions: Team.versions(mon) } satisfies Api["/api/mons/:id/prompts"]);
+    }
+    if (req.method === "DELETE" && what === "") {
+      return answer(await Chat.forget(chat));
+    }
+    if (req.method !== "POST" || (what !== "archive" && what !== "restore")) {
+      return new Response("a mon is edited with a POST", { status: 405 });
+    }
+    const last = what === "archive" && Team.active().every((a) => a.id === chat.id);
+    return answer(last ? { error: Chat.name(chat) + " is the last active mon, so it can't be archived." } : Chat.archive(chat, what === "archive"));
+  });
+}
+
+const RULES = z.object({ id: z.number(), prompt: z.string() }).partial();
+
+function instructions({ id, prompt: sent }: z.infer<typeof RULES>): Response {
+  const prompt = id === undefined ? sent : Team.instructions_versions().find((v) => v.id === id)?.prompt;
+  const why = prompt !== undefined ? Team.instructions_set(prompt, null) : id === undefined ? "prompt is text." : "That version is no longer kept.";
+  return Response.json(why === null ? {} : { error: why }, { status: why === null ? 200 : 400 });
 }
 
 // back to a version of a mon's prompt, as the owner's change
-function revert(chat: Chat.Chat, a: Mon, id: unknown): Answer {
+function revert(chat: Chat.Chat, a: Mon, id: number): Answer {
   const version = Team.versions(a).find((v) => v.id === id);
   if (version === undefined) {
     return { error: "That version is no longer kept." };
@@ -377,10 +384,19 @@ function template(): string {
 
 // the scratch folders a delete can't reach: on devices not open now
 function left(chat: Chat.Chat, tools: Tools): string[] {
-  return [...tools.devices].filter(([, d]) => ![...d.links.values()].some((t) => t.live())).map(([name, d]) => name + ": " + ([...d.links.values()][0]?.scratch ?? "~/.monhive/scratch") + "/" + chat.who);
+  return [...tools.devices].filter(([, d]) => ![...d.links.values()].some((t) => t.live())).map(([name, d]) => name + ": " + ([...d.links.values()][0]?.scratch ?? "~/.monhive/scratch") + "/" + chat.id);
 }
 
 export const ROUTES: Route[] = [
-  { path: /^\/api\/mons$/, run: (req, _p, tools) => team(req, tools) },
-  { path: MON, run: (req, p, tools) => mon_http(req, MON.exec(p)?.[1] ?? "", MON.exec(p)?.[2] ?? "", tools) },
+  posted(/^\/api\/mons$/, body(SENT), (sent, _req, _p, tools) => {
+    const out = made_mon(sent, tools);
+    return typeof out === "string" ? Response.json({ error: out }, { status: 400 }) : Response.json({ mon: shown_archived(out) });
+  }, team),
+  posted(new RegExp("^/api/mons/" + MON_ID + "$"), body(SENT), (sent, _req, p) => of_mon(p, (chat) => {
+    const edited = edit_mon(chat, sent, null);
+    return answer(typeof edited === "string" ? { error: edited } : {});
+  }), mon_http),
+  posted(new RegExp("^/api/mons/" + MON_ID + "/prompts$"), body(z.object({ id: z.number() })), ({ id }, _req, p) => of_mon(p, (chat, mon) => answer(revert(chat, mon, id))), mon_http),
+  { path: MON, run: mon_http },
+  posted(/^\/api\/instructions$/, body(RULES), instructions, (req) => (req.method === "GET" ? Response.json({ prompt: Team.instructions(), versions: Team.instructions_versions() } satisfies Api["/api/instructions"]) : new Response("the instructions for all mons are read or set", { status: 405 }))),
 ];

@@ -225,6 +225,7 @@ test.concurrent("the owner opens a mon's todo list from its menu, ticks what it 
   await page.getByText("Write the notes", { exact: true }).click();
   await page.getByRole("textbox", { name: "The item" }).fill("Forget this");
   await page.getByRole("button", { name: "Cancel" }).click();
+  await page.getByRole("dialog", { name: "Edit the item" }).waitFor({ state: "detached" });
   await page.getByRole("button", { name: "Edit: Write the notes" }).press("Enter");
   await page.getByRole("textbox", { name: "The item" }).fill("Write the release notes");
   await page.getByRole("textbox", { name: "Its topic" }).fill("ops");
@@ -386,6 +387,62 @@ test.concurrent("on a wide screen the owner's tick holds while it is sent though
   await panel.getByText("Write the notes", { exact: true }).waitFor();
   expect(await running()).toBe(at);
   await ctx.close();
+  await k.kill();
+});
+
+test.concurrent("a tick answered after the mon's newer list came leaves that list on the screen, ticked", async () => {
+  const k = await Monhive.up();
+  const url = "/api/mons/" + k.mon + "/todo";
+  await k.api("POST", url, { action: "add", items: [{ text: "Write the report" }, { text: "Check the tests" }] });
+  const page = await phone(k, true);
+  await page.goto(k.url + "/m/" + k.mon + "/todo");
+  let release = () => {};
+  const held = new Promise<void>((r) => (release = r));
+  await page.route("**" + url, async (route) => {
+    const response = await route.fetch();
+    await held;
+    await route.fulfill({ response });
+  });
+
+  await page.getByRole("button", { name: "Open: Check the tests" }).tap();
+  await until("the tick is in", async () => ((await k.api("POST", url, { action: "show" })).json.todo as Array<{ state: string }>)[1].state === "done");
+  await k.api("POST", url, { action: "add", items: [{ text: "Tag the release" }] });
+  await page.getByText("Tag the release", { exact: true }).waitFor();
+  const answered = page.waitForResponse("**" + url);
+  release();
+  await (await answered).finished();
+  await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+
+  expect(await page.getByText("Tag the release", { exact: true }).count()).toBe(1);
+  expect(await page.getByRole("button", { name: "Open: Check the tests" }).count()).toBe(0);
+  await k.api("POST", url, { action: "update", items: [{ id: 2, state: "open" }] });
+  await page.getByRole("button", { name: "Open: Check the tests" }).waitFor();
+  await k.kill();
+});
+
+test.concurrent("a mon's timers show from the copy a browser kept of its chat, as an older version wrote it, with the server out of reach", async () => {
+  const k = await Monhive.up();
+  const page = await phone(k, true);
+  const key = "monhive.copy." + k.mon;
+  await page.goto(k.url + "/m/" + k.mon);
+  await page.getByRole("textbox", { name: "Message Monhive" }).waitFor();
+  await until("the copy kept", () => page.evaluate((x) => localStorage.getItem(x) !== null, key));
+  await page.goto("about:blank");
+  await page.routeWebSocket("**/ws*", (ws) => ws.close());
+  const times = { at: "2099-01-01T10:00:00.000Z", zone: "UTC" };
+  const run = { device: "box", command: "make backup", tell: 3, failed: 0, told: false, owed: null };
+  const timers = [{ id: "t1", text: "Water the plants.", cron: null, ...times }, { id: "t2", text: "The nightly backup", cron: "0 9 * * *", ...times, run }, { id: "t3", text: "", cron: "0 9 * * *", ...times, run }];
+  await page.addInitScript(([x, list]) => {
+    if (location.protocol !== "about:") {
+      localStorage.setItem(x, (localStorage.getItem(x) ?? "").replace("\"timers\":[]", "\"timers\":" + list));
+    }
+  }, [key, JSON.stringify(timers)]);
+  await page.goto(k.url + "/m/" + k.mon + "/running");
+
+  await page.getByText("Water the plants.", { exact: true }).waitFor();
+  expect(await page.getByText("The nightly backup", { exact: true }).count()).toBe(1);
+  expect(await page.getByText("make backup", { exact: true }).count()).toBe(1);
+  expect(await page.getByText(/runs on box/).count()).toBe(2);
   await k.kill();
 });
 
@@ -960,5 +1017,125 @@ test.concurrent("Settings tells when each Claude sign-in ends, in the browser's 
     { says: "Its sign-in ended 30 Nov 2026, 09:00.", warned: 1, sign_in: 1 },
     { says: "Not signed in.", warned: 1, sign_in: 1 },
   ]);
+  await k.kill();
+});
+
+test.concurrent("Settings sends what the server refused once, not again and again, and saves the rest once what it was refused over is changed back", async () => {
+  const best = ["claude-sub:opus-5.6:high:slow", "openai-api:gpt-6-luna:low:slow"];
+  const k = await Monhive.up({ profiles: { best } });
+  const page = await phone(k, true);
+  const saves: number[] = [];
+  page.on("response", (res) => {
+    if (res.request().method() === "POST" && res.url() === k.url + "/api/settings") {
+      saves.push(res.status());
+    }
+  });
+  await page.goto(k.url + "/settings");
+  const opus = page.getByRole("checkbox", { name: "opus-5.6", exact: true });
+  const thinking = page.getByRole("switch", { name: /^Show thinking/ });
+  const refused = page.getByRole("alert").filter({ hasText: "opus-5.6" });
+  const thinks = await thinking.isChecked();
+
+  await opus.uncheck();
+  await page.getByRole("button", { name: "Move opus-5.6 down" }).click();
+  await thinking.click();
+  await Bun.sleep(1500);
+  expect(saves.length).toBeLessThan(10);
+  expect(saves.filter((status) => status !== 400)).toEqual([]);
+  expect(await refused.count()).toBe(1);
+
+  await opus.check();
+  await until("the profile's new order and the switch saved", async () => {
+    const now = (await k.api("GET", "/api/settings")).json as { profiles: Record<string, string[]>; settings: Array<{ key: string; value: string }> };
+    return now.profiles.best.join() === best.toReversed().join() && now.settings.find((x) => x.key === "thinking")?.value === (thinks ? "off" : "on");
+  });
+  expect(await refused.count()).toBe(0);
+
+  const luna = page.getByRole("checkbox", { name: "gpt-6-luna", exact: true });
+  const unoffered = page.getByRole("alert").filter({ hasText: "gpt-6-luna" });
+  await luna.uncheck();
+  await unoffered.first().waitFor();
+  await luna.check();
+  await unoffered.waitFor({ state: "detached" });
+  await k.kill();
+});
+
+test.concurrent("a profile's name changed in Settings while the save of the one before, refused, is on its way is saved, and one changed from another's is no longer said to be the same", async () => {
+  const k = await Monhive.up({ profiles: { best: ["openai-api:gpt-6-luna:low:slow"] } });
+  const page = await phone(k, true);
+  let go = () => {};
+  const typed = new Promise<void>((ok) => (go = ok));
+  await page.route("**/api/settings", async (route) => {
+    if (route.request().method() === "POST") {
+      await typed;
+    }
+    await route.continue();
+  });
+  await page.goto(k.url + "/settings");
+  const name = page.getByRole("textbox", { name: "Name", exact: true });
+
+  await name.fill("a:b");
+  await Promise.all([page.waitForRequest((r) => r.method() === "POST" && r.url() === k.url + "/api/settings"), name.blur()]);
+  await name.fill("first");
+  await name.blur();
+  go();
+  await until("the new name saved", async () => Object.keys(((await k.api("GET", "/api/settings")).json as { profiles: object }).profiles).join() === "first");
+
+  await page.getByRole("button", { name: "Add profile" }).click();
+  await name.last().fill("first");
+  await name.last().blur();
+  const twice = page.getByRole("alert").filter({ hasText: "Two profiles have the same name." });
+  await twice.waitFor();
+  await name.last().fill("second");
+  await name.last().blur();
+  await twice.waitFor({ state: "detached" });
+  await k.kill();
+});
+
+test.concurrent("a default model refused over its profile stays, and is said to be, till the profile is made, and one reset while its profile's deletion is on its way is reset", async () => {
+  const k = await Monhive.up({ profiles: {} });
+  const page = await phone(k, true);
+  const saved = async () => {
+    const now = (await k.api("GET", "/api/settings")).json as { profiles: object; settings: Array<{ key: string; from: string; value: string }> };
+    const model = now.settings.find((x) => x.key === "default_model");
+    return [now.settings.find((x) => x.key === "thinking")?.value, Object.keys(now.profiles).join(), model?.from === "default" ? "default" : model?.value];
+  };
+  await page.goto(k.url + "/settings");
+  const refused = page.getByRole("alert").filter({ hasText: "mine" });
+
+  await page.getByRole("button", { name: "Add profile" }).click();
+  const name = page.getByRole("textbox", { name: "Name", exact: true });
+  await name.fill("mine");
+  await name.blur();
+  await page.getByRole("combobox", { name: "Vendor" }).first().selectOption("mine");
+  await refused.waitFor();
+  await name.fill("other");
+  await name.blur();
+  await page.getByRole("alert").filter({ hasText: "other" }).waitFor();
+  expect(await refused.count()).toBe(0);
+  await name.fill("mine");
+  await name.blur();
+  await refused.waitFor();
+  await page.getByRole("button", { name: "Add profile" }).click();
+  expect(await refused.count()).toBe(1);
+  await page.getByRole("switch", { name: /^Show thinking/ }).click();
+  await until("the switch saved", async () => (await saved())[0] === "on");
+  expect(await refused.count()).toBe(1);
+  await page.getByRole("button", { name: "Delete" }).last().click();
+  await page.getByRole("combobox", { name: "Add model" }).selectOption({ label: "gpt-6-luna" });
+  await until("the profile and the default saved", async () => (await saved()).join(" ") === "on mine mine");
+
+  let go = () => {};
+  const reset = new Promise<void>((ok) => (go = ok));
+  await page.route("**/api/settings", async (route) => {
+    if (route.request().method() === "POST") {
+      await reset;
+    }
+    await route.continue();
+  });
+  await Promise.all([page.waitForRequest((r) => r.method() === "POST" && r.url() === k.url + "/api/settings"), page.getByRole("button", { name: "Delete" }).click()]);
+  await page.getByRole("button", { name: "Reset Default model" }).click();
+  go();
+  await until("the profile gone and the default reset", async () => (await saved()).join(" ") === "on  default");
   await k.kill();
 });

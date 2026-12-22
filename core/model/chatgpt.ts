@@ -1,19 +1,31 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
+import { z } from "zod";
 import type { Ask, Emit, Item, Refusal, Spec, VendorApi } from "../../protocol/model.ts";
 import { OpenAI, type Event, type Output, type State } from "./openai.ts";
 import * as config from "../config/config.ts";
 import { err_why } from "../../lib/err.ts";
-import { get, str, text_of } from "../../lib/json.ts";
-import { write_whole } from "../write/write.ts";
+import { get, parse, str, text_of } from "../../lib/json.ts";
+import { DAY } from "../../lib/time.ts";
+import { until } from "../../lib/wait.ts";
+import { read_json, write_whole } from "../write/write.ts";
 
-type Tokens = { id_token: string; access_token: string; refresh_token: string; account_id: string };
+// null: not known, as Codex writes it
+const BLANK = z.string().nullable().transform((x) => x ?? "");
 
-type Auth = { auth_mode: "chatgpt"; OPENAI_API_KEY: null; tokens: Tokens; last_refresh: string };
+const TOKENS = z.object({ id_token: z.string(), access_token: z.string(), refresh_token: z.string(), account_id: BLANK });
+
+type Tokens = z.infer<typeof TOKENS>;
+
+const AUTH = z.object({ tokens: TOKENS, last_refresh: BLANK.default("") });
+
+type Auth = z.infer<typeof AUTH>;
 
 type Sub = State & { items: Output[] };
 
-type Claims = { exp?: unknown; email?: string; "https://api.openai.com/auth"?: { chatgpt_account_id?: string; chatgpt_plan_type?: string } };
+const TEXT = z.string().optional().catch(undefined);
+
+const CLAIMED = z.object({ exp: z.unknown(), email: TEXT, "https://api.openai.com/auth": z.object({ chatgpt_account_id: TEXT, chatgpt_plan_type: TEXT }).optional().catch(undefined) }).partial().catch({});
 
 type Got = { id_token?: string; access_token?: string; refresh_token?: string };
 
@@ -24,7 +36,7 @@ const RESPONSES = CODEX + "/responses";
 const USAGE     = CODEX.replace(/\/codex$/, "") + "/wham/usage";
 
 const EARLY   = 5 * 60e3;
-const OLD     = 8 * 86400e3;
+const OLD     = 8 * DAY;
 const REQUEST = 20e3;
 const DEVICE  = 15 * 60e3;
 const SETTLE  = 2e3;
@@ -44,37 +56,17 @@ let REFRESHING: Promise<Auth> | null = null;
 
 export namespace ChatGPT {
 
-  export function claims(jwt: string): Claims {
-    try {
-      return (JSON.parse(Buffer.from(jwt.split(".")[1], "base64url").toString("utf8")) as Claims | null) ?? {};
-    } catch {
-      return {};
-    }
-  }
-
-  function json(text: string): unknown {
-    try {
-      return (JSON.parse(text) as unknown) ?? {};
-    } catch {
-      return {};
-    }
+  export function claims(jwt: string): z.infer<typeof CLAIMED> {
+    return CLAIMED.parse(parse(Buffer.from(jwt.split(".").at(1) ?? "", "base64url").toString("utf8")));
   }
 
   export function load(): Auth | null {
-    if (!fs.existsSync(config.CHATGPT)) {
-      return null;
-    }
-    const auth: unknown = JSON.parse(fs.readFileSync(config.CHATGPT, "utf8"));
-    const tokens = get(auth, "tokens");
-    if (typeof get(tokens, "access_token") !== "string" || typeof get(tokens, "refresh_token") !== "string") {
-      throw new Error(config.CHATGPT + " holds no ChatGPT sign-in");
-    }
-    return auth as Auth;
+    return read_json(config.section("chatgpt").file, AUTH);
   }
 
   function save(auth: Auth): void {
-    fs.mkdirSync(path.dirname(config.CHATGPT), { recursive: true, mode: 0o700 });
-    write_whole(config.CHATGPT, JSON.stringify(auth, null, 2) + "\n");
+    fs.mkdirSync(path.dirname(config.section("chatgpt").file), { recursive: true, mode: 0o700 });
+    write_whole(config.section("chatgpt").file, JSON.stringify({ auth_mode: "chatgpt", OPENAI_API_KEY: null, ...auth }, null, 2) + "\n");
   }
 
   function got(x: unknown): Got {
@@ -89,7 +81,7 @@ export namespace ChatGPT {
       refresh_token : got.refresh_token ?? old?.refresh_token ?? "",
       account_id    : claims(id_token)[CLAIMS]?.chatgpt_account_id ?? old?.account_id ?? "",
     };
-    return { auth_mode: "chatgpt", OPENAI_API_KEY: null, tokens, last_refresh: new Date().toISOString() };
+    return { tokens, last_refresh: new Date().toISOString() };
   }
 
   function due(auth: Auth): boolean {
@@ -122,13 +114,8 @@ export namespace ChatGPT {
     return now.tokens.refresh_token !== old.tokens.refresh_token ? now : null;
   }
 
-  async function refreshed_elsewhere_soon(old: Auth): Promise<Auth | null> {
-    for (const end = Date.now() + SETTLE; ; await Bun.sleep(250)) {
-      const now = refreshed_elsewhere(old);
-      if (now !== null || Date.now() >= end) {
-        return now;
-      }
-    }
+  function refreshed_elsewhere_soon(old: Auth): Promise<Auth | null> {
+    return until(() => refreshed_elsewhere(old), 250, SETTLE);
   }
 
   function save_unless_refreshed_elsewhere(old: Auth, auth: Auth): Auth {
@@ -154,7 +141,7 @@ export namespace ChatGPT {
     } catch (err) {
       throw busy(err_why(err));
     }
-    const body = json(text);
+    const body = parse(text);
     if (!res.ok) {
       const error = get(body, "error");
       const code = (typeof error === "string" ? error : text_of(get(error, "code") ?? get(body, "code"))).toLowerCase();
@@ -203,7 +190,7 @@ export namespace ChatGPT {
     const code = String(get(got, "user_code") ?? get(got, "usercode"));
     const every = Math.max(1, Number(get(got, "interval")) || 5) * 1000;
     show(ISSUER + "/codex/device", code);
-    for (const end = Date.now() + DEVICE; Date.now() < end; await Bun.sleep(Math.min(every, end - Date.now()))) {
+    const signed = await until(async () => {
       const poll = await post("/token", { device_auth_id: get(got, "device_auth_id"), user_code: code }).catch(() => null);
       if (poll?.ok) {
         const ok: unknown = await poll.json();
@@ -212,8 +199,12 @@ export namespace ChatGPT {
       if (poll !== null && poll.status !== 403 && poll.status !== 404 && poll.status < 500) {
         throw new Error("ChatGPT device sign-in failed: HTTP " + poll.status);
       }
+      return null;
+    }, every, DEVICE);
+    if (signed === null) {
+      throw new Error("ChatGPT device sign-in timed out after " + Math.round(DEVICE / 60e3) + " minutes");
     }
-    throw new Error("ChatGPT device sign-in timed out after " + Math.round(DEVICE / 60e3) + " minutes");
+    return signed;
   }
 
   async function logout(): Promise<string> {
@@ -227,7 +218,7 @@ export namespace ChatGPT {
       body    : JSON.stringify({ token: auth.tokens.refresh_token, token_type_hint: "refresh_token", client_id: CODEX_CLIENT }),
       signal  : AbortSignal.timeout(REQUEST),
     }).catch(() => null);
-    fs.rmSync(config.CHATGPT, { force: true });
+    fs.rmSync(config.section("chatgpt").file, { force: true });
     return "Signed out of ChatGPT" + (res?.ok ? "." : " (its token wasn't revoked: " + (res ? "HTTP " + res.status : "offline") + ").");
   }
 
@@ -244,12 +235,12 @@ export namespace ChatGPT {
     }
     if (args.includes("status")) {
       const auth = load();
-      console.log(auth === null ? "Not signed in to ChatGPT." : "Signed in to ChatGPT as " + who(auth) + "; tokens in " + config.CHATGPT + ".");
+      console.log(auth === null ? "Not signed in to ChatGPT." : "Signed in to ChatGPT as " + who(auth) + "; tokens in " + config.section("chatgpt").file + ".");
       process.exitCode = auth === null ? 1 : 0;
       return;
     }
     const auth = await device((url, code) => console.log("To sign this server in to ChatGPT, open\n\n  " + url + "\n\nand enter the code\n\n  " + code + "\n\n(it expires in 15 minutes; enter it only if you started this sign-in)"));
-    console.log("\nSigned in to ChatGPT as " + who(auth) + "; tokens in " + config.CHATGPT + ".\nOffer it with the config vendors=openai-sub (README).");
+    console.log("\nSigned in to ChatGPT as " + who(auth) + "; tokens in " + config.section("chatgpt").file + ".\nOffer it with the config vendors=openai-sub (README).");
   }
 
   // the body Codex sends, its fields in its order, of openai-api's parts:
@@ -299,18 +290,18 @@ export namespace ChatGPT {
   // one stream event, as OpenAI.read takes it; the backend's last
   // response holds no output, so its output is the items streamed
   function read(st: Sub, ev: Event, on: Emit): boolean {
-    if (ev.type === "response.output_item.done" && ev.item !== undefined) {
+    if (ev.type === "response.output_item.done") {
       st.items[ev.output_index ?? st.items.length] = ev.item;
     }
     const end = OpenAI.read(st, ev, on);
-    if (end && st.res !== null && !((st.res.output?.length ?? 0) > 0)) {
+    if (end && st.res !== null && st.res.output.length === 0) {
       st.res = { ...st.res, output: st.items.filter(Boolean) };
     }
     return end;
   }
 
   function refusal(res: Response, text: string): Refusal | null {
-    const err = get(json(text), "error") ?? {};
+    const err = get(parse(text), "error") ?? {};
     const kind = [get(err, "type"), get(err, "code")].find((k) => typeof k === "string" && Object.hasOwn(LIMITS, k));
     if (res.status !== 429 || typeof kind !== "string") {
       return null;
@@ -322,7 +313,7 @@ export namespace ChatGPT {
   }
 
   function reset(res: Response, text: string): number | null {
-    const err = get(json(text), "error") ?? {};
+    const err = get(parse(text), "error") ?? {};
     if (res.status !== 429 || ![get(err, "type"), get(err, "code")].includes("usage_limit_reached")) {
       return null;
     }
@@ -338,7 +329,7 @@ export namespace ChatGPT {
   export async function clear(): Promise<boolean | null> {
     const { authorization, "chatgpt-account-id": account, originator } = headers(await token());
     const res = await fetch(USAGE, { headers: { authorization, "chatgpt-account-id": account, originator }, signal: AbortSignal.timeout(REQUEST) });
-    const limit = res.ok ? get(json(await res.text()), "rate_limit") : null;
+    const limit = res.ok ? get(parse(await res.text()), "rate_limit") : null;
     const allowed = get(limit, "allowed");
     return typeof allowed === "boolean" ? allowed && get(limit, "limit_reached") !== true : null;
   }
@@ -351,6 +342,7 @@ export namespace ChatGPT {
     // the backend routes its cache by the session-id header
     headers : (token, ask) => ({ ...headers(token), "session-id": OpenAI.session(ask), "thread-id": OpenAI.session(ask) }),
     body    : (ask, items, tools, max) => body(ask, items, tools, max),
+    event   : OpenAI.event,
     start   : (ask, items) => ({ ...OpenAI.api.start(ask, items), items: [] }),
     read    : (st, ev, on) => read(st, ev, on),
     begun   : (ev) => ev.type === "response.output_item.added",

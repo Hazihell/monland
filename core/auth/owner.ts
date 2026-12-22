@@ -1,8 +1,12 @@
 import { Database } from "bun:sqlite";
 import * as crypto from "node:crypto";
+import { z } from "zod";
 import { Disk } from "../disk/disk.ts";
 import { get, text_of } from "../../lib/json.ts";
 import { Push } from "../push/push.ts";
+import { type LoginHash, random_token } from "../../lib/ids.ts";
+import { DAY, minute_utc } from "../../lib/time.ts";
+import type { Answer, Api } from "../../protocol/app.ts";
 
 // a browser's sign-in, on the app's page and the server's own
 const SIGN_IN = "This Monhive server is private. Run <code>monhive serve login</code> on the computer it runs on, and type the code it prints here.";
@@ -14,17 +18,28 @@ function sign_in_form(to: string): string {
 }
 
 // a device's sign-in (login: the hash of its key), or the browser
-// sign-in code of `monhive serve login` (tries: its wrong ones so far)
-type Ticket = { login: string | null; what: string; tries?: number };
+// sign-in code of `monhive serve login` (tries: its wrong ones so far),
+// stored with no login
+type Ticket = { $: "device"; login: LoginHash; what: string } | { $: "code"; tries: number };
+
+const TICKET = z.union([
+  z.object({ login: z.string().brand<"LoginHash">(), what: z.string() }).transform((t): Ticket => ({ $: "device", ...t })),
+  z.object({ login: z.null(), tries: z.number() }).transform(({ tries }): Ticket => ({ $: "code", tries })),
+]);
+
+const TICKET_ROW = z.object({ hash: z.string(), data: Disk.json(TICKET) });
+
+const LOGIN_ROW = z.object({ hash: z.string().brand<"LoginHash">(), what: z.string(), at: z.number() });
+
+const ANSWER: z.ZodType<Answer> = z.object({ error: z.string().optional(), status: z.number().optional(), text: z.string().optional(), going: z.boolean().optional() });
+
+const ACT_ROW = z.object({ id: z.string(), ans: Disk.json(ANSWER) });
 
 const COOKIE = "monhive";
 
-// the cookie's name before the app was Monhive
-const OLD_COOKIE = "montroop";
-
 const KEEP = "; Path=/; HttpOnly; SameSite=Lax; Max-Age=31536000";
 
-const ACTS = 7 * 864e5;
+const ACTS = 7 * DAY;
 
 const LINK  = 15 * 60 * 1000;
 const WAIT  = 5 * 60 * 1000;
@@ -46,7 +61,7 @@ create index if not exists acts_big on acts (at) where ans <> '{}';
 `;
 
 let MADE = false;
-const WAITS = new Map<string, () => void>();
+const WAITS = new Map<LoginHash, () => void>();
 
 export namespace Owner {
 
@@ -63,75 +78,67 @@ export namespace Owner {
     return new Bun.CryptoHasher("sha256").update(token).digest("hex");
   }
 
-  export function token(req: Request): string {
+  function login_hash(key: string): LoginHash {
+    return hash(key) as LoginHash;
+  }
+
+  export function login_of(req: Request): LoginHash {
+    return login_hash(token(req));
+  }
+
+  function token(req: Request): string {
     const auth = (req.headers.get("authorization") ?? "").replace(/^Bearer /, "");
-    return auth || (cookie_of(req, COOKIE) ?? cookie_of(req, OLD_COOKIE) ?? "");
-  }
-
-  function cookie_of(req: Request, name: string): string | null {
-    const found = (req.headers.get("cookie") ?? "").split(/;\s*/).find((c) => c.startsWith(name + "="));
+    const found = (req.headers.get("cookie") ?? "").split(/;\s*/).find((c) => c.startsWith(COOKIE + "="));
     try {
-      return found === undefined ? null : decodeURIComponent(found.slice(name.length + 1));
+      return auth || (found === undefined ? "" : decodeURIComponent(found.slice(COOKIE.length + 1)));
     } catch {
-      return null;
+      return "";
     }
-  }
-
-  // a browser signed in under the old cookie gets the new one in its place
-  export function renamed(req: Request, res: Response): Response {
-    const old = cookie_of(req, OLD_COOKIE);
-    if (old === null || cookie_of(req, COOKIE) !== null || !known(old)) {
-      return res;
-    }
-    const headers = new Headers(res.headers);
-    headers.append("set-cookie", COOKIE + "=" + encodeURIComponent(old) + cookie(req));
-    headers.append("set-cookie", OLD_COOKIE + "=; Path=/; Max-Age=0");
-    return new Response(res.body, { status: res.status, statusText: res.statusText, headers });
   }
 
   export function is(req: Request): boolean {
-    return known(token(req));
+    return open().query("select 1 from logins where hash = ?").get(login_of(req)) !== null;
   }
 
-  function known(token: string): boolean {
-    return open().query("select 1 from logins where hash = ?").get(hash(token)) !== null;
-  }
-
-  // a browser's login: only one makes tokens or changes a submon, not
-  // a device, whose sign-in a mon may read on its computer
+  // a browser's login: only one lets a login in, makes tokens or changes a
+  // submon, not a device, whose sign-in a mon may read on its computer
   export function browser(req: Request): boolean {
-    return open().query("select 1 from logins where hash = ? and what = 'a browser'").get(hash(token(req))) !== null;
+    return open().query("select 1 from logins where hash = ? and what = 'a browser'").get(login_of(req)) !== null;
   }
 
-  export function random(): string {
-    return Buffer.from(crypto.getRandomValues(new Uint8Array(32))).toString("base64url");
-  }
-
-  function ticket_of(data: Ticket): string {
+  function ticket_of(login: LoginHash, what: string): string {
     const db = open();
-    const token = random();
+    const token = random_token();
     db.query("delete from tickets where expires < ?").run(Date.now());
-    db.query("insert into tickets values (?, ?, ?)").run(hash(token), JSON.stringify(data), Date.now() + LINK);
+    db.query("insert into tickets values (?, ?, ?)").run(hash(token), JSON.stringify({ login, what }), Date.now() + LINK);
     return token;
   }
 
   function ticket_read(token: string, use: boolean): Ticket | null {
-    const sql = use ? "delete from tickets where hash = ? and expires >= ? returning data" : "select data from tickets where hash = ? and expires >= ?";
-    const row = open().query(sql).get(hash(token), Date.now()) as { data: string } | null;
-    return row === null ? null : (JSON.parse(row.data) as Ticket);
+    const sql = use ? "delete from tickets where hash = ? and expires >= ? returning *" : "select * from tickets where hash = ? and expires >= ?";
+    const row = open().query(sql).get(hash(token), Date.now());
+    return row === null ? null : read_ticket(row).data;
   }
 
-  function code(login: string): string {
+  function read_ticket(x: unknown): z.infer<typeof TICKET_ROW> {
+    return Disk.row("tickets", TICKET_ROW, x);
+  }
+
+  function code(login: LoginHash): string {
     return (parseInt(login.slice(0, 8), 16) % 1e6).toString().padStart(6, "0");
   }
 
-  export function kept(): Set<string> {
-    return new Set((open().query("select hash from logins").all() as { hash: string }[]).map((r) => r.hash));
+  function read_logins(): Array<z.infer<typeof LOGIN_ROW>> {
+    return open().query("select * from logins order by rowid").all().map((x) => Disk.row("logins", LOGIN_ROW, x));
+  }
+
+  export function kept(): Set<LoginHash> {
+    return new Set(read_logins().map((r) => r.hash));
   }
 
   export async function logins(revoke?: string): Promise<void> {
     const db = open();
-    const rows = db.query("select hash, what, at from logins order by rowid").all() as { hash: string; what: string; at: number }[];
+    const rows = read_logins();
     if (revoke === "--all") {
       db.query("delete from logins").run();
       return console.log("Signed out " + rows.length + " login" + (rows.length === 1 ? "" : "s") + ": every browser and device signs in again.");
@@ -145,9 +152,9 @@ export namespace Owner {
       return console.log("Signed out " + revoke + " (" + (row.what || "a login") + ").");
     }
     const { Client } = await import("../devices/devices.ts");
-    const mine = new Map<string, string>([[hash(text_of(Client.read().token)), "this computer's device"]]);
+    const mine = new Map(Disk.readable([null], Client.read).map((conf) => [login_hash(conf.token ?? ""), "this computer's device"]));
     const kind = (what: string) => (what.startsWith("the device ") ? "device" : what === "a browser" ? "browser" : "-");
-    const when = (at: number) => (at > 0 ? new Date(at).toISOString().slice(0, 16).replace("T", " ") + " UTC" : "(not kept then)");
+    const when = (at: number) => (at > 0 ? minute_utc(at) : "(not kept then)");
     rows.forEach((r, i) => console.log(String(i + 1).padStart(3) + ". " + kind(r.what).padEnd(9) + (r.what || "-").padEnd(32) + " signed in " + when(r.at) + (mine.has(r.hash) ? "  (" + mine.get(r.hash) + ")" : "")));
     console.log(rows.length === 0 ? "No logins." : "Last use isn't tracked. `monhive serve logins revoke <n>` signs one out; `--all`, all.");
   }
@@ -175,15 +182,15 @@ export namespace Owner {
     return new URL(req.url).protocol === "https:" || proto === "https";
   }
 
-  export function act_put(id: string, ans: object): void {
+  export function act_put(id: string, ans: Answer): void {
     const db = open();
     db.query("update acts set ans = '{}' where at < ? and ans <> '{}'").run(Date.now() - ACTS);
     db.query("insert or ignore into acts values (?, ?, ?)").run(id, JSON.stringify(ans), Date.now());
   }
 
-  export function act_get(id: string): object | null {
-    const row = open().query("select ans from acts where id = ?").get(id) as { ans: string } | null;
-    return row === null ? null : (JSON.parse(row.ans) as object);
+  export function act_get(id: string): Answer | null {
+    const row = open().query("select * from acts where id = ?").get(id);
+    return row === null ? null : Disk.row("acts", ACT_ROW, row).ans;
   }
 
   export async function http(req: Request): Promise<Response | null> {
@@ -194,13 +201,14 @@ export namespace Owner {
       case "/api/login": {
         const body: unknown = await req.json().catch(() => ({}));
         const key = text_of(get(body, "key"));
-        const pending = db.query("select count(*) n from tickets where expires >= ? and data ->> 'login' is not null").get(Date.now()) as { n: number };
-        if (key.length < 32 || pending.n >= PENDING_LINKS) {
+        const pending = db.query("select 1 from tickets where expires >= ? and data ->> 'login' is not null").all(Date.now()).length;
+        if (key.length < 32 || pending >= PENDING_LINKS) {
           return Response.json({ error: key.length < 32 ? "No key." : "Too many sign-ins waiting: try again in 15 minutes." }, { status: key.length < 32 ? 400 : 429 });
         }
-        const login = hash(key);
-        const what = text_of(get(body, "what"), "a device").replace(/[^\w .,:@()-]/g, "").slice(0, 80);
-        const ticket = ticket_of({ login, what });
+        const login = login_hash(key);
+        const given = text_of(get(body, "what"), "a device").replace(/[^\w .,:@()-]/g, "").replace(/ +/g, " ").slice(0, 80).trim();
+        const what = given.toLowerCase().replace(/[^a-z]/g, "") === "abrowser" ? "a device" : given;
+        const ticket = ticket_of(login, what);
         return Response.json({ ticket, code: code(login) });
       }
       case "/auth": {
@@ -212,16 +220,16 @@ export namespace Owner {
           return page_login("", "/");
         }
         const link = ticket_read(t, false);
-        if (link === null || link.login === null) {
+        if (link?.$ !== "device") {
           return page("This sign-in link expired", "Start the device again for a new one.");
         }
-        return owner ? page_confirm(t, link.what, "") : page_login("", url.pathname + url.search, "Sign in this browser first");
+        return browser(req) ? page_confirm(t, link.what, "") : page_login("", url.pathname + url.search, "Sign in this browser first");
       }
       case "/api/wait": {
         if (owner) {
           return Response.json({ ok: true });
         }
-        const hashed = hash(token(req));
+        const hashed = login_of(req);
         const waits = db.query("select 1 from tickets where expires >= ? and data ->> 'login' = ?").get(Date.now(), hashed) !== null;
         if (!waits) {
           return Response.json({ error: "The sign-in link expired." }, { status: 410 });
@@ -235,7 +243,7 @@ export namespace Owner {
         return Response.json({ ok: signed }, signed ? {} : { status: 408 });
       }
       case "/api/logout": {
-        db.query("delete from logins where hash = ?").run(hash(token(req)));
+        db.query("delete from logins where hash = ?").run(login_of(req));
         return out();
       }
     }
@@ -244,7 +252,7 @@ export namespace Owner {
     }
     switch (url.pathname) {
       case "/api/me": {
-        return Response.json({ ok: true });
+        return Response.json({ ok: true } satisfies Api["/api/me"]);
       }
       case "/api/webpush": {
         return web_subscribe(req);
@@ -255,11 +263,11 @@ export namespace Owner {
 
   async function web_subscribe(req: Request): Promise<Response> {
     const db = open();
-    const login = hash(token(req));
+    const login = login_of(req);
     if (req.method === "GET") {
       const endpoint = new URL(req.url).searchParams.get("endpoint") ?? "";
       const row = db.query("select 1 from web_pushes where endpoint = ? and login = ?").get(endpoint, login);
-      return Response.json({ key: Push.keys()?.public ?? null, on: row !== null });
+      return Response.json({ key: Push.keys()?.public ?? null, on: row !== null } satisfies Api["/api/webpush"]);
     }
     const body: unknown = await req.json().catch(() => null);
     if (req.method === "DELETE") {
@@ -279,10 +287,7 @@ export namespace Owner {
   }
 
   function out(): Response {
-    const headers = new Headers();
-    headers.append("set-cookie", COOKIE + "=; Path=/; Max-Age=0");
-    headers.append("set-cookie", OLD_COOKIE + "=; Path=/; Max-Age=0");
-    return new Response(null, { status: 204, headers });
+    return new Response(null, { status: 204, headers: { "set-cookie": COOKIE + "=; Path=/; Max-Age=0" } });
   }
 
   async function confirm(req: Request): Promise<Response> {
@@ -297,7 +302,7 @@ export namespace Owner {
       return login(req, typed, relative(field("to")));
     }
     const link = ticket_read(t, false);
-    if (link === null || link.login === null || !is(req)) {
+    if (link?.$ !== "device" || !browser(req)) {
       return page("This sign-in link expired", "Start the device again for a new one.");
     }
     if (typed !== code(link.login)) {
@@ -315,18 +320,20 @@ export namespace Owner {
   // answer, so a guess learns nothing
   function login(req: Request, typed: string, to: string): Response {
     const db = open();
-    const live = db.query("select hash from tickets where expires >= ? and data ->> 'login' is null and data ->> 'tries' is not null").get(Date.now()) as { hash: string } | null;
+    const row = db.query("select * from tickets where expires >= ? and data ->> 'login' is null and data ->> 'tries' is not null").get(Date.now());
+    const live = row === null ? null : read_ticket(row);
     const used = live !== null && typed.length === 6 && db.query("delete from tickets where hash = ? and expires >= ? returning 1").get(hash(LOGIN + typed), Date.now()) !== null;
     if (!used) {
-      const row = live === null ? null : (db.query("update tickets set data = json_set(data, '$.tries', (data ->> 'tries') + 1) where hash = ? returning data ->> 'tries' as tries").get(live.hash) as { tries: number } | null);
-      if (live !== null && row !== null && row.tries >= TRIES) {
+      const missed = live === null ? null : db.query("update tickets set data = json_set(data, '$.tries', (data ->> 'tries') + 1) where hash = ? returning *").get(live.hash);
+      const ticket = missed === null ? null : read_ticket(missed).data;
+      if (live !== null && ticket?.$ === "code" && ticket.tries >= TRIES) {
         db.query("delete from tickets where hash = ?").run(live.hash);
         return page_login(TRIES + " wrong codes: this sign-in code works no more. Run <code>monhive serve login</code> again for a new one.", to);
       }
       return page_login("That code didn't sign in. Check the code <code>monhive serve login</code> printed, or run it again for a new one.", to);
     }
-    db.query("delete from logins where hash = ?").run(hash(token(req)));
-    const fresh = random();
+    db.query("delete from logins where hash = ?").run(login_of(req));
+    const fresh = random_token();
     db.query("insert into logins values (?, ?, ?)").run(hash(fresh), "a browser", Date.now());
     return new Response(null, { status: 303, headers: { location: to, "set-cookie": COOKIE + "=" + fresh + cookie(req) } });
   }

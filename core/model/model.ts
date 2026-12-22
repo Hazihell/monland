@@ -23,7 +23,7 @@ import { LABELS, Pick, type Vendor } from "../../lib/pick.ts";
 export { AskAI } from "./ask-ai.ts";
 export { ChatGPT } from "./chatgpt.ts";
 export { CODE_MIN, ClaudeSub } from "./claude-sub.ts";
-export { type End, type Inbox, type Io, type Launch } from "./driver.ts";
+export { LAUNCH, type End, type Inbox, type Io, type Launch } from "./driver.ts";
 export { LIFTED, LIMIT, Limit } from "./limit.ts";
 export { OpenAI } from "./openai.ts";
 
@@ -50,7 +50,7 @@ export namespace Model {
   // what a provider keeps of a native session (id sdk) once nothing will
   // resume it, removed: Claude Code's and Codex's in the account's folder,
   // the API loop's in the holder's folder (dir)
-  export function forget(account: Launch["account"], dir: string, sdk: string): void {
+  export function forget(account: Launch["account"], { dir, sdk }: { dir: string; sdk: string }): void {
     if (!SDK.test(sdk)) {
       return;
     }
@@ -81,7 +81,7 @@ export namespace Model {
   }
 
   export function sign_ins(): Array<[string, Plan]> {
-    return Object.entries(PROVIDERS).flatMap(([name, { plan }]): Array<[string, Plan]> => (plan.sign_in === undefined || !config.OFFER.vendors.includes(plan.vendor) ? [] : [[name, plan.sign_in]]));
+    return Object.entries(PROVIDERS).flatMap(([name, { plan }]): Array<[string, Plan]> => (plan.sign_in === undefined || !config.section("models").offer.vendors.includes(plan.vendor) ? [] : [[name, plan.sign_in]]));
   }
 
   // the folders of the skills a provider's harness lists to its model by

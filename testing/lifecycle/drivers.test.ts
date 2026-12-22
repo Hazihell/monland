@@ -9,6 +9,7 @@ import type { Spec } from "../../protocol/model.ts";
 import { Setup } from "../../core/workspace/workspace.ts";
 import type { Ev, Told } from "../../protocol/hold.ts";
 import { account_signed, connect, fake, flags_asked, hold, repo, signed, tag, tell } from "../rig.ts";
+import { mon_id } from "../ids.ts";
 
 signed(DIR);
 config.config_reload();
@@ -197,8 +198,8 @@ test.concurrent("anthropic api: a failed worktree setup is told in the first mes
   const began = evs(await hold(home, job, t + ": one", undefined, dir)).find((e) => e.k === "began");
   const resumed = { ...job, context: { resume: String(began?.sdk), first: [], run: [], task: "" } };
   const r = repo();
-  Setup.tool("setup-" + t, { repo: r, command: "echo broken-" + t + "; exit 4" });
-  Setup.arm("setup-" + t, r, fs.mkdtempSync(path.join(os.tmpdir(), "worktree-")), dir);
+  Setup.tool(mon_id("setup-" + t), { repo: r, command: "echo broken-" + t + "; exit 4" });
+  Setup.arm(mon_id("setup-" + t), { repo: r, worktree: fs.mkdtempSync(path.join(os.tmpdir(), "worktree-")), dir });
   await fake.next(t + ": two", { what: "reply", text: t + " second answer" });
   await hold(home, resumed, t + ": two", undefined, dir);
   await fake.next(t + ": three", { what: "reply", text: t + " third answer" });

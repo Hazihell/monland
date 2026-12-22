@@ -19,17 +19,19 @@
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
+import { z } from "zod";
 import type { Out, Spec } from "../../protocol/model.ts";
 import { BIN } from "../workspace/workspace.ts";
 import { ChatGPT } from "./chatgpt.ts";
 import * as config from "../config/config.ts";
 import { retold, type Driver, type Io, type Launch } from "./driver.ts";
 import { err_why } from "../../lib/err.ts";
-import { get, list, rec, str } from "../../lib/json.ts";
+import { get, list, parse, str } from "../../lib/json.ts";
 import { Limit } from "./limit.ts";
 import { Loop } from "./loop.ts";
 import { Prompts } from "../team/team.ts";
 import { MCP_PREFIX, MCP, Wire, type Ev } from "../../protocol/hold.ts";
+import { ENV, environment } from "../../lib/env.ts";
 
 const NO_BIN = "Codex isn't here: install it (npm install -g @openai/codex), or set codex in config.json to its path.";
 
@@ -44,8 +46,62 @@ const NO_WRITE = "This job may not write: its edits are denied.";
 // the server requests no one here answers, refused
 const UNANSWERED = "No one here answers this: decide yourself, or say what you need when you finish.";
 
+const TEXT  = z.string().nullish().catch(undefined);
+const PIECE = z.string().catch("");
+const COUNT = z.number().nullish().catch(undefined);
+const NONE  = z.unknown().optional();
+
 // a JSON-RPC message, either way
-type Msg = { id?: number | string; method?: string; params?: unknown; result?: unknown; error?: { code?: number; message?: string } };
+const MSG = z.object({ id: z.union([z.number(), z.string()]).optional().catch(undefined), method: z.string().optional().catch(undefined), params: NONE, result: NONE, error: z.object({ code: COUNT, message: TEXT }).optional().catch(undefined) }).nullable().catch(null);
+
+type Msg = NonNullable<z.infer<typeof MSG>>;
+
+const ITEM = z.discriminatedUnion("type", [
+  z.object({ type: z.literal("agentMessage"), id: PIECE, text: PIECE }),
+  z.object({ type: z.literal("commandExecution"), id: PIECE, command: PIECE, status: TEXT, aggregatedOutput: TEXT, exitCode: COUNT }),
+  z.object({ type: z.literal("fileChange"), id: PIECE, changes: z.array(z.object({ path: PIECE })).catch([]), status: TEXT }),
+  z.object({ type: z.literal("dynamicToolCall"), id: PIECE, tool: PIECE, arguments: NONE, contentItems: z.array(z.object({ text: PIECE })).catch([]), success: z.boolean().nullish().catch(undefined) }),
+  z.object({ type: z.literal("mcpToolCall"), id: PIECE, server: PIECE, tool: PIECE, arguments: NONE, result: NONE, error: NONE, status: TEXT }),
+  z.object({ type: z.literal("webSearch"), id: PIECE, query: PIECE }),
+  z.object({ type: z.literal("contextCompaction"), id: PIECE }),
+  z.object({ type: z.literal("other"), id: PIECE }),
+]).catch({ type: "other", id: "" });
+
+type Item = z.infer<typeof ITEM>;
+
+const WINDOW = z.object({ usedPercent: z.number(), resetsAt: z.number() }).nullish().catch(null);
+
+const LIMITS = z.object({ primary: WINDOW, secondary: WINDOW }).nullish().catch(null);
+
+type Limits = z.infer<typeof LIMITS>;
+
+const TURN = z.object({ status: TEXT, error: z.object({ codexErrorInfo: TEXT, message: TEXT }).nullish().catch(null) }).catch({});
+
+const OTHER = z.object({ method: z.literal("other") });
+
+const NOTICE = z.discriminatedUnion("method", [
+  z.object({ method: z.literal("account/rateLimits/updated"), params: z.object({ rateLimits: LIMITS }) }),
+  z.object({ method: z.enum(["item/started", "item/completed"]), params: z.object({ threadId: TEXT, item: ITEM }) }),
+  z.object({ method: z.literal("thread/tokenUsage/updated"), params: z.object({ threadId: TEXT, tokenUsage: z.object({ last: z.object({ inputTokens: z.number() }) }) }) }),
+  z.object({ method: z.literal("turn/completed"), params: z.object({ threadId: TEXT, turn: TURN }) }),
+  OTHER,
+]).catch({ method: "other" });
+
+type Notice = z.infer<typeof NOTICE>;
+
+const RECORD = z.record(z.string(), z.unknown()).catch({});
+
+const ASKED = z.discriminatedUnion("method", [
+  z.object({ method: z.literal("item/commandExecution/requestApproval") }),
+  z.object({ method: z.literal("item/fileChange/requestApproval"), params: z.object({ itemId: TEXT }).catch({}) }),
+  z.object({ method: z.literal("item/permissions/requestApproval"), params: z.object({ permissions: RECORD }).catch({ permissions: {} }) }),
+  z.object({ method: z.literal("mcpServer/elicitation/request"), params: z.object({ _meta: z.object({ codex_approval_kind: TEXT }).nullish() }).catch({}) }),
+  z.object({ method: z.literal("item/tool/call"), params: z.object({ tool: PIECE, arguments: RECORD, callId: TEXT, itemId: TEXT }) }),
+  z.object({ method: z.literal("account/chatgptAuthTokens/refresh") }),
+  OTHER,
+]).catch({ method: "other" });
+
+type Asked = z.infer<typeof ASKED>;
 
 // the app-server: a request and its result, a notification, and why it
 // ended once it has
@@ -93,7 +149,7 @@ export namespace Codex {
     const signin: Signin = { given: "" };
     const limit = Limit.make(Loop.asked(job, "openai-sub"), Loop.limits(io), new AbortController().signal);
     // the latest word on its usage limits
-    let limits: unknown = null;
+    let limits: Limits = null;
     let thread = c.resume;
     // the turn at work: its id ("": not told yet), its latest reply, the
     // messages for it that came before its id
@@ -104,46 +160,59 @@ export namespace Codex {
     // what the model is told of an item once it's done (one of Codex's own
     // submons' told to the main thread)
     const notes = new Map<string, string>();
-    const server = connect(proc, (method, params) => {
-      const item = get(params, "item");
-      const id = str(get(item, "id")) ?? "";
-      if (method === "account/rateLimits/updated") {
-        limits = get(params, "rateLimits");
-      } else if (method === "item/completed") {
+    const server = connect(proc, (told) => {
+      if (told.method === "other") {
+        return;
+      }
+      if (told.method === "account/rateLimits/updated") {
+        limits = told.params.rateLimits;
+        return;
+      }
+      if (told.method === "item/completed") {
+        const { id } = told.params.item;
         const note = notes.get(id);
         if (note !== undefined) {
           notes.delete(id);
           steer(labeled(note));
         }
       }
-      if (get(params, "threadId") !== thread) {
+      if (told.params.threadId !== thread) {
         return;
       }
-      if (method === "item/started") {
-        told_started(item).forEach(io.emit);
-      } else if (method === "item/completed") {
-        if (turn !== null && get(item, "type") === "agentMessage") {
-          turn.last = str(get(item, "text")) ?? turn.last;
+      switch (told.method) {
+        case "item/started": {
+          told_started(told.params.item).forEach(io.emit);
+          return;
         }
-        told_done(item).forEach(io.emit);
-        if (get(item, "type") === "contextCompaction") {
-          io.emit({ k: "compacted" });
-          const told = retold(job, io);
-          if (told !== "") {
-            steer(told);
+        case "item/completed": {
+          const { item } = told.params;
+          if (turn !== null && item.type === "agentMessage") {
+            turn.last = item.text;
           }
+          told_done(item).forEach(io.emit);
+          if (item.type === "contextCompaction") {
+            io.emit({ k: "compacted" });
+            const again = retold(job, io);
+            if (again !== "") {
+              steer(again);
+            }
+          }
+          return;
         }
-      } else if (method === "thread/tokenUsage/updated") {
-        const tokens = Number(get(get(get(params, "tokenUsage"), "last"), "inputTokens")) || 0;
-        if (tokens > 0) {
-          io.emit({ k: "used", tokens });
+        case "thread/tokenUsage/updated": {
+          const tokens = told.params.tokenUsage.last.inputTokens;
+          if (tokens > 0) {
+            io.emit({ k: "used", tokens });
+          }
+          return;
         }
-      } else if (method === "turn/completed" && turn !== null) {
-        const t = turn;
-        turn = null;
-        t.end(ended(get(params, "turn"), t.last, limits));
+        case "turn/completed": {
+          const t = turn;
+          turn = null;
+          t?.end(ended(told.params.turn, t.last, limits));
+        }
       }
-    }, (method, params) => answer(method, params, { job, io, signin, note: (item, note) => (item === null ? steer(labeled(note)) : notes.set(item, note)) }));
+    }, (asked) => answer(asked, { job, io, signin, note: (item, note) => (item === null ? steer(labeled(note)) : notes.set(item, note)) }));
 
     // a message into the turn at work, after its current tool call (one
     // that comes before the turn's id, once it's told); one that comes
@@ -208,7 +277,7 @@ export namespace Codex {
           limit.n += 1;
           // Codex reads the plan's usage from the backend, its reset with it
           const read = await server.ask("account/rateLimits/read", {}).catch(() => null);
-          await Limit.hit(limit, got.limit ?? reset(get(read, "rateLimits")), true, "usage limit");
+          await Limit.hit(limit, got.limit ?? reset(LIMITS.parse(get(read, "rateLimits"))), true, "usage limit");
           texts = [labeled(Prompts.prompt("go-on")), ...queue.splice(0)];
           continue;
         }
@@ -236,7 +305,7 @@ export namespace Codex {
   // the codex it runs: config.json's, else the one installed on this
   // computer's PATH (Monhive carries none of its own)
   function bin(): string {
-    const found = config.CODEX || Bun.which("codex");
+    const found = config.section("programs").codex || Bun.which("codex");
     if (found === null || found === "") {
       throw new Error(NO_BIN);
     }
@@ -280,14 +349,14 @@ export namespace Codex {
   // home, trusting the CA the holder's own requests trust, with the launch's
   // browser on PATH
   function env(launch: Launch, home: string): Record<string, string | undefined> {
-    const own = Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^(OPENAI_|CODEX_)/.test(k)));
-    const ca = process.env.CODEX_CA_CERTIFICATE ?? process.env.NODE_EXTRA_CA_CERTS;
+    const own = Object.fromEntries(Object.entries(environment()).filter(([k]) => !/^(OPENAI_|CODEX_)/.test(k)));
+    const ca = ENV.CODEX_CA_CERTIFICATE ?? ENV.NODE_EXTRA_CA_CERTS;
     return { ...own, CODEX_HOME: home, ...(ca === undefined ? {} : { CODEX_CA_CERTIFICATE: ca }), PATH: [path.join(launch.dir, BIN), own.PATH].filter((p) => p !== undefined).join(path.delimiter) };
   }
 
   // the app-server on proc's stdio: on, a notification; serve, a request
   // of its own, whose result (or error) goes back
-  function connect(proc: Proc, on: (method: string, params: unknown) => void, serve: (method: string, params: unknown) => Promise<unknown>): Server {
+  function connect(proc: Proc, on: (told: Notice) => void, serve: (asked: Asked) => Promise<unknown>): Server {
     let n = 0;
     const waits = new Map<number, { ok: (x: unknown) => void; no: (err: Error) => void }>();
     const write = (msg: Msg) => {
@@ -302,10 +371,8 @@ export namespace Codex {
         const lines = (rest + chunk).split("\n");
         rest = lines.pop() ?? "";
         for (const line of lines) {
-          let msg: Msg;
-          try {
-            msg = JSON.parse(line) as Msg;
-          } catch {
+          const msg = MSG.parse(parse(line));
+          if (msg === null) {
             continue;
           }
           if (msg.method === undefined && typeof msg.id === "number") {
@@ -318,9 +385,9 @@ export namespace Codex {
             }
           } else if (msg.method !== undefined && msg.id !== undefined) {
             const id = msg.id;
-            void serve(msg.method, msg.params).then((result) => write({ id, result }), (err: unknown) => write({ id, error: { code: -32603, message: err_why(err) } }));
+            void serve(ASKED.parse(msg)).then((result) => write({ id, result }), (err: unknown) => write({ id, error: { code: -32603, message: err_why(err) } }));
           } else if (msg.method !== undefined) {
-            on(msg.method, msg.params);
+            on(NOTICE.parse(msg));
           }
         }
       }
@@ -395,36 +462,33 @@ export namespace Codex {
   // a request of Codex's: an approval, accepted but for a file change of
   // a launch that may not write; one of Monhive's tools run by the holder; a
   // fresh access token; what no one here can answer, refused
-  async function answer(method: string, params: unknown, { job, io, signin, note }: Answering): Promise<unknown> {
-    const item = str(get(params, "itemId")) ?? null;
-    switch (method) {
+  async function answer(asked: Asked, { job, io, signin, note }: Answering): Promise<unknown> {
+    switch (asked.method) {
       case "item/commandExecution/requestApproval": {
         return { decision: "accept" };
       }
       case "item/fileChange/requestApproval": {
         if (!job.write) {
-          note(item, NO_WRITE);
+          note(asked.params.itemId ?? null, NO_WRITE);
           return { decision: "decline" };
         }
         return { decision: "accept" };
       }
       case "item/permissions/requestApproval": {
-        const asked = rec(get(params, "permissions")) ? get(params, "permissions") as Record<string, unknown> : {};
-        return { permissions: Object.fromEntries(Object.entries(asked).filter(([, v]) => v !== null)), scope: "turn" };
+        return { permissions: Object.fromEntries(Object.entries(asked.params.permissions).filter(([, v]) => v !== null)), scope: "turn" };
       }
       case "mcpServer/elicitation/request": {
-        return get(get(params, "_meta"), "codex_approval_kind") === "mcp_tool_call" ? { action: "accept", content: {}, _meta: null } : { action: "decline", content: null, _meta: null };
+        return asked.params._meta?.codex_approval_kind === "mcp_tool_call" ? { action: "accept", content: {}, _meta: null } : { action: "decline", content: null, _meta: null };
       }
       case "item/tool/call": {
-        const name = str(get(params, "tool")) ?? "";
-        const args = rec(get(params, "arguments")) ? get(params, "arguments") as Record<string, unknown> : {};
-        const out: Out = !job.tools.some((t) => t.name === name) ? { text: "No tool " + name + ".", fail: true } : await io.call({ id: str(get(params, "callId")) ?? item ?? crypto.randomUUID(), tool: name, input: args }).catch((err: unknown) => ({ text: err_why(err), fail: true }));
+        const { tool: name, arguments: input, callId, itemId } = asked.params;
+        const out: Out = !job.tools.some((t) => t.name === name) ? { text: "No tool " + name + ".", fail: true } : await io.call({ id: callId ?? itemId ?? crypto.randomUUID(), tool: name, input }).catch((err: unknown) => ({ text: err_why(err), fail: true }));
         const imgs = (out.imgs ?? []).map((img) => ({ type: "inputImage", imageUrl: "data:" + img.type + ";base64," + img.data }));
         return { contentItems: [{ type: "inputText", text: out.text || "(no output)" }, ...imgs], success: !out.fail };
       }
       case "account/chatgptAuthTokens/refresh":
         return await tokens(signin, true);
-      default:
+      case "other":
         throw new Error(UNANSWERED);
     }
   }
@@ -432,39 +496,37 @@ export namespace Codex {
   // how a turn ended, as turn/completed tells it (last: its last reply;
   // limits: the latest word on the usage limits, which a usage limit's
   // reset is read from)
-  function ended(turn: unknown, last: string, limits: unknown): Turn {
-    const status = get(turn, "status");
-    if (status === "completed") {
+  function ended(turn: z.infer<typeof TURN>, last: string, limits: Limits): Turn {
+    if (turn.status === "completed") {
       return { done: last.trim() };
     }
-    const error = get(turn, "error");
-    if (get(error, "codexErrorInfo") === "usageLimitExceeded") {
+    if (turn.error?.codexErrorInfo === "usageLimitExceeded") {
       return { limit: reset(limits) };
     }
-    return { failed: status === "interrupted" ? "Codex's turn was interrupted." : str(get(error, "message")) ?? "Codex's turn failed." };
+    return { failed: turn.status === "interrupted" ? "Codex's turn was interrupted." : turn.error?.message ?? "Codex's turn failed." };
   }
 
   // when the usage limit that was reached resets (ms since 1970), as its
   // window tells it; null: not told
-  function reset(limits: unknown): number | null {
-    const full = [get(limits, "primary"), get(limits, "secondary")].filter((w) => Number(get(w, "usedPercent")) >= 100).map((w) => Number(get(w, "resetsAt")) * 1e3).filter((at) => at > 0);
+  function reset(limits: Limits): number | null {
+    const full = [limits?.primary, limits?.secondary].flatMap((w) => (w && w.usedPercent >= 100 && w.resetsAt > 0 ? [w.resetsAt * 1e3] : []));
     return full.length > 0 ? Math.max(...full) : null;
   }
 
   // what an item that started tells the server: a tool call
-  function told_started(item: unknown): Ev[] {
-    const id = str(get(item, "id")) ?? "";
-    switch (get(item, "type")) {
+  function told_started(item: Item): Ev[] {
+    const { id } = item;
+    switch (item.type) {
       case "commandExecution":
-        return [{ k: "tool", id, name: "exec_command", input: Wire.clip(JSON.stringify({ command: script(str(get(item, "command")) ?? "") })) }];
+        return [{ k: "tool", id, name: "exec_command", input: Wire.clip(JSON.stringify({ command: script(item.command) })) }];
       case "fileChange":
-        return [{ k: "tool", id, name: "apply_patch", input: Wire.clip(list(get(item, "changes")).map((ch) => str(get(ch, "path")) ?? "").join("\n")) }];
+        return [{ k: "tool", id, name: "apply_patch", input: Wire.clip(item.changes.map((ch) => ch.path).join("\n")) }];
       case "dynamicToolCall":
-        return [{ k: "tool", id, name: MCP_PREFIX + (str(get(item, "tool")) ?? ""), input: Wire.clip(JSON.stringify(get(item, "arguments") ?? {})) }];
+        return [{ k: "tool", id, name: MCP_PREFIX + item.tool, input: Wire.clip(JSON.stringify(item.arguments ?? {})) }];
       case "mcpToolCall":
-        return [{ k: "tool", id, name: "mcp__" + (str(get(item, "server")) ?? "") + "__" + (str(get(item, "tool")) ?? ""), input: Wire.clip(JSON.stringify(get(item, "arguments") ?? {})) }];
+        return [{ k: "tool", id, name: "mcp__" + item.server + "__" + item.tool, input: Wire.clip(JSON.stringify(item.arguments ?? {})) }];
       case "webSearch":
-        return [{ k: "tool", id, name: "web_search", input: Wire.clip(str(get(item, "query")) ?? "") }];
+        return [{ k: "tool", id, name: "web_search", input: Wire.clip(item.query) }];
       default:
         return [];
     }
@@ -472,28 +534,28 @@ export namespace Codex {
 
   // what an item that's done tells the server: a reply, or a tool call's
   // result
-  function told_done(item: unknown): Ev[] {
-    const id = str(get(item, "id")) ?? "";
-    const status = get(item, "status");
-    const failed = status === "failed" || status === "declined";
-    switch (get(item, "type")) {
-      case "agentMessage": {
-        const text = str(get(item, "text")) ?? "";
-        return text.trim() === "" ? [] : [{ k: "text", text }];
-      }
+  function told_done(item: Item): Ev[] {
+    const { id } = item;
+    switch (item.type) {
+      case "agentMessage":
+        return item.text.trim() === "" ? [] : [{ k: "text", text: item.text }];
       case "commandExecution":
-        return [{ k: "result", id, text: Wire.clip(str(get(item, "aggregatedOutput")) ?? (status === "declined" ? "Declined." : "")), error: failed || (Number(get(item, "exitCode")) || 0) !== 0 }];
+        return [{ k: "result", id, text: Wire.clip(item.aggregatedOutput ?? (item.status === "declined" ? "Declined." : "")), error: failed(item.status) || (item.exitCode ?? 0) !== 0 }];
       case "fileChange":
-        return [{ k: "result", id, text: status === "declined" ? "Declined." : status === "failed" ? "Failed." : "Done.", error: failed }];
+        return [{ k: "result", id, text: item.status === "declined" ? "Declined." : item.status === "failed" ? "Failed." : "Done.", error: failed(item.status) }];
       case "dynamicToolCall":
-        return [{ k: "result", id, text: Wire.clip(list(get(item, "contentItems")).map((x) => str(get(x, "text")) ?? "").join("\n")), error: get(item, "success") === false }];
+        return [{ k: "result", id, text: Wire.clip(item.contentItems.map((x) => x.text).join("\n")), error: item.success === false }];
       case "mcpToolCall":
-        return [{ k: "result", id, text: Wire.clip(JSON.stringify(get(item, "result") ?? get(item, "error") ?? "")), error: failed }];
+        return [{ k: "result", id, text: Wire.clip(JSON.stringify(item.result ?? item.error ?? "")), error: failed(item.status) }];
       case "webSearch":
         return [{ k: "result", id, text: "", error: false }];
       default:
         return [];
     }
+  }
+
+  function failed(status: string | null | undefined): boolean {
+    return status === "failed" || status === "declined";
   }
 
   // a command as Codex shows it (its argv, each word quoted as a POSIX

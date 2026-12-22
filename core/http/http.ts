@@ -1,22 +1,57 @@
 import type { ServerWebSocket } from "bun";
+import { z } from "zod";
 import { Owner } from "../auth/auth.ts";
 import type { Tools } from "../tools/tools.ts";
 import { FRAME, PING, QUIT, TICK, WIRE } from "../../protocol/app.ts";
 import { err_why } from "../../lib/err.ts";
+import type { DeviceName, LoginHash } from "../../lib/ids.ts";
 import { BUILD, file } from "./files.ts";
 export { BUILD, FULL, full, media, room } from "./files.ts";
 
-// mon: the chat a browser shows, by its mon's id; joined: when it linked
-export type Sock = ServerWebSocket<{ who: string; tab: string; wire: string | null; host: string | null; work: string; scratch: string | null; shell: string | null; device: string | null; seen: Set<string>; active: number; mon: string; joined: number }>;
+type Link = { login: LoginHash; wire: string | null };
 
-export type Route = { path: RegExp; script?: true; run: (req: Request, p: string, tools: Tools) => Promise<Response> | Response };
+type Page = Link & { $: "page"; mon: string; seen: Set<string>; active: number };
+
+export type Device = Link & { $: "device"; tab: string; host: string; device: DeviceName | null; work: string; scratch: string | null; shell: "PowerShell" | null; joined: number };
+
+export type Sock = ServerWebSocket<Page | Device>;
+
+export type PageSock = ServerWebSocket<Page>;
+
+export function page(ws: Sock): ws is PageSock {
+  return ws.data.$ === "page";
+}
+
+type Run = (req: Request, p: string, tools: Tools) => Promise<Response> | Response;
+
+export type Route = { path: RegExp; script?: true; run: Run };
+
+export function posted<B>(path: RegExp, parse: (x: unknown) => B | string, post: (body: B, req: Request, p: string, tools: Tools) => Promise<Response> | Response, run: Run): Route {
+  return {
+    path,
+    run: async (req, p, tools) => {
+      if (req.method !== "POST") {
+        return run(req, p, tools);
+      }
+      const body = parse(await req.json().catch(() => undefined));
+      return typeof body === "string" ? Response.json({ error: body }, { status: 400 }) : post(body, req, p, tools);
+    },
+  };
+}
+
+export function body<B>(schema: z.ZodType<B>): (x: unknown) => B | string {
+  return (x) => {
+    const got = schema.safeParse(x);
+    return got.success ? got.data : z.prettifyError(got.error);
+  };
+}
 
 export type Links = {
   opening : (mon: string | null) => string;
   open    : (ws: Sock) => void;
   message : (ws: Sock, text: string) => void;
   close   : (ws: Sock, quit: boolean) => void;
-  tick    : (kept: Set<string>) => void;
+  tick    : (kept: Set<LoginHash>) => void;
 };
 
 // what a socket may hold unsent (Bun's default, 16 MiB, drops the rest)
@@ -30,10 +65,7 @@ export function serve(port: number, tools: Tools, routes: Route[], links: Links)
     hostname           : "127.0.0.1",
     idleTimeout        : 0,
     maxRequestBodySize : Infinity,
-    fetch              : async (req, server) => {
-      const res = await http(req, server, tools, routes, links);
-      return res === undefined ? res : Owner.renamed(req, res);
-    },
+    fetch              : (req, server) => http(req, server, tools, routes, links),
     websocket          : {
       maxPayloadLength         : FRAME,
       backpressureLimit        : BUFFER,
@@ -60,7 +92,7 @@ export function serve(port: number, tools: Tools, routes: Route[], links: Links)
   setInterval(() => {
     const kept = Owner.kept();
     socks.forEach((sock) => {
-      if (kept.has(sock.data.who)) {
+      if (kept.has(sock.data.login)) {
         sock.send(TICK);
         return;
       }
@@ -95,8 +127,11 @@ async function http(req: Request, server: Bun.Server<Sock["data"]>, tools: Tools
     }
     if (p === "/ws") {
       const q    = new URL(req.url).searchParams;
-      const who  = Owner.hash(Owner.token(req));
-      const data = { who, tab: q.get("tab") ?? "", wire: q.get("wire"), host: q.get("device"), work: q.get("work") ?? "~/.monhive/work", scratch: q.get("scratch"), shell: q.get("shell") === "PowerShell" ? "PowerShell" : null, device: null, seen: new Set<string>(), active: 0, mon: q.get("mon") ?? "", joined: Date.now() };
+      const link = { login: Owner.login_of(req), wire: q.get("wire") };
+      const host = q.get("device");
+      const data: Sock["data"] = host === null
+        ? { ...link, $: "page", mon: q.get("mon") ?? "", seen: new Set(), active: 0 }
+        : { ...link, $: "device", tab: q.get("tab") ?? "", host, device: null, work: q.get("work") ?? "~/.monhive/work", scratch: q.get("scratch"), shell: q.get("shell") === "PowerShell" ? "PowerShell" : null, joined: Date.now() };
       return server.upgrade(req, { data }) ? undefined : new Response("upgrade failed", { status: 400 });
     }
     return route === undefined ? new Response("not found", { status: 404 }) : await route.run(req, p, tools);

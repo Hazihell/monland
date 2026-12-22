@@ -11,19 +11,27 @@
 
 import * as fs from "node:fs";
 import * as path from "node:path";
-import type { Ask, End, Event, Item, Out, Spec, Step, Use, VendorApi } from "../../protocol/model.ts";
+import { z } from "zod";
+import type { Ask, Event, Item, Out, Spec, Step, Use, VendorApi } from "../../protocol/model.ts";
 import { Api } from "./api.ts";
 import type { Vendor } from "../../lib/pick.ts";
 import * as config from "../config/config.ts";
+import { json_as } from "../write/write.ts";
 import type { Driver, Io, Launch } from "./driver.ts";
 import { err_why } from "../../lib/err.ts";
-import { rec } from "../../lib/json.ts";
+import { parse, rec } from "../../lib/json.ts";
 import { Limit } from "./limit.ts";
-import { Wire } from "../../protocol/hold.ts";
+import { IMG, OUT, Wire } from "../../protocol/hold.ts";
 
 // a native conversation's blocks for the vendors' APIs: its request's end marked,
 // so each request caches all of it (Anthropic.body, OpenAI.body)
 const GROWS = [{ text: "", mark: true }];
+
+const ITEMS: z.ZodType<Item[]> = z.array(z.discriminatedUnion("$", [
+  z.object({ $: z.literal("User"), parts: z.array(z.object({ text: z.string(), mark: z.boolean() })), imgs: z.array(IMG) }),
+  z.object({ $: z.literal("Turn"), out: z.array(z.unknown()), open: z.boolean().optional(), container: z.string().optional() }),
+  z.object({ $: z.literal("Back"), backs: z.array(z.object({ id: z.string(), out: OUT })) }),
+]));
 
 export namespace Loop {
 
@@ -37,7 +45,7 @@ export namespace Loop {
     return {
       vendor,
       model    : launch.model,
-      effort   : launch.effort,
+      effort   : launch.effort || null,
       speed    : launch.speed,
       system   : launch.system,
       own      : launch.own,
@@ -64,14 +72,13 @@ export namespace Loop {
   export function over<S, E>(api: VendorApi<S, E>, vendor: Vendor): Driver {
     return async (job, io) => {
       const ask = { ...asked(job, vendor), used: (tokens: number) => io.emit({ k: "used", tokens }) };
-      const key = api.auth ? "" : config.KEYS[api.key];
+      const key = api.auth ? "" : config.section("keys")[api.key];
       if (!key && !api.auth) {
         return { ok: false, text: "no API key: set " + api.key.toUpperCase() + "_API_KEY" };
       }
       const abort = new AbortController();
       const on = limits(io);
-      const end: End = { ok: false, text: "" };
-      const run = { ask, on, abort, end, limit: Limit.make(ask, on, abort.signal) };
+      const run = { ask, on, abort, acted: false, limit: Limit.make(ask, on, abort.signal) };
       const c = job.context;
       const id = c.resume === "" ? crypto.randomUUID() : c.resume;
       const file = transcript(job.dir, id);
@@ -104,7 +111,7 @@ export namespace Loop {
         }
         const backs: Array<{ id: string; out: Out }> = [];
         for (const use of step.uses) {
-          run.end.acted = true;
+          run.acted = true;
           const out = await called(io, job.tools, use);
           io.emit({ k: "result", id: use.id, text: Wire.clip(out.text), error: out.fail });
           backs.push({ id: use.id, out });
@@ -124,17 +131,12 @@ export namespace Loop {
     };
   }
 
-  // a transcript's items (a line a crash cut short left out)
+  // a transcript's items (a line a crash cut short left out; one this
+  // version can't read ends the run, as the conversation would go on
+  // without it)
   function read(file: string): Item[] {
     const text = fs.existsSync(file) ? fs.readFileSync(file, "utf8") : "";
-    return text.split("\n").flatMap((line) => {
-      try {
-        const more: unknown = JSON.parse(line);
-        return Array.isArray(more) ? (more as Item[]) : [];
-      } catch {
-        return [];
-      }
-    });
+    return text.split("\n").flatMap((line, k) => (parse(line) === null ? [] : json_as("line " + (k + 1) + " of " + file, ITEMS, line)));
   }
 
   // the messages that came in, each once (an empty one dropped)

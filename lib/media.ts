@@ -1,3 +1,5 @@
+import { MON_ID } from "./ids.ts";
+
 export const MEDIA: ReadonlyMap<string, string> = new Map([
   ["png", "image/png"], ["jpeg", "image/jpeg"], ["gif", "image/gif"], ["webp", "image/webp"], ["svg", "image/svg+xml"],
   ["mp4", "video/mp4"], ["webm", "video/webm"], ["mov", "video/quicktime"],
@@ -14,8 +16,12 @@ export const VIDEO = /\.(mp4|webm|mov)$/i;
 
 export const STORED = /^[0-9a-f]{16}\.([a-z0-9]{1,10})$/;
 
+const KINDED = new RegExp("^/(?:media|image)/(?:" + MON_ID + "/)?[0-9a-f]{16}\\.([a-z0-9]{1,10})$");
+
+const OF_STORE = new RegExp("^/media/(?:" + MON_ID + "/)?[^/]+$");
+
 export function media_kind(url: string): string | null {
-  const m = /^\/(?:media|image)\/(?:[a-z0-9]{1,16}\/)?[0-9a-f]{16}\.([a-z0-9]{1,10})$/.exec(url);
+  const m = KINDED.exec(url);
   return m === null ? null : ext_kind(m[1]);
 }
 
@@ -25,7 +31,7 @@ export function ext_kind(ext: string): string | null {
 }
 
 export function store_file(url: string): boolean {
-  return /^\/media\/(?:[a-z0-9]{1,16}\/)?[^/]+$/.test(url) && STORED.test(url.slice(url.lastIndexOf("/") + 1)) && media_kind(url) === null;
+  return OF_STORE.test(url) && STORED.test(url.slice(url.lastIndexOf("/") + 1)) && media_kind(url) === null;
 }
 
 export function media_ext(file: string): string {
