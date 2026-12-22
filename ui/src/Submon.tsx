@@ -5,6 +5,7 @@ import * as Call from "../../lib/call.ts";
 import { get, text_of } from "../../lib/json.ts";
 import * as Md from "../../lib/md.ts";
 import { type StoredTimer, timer_line, timer_read } from "../../lib/timer.ts";
+import { Blank } from "./Blank.tsx";
 import * as View from "./view.ts";
 import { post } from "../../lib/post.ts";
 import { clock } from "../../lib/time.ts";
@@ -16,7 +17,7 @@ import { Ask } from "./Ask.tsx";
 import { Back } from "./Back.tsx";
 import { Hint } from "./Hint.tsx";
 import {
-  Alert, AlertDescription, AlertTitle, Badge, Button, buttonVariants, Card, CardContent, Collapsible, CollapsibleContent, CollapsibleTrigger, Empty, EmptyDescription, InputGroup,
+  Alert, AlertDescription, AlertTitle, Badge, Button, buttonVariants, Card, CardContent, Collapsible, CollapsibleContent, CollapsibleTrigger, InputGroup,
   InputGroupAddon, InputGroupButton, InputGroupText, InputGroupTextarea, Marker, MarkerContent, ToggleGroup, ToggleGroupItem,
 } from "./kit/kit.ts";
 import { note, show } from "./monhive.ts";
@@ -134,10 +135,10 @@ function Entry({ t, result, media, id }: { t: Told; result: { text: string; erro
     ev.k === "text" ? <div className={PROSE}><Blocks x={Md.md_parse(ev.text)} /></div>
     : ev.k === "tool" ? <Step name={ev.name} input={ev.input} result={result} />
     : ev.k === "compacted" ? <Remark>Its context was compacted.</Remark>
-    : ev.k === "turn" ? <Alert variant="destructive"><AlertDescription>Its turn failed: {ev.text}</AlertDescription></Alert>
+    : ev.k === "turn" ? <Alert variant="destructive"><AlertDescription className="text-base">Its turn failed: {ev.text}</AlertDescription></Alert>
     : ev.k === "limit" ? <Remark>Hit a usage limit: it goes on by itself at {clock(ev.until)}.</Remark>
     : ev.k === "setup" ? <Setup ok={ev.ok} text={ev.text} />
-    : ev.k === "end" ? <Alert variant="destructive"><AlertDescription>{ev.text}</AlertDescription></Alert>
+    : ev.k === "end" ? <Alert variant="destructive"><AlertDescription className="text-base">{ev.text}</AlertDescription></Alert>
     : null;
   return (
     <>
@@ -358,7 +359,7 @@ export function SubmonPage({ mon, id }: { mon: string; id: string }): ReactNode 
     return (
       <section className="page">
         <header className="head"><Back to={"/m/" + mon + "/running"} label="Back to what runs" /><h1>Submon</h1></header>
-        <Empty><EmptyDescription>This submon is gone: archived, or never was.</EmptyDescription></Empty>
+        <Blank>This submon is gone: archived, or never was.</Blank>
       </section>
     );
   }

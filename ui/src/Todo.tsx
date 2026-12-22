@@ -2,10 +2,11 @@ import { CaretRightIcon, HandPalmIcon, PlusIcon, TrashIcon } from "@phosphor-ico
 import { cn } from "cn";
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import type { TodoItem as Todo } from "../../protocol/app.ts";
+import { Blank } from "./Blank.tsx";
 import { api, failure, posting } from "./api.ts";
 import { Hint } from "./Hint.tsx";
 import {
-  Badge, Button, Checkbox, Collapsible, CollapsibleContent, CollapsibleTrigger, Drawer, DrawerContent, DrawerFooter, DrawerTitle, Empty, EmptyDescription, Field, FieldGroup, FieldLabel,
+  Badge, Button, Checkbox, Collapsible, CollapsibleContent, CollapsibleTrigger, Drawer, DrawerContent, DrawerFooter, DrawerTitle, Field, FieldGroup, FieldLabel,
   Input, InputGroup, InputGroupAddon, InputGroupButton, InputGroupInput, Item, ItemContent, ItemDescription, Textarea,
 } from "./kit/kit.ts";
 import { note } from "./monhive.ts";
@@ -211,7 +212,7 @@ export function TodoList({ items, send, mon }: { items: Todo[]; send: Send; mon?
         onBlur={(ev) => how.current === "keys" && !ev.currentTarget.contains(ev.relatedTarget) && !ev.currentTarget.matches(":hover") && refold()}
       >
         <Add send={send} />
-        {list.length === 0 ? <Empty className="p-6"><EmptyDescription>{fold.length === 0 ? "Nothing on it yet." : "All done."}</EmptyDescription></Empty> : null}
+        {list.length === 0 ? <Blank>{fold.length === 0 ? "Nothing on it yet." : "All done."}</Blank> : null}
         {runs(list).map((run) => (
           <div key={run[0].id} role="group" aria-label={run[0].topic ?? "No topic"}>
             {run[0].topic === null ? null : <h3 className="px-5.5 pt-3 font-sans text-sm font-semibold text-muted-foreground">{run[0].topic}</h3>}

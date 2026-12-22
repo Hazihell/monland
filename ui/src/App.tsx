@@ -2,6 +2,7 @@ import { HandPalmIcon, PlayIcon, SidebarSimpleIcon } from "@phosphor-icons/react
 import { createRootRoute, createRoute, createRouter, lazyRouteComponent, Link, Outlet, useLocation, useMatches, useNavigate, useRouter } from "@tanstack/react-router";
 import { cn } from "cn";
 import { Fragment, lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type ComponentProps, type ReactNode } from "react";
+import { Blank } from "./Blank.tsx";
 import { Avatar, Face, look_of } from "./Avatar.tsx";
 import { Composer } from "./Composer.tsx";
 import { Hint } from "./Hint.tsx";
@@ -172,7 +173,7 @@ function Tuck({ shown }: { shown: boolean }): ReactNode {
   }, [flip]);
   return (
     <Hint text={(shown ? "Hide" : "Show") + " your mons (" + (MAC ? "⌘B" : "Ctrl+B") + ")"}>
-      <Button ref={button} variant="outline" size="icon-lg" className="fixed top-[calc(var(--head-top)+0.375rem)] left-5.5 z-3 text-muted-foreground duration-240 ease-out aria-expanded:bg-background dark:aria-expanded:bg-transparent in-[.tucked]:text-foreground in-[.headed]:left-[max(2rem,(100vw-var(--line))/2)] in-[.headed:has(.paned)]:left-[max(2rem,(100vw-var(--line)-22rem)/2)]" aria-label="Mons" aria-controls="mons" aria-expanded={shown} aria-keyshortcuts={MAC ? "Meta+B" : "Control+B"} onClick={flip}><SidebarSimpleIcon className="size-5" /></Button>
+      <Button ref={button} variant="outline" size="icon-lg" className="fixed top-[calc(var(--head-top)+0.375rem)] left-5.5 z-3 text-muted-foreground duration-240 ease-out aria-expanded:bg-background dark:aria-expanded:bg-input/30 in-[.tucked]:text-foreground in-[.headed]:left-[max(2rem,(100vw-var(--line))/2)] in-[.headed:has(.paned)]:left-[max(2rem,(100vw-var(--line)-22rem)/2)]" aria-label="Mons" aria-controls="mons" aria-expanded={shown} aria-keyshortcuts={MAC ? "Meta+B" : "Control+B"} onClick={flip}><SidebarSimpleIcon className="size-5" /></Button>
     </Hint>
   );
 }
@@ -276,7 +277,7 @@ function Tag({ name, note, calm }: { name: string; note: string; calm: boolean }
   );
 }
 
-const COUNT_CHIP = cn(buttonVariants({ variant: "outline", size: "sm" }), "col-start-2 row-start-1 min-w-11 bg-popover tabular-nums shadow-sm");
+const COUNT_CHIP = cn(buttonVariants({ variant: "outline", size: "sm" }), "col-start-2 row-start-1 min-w-11 bg-popover tabular-nums shadow-sm dark:bg-popover");
 
 // a mon's chat
 function Chat({ mon }: { mon: string }): ReactNode {
@@ -352,7 +353,7 @@ function Lost(): ReactNode {
   return (
     <section className="page">
       <header className="head"><Back to="/" label="Back to your mons" /><h1>Not found</h1></header>
-      <Empty><EmptyDescription>There is no such page here.</EmptyDescription></Empty>
+      <Blank>There is no such page here.</Blank>
     </section>
   );
 }

@@ -60,10 +60,10 @@ function Opened({ url, v, now, shut, reverted }: { url: string; v: Version; now:
           <CodeBlockContent wrap className="data-wrap:wrap-anywhere">
             {hunks.map((h) => (
               <div key={h.old_line + "." + h.new_line} className="not-first:mt-1.5 not-first:border-t not-first:border-dashed not-first:border-border not-first:pt-1.5">
-                <p className="font-sans text-muted-foreground">Line {h.old_line}</p>
+                <p className="ps-[2ch] font-sans text-muted-foreground">Line {h.old_line}</p>
                 {h.lines.map((l, k) => (
                   <CodeBlockLine key={k} variant={OPS[l.op]} className="after:content-none">
-                    {l.op === " " ? "  " : <><span role="img" aria-label={SIGNS[l.op]}>{l.op}</span> </>}{l.text}
+                    <span className="block ps-[2ch] -indent-[2ch]">{l.op === " " ? "  " : <><span role="img" aria-label={SIGNS[l.op]}>{l.op}</span> </>}{l.text}</span>
                   </CodeBlockLine>
                 ))}
               </div>

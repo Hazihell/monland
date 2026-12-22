@@ -7,7 +7,7 @@ import { day_said } from "../../lib/time.ts";
 import { api } from "./api.ts";
 import { Ask } from "./Ask.tsx";
 import { Group, Row, told } from "./Form.tsx";
-import { Button, Input, Item, ItemActions, ItemContent, ItemDescription, ItemMedia, ItemTitle, NativeSelect, NativeSelectOption } from "./kit/kit.ts";
+import { Button, Input, Item, ItemActions, ItemContent, ItemDescription, ItemMedia, ItemTitle, NativeSelect, NativeSelectOption, Textarea } from "./kit/kit.ts";
 import { note, useMonhive } from "./monhive.ts";
 import { Dots } from "./Dots.tsx";
 
@@ -62,7 +62,7 @@ export function Tokens(): ReactNode {
       {rows.length === 0 ? null : <div>{rows.map((t) => <Token key={t.id} t={t} load={load} />)}</div>}
       {made === null ? null : (
         <Row name={made.name} control={id} about="Copy it now: it isn't shown again.">
-          <Input {...told(id)} className="font-mono text-sm" readOnly value={made.secret} aria-label="The new token" onFocus={(ev) => ev.target.select()} />
+          <Textarea {...told(id)} className="min-h-0 font-mono text-sm break-all" rows={1} readOnly value={made.secret} aria-label="The new token" onFocus={(ev) => ev.target.select()} />
           <div className="flex gap-2">
             <Button variant="secondary" size="sm" onClick={() => copy(made.secret)}>Copy</Button>
             <Button variant="secondary" size="sm" onClick={() => setMade(null)}>Done</Button>

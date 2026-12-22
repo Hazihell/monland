@@ -58,14 +58,14 @@ function Editor({ mon, mon_row }: { mon: string; mon_row: MonRow }): ReactNode {
           <Choices label="Part" list={PARTS} on={part} pick={setPart} />
           <ToggleGroup aria-label={PARTS.find(([key]) => key === part)?.[1]} className="grid w-full grid-cols-5" value={[look[part]]} onValueChange={([pick]) => pick !== undefined && setLook({ ...look, [part]: pick })}>
             {LOOKS[part].map((pick) => (
-              <ToggleGroupItem key={pick} value={pick} aria-label={pick} className="aspect-square h-auto min-w-0 rounded-2xl border-2 border-transparent p-0 text-muted-foreground aria-pressed:border-foreground aria-pressed:bg-transparent aria-pressed:text-foreground [&_svg:not([class*='size-'])]:size-12">
+              <ToggleGroupItem key={pick} value={pick} aria-label={pick} className="aspect-square h-auto min-w-0 rounded-2xl border-2 border-transparent p-0 aria-pressed:border-foreground aria-pressed:bg-transparent [&_svg:not([class*='size-'])]:size-12">
                 {part === "shape" ? <Outline shape={pick} size={48} /> : <Avatar look={{ ...look, [part]: pick }} size={50} />}
               </ToggleGroupItem>
             ))}
           </ToggleGroup>
-          <h2 className="pt-3 font-heading font-medium">Body</h2>
+          <h2 className="pt-3 font-heading font-bold">Body</h2>
           <Swatches list={BODIES} on={look.c} pick={(c) => setLook({ ...look, c })} label="Body color" />
-          <h2 className="pt-3 font-heading font-medium">Detail</h2>
+          <h2 className="pt-3 font-heading font-bold">Detail</h2>
           <Swatches list={DETAILS} on={look.c2} pick={(c2) => setLook({ ...look, c2 })} label="Detail color" />
         </div>
       </div>

@@ -144,7 +144,7 @@ const HANG = "*:block *:ps-(--hang) *:-indent-(--hang)";
 
 function Code({ lang, text }: { lang: string; text: string }): ReactNode {
   const bare = lang === "";
-  const copy = <CodeBlockActions><CodeBlockCopyButton value={text} /></CodeBlockActions>;
+  const copy = <CodeBlockActions className="[[data-slot=code-block]>&]:opacity-100"><CodeBlockCopyButton value={text} /></CodeBlockActions>;
   return (
     <CodeBlock size="sm">
       {bare ? copy : <CodeBlockHeader><CodeBlockTitle>{lang}</CodeBlockTitle>{copy}</CodeBlockHeader>}
@@ -175,7 +175,7 @@ function Diff({ b }: { b: Extract<Md.Block, { $: "Diff" }> }): ReactNode {
   return (
     <Numbered head={<>{b.k} <b className="text-ok">+{adds}</b> <b className="text-bad">−{dels}</b></>}>
       {b.x.map((hunk, h) => hunk.map((l, k) => (
-        <CodeBlockLine key={h + "." + k} variant={l.s === " " ? "default" : MARKED[l.s]} style={numbered(l.n)} className={cn("after:content-none", h > 0 && k === 0 && "mt-1.5 border-t border-dashed pt-1.5")}>{l.s} {breaks(l.x)}</CodeBlockLine>
+        <CodeBlockLine key={h + "." + k} variant={l.s === " " ? "default" : MARKED[l.s]} style={numbered(l.n)} className={cn("after:content-none", h > 0 && k === 0 && "mt-1.5 border-t border-dashed pt-1.5")}><span className="block ps-[2ch] -indent-[2ch]">{l.s} {breaks(l.x)}</span></CodeBlockLine>
       )))}
     </Numbered>
   );

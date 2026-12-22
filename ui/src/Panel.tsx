@@ -2,11 +2,12 @@ import { AlarmIcon, ClockClockwiseIcon, GearSixIcon, ListChecksIcon, PaintBrushI
 import { Link, type LinkProps } from "@tanstack/react-router";
 import { cn } from "cn";
 import type { ReactNode } from "react";
+import { Blank } from "./Blank.tsx";
 import { Ask } from "./Ask.tsx";
 import { Dots } from "./Dots.tsx";
 import { Hint } from "./Hint.tsx";
 import {
-  Button, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuShortcut, Empty, EmptyDescription, Item, ItemContent, ItemDescription, ItemMedia, ItemTitle,
+  Button, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuShortcut, Item, ItemContent, ItemDescription, ItemMedia, ItemTitle,
   Progress, Separator, Spinner,
 } from "./kit/kit.ts";
 import { type StoredTimer, timer_read, timer_runs } from "../../lib/timer.ts";
@@ -56,7 +57,7 @@ export function RunList({ mon }: { mon: string }): ReactNode {
   const jobs = held ? allJobs : NO_JOBS;
   const timers = held ? allTimers : NO_TIMERS;
   if (submons.length + jobs.length + timers.length === 0) {
-    return held ? <Empty className="p-6"><EmptyDescription>Nothing runs right now.</EmptyDescription></Empty> : <Loading />;
+    return held ? <Blank>Nothing runs right now.</Blank> : <Loading />;
   }
   return (
     <div className="pb-2">

@@ -150,7 +150,7 @@ function ReportLine({ row, report }: { row: Of<"Msg">; report: View.Report }): R
   return (
     <TraceCollapsible open={open} onOpenChange={setOpen}>
       <TraceCollapsibleTrigger className="min-h-11">
-        <TraceLine>
+        <TraceLine className="flex-1">
           <TraceIcon className="size-5">
             {Sent !== null ? <Sent />
               : report.kind === "mon" ? <Face picture={mon_row?.picture ?? ""} id={row.from ?? ""} size={20} />
@@ -160,7 +160,7 @@ function ReportLine({ row, report }: { row: Of<"Msg">; report: View.Report }): R
           {report.outcome === null ? null : <Badge variant={report.outcome === "failed" ? "destructive" : "secondary"}>{OUTCOMES[report.outcome]}</Badge>}
           {open || report.gist === "" ? null : <span className="min-w-0 truncate">{report.gist}</span>}
           {row.queued === true ? <Badge variant="outline">Queued</Badge> : null}
-          {report.device === "" ? null : <TraceDescription>{report.device}</TraceDescription>}
+          {report.device === "" ? null : <TraceDescription className="ms-auto">{report.device}</TraceDescription>}
         </TraceLine>
       </TraceCollapsibleTrigger>
       <TraceCollapsibleContent className={OPENED}>
@@ -171,7 +171,7 @@ function ReportLine({ row, report }: { row: Of<"Msg">; report: View.Report }): R
   );
 }
 
-const WRITING = "*:last:after:ms-[0.25em] *:last:after:inline-block *:last:after:size-[0.5em] *:last:after:animate-[ebb_1s_ease-in-out_infinite] *:last:after:rounded-full *:last:after:bg-act-ink *:last:after:content-['']";
+const WRITING = "*:last:after:ms-[0.25em] *:last:after:inline-block *:last:after:size-[0.5em] *:last:after:animate-[ebb_1s_ease-in-out_infinite] *:last:after:rounded-full *:last:after:bg-act-ink *:last:after:content-[''] *:last:data-[slot=code-block]:after:ms-3 *:last:data-[slot=code-block]:after:mb-3";
 
 // what the user said; why: why the mon has not taken it in, if so
 export function Said({ why = "", children }: { why?: string; children: ReactNode }): ReactNode {
@@ -179,7 +179,7 @@ export function Said({ why = "", children }: { why?: string; children: ReactNode
   return (
     <Message align="end">
       <MessageContent>
-        <Bubble align="end" variant={taken ? "default" : "outline"}>
+        <Bubble align="end" variant={taken ? "default" : "outline"} className={taken ? undefined : "*:data-[slot=bubble-content]:border-dashed *:data-[slot=bubble-content]:border-act *:data-[slot=bubble-content]:bg-act/12"}>
           <BubbleContent className={cn(PROSE, "**:data-[slot=code-block]:bg-card **:data-[slot=code-block]:text-foreground", taken && "selection:bg-primary-foreground/30 [&_:not(pre)>code]:bg-primary-foreground/15 [&_a:not([data-slot=badge])]:text-inherit")}>{children}</BubbleContent>
         </Bubble>
         {taken ? null : <MessageFooter>{why}</MessageFooter>}
@@ -199,7 +199,7 @@ function Msg({ row }: { row: Of<"Msg"> }): ReactNode {
   return (
     <Message>
       <MessageContent>
-        {row.who === "" ? null : <MessageHeader className="px-0">{row.who}</MessageHeader>}
+        {row.who === "" ? null : <MessageHeader className="px-0 font-semibold text-foreground">{row.who}</MessageHeader>}
         <div className={cn(PROSE, row.kind !== "reply" && "text-sm text-muted-foreground", row.writing === true && WRITING)}>{body}</div>
         {row.signed_out === undefined ? null : <SignedOut id={row.id} whose={row.signed_out} />}
         <Pics names={row.images} />
@@ -267,10 +267,10 @@ export function ToolLine({ icon, name, gist, keep_end = false, state, children, 
   return (
     <TraceCollapsible>
       <TraceCollapsibleTrigger className={LINE}>
-        <TraceLine status={state}>
+        <TraceLine status={state} className="flex-1">
           <TraceIcon><ToolIcon name={icon} /></TraceIcon>
           {name === "" ? null : <TraceTitle className="shrink-0 font-medium">{name}</TraceTitle>}
-          <span className={cn("min-w-0 truncate font-mono text-xs", keep_end && "text-left [direction:rtl]")}><bdi>{gist}</bdi></span>
+          <span className={cn("min-w-0 flex-1 truncate font-mono text-xs", keep_end && "text-left [direction:rtl]")}><bdi>{gist}</bdi></span>
           {aside}
           {state === "error" ? <XCircleIcon weight="fill" className="size-4 shrink-0" aria-label="Failed" /> : null}
         </TraceLine>
@@ -322,7 +322,7 @@ function Cap({ row }: { row: Of<"Cap"> }): ReactNode {
 }
 
 export function Working({ label = "Working" }: { label?: string }): ReactNode {
-  return <Spinner aria-label={label} className="my-1 text-muted-foreground" />;
+  return <Spinner aria-label={label} className="my-1 size-5 text-act-ink" />;
 }
 
 // the view makes a tool line anew at each draw, around the same call and

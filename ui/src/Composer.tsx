@@ -157,7 +157,9 @@ function Level(): ReactNode {
   );
 }
 
-const BESIDE = "min-w-0 max-w-full flex-1 basis-auto justify-center px-2.5 pointer-coarse:min-h-11 data-checked:bg-accent *:data-[slot$=indicator]:hidden hover:bg-accent";
+const BESIDE = "min-w-0 max-w-full flex-1 basis-auto justify-center px-2 text-sm text-muted-foreground pointer-coarse:min-h-11 data-checked:bg-accent data-checked:text-foreground *:data-[slot$=indicator]:hidden hover:bg-accent";
+
+const PART = "pb-1 font-semibold text-foreground";
 
 // the model, effort, speed and memory mode of the chat, over the box
 function Knobs({ box }: { box: React.RefObject<HTMLElement | null> }): ReactNode {
@@ -172,24 +174,24 @@ function Knobs({ box }: { box: React.RefObject<HTMLElement | null> }): ReactNode
     <DropdownMenuContent side="top" sideOffset={8} anchor={box} className="flex max-h-[min(31rem,var(--available-height))] max-w-md flex-col *:shrink-0" aria-label="Model and memory">
       {shown.filter((k) => k !== model).map((k) => (
         <DropdownMenuRadioGroup key={k.move} className="flex flex-wrap gap-1 pb-1.5" value={here(k)} onValueChange={move(k)}>
-          <DropdownMenuLabel className="w-full pb-1 capitalize">{k.move}</DropdownMenuLabel>
+          <DropdownMenuLabel className={cn(PART, "w-full capitalize")}>{k.move}</DropdownMenuLabel>
           {k.choices.map((c) => <DropdownMenuRadioItem key={c.to} value={c.to} className={BESIDE}><span className="truncate">{c.text}{c.note === null ? null : <small> {c.note}</small>}</span></DropdownMenuRadioItem>)}
           {k.free ? <Level /> : null}
         </DropdownMenuRadioGroup>
       ))}
       <DropdownMenuRadioGroup className="flex flex-wrap gap-1 pb-1.5" value={memory} onValueChange={(to: number) => to === memory || act({ $: "Conversation", on: to === 1 })}>
-        <DropdownMenuLabel className="w-full pb-1">Memory</DropdownMenuLabel>
+        <DropdownMenuLabel className={cn(PART, "w-full")}>Memory</DropdownMenuLabel>
         {MODES.map(([name], k) => <DropdownMenuRadioItem key={name} value={k} className={BESIDE}>{name}</DropdownMenuRadioItem>)}
         <p className="px-3 pt-1 text-xs text-muted-foreground">{MODES[memory][1]}{talk?.meter ? " Context " + View.conversation_percent(talk.meter) + "% used." : ""}</p>
       </DropdownMenuRadioGroup>
       {model === undefined ? null : (
         <DropdownMenuRadioGroup className="flex min-h-28 shrink! flex-col" value={here(model)} onValueChange={move(model)}>
-          <DropdownMenuLabel className="pb-1">Model</DropdownMenuLabel>
+          <DropdownMenuLabel className={PART}>Model</DropdownMenuLabel>
           <div className="min-h-0 scroll-fade overflow-y-auto overscroll-contain">
             {[...Map.groupBy(model.choices, (c) => c.vendor)].map(([vendor, choices]) => (
               <DropdownMenuGroup key={vendor}>
                 <DropdownMenuLabel className="pt-1.5 pb-1">{vendor}</DropdownMenuLabel>
-                {choices.map((c) => <DropdownMenuRadioItem key={c.to} value={c.to} closeOnClick className="pointer-coarse:min-h-11 hover:bg-accent"><span>{c.text}{c.note === null ? null : <small className="text-muted-foreground"> {c.note}</small>}</span></DropdownMenuRadioItem>)}
+                {choices.map((c) => <DropdownMenuRadioItem key={c.to} value={c.to} closeOnClick className="pointer-coarse:min-h-11 hover:bg-accent data-checked:bg-accent data-checked:text-act-ink"><span>{c.text}{c.note === null ? null : <small className="text-muted-foreground"> {c.note}</small>}</span></DropdownMenuRadioItem>)}
               </DropdownMenuGroup>
             ))}
           </div>
@@ -516,7 +518,7 @@ export function Composer({ mon, name }: { mon: string; name: string }): ReactNod
             <label htmlFor={id} aria-hidden className={cn("cursor-text truncate px-1.5 text-base leading-9 font-normal", open && "invisible -translate-y-2 opacity-0")}>{hint}</label>
             {knobs.length === 0 ? null : (
               <DropdownMenu highlightItemOnHover={false} open={shown} onOpenChange={(on) => (on ? pick() : shut())} onOpenChangeComplete={setDrawn}>
-                <DropdownMenuTrigger render={<InputGroupButton size="sm" className={cn("group max-w-full min-w-0 justify-self-start px-2.5 text-muted-foreground pointer-coarse:h-9", open ? "in-[.offline]:opacity-45" : "invisible translate-y-1.5 opacity-0")} />}>
+                <DropdownMenuTrigger render={<InputGroupButton size="sm" className={cn("group max-w-full min-w-0 justify-self-start px-2.5 text-muted-foreground pointer-coarse:h-9 aria-expanded:bg-act/15 aria-expanded:text-foreground", open ? "in-[.offline]:opacity-45" : "invisible translate-y-1.5 opacity-0")} />}>
                   <span className="truncate">{model.text}</span>
                   <span className="max-w-24 shrink-0 truncate">· {level.text}</span>
                   <CaretDownIcon className="transition-transform group-aria-expanded:rotate-180" />

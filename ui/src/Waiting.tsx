@@ -127,7 +127,7 @@ export function Waiting(): ReactNode {
         <div className="scroll animate-none mask-[linear-gradient(transparent,black_1rem)]">
           {[...mons].map(([mon, items]) => (
             <div key={mon} role="group" aria-label={items[0].name} className="pb-2 first:pt-1">
-              <Link to="/m/$mon" params={{ mon }} className={cn(buttonVariants({ variant: "outline", size: "lg" }), "sticky top-4 z-1 mx-5.5 mt-3 mb-2 flex w-fit gap-2 ps-1 font-heading font-bold shadow-sm dark:bg-background hover:bg-popover dark:hover:bg-popover")}>
+              <Link to="/m/$mon" params={{ mon }} className={cn(buttonVariants({ variant: "outline", size: "lg" }), "sticky top-4 z-1 mx-5.5 mt-3 mb-2 flex w-fit gap-2 ps-1 font-heading font-bold shadow-sm dark:bg-popover hover:bg-popover dark:hover:bg-popover")}>
                 <Face picture={items[0].picture} id={mon} size={32} />
                 {items[0].name}
               </Link>

@@ -120,7 +120,7 @@ export function SubmonStop({ submons, w }: { submons: SubmonRow[]; w: SubmonRow 
       verb="Stop"
       yes={() => void submon_act(w.id, "stop")}
     >
-      <Button variant="outline" size="icon-lg" className="text-muted-foreground in-[.offline]:opacity-45" aria-label={"Stop " + w.name}><StopIcon weight="fill" /></Button>
+      <Button variant="outline" size="icon-lg" className="in-[.offline]:opacity-45" aria-label={"Stop " + w.name}><StopIcon weight="fill" /></Button>
     </Ask>
   );
 }

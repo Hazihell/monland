@@ -5,13 +5,14 @@ import { useEffect, useState, type ReactNode } from "react";
 import type { Pin, SubmonRow } from "../../protocol/app.ts";
 import type * as App from "../../protocol/app.ts";
 import type { MonId } from "../../lib/ids.ts";
+import { Blank } from "./Blank.tsx";
 import { api } from "./api.ts";
 import { Ask } from "./Ask.tsx";
 import { Face } from "./Avatar.tsx";
 import { Back } from "./Back.tsx";
 import { Dots } from "./Dots.tsx";
 import {
-  Alert, AlertAction, AlertTitle, Badge, Button, buttonVariants, Empty, EmptyDescription, Item, ItemContent, ItemDescription, ItemMedia, ItemTitle, Tabs, TabsList, TabsTrigger,
+  Alert, AlertAction, AlertTitle, Badge, Button, buttonVariants, Item, ItemContent, ItemDescription, ItemMedia, ItemTitle, Tabs, TabsList, TabsTrigger,
   ToggleGroup, ToggleGroupItem,
 } from "./kit/kit.ts";
 import { MOODS, mood_of, show, useMonhive, submon_mood, submons_said } from "./monhive.ts";
@@ -206,13 +207,13 @@ export function Memory({ mon }: { mon: string }): ReactNode {
         {scopes.length < 3 ? null : (
           <div className="scroll-fade-x scrollbar-none overflow-x-auto px-5.5 py-1">
             <ToggleGroup spacing={1} aria-label="Show the pins of" value={[String(at)]} onValueChange={([to]) => to !== undefined && setFilter(scopes[Number(to)][0])}>
-              {scopes.map(([key, text], k) => <ToggleGroupItem key={key ?? "all"} value={String(k)} className="text-muted-foreground aria-pressed:text-foreground">{text}</ToggleGroupItem>)}
+              {scopes.map(([key, text], k) => <ToggleGroupItem key={key ?? "all"} value={String(k)}>{text}</ToggleGroupItem>)}
             </ToggleGroup>
           </div>
         )}
         {pins === undefined ? null
           : pins === null ? <Alert variant="destructive" className="mx-5.5 w-auto has-data-[slot=alert-action]:pe-28"><AlertTitle>Could not read the pins.</AlertTitle><AlertAction className="top-1.5"><Button variant="outline" size="sm" className="text-foreground" onClick={() => load(null)}>Try again</Button></AlertAction></Alert>
-          : pins.length === 0 ? <Empty className="p-6"><EmptyDescription>None yet. A mon pins what you teach it for good, for every mon or only the ones it fits.</EmptyDescription></Empty>
+          : pins.length === 0 ? <Blank>None yet. A mon pins what you teach it for good, for every mon or only the ones it fits.</Blank>
           : shown.map((pin) => (
             <Item key={pin.id} size="xs" className="flex-nowrap gap-3 px-5.5">
               <ItemMedia className="w-8 text-dim"><PushPinIcon size={20} /></ItemMedia>

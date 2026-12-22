@@ -5,12 +5,13 @@ import { err_why } from "../../lib/err.ts";
 import { get, text_of } from "../../lib/json.ts";
 import { post } from "../../lib/post.ts";
 import { OVERVIEW_LINES, OVERVIEW_LINES_MOST, type MonRow, type MonSettings, type MonsPage as All } from "../../protocol/app.ts";
+import { Blank } from "./Blank.tsx";
 import { api } from "./api.ts";
 import { Ask } from "./Ask.tsx";
 import { Avatar, Face, look_of, look_text } from "./Avatar.tsx";
 import { Back } from "./Back.tsx";
 import { Group, GROUPS, OnOff, Row, told } from "./Form.tsx";
-import { Alert, AlertDescription, Button, buttonVariants, Empty, EmptyDescription, FieldDescription, Input, Item, ItemActions, ItemContent, ItemDescription, ItemMedia, ItemTitle, NativeSelect, NativeSelectOption, Textarea } from "./kit/kit.ts";
+import { Alert, AlertDescription, Button, buttonVariants, FieldDescription, Input, Item, ItemActions, ItemContent, ItemDescription, ItemMedia, ItemTitle, NativeSelect, NativeSelectOption, Textarea } from "./kit/kit.ts";
 import { act, holds, note, show, useMonhive } from "./monhive.ts";
 import { Versions } from "./Versions.tsx";
 
@@ -193,7 +194,7 @@ function Fields({ a, all }: { a: MonSettings | null; all: All }): ReactNode {
       </header>
       <div className="scroll">
         <form className={GROUPS} autoComplete="off" onSubmit={(ev) => { ev.preventDefault(); void send(form); }}>
-          <div className="grid place-items-center gap-4 pt-4 pb-2">
+          <div className="grid place-items-center gap-4 py-2">
             <Face picture={form.picture} id={a?.id ?? seed} size={132} lit />
             <div className="flex flex-wrap justify-center gap-2">
               {a === null
@@ -211,7 +212,7 @@ function Fields({ a, all }: { a: MonSettings | null; all: All }): ReactNode {
               <Input {...told(id + "about")} maxLength={ABOUT} value={form.about} onChange={(ev) => set({ about: ev.target.value })} onBlur={left} />
             </Row>
             <Row name="System prompt" about="Who it is and what it does." control={id + "prompt"}>
-              <Textarea {...told(id + "prompt")} className="max-h-[50dvh] min-h-36" value={form.prompt} placeholder={template?.replace(/\{Name\}\.?/g, "…")} onChange={(ev) => { setTemplate(null); set({ prompt: ev.target.value }); }} onBlur={left} />
+              <Textarea {...told(id + "prompt")} className="max-h-[50dvh] min-h-20" value={form.prompt} placeholder={template?.replace(/\{Name\}\.?/g, "…")} onChange={(ev) => { setTemplate(null); set({ prompt: ev.target.value }); }} onBlur={left} />
             </Row>
             {accounts.length < 2 ? null : (
               <Row name="Claude account" about="The Claude sign-in it, its submons and its memory's summaries use, with that account's usage limits and connectors." control={id + "account"}>
@@ -260,7 +261,7 @@ export function MonPage({ mon }: { mon: string | null }): ReactNode {
   }, [mon]);
   const a = mon === null ? null : all?.mons.find((x) => x.id === mon);
   if (all == null || a === undefined) {
-    return <section className="page">{all === undefined ? null : <Empty><EmptyDescription>{all === null ? "Could not read the mons. Try again in a moment." : "No such mon."}</EmptyDescription></Empty>}</section>;
+    return <section className="page">{all === undefined ? null : <Blank>{all === null ? "Could not read the mons. Try again in a moment." : "No such mon."}</Blank>}</section>;
   }
   return <Fields key={mon ?? "new"} a={a} all={all} />;
 }
