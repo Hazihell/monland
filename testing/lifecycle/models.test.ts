@@ -148,11 +148,15 @@ test.concurrent("a saved pick its vendor no longer lists is still asked for, and
 
 test.concurrent("a model hidden in Settings is offered no more to pick, one listed later is, and a chat on it goes on", async () => {
   const { k, own } = await on("claude-api", "sonnet-7.1");
-  const { version } = (await k.api("GET", "/api/settings")).json as { version: string };
-  expect((await k.api("POST", "/api/settings", { version, set: { hidden_models: "sonnet-7.1,haiku-7.1" }, keys: {} })).status).toBe(200);
+  const save = async (set: Record<string, string>) => {
+    const { version } = (await k.api("GET", "/api/settings")).json as { version: string };
+    return await k.api("POST", "/api/settings", { version, set, keys: {} });
+  };
+  expect((await save({ hidden_models: "sonnet-7.1,haiku-7.1" })).status).toBe(200);
 
   expect(await ran(k, "hidden")).toBe("claude-sonnet-7-1");
   expect(await pick(k, "claude-api", "haiku-7.1")).toBe("No model haiku-7.1 on claude-api; one of: latest-opus, opus-7.1, sonnet-7.");
+  expect(await save({ default_model: "claude-api:haiku-7.1:low:slow" })).toMatchObject({ status: 400, json: { key: "default_model", error: "No model haiku-7.1 on claude-api; one of: latest-opus, opus-7.1, sonnet-7." } });
   await fake.list("claude-api", own, ["claude-opus-7-2", "claude-haiku-7-1"]);
   await lists(k, "POST");
   expect(await pick(k, "claude-api", "opus-7.2")).toBeUndefined();
