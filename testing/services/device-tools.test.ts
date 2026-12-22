@@ -102,6 +102,7 @@ test("a request from the server that doesn't read is refused saying what is wron
   expect(await DeviceTools.run({ ...write, cwd: 7 }, signal, server)).toEqual({ text: "This device can't read the server's request: cwd: Invalid input: expected string, received number.", fail: true });
   expect(await DeviceTools.run({ ...write, cwd: ".." }, signal, server)).toEqual({ text: "This device can't read the server's request: cwd: not a folder's name.", fail: true });
   expect(await DeviceTools.run({ ...write, cwd: "w", submon: "0123abcd", task_index: "2" }, signal, server)).toEqual({ text: "This device can't read the server's request: task_index: Invalid input: expected number, received string.", fail: true });
+  expect(await DeviceTools.run({ ...write, cwd: "w", submon: "0123abcd" }, signal, server)).toEqual({ text: "This device can't read the server's request: needs submon and task_index together.", fail: true });
   expect(fs.existsSync(path.join(DIR, "a.txt"))).toBe(false);
   expect(fs.existsSync(path.join(DIR, "scratch/w/a.txt"))).toBe(false);
 });

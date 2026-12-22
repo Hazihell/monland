@@ -77,25 +77,24 @@ const WAIT = 60;
 
 const EDIT = z.object({ path: z.string(), old: z.string(), new: z.string(), all: z.boolean().optional() });
 
-// at: whose scratch folder it runs in (main: no mon's); by: the submon that
-// made the call, and for which of its tasks (null: its mon)
 type Job = { name: string; input: Record<string, unknown>; at: { $: "main" } | { $: "mon"; mon: MonId }; by: { submon: SubmonId; ask: number } | null };
 
 const FOLDER = z.string().refine((name) => name !== "" && name !== "." && name !== ".." && path.basename(name) === name, "not a folder's name");
 
-// a DeviceRequest as it comes from the server (task_index: none from an older one)
 const JOB: z.ZodType<Job> = z.object({
   name       : z.string(),
   input      : z.record(z.string(), z.unknown()),
   cwd        : FOLDER.brand<"MonId">(),
   submon     : z.string().brand<"SubmonId">().optional(),
   task_index : z.int().optional(),
-}).transform(({ name, input, cwd, submon, task_index = 0 }) => ({
-  name,
-  input,
-  at : cwd === "main" ? { $: "main" } : { $: "mon", mon: cwd },
-  by : submon === undefined ? null : { submon, ask: task_index },
-}));
+})
+  .refine(({ submon, task_index }) => (submon === undefined) === (task_index === undefined), "needs submon and task_index together")
+  .transform(({ name, input, cwd, submon, task_index }) => ({
+    name,
+    input,
+    at : cwd === "main" ? { $: "main" } : { $: "mon", mon: cwd },
+    by : submon === undefined || task_index === undefined ? null : { submon, ask: task_index },
+  }));
 
 type Here = { cwd: string; job: Job; signal: AbortSignal; server: { url: string; token: string } };
 
