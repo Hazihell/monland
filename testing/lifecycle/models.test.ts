@@ -125,6 +125,23 @@ test.concurrent.each(["opus-7.1", "claude-api:latest-opus"])("a submon on its mo
   expect((await s.status("done")).model).toBe("opus-7.1");
 });
 
+test.concurrent.each([
+  ["a chat on its models' default effort", ["gpt-9-vega", "gpt-9-lyra"], undefined],
+  ["a fallback set to its default effort", ["gpt-9-vega:low", "gpt-9-lyra:default"], "low"],
+])("a profile replies with %s, on its first model and, once that is refused, on the fallback", async (_, models, first) => {
+  const k = await Monhive.up({ vendors: "openai-api", default_model: "best", summary_model: "openai-api:gpt-9-vega::slow", profiles: { best: models.map((m) => "openai-api:" + m) } });
+  await until("its models listed", async () => (await lists(k)).models.length > 0);
+  const effort = async (said: string) => z.object({ reasoning: z.object({ effort: z.string().optional() }) }).parse(await fake.body(said)).reasoning.effort;
+  const [one, two] = [tag(), tag()];
+  await k.tell(one);
+  expect([(await until("its call", async () => (await fake.seen(one))[0])).model, await effort(one)]).toEqual(["gpt-9-vega", first]);
+  await until("its reply", async () => (await chat(k)).at(-1)?.kind === "reply");
+  await fake.next(two, { what: "error", kind: "no-model", reset: 0 });
+  await k.tell(two);
+  await until("the fallback's call", async () => (await fake.seen(two)).some((c) => c.model === "gpt-9-lyra"));
+  expect(await effort(two)).toBeUndefined();
+});
+
 test.concurrent("a list that fails, comes empty or takes long leaves the last one in use, through a restart, and holds up neither the start nor a turn", async () => {
   const { k, own } = await on("openai-api", "latest-default");
   const known = ["gpt-9-vega", "gpt-9-lyra"];
