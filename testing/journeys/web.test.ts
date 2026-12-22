@@ -1119,12 +1119,12 @@ test.concurrent("a default model refused over its profile stays, and is said to 
   await page.getByRole("button", { name: "Add profile" }).click();
   expect(await refused.count()).toBe(1);
   await page.getByRole("switch", { name: /^Show thinking/ }).click();
-  await until("the switch saved", async () => (await saved())[0] === "on");
+  await until("the switch saved", async () => (await saved())[0] === "off");
   expect(await refused.count()).toBe(1);
   await page.getByRole("button", { name: "Delete" }).last().click();
   await page.getByRole("combobox", { name: "Add model" }).selectOption({ label: "gpt-9-vega" });
   await page.getByRole("button", { name: "Add", exact: true }).click();
-  await until("the profile and the default saved", async () => (await saved()).join(" ") === "on mine mine");
+  await until("the profile and the default saved", async () => (await saved()).join(" ") === "off mine mine");
 
   let go = () => {};
   const reset = new Promise<void>((ok) => (go = ok));
@@ -1137,7 +1137,7 @@ test.concurrent("a default model refused over its profile stays, and is said to 
   await Promise.all([page.waitForRequest((r) => r.method() === "POST" && r.url() === k.url + "/api/settings"), page.getByRole("button", { name: "Delete" }).click()]);
   await page.getByRole("button", { name: "Reset Default model" }).click();
   go();
-  await until("the profile gone and the default reset", async () => (await saved()).join(" ") === "on  default");
+  await until("the profile gone and the default reset", async () => (await saved()).join(" ") === "off  default");
   await k.kill();
 });
 

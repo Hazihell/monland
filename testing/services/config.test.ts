@@ -60,6 +60,12 @@ test.concurrent("a variable sets a setting over config.json's", async () => {
   expect(out).toBe("1 env\n");
 });
 
+test.concurrent("a server started on a config that says thinking off keeps it off, and shows it where the config says nothing", async () => {
+  const show = "const config = await import('./core/config/config.ts'); console.log(config.section('chat').thinking);";
+  const [off, unsaid] = await Promise.all([{ thinking: "off" }, { archive_days: "7" }].map((c) => ran(["bun", "-e", show], { MONHIVE_DIR: folder(c) })));
+  expect([off?.out, unsaid?.out]).toEqual(["false\n", "true\n"]);
+});
+
 test.concurrent("a data folder named by ~ alone is the home folder, for the server as for a device", async () => {
   const home = fs.mkdtempSync(path.join(DIR, "home-"));
   const cwd = fs.mkdtempSync(path.join(DIR, "cwd-"));
