@@ -137,9 +137,9 @@ export namespace SubmonTool {
   function efforts(): string {
     const by = new Map<string, string[]>();
     const offer = Models.offer_all();
-    for (const [, model, { efforts }] of Pick.models(offer.vendors, offer)) {
+    for (const [vendor, model, { efforts }] of Pick.models(offer.vendors, offer)) {
       const levels = efforts === null ? "not told" : efforts.length === 0 ? "none to set" : efforts.join(", ");
-      by.set(levels, [...new Set([...by.get(levels) ?? [], Pick.name({ model })])]);
+      by.set(levels, [...new Set([...by.get(levels) ?? [], Pick.said({ vendor, model }, offer)])]);
     }
     return [...by].map(([levels, labels]) => labels.join(", ") + ": " + levels).join("; ");
   }
@@ -220,7 +220,7 @@ export namespace SubmonTool {
     // each task's branch and its repo's git folder, so no two clash
     const branches: Array<{ git: string; branch: string }> = [];
     const offer = Models.offer(a.account);
-    const offered = new Set(Pick.models(offer.vendors, offer).map(([, model]) => Pick.name({ model })));
+    const offered = new Set(Pick.offered(offer.vendors, offer));
     const out: Task[] = [];
     for (const [k, t] of given.entries()) {
       const task = t.task.trim();
@@ -233,7 +233,7 @@ export namespace SubmonTool {
         !NAME.test(name) ? "a name is 1 to 40 lowercase letters, digits and dashes" :
         taken.has(name) ? "you have a submon " + name + " already: pick another name, or leave it out" :
         pick === null ? "no model " + (role.model ?? "") + "; one of " + [...offered].join(", ") :
-        no_effort(pick, role, offer) ?? (top !== null && "why" in top ? top.why : repo !== "" && !OWN_TOOLS.includes(pick.vendor) ? Pick.name(pick) + " has no tools of its own to work on a repo with: pick a model on a Claude or ChatGPT plan" : null);
+        no_effort(pick, role, offer) ?? (top !== null && "why" in top ? top.why : repo !== "" && !OWN_TOOLS.includes(pick.vendor) ? Pick.said(pick, offer) + " has no tools of its own to work on a repo with: pick a model on a Claude or ChatGPT plan" : null);
       if (bad !== null || pick === null || (top !== null && "why" in top)) {
         return refused(k, task, bad ?? "");
       }

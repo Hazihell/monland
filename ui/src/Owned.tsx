@@ -273,7 +273,7 @@ function Lists(): ReactNode {
               <span>{l.vendor}{lists.filter((x) => x.vendor === l.vendor).length > 1 ? ", " + l.account : ""}<small className={l.error !== null && !l.reading ? "text-bad" : undefined}>{list_state(l)}</small></span>
               <CaretDownIcon size={14} weight="bold" />
             </summary>
-            <p>{[...Object.keys(l.latest).map((family) => Pick.title({ vendor: l.vendor, model: { $: "latest", family } }, { listed: { [l.vendor]: l } })), ...l.models.map((m) => m.label)].map((x) => <span key={x}>{x}</span>)}</p>
+            <p>{[...Object.keys(l.latest).map((family) => Pick.title({ vendor: l.vendor, model: { $: "latest", family } }, { listed: { [l.vendor]: l } })), ...l.models.map((m) => Pick.said({ vendor: l.vendor, model: Pick.exact(m) }, { listed: { [l.vendor]: l } }))].map((x) => <span key={x}>{x}</span>)}</p>
           </details>
         ))}
       </div>
@@ -298,24 +298,25 @@ function Chooser({ label, verb, groups, onPick }: { label: string; verb: string;
 
 function Hidden(): ReactNode {
   const s = useSet();
-  const { hidden, listed: lists } = offer_of(s);
-  const by = new Map<string, Vendor[]>();
-  VENDORS.forEach((v) => lists[v]?.models.forEach((m) => by.set(m.label, [...by.get(m.label) ?? [], v])));
-  const groups = Map.groupBy([...by].filter(([label]) => !hidden.includes(label)), ([, vendors]) => vendors.join(", "));
+  const offer = offer_of(s);
+  const lister = (x: string) => VENDORS.filter((v) => Pick.at(x, offer.listed[v]?.models ?? []) !== undefined);
+  const named = (x: string) => (lister(x).length === 0 ? x : Pick.said({ vendor: lister(x)[0], model: { $: "exact", label: x } }, offer));
+  const left = new Set(Pick.models(VENDORS, offer).flatMap(([, model]) => (model.$ === "exact" ? [model.label] : [])));
+  const groups = Map.groupBy(left, (x) => lister(x).join(", "));
   return (
     <div className="set">
       <span>Hidden models<small>Every model listed is offered, new ones too, but for these.</small></span>
-      {hidden.length === 0 ? null : (
+      {offer.hidden.length === 0 ? null : (
         <ul className="hidden-models">
-          {hidden.map((x) => (
+          {offer.hidden.map((x) => (
             <li key={x}>
-              <span>{x} <small>{by.get(x)?.join(", ") ?? "not listed now"}</small></span>
-              <button type="button" className="pillbtn small" aria-label={"Show " + x} onClick={() => flip(s, "hidden_models", x, false)}>Show</button>
+              <span>{named(x)} <small>{lister(x).join(", ") || "not listed now"}</small></span>
+              <button type="button" className="pillbtn small" aria-label={"Show " + named(x)} onClick={() => flip(s, "hidden_models", x, false)}>Show</button>
             </li>
           ))}
         </ul>
       )}
-      {groups.size === 0 ? null : <Chooser label="Hide a model" verb="Hide" groups={[...groups].map(([vendors, models]) => [vendors, models.map(([x]) => [x, x])])} onPick={(x) => flip(s, "hidden_models", x, true)} />}
+      {groups.size === 0 ? null : <Chooser label="Hide a model" verb="Hide" groups={[...groups].map(([vendors, models]) => [vendors, models.map((x) => [x, named(x)])])} onPick={(x) => flip(s, "hidden_models", x, true)} />}
       <Err at="hidden_models" />
     </div>
   );
@@ -355,7 +356,7 @@ function Picked({ at }: { at: string }): ReactNode {
         {choose("Vendor", vendor, plain([...VENDORS.filter((v) => vendors.includes(v)), ...profiles]), vendor === "" ? "None" : vendor + " (not offered)", (x) => put({ vendor: x }))}
         {pick === null || levels === null ? null : (
           <>
-            {choose("Model", model, Pick.models([pick.vendor], offer).map(([v, m]) => [Pick.name({ model: m }), Pick.title({ vendor: v, model: m }, offer)]), titled(pick, offer), (x) => put({ model: x }))}
+            {choose("Model", Pick.full(pick, offer), Pick.models([pick.vendor], offer).map(([v, m]) => [Pick.name({ model: m }), Pick.title({ vendor: v, model: m }, offer)]), titled(pick, offer), (x) => put({ model: x }))}
             {levels.told
               ? levels.levels.length === 0 ? null : choose("Effort", effort, [["", "Default"], ...plain(levels.levels)], effort + " (not offered)", (x) => put({ effort: x }))
               : (
@@ -416,9 +417,10 @@ function Profiles(): ReactNode {
       {profs.map(([name, models], i) => {
         const ranks = models.map((text) => {
           const { vendor, model = "", ...more } = Pick.fields(text);
-          return { ...more, text, vendor, model, label: is_vendor(vendor) ? titled(Pick.of({ vendor, model, effort: "", speed: "" }), offer) : text };
+          const pick = is_vendor(vendor) ? Pick.of({ vendor, model, effort: "", speed: "" }) : null;
+          return { ...more, text, vendor, key: pick === null ? text : Pick.key(pick, offer), label: pick === null ? text : titled(pick, offer) };
         });
-        const left = offered.filter(([v, m]) => !ranks.some((r) => r.vendor === v && r.model === Pick.name({ model: m })));
+        const left = offered.filter(([vendor, model]) => !ranks.some((r) => r.key === Pick.key({ vendor, model }, offer)));
         return (
           <div key={i} className="prof">
             <div className="flex gap-2">
@@ -435,7 +437,7 @@ function Profiles(): ReactNode {
                 </li>
               ))}
             </ol>
-            {left.length === 0 ? null : <Chooser key={name} label="Add model" verb="Add" groups={[...Map.groupBy(left, ([v]) => v)].map(([v, all]) => [v, all.map(([, model]) => [Pick.vendor_model({ vendor: v, model }), Pick.title({ vendor: v, model }, offer)])])} onPick={(x) => edit(i, (l) => [...l, x])} />}
+            {left.length === 0 ? null : <Chooser key={name} label="Add model" verb="Add" groups={[...Map.groupBy(left, ([v]) => v)].map(([v, all]) => [v, all.map(([, model]) => [Pick.key({ vendor: v, model }, offer), Pick.title({ vendor: v, model }, offer)])])} onPick={(x) => edit(i, (l) => [...l, x])} />}
           </div>
         );
       })}

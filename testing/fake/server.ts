@@ -387,7 +387,7 @@ function chatgpt_tokens(): object {
 }
 
 function shown(id: string): string {
-  const said = id.replace(/^gpt/, "GPT").replace(/(^|-)[a-z]/g, (x) => x.toUpperCase());
+  const said = id.replace(/-\d{8}$/, "").replace(/^gpt/, "GPT").replace(/(^|-)[a-z]/g, (x) => x.toUpperCase());
   return id.startsWith("claude-") ? said.replace(/(\d)-(\d)/, "$1.$2").replaceAll("-", " ") : said;
 }
 

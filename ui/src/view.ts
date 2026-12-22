@@ -586,7 +586,7 @@ function view_choices(pick: Pick, move: "effort" | "speed", v: View): Choice[] {
 
 function view_models(pick: Pick, v: View): Choice[] {
   const head = (p: Pick) => (p.profile === undefined ? p.vendor : "profiles");
-  const key = (p: Pick) => p.profile ?? Pick.vendor_model(p);
+  const key = (p: Pick) => p.profile ?? Pick.key(p, v);
   const offered = Pick.options(pick, "model", v).map(([, to]) => to);
   const at = offered.findIndex((to) => head(to) === head(pick));
   const all = offered.some((to) => key(to) === key(pick)) ? offered : offered.toSpliced(at < 0 ? offered.length : at, 0, pick);

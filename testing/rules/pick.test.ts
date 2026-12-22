@@ -138,3 +138,37 @@ test("where a vendor tells no speeds only slow is offered, and a pick saved on a
   expect(Pick.moved(fast, "speed", TOLD_NO_SPEED, "slow")).toEqual(slow);
   expect(Pick.mend({ vendor: "claude-api", model: "latest-opus", effort: "low", speed: "fast" }, TOLD_NO_SPEED, [])).toBe("claude-api:latest-opus:low:slow");
 });
+
+const lute = (date: string) => claude("lute-4.5-" + date);
+
+const dated = (...models: Model[]): Offer => ({ ...OFFER, hidden: [], listed: { "claude-sub": { models: [claude("opus-7.1"), ...models], latest: { lute: models[0].label } } } });
+
+test("a model's trailing date isn't shown, unless another listed is the same but for it, and its id keeps it", () => {
+  const shown = (offer: Offer) => Pick.parts(pick("claude-sub:opus-7.1::slow"), "model", offer);
+  const one = dated(lute("20300101"));
+  expect(shown(one)).toEqual(["latest-lute", "opus-7.1", "lute-4.5"]);
+  expect(Pick.title(pick("claude-sub:lute-4.5-20300101::slow"), one)).toBe("lute-4.5");
+  expect(Pick.found(pick("claude-sub:lute-4.5-20300101::slow"), one)?.id).toBe("claude-lute-4-5-20300101");
+
+  expect(shown(dated(lute("20300101"), lute("20310101")))).toEqual(["latest-lute", "opus-7.1", "lute-4.5-20300101", "lute-4.5-20310101"]);
+  expect(shown(dated(claude("lute-4.5"), lute("20300101")))).toEqual(["latest-lute", "opus-7.1", "lute-4.5", "lute-4.5-20300101"]);
+});
+
+test("a pick named with a model's date or without it is of that model, also once another date is listed, and never of another date", () => {
+  const [both, one, other] = [dated(lute("20310101"), lute("20300101")), dated(lute("20300101")), dated(lute("20310101"))];
+  const id = (label: string, offer: Offer) => Pick.found(pick("claude-sub:" + label + "::slow"), offer)?.id;
+  for (const label of ["lute-4.5", "lute-4.5-20300101"]) {
+    expect([one, both].map((offer) => id(label, offer))).toEqual(["claude-lute-4-5-20300101", "claude-lute-4-5-20300101"]);
+    const saved = pick("claude-sub:" + label + ":low:slow");
+    expect(Pick.read(Pick.sent({ ...saved, effort: "high" }), one, pick("claude-sub:opus-7.1::slow"))).toEqual({ ...saved, effort: "high" });
+    for (const from of ["claude-sub:opus-7.1:low:slow", "claude-sub:lute-4.5:low:slow"]) {
+      const to = Pick.moved(pick(from), "model", one, label);
+      expect(typeof to === "string" ? to : Pick.label(to)).toBe("claude-sub:lute-4.5-20300101:low:slow");
+    }
+    expect(Pick.label(Pick.to_model(pick("claude-sub:opus-7.1:low:slow"), label, one) ?? pick("claude-sub:opus-7.1::slow"))).toBe("claude-sub:lute-4.5-20300101:low:slow");
+    expect(Pick.mend({ vendor: "claude-sub", model: label, effort: "low", speed: "slow" }, one, [])).toBe("claude-sub:lute-4.5-20300101:low:slow");
+    expect(Pick.models(["claude-sub"], { ...one, hidden: [label] }).map(([, model]) => Pick.name({ model }))).toEqual(["opus-7.1"]);
+  }
+  expect(id("lute-4.5-20300101", other)).toBeUndefined();
+  expect([Pick.title(pick("claude-sub:lute-4.5-20300101::slow"), other), Pick.note(pick("claude-sub:lute-4.5-20300101::slow"), other)]).toEqual(["lute-4.5-20300101", "not listed now"]);
+});

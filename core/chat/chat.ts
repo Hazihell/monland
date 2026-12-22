@@ -871,7 +871,7 @@ function room(chat: Chat): number {
 }
 
 function model_name(chat: Chat): string {
-  return chat.pick.profile ?? Pick.name(chat.pick);
+  return chat.pick.profile ?? Pick.said(chat.pick, offered(chat));
 }
 
 function talk(chat: Chat, from: number | null): void {

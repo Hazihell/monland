@@ -117,7 +117,7 @@ function settings_of(a: Mon, chat: Chat.Chat): Array<[string, string]> {
     ["about", a.about],
     ["picture", a.picture],
     ["account", a.account || config.PERSONAL],
-    ["model", pick.profile ?? Pick.text({ vendor: pick.vendor, model: Pick.name(pick) })],
+    ["model", pick.profile ?? Pick.text({ vendor: pick.vendor, model: Pick.said(pick, Chat.offered(chat)) })],
     ["effort", pick.effort ?? "default"],
     ["overview", on(chat.mem.overview)],
     ["overview_lines", String(chat.mem.overview_lines)],
@@ -136,7 +136,7 @@ function shown(a: Mon, chat: Chat.Chat, own = false): string {
   const more: Record<string, string> = {
     account: own ? owners : "signed in: " + config.claude_accounts().join(", "),
     model  : "offered: " + parts("model") + "; vendors: " + config.section("models").offer.vendors.join(", "),
-    effort : Pick.name(pick) + "'s: " + parts("effort"),
+    effort : Pick.said(pick, Chat.offered(chat)) + "'s: " + parts("effort"),
     overview_lines: "1 to " + OVERVIEW_LINES_MOST,
     ...(own ? { picture: looks_said() } : {}),
     ...(own ? { manage: owners } : {}),

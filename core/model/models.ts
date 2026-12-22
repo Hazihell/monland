@@ -162,9 +162,13 @@ export namespace Models {
   function listed(of: (vendor: Vendor) => string[]): Offer["listed"] {
     return Object.fromEntries(config.section("models").offer.vendors.flatMap((vendor): Array<[Vendor, Listed]> => {
       const lists = of(vendor).flatMap((account) => store().accounts[vendor + "/" + account] ?? []);
-      const models = lists.flatMap((l) => l.models);
-      return lists.length === 0 ? [] : [[vendor, { models: models.filter((m, k) => models.findIndex((x) => x.label === m.label) === k), latest: lists.reduceRight<Listed["latest"]>((all, { latest }) => ({ ...all, ...latest }), {}) }]];
+      return lists.length === 0 ? [] : [[vendor, merged(lists)]];
     }));
+  }
+
+  function merged(lists: Listed[]): Listed {
+    const models = lists.flatMap((l) => l.models);
+    return { models: models.filter((m, k) => models.findIndex((x) => x.label === m.label) === k), latest: lists.reduceRight<Listed["latest"]>((all, { latest }) => ({ ...all, ...latest }), {}) };
   }
 
   export function page(): ModelsPage {
@@ -191,11 +195,13 @@ export namespace Models {
     const hit = Pick.found(pick, now);
     const name = Pick.name(pick);
     const id = hit?.id ?? (model.$ === "exact" ? LISTINGS[vendor].id(name) : LISTINGS[vendor].alias(model.family) ?? name);
-    return { vendor, model: id, name: hit?.label ?? name, ...Pick.fit(hit, pick) };
+    return { vendor, model: id, name: hit === undefined ? name : Pick.said({ vendor, model: Pick.exact(hit) }, now), ...Pick.fit(hit, pick) };
   }
 
   export function label(vendor: Vendor, id: string): string {
-    return LISTINGS[vendor].label(id);
+    const list = merged(Object.entries(store().accounts).flatMap(([key, kept]) => (key.startsWith(vendor + "/") ? [kept] : [])));
+    const row = list.models.find((m) => m.id === id);
+    return row === undefined ? LISTINGS[vendor].label(id) : Pick.said({ vendor, model: Pick.exact(row) }, { listed: { [vendor]: list } });
   }
 
   export function learn(vendor: Vendor, id: string, tokens: number): void {
@@ -225,7 +231,7 @@ export namespace Models {
     const more = ranks.flatMap(({ vendor, name }) => {
       const failed = FAILED.get(vendor + "/" + LISTINGS[vendor].account(claude));
       if (Pick.unlisted({ vendor, model: { $: "exact", label: name } }, now)) {
-        return [vendor + " doesn't list " + name + " now: pick one of " + Pick.models([vendor], now).map(([, model]) => Pick.name({ model })).join(", ")];
+        return [vendor + " doesn't list " + name + " now: pick one of " + Pick.offered([vendor], now).join(", ")];
       }
       return now.listed[vendor] === undefined && failed !== undefined ? [vendor + "'s models couldn't be listed: " + failed.why.replace(/\.$/, "")] : [];
     });
