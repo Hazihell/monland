@@ -21,7 +21,6 @@ type Tick = { id: number; state: Exclude<Todo["state"], "waiting">; over: Todo[]
 // browser may send a mouse's pointerleave all the same
 const HOVER = matchMedia("(hover: hover)").matches;
 
-// wide enough for a dialog in the middle: a narrower screen is a phone's, whose thumb reaches the bottom
 const ROOMY = matchMedia("(min-width: 40rem)");
 
 const SAYS: Record<Todo["state"], string> = { open: "Open: ", doing: "Doing: ", waiting: "Waiting: ", done: "Done: " };

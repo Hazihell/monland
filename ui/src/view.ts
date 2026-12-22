@@ -479,14 +479,13 @@ const THINKING: Row = { $: "Mind", after: 0, body: [], secs: null, going: true }
 // shows nothing once the model goes on without any
 function live_rows(v: View): Row[] {
   const writing = v.busy && v.wait === "";
-  // the message each thought will follow as it lands, the replies before it logged by then
-  let after = last_id(v) ?? 0;
+  let lands_after = last_id(v) ?? 0;
   return v.live.flatMap((l, k): Row[] => {
     const last = k === v.live.length - 1;
     if (l.kind === "mind") {
-      return v.thinking === false || (l.text === "" && !last) ? [] : [mind_row(after, l.text, last ? null : took(v.thoughts.find((t) => t.live === l)), last)];
+      return v.thinking === false || (l.text === "" && !last) ? [] : [mind_row(lands_after, l.text, last ? null : took(v.thoughts.find((t) => t.live === l)), last)];
     }
-    after += l.kind === "reply" ? text_pages(l.text, l.kind).length : 0;
+    lands_after += l.kind === "reply" ? text_pages(l.text, l.kind).length : 0;
     return view_lines(entry_rows(null, l.kind, l.text, [], undefined, undefined, l.of)).map((r): Row => {
       if (r.$ === "Line") {
         return { ...r, phase: l.of === undefined ? "typing" : "running" };

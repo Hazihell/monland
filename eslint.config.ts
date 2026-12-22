@@ -186,7 +186,6 @@ const tokens: Rule.RuleModule = {
       Identifier: (node) => names.add(node),
       ":matches(JSXAttribute[name.name=/^(className|style)$/], CallExpression[callee.name=/^(cn|cva)$/], Property[key.name='className'])": (node: Rule.Node) => styles.add(node),
       "Program:exit": () => {
-        // a Set goes on to what is added while it is walked: the constants a class names, and those they name
         for (const style of styles) {
           inside(strings, style).forEach((node) => strings.delete(node) && words(node));
           inside(names, style).flatMap((name) => made(name) ?? []).forEach((init) => styles.add(init as Rule.Node));
