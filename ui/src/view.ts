@@ -388,12 +388,12 @@ export function view_act(v: View, act: Act): Client[] {
       if (from === null) {
         return [];
       }
-      const to = Pick.moved(from, act.move, v, act.to);
+      const to = Pick.moved(Pick.of(from), act.move, v, act.to);
       if (typeof to === "string") {
         v.notes.push(to);
         return [];
       }
-      return [{ $: "pick", to }];
+      return [{ $: "pick", to: Pick.sent(to) }];
     }
     case "Open": {
       v.open.set(act.id + "+" + act.n, true);
@@ -565,17 +565,18 @@ export function view_stoppable(v: View): boolean {
 }
 
 export function view_pick(v: View): Knob[] {
-  return v.pick === null ? [] : view_knobs(v, v.pick);
+  return v.pick === null ? [] : view_knobs(v, Pick.of(v.pick));
 }
 
 function view_knobs(v: View, pick: Pick): Knob[] {
-  const { model, effort, speed, profile } = pick;
+  const { effort, speed, profile } = pick;
+  const model = Pick.name(pick);
   const ranks = (v.profiles?.[profile ?? ""] ?? []).map((f) => f.model.label).join(", ");
   const whose = Pick.twin(pick.vendor, model, v.vendors) ? ", " + pick.vendor : "";
   const choices = (move: Move) => view_choices(pick, move, v);
   return [
     { text: profile ?? model, move: "model", hint: profile === undefined ? model + whose : profile + ": " + ranks, choices: choices("model") },
-    ...(effort === "" ? [] : [{ text: effort, move: "effort" as const, hint: effort + " effort", choices: choices("effort") }]),
+    ...(effort === null ? [] : [{ text: effort, move: "effort" as const, hint: effort + " effort", choices: choices("effort") }]),
     { text: speed, move: "speed", hint: speed, choices: choices("speed") },
   ];
 }
@@ -586,7 +587,7 @@ function view_choices(pick: Pick, move: Move, v: View): Choice[] {
     const vendor = move === "model" && (i === 0 || head(all[i - 1][1]) !== head(to)) ? head(to) : null;
     const here = move !== "model" ? Pick.label(to) === Pick.label(pick) : to.profile !== undefined ? to.profile === pick.profile : pick.profile === undefined && Pick.label(to) === Pick.label(pick);
     const by = move === "model" && to.profile === undefined ? to.vendor + ":" + text : text;
-    return { text: move === "model" ? to.profile ?? to.model : text, to: by, move, here, vendor };
+    return { text: move === "model" ? to.profile ?? Pick.name(to) : text, to: by, move, here, vendor };
   });
 }
 

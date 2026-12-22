@@ -13,7 +13,7 @@ import type * as net from "node:net";
 import { z } from "zod";
 import type { End, Event, Failure, Kind, Out, Spec, Whose } from "./model.ts";
 import { get, list, parse, text_of } from "../lib/json.ts";
-import { VENDORS, type Pick, type Vendor } from "../lib/pick.ts";
+import { VENDORS, type SentPick, type Vendor } from "../lib/pick.ts";
 
 type Every<T extends string> = { [K in T]: K };
 
@@ -22,7 +22,7 @@ export const OUT: z.ZodType<Out> = z.object({ text: z.string(), fail: z.boolean(
 
 export const KIND = z.enum({ user: "user", work: "work", mind: "mind", reply: "reply", tool: "tool", echo: "echo", note: "note" } satisfies Every<Kind>);
 const VENDOR = z.enum(VENDORS);
-export const PICK: z.ZodType<Pick> = z.looseObject({ vendor: VENDOR, model: z.string(), effort: z.string(), speed: z.string(), profile: z.string().optional() });
+export const PICK: z.ZodType<SentPick> = z.looseObject({ vendor: VENDOR, model: z.string(), effort: z.string(), speed: z.string(), profile: z.string().optional() });
 const DELTA: z.ZodType<Extract<Event, { $: "Delta" }>> = z.looseObject({ $: z.literal("Delta"), kind: KIND, text: z.string(), fresh: z.boolean().optional() });
 const EVENT: z.ZodType<Exclude<Event, { $: "Delta" }>> = z.discriminatedUnion("$", [
   z.looseObject({ $: z.literal("Entry"), kind: KIND, text: z.string(), of: z.string().optional(), queued: z.boolean().optional(), key: z.string().optional() }),

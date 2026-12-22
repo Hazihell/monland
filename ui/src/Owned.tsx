@@ -3,7 +3,7 @@ import { Fragment, useEffect, type ReactNode } from "react";
 import { create } from "zustand";
 import { err_why } from "../../lib/err.ts";
 import { text_of } from "../../lib/json.ts";
-import { LABELS, Pick, VENDORS, type Vendor } from "../../lib/pick.ts";
+import { is_vendor, LABELS, Pick, VENDORS, type Vendor } from "../../lib/pick.ts";
 import type { KeyRow as Key, SettingRow as Row, SettingsPage as Page } from "../../protocol/app.ts";
 import { post } from "../../lib/post.ts";
 import { api } from "./api.ts";
@@ -83,22 +83,6 @@ function listed(s: Draft, key: string): string[] {
 
 function profs_of(s: Draft): Array<[string, string[]]> {
   return s.profs ?? Object.entries(page_of(s)?.profiles ?? {}).map(([name, models]): [string, string[]] => [name, [...models]]);
-}
-
-// a model pick made whole again after one of its parts changed
-function pick_mend(parts: string[], models: string[], profiles: string[]): string {
-  const [vendor = "", model = "", effort = "", speed = ""] = parts;
-  if (profiles.includes(vendor)) {
-    return vendor;
-  }
-  if (!(VENDORS as string[]).includes(vendor)) {
-    return vendor === "" ? "" : parts.join(":");
-  }
-  const m = Pick.model(vendor as Vendor, model) ?? Pick.models([vendor as Vendor], models)[0]?.[1];
-  if (m === undefined) {
-    return parts.join(":");
-  }
-  return [vendor, m.label, Pick.offers(m, effort) ? effort : m.effort, m.speeds.includes(speed) ? speed : m.speeds[0]].join(":");
 }
 
 let CHAIN = Promise.resolve();
@@ -248,26 +232,23 @@ function Picked({ at }: { at: string }): ReactNode {
   const value = value_of(s, at);
   const [vendors, models] = [listed(s, "vendors"), listed(s, "models")];
   const profiles = profs_of(s).map(([name]) => name.trim()).filter((name) => name !== "");
-  const [vendor = "", model = "", effort = "", speed = ""] = value === "" ? [] : value.split(":");
-  const known = (VENDORS as string[]).includes(vendor);
-  const m = known ? Pick.model(vendor as Vendor, model) : undefined;
-  const parts: Array<[string, string[], string]> = [["Vendor", [...VENDORS.filter((v) => vendors.includes(v)), ...profiles], vendor]];
+  const { vendor, model = "", effort = "", speed = "" } = Pick.fields(value);
+  const m = is_vendor(vendor) ? Pick.model(vendor, model) : undefined;
+  const parts: Array<["vendor" | "model" | "effort" | "speed", string[], string]> = [["vendor", [...VENDORS.filter((v) => vendors.includes(v)), ...profiles], vendor]];
   if (vendor !== "" && !profiles.includes(vendor)) {
-    parts.push(["Model", known ? Pick.models([vendor as Vendor], models).map(([, x]) => x.label) : [], model]);
-    (m?.efforts ?? []).length > 0 && parts.push(["Effort", m?.efforts ?? [], effort]);
-    parts.push(["Speed", m?.speeds ?? [], speed]);
+    parts.push(["model", is_vendor(vendor) ? Pick.models([vendor], models).map(([, x]) => x.label) : [], model]);
+    (m?.efforts ?? []).length > 0 && parts.push(["effort", m?.efforts ?? [], effort]);
+    parts.push(["speed", m?.speeds ?? [], speed]);
   }
-  const pick = (k: number, to: string) => {
-    const next = [vendor, model, effort, speed];
-    next[["Vendor", "Model", "Effort", "Speed"].indexOf(parts[k][0])] = to;
-    change({ set: { ...s.set, [at]: pick_mend(next, models, profiles) } }, at, true);
+  const pick = (field: (typeof parts)[number][0], to: string) => {
+    change({ set: { ...s.set, [at]: Pick.mend({ vendor, model, effort, speed, [field]: to }, models, profiles) } }, at, true);
   };
   return (
     <div className="set">
       <span>{SETTING[at][0]}<small>{SETTING[at][1]}</small></span>
       <div className="four">
-        {parts.map(([name, all, on], k) => (
-          <select key={name} className="field" aria-label={name} value={on} onChange={(ev) => pick(k, ev.target.value)}>
+        {parts.map(([field, all, on]) => (
+          <select key={field} className="field" aria-label={field[0].toUpperCase() + field.slice(1)} value={on} onChange={(ev) => pick(field, ev.target.value)}>
             {all.includes(on) ? null : <option value={on}>{on === "" ? "None" : on + " (not offered)"}</option>}
             {all.map((x) => <option key={x} value={x}>{x}</option>)}
           </select>
@@ -306,7 +287,7 @@ function Plain({ at }: { at: string }): ReactNode {
 function Profiles(): ReactNode {
   const s = useSet();
   const profs = profs_of(s);
-  const offered = Pick.models(VENDORS.filter((v) => listed(s, "vendors").includes(v)), listed(s, "models")).map(([v, m]) => v + ":" + m.label);
+  const offered = Pick.models(VENDORS.filter((v) => listed(s, "vendors").includes(v)), listed(s, "models"));
   const put = (next: Array<[string, string[]]>, now = true) => change({ profs: next }, "profiles", now);
   const edit = (i: number, to: (models: string[]) => string[]) => put(profs.map(([name, models], k): [string, string[]] => [name, k === i ? to([...models]) : models]));
   const renamed = (i: number, to: string) => {
@@ -318,7 +299,8 @@ function Profiles(): ReactNode {
     <div className="set">
       <span><small>Falls back to the next model when one is out.</small></span>
       {profs.map(([name, models], i) => {
-        const left = offered.filter((m) => !models.some((x) => x.split(":").slice(0, 2).join(":") === m));
+        const ranks = models.map((text) => ({ text, ...Pick.fields(text) }));
+        const left = offered.filter(([v, m]) => !ranks.some((r) => r.vendor === v && r.model === m.label));
         return (
           <div key={i} className="prof">
             <div className="flex gap-2">
@@ -326,22 +308,19 @@ function Profiles(): ReactNode {
               <button type="button" className="pillbtn small text-bad" onClick={() => put(profs.filter((_, k) => k !== i))}>Delete</button>
             </div>
             <ol>
-              {models.map((m, j) => {
-                const [vendor = "", label = m, ...rest] = m.split(":");
-                return (
-                  <li key={m}>
-                    <span>{label} <small>{[...rest, vendor].join(" · ")}</small></span>
-                    <button type="button" aria-label={"Move " + label + " up"} disabled={j === 0} onClick={() => edit(i, (l) => { [l[j - 1], l[j]] = [l[j], l[j - 1]]; return l; })}><ArrowUpIcon size={16} weight="bold" /></button>
-                    <button type="button" aria-label={"Move " + label + " down"} disabled={j === models.length - 1} onClick={() => edit(i, (l) => { [l[j + 1], l[j]] = [l[j], l[j + 1]]; return l; })}><ArrowDownIcon size={16} weight="bold" /></button>
-                    <button type="button" aria-label={"Remove " + label} onClick={() => edit(i, (l) => l.filter((_, k) => k !== j))}><XIcon size={16} weight="bold" /></button>
-                  </li>
-                );
-              })}
+              {ranks.map(({ text, vendor, model: label = text, effort, speed }, j) => (
+                <li key={text}>
+                  <span>{label} <small>{[effort, speed, vendor].filter((x) => x !== undefined).join(" · ")}</small></span>
+                  <button type="button" aria-label={"Move " + label + " up"} disabled={j === 0} onClick={() => edit(i, (l) => { [l[j - 1], l[j]] = [l[j], l[j - 1]]; return l; })}><ArrowUpIcon size={16} weight="bold" /></button>
+                  <button type="button" aria-label={"Move " + label + " down"} disabled={j === models.length - 1} onClick={() => edit(i, (l) => { [l[j + 1], l[j]] = [l[j], l[j + 1]]; return l; })}><ArrowDownIcon size={16} weight="bold" /></button>
+                  <button type="button" aria-label={"Remove " + label} onClick={() => edit(i, (l) => l.filter((_, k) => k !== j))}><XIcon size={16} weight="bold" /></button>
+                </li>
+              ))}
             </ol>
             {left.length === 0 ? null : (
               <select className="field" aria-label="Add model" value="" onChange={(ev) => ev.target.value !== "" && edit(i, (l) => [...l, ev.target.value])}>
                 <option value="">Add model</option>
-                {[...new Set(left.map((m) => m.split(":")[0]))].map((v) => <optgroup key={v} label={v}>{left.filter((m) => m.startsWith(v + ":")).map((m) => <option key={m} value={m}>{m.split(":")[1]}</option>)}</optgroup>)}
+                {[...new Set(left.map(([v]) => v))].map((v) => <optgroup key={v} label={v}>{left.filter(([of]) => of === v).map(([, m]) => <option key={m.label} value={Pick.text({ vendor: v, model: m.label })}>{m.label}</option>)}</optgroup>)}
               </select>
             )}
           </div>

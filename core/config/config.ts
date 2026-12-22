@@ -6,7 +6,7 @@ import type { SettingFrom as From } from "../../protocol/app.ts";
 import { err_code, err_why } from "../../lib/err.ts";
 import type { DeviceName } from "../../lib/ids.ts";
 import { get, list as items, parse, rec, text_of } from "../../lib/json.ts";
-import { LABELS, VENDORS, Pick, type Fall, type Offer, type Vendor } from "../../lib/pick.ts";
+import { is_vendor, LABELS, VENDORS, Pick, type Fall, type Offer, type Vendor } from "../../lib/pick.ts";
 import { write_whole } from "../write/write.ts";
 
 type Setting = { key: string; def: string; server_only: boolean };
@@ -172,7 +172,7 @@ function config_default_pick(file: Record<string, unknown>, def: string, usable:
     return { value: def, why: "" };
   }
   const why = usable.includes(vendor) ? USABLE[vendor] : usable.length === 0 ? NONE_WHY : vendor + " has no sign-in or key here";
-  return { value: vendor + ":" + model(vendor) + ":medium:slow", why };
+  return { value: Pick.text({ vendor, model: model(vendor), effort: "medium", speed: "slow" }), why };
 }
 
 function config_named(file: Record<string, unknown>): Vendor[] {
@@ -180,7 +180,7 @@ function config_named(file: Record<string, unknown>): Vendor[] {
   const profiles = process.env.MONHIVE_PROFILES === undefined ? file.profiles : parse(process.env.MONHIVE_PROFILES);
   const lists = typeof profiles === "object" && profiles !== null ? Object.values(profiles) : [];
   const falls = lists.flatMap((list: unknown) => (Array.isArray(list) ? list.map(String) : []));
-  const named = [...set, ...falls].map((text) => text.split(":")[0].trim());
+  const named = [...set, ...falls].map((text) => Pick.fields(text).vendor.trim());
   return VENDORS.filter((v) => named.includes(v) || KEPT.includes(v));
 }
 
@@ -205,7 +205,7 @@ function config_usable(): Vendor[] {
   const claude = claude_signed(CLAUDE_HOME) || claude_accounts().length > 1;
   const chatgpt = typeof config_field(CHATGPT, "tokens", "refresh_token") === "string";
   const has: Record<Vendor, boolean> = { "claude-sub": claude, "openai-sub": chatgpt, "claude-api": KEYS.anthropic !== "", "openai-api": KEYS.openai !== "" };
-  return (Object.keys(USABLE) as Vendor[]).filter((v) => has[v]);
+  return Object.keys(USABLE).filter(is_vendor).filter((v) => has[v]);
 }
 
 export function config_field(file: string, ...keys: string[]): unknown {
@@ -371,15 +371,9 @@ function config_days(file: Record<string, unknown>, key: string): number {
 }
 
 function config_run(key: string, text: string, offer: Offer): Pick {
-  const profile = Pick.profile(text, offer, "medium", "slow");
-  if (profile !== null) {
-    return profile;
-  }
-  const [vendor, model, effort, speed] = text.split(":");
-  const pick = Pick.read({ vendor, model, effort, speed }, offer);
-  if (pick === null) {
-    const why = Pick.refused({ vendor, model, effort }, offer);
-    throw new Error("config: " + key + (why === null ? " is no vendor:model:effort:speed or profile offered here: " + text : ": " + why));
+  const pick = Pick.parse(key, text, offer);
+  if (typeof pick === "string") {
+    throw new Error("config: " + pick);
   }
   return pick;
 }
@@ -399,26 +393,20 @@ function config_profiles(file: Record<string, unknown>, offer: Offer): Record<st
 }
 
 function config_fall(name: string, f: string, offer: Offer): Fall {
-  const parts = f.split(":");
-  const [vendor, label, effort, speed] = parts as [Vendor, string, string?, string?];
-  const model = offer.vendors.includes(vendor) && offer.models.includes(label) ? Pick.model(vendor, label) : undefined;
-  const bad = parts.length > 4 || (speed !== undefined && !model?.speeds.includes(speed));
-  if (model === undefined || bad) {
-    throw new Error("config: profile " + JSON.stringify(name) + " has no vendor:model[:effort[:speed]] offered here: " + f);
+  const fall = Pick.parse_fall("profile " + JSON.stringify(name), f, offer);
+  if (typeof fall === "string") {
+    throw new Error("config: " + fall);
   }
-  if (effort !== undefined && !Pick.offers(model, effort)) {
-    throw new Error("config: profile " + JSON.stringify(name) + ": " + Pick.no_effort(model, effort));
-  }
-  return { vendor, model, effort, speed };
+  return fall;
 }
 
 function config_vendors(text: string): Vendor[] {
-  const list = text.split(",").map((v) => v.trim()) as Vendor[];
-  const bad = list.find((v) => !VENDORS.includes(v));
+  const list = text.split(",").map((v) => v.trim());
+  const bad = list.find((v) => !is_vendor(v));
   if (bad !== undefined) {
     throw new Error("config: vendors can't offer " + bad);
   }
-  return list;
+  return list.filter(is_vendor);
 }
 
 export function config_mcp_prefix(device: DeviceName): string {

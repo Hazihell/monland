@@ -1,4 +1,4 @@
-import type { Pick, Vendor } from "../lib/pick.ts";
+import type { Run, SentPick, Vendor } from "../lib/pick.ts";
 
 export type Kind = "user" | "work" | "mind" | "reply" | "tool" | "echo" | "note";
 
@@ -13,7 +13,7 @@ export type Block = { text: string; mark: boolean };
 
 // system: the part every mon shares, which ends a cache entry; own:
 // the mon's own part after it
-export type Ask = Pick & {
+export type Ask = Run & {
   system    : string;
   own?      : string;
   blocks    : Block[];
@@ -25,7 +25,7 @@ export type Ask = Pick & {
   probe?    : boolean;
   fallback? : boolean;
   no_wait?  : boolean;
-  repick?   : () => Pick & { account?: string };
+  repick?   : () => Run & { account?: string };
   used?     : (tokens: number) => void;
   steer?    : Steer;
   limits?   : number;
@@ -51,7 +51,7 @@ export type Event =
   | { $: "Start"; of: string }
   | { $: "Limit"; limit: Parked | null }
   | { $: "Again"; again: Again | null }
-  | { $: "Run"; run: Pick; from: Pick | null; why: string; key?: string };
+  | { $: "Run"; run: SentPick; from: SentPick | null; why: string; key?: string };
 
 // the usage limit a call stopped at: until, its reset, when told; limits,
 // how many it met in a row; extra: extra usage, not a refusal

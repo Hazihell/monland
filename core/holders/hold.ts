@@ -21,7 +21,7 @@ const ASKED: z.ZodType<Asked> = z.intersection(PICK, z.looseObject({
   system: z.string(), own: z.string().optional(), blocks: z.array(z.object({ text: z.string(), mark: z.boolean() })), imgs: z.array(IMG).optional(), searches: z.number(),
   patient: z.boolean().optional(), yields: z.string().optional(), probe: z.boolean().optional(), fallback: z.boolean().optional(), no_wait: z.boolean().optional(),
   limits: z.number().optional(), who: z.string().optional(), account: z.string().optional(),
-}));
+})).transform((ask) => ({ ...ask, effort: ask.effort || null }));
 
 const TURN = z.object({ ask: ASKED, notes: z.record(z.string(), z.array(z.string())), shared: z.object({ ai: SHARED, limits: LIMITS }) });
 

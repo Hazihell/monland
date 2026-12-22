@@ -219,12 +219,12 @@ export function open(id: MonId, tools: Tools, hello = false): Chat {
   chats.set(id, chat);
   keep_picks();
   const saved = mem.pick === null ? null : pick_name(mem.pick);
-  if (saved !== null && saved !== pick_name(pick)) {
-    mem.pick = pick;
+  if (saved !== null && saved !== pick_name(Pick.sent(pick))) {
+    mem.pick = Pick.sent(pick);
     mem.used = null;
     Memory.save(mem);
     keep_picks();
-    note(chat, saved + " isn't offered here, so the chat now runs on " + pick_name(pick) + ".");
+    note(chat, saved + " isn't offered here, so the chat now runs on " + pick_name(Pick.sent(pick)) + ".");
   }
   if (mem.count === 0 && hello) {
     Memory.push(mem, [{ kind: "reply", text: Prompts.prompt("hello", { install: install_cmd(false) }), line: HELLO_LINE }]);
@@ -244,7 +244,7 @@ export function open(id: MonId, tools: Tools, hello = false): Chat {
 }
 
 function pick_name(pick: Picked): string {
-  return pick.profile ?? Pick.label(pick);
+  return pick.profile ?? Pick.text(pick);
 }
 
 export function name(chat: Chat): string {
@@ -521,7 +521,7 @@ async function call(chat: Chat, take: () => Msg[]): Promise<Ask | null> {
   chat.socks.forEach((sock) => show(chat, sock));
   const blocks = [...view, ...parts(chat, chat.overview), { text: Prompts.prompt("turn") + "\n\n" + text, mark: true }];
   const ask = { ...share(chat, system(chat)), searches: SEARCHES, blocks, imgs, no_wait: true, limits: limited, who: chat.id };
-  chat.model = chat.pick.model;
+  chat.model = Pick.name(chat.pick);
   chat.asked = true;
   return ask;
 }
@@ -863,7 +863,7 @@ function room(chat: Chat): number {
 }
 
 function model_name(chat: Chat): string {
-  return chat.pick.profile ?? chat.pick.model;
+  return chat.pick.profile ?? Pick.name(chat.pick);
 }
 
 function talk(chat: Chat, from: number | null): void {
@@ -942,13 +942,13 @@ function limit(chat: Chat, limit: Parked | null): void {
 
 function ran(chat: Chat, ev: Extract<Event, { $: "Run" }>): void {
   const run = chat.turn;
-  const now = ev.from === null ? null : Pick.label(ev.run);
+  const now = ev.from === null ? null : Pick.text(ev.run);
   chat.model = ev.run.model;
   if (now === run.fell) {
     return;
   }
   run.fell = now;
-  const text = ev.from === null ? "Back on " + Pick.label(ev.run) + "." : Pick.label(ev.from) + " failed: " + ev.why.replace(/\.$/, "") + ". Going on with " + now + ".";
+  const text = ev.from === null ? "Back on " + Pick.text(ev.run) + "." : Pick.text(ev.from) + " failed: " + ev.why.replace(/\.$/, "") + ". Going on with " + now + ".";
   after_write(chat, () => noted(chat, text, ev.key));
 }
 
@@ -1205,7 +1205,7 @@ function resume(chat: Chat, work: string[]): void {
   const queued = chat.mem.queue.filter((post) => post.act === undefined || Owner.act_get(post.act) === null);
   const held = MonTurn.adopt(port(chat));
   if (held !== null) {
-    chat.model = chat.pick.model;
+    chat.model = Pick.name(chat.pick);
     chat.asked = true;
     TurnCalls.adopt(chat.turn, held.made);
     if (held.stopped) {
@@ -1317,7 +1317,7 @@ function state(chat: Chat): Out {
   const queue: Queued[] = run.queue.map(({ q }) => ({ kind: q.kind, text: shown(q.text) }));
   const sent = run.sent.flatMap(({ m }) => Array.from({ length: m.end - m.id }, (_, k) => m.id + k));
   const bg = Tools.bg(chat.tools, (j) => j.mon === chat.id);
-  return { $: "state", mon: chat.id, busy: run.busy, wait: waits(chat), pick: chat.pick, ...config.OFFER, importing, limit: run.limit, queue, sent, sums: sums(chat), again: chat.mem.again, timers, todo: hooks.todo(chat.id), mcp, skills: Tools.slashes(chat.tools), conversation: talk, bg, build: Http.BUILD, thinking: config.THINKING };
+  return { $: "state", mon: chat.id, busy: run.busy, wait: waits(chat), pick: Pick.sent(chat.pick), ...config.OFFER, importing, limit: run.limit, queue, sent, sums: sums(chat), again: chat.mem.again, timers, todo: hooks.todo(chat.id), mcp, skills: Tools.slashes(chat.tools), conversation: talk, bg, build: Http.BUILD, thinking: config.THINKING };
 }
 
 function sums(chat: Chat): Sums | null {
@@ -1337,12 +1337,12 @@ function offer(chat: Chat): void {
   const pick = Pick.load(chat.mem.pick, config.OFFER, config.PICK);
   const saved = chat.mem.pick === null ? null : pick_name(chat.mem.pick);
   chat.pick = pick;
-  if (saved !== null && saved !== pick_name(pick)) {
-    chat.mem.pick = pick;
+  if (saved !== null && saved !== pick_name(Pick.sent(pick))) {
+    chat.mem.pick = Pick.sent(pick);
     chat.mem.used = null;
     Memory.save(chat.mem);
     keep_picks();
-    note(chat, saved + " isn't offered here, so the chat now runs on " + pick_name(pick) + ".");
+    note(chat, saved + " isn't offered here, so the chat now runs on " + pick_name(Pick.sent(pick)) + ".");
   }
   change(chat);
   talked(chat, TALK_SMALL);
@@ -1477,8 +1477,8 @@ function set_state(chat: Chat, id: string, act: Act): Answer | Promise<Answer> {
     }
     case "pick": {
       const pick = Pick.read(act.to, config.OFFER);
-      if (pick === null) {
-        return { error: (Pick.refused(act.to, config.OFFER) ?? "No pick " + JSON.stringify(act.to)) + "." };
+      if (typeof pick === "string") {
+        return { error: pick + "." };
       }
       pick_to(chat, pick);
       return {};
@@ -1523,10 +1523,11 @@ function job_done(chat: Chat, id: string, done: Extract<FromDevice, { $: "done" 
 }
 
 export function pick_to(chat: Chat, pick: Pick): void {
-  if (pick.model !== chat.pick.model) {
+  if (Pick.name(pick) !== Pick.name(chat.pick)) {
     chat.mem.used = null;
   }
-  chat.pick = chat.mem.pick = pick;
+  chat.pick = pick;
+  chat.mem.pick = Pick.sent(pick);
   chat.turn.fell = null;
   Memory.save(chat.mem);
   keep_picks();
@@ -2048,11 +2049,10 @@ export function moved(chat: Chat): void {
 // tells whether its usage limit is gone: if it got through, the chat's
 // wait (nap) ends
 function ask_limit(chat: Chat, vendor: Vendor, nap: AbortController): void {
-  const pick = AskAI.falls(chat.pick).find((p) => p.vendor === vendor);
-  if (pick === undefined) {
+  const run = AskAI.falls(Pick.ask(chat.pick)).find((r) => r.vendor === vendor);
+  if (run === undefined) {
     return;
   }
-  const { profile: _profile, ...run } = Pick.ask(pick);
   void AskAI.ask({ ...run, system: PROBE, blocks: [{ text: PROBE, mark: false }], searches: 0, server: "", no_wait: true, ...account(chat.id), who: "probe" }, () => {}).done.then((end) => {
     if (end.ok) {
       nap.abort();

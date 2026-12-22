@@ -1,5 +1,5 @@
 import type { Done } from "../lib/import.ts";
-import type { Fall, Pick, Vendor } from "../lib/pick.ts";
+import type { Fall, SentPick, Vendor } from "../lib/pick.ts";
 import type { DeviceName, MonId, SubmonId, TokenId } from "../lib/ids.ts";
 import type { StoredTimer } from "../lib/timer.ts";
 import type { Told } from "./hold.ts";
@@ -89,7 +89,7 @@ type ByRun = {
 };
 
 type Offered = {
-  pick      : Pick | null;
+  pick      : SentPick | null;
   vendors   : Vendor[];
   models    : string[];
   profiles? : Record<string, Fall[]>;
@@ -152,7 +152,7 @@ type Act =
   | { $: "stop" }
   | { $: "goal"; text: string | null }
   | { $: "go"; on: boolean }
-  | { $: "pick"; to: Pick }
+  | { $: "pick"; to: SentPick }
   | { $: "mcp"; name: string; on: boolean }
   | { $: "conversation"; on: boolean }
   | { $: "unschedule"; id: string };
