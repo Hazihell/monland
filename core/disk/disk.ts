@@ -2,9 +2,9 @@ import { Database } from "bun:sqlite";
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { z } from "zod";
-import * as config from "../config/config.ts";
 import { err_code, err_why } from "../../lib/err.ts";
 import { get, parse, text_of } from "../../lib/json.ts";
+import { DATA_DIR } from "../../lib/env.ts";
 
 const DIRTY = new Set<string>();
 let WAITS: Array<() => void> = [];
@@ -16,8 +16,8 @@ export namespace Disk {
 
   export function open(): Database {
     if (SHARED === null) {
-      fs.mkdirSync(config.DIR, { recursive: true, mode: 0o700 });
-      SHARED = db(config.DIR + "/monhive.db");
+      fs.mkdirSync(DATA_DIR, { recursive: true, mode: 0o700 });
+      SHARED = db(DATA_DIR + "/monhive.db");
     }
     return SHARED;
   }

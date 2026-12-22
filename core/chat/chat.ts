@@ -27,6 +27,7 @@ import { limit_note } from "../../lib/time.ts";
 import { live_push } from "../../lib/live.ts";
 import * as Http from "../http/http.ts";
 import * as config from "../config/config.ts";
+import { DATA_DIR } from "../../lib/env.ts";
 import { err_stack, err_why } from "../../lib/err.ts";
 import { delivery_read, delivery_relayed, delivery_text, type Delivery } from "../../lib/delivery.ts";
 import { Wire } from "../../protocol/hold.ts";
@@ -92,7 +93,7 @@ export type Chat = Parts & Doing & Turn;
 const WIN        = process.platform === "win32";
 const SEQ        = { n: 0 };
 
-const MONS_DIR     = config.DIR + "/mons";
+const MONS_DIR     = DATA_DIR + "/mons";
 const TALK_FULL  = "Conversation mode switched itself off: it was full.";
 const TALK_SMALL = "Conversation mode switched itself off: too long for {model}.";
 const TALK_LONG  = "Conversation mode switched itself off: {model} refused the turn as too long.";

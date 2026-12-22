@@ -21,8 +21,9 @@ import * as Http from "../core/http/http.ts";
 import * as config from "../core/config/config.ts";
 import { err_stack } from "../lib/err.ts";
 import * as Chat from "../core/chat/chat.ts";
+import { DATA_DIR } from "../lib/env.ts";
 
-const PID = config.DIR + "/server.pid";
+const PID = DATA_DIR + "/server.pid";
 
 const TOOLS: ToolDef[] = [...Search.TOOLS, TODO, SUBMON_TODO, ...Timers.MON_TIMERS, Chat.MESSAGE, Scripts.MESSAGE, Pins.PIN, SubmonTool.TOOL, NOTIFY, Holders.LIMITS, TeamAdmin.SETTINGS, TeamAdmin.MONS, ...DEVICE_TOOLS, SubmonTool.MESSAGE, SubmonTool.LEAD_TOOL, ...Timers.LEAD_TIMERS];
 
@@ -84,7 +85,7 @@ export async function serve(port: number): Promise<void> {
     SignIns.end_all();
     Chat.end();
   });
-  console.log("monhive: serving on port " + port + " (127.0.0.1), data in " + config.DIR);
+  console.log("monhive: serving on port " + port + " (127.0.0.1), data in " + DATA_DIR);
   Service.ready("serve");
   for (const note of [config.MCP_ENV_NOTE, config.MCP_FILE_STARTUP_NOTE]) {
     if (note !== null) {

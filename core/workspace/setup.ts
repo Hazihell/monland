@@ -22,10 +22,10 @@ import { z } from "zod";
 import type { Out } from "../../protocol/model.ts";
 import { Disk } from "../disk/disk.ts";
 import { read_json } from "../write/write.ts";
-import { DeviceTools } from "../devices/devices.ts";
 import type { MonId } from "../../lib/ids.ts";
 import type { Ev } from "../../protocol/hold.ts";
 import { Worktree } from "./worktree.ts";
+import { ENV, environment, from_home } from "../../lib/env.ts";
 
 // what a holder runs: the repo's main checkout, the new worktree, the
 // command ("": only the .worktreeinclude copy)
@@ -97,7 +97,7 @@ export namespace Setup {
       const all = listed(mon);
       return { text: all.length === 0 ? "You have no worktree setups. Set one with repo and command." : all.join("\n"), fail: false };
     }
-    const top = Worktree.top(DeviceTools.home(given));
+    const top = Worktree.top(from_home(given));
     if ("why" in top) {
       return { text: top.why, fail: true };
     }
@@ -208,7 +208,7 @@ export namespace Setup {
 
   // git in dir on input; check-ignore exits 1 when it found none
   function git(dir: string, args: string[], input: string): { ok: boolean; out: string } {
-    const p = Bun.spawnSync(["git", "-C", dir, ...args], { stdin: Buffer.from(input), stdout: "pipe", stderr: "pipe", env: { ...process.env, GIT_TERMINAL_PROMPT: "0" } });
+    const p = Bun.spawnSync(["git", "-C", dir, ...args], { stdin: Buffer.from(input), stdout: "pipe", stderr: "pipe", env: { ...environment(), GIT_TERMINAL_PROMPT: "0" } });
     const ok = p.exitCode === 0 || (args[0] === "check-ignore" && p.exitCode === 1);
     return { ok, out: ok ? p.stdout.toString() : p.stderr.toString().trim() };
   }
@@ -221,7 +221,7 @@ export namespace Setup {
     return new Promise((done) => {
       let out = "";
       let why: string | null = null;
-      const p = spawn("/bin/sh", ["-c", "exec \"$0\" -c \"$1\" 2>&1", process.env.SHELL || "/bin/sh", a.command], { cwd: a.worktree, env: { ...process.env, MONHIVE_REPO: a.repo, MONHIVE_WORKTREE: a.worktree }, detached: true, stdio: ["ignore", "pipe", "ignore"] });
+      const p = spawn("/bin/sh", ["-c", "exec \"$0\" -c \"$1\" 2>&1", ENV.SHELL || "/bin/sh", a.command], { cwd: a.worktree, env: { ...environment(), MONHIVE_REPO: a.repo, MONHIVE_WORKTREE: a.worktree }, detached: true, stdio: ["ignore", "pipe", "ignore"] });
       p.stdout.on("data", (b: Buffer) => void (out = (out + b.toString("utf8")).slice(-KEPT)));
       const kill = () => {
         try {

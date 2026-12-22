@@ -1,16 +1,16 @@
 import * as fs from "node:fs";
 import * as net from "node:net";
-import * as config from "../core/config/config.ts";
 import { err_code } from "../lib/err.ts";
+import { DATA_DIR } from "../lib/env.ts";
 
-const LOCK       = config.DIR + "/lock";
+const LOCK       = DATA_DIR + "/lock";
 const LOCK_PID   = LOCK + ".pid";
 const LOCK_BEAT  = 5000;
 const LOCK_DEAD  = 30000;
 const WIN        = process.platform === "win32";
 
 export async function lock(): Promise<void> {
-  fs.mkdirSync(config.DIR, { recursive: true });
+  fs.mkdirSync(DATA_DIR, { recursive: true });
   while (WIN) {
     try {
       fs.writeFileSync(LOCK_PID, String(process.pid), { flag: "wx" });

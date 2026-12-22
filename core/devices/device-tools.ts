@@ -12,6 +12,7 @@ import { FIT, HEAD, IMAGE, image_kind, media_kind, PIXELS } from "../../lib/medi
 import * as Client from "./client.ts";
 import type { MonId, SubmonId } from "../../lib/ids.ts";
 import { until } from "../../lib/wait.ts";
+import { DATA_DIR, DATA_NAMED, ENV, environment, from_home, variable } from "../../lib/env.ts";
 
 type Stream = NonNullable<Probe["streams"]>[number];
 
@@ -32,7 +33,7 @@ type Box = [number, number, number, number];
 // UTF-8, without progress bars, its stderr read with stdout (PowerShell's
 // `2>&1` wraps a program's stderr lines as errors)
 export const WIN = process.platform === "win32";
-const SHELL = WIN ? Bun.which("pwsh") ?? "powershell.exe" : process.env.SHELL ?? "/bin/sh";
+const SHELL = WIN ? Bun.which("pwsh") ?? "powershell.exe" : ENV.SHELL ?? "/bin/sh";
 const PWSH  = "$ProgressPreference = 'SilentlyContinue'; $OutputEncoding = [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false); ";
 
 const UID = String(process.getuid?.() ?? "");
@@ -68,7 +69,7 @@ const REORDER = 16;
 
 const CELL = 16;
 
-export const SCRATCH = (process.env.MONHIVE_DIR ?? "~/.monhive").replace(/[\\/]+$/, "") + "/scratch";
+export const SCRATCH = DATA_NAMED + "/scratch";
 
 const TIMEOUT = [1, 3600];
 const TIMEOUT_WRONG = { error: "the seconds to wait for the command, a whole number from " + TIMEOUT[0] + " to " + TIMEOUT[1] + " (then it moves to the background)" };
@@ -112,17 +113,12 @@ function asked<S extends z.ZodObject>(tool: DeviceTool<S>): DeviceTool<S> {
 
 export namespace DeviceTools {
 
-  // a leading ~ is the home folder, as in a shell; ~user is left alone
-  export function home(p: string): string {
-    return p.replace(/^~(?=[\\/]|$)/, os.homedir());
-  }
-
   function at(cwd: string, p: string): string {
-    return path.resolve(cwd, home(p));
+    return path.resolve(cwd, from_home(p));
   }
 
   export function mon_dir(mon: string): string {
-    return path.join(home(SCRATCH), path.basename(mon));
+    return path.join(from_home(SCRATCH), path.basename(mon));
   }
 
   function folder(at: Job["at"]): string {
@@ -330,7 +326,7 @@ export namespace DeviceTools {
     const argv = WIN ? [SHELL, "-NoProfile", "-NonInteractive", "-Command", PWSH + command] : [SHELL, "-c", "exec 2>&1\n" + command];
     return Bun.spawn(argv, {
       cwd,
-      env         : { ...process.env, ...env, MONHIVE_MARK: MARK, MONHIVE_MON: mon },
+      env         : { ...environment(), ...env, MONHIVE_MARK: MARK, MONHIVE_MON: mon },
       stdin       : "ignore",
       stdout      : "pipe",
       stderr      : WIN ? "pipe" : "ignore",
@@ -518,7 +514,7 @@ export namespace DeviceTools {
   }
 
   async function video(file: string, input: { path: string; start?: number; end?: number; unit?: "frame" | "second"; step?: number; max_side?: number }, signal: AbortSignal): Promise<Out> {
-    const [ffmpeg, ffprobe] = ["ffmpeg", "ffprobe"].map((bin) => Bun.which(bin, { PATH: process.env.PATH ?? "" }));
+    const [ffmpeg, ffprobe] = ["ffmpeg", "ffprobe"].map((bin) => Bun.which(bin, { PATH: variable("PATH") ?? "" }));
     if (ffmpeg === null || ffprobe === null) {
       return { text: "view_video needs ffmpeg and ffprobe, which aren't installed on this device. Install ffmpeg (e.g. apt install ffmpeg / brew install ffmpeg / winget install ffmpeg) and try again.", fail: true };
     }
@@ -768,7 +764,7 @@ export namespace DeviceTools {
 
 }
 
-const DIR = Bun.hash(path.resolve(DeviceTools.home(process.env.MONHIVE_DIR ?? "~/.monhive"))).toString(36);
+const DIR = Bun.hash(path.resolve(DATA_DIR)).toString(36);
 const MARK = DIR + ":" + process.pid;
 
 // a SKILL.md's YAML frontmatter, from its first 64 KB; a regular file only,

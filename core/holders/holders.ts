@@ -12,13 +12,13 @@ import * as fs from "node:fs";
 import * as net from "node:net";
 import * as path from "node:path";
 import { z } from "zod";
-import * as config from "../config/config.ts";
 import { Limit } from "../model/model.ts";
 import { tool_def } from "../tools/tools.ts";
 import { err_why } from "../../lib/err.ts";
 import { Hold, START, type Begin, type Start } from "./hold.ts";
 import { active, command, halt, transient } from "../service/service.ts";
 import { Wire, type FromHold, type Told, type ToHold } from "../../protocol/hold.ts";
+import { DATA_DIR, variables_set } from "../../lib/env.ts";
 export { Hold, START } from "./hold.ts";
 
 // a holder as its runner keeps it: the id it goes by, its folder (with its
@@ -54,7 +54,7 @@ type Link = { sock: net.Socket | null; tries: number; timer: Timer | null };
 const RETRY = 5000;
 
 // the variables a holder works with, from the server's
-const ENV = ["PATH", "LANG", "SHELL", "SSH_AUTH_SOCK", "XDG_CONFIG_HOME", "XDG_DATA_HOME", "NODE_EXTRA_CA_CERTS"];
+const PASSED = ["PATH", "LANG", "SHELL", "SSH_AUTH_SOCK", "XDG_CONFIG_HOME", "XDG_DATA_HOME", "NODE_EXTRA_CA_CERTS"];
 
 const LINKS = new Map<string, Link>();
 
@@ -108,7 +108,7 @@ export namespace Holders {
   export function launch(h: Holder, about: string, start: Begin): string | null {
     const begin: Start = { ...start, sock: h.sock };
     fs.writeFileSync(path.join(h.dir, START), JSON.stringify(begin, null, 1) + "\n", { mode: 0o600 });
-    const env = { ...Object.fromEntries(ENV.flatMap((k) => (process.env[k] ? [[k, process.env[k]]] : []))), MONHIVE_DIR: config.DIR };
+    const env = { ...variables_set(PASSED), MONHIVE_DIR: DATA_DIR };
     const why = transient({ name: h.unit, dir: h.dir }, about, [...command(), "hold", h.dir], env);
     if (why === null) {
       unlink(h.id);

@@ -3,6 +3,7 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import type { SettingFrom as From } from "../../protocol/app.ts";
+import { DATA_DIR, ENV, from_home, take, variable } from "../../lib/env.ts";
 import { err_code, err_why } from "../../lib/err.ts";
 import type { DeviceName } from "../../lib/ids.ts";
 import { get, list as items, parse, rec, text_of } from "../../lib/json.ts";
@@ -30,13 +31,9 @@ export type McpReach =
 // defer: its tools wait behind ToolSearch, but for those in keep
 export type McpServer = { name: string; device: DeviceName; timeout: number; defer: boolean; keep: string[] } & McpReach;
 
-export const DIR = config_path(process.env.MONHIVE_DIR ?? "~/.monhive");
+export const FILE_PATH = DATA_DIR + "/config.json";
 
-export const FILE_PATH = DIR + "/config.json";
-
-// the fixed prompts' files, which the installer writes
-export const SHARE = process.platform === "win32" ? (process.env.LOCALAPPDATA ?? os.homedir() + "\\AppData\\Local") + "\\monhive" : (process.env.XDG_DATA_HOME || os.homedir() + "/.local/share") + "/monhive";
-export const KEYS_PATH = DIR + "/keys.json";
+export const KEYS_PATH = DATA_DIR + "/keys.json";
 
 export const SETTINGS: Setting[] = [
   { key: "vendors",         def: "claude-api",                        server_only: false },
@@ -73,11 +70,11 @@ export const VARS: Record<string, string> = {
 
 const FILE: Record<string, unknown> = config_file();
 
-export const CHATGPT    = config_path(config_get("chatgpt", DIR + "/chatgpt.json"));
+export const CHATGPT    = from_home(config_get("chatgpt", DATA_DIR + "/chatgpt.json"));
 
 // the home Claude Code is run with (Bun's os.homedir() keeps the one
 // this process started with)
-const HOME = process.env.HOME || os.homedir();
+const HOME = ENV.HOME || os.homedir();
 
 // the personal Claude account's folder: Claude Code's own default, run
 // with no CLAUDE_CONFIG_DIR, its global config beside it (~/.claude.json)
@@ -86,21 +83,21 @@ export const CLAUDE_HOME = path.join(HOME, ".claude");
 // the Claude account a mon takes unless set to another: CLAUDE_HOME's
 export const PERSONAL = "personal";
 
-// another Claude account's name, its sign-in in DIR/claude-<name>
+// another Claude account's name, its sign-in in DATA_DIR/claude-<name>
 const ACCOUNT = /^[a-z0-9][a-z0-9-]{0,23}$/;
 
 // the Claude Code claude-sub runs ("": the one on PATH)
-export const CLAUDE     = config_path(config_get("claude", ""));
+export const CLAUDE     = from_home(config_get("claude", ""));
 
 // Codex's home for the ChatGPT sign-in's work (CODEX_HOME): its own
 // config, instructions and threads; the sign-in stays CHATGPT
-export const CODEX_HOME = DIR + "/codex";
+export const CODEX_HOME = DATA_DIR + "/codex";
 
 // the codex Codex runs ("": the one on PATH)
-export const CODEX      = config_path(config_get("codex", ""));
+export const CODEX      = from_home(config_get("codex", ""));
 
 // the agent-browser a submon's browser runs ("": the one on PATH)
-export const AGENT_BROWSER = config_path(config_get("agent_browser", ""));
+export const AGENT_BROWSER = from_home(config_get("agent_browser", ""));
 
 const ENV_KEYS: Record<string, string> = Object.fromEntries(Object.entries(VARS).map(([name, v]) => [name, config_key(v)]));
 export const KEYS: Record<string, string> = config_keys(keys_read());
@@ -129,19 +126,13 @@ export let   MCP_OFF    = MADE.off;
 
 export const MEDIA_MAX  = (Number(config_get("media_mb", "")) || 1024) * 2 ** 20;
 
-const MCP_VAR = config_env_taken("MONHIVE_MCP");
+const MCP_VAR = take("MONHIVE_MCP");
 export const MCP_ENV_NOTE: string | null = config_mcp_some(MCP_VAR)
   ? "MONHIVE_MCP is set, but monhive serve runs no MCP servers, so they are left out: put them in the mcp of a device's own ~/.monhive/config.json (for this computer, run monhive device beside the server)."
   : null;
 export const MCP_FILE_STARTUP_NOTE: string | null = config_mcp_some(FILE.mcp)
   ? "monhive serve runs no MCP servers: the mcp in " + FILE_PATH + " runs only on a Monhive device that reads this file (monhive device beside the server)."
   : null;
-
-function config_env_taken(name: string): string | undefined {
-  const value = process.env[name];
-  delete process.env[name];
-  return value;
-}
 
 export function config_value(file: Record<string, unknown>, key: string): string {
   return config_env_value(key) ?? config_str(file[key]) ?? config_default(file, key).value;
@@ -176,7 +167,8 @@ function config_default_pick(file: Record<string, unknown>, def: string, usable:
 
 function config_named(file: Record<string, unknown>): Vendor[] {
   const set = ["default_model", "summary_model"].map((key) => config_env_value(key) ?? config_str(file[key]) ?? "");
-  const profiles = process.env.MONHIVE_PROFILES === undefined ? file.profiles : parse(process.env.MONHIVE_PROFILES);
+  const env = variable("MONHIVE_PROFILES");
+  const profiles = env === undefined ? file.profiles : parse(env);
   const lists = typeof profiles === "object" && profiles !== null ? Object.values(profiles) : [];
   const falls = lists.flatMap((list: unknown) => (Array.isArray(list) ? list.map(String) : []));
   const named = [...set, ...falls].map((text) => Pick.fields(text).vendor.trim());
@@ -230,18 +222,18 @@ export function claude_dir(account: string): string {
   if (!ACCOUNT.test(account)) {
     throw new Error("a Claude account's name is 1 to 24 lowercase letters, digits and dashes: " + account);
   }
-  return DIR + "/claude-" + account;
+  return DATA_DIR + "/claude-" + account;
 }
 
 // personal and the other Claude accounts signed in here
 export function claude_accounts(): string[] {
   let files: string[] = [];
   try {
-    files = fs.readdirSync(DIR);
+    files = fs.readdirSync(DATA_DIR);
   } catch {}
   const named = files.flatMap((f) => {
     const name = /^claude-(.+)$/.exec(f)?.[1];
-    return name !== undefined && ACCOUNT.test(name) && claude_signed(DIR + "/" + f) ? [name] : [];
+    return name !== undefined && ACCOUNT.test(name) && claude_signed(DATA_DIR + "/" + f) ? [name] : [];
   });
   return [PERSONAL, ...named.sort()];
 }
@@ -266,7 +258,7 @@ export function config_follow(): boolean {
 }
 
 function config_env_value(key: string): string | undefined {
-  return process.env["MONHIVE_" + key.toUpperCase()];
+  return variable("MONHIVE_" + key.toUpperCase());
 }
 
 function config_str(x: unknown): string | undefined {
@@ -275,10 +267,6 @@ function config_str(x: unknown): string | undefined {
 
 export function config_key_from(name: string, kept: Record<string, string>): From {
   return ENV_KEYS[name] ? "env" : kept[name] ? "file" : "default";
-}
-
-function config_path(path: string): string {
-  return path.startsWith("~/") ? os.homedir() + path.slice(1) : path;
 }
 
 function config_get(key: string, def: string): string {
@@ -378,7 +366,7 @@ function config_run(key: string, text: string, offer: Offer): Pick {
 }
 
 function config_profiles(file: Record<string, unknown>, offer: Offer): Record<string, Fall[]> {
-  const env = process.env.MONHIVE_PROFILES;
+  const env = variable("MONHIVE_PROFILES");
   const all: unknown = env === undefined ? file.profiles ?? {} : JSON.parse(env);
   if (!rec(all)) {
     throw new Error("config: profiles is no object of names, each a list of models");
@@ -487,9 +475,7 @@ function config_server(name: string, s: unknown, device: DeviceName): McpServer 
 }
 
 function config_key(name: string): string {
-  const key = (process.env[name] ?? "").trim();
-  delete process.env[name];
-  return key;
+  return (take(name) ?? "").trim();
 }
 
 function config_keys(kept: Record<string, string>): Record<string, string> {

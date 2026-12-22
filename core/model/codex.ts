@@ -31,6 +31,7 @@ import { Limit } from "./limit.ts";
 import { Loop } from "./loop.ts";
 import { Prompts } from "../team/team.ts";
 import { MCP_PREFIX, MCP, Wire, type Ev } from "../../protocol/hold.ts";
+import { ENV, environment } from "../../lib/env.ts";
 
 const NO_BIN = "Codex isn't here: install it (npm install -g @openai/codex), or set codex in config.json to its path.";
 
@@ -348,8 +349,8 @@ export namespace Codex {
   // home, trusting the CA the holder's own requests trust, with the launch's
   // browser on PATH
   function env(launch: Launch, home: string): Record<string, string | undefined> {
-    const own = Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^(OPENAI_|CODEX_)/.test(k)));
-    const ca = process.env.CODEX_CA_CERTIFICATE ?? process.env.NODE_EXTRA_CA_CERTS;
+    const own = Object.fromEntries(Object.entries(environment()).filter(([k]) => !/^(OPENAI_|CODEX_)/.test(k)));
+    const ca = ENV.CODEX_CA_CERTIFICATE ?? ENV.NODE_EXTRA_CA_CERTS;
     return { ...own, CODEX_HOME: home, ...(ca === undefined ? {} : { CODEX_CA_CERTIFICATE: ca }), PATH: [path.join(launch.dir, BIN), own.PATH].filter((p) => p !== undefined).join(path.delimiter) };
   }
 

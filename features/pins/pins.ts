@@ -2,7 +2,6 @@ import * as fs from "node:fs";
 import { z } from "zod";
 import type { Api, Pin } from "../../protocol/app.ts";
 import type { Block, Out } from "../../protocol/model.ts";
-import * as config from "../../core/config/config.ts";
 import { Team } from "../../core/team/team.ts";
 import { tool_def } from "../../core/tools/tools.ts";
 import { Disk } from "../../core/disk/disk.ts";
@@ -12,13 +11,14 @@ import * as Chat from "../../core/chat/chat.ts";
 import type { MonId } from "../../lib/ids.ts";
 import { err_why } from "../../lib/err.ts";
 import { DAY, day_here, day_utc } from "../../lib/time.ts";
+import { DATA_DIR } from "../../lib/env.ts";
 
 // what the mons learned about the user that must not fade with the
 // memory's compression: one line each, in pins.json in Monhive's dir.
 // for: the mons it holds for, with their submons (null: every
 // mon); ids run in one sequence across them all. A pin
 // with until is temporary; a lasting one leaves when unused for STALE days
-const FILE = config.DIR + "/pins.json";
+const FILE = DATA_DIR + "/pins.json";
 
 const PINS: z.ZodType<Pin[]> = z.array(z.looseObject({ id: z.number(), text: z.string(), from: z.number().nullable(), until: z.string().nullable(), for: z.array(z.string().brand<"MonId">()).nullable(), made: z.string(), used: z.string() }));
 

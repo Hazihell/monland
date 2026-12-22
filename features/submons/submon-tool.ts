@@ -35,6 +35,7 @@ import { transients } from "../../core/service/service.ts";
 import { type Place, Submon, type Report } from "./submon.ts";
 import { DIR, NAME, REQUEST, Submons } from "./runs.ts";
 import { SEARCHES, tool_def, type By, type Tools } from "../../core/tools/tools.ts";
+import { from_home } from "../../lib/env.ts";
 
 const SETUP = "setup: what each new worktree of a repo runs before its first turn, so it doesn't start bare (no dependencies, no gitignored env files): repo and command set it, an empty command clears it, no command shows it, no repo lists them all. The command runs in the worktree with your shell, with MONHIVE_REPO (the repo's main checkout) and MONHIVE_WORKTREE set, for at most " + MINUTES + " minutes, after the gitignored files the repo's .worktreeinclude names are copied in; one that fails is told to the submon in its first message, with its last lines.";
 const COMMAND = "Setup: a shell command, such as cp \"$MONHIVE_REPO\"/.env* . 2>/dev/null; bun install --frozen-lockfile";
@@ -223,7 +224,7 @@ export namespace SubmonTool {
       const role: Role = { model: t.model ?? null, effort: t.effort ?? null };
       const name = t.name === undefined ? fresh(taken) : t.name.trim();
       const repo = (t.repo ?? "").trim();
-      const top = repo === "" ? null : Worktree.top(DeviceTools.home(repo));
+      const top = repo === "" ? null : Worktree.top(from_home(repo));
       const pick = role.model !== null && !offered.has(role.model) ? null : picked(base, role);
       const vendor = pick?.vendor;
       const bad = task === "" ? "no task text" :

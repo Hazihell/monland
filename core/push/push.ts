@@ -2,7 +2,7 @@
 // ====
 // Each turn's last message to the owner's browsers (notify). Web Push (RFC 8030) with no vendor's account: the server's own VAPID
 // key pair (RFC 8292), made at its first start and kept beside its config
-// (config.DIR/vapid.json; a new pair loses every browser's subscription),
+// (DATA_DIR/vapid.json; a new pair loses every browser's subscription),
 // signs each request, and each message is encrypted to its browser's
 // keys (RFC 8291: aes128gcm, RFC 8188, one record), so the push service
 // (Google's, Mozilla's, Apple's, as the browser picked) reads nothing.
@@ -13,11 +13,11 @@ import * as dns from "node:dns";
 import * as fs from "node:fs";
 import * as net from "node:net";
 import { z } from "zod";
-import * as config from "../config/config.ts";
 import { Disk } from "../disk/disk.ts";
 import { read_json, write_whole } from "../write/write.ts";
 import { err_why } from "../../lib/err.ts";
 import { get, text_of } from "../../lib/json.ts";
+import { DATA_DIR } from "../../lib/env.ts";
 
 const SUB = z.object({ endpoint: z.string(), p256dh: z.string(), auth: z.string() });
 
@@ -35,7 +35,7 @@ type Keys = { jwk: JsonWebKey; public: string };
 // AGAIN_MOST, or none came
 type Answer = { status: number; again: number | null };
 
-const FILE   = config.DIR + "/vapid.json";
+const FILE   = DATA_DIR + "/vapid.json";
 
 // a record's size (RFC 8188): one record holds any message sent here
 const RS     = 4096;

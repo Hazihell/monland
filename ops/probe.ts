@@ -2,6 +2,7 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import * as config from "../core/config/config.ts";
+import { environment } from "../lib/env.ts";
 import { err_why } from "../lib/err.ts";
 import { until } from "../lib/wait.ts";
 
@@ -103,7 +104,7 @@ export async function smoke(bin: string): Promise<void> {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "monhive-smoke-"));
   const site = "http://127.0.0.1:" + (await free_port());
   const pick = "claude-sub:haiku-5.5:low:slow";
-  const env = { ...process.env, MONHIVE_DIR: tmp, MONHIVE_SERVICE: "serve", MONHIVE_VENDORS: "claude-sub", MONHIVE_DEFAULT_MODEL: pick, MONHIVE_SUMMARY_MODEL: pick, MONHIVE_CLAUDE: config.CLAUDE };
+  const env = { ...environment(), MONHIVE_DIR: tmp, MONHIVE_SERVICE: "serve", MONHIVE_VENDORS: "claude-sub", MONHIVE_DEFAULT_MODEL: pick, MONHIVE_SUMMARY_MODEL: pick, MONHIVE_CLAUDE: config.CLAUDE };
   const server = Bun.spawn([bin, "serve", site.replace(/.*:/, "")], { env, stdout: Bun.file(tmp + "/out.log"), stderr: Bun.file(tmp + "/out.log") });
   try {
     await wait_for("server", UP, async () => (await fetch(site)).ok);

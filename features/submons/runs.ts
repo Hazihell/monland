@@ -28,7 +28,6 @@ import type { Out, Spec } from "../../protocol/model.ts";
 import { Browser, MEDIA, Setup, type Loss, Worktree } from "../../core/workspace/workspace.ts";
 import { call_gist, call_parse } from "../../lib/call.ts";
 import { z } from "zod";
-import * as config from "../../core/config/config.ts";
 import { Hold, Holders, type Holder } from "../../core/holders/holders.ts";
 import { Limit, Model } from "../../core/model/model.ts";
 import { err_why } from "../../lib/err.ts";
@@ -51,6 +50,7 @@ import { PICTURE, VIDEO } from "../../lib/media.ts";
 import { clock } from "../../lib/time.ts";
 import { backoff, until } from "../../lib/wait.ts";
 import type { Ev, Told } from "../../protocol/hold.ts";
+import { DATA_DIR } from "../../lib/env.ts";
 
 // what became of a message: into the run at work, kept for the next run,
 // a run started on it, or nothing (one with its request id came already)
@@ -66,7 +66,7 @@ type Waited = { id: SubmonId; name: string; status: string; limited: Limited; re
 
 type Refused = { mon: MonId; submon: SubmonId; name: string; why: string };
 
-export const DIR = path.join(config.DIR, "submons");
+export const DIR = path.join(DATA_DIR, "submons");
 
 const SUB = "submon.json";
 

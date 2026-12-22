@@ -4,6 +4,7 @@ import * as path from "node:path";
 import { err_code, err_why } from "../../lib/err.ts";
 import { quoted } from "../../lib/shell.ts";
 import { until } from "../../lib/wait.ts";
+import { CONFIG_HOME, DATA_DIR, ENV, environment, variables_set, variable } from "../../lib/env.ts";
 
 export type Part = "serve" | "device";
 
@@ -13,9 +14,8 @@ const HOME = os.homedir();
 
 const MARK = "monhive-made";
 
-const DATA  = (process.env.MONHIVE_DIR ?? "~/.monhive").replace(/^~(?=[\\/]|$)/, HOME);
-const LOGS  = DATA + "/logs";
-const UNITS = (process.env.XDG_CONFIG_HOME || HOME + "/.config") + "/systemd/user";
+const LOGS  = DATA_DIR + "/logs";
+const UNITS = CONFIG_HOME + "/systemd/user";
 const PLIST = HOME + "/Library/LaunchAgents";
 
 const CAP   = 2 ** 20;
@@ -70,8 +70,8 @@ function elevated(): boolean {
 
 export async function start(part: Part, args: string[], admin = false): Promise<void> {
   const dirs = Object.fromEntries(DIRS.flatMap((k) => {
-    const v = process.env[k];
-    return v ? [[k, path.resolve(k === "MONHIVE_DIR" ? DATA : v)]] : [];
+    const v = variable(k);
+    return v ? [[k, path.resolve(k === "MONHIVE_DIR" ? DATA_DIR : v)]] : [];
   }));
   if (part === "device") {
     alone();
@@ -79,7 +79,7 @@ export async function start(part: Part, args: string[], admin = false): Promise<
   if (WIN) {
     return win_start(part, [...Object.entries(dirs).map(([k, v]) => "--env=" + k + "=" + v), ...args], admin);
   }
-  const env = { ...(process.env.PATH ? { PATH: process.env.PATH } : {}), ...dirs };
+  const env = { ...variables_set(["PATH"]), ...dirs };
   return MAC ? mac_start(part, args, env) : linux_start(part, args, env);
 }
 
@@ -412,8 +412,8 @@ function TASK(about: string, who: string, line: string, dir: string, admin: bool
 }
 
 function user(): string {
-  const name = process.env.USERNAME ?? os.userInfo().username;
-  return process.env.USERDOMAIN ? process.env.USERDOMAIN + "\\" + name : name;
+  const name = ENV.USERNAME ?? os.userInfo().username;
+  return ENV.USERDOMAIN ? ENV.USERDOMAIN + "\\" + name : name;
 }
 
 function win_task(n: string): string | null {
@@ -484,7 +484,7 @@ async function run_restarting(part: Part, args: string[], file: string, log: (li
   let [tries, code] = [0, 0];
   while (true) {
     const began = Date.now();
-    const env = { ...process.env, MONHIVE_SERVICE: part, MONHIVE_SUPERVISOR: String(process.pid) };
+    const env = { ...environment(), MONHIVE_SERVICE: part, MONHIVE_SUPERVISOR: String(process.pid) };
     const child = (run.child = Bun.spawn([...command(), part, ...args], { env, stdin: "ignore", stdout: "pipe", stderr: "pipe", windowsHide: true }));
     fs.writeFileSync(file, process.pid + " " + child.pid + "\n");
     await Promise.all([lines(child.stdout, log), lines(child.stderr, log), child.exited]);
@@ -749,7 +749,7 @@ const DETACHED: Kind = {
     const log = fs.openSync(path.join(u.dir, u.name + ".log"), "a");
     let p: Bun.Subprocess | null = null;
     try {
-      const own = Object.fromEntries(UNIT_OWN.flatMap((k) => (process.env[k] ? [[k, process.env[k]]] : [])));
+      const own = variables_set(UNIT_OWN);
       p = Bun.spawn(cmd, { env: { ...own, ...env, [UNIT_MARK]: u.name }, stdio: ["ignore", log, log], detached: true });
       p.unref();
       fs.writeFileSync(pid_file(u), String(p.pid));
@@ -795,7 +795,7 @@ export function halt(u: Unit): void {
 // for a unit's main process at its end: what it leaves running ends with
 // it (systemd does that itself)
 export function reap(): void {
-  const name = process.env[UNIT_MARK];
+  const name = variable(UNIT_MARK);
   if (name !== undefined) {
     sweep(name, "SIGKILL");
   }
@@ -963,7 +963,7 @@ function procs_reading(list: number[]): Reading {
 }
 
 export function run(cmd: string[], env: Record<string, string> = {}): { code: number; out: string; err: string } {
-  const p = Bun.spawnSync(cmd, { env: { ...process.env, ...env }, stdin: "ignore", stdout: "pipe", stderr: "pipe", windowsHide: true });
+  const p = Bun.spawnSync(cmd, { env: { ...environment(), ...env }, stdin: "ignore", stdout: "pipe", stderr: "pipe", windowsHide: true });
   return { code: p.exitCode ?? 1, out: p.stdout.toString().trim(), err: p.stderr.toString().trim() };
 }
 

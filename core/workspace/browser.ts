@@ -12,6 +12,7 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import * as config from "../config/config.ts";
 import { quoted } from "../../lib/shell.ts";
+import { variables_set } from "../../lib/env.ts";
 
 export const BIN = "bin";
 export const MEDIA = "media";
@@ -49,7 +50,7 @@ export namespace Browser {
     fs.mkdirSync(path.join(dir, BIN), { recursive: true });
     fs.mkdirSync(media, { recursive: true });
     fs.writeFileSync(path.join(dir, SETTINGS), "{}\n");
-    const env = KEPT.flatMap((k) => (process.env[k] ? [k + "=" + quoted(process.env[k])] : []));
+    const env = Object.entries(variables_set(KEPT)).map(([k, v]) => k + "=" + quoted(v));
     const flags = ["--session", id, "--namespace", NAMESPACE, "--profile", path.join(dir, PROFILE), "--config", path.join(dir, SETTINGS), "--no-auto-connect", "--idle-timeout", IDLE];
     const text = [
       "#!/bin/sh",

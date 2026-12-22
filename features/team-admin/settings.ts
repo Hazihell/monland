@@ -5,6 +5,7 @@ import * as config from "../../core/config/config.ts";
 import type { Api, KeyRow as Key, SettingFrom as From, SettingRow as Row, SettingsPage as Page } from "../../protocol/app.ts";
 import { LABELS } from "../../lib/pick.ts";
 import { write_whole } from "../../core/write/write.ts";
+import { DATA_DIR, variable } from "../../lib/env.ts";
 import { err_code, err_why } from "../../lib/err.ts";
 import { rec } from "../../lib/json.ts";
 import { VERSION } from "../../lib/version.ts";
@@ -48,7 +49,7 @@ export namespace Settings {
     }
     const settings = config.SETTINGS.map((s): Row => {
       const env = "MONHIVE_" + s.key.toUpperCase();
-      const from: From = process.env[env] !== undefined ? "env" : file[s.key] !== undefined && file[s.key] !== null ? "file" : "default";
+      const from: From = variable(env) !== undefined ? "env" : file[s.key] !== undefined && file[s.key] !== null ? "file" : "default";
       const value = config.config_value(file, s.key);
       const def = config.config_default(file, s.key);
       return { key: s.key, value, def: def.value, why: def.why, from, env, web: !s.server_only };
@@ -58,7 +59,7 @@ export namespace Settings {
       const key = from === "env" ? config.KEYS[name] : keys[name] ?? "";
       return { name, env, from, tail: tail(key) };
     });
-    const profiles = process.env.MONHIVE_PROFILES !== undefined ? null : profiles_in(file.profiles) ?? {};
+    const profiles = variable("MONHIVE_PROFILES") !== undefined ? null : profiles_in(file.profiles) ?? {};
     return { version: snap.version, release: VERSION, settings, keys: shown, profiles, error, none: config.config_none() };
   }
 
@@ -122,7 +123,7 @@ export namespace Settings {
       if (s.server_only) {
         return refuse(403, key + " is changed in config.json on the server only.", key);
       }
-      if (process.env[env] !== undefined) {
+      if (variable(env) !== undefined) {
         return refuse(409, env + " sets " + key + ": unset it on the server to change it here.", key);
       }
       if (value === null) {
@@ -135,7 +136,7 @@ export namespace Settings {
       next[key] = value.trim();
     }
     if (profiles !== undefined) {
-      if (process.env.MONHIVE_PROFILES !== undefined) {
+      if (variable("MONHIVE_PROFILES") !== undefined) {
         return refuse(409, "MONHIVE_PROFILES sets the profiles: unset it on the server to change them here.", "profiles");
       }
       if (given !== null && profiles === null) {
@@ -265,7 +266,7 @@ export namespace Settings {
       }
     };
     try {
-      fs.watch(config.DIR, (_, name) => {
+      fs.watch(DATA_DIR, (_, name) => {
         if (name === null || names.includes(path.basename(name))) {
           clearTimeout(settle);
           settle = setTimeout(reload, SETTLE);

@@ -12,6 +12,7 @@ import { get, parse } from "../../lib/json.ts";
 import * as Service from "../service/service.ts";
 import { delivery_text } from "../../lib/delivery.ts";
 import { install_cmd } from "../../lib/version.ts";
+import { DATA_DIR, from_home } from "../../lib/env.ts";
 export { Client };
 export { DeviceTools, type Skill } from "./device-tools.ts";
 export { MCP_VERSION, Mcp, NAME_MOST, type Lease, type Servers } from "./mcp.ts";
@@ -19,7 +20,7 @@ export { MCP_VERSION, Mcp, NAME_MOST, type Lease, type Servers } from "./mcp.ts"
 const LOCAL = process.platform === "darwin" ? child.spawnSync("scutil", ["--get", "LocalHostName"]).stdout?.toString().trim() : "";
 const HOST  = LOCAL || os.hostname();
 const WORK  = "~/.monhive/work";
-const FILE  = DeviceTools.home(process.env.MONHIVE_DIR ?? "~/.monhive") + "/config.json";
+const FILE  = DATA_DIR + "/config.json";
 
 const LOOK = 2000;
 
@@ -186,7 +187,7 @@ function servers(): string | null {
     const file: unknown = fs.existsSync(FILE) ? JSON.parse(fs.readFileSync(FILE, "utf8")) : {};
     let mcp: unknown = get(file, "mcp") || {};
     if (typeof mcp === "string") {
-      mcp = JSON.parse(mcp.trim().startsWith("{") ? mcp : fs.readFileSync(DeviceTools.home(mcp.trim()), "utf8"));
+      mcp = JSON.parse(mcp.trim().startsWith("{") ? mcp : fs.readFileSync(from_home(mcp.trim()), "utf8"));
     }
     said = "";
     return JSON.stringify(mcp);

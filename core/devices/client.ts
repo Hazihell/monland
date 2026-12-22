@@ -1,13 +1,13 @@
 import * as fs from "node:fs";
-import * as os from "node:os";
 import { z } from "zod";
 import { random_token } from "../../lib/ids.ts";
 import { get, text_of } from "../../lib/json.ts";
 import { RETRY } from "../../protocol/app.ts";
 import { post } from "../../lib/post.ts";
 import { read_json, write_whole } from "../write/write.ts";
+import { CONFIG_HOME, ENV } from "../../lib/env.ts";
 
-const DIR   = (process.env.XDG_CONFIG_HOME || os.homedir() + "/.config") + "/monhive";
+const DIR   = CONFIG_HOME + "/monhive";
 const FILE  = DIR + "/device.json";
 const LOCAL = "http://127.0.0.1:8788";
 
@@ -27,7 +27,7 @@ export function write(conf: Conf): void {
 }
 
 export function server(given: string | undefined, conf: Conf): string {
-  return (given ?? process.env.MONHIVE_URL ?? conf.url ?? LOCAL).replace(/\/$/, "");
+  return (given ?? ENV.MONHIVE_URL ?? conf.url ?? LOCAL).replace(/\/$/, "");
 }
 
 export function auth(token: string | undefined): Record<string, string> {

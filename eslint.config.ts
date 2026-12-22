@@ -112,5 +112,10 @@ export default defineConfig(
   },
   { files: ["ui/src/*.{ts,tsx}"], extends: [hooks.configs.flat.recommended] },
   { plugins: { local: { rules: { folders } } }, rules: { "local/folders": "error" } },
+  {
+    files: ["{core,features,lib,ops,protocol,ui}/**/*.{ts,tsx}"],
+    ignores: ["lib/env.ts", "ops/cli.ts"],
+    rules: { "no-restricted-properties": ["error", { object: "process", property: "env", message: "The environment is read in lib/env.ts." }] },
+  },
   { files: ["**/*.js"], extends: [tseslint.configs.disableTypeChecked] },
 );

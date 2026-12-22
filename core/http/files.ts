@@ -7,6 +7,7 @@ import { Team } from "../team/team.ts";
 import { MON_ID, SUBMON_ID } from "../../lib/ids.ts";
 import { MEDIA } from "../../lib/media.ts";
 import files from "../../ui/dist/files.ts";
+import { DATA_DIR } from "../../lib/env.ts";
 
 export const FULL = "Monhive's disk is full; try again soon.";
 const SPARE      = 2 ** 30;
@@ -139,13 +140,13 @@ function navigated(req: Request, first: string, opening: (mon: string | null) =>
 }
 
 export function full(): boolean {
-  const disk = fs.statfsSync(config.DIR);
+  const disk = fs.statfsSync(DATA_DIR);
   return disk.bavail * disk.bsize < SPARE;
 }
 
 export function room(file: string, size: number | null): Room | string {
   const free = () => {
-    const disk = fs.statfsSync(config.DIR);
+    const disk = fs.statfsSync(DATA_DIR);
     return disk.bavail * disk.bsize - SPARE - held;
   };
   const cap = file + " is over the media store's " + Math.round(config.MEDIA_MAX / 2 ** 20) + " MB (config media_mb).";

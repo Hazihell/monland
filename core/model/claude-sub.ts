@@ -14,6 +14,7 @@ import { err_why } from "../../lib/err.ts";
 import { get, parse, text_of } from "../../lib/json.ts";
 import { day_utc } from "../../lib/time.ts";
 import { MCP_PREFIX, MCP } from "../../protocol/hold.ts";
+import { environment } from "../../lib/env.ts";
 
 const SUMS = 4;
 
@@ -270,7 +271,7 @@ export namespace ClaudeSub {
 
   // this process's environment without what would steer Claude Code
   export function bare_env(): Record<string, string | undefined> {
-    return Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^(ANTHROPIC_|CLAUDE_|FORCE_PROMPT_CACHING)/.test(k)));
+    return Object.fromEntries(Object.entries(environment()).filter(([k]) => !/^(ANTHROPIC_|CLAUDE_|FORCE_PROMPT_CACHING)/.test(k)));
   }
 
 

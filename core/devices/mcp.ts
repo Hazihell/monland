@@ -1,4 +1,3 @@
-import * as os from "node:os";
 import { z } from "zod";
 import type { Img, Out, Spec } from "../../protocol/model.ts";
 import { clip } from "../../lib/clip.ts";
@@ -8,6 +7,7 @@ import type { DeviceName, MonId } from "../../lib/ids.ts";
 import { get, list as items, parse, rec, text_of } from "../../lib/json.ts";
 import type { DeviceRequest } from "../../protocol/app.ts";
 import { DeviceTools, WIN } from "./device-tools.ts";
+import { from_home, variable } from "../../lib/env.ts";
 
 type Link = {
   ask   : (method: string, params: object, signal: AbortSignal) => Promise<unknown>;
@@ -468,7 +468,7 @@ export namespace Mcp {
 
   function stdio(conf: Extract<config.McpReach, { $: "stdio" }>, changed: () => void, died: (why: string) => void): Link {
     const env = Object.fromEntries(PASS.flatMap((k) => {
-      const v = process.env[k];
+      const v = variable(k);
       return v === undefined ? [] : [[k, v]];
     }));
     const proc = Bun.spawn([conf.command, ...conf.args], { cwd: conf.cwd || undefined, env: { ...env, ...conf.env }, stdin: "pipe", stdout: "pipe", stderr: "pipe", detached: !WIN, windowsHide: true });
@@ -592,7 +592,7 @@ export namespace Mcp {
 
   function filled(conf: config.McpReach): config.McpReach {
     const vars = (text: string) => text.replace(/\$\{([A-Za-z_][A-Za-z0-9_]*)\}/g, (_, v: string) => {
-      const value = process.env[v];
+      const value = variable(v);
       if (value === undefined) {
         throw new Error("uses ${" + v + "}, which isn't set");
       }
@@ -600,7 +600,7 @@ export namespace Mcp {
     });
     const each = (all: Record<string, string>) => Object.fromEntries(Object.entries(all).map(([k, v]) => [k, vars(v)]));
     if (conf.$ === "stdio") {
-      return { $: conf.$, env: each(conf.env), command: vars(conf.command), args: conf.args.map(vars), cwd: vars(conf.cwd).replace(/^~(?=[\\/]|$)/, os.homedir()) };
+      return { $: conf.$, env: each(conf.env), command: vars(conf.command), args: conf.args.map(vars), cwd: from_home(vars(conf.cwd)) };
     }
     const headers = each(conf.headers);
     const url = vars(conf.url);

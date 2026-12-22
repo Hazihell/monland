@@ -12,6 +12,7 @@ import { gate_turns, smoke } from "./probe.ts";
 import { get, text_of } from "../lib/json.ts";
 import { until } from "../lib/wait.ts";
 import { read_json } from "../core/write/write.ts";
+import { DATA_DIR, ENV, environment } from "../lib/env.ts";
 
 type Out = { ok: boolean; out: string; err: string };
 
@@ -21,7 +22,7 @@ type Entry = { version: string; text: string };
 
 class Stop extends Error {}
 
-const UPDATES = process.env.MONHIVE_UPDATES ?? path.join(os.homedir(), ".monhive-updates");
+const UPDATES = ENV.MONHIVE_UPDATES ?? path.join(os.homedir(), ".monhive-updates");
 const WORK = UPDATES + "/work";
 const PREVIOUS = UPDATES + "/previous";
 const SNAPSHOTS = UPDATES + "/snapshots";
@@ -55,7 +56,7 @@ monhive update gate [dir]             the cache test alone, on a checkout (defau
 Options: --src DIR (the git clone; remembered), --bin FILE (where monhive is installed), --base BRANCH (the default branch of the clone's origin)`;
 
 function sh(cmd: string[]): Out {
-  const p = Bun.spawnSync(cmd, { env: { ...process.env, GIT_TERMINAL_PROMPT: "0" }, stdout: "pipe", stderr: "pipe" });
+  const p = Bun.spawnSync(cmd, { env: { ...environment(), GIT_TERMINAL_PROMPT: "0" }, stdout: "pipe", stderr: "pipe" });
   return { ok: p.exitCode === 0, out: p.stdout.toString().trim(), err: p.stderr.toString().trim() };
 }
 
@@ -78,7 +79,7 @@ function compare(a: string, b: string): number {
 
 function source(flag: string | undefined, branch: string | undefined): { src: string; base: string } {
   const saved = fs.existsSync(UPDATES + "/src") ? fs.readFileSync(UPDATES + "/src", "utf8").trim() : "";
-  const dir = path.resolve(flag ?? process.env.MONHIVE_SRC ?? (saved || process.cwd()));
+  const dir = path.resolve(flag ?? ENV.MONHIVE_SRC ?? (saved || process.cwd()));
   const top = git(dir, "rev-parse", "--show-toplevel");
   const base = top.ok ? (branch ?? trunk(top.out)) : null;
   if (base === null || !git(top.out, "cat-file", "-e", base + ":" + CLI).ok) {
@@ -232,7 +233,7 @@ async function check(args: string[]): Promise<number> {
 }
 
 function snapshot(): string {
-  const data = config.DIR;
+  const data = DATA_DIR;
   const dir = SNAPSHOTS + "/" + stamp();
   fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
   const skip = (name: string) => /^claude-/.test(name) || name === "lock" || name === "server.pid" || /^monhive\.db/.test(name);
@@ -312,7 +313,7 @@ function gate(dir: string): number {
   }
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "monhive-gate-"));
   try {
-    const env = { ...process.env, MONHIVE_DIR: tmp, MONHIVE_CLAUDE: config.CLAUDE, MONHIVE_GATE: d };
+    const env = { ...environment(), MONHIVE_DIR: tmp, MONHIVE_CLAUDE: config.CLAUDE, MONHIVE_GATE: d };
     const compiled = /^(\/\$bunfs|B:\\~BUN)/.test(Bun.main);
     const bun = compiled ? Bun.which("bun") : process.execPath;
     if (bun === null) {
@@ -393,7 +394,7 @@ function keep_previous(bin: string, snap: string, commit: string): void {
 }
 
 function bin_path(flag: string | undefined): string {
-  return path.resolve(flag ?? process.env.MONHIVE_INSTALL ?? path.join(os.homedir(), ".local/bin/monhive"));
+  return path.resolve(flag ?? ENV.MONHIVE_INSTALL ?? path.join(os.homedir(), ".local/bin/monhive"));
 }
 
 async function rollback(args: string[]): Promise<number> {
@@ -542,7 +543,7 @@ export async function update(args: string[]): Promise<number> {
       case "rollback":
         return await rollback(rest);
       case "gate":
-        return process.env.MONHIVE_GATE === undefined ? gate(rest[0] ?? source(undefined, "HEAD").src) : await gate_turns(process.env.MONHIVE_GATE);
+        return ENV.MONHIVE_GATE === undefined ? gate(rest[0] ?? source(undefined, "HEAD").src) : await gate_turns(ENV.MONHIVE_GATE);
       default:
         console.log(HELP);
         return sub === "help" ? 0 : 2;
