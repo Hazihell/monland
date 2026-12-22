@@ -221,7 +221,7 @@ export namespace Pick {
 
   export function fields(text: string): Fields & { more: boolean } {
     const [vendor, model, effort, speed, ...more] = text.split(":");
-    return { vendor, model, effort: effort === UNSET ? "" : effort, speed, more: more.length > 0 };
+    return { vendor, model, effort, speed, more: more.length > 0 };
   }
 
   export function vendor_model(pick: { vendor: Vendor; model: Choice }): string {

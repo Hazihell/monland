@@ -109,7 +109,6 @@ test("where a vendor tells no efforts, those its provider's other vendor tells f
   expect(Pick.parts(pick("openai-api:latest-default::slow"), "effort", offer)).toEqual(["default", "low", "high"]);
   expect(Pick.parts(pick("openai-api:gpt-9-vega:turbo:slow"), "effort", offer)).toEqual(["default", "low", "high", "turbo"]);
   expect(Pick.parts(pick("openai-api:gpt-9-vega:turbo:slow"), "effort", OFFER)).toEqual(["default", "turbo"]);
-  expect(Pick.label(pick("openai-api:gpt-9-vega:default:slow"))).toBe("openai-api:gpt-9-vega::slow");
 });
 
 test("a pick whose field changed to one its other fields don't go with moves those to what its vendor and model have", () => {

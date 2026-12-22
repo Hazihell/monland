@@ -1190,6 +1190,9 @@ test.concurrent("an effort is typed in the picker and in Settings where the vend
   await effort.fill("mighty");
   await effort.blur();
   await until("the default's effort saved", async () => JSON.stringify((await k.api("GET", "/api/settings")).json).includes("openai-api:latest-default:mighty:slow"));
+  await effort.fill("Default");
+  await effort.blur();
+  await until("the vendor's default saved", async () => ((await k.api("GET", "/api/settings")).json as { settings: Array<{ key: string; value: string }> }).settings.find((x) => x.key === "default_model")?.value === "openai-api:latest-default::slow");
   await k.kill();
 });
 
@@ -1232,6 +1235,7 @@ test.concurrent("Settings refreshes the lists and says when one failed, offers w
   await page.getByText(/^Couldn't be listed: HTTP 500\. Still using the 2 models read .+\.$/).waitFor();
   expect(await options()).toContain("opus-7.2");
 
+  await hide.selectOption("haiku-7.1");
   const other = "sk-ant-api03-test-" + tag();
   await fake.list("claude-api", other, ["claude-opus-7-3"], 1500);
   const box = page.getByRole("textbox", { name: "Anthropic key" });
@@ -1240,5 +1244,6 @@ test.concurrent("Settings refreshes the lists and says when one failed, offers w
   await page.getByText("Reading its list…").waitFor();
   await page.getByText(/^1 model, read /).waitFor();
   expect(await options()).toContain("Opus, latest: 7.3");
+  expect(await page.getByRole("button", { name: "Hide", exact: true }).isDisabled()).toBe(true);
   await k.kill();
 });

@@ -257,8 +257,10 @@ function Lists(): ReactNode {
     return () => clearInterval(timer);
   }, [reading]);
   const refresh = () => {
-    setAsked(true);
-    void models_load(posting({})).finally(() => setAsked(false));
+    if (!asked) {
+      setAsked(true);
+      void models_load(posting({})).finally(() => setAsked(false));
+    }
   };
   return (
     <div className="set">
@@ -281,14 +283,15 @@ function Lists(): ReactNode {
 
 function Chooser({ label, verb, groups, onPick }: { label: string; verb: string; groups: Array<[string, Array<[string, string]>]>; onPick: (x: string) => void }): ReactNode {
   const select = useRef<HTMLSelectElement>(null);
-  const [x, setX] = useState("");
+  const [chosen, setChosen] = useState("");
+  const x = groups.some(([, all]) => all.some(([value]) => value === chosen)) ? chosen : "";
   return (
     <div className="flex items-center gap-2">
-      <select ref={select} className="field" aria-label={label} value={x} onChange={(ev) => setX(ev.target.value)}>
+      <select ref={select} className="field" aria-label={label} value={x} onChange={(ev) => setChosen(ev.target.value)}>
         <option value="">{label}</option>
         {groups.map(([name, all]) => <optgroup key={name} label={name}>{all.map(([value, text]) => <option key={value} value={value}>{text}</option>)}</optgroup>)}
       </select>
-      <button type="button" className="pillbtn small" disabled={x === ""} onClick={() => { onPick(x); setX(""); select.current?.focus(); }}>{verb}</button>
+      <button type="button" className="pillbtn small" disabled={x === ""} onClick={() => { onPick(x); setChosen(""); select.current?.focus(); }}>{verb}</button>
     </div>
   );
 }
@@ -357,7 +360,7 @@ function Picked({ at }: { at: string }): ReactNode {
               ? levels.levels.length === 0 ? null : choose("Effort", effort, [["", "Default"], ...plain(levels.levels)], effort + " (not offered)", (x) => put({ effort: x }))
               : (
                 <>
-                  <input className="field" aria-label="Effort" list={id} placeholder="Default effort" autoComplete="off" autoCapitalize="off" spellCheck={false} value={effort} onChange={(ev) => put({ effort: Pick.effort_text(ev.target.value) }, false)} onBlur={soon} />
+                  <input className="field" aria-label="Effort" list={id} placeholder="Default effort" autoComplete="off" autoCapitalize="off" spellCheck={false} value={effort} onChange={(ev) => put({ effort: Pick.effort_text(ev.target.value) }, false)} onBlur={() => (effort.toLowerCase() === "default" ? put({ effort: "" }) : soon())} />
                   <datalist id={id}>{levels.levels.map((x) => <option key={x} value={x} />)}</datalist>
                 </>
               )}
@@ -432,7 +435,7 @@ function Profiles(): ReactNode {
                 </li>
               ))}
             </ol>
-            {left.length === 0 ? null : <Chooser label="Add model" verb="Add" groups={[...Map.groupBy(left, ([v]) => v)].map(([v, all]) => [v, all.map(([, model]) => [Pick.vendor_model({ vendor: v, model }), Pick.title({ vendor: v, model }, offer)])])} onPick={(x) => edit(i, (l) => [...l, x])} />}
+            {left.length === 0 ? null : <Chooser key={name} label="Add model" verb="Add" groups={[...Map.groupBy(left, ([v]) => v)].map(([v, all]) => [v, all.map(([, model]) => [Pick.vendor_model({ vendor: v, model }), Pick.title({ vendor: v, model }, offer)])])} onPick={(x) => edit(i, (l) => [...l, x])} />}
           </div>
         );
       })}
