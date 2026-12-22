@@ -1,29 +1,32 @@
-import { CaretRightIcon, CheckIcon, HandPalmIcon, PlusIcon, TrashIcon } from "@phosphor-icons/react";
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
-import * as Md from "../../lib/md.ts";
-import type { TodoItem as Item } from "../../protocol/app.ts";
+import { CaretRightIcon, HandPalmIcon, PlusIcon, TrashIcon } from "@phosphor-icons/react";
+import { cn } from "cn";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
+import type { TodoItem as Todo } from "../../protocol/app.ts";
 import { api, failure, posting } from "./api.ts";
-import { short_links, Spans } from "./Markdown.tsx";
+import { Hint } from "./Hint.tsx";
+import {
+  Badge, Button, Checkbox, Collapsible, CollapsibleContent, CollapsibleTrigger, Drawer, DrawerContent, DrawerFooter, DrawerTitle, Empty, EmptyDescription, Field, FieldGroup, FieldLabel,
+  Input, InputGroup, InputGroupAddon, InputGroupButton, InputGroupInput, Item, ItemContent, ItemDescription, Textarea,
+} from "./kit/kit.ts";
 import { note } from "./monhive.ts";
-import { useGone } from "./leaving.ts";
-import { Answers, ToChat } from "./Waiting.tsx";
+import { Answers, ToChat, Words } from "./Waiting.tsx";
 
 type Send = (args: Record<string, unknown>) => Promise<boolean>;
 
-type Tick = { id: number; state: Exclude<Item["state"], "waiting">; over: Item[] | "sending" };
+type Tick = { id: number; state: Exclude<Todo["state"], "waiting">; over: Todo[] | "sending" };
 
 // a screen with no hover has no pointer to leave the list, though its
 // browser may send a mouse's pointerleave all the same
 const HOVER = matchMedia("(hover: hover)").matches;
 
-const SAYS: Record<Item["state"], string> = { open: "Open: ", doing: "Doing: ", waiting: "Waiting: ", done: "Done: " };
+const SAYS: Record<Todo["state"], string> = { open: "Open: ", doing: "Doing: ", waiting: "Waiting: ", done: "Done: " };
 
 // a tick shows as soon as it is made, and holds while it is sent: a list
 // that comes meanwhile doesn't take it back. The list a change answers with
 // shows till the next one comes; one that came before the answer may be the
 // newer of the two, so it stays, with the tick over it till the next
-export function useTodo(server: Item[], route: "/api/mons/:id/todo" | "/api/submons/:id/todo", id: string): [Item[], Send] {
-  const [ours, setOurs] = useState<{ base: Item[]; items: Item[] } | null>(null);
+export function useTodo(server: Todo[], route: "/api/mons/:id/todo" | "/api/submons/:id/todo", id: string): [Todo[], Send] {
+  const [ours, setOurs] = useState<{ base: Todo[]; items: Todo[] } | null>(null);
   const [ticks, setTicks] = useState<Tick[]>([]);
   const now = useRef(server);
   useEffect(() => {
@@ -56,13 +59,13 @@ export function useTodo(server: Item[], route: "/api/mons/:id/todo" | "/api/subm
   return [all, send];
 }
 
-export function todo_left(items: Item[]): number {
+export function todo_left(items: Todo[]): number {
   return items.filter((i) => i.state !== "done").length;
 }
 
 type Shown = { list: number[]; fold: number[] };
 
-function laid(items: Item[]): Shown {
+function laid(items: Todo[]): Shown {
   const open = items.filter((i) => i.state !== "done");
   return {
     list: [...new Set(items.map((i) => i.topic))].flatMap((t) => open.filter((i) => i.topic === t).map((i) => i.id)),
@@ -70,8 +73,8 @@ function laid(items: Item[]): Shown {
   };
 }
 
-function runs(items: Item[]): Item[][] {
-  const out: Item[][] = [];
+function runs(items: Todo[]): Todo[][] {
+  const out: Todo[][] = [];
   for (const i of items) {
     const last = out.at(-1);
     if (last !== undefined && last[0].topic === i.topic) {
@@ -85,14 +88,9 @@ function runs(items: Item[]): Item[][] {
 
 type Draft = { id: number; text: string; topic: string };
 
-function Sheet({ draft, set, items, send, close, leaving, gone }: { draft: Draft; set: (d: Draft) => void; items: Item[]; send: Send; close: () => void; leaving: boolean; gone: () => void }): ReactNode {
-  const box = useRef<HTMLDialogElement>(null);
-  useLayoutEffect(() => box.current?.showModal(), []);
-  const shut = useCallback(() => {
-    box.current?.close();
-    gone();
-  }, [gone]);
-  useGone(box, leaving, shut);
+function Edit({ open, draft, set, items, send, close, closed }: { open: boolean; draft: Draft; set: (d: Draft) => void; items: Todo[]; send: Send; close: () => void; closed: () => void }): ReactNode {
+  const box = useRef<HTMLTextAreaElement>(null);
+  const id = useId();
   const item = items.find((i) => i.id === draft.id);
   const save = async () => {
     if (draft.text.trim() === "") {
@@ -109,62 +107,83 @@ function Sheet({ draft, set, items, send, close, leaving, gone }: { draft: Draft
     }
   };
   return (
-    <dialog ref={box} className={"sheet todo-sheet" + (leaving ? " leaving" : "")} aria-label="Edit the item" onCancel={(ev) => { ev.preventDefault(); close(); }} onClick={(ev) => ev.target === ev.currentTarget && close()}>
-      <form onSubmit={(ev) => { ev.preventDefault(); void save(); }}>
-        <label>
-          <span>Item</span>
-          <textarea className="field" value={draft.text} rows={1} maxLength={500} aria-label="The item" enterKeyHint="done" onChange={(ev) => set({ ...draft, text: ev.target.value })} onKeyDown={(ev) => { if (ev.key === "Enter" && !ev.nativeEvent.isComposing) { ev.preventDefault(); ev.currentTarget.form?.requestSubmit(); } }} />
-        </label>
-        <label>
-          <span>Topic</span>
-          <input className="field" value={draft.topic} maxLength={40} placeholder="None" aria-label="Its topic" onChange={(ev) => set({ ...draft, topic: ev.target.value })} />
-        </label>
-        <footer>
-          <button type="button" className="round" aria-label="Remove" title="Remove" onClick={() => void remove()}><TrashIcon size={18} /></button>
-          <button type="button" className="pillbtn" onClick={close}>Cancel</button>
-          <button type="submit" className="pillbtn go" disabled={draft.text.trim() === ""}>Save</button>
-        </footer>
-      </form>
-    </dialog>
+    <Drawer showSwipeHandle open={open} onOpenChange={(on) => on || close()} onOpenChangeComplete={(on) => on || closed()}>
+      <DrawerContent initialFocus={box}>
+        <DrawerTitle className="sr-only">Edit the item</DrawerTitle>
+        <form className="flex min-h-0 flex-col" onSubmit={(ev) => { ev.preventDefault(); void save(); }}>
+          <FieldGroup className="min-h-0 gap-4 overflow-y-auto p-4">
+            <Field>
+              <FieldLabel htmlFor={id + "text"}>Item</FieldLabel>
+              <Textarea ref={box} id={id + "text"} className="min-h-11 py-2" value={draft.text} rows={1} maxLength={500} aria-label="The item" enterKeyHint="done" onChange={(ev) => set({ ...draft, text: ev.target.value })} onKeyDown={(ev) => { if (ev.key === "Enter" && !ev.nativeEvent.isComposing) { ev.preventDefault(); ev.currentTarget.form?.requestSubmit(); } }} />
+            </Field>
+            <Field>
+              <FieldLabel htmlFor={id + "topic"}>Topic</FieldLabel>
+              <Input id={id + "topic"} className="h-11" value={draft.topic} maxLength={40} placeholder="None" aria-label="Its topic" onChange={(ev) => set({ ...draft, topic: ev.target.value })} />
+            </Field>
+          </FieldGroup>
+          <DrawerFooter className="flex-row pb-[max(1rem,env(safe-area-inset-bottom))]">
+            <Hint text="Remove"><Button variant="outline" size="icon-lg" className="me-auto" aria-label="Remove" onClick={() => void remove()}><TrashIcon /></Button></Hint>
+            <Button variant="outline" size="lg" className="touch-target" onClick={close}>Cancel</Button>
+            <Button type="submit" size="lg" className="touch-target" disabled={draft.text.trim() === ""}>Save</Button>
+          </DrawerFooter>
+        </form>
+      </DrawerContent>
+    </Drawer>
   );
 }
 
-function Row({ item, send, edit, topic, mon }: { item: Item; send: Send; edit: () => void; topic: boolean; mon?: string }): ReactNode {
+const TICK: Record<Todo["state"], string> = {
+  open: "border-dim",
+  doing: "border-act-ink before:size-2 before:animate-pulse before:rounded-full before:bg-act-ink",
+  waiting: "border-act-ink bg-act/18",
+  done: "",
+};
+
+const TEXT: Record<Todo["state"], string> = { open: "", doing: "font-semibold", waiting: "", done: "text-muted-foreground *:first:line-through *:first:decoration-muted-foreground/70" };
+
+function Row({ item, send, edit, topic, mon }: { item: Todo; send: Send; edit: () => void; topic: boolean; mon?: string }): ReactNode {
   const done = item.state === "done";
   return (
-    <div className={"todo " + item.state}>
-      <button type="button" className="tick" aria-pressed={done} aria-label={SAYS[item.state] + item.text} onClick={() => void send({ action: "update", items: [{ id: item.id, state: done ? "open" : "done" }] })}>
-        <i>{done ? <CheckIcon size={14} weight="bold" /> : item.state === "waiting" ? <HandPalmIcon size={14} weight="fill" /> : null}</i>
-      </button>
-      <div className="todo-text" onClick={(ev) => ev.target instanceof Element && ev.target.closest("a, [role=button]") === null && edit()}>
-        <span><Spans x={short_links(Md.md_spans(item.text))} /></span>
-        {topic && item.topic !== null ? <small>{item.topic}</small> : null}
-        <button type="button" aria-label={"Edit: " + item.text} />
-      </div>
-      {mon === undefined ? null : <ToChat mon={mon} w={item} />}
-      {mon === undefined || item.state !== "waiting" ? null : <Answers mon={mon} w={item} />}
-    </div>
+    <Item size="xs" className="mx-1.5 w-auto items-start gap-0 py-0 ps-2.5 pe-4 text-base in-[.panel]:text-sm hover:bg-muted">
+      <label className="grid size-11 place-items-center *:col-start-1 *:row-start-1">
+        <Checkbox className={cn("size-5 rounded-full border-2 bg-transparent data-checked:border-ok data-checked:bg-ok data-checked:text-background dark:data-checked:bg-ok", TICK[item.state])} checked={done} aria-label={SAYS[item.state] + item.text} onCheckedChange={(on) => void send({ action: "update", items: [{ id: item.id, state: on ? "done" : "open" }] })} />
+        {item.state === "waiting" ? <HandPalmIcon weight="fill" className="pointer-events-none size-3.5 text-act-ink" /> : null}
+      </label>
+      <ItemContent className={cn("relative block min-w-0 cursor-pointer py-2.5 ps-1.5 text-pretty wrap-anywhere", TEXT[item.state])} onClick={(ev) => ev.target instanceof Element && ev.target.closest("a, [role=button]") === null && edit()}>
+        <Words text={item.text} />
+        {topic && item.topic !== null ? <ItemDescription className="text-xs">{item.topic}</ItemDescription> : null}
+        <Button variant="ghost" className="pointer-events-none absolute inset-y-1 start-0 -end-1.5 h-auto rounded-xl" aria-label={"Edit: " + item.text} />
+      </ItemContent>
+      {mon === undefined ? null : <ToChat mon={mon} w={item} variant="ghost" className="my-0.5 ms-1.5" />}
+      {mon === undefined || item.state !== "waiting" || item.options === undefined ? null : <div className="basis-full ps-12.5 pb-2.5"><Answers mon={mon} w={item} /></div>}
+    </Item>
   );
 }
 
 function Add({ send }: { send: Send }): ReactNode {
   const [text, setText] = useState("");
+  const blank = text.trim() === "";
   const add = async () => {
-    if (text.trim() !== "" && (await send({ action: "add", items: [{ text }] }))) {
+    if (!blank && (await send({ action: "add", items: [{ text }] }))) {
       setText("");
     }
   };
   return (
-    <form className="todo-add" onSubmit={(ev) => { ev.preventDefault(); void add(); }}>
-      <input className="field" value={text} maxLength={500} placeholder="Add an item" aria-label="Add an item" enterKeyHint="done" onChange={(ev) => setText(ev.target.value)} />
-      <button type="submit" className="round go" aria-label="Add" disabled={text.trim() === ""}><PlusIcon size={18} weight="bold" /></button>
+    <form className="px-5.5 pt-1 pb-1.5 in-[.offline]:opacity-45" onSubmit={(ev) => { ev.preventDefault(); void add(); }}>
+      <InputGroup className="h-11">
+        <InputGroupInput value={text} maxLength={500} placeholder="Add an item" aria-label="Add an item" enterKeyHint="done" onChange={(ev) => setText(ev.target.value)} />
+        <InputGroupAddon align="inline-end">
+          <InputGroupButton type="submit" className="touch-target" variant={blank ? "secondary" : "default"} size="icon-sm" aria-label="Add" disabled={blank}><PlusIcon weight="bold" /></InputGroupButton>
+        </InputGroupAddon>
+      </InputGroup>
     </form>
   );
 }
 
-export function TodoList({ items, send, mon }: { items: Item[]; send: Send; mon?: string }): ReactNode {
+export function TodoList({ items, send, mon }: { items: Todo[]; send: Send; mon?: string }): ReactNode {
   const [shown, setShown] = useState(() => laid(items));
-  const [edit, setEdit] = useState<{ draft: Draft; leaving: boolean } | null>(null);
+  const [draft, setDraft] = useState<Draft>({ id: 0, text: "", topic: "" });
+  const [editing, setEditing] = useState(false);
   const known = new Set([...shown.list, ...shown.fold]);
   const fresh = items.filter((i) => !known.has(i.id));
   if (fresh.length > 0) {
@@ -173,36 +192,43 @@ export function TodoList({ items, send, mon }: { items: Item[]; send: Send; mon?
   const by = new Map(items.map((i) => [i.id, i]));
   const list = shown.list.flatMap((id) => by.get(id) ?? []);
   const fold = shown.fold.flatMap((id) => by.get(id) ?? []);
-  const open = (i: Item) => setEdit({ draft: { id: i.id, text: i.text, topic: i.topic ?? "" }, leaving: false });
-  const close = useCallback(() => setEdit((e) => e && { ...e, leaving: true }), []);
-  const gone = useCallback(() => setEdit(null), []);
+  const open = (i: Todo) => {
+    setDraft({ id: i.id, text: i.text, topic: i.topic ?? "" });
+    setEditing(true);
+  };
   // typing after a tap stays touch: a phone's on-screen keys send keydown too
   const how = useRef<"keys" | "mouse" | "touch">("mouse");
-  const refold = () => setShown(laid(items));
+  const box = useRef<HTMLDivElement>(null);
+  const refold = () => editing || setShown(laid(items));
   return (
-    <div
-      className="todos"
-      onKeyDown={() => how.current === "touch" || (how.current = "keys")}
-      onPointerDown={(ev) => (how.current = ev.pointerType === "touch" ? "touch" : "mouse")}
-      // a touch pointer fires pointerleave at every lifted finger
-      onPointerLeave={(ev) => HOVER && ev.pointerType !== "touch" && !(how.current === "keys" && ev.currentTarget.contains(document.activeElement)) && refold()}
-      onBlur={(ev) => how.current === "keys" && !ev.currentTarget.contains(ev.relatedTarget) && !ev.currentTarget.matches(":hover") && refold()}
-    >
-      <Add send={send} />
-      {list.length === 0 ? <p className="empty">{fold.length === 0 ? "Nothing on it yet." : "All done."}</p> : null}
-      {runs(list).map((run) => (
-        <div key={run[0].id} role="group" aria-label={run[0].topic ?? "No topic"}>
-          {run[0].topic === null ? null : <h3>{run[0].topic}</h3>}
-          {run.map((i) => <Row key={i.id} item={i} send={send} edit={() => open(i)} topic={false} mon={mon} />)}
-        </div>
-      ))}
-      {fold.length === 0 ? null : (
-        <details className="todo-done">
-          <summary><CaretRightIcon size={13} weight="bold" />Done<span className="count">{fold.length}</span></summary>
-          {fold.map((i) => <Row key={i.id} item={i} send={send} edit={() => open(i)} topic mon={mon} />)}
-        </details>
-      )}
-      {edit === null ? null : <Sheet draft={edit.draft} set={(draft) => setEdit({ draft, leaving: false })} items={items} send={send} close={close} leaving={edit.leaving} gone={gone} />}
-    </div>
+    <>
+      <div
+        ref={box}
+        onKeyDown={() => how.current === "touch" || (how.current = "keys")}
+        onPointerDown={(ev) => (how.current = ev.pointerType === "touch" ? "touch" : "mouse")}
+        // a touch pointer fires pointerleave at every lifted finger
+        onPointerLeave={(ev) => HOVER && ev.pointerType !== "touch" && !(how.current === "keys" && ev.currentTarget.contains(document.activeElement)) && refold()}
+        onBlur={(ev) => how.current === "keys" && !ev.currentTarget.contains(ev.relatedTarget) && !ev.currentTarget.matches(":hover") && refold()}
+      >
+        <Add send={send} />
+        {list.length === 0 ? <Empty className="p-6"><EmptyDescription>{fold.length === 0 ? "Nothing on it yet." : "All done."}</EmptyDescription></Empty> : null}
+        {runs(list).map((run) => (
+          <div key={run[0].id} role="group" aria-label={run[0].topic ?? "No topic"}>
+            {run[0].topic === null ? null : <h3 className="px-5.5 pt-3 font-sans text-sm font-semibold text-muted-foreground">{run[0].topic}</h3>}
+            {run.map((i) => <Row key={i.id} item={i} send={send} edit={() => open(i)} topic={false} mon={mon} />)}
+          </div>
+        ))}
+        {fold.length === 0 ? null : (
+          <Collapsible>
+            <CollapsibleTrigger className="group flex min-h-11 w-full items-center gap-1.5 ps-4 pe-5.5 text-sm text-muted-foreground">
+              <span className="grid w-11 place-items-center"><CaretRightIcon size={13} weight="bold" className="transition-transform group-aria-expanded:rotate-90" /></span>
+              Done<Badge variant="secondary" className="tabular-nums">{fold.length}</Badge>
+            </CollapsibleTrigger>
+            <CollapsibleContent>{fold.map((i) => <Row key={i.id} item={i} send={send} edit={() => open(i)} topic mon={mon} />)}</CollapsibleContent>
+          </Collapsible>
+        )}
+      </div>
+      <Edit open={editing} draft={draft} set={setDraft} items={items} send={send} close={() => setEditing(false)} closed={() => HOVER && how.current === "mouse" && box.current?.matches(":hover") === false && refold()} />
+    </>
   );
 }

@@ -122,10 +122,16 @@ test.concurrent("the owner sees in what runs a lead's submon under it and what t
   const page = await phone(k, true);
   await page.goto(k.url + "/m/" + k.mon + "/running");
 
-  const rows = page.locator(".item.work");
-  await rows.nth(1).getByRole("link", { name: /^jw/ }).waitFor();
+  const rows = page.getByRole("link", { name: /^j[lw]/ });
+  await rows.nth(1).waitFor();
   await rows.nth(0).getByText(/^Done · \S+ · 1 submon at work · timer /).waitFor();
-  expect(await rows.evaluateAll((all) => all.map((r) => r.classList.contains("sub")))).toEqual([false, true]);
+  const [first, second] = await rows.evaluateAll((all) => all.map((r) => ({ said: r.textContent?.slice(0, 2), x: r.getBoundingClientRect().x })));
+  expect([first.said, second.said]).toEqual(["jl", "jw"]);
+  expect(second.x).toBeGreaterThan(first.x);
+  await page.getByRole("button", { name: "Stop jl" }).click();
+  await page.getByRole("alertdialog", { name: "Stop jl and its submons?" }).getByRole("button", { name: "Cancel" }).click();
+  await page.getByRole("alertdialog").waitFor({ state: "detached" });
+  expect(waiting(t)).toBe(true);
   await page.getByRole("link", { name: /^jw/ }).click();
   await page.getByRole("heading", { name: "jw" }).waitFor();
   await page.getByRole("link", { name: "Lead jl" }).click();
@@ -133,7 +139,8 @@ test.concurrent("the owner sees in what runs a lead's submon under it and what t
   const kin = page.getByRole("navigation", { name: "Its lead, submons and timers" });
   await kin.getByRole("link", { name: /^jw/ }).waitFor();
   await kin.getByText(/^Timer .*\d\d:\d\d, then again$/).waitFor();
-  await k.api("POST", "/api/submons/" + lead.id + "/stop", {});
+  await page.getByRole("button", { name: "Stop jl" }).click();
+  await page.getByRole("alertdialog", { name: "Stop jl and its submons?" }).getByRole("button", { name: "Stop" }).click();
   await until("its submon's command killed", () => !waiting(t));
   await k.kill();
 });
@@ -202,6 +209,51 @@ test.concurrent("the owner sees on the memory page who each pin holds for, and s
   await page.getByRole("group", { name: "Show the pins of" }).getByRole("button", { name: "Monhive" }).click();
   await page.getByText("Answer in Portuguese.").waitFor({ state: "detached" });
   expect(await page.getByText("Track the heron count.").isVisible()).toBe(true);
+  await page.getByRole("button", { name: "Unpin" }).click();
+  await page.getByRole("alertdialog", { name: "Unpin this?" }).getByRole("button", { name: "Cancel" }).click();
+  await page.getByRole("alertdialog").waitFor({ state: "detached" });
+  expect(await page.getByText("Track the heron count.").isVisible()).toBe(true);
+  await page.getByRole("button", { name: "Unpin" }).click();
+  await page.getByRole("alertdialog", { name: "Unpin this?" }).getByRole("button", { name: "Unpin" }).click();
+  await page.getByText("Track the heron count.").waitFor({ state: "detached" });
+
+  await page.goto(k.url + "/m/" + k.mon + "/tree");
+  const current = page.getByRole("tab").and(page.locator('[aria-current="page"]'));
+  await until("the tree's tab the only current one", async () => (await current.allTextContents()).join() === "Tree");
+  await page.getByRole("tab", { name: "View" }).click();
+  await until("the view's tab the only current one", async () => (await current.allTextContents()).join() === "View");
+  await k.kill();
+});
+
+test.concurrent("a notification that opens a place not in the app says so, with a way to the list", async () => {
+  const k = await Monhive.up();
+  const page = await phone(k, true);
+  await page.goto(k.url + "/");
+  await page.getByRole("heading", { name: "Mons" }).waitFor();
+  await page.evaluate(() => navigator.serviceWorker.dispatchEvent(new MessageEvent("message", { data: { go: "/nowhere" } })));
+
+  await page.getByRole("heading", { name: "Not found" }).waitFor();
+  await page.getByRole("button", { name: "Back to your mons" }).tap();
+  await page.getByRole("heading", { name: "Mons" }).waitFor();
+  await k.kill();
+});
+
+test.concurrent("the owner cancels a timer only after saying yes to it", async () => {
+  const k = await Monhive.up();
+  const t = tag();
+  await fake.next(t + ": plan", { what: "tool", calls: [["schedule", { message: "Water the plants.", cron: "0 0 1 1 *", zone: "UTC" }]] });
+  await k.tell(t + ": plan");
+  const page = await phone(k, true);
+  await page.goto(k.url + "/m/" + k.mon + "/running");
+
+  await page.getByText("Water the plants.", { exact: true }).waitFor();
+  await page.getByRole("button", { name: "Cancel the timer" }).tap();
+  await page.getByRole("alertdialog", { name: "Cancel this timer?" }).getByRole("button", { name: "Keep it" }).tap();
+  await page.getByRole("alertdialog").waitFor({ state: "detached" });
+  expect(await page.getByText("Water the plants.", { exact: true }).isVisible()).toBe(true);
+  await page.getByRole("button", { name: "Cancel the timer" }).tap();
+  await page.getByRole("alertdialog").getByRole("button", { name: "Cancel the timer" }).tap();
+  await page.getByText("Nothing runs right now.").waitFor();
   await k.kill();
 });
 
@@ -216,12 +268,12 @@ test.concurrent("the owner opens a mon's todo list from its menu, ticks what it 
 
   await page.getByRole("button", { name: "Monhive", exact: true }).click();
   await page.getByRole("menuitem", { name: "Todo 3 open" }).click();
-  await page.getByRole("group", { name: "ops" }).getByRole("button", { name: "Open: Tell the team" }).waitFor();
-  await page.getByRole("button", { name: "Doing: Rotate the keys" }).click();
-  await page.getByRole("button", { name: "Done: Rotate the keys" }).waitFor();
+  await page.getByRole("group", { name: "ops" }).getByRole("checkbox", { name: "Open: Tell the team" }).waitFor();
+  await page.getByRole("checkbox", { name: "Doing: Rotate the keys" }).click();
+  await page.getByRole("checkbox", { name: "Done: Rotate the keys" }).waitFor();
   await page.getByRole("textbox", { name: "Add an item" }).fill("Book the room");
   await page.keyboard.press("Enter");
-  await page.getByRole("button", { name: "Open: Book the room" }).waitFor();
+  await page.getByRole("checkbox", { name: "Open: Book the room" }).waitFor();
   await page.getByText("Write the notes", { exact: true }).click();
   await page.getByRole("textbox", { name: "The item" }).fill("Forget this");
   await page.getByRole("button", { name: "Cancel" }).click();
@@ -230,13 +282,16 @@ test.concurrent("the owner opens a mon's todo list from its menu, ticks what it 
   await page.getByRole("textbox", { name: "The item" }).fill("Write the release notes");
   await page.getByRole("textbox", { name: "Its topic" }).fill("ops");
   await page.getByRole("button", { name: "Save" }).click();
-  await page.getByRole("group", { name: "ops" }).getByRole("button", { name: "Open: Write the release notes" }).waitFor();
+  await page.getByRole("group", { name: "ops" }).getByRole("checkbox", { name: "Open: Write the release notes" }).waitFor();
 
   await page.reload();
-  const all = page.locator(".todo-text");
+  const all = page.getByRole("checkbox");
   await all.first().waitFor();
-  expect(await all.allTextContents()).toEqual(["Book the room", "Tell the team", "Write the release notes", "Rotate the keys"]);
-  expect(await page.getByRole("button", { name: "Done: Rotate the keys" }).isVisible()).toBe(false);
+  const names = () => all.evaluateAll((els) => els.map((e) => e.getAttribute("aria-label")));
+  expect(await names()).toEqual(["Open: Book the room", "Open: Tell the team", "Open: Write the release notes"]);
+  await page.getByRole("button", { name: /^Done/ }).click();
+  await until("the done one shown", async () => (await all.count()) === 4);
+  expect((await names()).at(-1)).toBe("Done: Rotate the keys");
   await k.kill();
 });
 
@@ -263,28 +318,28 @@ test.concurrent("the owner keeps their place in a mon's todo list as it ticks an
   await page.goto(k.url + "/m/" + k.mon + "/todo");
 
   const tops = () => Promise.all(["Draft the outline", "Proofread the draft", "Fix the login bug", "Approve the release"].map(async (x) => (await page.getByText(x, { exact: true }).boundingBox())?.y));
-  await page.getByRole("button", { name: "Waiting: Approve the release" }).waitFor();
+  await page.getByRole("checkbox", { name: "Waiting: Approve the release" }).waitFor();
   const before = await tops();
   await k.tell(t + ": go on");
-  await page.getByRole("button", { name: "Open: Index the chapters" }).waitFor();
-  await page.getByRole("button", { name: "Done: Draft the outline" }).waitFor();
+  await page.getByRole("checkbox", { name: "Open: Index the chapters" }).waitFor();
+  await page.getByRole("checkbox", { name: "Done: Draft the outline" }).waitFor();
   expect(await tops()).toEqual(before);
   expect((await page.getByText("Index the chapters", { exact: true }).boundingBox())?.y).toBeGreaterThan(before[3] ?? Infinity);
-  await page.getByRole("button", { name: "Waiting: Approve the release" }).tap();
-  await page.getByRole("button", { name: "Done: Approve the release" }).waitFor();
+  await page.getByRole("checkbox", { name: "Waiting: Approve the release" }).tap();
+  await page.getByRole("checkbox", { name: "Done: Approve the release" }).waitFor();
   await page.getByRole("heading", { name: "Todo" }).tap();
   expect(await tops()).toEqual(before);
   await page.getByRole("textbox", { name: "Add an item" }).tap();
   await page.keyboard.type("Book the room");
   await page.keyboard.press("Enter");
-  await page.getByRole("button", { name: "Open: Book the room" }).waitFor();
+  await page.getByRole("checkbox", { name: "Open: Book the room" }).waitFor();
   await page.getByRole("heading", { name: "Todo" }).tap();
   expect(await tops()).toEqual(before);
 
   await page.reload();
-  await page.getByRole("button", { name: "Open: Index the chapters" }).waitFor();
-  expect(await page.getByRole("button", { name: /^(Open|Doing|Waiting|Done): / }).evaluateAll((els) => els.map((e) => e.getAttribute("aria-label")))).toEqual(["Open: Proofread the draft", "Open: Index the chapters", "Open: Fix the login bug", "Open: Book the room"]);
-  expect(await page.locator("summary").textContent()).toBe("Done2");
+  await page.getByRole("checkbox", { name: "Open: Index the chapters" }).waitFor();
+  expect(await page.getByRole("checkbox", { name: /^(Open|Doing|Waiting|Done): / }).evaluateAll((els) => els.map((e) => e.getAttribute("aria-label")))).toEqual(["Open: Proofread the draft", "Open: Index the chapters", "Open: Fix the login bug", "Open: Book the room"]);
+  expect(await page.getByRole("button", { name: /^Done/ }).textContent()).toBe("Done2");
   await k.kill();
 });
 
@@ -365,7 +420,7 @@ test.concurrent("on a wide screen the owner's tick holds while it is sent though
   const panel = page.getByRole("complementary", { name: "The mon" });
   const running = async () => (await panel.getByRole("heading", { name: "Running" }).boundingBox())?.y;
 
-  const tick = panel.getByRole("button", { name: "Open: Check the tests" });
+  const tick = panel.getByRole("checkbox", { name: "Open: Check the tests" });
   await tick.waitFor();
   const at = await running();
   let release = () => {};
@@ -375,11 +430,11 @@ test.concurrent("on a wide screen the owner's tick holds while it is sent though
     await route.continue();
   });
   await tick.click();
-  const ticked = panel.locator("[aria-pressed][aria-label$=': Check the tests']");
+  const ticked = panel.getByRole("checkbox", { name: /: Check the tests$/ });
   await panel.locator("[aria-label='Done: Check the tests']").waitFor({ state: "attached" });
   await k.api("POST", url, { action: "update", items: [{ id: 3, text: "Ship the build today" }] });
   await panel.getByText("Ship the build today", { exact: true }).waitFor();
-  expect(await ticked.getAttribute("aria-pressed")).toBe("true");
+  expect(await ticked.isChecked()).toBe(true);
   release();
   await until("the tick is in", async () => ((await k.api("POST", url, { action: "show" })).json as { todo: Array<{ state: string }> }).todo[1].state === "done");
 
@@ -404,7 +459,7 @@ test.concurrent("a tick answered after the mon's newer list came leaves that lis
     await route.fulfill({ response });
   });
 
-  await page.getByRole("button", { name: "Open: Check the tests" }).tap();
+  await page.getByRole("checkbox", { name: "Open: Check the tests" }).tap();
   await until("the tick is in", async () => ((await k.api("POST", url, { action: "show" })).json.todo as Array<{ state: string }>)[1].state === "done");
   await k.api("POST", url, { action: "add", items: [{ text: "Tag the release" }] });
   await page.getByText("Tag the release", { exact: true }).waitFor();
@@ -414,9 +469,9 @@ test.concurrent("a tick answered after the mon's newer list came leaves that lis
   await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
 
   expect(await page.getByText("Tag the release", { exact: true }).count()).toBe(1);
-  expect(await page.getByRole("button", { name: "Open: Check the tests" }).count()).toBe(0);
+  expect(await page.getByRole("checkbox", { name: "Open: Check the tests" }).count()).toBe(0);
   await k.api("POST", url, { action: "update", items: [{ id: 2, state: "open" }] });
-  await page.getByRole("button", { name: "Open: Check the tests" }).waitFor();
+  await page.getByRole("checkbox", { name: "Open: Check the tests" }).waitFor();
   await k.kill();
 });
 
@@ -456,27 +511,95 @@ test.concurrent("on a wide screen what the owner ticks folds away once the point
   page.setDefaultTimeout(15000);
   await page.goto(k.url + "/m/" + k.mon);
   const panel = page.getByRole("complementary", { name: "The mon" });
-  const shown = () => panel.getByRole("button", { name: /^(Open|Doing|Waiting|Done): / }).evaluateAll((els) => els.map((e) => e.getAttribute("aria-label")));
-  const folded = (n: number) => until(n + " folded", async () => (await panel.locator("summary").textContent()) === "Done" + n);
+  const shown = () => panel.getByRole("checkbox", { name: /^(Open|Doing|Waiting|Done): / }).evaluateAll((els) => els.map((e) => e.getAttribute("aria-label")));
+  const folded = (n: number) => until(n + " folded", async () => (await panel.getByRole("button", { name: /^Done/ }).textContent()) === "Done" + n);
 
-  await panel.getByRole("button", { name: "Open: Check the tests" }).click();
-  await panel.getByRole("button", { name: "Done: Check the tests" }).waitFor();
+  await panel.getByRole("checkbox", { name: "Open: Check the tests" }).click();
+  await panel.getByRole("checkbox", { name: "Done: Check the tests" }).waitFor();
   await panel.getByText("Ship the build", { exact: true }).hover();
   expect(await shown()).toEqual(["Open: Write the report", "Done: Check the tests", "Open: Ship the build"]);
   await page.mouse.move(300, 400);
   await folded(1);
   expect(await shown()).toEqual(["Open: Write the report", "Open: Ship the build"]);
 
-  await panel.getByRole("button", { name: "Open: Ship the build" }).focus();
+  await panel.getByRole("checkbox", { name: "Open: Ship the build" }).focus();
   await page.keyboard.press("Space");
-  await panel.getByRole("button", { name: "Done: Ship the build" }).waitFor();
+  await panel.getByRole("checkbox", { name: "Done: Ship the build" }).waitFor();
   await panel.getByText("Write the report", { exact: true }).hover();
   await page.mouse.move(300, 400);
   expect(await shown()).toEqual(["Open: Write the report", "Done: Ship the build"]);
   await page.getByRole("textbox", { name: /^Message / }).focus();
   await folded(2);
   expect(await shown()).toEqual(["Open: Write the report"]);
+
+  await panel.getByRole("checkbox", { name: "Open: Write the report" }).click();
+  await panel.getByRole("checkbox", { name: "Done: Write the report" }).waitFor();
+  await panel.getByText("Write the report", { exact: true }).click();
+  await page.getByRole("dialog", { name: "Edit the item" }).getByRole("button", { name: "Cancel" }).click();
+  await folded(3);
+  expect(await shown()).toEqual([]);
   await ctx.close();
+  await k.kill();
+});
+
+test.concurrent("a change to a todo item that is refused says why where the owner can read it, over the item still open", async () => {
+  const k = await Monhive.up();
+  await k.api("POST", "/api/mons/" + k.mon + "/todo", { action: "add", items: [{ text: "Write the report" }] });
+  const page = await phone(k, true);
+  await page.goto(k.url + "/m/" + k.mon + "/todo");
+  await page.route("**/api/mons/*/todo", (r) => r.fulfill({ status: 400, json: { error: "The list could not be written." } }));
+
+  await page.getByText("Write the report", { exact: true }).tap();
+  await page.getByRole("textbox", { name: "The item" }).fill("Write it today");
+  await page.getByRole("button", { name: "Save" }).tap();
+  const why = page.getByText("The list could not be written.").first();
+  await why.waitFor();
+  await until("nothing over it", async () => await why.evaluate((el) => {
+    const r = el.getBoundingClientRect();
+    return document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)?.contains(el) === true;
+  }));
+  expect(await page.getByRole("textbox", { name: "The item" }).inputValue()).toBe("Write it today");
+  await k.kill();
+});
+
+test.concurrent("on a phone the mon's menu opens over a note that is up, its first places in reach", async () => {
+  const k = await Monhive.up();
+  const page = await phone(k, true);
+  await page.goto(k.url + "/m/" + k.mon);
+  await page.getByRole("textbox", { name: "Message Monhive" }).fill("/nope");
+  await page.getByRole("button", { name: "Send" }).tap();
+  await page.getByText(/is no command or skill/).first().waitFor();
+  await page.getByRole("button", { name: "Monhive", exact: true }).tap();
+  await page.getByRole("menuitem", { name: "Todo" }).tap({ timeout: 4000 });
+  await page.waitForURL("**/todo");
+  await k.kill();
+});
+
+test.concurrent("a page older than its server loads itself again, a note up or not", async () => {
+  const k = await Monhive.up();
+  const page = await phone(k, true);
+  const server = { cut: () => {}, newer: false };
+  await page.routeWebSocket(/\/ws\?/, (ws) => {
+    if (server.newer) {
+      ws.send(JSON.stringify({ $: "error", text: "", wire: 99, build: "another" }));
+      return;
+    }
+    const to = ws.connectToServer();
+    to.onMessage((d) => ws.send(d));
+    server.cut = () => {
+      server.newer = true;
+      void ws.close();
+    };
+  });
+  await page.goto(k.url + "/m/" + k.mon);
+  await page.getByRole("textbox", { name: "Message Monhive" }).fill("/nope");
+  await page.getByRole("button", { name: "Send" }).tap();
+  await page.getByText(/is no command or skill/).first().waitFor();
+  await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+
+  const again = page.waitForEvent("load");
+  server.cut();
+  await again;
   await k.kill();
 });
 
@@ -508,7 +631,7 @@ test.concurrent("the owner sees a submon's todo list folded to what it works on 
   const plan = page.getByRole("button", { name: /^Walk the shore/ });
   await plan.getByText("Walk the shore").waitFor();
   await plan.getByText("0/2").click();
-  await page.getByRole("button", { name: "Open: Count the gulls" }).click();
+  await page.getByRole("checkbox", { name: "Open: Count the gulls" }).click();
   await plan.getByText("1/2").waitFor();
   await until("the tick saved", async () => (await s.page()).todo.map((i) => i.state).join() === "doing,done");
   await k.kill();
@@ -611,8 +734,9 @@ test.concurrent("down the list of mons, on a phone and beside a chat, what waits
       const ends = [await right(b.getByLabel("1 unread")), await right(list.getByRole("link", { name: "Waiting on you 2" }).getByText("2", { exact: true }))];
       return ends.every((x) => Math.abs(x - unread_end) <= 1);
     }, 5000);
-    const said_end = await right(monhive.locator("small"));
-    expect([await right(a.locator("small")), await right(b.locator("small"))]).toEqual([said_end, said_end]);
+    const words = (l: Locator) => l.locator("[data-slot=item-description]");
+    const said_end = await right(words(monhive));
+    expect([await right(words(a)), await right(words(b))]).toEqual([said_end, said_end]);
   }
   await k.kill();
 });
@@ -631,12 +755,12 @@ test.concurrent("on a narrow phone a waiting item's long unbroken path and link 
 
   await page.goto(k.url + "/waiting");
   await page.getByRole("button", { name: "Note" }).click();
-  await page.locator(".waited .prose code").waitFor();
-  expect(await over(".waited, .waited *")).toEqual([]);
+  await page.getByRole("article").locator("code").waitFor();
+  expect(await over("article, article *")).toEqual([]);
 
   await page.goto(k.url + "/m/" + k.mon + "/todo");
   await page.getByRole("group", { name: "Answers" }).waitFor();
-  expect(await over(".todos, .todos *")).toEqual([]);
+  expect(await over("section, section *")).toEqual([]);
   await k.kill();
 });
 
@@ -736,7 +860,7 @@ function watch(whose: Record<string, string>): void {
   [w.wrong, w.frames] = [[], 0];
   const tick = () => {
     for (const page of document.querySelectorAll("section.page")) {
-      const name = page.querySelector(".tag b")?.textContent ?? "";
+      const name = page.querySelector(".isl b")?.textContent ?? "";
       const rows = [...page.querySelectorAll("[data-slot=row]")].map((el) => ({ text: el.textContent ?? "", box: el.getBoundingClientRect(), shown: el.checkVisibility({ opacityProperty: true, visibilityProperty: true }) }))
         .filter((r) => r.shown && r.box.height > 0 && r.box.bottom > 0 && r.box.top < innerHeight);
       w.frames += rows.length > 0 ? 1 : 0;
@@ -833,7 +957,7 @@ test.concurrent("the owner opens another mon as a note goes, before the next fra
   await page.goto(k.url + "/m/" + k.mon);
   await page.getByRole("textbox", { name: "Message Monhive" }).fill("/nope");
   await page.getByRole("button", { name: "Send" }).click();
-  const dismiss = page.getByRole("status").getByRole("button", { name: "Dismiss" });
+  const dismiss = page.getByLabel("Close toast");
   await dismiss.waitFor();
 
   await page.evaluate(() => void ((window as unknown as { hold: boolean }).hold = true));

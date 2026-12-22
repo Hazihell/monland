@@ -1,11 +1,16 @@
 import { CaretDownIcon, ChatCircleTextIcon, CheckIcon } from "@phosphor-icons/react";
 import { Link, useNavigate } from "@tanstack/react-router";
+import { cn } from "cn";
 import { useId, useState, type ReactNode } from "react";
 import * as Md from "../../lib/md.ts";
 import type * as App from "../../protocol/app.ts";
 import { api, failure, posting } from "./api.ts";
 import { Face } from "./Avatar.tsx";
 import { Back } from "./Back.tsx";
+import { Hint } from "./Hint.tsx";
+import {
+  Alert, AlertDescription, Button, buttonVariants, Card, CardContent, Collapsible, CollapsibleContent, CollapsibleTrigger, Empty, EmptyDescription, EmptyHeader, EmptyTitle, Spinner,
+} from "./kit/kit.ts";
 import { Blocks, short_links, Spans } from "./Markdown.tsx";
 import { note, useMonhive } from "./monhive.ts";
 import { ref_add } from "./refs.ts";
@@ -21,7 +26,7 @@ const todo = (mon: string, change: object) => api("/api/mons/:id/todo", { id: mo
 
 function Age({ since }: { since: number }): ReactNode {
   const m = Math.floor((useNow(true) - since) / MINUTE);
-  return <small>{m < 1 ? "just now" : (m < 60 ? m + "m" : m < 1440 ? Math.floor(m / 60) + "h" : Math.floor(m / 1440) + "d") + " ago"}</small>;
+  return <span>{m < 1 ? "just now" : (m < 60 ? m + "m" : m < 1440 ? Math.floor(m / 60) + "h" : Math.floor(m / 1440) + "d") + " ago"}</span>;
 }
 
 function useAdd(mon: string): (w: { id: number; text: string }, answer?: string) => void {
@@ -32,21 +37,25 @@ function useAdd(mon: string): (w: { id: number; text: string }, answer?: string)
   };
 }
 
+export function Words({ text }: { text: string }): ReactNode {
+  return <span className="[&_a:not([data-slot=badge])]:text-act-ink [&_a:not([data-slot=badge])]:underline [&_a:not([data-slot=badge])]:decoration-1 [&_a:not([data-slot=badge])]:underline-offset-[0.18em]"><Spans x={short_links(Md.md_spans(text))} /></span>;
+}
+
 export function Answers({ mon, w, off = false }: { mon: string; w: { id: number; text: string; options?: string[] }; off?: boolean }): ReactNode {
   const add = useAdd(mon);
   return w.options === undefined ? null : (
-    <div className="answers" role="group" aria-label="Answers">
-      {w.options.map((o, k) => <button key={k} type="button" className="pillbtn" disabled={off} onClick={() => add(w, o)}>{o}</button>)}
+    <div className="flex flex-wrap gap-2" role="group" aria-label="Answers">
+      {w.options.map((o, k) => <Button key={k} variant="outline" className="touch-target h-auto min-h-9 max-w-full py-1 text-left whitespace-normal text-act-ink wrap-anywhere" disabled={off} onClick={() => add(w, o)}>{o}</Button>)}
     </div>
   );
 }
 
-export function ToChat({ mon, w, off = false }: { mon: string; w: { id: number; text: string }; off?: boolean }): ReactNode {
+export function ToChat({ mon, w, variant, className, off = false }: { mon: string; w: { id: number; text: string }; variant: "outline" | "ghost"; className?: string; off?: boolean }): ReactNode {
   const add = useAdd(mon);
-  return <button type="button" className="round to-chat" aria-label="Add to chat" title="Add to chat" disabled={off} onClick={() => add(w)}><ChatCircleTextIcon size={20} /></button>;
+  return <Hint text="Add to chat"><Button variant={variant} size="icon-lg" className={cn("text-muted-foreground", className)} aria-label="Add to chat" disabled={off} onClick={() => add(w)}><ChatCircleTextIcon className="size-5" /></Button></Hint>;
 }
 
-function Card({ h, handled, tick }: { h: WaitingItem; handled: boolean; tick: () => void }): ReactNode {
+function Waited({ h, handled, tick }: { h: WaitingItem; handled: boolean; tick: () => void }): ReactNode {
   const id = useId();
   const [open, setOpen] = useState(false);
   const [text, setText] = useState<string | null | undefined>(undefined);
@@ -58,23 +67,23 @@ function Card({ h, handled, tick }: { h: WaitingItem; handled: boolean; tick: ()
     }
   };
   return (
-    <article className={"waited" + (handled ? " handled" : "")} aria-labelledby={id}>
-      <div onClick={(ev) => h.w.noted && !(ev.target instanceof Element && ev.target.closest("a, button") !== null) && flip()}>
-        <p id={id}><Spans x={short_links(Md.md_spans(h.w.text))} /></p>
-        <p className="meta">
-          <Age since={h.w.since} />
-          {h.w.noted ? <button type="button" aria-expanded={open} onClick={flip}>Note<CaretDownIcon size={13} weight="bold" /></button> : null}
-          <ToChat mon={h.mon} w={h.w} off={handled} />
-          <button type="button" className="round tick" aria-label="Done" aria-pressed={handled} disabled={handled} onClick={tick}><CheckIcon size={20} /></button>
-        </p>
-      </div>
-      {!open ? null : (
-        <div className="prose">
-          {text === undefined ? <p className="text-mid">…</p> : text === null ? <p className="text-mid">Could not read the note.</p> : <Blocks x={Md.md_parse(text)} />}
-        </div>
-      )}
-      <Answers mon={h.mon} w={h.w} off={handled} />
-    </article>
+    <Card size="sm" role="article" aria-labelledby={id} className="mx-5.5 mt-1 mb-2 gap-3">
+      <Collapsible open={open} onOpenChange={flip}>
+        <CardContent onClick={(ev) => h.w.noted && !(ev.target instanceof Element && ev.target.closest("a, button") !== null) && flip()}>
+          <p id={id} className={cn("text-pretty wrap-break-word", handled && "text-muted-foreground line-through decoration-muted-foreground/70")}><Words text={h.w.text} /></p>
+          <div className="mt-1 flex items-center gap-2 text-sm text-muted-foreground">
+            <Age since={h.w.since} />
+            {h.w.noted ? <CollapsibleTrigger render={<Button variant="ghost" size="sm" className="touch-target text-act-ink" />}>Note<CaretDownIcon weight="bold" className="size-3.5 transition-transform group-aria-expanded/button:rotate-180" /></CollapsibleTrigger> : null}
+            <ToChat mon={h.mon} w={h.w} variant="outline" className="ms-auto" off={handled} />
+            <Hint text="Done"><Button variant="outline" size="icon-lg" className={handled ? "border-ok bg-ok text-background dark:bg-ok" : "text-muted-foreground"} aria-label="Done" aria-pressed={handled} disabled={handled} onClick={tick}><CheckIcon className="size-5" /></Button></Hint>
+          </div>
+        </CardContent>
+        <CollapsibleContent className="prose px-(--card-spacing) pt-2 text-sm wrap-break-word text-muted-foreground">
+          {text === undefined ? <Spinner /> : text === null ? <Alert variant="destructive"><AlertDescription>Could not read the note.</AlertDescription></Alert> : <Blocks x={Md.md_parse(text)} />}
+        </CollapsibleContent>
+      </Collapsible>
+      {h.w.options === undefined ? null : <CardContent><Answers mon={h.mon} w={h.w} off={handled} /></CardContent>}
+    </Card>
   );
 }
 
@@ -107,18 +116,26 @@ export function Waiting(): ReactNode {
         <Back to="/" label="Back to your mons" />
         <h1>Waiting on you</h1>
       </header>
-      <div className="scroll">
-        {mons.size === 0 ? <p className="lede">Nothing waits on you. What a mon needs from you, an answer, a decision or an approval, shows here.</p> : null}
-        {[...mons].map(([mon, items]) => (
-          <div key={mon} role="group" aria-label={items[0].name} className="waits">
-            <Link to="/m/$mon" params={{ mon }}>
-              <Face picture={items[0].picture} id={mon} size={32} />
-              <b>{items[0].name}</b>
-            </Link>
-            {items.map((h) => <Card key={key(h)} h={h} handled={!waiting.has(key(h)) || ticked.has(key(h))} tick={() => tick(h)} />)}
-          </div>
-        ))}
-      </div>
+      {mons.size === 0 ? (
+        <Empty>
+          <EmptyHeader>
+            <EmptyTitle>Nothing waits on you</EmptyTitle>
+            <EmptyDescription>What a mon needs from you, an answer, a decision or an approval, shows here.</EmptyDescription>
+          </EmptyHeader>
+        </Empty>
+      ) : (
+        <div className="scroll animate-none mask-[linear-gradient(transparent,#000_1rem)]">
+          {[...mons].map(([mon, items]) => (
+            <div key={mon} role="group" aria-label={items[0].name} className="pb-2 first:pt-1">
+              <Link to="/m/$mon" params={{ mon }} className={cn(buttonVariants({ variant: "outline", size: "lg" }), "touch-target sticky top-4 z-1 mx-5.5 mt-3 mb-2 flex w-fit gap-2 ps-1 font-heading font-bold shadow-sm dark:bg-background hover:bg-popover dark:hover:bg-popover")}>
+                <Face picture={items[0].picture} id={mon} size={32} />
+                {items[0].name}
+              </Link>
+              {items.map((h) => <Waited key={key(h)} h={h} handled={!waiting.has(key(h)) || ticked.has(key(h))} tick={() => tick(h)} />)}
+            </div>
+          ))}
+        </div>
+      )}
     </section>
   );
 }
