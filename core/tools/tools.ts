@@ -699,8 +699,8 @@ export namespace Tools {
   // ends with it, as no word of its end follows
   export function done(tools: Tools, device: DeviceName, id: string, out: Out): void {
     const run = tools.devices.get(device)?.requests.get(id);
-    if (run?.request.name === "run" && out.fail && run.request.cwd !== "main" && run.request.cwd !== "") {
-      tools.mons.get(run.request.cwd)?.ran(text_of(run.request.input.tag), "gone", out.text);
+    if (run?.request.name === "run" && out.fail) {
+      [...tools.mons].find(([mon]) => mon === run.request.cwd)?.[1].ran(text_of(run.request.input.tag), "gone", out.text);
     }
     run?.end(out);
   }
