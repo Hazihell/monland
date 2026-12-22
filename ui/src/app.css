@@ -425,6 +425,12 @@
   }
 }
 
+@keyframes ebb {
+  50% {
+    opacity: 0.5;
+  }
+}
+
 @keyframes rise {
   from {
     opacity: 0;

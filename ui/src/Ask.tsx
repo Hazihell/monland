@@ -23,9 +23,13 @@ export function Ask({ hint, title, about, verb, no = "Cancel", bad = true, befor
   };
   const answer = async () => {
     setBusy(true);
-    const stays = (await yes()) === false;
+    if ((await yes()) === false) {
+      // the second click of a double click is no yes to the question that comes next
+      await new Promise((r) => setTimeout(r, 600));
+    } else {
+      setOpen(false);
+    }
     setBusy(false);
-    setOpen(stays);
   };
   const trigger = <AlertDialogTrigger render={children} />;
   return (

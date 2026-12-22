@@ -654,10 +654,35 @@ test.concurrent("archiving a submon asks first, and once more, saying why, when 
   await page.getByRole("button", { name: "Archive" }).tap();
   await page.getByRole("alertdialog", { name: "Archive rest?" }).getByRole("button", { name: "Archive" }).tap();
   const again = page.getByRole("alertdialog", { name: "Archive it anyway?" });
+  await again.getByRole("button", { name: "Archive anyway" }).dispatchEvent("click");
   await again.getByText("1 file not committed: push it first, or force. Work found nowhere else is lost for good.").waitFor();
+  await again.getByRole("button", { name: "Archive anyway" }).click({ trial: true });
   expect(await archived()).toBe(false);
   await again.getByRole("button", { name: "Archive anyway" }).tap();
   await until("the submon archived", archived);
+  await k.kill();
+});
+
+test.concurrent("a question told no while its yes is on the way stays closed, whatever the server says", async () => {
+  const k = await Monhive.up();
+  const [s] = await k.submons({ task: tag() + ": rest", name: "rest", repo: repo(), base: "main", memory: false });
+  await s.status("done");
+  const page = await phone(k, true);
+  const refuse = Promise.withResolvers<undefined>();
+  await page.route("**/archive", async (r) => { await refuse.promise; await r.fulfill({ status: 409, json: { error: "1 file not committed" } }); });
+  await page.goto(k.url + "/m/" + k.mon + "/s/" + s.id);
+  await page.getByRole("button", { name: "Archive" }).tap();
+  const ask = page.getByRole("alertdialog");
+  const sent = page.waitForRequest("**/archive");
+  await ask.getByRole("button", { name: "Archive" }).tap();
+  await sent;
+  await ask.getByRole("button", { name: "Cancel" }).tap();
+  await ask.waitFor({ state: "detached" });
+  const told = page.waitForResponse("**/archive");
+  refuse.resolve(undefined);
+  await told;
+  await page.waitForTimeout(300);
+  expect(await ask.count()).toBe(0);
   await k.kill();
 });
 
