@@ -11,7 +11,7 @@
   },
   "core/model/api.ts": {
     "no-restricted-syntax": {
-      "count": 2
+      "count": 1
     }
   },
   "core/model/code.ts": {

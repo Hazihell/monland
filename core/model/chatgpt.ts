@@ -290,11 +290,11 @@ export namespace ChatGPT {
   // one stream event, as OpenAI.read takes it; the backend's last
   // response holds no output, so its output is the items streamed
   function read(st: Sub, ev: Event, on: Emit): boolean {
-    if (ev.type === "response.output_item.done" && ev.item !== undefined) {
+    if (ev.type === "response.output_item.done") {
       st.items[ev.output_index ?? st.items.length] = ev.item;
     }
     const end = OpenAI.read(st, ev, on);
-    if (end && st.res !== null && !((st.res.output?.length ?? 0) > 0)) {
+    if (end && st.res !== null && st.res.output.length === 0) {
       st.res = { ...st.res, output: st.items.filter(Boolean) };
     }
     return end;
@@ -342,6 +342,7 @@ export namespace ChatGPT {
     // the backend routes its cache by the session-id header
     headers : (token, ask) => ({ ...headers(token), "session-id": OpenAI.session(ask), "thread-id": OpenAI.session(ask) }),
     body    : (ask, items, tools, max) => body(ask, items, tools, max),
+    event   : OpenAI.event,
     start   : (ask, items) => ({ ...OpenAI.api.start(ask, items), items: [] }),
     read    : (st, ev, on) => read(st, ev, on),
     begun   : (ev) => ev.type === "response.output_item.added",

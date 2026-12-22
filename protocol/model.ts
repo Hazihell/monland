@@ -127,6 +127,7 @@ export type VendorApi<S, E> = {
   headers : (key: string, ask: Ask) => Record<string, string>;
   body    : (ask: Ask, items: Item[], tools: Spec[], max: number) => unknown;
   start   : (ask: Ask, items: Item[]) => S;
+  event   : (sent: unknown) => E;
   read    : (st: S, ev: E, on: Emit) => boolean;
   begun   : (ev: E) => boolean;
   step    : (st: S, ask: Ask) => Step;

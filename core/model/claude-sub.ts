@@ -619,8 +619,9 @@ export namespace ClaudeSub {
       }
       const msg = r.value;
       if (msg.type === "stream_event" && msg.parent_tool_use_id === null) {
-        Anthropic.live(msg.event, emit);
-        const used = msg.event.type === "message_start" ? Anthropic.used(msg.event.message.usage ?? {}) : null;
+        const ev = Anthropic.event(msg.event);
+        Anthropic.live(ev, emit);
+        const used = ev.type === "message_start" ? Anthropic.used(ev.message.usage) : null;
         if (used !== null) {
           Api.cached(ask, used);
         }

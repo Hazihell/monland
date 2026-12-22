@@ -386,7 +386,7 @@ export namespace Api {
     };
     try {
       for await (const data of events(body)) {
-        const ev = JSON.parse(data) as E;
+        const ev = api.event(JSON.parse(data));
         timer.refresh();
         if (api.begun(ev)) {
           begun();
