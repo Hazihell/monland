@@ -115,17 +115,20 @@ const by_hand = (what: string, piece: string) => what + " made by hand: use the 
 const HAND_MADE = [
   ...Object.entries(TAGS).flatMap(([tag, piece]) => [
     `JSXOpeningElement[name.name='${tag}']:not(JSXAttribute[name.name='render'] JSXOpeningElement)` + (tag === "input" ? ":not(:has(> JSXAttribute[name.name='type'][value.value=/^(hidden|file)$/]))" : ""),
-    `CallExpression[callee.property.name='createElement'][arguments.0.value='${tag}']`,
+    `CallExpression[callee.property.name='createElement'][arguments.0.value='${tag}']`, `CallExpression[callee.name='createElement'][arguments.0.value='${tag}']`,
   ].map((selector) => ({ selector, message: by_hand("A <" + tag + ">", piece) }))),
-  ...Object.entries(ROLES).map(([roles, piece]) => ({ selector: `JSXOpeningElement[name.name=/^[a-z]/] > JSXAttribute[name.name='role'][value.value=/^(${roles})$/]`, message: by_hand("A " + roles.replaceAll("|", ", "), piece) })),
+  ...Object.entries(ROLES).map(([roles, piece]) => ({ selector: `JSXOpeningElement[name.name=/^[a-z]/] > JSXAttribute[name.name='role']:matches([value.value=/^(${roles})$/], [value.expression.value=/^(${roles})$/])`, message: by_hand("A " + roles.replaceAll("|", ", "), piece) })),
+  { selector: "JSXAttribute[name.name='style'] Property:matches([key.name='fontSize'], [key.name=/([cC]olor|^background|^fill|^stroke)$/]) > Literal.value", message: "A size or color set on the element: use a class of the kit's theme, as text-sm or text-destructive." },
   { selector: "JSXOpeningElement[name.name=/^(?!iframe$)[a-z]/] > JSXAttribute[name.name='title']", message: by_hand("A title= hint", "Tooltip, through Hint (ui/src/Hint.tsx)") },
   { selector: ":matches(CallExpression[callee.name=/^(alert|confirm|prompt)$/], CallExpression[callee.object.name=/^(window|globalThis)$/][callee.property.name=/^(alert|confirm|prompt)$/])", message: by_hand("A question or a note", "AlertDialog, through Ask (ui/src/Ask.tsx), or toast") },
 ];
 
 const COLOR = /(?<![\w&/])#(?:[\da-f]{8}|[\da-f]{6}|[\da-f]{3,4})(?![\w-])|(?<![\w-])(?:rgba?|hsla?|hwb|lab|lch|oklab|oklch)\((?!\s*from\b)/gi;
-const PALETTE = /(?<![\w-])(?:bg|text|border|ring|fill|stroke|from|via|to|outline|decoration|shadow|accent|caret|divide)-(?:white|black|(?:slate|gray|zinc|neutral|stone|red|orange|amber|yellow|lime|green|emerald|teal|cyan|sky|blue|indigo|violet|purple|fuchsia|pink|rose)-\d+)(?![\w-])/g;
-const LENGTH = /(?<![\w-])-?[a-z][a-z-]*-\[-?[\d.]+(?:px|rem)\](?!:)/g;
-const CSS_SIZE = /(?<![\w-])(?:font|font-size|border-radius):[^;{}]*?(?<![\w.])[\d.]+(?:px|rem)/g;
+const HUES = "white|black|(?:slate|gray|zinc|neutral|stone|red|orange|amber|yellow|lime|green|emerald|teal|cyan|sky|blue|indigo|violet|purple|fuchsia|pink|rose)";
+const PALETTE = new RegExp("(?<![\\w-])(?:bg|text|(?:border|divide)(?:-[a-z]{1,2})?|(?:inset-)?ring(?:-offset)?|(?:inset-|drop-|text-)?shadow|fill|stroke|from|via|to|outline|decoration|accent|caret|placeholder)-(?:(?:" + HUES + ")(?:-\\d+)?(?![\\w-])|\\[[a-z]+\\])", "g");
+const LENGTH = /(?<![\w-])(?:-?[a-z][a-z-]*-\[-?[\d.]+(?:px|rem)\](?!:)|text-\[[\d.]+(?:pt|%)\]|\[(?:font-size|border-radius):[^\]]*\])/g;
+const CSS_SIZE = /(?<![\w-])(?:(?:font|font-size|border(?:-[a-z]+)*-radius):[^;{}]*?(?<![\w.])[\d.]+(?:px|rem|pt)|font-size:\s*[a-z-]+(?=\s*[;}]))/g;
+const CSS_HUE = new RegExp("(?<![\\w-])(?:color|background|border|outline|fill|stroke)(?:-[a-z]+)*:[^;{}]*?(?<![\\w-])(?:" + HUES + ")(?![\\w-])", "g");
 const TOKEN = /(?<=[{;]\s*)--[\w-]+:[^;}]*/g;
 
 const tokens: Rule.RuleModule = {
@@ -150,11 +153,12 @@ const tokens: Rule.RuleModule = {
       return {
         Program: () => {
           colors(0, path.basename(filename) === "app.css" ? bare.replace(TOKEN, blank) : bare);
+          flag(0, bare, CSS_HUE, "A loose color", "use a token of the kit's theme, as var(--muted).");
           flag(0, bare, CSS_SIZE, "A raw size", "use the kit's scales, as var(--text-sm) or var(--radius-lg).");
         },
       };
     }
-    return { "Literal[value=/./]": words, TemplateElement: words };
+    return { "Literal[value=/./]:not(JSXAttribute[name.name='href'] Literal)": words, TemplateElement: words };
   },
 };
 
