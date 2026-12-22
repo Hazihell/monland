@@ -21,7 +21,6 @@ type Sent<Q, M> = { q: Q; m: M; taken: boolean };
 
 type Loop = {
   busy  : boolean;
-  going : Promise<void>;
   halt  : AbortController;
 };
 
@@ -69,14 +68,14 @@ type Kind<Q, M> = LoopHooks<Q, M> & InboxHooks<Q, M> & CallHooks<Q, M> & { chang
 export namespace TurnCalls {
 
   export function make<Q, M>(name: string, kind: Kind<Q, M>): TurnCalls<Q, M> {
-    return { name, kind, busy: false, going: Promise.resolve(), call: null, queue: [], wait: [], sent: [], halt: new AbortController(), live: [], calls: new Map(), later: [], limit: null, fell: null };
+    return { name, kind, busy: false, call: null, queue: [], wait: [], sent: [], halt: new AbortController(), live: [], calls: new Map(), later: [], limit: null, fell: null };
   }
 
   export function take<Q, M>(run: TurnCalls<Q, M>, q: Q): Promise<string | null> {
     const { promise, resolve } = Promise.withResolvers<string | null>();
     run.queue.push({ q, done: resolve });
     if (!run.busy) {
-      run.going = loop(run);
+      void loop(run);
       return promise;
     }
     resolve(null);
@@ -93,7 +92,7 @@ export namespace TurnCalls {
     }
     run.queue.push(...qs.map((q) => ({ q, done: () => {} })));
     if (!run.busy) {
-      run.going = loop(run);
+      void loop(run);
       return;
     }
     safe(run, () => run.kind.queued(run));
@@ -104,7 +103,7 @@ export namespace TurnCalls {
   // (MonTurn): its loop goes on from that call, made by made
   export function adopt<Q, M>(run: TurnCalls<Q, M>, made: (on: (ev: Event) => void) => ModelCall): void {
     if (!run.busy) {
-      run.going = loop(run, made);
+      void loop(run, made);
     }
   }
 
@@ -169,7 +168,7 @@ export namespace TurnCalls {
       safe(run, () => kind.finish(run));
     }
     if ((again || run.queue.length > 0) && !run.busy) {
-      run.going = loop(run);
+      void loop(run);
     }
   }
 

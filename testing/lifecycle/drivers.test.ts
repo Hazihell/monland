@@ -9,16 +9,17 @@ import type { Spec } from "../../protocol/model.ts";
 import { Setup } from "../../core/workspace/workspace.ts";
 import type { Ev, Told } from "../../protocol/hold.ts";
 import { account_signed, connect, fake, flags_asked, hold, repo, signed, tag, tell } from "../rig.ts";
+import { mon_id } from "../ids.ts";
 
 signed(DIR);
 config.config_reload();
 
 // the job of each driver, on a data folder's accounts
 const DRIVERS: Record<string, (home: string) => Omit<Launch, "dir">> = {
-  "claude-code, native": (home) => ({ ...base(home, "claude", "plan", "claude-haiku-5-5"), context: { resume: "", first: [], run: [], task: "" }, cwd: fs.mkdtempSync(path.join(os.tmpdir(), "cwd-")) }),
-  "anthropic api"      : (home) => ({ ...base(home, "claude", "key", "claude-haiku-5-5"), context: { resume: "", first: [], run: [], task: "" } }),
-  "openai api"         : (home) => ({ ...base(home, "openai", "key", "gpt-6-luna"), context: { resume: "", first: [], run: [], task: "" } }),
-  "codex"              : (home) => ({ ...base(home, "openai", "plan", "gpt-6-luna"), context: { resume: "", first: [], run: [], task: "" }, cwd: fs.mkdtempSync(path.join(os.tmpdir(), "cwd-")) }),
+  "claude-code, native": (home) => ({ ...base(home, "claude", "plan", "claude-haiku-7-1"), context: { resume: "", first: [], run: [], task: "" }, cwd: fs.mkdtempSync(path.join(os.tmpdir(), "cwd-")) }),
+  "anthropic api"      : (home) => ({ ...base(home, "claude", "key", "claude-haiku-7-1"), context: { resume: "", first: [], run: [], task: "" } }),
+  "openai api"         : (home) => ({ ...base(home, "openai", "key", "gpt-9-vega"), context: { resume: "", first: [], run: [], task: "" } }),
+  "codex"              : (home) => ({ ...base(home, "openai", "plan", "gpt-9-vega"), context: { resume: "", first: [], run: [], task: "" }, cwd: fs.mkdtempSync(path.join(os.tmpdir(), "cwd-")) }),
 };
 
 function base(home: string, provider: string, kind: "plan" | "key", model: string): Omit<Launch, "dir"> {
@@ -197,8 +198,8 @@ test.concurrent("anthropic api: a failed worktree setup is told in the first mes
   const began = evs(await hold(home, job, t + ": one", undefined, dir)).find((e) => e.k === "began");
   const resumed = { ...job, context: { resume: String(began?.sdk), first: [], run: [], task: "" } };
   const r = repo();
-  Setup.tool("setup-" + t, { repo: r, command: "echo broken-" + t + "; exit 4" });
-  Setup.arm("setup-" + t, r, fs.mkdtempSync(path.join(os.tmpdir(), "worktree-")), dir);
+  Setup.tool(mon_id("setup-" + t), { repo: r, command: "echo broken-" + t + "; exit 4" });
+  Setup.arm(mon_id("setup-" + t), { repo: r, worktree: fs.mkdtempSync(path.join(os.tmpdir(), "worktree-")), dir });
   await fake.next(t + ": two", { what: "reply", text: t + " second answer" });
   await hold(home, resumed, t + ": two", undefined, dir);
   await fake.next(t + ": three", { what: "reply", text: t + " third answer" });
@@ -293,8 +294,6 @@ test.concurrent.each([
 
 // a job no driver can run is refused before any call
 test.concurrent.each([
-  ["a model without the effort", { ...DRIVERS["openai api"](DIR), effort: "turbo" }, "gpt-6-luna has no effort turbo; one of none, low, medium, high, xhigh, max."],
-  ["no such model", { ...DRIVERS["anthropic api"](DIR), model: "claude-nine" }, "No model claude-nine on claude-api."],
   ["no such provider", { ...DRIVERS["anthropic api"](DIR), account: { provider: "acme", id: "key", kind: "key" as const, dir: null } }, "No provider acme; one of claude, openai."],
   ["Claude Code with no folder", { ...DRIVERS["claude-code, native"](DIR), cwd: null }, "Claude Code works in a folder, and this job names none."],
 ])("%s: refused", async (_what, job, why) => {

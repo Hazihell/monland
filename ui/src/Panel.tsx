@@ -3,7 +3,7 @@ import { Link } from "@tanstack/react-router";
 import { useEffect, useRef, type ReactNode } from "react";
 import { Dots } from "./Dots.tsx";
 import { useGone } from "./leaving.ts";
-import { timer_runs, type Timer } from "../../lib/timer.ts";
+import { type StoredTimer, timer_read, timer_runs } from "../../lib/timer.ts";
 import * as View from "./view.ts";
 import { clock } from "../../lib/time.ts";
 import type { BgJob } from "../../protocol/app.ts";
@@ -16,7 +16,7 @@ import { useSubmons, submon_live, SubmonRows } from "./Submons.tsx";
 // chat on a screen wide enough
 
 const NO_JOBS: BgJob[] = [];
-const NO_TIMERS: Timer[] = [];
+const NO_TIMERS: StoredTimer[] = [];
 
 // the client holds one mon at a time: its jobs, timers and context are
 // known only while it is that one
@@ -33,8 +33,8 @@ export function useGoing(mon: string): number {
   });
 }
 
-function useContext(mon: string): number | null {
-  return useMonhive((s) => (s.mon === mon && s.talk !== null ? View.conversation_percent(s.talk) : null));
+export function useContext(mon: string): number | null {
+  return useMonhive((s) => (s.mon === mon && s.talk?.meter ? View.conversation_percent(s.talk.meter) : null));
 }
 
 function Loading(): ReactNode {
@@ -61,11 +61,11 @@ export function RunList({ mon }: { mon: string }): ReactNode {
           <p>Job <span className="font-mono text-[0.84em]">{job.id}</span><small>on {job.device}</small></p>
         </div>
       ))}
-      {timers.map((timer) => (
+      {timers.map(timer_read).map((timer) => (
         <div key={timer.id} className="item">
-          {timer.run === undefined ? <AlarmIcon size={22} /> : <ClockClockwiseIcon size={22} />}
+          {timer.$ === "wake" ? <AlarmIcon size={22} /> : <ClockClockwiseIcon size={22} />}
           <p>
-            {timer.run === undefined || timer.text !== "" ? <span className="line-clamp-2 text-pretty">{timer.text}</span> : <span className="line-clamp-2 font-mono text-[0.84em]">{timer.run.command}</span>}
+            {timer.$ === "wake" || timer.label !== "" ? <span className="line-clamp-2 text-pretty">{timer.$ === "wake" ? timer.text : timer.label}</span> : <span className="line-clamp-2 font-mono text-[0.84em]">{timer.run.command}</span>}
             <small>Next {clock(Date.parse(timer.at))}</small>
             <small className="one"><Dots parts={timer.cron === null ? ["Once" + timer_runs(timer)] : [<>cron <span className="font-mono text-[0.8125rem]">{timer.cron}</span></>, timer.zone + timer_runs(timer)]} /></small>
           </p>
@@ -82,26 +82,26 @@ export function Todos({ mon }: { mon: string }): ReactNode {
 }
 
 function HeldTodos({ mon }: { mon: string }): ReactNode {
-  const [items, send] = useTodo(useMonhive((s) => s.todo), "/api/mons/" + mon + "/todo");
+  const [items, send] = useTodo(useMonhive((s) => s.todo), "/api/mons/:id/todo", mon);
   return <TodoList items={items} send={send} mon={mon} />;
 }
 
 // how full the mon's context is
 export function Context({ mon, label = false }: { mon: string; label?: boolean }): ReactNode {
   const talk = useMonhive((s) => (s.mon === mon ? s.talk : null));
-  if (talk === null) {
+  if (!talk?.meter) {
     return null;
   }
-  const full = View.conversation_percent(talk);
+  const full = View.conversation_percent(talk.meter);
   return (
     <>
       {label ? <h2 className="label pt-2">Context</h2> : null}
       <div className="px-5.5 pt-1 pb-2">
         <p><b className="font-display text-3xl font-extrabold tracking-tight tabular-nums">{full}%</b> <span className="text-mid">of its context</span></p>
         <div className="my-2 h-2 overflow-hidden rounded-full bg-raise" role="meter" aria-label="Context used" aria-valuemin={0} aria-valuemax={100} aria-valuenow={full}>
-          <div className="h-full rounded-full bg-act" style={{ width: Math.min(100, full) + "%" }} />
+          <div className="h-full rounded-full bg-act" style={{ width: full + "%" }} />
         </div>
-        <p className="text-[0.875rem] text-mid">{View.conversation_tokens(talk)}</p>
+        <p className="text-[0.875rem] text-mid">{View.conversation_tokens(talk, talk.meter)}</p>
       </div>
     </>
   );

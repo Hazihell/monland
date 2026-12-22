@@ -1,6 +1,7 @@
 import { CheckIcon, CopyIcon, ListChecksIcon, PaperclipIcon } from "@phosphor-icons/react";
 import { Link } from "@tanstack/react-router";
 import { Fragment, useEffect, useState, type CSSProperties, type ReactNode } from "react";
+import { MON_ID } from "../../lib/ids.ts";
 import * as Md from "../../lib/md.ts";
 import { media_kind, size_show, store_file } from "../../lib/media.ts";
 import { viewer_open } from "./Viewer.tsx";
@@ -8,7 +9,7 @@ import { viewer_open } from "./Viewer.tsx";
 const COPIED = 1500;
 const SHORT = 10;
 
-const TODO = /^\/m\/([a-z0-9]{1,16})\/todo#(\d+)$/;
+const TODO = new RegExp("^/m/(" + MON_ID + ")/todo#(\\d+)$");
 
 const LONG = /(\S{16,})/;
 const BREAK = /(?<=[^/]\/|\w[-_])(?=\w)|(?=[?&#]\w)/;

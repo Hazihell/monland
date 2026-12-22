@@ -8,6 +8,7 @@ import * as TeamAdmin from "../features/team-admin/team-admin.ts";
 import { SignIns } from "../features/sign-ins/sign-ins.ts";
 import { Team } from "../core/team/team.ts";
 import { Holders } from "../core/holders/holders.ts";
+import { Models } from "../core/model/model.ts";
 import * as Lock from "./lock.ts";
 import * as Service from "../core/service/service.ts";
 import * as Pins from "../features/pins/pins.ts";
@@ -21,12 +22,13 @@ import * as Http from "../core/http/http.ts";
 import * as config from "../core/config/config.ts";
 import { err_stack } from "../lib/err.ts";
 import * as Chat from "../core/chat/chat.ts";
+import { DATA_DIR } from "../lib/env.ts";
 
-const PID = config.DIR + "/server.pid";
+const PID = DATA_DIR + "/server.pid";
 
 const TOOLS: ToolDef[] = [...Search.TOOLS, TODO, SUBMON_TODO, ...Timers.MON_TIMERS, Chat.MESSAGE, Scripts.MESSAGE, Pins.PIN, SubmonTool.TOOL, NOTIFY, Holders.LIMITS, TeamAdmin.SETTINGS, TeamAdmin.MONS, ...DEVICE_TOOLS, SubmonTool.MESSAGE, SubmonTool.LEAD_TOOL, ...Timers.LEAD_TIMERS];
 
-const ROUTES: Http.Route[] = [...Chat.ROUTES, ...TeamAdmin.ROUTES, Todo.ROUTE, TeamAdmin.Settings.ROUTE, Pins.ROUTE, ...Submons.ROUTES, ...Tokens.ROUTES, ...SignIns.ROUTES, Scripts.ROUTE];
+const ROUTES: Http.Route[] = [...Chat.ROUTES, ...TeamAdmin.ROUTES, Todo.ROUTE, TeamAdmin.Settings.ROUTE, TeamAdmin.Settings.MODELS, Pins.ROUTE, ...Submons.ROUTES, ...Tokens.ROUTES, ...SignIns.ROUTES, Scripts.ROUTE];
 
 export async function serve(port: number): Promise<void> {
   Reap.start();
@@ -41,8 +43,8 @@ export async function serve(port: number): Promise<void> {
       Chat.change_all();
       Chat.team_soon();
     },
-    off        : () => config.MCP_OFF,
-    task_index : Submons.asks,
+    off        : () => config.section("mcp").off,
+    task_index : Submon.task_index,
     taken      : Submons.report,
   }, TOOLS);
   Todo.watch((id) => {
@@ -73,6 +75,7 @@ export async function serve(port: number): Promise<void> {
     return why ?? Memory.view(chat.mem, chat.mem.count, Memory.fitted(chat.mem));
   }, (mon) => Chat.get(mon)?.pick ?? null);
   TeamAdmin.Settings.watch();
+  Models.start(Chat.offer_all);
   Pins.sweeping();
   process.on("unhandledRejection", unowned);
   Http.serve(port, tools, ROUTES, Chat.LINKS);
@@ -84,9 +87,9 @@ export async function serve(port: number): Promise<void> {
     SignIns.end_all();
     Chat.end();
   });
-  console.log("monhive: serving on port " + port + " (127.0.0.1), data in " + config.DIR);
+  console.log("monhive: serving on port " + port + " (127.0.0.1), data in " + DATA_DIR);
   Service.ready("serve");
-  for (const note of [config.MCP_ENV_NOTE, config.MCP_FILE_STARTUP_NOTE]) {
+  for (const note of [config.section("mcp").notes.env, config.section("mcp").notes.file]) {
     if (note !== null) {
       console.error("monhive: " + note);
     }

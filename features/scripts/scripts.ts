@@ -6,6 +6,7 @@
 // waits on one of that mon's submons till its run is over. `monhive
 // message`, `monhive notify` and `monhive submon` (Remote) are its clients.
 
+import { SUBMON_ID } from "../../lib/ids.ts";
 import { rec } from "../../lib/json.ts";
 import { Submons } from "../submons/submons.ts";
 import { Team } from "../../core/team/team.ts";
@@ -21,6 +22,8 @@ export { Tokens } from "./tokens.ts";
 
 // the longest one wait asks for answers in (s); its client asks again
 const WAIT_MOST = 55;
+
+const SUBMON = new RegExp("^/api/script/submon/(" + SUBMON_ID + ")$");
 
 export namespace Scripts {
 
@@ -41,7 +44,7 @@ export namespace Scripts {
     if (them === null || there === undefined) {
       return { text: "No mon " + to + ". The mons: " + (Team.active().map((a) => a.name).join(", ") || "none") + ".", fail: true };
     }
-    if (them.archived !== 0) {
+    if (them.archived !== null) {
       return { text: them.name + " is archived.", fail: true };
     }
     if (text.trim() === "") {
@@ -58,10 +61,10 @@ export namespace Scripts {
       return Response.json({ error: "No token, or one revoked: a script signs in with MONHIVE_TOKEN." }, { status: 401 });
     }
     const mon = Team.get(t.mon);
-    if (mon === null || mon.archived !== 0) {
+    if (mon === null || mon.archived !== null) {
       return Response.json({ error: mon === null ? "This token's mon is gone." : mon.name + " is archived: restore it first." }, { status: 403 });
     }
-    const one = /^\/api\/script\/submon\/([0-9a-f]{8})$/.exec(p);
+    const one = SUBMON.exec(p);
     if (one !== null && req.method === "GET") {
       const s = Number(new URL(req.url).searchParams.get("wait") ?? 0);
       const ms = Math.min(Math.max(0, Number.isFinite(s) ? s : 0), WAIT_MOST) * 1000;
@@ -79,7 +82,7 @@ export namespace Scripts {
     if (!rec(args)) {
       return Response.json({ error: "A call's body is its arguments, a JSON object." }, { status: 400 });
     }
-    const out = await Tools.scripted(tools, t.mon, t.name, tool, args, req.signal);
+    const out = await Tools.scripted(tools, t.mon, t.name, { name: tool, args }, req.signal);
     return Response.json(out.fail ? { error: out.text } : { text: out.text, ...out.data }, { status: out.fail ? 409 : 200 });
   }
 

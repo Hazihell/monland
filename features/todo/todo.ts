@@ -1,14 +1,17 @@
 import { z } from "zod";
-import { TODO_STATES, type TodoItem as Item } from "../../protocol/app.ts";
+import { type Api, TODO_STATES, type TodoItem as Item } from "../../protocol/app.ts";
 import type { Block, Out } from "../../protocol/model.ts";
 import { Disk } from "../../core/disk/disk.ts";
 import { tool_def } from "../../core/tools/tools.ts";
+import { MON_ID } from "../../lib/ids.ts";
 import { input_parse } from "../../lib/input.ts";
 import { rec } from "../../lib/json.ts";
 import { Team } from "../../core/team/team.ts";
 import { posted } from "../../core/http/http.ts";
 
-type Fields = Partial<Omit<Item, "id" | "since">>;
+type Draft = { id: number; text: string; state: Item["state"]; topic: string | null; note?: string; since?: number; options?: string[] };
+
+type Fields = Partial<Omit<Draft, "id" | "since">>;
 
 function input<S extends z.ZodType, F extends z.ZodRawShape>(state: S, fields: F) {
   return z.object({
@@ -24,6 +27,14 @@ const INPUT = input(z.enum(TODO_STATES), { note: z.string().nullable().optional(
 
 const SUB_INPUT = input(z.enum(["open", "doing", "done"], { error: (issue) => (issue.input === "waiting" ? "A submon's list has no waiting items: a submon reports what needs the user, and its mon lists that." : undefined) }), {});
 
+const TEXTS = { id: z.number(), text: z.string(), topic: z.string().nullable(), note: z.string().optional() };
+const ITEM: z.ZodType<Item> = z.discriminatedUnion("state", [
+  z.looseObject({ ...TEXTS, state: z.literal("waiting"), since: z.number(), options: z.array(z.string()).optional() }),
+  z.looseObject({ ...TEXTS, state: z.enum(["open", "doing", "done"]) }),
+]);
+
+const ROW = z.object({ items: Disk.json(z.array(ITEM)), next: z.number() });
+
 type Change = z.infer<typeof INPUT>;
 
 const MOST = 100;
@@ -38,9 +49,11 @@ const OPTIONS = 4;
 
 const OPTION = 80;
 
-const MON_TODO = /^\/api\/mons\/([a-z0-9]{1,16})\/todo$/;
+const MON_TODO = new RegExp("^/api/mons/(" + MON_ID + ")/todo$");
 
 const HEAD = "Your todo list's open, doing and waiting items, as id|state|text, done ones left out (the todo tool changes it):";
+
+const UNREADABLE = "A later version of Monhive wrote this todo list and this one can't read it, so it can't be shown or changed.";
 
 const WATCHERS: Array<(whose: string) => void> = [];
 
@@ -56,10 +69,11 @@ function opened() {
 }
 
 // next: the id the next item gets; an id is never given again, so one an
-// mon or a page still holds can't name an item added since
-function read(whose: string): { items: Item[]; next: number } {
-  const row = opened().query("select items, next from todos where whose = ?").get(whose) as { items: string; next: number } | null;
-  return row === null ? { items: [], next: 1 } : { items: JSON.parse(row.items) as Item[], next: row.next };
+// mon or a page still holds can't name an item added since; null: a list
+// this version can't read
+function read(whose: string): z.infer<typeof ROW> | null {
+  const stored = opened().query("select * from todos where whose = ?").all(whose);
+  return stored.length === 0 ? { items: [], next: 1 } : Disk.readable(stored, (x) => Disk.row("todos", ROW, x))[0] ?? null;
 }
 
 function line(item: Item): string {
@@ -93,19 +107,18 @@ function fields(x: NonNullable<Change["items"]>[number]): Fields | string {
   return { ...(text === undefined ? {} : { text }), ...(x.state === undefined ? {} : { state: x.state }), ...(topic === undefined ? {} : { topic: topic === "" ? null : topic }), ...(note === undefined ? {} : { note }), ...(options === undefined ? {} : { options }) };
 }
 
-function kept(item: Item, given: Fields): Item | string {
-  const { note, since, options, ...rest } = item;
-  const waiting = item.state === "waiting";
-  if (!waiting && given.options !== undefined && given.options.length > 0) {
-    return "Options are for a waiting item.";
+function kept({ note, since, options, state, ...rest }: Draft, given: Fields): Item | string {
+  const item = { ...rest, ...(note === undefined || note === "" ? {} : { note }) };
+  if (state === "waiting") {
+    return { ...item, state, since: since ?? Date.now(), ...(options === undefined || options.length === 0 ? {} : { options }) };
   }
-  return { ...rest, ...(note === undefined || note === "" ? {} : { note }), ...(waiting ? { since: since ?? Date.now() } : {}), ...(waiting && options !== undefined && options.length > 0 ? { options } : {}) };
+  return given.options === undefined || given.options.length === 0 ? { ...item, state } : "Options are for a waiting item.";
 }
 
 export namespace Todo {
 
   export function items(whose: string): Item[] {
-    return read(whose).items;
+    return read(whose)?.items ?? [];
   }
 
   // fn: told whose list each change is to, made by its mon or the owner
@@ -114,7 +127,11 @@ export namespace Todo {
   }
 
   export function change(whose: string, args: Change): Item[] | string {
-    const { items: all, next } = read(whose);
+    const list = read(whose);
+    if (list === null) {
+      return UNREADABLE;
+    }
+    const { items: all, next } = list;
     const given = args.items ?? [];
     if (given.length > MOST || (args.ids?.length ?? 0) > MOST) {
       return "At most " + MOST + " items a call.";
@@ -200,7 +217,7 @@ export namespace Todo {
   export const ROUTE = posted(MON_TODO, (x) => asked(x, false), (given, _req, p) => {
     const id = MON_TODO.exec(p)?.[1] ?? "";
     const items = Team.get(id) === null ? "No mon " + id + "." : change(id, given);
-    return typeof items === "string" ? Response.json({ error: items }, { status: 400 }) : Response.json({ todo: items });
+    return typeof items === "string" ? Response.json({ error: items }, { status: 400 }) : Response.json({ todo: items } satisfies Api["/api/mons/:id/todo"]);
   }, (_req, p) => {
     const id = MON_TODO.exec(p)?.[1] ?? "";
     return Team.get(id) === null ? Response.json({ error: "No mon " + id + "." }, { status: 400 }) : new Response("a mon is edited with a POST", { status: 405 });

@@ -7,7 +7,7 @@ import { BODIES, DETAILS, LOOKS, type Part } from "../../lib/looks.ts";
 import { api } from "./api.ts";
 import { Avatar, look_of, look_text, Outline, type Look as Drawn, type Mood } from "./Avatar.tsx";
 import { Back, useBack } from "./Back.tsx";
-import { MOODS, useMonhive } from "./monhive.ts";
+import { MOODS, note, useMonhive } from "./monhive.ts";
 
 type Swatch = CSSProperties & { "--s": string };
 
@@ -48,7 +48,7 @@ function Editor({ mon, mon_row }: { mon: string; mon_row: MonRow }): ReactNode {
       if (error === "") {
         back();
       } else {
-        useMonhive.setState({ note: error });
+        note(error);
       }
     });
   };

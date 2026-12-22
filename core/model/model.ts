@@ -3,44 +3,25 @@
 // Which driver runs a launch: its provider's, for the kind of account it
 // runs on. A plan runs on its provider's harness (Claude Code, Codex), an
 // API key on the API, with Monhive's own loop (Loop) over the vendor's
-// wire. A model or
-// effort the provider doesn't offer is refused before any call; Claude
-// Code takes names of its own for its models too (opus), as its default.
+// wire.
 
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
-import { Anthropic } from "./anthropic.ts";
-import { ClaudeSub } from "./claude-sub.ts";
 import { Code } from "./code.ts";
 import { Codex } from "./codex.ts";
 import * as config from "../config/config.ts";
 import type { Plan, Whose } from "../../protocol/model.ts";
 import type { Driver, Launch } from "./driver.ts";
 import { Loop } from "./loop.ts";
-import { OpenAI } from "./openai.ts";
-import { LABELS, Pick, type Vendor } from "../../lib/pick.ts";
+import { PROVIDERS } from "./providers.ts";
 export { AskAI } from "./ask-ai.ts";
 export { ChatGPT } from "./chatgpt.ts";
 export { CODE_MIN, ClaudeSub } from "./claude-sub.ts";
-export { type End, type Inbox, type Io, type Launch } from "./driver.ts";
+export { LAUNCH, type End, type Inbox, type Io, type Launch } from "./driver.ts";
 export { LIFTED, LIMIT, Limit } from "./limit.ts";
+export { Models } from "./models.ts";
 export { OpenAI } from "./openai.ts";
-
-type Kind = Launch["account"]["kind"];
-
-// each provider's accounts, as the vendors the rest of Monhive names, and
-// the driver for a launch on each
-const PROVIDERS: Record<string, Record<Kind, { vendor: Vendor; driver: () => Driver; sign_in?: Plan }>> = {
-  claude: {
-    plan : { vendor: "claude-sub", driver: () => Code.native, sign_in: ClaudeSub.sign_ins },
-    key  : { vendor: "claude-api", driver: () => Loop.over(Anthropic.api, "claude-api") },
-  },
-  openai: {
-    plan : { vendor: "openai-sub", driver: () => Codex.native },
-    key  : { vendor: "openai-api", driver: () => Loop.over(OpenAI.api, "openai-api") },
-  },
-};
 
 // a provider's session id, as a file's name holds it
 const SDK = /^[\w-]{1,100}$/;
@@ -50,7 +31,7 @@ export namespace Model {
   // what a provider keeps of a native session (id sdk) once nothing will
   // resume it, removed: Claude Code's and Codex's in the account's folder,
   // the API loop's in the holder's folder (dir)
-  export function forget(account: Launch["account"], dir: string, sdk: string): void {
+  export function forget(account: Launch["account"], { dir, sdk }: { dir: string; sdk: string }): void {
     if (!SDK.test(sdk)) {
       return;
     }
@@ -58,22 +39,9 @@ export namespace Model {
     files.forEach((f) => fs.rmSync(f, { recursive: true, force: true }));
   }
 
-  // the driver for a launch, or why there's none: no such provider, or a
-  // model or effort it doesn't offer (effort "": the model's default)
   export function driver(launch: Launch): Driver | string {
     const provider = launch.account.provider;
-    if (!Object.hasOwn(PROVIDERS, provider)) {
-      return "No provider " + provider + "; one of " + Object.keys(PROVIDERS).join(", ") + ".";
-    }
-    const { vendor, driver } = PROVIDERS[provider][launch.account.kind];
-    const model = Pick.models([vendor], LABELS).find(([, m]) => m.id === launch.model)?.[1];
-    if (model === undefined && vendor !== "claude-sub") {
-      return "No model " + launch.model + " on " + vendor + ".";
-    }
-    if (model !== undefined && launch.effort !== "" && !Pick.offers(model, launch.effort)) {
-      return Pick.no_effort(model, launch.effort) + ".";
-    }
-    return driver();
+    return Object.hasOwn(PROVIDERS, provider) ? PROVIDERS[provider][launch.account.kind].driver() : "No provider " + provider + "; one of " + Object.keys(PROVIDERS).join(", ") + ".";
   }
 
   export function label(whose: Whose): string {
@@ -81,7 +49,7 @@ export namespace Model {
   }
 
   export function sign_ins(): Array<[string, Plan]> {
-    return Object.entries(PROVIDERS).flatMap(([name, { plan }]): Array<[string, Plan]> => (plan.sign_in === undefined || !config.OFFER.vendors.includes(plan.vendor) ? [] : [[name, plan.sign_in]]));
+    return Object.entries(PROVIDERS).flatMap(([name, { plan }]): Array<[string, Plan]> => (plan.sign_in === undefined || !config.section("models").offer.vendors.includes(plan.vendor) ? [] : [[name, plan.sign_in]]));
   }
 
   // the folders of the skills a provider's harness lists to its model by

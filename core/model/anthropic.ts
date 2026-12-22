@@ -1,32 +1,81 @@
+import { z } from "zod";
 import type { Ask, Block, Emit, Entry, Img, Item, Step, Spec, Use, VendorApi } from "../../protocol/model.ts";
+import * as config from "../config/config.ts";
 import { get, parse, text_of } from "../../lib/json.ts";
+import type { Model } from "../../lib/pick.ts";
+import { Listing } from "./listing.ts";
 
-type Content = {
-  type         : string;
-  text?        : string;
-  thinking?    : string;
-  signature?   : string | null;
-  citations?   : unknown;
-  id?          : string;
-  name?        : string;
-  input?       : unknown;
-  content?     : unknown;
-  tool_use_id? : string;
-};
+const TEXT  = z.string().nullish().catch(undefined);
+const PIECE = z.string().catch("");
+const COUNT = z.number().nullish().catch(undefined);
+const INDEX = z.number().catch(0);
 
-type Usage = { input_tokens?: unknown; cache_read_input_tokens?: unknown; cache_creation_input_tokens?: unknown; speed?: unknown };
+const OTHER = z.object({ type: z.literal("other") });
 
-type Delta = { type: string; thinking?: string; text?: string; signature?: string; partial_json?: string; citation?: unknown };
+const CONTENT = z.object({
+  type        : PIECE,
+  text        : TEXT,
+  thinking    : TEXT,
+  signature   : TEXT,
+  citations   : z.unknown().optional(),
+  id          : TEXT,
+  name        : TEXT,
+  input       : z.unknown().optional(),
+  content     : z.unknown().optional(),
+  tool_use_id : TEXT,
+});
 
-type Event = {
-  type           : string;
-  index?         : number;
-  message?       : { usage?: Usage };
-  content_block? : Content;
-  delta?         : Delta & { stop_reason?: string | null; stop_details?: { explanation?: string | null } | null; container?: { id: string } | null };
-  usage?         : Usage;
-  error?         : { type: string; message: string };
-};
+type Content = z.infer<typeof CONTENT>;
+
+// a block goes back to the API whole, the fields not read here too
+const BLOCK = z.looseObject({}).catch({}).transform((sent): Content => ({ ...sent, ...CONTENT.parse(sent) }));
+
+const USAGE = z.object({ input_tokens: COUNT, cache_read_input_tokens: COUNT, cache_creation_input_tokens: COUNT, speed: TEXT }).catch({});
+
+type Usage = z.infer<typeof USAGE>;
+
+const DELTA = z.discriminatedUnion("type", [
+  z.object({ type: z.literal("thinking_delta"), thinking: PIECE }),
+  z.object({ type: z.literal("text_delta"), text: PIECE }),
+  z.object({ type: z.literal("signature_delta"), signature: PIECE }),
+  z.object({ type: z.literal("input_json_delta"), partial_json: PIECE }),
+  z.object({ type: z.literal("citations_delta"), citation: z.unknown() }),
+  OTHER,
+]).catch({ type: "other" });
+
+type Delta = z.infer<typeof DELTA>;
+
+const WHY = z.object({ explanation: TEXT }).nullish().catch(undefined);
+
+const ENDED = z.object({ stop_reason: TEXT, stop_details: WHY, container: z.object({ id: z.string() }).nullish().catch(undefined) }).catch({});
+
+const EVENT = z.discriminatedUnion("type", [
+  z.object({ type: z.literal("message_start"), message: z.object({ usage: USAGE }).catch({ usage: {} }) }),
+  z.object({ type: z.literal("content_block_start"), index: INDEX, content_block: BLOCK }),
+  z.object({ type: z.literal("content_block_delta"), index: INDEX, delta: DELTA }),
+  z.object({ type: z.literal("message_delta"), delta: ENDED, usage: USAGE }),
+  z.object({ type: z.literal("message_stop") }),
+  z.object({ type: z.literal("error"), error: z.object({ type: PIECE, message: PIECE }).nullish().catch(null) }),
+  OTHER,
+]).catch({ type: "other" });
+
+type Event = z.infer<typeof EVENT>;
+
+const LEVELS = z.record(z.string(), z.unknown()).catch({}).transform((levels) => Object.keys(levels).filter((level) => get(levels[level], "supported") === true));
+
+const ROWS = z.object({ data: z.array(z.object({
+  id               : z.string(),
+  display_name     : TEXT,
+  lifecycle        : TEXT,
+  line             : TEXT,
+  max_input_tokens : COUNT,
+  capabilities     : z.object({ effort: LEVELS }).nullish().catch(null),
+})) });
+
+// the line its latest stands for the vendor's default: the API names none
+const DEFAULT_LINE = "sonnet";
+
+export const LIGHT_LINE = "haiku";
 
 // a page web_fetch read, as its citations name it: by its index among
 // those of the request and its answer
@@ -64,12 +113,17 @@ const FETCH = { type: "web_fetch_20260318", name: "web_fetch", allowed_callers: 
 
 const FAST  = "fast-mode-2026-02-01";
 
+const VERSION = "2023-06-01";
+
+// newest first
+const MODELS = "https://api.anthropic.com/v1/models?limit=1000";
+
 export namespace Anthropic {
 
   function headers(key: string, ask: Ask): Record<string, string> {
     const out: Record<string, string> = {
       "x-api-key"         : key,
-      "anthropic-version" : "2023-06-01",
+      "anthropic-version" : VERSION,
       "content-type"      : "application/json",
     };
     if (ask.speed === "fast") {
@@ -102,7 +156,7 @@ export namespace Anthropic {
       stream        : true,
       system        : [{ type: "text", text: ask.system, cache_control: HOUR }, ...(ask.own === undefined || ask.own === "" ? [] : [{ type: "text", text: ask.own }])],
       thinking      : { type: "adaptive", display: "summarized" },
-      output_config : ask.effort === "" ? undefined : { effort: ask.effort },
+      output_config : ask.effort === null ? undefined : { effort: ask.effort },
       cache_control : cache,
       tools         : defs.length > 0 ? defs : undefined,
       speed         : ask.speed === "fast" ? "fast" : undefined,
@@ -142,28 +196,32 @@ export namespace Anthropic {
     return { type: "image", source: { type: "base64", media_type: img.type, data: img.data } };
   }
 
+  export function event(sent: unknown): Event {
+    return EVENT.parse(sent);
+  }
+
   function read(st: State, ev: Event, on: Emit): boolean {
     switch (ev.type) {
       case "message_start": {
-        usage(st, ev.message?.usage ?? {});
-        st.used = used(ev.message?.usage ?? {});
+        usage(st, ev.message.usage);
+        st.used = used(ev.message.usage);
         return false;
       }
       case "content_block_start": {
-        st.blocks[ev.index ?? 0] = { type: "", ...ev.content_block };
+        st.blocks[ev.index] = ev.content_block;
         live(ev, on);
         return false;
       }
       case "content_block_delta": {
-        delta(st, ev.index ?? 0, ev.delta ?? { type: "" });
+        delta(st, ev.index, ev.delta);
         live(ev, on);
         return false;
       }
       case "message_delta": {
-        st.stop = ev.delta?.stop_reason ?? st.stop;
-        st.why  = ev.delta?.stop_details ?? st.why;
-        st.container = ev.delta?.container?.id ?? st.container;
-        usage(st, ev.usage ?? {});
+        st.stop = ev.delta.stop_reason ?? st.stop;
+        st.why  = ev.delta.stop_details ?? st.why;
+        st.container = ev.delta.container?.id ?? st.container;
+        usage(st, ev.usage);
         return false;
       }
       case "error": {
@@ -175,8 +233,7 @@ export namespace Anthropic {
   }
 
   export function used(u: Usage): State["used"] {
-    const n = (x: unknown) => (typeof x === "number" ? x : 0);
-    return typeof u.input_tokens === "number" ? { read: n(u.cache_read_input_tokens), write: n(u.cache_creation_input_tokens), input: u.input_tokens } : null;
+    return typeof u.input_tokens === "number" ? { read: u.cache_read_input_tokens ?? 0, write: u.cache_creation_input_tokens ?? 0, input: u.input_tokens } : null;
   }
 
   function usage(st: State, u: Usage): void {
@@ -187,11 +244,11 @@ export namespace Anthropic {
     const block = st.blocks[k];
     switch (delta.type) {
       case "thinking_delta": {
-        block.thinking = (block.thinking ?? "") + (delta.thinking ?? "");
+        block.thinking = (block.thinking ?? "") + delta.thinking;
         return;
       }
       case "text_delta": {
-        block.text = (block.text ?? "") + (delta.text ?? "");
+        block.text = (block.text ?? "") + delta.text;
         return;
       }
       case "signature_delta": {
@@ -199,7 +256,7 @@ export namespace Anthropic {
         return;
       }
       case "input_json_delta": {
-        st.json[k] = (st.json[k] ?? "") + (delta.partial_json ?? "");
+        st.json[k] = (st.json[k] ?? "") + delta.partial_json;
         return;
       }
       case "citations_delta": {
@@ -210,23 +267,33 @@ export namespace Anthropic {
     }
   }
 
-  export function live(ev: { type: string; content_block?: { type: string; name?: string }; delta?: Partial<Delta> & { stop_reason?: unknown } }, on: Emit): void {
-    const block = ev.content_block;
-    const delta = ev.delta;
-    if (ev.type === "content_block_start" && block?.type.endsWith("tool_use") === true) {
-      on("tool", (block.name ?? "") + " ", true);
+  export function live(ev: Event, on: Emit): void {
+    if (ev.type === "content_block_start") {
+      const { type, name } = ev.content_block;
+      if (type.endsWith("tool_use")) {
+        on("tool", (name ?? "") + " ", true);
+      }
+      if (type.endsWith("thinking")) {
+        on("mind", "", true);
+      }
+      return;
     }
-    if (ev.type === "content_block_start" && block?.type.endsWith("thinking") === true) {
-      on("mind", "", true);
+    if (ev.type !== "content_block_delta") {
+      return;
     }
-    if (delta?.type === "thinking_delta") {
-      on("mind", delta.thinking ?? "");
-    }
-    if (delta?.type === "text_delta") {
-      on("reply", delta.text ?? "");
-    }
-    if (delta?.type === "input_json_delta") {
-      on("tool", delta.partial_json ?? "");
+    switch (ev.delta.type) {
+      case "thinking_delta": {
+        on("mind", ev.delta.thinking);
+        return;
+      }
+      case "text_delta": {
+        on("reply", ev.delta.text);
+        return;
+      }
+      case "input_json_delta": {
+        on("tool", ev.delta.partial_json);
+        return;
+      }
     }
   }
 
@@ -320,10 +387,10 @@ export namespace Anthropic {
       }
       case "tool_use":
       case "server_tool_use": {
-        return { kind: "tool", text: (b.name ?? "") + " " + JSON.stringify(b.input), of: b.id };
+        return { kind: "tool", text: (b.name ?? "") + " " + JSON.stringify(b.input), of: b.id ?? undefined };
       }
     }
-    return b.type.endsWith("_tool_result") ? server_echo(c, b.tool_use_id) : null;
+    return b.type.endsWith("_tool_result") ? server_echo(c, b.tool_use_id ?? undefined) : null;
   }
 
   function server_echo(content: unknown, of: string | undefined): Entry {
@@ -353,12 +420,47 @@ export namespace Anthropic {
     return JSON.stringify(c);
   }
 
+  export function label(id: string): string {
+    return id.replace(/^claude-/, "").replace(/(\d)-(\d{1,2})(?!\d)/g, "$1.$2");
+  }
+
+  export function id(label: string): string {
+    return "claude-" + label.replaceAll(".", "-");
+  }
+
+  export const listing: Listing = {
+    account  : () => "key",
+    accounts : () => ["key"],
+    stamp    : () => (config.section("keys").anthropic === "" ? null : Listing.stamp(config.section("keys").anthropic)),
+    label,
+    id,
+    alias    : () => null,
+    light    : LIGHT_LINE,
+    refused  : (why, id) => why.includes("model: " + id),
+    list     : async (_, signal) => {
+      const { data } = await Listing.get(MODELS, { "x-api-key": config.section("keys").anthropic, "anthropic-version": VERSION }, ROWS, signal);
+      const rows = data.filter((row) => row.lifecycle !== "retired");
+      const latest: Record<string, string> = {};
+      rows.forEach(({ line, id }) => {
+        if (line) {
+          latest[line] ??= label(id);
+        }
+      });
+      const first = latest[DEFAULT_LINE] ?? rows.map((row) => label(row.id))[0];
+      return {
+        models : rows.map((row): Model => ({ label: label(row.id), name: row.display_name ?? label(row.id), id: row.id, speeds: null, efforts: row.capabilities?.effort ?? null, effort: null, window: row.max_input_tokens ?? null })),
+        latest : first === undefined ? {} : { default: first, ...latest },
+      };
+    },
+  };
+
   export const api: VendorApi<State, Event> = {
     key     : "anthropic",
     idle    : 300e3,
     url     : "https://api.anthropic.com/v1/messages",
     headers : headers,
     body    : body,
+    event   : event,
     start   : (_ask, items) => ({ blocks: [], json: [], stop: "", why: null, speed: "slow", error: null, used: null, docs: docs_of(items.flatMap((item) => (item.$ === "Turn" ? item.out : []))), container: null }),
     read    : read,
     begun   : (ev) => ev.type === "message_start",

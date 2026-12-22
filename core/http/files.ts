@@ -4,8 +4,10 @@ import * as config from "../config/config.ts";
 import type { Room } from "../memory/memory.ts";
 import { Owner } from "../auth/auth.ts";
 import { Team } from "../team/team.ts";
+import { MON_ID, SUBMON_ID } from "../../lib/ids.ts";
 import { MEDIA } from "../../lib/media.ts";
 import files from "../../ui/dist/files.ts";
+import { DATA_DIR } from "../../lib/env.ts";
 
 export const FULL = "Monhive's disk is full; try again soon.";
 const SPARE      = 2 ** 30;
@@ -28,7 +30,7 @@ for (const place of ["/settings", "/new", "/waiting"]) {
 
 // a mon's pages: /m/<id>, its /edit, /look, /running, /todo, /memory, /tree
 // and /s/<submon id>
-const MON_PAGE = /^\/m\/[a-z0-9]{1,16}(\/edit|\/look|\/running|\/todo|\/memory|\/tree|\/s\/[0-9a-f]{8})?$/;
+const MON_PAGE = new RegExp("^/m/(" + MON_ID + ")(/edit|/look|/running|/todo|/memory|/tree|/s/" + SUBMON_ID + ")?$");
 
 // vite names these by what is in them, so one never changes
 const NAMED_BY_HASH = "/assets/";
@@ -124,7 +126,7 @@ export function file(pathname: string, req: Request, opening: (mon: string | nul
 function navigated(req: Request, first: string, opening: (mon: string | null) => string): Response {
   const url = new URL(req.url);
   const signed = Owner.is(req);
-  const id = /^\/m\/([a-z0-9]{1,16})/.exec(url.pathname)?.[1] ?? null;
+  const id = MON_PAGE.exec(url.pathname)?.[1] ?? null;
   const page = INDEX.replace("<html ", `<html data-first="${first}" data-signed="${signed ? "in" : "out"}" `);
   const made = signed ? page.replace("</body>", () => `<script type="application/json" id="opening">${opening(id)}</script>\n</body>`) : page;
   const headers = { "content-type": "text/html;charset=utf-8", "cache-control": "no-store", vary: "accept-encoding" };
@@ -138,20 +140,20 @@ function navigated(req: Request, first: string, opening: (mon: string | null) =>
 }
 
 export function full(): boolean {
-  const disk = fs.statfsSync(config.DIR);
+  const disk = fs.statfsSync(DATA_DIR);
   return disk.bavail * disk.bsize < SPARE;
 }
 
 export function room(file: string, size: number | null): Room | string {
   const free = () => {
-    const disk = fs.statfsSync(config.DIR);
+    const disk = fs.statfsSync(DATA_DIR);
     return disk.bavail * disk.bsize - SPARE - held;
   };
-  const cap = file + " is over the media store's " + Math.round(config.MEDIA_MAX / 2 ** 20) + " MB (config media_mb).";
+  const cap = file + " is over the media store's " + Math.round(config.section("media").max / 2 ** 20) + " MB (config media_mb).";
   if (size !== null && !(size >= 0)) {
     return "An upload says no size it can have.";
   }
-  if (size !== null && size > config.MEDIA_MAX) {
+  if (size !== null && size > config.section("media").max) {
     return cap;
   }
   if (size !== null && size > free()) {
@@ -161,7 +163,7 @@ export function room(file: string, size: number | null): Room | string {
   held += mine;
   return {
     take(n) {
-      if (got + n > (size ?? config.MEDIA_MAX)) {
+      if (got + n > (size ?? config.section("media").max)) {
         return size === null ? cap : file + " is longer than its upload said.";
       }
       if (size === null && n > free()) {

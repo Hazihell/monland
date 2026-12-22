@@ -87,14 +87,14 @@ test.concurrent("submon start --wait prints its result; one a script starts repo
   await fake.next(t + ": loud", { what: "reply", text: "loud-" + t });
   await fake.next(t + ": slow", { what: "stall", ms: 25000 });
 
-  const quiet = await monhive(k, secret, ["submon", "start", "--wait", "--name", "quiet", "--model", "haiku-5.5", "--task", "-"], t + ": quiet");
+  const quiet = await monhive(k, secret, ["submon", "start", "--wait", "--name", "quiet", "--model", "haiku-7.1", "--task", "-"], t + ": quiet");
   expect([quiet.code, quiet.out]).toEqual([0, "quiet-" + t + "\n"]);
-  const loud = await monhive(k, secret, ["submon", "start", "--wait", "--name", "loud", "--model", "haiku-5.5", "--report", "mon", "--task", "-"], t + ": loud");
+  const loud = await monhive(k, secret, ["submon", "start", "--wait", "--name", "loud", "--model", "haiku-7.1", "--report", "mon", "--task", "-"], t + ": loud");
   expect([loud.code, loud.out]).toEqual([0, "loud-" + t + "\n"]);
   await until("loud's done wake", async () => await said(k, "[Submon loud] done: loud-" + t) === 1);
   expect(await said(k, "[Submon quiet]")).toBe(0);
 
-  const slow = monhive(k, secret, ["submon", "start", "--wait", "--name", "slow", "--model", "haiku-5.5", "--task", "-"], t + ": slow");
+  const slow = monhive(k, secret, ["submon", "start", "--wait", "--name", "slow", "--model", "haiku-7.1", "--task", "-"], t + ": slow");
   await until("slow at work", async () => (await fake.seen(t + ": slow")).length > 0);
   expect((await monhive(k, secret, ["submon", "stop", "slow"])).code).toBe(0);
   const stopped = await slow;
@@ -107,7 +107,7 @@ test.concurrent("an ephemeral submon is archived once its run is over, its folde
   const { secret } = await token(k, "eph");
   await fake.next(t + ": brief", { what: "reply", text: "kept-" + t });
 
-  const r = await script_call(k, secret, "POST", "/api/script/submon", { action: "start", tasks: [{ task: t + ": brief", name: "eph", model: "haiku-5.5", ephemeral: true }] });
+  const r = await script_call(k, secret, "POST", "/api/script/submon", { action: "start", tasks: [{ task: t + ": brief", name: "eph", model: "haiku-7.1", ephemeral: true }] });
   const id = String(((r.json.started as Json[])[0]).id);
   const page = await until("its archive", async () => {
     const p = (await k.api("GET", "/api/submons/" + id)).json;
@@ -132,7 +132,7 @@ test.concurrent("a bare submon is told its brief and how to report, and offered 
     return pins.includes("pin-" + t) && pins.includes("other-" + t);
   });
   const { secret } = await token(k, "lean");
-  const start = (name: string, parts: string[]) => script_call(k, secret, "POST", "/api/script/submon", { action: "start", tasks: [{ task: t + ": " + name, name, model: "haiku-5.5", parts }] });
+  const start = (name: string, parts: string[]) => script_call(k, secret, "POST", "/api/script/submon", { action: "start", tasks: [{ task: t + ": " + name, name, model: "haiku-7.1", parts }] });
   expect((await start("bare", [])).status).toBe(200);
   expect((await start("pinned", ["pins"])).status).toBe(200);
   expect((await start("viewed", ["view", "pins"])).status).toBe(200);

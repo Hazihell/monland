@@ -5,6 +5,7 @@ import { text_of } from "../../lib/json.ts";
 import type { Whose, SignInState } from "../../protocol/model.ts";
 import type { SignInLine as Line } from "../../protocol/app.ts";
 import { post } from "../../lib/post.ts";
+import { DAY, moment_said } from "../../lib/time.ts";
 import { api } from "./api.ts";
 
 type Step =
@@ -15,8 +16,6 @@ type Step =
   | { $: "failed"; why: string };
 
 const CLOSED: Step = { $: "closed" };
-
-const DAY = 864e5;
 
 const WEEK = 7 * DAY;
 
@@ -74,10 +73,6 @@ export function SignIn({ whose, place }: { whose: Whose; place: string }): React
   );
 }
 
-function when(at: number): string {
-  return new Date(at).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
-}
-
 function left(at: number): string {
   const days = (calendar_day(at) - calendar_day(Date.now())) / DAY;
   return days < 1 ? "today" : days === 1 ? "tomorrow" : "in " + days + " days";
@@ -90,10 +85,10 @@ function calendar_day(at: number): number {
 
 function said(s: SignInState): string {
   return s.$ === "out" ? "Not signed in."
-    : s.$ === "ended" ? "Its sign-in ended" + (s.ended === null ? "." : " " + when(s.ended) + ".")
+    : s.$ === "ended" ? "Its sign-in ended" + (s.ended === null ? "." : " " + moment_said(s.ended) + ".")
     : s.ends === null ? "Signed in."
-    : soon(s) ? "Its sign-in ends " + left(s.ends) + ", on " + when(s.ends) + "."
-    : "Signed in till " + when(s.ends) + ".";
+    : soon(s) ? "Its sign-in ends " + left(s.ends) + ", on " + moment_said(s.ends) + "."
+    : "Signed in till " + moment_said(s.ends) + ".";
 }
 
 function soon(s: SignInState): boolean {

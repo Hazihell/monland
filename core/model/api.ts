@@ -1,4 +1,5 @@
-import { type Ask, type Back, type Block, BUSY, type Emit, type End, type Entry, type Event, type Item, type Out, type Say, type Spec, type Step, TOO_LONG, TRIES, type ModelCall, type Use, type VendorApi } from "../../protocol/model.ts";
+import { z } from "zod";
+import { type Ask, type Back, type Block, broke, BUSY, type Emit, type End, type Entry, type Event, type Failure, type Item, type Out, type Say, type Spec, type Step, TOO_LONG, TRIES, type ModelCall, type Use, type VendorApi } from "../../protocol/model.ts";
 import { Anthropic } from "./anthropic.ts";
 import { OpenAI } from "./openai.ts";
 import { ChatGPT } from "./chatgpt.ts";
@@ -9,15 +10,18 @@ import { DeviceTools } from "../devices/devices.ts";
 import { Prefix, type Flight } from "./prefix.ts";
 import { Prompts } from "../team/team.ts";
 import * as config from "../config/config.ts";
-import { err_why } from "../../lib/err.ts";
+import { err_why, misread } from "../../lib/err.ts";
 import { limit_reset } from "../../lib/time.ts";
-import { get, text_of } from "../../lib/json.ts";
+import { get, parse, rec, text_of } from "../../lib/json.ts";
+import { backoff } from "../../lib/wait.ts";
+import { json_as } from "../write/write.ts";
 
 type Doing = {
   ask   : Ask;
   on    : (ev: Event) => void;
   abort : AbortController;
-  end   : End;
+  acted : boolean;
+  note? : string;
   limit : Limit;
 };
 
@@ -25,13 +29,9 @@ type Room = { holders: number; retrying: number; wait: Array<() => void> };
 
 type Seat = { model: string; room: string; yields: boolean; held: boolean };
 
-type Part = { type: string; text?: string; mimeType?: string; data?: string };
-
-type Listed = { tools: { name: string; description: string; inputSchema: object }[]; notes?: unknown };
-
-type Called = { content: Part[]; isError?: boolean };
-
-type Rpc = { "tools/list": Listed; "tools/call": Called };
+const ANSWER = z.object({ result: z.unknown(), error: z.object({ message: z.string() }).optional() });
+const LISTED = z.object({ tools: z.array(z.object({ name: z.string(), description: z.string(), inputSchema: z.custom<object>(rec) })), notes: z.array(z.string()).default([]) });
+const CALLED = z.object({ content: z.array(z.object({ type: z.string(), text: z.string().optional(), mimeType: z.string().optional(), data: z.string().optional() })), isError: z.boolean().default(false) });
 
 const MAX   = 128000;
 
@@ -55,36 +55,20 @@ export namespace Api {
   }
 
   export function ask(ask: Ask, on: (ev: Event) => void): ModelCall {
-    const end: End = { ok: false, text: "" };
     const abort = new AbortController();
-    const run: Doing = { ask, on, abort, end, limit: Limit.make(ask, on, abort.signal) };
+    const run: Doing = { ask, on, abort, acted: false, limit: Limit.make(ask, on, abort.signal) };
     const wake = () => run.limit.poke();
-    const stop = () => {
-      end.text = "stopped";
-      run.abort.abort();
-    };
-    const done = (async () => {
-      try {
-        if (ask.vendor === "claude-api") {
-          await loop(Anthropic.api, run);
-        } else if (ask.vendor === "openai-sub") {
-          await loop(ChatGPT.api, run);
-        } else {
-          await loop(OpenAI.api, run);
-        }
-      } catch (err) {
-        end.text ||= err_why(err);
-      }
-      end.ok = end.ok && !run.abort.signal.aborted;
-      return end;
-    })();
+    const stop = () => abort.abort();
+    const done = (ask.vendor === "claude-api" ? loop(Anthropic.api, run) : ask.vendor === "openai-sub" ? loop(ChatGPT.api, run) : loop(OpenAI.api, run))
+      .catch((err: unknown) => broke(err_why(err), run.acted))
+      .then((end) => ({ ...(abort.signal.aborted ? broke("stopped") : end), note: run.note }));
     return { wake, stop, done };
   }
 
-  async function loop<S, E>(api: VendorApi<S, E>, run: Doing): Promise<void> {
-    const { ask, on, end } = run;
+  async function loop<S, E>(api: VendorApi<S, E>, run: Doing): Promise<End> {
+    const { ask, on } = run;
     const signal = run.abort.signal;
-    const key = api.auth ? "" : config.KEYS[api.key];
+    const key = api.auth ? "" : config.section("keys")[api.key];
     if (!key && !api.auth) {
       throw new Error("no API key: set " + api.key.toUpperCase() + "_API_KEY");
     }
@@ -96,41 +80,35 @@ export namespace Api {
       const stepped = await step(api, run, key, (max) => api.body(ask, items, tools, max), items);
       entries_queued_till_started(stepped).forEach(on);
       if (stepped.stop === "down" || stepped.stop === "lost" || stepped.stop === "fail") {
-        end.text ||= stepped.refusal?.say ?? said(stepped.why);
-        end.why = stepped.why;
-        end.long = stepped.stop !== "lost" && TOO_LONG.test(stepped.why);
-        end.stop = stepped.stop;
-        end.off = stepped.off;
-        end.until = stepped.refusal?.until;
-        end.limits = stepped.limits;
-        return;
+        const long = stepped.stop !== "lost" && TOO_LONG.test(stepped.why);
+        const failure: Failure = stepped.limit ?? (stepped.stop === "down" ? { $: "down", off: stepped.off === true } : { $: stepped.stop });
+        return { ok: false, text: stepped.refusal?.say ?? said(stepped.why), why: stepped.why, acted: run.acted, long, failure };
       }
       items.push({ $: "Turn", out: stepped.out, open: stepped.open, container: stepped.container });
-      end.note = stepped.note || end.note;
+      run.note = stepped.note || run.note;
       if (stepped.stop === "again") {
         continue;
       }
       const backs: Back[] = [];
       for (const tool_use of stepped.uses) {
         if (signal.aborted) {
-          return;
+          return broke("stopped");
         }
-        end.acted = true;
+        run.acted = true;
         on({ $: "Start", of: tool_use.id });
         const out = await use(run, tools, tool_use);
         on({ $: "Entry", kind: "echo", text: (out.fail ? "error: " : "") + out.text, of: tool_use.id });
         backs.push({ id: tool_use.id, out });
       }
       if (signal.aborted) {
-        return;
+        break;
       }
       if (backs.length === 0) {
-        end.ok   = true;
-        end.text = stepped.entries.filter((e) => e.kind === "reply").map((e) => e.text).join("\n\n");
-        return;
+        return { ok: true, text: stepped.entries.filter((e) => e.kind === "reply").map((e) => e.text).join("\n\n") };
       }
       items.push({ $: "Back", backs });
     }
+    return broke("stopped");
   }
 
   export async function step<S, E>(api: VendorApi<S, E>, run: Doing, key: string, make: (max: number) => unknown, items: Item[]): Promise<Step> {
@@ -173,14 +151,14 @@ export namespace Api {
         }
         take_seat(seat, step.why);
         if (limit) {
-          const off = await Limit.hit(run.limit, step.until ?? limit_reset(res, Date.now()), run.end.acted === true, step.why);
+          const off = await Limit.hit(run.limit, step.until ?? limit_reset(res, Date.now()), run.acted, step.why);
           if (off !== null) {
-            return { ...step, stop: "down", off: true, refusal: { why: off.why, say: off.say, until: off.until }, limits: off.limits };
+            return { ...step, stop: "down", off: true, refusal: { why: off.why, say: off.say }, limit: off.limit };
           }
           continue;
         }
         const after = Number(res?.headers.get("retry-after") ?? "");
-        const ms = (after > 0 ? after : 2 ** k) * 1e3;
+        const ms = after > 0 ? after * 1e3 : backoff(k);
         Limit.busy(run.on, ms);
         await DeviceTools.nap(ms, signal);
       }
@@ -379,13 +357,9 @@ export namespace Api {
   // errors are {error: {message}}, the ChatGPT backend's some {detail}),
   // else the start of its body
   function reason(body: string): string {
-    try {
-      const json: unknown = JSON.parse(body);
-      const why = get(get(json, "error"), "message") ?? get(json, "detail");
-      return typeof why === "string" ? why : body.slice(0, 2000);
-    } catch {
-      return body.slice(0, 2000);
-    }
+    const json = parse(body);
+    const why = get(get(json, "error"), "message") ?? get(json, "detail");
+    return typeof why === "string" ? why : body.slice(0, 2000);
   }
 
   // a refusal a usage limit's reset ends: a 429, but OpenAI's
@@ -410,7 +384,7 @@ export namespace Api {
     };
     try {
       for await (const data of events(body)) {
-        const ev = JSON.parse(data) as E;
+        const ev = api.event(JSON.parse(data));
         timer.refresh();
         if (api.begun(ev)) {
           begun();
@@ -473,18 +447,14 @@ export namespace Api {
     if (!run.ask.server) {
       return { tools: [], notes: [] };
     }
-    const list = await rpc(run.ask.server, run.abort.signal, "tools/list", { notes: true });
+    const list = await rpc(run.ask.server, run.abort.signal, "tools/list", { notes: true }, LISTED);
     const tools = list.tools.map((t) => ({ name: t.name, info: t.description, schema: t.inputSchema }));
-    return { tools, notes: notes_of(list) };
+    return { tools, notes: list.notes };
   }
 
   // the notes alone, for a caller that lists the tools itself (ClaudeSub)
   export async function notes(server: string, signal: AbortSignal): Promise<string[]> {
-    return notes_of(await rpc(server, signal, "tools/list", { notes: true }));
-  }
-
-  function notes_of(list: Listed): string[] {
-    return Array.isArray(list.notes) ? list.notes.map(String) : [];
+    return (await rpc(server, signal, "tools/list", { notes: true }, LISTED)).notes;
   }
 
   // the request's blocks with the tools' notes before its last
@@ -501,12 +471,12 @@ export namespace Api {
   }
 
   async function call(run: Doing, name: string, input: unknown): Promise<Out> {
-    const res = await rpc(run.ask.server, run.abort.signal, "tools/call", { name, arguments: input });
+    const res = await rpc(run.ask.server, run.abort.signal, "tools/call", { name, arguments: input }, CALLED);
     const imgs = res.content.flatMap((part) => (part.type === "image" ? [{ type: part.mimeType ?? "", data: part.data ?? "" }] : []));
-    return { text: show(res.content), fail: res.isError === true, imgs };
+    return { text: show(res.content), fail: res.isError, imgs };
   }
 
-  async function rpc<M extends keyof Rpc>(server: string, signal: AbortSignal, method: M, params: unknown): Promise<Rpc[M]> {
+  async function rpc<T>(server: string, signal: AbortSignal, method: string, params: unknown, result: z.ZodType<T>): Promise<T> {
     const res = await fetch(server, {
       method  : "POST",
       headers : { "content-type": "application/json" },
@@ -514,11 +484,15 @@ export namespace Api {
       signal,
       timeout : false,
     } as RequestInit);
-    const msg = (await res.json()) as { result: Rpc[M]; error?: { message: string } };
+    const msg = json_as("the answer to " + method, ANSWER, await res.text());
     if (msg.error) {
       throw new Error(method + ": " + msg.error.message);
     }
-    return msg.result;
+    const got = result.safeParse(msg.result);
+    if (!got.success) {
+      throw new Error("this version can't read the answer to " + method + ": " + misread(got.error));
+    }
+    return got.data;
   }
 
 }

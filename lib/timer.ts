@@ -1,17 +1,25 @@
-import { parse, rec } from "./json.ts";
 import { delivery_text } from "./delivery.ts";
+import { type DeviceName, short_id, type TimerId, type TokenId } from "./ids.ts";
 
 // a run timer's job: its command, run on device as a background job with
 // its mon's token in its environment, waking no one; its mon is told once
 // tell runs in a row failed (failed: how many have; told: it was, since the
 // last run that didn't fail); owed: the time of a run that waits for its
 // device, offline then, or null
-type Run = { device: string; command: string; tell: number; failed: number; told: boolean; owed: string | null };
+type Run = { device: DeviceName; command: string; tell: number; failed: number; told: boolean; owed: string | null };
 
-// text: a wake timer's message, a run timer's label ("": its command)
-export type Timer = { id: string; text: string; at: string; cron: string | null; zone: string; run?: Run };
+type Times = { id: TimerId; at: string; cron: string | null; zone: string };
 
-type Given = { message?: string; at?: string; cron?: string; zone: string; action?: "wake" | "run"; device?: string; command?: string; failures?: number };
+// label: "" shows its command
+export type RunTimer = Times & { $: "run"; label: string; run: Run };
+
+export type Timer = (Times & { $: "wake"; text: string }) | RunTimer;
+
+// as it's stored and sent, which an older version reads and has written:
+// a run timer's label is its text
+export type StoredTimer = Times & { text: string; run?: Run };
+
+type Given = { message?: string; at?: string; cron?: string; zone: string; action?: "wake" | "run"; device?: DeviceName; command?: string; failures?: number };
 
 type Cron = { sets: Array<Set<number>>; day: boolean; week: boolean };
 
@@ -221,15 +229,16 @@ export function timer_new(args: Given, now: number): Timer | string {
   if (ms <= now) {
     return wall_show(ms, zone) + " " + zone + " has passed; it is " + wall_show(now, zone) + " there now.";
   }
-  const id = crypto.randomUUID().slice(0, 6);
-  return { id, text, at: new Date(ms).toISOString(), cron: cron === null ? null : cron.trim(), zone, ...(run === null ? {} : { run }) };
+  const id = short_id(6) as TimerId;
+  const times = { id, at: new Date(ms).toISOString(), cron: cron === null ? null : cron.trim(), zone };
+  return run === null ? { ...times, $: "wake", text } : { ...times, $: "run", label: text, run };
 }
 
 function run_new(args: Given): Run | string {
-  const device = (args.device ?? "").trim();
+  const device = args.device;
   const command = (args.command ?? "").trim();
   const tell = args.failures ?? TELL;
-  if (device === "") {
+  if (device === undefined || device === "") {
     return "A run timer needs device: the device its command runs on.";
   }
   if (command === "" || command.length > TEXT) {
@@ -241,7 +250,7 @@ function run_new(args: Given): Run | string {
   return { device, command, tell, failed: 0, told: false, owed: null };
 }
 
-function timer_after(t: Timer, now: number): Timer | null {
+function timer_after<T extends Timer>(t: T, now: number): T | null {
   const read = t.cron === null ? null : cron_read(t.cron);
   const next = read === null || typeof read === "string" ? null : cron_next(read, t.zone, now);
   return next === null ? null : { ...t, at: new Date(next).toISOString() };
@@ -250,31 +259,43 @@ function timer_after(t: Timer, now: number): Timer | null {
 export function timer_say(t: Timer, now: number): string {
   const due = Date.parse(t.at);
   const late = now - due > LATE ? "\n\n(Due " + wall_show(due, t.zone) + " " + t.zone + "; it came late, at " + wall_show(now, t.zone) + ".)" : "";
-  return delivery_text("timer", t.id, t.text + late);
+  return delivery_text("timer", t.id, (t.$ === "wake" ? t.text : t.label) + late);
 }
 
 // a run timer's job's tag: the timer, its run's token, whether it runs
 // once, its device; told back by the device as the job ends
-export type Tag = { timer: string; run: string; once: boolean; device: string };
+export type Tag = { timer: TimerId; run: TokenId; once: boolean; device: DeviceName };
 
-export function tag_read(text: string): Tag | null {
-  const x = parse(text);
-  return rec(x) && typeof x.timer === "string" && typeof x.run === "string" && typeof x.device === "string" ? { timer: x.timer, run: x.run, once: x.once === true, device: x.device } : null;
+export function timer_read({ text, run, ...t }: StoredTimer): Timer {
+  return run === undefined ? { ...t, $: "wake", text } : { ...t, $: "run", label: text, run };
+}
+
+export function timer_stored(timer: Timer): StoredTimer {
+  if (timer.$ === "wake") {
+    const { $: _, id, text, ...t } = timer;
+    return { id, text, ...t };
+  }
+  const { $: _, id, label, ...t } = timer;
+  return { id, text: label, ...t };
+}
+
+export function timer_owes(t: Timer): t is RunTimer {
+  return t.$ === "run" && t.run.owed !== null;
 }
 
 // a once run timer whose run waits for its device: due no more
 export function timer_waits(t: Timer): boolean {
-  return t.cron === null && t.run !== undefined && t.run.owed !== null;
+  return t.cron === null && timer_owes(t);
 }
 
 // a timer that came due at at, as it's kept: a wake timer's next time
 // (null: none); a run timer's too, owing the run due now (fresh: not
 // started before) or the one it owed; a once run timer stays till its run
 export function timer_fired(t: Timer, at: number, fresh: boolean): Timer | null {
-  const next = timer_after(t, at);
-  if (t.run === undefined) {
-    return next;
+  if (t.$ === "wake") {
+    return timer_after(t, at);
   }
+  const next = timer_after(t, at);
   const owed = fresh ? t.at : t.run.owed;
   const kept = next ?? (owed === null ? null : t);
   return kept === null ? null : { ...kept, run: { ...t.run, owed } };
@@ -282,13 +303,13 @@ export function timer_fired(t: Timer, at: number, fresh: boolean): Timer | null 
 
 // a run timer whose owed run started, or was skipped: a cron's owes none,
 // a once one is gone
-export function timer_started(t: Timer & { run: Run }): Timer | null {
+export function timer_started(t: RunTimer): RunTimer | null {
   return t.cron === null ? null : { ...t, run: { ...t.run, owed: null } };
 }
 
 // a run timer's run ended: ok, or failed; tell: its mon is told now, its
 // failures in a row having come to its number since it was last told
-export function timer_ran(t: Timer & { run: Run }, ok: boolean): { timer: Timer & { run: Run }; tell: boolean } {
+export function timer_ran(t: RunTimer, ok: boolean): { timer: RunTimer; tell: boolean } {
   const failed = ok ? 0 : t.run.failed + 1;
   const tell = !ok && !t.run.told && failed >= t.run.tell;
   return { timer: { ...t, run: { ...t.run, failed, told: !ok && (t.run.told || tell) } }, tell };
@@ -303,16 +324,15 @@ export function timer_failed(t: { id: string; cron: string | null; run: Pick<Run
 
 export function timer_when(t: Timer): string {
   const next = wall_show(Date.parse(t.at), t.zone) + " " + t.zone;
-  const owed = t.run?.owed ?? null;
-  const when = t.cron === null ? (owed !== null ? "once, due " + next : "once, " + next) : "cron " + t.cron + ", next " + next;
+  const when = t.cron === null ? (timer_owes(t) ? "once, due " + next : "once, " + next) : "cron " + t.cron + ", next " + next;
   return when + timer_runs(t);
 }
 
 export function timer_runs(t: Timer): string {
-  return t.run === undefined ? "" : ", runs on " + t.run.device + (t.run.owed !== null ? " (a run waits for it to be open)" : "") + (t.run.failed > 0 ? ", " + t.run.failed + " failed in a row" : "");
+  return t.$ === "wake" ? "" : ", runs on " + t.run.device + (t.run.owed !== null ? " (a run waits for it to be open)" : "") + (t.run.failed > 0 ? ", " + t.run.failed + " failed in a row" : "");
 }
 
 export function timer_line(t: Timer): string {
-  const what = t.run === undefined ? t.text : "run " + JSON.stringify(t.run.command) + (t.text === "" ? "" : " (" + t.text + ")");
+  const what = t.$ === "wake" ? t.text : "run " + JSON.stringify(t.run.command) + (t.label === "" ? "" : " (" + t.label + ")");
   return t.id + ": " + timer_when(t) + ": " + what.replace(/\s+/g, " ");
 }

@@ -11,6 +11,7 @@ import * as fs from "node:fs";
 import { Client } from "../../core/devices/devices.ts";
 import { err_why } from "../../lib/err.ts";
 import { get, list, str } from "../../lib/json.ts";
+import { ENV } from "../../lib/env.ts";
 
 type Said = { status: number; body: unknown };
 
@@ -48,7 +49,7 @@ function text(given: string): string {
 
 async function call(method: "GET" | "POST", p: string, body?: object): Promise<Said> {
   const base = Client.server(undefined, Client.read());
-  const token = process.env.MONHIVE_TOKEN ?? "";
+  const token = ENV.MONHIVE_TOKEN ?? "";
   if (token === "") {
     throw new Error("no MONHIVE_TOKEN: make one with `monhive token create --mon <mon>`, or in the app's settings");
   }

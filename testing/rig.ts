@@ -10,8 +10,10 @@ import type { Launch } from "../core/model/model.ts";
 import { Hold } from "../core/holders/holders.ts";
 import { delivery_text } from "../lib/delivery.ts";
 import { VERSION } from "../protocol/hold.ts";
-import { type MonRow, type SubmonRow, WIRE } from "../protocol/app.ts";
+import type { MonRow, State, SubmonRow } from "../protocol/app.ts";
 import { get } from "../lib/json.ts";
+import type { Vendor } from "../lib/pick.ts";
+import { claude_code } from "./fake/claude.ts";
 import { ACCOUNT, EMAIL, type Order } from "./fake/server.ts";
 
 export const ROOT = path.resolve(import.meta.dir, "..");
@@ -41,7 +43,7 @@ export function write(via: Via, file: string, content: string): [string, unknown
 
 // a submon task's model for via: Codex's on its ChatGPT plan for codex
 export function model(via: Via): Record<string, string> {
-  return via === "codex" ? { model: "gpt-6-luna" } : {};
+  return via === "codex" ? { model: "gpt-9-vega" } : {};
 }
 
 // the servers and devices a test file started, killed after it
@@ -91,6 +93,9 @@ export const fake = {
     const r = (await (await fetch(CONTROL + "/last?match=" + encodeURIComponent(match))).json()) as { log: Array<{ said: Array<{ role: string; text: string }> }> };
     return r.log[0]?.said ?? [];
   },
+  async list(vendor: Vendor, own: string, models: string[] | "garbled" | null, wait = 0): Promise<void> {
+    await fetch(CONTROL + "/models", { method: "POST", body: JSON.stringify({ vendor, own, models, wait }) });
+  },
   // the usage limits a test's order set to reset at until reset now
   async lift(until: number): Promise<void> {
     await fetch(CONTROL + "/lift?until=" + until);
@@ -125,10 +130,16 @@ function port(): number {
 // no Claude Code and a usage limit on claude-sub doesn't stop them: work
 // submons (submons()) run Claude Code on claude-sub all
 // the same. A test of the chat on claude-sub passes SUB.
-const CHAT = "openai-api:gpt-6-luna:low:slow";
-const SUB_MODEL = "claude-sub:haiku-5.5:low:slow";
+const CHAT = "openai-api:gpt-9-vega:low:slow";
+const SUB_MODEL = "claude-sub:haiku-7.1:low:slow";
 export const SUB = { default_model: SUB_MODEL, summary_model: SUB_MODEL };
-const CODEX_CHAT = "claude-api:haiku-5.5:low:slow";
+const CODEX_CHAT = "claude-api:haiku-7.1:low:slow";
+
+export function claude_at(file: string, version: string): string {
+  const [real] = fs.globSync("node_modules/@anthropic-ai/claude-agent-sdk-*/claude", { cwd: ROOT });
+  claude_code(path.join(ROOT, real), file, version);
+  return file;
+}
 
 // a Monhive server on a data folder of its own, with fake sign-ins to
 // Claude; root: the checkout it runs (another version's, see older())
@@ -138,6 +149,8 @@ export class Monhive {
   mon = "";
   readonly url: string;
   readonly home: string;
+  // in each of its credentials
+  readonly own = tag();
 
   private constructor(readonly dir: string, readonly port: number, public root: string) {
     this.url = "http://127.0.0.1:" + port;
@@ -156,7 +169,7 @@ export class Monhive {
     const k = new Monhive(path.join(home, ".monhive"), port(), root);
     UP.push(k);
     // sign-ins and a key of its own, as the fake keeps a usage limit per credential
-    const own = tag();
+    const own = k.own;
     claude_signed(path.join(k.home, ".claude"), path.join(k.home, ".claude.json"), own);
     chatgpt_signed(path.join(k.dir, "chatgpt.json"), own);
     fs.writeFileSync(path.join(k.dir, "config.json"), JSON.stringify({ owner: "tester@example.com", vendors: "claude-sub,openai-api", default_model: CHAT, summary_model: CHAT, ...more }));
@@ -168,7 +181,7 @@ export class Monhive {
     return k;
   }
 
-  // a server for work via: for codex, one whose submons on gpt-6-luna run
+  // a server for work via: for codex, one whose submons on gpt-9-vega run
   // Codex on its ChatGPT plan, its chat on an API key of another vendor's,
   // so a usage limit Codex meets leaves the chat be
   static async on(via: Via, more: Json = {}): Promise<Monhive> {
@@ -223,8 +236,30 @@ export class Monhive {
     return { status: res.status, json: json as Json };
   }
 
+  link(more = ""): WebSocket {
+    const wire = /WIRE = (\d+)/.exec(fs.readFileSync(path.join(this.root, "protocol/app.ts"), "utf8"))?.[1] ?? "";
+    return new WebSocket(this.url.replace("http", "ws") + "/ws?wire=" + wire + more, { headers: { cookie: this.cookie } } as unknown as string[]);
+  }
+
+  // the mon's chat state as the app is told it as it opens
+  async state(): Promise<State> {
+    const ws = this.link("&mon=" + this.mon);
+    try {
+      return await new Promise<State>((ok) => {
+        ws.onmessage = (m) => {
+          const msg: unknown = String(m.data).startsWith("{") ? JSON.parse(String(m.data)) : null;
+          if (get(msg, "$") === "state") {
+            ok(msg as State);
+          }
+        };
+      });
+    } finally {
+      ws.close();
+    }
+  }
+
   async team(): Promise<MonRow[]> {
-    const ws = new WebSocket(this.url.replace("http", "ws") + "/ws?wire=" + WIRE, { headers: { cookie: this.cookie } } as unknown as string[]);
+    const ws = this.link();
     try {
       return await new Promise<MonRow[]>((ok) => {
         ws.onmessage = (m) => {
@@ -291,10 +326,10 @@ export class Monhive {
   }
 
   // a submon or several its mon starts in one call of the submon tool, each
-  // on its task's options, by default on claude-sub's haiku-5.5
+  // on its task's options, by default on claude-sub's haiku-7.1
   async submons(...tasks: Json[]): Promise<Submon[]> {
     const t = tag();
-    await fake.next(t + ": start", { what: "tool", calls: [["submon", { action: "start", tasks: tasks.map((task) => ({ model: "haiku-5.5", ...task })) }]] });
+    await fake.next(t + ": start", { what: "tool", calls: [["submon", { action: "start", tasks: tasks.map((task) => ({ model: "haiku-7.1", ...task })) }]] });
     await this.tell(t + ": start");
     return await Promise.all(tasks.map(async (task) => {
       const row = await until("submon " + String(task.name), async () => (await this.listed()).find((x) => x.name === task.name));
@@ -438,8 +473,8 @@ export async function flags_asked(home: string): Promise<boolean> {
 }
 
 // another Claude account's folder (Config.claude_dir), signed in
-export function account_signed(dir: string): string {
-  claude_signed(dir, path.join(dir, ".claude.json"), crypto.randomUUID().slice(0, 8));
+export function account_signed(dir: string, own = crypto.randomUUID().slice(0, 8)): string {
+  claude_signed(dir, path.join(dir, ".claude.json"), own);
   return dir;
 }
 

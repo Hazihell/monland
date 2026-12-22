@@ -1,6 +1,6 @@
 import * as fs from "node:fs";
-import * as config from "../config/config.ts";
 import type { Said } from "../../protocol/model.ts";
+import { SHARE } from "../../lib/env.ts";
 import AGENTS_MD from "../../prompts/agents-md.md" with { type: "text" };
 import CONTINUE from "../../prompts/continue.md" with { type: "text" };
 import DEVICE from "../../prompts/device.md" with { type: "text" };
@@ -44,7 +44,7 @@ import TURN from "../../prompts/turn.md" with { type: "text" };
 import VIEW from "../../prompts/view.md" with { type: "text" };
 import YOU from "../../prompts/you.md" with { type: "text" };
 
-// the fixed prompts, each read from its file in config.SHARE, which the
+// the fixed prompts, each read from its file in SHARE, which the
 // installer writes again each time, else the copy built in: the base of
 // every mon's system prompt (prompt), what the view is (view: a
 // mon's own, or its submon's), where a folder's instructions are, for
@@ -61,7 +61,7 @@ type Which = keyof typeof BUILT;
 export function prompt(which: Which, vars: Record<string, string> = {}): string {
   let text = "";
   try {
-    text = fs.readFileSync(config.SHARE + "/" + which + ".md", "utf8").trim();
+    text = fs.readFileSync(SHARE + "/" + which + ".md", "utf8").trim();
   } catch {}
   return fill(text || BUILT[which].trim(), vars);
 }

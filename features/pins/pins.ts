@@ -1,20 +1,26 @@
+import * as fs from "node:fs";
 import { z } from "zod";
 import type { Api, Pin } from "../../protocol/app.ts";
 import type { Block, Out } from "../../protocol/model.ts";
-import * as config from "../../core/config/config.ts";
-import fs from "node:fs";
 import { Team } from "../../core/team/team.ts";
 import { tool_def } from "../../core/tools/tools.ts";
-import { write_whole } from "../../core/write/write.ts";
+import { Disk } from "../../core/disk/disk.ts";
+import { json_as, write_whole } from "../../core/write/write.ts";
 import { body, posted } from "../../core/http/http.ts";
 import * as Chat from "../../core/chat/chat.ts";
+import type { MonId } from "../../lib/ids.ts";
+import { err_why } from "../../lib/err.ts";
+import { DAY, day_here, day_utc } from "../../lib/time.ts";
+import { DATA_DIR } from "../../lib/env.ts";
 
 // what the mons learned about the user that must not fade with the
 // memory's compression: one line each, in pins.json in Monhive's dir.
 // for: the mons it holds for, with their submons (null: every
 // mon); ids run in one sequence across them all. A pin
 // with until is temporary; a lasting one leaves when unused for STALE days
-const FILE = config.DIR + "/pins.json";
+const FILE = DATA_DIR + "/pins.json";
+
+const PINS: z.ZodType<Pin[]> = z.array(z.looseObject({ id: z.number(), text: z.string(), from: z.number().nullable(), until: z.string().nullable(), for: z.array(z.string().brand<"MonId">()).nullable(), made: z.string(), used: z.string() }));
 
 const CAP = 60;
 
@@ -22,7 +28,7 @@ const STALE = 45;
 
 const LONGEST = 400;
 
-const DAY = /^\d{4}-\d{2}-\d{2}$/;
+const DATE = /^\d{4}-\d{2}-\d{2}$/;
 
 const SWEEP = 3600e3;
 
@@ -46,36 +52,31 @@ const SUB_HEAD = "Pinned: what the user taught the team you work for, its standi
 const ALL = "Pinned for the whole team:";
 const YOU = "Pinned for you:";
 
-function today(): string {
-  return new Date().toLocaleDateString("sv-SE");
+function stored(): Pin[] {
+  return fs.existsSync(FILE) ? json_as(FILE, PINS, fs.readFileSync(FILE, "utf8") || "[]") : [];
 }
 
 export function read(): Pin[] {
-  try {
-    const all = JSON.parse(fs.readFileSync(FILE, "utf8") || "[]") as unknown;
-    return Array.isArray(all) ? (all as Pin[]) : [];
-  } catch {
-    return [];
-  }
+  return Disk.readable([null], stored).flat();
 }
 
-function sees(pin: Pin, mon: string): boolean {
+function sees(pin: Pin, mon: MonId): boolean {
   return pin.for === null || pin.for.includes(mon);
 }
 
-function name(id: string): string {
+function name(id: MonId): string {
   return Team.get(id)?.name ?? id;
 }
 
 // where a pin's news goes: the active mons it holds for, or the first
 // mon for a shared one or one whose mons are all archived
-export function homes(pin: Pin): string[] {
+export function homes(pin: Pin): MonId[] {
   const active = Team.active().map((a) => a.id);
   const own = (pin.for ?? []).filter((id) => active.includes(id));
   return own.length === 0 ? [Team.first().id] : own;
 }
 
-function scope(mons: string[] | null): string {
+function scope(mons: MonId[] | null): string {
   return mons === null ? "the whole team" : mons.map(name).join(", ");
 }
 
@@ -90,7 +91,7 @@ function line(pin: Pin): string {
 // the block every turn of mon's gets after the chat (for_mon: the mon's
 // own, else one of its submons'): no used dates in it, so
 // marking a pin used leaves the prompt's cache alone
-export function block(mon: string, for_mon: boolean): Block {
+export function block(mon: MonId, for_mon: boolean): Block {
   const pins = read().filter((pin) => sees(pin, mon));
   if (!for_mon) {
     return { text: pins.length === 0 ? "" : SUB_HEAD + "\n" + pins.map(line).join("\n") + "\n\n", mark: false };
@@ -104,9 +105,9 @@ export function block(mon: string, for_mon: boolean): Block {
 
 // the pins whose time is up: a temporary one past its until, a lasting
 // one unused STALE days. Takes them out, and answers them with why
-export function sweep(day = today()): { pin: Pin; why: string }[] {
+export function sweep(day = day_here()): { pin: Pin; why: string }[] {
   const pins = read();
-  const stale = new Date(Date.parse(day) - STALE * 864e5).toISOString().slice(0, 10);
+  const stale = day_utc(Date.parse(day) - STALE * DAY);
   const gone = pins.flatMap((pin) => {
     if (pin.until !== null && pin.until < day) {
       return [{ pin, why: "expired " + pin.until }];
@@ -123,9 +124,11 @@ export function sweep(day = today()): { pin: Pin; why: string }[] {
 }
 
 // a mon deleted: it leaves its pins, and the pins only it had go
-export function drop(mon: string): void {
+export function drop(mon: MonId): void {
   const pins = read().map((pin) => ({ ...pin, for: pin.for?.filter((id) => id !== mon) ?? null }));
-  write(pins.filter((pin) => pin.for === null || pin.for.length > 0));
+  if (pins.length > 0) {
+    write(pins.filter((pin) => pin.for === null || pin.for.length > 0));
+  }
 }
 
 function unpin(id: number): Pin | null {
@@ -147,7 +150,7 @@ function fields(given: { text?: string; from?: number | null; until?: string | n
   if (Buffer.byteLength(text) > LONGEST) {
     return "A pin is one line of at most " + LONGEST + " bytes: shorten it.";
   }
-  if (until !== null && (!DAY.test(until) || Number.isNaN(Date.parse(until)))) {
+  if (until !== null && (!DATE.test(until) || Number.isNaN(Date.parse(until)))) {
     return "until is a date, YYYY-MM-DD.";
   }
   return { text, from, until };
@@ -155,15 +158,15 @@ function fields(given: { text?: string; from?: number | null; until?: string | n
 
 // for: "all" (null), or the mons named, "me" the caller; by default
 // the caller alone
-function for_ids(want: string[] | undefined, mon: string): string[] | null | string {
+function for_ids(want: string[] | undefined, mon: MonId): MonId[] | null | string {
   const names = (want ?? ["me"]).map((n) => n.trim());
   if (names.length === 1 && names[0].toLowerCase() === "all") {
     return null;
   }
-  const out: string[] = [];
+  const out: MonId[] = [];
   for (const n of names) {
     const them = Team.by_name(n);
-    const id = n.toLowerCase() === "me" ? mon : them?.archived === 0 ? them.id : null;
+    const id = n.toLowerCase() === "me" ? mon : them?.archived === null ? them.id : null;
     if (id === null) {
       return n.toLowerCase() === "all" ? "for is \"all\" alone, or mons' names." : "No mon " + n + " in the team.";
     }
@@ -174,7 +177,7 @@ function for_ids(want: string[] | undefined, mon: string): string[] | null | str
 
 // why a pin can't join the group of mons (null: the whole team's): one
 // of them is full
-function full_why(pins: Pin[], mons: string[] | null): string | null {
+function full_why(pins: Pin[], mons: MonId[] | null): string | null {
   if (mons === null) {
     return pins.filter((p) => p.for === null).length >= CAP ? "There are " + CAP + " pins for the whole team, the most kept: propose merges or drops to the user first." : null;
   }
@@ -192,8 +195,13 @@ const INPUT = z.object({
   ids    : z.array(z.int()).optional(),
 });
 
-export function tool(args: z.infer<typeof INPUT>, mon: string, day = today()): Out {
-  const all = read();
+export function tool(args: z.infer<typeof INPUT>, mon: MonId, day = day_here()): Out {
+  let all: Pin[];
+  try {
+    all = stored();
+  } catch (err) {
+    return { text: "The pins can't be changed: " + err_why(err) + ".", fail: true };
+  }
   const pins = all.filter((pin) => sees(pin, mon));
   switch (args.action) {
     case "add": {

@@ -1,6 +1,6 @@
 export type Vendor = "claude-api" | "claude-sub" | "openai-api" | "openai-sub";
 
-export type Kind = "prompt-too-long" | "overloaded" | "rate-limit" | "usage-limit" | "auth-expired";
+export type Kind = "prompt-too-long" | "overloaded" | "rate-limit" | "usage-limit" | "auth-expired" | "no-model";
 
 type At = { model: string; reset: number };
 
@@ -54,5 +54,11 @@ export const CASES: Record<Kind, Record<Vendor, Case>> = {
     "claude-sub": { status: 401, body: () => anthropic("authentication_error", "OAuth token has expired. Please obtain a new token or refresh your existing token."), source: "claude-sub's sign-in that expired on 2026-10-27 (API 401); core/model/claude-sub.ts authentication_failed" },
     "openai-api": { status: 401, body: () => openai("invalid_request_error", "invalid_api_key", "Incorrect API key provided: sk-proj-****-key. You can find your API key at https://platform.openai.com/account/api-keys."), source: "the OpenAI SDK's error shape and docs" },
     "openai-sub": { status: 401, body: () => ({ error: { message: "Provided authentication token is expired. Please try signing in again.", type: null, code: "token_expired", param: null }, status: 401 }), source: CODE + "core/model/api.ts: a 401 renews the sign-in, core/model/chatgpt.ts refresh)" },
+  },
+  "no-model": {
+    "claude-api": { status: 404, body: (at) => anthropic("not_found_error", "model: " + at.model), source: "the API's answer to a model it doesn't have, as its error docs and the SDK's error shape give it" },
+    "claude-sub": { status: 404, body: (at) => anthropic("not_found_error", "model: " + at.model), source: "the same as claude-api" },
+    "openai-api": { status: 404, body: (at) => openai("invalid_request_error", "model_not_found", "The model `" + at.model + "` does not exist or you do not have access to it."), source: "the OpenAI SDK's error shape and docs" },
+    "openai-sub": { status: 400, body: (at) => ({ detail: "The '" + at.model + "' model is not supported when using Codex with a ChatGPT account." }), source: "Codex's public issue reports; its shape from core/model/api.ts, which reads detail" },
   },
 };

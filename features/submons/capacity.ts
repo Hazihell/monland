@@ -17,6 +17,7 @@
 import * as fs from "node:fs";
 import * as os from "node:os";
 import { readings, spent } from "../../core/service/service.ts";
+import type { MonId, SubmonId } from "../../lib/ids.ts";
 import { Submon } from "./submon.ts";
 
 // a share of the computer: cores busy and memory held, in bytes (null:
@@ -60,13 +61,13 @@ let SAMPLED = false;
 
 // each submon's use, by its id, kept after its run
 // till it's archived; and when they were last read
-const USED = new Map<string, Sampled>();
+const USED = new Map<SubmonId, Sampled>();
 let MEASURED = -Infinity;
 
 export namespace Capacity {
 
   // the mon's own: its submons, or with lead, that lead's own submons
-  export function now(mon: string, lead: string | null = null): State {
+  export function now(mon: MonId, lead: SubmonId | null = null): State {
     sample();
     fresh();
     const live = Submon.list(null).filter((s) => s.status === "running");
@@ -98,7 +99,7 @@ export namespace Capacity {
 
   // what a submon uses, or used in its last run, as its
   // mon is told it; null: not measured
-  export function used(id: string): string | null {
+  export function used(id: SubmonId): string | null {
     fresh();
     const u = USED.get(id);
     const s = Submon.get(id);

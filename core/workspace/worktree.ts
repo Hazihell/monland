@@ -26,6 +26,8 @@ const INSTALLS = new Map([["node_modules", "package.json"], [".venv", "pyproject
 // kind; a rename's (2) path is followed by the one it had
 const FIELDS = new Map([["1", 8], ["2", 9], ["u", 10], ["?", 1], ["!", 1]]);
 
+type Place = { repo: string; base: string; branch: string | null; dir: string };
+
 export type Loss = { path: string; files: number; bytes: number };
 
 export namespace Worktree {
@@ -71,7 +73,7 @@ export namespace Worktree {
   // why branch can't be a session's new branch: no valid name, or one
   // the repo has already, locally or on a remote, or can't keep beside
   // one it has; null: it can
-  export function taken(repo: string, branch: string): string | null {
+  export function taken({ repo, branch }: { repo: string; branch: string }): string | null {
     const name = git(repo, ["check-ref-format", "--branch", branch]);
     if (!name.ok || name.out !== branch) {
       return branch + " is no valid branch name (see git check-ref-format): pick another, or leave branch out for the default";
@@ -91,8 +93,8 @@ export namespace Worktree {
   }
 
   // null: made; else why not
-  export function make(repo: string, base: string, branch: string, dir: string): string | null {
-    const why = taken(repo, branch);
+  export function make({ repo, base, branch, dir }: Place & { branch: string }): string | null {
+    const why = taken({ repo, branch });
     if (why !== null) {
       return why;
     }
@@ -106,9 +108,9 @@ export namespace Worktree {
   // a worktree for a helper of the session in dir, named name, in dir's
   // nest on a new branch of its own from the HEAD of from (dir, or another
   // helper's worktree); its folder, or why not
-  export function helper(dir: string, from: string, name: string): { dir: string } | { why: string } {
+  export function helper({ dir, from, name }: { dir: string; from: string; name: string }): { dir: string } | { why: string } {
     const at = path.join(nest(dir), name);
-    const why = make(from, "HEAD", HELPER + name, at);
+    const why = make({ repo: from, base: "HEAD", branch: HELPER + name, dir: at });
     return why === null ? { dir: at } : { why };
   }
 
@@ -117,14 +119,14 @@ export namespace Worktree {
   export function tidy(dir: string): void {
     const head = git(dir, ["rev-parse", "HEAD"]);
     for (const h of head.ok ? helpers(dir, dir) : []) {
-      remove(dir, head.out, h.branch, h.dir, false);
+      remove({ repo: dir, base: head.out, branch: h.branch, dir: h.dir }, false);
     }
     unnest(dir, false);
   }
 
   // a worktree at base on no branch, for work that keeps nothing (a
   // review); null: made, else why not
-  export function detach(repo: string, base: string, dir: string): string | null {
+  export function detach({ repo, base, dir }: Omit<Place, "branch">): string | null {
     if (fs.existsSync(dir)) {
       return dir + " exists already";
     }
@@ -214,8 +216,8 @@ export namespace Worktree {
     return [...seen.changed.map((e) => measured(dir, e, [e])), ...ignored.filter((e) => e.files > 0)];
   }
 
-  export function lost(repo: string, base: string, branch: string, dir: string): { commits: number | null; entries: Loss[] | null } {
-    const each = worktrees(repo, base, branch, dir).filter((w) => w.branch !== "" && fs.existsSync(w.dir)).map((w) => ({ under: w.dir === dir ? "" : path.basename(w.dir) + "/", commits: ahead(w.dir, "HEAD", w.base), entries: held(w.dir) }));
+  export function lost(at: Place): { commits: number | null; entries: Loss[] | null } {
+    const each = worktrees(at).filter((w) => w.branch !== null && fs.existsSync(w.dir)).map((w) => ({ under: w.dir === at.dir ? "" : path.basename(w.dir) + "/", commits: ahead(w.dir, "HEAD", w.base), entries: held(w.dir) }));
     return {
       commits : each.some((w) => w.commits === null) ? null : each.reduce((n, w) => n + (w.commits ?? 0), 0),
       entries : each.some((w) => w.entries === null) ? null : each.flatMap((w) => (w.entries ?? []).map((e) => ({ ...e, path: w.under + e.path }))),
@@ -314,9 +316,10 @@ export namespace Worktree {
   // while one on a branch holds work found nowhere else (a helper's work
   // on the worktree's branch counts as saved), unless forced; null: done
   // (or gone already), else why not
-  export function remove(repo: string, base: string, branch: string, dir: string, force: boolean): string | null {
-    const all = worktrees(repo, base, branch, dir);
-    for (const w of force ? [] : all.filter((x) => x.branch !== "" && fs.existsSync(x.dir))) {
+  export function remove(at: Place, force: boolean): string | null {
+    const { repo, dir } = at;
+    const all = worktrees(at);
+    for (const w of force ? [] : all.filter((x) => x.branch !== null && fs.existsSync(x.dir))) {
       const lost = unsaved(w.dir, w.base);
       if (lost.length > 0) {
         return w.dir + " has " + lost.join(" and ") + (lost.some((l) => l.endsWith("not checkable")) ? ": check them, then force" : ": push it first, or force");
@@ -330,16 +333,16 @@ export namespace Worktree {
     }
     unnest(dir, force);
     prune(repo);
-    for (const w of all.filter((x) => x.branch !== "")) {
-      if (git(repo, ["rev-parse", "--verify", "--quiet", "refs/heads/" + w.branch]).ok && (force || ahead(repo, w.branch, w.base) === 0)) {
+    for (const w of all) {
+      if (w.branch !== null && git(repo, ["rev-parse", "--verify", "--quiet", "refs/heads/" + w.branch]).ok && (force || ahead(repo, w.branch, w.base) === 0)) {
         git(repo, ["branch", "-D", w.branch]);
       }
     }
     return null;
   }
 
-  function worktrees(repo: string, base: string, branch: string, dir: string): Array<{ dir: string; branch: string; base: string }> {
-    return [...helpers(repo, dir).map((h) => ({ ...h, base: branch === "" ? base : branch })), { dir, branch, base }];
+  function worktrees({ repo, base, branch, dir }: Place): Array<Omit<Place, "repo">> {
+    return [...helpers(repo, dir).map((h) => ({ ...h, base: branch ?? base })), { dir, branch, base }];
   }
 
   export function prune(repo: string): void {

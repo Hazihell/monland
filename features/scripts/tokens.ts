@@ -3,6 +3,7 @@ import type { Api, ListedToken, ScriptToken } from "../../protocol/app.ts";
 import { Owner, Token } from "../../core/auth/auth.ts";
 import { Team } from "../../core/team/team.ts";
 import { body, posted, type Route } from "../../core/http/http.ts";
+import { minute_utc } from "../../lib/time.ts";
 
 const NAME = /^[\w][\w .:-]{0,39}$/;
 
@@ -10,7 +11,7 @@ export namespace Tokens {
 
   // a script's token for a mon named, made for the owner (the app's
   // settings, `monhive token create`): its record and itself, or why not
-  function create(mon: string, name: string): { token: ScriptToken; secret: string } | string {
+  function create({ mon, name }: { mon: string; name: string }): { token: ScriptToken; secret: string } | string {
     const a = Team.by_name(mon) ?? Team.get(mon);
     if (a === null) {
       return "No mon " + JSON.stringify(mon) + ": one of " + (Team.all().map((x) => x.name).join(", ") || "none") + ".";
@@ -26,11 +27,11 @@ export namespace Tokens {
   // one, shown once; POST /<id>/revoke revokes one. Only a browser makes or
   // revokes one: a device's sign-in may be read on its computer
   export const ROUTES: Route[] = [
-    posted(/^\/api\/tokens$/, body(z.object({ mon: z.string(), name: z.string().default("") })), ({ mon, name }, req) => {
+    posted(/^\/api\/tokens$/, body(z.object({ mon: z.string(), name: z.string().default("") })), (asked, req) => {
       if (!Owner.browser(req)) {
         return refused();
       }
-      const out = create(mon, name);
+      const out = create(asked);
       return typeof out === "string" ? Response.json({ error: out }, { status: 400 }) : Response.json({ ...shown(out.token), secret: out.secret });
     }, http),
     { path: /^\/api\/tokens(\/|$)/, run: http },
@@ -77,7 +78,7 @@ export namespace Tokens {
         console.error("monhive: token create needs --mon <mon>");
         return 2;
       }
-      const out = create(mon, flag("--name") ?? "");
+      const out = create({ mon, name: flag("--name") ?? "" });
       if (typeof out === "string") {
         console.error("monhive: " + out);
         return 1;
@@ -87,7 +88,7 @@ export namespace Tokens {
     }
     if (verb === "list") {
       const all = Token.list();
-      const when = (at: number) => (at > 0 ? new Date(at).toISOString().slice(0, 16).replace("T", " ") + " UTC" : "never");
+      const when = (at: number) => (at > 0 ? minute_utc(at) : "never");
       all.forEach((t) => console.log(t.id + "  " + mon_name(t.mon).padEnd(16) + t.name.padEnd(24) + " made " + when(t.made) + ", last used " + when(t.used)));
       console.log(all.length === 0 ? "No tokens. `monhive token create --mon <mon>` makes one." : "`monhive token revoke <id>` revokes one.");
       return 0;

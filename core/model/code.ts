@@ -179,12 +179,12 @@ export namespace Code {
     if (input.hook_event_name !== "WorktreeCreate") {
       return {};
     }
-    const made = Worktree.helper(folder, input.cwd, input.name);
+    const made = Worktree.helper({ dir: folder, from: input.cwd, name: input.name });
     if ("why" in made) {
       throw new Error(made.why);
     }
     const top = Worktree.top(folder);
-    Setup.included("git" in top ? path.dirname(top.git) : folder, made.dir);
+    Setup.included({ repo: "git" in top ? path.dirname(top.git) : folder, worktree: made.dir });
     return { hookSpecificOutput: { hookEventName: "WorktreeCreate", worktreePath: made.dir } };
   }
 
@@ -338,7 +338,7 @@ export namespace Code {
       return [{ k: "compacted" }];
     }
     if (msg.type === "result") {
-      return [{ k: "turn", ...outcome(msg) }];
+      return [...ClaudeSub.windows(msg).map(([model, tokens]): Ev => ({ k: "window", vendor: "claude-sub", model, tokens })), { k: "turn", ...outcome(msg) }];
     }
     return [];
   }

@@ -1,26 +1,28 @@
 import * as fs from "node:fs";
 import { z } from "zod";
-import type { Ask, Block, End, Event, Kind, Out as Done, Parked, Said, Whose, ModelCall } from "../../protocol/model.ts";
-import { AskAI, OpenAI, LIMIT, Limit, Model } from "../model/model.ts";
+import type { Ask, Block, End, Event, Kind, Limited, Out as Done, Parked, Said, Whose, ModelCall } from "../../protocol/model.ts";
+import { AskAI, OpenAI, LIMIT, Limit, Model, Models } from "../model/model.ts";
 import { call_parse, call_text } from "../../lib/call.ts";
 import { Disk } from "../disk/disk.ts";
 import { Mcp } from "../devices/devices.ts";
 import * as Import from "../../lib/import.ts";
 import * as Md from "../../lib/md.ts";
-import { JOBS, Memory, type Msg as Log, type Pair, type Share, type Pending, TOKEN } from "../memory/memory.ts";
+import { JOBS, Memory, type Msg as Log, type Pair, type Picked, type Share, type Pending, TOKEN } from "../memory/memory.ts";
 import { Owner, Token } from "../auth/auth.ts";
-import { Pick, type Vendor } from "../../lib/pick.ts";
+import { Pick, VENDORS, type Offer, type Run, type Vendor } from "../../lib/pick.ts";
 import { ACTIVE_MS, Push } from "../push/push.ts";
 import { Team, Prompts } from "../team/team.ts";
 import { install_cmd } from "../../lib/version.ts";
-import { move_over } from "../write/write.ts";
+import { move_over, read_json } from "../write/write.ts";
 import { Setup } from "../workspace/workspace.ts";
 import { TurnCalls, type Heard } from "./turn-calls.ts";
 import { type Body, done, fresh, read } from "./body.ts";
+import { type DeviceName, MON_ID, type MonId } from "../../lib/ids.ts";
 import * as Timer from "../../lib/timer.ts";
+import { tag_read } from "../../lib/timer-stored.ts";
 import { MonTurn, type Port } from "./mon-turn.ts";
 import { SEARCHES, tool_def, Tools, type MonTools, type Ran } from "../tools/tools.ts";
-import { ACTIVE, type Answer, type Api, type Client as Says, type FromDevice as Wired, IDLE, type Live, type MonRow, type Part, type Posted as Posts, type Queued, type Server as Out, type SubmonRow, SUMMARIES, type Sums, type TodoItem, type Conversation as Meter, type Wait } from "../../protocol/app.ts";
+import { ACTIVE, type Answer, type Api, type Client as Says, type FromDevice as Wired, IDLE, type Live, type MonRow, type Part, type Posted as Posts, type Queued, type Server as Out, type SubmonRow, SUMMARIES, type Sums, type TodoItem, type Meter, type Wait } from "../../protocol/app.ts";
 import { IMAGES } from "../../lib/media.ts";
 import { limit_note } from "../../lib/time.ts";
 import { live_push } from "../../lib/live.ts";
@@ -29,6 +31,7 @@ import * as config from "../config/config.ts";
 import { err_stack, err_why } from "../../lib/err.ts";
 import { delivery_read, delivery_relayed, delivery_text, type Delivery } from "../../lib/delivery.ts";
 import { Wire } from "../../protocol/hold.ts";
+import { DATA_DIR } from "../../lib/env.ts";
 export { TurnCalls } from "./turn-calls.ts";
 
 const TURN = "the main turn";
@@ -45,12 +48,14 @@ type Eye = { parts: Part[]; from: number };
 
 type Check = { call: ModelCall; goal: string };
 
-type Kept  = { a: number; b: number; said: number; spent: number };
+const KEPT = z.object({ a: z.number(), b: z.number(), said: z.number(), spent: z.number(), why: z.string().nullish() });
+
+type Kept  = Omit<z.infer<typeof KEPT>, "why">;
 type Batch = Kept & { micros: number[][]; open: number[]; left: number; all: number };
 
 // id: its mon's, also its name at the tools and its scratch folder's
 type Parts = {
-  id    : string;
+  id    : MonId;
   mem   : Memory;
   tools : Tools;
   socks : Set<Http.PageSock>;
@@ -89,7 +94,7 @@ export type Chat = Parts & Doing & Turn;
 const WIN        = process.platform === "win32";
 const SEQ        = { n: 0 };
 
-const MONS_DIR     = config.DIR + "/mons";
+const MONS_DIR     = DATA_DIR + "/mons";
 const TALK_FULL  = "Conversation mode switched itself off: it was full.";
 const TALK_SMALL = "Conversation mode switched itself off: too long for {model}.";
 const TALK_LONG  = "Conversation mode switched itself off: {model} refused the turn as too long.";
@@ -115,15 +120,13 @@ const GONE_IN = 5 * 60e3;
 
 const SAID = z.object({ id: z.string().min(1), mon: z.string().optional().catch(undefined) });
 
-// a page's message as heard: a pick's choice is read against the offer after
-type Read<T> = T extends { $: "pick" } ? Omit<T, "to"> & { to: unknown } : T;
-
+const PICK = z.object({ vendor: z.enum(VENDORS), model: z.string(), effort: z.string(), speed: z.string(), profile: z.string().optional() });
 const ON = z.union([z.boolean(), z.enum(["true", "false"]).transform((on) => on === "true")]);
 const ACTS = [
   z.object({ $: z.literal("stop") }),
   z.object({ $: z.literal("goal"), text: z.string().nullable() }),
   z.object({ $: z.literal("go"), on: ON }),
-  z.object({ $: z.literal("pick"), to: z.unknown() }),
+  z.object({ $: z.literal("pick"), to: PICK }),
   z.object({ $: z.literal("mcp"), name: z.string(), on: ON }),
   z.object({ $: z.literal("conversation"), on: ON }),
   z.object({ $: z.literal("unschedule"), id: z.string() }),
@@ -134,7 +137,7 @@ const CLIENT = z.discriminatedUnion("$", [
   ...ACTS,
   z.object({ $: z.literal("open"), mon: z.string() }),
   z.object({ $: z.literal("zoom"), part: z.tuple([z.number(), z.number()]) }),
-]) satisfies z.ZodType<Read<Says>>;
+]) satisfies z.ZodType<Says>;
 type Client = z.infer<typeof CLIENT>;
 
 const POSTED = z.discriminatedUnion("$", [
@@ -142,14 +145,14 @@ const POSTED = z.discriminatedUnion("$", [
   z.object({ $: z.literal("say"), sizes: z.string().transform((sizes) => sizes.split(",").filter(Boolean).map(Number)).pipe(z.array(z.number().int().nonnegative())) }),
   z.object({ $: z.literal("import") }),
   z.object({ $: z.literal("voice"), type: z.string() }),
-]) satisfies z.ZodType<Read<Exclude<Says, { $: "open" | "zoom" }> | Posts>>;
+]) satisfies z.ZodType<Exclude<Says, { $: "open" | "zoom" }> | Posts>;
 type Posted = Exclude<z.infer<typeof POSTED>, Act>;
 
-const JOB = z.object({ id: z.string(), mon: z.string(), command: z.string(), since: z.number(), tag: z.string().optional(), submon: z.string().optional(), task_index: z.number().optional() });
+const JOB = z.object({ id: z.string(), mon: z.string().brand<"MonId">(), command: z.string(), since: z.number(), tag: z.string().optional(), submon: z.string().brand<"SubmonId">().optional(), task_index: z.number().optional() });
 const FROM_DEVICE = z.discriminatedUnion("$", [
   z.object({ $: z.literal("servers"), mcp: z.unknown() }),
   z.object({ $: z.literal("running"), jobs: z.array(JOB) }),
-  z.object({ $: z.literal("done"), mon: z.string(), text: z.string(), tag: z.string().optional(), ok: z.boolean().optional(), submon: z.string().optional() }),
+  z.object({ $: z.literal("done"), mon: z.string().brand<"MonId">(), text: z.string(), tag: z.string().optional(), ok: z.boolean().optional(), submon: z.string().brand<"SubmonId">().optional() }),
   z.object({ $: z.literal("out"), request: z.string(), out: z.unknown().transform(Wire.out) }),
 ]) satisfies z.ZodType<Wired>;
 type FromDevice = z.infer<typeof FROM_DEVICE>;
@@ -172,11 +175,11 @@ const WS_ZIP      = 64;
 // parts: in the order the prompt cache keys on
 type Hooks = {
   parts  : Array<(chat: Chat) => Block>;
-  todo   : (mon: string) => TodoItem[];
-  submons: (mon: string) => SubmonRow[];
+  todo   : (mon: MonId) => TodoItem[];
+  submons: (mon: MonId) => SubmonRow[];
   owed   : (chat: Chat) => void;
   ran    : (chat: Chat, tag: string, ran: Ran, text: string) => void;
-  drops  : Array<(mon: string) => void>;
+  drops  : Array<(mon: MonId) => void>;
 };
 
 let hooks: Hooks;
@@ -187,7 +190,7 @@ export function boot(t: Tools, hello: string | null, h: Hooks): void {
   Team.all().forEach((mon) => open(mon.id, tools, mon.id === hello));
 }
 
-export function open(id: string, tools: Tools, hello = false): Chat {
+export function open(id: MonId, tools: Tools, hello = false): Chat {
   const mem = Memory.load(MONS_DIR + "/" + id, () => ({ system: Prompts.prompt("summary"), own: Prompts.prompt("summary-mon", { Name: Team.get(id)?.name ?? "" }), searches: 0, server: "", ...account(id) }), Owner.act_put);
   const cut = mem.work;
   const main = TurnCalls.make<Pending, Msg>(id, {
@@ -206,7 +209,7 @@ export function open(id: string, tools: Tools, hello = false): Chat {
     on     : (_, ev) => on(chat, ev),
     change : () => change(chat),
   });
-  const pick = Pick.load(mem.pick, config.OFFER, config.PICK);
+  const pick = Pick.load(mem.pick, Models.offer(account(id).account), config.section("models").default_model);
   const chat: Chat = {
     id, mem, tools, pick, socks: new Set(), acts: new Map(), turn: main, model: "", check: null, asked: false,
     eye: { parts: [], from: 0 }, after: Promise.resolve(), batch: null, writes: Promise.resolve(), deferred: null, sums: null, resume: null, limits: null, bell: undefined, fresh: true, told: false, gist: -1, stopped: false, overview: null, keyed: null, gone: [],
@@ -215,13 +218,13 @@ export function open(id: string, tools: Tools, hello = false): Chat {
   tools.mons.set(id, mon_tools);
   chats.set(id, chat);
   keep_picks();
-  const saved = mem.pick === null ? null : pick_name(mem.pick as Pick);
-  if (saved !== null && saved !== pick_name(pick)) {
-    mem.pick = pick;
+  const saved = mem.pick === null ? null : pick_name(mem.pick);
+  if (saved !== null && saved !== pick_name(Pick.sent(pick))) {
+    mem.pick = Pick.sent(pick);
     mem.used = null;
     Memory.save(mem);
     keep_picks();
-    note(chat, saved + " isn't offered here, so the chat now runs on " + pick_name(pick) + ".");
+    note(chat, saved + " isn't offered here, so the chat now runs on " + pick_name(Pick.sent(pick)) + ".");
   }
   if (mem.count === 0 && hello) {
     Memory.push(mem, [{ kind: "reply", text: Prompts.prompt("hello", { install: install_cmd(false) }), line: HELLO_LINE }]);
@@ -240,8 +243,8 @@ export function open(id: string, tools: Tools, hello = false): Chat {
   return chat;
 }
 
-function pick_name(pick: Pick): string {
-  return pick.profile ?? Pick.label(pick);
+function pick_name(pick: Picked): string {
+  return pick.profile ?? Pick.text(pick);
 }
 
 export function name(chat: Chat): string {
@@ -249,12 +252,20 @@ export function name(chat: Chat): string {
 }
 
 function share(chat: Chat, system: { system: string; own?: string }): Share {
-  return { ...Pick.ask(chat.pick), ...system, searches: 0, server: "", ...account(chat.id) };
+  return { ...run_now(chat), ...system, searches: 0, server: "", ...account(chat.id) };
+}
+
+function run_now(chat: Chat): Run {
+  return Models.run(chat.pick, account(chat.id).account);
+}
+
+export function offered(chat: Chat): Offer {
+  return Models.offer(account(chat.id).account);
 }
 
 // the Claude account a mon's calls take, its summaries' too (none:
 // personal)
-function account(id: string): { account?: string } {
+function account(id: MonId): { account?: string } {
   const claude = Team.get(id)?.account ?? "";
   return claude === "" ? {} : { account: claude };
 }
@@ -293,7 +304,7 @@ async function slashed(chat: Chat, text: string): Promise<{ call?: Pending["call
   }
   const input = { device, name };
   const of = "slash-" + crypto.randomUUID();
-  const out = await Tools.call(chat.tools, chat.id, "skill", input, AbortSignal.timeout(SLASH_WAIT), of);
+  const out = await Tools.call(chat.tools, chat.id, { id: of, name: "skill", args: input }, AbortSignal.timeout(SLASH_WAIT));
   const head = "skill " + JSON.stringify(input);
   return { call: { of, text: head + "\n" + (out.fail ? "error: " : "") + out.text, result: head.length } };
 }
@@ -382,7 +393,7 @@ function port(chat: Chat): Port {
     },
     idle   : () => chat.deferred === null && TurnCalls.settled(chat.turn),
     used   : (model, tokens) => {
-      if (Pick.ask(chat.pick).model === model) {
+      if (run_now(chat).model === model) {
         used(chat, tokens);
       }
     },
@@ -518,7 +529,7 @@ async function call(chat: Chat, take: () => Msg[]): Promise<Ask | null> {
   chat.socks.forEach((sock) => show(chat, sock));
   const blocks = [...view, ...parts(chat, chat.overview), { text: Prompts.prompt("turn") + "\n\n" + text, mark: true }];
   const ask = { ...share(chat, system(chat)), searches: SEARCHES, blocks, imgs, no_wait: true, limits: limited, who: chat.id };
-  chat.model = chat.pick.model;
+  chat.model = ask.name;
   chat.asked = true;
   return ask;
 }
@@ -530,7 +541,7 @@ async function ended(chat: Chat, end: End): Promise<boolean> {
   // GONE times in GONE_IN at most, then it fails
   const now = Date.now();
   chat.gone = chat.gone.filter((at) => now - at < GONE_IN);
-  if (end.gone === true && !halt.signal.aborted && chat.gone.length < GONE) {
+  if (!end.ok && end.failure.$ === "gone" && !halt.signal.aborted && chat.gone.length < GONE) {
     chat.gone.push(now);
     const note: Pending = { kind: "note", text: Prompts.prompt("restarted"), images: [] };
     if (archived(chat)) {
@@ -544,13 +555,13 @@ async function ended(chat: Chat, end: End): Promise<boolean> {
     chat.limits = null;
   }
   if (!end.ok && !halt.signal.aborted) {
-    if (end.limits === undefined) {
-      failed(chat, end.text, end.signed_out);
+    if (end.failure.$ === "limit") {
+      park(chat, end.failure);
     } else {
-      park(chat, end);
+      failed(chat, Models.why(end.text, AskAI.falls(run_now(chat)), account(chat.id).account), end.failure.$ === "signed_out" ? end.failure.whose : undefined);
     }
   }
-  if (end.long && chat.mem.conversation !== null) {
+  if (!end.ok && end.long && chat.mem.conversation !== null) {
     talk_off(chat, TALK_LONG);
   }
   if (end.note) {
@@ -587,8 +598,8 @@ async function checked(chat: Chat, check: Check, halt: AbortController): Promise
   if (end.ok) {
     chat.limits = null;
   }
-  if (on && !end.ok && end.limits !== undefined) {
-    park(chat, end, goal);
+  if (on && !end.ok && end.failure.$ === "limit") {
+    park(chat, end.failure, goal);
   } else if (on && !end.ok) {
     note(chat, "No goal check: " + end.text.replace(/\.$/, "") + ". The goal stays; /halt drops it.");
   } else if (on && /^\W*yes\b/i.test(end.text)) {
@@ -630,7 +641,7 @@ async function message(chat: Chat, to: string, text: string): Promise<Done> {
     const others = Team.active().filter((a) => a.id !== chat.id).map((a) => a.name);
     return { text: (them === null ? "No mon " + to + "." : "That's you.") + " The others: " + (others.join(", ") || "none") + ".", fail: true };
   }
-  if (them.archived !== 0) {
+  if (them.archived !== null) {
     return { text: them.name + " is archived.", fail: true };
   }
   const there = chats.get(them.id);
@@ -650,10 +661,8 @@ function limits(chat: Chat): number {
   return chat.limits?.vendor === chat.pick.vendor ? chat.limits.n : 0;
 }
 
-function park(chat: Chat, end: End, goal: string | null = null): void {
-  const n = end.limits ?? 0;
-  const vendor = end.vendor ?? chat.pick.vendor;
-  const { ms, known } = Limit.wait_for(end.until ?? null, n, LIMIT);
+function park(chat: Chat, { vendor, until: reset, limits: n, extra }: Limited, goal: string | null = null): void {
+  const { ms, known } = Limit.wait_for(reset, n, LIMIT);
   const until = Date.now() + ms;
   const first = chat.limits?.vendor !== vendor;
   unpark(chat);
@@ -663,7 +672,7 @@ function park(chat: Chat, end: End, goal: string | null = null): void {
   chat.limits = { vendor, n };
   chat.turn.limit = { until, known, vendor };
   const probe = () => ask_limit(chat, vendor, nap);
-  void Limit.wait({ vendor, ...account(chat.id) }, ms, AbortSignal.any([wake.signal, nap.signal]), { probe, extra: end.extra }).then(() => go_on(chat, wake, goal));
+  void Limit.wait({ vendor, ...account(chat.id) }, ms, AbortSignal.any([wake.signal, nap.signal]), { probe, extra }).then(() => go_on(chat, wake, goal));
   change(chat);
   if (first) {
     ring(chat, limit_note(vendor, known ? "resumes" : "tries again", until), true);
@@ -842,12 +851,12 @@ function used(chat: Chat, tokens: number): void {
 
 function meter(chat: Chat): Meter | null {
   const mem = chat.mem;
-  if (mem.conversation === null) {
+  const window = Models.window(chat.pick, account(chat.id).account);
+  if (mem.conversation === null || window === null) {
     return null;
   }
-  const window = Pick.window(chat.pick, config.OFFER);
   const tokens = mem.used === null ? guess(chat) : mem.used + Math.ceil(Memory.talk_size(mem, mem.count, mem.used_at) / TOKEN);
-  return { from: mem.conversation, used: Math.min(1, tokens / window), tokens, window, model: model_name(chat), guess: mem.used === null };
+  return { tokens, window };
 }
 
 function guess(chat: Chat): number {
@@ -858,11 +867,12 @@ function guess(chat: Chat): number {
 }
 
 function room(chat: Chat): number {
-  return Memory.talk_room(Pick.window(chat.pick, config.OFFER));
+  const window = Models.window(chat.pick, account(chat.id).account);
+  return window === null ? Infinity : Memory.talk_room(window);
 }
 
 function model_name(chat: Chat): string {
-  return chat.pick.profile ?? chat.pick.model;
+  return chat.pick.profile ?? Pick.said(chat.pick, offered(chat));
 }
 
 function talk(chat: Chat, from: number | null): void {
@@ -941,13 +951,13 @@ function limit(chat: Chat, limit: Parked | null): void {
 
 function ran(chat: Chat, ev: Extract<Event, { $: "Run" }>): void {
   const run = chat.turn;
-  const now = ev.from === null ? null : Pick.label(ev.run);
+  const now = ev.from === null ? null : Pick.text(ev.run);
   chat.model = ev.run.model;
   if (now === run.fell) {
     return;
   }
   run.fell = now;
-  const text = ev.from === null ? "Back on " + Pick.label(ev.run) + "." : Pick.label(ev.from) + " failed: " + ev.why.replace(/\.$/, "") + ". Going on with " + now + ".";
+  const text = ev.from === null ? "Back on " + Pick.text(ev.run) + "." : Pick.text(ev.from) + " failed: " + ev.why.replace(/\.$/, "") + ". Going on with " + now + ".";
   after_write(chat, () => noted(chat, text, ev.key));
 }
 
@@ -986,7 +996,7 @@ function live(chat: Chat, live: Live[]): void {
 }
 
 export function archived(chat: Chat): boolean {
-  return (Team.get(chat.id)?.archived ?? 0) !== 0;
+  return (Team.get(chat.id)?.archived ?? null) !== null;
 }
 
 // what comes for an archived mon waits for its restore
@@ -1060,12 +1070,12 @@ function ring(chat: Chat, text: string, unread: boolean): void {
 }
 
 function after(chat: Chat): void {
-  if (!config.AFTER) {
+  if (!config.section("chat").after) {
     return;
   }
   chat.after = chat.after.then(async () => {
     const shell = WIN ? [Bun.which("pwsh") ?? "powershell.exe", "-NoProfile", "-NonInteractive", "-Command"] : ["/bin/sh", "-c"];
-    const proc = Bun.spawn([...shell, config.AFTER], { stdout: "ignore", stderr: "pipe", windowsHide: true });
+    const proc = Bun.spawn([...shell, config.section("chat").after], { stdout: "ignore", stderr: "pipe", windowsHide: true });
     const err = await new Response(proc.stderr).text();
     if ((await proc.exited) !== 0) {
       all(chat, { $: "note", text: "after: " + err.trim() });
@@ -1135,10 +1145,10 @@ function keep(batch: Batch, chat: Chat): void {
 
 function resumed(chat: Chat): Batch | null {
   const file = chat.mem.dir + BATCH;
-  if (!fs.existsSync(file)) {
+  const [saved = null] = Disk.readable([file], (at) => read_json(at, KEPT));
+  if (saved === null) {
     return null;
   }
-  const saved = JSON.parse(fs.readFileSync(file, "utf8")) as Kept & { why?: string };
   chat.mem.hold[1] = saved.why === "paused" ? "paused" : null;
   return batch(chat, saved);
 }
@@ -1204,7 +1214,7 @@ function resume(chat: Chat, work: string[]): void {
   const queued = chat.mem.queue.filter((post) => post.act === undefined || Owner.act_get(post.act) === null);
   const held = MonTurn.adopt(port(chat));
   if (held !== null) {
-    chat.model = chat.pick.model;
+    chat.model = run_now(chat).name;
     chat.asked = true;
     TurnCalls.adopt(chat.turn, held.made);
     if (held.stopped) {
@@ -1225,7 +1235,7 @@ function resume(chat: Chat, work: string[]): void {
 // RING on too, to try its device again
 export function timed(chat: Chat, retry = false): void {
   clearTimeout(chat.bell);
-  const owed = chat.mem.timers.some((t) => t.run !== undefined && t.run.owed !== null);
+  const owed = chat.mem.timers.some(Timer.timer_owes);
   const next = Math.min(...chat.mem.timers.filter((t) => !Timer.timer_waits(t)).map((t) => Date.parse(t.at)));
   const first = retry ? Date.now() + RING : Math.min(next, owed ? Date.now() + RING : Infinity);
   if (first < Infinity) {
@@ -1254,7 +1264,7 @@ function fire(chat: Chat, now: number): void {
         // the messages saved queued before the timers are saved fired, as
         // the run may take them off its queue at once; a restart then logs
         // each once, by the act it carries
-        const says: Pending[] = fresh.filter((t) => t.run === undefined).map((t) => ({ kind: "work", text: Timer.timer_say(t, at), images: [], act: act(t) }));
+        const says: Pending[] = fresh.filter((t) => t.$ === "wake").map((t) => ({ kind: "work", text: Timer.timer_say(t, at), images: [], act: act(t) }));
         mem.queue = [...chat.turn.queue.map((x) => x.q), ...says];
         Memory.save_queue(mem);
         Memory.save(mem);
@@ -1307,16 +1317,16 @@ function state(chat: Chat): Out {
   const batch = chat.batch;
   const why = chat.mem.hold[1];
   const importing = batch && { done: batch.all - time(batch), total: batch.all, why, msgs: batch.b - batch.a, open: batch.open };
-  const timers = chat.mem.timers.map((t) => ({ ...t, text: t.text.length > TIMER_TEXT ? t.text.slice(0, TIMER_TEXT) + "…" : t.text }));
+  const timers = chat.mem.timers.map(Timer.timer_stored).map((t) => ({ ...t, text: t.text.length > TIMER_TEXT ? t.text.slice(0, TIMER_TEXT) + "…" : t.text }));
   const off = Tools.off(chat.tools);
   const mcp = [...chat.tools.mcp.all.keys()].map((name) => ({ name, on: !off.includes(name) }));
-  const talk = meter(chat);
+  const conversation = chat.mem.conversation === null ? null : { model: model_name(chat), guess: chat.mem.used === null, meter: meter(chat) };
   const shown = (text: string): string => (text.length > QUEUED_TEXT ? text.slice(0, QUEUED_TEXT) + "…" : text);
   const run = chat.turn;
   const queue: Queued[] = run.queue.map(({ q }) => ({ kind: q.kind, text: shown(q.text) }));
   const sent = run.sent.flatMap(({ m }) => Array.from({ length: m.end - m.id }, (_, k) => m.id + k));
   const bg = Tools.bg(chat.tools, (j) => j.mon === chat.id);
-  return { $: "state", mon: chat.id, busy: run.busy, wait: waits(chat), pick: chat.pick, ...config.OFFER, importing, limit: run.limit, queue, sent, sums: sums(chat), again: chat.mem.again, timers, todo: hooks.todo(chat.id), mcp, skills: Tools.slashes(chat.tools), conversation: talk, bg, build: Http.BUILD, thinking: config.THINKING };
+  return { $: "state", mon: chat.id, busy: run.busy, wait: waits(chat), pick: Pick.sent(chat.pick), ...offered(chat), importing, limit: run.limit, queue, sent, sums: sums(chat), again: chat.mem.again, timers, todo: hooks.todo(chat.id), mcp, skills: Tools.slashes(chat.tools), conversation, bg, build: Http.BUILD, thinking: config.section("chat").thinking };
 }
 
 function sums(chat: Chat): Sums | null {
@@ -1333,15 +1343,15 @@ function waits(chat: Chat): Wait {
 }
 
 function offer(chat: Chat): void {
-  const pick = Pick.load(chat.mem.pick, config.OFFER, config.PICK);
-  const saved = chat.mem.pick === null ? null : pick_name(chat.mem.pick as Pick);
+  const pick = Pick.load(chat.mem.pick, offered(chat), config.section("models").default_model);
+  const saved = chat.mem.pick === null ? null : pick_name(chat.mem.pick);
   chat.pick = pick;
-  if (saved !== null && saved !== pick_name(pick)) {
-    chat.mem.pick = pick;
+  if (saved !== null && saved !== pick_name(Pick.sent(pick))) {
+    chat.mem.pick = Pick.sent(pick);
     chat.mem.used = null;
     Memory.save(chat.mem);
     keep_picks();
-    note(chat, saved + " isn't offered here, so the chat now runs on " + pick_name(pick) + ".");
+    note(chat, saved + " isn't offered here, so the chat now runs on " + pick_name(Pick.sent(pick)) + ".");
   }
   change(chat);
   talked(chat, TALK_SMALL);
@@ -1432,7 +1442,7 @@ function fail(err: unknown): Answer {
 }
 
 function once(chat: Chat, id: string, act: () => Answer | Promise<Answer>): Promise<Answer> {
-  const was = chat.acts.get(id) ?? (Owner.act_get(id) as Answer | null);
+  const was = chat.acts.get(id) ?? Owner.act_get(id);
   if (was !== null) {
     return Promise.resolve(was);
   }
@@ -1475,9 +1485,9 @@ function set_state(chat: Chat, id: string, act: Act): Answer | Promise<Answer> {
       return go(chat, act.on);
     }
     case "pick": {
-      const pick = Pick.read(act.to, config.OFFER);
-      if (pick === null) {
-        return { error: (Pick.refused(act.to, config.OFFER) ?? "No pick " + JSON.stringify(act.to)) + "." };
+      const pick = Pick.read(act.to, offered(chat), chat.pick);
+      if (typeof pick === "string") {
+        return { error: pick + "." };
       }
       pick_to(chat, pick);
       return {};
@@ -1515,17 +1525,18 @@ function job_done(chat: Chat, id: string, done: Extract<FromDevice, { $: "done" 
     }
     return {};
   }
-  if (done.submon !== undefined && tools.hub.taken(done.submon, id, done.text)) {
+  if (done.submon !== undefined && tools.hub.taken(done.submon, { key: id, text: done.text })) {
     return {};
   }
   return wake(chat, { id, mon: done.mon, text: done.text });
 }
 
 export function pick_to(chat: Chat, pick: Pick): void {
-  if (pick.model !== chat.pick.model) {
+  if (Pick.name(pick) !== Pick.name(chat.pick)) {
     chat.mem.used = null;
   }
-  chat.pick = chat.mem.pick = pick;
+  chat.pick = pick;
+  chat.mem.pick = Pick.sent(pick);
   chat.turn.fell = null;
   Memory.save(chat.mem);
   keep_picks();
@@ -1543,14 +1554,16 @@ export function mcp_switch(chat: Chat, name: string, on: boolean): Answer {
   if (no !== null) {
     return { error: no };
   }
-  const off = config.MCP_OFF;
+  const off = config.section("mcp").off;
   if (off.includes(name) !== on) {
     return {};
   }
   try {
-    config.config_mcp_off(on ? off.filter((n) => n !== name) : [...off, name]);
+    const next = on ? off.filter((n) => n !== name) : [...off, name];
+    config.config_save({ mcp_off: next.length === 0 ? null : next });
+    config.config_reload();
   } catch (err) {
-    return { error: "Could not save it: " + err_why(err).replace(/^config: /, "") + "." };
+    return { error: "Could not save it: " + err_why(err) + "." };
   }
   if (!on) {
     Tools.mcp_stop(chat.tools, name);
@@ -1699,12 +1712,16 @@ export function get(id: string): Chat | undefined {
 
 let tools: Tools;
 
+const STORED = new RegExp("^/(media|image)/(?:(" + MON_ID + ")/)?([^/]+)$");
+
+const MEDIA = new RegExp("^/media/(?:" + MON_ID + "/)?([^/]+)$");
+
 // /media/<mon>/<name> and /image/<mon>/<name>: a file in that mon's
 // store, else in any mon's (that mon deleted, or the file is with the
 // mon whose memory has the link), as a name is its file's hash; without
 // the mon (a link an early chat holds): in any mon's
 function stored(url: string): string | null {
-  const m = /^\/(media|image)\/(?:([a-z0-9]{1,16})\/)?([^/]+)$/.exec(url);
+  const m = STORED.exec(url);
   if (m === null) {
     return null;
   }
@@ -1721,7 +1738,7 @@ function stored(url: string): string | null {
 
 // an uploaded picture, kept in the mon's own store: /media/<id>/<name>
 export function own_picture(chat: Chat, picture: string): string {
-  const name = /^\/media\/(?:[a-z0-9]{1,16}\/)?([^/]+)$/.exec(picture)?.[1];
+  const name = MEDIA.exec(picture)?.[1];
   const file = name === undefined ? null : stored(picture);
   if (name === undefined || file === null) {
     return picture;
@@ -1731,10 +1748,7 @@ export function own_picture(chat: Chat, picture: string): string {
 }
 
 function keep_picks(): void {
-  const vendors = [...chats.values()].flatMap((chat) => {
-    const vendor = chat.mem.pick === null ? undefined : (chat.mem.pick as Partial<Pick>).vendor;
-    return typeof vendor === "string" ? [vendor] : [];
-  });
+  const vendors = [...chats.values()].flatMap((chat) => chat.mem.pick?.vendor ?? []);
   config.config_keep([...new Set(vendors)]);
 }
 
@@ -1747,7 +1761,7 @@ let teamed: ReturnType<typeof setTimeout> | undefined;
 function mon_rows(): MonRow[] {
   return Team.all().map((a) => {
     const chat = chats.get(a.id);
-    return { id: a.id, name: a.name, about: a.about, picture: a.picture, unread: a.unread, last: chat === undefined ? "" : last(chat), busy: chat?.turn.busy === true, edited: EDITED.get(a.id) ?? 0, archived: a.archived, submons: hooks.submons(a.id), waiting: hooks.todo(a.id).flatMap((i) => (i.state === "waiting" ? [{ id: i.id, text: i.text, since: i.since ?? 0, noted: i.note !== undefined, ...(i.options === undefined ? {} : { options: i.options }) }] : [])) };
+    return { id: a.id, name: a.name, about: a.about, picture: a.picture, unread: a.unread, last: chat === undefined ? "" : last(chat), busy: chat?.turn.busy === true, edited: EDITED.get(a.id) ?? 0, archived: a.archived ?? 0, submons: hooks.submons(a.id), waiting: hooks.todo(a.id).flatMap((i) => (i.state === "waiting" ? [{ id: i.id, text: i.text, since: i.since, noted: i.note !== undefined, ...(i.options === undefined ? {} : { options: i.options }) }] : [])) };
   });
 }
 
@@ -1807,6 +1821,7 @@ export function first(): Chat {
 }
 
 export function signed_in(whose: Whose): void {
+  Models.signed_in(whose);
   for (const chat of chats.values()) {
     const mem = chat.mem;
     const last = mem.count === 0 ? null : Memory.at(mem, mem.count - 1).signed_out;
@@ -1823,7 +1838,7 @@ function chat_of(id: string | null): Chat {
 function attach(sock: Http.Sock, link: Http.Device): void {
   const { tab, host, work, scratch, shell } = link;
   const tool_link = { send: (msg: object) => send(sock, msg), live: () => Http.socks.has(sock), work, scratch, shell };
-  link.device = Tools.attach(tools, tab, host, link.login, tool_link, Owner.kept());
+  link.device = Tools.attach(tools, { link_id: tab, host, login: link.login }, tool_link, Owner.kept());
   if (link.device !== host) {
     send(sock, { $: "note", text: host + " was taken: the server calls this computer " + link.device + "." });
   }
@@ -1891,7 +1906,7 @@ function zoom(chat: Chat, sock: Http.PageSock, [id, n]: Part): void {
   }
 }
 
-function device_heard(sock: Http.Sock, link: Http.Device, device: string, got: Incoming<FromDevice> | Refused): void {
+function device_heard(sock: Http.Sock, link: Http.Device, device: DeviceName, got: Incoming<FromDevice> | Refused): void {
   if ("error" in got) {
     return send(sock, { $: "ack", ...got });
   }
@@ -1899,7 +1914,7 @@ function device_heard(sock: Http.Sock, link: Http.Device, device: string, got: I
   void answer(sock, id, () => device_act(link, device, id, act));
 }
 
-function device_act(link: Http.Device, device: string, id: string, act: FromDevice): Answer | Promise<Answer> {
+function device_act(link: Http.Device, device: DeviceName, id: string, act: FromDevice): Answer | Promise<Answer> {
   switch (act.$) {
     case "servers": {
       Tools.servers(tools, device, act.mcp);
@@ -1910,7 +1925,7 @@ function device_act(link: Http.Device, device: string, id: string, act: FromDevi
       // a run started before this link that this device runs no more
       // and never told the end of (it came back as a new process): its
       // token revoked
-      const runs = Tools.tags(tools).filter((x) => x.device === device).flatMap((x) => Timer.tag_read(x.tag)?.run ?? []);
+      const runs = Tools.tags(tools).filter((x) => x.device === device).flatMap((x) => tag_read(x.tag)?.run ?? []);
       Token.settle({ device, login: link.login }, runs, link.joined);
       // the runs owed start once a device has said what it runs, so a
       // run still running skips the next
@@ -1958,7 +1973,7 @@ export const ROUTES: Http.Route[] = [
       }
       const got = incoming(POSTED, Object.fromEntries(q));
       const out = "error" in got ? { error: got.error } : await once(chat, got.id, () => act_posted(chat, got.id, got.act, req));
-      return Response.json(out, { status: out.status ?? (out.error === undefined ? 200 : 400) });
+      return Response.json(out satisfies Api["/api/act"], { status: out.status ?? (out.error === undefined ? 200 : 400) });
     },
   },
   { path: /^\/api\/imported$/, run: (req) => Response.json(done(chat_of(new URL(req.url).searchParams.get("mon")).mem) satisfies Api["/api/imported"]) },
@@ -1976,7 +1991,7 @@ export const ROUTES: Http.Route[] = [
       const size = req.headers.get("content-length");
       const room = Http.room(file, size === null ? null : Number(size));
       const out = typeof room === "string" ? { error: room } : await Memory.media_add(to.mem, req.body, file, room);
-      return Response.json("error" in out ? out : { ...out, url: "/media/" + to.id + "/" + out.name }, { status: "error" in out ? 400 : 200 });
+      return "error" in out ? Response.json(out, { status: 400 }) : Response.json({ ...out, url: "/media/" + to.id + "/" + out.name } satisfies Api["/api/media"]);
     },
   },
   { path: /^\/media\//, run: (req, p) => Http.media(stored(p), req) },
@@ -2029,9 +2044,9 @@ export const MESSAGE = tool_def({
 });
 
 // when each mon's settings last changed (MonRow's edited)
-const EDITED = new Map<string, number>();
+const EDITED = new Map<MonId, number>();
 
-export function edited(id: string): void {
+export function edited(id: MonId): void {
   EDITED.set(id, Date.now());
 }
 
@@ -2046,12 +2061,11 @@ export function moved(chat: Chat): void {
 // tells whether its usage limit is gone: if it got through, the chat's
 // wait (nap) ends
 function ask_limit(chat: Chat, vendor: Vendor, nap: AbortController): void {
-  const pick = AskAI.falls(chat.pick).find((p) => p.vendor === vendor);
-  if (pick === undefined) {
+  const run = AskAI.falls(run_now(chat)).find((r) => r.vendor === vendor);
+  if (run === undefined) {
     return;
   }
-  const { profile: _profile, ...run } = Pick.ask(pick);
-  void AskAI.ask({ ...run, system: PROBE, blocks: [{ text: PROBE, mark: false }], searches: 0, server: "", no_wait: true, ...account(chat.id), who: "probe" }, () => {}).done.then((end) => {
+  void AskAI.ask({ ...run, falls: [], system: PROBE, blocks: [{ text: PROBE, mark: false }], searches: 0, server: "", no_wait: true, ...account(chat.id), who: "probe" }, () => {}).done.then((end) => {
     if (end.ok) {
       nap.abort();
     }

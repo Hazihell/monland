@@ -1,55 +1,5 @@
 {
-  "core/auth/owner.ts": {
-    "no-restricted-syntax": {
-      "count": 9
-    }
-  },
-  "core/auth/token.ts": {
-    "no-restricted-syntax": {
-      "count": 3
-    }
-  },
-  "core/chat/chat.ts": {
-    "no-restricted-syntax": {
-      "count": 1
-    }
-  },
   "core/devices/client.ts": {
-    "no-restricted-syntax": {
-      "count": 1
-    }
-  },
-  "core/devices/device-tools.ts": {
-    "no-restricted-syntax": {
-      "count": 1
-    }
-  },
-  "core/devices/devices.ts": {
-    "no-restricted-syntax": {
-      "count": 1
-    }
-  },
-  "core/devices/mcp.ts": {
-    "no-restricted-syntax": {
-      "count": 1
-    }
-  },
-  "core/holders/hold.ts": {
-    "no-restricted-syntax": {
-      "count": 1
-    }
-  },
-  "core/memory/memory.ts": {
-    "no-restricted-syntax": {
-      "count": 4
-    }
-  },
-  "core/model/api.ts": {
-    "no-restricted-syntax": {
-      "count": 2
-    }
-  },
-  "core/model/chatgpt.ts": {
     "no-restricted-syntax": {
       "count": 1
     }
@@ -57,66 +7,6 @@
   "core/model/code.ts": {
     "no-restricted-syntax": {
       "count": 1
-    }
-  },
-  "core/model/codex.ts": {
-    "no-restricted-syntax": {
-      "count": 1
-    }
-  },
-  "core/push/push.ts": {
-    "no-restricted-syntax": {
-      "count": 2
-    }
-  },
-  "core/team/team.ts": {
-    "no-restricted-syntax": {
-      "count": 4
-    }
-  },
-  "core/tools/tools.ts": {
-    "no-restricted-syntax": {
-      "count": 1
-    }
-  },
-  "core/workspace/setup.ts": {
-    "no-restricted-syntax": {
-      "count": 3
-    }
-  },
-  "features/search/search.ts": {
-    "no-restricted-syntax": {
-      "count": 2
-    }
-  },
-  "features/submons/cleanup.ts": {
-    "no-restricted-syntax": {
-      "count": 1
-    }
-  },
-  "features/submons/runs.ts": {
-    "no-restricted-syntax": {
-      "count": 1
-    }
-  },
-  "features/submons/submon.ts": {
-    "no-restricted-syntax": {
-      "count": 20
-    }
-  },
-  "features/todo/todo.ts": {
-    "no-restricted-syntax": {
-      "count": 2
-    }
-  },
-  "ops/probe.ts": {
-    "no-restricted-syntax": {
-      "count": 2
-    }
-  },
-  "ops/update.ts": {
-    "no-restricted-syntax": {
-      "count": 3
     }
   },
   "testing/fake/mcp.ts": {
@@ -154,11 +44,6 @@
       "count": 1
     }
   },
-  "testing/lifecycle/limits.test.ts": {
-    "no-restricted-syntax": {
-      "count": 2
-    }
-  },
   "testing/lifecycle/script.test.ts": {
     "no-restricted-syntax": {
       "count": 7
@@ -194,19 +79,9 @@
       "count": 1
     }
   },
-  "ui/src/Mon.tsx": {
-    "no-restricted-syntax": {
-      "count": 2
-    }
-  },
-  "ui/src/Owned.tsx": {
-    "no-restricted-syntax": {
-      "count": 1
-    }
-  },
   "ui/src/view.ts": {
     "no-restricted-syntax": {
-      "count": 2
+      "count": 1
     }
   }
 }

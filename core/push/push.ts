@@ -2,7 +2,7 @@
 // ====
 // Each turn's last message to the owner's browsers (notify). Web Push (RFC 8030) with no vendor's account: the server's own VAPID
 // key pair (RFC 8292), made at its first start and kept beside its config
-// (config.DIR/vapid.json; a new pair loses every browser's subscription),
+// (DATA_DIR/vapid.json; a new pair loses every browser's subscription),
 // signs each request, and each message is encrypted to its browser's
 // keys (RFC 8291: aes128gcm, RFC 8188, one record), so the push service
 // (Google's, Mozilla's, Apple's, as the browser picked) reads nothing.
@@ -12,14 +12,20 @@ import * as crypto from "node:crypto";
 import * as dns from "node:dns";
 import * as fs from "node:fs";
 import * as net from "node:net";
-import * as config from "../config/config.ts";
-import { write_whole } from "../write/write.ts";
+import { z } from "zod";
+import { Disk } from "../disk/disk.ts";
+import { read_json, write_whole } from "../write/write.ts";
 import { err_why } from "../../lib/err.ts";
 import { get, text_of } from "../../lib/json.ts";
+import { DATA_DIR } from "../../lib/env.ts";
 
-type Sub = { endpoint: string; p256dh: string; auth: string };
+const SUB = z.object({ endpoint: z.string(), p256dh: z.string(), auth: z.string() });
+
+type Sub = z.infer<typeof SUB>;
 
 type Who = { title: string; url: string; tag: string };
+
+const JWK = z.looseObject({ kty: z.literal("EC"), crv: z.literal("P-256"), x: z.string(), y: z.string(), d: z.string() });
 
 type Keys = { jwk: JsonWebKey; public: string };
 
@@ -29,7 +35,7 @@ type Keys = { jwk: JsonWebKey; public: string };
 // AGAIN_MOST, or none came
 type Answer = { status: number; again: number | null };
 
-const FILE   = config.DIR + "/vapid.json";
+const FILE   = DATA_DIR + "/vapid.json";
 
 // a record's size (RFC 8188): one record holds any message sent here
 const RS     = 4096;
@@ -90,7 +96,7 @@ export namespace Push {
   // a line for each push, whether it went, with no more of the
   // endpoint than its host
   function browsers(db: Database, text: string, who: Who): void {
-    const subs = db.query("select endpoint, p256dh, auth from web_pushes").all() as Sub[];
+    const subs = db.query("select * from web_pushes").all().map((x) => Disk.row("web_pushes", SUB, x));
     const body = JSON.stringify({ text: gist(text), ...who });
     if (subs.length === 0) {
       console.log("push " + who.title + ": no browser has notifications on");
@@ -149,9 +155,12 @@ export namespace Push {
 
   function read_keys(): Keys | Broken {
     try {
-      const jwk = JSON.parse(fs.readFileSync(FILE, "utf8")) as JsonWebKey;
+      const jwk = read_json(FILE, JWK);
+      if (jwk === null) {
+        return { broken: "It's gone." };
+      }
       crypto.createPrivateKey({ key: jwk, format: "jwk" });
-      const point = Buffer.concat([Buffer.from([4]), Buffer.from(jwk.x ?? "", "base64url"), Buffer.from(jwk.y ?? "", "base64url")]);
+      const point = Buffer.concat([Buffer.from([4]), Buffer.from(jwk.x, "base64url"), Buffer.from(jwk.y, "base64url")]);
       return { jwk, public: point.toString("base64url") };
     } catch (err) {
       return { broken: err_why(err) };

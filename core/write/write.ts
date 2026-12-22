@@ -1,6 +1,7 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
-import { err_code } from "../../lib/err.ts";
+import type { z } from "zod";
+import { err_code, misread } from "../../lib/err.ts";
 
 const WIN = process.platform === "win32";
 
@@ -8,6 +9,38 @@ const WIN = process.platform === "win32";
 // again: a virus scanner or the search indexer may hold the file a moment
 const TRIES = 20;
 const APART = 50;
+
+// a JSON file by its schema, null where there is none; an Error names the
+// file and what is wrong with it, never what it holds (it may be a secret)
+export function read_json<T>(file: string, schema: z.ZodType<T>): T | null {
+  const text = text_in(file);
+  return text === null ? null : json_as(file, schema, text);
+}
+
+export function json_as<T>(what: string, schema: z.ZodType<T>, text: string): T {
+  let x: unknown;
+  try {
+    x = JSON.parse(text);
+  } catch {
+    throw new Error("this version can't read " + what + ": it isn't JSON");
+  }
+  const got = schema.safeParse(x);
+  if (!got.success) {
+    throw new Error("this version can't read " + what + ": " + misread(got.error));
+  }
+  return got.data;
+}
+
+function text_in(file: string): string | null {
+  try {
+    return fs.readFileSync(file, "utf8");
+  } catch (err) {
+    if (err_code(err) === "ENOENT") {
+      return null;
+    }
+    throw err;
+  }
+}
 
 export function write_whole(file: string, text: string | null, mode = 0o600): void {
   if (text === null) {

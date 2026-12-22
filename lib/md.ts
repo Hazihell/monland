@@ -1,5 +1,6 @@
 import { MEDIA } from "./media.ts";
 import { ENTITIES } from "./entities.ts";
+import { MON_ID } from "./ids.ts";
 
 export type Span =
   | { $: "Text"; x: string }
@@ -25,7 +26,7 @@ export type Block =
   | { $: "Tabl"; x: Span[][][]; a: string[] }
   | { $: "Diff"; k: string; x: Line[][] }
   | { $: "File"; k: string; n: number; x: string[] }
-const FILE = String.raw`\/media\/(?:[a-z0-9]{1,16}\/)?[0-9a-f]{16}\.[a-z0-9]{1,10}`;
+const FILE = String.raw`\/media\/(?:${MON_ID}\/)?[0-9a-f]{16}\.[a-z0-9]{1,10}`;
 const MEDIA_URL = new RegExp(FILE + String.raw`(?=\))`, "y");
 const STORED = new RegExp("^" + FILE + "$");
 const STORED_BARE = new RegExp(FILE + String.raw`(?![\w/-]|\.\w)`, "y");

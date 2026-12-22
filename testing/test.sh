@@ -40,7 +40,7 @@ mkdir -p "$T/certs" "$T/bin" "$T/home" "$T/run" "$T/tmp"
 )
 ln -s "$MONHIVE_TEST_BUN" "$T/bin/bun"
 # the Claude Code the pinned Agent SDK was built for, as the one installed
-ln -s "$PWD"/node_modules/@anthropic-ai/claude-agent-sdk-*/claude "$T/bin/claude"
+PATH="$T/bin:$PATH" bun testing/fake/claude.ts "$PWD"/node_modules/@anthropic-ai/claude-agent-sdk-*/claude "$T/bin/claude" 7-1
 [ -x "$T/bin/claude" ] || { echo "No Claude Code in node_modules: run bun install." >&2; exit 1; }
 # the caller's word to Claude Code to send less: the suite checks what it sends
 unset DBUS_SESSION_BUS_ADDRESS DO_NOT_TRACK DISABLE_TELEMETRY DISABLE_ERROR_REPORTING

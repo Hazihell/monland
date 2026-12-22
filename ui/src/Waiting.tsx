@@ -1,11 +1,9 @@
 import { CaretDownIcon, ChatCircleTextIcon, CheckIcon } from "@phosphor-icons/react";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { useId, useState, type ReactNode } from "react";
-import { text_of } from "../../lib/json.ts";
 import * as Md from "../../lib/md.ts";
-import type { TodoItem as Item } from "../../protocol/app.ts";
-import { post } from "../../lib/post.ts";
 import type * as App from "../../protocol/app.ts";
+import { api, failure, posting } from "./api.ts";
 import { Face } from "./Avatar.tsx";
 import { Back } from "./Back.tsx";
 import { Blocks, short_links, Spans } from "./Markdown.tsx";
@@ -19,7 +17,7 @@ type WaitingItem = { mon: string; name: string; picture: string; w: App.Waiting 
 
 const key = (h: WaitingItem) => h.mon + "/" + h.w.id;
 
-const todo_url = (mon: string) => "/api/mons/" + mon + "/todo";
+const todo = (mon: string, change: object) => api("/api/mons/:id/todo", { id: mon, init: posting(change) });
 
 function Age({ since }: { since: number }): ReactNode {
   const m = Math.floor((useNow(true) - since) / MINUTE);
@@ -56,7 +54,7 @@ function Card({ h, handled, tick }: { h: WaitingItem; handled: boolean; tick: ()
     setOpen(!open);
     if (!open && typeof text !== "string") {
       setText(undefined);
-      void post(todo_url(h.mon), { action: "show" }).then((out) => setText(out.ok === true ? (out.todo as Item[]).find((i) => i.id === h.w.id)?.note ?? "" : null));
+      void todo(h.mon, { action: "show" }).then((got) => setText(got.ok ? got.data.todo.find((i) => i.id === h.w.id)?.note ?? "" : null));
     }
   };
   return (
@@ -96,9 +94,9 @@ export function Waiting(): ReactNode {
   }
   const tick = (h: WaitingItem) => {
     setTicked((all) => new Set(all).add(key(h)));
-    void post(todo_url(h.mon), { action: "update", items: [{ id: h.w.id, state: "done" }] }).then((out) => {
-      if (out.ok !== true) {
-        note(text_of(out.error, "Could not tick it."));
+    void todo(h.mon, { action: "update", items: [{ id: h.w.id, state: "done" }] }).then((got) => {
+      if (!got.ok) {
+        note(failure(got));
         setTicked((all) => new Set([...all].filter((k) => k !== key(h))));
       }
     });

@@ -1,6 +1,6 @@
 import { afterAll, expect, test } from "bun:test";
+import * as fs from "node:fs";
 import * as path from "node:path";
-import { WIRE } from "../../protocol/app.ts";
 import { account_signed, chat, down, fake, SUB, tag, Monhive, until } from "../rig.ts";
 
 afterAll(down);
@@ -15,28 +15,9 @@ async function other(k: Monhive): Promise<string> {
   return ((await k.api("POST", "/api/mons", { name: "Other", about: "Another mon.", prompt: "You are Other." })).json.mon as { id: string }).id;
 }
 
-type State = { limit?: unknown; again?: { limit: boolean } | null };
-
-// the mon's chat state as the app is told it as it opens
-async function state(k: Monhive): Promise<State> {
-  const ws = new WebSocket(k.url.replace("http", "ws") + "/ws?wire=" + WIRE + "&mon=" + k.mon, { headers: { cookie: k.cookie } } as unknown as string[]);
-  try {
-    return await new Promise<State>((ok) => {
-      ws.onmessage = (m) => {
-        const msg = (String(m.data).startsWith("{") ? JSON.parse(String(m.data)) : {}) as State & { $?: string };
-        if (msg.$ === "state") {
-          ok(msg);
-        }
-      };
-    });
-  } finally {
-    ws.close();
-  }
-}
-
 async function parked(k: Monhive): Promise<void> {
   await until("its chat to wait on the limit", async () => {
-    const limit = (await state(k)).limit;
+    const limit = (await k.state()).limit;
     return limit !== null && limit !== undefined;
   });
 }
@@ -53,7 +34,7 @@ async function summary_model_limited(k: Monhive, t: string, reset: number): Prom
   await fake.next(t + ": one", { what: "reply", text: t + "-answer, a long reply a summary takes in. ".repeat(14) });
   await fake.next("Summary: " + t + "-answer", { what: "error", kind: "usage-limit", reset });
   await k.tell(t + ": one");
-  await until("its summary to wait on the limit", async () => (await state(k)).again?.limit === true);
+  await until("its summary to wait on the limit", async () => (await k.state()).again?.limit === true);
 }
 
 test.concurrent("a summary call waiting out a usage limit asks again as soon as another call on its account gets through", async () => {
@@ -61,6 +42,7 @@ test.concurrent("a summary call waiting out a usage limit asks again as soon as 
   const t = tag();
   const reset = away();
   await summary_model_limited(k, t, reset);
+  expect(fs.readFileSync(path.join(k.home, "serve.log"), "utf8")).toMatch(/^summary: .*; asking again at (.* )?\d\d:\d\d$/m);
   await fake.lift(reset);
   await fake.next(t + ": hi", { what: "reply", text: t + "-other" });
   await k.tell(t + ": hi", await other(k));

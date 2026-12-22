@@ -1,10 +1,11 @@
 import type { Vendor } from "../../lib/pick.ts";
-import { AGAIN, type Ask, type Event, TRIES } from "../../protocol/model.ts";
+import { AGAIN, type Ask, type Event, type Limited, TRIES } from "../../protocol/model.ts";
 import { ChatGPT } from "./chatgpt.ts";
 import * as config from "../config/config.ts";
 import { DeviceTools } from "../devices/devices.ts";
 import type { Limits } from "../../protocol/hold.ts";
 import { limit_note } from "../../lib/time.ts";
+import { backoff } from "../../lib/wait.ts";
 
 export type Limit = {
   ask    : Ask;
@@ -14,7 +15,7 @@ export type Limit = {
   poke   : () => void;
 };
 
-export type Off = { why: string; say: string; until?: number; limits: number; extra?: boolean };
+export type Off = { why: string; say: string; limit: Limited };
 
 // a vendor's account a call runs on (account: the sign-in's name, for a
 // vendor with several)
@@ -90,7 +91,7 @@ export namespace Limit {
   }
 
   export function wait_for(told: number | null, n: number, pace: number, now = Date.now()): { ms: number; known: boolean } {
-    const back = Math.min(2 ** n * 1e3, pace);
+    const back = backoff(n, pace);
     const left = told === null ? 0 : told - now;
     const ms = Math.min(2 ** 31 - 1, left <= 0 ? back : n < TRIES ? left : Math.max(left, back));
     return { ms, known: left > 0 && ms === left };
@@ -102,7 +103,7 @@ export namespace Limit {
 
   function off(why: string, until: number | null, ask: { vendor: Vendor }, n: number, extra: boolean): Off {
     const say = limit_note(ask.vendor, "resets", until);
-    return { why: why + "; " + say, say, until: until ?? undefined, limits: n, extra };
+    return { why: why + "; " + say, say, limit: { $: "limit", until, limits: n, vendor: ask.vendor, extra } };
   }
 
   async function park(l: Limit, ms: number, known: boolean, extra: boolean): Promise<void> {

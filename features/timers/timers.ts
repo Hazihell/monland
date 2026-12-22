@@ -3,6 +3,7 @@ import type { Out } from "../../protocol/model.ts";
 import { Memory } from "../../core/memory/memory.ts";
 import { Submons } from "../submons/submons.ts";
 import * as Timer from "../../lib/timer.ts";
+import { tag_read } from "../../lib/timer-stored.ts";
 import { type Ran, tool_def, type MonTools, type ToolDef, Tools } from "../../core/tools/tools.ts";
 import { Owner, Token } from "../../core/auth/auth.ts";
 import * as Chat from "../../core/chat/chat.ts";
@@ -21,16 +22,15 @@ export const MON_TIMERS: ToolDef[] = [
       at      : AT.optional(),
       cron    : z.string().describe("Again and again: minute hour day month weekday, as cron, in zone (\"0 8 * * mon-fri\": weekdays at 08:00); a wake's times at least 5 minutes apart, a run's at least one.").optional(),
       zone    : ZONE,
-      device  : z.string().describe("Run: the device its command runs on, one listed under Devices.").optional(),
+      device  : z.string().trim().brand<"DeviceName">().describe("Run: the device its command runs on, one listed under Devices.").optional(),
       command : z.string().describe("Run: a shell command, run in your scratch folder there.").optional(),
       failures: z.int().describe("Run: how many runs in a row fail before you're told; default 3.").optional(),
     }),
     who  : ["mon"],
     run  : (args, call) => {
       const timer = Timer.timer_new(args, Date.now());
-      const run = typeof timer === "string" ? undefined : timer.run;
-      if (run !== undefined && !call.tools.devices.has(run.device)) {
-        return { text: "No device " + run.device + " is known: one of " + ([...call.tools.devices.keys()].join(", ") || "none") + ".", fail: true };
+      if (typeof timer !== "string" && timer.$ === "run" && !call.tools.devices.has(timer.run.device)) {
+        return { text: "No device " + timer.run.device + " is known: one of " + ([...call.tools.devices.keys()].join(", ") || "none") + ".", fail: true };
       }
       return schedule(call.seat, timer);
     },
@@ -89,8 +89,8 @@ export function owed(chat: Chat.Chat): void {
   }
   const mem = chat.mem;
   let changed = false;
-  mem.timers = mem.timers.flatMap((t) => {
-    if (t.run === undefined || t.run.owed === null) {
+  mem.timers = mem.timers.flatMap((t): Timer.Timer[] => {
+    if (!Timer.timer_owes(t)) {
       return [t];
     }
     const act = "timer " + t.id + " " + t.run.owed;
@@ -98,7 +98,8 @@ export function owed(chat: Chat.Chat): void {
       return [t];
     }
     changed = true;
-    return Timer.timer_started({ ...t, run: t.run }) ?? [];
+    const next = Timer.timer_started(t);
+    return next === null ? [] : [next];
   });
   if (changed) {
     Memory.save(mem);
@@ -110,15 +111,15 @@ export function owed(chat: Chat.Chat): void {
 // its own for its mon, held till the device tells its end (ran, or
 // Token.settle); false: its device isn't linked now, or hasn't said yet
 // what it runs
-function run(chat: Chat.Chat, t: Timer.Timer, act: string): boolean {
+function run(chat: Chat.Chat, t: Timer.RunTimer, act: string): boolean {
   const run = t.run;
-  const signin = run === undefined ? null : Tools.signin(chat.tools, run.device);
-  if (run === undefined || signin === null) {
+  const signin = Tools.signin(chat.tools, run.device);
+  if (signin === null) {
     return false;
   }
   Owner.act_put(act, {});
   const name = "timer " + t.id;
-  if (Token.running(chat.id, name, signin) || Tools.tags(chat.tools).some((x) => x.mon === chat.id && Timer.tag_read(x.tag)?.timer === t.id)) {
+  if (Token.running(chat.id, name, signin) || Tools.tags(chat.tools).some((x) => x.mon === chat.id && tag_read(x.tag)?.timer === t.id)) {
     console.log("monhive: timer " + t.id + "'s last run still runs: this one skipped");
     return true;
   }
@@ -136,7 +137,7 @@ function run(chat: Chat.Chat, t: Timer.Timer, act: string): boolean {
 // once the wake is logged or queued, so a restart before that doesn't lose
 // it (one after it, before the save, may have the next failure tell again)
 export function ran(chat: Chat.Chat, text_tag: string, ran: Ran, text: string): void {
-  const tag = Timer.tag_read(text_tag);
+  const tag = tag_read(text_tag);
   if (tag === null) {
     return;
   }
@@ -150,13 +151,13 @@ export function ran(chat: Chat.Chat, text_tag: string, ran: Ran, text: string): 
   if (ran === "gone") {
     return;
   }
-  if (t?.run === undefined) {
+  if (t?.$ !== "run") {
     if (ran === "failed" && tag.once) {
       void tell(Timer.timer_failed({ id: tag.timer, cron: null, run: { device: tag.device, failed: 1 } }, text));
     }
     return;
   }
-  const { timer, tell: told } = Timer.timer_ran({ ...t, run: t.run }, ran === "ok");
+  const { timer, tell: told } = Timer.timer_ran(t, ran === "ok");
   chat.mem.timers = chat.mem.timers.map((x) => (x === t ? timer : x));
   void (told ? tell(Timer.timer_failed(timer, text)) : Promise.resolve()).then(() => {
     Memory.save(chat.mem);

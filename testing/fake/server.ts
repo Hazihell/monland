@@ -1,4 +1,5 @@
 import * as crypto from "node:crypto";
+import { z } from "zod";
 import { get, list, str } from "../../lib/json.ts";
 import { CASES, type Kind, type Vendor } from "./cases.ts";
 
@@ -28,6 +29,9 @@ const TASK = /^(?:Summary|Compaction): (?:compress message \d+ |merge lines \d+\
 
 const REMINDER = /<system-reminder>[\s\S]*?<\/system-reminder>/g;
 
+// (an input item that sets a model's effort, after the messages it is for)
+const EFFORT = "configuration_update";
+
 // what a model's output on the Responses API is made of
 const OUTPUTS = ["assistant", "reasoning", "function_call", "custom_tool_call"];
 
@@ -56,6 +60,16 @@ const CONNECTORS = [
   { id: "mcpsrv_01FakeGmail000000000000", name: "Gmail", url: "https://gmail.example.com/mcp" },
   { id: "mcpsrv_01FakeOutlook0000000000", name: "Microsoft 365", url: "https://outlook.example.com/mcp" },
 ];
+
+const LISTED: Record<Vendor, string[]> = {
+  "claude-api" : ["claude-opus-7-1", "claude-sonnet-7-1", "claude-haiku-7-1", "claude-sonnet-7"],
+  "claude-sub" : ["claude-sonnet-7"],
+  "openai-api" : ["gpt-9-vega", "gpt-9-vega-realtime", "gpt-9-lyra"],
+  "openai-sub" : ["gpt-9-vega", "gpt-9-lyra"],
+};
+
+const RELIST = z.object({ vendor: z.enum(["claude-api", "claude-sub", "openai-api", "openai-sub"]), own: z.string(), models: z.union([z.array(z.string()), z.literal("garbled")]).nullable(), wait: z.number() });
+const RELISTED: Array<z.infer<typeof RELIST>> = [];
 
 const id = (prefix: string, n = 24, abc = B62) => prefix + Array.from(crypto.randomBytes(n), (b) => abc[b % abc.length]).join("");
 const hex = (prefix: string) => prefix + crypto.randomBytes(25).toString("hex");
@@ -101,6 +115,9 @@ function said(vendor: Vendor, body: unknown): { system: string; said: Said[]; se
     const marked = list(get(i, "content")).some((p) => get(p, "prompt_cache_breakpoint") !== undefined);
     add(i, explicit ? marked : true);
     const role = str(get(i, "role")) ?? str(get(i, "type")) ?? "item";
+    if (role === EFFORT) {
+      continue;
+    }
     out.push({ role, text: text_of(get(i, "content")) || str(get(i, "arguments")) || text_of(get(i, "output")), marked });
   }
   const system = str(get(body, "instructions")) ?? (out[0]?.role === "developer" ? out.shift()?.text ?? "" : "");
@@ -369,6 +386,52 @@ function chatgpt_tokens(): object {
   return { id_token: jwt({ email: EMAIL, ...auth }), access_token: jwt(auth), refresh_token: id("rt_", 40), token_type: "Bearer", expires_in: 864000 };
 }
 
+function shown(id: string): string {
+  const said = id.replace(/-\d{8}$/, "").replace(/^gpt/, "GPT").replace(/(^|-)[a-z]/g, (x) => x.toUpperCase());
+  return id.startsWith("claude-") ? said.replace(/(\d)-(\d)/, "$1.$2").replaceAll("-", " ") : said;
+}
+
+// a Codex model's metadata, as the ChatGPT backend gives it (seen in Codex
+// 0.173.0's models_cache.json, 2026-12-22; its instructions left out)
+function codex_model(slug: string, priority: number): object {
+  return {
+    slug, display_name: shown(slug), description: "Made up.", priority, visibility: "list", supported_in_api: true, availability_nux: null, upgrade: null,
+    default_reasoning_level: "medium", supported_reasoning_levels: ["low", "medium", "high"].map((effort) => ({ effort, description: effort })),
+    shell_type: "unified_exec", additional_speed_tiers: [], service_tiers: [], base_instructions: "You are Codex.",
+    include_skills_usage_instructions: false, include_plugin_usage_instructions: false, include_apps_usage_instructions: false,
+    default_reasoning_summary: "none", support_verbosity: true, default_verbosity: "low", apply_patch_tool_type: "freeform", web_search_tool_type: "text_and_image",
+    truncation_policy: { mode: "tokens", limit: 10000 }, supports_image_detail_original: true, context_window: 272000, max_context_window: 872000, comp_hash: "3000", effective_context_window_percent: 95,
+    experimental_supported_tools: [], input_modalities: ["text", "image"], supports_search_tool: true, use_responses_lite: true, supports_reasoning_effort_updates: true, tool_mode: "code_mode_only", multi_agent_version: "v2",
+  };
+}
+
+function models(url: URL, req: Request): Promise<Response> | null {
+  const listed = (vendor: Vendor) => {
+    const signed = [req.headers.get("authorization"), req.headers.get("x-api-key"), req.headers.get("chatgpt-account-id")].join(" ");
+    const now = RELISTED.findLast((x) => x.vendor === vendor && signed.includes(x.own));
+    return now ?? { models: LISTED[vendor], wait: 0 };
+  };
+  const answer = async (vendor: Vendor, body: (models: string[]) => object) => {
+    const { models, wait } = listed(vendor);
+    await Bun.sleep(wait);
+    return models === null ? json(500, { error: { message: "The list is out." } }) : json(200, models === "garbled" ? {} : body(models));
+  };
+  switch (url.hostname + url.pathname) {
+    case "api.anthropic.com/v1/models":
+      return answer("claude-api", (models) => ({
+        data: models.map((id) => ({ type: "model", id, display_name: shown(id), created_at: "2030-01-01T00:00:00Z", lifecycle: "active", line: id.split("-")[1], max_input_tokens: 1000000, max_tokens: 128000, capabilities: { effort: { supported: true, low: { supported: true }, medium: { supported: true }, high: { supported: true } } } })),
+        has_more: false, first_id: models.at(0) ?? null, last_id: models.at(-1) ?? null,
+      }));
+    case "api.anthropic.com/api/claude_cli/bootstrap":
+      return answer("claude-sub", (models) => ({ client_data: {}, additional_model_options: models.map((model) => ({ model, name: shown(model).replace("Claude ", ""), description: "Made up." })) }));
+    case "api.openai.com/v1/models":
+      return answer("openai-api", (models) => ({ object: "list", data: models.map((id, k) => ({ id, object: "model", created: 1900000000 - k, owned_by: "system" })) }));
+    case "chatgpt.com/backend-api/codex/models":
+      return answer("openai-sub", (models) => ({ models: models.map(codex_model) }));
+  }
+  return null;
+}
+
 async function sign_in(url: URL, req: Request): Promise<Response | null> {
   const text = await req.clone().text();
   const field = (k: string) => str(get(JSON.parse(text.startsWith("{") ? text : "{}"), k)) ?? new URLSearchParams(text).get(k);
@@ -483,7 +546,7 @@ async function model(req: Request, vendor: Vendor, url: URL): Promise<Response> 
   const until = LIMITED.get(limited) ?? 0;
   // Codex compacting its thread: its summary, as the backend keeps it,
   // taking no order
-  const compacting = get(list(get(body, "input")).at(-1), "type") === "compaction_trigger";
+  const compacting = get(list(get(body, "input")).findLast((i) => get(i, "type") !== EFFORT), "type") === "compaction_trigger";
   const order: Order = until > Date.now() ? { what: "error", kind: "usage-limit", reset: until } : compacting ? { what: "reply", text: "" } : pick(latest, summary);
   // the tools offered: the request's own, and (Codex on a lighter request)
   // those an input item adds; a namespace's tools each as namespace__name,
@@ -546,6 +609,10 @@ async function control(req: Request): Promise<Response> {
     QUEUE.push((await req.json()) as Order & { match: string });
     return json(200, { queued: QUEUE.length });
   }
+  if (req.method === "POST" && url.pathname === "/models") {
+    RELISTED.push(RELIST.parse(await req.json()));
+    return json(200, {});
+  }
   // the usage limits that reset at until lifted now, as a reset early
   if (url.pathname === "/lift") {
     const until = Number(url.searchParams.get("until"));
@@ -556,6 +623,7 @@ async function control(req: Request): Promise<Response> {
     QUEUE.length = 0;
     REFUSALS_LEFT.clear();
     LIMITED.clear();
+    RELISTED.length = 0;
     return json(200, {});
   }
   const match = url.searchParams.get("match") ?? "";
@@ -585,7 +653,7 @@ if (import.meta.main) {
       if (url.pathname === "/v1/messages/count_tokens") {
         return json(200, { input_tokens: tokens(await req.text()) });
       }
-      const { answer, called } = url.pathname === "/v1/mcp_servers" ? { answer: connectors(), called: "" } : url.hostname === "mcp-proxy.anthropic.com" ? await connector(req) : { answer: await sign_in(url, req), called: "" };
+      const { answer, called } = url.pathname === "/v1/mcp_servers" ? { answer: connectors(), called: "" } : url.hostname === "mcp-proxy.anthropic.com" ? await connector(req) : { answer: await (models(url, req) ?? sign_in(url, req)), called: "" };
       LOG.push({ n: LOG.length + 1, at: new Date().toISOString(), vendor: url.hostname, path: url.pathname, model: "", answer: answer === null ? "{}" : String(answer.status), system: "", tools: [], said: [], latest: called, summary: false, headers: Object.fromEntries(req.headers), body: null });
       return answer ?? json(200, {});
     },
