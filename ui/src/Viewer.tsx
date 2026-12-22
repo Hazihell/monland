@@ -21,20 +21,23 @@ export function viewer_open(img: HTMLImageElement): void {
   useViewer.setState({ pics, at: Math.max(0, all.indexOf(img)), open: true });
 }
 
-function Framed({ className, children }: { className?: string; children: ReactNode }): ReactNode {
+function Framed({ children }: { children: ReactNode }): ReactNode {
   return (
     <Attachment orientation="vertical" className="w-fit overflow-hidden rounded-2xl border-0 bg-transparent has-data-[slot=attachment-media]:p-0">
-      <AttachmentMedia variant="image" className={cn("aspect-auto rounded-none bg-transparent group-data-[orientation=vertical]/attachment:w-fit *:max-w-full *:[img]:aspect-auto *:[img]:w-auto", className)}>{children}</AttachmentMedia>
+      <AttachmentMedia variant="image" className="aspect-auto rounded-none bg-transparent group-data-[orientation=vertical]/attachment:w-fit *:max-w-full">{children}</AttachmentMedia>
     </Attachment>
   );
 }
 
 export function Picture({ src, name, title = "" }: { src: string; name: string; title?: string }): ReactNode {
   const img = useRef<HTMLImageElement>(null);
-  const opens = <AttachmentTrigger className="cursor-zoom-in" aria-label={name} onClick={() => img.current !== null && viewer_open(img.current)} />;
+  const opens = (
+    <AttachmentTrigger className="static block cursor-zoom-in rounded-2xl -outline-offset-3 outline-ring/50 focus-visible:outline-3 focus-visible:outline-solid" aria-label={name} onClick={() => img.current !== null && viewer_open(img.current)}>
+      <img ref={img} data-picture src={src} alt={name} loading="lazy" className="max-h-80 max-w-full" />
+    </AttachmentTrigger>
+  );
   return (
-    <Framed className="focus-within:ring-3 focus-within:ring-ring/50 focus-within:ring-inset *:[img]:max-h-80">
-      <img ref={img} data-picture src={src} alt={name} loading="lazy" />
+    <Framed>
       {title === "" ? opens : <Hint text={title}>{opens}</Hint>}
     </Framed>
   );

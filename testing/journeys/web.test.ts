@@ -531,7 +531,7 @@ test.concurrent("archiving a submon asks first, and once more, saying why, when 
   await page.getByRole("button", { name: "Archive" }).tap();
   await page.getByRole("alertdialog", { name: "Archive rest?" }).getByRole("button", { name: "Archive" }).tap();
   const again = page.getByRole("alertdialog", { name: "Archive it anyway?" });
-  await again.getByText("1 file not committed").waitFor();
+  await again.getByText("1 file not committed: push it first, or force. Work found nowhere else is lost for good.").waitFor();
   expect(await archived()).toBe(false);
   await again.getByRole("button", { name: "Archive anyway" }).tap();
   await until("the submon archived", archived);
@@ -1274,6 +1274,67 @@ test.concurrent("the focus stays by the hidden models: on the Show that takes a 
   expect(await focused(show("sonnet-7.1"))).toBe(true);
   await show("sonnet-7.1").press("Enter");
   expect(await focused(hide)).toBe(true);
+  await k.kill();
+});
+
+test.concurrent("with a mouse, an effort being typed in the picker keeps the caret as the pointer passes over the choices", async () => {
+  const k = await Monhive.up({ vendors: "openai-api", default_model: "openai-api:latest-default::slow" });
+  const ctx = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+  await ctx.addCookies([{ name: "monhive", value: k.cookie.slice("monhive=".length), url: k.url }]);
+  await ctx.addInitScript(() => ["monhive.intro", "monhive.welcomed"].forEach((k) => localStorage.setItem(k, "1")));
+  const page = await ctx.newPage();
+  page.setDefaultTimeout(15000);
+  await page.goto(k.url + "/m/" + k.mon);
+  await page.getByRole("button", { name: "Default: gpt-9-vega · default" }).click();
+  const effort = page.getByRole("textbox", { name: "Other effort" });
+  await effort.click();
+  await page.keyboard.type("tur");
+  await page.getByRole("menuitemradio", { name: "Standard" }).hover();
+  await page.getByRole("menuitemradio", { name: "Conversation" }).hover();
+  await page.keyboard.type("bo");
+  expect(await effort.inputValue()).toBe("turbo");
+  await k.kill();
+});
+
+test.concurrent("a picture of a reply opens over the chat at a tap, and the browser's own menu on it is the picture's", async () => {
+  const k = await Monhive.up();
+  const t = tag();
+  const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==", "base64");
+  const kept = await fetch(k.url + "/api/media?mon=" + k.mon + "&name=dawn.png", { method: "POST", headers: { cookie: k.cookie }, body: png });
+  const url = /\/media\/[^"]+/.exec(await kept.text())?.[0];
+  await fake.next(t, { what: "reply", text: "![dawn](" + url + ")\n\nThat's it." });
+  const page = await phone(k, true);
+  await page.goto(k.url + "/m/" + k.mon);
+  await k.tell(t + ": a picture");
+  await page.getByText("That's it.").waitFor();
+  await page.getByRole("img", { name: "dawn" }).click({ button: "right", trial: true });
+  await page.getByRole("button", { name: "dawn" }).tap();
+  await page.getByRole("dialog", { name: "dawn" }).waitFor();
+  await page.keyboard.press("Escape");
+  await page.getByRole("dialog").waitFor({ state: "detached" });
+  await k.kill();
+});
+
+test.concurrent("a change to a file copied from the chat by hand keeps which lines went and which came", async () => {
+  const k = await Monhive.up();
+  const t = tag();
+  const d = await k.device("box");
+  const file = path.join(d.home, "a.txt");
+  fs.writeFileSync(file, "one\ntwo\nthree\n");
+  await fake.next(t, { what: "tool", calls: [["edit", { device: "box", edits: [{ path: file, old: "two", new: "2 " + t }] }]] });
+  await fake.next("2 " + t, { what: "reply", text: "Edited." });
+  const page = await phone(k, true);
+  await page.goto(k.url + "/m/" + k.mon);
+  await k.tell(t + ": edit it");
+  await page.getByText("Edited.").waitFor();
+  await page.getByRole("button", { name: "Stop", exact: true }).waitFor({ state: "detached" });
+  await page.getByRole("button", { name: /a\.txt/ }).tap();
+  const copied = await until("the lines selected", async () => await page.locator(".talk pre").last().evaluate((pre) => {
+    getSelection()?.selectAllChildren(pre);
+    return getSelection()?.toString().trimEnd() || null;
+  }));
+  expect(copied).toBe("  one\n- two\n+ 2 " + t + "\n  three");
+  await d.kill();
   await k.kill();
 });
 

@@ -127,10 +127,10 @@ function Pics({ names }: { names: string[] }): ReactNode {
 
 export function CallBody({ call }: { call: Call.Call }): ReactNode {
   return (
-    <>
+    <div className="grid grid-cols-[minmax(0,1fr)] gap-2.5">
       <p className="font-mono text-xs whitespace-pre-wrap">{call.head}</p>
       <Blocks x={call.blocks} />
-    </>
+    </div>
   );
 }
 

@@ -254,7 +254,7 @@ function Archive({ id, name, done }: { id: string; name: string; done: () => voi
         <AlertDialogContent>
           <AlertDialogHeader>
             <AlertDialogTitle>{why === null ? "Archive " + name + "?" : "Archive it anyway?"}</AlertDialogTitle>
-            <AlertDialogDescription className="wrap-anywhere">{why === null ? "Its worktree and branch are removed; its record stays." : why + " Work found nowhere else is lost for good."}</AlertDialogDescription>
+            <AlertDialogDescription className="wrap-anywhere">{why === null ? "Its worktree and branch are removed; its record stays." : why.replace(/\.?$/, ".") + " Work found nowhere else is lost for good."}</AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel>Cancel</AlertDialogCancel>

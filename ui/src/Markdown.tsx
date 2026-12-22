@@ -175,7 +175,7 @@ function Diff({ b }: { b: Extract<Md.Block, { $: "Diff" }> }): ReactNode {
   return (
     <Numbered head={<>{b.k} <b className="text-ok">+{adds}</b> <b className="text-bad">−{dels}</b></>}>
       {b.x.map((hunk, h) => hunk.map((l, k) => (
-        <CodeBlockLine key={h + "." + k} variant={l.s === " " ? "default" : MARKED[l.s]} style={numbered(l.n)} className={h > 0 && k === 0 ? "mt-1.5 border-t border-dashed pt-1.5" : undefined}>{l.x === "" ? "" : breaks(l.x)}</CodeBlockLine>
+        <CodeBlockLine key={h + "." + k} variant={l.s === " " ? "default" : MARKED[l.s]} style={numbered(l.n)} className={cn("after:content-none", h > 0 && k === 0 && "mt-1.5 border-t border-dashed pt-1.5")}>{l.s} {breaks(l.x)}</CodeBlockLine>
       )))}
     </Numbered>
   );

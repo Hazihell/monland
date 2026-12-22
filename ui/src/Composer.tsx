@@ -157,7 +157,7 @@ function Level(): ReactNode {
   );
 }
 
-const BESIDE = "min-w-0 max-w-full flex-1 basis-auto justify-center px-2.5 pointer-coarse:min-h-11 data-checked:bg-accent *:data-[slot$=indicator]:hidden";
+const BESIDE = "min-w-0 max-w-full flex-1 basis-auto justify-center px-2.5 pointer-coarse:min-h-11 data-checked:bg-accent *:data-[slot$=indicator]:hidden hover:bg-accent";
 
 // the model, effort, speed and memory mode of the chat, over the box
 function Knobs({ box }: { box: React.RefObject<HTMLElement | null> }): ReactNode {
@@ -189,7 +189,7 @@ function Knobs({ box }: { box: React.RefObject<HTMLElement | null> }): ReactNode
             {[...Map.groupBy(model.choices, (c) => c.vendor)].map(([vendor, choices]) => (
               <DropdownMenuGroup key={vendor}>
                 <DropdownMenuLabel className="pt-1.5 pb-1">{vendor}</DropdownMenuLabel>
-                {choices.map((c) => <DropdownMenuRadioItem key={c.to} value={c.to} closeOnClick className="pointer-coarse:min-h-11"><span>{c.text}{c.note === null ? null : <small className="text-muted-foreground"> {c.note}</small>}</span></DropdownMenuRadioItem>)}
+                {choices.map((c) => <DropdownMenuRadioItem key={c.to} value={c.to} closeOnClick className="pointer-coarse:min-h-11 hover:bg-accent"><span>{c.text}{c.note === null ? null : <small className="text-muted-foreground"> {c.note}</small>}</span></DropdownMenuRadioItem>)}
               </DropdownMenuGroup>
             ))}
           </div>
@@ -235,8 +235,10 @@ export function Composer({ mon, name }: { mon: string; name: string }): ReactNod
   const [stream, setStream] = useState<MediaStream | null>(null);
   const [shown, show_knobs, shut] = useStep(mon, "knobs");
   const [focused, setFocused] = useState(false);
-  // the box stays open while the keyboard goes down and the picker comes
+  // opened with the picker on a phone, the box stays open, its keyboard put
+  // away, until the text is touched again or a tap lands outside it
   const [kept, setKept] = useState(false);
+  const [drawn, setDrawn] = useState(false);
   const area = useRef<HTMLTextAreaElement>(null);
   const box = useRef<HTMLFormElement>(null);
   const unwait = useRef(() => {});
@@ -446,11 +448,11 @@ export function Composer({ mon, name }: { mon: string; name: string }): ReactNod
   // box was over the keyboard
   const pick = () => {
     unwait.current();
+    setKept(true);
     if (!TOUCH || document.activeElement !== area.current) {
       show_knobs();
       return;
     }
-    setKept(true);
     area.current?.blur();
     const go = () => {
       unwait.current();
@@ -466,9 +468,23 @@ export function Composer({ mon, name }: { mon: string; name: string }): ReactNod
   };
   useEffect(() => () => unwait.current(), []);
 
+  // only once the picker is gone, so the tap that closed it doesn't fold the box
+  useEffect(() => {
+    if (!kept || shown || drawn) {
+      return undefined;
+    }
+    const tapped = (ev: globalThis.MouseEvent) => {
+      if (ev.target instanceof Node && box.current !== null && !box.current.contains(ev.target)) {
+        setKept(false);
+      }
+    };
+    addEventListener("click", tapped, true);
+    return () => removeEventListener("click", tapped, true);
+  }, [kept, shown, drawn]);
+
   const round = "size-9 in-[.offline]:opacity-45";
   return (
-    <form ref={box} className="relative z-2 mx-auto mb-2 w-[calc(100%-2*var(--side))] max-w-(--line)" onSubmit={(ev) => { ev.preventDefault(); send(); }} onMouseDown={hold} onFocus={() => { setFocused(true); setKept(false); }} onBlur={(ev) => ev.currentTarget.contains(ev.relatedTarget) || setFocused(false)}>
+    <form ref={box} className="relative z-2 mx-auto mb-2 w-[calc(100%-2*var(--side))] max-w-(--line)" onSubmit={(ev) => { ev.preventDefault(); send(); }} onMouseDown={hold} onFocus={() => { setFocused(true); setKept((was) => was && document.activeElement !== area.current); }} onBlur={(ev) => ev.currentTarget.contains(ev.relatedTarget) || setFocused(false)}>
       {slashes === false ? null : <Slashes id={id} found={list} on={on} choose={choose} point={setAt} leaving={slashes === "leaving"} gone={faded} />}
       <InputGroup className="bg-card">
         <div className={cn("grid w-full grid-cols-[minmax(0,1fr)] transition-[grid-template-rows,opacity] duration-300 ease-out", open ? "grid-rows-[1fr]" : "grid-rows-[0fr] opacity-0")}>
@@ -499,7 +515,7 @@ export function Composer({ mon, name }: { mon: string; name: string }): ReactNod
           <span className="grid min-w-0 flex-1 items-center *:col-start-1 *:row-start-1 *:transition-[opacity,translate,visibility] *:duration-200">
             <label htmlFor={id} aria-hidden className={cn("cursor-text truncate px-1.5 text-base leading-9 font-normal", open && "invisible -translate-y-2 opacity-0")}>{hint}</label>
             {knobs.length === 0 ? null : (
-              <DropdownMenu open={shown} onOpenChange={(on) => (on ? pick() : shut())}>
+              <DropdownMenu highlightItemOnHover={false} open={shown} onOpenChange={(on) => (on ? pick() : shut())} onOpenChangeComplete={setDrawn}>
                 <DropdownMenuTrigger render={<InputGroupButton size="sm" className={cn("group touch-target max-w-full min-w-0 justify-self-start px-2.5 text-muted-foreground pointer-coarse:h-9", open ? "in-[.offline]:opacity-45" : "invisible translate-y-1.5 opacity-0")} />}>
                   <span className="truncate">{model.text}</span>
                   <span className="max-w-24 shrink-0 truncate">· {level.text}</span>
