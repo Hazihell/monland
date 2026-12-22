@@ -284,10 +284,11 @@ export namespace SubmonTool {
     }
     const account = Team.get(mon)?.account;
     await Models.first([base.vendor], account);
-    await Models.first(tasks.flatMap(({ model }) => {
+    const others = tasks.flatMap(({ model }) => {
       const to = model === undefined ? base : Pick.to_model(base, model, Models.offer(account));
       return to === null ? VENDORS : [to.vendor];
-    }), account);
+    });
+    await Models.first(others.filter((v) => v !== base.vendor), account);
   }
 
   // the mon's pick with the task's model and effort (an effort its model
