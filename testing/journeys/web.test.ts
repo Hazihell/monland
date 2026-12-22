@@ -1170,6 +1170,44 @@ test.concurrent("the picker says what a family's latest stands for, moves it to 
   await k.kill();
 });
 
+test.concurrent("a long model name shortens in the pill beside its effort, and a long effort typed widens neither the pill, the picker nor Settings past the phone", async () => {
+  const id = "gpt-9-" + "vega-".repeat(12) + "long";
+  const effort = "e".repeat(60);
+  const key = "sk-proj-test-" + tag();
+  const pick = "openai-api:" + id + ":high:slow";
+  await fake.list("openai-api", key, [id, "gpt-9-lyra"]);
+  const k = await Monhive.up({ vendors: "openai-api", default_model: pick, summary_model: pick, profiles: { best: ["openai-api:" + id + ":" + effort] } }, ROOT, { openai: key });
+  const page = await phone(k, true);
+  await page.setViewportSize({ width: 390, height: 844 });
+  const wide = async (of: Locator) => await of.evaluate((el) => [el, ...el.querySelectorAll("*")].filter((x) => x.getBoundingClientRect().right > innerWidth).length);
+  await page.goto(k.url + "/m/" + k.mon);
+  await page.getByRole("textbox", { name: "Message Monhive" }).focus();
+  const pill = page.getByRole("button", { name: id + " · high" });
+  await pill.waitFor();
+  const cut = (of: Locator) => of.locator("span").evaluateAll((all) => all.map((el) => el.scrollWidth > el.clientWidth));
+  expect(await cut(pill)).toEqual([true, false]);
+
+  await pill.tap();
+  await page.getByRole("menuitemradio", { name: "gpt-9-lyra" }).tap();
+  const short = page.getByRole("button", { name: "gpt-9-lyra · high" });
+  await short.waitFor();
+  expect(await cut(short)).toEqual([false, false]);
+
+  await short.tap();
+  await page.getByRole("textbox", { name: "Other effort" }).fill(effort);
+  await page.keyboard.press("Enter");
+  await page.getByRole("menuitemradio", { name: effort, checked: true }).waitFor();
+  expect(await wide(page.getByRole("menu", { name: "Model and memory" }))).toBe(0);
+  await page.keyboard.press("Escape");
+  expect(await wide(page.getByRole("button", { name: "gpt-9-lyra · " + effort }))).toBe(0);
+
+  await page.goto(k.url + "/settings");
+  await page.getByText(/^2 models, read /).waitFor();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  expect(await wide(page.getByRole("listitem").filter({ hasText: effort }))).toBe(0);
+  await k.kill();
+});
+
 test.concurrent("an effort is typed in the picker and in Settings where the vendor tells none, and sent as typed", async () => {
   const k = await Monhive.up({ vendors: "openai-api", default_model: "openai-api:latest-default::slow" });
   const page = await phone(k, true);

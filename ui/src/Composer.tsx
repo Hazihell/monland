@@ -277,7 +277,7 @@ export function Composer({ mon, name }: { mon: string; name: string }): ReactNod
     return () => holds("box", false);
   }, [lossy]);
   const hint = name === "" ? View.HINT : "Message " + name;
-  const pill = knobs.slice(0, 2).map((k) => k.text).join(" · ");
+  const [model, level] = knobs;
 
   const type = (next: string) => {
     setText(next);
@@ -534,7 +534,7 @@ export function Composer({ mon, name }: { mon: string; name: string }): ReactNod
           <input ref={file} type="file" multiple hidden onChange={(ev) => { attach([...(ev.target.files ?? [])]); ev.target.value = ""; }} />
           <span className="mid">
             <label htmlFor={id} aria-hidden>{hint}</label>
-            {pill === "" ? null : <button ref={opener} type="button" className="knob" aria-haspopup="menu" aria-expanded={menu === "on"} onClick={pick}><span>{pill}</span><CaretDownIcon size={12} weight="bold" /></button>}
+            {knobs.length === 0 ? null : <button ref={opener} type="button" className="knob" aria-haspopup="menu" aria-expanded={menu === "on"} onClick={pick}><span>{model.text}</span><span>· {level.text}</span><CaretDownIcon size={12} weight="bold" /></button>}
           </span>
           <button type="button" className={stream === null ? "" : "live"} aria-label={stream === null ? "Dictate" : "Stop recording"} aria-pressed={stream !== null} disabled={hearing} onClick={() => void mic()}>
             {stream === null ? <MicrophoneIcon size={21} /> : <StopIcon size={17} weight="fill" />}
