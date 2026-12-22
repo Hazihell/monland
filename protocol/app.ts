@@ -186,14 +186,14 @@ export const IDLE     = "idle";
 export const FRAME = 2 ** 22;
 
 // tag: what the server started a run timer's job with, told back as it
-// ends; none: a call's shell that outlasted it; session, ask: the
+// ends; none: a call's shell that outlasted it; submon, task_index: the
 // submon that made that call and for which of its tasks, none for its
 // mon
 export type Bg = { id: string; mon: MonId; command: string; since: number; tag?: string; submon?: SubmonId; task_index?: number };
 
-// cwd: the mon whose scratch folder it runs in ("": none); session: the
-// submon of that mon's that started it, whose report a job it moves to is, and
-// ask: which of that submon's tasks it was for
+// cwd: the mon whose scratch folder it runs in (main: none's; "": an MCP
+// server's); submon: the one of that mon's that started it, whose report a
+// job it moves to is, and task_index: which of its tasks it was for
 export type DeviceRequest = { name: string; input: Record<string, unknown>; cwd: MonId | "main" | ""; submon?: SubmonId; task_index?: number };
 
 export type SubmonStatus = "running" | "done" | "failed" | "stopped";

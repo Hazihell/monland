@@ -9,16 +9,6 @@
       "count": 1
     }
   },
-  "core/devices/devices.ts": {
-    "no-restricted-syntax": {
-      "count": 1
-    }
-  },
-  "core/devices/mcp.ts": {
-    "no-restricted-syntax": {
-      "count": 1
-    }
-  },
   "core/model/api.ts": {
     "no-restricted-syntax": {
       "count": 2

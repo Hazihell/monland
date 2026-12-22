@@ -1,8 +1,9 @@
 import * as os from "node:os";
+import { z } from "zod";
 import type { Img, Out, Spec } from "../../protocol/model.ts";
 import { clip } from "../../lib/clip.ts";
 import type * as config from "../config/config.ts";
-import { err_why } from "../../lib/err.ts";
+import { err_why, misread } from "../../lib/err.ts";
 import type { DeviceName, MonId } from "../../lib/ids.ts";
 import { get, list as items, parse, rec, text_of } from "../../lib/json.ts";
 import type { DeviceRequest } from "../../protocol/app.ts";
@@ -68,6 +69,14 @@ export const MCP_VERSION = "2025-06-18";
 const INIT    = { protocolVersion: MCP_VERSION, capabilities: {}, clientInfo: { name: "monhive", version: "1" } };
 
 const TAIL = 1000;
+
+const TEXTS = z.record(z.string(), z.string());
+
+// how a device is told to reach a server: a program with a url of "", or a
+// url with a command of ""
+const REACH: z.ZodType<config.McpReach> = z.object({ command: z.string(), args: z.array(z.string()), env: TEXTS, cwd: z.string(), url: z.string(), headers: TEXTS })
+  .refine(({ command, url }) => (command === "") !== (url === ""), "needs a command or a url, not both")
+  .transform(({ command, args, env, cwd, url, headers }) => (url === "" ? { $: "stdio", command, args, env, cwd } : { $: "http", url, headers }));
 
 const PASS = WIN
   ? ["APPDATA", "HOMEDRIVE", "HOMEPATH", "LOCALAPPDATA", "PATH", "PROCESSOR_ARCHITECTURE", "SYSTEMDRIVE", "SYSTEMROOT", "TEMP", "USERNAME", "USERPROFILE", "PROGRAMFILES"]
@@ -459,7 +468,7 @@ export namespace Mcp {
     }
   }
 
-  function stdio(conf: config.McpServer, changed: () => void, died: (why: string) => void): Link {
+  function stdio(conf: Extract<config.McpReach, { $: "stdio" }>, changed: () => void, died: (why: string) => void): Link {
     const env = Object.fromEntries(PASS.flatMap((k) => {
       const v = process.env[k];
       return v === undefined ? [] : [[k, v]];
@@ -579,6 +588,31 @@ export namespace Mcp {
     return { ask, tell, close, dead: () => dead };
   }
 
+  function told({ $: _$, ...conf }: config.McpServer): object {
+    return { command: "", args: [], env: {}, cwd: "", url: "", headers: {}, ...conf };
+  }
+
+  // a server's address with this device's variables in place of each ${NAME}
+  function filled(conf: config.McpReach): config.McpReach {
+    const vars = (text: string) => text.replace(/\$\{([A-Za-z_][A-Za-z0-9_]*)\}/g, (_, v: string) => {
+      const value = process.env[v];
+      if (value === undefined) {
+        throw new Error("uses ${" + v + "}, which isn't set");
+      }
+      return value;
+    });
+    const each = (all: Record<string, string>) => Object.fromEntries(Object.entries(all).map(([k, v]) => [k, vars(v)]));
+    if (conf.$ === "stdio") {
+      return { $: conf.$, env: each(conf.env), command: vars(conf.command), args: conf.args.map(vars), cwd: vars(conf.cwd).replace(/^~(?=[\\/]|$)/, os.homedir()) };
+    }
+    const headers = each(conf.headers);
+    const url = vars(conf.url);
+    if (!URL.canParse(url)) {
+      throw new Error("needs a url");
+    }
+    return { $: conf.$, url, headers };
+  }
+
   function device(conf: config.McpServer, run: Run, changed: () => void, died: (why: string) => void): Link {
     const key = crypto.randomUUID();
     const request = (input: object): DeviceRequest => ({ name: "mcp", input: { key, ...input }, cwd: "" });
@@ -607,7 +641,7 @@ export namespace Mcp {
       }
       return get(got, "result");
     };
-    const ask = (method: string, params: object, signal: AbortSignal) => send({ conf: method === "initialize" ? conf : undefined, method, params }, signal);
+    const ask = (method: string, params: object, signal: AbortSignal) => send({ conf: method === "initialize" ? told(conf) : undefined, method, params }, signal);
     const tell = (method: string, params: object, signal = AbortSignal.timeout(START_MS)) => send({ method, params, tell: true }, signal).then(() => {});
     const close = () => {
       if (dead === null) {
@@ -618,8 +652,9 @@ export namespace Mcp {
     return { ask, tell, close, dead: () => dead };
   }
 
-  export async function here(input: Record<string, unknown>, signal: AbortSignal): Promise<Out> {
-    const [key, method, params] = [String(input.key), String(input.method), rec(input.params) ? input.params : {}];
+  export async function here(input: unknown, signal: AbortSignal): Promise<Out> {
+    const [key, method, given] = [String(get(input, "key")), String(get(input, "method")), get(input, "params")];
+    const params = rec(given) ? given : {};
     const answer = (got: object): Out => {
       const s = HERE.get(key);
       const changed = s?.changed ?? false;
@@ -637,35 +672,26 @@ export namespace Mcp {
     if (method === "initialize") {
       s?.link.close();
       HERE.delete(key);
-      const c = input.conf as config.McpServer;
-      const vars = (text: string) => text.replace(/\$\{([A-Za-z_][A-Za-z0-9_]*)\}/g, (_, v: string) => {
-        const value = process.env[v];
-        if (value === undefined) {
-          throw new Error("uses ${" + v + "}, which isn't set");
-        }
-        return value;
-      });
-      let conf: config.McpServer;
+      const reach = REACH.safeParse(get(input, "conf"));
+      if (!reach.success) {
+        return answer({ dead: "has settings its device can't read: " + misread(reach.error) });
+      }
+      let conf: config.McpReach;
       try {
-        const env = Object.fromEntries(Object.entries(c.env).map(([k, v]) => [k, vars(v)]));
-        const headers = Object.fromEntries(Object.entries(c.headers).map(([k, v]) => [k, vars(v)]));
-        conf = { ...c, command: vars(c.command), args: c.args.map(vars), env, cwd: vars(c.cwd).replace(/^~(?=[\\/]|$)/, os.homedir()), url: vars(c.url), headers };
-        if (conf.url !== "" && !URL.canParse(conf.url)) {
-          throw new Error("needs a url");
-        }
+        conf = filled(reach.data);
       } catch (err) {
         return answer({ dead: err_why(err) });
       }
-      const run = { link: null as unknown as Link, changed: false };
-      const changed = () => (run.changed = true);
-      run.link = conf.url ? http(conf, changed) : stdio(conf, changed, () => {});
-      HERE.set(key, (s = run));
+      const mark = { changed: false };
+      const changed = () => (mark.changed = true);
+      s = Object.assign(mark, { link: conf.$ === "http" ? http(conf, changed) : stdio(conf, changed, () => {}) });
+      HERE.set(key, s);
     }
     if (s === undefined) {
       return answer({ dead: "isn't running: Monhive there restarted or lost the server" });
     }
     try {
-      const result = input.tell ? await s.link.tell(method, params) : await s.link.ask(method, params, signal);
+      const result = get(input, "tell") ? await s.link.tell(method, params) : await s.link.ask(method, params, signal);
       return answer({ result });
     } catch (err) {
       const dead = s.link.dead();
@@ -681,7 +707,7 @@ export namespace Mcp {
     HERE.clear();
   }
 
-  function http(conf: config.McpServer, changed: () => void): Link {
+  function http(conf: Extract<config.McpReach, { $: "http" }>, changed: () => void): Link {
     let session: string | null = null;
     let version: string | null = null;
     let dead: string | null = null;

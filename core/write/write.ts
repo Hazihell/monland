@@ -1,7 +1,7 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
 import type { z } from "zod";
-import { err_code } from "../../lib/err.ts";
+import { err_code, misread } from "../../lib/err.ts";
 
 const WIN = process.platform === "win32";
 
@@ -26,7 +26,7 @@ export function json_as<T>(what: string, schema: z.ZodType<T>, text: string): T 
   }
   const got = schema.safeParse(x);
   if (!got.success) {
-    throw new Error("this version can't read " + what + ": " + got.error.issues.map(({ path: at, message }) => (at.length === 0 ? "" : at.join(".") + ": ") + message).join("; "));
+    throw new Error("this version can't read " + what + ": " + misread(got.error));
   }
   return got.data;
 }

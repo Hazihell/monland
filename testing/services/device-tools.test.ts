@@ -4,7 +4,7 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { DIR } from "../home.ts";
-import { DeviceTools } from "../../core/devices/devices.ts";
+import { DeviceTools, Mcp } from "../../core/devices/devices.ts";
 import { mon_id } from "../ids.ts";
 
 const ROOT = path.resolve(import.meta.dir, "../..");
@@ -92,4 +92,24 @@ test("a device tool called without a field its schema needs fails saying which, 
 test("shell's timeout out of range says what it is, and runs nothing", async () => {
   expect(await DeviceTools.run({ name: "shell", input: { command: "touch ran", timeout: 99999 }, cwd: mon_id("w") }, new AbortController().signal, { url: "", token: "" })).toEqual({ text: "shell didn't run: its input doesn't match its schema.\n✖ the seconds to wait for the command, a whole number from 1 to 3600 (then it moves to the background)\n  → at timeout", fail: true });
   expect(fs.existsSync(path.join(DIR, "scratch/w/ran"))).toBe(false);
+});
+
+test("a request from the server that doesn't read is refused saying what is wrong with it, and runs nothing", async () => {
+  const signal = new AbortController().signal;
+  const server = { url: "", token: "" };
+  const write = { name: "write", input: { path: "a.txt", content: "a" } };
+
+  expect(await DeviceTools.run({ ...write, cwd: 7 }, signal, server)).toEqual({ text: "This device can't read the server's request: cwd: Invalid input: expected string, received number.", fail: true });
+  expect(await DeviceTools.run({ ...write, cwd: ".." }, signal, server)).toEqual({ text: "This device can't read the server's request: cwd: not a folder's name.", fail: true });
+  expect(await DeviceTools.run({ ...write, cwd: "w", submon: "0123abcd", task_index: "2" }, signal, server)).toEqual({ text: "This device can't read the server's request: task_index: Invalid input: expected number, received string.", fail: true });
+  expect(fs.existsSync(path.join(DIR, "a.txt"))).toBe(false);
+  expect(fs.existsSync(path.join(DIR, "scratch/w/a.txt"))).toBe(false);
+});
+
+test("an MCP server's settings that don't read are refused naming the field, never what it holds", async () => {
+  const start = (conf: object) => Mcp.here({ key: "k", method: "initialize", conf: { command: "", args: [], env: {}, cwd: "", url: "", headers: {}, ...conf } }, new AbortController().signal);
+
+  expect(await start({ command: "server", env: { TOKEN: ["secret"] } })).toEqual({ text: JSON.stringify({ dead: "has settings its device can't read: env.TOKEN: Invalid input: expected string, received array", changed: false }), fail: false });
+  expect(await start({ url: "http://127.0.0.1:1", headers: "Bearer secret" })).toEqual({ text: JSON.stringify({ dead: "has settings its device can't read: headers: Invalid input: expected record, received string", changed: false }), fail: false });
+  expect(await start({})).toEqual({ text: JSON.stringify({ dead: "has settings its device can't read: needs a command or a url, not both", changed: false }), fail: false });
 });

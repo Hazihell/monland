@@ -1,13 +1,14 @@
 import * as child from "node:child_process";
 import * as fs from "node:fs";
 import * as os from "node:os";
+import { z } from "zod";
 import type { Out } from "../../protocol/model.ts";
 import * as Client from "./client.ts";
-import { FRAME, type DeviceRequest, type FromDevice, PING, QUIT, RETRY, type Server, SLOW, TICK, WIRE } from "../../protocol/app.ts";
+import { FRAME, type FromDevice, PING, QUIT, RETRY, SLOW, TICK, WIRE } from "../../protocol/app.ts";
 import { JOBS, DeviceTools, SCRATCH, WIN } from "./device-tools.ts";
 import { Mcp } from "./mcp.ts";
 import { err_code, err_why } from "../../lib/err.ts";
-import { get } from "../../lib/json.ts";
+import { get, parse } from "../../lib/json.ts";
 import * as Service from "../service/service.ts";
 import { delivery_text } from "../../lib/delivery.ts";
 import { install_cmd } from "../../lib/version.ts";
@@ -25,6 +26,15 @@ const LOOK = 2000;
 const BYE = 2000;
 
 const SENDABLE = FRAME - 1024;
+
+// what the server tells a device; a message of another kind is ignored
+const FROM_SERVER = z.discriminatedUnion("$", [
+  z.object({ $: z.literal("request"), id: z.string(), request: z.unknown() }),
+  z.object({ $: z.literal("requests"), ids: z.array(z.string()) }),
+  z.object({ $: z.literal("ack"), id: z.string() }),
+  z.object({ $: z.literal("error"), text: z.string(), wire: z.number().optional() }),
+  z.object({ $: z.literal("note"), text: z.string() }),
+]);
 
 export async function signin(given: string | undefined): Promise<{ url: string; token: string; name: string; work: string }> {
   let conf;
@@ -81,24 +91,24 @@ export async function run(given: string | undefined): Promise<void> {
       if (ev.data === TICK) {
         return;
       }
-      const msg = JSON.parse(String(ev.data)) as Server;
-      if (msg.$ === "request" && !asked.has(msg.id) && ![...outs.values()].some((o) => o.$ === "out" && o.request === msg.id)) {
+      const msg = FROM_SERVER.safeParse(parse(String(ev.data))).data;
+      if (msg?.$ === "request" && !asked.has(msg.id) && ![...outs.values()].some((o) => o.$ === "out" && o.request === msg.id)) {
         void serve(msg.id, msg.request);
-      } else if (msg.$ === "requests") {
+      } else if (msg?.$ === "requests") {
         asked.forEach((abort, id) => msg.ids.includes(id) || abort.abort());
-      } else if (msg.$ === "ack") {
+      } else if (msg?.$ === "ack") {
         outs.delete(msg.id);
-      } else if (msg.$ === "error" && !joined) {
+      } else if (msg?.$ === "error" && !joined) {
         const old = (msg.wire ?? 0) > WIRE;
         if (refused !== old) {
           console.error("monhive: " + (old ? "this device's Monhive is older than the server: update it (" + install_cmd(process.platform === "win32") + "); it stops trying till then" : "the server runs an older Monhive than this device: update it by running the installer there; trying again every " + SLOW / 1000 + " s"));
         }
         [refused, next] = [old, old ? null : SLOW];
         sock.close();
-      } else if (msg.$ === "note" || msg.$ === "error") {
+      } else if (msg?.$ === "note" || msg?.$ === "error") {
         console.error("monhive: " + msg.text);
       }
-      if (msg.$ !== "error") {
+      if (msg?.$ !== "error") {
         [joined, refused] = [true, null];
       }
     };
@@ -117,7 +127,7 @@ export async function run(given: string | undefined): Promise<void> {
       }
     };
   };
-  const serve = async (id: string, request: DeviceRequest) => {
+  const serve = async (id: string, request: unknown) => {
     const abort = new AbortController();
     asked.set(id, abort);
     const out = await run_request(request, url, token, abort.signal);
@@ -153,9 +163,9 @@ export async function run(given: string | undefined): Promise<void> {
   open();
 }
 
-function run_request(request: DeviceRequest, url: string, token: string, signal: AbortSignal): Promise<Out> {
-  if (request.name === "mcp") {
-    return Mcp.here(request.input, signal).catch((err: unknown) => ({ text: err_why(err), fail: true }));
+function run_request(request: unknown, url: string, token: string, signal: AbortSignal): Promise<Out> {
+  if (get(request, "name") === "mcp") {
+    return Mcp.here(get(request, "input"), signal).catch((err: unknown) => ({ text: err_why(err), fail: true }));
   }
   return DeviceTools.run(request, signal, { url, token });
 }

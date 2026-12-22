@@ -23,20 +23,13 @@ type Made = {
   off       : string[];
 };
 
-export type McpServer = {
-  name    : string;
-  device  : DeviceName;
-  command : string;
-  args    : string[];
-  env     : Record<string, string>;
-  cwd     : string;
-  url     : string;
-  headers : Record<string, string>;
-  timeout : number;
-  // defer: its tools wait behind ToolSearch, but for those in keep
-  defer   : boolean;
-  keep    : string[];
-};
+// how a device reaches an MCP server: a program it runs, or an address
+export type McpReach =
+  | { $: "stdio"; command: string; args: string[]; env: Record<string, string>; cwd: string }
+  | { $: "http"; url: string; headers: Record<string, string> };
+
+// defer: its tools wait behind ToolSearch, but for those in keep
+export type McpServer = { name: string; device: DeviceName; timeout: number; defer: boolean; keep: string[] } & McpReach;
 
 export const DIR = config_path(process.env.MONHIVE_DIR ?? "~/.monhive");
 
@@ -490,18 +483,18 @@ function config_server(name: string, s: unknown, device: DeviceName): McpServer 
   if (s.defer !== undefined && typeof s.defer !== "boolean") {
     throw bad("needs defer as true or false");
   }
-  const server = { name: config_mcp_prefix(device) + "_" + name, device, command: "", args: [], env: {}, cwd: "", url: "", headers: {}, timeout, defer: s.defer === true, keep: strs(s.keep, "keep") };
+  const server = { name: config_mcp_prefix(device) + "_" + name, device, timeout, defer: s.defer === true, keep: strs(s.keep, "keep") };
   if (type === "stdio") {
     if (typeof s.command !== "string" || s.command === "" || (s.cwd !== undefined && typeof s.cwd !== "string")) {
       throw bad("needs a command (and cwd, if any, as a string)");
     }
-    return { ...server, command: s.command, args: strs(s.args, "args"), env: map(s.env, "env"), cwd: typeof s.cwd === "string" ? s.cwd : "" };
+    return { ...server, $: "stdio", command: s.command, args: strs(s.args, "args"), env: map(s.env, "env"), cwd: typeof s.cwd === "string" ? s.cwd : "" };
   }
   if (type === "http") {
     if (typeof s.url !== "string" || s.url === "") {
       throw bad("needs a url");
     }
-    return { ...server, url: s.url, headers: map(s.headers, "headers") };
+    return { ...server, $: "http", url: s.url, headers: map(s.headers, "headers") };
   }
   throw bad("has type " + JSON.stringify(type) + "; Monhive runs stdio and http (streamable HTTP) servers");
 }

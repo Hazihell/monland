@@ -4,10 +4,10 @@ import * as path from "node:path";
 import { z } from "zod";
 import type { Out } from "../../protocol/model.ts";
 import { CAP, clip, clip_end } from "../../lib/clip.ts";
-import { err_code, err_why } from "../../lib/err.ts";
+import { err_code, err_why, misread } from "../../lib/err.ts";
 import { get } from "../../lib/json.ts";
 import { input_parse } from "../../lib/input.ts";
-import { type Bg, type DeviceRequest, MOVED } from "../../protocol/app.ts";
+import { type Bg, MOVED } from "../../protocol/app.ts";
 import { FIT, HEAD, IMAGE, image_kind, media_kind, PIXELS } from "../../lib/media.ts";
 import * as Client from "./client.ts";
 import type { MonId, SubmonId } from "../../lib/ids.ts";
@@ -77,7 +77,27 @@ const WAIT = 60;
 
 const EDIT = z.object({ path: z.string(), old: z.string(), new: z.string(), all: z.boolean().optional() });
 
-type Here = { cwd: string; request: DeviceRequest; signal: AbortSignal; server: { url: string; token: string } };
+// at: whose scratch folder it runs in (main: no mon's); by: the submon that
+// made the call, and for which of its tasks (null: its mon)
+type Job = { name: string; input: Record<string, unknown>; at: { $: "main" } | { $: "mon"; mon: MonId }; by: { submon: SubmonId; ask: number } | null };
+
+const FOLDER = z.string().refine((name) => name !== "" && name !== "." && name !== ".." && path.basename(name) === name, "not a folder's name");
+
+// a DeviceRequest as it comes from the server (task_index: none from an older one)
+const JOB: z.ZodType<Job> = z.object({
+  name       : z.string(),
+  input      : z.record(z.string(), z.unknown()),
+  cwd        : FOLDER.brand<"MonId">(),
+  submon     : z.string().brand<"SubmonId">().optional(),
+  task_index : z.int().optional(),
+}).transform(({ name, input, cwd, submon, task_index = 0 }) => ({
+  name,
+  input,
+  at : cwd === "main" ? { $: "main" } : { $: "mon", mon: cwd },
+  by : submon === undefined ? null : { submon, ask: task_index },
+}));
+
+type Here = { cwd: string; job: Job; signal: AbortSignal; server: { url: string; token: string } };
 
 type DeviceTool<S extends z.ZodObject = z.ZodObject> = { name: string; input: S; run(args: z.infer<S>, here: Here): Out | Promise<Out> };
 
@@ -106,12 +126,16 @@ export namespace DeviceTools {
     return path.join(home(SCRATCH), path.basename(mon));
   }
 
+  function folder(at: Job["at"]): string {
+    return at.$ === "main" ? "main" : at.mon;
+  }
+
   export const TOOLS: Offered[] = [
     offered({
       name: "shell",
       info: "Run a command with the device's shell ($SHELL -c), stdout and stderr together, and return its output, then its exit code and time, as (exit 0 in 0.4 s); output past " + CAP + " characters keeps its head and tail. Each call is a new shell. The call waits until the command and everything holding its output end, up to timeout seconds. A command still running then moves to the background as a job: the call returns its output so far, its pid and its log file, and when it ends, its exit code and output reach you as a new message from a job, starting \"[Job id]\" (Jobs running lists those at work, and a later call can end one by its pid; stopping your turn leaves them running). So run builds and tests in the call, however long they take, and never sleep a fixed time to wait for something. Start only a server that never ends detached (&, with its own output file). Stopping the device kills every process the calls started.",
       input: z.object({ command: z.string(), timeout: z.int(TIMEOUT_WRONG).min(TIMEOUT[0], TIMEOUT_WRONG).max(TIMEOUT[1], TIMEOUT_WRONG).describe("Seconds to wait here, " + TIMEOUT[0] + " to " + TIMEOUT[1] + " (default " + WAIT + "): then the command moves to the background and reports back when it ends.").optional() }),
-      run: (args, here) => shell(here.request.cwd, args.command, (args.timeout ?? WAIT) * 1e3, here.signal, here.request.submon === undefined ? {} : { submon: here.request.submon, ask: here.request.task_index ?? 0 }),
+      run: (args, here) => shell(here.job, args.command, (args.timeout ?? WAIT) * 1e3, here.signal),
     }),
     offered({
       name: "read",
@@ -149,7 +173,7 @@ export namespace DeviceTools {
     asked({
       name: "run",
       input: z.object({ command: z.string(), env: z.record(z.string(), z.string()), tag: z.string() }),
-      run: (args, here) => shell(here.request.cwd, args.command, 0, here.signal, { env: { ...args.env, MONHIVE_URL: here.server.url }, tag: args.tag }),
+      run: (args, here) => shell(here.job, args.command, 0, here.signal, { env: { ...args.env, MONHIVE_URL: here.server.url }, tag: args.tag }),
     }),
     asked({ name: "skills", input: z.object({}), run: () => ({ text: JSON.stringify(skills(os.homedir())), fail: false }) }),
     asked({ name: "skill", input: z.object({ name: z.string() }), run: (args) => skill(os.homedir(), args.name) }),
@@ -158,19 +182,24 @@ export namespace DeviceTools {
 
   const BY_NAME = new Map([...TOOLS, ...ASKED].map((t) => [t.name, t]));
 
-  export async function run(request: DeviceRequest, signal: AbortSignal, server: { url: string; token: string }): Promise<Out> {
-    const tool = BY_NAME.get(request.name);
-    if (tool === undefined) {
-      return { text: "No tool " + request.name + ".", fail: true };
+  export async function run(request: unknown, signal: AbortSignal, server: { url: string; token: string }): Promise<Out> {
+    const read = JOB.safeParse(request);
+    if (!read.success) {
+      return { text: "This device can't read the server's request: " + misread(read.error) + ".", fail: true };
     }
-    const args = input_parse(request.name, tool.input, request.input);
+    const job = read.data;
+    const tool = BY_NAME.get(job.name);
+    if (tool === undefined) {
+      return { text: "No tool " + job.name + ".", fail: true };
+    }
+    const args = input_parse(job.name, tool.input, job.input);
     if (typeof args === "string") {
       return { text: args, fail: true };
     }
-    const cwd = mon_dir(request.cwd);
+    const cwd = mon_dir(folder(job.at));
     try {
       fs.mkdirSync(cwd, { recursive: true });
-      return await tool.run(args, { cwd, request, signal, server });
+      return await tool.run(args, { cwd, job, signal, server });
     } catch (err) {
       return { text: err_why(err), fail: true };
     }
@@ -200,12 +229,13 @@ export namespace DeviceTools {
   }
 
   // ms: how long the call waits for it before it moves to the background
-  // as a job; its: what that job carries: a run timer's tag (a job at
-  // once, with its own variables), or the submon that made the call
-  async function shell(mon: DeviceRequest["cwd"], command: string, ms: number, signal: AbortSignal, its: { env?: Record<string, string>; tag?: string; submon?: SubmonId; ask?: number } = {}): Promise<Out> {
-    if (mon === "main" || mon === "") {
-      return { text: "Not a mon's folder: " + mon, fail: true };
+  // as a job; its: a run timer's tag, which makes it a job at once, and
+  // its own variables
+  async function shell({ at, by }: Job, command: string, ms: number, signal: AbortSignal, its: { env?: Record<string, string>; tag?: string } = {}): Promise<Out> {
+    if (at.$ === "main") {
+      return { text: "Not a mon's folder: main", fail: true };
     }
+    const mon = at.mon;
     SHELLS.forEach((_, p) => group_may_hold_job(p) || SHELLS.delete(p));
     const cwd = mon_dir(mon);
     const start = performance.now();
@@ -249,7 +279,7 @@ export namespace DeviceTools {
     };
     const took = () => (performance.now() - start) / 1000;
     if (ended === "late" && !signal.aborted) {
-      const job: Bg = { id: job_id(jobs), mon, command, since: Date.now(), ...(its.tag === undefined ? {} : { tag: its.tag }), ...(its.submon === undefined ? {} : { submon: its.submon, task_index: its.ask ?? 0 }) };
+      const job: Bg = { id: job_id(jobs), mon, command, since: Date.now(), ...(its.tag === undefined ? {} : { tag: its.tag }), ...(by === null ? {} : { submon: by.submon, task_index: by.ask }) };
       const spool = log.file;
       log.file = path.join(jobs, job.id + ".log");
       try {
@@ -638,7 +668,7 @@ export namespace DeviceTools {
     const lines: string[] = [];
     let fail = false;
     for (const p of paths) {
-      const out = await host_one(at(here.cwd, p), p, here.server.url + "/api/media?who=" + encodeURIComponent(here.request.cwd) + "&name=", here.server.token, here.signal);
+      const out = await host_one(at(here.cwd, p), p, here.server.url + "/api/media?who=" + encodeURIComponent(folder(here.job.at)) + "&name=", here.server.token, here.signal);
       fail ||= "error" in out;
       const stored = "error" in out ? "" : out.url;
       lines.push("error" in out ? out.error : (media_kind(stored) === null ? "" : "!") + "[" + path.basename(p).replace(/[[\]\\\n]/g, "") + "](" + stored + ")");
