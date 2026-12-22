@@ -133,6 +133,44 @@ test("two thoughts of one answer keep their own times, though their entries come
   expect(minds(v).map((m) => m.secs)).toEqual([3, 67]);
 });
 
+test("a thought's time is its own after one that ended with nothing kept: a stopped turn's, a wordless one, one asked again", () => {
+  const at = (time: string) => setSystemTime(new Date("2026-01-01T" + time + "Z"));
+  const stopped = working();
+  at("10:00:00");
+  view_hear(stopped, { $: "delta", kind: "mind", text: "Two", fresh: true });
+  view_hear(stopped, { $: "live", live: [] });
+  for (const busy of [false, true]) {
+    view_hear(stopped, Object.assign(view_copy(stopped, 0)[0], { busy }));
+  }
+  at("10:20:00");
+  view_hear(stopped, { $: "delta", kind: "mind", text: "Two trains.", fresh: true });
+  at("10:20:05");
+  view_hear(stopped, { $: "entry", kind: "mind", text: "Two trains." });
+  view_hear(stopped, { $: "live", live: [] });
+
+  const wordless = working();
+  at("11:00:00");
+  view_hear(wordless, { $: "delta", kind: "mind", text: "", fresh: true });
+  at("11:00:40");
+  view_hear(wordless, { $: "live", live: [] });
+  view_hear(wordless, { $: "delta", kind: "mind", text: "Two trains.", fresh: true });
+  at("11:00:45");
+  view_hear(wordless, { $: "entry", kind: "mind", text: "Two trains." });
+  view_hear(wordless, { $: "live", live: [] });
+
+  const again = working();
+  at("12:00:00");
+  view_hear(again, { $: "delta", kind: "mind", text: "Two", fresh: true });
+  at("12:00:40");
+  view_hear(again, { $: "live", live: [] });
+  view_hear(again, { $: "delta", kind: "mind", text: "Two trains.", fresh: true });
+  at("12:00:45");
+  view_hear(again, { $: "entry", kind: "mind", text: "Two trains." });
+  view_hear(again, { $: "live", live: [] });
+
+  expect([stopped, wordless, again].map((v) => minds(v).map((m) => m.secs))).toEqual([[5], [5], [5]]);
+});
+
 test("with thinking off, only that it goes on shows, until the model goes on with something else", () => {
   const v = working(false);
   view_hear(v, { $: "delta", kind: "mind", text: "Two trains." });

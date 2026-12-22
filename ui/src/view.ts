@@ -302,6 +302,7 @@ function view_heard(v: View, msg: Server): Client[] {
     case "state": {
       const { $, mon, replaced, ...state } = msg;
       Object.assign(v, state);
+      v.thoughts = v.busy ? v.thoughts : [];
       return [];
     }
     case "note":
@@ -672,8 +673,10 @@ function view_entry(v: View, msg: Server & { $: "entry" }): void {
 }
 
 function thought_take(v: View, text: string): number | null {
-  const at = v.thoughts.findIndex((t) => text.trim().startsWith(t.live.text.trim()));
-  return took(v.thoughts.splice(0, at + 1).at(-1));
+  // how much of the text each has: one cut off, then asked again, starts as the whole one does
+  const has = v.thoughts.map((t) => (text.trim().startsWith(t.live.text.trim()) ? t.live.text.trim().length : 0));
+  const most = Math.max(...has);
+  return most > 0 ? took(v.thoughts.splice(0, has.indexOf(most) + 1).at(-1)) : null;
 }
 
 // offline shows only once this long has gone, or a reconnect has failed
