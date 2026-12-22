@@ -27,11 +27,9 @@ export type Model = { label: string; name: string; id: string; speeds: string[] 
 
 export type Listed = { models: Model[]; latest: Record<string, string> };
 
-export type Fall = { vendor: Vendor; model: Choice; effort?: string; speed?: string };
+export type Fall = { vendor: Vendor; model: Choice; effort?: string | null; speed?: string };
 
 type Named = { vendor: Vendor; model: Choice };
-
-type Asked = Omit<Fall, "effort"> & { effort?: string | null };
 
 export type Allowed = { vendors: Vendor[]; hidden: string[]; profiles: Record<string, Fall[]> };
 
@@ -296,10 +294,10 @@ export namespace Pick {
     if (more || !is_vendor(vendor) || !vendors.includes(vendor) || !model || (speed !== undefined && !SPEEDS.includes(speed))) {
       return what + " has no vendor:model[:effort[:speed]] offered here: " + text;
     }
-    return { vendor, model: choice(model), effort: level(effort) ?? undefined, speed };
+    return { vendor, model: choice(model), effort: effort ? level(effort) : undefined, speed };
   }
 
-  export function refused(pick: Asked, offer: Offer, was: Asked[]): string | null {
+  export function refused(pick: Fall, offer: Offer, was: Fall[]): string | null {
     if (offer.listed[pick.vendor] === undefined) {
       return null;
     }
@@ -316,7 +314,7 @@ export namespace Pick {
     return models(vendors, offer).map(([vendor, model]) => said({ vendor, model }, offer));
   }
 
-  function misfit(name: string, pick: Asked, row: Model & { speeds: string[] }): string | null {
+  function misfit(name: string, pick: Fall, row: Model & { speeds: string[] }): string | null {
     if (pick.effort && !offers(row, pick.effort)) {
       return no_effort(name, row, pick.effort);
     }
@@ -352,7 +350,7 @@ export namespace Pick {
 
   function profile(key: string, offer: Offer, effort: string | null, speed: string): Pick | null {
     const fall = Object.hasOwn(offer.profiles, key) ? offer.profiles[key][0] : undefined;
-    return fall === undefined ? null : { vendor: fall.vendor, model: fall.model, ...fit(found(fall, offer), { effort: fall.effort ?? effort, speed: fall.speed ?? speed }), profile: key };
+    return fall === undefined ? null : { vendor: fall.vendor, model: fall.model, ...fit(found(fall, offer), { effort: fall.effort === undefined ? effort : fall.effort, speed: fall.speed ?? speed }), profile: key };
   }
 
   export function read(x: SentPick, offer: Offer, now: Pick): Pick | string {

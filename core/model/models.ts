@@ -200,7 +200,7 @@ export namespace Models {
     return {
       ...rank(pick, now),
       ...(pick.profile === undefined ? {} : { profile: pick.profile }),
-      falls: falls.map((f) => rank({ ...f, effort: f.effort ?? pick.effort, speed: f.speed ?? "slow" }, now)),
+      falls: falls.map((f) => rank({ ...f, effort: f.effort === undefined ? pick.effort : f.effort, speed: f.speed ?? "slow" }, now)),
     };
   }
 

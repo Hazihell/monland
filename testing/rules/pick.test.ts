@@ -87,6 +87,15 @@ test("an effort is one its model has, or any where its vendor tells none, and de
   expect(moved("openai-api:gpt-9-vega:xhigh:slow", "effort", "high")).toBe("openai-api:gpt-9-vega:high:slow");
 });
 
+test("a profile's model with no effort takes the chat's, and with default its vendor's", () => {
+  const at = (entry: string) => {
+    const fall = Pick.parse_fall("best", entry, ["claude-sub"]);
+    const to = typeof fall === "string" ? fall : Pick.moved(pick("claude-sub:opus-7.1:high:slow"), "model", { ...OFFER, profiles: { best: [fall] } }, "best");
+    return typeof to === "string" ? to : to.effort;
+  };
+  expect(["claude-sub:latest-opus", "claude-sub:latest-opus::slow", "claude-sub:latest-opus:low", "claude-sub:latest-opus:Default"].map(at)).toEqual(["high", "high", "low", null]);
+});
+
 test("a saved pick of a model no longer listed, or hidden since, stays as it was, and is told from one that is listed", () => {
   const def = pick("claude-sub:latest-default::slow");
   const saved = (model: string) => Pick.load({ vendor: "claude-sub", model, effort: "medium", speed: "slow" }, OFFER, def);
@@ -161,11 +170,13 @@ test("a pick named with a model's date or without it is of that model, also once
     expect([one, both].map((offer) => id(label, offer))).toEqual(["claude-lute-4-5-20300101", "claude-lute-4-5-20300101"]);
     const saved = pick("claude-sub:" + label + ":low:slow");
     expect(Pick.read(Pick.sent({ ...saved, effort: "high" }), one, pick("claude-sub:opus-7.1::slow"))).toEqual({ ...saved, effort: "high" });
-    for (const from of ["claude-sub:opus-7.1:low:slow", "claude-sub:lute-4.5:low:slow"]) {
-      const to = Pick.moved(pick(from), "model", one, label);
-      expect(typeof to === "string" ? to : Pick.label(to)).toBe("claude-sub:lute-4.5-20300101:low:slow");
+    for (const offer of [one]) {
+      for (const from of ["claude-sub:opus-7.1:low:slow", "claude-sub:lute-4.5:low:slow"]) {
+        const to = Pick.moved(pick(from), "model", offer, label);
+        expect(typeof to === "string" ? to : Pick.label(to)).toBe("claude-sub:lute-4.5-20300101:low:slow");
+      }
+      expect(Pick.label(Pick.to_model(pick("claude-sub:opus-7.1:low:slow"), label, offer) ?? pick("claude-sub:opus-7.1::slow"))).toBe("claude-sub:lute-4.5-20300101:low:slow");
     }
-    expect(Pick.label(Pick.to_model(pick("claude-sub:opus-7.1:low:slow"), label, one) ?? pick("claude-sub:opus-7.1::slow"))).toBe("claude-sub:lute-4.5-20300101:low:slow");
     expect(Pick.mend({ vendor: "claude-sub", model: label, effort: "low", speed: "slow" }, one, [])).toBe("claude-sub:lute-4.5-20300101:low:slow");
     expect(Pick.models(["claude-sub"], { ...one, hidden: [label] }).map(([, model]) => Pick.name({ model }))).toEqual(["opus-7.1"]);
   }
