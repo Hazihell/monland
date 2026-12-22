@@ -1124,7 +1124,7 @@
     margin-left: 0.25em;
     border-radius: 50%;
     background: var(--act-ink);
-    animation: pulse 1s ease-in-out infinite;
+    animation: ebb 1s ease-in-out infinite;
   }
   .line > summary {
     display: flex;
@@ -1203,7 +1203,7 @@
     text-align: left;
   }
   .line.typing > summary, .line.running > summary b {
-    animation: pulse 1.6s ease-in-out infinite;
+    animation: ebb 1.6s ease-in-out infinite;
   }
   .line[open] > summary {
     color: var(--ink);
@@ -1263,7 +1263,7 @@
     text-wrap: balance;
   }
   .cap.think {
-    animation: pulse 1.6s ease-in-out infinite;
+    animation: ebb 1.6s ease-in-out infinite;
   }
   .cap.told {
     font-size: 0.875rem;
@@ -1279,7 +1279,7 @@
     height: 0.4375rem;
     border-radius: 50%;
     background: var(--act);
-    animation: pulse 1.2s ease-in-out infinite;
+    animation: ebb 1.2s ease-in-out infinite;
   }
   .wait i:nth-child(2) {
     animation-delay: 0.15s;
@@ -2568,7 +2568,7 @@
   }
 }
 
-@keyframes pulse {
+@keyframes ebb {
   50% {
     opacity: 0.35;
   }
@@ -3201,7 +3201,7 @@
     height: 0.5rem;
     border-radius: 50%;
     background: var(--act-ink);
-    animation: pulse 1.6s ease-in-out infinite;
+    animation: ebb 1.6s ease-in-out infinite;
     content: "";
   }
   .todo.waiting .tick i {
