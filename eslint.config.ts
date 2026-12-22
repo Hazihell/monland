@@ -1,6 +1,6 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
-import type { Linter, Rule } from "eslint";
+import type { Linter, Rule, Scope } from "eslint";
 import { defineConfig } from "eslint/config";
 import hooks from "eslint-plugin-react-hooks";
 import tseslint from "typescript-eslint";
@@ -127,13 +127,17 @@ const HAND_MADE = [
   { selector: ":matches(CallExpression[callee.name=/^(alert|confirm|prompt)$/], CallExpression[callee.object.name=/^(window|globalThis)$/][callee.property.name=/^(alert|confirm|prompt)$/])", message: by_hand("A question or a note", "AlertDialog, through Ask (ui/src/Ask.tsx), or toast") },
 ];
 
-const COLOR = /(?<![\w&/]|url\(["']?)#(?:[\da-f]{8}|[\da-f]{6}|[\da-f]{3,4})(?![\w-])|(?<![\w-])(?:rgba?|hsla?|hwb|lab|lch|oklab|oklch)\((?!\s*from\b)/gi;
+const HEX = "#(?:[\\da-f]{8}|[\\da-f]{6}|[\\da-f]{3,4})(?![\\w-])";
+const MADE = "(?:rgba?|hsla?|hwb|lab|lch|oklab|oklch)\\((?!\\s*from\\b)";
+const COLOR = new RegExp("(?<![\\w&/]|url\\([\"']?)" + HEX + "|(?<![\\w-])" + MADE, "gi");
+const WHOLE = new RegExp("^\\s*(?:" + HEX + "|" + MADE + "[^)]*\\)*)\\s*$", "i");
 const HUES = "white|black|(?:slate|gray|zinc|neutral|stone|red|orange|amber|yellow|lime|green|emerald|teal|cyan|sky|blue|indigo|violet|purple|fuchsia|pink|rose)";
 const NAMES = HUES + "|grey|silver|gold|navy|maroon|olive|aqua|magenta|brown|crimson|coral|tomato|salmon|beige|rebeccapurple";
 const PALETTE = new RegExp("(?<![\\w-])(?:bg|text|(?:border|divide)(?:-[a-z]{1,2})?|(?:inset-)?ring(?:-offset)?|(?:inset-|drop-|text-)?shadow|fill|stroke|from|via|to|outline|decoration|accent|caret|placeholder)-(?:(?:" + HUES + ")(?:-\\d+)?(?![\\w-])|\\[(?:" + NAMES + ")\\])", "g");
 const LENGTH = /(?<![\w-])(?:-?[a-z][a-z-]*-\[-?[\d.]+(?:px|rem|pt)\](?!:)|\[(?:font-size|border-radius):[^\]]*\d(?:px|rem|pt)[^\]]*\])/g;
 const CSS_SIZE = /(?<![\w-])(?:(?:font|font-size|border(?:-[a-z]+)*-radius):[^;{}]*?(?<![\w.])[\d.]+(?:px|rem|pt)|font-size:\s*(?:x{0,3}-?(?:small|large)|medium)(?![\w-]))/g;
 const CSS_HUE = new RegExp("(?<![\\w-])(?:[a-z-]*color|background|border|outline|fill|stroke|[a-z]+-shadow)(?:-[a-z]+)*:(?:url\\([^)]*\\)|[^;{}])*?(?<![\\w-])(?:" + NAMES + ")(?![\\w.-])", "g");
+const VALUE = /(?<=(?:^|[{;}])\s*[\w-]+\s*:)[^;{}]*(?=[;}])/g;
 const TOKEN = /(?<=[{;]\s*)--[\w-]+:[^;}]*/g;
 
 const tokens: Rule.RuleModule = {
@@ -146,8 +150,9 @@ const tokens: Rule.RuleModule = {
       }
     };
     const colors = (start: number, text: string) => flag(start, text, COLOR, "A loose color", "use a token of the kit's theme, as bg-muted, text-destructive or var(--muted). A new one is named in ui/src/app.css.");
+    const from = (node: Rule.Node) => node.range?.[0] ?? 0;
     const words = (node: Rule.Node) => {
-      const [start, text] = [node.range?.[0] ?? 0, sourceCode.getText(node)];
+      const [start, text] = [from(node), sourceCode.getText(node)];
       colors(start, text);
       flag(start, text, PALETTE, "A color of Tailwind's own", "use a token of the kit's theme, as bg-muted, text-foreground or text-destructive.");
       flag(start, text, LENGTH, "A raw size", "use the kit's scales, as text-sm, rounded-lg, or w-22 for 5.5rem.");
@@ -157,13 +162,38 @@ const tokens: Rule.RuleModule = {
       const bare = sourceCode.text.replace(/\/\*[^]*?\*\//g, blank);
       return {
         Program: () => {
-          colors(0, path.basename(filename) === "app.css" ? bare.replace(TOKEN, blank) : bare);
+          for (const { 0: value, index } of (path.basename(filename) === "app.css" ? bare.replace(TOKEN, blank) : bare).matchAll(VALUE)) {
+            colors(index, value);
+          }
           flag(0, bare, CSS_HUE, "A loose color", "use a token of the kit's theme, as var(--muted).");
           flag(0, bare, CSS_SIZE, "A raw size", "use the kit's scales, as var(--text-sm) or var(--radius-lg).");
         },
       };
     }
-    return { "Literal[value=/./]:not(JSXAttribute[name.name='href'] *)": words, "TemplateElement:not(JSXAttribute[name.name='href'] *)": words };
+    const [strings, names, styles] = [new Set<Rule.Node>(), new Set<Rule.Node>(), new Set<Rule.Node>()];
+    const inside = (all: Set<Rule.Node>, outer: Rule.Node) => [...all].filter((node) => from(node) >= from(outer) && from(node) < (outer.range?.[1] ?? 0));
+    const made = (name: Rule.Node) => {
+      for (let scope: Scope.Scope | null = sourceCode.getScope(name); scope !== null && name.type === "Identifier"; scope = scope.upper) {
+        const def = scope.set.get(name.name)?.defs.at(0);
+        if (def !== undefined) {
+          return def.type === "Variable" ? def.node.init : null;
+        }
+      }
+      return null;
+    };
+    return {
+      ":matches(Literal[value=/./], TemplateElement):not(JSXAttribute[name.name='href'] *)": (node: Rule.Node) => strings.add(node),
+      Identifier: (node) => names.add(node),
+      ":matches(JSXAttribute[name.name=/^(className|style)$/], CallExpression[callee.name=/^(cn|cva)$/], Property[key.name='className'])": (node: Rule.Node) => styles.add(node),
+      "Program:exit": () => {
+        // a Set goes on to what is added while it is walked: the constants a class names, and those they name
+        for (const style of styles) {
+          inside(strings, style).forEach((node) => strings.delete(node) && words(node));
+          inside(names, style).flatMap((name) => made(name) ?? []).forEach((init) => styles.add(init as Rule.Node));
+        }
+        [...strings].filter((node) => WHOLE.test(sourceCode.getText(node).slice(1, -1))).forEach((node) => colors(from(node), sourceCode.getText(node)));
+      },
+    };
   },
 };
 
