@@ -275,7 +275,7 @@ export namespace OpenAI {
       const { data } = await Listing.get(MODELS, { authorization: "Bearer " + config.section("keys").openai }, ROWS, signal);
       const ids = data.filter((row) => !CHATLESS.test(row.id)).sort((a, b) => b.created - a.created).map((row) => row.id);
       return {
-        models : ids.map((id): Model => ({ label: id, name: id, id, speeds: Object.keys(TIERS), efforts: null, effort: null, window: null })),
+        models : ids.map((id): Model => ({ label: id, name: id, id, speeds: null, efforts: null, effort: null, window: null })),
         latest : ids.length === 0 ? {} : { default: ids.find((id) => !SIZES.test(id)) ?? ids[0] },
       };
     },

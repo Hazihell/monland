@@ -364,7 +364,7 @@ function Picked({ at }: { at: string }): ReactNode {
                   <datalist id={id}>{levels.levels.map((x) => <option key={x} value={x} />)}</datalist>
                 </>
               )}
-            {choose("Speed", speed, plain(Pick.found(pick, offer)?.speeds ?? [speed]), speed + " (not offered)", (x) => put({ speed: x }))}
+            {choose("Speed", speed, plain(Pick.speeds(pick, offer)), speed + " (not offered)", (x) => put({ speed: x }))}
           </>
         )}
       </div>

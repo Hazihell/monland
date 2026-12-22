@@ -10,7 +10,7 @@ import { read_json, write_whole } from "../write/write.ts";
 import type { Listing } from "./listing.ts";
 import { PROVIDERS } from "./providers.ts";
 
-const MODEL: z.ZodType<Model> = z.object({ label: z.string(), name: z.string(), id: z.string(), speeds: z.array(z.string()).min(1), efforts: z.array(z.string()).nullable(), effort: z.string().nullable(), window: z.number().nullable() });
+const MODEL: z.ZodType<Model> = z.object({ label: z.string(), name: z.string(), id: z.string(), speeds: z.array(z.string()).min(1).nullable(), efforts: z.array(z.string()).nullable(), effort: z.string().nullable(), window: z.number().nullable() });
 
 const KEPT = z.object({ stamp: z.string(), at: z.number(), models: z.array(MODEL).min(1), latest: z.record(z.string(), z.string()) });
 

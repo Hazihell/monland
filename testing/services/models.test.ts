@@ -61,3 +61,10 @@ test("a window neither its vendor nor a run told is guessed at 200k, and is the 
   expect(Models.window(pick("openai-sub", "gpt-9-vega"))).toEqual({ tokens: 258400, guessed: false });
   expect(Models.window(pick("claude-api", "opus-7.1"))).toEqual({ tokens: 1000000, guessed: false });
 });
+
+test("an API tells no model's speeds, so none is offered but slow, and a pick saved on fast is still asked for at fast; a plan's model told to have no fast runs slow", () => {
+  const speeds = (vendor: Vendor) => Models.page().lists.find((l) => l.vendor === vendor)?.models[0].speeds;
+  expect((["claude-api", "openai-api", "openai-sub"] as const).map(speeds)).toEqual([null, null, ["slow"]]);
+  const fast = (vendor: Vendor, model: string) => Models.run({ ...pick(vendor, model), speed: "fast" }).speed;
+  expect([fast("claude-api", "opus-7.1"), fast("openai-api", "gpt-10-rigel"), fast("openai-sub", "gpt-9-vega")]).toEqual(["fast", "fast", "slow"]);
+});

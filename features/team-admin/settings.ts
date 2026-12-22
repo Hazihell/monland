@@ -189,8 +189,8 @@ export namespace Settings {
   function unoffered({ offer: allowed, default_model, summary_model }: ReturnType<typeof config.config_make>["models"], changes: Partial<config.File>): { error: string; key: string } | null {
     const offer = { ...Models.offer_all(), ...allowed };
     const was = config.section("models");
-    const saved = [was.default_model, was.summary_model, ...Object.values(was.offer.profiles).flat()].map(Pick.vendor_model);
-    const refused = (pick: Parameters<typeof Pick.refused>[0]) => Pick.refused(pick, offer, saved.includes(Pick.vendor_model(pick)));
+    const saved = [was.default_model, was.summary_model, ...Object.values(was.offer.profiles).flat()];
+    const refused = (pick: (typeof saved)[number]) => Pick.refused(pick, offer, saved);
     for (const [key, pick] of Object.entries({ default_model, summary_model })) {
       const why = key in changes && pick.profile === undefined ? refused(pick) : null;
       if (why !== null) {

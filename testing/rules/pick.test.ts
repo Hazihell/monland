@@ -123,3 +123,18 @@ test("a pick whose field changed to one its other fields don't go with moves tho
   expect(mend("gone", "gpt-9-vega", "high", "fast")).toBe("gone:gpt-9-vega:high:fast");
   expect(mend("claude-api", "gpt-9-vega", "high", "fast")).toBe("claude-api:latest-default::slow");
 });
+
+const TOLD_NO_SPEED: Offer = { ...OFFER, listed: { ...OFFER.listed, "claude-api": { models: [claude("opus-7.1", { speeds: null })], latest: { opus: "opus-7.1" } } } };
+
+test("where a vendor tells no speeds only slow is offered, and a pick saved on another runs on it till it's moved", () => {
+  const [slow, fast] = ["claude-api:opus-7.1:low:slow", "claude-api:opus-7.1:low:fast"].map(pick);
+  expect(Pick.parts(slow, "speed", TOLD_NO_SPEED)).toEqual(["slow"]);
+  expect(Pick.moved(slow, "speed", TOLD_NO_SPEED, "fast")).toBe("opus-7.1 has no fast.");
+  expect(Pick.read(Pick.sent(fast), TOLD_NO_SPEED, slow)).toBe("opus-7.1 has no speed fast; one of slow");
+
+  expect(Pick.fit(Pick.found(fast, TOLD_NO_SPEED), fast)).toEqual({ effort: "low", speed: "fast" });
+  expect(Pick.parts(fast, "speed", TOLD_NO_SPEED)).toEqual(["slow", "fast"]);
+  expect(Pick.read(Pick.sent({ ...fast, effort: "high" }), TOLD_NO_SPEED, fast)).toEqual({ ...fast, effort: "high" });
+  expect(Pick.moved(fast, "speed", TOLD_NO_SPEED, "slow")).toEqual(slow);
+  expect(Pick.mend({ vendor: "claude-api", model: "latest-opus", effort: "low", speed: "fast" }, TOLD_NO_SPEED, [])).toBe("claude-api:latest-opus:low:slow");
+});
