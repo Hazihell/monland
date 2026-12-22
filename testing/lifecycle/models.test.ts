@@ -112,7 +112,7 @@ test.concurrent("a submon started on a family runs its latest as its mon's accou
   expect((await two.status("done")).model).toBe("opus-7.2");
 });
 
-test.concurrent("a submon on its mon's own vendor starts while another vendor's first list is still read, and one named a model of that vendor once it is", async () => {
+test.concurrent.each(["opus-7.1", "claude-api:latest-opus"])("a submon on its mon's own vendor starts while another vendor's first list is still read, and one named a model of that vendor, as %s, once it is", async (model) => {
   const key = "sk-ant-api03-test-" + tag();
   await fake.list("claude-api", key, ["claude-opus-7-1"], 4000);
   const pick = "openai-api:gpt-9-vega::slow";
@@ -121,7 +121,7 @@ test.concurrent("a submon on its mon's own vendor starts while another vendor's 
   await k.submons({ task: t + ": own", name: "own", model: "gpt-9-lyra", memory: false });
   const { lists: all } = (await k.api("GET", "/api/models")).json as ModelsPage;
   expect(all.find((l) => l.vendor === "claude-api")).toMatchObject({ at: null, reading: true });
-  const [s] = await k.submons({ task: t + ": other", name: "other", model: "opus-7.1", memory: false });
+  const [s] = await k.submons({ task: t + ": other", name: "other", model, memory: false });
   expect((await s.status("done")).model).toBe("opus-7.1");
 });
 
