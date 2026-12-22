@@ -22,7 +22,7 @@ import * as Timer from "../../lib/timer.ts";
 import { tag_read } from "../../lib/timer-stored.ts";
 import { MonTurn, type Port } from "./mon-turn.ts";
 import { SEARCHES, tool_def, Tools, type MonTools, type Ran } from "../tools/tools.ts";
-import { ACTIVE, type Answer, type Api, type Client as Says, type FromDevice as Wired, IDLE, type Live, type MonRow, type Part, type Posted as Posts, type Queued, type Server as Out, type SubmonRow, SUMMARIES, type Sums, type TodoItem, type Conversation as Meter, type Wait } from "../../protocol/app.ts";
+import { ACTIVE, type Answer, type Api, type Client as Says, type FromDevice as Wired, IDLE, type Live, type MonRow, type Part, type Posted as Posts, type Queued, type Server as Out, type SubmonRow, SUMMARIES, type Sums, type TodoItem, type Meter, type Wait } from "../../protocol/app.ts";
 import { IMAGES } from "../../lib/media.ts";
 import { limit_note } from "../../lib/time.ts";
 import { live_push } from "../../lib/live.ts";
@@ -828,7 +828,7 @@ function talked(chat: Chat, why = TALK_FULL): void {
     return;
   }
   const gauge = meter(chat);
-  if (gauge === null || gauge.tokens < gauge.window * TALK_OFF_AT || Models.window(chat.pick, account(chat.id).account).guessed) {
+  if (gauge === null || gauge.tokens < gauge.window * TALK_OFF_AT) {
     return all(chat, state(chat));
   }
   talk_off(chat, why);
@@ -851,12 +851,12 @@ function used(chat: Chat, tokens: number): void {
 
 function meter(chat: Chat): Meter | null {
   const mem = chat.mem;
-  if (mem.conversation === null) {
+  const window = Models.window(chat.pick, account(chat.id).account);
+  if (mem.conversation === null || window === null) {
     return null;
   }
-  const window = Models.window(chat.pick, account(chat.id).account).tokens;
   const tokens = mem.used === null ? guess(chat) : mem.used + Math.ceil(Memory.talk_size(mem, mem.count, mem.used_at) / TOKEN);
-  return { from: mem.conversation, used: Math.min(1, tokens / window), tokens, window, model: model_name(chat), guess: mem.used === null };
+  return { tokens, window };
 }
 
 function guess(chat: Chat): number {
@@ -867,8 +867,8 @@ function guess(chat: Chat): number {
 }
 
 function room(chat: Chat): number {
-  const { tokens, guessed } = Models.window(chat.pick, account(chat.id).account);
-  return guessed ? Infinity : Memory.talk_room(tokens);
+  const window = Models.window(chat.pick, account(chat.id).account);
+  return window === null ? Infinity : Memory.talk_room(window);
 }
 
 function model_name(chat: Chat): string {
@@ -1320,13 +1320,13 @@ function state(chat: Chat): Out {
   const timers = chat.mem.timers.map(Timer.timer_stored).map((t) => ({ ...t, text: t.text.length > TIMER_TEXT ? t.text.slice(0, TIMER_TEXT) + "…" : t.text }));
   const off = Tools.off(chat.tools);
   const mcp = [...chat.tools.mcp.all.keys()].map((name) => ({ name, on: !off.includes(name) }));
-  const talk = meter(chat);
+  const conversation = chat.mem.conversation === null ? null : { model: model_name(chat), guess: chat.mem.used === null, meter: meter(chat) };
   const shown = (text: string): string => (text.length > QUEUED_TEXT ? text.slice(0, QUEUED_TEXT) + "…" : text);
   const run = chat.turn;
   const queue: Queued[] = run.queue.map(({ q }) => ({ kind: q.kind, text: shown(q.text) }));
   const sent = run.sent.flatMap(({ m }) => Array.from({ length: m.end - m.id }, (_, k) => m.id + k));
   const bg = Tools.bg(chat.tools, (j) => j.mon === chat.id);
-  return { $: "state", mon: chat.id, busy: run.busy, wait: waits(chat), pick: Pick.sent(chat.pick), ...offered(chat), importing, limit: run.limit, queue, sent, sums: sums(chat), again: chat.mem.again, timers, todo: hooks.todo(chat.id), mcp, skills: Tools.slashes(chat.tools), conversation: talk, bg, build: Http.BUILD, thinking: config.section("chat").thinking };
+  return { $: "state", mon: chat.id, busy: run.busy, wait: waits(chat), pick: Pick.sent(chat.pick), ...offered(chat), importing, limit: run.limit, queue, sent, sums: sums(chat), again: chat.mem.again, timers, todo: hooks.todo(chat.id), mcp, skills: Tools.slashes(chat.tools), conversation, bg, build: Http.BUILD, thinking: config.section("chat").thinking };
 }
 
 function sums(chat: Chat): Sums | null {

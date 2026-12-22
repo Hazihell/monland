@@ -152,7 +152,6 @@ function Level(): ReactNode {
 function Knobs({ opener, shut, leaving, gone }: { opener: React.RefObject<HTMLButtonElement | null>; shut: () => void; leaving: boolean; gone: () => void }): ReactNode {
   const knobs = useMonhive((s) => s.knobs);
   const talk = useMonhive((s) => s.talk);
-  const used = talk === null ? 0 : View.conversation_percent(talk);
   const sheet = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (!leaving) {
@@ -199,7 +198,7 @@ function Knobs({ opener, shut, leaving, gone }: { opener: React.RefObject<HTMLBu
             <button key={name} type="button" role="menuitemradio" aria-checked={(talk !== null) === (k === 1)} aria-pressed={(talk !== null) === (k === 1)} onClick={() => (talk !== null) === (k === 1) || act({ $: "Conversation", on: k === 1 })}>{name}</button>
           ))}
         </div>
-        <p className="hint">{MODES[talk === null ? 0 : 1][1]}{talk === null ? "" : " Context " + used + "% used."}</p>
+        <p className="hint">{MODES[talk === null ? 0 : 1][1]}{talk?.meter ? " Context " + View.conversation_percent(talk.meter) + "% used." : ""}</p>
       </section>
       {shown.filter((k) => k.move === "model").map(knob)}
     </div>

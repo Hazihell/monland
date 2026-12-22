@@ -43,9 +43,9 @@ test("a submon's read shows the usage limit its run waits out", () => {
 });
 
 // a submon on a ChatGPT plan, its log as given, as the app lists it
-function listed(name: string, log: Ev[]): ReturnType<typeof Submons.row> {
+function listed(name: string, log: Ev[], model = "gpt-9-lyra"): ReturnType<typeof Submons.row> {
   const id = submon_id(name);
-  const s = Submon.add({ id, name: "s-" + id, mon: mon_id("owner2"), repo: null, base: null, branch: null, worktree: "/scratch/owner2/submons/s-" + id, provider: "openai", account: "chatgpt", model: "gpt-9-lyra", effort: "high", memory: false, write: true, dir: path.join(DIR, "submons", id), script: null, lead: null, report: "mon", ephemeral: false }, "tally the herons");
+  const s = Submon.add({ id, name: "s-" + id, mon: mon_id("owner2"), repo: null, base: null, branch: null, worktree: "/scratch/owner2/submons/s-" + id, provider: "openai", account: "chatgpt", model, effort: "high", memory: false, write: true, dir: path.join(DIR, "submons", id), script: null, lead: null, report: "mon", ephemeral: false }, "tally the herons");
   fs.mkdirSync(s.dir, { recursive: true });
   fs.writeFileSync(path.join(s.dir, "log.jsonl"), log.map((ev, k) => JSON.stringify({ seq: k + 1, at: Date.now() + k, ev }) + "\n").join(""));
   return Submons.row(s);
@@ -60,6 +60,12 @@ test("one waiting out a usage limit lists as waiting on it, with its reset, and 
 
 test("one whose provider told the window it measures its context against lists how full it is in that window, its own model's or not", () => {
   expect(listed("89abcd03", [{ k: "used", tokens: 50000, window: 350000 }, { k: "text", text: "Counting." }, { k: "used", tokens: 68000 }]).meter).toEqual({ tokens: 68000, window: 350000 });
+});
+
+test("one lists no meter while neither its provider nor its model's vendor or runs told a window", () => {
+  expect(listed("89abcd06", [{ k: "used", tokens: 310000 }], "gpt-9-altair").meter).toBeNull();
+  Models.learn("openai-sub", "gpt-9-altair", 1000000);
+  expect(Submons.row(Submon.get(submon_id("89abcd06")) as Submon).meter).toEqual({ tokens: 310000, window: 1000000 });
 });
 
 test("one that went on after a usage limit no longer lists as waiting on it", () => {

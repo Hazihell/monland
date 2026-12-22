@@ -847,7 +847,7 @@ export namespace Submons {
     const next = Submon.timers(s.id)[0];
     return {
       id: s.id, name: s.name, mon: s.mon, lead: s.lead ?? "", branch: s.branch ?? "", task: line(Submon.task(s.id), LINE), model: Models.label(vendor(s), s.model), effort: s.effort, script: s.script ?? "",
-      status: s.status, limited: waits, until: waits === "limit" ? told.until : null, meter: told.used === null ? null : { tokens: told.used, window },
+      status: s.status, limited: waits, until: waits === "limit" ? told.until : null, meter: told.used === null || window === null ? null : { tokens: told.used, window },
       last: told.last, tool: told.tool, started: run?.started ?? s.made, ended, at: s.at, untold: ended !== null && Submon.untold(s.id), next: next === undefined ? null : Date.parse(next.at),
     };
   }

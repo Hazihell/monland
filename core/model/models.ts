@@ -225,19 +225,15 @@ export namespace Models {
     }
   }
 
-  export function window(pick: Pick, claude = ""): { tokens: number; guessed: boolean } {
+  export function window(pick: Pick, claude = ""): number | null {
     const { falls, ...own } = run(pick, claude);
-    const all = [own, ...falls].map(({ vendor, model }) => told(vendor, model, claude) ?? { tokens: ASSUMED_WINDOW, guessed: true });
-    return all.reduce((a, b) => (b.tokens < a.tokens ? b : a));
+    const all = [own, ...falls].map(({ vendor, model }) => window_of(vendor, model, claude));
+    const least = Math.min(...all.map((tokens) => tokens ?? ASSUMED_WINDOW));
+    return all.includes(least) ? least : null;
   }
 
-  function told(vendor: Vendor, id: string, claude: string): { tokens: number; guessed: false } | null {
-    const tokens = offer(claude).listed[vendor]?.models.find((m) => m.id === id)?.window ?? store().windows[vendor + ":" + id];
-    return tokens === undefined ? null : { tokens, guessed: false };
-  }
-
-  export function window_of(vendor: Vendor, id: string): number {
-    return told(vendor, id, "")?.tokens ?? ASSUMED_WINDOW;
+  export function window_of(vendor: Vendor, id: string, claude = ""): number | null {
+    return offer(claude).listed[vendor]?.models.find((m) => m.id === id)?.window ?? store().windows[vendor + ":" + id] ?? null;
   }
 
   export function why(text: string, ranks: Array<{ vendor: Vendor; model: string; name: string }>, claude = ""): string {

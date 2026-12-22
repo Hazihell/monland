@@ -40,13 +40,14 @@ test.concurrent.each([
 });
 
 test.concurrent.each([
-  ["switches itself off at 950k tokens of the 1M its vendor tells", "claude-api:opus-7.1:low:slow", 950000, false],
-  ["stays on at 195k tokens in a window its vendor doesn't tell", "openai-api:gpt-9-vega:low:slow", 195000, true],
-] as const)("Conversation mode %s", async (_, pick, input, on) => {
+  ["switches itself off at 950k tokens of the 1M its vendor tells, against which the app is told how full it is", "claude-api:opus-7.1:low:slow", 950000, false, { window: 1000000 }],
+  ["stays on at 195k tokens in a window its vendor doesn't tell, and the app is told of none", "openai-api:gpt-9-vega:low:slow", 195000, true, null],
+] as const)("Conversation mode %s", async (_, pick, input, on, meter) => {
   const k = await Monhive.up({ vendors: "claude-api,openai-api", default_model: pick, summary_model: pick }, ROOT, { anthropic: "sk-ant-api03-test-" + tag() });
   const t = tag();
   await until("its models listed", async () => JSON.stringify((await k.api("GET", "/api/models")).json).includes(pick.split(":")[1]));
   expect(await conversation(k, true)).toBe(200);
+  expect((await k.state()).conversation).toMatchObject({ meter });
   await fake.next(t + ": much", { what: "reply", text: "Read.", used: { input, read: 0, write: 0 } });
   await asked(k, t + ": much");
   await until("its reply", async () => (await chat(k)).some((m) => m.text === "Read."));

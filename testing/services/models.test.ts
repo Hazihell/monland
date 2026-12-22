@@ -79,13 +79,13 @@ test("each vendor's models are listed, those that don't chat left out, and again
   expect(Models.run(pick("claude-sub", "opus")).model).toBe("claude-opus-7-1");
 });
 
-test("a window neither its vendor nor a run told is guessed at 200k, and is the one its latest run told from then on", () => {
+test("a window neither its vendor nor a run told isn't known, and is the one its latest run told from then on", () => {
   const vega = pick("openai-api", "gpt-9-vega");
-  expect(Models.window(vega)).toEqual({ tokens: 200000, guessed: true });
+  expect(Models.window(vega)).toBeNull();
   Models.learn("openai-api", "gpt-9-vega", 258400);
-  expect(Models.window(vega)).toEqual({ tokens: 258400, guessed: false });
-  expect(Models.window(pick("openai-sub", "gpt-9-vega"))).toEqual({ tokens: 258400, guessed: false });
-  expect(Models.window(pick("claude-api", "opus-7.1"))).toEqual({ tokens: 1000000, guessed: false });
+  expect(Models.window(vega)).toBe(258400);
+  expect(Models.window(pick("openai-sub", "gpt-9-vega"))).toBe(258400);
+  expect(Models.window(pick("claude-api", "opus-7.1"))).toBe(1000000);
 });
 
 test("an API tells no model's speeds, so none is offered but slow, and a pick saved on fast is still asked for at fast; a plan's model told to have no fast runs slow", () => {

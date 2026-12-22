@@ -30,12 +30,12 @@ export type Limited = "limit" | null;
 // a submon as the app lists it: task, its first run's message; model
 // ("": its account's default) and effort ("": the model's), as names a
 // person reads; until, the reset of the usage limit it waits on; meter,
-// how full its context was at its latest request (null: none yet); last,
-// its latest line, and tool, whether that is a tool call's; started and
-// ended, its latest run's; at, when its record last changed; script: the
-// token's name of the script that started it ("": its mon); parent: the
-// id of the lead that started it ("": its mon); next, when its next
-// schedule comes (null: it has none)
+// how full its context was at its latest request (null: none yet, or its
+// window isn't known); last, its latest line, and tool, whether that is a
+// tool call's; started and ended, its latest run's; at, when its record
+// last changed; script: the token's name of the script that started it
+// ("": its mon); lead: the id of the lead that started it ("": its mon);
+// next, when its next schedule comes (null: it has none)
 export type SubmonRow = {
   id: SubmonId; name: string; mon: MonId; lead: SubmonId | ""; branch: string; task: string; model: string; effort: string; script: string;
   status: SubmonStatus; limited: Limited; until: number | null; meter: Meter | null; last: string; tool: boolean; started: number; ended: number | null; at: number; untold: boolean; next: number | null;
@@ -107,7 +107,7 @@ type ServerSays = {
 
 export type State = Turning & ByRun & Offered & ChatSet & ServerSays;
 
-export type Conversation = { from: number; used: number; tokens: number; window: number; model: string; guess: boolean };
+export type Conversation = { model: string; guess: boolean; meter: Meter | null };
 
 export type McpSwitch = { name: string; on: boolean };
 

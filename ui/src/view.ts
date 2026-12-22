@@ -2,7 +2,7 @@ import type { Again, Kind, Parked, Whose } from "../../protocol/model.ts";
 import * as Call from "../../lib/call.ts";
 import * as Md from "../../lib/md.ts";
 import { type Move, Pick } from "../../lib/pick.ts";
-import { type Answer, type BgJob, type Client as OnLink, type Entry, type Live, type MonRow, MOVED, type Node, type Pack, type Part, PING, type Posted, type Progress, RETRY, type Server, type Slash, SLOW, type State, SUMMARIES, type Sums, type Conversation, TICK, WIRE } from "../../protocol/app.ts";
+import { type Answer, type BgJob, type Client as OnLink, type Entry, type Live, type MonRow, MOVED, type Node, type Pack, type Part, PING, type Posted, type Progress, RETRY, type Server, type Slash, SLOW, type State, SUMMARIES, type Sums, type Conversation, type Meter, TICK, WIRE } from "../../protocol/app.ts";
 import type { Got } from "./api.ts";
 import { again_said, limit_note } from "../../lib/time.ts";
 import { live_push, live_set } from "../../lib/live.ts";
@@ -128,8 +128,8 @@ export function slash_find(all: Slash[], text: string): Slash[] {
   return found.map((s) => ({ ...s, device: all.some((x) => x.name === s.name && x.device !== s.device) ? s.device : "" }));
 }
 
-export function conversation_percent(talk: Conversation): number {
-  return Math.ceil(talk.used * 100);
+export function conversation_percent({ tokens, window }: Meter): number {
+  return Math.min(100, Math.ceil((tokens * 100) / window));
 }
 
 // a count of tokens, short: 12K, 1M
@@ -137,8 +137,8 @@ function tokens_said(n: number): string {
   return n >= 1e6 ? +(n / 1e6).toFixed(1) + "M" : n >= 1e3 ? Math.round(n / 1e3) + "K" : String(n);
 }
 
-export function conversation_tokens(talk: Conversation): string {
-  return "about " + tokens_said(talk.tokens) + " of " + talk.model + "'s " + tokens_said(talk.window) + " tokens" + (talk.guess ? ", guessed: no request yet" : ", in its last request and the messages since");
+export function conversation_tokens({ model, guess }: Conversation, { tokens, window }: Meter): string {
+  return "about " + tokens_said(tokens) + " of " + model + "'s " + tokens_said(window) + " tokens" + (guess ? ", guessed: no request yet" : ", in its last request and the messages since");
 }
 
 export function view_new(mon: string): View {

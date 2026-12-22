@@ -10,7 +10,7 @@ import type { Launch } from "../core/model/model.ts";
 import { Hold } from "../core/holders/holders.ts";
 import { delivery_text } from "../lib/delivery.ts";
 import { VERSION } from "../protocol/hold.ts";
-import type { MonRow, SubmonRow } from "../protocol/app.ts";
+import type { MonRow, State, SubmonRow } from "../protocol/app.ts";
 import { get } from "../lib/json.ts";
 import type { Vendor } from "../lib/pick.ts";
 import { claude_code } from "./fake/claude.ts";
@@ -236,9 +236,26 @@ export class Monhive {
     return { status: res.status, json: json as Json };
   }
 
-  link(): WebSocket {
+  link(more = ""): WebSocket {
     const wire = /WIRE = (\d+)/.exec(fs.readFileSync(path.join(this.root, "protocol/app.ts"), "utf8"))?.[1] ?? "";
-    return new WebSocket(this.url.replace("http", "ws") + "/ws?wire=" + wire, { headers: { cookie: this.cookie } } as unknown as string[]);
+    return new WebSocket(this.url.replace("http", "ws") + "/ws?wire=" + wire + more, { headers: { cookie: this.cookie } } as unknown as string[]);
+  }
+
+  // the mon's chat state as the app is told it as it opens
+  async state(): Promise<State> {
+    const ws = this.link("&mon=" + this.mon);
+    try {
+      return await new Promise<State>((ok) => {
+        ws.onmessage = (m) => {
+          const msg: unknown = String(m.data).startsWith("{") ? JSON.parse(String(m.data)) : null;
+          if (get(msg, "$") === "state") {
+            ok(msg as State);
+          }
+        };
+      });
+    } finally {
+      ws.close();
+    }
   }
 
   async team(): Promise<MonRow[]> {
