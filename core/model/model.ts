@@ -23,7 +23,7 @@ import { LABELS, Pick, type Vendor } from "../../lib/pick.ts";
 export { AskAI } from "./ask-ai.ts";
 export { ChatGPT } from "./chatgpt.ts";
 export { CODE_MIN, ClaudeSub } from "./claude-sub.ts";
-export { type End, type Inbox, type Io, type Launch } from "./driver.ts";
+export { LAUNCH, type End, type Inbox, type Io, type Launch } from "./driver.ts";
 export { LIFTED, LIMIT, Limit } from "./limit.ts";
 export { OpenAI } from "./openai.ts";
 

@@ -7,13 +7,13 @@ import { Disk } from "../disk/disk.ts";
 import { Mcp } from "../devices/devices.ts";
 import * as Import from "../../lib/import.ts";
 import * as Md from "../../lib/md.ts";
-import { JOBS, Memory, type Msg as Log, type Pair, type Share, type Pending, TOKEN } from "../memory/memory.ts";
+import { JOBS, Memory, type Msg as Log, type Pair, type Picked, type Share, type Pending, TOKEN } from "../memory/memory.ts";
 import { Owner, Token } from "../auth/auth.ts";
 import { Pick, type Vendor } from "../../lib/pick.ts";
 import { ACTIVE_MS, Push } from "../push/push.ts";
 import { Team, Prompts } from "../team/team.ts";
 import { install_cmd } from "../../lib/version.ts";
-import { move_over } from "../write/write.ts";
+import { move_over, read_json } from "../write/write.ts";
 import { Setup } from "../workspace/workspace.ts";
 import { TurnCalls, type Heard } from "./turn-calls.ts";
 import { type Body, done, fresh, read } from "./body.ts";
@@ -46,7 +46,9 @@ type Eye = { parts: Part[]; from: number };
 
 type Check = { call: ModelCall; goal: string };
 
-type Kept  = { a: number; b: number; said: number; spent: number };
+const KEPT = z.object({ a: z.number(), b: z.number(), said: z.number(), spent: z.number(), why: z.string().nullish() });
+
+type Kept  = Omit<z.infer<typeof KEPT>, "why">;
 type Batch = Kept & { micros: number[][]; open: number[]; left: number; all: number };
 
 // id: its mon's, also its name at the tools and its scratch folder's
@@ -216,7 +218,7 @@ export function open(id: MonId, tools: Tools, hello = false): Chat {
   tools.mons.set(id, mon_tools);
   chats.set(id, chat);
   keep_picks();
-  const saved = mem.pick === null ? null : pick_name(mem.pick as Pick);
+  const saved = mem.pick === null ? null : pick_name(mem.pick);
   if (saved !== null && saved !== pick_name(pick)) {
     mem.pick = pick;
     mem.used = null;
@@ -241,7 +243,7 @@ export function open(id: MonId, tools: Tools, hello = false): Chat {
   return chat;
 }
 
-function pick_name(pick: Pick): string {
+function pick_name(pick: Picked): string {
   return pick.profile ?? Pick.label(pick);
 }
 
@@ -1136,10 +1138,10 @@ function keep(batch: Batch, chat: Chat): void {
 
 function resumed(chat: Chat): Batch | null {
   const file = chat.mem.dir + BATCH;
-  if (!fs.existsSync(file)) {
+  const [saved = null] = Disk.readable([file], (at) => read_json(at, KEPT));
+  if (saved === null) {
     return null;
   }
-  const saved = JSON.parse(fs.readFileSync(file, "utf8")) as Kept & { why?: string };
   chat.mem.hold[1] = saved.why === "paused" ? "paused" : null;
   return batch(chat, saved);
 }
@@ -1335,7 +1337,7 @@ function waits(chat: Chat): Wait {
 
 function offer(chat: Chat): void {
   const pick = Pick.load(chat.mem.pick, config.OFFER, config.PICK);
-  const saved = chat.mem.pick === null ? null : pick_name(chat.mem.pick as Pick);
+  const saved = chat.mem.pick === null ? null : pick_name(chat.mem.pick);
   chat.pick = pick;
   if (saved !== null && saved !== pick_name(pick)) {
     chat.mem.pick = pick;
@@ -1736,10 +1738,7 @@ export function own_picture(chat: Chat, picture: string): string {
 }
 
 function keep_picks(): void {
-  const vendors = [...chats.values()].flatMap((chat) => {
-    const vendor = chat.mem.pick === null ? undefined : (chat.mem.pick as Partial<Pick>).vendor;
-    return typeof vendor === "string" ? [vendor] : [];
-  });
+  const vendors = [...chats.values()].flatMap((chat) => chat.mem.pick?.vendor ?? []);
   config.config_keep([...new Set(vendors)]);
 }
 

@@ -7,7 +7,7 @@ import { FRAME, type DeviceRequest, type FromDevice, PING, QUIT, RETRY, type Ser
 import { JOBS, DeviceTools, SCRATCH, WIN } from "./device-tools.ts";
 import { Mcp } from "./mcp.ts";
 import { err_code, err_why } from "../../lib/err.ts";
-import { get, text_of } from "../../lib/json.ts";
+import { get } from "../../lib/json.ts";
 import * as Service from "../service/service.ts";
 import { delivery_text } from "../../lib/delivery.ts";
 import { install_cmd } from "../../lib/version.ts";
@@ -29,9 +29,9 @@ const SENDABLE = FRAME - 1024;
 export async function signin(given: string | undefined): Promise<{ url: string; token: string; name: string; work: string }> {
   const conf = Client.read();
   const url = Client.server(given, conf);
-  const name = text_of(conf.name, HOST);
-  const work = text_of(conf.work, WORK);
-  const saved = conf.url === url && typeof conf.token === "string" ? conf.token : undefined;
+  const name = conf.name ?? HOST;
+  const work = conf.work ?? WORK;
+  const saved = conf.url === url ? conf.token : undefined;
   const token = saved !== undefined && await Client.signed(url, saved) ? saved : await Client.login(url, "the device " + name);
   Client.write({ ...conf, url, token, name, work });
   return { url, token, name, work };

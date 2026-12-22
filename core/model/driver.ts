@@ -4,13 +4,19 @@
 // driver is given the launch and the holder's Io, and runs until the work is
 // done. The holder keeps the rest: the socket to the server, what was told
 // and not acked, the log. Model picks a launch's driver.
-import type { Block, Out, Spec } from "../../protocol/model.ts";
+import { z } from "zod";
+import type { Out, Spec } from "../../protocol/model.ts";
 import type { Calling, Ev } from "../../protocol/hold.ts";
 
 // the credential a run uses: a plan's sign-in folder, or the server's API
 // key for its provider (Config's keys); id: the account's name
 // (Config.claude_accounts)
-type Account = { provider: string; id: string } & ({ kind: "plan"; dir: string } | { kind: "key"; dir: null });
+const ACCOUNT = z.discriminatedUnion("kind", [
+  z.object({ provider: z.string(), id: z.string(), kind: z.literal("plan"), dir: z.string() }),
+  z.object({ provider: z.string(), id: z.string(), kind: z.literal("key"), dir: z.null() }),
+]);
+
+const BLOCKS = z.array(z.object({ text: z.string(), mark: z.boolean() }));
 
 // a run's launch: the holder's folder; its account, model (an API id; "":
 // the account's default, Claude Code's only), effort and speed ("": the
@@ -23,20 +29,19 @@ type Account = { provider: string; id: string } & ({ kind: "plan"; dir: string }
 // the folder the provider's own tools work in (null: none); write: false
 // denies its edit tools; Monhive's tools, each run through io.call; the
 // web searches a request may make
-export type Launch = {
-  dir     : string;
-  account : Account;
-  model   : string;
-  effort  : string;
-  speed   : string;
-  system  : string;
-  own     : string;
-  context : { resume: string; first: Block[]; run: Block[]; task: string };
-  cwd     : string | null;
-  write   : boolean;
-  tools   : Spec[];
-  web     : number;
-};
+export const LAUNCH = z.object({
+  account : ACCOUNT,
+  model   : z.string(),
+  effort  : z.string(),
+  speed   : z.string(),
+  system  : z.string(),
+  own     : z.string(),
+  context : z.object({ resume: z.string(), first: BLOCKS, run: BLOCKS.default([]), task: z.string() }),
+  cwd     : z.string().nullable(),
+  write   : z.boolean(),
+  web     : z.number(),
+});
+export type Launch = z.infer<typeof LAUNCH> & { dir: string; tools: Spec[] };
 
 // the messages for the model, each once: pending, whether one waits to be
 // taken; next, the next one, waiting for it (null: closed, no more come);

@@ -2,13 +2,14 @@ import { z } from "zod";
 import type { Api, Pin } from "../../protocol/app.ts";
 import type { Block, Out } from "../../protocol/model.ts";
 import * as config from "../../core/config/config.ts";
-import fs from "node:fs";
 import { Team } from "../../core/team/team.ts";
 import { tool_def } from "../../core/tools/tools.ts";
-import { write_whole } from "../../core/write/write.ts";
+import { Disk } from "../../core/disk/disk.ts";
+import { read_json, write_whole } from "../../core/write/write.ts";
 import { body, posted } from "../../core/http/http.ts";
 import * as Chat from "../../core/chat/chat.ts";
 import type { MonId } from "../../lib/ids.ts";
+import { err_why } from "../../lib/err.ts";
 
 // what the mons learned about the user that must not fade with the
 // memory's compression: one line each, in pins.json in Monhive's dir.
@@ -16,6 +17,8 @@ import type { MonId } from "../../lib/ids.ts";
 // mon); ids run in one sequence across them all. A pin
 // with until is temporary; a lasting one leaves when unused for STALE days
 const FILE = config.DIR + "/pins.json";
+
+const PINS: z.ZodType<Pin[]> = z.array(z.looseObject({ id: z.number(), text: z.string(), from: z.number().nullable(), until: z.string().nullable(), for: z.array(z.string().brand<"MonId">()).nullable(), made: z.string(), used: z.string() }));
 
 const CAP = 60;
 
@@ -51,13 +54,13 @@ function today(): string {
   return new Date().toLocaleDateString("sv-SE");
 }
 
+function stored(): Pin[] {
+  return read_json(FILE, PINS) ?? [];
+}
+
+// the pins, none while this version can't read them (told once)
 export function read(): Pin[] {
-  try {
-    const all = JSON.parse(fs.readFileSync(FILE, "utf8") || "[]") as unknown;
-    return Array.isArray(all) ? (all as Pin[]) : [];
-  } catch {
-    return [];
-  }
+  return Disk.readable([null], stored).flat();
 }
 
 function sees(pin: Pin, mon: MonId): boolean {
@@ -126,7 +129,9 @@ export function sweep(day = today()): { pin: Pin; why: string }[] {
 // a mon deleted: it leaves its pins, and the pins only it had go
 export function drop(mon: MonId): void {
   const pins = read().map((pin) => ({ ...pin, for: pin.for?.filter((id) => id !== mon) ?? null }));
-  write(pins.filter((pin) => pin.for === null || pin.for.length > 0));
+  if (pins.length > 0) {
+    write(pins.filter((pin) => pin.for === null || pin.for.length > 0));
+  }
 }
 
 function unpin(id: number): Pin | null {
@@ -194,7 +199,12 @@ const INPUT = z.object({
 });
 
 export function tool(args: z.infer<typeof INPUT>, mon: MonId, day = today()): Out {
-  const all = read();
+  let all: Pin[];
+  try {
+    all = stored();
+  } catch (err) {
+    return { text: "The pins can't be changed: " + err_why(err) + ".", fail: true };
+  }
   const pins = all.filter((pin) => sees(pin, mon));
   switch (args.action) {
     case "add": {

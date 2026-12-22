@@ -1,5 +1,5 @@
 import { DIR } from "../home.ts";
-import { expect, test } from "bun:test";
+import { expect, spyOn, test } from "bun:test";
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { Memory } from "../../core/memory/memory.ts";
@@ -89,4 +89,28 @@ test("a chat whose summaries' last line was lost, their index still pointing to 
   const tree = file(dir, "tree");
   cut(tree, last_line(tree));
   expect(texts(dir)).toEqual(TEXTS);
+});
+
+test("a chat's file this version can't read is told by name and what is wrong in it, and kept aside; the chat opens with its messages", () => {
+  const dir = chat();
+  fs.writeFileSync(path.join(dir, "chat.json"), fs.readFileSync(path.join(dir, "chat.json"), "utf8").replace("\"goal\":null", "\"goal\":7"));
+  fs.writeFileSync(path.join(dir, "queue.json"), "{ cut");
+  const said = spyOn(console, "error").mockImplementation(() => {});
+  try {
+    expect(texts(dir)).toEqual(TEXTS);
+    expect(said.mock.calls.map(([line]) => String(line))).toEqual([
+      "monhive: this version can't read " + dir + "/chat.json: goal: Invalid input: expected string, received number. It's kept as " + dir + "/chat.json.bad, and the chat goes on without what it held",
+      "monhive: this version can't read " + dir + "/queue.json: it isn't JSON. It's kept as " + dir + "/queue.json.bad, and the chat goes on without what it held",
+    ]);
+  } finally {
+    said.mockRestore();
+  }
+  expect(fs.readFileSync(path.join(dir, "queue.json.bad"), "utf8")).toBe("{ cut");
+});
+
+test("a message a later version logged in a way this one can't read shows as one it can't, the others as they are", () => {
+  const dir = chat();
+  const main = file(dir, "main");
+  fs.writeFileSync(main, fs.readFileSync(main, "utf8").replace("\"text\":\"two\"", "\"text\":[\"2\"]"));
+  expect(texts(dir)).toEqual(["one", "(A message this version of Monhive can't read.)", "three", "four"]);
 });

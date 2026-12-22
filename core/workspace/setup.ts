@@ -21,6 +21,7 @@ import type { Database } from "bun:sqlite";
 import { z } from "zod";
 import type { Out } from "../../protocol/model.ts";
 import { Disk } from "../disk/disk.ts";
+import { read_json } from "../write/write.ts";
 import { DeviceTools } from "../devices/devices.ts";
 import type { MonId } from "../../lib/ids.ts";
 import type { Ev } from "../../protocol/hold.ts";
@@ -28,7 +29,9 @@ import { Worktree } from "./worktree.ts";
 
 // what a holder runs: the repo's main checkout, the new worktree, the
 // command ("": only the .worktreeinclude copy)
-type Armed = { repo: string; worktree: string; command: string };
+const ARMED = z.object({ repo: z.string(), worktree: z.string(), command: z.string() });
+
+type Armed = z.infer<typeof ARMED>;
 
 const FILE = "setup.json";
 
@@ -141,10 +144,8 @@ export namespace Setup {
   // that dies after it failed, before the provider had its first message,
   // leaves the failure to tell again
   export async function run(dir: string, emit: (ev: Ev) => void): Promise<string> {
-    let armed: Armed;
-    try {
-      armed = JSON.parse(fs.readFileSync(path.join(dir, FILE), "utf8")) as Armed;
-    } catch {
+    const [armed = null] = Disk.readable([path.join(dir, FILE)], (file) => read_json(file, ARMED));
+    if (armed === null) {
       return told(dir);
     }
     fs.rmSync(path.join(dir, FAILED), { force: true });

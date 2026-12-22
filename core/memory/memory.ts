@@ -1,16 +1,20 @@
 import * as fs from "node:fs";
+import { z } from "zod";
 import type { Again, Ask, Block, End as Answered, Event, Img, Kind, Say, Whose, ModelCall } from "../../protocol/model.ts";
 import { AskAI, Limit } from "../model/model.ts";
 import { clip_page, text_pages } from "../../lib/clip.ts";
 import * as config from "../config/config.ts";
 import { Disk } from "../disk/disk.ts";
 import { err_why } from "../../lib/err.ts";
+import { parse } from "../../lib/json.ts";
+import { KIND } from "../../protocol/hold.ts";
 import { Pick } from "../../lib/pick.ts";
 import { Prompts } from "../team/team.ts";
 import type { Timer } from "../../lib/timer.ts";
+import { TIMER } from "../../lib/timer-stored.ts";
 import { OVERVIEW_LINES, type Queued } from "../../protocol/app.ts";
 import { MEDIA, FIT, HEAD, IMAGE, image_kind, media_ext, PIXELS, STORED } from "../../lib/media.ts";
-import { move_over } from "../write/write.ts";
+import { json_as, move_over, read_json } from "../write/write.ts";
 
 // from: another mon's message, whose it is; origin: the chat its chain
 // of messages started in; call: the user's /name ran its skill, as the mon's
@@ -47,17 +51,47 @@ type End = [number, number];
 
 type Slot = { k: number; at: number; day: number; length: number } | null;
 
-type Kept = { parts: Array<[number, number]>; batch: boolean };
+const KEPT = z.object({ parts: z.array(z.tuple([z.number(), z.number()])), batch: z.boolean() });
 
-type Saved = Kept & { seen: Kept; pick: object | null; goal: string | null; work: string[]; timers: Timer[]; conversation: number | null; overview: boolean; overview_lines: number; manage: boolean | null; used: number | null; used_at: number; origin: string | null };
+type Kept = z.infer<typeof KEPT>;
+
+// the chat's pick as it was saved, one this version may not offer (Pick.load)
+const PICKED = z.looseObject({ vendor: z.string(), model: z.string(), effort: z.string(), speed: z.string(), profile: z.string().optional() });
+
+export type Picked = { vendor: string; model: string; effort: string; speed: string; profile?: string };
+
+const SAVED = KEPT.extend({
+  seen: KEPT, pick: PICKED.nullable(), goal: z.string().nullable(), work: z.array(z.string()), timers: z.array(TIMER), conversation: z.number().nullable(),
+  overview: z.boolean(), overview_lines: z.number(), manage: z.boolean().nullable(), used: z.number().nullable(), used_at: z.number(), origin: z.string().nullable(),
+});
+
+type Saved = z.infer<typeof SAVED>;
+
+const PENDING: z.ZodType<Pending> = z.looseObject({
+  kind: KIND, text: z.string(), images: z.array(z.string()), act: z.string().optional(), from: z.string().optional(), origin: z.string().optional(),
+  call: z.looseObject({ of: z.string(), text: z.string(), result: z.number() }).optional(),
+});
 
 // mon: the run's inbox, as it was last; parked: what came for an archived
 // mon, delivered on its restore
-type Queues = { mon: Pending[]; parked: Pending[] };
+const QUEUES = z.object({ mon: z.array(PENDING), parked: z.array(PENDING) });
+
+type Queues = z.infer<typeof QUEUES>;
+
+const REC = z.looseObject({ i: z.number().optional(), l: z.number().optional(), act: z.string().optional(), ans: z.looseObject({}).optional() });
 
 type Rec = { i?: number; l?: number; act?: string; ans?: object };
 
-type Recs = { main: Root; tree: { text: string } };
+const ROOT: z.ZodType<Root> = z.looseObject({
+  kind: KIND, text: z.string(), i: z.number(), size: z.number(), date: z.string(), images: z.array(z.string()).optional(), imported: z.boolean().optional(), line: z.string().optional(),
+  more: z.boolean().optional(), page: z.boolean().optional(), act: z.string().optional(), from: z.string().optional(), replay_key: z.string().optional(),
+  signed_out: z.looseObject({ provider: z.string(), account: z.string() }).optional(), of: z.string().optional(), tool: z.string().optional(), result: z.number().optional(),
+});
+
+// stands for a message this version can't read
+const UNREAD: Msg = { kind: "note", text: "(A message this version of Monhive can't read.)", date: new Date(0).toISOString() };
+
+const NODE_REC = z.looseObject({ text: z.string() });
 
 type Logs = {
   dir    : string;
@@ -68,7 +102,7 @@ type Logs = {
 
 // overview: each turn sees overview_lines of the other mons' memories
 type Chosen = {
-  pick           : object | null;
+  pick           : Picked | null;
   goal           : string | null;
   conversation   : number | null;
   overview       : boolean;
@@ -154,7 +188,7 @@ export namespace Memory {
       view: { parts: [], size: 0, batch: false, high: VIEW_HIGH }, seen: { parts: [], size: 0, batch: false, high: config.SUMMARY_CONTEXT },
       busy: new Map(), sides: new Map(), calls: new Map(), hold: [null, "paused"], done: false, wait: new Set(), share, acted, again: null,
     };
-    const stored = saved(dir);
+    const stored = kept(dir + "/chat.json", SAVED);
     mem.pick = stored?.pick ?? null;
     mem.goal = stored?.goal ?? null;
     mem.conversation = stored?.conversation ?? null;
@@ -165,9 +199,9 @@ export namespace Memory {
     mem.work = stored?.work ?? [];
     mem.timers = stored?.timers ?? [];
     mem.origin = stored?.origin ?? null;
-    const queued = queues(dir);
-    mem.queue = queued.mon;
-    mem.parked = queued.parked;
+    const queued = kept(dir + "/queue.json", QUEUES);
+    mem.queue = queued?.mon ?? [];
+    mem.parked = queued?.parked ?? [];
     index(mem, "main");
     index(mem, "tree");
     mem.count = fs.statSync(dir + "/main.index").size / SLOT;
@@ -183,10 +217,14 @@ export namespace Memory {
     return mem;
   }
 
-  function saved(dir: string): Saved | null {
+  // one of the chat's files; one this version can't read is told and set
+  // aside, as the next save writes over it
+  function kept<T>(file: string, schema: z.ZodType<T>): T | null {
     try {
-      return JSON.parse(fs.readFileSync(dir + "/chat.json", "utf8")) as Saved;
-    } catch {
+      return read_json(file, schema);
+    } catch (err) {
+      console.error("monhive: " + err_why(err) + ". It's kept as " + file + ".bad, and the chat goes on without what it held");
+      move_over(file, file + ".bad");
       return null;
     }
   }
@@ -201,22 +239,14 @@ export namespace Memory {
   export function save(mem: Memory): void {
     const file = mem.dir + "/chat.json";
     const [chat, seen] = [mem.view, mem.seen].map((view): Kept => ({ parts: view.parts.map((part) => [part.l, part.i]), batch: view.batch }));
-    fs.writeFileSync(file + ".new", JSON.stringify({ ...chat, seen, pick: mem.pick, goal: mem.goal, conversation: mem.conversation, overview: mem.overview, overview_lines: mem.overview_lines, manage: mem.manage, used: mem.used, used_at: mem.used_at, work: mem.work, timers: mem.timers, origin: mem.origin }));
+    fs.writeFileSync(file + ".new", JSON.stringify({ ...chat, seen, pick: mem.pick, goal: mem.goal, conversation: mem.conversation, overview: mem.overview, overview_lines: mem.overview_lines, manage: mem.manage, used: mem.used, used_at: mem.used_at, work: mem.work, timers: mem.timers, origin: mem.origin } satisfies Saved));
     move_over(file + ".new", file);
     void Disk.wrote(file);
   }
 
-  function queues(dir: string): Queues {
-    try {
-      return JSON.parse(fs.readFileSync(dir + "/queue.json", "utf8")) as Queues;
-    } catch {
-      return { mon: [], parked: [] };
-    }
-  }
-
   export function save_queue(mem: Memory): void {
     const file = mem.dir + "/queue.json";
-    fs.writeFileSync(file + ".new", JSON.stringify({ mon: mem.queue, parked: mem.parked }));
+    fs.writeFileSync(file + ".new", JSON.stringify({ mon: mem.queue, parked: mem.parked } satisfies Queues));
     move_over(file + ".new", file);
     void Disk.wrote(file);
   }
@@ -278,8 +308,8 @@ export namespace Memory {
         return false;
       }
       const line = slice(file, s.at, s.length + 1);
-      const rec = JSON.parse(line.toString("utf8", 0, s.length)) as Rec;
-      return line[s.length] === 10 && rec.i !== undefined && slot_of(stream, rec.l ?? 0, rec.i) === s.k;
+      const rec = REC.safeParse(parse(line.toString("utf8", 0, s.length))).data;
+      return line[s.length] === 10 && rec?.i !== undefined && slot_of(stream, rec.l ?? 0, rec.i) === s.k;
     } catch {
       return false;
     }
@@ -294,8 +324,12 @@ export namespace Memory {
     const data = slice(file, at, fs.statSync(file).size - at);
     let k = 0;
     for (let nl = data.indexOf(10); nl >= 0; nl = data.indexOf(10, k)) {
-      const rec = parse(data.subarray(k, nl).toString("utf8"), file) as Rec | null;
-      if (rec !== null) {
+      const line = data.subarray(k, nl).toString("utf8");
+      const rec = REC.safeParse(parse(line)).data;
+      if (rec === undefined && line !== "") {
+        console.error("skipped a line of " + file + ": this version can't read it");
+      }
+      if (rec !== undefined) {
         place(mem, fd, stream, rec, day, at + k, nl - k);
       }
       k = nl + 1;
@@ -324,14 +358,17 @@ export namespace Memory {
     fs.writeSync(fd, buf, 0, SLOT, slot_of(stream, rec.l ?? 0, rec.i) * SLOT);
   }
 
-  function read<S extends Stream>(mem: Memory, stream: S, slot: number): Recs[S] | null {
+  // a stream's line at slot, null where empty; one this version can't
+  // read is told once, and is what or gives
+  function read<T>(mem: Memory, stream: Stream, slot: number, schema: z.ZodType<T>, or: () => T | null): T | null {
     const rec = pread(fd(mem, mem.dir + "/" + stream + ".index"), slot * SLOT, SLOT);
     const day = rec.length < SLOT ? 0 : rec.readUInt32LE(8);
     if (day === 0) {
       return null;
     }
     const line = pread(fd(mem, path(mem, stream, day)), rec.readDoubleLE(0), rec.readUInt32LE(12));
-    return JSON.parse(line.toString("utf8")) as Recs[S];
+    const at = "record " + slot + " in " + path(mem, stream, day);
+    return Disk.readable([line], (l) => json_as(at, schema, l.toString("utf8")))[0] ?? or();
   }
 
   function fd(mem: Memory, file: string): number {
@@ -364,17 +401,6 @@ export namespace Memory {
 
   function path(mem: Memory, stream: Stream, day: number): string {
     return mem.dir + "/" + stream + "/" + new Date(day * DAY).toISOString().slice(0, 10) + ".jsonl";
-  }
-
-  function parse(line: string, file: string): unknown {
-    try {
-      return JSON.parse(line) as unknown;
-    } catch {
-      if (line !== "") {
-        console.error("skipped a line of " + file + ": not JSON");
-      }
-      return null;
-    }
   }
 
   export function log(mem: Memory, stream: Stream, recs: Rec[]): void {
@@ -428,7 +454,7 @@ export namespace Memory {
   }
 
   export function message(mem: Memory, i: number): Root | null {
-    return Number.isInteger(i) && i >= 0 && i < mem.count ? read(mem, "main", i) : null;
+    return Number.isInteger(i) && i >= 0 && i < mem.count ? read(mem, "main", i, ROOT, () => root(i, UNREAD)) : null;
   }
 
   export function at(mem: Memory, i: number): Root {
@@ -601,7 +627,7 @@ export namespace Memory {
 
   export function node(mem: Memory, part: Part): string | null {
     const at = slot(part.l, part.i);
-    return mem.nodes.get(at) ?? read(mem, "tree", at)?.text ?? null;
+    return mem.nodes.get(at) ?? read(mem, "tree", at, NODE_REC, () => null)?.text ?? null;
   }
 
   export function roots(count: number): Part[] {

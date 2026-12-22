@@ -4,11 +4,13 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { parseArgs } from "node:util";
+import { z } from "zod";
 import * as config from "../core/config/config.ts";
 import { ClaudeSub, CODE_MIN } from "../core/model/model.ts";
 import { err_why } from "../lib/err.ts";
 import { gate_turns, smoke } from "./probe.ts";
 import { get, text_of } from "../lib/json.ts";
+import { read_json } from "../core/write/write.ts";
 
 type Out = { ok: boolean; out: string; err: string };
 
@@ -25,6 +27,11 @@ const SNAPSHOTS = UPDATES + "/snapshots";
 const LOGS = UPDATES + "/logs";
 const KEPT = 5;
 const PENDING = UPDATES + "/pending.json";
+const ASKED = z.object({ wants: z.array(z.string()) });
+
+// the version deployed, as current.json keeps it, and info.json the one
+// before it, with the snapshot of the data taken then
+const DEPLOYED = z.object({ commit: z.string().optional(), at: z.string().optional(), snapshot: z.string().optional() });
 const CLI = "ops/cli.ts";
 
 const SDK = "@anthropic-ai/claude-agent-sdk";
@@ -382,7 +389,7 @@ function keep_previous(bin: string, snap: string, commit: string): void {
       fs.copyFileSync(bin, kept + ".new");
     }
     fs.renameSync(kept + ".new", kept);
-    fs.writeFileSync(PREVIOUS + "/info.json", JSON.stringify({ ...(fs.existsSync(now) ? (JSON.parse(fs.readFileSync(now, "utf8")) as object) : {}), snapshot: snap }));
+    fs.writeFileSync(PREVIOUS + "/info.json", JSON.stringify({ ...read_json(now, DEPLOYED), snapshot: snap }));
   }
   fs.writeFileSync(now, JSON.stringify({ commit, at: new Date().toISOString() }));
 }
@@ -397,16 +404,16 @@ async function rollback(args: string[]): Promise<number> {
   if (!fs.existsSync(PREVIOUS + "/monhive")) {
     throw new Stop("no previous binary kept yet (" + PREVIOUS + "/monhive): nothing was deployed with `monhive update apply`");
   }
-  const info = fs.existsSync(PREVIOUS + "/info.json") ? (JSON.parse(fs.readFileSync(PREVIOUS + "/info.json", "utf8")) as Record<string, unknown>) : {};
+  const info = read_json(PREVIOUS + "/info.json", DEPLOYED) ?? {};
   install(PREVIOUS + "/monhive", bin);
   fs.writeFileSync(UPDATES + "/current.json", JSON.stringify({ commit: info.commit, at: info.at }));
-  console.log("put back " + bin + " from " + PREVIOUS + "/monhive" + (info.commit === undefined ? "" : " (commit " + text_of(info.commit).slice(0, 9) + ", deployed " + text_of(info.at) + ")"));
+  console.log("put back " + bin + " from " + PREVIOUS + "/monhive" + (info.commit === undefined ? "" : " (commit " + info.commit.slice(0, 9) + ", deployed " + text_of(info.at) + ")"));
   const units = units_of(bin);
   await restart(units);
   if (units.length === 0) {
     console.log("no systemd service runs " + bin + ": restart yours");
   }
-  console.log("data: a snapshot from before the update is in " + text_of(info.snapshot, SNAPSHOTS) + " (monhive.db is a consistent backup); the rollback leaves ~/.monhive as it is");
+  console.log("data: a snapshot from before the update is in " + (info.snapshot ?? SNAPSHOTS) + " (monhive.db is a consistent backup); the rollback leaves ~/.monhive as it is");
   return 0;
 }
 
@@ -433,7 +440,7 @@ async function apply(args: string[]): Promise<number> {
   const { src, base } = source(values.src, values.base);
   const bin = bin_path(values.bin);
   const resumed = values.resume === true;
-  const asked: { wants: string[] } = resumed && fs.existsSync(PENDING) ? (JSON.parse(fs.readFileSync(PENDING, "utf8")) as { wants: string[] }) : { wants: positionals.length === 0 ? ["sdk"] : positionals };
+  const asked = (resumed ? read_json(PENDING, ASKED) : null) ?? { wants: positionals.length === 0 ? ["sdk"] : positionals };
   const sdk_word = asked.wants.find((w) => w === "sdk" || w.startsWith("sdk="));
   if (asked.wants.some((w) => w !== "current" && w !== sdk_word)) {
     throw new Stop("apply takes sdk[=VERSION] or current, not " + asked.wants.join(" "));

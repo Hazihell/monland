@@ -36,7 +36,8 @@ import { Owner } from "../../core/auth/auth.ts";
 import { Disk } from "../../core/disk/disk.ts";
 import { Capacity } from "./capacity.ts";
 import { LABELS, Pick, type Vendor } from "../../lib/pick.ts";
-import type { Launch } from "../../core/model/model.ts";
+import { LAUNCH } from "../../core/model/model.ts";
+import { read_json } from "../../core/write/write.ts";
 import { Submon, type Effect, type Kept, type Latest } from "./submon.ts";
 import type { Delivery } from "../../lib/delivery.ts";
 import { Team } from "../../core/team/team.ts";
@@ -54,7 +55,9 @@ import type { Ev, Told } from "../../protocol/hold.ts";
 // a run started on it, or nothing (one with its request id came already)
 type Sent = "steered" | "queued" | "started" | "again";
 
-type SubmonJob = { launch: Omit<Launch, "dir" | "tools">; mcp: boolean; devices: boolean; skills: boolean; lead: boolean };
+const JOB = z.object({ launch: LAUNCH, mcp: z.boolean(), devices: z.boolean(), skills: z.boolean(), lead: z.boolean() });
+
+type SubmonJob = z.infer<typeof JOB>;
 
 // what a wait on a submon sees: its state, and its latest run's result
 // (done) or why it ended so (failed, stopped)
@@ -264,7 +267,7 @@ export namespace Submons {
       }
       Setup.arm(s.mon, { repo: s.repo, worktree: s.worktree, dir: s.dir });
     }
-    const launch = { ...sub.launch, context: { ...sub.launch.context, resume: s.provider_session ?? "", run: [Todo.block(s.id)] }, tools: [] };
+    const launch = { ...sub.launch, context: { ...sub.launch.context, resume: s.provider_session ?? "", run: [Todo.block(s.id)] } };
     return Holders.launch(h, "Monhive submon " + s.name, { launch, message, tools: kit_of(s, sub) });
   }
 
@@ -276,7 +279,7 @@ export namespace Submons {
   // a submon's record, or why it can't be read
   function job_of(s: Submon): SubmonJob | string {
     try {
-      return JSON.parse(fs.readFileSync(path.join(s.dir, SUB), "utf8")) as SubmonJob;
+      return read_json(path.join(s.dir, SUB), JOB) ?? "its record is gone: no " + SUB + " in " + s.dir;
     } catch (err) {
       return "its record can't be read: " + err_why(err);
     }

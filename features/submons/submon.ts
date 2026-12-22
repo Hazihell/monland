@@ -16,6 +16,7 @@ import type { Out } from "../../protocol/model.ts";
 import { Disk } from "../../core/disk/disk.ts";
 import type { MonId, SubmonId } from "../../lib/ids.ts";
 import { timer_fired, timer_say, type Timer } from "../../lib/timer.ts";
+import { TIMER } from "../../lib/timer-stored.ts";
 import { Wire, type Told } from "../../protocol/hold.ts";
 import { delivery_text, type Delivery } from "../../lib/delivery.ts";
 
@@ -89,8 +90,6 @@ type Sent = SubmonDetail["messages"][number];
 
 const SAY_ROW: z.ZodType<Sent> = z.object({ id: z.string(), text: z.string(), mode: z.enum(["queue", "steer", "answer"]).catch("steer"), heard: z.literal([-1, 0, 1]).catch(1), at: z.number() });
 
-const RUN_JOB = z.looseObject({ device: z.string().brand<"DeviceName">(), command: z.string(), tell: z.number(), failed: z.number(), told: z.boolean(), owed: z.string().nullable() });
-const TIMER: z.ZodType<Timer> = z.looseObject({ id: z.string().brand<"TimerId">(), text: z.string(), at: z.string(), cron: z.string().nullable(), zone: z.string(), run: RUN_JOB.optional() });
 const TIMER_ROW = z.object({ id: z.string(), mon: MON, submon: ID, timer: Disk.json(TIMER) });
 
 // a delivery kept: into its mon's chat (submon null), or to a

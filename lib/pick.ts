@@ -144,7 +144,7 @@ export namespace Pick {
     return vendors.some((v) => v !== vendor && model(v, label) !== undefined);
   }
 
-  export function label(pick: Pick): string {
+  export function label(pick: { vendor: string; model: string; effort: string; speed: string }): string {
     return [pick.vendor, pick.model, pick.effort, pick.speed].join(":");
   }
 

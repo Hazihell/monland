@@ -1,19 +1,26 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
+import { z } from "zod";
 import type { Ask, Emit, Item, Refusal, Spec, VendorApi } from "../../protocol/model.ts";
 import { OpenAI, type Event, type Output, type State } from "./openai.ts";
 import * as config from "../config/config.ts";
 import { err_why } from "../../lib/err.ts";
-import { get, str, text_of } from "../../lib/json.ts";
-import { write_whole } from "../write/write.ts";
+import { get, parse, str, text_of } from "../../lib/json.ts";
+import { read_json, write_whole } from "../write/write.ts";
 
-type Tokens = { id_token: string; access_token: string; refresh_token: string; account_id: string };
+const TOKENS = z.object({ id_token: z.string(), access_token: z.string(), refresh_token: z.string(), account_id: z.string() });
 
-type Auth = { auth_mode: "chatgpt"; OPENAI_API_KEY: null; tokens: Tokens; last_refresh: string };
+type Tokens = z.infer<typeof TOKENS>;
+
+const AUTH = z.object({ tokens: TOKENS, last_refresh: z.string().default("") });
+
+type Auth = z.infer<typeof AUTH>;
 
 type Sub = State & { items: Output[] };
 
-type Claims = { exp?: unknown; email?: string; "https://api.openai.com/auth"?: { chatgpt_account_id?: string; chatgpt_plan_type?: string } };
+const TEXT = z.string().optional().catch(undefined);
+
+const CLAIMED = z.object({ exp: z.unknown(), email: TEXT, "https://api.openai.com/auth": z.object({ chatgpt_account_id: TEXT, chatgpt_plan_type: TEXT }).optional().catch(undefined) }).partial().catch({});
 
 type Got = { id_token?: string; access_token?: string; refresh_token?: string };
 
@@ -44,37 +51,17 @@ let REFRESHING: Promise<Auth> | null = null;
 
 export namespace ChatGPT {
 
-  export function claims(jwt: string): Claims {
-    try {
-      return (JSON.parse(Buffer.from(jwt.split(".")[1], "base64url").toString("utf8")) as Claims | null) ?? {};
-    } catch {
-      return {};
-    }
-  }
-
-  function json(text: string): unknown {
-    try {
-      return (JSON.parse(text) as unknown) ?? {};
-    } catch {
-      return {};
-    }
+  export function claims(jwt: string): z.infer<typeof CLAIMED> {
+    return CLAIMED.parse(parse(Buffer.from(jwt.split(".").at(1) ?? "", "base64url").toString("utf8")));
   }
 
   export function load(): Auth | null {
-    if (!fs.existsSync(config.CHATGPT)) {
-      return null;
-    }
-    const auth: unknown = JSON.parse(fs.readFileSync(config.CHATGPT, "utf8"));
-    const tokens = get(auth, "tokens");
-    if (typeof get(tokens, "access_token") !== "string" || typeof get(tokens, "refresh_token") !== "string") {
-      throw new Error(config.CHATGPT + " holds no ChatGPT sign-in");
-    }
-    return auth as Auth;
+    return read_json(config.CHATGPT, AUTH);
   }
 
   function save(auth: Auth): void {
     fs.mkdirSync(path.dirname(config.CHATGPT), { recursive: true, mode: 0o700 });
-    write_whole(config.CHATGPT, JSON.stringify(auth, null, 2) + "\n");
+    write_whole(config.CHATGPT, JSON.stringify({ auth_mode: "chatgpt", OPENAI_API_KEY: null, ...auth }, null, 2) + "\n");
   }
 
   function got(x: unknown): Got {
@@ -89,7 +76,7 @@ export namespace ChatGPT {
       refresh_token : got.refresh_token ?? old?.refresh_token ?? "",
       account_id    : claims(id_token)[CLAIMS]?.chatgpt_account_id ?? old?.account_id ?? "",
     };
-    return { auth_mode: "chatgpt", OPENAI_API_KEY: null, tokens, last_refresh: new Date().toISOString() };
+    return { tokens, last_refresh: new Date().toISOString() };
   }
 
   function due(auth: Auth): boolean {
@@ -154,7 +141,7 @@ export namespace ChatGPT {
     } catch (err) {
       throw busy(err_why(err));
     }
-    const body = json(text);
+    const body = parse(text);
     if (!res.ok) {
       const error = get(body, "error");
       const code = (typeof error === "string" ? error : text_of(get(error, "code") ?? get(body, "code"))).toLowerCase();
@@ -310,7 +297,7 @@ export namespace ChatGPT {
   }
 
   function refusal(res: Response, text: string): Refusal | null {
-    const err = get(json(text), "error") ?? {};
+    const err = get(parse(text), "error") ?? {};
     const kind = [get(err, "type"), get(err, "code")].find((k) => typeof k === "string" && Object.hasOwn(LIMITS, k));
     if (res.status !== 429 || typeof kind !== "string") {
       return null;
@@ -322,7 +309,7 @@ export namespace ChatGPT {
   }
 
   function reset(res: Response, text: string): number | null {
-    const err = get(json(text), "error") ?? {};
+    const err = get(parse(text), "error") ?? {};
     if (res.status !== 429 || ![get(err, "type"), get(err, "code")].includes("usage_limit_reached")) {
       return null;
     }
@@ -338,7 +325,7 @@ export namespace ChatGPT {
   export async function clear(): Promise<boolean | null> {
     const { authorization, "chatgpt-account-id": account, originator } = headers(await token());
     const res = await fetch(USAGE, { headers: { authorization, "chatgpt-account-id": account, originator }, signal: AbortSignal.timeout(REQUEST) });
-    const limit = res.ok ? get(json(await res.text()), "rate_limit") : null;
+    const limit = res.ok ? get(parse(await res.text()), "rate_limit") : null;
     const allowed = get(limit, "allowed");
     return typeof allowed === "boolean" ? allowed && get(limit, "limit_reached") !== true : null;
   }

@@ -15,7 +15,7 @@ import * as net from "node:net";
 import { z } from "zod";
 import * as config from "../config/config.ts";
 import { Disk } from "../disk/disk.ts";
-import { write_whole } from "../write/write.ts";
+import { read_json, write_whole } from "../write/write.ts";
 import { err_why } from "../../lib/err.ts";
 import { get, text_of } from "../../lib/json.ts";
 
@@ -24,6 +24,8 @@ const SUB = z.object({ endpoint: z.string(), p256dh: z.string(), auth: z.string(
 type Sub = z.infer<typeof SUB>;
 
 type Who = { title: string; url: string; tag: string };
+
+const JWK = z.looseObject({ kty: z.literal("EC"), crv: z.literal("P-256"), x: z.string(), y: z.string(), d: z.string() });
 
 type Keys = { jwk: JsonWebKey; public: string };
 
@@ -153,9 +155,12 @@ export namespace Push {
 
   function read_keys(): Keys | Broken {
     try {
-      const jwk = JSON.parse(fs.readFileSync(FILE, "utf8")) as JsonWebKey;
+      const jwk = read_json(FILE, JWK);
+      if (jwk === null) {
+        return { broken: "It's gone." };
+      }
       crypto.createPrivateKey({ key: jwk, format: "jwk" });
-      const point = Buffer.concat([Buffer.from([4]), Buffer.from(jwk.x ?? "", "base64url"), Buffer.from(jwk.y ?? "", "base64url")]);
+      const point = Buffer.concat([Buffer.from([4]), Buffer.from(jwk.x, "base64url"), Buffer.from(jwk.y, "base64url")]);
       return { jwk, public: point.toString("base64url") };
     } catch (err) {
       return { broken: err_why(err) };

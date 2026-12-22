@@ -12,17 +12,17 @@
 import type * as net from "node:net";
 import { z } from "zod";
 import type { End, Event, Kind, Out, Spec } from "./model.ts";
-import { get, list, text_of } from "../lib/json.ts";
+import { get, list, parse, text_of } from "../lib/json.ts";
 import { VENDORS, type Pick } from "../lib/pick.ts";
 
 type Every<T extends string> = { [K in T]: K };
 
-const IMG = z.object({ type: z.string(), data: z.string() });
-const OUT: z.ZodType<Out> = z.object({ text: z.string(), fail: z.boolean(), imgs: z.array(IMG).optional() });
+export const IMG = z.object({ type: z.string(), data: z.string() });
+export const OUT: z.ZodType<Out> = z.object({ text: z.string(), fail: z.boolean(), imgs: z.array(IMG).optional() });
 
-const KIND = z.enum({ user: "user", work: "work", mind: "mind", reply: "reply", tool: "tool", echo: "echo", note: "note" } satisfies Every<Kind>);
+export const KIND = z.enum({ user: "user", work: "work", mind: "mind", reply: "reply", tool: "tool", echo: "echo", note: "note" } satisfies Every<Kind>);
 const VENDOR = z.enum(VENDORS);
-const PICK: z.ZodType<Pick> = z.looseObject({ vendor: VENDOR, model: z.string(), effort: z.string(), speed: z.string(), profile: z.string().optional() });
+export const PICK: z.ZodType<Pick> = z.looseObject({ vendor: VENDOR, model: z.string(), effort: z.string(), speed: z.string(), profile: z.string().optional() });
 const DELTA: z.ZodType<Extract<Event, { $: "Delta" }>> = z.looseObject({ $: z.literal("Delta"), kind: KIND, text: z.string(), fresh: z.boolean().optional() });
 const EVENT: z.ZodType<Exclude<Event, { $: "Delta" }>> = z.discriminatedUnion("$", [
   z.looseObject({ $: z.literal("Entry"), kind: KIND, text: z.string(), of: z.string().optional(), queued: z.boolean().optional(), key: z.string().optional() }),
@@ -51,11 +51,11 @@ export const MCP_PREFIX = "mcp__" + MCP + "__";
 // the per-process state a call reads and changes, as a held call's holder
 // is given it and gives back what it changed (null: deleted): models down
 // for a while, and the view ends a Claude call marked
-const SHARED = z.object({ down: z.array(z.tuple([z.string(), z.object({ until: z.number(), why: z.string() }).nullable()])), views: z.array(z.tuple([z.string(), z.number()])) });
+export const SHARED = z.object({ down: z.array(z.tuple([z.string(), z.object({ until: z.number(), why: z.string() }).nullable()])), views: z.array(z.tuple([z.string(), z.number()])) });
 export type Shared = z.infer<typeof SHARED>;
 
 // the accounts known limited, each till when (null: lifted)
-const LIMITS = z.array(z.tuple([z.string(), z.number().nullable()]));
+export const LIMITS = z.array(z.tuple([z.string(), z.number().nullable()]));
 export type Limits = z.infer<typeof LIMITS>;
 
 // what a run did. began: the provider's session id, which resumes it;
@@ -210,10 +210,5 @@ export namespace Wire {
 }
 
 function read<T>(schema: z.ZodType<T>, line: string): T | null {
-  try {
-    const got = schema.safeParse(JSON.parse(line));
-    return got.success ? got.data : null;
-  } catch {
-    return null;
-  }
+  return schema.safeParse(parse(line)).data ?? null;
 }
