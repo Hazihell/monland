@@ -305,7 +305,7 @@ export namespace Codex {
   // the codex it runs: config.json's, else the one installed on this
   // computer's PATH (Monhive carries none of its own)
   function bin(): string {
-    const found = config.CODEX || Bun.which("codex");
+    const found = config.section("programs").codex || Bun.which("codex");
     if (found === null || found === "") {
       throw new Error(NO_BIN);
     }

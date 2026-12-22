@@ -136,7 +136,7 @@ export namespace SubmonTool {
   // each offered model's efforts, for the tool's description
   function efforts(): string {
     const by = new Map<string, string[]>();
-    for (const [, m] of Pick.models(config.OFFER.vendors, config.OFFER.models)) {
+    for (const [, m] of Pick.models(config.section("models").offer.vendors, config.section("models").offer.models)) {
       const levels = m.efforts.length === 0 ? "none to set" : m.efforts.join(", ");
       by.set(levels, [...new Set([...by.get(levels) ?? [], m.label])]);
     }
@@ -217,7 +217,7 @@ export namespace SubmonTool {
     const taken = new Set(Submon.names(mon, null));
     // each task's branch and its repo's git folder, so no two clash
     const branches: Array<{ git: string; branch: string }> = [];
-    const offered = new Set(Pick.models(config.OFFER.vendors, config.OFFER.models).map(([, m]) => m.label));
+    const offered = new Set(Pick.models(config.section("models").offer.vendors, config.section("models").offer.models).map(([, m]) => m.label));
     const out: Task[] = [];
     for (const [k, t] of given.entries()) {
       const task = t.task.trim();
@@ -272,7 +272,7 @@ export namespace SubmonTool {
   // the mon's pick on the task's model, and that model; null: it isn't
   // offered
   function on_model(base: Pick, role: Role): { given: Pick; model: ReturnType<typeof Pick.model> } | null {
-    const given = role.model === null ? base : Pick.to_model(base, role.model, config.OFFER.vendors, config.OFFER);
+    const given = role.model === null ? base : Pick.to_model(base, role.model, config.section("models").offer.vendors, config.section("models").offer);
     return given === null ? null : { given, model: Pick.found(given) };
   }
 

@@ -2,26 +2,31 @@ import * as crypto from "node:crypto";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
+import { z } from "zod";
 import type { SettingFrom as From } from "../../protocol/app.ts";
-import { DATA_DIR, ENV, from_home, take, variable } from "../../lib/env.ts";
+import { BadSetting, DATA_DIR, ENV, from_home, take, variable } from "../../lib/env.ts";
 import { err_code, err_why } from "../../lib/err.ts";
 import type { DeviceName } from "../../lib/ids.ts";
-import { get, list as items, parse, rec, text_of } from "../../lib/json.ts";
+import { get, list as items, parse, rec } from "../../lib/json.ts";
 import { is_vendor, LABELS, VENDORS, Pick, type Fall, type Offer, type Vendor } from "../../lib/pick.ts";
 import { write_whole } from "../write/write.ts";
 
-type Setting = { key: string; def: string; server_only: boolean };
+type Profiles = Record<string, string[]>;
 
-type Made = {
-  offer     : Offer;
-  default_model : Pick;
-  summary_model : Pick;
-  context   : number;
-  archive   : number;
-  worktree  : number;
-  after     : string;
-  thinking  : boolean;
-  off       : string[];
+// each part of the program's settings, read by section(); programs, media
+// and chatgpt stay as they were at the start
+type Config = {
+  models   : { offer: Offer; default_model: Pick; summary_model: Pick };
+  memory   : { summary_context: number };
+  chat     : { after: string; thinking: boolean };
+  cleanup  : { archive_days: number; worktree_days: number };
+  // off: the MCP servers switched off in Settings, for every mon
+  mcp      : { off: string[]; notes: { env: string | null; file: string | null } };
+  keys     : Record<string, string>;
+  // the claude, codex and agent-browser run ("": the one on PATH)
+  programs : { claude: string; codex: string; agent_browser: string };
+  media    : { max: number };
+  chatgpt  : { file: string };
 };
 
 export type McpReach =
@@ -31,9 +36,53 @@ export type McpReach =
 // defer: its tools wait behind ToolSearch, but for those in keep
 export type McpServer = { name: string; device: DeviceName; timeout: number; defer: boolean; keep: string[] } & McpReach;
 
-export const FILE_PATH = DATA_DIR + "/config.json";
+const LINE = 4096;
+const NAME = 60;
+const PROFILES = 50;
+const RANKS = 20;
+export const PROFILE_NEEDS = "a name (up to " + NAME + " characters, no \":\") and one to " + RANKS + " models";
 
-export const KEYS_PATH = DATA_DIR + "/keys.json";
+const TEXT = z.union([z.string(), z.number()], "needs text or a number").nullish();
+const PLACE = z.string("needs a path, as text").nullish();
+const NAMES = "needs a list of names";
+
+const FILE = z.object({
+  vendors         : TEXT,
+  models          : TEXT,
+  default_model   : TEXT,
+  summary_model   : TEXT,
+  summary_context : TEXT,
+  thinking        : TEXT,
+  archive_days    : TEXT,
+  worktree_days   : TEXT,
+  after           : TEXT,
+  chatgpt         : PLACE,
+  claude          : PLACE,
+  codex           : PLACE,
+  agent_browser   : PLACE,
+  media_mb        : TEXT.refine((mb) => mb === undefined || mb === null || Number(mb) > 0, "needs a number of MB, more than 0"),
+  profiles        : z.unknown().transform((x, ctx): Profiles | null => {
+    const profiles = profiles_of(x);
+    if (profiles === null && x !== null) {
+      ctx.addIssue("needs, for each profile, " + PROFILE_NEEDS + ", and at most " + PROFILES + " profiles");
+    }
+    return profiles;
+  }).optional(),
+  mcp             : z.unknown().optional(),
+  mcp_off         : z.array(z.string(NAMES), NAMES).nullish(),
+});
+
+export type File = z.infer<typeof FILE>;
+
+type SettingKey = "vendors" | "models" | "default_model" | "summary_model" | "summary_context" | "thinking" | "archive_days" | "worktree_days" | "after";
+
+type TextKey = SettingKey | "chatgpt" | "claude" | "codex" | "agent_browser" | "media_mb";
+
+type Setting = { key: SettingKey; def: string; server_only: boolean };
+
+const FILE_PATH = DATA_DIR + "/config.json";
+const KEYS_PATH = DATA_DIR + "/keys.json";
+export const FILES = [FILE_PATH, KEYS_PATH];
 
 export const SETTINGS: Setting[] = [
   { key: "vendors",         def: "claude-api",                        server_only: false },
@@ -47,12 +96,6 @@ export const SETTINGS: Setting[] = [
   { key: "after",           def: "",                                  server_only: true },
 ];
 
-const USABLE: Record<Vendor, string> = {
-  "claude-sub" : "signed in to Claude",
-  "openai-sub" : "signed in to ChatGPT",
-  "claude-api" : "Anthropic key set",
-  "openai-api" : "OpenAI key set",
-};
 const DEFAULT_MODEL: Record<Vendor, string> = {
   "claude-sub" : "sonnet-5.6",
   "openai-sub" : "gpt-6.2-sol",
@@ -60,17 +103,12 @@ const DEFAULT_MODEL: Record<Vendor, string> = {
   "openai-api" : "gpt-6.2-sol",
 };
 
-const NONE     = "Not signed in and no API key: sign in with `monhive serve claude login` (or `monhive serve chatgpt login`) on the server, or set a key in Settings";
-const NONE_WHY = "not signed in, no key";
+const NONE = "Not signed in and no API key: sign in with `monhive serve claude login` (or `monhive serve chatgpt login`) on the server, or set a key in Settings";
 
 export const VARS: Record<string, string> = {
   anthropic       : "ANTHROPIC_API_KEY",
   openai          : "OPENAI_API_KEY",
 };
-
-const FILE: Record<string, unknown> = config_file();
-
-export const CHATGPT    = from_home(config_get("chatgpt", DATA_DIR + "/chatgpt.json"));
 
 // the home Claude Code is run with (Bun's os.homedir() keeps the one
 // this process started with)
@@ -86,21 +124,33 @@ export const PERSONAL = "personal";
 // another Claude account's name, its sign-in in DATA_DIR/claude-<name>
 const ACCOUNT = /^[a-z0-9][a-z0-9-]{0,23}$/;
 
-// the Claude Code claude-sub runs ("": the one on PATH)
-export const CLAUDE     = from_home(config_get("claude", ""));
-
 // Codex's home for the ChatGPT sign-in's work (CODEX_HOME): its own
-// config, instructions and threads; the sign-in stays CHATGPT
+// config, instructions and threads; the sign-in stays chatgpt's file
 export const CODEX_HOME = DATA_DIR + "/codex";
 
-// the codex Codex runs ("": the one on PATH)
-export const CODEX      = from_home(config_get("codex", ""));
+// the settings that variables set, over config.json's
+const FROM_ENV = config_env();
+const ENV_KEYS: Record<string, string> = Object.fromEntries(Object.entries(VARS).map(([name, v]) => [name, (take(v) ?? "").trim()]));
 
-// the agent-browser a submon's browser runs ("": the one on PATH)
-export const AGENT_BROWSER = from_home(config_get("agent_browser", ""));
+const STARTED = file_of(config_text(FILE_PATH));
 
-const ENV_KEYS: Record<string, string> = Object.fromEntries(Object.entries(VARS).map(([name, v]) => [name, config_key(v)]));
-export const KEYS: Record<string, string> = config_keys(keys_read());
+const KEYS = config_keys(keys_read());
+
+const FIXED: Omit<Config, "models" | "memory" | "chat" | "cleanup" | "mcp"> = {
+  keys     : KEYS,
+  programs : { claude: place(STARTED, "claude"), codex: place(STARTED, "codex"), agent_browser: place(STARTED, "agent_browser") },
+  media    : { max: Number(given(STARTED, "media_mb") ?? 1024) * 2 ** 20 },
+  chatgpt  : { file: place(STARTED, "chatgpt") || DATA_DIR + "/chatgpt.json" },
+};
+
+const MCP_NOTES: Config["mcp"]["notes"] = {
+  env  : config_mcp_some(take("MONHIVE_MCP"))
+    ? "MONHIVE_MCP is set, but monhive serve runs no MCP servers, so they are left out: put them in the mcp of a device's own ~/.monhive/config.json (for this computer, run monhive device beside the server)."
+    : null,
+  file : config_mcp_some(STARTED.mcp)
+    ? "monhive serve runs no MCP servers: the mcp in " + FILE_PATH + " runs only on a Monhive device that reads this file (monhive device beside the server)."
+    : null,
+};
 
 let FOLLOWED = config_usable().join();
 
@@ -108,70 +158,85 @@ let KEPT: string[] = [];
 
 export const RELOADED = new Set<() => void>();
 
-const MADE = config_make(FILE);
+let CONFIG = config_make(STARTED);
 
-export const OFFER: Offer = MADE.offer;
-
-export let   AFTER      = MADE.after;
-export let   THINKING   = MADE.thinking;
-export let   PICK       = MADE.default_model;
-
-export let   SUMMARY_MODEL  = MADE.summary_model;
-export let   SUMMARY_CONTEXT = MADE.context;
-export let   ARCHIVE_DAYS  = MADE.archive;
-export let   WORKTREE_DAYS = MADE.worktree;
-// the MCP servers switched off in Settings, for every mon (config.json's mcp_off)
-export let   MCP_OFF    = MADE.off;
-
-
-export const MEDIA_MAX  = (Number(config_get("media_mb", "")) || 1024) * 2 ** 20;
-
-const MCP_VAR = take("MONHIVE_MCP");
-export const MCP_ENV_NOTE: string | null = config_mcp_some(MCP_VAR)
-  ? "MONHIVE_MCP is set, but monhive serve runs no MCP servers, so they are left out: put them in the mcp of a device's own ~/.monhive/config.json (for this computer, run monhive device beside the server)."
-  : null;
-export const MCP_FILE_STARTUP_NOTE: string | null = config_mcp_some(FILE.mcp)
-  ? "monhive serve runs no MCP servers: the mcp in " + FILE_PATH + " runs only on a Monhive device that reads this file (monhive device beside the server)."
-  : null;
-
-export function config_value(file: Record<string, unknown>, key: string): string {
-  return config_env_value(key) ?? config_str(file[key]) ?? config_default(file, key).value;
+export function section<K extends keyof Config>(name: K): Config[K] {
+  return CONFIG[name];
 }
 
-export function config_default(file: Record<string, unknown>, key: string): { value: string; why: string } {
-  const def = SETTINGS.find((s) => s.key === key)?.def ?? "";
-  if (key !== "vendors" && key !== "default_model" && key !== "summary_model") {
-    return { value: def, why: "" };
+function variable_of(key: string): string {
+  return "MONHIVE_" + key.toUpperCase();
+}
+
+function config_env(): File {
+  const { mcp: _mcp, mcp_off: _off, ...keys } = FILE.shape;
+  const set = Object.fromEntries(Object.keys(keys).flatMap((key) => {
+    const text = variable(variable_of(key));
+    return text === undefined ? [] : [[key, key === "profiles" ? parse(text) ?? text : text]];
+  }));
+  return config_parse(set, variable_of);
+}
+
+function config_parse(x: unknown, named: (key: string) => string): File {
+  const got = FILE.safeParse(x);
+  if (!got.success) {
+    const { path: [key], message } = got.error.issues[0];
+    throw new BadSetting(String(key), named(String(key)) + " " + message);
   }
-  return key === "vendors" ? config_default_vendors(file, def, config_usable()) : config_default_pick(file, def, config_usable());
+  return got.data;
 }
 
-function config_default_vendors(file: Record<string, unknown>, def: string, usable: Vendor[]): { value: string; why: string } {
-  const named = config_named(file).filter((v) => !usable.includes(v));
-  const whys = [...usable.map((v) => USABLE[v]), ...(named.length === 0 ? [] : [named.join(", ") + " chosen"])];
-  return usable.length + named.length === 0 ? { value: def, why: NONE_WHY } : { value: [...usable, ...named].join(), why: whys.join(", ") };
+function given(file: File, key: TextKey): string | undefined {
+  return (FROM_ENV[key] ?? file[key] ?? undefined)?.toString();
 }
 
-function config_default_pick(file: Record<string, unknown>, def: string, usable: Vendor[]): { value: string; why: string } {
+function place(file: File, key: TextKey): string {
+  return from_home(given(file, key) ?? "");
+}
+
+// what sets a setting, by its variable's name; null: none does
+export function config_set_by(key: SettingKey | "profiles"): string | null {
+  return FROM_ENV[key] === undefined ? null : variable_of(key);
+}
+
+export function config_from(file: File, key: SettingKey | "profiles"): From {
+  return config_set_by(key) !== null ? "env" : file[key] !== undefined && file[key] !== null ? "file" : "default";
+}
+
+export function config_value(file: File, key: SettingKey): string {
+  return given(file, key) ?? config_default(file, key);
+}
+
+export function config_default(file: File, key: SettingKey): string {
+  const def = SETTINGS.find((s) => s.key === key)?.def ?? "";
+  switch (key) {
+    case "vendors": {
+      const usable = config_usable();
+      return [...usable, ...config_named(file).filter((v) => !usable.includes(v))].join() || def;
+    }
+    case "default_model":
+    case "summary_model": {
+      return config_default_pick(file) ?? def;
+    }
+    default: {
+      return def;
+    }
+  }
+}
+
+function config_default_pick(file: File): string | null {
+  const usable = config_usable();
   const offered = config_value(file, "vendors").split(",").map((v) => v.trim());
   const models = config_value(file, "models").split(",").map((m) => m.trim());
   const model = (v: Vendor) => (models.includes(DEFAULT_MODEL[v]) ? DEFAULT_MODEL[v] : Pick.models([v], models)[0]?.[1].label);
   const order = [...usable, ...VENDORS.filter((v) => !usable.includes(v))].filter((v) => offered.includes(v));
   const vendor = order.find((v) => model(v) !== undefined);
-  if (vendor === undefined) {
-    return { value: def, why: "" };
-  }
-  const why = usable.includes(vendor) ? USABLE[vendor] : usable.length === 0 ? NONE_WHY : vendor + " has no sign-in or key here";
-  return { value: Pick.text({ vendor, model: model(vendor), effort: "medium", speed: "slow" }), why };
+  return vendor === undefined ? null : Pick.text({ vendor, model: model(vendor), effort: "medium", speed: "slow" });
 }
 
-function config_named(file: Record<string, unknown>): Vendor[] {
-  const set = ["default_model", "summary_model"].map((key) => config_env_value(key) ?? config_str(file[key]) ?? "");
-  const env = variable("MONHIVE_PROFILES");
-  const profiles = env === undefined ? file.profiles : parse(env);
-  const lists = typeof profiles === "object" && profiles !== null ? Object.values(profiles) : [];
-  const falls = lists.flatMap((list: unknown) => (Array.isArray(list) ? list.map(String) : []));
-  const named = [...set, ...falls].map((text) => Pick.fields(text).vendor.trim());
+function config_named(file: File): Vendor[] {
+  const falls = Object.values(FROM_ENV.profiles ?? file.profiles ?? {}).flat();
+  const named = [given(file, "default_model") ?? "", given(file, "summary_model") ?? "", ...falls].map((text) => Pick.fields(text).vendor.trim());
   return VENDORS.filter((v) => named.includes(v) || KEPT.includes(v));
 }
 
@@ -194,9 +259,9 @@ export function config_keep(vendors: string[]): void {
 // global config, .claude.json (beside the default folder, ~/.claude.json)
 function config_usable(): Vendor[] {
   const claude = claude_signed(CLAUDE_HOME) || claude_accounts().length > 1;
-  const chatgpt = typeof config_field(CHATGPT, "tokens", "refresh_token") === "string";
+  const chatgpt = typeof config_field(FIXED.chatgpt.file, "tokens", "refresh_token") === "string";
   const has: Record<Vendor, boolean> = { "claude-sub": claude, "openai-sub": chatgpt, "claude-api": KEYS.anthropic !== "", "openai-api": KEYS.openai !== "" };
-  return Object.keys(USABLE).filter(is_vendor).filter((v) => has[v]);
+  return Object.keys(has).filter(is_vendor).filter((v) => has[v]);
 }
 
 export function config_field(file: string, ...keys: string[]): unknown {
@@ -257,33 +322,18 @@ export function config_follow(): boolean {
   }
 }
 
-function config_env_value(key: string): string | undefined {
-  return variable("MONHIVE_" + key.toUpperCase());
-}
-
-function config_str(x: unknown): string | undefined {
-  return x === undefined || x === null ? undefined : text_of(x);
-}
-
 export function config_key_from(name: string, kept: Record<string, string>): From {
   return ENV_KEYS[name] ? "env" : kept[name] ? "file" : "default";
 }
 
-function config_get(key: string, def: string): string {
-  return config_env_value(key) ?? config_str(FILE[key]) ?? def;
+export function file_of(text: string | null): File {
+  return config_parse(config_raw(text), (key) => "config.json's " + key);
 }
 
-function config_file(): Record<string, unknown> {
-  return config_file_of(config_text(FILE_PATH));
-}
-
-export function config_file_of(text: string | null): Record<string, unknown> {
-  if (text === null) {
-    return {};
-  }
-  const json = config_json(FILE_PATH, text);
+function config_raw(text: string | null): Record<string, unknown> {
+  const json = text === null ? {} : config_json(FILE_PATH, text);
   if (!rec(json)) {
-    throw new Error("config: config.json is no JSON object");
+    throw new BadSetting("config.json", "config.json is no JSON object");
   }
   return json;
 }
@@ -295,103 +345,112 @@ function config_text(file: string): string | null {
     if (err_code(err) === "ENOENT") {
       return null;
     }
-    throw new Error("config: " + path.basename(file) + " can't be read (" + (err_code(err) ?? String(err)) + ")");
+    throw new BadSetting(path.basename(file), path.basename(file) + " can't be read (" + (err_code(err) ?? String(err)) + ")");
   }
 }
 
-// a file's JSON, of its text; an Error names the file (keys.json's,
-// nothing more: a parser's message may quote what it read)
+// not the parser's why: it may quote a secret
 function config_json(file: string, text: string): unknown {
   try {
     return JSON.parse(text) as unknown;
-  } catch (err) {
-    const why = file === KEYS_PATH ? "" : " (" + err_why(err) + ")";
-    throw new Error("config: " + path.basename(file) + " is no JSON" + why);
+  } catch {
+    throw new BadSetting(path.basename(file), path.basename(file) + " is no JSON");
   }
 }
 
-export function config_make(file: Record<string, unknown>): Made {
+export function config_make(file: File): Config {
   const offer: Offer = {
-    vendors : config_vendors(config_value(file, "vendors")),
+    vendors : config_vendors(file),
     models  : config_value(file, "models").split(",").map((m) => m.trim()),
   };
   offer.profiles = config_profiles(file, offer);
   return {
-    offer,
-    default_model : config_run("default_model", config_value(file, "default_model"), offer),
-    summary_model : config_run("summary_model", config_value(file, "summary_model"), offer),
-    context   : summary_context_read(config_value(file, "summary_context")),
-    archive   : config_days(file, "archive_days"),
-    worktree  : config_days(file, "worktree_days"),
-    after     : config_value(file, "after"),
-    thinking  : config_value(file, "thinking") === "on",
-    off       : items(file.mcp_off).filter((name): name is string => typeof name === "string"),
+    ...FIXED,
+    models  : { offer, default_model: config_run(file, "default_model", offer), summary_model: config_run(file, "summary_model", offer) },
+    memory  : { summary_context: config_whole(file, "summary_context", "of KB from 1 to 128", 1, 128) * 1000 },
+    chat    : { after: config_value(file, "after"), thinking: config_on(file, "thinking") },
+    cleanup : { archive_days: config_whole(file, "archive_days", "of days (0: never)"), worktree_days: config_whole(file, "worktree_days", "of days (0: never)") },
+    mcp     : { off: file.mcp_off ?? [], notes: MCP_NOTES },
   };
 }
 
-export function config_mcp_off(off: string[]): void {
-  const next = { ...config_file() };
-  if (off.length === 0) {
-    delete next.mcp_off;
-  } else {
-    next.mcp_off = off;
-  }
+// config.json with these changed, a null one gone, whatever else it holds
+// kept as it was; settings of it are in use once config_reload reads them
+export function config_save(changes: Partial<File>): void {
+  const next = { ...config_raw(config_text(FILE_PATH)), ...changes };
+  const kept = Object.fromEntries(Object.entries(next).filter(([key, value]) => !(key in changes) || value !== null));
   const mode = fs.existsSync(FILE_PATH) ? fs.statSync(FILE_PATH).mode & 0o777 : 0o600;
-  write_whole(FILE_PATH, JSON.stringify(next, null, 2) + "\n", mode);
-  config_reload();
+  write_whole(FILE_PATH, JSON.stringify(kept, null, 2) + "\n", mode);
 }
 
-function summary_context_read(text: string): number {
-  const kb = Number(text.trim());
-  if (!/^\d+$/.test(text.trim()) || kb < 1 || kb > 128) {
-    throw new Error("config: summary_context is no whole number of KB from 1 to 128: " + text);
+// a setting's name in an error: its variable's, where that sets it
+function shown(key: SettingKey): string {
+  return config_set_by(key) ?? key;
+}
+
+function config_whole(file: File, key: SettingKey, of: string, least = 0, most = Infinity): number {
+  const text = config_value(file, key);
+  const n = Number(text);
+  if (!/^\d+$/.test(text.trim()) || n < least || n > most) {
+    throw new BadSetting(key, shown(key) + " is no whole number " + of + ": " + text.trim());
   }
-  return kb * 1000;
+  return n;
 }
 
-function config_days(file: Record<string, unknown>, key: string): number {
-  const text = config_value(file, key).trim();
-  if (!/^\d+$/.test(text)) {
-    throw new Error("config: " + key + " is no whole number of days (0: never): " + text);
+function config_on(file: File, key: SettingKey): boolean {
+  const text = config_value(file, key);
+  if (text !== "on" && text !== "off") {
+    throw new BadSetting(key, shown(key) + " is neither on nor off: " + text);
   }
-  return Number(text);
+  return text === "on";
 }
 
-function config_run(key: string, text: string, offer: Offer): Pick {
-  const pick = Pick.parse(key, text, offer);
+function config_run(file: File, key: SettingKey, offer: Offer): Pick {
+  const pick = Pick.parse(shown(key), config_value(file, key), offer);
   if (typeof pick === "string") {
-    throw new Error("config: " + pick);
+    throw new BadSetting(key, pick);
   }
   return pick;
 }
 
-function config_profiles(file: Record<string, unknown>, offer: Offer): Record<string, Fall[]> {
-  const env = variable("MONHIVE_PROFILES");
-  const all: unknown = env === undefined ? file.profiles ?? {} : JSON.parse(env);
-  if (!rec(all)) {
-    throw new Error("config: profiles is no object of names, each a list of models");
+// profiles by name, each its models as text; null: they aren't
+export function profiles_of(x: unknown): Profiles | null {
+  if (!rec(x) || Object.keys(x).length > PROFILES) {
+    return null;
   }
-  return Object.fromEntries(Object.entries(all).map(([name, list]) => {
-    if (name.trim() === "" || name.includes(":") || LABELS.includes(name) || !Array.isArray(list) || list.length === 0) {
-      throw new Error("config: profile " + JSON.stringify(name) + " is no name (none of a model, no \":\") with a list of models");
+  const line = (t: unknown): t is string => typeof t === "string" && t.trim() !== "" && t.length <= LINE && !/[\x00-\x1f\x7f]/.test(t);
+  const out: Array<[string, string[]]> = [];
+  for (const [name, list] of Object.entries(x)) {
+    const key = name.trim();
+    if (!line(key) || key.length > NAME || key.includes(":") || key === "__proto__" || out.some(([k]) => k === key) || !Array.isArray(list) || list.length === 0 || list.length > RANKS || !list.every(line)) {
+      return null;
     }
-    return [name, items(list).map((f) => config_fall(name, String(f).trim(), offer))];
+    out.push([key, list.map((m) => m.trim())]);
+  }
+  return Object.fromEntries(out);
+}
+
+function config_profiles(file: File, offer: Offer): Record<string, Fall[]> {
+  return Object.fromEntries(Object.entries(FROM_ENV.profiles ?? file.profiles ?? {}).map(([name, list]) => {
+    const what = "profile " + JSON.stringify(name);
+    if (LABELS.includes(name)) {
+      throw new BadSetting("profiles", what + " is no name (none of a model, no \":\") with a list of models");
+    }
+    return [name, list.map((text) => {
+      const fall = Pick.parse_fall(what, text, offer);
+      if (typeof fall === "string") {
+        throw new BadSetting("profiles", fall);
+      }
+      return fall;
+    })];
   }));
 }
 
-function config_fall(name: string, f: string, offer: Offer): Fall {
-  const fall = Pick.parse_fall("profile " + JSON.stringify(name), f, offer);
-  if (typeof fall === "string") {
-    throw new Error("config: " + fall);
-  }
-  return fall;
-}
-
-function config_vendors(text: string): Vendor[] {
-  const list = text.split(",").map((v) => v.trim());
+function config_vendors(file: File): Vendor[] {
+  const list = config_value(file, "vendors").split(",").map((v) => v.trim());
   const bad = list.find((v) => !is_vendor(v));
   if (bad !== undefined) {
-    throw new Error("config: vendors can't offer " + bad);
+    throw new BadSetting("vendors", shown("vendors") + " can't offer " + bad);
   }
   return list.filter(is_vendor);
 }
@@ -415,20 +474,20 @@ function config_mcp_some(raw: unknown): boolean {
 export function config_mcp(raw: unknown, device: DeviceName, notes: string[] = []): McpServer[] {
   const all = get(raw, "mcpServers") ?? raw;
   if (!rec(all)) {
-    throw new Error("config: mcp must be an object of servers by name");
+    throw new Error("mcp must be an object of servers by name");
   }
   return Object.entries(all).flatMap(([name, server]) => {
     try {
       return [config_server(name, server, device)];
     } catch (err) {
-      notes.push(err_why(err).replace(/^config: /, "") + ", so it is left out");
+      notes.push(err_why(err) + ", so it is left out");
       return [];
     }
   });
 }
 
 function config_server(name: string, s: unknown, device: DeviceName): McpServer {
-  const bad = (why: string) => new Error("config: mcp server " + JSON.stringify(name) + " " + why);
+  const bad = (why: string) => new Error("mcp server " + JSON.stringify(name) + " " + why);
   const strs = (list: unknown, what: string): string[] => {
     if (list !== undefined && (!Array.isArray(list) || list.some((x) => typeof x !== "string"))) {
       throw bad("needs " + what + " as a list of strings");
@@ -474,30 +533,14 @@ function config_server(name: string, s: unknown, device: DeviceName): McpServer 
   throw bad("has type " + JSON.stringify(type) + "; Monhive runs stdio and http (streamable HTTP) servers");
 }
 
-function config_key(name: string): string {
-  return (take(name) ?? "").trim();
-}
-
 function config_keys(kept: Record<string, string>): Record<string, string> {
   return Object.fromEntries(Object.keys(VARS).map((name) => [name, ENV_KEYS[name] || kept[name] || ""]));
 }
 
 export function config_reload(): void {
-  const file = config_file();
-  const made = config_make(file);
-  const keys = config_keys(keys_read());
-  OFFER.vendors = made.offer.vendors;
-  OFFER.models = made.offer.models;
-  OFFER.profiles = made.offer.profiles;
-  PICK = made.default_model;
-  SUMMARY_MODEL = made.summary_model;
-  SUMMARY_CONTEXT = made.context;
-  ARCHIVE_DAYS = made.archive;
-  WORKTREE_DAYS = made.worktree;
-  AFTER = made.after;
-  THINKING = made.thinking;
-  MCP_OFF = made.off;
-  Object.assign(KEYS, keys);
+  const next = config_make(file_of(config_text(FILE_PATH)));
+  Object.assign(KEYS, config_keys(keys_read()));
+  CONFIG = next;
   RELOADED.forEach((f) => f());
 }
 
@@ -523,7 +566,11 @@ export function keys_of(text: string | null): Record<string, string> {
   return Object.fromEntries(Object.entries(keys).flatMap(([name, key]) => (typeof key === "string" && key !== "" ? [[name, key]] : [])));
 }
 
-export function keys_text(keys: Record<string, string>): string | null {
+export function keys_save(keys: Record<string, string>): void {
+  write_whole(KEYS_PATH, keys_text(keys), 0o600);
+}
+
+function keys_text(keys: Record<string, string>): string | null {
   const kept = Object.fromEntries(Object.entries(keys).filter(([, key]) => key !== ""));
   return Object.keys(kept).length === 0 ? null : JSON.stringify(kept, null, 2) + "\n";
 }

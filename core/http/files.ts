@@ -149,11 +149,11 @@ export function room(file: string, size: number | null): Room | string {
     const disk = fs.statfsSync(DATA_DIR);
     return disk.bavail * disk.bsize - SPARE - held;
   };
-  const cap = file + " is over the media store's " + Math.round(config.MEDIA_MAX / 2 ** 20) + " MB (config media_mb).";
+  const cap = file + " is over the media store's " + Math.round(config.section("media").max / 2 ** 20) + " MB (config media_mb).";
   if (size !== null && !(size >= 0)) {
     return "An upload says no size it can have.";
   }
-  if (size !== null && size > config.MEDIA_MAX) {
+  if (size !== null && size > config.section("media").max) {
     return cap;
   }
   if (size !== null && size > free()) {
@@ -163,7 +163,7 @@ export function room(file: string, size: number | null): Room | string {
   held += mine;
   return {
     take(n) {
-      if (got + n > (size ?? config.MEDIA_MAX)) {
+      if (got + n > (size ?? config.section("media").max)) {
         return size === null ? cap : file + " is longer than its upload said.";
       }
       if (size === null && n > free()) {

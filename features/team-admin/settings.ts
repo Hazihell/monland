@@ -2,12 +2,10 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import { z } from "zod";
 import * as config from "../../core/config/config.ts";
-import type { Api, KeyRow as Key, SettingFrom as From, SettingRow as Row, SettingsPage as Page } from "../../protocol/app.ts";
+import type { Api, KeyRow as Key, SettingRow as Row, SettingsPage as Page } from "../../protocol/app.ts";
 import { LABELS } from "../../lib/pick.ts";
-import { write_whole } from "../../core/write/write.ts";
-import { DATA_DIR, variable } from "../../lib/env.ts";
+import { BadSetting, DATA_DIR } from "../../lib/env.ts";
 import { err_code, err_why } from "../../lib/err.ts";
-import { rec } from "../../lib/json.ts";
 import { VERSION } from "../../lib/version.ts";
 import { body, type Route } from "../../core/http/http.ts";
 import * as Chat from "../../core/chat/chat.ts";
@@ -17,10 +15,6 @@ type Out = { status: number; body: object; saved: string[]; wrote: boolean };
 const BODY  = 2 ** 16;
 const VALUE = 4096;
 const KEY   = 16384;
-
-const PROFILES = 50;
-const RANKS    = 20;
-const NAME     = 60;
 
 const SETTLE = 200;
 
@@ -32,34 +26,27 @@ const SAVED = body(z.object({ version: z.string(), set: z.record(z.string(), z.u
 export namespace Settings {
 
   export function page(): Page {
-    let file: Record<string, unknown> = {};
+    let file: config.File = config.file_of(null);
     let keys: Record<string, string> = {};
     let error: string | null = null;
     let snap: config.Snapshot = { file: null, keys: null, version: "" };
     try {
       snap = config.config_snapshot();
-      file = config.config_file_of(snap.file);
+      file = config.file_of(snap.file);
     } catch (err) {
-      error = "config.json can't be read (" + err_why(err).replace(/^config: (config\.json )?/, "") + "): fix it on the server; nothing can be saved here till then.";
+      error = "config.json can't be read (" + err_why(err).replace(/^config\.json('s)? /, "") + "): fix it on the server; nothing can be saved here till then.";
     }
     try {
       keys = config.keys_of(snap.keys);
     } catch {
       error ??= "keys.json can't be read: fix it on the server (or remove it); nothing can be saved here till then.";
     }
-    const settings = config.SETTINGS.map((s): Row => {
-      const env = "MONHIVE_" + s.key.toUpperCase();
-      const from: From = variable(env) !== undefined ? "env" : file[s.key] !== undefined && file[s.key] !== null ? "file" : "default";
-      const value = config.config_value(file, s.key);
-      const def = config.config_default(file, s.key);
-      return { key: s.key, value, def: def.value, why: def.why, from, env, web: !s.server_only };
-    });
-    const shown = Object.entries(config.VARS).map(([name, env]): Key => {
+    const settings = config.SETTINGS.map(({ key, server_only }): Row => ({ key, value: config.config_value(file, key), def: config.config_default(file, key), from: config.config_from(file, key), web: !server_only }));
+    const shown = Object.keys(config.VARS).map((name): Key => {
       const from = config.config_key_from(name, keys);
-      const key = from === "env" ? config.KEYS[name] : keys[name] ?? "";
-      return { name, env, from, tail: tail(key) };
+      return { name, from, tail: tail(from === "env" ? config.section("keys")[name] : keys[name] ?? "") };
     });
-    const profiles = variable("MONHIVE_PROFILES") !== undefined ? null : profiles_in(file.profiles) ?? {};
+    const profiles = config.config_set_by("profiles") !== null ? null : file.profiles ?? {};
     return { version: snap.version, release: VERSION, settings, keys: shown, profiles, error, none: config.config_none() };
   }
 
@@ -91,20 +78,20 @@ export namespace Settings {
       return refuse(400, sent);
     }
     const { set, keys, profiles: given } = sent;
-    const profiles = given === undefined ? undefined : given === null ? null : profiles_in(given);
+    const profiles = given === undefined ? undefined : given === null ? null : config.profiles_of(given);
     let snap: config.Snapshot;
     try {
       snap = config.config_snapshot();
     } catch (err) {
-      return refuse(409, err_why(err).replace(/^config: /, "") + ": fix it on the server first.");
+      return refuse(409, err_why(err) + ": fix it on the server first.");
     }
     if (sent.version !== snap.version) {
       return refuse(409, "The settings changed since this page read them (another tab, or config.json edited by hand). Reload to see them, then save again.");
     }
-    let file: Record<string, unknown>;
+    let file: config.File;
     let kept: Record<string, string>;
     try {
-      file = config.config_file_of(snap.file);
+      file = config.file_of(snap.file);
     } catch {
       return refuse(409, "config.json can't be read: fix it on the server first.");
     }
@@ -113,40 +100,37 @@ export namespace Settings {
     } catch {
       return refuse(409, "keys.json can't be read: fix it on the server (or remove it) first.");
     }
-    const next = { ...file };
+    const changes: Partial<config.File> = {};
     for (const [key, value] of Object.entries(set)) {
       const s = config.SETTINGS.find((s) => s.key === key);
-      const env = "MONHIVE_" + key.toUpperCase();
       if (s === undefined) {
         return refuse(400, "No setting " + JSON.stringify(key) + ".");
       }
       if (s.server_only) {
         return refuse(403, key + " is changed in config.json on the server only.", key);
       }
-      if (variable(env) !== undefined) {
+      const env = config.config_set_by(s.key);
+      if (env !== null) {
         return refuse(409, env + " sets " + key + ": unset it on the server to change it here.", key);
       }
       if (value === null) {
-        delete next[key];
+        changes[s.key] = null;
         continue;
       }
       if (typeof value !== "string" || value.length > VALUE || /[\x00-\x1f\x7f]/.test(value)) {
         return refuse(400, "That " + key + " isn't one line of text.", key);
       }
-      next[key] = value.trim();
+      changes[s.key] = value.trim();
     }
     if (profiles !== undefined) {
-      if (variable("MONHIVE_PROFILES") !== undefined) {
-        return refuse(409, "MONHIVE_PROFILES sets the profiles: unset it on the server to change them here.", "profiles");
+      const env = config.config_set_by("profiles");
+      if (env !== null) {
+        return refuse(409, env + " sets the profiles: unset it on the server to change them here.", "profiles");
       }
       if (given !== null && profiles === null) {
-        return refuse(400, "Each profile needs a name (up to " + NAME + " characters, no \":\") and one to " + RANKS + " models.", "profiles");
+        return refuse(400, "Each profile needs " + config.PROFILE_NEEDS + ".", "profiles");
       }
-      if (profiles === null || Object.keys(profiles).length === 0) {
-        delete next.profiles;
-      } else {
-        next.profiles = profiles;
-      }
+      changes.profiles = profiles === null || Object.keys(profiles).length === 0 ? null : profiles;
     }
     for (const [name, value] of Object.entries(keys)) {
       if (!Object.hasOwn(config.VARS, name)) {
@@ -166,64 +150,42 @@ export namespace Settings {
       }
       kept[name] = key;
     }
-    const why = check(next, new Set([...Object.keys(set), ...(profiles === undefined ? [] : ["profiles"])]));
+    const why = check({ ...file, ...changes }, changes);
     if (why !== null) {
       return refuse(400, why.error, why.key);
     }
     try {
       if (Object.keys(keys).length > 0) {
-        write_whole(config.KEYS_PATH, config.keys_text(kept), 0o600);
+        config.keys_save(kept);
       }
-      if (Object.keys(set).length > 0 || profiles !== undefined) {
-        const mode = snap.file === null ? 0o600 : fs.statSync(config.FILE_PATH).mode & 0o777;
-        write_whole(config.FILE_PATH, JSON.stringify(next, null, 2) + "\n", mode);
+      if (Object.keys(changes).length > 0) {
+        config.config_save(changes);
       }
       config.config_reload();
     } catch (err) {
-      const out = refuse(500, "The settings couldn't be saved (" + (err_code(err) ?? err_why(err).replace(/^config: /, "")) + "). Reload to see what is saved.");
+      const out = refuse(500, "The settings couldn't be saved (" + (err_code(err) ?? err_why(err)) + "). Reload to see what is saved.");
       return { ...out, wrote: true };
     }
     const saved = [...Object.keys(set), ...(profiles === undefined ? [] : ["profiles"]), ...Object.keys(keys).map((name) => "key." + name)];
     return { status: 200, body: { ...page(), saved }, saved, wrote: saved.length > 0 };
   }
 
-  function profiles_in(x: unknown): Record<string, string[]> | null {
-    const all = Object.entries(record(x));
-    if (x === null || typeof x !== "object" || Array.isArray(x) || all.length > PROFILES) {
-      return null;
-    }
-    const line = (t: unknown): t is string => typeof t === "string" && t.trim() !== "" && t.length <= VALUE && !/[\x00-\x1f\x7f]/.test(t);
-    const out: Array<[string, string[]]> = [];
-    for (const [name, list] of all) {
-      const key = name.trim();
-      if (!line(key) || key.length > NAME || key.includes(":") || key === "__proto__" || out.some(([k]) => k === key) || !Array.isArray(list) || list.length === 0 || list.length > RANKS || !list.every(line)) {
-        return null;
-      }
-      out.push([key, list.map((m) => m.trim())]);
-    }
-    return Object.fromEntries(out);
-  }
-
-  function record(x: unknown): Record<string, unknown> {
-    return rec(x) ? x : {};
-  }
-
-  function check(file: Record<string, unknown>, changed: Set<string>): { error: string; key?: string } | null {
-    if (changed.has("vendors") && config.config_value(file, "vendors").trim() === "") {
+  function check(file: config.File, changes: Partial<config.File>): { error: string; key?: string } | null {
+    if ("vendors" in changes && config.config_value(file, "vendors").trim() === "") {
       return { error: "Offer at least one vendor.", key: "vendors" };
     }
     const models = config.config_value(file, "models").split(",").map((m) => m.trim());
     const unknown = models.find((m) => !LABELS.includes(m));
-    if (changed.has("models") && unknown !== undefined) {
+    if ("models" in changes && unknown !== undefined) {
       return { error: unknown === "" ? "Offer at least one model." : "There is no model " + unknown + ".", key: "models" };
     }
     try {
       config.config_make(file);
     } catch (err) {
-      const text = err_why(err).replace(/^config: /, "");
-      const key = text.startsWith("profile") ? "profiles" : config.SETTINGS.find((s) => text.startsWith(s.key + " "))?.key;
+      const text = err_why(err);
+      const key = err instanceof BadSetting ? err.key : undefined;
       const pick = key === "default_model" || key === "summary_model";
-      const error = pick ? config.config_value(file, key) + " isn't offered by the vendors and models checked: pick another." : key === "vendors" ? "There is no vendor " + text.replace(/^vendors can't offer /, "") + "." : text + ".";
+      const error = pick && text.startsWith(key + " is no ") ? config.config_value(file, key) + " isn't offered by the vendors and models checked: pick another." : key === "vendors" ? "There is no vendor " + text.replace(/^vendors can't offer /, "") + "." : text + ".";
       return { error, key };
     }
     return null;
@@ -254,7 +216,7 @@ export namespace Settings {
   // an editor or Settings saves by moving a new file over the old one,
   // which a watch on the file itself stops seeing
   export function watch(): void {
-    const names = [config.FILE_PATH, config.KEYS_PATH].map((f) => path.basename(f));
+    const names = config.FILES.map((f) => path.basename(f));
     const off = (err: unknown) => console.error("monhive: settings saved by hand apply after a restart: " + err_why(err));
     let settle: Timer | undefined;
     const reload = () => {

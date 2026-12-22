@@ -313,7 +313,7 @@ function gate(dir: string): number {
   }
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "monhive-gate-"));
   try {
-    const env = { ...environment(), MONHIVE_DIR: tmp, MONHIVE_CLAUDE: config.CLAUDE, MONHIVE_GATE: d };
+    const env = { ...environment(), MONHIVE_DIR: tmp, MONHIVE_CLAUDE: config.section("programs").claude, MONHIVE_GATE: d };
     const compiled = /^(\/\$bunfs|B:\\~BUN)/.test(Bun.main);
     const bun = compiled ? Bun.which("bun") : process.execPath;
     if (bun === null) {

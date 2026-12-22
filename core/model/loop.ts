@@ -72,7 +72,7 @@ export namespace Loop {
   export function over<S, E>(api: VendorApi<S, E>, vendor: Vendor): Driver {
     return async (job, io) => {
       const ask = { ...asked(job, vendor), used: (tokens: number) => io.emit({ k: "used", tokens }) };
-      const key = api.auth ? "" : config.KEYS[api.key];
+      const key = api.auth ? "" : config.section("keys")[api.key];
       if (!key && !api.auth) {
         return { ok: false, text: "no API key: set " + api.key.toUpperCase() + "_API_KEY" };
       }

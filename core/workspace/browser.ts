@@ -33,7 +33,7 @@ const REFUSED = ["--cdp", "--auto-connect", "--profile", "--session", "--session
 export namespace Browser {
 
   function bin(): string | null {
-    return config.AGENT_BROWSER || Bun.which("agent-browser");
+    return config.section("programs").agent_browser || Bun.which("agent-browser");
   }
 
   function script(dir: string): string {

@@ -238,13 +238,11 @@ export type SettingRow = {
   key     : string;
   value   : string;
   def     : string;
-  why     : string;
   from    : SettingFrom;
-  env     : string;
   web     : boolean;
 };
 
-export type KeyRow = { name: string; env: string; from: SettingFrom; tail: string };
+export type KeyRow = { name: string; from: SettingFrom; tail: string };
 
 export type SettingsPage = { version: string; release: string; settings: SettingRow[]; keys: KeyRow[]; profiles: Record<string, string[]> | null; error: string | null; none: string | null };
 

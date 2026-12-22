@@ -128,9 +128,9 @@ export namespace ClaudeSub {
   // the Claude Code it runs: config.json's, else the one installed on this
   // computer's PATH (Monhive carries none of its own)
   export function bin(): string {
-    const found = Bun.which(config.CLAUDE || "claude");
+    const found = Bun.which(config.section("programs").claude || "claude");
     if (found === null) {
-      throw new Error(config.CLAUDE === "" ? NO_BIN : "Claude Code isn't at " + config.CLAUDE + ", where claude in config.json points: install it there, or point claude at it.");
+      throw new Error(config.section("programs").claude === "" ? NO_BIN : "Claude Code isn't at " + config.section("programs").claude + ", where claude in config.json points: install it there, or point claude at it.");
     }
     return found;
   }

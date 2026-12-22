@@ -239,12 +239,12 @@ test("with worktree_days 0 the sweep removes no scratch worktree", () => {
   const dir = path.join(home, "submons", "old");
   Worktree.make({ repo: r, base: "main", branch: "scratch/off", dir });
   git(dir, "push", "-q", "origin", "scratch/off");
-  process.env.MONHIVE_WORKTREE_DAYS = "0";
+  config.config_save({ worktree_days: 0 });
   config.config_reload();
   try {
     tick();
   } finally {
-    delete process.env.MONHIVE_WORKTREE_DAYS;
+    config.config_save({ worktree_days: null });
     config.config_reload();
   }
   expect(fs.existsSync(dir)).toBe(true);

@@ -61,12 +61,12 @@ export namespace ChatGPT {
   }
 
   export function load(): Auth | null {
-    return read_json(config.CHATGPT, AUTH);
+    return read_json(config.section("chatgpt").file, AUTH);
   }
 
   function save(auth: Auth): void {
-    fs.mkdirSync(path.dirname(config.CHATGPT), { recursive: true, mode: 0o700 });
-    write_whole(config.CHATGPT, JSON.stringify({ auth_mode: "chatgpt", OPENAI_API_KEY: null, ...auth }, null, 2) + "\n");
+    fs.mkdirSync(path.dirname(config.section("chatgpt").file), { recursive: true, mode: 0o700 });
+    write_whole(config.section("chatgpt").file, JSON.stringify({ auth_mode: "chatgpt", OPENAI_API_KEY: null, ...auth }, null, 2) + "\n");
   }
 
   function got(x: unknown): Got {
@@ -218,7 +218,7 @@ export namespace ChatGPT {
       body    : JSON.stringify({ token: auth.tokens.refresh_token, token_type_hint: "refresh_token", client_id: CODEX_CLIENT }),
       signal  : AbortSignal.timeout(REQUEST),
     }).catch(() => null);
-    fs.rmSync(config.CHATGPT, { force: true });
+    fs.rmSync(config.section("chatgpt").file, { force: true });
     return "Signed out of ChatGPT" + (res?.ok ? "." : " (its token wasn't revoked: " + (res ? "HTTP " + res.status : "offline") + ").");
   }
 
@@ -235,12 +235,12 @@ export namespace ChatGPT {
     }
     if (args.includes("status")) {
       const auth = load();
-      console.log(auth === null ? "Not signed in to ChatGPT." : "Signed in to ChatGPT as " + who(auth) + "; tokens in " + config.CHATGPT + ".");
+      console.log(auth === null ? "Not signed in to ChatGPT." : "Signed in to ChatGPT as " + who(auth) + "; tokens in " + config.section("chatgpt").file + ".");
       process.exitCode = auth === null ? 1 : 0;
       return;
     }
     const auth = await device((url, code) => console.log("To sign this server in to ChatGPT, open\n\n  " + url + "\n\nand enter the code\n\n  " + code + "\n\n(it expires in 15 minutes; enter it only if you started this sign-in)"));
-    console.log("\nSigned in to ChatGPT as " + who(auth) + "; tokens in " + config.CHATGPT + ".\nOffer it with the config vendors=openai-sub (README).");
+    console.log("\nSigned in to ChatGPT as " + who(auth) + "; tokens in " + config.section("chatgpt").file + ".\nOffer it with the config vendors=openai-sub (README).");
   }
 
   // the body Codex sends, its fields in its order, of openai-api's parts:

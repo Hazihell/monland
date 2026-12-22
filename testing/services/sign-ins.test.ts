@@ -6,8 +6,12 @@ import * as config from "../../core/config/config.ts";
 import type { Done, Whose } from "../../protocol/model.ts";
 import { SignIns } from "../../features/sign-ins/sign-ins.ts";
 
-process.env.MONHIVE_VENDORS = "claude-sub";
-config.config_reload();
+offer("claude-sub");
+
+function offer(vendors: string): void {
+  config.config_save({ vendors });
+  config.config_reload();
+}
 
 const OVER = { ok: false, why: "This sign-in is over: start it again." };
 
@@ -76,12 +80,10 @@ test("an account whose refresh Claude Code was refused reads as signed out, thou
 
 test("a provider the install doesn't offer lists no sign-ins", () => {
   signed_until("unoffered", Date.parse("2099-01-31T12:00:00Z"));
-  process.env.MONHIVE_VENDORS = "openai-api";
-  config.config_reload();
+  offer("openai-api");
   try {
     expect(SignIns.lines()).toEqual([]);
   } finally {
-    process.env.MONHIVE_VENDORS = "claude-sub";
-    config.config_reload();
+    offer("claude-sub");
   }
 });

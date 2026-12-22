@@ -64,13 +64,13 @@ export namespace Cleanup {
 
   export function tick(now: number): void {
     try {
-      for (const r of Submons.sweep(now, config.ARCHIVE_DAYS).filter((x) => fresh("submon " + x.submon))) {
+      for (const r of Submons.sweep(now, config.section("cleanup").archive_days).filter((x) => fresh("submon " + x.submon))) {
         tell(r.mon, ["submon " + r.submon], asked(r), now);
       }
       const row = opened().query("select * from cleanup where key = ?").get(SWEPT);
       const swept = row === null ? null : Disk.row("cleanup", SWEEP_ROW, row);
-      if (config.WORKTREE_DAYS > 0 && (swept === null || now - swept.at >= WEEK)) {
-        const left = scratch(now - config.WORKTREE_DAYS * DAY).filter((l) => fresh(l.key));
+      if (config.section("cleanup").worktree_days > 0 && (swept === null || now - swept.at >= WEEK)) {
+        const left = scratch(now - config.section("cleanup").worktree_days * DAY).filter((l) => fresh(l.key));
         for (const mon of new Set(left.map((l) => l.mon))) {
           const told = fitted(left.filter((l) => l.mon === mon));
           tell(mon, told.map((l) => l.key), { text: FOLDERS(told.length), note: told.map((l) => l.line).join("\n") }, now);

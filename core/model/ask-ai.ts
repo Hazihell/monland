@@ -158,7 +158,7 @@ export namespace AskAI {
   }
 
   export function falls(run: Run): Run[] {
-    return Pick.falls(run, run.profile === undefined ? [] : config.OFFER.profiles?.[run.profile] ?? []);
+    return Pick.falls(run, run.profile === undefined ? [] : config.section("models").offer.profiles?.[run.profile] ?? []);
   }
 
   function same(a: Run[], b: Run[]): boolean {

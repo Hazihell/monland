@@ -564,7 +564,7 @@ export namespace Tools {
       d.mcp = config.config_mcp(mcp, device, notes);
     } catch (err) {
       d.mcp = [];
-      notes.push(err_why(err).replace(/^config: /, ""));
+      notes.push(err_why(err));
     }
     const why = notes.join("; ");
     if (why !== d.why) {
@@ -605,9 +605,10 @@ export namespace Tools {
   }
 
   export function left(tools: Tools): void {
-    if (!tools.left && config.MCP_ENV_NOTE !== null) {
+    const note = config.section("mcp").notes.env;
+    if (!tools.left && note !== null) {
       tools.left = true;
-      tools.hub.note(config.MCP_ENV_NOTE);
+      tools.hub.note(note);
     }
   }
 

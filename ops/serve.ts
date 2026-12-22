@@ -42,7 +42,7 @@ export async function serve(port: number): Promise<void> {
       Chat.change_all();
       Chat.team_soon();
     },
-    off        : () => config.MCP_OFF,
+    off        : () => config.section("mcp").off,
     task_index : Submon.task_index,
     taken      : Submons.report,
   }, TOOLS);
@@ -87,7 +87,7 @@ export async function serve(port: number): Promise<void> {
   });
   console.log("monhive: serving on port " + port + " (127.0.0.1), data in " + DATA_DIR);
   Service.ready("serve");
-  for (const note of [config.MCP_ENV_NOTE, config.MCP_FILE_STARTUP_NOTE]) {
+  for (const note of [config.section("mcp").notes.env, config.section("mcp").notes.file]) {
     if (note !== null) {
       console.error("monhive: " + note);
     }

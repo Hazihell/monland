@@ -131,11 +131,11 @@ function settings_of(a: Mon, chat: Chat.Chat): Array<[string, string]> {
 // its worktree setups in place of the MCP servers every mon shares
 function shown(a: Mon, chat: Chat.Chat, own = false): string {
   const pick = chat.pick;
-  const parts = (move: "model" | "effort") => Pick.parts(pick, move, config.OFFER).join(", ") || "none";
+  const parts = (move: "model" | "effort") => Pick.parts(pick, move, config.section("models").offer).join(", ") || "none";
   const owners = "the user's to change, in the app";
   const more: Record<string, string> = {
     account: own ? owners : "signed in: " + config.claude_accounts().join(", "),
-    model  : "offered: " + parts("model") + "; vendors: " + config.OFFER.vendors.join(", "),
+    model  : "offered: " + parts("model") + "; vendors: " + config.section("models").offer.vendors.join(", "),
     effort : Pick.name(pick) + "'s: " + parts("effort"),
     overview_lines: "1 to " + OVERVIEW_LINES_MOST,
     ...(own ? { picture: looks_said() } : {}),
@@ -223,7 +223,7 @@ function edit_mon(there: Chat.Chat, x: unknown, by: Chat.Chat | null): Edited | 
   }
   let pick = there.pick;
   for (const move of ["model", "effort"] as const) {
-    const to = sent[move] === undefined ? pick : Pick.moved(pick, move, config.OFFER, text_of(sent[move]).trim());
+    const to = sent[move] === undefined ? pick : Pick.moved(pick, move, config.section("models").offer, text_of(sent[move]).trim());
     if (typeof to === "string") {
       return to;
     }

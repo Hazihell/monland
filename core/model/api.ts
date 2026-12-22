@@ -69,7 +69,7 @@ export namespace Api {
   async function loop<S, E>(api: VendorApi<S, E>, run: Doing): Promise<End> {
     const { ask, on } = run;
     const signal = run.abort.signal;
-    const key = api.auth ? "" : config.KEYS[api.key];
+    const key = api.auth ? "" : config.section("keys")[api.key];
     if (!key && !api.auth) {
       throw new Error("no API key: set " + api.key.toUpperCase() + "_API_KEY");
     }

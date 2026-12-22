@@ -237,13 +237,13 @@ export namespace OpenAI {
   }
 
   export async function transcribe(audio: Blob): Promise<{ text: string | undefined }> {
-    if (!config.KEYS.openai) {
+    if (!config.section("keys").openai) {
       throw new Error("Voice needs an OpenAI key");
     }
     const form = new FormData();
     form.append("model", TRANSCRIBER);
     form.append("file", audio, "voice." + audio.type.split(/[/;]/)[1]);
-    const init = { method: "POST", headers: { authorization: "Bearer " + config.KEYS.openai }, body: form };
+    const init = { method: "POST", headers: { authorization: "Bearer " + config.section("keys").openai }, body: form };
     const res = await fetch("https://api.openai.com/v1/audio/transcriptions", init);
     const out: unknown = await res.json().catch(() => ({}));
     if (!res.ok) {

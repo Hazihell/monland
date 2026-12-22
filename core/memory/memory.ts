@@ -183,7 +183,7 @@ export namespace Memory {
     fs.mkdirSync(dir, { recursive: true });
     const mem: Memory = {
       dir, fds: new Map(), count: 0, open: 0, pick: null, goal: null, conversation: null, overview: false, overview_lines: OVERVIEW_LINES, manage: null, talked: new Map(), used: null, used_at: 0, work: [], timers: [], origin: null, queue: [], parked: [], nodes: new Map(), ready: [[], []],
-      view: { parts: [], size: 0, batch: false, high: VIEW_HIGH }, seen: { parts: [], size: 0, batch: false, high: config.SUMMARY_CONTEXT },
+      view: { parts: [], size: 0, batch: false, high: VIEW_HIGH }, seen: { parts: [], size: 0, batch: false, high: config.section("memory").summary_context },
       busy: new Map(), sides: new Map(), calls: new Map(), hold: [null, "paused"], done: false, wait: new Set(), share, acted, again: null,
     };
     const stored = read_or_set_aside(dir + "/chat.json", SAVED);
@@ -811,7 +811,7 @@ export namespace Memory {
   async function build(mem: Memory, l: number, i: number, text: string): Promise<void> {
     const input = { text: task(l, i) + text + "\n</input>", mark: false };
     const upto = Math.min(ctx(l, i), first(mem, 0, side(mem, l, i)));
-    const blocks = [...view(mem, upto, last(mem, before(mem.seen.parts, upto), config.SUMMARY_CONTEXT)), input];
+    const blocks = [...view(mem, upto, last(mem, before(mem.seen.parts, upto), config.section("memory").summary_context)), input];
     const { lines, end } = await ask_till_fits(mem, l, i, blocks);
     if (lines.length === 0 && cut_short(end)) {
       throw new Error(end.text);
@@ -869,7 +869,7 @@ export namespace Memory {
 
   function ask(mem: Memory, l: number, i: number, blocks: Block[]): ModelCall {
     const own = served(mem, l, i) === "summary";
-    const repick = () => ({ ...Pick.ask(config.SUMMARY_MODEL), account: mem.share().account });
+    const repick = () => ({ ...Pick.ask(config.section("models").summary_model), account: mem.share().account });
     const told: { again: Again | null } = { again: null };
     return AskAI.ask({ ...mem.share(), ...repick(), blocks, patient: true, repick, yields: own ? undefined : mem.dir, who: own ? "summary" : "import" }, (ev) => heard(mem, own, ev, told));
   }
@@ -929,7 +929,7 @@ export namespace Memory {
     const gone: Part[] = [];
     let changed = false;
     const sides = [0, 1].filter((side) => mem.hold[side] === null).map((side) => first(mem, 0, side));
-    mem.seen.high = config.SUMMARY_CONTEXT;
+    mem.seen.high = config.section("memory").summary_context;
     reach(mem, mem.view, mem.count);
     reach(mem, mem.seen, Math.min(mem.count, ...sides));
     for (const view of [mem.view, mem.seen]) {
@@ -1054,7 +1054,7 @@ export namespace Memory {
   // a turn's wait for its memory, which first has the service asked
   // whether a usage limit its summaries wait out is gone
   export function settle(mem: Memory, end: number, signal: AbortSignal): Promise<string | null> {
-    AskAI.falls(Pick.ask(config.SUMMARY_MODEL)).forEach((p) => Limit.recheck({ vendor: p.vendor, account: mem.share().account }));
+    AskAI.falls(Pick.ask(config.section("models").summary_model)).forEach((p) => Limit.recheck({ vendor: p.vendor, account: mem.share().account }));
     return new Promise((resolve) => {
       const check = () => {
         const built = first(mem) >= end;

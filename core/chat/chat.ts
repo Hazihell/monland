@@ -27,10 +27,10 @@ import { limit_note } from "../../lib/time.ts";
 import { live_push } from "../../lib/live.ts";
 import * as Http from "../http/http.ts";
 import * as config from "../config/config.ts";
-import { DATA_DIR } from "../../lib/env.ts";
 import { err_stack, err_why } from "../../lib/err.ts";
 import { delivery_read, delivery_relayed, delivery_text, type Delivery } from "../../lib/delivery.ts";
 import { Wire } from "../../protocol/hold.ts";
+import { DATA_DIR } from "../../lib/env.ts";
 export { TurnCalls } from "./turn-calls.ts";
 
 const TURN = "the main turn";
@@ -210,7 +210,7 @@ export function open(id: MonId, tools: Tools, hello = false): Chat {
     on     : (_, ev) => on(chat, ev),
     change : () => change(chat),
   });
-  const pick = Pick.load(mem.pick, config.OFFER, config.PICK);
+  const pick = Pick.load(mem.pick, config.section("models").offer, config.section("models").default_model);
   const chat: Chat = {
     id, mem, tools, pick, socks: new Set(), acts: new Map(), turn: main, model: "", check: null, asked: false,
     eye: { parts: [], from: 0 }, after: Promise.resolve(), batch: null, writes: Promise.resolve(), deferred: null, sums: null, resume: null, limits: null, bell: undefined, fresh: true, told: false, gist: -1, stopped: false, overview: null, keyed: null, gone: [],
@@ -847,7 +847,7 @@ function meter(chat: Chat): Meter | null {
   if (mem.conversation === null) {
     return null;
   }
-  const window = Pick.window(chat.pick, config.OFFER);
+  const window = Pick.window(chat.pick, config.section("models").offer);
   const tokens = mem.used === null ? guess(chat) : mem.used + Math.ceil(Memory.talk_size(mem, mem.count, mem.used_at) / TOKEN);
   return { from: mem.conversation, used: Math.min(1, tokens / window), tokens, window, model: model_name(chat), guess: mem.used === null };
 }
@@ -860,7 +860,7 @@ function guess(chat: Chat): number {
 }
 
 function room(chat: Chat): number {
-  return Memory.talk_room(Pick.window(chat.pick, config.OFFER));
+  return Memory.talk_room(Pick.window(chat.pick, config.section("models").offer));
 }
 
 function model_name(chat: Chat): string {
@@ -1062,12 +1062,12 @@ function ring(chat: Chat, text: string, unread: boolean): void {
 }
 
 function after(chat: Chat): void {
-  if (!config.AFTER) {
+  if (!config.section("chat").after) {
     return;
   }
   chat.after = chat.after.then(async () => {
     const shell = WIN ? [Bun.which("pwsh") ?? "powershell.exe", "-NoProfile", "-NonInteractive", "-Command"] : ["/bin/sh", "-c"];
-    const proc = Bun.spawn([...shell, config.AFTER], { stdout: "ignore", stderr: "pipe", windowsHide: true });
+    const proc = Bun.spawn([...shell, config.section("chat").after], { stdout: "ignore", stderr: "pipe", windowsHide: true });
     const err = await new Response(proc.stderr).text();
     if ((await proc.exited) !== 0) {
       all(chat, { $: "note", text: "after: " + err.trim() });
@@ -1318,7 +1318,7 @@ function state(chat: Chat): Out {
   const queue: Queued[] = run.queue.map(({ q }) => ({ kind: q.kind, text: shown(q.text) }));
   const sent = run.sent.flatMap(({ m }) => Array.from({ length: m.end - m.id }, (_, k) => m.id + k));
   const bg = Tools.bg(chat.tools, (j) => j.mon === chat.id);
-  return { $: "state", mon: chat.id, busy: run.busy, wait: waits(chat), pick: Pick.sent(chat.pick), ...config.OFFER, importing, limit: run.limit, queue, sent, sums: sums(chat), again: chat.mem.again, timers, todo: hooks.todo(chat.id), mcp, skills: Tools.slashes(chat.tools), conversation: talk, bg, build: Http.BUILD, thinking: config.THINKING };
+  return { $: "state", mon: chat.id, busy: run.busy, wait: waits(chat), pick: Pick.sent(chat.pick), ...config.section("models").offer, importing, limit: run.limit, queue, sent, sums: sums(chat), again: chat.mem.again, timers, todo: hooks.todo(chat.id), mcp, skills: Tools.slashes(chat.tools), conversation: talk, bg, build: Http.BUILD, thinking: config.section("chat").thinking };
 }
 
 function sums(chat: Chat): Sums | null {
@@ -1335,7 +1335,7 @@ function waits(chat: Chat): Wait {
 }
 
 function offer(chat: Chat): void {
-  const pick = Pick.load(chat.mem.pick, config.OFFER, config.PICK);
+  const pick = Pick.load(chat.mem.pick, config.section("models").offer, config.section("models").default_model);
   const saved = chat.mem.pick === null ? null : pick_name(chat.mem.pick);
   chat.pick = pick;
   if (saved !== null && saved !== pick_name(Pick.sent(pick))) {
@@ -1477,7 +1477,7 @@ function set_state(chat: Chat, id: string, act: Act): Answer | Promise<Answer> {
       return go(chat, act.on);
     }
     case "pick": {
-      const pick = Pick.read(act.to, config.OFFER);
+      const pick = Pick.read(act.to, config.section("models").offer);
       if (typeof pick === "string") {
         return { error: pick + "." };
       }
@@ -1546,14 +1546,16 @@ export function mcp_switch(chat: Chat, name: string, on: boolean): Answer {
   if (no !== null) {
     return { error: no };
   }
-  const off = config.MCP_OFF;
+  const off = config.section("mcp").off;
   if (off.includes(name) !== on) {
     return {};
   }
   try {
-    config.config_mcp_off(on ? off.filter((n) => n !== name) : [...off, name]);
+    const next = on ? off.filter((n) => n !== name) : [...off, name];
+    config.config_save({ mcp_off: next.length === 0 ? null : next });
+    config.config_reload();
   } catch (err) {
-    return { error: "Could not save it: " + err_why(err).replace(/^config: /, "") + "." };
+    return { error: "Could not save it: " + err_why(err) + "." };
   }
   if (!on) {
     Tools.mcp_stop(chat.tools, name);
