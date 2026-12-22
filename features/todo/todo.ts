@@ -9,7 +9,10 @@ import { rec } from "../../lib/json.ts";
 import { Team } from "../../core/team/team.ts";
 import { posted } from "../../core/http/http.ts";
 
-type Fields = Partial<Omit<Item, "id" | "since">>;
+// an item of any state, before kept makes it an item of its own
+type Draft = { id: number; text: string; state: Item["state"]; topic: string | null; note?: string; since?: number; options?: string[] };
+
+type Fields = Partial<Omit<Draft, "id" | "since">>;
 
 function input<S extends z.ZodType, F extends z.ZodRawShape>(state: S, fields: F) {
   return z.object({
@@ -25,7 +28,11 @@ const INPUT = input(z.enum(TODO_STATES), { note: z.string().nullable().optional(
 
 const SUB_INPUT = input(z.enum(["open", "doing", "done"], { error: (issue) => (issue.input === "waiting" ? "A submon's list has no waiting items: a submon reports what needs the user, and its mon lists that." : undefined) }), {});
 
-const ITEM: z.ZodType<Item> = z.looseObject({ id: z.number(), text: z.string(), state: z.enum(TODO_STATES), topic: z.string().nullable(), note: z.string().optional(), since: z.number().optional(), options: z.array(z.string()).optional() });
+const TEXTS = { id: z.number(), text: z.string(), topic: z.string().nullable(), note: z.string().optional() };
+const ITEM: z.ZodType<Item> = z.discriminatedUnion("state", [
+  z.looseObject({ ...TEXTS, state: z.literal("waiting"), since: z.number(), options: z.array(z.string()).optional() }),
+  z.looseObject({ ...TEXTS, state: z.enum(["open", "doing", "done"]) }),
+]);
 
 const ROW = z.object({ items: Disk.json(z.array(ITEM)), next: z.number() });
 
@@ -101,13 +108,12 @@ function fields(x: NonNullable<Change["items"]>[number]): Fields | string {
   return { ...(text === undefined ? {} : { text }), ...(x.state === undefined ? {} : { state: x.state }), ...(topic === undefined ? {} : { topic: topic === "" ? null : topic }), ...(note === undefined ? {} : { note }), ...(options === undefined ? {} : { options }) };
 }
 
-function kept(item: Item, given: Fields): Item | string {
-  const { note, since, options, ...rest } = item;
-  const waiting = item.state === "waiting";
-  if (!waiting && given.options !== undefined && given.options.length > 0) {
-    return "Options are for a waiting item.";
+function kept({ note, since, options, state, ...rest }: Draft, given: Fields): Item | string {
+  const item = { ...rest, ...(note === undefined || note === "" ? {} : { note }) };
+  if (state === "waiting") {
+    return { ...item, state, since: since ?? Date.now(), ...(options === undefined || options.length === 0 ? {} : { options }) };
   }
-  return { ...rest, ...(note === undefined || note === "" ? {} : { note }), ...(waiting ? { since: since ?? Date.now() } : {}), ...(waiting && options !== undefined && options.length > 0 ? { options } : {}) };
+  return given.options === undefined || given.options.length === 0 ? { ...item, state } : "Options are for a waiting item.";
 }
 
 export namespace Todo {

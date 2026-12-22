@@ -49,6 +49,10 @@ function mon_add(): MonId {
   return Team.add({ name: "Mon" + ++made, about: "", picture: "", prompt: null, account: "" }).id;
 }
 
+function options_of(item: ReturnType<typeof Todo.items>[number]): string[] | undefined {
+  return item.state === "waiting" ? item.options : undefined;
+}
+
 test("a finished submon idle for the days set, its work pushed, is archived: its worktree and branch gone, its record kept; one idle for less, or with 0 days set, is not", () => {
   const r = repo();
   const s = submon(mon_id("mon-a"), r);
@@ -72,7 +76,7 @@ test("an idle submon with commits on no remote keeps its worktree, and its mon g
   tick();
   tick();
   expect(fs.existsSync(s.worktree)).toBe(true);
-  expect(Todo.items("mon-b").map((i) => [i.state, i.topic, i.text, i.note, i.options])).toEqual([["waiting", "Cleanup", "Archive submon " + s.name + "? It holds 1 commit kept nowhere else.", "1 commit not pushed", ["Archive", "Keep"]]]);
+  expect(Todo.items("mon-b").map((i) => [i.state, i.topic, i.text, i.note, options_of(i)])).toEqual([["waiting", "Cleanup", "Archive submon " + s.name + "? It holds 1 commit kept nowhere else.", "1 commit not pushed", ["Archive", "Keep"]]]);
 
   git(s.worktree, "push", "-q", "origin", "monhive/" + s.name);
   tick();
@@ -95,7 +99,7 @@ test("an idle submon in an empty plain folder isn't archived, and its item says 
 
   tick();
   expect([Submon.get(s.id)?.archived, fs.existsSync(s.worktree)]).toEqual([false, true]);
-  expect(Todo.items("mon-j").map((i) => [i.text, i.options])).toEqual([["Archive submon " + s.name + "? Its folder isn't in git, so archiving deletes it, though it holds no file.", ["Archive", "Keep"]]]);
+  expect(Todo.items("mon-j").map((i) => [i.text, options_of(i)])).toEqual([["Archive submon " + s.name + "? Its folder isn't in git, so archiving deletes it, though it holds no file.", ["Archive", "Keep"]]]);
 });
 
 test("a lead with a commit on no remote, its submon in an empty plain folder, gets an item naming the commit", () => {
@@ -143,7 +147,7 @@ test("each refused submon of a mon gets a waiting item of its own, saying in pla
 
   tick();
   const items = Todo.items("mon-h");
-  expect(items.map((i) => [i.state, i.topic, i.text, i.note, i.options]).toSorted()).toEqual([
+  expect(items.map((i) => [i.state, i.topic, i.text, i.note, options_of(i)]).toSorted()).toEqual([
     ["waiting", "Cleanup", "Archive submon " + photos.name + "? It holds 2 commits and 3 files (5.0 KB) kept nowhere else.", "2 commits not pushed\nuploads/: 2 files, 4.0 KB\nnotes.txt: 1.0 KB", ["Archive", "Keep"]],
     ["waiting", "Cleanup", "Archive submon " + drafts.name + "? It holds 6 files (20.5 KB) kept nowhere else.", "a.txt: 5.9 KB\nb.txt: 4.9 KB\nc.txt: 3.9 KB\nd.txt: 2.9 KB\nand 2 more", ["Archive", "Keep"]],
   ].toSorted());

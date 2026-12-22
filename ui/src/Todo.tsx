@@ -11,7 +11,7 @@ import { Answers, ToChat } from "./Waiting.tsx";
 
 type Send = (args: Record<string, unknown>) => Promise<boolean>;
 
-type Tick = { id: number; state: Item["state"] };
+type Tick = { id: number; state: Exclude<Item["state"], "waiting"> };
 
 // a screen with no hover has no pointer to leave the list, though its
 // browser may send a mouse's pointerleave all the same
@@ -35,7 +35,7 @@ export function useTodo(server: Item[], url: string): [Item[], Send] {
     return t === undefined ? i : { ...i, state: t.state };
   });
   const send: Send = async (args) => {
-    const one = args.action === "update" && Array.isArray(args.items) && args.items.length === 1 ? (args.items[0] as Partial<Item>) : null;
+    const one = args.action === "update" && Array.isArray(args.items) && args.items.length === 1 ? (args.items[0] as Partial<Tick>) : null;
     const tick = one?.id !== undefined && one.state !== undefined ? { id: one.id, state: one.state } : null;
     if (tick !== null) {
       setTicks((t) => [...t, tick]);

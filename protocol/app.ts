@@ -203,9 +203,11 @@ export type SubmonMode = "queue" | "steer";
 
 export const TODO_STATES = ["open", "doing", "waiting", "done"] as const;
 
-// note: what a waiting item's text has no room for, only show gives back;
-// since: when it turned waiting, while it is
-export type TodoItem = { id: number; text: string; state: (typeof TODO_STATES)[number]; topic: string | null; note?: string; since?: number; options?: string[] };
+// note: what a waiting item's text has no room for, only show gives back,
+// kept once it stops waiting; since: when it turned waiting
+export type TodoItem =
+  { id: number; text: string; topic: string | null; note?: string }
+  & ({ state: "waiting"; since: number; options?: string[] } | { state: Exclude<(typeof TODO_STATES)[number], "waiting"> });
 
 export type Pin = {
   id    : number;

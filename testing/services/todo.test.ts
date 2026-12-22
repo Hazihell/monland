@@ -118,17 +118,17 @@ test("a submon's list takes no waiting items, and says why", () => {
 
 test("a waiting item takes up to 4 answers of one line, at most 80 characters each, [] or null clears them, and they go once it stops waiting", () => {
   expect(Todo.tool("o1", { action: "add", items: [{ text: "Which database?", state: "waiting", options: ["  Postgres\n", "SQLite", "y".repeat(80)] }, { text: "Ship it" }] }).fail).toBe(false);
-  expect(Todo.items("o1")[0].options).toEqual(["Postgres", "SQLite", "y".repeat(80)]);
+  expect(Todo.items("o1")[0]).toMatchObject({ options: ["Postgres", "SQLite", "y".repeat(80)] });
   Todo.tool("o1", { action: "update", items: [{ id: 1, options: [] }] });
-  expect(Todo.items("o1")[0].options).toBeUndefined();
+  expect(Todo.items("o1")[0]).not.toHaveProperty("options");
   Todo.tool("o1", { action: "update", items: [{ id: 1, options: ["SQLite"] }] });
   Todo.tool("o1", asked({ action: "update", items: [{ id: 1, options: null }] }));
-  expect(Todo.items("o1")[0].options).toBeUndefined();
+  expect(Todo.items("o1")[0]).not.toHaveProperty("options");
   Todo.tool("o1", { action: "update", items: [{ id: 1, options: ["Postgres"] }] });
   Todo.tool("o1", { action: "update", items: [{ id: 1, state: "open" }] });
   expect(Todo.items("o1")[0]).toEqual({ id: 1, text: "Which database?", state: "open", topic: null });
   Todo.tool("o1", { action: "update", items: [{ id: 1, state: "waiting" }] });
-  expect(Todo.items("o1")[0].options).toBeUndefined();
+  expect(Todo.items("o1")[0]).not.toHaveProperty("options");
 });
 
 test("answers that break the limits, or for an item that won't be waiting, are refused and change nothing", () => {
