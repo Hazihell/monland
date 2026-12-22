@@ -72,11 +72,11 @@ test("a schedule that comes over a minute late says so", () => {
 });
 
 test("a run timer runs a command on a device, every minute at most often, its label optional; a wake timer takes neither", () => {
-  expect(timer_new({ action: "run", device: "box", command: "./check.sh", cron: "* * * * *", zone: "UTC" }, NOW)).toMatchObject({ $: "run", label: "", at: "2026-11-25T10:01:00.000Z", run: { device: "box", command: "./check.sh", tell: 3, failed: 0, told: false, owed: null } });
+  expect(timer_new({ action: "run", device: device_name("box"), command: "./check.sh", cron: "* * * * *", zone: "UTC" }, NOW)).toMatchObject({ $: "run", label: "", at: "2026-11-25T10:01:00.000Z", run: { device: "box", command: "./check.sh", tell: 3, failed: 0, told: false, owed: null } });
   expect(timer_new({ action: "run", command: "./check.sh", cron: "* * * * *", zone: "UTC" }, NOW)).toBe("A run timer needs device: the device its command runs on.");
-  expect(timer_new({ action: "run", device: "box", command: " ", cron: "* * * * *", zone: "UTC" }, NOW)).toBe("A run timer's command has 1 to 2000 characters.");
-  expect(timer_new({ action: "run", device: "box", command: "x", failures: 0, cron: "* * * * *", zone: "UTC" }, NOW)).toBe("failures is a whole number from 1 to 100: how many runs in a row fail before you're told.");
-  expect(timer_new({ message: "x", device: "box", cron: "0 9 * * *", zone: "UTC" }, NOW)).toBe("device, command and failures are a run timer's: give action run.");
+  expect(timer_new({ action: "run", device: device_name("box"), command: " ", cron: "* * * * *", zone: "UTC" }, NOW)).toBe("A run timer's command has 1 to 2000 characters.");
+  expect(timer_new({ action: "run", device: device_name("box"), command: "x", failures: 0, cron: "* * * * *", zone: "UTC" }, NOW)).toBe("failures is a whole number from 1 to 100: how many runs in a row fail before you're told.");
+  expect(timer_new({ message: "x", device: device_name("box"), cron: "0 9 * * *", zone: "UTC" }, NOW)).toBe("device, command and failures are a run timer's: give action run.");
 });
 
 test("a run timer that came due owes its run till it starts: a cron's goes on to its next time, a once one stays till its run", () => {
@@ -99,7 +99,7 @@ test("a run timer is listed by its command, its device, a run it owes and its fa
 });
 
 test("a run timer tells its mon once its failures in a row come to its number, and again only after a run succeeded", () => {
-  const made = timer_new({ action: "run", device: "box", command: "x", failures: 2, cron: "* * * * *", zone: "UTC" }, NOW);
+  const made = timer_new({ action: "run", device: device_name("box"), command: "x", failures: 2, cron: "* * * * *", zone: "UTC" }, NOW);
   if (typeof made === "string" || made.$ !== "run") {
     throw new Error("not a run timer");
   }

@@ -5,7 +5,7 @@ import { z } from "zod";
 import type { Out } from "../../protocol/model.ts";
 import { CAP, clip, clip_end } from "../../lib/clip.ts";
 import { err_code, err_why, misread } from "../../lib/err.ts";
-import { get } from "../../lib/json.ts";
+import { get, parse } from "../../lib/json.ts";
 import { input_parse } from "../../lib/input.ts";
 import { type Bg, MOVED } from "../../protocol/app.ts";
 import { FIT, HEAD, IMAGE, image_kind, media_kind, PIXELS } from "../../lib/media.ts";
@@ -14,12 +14,16 @@ import type { MonId, SubmonId } from "../../lib/ids.ts";
 import { until } from "../../lib/wait.ts";
 import { DATA_DIR, DATA_NAMED, ENV, environment, from_home, variable } from "../../lib/env.ts";
 
-type Stream = NonNullable<Probe["streams"]>[number];
+const STREAM = z.object({
+  index: z.number(), codec_name: z.string(), width: z.number(), height: z.number(), sample_aspect_ratio: z.string(), avg_frame_rate: z.string(), r_frame_rate: z.string(),
+  nb_frames: z.string(), duration: z.string(), side_data_list: z.array(z.object({ rotation: z.number() }).partial()),
+}).partial();
 
-type Probe = {
-  streams? : { index?: number; codec_name?: string; width?: number; height?: number; sample_aspect_ratio?: string; avg_frame_rate?: string; r_frame_rate?: string; nb_frames?: string; duration?: string; side_data_list?: { rotation?: number }[] }[];
-  format?  : { duration?: string; format_name?: string; start_time?: string };
-};
+type Stream = z.infer<typeof STREAM>;
+
+const PROBE = z.object({ streams: z.array(STREAM), format: z.object({ duration: z.string(), format_name: z.string(), start_time: z.string() }).partial() }).partial();
+
+type Probe = z.infer<typeof PROBE>;
 
 // user: for the user to invoke, by /name in a message (its SKILL.md says
 // disable-model-invocation: true), so no prompt lists it
@@ -604,7 +608,11 @@ export namespace DeviceTools {
     if (probe.code !== 0) {
       return { text: "ffprobe: " + probe.err.trim(), fail: true };
     }
-    const json   = JSON.parse(probe.out.toString()) as Probe;
+    const read = PROBE.safeParse(parse(probe.out.toString()));
+    if (!read.success) {
+      return { text: "ffprobe's answer can't be read: " + misread(read.error) + ".", fail: true };
+    }
+    const json   = read.data;
     const stream = json.streams?.[0];
     if (stream === undefined || !((stream.width ?? 0) > 0 && (stream.height ?? 0) > 0)) {
       return { text: "No video stream in " + shown + ".", fail: true };

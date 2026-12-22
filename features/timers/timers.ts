@@ -3,6 +3,7 @@ import type { Out } from "../../protocol/model.ts";
 import { Memory } from "../../core/memory/memory.ts";
 import { Submons } from "../submons/submons.ts";
 import * as Timer from "../../lib/timer.ts";
+import { tag_read } from "../../lib/timer-stored.ts";
 import { type Ran, tool_def, type MonTools, type ToolDef, Tools } from "../../core/tools/tools.ts";
 import { Owner, Token } from "../../core/auth/auth.ts";
 import * as Chat from "../../core/chat/chat.ts";
@@ -21,7 +22,7 @@ export const MON_TIMERS: ToolDef[] = [
       at      : AT.optional(),
       cron    : z.string().describe("Again and again: minute hour day month weekday, as cron, in zone (\"0 8 * * mon-fri\": weekdays at 08:00); a wake's times at least 5 minutes apart, a run's at least one.").optional(),
       zone    : ZONE,
-      device  : z.string().describe("Run: the device its command runs on, one listed under Devices.").optional(),
+      device  : z.string().trim().brand<"DeviceName">().describe("Run: the device its command runs on, one listed under Devices.").optional(),
       command : z.string().describe("Run: a shell command, run in your scratch folder there.").optional(),
       failures: z.int().describe("Run: how many runs in a row fail before you're told; default 3.").optional(),
     }),
@@ -118,7 +119,7 @@ function run(chat: Chat.Chat, t: Timer.RunTimer, act: string): boolean {
   }
   Owner.act_put(act, {});
   const name = "timer " + t.id;
-  if (Token.running(chat.id, name, signin) || Tools.tags(chat.tools).some((x) => x.mon === chat.id && Timer.tag_read(x.tag)?.timer === t.id)) {
+  if (Token.running(chat.id, name, signin) || Tools.tags(chat.tools).some((x) => x.mon === chat.id && tag_read(x.tag)?.timer === t.id)) {
     console.log("monhive: timer " + t.id + "'s last run still runs: this one skipped");
     return true;
   }
@@ -136,7 +137,7 @@ function run(chat: Chat.Chat, t: Timer.RunTimer, act: string): boolean {
 // once the wake is logged or queued, so a restart before that doesn't lose
 // it (one after it, before the save, may have the next failure tell again)
 export function ran(chat: Chat.Chat, text_tag: string, ran: Ran, text: string): void {
-  const tag = Timer.tag_read(text_tag);
+  const tag = tag_read(text_tag);
   if (tag === null) {
     return;
   }

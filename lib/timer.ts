@@ -1,4 +1,3 @@
-import { parse, rec } from "./json.ts";
 import { delivery_text } from "./delivery.ts";
 import { type DeviceName, short_id, type TimerId, type TokenId } from "./ids.ts";
 
@@ -20,7 +19,7 @@ export type Timer = (Times & { $: "wake"; text: string }) | RunTimer;
 // a run timer's label is its text
 export type StoredTimer = Times & { text: string; run?: Run };
 
-type Given = { message?: string; at?: string; cron?: string; zone: string; action?: "wake" | "run"; device?: string; command?: string; failures?: number };
+type Given = { message?: string; at?: string; cron?: string; zone: string; action?: "wake" | "run"; device?: DeviceName; command?: string; failures?: number };
 
 type Cron = { sets: Array<Set<number>>; day: boolean; week: boolean };
 
@@ -236,10 +235,10 @@ export function timer_new(args: Given, now: number): Timer | string {
 }
 
 function run_new(args: Given): Run | string {
-  const device = (args.device ?? "").trim();
+  const device = args.device;
   const command = (args.command ?? "").trim();
   const tell = args.failures ?? TELL;
-  if (device === "") {
+  if (device === undefined || device === "") {
     return "A run timer needs device: the device its command runs on.";
   }
   if (command === "" || command.length > TEXT) {
@@ -248,7 +247,7 @@ function run_new(args: Given): Run | string {
   if (tell < 1 || tell > TELL_MOST) {
     return "failures is a whole number from 1 to " + TELL_MOST + ": how many runs in a row fail before you're told.";
   }
-  return { device: device as DeviceName, command, tell, failed: 0, told: false, owed: null };
+  return { device, command, tell, failed: 0, told: false, owed: null };
 }
 
 function timer_after<T extends Timer>(t: T, now: number): T | null {
@@ -266,11 +265,6 @@ export function timer_say(t: Timer, now: number): string {
 // a run timer's job's tag: the timer, its run's token, whether it runs
 // once, its device; told back by the device as the job ends
 export type Tag = { timer: TimerId; run: TokenId; once: boolean; device: DeviceName };
-
-export function tag_read(text: string): Tag | null {
-  const x = parse(text);
-  return rec(x) && typeof x.timer === "string" && typeof x.run === "string" && typeof x.device === "string" ? { timer: x.timer as TimerId, run: x.run as TokenId, once: x.once === true, device: x.device as DeviceName } : null;
-}
 
 export function timer_read({ text, run, ...t }: StoredTimer): Timer {
   return run === undefined ? { ...t, $: "wake", text } : { ...t, $: "run", label: text, run };

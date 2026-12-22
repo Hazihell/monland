@@ -1,6 +1,7 @@
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
+import { z } from "zod";
 import * as config from "../core/config/config.ts";
 import { environment } from "../lib/env.ts";
 import { err_why } from "../lib/err.ts";
@@ -23,6 +24,9 @@ const LEAST = 5000;
 const CACHE_LINE = /^cache claude-sub \S+ \S+: read (\d+)(?:, write (\d+))?, uncached (\d+)/;
 
 const SUM = "What is 1234 + 4321? Reply with just the number.";
+
+const TREE = z.object({ count: z.number() });
+const CARDS = z.array(z.object({ t: z.string() }).nullable());
 
 const UP = 60e3;
 
@@ -120,10 +124,10 @@ export async function smoke(bin: string): Promise<void> {
       throw new Error("the say was refused: " + (await say.text()));
     }
     await wait_for("answer", ANSWER, async () => {
-      const meta = (await (await fetch(site + "/api/tree", { headers: { cookie } })).json()) as { count: number };
-      const ids = Array.from({ length: Math.min(meta.count, 200) }, (_, k) => "-1." + (meta.count - 1 - k));
-      const cards = (await (await fetch(site + "/api/tree?get=" + ids.join(","), { headers: { cookie } })).json()) as ({ t: string } | null)[];
-      return cards.some((card) => card !== null && card.t.trim() === "5555");
+      const { count } = TREE.parse(await (await fetch(site + "/api/tree", { headers: { cookie } })).json());
+      const ids = Array.from({ length: Math.min(count, 200) }, (_, k) => "-1." + (count - 1 - k));
+      const cards = CARDS.parse(await (await fetch(site + "/api/tree?get=" + ids.join(","), { headers: { cookie } })).json());
+      return cards.some((card) => card?.t.trim() === "5555");
     });
   } catch (err) {
     const log = fs.existsSync(tmp + "/out.log") ? fs.readFileSync(tmp + "/out.log", "utf8").trim().split("\n").slice(-15).join("\n") : "";

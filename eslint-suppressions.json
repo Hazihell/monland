@@ -4,19 +4,9 @@
       "count": 1
     }
   },
-  "core/devices/device-tools.ts": {
-    "no-restricted-syntax": {
-      "count": 1
-    }
-  },
   "core/model/code.ts": {
     "no-restricted-syntax": {
       "count": 1
-    }
-  },
-  "ops/probe.ts": {
-    "no-restricted-syntax": {
-      "count": 2
     }
   },
   "testing/fake/mcp.ts": {

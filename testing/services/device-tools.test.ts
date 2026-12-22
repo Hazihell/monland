@@ -114,3 +114,20 @@ test("an MCP server's settings that don't read are refused naming the field, nev
   expect(await start({ url: "http://127.0.0.1:1", headers: "Bearer secret" })).toEqual({ text: JSON.stringify({ dead: "has settings its device can't read: headers: Invalid input: expected record, received string", changed: false }), fail: false });
   expect(await start({})).toEqual({ text: JSON.stringify({ dead: "has settings its device can't read: needs a command or a url, not both", changed: false }), fail: false });
 });
+
+test("view_video tells what is wrong with an answer of ffprobe's that doesn't read, and reads one that does", async () => {
+  const bin = fs.mkdtempSync(path.join(os.tmpdir(), "bin-"));
+  fs.writeFileSync(path.join(bin, "ffmpeg"), "", { mode: 0o755 });
+  fs.writeFileSync(path.join(DIR, "a.mp4"), "a video");
+  const probed = async (answer: object) => {
+    fs.writeFileSync(path.join(bin, "ffprobe"), "#!/bin/sh\necho '" + JSON.stringify(answer) + "'\n", { mode: 0o755 });
+    const was = process.env.PATH;
+    process.env.PATH = bin + ":" + was;
+    const out = await DeviceTools.run({ name: "view_video", input: { path: path.join(DIR, "a.mp4") }, cwd: mon_id("w") }, new AbortController().signal, { url: "", token: "" });
+    process.env.PATH = was;
+    return out;
+  };
+
+  expect(await probed({ streams: { index: 0 } })).toEqual({ text: "ffprobe's answer can't be read: streams: Invalid input: expected array, received object.", fail: true });
+  expect(await probed({ streams: [], format: { duration: "2.0" } })).toEqual({ text: "No video stream in " + path.join(DIR, "a.mp4") + ".", fail: true });
+});

@@ -19,6 +19,7 @@ import { TurnCalls, type Heard } from "./turn-calls.ts";
 import { type Body, done, fresh, read } from "./body.ts";
 import { type DeviceName, MON_ID, type MonId } from "../../lib/ids.ts";
 import * as Timer from "../../lib/timer.ts";
+import { tag_read } from "../../lib/timer-stored.ts";
 import { MonTurn, type Port } from "./mon-turn.ts";
 import { SEARCHES, tool_def, Tools, type MonTools, type Ran } from "../tools/tools.ts";
 import { ACTIVE, type Answer, type Api, type Client as Says, type FromDevice as Wired, IDLE, type Live, type MonRow, type Part, type Posted as Posts, type Queued, type Server as Out, type SubmonRow, SUMMARIES, type Sums, type TodoItem, type Conversation as Meter, type Wait } from "../../protocol/app.ts";
@@ -1916,7 +1917,7 @@ function device_act(link: Http.Device, device: DeviceName, id: string, act: From
       // a run started before this link that this device runs no more
       // and never told the end of (it came back as a new process): its
       // token revoked
-      const runs = Tools.tags(tools).filter((x) => x.device === device).flatMap((x) => Timer.tag_read(x.tag)?.run ?? []);
+      const runs = Tools.tags(tools).filter((x) => x.device === device).flatMap((x) => tag_read(x.tag)?.run ?? []);
       Token.settle({ device, login: link.login }, runs, link.joined);
       // the runs owed start once a device has said what it runs, so a
       // run still running skips the next
