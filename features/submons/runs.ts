@@ -609,13 +609,8 @@ export namespace Submons {
   // whether a device's job the submon started for its latest task runs,
   // or one a submon of its started for the submon's
   function jobs(id: SubmonId): boolean {
-    const s = Submon.get(id);
-    return s !== null && HOOKS.tools !== null && (Tools.bg(HOOKS.tools, (j) => j.submon === id && j.task_index === s.messages).length > 0 || Submon.led_by(s.id).some((w) => jobs(w.id)));
-  }
-
-  // which of its tasks a device's job the submon starts now is for
-  export function asks(id: SubmonId): number {
-    return Submon.get(id)?.messages ?? 0;
+    const task = Submon.task_index(id);
+    return HOOKS.tools !== null && (Tools.bg(HOOKS.tools, (j) => j.submon === id && j.task_index === task).length > 0 || Submon.led_by(id).some((w) => jobs(w.id)));
   }
 
   // a lead's schedule kept, or why not

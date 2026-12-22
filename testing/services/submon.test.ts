@@ -276,6 +276,16 @@ test("a submon's end is taken in though its lead's record can't be read", () => 
   expect(Submon.get(w.id)?.status).toBe("done");
 });
 
+test("a lead whose status this version doesn't know is told done, once its run is, as the last submon under it ends, though that one reports to no one", () => {
+  const over = submon("later-boss");
+  const at_work = submon("later-busy-boss");
+  const [hand, other] = [submon("later-hand", "none", over.id), submon("later-other", "none", at_work.id)];
+  expect(woke(told(over, 1, { k: "end", ok: true, text: "Handed out." }))).toEqual([]);
+  Disk.open().query("update submons set status = 'paused' where id in (?, ?)").run(over.id, at_work.id);
+  expect(woke(told(hand, 1, { k: "end", ok: true, text: "Merged." }))).toEqual([delivery_text("submon", "later-boss", "done: Handed out.")]);
+  expect(woke(told(other, 1, { k: "end", ok: true, text: "Merged." }))).toEqual([]);
+});
+
 test("messages a later version kept in a mode this one doesn't know, or taken in some way it doesn't, hold up no end: the one not taken in runs its submon again", () => {
   const s = submon("later-mode");
   Submon.say({ id: s.id + "/m1", submon: s.id, text: "And the tests.", mode: "steer", at: 1 });

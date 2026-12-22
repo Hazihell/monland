@@ -42,7 +42,7 @@ export async function serve(port: number): Promise<void> {
       Chat.team_soon();
     },
     off        : () => config.MCP_OFF,
-    task_index : Submons.asks,
+    task_index : Submon.task_index,
     taken      : Submons.report,
   }, TOOLS);
   Todo.watch((id) => {

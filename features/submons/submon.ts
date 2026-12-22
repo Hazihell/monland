@@ -30,6 +30,8 @@ export type Place = { repo: null; base: null; branch: null } | { repo: string; b
 const ID = z.string().brand<"SubmonId">();
 const MON = z.string().brand<"MonId">();
 const NAMED = Disk.none(z.string());
+const STATUS = z.enum(["running", "done", "failed", "stopped"]);
+const REPORT = z.enum(["mon", "none"]).catch("mon");
 
 // A submon (one its mon started with the submon tool) is a session:
 // it runs on its provider's driver, as its job file says (Submons). repo:
@@ -51,9 +53,9 @@ const NAMED = Disk.none(z.string());
 const SUBMON_ROW = z.object({
   id: ID, name: z.string(), mon: MON, repo: NAMED, base: z.string(), branch: NAMED, worktree: z.string(),
   provider: z.string(), account: z.string(), model: z.string(), effort: z.string(), memory: Disk.FLAG, write: Disk.FLAG,
-  dir: z.string(), status: z.enum(["running", "done", "failed", "stopped"]), provider_session: NAMED, ack: z.number(), launches: z.number(),
+  dir: z.string(), status: STATUS, provider_session: NAMED, ack: z.number(), launches: z.number(),
   unit: z.string(), sock: z.string(), last: z.string(), made: z.number(), at: z.number(), archived: Disk.FLAG,
-  script: NAMED, lead: Disk.none(ID), report: z.enum(["mon", "none"]).catch("mon"), ephemeral: Disk.FLAG, messages: z.number(),
+  script: NAMED, lead: Disk.none(ID), report: REPORT, ephemeral: Disk.FLAG, messages: z.number(),
 }).transform(({ repo, base, branch, ...s }) => {
   const at: Place = repo === null ? { repo, base: null, branch: null } : { repo, base, branch };
   return { ...s, ...at };
@@ -99,6 +101,10 @@ const DELIVERY_ROW = z.object({ id: z.string(), mon: MON, submon: Disk.none(ID),
 export type Kept = Delivery & z.infer<typeof DELIVERY_ROW>;
 
 const ID_ROW = z.object({ id: ID });
+// status, ran: the submon's and its latest run's, null for one this version
+// doesn't know
+const SETTLES_ROW = z.object({ name: z.string(), mon: MON, lead: Disk.none(ID), report: REPORT, status: STATUS.nullable().catch(null), ran: STATUS.nullable().catch(null) });
+const MESSAGES_ROW = z.object({ messages: z.number() });
 const NAME_ROW = z.object({ name: z.string() });
 const MESSAGE_ROW = z.object({ message: z.string() });
 const REPO_ROW = z.object({ repo: z.string() });
@@ -363,11 +369,13 @@ export namespace Submon {
 
   // its done wake, once per run, kept once its run is done and nothing is
   // left under it (busy, and no device's job it started for its latest
-  // task runs: the run its report starts tells instead)
+  // task runs: the run its report starts tells instead). In a status this
+  // version doesn't know, it's done if its run is
   function settled(db: Database, id: SubmonId, jobs: Jobs): Effect[] {
-    const s = readable(id);
-    const last = s === null ? null : latest(id);
-    if (s === null || last === null || s.status !== "done" || s.report === "none" || busy(db, id) || jobs(id)) {
+    const row = db.query("select s.name, s.mon, s.lead, s.report, s.status, r.status as ran from submons s join submon_runs r on r.submon = s.id where s.id = ? order by r.n desc limit 1").get(id);
+    const s = row === null ? null : Disk.row("submons", SETTLES_ROW, row);
+    const last = latest(id);
+    if (s === null || last === null || (s.status ?? s.ran) !== "done" || s.report === "none" || busy(db, id) || jobs(id)) {
       return [];
     }
     return kept(db, { id: "submon " + id + " done " + last.n + "." + last.attempts, mon: s.mon, submon: s.lead, text: delivery_text("submon", s.name, "done: " + Wire.clip(last.result.trim() || NOTHING)) });
@@ -395,6 +403,12 @@ export namespace Submon {
   // job it started for one before keeps no word of the new one back
   export function asked(id: SubmonId): void {
     opened().query("update submons set messages = messages + 1 where id = ?").run(id);
+  }
+
+  // which of its tasks is its latest: how many such messages it was sent
+  export function task_index(id: SubmonId): number {
+    const row = opened().query("select messages from submons where id = ?").get(id);
+    return row === null ? 0 : MESSAGES_ROW.parse(row).messages;
   }
 
   // the report of a device's job it started, kept to deliver to it (key:
