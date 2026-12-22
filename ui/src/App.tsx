@@ -35,7 +35,7 @@ function SignIn(): ReactNode {
       <h1 className="text-4xl font-extrabold tracking-tight">Sign in</h1>
       <p className="text-mid text-pretty">This Monhive server is private. Run{"\u00a0"}<code className="font-mono text-[0.84em] whitespace-nowrap">monhive serve login</code> on the computer it runs on, and type the code it prints here.</p>
       <input type="hidden" name="to" value={location.pathname} />
-      <input className="field font-mono text-xl tracking-[0.3em] placeholder:font-sans placeholder:text-base placeholder:tracking-normal" name="code" inputMode="numeric" autoComplete="one-time-code" autoFocus aria-label="Sign-in code" placeholder="6-digit code" />
+      <input className="field font-mono text-xl tracking-[0.3em] placeholder:font-sans placeholder:text-[1rem] placeholder:tracking-normal" name="code" inputMode="numeric" autoComplete="one-time-code" autoFocus aria-label="Sign-in code" placeholder="6-digit code" />
       <button type="submit" className="pillbtn go w-full">Sign in</button>
     </form>
   );
