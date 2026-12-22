@@ -27,7 +27,12 @@ const BYE = 2000;
 const SENDABLE = FRAME - 1024;
 
 export async function signin(given: string | undefined): Promise<{ url: string; token: string; name: string; work: string }> {
-  const conf = Client.read();
+  let conf;
+  try {
+    conf = Client.read();
+  } catch (err) {
+    Client.fail(err_why(err));
+  }
   const url = Client.server(given, conf);
   const name = conf.name ?? HOST;
   const work = conf.work ?? WORK;

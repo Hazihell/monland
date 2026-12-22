@@ -36,7 +36,7 @@ export const LAUNCH = z.object({
   speed   : z.string(),
   system  : z.string(),
   own     : z.string(),
-  context : z.object({ resume: z.string(), first: BLOCKS, run: BLOCKS.default([]), task: z.string() }),
+  context : z.object({ resume: z.string(), first: BLOCKS, run: BLOCKS.default([]), task: z.string().default("") }),
   cwd     : z.string().nullable(),
   write   : z.boolean(),
   web     : z.number(),
