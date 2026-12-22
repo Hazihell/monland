@@ -23,14 +23,14 @@ function shown_archived(a: Mon): Omit<Mon, "archived"> & { archived: number } {
   return { ...a, archived: a.archived ?? 0 };
 }
 
-function made_mon(x: Sent, tools: Tools): Answer & { mon?: ReturnType<typeof shown_archived> } {
+function made_mon(x: Sent, tools: Tools): Mon | string {
   const fields = Team.fields(x, null);
   const wanted = knobs(x, { overview: false, overview_lines: OVERVIEW_LINES });
   if (typeof fields === "string") {
-    return { error: fields };
+    return fields;
   }
   if (typeof wanted === "string") {
-    return { error: wanted };
+    return wanted;
   }
   const made = Team.add(fields);
   const chat = Chat.open(made.id, tools);
@@ -41,7 +41,7 @@ function made_mon(x: Sent, tools: Tools): Answer & { mon?: ReturnType<typeof sho
   Memory.save(chat.mem);
   const mon = Team.set(made.id, { ...fields, picture: Chat.own_picture(chat, fields.picture) }, null) ?? made;
   Chat.team_soon();
-  return { mon: shown_archived(mon) };
+  return mon;
 }
 
 // Overview as a form sent it, what it didn't send as it was
@@ -75,7 +75,7 @@ function mons_tool(chat: Chat.Chat, args: z.infer<typeof MONS_INPUT>, tools: Too
   if (action === "create") {
     const prompt = (args.prompt ?? "").trim();
     const out = made_mon({ name, about: args.about ?? "", picture: "", prompt: prompt === "" ? Team.default_prompt(name) : prompt }, tools);
-    return out.mon === undefined ? { text: out.error ?? "Not made.", fail: true } : { text: "Made " + line(out.mon).replace(/\.$/, "") + ". Message it to brief it.", fail: false };
+    return typeof out === "string" ? { text: out, fail: true } : { text: "Made " + line(out).replace(/\.$/, "") + ". Message it to brief it.", fail: false };
   }
   const them = Team.by_name(name);
   const there = them === null ? undefined : Chat.get(them.id);
@@ -390,7 +390,7 @@ function left(chat: Chat.Chat, tools: Tools): string[] {
 export const ROUTES: Route[] = [
   posted(/^\/api\/mons$/, body(SENT), (sent, _req, _p, tools) => {
     const out = made_mon(sent, tools);
-    return Response.json(out, { status: out.error === undefined ? 200 : 400 });
+    return typeof out === "string" ? Response.json({ error: out }, { status: 400 }) : Response.json({ mon: shown_archived(out) });
   }, team),
   posted(new RegExp("^/api/mons/" + MON_ID + "$"), body(SENT), (sent, _req, p) => of_mon(p, (chat) => {
     const edited = edit_mon(chat, sent, null);
