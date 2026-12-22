@@ -693,7 +693,7 @@ export namespace ClaudeSub {
       if (msg.type !== "result") {
         continue;
       }
-      windows(msg).forEach(([model, tokens]) => ask.window?.(model, tokens));
+      windows(msg).forEach(([model, tokens]) => ask.window?.(ask.vendor, model, tokens));
       const ok = msg.subtype === "success" && !msg.is_error;
       const why = msg.subtype === "success" ? msg.result : msg.errors.join("; ");
       if (limit_ended(ok && code.cut !== "over", hit, code.over, info)) {

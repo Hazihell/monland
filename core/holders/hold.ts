@@ -226,7 +226,7 @@ export namespace Hold {
       taken   : [],
     };
     const shared = () => h.emit({ k: "shared", ai: AskAI.changed(), limits: Limit.changed() });
-    const call = AskAI.ask({ ...t.ask, server: mcp.url, steer, window: (model, tokens) => h.emit({ k: "window", vendor: "claude-sub", model, tokens }), cached: (line, tokens) => h.emit({ k: "used", tokens, line }) }, (ev) => {
+    const call = AskAI.ask({ ...t.ask, server: mcp.url, steer, window: (vendor, model, tokens) => h.emit({ k: "window", vendor, model, tokens }), cached: (line, tokens) => h.emit({ k: "used", tokens, line }) }, (ev) => {
       if (ev.$ === "Delta") {
         if (h.conn === null) {
           h.unsent.push({ seq: h.out.seq, ev });

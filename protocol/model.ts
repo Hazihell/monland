@@ -27,7 +27,7 @@ export type Ask = Run & {
   no_wait?  : boolean;
   repick?   : () => Run & { account?: string };
   used?     : (tokens: number) => void;
-  window?   : (model: string, tokens: number) => void;
+  window?   : (vendor: Vendor, model: string, tokens: number) => void;
   steer?    : Steer;
   limits?   : number;
   who?      : string;
