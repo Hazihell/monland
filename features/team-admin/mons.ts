@@ -19,7 +19,11 @@ const DIFF_LINES = 120;
 const SENT = z.object({ name: z.string().nullish(), about: z.string().nullish(), picture: z.string().nullish(), prompt: z.string().nullish(), account: z.string().nullish(), overview: z.boolean().nullish(), overview_lines: z.union([z.number(), z.string()]).nullish(), manage: z.boolean().nullish() });
 type Sent = z.infer<typeof SENT>;
 
-function made_mon(x: Sent, tools: Tools): Answer & { mon?: Mon } {
+function shown_archived(a: Mon): Omit<Mon, "archived"> & { archived: number } {
+  return { ...a, archived: a.archived ?? 0 };
+}
+
+function made_mon(x: Sent, tools: Tools): Answer & { mon?: ReturnType<typeof shown_archived> } {
   const fields = Team.fields(x, null);
   const wanted = knobs(x, { overview: false, overview_lines: OVERVIEW_LINES });
   if (typeof fields === "string") {
@@ -37,7 +41,7 @@ function made_mon(x: Sent, tools: Tools): Answer & { mon?: Mon } {
   Memory.save(chat.mem);
   const mon = Team.set(made.id, { ...fields, picture: Chat.own_picture(chat, fields.picture) }, null) ?? made;
   Chat.team_soon();
-  return { mon };
+  return { mon: shown_archived(mon) };
 }
 
 // Overview as a form sent it, what it didn't send as it was
@@ -317,7 +321,7 @@ function team(): Response {
   const mons = Team.all().map((a) => {
     const mem = Chat.get(a.id)?.mem;
     const chat = Chat.get(a.id);
-    return { ...a, archived: a.archived ?? 0, account: a.account || config.PERSONAL, prompt: Team.prompt(a), own: a.prompt !== null, overview: mem?.overview ?? false, overview_lines: mem?.overview_lines ?? OVERVIEW_LINES, manage: chat === undefined ? false : Chat.manages(chat) };
+    return { ...shown_archived(a), account: a.account || config.PERSONAL, prompt: Team.prompt(a), own: a.prompt !== null, overview: mem?.overview ?? false, overview_lines: mem?.overview_lines ?? OVERVIEW_LINES, manage: chat === undefined ? false : Chat.manages(chat) };
   });
   return Response.json({ mons, template: template(), accounts: config.claude_accounts() } satisfies Api["/api/mons"]);
 }
