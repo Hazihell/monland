@@ -1007,7 +1007,7 @@ test.concurrent("a sign-in done in the open app gives a later failure's note, an
   await until("the sign-in refused", off);
   const page = await phone(k, true);
   await page.goto(k.url + "/");
-  const line = page.locator(".set").filter({ hasText: "Claude · personal" });
+  const line = page.getByRole("group", { name: "Claude · personal", exact: true });
   const notes = page.locator("[data-slot=message]").filter({ hasText: "No reply: the sign-in to Claude · personal is off or has ended." });
 
   await page.getByRole("link", { name: "Monhive's settings" }).tap();
@@ -1050,10 +1050,10 @@ test.concurrent("Settings tells when each Claude sign-in ends, in the browser's 
   page.setDefaultTimeout(15000);
   await page.clock.setFixedTime(new Date("2099-03-01T12:00:00Z"));
   await page.goto(k.url + "/settings");
-  const line = (account: string) => page.locator(".set").filter({ hasText: "Claude · " + account });
+  const line = (account: string) => page.getByRole("group", { name: "Claude · " + account, exact: true });
   await line("off").waitFor();
 
-  const seen = async (account: string) => ({ says: await line(account).locator("small").textContent(), warned: await line(account).locator("small svg").count(), sign_in: await line(account).getByRole("button", { name: "Sign in" }).count() });
+  const seen = async (account: string) => ({ says: await line(account).locator("[data-slot=field-description]").textContent(), warned: await line(account).locator("[data-slot=field-description] svg").count(), sign_in: await line(account).getByRole("button", { name: "Sign in" }).count() });
   expect([await seen("far"), await seen("soon"), await seen("close"), await seen("today"), await seen("tomorrow"), await seen("old"), await seen("off")]).toEqual([
     { says: "Signed in till 30 Jun 2099, 09:00.", warned: 0, sign_in: 0 },
     { says: "Its sign-in ends in 4 days, on 5 Mar 2099, 12:30.", warned: 1, sign_in: 1 },

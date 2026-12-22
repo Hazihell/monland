@@ -1,5 +1,5 @@
 import { CheckIcon } from "@phosphor-icons/react";
-import { useState, type CSSProperties, type ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { text_of } from "../../lib/json.ts";
 import type { MonRow } from "../../protocol/app.ts";
 import { post } from "../../lib/post.ts";
@@ -7,9 +7,9 @@ import { BODIES, DETAILS, LOOKS, type Part } from "../../lib/looks.ts";
 import { api } from "./api.ts";
 import { Avatar, look_of, look_text, Outline, type Look as Drawn, type Mood } from "./Avatar.tsx";
 import { Back, useBack } from "./Back.tsx";
+import { Choices, Swatches } from "./Form.tsx";
+import { Button, ToggleGroup, ToggleGroupItem } from "./kit/kit.ts";
 import { MOODS, note, useMonhive } from "./monhive.ts";
-
-type Swatch = CSSProperties & { "--s": string };
 
 const PARTS: Array<[Part, string]> = [["shape", "Shape"], ["eyes", "Eyes"], ["glasses", "Glasses"], ["extra", "Extras"]];
 const TRY: Mood[] = ["idle", "thinking", "working", "writing", "asking", "done", "sleeping"];
@@ -23,14 +23,6 @@ async function save(mon: string, look: Drawn): Promise<string> {
   }
   const out = await post("/api/mons/" + mon, { name: a.name, about: a.about, prompt: a.prompt, picture: look_text(look) });
   return out.error === undefined ? "" : text_of(out.error, "Could not save the look.");
-}
-
-function Colors({ list, on, pick, label }: { list: string[]; on: string; pick: (hex: string) => void; label: string }): ReactNode {
-  return (
-    <div className="swatches cells" role="group" aria-label={label}>
-      {list.map((hex) => <button key={hex} type="button" aria-label={label + " #" + hex} aria-pressed={hex === on} onClick={() => pick(hex)}><i style={{ "--s": "#" + hex } as Swatch} /></button>)}
-    </div>
-  );
 }
 
 // the avatar's editor, opened once the mon is known: every pick shows on
@@ -57,28 +49,24 @@ function Editor({ mon, mon_row }: { mon: string; mon_row: MonRow }): ReactNode {
       <header className="head">
         <Back to={"/m/" + mon + "/edit"} label="Back to its settings" />
         <h1>{mon_row.name}</h1>
-        <button type="button" className="round go" aria-label="Save the look" disabled={saving} onClick={done}><CheckIcon size={22} weight="bold" /></button>
+        <Button size="icon-lg" aria-label="Save the look" disabled={saving} onClick={done}><CheckIcon weight="bold" className="size-5" /></Button>
       </header>
       <div className="scroll">
         <div className="grid place-items-center pt-6 pb-4"><Avatar look={look} mood={mood} size={200} lit /></div>
-        <div className="chips justify-center-safe" role="group" aria-label="Try a mood">
-          {TRY.map((m) => <button key={m} type="button" aria-pressed={m === mood} onClick={() => setMood(m)}>{MOODS[m] === "" ? "Idle" : MOODS[m]}</button>)}
-        </div>
-        <div className="kit">
-          <div className="seg gl mx-5.5 mt-5">
-            {PARTS.map(([key, text]) => <button key={key} type="button" aria-pressed={key === part} onClick={() => setPart(key)}>{text}</button>)}
-          </div>
-          <div className="picks mx-5.5 mt-3">
+        <Choices label="Try a mood" list={TRY.map((m) => [m, MOODS[m] === "" ? "Idle" : MOODS[m]])} on={mood} pick={setMood} loose className="no-scrollbar justify-center-safe overflow-x-auto px-5.5 py-1.5" />
+        <div className="mx-auto grid max-w-99 grid-cols-1 gap-3 px-5.5 pt-3.5">
+          <Choices label="Part" list={PARTS} on={part} pick={setPart} />
+          <ToggleGroup aria-label={PARTS.find(([key]) => key === part)?.[1]} className="grid w-full grid-cols-5" value={[look[part]]} onValueChange={([pick]) => pick !== undefined && setLook({ ...look, [part]: pick })}>
             {LOOKS[part].map((pick) => (
-              <button key={pick} type="button" aria-label={pick} aria-pressed={look[part] === pick} onClick={() => setLook({ ...look, [part]: pick })}>
+              <ToggleGroupItem key={pick} value={pick} aria-label={pick} className="aspect-square h-auto min-w-0 rounded-2xl border-2 border-transparent p-0 text-muted-foreground aria-pressed:border-foreground aria-pressed:bg-transparent aria-pressed:text-foreground [&_svg:not([class*='size-'])]:size-12">
                 {part === "shape" ? <Outline shape={pick} size={48} /> : <Avatar look={{ ...look, [part]: pick }} size={50} />}
-              </button>
+              </ToggleGroupItem>
             ))}
-          </div>
-          <h2 className="label">Body</h2>
-          <Colors list={BODIES} on={look.c} pick={(c) => setLook({ ...look, c })} label="Body color" />
-          <h2 className="label">Detail</h2>
-          <Colors list={DETAILS} on={look.c2} pick={(c2) => setLook({ ...look, c2 })} label="Detail color" />
+          </ToggleGroup>
+          <h2 className="pt-3 font-heading font-medium">Body</h2>
+          <Swatches list={BODIES} on={look.c} pick={(c) => setLook({ ...look, c })} label="Body color" />
+          <h2 className="pt-3 font-heading font-medium">Detail</h2>
+          <Swatches list={DETAILS} on={look.c2} pick={(c2) => setLook({ ...look, c2 })} label="Detail color" />
         </div>
       </div>
     </section>

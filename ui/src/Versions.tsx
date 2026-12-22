@@ -1,17 +1,22 @@
 import { CaretRightIcon, ClockCounterClockwiseIcon } from "@phosphor-icons/react";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { Diff } from "../../lib/diff.ts";
 import { text_of } from "../../lib/json.ts";
 import type { PromptHistory, PromptVersion as Version } from "../../protocol/app.ts";
 import { post } from "../../lib/post.ts";
 import { clock } from "../../lib/time.ts";
 import { api } from "./api.ts";
+import { Group } from "./Form.tsx";
+import {
+  Alert, AlertAction, AlertDescription, Button, CodeBlock, CodeBlockContent, CodeBlockLine, Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle,
+  FieldDescription, Item, ItemContent, ItemDescription, ItemTitle,
+} from "./kit/kit.ts";
 import { note } from "./monhive.ts";
 
 const FIRST = 3;
 
-// each kind of line's class and what a screen reader says for its sign
-const OPS: Record<"-" | "+" | " ", [string | undefined, string | undefined]> = { "-": ["del", "taken out"], "+": ["add", "brought back"], " ": [undefined, undefined] };
+// what a screen reader says for a changed line's sign
+const SIGNS = { "-": "taken out", "+": "brought back" };
 
 async function versions_read(mon: string | null): Promise<PromptHistory | null> {
   const got = await (mon === null ? api("/api/instructions") : api("/api/mons/:id/prompts", { id: mon }));
@@ -30,10 +35,8 @@ function by(v: Version): string {
 
 // a version beside the text now: what a revert takes out, what it brings back
 function Opened({ url, v, now, shut, reverted }: { url: string; v: Version; now: string; shut: () => void; reverted: () => void }): ReactNode {
-  const box = useRef<HTMLDialogElement>(null);
   const [busy, setBusy] = useState(false);
   const hunks = Diff.hunks(now, v.prompt);
-  useEffect(() => box.current?.showModal(), []);
   const revert = () => {
     setBusy(true);
     void post(url, { id: v.id }).then((out) => {
@@ -43,37 +46,44 @@ function Opened({ url, v, now, shut, reverted }: { url: string; v: Version; now:
       }
       note("It is back as it was before " + clock(v.at) + ".");
       reverted();
-      box.current?.close();
+      shut();
     });
   };
   return (
-    <dialog ref={box} className="import gl w-[min(28rem,calc(100vw-2.75rem))]" aria-label="An earlier version" onClose={shut}>
-      <section>
-        <h2>Earlier version</h2>
-        <p className="sub">{by(v)}. {hunks.length === 0 ? "It is the same as the text now." : "Reverting takes out the red lines and brings back the green ones."}</p>
-        {hunks.length === 0 ? null : (
-          <div className="diff">
+    <DialogContent showCloseButton={false} className="max-h-[calc(100dvh-3rem)] grid-rows-[auto_minmax(0,1fr)_auto]">
+      <DialogHeader>
+        <DialogTitle>Earlier version</DialogTitle>
+        <DialogDescription>{by(v)}. {hunks.length === 0 ? "It is the same as the text now." : "Reverting takes out the red lines and brings back the green ones."}</DialogDescription>
+      </DialogHeader>
+      {hunks.length === 0 ? null : (
+        <CodeBlock size="sm">
+          <CodeBlockContent wrap className="data-wrap:wrap-anywhere">
             {hunks.map((h) => (
-              <div key={h.old_line + "." + h.new_line}>
-                <p className="at">Line {h.old_line}</p>
-                {h.lines.map((l, k) => <p key={k} className={OPS[l.op][0]}><i aria-label={OPS[l.op][1]}>{l.op}</i>{l.text}</p>)}
+              <div key={h.old_line + "." + h.new_line} className="not-first:mt-1.5 not-first:border-t not-first:border-dashed not-first:border-border not-first:pt-1.5">
+                <p className="font-sans text-muted-foreground">Line {h.old_line}</p>
+                {h.lines.map((l, k) => (
+                  <CodeBlockLine key={k} variant={l.op === "-" ? "removed" : "default"} className={l.op === "+" ? "bg-ok/12" : "after:content-none"}>
+                    {l.op === " " ? "  " : <><span role="img" aria-label={SIGNS[l.op]}>{l.op}</span> </>}{l.text}
+                  </CodeBlockLine>
+                ))}
               </div>
             ))}
-          </div>
-        )}
-        <div className="acts">
-          <button type="button" className="pillbtn" onClick={() => box.current?.close()}>Close</button>
-          {hunks.length === 0 ? null : <button type="button" className="pillbtn go" disabled={busy} onClick={revert}>{busy ? "Reverting…" : "Revert"}</button>}
-        </div>
-      </section>
-    </dialog>
+          </CodeBlockContent>
+        </CodeBlock>
+      )}
+      <DialogFooter>
+        <DialogClose render={<Button variant="secondary" />}>Close</DialogClose>
+        {hunks.length === 0 ? null : <Button disabled={busy} onClick={revert}>{busy ? "Reverting…" : "Revert"}</Button>}
+      </DialogFooter>
+    </DialogContent>
   );
 }
 
 export function Versions({ mon, title, saved, reverted }: { mon: string | null; title: string; saved: number; reverted: (prompt: string) => void }): ReactNode {
   const url = mon === null ? "/api/instructions" : "/api/mons/" + mon + "/prompts";
   const [got, setGot] = useState<PromptHistory | null | undefined>(undefined);
-  const [open, setOpen] = useState<Version | null>(null);
+  const [open, setOpen] = useState(false);
+  const [version, setVersion] = useState<Version | null>(null);
   const [all, setAll] = useState(false);
   const [read, setRead] = useState(0);
   useEffect(() => {
@@ -82,24 +92,28 @@ export function Versions({ mon, title, saved, reverted }: { mon: string | null; 
   const shown = got == null ? [] : all ? got.versions : got.versions.slice(0, FIRST);
   const now = new Set(got?.prompt.split("\n"));
   return (
-    <>
-      <h2 className="label">{title}</h2>
+    <Group title={title}>
       {got === undefined ? null
-        : got === null ? <p className="lede">Could not read it. <button type="button" className="font-semibold text-act-ink underline" onClick={() => setRead(read + 1)}>Try again</button></p>
-        : got.versions.length === 0 ? <p className="lede">None yet. Each change keeps the text before here.</p>
+        : got === null ? <Alert variant="destructive"><AlertDescription>Could not read it.</AlertDescription><AlertAction><Button variant="secondary" size="xs" onClick={() => setRead(read + 1)}>Try again</Button></AlertAction></Alert>
+        : got.versions.length === 0 ? <FieldDescription>None yet. Each change keeps the text before here.</FieldDescription>
         : (
-          <nav className="places versions" aria-label={title}>
+          <nav className="flex flex-col items-start gap-1" aria-label={title}>
             {shown.map((v) => (
-              <button key={v.id} type="button" className="item go" onClick={() => { setOpen(v); setRead(read + 1); }}>
-                <ClockCounterClockwiseIcon size={20} />
-                <p><span>{preview(v, now)}</span><small>{by(v)}</small></p>
-                <CaretRightIcon size={16} className="self-center" />
-              </button>
+              <Item key={v.id} size="xs" className="-mx-3 w-[calc(100%+--spacing(6))] flex-nowrap text-left hover:bg-muted" render={<button type="button" />} onClick={() => { setVersion(v); setOpen(true); setRead(read + 1); }}>
+                <ClockCounterClockwiseIcon size={20} className="shrink-0 text-muted-foreground" />
+                <ItemContent className="min-w-0">
+                  <ItemTitle className="font-normal">{preview(v, now)}</ItemTitle>
+                  <ItemDescription>{by(v)}</ItemDescription>
+                </ItemContent>
+                <CaretRightIcon size={16} className="shrink-0 text-muted-foreground" />
+              </Item>
             ))}
-            {got.versions.length > FIRST ? <button type="button" className="more" onClick={() => setAll(!all)}>{all ? "Show fewer" : "Show all " + got.versions.length}</button> : null}
+            {got.versions.length > FIRST ? <Button variant="link" size="sm" className="px-0 text-act-ink" onClick={() => setAll(!all)}>{all ? "Show fewer" : "Show all " + got.versions.length}</Button> : null}
           </nav>
         )}
-      {open === null || got == null ? null : <Opened url={url} v={open} now={got.prompt} shut={() => setOpen(null)} reverted={() => { reverted(open.prompt); setRead(read + 1); }} />}
-    </>
+      <Dialog open={open} onOpenChange={setOpen}>
+        {version === null || got == null ? null : <Opened key={version.id} url={url} v={version} now={got.prompt} shut={() => setOpen(false)} reverted={() => { reverted(version.prompt); setRead(read + 1); }} />}
+      </Dialog>
+    </Group>
   );
 }
