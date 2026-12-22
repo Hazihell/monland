@@ -1,3 +1,4 @@
+import { z } from "zod";
 import { type Ask, type Back, type Block, broke, BUSY, type Emit, type End, type Entry, type Event, type Failure, type Item, type Out, type Say, type Spec, type Step, TOO_LONG, TRIES, type ModelCall, type Use, type VendorApi } from "../../protocol/model.ts";
 import { Anthropic } from "./anthropic.ts";
 import { OpenAI } from "./openai.ts";
@@ -9,10 +10,11 @@ import { DeviceTools } from "../devices/devices.ts";
 import { Prefix, type Flight } from "./prefix.ts";
 import { Prompts } from "../team/team.ts";
 import * as config from "../config/config.ts";
-import { err_why } from "../../lib/err.ts";
+import { err_why, misread } from "../../lib/err.ts";
 import { limit_reset } from "../../lib/time.ts";
-import { get, parse, text_of } from "../../lib/json.ts";
+import { get, parse, rec, text_of } from "../../lib/json.ts";
 import { backoff } from "../../lib/wait.ts";
+import { json_as } from "../write/write.ts";
 
 type Doing = {
   ask   : Ask;
@@ -27,13 +29,10 @@ type Room = { holders: number; retrying: number; wait: Array<() => void> };
 
 type Seat = { model: string; room: string; yields: boolean; held: boolean };
 
-type Part = { type: string; text?: string; mimeType?: string; data?: string };
-
-type Listed = { tools: { name: string; description: string; inputSchema: object }[]; notes?: unknown };
-
-type Called = { content: Part[]; isError?: boolean };
-
-type Rpc = { "tools/list": Listed; "tools/call": Called };
+// what the holder's tool server answers (Hold's, over MCP)
+const ANSWER = z.object({ result: z.unknown(), error: z.object({ message: z.string() }).optional() });
+const LISTED = z.object({ tools: z.array(z.object({ name: z.string(), description: z.string(), inputSchema: z.custom<object>(rec) })), notes: z.array(z.string()).default([]) });
+const CALLED = z.object({ content: z.array(z.object({ type: z.string(), text: z.string().optional(), mimeType: z.string().optional(), data: z.string().optional() })), isError: z.boolean().default(false) });
 
 const MAX   = 128000;
 
@@ -449,18 +448,14 @@ export namespace Api {
     if (!run.ask.server) {
       return { tools: [], notes: [] };
     }
-    const list = await rpc(run.ask.server, run.abort.signal, "tools/list", { notes: true });
+    const list = await rpc(run.ask.server, run.abort.signal, "tools/list", { notes: true }, LISTED);
     const tools = list.tools.map((t) => ({ name: t.name, info: t.description, schema: t.inputSchema }));
-    return { tools, notes: notes_of(list) };
+    return { tools, notes: list.notes };
   }
 
   // the notes alone, for a caller that lists the tools itself (ClaudeSub)
   export async function notes(server: string, signal: AbortSignal): Promise<string[]> {
-    return notes_of(await rpc(server, signal, "tools/list", { notes: true }));
-  }
-
-  function notes_of(list: Listed): string[] {
-    return Array.isArray(list.notes) ? list.notes.map(String) : [];
+    return (await rpc(server, signal, "tools/list", { notes: true }, LISTED)).notes;
   }
 
   // the request's blocks with the tools' notes before its last
@@ -477,12 +472,12 @@ export namespace Api {
   }
 
   async function call(run: Doing, name: string, input: unknown): Promise<Out> {
-    const res = await rpc(run.ask.server, run.abort.signal, "tools/call", { name, arguments: input });
+    const res = await rpc(run.ask.server, run.abort.signal, "tools/call", { name, arguments: input }, CALLED);
     const imgs = res.content.flatMap((part) => (part.type === "image" ? [{ type: part.mimeType ?? "", data: part.data ?? "" }] : []));
-    return { text: show(res.content), fail: res.isError === true, imgs };
+    return { text: show(res.content), fail: res.isError, imgs };
   }
 
-  async function rpc<M extends keyof Rpc>(server: string, signal: AbortSignal, method: M, params: unknown): Promise<Rpc[M]> {
+  async function rpc<T>(server: string, signal: AbortSignal, method: string, params: unknown, result: z.ZodType<T>): Promise<T> {
     const res = await fetch(server, {
       method  : "POST",
       headers : { "content-type": "application/json" },
@@ -490,11 +485,15 @@ export namespace Api {
       signal,
       timeout : false,
     } as RequestInit);
-    const msg = (await res.json()) as { result: Rpc[M]; error?: { message: string } };
+    const msg = json_as("the answer to " + method, ANSWER, await res.text());
     if (msg.error) {
       throw new Error(method + ": " + msg.error.message);
     }
-    return msg.result;
+    const got = result.safeParse(msg.result);
+    if (!got.success) {
+      throw new Error("this version can't read the answer to " + method + ": " + misread(got.error));
+    }
+    return got.data;
   }
 
 }

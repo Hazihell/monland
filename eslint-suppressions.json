@@ -9,11 +9,6 @@
       "count": 1
     }
   },
-  "core/model/api.ts": {
-    "no-restricted-syntax": {
-      "count": 1
-    }
-  },
   "core/model/code.ts": {
     "no-restricted-syntax": {
       "count": 1
