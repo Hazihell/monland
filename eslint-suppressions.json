@@ -94,11 +94,6 @@
       "count": 1
     }
   },
-  "ui/src/Owned.tsx": {
-    "no-restricted-syntax": {
-      "count": 1
-    }
-  },
   "ui/src/view.ts": {
     "no-restricted-syntax": {
       "count": 1

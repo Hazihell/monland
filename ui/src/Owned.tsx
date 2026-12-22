@@ -2,11 +2,9 @@ import { ArrowDownIcon, ArrowUpIcon, XIcon } from "@phosphor-icons/react";
 import { Fragment, useEffect, type ReactNode } from "react";
 import { create } from "zustand";
 import { err_why } from "../../lib/err.ts";
-import { text_of } from "../../lib/json.ts";
 import { is_vendor, LABELS, Pick, VENDORS, type Vendor } from "../../lib/pick.ts";
 import type { KeyRow as Key, SettingRow as Row, SettingsPage as Page } from "../../protocol/app.ts";
-import { post } from "../../lib/post.ts";
-import { api } from "./api.ts";
+import { api, failure, posting } from "./api.ts";
 import { holds, note } from "./monhive.ts";
 
 // the server's settings as it last gave them, and over them what was
@@ -55,6 +53,9 @@ const GROUPS: Array<[string, string[]]> = [
 
 const SAVED = ["thinking", "vendors", "models", "default_model", "summary_model", "summary_context", "archive_days", "worktree_days"];
 
+const OFFERED = ["vendors", "models"];
+const REFUSED_OVER: Partial<Record<string, string[]>> = { default_model: [...OFFERED, "profiles"], summary_model: [...OFFERED, "profiles"], profiles: OFFERED };
+
 function list(text: string): string[] {
   return text.split(",").map((x) => x.trim()).filter((x) => x !== "");
 }
@@ -94,13 +95,27 @@ function soon(): void {
   CHAIN = last;
 }
 
-function change(to: Partial<Draft>, key: string | null, now = false): void {
+// a profile still being made (no name or no model yet) holds the profiles' save
+function making(s: Draft): boolean {
+  return s.profs?.some(([name, models]) => name.trim() === "" || models.length === 0) ?? false;
+}
+
+function still_bad(s: Draft, changed: string[]): Draft["bad"] {
+  const sent = making(s) ? changed.filter((k) => k !== "profiles") : changed;
+  return Object.fromEntries(Object.entries(s.bad).filter(([k]) => !changed.includes(k) && !(REFUSED_OVER[k] ?? []).some((x) => sent.includes(x))));
+}
+
+function changed(was: Draft, now: Draft): string[] {
+  const differ = (a: Record<string, unknown>, b: Record<string, unknown>) => Object.keys({ ...a, ...b }).filter((k) => a[k] !== b[k]);
+  const reset = [...was.unset, ...now.unset].filter((k) => was.unset.includes(k) !== now.unset.includes(k));
+  return [...reset, ...differ(was.set, now.set), ...differ(was.lists, now.lists), ...differ(was.keys, now.keys).map((k) => "key." + k), ...(was.profs === now.profs ? [] : ["profiles"])];
+}
+
+function change(to: Partial<Draft>, now = false): void {
   const s = useSet.getState();
-  const bad = { ...s.bad };
-  if (key !== null) {
-    delete bad[key];
-  }
-  useSet.setState({ ...to, bad, unset: s.unset.filter((k) => k !== key) });
+  const next = { ...s, ...to };
+  const keys = changed(s, next);
+  useSet.setState({ ...next, bad: still_bad(next, keys), unset: s.unset.filter((k) => !keys.includes(k)) });
   if (now) {
     soon();
   }
@@ -131,45 +146,41 @@ async function save(): Promise<void> {
       keys[k.name] = typed;
     }
   }
-  const bad = { ...s.bad };
-  // a profile still being made (no name or no model yet) waits
   let profiles: Record<string, string[]> | undefined;
-  if (page.profiles !== null && s.profs !== null) {
+  if (page.profiles !== null && s.profs !== null && !("profiles" in s.bad)) {
     const now = s.profs.map(([name, models]): [string, string[]] => [name.trim(), models]);
     const all = now.map(([name]) => name);
-    const making = all.includes("") || now.some(([, models]) => models.length === 0);
     const twice = all.some((name, k) => name !== "" && all.indexOf(name) !== k);
-    twice ? (bad.profiles = "Two profiles have the same name.") : delete bad.profiles;
-    profiles = making || twice || JSON.stringify(Object.fromEntries(now)) === JSON.stringify(page.profiles) ? undefined : Object.fromEntries(now);
+    if (twice) {
+      useSet.setState({ bad: { ...s.bad, profiles: "Two profiles have the same name." } });
+    }
+    profiles = making(s) || twice || JSON.stringify(Object.fromEntries(now)) === JSON.stringify(page.profiles) ? undefined : Object.fromEntries(now);
   }
-  useSet.setState({ bad });
-  const many = Object.keys(set).length + Object.keys(keys).length + (profiles === undefined ? 0 : 1);
-  if (many === 0) {
+  const sent = [...Object.keys(set), ...Object.keys(keys).map((k) => "key." + k), ...(profiles === undefined ? [] : ["profiles"])];
+  if (sent.length === 0) {
     return;
   }
-  const out = await post("/api/settings", { version: page.version, set, keys, ...(profiles === undefined ? {} : { profiles }) });
+  const got = await api("/api/settings", { init: posting({ version: page.version, set, keys, profiles }) });
   const t = useSet.getState();
-  if (out.ok !== true) {
-    const key = out.key === undefined ? null : text_of(out.key, "null");
-    if (key === null) {
-      note(text_of(out.error, "Could not save."));
+  if (!got.ok) {
+    if (got.refused === null) {
+      note(failure(got));
       return;
     }
-    // the others go on without it
-    useSet.setState({ bad: { ...t.bad, [key]: text_of(out.error, "Could not save.") } });
-    if (many > 1) {
+    useSet.setState({ bad: still_bad({ ...t, bad: { ...t.bad, [got.refused]: failure(got) } }, changed(s, t)) });
+    if (sent.length > 1 && sent.includes(got.refused)) {
       soon();
     }
     return;
   }
-  // what changed since this save was sent stays as it was left
+  // what was refused before, or changed since this save was sent, stays as it was left
   const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
   useSet.setState({
-    page  : { $: "ready", page: out as unknown as Page },
-    set   : Object.fromEntries(Object.entries(t.set).filter(([k, x]) => x !== s.set[k])),
-    lists : Object.fromEntries(Object.entries(t.lists).filter(([k, x]) => !same(x, s.lists[k]))),
-    keys  : Object.fromEntries(Object.entries(t.keys).filter(([k, x]) => x !== s.keys[k])),
-    unset : t.unset.filter((k) => !s.unset.includes(k)),
+    page  : { $: "ready", page: got.data },
+    set   : Object.fromEntries(Object.entries(t.set).filter(([k, x]) => k in s.bad || x !== s.set[k])),
+    lists : Object.fromEntries(Object.entries(t.lists).filter(([k, x]) => k in s.bad || !same(x, s.lists[k]))),
+    keys  : Object.fromEntries(Object.entries(t.keys).filter(([k, x]) => "key." + k in s.bad || x !== s.keys[k])),
+    unset : t.unset.filter((k) => k in s.bad || !s.unset.includes(k)),
     profs : profiles !== undefined && same(t.profs, s.profs) ? null : t.profs,
   });
 }
@@ -181,7 +192,7 @@ function Err({ at }: { at: string }): ReactNode {
 
 // back to the default, for a setting that isn't on it
 function Reset({ keys, what, text = "Reset" }: { keys: string[]; what: string; text?: string }): ReactNode {
-  return <button type="button" className="pillbtn small end" aria-label={text + " " + what} onClick={() => { useSet.setState((s) => ({ unset: [...new Set([...s.unset, ...keys])], set: Object.fromEntries(Object.entries(s.set).filter(([k]) => !keys.includes(k))), lists: Object.fromEntries(Object.entries(s.lists).filter(([k]) => !keys.includes(k))) })); soon(); }}>{text}</button>;
+  return <button type="button" className="pillbtn small end" aria-label={text + " " + what} onClick={() => { useSet.setState((s) => ({ unset: [...new Set([...s.unset, ...keys])], bad: still_bad(s, keys), set: Object.fromEntries(Object.entries(s.set).filter(([k]) => !keys.includes(k))), lists: Object.fromEntries(Object.entries(s.lists).filter(([k]) => !keys.includes(k))) })); soon(); }}>{text}</button>;
 }
 
 // one column per family of models, its vendors in the head and its models
@@ -200,7 +211,7 @@ function Models(): ReactNode {
       fam.labels.push(...labels.filter((l) => !fam.labels.includes(l)));
     }
   }
-  const flip = (key: string, all: string[], x: string, on: boolean) => change({ lists: { ...s.lists, [key]: on ? [...all, x] : all.filter((y) => y !== x) } }, key, true);
+  const flip = (key: string, all: string[], x: string, on: boolean) => change({ lists: { ...s.lists, [key]: on ? [...all, x] : all.filter((y) => y !== x) } }, true);
   const box = (key: string, all: string[], x: string, dim: boolean) => (
     <label key={x} className={"opt" + (dim ? " off" : "")}><input type="checkbox" checked={all.includes(x)} onChange={(ev) => flip(key, all, x, ev.target.checked)} /> {x}</label>
   );
@@ -241,7 +252,7 @@ function Picked({ at }: { at: string }): ReactNode {
     parts.push(["speed", m?.speeds ?? [], speed]);
   }
   const pick = (field: (typeof parts)[number][0], to: string) => {
-    change({ set: { ...s.set, [at]: Pick.mend({ vendor, model, effort, speed, [field]: to }, models, profiles) } }, at, true);
+    change({ set: { ...s.set, [at]: Pick.mend({ vendor, model, effort, speed, [field]: to }, models, profiles) } }, true);
   };
   return (
     <div className="set">
@@ -268,7 +279,7 @@ function Plain({ at }: { at: string }): ReactNode {
     return (
       <label className="set">
         <span>{name}<small>{about}</small></span>
-        <input type="checkbox" role="switch" className="switch" checked={value_of(s, at) === "on"} onChange={(ev) => change({ set: { ...s.set, [at]: ev.target.checked ? "on" : "off" } }, at, true)} />
+        <input type="checkbox" role="switch" className="switch" checked={value_of(s, at) === "on"} onChange={(ev) => change({ set: { ...s.set, [at]: ev.target.checked ? "on" : "off" } }, true)} />
         <Err at={at} />
       </label>
     );
@@ -276,7 +287,7 @@ function Plain({ at }: { at: string }): ReactNode {
   return (
     <label className="set">
       <span>{name}<small>{about}</small></span>
-      <input className="field" type="number" inputMode="numeric" {...RANGE[at]} step={1} value={value_of(s, at)} placeholder={r?.def} onChange={(ev) => change({ set: { ...s.set, [at]: ev.target.value } }, at)} onBlur={soon} />
+      <input className="field" type="number" inputMode="numeric" {...RANGE[at]} step={1} value={value_of(s, at)} placeholder={r?.def} onChange={(ev) => change({ set: { ...s.set, [at]: ev.target.value } })} onBlur={soon} />
       {r?.from === "file" ? <Reset keys={[at]} what={name} /> : null}
       <Err at={at} />
     </label>
@@ -288,12 +299,12 @@ function Profiles(): ReactNode {
   const s = useSet();
   const profs = profs_of(s);
   const offered = Pick.models(VENDORS.filter((v) => listed(s, "vendors").includes(v)), listed(s, "models"));
-  const put = (next: Array<[string, string[]]>, now = true) => change({ profs: next }, "profiles", now);
+  const put = (next: Array<[string, string[]]>, now = true) => change({ profs: next }, now);
   const edit = (i: number, to: (models: string[]) => string[]) => put(profs.map(([name, models], k): [string, string[]] => [name, k === i ? to([...models]) : models]));
   const renamed = (i: number, to: string) => {
     const was = profs[i][0].trim();
     const set = Object.fromEntries(["default_model", "summary_model"].filter((k) => was !== "" && to.trim() !== "" && value_of(s, k) === was).map((k) => [k, to.trim()]));
-    change({ profs: profs.map(([name, models], k): [string, string[]] => [k === i ? to : name, models]), set: { ...s.set, ...set } }, "profiles");
+    change({ profs: profs.map(([name, models], k): [string, string[]] => [k === i ? to : name, models]), set: { ...s.set, ...set } });
   };
   return (
     <div className="set">
@@ -338,7 +349,7 @@ function Secret({ k }: { k: Key }): ReactNode {
   return (
     <label className="set">
       <span>{name}<small>{about}</small></span>
-      <input className="field" type="password" autoComplete="new-password" placeholder="Paste a new key to set it" spellCheck={false} autoCapitalize="off" value={s.keys[k.name] ?? ""} onChange={(ev) => change({ keys: { ...s.keys, [k.name]: ev.target.value } }, "key." + k.name)} onBlur={soon} />
+      <input className="field" type="password" autoComplete="new-password" placeholder="Paste a new key to set it" spellCheck={false} autoCapitalize="off" value={s.keys[k.name] ?? ""} onChange={(ev) => change({ keys: { ...s.keys, [k.name]: ev.target.value } })} onBlur={soon} />
       <small>{k.from === "file" ? <>Set{k.tail === "" ? "" : <>, ending in <code>{k.tail}</code></>}.</> : "Not set"}</small>
       {k.from === "file" && !s.unset.includes("key." + k.name) ? <Reset keys={["key." + k.name]} what={name} text="Remove" /> : null}
       <Err at={"key." + k.name} />
