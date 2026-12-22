@@ -17,7 +17,7 @@
     "ui": "@/kit/ui",
     "lib": "@/kit/ui",
     "hooks": "@/kit/ui",
-    "utils": "@/kit/ui/utils"
+    "utils": "cn"
   },
   "menuColor": "default",
   "menuAccent": "subtle",
