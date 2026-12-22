@@ -214,7 +214,7 @@ export namespace ClaudeSub {
         await q.initializationResult();
         await Bun.sleep(LIST_SETTLE);
         const rows = (await q.reinitialize()).models.map((row) => ({ ...row, id: row.resolvedModel ?? row.value }));
-        const models = new Map(rows.map((row): [string, Model] => [row.id, { label: Anthropic.label(row.id), id: row.id, speeds: ["slow"], efforts: row.supportsEffort === true ? row.supportedEffortLevels ?? null : [], effort: null, window: null }]));
+        const models = new Map(rows.map((row): [string, Model] => [row.id, { label: Anthropic.label(row.id), name: /\d/.test(row.displayName) ? row.displayName : Anthropic.label(row.id), id: row.id, speeds: ["slow"], efforts: row.supportsEffort === true ? row.supportedEffortLevels ?? null : [], effort: null, window: null }]));
         return { models: [...models.values()], latest: Object.fromEntries(rows.filter((row) => row.value !== row.id).map((row) => [row.value, Anthropic.label(row.id)])) };
       } finally {
         box.close();

@@ -65,6 +65,7 @@ const LEVELS = z.record(z.string(), z.unknown()).catch({}).transform((levels) =>
 
 const ROWS = z.object({ data: z.array(z.object({
   id               : z.string(),
+  display_name     : TEXT,
   lifecycle        : TEXT,
   line             : TEXT,
   max_input_tokens : COUNT,
@@ -443,7 +444,7 @@ export namespace Anthropic {
       });
       const first = latest[DEFAULT_LINE] ?? rows.map((row) => label(row.id))[0];
       return {
-        models : rows.map((row): Model => ({ label: label(row.id), id: row.id, speeds: ["slow", "fast"], efforts: row.capabilities?.effort ?? null, effort: null, window: row.max_input_tokens ?? null })),
+        models : rows.map((row): Model => ({ label: label(row.id), name: row.display_name ?? label(row.id), id: row.id, speeds: ["slow", "fast"], efforts: row.capabilities?.effort ?? null, effort: null, window: row.max_input_tokens ?? null })),
         latest : first === undefined ? {} : { default: first, ...latest },
       };
     },

@@ -48,7 +48,7 @@ export namespace Settings {
       return { name, from, tail: tail(from === "env" ? config.section("keys")[name] : keys[name] ?? "") };
     });
     const profiles = config.config_set_by("profiles") !== null ? null : file.profiles ?? {};
-    return { version: snap.version, release: VERSION, settings, keys: shown, profiles, offer: Models.offer_all(), error, none: config.config_none() };
+    return { version: snap.version, release: VERSION, settings, keys: shown, profiles, models: Models.page(), error, none: config.config_none() };
   }
 
   function tail(key: string): string {
@@ -188,14 +188,17 @@ export namespace Settings {
 
   function unoffered({ offer: allowed, default_model, summary_model }: ReturnType<typeof config.config_make>["models"], changes: Partial<config.File>): { error: string; key: string } | null {
     const offer = { ...Models.offer_all(), ...allowed };
+    const was = config.section("models");
+    const saved = [was.default_model, was.summary_model, ...Object.values(was.offer.profiles).flat()].map(Pick.vendor_model);
+    const refused = (pick: Parameters<typeof Pick.refused>[0]) => Pick.refused(pick, offer, saved.includes(Pick.vendor_model(pick)));
     for (const [key, pick] of Object.entries({ default_model, summary_model })) {
-      const why = key in changes && pick.profile === undefined ? Pick.refused(pick, offer) : null;
+      const why = key in changes && pick.profile === undefined ? refused(pick) : null;
       if (why !== null) {
         return { error: why + ".", key };
       }
     }
     for (const [name, falls] of "profiles" in changes ? Object.entries(offer.profiles) : []) {
-      const why = falls.map((fall) => Pick.refused(fall, offer)).find((no) => no !== null);
+      const why = falls.map(refused).find((no) => no !== null);
       if (why !== undefined) {
         return { error: "profile " + JSON.stringify(name) + ": " + why + ".", key: "profiles" };
       }

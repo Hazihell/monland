@@ -93,7 +93,7 @@ export const fake = {
     const r = (await (await fetch(CONTROL + "/last?match=" + encodeURIComponent(match))).json()) as { log: Array<{ said: Array<{ role: string; text: string }> }> };
     return r.log[0]?.said ?? [];
   },
-  async list(vendor: Vendor, own: string, models: string[] | null, wait = 0): Promise<void> {
+  async list(vendor: Vendor, own: string, models: string[] | "garbled" | null, wait = 0): Promise<void> {
     await fetch(CONTROL + "/models", { method: "POST", body: JSON.stringify({ vendor, own, models, wait }) });
   },
   // the usage limits a test's order set to reset at until reset now

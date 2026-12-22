@@ -3,13 +3,13 @@ import { Pick, type Model, type Offer } from "../../lib/pick.ts";
 
 const levels = ["low", "medium", "high"];
 
-const claude = (label: string, more: Partial<Model> = {}): Model => ({ label, id: "claude-" + label.replaceAll(".", "-"), speeds: ["slow"], efforts: levels, effort: null, window: null, ...more });
+const claude = (label: string, more: Partial<Model> = {}): Model => ({ label, name: label.charAt(0).toUpperCase() + label.slice(1).replace("-", " "), id: "claude-" + label.replaceAll(".", "-"), speeds: ["slow"], efforts: levels, effort: null, window: null, ...more });
 
 const OFFER: Offer = {
   vendors: ["claude-sub", "claude-api", "openai-api"], hidden: ["sonnet-7"], profiles: {},
   listed: {
     "claude-sub": { models: [claude("opus-7.1"), claude("sonnet-7.1"), claude("sonnet-7"), claude("haiku-7", { efforts: [] })], latest: { default: "opus-7.1", opus: "opus-7.1", sonnet: "sonnet-7.1" } },
-    "openai-api": { models: [{ label: "gpt-9-vega", id: "gpt-9-vega", speeds: ["slow", "fast"], efforts: null, effort: null, window: null }], latest: { default: "gpt-9-vega" } },
+    "openai-api": { models: [{ label: "gpt-9-vega", name: "GPT-9-Vega", id: "gpt-9-vega", speeds: ["slow", "fast"], efforts: null, effort: null, window: null }], latest: { default: "gpt-9-vega" } },
   },
 };
 
@@ -93,6 +93,24 @@ test("a saved pick of a model no longer listed, or hidden since, stays as it was
   expect(Pick.label(Pick.load({ vendor: "gone", model: "opus-7.1", effort: "", speed: "slow" }, OFFER, def))).toBe("claude-sub:latest-default::slow");
 });
 
+test("a family reads as what it stands for now, in its vendor's own words, and an exact model by its label", () => {
+  const read = (text: string) => Pick.title(pick(text), OFFER);
+  expect(["claude-sub:latest-opus::slow", "claude-sub:latest-default::slow", "openai-api:latest-default::slow", "claude-api:latest-opus::slow", "claude-sub:opus-7.1::slow"].map(read)).toEqual(["Opus, latest: 7.1", "Default: Opus 7.1", "Default: GPT-9-Vega", "Opus, latest", "opus-7.1"]);
+});
+
+test("a pick that isn't among those offered says why, unless its vendor has no list to tell", () => {
+  const why = (text: string) => Pick.note(pick(text), OFFER);
+  expect(["claude-sub:opus-7.1::slow", "claude-sub:opus-6::slow", "claude-sub:latest-lute::slow", "claude-sub:sonnet-7::slow", "claude-api:opus-6::slow"].map(why)).toEqual([null, "not listed now", "not listed now", "hidden", null]);
+});
+
+test("where a vendor tells no efforts, those its provider's other vendor tells for the same model are offered, with the pick's own", () => {
+  const luna = { label: "gpt-9-vega", name: "GPT-9-Vega", id: "gpt-9-vega", speeds: ["slow"], efforts: ["low", "high"], effort: "low", window: null };
+  const offer: Offer = { ...OFFER, listed: { ...OFFER.listed, "openai-sub": { models: [luna], latest: { default: "gpt-9-lyra" } } } };
+  expect(Pick.parts(pick("openai-api:latest-default::slow"), "effort", offer)).toEqual(["default", "low", "high"]);
+  expect(Pick.parts(pick("openai-api:gpt-9-vega:turbo:slow"), "effort", offer)).toEqual(["default", "low", "high", "turbo"]);
+  expect(Pick.parts(pick("openai-api:gpt-9-vega:turbo:slow"), "effort", OFFER)).toEqual(["default", "turbo"]);
+});
+
 test("a pick whose field changed to one its other fields don't go with moves those to what its vendor and model have", () => {
   const mend = (vendor: string, model: string, effort: string, speed: string) => Pick.mend({ vendor, model, effort, speed }, OFFER, ["duo"]);
   expect(mend("claude-sub", "gpt-9-vega", "none", "fast")).toBe("claude-sub:latest-default::slow");
@@ -100,4 +118,5 @@ test("a pick whose field changed to one its other fields don't go with moves tho
   expect(mend("openai-api", "gpt-9-vega", "high", "fast")).toBe("openai-api:gpt-9-vega:high:fast");
   expect(mend("duo", "gpt-9-vega", "high", "fast")).toBe("duo");
   expect(mend("gone", "gpt-9-vega", "high", "fast")).toBe("gone:gpt-9-vega:high:fast");
+  expect(mend("claude-api", "gpt-9-vega", "high", "fast")).toBe("claude-api:latest-default::slow");
 });

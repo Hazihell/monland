@@ -2,7 +2,7 @@ import { afterAll, beforeAll, expect, test } from "bun:test";
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { chromium, type Browser, type Locator, type Page } from "playwright-core";
-import { chat, fake, gate, said, SUB, tag, Monhive, repo, until, waiting } from "../rig.ts";
+import { chat, fake, gate, ROOT, said, SUB, tag, Monhive, repo, until, waiting } from "../rig.ts";
 
 let browser: Browser;
 
@@ -1137,5 +1137,94 @@ test.concurrent("a default model refused over its profile stays, and is said to 
   await page.getByRole("button", { name: "Reset Default model" }).click();
   go();
   await until("the profile gone and the default reset", async () => (await saved()).join(" ") === "on  default");
+  await k.kill();
+});
+
+test.concurrent("the picker says what a family's latest stands for, moves it to a new model and offers that one as soon as it's listed, and keeps a picked one listed no more, marked and still asked for", async () => {
+  const key = "sk-ant-api03-test-" + tag();
+  const pick = "claude-api:latest-opus:low:slow";
+  const k = await Monhive.up({ vendors: "claude-api", default_model: pick, summary_model: pick }, ROOT, { anthropic: key });
+  const page = await phone(k, true);
+  const list = async (...ids: string[]) => {
+    await fake.list("claude-api", key, ids);
+    await k.api("POST", "/api/models");
+  };
+  await page.goto(k.url + "/m/" + k.mon);
+  await page.getByRole("textbox", { name: "Message Monhive" }).focus();
+  await page.getByRole("button", { name: "Opus, latest: 7.1 · low" }).waitFor();
+
+  await list("claude-opus-7-2", "claude-opus-7-1");
+  await page.getByRole("button", { name: "Opus, latest: 7.2 · low" }).tap();
+  const picker = page.getByRole("menu", { name: "Model and memory" });
+  await picker.getByRole("menuitemradio", { name: "Opus, latest: 7.2", checked: true }).waitFor();
+  await picker.getByRole("menuitemradio", { name: "opus-7.2", exact: true }).tap();
+  await page.getByRole("button", { name: "opus-7.2 · low" }).tap();
+
+  await list("claude-opus-7-1");
+  await picker.getByRole("menuitemradio", { name: "opus-7.2 not listed now", checked: true }).waitFor();
+  await page.keyboard.press("Escape");
+  const said = "still there " + tag();
+  await k.tell(said);
+  expect((await until("its call", async () => (await fake.seen(said))[0])).model).toBe("claude-opus-7-2");
+  await k.kill();
+});
+
+test.concurrent("an effort is typed in the picker and in Settings where the vendor tells none, and sent as typed", async () => {
+  const k = await Monhive.up({ vendors: "openai-api", default_model: "openai-api:latest-default::slow" });
+  const page = await phone(k, true);
+  await page.goto(k.url + "/m/" + k.mon);
+  await page.getByRole("textbox", { name: "Message Monhive" }).focus();
+  await page.getByRole("button", { name: "Default: gpt-9-vega · default" }).tap();
+  await page.getByRole("textbox", { name: "Other effort" }).tap();
+  await page.keyboard.type("turbo");
+  await page.keyboard.press("Enter");
+  await page.getByRole("button", { name: "Default: gpt-9-vega · turbo" }).waitFor();
+  const said = "how hard " + tag();
+  await k.tell(said);
+  await until("its call", async () => (await fake.seen(said))[0]);
+  expect(await fake.body(said)).toMatchObject({ model: "gpt-9-vega", reasoning: { effort: "turbo" } });
+
+  await page.goto(k.url + "/settings");
+  const effort = page.getByRole("combobox", { name: "Effort" }).first();
+  await effort.fill("mighty");
+  await effort.blur();
+  await until("the default's effort saved", async () => JSON.stringify((await k.api("GET", "/api/settings")).json).includes("openai-api:latest-default:mighty:slow"));
+  await k.kill();
+});
+
+test.concurrent("Settings refreshes the lists and says when one failed, offers what is new, hides a model and shows it again, and keeps a default listed no more as its effort changes", async () => {
+  const key = "sk-ant-api03-test-" + tag();
+  const pick = "claude-api:opus-7.1:low:slow";
+  const k = await Monhive.up({ vendors: "claude-api", default_model: pick, summary_model: pick, profiles: { best: [pick] } }, ROOT, { anthropic: key });
+  const page = await phone(k, true);
+  const saved = async (name: string) => ((await k.api("GET", "/api/settings")).json as { settings: Array<{ key: string; value: string }> }).settings.find((x) => x.key === name)?.value;
+  await page.goto(k.url + "/settings");
+  const refresh = page.getByRole("button", { name: "Refresh" });
+  const model = page.getByRole("combobox", { name: "Model", exact: true }).first();
+  const options = () => model.locator("option").allTextContents();
+  await page.getByText(/^4 models, read /).waitFor();
+
+  await fake.list("claude-api", key, ["claude-opus-7-2", "claude-haiku-7-1"]);
+  await refresh.tap();
+  await page.getByText(/^2 models, read /).waitFor();
+  expect(await options()).toEqual(["opus-7.1 (not listed now)", "Default: Claude Opus 7.2", "Opus, latest: 7.2", "Haiku, latest: 7.1", "opus-7.2", "haiku-7.1"]);
+
+  await page.getByRole("combobox", { name: "Hide a model" }).selectOption("haiku-7.1");
+  await until("the model hidden", async () => (await saved("hidden_models")) === "haiku-7.1");
+  expect(await options()).toEqual(["opus-7.1 (not listed now)", "Default: Claude Opus 7.2", "Opus, latest: 7.2", "opus-7.2"]);
+  await page.getByRole("button", { name: "Show haiku-7.1" }).tap();
+  await until("the model shown", async () => (await saved("hidden_models")) === "");
+
+  const effort = page.getByRole("combobox", { name: "Effort" }).first();
+  await effort.fill("high");
+  await effort.blur();
+  await until("the default's effort saved", async () => (await saved("default_model")) === "claude-api:opus-7.1:high:slow");
+  await page.getByRole("combobox", { name: "Add model" }).selectOption({ label: "Opus, latest: 7.2" });
+  await until("the profile saved", async () => JSON.stringify((await k.api("GET", "/api/settings")).json).includes("\"best\":[\"" + pick + "\",\"claude-api:latest-opus\"]"));
+
+  await fake.list("claude-api", key, null);
+  await refresh.tap();
+  await page.getByText(/^Couldn't be listed: HTTP 500\. Still using the 2 models read .+\.$/).waitFor();
+  expect(await options()).toContain("opus-7.2");
   await k.kill();
 });

@@ -33,7 +33,7 @@ let KEYS = 0;
 // a press on one of the box's buttons, or in its menu, leaves the caret in
 // the text: the keyboard stays up, and the box does not move under the finger
 function hold(ev: MouseEvent): void {
-  if (ev.target instanceof Element && ev.target.closest("button, [role=menu]") !== null) {
+  if (ev.target instanceof Element && ev.target.closest("input") === null && ev.target.closest("button, [role=menu]") !== null) {
     ev.preventDefault();
   }
 }
@@ -122,6 +122,31 @@ function Meter({ stream }: { stream: MediaStream }): ReactNode {
   );
 }
 
+// an effort typed as its vendor names it, where the vendor tells none
+function Level(): ReactNode {
+  const [text, setText] = useState("");
+  const set = () => {
+    if (text.trim() !== "") {
+      act({ $: "Move", move: "effort", to: text.trim() });
+      setText("");
+    }
+  };
+  // (the box it is in is a form, which Enter would send)
+  const key = (ev: KeyboardEvent<HTMLInputElement>) => {
+    if (ev.key === "Enter") {
+      ev.preventDefault();
+      set();
+      ev.currentTarget.blur();
+    }
+  };
+  return (
+    <div className="level">
+      <input className="field" aria-label="Other effort" placeholder="Other effort" autoComplete="off" autoCapitalize="off" spellCheck={false} enterKeyHint="done" value={text} onChange={(ev) => setText(ev.target.value)} onKeyDown={key} />
+      {text.trim() === "" ? null : <button type="button" className="pillbtn small" onClick={set}>Set</button>}
+    </div>
+  );
+}
+
 // the model, effort, speed and memory mode of the chat, behind one pill.
 // Escape closes it; closed, it stays drawn until it has slid away, and a
 // focus in it goes back to the pill
@@ -148,22 +173,23 @@ function Knobs({ opener, shut, leaving, gone }: { opener: React.RefObject<HTMLBu
   }, [leaving, shut, opener]);
   useGone(sheet, leaving, gone);
   const knob = (k: View.Knob) => (
-    <section key={k.move}>
+    <section key={k.move} className={k.free ? "free" : undefined}>
       <h3>{k.move}</h3>
       <div className={k.move === "model" ? "list" : "seg"}>
         {k.choices.map((c) => (
           <span key={c.to} className="contents">
             {c.vendor === null ? null : <p>{c.vendor}</p>}
             <button type="button" role="menuitemradio" aria-checked={c.here} aria-pressed={c.here} onClick={() => { c.here || act({ $: "Move", move: c.move, to: c.to }); k.move === "model" && shut(); }}>
-              <span>{c.text}</span>
+              <span>{c.text}{c.note === null ? null : <small> {c.note}</small>}</span>
               {c.here && k.move === "model" ? <CheckIcon size={17} weight="bold" /> : null}
             </button>
           </span>
         ))}
       </div>
+      {k.free ? <Level /> : null}
     </section>
   );
-  const shown = knobs.filter((k) => k.choices.length > 1);
+  const shown = knobs.filter((k) => k.choices.length > 1 || k.free);
   return (
     <div ref={sheet} className={"sheet knobs" + (leaving ? " leaving" : "")} inert={leaving} role="menu" aria-label="Model and memory">
       {shown.filter((k) => k.move !== "model").map(knob)}

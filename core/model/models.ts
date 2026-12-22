@@ -10,7 +10,7 @@ import { read_json, write_whole } from "../write/write.ts";
 import type { Listing } from "./listing.ts";
 import { PROVIDERS } from "./providers.ts";
 
-const MODEL: z.ZodType<Model> = z.object({ label: z.string(), id: z.string(), speeds: z.array(z.string()).min(1), efforts: z.array(z.string()).nullable(), effort: z.string().nullable(), window: z.number().nullable() });
+const MODEL: z.ZodType<Model> = z.object({ label: z.string(), name: z.string(), id: z.string(), speeds: z.array(z.string()).min(1), efforts: z.array(z.string()).nullable(), effort: z.string().nullable(), window: z.number().nullable() });
 
 const KEPT = z.object({ stamp: z.string(), at: z.number(), models: z.array(MODEL).min(1), latest: z.record(z.string(), z.string()) });
 
@@ -130,7 +130,7 @@ export namespace Models {
       if (outdated()) {
         return;
       }
-      const why = err_why(err);
+      const why = err instanceof z.ZodError ? "its answer is no list of models" : err_why(err);
       if (FAILED.get(key)?.why !== why) {
         console.error("monhive: " + key + "'s models couldn't be listed: " + why);
       }
@@ -171,9 +171,9 @@ export namespace Models {
     const lists = accounts().map(({ vendor, account }): ListedRow => {
       const key = vendor + "/" + account;
       const { at, models, latest } = store().accounts[key] ?? { at: null, models: [], latest: {} };
-      return { vendor, account, at, error: FAILED.get(key)?.why ?? null, models, latest };
+      return { vendor, account, at, error: FAILED.get(key)?.why ?? null, reading: READING.has(key), models, latest };
     });
-    return { lists, hidden: config.section("models").offer.hidden };
+    return { lists, offer: offer_all() };
   }
 
   export function run(pick: Pick, claude = ""): Run {

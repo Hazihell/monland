@@ -112,6 +112,7 @@ const TIERS = z.array(z.unknown()).catch([]);
 
 const ROWS = z.object({ data: z.array(z.object({
   model                     : z.string(),
+  displayName               : TEXT,
   supportedReasoningEfforts : z.array(z.object({ reasoningEffort: z.string() })),
   defaultReasoningEffort    : TEXT,
   serviceTiers              : TIERS,
@@ -359,7 +360,7 @@ export namespace Codex {
       const window = windows(home);
       const first = rows.find((row) => row.isDefault)?.model;
       return {
-        models : rows.map((row): Model => ({ label: row.model, id: row.model, speeds: fast(row) ? ["slow", "fast"] : ["slow"], efforts: row.supportedReasoningEfforts.map((level) => level.reasoningEffort), effort: row.defaultReasoningEffort ?? null, window: window.get(row.model) ?? null })),
+        models : rows.map((row): Model => ({ label: row.model, name: row.displayName ?? row.model, id: row.model, speeds: fast(row) ? ["slow", "fast"] : ["slow"], efforts: row.supportedReasoningEfforts.map((level) => level.reasoningEffort), effort: row.defaultReasoningEffort ?? null, window: window.get(row.model) ?? null })),
         latest : first === undefined ? {} : { default: first },
       };
     },

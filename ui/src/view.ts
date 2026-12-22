@@ -97,9 +97,10 @@ export type Row =
 // a tool call while it's written, then while it runs
 type Phase = "typing" | "running";
 
-export type Knob = { text: string; move: Move; hint: string; choices: Choice[] };
+// free: its vendor tells no levels, so one can be typed too
+export type Knob = { text: string; move: Move; choices: Choice[]; free: boolean };
 
-type Choice = { text: string; to: string; move: Move; here: boolean; vendor: string | null };
+type Choice = { text: string; note: string | null; to: string; move: Move; here: boolean; vendor: string | null };
 export const USE_PING = 20000;
 
 export const HINT = "Message Monhive";
@@ -572,26 +573,33 @@ export function view_pick(v: View): Knob[] {
 
 function view_knobs(v: View, pick: Pick): Knob[] {
   const { effort, speed, profile } = pick;
-  const model = Pick.name(pick);
-  const ranks = (v.profiles[profile ?? ""] ?? []).map(Pick.name).join(", ");
-  const whose = Pick.twin(pick.vendor, pick.model, v) ? ", " + pick.vendor : "";
-  const choices = (move: Move) => view_choices(pick, move, v);
-  const levels = choices("effort");
+  const levels = view_choices(pick, "effort", v);
   return [
-    { text: profile ?? model, move: "model", hint: profile === undefined ? model + whose : profile + ": " + ranks, choices: choices("model") },
-    ...(levels.length === 0 ? [] : [{ text: effort ?? "default", move: "effort" as const, hint: (effort ?? "default") + " effort", choices: levels }]),
-    { text: speed, move: "speed", hint: speed, choices: choices("speed") },
+    { text: profile ?? Pick.title(pick, v), move: "model", choices: view_models(pick, v), free: false },
+    ...(levels.length === 0 ? [] : [{ text: effort ?? "default", move: "effort" as const, choices: levels, free: !Pick.levels(pick, v).told }]),
+    { text: speed, move: "speed", choices: view_choices(pick, "speed", v), free: false },
   ];
 }
 
-function view_choices(pick: Pick, move: Move, v: View): Choice[] {
-  return Pick.options(pick, move, v).map(([text, to], i, all) => {
-    const head = (p: Pick) => p.profile !== undefined ? "profiles" : p.vendor;
-    const vendor = move === "model" && (i === 0 || head(all[i - 1][1]) !== head(to)) ? head(to) : null;
-    const here = move !== "model" ? Pick.label(to) === Pick.label(pick) : to.profile !== undefined ? to.profile === pick.profile : pick.profile === undefined && Pick.label(to) === Pick.label(pick);
-    const by = move === "model" && to.profile === undefined ? Pick.vendor_model(to) : text;
-    return { text: move === "model" ? to.profile ?? Pick.name(to) : text, to: by, move, here, vendor };
-  });
+function view_choices(pick: Pick, move: "effort" | "speed", v: View): Choice[] {
+  return Pick.options(pick, move, v).map(([text, to]) => ({ text, note: null, to: text, move, here: Pick.label(to) === Pick.label(pick), vendor: null }));
+}
+
+// the models offered, and the pick's own first of its vendor's when it isn't one of them
+function view_models(pick: Pick, v: View): Choice[] {
+  const head = (p: Pick) => (p.profile === undefined ? p.vendor : "profiles");
+  const key = (p: Pick) => p.profile ?? Pick.vendor_model(p);
+  const offered = Pick.options(pick, "model", v).map(([, to]) => to);
+  const at = offered.findIndex((to) => head(to) === head(pick));
+  const all = offered.some((to) => key(to) === key(pick)) ? offered : offered.toSpliced(at < 0 ? offered.length : at, 0, pick);
+  return all.map((to, i) => ({
+    text   : to.profile ?? Pick.title(to, v),
+    note   : to.profile === undefined ? Pick.note(to, v) : null,
+    to     : key(to),
+    move   : "model",
+    here   : key(to) === key(pick),
+    vendor : i === 0 || head(all[i - 1]) !== head(to) ? head(to) : null,
+  }));
 }
 
 function view_learn(v: View, pack: Pack): void {

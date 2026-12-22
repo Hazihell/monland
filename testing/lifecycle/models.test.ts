@@ -119,8 +119,8 @@ test.concurrent("a submon started on a family runs its latest as its mon's accou
 test.concurrent("a list that fails, comes empty or takes long leaves the last one in use, through a restart, and holds up neither the start nor a turn", async () => {
   const { k, own } = await on("openai-api", "latest-default");
   const known = ["gpt-9-vega", "gpt-9-lyra"];
-  for (const [models, why] of [[null, "HTTP 500"], [[], "it listed none"]] as const) {
-    await fake.list("openai-api", own, models === null ? null : []);
+  for (const [models, why] of [[null, "HTTP 500"], [[], "it listed none"], ["garbled", "its answer is no list of models"]] as const) {
+    await fake.list("openai-api", own, typeof models === "string" ? models : models && []);
     expect(await lists(k, "POST")).toEqual({ models: known, latest: { default: "gpt-9-vega" }, error: why });
   }
 

@@ -68,7 +68,7 @@ const LISTED: Record<Vendor, string[]> = {
   "openai-sub" : ["gpt-9-vega", "gpt-9-lyra"],
 };
 
-const RELIST = z.object({ vendor: z.enum(["claude-api", "claude-sub", "openai-api", "openai-sub"]), own: z.string(), models: z.array(z.string()).nullable(), wait: z.number() });
+const RELIST = z.object({ vendor: z.enum(["claude-api", "claude-sub", "openai-api", "openai-sub"]), own: z.string(), models: z.union([z.array(z.string()), z.literal("garbled")]).nullable(), wait: z.number() });
 const RELISTED: Array<z.infer<typeof RELIST>> = [];
 
 const id = (prefix: string, n = 24, abc = B62) => prefix + Array.from(crypto.randomBytes(n), (b) => abc[b % abc.length]).join("");
@@ -386,11 +386,17 @@ function chatgpt_tokens(): object {
   return { id_token: jwt({ email: EMAIL, ...auth }), access_token: jwt(auth), refresh_token: id("rt_", 40), token_type: "Bearer", expires_in: 864000 };
 }
 
+// a model's id as its vendor shows it: claude-opus-7-1 as Claude Opus 7.1, gpt-9-vega as GPT-9-Vega
+function shown(id: string): string {
+  const said = id.replace(/^gpt/, "GPT").replace(/(^|-)[a-z]/g, (x) => x.toUpperCase());
+  return id.startsWith("claude-") ? said.replace(/(\d)-(\d)/, "$1.$2").replaceAll("-", " ") : said;
+}
+
 // a Codex model's metadata, as the ChatGPT backend gives it (seen in Codex
 // 0.173.0's models_cache.json, 2026-12-22; its instructions left out)
 function codex_model(slug: string, priority: number): object {
   return {
-    slug, display_name: slug, description: "Made up.", priority, visibility: "list", supported_in_api: true, availability_nux: null, upgrade: null,
+    slug, display_name: shown(slug), description: "Made up.", priority, visibility: "list", supported_in_api: true, availability_nux: null, upgrade: null,
     default_reasoning_level: "medium", supported_reasoning_levels: ["low", "medium", "high"].map((effort) => ({ effort, description: effort })),
     shell_type: "unified_exec", additional_speed_tiers: [], service_tiers: [], base_instructions: "You are Codex.",
     include_skills_usage_instructions: false, include_plugin_usage_instructions: false, include_apps_usage_instructions: false,
@@ -409,12 +415,12 @@ function models(url: URL, req: Request): Promise<Response> | null {
   const answer = async (vendor: Vendor, body: (models: string[]) => object) => {
     const { models, wait } = listed(vendor);
     await Bun.sleep(wait);
-    return models === null ? json(500, { error: { message: "The list is out." } }) : json(200, body(models));
+    return models === null ? json(500, { error: { message: "The list is out." } }) : json(200, models === "garbled" ? {} : body(models));
   };
   switch (url.hostname + url.pathname) {
     case "api.anthropic.com/v1/models":
       return answer("claude-api", (models) => ({
-        data: models.map((id) => ({ type: "model", id, display_name: id, created_at: "2030-01-01T00:00:00Z", lifecycle: "active", line: id.split("-")[1], max_input_tokens: 1000000, max_tokens: 128000, capabilities: { effort: { supported: true, low: { supported: true }, medium: { supported: true }, high: { supported: true } } } })),
+        data: models.map((id) => ({ type: "model", id, display_name: shown(id), created_at: "2030-01-01T00:00:00Z", lifecycle: "active", line: id.split("-")[1], max_input_tokens: 1000000, max_tokens: 128000, capabilities: { effort: { supported: true, low: { supported: true }, medium: { supported: true }, high: { supported: true } } } })),
         has_more: false, first_id: models.at(0) ?? null, last_id: models.at(-1) ?? null,
       }));
     case "api.anthropic.com/api/claude_cli/bootstrap":
