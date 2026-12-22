@@ -146,6 +146,20 @@ test.concurrent("a saved pick its vendor no longer lists is still asked for, and
   expect(page.runs[0].why).toContain(says);
 });
 
+test.concurrent("a ChatGPT plan's models aren't listed where Codex isn't installed, which its list and a turn that fails for it say", async () => {
+  const pick = "openai-sub:latest-default::slow";
+  const k = await Monhive.up({ vendors: "openai-sub", default_model: pick, summary_model: pick, codex: "/nowhere/codex" });
+  const t = tag();
+  const none = await lists(k);
+  expect(none.models).toEqual([]);
+  expect(none.error).toContain("/nowhere/codex");
+
+  await fake.next(t + ": go", { what: "error", kind: "no-model", reset: 0 });
+  await k.tell(t + ": go");
+  const note = await until("its refusal", async () => (await chat(k)).find((m) => m.text.startsWith("No reply: ")));
+  expect(note.text).toContain("openai-sub's models couldn't be listed: ");
+});
+
 test.concurrent("a model hidden in Settings is offered no more to pick, one listed later is, and a chat on it goes on", async () => {
   const { k, own } = await on("claude-api", "sonnet-7.1");
   const save = async (set: Record<string, string>) => {

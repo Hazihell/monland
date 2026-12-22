@@ -88,7 +88,8 @@ export namespace Models {
   function stamp_of(vendor: Vendor, account: string): string | null {
     try {
       return LISTINGS[vendor].stamp(account);
-    } catch {
+    } catch (err) {
+      FAILED.set(vendor + "/" + account, { stamp: null, at: Date.now(), why: err_why(err) });
       return null;
     }
   }
@@ -150,7 +151,7 @@ export namespace Models {
     return Object.fromEntries(config.section("models").offer.vendors.flatMap((vendor): Array<[Vendor, Listed]> => {
       const lists = of(vendor).flatMap((account) => store().accounts[vendor + "/" + account] ?? []);
       const models = lists.flatMap((l) => l.models);
-      return lists.length === 0 ? [] : [[vendor, { models: models.filter((m, k) => models.findIndex((x) => x.label === m.label) === k), latest: Object.assign({}, ...lists.map((l) => l.latest).reverse()) as Listed["latest"] }]];
+      return lists.length === 0 ? [] : [[vendor, { models: models.filter((m, k) => models.findIndex((x) => x.label === m.label) === k), latest: lists.reduceRight<Listed["latest"]>((all, { latest }) => ({ ...all, ...latest }), {}) }]];
     }));
   }
 
@@ -212,11 +213,17 @@ export namespace Models {
   }
 
   // why a run on a pick's models failed, and, where their vendor doesn't
-  // list one, those it does
+  // list one, those it does, or why it lists none
   export function why(text: string, ranks: Array<{ vendor: Vendor; name: string }>, claude = ""): string {
     const now = offer(claude);
-    const gone = ranks.filter((r) => Pick.unlisted({ vendor: r.vendor, model: { $: "exact", label: r.name } }, now));
-    return gone.length === 0 ? text : [text.replace(/\.$/, ""), ...gone.map(({ vendor, name }) => vendor + " doesn't list " + name + " now: pick one of " + Pick.models([vendor], now).map(([, model]) => Pick.name({ model })).join(", "))].join(". ") + ".";
+    const more = ranks.flatMap(({ vendor, name }) => {
+      const failed = FAILED.get(vendor + "/" + LISTINGS[vendor].account(claude));
+      if (Pick.unlisted({ vendor, model: { $: "exact", label: name } }, now)) {
+        return [vendor + " doesn't list " + name + " now: pick one of " + Pick.models([vendor], now).map(([, model]) => Pick.name({ model })).join(", ")];
+      }
+      return now.listed[vendor] === undefined && failed !== undefined ? [vendor + "'s models couldn't be listed: " + failed.why.replace(/\.$/, "")] : [];
+    });
+    return more.length === 0 ? text : [text.replace(/\.$/, ""), ...more].join(". ") + ".";
   }
 
 }

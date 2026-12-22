@@ -146,7 +146,7 @@ export namespace Pick {
     return name.replace(/([^:]*)$/, LATEST + "$1");
   }
 
-  // a pick with one part moved, as /model, /effort and /fast ask, or why not
+  // a pick with one part moved, or why not
   export function moved(from: Pick, move: Move, offer: Offer, to: string): Pick | string {
     if (move === "speed" && options(from, "speed", offer).length === 1) {
       return name(from) + " has no fast.";

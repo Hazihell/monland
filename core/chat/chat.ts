@@ -558,8 +558,7 @@ async function ended(chat: Chat, end: End): Promise<boolean> {
     if (end.failure.$ === "limit") {
       park(chat, end.failure);
     } else {
-      const off = end.failure.$ === "fail" || end.failure.$ === "error" || (end.failure.$ === "down" && end.failure.off);
-      failed(chat, off ? Models.why(end.text, AskAI.falls(run_now(chat)), account(chat.id).account) : end.text, end.failure.$ === "signed_out" ? end.failure.whose : undefined);
+      failed(chat, Models.why(end.text, AskAI.falls(run_now(chat)), account(chat.id).account), end.failure.$ === "signed_out" ? end.failure.whose : undefined);
     }
   }
   if (!end.ok && end.long && chat.mem.conversation !== null) {
