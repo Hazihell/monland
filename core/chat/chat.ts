@@ -867,7 +867,8 @@ function guess(chat: Chat): number {
 }
 
 function room(chat: Chat): number {
-  return Memory.talk_room(Models.window(chat.pick, account(chat.id).account).tokens);
+  const { tokens, guessed } = Models.window(chat.pick, account(chat.id).account);
+  return guessed ? Infinity : Memory.talk_room(tokens);
 }
 
 function model_name(chat: Chat): string {

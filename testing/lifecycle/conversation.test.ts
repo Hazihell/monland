@@ -26,6 +26,20 @@ test.concurrent("Conversation mode switched on in the app tells the mon's next t
 });
 
 test.concurrent.each([
+  ["doesn't start on a reply past what the 258k tokens its vendor tells leave it", "openai-sub", 400],
+  ["starts on that reply in a window its vendor doesn't tell", "openai-api", 200],
+] as const)("Conversation mode %s", async (_, vendor, status) => {
+  const pick = vendor + ":gpt-9-vega:low:slow";
+  const k = await Monhive.up({ vendors: vendor, default_model: pick, summary_model: pick });
+  const t = tag();
+  await until("its models listed", async () => JSON.stringify((await k.api("GET", "/api/models")).json).includes("gpt-9-vega"));
+  await fake.next(t, { what: "reply", text: "x".repeat(500000) + "." });
+  await k.tell(t);
+  await until("its reply", async () => (await chat(k)).some((m) => m.text.endsWith("xx.")));
+  expect(await conversation(k, true)).toBe(status);
+});
+
+test.concurrent.each([
   ["switches itself off at 950k tokens of the 1M its vendor tells", "claude-api:opus-7.1:low:slow", 950000, false],
   ["stays on at 195k tokens in a window its vendor doesn't tell", "openai-api:gpt-9-vega:low:slow", 195000, true],
 ] as const)("Conversation mode %s", async (_, pick, input, on) => {
