@@ -1,3 +1,4 @@
+import * as fs from "node:fs";
 import { z } from "zod";
 import type { Api, Pin } from "../../protocol/app.ts";
 import type { Block, Out } from "../../protocol/model.ts";
@@ -5,7 +6,7 @@ import * as config from "../../core/config/config.ts";
 import { Team } from "../../core/team/team.ts";
 import { tool_def } from "../../core/tools/tools.ts";
 import { Disk } from "../../core/disk/disk.ts";
-import { read_json, write_whole } from "../../core/write/write.ts";
+import { json_as, write_whole } from "../../core/write/write.ts";
 import { body, posted } from "../../core/http/http.ts";
 import * as Chat from "../../core/chat/chat.ts";
 import type { MonId } from "../../lib/ids.ts";
@@ -52,7 +53,7 @@ const ALL = "Pinned for the whole team:";
 const YOU = "Pinned for you:";
 
 function stored(): Pin[] {
-  return read_json(FILE, PINS) ?? [];
+  return fs.existsSync(FILE) ? json_as(FILE, PINS, fs.readFileSync(FILE, "utf8") || "[]") : [];
 }
 
 export function read(): Pin[] {

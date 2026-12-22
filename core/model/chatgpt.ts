@@ -6,14 +6,18 @@ import { OpenAI, type Event, type Output, type State } from "./openai.ts";
 import * as config from "../config/config.ts";
 import { err_why } from "../../lib/err.ts";
 import { get, parse, str, text_of } from "../../lib/json.ts";
+import { DAY } from "../../lib/time.ts";
 import { until } from "../../lib/wait.ts";
 import { read_json, write_whole } from "../write/write.ts";
 
-const TOKENS = z.object({ id_token: z.string(), access_token: z.string(), refresh_token: z.string(), account_id: z.string() });
+// null: not known, as Codex writes it
+const BLANK = z.string().nullable().transform((x) => x ?? "");
+
+const TOKENS = z.object({ id_token: z.string(), access_token: z.string(), refresh_token: z.string(), account_id: BLANK });
 
 type Tokens = z.infer<typeof TOKENS>;
 
-const AUTH = z.object({ tokens: TOKENS, last_refresh: z.string().default("") });
+const AUTH = z.object({ tokens: TOKENS, last_refresh: BLANK.default("") });
 
 type Auth = z.infer<typeof AUTH>;
 
@@ -32,7 +36,7 @@ const RESPONSES = CODEX + "/responses";
 const USAGE     = CODEX.replace(/\/codex$/, "") + "/wham/usage";
 
 const EARLY   = 5 * 60e3;
-const OLD     = 8 * 86400e3;
+const OLD     = 8 * DAY;
 const REQUEST = 20e3;
 const DEVICE  = 15 * 60e3;
 const SETTLE  = 2e3;

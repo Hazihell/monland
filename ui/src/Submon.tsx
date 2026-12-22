@@ -4,7 +4,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type 
 import * as Call from "../../lib/call.ts";
 import { get, text_of } from "../../lib/json.ts";
 import * as Md from "../../lib/md.ts";
-import { timer_line, type Timer } from "../../lib/timer.ts";
+import { type StoredTimer, timer_line, timer_read } from "../../lib/timer.ts";
 import * as View from "./view.ts";
 import { post } from "../../lib/post.ts";
 import { clock } from "../../lib/time.ts";
@@ -221,7 +221,7 @@ function SayBox({ id, name, live, sent }: { id: string; name: string; live: bool
 // where it stands among its mon's submons: the lead that started it,
 // the submons it leads, and the schedules that wake it, each submon and the
 // lead opening its page
-function Kin({ mon, row, submons, timers, now }: { mon: string; row: SubmonRow; submons: SubmonRow[]; timers: Timer[]; now: number }): ReactNode {
+function Kin({ mon, row, submons, timers, now }: { mon: string; row: SubmonRow; submons: SubmonRow[]; timers: StoredTimer[]; now: number }): ReactNode {
   const lead = submons.find((w) => w.id === row.lead);
   const below = led_by(submons, row);
   if (lead === undefined && below.length === 0 && timers.length === 0) {
@@ -231,7 +231,7 @@ function Kin({ mon, row, submons, timers, now }: { mon: string; row: SubmonRow; 
     <nav className="submon-kin" aria-label="Its lead, submons and timers">
       {lead === undefined ? null : <Link to="/m/$mon/s/$submon" params={{ mon, submon: lead.id }}><SubmonFace w={lead} size={22} /><span>Lead <b>{lead.name}</b></span></Link>}
       {below.map((w) => <Link key={w.id} to="/m/$mon/s/$submon" params={{ mon, submon: w.id }}><SubmonFace w={w} size={22} /><b>{w.name}</b><SubmonState w={w} now={now} /></Link>)}
-      {timers.map((t) => <span key={t.id} title={timer_line(t)}><AlarmIcon size={16} />Timer {clock(Date.parse(t.at), now)}{t.cron === null ? "" : ", then again"}</span>)}
+      {timers.map((t) => <span key={t.id} title={timer_line(timer_read(t))}><AlarmIcon size={16} />Timer {clock(Date.parse(t.at), now)}{t.cron === null ? "" : ", then again"}</span>)}
     </nav>
   );
 }

@@ -15,8 +15,8 @@ import type { SubmonDetail, SubmonMode as Mode, SubmonRun, SubmonStatus as Statu
 import type { Out } from "../../protocol/model.ts";
 import { Disk } from "../../core/disk/disk.ts";
 import type { MonId, SubmonId } from "../../lib/ids.ts";
-import { timer_fired, timer_say, type Timer } from "../../lib/timer.ts";
-import { TIMER, timer_stored } from "../../lib/timer-stored.ts";
+import { timer_fired, timer_say, timer_stored, type Timer } from "../../lib/timer.ts";
+import { TIMER } from "../../lib/timer-stored.ts";
 import { Wire, type Told } from "../../protocol/hold.ts";
 import { delivery_text, type Delivery } from "../../lib/delivery.ts";
 

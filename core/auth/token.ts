@@ -10,6 +10,7 @@ import { z } from "zod";
 import type { ScriptToken } from "../../protocol/app.ts";
 import { Disk } from "../disk/disk.ts";
 import { type DeviceName, type LoginHash, type MonId, random_token, short_id, type TokenId } from "../../lib/ids.ts";
+import { DAY } from "../../lib/time.ts";
 import { Owner } from "./owner.ts";
 
 type Token = ScriptToken;
@@ -27,7 +28,7 @@ const PREFIX = "monhive_";
 
 // a run's token outlives a run its device never reported the end of no
 // longer than this
-const RUN_MOST = 7 * 864e5;
+const RUN_MOST = 7 * DAY;
 
 let MADE = false;
 

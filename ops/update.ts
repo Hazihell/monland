@@ -30,7 +30,7 @@ const KEPT = 5;
 const PENDING = UPDATES + "/pending.json";
 const ASKED = z.object({ wants: z.array(z.string()) });
 
-const DEPLOYED = z.object({ commit: z.string().optional(), at: z.string().optional() });
+const DEPLOYED = z.looseObject({ commit: z.string().optional(), at: z.string().optional() });
 const REPLACED = DEPLOYED.extend({ snapshot: z.string() });
 const CLI = "ops/cli.ts";
 

@@ -1310,8 +1310,7 @@ function state(chat: Chat): Out {
   const batch = chat.batch;
   const why = chat.mem.hold[1];
   const importing = batch && { done: batch.all - time(batch), total: batch.all, why, msgs: batch.b - batch.a, open: batch.open };
-  const cut = (text: string): string => (text.length > TIMER_TEXT ? text.slice(0, TIMER_TEXT) + "…" : text);
-  const timers = chat.mem.timers.map((t) => (t.$ === "wake" ? { ...t, text: cut(t.text) } : { ...t, label: cut(t.label) }));
+  const timers = chat.mem.timers.map(Timer.timer_stored).map((t) => ({ ...t, text: t.text.length > TIMER_TEXT ? t.text.slice(0, TIMER_TEXT) + "…" : t.text }));
   const off = Tools.off(chat.tools);
   const mcp = [...chat.tools.mcp.all.keys()].map((name) => ({ name, on: !off.includes(name) }));
   const talk = meter(chat);

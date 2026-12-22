@@ -16,6 +16,10 @@ export type RunTimer = Times & { $: "run"; label: string; run: Run };
 
 export type Timer = (Times & { $: "wake"; text: string }) | RunTimer;
 
+// as it's stored and sent, which an older version reads and has written:
+// a run timer's label is its text
+export type StoredTimer = Times & { text: string; run?: Run };
+
 type Given = { message?: string; at?: string; cron?: string; zone: string; action?: "wake" | "run"; device?: string; command?: string; failures?: number };
 
 type Cron = { sets: Array<Set<number>>; day: boolean; week: boolean };
@@ -266,6 +270,19 @@ export type Tag = { timer: TimerId; run: TokenId; once: boolean; device: DeviceN
 export function tag_read(text: string): Tag | null {
   const x = parse(text);
   return rec(x) && typeof x.timer === "string" && typeof x.run === "string" && typeof x.device === "string" ? { timer: x.timer as TimerId, run: x.run as TokenId, once: x.once === true, device: x.device as DeviceName } : null;
+}
+
+export function timer_read({ text, run, ...t }: StoredTimer): Timer {
+  return run === undefined ? { ...t, $: "wake", text } : { ...t, $: "run", label: text, run };
+}
+
+export function timer_stored(timer: Timer): StoredTimer {
+  if (timer.$ === "wake") {
+    const { $: _, id, text, ...t } = timer;
+    return { id, text, ...t };
+  }
+  const { $: _, id, label, ...t } = timer;
+  return { id, text: label, ...t };
 }
 
 export function timer_owes(t: Timer): t is RunTimer {

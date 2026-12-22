@@ -5,7 +5,7 @@ import { Disk } from "../disk/disk.ts";
 import { get, text_of } from "../../lib/json.ts";
 import { Push } from "../push/push.ts";
 import { type LoginHash, random_token } from "../../lib/ids.ts";
-import { minute_utc } from "../../lib/time.ts";
+import { DAY, minute_utc } from "../../lib/time.ts";
 import type { Answer, Api } from "../../protocol/app.ts";
 
 // a browser's sign-in, on the app's page and the server's own
@@ -39,7 +39,7 @@ const COOKIE = "monhive";
 
 const KEEP = "; Path=/; HttpOnly; SameSite=Lax; Max-Age=31536000";
 
-const ACTS = 7 * 864e5;
+const ACTS = 7 * DAY;
 
 const LINK  = 15 * 60 * 1000;
 const WAIT  = 5 * 60 * 1000;

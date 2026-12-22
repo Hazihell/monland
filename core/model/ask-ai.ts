@@ -6,12 +6,13 @@ import { Pick, type Vendor } from "../../lib/pick.ts";
 import { Prefix } from "./prefix.ts";
 import * as config from "../config/config.ts";
 import { err_why } from "../../lib/err.ts";
+import { DAY } from "../../lib/time.ts";
 import type { Shared } from "../../protocol/hold.ts";
 import { AGAIN, type Ask, type End, type Event, type ModelCall } from "../../protocol/model.ts";
 
 // the longest a patient call waits for a refusal to lift (a ChatGPT
 // plan's limits last a week at most)
-const WEEK = 7 * 86400e3;
+const WEEK = 7 * DAY;
 
 const COOL = 60e3;
 

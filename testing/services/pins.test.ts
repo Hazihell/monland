@@ -161,3 +161,10 @@ test("pins a later version wrote in a way this one can't read are shown as none 
   Pins.drop(mail);
   expect(fs.readFileSync(DIR + "/pins.json", "utf8")).toBe(later);
 });
+
+test("an empty pins file holds no pins, and takes a new one", () => {
+  fs.writeFileSync(DIR + "/pins.json", "");
+  expect(Pins.read()).toEqual([]);
+  expect(Pins.tool({ action: "add", text: "Brazilian time." }, lead).fail).toBe(false);
+  expect(Pins.read().map((p) => p.text)).toEqual(["Brazilian time."]);
+});

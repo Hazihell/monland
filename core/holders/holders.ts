@@ -23,7 +23,7 @@ export { Hold, START } from "./hold.ts";
 
 // a holder as its runner keeps it: the id it goes by, its folder (with its
 // log), and the unit and socket of its latest launch ("": none yet)
-export const HOLDER = z.object({ id: z.string(), dir: z.string(), unit: z.string(), sock: z.string() });
+export const HOLDER = z.looseObject({ id: z.string(), dir: z.string(), unit: z.string(), sock: z.string() });
 export type Holder = z.infer<typeof HOLDER>;
 
 // holder: the holder of id while it's to be linked to (its run live), with

@@ -1,7 +1,7 @@
 import type { Done } from "../lib/import.ts";
 import type { Fall, Pick, Vendor } from "../lib/pick.ts";
 import type { DeviceName, MonId, SubmonId, TokenId } from "../lib/ids.ts";
-import type { Timer } from "../lib/timer.ts";
+import type { StoredTimer } from "../lib/timer.ts";
 import type { Told } from "./hold.ts";
 import type { Again, Kind, Out, Parked, SignInState, Whose } from "./model.ts";
 
@@ -51,7 +51,7 @@ export type SubmonDetail = SubmonRow & {
   base: string; worktree: string; archived: boolean;
   runs: SubmonRun[];
   messages: Array<{ id: string; text: string; mode: SubmonMode | "answer"; heard: -1 | 0 | 1; at: number }>;
-  timers: Timer[];
+  timers: StoredTimer[];
   todo: TodoItem[];
   media: string[];
   log: Told[];
@@ -96,7 +96,7 @@ type Offered = {
 };
 
 type ChatSet = {
-  timers    : Timer[];
+  timers    : StoredTimer[];
   todo      : TodoItem[];
   mcp       : McpSwitch[];
   skills    : Slash[];

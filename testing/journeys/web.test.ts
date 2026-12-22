@@ -420,6 +420,32 @@ test.concurrent("a tick answered after the mon's newer list came leaves that lis
   await k.kill();
 });
 
+test.concurrent("a mon's timers show from the copy a browser kept of its chat, as an older version wrote it, with the server out of reach", async () => {
+  const k = await Monhive.up();
+  const page = await phone(k, true);
+  const key = "monhive.copy." + k.mon;
+  await page.goto(k.url + "/m/" + k.mon);
+  await page.getByRole("textbox", { name: "Message Monhive" }).waitFor();
+  await until("the copy kept", () => page.evaluate((x) => localStorage.getItem(x) !== null, key));
+  await page.goto("about:blank");
+  await page.routeWebSocket("**/ws*", (ws) => ws.close());
+  const times = { at: "2099-01-01T10:00:00.000Z", zone: "UTC" };
+  const run = { device: "box", command: "make backup", tell: 3, failed: 0, told: false, owed: null };
+  const timers = [{ id: "t1", text: "Water the plants.", cron: null, ...times }, { id: "t2", text: "The nightly backup", cron: "0 9 * * *", ...times, run }, { id: "t3", text: "", cron: "0 9 * * *", ...times, run }];
+  await page.addInitScript(([x, list]) => {
+    if (location.protocol !== "about:") {
+      localStorage.setItem(x, (localStorage.getItem(x) ?? "").replace("\"timers\":[]", "\"timers\":" + list));
+    }
+  }, [key, JSON.stringify(timers)]);
+  await page.goto(k.url + "/m/" + k.mon + "/running");
+
+  await page.getByText("Water the plants.", { exact: true }).waitFor();
+  expect(await page.getByText("The nightly backup", { exact: true }).count()).toBe(1);
+  expect(await page.getByText("make backup", { exact: true }).count()).toBe(1);
+  expect(await page.getByText(/runs on box/).count()).toBe(2);
+  await k.kill();
+});
+
 test.concurrent("on a wide screen what the owner ticks folds away once the pointer or the keyboard leaves the list, and not while either is on it", async () => {
   const k = await Monhive.up();
   await k.api("POST", "/api/mons/" + k.mon + "/todo", { action: "add", items: [{ text: "Write the report" }, { text: "Check the tests" }, { text: "Ship the build" }] });

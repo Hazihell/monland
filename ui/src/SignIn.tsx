@@ -17,7 +17,6 @@ type Step =
 
 const CLOSED: Step = { $: "closed" };
 
-
 const WEEK = 7 * DAY;
 
 const useSteps = create<Record<string, Step>>(() => ({}));

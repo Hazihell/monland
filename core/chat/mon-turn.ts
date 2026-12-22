@@ -51,7 +51,7 @@ export type Port = {
 // a chat's held call as turn.json keeps it: its holder, the last event
 // acked, the memory's count as it started, its model, and whether the user
 // stopped it
-const KEPT = z.object({ holder: HOLDER, ack: z.number(), from: z.number(), model: z.string(), stopped: z.boolean() });
+const KEPT = z.looseObject({ holder: HOLDER, ack: z.number(), from: z.number(), model: z.string(), stopped: z.boolean() });
 
 type Kept = z.infer<typeof KEPT>;
 

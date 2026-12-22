@@ -15,6 +15,8 @@ test("a ChatGPT sign-in file missing one of its tokens is refused by name, its t
   expect(() => ChatGPT.load()).toThrow(new Error("this version can't read " + file + ": it isn't JSON"));
   fs.writeFileSync(file, JSON.stringify({ auth_mode: "chatgpt", OPENAI_API_KEY: null, later: 1, tokens, last_refresh: "2026-12-01T00:00:00.000Z" }));
   expect(ChatGPT.load()).toEqual({ tokens, last_refresh: "2026-12-01T00:00:00.000Z" });
+  fs.writeFileSync(file, JSON.stringify({ tokens: { ...tokens, account_id: null }, last_refresh: null }));
+  expect(ChatGPT.load()).toEqual({ tokens: { ...tokens, account_id: "" }, last_refresh: "" });
 });
 
 test("a device's file this version can't read is refused by name rather than taken for none, which a sign-in would write over", () => {

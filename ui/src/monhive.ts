@@ -1,7 +1,7 @@
 import { create } from "zustand";
 import { get, parse as parsed } from "../../lib/json.ts";
 import { MON_ID } from "../../lib/ids.ts";
-import type { Timer } from "../../lib/timer.ts";
+import type { StoredTimer } from "../../lib/timer.ts";
 import { until } from "../../lib/wait.ts";
 import * as View from "./view.ts";
 import { api } from "./api.ts";
@@ -27,7 +27,7 @@ type Monhive = {
   tail      : View.Row[];
   stoppable : boolean;
   mood      : Mood;
-  timers    : Timer[];
+  timers    : StoredTimer[];
   todo      : Item[];
   jobs      : BgJob[];
   talk      : Conversation | null;
