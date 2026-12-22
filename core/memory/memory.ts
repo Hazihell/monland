@@ -10,6 +10,7 @@ import { parse } from "../../lib/json.ts";
 import { KIND } from "../../protocol/hold.ts";
 import { Pick } from "../../lib/pick.ts";
 import { Prompts } from "../team/team.ts";
+import { again_said, DAY, day_here, day_utc, second_here } from "../../lib/time.ts";
 import type { Timer } from "../../lib/timer.ts";
 import { TIMER, timer_stored } from "../../lib/timer-stored.ts";
 import { OVERVIEW_LINES, type Queued } from "../../protocol/app.ts";
@@ -159,7 +160,6 @@ const TALK_SHARE_OF_WINDOW = 3 / 4;
 const BLOCK = 4;
 
 const SLOT  = 16;
-const DAY   = 864e5;
 
 const FDS   = 8;
 
@@ -400,11 +400,11 @@ export namespace Memory {
   }
 
   function path(mem: Memory, stream: Stream, day: number): string {
-    return mem.dir + "/" + stream + "/" + new Date(day * DAY).toISOString().slice(0, 10) + ".jsonl";
+    return mem.dir + "/" + stream + "/" + day_utc(day * DAY) + ".jsonl";
   }
 
   export function log(mem: Memory, stream: Stream, recs: Rec[]): void {
-    const day = Date.parse(new Date().toLocaleDateString("sv-SE")) / DAY;
+    const day = Date.parse(day_here()) / DAY;
     const lines = recs.map((rec) => JSON.stringify(rec));
     let at = append(path(mem, stream, day), lines);
     const fd = fs.openSync(mem.dir + "/" + stream + ".index", "r+");
@@ -888,7 +888,7 @@ export namespace Memory {
       FAILED.forEach((at, seen) => now - at >= LOGGED && FAILED.delete(seen));
       if (!FAILED.has(line)) {
         FAILED.set(line, now);
-        console.error(line + "; asking again " + (failed.limit ? "at " + new Date(failed.until).toISOString().slice(0, 16).replace("T", " ") + " UTC" : "in " + Math.ceil((failed.until - now) / 60e3) + " min"));
+        console.error(line + "; asking again " + again_said(failed, now));
       }
     }
     const answered = AskAI.answers(ev);
@@ -1229,7 +1229,7 @@ export namespace Memory {
 
   export function date(mem: Memory, id: number): string {
     const root = message(mem, id);
-    return root === null ? "No message " + id + "." : new Date(root.date).toLocaleString("sv-SE");
+    return root === null ? "No message " + id + "." : second_here(root.date);
   }
 
   export function turn(mem: Memory): number {

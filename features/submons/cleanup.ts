@@ -19,6 +19,7 @@ import { Submons } from "./runs.ts";
 import { Team } from "../../core/team/team.ts";
 import { NOTE, Todo } from "../todo/todo.ts";
 import { size_show } from "../../lib/media.ts";
+import { day_utc } from "../../lib/time.ts";
 import { Worktree } from "../../core/workspace/workspace.ts";
 
 type Left = { mon: MonId; key: string; line: string };
@@ -137,7 +138,7 @@ export namespace Cleanup {
     if (at >= before || (repo && Worktree.linked(c))) {
       return [];
     }
-    return [{ mon, key: "folder " + c, line: c + ": " + (repo ? "a clone, not a worktree" : "not a git worktree") + ", untouched since " + new Date(at).toISOString().slice(0, 10) }];
+    return [{ mon, key: "folder " + c, line: c + ": " + (repo ? "a clone, not a worktree" : "not a git worktree") + ", untouched since " + day_utc(at) }];
   }
 
   function scratch(before: number): Left[] {

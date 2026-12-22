@@ -1,6 +1,6 @@
 import { expect, jest, test } from "bun:test";
 import { ClaudeSub, Limit } from "../../core/model/model.ts";
-import { limit_reset } from "../../lib/time.ts";
+import { again_said, limit_reset } from "../../lib/time.ts";
 
 const NOW = Date.parse("2026-11-25T10:00:00Z");
 
@@ -147,4 +147,12 @@ test("a Claude turn cut on extra usage waits it out as extra usage; one the serv
   expect(ClaudeSub.extra(false, true, { status: "rejected", isUsingOverage: true })).toBe(false);
   expect(ClaudeSub.extra(true, true, { status: "allowed", isUsingOverage: true })).toBe(false);
   expect(ClaudeSub.extra(false, false, { status: "rejected" })).toBe(false);
+});
+
+test("a failed call says when it's asked again: a limit's reset by the clock here, 24 h, with its day when not today; else in how many minutes, 1 at least", () => {
+  const [today, later] = [new Date(2026, 10, 25, 9, 0).getTime(), new Date(2026, 10, 25, 17, 5).getTime()];
+  expect(again_said({ why: "", until: later, limit: true }, today)).toBe("at 17:05");
+  expect(again_said({ why: "", until: later + 864e5, limit: true }, today)).toMatch(/^at .*26.* 17:05$/);
+  expect(again_said({ why: "", until: today + 61e3, limit: false }, today)).toBe("in 2 min");
+  expect(again_said({ why: "", until: today, limit: false }, today)).toBe("in 1 min");
 });

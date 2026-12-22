@@ -4,7 +4,7 @@ import * as Md from "../../lib/md.ts";
 import { LABELS, type Move, Pick } from "../../lib/pick.ts";
 import { type Answer, type BgJob, type Client as OnLink, type Entry, type Live, type MonRow, MOVED, type Node, type Pack, type Part, PING, type Posted, type Progress, RETRY, type Server, type Slash, SLOW, type State, SUMMARIES, type Sums, type Conversation, TICK, WIRE } from "../../protocol/app.ts";
 import type { Got } from "./api.ts";
-import { clock, limit_note } from "../../lib/time.ts";
+import { again_said, limit_note } from "../../lib/time.ts";
 import { live_push, live_set } from "../../lib/live.ts";
 import { delivery_read, type Outcome, type Read, type Sender } from "../../lib/delivery.ts";
 
@@ -539,9 +539,8 @@ function sums_show(sums: Sums | null, again: Again | null): string {
   if (again === null) {
     return head;
   }
-  const when = again.limit ? "at " + clock(again.until) : "in " + Math.max(1, Math.ceil((again.until - Date.now()) / 60e3)) + " min";
   const why  = again.why.length > 120 ? again.why.slice(0, 120) + "…" : again.why.replace(/\.$/, "");
-  return head + " · summaries: " + why + ", asking again " + when;
+  return head + " · summaries: " + why + ", asking again " + again_said(again);
 }
 
 function limit_show(limit: Parked): string {

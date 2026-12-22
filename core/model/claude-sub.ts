@@ -12,6 +12,7 @@ import { live_push } from "../../lib/live.ts";
 import * as config from "../config/config.ts";
 import { err_why } from "../../lib/err.ts";
 import { get, parse, text_of } from "../../lib/json.ts";
+import { day_utc } from "../../lib/time.ts";
 import { MCP_PREFIX, MCP } from "../../protocol/hold.ts";
 
 const SUMS = 4;
@@ -159,10 +160,6 @@ export namespace ClaudeSub {
     return "monhive serve claude login" + (named(account) === "" ? "" : " --account " + account);
   }
 
-  function day(ms: number): string {
-    return new Date(ms).toISOString().slice(0, 10);
-  }
-
   // a browser sign-in's end is unknown on macOS, where Claude Code keeps it
   // in the keychain
   function sign_in_state(dir: string): SignInState {
@@ -305,8 +302,8 @@ export namespace ClaudeSub {
     const plan = type ? " (" + text_of(type) + " plan)" : "";
     const again = " Sign in again in Monhive's Settings, or with `" + login_cmd(account) + "` here.";
     console.log(
-      on ? "Signed in to Claude" + named(account) + " as " + text_of(get(st, "email"), "an account") + plan + "; sign-in in " + dir + "." + (s.$ === "in" && s.ends !== null ? " It ends " + day(s.ends) + "." : "") :
-      s.$ === "ended" ? "Not signed in to Claude" + named(account) + ": its sign-in ended" + (s.ended === null ? "." : " " + day(s.ended) + ".") + again :
+      on ? "Signed in to Claude" + named(account) + " as " + text_of(get(st, "email"), "an account") + plan + "; sign-in in " + dir + "." + (s.$ === "in" && s.ends !== null ? " It ends " + day_utc(s.ends) + "." : "") :
+      s.$ === "ended" ? "Not signed in to Claude" + named(account) + ": its sign-in ended" + (s.ended === null ? "." : " " + day_utc(s.ended) + ".") + again :
       "Not signed in to Claude" + named(account) + ".",
     );
     process.exitCode = on ? 0 : 1;

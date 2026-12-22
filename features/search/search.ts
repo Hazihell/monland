@@ -2,6 +2,7 @@ import { Database } from "bun:sqlite";
 import { setImmediate } from "node:timers/promises";
 import { z } from "zod";
 import { err_why } from "../../lib/err.ts";
+import { day_utc } from "../../lib/time.ts";
 import { Memory } from "../../core/memory/memory.ts";
 import { Team } from "../../core/team/team.ts";
 import { tool_def, type ToolDef } from "../../core/tools/tools.ts";
@@ -67,7 +68,7 @@ export namespace Search {
     if (query.trim() === "" || query.length > 500) {
       throw new Error("Give a word or phrase of 1 to 500 characters.");
     }
-    const day = (s: string) => /^\d{4}-\d{2}-\d{2}$/.test(s) && !Number.isNaN(Date.parse(s)) && new Date(s).toISOString().slice(0, 10) === s;
+    const day = (s: string) => /^\d{4}-\d{2}-\d{2}$/.test(s) && !Number.isNaN(Date.parse(s)) && day_utc(s) === s;
     if ((opts.since !== undefined && !day(opts.since)) || (opts.until !== undefined && !day(opts.until)) || (opts.since !== undefined && opts.until !== undefined && opts.since > opts.until)) {
       throw new Error("Use valid YYYY-MM-DD dates, since no later than until.");
     }

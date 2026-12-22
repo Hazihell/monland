@@ -1,6 +1,7 @@
 import { ArrowFatUpIcon, CommandIcon } from "@phosphor-icons/react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import * as Import from "../../lib/import.ts";
+import { DAY, day_said_utc, day_utc } from "../../lib/time.ts";
 import * as View from "./view.ts";
 import { api } from "./api.ts";
 import { import_flow, import_send, useMonhive } from "./monhive.ts";
@@ -9,7 +10,6 @@ type Read = { sessions: Import.Session[]; moved: number };
 
 const APPS = ["Claude", "ChatGPT"];
 const NONE = "No Claude or ChatGPT chats in that folder. Choose ~/.claude or ~/.codex.";
-const DAY  = 864e5;
 const DESK = matchMedia("(hover: hover)").matches;
 const MAC  = navigator.userAgent.includes("Mac OS X");
 
@@ -21,10 +21,6 @@ async function copy_of(file: File): Promise<Blob> {
     parts.push(new Blob([got.value]));
   }
   return new Blob(parts);
-}
-
-function day(at: string | number): string {
-  return new Date(at).getUTCDate() + " " + new Date(at).toLocaleDateString("en-US", { month: "short", year: "numeric", timeZone: "UTC" });
 }
 
 // past Claude and ChatGPT chats, read in this browser, picked, then sent
@@ -54,7 +50,7 @@ export default function Importer({ mon, shut }: { mon: string; shut: () => void 
   const today = Math.floor(now / DAY);
   const first = Import.import_plan(sessions, { off: [...off], since: "", tools }, done).first;
   const min = Math.floor(Date.parse(first || new Date(now).toISOString()) / DAY);
-  const since = back > min ? new Date(back * DAY).toISOString().slice(0, 10) : "";
+  const since = back > min ? day_utc(back * DAY) : "";
   const plan = Import.import_plan(sessions, { off: [...off], since, tools }, done);
   const left = reads.reduce((n, read) => n + read.moved, 0);
   const moved = left === 0 ? "" : " (" + left + (left === 1 ? " file" : " files") + " changed while read: choose the folder again to add them)";
@@ -154,7 +150,7 @@ export default function Importer({ mon, shut }: { mon: string; shut: () => void 
             <fieldset>
               {sessions.some((s) => s.heads.some((m) => m.kind === "tool" || m.kind === "echo")) ? <label className="opt"><input type="checkbox" checked={tools} onChange={(ev) => setTools(ev.target.checked)} /> Tool calls</label> : null}
               <label className="since">
-                <span>{day(since || plan.first || now)}</span><span>{day(now)}</span>
+                <span>{day_said_utc(since || plan.first || now)}</span><span>{day_said_utc(now)}</span>
                 <input type="range" min={min} max={today} value={Math.max(back, min)} onChange={(ev) => setBack(ev.target.valueAsNumber)} />
               </label>
             </fieldset>

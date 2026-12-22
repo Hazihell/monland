@@ -3,6 +3,7 @@ import type { Api, ListedToken, ScriptToken } from "../../protocol/app.ts";
 import { Owner, Token } from "../../core/auth/auth.ts";
 import { Team } from "../../core/team/team.ts";
 import { body, posted, type Route } from "../../core/http/http.ts";
+import { minute_utc } from "../../lib/time.ts";
 
 const NAME = /^[\w][\w .:-]{0,39}$/;
 
@@ -87,7 +88,7 @@ export namespace Tokens {
     }
     if (verb === "list") {
       const all = Token.list();
-      const when = (at: number) => (at > 0 ? new Date(at).toISOString().slice(0, 16).replace("T", " ") + " UTC" : "never");
+      const when = (at: number) => (at > 0 ? minute_utc(at) : "never");
       all.forEach((t) => console.log(t.id + "  " + mon_name(t.mon).padEnd(16) + t.name.padEnd(24) + " made " + when(t.made) + ", last used " + when(t.used)));
       console.log(all.length === 0 ? "No tokens. `monhive token create --mon <mon>` makes one." : "`monhive token revoke <id>` revokes one.");
       return 0;

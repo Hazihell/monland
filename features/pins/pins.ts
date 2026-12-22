@@ -10,6 +10,7 @@ import { body, posted } from "../../core/http/http.ts";
 import * as Chat from "../../core/chat/chat.ts";
 import type { MonId } from "../../lib/ids.ts";
 import { err_why } from "../../lib/err.ts";
+import { DAY, day_here, day_utc } from "../../lib/time.ts";
 
 // what the mons learned about the user that must not fade with the
 // memory's compression: one line each, in pins.json in Monhive's dir.
@@ -26,7 +27,7 @@ const STALE = 45;
 
 const LONGEST = 400;
 
-const DAY = /^\d{4}-\d{2}-\d{2}$/;
+const DATE = /^\d{4}-\d{2}-\d{2}$/;
 
 const SWEEP = 3600e3;
 
@@ -49,10 +50,6 @@ const SUB_HEAD = "Pinned: what the user taught the team you work for, its standi
 
 const ALL = "Pinned for the whole team:";
 const YOU = "Pinned for you:";
-
-function today(): string {
-  return new Date().toLocaleDateString("sv-SE");
-}
 
 function stored(): Pin[] {
   return read_json(FILE, PINS) ?? [];
@@ -108,9 +105,9 @@ export function block(mon: MonId, for_mon: boolean): Block {
 
 // the pins whose time is up: a temporary one past its until, a lasting
 // one unused STALE days. Takes them out, and answers them with why
-export function sweep(day = today()): { pin: Pin; why: string }[] {
+export function sweep(day = day_here()): { pin: Pin; why: string }[] {
   const pins = read();
-  const stale = new Date(Date.parse(day) - STALE * 864e5).toISOString().slice(0, 10);
+  const stale = day_utc(Date.parse(day) - STALE * DAY);
   const gone = pins.flatMap((pin) => {
     if (pin.until !== null && pin.until < day) {
       return [{ pin, why: "expired " + pin.until }];
@@ -153,7 +150,7 @@ function fields(given: { text?: string; from?: number | null; until?: string | n
   if (Buffer.byteLength(text) > LONGEST) {
     return "A pin is one line of at most " + LONGEST + " bytes: shorten it.";
   }
-  if (until !== null && (!DAY.test(until) || Number.isNaN(Date.parse(until)))) {
+  if (until !== null && (!DATE.test(until) || Number.isNaN(Date.parse(until)))) {
     return "until is a date, YYYY-MM-DD.";
   }
   return { text, from, until };
@@ -198,7 +195,7 @@ const INPUT = z.object({
   ids    : z.array(z.int()).optional(),
 });
 
-export function tool(args: z.infer<typeof INPUT>, mon: MonId, day = today()): Out {
+export function tool(args: z.infer<typeof INPUT>, mon: MonId, day = day_here()): Out {
   let all: Pin[];
   try {
     all = stored();

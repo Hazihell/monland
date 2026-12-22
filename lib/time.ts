@@ -1,8 +1,49 @@
+import type { Again } from "../protocol/model.ts";
 import type { Vendor } from "./pick.ts";
+
+export const DAY = 864e5;
+
+// YYYY-MM-DD where this runs
+export function day_here(): string {
+  return new Date().toLocaleDateString("sv-SE");
+}
+
+export function day_utc(at: number | string): string {
+  return new Date(at).toISOString().slice(0, 10);
+}
+
+// YYYY-MM-DD HH:MM UTC
+export function minute_utc(at: number): string {
+  return new Date(at).toISOString().slice(0, 16).replace("T", " ") + " UTC";
+}
+
+// YYYY-MM-DD HH:MM:SS where this runs
+export function second_here(at: string): string {
+  return new Date(at).toLocaleString("sv-SE");
+}
+
+// in words, for the user: a day, as their locale writes it or in English
+// at UTC, and a day with its time
+export function day_said(at: number): string {
+  return new Date(at).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" });
+}
+
+export function day_said_utc(at: number | string): string {
+  return new Date(at).getUTCDate() + " " + new Date(at).toLocaleDateString("en-US", { month: "short", year: "numeric", timeZone: "UTC" });
+}
+
+export function moment_said(at: number): string {
+  return new Date(at).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
+}
 
 export function clock(at: number, now = Date.now()): string {
   const day = new Date(at).toDateString() === new Date(now).toDateString() ? {} : { weekday: "short", day: "numeric", month: "short" } as const;
   return new Date(at).toLocaleString(undefined, { ...day, hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
+}
+
+// when a failed call is asked again
+export function again_said(again: Again, now = Date.now()): string {
+  return again.limit ? "at " + clock(again.until, now) : "in " + Math.max(1, Math.ceil((again.until - now) / 60e3)) + " min";
 }
 
 // the one usage-limit note: the parked wait's row, a call ended by one

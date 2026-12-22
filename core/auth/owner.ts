@@ -5,6 +5,7 @@ import { Disk } from "../disk/disk.ts";
 import { get, text_of } from "../../lib/json.ts";
 import { Push } from "../push/push.ts";
 import type { LoginHash } from "../../lib/ids.ts";
+import { minute_utc } from "../../lib/time.ts";
 import type { Answer, Api } from "../../protocol/app.ts";
 
 // a browser's sign-in, on the app's page and the server's own
@@ -157,7 +158,7 @@ export namespace Owner {
     const { Client } = await import("../devices/devices.ts");
     const mine = new Map(Disk.readable([null], Client.read).map((conf) => [login_hash(conf.token ?? ""), "this computer's device"]));
     const kind = (what: string) => (what.startsWith("the device ") ? "device" : what === "a browser" ? "browser" : "-");
-    const when = (at: number) => (at > 0 ? new Date(at).toISOString().slice(0, 16).replace("T", " ") + " UTC" : "(not kept then)");
+    const when = (at: number) => (at > 0 ? minute_utc(at) : "(not kept then)");
     rows.forEach((r, i) => console.log(String(i + 1).padStart(3) + ". " + kind(r.what).padEnd(9) + (r.what || "-").padEnd(32) + " signed in " + when(r.at) + (mine.has(r.hash) ? "  (" + mine.get(r.hash) + ")" : "")));
     console.log(rows.length === 0 ? "No logins." : "Last use isn't tracked. `monhive serve logins revoke <n>` signs one out; `--all`, all.");
   }
