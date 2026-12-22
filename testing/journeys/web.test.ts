@@ -209,6 +209,45 @@ test.concurrent("the owner sees on the memory page who each pin holds for, and s
   await page.getByRole("group", { name: "Show the pins of" }).getByRole("button", { name: "Monhive" }).click();
   await page.getByText("Answer in Portuguese.").waitFor({ state: "detached" });
   expect(await page.getByText("Track the heron count.").isVisible()).toBe(true);
+  await page.getByRole("button", { name: "Unpin" }).click();
+  await page.getByRole("alertdialog", { name: "Unpin this?" }).getByRole("button", { name: "Cancel" }).click();
+  await page.getByRole("alertdialog").waitFor({ state: "detached" });
+  expect(await page.getByText("Track the heron count.").isVisible()).toBe(true);
+  await page.getByRole("button", { name: "Unpin" }).click();
+  await page.getByRole("alertdialog", { name: "Unpin this?" }).getByRole("button", { name: "Unpin" }).click();
+  await page.getByText("Track the heron count.").waitFor({ state: "detached" });
+  await k.kill();
+});
+
+test.concurrent("a notification that opens a place not in the app says so, with a way to the list", async () => {
+  const k = await Monhive.up();
+  const page = await phone(k, true);
+  await page.goto(k.url + "/");
+  await page.getByRole("heading", { name: "Mons" }).waitFor();
+  await page.evaluate(() => navigator.serviceWorker.dispatchEvent(new MessageEvent("message", { data: { go: "/nowhere" } })));
+
+  await page.getByRole("heading", { name: "Not found" }).waitFor();
+  await page.getByRole("button", { name: "Back to your mons" }).tap();
+  await page.getByRole("heading", { name: "Mons" }).waitFor();
+  await k.kill();
+});
+
+test.concurrent("the owner cancels a timer only after saying yes to it", async () => {
+  const k = await Monhive.up();
+  const t = tag();
+  await fake.next(t + ": plan", { what: "tool", calls: [["schedule", { message: "Water the plants.", cron: "0 0 1 1 *", zone: "UTC" }]] });
+  await k.tell(t + ": plan");
+  const page = await phone(k, true);
+  await page.goto(k.url + "/m/" + k.mon + "/running");
+
+  await page.getByText("Water the plants.", { exact: true }).waitFor();
+  await page.getByRole("button", { name: "Cancel the timer" }).tap();
+  await page.getByRole("alertdialog", { name: "Cancel this timer?" }).getByRole("button", { name: "Keep it" }).tap();
+  await page.getByRole("alertdialog").waitFor({ state: "detached" });
+  expect(await page.getByText("Water the plants.", { exact: true }).isVisible()).toBe(true);
+  await page.getByRole("button", { name: "Cancel the timer" }).tap();
+  await page.getByRole("alertdialog").getByRole("button", { name: "Cancel the timer" }).tap();
+  await page.getByText("Nothing runs right now.").waitFor();
   await k.kill();
 });
 
@@ -621,8 +660,9 @@ test.concurrent("down the list of mons, on a phone and beside a chat, what waits
       const ends = [await right(b.getByLabel("1 unread")), await right(list.getByRole("link", { name: "Waiting on you 2" }).getByText("2", { exact: true }))];
       return ends.every((x) => Math.abs(x - unread_end) <= 1);
     }, 5000);
-    const said_end = await right(monhive.locator("small"));
-    expect([await right(a.locator("small")), await right(b.locator("small"))]).toEqual([said_end, said_end]);
+    const words = (l: Locator) => l.locator("[data-slot=item-description]");
+    const said_end = await right(words(monhive));
+    expect([await right(words(a)), await right(words(b))]).toEqual([said_end, said_end]);
   }
   await k.kill();
 });
@@ -746,7 +786,7 @@ function watch(whose: Record<string, string>): void {
   [w.wrong, w.frames] = [[], 0];
   const tick = () => {
     for (const page of document.querySelectorAll("section.page")) {
-      const name = page.querySelector(".tag b")?.textContent ?? "";
+      const name = page.querySelector(".isl b")?.textContent ?? "";
       const rows = [...page.querySelectorAll("[data-slot=row]")].map((el) => ({ text: el.textContent ?? "", box: el.getBoundingClientRect(), shown: el.checkVisibility({ opacityProperty: true, visibilityProperty: true }) }))
         .filter((r) => r.shown && r.box.height > 0 && r.box.bottom > 0 && r.box.top < innerHeight);
       w.frames += rows.length > 0 ? 1 : 0;
@@ -843,7 +883,7 @@ test.concurrent("the owner opens another mon as a note goes, before the next fra
   await page.goto(k.url + "/m/" + k.mon);
   await page.getByRole("textbox", { name: "Message Monhive" }).fill("/nope");
   await page.getByRole("button", { name: "Send" }).click();
-  const dismiss = page.getByRole("status").getByRole("button", { name: "Dismiss" });
+  const dismiss = page.getByLabel("Close toast");
   await dismiss.waitFor();
 
   await page.evaluate(() => void ((window as unknown as { hold: boolean }).hold = true));

@@ -1,8 +1,14 @@
 import { AlarmIcon, ClockClockwiseIcon, GearSixIcon, ListChecksIcon, PaintBrushIcon, PlayIcon, TerminalWindowIcon, TreeStructureIcon, BrainIcon, XIcon } from "@phosphor-icons/react";
-import { Link } from "@tanstack/react-router";
-import { useEffect, useRef, type ReactNode } from "react";
+import { Link, type LinkProps } from "@tanstack/react-router";
+import { cn } from "cn";
+import type { ReactNode } from "react";
+import { Ask } from "./Ask.tsx";
 import { Dots } from "./Dots.tsx";
-import { useGone } from "./leaving.ts";
+import { Hint } from "./Hint.tsx";
+import {
+  Button, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuShortcut, Empty, EmptyDescription, Item, ItemContent, ItemDescription, ItemMedia, ItemTitle,
+  Progress, Separator, Spinner,
+} from "./kit/kit.ts";
 import { type StoredTimer, timer_read, timer_runs } from "../../lib/timer.ts";
 import * as View from "./view.ts";
 import { clock } from "../../lib/time.ts";
@@ -38,7 +44,7 @@ export function useContext(mon: string): number | null {
 }
 
 function Loading(): ReactNode {
-  return <p className="wait px-5.5" role="status" aria-label="Loading"><i /><i /><i /></p>;
+  return <Spinner className="mx-5.5 my-2 text-muted-foreground" />;
 }
 
 // the mon's submons, background jobs and timers
@@ -50,27 +56,32 @@ export function RunList({ mon }: { mon: string }): ReactNode {
   const jobs = held ? allJobs : NO_JOBS;
   const timers = held ? allTimers : NO_TIMERS;
   if (submons.length + jobs.length + timers.length === 0) {
-    return held ? <p className="empty">Nothing runs right now.</p> : <Loading />;
+    return held ? <Empty className="p-6"><EmptyDescription>Nothing runs right now.</EmptyDescription></Empty> : <Loading />;
   }
   return (
     <div className="pb-2">
       <SubmonRows mon={mon} ended={false} />
       {jobs.map((job) => (
-        <div key={job.device + job.id} className="item">
-          <TerminalWindowIcon size={18} />
-          <p>Job <span className="font-mono text-[0.84em]">{job.id}</span><small>on {job.device}</small></p>
-        </div>
+        <Item key={job.device + job.id} size="xs" className="flex-nowrap gap-3 px-5.5">
+          <ItemMedia className="w-8 text-dim"><TerminalWindowIcon size={18} /></ItemMedia>
+          <ItemContent>
+            <ItemTitle className="in-[.panel]:text-sm">Job <span className="font-mono text-[0.84em]">{job.id}</span></ItemTitle>
+            <ItemDescription>on {job.device}</ItemDescription>
+          </ItemContent>
+        </Item>
       ))}
       {timers.map(timer_read).map((timer) => (
-        <div key={timer.id} className="item">
-          {timer.$ === "wake" ? <AlarmIcon size={22} /> : <ClockClockwiseIcon size={22} />}
-          <p>
-            {timer.$ === "wake" || timer.label !== "" ? <span className="line-clamp-2 text-pretty">{timer.$ === "wake" ? timer.text : timer.label}</span> : <span className="line-clamp-2 font-mono text-[0.84em]">{timer.run.command}</span>}
-            <small>Next {clock(Date.parse(timer.at))}</small>
-            <small className="one"><Dots parts={timer.cron === null ? ["Once" + timer_runs(timer)] : [<>cron <span className="font-mono text-[0.8125rem]">{timer.cron}</span></>, timer.zone + timer_runs(timer)]} /></small>
-          </p>
-          <button type="button" className="round gl" aria-label="Cancel the timer" title="Cancel" onClick={() => confirm("Cancel this timer?") && act({ $: "Unschedule", id: timer.id })}><XIcon size={16} weight="bold" /></button>
-        </div>
+        <Item key={timer.id} size="xs" className="flex-nowrap gap-3 px-5.5">
+          <ItemMedia className="w-8 text-dim">{timer.$ === "wake" ? <AlarmIcon size={22} /> : <ClockClockwiseIcon size={22} />}</ItemMedia>
+          <ItemContent className="min-w-0">
+            <ItemTitle className={cn("line-clamp-2 wrap-anywhere in-[.panel]:text-sm", timer.$ !== "wake" && timer.label === "" && "font-mono text-[0.84em]")}>{timer.$ === "wake" ? timer.text : timer.label !== "" ? timer.label : timer.run.command}</ItemTitle>
+            <ItemDescription>Next {clock(Date.parse(timer.at))}</ItemDescription>
+            <ItemDescription className="line-clamp-none"><Dots one parts={timer.cron === null ? ["Once" + timer_runs(timer)] : [<>cron <span className="font-mono text-xs">{timer.cron}</span></>, timer.zone + timer_runs(timer)]} /></ItemDescription>
+          </ItemContent>
+          <Ask hint="Cancel" title="Cancel this timer?" verb="Cancel the timer" no="Keep it" yes={() => act({ $: "Unschedule", id: timer.id })}>
+            <Button variant="outline" size="icon-lg" className="text-muted-foreground in-[.offline]:opacity-45" aria-label="Cancel the timer"><XIcon weight="bold" /></Button>
+          </Ask>
+        </Item>
       ))}
       <SubmonRows mon={mon} ended />
     </div>
@@ -98,10 +109,8 @@ export function Context({ mon, label = false }: { mon: string; label?: boolean }
       {label ? <h2 className="label pt-2">Context</h2> : null}
       <div className="px-5.5 pt-1 pb-2">
         <p><b className="font-display text-3xl font-extrabold tracking-tight tabular-nums">{full}%</b> <span className="text-mid">of its context</span></p>
-        <div className="my-2 h-2 overflow-hidden rounded-full bg-raise" role="meter" aria-label="Context used" aria-valuemin={0} aria-valuemax={100} aria-valuenow={full}>
-          <div className="h-full rounded-full bg-act" style={{ width: full + "%" }} />
-        </div>
-        <p className="text-[0.875rem] text-mid">{View.conversation_tokens(talk, talk.meter)}</p>
+        <Progress role="meter" aria-label="Context used" className="my-2 *:data-[slot=progress-track]:h-2" value={full} />
+        <p className="text-sm text-mid">{View.conversation_tokens(talk, talk.meter)}</p>
       </div>
     </>
   );
@@ -112,10 +121,21 @@ export function Context({ mon, label = false }: { mon: string; label?: boolean }
 function Who({ mon }: { mon: string }): ReactNode {
   const mon_row = useMonhive((s) => s.team.find((m) => m.id === mon));
   return (
-    <header className="mast">
-      <h2>{mon_row?.name ?? ""}</h2>
-      <p>{mon_row?.about ?? ""}</p>
+    <header className="px-5.5 pt-3 pb-2">
+      <h2 className="truncate text-[2rem]/9 font-extrabold tracking-[-0.035em]">{mon_row?.name ?? ""}</h2>
+      <p className="mt-1 min-h-lh text-sm/snug text-pretty text-muted-foreground in-[.paned:has([data-about])]:invisible in-[.paned:has([data-about])]:h-lh">{mon_row?.about ?? ""}</p>
     </header>
+  );
+}
+
+function Place({ hint, icon, end, children, ...to }: { hint: string; icon: ReactNode; end?: string; children: string } & LinkProps): ReactNode {
+  return (
+    <Hint text={hint}>
+      <Item size="xs" className="min-h-11 flex-nowrap gap-4.5 py-0 ps-5.5 pe-4 font-medium [&_svg]:shrink-0 [&_svg]:text-act-ink" render={<Link {...to} />}>
+        {icon}{children}
+        {end === undefined ? null : <span className="ms-auto font-normal text-muted-foreground tabular-nums">{end}</span>}
+      </Item>
+    </Hint>
   );
 }
 
@@ -123,100 +143,43 @@ function Who({ mon }: { mon: string }): ReactNode {
 function Places({ mon }: { mon: string }): ReactNode {
   const full = useContext(mon);
   return (
-    <nav className="places" aria-label="The mon">
-      <Link to="/m/$mon/memory" params={{ mon }} title="Context and pins">
-        <BrainIcon size={20} />Memory
-        {full === null ? null : <small>{full}%</small>}
-      </Link>
-      <Link to="/m/$mon/tree" params={{ mon }} title="All it remembers, as summaries of summaries">
-        <TreeStructureIcon size={20} />Tree
-      </Link>
-      <hr />
-      <Link to="/m/$mon/edit" params={{ mon }} title="Prompt, account, MCP servers, history">
-        <GearSixIcon size={20} />Mon settings
-      </Link>
-      <Link to="/m/$mon/look" params={{ mon }} title="Draw its look">
-        <PaintBrushIcon size={20} />Its look
-      </Link>
+    <nav className="px-1.5 pt-1" aria-label="The mon">
+      <Place to="/m/$mon/memory" params={{ mon }} hint="Context and pins" icon={<BrainIcon size={20} />} end={full === null ? undefined : full + "%"}>Memory</Place>
+      <Place to="/m/$mon/tree" params={{ mon }} hint="All it remembers, as summaries of summaries" icon={<TreeStructureIcon size={20} />}>Tree</Place>
+      <Separator className="mx-4 my-1 data-horizontal:w-auto" />
+      <Place to="/m/$mon/edit" params={{ mon }} hint="Prompt, account, MCP servers, history" icon={<GearSixIcon size={20} />}>Mon settings</Place>
+      <Place to="/m/$mon/look" params={{ mon }} hint="Draw its look" icon={<PaintBrushIcon size={20} />}>Its look</Place>
     </nav>
+  );
+}
+
+function MenuPlace({ icon, end = null, children, ...to }: { icon: ReactNode; end?: ReactNode; children: string } & LinkProps): ReactNode {
+  return (
+    <DropdownMenuItem className="gap-3.5 pointer-coarse:min-h-11 [&_svg]:text-act-ink" render={<Link {...to} replace />}>
+      {icon}{children}
+      {end === null ? null : <DropdownMenuShortcut className="text-sm font-normal tracking-normal tabular-nums">{end}</DropdownMenuShortcut>}
+    </DropdownMenuItem>
   );
 }
 
 // a phone's menu of the mon's places, dropped from its face over the chat.
 // Each place takes the menu's step in the history, so back from it lands on
-// the chat. Leaving: it takes nothing more, and says when it is gone
-export function Menu({ mon, face, close, leaving, gone }: { mon: string; face: HTMLElement | null; close: () => void; leaving: boolean; gone: () => void }): ReactNode {
-  const box = useRef<HTMLDivElement>(null);
-  const mon_row = useMonhive((s) => s.team.find((m) => m.id === mon));
+// the chat
+export function Menu({ mon }: { mon: string }): ReactNode {
   const going = useGoing(mon);
   const full = useContext(mon);
   const left = useMonhive((s) => (s.mon === mon && s.loaded ? todo_left(s.todo) : 0));
   const waits = useMonhive((s) => (s.mon === mon && s.loaded ? s.todo.filter((i) => i.state === "waiting").length : 0));
-  const offline = useMonhive((s) => s.offline);
-  const name = mon_row?.name ?? "";
-  const note = offline ? "Offline" : (mon_row?.archived ?? 0) !== 0 ? "Archived" : "";
-  useGone(box, leaving, gone);
-  useEffect(() => {
-    if (leaving) {
-      face?.focus({ preventScroll: true });
-    }
-  }, [leaving, face]);
-  useEffect(() => {
-    const el = box.current;
-    if (el === null || leaving) {
-      return undefined;
-    }
-    const items = () => [...el.querySelectorAll<HTMLElement>("[role=menuitem]")];
-    items()[0]?.focus({ preventScroll: true });
-    const key = (ev: KeyboardEvent) => {
-      if (ev.key === "Escape" || ev.key === "Tab") {
-        ev.preventDefault();
-        close();
-        return;
-      }
-      const all = items();
-      const at = all.indexOf(document.activeElement as HTMLElement);
-      const from = at < 0 && ev.key === "ArrowUp" ? all.length : at;
-      const to = { ArrowDown: from + 1, ArrowUp: from - 1, Home: 0, End: all.length - 1 }[ev.key];
-      if (to !== undefined) {
-        ev.preventDefault();
-        all[(to + all.length) % all.length]?.focus();
-      }
-    };
-    window.addEventListener("keydown", key);
-    return () => window.removeEventListener("keydown", key);
-  }, [close, leaving]);
   return (
-    <>
-      <button type="button" className="veil" tabIndex={-1} aria-hidden inert={leaving} onClick={close} />
-      <div ref={box} className={"menu" + (leaving ? " leaving" : "")} inert={leaving}>
-        <p>{name}{note === "" ? null : <i>{note}</i>}</p>
-        <div role="menu" aria-label={name || "The mon"}>
-          <Link role="menuitem" to="/m/$mon/running" params={{ mon }} replace>
-            <PlayIcon size={20} />Running
-            {going > 0 ? <small>{going} at work</small> : null}
-          </Link>
-          <Link role="menuitem" to="/m/$mon/todo" params={{ mon }} replace>
-            <ListChecksIcon size={20} />Todo
-            {left === 0 ? null : <small><Dots parts={[waits === 0 ? "" : waits + " waiting", left === waits ? "" : left - waits + " open"]} /></small>}
-          </Link>
-          <Link role="menuitem" to="/m/$mon/memory" params={{ mon }} replace>
-            <BrainIcon size={20} />Memory
-            {full === null ? null : <small>{full}%</small>}
-          </Link>
-          <Link role="menuitem" to="/m/$mon/tree" params={{ mon }} replace>
-            <TreeStructureIcon size={20} />Tree
-          </Link>
-          <hr />
-          <Link role="menuitem" to="/m/$mon/edit" params={{ mon }} replace>
-            <GearSixIcon size={20} />Mon settings
-          </Link>
-          <Link role="menuitem" to="/m/$mon/look" params={{ mon }} replace>
-            <PaintBrushIcon size={20} />Its look
-          </Link>
-        </div>
-      </div>
-    </>
+    <DropdownMenuContent align="center" sideOffset={24} className="w-70 max-w-(--available-width)">
+      <MenuPlace to="/m/$mon/running" params={{ mon }} icon={<PlayIcon className="size-5" />} end={going > 0 ? going + " at work" : null}>Running</MenuPlace>
+      <MenuPlace to="/m/$mon/todo" params={{ mon }} icon={<ListChecksIcon className="size-5" />} end={left === 0 ? null : <Dots parts={[waits === 0 ? "" : waits + " waiting", left === waits ? "" : left - waits + " open"]} />}>Todo</MenuPlace>
+      <MenuPlace to="/m/$mon/memory" params={{ mon }} icon={<BrainIcon className="size-5" />} end={full === null ? null : full + "%"}>Memory</MenuPlace>
+      <MenuPlace to="/m/$mon/tree" params={{ mon }} icon={<TreeStructureIcon className="size-5" />}>Tree</MenuPlace>
+      <DropdownMenuSeparator />
+      <MenuPlace to="/m/$mon/edit" params={{ mon }} icon={<GearSixIcon className="size-5" />}>Mon settings</MenuPlace>
+      <MenuPlace to="/m/$mon/look" params={{ mon }} icon={<PaintBrushIcon className="size-5" />}>Its look</MenuPlace>
+    </DropdownMenuContent>
   );
 }
 
