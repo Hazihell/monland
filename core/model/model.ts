@@ -50,7 +50,7 @@ export namespace Model {
   // what a provider keeps of a native session (id sdk) once nothing will
   // resume it, removed: Claude Code's and Codex's in the account's folder,
   // the API loop's in the holder's folder (dir)
-  export function forget(account: Launch["account"], dir: string, sdk: string): void {
+  export function forget(account: Launch["account"], { dir, sdk }: { dir: string; sdk: string }): void {
     if (!SDK.test(sdk)) {
       return;
     }

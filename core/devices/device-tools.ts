@@ -111,7 +111,7 @@ export namespace DeviceTools {
       name: "shell",
       info: "Run a command with the device's shell ($SHELL -c), stdout and stderr together, and return its output, then its exit code and time, as (exit 0 in 0.4 s); output past " + CAP + " characters keeps its head and tail. Each call is a new shell. The call waits until the command and everything holding its output end, up to timeout seconds. A command still running then moves to the background as a job: the call returns its output so far, its pid and its log file, and when it ends, its exit code and output reach you as a new message from a job, starting \"[Job id]\" (Jobs running lists those at work, and a later call can end one by its pid; stopping your turn leaves them running). So run builds and tests in the call, however long they take, and never sleep a fixed time to wait for something. Start only a server that never ends detached (&, with its own output file). Stopping the device kills every process the calls started.",
       input: z.object({ command: z.string(), timeout: z.int(TIMEOUT_WRONG).min(TIMEOUT[0], TIMEOUT_WRONG).max(TIMEOUT[1], TIMEOUT_WRONG).describe("Seconds to wait here, " + TIMEOUT[0] + " to " + TIMEOUT[1] + " (default " + WAIT + "): then the command moves to the background and reports back when it ends.").optional() }),
-      run: (args, here) => shell(here.cwd, args.command, (args.timeout ?? WAIT) * 1e3, here.signal, here.request.submon === undefined ? {} : { submon: here.request.submon, ask: here.request.task_index ?? 0 }),
+      run: (args, here) => shell(here.request.cwd, args.command, (args.timeout ?? WAIT) * 1e3, here.signal, here.request.submon === undefined ? {} : { submon: here.request.submon, ask: here.request.task_index ?? 0 }),
     }),
     offered({
       name: "read",
@@ -149,7 +149,7 @@ export namespace DeviceTools {
     asked({
       name: "run",
       input: z.object({ command: z.string(), env: z.record(z.string(), z.string()), tag: z.string() }),
-      run: (args, here) => shell(here.cwd, args.command, 0, here.signal, { env: { ...args.env, MONHIVE_URL: here.server.url }, tag: args.tag }),
+      run: (args, here) => shell(here.request.cwd, args.command, 0, here.signal, { env: { ...args.env, MONHIVE_URL: here.server.url }, tag: args.tag }),
     }),
     asked({ name: "skills", input: z.object({}), run: () => ({ text: JSON.stringify(skills(os.homedir())), fail: false }) }),
     asked({ name: "skill", input: z.object({ name: z.string() }), run: (args) => skill(os.homedir(), args.name) }),
@@ -202,9 +202,12 @@ export namespace DeviceTools {
   // ms: how long the call waits for it before it moves to the background
   // as a job; its: what that job carries: a run timer's tag (a job at
   // once, with its own variables), or the submon that made the call
-  async function shell(cwd: string, command: string, ms: number, signal: AbortSignal, its: { env?: Record<string, string>; tag?: string; submon?: SubmonId; ask?: number } = {}): Promise<Out> {
+  async function shell(mon: DeviceRequest["cwd"], command: string, ms: number, signal: AbortSignal, its: { env?: Record<string, string>; tag?: string; submon?: SubmonId; ask?: number } = {}): Promise<Out> {
+    if (mon === "main" || mon === "") {
+      return { text: "Not a mon's folder: " + mon, fail: true };
+    }
     SHELLS.forEach((_, p) => group_may_hold_job(p) || SHELLS.delete(p));
-    const mon = path.basename(cwd) as MonId;
+    const cwd = mon_dir(mon);
     const start = performance.now();
     const proc = spawn_in_group_marked(cwd, command, mon, its.env ?? {});
     const out = clip();

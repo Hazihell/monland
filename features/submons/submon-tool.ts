@@ -130,7 +130,7 @@ export namespace SubmonTool {
 
   export const LEAD_TOOL = tool_def({ name: "submon", info: submon_info(true), get input() { return lead_input(); }, who: ["submon"], needs: ["lead"], run: (args, call) => tool(call.who, args, call.by) });
 
-  export const MESSAGE = tool_def({ name: "message", info: "Message whoever started you, now, while you work: it reaches them as \"[Submon <your name>] says: …\", and you don't wait for an answer. Only for what they need before your result, which reaches them by itself once you're done.", input: z.object({ text: z.string() }), who: ["submon"], needs: ["message"], run: (args, call) => Submons.message(call.by.id, call.id, args.text) });
+  export const MESSAGE = tool_def({ name: "message", info: "Message whoever started you, now, while you work: it reaches them as \"[Submon <your name>] says: …\", and you don't wait for an answer. Only for what they need before your result, which reaches them by itself once you're done.", input: z.object({ text: z.string() }), who: ["submon"], needs: ["message"], run: (args, call) => Submons.message(call.by.id, { call: call.id, text: args.text }) });
 
   // each offered model's efforts, for the tool's description
   function efforts(): string {

@@ -393,7 +393,7 @@ export namespace Submon {
 
   // a message it sends whoever started it, kept to deliver; call: its tool
   // call's id, so a call taken again keeps it once
-  export function message(id: SubmonId, call: string, text: string): Effect[] {
+  export function message(id: SubmonId, { call, text }: { call: string; text: string }): Effect[] {
     const s = get(id);
     return s === null ? [] : kept(opened(), { id: "submon " + id + " message " + call, mon: s.mon, submon: s.lead, text: delivery_text("submon", s.name, "says: " + Wire.clip(text.trim())) });
   }
@@ -412,7 +412,7 @@ export namespace Submon {
 
   // the report of a device's job it started, kept to deliver to it (key:
   // what makes it kept once)
-  export function report(id: SubmonId, key: string, text: string): Effect[] {
+  export function report(id: SubmonId, { key, text }: { key: string; text: string }): Effect[] {
     const s = get(id);
     return s === null ? [] : kept(opened(), { id: key, mon: s.mon, submon: id, text });
   }

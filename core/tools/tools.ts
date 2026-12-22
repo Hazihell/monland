@@ -86,7 +86,7 @@ type Hub = {
   change     : () => void;
   off        : () => string[];
   task_index : (submon: SubmonId) => number;
-  taken      : (submon: SubmonId, key: string, text: string) => boolean;
+  taken      : (submon: SubmonId, report: { key: string; text: string }) => boolean;
 };
 
 export type Tools = {
@@ -434,7 +434,7 @@ export namespace Tools {
     }
   }
 
-  export function attach(tools: Tools, link_id: string, host: string, login: LoginHash, link: Link, kept: Set<LoginHash>): DeviceName {
+  export function attach(tools: Tools, { link_id, host, login }: { link_id: string; host: string; login: LoginHash }, link: Link, kept: Set<LoginHash>): DeviceName {
     const { name, rejoined } = device_name(tools, host, login, kept);
     if (!rejoined) {
       forget(tools, name);
@@ -706,7 +706,7 @@ export namespace Tools {
   // it (id: what makes it taken once), else to its mon, or, told as its
   // job, to the oldest active mon if that one is gone
   function report(tools: Tools, job: Pick<Bg, "mon" | "submon">, id: string, text: string): void {
-    if (job.submon !== undefined && tools.hub.taken(job.submon, id, text)) {
+    if (job.submon !== undefined && tools.hub.taken(job.submon, { key: id, text })) {
       return;
     }
     const mine = tools.mons.get(job.mon);

@@ -237,7 +237,7 @@ export namespace Submons {
   // about, its mon is told
   function launch(s: Submon, message: string, about: string | null): string | null {
     const launches = s.launches + 1;
-    const h = Holders.named(s.id, s.dir, launches);
+    const h = Holders.named({ id: s.id, dir: s.dir, n: launches });
     Submon.set(s.id, { launches, unit: h.unit, sock: h.sock });
     LATELY.set(s.id, { ...lately(s), until: null });
     const first = s.launches > 0 && s.provider_session === null ? Submon.task(s.id) : message;
@@ -471,7 +471,7 @@ export namespace Submons {
     if (why !== null) {
       console.error("monhive: ephemeral submon " + s.name + " not archived: " + why);
     } else if (typeof sub !== "string" && s.provider_session !== null) {
-      Model.forget(sub.launch.account, s.dir, s.provider_session);
+      Model.forget(sub.launch.account, { dir: s.dir, sdk: s.provider_session });
     }
   }
 
@@ -589,11 +589,11 @@ export namespace Submons {
 
   // a submon's message to whoever started it (its message tool), kept
   // once per call
-  export function message(id: SubmonId, call: string, text: string): Out {
+  export function message(id: SubmonId, { call, text }: { call: string; text: string }): Out {
     if (text.trim() === "") {
       return { text: "Say something.", fail: true };
     }
-    after(id, Submon.message(id, call, text));
+    after(id, Submon.message(id, { call, text }));
     return { text: "Sent.", fail: false };
   }
 
@@ -601,12 +601,12 @@ export namespace Submons {
   // that steers its run at work or starts its next (key: what makes it
   // taken once); false: it can't take one (gone, archived, stopped or
   // failed)
-  export function report(id: SubmonId, key: string, text: string): boolean {
+  export function report(id: SubmonId, { key, text }: { key: string; text: string }): boolean {
     const s = Submon.readable(id);
     if (s === null || s.archived || s.status === "stopped" || s.status === "failed") {
       return false;
     }
-    after(id, Submon.report(id, key, text));
+    after(id, Submon.report(id, { key, text }));
     return true;
   }
 

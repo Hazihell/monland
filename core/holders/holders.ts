@@ -89,7 +89,7 @@ export namespace Holders {
   }
 
   // the unit and socket of a holder's launch n
-  export function named(id: string, dir: string, n: number): Holder {
+  export function named({ id, dir, n }: { id: string; dir: string; n: number }): Holder {
     return { id, dir, unit: "monhive-hold-" + id + "-" + n, sock: path.join(dir, "hold-" + n + ".sock") };
   }
 

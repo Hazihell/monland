@@ -1519,7 +1519,7 @@ function job_done(chat: Chat, id: string, done: Extract<FromDevice, { $: "done" 
     }
     return {};
   }
-  if (done.submon !== undefined && tools.hub.taken(done.submon, id, done.text)) {
+  if (done.submon !== undefined && tools.hub.taken(done.submon, { key: id, text: done.text })) {
     return {};
   }
   return wake(chat, { id, mon: done.mon, text: done.text });
@@ -1828,7 +1828,7 @@ function chat_of(id: string | null): Chat {
 function attach(sock: Http.Sock, link: Http.Device): void {
   const { tab, host, work, scratch, shell } = link;
   const tool_link = { send: (msg: object) => send(sock, msg), live: () => Http.socks.has(sock), work, scratch, shell };
-  link.device = Tools.attach(tools, tab, host, link.login, tool_link, Owner.kept());
+  link.device = Tools.attach(tools, { link_id: tab, host, login: link.login }, tool_link, Owner.kept());
   if (link.device !== host) {
     send(sock, { $: "note", text: host + " was taken: the server calls this computer " + link.device + "." });
   }

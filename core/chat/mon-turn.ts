@@ -146,7 +146,7 @@ export namespace MonTurn {
   export function asker(port: Port): (ask: Ask, on: (ev: Event) => void) => ModelCall {
     return (ask, on) => {
       const n = Date.now();
-      const holder = Holders.named(ID + port.id + "-" + n, path.join(port.dir, "turns", String(n)), n);
+      const holder = Holders.named({ id: ID + port.id + "-" + n, dir: path.join(port.dir, "turns", String(n)), n });
       const { t, call } = doing(port, { holder, ack: 0, from: port.count(), model: ask.model, stopped: false }, on, new Map());
       void launch(t, ask).catch((err: unknown) => {
         finish(t, { ok: false, text: err_why(err) });
@@ -412,7 +412,7 @@ export namespace MonTurn {
       if (dir === keep || !fs.existsSync(path.join(dir, START))) {
         continue;
       }
-      const holder = Holders.named(ID + port.id + "-" + n, dir, Number(n));
+      const holder = Holders.named({ id: ID + port.id + "-" + n, dir, n: Number(n) });
       if (Holders.alive(holder)) {
         Holders.stop(holder);
       } else {
