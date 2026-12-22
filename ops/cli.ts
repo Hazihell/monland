@@ -66,7 +66,6 @@ function unmark_from_parent_shell(): void {
   unset("MONHIVE_MARK", "MONHIVE_MON", "INVOCATION_ID");
 }
 
-// a setting that can't be used is told in a line, with no stack
 function refused(err: unknown): never {
   if (err instanceof BadSetting) {
     fail(err.message);

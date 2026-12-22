@@ -48,7 +48,6 @@ function variables(): z.infer<typeof VARIABLES> {
   return got.data;
 }
 
-// the data folder as it was named, its ~ kept
 export const DATA_NAMED = (ENV.MONHIVE_DIR ?? "~/.monhive").replace(/[\\/]+$/, "");
 
 export const DATA_DIR = from_home(DATA_NAMED);

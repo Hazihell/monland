@@ -13,8 +13,6 @@ import { write_whole } from "../write/write.ts";
 
 type Profiles = Record<string, string[]>;
 
-// each part of the program's settings, read by section(); programs, media
-// and chatgpt stay as they were at the start
 type Config = {
   models   : { offer: Offer; default_model: Pick; summary_model: Pick };
   memory   : { summary_context: number };
@@ -128,7 +126,6 @@ const ACCOUNT = /^[a-z0-9][a-z0-9-]{0,23}$/;
 // config, instructions and threads; the sign-in stays chatgpt's file
 export const CODEX_HOME = DATA_DIR + "/codex";
 
-// the settings that variables set, over config.json's
 const FROM_ENV = config_env();
 const ENV_KEYS: Record<string, string> = Object.fromEntries(Object.entries(VARS).map(([name, v]) => [name, (take(v) ?? "").trim()]));
 
@@ -194,7 +191,6 @@ function place(file: File, key: TextKey): string {
   return from_home(given(file, key) ?? "");
 }
 
-// what sets a setting, by its variable's name; null: none does
 export function config_set_by(key: SettingKey | "profiles"): string | null {
   return FROM_ENV[key] === undefined ? null : variable_of(key);
 }
@@ -374,8 +370,6 @@ export function config_make(file: File): Config {
   };
 }
 
-// config.json with these changed, a null one gone, whatever else it holds
-// kept as it was; settings of it are in use once config_reload reads them
 export function config_save(changes: Partial<File>): void {
   const next = { ...config_raw(config_text(FILE_PATH)), ...changes };
   const kept = Object.fromEntries(Object.entries(next).filter(([key, value]) => !(key in changes) || value !== null));
@@ -383,7 +377,6 @@ export function config_save(changes: Partial<File>): void {
   write_whole(FILE_PATH, JSON.stringify(kept, null, 2) + "\n", mode);
 }
 
-// a setting's name in an error: its variable's, where that sets it
 function shown(key: SettingKey): string {
   return config_set_by(key) ?? key;
 }
@@ -413,7 +406,6 @@ function config_run(file: File, key: SettingKey, offer: Offer): Pick {
   return pick;
 }
 
-// profiles by name, each its models as text; null: they aren't
 export function profiles_of(x: unknown): Profiles | null {
   if (!rec(x) || Object.keys(x).length > PROFILES) {
     return null;

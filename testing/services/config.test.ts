@@ -13,14 +13,12 @@ async function ran(cmd: string[], env: Record<string, string>, cwd = ROOT): Prom
   return { code, out, err };
 }
 
-// a data folder holding config.json, its text or what it says
 function folder(config: object | string): string {
   const dir = fs.mkdtempSync(path.join(DIR, "data-"));
   fs.writeFileSync(path.join(dir, "config.json"), typeof config === "string" ? config : JSON.stringify(config));
   return dir;
 }
 
-// a command that reads the settings and ends
 async function started(config: object | string, env: Record<string, string> = {}): Promise<Ran> {
   return await ran(["bun", path.join(ROOT, "ops/cli.ts"), "serve", "chatgpt", "status"], { MONHIVE_DIR: folder(config), ...env });
 }

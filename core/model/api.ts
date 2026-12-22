@@ -29,7 +29,6 @@ type Room = { holders: number; retrying: number; wait: Array<() => void> };
 
 type Seat = { model: string; room: string; yields: boolean; held: boolean };
 
-// what the holder's tool server answers (Hold's, over MCP)
 const ANSWER = z.object({ result: z.unknown(), error: z.object({ message: z.string() }).optional() });
 const LISTED = z.object({ tools: z.array(z.object({ name: z.string(), description: z.string(), inputSchema: z.custom<object>(rec) })), notes: z.array(z.string()).default([]) });
 const CALLED = z.object({ content: z.array(z.object({ type: z.string(), text: z.string().optional(), mimeType: z.string().optional(), data: z.string().optional() })), isError: z.boolean().default(false) });
