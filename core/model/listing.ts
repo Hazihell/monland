@@ -5,7 +5,8 @@ import type { Listed } from "../../lib/pick.ts";
 // account: the one a mon runs on, whose Claude account is claude ("":
 // personal); stamp: another once its CLI or its sign-in is, null while
 // signed out; alias: a family as its vendor takes it in a model's place;
-// refused: whether a failure's text is its vendor's no to the model id
+// light: the family summaries run on by default, null where its vendor names
+// none; refused: whether a failure's text is its vendor's no to the model id
 export type Listing = {
   account  : (claude: string) => string;
   accounts : () => string[];
@@ -14,6 +15,7 @@ export type Listing = {
   label    : (id: string) => string;
   id       : (label: string) => string;
   alias    : (family: string) => string | null;
+  light    : string | null;
   refused  : (why: string, id: string) => boolean;
 };
 

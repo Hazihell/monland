@@ -75,6 +75,8 @@ const ROWS = z.object({ data: z.array(z.object({
 // the line its latest stands for the vendor's default: the API names none
 const DEFAULT_LINE = "sonnet";
 
+export const LIGHT_LINE = "haiku";
+
 // a page web_fetch read, as its citations name it: by its index among
 // those of the request and its answer
 type Doc = { url: string; title: string };
@@ -433,6 +435,7 @@ export namespace Anthropic {
     label,
     id,
     alias    : () => null,
+    light    : LIGHT_LINE,
     refused  : (why, id) => why.includes("model: " + id),
     list     : async (_, signal) => {
       const { data } = await Listing.get(MODELS, { "x-api-key": config.section("keys").anthropic, "anthropic-version": VERSION }, ROWS, signal);

@@ -271,6 +271,7 @@ export namespace OpenAI {
     label    : (id) => id,
     id       : (label) => label,
     alias    : () => null,
+    light    : null,
     refused  : (why, id) => why.includes(id) && why.includes("does not exist"),
     list     : async (_, signal): Promise<Listed> => {
       const { data } = await Listing.get(MODELS, { authorization: "Bearer " + config.section("keys").openai }, ROWS, signal);

@@ -4,7 +4,7 @@ import type { ListedRow, ModelsPage } from "../../protocol/app.ts";
 import type { Whose } from "../../protocol/model.ts";
 import { DATA_DIR } from "../../lib/env.ts";
 import { err_why } from "../../lib/err.ts";
-import { Pick, type Choice, type Listed, type Model, type Offer, type Rank, type Run, type Vendor } from "../../lib/pick.ts";
+import { Pick, type Choice, type Listed, type Model, type Offer, type Rank, type Run, type Vendor, VENDORS } from "../../lib/pick.ts";
 import { DAY } from "../../lib/time.ts";
 import { read_json, write_whole } from "../write/write.ts";
 import type { Listing } from "./listing.ts";
@@ -54,6 +54,7 @@ export namespace Models {
 
   function save(): void {
     write_whole(FILE, JSON.stringify(store()) + "\n");
+    light();
     STATE.changed();
   }
 
@@ -61,7 +62,20 @@ export namespace Models {
     STATE.changed = changed;
     config.RELOADED.add(check);
     setInterval(check, CHECK).unref();
+    light();
     void refresh();
+  }
+
+  function light(): void {
+    config.config_light(Object.fromEntries(VENDORS.flatMap((vendor) => {
+      const lists = kept(vendor, LISTINGS[vendor].accounts());
+      const family = LISTINGS[vendor].light;
+      return family !== null && lists.length > 0 && lists.every(({ latest }) => latest[family] !== undefined) ? [[vendor, family]] : [];
+    })));
+  }
+
+  function kept(vendor: Vendor, accounts: string[]): Listed[] {
+    return accounts.flatMap((account) => store().accounts[vendor + "/" + account] ?? []);
   }
 
   function accounts(): Array<{ vendor: Vendor; account: string }> {
@@ -161,7 +175,7 @@ export namespace Models {
 
   function listed(of: (vendor: Vendor) => string[]): Offer["listed"] {
     return Object.fromEntries(config.section("models").offer.vendors.flatMap((vendor): Array<[Vendor, Listed]> => {
-      const lists = of(vendor).flatMap((account) => store().accounts[vendor + "/" + account] ?? []);
+      const lists = kept(vendor, of(vendor));
       return lists.length === 0 ? [] : [[vendor, merged(lists)]];
     }));
   }

@@ -146,6 +146,8 @@ let FOLLOWED = config_usable().join();
 
 let KEPT: string[] = [];
 
+let LIGHT: Partial<Record<Vendor, string>> = {};
+
 export const RELOADED = new Set<() => void>();
 
 let CONFIG = config_make(STARTED);
@@ -205,7 +207,8 @@ export function config_default(file: File, key: SettingKey): string {
     }
     case "default_model":
     case "summary_model": {
-      return config_default_pick(file) ?? def;
+      const vendor = config_default_vendor(file);
+      return vendor === undefined ? def : default_text(vendor, key === "summary_model" ? LIGHT[vendor] : undefined);
     }
     default: {
       return def;
@@ -213,15 +216,14 @@ export function config_default(file: File, key: SettingKey): string {
   }
 }
 
-function config_default_pick(file: File): string | null {
+function config_default_vendor(file: File): Vendor | undefined {
   const usable = config_usable();
   const offered = config_value(file, "vendors").split(",").map((v) => v.trim());
-  const vendor = [...usable, ...VENDORS].find((v) => offered.includes(v));
-  return vendor === undefined ? null : default_text(vendor);
+  return [...usable, ...VENDORS].find((v) => offered.includes(v));
 }
 
-function default_text(vendor: Vendor): string {
-  return Pick.label({ vendor, model: { $: "latest", family: "default" }, effort: null, speed: "slow" });
+function default_text(vendor: Vendor, family = "default"): string {
+  return Pick.label({ vendor, model: { $: "latest", family }, effort: null, speed: "slow" });
 }
 
 function config_named(file: File): Vendor[] {
@@ -235,6 +237,19 @@ export function config_keep(vendors: string[]): void {
     return;
   }
   KEPT = vendors;
+  config_again();
+}
+
+// light: by vendor, the family a summary model never set runs on
+export function config_light(light: typeof LIGHT): void {
+  if (JSON.stringify(light) === JSON.stringify(LIGHT)) {
+    return;
+  }
+  LIGHT = light;
+  config_again();
+}
+
+function config_again(): void {
   try {
     config_reload();
   } catch (err) {

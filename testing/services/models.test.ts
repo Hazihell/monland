@@ -25,6 +25,7 @@ test("before any list, a family runs as its vendor's own alias where it takes on
   expect(Models.run(pick("claude-sub", "latest-opus"))).toEqual({ vendor: "claude-sub", model: "opus", name: "latest-opus", effort: null, speed: "slow", falls: [] });
   expect(Models.run(pick("claude-sub", "opus")).model).toBe("opus");
   expect(Models.run(pick("claude-sub", "opus-6.3")).model).toBe("claude-opus-6-3");
+  expect(Pick.label(config.section("models").summary_model)).toBe("claude-sub:latest-default::slow");
 });
 
 const key = (of: string) => {
@@ -106,4 +107,22 @@ test("a refusal of the model asked for says what its vendor lists now, and no ot
     expect(Models.why(text, ranks(vendor, model, name))).toBe(text.replace(/\.$/, "") + ". " + vendor + " doesn't list " + name + " now: pick one of " + now + ".");
     expect(Models.why("Overloaded while running " + model + ".", ranks(vendor, model, name))).toBe("Overloaded while running " + model + ".");
   }
+});
+
+test("summaries never set to a model run on their vendor's light family once its account lists one, else on its default; one set stays", async () => {
+  const summaries = (set: object) => {
+    save("config.json", set);
+    config.config_reload();
+    return Pick.label(config.section("models").summary_model);
+  };
+  expect(summaries({ vendors: "claude-sub,openai-sub" })).toBe("claude-sub:latest-haiku::slow");
+  expect(summaries({ vendors: "claude-api" })).toBe("claude-api:latest-haiku::slow");
+  expect(summaries({ vendors: "openai-sub" })).toBe("openai-sub:latest-default::slow");
+  expect(summaries({ vendors: "claude-sub", summary_model: "claude-sub:latest-default:low:slow" })).toBe("claude-sub:latest-default:low:slow");
+
+  expect(summaries({ vendors: "claude-api" })).toBe("claude-api:latest-haiku::slow");
+  await fake.list("claude-api", own(), ["claude-opus-7-1", "claude-sonnet-7-1"]);
+  await Models.refresh();
+  expect(Pick.label(config.section("models").summary_model)).toBe("claude-api:latest-default::slow");
+  expect(Pick.label(config.section("models").default_model)).toBe("claude-api:latest-default::slow");
 });

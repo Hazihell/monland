@@ -5,7 +5,7 @@ import type { Options, Query, SDKMessage, SDKRateLimitInfo, SDKUserMessage, Spaw
 import { Prompts } from "../team/team.ts";
 import { type Ask, broke, BUSY, type Emit, type End, type Event, type Img, TOO_LONG, type ModelCall, type Done, type Login, type Plan, type SignInState } from "../../protocol/model.ts";
 import { Api } from "./api.ts";
-import { Anthropic } from "./anthropic.ts";
+import { Anthropic, LIGHT_LINE } from "./anthropic.ts";
 import { LIMIT, Limit, type Off } from "./limit.ts";
 import type { Live } from "../../protocol/app.ts";
 import { live_push } from "../../lib/live.ts";
@@ -203,6 +203,7 @@ export namespace ClaudeSub {
     label    : Anthropic.label,
     id       : (label) => (/\d/.test(label) ? Anthropic.id(label) : label),
     alias    : (family) => family,
+    light    : LIGHT_LINE,
     refused  : (why) => why.includes("issue with the selected model"),
     list     : async (account, signal) => {
       const { query } = await sdk();
