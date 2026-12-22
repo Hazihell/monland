@@ -1,9 +1,14 @@
-import { ArrowFatUpIcon, CommandIcon } from "@phosphor-icons/react";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { ArrowFatUpIcon, CaretDownIcon, CommandIcon } from "@phosphor-icons/react";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import * as Import from "../../lib/import.ts";
 import { DAY, day_said_utc, day_utc } from "../../lib/time.ts";
 import * as View from "./view.ts";
 import { api } from "./api.ts";
+import { Hint } from "./Hint.tsx";
+import {
+  Button, Checkbox, Collapsible, CollapsibleContent, CollapsibleTrigger, Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, FieldLegend, FieldSet, Kbd, KbdGroup, Label,
+  Progress, Slider,
+} from "./kit/kit.ts";
 import { import_flow, import_send, useMonhive } from "./monhive.ts";
 
 type Read = { sessions: Import.Session[]; moved: number };
@@ -27,7 +32,9 @@ async function copy_of(file: File): Promise<Blob> {
 // into the mon's memory, whose tree the server builds meanwhile
 export default function Importer({ mon, shut }: { mon: string; shut: () => void }): ReactNode {
   const run = useMonhive((s) => s.importing);
-  const box = useRef<HTMLDialogElement>(null);
+  const [open, setOpen] = useState(true);
+  const box = useRef<HTMLDivElement>(null);
+  const since_id = useId();
   const dir = useRef<HTMLInputElement>(null);
   const zip = useRef<HTMLInputElement>(null);
   const [found, setFound] = useState(new Map<string, Read>());
@@ -40,8 +47,6 @@ export default function Importer({ mon, shut }: { mon: string; shut: () => void 
   const [now] = useState(() => Date.now());
 
   useEffect(() => {
-    box.current?.showModal();
-    box.current?.focus();
     void api("/api/imported", { query: { mon } }).then((got) => got.ok && setDone(got.data));
   }, [mon]);
 
@@ -106,65 +111,83 @@ export default function Importer({ mon, shut }: { mon: string; shut: () => void 
   };
 
   return (
-    <dialog ref={box} className="import gl" tabIndex={-1} aria-label="Import your past AI chats" onClose={shut}>
-      {going ? (
-        <section>
-          <h2>{finished ? "Memory tree built" : "Building your memory tree"}</h2>
-          <progress max={1} value={run === null ? Number(finished) : run.done / Math.max(1, run.total)} />
-          <p>{run !== null ? View.progress_show(run) : finished ? Import.DONE : step === "send" ? "Sending…" : "Starting…"}</p>
-          {paused || finished ? null : <p className="sub">{Import.MIDWAY}</p>}
-          <div className="acts">
-            <button type="button" className="pillbtn" onClick={() => box.current?.close()}>Go to the chat</button>
-            {run === null ? null : <button type="button" className="pillbtn go" onClick={import_flow}>{paused ? "Resume" : "Pause"}</button>}
-          </div>
-        </section>
-      ) : (
-        <form onSubmit={(ev) => { ev.preventDefault(); send(); }}>
-          <h2>Import your past AI chats</h2>
-          {DESK
-            ? <p className="sub">Choose your <code>~/.claude</code> or <code>~/.codex</code> folder, or add an export from the website. The folders are hidden: {MAC ? <>in the dialog, <kbd><CommandIcon size={12} weight="bold" role="img" aria-label="Command" /></kbd><kbd><ArrowFatUpIcon size={12} weight="bold" role="img" aria-label="Shift" /></kbd><kbd>G</kbd> goes to one.</> : "type the folder's path in the dialog."}</p>
-            : <p className="sub">Import on your computer: open this site there.</p>}
-          <input ref={dir} type="file" hidden {...{ webkitdirectory: "" }} onChange={(ev) => { void folder([...(ev.target.files ?? [])]); ev.target.value = ""; }} />
-          <input ref={zip} type="file" accept=".zip,.json" multiple hidden onChange={(ev) => { void exports([...(ev.target.files ?? [])]); ev.target.value = ""; }} />
-          {APPS.map((app) => {
-            const shown = plan.sessions.filter((s) => s.app === app);
-            const on = shown.filter((s) => !off.has(Import.import_id(s))).length;
-            return shown.length === 0 ? null : (
-              <fieldset key={app}>
-                <legend>{app}</legend>
-                <details>
-                  <summary>{(on < shown.length ? on + " of " : shown.length > 1 ? "All " : "") + shown.length + (shown.length === 1 ? " session" : " sessions") + " picked · choose"}</summary>
-                  <div className="sessions">
-                    {shown.map((s) => (
-                      <label key={Import.import_id(s)} title={s.where + ", " + Import.import_count(s.heads.length, "")}>
-                        <input type="checkbox" checked={!off.has(Import.import_id(s))} onChange={(ev) => toggle(Import.import_id(s), ev.target.checked)} />
-                        {Import.import_cells(s).map((c, k) => <span key={k}>{c}</span>)}
-                      </label>
-                    ))}
+    <Dialog open={open} onOpenChange={setOpen} onOpenChangeComplete={(on) => on || shut()} disablePointerDismissal>
+      <DialogContent ref={box} initialFocus={box} showCloseButton={false} className="max-h-[calc(100dvh-3rem)] overflow-y-auto sm:max-w-xl">
+        {going ? (
+          <>
+            <DialogHeader>
+              <DialogTitle>{finished ? "Memory tree built" : "Building your memory tree"}</DialogTitle>
+              {paused || finished ? null : <DialogDescription>{Import.MIDWAY}</DialogDescription>}
+            </DialogHeader>
+            <Progress aria-label="Memory tree" max={1} value={run === null ? Number(finished) : run.done / Math.max(1, run.total)} />
+            <p>{run !== null ? View.progress_show(run) : finished ? Import.DONE : step === "send" ? "Sending…" : "Starting…"}</p>
+            <DialogFooter>
+              <DialogClose render={<Button variant="secondary" />}>Go to the chat</DialogClose>
+              {run === null ? null : <Button onClick={import_flow}>{paused ? "Resume" : "Pause"}</Button>}
+            </DialogFooter>
+          </>
+        ) : (
+          <form className="grid grid-cols-1 gap-4" onSubmit={(ev) => { ev.preventDefault(); send(); }}>
+            <DialogHeader>
+              <DialogTitle>Import your past AI chats</DialogTitle>
+              <DialogDescription>
+                {!DESK ? "Import on your computer: open this site there." : (
+                  <>
+                    Choose your <code>~/.claude</code> or <code>~/.codex</code> folder, or add an export from the website. The folders are hidden:{" "}
+                    {MAC ? <>in the dialog, <KbdGroup><Kbd><CommandIcon weight="bold" role="img" aria-label="Command" /></Kbd><Kbd><ArrowFatUpIcon weight="bold" role="img" aria-label="Shift" /></Kbd><Kbd>G</Kbd></KbdGroup> goes to one.</> : "type the folder's path in the dialog."}
+                  </>
+                )}
+              </DialogDescription>
+            </DialogHeader>
+            <input ref={dir} type="file" hidden {...{ webkitdirectory: "" }} onChange={(ev) => { void folder([...(ev.target.files ?? [])]); ev.target.value = ""; }} />
+            <input ref={zip} type="file" accept=".zip,.json" multiple hidden onChange={(ev) => { void exports([...(ev.target.files ?? [])]); ev.target.value = ""; }} />
+            {APPS.map((app) => {
+              const shown = plan.sessions.filter((s) => s.app === app);
+              const on = shown.filter((s) => !off.has(Import.import_id(s))).length;
+              return shown.length === 0 ? null : (
+                <FieldSet key={app} className="gap-1">
+                  <FieldLegend variant="label" className="mb-0">{app}</FieldLegend>
+                  <Collapsible>
+                    <CollapsibleTrigger className="group flex min-h-9 items-center gap-1.5 text-left text-sm text-muted-foreground pointer-coarse:min-h-11">
+                      {(on < shown.length ? on + " of " : shown.length > 1 ? "All " : "") + shown.length + (shown.length === 1 ? " session" : " sessions") + " picked · choose"}
+                      <CaretDownIcon className="transition-transform group-aria-expanded:rotate-180" />
+                    </CollapsibleTrigger>
+                    <CollapsibleContent className="grid max-h-56 grid-cols-[auto_auto_auto_minmax(0,1fr)] gap-x-3 overflow-y-auto rounded-2xl border border-border px-3 py-1.5">
+                      {shown.map((s) => (
+                        <Hint key={Import.import_id(s)} text={s.where + ", " + Import.import_count(s.heads.length, "")}>
+                          <Label className="col-span-full grid min-h-8 grid-cols-subgrid font-normal pointer-coarse:min-h-11">
+                            <Checkbox checked={!off.has(Import.import_id(s))} onCheckedChange={(to) => toggle(Import.import_id(s), to)} />
+                            {Import.import_cells(s).map((c, k) => <span key={k} className="truncate tabular-nums nth-3:text-right">{c}</span>)}
+                          </Label>
+                        </Hint>
+                      ))}
+                    </CollapsibleContent>
+                  </Collapsible>
+                </FieldSet>
+              );
+            })}
+            {plan.first === "" ? null : (
+              <>
+                {sessions.some((s) => s.heads.some((m) => m.kind === "tool" || m.kind === "echo")) ? <Label className="font-normal pointer-coarse:min-h-11"><Checkbox checked={tools} onCheckedChange={setTools} />Tool calls</Label> : null}
+                {min === today ? null : (
+                  <div className="grid gap-3">
+                    <span id={since_id} className="text-sm font-medium">Since {day_said_utc(since || plan.first)}</span>
+                    <Slider aria-labelledby={since_id} min={min} max={today} value={[Math.max(back, min)]} onValueChange={(to) => setBack(typeof to === "number" ? to : to[0])} />
                   </div>
-                </details>
-              </fieldset>
-            );
-          })}
-          {plan.first === "" ? null : (
-            <fieldset>
-              {sessions.some((s) => s.heads.some((m) => m.kind === "tool" || m.kind === "echo")) ? <label className="opt"><input type="checkbox" checked={tools} onChange={(ev) => setTools(ev.target.checked)} /> Tool calls</label> : null}
-              <label className="since">
-                <span>{day_said_utc(since || plan.first || now)}</span><span>{day_said_utc(now)}</span>
-                <input type="range" min={min} max={today} value={Math.max(back, min)} onChange={(ev) => setBack(ev.target.valueAsNumber)} />
-              </label>
-            </fieldset>
-          )}
-          <p>{(sessions.length === 0 ? "" : plan.first === "" ? Import.OLD : Import.import_count(plan.msgs, "new ")) + moved}</p>
-          <p className="sub">{status}</p>
-          <div className="acts">
-            {DESK ? <span className="exports">{APPS.map((app) => <button key={app} type="button" className="link" disabled={reading} title={"From the website: " + Import.EXPORTS[app] + ", which emails you a zip."} onClick={() => zip.current?.click()}>{app} export</button>)}</span> : null}
-            <button type="button" className="pillbtn" onClick={() => box.current?.close()}>Close</button>
-            {DESK ? <button type="button" className={"pillbtn" + (plan.msgs > 0 ? "" : " go")} disabled={reading} onClick={() => dir.current?.click()}>{plan.msgs > 0 ? "Add a folder" : "Choose folder"}</button> : null}
-            {plan.msgs === 0 ? null : <button type="submit" className="pillbtn go" disabled={reading}>Import</button>}
-          </div>
-        </form>
-      )}
-    </dialog>
+                )}
+              </>
+            )}
+            <p className="empty:hidden">{(sessions.length === 0 ? "" : plan.first === "" ? Import.OLD : Import.import_count(plan.msgs, "new ")) + moved}</p>
+            <p className="text-sm wrap-anywhere text-muted-foreground empty:hidden">{status}</p>
+            <DialogFooter className="sm:items-center">
+              {DESK ? <div className="flex gap-4 sm:me-auto">{APPS.map((app) => <Hint key={app} text={"From the website: " + Import.EXPORTS[app] + ", which emails you a zip."}><Button variant="link" size="sm" className="px-0 text-act-ink" disabled={reading} onClick={() => zip.current?.click()}>{app} export</Button></Hint>)}</div> : null}
+              <DialogClose render={<Button variant="secondary" />}>Close</DialogClose>
+              {DESK ? <Button variant={plan.msgs > 0 ? "secondary" : "default"} disabled={reading} onClick={() => dir.current?.click()}>{plan.msgs > 0 ? "Add a folder" : "Choose folder"}</Button> : null}
+              {plan.msgs === 0 ? null : <Button type="submit" disabled={reading}>Import</Button>}
+            </DialogFooter>
+          </form>
+        )}
+      </DialogContent>
+    </Dialog>
   );
 }

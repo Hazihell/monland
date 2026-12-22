@@ -520,9 +520,6 @@
     .split .back {
       display: none;
     }
-    .split:not(.tucked) .import {
-      left: var(--list);
-    }
     .split .head:has(> .back:first-child) {
       margin-left: var(--gut);
     }
@@ -534,9 +531,6 @@
   @media (min-width: 80rem) {
     .page.paned {
       padding-right: 22rem;
-    }
-    .split:has(.paned) .import {
-      right: 22rem;
     }
     .headed:has(.paned) .tuck {
       left: max(2rem, (100vw - var(--line) - 22rem) / 2);
@@ -1275,7 +1269,7 @@
     gap: 0.5rem;
     min-height: 2.5rem;
   }
-  .opt input, .import input[type="checkbox"] {
+  .opt input {
     width: 1.125rem;
     height: 1.125rem;
     accent-color: var(--act);
@@ -1316,133 +1310,6 @@
     width: 2.75rem;
     height: 2.75rem;
     color: var(--mid);
-  }
-
-  /* the importer of past chats */
-  .import {
-    width: min(34rem, calc(100vw - 2.75rem));
-    max-height: calc(100dvh - 3rem);
-    margin: auto;
-    padding: 1.25rem;
-    overflow-y: auto;
-    border-radius: 1.75rem;
-    background: var(--solid);
-    color: var(--ink);
-  }
-  .import::backdrop {
-    background: #00000080;
-    backdrop-filter: blur(6px);
-  }
-  .import:focus {
-    outline: none;
-  }
-  .import > * {
-    display: grid;
-    gap: 0.75rem;
-  }
-  .import h2 {
-    font-size: 1.375rem;
-    font-weight: 800;
-    letter-spacing: -0.02em;
-  }
-  .import .sub {
-    color: var(--mid);
-    font-size: 0.9375rem;
-  }
-  .import p:empty {
-    display: none;
-  }
-  .import code, .import kbd {
-    font-family: var(--font-mono);
-    font-size: 0.84em;
-  }
-  .import kbd {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    min-width: 1.125rem;
-    height: 1.125rem;
-    margin-inline: 0.0625rem;
-    padding: 0 0.1875rem;
-    border: 1px solid var(--edge);
-    border-bottom-width: 2px;
-    border-radius: 0.3125rem;
-    color: var(--ink);
-    font-size: 0.75rem;
-    line-height: 1;
-    vertical-align: middle;
-  }
-  .import .pillbtn {
-    min-height: 2.75rem;
-    padding: 0 1.25rem;
-    font-size: 0.9375rem;
-  }
-  .import .exports {
-    display: flex;
-    gap: 1.25rem;
-    margin-right: auto;
-  }
-  .import .link {
-    min-height: 2.75rem;
-    color: var(--act-ink);
-    font-size: 0.9375rem;
-    font-weight: 600;
-  }
-  .import fieldset {
-    display: grid;
-    gap: 0.5rem;
-    justify-items: start;
-  }
-  .import legend {
-    padding-bottom: 0.25rem;
-    color: var(--mid);
-    font-size: 0.8125rem;
-    font-weight: 500;
-  }
-  .import summary {
-    font-size: 0.9375rem;
-  }
-  .import .sessions {
-    display: grid;
-    max-height: 14rem;
-    margin-top: 0.375rem;
-    overflow-y: auto;
-    font-size: 0.8125rem;
-  }
-  .import .sessions label {
-    display: grid;
-    grid-template-columns: auto 5.5rem 1fr auto;
-    gap: 0.5rem;
-    align-items: center;
-    min-height: 2rem;
-  }
-  .import .sessions span {
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-  .import .since {
-    display: grid;
-    grid-template-columns: 1fr auto;
-    width: 100%;
-    color: var(--mid);
-    font-size: 0.8125rem;
-  }
-  .import .since input {
-    grid-column: 1 / -1;
-    accent-color: var(--act);
-  }
-  .import progress {
-    width: 100%;
-    height: 0.5rem;
-    accent-color: var(--act);
-  }
-  .import .acts {
-    display: flex;
-    flex-wrap: wrap;
-    justify-content: flex-end;
-    gap: 0.5rem;
-    padding-top: 0.5rem;
   }
 
   /* a mon's earlier system prompts, and one beside the prompt now */
