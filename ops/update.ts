@@ -30,9 +30,8 @@ const KEPT = 5;
 const PENDING = UPDATES + "/pending.json";
 const ASKED = z.object({ wants: z.array(z.string()) });
 
-// the version deployed, as current.json keeps it, and info.json the one
-// before it, with the snapshot of the data taken then
-const DEPLOYED = z.object({ commit: z.string().optional(), at: z.string().optional(), snapshot: z.string().optional() });
+const DEPLOYED = z.object({ commit: z.string().optional(), at: z.string().optional() });
+const REPLACED = DEPLOYED.extend({ snapshot: z.string() });
 const CLI = "ops/cli.ts";
 
 const SDK = "@anthropic-ai/claude-agent-sdk";
@@ -403,16 +402,16 @@ async function rollback(args: string[]): Promise<number> {
   if (!fs.existsSync(PREVIOUS + "/monhive")) {
     throw new Stop("no previous binary kept yet (" + PREVIOUS + "/monhive): nothing was deployed with `monhive update apply`");
   }
-  const info = read_json(PREVIOUS + "/info.json", DEPLOYED) ?? {};
+  const info = read_json(PREVIOUS + "/info.json", REPLACED);
   install(PREVIOUS + "/monhive", bin);
-  fs.writeFileSync(UPDATES + "/current.json", JSON.stringify({ commit: info.commit, at: info.at }));
-  console.log("put back " + bin + " from " + PREVIOUS + "/monhive" + (info.commit === undefined ? "" : " (commit " + info.commit.slice(0, 9) + ", deployed " + text_of(info.at) + ")"));
+  fs.writeFileSync(UPDATES + "/current.json", JSON.stringify({ commit: info?.commit, at: info?.at }));
+  console.log("put back " + bin + " from " + PREVIOUS + "/monhive" + (info?.commit === undefined ? "" : " (commit " + info.commit.slice(0, 9) + ", deployed " + text_of(info.at) + ")"));
   const units = units_of(bin);
   await restart(units);
   if (units.length === 0) {
     console.log("no systemd service runs " + bin + ": restart yours");
   }
-  console.log("data: a snapshot from before the update is in " + (info.snapshot ?? SNAPSHOTS) + " (monhive.db is a consistent backup); the rollback leaves ~/.monhive as it is");
+  console.log("data: a snapshot from before the update is in " + (info?.snapshot ?? SNAPSHOTS) + " (monhive.db is a consistent backup); the rollback leaves ~/.monhive as it is");
   return 0;
 }
 

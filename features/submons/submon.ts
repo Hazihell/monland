@@ -100,8 +100,6 @@ const DELIVERY_ROW = z.object({ id: z.string(), mon: MON, submon: Disk.none(ID),
 export type Kept = Delivery & z.infer<typeof DELIVERY_ROW>;
 
 const ID_ROW = z.object({ id: ID });
-// status, ran: the submon's and its latest run's, null for one this version
-// doesn't know
 const SETTLES_ROW = z.object({ name: z.string(), mon: MON, lead: Disk.none(ID), report: REPORT, status: STATUS.nullable().catch(null), ran: STATUS.nullable().catch(null) });
 const MESSAGES_ROW = z.object({ messages: z.number() });
 const NAME_ROW = z.object({ name: z.string() });
@@ -404,7 +402,6 @@ export namespace Submon {
     opened().query("update submons set messages = messages + 1 where id = ?").run(id);
   }
 
-  // which of its tasks is its latest: how many such messages it was sent
   export function task_index(id: SubmonId): number {
     const row = opened().query("select messages from submons where id = ?").get(id);
     return row === null ? 0 : MESSAGES_ROW.parse(row).messages;

@@ -11,8 +11,7 @@ import { Answers, ToChat } from "./Waiting.tsx";
 
 type Send = (args: Record<string, unknown>) => Promise<boolean>;
 
-// over: the list it still shows over once sent, null while it's sent
-type Tick = { id: number; state: Exclude<Item["state"], "waiting">; over: Item[] | null };
+type Tick = { id: number; state: Exclude<Item["state"], "waiting">; over: Item[] | "sending" };
 
 // a screen with no hover has no pointer to leave the list, though its
 // browser may send a mouse's pointerleave all the same
@@ -32,14 +31,14 @@ export function useTodo(server: Item[], url: string): [Item[], Send] {
     now.current = server;
   });
   const base = ours?.base === server ? ours.items : server;
-  const on = ticks.filter((t) => t.over === null || t.over === server);
+  const on = ticks.filter((t) => t.over === "sending" || t.over === server);
   const all = on.length === 0 ? base : base.map((i) => {
     const t = on.findLast((x) => x.id === i.id);
     return t === undefined ? i : { ...i, state: t.state };
   });
   const send: Send = async (args) => {
     const one = args.action === "update" && Array.isArray(args.items) && args.items.length === 1 ? (args.items[0] as Partial<Tick>) : null;
-    const tick = one?.id !== undefined && one.state !== undefined ? { id: one.id, state: one.state, over: null } : null;
+    const tick: Tick | null = one?.id !== undefined && one.state !== undefined ? { id: one.id, state: one.state, over: "sending" } : null;
     if (tick !== null) {
       setTicks((t) => [...t, tick]);
     }
@@ -47,7 +46,7 @@ export function useTodo(server: Item[], url: string): [Item[], Send] {
     const out = await post(url, args);
     const list = now.current;
     if (tick !== null) {
-      setTicks((t) => [...t.filter((x) => x !== tick && (x.over === null || x.over === list)), ...(out.ok === true && list !== was ? [{ ...tick, over: list }] : [])]);
+      setTicks((t) => [...t.filter((x) => x !== tick && (x.over === "sending" || x.over === list)), ...(out.ok === true && list !== was ? [{ ...tick, over: list }] : [])]);
     }
     if (out.ok !== true) {
       note(text_of(out.error, "Could not change the list."));

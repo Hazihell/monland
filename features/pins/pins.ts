@@ -55,7 +55,6 @@ function stored(): Pin[] {
   return read_json(FILE, PINS) ?? [];
 }
 
-// the pins, none while this version can't read them (told once)
 export function read(): Pin[] {
   return Disk.readable([null], stored).flat();
 }

@@ -12,7 +12,6 @@ export function day_utc(at: number | string): string {
   return new Date(at).toISOString().slice(0, 10);
 }
 
-// YYYY-MM-DD HH:MM UTC
 export function minute_utc(at: number): string {
   return new Date(at).toISOString().slice(0, 16).replace("T", " ") + " UTC";
 }
@@ -22,8 +21,6 @@ export function second_here(at: string): string {
   return new Date(at).toLocaleString("sv-SE");
 }
 
-// in words, for the user: a day, as their locale writes it or in English
-// at UTC, and a day with its time
 export function day_said(at: number): string {
   return new Date(at).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" });
 }
@@ -41,7 +38,6 @@ export function clock(at: number, now = Date.now()): string {
   return new Date(at).toLocaleString(undefined, { ...day, hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
 }
 
-// when a failed call is asked again
 export function again_said(again: Again, now = Date.now()): string {
   return again.limit ? "at " + clock(again.until, now) : "in " + Math.max(1, Math.ceil((again.until - now) / 60e3)) + " min";
 }

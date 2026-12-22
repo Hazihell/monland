@@ -5,7 +5,6 @@ import { get, text_of } from "../../lib/json.ts";
 
 const URL = "http://127.0.0.1:8788/api/mons";
 
-// the code `monhive serve login` prints
 function code_new(): string {
   const log = spyOn(console, "log").mockImplementation(() => {});
   Owner.cli();

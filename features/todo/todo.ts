@@ -9,7 +9,6 @@ import { rec } from "../../lib/json.ts";
 import { Team } from "../../core/team/team.ts";
 import { posted } from "../../core/http/http.ts";
 
-// an item of any state, before kept makes it an item of its own
 type Draft = { id: number; text: string; state: Item["state"]; topic: string | null; note?: string; since?: number; options?: string[] };
 
 type Fields = Partial<Omit<Draft, "id" | "since">>;

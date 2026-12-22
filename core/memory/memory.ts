@@ -56,7 +56,6 @@ const KEPT = z.object({ parts: z.array(z.tuple([z.number(), z.number()])), batch
 
 type Kept = z.infer<typeof KEPT>;
 
-// the chat's pick as it was saved, one this version may not offer (Pick.load)
 const PICKED = z.looseObject({ vendor: z.string(), model: z.string(), effort: z.string(), speed: z.string(), profile: z.string().optional() });
 
 export type Picked = { vendor: string; model: string; effort: string; speed: string; profile?: string };
@@ -89,7 +88,6 @@ const ROOT: z.ZodType<Root> = z.looseObject({
   signed_out: z.looseObject({ provider: z.string(), account: z.string() }).optional(), of: z.string().optional(), tool: z.string().optional(), result: z.number().optional(),
 });
 
-// stands for a message this version can't read
 const UNREAD: Msg = { kind: "note", text: "(A message this version of Monhive can't read.)", date: new Date(0).toISOString() };
 
 const NODE_REC = z.looseObject({ text: z.string() });
@@ -188,7 +186,7 @@ export namespace Memory {
       view: { parts: [], size: 0, batch: false, high: VIEW_HIGH }, seen: { parts: [], size: 0, batch: false, high: config.SUMMARY_CONTEXT },
       busy: new Map(), sides: new Map(), calls: new Map(), hold: [null, "paused"], done: false, wait: new Set(), share, acted, again: null,
     };
-    const stored = kept(dir + "/chat.json", SAVED);
+    const stored = read_or_set_aside(dir + "/chat.json", SAVED);
     mem.pick = stored?.pick ?? null;
     mem.goal = stored?.goal ?? null;
     mem.conversation = stored?.conversation ?? null;
@@ -199,7 +197,7 @@ export namespace Memory {
     mem.work = stored?.work ?? [];
     mem.timers = stored?.timers ?? [];
     mem.origin = stored?.origin ?? null;
-    const queued = kept(dir + "/queue.json", QUEUES);
+    const queued = read_or_set_aside(dir + "/queue.json", QUEUES);
     mem.queue = queued?.mon ?? [];
     mem.parked = queued?.parked ?? [];
     index(mem, "main");
@@ -217,9 +215,7 @@ export namespace Memory {
     return mem;
   }
 
-  // one of the chat's files; one this version can't read is told and set
-  // aside, as the next save writes over it
-  function kept<T>(file: string, schema: z.ZodType<T>): T | null {
+  function read_or_set_aside<T>(file: string, schema: z.ZodType<T>): T | null {
     try {
       return read_json(file, schema);
     } catch (err) {
@@ -358,8 +354,6 @@ export namespace Memory {
     fs.writeSync(fd, buf, 0, SLOT, slot_of(stream, rec.l ?? 0, rec.i) * SLOT);
   }
 
-  // a stream's line at slot, null where empty; one this version can't
-  // read is told once, and is what or gives
   function read<T>(mem: Memory, stream: Stream, slot: number, schema: z.ZodType<T>, or: () => T | null): T | null {
     const rec = pread(fd(mem, mem.dir + "/" + stream + ".index"), slot * SLOT, SLOT);
     const day = rec.length < SLOT ? 0 : rec.readUInt32LE(8);
