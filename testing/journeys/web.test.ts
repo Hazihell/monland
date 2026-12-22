@@ -1051,7 +1051,7 @@ test.concurrent("on a phone a reply's code block of long lines and its table fit
     if (!pre.isConnected) {
       return null;
     }
-    const copy = (pre.parentElement?.querySelector("[data-slot=code-block-copy-button]") as Element).getBoundingClientRect(), column = (pre.closest(".prose") as Element).getBoundingClientRect();
+    const copy = (pre.parentElement?.querySelector("[data-slot=code-block-copy-button]") as Element).getBoundingClientRect(), column = (pre.closest("[data-slot=message-content]") as Element).getBoundingClientRect();
     const range = document.createRange(), text: DOMRect[] = [], hangs: number[][] = [];
     for (const line of pre.querySelectorAll("code > span > span")) {
       range.setStart(line.firstChild as Node, 0);
