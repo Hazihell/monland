@@ -150,7 +150,7 @@ const tokens: Rule.RuleModule = {
       }
     };
     const colors = (start: number, text: string) => flag(start, text, COLOR, "A loose color", "use a token of the kit's theme, as bg-muted, text-destructive or var(--muted). A new one is named in ui/src/app.css.");
-    const from = (node: Rule.Node) => node.range?.[0] ?? 0;
+    const from = (node: Pick<Rule.Node, "range">) => node.range?.[0] ?? 0;
     const words = (node: Rule.Node) => {
       const [start, text] = [from(node), sourceCode.getText(node)];
       colors(start, text);
@@ -170,8 +170,8 @@ const tokens: Rule.RuleModule = {
         },
       };
     }
-    const [strings, names, styles] = [new Set<Rule.Node>(), new Set<Rule.Node>(), new Set<Rule.Node>()];
-    const inside = (all: Set<Rule.Node>, outer: Rule.Node) => [...all].filter((node) => from(node) >= from(outer) && from(node) < (outer.range?.[1] ?? 0));
+    const [strings, names, styles] = [new Set<Rule.Node>(), new Set<Rule.Node>(), new Set<Pick<Rule.Node, "range">>()];
+    const inside = (all: Set<Rule.Node>, outer: Pick<Rule.Node, "range">) => [...all].filter((node) => from(node) >= from(outer) && from(node) < (outer.range?.[1] ?? 0));
     const made = (name: Rule.Node) => {
       for (let scope: Scope.Scope | null = sourceCode.getScope(name); scope !== null && name.type === "Identifier"; scope = scope.upper) {
         const def = scope.set.get(name.name)?.defs.at(0);
@@ -188,7 +188,7 @@ const tokens: Rule.RuleModule = {
       "Program:exit": () => {
         for (const style of styles) {
           inside(strings, style).forEach((node) => strings.delete(node) && words(node));
-          inside(names, style).flatMap((name) => made(name) ?? []).forEach((init) => styles.add(init as Rule.Node));
+          inside(names, style).flatMap((name) => made(name) ?? []).forEach((init) => styles.add(init));
         }
         [...strings].filter((node) => WHOLE.test(sourceCode.getText(node).slice(1, -1))).forEach((node) => colors(from(node), sourceCode.getText(node)));
       },
