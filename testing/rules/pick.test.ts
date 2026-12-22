@@ -170,7 +170,7 @@ test("a pick named with a model's date or without it is of that model, also once
     expect([one, both].map((offer) => id(label, offer))).toEqual(["claude-lute-4-5-20300101", "claude-lute-4-5-20300101"]);
     const saved = pick("claude-sub:" + label + ":low:slow");
     expect(Pick.read(Pick.sent({ ...saved, effort: "high" }), one, pick("claude-sub:opus-7.1::slow"))).toEqual({ ...saved, effort: "high" });
-    for (const offer of [one]) {
+    for (const offer of [one, both]) {
       for (const from of ["claude-sub:opus-7.1:low:slow", "claude-sub:lute-4.5:low:slow"]) {
         const to = Pick.moved(pick(from), "model", offer, label);
         expect(typeof to === "string" ? to : Pick.label(to)).toBe("claude-sub:lute-4.5-20300101:low:slow");

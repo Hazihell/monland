@@ -229,7 +229,9 @@ export namespace Pick {
   }
 
   function names(pick: Named, offer: Lists): string[] {
-    return [said(pick, offer), name(pick)].flatMap((name) => [name, text({ vendor: pick.vendor, model: name })]);
+    const short = undated(name(pick));
+    const same = found({ vendor: pick.vendor, model: choice(short) }, offer) === found(pick, offer);
+    return [name(pick), ...(same ? [short] : [])].flatMap((name) => [name, text({ vendor: pick.vendor, model: name })]);
   }
 
   function latest(name: string): string {
