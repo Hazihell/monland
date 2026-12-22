@@ -1,7 +1,6 @@
 import { cn } from "cn";
 import { useId, type CSSProperties, type ReactNode } from "react";
 import {
-  AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
   Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle, Field, FieldContent, FieldDescription, FieldError, FieldGroup, FieldLabel, FieldTitle, Switch, ToggleGroup, ToggleGroupItem,
 } from "./kit/kit.ts";
 
@@ -85,22 +84,5 @@ export function Swatches({ label, list, on, pick, className, children }: { label
       {list.map((hex) => <ToggleGroupItem key={hex} value={hex} aria-label={label + " #" + hex} className="size-11 rounded-full p-0 aria-pressed:bg-transparent"><i className={SWATCH} style={swatch("#" + hex)} /></ToggleGroupItem>)}
       {children}
     </ToggleGroup>
-  );
-}
-
-export function Confirm({ open, shut, title, about, verb, bad = false, yes }: { open: boolean; shut: () => void; title: string; about: ReactNode; verb: string; bad?: boolean; yes: () => void }): ReactNode {
-  return (
-    <AlertDialog open={open} onOpenChange={(on) => on || shut()}>
-      <AlertDialogContent>
-        <AlertDialogHeader>
-          <AlertDialogTitle className="wrap-anywhere">{title}</AlertDialogTitle>
-          <AlertDialogDescription className="wrap-anywhere">{about}</AlertDialogDescription>
-        </AlertDialogHeader>
-        <AlertDialogFooter>
-          <AlertDialogCancel>Cancel</AlertDialogCancel>
-          <AlertDialogAction variant={bad ? "destructive" : "default"} disabled={!open} onClick={() => { shut(); yes(); }}>{verb}</AlertDialogAction>
-        </AlertDialogFooter>
-      </AlertDialogContent>
-    </AlertDialog>
   );
 }

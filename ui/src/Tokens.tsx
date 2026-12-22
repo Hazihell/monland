@@ -5,13 +5,13 @@ import type { ListedToken } from "../../protocol/app.ts";
 import { post } from "../../lib/post.ts";
 import { day_said } from "../../lib/time.ts";
 import { api } from "./api.ts";
-import { Confirm, Group, Row, told } from "./Form.tsx";
+import { Ask } from "./Ask.tsx";
+import { Group, Row, told } from "./Form.tsx";
 import { Button, Input, Item, ItemActions, ItemContent, ItemDescription, ItemMedia, ItemTitle, NativeSelect, NativeSelectOption } from "./kit/kit.ts";
 import { note, useMonhive } from "./monhive.ts";
 import { Dots } from "./Dots.tsx";
 
 function Token({ t, load }: { t: ListedToken; load: () => void }): ReactNode {
-  const [asking, setAsking] = useState(false);
   const revoke = async () => {
     const out = await post("/api/tokens/" + t.id + "/revoke", {});
     note(out.error === undefined ? t.name + " is revoked." : text_of(out.error));
@@ -24,8 +24,9 @@ function Token({ t, load }: { t: ListedToken; load: () => void }): ReactNode {
         <ItemTitle className="line-clamp-none wrap-anywhere">{t.name}</ItemTitle>
         <ItemDescription className="line-clamp-none"><Dots parts={["as " + t.mon_name, "made " + day_said(t.made), t.used === 0 ? "never used" : "last used " + day_said(t.used)]} /></ItemDescription>
       </ItemContent>
-      <ItemActions><Button variant="secondary" size="sm" onClick={() => setAsking(true)}>Revoke</Button></ItemActions>
-      <Confirm open={asking} shut={() => setAsking(false)} title={"Revoke " + t.name + "?"} about="A script that signs in with it stops working." verb="Revoke" bad yes={() => void revoke()} />
+      <ItemActions>
+        <Ask title={"Revoke " + t.name + "?"} about="A script that signs in with it stops working." verb="Revoke" yes={() => void revoke()}><Button variant="secondary" size="sm">Revoke</Button></Ask>
+      </ItemActions>
     </Item>
   );
 }

@@ -1,6 +1,5 @@
 import { AlarmIcon, ArchiveIcon, ArrowClockwiseIcon, ArrowUpIcon, CaretRightIcon, ListChecksIcon } from "@phosphor-icons/react";
 import { Link, useNavigate } from "@tanstack/react-router";
-import { cn } from "cn";
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import * as Call from "../../lib/call.ts";
 import { get, text_of } from "../../lib/json.ts";
@@ -13,11 +12,11 @@ import { PICTURE, VIDEO } from "../../lib/media.ts";
 import type { SubmonDetail, SubmonRow, TodoItem as Item } from "../../protocol/app.ts";
 import type { Told } from "../../protocol/hold.ts";
 import { api } from "./api.ts";
+import { Ask } from "./Ask.tsx";
 import { Back } from "./Back.tsx";
 import { Hint } from "./Hint.tsx";
 import {
-  Alert, AlertDescription, AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader,
-  AlertDialogTitle, AlertTitle, Badge, Button, buttonVariants, Card, CardContent, Collapsible, CollapsibleContent, CollapsibleTrigger, Empty, EmptyDescription, InputGroup,
+  Alert, AlertDescription, AlertTitle, Badge, Button, buttonVariants, Card, CardContent, Collapsible, CollapsibleContent, CollapsibleTrigger, Empty, EmptyDescription, InputGroup,
   InputGroupAddon, InputGroupButton, InputGroupText, InputGroupTextarea, Marker, MarkerContent, ToggleGroup, ToggleGroupItem,
 } from "./kit/kit.ts";
 import { note, show } from "./monhive.ts";
@@ -205,7 +204,7 @@ function Kin({ mon, row, submons, timers, now }: { mon: string; row: SubmonRow; 
   if (lead === undefined && below.length === 0 && timers.length === 0) {
     return null;
   }
-  const chip = cn(buttonVariants({ variant: "outline", size: "sm" }), "touch-target");
+  const chip = buttonVariants({ variant: "outline", size: "sm" });
   return (
     <nav className="mx-(--gut) flex scrollbar-none gap-2 overflow-x-auto px-5.5 pt-1.5 pb-3" aria-label="Its lead, submons and timers">
       {lead === undefined ? null : <Link className={chip} to="/m/$mon/s/$submon" params={{ mon, submon: lead.id }}><SubmonFace w={lead} size={20} />Lead {lead.name}</Link>}
@@ -232,37 +231,28 @@ function Plan({ id, todo }: { id: string; todo: Item[] }): ReactNode {
 }
 
 function Archive({ id, name, done }: { id: string; name: string; done: () => void }): ReactNode {
-  const [open, setOpen] = useState(false);
   const [why, setWhy] = useState<string | null>(null);
-  const ask = () => {
-    setWhy(null);
-    setOpen(true);
-  };
   const archive = async () => {
     if (why !== null) {
-      setOpen(false);
       (await submon_act(id, "archive", { force: true })) !== null && done();
-      return;
+      return true;
     }
     const out = await post("/api/submons/" + id + "/archive", { force: false });
     out.ok === true ? done() : setWhy(text_of(out.error, "Could not archive it."));
+    return out.ok === true;
   };
   return (
-    <>
-      <Hint text="Archive"><Button variant="outline" size="icon-lg" aria-label="Archive" onClick={ask}><ArchiveIcon /></Button></Hint>
-      <AlertDialog open={open} onOpenChange={setOpen}>
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>{why === null ? "Archive " + name + "?" : "Archive it anyway?"}</AlertDialogTitle>
-            <AlertDialogDescription className="wrap-anywhere">{why === null ? "Its worktree and branch are removed; its record stays." : why.replace(/\.?$/, ".") + " Work found nowhere else is lost for good."}</AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel>Cancel</AlertDialogCancel>
-            <AlertDialogAction variant={why === null ? "default" : "destructive"} onClick={() => void archive()}>{why === null ? "Archive" : "Archive anyway"}</AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
-    </>
+    <Ask
+      hint="Archive"
+      title={why === null ? "Archive " + name + "?" : "Archive it anyway?"}
+      about={why === null ? "Its worktree and branch are removed; its record stays." : why.replace(/\.?$/, ".") + " Work found nowhere else is lost for good."}
+      verb={why === null ? "Archive" : "Archive anyway"}
+      bad={why !== null}
+      first={() => setWhy(null)}
+      yes={archive}
+    >
+      <Button variant="outline" size="icon-lg" aria-label="Archive"><ArchiveIcon /></Button>
+    </Ask>
   );
 }
 
@@ -304,7 +294,7 @@ function Log({ d, log, id, live, earlier }: { d: SubmonDetail; log: Told[]; id: 
   flow.push(...sent.slice(k).map((m) => ({ key: m.key, node: <Said why={m.why}><Blocks x={Md.md_parse(m.text)} /></Said> })));
   return (
     <>
-      {all ? null : <Place><Button variant="outline" size="sm" className="touch-target" onClick={earlier}>Earlier</Button></Place>}
+      {all ? null : <Place><Button variant="outline" size="sm" onClick={earlier}>Earlier</Button></Place>}
       {flow.map((f) => <Place key={f.key}>{f.node}</Place>)}
       {told ? <Place><Card size="sm"><CardContent className="prose"><Blocks x={Md.md_parse(report)} /></CardContent></Card></Place> : null}
       {rest.length === 0 ? null : <Place><Remark>Its media</Remark><div className="mt-2 flex flex-wrap gap-2">{rest.map((m) => <Media key={m} id={id} name={m} />)}</div></Place>}

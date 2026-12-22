@@ -6,9 +6,10 @@ import { get, text_of } from "../../lib/json.ts";
 import { post } from "../../lib/post.ts";
 import { OVERVIEW_LINES, OVERVIEW_LINES_MOST, type MonRow, type MonSettings, type MonsPage as All } from "../../protocol/app.ts";
 import { api } from "./api.ts";
+import { Ask } from "./Ask.tsx";
 import { Avatar, Face, look_of, look_text } from "./Avatar.tsx";
 import { Back } from "./Back.tsx";
-import { Confirm, Group, GROUPS, OnOff, Row, told } from "./Form.tsx";
+import { Group, GROUPS, OnOff, Row, told } from "./Form.tsx";
 import { Alert, AlertDescription, Button, buttonVariants, Empty, EmptyDescription, FieldDescription, Input, Item, ItemActions, ItemContent, ItemDescription, ItemMedia, ItemTitle, NativeSelect, NativeSelectOption, Textarea } from "./kit/kit.ts";
 import { act, holds, note, show, useMonhive } from "./monhive.ts";
 import { Versions } from "./Versions.tsx";
@@ -99,7 +100,6 @@ function Fields({ a, all }: { a: MonSettings | null; all: All }): ReactNode {
   const [busy, setBusy] = useState(false);
   const [saved, setSaved] = useState(0);
   const [importing, setImporting] = useState(false);
-  const [asking, setAsking] = useState(false);
   const id = useId();
   const saves = useRef(Promise.resolve());
   const file = useRef<HTMLInputElement>(null);
@@ -234,8 +234,15 @@ function Fields({ a, all }: { a: MonSettings | null; all: All }): ReactNode {
               <McpSwitches mon={a.id} />
               <Versions mon={a.id} title="Prompt history" saved={saved} reverted={(prompt) => { kept.current = { ...kept.current, prompt }; setTemplate(prompt === all.template.replaceAll("{Name}", form.name.trim()) ? all.template : null); setForm((f) => ({ ...f, prompt })); }} />
               <Group title="Past chats" about="From Claude and ChatGPT, into its memory." action={<Button variant="secondary" size="sm" aria-label="Import history" onClick={() => setImporting(true)}>Import</Button>} />
-              <Group title="Archive" about="Settings can restore it." action={<Button variant="destructive" size="sm" aria-label={"Archive " + a.name} onClick={() => setAsking(true)}>Archive</Button>} />
-              <Confirm open={asking} shut={() => setAsking(false)} title={"Archive " + a.name + "?"} about="It leaves the team. A running turn and its jobs finish; its timers pause. Settings can restore it." verb="Archive" bad yes={archive} />
+              <Group
+                title="Archive"
+                about="Settings can restore it."
+                action={(
+                  <Ask title={"Archive " + a.name + "?"} about="It leaves the team. A running turn and its jobs finish; its timers pause. Settings can restore it." verb="Archive" yes={archive}>
+                    <Button variant="destructive" size="sm" aria-label={"Archive " + a.name}>Archive</Button>
+                  </Ask>
+                )}
+              />
             </>
           )}
         </form>
@@ -259,13 +266,11 @@ export function MonPage({ mon }: { mon: string | null }): ReactNode {
 }
 
 function Gone({ m }: { m: MonRow }): ReactNode {
-  const [asking, setAsking] = useState(false);
   const [unreached, setUnreached] = useState<string[]>([]);
   const restore = () => void post("/api/mons/" + m.id + "/restore", {}).then((out) => note(out.error === undefined ? m.name + " is back in the team." : text_of(out.error)));
-  const ask = async () => {
+  const left = async () => {
     const got = await api("/api/mons/:id/left", { id: m.id });
     setUnreached(got.ok ? got.data.left : []);
-    setAsking(true);
   };
   const drop = () => void api("/api/mons/:id", { id: m.id, init: { method: "DELETE" } }).then((got) => note(got.ok ? m.name + " is deleted." : got.error ?? UNREACHED));
   return (
@@ -277,17 +282,16 @@ function Gone({ m }: { m: MonRow }): ReactNode {
       </ItemContent>
       <ItemActions>
         <Button variant="secondary" size="sm" onClick={restore}>Restore</Button>
-        <Button variant="destructive" size="sm" onClick={() => void ask()}>Delete</Button>
+        <Ask
+          title={"Delete " + m.name + " for good?"}
+          about={"Its memory is deleted and can't be brought back, and so are its scratch folders on the open devices." + (unreached.length === 0 ? "" : " These scratch folders stay, on devices not open now: " + unreached.join(", ") + ".")}
+          verb="Delete"
+          first={left}
+          yes={drop}
+        >
+          <Button variant="destructive" size="sm">Delete</Button>
+        </Ask>
       </ItemActions>
-      <Confirm
-        open={asking}
-        shut={() => setAsking(false)}
-        title={"Delete " + m.name + " for good?"}
-        about={"Its memory is deleted and can't be brought back, and so are its scratch folders on the open devices." + (unreached.length === 0 ? "" : " These scratch folders stay, on devices not open now: " + unreached.join(", ") + ".")}
-        verb="Delete"
-        bad
-        yes={drop}
-      />
     </Item>
   );
 }

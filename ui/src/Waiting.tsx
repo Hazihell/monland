@@ -45,7 +45,7 @@ export function Answers({ mon, w, off = false }: { mon: string; w: { id: number;
   const add = useAdd(mon);
   return w.options === undefined ? null : (
     <div className="flex flex-wrap gap-2" role="group" aria-label="Answers">
-      {w.options.map((o, k) => <Button key={k} variant="outline" className="touch-target h-auto min-h-9 max-w-full py-1 text-left whitespace-normal text-act-ink wrap-anywhere" disabled={off} onClick={() => add(w, o)}>{o}</Button>)}
+      {w.options.map((o, k) => <Button key={k} variant="outline" className="h-auto min-h-9 max-w-full py-1 text-left whitespace-normal text-act-ink wrap-anywhere" disabled={off} onClick={() => add(w, o)}>{o}</Button>)}
     </div>
   );
 }
@@ -73,7 +73,7 @@ function Waited({ h, handled, tick }: { h: WaitingItem; handled: boolean; tick: 
           <p id={id} className={cn("text-pretty wrap-break-word", handled && "text-muted-foreground line-through decoration-muted-foreground/70")}><Words text={h.w.text} /></p>
           <div className="mt-1 flex items-center gap-2 text-sm text-muted-foreground">
             <Age since={h.w.since} />
-            {h.w.noted ? <CollapsibleTrigger render={<Button variant="ghost" size="sm" className="touch-target text-act-ink" />}>Note<CaretDownIcon weight="bold" className="size-3.5 transition-transform group-aria-expanded/button:rotate-180" /></CollapsibleTrigger> : null}
+            {h.w.noted ? <CollapsibleTrigger render={<Button variant="ghost" size="sm" className="text-act-ink" />}>Note<CaretDownIcon weight="bold" className="size-3.5 transition-transform group-aria-expanded/button:rotate-180" /></CollapsibleTrigger> : null}
             <ToChat mon={h.mon} w={h.w} variant="outline" className="ms-auto" off={handled} />
             <Hint text="Done"><Button variant="outline" size="icon-lg" className={handled ? "border-ok bg-ok text-background dark:bg-ok" : "text-muted-foreground"} aria-label="Done" aria-pressed={handled} disabled={handled} onClick={tick}><CheckIcon className="size-5" /></Button></Hint>
           </div>
@@ -127,7 +127,7 @@ export function Waiting(): ReactNode {
         <div className="scroll animate-none mask-[linear-gradient(transparent,#000_1rem)]">
           {[...mons].map(([mon, items]) => (
             <div key={mon} role="group" aria-label={items[0].name} className="pb-2 first:pt-1">
-              <Link to="/m/$mon" params={{ mon }} className={cn(buttonVariants({ variant: "outline", size: "lg" }), "touch-target sticky top-4 z-1 mx-5.5 mt-3 mb-2 flex w-fit gap-2 ps-1 font-heading font-bold shadow-sm dark:bg-background hover:bg-popover dark:hover:bg-popover")}>
+              <Link to="/m/$mon" params={{ mon }} className={cn(buttonVariants({ variant: "outline", size: "lg" }), "sticky top-4 z-1 mx-5.5 mt-3 mb-2 flex w-fit gap-2 ps-1 font-heading font-bold shadow-sm dark:bg-background hover:bg-popover dark:hover:bg-popover")}>
                 <Face picture={items[0].picture} id={mon} size={32} />
                 {items[0].name}
               </Link>

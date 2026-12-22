@@ -123,8 +123,8 @@ function Edit({ open, draft, set, items, send, close, closed }: { open: boolean;
           </FieldGroup>
           <DrawerFooter className="flex-row pb-[max(1rem,env(safe-area-inset-bottom))]">
             <Hint text="Remove"><Button variant="outline" size="icon-lg" className="me-auto" aria-label="Remove" onClick={() => void remove()}><TrashIcon /></Button></Hint>
-            <Button variant="outline" size="lg" className="touch-target" onClick={close}>Cancel</Button>
-            <Button type="submit" size="lg" className="touch-target" disabled={draft.text.trim() === ""}>Save</Button>
+            <Button variant="outline" size="lg" onClick={close}>Cancel</Button>
+            <Button type="submit" size="lg" disabled={draft.text.trim() === ""}>Save</Button>
           </DrawerFooter>
         </form>
       </DrawerContent>
@@ -173,7 +173,7 @@ function Add({ send }: { send: Send }): ReactNode {
       <InputGroup className="h-11">
         <InputGroupInput value={text} maxLength={500} placeholder="Add an item" aria-label="Add an item" enterKeyHint="done" onChange={(ev) => setText(ev.target.value)} />
         <InputGroupAddon align="inline-end">
-          <InputGroupButton type="submit" className="touch-target" variant={blank ? "secondary" : "default"} size="icon-sm" aria-label="Add" disabled={blank}><PlusIcon weight="bold" /></InputGroupButton>
+          <InputGroupButton type="submit" variant={blank ? "secondary" : "default"} size="icon-sm" aria-label="Add" disabled={blank}><PlusIcon weight="bold" /></InputGroupButton>
         </InputGroupAddon>
       </InputGroup>
     </form>

@@ -276,7 +276,7 @@ function Tag({ name, note, calm }: { name: string; note: string; calm: boolean }
   );
 }
 
-const COUNT_CHIP = cn(buttonVariants({ variant: "outline", size: "sm" }), "touch-target col-start-2 row-start-1 min-w-11 bg-popover tabular-nums shadow-sm");
+const COUNT_CHIP = cn(buttonVariants({ variant: "outline", size: "sm" }), "col-start-2 row-start-1 min-w-11 bg-popover tabular-nums shadow-sm");
 
 // a mon's chat
 function Chat({ mon }: { mon: string }): ReactNode {

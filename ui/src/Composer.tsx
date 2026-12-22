@@ -152,7 +152,7 @@ function Level(): ReactNode {
   return (
     <div className="flex flex-[1_1_11rem] items-center gap-1.5">
       <Input aria-label="Other effort" placeholder="Other effort" autoComplete="off" autoCapitalize="off" spellCheck={false} enterKeyHint="done" value={text} onChange={(ev) => setText(Pick.effort_text(ev.target.value))} onKeyDown={key} />
-      {text === "" ? null : <Button size="sm" variant="secondary" className="touch-target" onClick={set}>Set</Button>}
+      {text === "" ? null : <Button size="sm" variant="secondary" onClick={set}>Set</Button>}
     </div>
   );
 }
@@ -516,7 +516,7 @@ export function Composer({ mon, name }: { mon: string; name: string }): ReactNod
             <label htmlFor={id} aria-hidden className={cn("cursor-text truncate px-1.5 text-base leading-9 font-normal", open && "invisible -translate-y-2 opacity-0")}>{hint}</label>
             {knobs.length === 0 ? null : (
               <DropdownMenu highlightItemOnHover={false} open={shown} onOpenChange={(on) => (on ? pick() : shut())} onOpenChangeComplete={setDrawn}>
-                <DropdownMenuTrigger render={<InputGroupButton size="sm" className={cn("group touch-target max-w-full min-w-0 justify-self-start px-2.5 text-muted-foreground pointer-coarse:h-9", open ? "in-[.offline]:opacity-45" : "invisible translate-y-1.5 opacity-0")} />}>
+                <DropdownMenuTrigger render={<InputGroupButton size="sm" className={cn("group max-w-full min-w-0 justify-self-start px-2.5 text-muted-foreground pointer-coarse:h-9", open ? "in-[.offline]:opacity-45" : "invisible translate-y-1.5 opacity-0")} />}>
                   <span className="truncate">{model.text}</span>
                   <span className="max-w-24 shrink-0 truncate">· {level.text}</span>
                   <CaretDownIcon className="transition-transform group-aria-expanded:rotate-180" />

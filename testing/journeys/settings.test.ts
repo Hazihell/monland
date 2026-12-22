@@ -56,7 +56,7 @@ test.concurrent("a script's token is made for the mon picked, its secret shown t
   expect(await tokens()).toEqual(["backup as Heron"]);
   await page.getByRole("button", { name: "Revoke" }).click();
   await answer(page, "Revoke backup?", "Revoke");
-  await page.getByRole("status").filter({ hasText: "backup is revoked." }).waitFor();
+  await page.getByRole("dialog", { name: "backup is revoked." }).waitFor();
   expect(await tokens()).toEqual([]);
   await k.kill();
 });
@@ -77,13 +77,13 @@ test.concurrent("a mon archived from its settings comes back from the app's, and
     await page.goto(k.url + "/settings");
     await page.getByRole("button", { name: way }).click();
     if (way === "Restore") {
-      await page.getByRole("status").filter({ hasText: "Heron is back in the team." }).waitFor();
+      await page.getByRole("dialog", { name: "Heron is back in the team." }).waitFor();
     }
   }
   await answer(page, "Delete Heron for good?", "Cancel");
   await page.getByRole("button", { name: "Delete" }).click();
   await page.getByRole("alertdialog", { name: "Delete Heron for good?" }).getByRole("button", { name: "Delete" }).dblclick();
-  await page.getByRole("status").filter({ hasText: "Heron is deleted." }).waitFor();
+  await page.getByRole("dialog", { name: "Heron is deleted." }).waitFor();
   await page.getByRole("button", { name: "Restore" }).waitFor({ state: "detached" });
   expect((await k.api("POST", "/api/mons/" + heron.id + "/restore", {})).status).not.toBe(200);
   await k.kill();

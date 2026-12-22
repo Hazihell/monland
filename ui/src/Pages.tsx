@@ -207,7 +207,7 @@ export function Memory({ mon }: { mon: string }): ReactNode {
           </div>
         )}
         {pins === undefined ? null
-          : pins === null ? <Alert variant="destructive" className="mx-5.5 w-auto has-data-[slot=alert-action]:pe-28"><AlertTitle>Could not read the pins.</AlertTitle><AlertAction className="top-1.5"><Button variant="outline" size="sm" className="touch-target text-foreground" onClick={() => load(null)}>Try again</Button></AlertAction></Alert>
+          : pins === null ? <Alert variant="destructive" className="mx-5.5 w-auto has-data-[slot=alert-action]:pe-28"><AlertTitle>Could not read the pins.</AlertTitle><AlertAction className="top-1.5"><Button variant="outline" size="sm" className="text-foreground" onClick={() => load(null)}>Try again</Button></AlertAction></Alert>
           : pins.length === 0 ? <Empty className="p-6"><EmptyDescription>None yet. A mon pins what you teach it for good, for every mon or only the ones it fits.</EmptyDescription></Empty>
           : shown.map((pin) => (
             <Item key={pin.id} size="xs" className="flex-nowrap gap-3 px-5.5">
