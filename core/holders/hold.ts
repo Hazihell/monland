@@ -3,9 +3,9 @@ import * as fs from "node:fs";
 import * as net from "node:net";
 import * as path from "node:path";
 import { z } from "zod";
-import type { Ask as Given, End as Ended, Event, Img, Out, Said, Spec, Steer } from "../../protocol/model.ts";
+import type { Ask as Given, End, Event, Img, Out, Said, Spec, Steer } from "../../protocol/model.ts";
 import { AskAI, LAUNCH, LIFTED, Limit, Model } from "../model/model.ts";
-import type { End, Inbox, Io, Launch } from "../model/model.ts";
+import type { Inbox, Io, Launch } from "../model/model.ts";
 import { err_why } from "../../lib/err.ts";
 import { get, rec } from "../../lib/json.ts";
 import { until } from "../../lib/wait.ts";
@@ -209,7 +209,7 @@ export namespace Hold {
     });
   }
 
-  async function turn(h: Holding, t: Turn, kit: Spec[]): Promise<Ended> {
+  async function turn(h: Holding, t: Turn, kit: Spec[]): Promise<End> {
     AskAI.share(t.shared.ai, true);
     Limit.share(t.shared.limits, true);
     const mcp = endpoint(h, kit, t.notes);
@@ -355,12 +355,12 @@ export namespace Hold {
     });
     await new Promise<void>((ok) => server.listen(start.sock, ok));
 
-    let end: End | Ended;
+    let end: Extract<Ev, { k: "end" }>;
     if ("turn" in start) {
       try {
-        end = await turn(h, start.turn, start.tools);
+        end = { k: "end", ...Wire.ended(await turn(h, start.turn, start.tools)) };
       } catch (err) {
-        end = { ok: false, text: err_why(err) };
+        end = { k: "end", ok: false, text: err_why(err) };
       }
     } else {
       const failed = await Setup.run(dir, h.emit);
@@ -371,9 +371,9 @@ export namespace Hold {
       const driver = Model.driver(launch);
       const io: Io = { emit: h.emit, inbox: inbox(h.box), call: (c) => call(h, start.tools, c), context: () => h.context };
       try {
-        end = typeof driver === "string" ? { ok: false, text: driver } : await driver(launch, io);
+        end = { k: "end", ...(typeof driver === "string" ? { ok: false, text: driver } : await driver(launch, io)) };
       } catch (err) {
-        end = { ok: false, text: err_why(err) };
+        end = { k: "end", ok: false, text: err_why(err) };
       }
     }
     h.box.shut = true;
@@ -381,7 +381,7 @@ export namespace Hold {
     // the end is the last it tells: a mon turn's server takes nothing after it
     LIFTED.clear();
     [...due.keys()].forEach(tell);
-    h.emit({ k: "end", ...end });
+    h.emit(end);
     await until(() => h.out.kept.length === 0, 200, LINGER);
     server.close();
     fs.rmSync(start.sock, { force: true });

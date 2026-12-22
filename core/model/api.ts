@@ -1,4 +1,4 @@
-import { type Ask, type Back, type Block, BUSY, type Emit, type End, type Entry, type Event, type Item, type Out, type Say, type Spec, type Step, TOO_LONG, TRIES, type ModelCall, type Use, type VendorApi } from "../../protocol/model.ts";
+import { type Ask, type Back, type Block, broke, BUSY, type Emit, type End, type Entry, type Event, type Failure, type Item, type Out, type Say, type Spec, type Step, TOO_LONG, TRIES, type ModelCall, type Use, type VendorApi } from "../../protocol/model.ts";
 import { Anthropic } from "./anthropic.ts";
 import { OpenAI } from "./openai.ts";
 import { ChatGPT } from "./chatgpt.ts";
@@ -18,7 +18,8 @@ type Doing = {
   ask   : Ask;
   on    : (ev: Event) => void;
   abort : AbortController;
-  end   : End;
+  acted : boolean;
+  note? : string;
   limit : Limit;
 };
 
@@ -56,34 +57,18 @@ export namespace Api {
   }
 
   export function ask(ask: Ask, on: (ev: Event) => void): ModelCall {
-    const end: End = { ok: false, text: "" };
     const abort = new AbortController();
-    const run: Doing = { ask, on, abort, end, limit: Limit.make(ask, on, abort.signal) };
+    const run: Doing = { ask, on, abort, acted: false, limit: Limit.make(ask, on, abort.signal) };
     const wake = () => run.limit.poke();
-    const stop = () => {
-      end.text = "stopped";
-      run.abort.abort();
-    };
-    const done = (async () => {
-      try {
-        if (ask.vendor === "claude-api") {
-          await loop(Anthropic.api, run);
-        } else if (ask.vendor === "openai-sub") {
-          await loop(ChatGPT.api, run);
-        } else {
-          await loop(OpenAI.api, run);
-        }
-      } catch (err) {
-        end.text ||= err_why(err);
-      }
-      end.ok = end.ok && !run.abort.signal.aborted;
-      return end;
-    })();
+    const stop = () => abort.abort();
+    const done = (ask.vendor === "claude-api" ? loop(Anthropic.api, run) : ask.vendor === "openai-sub" ? loop(ChatGPT.api, run) : loop(OpenAI.api, run))
+      .catch((err: unknown) => broke(err_why(err), run.acted))
+      .then((end) => ({ ...(abort.signal.aborted ? broke("stopped") : end), note: run.note }));
     return { wake, stop, done };
   }
 
-  async function loop<S, E>(api: VendorApi<S, E>, run: Doing): Promise<void> {
-    const { ask, on, end } = run;
+  async function loop<S, E>(api: VendorApi<S, E>, run: Doing): Promise<End> {
+    const { ask, on } = run;
     const signal = run.abort.signal;
     const key = api.auth ? "" : config.KEYS[api.key];
     if (!key && !api.auth) {
@@ -97,41 +82,35 @@ export namespace Api {
       const stepped = await step(api, run, key, (max) => api.body(ask, items, tools, max), items);
       entries_queued_till_started(stepped).forEach(on);
       if (stepped.stop === "down" || stepped.stop === "lost" || stepped.stop === "fail") {
-        end.text ||= stepped.refusal?.say ?? said(stepped.why);
-        end.why = stepped.why;
-        end.long = stepped.stop !== "lost" && TOO_LONG.test(stepped.why);
-        end.stop = stepped.stop;
-        end.off = stepped.off;
-        end.until = stepped.refusal?.until;
-        end.limits = stepped.limits;
-        return;
+        const long = stepped.stop !== "lost" && TOO_LONG.test(stepped.why);
+        const failure: Failure = stepped.limit ?? (stepped.stop === "down" ? { $: "down", off: stepped.off === true } : { $: stepped.stop });
+        return { ok: false, text: stepped.refusal?.say ?? said(stepped.why), why: stepped.why, acted: run.acted, long, failure };
       }
       items.push({ $: "Turn", out: stepped.out, open: stepped.open, container: stepped.container });
-      end.note = stepped.note || end.note;
+      run.note = stepped.note || run.note;
       if (stepped.stop === "again") {
         continue;
       }
       const backs: Back[] = [];
       for (const tool_use of stepped.uses) {
         if (signal.aborted) {
-          return;
+          return broke("stopped");
         }
-        end.acted = true;
+        run.acted = true;
         on({ $: "Start", of: tool_use.id });
         const out = await use(run, tools, tool_use);
         on({ $: "Entry", kind: "echo", text: (out.fail ? "error: " : "") + out.text, of: tool_use.id });
         backs.push({ id: tool_use.id, out });
       }
       if (signal.aborted) {
-        return;
+        break;
       }
       if (backs.length === 0) {
-        end.ok   = true;
-        end.text = stepped.entries.filter((e) => e.kind === "reply").map((e) => e.text).join("\n\n");
-        return;
+        return { ok: true, text: stepped.entries.filter((e) => e.kind === "reply").map((e) => e.text).join("\n\n") };
       }
       items.push({ $: "Back", backs });
     }
+    return broke("stopped");
   }
 
   export async function step<S, E>(api: VendorApi<S, E>, run: Doing, key: string, make: (max: number) => unknown, items: Item[]): Promise<Step> {
@@ -174,9 +153,9 @@ export namespace Api {
         }
         take_seat(seat, step.why);
         if (limit) {
-          const off = await Limit.hit(run.limit, step.until ?? limit_reset(res, Date.now()), run.end.acted === true, step.why);
+          const off = await Limit.hit(run.limit, step.until ?? limit_reset(res, Date.now()), run.acted, step.why);
           if (off !== null) {
-            return { ...step, stop: "down", off: true, refusal: { why: off.why, say: off.say, until: off.until }, limits: off.limits };
+            return { ...step, stop: "down", off: true, refusal: { why: off.why, say: off.say }, limit: off.limit };
           }
           continue;
         }

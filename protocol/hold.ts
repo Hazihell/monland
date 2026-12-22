@@ -11,9 +11,9 @@
 
 import type * as net from "node:net";
 import { z } from "zod";
-import type { End, Event, Kind, Out, Spec } from "./model.ts";
+import type { End, Event, Failure, Kind, Out, Spec, Whose } from "./model.ts";
 import { get, list, parse, text_of } from "../lib/json.ts";
-import { VENDORS, type Pick } from "../lib/pick.ts";
+import { VENDORS, type Pick, type Vendor } from "../lib/pick.ts";
 
 type Every<T extends string> = { [K in T]: K };
 
@@ -31,10 +31,13 @@ const EVENT: z.ZodType<Exclude<Event, { $: "Delta" }>> = z.discriminatedUnion("$
   z.looseObject({ $: z.literal("Again"), again: z.looseObject({ why: z.string(), until: z.number(), limit: z.boolean() }).nullable() }),
   z.looseObject({ $: z.literal("Run"), run: PICK, from: PICK.nullable(), why: z.string(), key: z.string().optional() }),
 ]);
-const END: z.ZodType<End> = z.looseObject({
-  ok: z.boolean(), text: z.string(), why: z.string().optional(), note: z.string().optional(), stop: z.enum({ fail: "fail", lost: "lost", down: "down" } satisfies Every<NonNullable<End["stop"]>>).optional().catch(undefined),
+
+// an End as it goes over the wire, and a driver's
+type Ended = { ok: boolean; text: string; why?: string; note?: string; stop?: "fail" | "lost" | "down"; off?: boolean; acted?: boolean; until?: number; long?: boolean; limits?: number; vendor?: Vendor; extra?: boolean; signed_out?: Whose };
+const ENDED: z.ZodType<Ended> = z.looseObject({
+  ok: z.boolean(), text: z.string(), why: z.string().optional(), note: z.string().optional(), stop: z.enum({ fail: "fail", lost: "lost", down: "down" } satisfies Every<NonNullable<Ended["stop"]>>).optional().catch(undefined),
   off: z.boolean().optional(), acted: z.boolean().optional(), until: z.number().optional(), long: z.boolean().optional(), limits: z.number().optional(), vendor: VENDOR.optional().catch(undefined),
-  gone: z.boolean().optional(), extra: z.boolean().optional(), signed_out: z.looseObject({ provider: z.string(), account: z.string() }).optional(),
+  extra: z.boolean().optional(), signed_out: z.looseObject({ provider: z.string(), account: z.string() }).optional(),
 });
 
 // a call of one of Monhive's tools, which the server runs, once however
@@ -82,7 +85,7 @@ const EV = z.union([
   z.object({ k: z.literal("event"), ev: EVENT }),
   z.object({ k: z.literal("shared"), ai: SHARED, limits: LIMITS }),
   z.object({ k: z.literal("listed"), prefix: z.string() }),
-  z.object({ k: z.literal("end") }).and(END),
+  z.object({ k: z.literal("end") }).and(ENDED),
 ]);
 export type Ev = z.infer<typeof EV>;
 
@@ -192,6 +195,36 @@ export namespace Wire {
     return { content: [{ type: "text", text: out.text }, ...imgs], isError: out.fail };
   }
 
+  export function ended(end: End): Ended {
+    if (end.ok) {
+      return { ok: true, text: end.text, note: end.note };
+    }
+    const { failure, ...told } = end;
+    switch (failure.$) {
+      case "fail":
+      case "lost": {
+        return { ...told, stop: failure.$ };
+      }
+      case "down": {
+        return { ...told, stop: "down", off: failure.off };
+      }
+      case "limit": {
+        return { ...told, stop: "down", off: true, until: failure.until ?? undefined, limits: failure.limits, vendor: failure.vendor, extra: failure.extra };
+      }
+      case "signed_out": {
+        return { ...told, signed_out: failure.whose };
+      }
+      case "error":
+      case "gone": {
+        return told;
+      }
+    }
+  }
+
+  export function end({ ok, text, note, why, acted, long, ...rest }: Ended): End {
+    return ok ? { ok, text, note } : { ok, text, note, why, acted, long, failure: failure(rest) };
+  }
+
   export function outbox(seq: number): Outbox {
     return { seq, kept: [] };
   }
@@ -207,6 +240,16 @@ export namespace Wire {
     box.kept = box.kept.filter((t) => t.seq > seq);
   }
 
+}
+
+function failure({ stop, off, until, limits, vendor, extra, signed_out }: Omit<Ended, "ok" | "text">): Failure {
+  if (limits !== undefined && vendor !== undefined) {
+    return { $: "limit", until: until ?? null, limits, vendor, extra: extra === true };
+  }
+  if (signed_out !== undefined) {
+    return { $: "signed_out", whose: signed_out };
+  }
+  return stop === "down" ? { $: stop, off: off === true } : { $: stop ?? "error" };
 }
 
 function read<T>(schema: z.ZodType<T>, line: string): T | null {

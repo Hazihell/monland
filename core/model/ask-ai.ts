@@ -8,11 +8,13 @@ import * as config from "../config/config.ts";
 import { err_why } from "../../lib/err.ts";
 import { DAY } from "../../lib/time.ts";
 import type { Shared } from "../../protocol/hold.ts";
-import { AGAIN, type Ask, type End, type Event, type ModelCall } from "../../protocol/model.ts";
+import { AGAIN, type Ask, broke, type End, type Event, type ModelCall } from "../../protocol/model.ts";
 
 // the longest a patient call waits for a refusal to lift (a ChatGPT
 // plan's limits last a week at most)
 const WEEK = 7 * DAY;
+
+type Failed = Extract<End, { ok: false }>;
 
 const COOL = 60e3;
 
@@ -69,55 +71,87 @@ export namespace AskAI {
       return start({ ...ask, ...run, account, probe, fallback, limits }, hear);
     };
     let call = go();
+    const whole = (end: Failed): End => {
+      const all = whys.flatMap((why, i) => (why === null ? [] : [picks[i].vendor + ":" + Pick.named(picks[i]).model + ": " + why]));
+      const several = all.length > 1;
+      const failure = end.failure.$ !== "limit" ? end.failure : { ...end.failure, ...(several ? { until: reset?.until ?? null } : {}), vendor: reset?.vendor ?? end.failure.vendor };
+      return { ...end, failure, text: several ? "no model answered; " + all.join("; ") : end.text };
+    };
     const run = async (): Promise<End> => {
-      let end = await call.done;
       for (;;) {
-        const failed = !end.ok && end.stop !== "fail" && end.stop !== "lost" && !halt.signal.aborted;
-        const off = failed && end.off === true;
-        const unset = failed && end.stop === undefined;
-        const up = !halt.signal.aborted && (end.ok || end.stop === "fail" || (end.stop === "down" && !off));
-        if (picks.length > 1 && (off || up)) {
-          down(picks[k], off ? end.text : null, account);
+        const end = await call.done;
+        if (halt.signal.aborted) {
+          return end;
         }
-        whys[k] = failed ? end.text : null;
-        const next = (off || unset) && end.acted !== true && k < picks.length - 1;
-        const wait = failed && !next && ask.patient === true;
+        const means = after(end);
         const left = picks[k];
-        const limited = wait && end.limits !== undefined;
-        if (end.limits !== undefined && end.until !== undefined && end.until < (reset?.until ?? Infinity)) {
-          reset = { until: end.until, vendor: left.vendor };
+        if (picks.length > 1 && means.model !== "untold") {
+          down(left, means.model === "down" ? end.text : null, account);
         }
-        if (wait) {
-          const ms = Math.min(WEEK, Math.max(AGAIN, (end.until ?? 0) - Date.now()));
-          const why = left.vendor + ":" + Pick.named(left).model + ": " + (limited ? "usage limit" : end.why ?? end.text);
-          on({ $: "Again", again: { why, until: Date.now() + ms, limit: limited } });
-          await nap_till_woken(ask, picks, limited ? { vendor: left.vendor, account, extra: end.extra } : null, ms, AbortSignal.any([halt.signal, nap.signal]));
-          const re = ask.repick === undefined || halt.signal.aborted ? null : ask.repick();
-          const now = re === null ? picks : falls(re);
-          account = re === null ? account : re.account;
+        if (end.ok || means.next === "none") {
+          return end;
+        }
+        whys[k] = end.text;
+        const limit = end.failure.$ === "limit" ? end.failure : null;
+        const next = means.next === "fallback" && end.acted !== true && k < picks.length - 1;
+        if (limit !== null && limit.until !== null && limit.until < (reset?.until ?? Infinity)) {
+          reset = { until: limit.until, vendor: left.vendor };
+        }
+        if (!next && ask.patient !== true) {
+          return whole(end);
+        }
+        if (!next) {
+          const ms = Math.min(WEEK, Math.max(AGAIN, (limit?.until ?? 0) - Date.now()));
+          const why = left.vendor + ":" + Pick.named(left).model + ": " + (limit !== null ? "usage limit" : end.why ?? end.text);
+          on({ $: "Again", again: { why, until: Date.now() + ms, limit: limit !== null } });
+          await nap_till_woken(ask, picks, limit === null ? null : { vendor: left.vendor, account, extra: limit.extra }, ms, AbortSignal.any([halt.signal, nap.signal]));
+          if (halt.signal.aborted) {
+            return whole(end);
+          }
+          const re = ask.repick?.();
+          const now = re === undefined ? picks : falls(re);
+          account = re === undefined ? account : re.account;
           if (!same(now, picks)) {
             picks = now;
             whys = picks.map(() => null);
           }
-          if (!halt.signal.aborted) {
-            on({ $: "Again", again: null });
-          }
-        }
-        if (halt.signal.aborted || (!next && !wait)) {
-          const all = whys.flatMap((why, i) => (why === null ? [] : [picks[i].vendor + ":" + Pick.named(picks[i]).model + ": " + why]));
-          const until = end.limits === undefined ? end.until : reset?.until;
-          const vendor = end.limits === undefined ? undefined : reset?.vendor ?? left.vendor;
-          return failed && all.length > 1 ? { ...end, until, vendor, text: "no model answered; " + all.join("; ") } : { ...end, vendor };
+          on({ $: "Again", again: null });
         }
         k = skip(next ? k + 1 : 0);
-        limits = limited && picks[k] === left ? end.limits ?? 0 : 0;
+        limits = !next && picks[k] === left ? limit?.limits ?? 0 : 0;
         nap = new AbortController();
         call = go();
-        end = await call.done;
       }
     };
-    run().then(resolve, (err: unknown) => resolve({ ok: false, text: err_why(err) }));
+    run().then(resolve, (err: unknown) => resolve(broke(err_why(err))));
     return out;
+  }
+
+  // what a call's end says of the model it ran on, and what a failed one
+  // does next: go to the pick after it, or be asked of the same one again
+  function after(end: End): { model: "up" | "down" | "untold"; next: "none" | "again" | "fallback" } {
+    if (end.ok) {
+      return { model: "up", next: "none" };
+    }
+    switch (end.failure.$) {
+      case "fail": {
+        return { model: "up", next: "none" };
+      }
+      case "lost": {
+        return { model: "untold", next: "none" };
+      }
+      case "limit": {
+        return { model: "down", next: "fallback" };
+      }
+      case "down": {
+        return end.failure.off ? { model: "down", next: "fallback" } : { model: "up", next: "again" };
+      }
+      case "signed_out":
+      case "error":
+      case "gone": {
+        return { model: "untold", next: "fallback" };
+      }
+    }
   }
 
   // output of the model's: a message it answered is no longer queued
@@ -135,7 +169,7 @@ export namespace AskAI {
 
   // limited: the account whose usage limit it waits on (null: none), and
   // whether it's extra usage it waits out
-  async function nap_till_woken(ask: Ask, picks: Pick[], limited: { vendor: Vendor; account?: string; extra?: boolean } | null, ms: number, stopped: AbortSignal): Promise<void> {
+  async function nap_till_woken(ask: Ask, picks: Pick[], limited: { vendor: Vendor; account?: string; extra: boolean } | null, ms: number, stopped: AbortSignal): Promise<void> {
     const moved = repicked(ask, picks);
     try {
       const woken = AbortSignal.any([stopped, moved.signal]);
@@ -163,7 +197,7 @@ export namespace AskAI {
       }
       return ask.vendor === "claude-sub" ? ClaudeSub.ask(ask, on) : Api.ask(ask, on);
     } catch (err) {
-      return { wake: () => {}, stop: () => {}, done: Promise.resolve({ ok: false, text: err_why(err) }) };
+      return { wake: () => {}, stop: () => {}, done: Promise.resolve(broke(err_why(err))) };
     }
   }
 

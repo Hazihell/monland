@@ -3,7 +3,7 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import type { Options, Query, SDKMessage, SDKRateLimitInfo, SDKUserMessage, SpawnOptions, SyncHookJSONOutput } from "@anthropic-ai/claude-agent-sdk";
 import { Prompts } from "../team/team.ts";
-import { type Ask, BUSY, type Emit, type End, type Event, type Img, TOO_LONG, type ModelCall, type Done, type Login, type Plan, type SignInState } from "../../protocol/model.ts";
+import { type Ask, broke, BUSY, type Emit, type End, type Event, type Img, TOO_LONG, type ModelCall, type Done, type Login, type Plan, type SignInState } from "../../protocol/model.ts";
 import { Api } from "./api.ts";
 import { Anthropic } from "./anthropic.ts";
 import { LIMIT, Limit, type Off } from "./limit.ts";
@@ -112,7 +112,7 @@ type Code = {
   cut  : "over" | "steer" | null;
 };
 
-type Out = Partial<End> & { limit?: { until: number | null; text: string; extra: boolean }; steered?: boolean };
+type Turned = { $: "end"; end: End } | { $: "limit"; until: number | null; text: string; extra: boolean } | { $: "steered" };
 
 type Wait = { imp: boolean; n: number; go: () => void };
 
@@ -310,21 +310,13 @@ export namespace ClaudeSub {
   }
 
   export function ask(ask: Ask, on: (ev: Event) => void): ModelCall {
-    const end: End = { ok: false, text: "" };
     const abort = new AbortController();
     const limit = Limit.make(ask, on, abort.signal);
     const wake = () => limit.poke();
-    const stop = () => {
-      end.text = "stopped";
-      abort.abort();
-    };
-    const done = run(ask, on, abort.signal, limit).then(
-      (out) => abort.signal.aborted || Object.assign(end, out),
-      (err: unknown) => (end.text ||= err_why(err)),
-    ).then(() => {
-      end.ok = end.ok && !abort.signal.aborted;
-      return end;
-    });
+    const stop = () => abort.abort();
+    const done = run(ask, on, abort.signal, limit)
+      .catch((err: unknown) => broke(err_why(err)))
+      .then((end) => (abort.signal.aborted || end === null ? broke("stopped") : end));
     return { wake, stop, done };
   }
 
@@ -475,14 +467,14 @@ export namespace ClaudeSub {
     }
   }
 
-  function off(ask: Ask, off: Off, acted: boolean): Partial<End> {
+  function off(ask: Ask, off: Off, acted: boolean): End {
     if (ask.patient !== true) {
       console.error(ask.model + ": " + off.why.slice(0, 300));
     }
-    return { text: off.say, why: off.why, stop: "down", off: true, acted, until: off.until, limits: off.limits, extra: off.extra };
+    return { ok: false, text: off.say, why: off.why, acted, failure: off.limit };
   }
 
-  async function run(ask: Ask, on: (ev: Event) => void, signal: AbortSignal, limit: Limit): Promise<Partial<End>> {
+  async function run(ask: Ask, on: (ev: Event) => void, signal: AbortSignal, limit: Limit): Promise<End | null> {
     const binary = bin();
     const sdk_found = await sdk();
     let seen: Live[] = [];
@@ -511,15 +503,15 @@ export namespace ClaudeSub {
         if (code === null) {
           const patient = ask.patient === true;
           if (patient && !(await slot(ask, signal))) {
-            return {};
+            return null;
           }
           code = start(sdk_found, binary, ask, patient);
           const fail = await connect(code, ask.server, signal);
           if (fail !== null) {
-            return { text: fail, stop: "down" };
+            return { ok: false, text: fail, failure: { $: "down", off: false } };
           }
           if (signal.aborted) {
-            return {};
+            return null;
           }
           // Claude Code passes on no note of its tools' list: Monhive gives them
           // in the first message
@@ -528,7 +520,7 @@ export namespace ClaudeSub {
         } else {
           await go_on(code, ask, lead);
         }
-        let got: Out | null;
+        let got: Turned | null;
         try {
           got = await turn(code, ask, emit, log, signal, acted, () => (seen = []));
         } catch (err) {
@@ -540,12 +532,15 @@ export namespace ClaudeSub {
           code = null;
           continue;
         }
-        if (got?.steered === true) {
+        if (got === null) {
+          return null;
+        }
+        if (got.$ === "steered") {
           lead = [];
           continue;
         }
-        if (got === null || got.limit === undefined) {
-          return got === null ? {} : { ...got, acted: acted.v };
+        if (got.$ === "end") {
+          return got.end;
         }
         lead = [Prompts.prompt("go-on")];
         limit.n += 1;
@@ -554,12 +549,12 @@ export namespace ClaudeSub {
           void close(code);
           code = null;
         }
-        const hit = await Limit.hit(limit, got.limit.until, acted.v, got.limit.text, got.limit.extra);
+        const hit = await Limit.hit(limit, got.until, acted.v, got.text, got.extra);
         if (hit !== null) {
           return off(ask, hit, acted.v);
         }
       }
-      return {};
+      return null;
     } finally {
       if (code !== null) {
         void close(code);
@@ -608,7 +603,7 @@ export namespace ClaudeSub {
     return !whole && (hit || over || info?.status === "rejected");
   }
 
-  async function turn(code: Code, ask: Ask, emit: Emit, log: (ev: Event) => void, signal: AbortSignal, acted: { v: boolean }, fresh: () => void): Promise<Out | null> {
+  async function turn(code: Code, ask: Ask, emit: Emit, log: (ev: Event) => void, signal: AbortSignal, acted: { v: boolean }, fresh: () => void): Promise<Turned | null> {
     const stopped = new Promise<"stop">((ok) => (signal.aborted ? ok("stop") : signal.addEventListener("abort", () => ok("stop"), { once: true })));
     let info: SDKRateLimitInfo | null = null;
     let hit = false;
@@ -642,7 +637,8 @@ export namespace ClaudeSub {
       }
       if (msg.type === "assistant" && msg.error === "authentication_failed") {
         await settle(code);
-        return { text: sign_in(account(ask)), signed_out: { provider: "claude", account: ask.account ?? config.PERSONAL } };
+        const whose = { provider: "claude", account: ask.account ?? config.PERSONAL };
+        return { $: "end", end: { ok: false, text: sign_in(account(ask)), acted: acted.v, failure: { $: "signed_out", whose } } };
       }
       hit ||= msg.type === "assistant" && msg.error === "rate_limit";
       err = msg.type === "assistant" ? msg.error ?? err : err;
@@ -655,19 +651,20 @@ export namespace ClaudeSub {
       const ok = msg.subtype === "success" && !msg.is_error;
       const why = msg.subtype === "success" ? msg.result : msg.errors.join("; ");
       if (limit_ended(ok && code.cut !== "over", hit, code.over, info)) {
-        return { limit: { until: info && reset(info), text: why, extra: extra(hit, code.over, info) } };
+        return { $: "limit", until: info && reset(info), text: why, extra: extra(hit, code.over, info) };
       }
       if (ok && code.cut === "steer") {
-        return { steered: true };
+        return { $: "steered" };
       }
       if (!ok) {
         const said = (err ? err + ": " : "") + (why || msg.subtype);
         if (ask.patient !== true) {
           console.error("claude-sub: " + said.slice(0, 300));
         }
-        return { text: BUSY_ERRORS.includes(err ?? "") ? BUSY : Api.said(said), why: said, stop: "down", off: err !== undefined && OFF.includes(err), long: TOO_LONG.test(why) };
+        const text = BUSY_ERRORS.includes(err ?? "") ? BUSY : Api.said(said);
+        return { $: "end", end: { ok: false, text, why: said, acted: acted.v, long: TOO_LONG.test(why), failure: { $: "down", off: err !== undefined && OFF.includes(err) } } };
       }
-      return { ok: true, text: msg.result.trim() };
+      return { $: "end", end: { ok: true, text: msg.result.trim() } };
     }
   }
 

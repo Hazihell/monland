@@ -839,7 +839,7 @@ export namespace Memory {
   }
 
   function cut_short(end: Answered): boolean {
-    return !end.ok && end.stop !== "fail";
+    return !end.ok && end.failure.$ !== "fail";
   }
 
   function shortest(lines: string[]): string {

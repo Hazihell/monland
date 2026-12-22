@@ -12,7 +12,7 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { z } from "zod";
-import type { Ask, End, Event, Item, Out, Spec, Step, Use, VendorApi } from "../../protocol/model.ts";
+import type { Ask, Event, Item, Out, Spec, Step, Use, VendorApi } from "../../protocol/model.ts";
 import { Api } from "./api.ts";
 import type { Vendor } from "../../lib/pick.ts";
 import * as config from "../config/config.ts";
@@ -78,8 +78,7 @@ export namespace Loop {
       }
       const abort = new AbortController();
       const on = limits(io);
-      const end: End = { ok: false, text: "" };
-      const run = { ask, on, abort, end, limit: Limit.make(ask, on, abort.signal) };
+      const run = { ask, on, abort, acted: false, limit: Limit.make(ask, on, abort.signal) };
       const c = job.context;
       const id = c.resume === "" ? crypto.randomUUID() : c.resume;
       const file = transcript(job.dir, id);
@@ -112,7 +111,7 @@ export namespace Loop {
         }
         const backs: Array<{ id: string; out: Out }> = [];
         for (const use of step.uses) {
-          run.end.acted = true;
+          run.acted = true;
           const out = await called(io, job.tools, use);
           io.emit({ k: "result", id: use.id, text: Wire.clip(out.text), error: out.fail });
           backs.push({ id: use.id, out });

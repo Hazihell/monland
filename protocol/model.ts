@@ -53,23 +53,22 @@ export type Event =
   | { $: "Again"; again: Again | null }
   | { $: "Run"; run: Pick; from: Pick | null; why: string; key?: string };
 
-// extra: a limit stopped it for extra usage, not a refusal
-export type End = {
-  ok     : boolean;
-  text   : string;
-  why?   : string;
-  note?  : string;
-  stop?  : "fail" | "lost" | "down";
-  off?   : boolean;
-  acted? : boolean;
-  until? : number;
-  long?  : boolean;
-  limits?: number;
-  vendor?: Vendor;
-  gone?  : boolean;
-  extra?  : boolean;
-  signed_out?: Whose;
-};
+// the usage limit a call stopped at: until, its reset, when told; limits,
+// how many it met in a row; extra: extra usage, not a refusal
+export type Limited = { $: "limit"; until: number | null; limits: number; vendor: Vendor; extra: boolean };
+
+// fail: the model's own answer ended it; lost: cut off; down: the service
+// refused it (off: it would any other on this model too); error: it broke
+// here; gone: its holder ended before it did (MonTurn)
+export type Failure =
+  | { $: "fail" | "lost" | "error" | "gone" }
+  | { $: "down"; off: boolean }
+  | Limited
+  | { $: "signed_out"; whose: Whose };
+
+export type End = { text: string; note?: string } & ({ ok: true } | { ok: false; failure: Failure; why?: string; acted?: boolean; long?: boolean });
+
+export const broke = (text: string, acted?: boolean): End => ({ ok: false, text, acted, failure: { $: "error" } });
 
 export type ModelCall = {
   wake : () => void;
@@ -108,13 +107,13 @@ export type Step = {
   off?       : boolean;
   refusal?   : Refusal;
   until?     : number;
-  limits?    : number;
+  limit?     : Limited;
   open?      : boolean;
   container? : string;
   used?      : { read: number; write: number | null; input: number };
 };
 
-export type Refusal = { why: string; say: string; until?: number };
+export type Refusal = { why: string; say: string };
 
 export type Emit = (kind: Kind, text: string, fresh?: boolean) => void;
 

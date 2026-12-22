@@ -1,6 +1,6 @@
 import * as fs from "node:fs";
 import { z } from "zod";
-import type { Ask, Block, End, Event, Kind, Out as Done, Parked, Said, Whose, ModelCall } from "../../protocol/model.ts";
+import type { Ask, Block, End, Event, Kind, Limited, Out as Done, Parked, Said, Whose, ModelCall } from "../../protocol/model.ts";
 import { AskAI, OpenAI, LIMIT, Limit, Model } from "../model/model.ts";
 import { call_parse, call_text } from "../../lib/call.ts";
 import { Disk } from "../disk/disk.ts";
@@ -533,7 +533,7 @@ async function ended(chat: Chat, end: End): Promise<boolean> {
   // GONE times in GONE_IN at most, then it fails
   const now = Date.now();
   chat.gone = chat.gone.filter((at) => now - at < GONE_IN);
-  if (end.gone === true && !halt.signal.aborted && chat.gone.length < GONE) {
+  if (!end.ok && end.failure.$ === "gone" && !halt.signal.aborted && chat.gone.length < GONE) {
     chat.gone.push(now);
     const note: Pending = { kind: "note", text: Prompts.prompt("restarted"), images: [] };
     if (archived(chat)) {
@@ -547,13 +547,13 @@ async function ended(chat: Chat, end: End): Promise<boolean> {
     chat.limits = null;
   }
   if (!end.ok && !halt.signal.aborted) {
-    if (end.limits === undefined) {
-      failed(chat, end.text, end.signed_out);
+    if (end.failure.$ === "limit") {
+      park(chat, end.failure);
     } else {
-      park(chat, end);
+      failed(chat, end.text, end.failure.$ === "signed_out" ? end.failure.whose : undefined);
     }
   }
-  if (end.long && chat.mem.conversation !== null) {
+  if (!end.ok && end.long && chat.mem.conversation !== null) {
     talk_off(chat, TALK_LONG);
   }
   if (end.note) {
@@ -590,8 +590,8 @@ async function checked(chat: Chat, check: Check, halt: AbortController): Promise
   if (end.ok) {
     chat.limits = null;
   }
-  if (on && !end.ok && end.limits !== undefined) {
-    park(chat, end, goal);
+  if (on && !end.ok && end.failure.$ === "limit") {
+    park(chat, end.failure, goal);
   } else if (on && !end.ok) {
     note(chat, "No goal check: " + end.text.replace(/\.$/, "") + ". The goal stays; /halt drops it.");
   } else if (on && /^\W*yes\b/i.test(end.text)) {
@@ -653,10 +653,8 @@ function limits(chat: Chat): number {
   return chat.limits?.vendor === chat.pick.vendor ? chat.limits.n : 0;
 }
 
-function park(chat: Chat, end: End, goal: string | null = null): void {
-  const n = end.limits ?? 0;
-  const vendor = end.vendor ?? chat.pick.vendor;
-  const { ms, known } = Limit.wait_for(end.until ?? null, n, LIMIT);
+function park(chat: Chat, { vendor, until: reset, limits: n, extra }: Limited, goal: string | null = null): void {
+  const { ms, known } = Limit.wait_for(reset, n, LIMIT);
   const until = Date.now() + ms;
   const first = chat.limits?.vendor !== vendor;
   unpark(chat);
@@ -666,7 +664,7 @@ function park(chat: Chat, end: End, goal: string | null = null): void {
   chat.limits = { vendor, n };
   chat.turn.limit = { until, known, vendor };
   const probe = () => ask_limit(chat, vendor, nap);
-  void Limit.wait({ vendor, ...account(chat.id) }, ms, AbortSignal.any([wake.signal, nap.signal]), { probe, extra: end.extra }).then(() => go_on(chat, wake, goal));
+  void Limit.wait({ vendor, ...account(chat.id) }, ms, AbortSignal.any([wake.signal, nap.signal]), { probe, extra }).then(() => go_on(chat, wake, goal));
   change(chat);
   if (first) {
     ring(chat, limit_note(vendor, known ? "resumes" : "tries again", until), true);

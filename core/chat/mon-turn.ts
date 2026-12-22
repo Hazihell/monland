@@ -16,7 +16,7 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { z } from "zod";
-import type { Ask, End, Event, Out, Said, ModelCall } from "../../protocol/model.ts";
+import { type Ask, broke, type End, type Event, type Out, type Said, type ModelCall } from "../../protocol/model.ts";
 import { AskAI, Limit } from "../model/model.ts";
 import { err_why } from "../../lib/err.ts";
 import { START, HOLDER, Holders } from "../holders/holders.ts";
@@ -149,7 +149,7 @@ export namespace MonTurn {
       const holder = Holders.named({ id: ID + port.id + "-" + n, dir: path.join(port.dir, "turns", String(n)), n });
       const { t, call } = doing(port, { holder, ack: 0, from: port.count(), model: ask.model, stopped: false }, on, new Map());
       void launch(t, ask).catch((err: unknown) => {
-        finish(t, { ok: false, text: err_why(err) });
+        finish(t, broke(err_why(err)));
         drop(t);
       });
       return call;
@@ -195,7 +195,7 @@ export namespace MonTurn {
     const { kit, notes } = await Tools.turn_kit(port.tools, port.id);
     t.count = (prefix) => notes[prefix]?.count();
     if (t.ended || t.rec.stopped) {
-      finish(t, { ok: false, text: "stopped" });
+      finish(t, broke("stopped"));
       return;
     }
     const holder = t.rec.holder;
@@ -206,7 +206,7 @@ export namespace MonTurn {
     const { steer: _steer, used: _used, repick: _repick, server: _server, cached: _cached, ...plain } = ask;
     const why = Holders.launch(holder, "Monhive turn of " + port.name, { tools: kit, turn: { ask: plain, notes: Object.fromEntries(Object.entries(notes).map(([prefix, n]) => [prefix, n.notes])), shared: { ai: AskAI.shared(), limits: Limit.shared() } } });
     if (why !== null) {
-      finish(t, { ok: false, text: "its holder didn't start: " + why });
+      finish(t, broke("its holder didn't start: " + why));
       drop(t);
       return;
     }
@@ -240,8 +240,7 @@ export namespace MonTurn {
       t.count(ev.prefix);
       t.count = () => {};
     } else if (ev.k === "end") {
-      const { k: _k, ...end } = ev;
-      finish(t, end);
+      finish(t, Wire.end(ev));
       return;
     }
     if (t.port.idle() && told.seq > t.rec.ack) {
@@ -254,9 +253,9 @@ export namespace MonTurn {
   }
 
   // the holder gone (its log taken in): a call it didn't end is to be
-  // made again, by its chat (End.gone)
+  // made again, by its chat
   function gone(t: Doing): void {
-    finish(t, { ok: false, text: "its holder ended before the call did", gone: true });
+    finish(t, { ok: false, text: "its holder ended before the call did", failure: { $: "gone" } });
     drop(t);
   }
 
@@ -315,7 +314,7 @@ export namespace MonTurn {
     Holders.send(t.rec.holder.id, { $: "stop" });
     const halted = () => {
       Holders.stop(t.rec.holder);
-      finish(t, { ok: false, text: "stopped" });
+      finish(t, broke("stopped"));
       drop(t);
     };
     t.halt = setTimeout(() => {
