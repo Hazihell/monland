@@ -123,7 +123,7 @@ function Who({ mon }: { mon: string }): ReactNode {
   return (
     <header className="px-5.5 pt-3 pb-2">
       <h2 className="truncate text-[2rem]/9 font-extrabold tracking-[-0.035em]">{mon_row?.name ?? ""}</h2>
-      <p className="mt-1 min-h-lh text-sm/snug text-pretty text-muted-foreground in-[.paned:has([data-about])]:invisible in-[.paned:has([data-about])]:h-lh">{mon_row?.about ?? ""}</p>
+      <p className="mt-1 min-h-lh text-sm/snug text-pretty wrap-anywhere text-muted-foreground in-[.paned:has([data-about])]:invisible in-[.paned:has([data-about])]:h-lh">{mon_row?.about ?? ""}</p>
     </header>
   );
 }
