@@ -1,8 +1,7 @@
 @import "tw-animate-css";
 @import "shadcn/tailwind.css";
 
-/* a palette color follows the scheme by itself (light-dark()): these are for what the kit sets apart in the dark.
-   Tailwind can't negate a variant of two rules, so not-dark is written out */
+/* Tailwind can't negate a variant of two rules, so not-dark is written out */
 @custom-variant dark {
   &:where([data-theme="dark"], [data-theme="dark"] *) {
     @slot;
@@ -76,7 +75,6 @@
   --radius-4xl: calc(var(--radius) * 2.6);
 }
 
-/* shadcn sets these on every element: here only on the kit's own, each marked with its slot */
 @layer base {
   [data-slot] {
     border-color: var(--border);

@@ -11,7 +11,6 @@ const program = ts.createProgram(config.fileNames, config.options);
 const checker = program.getTypeChecker();
 const files = program.getSourceFiles().filter((file) => !file.isDeclarationFile && !file.fileName.includes("/node_modules/") && !file.fileName.endsWith(".config.ts"));
 
-// the shadcn registry's files, kept as it gives them, with parts no page uses
 const GENERATED = ROOT + "/ui/src/kit/ui/";
 
 type Export = { name: string; rel: string; line: number; file: ts.SourceFile; used: boolean };

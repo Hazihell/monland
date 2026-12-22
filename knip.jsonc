@@ -1,6 +1,6 @@
 {
   "$schema": "https://unpkg.com/knip@6/schema.json",
-  // what ops/build.ts compiles, the test rig's fake models and MCP server and the tests; ops/build.ts and ops/seams.ts come from the build and check scripts, the page's script (ui/src/main.tsx) from ui/index.html, the kit's gallery is a page only the dev server has
+  // what ops/build.ts compiles, the test rig's fake models and MCP server and the tests; ops/build.ts and ops/seams.ts come from the build and check scripts, the page's script (ui/src/main.tsx) from ui/index.html
   "entry": ["ops/cli.ts", "testing/fake/server.ts", "testing/fake/fake.ts", "testing/fake/mcp.ts", "testing/*/*.test.ts", "ui/gallery/main.tsx"],
   "project": ["*.ts", "core/*/*.ts", "features/*/*.ts", "ops/*.ts", "protocol/*.ts", "lib/*.ts", "ui/src/*.{ts,tsx,css}", "ui/src/kit/*.css", "ui/src/kit/ui/*.{ts,tsx}", "ui/gallery/*.{tsx,css}", "testing/*.ts", "testing/*/*.ts"],
   // the default leaves out a namespace's members, and every module's functions are in one
