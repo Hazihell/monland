@@ -1,5 +1,6 @@
 import "../home.ts";
 import { expect, spyOn, test } from "bun:test";
+import { z } from "zod";
 import { Owner } from "../../core/auth/auth.ts";
 import { get, text_of } from "../../lib/json.ts";
 
@@ -66,4 +67,20 @@ test("a device is signed in by the owner typing the code it shows, and its link 
   expect(signed()).toBe(false);
   expect(await (await typed({ t: ticket, code }, owner))?.text()).toContain("go back to the device box.");
   expect(signed()).toBe(true);
+});
+
+test("a device's login lets no other login in, and one named a browser that a browser lets in is no browser", async () => {
+  const browser = await signed_in();
+  const joins = async (as: string, what: string) => {
+    const key = crypto.randomUUID().repeat(2);
+    const asked = await Owner.http(new Request("http://127.0.0.1:8788/api/login", { method: "POST", body: JSON.stringify({ key, what }) }));
+    const { ticket, code } = z.object({ ticket: z.string(), code: z.string() }).parse(await asked?.json());
+    await Owner.http(new Request("http://127.0.0.1:8788/auth", { method: "POST", headers: { cookie: "monhive=" + as }, body: new URLSearchParams({ t: ticket, code }) }));
+    const req = new Request(URL, { headers: { cookie: "monhive=" + key } });
+    return { key, is: Owner.is(req), browser: Owner.browser(req) };
+  };
+  const device = await joins(browser, "a browser");
+
+  expect(device).toMatchObject({ is: true, browser: false });
+  expect(await joins(device.key, "a browser")).toMatchObject({ is: false, browser: false });
 });

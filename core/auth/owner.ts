@@ -100,8 +100,8 @@ export namespace Owner {
     return open().query("select 1 from logins where hash = ?").get(login_of(req)) !== null;
   }
 
-  // a browser's login: only one makes tokens or changes a submon, not
-  // a device, whose sign-in a mon may read on its computer
+  // a browser's login: only one lets a login in, makes tokens or changes a
+  // submon, not a device, whose sign-in a mon may read on its computer
   export function browser(req: Request): boolean {
     return open().query("select 1 from logins where hash = ? and what = 'a browser'").get(login_of(req)) !== null;
   }
@@ -206,7 +206,8 @@ export namespace Owner {
           return Response.json({ error: key.length < 32 ? "No key." : "Too many sign-ins waiting: try again in 15 minutes." }, { status: key.length < 32 ? 400 : 429 });
         }
         const login = login_hash(key);
-        const what = text_of(get(body, "what"), "a device").replace(/[^\w .,:@()-]/g, "").slice(0, 80);
+        const given = text_of(get(body, "what"), "a device").replace(/[^\w .,:@()-]/g, "").slice(0, 80);
+        const what = given === "a browser" ? "a device" : given;
         const ticket = ticket_of(login, what);
         return Response.json({ ticket, code: code(login) });
       }
@@ -222,7 +223,7 @@ export namespace Owner {
         if (link?.$ !== "device") {
           return page("This sign-in link expired", "Start the device again for a new one.");
         }
-        return owner ? page_confirm(t, link.what, "") : page_login("", url.pathname + url.search, "Sign in this browser first");
+        return browser(req) ? page_confirm(t, link.what, "") : page_login("", url.pathname + url.search, "Sign in this browser first");
       }
       case "/api/wait": {
         if (owner) {
@@ -301,7 +302,7 @@ export namespace Owner {
       return login(req, typed, relative(field("to")));
     }
     const link = ticket_read(t, false);
-    if (link?.$ !== "device" || !is(req)) {
+    if (link?.$ !== "device" || !browser(req)) {
       return page("This sign-in link expired", "Start the device again for a new one.");
     }
     if (typed !== code(link.login)) {
