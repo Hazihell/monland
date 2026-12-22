@@ -1,7 +1,8 @@
 import {
-  AlarmIcon, BookOpenTextIcon, CalendarBlankIcon, CaretDownIcon, CaretRightIcon, FilePlusIcon, type Icon, MagnifyingGlassIcon,
+  AlarmIcon, BookOpenTextIcon, BrainIcon, CalendarBlankIcon, CaretDownIcon, CaretRightIcon, FilePlusIcon, type Icon, MagnifyingGlassIcon,
   MagnifyingGlassPlusIcon, PencilSimpleLineIcon, ScrollIcon, TerminalWindowIcon, UserCircleDashedIcon, WrenchIcon, XCircleIcon,
 } from "@phosphor-icons/react";
+import { cn } from "cn";
 import { memo, useEffect, useState, type CSSProperties, type ReactNode } from "react";
 import { create } from "zustand";
 import * as Call from "../../lib/call.ts";
@@ -9,10 +10,13 @@ import type { Whose } from "../../protocol/model.ts";
 import * as View from "./view.ts";
 import { Face } from "./Avatar.tsx";
 import { act, useMonhive } from "./monhive.ts";
-import { Blocks, Copy } from "./Markdown.tsx";
-import { Dots } from "./Dots.tsx";
+import {
+  Badge, Bubble, BubbleContent, CodeBlockCopyButton, Marker, MarkerContent, Message, MessageContent, MessageFooter, MessageHeader, Spinner,
+  TraceCollapsible, TraceCollapsibleContent, TraceCollapsibleTrigger, TraceDescription, TraceIcon, TraceLine, TraceTitle,
+} from "./kit/kit.ts";
+import { Blocks } from "./Markdown.tsx";
 import { SignIn, useSigning } from "./SignIn.tsx";
-import { viewer_open } from "./Viewer.tsx";
+import { Picture } from "./Viewer.tsx";
 import { STATES, useSubmons, SubmonFace } from "./Submons.tsx";
 
 type Of<K extends View.Row["$"]> = Extract<View.Row, { $: K }>;
@@ -48,7 +52,7 @@ export function items_of(rows: View.Row[], open: ReadonlySet<string>, after?: Ma
     return base + "." + n;
   };
   const one = (row: View.Row, depth: number) => {
-    const id = row.$ === "Sum" || row.$ === "Box" ? row.id + "+" + row.n : row.$ === "Cap" ? "" : String(row.id);
+    const id = row.$ === "Sum" || row.$ === "Box" ? row.id + "+" + row.n : row.$ === "Cap" || row.$ === "Mind" ? "" : String(row.id);
     out.push({ key: key(row.$ + id), depth, row });
   };
   const walk = (list: View.Row[], depth: number) => {
@@ -86,53 +90,45 @@ const TOOLS: Record<string, Icon> = {
   unschedule : AlarmIcon,
 };
 
-export function ToolIcon({ name }: { name: string }): ReactNode {
+function ToolIcon({ name }: { name: string }): ReactNode {
   const Shown = TOOLS[name] ?? WrenchIcon;
-  return <Shown size={17} />;
+  return <Shown />;
 }
+
+const FOLD = "min-h-11 cursor-pointer items-start py-1.5 transition-colors hover:text-foreground";
 
 function Sum({ row }: { row: Of<"Sum"> }): ReactNode {
   if (row.n === 1) {
-    return <p className="cap">{row.text}</p>;
+    return <Marker><MarkerContent>{row.text}</MarkerContent></Marker>;
   }
   return (
-    <button type="button" className="fold" aria-expanded={false} onClick={() => act({ $: "Open", id: row.id, n: row.n })}>
-      <span className="count">{row.msgs}</span>
-      <span className="line-clamp-2 min-w-0 flex-1">{row.text}</span>
-      <CaretRightIcon size={14} weight="bold" />
-    </button>
+    <Marker className={FOLD} render={<button type="button" aria-expanded={false} onClick={() => act({ $: "Open", id: row.id, n: row.n })} />}>
+      <Badge variant="secondary">{row.msgs}</Badge>
+      <MarkerContent className="line-clamp-2 flex-1">{row.text}</MarkerContent>
+      <CaretRightIcon className="mt-0.5 shrink-0" />
+    </Marker>
   );
 }
 
 function BoxHead({ row }: { row: Of<"Box"> }): ReactNode {
   return (
-    <button type="button" className="fold" aria-expanded onClick={() => act({ $: "Shut", id: row.id, n: row.n })}>
-      <span className="count">{row.msgs}</span>
-      <span className="min-w-0 flex-1">messages, opened</span>
-      <CaretDownIcon size={14} weight="bold" />
-    </button>
+    <Marker className={FOLD} render={<button type="button" aria-expanded onClick={() => act({ $: "Shut", id: row.id, n: row.n })} />}>
+      <Badge variant="secondary">{row.msgs}</Badge>
+      <MarkerContent className="flex-1">messages, opened</MarkerContent>
+      <CaretDownIcon className="mt-0.5 shrink-0" />
+    </Marker>
   );
 }
 
 function Pics({ names }: { names: string[] }): ReactNode {
   const mon = useMonhive((s) => s.mon);
-  if (names.length === 0) {
-    return null;
-  }
-  return (
-    <div className="mt-2 flex flex-wrap gap-2">
-      {names.map((name) => {
-        const url = "/image/" + mon + "/" + name;
-        return <img key={name} className="media" src={url} alt={name} loading="lazy" role="button" tabIndex={0} onClick={(ev) => viewer_open(ev.currentTarget)} onKeyDown={(ev) => ev.key === "Enter" && viewer_open(ev.currentTarget)} />;
-      })}
-    </div>
-  );
+  return names.length === 0 ? null : <div className="mt-2 flex flex-wrap gap-2">{names.map((name) => <Picture key={name} src={"/image/" + mon + "/" + name} name={name} />)}</div>;
 }
 
 export function CallBody({ call }: { call: Call.Call }): ReactNode {
   return (
     <>
-      <p className="call">{call.head}</p>
+      <p className="font-mono text-xs whitespace-pre-wrap">{call.head}</p>
       <Blocks x={call.blocks} />
     </>
   );
@@ -142,6 +138,9 @@ const SENT: Record<Exclude<View.Report["kind"], "submon" | "mon">, Icon> = { job
 
 const OUTCOMES: Record<NonNullable<View.Report["outcome"]>, string> = { ...STATES, says: "Says" };
 
+const LINE = "touch-target min-h-8 pointer-coarse:min-h-10";
+const OPENED = "prose text-sm text-foreground";
+
 function ReportLine({ row, report }: { row: Of<"Msg">; report: View.Report }): ReactNode {
   const mon = useMonhive((s) => s.mon);
   const mon_row = useMonhive((s) => s.team.find((m) => m.id === row.from));
@@ -149,24 +148,43 @@ function ReportLine({ row, report }: { row: Of<"Msg">; report: View.Report }): R
   const [open, setOpen] = useState(false);
   const Sent = report.kind === "submon" || report.kind === "mon" ? null : SENT[report.kind];
   return (
-    <details className="line wake" open={open} onToggle={(ev) => setOpen(ev.currentTarget.open)}>
-      <summary>
-        {Sent !== null ? <Sent size={17} />
-          : report.kind === "mon" ? <Face picture={mon_row?.picture ?? ""} id={row.from ?? ""} size={20} />
-          : w === undefined ? <UserCircleDashedIcon size={17} /> : <SubmonFace w={w} size={20} />}
-        <b>{mon_row?.name ?? report.name}</b>
-        <Dots parts={[report.outcome === null ? null : <span className={"state " + report.outcome}>{OUTCOMES[report.outcome]}</span>, open ? null : report.gist]} />
-        {row.queued === true ? <span className="shrink-0 text-dim">Queued</span> : null}
-        {report.device === "" ? null : <span className="shrink-0 text-dim">{report.device}</span>}
-        <CaretRightIcon size={13} weight="bold" className="shrink-0 text-dim" />
-      </summary>
-      {open ? (
-        <div className="prose mt-1.5">
-          <Blocks x={row.body} />
-          <Pics names={row.images} />
-        </div>
-      ) : null}
-    </details>
+    <TraceCollapsible open={open} onOpenChange={setOpen}>
+      <TraceCollapsibleTrigger className="min-h-11">
+        <TraceLine>
+          <TraceIcon className="size-5">
+            {Sent !== null ? <Sent />
+              : report.kind === "mon" ? <Face picture={mon_row?.picture ?? ""} id={row.from ?? ""} size={20} />
+              : w === undefined ? <UserCircleDashedIcon /> : <SubmonFace w={w} size={20} />}
+          </TraceIcon>
+          <TraceTitle className="max-w-1/2 shrink-0 font-medium text-foreground">{mon_row?.name ?? report.name}</TraceTitle>
+          {report.outcome === null ? null : <Badge variant={report.outcome === "failed" ? "destructive" : "secondary"}>{OUTCOMES[report.outcome]}</Badge>}
+          {open || report.gist === "" ? null : <span className="min-w-0 truncate">{report.gist}</span>}
+          {row.queued === true ? <Badge variant="outline">Queued</Badge> : null}
+          {report.device === "" ? null : <TraceDescription>{report.device}</TraceDescription>}
+        </TraceLine>
+      </TraceCollapsibleTrigger>
+      <TraceCollapsibleContent className={OPENED}>
+        <Blocks x={row.body} />
+        <Pics names={row.images} />
+      </TraceCollapsibleContent>
+    </TraceCollapsible>
+  );
+}
+
+const WRITING = "*:last:after:ms-[0.25em] *:last:after:inline-block *:last:after:size-[0.5em] *:last:after:animate-[ebb_1s_ease-in-out_infinite] *:last:after:rounded-full *:last:after:bg-act-ink *:last:after:content-['']";
+
+// what the user said; why: why the mon has not taken it in, if so
+export function Said({ why = "", children }: { why?: string; children: ReactNode }): ReactNode {
+  const taken = why === "";
+  return (
+    <Message align="end">
+      <MessageContent>
+        <Bubble align="end" variant={taken ? "default" : "outline"}>
+          <BubbleContent className={cn("prose **:data-[slot=code-block]:bg-card **:data-[slot=code-block]:text-foreground", taken && "selection:bg-primary-foreground/30 [&_:not(pre)>code]:bg-primary-foreground/15 [&_a:not([data-slot=badge])]:text-inherit")}>{children}</BubbleContent>
+        </Bubble>
+        {taken ? null : <MessageFooter>{why}</MessageFooter>}
+      </MessageContent>
+    </Message>
   );
 }
 
@@ -174,16 +192,21 @@ function Msg({ row }: { row: Of<"Msg"> }): ReactNode {
   if (row.report !== undefined) {
     return <ReportLine row={row} report={row.report} />;
   }
-  const state = (row.queued === true ? " queued" : "") + (row.writing === true ? " writing" : "");
+  const body = row.call === null ? <Blocks x={row.body} /> : <CallBody call={row.call} />;
+  if (row.kind === "user") {
+    return <Said why={row.queued === true ? "Queued" : ""}>{body}<Pics names={row.images} /></Said>;
+  }
   return (
-    <div className={"msg " + row.kind + state}>
-      {row.who === "" ? null : <p className="who"><b>{row.who}</b></p>}
-      <div className="prose">{row.call === null ? <Blocks x={row.body} /> : <CallBody call={row.call} />}</div>
-      {row.signed_out === undefined ? null : <SignedOut id={row.id} whose={row.signed_out} />}
-      <Pics names={row.images} />
-      {row.queued === true ? <p className="who">Queued</p> : null}
-      {row.kind === "reply" ? <Copy text={row.text} /> : null}
-    </div>
+    <Message>
+      <MessageContent>
+        {row.who === "" ? null : <MessageHeader className="px-0">{row.who}</MessageHeader>}
+        <div className={cn("prose", row.kind !== "reply" && "text-sm text-muted-foreground", row.writing === true && WRITING)}>{body}</div>
+        {row.signed_out === undefined ? null : <SignedOut id={row.id} whose={row.signed_out} />}
+        <Pics names={row.images} />
+        {row.queued === true ? <MessageFooter className="px-0">Queued</MessageFooter> : null}
+        {row.kind === "reply" ? <MessageFooter className="-mt-1.5 -mb-0.5 -ms-2.25 px-0"><CodeBlockCopyButton value={row.text} size="icon-sm" /></MessageFooter> : null}
+      </MessageContent>
+    </Message>
   );
 }
 
@@ -208,7 +231,7 @@ function changed(row: Of<"Line">): [number, number] | null {
 }
 
 function Changed({ n }: { n: [number, number] }): ReactNode {
-  return <span className="shrink-0 font-mono text-[0.8125rem] whitespace-nowrap tabular-nums"><span className="text-ok">+{n[0]}</span> <span className="text-bad">−{n[1]}</span></span>;
+  return <span className="shrink-0 font-mono text-xs whitespace-nowrap tabular-nums"><span className="text-ok">+{n[0]}</span> <span className="text-bad">−{n[1]}</span></span>;
 }
 
 const DID: Array<[string[], string, string]> = [[["shell"], "ran", "command"], [["write", "edit"], "edited", "file"], [["read"], "read", "file"], [["search", "zoom"], "looked back", "time"]];
@@ -225,51 +248,82 @@ function did(lines: Array<Of<"Line">>): string {
 function WorkHead({ row }: { row: Work }): ReactNode {
   const sums = row.lines.map(changed).filter((n) => n !== null);
   return (
-    <button type="button" className="line work" aria-expanded={row.open} onClick={() => work_toggle(row.id)}>
-      <TerminalWindowIcon size={17} />
-      <span className="min-w-0 truncate">{did(row.lines)}</span>
-      <CaretRightIcon size={13} weight="bold" className={"shrink-0 text-dim" + (row.open ? " rotate-90" : "")} />
-      {sums.length === 0 ? null : <span className="ml-auto"><Changed n={[sums.reduce((sum, n) => sum + n[0], 0), sums.reduce((sum, n) => sum + n[1], 0)]} /></span>}
-      {row.lines.some(failed) ? <XCircleIcon size={17} weight="fill" className={"shrink-0 text-bad" + (sums.length === 0 ? " ml-auto" : "")} aria-label="A call failed" /> : null}
-    </button>
+    <TraceCollapsible open={row.open} onOpenChange={() => work_toggle(row.id)}>
+      <TraceCollapsibleTrigger className="min-h-11">
+        <TraceLine>
+          <TraceIcon><TerminalWindowIcon /></TraceIcon>
+          <TraceTitle>{did(row.lines)}</TraceTitle>
+          {sums.length === 0 ? null : <Changed n={[sums.reduce((sum, n) => sum + n[0], 0), sums.reduce((sum, n) => sum + n[1], 0)]} />}
+          {row.lines.some(failed) ? <XCircleIcon weight="fill" className="size-4 shrink-0 text-bad" aria-label="A call failed" /> : null}
+        </TraceLine>
+      </TraceCollapsibleTrigger>
+    </TraceCollapsible>
+  );
+}
+
+// a tool call, its input and result under it once opened; path: its gist is one, whose end says most
+export function ToolLine({ icon, name, gist, path = false, state, children, aside = null }: {
+  icon: string; name: string; gist: string; path?: boolean; state: "running" | "error" | undefined; children: ReactNode; aside?: ReactNode;
+}): ReactNode {
+  return (
+    <TraceCollapsible>
+      <TraceCollapsibleTrigger className={LINE}>
+        <TraceLine status={state}>
+          <TraceIcon><ToolIcon name={icon} /></TraceIcon>
+          {name === "" ? null : <TraceTitle className="shrink-0 font-medium">{name}</TraceTitle>}
+          <span className={cn("min-w-0 truncate font-mono text-xs", path && "text-left [direction:rtl]")}><bdi>{gist}</bdi></span>
+          {aside}
+          {state === "error" ? <XCircleIcon weight="fill" className="size-4 shrink-0" aria-label="Failed" /> : null}
+        </TraceLine>
+      </TraceCollapsibleTrigger>
+      <TraceCollapsibleContent className={OPENED}>{children}</TraceCollapsibleContent>
+    </TraceCollapsible>
   );
 }
 
 function Line({ row }: { row: Of<"Line"> }): ReactNode {
-  const [open, setOpen] = useState(false);
   const c = row.call;
-  const files = c.name === "write" || c.name === "edit";
   const lines = changed(row);
   return (
-    <details className={"line" + (row.phase === undefined ? "" : " " + row.phase)} open={open} onToggle={(ev) => setOpen(ev.currentTarget.open)}>
-      <summary>
-        <ToolIcon name={c.name} />
-        {c.name === "" ? null : <b>{c.name}</b>}
-        <span className={files ? "arg path" : "arg"}><bdi>{c.head.trim().replace(/\s*\n\s*/g, " ")}</bdi></span>
-        {lines === null ? null : <Changed n={lines} />}
-        {failed(row) ? <XCircleIcon size={17} weight="fill" className="shrink-0 text-bad" aria-label="Failed" /> : null}
-        {c.device === "" ? null : <span className="shrink-0 text-dim">{c.device}</span>}
-        <CaretRightIcon size={13} weight="bold" className="shrink-0 text-dim" />
-      </summary>
-      {open ? (
-        <div className="prose mt-1.5">
-          {row.rows.map((part, k) => part.$ !== "Msg" ? null : (
-            <div key={k}>
-              {part.call === null ? <Blocks x={part.body} /> : <CallBody call={part.call} />}
-              <Pics names={part.images} />
-            </div>
-          ))}
+    <ToolLine
+      icon={c.name}
+      name={c.name}
+      gist={c.head.trim().replace(/\s*\n\s*/g, " ")}
+      path={c.name === "write" || c.name === "edit"}
+      state={row.phase !== undefined ? "running" : failed(row) ? "error" : undefined}
+      aside={<>{lines === null ? null : <Changed n={lines} />}{c.device === "" ? null : <TraceDescription>{c.device}</TraceDescription>}</>}
+    >
+      {row.rows.map((part, k) => part.$ !== "Msg" ? null : (
+        <div key={k}>
+          {part.call === null ? <Blocks x={part.body} /> : <CallBody call={part.call} />}
+          <Pics names={part.images} />
         </div>
-      ) : null}
-    </details>
+      ))}
+    </ToolLine>
+  );
+}
+
+function Mind({ row }: { row: Of<"Mind"> }): ReactNode {
+  const line = (
+    <TraceLine status={row.going ? "running" : undefined}>
+      <TraceIcon><BrainIcon /></TraceIcon>
+      <TraceTitle>{row.going ? "Thinking…" : row.secs === null ? "Thought" : "Thought for " + View.lasted(row.secs)}</TraceTitle>
+    </TraceLine>
+  );
+  return row.body.length === 0 ? <div className={cn("flex", LINE)}>{line}</div> : (
+    <TraceCollapsible>
+      <TraceCollapsibleTrigger className={LINE}>{line}</TraceCollapsibleTrigger>
+      <TraceCollapsibleContent className="prose text-sm"><Blocks x={row.body} /></TraceCollapsibleContent>
+    </TraceCollapsible>
   );
 }
 
 function Cap({ row }: { row: Of<"Cap"> }): ReactNode {
-  if (row.wait === true) {
-    return <p className="wait" role="status" aria-label="Working"><i /><i /><i /></p>;
-  }
-  return <p className={"cap" + (row.think === true ? " think" : " told")}>{row.text}</p>;
+  return row.wait === true ? <Working /> : <Marker className="justify-center"><MarkerContent className="text-center text-balance">{row.text}</MarkerContent></Marker>;
+}
+
+export function Working({ label = "Working" }: { label?: string }): ReactNode {
+  return <Spinner aria-label={label} className="my-1 text-muted-foreground" />;
 }
 
 // the view makes a tool line anew at each draw, around the same call and
@@ -301,6 +355,15 @@ export function rose_keep(keys: ReadonlySet<string>): void {
   [...ROSE].filter((key) => !keys.has(key)).forEach((key) => ROSE.delete(key));
 }
 
+// a row's place in the column of the chat
+export function Place({ depth = 0, thin = false, rise = false, children }: { depth?: number; thin?: boolean; rise?: boolean; children: ReactNode }): ReactNode {
+  return (
+    <div data-slot="row" className={cn("mx-auto max-w-[calc(var(--line)+2*var(--side))] ps-[calc(var(--side)+var(--depth)*0.75rem)] pe-(--side) wrap-anywhere", thin ? "py-0.5" : "py-2", rise && "animate-in duration-200 ease-out slide-in-from-bottom-2")} style={{ "--depth": depth } as CSSProperties}>{children}</div>
+  );
+}
+
+const thin = (row: Item["row"]): boolean => row.$ === "Line" || row.$ === "Work" || row.$ === "Mind" || (row.$ === "Msg" && row.report !== undefined);
+
 // rise: it just came, and comes in moving as it is first drawn
 export const Row = memo(function Row({ item, rise }: { item: Item; rise: boolean }): ReactNode {
   const row = item.row;
@@ -309,13 +372,14 @@ export const Row = memo(function Row({ item, rise }: { item: Item; rise: boolean
     rose && ROSE.add(item.key);
   }, [rose, item.key]);
   return (
-    <div className={"row" + (row.$ === "Line" || row.$ === "Work" || (row.$ === "Msg" && row.report !== undefined) ? " thin" : "") + (rose ? " rise" : "")} style={{ "--depth": item.depth } as CSSProperties}>
+    <Place depth={item.depth} thin={thin(row)} rise={rose}>
       {row.$ === "Work" ? <WorkHead row={row} />
         : row.$ === "Sum" ? <Sum row={row} />
         : row.$ === "Box" ? <BoxHead row={row} />
         : row.$ === "Msg" ? <Msg row={row} />
         : row.$ === "Line" ? <Line row={row} />
+        : row.$ === "Mind" ? <Mind row={row} />
         : <Cap row={row} />}
-    </div>
+    </Place>
   );
 }, same);

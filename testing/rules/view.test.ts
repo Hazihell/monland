@@ -1,5 +1,5 @@
-import { expect, test } from "bun:test";
-import { slash_find, view_act, view_body, view_copy, view_hear, view_new } from "../../ui/src/view.ts";
+import { afterEach, expect, setSystemTime, test } from "bun:test";
+import { slash_find, view_act, view_body, view_copy, view_hear, view_new, view_tail } from "../../ui/src/view.ts";
 
 // as the server lists them: by name, then by device
 const ALL = [
@@ -84,4 +84,82 @@ test("a switch of an MCP server the chat doesn't have sends nothing and says whi
   v.mcp = [];
   expect(view_act(v, { $: "McpSwitch", name: "jira" })).toEqual([]);
   expect(v.notes).toEqual(["No MCP server jira; one of: github, linear.", "No MCP server jira; none is set up."]);
+});
+
+afterEach(() => {
+  setSystemTime();
+});
+
+// a chat with one message, its mon at work
+function working(thinking = true): ReturnType<typeof view_new> {
+  const v = view_new("a");
+  view_hear(v, view_copy(v, 0)[0]);
+  view_hear(v, { $: "view", parts: [], turn: 1 });
+  view_hear(v, { $: "entry", id: 1, kind: "user", text: "Go." });
+  Object.assign(v, { busy: true, thinking });
+  return v;
+}
+
+const minds = (v: ReturnType<typeof view_new>) => [...view_body(v), ...view_tail(v)].flatMap((r) => (r.$ === "Mind" ? [{ going: r.going, secs: r.secs, said: r.body.length > 0 }] : []));
+
+test("thinking goes on until the model says or does something else, then says how long it took, as its reply streams and once both are whole", () => {
+  const v = working();
+  setSystemTime(new Date("2026-01-01T10:00:00Z"));
+  view_hear(v, { $: "delta", kind: "mind", text: "" });
+  expect(minds(v)).toEqual([{ going: true, secs: null, said: false }]);
+  setSystemTime(new Date("2026-01-01T10:00:09Z"));
+  view_hear(v, { $: "delta", kind: "mind", text: "Two trains." });
+  expect(minds(v)).toEqual([{ going: true, secs: null, said: true }]);
+  setSystemTime(new Date("2026-01-01T10:00:12Z"));
+  view_hear(v, { $: "delta", kind: "reply", text: "The " });
+  setSystemTime(new Date("2026-01-01T10:00:40Z"));
+  view_hear(v, { $: "delta", kind: "reply", text: "early one." });
+  expect(minds(v)).toEqual([{ going: false, secs: 12, said: true }]);
+  view_hear(v, { $: "entry", kind: "mind", text: "Two trains." });
+  view_hear(v, { $: "live", live: [] });
+  view_hear(v, { $: "entry", id: 2, kind: "reply", text: "The early one." });
+  expect(minds(v)).toEqual([{ going: false, secs: 12, said: true }]);
+});
+
+test("two thoughts of one answer keep their own times, though their entries come after the live part is gone", () => {
+  const v = working();
+  setSystemTime(new Date("2026-01-01T10:00:00Z"));
+  view_hear(v, { $: "delta", kind: "mind", text: "One.", fresh: true });
+  setSystemTime(new Date("2026-01-01T10:00:03Z"));
+  view_hear(v, { $: "delta", kind: "mind", text: "Two.", fresh: true });
+  setSystemTime(new Date("2026-01-01T10:01:10Z"));
+  view_hear(v, { $: "entry", kind: "mind", text: "One." });
+  view_hear(v, { $: "live", live: [] });
+  view_hear(v, { $: "entry", kind: "mind", text: "Two." });
+  expect(minds(v).map((m) => m.secs)).toEqual([3, 67]);
+});
+
+test("with thinking off, only that it goes on shows, until the model goes on with something else", () => {
+  const v = working(false);
+  view_hear(v, { $: "delta", kind: "mind", text: "Two trains." });
+  expect(minds(v)).toEqual([{ going: true, secs: null, said: false }]);
+  view_hear(v, { $: "entry", kind: "mind", text: "Two trains." });
+  view_hear(v, { $: "live", live: [] });
+  expect(minds(v)).toEqual([{ going: true, secs: null, said: false }]);
+  view_hear(v, { $: "entry", id: 2, kind: "reply", text: "The early one." });
+  view_hear(v, { $: "live", live: [] });
+  Object.assign(v, { busy: false });
+  expect(minds(v)).toEqual([]);
+});
+
+test("a notice that a busy service is asked again reads as a line of its own, with thinking on or off", () => {
+  for (const thinking of [true, false]) {
+    const v = working(thinking);
+    view_hear(v, { $: "entry", kind: "note", text: "The AI service is busy: asking again in 4 s." });
+    expect(view_body(v).slice(1)).toEqual([{ $: "Cap", text: "The AI service is busy: asking again in 4 s." }]);
+  }
+});
+
+test("a turn over, its thoughts stay by their reply and its busy notices go", () => {
+  const v = working();
+  view_hear(v, { $: "entry", kind: "mind", text: "Two trains." });
+  view_hear(v, { $: "entry", kind: "note", text: "The AI service is busy: asking again in 2 s." });
+  view_hear(v, { $: "entry", id: 2, kind: "reply", text: "The early one." });
+  view_hear(v, { $: "view", parts: v.parts, turn: 3 });
+  expect(view_body(v).map((r) => r.$)).toEqual(["Msg", "Mind", "Msg"]);
 });

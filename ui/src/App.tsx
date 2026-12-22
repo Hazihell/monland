@@ -3,6 +3,7 @@ import { createRootRoute, createRoute, createRouter, lazyRouteComponent, Link, O
 import { Fragment, lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { Avatar, Face, look_of } from "./Avatar.tsx";
 import { Composer } from "./Composer.tsx";
+import { Toaster, TooltipProvider } from "./kit/kit.ts";
 import { intro_end, MOODS, mood_of, noted, show, useMonhive, welcomed } from "./monhive.ts";
 import { Back, steps_of, turn, TURNS, useBack, useEdgeBack, useStep } from "./Back.tsx";
 import { useLeaving } from "./leaving.ts";
@@ -22,6 +23,8 @@ const Settings  = lazyRouteComponent(() => import("./Settings.tsx"), "Settings")
 const SubmonPage  = lazyRouteComponent(() => import("./Submon.tsx"), "SubmonPage");
 
 const NOTE = 6000;
+// how long the mouse rests on a button before it says what it is
+const HINT = 500;
 // the face over a chat, in px: .isl's height
 const FACE = 76;
 // the intro's two scenes, then its fade
@@ -199,13 +202,16 @@ function Shell(): ReactNode {
     return null;
   }
   return (
-    <div className={"shell" + (split ? " split" : "") + tucked + (offline ? " offline" : "")}>
-      <div ref={setAurora} className="aurora"><i /><i /><i /></div>
-      {signed === "in" ? <>{split ? <aside id="mons" className="side" inert={!listed}><Mons side /></aside> : null}<Outlet />{split ? <Tuck shown={listed} /> : null}</> : <div className="flex h-full"><SignIn /></div>}
-      <Note />
-      <Viewer />
-      <Intro />
-    </div>
+    <TooltipProvider delay={HINT}>
+      <div className={"shell" + (split ? " split" : "") + tucked + (offline ? " offline" : "")}>
+        <div ref={setAurora} className="aurora"><i /><i /><i /></div>
+        {signed === "in" ? <>{split ? <aside id="mons" className="side" inert={!listed}><Mons side /></aside> : null}<Outlet />{split ? <Tuck shown={listed} /> : null}</> : <div className="flex h-full"><SignIn /></div>}
+        <Note />
+        <Viewer />
+        <Intro />
+      </div>
+      <Toaster />
+    </TooltipProvider>
   );
 }
 

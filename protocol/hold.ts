@@ -25,7 +25,7 @@ const VENDOR = z.enum(VENDORS);
 export const PICK: z.ZodType<SentPick> = z.looseObject({ vendor: VENDOR, model: z.string(), effort: z.string(), speed: z.string(), profile: z.string().optional() });
 const DELTA: z.ZodType<Extract<Event, { $: "Delta" }>> = z.looseObject({ $: z.literal("Delta"), kind: KIND, text: z.string(), fresh: z.boolean().optional() });
 const EVENT: z.ZodType<Exclude<Event, { $: "Delta" }>> = z.discriminatedUnion("$", [
-  z.looseObject({ $: z.literal("Entry"), kind: KIND, text: z.string(), of: z.string().optional(), queued: z.boolean().optional(), key: z.string().optional() }),
+  z.looseObject({ $: z.literal("Entry"), kind: KIND, text: z.string(), of: z.string().optional(), queued: z.boolean().optional(), key: z.string().optional(), notice: z.boolean().optional() }),
   z.looseObject({ $: z.literal("Start"), of: z.string() }),
   z.looseObject({ $: z.literal("Limit"), limit: z.looseObject({ until: z.number(), known: z.boolean(), vendor: VENDOR, extra: z.boolean().optional() }).nullable() }),
   z.looseObject({ $: z.literal("Again"), again: z.looseObject({ why: z.string(), until: z.number(), limit: z.boolean() }).nullable() }),

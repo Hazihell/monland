@@ -45,10 +45,11 @@ export type Parked = { until: number; known: boolean; vendor: Vendor; extra?: bo
 export type Again = { why: string; until: number; limit: boolean };
 
 // key: a held call's (MonTurn), what the memory message it makes is known
-// by, so a replay after a restart doesn't log it twice
+// by, so a replay after a restart doesn't log it twice; notice: said by
+// Monhive for the user to see, not thought by the model
 export type Event =
   | { $: "Delta"; kind: Kind; text: string; fresh?: boolean }
-  | { $: "Entry"; kind: Kind; text: string; of?: string; queued?: boolean; key?: string }
+  | { $: "Entry"; kind: Kind; text: string; of?: string; queued?: boolean; key?: string; notice?: boolean }
   | { $: "Start"; of: string }
   | { $: "Limit"; limit: Parked | null }
   | { $: "Again"; again: Again | null }

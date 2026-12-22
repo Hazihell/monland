@@ -1,5 +1,6 @@
-import { AlarmIcon, ArchiveIcon, ArrowClockwiseIcon, ArrowUpIcon, CaretRightIcon, ListChecksIcon, XCircleIcon } from "@phosphor-icons/react";
+import { AlarmIcon, ArchiveIcon, ArrowClockwiseIcon, ArrowUpIcon, CaretRightIcon, ListChecksIcon } from "@phosphor-icons/react";
 import { Link, useNavigate } from "@tanstack/react-router";
+import { cn } from "cn";
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import * as Call from "../../lib/call.ts";
 import { get, text_of } from "../../lib/json.ts";
@@ -13,11 +14,17 @@ import type { SubmonDetail, SubmonRow, TodoItem as Item } from "../../protocol/a
 import type { Told } from "../../protocol/hold.ts";
 import { api } from "./api.ts";
 import { Back } from "./Back.tsx";
+import { Hint } from "./Hint.tsx";
+import {
+  Alert, AlertDescription, AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader,
+  AlertDialogTitle, AlertTitle, Badge, Button, buttonVariants, Card, CardContent, Collapsible, CollapsibleContent, CollapsibleTrigger, InputGroup,
+  InputGroupAddon, InputGroupButton, InputGroupText, InputGroupTextarea, Marker, MarkerContent, ToggleGroup, ToggleGroupItem,
+} from "./kit/kit.ts";
 import { note, show } from "./monhive.ts";
 import { Blocks } from "./Markdown.tsx";
-import { CallBody, ToolIcon } from "./Rows.tsx";
+import { CallBody, Place, Said, ToolLine, Working } from "./Rows.tsx";
 import { todo_left, TodoList, useTodo } from "./Todo.tsx";
-import { viewer_open } from "./Viewer.tsx";
+import { Picture, Video } from "./Viewer.tsx";
 import { useNow, useSubmons, submon_act, submon_live, submon_stoppable, led_by, STATES, SubmonFace, SubmonLine, SubmonState, SubmonStop } from "./Submons.tsx";
 
 // one submon's page: what it is and does now, how it runs, its log as
@@ -84,67 +91,40 @@ function useDetail(id: string, moved: string): { d: SubmonDetail | null; log: To
 function Media({ id, name }: { id: string; name: string }): ReactNode {
   const url = "/api/submons/" + id + "/media/" + encodeURIComponent(name);
   if (VIDEO.test(name)) {
-    return <video className="media" src={url} controls playsInline preload="metadata" aria-label={name} />;
+    return <Video src={url} aria-label={name} />;
   }
   if (PICTURE.test(name)) {
-    return <img className="media" src={url} alt={name} loading="lazy" role="button" tabIndex={0} onClick={(ev) => viewer_open(ev.currentTarget)} onKeyDown={(ev) => ev.key === "Enter" && viewer_open(ev.currentTarget)} />;
+    return <Picture src={url} name={name} />;
   }
-  return <a className="pillbtn small" href={url} target="_blank" rel="noreferrer">{name}</a>;
+  return <a className={buttonVariants({ variant: "outline", size: "sm" })} href={url} target="_blank" rel="noreferrer">{name}</a>;
 }
 
 // a tool call with its result, folded as the chat folds one
 function Step({ name, input, result }: { name: string; input: string; result: { text: string; error: boolean } | undefined }): ReactNode {
-  const [open, setOpen] = useState(false);
   const call = Call.call_parse(name + " " + input);
-
   return (
-    <details className={"line" + (result === undefined ? " running" : "")} open={open} onToggle={(ev) => setOpen(ev.currentTarget.open)}>
-      <summary>
-        <ToolIcon name={AS[name] ?? name} />
-        <b>{call.name}</b>
-        <span className="arg"><bdi>{Call.call_gist(call)}</bdi></span>
-        {result?.error === true ? <XCircleIcon size={17} weight="fill" className="shrink-0 text-bad" aria-label="Failed" /> : null}
-        <CaretRightIcon size={13} weight="bold" className="shrink-0 text-dim" />
-      </summary>
-      {open ? (
-        <div className="prose mt-1.5">
-          <CallBody call={call} />
-          {result === undefined ? null : <Blocks x={Md.md_output(result.text)} />}
-        </div>
-      ) : null}
-    </details>
+    <ToolLine icon={AS[name] ?? name} name={call.name} gist={Call.call_gist(call)} state={result === undefined ? "running" : result.error ? "error" : undefined}>
+      <CallBody call={call} />
+      {result === undefined ? null : <Blocks x={Md.md_output(result.text)} />}
+    </ToolLine>
   );
 }
 
-// a message sent to it; why: why it is not taken in, if so
-function Sent({ text, why = "" }: { text: string; why?: string }): ReactNode {
-  return (
-    <div className={"msg user" + (why === "" ? "" : " queued")}>
-      <div className="prose"><Blocks x={Md.md_parse(text)} /></div>
-      {why === "" ? null : <p className="who">{why}</p>}
-    </div>
-  );
+function Remark({ children }: { children: ReactNode }): ReactNode {
+  return <Marker><MarkerContent>{children}</MarkerContent></Marker>;
 }
 
 // its new worktree's setup: begun (ok null, text its command), or ended
 // (text its output's last lines, shown when it failed)
 function Setup({ ok, text }: { ok: boolean | null; text: string }): ReactNode {
   if (ok !== false) {
-    return <p className="cap">{ok === null ? "Setting up its worktree" + (text === "" ? "." : ": " + text) : "Its worktree is set up."}</p>;
+    return <Remark>{ok === null ? "Setting up its worktree" + (text === "" ? "." : ": " + text) : "Its worktree is set up."}</Remark>;
   }
   return (
-    <div>
-      <p className="cap text-bad">Its worktree's setup failed:</p>
-      <div className="prose mt-1.5"><Blocks x={Md.md_output(text || "(no output)", "output")} /></div>
-    </div>
-  );
-}
-
-function Result({ text }: { text: string }): ReactNode {
-  return (
-    <div className="msg card gl report">
-      <div className="prose"><Blocks x={Md.md_parse(text)} /></div>
-    </div>
+    <Alert variant="destructive">
+      <AlertTitle>Its worktree's setup failed:</AlertTitle>
+      <AlertDescription className="prose"><Blocks x={Md.md_output(text || "(no output)", "output")} /></AlertDescription>
+    </Alert>
   );
 }
 
@@ -152,13 +132,13 @@ function Result({ text }: { text: string }): ReactNode {
 function Entry({ t, result, media, id }: { t: Told; result: { text: string; error: boolean } | undefined; media: string[]; id: string }): ReactNode {
   const ev = t.ev;
   const shown =
-    ev.k === "text" ? <div className="msg reply"><div className="prose"><Blocks x={Md.md_parse(ev.text)} /></div></div>
+    ev.k === "text" ? <div className="prose"><Blocks x={Md.md_parse(ev.text)} /></div>
     : ev.k === "tool" ? <Step name={ev.name} input={ev.input} result={result} />
-    : ev.k === "compacted" ? <p className="cap">Its context was compacted.</p>
-    : ev.k === "turn" ? <p className="cap text-bad">Its turn failed: {ev.text}</p>
-    : ev.k === "limit" ? <p className="cap">Hit a usage limit: it goes on by itself at {clock(ev.until)}.</p>
+    : ev.k === "compacted" ? <Remark>Its context was compacted.</Remark>
+    : ev.k === "turn" ? <Alert variant="destructive"><AlertDescription>Its turn failed: {ev.text}</AlertDescription></Alert>
+    : ev.k === "limit" ? <Remark>Hit a usage limit: it goes on by itself at {clock(ev.until)}.</Remark>
     : ev.k === "setup" ? <Setup ok={ev.ok} text={ev.text} />
-    : ev.k === "end" ? <div className="msg card gl failure"><p>{ev.text}</p></div>
+    : ev.k === "end" ? <Alert variant="destructive"><AlertDescription>{ev.text}</AlertDescription></Alert>
     : null;
   return (
     <>
@@ -199,21 +179,19 @@ function SayBox({ id, name, live, sent }: { id: string; name: string; live: bool
   };
   const hint = "Message " + name;
   return (
-    <form className="box gl open" onSubmit={(ev) => { ev.preventDefault(); void send(); }}>
-      <div className="words">
-        <textarea rows={1} placeholder={hint} aria-label={hint} enterKeyHint={TOUCH ? "enter" : "send"} value={text} onChange={(ev) => setText(ev.target.value)} onKeyDown={key} />
-      </div>
-      <div className="bar">
-        <span className="mid">
+    <form className="relative z-2 mx-auto mb-2 w-[calc(100%-2*var(--side))] max-w-(--line)" onSubmit={(ev) => { ev.preventDefault(); void send(); }}>
+      <InputGroup className="bg-card">
+        <InputGroupTextarea className="max-h-[40vh] min-h-0" rows={1} placeholder={hint} aria-label={hint} enterKeyHint={TOUCH ? "enter" : "send"} value={text} onChange={(ev) => setText(ev.target.value)} onKeyDown={key} />
+        <InputGroupAddon align="block-end">
           {live ? (
-            <span className="seg mode" role="group" aria-label="How it goes in">
-              <button type="button" aria-pressed={mode === "steer"} title="Into the run now, at its next step" onClick={() => setMode("steer")}>Steer</button>
-              <button type="button" aria-pressed={mode === "queue"} title="After this run ends" onClick={() => setMode("queue")}>Queue</button>
-            </span>
-          ) : <span className="hint">Starts it again where it left off</span>}
-        </span>
-        <button type="submit" className="snd" aria-label="Send" disabled={blank || sending}><ArrowUpIcon size={20} weight="bold" /></button>
-      </div>
+            <ToggleGroup size="sm" spacing={0} variant="outline" aria-label="How it goes in" value={[mode]} onValueChange={([to]) => (to === "steer" || to === "queue") && setMode(to)}>
+              <Hint text="Into the run now, at its next step"><ToggleGroupItem value="steer">Steer</ToggleGroupItem></Hint>
+              <Hint text="After this run ends"><ToggleGroupItem value="queue">Queue</ToggleGroupItem></Hint>
+            </ToggleGroup>
+          ) : <InputGroupText className="min-w-0"><span className="truncate">Starts it again where it left off</span></InputGroupText>}
+          <InputGroupButton type="submit" variant={blank ? "secondary" : "default"} size="icon-sm" className="ms-auto size-9" aria-label="Send" disabled={blank || sending}><ArrowUpIcon weight="bold" /></InputGroupButton>
+        </InputGroupAddon>
+      </InputGroup>
     </form>
   );
 }
@@ -227,29 +205,65 @@ function Kin({ mon, row, submons, timers, now }: { mon: string; row: SubmonRow; 
   if (lead === undefined && below.length === 0 && timers.length === 0) {
     return null;
   }
+  const chip = cn(buttonVariants({ variant: "outline", size: "sm" }), "touch-target");
   return (
-    <nav className="submon-kin" aria-label="Its lead, submons and timers">
-      {lead === undefined ? null : <Link to="/m/$mon/s/$submon" params={{ mon, submon: lead.id }}><SubmonFace w={lead} size={22} /><span>Lead <b>{lead.name}</b></span></Link>}
-      {below.map((w) => <Link key={w.id} to="/m/$mon/s/$submon" params={{ mon, submon: w.id }}><SubmonFace w={w} size={22} /><b>{w.name}</b><SubmonState w={w} now={now} /></Link>)}
-      {timers.map((t) => <span key={t.id} title={timer_line(timer_read(t))}><AlarmIcon size={16} />Timer {clock(Date.parse(t.at), now)}{t.cron === null ? "" : ", then again"}</span>)}
+    <nav className="mx-(--gut) flex scrollbar-none gap-2 overflow-x-auto px-5.5 pt-1.5 pb-3" aria-label="Its lead, submons and timers">
+      {lead === undefined ? null : <Link className={chip} to="/m/$mon/s/$submon" params={{ mon, submon: lead.id }}><SubmonFace w={lead} size={20} />Lead {lead.name}</Link>}
+      {below.map((w) => <Link key={w.id} className={chip} to="/m/$mon/s/$submon" params={{ mon, submon: w.id }}><SubmonFace w={w} size={20} />{w.name}<span className="font-normal text-muted-foreground"><SubmonState w={w} now={now} /></span></Link>)}
+      {timers.map((t) => <Hint key={t.id} text={timer_line(timer_read(t))}><Badge variant="outline" className="h-8 px-3 text-muted-foreground"><AlarmIcon />Timer {clock(Date.parse(t.at), now)}{t.cron === null ? "" : ", then again"}</Badge></Hint>)}
     </nav>
   );
 }
 
 function Plan({ id, todo }: { id: string; todo: Item[] }): ReactNode {
   const [items, send] = useTodo(todo, "/api/submons/:id/todo", id);
-  const [open, setOpen] = useState(false);
   const at = items.find((i) => i.state === "doing") ?? items.find((i) => i.state === "open");
   return (
-    <details className="submon-todo" open={open} onToggle={(ev) => setOpen(ev.currentTarget.open)}>
-      <summary>
-        <ListChecksIcon size={18} />
-        <span>{items.length === 0 ? "Todo" : at === undefined ? "All done" : at.text}</span>
-        {items.length === 0 ? null : <b>{items.length - todo_left(items)}/{items.length}</b>}
-        <CaretRightIcon size={13} weight="bold" />
-      </summary>
-      {open ? <TodoList items={items} send={send} /> : null}
-    </details>
+    <Collapsible className="mx-[calc(var(--gut)+1.375rem)] mb-2 rounded-2xl border">
+      <CollapsibleTrigger className="group flex min-h-11 w-full items-center gap-2 px-3.5 text-left text-sm">
+        <ListChecksIcon className="size-4 shrink-0 text-act-ink" />
+        <span className="min-w-0 flex-1 truncate">{items.length === 0 ? "Todo" : at === undefined ? "All done" : at.text}</span>
+        {items.length === 0 ? null : <Badge variant="secondary" className="tabular-nums">{items.length - todo_left(items)}/{items.length}</Badge>}
+        <CaretRightIcon className="size-4 shrink-0 text-muted-foreground transition-transform group-aria-expanded:rotate-90" />
+      </CollapsibleTrigger>
+      <CollapsibleContent className="max-h-[45dvh] overflow-y-auto overscroll-contain border-t pb-1"><TodoList items={items} send={send} /></CollapsibleContent>
+    </Collapsible>
+  );
+}
+
+// asks before it archives, and once more, saying why, when the server would lose work by it
+function Archive({ id, name, done }: { id: string; name: string; done: () => void }): ReactNode {
+  const [open, setOpen] = useState(false);
+  const [why, setWhy] = useState<string | null>(null);
+  const ask = () => {
+    setWhy(null);
+    setOpen(true);
+  };
+  const archive = async () => {
+    if (why !== null) {
+      setOpen(false);
+      (await submon_act(id, "archive", { force: true })) !== null && done();
+      return;
+    }
+    const out = await post("/api/submons/" + id + "/archive", { force: false });
+    out.ok === true ? done() : setWhy(text_of(out.error, "Could not archive it."));
+  };
+  return (
+    <>
+      <Hint text="Archive"><Button variant="outline" size="icon-lg" aria-label="Archive" onClick={ask}><ArchiveIcon /></Button></Hint>
+      <AlertDialog open={open} onOpenChange={setOpen}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>{why === null ? "Archive " + name + "?" : "Archive it anyway?"}</AlertDialogTitle>
+            <AlertDialogDescription className="wrap-anywhere">{why === null ? "Its worktree and branch are removed; its record stays." : why + " Work found nowhere else is lost for good."}</AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <AlertDialogAction variant={why === null ? "default" : "destructive"} onClick={() => void archive()}>{why === null ? "Archive" : "Archive anyway"}</AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+    </>
   );
 }
 
@@ -284,19 +298,19 @@ function Log({ d, log, id, live, earlier }: { d: SubmonDetail; log: Told[]; id: 
   const shown = log.filter((x) => !QUIET.has(x.ev.k) && !((x.ev.k === "turn" || x.ev.k === "end") && x.ev.ok));
   for (const t of shown.filter((x, i) => !(x.ev.k === "turn" && !x.ev.ok && shown[i + 1]?.ev.k === "limit") && !(told && x.ev.k === "text" && x.ev.text.trim() === report.trim()))) {
     for (; k < sent.length && sent[k].at <= t.at; k++) {
-      flow.push({ key: sent[k].key, node: <Sent text={sent[k].text} why={sent[k].why} /> });
+      flow.push({ key: sent[k].key, node: <Said why={sent[k].why}><Blocks x={Md.md_parse(sent[k].text)} /></Said> });
     }
     flow.push({ key: "e" + t.seq, node: <Entry t={t} result={t.ev.k === "tool" ? results.get(t.ev.id) : undefined} media={placed.get(t.seq) ?? []} id={id} /> });
   }
-  flow.push(...sent.slice(k).map((m) => ({ key: m.key, node: <Sent text={m.text} why={m.why} /> })));
+  flow.push(...sent.slice(k).map((m) => ({ key: m.key, node: <Said why={m.why}><Blocks x={Md.md_parse(m.text)} /></Said> })));
   return (
     <>
-      {all ? null : <div className="row"><button type="button" className="pillbtn small" onClick={earlier}>Earlier</button></div>}
-      {flow.map((f) => <div key={f.key} className="row">{f.node}</div>)}
-      {told ? <div className="row"><Result text={report} /></div> : null}
-      {rest.length === 0 ? null : <div className="row"><p className="cap">Its media</p><div className="mt-2 flex flex-wrap gap-2">{rest.map((m) => <Media key={m} id={id} name={m} />)}</div></div>}
-      {waiting.map((m) => <div key={m.id} className="row"><Sent text={m.text} why={m.mode === "queue" ? "Queued for its next run" : "Goes in at its next step"} /></div>)}
-      {working ? <div className="row"><p className="wait" role="status" aria-label="Working"><i /><i /><i /></p></div> : null}
+      {all ? null : <Place><Button variant="outline" size="sm" className="touch-target" onClick={earlier}>Earlier</Button></Place>}
+      {flow.map((f) => <Place key={f.key}>{f.node}</Place>)}
+      {told ? <Place><Card size="sm"><CardContent className="prose"><Blocks x={Md.md_parse(report)} /></CardContent></Card></Place> : null}
+      {rest.length === 0 ? null : <Place><Remark>Its media</Remark><div className="mt-2 flex flex-wrap gap-2">{rest.map((m) => <Media key={m} id={id} name={m} />)}</div></Place>}
+      {waiting.map((m) => <Place key={m.id}><Said why={m.mode === "queue" ? "Queued for its next run" : "Goes in at its next step"}><Blocks x={Md.md_parse(m.text)} /></Said></Place>)}
+      {working ? <Place><Working /></Place> : null}
     </>
   );
 }
@@ -362,35 +376,25 @@ export function SubmonPage({ mon, id }: { mon: string; id: string }): ReactNode 
   const name = row?.name ?? d?.name ?? "";
   const stopped = row?.status === "failed" || row?.status === "stopped";
   const archived = () => void navigate({ to: "/m/$mon/running", params: { mon }, replace: true });
-  const archive = async () => {
-    if (!confirm("Archive " + name + "? Its worktree and branch are removed; its record stays.")) {
-      return;
-    }
-    const out = await post("/api/submons/" + id + "/archive", { force: false });
-    const sure = out.ok === true || confirm(text_of(out.error, "Could not archive it.") + "\n\nArchive it anyway? Work found nowhere else is lost for good.");
-    if (out.ok === true || (sure && (await submon_act(id, "archive", { force: true })) !== null)) {
-      archived();
-    }
-  };
   return (
-    <section className="page submon-page">
+    <section className="page">
       <header className="head">
         <Back to={"/m/" + mon + "/running"} label="Back to what runs" />
         {row === undefined ? null : <SubmonFace w={row} size={40} />}
-        <h1 title={name}>{name}</h1>
+        <Hint text={name}><h1 className="text-[1.375rem] wrap-anywhere max-[30rem]:line-clamp-2 min-[30.01rem]:truncate min-[30.01rem]:text-[1.75rem] min-[30.01rem]:leading-tight">{name}</h1></Hint>
         {stoppable && row !== undefined ? <SubmonStop submons={submons} w={row} /> : null}
-        {stopped ? <button type="button" className="round go" aria-label="Resume" title="Resume" onClick={() => void submon_act(id, "resume")}><ArrowClockwiseIcon size={18} weight="bold" /></button> : null}
-        {row !== undefined && !live && !led_by(submons, row).some(submon_live) ? <button type="button" className="round gl" aria-label="Archive" title="Archive" onClick={() => void archive()}><ArchiveIcon size={20} /></button> : null}
+        {stopped ? <Hint text="Resume"><Button size="icon-lg" aria-label="Resume" onClick={() => void submon_act(id, "resume")}><ArrowClockwiseIcon weight="bold" /></Button></Hint> : null}
+        {row !== undefined && !live && !led_by(submons, row).some(submon_live) ? <Archive id={id} name={name} done={archived} /> : null}
       </header>
-      <div className="submon-sub">
+      <div className="mx-(--gut) px-5.5 pb-3 text-sm leading-5.5 text-muted-foreground">
         <p>{row === undefined ? d === null ? "" : d.archived ? "Archived" : STATES[d.status] : <SubmonLine w={row} now={now} how />}</p>
-        {d === null || d.branch === "" ? null : <p><bdi className="branch">{d.branch}</bdi></p>}
+        {d === null || d.branch === "" ? null : <p><bdi className="block truncate font-mono text-xs leading-5.5">{d.branch}</bdi></p>}
       </div>
       {row === undefined ? null : <Kin mon={mon} row={row} submons={submons} timers={d?.timers ?? []} now={now} />}
       {d === null || d.archived ? null : <Plan id={id} todo={d.todo} />}
-      <div ref={scroll} className="scroll submon-log" onScroll={scrolled}>
+      <div ref={scroll} className="scroll pb-3" onScroll={scrolled}>
         <div>
-          {d === null ? <p className="wait" role="status" aria-label="Loading"><i /><i /><i /></p> : <Log d={d} log={log} id={id} live={live} earlier={earlier} />}
+          {d === null ? <Place><Working label="Loading" /></Place> : <Log d={d} log={log} id={id} live={live} earlier={earlier} />}
         </div>
       </div>
       {row === undefined ? null : <SayBox id={id} name={name} live={live} sent={again} />}

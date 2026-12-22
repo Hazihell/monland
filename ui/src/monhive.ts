@@ -378,7 +378,7 @@ function renew_due(build: string | undefined): void {
 function renew_free(): boolean {
   const el = document.activeElement;
   const typing = document.visibilityState === "visible" && el !== null && el.matches("input, textarea, select");
-  return HOLDS.size === 0 && v.out.length === 0 && !typing && document.querySelector("dialog[open]") === null;
+  return HOLDS.size === 0 && v.out.length === 0 && !typing && document.querySelector("dialog[open], [role=dialog], [role=alertdialog]") === null;
 }
 
 async function renew(): Promise<void> {

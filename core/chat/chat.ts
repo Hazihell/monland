@@ -920,7 +920,7 @@ function on(chat: Chat, ev: Heard): void {
   if (ev.kind === "tool" && ev.of !== undefined) {
     run.calls.set(ev.of, { text: ev.text, tool: ev.text.split(" ", 1)[0], logged: false, started: ev.queued !== true, answered: false, n: SEQ.n++ });
   } else if (ev.kind === "mind") {
-    all(chat, { $: "entry", kind: ev.kind, text: ev.text });
+    all(chat, { $: "entry", kind: ev.notice === true ? "note" : "mind", text: ev.text });
   } else if (ev.kind !== "user") {
     const { kind, text, of, key } = ev;
     const call = of === undefined ? undefined : run.calls.get(of);

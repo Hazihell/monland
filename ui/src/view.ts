@@ -25,14 +25,19 @@ export const OPENING = 1;
 const MOVED_AS = new RegExp("\\" + MOVED + "\\d+ s as job (\\w+), pid ", "g");
 
 // what the view holds of one mon's chat
-const CHAT = ["busy", "wait", "importing", "limit", "queue", "sent", "sums", "again", "timers", "todo", "conversation", "bg", "pick", "mcp", "skills", "parts", "turn", "nodes", "whole", "firsts", "open", "live", "minds"] as const;
+const CHAT = ["busy", "wait", "importing", "limit", "queue", "sent", "sums", "again", "timers", "todo", "conversation", "bg", "pick", "mcp", "skills", "parts", "turn", "nodes", "whole", "firsts", "open", "live", "thoughts", "asides"] as const;
+// a thinking part while it streams or until its entry comes: when its first
+// piece came, and when what the model went on with did
+type Thought = { live: Live; from: number; to: number | null };
+
 type Chat = { [K in (typeof CHAT)[number]]: View[K] };
 
 // mon: the mon whose chat is wanted; on: whose chat the server sends
 // the link now, as its last state said ("" before its first); greeted: all
 // the link sends first on it has come, the chat's live part last; held: whose
 // chat the view holds, "" for none yet, kept over a reconnect; kept:
-// the one it held before the last switch, shown again on a switch back
+// the one it held before the last switch, shown again on a switch back;
+// asides: what came after a message and is in no memory, thinking and notices
 type View = State & {
   mon : string;
   on    : string;
@@ -47,7 +52,8 @@ type View = State & {
   firsts: Map<number, number>;
   open  : Map<string, boolean>;
   live  : Live[];
-  minds : Map<number, string[]>;
+  thoughts : Thought[];
+  asides : Map<number, Row[]>;
   notes : string[];
   refused : { text: string; old: boolean } | null;
   tab   : string;
@@ -92,7 +98,8 @@ export type Row =
   | { $: "Box"; id: number; n: number; msgs: number; text: string; rows: Row[] }
   | { $: "Msg"; id: number | null; kind: Kind; who: string; text: string; body: Md.Block[]; call: Call.Call | null; images: string[]; queued?: boolean; from?: string; of?: string; writing?: true; report?: Report; signed_out?: Whose }
   | { $: "Line"; id: number | null; call: Call.Call; echo: string | null; rows: Row[]; phase?: Phase }
-  | { $: "Cap"; text: string; think?: true; wait?: true }
+  | { $: "Mind"; body: Md.Block[]; secs: number | null; going: boolean }
+  | { $: "Cap"; text: string; wait?: true }
 
 // a tool call while it's written, then while it runs
 type Phase = "typing" | "running";
@@ -175,7 +182,8 @@ export function view_new(mon: string): View {
     firsts    : new Map(),
     open      : new Map(),
     live      : [],
-    minds     : new Map(),
+    thoughts  : [],
+    asides    : new Map(),
     notes     : [],
     refused   : null,
     tab       : uuid(),
@@ -284,11 +292,13 @@ function view_heard(v: View, msg: Server): Client[] {
     }
     case "delta": {
       live_push(v.live, msg.kind, msg.text, msg.fresh);
+      thoughts_time(v);
       return [];
     }
     case "live": {
       v.greeted = true;
       live_set(v.live, msg.live);
+      thoughts_time(v);
       return [];
     }
     case "state": {
@@ -462,23 +472,50 @@ function view_rows(v: View, parts: Part[]): Row[][] {
 // a busy mon looks busy: waiting for its model, writing, thinking,
 // writing a tool call, waiting for its result
 const WAITING: Row = { $: "Cap", text: "", wait: true };
-const THINKING: Row = { $: "Cap", text: "Thinking", think: true };
+const THINKING: Row = { $: "Mind", body: [], secs: null, going: true };
 
-// thinking starts with no text yet: "Thinking" until its text comes,
-// nothing once the model goes on without any
-function thinks(live: Live[], k: number): boolean {
-  return live[k].kind === "mind" && (live[k].text !== "" || k === live.length - 1);
+// what streams in now: the thinking and the text being written, a tool call
+// being written or waiting to run. Thinking may start with no text yet, and
+// shows nothing once the model goes on without any
+function live_rows(v: View): Row[] {
+  const writing = v.busy && v.wait === "";
+  return v.live.flatMap((l, k): Row[] => {
+    const last = k === v.live.length - 1;
+    if (l.kind === "mind") {
+      return v.thinking === false || (l.text === "" && !last) ? [] : [mind_row(l.text, last ? null : took(v.thoughts.find((t) => t.live === l)), last)];
+    }
+    return view_lines(entry_rows(null, l.kind, l.text, [], undefined, undefined, l.of)).map((r): Row => {
+      if (r.$ === "Line") {
+        return { ...r, phase: l.of === undefined ? "typing" : "running" };
+      }
+      return r.$ === "Msg" && l.kind === "reply" && writing && last ? { ...r, writing: true } : r;
+    });
+  });
 }
 
-// what streams in now: the text being written, a tool call being written
-// or waiting to run
-function live_rows(live: Live[], writing: boolean): Row[] {
-  return live.flatMap((l, k) => l.kind === "mind" && l.text === "" ? (thinks(live, k) ? [THINKING] : []) : view_lines(entry_rows(null, l.kind, l.text, [], undefined, undefined, l.of)).map((r): Row => {
-    if (r.$ === "Line") {
-      return { ...r, phase: l.of === undefined ? "typing" : "running" };
+function mind_row(text: string, secs: number | null, going = false): Row {
+  return { $: "Mind", body: Md.md_parse(text), secs, going };
+}
+
+function thoughts_time(v: View): void {
+  const now = Date.now();
+  v.live.forEach((l, k) => {
+    if (l.kind !== "mind") {
+      return;
     }
-    return r.$ === "Msg" && l.kind === "reply" && writing && k === live.length - 1 ? { ...r, writing: true } : r;
-  }));
+    let thought = v.thoughts.find((t) => t.live === l);
+    if (thought === undefined) {
+      thought = { live: l, from: now, to: null };
+      v.thoughts.push(thought);
+    }
+    if (k < v.live.length - 1) {
+      thought.to ??= now;
+    }
+  });
+}
+
+function took(thought: Thought | undefined): number | null {
+  return thought === undefined ? null : Math.max(1, Math.round(((thought.to ?? Date.now()) - thought.from) / 1000));
 }
 
 // a tool call of the turn going on with no result yet runs
@@ -501,11 +538,15 @@ function backgrounded(rows: Row[], bg: BgJob[]): Row[] {
   });
 }
 
-// hidden thinking that just ended stays "Thinking" until what the
-// model goes on with comes
-function thought_last(v: View): boolean {
+// hidden, thinking says only that it goes on, and, just ended, still does
+// until what the model goes on with comes
+function thinks_hidden(v: View): boolean {
+  if (v.thinking !== false) {
+    return false;
+  }
   const last = v.parts.at(-1);
-  return last !== undefined && v.minds.has(last[0] + last[1] - 1);
+  const ended = v.live.length === 0 && v.busy && v.wait === "" && last !== undefined && v.asides.get(last[0] + last[1] - 1)?.at(-1)?.$ === "Mind";
+  return ended || v.live.some((l, k) => l.kind === "mind" && (l.text !== "" || k === v.live.length - 1));
 }
 
 // the rows of the messages that wait in the tail, queued or unsent, made
@@ -521,8 +562,7 @@ export function view_tail(v: View): Row[] {
     WAITS.set(key, rows);
     return rows;
   };
-  const thought = v.thinking === false && (v.live.some((_, k) => thinks(v.live, k)) || (v.live.length === 0 && v.busy && v.wait === "" && thought_last(v))) ? [THINKING] : [];
-  const rows = [...thought, ...live_rows(v.live.filter((l) => v.thinking !== false || l.kind !== "mind"), v.busy && v.wait === "")];
+  const rows = [...(thinks_hidden(v) ? [THINKING] : []), ...live_rows(v)];
   const load = v.importing !== null ? [Cap(progress_show(v.importing))] : [];
   const said = !v.up ? v.out.flatMap((p) => waits("user", p.said, false)) : [];
   const kept = said.length > 0 ? [...said, Cap(UNSENT)] : [];
@@ -627,10 +667,16 @@ function view_entry(v: View, msg: Server & { $: "entry" }): void {
     for (let k = 0; k < (entry.pages ?? 1); k++) {
       v.parts.push([id + k, 1]);
     }
-  } else if (msg.kind === "mind" && last !== undefined) {
+  } else if (last !== undefined) {
     const at = last[0] + last[1] - 1;
-    v.minds.set(at, [...(v.minds.get(at) ?? []), msg.text]);
+    v.asides.set(at, [...(v.asides.get(at) ?? []), msg.kind === "mind" ? mind_row(msg.text, thought_ended(v, msg.text)) : Cap(msg.text)]);
   }
+}
+
+// how long the thinking whose entry came took: null when none of it streamed
+function thought_ended(v: View, text: string): number | null {
+  const at = v.thoughts.findIndex((t) => text.trim().startsWith(t.live.text.trim()));
+  return took(v.thoughts.splice(0, at + 1).at(-1));
 }
 
 // offline shows only once this long has gone, or a reconnect has failed
@@ -817,8 +863,7 @@ function part_rows(v: View, id: number, n: number, t: number, drawn: Set<number>
   const entry = v.whole.get(at);
   const half  = n / 2;
   if (n === 1 && entry !== undefined) {
-    const minds = id < t || v.thinking === false ? [] : v.minds.get(id) ?? [];
-    const after = minds.flatMap((x) => entry_rows(null, "mind", x));
+    const after = (v.asides.get(id) ?? []).filter((r) => (r.$ === "Mind" ? v.thinking !== false && r.body.length > 0 : id >= t));
     if (drawn.has(at)) {
       return after;
     }

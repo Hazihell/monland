@@ -85,8 +85,8 @@ test.concurrent("a submon's report shows in its mon's chat as one folded line, w
   await page.goto(k.url + "/m/" + k.mon);
   await page.getByText(t + " noted").waitFor();
 
-  const report = page.locator("summary").filter({ hasText: "Heron survey" });
-  expect([await report.textContent(), await page.getByText(t + " herons stay all winter.").count()]).toEqual(["surveyDone · Heron survey", 0]);
+  const report = page.getByRole("button", { name: "Heron survey" });
+  expect([await report.textContent(), await page.getByText(t + " herons stay all winter.").count()]).toEqual(["surveyDoneHeron survey", 0]);
   await report.tap();
   await page.getByText(t + " herons stay all winter.").waitFor();
   await k.kill();
@@ -488,10 +488,10 @@ test.concurrent("the owner adds the first item to the todo list of a submon that
   const page = await phone(k, true);
   await page.goto(k.url + "/m/" + k.mon + "/s/" + s.id);
 
-  await page.locator(".submon-todo > summary").click();
+  await page.getByRole("button", { name: "Todo", exact: true }).click();
   await page.getByRole("textbox", { name: "Add an item" }).fill("Check the " + t + " logs");
   await page.keyboard.press("Enter");
-  await page.locator(".submon-todo > summary").getByText("Check the " + t + " logs").waitFor();
+  await page.getByRole("button", { name: "Check the " + t + " logs 0/1" }).waitFor();
   expect((await s.page()).todo).toEqual([{ id: 1, text: "Check the " + t + " logs", state: "open", topic: null }]);
   await k.kill();
 });
@@ -505,7 +505,7 @@ test.concurrent("the owner sees a submon's todo list folded to what it works on 
   const page = await phone(k, true);
   await page.goto(k.url + "/m/" + k.mon + "/s/" + s.id);
 
-  const plan = page.locator(".submon-todo > summary");
+  const plan = page.getByRole("button", { name: /^Walk the shore/ });
   await plan.getByText("Walk the shore").waitFor();
   await plan.getByText("0/2").click();
   await page.getByRole("button", { name: "Open: Count the gulls" }).click();
@@ -535,7 +535,8 @@ test.concurrent("the owner sees every mon's items waiting on them, grouped by mo
   await page.getByRole("group", { name: "Other" }).getByText("Answer: which colour?").waitFor();
   const link = page.getByRole("link", { name: "example.com/pr/18" });
   expect(await link.getAttribute("href")).toBe("https://example.com/pr/18");
-  expect(await link.getAttribute("title")).toBe("https://example.com/pr/18");
+  await link.hover();
+  await page.getByText("https://example.com/pr/18", { exact: true }).waitFor();
   await page.getByRole("button", { name: "Note" }).click();
   await page.getByText("Tests pass.").waitFor();
 
@@ -712,7 +713,7 @@ function watch(whose: Record<string, string>): void {
   const tick = () => {
     for (const page of document.querySelectorAll("section.page")) {
       const name = page.querySelector(".tag b")?.textContent ?? "";
-      const rows = [...page.querySelectorAll(".talk .row")].map((el) => ({ text: el.textContent ?? "", box: el.getBoundingClientRect(), shown: el.checkVisibility({ opacityProperty: true, visibilityProperty: true }) }))
+      const rows = [...page.querySelectorAll("[data-slot=row]")].map((el) => ({ text: el.textContent ?? "", box: el.getBoundingClientRect(), shown: el.checkVisibility({ opacityProperty: true, visibilityProperty: true }) }))
         .filter((r) => r.shown && r.box.height > 0 && r.box.bottom > 0 && r.box.top < innerHeight);
       w.frames += rows.length > 0 ? 1 : 0;
       for (const [k, r] of rows.entries()) {
@@ -822,6 +823,27 @@ test.concurrent("the owner opens another mon as a note goes, before the next fra
   await k.kill();
 });
 
+test.concurrent("a mon's thinking is one line that says it goes on, then how long it took, and a tap opens the thought", async () => {
+  const k = await Monhive.up();
+  const t = tag();
+  const thought = Array.from({ length: 9 }, (_, n) => t + " weighs option " + n + ".").join("\n\n");
+  await fake.next(t + ": weigh it", { what: "reply", think: thought, text: t + " picks the first." });
+  const page = await phone(k, true);
+  await page.goto(k.url + "/m/" + k.mon);
+  await k.tell(t + ": weigh it");
+
+  await page.locator(".talk").getByText("Thinking…").waitFor();
+  await page.getByText(t + " picks the first.").waitFor();
+  const line = page.getByRole("button", { name: /^Thought for \d+s$/ });
+  expect(await line.evaluate((el) => el.getBoundingClientRect().height)).toBeLessThanOrEqual(44);
+  expect(await page.getByText(t + " weighs option 8.").count()).toBe(0);
+  await line.tap();
+  await page.getByText(t + " weighs option 8.").waitFor();
+  await line.tap();
+  await page.getByText(t + " weighs option 8.").waitFor({ state: "detached" });
+  await k.kill();
+});
+
 test.concurrent("the owner types / and picks one of the devices' skills from the list, by tap or by keys", async () => {
   const k = await Monhive.up();
   const t = tag();
@@ -870,20 +892,20 @@ test.concurrent("on a phone a reply's code block of long lines and its table fit
   await page.getByRole("textbox", { name: "Message Monhive" }).fill("j-wrap: standup");
   await page.getByRole("button", { name: "Send" }).click();
   const block = page.locator(".talk pre").filter({ hasText: "- Payers:" }).last();
-  const box = page.locator(".talk .tablebox").filter({ hasText: "checkout widget" }).last();
+  const box = page.locator(".talk [data-slot=table-container]").filter({ hasText: "checkout widget" }).last();
   await page.getByText("That's the lot.").waitFor();
   // the streamed reply's rows give way to the stored ones as the turn ends,
   // so the block is measured once the turn is over, in the row that stays
   await page.getByRole("button", { name: "Stop", exact: true }).waitFor({ state: "detached" });
 
-  expect(await block.evaluate((pre) => [pre, pre.querySelector("code") as Element].every((el) => el.scrollWidth <= el.clientWidth))).toBe(true);
+  expect(await block.evaluate((pre) => pre.scrollWidth <= pre.clientWidth)).toBe(true);
   const fit = await until("the block measured where it is drawn", () => block.evaluate((pre) => {
     if (!pre.isConnected) {
       return null;
     }
-    const copy = (pre.querySelector(".copy") as Element).getBoundingClientRect(), column = (pre.closest(".prose") as Element).getBoundingClientRect();
+    const copy = (pre.parentElement?.querySelector("[data-slot=code-block-copy-button]") as Element).getBoundingClientRect(), column = (pre.closest(".prose") as Element).getBoundingClientRect();
     const range = document.createRange(), text: DOMRect[] = [], hangs: number[][] = [];
-    for (const line of pre.querySelectorAll("code > span")) {
+    for (const line of pre.querySelectorAll("code > span > span")) {
       range.setStart(line.firstChild as Node, 0);
       range.setEnd(line.firstChild as Node, 1);
       const ch = range.getBoundingClientRect().width;
@@ -897,12 +919,12 @@ test.concurrent("on a phone a reply's code block of long lines and its table fit
   }));
   expect(fit).toEqual({ outside: 0, under: 0, hangs: [[2], [6], [2], [2]] });
   await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
-  await block.getByRole("button", { name: "Copy" }).click();
+  await block.locator("..").getByRole("button", { name: "Copy" }).click();
   expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(lines.join("\n"));
   expect(await box.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
   const code = page.locator(".talk pre").filter({ hasText: "export async" }).last();
   const last_row = await code.evaluate((pre) => {
-    const line = pre.querySelector("code > span") as Element, range = document.createRange();
+    const line = pre.querySelector("code > span > span") as Element, range = document.createRange();
     range.setStart(line.firstChild as Node, 0);
     range.setEnd(line.firstChild as Node, 1);
     const ch = range.getBoundingClientRect().width;
@@ -911,7 +933,7 @@ test.concurrent("on a phone a reply's code block of long lines and its table fit
     return Math.round((Math.max(...row.map((r) => r.right)) - Math.min(...row.map((r) => r.left))) / ch);
   });
   expect(last_row).toBeGreaterThan(1);
-  await code.getByRole("button", { name: "Copy" }).click();
+  await code.locator("..").getByRole("button", { name: "Copy" }).click();
   expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(ts);
   expect(await code.evaluate((pre) => {
     getSelection()?.selectAllChildren(pre.querySelector("code") as Node);
@@ -945,7 +967,7 @@ test.concurrent("a mon's turn that failed on its sign-in has Sign in in its note
   const page = await phone(k, true);
   await page.goto(k.url + "/m/" + k.mon);
 
-  const note = page.locator(".msg.note").filter({ hasText: "No reply: the sign-in to Claude · personal is off or has ended." });
+  const note = page.locator("[data-slot=message]").filter({ hasText: "No reply: the sign-in to Claude · personal is off or has ended." });
   await note.getByRole("button", { name: "Sign in" }).tap();
   expect(await note.getByRole("link", { name: "Open the sign-in page" }).getAttribute("href")).toStartWith("https://claude.ai/oauth/authorize?z-");
   await note.getByRole("textbox", { name: "The code" }).waitFor();
@@ -962,7 +984,7 @@ test.concurrent("a sign-in done in the open app gives a later failure's note, an
   const page = await phone(k, true);
   await page.goto(k.url + "/");
   const line = page.locator(".set").filter({ hasText: "Claude · personal" });
-  const notes = page.locator(".msg.note").filter({ hasText: "No reply: the sign-in to Claude · personal is off or has ended." });
+  const notes = page.locator("[data-slot=message]").filter({ hasText: "No reply: the sign-in to Claude · personal is off or has ended." });
 
   await page.getByRole("link", { name: "Monhive's settings" }).tap();
   await line.getByText("Not signed in.").waitFor();

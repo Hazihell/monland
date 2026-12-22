@@ -3,7 +3,7 @@ import { buttonVariants as button_classes } from "./ui/button.tsx";
 
 export { Alert, AlertTitle, AlertDescription, AlertAction } from "./ui/alert.tsx";
 export { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger } from "./ui/alert-dialog.tsx";
-export { Attachment, AttachmentGroup, AttachmentMedia, AttachmentContent, AttachmentTitle, AttachmentDescription, AttachmentActions, AttachmentAction } from "./ui/attachment.tsx";
+export { Attachment, AttachmentGroup, AttachmentMedia, AttachmentContent, AttachmentTitle, AttachmentDescription, AttachmentActions, AttachmentAction, AttachmentTrigger } from "./ui/attachment.tsx";
 export { Avatar, AvatarImage, AvatarFallback } from "./ui/avatar.tsx";
 export { Badge } from "./ui/badge.tsx";
 export { Bubble, BubbleContent } from "./ui/bubble.tsx";
