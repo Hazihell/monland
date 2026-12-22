@@ -9,18 +9,16 @@ type Question = {
   verb: string;
   no?: string;
   bad?: boolean;
-  first?: (() => void) | (() => Promise<void>);
+  before_open?: (() => void) | (() => Promise<void>);
   yes: (() => void) | (() => Promise<boolean>);
   children: ReactElement;
 };
 
-// a yes or no question over the button that asks it. first: what it reads
-// before it opens; yes: what a yes does, false for a question that stays open
-export function Ask({ hint, title, about, verb, no = "Cancel", bad = true, first, yes, children }: Question): ReactNode {
+export function Ask({ hint, title, about, verb, no = "Cancel", bad = true, before_open, yes, children }: Question): ReactNode {
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const turn = async (on: boolean) => {
-    on && (await first?.());
+    on && (await before_open?.());
     setOpen(on);
   };
   const answer = async () => {

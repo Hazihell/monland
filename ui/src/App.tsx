@@ -197,6 +197,8 @@ function Shell(): ReactNode {
   if (signed === "unknown") {
     return null;
   }
+  // clipped: a page moved past the edge would make the screen scrollable, and
+  // a phone then shows its scrollbars
   return (
     <TooltipProvider delay={HINT_DELAY}>
       <div className={"relative isolate h-full overflow-clip" + (split ? " split" : "") + tucked + (offline ? " offline" : "")}>

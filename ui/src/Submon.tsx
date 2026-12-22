@@ -249,7 +249,7 @@ function Archive({ id, name, done }: { id: string; name: string; done: () => voi
       about={why === null ? "Its worktree and branch are removed; its record stays." : why.replace(/\.?$/, ".") + " Work found nowhere else is lost for good."}
       verb={why === null ? "Archive" : "Archive anyway"}
       bad={why !== null}
-      first={() => setWhy(null)}
+      before_open={() => setWhy(null)}
       yes={archive}
     >
       <Button variant="outline" size="icon-lg" aria-label="Archive"><ArchiveIcon /></Button>

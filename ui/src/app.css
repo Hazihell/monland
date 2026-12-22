@@ -180,9 +180,6 @@
     transform: translateY(-9rem);
   }
 
-  /* a page and its head: the title over what scrolls, both held to one column. Clipped by the
-     shell: a page moved past the edge would make the screen scrollable, and a phone then shows its
-     scrollbars */
   .page {
     display: flex;
     flex-direction: column;

@@ -89,7 +89,6 @@
     border-color: var(--border);
     outline-color: color-mix(in oklab, var(--ring) 50%, transparent);
   }
-  /* turned off, a switch is as plain to see on a card as on the page */
   [data-slot="switch"] {
     --input: color-mix(in oklab, var(--foreground) 48%, transparent);
   }

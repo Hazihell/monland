@@ -287,7 +287,7 @@ function Gone({ m }: { m: MonRow }): ReactNode {
           title={"Delete " + m.name + " for good?"}
           about={"Its memory is deleted and can't be brought back, and so are its scratch folders on the open devices." + (unreached.length === 0 ? "" : " These scratch folders stay, on devices not open now: " + unreached.join(", ") + ".")}
           verb="Delete"
-          first={left}
+          before_open={left}
           yes={drop}
         >
           <Button variant="destructive" size="sm">Delete</Button>

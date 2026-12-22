@@ -186,7 +186,6 @@ const HEADS = [["h2", "text-xl"], ["h3", "text-lg"], ["h4", ""]] as const;
 const BULLET = "before:absolute before:top-[calc(0.5lh-0.15625rem)] before:left-(--mark) before:size-1.25 before:rounded-full before:bg-dim";
 const NUMBER = "before:absolute before:left-(--mark) before:text-dim before:tabular-nums before:content-[counter(list-item)_'.']";
 
-// the room between a text's blocks, on what holds them
 export const PROSE = "[&>*+*:not(h2,h3,h4)]:mt-2.5";
 
 export function Blocks({ x, tight = false }: { x: Md.Block[]; tight?: boolean }): ReactNode {
