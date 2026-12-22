@@ -369,16 +369,16 @@ function Secret({ k }: { k: Key }): ReactNode {
 
 // the server's settings, each saved as it's changed
 export function Owned(): ReactNode {
-  const got = useSet((s) => s.page);
+  const held = useSet((s) => s.page);
   const load = () => void api("/api/settings").then((got) => useSet.setState({ page: got.ok ? { $: "ready", page: got.data } : { $: "failed" }, ...CLEAN }));
   useEffect(load, []);
-  if (got.$ === "loading") {
+  if (held.$ === "loading") {
     return null;
   }
-  if (got.$ === "failed") {
+  if (held.$ === "failed") {
     return <p className="lede">Could not read the server's settings. <button type="button" className="font-semibold text-act-ink underline" onClick={load}>Try again</button></p>;
   }
-  const { page } = got;
+  const { page } = held;
   const shown = new Set(page.settings.filter((r) => r.web && r.from !== "env").map((r) => r.key));
   const keys = page.keys.filter((k) => k.from !== "env");
   return (
