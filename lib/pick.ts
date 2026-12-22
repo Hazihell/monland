@@ -52,8 +52,9 @@ export function is_vendor(x: unknown): x is Vendor {
 export namespace Pick {
 
   export function found({ vendor, model }: { vendor: Vendor; model: Choice }, { listed }: Lists): Model | undefined {
-    const label = model.$ === "exact" ? model.label : listed[vendor]?.latest[model.family];
-    return listed[vendor]?.models.find((m) => m.label === label);
+    const { models, latest } = listed[vendor] ?? { models: [], latest: {} };
+    const at = (label: string | undefined) => models.find((m) => m.label === label);
+    return model.$ === "latest" ? at(latest[model.family]) : at(model.label) ?? at(latest[model.label]);
   }
 
   export function unlisted(pick: { vendor: Vendor; model: Choice }, offer: Lists): boolean {
@@ -78,7 +79,8 @@ export namespace Pick {
 
   function on(pick: Pick, vendor: Vendor, model: Choice, row: Model | undefined): Pick {
     const { profile: _, ...plain } = pick;
-    return { ...plain, vendor, model, ...fit(row, pick) };
+    const same = vendor === pick.vendor && name({ model }) === name(pick);
+    return { ...plain, vendor, model, ...fit(row, { effort: pick.effort, speed: same ? pick.speed : SPEEDS[0] }) };
   }
 
   function offers(model: Model, effort: string | null): boolean {
@@ -106,7 +108,7 @@ export namespace Pick {
       case "model": {
         const all = models(offer.vendors, offer).map(([v, model, row]): [string, Pick] => [name({ model }), on(pick, v, model, row)]);
         const profiles = Object.keys(offer.profiles).flatMap((key): [string, Pick][] => {
-          const on = profile(key, offer, pick.effort, pick.speed);
+          const on = profile(key, offer, pick.effort, pick.profile === key ? pick.speed : SPEEDS[0]);
           return on === null ? [] : [[key, on]];
         });
         return [...profiles, ...all];
@@ -128,8 +130,8 @@ export namespace Pick {
     const same = list.filter(([part, p]) => [part, ...(p.profile === undefined ? [p.vendor + ":" + part] : [])].some((x) => x === to || (move === "model" && x === latest(to))));
     const like = list.filter(([part]) => part.toLowerCase().includes(to.toLowerCase()));
     const one  = like.length === 1 ? like[0] : like.filter(mine).length === 1 ? like.find(mine) : undefined;
-    const hit  = same.find(mine) ?? same[0] ?? one;
-    return hit === undefined ? null : hit[1];
+    const hit  = same.find(mine) ?? same.find(([, p]) => p.profile !== undefined);
+    return hit?.[1] ?? untold(pick, move, offer, to) ?? (same[0] ?? one)?.[1] ?? null;
   }
 
   function latest(name: string): string {
@@ -143,7 +145,7 @@ export namespace Pick {
     if (move === "effort" && options(from, "effort", offer).length === 0) {
       return name(from) + " has no effort to set.";
     }
-    return matched(from, move, offer, to) ?? untold(from, move, offer, to) ?? "No " + move + " " + to + (move === "effort" ? " on " + name(from) : "") + "; one of: " + parts(from, move, offer).join(", ") + ".";
+    return matched(from, move, offer, to) ?? "No " + move + " " + to + (move === "effort" ? " on " + name(from) : "") + "; one of: " + parts(from, move, offer).join(", ") + ".";
   }
 
   function untold(from: Pick, move: Move, offer: Offer, to: string): Pick | null {
@@ -163,9 +165,8 @@ export namespace Pick {
   }
 
   export function to_model(pick: Pick, to: string, offer: Offer): Pick | null {
-    const all = models(offer.vendors, offer).filter(([, model]) => [to, latest(to)].includes(name({ model })));
-    const hit = all.find(([v]) => v === pick.vendor) ?? all[0];
-    return hit === undefined ? untold(pick, "model", offer, to) : on(pick, hit[0], hit[1], hit[2]);
+    const all = models(offer.vendors, offer).filter(([vendor, model]) => [name({ model }), vendor_model({ vendor, model })].some((x) => x === to || x === latest(to))).map((hit) => on(pick, ...hit));
+    return all.find((p) => p.vendor === pick.vendor) ?? untold(pick, "model", offer, to) ?? all[0] ?? null;
   }
 
   export function twin(vendor: Vendor, model: Choice, { vendors, listed }: Offer): boolean {
@@ -181,7 +182,7 @@ export namespace Pick {
     return { vendor, model, effort, speed, more: more.length > 0 };
   }
 
-  export function vendor_model(pick: Pick): string {
+  export function vendor_model(pick: { vendor: Vendor; model: Choice }): string {
     return text({ vendor: pick.vendor, model: name(pick) });
   }
 

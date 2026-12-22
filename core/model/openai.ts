@@ -62,6 +62,8 @@ const ROWS = z.object({ data: z.array(z.object({ id: z.string(), created: z.numb
 // lists every kind and tells none
 const CHATLESS = /(^|-)(audio|babbage|davinci|diarize|embedding|image|instruct|moderation|realtime|search|sora|transcribe|tts|whisper)(-|$)|^dall-e|:/;
 
+const SIZES = /(^|-)(mini|nano|pro)(-|$)/;
+
 export namespace OpenAI {
 
   export function body(ask: Ask, items: Item[], tools: Spec[], max: number) {
@@ -274,7 +276,7 @@ export namespace OpenAI {
       const ids = data.filter((row) => !CHATLESS.test(row.id)).sort((a, b) => b.created - a.created).map((row) => row.id);
       return {
         models : ids.map((id): Model => ({ label: id, id, speeds: Object.keys(TIERS), efforts: null, effort: null, window: null })),
-        latest : ids.length === 0 ? {} : { default: ids[0] },
+        latest : ids.length === 0 ? {} : { default: ids.find((id) => !SIZES.test(id)) ?? ids[0] },
       };
     },
   };

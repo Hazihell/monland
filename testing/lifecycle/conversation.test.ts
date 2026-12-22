@@ -38,3 +38,23 @@ test.concurrent.each([
   await until("its reply", async () => (await chat(k)).some((m) => m.text === "Read."));
   expect((await asked(k, t + ": after")).includes(ON)).toBe(on);
 });
+
+test.concurrent("a conversation refused as too long for a window its vendor doesn't tell is switched off, and the next one before it gets that long", async () => {
+  const pick = "openai-api:gpt-9-vega:low:slow";
+  const k = await Monhive.up({ vendors: "openai-api", default_model: pick, summary_model: pick });
+  const t = tag();
+  const much = async (text: string) => {
+    await conversation(k, true);
+    await fake.next(text, { what: "reply", text: "Read " + text, used: { input: 260000, read: 0, write: 0 } });
+    await asked(k, text);
+    await until("its reply", async () => (await chat(k)).some((m) => m.text === "Read " + text));
+  };
+  await much(t + ": one");
+  await fake.next(t + ": over", { what: "error", kind: "prompt-too-long", reset: 0 });
+  expect(await asked(k, t + ": over")).toContain(ON);
+  await until("its refusal", async () => (await chat(k)).some((m) => m.text.startsWith("No reply: ")));
+  expect(await asked(k, t + ": after")).not.toContain(ON);
+
+  await much(t + ": two");
+  expect(await asked(k, t + ": then")).not.toContain(ON);
+});

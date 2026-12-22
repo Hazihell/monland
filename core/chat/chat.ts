@@ -561,7 +561,9 @@ async function ended(chat: Chat, end: End): Promise<boolean> {
       failed(chat, Models.why(end.text, AskAI.falls(run_now(chat)), account(chat.id).account), end.failure.$ === "signed_out" ? end.failure.whose : undefined);
     }
   }
-  if (!end.ok && end.long && chat.mem.conversation !== null) {
+  const gauge = !end.ok && end.long ? meter(chat) : null;
+  if (gauge !== null) {
+    Models.overran(chat.pick, gauge.tokens, account(chat.id).account);
     talk_off(chat, TALK_LONG);
   }
   if (end.note) {

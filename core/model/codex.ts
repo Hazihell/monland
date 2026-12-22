@@ -32,6 +32,7 @@ import { Loop } from "./loop.ts";
 import { Prompts } from "../team/team.ts";
 import { MCP_PREFIX, MCP, Wire, type Ev } from "../../protocol/hold.ts";
 import { ENV, environment } from "../../lib/env.ts";
+import { read_json } from "../write/write.ts";
 import type { Listed, Model } from "../../lib/pick.ts";
 import { Listing } from "./listing.ts";
 
@@ -117,6 +118,12 @@ const ROWS = z.object({ data: z.array(z.object({
   additionalSpeedTiers      : TIERS,
   isDefault                 : z.boolean().catch(false),
 })), nextCursor: TEXT });
+
+// where Codex keeps its models list, which tells the windows its app-server
+// doesn't
+const CATALOG = "models_cache.json";
+
+const WINDOWS = z.object({ models: z.array(z.object({ slug: z.string(), context_window: COUNT })) });
 
 // the app-server: a request and its result, a notification, and why it
 // ended once it has
@@ -349,13 +356,22 @@ export namespace Codex {
       } finally {
         proc.kill();
       }
+      const window = windows(home);
       const first = rows.find((row) => row.isDefault)?.model;
       return {
-        models : rows.map((row): Model => ({ label: row.model, id: row.model, speeds: fast(row) ? ["slow", "fast"] : ["slow"], efforts: row.supportedReasoningEfforts.map((level) => level.reasoningEffort), effort: row.defaultReasoningEffort ?? null, window: null })),
+        models : rows.map((row): Model => ({ label: row.model, id: row.model, speeds: fast(row) ? ["slow", "fast"] : ["slow"], efforts: row.supportedReasoningEfforts.map((level) => level.reasoningEffort), effort: row.defaultReasoningEffort ?? null, window: window.get(row.model) ?? null })),
         latest : first === undefined ? {} : { default: first },
       };
     },
   };
+
+  function windows(home: string): Map<string, number> {
+    try {
+      return new Map(read_json(path.join(home, CATALOG), WINDOWS)?.models.flatMap(({ slug, context_window }) => (context_window ? [[slug, context_window]] : [])));
+    } catch {
+      return new Map();
+    }
+  }
 
   function fast({ serviceTiers, additionalSpeedTiers }: z.infer<typeof ROWS>["data"][number]): boolean {
     return [...serviceTiers.map((tier) => get(tier, "id")), ...additionalSpeedTiers].some((tier) => tier === "fast" || tier === "priority");

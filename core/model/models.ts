@@ -36,7 +36,7 @@ const STATE = { kept: null as z.infer<typeof STORE> | null, changed: () => {} };
 
 const FAILED = new Map<string, Failed>();
 
-const READING = new Map<string, Promise<void>>();
+const READING = new Map<string, { stamp: string | null; done: Promise<void> }>();
 
 export namespace Models {
 
@@ -81,24 +81,37 @@ export namespace Models {
   }
 
   function stamp_of(vendor: Vendor, account: string): string | null {
+    const key = vendor + "/" + account;
     try {
-      return LISTINGS[vendor].stamp(account);
+      const stamp = LISTINGS[vendor].stamp(account);
+      if (stamp !== null && FAILED.get(key)?.stamp === null) {
+        FAILED.delete(key);
+      }
+      return stamp;
     } catch (err) {
-      FAILED.set(vendor + "/" + account, { stamp: null, at: Date.now(), why: err_why(err) });
+      FAILED.set(key, { stamp: null, at: Date.now(), why: err_why(err) });
       return null;
     }
   }
 
   function reread(vendor: Vendor, account: string): Promise<void> {
     const key = vendor + "/" + account;
-    const reading = READING.get(key) ?? read(vendor, account).finally(() => READING.delete(key));
-    READING.set(key, reading);
-    return reading;
+    const stamp = stamp_of(vendor, account);
+    const now = READING.get(key);
+    if (now?.stamp === stamp) {
+      return now.done;
+    }
+    const done = (now?.done ?? Promise.resolve()).then(() => read(vendor, account, stamp)).finally(() => {
+      if (READING.get(key)?.done === done) {
+        READING.delete(key);
+      }
+    });
+    READING.set(key, { stamp, done });
+    return done;
   }
 
-  async function read(vendor: Vendor, account: string): Promise<void> {
+  async function read(vendor: Vendor, account: string, stamp: string | null): Promise<void> {
     const key = vendor + "/" + account;
-    const stamp = stamp_of(vendor, account);
     try {
       const signal = AbortSignal.timeout(LIST_WAIT);
       const late = new Promise<never>((_, no) => signal.addEventListener("abort", () => no(new Error("no answer in " + LIST_WAIT / 1e3 + " s")), { once: true }));
@@ -127,7 +140,7 @@ export namespace Models {
   }
 
   export async function first(): Promise<void> {
-    const reading = [...READING].filter(([key]) => store().accounts[key] === undefined).map(([, reading]) => reading);
+    const reading = [...READING].filter(([key]) => store().accounts[key] === undefined).map(([, { done }]) => done);
     await Promise.race([Promise.all(reading), Bun.sleep(FIRST_WAIT)]);
   }
 
@@ -162,7 +175,7 @@ export namespace Models {
     return {
       ...rank(pick, now),
       ...(pick.profile === undefined ? {} : { profile: pick.profile }),
-      falls: falls.map((f) => rank({ ...f, effort: f.effort ?? pick.effort, speed: f.speed ?? pick.speed }, now)),
+      falls: falls.map((f) => rank({ ...f, effort: f.effort ?? pick.effort, speed: f.speed ?? "slow" }, now)),
     };
   }
 
@@ -182,6 +195,13 @@ export namespace Models {
     if (store().windows[vendor + ":" + id] !== tokens) {
       store().windows[vendor + ":" + id] = tokens;
       save();
+    }
+  }
+
+  export function overran(pick: Pick, tokens: number, claude = ""): void {
+    const { vendor, model } = run(pick, claude);
+    if (told(vendor, model, claude) === null) {
+      learn(vendor, model, tokens);
     }
   }
 

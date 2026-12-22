@@ -21,6 +21,7 @@ beforeAll(() => {
 
 test("before any list, a family runs as its vendor's own alias where it takes one, an exact model by its id", () => {
   expect(Models.run(pick("claude-sub", "latest-opus"))).toEqual({ vendor: "claude-sub", model: "opus", name: "latest-opus", effort: null, speed: "slow", falls: [] });
+  expect(Models.run(pick("claude-sub", "opus")).model).toBe("opus");
   expect(Models.run(pick("claude-sub", "opus-6.3")).model).toBe("claude-opus-6-3");
 });
 
@@ -34,17 +35,25 @@ test("each vendor's models are listed as it starts, those that don't chat left o
     "openai-sub" : ["gpt-9-vega", ["gpt-9-vega", "gpt-9-lyra"]],
   });
 
-  const own = tag();
-  await fake.list("openai-api", own, ["gpt-10-rigel"]);
-  save("keys.json", { anthropic: config.section("keys").anthropic, openai: "sk-proj-test-" + own });
-  config.config_reload();
-  await until("the new key's list", () => listed("openai-api").join() === "gpt-10-rigel");
+  const [slow, own] = [tag(), tag()];
+  const key = (of: string) => {
+    save("keys.json", { anthropic: config.section("keys").anthropic, openai: "sk-proj-test-" + of });
+    config.config_reload();
+  };
+  await fake.list("openai-api", slow, ["gpt-9-lyra"], 1000);
+  await fake.list("openai-api", own, ["gpt-10-nano", "gpt-10-rigel"]);
+  key(slow);
+  key(own);
+  await until("the new key's list, the old one's still under way", () => listed("openai-api").join() === "gpt-10-nano,gpt-10-rigel");
+  expect(Models.run(pick("openai-api", "latest-default")).model).toBe("gpt-10-rigel");
+  expect(Models.run(pick("claude-sub", "opus")).model).toBe("claude-opus-7-1");
 });
 
 test("a window neither its vendor nor a run told is guessed at 200k, and is the one its latest run told from then on", () => {
-  const vega = pick("openai-sub", "gpt-9-vega");
+  const vega = pick("openai-api", "gpt-9-vega");
   expect(Models.window(vega)).toEqual({ tokens: 200000, guessed: true });
-  Models.learn("openai-sub", "gpt-9-vega", 258400);
+  Models.learn("openai-api", "gpt-9-vega", 258400);
   expect(Models.window(vega)).toEqual({ tokens: 258400, guessed: false });
+  expect(Models.window(pick("openai-sub", "gpt-9-vega"))).toEqual({ tokens: 272000, guessed: false });
   expect(Models.window(pick("claude-api", "opus-7.1"))).toEqual({ tokens: 1000000, guessed: false });
 });

@@ -199,7 +199,7 @@ export namespace ClaudeSub {
       return config.claude_signed(dir) ? Listing.stamp(Listing.program(bin()), config.claude_owner(dir)) : null;
     },
     label    : Anthropic.label,
-    id       : Anthropic.id,
+    id       : (label) => (/\d/.test(label) ? Anthropic.id(label) : label),
     alias    : (family) => family,
     list     : async (account, signal) => {
       const { query } = await sdk();

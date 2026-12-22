@@ -91,6 +91,14 @@ test.concurrent("an updated Claude Code's models are listed with no refresh aske
   // (its settings read anew, as the server looks for an update then too)
   fs.appendFileSync(path.join(k.dir, "config.json"), "\n");
   await until("its new models", async () => (await lists(k)).latest.opus === "opus-7.2");
+
+  const reload = () => fs.appendFileSync(path.join(k.dir, "config.json"), "\n");
+  fs.renameSync(claude, claude + "-away");
+  reload();
+  await until("its absence told", async () => (await lists(k)).error?.includes(claude) === true);
+  fs.renameSync(claude + "-away", claude);
+  reload();
+  await until("its return", async () => (await lists(k)).error === null);
 });
 
 test.concurrent("a submon started on a family runs its latest as its mon's account lists it then, and stays on it once the latest moves", async () => {

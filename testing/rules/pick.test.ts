@@ -50,8 +50,17 @@ test("a model is picked exactly or by its family, which stays its latest; one hi
   }
 });
 
-test("a model of a vendor that hasn't listed any yet is taken as given", () => {
+test("a model of a vendor that hasn't listed any yet is taken as given, and stays on the pick's own vendor though another lists it, unless that one is named", () => {
   expect(moved("claude-sub:sonnet-7.1:low:slow", "model", "claude-api:sonnet-8")).toBe("claude-api:sonnet-8:low:slow");
+  for (const [to, on] of [["opus-7.1", "claude-api:opus-7.1:low:slow"], ["claude-sub:opus-7.1", "claude-sub:opus-7.1:low:slow"], ["claude-sub:opus", "claude-sub:latest-opus:low:slow"]]) {
+    expect(moved("claude-api:sonnet-8:low:slow", "model", to)).toBe(on);
+    expect(Pick.label(Pick.to_model(pick("claude-api:sonnet-8:low:slow"), to, OFFER) ?? pick("claude-sub:haiku-7::slow"))).toBe(on);
+  }
+});
+
+test("a pick moved to another model leaves its fast speed behind", () => {
+  expect(moved("openai-api:gpt-9-vega:low:fast", "model", "gpt-9-vega")).toBe("openai-api:gpt-9-vega:low:fast");
+  expect(moved("openai-api:gpt-9-lyra:low:fast", "model", "gpt-9-vega")).toBe("openai-api:gpt-9-vega:low:slow");
 });
 
 test("an effort is one its model has, or any where its vendor tells none, and default leaves it to the vendor", () => {
@@ -60,6 +69,7 @@ test("an effort is one its model has, or any where its vendor tells none, and de
   expect(moved("claude-sub:latest-opus:low:slow", "effort", "turbo")).toBe("No effort turbo on latest-opus; one of: default, low, medium, high.");
   expect(moved("claude-sub:haiku-7::slow", "effort", "low")).toBe("haiku-7 has no effort to set.");
   expect(moved("openai-api:gpt-9-vega:low:slow", "effort", "turbo")).toBe("openai-api:gpt-9-vega:turbo:slow");
+  expect(moved("openai-api:gpt-9-vega:xhigh:slow", "effort", "high")).toBe("openai-api:gpt-9-vega:high:slow");
 });
 
 test("a saved pick of a model no longer listed, or hidden since, stays as it was, and is told from one that is listed", () => {
