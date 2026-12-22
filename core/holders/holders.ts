@@ -53,6 +53,8 @@ type Link = { sock: net.Socket | null; tries: number; timer: Timer | null };
 // how long, at most, between tries to reach a holder that runs
 const RETRY = 5000;
 
+const FAILED_RETRY = 1000;
+
 // the variables a holder works with, from the server's
 const PASSED = ["PATH", "LANG", "SHELL", "SSH_AUTH_SOCK", "XDG_CONFIG_HOME", "XDG_DATA_HOME", "NODE_EXTRA_CA_CERTS"];
 
@@ -96,11 +98,15 @@ export namespace Holders {
   // a holder found at the server's start: linked to again if it runs,
   // else taken as gone
   export function adopt(id: string): void {
-    const linked = runner(id).holder(id);
-    if (linked !== null && alive(linked.holder)) {
-      link(id);
-    } else {
-      gone(id);
+    try {
+      const linked = runner(id).holder(id);
+      if (linked !== null && alive(linked.holder)) {
+        link(id);
+      } else {
+        gone(id);
+      }
+    } catch (err) {
+      relink_later(id, err);
     }
   }
 
@@ -162,10 +168,13 @@ export namespace Holders {
       Wire.send(sock, { $: "hello", ack: runner(id).holder(id)?.ack ?? 0 });
     });
     sock.on("data", Wire.lines(Wire.from_hold, (msg) => {
+      if (l.sock !== sock) {
+        return;
+      }
       try {
         got(id, sock, msg);
       } catch (err) {
-        console.error("monhive: holder " + id + ": " + err_why(err));
+        relink_later(id, err);
       }
     }));
     sock.on("error", () => {});
@@ -196,13 +205,24 @@ export namespace Holders {
       return;
     }
     l.tries += 1;
+    adopt_in(id, Math.min(RETRY, 100 * l.tries));
+  }
+
+  function relink_later(id: string, err: unknown): void {
+    console.error("monhive: holder " + id + ": " + err_why(err));
+    unlink(id);
+    adopt_in(id, FAILED_RETRY);
+  }
+
+  function adopt_in(id: string, wait: number): void {
+    const l = link_of(id);
     clearTimeout(l.timer ?? undefined);
     l.timer = setTimeout(() => {
       l.timer = null;
       if (l.sock === null) {
         adopt(id);
       }
-    }, Math.min(RETRY, 100 * l.tries));
+    }, wait);
   }
 
   // what its log holds past the last ack taken in, then its runner told
