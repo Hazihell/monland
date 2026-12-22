@@ -155,17 +155,16 @@ export function MemoryHead({ mon, at }: { mon: string; at: "pins" | "view" | "tr
       {name === "" ? null : <p className="lede">{name}'s context and memory.</p>}
       <Tabs value={at} render={<nav aria-label="Memory" />} className="mx-[calc(var(--gut)+1.375rem)] mb-2">
         <TabsList className="w-full max-w-88 group-data-horizontal/tabs:h-11">
-          <TabsTrigger value="pins" className={TAB} nativeButton={false} render={<Link to="/m/$mon/memory" params={{ mon }} replace />}>Pins</TabsTrigger>
-          <TabsTrigger value="view" className={TAB} nativeButton={false} render={<Link to="/m/$mon/tree" params={{ mon }} hash="view" replace />}>View</TabsTrigger>
-          <TabsTrigger value="tree" className={TAB} nativeButton={false} render={<Link to="/m/$mon/tree" params={{ mon }} replace />}>Tree</TabsTrigger>
+          <TabsTrigger value="pins" className={TAB_AREA} nativeButton={false} render={<Link to="/m/$mon/memory" params={{ mon }} replace />}>Pins</TabsTrigger>
+          <TabsTrigger value="view" className={TAB_AREA} nativeButton={false} render={<Link to="/m/$mon/tree" params={{ mon }} hash="view" replace />}>View</TabsTrigger>
+          <TabsTrigger value="tree" className={TAB_AREA} nativeButton={false} render={<Link to="/m/$mon/tree" params={{ mon }} replace />}>Tree</TabsTrigger>
         </TabsList>
       </Tabs>
     </>
   );
 }
 
-// as tall to a tap as the list it is in
-const TAB = "before:absolute before:inset-x-0 before:-inset-y-1";
+const TAB_AREA = "before:absolute before:inset-x-0 before:-inset-y-1";
 
 type Scope = MonId | "" | null;
 

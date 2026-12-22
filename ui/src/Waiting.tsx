@@ -37,7 +37,6 @@ function useAdd(mon: string): (w: { id: number; text: string }, answer?: string)
   };
 }
 
-// an item's own words, its links apart from a chip's
 export function Words({ text }: { text: string }): ReactNode {
   return <span className="[&_a:not([data-slot=badge])]:text-act-ink [&_a:not([data-slot=badge])]:underline [&_a:not([data-slot=badge])]:decoration-1 [&_a:not([data-slot=badge])]:underline-offset-[0.18em]"><Spans x={short_links(Md.md_spans(text))} /></span>;
 }

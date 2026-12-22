@@ -48,7 +48,6 @@ function Wait(): ReactNode {
   return <div className="relative flex-1"><Spinner className="absolute inset-x-0 top-[calc(var(--head-top)+6.75rem)] mx-auto text-muted-foreground" /></div>;
 }
 
-// the store's word to the owner, as a toast, one at a time
 function Note(): null {
   const banner = useMonhive((s) => s.banner);
   useEffect(() => {
@@ -277,8 +276,7 @@ function Tag({ name, note, calm }: { name: string; note: string; calm: boolean }
   );
 }
 
-// what is counted beside the face, level with its middle
-const CHIP = cn(buttonVariants({ variant: "outline", size: "sm" }), "touch-target col-start-2 row-start-1 min-w-11 bg-popover tabular-nums shadow-sm");
+const COUNT_CHIP = cn(buttonVariants({ variant: "outline", size: "sm" }), "touch-target col-start-2 row-start-1 min-w-11 bg-popover tabular-nums shadow-sm");
 
 // a mon's chat
 function Chat({ mon }: { mon: string }): ReactNode {
@@ -329,14 +327,14 @@ function Chat({ mon }: { mon: string }): ReactNode {
       <div className="chat relative flex min-h-0 flex-1 flex-col">
         <header className="top">
           <Back to="/" label="Back to your mons" />
-          {going > 0 && !panel ? <Link to="/m/$mon/running" params={{ mon }} className={cn(CHIP, "justify-self-start -translate-x-[calc(100%+0.5rem)]")} aria-label={going + " at work"}><PlayIcon /><b key={going} className={pop}>{going}</b></Link> : null}
+          {going > 0 && !panel ? <Link to="/m/$mon/running" params={{ mon }} className={cn(COUNT_CHIP, "justify-self-start -translate-x-[calc(100%+0.5rem)]")} aria-label={going + " at work"}><PlayIcon /><b key={going} className={pop}>{going}</b></Link> : null}
           {wider ? <Button {...face} aria-expanded={panel} onClick={() => panel_set(!shown)} /> : (
             <DropdownMenu open={menu} onOpenChange={(on, { reason }) => (on ? openMenu() : reason !== "item-press" && closeMenu())}>
               <DropdownMenuTrigger render={<Button {...face} />} />
               <Menu mon={mon} />
             </DropdownMenu>
           )}
-          {waits > 0 && !panel ? <Link to="/m/$mon/todo" params={{ mon }} className={cn(CHIP, "justify-self-end translate-x-[calc(100%+0.5rem)] text-act-ink")} aria-label={waits + " waiting on you"}><HandPalmIcon /><b key={waits} className={popWaits}>{waits}</b></Link> : null}
+          {waits > 0 && !panel ? <Link to="/m/$mon/todo" params={{ mon }} className={cn(COUNT_CHIP, "justify-self-end translate-x-[calc(100%+0.5rem)] text-act-ink")} aria-label={waits + " waiting on you"}><HandPalmIcon /><b key={waits} className={popWaits}>{waits}</b></Link> : null}
           <span ref={setHead} className="col-start-3 flex items-center justify-self-end" />
         </header>
         <Fragment key={mon}>

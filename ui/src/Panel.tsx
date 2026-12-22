@@ -76,7 +76,7 @@ export function RunList({ mon }: { mon: string }): ReactNode {
           <ItemContent className="min-w-0">
             <ItemTitle className={cn("line-clamp-2 wrap-anywhere in-[.panel]:text-sm", timer.$ !== "wake" && timer.label === "" && "font-mono text-[0.84em]")}>{timer.$ === "wake" ? timer.text : timer.label !== "" ? timer.label : timer.run.command}</ItemTitle>
             <ItemDescription>Next {clock(Date.parse(timer.at))}</ItemDescription>
-            <ItemDescription className="line-clamp-none"><Dots one parts={timer.cron === null ? ["Once" + timer_runs(timer)] : [<>cron <span className="font-mono text-xs">{timer.cron}</span></>, timer.zone + timer_runs(timer)]} /></ItemDescription>
+            <ItemDescription className="line-clamp-none"><Dots oneLine parts={timer.cron === null ? ["Once" + timer_runs(timer)] : [<>cron <span className="font-mono text-xs">{timer.cron}</span></>, timer.zone + timer_runs(timer)]} /></ItemDescription>
           </ItemContent>
           <Ask hint="Cancel" title="Cancel this timer?" verb="Cancel the timer" no="Keep it" yes={() => act({ $: "Unschedule", id: timer.id })}>
             <Button variant="outline" size="icon-lg" className="text-muted-foreground in-[.offline]:opacity-45" aria-label="Cancel the timer"><XIcon weight="bold" /></Button>
