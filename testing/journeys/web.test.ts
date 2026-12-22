@@ -225,6 +225,7 @@ test.concurrent("the owner opens a mon's todo list from its menu, ticks what it 
   await page.getByText("Write the notes", { exact: true }).click();
   await page.getByRole("textbox", { name: "The item" }).fill("Forget this");
   await page.getByRole("button", { name: "Cancel" }).click();
+  await page.getByRole("dialog", { name: "Edit the item" }).waitFor({ state: "detached" });
   await page.getByRole("button", { name: "Edit: Write the notes" }).press("Enter");
   await page.getByRole("textbox", { name: "The item" }).fill("Write the release notes");
   await page.getByRole("textbox", { name: "Its topic" }).fill("ops");
