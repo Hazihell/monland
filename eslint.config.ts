@@ -22,7 +22,12 @@ function module_of(file: string): string | null {
   return /^(core|features)\/[^/]+(?=\/)/.exec(file)?.[0] ?? null;
 }
 
+const KIT = "ui/src/kit/";
+
 function why_not(file: string, target: string): string | null {
+  if (file.startsWith(KIT) && !target.startsWith(KIT)) {
+    return "The kit knows nothing of the app: it imports only its own files in " + KIT + " and npm packages, such as Base UI and cva. What it needs from the app comes in as props or tokens.";
+  }
   const [from, to] = [file, target].map((f) => (f.startsWith("ui/src/") ? "ui/src" : f.split("/")[0]));
   const home = module_of(target);
   const entry = home === null ? null : home + "/" + path.posix.basename(home) + ".ts";
@@ -40,6 +45,9 @@ function why_not(file: string, target: string): string | null {
   }
   if (to === "ui/src" && ["core", "features", "ops"].includes(from)) {
     return "The server imports nothing from ui/src: what both use goes in lib/ or protocol/.";
+  }
+  if (target.startsWith(KIT) && !file.startsWith(KIT) && target !== KIT + "kit.ts") {
+    return "Import " + KIT + "kit.ts: from outside the kit, only its entry is imported. A piece it lacks is added there.";
   }
   if ((to === "core" || to === "features") && home === null) {
     return target + " sits in " + to + "/ itself: it goes in a module's folder, " + to + "/<module>/.";
@@ -60,7 +68,7 @@ const folders: Rule.RuleModule = {
       if (typeof spec !== "string" || !/^(\.|@\/kit\/)/.test(spec)) {
         return;
       }
-      const target = spec.startsWith("@/") ? "ui/src/" + spec.slice(2) : path.posix.join(path.posix.dirname(file), spec);
+      const target = spec.startsWith("@/") ? path.posix.join("ui/src", spec.slice(2)) : path.posix.join(path.posix.dirname(file), spec);
       const why = why_not(file, target);
       if (why !== null && allowed.has(target)) {
         seen.add(target);

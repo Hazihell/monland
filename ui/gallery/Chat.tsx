@@ -1,18 +1,13 @@
 import { CheckCircleIcon, FileTextIcon, PencilSimpleLineIcon, SpinnerIcon, TerminalWindowIcon, XIcon } from "@phosphor-icons/react";
 import type { ReactNode } from "react";
-import { Attachment, AttachmentAction, AttachmentActions, AttachmentContent, AttachmentDescription, AttachmentGroup, AttachmentMedia, AttachmentTitle } from "@/kit/ui/attachment";
-import { Avatar, AvatarFallback } from "@/kit/ui/avatar";
-import { Badge } from "@/kit/ui/badge";
-import { Bubble, BubbleContent } from "@/kit/ui/bubble";
-import { Button } from "@/kit/ui/button";
-import { CodeBlock, CodeBlockActions, CodeBlockContent, CodeBlockCopyButton, CodeBlockHeader, CodeBlockLine, CodeBlockTitle } from "@/kit/ui/code-block";
-import { Item, ItemActions, ItemContent, ItemDescription, ItemMedia, ItemTitle } from "@/kit/ui/item";
-import { Marker, MarkerContent, MarkerIcon } from "@/kit/ui/marker";
-import { Message, MessageAvatar, MessageContent, MessageFooter, MessageHeader } from "@/kit/ui/message";
-import { MessageScroller, MessageScrollerButton, MessageScrollerContent, MessageScrollerItem, MessageScrollerProvider, MessageScrollerViewport } from "@/kit/ui/message-scroller";
-import { Spinner } from "@/kit/ui/spinner";
-import { Trace, TraceCollapsible, TraceCollapsibleContent, TraceCollapsibleTrigger, TraceDescription, TraceIcon, TraceLine, TraceTitle } from "@/kit/ui/trace";
-import { useHighlightedCode } from "@/kit/ui/use-highlighted-code";
+import {
+  Attachment, AttachmentAction, AttachmentActions, AttachmentContent, AttachmentDescription, AttachmentGroup, AttachmentMedia, AttachmentTitle,
+  Avatar, AvatarFallback, Badge, Bubble, BubbleContent, Button, CodeBlock, CodeBlockActions, CodeBlockContent, CodeBlockCopyButton, CodeBlockHeader,
+  CodeBlockLine, CodeBlockTitle, Item, ItemActions, ItemContent, ItemDescription, ItemMedia, ItemTitle, Marker, MarkerContent, MarkerIcon, Message,
+  MessageAvatar, MessageContent, MessageFooter, MessageHeader, MessageScroller, MessageScrollerButton, MessageScrollerContent, MessageScrollerItem,
+  MessageScrollerProvider, MessageScrollerViewport, Spinner, Trace, TraceCollapsible, TraceCollapsibleContent, TraceCollapsibleTrigger,
+  TraceDescription, TraceIcon, TraceLine, TraceTitle, useHighlightedCode,
+} from "../src/kit/kit.ts";
 import { Line, Piece } from "./Piece.tsx";
 
 const CODE = 'const trip = await book("Lisbon", { nights: 2 });\nconsole.log(trip.total);';

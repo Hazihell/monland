@@ -1,18 +1,12 @@
 import { CaretRightIcon, CloudSlashIcon, HandPalmIcon, PushPinIcon, StopIcon, TerminalWindowIcon, WarningIcon } from "@phosphor-icons/react";
 import type { ReactNode } from "react";
-import { Alert, AlertAction, AlertDescription, AlertTitle } from "@/kit/ui/alert";
-import { Avatar, AvatarBadge, AvatarFallback, AvatarGroup, AvatarGroupCount, AvatarImage } from "@/kit/ui/avatar";
-import { Badge } from "@/kit/ui/badge";
-import { Button } from "@/kit/ui/button";
-import { Card, CardAction, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from "@/kit/ui/card";
-import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/kit/ui/collapsible";
-import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/kit/ui/empty";
-import { Item, ItemActions, ItemContent, ItemDescription, ItemGroup, ItemMedia, ItemSeparator, ItemTitle } from "@/kit/ui/item";
-import { Kbd, KbdGroup } from "@/kit/ui/kbd";
-import { Progress, ProgressLabel, ProgressValue } from "@/kit/ui/progress";
-import { Separator } from "@/kit/ui/separator";
-import { Spinner } from "@/kit/ui/spinner";
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/kit/ui/table";
+import {
+  Alert, AlertAction, AlertDescription, AlertTitle, Avatar, AvatarFallback, AvatarImage, Badge, Button,
+  Card, CardAction, CardContent, CardDescription, CardFooter, CardHeader, CardTitle, Collapsible, CollapsibleContent, CollapsibleTrigger, Empty,
+  EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle, Item, ItemActions, ItemContent, ItemDescription, ItemGroup, ItemMedia,
+  ItemSeparator, ItemTitle, Kbd, KbdGroup, Progress, ProgressLabel, ProgressValue, Separator, Spinner, Table, TableBody, TableCell, TableHead,
+  TableHeader, TableRow,
+} from "../src/kit/kit.ts";
 import { Line, Piece } from "./Piece.tsx";
 
 export function Surfaces(): ReactNode {
@@ -68,8 +62,7 @@ export function Surfaces(): ReactNode {
         <Line>
           <Avatar size="sm"><AvatarFallback>A</AvatarFallback></Avatar>
           <Avatar><AvatarImage src="/mark.svg" alt="" /><AvatarFallback>M</AvatarFallback></Avatar>
-          <Avatar size="lg"><AvatarFallback>A</AvatarFallback><AvatarBadge /></Avatar>
-          <AvatarGroup><Avatar><AvatarFallback>B</AvatarFallback></Avatar><Avatar><AvatarFallback>C</AvatarFallback></Avatar><AvatarGroupCount>+2</AvatarGroupCount></AvatarGroup>
+          <Avatar size="lg"><AvatarFallback>A</AvatarFallback></Avatar>
         </Line>
       </Piece>
       <Piece name="progress">

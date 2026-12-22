@@ -1,19 +1,10 @@
 import { ArrowUpIcon, GearSixIcon, MicrophoneIcon, PlusIcon, TrashIcon } from "@phosphor-icons/react";
 import type { ReactNode } from "react";
-import { Button } from "@/kit/ui/button";
-import { Checkbox } from "@/kit/ui/checkbox";
-import { Field, FieldContent, FieldDescription, FieldError, FieldGroup, FieldLabel, FieldLegend, FieldSet } from "@/kit/ui/field";
-import { Input } from "@/kit/ui/input";
-import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupInput, InputGroupText, InputGroupTextarea } from "@/kit/ui/input-group";
-import { Label } from "@/kit/ui/label";
-import { NativeSelect, NativeSelectOptGroup, NativeSelectOption } from "@/kit/ui/native-select";
-import { Slider } from "@/kit/ui/slider";
-import { Spinner } from "@/kit/ui/spinner";
-import { Switch } from "@/kit/ui/switch";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/kit/ui/tabs";
-import { Textarea } from "@/kit/ui/textarea";
-import { Toggle } from "@/kit/ui/toggle";
-import { ToggleGroup, ToggleGroupItem } from "@/kit/ui/toggle-group";
+import {
+  Button, Checkbox, Field, FieldContent, FieldDescription, FieldError, FieldGroup, FieldLabel, FieldLegend, FieldSet, Input, InputGroup,
+  InputGroupAddon, InputGroupButton, InputGroupInput, InputGroupText, InputGroupTextarea, Label, NativeSelect, NativeSelectOptGroup,
+  NativeSelectOption, Slider, Spinner, Switch, Tabs, TabsContent, TabsList, TabsTrigger, Textarea, ToggleGroup, ToggleGroupItem, buttonVariants,
+} from "../src/kit/kit.ts";
 import { Line, Piece } from "./Piece.tsx";
 
 const VARIANTS = ["default", "secondary", "outline", "ghost", "destructive", "link"] as const;
@@ -35,6 +26,7 @@ export function Controls(): ReactNode {
           <Button disabled>Disabled</Button>
           <Button disabled variant="secondary"><Spinner data-icon="inline-start" />Saving</Button>
           <Button variant="outline" aria-expanded>Expanded</Button>
+          <a href="#button" className={buttonVariants({ variant: "outline" })}>A link</a>
         </Line>
       </Piece>
       <Piece name="input">
@@ -123,15 +115,6 @@ export function Controls(): ReactNode {
             </Field>
           </FieldGroup>
         </FieldSet>
-      </Piece>
-      <Piece name="toggle">
-        <Line>
-          <Toggle>Off</Toggle>
-          <Toggle defaultPressed>On</Toggle>
-          <Toggle variant="outline">Outline</Toggle>
-          <Toggle variant="outline" defaultPressed>Outline, on</Toggle>
-          <Toggle disabled>Disabled</Toggle>
-        </Line>
       </Piece>
       <Piece name="toggle-group">
         <ToggleGroup aria-label="When to send" defaultValue={["steer"]}>

@@ -1,17 +1,12 @@
 import { ArchiveIcon, BrainIcon, GearSixIcon, ListChecksIcon } from "@phosphor-icons/react";
 import type { ReactNode } from "react";
-import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger } from "@/kit/ui/alert-dialog";
-import { Button } from "@/kit/ui/button";
-import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from "@/kit/ui/dialog";
-import { Drawer, DrawerClose, DrawerContent, DrawerDescription, DrawerFooter, DrawerHeader, DrawerTitle, DrawerTrigger } from "@/kit/ui/drawer";
 import {
-  DropdownMenu, DropdownMenuContent, DropdownMenuGroup, DropdownMenuItem, DropdownMenuLabel, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuSeparator,
-  DropdownMenuShortcut, DropdownMenuTrigger,
-} from "@/kit/ui/dropdown-menu";
-import { Field, FieldLabel } from "@/kit/ui/field";
-import { Input } from "@/kit/ui/input";
-import { toast } from "@/kit/ui/toast";
-import { Tooltip, TooltipContent, TooltipTrigger } from "@/kit/ui/tooltip";
+  AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader,
+  AlertDialogTitle, AlertDialogTrigger, Button, Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle,
+  DialogTrigger, Drawer, DrawerClose, DrawerContent, DrawerDescription, DrawerFooter, DrawerHeader, DrawerTitle, DrawerTrigger, DropdownMenu,
+  DropdownMenuContent, DropdownMenuGroup, DropdownMenuItem, DropdownMenuLabel, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuSeparator,
+  DropdownMenuShortcut, DropdownMenuTrigger, Field, FieldLabel, Input, Tooltip, TooltipContent, TooltipTrigger, toast,
+} from "../src/kit/kit.ts";
 import { Line, Piece } from "./Piece.tsx";
 
 export function Overlays(): ReactNode {
