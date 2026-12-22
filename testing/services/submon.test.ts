@@ -256,10 +256,12 @@ test("a record a later version left in a status this one doesn't know is refused
   expect(Submon.list(mon).map((x) => x.id)).toEqual([other.id]);
 });
 
-test("a run a later version left in a status this one doesn't know is refused, saying so", () => {
-  const s = submon("later-run");
+test("a run a later version left in a status this one doesn't know is refused, saying so, its submon left out of the mon's list", () => {
+  const mon = mon_id("later2");
+  const [s, other] = [submon("later-run", "mon", null, mon), submon("run-today", "mon", null, mon)];
   Disk.open().query("update submon_runs set status = 'paused' where submon = ?").run(s.id);
   expect(() => Submon.runs(s.id)).toThrow("this version can't read the row " + s.id + " of submon_runs: status \"paused\"");
+  expect(Submon.list(mon).map((x) => x.id)).toEqual([other.id]);
   expect(Submon.task(s.id)).toBe("the task");
 });
 
@@ -269,4 +271,12 @@ test("a submon's end is taken in though its lead's record can't be read", () => 
   Disk.open().query("update submons set status = 'paused' where id = ?").run(lead.id);
   told(w, 1, { k: "end", ok: true, text: "Merged." });
   expect(Submon.get(w.id)?.status).toBe("done");
+});
+
+test("a message a later version kept in a mode this one doesn't know still runs its submon again once its run ends", () => {
+  const s = submon("later-mode");
+  Submon.say({ id: s.id + "/m1", submon: s.id, text: "And the tests.", mode: "steer", at: 1 });
+  Disk.open().query("update submon_messages set mode = 'urgent' where submon = ?").run(s.id);
+  expect(told(s, 1, { k: "end", ok: true, text: "Done." }).map((f) => f.do)).toEqual(["over", "next"]);
+  expect(Submon.run(s.id)).toMatchObject({ n: 2, message: "And the tests.", status: "running" });
 });

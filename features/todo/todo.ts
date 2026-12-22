@@ -47,6 +47,8 @@ const MON_TODO = new RegExp("^/api/mons/(" + MON_ID + ")/todo$");
 
 const HEAD = "Your todo list's open, doing and waiting items, as id|state|text, done ones left out (the todo tool changes it):";
 
+const UNREADABLE = "A later version of Monhive wrote this todo list and this one can't read it, so it can't be shown or changed.";
+
 const WATCHERS: Array<(whose: string) => void> = [];
 
 let MADE = false;
@@ -60,18 +62,12 @@ function opened() {
   return db;
 }
 
-function rows(whose: string): unknown[] {
-  return opened().query("select * from todos where whose = ?").all(whose);
-}
-
-function read_row(x: unknown): z.infer<typeof ROW> {
-  return Disk.row("todos", ROW, x);
-}
-
 // next: the id the next item gets; an id is never given again, so one an
-// mon or a page still holds can't name an item added since
-function read(whose: string): { items: Item[]; next: number } {
-  return rows(whose).map(read_row)[0] ?? { items: [], next: 1 };
+// mon or a page still holds can't name an item added since; null: a list
+// this version can't read
+function read(whose: string): z.infer<typeof ROW> | null {
+  const stored = opened().query("select * from todos where whose = ?").all(whose);
+  return stored.length === 0 ? { items: [], next: 1 } : Disk.readable(stored, (x) => Disk.row("todos", ROW, x))[0] ?? null;
 }
 
 function line(item: Item): string {
@@ -117,7 +113,7 @@ function kept(item: Item, given: Fields): Item | string {
 export namespace Todo {
 
   export function items(whose: string): Item[] {
-    return Disk.readable(rows(whose), read_row)[0]?.items ?? [];
+    return read(whose)?.items ?? [];
   }
 
   // fn: told whose list each change is to, made by its mon or the owner
@@ -126,7 +122,11 @@ export namespace Todo {
   }
 
   export function change(whose: string, args: Change): Item[] | string {
-    const { items: all, next } = read(whose);
+    const list = read(whose);
+    if (list === null) {
+      return UNREADABLE;
+    }
+    const { items: all, next } = list;
     const given = args.items ?? [];
     if (given.length > MOST || (args.ids?.length ?? 0) > MOST) {
       return "At most " + MOST + " items a call.";

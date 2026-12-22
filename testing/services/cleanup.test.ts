@@ -217,6 +217,18 @@ test("the sweep spares the worktree of a submon whose record a later version lef
   expect(fs.existsSync(dir)).toBe(true);
 });
 
+test("a mon whose todo list a later version wrote keeps no other mon from being asked", () => {
+  const [later, today] = [mon_add(), mon_add()];
+  Todo.change(later, { action: "add", items: [{ text: "Ship it" }] });
+  Disk.open().query("update todos set items = json_set(items, '$[0].state', 'blocked') where whose = ?").run(later);
+  const [s, first] = [submon(today, null), submon(later, null)];
+  [s, first].forEach((x) => fs.writeFileSync(path.join(x.worktree, "notes.txt"), "kept\n"));
+  Disk.open().query("update submons set made = made + 1000 where id = ?").run(first.id);
+
+  tick();
+  expect(Todo.items(today).map((i) => i.text)).toEqual(["Archive submon " + s.name + "? It holds 1 file (5 B) kept nowhere else."]);
+});
+
 test("with worktree_days 0 the sweep removes no scratch worktree", () => {
   const home = DeviceTools.mon_dir(mon_add());
   const r = repo();

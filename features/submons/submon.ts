@@ -82,7 +82,7 @@ type Say = { id: string; submon: SubmonId; text: string; mode: Mode; at: number 
 
 type Sent = SubmonDetail["messages"][number];
 
-const SAY_ROW: z.ZodType<Sent> = z.object({ id: z.string(), text: z.string(), mode: z.enum(["queue", "steer", "answer"]), heard: z.literal([-1, 0, 1]), at: z.number() });
+const SAY_ROW: z.ZodType<Sent> = z.object({ id: z.string(), text: z.string(), mode: z.enum(["queue", "steer", "answer"]).catch("steer"), heard: z.literal([-1, 0, 1]), at: z.number() });
 
 const RUN_JOB = z.looseObject({ device: z.string().brand<"DeviceName">(), command: z.string(), tell: z.number(), failed: z.number(), told: z.boolean(), owed: z.string().nullable() });
 const TIMER: z.ZodType<Timer> = z.looseObject({ id: z.string().brand<"TimerId">(), text: z.string(), at: z.string(), cron: z.string().nullable(), zone: z.string(), run: RUN_JOB.optional() });
@@ -205,6 +205,12 @@ export namespace Submon {
     return Disk.row("submons", SUBMON_ROW, x);
   }
 
+  function read_with_run(x: unknown): Submon {
+    const s = read(x);
+    run(s.id);
+    return s;
+  }
+
   export function id_of(id: string): SubmonId | null {
     const row = opened().query("select id from submons where id = ?").get(id);
     return row === null ? null : ID_ROW.parse(row).id;
@@ -216,13 +222,13 @@ export namespace Submon {
   }
 
   export function readable(id: SubmonId): Submon | null {
-    return Disk.readable(opened().query("select * from submons where id = ?").all(id), read)[0] ?? null;
+    return Disk.readable(opened().query("select * from submons where id = ?").all(id), read_with_run)[0] ?? null;
   }
 
   // a mon's submons not archived, or everyone's, newest first, those this
-  // version can't read left out
+  // version can't read, or whose latest run it can't, left out
   export function list(mon: MonId | null): Submon[] {
-    return Disk.readable(opened().query("select * from submons where (? is null or mon = ?) and archived = 0 order by made desc").all(mon, mon), read);
+    return Disk.readable(opened().query("select * from submons where (? is null or mon = ?) and archived = 0 order by made desc").all(mon, mon), read_with_run);
   }
 
   export function worktrees(): string[] {
@@ -512,12 +518,12 @@ export namespace Submon {
 
   // a submon's schedules, soonest first
   export function timers(submon: SubmonId): Timer[] {
-    return all_timers().filter((r) => r.submon === submon).map((r) => r.timer);
+    return all_timers(submon).map((r) => r.timer).sort((a, b) => Date.parse(a.at) - Date.parse(b.at));
   }
 
-  function all_timers(): Array<z.infer<typeof TIMER_ROW>> {
-    const rows = opened().query("select t.id, t.submon, t.timer, s.mon from submon_timers t join submons s on s.id = t.submon").all();
-    return Disk.readable(rows, (x) => Disk.row("submon_timers", TIMER_ROW, x)).sort((a, b) => Date.parse(a.timer.at) - Date.parse(b.timer.at));
+  function all_timers(submon: SubmonId | null): Array<z.infer<typeof TIMER_ROW>> {
+    const rows = opened().query("select t.id, t.submon, t.timer, s.mon from submon_timers t join submons s on s.id = t.submon where ? is null or t.submon = ? order by t.rowid").all(submon, submon);
+    return Disk.readable(rows, (x) => Disk.row("submon_timers", TIMER_ROW, x));
   }
 
   export function timed(submon: SubmonId, t: Timer): void {
@@ -531,8 +537,8 @@ export namespace Submon {
 
   // when the next schedule of any submon comes; null: none
   export function next_due(): number | null {
-    const next = all_timers()[0];
-    return next === undefined ? null : Date.parse(next.timer.at);
+    const all = all_timers(null).map((r) => Date.parse(r.timer.at));
+    return all.length === 0 ? null : Math.min(...all);
   }
 
   // the schedules due at at, each kept as its next time (or gone) and its
@@ -540,7 +546,7 @@ export namespace Submon {
   // kept twice
   export function due(at: number): Effect[] {
     const db = opened();
-    return db.transaction(() => all_timers().filter((r) => Date.parse(r.timer.at) <= at).flatMap(({ id, mon, submon, timer }) => {
+    return db.transaction(() => all_timers(null).filter((r) => Date.parse(r.timer.at) <= at).flatMap(({ id, mon, submon, timer }) => {
       const next = timer_fired(timer, at, true);
       if (next === null) {
         db.query("delete from submon_timers where id = ?").run(id);
