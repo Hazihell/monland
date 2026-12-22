@@ -152,7 +152,7 @@ test.concurrent("a model hidden in Settings is offered no more to pick, one list
   expect((await k.api("POST", "/api/settings", { version, set: { hidden_models: "sonnet-7.1,haiku-7.1" }, keys: {} })).status).toBe(200);
 
   expect(await ran(k, "hidden")).toBe("claude-sonnet-7-1");
-  expect(await pick(k, "claude-api", "haiku-7.1")).toBe("No model haiku-7.1 on claude-api; one of: latest-default, latest-opus, latest-sonnet, latest-haiku, opus-7.1, sonnet-7.");
+  expect(await pick(k, "claude-api", "haiku-7.1")).toBe("No model haiku-7.1 on claude-api; one of: latest-opus, opus-7.1, sonnet-7.");
   await fake.list("claude-api", own, ["claude-opus-7-2", "claude-haiku-7-1"]);
   await lists(k, "POST");
   expect(await pick(k, "claude-api", "opus-7.2")).toBeUndefined();

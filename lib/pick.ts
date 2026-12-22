@@ -96,14 +96,15 @@ export namespace Pick {
     return name + " has no effort " + effort + (model.efforts === null || model.efforts.length === 0 ? ", nor any other" : "; one of " + model.efforts.join(", "));
   }
 
-  // what a vendor offers for a new pick: its families, then its models
+  // what a vendor offers for a new pick: its families, then its models, none
+  // hidden nor one that stands for a hidden one
   export function models(vendors: Vendor[], { hidden, listed }: Shown): Array<[Vendor, Choice, Model]> {
     return vendors.flatMap((vendor) => {
       const { models, latest } = listed[vendor] ?? { models: [], latest: {} };
       const families = Object.keys(latest).flatMap((family): Array<[Vendor, Choice, Model]> => {
         const model: Choice = { $: "latest", family };
         const row = found({ vendor, model }, { listed });
-        return row === undefined ? [] : [[vendor, model, row]];
+        return row === undefined || hidden.includes(row.label) ? [] : [[vendor, model, row]];
       });
       return [...families, ...models.filter((m) => !hidden.includes(m.label)).map((m): [Vendor, Choice, Model] => [vendor, { $: "exact", label: m.label }, m])];
     });
