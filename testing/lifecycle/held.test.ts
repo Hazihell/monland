@@ -216,7 +216,7 @@ test.concurrent("claude code: its process killed under a mon's turn ends it with
     await k.tell(t + ": go");
     await until("the request after its call", async () => (await fake.seen(t + ": go")).length === 2);
     const parents = [k.proc?.pid, ...turns(k)];
-    const code = await until("its Claude Code", () => procs().find((p) => /\/claude(\s|$)/.test(p.cmd) && parents.includes(p.ppid)));
+    const code = await until("its Claude Code", () => procs().find((p) => /\/claude\s.*--model/.test(p.cmd) && parents.includes(p.ppid)));
     process.kill(code.pid, "SIGKILL");
     await until("its end", async () => (await since(k, t + ": go")).some((m) => m.kind === "note"), 25000);
   });
@@ -329,7 +329,7 @@ test.concurrent("claude code: its process killed mid device call under a mon's t
     await k.tell(t + ": go");
     await until("the command running", () => sleeping(t));
     const parents = [k.proc?.pid, ...turns(k)];
-    process.kill((await until("its Claude Code", () => procs().find((p) => /\/claude(\s|$)/.test(p.cmd) && parents.includes(p.ppid)))).pid, "SIGKILL");
+    process.kill((await until("its Claude Code", () => procs().find((p) => /\/claude\s.*--model/.test(p.cmd) && parents.includes(p.ppid)))).pid, "SIGKILL");
     await until("its end", async () => (await since(k, t + ": go")).some((m) => m.kind === "note"), 25000);
     await until("the command stopped", () => !sleeping(t));
   });
