@@ -17,10 +17,14 @@ function sign_in_form(to: string): string {
 }
 
 // a device's sign-in (login: the hash of its key), or the browser
-// sign-in code of `monhive serve login` (tries: its wrong ones so far)
-const TICKET = z.object({ login: z.string().brand<"LoginHash">().nullable(), what: z.string(), tries: z.number().optional() });
+// sign-in code of `monhive serve login` (tries: its wrong ones so far),
+// stored with no login
+type Ticket = { $: "device"; login: LoginHash; what: string } | { $: "code"; tries: number };
 
-type Ticket = z.infer<typeof TICKET>;
+const TICKET = z.union([
+  z.object({ login: z.string().brand<"LoginHash">(), what: z.string() }).transform((t): Ticket => ({ $: "device", ...t })),
+  z.object({ login: z.null(), tries: z.number() }).transform(({ tries }): Ticket => ({ $: "code", tries })),
+]);
 
 const TICKET_ROW = z.object({ hash: z.string(), data: Disk.json(TICKET) });
 
@@ -105,11 +109,11 @@ export namespace Owner {
     return Buffer.from(crypto.getRandomValues(new Uint8Array(32))).toString("base64url");
   }
 
-  function ticket_of(data: Ticket): string {
+  function ticket_of(login: LoginHash, what: string): string {
     const db = open();
     const token = random();
     db.query("delete from tickets where expires < ?").run(Date.now());
-    db.query("insert into tickets values (?, ?, ?)").run(hash(token), JSON.stringify(data), Date.now() + LINK);
+    db.query("insert into tickets values (?, ?, ?)").run(hash(token), JSON.stringify({ login, what }), Date.now() + LINK);
     return token;
   }
 
@@ -206,7 +210,7 @@ export namespace Owner {
         }
         const login = login_hash(key);
         const what = text_of(get(body, "what"), "a device").replace(/[^\w .,:@()-]/g, "").slice(0, 80);
-        const ticket = ticket_of({ login, what });
+        const ticket = ticket_of(login, what);
         return Response.json({ ticket, code: code(login) });
       }
       case "/auth": {
@@ -218,7 +222,7 @@ export namespace Owner {
           return page_login("", "/");
         }
         const link = ticket_read(t, false);
-        if (link === null || link.login === null) {
+        if (link?.$ !== "device") {
           return page("This sign-in link expired", "Start the device again for a new one.");
         }
         return owner ? page_confirm(t, link.what, "") : page_login("", url.pathname + url.search, "Sign in this browser first");
@@ -300,7 +304,7 @@ export namespace Owner {
       return login(req, typed, relative(field("to")));
     }
     const link = ticket_read(t, false);
-    if (link === null || link.login === null || !is(req)) {
+    if (link?.$ !== "device" || !is(req)) {
       return page("This sign-in link expired", "Start the device again for a new one.");
     }
     if (typed !== code(link.login)) {
@@ -323,7 +327,8 @@ export namespace Owner {
     const used = live !== null && typed.length === 6 && db.query("delete from tickets where hash = ? and expires >= ? returning 1").get(hash(LOGIN + typed), Date.now()) !== null;
     if (!used) {
       const missed = live === null ? null : db.query("update tickets set data = json_set(data, '$.tries', (data ->> 'tries') + 1) where hash = ? returning *").get(live.hash);
-      if (live !== null && missed !== null && (read_ticket(missed).data.tries ?? 0) >= TRIES) {
+      const ticket = missed === null ? null : read_ticket(missed).data;
+      if (live !== null && ticket?.$ === "code" && ticket.tries >= TRIES) {
         db.query("delete from tickets where hash = ?").run(live.hash);
         return page_login(TRIES + " wrong codes: this sign-in code works no more. Run <code>monhive serve login</code> again for a new one.", to);
       }

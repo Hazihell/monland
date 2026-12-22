@@ -1,17 +1,32 @@
 import "../home.ts";
 import { expect, spyOn, test } from "bun:test";
 import { Owner } from "../../core/auth/auth.ts";
+import { get, text_of } from "../../lib/json.ts";
 
 const URL = "http://127.0.0.1:8788/api/mons";
 
-async function signed_in(): Promise<string> {
+// the code `monhive serve login` prints
+function code_new(): string {
   const log = spyOn(console, "log").mockImplementation(() => {});
   Owner.cli();
   const code = /Sign-in code: (\d{6})/.exec(String(log.mock.calls[0][0]))?.[1] ?? "";
   log.mockRestore();
-  const res = await Owner.http(new Request("http://127.0.0.1:8788/auth", { method: "POST", body: new URLSearchParams({ code, to: "/" }) }));
+  return code;
+}
+
+function typed(fields: Record<string, string>, cookie = ""): Promise<Response | null> {
+  return Owner.http(new Request("http://127.0.0.1:8788/auth", { method: "POST", headers: { cookie }, body: new URLSearchParams(fields) }));
+}
+
+function cookie_of(res: Response | null): string {
   return /^monhive=([^;]+)/.exec(res?.headers.get("set-cookie") ?? "")?.[1] ?? "";
 }
+
+async function signed_in(): Promise<string> {
+  return cookie_of(await typed({ code: code_new(), to: "/" }));
+}
+
+const wrong = (code: string) => (code === "000000" ? "111111" : "000000");
 
 test("a login's token under the cookie of the app's old name signs nothing in", async () => {
   const value = await signed_in();
@@ -24,4 +39,32 @@ test("signing out clears the cookie and the login", async () => {
   const res = await Owner.http(new Request("http://127.0.0.1:8788/api/logout", { method: "POST", headers: { cookie: "monhive=" + value } }));
   expect(res?.headers.getSetCookie()).toEqual(["monhive=; Path=/; Max-Age=0"]);
   expect(Owner.is(new Request(URL, { headers: { cookie: "monhive=" + value } }))).toBe(false);
+});
+
+test("a sign-in code signs one browser in, once, and works no more after 5 wrong ones", async () => {
+  const once = code_new();
+  expect((await typed({ code: once, to: "/m/x" }))?.headers.get("location")).toBe("/m/x");
+  expect(cookie_of(await typed({ code: once, to: "/" }))).toBe("");
+
+  const code = code_new();
+  for (let k = 1; k < 5; k++) {
+    expect(await (await typed({ code: wrong(code), to: "/" }))?.text()).toContain("That code didn't sign in.");
+  }
+  expect(await (await typed({ code: wrong(code), to: "/" }))?.text()).toContain("5 wrong codes: this sign-in code works no more.");
+  expect(cookie_of(await typed({ code, to: "/" }))).toBe("");
+});
+
+test("a device is signed in by the owner typing the code it shows, and its link opens no browser's sign-in", async () => {
+  const key = "k".repeat(43);
+  const asked = await Owner.http(new Request("http://127.0.0.1:8788/api/login", { method: "POST", body: JSON.stringify({ key, what: "the device box" }) }));
+  const link: unknown = await asked?.json();
+  const [ticket, code] = [text_of(get(link, "ticket")), text_of(get(link, "code"))];
+  const owner = "monhive=" + (await signed_in());
+  const signed = () => Owner.is(new Request(URL, { headers: { authorization: "Bearer " + key } }));
+
+  expect(await (await typed({ t: ticket, code: wrong(code) }, owner))?.text()).toContain("That code didn't match.");
+  expect(await (await typed({ t: ticket, code }))?.text()).toContain("This sign-in link expired");
+  expect(signed()).toBe(false);
+  expect(await (await typed({ t: ticket, code }, owner))?.text()).toContain("go back to the device box.");
+  expect(signed()).toBe(true);
 });
