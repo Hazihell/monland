@@ -11,7 +11,8 @@ import { Answers, ToChat } from "./Waiting.tsx";
 
 type Send = (args: Record<string, unknown>) => Promise<boolean>;
 
-type Tick = { id: number; state: Exclude<Item["state"], "waiting"> };
+// over: the list it still shows over once sent, null while it's sent
+type Tick = { id: number; state: Exclude<Item["state"], "waiting">; over: Item[] | null };
 
 // a screen with no hover has no pointer to leave the list, though its
 // browser may send a mouse's pointerleave all the same
@@ -21,7 +22,8 @@ const SAYS: Record<Item["state"], string> = { open: "Open: ", doing: "Doing: ", 
 
 // a tick shows as soon as it is made, and holds while it is sent: a list
 // that comes meanwhile doesn't take it back. The list a change answers with
-// shows till the next one comes
+// shows till the next one comes; one that came before the answer may be the
+// newer of the two, so it stays, with the tick over it till the next
 export function useTodo(server: Item[], url: string): [Item[], Send] {
   const [ours, setOurs] = useState<{ base: Item[]; items: Item[] } | null>(null);
   const [ticks, setTicks] = useState<Tick[]>([]);
@@ -30,24 +32,27 @@ export function useTodo(server: Item[], url: string): [Item[], Send] {
     now.current = server;
   });
   const base = ours?.base === server ? ours.items : server;
-  const all = ticks.length === 0 ? base : base.map((i) => {
-    const t = ticks.findLast((x) => x.id === i.id);
+  const on = ticks.filter((t) => t.over === null || t.over === server);
+  const all = on.length === 0 ? base : base.map((i) => {
+    const t = on.findLast((x) => x.id === i.id);
     return t === undefined ? i : { ...i, state: t.state };
   });
   const send: Send = async (args) => {
     const one = args.action === "update" && Array.isArray(args.items) && args.items.length === 1 ? (args.items[0] as Partial<Tick>) : null;
-    const tick = one?.id !== undefined && one.state !== undefined ? { id: one.id, state: one.state } : null;
+    const tick = one?.id !== undefined && one.state !== undefined ? { id: one.id, state: one.state, over: null } : null;
     if (tick !== null) {
       setTicks((t) => [...t, tick]);
     }
+    const was = now.current;
     const out = await post(url, args);
+    const list = now.current;
     if (tick !== null) {
-      setTicks((t) => t.filter((x) => x !== tick));
+      setTicks((t) => [...t.filter((x) => x !== tick && (x.over === null || x.over === list)), ...(out.ok === true && list !== was ? [{ ...tick, over: list }] : [])]);
     }
     if (out.ok !== true) {
       note(text_of(out.error, "Could not change the list."));
     }
-    setOurs(out.ok === true ? { base: now.current, items: out.todo as Item[] } : null);
+    setOurs(out.ok === true && list === was ? { base: list, items: out.todo as Item[] } : null);
     return out.ok === true;
   };
   return [all, send];

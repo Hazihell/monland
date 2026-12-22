@@ -389,6 +389,36 @@ test.concurrent("on a wide screen the owner's tick holds while it is sent though
   await k.kill();
 });
 
+test.concurrent("a tick answered after the mon's newer list came leaves that list on the screen, ticked", async () => {
+  const k = await Monhive.up();
+  const url = "/api/mons/" + k.mon + "/todo";
+  await k.api("POST", url, { action: "add", items: [{ text: "Write the report" }, { text: "Check the tests" }] });
+  const page = await phone(k, true);
+  await page.goto(k.url + "/m/" + k.mon + "/todo");
+  let release = () => {};
+  const held = new Promise<void>((r) => (release = r));
+  await page.route("**" + url, async (route) => {
+    const response = await route.fetch();
+    await held;
+    await route.fulfill({ response });
+  });
+
+  await page.getByRole("button", { name: "Open: Check the tests" }).tap();
+  await until("the tick is in", async () => ((await k.api("POST", url, { action: "show" })).json.todo as Array<{ state: string }>)[1].state === "done");
+  await k.api("POST", url, { action: "add", items: [{ text: "Tag the release" }] });
+  await page.getByText("Tag the release", { exact: true }).waitFor();
+  const answered = page.waitForResponse("**" + url);
+  release();
+  await (await answered).finished();
+  await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+
+  expect(await page.getByText("Tag the release", { exact: true }).count()).toBe(1);
+  expect(await page.getByRole("button", { name: "Open: Check the tests" }).count()).toBe(0);
+  await k.api("POST", url, { action: "update", items: [{ id: 2, state: "open" }] });
+  await page.getByRole("button", { name: "Open: Check the tests" }).waitFor();
+  await k.kill();
+});
+
 test.concurrent("on a wide screen what the owner ticks folds away once the pointer or the keyboard leaves the list, and not while either is on it", async () => {
   const k = await Monhive.up();
   await k.api("POST", "/api/mons/" + k.mon + "/todo", { action: "add", items: [{ text: "Write the report" }, { text: "Check the tests" }, { text: "Ship the build" }] });
