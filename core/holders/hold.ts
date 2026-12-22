@@ -15,13 +15,14 @@ import { read_json } from "../write/write.ts";
 import { Setup } from "../workspace/workspace.ts";
 import { IMG, LIMITS, MCP, PICK, SHARED, Wire, type Calling, type Ev, type Outbox, type Told, type ToHold } from "../../protocol/hold.ts";
 
-type Asked = Omit<Given, "server" | "steer" | "used" | "repick" | "cached">;
+type Asked = Omit<Given, "server" | "steer" | "used" | "window" | "repick" | "cached">;
 
 const ASKED: z.ZodType<Asked> = z.intersection(PICK, z.looseObject({
+  name: z.string(), falls: z.array(PICK.and(z.looseObject({ name: z.string() }))),
   system: z.string(), own: z.string().optional(), blocks: z.array(z.object({ text: z.string(), mark: z.boolean() })), imgs: z.array(IMG).optional(), searches: z.number(),
   patient: z.boolean().optional(), yields: z.string().optional(), probe: z.boolean().optional(), fallback: z.boolean().optional(), no_wait: z.boolean().optional(),
   limits: z.number().optional(), who: z.string().optional(), account: z.string().optional(),
-})).transform((ask) => ({ ...ask, effort: ask.effort || null }));
+})).transform((ask) => ({ ...ask, effort: ask.effort || null, falls: ask.falls.map((f) => ({ ...f, effort: f.effort || null })) }));
 
 const TURN = z.object({ ask: ASKED, notes: z.record(z.string(), z.array(z.string())), shared: z.object({ ai: SHARED, limits: LIMITS }) });
 
@@ -223,7 +224,7 @@ export namespace Hold {
       taken   : [],
     };
     const shared = () => h.emit({ k: "shared", ai: AskAI.changed(), limits: Limit.changed() });
-    const call = AskAI.ask({ ...t.ask, server: mcp.url, steer, cached: (line, tokens) => h.emit({ k: "used", tokens, line }) }, (ev) => {
+    const call = AskAI.ask({ ...t.ask, server: mcp.url, steer, window: (vendor, model, tokens) => h.emit({ k: "window", vendor, model, tokens }), cached: (line, tokens) => h.emit({ k: "used", tokens, line }) }, (ev) => {
       if (ev.$ === "Delta") {
         if (h.conn === null) {
           h.unsent.push({ seq: h.out.seq, ev });

@@ -1,5 +1,5 @@
 import type { Done } from "../lib/import.ts";
-import type { Fall, SentPick, Vendor } from "../lib/pick.ts";
+import type { Listed, Offer, SentPick, Vendor } from "../lib/pick.ts";
 import type { DeviceName, MonId, SubmonId, TokenId } from "../lib/ids.ts";
 import type { StoredTimer } from "../lib/timer.ts";
 import type { Told } from "./hold.ts";
@@ -30,12 +30,12 @@ export type Limited = "limit" | null;
 // a submon as the app lists it: task, its first run's message; model
 // ("": its account's default) and effort ("": the model's), as names a
 // person reads; until, the reset of the usage limit it waits on; meter,
-// how full its context was at its latest request (null: none yet); last,
-// its latest line, and tool, whether that is a tool call's; started and
-// ended, its latest run's; at, when its record last changed; script: the
-// token's name of the script that started it ("": its mon); parent: the
-// id of the lead that started it ("": its mon); next, when its next
-// schedule comes (null: it has none)
+// how full its context was at its latest request (null: none yet, or its
+// window isn't known); last, its latest line, and tool, whether that is a
+// tool call's; started and ended, its latest run's; at, when its record
+// last changed; script: the token's name of the script that started it
+// ("": its mon); lead: the id of the lead that started it ("": its mon);
+// next, when its next schedule comes (null: it has none)
 export type SubmonRow = {
   id: SubmonId; name: string; mon: MonId; lead: SubmonId | ""; branch: string; task: string; model: string; effort: string; script: string;
   status: SubmonStatus; limited: Limited; until: number | null; meter: Meter | null; last: string; tool: boolean; started: number; ended: number | null; at: number; untold: boolean; next: number | null;
@@ -88,12 +88,7 @@ type ByRun = {
   sent      : number[];
 };
 
-type Offered = {
-  pick      : SentPick | null;
-  vendors   : Vendor[];
-  models    : string[];
-  profiles? : Record<string, Fall[]>;
-};
+type Offered = { pick: SentPick | null } & Offer;
 
 type ChatSet = {
   timers    : StoredTimer[];
@@ -112,7 +107,7 @@ type ServerSays = {
 
 export type State = Turning & ByRun & Offered & ChatSet & ServerSays;
 
-export type Conversation = { from: number; used: number; tokens: number; window: number; model: string; guess: boolean };
+export type Conversation = { model: string; guess: boolean; meter: Meter | null };
 
 export type McpSwitch = { name: string; on: boolean };
 
@@ -167,7 +162,7 @@ export type FromDevice =
   | { $: "done"; mon: MonId; text: string; tag?: string; ok?: boolean; submon?: SubmonId }
   | { $: "out"; request: string; out: Out };
 
-export const WIRE = 9;
+export const WIRE = 10;
 
 export const PING  = 10000;
 
@@ -244,7 +239,11 @@ export type SettingRow = {
 
 export type KeyRow = { name: string; from: SettingFrom; tail: string };
 
-export type SettingsPage = { version: string; release: string; settings: SettingRow[]; keys: KeyRow[]; profiles: Record<string, string[]> | null; error: string | null; none: string | null };
+export type SettingsPage = { version: string; release: string; settings: SettingRow[]; keys: KeyRow[]; profiles: Record<string, string[]> | null; models: ModelsPage; error: string | null; none: string | null };
+
+export type ListedRow = Listed & { vendor: Vendor; account: string; at: number | null; error: string | null; reading: boolean };
+
+export type ModelsPage = { lists: ListedRow[]; offer: Offer };
 
 // a mon as its settings read and save it
 export type MonSettings = {
@@ -278,5 +277,6 @@ export type Api = {
   "/api/tokens"          : ListedToken[];
   "/api/signins"         : SignInLine[];
   "/api/settings"        : SettingsPage;
+  "/api/models"          : ModelsPage;
   "/api/webpush"         : { key: string | null; on: boolean };
 };

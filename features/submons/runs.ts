@@ -29,12 +29,12 @@ import { Browser, MEDIA, Setup, type Loss, Worktree } from "../../core/workspace
 import { call_gist, call_parse } from "../../lib/call.ts";
 import { z } from "zod";
 import { Hold, Holders, type Holder } from "../../core/holders/holders.ts";
-import { Limit, Model } from "../../core/model/model.ts";
+import { Limit, Model, Models } from "../../core/model/model.ts";
 import { err_why } from "../../lib/err.ts";
 import { Owner } from "../../core/auth/auth.ts";
 import { Disk } from "../../core/disk/disk.ts";
 import { Capacity } from "./capacity.ts";
-import { LABELS, Pick, type Vendor } from "../../lib/pick.ts";
+import type { Vendor } from "../../lib/pick.ts";
 import { LAUNCH } from "../../core/model/model.ts";
 import { read_json } from "../../core/write/write.ts";
 import { Submon, type Effect, type Kept, type Latest } from "./submon.ts";
@@ -392,14 +392,16 @@ export namespace Submons {
 
   // one event taken into the record, once: what's left to do after it
   function take(id: SubmonId, told: Told): Effect[] {
-    const fx = Submon.apply(id, told, jobs);
+    const fx = Submon.apply(id, { ...told, ev: why_ended(id, told.ev) }, jobs);
     // one not read yet is read from its log, which has the event already
     const known = LATELY.get(id);
     if (known !== undefined) {
       LATELY.set(id, lately_after(known, told));
     }
     const ev = told.ev;
-    if (ev.k === "lifted") {
+    if (ev.k === "window") {
+      Models.learn(ev.vendor, ev.model, ev.tokens);
+    } else if (ev.k === "lifted") {
       Limit.lift(ev.key);
     } else if (ev.k === "limit") {
       stand_in(id, ev.until, ev.extra === true);
@@ -407,6 +409,15 @@ export namespace Submons {
       STANDS.get(id)?.abort();
     }
     return fx;
+  }
+
+  function why_ended(id: SubmonId, ev: Ev): Ev {
+    const s = Submon.get(id);
+    if (s === null || ev.k !== "end" || ev.ok) {
+      return ev;
+    }
+    const at = vendor(s);
+    return { ...ev, text: Models.why(ev.text, [{ vendor: at, model: s.model, name: Models.label(at, s.model) }], s.account) };
   }
 
   // a run's wait on a usage limit till until, as one of the server's own:
@@ -832,14 +843,11 @@ export namespace Submons {
     const [run = null] = Disk.readable([s.id], Submon.run);
     const waits: Limited = s.status === "running" && told.until !== null ? "limit" : null;
     const ended = run?.ended ?? null;
-    const models = Pick.models([vendor(s)], LABELS).map(([, m]) => m);
-    const model = models.find((m) => m.id === s.model || m.label === s.model);
-    // one Claude Code names on its own (opus, its default): the least window
-    const window = told.window ?? model?.window ?? Math.min(...models.map((m) => m.window));
+    const window = told.window ?? Models.window_of(vendor(s), s.model);
     const next = Submon.timers(s.id)[0];
     return {
-      id: s.id, name: s.name, mon: s.mon, lead: s.lead ?? "", branch: s.branch ?? "", task: line(Submon.task(s.id), LINE), model: model?.label ?? s.model, effort: s.effort, script: s.script ?? "",
-      status: s.status, limited: waits, until: waits === "limit" ? told.until : null, meter: told.used === null ? null : { tokens: told.used, window },
+      id: s.id, name: s.name, mon: s.mon, lead: s.lead ?? "", branch: s.branch ?? "", task: line(Submon.task(s.id), LINE), model: Models.label(vendor(s), s.model), effort: s.effort, script: s.script ?? "",
+      status: s.status, limited: waits, until: waits === "limit" ? told.until : null, meter: told.used === null || window === null ? null : { tokens: told.used, window },
       last: told.last, tool: told.tool, started: run?.started ?? s.made, ended, at: s.at, untold: ended !== null && Submon.untold(s.id), next: next === undefined ? null : Date.parse(next.at),
     };
   }
@@ -1005,7 +1013,7 @@ export namespace Submons {
   function read(s: Submon, after: number | null, n: number): string {
     const p = page(s, 0, Infinity, null);
     const run = p.runs.at(-1) ?? null;
-    const all = p.log.filter((t) => !["began", "heard", "compacted", "used", "lifted"].includes(t.ev.k));
+    const all = p.log.filter((t) => !["began", "heard", "compacted", "used", "window", "lifted"].includes(t.ev.k));
     const shown = after === null ? all.slice(-TAIL) : all.filter((t) => t.seq > after).slice(0, Math.min(Math.max(1, n), LINES_MOST));
     const more = after !== null && shown.length > 0 && all.at(-1) !== shown.at(-1);
     const where = { folder: "Folder " + p.worktree, detached: "Worktree " + p.worktree + " at " + p.base + ", on no branch", branch: "Branch " + p.branch + " from " + p.base + ", worktree " + p.worktree }[place(s)];

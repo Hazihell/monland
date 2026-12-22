@@ -8,13 +8,13 @@ import { BadSetting, DATA_DIR, ENV, from_home, take, variable } from "../../lib/
 import { err_code, err_why } from "../../lib/err.ts";
 import type { DeviceName } from "../../lib/ids.ts";
 import { get, list as items, parse, rec } from "../../lib/json.ts";
-import { is_vendor, LABELS, VENDORS, Pick, type Fall, type Offer, type Vendor } from "../../lib/pick.ts";
+import { is_vendor, VENDORS, Pick, type Allowed, type Fall, type Vendor } from "../../lib/pick.ts";
 import { write_whole } from "../write/write.ts";
 
 type Profiles = Record<string, string[]>;
 
 type Config = {
-  models   : { offer: Offer; default_model: Pick; summary_model: Pick };
+  models   : { offer: Allowed; default_model: Pick; summary_model: Pick };
   memory   : { summary_context: number };
   chat     : { after: string; thinking: boolean };
   cleanup  : { archive_days: number; worktree_days: number };
@@ -46,7 +46,7 @@ const NAMES = "needs a list of names";
 
 const FILE = z.object({
   vendors         : TEXT,
-  models          : TEXT,
+  hidden_models   : TEXT,
   default_model   : TEXT,
   summary_model   : TEXT,
   summary_context : TEXT,
@@ -72,7 +72,7 @@ const FILE = z.object({
 
 export type File = z.infer<typeof FILE>;
 
-type SettingKey = "vendors" | "models" | "default_model" | "summary_model" | "summary_context" | "thinking" | "archive_days" | "worktree_days" | "after";
+type SettingKey = "vendors" | "hidden_models" | "default_model" | "summary_model" | "summary_context" | "thinking" | "archive_days" | "worktree_days" | "after";
 
 type TextKey = SettingKey | "chatgpt" | "claude" | "codex" | "agent_browser" | "media_mb";
 
@@ -83,23 +83,16 @@ const KEYS_PATH = DATA_DIR + "/keys.json";
 export const FILES = [FILE_PATH, KEYS_PATH];
 
 export const SETTINGS: Setting[] = [
-  { key: "vendors",         def: "claude-api",                        server_only: false },
-  { key: "models",          def: LABELS.join(),                       server_only: false },
-  { key: "default_model",   def: "claude-api:sonnet-5.6:medium:slow", server_only: false },
-  { key: "summary_model",   def: "claude-api:sonnet-5.6:medium:slow", server_only: false },
-  { key: "summary_context", def: "4",                                 server_only: false },
-  { key: "thinking",        def: "off",                               server_only: false },
-  { key: "archive_days",    def: "3",                                 server_only: false },
-  { key: "worktree_days",   def: "14",                                server_only: false },
-  { key: "after",           def: "",                                  server_only: true },
+  { key: "vendors",         def: "claude-api",               server_only: false },
+  { key: "hidden_models",   def: "",                         server_only: false },
+  { key: "default_model",   def: default_text("claude-api"), server_only: false },
+  { key: "summary_model",   def: default_text("claude-api"), server_only: false },
+  { key: "summary_context", def: "4",                        server_only: false },
+  { key: "thinking",        def: "off",                      server_only: false },
+  { key: "archive_days",    def: "3",                        server_only: false },
+  { key: "worktree_days",   def: "14",                       server_only: false },
+  { key: "after",           def: "",                         server_only: true },
 ];
-
-const DEFAULT_MODEL: Record<Vendor, string> = {
-  "claude-sub" : "sonnet-5.6",
-  "openai-sub" : "gpt-6.2-sol",
-  "claude-api" : "sonnet-5.6",
-  "openai-api" : "gpt-6.2-sol",
-};
 
 const NONE = "Not signed in and no API key: sign in with `monhive serve claude login` (or `monhive serve chatgpt login`) on the server, or set a key in Settings";
 
@@ -152,6 +145,8 @@ const MCP_NOTES: Config["mcp"]["notes"] = {
 let FOLLOWED = config_usable().join();
 
 let KEPT: string[] = [];
+
+let SUMMARY_FAMILIES: Partial<Record<Vendor, string>> = {};
 
 export const RELOADED = new Set<() => void>();
 
@@ -212,7 +207,8 @@ export function config_default(file: File, key: SettingKey): string {
     }
     case "default_model":
     case "summary_model": {
-      return config_default_pick(file) ?? def;
+      const vendor = config_default_vendor(file);
+      return vendor === undefined ? def : default_text(vendor, key === "summary_model" ? SUMMARY_FAMILIES[vendor] : undefined);
     }
     default: {
       return def;
@@ -220,14 +216,14 @@ export function config_default(file: File, key: SettingKey): string {
   }
 }
 
-function config_default_pick(file: File): string | null {
+function config_default_vendor(file: File): Vendor | undefined {
   const usable = config_usable();
   const offered = config_value(file, "vendors").split(",").map((v) => v.trim());
-  const models = config_value(file, "models").split(",").map((m) => m.trim());
-  const model = (v: Vendor) => (models.includes(DEFAULT_MODEL[v]) ? DEFAULT_MODEL[v] : Pick.models([v], models)[0]?.[1].label);
-  const order = [...usable, ...VENDORS.filter((v) => !usable.includes(v))].filter((v) => offered.includes(v));
-  const vendor = order.find((v) => model(v) !== undefined);
-  return vendor === undefined ? null : Pick.text({ vendor, model: model(vendor), effort: "medium", speed: "slow" });
+  return [...usable, ...VENDORS].find((v) => offered.includes(v));
+}
+
+function default_text(vendor: Vendor, family = "default"): string {
+  return Pick.label({ vendor, model: { $: "latest", family }, effort: null, speed: "slow" });
 }
 
 function config_named(file: File): Vendor[] {
@@ -241,6 +237,18 @@ export function config_keep(vendors: string[]): void {
     return;
   }
   KEPT = vendors;
+  config_again();
+}
+
+export function config_summary_families(families: typeof SUMMARY_FAMILIES): void {
+  if (JSON.stringify(families) === JSON.stringify(SUMMARY_FAMILIES)) {
+    return;
+  }
+  SUMMARY_FAMILIES = families;
+  config_again();
+}
+
+function config_again(): void {
   try {
     config_reload();
   } catch (err) {
@@ -271,8 +279,15 @@ export function config_field(file: string, ...keys: string[]): unknown {
 }
 
 export function claude_signed(dir: string): boolean {
-  const global = dir === CLAUDE_HOME ? HOME + "/.claude.json" : dir + "/.claude.json";
-  return config_field(dir + "/.credentials.json", "claudeAiOauth") != null || config_field(global, "oauthAccount") != null;
+  return config_field(dir + "/.credentials.json", "claudeAiOauth") != null || config_field(claude_global(dir), "oauthAccount") != null;
+}
+
+function claude_global(dir: string): string {
+  return dir === CLAUDE_HOME ? HOME + "/.claude.json" : dir + "/.claude.json";
+}
+
+export function claude_owner(dir: string): unknown {
+  return config_field(claude_global(dir), "oauthAccount", "accountUuid");
 }
 
 // a Claude account's folder ("" or PERSONAL: CLAUDE_HOME)
@@ -355,11 +370,8 @@ function config_json(file: string, text: string): unknown {
 }
 
 export function config_make(file: File): Config {
-  const offer: Offer = {
-    vendors : config_vendors(file),
-    models  : config_value(file, "models").split(",").map((m) => m.trim()),
-  };
-  offer.profiles = config_profiles(file, offer);
+  const vendors = config_vendors(file);
+  const offer: Allowed = { vendors, hidden: config_value(file, "hidden_models").split(",").map((m) => m.trim()).filter((m) => m !== ""), profiles: config_profiles(file, vendors) };
   return {
     ...FIXED,
     models  : { offer, default_model: config_run(file, "default_model", offer), summary_model: config_run(file, "summary_model", offer) },
@@ -398,7 +410,7 @@ function config_on(file: File, key: SettingKey): boolean {
   return text === "on";
 }
 
-function config_run(file: File, key: SettingKey, offer: Offer): Pick {
+function config_run(file: File, key: SettingKey, offer: Allowed): Pick {
   const pick = Pick.parse(shown(key), config_value(file, key), offer);
   if (typeof pick === "string") {
     throw new BadSetting(key, pick);
@@ -422,14 +434,11 @@ export function profiles_of(x: unknown): Profiles | null {
   return Object.fromEntries(out);
 }
 
-function config_profiles(file: File, offer: Offer): Record<string, Fall[]> {
+function config_profiles(file: File, vendors: Vendor[]): Record<string, Fall[]> {
   return Object.fromEntries(Object.entries(FROM_ENV.profiles ?? file.profiles ?? {}).map(([name, list]) => {
     const what = "profile " + JSON.stringify(name);
-    if (LABELS.includes(name)) {
-      throw new BadSetting("profiles", what + " is no name (none of a model, no \":\") with a list of models");
-    }
     return [name, list.map((text) => {
-      const fall = Pick.parse_fall(what, text, offer);
+      const fall = Pick.parse_fall(what, text, vendors);
       if (typeof fall === "string") {
         throw new BadSetting("profiles", fall);
       }

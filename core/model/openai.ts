@@ -2,6 +2,8 @@ import { z } from "zod";
 import type { Ask, Emit, Entry, Img, Item, Step, Spec, Use, VendorApi } from "../../protocol/model.ts";
 import * as config from "../config/config.ts";
 import { get, parse, str, text_of } from "../../lib/json.ts";
+import type { Listed, Model } from "../../lib/pick.ts";
+import { Listing } from "./listing.ts";
 
 const TEXT  = z.string().optional().catch(undefined);
 const PIECE = z.string().catch("");
@@ -51,6 +53,16 @@ const TIERS: Record<string, string> = { slow: "default", fast: "fast", ultrafast
 const MARK = { mode: "explicit" };
 
 const TRANSCRIBER = "gpt-transcribe";
+
+const MODELS = "https://api.openai.com/v1/models";
+
+const ROWS = z.object({ data: z.array(z.object({ id: z.string(), created: z.number() })) });
+
+// the kinds of model that don't chat, by the words in their ids: the API
+// lists every kind and tells none
+const CHATLESS = /(^|-)(audio|babbage|davinci|diarize|embedding|image|instruct|moderation|realtime|search|sora|transcribe|tts|whisper)(-|$)|^dall-e|:/;
+
+const SIZES = /(^|-)(mini|nano|pro)(-|$)/;
 
 export namespace OpenAI {
 
@@ -251,6 +263,25 @@ export namespace OpenAI {
     }
     return { text: str(get(out, "text")) };
   }
+
+  export const listing: Listing = {
+    account  : () => "key",
+    accounts : () => ["key"],
+    stamp    : () => (config.section("keys").openai === "" ? null : Listing.stamp(config.section("keys").openai)),
+    label    : (id) => id,
+    id       : (label) => label,
+    alias    : () => null,
+    light    : null,
+    refused  : (why, id) => why.includes(id) && why.includes("does not exist"),
+    list     : async (_, signal): Promise<Listed> => {
+      const { data } = await Listing.get(MODELS, { authorization: "Bearer " + config.section("keys").openai }, ROWS, signal);
+      const ids = data.filter((row) => !CHATLESS.test(row.id)).sort((a, b) => b.created - a.created).map((row) => row.id);
+      return {
+        models : ids.map((id): Model => ({ label: id, name: id, id, speeds: null, efforts: null, effort: null, window: null })),
+        latest : ids.length === 0 ? {} : { default: ids.find((id) => !SIZES.test(id)) ?? ids[0] },
+      };
+    },
+  };
 
   export const api: VendorApi<State, Event> = {
     key     : "openai",

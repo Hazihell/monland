@@ -167,7 +167,7 @@ test.concurrent("a start with a task whose branch can't be made starts none of i
     [[{ task: t + ": review", repo: r, write: false, branch: "feat/" + t }], "Task 1 (\"" + t + ": review\"): branch needs write true: with write false it works on no branch. Nothing started."],
     [[{ task: t + ": folder", branch: "feat/" + t }], "Task 1 (\"" + t + ": folder\"): branch needs a repo: without one it works in a folder of its own. Nothing started."],
   ];
-  await fake.next(t + ": start", { what: "tool", calls: starts.map(([tasks]) => ["submon", { action: "start", tasks: tasks.map((x) => ({ model: "haiku-5.5", ...x })) }]) });
+  await fake.next(t + ": start", { what: "tool", calls: starts.map(([tasks]) => ["submon", { action: "start", tasks: tasks.map((x) => ({ model: "haiku-7.1", ...x })) }]) });
   await k.tell(t + ": start");
 
   const told = await until("the starts' answers", async () => (await fake.last("(\"" + t + ": ")).map((m) => m.text).join("\n") || null);
@@ -194,10 +194,10 @@ test.concurrent("one lists with its task, model and effort, and how full its con
   const k = await Monhive.up();
   const t = tag();
   await fake.next(t + ": count the herons", { what: "reply", text: "Twelve.", used: { input: 1200, read: 30000, write: 800 } });
-  const [s] = await k.submons({ task: t + ": count the herons", name: "ls", model: "haiku-5.5", effort: "low", memory: false });
+  const [s] = await k.submons({ task: t + ": count the herons", name: "ls", model: "haiku-7.1", effort: "low", memory: false });
 
   const done = await s.status("done");
-  expect(done).toMatchObject({ task: t + ": count the herons", model: "haiku-5.5", effort: "low", meter: { tokens: 32000 } });
+  expect(done).toMatchObject({ task: t + ": count the herons", model: "haiku-7.1", effort: "low", meter: { tokens: 32000 } });
   expect(done.meter?.window).toBeGreaterThan(0);
 });
 
@@ -207,7 +207,7 @@ test.concurrent("codex: one lists with its task and model, and how full its cont
   await fake.next(t + ": count the herons", { what: "reply", text: "Twelve.", used: { input: 1200, read: 30000, write: 800 } });
   const [s] = await k.submons({ task: t + ": count the herons", name: "ls", memory: false, ...model("codex") });
 
-  expect(await s.status("done")).toMatchObject({ task: t + ": count the herons", model: "gpt-6-luna", meter: { tokens: 32000, window: 272e3 } });
+  expect(await s.status("done")).toMatchObject({ task: t + ": count the herons", model: "gpt-9-vega", meter: { tokens: 32000, window: 258400 } });
 });
 
 for (const via of ["submon", "codex"] as const) {
@@ -349,7 +349,7 @@ test.concurrent("an ephemeral submon whose device job outlasts its run is archiv
 });
 
 test.concurrent("one on an API key runs Monhive's loop, told to read a folder's instructions, and its calls of Monhive's tools, on a device and on its mon's memory, are answered; its latest request's tokens make its meter", async () => {
-  const model = "claude-api:haiku-5.5:low:slow";
+  const model = "claude-api:haiku-7.1:low:slow";
   const k = await Monhive.up({ vendors: "claude-api", default_model: model, summary_model: model }, ROOT, { anthropic: "sk-ant-api03-test-" + tag() });
   const t = tag();
   await k.device("box");
@@ -373,12 +373,12 @@ test.concurrent("the submon tool starts every task it's given, however many, and
   const k = await Monhive.up();
   const t = tag();
   const names = Array.from({ length: 11 }, (_, n) => "w" + n + "-" + t);
-  await fake.next(t + ": start", { what: "tool", calls: [["submon", { action: "start", tasks: names.map((name) => ({ task: t + ": " + name, name, model: "gpt-6-luna", memory: false })) }]] });
+  await fake.next(t + ": start", { what: "tool", calls: [["submon", { action: "start", tasks: names.map((name) => ({ task: t + ": " + name, name, model: "gpt-9-vega", memory: false })) }]] });
   await fake.next("Started w0-" + t, { what: "tool", calls: [["submon", { action: "list" }]] });
   await k.tell(t + ": start");
 
   const started = await until("the start", async () => (await fake.last("Started w0-" + t)).at(-1)?.text);
-  expect(started).toStartWith("Started w0-" + t + " (gpt-6-luna");
+  expect(started).toStartWith("Started w0-" + t + " (gpt-9-vega");
   expect(started).toMatch(new RegExp("This computer now: " + FACTS.source));
   const listed = await until("the list", async () => (await fake.last("w10-" + t + ": ")).at(-1)?.text);
   expect(listed).toMatch(new RegExp("This computer: " + FACTS.source));

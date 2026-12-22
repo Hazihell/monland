@@ -12,7 +12,7 @@ const KIT = [{ name: "wipe", info: "Wipe the data.", schema: { type: "object", p
 // a Codex job on a data folder's ChatGPT plan, in a folder of its own
 function codex(home: string, more: Partial<Omit<Launch, "dir">> = {}): Omit<Launch, "dir"> {
   const cwd = fs.mkdtempSync(path.join(os.tmpdir(), "cwd-"));
-  return { account: { provider: "openai", id: "chatgpt", kind: "plan", dir: path.join(home, "codex") }, model: "gpt-6-luna", effort: "low", speed: "slow", system: "You are a test mon.", own: "", context: { resume: "", first: [], run: [], task: "" }, cwd, write: true, tools: [], web: 0, ...more };
+  return { account: { provider: "openai", id: "chatgpt", kind: "plan", dir: path.join(home, "codex") }, model: "gpt-9-vega", effort: "low", speed: "slow", system: "You are a test mon.", own: "", context: { resume: "", first: [], run: [], task: "" }, cwd, write: true, tools: [], web: 0, ...more };
 }
 
 // a server of the test's own for the holder in dir: each call of

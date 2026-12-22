@@ -8,6 +8,7 @@ import * as TeamAdmin from "../features/team-admin/team-admin.ts";
 import { SignIns } from "../features/sign-ins/sign-ins.ts";
 import { Team } from "../core/team/team.ts";
 import { Holders } from "../core/holders/holders.ts";
+import { Models } from "../core/model/model.ts";
 import * as Lock from "./lock.ts";
 import * as Service from "../core/service/service.ts";
 import * as Pins from "../features/pins/pins.ts";
@@ -27,7 +28,7 @@ const PID = DATA_DIR + "/server.pid";
 
 const TOOLS: ToolDef[] = [...Search.TOOLS, TODO, SUBMON_TODO, ...Timers.MON_TIMERS, Chat.MESSAGE, Scripts.MESSAGE, Pins.PIN, SubmonTool.TOOL, NOTIFY, Holders.LIMITS, TeamAdmin.SETTINGS, TeamAdmin.MONS, ...DEVICE_TOOLS, SubmonTool.MESSAGE, SubmonTool.LEAD_TOOL, ...Timers.LEAD_TIMERS];
 
-const ROUTES: Http.Route[] = [...Chat.ROUTES, ...TeamAdmin.ROUTES, Todo.ROUTE, TeamAdmin.Settings.ROUTE, Pins.ROUTE, ...Submons.ROUTES, ...Tokens.ROUTES, ...SignIns.ROUTES, Scripts.ROUTE];
+const ROUTES: Http.Route[] = [...Chat.ROUTES, ...TeamAdmin.ROUTES, Todo.ROUTE, TeamAdmin.Settings.ROUTE, TeamAdmin.Settings.MODELS, Pins.ROUTE, ...Submons.ROUTES, ...Tokens.ROUTES, ...SignIns.ROUTES, Scripts.ROUTE];
 
 export async function serve(port: number): Promise<void> {
   Reap.start();
@@ -74,6 +75,7 @@ export async function serve(port: number): Promise<void> {
     return why ?? Memory.view(chat.mem, chat.mem.count, Memory.fitted(chat.mem));
   }, (mon) => Chat.get(mon)?.pick ?? null);
   TeamAdmin.Settings.watch();
+  Models.start(Chat.offer_all);
   Pins.sweeping();
   process.on("unhandledRejection", unowned);
   Http.serve(port, tools, ROUTES, Chat.LINKS);

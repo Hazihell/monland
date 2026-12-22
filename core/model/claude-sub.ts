@@ -5,7 +5,7 @@ import type { Options, Query, SDKMessage, SDKRateLimitInfo, SDKUserMessage, Spaw
 import { Prompts } from "../team/team.ts";
 import { type Ask, broke, BUSY, type Emit, type End, type Event, type Img, TOO_LONG, type ModelCall, type Done, type Login, type Plan, type SignInState } from "../../protocol/model.ts";
 import { Api } from "./api.ts";
-import { Anthropic } from "./anthropic.ts";
+import { Anthropic, LIGHT_LINE } from "./anthropic.ts";
 import { LIMIT, Limit, type Off } from "./limit.ts";
 import type { Live } from "../../protocol/app.ts";
 import { live_push } from "../../lib/live.ts";
@@ -15,8 +15,12 @@ import { get, parse, text_of } from "../../lib/json.ts";
 import { day_utc } from "../../lib/time.ts";
 import { MCP_PREFIX, MCP } from "../../protocol/hold.ts";
 import { environment } from "../../lib/env.ts";
+import type { Model } from "../../lib/pick.ts";
+import { Listing } from "./listing.ts";
 
 const SUMS = 4;
+
+const LIST_SETTLE = 2e3;
 
 // not WebFetch: except on a few docs sites, it hands Claude a second
 // model's answer about the page (fetched by this computer), not the page
@@ -65,7 +69,8 @@ const ENV = {
   ...CODE_ENV,
 };
 
-// Claude Code's model slots, its side jobs' too: all the picked model
+// Claude Code's model slots, its side jobs' too: all the picked model, but
+// for an alias, which these slots are what resolves
 const MODEL_SLOTS = ["ANTHROPIC_DEFAULT_OPUS_MODEL", "ANTHROPIC_DEFAULT_SONNET_MODEL", "ANTHROPIC_DEFAULT_HAIKU_MODEL", "ANTHROPIC_SMALL_FAST_MODEL"];
 
 const HOUR = { type: "ephemeral", ttl: "1h" };
@@ -182,6 +187,42 @@ export namespace ClaudeSub {
     accounts : config.claude_accounts,
     state    : (account) => sign_in_state(config.claude_dir(account)),
     login,
+  };
+
+  // a family its aliases name (opus, default) comes as the model each
+  // stands for, which has no row of its own while it's an alias's. Claude
+  // Code (2.1.354) may answer before it has read the models its account got
+  // since its last run, so it's asked again once it has had time to
+  export const listing: Listing = {
+    account  : (claude) => claude || config.PERSONAL,
+    accounts : config.claude_accounts,
+    stamp    : (account) => {
+      const dir = config.claude_dir(account);
+      return config.claude_signed(dir) ? Listing.stamp(Listing.program(bin()), config.claude_owner(dir)) : null;
+    },
+    label    : Anthropic.label,
+    id       : (label) => (/\d/.test(label) ? Anthropic.id(label) : label),
+    alias    : (family) => family,
+    light    : LIGHT_LINE,
+    refused  : (why) => why.includes("issue with the selected model"),
+    list     : async (account, signal) => {
+      const { query } = await sdk();
+      const dir = config.claude_dir(account);
+      const abortController = new AbortController();
+      signal.addEventListener("abort", () => abortController.abort(), { once: true });
+      const box = inbox();
+      const q = query({ prompt: box.read(), options: { abortController, env: env(dir), cwd: dir, tools: [], settingSources: [], persistSession: false, settings: { disableClaudeAiConnectors: true }, settingsDelivery: "initialize", pathToClaudeCodeExecutable: bin() } });
+      try {
+        await q.initializationResult();
+        await Bun.sleep(LIST_SETTLE);
+        const rows = (await q.reinitialize()).models.map((row) => ({ ...row, id: row.resolvedModel ?? row.value }));
+        const models = new Map(rows.map((row): [string, Model] => [row.id, { label: Anthropic.label(row.id), name: /\d/.test(row.displayName) ? row.displayName : Anthropic.label(row.id), id: row.id, speeds: ["slow"], efforts: row.supportsEffort === true ? row.supportedEffortLevels ?? null : [], effort: null, window: null }]));
+        return { models: [...models.values()], latest: Object.fromEntries(rows.filter((row) => row.value !== row.id).map((row) => [row.value, Anthropic.label(row.id)])) };
+      } finally {
+        box.close();
+        q.close();
+      }
+    },
   };
 
   async function login(account: string): Promise<Login> {
@@ -326,7 +367,7 @@ export namespace ClaudeSub {
     const dir = config.claude_dir(account(ask));
     return {
       abortController        : new AbortController(),
-      env                    : { ...env(dir), ...Object.fromEntries(MODEL_SLOTS.map((slot) => [slot, ask.model])) },
+      env                    : { ...env(dir), ...(ask.model.startsWith("claude-") ? Object.fromEntries(MODEL_SLOTS.map((slot) => [slot, ask.model])) : {}) },
       cwd                    : dir,
       model                  : ask.model,
       effort                 : ask.effort === null ? undefined : ask.effort as Options["effort"],
@@ -466,6 +507,10 @@ export namespace ClaudeSub {
     if (!on) {
       Limit.lift(Limit.key(ask));
     }
+  }
+
+  export function windows(msg: Extract<SDKMessage, { type: "result" }>): Array<[string, number]> {
+    return Object.entries(msg.modelUsage).flatMap(([model, { contextWindow }]) => (contextWindow > 0 ? [[model, contextWindow]] : []));
   }
 
   function off(ask: Ask, off: Off, acted: boolean): End {
@@ -650,6 +695,7 @@ export namespace ClaudeSub {
       if (msg.type !== "result") {
         continue;
       }
+      windows(msg).forEach(([model, tokens]) => ask.window?.(ask.vendor, model, tokens));
       const ok = msg.subtype === "success" && !msg.is_error;
       const why = msg.subtype === "success" ? msg.result : msg.errors.join("; ");
       if (limit_ended(ok && code.cut !== "over", hit, code.over, info)) {

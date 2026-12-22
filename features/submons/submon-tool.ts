@@ -26,8 +26,8 @@ import * as config from "../../core/config/config.ts";
 import type { Launch } from "../../core/model/model.ts";
 import { DeviceTools } from "../../core/devices/devices.ts";
 import * as Names from "./names.ts";
-import { Pick, type Vendor } from "../../lib/pick.ts";
-import { Model } from "../../core/model/model.ts";
+import { Pick, type Offer, type Vendor, VENDORS } from "../../lib/pick.ts";
+import { Model, Models } from "../../core/model/model.ts";
 import { Prompts, Team } from "../../core/team/team.ts";
 import { type MonId, short_id, type SubmonId } from "../../lib/ids.ts";
 import { Capacity } from "./capacity.ts";
@@ -83,7 +83,7 @@ export namespace SubmonTool {
     return {
       task   : z.string().describe("Its whole brief: it knows only this, what the other options give it, and the pins."),
       name   : z.string().describe("1 to 40 lowercase letters, digits and dashes, none of " + (lead ? "your mon's" : "your") + " other submons'; by default a new one.").optional(),
-      model  : z.string().describe("Its model, one offered here; by default, " + (lead ? "your mon's" : "yours") + ". Set it only when the user asks for that model or vendor, since another vendor may cost more. A repo needs a Claude plan's model.").optional(),
+      model  : z.string().describe("Its model, one offered here (latest-X: family X's latest as it starts); by default, " + (lead ? "your mon's" : "yours") + ". Set it only when the user asks for that model or vendor, since another vendor may cost more. A repo needs a Claude plan's model.").optional(),
       effort : z.string().describe("How hard it thinks, one of its model's own levels (" + efforts() + "); by default, as hard as " + (lead ? "your mon" : "you") + ", or its model's default level if it has no level of that name.").optional(),
       memory : z.boolean().describe("Whether it starts with " + (lead ? "your mon's" : "your") + " view and can zoom, search and date " + (lead ? "its" : "your") + " memory; by default true without a repo, false with one.").optional(),
       repo   : z.string().describe("A git repo's folder on this server's computer (~ is the home folder): it works in its own worktree, on a new branch (branch) from base. Without, in a folder of its own.").optional(),
@@ -136,9 +136,10 @@ export namespace SubmonTool {
   // each offered model's efforts, for the tool's description
   function efforts(): string {
     const by = new Map<string, string[]>();
-    for (const [, m] of Pick.models(config.section("models").offer.vendors, config.section("models").offer.models)) {
-      const levels = m.efforts.length === 0 ? "none to set" : m.efforts.join(", ");
-      by.set(levels, [...new Set([...by.get(levels) ?? [], m.label])]);
+    const offer = Models.offer_all();
+    for (const [vendor, model, { efforts }] of Pick.models(offer.vendors, offer)) {
+      const levels = efforts === null ? "not told" : efforts.length === 0 ? "none to set" : efforts.join(", ");
+      by.set(levels, [...new Set([...by.get(levels) ?? [], Pick.said({ vendor, model }, offer)])]);
     }
     return [...by].map(([levels, labels]) => labels.join(", ") + ": " + levels).join("; ");
   }
@@ -152,6 +153,7 @@ export namespace SubmonTool {
     }
     const script = by.as === "script" ? by.token : null;
     const lead = by.as === "submon" ? by.id : null;
+    await lists_read(mon, args.tasks ?? []);
     const tasks = checked(mon, args.tasks ?? [], script, lead);
     if (typeof tasks === "string") {
       return { text: tasks, fail: true };
@@ -172,7 +174,7 @@ export namespace SubmonTool {
       const s = typeof m === "string" ? null : Submon.get(m.id);
       // its context, said when it isn't the default's
       const parts_said = t.parts.size === 0 ? "bare" : PARTS.some((p) => !t.parts.has(p) && (p !== "view" || t.place.repo === null)) ? "parts: " + PARTS.filter((p) => t.parts.has(p)).join(", ") : null;
-      const knobs = [Pick.name(t.pick), t.pick.effort === null ? null : "effort " + t.pick.effort, t.parts.has("view") ? "your view" : null, parts_said, t.place.repo === null ? null : (t.place.branch === null ? "read-only" : "branch " + t.place.branch) + " in " + t.place.repo, t.report === "none" ? "reports to no one" : null, t.ephemeral ? "ephemeral" : null, t.lead ? "a lead" : null].filter((x) => x !== null);
+      const knobs = [s === null ? Pick.name(t.pick) : Models.label(t.pick.vendor, s.model), t.pick.effort === null ? null : "effort " + t.pick.effort, t.parts.has("view") ? "your view" : null, parts_said, t.place.repo === null ? null : (t.place.branch === null ? "read-only" : "branch " + t.place.branch) + " in " + t.place.repo, t.report === "none" ? "reports to no one" : null, t.ephemeral ? "ephemeral" : null, t.lead ? "a lead" : null].filter((x) => x !== null);
       return typeof m === "string" ? t.name + " not started: " + m : s?.status === "failed" ? t.name + " didn't start: " + (Submon.latest(m.id)?.why ?? "") : t.name + " (" + knobs.join(", ") + ")";
     });
     const live = made.flatMap((m) => (typeof m === "string" || Submon.get(m.id)?.status === "failed" ? [] : [m]));
@@ -217,7 +219,8 @@ export namespace SubmonTool {
     const taken = new Set(Submon.names(mon, null));
     // each task's branch and its repo's git folder, so no two clash
     const branches: Array<{ git: string; branch: string }> = [];
-    const offered = new Set(Pick.models(config.section("models").offer.vendors, config.section("models").offer.models).map(([, m]) => m.label));
+    const offer = Models.offer(a.account);
+    const offered = new Set(Pick.offered(offer.vendors, offer));
     const out: Task[] = [];
     for (const [k, t] of given.entries()) {
       const task = t.task.trim();
@@ -225,13 +228,12 @@ export namespace SubmonTool {
       const name = t.name === undefined ? fresh(taken) : t.name.trim();
       const repo = (t.repo ?? "").trim();
       const top = repo === "" ? null : Worktree.top(from_home(repo));
-      const pick = role.model !== null && !offered.has(role.model) ? null : picked(base, role);
-      const vendor = pick?.vendor;
+      const pick = picked(base, role, offer);
       const bad = task === "" ? "no task text" :
         !NAME.test(name) ? "a name is 1 to 40 lowercase letters, digits and dashes" :
         taken.has(name) ? "you have a submon " + name + " already: pick another name, or leave it out" :
-        pick === null || vendor === undefined ? "no model " + (role.model ?? Pick.name(base)) + "; one of " + [...offered].join(", ") :
-        no_effort(base, role) ?? (top !== null && "why" in top ? top.why : repo !== "" && !OWN_TOOLS.includes(vendor) ? Pick.name(pick) + " has no tools of its own to work on a repo with: pick a model on a Claude or ChatGPT plan" : null);
+        pick === null ? "no model " + (role.model ?? "") + "; one of " + [...offered].join(", ") :
+        no_effort(pick, role, offer) ?? (top !== null && "why" in top ? top.why : repo !== "" && !OWN_TOOLS.includes(pick.vendor) ? Pick.said(pick, offer) + " has no tools of its own to work on a repo with: pick a model on a Claude or ChatGPT plan" : null);
       if (bad !== null || pick === null || (top !== null && "why" in top)) {
         return refused(k, task, bad ?? "");
       }
@@ -269,27 +271,32 @@ export namespace SubmonTool {
     return "Task " + (k + 1) + (task === "" ? "" : " (" + JSON.stringify(task.length > 60 ? task.slice(0, 60) + "…" : task) + ")") + ": " + why + ". Nothing started.";
   }
 
-  // the mon's pick on the task's model, and that model; null: it isn't
-  // offered
-  function on_model(base: Pick, role: Role): { given: Pick; model: ReturnType<typeof Pick.model> } | null {
-    const given = role.model === null ? base : Pick.to_model(base, role.model, config.section("models").offer.vendors, config.section("models").offer);
-    return given === null ? null : { given, model: Pick.found(given) };
+  // why a task can't run at its effort
+  function no_effort(pick: Pick, role: Role, offer: Offer): string | null {
+    const to = role.effort === null ? pick : Pick.moved(pick, "effort", offer, role.effort);
+    return typeof to === "string" ? to.replace(/\.$/, "") : null;
   }
 
-  // why a task can't run at its effort
-  function no_effort(base: Pick, role: Role): string | null {
-    const model = on_model(base, role)?.model;
-    return role.effort === null || model === undefined || Pick.offers(model, role.effort) ? null : Pick.no_effort(model, role.effort);
+  async function lists_read(mon: MonId, tasks: TaskGiven[]): Promise<void> {
+    const base = HOOKS.pick(mon);
+    if (base === null) {
+      return;
+    }
+    const account = Team.get(mon)?.account;
+    await Models.first([base.vendor], account);
+    const others = tasks.flatMap(({ model }) => {
+      const to = model === undefined ? base : Pick.to_model(base, model, Models.offer(account));
+      return to === null ? VENDORS : [to.vendor];
+    });
+    await Models.first(others.filter((v) => v !== base.vendor), account);
   }
 
   // the mon's pick with the task's model and effort (an effort its model
   // doesn't have: its model's default); null: its model isn't offered
-  function picked(base: Pick, role: Role): Pick | null {
-    const on = on_model(base, role);
-    if (on === null) {
-      return null;
-    }
-    return role.effort === null || on.model === undefined ? on.given : Pick.on({ ...on.given, effort: role.effort }, on.given.vendor, on.model);
+  function picked(base: Pick, role: Role, offer: Offer): Pick | null {
+    const on = role.model === null ? base : Pick.to_model(base, role.model, offer);
+    const to = on === null || role.effort === null ? on : Pick.moved(on, "effort", offer, role.effort);
+    return typeof to === "string" ? on : to;
   }
 
   // a worktree with skills in .agents/skills that Claude Code doesn't
@@ -349,7 +356,7 @@ export namespace SubmonTool {
     const media = t.parts.has("browser") && Browser.make(dir, id) ? Prompts.prompt("submon-browser", { media: path.join(dir, MEDIA) }) : "";
     const own = "Your folder on this server's computer, where your own tools work: " + folder + (t.place.repo === null ? "" : ", a worktree of " + t.place.repo + (t.place.branch === null ? " at " + t.place.base + " on no branch; your edit tools are denied" : " on your branch " + t.place.branch + " from " + t.place.base)) + "." + instructions(t, folder) + (media === "" ? "" : "\n" + media);
     const { system, first } = Brief.submon(a, lead === null ? null : Submon.get(lead)?.name ?? null, view, t.place.repo !== null, own, HOOKS.tools, t.parts, Model.skills(t.account));
-    const { model, speed, effort } = Pick.ask(t.pick);
+    const { model, speed, effort } = Models.run(t.pick, t.account.id);
     const launch: Omit<Launch, "dir" | "tools"> = { account: t.account, model, effort: effort ?? "", speed, system, own: "", context: { resume: "", first, run: [], task: t.task }, cwd: folder, write: t.write, web: SEARCHES };
     const kit = { mcp: t.parts.has("mcp"), devices: t.parts.has("devices"), skills: t.parts.has("skills"), lead: t.lead };
     return Submons.add({ id, name: t.name, mon, ...t.place, worktree: folder, provider: t.account.provider, account: t.account.id, model, effort: effort ?? "", memory: t.parts.has("view"), write: t.write, dir, script, lead, report: t.report, ephemeral: t.ephemeral }, { launch, ...kit }, t.task);

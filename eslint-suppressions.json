@@ -44,11 +44,6 @@
       "count": 1
     }
   },
-  "testing/lifecycle/limits.test.ts": {
-    "no-restricted-syntax": {
-      "count": 2
-    }
-  },
   "testing/lifecycle/script.test.ts": {
     "no-restricted-syntax": {
       "count": 7

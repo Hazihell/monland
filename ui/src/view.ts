@@ -1,8 +1,8 @@
 import type { Again, Kind, Parked, Whose } from "../../protocol/model.ts";
 import * as Call from "../../lib/call.ts";
 import * as Md from "../../lib/md.ts";
-import { LABELS, type Move, Pick } from "../../lib/pick.ts";
-import { type Answer, type BgJob, type Client as OnLink, type Entry, type Live, type MonRow, MOVED, type Node, type Pack, type Part, PING, type Posted, type Progress, RETRY, type Server, type Slash, SLOW, type State, SUMMARIES, type Sums, type Conversation, TICK, WIRE } from "../../protocol/app.ts";
+import { type Move, Pick } from "../../lib/pick.ts";
+import { type Answer, type BgJob, type Client as OnLink, type Entry, type Live, type MonRow, MOVED, type Node, type Pack, type Part, PING, type Posted, type Progress, RETRY, type Server, type Slash, SLOW, type State, SUMMARIES, type Sums, type Conversation, type Meter, TICK, WIRE } from "../../protocol/app.ts";
 import type { Got } from "./api.ts";
 import { again_said, limit_note } from "../../lib/time.ts";
 import { live_push, live_set } from "../../lib/live.ts";
@@ -97,9 +97,9 @@ export type Row =
 // a tool call while it's written, then while it runs
 type Phase = "typing" | "running";
 
-export type Knob = { text: string; move: Move; hint: string; choices: Choice[] };
+export type Knob = { text: string; move: Move; choices: Choice[]; free: boolean };
 
-type Choice = { text: string; to: string; move: Move; here: boolean; vendor: string | null };
+type Choice = { text: string; note: string | null; to: string; move: Move; here: boolean; vendor: string | null };
 export const USE_PING = 20000;
 
 export const HINT = "Message Monhive";
@@ -128,8 +128,8 @@ export function slash_find(all: Slash[], text: string): Slash[] {
   return found.map((s) => ({ ...s, device: all.some((x) => x.name === s.name && x.device !== s.device) ? s.device : "" }));
 }
 
-export function conversation_percent(talk: Conversation): number {
-  return Math.ceil(talk.used * 100);
+export function conversation_percent({ tokens, window }: Meter): number {
+  return Math.min(100, Math.ceil((tokens * 100) / window));
 }
 
 // a count of tokens, short: 12K, 1M
@@ -137,8 +137,8 @@ function tokens_said(n: number): string {
   return n >= 1e6 ? +(n / 1e6).toFixed(1) + "M" : n >= 1e3 ? Math.round(n / 1e3) + "K" : String(n);
 }
 
-export function conversation_tokens(talk: Conversation): string {
-  return "about " + tokens_said(talk.tokens) + " of " + talk.model + "'s " + tokens_said(talk.window) + " tokens" + (talk.guess ? ", guessed: no request yet" : ", in its last request and the messages since");
+export function conversation_tokens({ model, guess }: Conversation, { tokens, window }: Meter): string {
+  return "about " + tokens_said(tokens) + " of " + model + "'s " + tokens_said(window) + " tokens" + (guess ? ", guessed: no request yet" : ", in its last request and the messages since");
 }
 
 export function view_new(mon: string): View {
@@ -151,7 +151,9 @@ export function view_new(mon: string): View {
     wait      : "",
     pick      : null,
     vendors   : [],
-    models    : LABELS,
+    hidden    : [],
+    profiles  : {},
+    listed    : {},
     importing : null,
     limit     : null,
     queue     : [],
@@ -337,8 +339,8 @@ export function view_copy(v: View, from: number): Server[] {
       nodes[id + "+" + n] = node;
     }
   }
-  const { busy, wait, sums, again, importing, limit, queue, sent, pick, vendors, models, profiles, timers, todo, mcp, skills, conversation, bg, thinking } = v;
-  const state = { busy, wait, sums, again, importing, limit, queue, sent, pick, vendors, models, profiles, timers, todo, mcp, skills, conversation, bg, thinking };
+  const { busy, wait, sums, again, importing, limit, queue, sent, pick, vendors, hidden, profiles, listed, timers, todo, mcp, skills, conversation, bg, thinking } = v;
+  const state = { busy, wait, sums, again, importing, limit, queue, sent, pick, vendors, hidden, profiles, listed, timers, todo, mcp, skills, conversation, bg, thinking };
   return [{ $: "state", mon: v.mon, ...state }, { $: "know", nodes, whole }, { $: "view", parts, turn: v.turn }, { $: "live", live: v.live }];
 }
 
@@ -352,7 +354,7 @@ export function view_adopt(v: View, copy: Server[]): void {
   if (v.shown !== "" || made.shown !== v.mon) {
     return;
   }
-  for (const k of [...CHAT, "vendors", "models", "profiles", "thinking"] as const) {
+  for (const k of [...CHAT, "vendors", "hidden", "profiles", "listed", "thinking"] as const) {
     Object.assign(v, { [k]: made[k] });
   }
   v.shown = v.mon;
@@ -570,25 +572,32 @@ export function view_pick(v: View): Knob[] {
 
 function view_knobs(v: View, pick: Pick): Knob[] {
   const { effort, speed, profile } = pick;
-  const model = Pick.name(pick);
-  const ranks = (v.profiles?.[profile ?? ""] ?? []).map((f) => f.model.label).join(", ");
-  const whose = Pick.twin(pick.vendor, model, v.vendors) ? ", " + pick.vendor : "";
-  const choices = (move: Move) => view_choices(pick, move, v);
+  const levels = view_choices(pick, "effort", v);
   return [
-    { text: profile ?? model, move: "model", hint: profile === undefined ? model + whose : profile + ": " + ranks, choices: choices("model") },
-    ...(effort === null ? [] : [{ text: effort, move: "effort" as const, hint: effort + " effort", choices: choices("effort") }]),
-    { text: speed, move: "speed", hint: speed, choices: choices("speed") },
+    { text: profile ?? Pick.title(pick, v), move: "model", choices: view_models(pick, v), free: false },
+    ...(levels.length === 0 ? [] : [{ text: effort ?? "default", move: "effort" as const, choices: levels, free: !Pick.levels(pick, v).told }]),
+    { text: speed, move: "speed", choices: view_choices(pick, "speed", v), free: false },
   ];
 }
 
-function view_choices(pick: Pick, move: Move, v: View): Choice[] {
-  return Pick.options(pick, move, v).map(([text, to], i, all) => {
-    const head = (p: Pick) => p.profile !== undefined ? "profiles" : p.vendor;
-    const vendor = move === "model" && (i === 0 || head(all[i - 1][1]) !== head(to)) ? head(to) : null;
-    const here = move !== "model" ? Pick.label(to) === Pick.label(pick) : to.profile !== undefined ? to.profile === pick.profile : pick.profile === undefined && Pick.label(to) === Pick.label(pick);
-    const by = move === "model" && to.profile === undefined ? Pick.vendor_model(to) : text;
-    return { text: move === "model" ? to.profile ?? Pick.name(to) : text, to: by, move, here, vendor };
-  });
+function view_choices(pick: Pick, move: "effort" | "speed", v: View): Choice[] {
+  return Pick.options(pick, move, v).map(([text, to]) => ({ text, note: null, to: text, move, here: Pick.label(to) === Pick.label(pick), vendor: null }));
+}
+
+function view_models(pick: Pick, v: View): Choice[] {
+  const head = (p: Pick) => (p.profile === undefined ? p.vendor : "profiles");
+  const key = (p: Pick) => p.profile ?? Pick.key(p, v);
+  const offered = Pick.options(pick, "model", v).map(([, to]) => to);
+  const at = offered.findIndex((to) => head(to) === head(pick));
+  const all = offered.some((to) => key(to) === key(pick)) ? offered : offered.toSpliced(at < 0 ? offered.length : at, 0, pick);
+  return all.map((to, i) => ({
+    text   : to.profile ?? Pick.title(to, v),
+    note   : to.profile === undefined ? Pick.note(to, v) : null,
+    to     : key(to),
+    move   : "model",
+    here   : key(to) === key(pick),
+    vendor : i === 0 || head(all[i - 1]) !== head(to) ? head(to) : null,
+  }));
 }
 
 function view_learn(v: View, pack: Pack): void {

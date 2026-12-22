@@ -17,7 +17,7 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import { z } from "zod";
 import { type Ask, broke, type End, type Event, type Out, type Said, type ModelCall } from "../../protocol/model.ts";
-import { AskAI, Limit } from "../model/model.ts";
+import { AskAI, Limit, Models } from "../model/model.ts";
 import { err_why } from "../../lib/err.ts";
 import { START, HOLDER, Holders } from "../holders/holders.ts";
 import type { MonId } from "../../lib/ids.ts";
@@ -204,7 +204,7 @@ export namespace MonTurn {
     save(t);
     port.begin(t.rec.from);
     const { steer: _steer, used: _used, repick: _repick, server: _server, cached: _cached, ...plain } = ask;
-    const why = Holders.launch(holder, "Monhive turn of " + port.name, { tools: kit, turn: { ask: { ...plain, effort: plain.effort ?? "" }, notes: Object.fromEntries(Object.entries(notes).map(([prefix, n]) => [prefix, n.notes])), shared: { ai: AskAI.shared(), limits: Limit.shared() } } });
+    const why = Holders.launch(holder, "Monhive turn of " + port.name, { tools: kit, turn: { ask: { ...plain, effort: plain.effort ?? "", falls: plain.falls.map((f) => ({ ...f, effort: f.effort ?? "" })) }, notes: Object.fromEntries(Object.entries(notes).map(([prefix, n]) => [prefix, n.notes])), shared: { ai: AskAI.shared(), limits: Limit.shared() } } });
     if (why !== null) {
       finish(t, broke("its holder didn't start: " + why));
       drop(t);
@@ -233,6 +233,8 @@ export namespace MonTurn {
         console.error(ev.line);
       }
       t.port.used(t.rec.model, ev.tokens);
+    } else if (ev.k === "window") {
+      Models.learn(ev.vendor, ev.model, ev.tokens);
     } else if (ev.k === "shared") {
       AskAI.share(ev.ai, false);
       Limit.share(ev.limits, false);

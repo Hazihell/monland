@@ -3,6 +3,7 @@ import { expect, test } from "bun:test";
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { Memory } from "../../core/memory/memory.ts";
+import { Models } from "../../core/model/model.ts";
 import { Submon, Submons, SubmonTool } from "../../features/submons/submons.ts";
 import { Tools } from "../../core/tools/tools.ts";
 import { Disk } from "../../core/disk/disk.ts";
@@ -10,7 +11,7 @@ import type { SubmonId } from "../../lib/ids.ts";
 import type { Ev } from "../../protocol/hold.ts";
 import { mon_id, submon_id } from "../ids.ts";
 
-const mine = Submon.add({ id: submon_id("0123abcd"), name: "mine", mon: mon_id("owner1"), repo: "/repo", base: "main", branch: "monhive/mine", worktree: "/repo-mine", provider: "claude", account: "", model: "claude-haiku-5-5", effort: "low", memory: false, write: true, dir: path.join(DIR, "submons", "0123abcd"), script: null, lead: null, report: "mon", ephemeral: false }, "the first message");
+const mine = Submon.add({ id: submon_id("0123abcd"), name: "mine", mon: mon_id("owner1"), repo: "/repo", base: "main", branch: "monhive/mine", worktree: "/repo-mine", provider: "claude", account: "", model: "claude-haiku-7-1", effort: "low", memory: false, write: true, dir: path.join(DIR, "submons", "0123abcd"), script: null, lead: null, report: "mon", ephemeral: false }, "the first message");
 
 test("a mon's submon tool lists only its own submons", () => {
   expect(Submons.act(mon_id("owner1"), { action: "list" }, { as: "mon" }).text.split("\n")[0]).toBe("mine: running, branch monhive/mine");
@@ -42,22 +43,29 @@ test("a submon's read shows the usage limit its run waits out", () => {
 });
 
 // a submon on a ChatGPT plan, its log as given, as the app lists it
-function listed(name: string, log: Ev[]): ReturnType<typeof Submons.row> {
+function listed(name: string, log: Ev[], model = "gpt-9-lyra"): ReturnType<typeof Submons.row> {
   const id = submon_id(name);
-  const s = Submon.add({ id, name: "s-" + id, mon: mon_id("owner2"), repo: null, base: null, branch: null, worktree: "/scratch/owner2/submons/s-" + id, provider: "openai", account: "chatgpt", model: "gpt-6.2-astra", effort: "high", memory: false, write: true, dir: path.join(DIR, "submons", id), script: null, lead: null, report: "mon", ephemeral: false }, "tally the herons");
+  const s = Submon.add({ id, name: "s-" + id, mon: mon_id("owner2"), repo: null, base: null, branch: null, worktree: "/scratch/owner2/submons/s-" + id, provider: "openai", account: "chatgpt", model, effort: "high", memory: false, write: true, dir: path.join(DIR, "submons", id), script: null, lead: null, report: "mon", ephemeral: false }, "tally the herons");
   fs.mkdirSync(s.dir, { recursive: true });
   fs.writeFileSync(path.join(s.dir, "log.jsonl"), log.map((ev, k) => JSON.stringify({ seq: k + 1, at: Date.now() + k, ev }) + "\n").join(""));
   return Submons.row(s);
 }
 
-test("one waiting out a usage limit lists as waiting on it, with its reset, and how full its context was at its latest request, in its plan's window", () => {
+test("one waiting out a usage limit lists as waiting on it, with its reset, and how full its context was at its latest request, in the window its model last ran in", () => {
+  Models.learn("openai-sub", "gpt-9-lyra", 258400);
   expect(listed("89abcd01", [{ k: "used", tokens: 68000 }, { k: "text", text: "Counting." }, { k: "limit", until: 1795620000000 }])).toMatchObject({
-    task: "tally the herons", model: "gpt-6.2-astra", effort: "high", status: "running", limited: "limit", until: 1795620000000, meter: { tokens: 68000, window: 272000 },
+    task: "tally the herons", model: "gpt-9-lyra", effort: "high", status: "running", limited: "limit", until: 1795620000000, meter: { tokens: 68000, window: 258400 },
   });
 });
 
 test("one whose provider told the window it measures its context against lists how full it is in that window, its own model's or not", () => {
   expect(listed("89abcd03", [{ k: "used", tokens: 50000, window: 350000 }, { k: "text", text: "Counting." }, { k: "used", tokens: 68000 }]).meter).toEqual({ tokens: 68000, window: 350000 });
+});
+
+test("one lists no meter while neither its provider nor its model's vendor or runs told a window", () => {
+  expect(listed("89abcd06", [{ k: "used", tokens: 310000 }], "gpt-9-altair").meter).toBeNull();
+  Models.learn("openai-sub", "gpt-9-altair", 1000000);
+  expect(Submons.row(Submon.get(submon_id("89abcd06")) as Submon).meter).toEqual({ tokens: 310000, window: 1000000 });
 });
 
 test("one that went on after a usage limit no longer lists as waiting on it", () => {
@@ -71,7 +79,7 @@ test("one lists its latest line as a tool call's while that is its latest, and a
 });
 
 test("a mon's submon tool lists each lead's submons under it, and a lead's lists and reaches only its own submons", async () => {
-  const add = (id: string, name: string, lead: SubmonId | null) => Submon.add({ id: submon_id(id), name, mon: mon_id("owner3"), repo: null, base: null, branch: null, worktree: "/scratch/owner3/submons/" + name, provider: "claude", account: "", model: "claude-haiku-5-5", effort: "low", memory: false, write: true, dir: path.join(DIR, "submons", id), script: null, lead, report: "mon", ephemeral: false }, "the task of " + name);
+  const add = (id: string, name: string, lead: SubmonId | null) => Submon.add({ id: submon_id(id), name, mon: mon_id("owner3"), repo: null, base: null, branch: null, worktree: "/scratch/owner3/submons/" + name, provider: "claude", account: "", model: "claude-haiku-7-1", effort: "low", memory: false, write: true, dir: path.join(DIR, "submons", id), script: null, lead, report: "mon", ephemeral: false }, "the task of " + name);
   const lead = add("3a000001", "lead", null);
   add("3a000002", "sub", lead.id);
   add("3a000003", "loner", null);
@@ -87,14 +95,14 @@ test("a mon's submon tool lists each lead's submons under it, and a lead's lists
 });
 
 test("stopping a failed submon stops it", () => {
-  const s = Submon.add({ id: submon_id("4b000001"), name: "broke", mon: mon_id("owner4"), repo: null, base: null, branch: null, worktree: "/scratch/owner4/submons/broke", provider: "claude", account: "", model: "claude-haiku-5-5", effort: "low", memory: false, write: true, dir: path.join(DIR, "submons", "4b000001"), script: null, lead: null, report: "mon", ephemeral: false }, "a task that fails");
+  const s = Submon.add({ id: submon_id("4b000001"), name: "broke", mon: mon_id("owner4"), repo: null, base: null, branch: null, worktree: "/scratch/owner4/submons/broke", provider: "claude", account: "", model: "claude-haiku-7-1", effort: "low", memory: false, write: true, dir: path.join(DIR, "submons", "4b000001"), script: null, lead: null, report: "mon", ephemeral: false }, "a task that fails");
   Submon.move(s.id, "failed", "it broke", null, () => false);
   expect(Submons.act(mon_id("owner4"), { action: "stop", name: "broke" }, { as: "mon" }).text).toStartWith("Stopped broke. Its folder stays");
   expect(Submon.get(s.id)?.status).toBe("stopped");
 });
 
 test("a finished submon is new till whoever started it is told it's done, and one that tells no one never is", () => {
-  const add = (id: string, report: "mon" | "none") => Submon.add({ id: submon_id(id), name: "s-" + id, mon: mon_id("owner5"), repo: null, base: null, branch: null, worktree: "/scratch/owner5/submons/s-" + id, provider: "claude", account: "", model: "claude-haiku-5-5", effort: "low", memory: false, write: true, dir: path.join(DIR, "submons", id), script: null, lead: null, report, ephemeral: false }, "a task");
+  const add = (id: string, report: "mon" | "none") => Submon.add({ id: submon_id(id), name: "s-" + id, mon: mon_id("owner5"), repo: null, base: null, branch: null, worktree: "/scratch/owner5/submons/s-" + id, provider: "claude", account: "", model: "claude-haiku-7-1", effort: "low", memory: false, write: true, dir: path.join(DIR, "submons", id), script: null, lead: null, report, ephemeral: false }, "a task");
   const end = (id: SubmonId) => Submon.apply(id, { seq: 1, at: 1, ev: { k: "end", ok: true, text: "Done." } }, () => false);
   const untold = (id: string) => Submons.row(Submon.get(id) as Submon).untold;
   const told = add("5c000001", "mon");

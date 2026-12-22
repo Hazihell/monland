@@ -6,14 +6,14 @@ import { down, fake, Monhive, old_words, ROOT, tag, until } from "../rig.ts";
 afterAll(down);
 
 test.concurrent("the prompts, and what a mon, a mon's submon and a lead's submon are told and offered, say mon, submon and Monhive", async () => {
-  const pick = "claude-api:haiku-5.5:low:slow";
+  const pick = "claude-api:haiku-7.1:low:slow";
   const k = await Monhive.up({ vendors: "claude-sub,claude-api", default_model: pick, summary_model: pick }, ROOT, { anthropic: "sk-ant-api03-test-" + tag() });
   const t = tag();
   await k.device("box");
   await k.tell(t + ": hello");
   await until("its turn", async () => (await fake.seen(t + ": hello")).length > 0);
   await fake.next(t + ": lead", { what: "tool", calls: [["submon", { action: "start", tasks: [{ task: t + ": work", name: "wk" }] }]] });
-  await k.submons({ task: t + ": lead", name: "ld", model: "haiku-5.5", lead: true });
+  await k.submons({ task: t + ": lead", name: "ld", model: "haiku-7.1", lead: true });
   await until("the lead's submon's run", async () => (await fake.seen(t + ": work")).length > 0);
 
   const prompts = fs.readdirSync(path.join(ROOT, "prompts")).map((f) => [f, old_words(fs.readFileSync(path.join(ROOT, "prompts", f), "utf8"))]);

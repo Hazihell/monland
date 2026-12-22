@@ -9,7 +9,7 @@ RUN curl -fsSL https://bun.sh/install | bash -s bun-v1.4.4
 RUN npm install -g @playwright/cli@0.1.24 && npx -y playwright install-deps chromium && playwright-cli install-browser chromium
 WORKDIR /deps
 COPY package.json bun.lock ./
-RUN bun install --frozen-lockfile && ln -s /deps/node_modules/@anthropic-ai/claude-agent-sdk-*/claude /usr/local/bin/claude && claude --version
+RUN bun install --frozen-lockfile
 RUN printf '#!/bin/sh\nexec bun /app/ops/cli.ts "$@"\n' > /usr/local/bin/monhive \
     && printf '#!/bin/sh\nexec bun /app/testing/fake/fake.ts "$@"\n' > /usr/local/bin/fake \
     && chmod +x /usr/local/bin/monhive /usr/local/bin/fake

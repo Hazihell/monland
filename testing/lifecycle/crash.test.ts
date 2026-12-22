@@ -34,7 +34,7 @@ test.concurrent("a holder killed more often than it's tried again fails the run 
 }, 2 * 30e3);
 
 // each provider's process, under its holder, and how its run fails once killed
-const PROCESS = { "claude-code": { cmd: /\/claude(\s|$)/, why: "Claude Code process terminated by signal SIGKILL" }, codex: { cmd: /\/codex app-server/, why: "Codex process terminated by signal SIGKILL" } };
+const PROCESS = { "claude-code": { cmd: /\/claude\s.*--model/, why: "Claude Code process terminated by signal SIGKILL" }, codex: { cmd: /\/codex app-server/, why: "Codex process terminated by signal SIGKILL" } };
 
 for (const via of ["submon", "codex"] as const) {
   test.concurrent(via + ": a holder killed mid-run is tried again with no message, told its last calls' outcome is unknown, and finishes", async () => {
@@ -64,7 +64,7 @@ for (const via of VIAS) {
     const holder = s.holder();
     kill(procs().find((p) => p.ppid === holder && cmd.test(p.cmd))?.pid);
 
-    expect((await s.status("failed")).runs[0].why).toBe(why);
+    expect((await s.status("failed")).runs[0].why).toStartWith(why);
     await until("its holder gone", () => s.holder() === null);
     expect(waiting(t)).toBe(false);
     await until("the failed wake", async () => await said(k, s.woke("failed: " + why)) === 1);

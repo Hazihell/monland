@@ -11,7 +11,7 @@ import { Dots } from "./Dots.tsx";
 import { MOODS, mood_of, show, useMonhive, submon_mood, submons_said } from "./monhive.ts";
 import { Minis, type Mini } from "./Minis.tsx";
 import { submon_seed } from "./Submons.tsx";
-import { Context, RunList, Todos } from "./Panel.tsx";
+import { Context, RunList, Todos, useContext } from "./Panel.tsx";
 
 // " pop" once a count changed since it was first drawn, so its badge, keyed
 // by the count, pops in at each change in sight: not as a page first draws
@@ -162,7 +162,7 @@ export function Memory({ mon }: { mon: string }): ReactNode {
   const [pins, setPins] = useState<Pin[] | null | undefined>(undefined);
   const [filter, setFilter] = useState<Scope>(null);
   const names = new Map(team.map((m) => [m.id, m.name]));
-  const context = useMonhive((s) => s.mon === mon && s.talk !== null);
+  const context = useContext(mon) !== null;
   const all = pins ?? [];
   const scopes: [Scope, string][] = [
     [null, "All"],

@@ -2,7 +2,7 @@ import { Api } from "./api.ts";
 import { ClaudeSub } from "./claude-sub.ts";
 import { Limit } from "./limit.ts";
 import { DeviceTools } from "../devices/devices.ts";
-import { Pick, type Run, type Vendor } from "../../lib/pick.ts";
+import { Pick, type Rank, type Run, type SentPick, type Vendor } from "../../lib/pick.ts";
 import { Prefix } from "./prefix.ts";
 import * as config from "../config/config.ts";
 import { err_why } from "../../lib/err.ts";
@@ -62,7 +62,7 @@ export namespace AskAI {
       const hear = (ev: Event) => {
         if (!heard && (ev.$ === "Delta" || (ev.$ === "Entry" && ev.kind !== "mind"))) {
           heard = true;
-          on({ $: "Run", run: Pick.sent(Pick.named(run)), from: from && Pick.sent(Pick.named(from)), why });
+          on({ $: "Run", run: told(run), from: from && told(from), why });
         }
         on(ev);
       };
@@ -72,7 +72,7 @@ export namespace AskAI {
     };
     let call = go();
     const whole = (end: Failed): End => {
-      const all = whys.flatMap((why, i) => (why === null ? [] : [Pick.vendor_model(Pick.named(picks[i])) + ": " + why]));
+      const all = whys.flatMap((why, i) => (why === null ? [] : [named(picks[i]) + ": " + why]));
       const several = all.length > 1;
       const failure = end.failure.$ !== "limit" ? end.failure : { ...end.failure, ...(several ? { until: reset?.until ?? null } : {}), vendor: reset?.vendor ?? end.failure.vendor };
       return { ...end, failure, text: several ? "no model answered; " + all.join("; ") : end.text };
@@ -102,7 +102,7 @@ export namespace AskAI {
         }
         if (!next) {
           const ms = Math.min(WEEK, Math.max(AGAIN, (limit?.until ?? 0) - Date.now()));
-          const why = Pick.vendor_model(Pick.named(left)) + ": " + (limit !== null ? "usage limit" : end.why ?? end.text);
+          const why = named(left) + ": " + (limit !== null ? "usage limit" : end.why ?? end.text);
           on({ $: "Again", again: { why, until: Date.now() + ms, limit: limit !== null } });
           await nap_till_woken(ask, picks, limit === null ? null : { vendor: left.vendor, account, extra: limit.extra }, ms, AbortSignal.any([halt.signal, nap.signal]));
           if (halt.signal.aborted) {
@@ -157,17 +157,25 @@ export namespace AskAI {
     return ev.$ === "Delta" || (ev.$ === "Entry" && (ev.kind === "reply" || ev.kind === "tool"));
   }
 
-  export function falls(run: Run): Run[] {
-    return Pick.falls(run, run.profile === undefined ? [] : config.section("models").offer.profiles?.[run.profile] ?? []);
+  export function falls({ vendor, model, name, effort, speed, falls }: Run): Rank[] {
+    return [{ vendor, model, name, effort, speed }, ...falls].filter((r, k, all) => all.findIndex((q) => q.vendor === r.vendor && q.model === r.model) === k);
   }
 
-  function same(a: Run[], b: Run[]): boolean {
+  function named({ vendor, name }: Rank): string {
+    return Pick.text({ vendor, model: name });
+  }
+
+  function told({ vendor, name, effort, speed }: Rank): SentPick {
+    return { vendor, model: name, effort: effort ?? "", speed };
+  }
+
+  function same(a: Rank[], b: Rank[]): boolean {
     return JSON.stringify(a) === JSON.stringify(b);
   }
 
   // limited: the account whose usage limit it waits on (null: none), and
   // whether it's extra usage it waits out
-  async function nap_till_woken(ask: Ask, picks: Run[], limited: { vendor: Vendor; account?: string; extra: boolean } | null, ms: number, stopped: AbortSignal): Promise<void> {
+  async function nap_till_woken(ask: Ask, picks: Rank[], limited: { vendor: Vendor; account?: string; extra: boolean } | null, ms: number, stopped: AbortSignal): Promise<void> {
     const moved = repicked(ask, picks);
     try {
       const woken = AbortSignal.any([stopped, moved.signal]);
@@ -177,7 +185,7 @@ export namespace AskAI {
     }
   }
 
-  function repicked(ask: Ask, picks: Run[]): { signal: AbortSignal; done: () => void } {
+  function repicked(ask: Ask, picks: Rank[]): { signal: AbortSignal; done: () => void } {
     const moved = new AbortController();
     const reread = () => {
       if (ask.repick !== undefined && !same(falls(ask.repick()), picks)) {
@@ -199,17 +207,17 @@ export namespace AskAI {
     }
   }
 
-  function up(picks: Run[], k: number, account?: string): number {
+  function up(picks: Rank[], k: number, account?: string): number {
     while (k < picks.length - 1 && (DOWN.get(down_key(picks[k], account))?.until ?? 0) > Date.now()) {
       k += 1;
     }
     return k;
   }
 
-  function down(run: Run, why: string | null, account?: string): void {
+  function down(run: Rank, why: string | null, account?: string): void {
     const key = down_key(run, account);
     if ((why !== null) !== DOWN.has(key)) {
-      console.error(Pick.label(Pick.named(run)) + (why !== null ? ": failed; calls go on with their fallbacks" : ": answers again"));
+      console.error(Pick.text(told(run)) + (why !== null ? ": failed; calls go on with their fallbacks" : ": answers again"));
     }
     if (why !== null) {
       DOWN.set(key, { until: Date.now() + COOL, why });
@@ -246,7 +254,7 @@ export namespace AskAI {
   }
 
   // a claude-sub model is down for one Claude account (ClaudeSub.account)
-  function down_key(run: Run, account?: string): string {
+  function down_key(run: Rank, account?: string): string {
     return run.vendor + ":" + run.model + (run.vendor === "claude-sub" && account ? "@" + account : "");
   }
 

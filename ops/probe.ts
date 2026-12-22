@@ -7,13 +7,13 @@ import { environment } from "../lib/env.ts";
 import { err_why } from "../lib/err.ts";
 import { until } from "../lib/wait.ts";
 
-type Ask = { vendor: string; model: string; effort: string; speed: string; system: string; searches: number; server: string; blocks: Array<{ text: string; mark: boolean }> };
+type Ask = { vendor: string; model: string; name: string; falls: []; effort: string; speed: string; system: string; searches: number; server: string; blocks: Array<{ text: string; mark: boolean }> };
 
 type Asked = { done: Promise<{ ok: boolean; text: string }> };
 
 type Used = { read: number; write: number; input: number };
 
-const MODEL = "claude-haiku-5-5";
+const MODEL = "haiku";
 
 const SIZES = [40, 65, 90];
 
@@ -64,7 +64,7 @@ export async function gate_turns(dir: string): Promise<number> {
     console.log("Claude Code " + Bun.spawnSync([bin, "--version"]).stdout.toString().trim() + " at " + bin);
     for (const size of SIZES) {
       lines = [];
-      const end = await AskAI.ask({ vendor: "claude-sub", model: MODEL, effort: "low", speed: "slow", system, searches: 0, server: "", blocks: blocks(salt, size) }, () => {}).done;
+      const end = await AskAI.ask({ vendor: "claude-sub", model: MODEL, name: MODEL, falls: [], effort: "low", speed: "slow", system, searches: 0, server: "", blocks: blocks(salt, size) }, () => {}).done;
       if (!end.ok) {
         throw new Error("a claude-sub turn failed: " + end.text);
       }
@@ -107,7 +107,7 @@ async function wait_for(what: string, ms: number, probe: () => Promise<boolean>)
 export async function smoke(bin: string): Promise<void> {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "monhive-smoke-"));
   const site = "http://127.0.0.1:" + (await free_port());
-  const pick = "claude-sub:haiku-5.5:low:slow";
+  const pick = "claude-sub:latest-" + MODEL + ":low:slow";
   const env = { ...environment(), MONHIVE_DIR: tmp, MONHIVE_SERVICE: "serve", MONHIVE_VENDORS: "claude-sub", MONHIVE_DEFAULT_MODEL: pick, MONHIVE_SUMMARY_MODEL: pick, MONHIVE_CLAUDE: config.section("programs").claude };
   const server = Bun.spawn([bin, "serve", site.replace(/.*:/, "")], { env, stdout: Bun.file(tmp + "/out.log"), stderr: Bun.file(tmp + "/out.log") });
   try {

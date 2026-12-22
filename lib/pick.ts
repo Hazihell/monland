@@ -1,9 +1,9 @@
-import { get } from "./json.ts";
+export type Choice = { $: "exact"; label: string } | { $: "latest"; family: string };
 
 // effort: null, its vendor's own default
 export type Pick = {
   vendor   : Vendor;
-  model    : { $: "exact"; label: string };
+  model    : Choice;
   effort   : string | null;
   speed    : string;
   profile? : string;
@@ -11,64 +11,49 @@ export type Pick = {
 
 export type SentPick = { vendor: Vendor; model: string; effort: string; speed: string; profile?: string };
 
-// model: its vendor's id, not its label
-export type Run = { vendor: Vendor; model: string; effort: string | null; speed: string; profile?: string };
+// model: its vendor's id; name: its label
+export type Rank = { vendor: Vendor; model: string; name: string; effort: string | null; speed: string };
+
+type Saved = Omit<SentPick, "vendor"> & { vendor: string };
+
+export type Run = Rank & { profile?: string; falls: Rank[] };
 
 type Fields = { vendor: string; model?: string; effort?: string; speed?: string };
 
 export type Move = "model" | "effort" | "speed";
 
-// efforts: its own levels, as its vendor names them, in its order; effort:
-// the one its vendor uses when a request names none
-type Model = { label: string; id: string; speeds: string[]; efforts: string[]; effort: string | null; window: number };
+// null: its vendor doesn't tell
+export type Model = { label: string; name: string; id: string; speeds: string[] | null; efforts: string[] | null; effort: string | null; window: number | null };
 
-export type Offer = { vendors: Vendor[]; models: string[]; profiles?: Record<string, Fall[]> };
+export type Listed = { models: Model[]; latest: Record<string, string> };
 
-export type Fall = { vendor: Vendor; model: Model; effort?: string; speed?: string };
+export type Fall = { vendor: Vendor; model: Choice; effort?: string | null; speed?: string };
+
+type Named = { vendor: Vendor; model: Choice };
+
+export type Allowed = { vendors: Vendor[]; hidden: string[]; profiles: Record<string, Fall[]> };
+
+export type Offer = Allowed & { listed: Partial<Record<Vendor, Listed>> };
+
+type Lists = { listed: Offer["listed"] };
+
+export type Shown = Lists & { hidden: string[] };
 
 export const VENDORS: Vendor[] = ["claude-api", "openai-api", "openai-sub", "claude-sub"];
 
-// the windows: Claude's 1M, its models' default (Claude Code's docs:
-// Opus 4.7+, Sonnet 5+, Haiku 5.5 need no [1m]), at the API and on a
-// plan alike; OpenAI's as Codex's models list has them for a ChatGPT
-// plan (context_window; a request can't ask for more), the API's for
-// gpt-6.2 from OpenAI's models pages (1.05M, 922K of it input), the
-// others' taken as the plan's
-// the efforts: the vendors' models lists (Anthropic's capabilities.effort,
-// Claude Code's supportedEffortLevels, Codex's supported_reasoning_levels)
-// and what a request at each level is answered; defaults by their docs
-// each vendor's models from large to small, as the picker shows them
-const CLAUDE = ["low", "medium", "high", "xhigh", "max"];
-// fast mode: Opus 5.6 has it only on Google Cloud, not at Anthropic's API
-const FABLE    : Model = { label: "fable-5.2",  id: "claude-fable-5-2",  speeds: ["slow"], efforts: CLAUDE, effort: "high", window: 1e6 };
-const OPUS     : Model = { label: "opus-5.6",   id: "claude-opus-5-6",   speeds: ["slow"], efforts: CLAUDE, effort: "medium", window: 1e6 };
-const OPUS_55  : Model = { label: "opus-5.5",   id: "claude-opus-5-5",   speeds: ["slow", "fast"], efforts: CLAUDE, effort: "medium", window: 1e6 };
-const SONNET   : Model = { label: "sonnet-5.6", id: "claude-sonnet-5-6", speeds: ["slow"], efforts: CLAUDE, effort: "medium", window: 1e6 };
-const SONNET_55: Model = { label: "sonnet-5.5", id: "claude-sonnet-5-5", speeds: ["slow"], efforts: CLAUDE, effort: "high", window: 1e6 };
-const HAIKU    : Model = { label: "haiku-5.5",  id: "claude-haiku-5-5",  speeds: ["slow"], efforts: CLAUDE, effort: "medium", window: 1e6 };
-const GPT  = ["low", "medium", "high", "xhigh", "max"];
-const NONE = ["none", ...GPT];
-const OPENAI: Model[] = [
-  { label: "gpt-6.2-astra", id: "gpt-6.2-astra", speeds: ["slow", "fast", "ultrafast"], efforts: GPT, effort: "medium", window: 1.05e6 },
-  { label: "gpt-6.2-sol",   id: "gpt-6.2-sol",   speeds: ["slow", "fast", "ultrafast"], efforts: GPT, effort: "medium", window: 1.05e6 },
-  { label: "gpt-6.1-terra", id: "gpt-6.1-terra", speeds: ["slow", "fast"], efforts: NONE, effort: "medium", window: 500e3 },
-  { label: "gpt-6-luna",    id: "gpt-6-luna",    speeds: ["slow", "fast"], efforts: NONE, effort: "medium", window: 272e3 },
-];
+const SLOW = "slow";
 
-// a ChatGPT plan's (core/model/chatgpt.ts): fast is its priority tier, no ultrafast
-const PLAN_WINDOWS: Record<string, number> = { "gpt-6.2-astra": 272e3, "gpt-6.2-sol": 500e3 };
-const PLAN: Model[] = OPENAI.map((m) => ({ ...m, speeds: m.speeds.filter((s) => s !== "ultrafast"), window: PLAN_WINDOWS[m.label] ?? m.window }));
+const SPEEDS = [SLOW, "fast", "ultrafast"];
 
-const MODELS: Record<Vendor, Model[]> = {
-  "claude-api": [FABLE, OPUS, OPUS_55, SONNET, SONNET_55, HAIKU],
-  "openai-api": OPENAI,
-  "openai-sub": PLAN,
-  "claude-sub": [FABLE, OPUS, { ...OPUS_55, speeds: ["slow"] }, SONNET, SONNET_55, HAIKU],
-};
+const LATEST = "latest-";
 
-const SPEEDS = ["slow", "fast", "ultrafast"];
+const UNSET = "default";
 
-export const LABELS = [...new Set(Object.values(MODELS).flat().map((m) => m.label))];
+const DATE = /-\d{8}$/;
+
+function level(effort: string | undefined): string | null {
+  return !effort || effort.toLowerCase() === UNSET ? null : effort;
+}
 
 export function is_vendor(x: unknown): x is Vendor {
   return VENDORS.some((v) => v === x);
@@ -76,53 +61,151 @@ export function is_vendor(x: unknown): x is Vendor {
 
 export namespace Pick {
 
-  export function model(vendor: Vendor, label: string): Model | undefined {
-    return MODELS[vendor].find((m) => m.label === label);
+  export function found({ vendor, model }: Named, { listed }: Lists): Model | undefined {
+    const { models, latest } = listed[vendor] ?? { models: [], latest: {} };
+    return model.$ === "latest" ? at(latest[model.family], models) : at(model.label, models) ?? at(latest[model.label], models);
   }
 
-  export function found(pick: Pick): Model | undefined {
-    return model(pick.vendor, name(pick));
+  export function at(label: string | undefined, models: Model[]): Model | undefined {
+    const [earliest] = models.filter((m) => undated(m.label) === label).sort((a, b) => a.label.localeCompare(b.label));
+    return models.find((m) => m.label === label) ?? earliest;
   }
 
-  export function name(pick: Pick): string {
-    return pick.model.label;
+  function undated(label: string): string {
+    return label.replace(DATE, "");
   }
 
-  export function on(pick: Pick, vendor: Vendor, model: Model): Pick {
-    const below = SPEEDS.slice(0, SPEEDS.indexOf(pick.speed) + 1);
-    const speed = below.filter((s) => model.speeds.includes(s)).pop() ?? "slow";
-    const effort = offers(model, pick.effort) ? pick.effort : model.effort;
-    return { ...pick, vendor, model: exact(model.label), effort, speed };
+  export function said(pick: Named, offer: Lists): string {
+    const label = full(pick, offer);
+    const alike = offer.listed[pick.vendor]?.models.map((m) => m.label).filter((x) => undated(x) === undated(label)) ?? [];
+    return alike.length === 1 && alike[0] === label ? undated(label) : label;
   }
 
-  export function offers(model: Model, effort: string | null): boolean {
-    return effort === null ? model.efforts.length === 0 : model.efforts.includes(effort);
+  export function full(pick: Named, { listed }: Lists): string {
+    const row = pick.model.$ === "exact" ? at(pick.model.label, listed[pick.vendor]?.models ?? []) : undefined;
+    return row?.label ?? name(pick);
   }
 
-  export function no_effort(model: Model, effort: string): string {
-    return model.label + " has no effort " + effort + (model.efforts.length === 0 ? ", nor any other" : "; one of " + model.efforts.join(", "));
+  export function key(pick: Named, offer: Lists): string {
+    return text({ vendor: pick.vendor, model: full(pick, offer) });
   }
 
-  export function models(vendors: Vendor[], labels: string[]): Array<[Vendor, Model]> {
-    return vendors.flatMap((v) => MODELS[v].filter((m) => labels.includes(m.label)).map((m): [Vendor, Model] => [v, m]));
+  function is_hidden(row: Model, { models }: Listed, hidden: string[]): boolean {
+    return hidden.some((label) => at(label, models) === row);
+  }
+
+  export function unlisted(pick: Named, offer: Lists): boolean {
+    return offer.listed[pick.vendor] !== undefined && found(pick, offer) === undefined;
+  }
+
+  export function note(pick: Named, offer: Shown): string | null {
+    const [list, row] = [offer.listed[pick.vendor], found(pick, offer)];
+    return list === undefined ? null : row === undefined ? "not listed now" : is_hidden(row, list, offer.hidden) ? "hidden" : null;
+  }
+
+  export function title(pick: Named, offer: Lists): string {
+    if (pick.model.$ === "exact") {
+      return said(pick, offer);
+    }
+    const { family } = pick.model;
+    const named = family.charAt(0).toUpperCase() + family.slice(1);
+    const row = found(pick, offer);
+    if (row === undefined) {
+      return named + ", latest";
+    }
+    const now = row.name === row.label ? said({ vendor: pick.vendor, model: exact(row) }, offer) : row.name;
+    const at = now.toLowerCase().indexOf(family.toLowerCase());
+    const version = at < 0 ? "" : now.slice(at + family.length).replace(/^[\s-]+/, "");
+    return version === "" ? named + ": " + now : named + ", latest: " + version;
+  }
+
+  export function levels(pick: Pick, offer: Lists): { told: boolean; levels: string[] } {
+    const row = found(pick, offer);
+    if (row !== undefined && row.efforts !== null) {
+      return { told: true, levels: row.efforts };
+    }
+    const twins = VENDORS.filter((v) => v !== pick.vendor && provider(v) === provider(pick.vendor));
+    const model: Choice = row === undefined ? choice(name(pick)) : exact(row);
+    return { told: false, levels: twins.map((vendor) => found({ vendor, model }, offer)?.efforts ?? []).find((all) => all.length > 0) ?? [] };
+  }
+
+  export function speeds(pick: Pick, offer: Lists): string[] {
+    return found(pick, offer)?.speeds ?? [...new Set([SLOW, pick.speed])];
+  }
+
+  function provider(vendor: Vendor): string {
+    return vendor.split("-")[0];
+  }
+
+  export function name({ model }: { model: Choice }): string {
+    return model.$ === "exact" ? model.label : LATEST + model.family;
+  }
+
+  export function exact({ label }: Model): Choice {
+    return { $: "exact", label };
+  }
+
+  function choice(name: string): Choice {
+    return name.startsWith(LATEST) ? { $: "latest", family: name.slice(LATEST.length) } : { $: "exact", label: name };
+  }
+
+  export function fit(model: Model | undefined, { effort, speed }: { effort: string | null; speed: string }): { effort: string | null; speed: string } {
+    if (model === undefined) {
+      return { effort, speed };
+    }
+    const { speeds } = model;
+    const below = SPEEDS.slice(0, SPEEDS.indexOf(speed) + 1);
+    return { effort: offers(model, effort) ? effort : model.effort, speed: speeds === null ? speed : below.filter((s) => speeds.includes(s)).pop() ?? speeds[0] };
+  }
+
+  function on(pick: Pick, to: Named, offer: Lists): Pick {
+    const { profile: _, ...plain } = pick;
+    const same = key(to, offer) === key(pick, offer);
+    return { ...plain, ...to, ...fit(found(to, offer), { effort: pick.effort, speed: same ? pick.speed : SLOW }) };
+  }
+
+  function offers(model: Model, effort: string | null): boolean {
+    return effort === null || model.efforts === null || model.efforts.includes(effort);
+  }
+
+  export function effort_text(typed: string): string {
+    return typed.replace(/[^\w.-]/g, "");
+  }
+
+  function no_effort(name: string, model: Model, effort: string): string {
+    return name + " has no effort " + effort + (model.efforts === null || model.efforts.length === 0 ? ", nor any other" : "; one of " + model.efforts.join(", "));
+  }
+
+  export function models(vendors: Vendor[], { hidden, listed }: Shown): Array<[Vendor, Choice, Model]> {
+    return vendors.flatMap((vendor) => {
+      const list = listed[vendor] ?? { models: [], latest: {} };
+      const shown = (row: Model) => !is_hidden(row, list, hidden);
+      const families = Object.keys(list.latest).flatMap((family): Array<[Vendor, Choice, Model]> => {
+        const model: Choice = { $: "latest", family };
+        const row = found({ vendor, model }, { listed });
+        return row === undefined || !shown(row) ? [] : [[vendor, model, row]];
+      });
+      return [...families, ...list.models.filter(shown).map((m): [Vendor, Choice, Model] => [vendor, exact(m), m])];
+    });
   }
 
   export function options(pick: Pick, move: Move, offer: Offer): Array<[string, Pick]> {
-    const { profile: _, ...plain } = pick;
-    const all = models(offer.vendors, offer.models).map(([v, m]): [string, Pick] => [m.label, on(plain, v, m)]);
-    const profiles = Object.keys(offer.profiles ?? {}).flatMap((name): [string, Pick][] => {
-      const on = profile(name, offer, pick.effort, pick.speed);
-      return on === null ? [] : [[name, on]];
-    });
     switch (move) {
       case "model": {
+        const all = models(offer.vendors, offer).map(([vendor, model]): [string, Pick] => [said({ vendor, model }, offer), on(pick, { vendor, model }, offer)]);
+        const profiles = Object.keys(offer.profiles).flatMap((key): [string, Pick][] => {
+          const on = profile(key, offer, pick.effort, pick.profile === key ? pick.speed : SLOW);
+          return on === null ? [] : [[key, on]];
+        });
         return [...profiles, ...all];
       }
       case "effort": {
-        return (found(pick)?.efforts ?? []).map((effort) => [effort, { ...pick, effort }]);
+        const { told, levels: known } = levels(pick, offer);
+        const all = told || pick.effort === null || known.includes(pick.effort) ? known : [...known, pick.effort];
+        return told && known.length === 0 ? [] : [[UNSET, { ...pick, effort: null }], ...all.map((effort): [string, Pick] => [effort, { ...pick, effort }])];
       }
       case "speed": {
-        return (found(pick)?.speeds ?? []).map((speed) => [speed, { ...pick, speed }]);
+        return speeds(pick, offer).map((speed) => [speed, { ...pick, speed }]);
       }
     }
   }
@@ -130,36 +213,64 @@ export namespace Pick {
   function matched(pick: Pick, move: Move, offer: Offer, to: string): Pick | null {
     const list = options(pick, move, offer);
     const mine = ([, p]: [string, Pick]) => p.profile === undefined && p.vendor === pick.vendor;
-    const same = list.filter(([part, p]) => part === to || (p.profile === undefined && p.vendor + ":" + part === to));
+    const same = list.filter(([part, p]) => part === to || (move === "model" && p.profile === undefined && names(p, offer).some((x) => x === to || x === latest(to))));
     const like = list.filter(([part]) => part.toLowerCase().includes(to.toLowerCase()));
     const one  = like.length === 1 ? like[0] : like.filter(mine).length === 1 ? like.find(mine) : undefined;
-    const hit  = same.find(mine) ?? same[0] ?? one;
-    return hit === undefined ? null : hit[1];
+    const hit  = same.find(([, p]) => p.profile !== undefined) ?? same.find(mine) ?? same[0] ?? (move === "effort" ? undefined : one);
+    return hit === undefined ? untold(pick, move, offer, to) ?? one?.[1] ?? null : at_home(pick, hit[1], offer, to);
   }
 
-  // a pick with one part moved, as /model, /effort and /fast ask, or why not
+  // a name only its vendor's twin lists (claude-api's, on claude-sub) is its
+  // own vendor's too while that one has no list, so no plan's chat moves to
+  // a paid key unasked
+  function at_home(from: Pick, hit: Pick, offer: Offer, to: string): Pick {
+    const twin = hit.profile === undefined && provider(hit.vendor) === provider(from.vendor) && offer.listed[from.vendor] === undefined && !to.startsWith(hit.vendor + ":");
+    return twin ? { ...hit, vendor: from.vendor } : hit;
+  }
+
+  function names(pick: Named, offer: Lists): string[] {
+    const short = undated(name(pick));
+    const same = found({ vendor: pick.vendor, model: choice(short) }, offer) === found(pick, offer);
+    return [name(pick), ...(same ? [short] : [])].flatMap((name) => [name, text({ vendor: pick.vendor, model: name })]);
+  }
+
+  function latest(name: string): string {
+    return name.replace(/([^:]*)$/, LATEST + "$1");
+  }
+
   export function moved(from: Pick, move: Move, offer: Offer, to: string): Pick | string {
     if (move === "speed" && options(from, "speed", offer).length === 1) {
-      return name(from) + " has no fast.";
+      return said(from, offer) + " has no fast.";
     }
     if (move === "effort" && options(from, "effort", offer).length === 0) {
-      return name(from) + " has no effort to set.";
+      return said(from, offer) + " has no effort to set.";
     }
-    return matched(from, move, offer, to) ?? "No " + move + " " + to + (move === "effort" ? " on " + name(from) : "") + "; one of: " + parts(from, move, offer).join(", ") + ".";
+    if (move === "effort" && to !== "" && level(to) === null) {
+      return { ...from, effort: null };
+    }
+    return matched(from, move, offer, to) ?? "No " + move + " " + to + (move === "effort" ? " on " + said(from, offer) : "") + "; one of: " + parts(from, move, offer).join(", ") + ".";
+  }
+
+  function untold(from: Pick, move: Move, offer: Offer, to: string): Pick | null {
+    if (!/^[\w.:-]+$/.test(to)) {
+      return null;
+    }
+    if (move === "effort") {
+      return !levels(from, offer).told && !to.includes(":") ? { ...from, effort: to } : null;
+    }
+    const { vendor, model, effort } = fields(to);
+    const at = is_vendor(vendor) ? { vendor, name: model } : { vendor: from.vendor, name: vendor };
+    return move === "model" && at.name && (is_vendor(vendor) ? effort : model) === undefined && offer.vendors.includes(at.vendor) && offer.listed[at.vendor] === undefined ? on(from, { vendor: at.vendor, model: choice(at.name) }, offer) : null;
   }
 
   export function parts(pick: Pick, move: Move, offer: Offer): string[] {
     return [...new Set(options(pick, move, offer).map(([part]) => part))];
   }
 
-  export function to_model(pick: Pick, label: string, vendors: Vendor[], { models: offered }: Offer): Pick | null {
-    const all = models(vendors, offered).filter(([, m]) => m.label === label);
-    const hit = all.find(([v]) => v === pick.vendor) ?? all[0];
-    return hit === undefined ? null : on(pick, hit[0], hit[1]);
-  }
-
-  export function twin(vendor: Vendor, label: string, vendors: Vendor[]): boolean {
-    return vendors.some((v) => v !== vendor && model(v, label) !== undefined);
+  export function to_model(pick: Pick, to: string, offer: Offer): Pick | null {
+    const all = models(offer.vendors, offer).map(([vendor, model]) => ({ vendor, model })).filter((hit) => names(hit, offer).some((x) => x === to || x === latest(to))).map((hit) => on(pick, hit, offer));
+    const hit = all.find((p) => p.vendor === pick.vendor) ?? all.at(0);
+    return hit === undefined ? untold(pick, "model", offer, to) : at_home(pick, hit, offer, to);
   }
 
   export function text({ vendor, model, effort, speed }: Fields): string {
@@ -171,45 +282,63 @@ export namespace Pick {
     return { vendor, model, effort, speed, more: more.length > 0 };
   }
 
-  export function vendor_model(pick: Pick): string {
-    return text({ vendor: pick.vendor, model: name(pick) });
-  }
-
   export function label(pick: Pick): string {
     return text(sent(pick));
   }
 
-  export function parse(what: string, text: string, offer: Offer): Pick | string {
+  export function parse(what: string, text: string, allowed: Allowed): Pick | string {
     const { more, ...given } = fields(text);
-    const pick = profile(text, offer, "medium", "slow") ?? (more ? null : offered(given, offer));
-    if (pick === null) {
-      return what + " is no vendor:model:effort:speed or profile offered here: " + text;
-    }
-    return typeof pick === "string" ? what + ": " + pick : pick;
+    return profile(text, { ...allowed, listed: {} }, null, SLOW) ?? (more ? null : pick_of(given, allowed)) ?? what + " is no vendor:model:effort:speed or profile offered here: " + text;
   }
 
-  export function parse_fall(what: string, text: string, offer: Offer): Fall | string {
-    const { more, vendor, model: label, effort, speed } = fields(text);
-    const at = place({ vendor, model: label }, offer);
-    if (at === null || more || (speed !== undefined && !at.model.speeds.includes(speed))) {
+  export function parse_fall(what: string, text: string, vendors: Vendor[]): Fall | string {
+    const { more, vendor, model, effort, speed } = fields(text);
+    if (more || !is_vendor(vendor) || !vendors.includes(vendor) || !model || (speed !== undefined && !SPEEDS.includes(speed))) {
       return what + " has no vendor:model[:effort[:speed]] offered here: " + text;
     }
-    if (effort !== undefined && !offers(at.model, effort || null)) {
-      return what + ": " + no_effort(at.model, effort);
-    }
-    return { ...at, effort: effort || undefined, speed };
+    return { vendor, model: choice(model), effort: effort ? level(effort) : undefined, speed };
   }
 
-  export function mend(given: Required<Fields>, models_offered: string[], profiles: string[]): string {
-    const { vendor, model: label, effort, speed } = given;
+  export function refused(pick: Fall, offer: Offer, was: Fall[]): string | null {
+    if (offer.listed[pick.vendor] === undefined) {
+      return null;
+    }
+    const same = was.filter((x) => key(x, offer) === key(pick, offer));
+    const kept = same.length > 0;
+    const hit = kept ? found(pick, offer) : models([pick.vendor], offer).find(([vendor, model]) => key({ vendor, model }, offer) === key(pick, offer))?.[2];
+    if (hit === undefined && kept) {
+      return null;
+    }
+    return hit === undefined ? "No model " + name(pick) + " on " + pick.vendor + "; one of: " + offered([pick.vendor], offer).join(", ") : misfit(said(pick, offer), pick, { ...hit, speeds: hit.speeds ?? [...new Set([SLOW, ...same.flatMap((x) => x.speed ?? [])])] });
+  }
+
+  export function offered(vendors: Vendor[], offer: Shown): string[] {
+    return models(vendors, offer).map(([vendor, model]) => said({ vendor, model }, offer));
+  }
+
+  function misfit(name: string, pick: Fall, row: Model & { speeds: string[] }): string | null {
+    if (pick.effort && !offers(row, pick.effort)) {
+      return no_effort(name, row, pick.effort);
+    }
+    return pick.speed === undefined || row.speeds.includes(pick.speed) ? null : name + " has no speed " + pick.speed + "; one of " + row.speeds.join(", ");
+  }
+
+  export function mend(given: Required<Fields>, offer: Shown, profiles: string[]): string {
+    const { vendor, model, effort, speed } = given;
     if (vendor === "" || profiles.includes(vendor)) {
       return vendor;
     }
-    const m = is_vendor(vendor) ? model(vendor, label) ?? models([vendor], models_offered)[0]?.[1] : undefined;
-    if (m === undefined) {
+    if (!is_vendor(vendor)) {
       return text(given);
     }
-    return text({ vendor, model: m.label, effort: offers(m, effort || null) ? effort : m.effort ?? "", speed: m.speeds.includes(speed) ? speed : m.speeds[0] });
+    const all = models([vendor], offer);
+    const wanted = key({ vendor, model: choice(model) }, offer);
+    const hit = all.find(([vendor, model]) => key({ vendor, model }, offer) === wanted) ?? all.at(0);
+    if (hit === undefined) {
+      return text({ vendor, model: LATEST + "default", effort: "", speed: SLOW });
+    }
+    const fitted = fit(hit[2], { effort: effort || null, speed: hit[2].speeds === null ? SLOW : speed });
+    return text({ vendor, model: name({ model: hit[1] }), effort: fitted.effort ?? "", speed: fitted.speed });
   }
 
   export function sent(pick: Pick): SentPick {
@@ -218,94 +347,32 @@ export namespace Pick {
   }
 
   export function of(sent: SentPick): Pick {
-    return { ...sent, model: exact(sent.model), effort: sent.effort || null };
+    return { ...sent, model: choice(sent.model), effort: level(sent.effort) };
   }
 
-  export function ask(pick: Pick): Run {
-    return { ...pick, model: found(pick)?.id ?? name(pick) };
+  function profile(key: string, offer: Offer, effort: string | null, speed: string): Pick | null {
+    const fall = Object.hasOwn(offer.profiles, key) ? offer.profiles[key][0] : undefined;
+    return fall === undefined ? null : { vendor: fall.vendor, model: fall.model, ...fit(found(fall, offer), { effort: fall.effort === undefined ? effort : fall.effort, speed: fall.speed ?? speed }), profile: key };
   }
 
-  export function named(run: Run): Pick {
-    const model = MODELS[run.vendor].find((m) => m.id === run.model);
-    return { ...run, model: exact(model?.label ?? run.model) };
-  }
-
-  export function falls(run: Run, falls: Fall[]): Run[] {
-    const own = { vendor: run.vendor, model: run.model, effort: run.effort, speed: run.speed };
-    const list = falls.map((f) => {
-      const picked = on(named(own), f.vendor, f.model);
-      return ask({ ...picked, effort: f.effort ?? picked.effort, speed: f.speed ?? picked.speed });
-    });
-    return [own, ...list].filter((p, k, all) => all.findIndex((q) => q.vendor === p.vendor && q.model === p.model) === k);
-  }
-
-  function profile(name: string, offer: Offer, effort: string | null, speed: string): Pick | null {
-    const fall = first(name, offer);
-    if (fall === undefined) {
-      return null;
+  export function read(x: SentPick, offer: Offer, now: Pick): Pick | string {
+    const pick = kept(x, offer);
+    if (pick === null) {
+      return "No pick " + JSON.stringify(x);
     }
-    const picked = on({ vendor: fall.vendor, model: exact(fall.model.label), effort, speed }, fall.vendor, fall.model);
-    return { ...picked, effort: fall.effort ?? picked.effort, speed: fall.speed ?? picked.speed, profile: name };
+    return (pick.profile === undefined ? refused(pick, offer, [now]) : null) ?? pick;
   }
 
-  export function read(x: unknown, offer: Offer): Pick | string {
-    return offered(x, offer) ?? "No pick " + JSON.stringify(x);
+  function pick_of({ vendor, model, effort, speed }: Fields, { vendors }: Allowed): Pick | null {
+    return !is_vendor(vendor) || !vendors.includes(vendor) || !model || effort === undefined || speed === undefined || !SPEEDS.includes(speed) ? null : { vendor, model: choice(model), effort: level(effort), speed };
   }
 
-  // null: not offered; a string: offered, but not at its effort
-  function offered(x: unknown, offer: Offer): Pick | string | null {
-    const at = place(x, offer);
-    const [effort, speed] = [get(x, "effort"), get(x, "speed")];
-    if (at === null || typeof effort !== "string") {
-      return null;
-    }
-    if (!offers(at.model, effort || null)) {
-      return no_effort(at.model, effort);
-    }
-    if (at.profile !== undefined) {
-      return profile(at.profile, offer, effort || null, String(speed));
-    }
-    return typeof speed === "string" && at.model.speeds.includes(speed) ? { vendor: at.vendor, model: exact(at.model.label), effort: effort || null, speed } : null;
+  function kept(x: Saved, offer: Offer): Pick | null {
+    return x.profile === undefined ? pick_of(x, offer) : profile(x.profile, offer, x.effort || null, x.speed);
   }
 
-  export function window(pick: Pick, offer: Offer): number {
-    const falls = pick.profile === undefined ? [] : offer.profiles?.[pick.profile] ?? [];
-    const models = [found(pick), ...falls.map((f) => f.model)];
-    return Math.min(...models.map((m) => m?.window ?? 272e3));
-  }
-
-  function first(profile: string, offer: Offer): Fall | undefined {
-    const profiles = offer.profiles ?? {};
-    return Object.hasOwn(profiles, profile) ? profiles[profile][0] : undefined;
-  }
-
-  function place(x: unknown, offer: Offer): { vendor: Vendor; model: Model; profile?: string } | null {
-    const [profile, vendor, label] = [get(x, "profile"), get(x, "vendor"), get(x, "model")];
-    if (typeof profile === "string") {
-      const fall = first(profile, offer);
-      return fall === undefined ? null : { vendor: fall.vendor, model: fall.model, profile };
-    }
-    if (profile !== undefined || !is_vendor(vendor) || !offer.vendors.includes(vendor) || typeof label !== "string" || !offer.models.includes(label)) {
-      return null;
-    }
-    const found = model(vendor, label);
-    return found === undefined ? null : { vendor, model: found };
-  }
-
-  function exact(label: string): Pick["model"] {
-    return { $: "exact", label };
-  }
-
-  // one saved by an older Monhive at an effort its model doesn't have loads at
-  // the model's default
-  export function load(saved: object | null, offer: Offer, def: Pick): Pick {
-    const x = saved ?? sent(def);
-    const at = place(x, offer);
-    const tried = (y: object) => {
-      const pick = offered(y, offer);
-      return typeof pick === "string" ? null : pick;
-    };
-    return tried(x) ?? (at === null ? null : tried({ ...x, effort: at.model.effort ?? "" })) ?? def;
+  export function load(saved: Saved | null, offer: Offer, def: Pick): Pick {
+    return (saved === null ? null : kept(saved, offer)) ?? def;
   }
 
 }

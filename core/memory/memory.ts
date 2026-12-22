@@ -1,20 +1,20 @@
 import * as fs from "node:fs";
 import { z } from "zod";
 import type { Again, Ask, Block, End as Answered, Event, Img, Kind, Say, Whose, ModelCall } from "../../protocol/model.ts";
-import { AskAI, Limit } from "../model/model.ts";
+import { AskAI, Limit, Models } from "../model/model.ts";
 import { clip_page, text_pages } from "../../lib/clip.ts";
 import * as config from "../config/config.ts";
 import { Disk } from "../disk/disk.ts";
 import { err_why } from "../../lib/err.ts";
 import { parse } from "../../lib/json.ts";
 import { KIND } from "../../protocol/hold.ts";
-import { Pick } from "../../lib/pick.ts";
 import { Prompts } from "../team/team.ts";
 import { again_said, DAY, day_here, day_utc, second_here } from "../../lib/time.ts";
 import { type Timer, timer_stored } from "../../lib/timer.ts";
 import { TIMER } from "../../lib/timer-stored.ts";
 import { OVERVIEW_LINES, type Queued } from "../../protocol/app.ts";
 import { MEDIA, FIT, HEAD, IMAGE, image_kind, media_ext, PIXELS, STORED } from "../../lib/media.ts";
+import type { Run } from "../../lib/pick.ts";
 import { json_as, move_over, read_json } from "../write/write.ts";
 
 // from: another mon's message, whose it is; origin: the chat its chain
@@ -136,7 +136,7 @@ type Tree = {
 };
 
 type Hooks = {
-  share  : () => Omit<Share, keyof Pick>;
+  share  : () => Omit<Share, keyof Run>;
   made?  : (l: number, i: number) => void;
   name?  : () => string;
   acted  : (id: string, ans: object) => void;
@@ -869,13 +869,17 @@ export namespace Memory {
 
   function ask(mem: Memory, l: number, i: number, blocks: Block[]): ModelCall {
     const own = served(mem, l, i) === "summary";
-    const repick = () => ({ ...Pick.ask(config.section("models").summary_model), account: mem.share().account });
+    const repick = () => ({ ...summary_run(mem), account: mem.share().account });
     const told: { again: Again | null } = { again: null };
     return AskAI.ask({ ...mem.share(), ...repick(), blocks, patient: true, repick, yields: own ? undefined : mem.dir, who: own ? "summary" : "import" }, (ev) => heard(mem, own, ev, told));
   }
 
+  function summary_run(mem: Memory): Run {
+    return Models.run(config.section("models").summary_model, mem.share().account);
+  }
+
   function heard(mem: Memory, own: boolean, ev: Event, told: { again: Again | null }): void {
-    const failed = ev.$ === "Again" ? ev.again : null;
+    const failed = ev.$ === "Again" && ev.again !== null ? { ...ev.again, why: ev.again.limit ? ev.again.why : Models.why(ev.again.why, AskAI.falls(summary_run(mem)), mem.share().account) } : null;
     if (failed !== null) {
       const now = Date.now();
       const line = (own ? "summary: " : "summary (import): ") + failed.why.slice(0, 300).replace(/\.$/, "");
@@ -1054,7 +1058,7 @@ export namespace Memory {
   // a turn's wait for its memory, which first has the service asked
   // whether a usage limit its summaries wait out is gone
   export function settle(mem: Memory, end: number, signal: AbortSignal): Promise<string | null> {
-    AskAI.falls(Pick.ask(config.section("models").summary_model)).forEach((p) => Limit.recheck({ vendor: p.vendor, account: mem.share().account }));
+    AskAI.falls(summary_run(mem)).forEach((p) => Limit.recheck({ vendor: p.vendor, account: mem.share().account }));
     return new Promise((resolve) => {
       const check = () => {
         const built = first(mem) >= end;
