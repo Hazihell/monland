@@ -200,7 +200,7 @@ function Shell(): ReactNode {
         <Viewer />
         <Intro />
       </div>
-      <Toaster className="top-[calc(var(--head-top)+5.625rem)] in-[:has(.split:not(.tucked))]:left-[calc(var(--list)+1rem)] in-[:has(.paned)]:right-92" />
+      <Toaster className="inset-x-5.5 top-[calc(var(--head-top)+5.625rem)] max-w-(--line) *:data-[slot=toast]:inset-x-0 *:data-[slot=toast]:mx-auto *:data-[slot=toast]:w-fit *:data-[slot=toast]:max-w-full **:data-[slot=toast-content]:py-2 **:data-[slot=toast-content]:pe-2 md:inset-x-8 md:in-[:has(.split:not(.tucked))]:left-[calc(var(--list)+2rem)] md:in-[:has(.paned)]:right-96" />
       <Note />
     </TooltipProvider>
   );

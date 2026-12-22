@@ -601,6 +601,30 @@ test.concurrent("on a phone the mon's menu opens over a note that is up, its fir
   await k.kill();
 });
 
+test.concurrent("on a wide screen a note is as wide as its words, up to the chat's column", async () => {
+  const k = await Monhive.up();
+  const page = await phone(k, true);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto(k.url + "/m/" + k.mon);
+  const box = page.getByRole("textbox", { name: "Message Monhive" });
+  const width = async (of: Locator) => (await of.boundingBox())?.width ?? 0;
+  const noted = async (word: string) => {
+    await box.fill(word);
+    await page.getByRole("button", { name: "Send" }).click();
+    const note = page.getByRole("dialog").filter({ hasText: word + " is no command" });
+    await note.waitFor();
+    return width(note);
+  };
+
+  const short = await noted("/no");
+  const longer = await noted("/nosuchcommand");
+  const longest = await noted("/" + "no".repeat(100));
+  expect(short).toBeLessThan(longer);
+  expect(longer).toBeLessThan(longest);
+  expect(longest).toBeCloseTo(await width(page.locator("form").filter({ has: box })), 0);
+  await k.kill();
+});
+
 test.concurrent("a page older than its server loads itself again, a note up or not", async () => {
   const k = await Monhive.up();
   const page = await phone(k, true);
