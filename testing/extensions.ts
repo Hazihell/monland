@@ -1,0 +1,41 @@
+import * as fs from "node:fs";
+import * as os from "node:os";
+import * as path from "node:path";
+import type { Value } from "../protocol/extension.ts";
+import { git, ROOT } from "./rig.ts";
+
+export type Raw = { id: string; protocol: number; main?: string; tools: Array<{ name: string; timeout?: number; input: object }>; settings: Array<{ key: string; def?: Value }> };
+
+export function example(id: string, change: (manifest: Raw) => void = () => {}): string {
+  const dir = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "extension-")), id);
+  fs.cpSync(path.join(ROOT, "testing/extension"), dir, { recursive: true });
+  git(dir, "init", "-q");
+  git(dir, "config", "user.email", "test@example.com");
+  git(dir, "config", "user.name", "test");
+  commit(dir, (manifest) => {
+    manifest.id = id;
+    change(manifest);
+  });
+  return dir;
+}
+
+export function commit(dir: string, change: (manifest: Raw) => void): void {
+  const file = path.join(dir, "extension.json");
+  const manifest: unknown = JSON.parse(fs.readFileSync(file, "utf8"));
+  change(manifest as Raw);
+  fs.writeFileSync(file, JSON.stringify(manifest));
+  git(dir, "add", "-A");
+  git(dir, "commit", "-qm", "change");
+}
+
+export function kept(home: string, id: string, file: string): string {
+  try {
+    return fs.readFileSync(path.join(home, "extensions", id, "data", file), "utf8");
+  } catch {
+    return "";
+  }
+}
+
+export function pids(home: string, id: string): number[] {
+  return kept(home, id, "starts").split("\n").filter(Boolean).map(Number);
+}

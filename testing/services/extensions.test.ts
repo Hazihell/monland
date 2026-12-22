@@ -1,0 +1,575 @@
+import { DIR } from "../home.ts";
+import { afterAll, beforeAll, expect, spyOn, test } from "bun:test";
+import * as fs from "node:fs";
+import * as path from "node:path";
+import { Owner } from "../../core/auth/auth.ts";
+import { Extensions } from "../../core/extensions/extensions.ts";
+import { Memory } from "../../core/memory/memory.ts";
+import { Push } from "../../core/push/push.ts";
+import { Team } from "../../core/team/team.ts";
+import { Tools } from "../../core/tools/tools.ts";
+import { err_why } from "../../lib/err.ts";
+import type { Ask, ExtensionRow, ExtensionsPage, ShownCard, Value } from "../../protocol/extension.ts";
+import type { Out } from "../../protocol/model.ts";
+import { commit, example, kept, pids, type Raw } from "../extensions.ts";
+import { mon_id } from "../ids.ts";
+import { git, procs, until } from "../rig.ts";
+
+const TOOLS = Tools.serve({ note: () => {}, change: () => {}, off: () => [], task_index: () => 0, taken: () => false }, [Extensions.TOOL]);
+const M = mon_id("m");
+const HEARD: string[] = [];
+
+let COOKIE = "";
+
+beforeAll(async () => {
+  Team.open();
+  const log = spyOn(console, "log").mockImplementation(() => {});
+  Owner.cli();
+  const code = /Sign-in code: (\d{6})/.exec(String(log.mock.calls[0][0]))?.[1] ?? "";
+  log.mockRestore();
+  const res = await Owner.http(new Request("http://127.0.0.1:8788/auth", { method: "POST", body: new URLSearchParams({ code, to: "/" }) }));
+  COOKIE = /^monhive=[^;]+/.exec(res?.headers.get("set-cookie") ?? "")?.[0] ?? "";
+  const mem = Memory.load(DIR + "/mons/m", () => ({ system: "", own: "", searches: 0, server: "" }), () => {});
+  TOOLS.mons.set(M, { mem, note: () => {}, report: (text) => HEARD.push(text), timed: () => {}, ran: () => {}, manages: () => true });
+  Extensions.boot(TOOLS);
+});
+
+afterAll(async () => {
+  for (const { id } of await rows()) {
+    await post("/api/extensions/" + id, { do: "off" });
+  }
+});
+
+function parsed(text: string): unknown {
+  return JSON.parse(text);
+}
+
+function call(name: string, input: Record<string, unknown> = {}, signal = new AbortController().signal): Promise<Out> {
+  return Tools.call(TOOLS, M, { id: crypto.randomUUID(), name, args: input }, signal);
+}
+
+async function request(method: string, at: string, body?: unknown, cookie = COOKIE): Promise<Response> {
+  const req = new Request("http://127.0.0.1:8788" + at, { method, headers: { cookie }, body: body === undefined ? undefined : JSON.stringify(body) });
+  const p = new URL(req.url).pathname;
+  return await Extensions.ROUTES.find((r) => r.path.test(p))?.run(req, p, TOOLS) ?? new Response("not found", { status: 404 });
+}
+
+async function post(at: string, body: unknown): Promise<Record<string, unknown>> {
+  return parsed(await (await request("POST", at, body)).text()) as Record<string, unknown>;
+}
+
+async function rows(): Promise<ExtensionRow[]> {
+  return (parsed(await (await request("GET", "/api/extensions")).text()) as ExtensionsPage).extensions;
+}
+
+async function row(id: string): Promise<ExtensionRow> {
+  const found = (await rows()).find((r) => r.id === id);
+  if (found === undefined) {
+    throw new Error("no " + id);
+  }
+  return found;
+}
+
+async function installed(id: string, change?: (manifest: Raw) => void): Promise<string> {
+  const dir = example(id, change);
+  expect(await call("extension", { action: "install", url: dir })).toMatchObject({ fail: false });
+  return dir;
+}
+
+async function says(id: string, msg: object): Promise<{ ok: boolean; value?: string; why?: string }> {
+  return parsed((await call(id + "__say", { line: JSON.stringify({ id: "r", ...msg }) })).text) as { ok: boolean; value?: string; why?: string };
+}
+
+function runs(pid: number): boolean {
+  return procs().some((p) => p.pid === pid);
+}
+
+function question(extension: string | null): Promise<Ask> {
+  return until("a question of " + extension, () => Extensions.asks(M).find((a) => a.extension === extension));
+}
+
+function card(id: string): ShownCard | undefined {
+  return Extensions.cards(M).find((c) => c.extension === id);
+}
+
+test("an extension installed from a git URL adds its tools to the mon's list, runs them with its settings, and tells a mon of work of its own", async () => {
+  const dir = example("first", (m) => m.settings.forEach((f) => f.key === "watcher" && (f.def = "m")));
+
+  expect((await call("extension", { action: "install", url: "file://" + dir })).text).toStartWith("first: starting, " + git(dir, "rev-parse", "HEAD").slice(0, 12) + " of file://" + dir + ", tools first__echo, ");
+  expect(Tools.listed(TOOLS, M).filter((t) => t.name.startsWith("first__")).map((t) => t.name)).toEqual(["first__echo", "first__slow", "first__once", "first__post", "first__say"]);
+  expect(await call("first__echo", { text: "hi" })).toEqual({ text: "echo | hi | m | - | no token", fail: false });
+  expect((await call("first__echo", {})).text).toStartWith("first__echo didn't run: its input doesn't match its schema.");
+  expect(HEARD).toContain("[Extension first] background work of " + pids(DIR, "first")[0]);
+});
+
+test("a killed process fails the call it was in, leaves the others be, and is back for the next one; a call that only reads runs again by itself", async () => {
+  await installed("killed");
+  await installed("spared");
+  const cut = call("killed__slow");
+  const spared = call("spared__slow");
+  await until("the call to begin", () => call("extension", { action: "log", id: "killed" }).then((o) => o.text.includes("slow began")));
+  process.kill(pids(DIR, "killed")[0], "SIGKILL");
+
+  const helper = Number(kept(DIR, "killed", "helper"));
+  expect(await cut).toEqual({ text: "The extension killed stopped during this call, so whether it ran is unknown: check before calling it again. It is being started again.", fail: true });
+  expect((await row("killed")).process).toEqual({ state: "down", why: "was killed by SIGKILL: slow began" });
+  expect([helper > 0, runs(helper)]).toEqual([true, false]);
+  expect((await call("killed__echo", { text: "back" })).text).toStartWith("echo | back");
+  expect(pids(DIR, "killed")).toHaveLength(2);
+  expect(await call("killed__once")).toEqual({ text: "ran after the restart", fail: false });
+  expect(await Promise.race([spared.then((out) => out.text), Bun.sleep(50).then(() => "still running")])).toBe("still running");
+  expect(pids(DIR, "spared")).toHaveLength(1);
+});
+
+test("a call stopped is over at once and its extension told", async () => {
+  await installed("stopped");
+  const stop = new AbortController();
+  const slow = call("stopped__slow", {}, stop.signal);
+  await until("the call to begin", () => call("extension", { action: "log", id: "stopped" }).then((o) => o.text.includes("slow began")));
+  stop.abort();
+
+  expect(await slow).toEqual({ text: "Stopped.", fail: true });
+  await until("its cancel", () => call("extension", { action: "log", id: "stopped" }).then((o) => o.text.includes("cancelled")));
+});
+
+test("a bad line is refused, answered when it has an id, and never quoted in the log, and the process goes on", async () => {
+  await installed("bad");
+  await call("bad__say", { line: "password hunter2", waits: false });
+  await call("bad__say", { line: '{"$":"frame","card":"hunter2 hunter2"}', waits: false });
+
+  expect(await says("bad", { $: "launch", key: "hunter2" })).toMatchObject({ ok: false, why: "$: Invalid discriminator value. Expected 'ready' | 'pong' | 'result' | 'frame' | 'card' | 'uncard' | 'tell' | 'ask' | 'save' | 'read' | 'forget'" });
+  expect(await says("bad", { $: "tell", mon: "nobody", text: "hi" })).toMatchObject({ ok: false, why: "There is no mon nobody." });
+  expect((await call("bad__say", { line: '{"$":"result","id":"CALL","out":"hunter2"}' })).text).toStartWith("The extension bad's answer was wrong: out: Invalid input");
+  const log = (await call("extension", { action: "log", id: "bad" })).text;
+  expect(log).toContain("refused: no JSON: stdout is for messages");
+  expect(log).toContain("refused: card: a key is 1 to 64 letters");
+  expect(log).not.toContain("hunter2");
+  expect(pids(DIR, "bad")).toHaveLength(1);
+});
+
+test("an extension of another protocol version is refused, at install and at an update, which leaves the one running", async () => {
+  const newer = "it speaks extension protocol 2 and this Monhive speaks 1: update Monhive";
+
+  expect(await call("extension", { action: "install", url: example("newer", (m) => (m.protocol = 2)) })).toEqual({ text: newer, fail: true });
+  expect(await call("extension", { action: "install", url: example("older", (m) => (m.protocol = 0)) })).toEqual({ text: "it speaks extension protocol 0 and this Monhive speaks 1: update the extension", fail: true });
+  const dir = await installed("moved");
+  commit(dir, (m) => (m.protocol = 2));
+  expect(await call("extension", { action: "update", id: "moved" })).toEqual({ text: newer, fail: true });
+  expect((await call("moved__echo", { text: "still" })).text).toStartWith("echo | still");
+  expect(pids(DIR, "moved")).toHaveLength(1);
+  expect((await rows()).map((r) => r.id)).not.toContain("newer");
+});
+
+test("an update runs the repo's newest commit with the settings and data it had", async () => {
+  const dir = await installed("grown");
+  await post("/api/extensions/grown/settings", { set: { greeting: "hey" } });
+  expect((await call("extension", { action: "update", id: "grown" })).text).toStartWith("Already at its newest commit, ");
+  commit(dir, (m) => m.tools.splice(1));
+
+  expect((await call("extension", { action: "update", id: "grown" })).text).toEndWith("tools grown__echo: What the tests drive the extension core with.");
+  expect(Tools.listed(TOOLS, M).filter((t) => t.name.startsWith("grown__")).map((t) => t.name)).toEqual(["grown__echo"]);
+  expect((await call("grown__echo", { text: "new" })).text).toStartWith("hey | new");
+  expect(kept(DIR, "grown", "stopped")).toBe("update");
+  expect(pids(DIR, "grown")).toHaveLength(2);
+});
+
+test("off ends the process and takes the tools away, on brings both back with its data, and remove leaves nothing", async () => {
+  await installed("turned");
+  await call("turned__echo", { text: "up" });
+  const [pid] = pids(DIR, "turned");
+
+  expect(await post("/api/extensions/turned", { do: "off" })).toMatchObject({ on: false, process: null });
+  expect(runs(pid)).toBe(false);
+  expect(await call("turned__echo", { text: "x" })).toEqual({ text: "No tool turned__echo.", fail: true });
+  expect(await post("/api/extensions/turned", { do: "on" })).toMatchObject({ on: true, process: { state: "starting" } });
+  expect((await call("turned__echo", { text: "again" })).text).toStartWith("echo | again");
+  const cut = call("turned__slow");
+  await until("the call at work", () => kept(DIR, "turned", "helper") !== "");
+  await post("/api/extensions/turned", { do: "off" });
+  expect((await cut).text).toBe("The extension turned was turned off during this call, so whether it ran is unknown.");
+  await post("/api/extensions/turned", { do: "on" });
+  expect((await call("turned__echo", { text: "third" })).text).toStartWith("echo | third");
+  const again = pids(DIR, "turned")[2];
+  expect(runs(again)).toBe(true);
+  expect((await call("extension", { action: "remove", id: "turned" })).fail).toBe(false);
+  expect(runs(again)).toBe(false);
+  expect(Tools.listed(TOOLS, M).map((t) => t.name).filter((n) => n.startsWith("turned"))).toEqual([]);
+  expect(fs.readdirSync(DIR + "/extensions").filter((n) => n.startsWith("turned") || n.startsWith("."))).toEqual([]);
+});
+
+test("an extension without a main has no process, is on or off, keeps its settings, and may declare no tools", async () => {
+  const plain = (m: Raw) => {
+    delete m.main;
+    m.tools = [];
+  };
+  expect(await call("extension", { action: "install", url: example("toolless", (m) => delete m.main) })).toEqual({ text: "its extension.json is wrong: its tools need a main, the file whose process answers their calls", fail: true });
+  await installed("plain", plain);
+
+  expect(await post("/api/extensions/plain/settings", { set: { greeting: "hey", token: "s3cret" } })).toMatchObject({ on: true, broken: null, process: null, settings: [{ value: "hey" }, { set: true }, { value: null }] });
+  expect((await call("extension", { action: "list" })).text).toContain("plain: on, ");
+  expect(await post("/api/extensions/plain", { do: "off" })).toMatchObject({ on: false, process: null });
+  expect(await post("/api/extensions/plain", { do: "on" })).toMatchObject({ on: true, process: null, settings: [{ value: "hey" }, { set: true }, { value: null }] });
+  expect(kept(DIR, "plain", "starts")).toBe("");
+});
+
+test("a tool that asks runs only on the user's yes, each time", async () => {
+  await installed("asking");
+  const no = call("asking__post", { text: "a" });
+  const asked = await question("asking");
+  expect(asked).toMatchObject({ mon: "m", for: "send", text: 'Let Example run post? {"text":"a"}', always: false });
+  await post("/api/asks/" + asked.id, { ok: false });
+  expect(await no).toEqual({ text: "The user said no.", fail: true });
+  expect(kept(DIR, "asking", "posted")).toBe("");
+
+  const yes = call("asking__post", { text: "b" });
+  await post("/api/asks/" + (await question("asking")).id, { ok: true, always: true });
+  expect((await yes).text).toBe("posted");
+  const long = call("asking__post", { text: "c".repeat(5000) });
+  const third = await question("asking");
+  expect(third.text).toEndWith("c… (1011 more characters not shown)");
+  await post("/api/asks/" + third.id, { ok: false });
+  await long;
+  expect(kept(DIR, "asking", "posted")).toBe("b\n");
+  expect(await post("/api/asks/" + third.id, { ok: true })).toEqual({ error: "This question is no longer open." });
+});
+
+test("an extension's own question may be answered for always, for its scope only and until revoked, and never for money", async () => {
+  await installed("scoped");
+  const ask = (scope: string, risk = "send") => says("scoped", { $: "ask", mon: "m", for: risk, text: "Post on " + scope + "?", scope });
+  const answered = async (asking: Promise<object>, verdict: object) => {
+    const q = await question("scoped");
+    await post("/api/asks/" + q.id, verdict);
+    return { always: q.always, ...await asking };
+  };
+
+  expect(await answered(ask("a.example"), { ok: true, always: true })).toMatchObject({ always: true, ok: true });
+  expect(await ask("a.example")).toMatchObject({ ok: true });
+  expect(await answered(ask("b.example"), { ok: false })).toMatchObject({ ok: false, why: "The user said no." });
+  expect(await answered(ask("a.example", "money"), { ok: true, always: true })).toMatchObject({ always: false, ok: true });
+  expect((await row("scoped")).allows).toMatchObject([{ for: "send", scope: "a.example" }]);
+  await post("/api/extensions/scoped/revoke", { for: "send", scope: "a.example" });
+  expect(await answered(ask("a.example"), { ok: false })).toMatchObject({ ok: false });
+});
+
+test("a question asked for a call goes with it, and the call's time stands still while it is open", async () => {
+  await installed("timed", (m) => m.tools.forEach((t) => (t.timeout = 1)));
+  const line = JSON.stringify({ $: "ask", id: "r", mon: "m", call: "CALL", for: "send", text: "Send?", scope: "x" });
+  const asking = call("timed__say", { line });
+  const q = await question("timed");
+  await Bun.sleep(1500);
+  await post("/api/asks/" + q.id, { ok: true });
+  expect(JSON.parse((await asking).text)).toMatchObject({ ok: true });
+
+  const stop = new AbortController();
+  const stopped = call("timed__say", { line }, stop.signal);
+  await question("timed");
+  stop.abort();
+  await stopped;
+  expect(Extensions.asks(M).filter((a) => a.extension === "timed")).toEqual([]);
+  expect(await call("timed__slow")).toEqual({ text: "The extension timed didn't answer within 1 s; the call was cancelled.", fail: true });
+});
+
+test("a saved secret comes back, a guarded one on the user's yes, and none is in the clear on disk, in a route or in the log", async () => {
+  await installed("keeper");
+  await says("keeper", { $: "save", name: "plain", value: "open-sesame", guarded: false });
+  await says("keeper", { $: "save", name: "site.example", value: "hunter2", guarded: true });
+  await post("/api/extensions/keeper/settings", { set: { token: "tok-12345" } });
+
+  expect(await says("keeper", { $: "read", name: "plain", mon: "m", why: "w" })).toMatchObject({ ok: true, value: "open-sesame" });
+  const read = says("keeper", { $: "read", name: "site.example", mon: "m", why: "To sign in." });
+  const q = await question("keeper");
+  expect(q).toMatchObject({ for: "secret", text: "Let keeper use the saved site.example? To sign in.", scope: "site.example" });
+  await post("/api/asks/" + q.id, { ok: true });
+  expect(await read).toMatchObject({ ok: true, value: "hunter2" });
+  expect((await call("keeper__echo", { text: "x" })).text).toEndWith("token of 9");
+  const seen = fs.readFileSync(DIR + "/extensions/keeper/state.json", "utf8") + fs.readFileSync(DIR + "/extensions/keeper/log", "utf8") + JSON.stringify(await rows());
+  expect(seen).toContain('told of "***"');
+  expect(["open-sesame", "hunter2", "tok-12345"].filter((s) => seen.includes(s))).toEqual([]);
+  expect((await row("keeper")).settings[1]).toMatchObject({ set: true });
+  await post("/api/extensions/keeper/settings", { set: { token: "-----BEGIN\nline-of-key\nhunter2-longer (é)!" } });
+  await says("keeper", { $: "card", mon: "m", card: { key: "in", title: "In", blocks: [{ $: "inputs", fields: [{ $: "secret", key: "pw", label: "Password" }] }, { $: "buttons", buttons: [{ action: "go", label: "Go" }] }] } });
+  await post("/api/extensions/keeper/cards/in", { action: "go", values: { pw: "typed-password" } });
+  const log = await until("the button's act", () => call("extension", { action: "log", id: "keeper" }).then((o) => o.text.includes("pressed with") && o.text));
+  expect(log).toContain('told of "***\\n***\\n***"');
+  expect(log).toContain('pressed with {"pw":"***"}');
+  await says("keeper", { $: "forget", name: "plain" });
+  expect(await says("keeper", { $: "read", name: "plain", mon: "m", why: "w" })).toMatchObject({ ok: false, why: "There is no secret plain." });
+
+  const removal = call("extension", { action: "remove", id: "keeper" });
+  await post("/api/asks/" + (await question("keeper")).id, { ok: false });
+  expect(await removal).toEqual({ text: "The user said no.", fail: true });
+});
+
+test("a vault reset drops every secret, and takes new ones", async () => {
+  await installed("fresh");
+  const set = (token: string) => post("/api/extensions/fresh/settings", { set: { token } });
+  await set("old-token");
+  await post("/api/vault", { do: "reset" });
+
+  expect((await row("fresh")).settings[1]).toMatchObject({ set: false });
+  expect((await call("fresh__echo", { text: "x" })).text).toEndWith("no token");
+  await set("new");
+  expect((await call("fresh__echo", { text: "x" })).text).toEndWith("token of 3");
+});
+
+test("a setting takes only what its field does, and null gives back its default", async () => {
+  await installed("set");
+  const set = (values: Record<string, Value>) => post("/api/extensions/set/settings", { set: values });
+
+  expect(await set({ greeting: 5 })).toEqual({ error: "Greeting can't be that: it is a text." });
+  expect(await set({ nothing: "x" })).toEqual({ error: "There is no setting nothing." });
+  await set({ greeting: "hey" });
+  expect((await call("set__echo", { text: "x" })).text).toStartWith("hey | x");
+  await set({ greeting: null });
+  expect((await call("set__echo", { text: "x" })).text).toStartWith("echo | x");
+});
+
+test("the user is notified as a card comes to need them, one shown before too, once", async () => {
+  await installed("needing");
+  const notify = spyOn(Push, "notify").mockImplementation(() => {});
+  const show = (title: string, waits: boolean) => says("needing", { $: "card", mon: "m", card: { key: "c", title, waits, blocks: [] } });
+  await show("Loading", false);
+  await show("Sign in", true);
+  await show("Sign in, please", true);
+  const said = notify.mock.calls.map((args) => args[1]);
+  notify.mockRestore();
+
+  expect(said).toEqual(["Sign in"]);
+});
+
+test("a card is shown in its mon's chat until taken away or its process ends; its buttons and fields reach the extension", async () => {
+  await installed("carded", (m) => m.settings.forEach((f) => f.key === "watcher" && (f.def = "m")));
+  const blocks = [{ $: "inputs", fields: [{ $: "text", key: "code", label: "Code" }] }, { $: "buttons", buttons: [{ action: "go", label: "Go" }] }];
+  const show = () => says("carded", { $: "card", mon: "m", card: { key: "c", title: "Card", blocks } });
+
+  expect(await show()).toMatchObject({ ok: true });
+  expect(card("carded")).toMatchObject({ card: { key: "c", title: "Card" } });
+  expect(await post("/api/extensions/carded/cards/c", { action: "stop" })).toEqual({ error: "This card has no stop." });
+  expect(await post("/api/extensions/carded/cards/c", { action: "go", values: { code: 5 } })).toEqual({ error: "Code can't be that: it is a text." });
+  expect(await post("/api/extensions/carded/cards/c", { action: "go", values: { code: "123" } })).toEqual({});
+  await until("the button's act", () => HEARD.includes('[Extension carded] go {"code":"123"}'));
+  await says("carded", { $: "uncard", card: "c" });
+  expect(card("carded")).toBeUndefined();
+  await show();
+  process.kill(pids(DIR, "carded")[0], "SIGKILL");
+  await until("the card to go", () => card("carded") === undefined);
+});
+
+test("a live picture is asked for as a page wants one, newer than the one it has, and what the user does on it says on which", async () => {
+  await installed("live");
+  await says("live", { $: "card", mon: "m", card: { key: "p", title: "Page", blocks: [{ $: "live", width: 4, height: 3, takes: ["tap", "drag", "text"] }] } });
+  const at = "/api/extensions/live/cards/p";
+  const first = await request("GET", at + "/picture");
+  const frame = first.headers.get("x-frame") ?? "";
+  expect([first.headers.get("content-type"), await first.text()]).toEqual(["image/png", "picture "]);
+
+  const next = request("GET", at + "/picture?has=" + frame);
+  expect(await Promise.race([next, Bun.sleep(200).then(() => "waits")])).toBe("waits");
+  expect(await post(at + "/input", { frame, inputs: [{ $: "tap", x: 0.5, y: 0.5 }, { $: "text", text: "hi", spot: "name" }] })).toEqual({});
+  expect(await (await next).text()).toBe("picture tap,hi on 1;");
+  expect(await post(at + "/input", { frame, inputs: [{ $: "scroll", x: 0, y: 0, dx: 0, dy: 9 }] })).toEqual({ error: "This picture takes no scroll." });
+  expect(await post(at + "/input", { frame: "0.1", inputs: [{ $: "tap", x: 0, y: 0 }] })).toEqual({ error: "This picture is gone." });
+  expect((await request("POST", at + "/input", { frame, inputs: [{ $: "tap", x: 2, y: 0 }] })).status).toBe(400);
+});
+
+test("a change of an extension that was removed meanwhile changes nothing, not even one installed anew", async () => {
+  const dir = await installed("twice");
+  await says("twice", { $: "save", name: "s", value: "secret", guarded: false });
+  const removal = call("extension", { action: "remove", id: "twice" });
+  const q = await question("twice");
+  expect(await Promise.all([1, 2].map(() => post("/api/extensions/twice", { do: "remove" })))).toMatchObject([{ id: "twice" }, { error: "The extension twice was removed meanwhile." }]);
+  await call("extension", { action: "install", url: dir });
+  await post("/api/asks/" + q.id, { ok: true });
+
+  expect(await removal).toEqual({ text: "The extension twice was removed meanwhile.", fail: true });
+  expect((await call("twice__echo", { text: "x" })).text).toStartWith("echo | x");
+});
+
+test("a call made during an update to a version without a process says its tool is gone", async () => {
+  const dir = await installed("shrunk");
+  await post("/api/extensions/shrunk/settings", { set: { greeting: "slow to stop" } });
+  await call("shrunk__echo", { text: "x" });
+  commit(dir, (m) => {
+    delete m.main;
+    m.tools = [];
+  });
+  const update = call("extension", { action: "update", id: "shrunk" });
+  await until("the old one stopping", () => kept(DIR, "shrunk", "stopped") === "update");
+
+  expect(await call("shrunk__echo", { text: "x" })).toEqual({ text: "No tool shrunk__echo.", fail: true });
+  expect((await update).fail).toBe(false);
+});
+
+test("a call made during an update runs on the new version, and a question of the old one is over: what the new one asks for is asked", async () => {
+  const dir = await installed("busy");
+  await post("/api/extensions/busy/settings", { set: { greeting: "slow to stop" } });
+  const asking = call("busy__post", { text: "a" });
+  await question("busy");
+  commit(dir, (m) => m.tools.splice(2, 1).concat(m.tools[0]).forEach((t) => Object.assign(t, { asks: "money" })));
+  const update = call("extension", { action: "update", id: "busy" });
+  await until("the old one stopping", () => kept(DIR, "busy", "stopped") === "update");
+
+  expect(await call("busy__once")).toEqual({ text: "No tool busy__once.", fail: true });
+  const echo = call("busy__echo", { text: "new" });
+  await post("/api/asks/" + (await until("a question of the new version", () => Extensions.asks(M).find((a) => a.extension === "busy" && a.for === "money"))).id, { ok: true });
+  expect((await echo).text).toStartWith("slow to stop | new");
+  expect(kept(DIR, "busy", "last")).toBe("true");
+  expect((await update).fail).toBe(false);
+  expect(await asking).toEqual({ text: "Stopped before the user answered.", fail: true });
+  expect(kept(DIR, "busy", "posted")).toBe("");
+});
+
+test("a secret saved and dropped at once is gone, and one saved is there for the next read", async () => {
+  await installed("quick");
+  const line = [{ $: "save", id: "1", name: "s", value: "a", guarded: false }, { $: "forget", id: "2", name: "s" }, { $: "save", id: "3", name: "t", value: "b", guarded: false }].map((m) => JSON.stringify(m)).join("\n");
+  await call("quick__say", { line, waits: false });
+
+  expect(await says("quick", { $: "read", name: "t", mon: "m", why: "w" })).toMatchObject({ value: "b" });
+  expect(await says("quick", { $: "read", name: "s", mon: "m", why: "w" })).toMatchObject({ ok: false, why: "There is no secret s." });
+});
+
+test("a crash after many lines of log still says its last words", async () => {
+  const dir = example("wordy");
+  fs.writeFileSync(dir + "/main.ts", `
+    for (let i = 0; i < 300; i++) {
+      console.error("x".repeat(99));
+    }
+    console.error("the profile is locked");
+    process.exit(1);
+  `);
+  commit(dir, () => {});
+  await call("extension", { action: "install", url: dir });
+
+  const down = await until("its end", () => row("wordy").then((r) => r.process?.state === "down" && r.process.why));
+  expect(down).toStartWith("exited with code 1: ");
+  expect(down).toEndWith("the profile is locked");
+});
+
+test("an extension that floods its log doesn't hold up the server", async () => {
+  const dir = example("noisy");
+  fs.writeFileSync(dir + "/main.ts", `
+    const flood = Bun.spawn(["yes", "a line of a very noisy program"], { stdout: 2 });
+    for await (const line of console) {
+      if (JSON.parse(line).$ === "stop") {
+        flood.kill();
+        process.exit(0);
+      }
+    }
+  `);
+  commit(dir, () => {});
+  await call("extension", { action: "install", url: dir });
+  await until("its log", () => call("extension", { action: "log", id: "noisy" }).then((o) => o.text.includes("noisy program")));
+
+  let [longest, at] = [0, performance.now()];
+  for (const end = at + 2000; at < end;) {
+    await Bun.sleep(5);
+    const now = performance.now();
+    [longest, at] = [Math.max(longest, now - at), now];
+  }
+  await post("/api/extensions/noisy", { do: "off" });
+  expect(longest).toBeLessThan(500);
+});
+
+test("a secret logged as it is saved is masked", async () => {
+  const dir = example("hasty");
+  fs.writeFileSync(dir + "/main.ts", `
+    const send = (msg) => process.stdout.write(JSON.stringify(msg) + "\\n");
+    for await (const line of console) {
+      const msg = JSON.parse(line);
+      if (msg.$ === "hello") send({ $: "ready" });
+      if (msg.$ === "stop") process.exit(0);
+      if (msg.$ === "call") {
+        for (let i = 0; i < 50; i++) {
+          send({ $: "save", id: "s" + i, name: "n" + i, value: "hunter-" + i, guarded: false });
+          console.error("saved hunter-" + i);
+        }
+        send({ $: "result", id: msg.id, out: { text: "saved", fail: false } });
+      }
+    }
+  `);
+  commit(dir, () => {});
+  await call("extension", { action: "install", url: dir });
+  await call("hasty__slow");
+
+  const log = await until("the log", () => call("extension", { action: "log", id: "hasty" }).then((o) => o.text.split("\n").length === 50 && o.text));
+  expect(log).toContain("saved ***");
+  expect(log).not.toContain("hunter");
+});
+
+test("a git bundle, which a mon can bring from any computer, is no folder to install from, nor is a path that can't be read", async () => {
+  const file = example("bundled") + ".bundle";
+  git(path.dirname(file), "-C", "bundled", "bundle", "create", file, "HEAD");
+  expect(fs.existsSync(file)).toBe(true);
+
+  for (const url of [file, "file://" + file, "file:///a%2Fb", "/a\0b"]) {
+    expect(await call("extension", { action: "install", url })).toEqual({ text: "There is no such folder on the server's computer.", fail: true });
+  }
+});
+
+test("an update whose state can't be written leaves the version before it running, and works once it can", async () => {
+  const dir = await installed("half");
+  const { commit: was } = await row("half");
+  fs.writeFileSync(dir + "/main.ts", fs.readFileSync(dir + "/main.ts", "utf8").replace('"sent"', '"sent by the new one"'));
+  commit(dir, () => {});
+  const blocked = path.join(DIR, "extensions/half/state.json." + process.pid + ".new");
+  fs.mkdirSync(blocked);
+  const failed = await call("extension", { action: "update", id: "half" }).then(() => "", err_why);
+  fs.rmdirSync(blocked);
+
+  expect(failed).not.toBe("");
+  expect((await row("half")).commit).toBe(was);
+  expect((await call("half__say", { line: "{}", waits: false })).text).toBe("sent");
+  expect((await call("extension", { action: "update", id: "half" })).fail).toBe(false);
+  expect((await call("half__say", { line: "{}", waits: false })).text).toBe("sent by the new one");
+});
+
+test("an extension whose state can't be written stays as it was, and is turned off once it can", async () => {
+  await installed("full");
+  await call("full__echo", { text: "x" });
+  const blocked = path.join(DIR, "extensions/full/state.json." + process.pid + ".new");
+  fs.mkdirSync(blocked);
+  const failed = await post("/api/extensions/full", { do: "off" }).then(() => "", err_why);
+  fs.rmdirSync(blocked);
+
+  expect(failed).not.toBe("");
+  expect(await row("full")).toMatchObject({ on: true, process: { state: "up" } });
+  expect(await post("/api/extensions/full", { do: "off" })).toMatchObject({ on: false, process: null });
+  expect(runs(pids(DIR, "full")[0])).toBe(false);
+});
+
+test("a repo from elsewhere waits for the user when a mon installs it; what is no extension is refused with why", async () => {
+  const install = (url: string) => call("extension", { action: "install", url });
+  const elsewhere = install("https://git.example/x.git");
+  const q = await question(null);
+  expect(q).toMatchObject({ for: "install", scope: "https://git.example/x.git", always: false });
+  await post("/api/asks/" + q.id, { ok: false });
+  expect(await elsewhere).toEqual({ text: "The user said no.", fail: true });
+
+  const twice = { a: { type: "object", id: "same", properties: { x: { type: "string" } } }, b: { type: "object", id: "same", properties: { y: { type: "string" } } } };
+  expect((await install("https://me:pw@git.example/x.git")).text).toStartWith("The URL has a sign-in in it");
+  expect((await install("ext::sh -c touch% /tmp/x")).text).toStartWith("An extension comes from a git URL");
+  expect((await install(example("typo", (m) => Object.assign(m, { mian: "x" })))).text).toContain('Unrecognized key: "mian"');
+  expect((await install(example("outside", (m) => (m.main = "../x.ts")))).text).toContain("main is a file's path inside the extension");
+  expect((await install(example("schema", (m) => (m.tools[0].input = { type: "object", properties: twice })))).text).toContain("its tool echo's input can't be used");
+  await installed("taken");
+  expect((await install(example("taken"))).text).toBe("There is an extension taken here already: update it, or remove it first.");
+  expect(fs.readdirSync(DIR + "/extensions").filter((n) => n.startsWith("."))).toEqual([]);
+});
+
+test("a device's sign-in, which a mon can read, opens none of the routes", async () => {
+  for (const [method, at] of [["GET", "/api/extensions"], ["POST", "/api/extensions"], ["POST", "/api/asks/" + crypto.randomUUID()], ["GET", "/api/extensions/x/cards/y/picture"], ["POST", "/api/vault"]]) {
+    expect((await request(method, at, method === "POST" ? {} : undefined, "monhive=a-device")).status).toBe(403);
+  }
+});
+
+test("what the guide shows a mon runs as it is", async () => {
+  const guide = (await call("extension", { action: "guide" })).text;
+  const [json, code] = ["json", "ts"].map((lang) => new RegExp("```" + lang + "\\n([\\s\\S]*?)```").exec(guide)?.[1] ?? "");
+  const dir = example("greeter");
+  fs.writeFileSync(path.join(dir, "main.ts"), code);
+  fs.writeFileSync(path.join(dir, "extension.json"), json);
+  commit(dir, () => {});
+
+  expect((await call("extension", { action: "install", url: dir })).fail).toBe(false);
+  expect(await call("greeter__greet", { who: "you" })).toEqual({ text: "Hello, you!", fail: false });
+});
