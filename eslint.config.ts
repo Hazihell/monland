@@ -43,8 +43,8 @@ function why_not(file: string, target: string): string | null {
   if (to === "ops" && from !== "ops") {
     return "Only ops/ imports ops/.";
   }
-  if (to === "ui/src" && ["core", "features", "ops"].includes(from)) {
-    return "The server imports nothing from ui/src: what both use goes in lib/ or protocol/.";
+  if (target.startsWith("ui/") && !target.startsWith("ui/dist/") && ["core", "features", "ops"].includes(from)) {
+    return "The server imports nothing from ui/ but its build: what both use goes in lib/ or protocol/.";
   }
   if (target.startsWith(KIT) && !file.startsWith(KIT) && target !== KIT + "kit.ts") {
     return "Import " + KIT + "kit.ts: from outside the kit, only its entry is imported. A piece it lacks is added there.";
