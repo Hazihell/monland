@@ -279,7 +279,6 @@ function Lists(): ReactNode {
   );
 }
 
-// the models left out of what is offered, whichever of their vendors lists them
 function Hidden(): ReactNode {
   const s = useSet();
   const { hidden, listed: lists } = offer_of(s);

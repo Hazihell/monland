@@ -22,7 +22,7 @@ type Fields = { vendor: string; model?: string; effort?: string; speed?: string 
 
 export type Move = "model" | "effort" | "speed";
 
-// name: as its vendor shows it; null: its vendor doesn't tell
+// null: its vendor doesn't tell
 export type Model = { label: string; name: string; id: string; speeds: string[]; efforts: string[] | null; effort: string | null; window: number | null };
 
 export type Listed = { models: Model[]; latest: Record<string, string> };
@@ -61,7 +61,6 @@ export namespace Pick {
     return offer.listed[pick.vendor] !== undefined && found(pick, offer) === undefined;
   }
 
-  // why a pick isn't among those offered, null while it is or its vendor has no list
   export function note(pick: { vendor: Vendor; model: Choice }, offer: Shown): string | null {
     return unlisted(pick, offer) ? "not listed now" : offer.hidden.includes(found(pick, offer)?.label ?? "") ? "hidden" : null;
   }
@@ -81,7 +80,6 @@ export namespace Pick {
     return version === "" ? said + ": " + now : said + ", latest: " + version;
   }
 
-  // the efforts its vendor tells; else those its provider's other vendor tells for the same model
   export function levels(pick: Pick, offer: Lists): { told: boolean; levels: string[] } {
     const row = found(pick, offer);
     if (row !== undefined && row.efforts !== null) {
@@ -243,7 +241,6 @@ export namespace Pick {
     return { vendor, model: choice(model), effort: effort || undefined, speed };
   }
 
-  // kept: a saved pick's own model, which stays though it's hidden or listed no more
   export function refused(pick: Omit<Fall, "effort"> & { effort?: string | null }, offer: Offer, kept: boolean): string | null {
     if (offer.listed[pick.vendor] === undefined) {
       return null;

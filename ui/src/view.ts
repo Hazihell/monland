@@ -97,7 +97,6 @@ export type Row =
 // a tool call while it's written, then while it runs
 type Phase = "typing" | "running";
 
-// free: its vendor tells no levels, so one can be typed too
 export type Knob = { text: string; move: Move; choices: Choice[]; free: boolean };
 
 type Choice = { text: string; note: string | null; to: string; move: Move; here: boolean; vendor: string | null };
@@ -585,7 +584,6 @@ function view_choices(pick: Pick, move: "effort" | "speed", v: View): Choice[] {
   return Pick.options(pick, move, v).map(([text, to]) => ({ text, note: null, to: text, move, here: Pick.label(to) === Pick.label(pick), vendor: null }));
 }
 
-// the models offered, and the pick's own first of its vendor's when it isn't one of them
 function view_models(pick: Pick, v: View): Choice[] {
   const head = (p: Pick) => (p.profile === undefined ? p.vendor : "profiles");
   const key = (p: Pick) => p.profile ?? Pick.vendor_model(p);

@@ -241,12 +241,8 @@ export type KeyRow = { name: string; from: SettingFrom; tail: string };
 
 export type SettingsPage = { version: string; release: string; settings: SettingRow[]; keys: KeyRow[]; profiles: Record<string, string[]> | null; models: ModelsPage; error: string | null; none: string | null };
 
-// a vendor's list for one of its accounts: at, when it was last read (null:
-// not yet); error, why it couldn't be read since; reading: while it is read
-// again
 export type ListedRow = Listed & { vendor: Vendor; account: string; at: number | null; error: string | null; reading: boolean };
 
-// offer: the lists as one, what Settings picks from
 export type ModelsPage = { lists: ListedRow[]; offer: Offer };
 
 // a mon as its settings read and save it

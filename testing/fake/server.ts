@@ -386,7 +386,6 @@ function chatgpt_tokens(): object {
   return { id_token: jwt({ email: EMAIL, ...auth }), access_token: jwt(auth), refresh_token: id("rt_", 40), token_type: "Bearer", expires_in: 864000 };
 }
 
-// a model's id as its vendor shows it: claude-opus-7-1 as Claude Opus 7.1, gpt-9-vega as GPT-9-Vega
 function shown(id: string): string {
   const said = id.replace(/^gpt/, "GPT").replace(/(^|-)[a-z]/g, (x) => x.toUpperCase());
   return id.startsWith("claude-") ? said.replace(/(\d)-(\d)/, "$1.$2").replaceAll("-", " ") : said;

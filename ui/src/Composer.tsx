@@ -122,7 +122,6 @@ function Meter({ stream }: { stream: MediaStream }): ReactNode {
   );
 }
 
-// an effort typed as its vendor names it, where the vendor tells none
 function Level(): ReactNode {
   const [text, setText] = useState("");
   const set = () => {
@@ -131,7 +130,6 @@ function Level(): ReactNode {
       setText("");
     }
   };
-  // (the box it is in is a form, which Enter would send)
   const key = (ev: KeyboardEvent<HTMLInputElement>) => {
     if (ev.key === "Enter") {
       ev.preventDefault();
