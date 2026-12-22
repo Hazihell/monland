@@ -1,14 +1,15 @@
 import { CaretRightIcon, HandPalmIcon, PlusIcon, TrashIcon } from "@phosphor-icons/react";
 import { cn } from "cn";
-import { useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type ReactNode, type SyntheticEvent } from "react";
 import type { TodoItem as Todo } from "../../protocol/app.ts";
 import { Blank } from "./Blank.tsx";
 import { api, failure, posting } from "./api.ts";
 import { Hint } from "./Hint.tsx";
 import {
-  Badge, Button, Checkbox, Collapsible, CollapsibleContent, CollapsibleTrigger, Drawer, DrawerContent, DrawerFooter, DrawerTitle, Field, FieldGroup, FieldLabel,
-  Input, InputGroup, InputGroupAddon, InputGroupButton, InputGroupInput, Item, ItemContent, ItemDescription, Textarea,
+  Badge, Button, Checkbox, Collapsible, CollapsibleContent, CollapsibleTrigger, Dialog, DialogContent, DialogFooter, DialogTitle, Drawer, DrawerContent, DrawerFooter,
+  DrawerTitle, Field, FieldGroup, FieldLabel, Input, InputGroup, InputGroupAddon, InputGroupButton, InputGroupInput, Item, ItemContent, ItemDescription, Textarea,
 } from "./kit/kit.ts";
+import { useMedia } from "./media.ts";
 import { note } from "./monhive.ts";
 import { Answers, ToChat, Words } from "./Waiting.tsx";
 
@@ -19,6 +20,9 @@ type Tick = { id: number; state: Exclude<Todo["state"], "waiting">; over: Todo[]
 // a screen with no hover has no pointer to leave the list, though its
 // browser may send a mouse's pointerleave all the same
 const HOVER = matchMedia("(hover: hover)").matches;
+
+// wide enough for a dialog in the middle: a narrower screen is a phone's, whose thumb reaches the bottom
+const ROOMY = matchMedia("(min-width: 40rem)");
 
 const SAYS: Record<Todo["state"], string> = { open: "Open: ", doing: "Doing: ", waiting: "Waiting: ", done: "Done: " };
 
@@ -92,6 +96,7 @@ type Draft = { id: number; text: string; topic: string };
 function Edit({ open, draft, set, items, send, close, closed }: { open: boolean; draft: Draft; set: (d: Draft) => void; items: Todo[]; send: Send; close: () => void; closed: () => void }): ReactNode {
   const box = useRef<HTMLTextAreaElement>(null);
   const id = useId();
+  const roomy = useMedia(ROOMY);
   const item = items.find((i) => i.id === draft.id);
   const save = async () => {
     if (draft.text.trim() === "") {
@@ -107,26 +112,44 @@ function Edit({ open, draft, set, items, send, close, closed }: { open: boolean;
       close();
     }
   };
-  return (
-    <Drawer showSwipeHandle open={open} onOpenChange={(on) => on || close()} onOpenChangeComplete={(on) => on || closed()}>
+  const shown = { open, onOpenChange: (on: boolean) => on || close(), onOpenChangeComplete: (on: boolean) => on || closed() };
+  const submit = (ev: SyntheticEvent) => { ev.preventDefault(); void save(); };
+  const fields = (
+    <>
+      <Field>
+        <FieldLabel htmlFor={id + "text"}>Item</FieldLabel>
+        <Textarea ref={box} id={id + "text"} className="min-h-11 py-2" value={draft.text} rows={1} maxLength={500} aria-label="The item" enterKeyHint="done" onChange={(ev) => set({ ...draft, text: ev.target.value })} onKeyDown={(ev) => { if (ev.key === "Enter" && !ev.nativeEvent.isComposing) { ev.preventDefault(); ev.currentTarget.form?.requestSubmit(); } }} />
+      </Field>
+      <Field>
+        <FieldLabel htmlFor={id + "topic"}>Topic</FieldLabel>
+        <Input id={id + "topic"} className="h-11" value={draft.topic} maxLength={40} placeholder="None" aria-label="Its topic" onChange={(ev) => set({ ...draft, topic: ev.target.value })} />
+      </Field>
+    </>
+  );
+  const buttons = (
+    <>
+      <Hint text="Remove"><Button variant="outline" size="icon-lg" className="me-auto" aria-label="Remove" onClick={() => void remove()}><TrashIcon /></Button></Hint>
+      <Button variant="outline" size="lg" onClick={close}>Cancel</Button>
+      <Button type="submit" size="lg" disabled={draft.text.trim() === ""}>Save</Button>
+    </>
+  );
+  return roomy ? (
+    <Dialog {...shown}>
+      <DialogContent showCloseButton={false} initialFocus={box} className="max-h-[calc(100dvh-3rem)] overflow-y-auto">
+        <DialogTitle className="sr-only">Edit the item</DialogTitle>
+        <form className="grid gap-6" onSubmit={submit}>
+          <FieldGroup className="gap-4">{fields}</FieldGroup>
+          <DialogFooter>{buttons}</DialogFooter>
+        </form>
+      </DialogContent>
+    </Dialog>
+  ) : (
+    <Drawer showSwipeHandle {...shown}>
       <DrawerContent initialFocus={box}>
         <DrawerTitle className="sr-only">Edit the item</DrawerTitle>
-        <form className="flex min-h-0 flex-col" onSubmit={(ev) => { ev.preventDefault(); void save(); }}>
-          <FieldGroup className="min-h-0 gap-4 overflow-y-auto p-4">
-            <Field>
-              <FieldLabel htmlFor={id + "text"}>Item</FieldLabel>
-              <Textarea ref={box} id={id + "text"} className="min-h-11 py-2" value={draft.text} rows={1} maxLength={500} aria-label="The item" enterKeyHint="done" onChange={(ev) => set({ ...draft, text: ev.target.value })} onKeyDown={(ev) => { if (ev.key === "Enter" && !ev.nativeEvent.isComposing) { ev.preventDefault(); ev.currentTarget.form?.requestSubmit(); } }} />
-            </Field>
-            <Field>
-              <FieldLabel htmlFor={id + "topic"}>Topic</FieldLabel>
-              <Input id={id + "topic"} className="h-11" value={draft.topic} maxLength={40} placeholder="None" aria-label="Its topic" onChange={(ev) => set({ ...draft, topic: ev.target.value })} />
-            </Field>
-          </FieldGroup>
-          <DrawerFooter className="flex-row pb-[max(1rem,env(safe-area-inset-bottom))]">
-            <Hint text="Remove"><Button variant="outline" size="icon-lg" className="me-auto" aria-label="Remove" onClick={() => void remove()}><TrashIcon /></Button></Hint>
-            <Button variant="outline" size="lg" onClick={close}>Cancel</Button>
-            <Button type="submit" size="lg" disabled={draft.text.trim() === ""}>Save</Button>
-          </DrawerFooter>
+        <form className="flex min-h-0 flex-col" onSubmit={submit}>
+          <FieldGroup className="min-h-0 gap-4 overflow-y-auto p-4">{fields}</FieldGroup>
+          <DrawerFooter className="flex-row pb-[max(1rem,env(safe-area-inset-bottom))]">{buttons}</DrawerFooter>
         </form>
       </DrawerContent>
     </Drawer>

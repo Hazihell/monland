@@ -542,6 +542,32 @@ test.concurrent("on a wide screen what the owner ticks folds away once the point
   await k.kill();
 });
 
+test.concurrent("a todo item is edited in the middle of a wide screen and at the bottom of a phone's", async () => {
+  const k = await Monhive.up();
+  await k.api("POST", "/api/mons/" + k.mon + "/todo", { action: "add", items: [{ text: "Write the notes" }] });
+  const page = await phone(k, true);
+  const sheet = page.getByRole("dialog", { name: "Edit the item" });
+  const room = async (width: number) => {
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto(k.url + "/m/" + k.mon + "/todo");
+    await page.getByRole("button", { name: "Edit: Write the notes" }).press("Enter");
+    await page.getByRole("textbox", { name: "The item" }).waitFor();
+    await sheet.evaluate((el) => Promise.all(el.getAnimations().map((a) => a.finished)));
+    const at = await sheet.boundingBox();
+    return at === null ? null : { over: Math.round(at.y), under: Math.round(900 - at.y - at.height) };
+  };
+
+  for (const width of [640, 1440]) {
+    const wide = await room(width);
+    expect(Math.abs((wide?.over ?? 0) - (wide?.under ?? 900))).toBeLessThanOrEqual(1);
+  }
+  for (const width of [390, 639]) {
+    const narrow = await room(width);
+    expect(narrow?.under).toBeLessThanOrEqual(8);
+  }
+  await k.kill();
+});
+
 test.concurrent("a change to a todo item that is refused says why where the owner can read it, over the item still open", async () => {
   const k = await Monhive.up();
   await k.api("POST", "/api/mons/" + k.mon + "/todo", { action: "add", items: [{ text: "Write the report" }] });

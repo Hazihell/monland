@@ -1,12 +1,13 @@
 import { HandPalmIcon, PlayIcon, SidebarSimpleIcon } from "@phosphor-icons/react";
 import { createRootRoute, createRoute, createRouter, lazyRouteComponent, Link, Outlet, useLocation, useMatches, useNavigate, useRouter } from "@tanstack/react-router";
 import { cn } from "cn";
-import { Fragment, lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type ComponentProps, type ReactNode } from "react";
+import { Fragment, lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState, type ComponentProps, type ReactNode } from "react";
 import { Blank } from "./Blank.tsx";
 import { Avatar, Face, look_of } from "./Avatar.tsx";
 import { Composer } from "./Composer.tsx";
 import { Hint } from "./Hint.tsx";
 import { Badge, Button, buttonVariants, DropdownMenu, DropdownMenuTrigger, Empty, EmptyDescription, EmptyMedia, Input, Spinner, Toaster, toast, TooltipProvider } from "./kit/kit.ts";
+import { useMedia } from "./media.ts";
 import { intro_end, MOODS, mood_of, noted, show, useMonhive, welcomed } from "./monhive.ts";
 import { Back, steps_of, turn, TURNS, useBack, useEdgeBack, useStep } from "./Back.tsx";
 import { Mons, Memory, Running, Todo, usePop } from "./Pages.tsx";
@@ -98,14 +99,6 @@ function Intro(): ReactNode {
 // still for the mon's own column beside that
 const WIDE = matchMedia("(min-width: 64rem)");
 const WIDER = matchMedia("(min-width: 80rem)");
-
-function useMedia(query: MediaQueryList): boolean {
-  const on = useCallback((then: () => void) => {
-    query.addEventListener("change", then);
-    return () => query.removeEventListener("change", then);
-  }, [query]);
-  return useSyncExternalStore(on, () => query.matches);
-}
 
 // where the ground's lamps sit for each screen
 function lamps(path: string): string {
