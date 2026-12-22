@@ -1,3 +1,4 @@
+import { LegendList } from "@legendapp/list/react";
 import { ArrowFatUpIcon, CaretDownIcon, CommandIcon } from "@phosphor-icons/react";
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import * as Import from "../../lib/import.ts";
@@ -16,6 +17,8 @@ type Read = { sessions: Import.Session[]; moved: number };
 const APPS = ["Claude", "ChatGPT"];
 const NONE = "No Claude or ChatGPT chats in that folder. Choose ~/.claude or ~/.codex.";
 const DESK = matchMedia("(hover: hover)").matches;
+const TALL = matchMedia("(pointer: coarse)").matches ? 44 : 32;
+const SEEN = 7;
 const MAC  = navigator.userAgent.includes("Mac OS X");
 
 // a file as it is now: one that changes while read fails here, not later
@@ -152,15 +155,23 @@ export default function Importer({ mon, shut }: { mon: string; shut: () => void 
                       {(on < shown.length ? on + " of " : shown.length > 1 ? "All " : "") + shown.length + (shown.length === 1 ? " session" : " sessions") + " picked · choose"}
                       <CaretDownIcon className="transition-transform group-aria-expanded:rotate-180" />
                     </CollapsibleTrigger>
-                    <CollapsibleContent className="grid max-h-56 grid-cols-[auto_auto_auto_minmax(0,1fr)] gap-x-3 overflow-y-auto rounded-2xl border border-border px-3 py-1.5">
-                      {shown.map((s) => (
-                        <Hint key={Import.import_id(s)} text={s.where + ", " + Import.import_count(s.heads.length, "")}>
-                          <Label className="col-span-full grid min-h-8 grid-cols-subgrid font-normal pointer-coarse:min-h-11">
-                            <Checkbox checked={!off.has(Import.import_id(s))} onCheckedChange={(to) => toggle(Import.import_id(s), to)} />
-                            {Import.import_cells(s).map((c, k) => <span key={k} className="truncate tabular-nums nth-3:text-right">{c}</span>)}
-                          </Label>
-                        </Hint>
-                      ))}
+                    <CollapsibleContent className="rounded-2xl border border-border py-1.5">
+                      <LegendList
+                        style={{ height: Math.min(shown.length, SEEN) * TALL }}
+                        data={shown}
+                        extraData={off}
+                        keyExtractor={Import.import_id}
+                        estimatedItemSize={TALL}
+                        recycleItems={false}
+                        renderItem={({ item: s }) => (
+                          <Hint text={s.where + ", " + Import.import_count(s.heads.length, "")}>
+                            <Label className="grid grid-cols-[auto_6.5rem_2.5rem_minmax(0,1fr)] gap-3 px-3 font-normal" style={{ height: TALL }}>
+                              <Checkbox checked={!off.has(Import.import_id(s))} onCheckedChange={(to) => toggle(Import.import_id(s), to)} />
+                              {Import.import_cells(s).map((c, k) => <span key={k} className="truncate tabular-nums">{c}</span>)}
+                            </Label>
+                          </Hint>
+                        )}
+                      />
                     </CollapsibleContent>
                   </Collapsible>
                 </FieldSet>

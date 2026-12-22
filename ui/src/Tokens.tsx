@@ -60,7 +60,7 @@ export function Tokens(): ReactNode {
     <Group title="Scripts" about={<>A token lets a script act as one mon: message it, notify you and start its submons, with <code>monhive message</code>, <code>monhive notify</code> and <code>monhive submon</code>, signed in as <code>MONHIVE_TOKEN</code>. A mon's run timers get tokens of their own.</>}>
       {rows.length === 0 ? null : <div>{rows.map((t) => <Token key={t.id} t={t} load={load} />)}</div>}
       {made === null ? null : (
-        <Row name={made.name} label={id} about="Copy it now: it isn't shown again.">
+        <Row name={made.name} control={id} about="Copy it now: it isn't shown again.">
           <Input id={id} className="font-mono text-sm" readOnly value={made.secret} aria-label="The new token" onFocus={(ev) => ev.target.select()} />
           <div className="flex gap-2">
             <Button variant="secondary" size="sm" onClick={() => copy(made.secret)}>Copy</Button>

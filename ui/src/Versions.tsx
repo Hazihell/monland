@@ -15,7 +15,6 @@ import { note } from "./monhive.ts";
 
 const FIRST = 3;
 
-// what a screen reader says for a changed line's sign
 const SIGNS = { "-": "taken out", "+": "brought back" };
 
 async function versions_read(mon: string | null): Promise<PromptHistory | null> {

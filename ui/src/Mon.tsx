@@ -204,17 +204,17 @@ function Fields({ a, all }: { a: MonSettings | null; all: All }): ReactNode {
             </div>
           </div>
           <Group>
-            <Row name="Name" label={id + "name"}>
+            <Row name="Name" control={id + "name"}>
               <Input id={id + "name"} maxLength={NAME} spellCheck={false} value={form.name} onChange={(ev) => set({ name: ev.target.value })} onBlur={left} />
             </Row>
-            <Row name="About" about="For the team list and the other mons." label={id + "about"}>
+            <Row name="About" about="For the team list and the other mons." control={id + "about"}>
               <Input id={id + "about"} maxLength={ABOUT} value={form.about} onChange={(ev) => set({ about: ev.target.value })} onBlur={left} />
             </Row>
-            <Row name="System prompt" about="Who it is and what it does." label={id + "prompt"}>
+            <Row name="System prompt" about="Who it is and what it does." control={id + "prompt"}>
               <Textarea id={id + "prompt"} className="max-h-[50dvh] min-h-36" value={form.prompt} placeholder={template?.replace(/\{Name\}\.?/g, "…")} onChange={(ev) => { setTemplate(null); set({ prompt: ev.target.value }); }} onBlur={left} />
             </Row>
             {accounts.length < 2 ? null : (
-              <Row name="Claude account" about="The Claude sign-in it, its submons and its memory's summaries use, with that account's usage limits and connectors." label={id + "account"}>
+              <Row name="Claude account" about="The Claude sign-in it, its submons and its memory's summaries use, with that account's usage limits and connectors." control={id + "account"}>
                 <NativeSelect id={id + "account"} className="w-full" value={form.account} onChange={(ev) => set({ account: ev.target.value }, true)}>
                   {accounts.map((c) => <NativeSelectOption key={c} value={c}>{c}{all.accounts.includes(c) ? "" : " (signed out)"}</NativeSelectOption>)}
                 </NativeSelect>
@@ -223,7 +223,7 @@ function Fields({ a, all }: { a: MonSettings | null; all: All }): ReactNode {
             <OnOff name="Manage mons" about="It may create, edit, archive and restore mons, when you ask it to. None is deleted." on={form.manage} turn={(on) => set({ manage: on }, true)} />
             <OnOff name="Overview" about="Each turn, the newest lines of every other mon's memory, to zoom into." on={form.overview} turn={(on) => set({ overview: on }, true)} />
             {form.overview ? (
-              <Row name="Lines per mon" about={Number.isInteger(Number(form.overview_lines)) && Number(form.overview_lines) >= 1 ? overview_cost(Number(form.overview_lines), others) : undefined} label={id + "lines"}>
+              <Row name="Lines per mon" about={Number.isInteger(Number(form.overview_lines)) && Number(form.overview_lines) >= 1 ? overview_cost(Number(form.overview_lines), others) : undefined} control={id + "lines"}>
                 <Input id={id + "lines"} className="max-w-26" type="number" inputMode="numeric" min={1} max={OVERVIEW_LINES_MOST} step={1} value={form.overview_lines} onChange={(ev) => set({ overview_lines: ev.target.value })} onBlur={left} />
               </Row>
             ) : null}
@@ -260,12 +260,11 @@ export function MonPage({ mon }: { mon: string | null }): ReactNode {
 
 function Gone({ m }: { m: MonRow }): ReactNode {
   const [asking, setAsking] = useState(false);
-  // its scratch folders on devices not open now, which a delete can't reach
-  const [left, setLeft] = useState<string[]>([]);
+  const [unreached, setUnreached] = useState<string[]>([]);
   const restore = () => void post("/api/mons/" + m.id + "/restore", {}).then((out) => note(out.error === undefined ? m.name + " is back in the team." : text_of(out.error)));
   const ask = async () => {
     const got = await api("/api/mons/:id/left", { id: m.id });
-    setLeft(got.ok ? got.data.left : []);
+    setUnreached(got.ok ? got.data.left : []);
     setAsking(true);
   };
   const drop = () => void api("/api/mons/:id", { id: m.id, init: { method: "DELETE" } }).then((got) => note(got.ok ? m.name + " is deleted." : got.error ?? UNREACHED));
@@ -284,7 +283,7 @@ function Gone({ m }: { m: MonRow }): ReactNode {
         open={asking}
         shut={() => setAsking(false)}
         title={"Delete " + m.name + " for good?"}
-        about={"Its memory is deleted and can't be brought back, and so are its scratch folders on the open devices." + (left.length === 0 ? "" : " These scratch folders stay, on devices not open now: " + left.join(", ") + ".")}
+        about={"Its memory is deleted and can't be brought back, and so are its scratch folders on the open devices." + (unreached.length === 0 ? "" : " These scratch folders stay, on devices not open now: " + unreached.join(", ") + ".")}
         verb="Delete"
         bad
         yes={drop}

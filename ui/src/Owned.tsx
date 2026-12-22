@@ -392,7 +392,7 @@ function Plain({ at }: { at: string }): ReactNode {
     return <OnOff name={name} about={about} on={value_of(s, at) === "on"} why={s.bad[at]} turn={(on) => change({ set: { ...s.set, [at]: on ? "on" : "off" } }, true)} />;
   }
   return (
-    <Row name={name} about={about} label={id} end={r?.from === "file" ? <Reset keys={[at]} what={name} /> : null} why={s.bad[at]}>
+    <Row name={name} about={about} control={id} end={r?.from === "file" ? <Reset keys={[at]} what={name} /> : null} why={s.bad[at]}>
       <Input id={id} className="max-w-26" type="number" inputMode="numeric" {...RANGE[at]} step={1} aria-invalid={s.bad[at] !== undefined} value={value_of(s, at)} placeholder={r?.def} onChange={(ev) => change({ set: { ...s.set, [at]: ev.target.value } })} onBlur={soon} />
     </Row>
   );
@@ -457,7 +457,7 @@ function Secret({ k }: { k: KeyRow }): ReactNode {
   const at = "key." + k.name;
   const [name, about] = KEYS[k.name] ?? [k.name, ""];
   return (
-    <Row name={name} about={about} label={id} end={k.from === "file" && !s.unset.includes(at) ? <Reset keys={[at]} what={name} text="Remove" /> : null} why={s.bad[at]}>
+    <Row name={name} about={about} control={id} end={k.from === "file" && !s.unset.includes(at) ? <Reset keys={[at]} what={name} text="Remove" /> : null} why={s.bad[at]}>
       <Input id={id} type="password" autoComplete="new-password" placeholder="Paste a new key to set it" spellCheck={false} autoCapitalize="off" aria-invalid={s.bad[at] !== undefined} value={s.keys[k.name] ?? ""} onChange={(ev) => change({ keys: { ...s.keys, [k.name]: ev.target.value } })} onBlur={soon} />
       <FieldDescription>{k.from === "file" ? <>Set{k.tail === "" ? "" : <>, ending in <code>{k.tail}</code></>}.</> : "Not set"}</FieldDescription>
     </Row>

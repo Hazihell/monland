@@ -5,7 +5,6 @@ import {
   Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle, Field, FieldContent, FieldDescription, FieldError, FieldGroup, FieldLabel, FieldTitle, Switch, ToggleGroup, ToggleGroupItem,
 } from "./kit/kit.ts";
 
-// the page's groups, one under the other
 export const GROUPS = "grid grid-cols-1 gap-4 px-3 md:px-5.5";
 
 export function Group({ title, about, action, children }: { title?: string; about?: ReactNode; action?: ReactNode; children?: ReactNode }): ReactNode {
@@ -23,15 +22,13 @@ export function Group({ title, about, action, children }: { title?: string; abou
   );
 }
 
-// a setting: what it is, what goes beside that, its control (label: its id,
-// when there is one), and why it was refused
-export function Row({ name, about, label, end, why, children }: { name?: ReactNode; about?: ReactNode; label?: string; end?: ReactNode; why?: string; children?: ReactNode }): ReactNode {
+export function Row({ name, about, control, end, why, children }: { name?: ReactNode; about?: ReactNode; control?: string; end?: ReactNode; why?: string; children?: ReactNode }): ReactNode {
   const id = useId();
   return (
-    <Field aria-labelledby={name === undefined || label !== undefined ? undefined : id}>
+    <Field aria-labelledby={name === undefined || control !== undefined ? undefined : id}>
       <div className="flex items-center gap-4">
         <FieldContent>
-          {name === undefined ? null : label === undefined ? <FieldTitle id={id}>{name}</FieldTitle> : <FieldLabel id={id} htmlFor={label}>{name}</FieldLabel>}
+          {name === undefined ? null : control === undefined ? <FieldTitle id={id}>{name}</FieldTitle> : <FieldLabel id={id} htmlFor={control}>{name}</FieldLabel>}
           {about === undefined ? null : <FieldDescription>{about}</FieldDescription>}
         </FieldContent>
         {end}
@@ -42,7 +39,6 @@ export function Row({ name, about, label, end, why, children }: { name?: ReactNo
   );
 }
 
-// a setting turned on and off, by a tap anywhere on it
 export function OnOff({ name, about, on, disabled, why, turn }: { name: string; about?: string; on: boolean; disabled?: boolean; why?: string; turn: (on: boolean) => void }): ReactNode {
   const id = useId();
   return (
@@ -57,7 +53,6 @@ export function OnOff({ name, about, on, disabled, why, turn }: { name: string; 
   );
 }
 
-// one of a few, side by side in one outline, or apart when loose
 export function Choices<T extends string>({ label, list, on, pick, loose = false, className }: { label: string; list: Array<[T, string]>; on: T; pick: (to: T) => void; loose?: boolean; className?: string }): ReactNode {
   return (
     <ToggleGroup
@@ -80,8 +75,6 @@ export function swatch(paint: string): Swatch {
   return { "--s": paint.startsWith("#") ? "linear-gradient(" + paint + "," + paint + ")" : paint };
 }
 
-// one color of a list, each named label and its hex; children: what else
-// is among them
 export function Swatches({ label, list, on, pick, className, children }: { label: string; list: string[]; on: string; pick: (hex: string) => void; className?: string; children?: ReactNode }): ReactNode {
   return (
     <ToggleGroup aria-label={label} className={cn("grid w-full grid-cols-5 justify-items-center gap-y-1", className)} value={[on]} onValueChange={([hex]) => hex !== undefined && pick(hex)}>
@@ -91,7 +84,6 @@ export function Swatches({ label, list, on, pick, className, children }: { label
   );
 }
 
-// a question before what can't be, or isn't lightly, taken back
 export function Confirm({ open, shut, title, about, verb, bad = false, yes }: { open: boolean; shut: () => void; title: string; about: ReactNode; verb: string; bad?: boolean; yes: () => void }): ReactNode {
   return (
     <AlertDialog open={open} onOpenChange={(on) => on || shut()}>
