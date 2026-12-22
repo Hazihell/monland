@@ -53,7 +53,7 @@ const SUBMON_ROW = z.object({
   provider: z.string(), account: z.string(), model: z.string(), effort: z.string(), memory: Disk.FLAG, write: Disk.FLAG,
   dir: z.string(), status: z.enum(["running", "done", "failed", "stopped"]), provider_session: NAMED, ack: z.number(), launches: z.number(),
   unit: z.string(), sock: z.string(), last: z.string(), made: z.number(), at: z.number(), archived: Disk.FLAG,
-  script: NAMED, lead: Disk.none(ID), report: z.enum(["mon", "none"]), ephemeral: Disk.FLAG, messages: z.number(),
+  script: NAMED, lead: Disk.none(ID), report: z.enum(["mon", "none"]).catch("mon"), ephemeral: Disk.FLAG, messages: z.number(),
 }).transform(({ repo, base, branch, ...s }) => {
   const at: Place = repo === null ? { repo, base: null, branch: null } : { repo, base, branch };
   return { ...s, ...at };
@@ -85,7 +85,7 @@ type Say = { id: string; submon: SubmonId; text: string; mode: Mode; at: number 
 
 type Sent = SubmonDetail["messages"][number];
 
-const SAY_ROW: z.ZodType<Sent> = z.object({ id: z.string(), text: z.string(), mode: z.enum(["queue", "steer", "answer"]).catch("steer"), heard: z.literal([-1, 0, 1]), at: z.number() });
+const SAY_ROW: z.ZodType<Sent> = z.object({ id: z.string(), text: z.string(), mode: z.enum(["queue", "steer", "answer"]).catch("steer"), heard: z.literal([-1, 0, 1]).catch(1), at: z.number() });
 
 const RUN_JOB = z.looseObject({ device: z.string().brand<"DeviceName">(), command: z.string(), tell: z.number(), failed: z.number(), told: z.boolean(), owed: z.string().nullable() });
 const TIMER: z.ZodType<Timer> = z.looseObject({ id: z.string().brand<"TimerId">(), text: z.string(), at: z.string(), cron: z.string().nullable(), zone: z.string(), run: RUN_JOB.optional() });
@@ -228,7 +228,7 @@ export namespace Submon {
     return Disk.readable(opened().query("select * from submons where (? is null or mon = ?) and archived = 0 order by made desc").all(mon, mon), read);
   }
 
-  // a lead's submons not archived, as list gives them
+  // a lead's submons not archived, those this version can't read left out
   export function led_by(lead: SubmonId): Submon[] {
     return Disk.readable(opened().query("select * from submons where lead = ? and archived = 0 order by made desc").all(lead), read);
   }
@@ -542,6 +542,11 @@ export namespace Submon {
   // a submon's schedules, soonest first
   export function timers(submon: SubmonId): Timer[] {
     return all_timers(submon).map((r) => r.timer).sort((a, b) => Date.parse(a.at) - Date.parse(b.at));
+  }
+
+  // whether it has a schedule, one this version can't read too
+  export function scheduled(submon: SubmonId): boolean {
+    return opened().query("select 1 from submon_timers where submon = ?").get(submon) !== null;
   }
 
   function all_timers(submon: SubmonId | null): Array<z.infer<typeof TIMER_ROW>> {

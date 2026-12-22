@@ -113,7 +113,7 @@ test("a submon whose latest run a later version left in a status this one doesn'
   expect(Submons.act(mon_id("owner5"), { action: "list" }, { as: "mon" }).text.split("\n")[0]).toBe("later: running, branch monhive/mine");
 });
 
-test("a lead isn't archived while this version can't read the record of a submon under it", () => {
+test("a lead isn't archived while this version can't read the record of a submon under it, and its stop names that submon", () => {
   const lead = Submon.add({ ...mine, id: submon_id("0123abcf"), name: "boss", mon: mon_id("owner6") }, "the task");
   const w = Submon.add({ ...mine, id: submon_id("0123abd0"), name: "hand", mon: mon_id("owner6"), lead: lead.id }, "a part");
   Submon.apply(lead.id, { seq: 1, at: 1, ev: { k: "end", ok: true, text: "Handed out." } }, () => false);
@@ -122,4 +122,25 @@ test("a lead isn't archived while this version can't read the record of a submon
   expect(Submons.act(mon_id("owner6"), { action: "archive", name: "boss", force: true }, { as: "mon" })).toEqual({ text: "A later version of Monhive wrote its submon hand and this one can't read it, so neither is archived.", fail: true });
   expect(Submons.sweep(Date.now() + 30 * 864e5, 3).filter((r) => r.submon === lead.id)).toEqual([]);
   expect(Submon.get(lead.id)?.archived).toBe(false);
+
+  Submon.again(lead.id, "Go on.");
+  expect(Submons.act(mon_id("owner6"), { action: "stop", name: "boss" }, { as: "mon" }).text).toStartWith("Stopped boss. Its submon hand may still be at work: a later version of Monhive wrote it and this one can't read it. ");
+});
+
+test("the sweep keeps a submon with a schedule a later version wrote, and the schedule", () => {
+  const s = Submon.add({ ...mine, id: submon_id("0123abd1"), name: "ticker", mon: mon_id("owner7") }, "the task");
+  Submon.apply(s.id, { seq: 1, at: 1, ev: { k: "end", ok: true, text: "Done." } }, () => false).forEach((f) => f.do === "deliver" && Submon.sent(f.delivery.id));
+  Disk.open().query("insert into submon_timers (id, submon, timer) values ('later-timer', ?, ?)").run(s.id, JSON.stringify({ id: "later-timer", text: "Look.", at: "2030-01-01T10:00:00.000Z", cron: { every: "day" }, zone: "UTC" }));
+
+  expect(Submons.sweep(Date.now() + 30 * 864e5, 3).filter((r) => r.submon === s.id)).toEqual([]);
+  expect(Submon.scheduled(s.id)).toBe(true);
+  expect(Submon.get(s.id)?.archived).toBe(false);
+});
+
+test("an old message a later version marked in a way this one doesn't know keeps no new one from its submon", () => {
+  const s = Submon.add({ ...mine, id: submon_id("0123abd2"), name: "marked", mon: mon_id("owner8") }, "the task");
+  Submon.say({ id: s.id + "/m1", submon: s.id, text: "First.", mode: "steer", at: 1 });
+  Disk.open().query("update submon_messages set heard = 2 where submon = ?").run(s.id);
+  expect(Submons.act(mon_id("owner8"), { action: "send", name: "marked", text: "Second.", request: "r-2", mode: "queue" }, { as: "mon" }).fail).toBe(false);
+  expect(Submon.unheard(s.id).map((x) => x.text)).toEqual(["Second."]);
 });

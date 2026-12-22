@@ -790,7 +790,7 @@ export namespace Submons {
     const owed = new Set(Submon.unsent().map((w) => w.submon));
     return Submon.list(null).filter((s) => s.lead === null).flatMap((s) => {
       const all = family(s);
-      const busy = all.some((x) => x.status === "running" || unread_under(x) !== undefined || Holders.alive(holder(x)) || Submon.timers(x.id).length > 0 || Submon.untold(x.id) || owed.has(x.id) || (HOOKS.tools !== null && Tools.bg(HOOKS.tools, (j) => j.submon === x.id).length > 0));
+      const busy = all.some((x) => x.status === "running" || unread_under(x) !== undefined || Holders.alive(holder(x)) || Submon.scheduled(x.id) || Submon.untold(x.id) || owed.has(x.id) || (HOOKS.tools !== null && Tools.bg(HOOKS.tools, (j) => j.submon === x.id).length > 0));
       if (busy || Math.max(...all.map((x) => x.at)) > now - days * DAY) {
         return [];
       }
@@ -957,7 +957,9 @@ export namespace Submons {
           return no(why ?? "No submon " + s.name + ".");
         }
         const idle = record.status === s.status ? "Its submons are stopped and its timers cancelled; it was " + s.status + " already. " : "";
-        return ok("Stopped " + s.name + ". " + idle + kept(record) + ": send it a message to go on, or archive it.");
+        const unread = unread_under(record);
+        const left = unread === undefined ? "" : "Its submon " + unread + " may still be at work: a later version of Monhive wrote it and this one can't read it. ";
+        return ok("Stopped " + s.name + ". " + idle + left + kept(record) + ": send it a message to go on, or archive it.");
       }
       default: {
         const why = archive(s.id, args.force === true);
