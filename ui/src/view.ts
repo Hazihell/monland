@@ -1,5 +1,6 @@
 import type { Again, Kind, Parked, Whose } from "../../protocol/model.ts";
 import * as Call from "../../lib/call.ts";
+import { text_pages } from "../../lib/clip.ts";
 import * as Md from "../../lib/md.ts";
 import { type Move, Pick } from "../../lib/pick.ts";
 import { type Answer, type BgJob, type Client as OnLink, type Entry, type Live, type MonRow, MOVED, type Node, type Pack, type Part, PING, type Posted, type Progress, RETRY, type Server, type Slash, SLOW, type State, SUMMARIES, type Sums, type Conversation, type Meter, TICK, WIRE } from "../../protocol/app.ts";
@@ -96,7 +97,7 @@ export type Row =
   | { $: "Box"; id: number; n: number; msgs: number; text: string; rows: Row[] }
   | { $: "Msg"; id: number | null; kind: Kind; who: string; text: string; body: Md.Block[]; call: Call.Call | null; images: string[]; queued?: boolean; from?: string; of?: string; writing?: true; report?: Report; signed_out?: Whose }
   | { $: "Line"; id: number | null; call: Call.Call; echo: string | null; rows: Row[]; phase?: Phase }
-  | { $: "Mind"; body: Md.Block[]; secs: number | null; going: boolean }
+  | { $: "Mind"; after: number; body: Md.Block[]; secs: number | null; going: boolean }
   | { $: "Cap"; text: string; wait?: true }
 
 // a tool call while it's written, then while it runs
@@ -471,18 +472,21 @@ function view_rows(v: View, parts: Part[]): Row[][] {
 // a busy mon looks busy: waiting for its model, writing, thinking,
 // writing a tool call, waiting for its result
 const WAITING: Row = { $: "Cap", text: "", wait: true };
-const THINKING: Row = { $: "Mind", body: [], secs: null, going: true };
+const THINKING: Row = { $: "Mind", after: 0, body: [], secs: null, going: true };
 
 // what streams in now: the thinking and the text being written, a tool call
 // being written or waiting to run. Thinking may start with no text yet, and
 // shows nothing once the model goes on without any
 function live_rows(v: View): Row[] {
   const writing = v.busy && v.wait === "";
+  // the message each thought will follow as it lands, the replies before it logged by then
+  let after = last_id(v) ?? 0;
   return v.live.flatMap((l, k): Row[] => {
     const last = k === v.live.length - 1;
     if (l.kind === "mind") {
-      return v.thinking === false || (l.text === "" && !last) ? [] : [mind_row(l.text, last ? null : took(v.thoughts.find((t) => t.live === l)), last)];
+      return v.thinking === false || (l.text === "" && !last) ? [] : [mind_row(after, l.text, last ? null : took(v.thoughts.find((t) => t.live === l)), last)];
     }
+    after += l.kind === "reply" ? text_pages(l.text, l.kind).length : 0;
     return view_lines(entry_rows(null, l.kind, l.text, [], undefined, undefined, l.of)).map((r): Row => {
       if (r.$ === "Line") {
         return { ...r, phase: l.of === undefined ? "typing" : "running" };
@@ -492,8 +496,8 @@ function live_rows(v: View): Row[] {
   });
 }
 
-function mind_row(text: string, secs: number | null, going = false): Row {
-  return { $: "Mind", body: Md.md_parse(text), secs, going };
+function mind_row(after: number, text: string, secs: number | null, going = false): Row {
+  return { $: "Mind", after, body: Md.md_parse(text), secs, going };
 }
 
 function thoughts_time(v: View): void {
@@ -543,8 +547,7 @@ function thinks_hidden(v: View): boolean {
   if (v.thinking !== false) {
     return false;
   }
-  const last = v.parts.at(-1);
-  const ended = v.live.length === 0 && v.busy && v.wait === "" && last !== undefined && v.asides.get(last[0] + last[1] - 1)?.at(-1)?.$ === "Mind";
+  const ended = v.live.length === 0 && v.busy && v.wait === "" && v.asides.get(last_id(v) ?? -1)?.at(-1)?.$ === "Mind";
   return ended || v.live.some((l, k) => l.kind === "mind" && (l.text !== "" || k === v.live.length - 1));
 }
 
@@ -655,20 +658,24 @@ function view_whole(v: View, id: number, entry: Entry): void {
   }
 }
 
+function last_id(v: View): number | undefined {
+  const last = v.parts.at(-1);
+  return last === undefined ? undefined : last[0] + last[1] - 1;
+}
+
 function view_entry(v: View, msg: Server & { $: "entry" }): void {
   const { $, id, sent, ...entry } = msg;
   if (sent === true && id !== undefined) {
     v.sent = [...v.sent, id];
   }
-  const last = v.parts.at(-1);
+  const at = last_id(v);
   if (id !== undefined) {
     view_whole(v, id, entry);
     for (let k = 0; k < (entry.pages ?? 1); k++) {
       v.parts.push([id + k, 1]);
     }
-  } else if (last !== undefined) {
-    const at = last[0] + last[1] - 1;
-    v.asides.set(at, [...(v.asides.get(at) ?? []), msg.kind === "mind" ? mind_row(msg.text, thought_take(v, msg.text)) : Cap(msg.text)]);
+  } else if (at !== undefined) {
+    v.asides.set(at, [...(v.asides.get(at) ?? []), msg.kind === "mind" ? mind_row(at, msg.text, thought_take(v, msg.text)) : Cap(msg.text)]);
   }
 }
 

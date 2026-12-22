@@ -4,7 +4,7 @@ type Line = Extract<View.Row, { $: "Line" }>;
 
 // a run of finished tool calls, shown as one line saying what was done:
 // opened, its calls follow it one by one
-export type Work = { $: "Work"; id: string; lines: Array<Line>; open: boolean };
+export type Work = { $: "Work"; id: string; lines: Line[]; open: boolean };
 
 // the timeline's items: an opened fold's rows come flat after its head,
 // one level deeper, so a long opened fold is drawn row by row as any other
@@ -23,13 +23,13 @@ export function items_of(rows: View.Row[], open: ReadonlySet<string>, after?: Ma
     return base + "." + n;
   };
   const one = (row: View.Row, depth: number) => {
-    const id = row.$ === "Sum" || row.$ === "Box" ? row.id + "+" + row.n : row.$ === "Cap" || row.$ === "Mind" ? "" : String(row.id);
+    const id = row.$ === "Sum" || row.$ === "Box" ? row.id + "+" + row.n : row.$ === "Mind" ? row.after : row.$ === "Cap" ? "" : String(row.id);
     out.push({ key: key(row.$ + id), depth, row });
   };
   const walk = (list: View.Row[], depth: number) => {
     for (let k = 0; k < list.length; k++) {
       const row = list[k];
-      const run: Array<Line> = [];
+      const run: Line[] = [];
       for (let next = list[k + run.length]; next?.$ === "Line" && next.phase === undefined; next = list[k + run.length]) {
         run.push(next);
       }
