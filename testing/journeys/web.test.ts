@@ -122,10 +122,16 @@ test.concurrent("the owner sees in what runs a lead's submon under it and what t
   const page = await phone(k, true);
   await page.goto(k.url + "/m/" + k.mon + "/running");
 
-  const rows = page.locator(".item.work");
-  await rows.nth(1).getByRole("link", { name: /^jw/ }).waitFor();
+  const rows = page.getByRole("link", { name: /^j[lw]/ });
+  await rows.nth(1).waitFor();
   await rows.nth(0).getByText(/^Done · \S+ · 1 submon at work · timer /).waitFor();
-  expect(await rows.evaluateAll((all) => all.map((r) => r.classList.contains("sub")))).toEqual([false, true]);
+  const [first, second] = await rows.evaluateAll((all) => all.map((r) => ({ said: r.textContent?.slice(0, 2), x: r.getBoundingClientRect().x })));
+  expect([first.said, second.said]).toEqual(["jl", "jw"]);
+  expect(second.x).toBeGreaterThan(first.x);
+  await page.getByRole("button", { name: "Stop jl" }).click();
+  await page.getByRole("alertdialog", { name: "Stop jl and its submons?" }).getByRole("button", { name: "Cancel" }).click();
+  await page.getByRole("alertdialog").waitFor({ state: "detached" });
+  expect(waiting(t)).toBe(true);
   await page.getByRole("link", { name: /^jw/ }).click();
   await page.getByRole("heading", { name: "jw" }).waitFor();
   await page.getByRole("link", { name: "Lead jl" }).click();
@@ -133,7 +139,8 @@ test.concurrent("the owner sees in what runs a lead's submon under it and what t
   const kin = page.getByRole("navigation", { name: "Its lead, submons and timers" });
   await kin.getByRole("link", { name: /^jw/ }).waitFor();
   await kin.getByText(/^Timer .*\d\d:\d\d, then again$/).waitFor();
-  await k.api("POST", "/api/submons/" + lead.id + "/stop", {});
+  await page.getByRole("button", { name: "Stop jl" }).click();
+  await page.getByRole("alertdialog", { name: "Stop jl and its submons?" }).getByRole("button", { name: "Stop" }).click();
   await until("its submon's command killed", () => !waiting(t));
   await k.kill();
 });

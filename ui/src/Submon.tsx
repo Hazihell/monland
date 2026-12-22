@@ -386,7 +386,7 @@ export function SubmonPage({ mon, id }: { mon: string; id: string }): ReactNode 
         {row !== undefined && !live && !led_by(submons, row).some(submon_live) ? <Archive id={id} name={name} done={archived} /> : null}
       </header>
       <div className="mx-(--gut) px-5.5 pb-3 text-sm leading-5.5 text-muted-foreground">
-        <p>{row === undefined ? d === null ? "" : d.archived ? "Archived" : STATES[d.status] : <SubmonLine w={row} now={now} how />}</p>
+        <div>{row === undefined ? d === null ? "" : d.archived ? "Archived" : STATES[d.status] : <SubmonLine w={row} now={now} how />}</div>
         {d === null || d.branch === "" ? null : <p><bdi className="block truncate font-mono text-xs leading-5.5">{d.branch}</bdi></p>}
       </div>
       {row === undefined ? null : <Kin mon={mon} row={row} submons={submons} timers={d?.timers ?? []} now={now} />}
