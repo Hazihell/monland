@@ -118,17 +118,21 @@ const HAND_MADE = [
     `CallExpression[callee.property.name='createElement'][arguments.0.value='${tag}']`, `CallExpression[callee.name='createElement'][arguments.0.value='${tag}']`,
   ].map((selector) => ({ selector, message: by_hand("A <" + tag + ">", piece) }))),
   ...Object.entries(ROLES).map(([roles, piece]) => ({ selector: `JSXOpeningElement[name.name=/^[a-z]/] > JSXAttribute[name.name='role']:matches([value.value=/^(${roles})$/], [value.expression.value=/^(${roles})$/])`, message: by_hand("A " + roles.replaceAll("|", ", "), piece) })),
-  { selector: "JSXAttribute[name.name='style'] Property:matches([key.name='fontSize'], [key.name=/([cC]olor|^background|^fill|^stroke)$/]) > Literal.value", message: "A size or color set on the element: use a class of the kit's theme, as text-sm or text-destructive." },
+  ...["> Literal.value", "> ConditionalExpression.value > Literal"].map((value) => ({
+    selector: "JSXAttribute[name.name='style'] Property:matches([key.name='fontSize'], [key.name=/([cC]olor|^background|^fill|^stroke)$/]) " + value + ":not([value=/^(none|transparent|currentcolor|inherit|initial|unset|var.*)$/i])",
+    message: "A size or color set on the element: use a class of the kit's theme, as text-sm or text-destructive.",
+  })),
   { selector: "JSXOpeningElement[name.name=/^(?!iframe$)[a-z]/] > JSXAttribute[name.name='title']", message: by_hand("A title= hint", "Tooltip, through Hint (ui/src/Hint.tsx)") },
   { selector: ":matches(CallExpression[callee.name=/^(alert|confirm|prompt)$/], CallExpression[callee.object.name=/^(window|globalThis)$/][callee.property.name=/^(alert|confirm|prompt)$/])", message: by_hand("A question or a note", "AlertDialog, through Ask (ui/src/Ask.tsx), or toast") },
 ];
 
-const COLOR = /(?<![\w&/])#(?:[\da-f]{8}|[\da-f]{6}|[\da-f]{3,4})(?![\w-])|(?<![\w-])(?:rgba?|hsla?|hwb|lab|lch|oklab|oklch)\((?!\s*from\b)/gi;
+const COLOR = /(?<![\w&/]|url\(["']?)#(?:[\da-f]{8}|[\da-f]{6}|[\da-f]{3,4})(?![\w-])|(?<![\w-])(?:rgba?|hsla?|hwb|lab|lch|oklab|oklch)\((?!\s*from\b)/gi;
 const HUES = "white|black|(?:slate|gray|zinc|neutral|stone|red|orange|amber|yellow|lime|green|emerald|teal|cyan|sky|blue|indigo|violet|purple|fuchsia|pink|rose)";
-const PALETTE = new RegExp("(?<![\\w-])(?:bg|text|(?:border|divide)(?:-[a-z]{1,2})?|(?:inset-)?ring(?:-offset)?|(?:inset-|drop-|text-)?shadow|fill|stroke|from|via|to|outline|decoration|accent|caret|placeholder)-(?:(?:" + HUES + ")(?:-\\d+)?(?![\\w-])|\\[[a-z]+\\])", "g");
-const LENGTH = /(?<![\w-])(?:-?[a-z][a-z-]*-\[-?[\d.]+(?:px|rem)\](?!:)|text-\[[\d.]+(?:pt|%)\]|\[(?:font-size|border-radius):[^\]]*\])/g;
-const CSS_SIZE = /(?<![\w-])(?:(?:font|font-size|border(?:-[a-z]+)*-radius):[^;{}]*?(?<![\w.])[\d.]+(?:px|rem|pt)|font-size:\s*[a-z-]+(?=\s*[;}]))/g;
-const CSS_HUE = new RegExp("(?<![\\w-])(?:color|background|border|outline|fill|stroke)(?:-[a-z]+)*:[^;{}]*?(?<![\\w-])(?:" + HUES + ")(?![\\w-])", "g");
+const NAMES = HUES + "|grey|silver|gold|navy|maroon|olive|aqua|magenta|brown|crimson|coral|tomato|salmon|beige|rebeccapurple";
+const PALETTE = new RegExp("(?<![\\w-])(?:bg|text|(?:border|divide)(?:-[a-z]{1,2})?|(?:inset-)?ring(?:-offset)?|(?:inset-|drop-|text-)?shadow|fill|stroke|from|via|to|outline|decoration|accent|caret|placeholder)-(?:(?:" + HUES + ")(?:-\\d+)?(?![\\w-])|\\[(?:" + NAMES + ")\\])", "g");
+const LENGTH = /(?<![\w-])(?:-?[a-z][a-z-]*-\[-?[\d.]+(?:px|rem|pt)\](?!:)|\[(?:font-size|border-radius):[^\]]*\d(?:px|rem|pt)[^\]]*\])/g;
+const CSS_SIZE = /(?<![\w-])(?:(?:font|font-size|border(?:-[a-z]+)*-radius):[^;{}]*?(?<![\w.])[\d.]+(?:px|rem|pt)|font-size:\s*(?:x{0,3}-?(?:small|large)|medium)(?![\w-]))/g;
+const CSS_HUE = new RegExp("(?<![\\w-])(?:[a-z-]*color|background|border|outline|fill|stroke|[a-z]+-shadow)(?:-[a-z]+)*:(?:url\\([^)]*\\)|[^;{}])*?(?<![\\w-])(?:" + NAMES + ")(?![\\w.-])", "g");
 const TOKEN = /(?<=[{;]\s*)--[\w-]+:[^;}]*/g;
 
 const tokens: Rule.RuleModule = {
@@ -158,7 +162,7 @@ const tokens: Rule.RuleModule = {
         },
       };
     }
-    return { "Literal[value=/./]:not(JSXAttribute[name.name='href'] Literal)": words, TemplateElement: words };
+    return { "Literal[value=/./]:not(JSXAttribute[name.name='href'] *)": words, "TemplateElement:not(JSXAttribute[name.name='href'] *)": words };
   },
 };
 
