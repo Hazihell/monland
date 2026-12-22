@@ -5,10 +5,12 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { Cleanup, Submon, Submons } from "../../features/submons/submons.ts";
 import * as config from "../../core/config/config.ts";
+import { Owner } from "../../core/auth/auth.ts";
 import { DeviceTools } from "../../core/devices/devices.ts";
 import { Disk } from "../../core/disk/disk.ts";
 import { Team } from "../../core/team/team.ts";
 import { Todo } from "../../features/todo/todo.ts";
+import { Tools } from "../../core/tools/tools.ts";
 import { Worktree } from "../../core/workspace/workspace.ts";
 import type { MonId } from "../../lib/ids.ts";
 import { git, repo } from "../rig.ts";
@@ -82,6 +84,23 @@ test("an idle submon with commits on no remote keeps its worktree, and its mon g
   tick();
   expect([Submon.get(s.id)?.archived, fs.existsSync(s.worktree)]).toEqual([true, false]);
   expect(Todo.items("mon-b")).toHaveLength(1);
+});
+
+test("an archive request with no body archives a submon whose work is pushed, and refuses one whose work would be lost, as one with force false", async () => {
+  const tools = Tools.serve({ note: () => {}, change: () => {}, off: () => [], task_index: () => 0, taken: () => false }, []);
+  const key = "k".repeat(43);
+  Owner.open().query("insert into logins values (?, 'a browser', 0)").run(Owner.hash(key));
+  const archive = async (s: Submon, body?: string) => {
+    const url = "/api/submons/" + s.id + "/archive";
+    const req = new Request("http://127.0.0.1:8788" + url, { method: "POST", headers: { authorization: "Bearer " + key }, body });
+    return (await Submons.ROUTES.find((r) => r.path.test(url))?.run(req, url, tools))?.status;
+  };
+  const [pushed, lost] = [submon(mon_id("mon-r"), repo()), submon(mon_id("mon-r"), repo())];
+  git(lost.worktree, "commit", "-q", "--allow-empty", "-m", "work");
+
+  expect([await archive(pushed), Submon.get(pushed.id)?.archived]).toEqual([200, true]);
+  expect([await archive(lost), await archive(lost, '{"force":false}'), Submon.get(lost.id)?.archived]).toEqual([409, 409, false]);
+  expect([await archive(lost, '{"force":true}'), Submon.get(lost.id)?.archived]).toEqual([200, true]);
 });
 
 test("an idle submon in a plain folder isn't archived nor its folder deleted, and its mon is told once", () => {

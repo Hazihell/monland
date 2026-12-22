@@ -1037,7 +1037,7 @@ export namespace Submons {
       const items = s === null || s.archived ? "No submon " + id + "." : Todo.change(id, asked);
       return typeof items === "string" ? answer(id, items) : answer(id, null, { todo: items });
     }), http),
-    posted(new RegExp(AT + "(?:/archive)?$"), body(z.object({ force: z.boolean().default(false) })), ({ force }, req, p) => acted(req, p, (id) => answer(id, archive(id, force))), http),
+    posted(new RegExp(AT + "(?:/archive)?$"), body(z.object({ force: z.boolean().default(false) }).prefault({})), ({ force }, req, p) => acted(req, p, (id) => answer(id, archive(id, force))), http),
     { path: /^\/api\/submons\//, run: http },
   ];
 
