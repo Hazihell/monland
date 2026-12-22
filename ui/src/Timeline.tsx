@@ -6,7 +6,8 @@ import { createPortal } from "react-dom";
 import { Hint } from "./Hint.tsx";
 import { Button, Empty, EmptyDescription, MessageScroller, MessageScrollerButton, MessageScrollerContent, MessageScrollerProvider, MessageScrollerViewport } from "./kit/kit.ts";
 import { holds, useMonhive } from "./monhive.ts";
-import { items_of, rose_keep, Row, useWork, type Item } from "./Rows.tsx";
+import { items_of, type Item } from "./items.ts";
+import { rose_keep, Row, useWork } from "./Rows.tsx";
 
 // more items than this coming at once stay still
 const FEW = 3;
