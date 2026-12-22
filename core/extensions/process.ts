@@ -62,6 +62,8 @@ const FAILING   = 3;
 
 const LINE_MOST = 16 * 2 ** 20;
 const LOG_MOST  = 2 ** 20;
+const PIECE     = 2 ** 14;
+const BUSY_MS   = 5;
 const TAIL      = 600;
 
 // a shorter secret would blank out what isn't one
@@ -184,11 +186,12 @@ function launch(p: Program, main: string, settings: Record<string, Value>): Run 
     run.unanswered += 1;
     write(run, { $: "ping" });
   }, PING_MS);
+  const refused: string[] = [];
   const heard = (line: string) => {
     run.unanswered = 0;
     const msg = from_extension(line);
     if (msg.$ === "refused") {
-      note(p.ext, "refused: " + msg.why);
+      refused.push("refused: " + msg.why);
       const call = msg.id === null ? undefined : run.calls.get(msg.id);
       if (call !== undefined) {
         call.end({ text: "The extension " + p.ext.id + "'s answer was wrong: " + msg.why, fail: true });
@@ -208,7 +211,12 @@ function launch(p: Program, main: string, settings: Record<string, Value>): Run 
   };
   let [tail, held] = ["", 0];
   const read = Promise.all([
-    lines(child.stdout, LINE_MOST, (all) => all.forEach(heard), () => end("sent a line over " + LINE_MOST / 2 ** 20 + " MB")).catch((err: unknown) => end(err_why(err))),
+    lines(child.stdout, LINE_MOST, (all) => {
+      all.forEach(heard);
+      if (refused.length > 0) {
+        note(p.ext, refused.splice(0).join("\n"));
+      }
+    }, () => end("sent a line over " + LINE_MOST / 2 ** 20 + " MB")).catch((err: unknown) => end(err_why(err))),
     lines(child.stderr, LOG_MOST, (all) => {
       const said = all.join("\n");
       held += said.length;
@@ -365,13 +373,23 @@ function signal({ ext, child }: Run, sig: "SIGTERM" | "SIGKILL"): void {
   }
 }
 
-// on gets the lines read at once, and holds up the next while it waits;
+async function* pieces(stream: ReadableStream<Uint8Array>): AsyncGenerator<Uint8Array> {
+  for await (const chunk of stream) {
+    for (let at = 0; at < chunk.length; at += PIECE) {
+      yield chunk.subarray(at, at + PIECE);
+    }
+  }
+}
+
+// on gets the lines read at once, and holds up the next while it waits; a
+// flood is read at most half the time, as the chats share this thread;
 // long: a line past most, of which on gets what came so far
 async function lines(stream: ReadableStream<Uint8Array>, most: number, on: (all: string[]) => Promise<void> | void, long = () => {}): Promise<void> {
   const text = new TextDecoder();
-  let rest = "";
-  for await (const chunk of stream) {
-    const parts = text.decode(chunk, { stream: true }).split("\n");
+  let [rest, busy] = ["", 0];
+  for await (const piece of pieces(stream)) {
+    const from = performance.now();
+    const parts = text.decode(piece, { stream: true }).split("\n");
     parts[0] = rest + parts[0];
     rest = parts.pop() ?? "";
     if (rest.length > most) {
@@ -380,8 +398,12 @@ async function lines(stream: ReadableStream<Uint8Array>, most: number, on: (all:
       rest = "";
     }
     const all = parts.filter((line) => line.trim() !== "");
-    if (all.length > 0) {
-      await on(all);
+    const held = all.length > 0 ? on(all) : undefined;
+    busy += performance.now() - from;
+    await held;
+    if (busy > BUSY_MS) {
+      await Bun.sleep(busy);
+      busy = 0;
     }
   }
   if (rest.trim() !== "") {

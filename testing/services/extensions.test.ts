@@ -445,30 +445,30 @@ test("a crash after many lines of log still says its last words", async () => {
   expect(down).toEndWith("the profile is locked");
 });
 
-test("an extension that floods its log doesn't hold up the server", async () => {
-  const dir = example("noisy");
-  fs.writeFileSync(dir + "/main.ts", `
-    const flood = Bun.spawn(["yes", "a line of a very noisy program"], { stdout: 2 });
-    for await (const line of console) {
-      if (JSON.parse(line).$ === "stop") {
-        flood.kill();
-        process.exit(0);
+for (const [id, flood] of [["noisy", '["yes", "a line of a very noisy program"], { stdout: 2 }'], ["chatty", '["yes"], { stdout: "inherit" }'], ["blank", '["yes", ""], { stdout: 2 }']]) {
+  test("an extension that floods its output doesn't hold up the server: " + id, async () => {
+    const dir = example(id);
+    fs.writeFileSync(dir + "/main.ts", `
+      const flood = Bun.spawn(${flood});
+      for await (const line of console) {
+        if (JSON.parse(line).$ === "stop") {
+          flood.kill();
+          process.exit(0);
+        }
       }
-    }
-  `);
-  commit(dir, () => {});
-  await call("extension", { action: "install", url: dir });
-  await until("its log", () => call("extension", { action: "log", id: "noisy" }).then((o) => o.text.includes("noisy program")));
+    `);
+    commit(dir, () => {});
+    await call("extension", { action: "install", url: dir });
+    await until("its flood", () => procs().some((p) => p.cmd.startsWith("yes")));
 
-  let [longest, at] = [0, performance.now()];
-  for (const end = at + 2000; at < end;) {
-    await Bun.sleep(5);
-    const now = performance.now();
-    [longest, at] = [Math.max(longest, now - at), now];
-  }
-  await post("/api/extensions/noisy", { do: "off" });
-  expect(longest).toBeLessThan(500);
-});
+    let turns = 0;
+    for (const end = performance.now() + 2000; performance.now() < end; turns++) {
+      await Bun.sleep(5);
+    }
+    await post("/api/extensions/" + id, { do: "off" });
+    expect(turns).toBeGreaterThan(60);
+  });
+}
 
 test("a secret logged as it is saved is masked", async () => {
   const dir = example("hasty");
