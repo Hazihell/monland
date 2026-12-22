@@ -79,6 +79,44 @@
       "count": 1
     }
   },
+  "ui/src/Avatar.tsx": {
+    "local/tokens": {
+      "count": 27
+    }
+  },
+  "ui/src/Composer.tsx": {
+    "no-restricted-syntax": {
+      "count": 3
+    }
+  },
+  "ui/src/Settings.tsx": {
+    "local/tokens": {
+      "count": 7
+    },
+    "no-restricted-syntax": {
+      "count": 1
+    }
+  },
+  "ui/src/app.css": {
+    "local/tokens": {
+      "count": 6
+    }
+  },
+  "ui/src/avatar.css": {
+    "local/tokens": {
+      "count": 4
+    }
+  },
+  "ui/src/prefs.ts": {
+    "local/tokens": {
+      "count": 4
+    }
+  },
+  "ui/src/tree.css": {
+    "local/tokens": {
+      "count": 7
+    }
+  },
   "ui/src/view.ts": {
     "no-restricted-syntax": {
       "count": 1

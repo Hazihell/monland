@@ -1,6 +1,6 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
-import type { Rule } from "eslint";
+import type { Linter, Rule } from "eslint";
 import { defineConfig } from "eslint/config";
 import hooks from "eslint-plugin-react-hooks";
 import tseslint from "typescript-eslint";
@@ -89,6 +89,82 @@ const folders: Rule.RuleModule = {
   },
 };
 
+const CASTS = [
+  ":matches(TSAsExpression, TSTypeAssertion)[typeAnnotation.type!='TSUnknownKeyword']:has(CallExpression[callee.object.name='JSON'][callee.property.name='parse'])",
+  ":matches(TSAsExpression, TSTypeAssertion)[typeAnnotation.type!='TSUnknownKeyword']:has(CallExpression[callee.property.name='json'])",
+  ":matches(TSAsExpression, TSTypeAssertion)[typeAnnotation.type!='TSUnknownKeyword']:has(CallExpression[callee.property.name=/^(get|all)$/][callee.object.callee.property.name=/^(query|prepare)$/])",
+  ":matches(TSAsExpression, TSTypeAssertion)[expression.type=/^(TSAsExpression|TSTypeAssertion)$/][expression.typeAnnotation.type='TSUnknownKeyword']",
+].map((selector) => ({ selector, message: "Outside data is parsed, not cast: a zod schema, the type inferred from it, and one parse function returning T | null (or T | string, the error), as protocol/hold.ts reads the holder wire (Wire.from_hold)." }));
+
+const DIALOG = "Dialog or Drawer, and Ask (ui/src/Ask.tsx) for a yes or no question";
+const LIST = "DropdownMenu or NativeSelect";
+
+const TAGS: Record<string, string> = {
+  button: "Button, or hand the raw one to the render of the kit piece that draws it", input: "Input, InputGroupInput, Checkbox, Switch or Slider",
+  select: "NativeSelect", textarea: "Textarea or InputGroupTextarea", dialog: DIALOG,
+  details: "Collapsible", progress: "Progress", meter: "Progress", table: "Table", hr: "Separator",
+};
+
+const ROLES: Record<string, string> = {
+  "menu|menubar|menuitem|menuitemradio|menuitemcheckbox": "DropdownMenu", "listbox|option|combobox": LIST, "dialog|alertdialog": DIALOG,
+  "radio|radiogroup": "ToggleGroup", "tab|tablist": "Tabs", button: "Button", checkbox: "Checkbox", switch: "Switch", slider: "Slider", tooltip: "Hint (ui/src/Hint.tsx)",
+};
+
+const by_hand = (what: string, piece: string) => what + " made by hand: use the kit's " + piece + ". ui/src/kit/kit.ts lists its pieces.";
+
+const HAND_MADE = [
+  ...Object.entries(TAGS).flatMap(([tag, piece]) => [
+    `JSXOpeningElement[name.name='${tag}']:not(JSXAttribute[name.name='render'] JSXOpeningElement)` + (tag === "input" ? ":not(:has(> JSXAttribute[name.name='type'][value.value=/^(hidden|file)$/]))" : ""),
+    `CallExpression[callee.property.name='createElement'][arguments.0.value='${tag}']`,
+  ].map((selector) => ({ selector, message: by_hand("A <" + tag + ">", piece) }))),
+  ...Object.entries(ROLES).map(([roles, piece]) => ({ selector: `JSXOpeningElement[name.name=/^[a-z]/] > JSXAttribute[name.name='role'][value.value=/^(${roles})$/]`, message: by_hand("A " + roles.replaceAll("|", ", "), piece) })),
+  { selector: "JSXOpeningElement[name.name=/^(?!iframe$)[a-z]/] > JSXAttribute[name.name='title']", message: by_hand("A title= hint", "Tooltip, through Hint (ui/src/Hint.tsx)") },
+  { selector: ":matches(CallExpression[callee.name=/^(alert|confirm|prompt)$/], CallExpression[callee.object.name=/^(window|globalThis)$/][callee.property.name=/^(alert|confirm|prompt)$/])", message: by_hand("A question or a note", "AlertDialog, through Ask (ui/src/Ask.tsx), or toast") },
+];
+
+const COLOR = /(?<![\w&/])#(?:[\da-f]{8}|[\da-f]{6}|[\da-f]{3,4})(?![\w-])|(?<![\w-])(?:rgba?|hsla?|hwb|lab|lch|oklab|oklch)\((?!\s*from\b)/gi;
+const PALETTE = /(?<![\w-])(?:bg|text|border|ring|fill|stroke|from|via|to|outline|decoration|shadow|accent|caret|divide)-(?:white|black|(?:slate|gray|zinc|neutral|stone|red|orange|amber|yellow|lime|green|emerald|teal|cyan|sky|blue|indigo|violet|purple|fuchsia|pink|rose)-\d+)(?![\w-])/g;
+const LENGTH = /(?<![\w-])-?[a-z][a-z-]*-\[-?[\d.]+(?:px|rem)\](?!:)/g;
+const CSS_SIZE = /(?<![\w-])(?:font|font-size|border-radius):[^;{}]*?(?<![\w.])[\d.]+(?:px|rem)/g;
+const TOKEN = /(?<=[{;]\s*)--[\w-]+:[^;}]*/g;
+
+const tokens: Rule.RuleModule = {
+  meta: { type: "problem", schema: [] },
+  create(context) {
+    const { filename, sourceCode } = context;
+    const flag = (start: number, text: string, found: RegExp, what: string, instead: string) => {
+      for (const { 0: match, index } of text.matchAll(found)) {
+        context.report({ loc: sourceCode.getLocFromIndex(start + index), message: what + ", " + match + ": " + instead });
+      }
+    };
+    const colors = (start: number, text: string) => flag(start, text, COLOR, "A loose color", "use a token of the kit's theme, as bg-muted, text-destructive or var(--muted). A new one is named in ui/src/app.css.");
+    const words = (node: Rule.Node) => {
+      const [start, text] = [node.range?.[0] ?? 0, sourceCode.getText(node)];
+      colors(start, text);
+      flag(start, text, PALETTE, "A color of Tailwind's own", "use a token of the kit's theme, as bg-muted, text-foreground or text-destructive.");
+      flag(start, text, LENGTH, "A raw size", "use the kit's scales, as text-sm, rounded-lg, or w-22 for 5.5rem.");
+    };
+    if (filename.endsWith(".css")) {
+      const blank = (text: string) => text.replace(/[^\n]/g, " ");
+      const bare = sourceCode.text.replace(/\/\*[^]*?\*\//g, blank);
+      return {
+        Program: () => {
+          colors(0, path.basename(filename) === "app.css" ? bare.replace(TOKEN, blank) : bare);
+          flag(0, bare, CSS_SIZE, "A raw size", "use the kit's scales, as var(--text-sm) or var(--radius-lg).");
+        },
+      };
+    }
+    return { "Literal[value=/./]": words, TemplateElement: words };
+  },
+};
+
+const css_text: Linter.Parser = {
+  parse: (text) => ({
+    type: "Program", sourceType: "module", body: [], tokens: [], comments: [], range: [0, text.length],
+    loc: { start: { line: 1, column: 0 }, end: { line: text.split("\n").length, column: 0 } },
+  }),
+};
+
 export default defineConfig(
   { ignores: ["ui/dist", ".impeccable"] },
   tseslint.configs.strictTypeChecked,
@@ -110,20 +186,17 @@ export default defineConfig(
       "@typescript-eslint/no-dynamic-delete": "off",
       // without noUncheckedIndexedAccess it calls every `xs[k] !== undefined` unnecessary, and it keeps signal.aborted narrowed to false across awaits
       "@typescript-eslint/no-unnecessary-condition": "off",
-      "no-restricted-syntax": ["error", ...[
-        ":matches(TSAsExpression, TSTypeAssertion)[typeAnnotation.type!='TSUnknownKeyword']:has(CallExpression[callee.object.name='JSON'][callee.property.name='parse'])",
-        ":matches(TSAsExpression, TSTypeAssertion)[typeAnnotation.type!='TSUnknownKeyword']:has(CallExpression[callee.property.name='json'])",
-        ":matches(TSAsExpression, TSTypeAssertion)[typeAnnotation.type!='TSUnknownKeyword']:has(CallExpression[callee.property.name=/^(get|all)$/][callee.object.callee.property.name=/^(query|prepare)$/])",
-        ":matches(TSAsExpression, TSTypeAssertion)[expression.type=/^(TSAsExpression|TSTypeAssertion)$/][expression.typeAnnotation.type='TSUnknownKeyword']",
-      ].map((selector) => ({ selector, message: "Outside data is parsed, not cast: a zod schema, the type inferred from it, and one parse function returning T | null (or T | string, the error), as protocol/hold.ts reads the holder wire (Wire.from_hold)." }))],
+      "no-restricted-syntax": ["error", ...CASTS],
     },
   },
   { files: ["ui/{src,gallery}/**/*.{ts,tsx}"], extends: [hooks.configs.flat.recommended] },
-  { plugins: { local: { rules: { folders } } }, rules: { "local/folders": "error" } },
+  { plugins: { local: { rules: { folders, tokens } } }, rules: { "local/folders": "error" } },
   {
     files: ["{core,features,lib,ops,protocol,ui}/**/*.{ts,tsx}"],
     ignores: ["lib/env.ts", "ops/cli.ts"],
     rules: { "no-restricted-properties": ["error", { object: "process", property: "env", message: "The environment is read in lib/env.ts." }] },
   },
-  { files: ["**/*.js"], extends: [tseslint.configs.disableTypeChecked] },
+  { files: ["**/*.js", "ui/src/*.css"], extends: [tseslint.configs.disableTypeChecked] },
+  { files: ["ui/src/*.css"], languageOptions: { parser: css_text } },
+  { files: ["ui/src/*.{ts,tsx,css}"], rules: { "no-restricted-syntax": ["error", ...CASTS, ...HAND_MADE], "local/tokens": "error" } },
 );
