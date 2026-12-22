@@ -14,7 +14,8 @@
     "noUnusedParameters": true,
     "noImplicitReturns": true,
     "noFallthroughCasesInSwitch": true,
-    "noImplicitOverride": true
+    "noImplicitOverride": true,
+    "paths": { "@/kit/*": ["./ui/src/kit/*"] }
   },
-  "include": ["*.ts", "core/*/*.ts", "features/*/*.ts", "ops/*.ts", "protocol/*.ts", "lib/*.ts", "ui/src/*.ts", "ui/src/*.tsx", "testing/*.ts", "testing/*/*.ts"]
+  "include": ["*.ts", "core/*/*.ts", "features/*/*.ts", "ops/*.ts", "protocol/*.ts", "lib/*.ts", "ui/src/*.ts", "ui/src/*.tsx", "ui/src/kit/ui/*.ts", "ui/src/kit/ui/*.tsx", "ui/gallery/*.tsx", "testing/*.ts", "testing/*/*.ts"]
 }

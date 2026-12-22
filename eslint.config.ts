@@ -57,10 +57,10 @@ const folders: Rule.RuleModule = {
     const allowed = new Set(UNTIL_MOVED[file] ?? []);
     const seen = new Set<string>();
     const check = (node: Rule.Node, spec: unknown) => {
-      if (typeof spec !== "string" || !spec.startsWith(".")) {
+      if (typeof spec !== "string" || !/^(\.|@\/kit\/)/.test(spec)) {
         return;
       }
-      const target = path.posix.join(path.posix.dirname(file), spec);
+      const target = spec.startsWith("@/") ? "ui/src/" + spec.slice(2) : path.posix.join(path.posix.dirname(file), spec);
       const why = why_not(file, target);
       if (why !== null && allowed.has(target)) {
         seen.add(target);
@@ -110,7 +110,7 @@ export default defineConfig(
       ].map((selector) => ({ selector, message: "Outside data is parsed, not cast: a zod schema, the type inferred from it, and one parse function returning T | null (or T | string, the error), as protocol/hold.ts reads the holder wire (Wire.from_hold)." }))],
     },
   },
-  { files: ["ui/src/*.{ts,tsx}"], extends: [hooks.configs.flat.recommended] },
+  { files: ["ui/{src,gallery}/**/*.{ts,tsx}"], extends: [hooks.configs.flat.recommended] },
   { plugins: { local: { rules: { folders } } }, rules: { "local/folders": "error" } },
   { files: ["**/*.js"], extends: [tseslint.configs.disableTypeChecked] },
 );
