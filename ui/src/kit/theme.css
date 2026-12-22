@@ -51,7 +51,6 @@
   --text-sm: 0.9375rem;
   --text-base: 1.0625rem;
   --text-base--line-height: 1.47;
-  --text-lg: 1.3125rem;
 }
 
 @theme inline {
