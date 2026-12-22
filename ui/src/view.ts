@@ -6,6 +6,7 @@ import { type Answer, type BgJob, type Client as OnLink, type Entry, type Live, 
 import type { Got } from "./api.ts";
 import { again_said, limit_note } from "../../lib/time.ts";
 import { live_push, live_set } from "../../lib/live.ts";
+import { backoff } from "../../lib/wait.ts";
 import { delivery_read, type Outcome, type Read, type Sender } from "../../lib/delivery.ts";
 
 const WHO: Record<string, string> = { work: "Report", note: "Note" };
@@ -680,7 +681,7 @@ export function link_open(v: View, link: Link): void {
       v.down = Date.now();
     }
     link.lost(up);
-    const wait = v.tries === 0 ? 0 : woken(v) ? RETRY : Math.min(BACKOFF, RETRY * 2 ** (v.tries - 1));
+    const wait = v.tries === 0 ? 0 : woken(v) ? RETRY : backoff(v.tries - 1, BACKOFF);
     v.tries++;
     v.retry = setTimeout(() => link_open(v, link), wait);
   }

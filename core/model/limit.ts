@@ -5,6 +5,7 @@ import * as config from "../config/config.ts";
 import { DeviceTools } from "../devices/devices.ts";
 import type { Limits } from "../../protocol/hold.ts";
 import { limit_note } from "../../lib/time.ts";
+import { backoff } from "../../lib/wait.ts";
 
 export type Limit = {
   ask    : Ask;
@@ -90,7 +91,7 @@ export namespace Limit {
   }
 
   export function wait_for(told: number | null, n: number, pace: number, now = Date.now()): { ms: number; known: boolean } {
-    const back = Math.min(2 ** n * 1e3, pace);
+    const back = backoff(n, pace);
     const left = told === null ? 0 : told - now;
     const ms = Math.min(2 ** 31 - 1, left <= 0 ? back : n < TRIES ? left : Math.max(left, back));
     return { ms, known: left > 0 && ms === left };

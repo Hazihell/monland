@@ -10,6 +10,7 @@ import { err_why } from "../../lib/err.ts";
 import type { DeviceName, LoginHash, MonId, SubmonId } from "../../lib/ids.ts";
 import { input_parse } from "../../lib/input.ts";
 import { parse, text_of } from "../../lib/json.ts";
+import { until } from "../../lib/wait.ts";
 import { delivery_relayed, delivery_text } from "../../lib/delivery.ts";
 import { MCP_PREFIX } from "../../protocol/hold.ts";
 
@@ -380,9 +381,7 @@ export namespace Tools {
     const def = tools.defs.get(by.as)?.get(name);
     if (def !== undefined && (by.as !== "mon" || fits(def, mine(tools, who)))) {
       const at = at_device(tools, who, def, args, by);
-      while (at !== null && !live(tools.devices.get(at.device)) && Date.now() - tools.since < GRACE && !signal.aborted) {
-        await Bun.sleep(100);
-      }
+      await until(() => at === null || live(tools.devices.get(at.device)), 100, tools.since + GRACE - Date.now(), signal);
       return again && !("device" in def) && def.rerun !== true ? UNKNOWN : await call(tools, who, asked, signal, by);
     }
     const mcp = Mcp.find(lease_of(tools, who), name);

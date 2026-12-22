@@ -8,6 +8,7 @@ import { AskAI, LAUNCH, LIFTED, Limit, Model } from "../model/model.ts";
 import type { End, Inbox, Io, Launch } from "../model/model.ts";
 import { err_why } from "../../lib/err.ts";
 import { get, rec } from "../../lib/json.ts";
+import { until } from "../../lib/wait.ts";
 import { MCP_VERSION, NAME_MOST } from "../devices/devices.ts";
 import { reap } from "../service/service.ts";
 import { read_json } from "../write/write.ts";
@@ -381,9 +382,7 @@ export namespace Hold {
     LIFTED.clear();
     [...due.keys()].forEach(tell);
     h.emit({ k: "end", ...end });
-    for (const at = Date.now(); h.out.kept.length > 0 && Date.now() - at < LINGER; ) {
-      await Bun.sleep(200);
-    }
+    await until(() => h.out.kept.length === 0, 200, LINGER);
     server.close();
     fs.rmSync(start.sock, { force: true });
     fs.closeSync(log);

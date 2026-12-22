@@ -12,6 +12,7 @@ import * as config from "../config/config.ts";
 import { err_why } from "../../lib/err.ts";
 import { limit_reset } from "../../lib/time.ts";
 import { get, parse, text_of } from "../../lib/json.ts";
+import { backoff } from "../../lib/wait.ts";
 
 type Doing = {
   ask   : Ask;
@@ -180,7 +181,7 @@ export namespace Api {
           continue;
         }
         const after = Number(res?.headers.get("retry-after") ?? "");
-        const ms = (after > 0 ? after : 2 ** k) * 1e3;
+        const ms = after > 0 ? after * 1e3 : backoff(k);
         Limit.busy(run.on, ms);
         await DeviceTools.nap(ms, signal);
       }

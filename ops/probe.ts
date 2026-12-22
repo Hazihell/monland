@@ -3,6 +3,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 import * as config from "../core/config/config.ts";
 import { err_why } from "../lib/err.ts";
+import { until } from "../lib/wait.ts";
 
 type Ask = { vendor: string; model: string; effort: string; speed: string; system: string; searches: number; server: string; blocks: Array<{ text: string; mark: boolean }> };
 
@@ -92,14 +93,10 @@ async function free_port(): Promise<number> {
   return port;
 }
 
-async function until<T>(what: string, ms: number, probe: () => Promise<T | null>): Promise<T> {
-  for (const end = Date.now() + ms; Date.now() < end; await Bun.sleep(500)) {
-    const got = await probe().catch(() => null);
-    if (got !== null) {
-      return got;
-    }
+async function wait_for(what: string, ms: number, probe: () => Promise<boolean>): Promise<void> {
+  if ((await until(() => probe().catch(() => false), 500, ms)) === null) {
+    throw new Error("no " + what + " in " + ms / 1000 + " s");
   }
-  throw new Error("no " + what + " in " + ms / 1000 + " s");
 }
 
 export async function smoke(bin: string): Promise<void> {
@@ -109,7 +106,7 @@ export async function smoke(bin: string): Promise<void> {
   const env = { ...process.env, MONHIVE_DIR: tmp, MONHIVE_SERVICE: "serve", MONHIVE_VENDORS: "claude-sub", MONHIVE_DEFAULT_MODEL: pick, MONHIVE_SUMMARY_MODEL: pick, MONHIVE_CLAUDE: config.CLAUDE };
   const server = Bun.spawn([bin, "serve", site.replace(/.*:/, "")], { env, stdout: Bun.file(tmp + "/out.log"), stderr: Bun.file(tmp + "/out.log") });
   try {
-    await until("server", UP, async () => ((await fetch(site)).ok ? true : null));
+    await wait_for("server", UP, async () => (await fetch(site)).ok);
     const login = Bun.spawnSync([bin, "serve", "login"], { env }).stdout.toString();
     const code = /Sign-in code: (\d{6})/.exec(login)?.[1];
     if (code === undefined) {
@@ -121,11 +118,11 @@ export async function smoke(bin: string): Promise<void> {
     if (!say.ok) {
       throw new Error("the say was refused: " + (await say.text()));
     }
-    await until("answer", ANSWER, async () => {
+    await wait_for("answer", ANSWER, async () => {
       const meta = (await (await fetch(site + "/api/tree", { headers: { cookie } })).json()) as { count: number };
       const ids = Array.from({ length: Math.min(meta.count, 200) }, (_, k) => "-1." + (meta.count - 1 - k));
       const cards = (await (await fetch(site + "/api/tree?get=" + ids.join(","), { headers: { cookie } })).json()) as ({ t: string } | null)[];
-      return cards.some((card) => card !== null && card.t.trim() === "5555") ? true : null;
+      return cards.some((card) => card !== null && card.t.trim() === "5555");
     });
   } catch (err) {
     const log = fs.existsSync(tmp + "/out.log") ? fs.readFileSync(tmp + "/out.log", "utf8").trim().split("\n").slice(-15).join("\n") : "";

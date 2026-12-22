@@ -49,6 +49,7 @@ import { body, posted, type Route } from "../../core/http/http.ts";
 import type { Api, SubmonDetail, SubmonMode, SubmonRow, Limited } from "../../protocol/app.ts";
 import { PICTURE, VIDEO } from "../../lib/media.ts";
 import { clock } from "../../lib/time.ts";
+import { backoff, until } from "../../lib/wait.ts";
 import type { Ev, Told } from "../../protocol/hold.ts";
 
 // what became of a message: into the run at work, kept for the next run,
@@ -550,7 +551,7 @@ export namespace Submons {
       if (ok || Team.get(w.mon) === null) {
         SENDING.delete(w.id);
       } else {
-        setTimeout(() => redeliver(w, tries + 1), Math.min(REDELIVER, 1000 * 2 ** tries)).unref();
+        setTimeout(() => redeliver(w, tries + 1), backoff(tries, REDELIVER)).unref();
       }
     });
   }
@@ -893,18 +894,13 @@ export namespace Submons {
   // a submon of mon's once its run is over, or ms on, or the waiter
   // gone (as it is then); null: mon has no such submon, archived or not
   export async function waited(mon: MonId, id: string, ms: number, signal: AbortSignal): Promise<Waited | null> {
-    const end = Date.now() + ms;
-    for (;;) {
-      const s = Submon.get(id);
-      if (s === null || s.mon !== mon) {
-        return null;
-      }
-      const run = Submon.latest(s.id);
-      if (s.status !== "running" || Date.now() >= end || signal.aborted) {
-        return { id: s.id, name: s.name, status: s.status, limited: row(s).limited, result: s.status === "done" ? run?.result ?? "" : "", why: run?.why ?? "" };
-      }
-      await Bun.sleep(200);
+    await until(() => Submon.get(id)?.status !== "running", 200, Submon.get(id)?.mon === mon ? ms : 0, signal);
+    const s = Submon.get(id);
+    if (s === null || s.mon !== mon) {
+      return null;
     }
+    const run = Submon.latest(s.id);
+    return { id: s.id, name: s.name, status: s.status, limited: row(s).limited, result: s.status === "done" ? run?.result ?? "" : "", why: run?.why ?? "" };
   }
 
   // what the submon tool does but start, by name: on all the mon's

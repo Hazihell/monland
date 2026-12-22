@@ -10,6 +10,7 @@ import { ClaudeSub, CODE_MIN } from "../core/model/model.ts";
 import { err_why } from "../lib/err.ts";
 import { gate_turns, smoke } from "./probe.ts";
 import { get, text_of } from "../lib/json.ts";
+import { until } from "../lib/wait.ts";
 import { read_json } from "../core/write/write.ts";
 
 type Out = { ok: boolean; out: string; err: string };
@@ -278,7 +279,7 @@ function engine(): string {
   return bin;
 }
 
-function rig(log: string, work: string): void {
+async function rig(log: string, work: string): Promise<void> {
   const docker = engine();
   const stop = () => sh([docker, "rm", "-f", RIG]);
   const context = fs.mkdtempSync(path.join(os.tmpdir(), "monhive-rig-"));
@@ -293,10 +294,12 @@ function rig(log: string, work: string): void {
   stop();
   try {
     logged(log, "test rig: start", [docker, "run", "-d", "--name", RIG, "--network", "none", "-v", work + ":/src:ro,z", RIG], work);
-    for (const end = Date.now() + 240e3; !sh([docker, "logs", RIG]).out.concat(sh([docker, "logs", RIG]).err).includes("rig up"); Bun.sleepSync(1000)) {
-      if (Date.now() > end || sh([docker, "inspect", "-f", "{{.State.Running}}", RIG]).out !== "true") {
-        throw new Stop("the test rig did not come up: " + sh([docker, "logs", RIG]).err.split("\n").slice(-15).join("\n"));
-      }
+    const told = await until(() => {
+      const { out, err } = sh([docker, "logs", RIG]);
+      return (out + err).includes("rig up") ? "up" : sh([docker, "inspect", "-f", "{{.State.Running}}", RIG]).out !== "true" && "down";
+    }, 1000, 240e3);
+    if (told !== "up") {
+      throw new Stop("the test rig did not come up: " + sh([docker, "logs", RIG]).err.split("\n").slice(-15).join("\n"));
     }
   } finally {
     stop();
@@ -336,18 +339,14 @@ function local_site(): string {
 
 async function serving(): Promise<string> {
   const site = local_site();
-  const end = Date.now() + WAIT;
-  for (;;) {
+  const build = await until(async () => {
     const page = await fetch(site, { signal: AbortSignal.timeout(5e3) }).then((r) => r.text()).catch(() => "");
-    const build = /data-build="([^"]+)"/.exec(page)?.[1];
-    if (build !== undefined) {
-      return build;
-    }
-    if (Date.now() > end) {
-      throw new Stop("the server at " + site + " did not answer in " + WAIT / 1000 + " s");
-    }
-    await Bun.sleep(1000);
+    return /data-build="([^"]+)"/.exec(page)?.[1] ?? null;
+  }, 1000, WAIT);
+  if (build === null) {
+    throw new Stop("the server at " + site + " did not answer in " + WAIT / 1000 + " s");
   }
+  return build;
 }
 
 async function restart(units: string[]): Promise<void> {
@@ -494,7 +493,7 @@ async function apply(args: string[]): Promise<number> {
 
   logged(log, "bun install", ["bun", "install", "--frozen-lockfile"], WORK);
   logged(log, "bun run check", ["bun", "run", "check"], WORK);
-  rig(log, WORK);
+  await rig(log, WORK);
   logged(log, "bun run build", ["bun", "run", "build"], WORK);
   console.log("==> cache gate (real claude-sub turns on the plan, in no chat)");
   const gated = gate(WORK);

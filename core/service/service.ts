@@ -2,6 +2,7 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { err_code, err_why } from "../../lib/err.ts";
+import { until } from "../../lib/wait.ts";
 
 export type Part = "serve" | "device";
 
@@ -430,9 +431,7 @@ async function win_quit(part: Part, supervisor: number | undefined, mine: number
   const stop = LOGS + "/" + part + ".stop";
   if (supervisor !== undefined && mine.length > 0) {
     fs.writeFileSync(stop, String(supervisor));
-    for (const until = Date.now() + BYE; mine.some(alive) && Date.now() < until; ) {
-      await Bun.sleep(100);
-    }
+    await until(() => !mine.some(alive), 100, BYE);
   }
   for (const pid of mine.filter(alive)) {
     run(["taskkill", "/T", "/F", "/PID", String(pid)]);
@@ -473,9 +472,7 @@ async function end_earlier_supervisors(part: Part): Promise<void> {
     await win_quit(part, before[0], old);
   }
   for (const pid of WIN ? [] : old) {
-    for (let k = 0; k < 40 && alive(pid); k++) {
-      await Bun.sleep(250);
-    }
+    await until(() => !alive(pid), 250, 10e3);
     try {
       process.kill(pid);
     } catch {}
@@ -562,17 +559,11 @@ async function file_logs(part: Part, follow: boolean): Promise<void> {
 }
 
 async function up(part: Part, was: string | null, failed: () => boolean, runs: () => boolean): Promise<"up" | "late" | "down"> {
-  for (const until = Date.now() + UP; Date.now() < until; ) {
+  const told = await until(() => {
     const now = read(LOGS + "/" + part + ".up");
-    if (now !== null && now !== was && alive(Number(now.split(" ")[0]))) {
-      return "up";
-    }
-    if (failed()) {
-      return "down";
-    }
-    await Bun.sleep(100);
-  }
-  return runs() ? "late" : "down";
+    return now !== null && now !== was && alive(Number(now.split(" ")[0])) ? "up" : failed() && "down";
+  }, 100, UP);
+  return told ?? (runs() ? "late" : "down");
 }
 
 function supervised(part: Part, was: string | null): boolean | null {

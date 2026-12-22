@@ -11,6 +11,7 @@ import { type Bg, type DeviceRequest, MOVED } from "../../protocol/app.ts";
 import { FIT, HEAD, IMAGE, image_kind, media_kind, PIXELS } from "../../lib/media.ts";
 import * as Client from "./client.ts";
 import type { MonId, SubmonId } from "../../lib/ids.ts";
+import { until } from "../../lib/wait.ts";
 
 type Stream = NonNullable<Probe["streams"]>[number];
 
@@ -362,12 +363,7 @@ export namespace DeviceTools {
 
   // its background jobs too, which then report nothing
   async function halt(mon: string): Promise<void> {
-    const until = Date.now() + GONE;
-    let left = sweep(mon);
-    while (left !== null && left > 0 && Date.now() < until) {
-      await Bun.sleep(100);
-      left = sweep(mon);
-    }
+    await until(() => (sweep(mon) ?? 0) === 0, 100, GONE);
   }
 
   function sweep(mon: string | null): number | null {

@@ -6,6 +6,7 @@ import { OpenAI, type Event, type Output, type State } from "./openai.ts";
 import * as config from "../config/config.ts";
 import { err_why } from "../../lib/err.ts";
 import { get, parse, str, text_of } from "../../lib/json.ts";
+import { until } from "../../lib/wait.ts";
 import { read_json, write_whole } from "../write/write.ts";
 
 const TOKENS = z.object({ id_token: z.string(), access_token: z.string(), refresh_token: z.string(), account_id: z.string() });
@@ -109,13 +110,8 @@ export namespace ChatGPT {
     return now.tokens.refresh_token !== old.tokens.refresh_token ? now : null;
   }
 
-  async function refreshed_elsewhere_soon(old: Auth): Promise<Auth | null> {
-    for (const end = Date.now() + SETTLE; ; await Bun.sleep(250)) {
-      const now = refreshed_elsewhere(old);
-      if (now !== null || Date.now() >= end) {
-        return now;
-      }
-    }
+  function refreshed_elsewhere_soon(old: Auth): Promise<Auth | null> {
+    return until(() => refreshed_elsewhere(old), 250, SETTLE);
   }
 
   function save_unless_refreshed_elsewhere(old: Auth, auth: Auth): Auth {
@@ -190,7 +186,7 @@ export namespace ChatGPT {
     const code = String(get(got, "user_code") ?? get(got, "usercode"));
     const every = Math.max(1, Number(get(got, "interval")) || 5) * 1000;
     show(ISSUER + "/codex/device", code);
-    for (const end = Date.now() + DEVICE; Date.now() < end; await Bun.sleep(Math.min(every, end - Date.now()))) {
+    const signed = await until(async () => {
       const poll = await post("/token", { device_auth_id: get(got, "device_auth_id"), user_code: code }).catch(() => null);
       if (poll?.ok) {
         const ok: unknown = await poll.json();
@@ -199,8 +195,12 @@ export namespace ChatGPT {
       if (poll !== null && poll.status !== 403 && poll.status !== 404 && poll.status < 500) {
         throw new Error("ChatGPT device sign-in failed: HTTP " + poll.status);
       }
+      return null;
+    }, every, DEVICE);
+    if (signed === null) {
+      throw new Error("ChatGPT device sign-in timed out after " + Math.round(DEVICE / 60e3) + " minutes");
     }
-    throw new Error("ChatGPT device sign-in timed out after " + Math.round(DEVICE / 60e3) + " minutes");
+    return signed;
   }
 
   async function logout(): Promise<string> {
