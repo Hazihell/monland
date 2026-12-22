@@ -7,7 +7,6 @@ const TEXT  = z.string().optional().catch(undefined);
 const PIECE = z.string().catch("");
 const COUNT = z.number().optional().catch(undefined);
 
-// one not read here
 const OTHER = z.object({ type: z.literal("other") });
 
 const ITEM = z.discriminatedUnion("type", [
@@ -20,7 +19,7 @@ const ITEM = z.discriminatedUnion("type", [
 
 type Told = z.infer<typeof ITEM>;
 
-// an item goes back to the API whole (sent), and is read as told
+// an item goes back to the API whole
 const OUTPUT = z.unknown().transform((sent) => ({ sent, told: ITEM.parse(sent) }));
 
 export type Output = z.infer<typeof OUTPUT>;

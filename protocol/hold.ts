@@ -32,7 +32,6 @@ const EVENT: z.ZodType<Exclude<Event, { $: "Delta" }>> = z.discriminatedUnion("$
   z.looseObject({ $: z.literal("Run"), run: PICK, from: PICK.nullable(), why: z.string(), key: z.string().optional() }),
 ]);
 
-// an End as it goes over the wire, and a driver's
 type Ended = { ok: boolean; text: string; why?: string; note?: string; stop?: "fail" | "lost" | "down"; off?: boolean; acted?: boolean; until?: number; long?: boolean; limits?: number; vendor?: Vendor; extra?: boolean; signed_out?: Whose };
 const ENDED: z.ZodType<Ended> = z.looseObject({
   ok: z.boolean(), text: z.string(), why: z.string().optional(), note: z.string().optional(), stop: z.enum({ fail: "fail", lost: "lost", down: "down" } satisfies Every<NonNullable<Ended["stop"]>>).optional().catch(undefined),

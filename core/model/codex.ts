@@ -76,7 +76,6 @@ type Limits = z.infer<typeof LIMITS>;
 
 const TURN = z.object({ status: TEXT, error: z.object({ codexErrorInfo: TEXT, message: TEXT }).nullish().catch(null) }).catch({});
 
-// one not read here
 const OTHER = z.object({ method: z.literal("other") });
 
 const NOTICE = z.discriminatedUnion("method", [
@@ -91,7 +90,6 @@ type Notice = z.infer<typeof NOTICE>;
 
 const RECORD = z.record(z.string(), z.unknown()).catch({});
 
-// what it asks of the one who started it
 const ASKED = z.discriminatedUnion("method", [
   z.object({ method: z.literal("item/commandExecution/requestApproval") }),
   z.object({ method: z.literal("item/fileChange/requestApproval"), params: z.object({ itemId: TEXT }).catch({}) }),

@@ -23,7 +23,6 @@ type Made = {
   off       : string[];
 };
 
-// how a device reaches an MCP server: a program it runs, or an address
 export type McpReach =
   | { $: "stdio"; command: string; args: string[]; env: Record<string, string>; cwd: string }
   | { $: "http"; url: string; headers: Record<string, string> };

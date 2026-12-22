@@ -9,14 +9,11 @@ export type Pick = {
   profile? : string;
 };
 
-// a pick as it is saved and sent: effort "", its vendor's own default
 export type SentPick = { vendor: Vendor; model: string; effort: string; speed: string; profile?: string };
 
-// what a call runs on: a pick's model by its vendor's id
+// model: its vendor's id, not its label
 export type Run = { vendor: Vendor; model: string; effort: string | null; speed: string; profile?: string };
 
-// a pick's text form, vendor:model:effort:speed, field by field: a
-// profile's may stop sooner
 type Fields = { vendor: string; model?: string; effort?: string; speed?: string };
 
 export type Move = "model" | "effort" | "speed";
@@ -98,7 +95,6 @@ export namespace Pick {
     return { ...pick, vendor, model: exact(model.label), effort, speed };
   }
 
-  // a model without effort control takes none but its vendor's own
   export function offers(model: Model, effort: string | null): boolean {
     return effort === null ? model.efforts.length === 0 : model.efforts.includes(effort);
   }
@@ -179,7 +175,6 @@ export namespace Pick {
     return text(sent(pick));
   }
 
-  // what: the setting it's of, which an error starts with
   export function parse(what: string, text: string, offer: Offer): Pick | string {
     const { more, ...given } = fields(text);
     const pick = profile(text, offer, "medium", "slow") ?? (more ? null : offered(given, offer));
@@ -201,8 +196,6 @@ export namespace Pick {
     return { ...at, effort: effort || undefined, speed };
   }
 
-  // a pick's text once one of its fields changed: what its vendor or model
-  // doesn't have moves to one it has; one of no vendor stays as it is
   export function mend(given: Required<Fields>, models_offered: string[], profiles: string[]): string {
     const { vendor, model: label, effort, speed } = given;
     if (vendor === "" || profiles.includes(vendor)) {
@@ -251,7 +244,6 @@ export namespace Pick {
     return { ...picked, effort: fall.effort ?? picked.effort, speed: fall.speed ?? picked.speed, profile: name };
   }
 
-  // a saved or sent pick, if it's offered here, or why not
   export function read(x: unknown, offer: Offer): Pick | string {
     return offered(x, offer) ?? "No pick " + JSON.stringify(x);
   }
@@ -283,7 +275,6 @@ export namespace Pick {
     return Object.hasOwn(profiles, profile) ? profiles[profile][0] : undefined;
   }
 
-  // the vendor and model a pick names, if they're offered
   function place(x: unknown, offer: Offer): { vendor: Vendor; model: Model; profile?: string } | null {
     const [profile, vendor, label] = [get(x, "profile"), get(x, "vendor"), get(x, "model")];
     if (typeof profile === "string") {

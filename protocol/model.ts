@@ -53,13 +53,11 @@ export type Event =
   | { $: "Again"; again: Again | null }
   | { $: "Run"; run: SentPick; from: SentPick | null; why: string; key?: string };
 
-// the usage limit a call stopped at: until, its reset, when told; limits,
-// how many it met in a row; extra: extra usage, not a refusal
+// limits: how many it met in a row; extra: extra usage, not a refusal
 export type Limited = { $: "limit"; until: number | null; limits: number; vendor: Vendor; extra: boolean };
 
-// fail: the model's own answer ended it; lost: cut off; down: the service
-// refused it (off: it would any other on this model too); error: it broke
-// here; gone: its holder ended before it did (MonTurn)
+// fail: the model's answer ended it; lost: cut off; down's off: any other
+// call on this model would fail too; error: it broke here, or was stopped
 export type Failure =
   | { $: "fail" | "lost" | "error" | "gone" }
   | { $: "down"; off: boolean }

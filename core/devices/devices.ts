@@ -27,7 +27,6 @@ const BYE = 2000;
 
 const SENDABLE = FRAME - 1024;
 
-// what the server tells a device; a message of another kind is ignored
 const FROM_SERVER = z.discriminatedUnion("$", [
   z.object({ $: z.literal("request"), id: z.string(), request: z.unknown() }),
   z.object({ $: z.literal("requests"), ids: z.array(z.string()) }),

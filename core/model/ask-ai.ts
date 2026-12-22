@@ -127,8 +127,6 @@ export namespace AskAI {
     return out;
   }
 
-  // what a call's end says of the model it ran on, and what a failed one
-  // does next: go to the pick after it, or be asked of the same one again
   function after(end: End): { model: "up" | "down" | "untold"; next: "none" | "again" | "fallback" } {
     if (end.ok) {
       return { model: "up", next: "none" };

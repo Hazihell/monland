@@ -72,8 +72,6 @@ const TAIL = 1000;
 
 const TEXTS = z.record(z.string(), z.string());
 
-// how a device is told to reach a server: a program with a url of "", or a
-// url with a command of ""
 const REACH: z.ZodType<config.McpReach> = z.object({ command: z.string(), args: z.array(z.string()), env: TEXTS, cwd: z.string(), url: z.string(), headers: TEXTS })
   .refine(({ command, url }) => (command === "") !== (url === ""), "needs a command or a url, not both")
   .transform(({ command, args, env, cwd, url, headers }) => (url === "" ? { $: "stdio", command, args, env, cwd } : { $: "http", url, headers }));
@@ -592,7 +590,6 @@ export namespace Mcp {
     return { command: "", args: [], env: {}, cwd: "", url: "", headers: {}, ...conf };
   }
 
-  // a server's address with this device's variables in place of each ${NAME}
   function filled(conf: config.McpReach): config.McpReach {
     const vars = (text: string) => text.replace(/\$\{([A-Za-z_][A-Za-z0-9_]*)\}/g, (_, v: string) => {
       const value = process.env[v];

@@ -7,7 +7,6 @@ const PIECE = z.string().catch("");
 const COUNT = z.number().nullish().catch(undefined);
 const INDEX = z.number().catch(0);
 
-// one not read here
 const OTHER = z.object({ type: z.literal("other") });
 
 const CONTENT = z.object({
