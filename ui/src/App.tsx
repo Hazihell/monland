@@ -46,19 +46,18 @@ function Wait(): ReactNode {
 }
 
 function Note(): ReactNode {
-  const note = useMonhive((s) => s.note);
-  const stale = useMonhive((s) => s.stale);
+  const banner = useMonhive((s) => s.banner);
   useEffect(() => {
-    const timer = note === "" || stale ? undefined : setTimeout(noted, NOTE);
+    const timer = banner?.$ === "note" ? setTimeout(noted, NOTE) : undefined;
     return () => clearTimeout(timer);
-  }, [note, stale]);
-  if (note === "") {
+  }, [banner]);
+  if (banner === null) {
     return null;
   }
   return (
     <p role="status" className="toast">
-      <span className="min-w-0 flex-1">{note}</span>
-      {stale ? <button type="button" className="pillbtn go min-h-9 px-4 text-[0.875rem]" onClick={() => location.reload()}>Reload</button> : null}
+      <span className="min-w-0 flex-1">{banner.text}</span>
+      {banner.$ === "stale" ? <button type="button" className="pillbtn go min-h-9 px-4 text-[0.875rem]" onClick={() => location.reload()}>Reload</button> : null}
       <button type="button" className="round" aria-label="Dismiss" onClick={noted}><XIcon size={16} weight="bold" /></button>
     </p>
   );
@@ -196,13 +195,13 @@ function Shell(): ReactNode {
   const tucked = !split || listed ? "" : " tucked" + (at === chat.id ? " headed" : "") + (at === home.id || at === chat.id || at === waiting.id || at === settings.id ? "" : " backed");
   const [aurora, setAurora] = useState<HTMLElement | null>(null);
   useLamps(aurora);
-  if (signed === null) {
+  if (signed === "unknown") {
     return null;
   }
   return (
     <div className={"shell" + (split ? " split" : "") + tucked + (offline ? " offline" : "")}>
       <div ref={setAurora} className="aurora"><i /><i /><i /></div>
-      {signed ? <>{split ? <aside id="mons" className="side" inert={!listed}><Mons side /></aside> : null}<Outlet />{split ? <Tuck shown={listed} /> : null}</> : <div className="flex h-full"><SignIn /></div>}
+      {signed === "in" ? <>{split ? <aside id="mons" className="side" inert={!listed}><Mons side /></aside> : null}<Outlet />{split ? <Tuck shown={listed} /> : null}</> : <div className="flex h-full"><SignIn /></div>}
       <Note />
       <Viewer />
       <Intro />

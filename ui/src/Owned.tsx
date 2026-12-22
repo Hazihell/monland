@@ -12,7 +12,7 @@ import { holds, note } from "./monhive.ts";
 // the server's settings as it last gave them, and over them what was
 // changed here and isn't saved yet; bad: what it refused, by setting
 type Draft = {
-  page  : Page | null | undefined;
+  page  : { $: "loading" } | { $: "failed" } | { $: "ready"; page: Page };
   set   : Record<string, string>;
   lists : Record<string, string[]>;
   keys  : Record<string, string>;
@@ -23,7 +23,7 @@ type Draft = {
 
 const CLEAN = { set: {}, lists: {}, keys: {}, unset: [], profs: null, bad: {} };
 
-const useSet = create<Draft>(() => ({ page: undefined, ...CLEAN }));
+const useSet = create<Draft>(() => ({ page: { $: "loading" }, ...CLEAN }));
 
 const SETTING: Record<string, [string, string]> = {
   default_model     : ["Default model", "For chats that haven't picked one."],
@@ -65,8 +65,12 @@ function list_changed(was: string[], now: string[]): string[] | null {
   return same ? null : [...was.filter((x) => now.includes(x)), ...now.filter((x) => !was.includes(x))];
 }
 
+function page_of(s: Draft): Page | null {
+  return s.page.$ === "ready" ? s.page.page : null;
+}
+
 function row_of(s: Draft, key: string): Row | undefined {
-  return s.page?.settings.find((r) => r.key === key);
+  return page_of(s)?.settings.find((r) => r.key === key);
 }
 
 function value_of(s: Draft, key: string): string {
@@ -78,7 +82,7 @@ function listed(s: Draft, key: string): string[] {
 }
 
 function profs_of(s: Draft): Array<[string, string[]]> {
-  return s.profs ?? Object.entries(s.page?.profiles ?? {}).map(([name, models]): [string, string[]] => [name, [...models]]);
+  return s.profs ?? Object.entries(page_of(s)?.profiles ?? {}).map(([name, models]): [string, string[]] => [name, [...models]]);
 }
 
 // a model pick made whole again after one of its parts changed
@@ -120,8 +124,8 @@ function change(to: Partial<Draft>, key: string | null, now = false): void {
 
 async function save(): Promise<void> {
   const s = useSet.getState();
-  const page = s.page;
-  if (page == null) {
+  const page = page_of(s);
+  if (page === null) {
     return;
   }
   const set: Record<string, string | null> = {};
@@ -146,7 +150,7 @@ async function save(): Promise<void> {
   const bad = { ...s.bad };
   // a profile still being made (no name or no model yet) waits
   let profiles: Record<string, string[]> | undefined;
-  if (page.profiles != null && s.profs !== null) {
+  if (page.profiles !== null && s.profs !== null) {
     const now = s.profs.map(([name, models]): [string, string[]] => [name.trim(), models]);
     const all = now.map(([name]) => name);
     const making = all.includes("") || now.some(([, models]) => models.length === 0);
@@ -177,7 +181,7 @@ async function save(): Promise<void> {
   // what changed since this save was sent stays as it was left
   const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
   useSet.setState({
-    page  : out as unknown as Page,
+    page  : { $: "ready", page: out as unknown as Page },
     set   : Object.fromEntries(Object.entries(t.set).filter(([k, x]) => x !== s.set[k])),
     lists : Object.fromEntries(Object.entries(t.lists).filter(([k, x]) => !same(x, s.lists[k]))),
     keys  : Object.fromEntries(Object.entries(t.keys).filter(([k, x]) => x !== s.keys[k])),
@@ -217,7 +221,7 @@ function Models(): ReactNode {
     <label key={x} className={"opt" + (dim ? " off" : "")}><input type="checkbox" checked={all.includes(x)} onChange={(ev) => flip(key, all, x, ev.target.checked)} /> {x}</label>
   );
   const keyless = vendors.filter((v) => {
-    const key = s.page?.keys.find((k) => k.name === VENDOR_KEY[v]);
+    const key = page_of(s)?.keys.find((k) => k.name === VENDOR_KEY[v]);
     return key !== undefined && (key.from === "default" || s.unset.includes("key." + key.name)) && (s.keys[key.name] ?? "").trim() === "";
   });
   const odd = models.filter((x) => !LABELS.includes(x));
@@ -365,15 +369,16 @@ function Secret({ k }: { k: Key }): ReactNode {
 
 // the server's settings, each saved as it's changed
 export function Owned(): ReactNode {
-  const page = useSet((s) => s.page);
-  const load = () => void api("/api/settings").then((got) => useSet.setState({ page: got.ok ? got.data : null, ...CLEAN }));
+  const got = useSet((s) => s.page);
+  const load = () => void api("/api/settings").then((got) => useSet.setState({ page: got.ok ? { $: "ready", page: got.data } : { $: "failed" }, ...CLEAN }));
   useEffect(load, []);
-  if (page === undefined) {
+  if (got.$ === "loading") {
     return null;
   }
-  if (page === null) {
+  if (got.$ === "failed") {
     return <p className="lede">Could not read the server's settings. <button type="button" className="font-semibold text-act-ink underline" onClick={load}>Try again</button></p>;
   }
+  const { page } = got;
   const shown = new Set(page.settings.filter((r) => r.web && r.from !== "env").map((r) => r.key));
   const keys = page.keys.filter((k) => k.from !== "env");
   return (
