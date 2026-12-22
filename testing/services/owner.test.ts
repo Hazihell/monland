@@ -84,3 +84,23 @@ test("a device's login lets no other login in, and one named a browser that a br
   expect(device).toMatchObject({ is: true, browser: false });
   expect(await joins(device.key, "a browser")).toMatchObject({ is: false, browser: false });
 });
+
+test("a login that names itself as a browser reads, whatever its capitals, spaces and punctuation, is a device on the confirm page and in the logins", async () => {
+  const cookie = "monhive=" + (await signed_in());
+  const shown = async (what: string) => {
+    const asked = await Owner.http(new Request("http://127.0.0.1:8788/api/login", { method: "POST", body: JSON.stringify({ key: crypto.randomUUID().repeat(2), what }) }));
+    const { ticket, code } = z.object({ ticket: z.string(), code: z.string() }).parse(await asked?.json());
+    const page = await (await Owner.http(new Request("http://127.0.0.1:8788/auth?t=" + ticket, { headers: { cookie } })))?.text();
+    await typed({ t: ticket, code }, cookie);
+    const log = spyOn(console, "log").mockImplementation(() => {});
+    await Owner.logins();
+    const line = String(log.mock.calls.at(-2)?.[0]);
+    log.mockRestore();
+    return [/<h1>(.*)<\/h1>/.exec(page ?? "")?.[1], line.replace(/^ *\d+\. | signed in .*$/g, "")];
+  };
+
+  for (const what of ["A Browser", " a browser", "a browser ", "a  browser", "é a browser", "a browser.", "(a-browser)"]) {
+    expect([what, ...(await shown(what))]).toEqual([what, "Sign in a device", "-        " + "a device".padEnd(32)]);
+  }
+  expect(await shown(" the  device box ")).toEqual(["Sign in the device box", "device   " + "the device box".padEnd(32)]);
+});

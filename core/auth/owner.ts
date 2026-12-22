@@ -206,8 +206,8 @@ export namespace Owner {
           return Response.json({ error: key.length < 32 ? "No key." : "Too many sign-ins waiting: try again in 15 minutes." }, { status: key.length < 32 ? 400 : 429 });
         }
         const login = login_hash(key);
-        const given = text_of(get(body, "what"), "a device").replace(/[^\w .,:@()-]/g, "").slice(0, 80);
-        const what = given === "a browser" ? "a device" : given;
+        const given = text_of(get(body, "what"), "a device").replace(/[^\w .,:@()-]/g, "").replace(/ +/g, " ").slice(0, 80).trim();
+        const what = given.toLowerCase().replace(/[^a-z]/g, "") === "abrowser" ? "a device" : given;
         const ticket = ticket_of(login, what);
         return Response.json({ ticket, code: code(login) });
       }
