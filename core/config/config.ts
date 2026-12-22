@@ -5,7 +5,7 @@ import * as path from "node:path";
 import type { SettingFrom as From } from "../../protocol/app.ts";
 import { err_code, err_why } from "../../lib/err.ts";
 import type { DeviceName } from "../../lib/ids.ts";
-import { get, list as items, rec, text_of } from "../../lib/json.ts";
+import { get, list as items, parse, rec, text_of } from "../../lib/json.ts";
 import { LABELS, VENDORS, Pick, type Fall, type Offer, type Vendor } from "../../lib/pick.ts";
 import { write_whole } from "../write/write.ts";
 
@@ -184,12 +184,7 @@ function config_default_pick(file: Record<string, unknown>, def: string, usable:
 
 function config_named(file: Record<string, unknown>): Vendor[] {
   const set = ["default_model", "summary_model"].map((key) => config_env_value(key) ?? config_str(file[key]) ?? "");
-  let profiles: unknown = file.profiles;
-  try {
-    profiles = process.env.MONHIVE_PROFILES === undefined ? profiles : JSON.parse(process.env.MONHIVE_PROFILES);
-  } catch {
-    profiles = null;
-  }
+  const profiles = process.env.MONHIVE_PROFILES === undefined ? file.profiles : parse(process.env.MONHIVE_PROFILES);
   const lists = typeof profiles === "object" && profiles !== null ? Object.values(profiles) : [];
   const falls = lists.flatMap((list: unknown) => (Array.isArray(list) ? list.map(String) : []));
   const named = [...set, ...falls].map((text) => text.split(":")[0].trim());
@@ -223,14 +218,11 @@ function config_usable(): Vendor[] {
 export function config_field(file: string, ...keys: string[]): unknown {
   let at: unknown;
   try {
-    at = JSON.parse(fs.readFileSync(file, "utf8"));
+    at = parse(fs.readFileSync(file, "utf8"));
   } catch {
     return undefined;
   }
-  for (const key of keys) {
-    at = typeof at === "object" && at !== null ? (at as Record<string, unknown>)[key] : undefined;
-  }
-  return at;
+  return keys.reduce(get, at);
 }
 
 export function claude_signed(dir: string): boolean {

@@ -3,6 +3,7 @@ import { useEffect, useId, useRef, useState, type ClipboardEvent, type KeyboardE
 import * as View from "./view.ts";
 import type { Slash } from "../../protocol/app.ts";
 import { ext_kind, media_ext, media_kind, size_show } from "../../lib/media.ts";
+import { get, parse, str } from "../../lib/json.ts";
 import { useStep } from "./Back.tsx";
 import { act, holds, note, useMonhive, voice } from "./monhive.ts";
 import { useGone, useLeaving } from "./leaving.ts";
@@ -61,14 +62,12 @@ function useLetGo(area: React.RefObject<HTMLTextAreaElement | null>): void {
 }
 
 function answer_of(xhr: XMLHttpRequest): { url: string } | { error: string } {
-  let out: unknown = null;
-  try {
-    out = JSON.parse(xhr.responseText);
-  } catch {}
-  if (typeof out === "object" && out !== null && "url" in out && typeof out.url === "string") {
-    return { url: out.url };
+  const out = parse(xhr.responseText);
+  const url = str(get(out, "url"));
+  if (url !== undefined) {
+    return { url };
   }
-  const why = typeof out === "object" && out !== null && "error" in out && typeof out.error === "string" ? out.error : xhr.status === 0 ? "Can't reach Monhive." : "HTTP " + xhr.status;
+  const why = str(get(out, "error")) ?? (xhr.status === 0 ? "Can't reach Monhive." : "HTTP " + xhr.status);
   return { error: "Could not upload: " + why };
 }
 

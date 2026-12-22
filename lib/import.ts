@@ -1,6 +1,6 @@
 import type { Kind } from "../protocol/model.ts";
 import { stream_lines, text_pages } from "./clip.ts";
-import { get, list, text_of } from "./json.ts";
+import { get, list, parse, text_of } from "./json.ts";
 
 // result: a tool call's message holds its result too, dated as its
 // result, as a chat logs it; call: when the call was made
@@ -280,7 +280,7 @@ export async function import_export(file: Blob): Promise<Session[]> {
   if (json === null) {
     throw new Error("No conversations.json in the zip.");
   }
-  const chats: unknown = await json.text().then((text) => JSON.parse(text) as unknown).catch(() => null);
+  const chats: unknown = await json.text().then(parse, () => null);
   if (!Array.isArray(chats) || !chats.every((chat: unknown) => get(chat, "mapping") !== undefined || Array.isArray(get(chat, "chat_messages")))) {
     throw new Error(NOT_EXPORT);
   }

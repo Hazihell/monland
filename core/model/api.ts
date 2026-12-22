@@ -11,7 +11,7 @@ import { Prompts } from "../team/team.ts";
 import * as config from "../config/config.ts";
 import { err_why } from "../../lib/err.ts";
 import { limit_reset } from "../../lib/time.ts";
-import { get, text_of } from "../../lib/json.ts";
+import { get, parse, text_of } from "../../lib/json.ts";
 
 type Doing = {
   ask   : Ask;
@@ -379,13 +379,9 @@ export namespace Api {
   // errors are {error: {message}}, the ChatGPT backend's some {detail}),
   // else the start of its body
   function reason(body: string): string {
-    try {
-      const json: unknown = JSON.parse(body);
-      const why = get(get(json, "error"), "message") ?? get(json, "detail");
-      return typeof why === "string" ? why : body.slice(0, 2000);
-    } catch {
-      return body.slice(0, 2000);
-    }
+    const json = parse(body);
+    const why = get(get(json, "error"), "message") ?? get(json, "detail");
+    return typeof why === "string" ? why : body.slice(0, 2000);
   }
 
   // a refusal a usage limit's reset ends: a 429, but OpenAI's

@@ -25,7 +25,7 @@ import { ChatGPT } from "./chatgpt.ts";
 import * as config from "../config/config.ts";
 import { retold, type Driver, type Io, type Launch } from "./driver.ts";
 import { err_why } from "../../lib/err.ts";
-import { get, list, rec, str } from "../../lib/json.ts";
+import { get, list, parse, rec, str } from "../../lib/json.ts";
 import { Limit } from "./limit.ts";
 import { Loop } from "./loop.ts";
 import { Prompts } from "../team/team.ts";
@@ -302,10 +302,8 @@ export namespace Codex {
         const lines = (rest + chunk).split("\n");
         rest = lines.pop() ?? "";
         for (const line of lines) {
-          let msg: Msg;
-          try {
-            msg = JSON.parse(line) as Msg;
-          } catch {
+          const msg = parse(line) as Msg | null;
+          if (msg === null) {
             continue;
           }
           if (msg.method === undefined && typeof msg.id === "number") {

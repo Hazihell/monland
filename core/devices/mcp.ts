@@ -4,7 +4,7 @@ import { clip } from "../../lib/clip.ts";
 import type * as config from "../config/config.ts";
 import { err_why } from "../../lib/err.ts";
 import type { DeviceName, MonId } from "../../lib/ids.ts";
-import { get, list as items, rec, text_of } from "../../lib/json.ts";
+import { get, list as items, parse, rec, text_of } from "../../lib/json.ts";
 import type { DeviceRequest } from "../../protocol/app.ts";
 import { DeviceTools, WIN } from "./device-tools.ts";
 
@@ -486,12 +486,7 @@ export namespace Mcp {
       } catch {}
     };
     const heard = (line: string) => {
-      let msg: unknown;
-      try {
-        msg = JSON.parse(line);
-      } catch {
-        return;
-      }
+      const msg = parse(line);
       const [id, method, error] = [get(msg, "id"), get(msg, "method"), get(msg, "error")];
       const w = waits.get(Number(id));
       if (method !== undefined && id !== undefined) {
@@ -723,11 +718,7 @@ export namespace Mcp {
       const sse = (res.headers.get("content-type") ?? "").includes("text/event-stream");
       const event = (text: string) => {
         const data = text.split(/\r\n|\r|\n/).filter((l) => l.startsWith("data:")).map((l) => l.slice(5).replace(/^ /, ""));
-        try {
-          return data.length === 0 ? null : heard(JSON.parse(data.join("\n")), id);
-        } catch {
-          return null;
-        }
+        return data.length === 0 ? null : heard(parse(data.join("\n")), id);
       };
       if (res.body === null) {
         throw new Error("sent no body");

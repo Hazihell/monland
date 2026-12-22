@@ -293,10 +293,8 @@ export namespace ClaudeSub {
     const run = Bun.spawn([bin(), "auth", "status"], { env: env(dir), stdio: ["ignore", "pipe", "inherit"] });
     const out = await new Response(run.stdout).text();
     await run.exited;
-    let st: unknown = null;
-    try {
-      st = JSON.parse(out);
-    } catch {
+    const st = parse(out);
+    if (st === null) {
       console.log(out.trim());
       process.exitCode = run.exitCode ?? 1;
       return;

@@ -9,7 +9,7 @@ import { Prompts, Team } from "../team/team.ts";
 import { err_why } from "../../lib/err.ts";
 import type { DeviceName, LoginHash, MonId, SubmonId } from "../../lib/ids.ts";
 import { input_parse } from "../../lib/input.ts";
-import { text_of } from "../../lib/json.ts";
+import { parse, text_of } from "../../lib/json.ts";
 import { delivery_relayed, delivery_text } from "../../lib/delivery.ts";
 import { MCP_PREFIX } from "../../protocol/hold.ts";
 
@@ -108,6 +108,8 @@ export const SEARCHES = 10;
 const GRACE = 3 * PING;
 
 const LOOK = 3000;
+
+const SKILLS: z.ZodType<Skill[]> = z.array(z.object({ name: z.string(), description: z.string(), dir: z.string(), user_only: z.boolean().default(false) })).catch([]);
 
 const DEVICE = z.string().brand<"DeviceName">().describe("The name of the device to run on, one listed under Devices.");
 // the devices' tools that change a file
@@ -237,11 +239,7 @@ export namespace Tools {
       clearTimeout(timer);
       if (!late) {
         const was = JSON.stringify(d.skills);
-        try {
-          d.skills = out.fail ? [] : (JSON.parse(out.text) as Skill[]);
-        } catch {
-          d.skills = [];
-        }
+        d.skills = out.fail ? [] : SKILLS.parse(parse(out.text));
         if (JSON.stringify(d.skills) !== was) {
           tools.hub.change();
         }
