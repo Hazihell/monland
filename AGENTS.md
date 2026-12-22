@@ -4,7 +4,7 @@
 - `bun run check` (`bun run lint`: tsc, eslint, knip, `ops/seams.ts`; then the tests) must finish with 0 errors.
 - **No dead code.** What your change leaves unused (code, a setting, a type's case, a text, a CSS rule, a file) goes in the same commit. Dead code or a bug you come across anywhere is fixed in the version you work on, not left for a later one. knip finds unused exports and namespace members, not an option no caller passes or a rule no page uses: look for those yourself.
 - **A file is a module, its exports are its interface.** Export only what another file uses. A helper stays unexported, inside the namespace or beside it, called by its bare name. `bun run check` fails on an export no other file uses.
-- The first commit of every version updates every dependency to its latest version: `package.json` and `bun.lock`, Bun itself (`testing/Containerfile`, the release builds), and the phone's emulator, platform tools, system image and Chrome (`testing/phone/Containerfile`).
+- The first commit of every version updates every dependency to its latest version: `package.json` and `bun.lock`, Bun itself (`testing/Containerfile`, the release builds), and the phone's emulator, platform tools and system image, Chrome with it (`testing/phone/Containerfile`).
 - `ui/dist` is generated and not committed: run `bun run ui` after changing `ui/`.
 - Don't write docs into the codebase. The readme and code speak for themselves. The README is for users: what Monhive does and how to use it. Don't describe the codebase. Change it only when using the app changes, and keep that to a line or two.
 - Be extremely strict on comments. Only add them if the information is essential and can't be inferred from the code.
@@ -49,7 +49,7 @@ Touch is tested on a phone, never in desktop Chromium's phone emulation: its mad
 
 ```sh
 podman build -t monhive-test-phone testing/phone
-podman run -d --name phone --device /dev/kvm --network container:rig --memory 4g --cpus 6 monhive-test-phone
+podman run -d --name phone --device /dev/kvm --network container:rig --memory 6g --cpus 6 monhive-test-phone
 podman logs -f phone                                        # until "phone up", 2 minutes
 ```
 
