@@ -156,8 +156,8 @@ export function MemoryHead({ mon, at }: { mon: string; at: "pins" | "view" | "tr
       <Tabs value={at} render={<nav aria-label="Memory" />} className="mx-[calc(var(--gut)+1.375rem)] mb-2">
         <TabsList className="w-full max-w-88 group-data-horizontal/tabs:h-11">
           <TabsTrigger value="pins" className={TAB_AREA} nativeButton={false} render={<Link to="/m/$mon/memory" params={{ mon }} replace />}>Pins</TabsTrigger>
-          <TabsTrigger value="view" className={TAB_AREA} nativeButton={false} render={<Link to="/m/$mon/tree" params={{ mon }} hash="view" replace />}>View</TabsTrigger>
-          <TabsTrigger value="tree" className={TAB_AREA} nativeButton={false} render={<Link to="/m/$mon/tree" params={{ mon }} replace />}>Tree</TabsTrigger>
+          <TabsTrigger value="view" className={TAB_AREA} nativeButton={false} render={<Link to="/m/$mon/tree" params={{ mon }} hash="view" replace activeOptions={{ includeHash: true }} />}>View</TabsTrigger>
+          <TabsTrigger value="tree" className={TAB_AREA} nativeButton={false} render={<Link to="/m/$mon/tree" params={{ mon }} replace activeOptions={{ includeHash: true }} />}>Tree</TabsTrigger>
         </TabsList>
       </Tabs>
     </>

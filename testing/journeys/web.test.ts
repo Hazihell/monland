@@ -216,6 +216,12 @@ test.concurrent("the owner sees on the memory page who each pin holds for, and s
   await page.getByRole("button", { name: "Unpin" }).click();
   await page.getByRole("alertdialog", { name: "Unpin this?" }).getByRole("button", { name: "Unpin" }).click();
   await page.getByText("Track the heron count.").waitFor({ state: "detached" });
+
+  await page.goto(k.url + "/m/" + k.mon + "/tree");
+  const current = page.getByRole("tab").and(page.locator('[aria-current="page"]'));
+  await until("the tree's tab the only current one", async () => (await current.allTextContents()).join() === "Tree");
+  await page.getByRole("tab", { name: "View" }).click();
+  await until("the view's tab the only current one", async () => (await current.allTextContents()).join() === "View");
   await k.kill();
 });
 
