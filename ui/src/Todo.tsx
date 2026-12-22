@@ -228,7 +228,7 @@ export function TodoList({ items, send, mon }: { items: Todo[]; send: Send; mon?
           </Collapsible>
         )}
       </div>
-      <Edit open={editing} draft={draft} set={setDraft} items={items} send={send} close={() => setEditing(false)} closed={() => how.current === "mouse" && box.current?.matches(":hover") === false && refold()} />
+      <Edit open={editing} draft={draft} set={setDraft} items={items} send={send} close={() => setEditing(false)} closed={() => HOVER && how.current === "mouse" && box.current?.matches(":hover") === false && refold()} />
     </>
   );
 }
