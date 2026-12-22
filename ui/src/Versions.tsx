@@ -101,7 +101,7 @@ export function Versions({ mon, title, saved, reverted }: { mon: string | null; 
               <Item key={v.id} size="xs" className="-mx-3 w-[calc(100%+--spacing(6))] flex-nowrap text-left hover:bg-muted" render={<button type="button" />} onClick={() => { setVersion(v); setOpen(true); setRead(read + 1); }}>
                 <ClockCounterClockwiseIcon size={20} className="shrink-0 text-muted-foreground" />
                 <ItemContent className="min-w-0">
-                  <ItemTitle className="font-normal">{preview(v, now)}</ItemTitle>
+                  <ItemTitle className="block w-full truncate font-normal">{preview(v, now)}</ItemTitle>
                   <ItemDescription>{by(v)}</ItemDescription>
                 </ItemContent>
                 <CaretRightIcon size={16} className="shrink-0 text-muted-foreground" />

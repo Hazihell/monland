@@ -5,7 +5,7 @@ import type { ListedToken } from "../../protocol/app.ts";
 import { post } from "../../lib/post.ts";
 import { day_said } from "../../lib/time.ts";
 import { api } from "./api.ts";
-import { Confirm, Group, Row } from "./Form.tsx";
+import { Confirm, Group, Row, told } from "./Form.tsx";
 import { Button, Input, Item, ItemActions, ItemContent, ItemDescription, ItemMedia, ItemTitle, NativeSelect, NativeSelectOption } from "./kit/kit.ts";
 import { note, useMonhive } from "./monhive.ts";
 import { Dots } from "./Dots.tsx";
@@ -18,10 +18,10 @@ function Token({ t, load }: { t: ListedToken; load: () => void }): ReactNode {
     load();
   };
   return (
-    <Item size="xs" className="px-0">
+    <Item size="xs" className="flex-nowrap px-0">
       <ItemMedia variant="icon"><KeyIcon className="size-5 text-dim" /></ItemMedia>
-      <ItemContent>
-        <ItemTitle>{t.name}</ItemTitle>
+      <ItemContent className="min-w-0">
+        <ItemTitle className="line-clamp-none wrap-anywhere">{t.name}</ItemTitle>
         <ItemDescription className="line-clamp-none"><Dots parts={["as " + t.mon_name, "made " + day_said(t.made), t.used === 0 ? "never used" : "last used " + day_said(t.used)]} /></ItemDescription>
       </ItemContent>
       <ItemActions><Button variant="secondary" size="sm" onClick={() => setAsking(true)}>Revoke</Button></ItemActions>
@@ -61,7 +61,7 @@ export function Tokens(): ReactNode {
       {rows.length === 0 ? null : <div>{rows.map((t) => <Token key={t.id} t={t} load={load} />)}</div>}
       {made === null ? null : (
         <Row name={made.name} control={id} about="Copy it now: it isn't shown again.">
-          <Input id={id} className="font-mono text-sm" readOnly value={made.secret} aria-label="The new token" onFocus={(ev) => ev.target.select()} />
+          <Input {...told(id)} className="font-mono text-sm" readOnly value={made.secret} aria-label="The new token" onFocus={(ev) => ev.target.select()} />
           <div className="flex gap-2">
             <Button variant="secondary" size="sm" onClick={() => copy(made.secret)}>Copy</Button>
             <Button variant="secondary" size="sm" onClick={() => setMade(null)}>Done</Button>

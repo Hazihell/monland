@@ -8,7 +8,7 @@ import { is_vendor, Pick, VENDORS, type Choice, type Shown, type Vendor } from "
 import { clock } from "../../lib/time.ts";
 import type { KeyRow, ListedRow, SettingRow, SettingsPage as Page } from "../../protocol/app.ts";
 import { api, failure, posting } from "./api.ts";
-import { Group, OnOff, Row } from "./Form.tsx";
+import { Group, OnOff, Row, told } from "./Form.tsx";
 import {
   Alert, AlertAction, AlertDescription, Button, Checkbox, Collapsible, CollapsibleContent, CollapsibleTrigger, FieldDescription, FieldError, Input, Item, ItemActions, ItemContent, ItemDescription, ItemTitle,
   Label, NativeSelect, NativeSelectOptGroup, NativeSelectOption,
@@ -393,7 +393,7 @@ function Plain({ at }: { at: string }): ReactNode {
   }
   return (
     <Row name={name} about={about} control={id} end={r?.from === "file" ? <Reset keys={[at]} what={name} /> : null} why={s.bad[at]}>
-      <Input id={id} className="max-w-26" type="number" inputMode="numeric" {...RANGE[at]} step={1} aria-invalid={s.bad[at] !== undefined} value={value_of(s, at)} placeholder={r?.def} onChange={(ev) => change({ set: { ...s.set, [at]: ev.target.value } })} onBlur={soon} />
+      <Input {...told(id)} className="max-w-26" type="number" inputMode="numeric" {...RANGE[at]} step={1} aria-invalid={s.bad[at] !== undefined} value={value_of(s, at)} placeholder={r?.def} onChange={(ev) => change({ set: { ...s.set, [at]: ev.target.value } })} onBlur={soon} />
     </Row>
   );
 }
@@ -458,7 +458,7 @@ function Secret({ k }: { k: KeyRow }): ReactNode {
   const [name, about] = KEYS[k.name] ?? [k.name, ""];
   return (
     <Row name={name} about={about} control={id} end={k.from === "file" && !s.unset.includes(at) ? <Reset keys={[at]} what={name} text="Remove" /> : null} why={s.bad[at]}>
-      <Input id={id} type="password" autoComplete="new-password" placeholder="Paste a new key to set it" spellCheck={false} autoCapitalize="off" aria-invalid={s.bad[at] !== undefined} value={s.keys[k.name] ?? ""} onChange={(ev) => change({ keys: { ...s.keys, [k.name]: ev.target.value } })} onBlur={soon} />
+      <Input {...told(id)} type="password" autoComplete="new-password" placeholder="Paste a new key to set it" spellCheck={false} autoCapitalize="off" aria-invalid={s.bad[at] !== undefined} value={s.keys[k.name] ?? ""} onChange={(ev) => change({ keys: { ...s.keys, [k.name]: ev.target.value } })} onBlur={soon} />
       <FieldDescription>{k.from === "file" ? <>Set{k.tail === "" ? "" : <>, ending in <code>{k.tail}</code></>}.</> : "Not set"}</FieldDescription>
     </Row>
   );

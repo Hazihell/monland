@@ -2,7 +2,7 @@ import { afterAll, beforeAll, expect, test } from "bun:test";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
-import { chromium, type Browser, type BrowserContextOptions, type Page } from "playwright-core";
+import { chromium, type Browser, type BrowserContextOptions, type Locator, type Page } from "playwright-core";
 import { z } from "zod";
 import { fake, Monhive, tag, until } from "../rig.ts";
 
@@ -82,9 +82,43 @@ test.concurrent("a mon archived from its settings comes back from the app's, and
   }
   await answer(page, "Delete Heron for good?", "Cancel");
   await page.getByRole("button", { name: "Delete" }).click();
-  await answer(page, "Delete Heron for good?", "Delete");
+  await page.getByRole("alertdialog", { name: "Delete Heron for good?" }).getByRole("button", { name: "Delete" }).dblclick();
+  await page.getByRole("status").filter({ hasText: "Heron is deleted." }).waitFor();
   await page.getByRole("button", { name: "Restore" }).waitFor({ state: "detached" });
   expect((await k.api("POST", "/api/mons/" + heron.id + "/restore", {})).status).not.toBe(200);
+  await k.kill();
+});
+
+test.concurrent("on a phone a long name breaks inside its row and its question, and a long prompt's preview stays on one line", async () => {
+  const k = await Monhive.up();
+  await k.api("POST", "/api/tokens", { mon: k.mon, name: "nightly_backup_check_of_the_server_room_" });
+  const long = "You keep the notes of the herons, the gulls and the reeds, and you say what changed since the day before.";
+  await k.api("POST", "/api/instructions", { prompt: long });
+  await k.api("POST", "/api/instructions", { prompt: "Be brief." });
+  const page = await open(k, "/settings");
+  const box = async (at: Locator) => (await at.boundingBox()) ?? { x: 0, y: 0, width: 0, height: 0 };
+  const revoke = page.getByRole("button", { name: "Revoke" });
+
+  const [name, button] = [await box(page.getByText("nightly_backup_check_of_the_server_room_", { exact: true })), await box(revoke)];
+  expect(name.x + name.width).toBeLessThanOrEqual(button.x);
+  expect(button.y).toBeLessThan(name.y + name.height);
+  expect((await box(page.getByText(long))).height).toBeLessThan(30);
+  await revoke.click();
+  const question = page.getByRole("alertdialog");
+  await question.waitFor();
+  expect(await question.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+  await k.kill();
+});
+
+test.concurrent("a setting's control says what it is for, and why it was refused, to a screen reader", async () => {
+  const k = await Monhive.up();
+  const page = await open(k, "/settings");
+
+  await page.getByRole("switch", { name: "Show thinking", description: "The model's thinking, in the chat." }).waitFor();
+  const context = page.getByRole("spinbutton", { name: "Summary context", description: "KB of chat each summary sees (1–128)." });
+  await context.fill("900");
+  await context.blur();
+  await page.getByRole("spinbutton", { name: "Summary context", description: /\(1–128\)\. .+/ }).waitFor();
   await k.kill();
 });
 

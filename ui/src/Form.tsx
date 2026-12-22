@@ -22,6 +22,10 @@ export function Group({ title, about, action, children }: { title?: string; abou
   );
 }
 
+export function told(id: string): { id: string; "aria-describedby": string } {
+  return { id, "aria-describedby": id + "-about " + id + "-why" };
+}
+
 export function Row({ name, about, control, end, why, children }: { name?: ReactNode; about?: ReactNode; control?: string; end?: ReactNode; why?: string; children?: ReactNode }): ReactNode {
   const id = useId();
   return (
@@ -29,12 +33,12 @@ export function Row({ name, about, control, end, why, children }: { name?: React
       <div className="flex items-center gap-4">
         <FieldContent>
           {name === undefined ? null : control === undefined ? <FieldTitle id={id}>{name}</FieldTitle> : <FieldLabel id={id} htmlFor={control}>{name}</FieldLabel>}
-          {about === undefined ? null : <FieldDescription>{about}</FieldDescription>}
+          {about === undefined ? null : <FieldDescription id={control === undefined ? undefined : control + "-about"}>{about}</FieldDescription>}
         </FieldContent>
         {end}
       </div>
       {children}
-      {why === undefined ? null : <FieldError>{why}</FieldError>}
+      {why === undefined ? null : <FieldError id={control === undefined ? undefined : control + "-why"}>{why}</FieldError>}
     </Field>
   );
 }
@@ -45,10 +49,10 @@ export function OnOff({ name, about, on, disabled, why, turn }: { name: string; 
     <Field orientation="horizontal" className="relative min-h-6 gap-6 has-[>[data-slot=field-content]]:items-center">
       <FieldContent>
         <FieldLabel htmlFor={id} className="after:absolute after:-inset-y-2.5 after:inset-x-0">{name}</FieldLabel>
-        {about === undefined ? null : <FieldDescription>{about}</FieldDescription>}
-        {why === undefined ? null : <FieldError>{why}</FieldError>}
+        {about === undefined ? null : <FieldDescription id={id + "-about"}>{about}</FieldDescription>}
+        {why === undefined ? null : <FieldError id={id + "-why"}>{why}</FieldError>}
       </FieldContent>
-      <Switch id={id} checked={on} disabled={disabled} onCheckedChange={turn} />
+      <Switch {...told(id)} checked={on} disabled={disabled} onCheckedChange={turn} />
     </Field>
   );
 }
@@ -89,12 +93,12 @@ export function Confirm({ open, shut, title, about, verb, bad = false, yes }: { 
     <AlertDialog open={open} onOpenChange={(on) => on || shut()}>
       <AlertDialogContent>
         <AlertDialogHeader>
-          <AlertDialogTitle>{title}</AlertDialogTitle>
+          <AlertDialogTitle className="wrap-anywhere">{title}</AlertDialogTitle>
           <AlertDialogDescription className="wrap-anywhere">{about}</AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>
           <AlertDialogCancel>Cancel</AlertDialogCancel>
-          <AlertDialogAction variant={bad ? "destructive" : "default"} onClick={() => { shut(); yes(); }}>{verb}</AlertDialogAction>
+          <AlertDialogAction variant={bad ? "destructive" : "default"} disabled={!open} onClick={() => { shut(); yes(); }}>{verb}</AlertDialogAction>
         </AlertDialogFooter>
       </AlertDialogContent>
     </AlertDialog>

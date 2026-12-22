@@ -8,7 +8,7 @@ import { OVERVIEW_LINES, OVERVIEW_LINES_MOST, type MonRow, type MonSettings, typ
 import { api } from "./api.ts";
 import { Avatar, Face, look_of, look_text } from "./Avatar.tsx";
 import { Back } from "./Back.tsx";
-import { Confirm, Group, GROUPS, OnOff, Row } from "./Form.tsx";
+import { Confirm, Group, GROUPS, OnOff, Row, told } from "./Form.tsx";
 import { Alert, AlertDescription, Button, buttonVariants, Empty, EmptyDescription, FieldDescription, Input, Item, ItemActions, ItemContent, ItemDescription, ItemMedia, ItemTitle, NativeSelect, NativeSelectOption, Textarea } from "./kit/kit.ts";
 import { act, holds, note, show, useMonhive } from "./monhive.ts";
 import { Versions } from "./Versions.tsx";
@@ -205,17 +205,17 @@ function Fields({ a, all }: { a: MonSettings | null; all: All }): ReactNode {
           </div>
           <Group>
             <Row name="Name" control={id + "name"}>
-              <Input id={id + "name"} maxLength={NAME} spellCheck={false} value={form.name} onChange={(ev) => set({ name: ev.target.value })} onBlur={left} />
+              <Input {...told(id + "name")} maxLength={NAME} spellCheck={false} value={form.name} onChange={(ev) => set({ name: ev.target.value })} onBlur={left} />
             </Row>
             <Row name="About" about="For the team list and the other mons." control={id + "about"}>
-              <Input id={id + "about"} maxLength={ABOUT} value={form.about} onChange={(ev) => set({ about: ev.target.value })} onBlur={left} />
+              <Input {...told(id + "about")} maxLength={ABOUT} value={form.about} onChange={(ev) => set({ about: ev.target.value })} onBlur={left} />
             </Row>
             <Row name="System prompt" about="Who it is and what it does." control={id + "prompt"}>
-              <Textarea id={id + "prompt"} className="max-h-[50dvh] min-h-36" value={form.prompt} placeholder={template?.replace(/\{Name\}\.?/g, "…")} onChange={(ev) => { setTemplate(null); set({ prompt: ev.target.value }); }} onBlur={left} />
+              <Textarea {...told(id + "prompt")} className="max-h-[50dvh] min-h-36" value={form.prompt} placeholder={template?.replace(/\{Name\}\.?/g, "…")} onChange={(ev) => { setTemplate(null); set({ prompt: ev.target.value }); }} onBlur={left} />
             </Row>
             {accounts.length < 2 ? null : (
               <Row name="Claude account" about="The Claude sign-in it, its submons and its memory's summaries use, with that account's usage limits and connectors." control={id + "account"}>
-                <NativeSelect id={id + "account"} className="w-full" value={form.account} onChange={(ev) => set({ account: ev.target.value }, true)}>
+                <NativeSelect {...told(id + "account")} className="w-full" value={form.account} onChange={(ev) => set({ account: ev.target.value }, true)}>
                   {accounts.map((c) => <NativeSelectOption key={c} value={c}>{c}{all.accounts.includes(c) ? "" : " (signed out)"}</NativeSelectOption>)}
                 </NativeSelect>
               </Row>
@@ -224,7 +224,7 @@ function Fields({ a, all }: { a: MonSettings | null; all: All }): ReactNode {
             <OnOff name="Overview" about="Each turn, the newest lines of every other mon's memory, to zoom into." on={form.overview} turn={(on) => set({ overview: on }, true)} />
             {form.overview ? (
               <Row name="Lines per mon" about={Number.isInteger(Number(form.overview_lines)) && Number(form.overview_lines) >= 1 ? overview_cost(Number(form.overview_lines), others) : undefined} control={id + "lines"}>
-                <Input id={id + "lines"} className="max-w-26" type="number" inputMode="numeric" min={1} max={OVERVIEW_LINES_MOST} step={1} value={form.overview_lines} onChange={(ev) => set({ overview_lines: ev.target.value })} onBlur={left} />
+                <Input {...told(id + "lines")} className="max-w-26" type="number" inputMode="numeric" min={1} max={OVERVIEW_LINES_MOST} step={1} value={form.overview_lines} onChange={(ev) => set({ overview_lines: ev.target.value })} onBlur={left} />
               </Row>
             ) : null}
           </Group>
