@@ -529,6 +529,34 @@ test.concurrent("on a wide screen what the owner ticks folds away once the point
   await k.kill();
 });
 
+test.concurrent("a page older than its server loads itself again, a note up or not", async () => {
+  const k = await Monhive.up();
+  const page = await phone(k, true);
+  const server = { cut: () => {}, newer: false };
+  await page.routeWebSocket(/\/ws\?/, (ws) => {
+    if (server.newer) {
+      ws.send(JSON.stringify({ $: "error", text: "", wire: 99, build: "another" }));
+      return;
+    }
+    const to = ws.connectToServer();
+    to.onMessage((d) => ws.send(d));
+    server.cut = () => {
+      server.newer = true;
+      void ws.close();
+    };
+  });
+  await page.goto(k.url + "/m/" + k.mon);
+  await page.getByRole("textbox", { name: "Message Monhive" }).fill("/nope");
+  await page.getByRole("button", { name: "Send" }).tap();
+  await page.getByText(/is no command or skill/).first().waitFor();
+  await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+
+  const again = page.waitForEvent("load");
+  server.cut();
+  await again;
+  await k.kill();
+});
+
 test.concurrent("the owner adds the first item to the todo list of a submon that keeps none", async () => {
   const k = await Monhive.up();
   const t = tag();
