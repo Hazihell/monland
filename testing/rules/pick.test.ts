@@ -77,7 +77,10 @@ test("a pick moved to another model leaves its fast speed behind", () => {
 
 test("an effort is one its model has, or any where its vendor tells none, and default leaves it to the vendor", () => {
   expect(moved("claude-sub:latest-opus:low:slow", "effort", "high")).toBe("claude-sub:latest-opus:high:slow");
-  expect(moved("claude-sub:latest-opus:low:slow", "effort", "default")).toBe("claude-sub:latest-opus::slow");
+  for (const typed of ["default", "Default", "DEFAULT"]) {
+    expect(["claude-sub:latest-opus", "openai-api:gpt-9-vega"].map((on) => moved(on + ":low:slow", "effort", typed))).toEqual(["claude-sub:latest-opus::slow", "openai-api:gpt-9-vega::slow"]);
+    expect(Pick.label(pick("openai-api:gpt-9-vega:" + typed + ":slow"))).toBe("openai-api:gpt-9-vega::slow");
+  }
   expect(moved("claude-sub:latest-opus:low:slow", "effort", "turbo")).toBe("No effort turbo on latest-opus; one of: default, low, medium, high.");
   expect(moved("claude-sub:haiku-7::slow", "effort", "low")).toBe("haiku-7 has no effort to set.");
   expect(moved("openai-api:gpt-9-vega:low:slow", "effort", "turbo")).toBe("openai-api:gpt-9-vega:turbo:slow");

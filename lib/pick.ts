@@ -45,6 +45,10 @@ const LATEST = "latest-";
 
 const UNSET = "default";
 
+function level(effort: string | undefined): string | null {
+  return !effort || effort.toLowerCase() === UNSET ? null : effort;
+}
+
 export function is_vendor(x: unknown): x is Vendor {
   return VENDORS.some((v) => v === x);
 }
@@ -190,6 +194,9 @@ export namespace Pick {
     if (move === "effort" && options(from, "effort", offer).length === 0) {
       return name(from) + " has no effort to set.";
     }
+    if (move === "effort" && to !== "" && level(to) === null) {
+      return { ...from, effort: null };
+    }
     return matched(from, move, offer, to) ?? "No " + move + " " + to + (move === "effort" ? " on " + name(from) : "") + "; one of: " + parts(from, move, offer).join(", ") + ".";
   }
 
@@ -242,7 +249,7 @@ export namespace Pick {
     if (more || !is_vendor(vendor) || !vendors.includes(vendor) || !model || (speed !== undefined && !SPEEDS.includes(speed))) {
       return what + " has no vendor:model[:effort[:speed]] offered here: " + text;
     }
-    return { vendor, model: choice(model), effort: effort || undefined, speed };
+    return { vendor, model: choice(model), effort: level(effort) ?? undefined, speed };
   }
 
   export function refused(pick: Omit<Fall, "effort"> & { effort?: string | null }, offer: Offer, kept: boolean): string | null {
@@ -286,7 +293,7 @@ export namespace Pick {
   }
 
   export function of(sent: SentPick): Pick {
-    return { ...sent, model: choice(sent.model), effort: sent.effort || null };
+    return { ...sent, model: choice(sent.model), effort: level(sent.effort) };
   }
 
   function profile(key: string, offer: Offer, effort: string | null, speed: string): Pick | null {
@@ -303,7 +310,7 @@ export namespace Pick {
   }
 
   function pick_of({ vendor, model, effort, speed }: Fields, { vendors }: Allowed): Pick | null {
-    return !is_vendor(vendor) || !vendors.includes(vendor) || !model || effort === undefined || speed === undefined || !SPEEDS.includes(speed) ? null : { vendor, model: choice(model), effort: effort || null, speed };
+    return !is_vendor(vendor) || !vendors.includes(vendor) || !model || effort === undefined || speed === undefined || !SPEEDS.includes(speed) ? null : { vendor, model: choice(model), effort: level(effort), speed };
   }
 
   function kept(x: Saved, offer: Offer): Pick | null {
