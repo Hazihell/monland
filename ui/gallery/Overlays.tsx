@@ -76,8 +76,9 @@ export function Overlays(): ReactNode {
       </Piece>
       <Piece name="toast">
         <Line>
-          <Button variant="outline" onClick={() => toast.add({ title: "Could not tick it.", type: "error" })}>Error</Button>
-          <Button variant="outline" onClick={() => toast.add({ title: "Saved", description: "It counts from the next turn.", type: "success" })}>Success</Button>
+          {["success", "info", "warning", "error", "loading"].map((type) => (
+            <Button key={type} variant="outline" className="capitalize" onClick={() => toast.add({ title: "Saved", description: "It counts from the next turn.", type })}>{type}</Button>
+          ))}
           <Button variant="outline" onClick={() => toast.add({ title: "A new version is out", timeout: 0, actionProps: { children: "Reload" } })}>With an action</Button>
         </Line>
       </Piece>

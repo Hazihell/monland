@@ -97,21 +97,21 @@ export function Controls(): ReactNode {
           <FieldLegend>A mon</FieldLegend>
           <FieldGroup>
             <Field>
-              <FieldLabel htmlFor="field-name">Name</FieldLabel>
-              <Input id="field-name" defaultValue="Atlas" />
+              <FieldLabel htmlFor="mon-name">Name</FieldLabel>
+              <Input id="mon-name" defaultValue="Atlas" />
               <FieldDescription>Shown on the list and over the chat.</FieldDescription>
             </Field>
             <Field data-invalid>
-              <FieldLabel htmlFor="field-lines">Overview lines</FieldLabel>
-              <Input id="field-lines" type="number" defaultValue="900" aria-invalid />
+              <FieldLabel htmlFor="mon-lines">Overview lines</FieldLabel>
+              <Input id="mon-lines" type="number" defaultValue="900" aria-invalid />
               <FieldError>At most 200.</FieldError>
             </Field>
             <Field orientation="horizontal">
               <FieldContent>
-                <FieldLabel htmlFor="field-manage">Manages other mons</FieldLabel>
+                <FieldLabel htmlFor="mon-manage">Manages other mons</FieldLabel>
                 <FieldDescription>It can add, change and archive them.</FieldDescription>
               </FieldContent>
-              <Switch id="field-manage" defaultChecked />
+              <Switch id="mon-manage" defaultChecked />
             </Field>
           </FieldGroup>
         </FieldSet>
