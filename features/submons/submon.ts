@@ -16,7 +16,7 @@ import type { Out } from "../../protocol/model.ts";
 import { Disk } from "../../core/disk/disk.ts";
 import type { MonId, SubmonId } from "../../lib/ids.ts";
 import { timer_fired, timer_say, type Timer } from "../../lib/timer.ts";
-import { TIMER } from "../../lib/timer-stored.ts";
+import { TIMER, timer_stored } from "../../lib/timer-stored.ts";
 import { Wire, type Told } from "../../protocol/hold.ts";
 import { delivery_text, type Delivery } from "../../lib/delivery.ts";
 
@@ -568,7 +568,7 @@ export namespace Submon {
   }
 
   export function timed(submon: SubmonId, t: Timer): void {
-    opened().query("insert into submon_timers (id, submon, timer) values (?, ?, ?)").run(t.id, submon, JSON.stringify(t));
+    opened().query("insert into submon_timers (id, submon, timer) values (?, ?, ?)").run(t.id, submon, JSON.stringify(timer_stored(t)));
   }
 
   // false: the submon has no such schedule
@@ -592,7 +592,7 @@ export namespace Submon {
       if (next === null) {
         db.query("delete from submon_timers where id = ?").run(id);
       } else {
-        db.query("update submon_timers set timer = ? where id = ?").run(JSON.stringify(next), id);
+        db.query("update submon_timers set timer = ? where id = ?").run(JSON.stringify(timer_stored(next)), id);
       }
       return kept(db, { id: "timer " + timer.id + " " + timer.at, mon, submon, text: timer_say(timer, at) });
     }))();

@@ -1228,7 +1228,7 @@ function resume(chat: Chat, work: string[]): void {
 // RING on too, to try its device again
 export function timed(chat: Chat, retry = false): void {
   clearTimeout(chat.bell);
-  const owed = chat.mem.timers.some((t) => t.run !== undefined && t.run.owed !== null);
+  const owed = chat.mem.timers.some(Timer.timer_owes);
   const next = Math.min(...chat.mem.timers.filter((t) => !Timer.timer_waits(t)).map((t) => Date.parse(t.at)));
   const first = retry ? Date.now() + RING : Math.min(next, owed ? Date.now() + RING : Infinity);
   if (first < Infinity) {
@@ -1257,7 +1257,7 @@ function fire(chat: Chat, now: number): void {
         // the messages saved queued before the timers are saved fired, as
         // the run may take them off its queue at once; a restart then logs
         // each once, by the act it carries
-        const says: Pending[] = fresh.filter((t) => t.run === undefined).map((t) => ({ kind: "work", text: Timer.timer_say(t, at), images: [], act: act(t) }));
+        const says: Pending[] = fresh.filter((t) => t.$ === "wake").map((t) => ({ kind: "work", text: Timer.timer_say(t, at), images: [], act: act(t) }));
         mem.queue = [...chat.turn.queue.map((x) => x.q), ...says];
         Memory.save_queue(mem);
         Memory.save(mem);
@@ -1310,7 +1310,8 @@ function state(chat: Chat): Out {
   const batch = chat.batch;
   const why = chat.mem.hold[1];
   const importing = batch && { done: batch.all - time(batch), total: batch.all, why, msgs: batch.b - batch.a, open: batch.open };
-  const timers = chat.mem.timers.map((t) => ({ ...t, text: t.text.length > TIMER_TEXT ? t.text.slice(0, TIMER_TEXT) + "…" : t.text }));
+  const cut = (text: string): string => (text.length > TIMER_TEXT ? text.slice(0, TIMER_TEXT) + "…" : text);
+  const timers = chat.mem.timers.map((t) => (t.$ === "wake" ? { ...t, text: cut(t.text) } : { ...t, label: cut(t.label) }));
   const off = Tools.off(chat.tools);
   const mcp = [...chat.tools.mcp.all.keys()].map((name) => ({ name, on: !off.includes(name) }));
   const talk = meter(chat);

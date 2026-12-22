@@ -28,9 +28,8 @@ export const MON_TIMERS: ToolDef[] = [
     who  : ["mon"],
     run  : (args, call) => {
       const timer = Timer.timer_new(args, Date.now());
-      const run = typeof timer === "string" ? undefined : timer.run;
-      if (run !== undefined && !call.tools.devices.has(run.device)) {
-        return { text: "No device " + run.device + " is known: one of " + ([...call.tools.devices.keys()].join(", ") || "none") + ".", fail: true };
+      if (typeof timer !== "string" && timer.$ === "run" && !call.tools.devices.has(timer.run.device)) {
+        return { text: "No device " + timer.run.device + " is known: one of " + ([...call.tools.devices.keys()].join(", ") || "none") + ".", fail: true };
       }
       return schedule(call.seat, timer);
     },
@@ -89,8 +88,8 @@ export function owed(chat: Chat.Chat): void {
   }
   const mem = chat.mem;
   let changed = false;
-  mem.timers = mem.timers.flatMap((t) => {
-    if (t.run === undefined || t.run.owed === null) {
+  mem.timers = mem.timers.flatMap((t): Timer.Timer[] => {
+    if (!Timer.timer_owes(t)) {
       return [t];
     }
     const act = "timer " + t.id + " " + t.run.owed;
@@ -98,7 +97,8 @@ export function owed(chat: Chat.Chat): void {
       return [t];
     }
     changed = true;
-    return Timer.timer_started({ ...t, run: t.run }) ?? [];
+    const next = Timer.timer_started(t);
+    return next === null ? [] : [next];
   });
   if (changed) {
     Memory.save(mem);
@@ -110,10 +110,10 @@ export function owed(chat: Chat.Chat): void {
 // its own for its mon, held till the device tells its end (ran, or
 // Token.settle); false: its device isn't linked now, or hasn't said yet
 // what it runs
-function run(chat: Chat.Chat, t: Timer.Timer, act: string): boolean {
+function run(chat: Chat.Chat, t: Timer.RunTimer, act: string): boolean {
   const run = t.run;
-  const signin = run === undefined ? null : Tools.signin(chat.tools, run.device);
-  if (run === undefined || signin === null) {
+  const signin = Tools.signin(chat.tools, run.device);
+  if (signin === null) {
     return false;
   }
   Owner.act_put(act, {});
@@ -150,13 +150,13 @@ export function ran(chat: Chat.Chat, text_tag: string, ran: Ran, text: string): 
   if (ran === "gone") {
     return;
   }
-  if (t?.run === undefined) {
+  if (t?.$ !== "run") {
     if (ran === "failed" && tag.once) {
       void tell(Timer.timer_failed({ id: tag.timer, cron: null, run: { device: tag.device, failed: 1 } }, text));
     }
     return;
   }
-  const { timer, tell: told } = Timer.timer_ran({ ...t, run: t.run }, ran === "ok");
+  const { timer, tell: told } = Timer.timer_ran(t, ran === "ok");
   chat.mem.timers = chat.mem.timers.map((x) => (x === t ? timer : x));
   void (told ? tell(Timer.timer_failed(timer, text)) : Promise.resolve()).then(() => {
     Memory.save(chat.mem);

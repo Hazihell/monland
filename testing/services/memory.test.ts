@@ -114,3 +114,17 @@ test("a message a later version logged in a way this one can't read shows as one
   fs.writeFileSync(main, fs.readFileSync(main, "utf8").replace("\"text\":\"two\"", "\"text\":[\"2\"]"));
   expect(texts(dir)).toEqual(["one", "(A message this version of Monhive can't read.)", "three", "four"]);
 });
+
+test("a chat's timers, as they have been stored all along, read as a wake timer and a run timer and are written back as they were", () => {
+  const dir = chat();
+  const at = path.join(dir, "chat.json");
+  const stored = '"timers":[{"id":"t1","text":"Water the plants.","at":"2030-01-01T10:00:00.000Z","cron":null,"zone":"UTC"},{"id":"t2","text":"Nightly","at":"2030-01-01T11:00:00.000Z","cron":"0 11 * * *","zone":"UTC","run":{"device":"box","command":"./check.sh","tell":3,"failed":1,"told":false,"owed":null}}]';
+  fs.writeFileSync(at, fs.readFileSync(at, "utf8").replace('"timers":[]', stored));
+  const mem = load(dir);
+  expect(mem.timers).toMatchObject([
+    { id: "t1", $: "wake", text: "Water the plants." },
+    { id: "t2", $: "run", label: "Nightly", run: { device: "box", command: "./check.sh", failed: 1 } },
+  ]);
+  Memory.save(mem);
+  expect(fs.readFileSync(at, "utf8")).toContain(stored);
+});

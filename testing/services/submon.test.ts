@@ -47,7 +47,7 @@ function from(s: Submon): Array<{ submon: string | null; text: string }> {
 
 // a wake schedule as the schedule tool makes one, due at at
 function timer(id: string, at: number, cron: string | null = null): Timer {
-  return { id: timer_id(id), text: "Check on the submons.", at: new Date(at).toISOString(), cron, zone: "UTC" };
+  return { id: timer_id(id), $: "wake", text: "Check on the submons.", at: new Date(at).toISOString(), cron, zone: "UTC" };
 }
 
 test("a run that ends badly fails, saying why", () => {

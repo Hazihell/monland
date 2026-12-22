@@ -11,7 +11,7 @@ import { KIND } from "../../protocol/hold.ts";
 import { Pick } from "../../lib/pick.ts";
 import { Prompts } from "../team/team.ts";
 import type { Timer } from "../../lib/timer.ts";
-import { TIMER } from "../../lib/timer-stored.ts";
+import { TIMER, timer_stored } from "../../lib/timer-stored.ts";
 import { OVERVIEW_LINES, type Queued } from "../../protocol/app.ts";
 import { MEDIA, FIT, HEAD, IMAGE, image_kind, media_ext, PIXELS, STORED } from "../../lib/media.ts";
 import { json_as, move_over, read_json } from "../write/write.ts";
@@ -65,7 +65,7 @@ const SAVED = KEPT.extend({
   overview: z.boolean(), overview_lines: z.number(), manage: z.boolean().nullable(), used: z.number().nullable(), used_at: z.number(), origin: z.string().nullable(),
 });
 
-type Saved = z.infer<typeof SAVED>;
+type Saved = z.input<typeof SAVED>;
 
 const PENDING: z.ZodType<Pending> = z.looseObject({
   kind: KIND, text: z.string(), images: z.array(z.string()), act: z.string().optional(), from: z.string().optional(), origin: z.string().optional(),
@@ -239,7 +239,7 @@ export namespace Memory {
   export function save(mem: Memory): void {
     const file = mem.dir + "/chat.json";
     const [chat, seen] = [mem.view, mem.seen].map((view): Kept => ({ parts: view.parts.map((part) => [part.l, part.i]), batch: view.batch }));
-    fs.writeFileSync(file + ".new", JSON.stringify({ ...chat, seen, pick: mem.pick, goal: mem.goal, conversation: mem.conversation, overview: mem.overview, overview_lines: mem.overview_lines, manage: mem.manage, used: mem.used, used_at: mem.used_at, work: mem.work, timers: mem.timers, origin: mem.origin } satisfies Saved));
+    fs.writeFileSync(file + ".new", JSON.stringify({ ...chat, seen, pick: mem.pick, goal: mem.goal, conversation: mem.conversation, overview: mem.overview, overview_lines: mem.overview_lines, manage: mem.manage, used: mem.used, used_at: mem.used_at, work: mem.work, timers: mem.timers.map(timer_stored), origin: mem.origin } satisfies Saved));
     move_over(file + ".new", file);
     void Disk.wrote(file);
   }
