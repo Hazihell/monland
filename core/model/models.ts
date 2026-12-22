@@ -226,9 +226,9 @@ export namespace Models {
     return told(vendor, id, "")?.tokens ?? ASSUMED_WINDOW;
   }
 
-  export function why(text: string, ranks: Array<{ vendor: Vendor; name: string }>, claude = ""): string {
+  export function why(text: string, ranks: Array<{ vendor: Vendor; model: string; name: string }>, claude = ""): string {
     const now = offer(claude);
-    const more = ranks.flatMap(({ vendor, name }) => {
+    const more = ranks.filter(({ vendor, model }) => LISTINGS[vendor].refused(text, model)).flatMap(({ vendor, name }) => {
       const failed = FAILED.get(vendor + "/" + LISTINGS[vendor].account(claude));
       if (Pick.unlisted({ vendor, model: { $: "exact", label: name } }, now)) {
         return [vendor + " doesn't list " + name + " now: pick one of " + Pick.offered([vendor], now).join(", ")];

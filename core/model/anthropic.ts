@@ -433,6 +433,7 @@ export namespace Anthropic {
     label,
     id,
     alias    : () => null,
+    refused  : (why, id) => why.includes("model: " + id),
     list     : async (_, signal) => {
       const { data } = await Listing.get(MODELS, { "x-api-key": config.section("keys").anthropic, "anthropic-version": VERSION }, ROWS, signal);
       const rows = data.filter((row) => row.lifecycle !== "retired");

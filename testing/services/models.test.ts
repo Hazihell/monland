@@ -13,6 +13,8 @@ const listed = (vendor: Vendor) => Models.page().lists.find((l) => l.vendor === 
 
 const save = (file: string, x: object) => fs.writeFileSync(path.join(DIR, file), JSON.stringify(x));
 
+const own = () => config.section("keys").anthropic.slice("sk-ant-api03-test-".length);
+
 beforeAll(() => {
   signed(DIR);
   save("config.json", { vendors: "claude-sub,claude-api,openai-sub,openai-api" });
@@ -34,12 +36,23 @@ test("a mon's first submons wait for the first list of the account it runs on, n
   const slow = tag();
   key(slow);
   await fake.list("openai-api", slow, ["gpt-9-lyra"], 4000);
+  await fake.list("openai-sub", own(), null);
   Models.start(() => {});
   await Models.first(["claude-api"]);
   expect([listed("claude-api"), listed("openai-api")]).toEqual([["opus-7.1", "sonnet-7.1", "haiku-7.1", "sonnet-7"], []]);
   await Models.first(["openai-api"]);
   expect(listed("openai-api")).toEqual(["gpt-9-lyra"]);
   key(tag());
+});
+
+test("a refusal of the model asked for says why its vendor's models couldn't be listed, when they never were, and no other failure does", async () => {
+  const refused = "HTTP 400: The 'gpt-9-vega' model is not supported when using Codex with a ChatGPT account.";
+  const ranks = [{ vendor: "openai-sub" as const, model: "gpt-9-vega", name: "gpt-9-vega" }];
+  await until("its list failed", () => Models.page().lists.some((l) => l.vendor === "openai-sub" && l.error !== null));
+  expect(Models.why(refused, ranks)).toBe(refused.slice(0, -1) + ". openai-sub's models couldn't be listed: OpenAI gave Codex no list.");
+  expect(Models.why("The model gpt-9-vega is overloaded.", ranks)).toBe("The model gpt-9-vega is overloaded.");
+  await fake.list("openai-sub", own(), ["gpt-9-vega", "gpt-9-lyra"]);
+  await Models.refresh();
 });
 
 test("each vendor's models are listed, those that don't chat left out, and again once its key changes, with no refresh asked for", async () => {
@@ -79,4 +92,18 @@ test("an API tells no model's speeds, so none is offered but slow, and a pick sa
   expect((["claude-api", "openai-api", "openai-sub"] as const).map(speeds)).toEqual([null, null, ["slow"]]);
   const fast = (vendor: Vendor, model: string) => Models.run({ ...pick(vendor, model), speed: "fast" }).speed;
   expect([fast("claude-api", "opus-7.1"), fast("openai-api", "gpt-10-rigel"), fast("openai-sub", "gpt-9-vega")]).toEqual(["fast", "fast", "slow"]);
+});
+
+test("a refusal of the model asked for says what its vendor lists now, and no other failure does", () => {
+  const ranks = (vendor: Vendor, model: string, name = model) => [{ vendor, model, name }];
+  const refusals: Array<[Vendor, string, string, string, string]> = [
+    ["claude-api", "claude-lute-6-3", "lute-6.3", "HTTP 404: model: claude-lute-6-3", "latest-default, latest-opus, latest-sonnet, latest-haiku, opus-7.1, sonnet-7.1, haiku-7.1, sonnet-7"],
+    ["claude-sub", "claude-lute-6-3", "lute-6.3", "There's an issue with the selected model (claude-lute-6-3). It may not exist or you may not have access to it.", "latest-default, latest-opus, latest-fable, latest-sonnet, latest-haiku, opus-7.1, fable-7.1, sonnet-7.1, haiku-7.1, sonnet-7"],
+    ["openai-api", "gpt-8-altair", "gpt-8-altair", "HTTP 404: The model `gpt-8-altair` does not exist or you do not have access to it.", "latest-default, gpt-10-nano, gpt-10-rigel"],
+    ["openai-sub", "gpt-8-altair", "gpt-8-altair", "HTTP 400: The 'gpt-8-altair' model is not supported when using Codex with a ChatGPT account.", "latest-default, gpt-9-vega, gpt-9-lyra"],
+  ];
+  for (const [vendor, model, name, text, now] of refusals) {
+    expect(Models.why(text, ranks(vendor, model, name))).toBe(text.replace(/\.$/, "") + ". " + vendor + " doesn't list " + name + " now: pick one of " + now + ".");
+    expect(Models.why("Overloaded while running " + model + ".", ranks(vendor, model, name))).toBe("Overloaded while running " + model + ".");
+  }
 });

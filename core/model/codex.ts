@@ -335,6 +335,7 @@ export namespace Codex {
     label    : (id) => id,
     id       : (label) => label,
     alias    : () => null,
+    refused  : (why, id) => why.includes("'" + id + "' model is not supported"),
     list     : async (_, signal): Promise<Listed> => {
       const home = config.CODEX_HOME;
       const catalog = path.join(home, CATALOG);

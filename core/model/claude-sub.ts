@@ -203,6 +203,7 @@ export namespace ClaudeSub {
     label    : Anthropic.label,
     id       : (label) => (/\d/.test(label) ? Anthropic.id(label) : label),
     alias    : (family) => family,
+    refused  : (why) => why.includes("issue with the selected model"),
     list     : async (account, signal) => {
       const { query } = await sdk();
       const dir = config.claude_dir(account);

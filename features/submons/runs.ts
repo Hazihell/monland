@@ -417,7 +417,7 @@ export namespace Submons {
       return ev;
     }
     const at = vendor(s);
-    return { ...ev, text: Models.why(ev.text, [{ vendor: at, name: Models.label(at, s.model) }], s.account) };
+    return { ...ev, text: Models.why(ev.text, [{ vendor: at, model: s.model, name: Models.label(at, s.model) }], s.account) };
   }
 
   // a run's wait on a usage limit till until, as one of the server's own:
