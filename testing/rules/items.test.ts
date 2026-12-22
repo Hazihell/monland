@@ -34,14 +34,14 @@ test("a thought stays the same item when messages before it fold, and each has a
   expect(thoughts(v)).toEqual({ "thought two": before["thought two"], "thought three": before["thought three"] });
 });
 
-test("a thought that streams in keeps its key as it lands: the first of its answer, a second one, one after a reply, and one after a reply of two pages", () => {
+test("a thought that streams in keeps its key as it lands, whatever its answer logs before it", () => {
   const v = chat();
   view_hear(v, { $: "entry", id: 2, kind: "user", text: "Go." });
   view_hear(v, { $: "delta", kind: "mind", text: "thought one", fresh: true });
   view_hear(v, { $: "delta", kind: "mind", text: "thought two", fresh: true });
-  view_hear(v, { $: "delta", kind: "reply", text: "First." });
-  view_hear(v, { $: "delta", kind: "mind", text: "thought three", fresh: true });
   view_hear(v, { $: "delta", kind: "reply", text: "x".repeat(5000) });
+  view_hear(v, { $: "delta", kind: "mind", text: "thought three", fresh: true });
+  view_hear(v, { $: "delta", kind: "tool", text: "web_search herons", fresh: true });
   view_hear(v, { $: "delta", kind: "mind", text: "thought four", fresh: true });
   const streamed = thoughts(v);
   expect(Object.keys(streamed)).toEqual(["thought one", "thought two", "thought three", "thought four"]);
@@ -49,10 +49,21 @@ test("a thought that streams in keeps its key as it lands: the first of its answ
   view_hear(v, { $: "entry", kind: "mind", text: "thought one" });
   view_hear(v, { $: "live", live: [] });
   view_hear(v, { $: "entry", kind: "mind", text: "thought two" });
-  view_hear(v, { $: "entry", id: 3, kind: "reply", text: "First." });
+  view_hear(v, { $: "entry", id: 3, kind: "reply", text: "x".repeat(5000), pages: 2 });
   view_hear(v, { $: "entry", kind: "mind", text: "thought three" });
-  view_hear(v, { $: "entry", id: 4, kind: "reply", text: "x".repeat(5000), pages: 2 });
+  view_hear(v, { $: "entry", id: 5, kind: "tool", text: "web_search herons", tool: "web_search" });
   view_hear(v, { $: "entry", kind: "mind", text: "thought four" });
+
+  expect(thoughts(v)).toEqual(streamed);
+});
+
+test("a thought that streams in keeps its key when a note is logged meanwhile", () => {
+  const v = chat();
+  view_hear(v, { $: "entry", id: 2, kind: "user", text: "Go." });
+  view_hear(v, { $: "delta", kind: "mind", text: "thought one", fresh: true });
+  const streamed = thoughts(v);
+
+  view_hear(v, { $: "entry", id: 3, kind: "note", text: "The box is back." });
 
   expect(thoughts(v)).toEqual(streamed);
 });

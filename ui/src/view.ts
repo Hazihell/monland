@@ -1,6 +1,5 @@
 import type { Again, Kind, Parked, Whose } from "../../protocol/model.ts";
 import * as Call from "../../lib/call.ts";
-import { text_pages } from "../../lib/clip.ts";
 import * as Md from "../../lib/md.ts";
 import { type Move, Pick } from "../../lib/pick.ts";
 import { type Answer, type BgJob, type Client as OnLink, type Entry, type Live, type MonRow, MOVED, type Node, type Pack, type Part, PING, type Posted, type Progress, RETRY, type Server, type Slash, SLOW, type State, SUMMARIES, type Sums, type Conversation, type Meter, TICK, WIRE } from "../../protocol/app.ts";
@@ -27,7 +26,7 @@ const MOVED_AS = new RegExp("\\" + MOVED + "\\d+ s as job (\\w+), pid ", "g");
 
 // what the view holds of one mon's chat
 const CHAT = ["busy", "wait", "importing", "limit", "queue", "sent", "sums", "again", "timers", "todo", "conversation", "bg", "pick", "mcp", "skills", "parts", "turn", "nodes", "whole", "firsts", "open", "live", "thoughts", "asides"] as const;
-type Thought = { live: Live; began: number; ended: number | null };
+type Thought = { id: number; live: Live; began: number; ended: number | null };
 
 type Chat = { [K in (typeof CHAT)[number]]: View[K] };
 
@@ -97,7 +96,7 @@ export type Row =
   | { $: "Box"; id: number; n: number; msgs: number; text: string; rows: Row[] }
   | { $: "Msg"; id: number | null; kind: Kind; who: string; text: string; body: Md.Block[]; call: Call.Call | null; images: string[]; queued?: boolean; from?: string; of?: string; writing?: true; report?: Report; signed_out?: Whose }
   | { $: "Line"; id: number | null; call: Call.Call; echo: string | null; rows: Row[]; phase?: Phase }
-  | { $: "Mind"; after: number; body: Md.Block[]; secs: number | null; going: boolean }
+  | { $: "Mind"; id: number; body: Md.Block[]; secs: number | null; going: boolean }
   | { $: "Cap"; text: string; wait?: true }
 
 // a tool call while it's written, then while it runs
@@ -472,20 +471,19 @@ function view_rows(v: View, parts: Part[]): Row[][] {
 // a busy mon looks busy: waiting for its model, writing, thinking,
 // writing a tool call, waiting for its result
 const WAITING: Row = { $: "Cap", text: "", wait: true };
-const THINKING: Row = { $: "Mind", after: 0, body: [], secs: null, going: true };
+const THINKING: Row = { $: "Mind", id: 0, body: [], secs: null, going: true };
 
 // what streams in now: the thinking and the text being written, a tool call
 // being written or waiting to run. Thinking may start with no text yet, and
 // shows nothing once the model goes on without any
 function live_rows(v: View): Row[] {
   const writing = v.busy && v.wait === "";
-  let lands_after = last_id(v) ?? 0;
   return v.live.flatMap((l, k): Row[] => {
     const last = k === v.live.length - 1;
     if (l.kind === "mind") {
-      return v.thinking === false || (l.text === "" && !last) ? [] : [mind_row(lands_after, l.text, last ? null : took(v.thoughts.find((t) => t.live === l)), last)];
+      const thought = v.thoughts.find((t) => t.live === l);
+      return v.thinking === false || (l.text === "" && !last) ? [] : [mind_row(thought?.id ?? 0, l.text, last ? null : took(thought), last)];
     }
-    lands_after += l.kind === "reply" ? text_pages(l.text, l.kind).length : 0;
     return view_lines(entry_rows(null, l.kind, l.text, [], undefined, undefined, l.of)).map((r): Row => {
       if (r.$ === "Line") {
         return { ...r, phase: l.of === undefined ? "typing" : "running" };
@@ -495,8 +493,10 @@ function live_rows(v: View): Row[] {
   });
 }
 
-function mind_row(after: number, text: string, secs: number | null, going = false): Row {
-  return { $: "Mind", after, body: Md.md_parse(text), secs, going };
+let thought_ids = 0;
+
+function mind_row(id: number, text: string, secs: number | null, going = false): Row {
+  return { $: "Mind", id, body: Md.md_parse(text), secs, going };
 }
 
 function thoughts_time(v: View): void {
@@ -507,7 +507,7 @@ function thoughts_time(v: View): void {
     }
     let thought = v.thoughts.find((t) => t.live === l);
     if (thought === undefined) {
-      thought = { live: l, began: now, ended: null };
+      thought = { id: ++thought_ids, live: l, began: now, ended: null };
       v.thoughts.push(thought);
     }
     if (k < v.live.length - 1) {
@@ -546,7 +546,8 @@ function thinks_hidden(v: View): boolean {
   if (v.thinking !== false) {
     return false;
   }
-  const ended = v.live.length === 0 && v.busy && v.wait === "" && v.asides.get(last_id(v) ?? -1)?.at(-1)?.$ === "Mind";
+  const last = v.parts.at(-1);
+  const ended = v.live.length === 0 && v.busy && v.wait === "" && last !== undefined && v.asides.get(last[0] + last[1] - 1)?.at(-1)?.$ === "Mind";
   return ended || v.live.some((l, k) => l.kind === "mind" && (l.text !== "" || k === v.live.length - 1));
 }
 
@@ -657,32 +658,33 @@ function view_whole(v: View, id: number, entry: Entry): void {
   }
 }
 
-function last_id(v: View): number | undefined {
-  const last = v.parts.at(-1);
-  return last === undefined ? undefined : last[0] + last[1] - 1;
-}
-
 function view_entry(v: View, msg: Server & { $: "entry" }): void {
   const { $, id, sent, ...entry } = msg;
   if (sent === true && id !== undefined) {
     v.sent = [...v.sent, id];
   }
-  const at = last_id(v);
+  const last = v.parts.at(-1);
   if (id !== undefined) {
     view_whole(v, id, entry);
     for (let k = 0; k < (entry.pages ?? 1); k++) {
       v.parts.push([id + k, 1]);
     }
-  } else if (at !== undefined) {
-    v.asides.set(at, [...(v.asides.get(at) ?? []), msg.kind === "mind" ? mind_row(at, msg.text, thought_take(v, msg.text)) : Cap(msg.text)]);
+  } else if (last !== undefined) {
+    const at = last[0] + last[1] - 1;
+    v.asides.set(at, [...(v.asides.get(at) ?? []), msg.kind === "mind" ? mind_landed(v, msg.text) : Cap(msg.text)]);
   }
 }
 
-function thought_take(v: View, text: string): number | null {
+function mind_landed(v: View, text: string): Row {
+  const thought = thought_take(v, text);
+  return mind_row(thought?.id ?? ++thought_ids, text, took(thought));
+}
+
+function thought_take(v: View, text: string): Thought | undefined {
   // how much of the text each has: one cut off, then asked again, starts as the whole one does
   const has = v.thoughts.map((t) => (text.trim().startsWith(t.live.text.trim()) ? t.live.text.trim().length : 0));
   const most = Math.max(...has);
-  return most > 0 ? took(v.thoughts.splice(0, has.indexOf(most) + 1).at(-1)) : null;
+  return most > 0 ? v.thoughts.splice(0, has.indexOf(most) + 1).at(-1) : undefined;
 }
 
 // offline shows only once this long has gone, or a reconnect has failed

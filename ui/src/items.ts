@@ -23,7 +23,7 @@ export function items_of(rows: View.Row[], open: ReadonlySet<string>, after?: Ma
     return base + "." + n;
   };
   const one = (row: View.Row, depth: number) => {
-    const id = row.$ === "Sum" || row.$ === "Box" ? row.id + "+" + row.n : row.$ === "Mind" ? row.after : row.$ === "Cap" ? "" : String(row.id);
+    const id = row.$ === "Sum" || row.$ === "Box" ? row.id + "+" + row.n : row.$ === "Cap" ? "" : String(row.id);
     out.push({ key: key(row.$ + id), depth, row });
   };
   const walk = (list: View.Row[], depth: number) => {
