@@ -1,7 +1,7 @@
+import { DIR } from "../home.ts";
 import { expect, test } from "bun:test";
 import * as fs from "node:fs";
 import * as path from "node:path";
-import { DIR } from "../home.ts";
 
 const ROOT = path.resolve(import.meta.dir, "../..");
 
@@ -38,8 +38,8 @@ const REFUSED: Array<[string, object | string, Record<string, string>, string]> 
   ["a number for a profile's model", { profiles: { work: [5] } }, {}, "config.json's profiles " + PROFILE],
   ["profiles that aren't JSON", {}, { MONHIVE_PROFILES: "work=sonnet" }, "MONHIVE_PROFILES " + PROFILE],
   ["days that are no number, from a variable", {}, { MONHIVE_ARCHIVE_DAYS: "soon" }, "MONHIVE_ARCHIVE_DAYS is no whole number of days (0: never): soon"],
-  ["an empty data folder", {}, { MONHIVE_DIR: "" }, "MONHIVE_DIR is empty: give it a path, or unset it"],
-  ["a server's address that's none", {}, { MONHIVE_URL: "localhost:8788" }, "MONHIVE_URL needs a server's address: http://… or https://…"],
+  ["an empty data folder", {}, { MONHIVE_DIR: "" }, "MONHIVE_DIR is empty: give it a value, or unset it"],
+  ["an empty server's address", {}, { MONHIVE_URL: "" }, "MONHIVE_URL is empty: give it a value, or unset it"],
   ["a service that's none", {}, { MONHIVE_SERVICE: "both" }, "MONHIVE_SERVICE needs serve or device"],
   ["a supervisor that's no process", {}, { MONHIVE_SUPERVISOR: "me" }, "MONHIVE_SUPERVISOR needs a process id"],
 ];

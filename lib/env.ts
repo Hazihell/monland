@@ -13,18 +13,18 @@ export class BadSetting extends Error {
 }
 
 const TEXT = z.string().optional();
-const PLACE = z.string().min(1, "is empty: give it a path, or unset it").optional();
+const FILLED = z.string().min(1, "is empty: give it a value, or unset it").optional();
 
 const VARIABLES = z.object({
-  MONHIVE_DIR         : PLACE,
-  MONHIVE_URL         : z.string().regex(/^https?:\/\/./, "needs a server's address: http://… or https://…").optional(),
+  MONHIVE_DIR         : FILLED,
+  MONHIVE_URL         : FILLED,
   MONHIVE_TOKEN       : TEXT,
   MONHIVE_SERVICE     : z.enum(["serve", "device"], "needs serve or device").optional(),
   MONHIVE_SUPERVISOR  : z.string().regex(/^[1-9]\d*$/, "needs a process id").transform(Number).optional(),
-  MONHIVE_UPDATES     : PLACE,
-  MONHIVE_SRC         : PLACE,
-  MONHIVE_INSTALL     : PLACE,
-  MONHIVE_GATE        : PLACE,
+  MONHIVE_UPDATES     : FILLED,
+  MONHIVE_SRC         : FILLED,
+  MONHIVE_INSTALL     : FILLED,
+  MONHIVE_GATE        : FILLED,
   HOME                : TEXT,
   SHELL               : TEXT,
   SUDO_USER           : TEXT,
@@ -48,7 +48,7 @@ function variables(): z.infer<typeof VARIABLES> {
   return got.data;
 }
 
-export const DATA_NAMED = (ENV.MONHIVE_DIR ?? "~/.monhive").replace(/[\\/]+$/, "");
+export const DATA_NAMED = ENV.MONHIVE_DIR ?? "~/.monhive";
 
 export const DATA_DIR = from_home(DATA_NAMED);
 

@@ -69,7 +69,7 @@ const REORDER = 16;
 
 const CELL = 16;
 
-export const SCRATCH = DATA_NAMED + "/scratch";
+export const SCRATCH = DATA_NAMED.replace(/[\\/]+$/, "") + "/scratch";
 
 const TIMEOUT = [1, 3600];
 const TIMEOUT_WRONG = { error: "the seconds to wait for the command, a whole number from " + TIMEOUT[0] + " to " + TIMEOUT[1] + " (then it moves to the background)" };
