@@ -4,6 +4,7 @@ import * as React from "react"
 import { Dialog as DialogPrimitive } from "@base-ui/react/dialog"
 import { cn } from "cn"
 
+import { BackCloses } from "@/kit/back"
 import { Button } from "@/kit/ui/button"
 import { XIcon } from "@phosphor-icons/react"
 
@@ -58,6 +59,7 @@ function DialogContent({
         )}
         {...props}
       >
+        <BackCloses />
         {children}
         {showCloseButton && (
           <DialogPrimitive.Close
