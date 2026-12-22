@@ -41,7 +41,6 @@ export type By = { as: "mon" } | { as: "script"; token: string } | { as: "submon
 
 const MON: By = { as: "mon" };
 
-// a call as it's made: args, its input as sent
 type Asked = { id: string; name: string; args: Record<string, unknown> };
 
 type Need = "memory" | "devices" | "skills" | "write" | "message" | "lead" | "manage";

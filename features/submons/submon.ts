@@ -25,7 +25,6 @@ const SUBMON = "Submon ";
 // run: a new run or attempt
 type Step = "ended" | "failed" | "stop" | "run";
 
-// base: the ref a worktree starts from
 export type Place = { repo: null; base: null; branch: null } | { repo: string; base: string; branch: string | null };
 
 const ID = z.string().brand<"SubmonId">();
@@ -62,7 +61,6 @@ const SUBMON_ROW = z.object({
 
 export type Submon = z.infer<typeof SUBMON_ROW>;
 
-// a submon as it's made: what its runs then tell left out
 type Made = Omit<Submon, "repo" | "base" | "branch" | "status" | "provider_session" | "ack" | "launches" | "unit" | "sock" | "last" | "made" | "at" | "archived" | "messages"> & Place;
 
 export type Report = Submon["report"];
@@ -86,7 +84,6 @@ type Sent = SubmonDetail["messages"][number];
 
 const SAY_ROW: z.ZodType<Sent> = z.object({ id: z.string(), text: z.string(), mode: z.enum(["queue", "steer", "answer"]), heard: z.literal([-1, 0, 1]), at: z.number() });
 
-// loose: a cron schedule is written back with what a later version kept
 const RUN_JOB = z.looseObject({ device: z.string().brand<"DeviceName">(), command: z.string(), tell: z.number(), failed: z.number(), told: z.boolean(), owed: z.string().nullable() });
 const TIMER: z.ZodType<Timer> = z.looseObject({ id: z.string().brand<"TimerId">(), text: z.string(), at: z.string(), cron: z.string().nullable(), zone: z.string(), run: RUN_JOB.optional() });
 const TIMER_ROW = z.object({ id: z.string(), mon: MON, submon: ID, timer: Disk.json(TIMER) });
@@ -208,20 +205,17 @@ export namespace Submon {
     return Disk.row("submons", SUBMON_ROW, x);
   }
 
-  // the id as that of a submon there's a record of, else null
   export function id_of(id: string): SubmonId | null {
     const row = opened().query("select id from submons where id = ?").get(id);
     return row === null ? null : ID_ROW.parse(row).id;
   }
 
-  // throws on a record this version can't read
   export function get(id: string): Submon | null {
     const row = opened().query("select * from submons where id = ?").get(id);
     return row === null ? null : read(row);
   }
 
-  // null too for a record this version can't read
-  export function known(id: SubmonId): Submon | null {
+  export function readable(id: SubmonId): Submon | null {
     return Disk.readable(opened().query("select * from submons where id = ?").all(id), read)[0] ?? null;
   }
 
@@ -231,8 +225,6 @@ export namespace Submon {
     return Disk.readable(opened().query("select * from submons where (? is null or mon = ?) and archived = 0 order by made desc").all(mon, mon), read);
   }
 
-  // the worktrees of every record not archived, one this version can't
-  // read too
   export function worktrees(): string[] {
     return opened().query("select worktree from submons where archived = 0").all().map((x) => WORKTREE_ROW.parse(x).worktree);
   }
@@ -348,7 +340,7 @@ export namespace Submon {
   // left under it (busy, and no device's job it started for its latest
   // task runs: the run its report starts tells instead)
   function settled(db: Database, id: SubmonId, jobs: Jobs): Effect[] {
-    const s = known(id);
+    const s = readable(id);
     const latest = s === null ? null : run(id);
     if (s === null || latest === null || s.status !== "done" || s.report === "none" || busy(db, id) || jobs(id)) {
       return [];
@@ -523,8 +515,6 @@ export namespace Submon {
     return all_timers().filter((r) => r.submon === submon).map((r) => r.timer);
   }
 
-  // every submon's schedules, soonest first, those this version can't read
-  // left out
   function all_timers(): Array<z.infer<typeof TIMER_ROW>> {
     const rows = opened().query("select t.id, t.submon, t.timer, s.mon from submon_timers t join submons s on s.id = t.submon").all();
     return Disk.readable(rows, (x) => Disk.row("submon_timers", TIMER_ROW, x)).sort((a, b) => Date.parse(a.timer.at) - Date.parse(b.timer.at));

@@ -1,5 +1,3 @@
-// ids a test makes up
-
 import type { DeviceName, MonId, SubmonId, TimerId } from "../lib/ids.ts";
 
 export function mon_id(id: string): MonId {

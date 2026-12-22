@@ -226,6 +226,15 @@ test("a lead's schedule due wakes it once, at the time it was due, and a cron on
   expect(woke(Submon.due(at + 2000).filter((f) => f.do === "deliver" && f.delivery.submon === lead.id))).toEqual([]);
 });
 
+test("a cron schedule that came due keeps what a later version wrote beside its fields", () => {
+  const lead = submon("later-ticker");
+  const id = "l1" + lead.id.slice(0, 4);
+  Submon.timed(lead.id, timer(id, Date.UTC(2020, 0, 6, 12, 0), "0 * * * *"));
+  Disk.open().query("update submon_timers set timer = json_set(timer, '$.quiet', 'nights') where id = ?").run(id);
+  Submon.due(Date.UTC(2020, 0, 6, 12, 0, 1));
+  expect(Disk.open().query("select timer ->> 'at' as at, timer ->> 'quiet' as quiet from submon_timers where id = ?").get(id)).toEqual({ at: "2020-01-06T13:00:00.000Z", quiet: "nights" });
+});
+
 test("a lead stood down has its schedules cancelled and the wakes not yet delivered to it dropped", () => {
   const lead = submon("standing");
   const w = submon("helper", "mon", lead.id);

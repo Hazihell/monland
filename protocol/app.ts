@@ -57,7 +57,6 @@ export type SubmonDetail = SubmonRow & {
   log: Told[];
 };
 
-// ended: null while it runs
 export type SubmonRun =
   { n: number; message: string; attempts: number; why: string; result: string; started: number }
   & ({ status: "running"; ended: null } | { status: Exclude<SubmonStatus, "running">; ended: number });

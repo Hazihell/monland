@@ -3,7 +3,6 @@ import { get } from "../../lib/json.ts";
 
 type Ask = { query?: Record<string, string>; init?: RequestInit };
 
-// error: why, in the server's words, when it answered with them
 export type Got<T> = { ok: true; data: T } | { ok: false; status: number | null; error: string | null };
 
 export async function api<R extends keyof Api>(route: R, ...[ask]: R extends `${string}:id${string}` ? [Ask & { id: string }] : [Ask?]): Promise<Got<Api[R]>> {

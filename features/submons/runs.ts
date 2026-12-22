@@ -202,7 +202,6 @@ export namespace Submons {
     }
   }
 
-  // run on a holder's id if it's a submon's, else or
   function of_submon<A extends unknown[], R>(run: (id: SubmonId, ...args: A) => R, or: R): (id: string, ...args: A) => R {
     return (holder, ...args) => {
       const id = Submon.id_of(holder);
@@ -598,7 +597,7 @@ export namespace Submons {
   // taken once); false: it can't take one (gone, archived, stopped or
   // failed)
   export function report(id: SubmonId, key: string, text: string): boolean {
-    const s = Submon.known(id);
+    const s = Submon.readable(id);
     if (s === null || s.archived || s.status === "stopped" || s.status === "failed") {
       return false;
     }
@@ -1010,7 +1009,7 @@ export namespace Submons {
     const where = { folder: "Folder " + p.worktree, detached: "Worktree " + p.worktree + " at " + p.base + ", on no branch", branch: "Branch " + p.branch + " from " + p.base + ", worktree " + p.worktree }[place(s)];
     const how = " Model " + s.model + (s.effort === "" ? "" : ", effort " + s.effort) + ".";
     const head = Submon.label(s) + ": " + p.status + (run === null ? "" : ", run " + run.n + (run.attempts > 1 ? " (attempt " + run.attempts + ")" : "")) + used(s.id) + ". " + where + ", media " + path.join(s.dir, MEDIA) + "." + how;
-    const lead = s.lead === null ? null : Submon.known(s.lead);
+    const lead = s.lead === null ? null : Submon.readable(s.lead);
     const below = led_by(s);
     const lines = [
       head,

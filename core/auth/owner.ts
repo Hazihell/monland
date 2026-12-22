@@ -77,7 +77,6 @@ export namespace Owner {
     return hash(key) as LoginHash;
   }
 
-  // the sign-in a request comes with, there or not
   export function login_of(req: Request): LoginHash {
     return login_hash(token(req));
   }

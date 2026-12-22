@@ -152,7 +152,6 @@ export function MemoryHead({ mon }: { mon: string }): ReactNode {
   );
 }
 
-// all the pins, the shared ones, or those held for a mon
 type Scope = MonId | "" | null;
 
 // what is kept: how full the mon's context is, and the pins, each

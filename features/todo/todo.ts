@@ -25,7 +25,6 @@ const INPUT = input(z.enum(TODO_STATES), { note: z.string().nullable().optional(
 
 const SUB_INPUT = input(z.enum(["open", "doing", "done"], { error: (issue) => (issue.input === "waiting" ? "A submon's list has no waiting items: a submon reports what needs the user, and its mon lists that." : undefined) }), {});
 
-// loose: a change writes back what a later version kept with an item
 const ITEM: z.ZodType<Item> = z.looseObject({ id: z.number(), text: z.string(), state: z.enum(TODO_STATES), topic: z.string().nullable(), note: z.string().optional(), since: z.number().optional(), options: z.array(z.string()).optional() });
 
 const ROW = z.object({ items: Disk.json(z.array(ITEM)), next: z.number() });
@@ -117,7 +116,6 @@ function kept(item: Item, given: Fields): Item | string {
 
 export namespace Todo {
 
-  // none for a list this version can't read, which no change writes over
   export function items(whose: string): Item[] {
     return Disk.readable(rows(whose), read_row)[0]?.items ?? [];
   }

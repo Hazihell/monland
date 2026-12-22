@@ -30,7 +30,6 @@ export namespace Disk {
     return db;
   }
 
-  // columns as they're stored: 0 or 1; "" for none; JSON
   export const FLAG = z.number().transform((n) => n !== 0);
 
   export function none<S extends z.ZodType<unknown, string>>(some: S) {
@@ -41,8 +40,6 @@ export namespace Disk {
     return z.string().transform(parse).pipe(value);
   }
 
-  // a row as its table's schema reads it; throws on one it can't, as one
-  // with a status only a later version knows
   export function row<T>(table: string, schema: z.ZodType<T>, x: unknown): T {
     const got = schema.safeParse(x);
     if (!got.success) {
@@ -52,7 +49,6 @@ export namespace Disk {
     return got.data;
   }
 
-  // the rows read can read, each other one told once in the log
   export function readable<T>(rows: unknown[], read: (x: unknown) => T): T[] {
     return rows.flatMap((x) => {
       try {

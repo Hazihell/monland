@@ -12,7 +12,6 @@ export type TimerId = Id<"TimerId">;
 
 export type DeviceName = Id<"DeviceName">;
 
-// a sign-in, by the hash of its key
 export type LoginHash = Id<"LoginHash">;
 
 export const MON_ID = "[a-z0-9]{1,16}";

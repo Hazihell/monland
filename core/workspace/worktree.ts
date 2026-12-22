@@ -26,7 +26,6 @@ const INSTALLS = new Map([["node_modules", "package.json"], [".venv", "pyproject
 // kind; a rename's (2) path is followed by the one it had
 const FIELDS = new Map([["1", 8], ["2", 9], ["u", 10], ["?", 1], ["!", 1]]);
 
-// a worktree of repo in dir, made from base on branch, or on none (null)
 type Place = { repo: string; base: string; branch: string | null; dir: string };
 
 export type Loss = { path: string; files: number; bytes: number };
