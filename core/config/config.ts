@@ -220,7 +220,6 @@ function config_default_pick(file: File): string | null {
   return vendor === undefined ? null : default_text(vendor);
 }
 
-// what the vendor itself runs unless told otherwise, now and later
 function default_text(vendor: Vendor): string {
   return Pick.label({ vendor, model: { $: "latest", family: "default" }, effort: null, speed: "slow" });
 }
@@ -273,7 +272,6 @@ function claude_global(dir: string): string {
   return dir === CLAUDE_HOME ? HOME + "/.claude.json" : dir + "/.claude.json";
 }
 
-// who a Claude account's folder is signed in as
 export function claude_owner(dir: string): unknown {
   return config_field(claude_global(dir), "oauthAccount", "accountUuid");
 }

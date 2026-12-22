@@ -39,7 +39,6 @@ export namespace Model {
     files.forEach((f) => fs.rmSync(f, { recursive: true, force: true }));
   }
 
-  // the driver for a launch, or why there's none
   export function driver(launch: Launch): Driver | string {
     const provider = launch.account.provider;
     return Object.hasOwn(PROVIDERS, provider) ? PROVIDERS[provider][launch.account.kind].driver() : "No provider " + provider + "; one of " + Object.keys(PROVIDERS).join(", ") + ".";

@@ -186,7 +186,6 @@ export namespace Settings {
     }
   }
 
-  // the changed picks and profiles, as an account's list has them
   function unoffered({ offer: allowed, default_model, summary_model }: ReturnType<typeof config.config_make>["models"], changes: Partial<config.File>): { error: string; key: string } | null {
     const offer = { ...Models.offer_all(), ...allowed };
     for (const [key, pick] of Object.entries({ default_model, summary_model })) {

@@ -157,7 +157,6 @@ export namespace AskAI {
     return ev.$ === "Delta" || (ev.$ === "Entry" && (ev.kind === "reply" || ev.kind === "tool"));
   }
 
-  // a run's own model and what it falls back to, each once
   export function falls({ vendor, model, name, effort, speed, falls }: Run): Rank[] {
     return [{ vendor, model, name, effort, speed }, ...falls].filter((r, k, all) => all.findIndex((q) => q.vendor === r.vendor && q.model === r.model) === k);
   }

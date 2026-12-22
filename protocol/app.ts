@@ -88,7 +88,6 @@ type ByRun = {
   sent      : number[];
 };
 
-// the models its chat can pick from, as its accounts list them
 type Offered = { pick: SentPick | null } & Offer;
 
 type ChatSet = {
@@ -242,7 +241,6 @@ export type KeyRow = { name: string; from: SettingFrom; tail: string };
 
 export type SettingsPage = { version: string; release: string; settings: SettingRow[]; keys: KeyRow[]; profiles: Record<string, string[]> | null; offer: Offer; error: string | null; none: string | null };
 
-// at: when it was last listed (null: never); error: why its latest try failed
 export type ListedRow = Listed & { vendor: Vendor; account: string; at: number | null; error: string | null };
 
 export type ModelsPage = { lists: ListedRow[]; hidden: string[] };

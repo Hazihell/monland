@@ -503,7 +503,6 @@ export namespace ClaudeSub {
     }
   }
 
-  // each model's window by its id, as a result tells it
   export function windows(msg: Extract<SDKMessage, { type: "result" }>): Array<[string, number]> {
     return Object.entries(msg.modelUsage).flatMap(([model, { contextWindow }]) => (contextWindow > 0 ? [[model, contextWindow]] : []));
   }

@@ -65,8 +65,7 @@ export type Limits = z.infer<typeof LIMITS>;
 // till until (ms since 1970), when it goes on by itself (extra: it's extra
 // usage, not a refusal); used: the tokens
 // of its latest request, and the window its provider measures them
-// against when it tells one; window: how much a model (its vendor's id)
-// takes, as its provider told it; lifted: a call ran within the plan of the
+// against when it tells one; lifted: a call ran within the plan of the
 // account of key (Limit.lift); setup: its new worktree's setup began (ok null,
 // text: its command) or ended (text: its output's last lines); end: the
 // holder's run is over and it exits

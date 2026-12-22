@@ -71,8 +71,7 @@ const ROWS = z.object({ data: z.array(z.object({
   capabilities     : z.object({ effort: LEVELS }).nullish().catch(null),
 })) });
 
-// the line its latest stands for the vendor's default: the API names none,
-// and its newest model may be its dearest
+// the line its latest stands for the vendor's default: the API names none
 const DEFAULT_LINE = "sonnet";
 
 // a page web_fetch read, as its citations name it: by its index among
@@ -418,7 +417,6 @@ export namespace Anthropic {
     return JSON.stringify(c);
   }
 
-  // claude-opus-5-6 as opus-5.6
   export function label(id: string): string {
     return id.replace(/^claude-/, "").replace(/(\d)-(\d{1,2})(?!\d)/g, "$1.$2");
   }

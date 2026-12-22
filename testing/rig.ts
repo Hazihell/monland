@@ -93,8 +93,6 @@ export const fake = {
     const r = (await (await fetch(CONTROL + "/last?match=" + encodeURIComponent(match))).json()) as { log: Array<{ said: Array<{ role: string; text: string }> }> };
     return r.log[0]?.said ?? [];
   },
-  // the models a vendor lists from now on to the credentials with own in
-  // them (Monhive's own), after wait ms; null: its list fails
   async list(vendor: Vendor, own: string, models: string[] | null, wait = 0): Promise<void> {
     await fetch(CONTROL + "/models", { method: "POST", body: JSON.stringify({ vendor, own, models, wait }) });
   },
@@ -137,7 +135,6 @@ const SUB_MODEL = "claude-sub:haiku-7.1:low:slow";
 export const SUB = { default_model: SUB_MODEL, summary_model: SUB_MODEL };
 const CODEX_CHAT = "claude-api:haiku-7.1:low:slow";
 
-// a Claude Code of a version's models at file, put there or updated
 export function claude_at(file: string, version: string): string {
   const [real] = fs.globSync("node_modules/@anthropic-ai/claude-agent-sdk-*/claude", { cwd: ROOT });
   claude_code(path.join(ROOT, real), file, version);
@@ -239,7 +236,6 @@ export class Monhive {
     return { status: res.status, json: json as Json };
   }
 
-  // a link as the app of its server's version makes
   link(): WebSocket {
     const wire = /WIRE = (\d+)/.exec(fs.readFileSync(path.join(this.root, "protocol/app.ts"), "utf8"))?.[1] ?? "";
     return new WebSocket(this.url.replace("http", "ws") + "/ws?wire=" + wire, { headers: { cookie: this.cookie } } as unknown as string[]);

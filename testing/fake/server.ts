@@ -61,8 +61,6 @@ const CONNECTORS = [
   { id: "mcpsrv_01FakeOutlook0000000000", name: "Microsoft 365", url: "https://outlook.example.com/mcp" },
 ];
 
-// the made-up models each vendor lists, newest first; claude-sub's: those
-// Claude Code gets beyond its own aliases
 const LISTED: Record<Vendor, string[]> = {
   "claude-api" : ["claude-opus-7-1", "claude-sonnet-7-1", "claude-haiku-7-1", "claude-sonnet-7"],
   "claude-sub" : ["claude-sonnet-7"],
@@ -70,8 +68,6 @@ const LISTED: Record<Vendor, string[]> = {
   "openai-sub" : ["gpt-9-vega", "gpt-9-lyra"],
 };
 
-// the lists changed since: each for the credentials with own in them,
-// answered after wait ms
 const RELIST = z.object({ vendor: z.enum(["claude-api", "claude-sub", "openai-api", "openai-sub"]), own: z.string(), models: z.array(z.string()).nullable(), wait: z.number() });
 const RELISTED: Array<z.infer<typeof RELIST>> = [];
 
@@ -404,7 +400,6 @@ function codex_model(slug: string, priority: number): object {
   };
 }
 
-// the models a vendor lists to a request's credential
 function models(url: URL, req: Request): Promise<Response> | null {
   const listed = (vendor: Vendor) => {
     const signed = [req.headers.get("authorization"), req.headers.get("x-api-key"), req.headers.get("chatgpt-account-id")].join(" ");

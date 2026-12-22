@@ -14,7 +14,6 @@ const MODEL: z.ZodType<Model> = z.object({ label: z.string(), id: z.string(), sp
 
 const KEPT = z.object({ stamp: z.string(), at: z.number(), models: z.array(MODEL).min(1), latest: z.record(z.string(), z.string()) });
 
-// windows: each model's, by vendor:id, as its latest run told it
 const STORE = z.object({ accounts: z.record(z.string(), KEPT), windows: z.record(z.string(), z.number()) });
 
 type Failed = { stamp: string | null; at: number; why: string };
@@ -29,8 +28,7 @@ const CHECK = 60e3;
 
 const AGAIN = 10 * 60e3;
 
-// a window no list and no run told: small enough for any model offered
-const UNTOLD = 200e3;
+const ASSUMED_WINDOW = 200e3;
 
 const LISTINGS = Object.fromEntries(Object.values(PROVIDERS).flatMap((kinds) => Object.values(kinds)).map((p) => [p.vendor, p.listing])) as Record<Vendor, Listing>;
 
@@ -59,8 +57,6 @@ export namespace Models {
     STATE.changed();
   }
 
-  // the lists, reread as the server starts, whenever a CLI, a sign-in or a
-  // key changed, and each day; changed: told after each change to them
   export function start(changed: () => void): void {
     STATE.changed = changed;
     config.RELOADED.add(check);
@@ -84,7 +80,6 @@ export namespace Models {
     }
   }
 
-  // null: signed out, or its CLI isn't here
   function stamp_of(vendor: Vendor, account: string): string | null {
     try {
       return LISTINGS[vendor].stamp(account);
@@ -131,18 +126,15 @@ export namespace Models {
     void reread(PROVIDERS[provider].plan.vendor, account);
   }
 
-  // the first lists under way, for what can't go on without them
   export async function first(): Promise<void> {
     const reading = [...READING].filter(([key]) => store().accounts[key] === undefined).map(([, reading]) => reading);
     await Promise.race([Promise.all(reading), Bun.sleep(FIRST_WAIT)]);
   }
 
-  // claude: the Claude account of the mon it's offered to ("": personal)
   export function offer(claude = ""): Offer {
     return { ...config.section("models").offer, listed: listed((vendor) => [LISTINGS[vendor].account(claude)]) };
   }
 
-  // what every account together lists, for the settings all mons share
   export function offer_all(): Offer {
     return { ...config.section("models").offer, listed: listed((vendor) => LISTINGS[vendor].accounts()) };
   }
@@ -164,8 +156,6 @@ export namespace Models {
     return { lists, hidden: config.section("models").offer.hidden };
   }
 
-  // a pick as it runs now on a mon's accounts: what a family stands for
-  // resolved, an unlisted model as asked for
   export function run(pick: Pick, claude = ""): Run {
     const now = offer(claude);
     const falls = pick.profile === undefined ? [] : now.profiles[pick.profile] ?? [];
@@ -195,11 +185,9 @@ export namespace Models {
     }
   }
 
-  // the least window a pick may run in; guessed: that of a model nothing
-  // told yet
   export function window(pick: Pick, claude = ""): { tokens: number; guessed: boolean } {
     const { falls, ...own } = run(pick, claude);
-    const all = [own, ...falls].map(({ vendor, model }) => told(vendor, model, claude) ?? { tokens: UNTOLD, guessed: true });
+    const all = [own, ...falls].map(({ vendor, model }) => told(vendor, model, claude) ?? { tokens: ASSUMED_WINDOW, guessed: true });
     return all.reduce((a, b) => (b.tokens < a.tokens ? b : a));
   }
 
@@ -209,11 +197,9 @@ export namespace Models {
   }
 
   export function window_of(vendor: Vendor, id: string): number {
-    return told(vendor, id, "")?.tokens ?? UNTOLD;
+    return told(vendor, id, "")?.tokens ?? ASSUMED_WINDOW;
   }
 
-  // why a run on a pick's models failed, and, where their vendor doesn't
-  // list one, those it does, or why it lists none
   export function why(text: string, ranks: Array<{ vendor: Vendor; name: string }>, claude = ""): string {
     const now = offer(claude);
     const more = ranks.flatMap(({ vendor, name }) => {

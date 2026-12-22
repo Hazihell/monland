@@ -411,8 +411,6 @@ export namespace Submons {
     return fx;
   }
 
-  // a failed run's end, with the models to pick from when its own isn't
-  // listed
   function why_ended(id: SubmonId, ev: Ev): Ev {
     const s = Submon.get(id);
     if (s === null || ev.k !== "end" || ev.ok) {

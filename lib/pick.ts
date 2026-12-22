@@ -1,5 +1,3 @@
-// latest: what its vendor's family (opus, default) stands for on the
-// account that runs it, as each run starts
 export type Choice = { $: "exact"; label: string } | { $: "latest"; family: string };
 
 // effort: null, its vendor's own default
@@ -16,27 +14,23 @@ export type SentPick = { vendor: Vendor; model: string; effort: string; speed: s
 // model: its vendor's id; name: its label
 export type Rank = { vendor: Vendor; model: string; name: string; effort: string | null; speed: string };
 
-// a pick as saved: its vendor may be gone since
 type Saved = Omit<SentPick, "vendor"> & { vendor: string };
 
-// a pick resolved for one run; falls: what it falls back to, in order
 export type Run = Rank & { profile?: string; falls: Rank[] };
 
 type Fields = { vendor: string; model?: string; effort?: string; speed?: string };
 
 export type Move = "model" | "effort" | "speed";
 
-// as its vendor lists it; null: its vendor doesn't tell
+// null: its vendor doesn't tell
 export type Model = { label: string; id: string; speeds: string[]; efforts: string[] | null; effort: string | null; window: number | null };
 
-// latest: the label each family stands for now
 export type Listed = { models: Model[]; latest: Record<string, string> };
 
 export type Fall = { vendor: Vendor; model: Choice; effort?: string; speed?: string };
 
 export type Allowed = { vendors: Vendor[]; hidden: string[]; profiles: Record<string, Fall[]> };
 
-// listed: by vendor, for one account; none: not listed yet
 export type Offer = Allowed & { listed: Partial<Record<Vendor, Listed>> };
 
 type Lists = { listed: Offer["listed"] };
@@ -74,7 +68,6 @@ export namespace Pick {
     return name.startsWith(LATEST) ? { $: "latest", family: name.slice(LATEST.length) } : { $: "exact", label: name };
   }
 
-  // an effort and a speed as a model has them, its own where it lacks one
   export function fit(model: Model | undefined, { effort, speed }: { effort: string | null; speed: string }): { effort: string | null; speed: string } {
     if (model === undefined) {
       return { effort, speed };
@@ -96,8 +89,6 @@ export namespace Pick {
     return name + " has no effort " + effort + (model.efforts === null || model.efforts.length === 0 ? ", nor any other" : "; one of " + model.efforts.join(", "));
   }
 
-  // what a vendor offers for a new pick: its families, then its models, none
-  // hidden nor one that stands for a hidden one
   export function models(vendors: Vendor[], { hidden, listed }: Shown): Array<[Vendor, Choice, Model]> {
     return vendors.flatMap((vendor) => {
       const { models, latest } = listed[vendor] ?? { models: [], latest: {} };
@@ -141,12 +132,10 @@ export namespace Pick {
     return hit === undefined ? null : hit[1];
   }
 
-  // opus as latest-opus, claude-sub:opus as claude-sub:latest-opus
   function latest(name: string): string {
     return name.replace(/([^:]*)$/, LATEST + "$1");
   }
 
-  // a pick with one part moved, or why not
   export function moved(from: Pick, move: Move, offer: Offer, to: string): Pick | string {
     if (move === "speed" && options(from, "speed", offer).length === 1) {
       return name(from) + " has no fast.";
@@ -157,8 +146,6 @@ export namespace Pick {
     return matched(from, move, offer, to) ?? untold(from, move, offer, to) ?? "No " + move + " " + to + (move === "effort" ? " on " + name(from) : "") + "; one of: " + parts(from, move, offer).join(", ") + ".";
   }
 
-  // what its vendor hasn't told is taken as given: a model of one not
-  // listed yet, an effort of a model whose levels it doesn't tell
   function untold(from: Pick, move: Move, offer: Offer, to: string): Pick | null {
     if (!/^[\w.:-]+$/.test(to)) {
       return null;
@@ -175,8 +162,6 @@ export namespace Pick {
     return [...new Set(options(pick, move, offer).map(([part]) => part))];
   }
 
-  // a pick on the model a name (opus, latest-opus or an exact one) is at
-  // its own vendor, else at another; null: none has it
   export function to_model(pick: Pick, to: string, offer: Offer): Pick | null {
     const all = models(offer.vendors, offer).filter(([, model]) => [to, latest(to)].includes(name({ model })));
     const hit = all.find(([v]) => v === pick.vendor) ?? all[0];
@@ -204,7 +189,6 @@ export namespace Pick {
     return text(sent(pick));
   }
 
-  // whether its model is offered is refused's to say
   export function parse(what: string, text: string, allowed: Allowed): Pick | string {
     const { more, ...given } = fields(text);
     return profile(text, { ...allowed, listed: {} }, null, SPEEDS[0]) ?? (more ? null : pick_of(given, allowed)) ?? what + " is no vendor:model:effort:speed or profile offered here: " + text;
@@ -218,8 +202,6 @@ export namespace Pick {
     return { vendor, model: choice(model), effort: effort || undefined, speed };
   }
 
-  // why a pick can't be made anew: its model isn't listed or is hidden, or
-  // lacks its effort or speed. What its vendor doesn't tell passes
   export function refused(pick: Omit<Fall, "effort"> & { effort?: string | null }, offer: Offer): string | null {
     if (offer.listed[pick.vendor] === undefined) {
       return null;
@@ -235,8 +217,6 @@ export namespace Pick {
     return pick.speed === undefined || row.speeds.includes(pick.speed) ? null : name(pick) + " has no speed " + pick.speed + "; one of " + row.speeds.join(", ");
   }
 
-  // a pick in Settings with one field changed, the others moved to what its
-  // vendor and model have
   export function mend(given: Required<Fields>, offer: Shown, profiles: string[]): string {
     const { vendor, model, effort, speed } = given;
     if (vendor === "" || profiles.includes(vendor)) {
@@ -265,8 +245,6 @@ export namespace Pick {
     return fall === undefined ? null : { vendor: fall.vendor, model: fall.model, ...fit(found(fall, offer), { effort: fall.effort ?? effort, speed: fall.speed ?? speed }), profile: key };
   }
 
-  // a pick the app asks for, or why it's refused; now: the one it's made
-  // from, whose model stays pickable
   export function read(x: SentPick, offer: Offer, now: Pick): Pick | string {
     const pick = kept(x, offer);
     if (pick === null) {
@@ -285,8 +263,6 @@ export namespace Pick {
     return x.profile === undefined ? pick_of(x, offer) : profile(x.profile, offer, x.effort || null, x.speed);
   }
 
-  // a saved pick, its model listed or not; def when its vendor or profile
-  // is gone
   export function load(saved: Saved | null, offer: Offer, def: Pick): Pick {
     return (saved === null ? null : kept(saved, offer)) ?? def;
   }

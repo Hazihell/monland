@@ -11,8 +11,6 @@ afterAll(down);
 
 type On = { k: Monhive; own: string; claude: string };
 
-// a server whose chat and summaries run on a pick, on one vendor; own: in
-// its credential there; claude: its Claude Code
 async function on(vendor: Vendor, model: string): Promise<On> {
   const claude = claude_at(path.join(fs.mkdtempSync(path.join(os.tmpdir(), "claude-")), "claude"), "7-1");
   const pick = vendor + ":" + model + ":low:slow";
@@ -27,7 +25,6 @@ async function lists(k: Monhive, method = "GET"): Promise<{ models: string[]; la
   return { models: row.models.map((m) => m.label), latest: row.latest, error: row.error };
 }
 
-// the model its vendor was asked for on a message
 async function ran(k: Monhive, text: string): Promise<string> {
   const said = text + " " + tag();
   await k.tell(said);
@@ -35,7 +32,6 @@ async function ran(k: Monhive, text: string): Promise<string> {
   return (await until("its call", async () => (await fake.seen(said))[0])).model;
 }
 
-// /model, as the app sends it; why it's refused, if it is
 function pick(k: Monhive, vendor: Vendor, model: string): Promise<unknown> {
   return new Promise((done) => {
     const ws = k.link();
