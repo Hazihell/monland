@@ -131,8 +131,8 @@ export function Timeline({ head }: { head: HTMLElement | null }): ReactNode {
   useEffect(() => {
     const id = setTimeout(() => setAbove(higher() >= 0), 400);
     return () => clearTimeout(id);
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- once per row count: higher reads the list as it is then
-  }, [count]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once per row count, and once the list has its box: higher reads the list as it is then
+  }, [count, view]);
   return (
     <>
       <MessageScrollerProvider defaultScrollPosition="end" scrollEdgeThreshold={NEAR}>
