@@ -90,7 +90,6 @@
   }
 }
 
-/* in this layer a button its caller places (absolute) keeps its place */
 @layer components {
   @media (pointer: coarse) {
     .touch-target {
