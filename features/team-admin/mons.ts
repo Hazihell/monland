@@ -8,6 +8,7 @@ import { looks_said } from "../../lib/looks.ts";
 import { Pick } from "../../lib/pick.ts";
 import * as config from "../../core/config/config.ts";
 import { Memory } from "../../core/memory/memory.ts";
+import { Models } from "../../core/model/model.ts";
 import { Setup } from "../../core/workspace/workspace.ts";
 import { Team, type Mon, Prompts } from "../../core/team/team.ts";
 import { tool_def, Tools } from "../../core/tools/tools.ts";
@@ -221,9 +222,10 @@ function edit_mon(there: Chat.Chat, x: unknown, by: Chat.Chat | null): Edited | 
   if (typeof wanted === "string") {
     return wanted;
   }
+  const offer = Models.offer(fields.account);
   let pick = there.pick;
   for (const move of ["model", "effort"] as const) {
-    const to = sent[move] === undefined ? pick : Pick.moved(pick, move, Chat.offered(there), text_of(sent[move]).trim());
+    const to = sent[move] === undefined ? pick : Pick.moved(pick, move, offer, text_of(sent[move]).trim());
     if (typeof to === "string") {
       return to;
     }

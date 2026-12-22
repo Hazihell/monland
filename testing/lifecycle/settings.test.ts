@@ -1,5 +1,9 @@
 import { afterAll, expect, test } from "bun:test";
-import { chat, down, fake, ROOT, tag, Monhive, until } from "../rig.ts";
+import * as fs from "node:fs";
+import * as os from "node:os";
+import * as path from "node:path";
+import type { ModelsPage } from "../../protocol/app.ts";
+import { account_signed, chat, claude_at, down, fake, ROOT, tag, Monhive, until } from "../rig.ts";
 
 afterAll(down);
 
@@ -63,6 +67,25 @@ test.concurrent("a mon's change of what only the owner changes, or to a model no
 test.concurrent("a mon makes another with the mons tool, the answer naming it with its about line once", async () => {
   const k = await Monhive.up();
   expect(await tool_call(k, { action: "create", name: "Heron", about: "Watches the herons." }, "mons")).toBe("Made Heron: Watches the herons. Message it to brief it.");
+});
+
+test.concurrent("an edit of a mon's Claude account and model checks the model against what the new account lists", async () => {
+  const claude = claude_at(path.join(fs.mkdtempSync(path.join(os.tmpdir(), "claude-")), "claude"), "7-1");
+  const pick = "claude-sub:haiku-7.1:low:slow";
+  const k = await Monhive.up({ vendors: "claude-sub", default_model: pick, summary_model: pick, claude });
+  const work = tag();
+  account_signed(path.join(k.dir, "claude-work"), work);
+  await fake.list("claude-sub", k.own, ["claude-opus-7-0"]);
+  await fake.list("claude-sub", work, ["claude-opus-6-9"]);
+  await until("both lists", async () => {
+    const { lists } = (await k.api("POST", "/api/models")).json as ModelsPage;
+    return JSON.stringify(lists).includes("opus-7.0") && JSON.stringify(lists).includes("opus-6.9");
+  });
+
+  const { name } = await shown(k);
+  const edit = (model: string) => tool_call(k, { action: "edit", name, account: "work", model }, "mons");
+  expect(await edit("opus-7.0")).toStartWith("error: No model opus-7.0; one of: ");
+  expect(await edit("opus-6.9")).toBe("Edited " + name + ":\naccount: personal → work\nmodel: claude-sub:haiku-7.1 → claude-sub:opus-6.9");
 });
 
 test.concurrent("a mon's settings change with null for a setting, its own or the owner's, changes the rest", async () => {

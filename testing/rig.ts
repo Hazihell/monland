@@ -456,8 +456,8 @@ export async function flags_asked(home: string): Promise<boolean> {
 }
 
 // another Claude account's folder (Config.claude_dir), signed in
-export function account_signed(dir: string): string {
-  claude_signed(dir, path.join(dir, ".claude.json"), crypto.randomUUID().slice(0, 8));
+export function account_signed(dir: string, own = crypto.randomUUID().slice(0, 8)): string {
+  claude_signed(dir, path.join(dir, ".claude.json"), own);
   return dir;
 }
 
