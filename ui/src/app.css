@@ -417,7 +417,7 @@
     text-wrap: pretty;
   }
   /* an empty chat says it in its middle */
-  .paned:has(.talk-empty) .mast p {
+  .paned:has([data-about]) .mast p {
     height: 1lh;
     visibility: hidden;
   }
@@ -997,13 +997,6 @@
     left: 50%;
     translate: -50% 0;
     pointer-events: none;
-  }
-  .talk-empty {
-    width: min(36ch, 100% - 2 * var(--side));
-    color: var(--mid);
-    font-size: 0.9375rem;
-    text-align: center;
-    text-wrap: balance;
   }
   .top-end {
     display: flex;

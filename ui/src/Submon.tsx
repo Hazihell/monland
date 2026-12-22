@@ -17,7 +17,7 @@ import { Back } from "./Back.tsx";
 import { Hint } from "./Hint.tsx";
 import {
   Alert, AlertDescription, AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader,
-  AlertDialogTitle, AlertTitle, Badge, Button, buttonVariants, Card, CardContent, Collapsible, CollapsibleContent, CollapsibleTrigger, InputGroup,
+  AlertDialogTitle, AlertTitle, Badge, Button, buttonVariants, Card, CardContent, Collapsible, CollapsibleContent, CollapsibleTrigger, Empty, EmptyDescription, InputGroup,
   InputGroupAddon, InputGroupButton, InputGroupText, InputGroupTextarea, Marker, MarkerContent, ToggleGroup, ToggleGroupItem,
 } from "./kit/kit.ts";
 import { note, show } from "./monhive.ts";
@@ -368,7 +368,7 @@ export function SubmonPage({ mon, id }: { mon: string; id: string }): ReactNode 
     return (
       <section className="page">
         <header className="head"><Back to={"/m/" + mon + "/running"} label="Back to what runs" /><h1>Submon</h1></header>
-        <p className="empty">This submon is gone: archived, or never was.</p>
+        <Empty><EmptyDescription>This submon is gone: archived, or never was.</EmptyDescription></Empty>
       </section>
     );
   }

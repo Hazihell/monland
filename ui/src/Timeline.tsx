@@ -4,7 +4,7 @@ import { cn } from "cn";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { Hint } from "./Hint.tsx";
-import { Button, MessageScroller, MessageScrollerButton, MessageScrollerContent, MessageScrollerProvider, MessageScrollerViewport } from "./kit/kit.ts";
+import { Button, Empty, EmptyDescription, MessageScroller, MessageScrollerButton, MessageScrollerContent, MessageScrollerProvider, MessageScrollerViewport } from "./kit/kit.ts";
 import { holds, useMonhive } from "./monhive.ts";
 import { items_of, rose_keep, Row, useWork, type Item } from "./Rows.tsx";
 
@@ -171,7 +171,7 @@ export function Timeline({ head }: { head: HTMLElement | null }): ReactNode {
           <MessageScrollerButton size="icon-lg" aria-label="Latest messages" onClick={(ev) => { ev.preventDefault(); down(); }}><ArrowDownIcon /></MessageScrollerButton>
         </MessageScroller>
       </MessageScrollerProvider>
-      {count === 0 && about !== "" ? <p className="talk-empty below">{about}</p> : null}
+      {count === 0 && about !== "" ? <Empty data-about className="pointer-events-none absolute inset-x-0 top-[calc(var(--head-top)+6.75rem)] px-(--side) py-0"><EmptyDescription className="max-w-[36ch]">{about}</EmptyDescription></Empty> : null}
     </>
   );
 }
