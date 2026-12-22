@@ -1,5 +1,5 @@
 import { ArrowDownIcon, ArrowUpIcon, CaretDownIcon, XIcon } from "@phosphor-icons/react";
-import { Fragment, useEffect, useId, useState, type ReactNode } from "react";
+import { Fragment, useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { create } from "zustand";
 import { err_why } from "../../lib/err.ts";
 import { is_vendor, Pick, VENDORS, type Choice, type Shown, type Vendor } from "../../lib/pick.ts";
@@ -263,7 +263,7 @@ function Lists(): ReactNode {
   return (
     <div className="set">
       <span>Model lists<small>Read daily, and when a sign-in, a key or an installed CLI changes.</small></span>
-      <button type="button" className="pillbtn small end" disabled={asked} onClick={refresh}>{asked ? "Refreshing…" : "Refresh"}</button>
+      <button type="button" className="pillbtn small end" onClick={refresh}>{asked ? "Refreshing…" : "Refresh"}</button>
       <div className="lists">
         {lists.map((l) => (
           <details key={l.vendor + "/" + l.account}>
@@ -275,6 +275,20 @@ function Lists(): ReactNode {
           </details>
         ))}
       </div>
+    </div>
+  );
+}
+
+function Chooser({ label, verb, groups, onPick }: { label: string; verb: string; groups: Array<[string, Array<[string, string]>]>; onPick: (x: string) => void }): ReactNode {
+  const select = useRef<HTMLSelectElement>(null);
+  const [x, setX] = useState("");
+  return (
+    <div className="flex items-center gap-2">
+      <select ref={select} className="field" aria-label={label} value={x} onChange={(ev) => setX(ev.target.value)}>
+        <option value="">{label}</option>
+        {groups.map(([name, all]) => <optgroup key={name} label={name}>{all.map(([value, text]) => <option key={value} value={value}>{text}</option>)}</optgroup>)}
+      </select>
+      <button type="button" className="pillbtn small" disabled={x === ""} onClick={() => { onPick(x); setX(""); select.current?.focus(); }}>{verb}</button>
     </div>
   );
 }
@@ -298,12 +312,7 @@ function Hidden(): ReactNode {
           ))}
         </ul>
       )}
-      {groups.size === 0 ? null : (
-        <select className="field" aria-label="Hide a model" value="" onChange={(ev) => ev.target.value !== "" && flip(s, "hidden_models", ev.target.value, true)}>
-          <option value="">Hide a model</option>
-          {[...groups].map(([vendors, models]) => <optgroup key={vendors} label={vendors}>{models.map(([x]) => <option key={x} value={x}>{x}</option>)}</optgroup>)}
-        </select>
-      )}
+      {groups.size === 0 ? null : <Chooser label="Hide a model" verb="Hide" groups={[...groups].map(([vendors, models]) => [vendors, models.map(([x]) => [x, x])])} onPick={(x) => flip(s, "hidden_models", x, true)} />}
       <Err at="hidden_models" />
     </div>
   );
@@ -348,7 +357,7 @@ function Picked({ at }: { at: string }): ReactNode {
               ? levels.levels.length === 0 ? null : choose("Effort", effort, [["", "Default"], ...plain(levels.levels)], effort + " (not offered)", (x) => put({ effort: x }))
               : (
                 <>
-                  <input className="field" aria-label="Effort" list={id} placeholder="Default effort" autoComplete="off" autoCapitalize="off" spellCheck={false} value={effort} onChange={(ev) => put({ effort: ev.target.value.replace(/[^\w.-]/g, "") }, false)} onBlur={soon} />
+                  <input className="field" aria-label="Effort" list={id} placeholder="Default effort" autoComplete="off" autoCapitalize="off" spellCheck={false} value={effort} onChange={(ev) => put({ effort: Pick.effort_text(ev.target.value) }, false)} onBlur={soon} />
                   <datalist id={id}>{levels.levels.map((x) => <option key={x} value={x} />)}</datalist>
                 </>
               )}
@@ -423,12 +432,7 @@ function Profiles(): ReactNode {
                 </li>
               ))}
             </ol>
-            {left.length === 0 ? null : (
-              <select className="field" aria-label="Add model" value="" onChange={(ev) => ev.target.value !== "" && edit(i, (l) => [...l, ev.target.value])}>
-                <option value="">Add model</option>
-                {[...new Set(left.map(([v]) => v))].map((v) => <optgroup key={v} label={v}>{left.filter(([of]) => of === v).map(([, model]) => <option key={Pick.name({ model })} value={Pick.vendor_model({ vendor: v, model })}>{Pick.title({ vendor: v, model }, offer)}</option>)}</optgroup>)}
-              </select>
-            )}
+            {left.length === 0 ? null : <Chooser label="Add model" verb="Add" groups={[...Map.groupBy(left, ([v]) => v)].map(([v, all]) => [v, all.map(([, model]) => [Pick.vendor_model({ vendor: v, model }), Pick.title({ vendor: v, model }, offer)])])} onPick={(x) => edit(i, (l) => [...l, x])} />}
           </div>
         );
       })}

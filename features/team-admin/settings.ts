@@ -181,7 +181,7 @@ export namespace Settings {
       const text = err_why(err);
       const key = err instanceof BadSetting ? err.key : undefined;
       const pick = key === "default_model" || key === "summary_model";
-      const error = pick && text.startsWith(key + " is no ") ? config.config_value(file, key) + " isn't offered by the vendors and models checked: pick another." : key === "vendors" ? "There is no vendor " + text.replace(/^vendors can't offer /, "") + "." : text + ".";
+      const error = pick && text.startsWith(key + " is no ") ? config.config_value(file, key) + " isn't offered by the vendors checked: pick another." : key === "vendors" ? "There is no vendor " + text.replace(/^vendors can't offer /, "") + "." : text + ".";
       return { error, key };
     }
   }

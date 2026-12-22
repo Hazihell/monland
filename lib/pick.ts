@@ -120,6 +120,10 @@ export namespace Pick {
     return effort === null || model.efforts === null || model.efforts.includes(effort);
   }
 
+  export function effort_text(typed: string): string {
+    return typed.replace(/[^\w.-]/g, "");
+  }
+
   function no_effort(name: string, model: Model, effort: string): string {
     return name + " has no effort " + effort + (model.efforts === null || model.efforts.length === 0 ? ", nor any other" : "; one of " + model.efforts.join(", "));
   }
@@ -217,7 +221,7 @@ export namespace Pick {
 
   export function fields(text: string): Fields & { more: boolean } {
     const [vendor, model, effort, speed, ...more] = text.split(":");
-    return { vendor, model, effort, speed, more: more.length > 0 };
+    return { vendor, model, effort: effort === UNSET ? "" : effort, speed, more: more.length > 0 };
   }
 
   export function vendor_model(pick: { vendor: Vendor; model: Choice }): string {

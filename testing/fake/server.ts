@@ -423,7 +423,7 @@ function models(url: URL, req: Request): Promise<Response> | null {
         has_more: false, first_id: models.at(0) ?? null, last_id: models.at(-1) ?? null,
       }));
     case "api.anthropic.com/api/claude_cli/bootstrap":
-      return answer("claude-sub", (models) => ({ client_data: {}, additional_model_options: models.map((model) => ({ model, name: model, description: "Made up." })) }));
+      return answer("claude-sub", (models) => ({ client_data: {}, additional_model_options: models.map((model) => ({ model, name: shown(model).replace("Claude ", ""), description: "Made up." })) }));
     case "api.openai.com/v1/models":
       return answer("openai-api", (models) => ({ object: "list", data: models.map((id, k) => ({ id, object: "model", created: 1900000000 - k, owned_by: "system" })) }));
     case "chatgpt.com/backend-api/codex/models":

@@ -2,6 +2,7 @@ import { ArrowUpIcon, CaretDownIcon, CheckIcon, FileIcon, ListChecksIcon, Microp
 import { useEffect, useId, useRef, useState, type ClipboardEvent, type KeyboardEvent, type MouseEvent, type ReactNode } from "react";
 import * as View from "./view.ts";
 import type { Slash } from "../../protocol/app.ts";
+import { Pick } from "../../lib/pick.ts";
 import { ext_kind, media_ext, media_kind, size_show } from "../../lib/media.ts";
 import { get, parse, str } from "../../lib/json.ts";
 import { useStep } from "./Back.tsx";
@@ -125,8 +126,8 @@ function Meter({ stream }: { stream: MediaStream }): ReactNode {
 function Level(): ReactNode {
   const [text, setText] = useState("");
   const set = () => {
-    if (text.trim() !== "") {
-      act({ $: "Move", move: "effort", to: text.trim() });
+    if (text !== "") {
+      act({ $: "Move", move: "effort", to: text });
       setText("");
     }
   };
@@ -139,8 +140,8 @@ function Level(): ReactNode {
   };
   return (
     <div className="level">
-      <input className="field" aria-label="Other effort" placeholder="Other effort" autoComplete="off" autoCapitalize="off" spellCheck={false} enterKeyHint="done" value={text} onChange={(ev) => setText(ev.target.value)} onKeyDown={key} />
-      {text.trim() === "" ? null : <button type="button" className="pillbtn small" onClick={set}>Set</button>}
+      <input className="field" aria-label="Other effort" placeholder="Other effort" autoComplete="off" autoCapitalize="off" spellCheck={false} enterKeyHint="done" value={text} onChange={(ev) => setText(Pick.effort_text(ev.target.value))} onKeyDown={key} />
+      {text === "" ? null : <button type="button" className="pillbtn small" onClick={set}>Set</button>}
     </div>
   );
 }

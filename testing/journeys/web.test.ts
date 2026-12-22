@@ -1123,6 +1123,7 @@ test.concurrent("a default model refused over its profile stays, and is said to 
   expect(await refused.count()).toBe(1);
   await page.getByRole("button", { name: "Delete" }).last().click();
   await page.getByRole("combobox", { name: "Add model" }).selectOption({ label: "gpt-9-vega" });
+  await page.getByRole("button", { name: "Add", exact: true }).click();
   await until("the profile and the default saved", async () => (await saved()).join(" ") === "on mine mine");
 
   let go = () => {};
@@ -1209,7 +1210,10 @@ test.concurrent("Settings refreshes the lists and says when one failed, offers w
   await page.getByText(/^2 models, read /).waitFor();
   expect(await options()).toEqual(["opus-7.1 (not listed now)", "Default: Claude Opus 7.2", "Opus, latest: 7.2", "Haiku, latest: 7.1", "opus-7.2", "haiku-7.1"]);
 
-  await page.getByRole("combobox", { name: "Hide a model" }).selectOption("haiku-7.1");
+  const hide = page.getByRole("combobox", { name: "Hide a model" });
+  await hide.press("ArrowDown");
+  await hide.selectOption("haiku-7.1");
+  await page.getByRole("button", { name: "Hide", exact: true }).tap();
   await until("the model hidden", async () => (await saved("hidden_models")) === "haiku-7.1");
   expect(await options()).toEqual(["opus-7.1 (not listed now)", "Default: Claude Opus 7.2", "Opus, latest: 7.2", "opus-7.2"]);
   await page.getByRole("button", { name: "Show haiku-7.1" }).tap();
@@ -1220,11 +1224,21 @@ test.concurrent("Settings refreshes the lists and says when one failed, offers w
   await effort.blur();
   await until("the default's effort saved", async () => (await saved("default_model")) === "claude-api:opus-7.1:high:slow");
   await page.getByRole("combobox", { name: "Add model" }).selectOption({ label: "Opus, latest: 7.2" });
+  await page.getByRole("button", { name: "Add", exact: true }).tap();
   await until("the profile saved", async () => JSON.stringify((await k.api("GET", "/api/settings")).json).includes("\"best\":[\"" + pick + "\",\"claude-api:latest-opus\"]"));
 
   await fake.list("claude-api", key, null);
   await refresh.tap();
   await page.getByText(/^Couldn't be listed: HTTP 500\. Still using the 2 models read .+\.$/).waitFor();
   expect(await options()).toContain("opus-7.2");
+
+  const other = "sk-ant-api03-test-" + tag();
+  await fake.list("claude-api", other, ["claude-opus-7-3"], 1500);
+  const box = page.getByRole("textbox", { name: "Anthropic key" });
+  await box.fill(other);
+  await box.blur();
+  await page.getByText("Reading its list…").waitFor();
+  await page.getByText(/^1 model, read /).waitFor();
+  expect(await options()).toContain("Opus, latest: 7.3");
   await k.kill();
 });

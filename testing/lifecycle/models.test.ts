@@ -20,9 +20,9 @@ async function on(vendor: Vendor, model: string): Promise<On> {
   return { k, own: vendor === "claude-api" ? key : k.own, claude };
 }
 
-async function lists(k: Monhive, method = "GET"): Promise<{ models: string[]; latest: Record<string, string>; error: string | null }> {
+async function lists(k: Monhive, method = "GET"): Promise<{ models: string[]; names: string[]; latest: Record<string, string>; error: string | null }> {
   const { lists: [row] } = (await k.api(method, "/api/models")).json as ModelsPage;
-  return { models: row.models.map((m) => m.label), latest: row.latest, error: row.error };
+  return { models: row.models.map((m) => m.label), names: row.models.map((m) => m.name), latest: row.latest, error: row.error };
 }
 
 async function ran(k: Monhive, text: string): Promise<string> {
@@ -47,27 +47,27 @@ function pick(k: Monhive, vendor: Vendor, model: string): Promise<unknown> {
   });
 }
 
-type Case = { vendor: Vendor; family: string; was: [string, string]; now: [string, string]; release: (at: On) => Promise<void> };
+type Case = { vendor: Vendor; family: string; was: [string, string]; now: [string, string]; name: string; release: (at: On) => Promise<void> };
 
 const CASES: Case[] = [
-  { vendor: "claude-api", family: "opus", was: ["opus-7.1", "claude-opus-7-1"], now: ["opus-7.2", "claude-opus-7-2"], release: ({ own }) => fake.list("claude-api", own, ["claude-opus-7-2", "claude-opus-7-1"]) },
-  { vendor: "openai-api", family: "default", was: ["gpt-9-vega", "gpt-9-vega"], now: ["gpt-10-rigel", "gpt-10-rigel"], release: ({ own }) => fake.list("openai-api", own, ["gpt-10-rigel", "gpt-9-vega"]) },
+  { vendor: "claude-api", family: "opus", was: ["opus-7.1", "claude-opus-7-1"], now: ["opus-7.2", "claude-opus-7-2"], name: "Claude Opus 7.1", release: ({ own }) => fake.list("claude-api", own, ["claude-opus-7-2", "claude-opus-7-1"]) },
+  { vendor: "openai-api", family: "default", was: ["gpt-9-vega", "gpt-9-vega"], now: ["gpt-10-rigel", "gpt-10-rigel"], name: "gpt-9-vega", release: ({ own }) => fake.list("openai-api", own, ["gpt-10-rigel", "gpt-9-vega"]) },
   {
-    vendor: "claude-sub", family: "opus", was: ["opus-7.1", "claude-opus-7-1"], now: ["opus-7.2", "claude-opus-7-2"], release: ({ own, claude }) => {
+    vendor: "claude-sub", family: "opus", was: ["opus-7.1", "claude-opus-7-1"], now: ["opus-7.2", "claude-opus-7-2"], name: "Opus 7.1", release: ({ own, claude }) => {
       claude_at(claude, "7-2");
       return fake.list("claude-sub", own, ["claude-opus-7-1"]);
     },
   },
   {
     // (Codex keeps its list for 5 minutes, which this ends)
-    vendor: "openai-sub", family: "default", was: ["gpt-9-vega", "gpt-9-vega"], now: ["gpt-10-rigel", "gpt-10-rigel"], release: ({ own, k }) => {
+    vendor: "openai-sub", family: "default", was: ["gpt-9-vega", "gpt-9-vega"], now: ["gpt-10-rigel", "gpt-10-rigel"], name: "GPT-9-Vega", release: ({ own, k }) => {
       fs.rmSync(path.join(k.dir, "codex", "models_cache.json"), { force: true });
       return fake.list("openai-sub", own, ["gpt-10-rigel", "gpt-9-vega"]);
     },
   },
 ];
 
-test.concurrent.each(CASES)("$vendor: a model it starts listing is offered, picked and run with no restart; its family's latest moves to it, an exact pick stays", async ({ vendor, family, was, now, release }) => {
+test.concurrent.each(CASES)("$vendor: a model it starts listing is offered, picked and run with no restart; its family's latest moves to it, an exact pick stays; each has its vendor's name for it", async ({ vendor, family, was, now, name, release }) => {
   const at = await on(vendor, "latest-" + family);
   const { k } = at;
   expect((await lists(k)).models).not.toContain(now[0]);
@@ -77,6 +77,7 @@ test.concurrent.each(CASES)("$vendor: a model it starts listing is offered, pick
   const listed = await lists(k, "POST");
   expect(listed.models).toContain(now[0]);
   expect(listed.latest[family]).toBe(now[0]);
+  expect(listed.names[listed.models.indexOf(was[0])]).toBe(name);
 
   expect(await ran(k, "latest")).toBe(now[1]);
   expect(await pick(k, vendor, was[0])).toBeUndefined();
@@ -121,7 +122,7 @@ test.concurrent("a list that fails, comes empty or takes long leaves the last on
   const known = ["gpt-9-vega", "gpt-9-lyra"];
   for (const [models, why] of [[null, "HTTP 500"], [[], "it listed none"], ["garbled", "its answer is no list of models"]] as const) {
     await fake.list("openai-api", own, typeof models === "string" ? models : models && []);
-    expect(await lists(k, "POST")).toEqual({ models: known, latest: { default: "gpt-9-vega" }, error: why });
+    expect(await lists(k, "POST")).toMatchObject({ models: known, latest: { default: "gpt-9-vega" }, error: why });
   }
 
   await fake.list("openai-api", own, ["gpt-10-rigel"], 15000);
