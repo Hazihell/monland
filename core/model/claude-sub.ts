@@ -20,6 +20,8 @@ import { Listing } from "./listing.ts";
 
 const SUMS = 4;
 
+const LIST_SETTLE = 2e3;
+
 // not WebFetch: except on a few docs sites, it hands Claude a second
 // model's answer about the page (fetched by this computer), not the page
 const WEB = ["WebSearch"];
@@ -188,9 +190,9 @@ export namespace ClaudeSub {
   };
 
   // a family its aliases name (opus, default) comes as the model each
-  // stands for, which has no row of its own while it's an alias's. With its
-  // settings over stdin, Claude Code (2.1.354) answers before it has asked
-  // for the models its account got since its last run
+  // stands for, which has no row of its own while it's an alias's. Claude
+  // Code (2.1.354) may answer before it has read the models its account got
+  // since its last run, so it's asked again once it has had time to
   export const listing: Listing = {
     account  : (claude) => claude || config.PERSONAL,
     accounts : config.claude_accounts,
@@ -207,9 +209,11 @@ export namespace ClaudeSub {
       const abortController = new AbortController();
       signal.addEventListener("abort", () => abortController.abort(), { once: true });
       const box = inbox();
-      const q = query({ prompt: box.read(), options: { abortController, env: env(dir), cwd: dir, tools: [], settingSources: [], persistSession: false, settings: { disableClaudeAiConnectors: true }, settingsDelivery: "argv", pathToClaudeCodeExecutable: bin() } });
+      const q = query({ prompt: box.read(), options: { abortController, env: env(dir), cwd: dir, tools: [], settingSources: [], persistSession: false, settings: { disableClaudeAiConnectors: true }, pathToClaudeCodeExecutable: bin() } });
       try {
-        const rows = (await q.supportedModels()).map((row) => ({ ...row, id: row.resolvedModel ?? row.value }));
+        await q.initializationResult();
+        await Bun.sleep(LIST_SETTLE);
+        const rows = (await q.reinitialize()).models.map((row) => ({ ...row, id: row.resolvedModel ?? row.value }));
         const models = new Map(rows.map((row): [string, Model] => [row.id, { label: Anthropic.label(row.id), id: row.id, speeds: ["slow"], efforts: row.supportsEffort === true ? row.supportedEffortLevels ?? null : [], effort: null, window: null }]));
         return { models: [...models.values()], latest: Object.fromEntries(rows.filter((row) => row.value !== row.id).map((row) => [row.value, Anthropic.label(row.id)])) };
       } finally {

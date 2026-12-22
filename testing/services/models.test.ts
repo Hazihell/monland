@@ -54,6 +54,6 @@ test("a window neither its vendor nor a run told is guessed at 200k, and is the 
   expect(Models.window(vega)).toEqual({ tokens: 200000, guessed: true });
   Models.learn("openai-api", "gpt-9-vega", 258400);
   expect(Models.window(vega)).toEqual({ tokens: 258400, guessed: false });
-  expect(Models.window(pick("openai-sub", "gpt-9-vega"))).toEqual({ tokens: 272000, guessed: false });
+  expect(Models.window(pick("openai-sub", "gpt-9-vega"))).toEqual({ tokens: 258400, guessed: false });
   expect(Models.window(pick("claude-api", "opus-7.1"))).toEqual({ tokens: 1000000, guessed: false });
 });

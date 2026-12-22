@@ -123,7 +123,7 @@ const ROWS = z.object({ data: z.array(z.object({
 // doesn't
 const CATALOG = "models_cache.json";
 
-const WINDOWS = z.object({ models: z.array(z.object({ slug: z.string(), context_window: COUNT })) });
+const WINDOWS = z.object({ models: z.array(z.object({ slug: z.string(), context_window: COUNT, effective_context_window_percent: COUNT })) });
 
 // the app-server: a request and its result, a notification, and why it
 // ended once it has
@@ -367,7 +367,7 @@ export namespace Codex {
 
   function windows(home: string): Map<string, number> {
     try {
-      return new Map(read_json(path.join(home, CATALOG), WINDOWS)?.models.flatMap(({ slug, context_window }) => (context_window ? [[slug, context_window]] : [])));
+      return new Map(read_json(path.join(home, CATALOG), WINDOWS)?.models.flatMap(({ slug, context_window: whole, effective_context_window_percent: part }) => (whole ? [[slug, Math.floor(whole * (part ?? 100) / 100)]] : [])));
     } catch {
       return new Map();
     }
