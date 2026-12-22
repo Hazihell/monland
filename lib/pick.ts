@@ -68,9 +68,9 @@ export namespace Pick {
     return model.$ === "latest" ? at(latest[model.family], models) : at(model.label, models) ?? at(latest[model.label], models);
   }
 
-  // a label with no date is the earliest's: a later one came after it was picked
   export function at(label: string | undefined, models: Model[]): Model | undefined {
-    return models.find((m) => m.label === label) ?? models.filter((m) => undated(m.label) === label).sort((a, b) => a.label.localeCompare(b.label)).at(0);
+    const [earliest] = models.filter((m) => undated(m.label) === label).sort((a, b) => a.label.localeCompare(b.label));
+    return models.find((m) => m.label === label) ?? earliest;
   }
 
   function undated(label: string): string {

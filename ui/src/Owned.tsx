@@ -305,7 +305,6 @@ function Hidden(): ReactNode {
   const left = new Set(Pick.models(VENDORS, offer).flatMap(([, model]) => (model.$ === "exact" ? [model.label] : [])));
   const groups = Map.groupBy(left, (x) => lister(x).join(", "));
   const row = useRef<HTMLDivElement>(null);
-  // the button pressed, or the select, may be gone with it
   const put = (x: string, hide: boolean) => {
     const at = offer.hidden.indexOf(x);
     flushSync(() => flip(s, "hidden_models", x, hide));

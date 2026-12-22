@@ -153,7 +153,7 @@ export namespace SubmonTool {
     }
     const script = by.as === "script" ? by.token : null;
     const lead = by.as === "submon" ? by.id : null;
-    await listed(mon, args.tasks ?? []);
+    await lists_read(mon, args.tasks ?? []);
     const tasks = checked(mon, args.tasks ?? [], script, lead);
     if (typeof tasks === "string") {
       return { text: tasks, fail: true };
@@ -277,11 +277,7 @@ export namespace SubmonTool {
     return typeof to === "string" ? to.replace(/\.$/, "") : null;
   }
 
-  // the mon's pick with the task's model and effort (an effort its model
-  // doesn't have: its model's default); null: its model isn't offered
-  // the lists its tasks' models are checked against: another vendor's is
-  // waited for only by a task naming a model its mon's own doesn't list
-  async function listed(mon: MonId, tasks: TaskGiven[]): Promise<void> {
+  async function lists_read(mon: MonId, tasks: TaskGiven[]): Promise<void> {
     const base = HOOKS.pick(mon);
     if (base === null) {
       return;
@@ -293,6 +289,8 @@ export namespace SubmonTool {
     }
   }
 
+  // the mon's pick with the task's model and effort (an effort its model
+  // doesn't have: its model's default); null: its model isn't offered
   function picked(base: Pick, role: Role, offer: Offer): Pick | null {
     const on = role.model === null ? base : Pick.to_model(base, role.model, offer);
     const to = on === null || role.effort === null ? on : Pick.moved(on, "effort", offer, role.effort);

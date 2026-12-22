@@ -54,7 +54,7 @@ export namespace Models {
 
   function save(): void {
     write_whole(FILE, JSON.stringify(store()) + "\n");
-    light();
+    summary_families();
     STATE.changed();
   }
 
@@ -62,12 +62,12 @@ export namespace Models {
     STATE.changed = changed;
     config.RELOADED.add(check);
     setInterval(check, CHECK).unref();
-    light();
+    summary_families();
     void refresh();
   }
 
-  function light(): void {
-    config.config_light(Object.fromEntries(VENDORS.flatMap((vendor) => {
+  function summary_families(): void {
+    config.config_summary_families(Object.fromEntries(VENDORS.flatMap((vendor) => {
       const lists = kept(vendor, LISTINGS[vendor].accounts());
       const family = LISTINGS[vendor].light;
       return family !== null && lists.length > 0 && lists.every(({ latest }) => latest[family] !== undefined) ? [[vendor, family]] : [];

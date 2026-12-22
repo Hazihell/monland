@@ -146,7 +146,7 @@ let FOLLOWED = config_usable().join();
 
 let KEPT: string[] = [];
 
-let LIGHT: Partial<Record<Vendor, string>> = {};
+let SUMMARY_FAMILIES: Partial<Record<Vendor, string>> = {};
 
 export const RELOADED = new Set<() => void>();
 
@@ -208,7 +208,7 @@ export function config_default(file: File, key: SettingKey): string {
     case "default_model":
     case "summary_model": {
       const vendor = config_default_vendor(file);
-      return vendor === undefined ? def : default_text(vendor, key === "summary_model" ? LIGHT[vendor] : undefined);
+      return vendor === undefined ? def : default_text(vendor, key === "summary_model" ? SUMMARY_FAMILIES[vendor] : undefined);
     }
     default: {
       return def;
@@ -240,12 +240,11 @@ export function config_keep(vendors: string[]): void {
   config_again();
 }
 
-// light: by vendor, the family a summary model never set runs on
-export function config_light(light: typeof LIGHT): void {
-  if (JSON.stringify(light) === JSON.stringify(LIGHT)) {
+export function config_summary_families(families: typeof SUMMARY_FAMILIES): void {
+  if (JSON.stringify(families) === JSON.stringify(SUMMARY_FAMILIES)) {
     return;
   }
-  LIGHT = light;
+  SUMMARY_FAMILIES = families;
   config_again();
 }
 
