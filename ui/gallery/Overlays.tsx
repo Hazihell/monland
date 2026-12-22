@@ -1,15 +1,17 @@
 import { ArchiveIcon, BrainIcon, GearSixIcon, ListChecksIcon } from "@phosphor-icons/react";
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import {
   AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader,
   AlertDialogTitle, AlertDialogTrigger, Button, Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle,
-  DialogTrigger, Drawer, DrawerClose, DrawerContent, DrawerDescription, DrawerFooter, DrawerHeader, DrawerTitle, DrawerTrigger, DropdownMenu,
+  Drawer, DrawerContent, DrawerFooter, DrawerTitle, DropdownMenu,
   DropdownMenuContent, DropdownMenuGroup, DropdownMenuItem, DropdownMenuLabel, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuSeparator,
   DropdownMenuShortcut, DropdownMenuTrigger, Field, FieldLabel, Input, Tooltip, TooltipContent, TooltipTrigger, toast,
 } from "../src/kit/kit.ts";
 import { Line, Piece } from "./Piece.tsx";
 
 export function Overlays(): ReactNode {
+  const [dialog, setDialog] = useState(false);
+  const [drawer, setDrawer] = useState(false);
   return (
     <>
       <Piece name="dropdown-menu">
@@ -40,8 +42,8 @@ export function Overlays(): ReactNode {
         </Line>
       </Piece>
       <Piece name="dialog">
-        <Dialog>
-          <DialogTrigger render={<Button variant="outline" />}>Open dialog</DialogTrigger>
+        <Button variant="outline" onClick={() => setDialog(true)}>Open dialog</Button>
+        <Dialog open={dialog} onOpenChange={setDialog}>
           <DialogContent>
             <DialogHeader><DialogTitle>An earlier version</DialogTitle><DialogDescription>From 3 December, before the last change.</DialogDescription></DialogHeader>
             <p>Answer in short sentences.</p>
@@ -59,12 +61,12 @@ export function Overlays(): ReactNode {
         </AlertDialog>
       </Piece>
       <Piece name="drawer">
-        <Drawer showSwipeHandle>
-          <DrawerTrigger render={<Button variant="outline" />}>Open drawer</DrawerTrigger>
+        <Button variant="outline" onClick={() => setDrawer(true)}>Open drawer</Button>
+        <Drawer showSwipeHandle open={drawer} onOpenChange={setDrawer}>
           <DrawerContent>
-            <DrawerHeader><DrawerTitle>Edit the item</DrawerTitle><DrawerDescription>It stays on the list until it is done.</DrawerDescription></DrawerHeader>
+            <DrawerTitle className="px-4 pt-4">Edit the item</DrawerTitle>
             <Field className="p-4"><FieldLabel htmlFor="drawer-item">Item</FieldLabel><Input id="drawer-item" defaultValue="Book the flights" /></Field>
-            <DrawerFooter><Button>Save</Button><DrawerClose render={<Button variant="outline" />}>Cancel</DrawerClose></DrawerFooter>
+            <DrawerFooter><Button>Save</Button><Button variant="outline" onClick={() => setDrawer(false)}>Cancel</Button></DrawerFooter>
           </DrawerContent>
         </Drawer>
       </Piece>

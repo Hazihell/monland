@@ -3,7 +3,7 @@ import type { ReactNode } from "react";
 import {
   Button, Checkbox, Field, FieldContent, FieldDescription, FieldError, FieldGroup, FieldLabel, FieldLegend, FieldSet, Input, InputGroup,
   InputGroupAddon, InputGroupButton, InputGroupInput, InputGroupText, InputGroupTextarea, Label, NativeSelect, NativeSelectOptGroup,
-  NativeSelectOption, Slider, Spinner, Switch, Tabs, TabsContent, TabsList, TabsTrigger, Textarea, ToggleGroup, ToggleGroupItem, buttonVariants,
+  NativeSelectOption, Slider, Spinner, Switch, Tabs, TabsList, TabsTrigger, Textarea, ToggleGroup, ToggleGroupItem, buttonVariants,
 } from "../src/kit/kit.ts";
 import { Line, Piece } from "./Piece.tsx";
 
@@ -130,9 +130,6 @@ export function Controls(): ReactNode {
       <Piece name="tabs">
         <Tabs defaultValue="pins">
           <TabsList><TabsTrigger value="pins">Pins</TabsTrigger><TabsTrigger value="view">View</TabsTrigger><TabsTrigger value="tree">Tree</TabsTrigger><TabsTrigger value="off" disabled>Disabled</TabsTrigger></TabsList>
-          <TabsContent value="pins">What the mon keeps for good.</TabsContent>
-          <TabsContent value="view">What it reads at each turn.</TabsContent>
-          <TabsContent value="tree">All it remembers.</TabsContent>
         </Tabs>
         <Tabs defaultValue="pins">
           <TabsList variant="line"><TabsTrigger value="pins">Pins</TabsTrigger><TabsTrigger value="view">View</TabsTrigger></TabsList>

@@ -1,10 +1,10 @@
 import { CaretRightIcon, CloudSlashIcon, HandPalmIcon, PushPinIcon, StopIcon, TerminalWindowIcon, WarningIcon } from "@phosphor-icons/react";
 import type { ReactNode } from "react";
 import {
-  Alert, AlertAction, AlertDescription, AlertTitle, Avatar, AvatarFallback, AvatarImage, Badge, Button,
-  Card, CardAction, CardContent, CardDescription, CardFooter, CardHeader, CardTitle, Collapsible, CollapsibleContent, CollapsibleTrigger, Empty,
-  EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle, Item, ItemActions, ItemContent, ItemDescription, ItemGroup, ItemMedia,
-  ItemSeparator, ItemTitle, Kbd, KbdGroup, Progress, ProgressLabel, ProgressValue, Separator, Spinner, Table, TableBody, TableCell, TableHead,
+  Alert, AlertAction, AlertDescription, AlertTitle, Avatar, AvatarImage, Badge, Button,
+  Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle, Collapsible, CollapsibleContent, CollapsibleTrigger, Empty,
+  EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle, Item, ItemActions, ItemContent, ItemDescription, ItemMedia,
+  ItemTitle, Kbd, KbdGroup, Progress, Separator, Spinner, Table, TableBody, TableCell, TableHead,
   TableHeader, TableRow,
 } from "../src/kit/kit.ts";
 import { Line, Piece } from "./Piece.tsx";
@@ -20,18 +20,16 @@ export function Surfaces(): ReactNode {
             <CardAction><Badge variant="secondary"><HandPalmIcon />Waiting</Badge></CardAction>
           </CardHeader>
           <CardContent>The draft has both, side by side.</CardContent>
-          <CardFooter className="gap-2"><Button variant="outline">Blue</Button><Button variant="outline">Green</Button></CardFooter>
         </Card>
         <Card size="sm"><CardHeader><CardTitle>Small</CardTitle></CardHeader><CardContent>Less room around it.</CardContent></Card>
       </Piece>
       <Piece name="item">
-        <ItemGroup>
+        <div className="flex flex-col gap-3">
           <Item>
-            <ItemMedia><Avatar size="lg"><AvatarFallback>A</AvatarFallback></Avatar></ItemMedia>
+            <ItemMedia><Avatar size="lg"><AvatarImage src="/mark.svg" alt="" /></Avatar></ItemMedia>
             <ItemContent><ItemTitle>Atlas</ItemTitle><ItemDescription>The flights are booked, the hotel is next.</ItemDescription></ItemContent>
             <ItemActions><Badge>3</Badge></ItemActions>
           </Item>
-          <ItemSeparator />
           <Item variant="outline">
             <ItemMedia variant="icon"><TerminalWindowIcon /></ItemMedia>
             <ItemContent><ItemTitle>Outline</ItemTitle><ItemDescription>Running, 4m</ItemDescription></ItemContent>
@@ -43,12 +41,11 @@ export function Surfaces(): ReactNode {
             <ItemActions><CaretRightIcon /></ItemActions>
           </Item>
           <Item size="xs"><ItemContent><ItemTitle>Extra small</ItemTitle></ItemContent></Item>
-        </ItemGroup>
+        </div>
       </Piece>
       <Piece name="empty">
         <Empty>
           <EmptyHeader><EmptyMedia variant="icon"><HandPalmIcon /></EmptyMedia><EmptyTitle>Nothing waits on you</EmptyTitle><EmptyDescription>An answer, a decision or an approval a mon needs shows here.</EmptyDescription></EmptyHeader>
-          <EmptyContent><Button variant="outline">Back to your mons</Button></EmptyContent>
         </Empty>
       </Piece>
       <Piece name="alert">
@@ -60,13 +57,11 @@ export function Surfaces(): ReactNode {
       </Piece>
       <Piece name="avatar">
         <Line>
-          <Avatar size="sm"><AvatarFallback>A</AvatarFallback></Avatar>
-          <Avatar><AvatarImage src="/mark.svg" alt="" /><AvatarFallback>M</AvatarFallback></Avatar>
-          <Avatar size="lg"><AvatarFallback>A</AvatarFallback></Avatar>
+          {(["sm", "default", "lg"] as const).map((size) => <Avatar key={size} size={size}><AvatarImage src="/mark.svg" alt="" /></Avatar>)}
         </Line>
       </Piece>
       <Piece name="progress">
-        <Progress value={42}><ProgressLabel>Context</ProgressLabel><ProgressValue /></Progress>
+        <Progress value={42} aria-label="Context" />
         <Progress value={100} aria-label="Done" />
       </Piece>
       <Piece name="spinner"><Line><Spinner /><Spinner className="size-6" /></Line></Piece>
