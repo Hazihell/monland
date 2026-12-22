@@ -112,6 +112,19 @@ test.concurrent("a submon started on a family runs its latest as its mon's accou
   expect((await two.status("done")).model).toBe("opus-7.2");
 });
 
+test.concurrent("a submon on its mon's own vendor starts while another vendor's first list is still read, and one named a model of that vendor once it is", async () => {
+  const key = "sk-ant-api03-test-" + tag();
+  await fake.list("claude-api", key, ["claude-opus-7-1"], 4000);
+  const pick = "openai-api:gpt-9-vega::slow";
+  const k = await Monhive.up({ vendors: "openai-api,claude-api", default_model: pick, summary_model: pick }, ROOT, { anthropic: key });
+  const t = tag();
+  await k.submons({ task: t + ": own", name: "own", model: "gpt-9-lyra", memory: false });
+  const { lists: all } = (await k.api("GET", "/api/models")).json as ModelsPage;
+  expect(all.find((l) => l.vendor === "claude-api")).toMatchObject({ at: null, reading: true });
+  const [s] = await k.submons({ task: t + ": other", name: "other", model: "opus-7.1", memory: false });
+  expect((await s.status("done")).model).toBe("opus-7.1");
+});
+
 test.concurrent("a list that fails, comes empty or takes long leaves the last one in use, through a restart, and holds up neither the start nor a turn", async () => {
   const { k, own } = await on("openai-api", "latest-default");
   const known = ["gpt-9-vega", "gpt-9-lyra"];

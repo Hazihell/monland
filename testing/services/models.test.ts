@@ -25,9 +25,25 @@ test("before any list, a family runs as its vendor's own alias where it takes on
   expect(Models.run(pick("claude-sub", "opus-6.3")).model).toBe("claude-opus-6-3");
 });
 
-test("each vendor's models are listed as it starts, those that don't chat left out, and again once its key changes, with no refresh asked for", async () => {
+const key = (of: string) => {
+  save("keys.json", { anthropic: config.section("keys").anthropic, openai: "sk-proj-test-" + of });
+  config.config_reload();
+};
+
+test("a mon's first submons wait for the first list of the account it runs on, not for another vendor's", async () => {
+  const slow = tag();
+  key(slow);
+  await fake.list("openai-api", slow, ["gpt-9-lyra"], 4000);
   Models.start(() => {});
-  await until("the first lists", () => Models.page().lists.every((l) => l.at !== null));
+  await Models.first(["claude-api"]);
+  expect([listed("claude-api"), listed("openai-api")]).toEqual([["opus-7.1", "sonnet-7.1", "haiku-7.1", "sonnet-7"], []]);
+  await Models.first(["openai-api"]);
+  expect(listed("openai-api")).toEqual(["gpt-9-lyra"]);
+  key(tag());
+});
+
+test("each vendor's models are listed, those that don't chat left out, and again once its key changes, with no refresh asked for", async () => {
+  await until("the first lists", () => Models.page().lists.every((l) => l.at !== null && !l.reading));
   expect(Object.fromEntries(Models.page().lists.map((l) => [l.vendor, [l.latest.default, l.models.map((m) => m.label)]]))).toEqual({
     "claude-api" : ["sonnet-7.1", ["opus-7.1", "sonnet-7.1", "haiku-7.1", "sonnet-7"]],
     "claude-sub" : ["opus-7.1", ["opus-7.1", "fable-7.1", "sonnet-7.1", "haiku-7.1", "sonnet-7"]],
@@ -36,10 +52,6 @@ test("each vendor's models are listed as it starts, those that don't chat left o
   });
 
   const [slow, own] = [tag(), tag()];
-  const key = (of: string) => {
-    save("keys.json", { anthropic: config.section("keys").anthropic, openai: "sk-proj-test-" + of });
-    config.config_reload();
-  };
   await fake.list("openai-api", slow, ["gpt-9-lyra"], 3000);
   await fake.list("openai-api", own, ["gpt-10-nano", "gpt-10-rigel"]);
   key(slow);

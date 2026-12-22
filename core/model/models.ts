@@ -146,9 +146,9 @@ export namespace Models {
     void reread(PROVIDERS[provider].plan.vendor, account);
   }
 
-  export async function first(): Promise<void> {
-    const reading = [...READING].filter(([key]) => store().accounts[key] === undefined).map(([, { done }]) => done);
-    await Promise.race([Promise.all(reading), Bun.sleep(FIRST_WAIT)]);
+  export async function first(vendors: Vendor[], claude = ""): Promise<void> {
+    const keys = vendors.map((vendor) => vendor + "/" + LISTINGS[vendor].account(claude)).filter((key) => store().accounts[key] === undefined);
+    await Promise.race([Promise.all(keys.flatMap((key) => READING.get(key)?.done ?? [])), Bun.sleep(FIRST_WAIT)]);
   }
 
   export function offer(claude = ""): Offer {

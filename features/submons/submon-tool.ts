@@ -26,7 +26,7 @@ import * as config from "../../core/config/config.ts";
 import type { Launch } from "../../core/model/model.ts";
 import { DeviceTools } from "../../core/devices/devices.ts";
 import * as Names from "./names.ts";
-import { Pick, type Offer, type Vendor } from "../../lib/pick.ts";
+import { Pick, type Offer, type Vendor, VENDORS } from "../../lib/pick.ts";
 import { Model, Models } from "../../core/model/model.ts";
 import { Prompts, Team } from "../../core/team/team.ts";
 import { type MonId, short_id, type SubmonId } from "../../lib/ids.ts";
@@ -153,7 +153,7 @@ export namespace SubmonTool {
     }
     const script = by.as === "script" ? by.token : null;
     const lead = by.as === "submon" ? by.id : null;
-    await Models.first();
+    await listed(mon, args.tasks ?? []);
     const tasks = checked(mon, args.tasks ?? [], script, lead);
     if (typeof tasks === "string") {
       return { text: tasks, fail: true };
@@ -279,6 +279,20 @@ export namespace SubmonTool {
 
   // the mon's pick with the task's model and effort (an effort its model
   // doesn't have: its model's default); null: its model isn't offered
+  // the lists its tasks' models are checked against: another vendor's is
+  // waited for only by a task naming a model its mon's own doesn't list
+  async function listed(mon: MonId, tasks: TaskGiven[]): Promise<void> {
+    const base = HOOKS.pick(mon);
+    if (base === null) {
+      return;
+    }
+    const account = Team.get(mon)?.account;
+    await Models.first([base.vendor], account);
+    if (tasks.some(({ model }) => model !== undefined && Pick.to_model(base, model, Models.offer(account)) === null)) {
+      await Models.first(VENDORS, account);
+    }
+  }
+
   function picked(base: Pick, role: Role, offer: Offer): Pick | null {
     const on = role.model === null ? base : Pick.to_model(base, role.model, offer);
     const to = on === null || role.effort === null ? on : Pick.moved(on, "effort", offer, role.effort);
