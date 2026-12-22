@@ -47,10 +47,12 @@ function Size({ url }: { url: string }): ReactNode {
   return text === "" ? null : <small className="shrink-0 text-dim">{text}</small>;
 }
 
+const LINK = "text-act-ink underline decoration-1 underline-offset-[0.18em]";
+
 function Chip({ url, name }: { url: string; name: string }): ReactNode {
   const shown = (name === url ? "" : name.trim()) || (url.split("/").pop() ?? "");
   return (
-    <a className="inline-flex max-w-full items-center gap-1.5 rounded-full bg-raise px-3 py-1.5 text-[0.875rem]/[1.25rem]" href={url} download={shown}>
+    <a className={cn(LINK, "inline-flex max-w-full items-center gap-1.5 rounded-full bg-raise px-3 py-1.5 text-sm/5")} href={url} download={shown}>
       <PaperclipIcon size={16} className="shrink-0 text-dim" />
       <span className="truncate">{shown}</span>
       <Size url={url} />
@@ -70,16 +72,15 @@ export function short_links(x: Md.Span[]): Md.Span[] {
 }
 
 function Pict({ s }: { s: Extract<Md.Span, { $: "Pict" }> }): ReactNode {
-  const title = s.t === "" ? undefined : s.t;
   switch (media_kind(s.k)) {
     case "image": {
       return <Picture src={s.k} name={s.x} title={s.t} />;
     }
     case "video": {
-      return <Video src={s.k} title={title} />;
+      return <Video src={s.k} hint={s.t} />;
     }
     case "audio": {
-      return <audio className="w-full" src={s.k} title={title} controls preload="metadata" />;
+      return <Hint text={s.t}><audio className="w-full" src={s.k} controls preload="metadata" /></Hint>;
     }
     case "html": {
       return <iframe className="h-96 w-full rounded-2xl" src={s.k} title={s.t || s.x} sandbox="allow-same-origin allow-popups" loading="lazy" />;
@@ -91,8 +92,7 @@ function Pict({ s }: { s: Extract<Md.Span, { $: "Pict" }> }): ReactNode {
 }
 
 function Away({ to, hint, children }: { to: string; hint: string; children: ReactNode }): ReactNode {
-  const link = <a href={to} target="_blank" rel="noopener">{children}</a>;
-  return hint === "" ? link : <Hint text={hint}>{link}</Hint>;
+  return <Hint text={hint}><a className={LINK} href={to} target="_blank" rel="noopener">{children}</a></Hint>;
 }
 
 export function Spans({ x }: { x: Md.Span[] }): ReactNode {
@@ -102,7 +102,7 @@ export function Spans({ x }: { x: Md.Span[] }): ReactNode {
         return breaks(s.x);
       }
       case "Code": {
-        return <code key={k}>{breaks(s.x)}</code>;
+        return <code key={k} className="rounded-sm bg-muted px-[0.35em] py-[0.1em] font-mono text-[0.84em]">{breaks(s.x)}</code>;
       }
       case "Bold": {
         return <strong key={k}><Spans x={s.x} /></strong>;
@@ -181,6 +181,14 @@ function Diff({ b }: { b: Extract<Md.Block, { $: "Diff" }> }): ReactNode {
   );
 }
 
+const HEADS = [["h2", "text-xl"], ["h3", "text-lg"], ["h4", ""]] as const;
+
+const BULLET = "before:absolute before:top-[calc(0.5lh-0.15625rem)] before:left-(--mark) before:size-1.25 before:rounded-full before:bg-dim";
+const NUMBER = "before:absolute before:left-(--mark) before:text-dim before:tabular-nums before:content-[counter(list-item)_'.']";
+
+// the room between a text's blocks, on what holds them
+export const PROSE = "[&>*+*:not(h2,h3,h4)]:mt-2.5";
+
 export function Blocks({ x, tight = false }: { x: Md.Block[]; tight?: boolean }): ReactNode {
   return x.map((b, k) => {
     switch (b.$) {
@@ -189,8 +197,8 @@ export function Blocks({ x, tight = false }: { x: Md.Block[]; tight?: boolean })
         return tight ? <Spans key={k} x={b.x} /> : <Tag key={k}><Spans x={b.x} /></Tag>;
       }
       case "Head": {
-        const Tag = (["h2", "h3", "h4"] as const)[Math.min(2, b.k - 1)];
-        return <Tag key={k}><Spans x={b.x} /></Tag>;
+        const [Tag, size] = HEADS[Math.min(2, b.k - 1)];
+        return <Tag key={k} className={cn("mt-4.5 leading-tight font-bold tracking-[-0.01em]", size)}><Spans x={b.x} /></Tag>;
       }
       case "Code": {
         return <Code key={k} lang={b.k} text={b.x} />;
@@ -199,14 +207,15 @@ export function Blocks({ x, tight = false }: { x: Md.Block[]; tight?: boolean })
         return <Separator key={k} />;
       }
       case "Quot": {
-        return <blockquote key={k}><Blocks x={b.x} /></blockquote>;
+        return <blockquote key={k} className="border-l border-border pl-3.5 text-muted-foreground"><Blocks x={b.x} /></blockquote>;
       }
       case "List": {
         const Tag = b.k ? "ol" : "ul";
+        const mark = b.k ? NUMBER : BULLET;
         return (
-          <Tag key={k} start={b.k && b.n !== 1 ? b.n : undefined}>
+          <Tag key={k} className={b.k && b.x.length > 9 ? "pl-7 [--mark:-1.75rem]" : "pl-5.5 [--mark:-1.375rem]"} start={b.k && b.n !== 1 ? b.n : undefined}>
             {b.x.map((item, i) => (
-              <li key={i} className={b.c[i] == null ? undefined : "task"}>
+              <li key={i} className={cn("relative not-first:mt-1", b.c[i] == null ? mark : "-ml-5.5")}>
                 {b.c[i] == null ? null : <Checkbox disabled checked={b.c[i]} className="me-2 inline-flex align-[-0.125em]" />}
                 <Blocks x={item} tight={b.t} />
               </li>

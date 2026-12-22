@@ -31,20 +31,19 @@ function Framed({ children }: { children: ReactNode }): ReactNode {
 
 export function Picture({ src, name, title = "" }: { src: string; name: string; title?: string }): ReactNode {
   const img = useRef<HTMLImageElement>(null);
-  const opens = (
-    <AttachmentTrigger className="static block cursor-zoom-in rounded-2xl -outline-offset-3 outline-ring/50 focus-visible:outline-3 focus-visible:outline-solid" aria-label={name} onClick={() => img.current !== null && viewer_open(img.current)}>
-      <img ref={img} data-picture src={src} alt={name} loading="lazy" className="max-h-80 max-w-full" />
-    </AttachmentTrigger>
-  );
   return (
     <Framed>
-      {title === "" ? opens : <Hint text={title}>{opens}</Hint>}
+      <Hint text={title}>
+        <AttachmentTrigger className="static block cursor-zoom-in rounded-2xl -outline-offset-3 outline-ring/50 focus-visible:outline-3 focus-visible:outline-solid" aria-label={name} onClick={() => img.current !== null && viewer_open(img.current)}>
+          <img ref={img} data-picture src={src} alt={name} loading="lazy" className="max-h-80 max-w-full" />
+        </AttachmentTrigger>
+      </Hint>
     </Framed>
   );
 }
 
-export function Video(props: ComponentProps<"video">): ReactNode {
-  return <Framed><video controls playsInline preload="metadata" {...props} /></Framed>;
+export function Video({ hint = "", ...props }: ComponentProps<"video"> & { hint?: string }): ReactNode {
+  return <Framed><Hint text={hint}><video controls playsInline preload="metadata" {...props} /></Hint></Framed>;
 }
 
 type Spot = { z: number; x: number; y: number };

@@ -34,7 +34,7 @@ const FADE = 600;
 function SignIn(): ReactNode {
   return (
     <form className="m-auto flex w-full max-w-sm flex-col items-start gap-3 p-6" method="post" action="/auth">
-      <div className="-ml-[11.375px]"><Face picture="logo" id="" size={104} /></div>
+      <div className="-ml-2.75"><Face picture="logo" id="" size={104} /></div>
       <h1 className="text-4xl font-extrabold tracking-tight">Sign in</h1>
       <p className="text-mid text-pretty">This Monhive server is private. Run{"\u00a0"}<code className="font-mono text-[0.84em] whitespace-nowrap">monhive serve login</code> on the computer it runs on, and type the code it prints here.</p>
       <input type="hidden" name="to" value={location.pathname} />
@@ -172,7 +172,7 @@ function Tuck({ shown }: { shown: boolean }): ReactNode {
   }, [flip]);
   return (
     <Hint text={(shown ? "Hide" : "Show") + " your mons (" + (MAC ? "⌘B" : "Ctrl+B") + ")"}>
-      <Button ref={button} variant="outline" size="icon-lg" className="tuck duration-240 ease-out aria-expanded:bg-background dark:aria-expanded:bg-transparent" aria-label="Mons" aria-controls="mons" aria-expanded={shown} aria-keyshortcuts={MAC ? "Meta+B" : "Control+B"} onClick={flip}><SidebarSimpleIcon className="size-5" /></Button>
+      <Button ref={button} variant="outline" size="icon-lg" className="fixed top-[calc(var(--head-top)+0.375rem)] left-5.5 z-3 text-muted-foreground duration-240 ease-out aria-expanded:bg-background dark:aria-expanded:bg-transparent in-[.tucked]:text-foreground in-[.headed]:left-[max(2rem,(100vw-var(--line))/2)] in-[.headed:has(.paned)]:left-[max(2rem,(100vw-var(--line)-22rem)/2)]" aria-label="Mons" aria-controls="mons" aria-expanded={shown} aria-keyshortcuts={MAC ? "Meta+B" : "Control+B"} onClick={flip}><SidebarSimpleIcon className="size-5" /></Button>
     </Hint>
   );
 }
@@ -198,9 +198,9 @@ function Shell(): ReactNode {
   }
   return (
     <TooltipProvider delay={HINT_DELAY}>
-      <div className={"shell" + (split ? " split" : "") + tucked + (offline ? " offline" : "")}>
+      <div className={"relative isolate h-full overflow-clip" + (split ? " split" : "") + tucked + (offline ? " offline" : "")}>
         <div ref={setAurora} className="aurora"><i /><i /><i /></div>
-        {signed === "in" ? <>{split ? <aside id="mons" className="side" inert={!listed}><Mons side /></aside> : null}<Outlet />{split ? <Tuck shown={listed} /> : null}</> : <div className="flex h-full"><SignIn /></div>}
+        {signed === "in" ? <>{split ? <aside id="mons" className={cn("fixed inset-y-0 left-0 z-2 w-(--list) border-r border-border transition-[translate,visibility] duration-240 ease-out", !listed && "invisible -translate-x-full")} inert={!listed}><Mons side /></aside> : null}<Outlet />{split ? <Tuck shown={listed} /> : null}</> : <div className="flex h-full"><SignIn /></div>}
         <Viewer />
         <Intro />
       </div>
@@ -323,9 +323,9 @@ function Chat({ mon }: { mon: string }): ReactNode {
     ),
   };
   return (
-    <section ref={setPage} className={"page swipe" + (panel ? " paned" : "")}>
-      <div className="chat relative flex min-h-0 flex-1 flex-col">
-        <header className="top">
+    <section ref={setPage} className={"page swipe" + (panel ? " paned pr-88" : "")}>
+      <div className="relative flex min-h-0 flex-1 flex-col md:[--side:2rem]">
+        <header className="pointer-events-none absolute inset-x-[max(var(--side),(100%-var(--line))/2)] top-[calc(var(--head-top)-0.75rem)] z-3 grid grid-cols-[minmax(2.75rem,1fr)_minmax(0,auto)_minmax(2.75rem,1fr)] items-center gap-2 *:pointer-events-auto *:first:col-start-1 *:first:justify-self-start">
           <Back to="/" label="Back to your mons" />
           {going > 0 && !panel ? <Link to="/m/$mon/running" params={{ mon }} className={cn(COUNT_CHIP, "justify-self-start -translate-x-[calc(100%+0.5rem)]")} aria-label={going + " at work"}><PlayIcon /><b key={going} className={pop}>{going}</b></Link> : null}
           {wider ? <Button {...face} aria-expanded={panel} onClick={() => panel_set(!shown)} /> : (

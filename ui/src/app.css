@@ -74,6 +74,7 @@
   --font-display: "Bricolage Grotesque", "Hanken Grotesk", system-ui, sans-serif;
   --font-mono: "Geist Mono", ui-monospace, monospace;
   --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+  --animate-pop: pop 240ms var(--ease-out);
 }
 
 @layer base {
@@ -177,71 +178,9 @@
     transform: translateY(-9rem);
   }
 
-  .gl {
-    border: 1px solid var(--edge);
-    background: var(--glass);
-    backdrop-filter: blur(24px) saturate(1.4);
-  }
-  .round {
-    display: grid;
-    flex: none;
-    place-items: center;
-    width: 2.75rem;
-    height: 2.75rem;
-    border-radius: 50%;
-    transition: transform 180ms var(--ease-out), background-color 180ms var(--ease-out);
-  }
-  .round:active {
-    transform: scale(0.94);
-  }
-  .round.go, .pillbtn.go {
-    background: var(--act);
-    color: var(--on-act);
-    box-shadow: 0 2px 6px -1px color-mix(in oklab, var(--act) 55%, #000 15%);
-  }
-  .pillbtn {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    gap: 0.5rem;
-    min-height: 3rem;
-    padding: 0 1.5rem;
-    border-radius: 1.5rem;
-    background: var(--raise);
-    font-weight: 600;
-    transition: transform 180ms var(--ease-out), background-color 180ms var(--ease-out);
-  }
-  .pillbtn:active:not(:disabled) {
-    transform: scale(0.96);
-  }
-  .field {
-    width: 100%;
-    min-height: 3rem;
-    padding: 0.625rem 1rem;
-    border: 1px solid var(--edge);
-    border-radius: 1.5rem;
-    background: var(--raise);
-  }
-  .field::placeholder {
-    color: var(--mid);
-  }
-  .field:focus-visible {
-    outline-offset: -2px;
-  }
-  /* a count that changed as it was in sight */
-  .pop {
-    animation: pop 240ms var(--ease-out);
-  }
-
-  /* no bar of places: the list is home, each screen goes full height */
-  /* clipped: a page moved past the edge would make the screen scrollable, and a phone then shows
-     its scrollbars */
-  .shell {
-    position: relative;
-    height: 100%;
-    overflow: clip;
-    isolation: isolate;
-  }
+  /* a page and its head: the title over what scrolls, both held to one column. Clipped by the
+     shell: a page moved past the edge would make the screen scrollable, and a phone then shows its
+     scrollbars */
   .page {
     display: flex;
     flex-direction: column;
@@ -258,54 +197,8 @@
   .page.swipe.dragged {
     transition: none;
   }
-  .places {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr);
-    padding: 0 0.375rem;
-  }
-  .item.go {
-    align-items: center;
-    min-height: 3.5rem;
-    padding-inline: 1rem;
-    border-radius: 1.125rem;
-    transition: background-color 160ms var(--ease-out);
-  }
-  .item.go > svg:first-child {
-    margin-top: 0;
-  }
-  .item.go > svg:last-child {
-    flex: none;
-    color: var(--dim);
-  }
-  .item.go:active {
-    background: var(--raise);
-  }
-  @media (hover: hover) {
-    .item.go:hover {
-      background: var(--raise);
-    }
-  }
-
   /* wide enough: the mons stay in a column beside the open chat */
   @media (min-width: 64rem) {
-    .side {
-      position: fixed;
-      z-index: 2;
-      top: 0;
-      bottom: 0;
-      left: 0;
-      width: var(--list);
-      border-right: 1px solid var(--edge);
-      transition: transform 240ms var(--ease-out);
-    }
-    .tucked .side {
-      visibility: hidden;
-      transform: translateX(-100%);
-      transition: transform 240ms var(--ease-out), visibility 0s 240ms;
-    }
-    .side .head {
-      padding-left: 5.25rem;
-    }
     .split .head h1 {
       font-size: 2rem;
     }
@@ -319,21 +212,6 @@
     .tucked.backed .page {
       padding-left: 3.25rem;
     }
-    /* level with the list's own buttons while it shows; with it away over a chat, it settles into
-       the chat's head on the chat column's left edge, as .chat places it */
-    .tuck {
-      position: fixed;
-      z-index: 3;
-      top: calc(var(--head-top) + 0.375rem);
-      left: 1.375rem;
-      color: var(--mid);
-    }
-    .tucked .tuck {
-      color: var(--ink);
-    }
-    .headed .tuck {
-      left: max(2rem, (100vw - var(--line)) / 2);
-    }
     .split .head:has(> .back:first-child) {
       margin-left: var(--gut);
     }
@@ -341,31 +219,6 @@
       padding-left: 0;
     }
   }
-  /* wider still: the mon's own column on the chat's other side */
-  @media (min-width: 80rem) {
-    .page.paned {
-      padding-right: 22rem;
-    }
-    .headed:has(.paned) .tuck {
-      left: max(2rem, (100vw - var(--line) - 22rem) / 2);
-    }
-    .panel {
-      position: fixed;
-      z-index: 2;
-      top: 0;
-      right: 0;
-      bottom: 0;
-      width: 22rem;
-      padding: calc(var(--head-top) - 0.25rem) 0.25rem 1rem;
-      overflow-y: auto;
-      overscroll-behavior: contain;
-      border-left: 1px solid var(--edge);
-    }
-  }
-  .panel {
-    font-size: 0.9375rem;
-  }
-
   .page {
     --side: 1.375rem;
     --col: calc(var(--line) + 2 * var(--side));
@@ -377,17 +230,12 @@
       --gut: 0px;
     }
   }
-  .head, .page > .lede {
-    margin-inline: var(--gut);
-  }
-  .page > .seg {
-    margin-inline: calc(var(--gut) + 1.375rem);
-  }
   .head {
     display: flex;
     align-items: center;
     gap: 0.5rem;
     min-height: calc(var(--head-top) + 3.875rem);
+    margin-inline: var(--gut);
     padding: var(--head-top) 1.375rem 0.625rem;
   }
   .head > [data-slot="button"] + h1 {
@@ -426,89 +274,13 @@
   }
   @supports (animation-timeline: scroll()) {
     .scroll {
-      mask-image: linear-gradient(transparent, #000 var(--fade-top));
+      mask-image: linear-gradient(transparent, black var(--fade-top));
       animation: fade-in-top linear both;
       animation-timeline: scroll(self);
       animation-range: 0 2.5rem;
     }
   }
-  .lede {
-    color: var(--mid);
-    font-size: 0.875rem;
-    font-weight: 400;
-    line-height: 1.4;
-    text-wrap: balance;
-    padding: 0 1.375rem;
-  }
-  .page > .lede {
-    padding-bottom: 0.75rem;
-  }
-  .label {
-    padding: 2.25rem 1.375rem 0.5rem;
-    font-family: var(--font-display);
-    font-size: 1.25rem;
-    font-weight: 700;
-    letter-spacing: -0.015em;
-  }
-  .item {
-    display: flex;
-    align-items: flex-start;
-    gap: 0.75rem;
-    padding: 0.625rem 1.375rem;
-  }
-  .item > svg {
-    flex: none;
-    margin-top: 0.1875rem;
-    color: var(--dim);
-  }
-  .item > svg:first-child {
-    width: 2rem;
-  }
-  .item p {
-    min-width: 0;
-    flex: 1;
-    overflow-wrap: anywhere;
-    text-wrap: pretty;
-  }
-  .item > .pillbtn {
-    align-self: center;
-  }
-  .item > p + .pillbtn {
-    margin-left: 0.75rem;
-  }
-  .item small {
-    display: block;
-    color: var(--mid);
-    font-size: 0.875rem;
-    text-wrap: pretty;
-  }
 
-  @media (min-width: 48rem) {
-    .chat {
-      --side: 2rem;
-    }
-  }
-  /* the chat: the mon's face floats above, its name on a pill at its chin, the talk running
-     under them; the row is as tall as the face, so its round buttons sit level with every other
-     page's top controls */
-  .top {
-    position: absolute;
-    z-index: 3;
-    top: calc(var(--head-top) - 0.75rem);
-    inset-inline: max(var(--side), (100% - var(--line)) / 2);
-    display: grid;
-    grid-template-columns: minmax(2.75rem, 1fr) minmax(0, auto) minmax(2.75rem, 1fr);
-    align-items: center;
-    gap: 0.5rem;
-    pointer-events: none;
-  }
-  .top > * {
-    pointer-events: auto;
-  }
-  .top > :first-child {
-    grid-column: 1;
-    justify-self: start;
-  }
   /* the face's shadow on the talk below: a blurred disc drawn as a gradient rather than a filter,
      so a mood that moves the face costs no blur; it fades out by the box's top, under any status bar */
   .isl::before {
@@ -526,7 +298,7 @@
     border-radius: 50%;
     background: radial-gradient(closest-side, var(--shade) 30%, color-mix(in srgb, var(--shade) 62%, transparent) 52%, color-mix(in srgb, var(--shade) 28%, transparent) 70%, color-mix(in srgb, var(--shade) 8%, transparent) 86%, transparent);
     translate: -50% 0;
-    mask-image: linear-gradient(transparent max(0px, -1 * var(--from)), #000 calc(max(0px, -1 * var(--from)) + 1rem));
+    mask-image: linear-gradient(transparent max(0px, -1 * var(--from)), black calc(max(0px, -1 * var(--from)) + 1rem));
     pointer-events: none;
   }
   /* a picture fills its round box, the mark most of it */
@@ -538,123 +310,7 @@
     --body-r: 2.0625rem;
     --body-y: 2.375rem;
   }
-  .talk {
-    --clear: calc(var(--head-top) + 5.625rem);
-    position: relative;
-    flex: 1;
-    min-height: 0;
-    mask-image: linear-gradient(transparent var(--clear), #0000001f calc(var(--clear) + 1rem), #00000080 calc(var(--clear) + 2rem), #000 calc(var(--clear) + 3rem));
-  }
 
-  .seg {
-    display: grid;
-    grid-auto-columns: 1fr;
-    grid-auto-flow: column;
-    height: 3rem;
-    padding: 0.25rem;
-    border-radius: 1.5rem;
-  }
-  .seg.gl {
-    max-width: 22rem;
-  }
-  .seg button, .seg a {
-    display: grid;
-    place-items: center;
-    border-radius: 1.25rem;
-    color: var(--mid);
-    font-size: 0.9375rem;
-    font-weight: 600;
-    transition: background-color 180ms var(--ease-out), color 180ms var(--ease-out);
-  }
-  .seg button[aria-pressed="true"], .seg a[aria-current="page"] {
-    background: var(--raise);
-    color: var(--ink);
-  }
-
-  .prose > * + * {
-    margin-top: 0.625rem;
-  }
-  .prose h2, .prose h3, .prose h4 {
-    margin-top: 1.125rem;
-    font-weight: 700;
-    line-height: 1.25;
-    letter-spacing: -0.01em;
-  }
-  .prose h2 {
-    font-size: 1.3125rem;
-  }
-  .prose h3 {
-    font-size: 1.125rem;
-  }
-  .prose h4 {
-    font-family: var(--font-sans);
-  }
-  .prose a {
-    color: var(--act-ink);
-    text-decoration: underline;
-    text-decoration-thickness: 1px;
-    text-underline-offset: 0.18em;
-  }
-  .prose ul, .prose ol {
-    padding-left: 1.375rem;
-  }
-  .prose ol:has(> li:nth-child(10)) {
-    padding-left: 1.75rem;
-  }
-  .prose li {
-    position: relative;
-  }
-  .prose :is(ul, ol) > li:not(.task)::before {
-    position: absolute;
-    left: -1.375rem;
-    color: var(--dim);
-    font-variant-numeric: tabular-nums;
-  }
-  .prose ol:has(> li:nth-child(10)) > li::before {
-    left: -1.75rem;
-  }
-  .prose ul > li:not(.task)::before {
-    content: "";
-    top: calc(0.5lh - 0.15625rem);
-    width: 0.3125rem;
-    height: 0.3125rem;
-    border-radius: 50%;
-    background: var(--dim);
-  }
-  .prose ol > li:not(.task)::before {
-    content: counter(list-item) ".";
-  }
-  .prose li + li {
-    margin-top: 0.25rem;
-  }
-  .prose li.task {
-    margin-left: -1.375rem;
-  }
-  .prose blockquote {
-    padding-left: 0.875rem;
-    border-left: 1px solid var(--edge);
-    color: var(--mid);
-  }
-  .prose code {
-    font-family: var(--font-mono);
-  }
-  .prose :not(pre) > code {
-    padding: 0.1em 0.35em;
-    font-size: 0.84em;
-    border-radius: 0.375rem;
-    background: var(--raise);
-  }
-  @supports (animation-timeline: scroll()) {
-    .chips {
-      mask-image: linear-gradient(to left, transparent, #000 var(--fade));
-      animation: fade-out-end linear both;
-      animation-timeline: scroll(self inline);
-      animation-range: calc(100% - 2.5rem) 100%;
-    }
-  }
-}
-
-@layer components {
   .intro {
     position: fixed;
     inset: 0;
@@ -709,6 +365,7 @@
       display: none;
     }
   }
+
   .minis {
     display: flex;
     flex: none;
@@ -754,35 +411,6 @@
   a:is(:active, [aria-current="page"]) .mini:not(.more) {
     box-shadow: 0 0 0 2px transparent;
   }
-
-  .chips {
-    display: flex;
-    gap: 0.125rem;
-    padding: 0.125rem 1.375rem;
-    overflow-x: auto;
-    scrollbar-width: none;
-  }
-  .chips button {
-    position: relative;
-    flex: none;
-    min-width: 3.5rem;
-    height: 2.5rem;
-    padding: 0 0.875rem;
-    border-radius: 1.25rem;
-    color: var(--mid);
-    font-size: 0.8125rem;
-    font-weight: 600;
-    transition: background-color 180ms var(--ease-out), color 180ms var(--ease-out);
-  }
-  .chips button::after {
-    content: "";
-    position: absolute;
-    inset: -0.125rem 0;
-  }
-  .chips button[aria-pressed="true"] {
-    background: var(--raise);
-    color: var(--ink);
-  }
 }
 
 @keyframes gone {
@@ -811,12 +439,6 @@
   }
 }
 
-@property --fade {
-  syntax: "<length>";
-  inherits: false;
-  initial-value: 0px;
-}
-
 @property --fade-top {
   syntax: "<length>";
   inherits: false;
@@ -826,12 +448,6 @@
 @keyframes fade-in-top {
   to {
     --fade-top: 2.5rem;
-  }
-}
-
-@keyframes fade-out-end {
-  from {
-    --fade: 2.5rem;
   }
 }
 

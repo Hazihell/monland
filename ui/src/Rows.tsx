@@ -14,7 +14,7 @@ import {
   Badge, Bubble, BubbleContent, CodeBlockCopyButton, Marker, MarkerContent, Message, MessageContent, MessageFooter, MessageHeader, Spinner,
   TraceCollapsible, TraceCollapsibleContent, TraceCollapsibleTrigger, TraceDescription, TraceIcon, TraceLine, TraceTitle,
 } from "./kit/kit.ts";
-import { Blocks } from "./Markdown.tsx";
+import { Blocks, PROSE } from "./Markdown.tsx";
 import { SignIn, useSigning } from "./SignIn.tsx";
 import { Picture } from "./Viewer.tsx";
 import { STATES, useSubmons, SubmonFace } from "./Submons.tsx";
@@ -139,7 +139,7 @@ const SENT: Record<Exclude<View.Report["kind"], "submon" | "mon">, Icon> = { job
 const OUTCOMES: Record<NonNullable<View.Report["outcome"]>, string> = { ...STATES, says: "Says" };
 
 const LINE = "touch-target min-h-8 pointer-coarse:min-h-10";
-const OPENED = "prose text-sm text-foreground";
+const OPENED = cn(PROSE, "text-sm text-foreground");
 
 function ReportLine({ row, report }: { row: Of<"Msg">; report: View.Report }): ReactNode {
   const mon = useMonhive((s) => s.mon);
@@ -180,7 +180,7 @@ export function Said({ why = "", children }: { why?: string; children: ReactNode
     <Message align="end">
       <MessageContent>
         <Bubble align="end" variant={taken ? "default" : "outline"}>
-          <BubbleContent className={cn("prose **:data-[slot=code-block]:bg-card **:data-[slot=code-block]:text-foreground", taken && "selection:bg-primary-foreground/30 [&_:not(pre)>code]:bg-primary-foreground/15 [&_a:not([data-slot=badge])]:text-inherit")}>{children}</BubbleContent>
+          <BubbleContent className={cn(PROSE, "**:data-[slot=code-block]:bg-card **:data-[slot=code-block]:text-foreground", taken && "selection:bg-primary-foreground/30 [&_:not(pre)>code]:bg-primary-foreground/15 [&_a:not([data-slot=badge])]:text-inherit")}>{children}</BubbleContent>
         </Bubble>
         {taken ? null : <MessageFooter>{why}</MessageFooter>}
       </MessageContent>
@@ -200,7 +200,7 @@ function Msg({ row }: { row: Of<"Msg"> }): ReactNode {
     <Message>
       <MessageContent>
         {row.who === "" ? null : <MessageHeader className="px-0">{row.who}</MessageHeader>}
-        <div className={cn("prose", row.kind !== "reply" && "text-sm text-muted-foreground", row.writing === true && WRITING)}>{body}</div>
+        <div className={cn(PROSE, row.kind !== "reply" && "text-sm text-muted-foreground", row.writing === true && WRITING)}>{body}</div>
         {row.signed_out === undefined ? null : <SignedOut id={row.id} whose={row.signed_out} />}
         <Pics names={row.images} />
         {row.queued === true ? <MessageFooter className="px-0">Queued</MessageFooter> : null}
@@ -312,7 +312,7 @@ function Mind({ row }: { row: Of<"Mind"> }): ReactNode {
   return row.body.length === 0 ? <div className={cn("flex", LINE)}>{line}</div> : (
     <TraceCollapsible>
       <TraceCollapsibleTrigger className={LINE}>{line}</TraceCollapsibleTrigger>
-      <TraceCollapsibleContent className="prose text-sm"><Blocks x={row.body} /></TraceCollapsibleContent>
+      <TraceCollapsibleContent className={cn(PROSE, "text-sm")}><Blocks x={row.body} /></TraceCollapsibleContent>
     </TraceCollapsible>
   );
 }

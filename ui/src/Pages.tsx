@@ -17,17 +17,17 @@ import {
 import { MOODS, mood_of, show, useMonhive, submon_mood, submons_said } from "./monhive.ts";
 import { Minis, type Mini } from "./Minis.tsx";
 import { submon_seed } from "./Submons.tsx";
-import { Context, RunList, Todos, useContext } from "./Panel.tsx";
+import { Context, Heading, RunList, Todos, useContext } from "./Panel.tsx";
 
-// " pop" once a count changed since it was first drawn, so its badge, keyed
-// by the count, pops in at each change in sight: not as a page first draws
-// it, nor as the same badge starts counting another mon's (of: whose)
+// what makes a count's badge, keyed by the count, pop in once it changed in
+// sight: not as a page first draws it, nor as the same badge starts counting
+// another mon's (of: whose)
 export function usePop(n: number, of = ""): string {
   const [last, setLast] = useState({ n, of, changed: false });
   if (last.of !== of || last.n !== n) {
     setLast({ n, of, changed: last.of === of });
   }
-  return last.changed ? " pop" : "";
+  return last.changed ? "animate-pop" : "";
 }
 
 // a mon's submons that matter now, as small faces of their own
@@ -50,11 +50,11 @@ function MonItem({ m, side }: { m: App.MonRow; side: boolean }): ReactNode {
     <Item size="xs" className={cn("col-span-full mx-1.5 grid min-h-20 w-auto grid-cols-subgrid gap-x-3 py-1.25 pe-3.75 aria-[current=page]:bg-muted active:bg-muted", side ? "ps-2.25" : "ps-2")} render={<Link to="/m/$mon" params={{ mon: m.id }} />}>
       <ItemMedia className="group-has-data-[slot=item-description]/item:translate-y-0 group-has-data-[slot=item-description]/item:self-center"><Face picture={m.picture} id={m.id} mood={mood} size={side ? 56 : 68} /></ItemMedia>
       <ItemContent className="col-[2/-1] grid min-w-0 grid-cols-subgrid grid-rows-[auto_1.5rem] items-center group-data-[size=xs]/item:gap-y-1">
-        <ItemTitle className="col-span-full line-clamp-none flex w-auto min-w-0"><b className="truncate font-heading text-[1.3125rem]/[1.15] font-bold tracking-[-0.015em]">{m.name}</b><Minis items={minis_of(submons)} label={submons_said(submons)} /></ItemTitle>
+        <ItemTitle className="col-span-full line-clamp-none flex w-auto min-w-0"><b className="truncate font-heading text-xl/[1.15] font-bold tracking-[-0.015em]">{m.name}</b><Minis items={minis_of(submons)} label={submons_said(submons)} /></ItemTitle>
         <ItemDescription className="line-clamp-1 wrap-anywhere">{MOODS[mood] === "" ? null : <span className="sr-only">{MOODS[mood] + ". "}</span>}{said}</ItemDescription>
         <span className="flex items-center gap-2.5">
           {m.waiting.length > 0 ? <Badge variant="ghost" className="px-0 text-sm text-act-ink tabular-nums [&>svg]:size-4!" aria-label={m.waiting.length + " waiting on you"}><HandPalmIcon />{m.waiting.length}</Badge> : null}
-          {m.unread > 0 ? <Badge key={m.unread} className={COUNT + pop} aria-label={m.unread + " unread"}>{m.unread > 99 ? "99+" : m.unread}</Badge> : null}
+          {m.unread > 0 ? <Badge key={m.unread} className={cn(COUNT, pop)} aria-label={m.unread + " unread"}>{m.unread > 99 ? "99+" : m.unread}</Badge> : null}
         </span>
       </ItemContent>
     </Item>
@@ -72,7 +72,7 @@ function Waits({ side }: { side: boolean }): ReactNode {
     <Item size="xs" className={cn("mx-[calc(var(--gut,0px)+0.375rem)] mb-1 w-auto flex-nowrap gap-3 pe-3.75 text-base font-semibold active:bg-muted", side ? "ps-2.25 aria-[current=page]:bg-muted" : "ps-2", n === 0 && "text-dim")} render={<Link to="/waiting" aria-current={side && path === "/" && any ? "page" : undefined} />}>
       <ItemMedia className={cn(side ? "w-14" : "w-17", n > 0 && "text-act-ink")}><HandPalmIcon size={22} /></ItemMedia>
       Waiting on you
-      <Badge key={n} variant={n === 0 ? "secondary" : "default"} className={COUNT + pop}>{n}</Badge>
+      <Badge key={n} variant={n === 0 ? "secondary" : "default"} className={cn(COUNT, pop)}>{n}</Badge>
     </Item>
   );
 }
@@ -85,7 +85,7 @@ export function Mons({ side = false }: { side?: boolean }): ReactNode {
   const team = useMonhive((s) => s.team).filter((m) => m.archived === 0);
   return (
     <section className={side ? "flex h-full flex-col" : "page"}>
-      <header className="head">
+      <header className={cn("head", side && "pl-21")}>
         <h1>Mons</h1>
         <Link to="/new" className={PLACE} aria-label="New mon"><PlusIcon weight="bold" className="size-5" /></Link>
         <Link to="/settings" className={PLACE} aria-label="Monhive's settings"><GearSixIcon className="size-5" /></Link>
@@ -96,6 +96,10 @@ export function Mons({ side = false }: { side?: boolean }): ReactNode {
       </div>
     </section>
   );
+}
+
+function Lede({ children }: { children: ReactNode }): ReactNode {
+  return <p className="mx-(--gut) px-5.5 pb-3 text-sm/snug text-balance text-muted-foreground">{children}</p>;
 }
 
 // hold the mon for one of its pages, without its chat counted read
@@ -117,7 +121,7 @@ export function Running({ mon }: { mon: string }): ReactNode {
         <Back to={"/m/" + mon} label="Back to the chat" />
         <h1>Running</h1>
       </header>
-      {name === "" ? null : <p className="lede">{name}'s submons, background jobs and timers.</p>}
+      {name === "" ? null : <Lede>{name}'s submons, background jobs and timers.</Lede>}
       <div className="scroll"><RunList mon={mon} /></div>
     </section>
   );
@@ -132,7 +136,7 @@ export function Todo({ mon }: { mon: string }): ReactNode {
         <Back to={"/m/" + mon} label="Back to the chat" />
         <h1>Todo</h1>
       </header>
-      {name === "" ? null : <p className="lede">{name} keeps its plan here, and what you leave for later.</p>}
+      {name === "" ? null : <Lede>{name} keeps its plan here, and what you leave for later.</Lede>}
       <div className="scroll"><Todos mon={mon} /></div>
     </section>
   );
@@ -152,7 +156,7 @@ export function MemoryHead({ mon, at }: { mon: string; at: "pins" | "view" | "tr
         <Back to={"/m/" + mon} label="Back to the chat" />
         <h1>Memory</h1>
       </header>
-      {name === "" ? null : <p className="lede">{name}'s context and memory.</p>}
+      {name === "" ? null : <Lede>{name}'s context and memory.</Lede>}
       <Tabs value={at} render={<nav aria-label="Memory" />} className="mx-[calc(var(--gut)+1.375rem)] mb-2">
         <TabsList className="w-full max-w-88 group-data-horizontal/tabs:h-11">
           <TabsTrigger value="pins" className={TAB_AREA} nativeButton={false} render={<Link to="/m/$mon/memory" params={{ mon }} replace />}>Pins</TabsTrigger>
@@ -197,8 +201,8 @@ export function Memory({ mon }: { mon: string }): ReactNode {
       <MemoryHead mon={mon} at="pins" />
       <div className="scroll">
         <Context mon={mon} label />
-        {context ? <h2 className="label">Pins</h2> : null}
-        <p className="lede pb-3">What your mons learned about you and keep outside the memory's compression, shared with every mon or held for a few.</p>
+        {context ? <Heading>Pins</Heading> : null}
+        <Lede>What your mons learned about you and keep outside the memory's compression, shared with every mon or held for a few.</Lede>
         {scopes.length < 3 ? null : (
           <div className="scroll-fade-x scrollbar-none overflow-x-auto px-5.5 py-1">
             <ToggleGroup spacing={1} aria-label="Show the pins of" value={[String(at)]} onValueChange={([to]) => to !== undefined && setFilter(scopes[Number(to)][0])}>

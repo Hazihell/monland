@@ -97,6 +97,10 @@ function HeldTodos({ mon }: { mon: string }): ReactNode {
   return <TodoList items={items} send={send} mon={mon} />;
 }
 
+export function Heading({ className, children }: { className?: string; children: string }): ReactNode {
+  return <h2 className={cn("px-5.5 pt-9 pb-2 text-xl leading-(--text-base--line-height) font-bold tracking-[-0.015em]", className)}>{children}</h2>;
+}
+
 // how full the mon's context is
 export function Context({ mon, label = false }: { mon: string; label?: boolean }): ReactNode {
   const talk = useMonhive((s) => (s.mon === mon ? s.talk : null));
@@ -106,7 +110,7 @@ export function Context({ mon, label = false }: { mon: string; label?: boolean }
   const full = View.conversation_percent(talk.meter);
   return (
     <>
-      {label ? <h2 className="label pt-2">Context</h2> : null}
+      {label ? <Heading className="pt-2">Context</Heading> : null}
       <div className="px-5.5 pt-1 pb-2">
         <p><b className="font-display text-3xl font-extrabold tracking-tight tabular-nums">{full}%</b> <span className="text-mid">of its context</span></p>
         <Progress role="meter" aria-label="Context used" className="my-2 *:data-[slot=progress-track]:h-2" value={full} />
@@ -122,7 +126,7 @@ function Who({ mon }: { mon: string }): ReactNode {
   const mon_row = useMonhive((s) => s.team.find((m) => m.id === mon));
   return (
     <header className="px-5.5 pt-3 pb-2">
-      <h2 className="truncate text-[2rem]/9 font-extrabold tracking-[-0.035em]">{mon_row?.name ?? ""}</h2>
+      <h2 className="truncate text-3xl/9 font-extrabold tracking-[-0.035em]">{mon_row?.name ?? ""}</h2>
       <p className="mt-1 min-h-lh text-sm/snug text-pretty wrap-anywhere text-muted-foreground in-[.paned:has([data-about])]:invisible in-[.paned:has([data-about])]:h-lh">{mon_row?.about ?? ""}</p>
     </header>
   );
@@ -189,13 +193,13 @@ export function Menu({ mon }: { mon: string }): ReactNode {
 export function Panel({ mon }: { mon: string }): ReactNode {
   const held = useHeld(mon);
   return (
-    <aside className="panel" aria-label="The mon">
+    <aside className="panel fixed inset-y-0 right-0 z-2 w-88 overflow-y-auto overscroll-contain border-l border-border px-1 pt-[calc(var(--head-top)-0.25rem)] pb-4 text-sm leading-(--text-base--line-height)" aria-label="The mon">
       <Who mon={mon} />
       <Places mon={mon} />
       <Context mon={mon} />
-      <h2 className="label">Running</h2>
+      <Heading>Running</Heading>
       {held ? <RunList mon={mon} /> : <div className="h-12" />}
-      <h2 className="label">Todo</h2>
+      <Heading>Todo</Heading>
       {held ? <Todos mon={mon} /> : null}
     </aside>
   );

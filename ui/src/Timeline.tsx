@@ -136,7 +136,7 @@ export function Timeline({ head }: { head: HTMLElement | null }): ReactNode {
   return (
     <>
       <MessageScrollerProvider defaultScrollPosition="end" scrollEdgeThreshold={NEAR}>
-        <MessageScroller className="talk" onTouchStart={touched} onWheel={touched} onPointerDown={touched} onKeyDown={touched}>
+        <MessageScroller className="talk [--clear:calc(var(--head-top)+5.625rem)] mask-[linear-gradient(transparent_var(--clear),color-mix(in_srgb,black_12%,transparent)_calc(var(--clear)+1rem),color-mix(in_srgb,black_50%,transparent)_calc(var(--clear)+2rem),black_calc(var(--clear)+3rem))]" onTouchStart={touched} onWheel={touched} onPointerDown={touched} onKeyDown={touched}>
           {/* a phone shows its scrollbar at each jump of a chat that holds its end on its own */}
           <MessageScrollerViewport ref={setView} preserveScrollOnPrepend={false} className={cn("scroll-fade-none scrollbar-auto scrollbar-gutter-auto", held && "pointer-coarse:scrollbar-none")}>
             <MessageScrollerContent className="gap-0">

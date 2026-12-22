@@ -20,7 +20,7 @@ import {
   InputGroupAddon, InputGroupButton, InputGroupText, InputGroupTextarea, Marker, MarkerContent, ToggleGroup, ToggleGroupItem,
 } from "./kit/kit.ts";
 import { note, show } from "./monhive.ts";
-import { Blocks } from "./Markdown.tsx";
+import { Blocks, PROSE } from "./Markdown.tsx";
 import { CallBody, Place, Said, ToolLine, Working } from "./Rows.tsx";
 import { todo_left, TodoList, useTodo } from "./Todo.tsx";
 import { Picture, Video } from "./Viewer.tsx";
@@ -122,7 +122,7 @@ function Setup({ ok, text }: { ok: boolean | null; text: string }): ReactNode {
   return (
     <Alert variant="destructive">
       <AlertTitle>Its worktree's setup failed:</AlertTitle>
-      <AlertDescription className="prose"><Blocks x={Md.md_output(text || "(no output)", "output")} /></AlertDescription>
+      <AlertDescription className={PROSE}><Blocks x={Md.md_output(text || "(no output)", "output")} /></AlertDescription>
     </Alert>
   );
 }
@@ -131,7 +131,7 @@ function Setup({ ok, text }: { ok: boolean | null; text: string }): ReactNode {
 function Entry({ t, result, media, id }: { t: Told; result: { text: string; error: boolean } | undefined; media: string[]; id: string }): ReactNode {
   const ev = t.ev;
   const shown =
-    ev.k === "text" ? <div className="prose"><Blocks x={Md.md_parse(ev.text)} /></div>
+    ev.k === "text" ? <div className={PROSE}><Blocks x={Md.md_parse(ev.text)} /></div>
     : ev.k === "tool" ? <Step name={ev.name} input={ev.input} result={result} />
     : ev.k === "compacted" ? <Remark>Its context was compacted.</Remark>
     : ev.k === "turn" ? <Alert variant="destructive"><AlertDescription>Its turn failed: {ev.text}</AlertDescription></Alert>
@@ -296,7 +296,7 @@ function Log({ d, log, id, live, earlier }: { d: SubmonDetail; log: Told[]; id: 
     <>
       {all ? null : <Place><Button variant="outline" size="sm" onClick={earlier}>Earlier</Button></Place>}
       {flow.map((f) => <Place key={f.key}>{f.node}</Place>)}
-      {told ? <Place><Card size="sm"><CardContent className="prose"><Blocks x={Md.md_parse(report)} /></CardContent></Card></Place> : null}
+      {told ? <Place><Card size="sm"><CardContent className={PROSE}><Blocks x={Md.md_parse(report)} /></CardContent></Card></Place> : null}
       {rest.length === 0 ? null : <Place><Remark>Its media</Remark><div className="mt-2 flex flex-wrap gap-2">{rest.map((m) => <Media key={m} id={id} name={m} />)}</div></Place>}
       {waiting.map((m) => <Place key={m.id}><Said why={m.mode === "queue" ? "Queued for its next run" : "Goes in at its next step"}><Blocks x={Md.md_parse(m.text)} /></Said></Place>)}
       {working ? <Place><Working /></Place> : null}
@@ -370,7 +370,7 @@ export function SubmonPage({ mon, id }: { mon: string; id: string }): ReactNode 
       <header className="head">
         <Back to={"/m/" + mon + "/running"} label="Back to what runs" />
         {row === undefined ? null : <SubmonFace w={row} size={40} />}
-        <Hint text={name}><h1 className="text-[1.375rem] wrap-anywhere max-[30rem]:line-clamp-2 min-[30.01rem]:truncate min-[30.01rem]:text-[1.75rem] min-[30.01rem]:leading-tight">{name}</h1></Hint>
+        <Hint text={name}><h1 className="text-2xl/tight wrap-anywhere max-[30rem]:line-clamp-2 min-[30.01rem]:truncate min-[30.01rem]:text-3xl/tight">{name}</h1></Hint>
         {stoppable && row !== undefined ? <SubmonStop submons={submons} w={row} /> : null}
         {stopped ? <Hint text="Resume"><Button size="icon-lg" aria-label="Resume" onClick={() => void submon_act(id, "resume")}><ArrowClockwiseIcon weight="bold" /></Button></Hint> : null}
         {row !== undefined && !live && !led_by(submons, row).some(submon_live) ? <Archive id={id} name={name} done={archived} /> : null}

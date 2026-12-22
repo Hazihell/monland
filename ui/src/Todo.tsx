@@ -139,7 +139,7 @@ const TICK: Record<Todo["state"], string> = {
   done: "",
 };
 
-const TEXT: Record<Todo["state"], string> = { open: "", doing: "font-semibold", waiting: "", done: "text-muted-foreground *:first:line-through *:first:decoration-muted-foreground/70" };
+const TEXT: Record<Todo["state"], string> = { open: "", doing: "font-semibold", waiting: "", done: "text-muted-foreground" };
 
 function Row({ item, send, edit, topic, mon }: { item: Todo; send: Send; edit: () => void; topic: boolean; mon?: string }): ReactNode {
   const done = item.state === "done";
@@ -150,7 +150,7 @@ function Row({ item, send, edit, topic, mon }: { item: Todo; send: Send; edit: (
         {item.state === "waiting" ? <HandPalmIcon weight="fill" className="pointer-events-none size-3.5 text-act-ink" /> : null}
       </label>
       <ItemContent className={cn("relative block min-w-0 cursor-pointer py-2.5 ps-1.5 text-pretty wrap-anywhere", TEXT[item.state])} onClick={(ev) => ev.target instanceof Element && ev.target.closest("a, [role=button]") === null && edit()}>
-        <Words text={item.text} />
+        <span className={done ? "line-through decoration-muted-foreground/70" : undefined}><Words text={item.text} /></span>
         {topic && item.topic !== null ? <ItemDescription className="text-xs">{item.topic}</ItemDescription> : null}
         <Button variant="ghost" className="pointer-events-none absolute inset-y-1 start-0 -end-1.5 h-auto rounded-xl" aria-label={"Edit: " + item.text} />
       </ItemContent>

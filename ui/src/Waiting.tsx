@@ -11,7 +11,7 @@ import { Hint } from "./Hint.tsx";
 import {
   Alert, AlertDescription, Button, buttonVariants, Card, CardContent, Collapsible, CollapsibleContent, CollapsibleTrigger, Empty, EmptyDescription, EmptyHeader, EmptyTitle, Spinner,
 } from "./kit/kit.ts";
-import { Blocks, short_links, Spans } from "./Markdown.tsx";
+import { Blocks, PROSE, short_links, Spans } from "./Markdown.tsx";
 import { note, useMonhive } from "./monhive.ts";
 import { ref_add } from "./refs.ts";
 import { useNow } from "./Submons.tsx";
@@ -38,7 +38,7 @@ function useAdd(mon: string): (w: { id: number; text: string }, answer?: string)
 }
 
 export function Words({ text }: { text: string }): ReactNode {
-  return <span className="[&_a:not([data-slot=badge])]:text-act-ink [&_a:not([data-slot=badge])]:underline [&_a:not([data-slot=badge])]:decoration-1 [&_a:not([data-slot=badge])]:underline-offset-[0.18em]"><Spans x={short_links(Md.md_spans(text))} /></span>;
+  return <Spans x={short_links(Md.md_spans(text))} />;
 }
 
 export function Answers({ mon, w, off = false }: { mon: string; w: { id: number; text: string; options?: string[] }; off?: boolean }): ReactNode {
@@ -78,7 +78,7 @@ function Waited({ h, handled, tick }: { h: WaitingItem; handled: boolean; tick: 
             <Hint text="Done"><Button variant="outline" size="icon-lg" className={handled ? "border-ok bg-ok text-background dark:bg-ok" : "text-muted-foreground"} aria-label="Done" aria-pressed={handled} disabled={handled} onClick={tick}><CheckIcon className="size-5" /></Button></Hint>
           </div>
         </CardContent>
-        <CollapsibleContent className="prose px-(--card-spacing) pt-2 text-sm wrap-break-word text-muted-foreground">
+        <CollapsibleContent className={cn(PROSE, "px-(--card-spacing) pt-2 text-sm wrap-break-word text-muted-foreground")}>
           {text === undefined ? <Spinner /> : text === null ? <Alert variant="destructive"><AlertDescription>Could not read the note.</AlertDescription></Alert> : <Blocks x={Md.md_parse(text)} />}
         </CollapsibleContent>
       </Collapsible>
@@ -124,7 +124,7 @@ export function Waiting(): ReactNode {
           </EmptyHeader>
         </Empty>
       ) : (
-        <div className="scroll animate-none mask-[linear-gradient(transparent,#000_1rem)]">
+        <div className="scroll animate-none mask-[linear-gradient(transparent,black_1rem)]">
           {[...mons].map(([mon, items]) => (
             <div key={mon} role="group" aria-label={items[0].name} className="pb-2 first:pt-1">
               <Link to="/m/$mon" params={{ mon }} className={cn(buttonVariants({ variant: "outline", size: "lg" }), "sticky top-4 z-1 mx-5.5 mt-3 mb-2 flex w-fit gap-2 ps-1 font-heading font-bold shadow-sm dark:bg-background hover:bg-popover dark:hover:bg-popover")}>
