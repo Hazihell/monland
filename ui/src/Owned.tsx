@@ -458,8 +458,8 @@ function Secret({ k }: { k: KeyRow }): ReactNode {
   const [name, about] = KEYS[k.name] ?? [k.name, ""];
   return (
     <Row name={name} about={about} control={id} end={k.from === "file" && !s.unset.includes(at) ? <Reset keys={[at]} what={name} text="Remove" /> : null} why={s.bad[at]}>
-      <Input {...told(id)} type="password" autoComplete="new-password" placeholder="Paste a new key to set it" spellCheck={false} autoCapitalize="off" aria-invalid={s.bad[at] !== undefined} value={s.keys[k.name] ?? ""} onChange={(ev) => change({ keys: { ...s.keys, [k.name]: ev.target.value } })} onBlur={soon} />
-      <FieldDescription>{k.from === "file" ? <>Set{k.tail === "" ? "" : <>, ending in <code>{k.tail}</code></>}.</> : "Not set"}</FieldDescription>
+      <Input {...told(id, id + "-set")} type="password" autoComplete="new-password" placeholder="Paste a new key to set it" spellCheck={false} autoCapitalize="off" aria-invalid={s.bad[at] !== undefined} value={s.keys[k.name] ?? ""} onChange={(ev) => change({ keys: { ...s.keys, [k.name]: ev.target.value } })} onBlur={soon} />
+      <FieldDescription id={id + "-set"}>{k.from === "file" ? <>Set{k.tail === "" ? "" : <>, ending in <code>{k.tail}</code></>}.</> : "Not set"}</FieldDescription>
     </Row>
   );
 }

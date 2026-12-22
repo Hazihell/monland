@@ -144,7 +144,7 @@ function Row({ mon, submons, w, now }: { mon: string; submons: SubmonRow[]; w: S
       <Item size="xs" className="min-w-0 flex-1 flex-nowrap items-start gap-3 px-2 py-1.25" render={<Link to="/m/$mon/s/$submon" params={{ mon, submon: w.id }} />}>
         <ItemMedia><SubmonFace w={w} size={sub ? 28 : 32} /></ItemMedia>
         <ItemContent className="min-w-0">
-          <ItemTitle className="line-clamp-none flex max-w-full flex-wrap gap-y-0 wrap-anywhere in-[.panel]:flex-col in-[.panel]:items-start in-[.panel]:text-sm">
+          <ItemTitle className="line-clamp-none flex max-w-full flex-wrap items-center gap-x-2 wrap-anywhere in-[.panel]:flex-col in-[.panel]:items-start in-[.panel]:text-sm">
             {w.name}
             <span className="text-sm font-normal text-muted-foreground"><SubmonLine w={w} now={now} waits={submon_waits(submons, w, now)} /></span>
           </ItemTitle>

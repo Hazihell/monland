@@ -39,6 +39,7 @@
   --accent: var(--raise);
   --accent-foreground: var(--ink);
   --destructive: var(--bad);
+  --success: var(--ok);
   --border: var(--edge);
   /* a field is filled with half of it, and its fill is --raise */
   --input: rgb(from var(--raise) r g b / calc(alpha * 2));
@@ -69,6 +70,7 @@
   --color-accent: var(--accent);
   --color-accent-foreground: var(--accent-foreground);
   --color-destructive: var(--destructive);
+  --color-success: var(--success);
   --color-border: var(--border);
   --color-input: var(--input);
   --color-ring: var(--ring);
@@ -86,6 +88,10 @@
   [data-slot] {
     border-color: var(--border);
     outline-color: color-mix(in oklab, var(--ring) 50%, transparent);
+  }
+  /* turned off, a switch is as plain to see on a card as on the page */
+  [data-slot="switch"] {
+    --input: color-mix(in oklab, var(--foreground) 48%, transparent);
   }
 }
 

@@ -119,6 +119,10 @@ test.concurrent("a setting's control says what it is for, and why it was refused
   await context.fill("900");
   await context.blur();
   await page.getByRole("spinbutton", { name: "Summary context", description: /\(1–128\)\. .+/ }).waitFor();
+  const key = page.getByRole("textbox", { name: "OpenAI key" });
+  await key.fill("sk-proj-herons-gulls-and-reeds-4821");
+  await key.blur();
+  await page.getByRole("textbox", { name: "OpenAI key", description: /Set, ending in 4821/ }).waitFor();
   await k.kill();
 });
 
@@ -143,6 +147,40 @@ test.concurrent("an earlier version of a mon's prompt opens beside the one now, 
   await version.waitFor({ state: "detached" });
   expect(await prompt.inputValue()).toBe(kept);
   expect(((await k.api("GET", "/api/mons/" + k.mon + "/prompts")).json as { prompt: string }).prompt).toBe(kept);
+  await k.kill();
+});
+
+test.concurrent("a revert the server refuses says why over the open version", async () => {
+  const k = await Monhive.up();
+  await k.api("POST", "/api/instructions", { prompt: "Count the herons." });
+  await k.api("POST", "/api/instructions", { prompt: "Count the gulls." });
+  const page = await open(k, "/settings");
+  await page.route("**/api/instructions", (r) => (r.request().method() === "POST" ? r.fulfill({ status: 400, json: { error: "That version is gone." } }) : r.continue()));
+  await page.getByRole("button", { name: /^Count the herons\./ }).click();
+  const version = page.getByRole("dialog", { name: "Earlier version" });
+  await version.getByRole("button", { name: "Revert" }).click();
+  const why = page.getByRole("dialog", { name: "That version is gone." });
+  await why.waitFor();
+  expect(await version.isVisible()).toBe(true);
+  await why.getByRole("button", { name: "Close toast", includeHidden: true }).click();
+  await why.waitFor({ state: "detached" });
+  expect(await version.isVisible()).toBe(true);
+  await k.kill();
+});
+
+test.concurrent("a long word in what a mon is about breaks inside the screen", async () => {
+  const k = await Monhive.up();
+  const about = "heron_watching_and_reed_counting_on_the_far_side_of_the_lake";
+  const heron = z.object({ mon: z.object({ id: z.string() }) }).parse((await k.api("POST", "/api/mons", { name: "Heron", about, prompt: "You are Heron." })).json).mon;
+  const page = await open(k, "/m/" + heron.id);
+  const [left, right] = await page.getByText(about).evaluate((el) => {
+    const words = document.createRange();
+    words.selectNodeContents(el);
+    const box = words.getBoundingClientRect();
+    return [box.left, box.right];
+  });
+  expect(left).toBeGreaterThanOrEqual(0);
+  expect(right).toBeLessThanOrEqual(412);
   await k.kill();
 });
 

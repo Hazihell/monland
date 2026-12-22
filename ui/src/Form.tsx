@@ -21,8 +21,8 @@ export function Group({ title, about, action, children }: { title?: string; abou
   );
 }
 
-export function told(id: string): { id: string; "aria-describedby": string } {
-  return { id, "aria-describedby": id + "-about " + id + "-why" };
+export function told(id: string, more = ""): { id: string; "aria-describedby": string } {
+  return { id, "aria-describedby": id + "-about " + more + " " + id + "-why" };
 }
 
 export function Row({ name, about, control, end, why, children }: { name?: ReactNode; about?: ReactNode; control?: string; end?: ReactNode; why?: string; children?: ReactNode }): ReactNode {

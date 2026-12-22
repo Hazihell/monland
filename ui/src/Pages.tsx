@@ -50,7 +50,7 @@ function MonItem({ m, side }: { m: App.MonRow; side: boolean }): ReactNode {
     <Item size="xs" className={cn("col-span-full mx-1.5 grid min-h-20 w-auto grid-cols-subgrid gap-x-3 py-1.25 pe-3.75 aria-[current=page]:bg-muted active:bg-muted", side ? "ps-2.25" : "ps-2")} render={<Link to="/m/$mon" params={{ mon: m.id }} />}>
       <ItemMedia className="group-has-data-[slot=item-description]/item:translate-y-0 group-has-data-[slot=item-description]/item:self-center"><Face picture={m.picture} id={m.id} mood={mood} size={side ? 56 : 68} /></ItemMedia>
       <ItemContent className="col-[2/-1] grid min-w-0 grid-cols-subgrid grid-rows-[auto_1.5rem] items-center group-data-[size=xs]/item:gap-y-1">
-        <ItemTitle className="col-span-full line-clamp-none flex w-auto min-w-0"><b className="truncate font-heading text-xl/[1.15] font-bold tracking-[-0.015em]">{m.name}</b><Minis items={minis_of(submons)} label={submons_said(submons)} /></ItemTitle>
+        <ItemTitle className="col-span-full line-clamp-none flex w-auto min-w-0 items-center gap-2"><b className="truncate font-heading text-xl/[1.15] font-bold tracking-[-0.015em]">{m.name}</b><Minis items={minis_of(submons)} label={submons_said(submons)} /></ItemTitle>
         <ItemDescription className="line-clamp-1 wrap-anywhere">{MOODS[mood] === "" ? null : <span className="sr-only">{MOODS[mood] + ". "}</span>}{said}</ItemDescription>
         <span className="flex items-center gap-2.5">
           {m.waiting.length > 0 ? <Badge variant="ghost" className="px-0 text-sm text-act-ink tabular-nums [&>svg]:size-4!" aria-label={m.waiting.length + " waiting on you"}><HandPalmIcon />{m.waiting.length}</Badge> : null}
@@ -217,7 +217,7 @@ export function Memory({ mon }: { mon: string }): ReactNode {
             <Item key={pin.id} size="xs" className="flex-nowrap gap-3 px-5.5">
               <ItemMedia className="w-8 text-dim"><PushPinIcon size={20} /></ItemMedia>
               <ItemContent className="min-w-0">
-                <ItemTitle className="line-clamp-none block font-normal text-pretty wrap-anywhere">{pin.text}</ItemTitle>
+                <ItemTitle className="line-clamp-none font-normal text-pretty wrap-anywhere">{pin.text}</ItemTitle>
                 <ItemDescription className="line-clamp-none">{pin_note(pin, names)}</ItemDescription>
               </ItemContent>
               <Ask hint="Unpin" title="Unpin this?" about="Mons stop following it." verb="Unpin" yes={() => load(pin.id)}><Button variant="outline" size="icon-lg" className="text-muted-foreground in-[.offline]:opacity-45" aria-label="Unpin"><PushPinSlashIcon /></Button></Ask>

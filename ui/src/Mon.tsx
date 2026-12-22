@@ -277,7 +277,7 @@ function Gone({ m }: { m: MonRow }): ReactNode {
     <Item size="xs" className="flex-nowrap px-0" render={<li />}>
       <ItemMedia><Face picture={m.picture} id={m.id} size={32} /></ItemMedia>
       <ItemContent className="min-w-0">
-        <ItemTitle className="wrap-anywhere">{m.name}</ItemTitle>
+        <ItemTitle className="line-clamp-none wrap-anywhere">{m.name}</ItemTitle>
         <ItemDescription className="wrap-anywhere">{m.about}</ItemDescription>
       </ItemContent>
       <ItemActions>

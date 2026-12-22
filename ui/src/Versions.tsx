@@ -15,6 +15,7 @@ import { note } from "./monhive.ts";
 
 const FIRST = 3;
 
+const OPS = { "-": "removed", "+": "added", " ": "default" } as const;
 const SIGNS = { "-": "taken out", "+": "brought back" };
 
 async function versions_read(mon: string | null): Promise<PromptHistory | null> {
@@ -61,7 +62,7 @@ function Opened({ url, v, now, shut, reverted }: { url: string; v: Version; now:
               <div key={h.old_line + "." + h.new_line} className="not-first:mt-1.5 not-first:border-t not-first:border-dashed not-first:border-border not-first:pt-1.5">
                 <p className="font-sans text-muted-foreground">Line {h.old_line}</p>
                 {h.lines.map((l, k) => (
-                  <CodeBlockLine key={k} variant={l.op === "-" ? "removed" : "default"} className={l.op === "+" ? "bg-ok/12" : "after:content-none"}>
+                  <CodeBlockLine key={k} variant={OPS[l.op]} className="after:content-none">
                     {l.op === " " ? "  " : <><span role="img" aria-label={SIGNS[l.op]}>{l.op}</span> </>}{l.text}
                   </CodeBlockLine>
                 ))}
@@ -101,7 +102,7 @@ export function Versions({ mon, title, saved, reverted }: { mon: string | null; 
               <Item key={v.id} size="xs" className="-mx-3 w-[calc(100%+--spacing(6))] flex-nowrap text-left hover:bg-muted" render={<button type="button" />} onClick={() => { setVersion(v); setOpen(true); setRead(read + 1); }}>
                 <ClockCounterClockwiseIcon size={20} className="shrink-0 text-muted-foreground" />
                 <ItemContent className="min-w-0">
-                  <ItemTitle className="block w-full truncate font-normal">{preview(v, now)}</ItemTitle>
+                  <ItemTitle className="font-normal">{preview(v, now)}</ItemTitle>
                   <ItemDescription>{by(v)}</ItemDescription>
                 </ItemContent>
                 <CaretRightIcon size={16} className="shrink-0 text-muted-foreground" />
