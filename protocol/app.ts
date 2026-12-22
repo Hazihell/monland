@@ -2,6 +2,7 @@ import type { Done } from "../lib/import.ts";
 import type { Listed, Offer, SentPick, Vendor } from "../lib/pick.ts";
 import type { DeviceName, MonId, SubmonId, TokenId } from "../lib/ids.ts";
 import type { StoredTimer } from "../lib/timer.ts";
+import type { Ask, ExtensionsPage, ShownCard } from "./extension.ts";
 import type { Told } from "./hold.ts";
 import type { Again, Kind, Out, Parked, SignInState, Whose } from "./model.ts";
 
@@ -100,6 +101,8 @@ type ChatSet = {
 };
 
 type ServerSays = {
+  cards?  : ShownCard[];
+  asks?   : Ask[];
   mon?    : string;
   thinking? : boolean;
   build?    : string;
@@ -273,6 +276,7 @@ export type Api = {
   "/api/media"           : { name: string; url: string };
   "/api/tree"            : TreeMeta | (TreeCard | null)[];
   "/api/imported"        : Done;
+  "/api/extensions"      : ExtensionsPage;
   "/api/pins"            : Pin[];
   "/api/tokens"          : ListedToken[];
   "/api/signins"         : SignInLine[];
