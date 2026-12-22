@@ -525,6 +525,13 @@ test.concurrent("on a wide screen what the owner ticks folds away once the point
   await page.getByRole("textbox", { name: /^Message / }).focus();
   await folded(2);
   expect(await shown()).toEqual(["Open: Write the report"]);
+
+  await panel.getByRole("checkbox", { name: "Open: Write the report" }).click();
+  await panel.getByRole("checkbox", { name: "Done: Write the report" }).waitFor();
+  await panel.getByText("Write the report", { exact: true }).click();
+  await page.getByRole("dialog", { name: "Edit the item" }).getByRole("button", { name: "Cancel" }).click();
+  await folded(3);
+  expect(await shown()).toEqual([]);
   await ctx.close();
   await k.kill();
 });

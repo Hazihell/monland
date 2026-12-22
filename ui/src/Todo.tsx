@@ -88,7 +88,7 @@ function runs(items: Todo[]): Todo[][] {
 
 type Draft = { id: number; text: string; topic: string };
 
-function Edit({ open, draft, set, items, send, close }: { open: boolean; draft: Draft; set: (d: Draft) => void; items: Todo[]; send: Send; close: () => void }): ReactNode {
+function Edit({ open, draft, set, items, send, close, closed }: { open: boolean; draft: Draft; set: (d: Draft) => void; items: Todo[]; send: Send; close: () => void; closed: () => void }): ReactNode {
   const box = useRef<HTMLTextAreaElement>(null);
   const id = useId();
   const item = items.find((i) => i.id === draft.id);
@@ -107,7 +107,7 @@ function Edit({ open, draft, set, items, send, close }: { open: boolean; draft: 
     }
   };
   return (
-    <Drawer showSwipeHandle open={open} onOpenChange={(on) => on || close()}>
+    <Drawer showSwipeHandle open={open} onOpenChange={(on) => on || close()} onOpenChangeComplete={(on) => on || closed()}>
       <DrawerContent initialFocus={box}>
         <DrawerTitle className="sr-only">Edit the item</DrawerTitle>
         <form className="flex min-h-0 flex-col" onSubmit={(ev) => { ev.preventDefault(); void save(); }}>
@@ -198,10 +198,12 @@ export function TodoList({ items, send, mon }: { items: Todo[]; send: Send; mon?
   };
   // typing after a tap stays touch: a phone's on-screen keys send keydown too
   const how = useRef<"keys" | "mouse" | "touch">("mouse");
+  const box = useRef<HTMLDivElement>(null);
   const refold = () => editing || setShown(laid(items));
   return (
     <>
       <div
+        ref={box}
         onKeyDown={() => how.current === "touch" || (how.current = "keys")}
         onPointerDown={(ev) => (how.current = ev.pointerType === "touch" ? "touch" : "mouse")}
         // a touch pointer fires pointerleave at every lifted finger
@@ -226,7 +228,7 @@ export function TodoList({ items, send, mon }: { items: Todo[]; send: Send; mon?
           </Collapsible>
         )}
       </div>
-      <Edit open={editing} draft={draft} set={setDraft} items={items} send={send} close={() => setEditing(false)} />
+      <Edit open={editing} draft={draft} set={setDraft} items={items} send={send} close={() => setEditing(false)} closed={() => how.current === "mouse" && box.current?.matches(":hover") === false && refold()} />
     </>
   );
 }
