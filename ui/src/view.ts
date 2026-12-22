@@ -586,7 +586,7 @@ function view_choices(pick: Pick, move: Move, v: View): Choice[] {
     const head = (p: Pick) => p.profile !== undefined ? "profiles" : p.vendor;
     const vendor = move === "model" && (i === 0 || head(all[i - 1][1]) !== head(to)) ? head(to) : null;
     const here = move !== "model" ? Pick.label(to) === Pick.label(pick) : to.profile !== undefined ? to.profile === pick.profile : pick.profile === undefined && Pick.label(to) === Pick.label(pick);
-    const by = move === "model" && to.profile === undefined ? to.vendor + ":" + text : text;
+    const by = move === "model" && to.profile === undefined ? Pick.vendor_model(to) : text;
     return { text: move === "model" ? to.profile ?? Pick.name(to) : text, to: by, move, here, vendor };
   });
 }

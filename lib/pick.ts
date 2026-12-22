@@ -171,6 +171,10 @@ export namespace Pick {
     return { vendor, model, effort, speed, more: more.length > 0 };
   }
 
+  export function vendor_model(pick: Pick): string {
+    return text({ vendor: pick.vendor, model: name(pick) });
+  }
+
   export function label(pick: Pick): string {
     return text(sent(pick));
   }

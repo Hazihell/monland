@@ -72,7 +72,7 @@ export namespace AskAI {
     };
     let call = go();
     const whole = (end: Failed): End => {
-      const all = whys.flatMap((why, i) => (why === null ? [] : [picks[i].vendor + ":" + Pick.name(Pick.named(picks[i])) + ": " + why]));
+      const all = whys.flatMap((why, i) => (why === null ? [] : [Pick.vendor_model(Pick.named(picks[i])) + ": " + why]));
       const several = all.length > 1;
       const failure = end.failure.$ !== "limit" ? end.failure : { ...end.failure, ...(several ? { until: reset?.until ?? null } : {}), vendor: reset?.vendor ?? end.failure.vendor };
       return { ...end, failure, text: several ? "no model answered; " + all.join("; ") : end.text };
@@ -102,7 +102,7 @@ export namespace AskAI {
         }
         if (!next) {
           const ms = Math.min(WEEK, Math.max(AGAIN, (limit?.until ?? 0) - Date.now()));
-          const why = left.vendor + ":" + Pick.name(Pick.named(left)) + ": " + (limit !== null ? "usage limit" : end.why ?? end.text);
+          const why = Pick.vendor_model(Pick.named(left)) + ": " + (limit !== null ? "usage limit" : end.why ?? end.text);
           on({ $: "Again", again: { why, until: Date.now() + ms, limit: limit !== null } });
           await nap_till_woken(ask, picks, limit === null ? null : { vendor: left.vendor, account, extra: limit.extra }, ms, AbortSignal.any([halt.signal, nap.signal]));
           if (halt.signal.aborted) {
