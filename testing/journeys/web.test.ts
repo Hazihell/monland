@@ -1093,7 +1093,7 @@ async function tops(el: Locator): Promise<() => Promise<number[]>> {
   return () => seen.evaluate((all) => [...all]);
 }
 
-test.concurrent("a reader who scrolls up as a reply streams in, by a notch or a pixel at a time, stays where they are until they are back at the chat's end", async () => {
+test.concurrent("a reader who scrolls up as a reply streams in, by a notch or a pixel at a time, stays where they are until they are back at the chat's end, and a tap or a sideways swipe doesn't leave it", async () => {
   const k = await Monhive.up();
   const page = await phone(k, true);
   await page.goto(k.url + "/m/" + k.mon);
@@ -1113,20 +1113,21 @@ test.concurrent("a reader who scrolls up as a reply streams in, by a notch or a 
 
   const wheel = () => page.mouse.wheel(0, 99999);
   const button = () => page.getByRole("button", { name: "Latest messages" }).tap();
+  const places = () => view.evaluateHandle((el) => {
+    const all = new Set<number>();
+    const tick = () => {
+      all.add(el.scrollTop);
+      requestAnimationFrame(tick);
+    };
+    tick();
+    return all;
+  });
   for (const [notch, times, back] of [[40, 1, wheel], [1, 30, button]] as const) {
     for (let n = 0; n < times; n++) {
       await page.mouse.wheel(0, -notch);
       await drawn();
     }
-    const seen = await view.evaluateHandle((el) => {
-      const all = new Set<number>();
-      const tick = () => {
-        all.add(el.scrollTop);
-        requestAnimationFrame(tick);
-      };
-      tick();
-      return all;
-    });
+    const seen = await places();
     await grows();
     expect(await seen.evaluate((all) => all.size)).toBe(1);
 
@@ -1135,6 +1136,25 @@ test.concurrent("a reader who scrolls up as a reply streams in, by a notch or a 
     await grows();
     expect(await off()).toBeLessThanOrEqual(1);
   }
+
+  for (let n = 0; n < 6; n++) {
+    await page.mouse.wheel(-30, -1);
+    await drawn();
+  }
+  await page.evaluate(() => {
+    const target = document.elementFromPoint(200, 400) ?? document.body;
+    [["touchstart", 400], ["touchmove", 402], ["touchmove", 404]].forEach(([type, clientY]) => target.dispatchEvent(new TouchEvent(String(type), { bubbles: true, touches: [new Touch({ identifier: 1, target, clientX: 200, clientY: Number(clientY) })] })));
+    target.dispatchEvent(new TouchEvent("touchend", { bubbles: true }));
+  });
+  await grows();
+  expect(await off()).toBeLessThanOrEqual(1);
+
+  await page.mouse.wheel(0, -40);
+  await grows();
+  const seen = await places();
+  await k.tell(t + ": and reeds?");
+  await grows();
+  expect(await seen.evaluate((all) => all.size)).toBe(1);
   await page.getByRole("button", { name: "Stop", exact: true }).tap();
   await page.getByRole("button", { name: "Stop", exact: true }).waitFor({ state: "detached" });
 
@@ -1149,7 +1169,7 @@ test.concurrent("a reader who scrolls up as a reply streams in, by a notch or a 
   await k.kill();
 });
 
-test.concurrent("a reader back at the chat's end, by a notch or by their own message after a small scroll up, has the next message in view", async () => {
+test.concurrent("a reader back at the chat's end, by a notch, by their own message after a small scroll up or as a keyboard closes under them, has the next message in view, and one still above it doesn't", async () => {
   const k = await Monhive.up();
   const page = await phone(k, true);
   await page.goto(k.url + "/m/" + k.mon);
@@ -1176,6 +1196,32 @@ test.concurrent("a reader back at the chat's end, by a notch or by their own mes
   expect(await says("A line about ponds.\n".repeat(20))).toBe(0);
   await notch(-40, 40);
   expect(await says("A line about reeds.\n".repeat(20))).toBe(0);
+
+  const thinks = async () => {
+    const t = tag();
+    await fake.next(t, { what: "reply", think: "Of herons.", text: "A paragraph about herons.\n\n".repeat(40) + t + " told" });
+    await k.tell(t);
+    await page.getByRole("button", { name: "Stop", exact: true }).waitFor();
+    await until("the end", async () => await off() === 0);
+    return () => page.getByRole("button", { name: "Stop", exact: true }).waitFor({ state: "detached" });
+  };
+  const up = async () => {
+    await page.mouse.wheel(0, -60);
+    await until("a little up", async () => await off() > 30);
+    await Bun.sleep(300);
+  };
+  await page.setViewportSize({ width: 412, height: 500 });
+  const told = await thinks();
+  await up();
+  await page.setViewportSize({ width: 412, height: 900 });
+  await told();
+  expect(await off()).toBe(0);
+
+  const over = await thinks();
+  await up();
+  await page.mouse.wheel(0, 5);
+  await over();
+  expect(await off()).toBeGreaterThan(500);
   await k.kill();
 });
 
@@ -1205,7 +1251,10 @@ test.concurrent("the way down lands from under an open message box with motion r
     tick();
     return all;
   });
-  await down.dispatchEvent("click");
+  await down.evaluate((el: HTMLElement) => {
+    el.click();
+    el.click();
+  });
   await until("the end", async () => await off() <= 1);
   expect(await between.evaluate((all) => all.size)).toBeGreaterThan(5);
   await page.getByRole("button", { name: "Stop", exact: true }).tap();
