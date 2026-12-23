@@ -131,6 +131,28 @@ test.concurrent("a double click answers one question, not the one of another mon
   await k.kill();
 });
 
+test.concurrent("a question moved by a card that grows above it takes no click where it lands until it has stood there", async () => {
+  const k = await Monhive.up();
+  await installed(k, "twin");
+  await k.api("POST", "/api/mons", { name: "Heron", about: "Watches herons.", prompt: "You are Heron." });
+  const other = ((await k.api("GET", "/api/mons")).json as { mons: Array<{ id: string; name: string }> }).mons.find((m) => m.name === "Heron")?.id ?? "";
+  await says(k, "twin", { $: "ask", id: "b", mon: other as MonId, for: "send", text: "Second?", scope: "b" }, false);
+  await shows(k, "twin", { title: "One step left", waits: true, blocks: [] });
+  const page = await open(k, "/waiting", DESK);
+  const yes = page.getByRole("group", { name: "Second?" }).getByRole("button", { name: "Yes" });
+  await page.getByRole("group", { name: "One step left" }).waitFor();
+  await page.getByRole("group", { name: "Second?" }).getByRole("button", { name: "Yes", disabled: false }).waitFor();
+  const moved = yes.evaluate((el) => new Promise<boolean>((ok) => {
+    const from = el.getBoundingClientRect().top;
+    const tick = () => (el.getBoundingClientRect().top === from ? requestAnimationFrame(tick) : ok(el.ariaDisabled === "true"));
+    tick();
+  }));
+  await shows(k, "twin", { title: "One step left, ".repeat(10), waits: true, blocks: [] });
+  expect(await moved).toBe(true);
+  await page.getByRole("group", { name: "Second?" }).getByRole("button", { name: "Yes", disabled: false }).waitFor();
+  await k.kill();
+});
+
 test.concurrent("a yes for always is offered where the question has one, holds from then on, and is revoked in the settings", async () => {
   const k = await Monhive.up();
   await installed(k, "poster");
@@ -221,13 +243,69 @@ test.concurrent("in every frame painted as messages land, motion reduced or not,
       return seen;
     });
     const t = tag();
-    await fake.next(t + ": tell", { what: "reply", text: "A paragraph about herons.\n\n".repeat(20) + t + " told" });
+    await fake.next(t + ": tell", { what: "tool", calls: [1, 2, 3, 4].map((n) => ["calm__echo", { text: t + " " + n }]), pace: 300 });
+    await fake.next(t, { what: "reply", text: "A paragraph about herons.\n\n".repeat(20) + t + " told" });
     await k.tell(t + ": tell");
     await page.getByText(t + " told").first().waitFor();
     await idle();
     const seen = await frames.jsonValue();
     expect([[...new Set(seen.map((x) => x.top))].length, Math.max(...seen.map((x) => x.under))]).toEqual([1, 0]);
   }
+  await k.kill();
+});
+
+test.concurrent("what scrolls on its own in a card, a live picture or a question's long text, leaves the chat at its end", async () => {
+  const k = await Monhive.up();
+  await installed(k, "calm", { watcher: k.mon });
+  const page = await open(k, "/m/" + k.mon);
+  await shows(k, "calm", { title: "Page", blocks: [{ $: "text", text: "line\n\n".repeat(40) }, { $: "buttons", buttons: [{ action: "go", label: "Go on", look: "main" }] }, { $: "live", width: 400, height: 300, takes: ["scroll"], spots: [] }] });
+  const view = page.locator(".talk [data-slot=message-scroller-viewport]");
+  const length = () => view.evaluate((el) => el.scrollHeight);
+  const off = () => view.evaluate((el) => Math.round(el.scrollHeight - el.clientHeight - el.scrollTop));
+  const grows = async () => {
+    const was = await length();
+    await k.api("POST", "/api/extensions/calm/cards/c", { action: "go", values: {} });
+    await until("a row more", async () => await length() > was);
+    await Bun.sleep(300);
+    return await off();
+  };
+  const middle = async (el: Locator) => {
+    const { x, y, width, height } = await el.boundingBox() ?? { x: 0, y: 0, width: 0, height: 0 };
+    return [Math.round(x + width / 2), Math.round(y + height / 2)] as const;
+  };
+  const live = page.getByRole("group", { name: "Page, live" });
+  await live.locator("img").waitFor();
+  await page.getByRole("button", { name: "Stop", exact: true }).waitFor({ state: "detached" });
+  await until("the end", async () => await off() === 0);
+
+  const [x, y] = await middle(live);
+  const cdp = await page.context().newCDPSession(page);
+  const touch = (type: "touchStart" | "touchMove" | "touchEnd", ...at: number[]) => cdp.send("Input.dispatchTouchEvent", { type, touchPoints: at.map((dy) => ({ x, y: y + dy })) });
+  await touch("touchStart", 0);
+  for (const dy of [20, 40, 60, 80]) {
+    await touch("touchMove", dy);
+  }
+  await touch("touchEnd");
+  await until("the finger told", () => did(k, "calm").length > 0);
+  expect(await grows()).toBe(0);
+  const seen = did(k, "calm").length;
+  await page.mouse.move(x, y);
+  await page.mouse.wheel(0, -40);
+  await until("the wheel told", () => did(k, "calm").length > seen);
+  expect(await grows()).toBe(0);
+
+  const t = tag();
+  await fake.next(t + ": go", { what: "tool", calls: [["calm__post", { text: "a long line\n".repeat(100) }]] });
+  await k.tell(t + ": go");
+  const given = page.getByLabel("What it is given");
+  await given.waitFor();
+  await until("the end", async () => await off() === 0);
+  await page.mouse.move(...await middle(given));
+  await page.mouse.wheel(0, 200);
+  await until("scrolled", async () => await given.evaluate((el) => el.scrollTop) === 200);
+  await page.mouse.wheel(0, -100);
+  await until("scrolled back", async () => await given.evaluate((el) => el.scrollTop) === 100);
+  expect(await grows()).toBe(0);
   await k.kill();
 });
 

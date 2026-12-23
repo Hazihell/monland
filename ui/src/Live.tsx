@@ -246,18 +246,24 @@ export function Live({ at, title, block }: { at: string; title: string; block: B
       did([got]);
     }
   };
+  const keeps = (ev: Event) => ev.stopPropagation();
   const wheel = (ev: WheelEvent) => {
     ev.preventDefault();
+    keeps(ev);
     const by = ev.deltaMode === WheelEvent.DOM_DELTA_LINE ? WHEEL_LINE : 1;
     did([{ $: "scroll", ...place(ev), dx: (ev.deltaX * by) / (box?.clientWidth ?? 1), dy: (ev.deltaY * by) / (box?.clientHeight ?? 1) }]);
   };
-  // React's own wheel handler can't keep the chat from scrolling
+  // React's own handlers can't keep them from the chat
   useEffect(() => {
     if (box === null || !takes("scroll")) {
       return undefined;
     }
     box.addEventListener("wheel", wheel, { passive: false });
-    return () => box.removeEventListener("wheel", wheel);
+    box.addEventListener("touchmove", keeps, { passive: true });
+    return () => {
+      box.removeEventListener("wheel", wheel);
+      box.removeEventListener("touchmove", keeps);
+    };
   });
 
   const focused = block.spots.find((s) => s.focused)?.key;
