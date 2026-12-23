@@ -377,13 +377,15 @@ test.concurrent("what a password manager fills in by itself as a live picture op
   await shows(k, "viewer", { title: "Page", blocks: [{ $: "live", width: 400, height: 300, takes: ["tap", "text", "key"], spots }] });
   const live = page.getByRole("group", { name: "Page, live" });
   await live.locator("input").nth(1).waitFor();
-  const fill = (text: string) => live.evaluate((el, value) => el.querySelectorAll("input").forEach((x) => {
-    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set?.call(x, value);
-    x.dispatchEvent(new Event("input", { bubbles: true }));
-  }), text);
+  const fill = (text: string, focus = false) => live.evaluate((el, [value, goes]) => {
+    goes && el.querySelector("input")?.focus();
+    el.querySelectorAll("input").forEach((x) => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set?.call(x, value);
+      x.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+  }, [text, focus] as const);
   await fill("unasked");
-  await live.evaluate((el) => el.querySelector("input")?.focus());
-  await fill("unasked");
+  await fill("unasked", true);
   await Bun.sleep(300);
   await fill("picked");
   await until("both there", () => did(k, "viewer").length >= 2);
