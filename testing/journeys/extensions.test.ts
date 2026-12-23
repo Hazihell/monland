@@ -38,9 +38,9 @@ async function installed(k: Monhive, id: string, set: object = {}): Promise<stri
   return dir;
 }
 
-async function says(k: Monhive, id: string, line: FromExtension): Promise<void> {
+async function says(k: Monhive, id: string, line: FromExtension, waits = true): Promise<void> {
   const t = tag();
-  await fake.next(t + ": go", { what: "tool", calls: [[id + "__say", { line: JSON.stringify(line) }]] });
+  await fake.next(t + ": go", { what: "tool", calls: [[id + "__say", { line: JSON.stringify(line), waits }]] });
   await k.tell(t + ": go");
 }
 
@@ -94,6 +94,33 @@ test.concurrent("a tool that asks shows its question in the chat, saying which e
   await k.kill();
 });
 
+test.concurrent("a double click answers one question, not the one of another mon that comes under it, and a question in an empty chat takes the place of what its mon is for", async () => {
+  const k = await Monhive.up();
+  await installed(k, "twin");
+  await k.api("POST", "/api/mons", { name: "Heron", about: "Watches herons.", prompt: "You are Heron." });
+  const other = ((await k.api("GET", "/api/mons")).json as { mons: Array<{ id: string; name: string }> }).mons.find((m) => m.name === "Heron")?.id ?? "";
+  const page = await open(k, "/m/" + other, DESK);
+  await page.locator("[data-about]").waitFor();
+  const ask = (mon: string, id: string, text: string): FromExtension => ({ $: "ask", id, mon: mon as MonId, for: "send", text, scope: id });
+  await says(k, "twin", ask(other, "b", "Second?"), false);
+  await page.getByRole("group", { name: "Second?" }).waitFor();
+  expect(await page.locator("[data-about]").count()).toBe(0);
+
+  await says(k, "twin", ask(k.mon, "a", "First?"), false);
+  await page.goto(k.url + "/waiting");
+  const both = page.getByRole("group", { name: /^(First|Second)\?$/ });
+  await both.nth(1).getByRole("button", { name: "Yes", disabled: false }).waitFor();
+  const { x, y } = await both.first().getByRole("button", { name: "Yes" }).boundingBox() ?? { x: 0, y: 0 };
+  await page.mouse.click(x + 5, y + 5);
+  await both.nth(1).waitFor({ state: "detached" });
+  await page.mouse.click(x + 5, y + 5);
+  await Bun.sleep(300);
+  expect(await both.count()).toBe(1);
+  await both.getByRole("button", { name: "Yes" }).click();
+  await both.waitFor({ state: "detached" });
+  await k.kill();
+});
+
 test.concurrent("a yes for always is offered where the question has one, holds from then on, and is revoked in the settings", async () => {
   const k = await Monhive.up();
   await installed(k, "poster");
@@ -134,12 +161,20 @@ test.concurrent("a card shows its blocks in the chat, its button gives the exten
 
   await page.goto(k.url + "/waiting");
   await page.getByRole("group", { name: "One step left" }).getByRole("link", { name: "Open" }).tap();
+  await card.getByRole("textbox", { name: "Code" }).fill("x".repeat(4001));
+  await card.getByRole("button", { name: "Go on" }).tap();
+  await card.getByText("Code is too long: it has 4001 characters and takes 4000.").waitFor();
+  expect(await card.getByRole("textbox", { name: "Code" }).inputValue()).toHaveLength(4001);
+  await card.getByRole("textbox", { name: "Code" }).tap();
+  await shows(k, "carder", { title: "One step left", waits: true, blocks: [{ $: "text", text: "A line more" }, ...blocks.map((b) => (b.$ === "inputs" ? { ...b, fields: [{ $: "text" as const, key: "first", label: "First" }, ...b.fields] } : b))] });
+  await card.getByText("A line more").waitFor();
+  expect(await card.getByRole("textbox", { name: "Code" }).evaluate((el) => el === document.activeElement)).toBe(true);
   await card.getByRole("textbox", { name: "Code" }).fill("123");
   await card.getByLabel("Pin").fill("0007");
   await card.getByRole("combobox", { name: "How" }).selectOption("Call");
   await card.getByRole("switch", { name: "Keep me in" }).tap();
   await card.getByRole("button", { name: "Go on" }).tap();
-  await until("the extension told", async () => await said(k, '[Extension carder] go {"code":"123","pin":"0007","tries":2,"keep":false,"how":"Call"}') === 1);
+  await until("the extension told", async () => await said(k, '[Extension carder] go {"first":"","code":"123","pin":"0007","tries":2,"keep":false,"how":"Call"}') === 1);
   await until("the secret gone from the field", async () => await card.getByLabel("Pin").inputValue() === "");
   expect(await card.getByRole("textbox", { name: "Code" }).inputValue()).toBe("123");
 
@@ -177,13 +212,14 @@ test.concurrent("a live picture takes taps, drags, scrolls and typed text, each 
   await next(() => field.pressSequentially("hey"));
   await next(() => field.press("Backspace"));
   await next(() => field.press("Enter"));
-  await until("all of it there", () => did(k, "viewer").length >= 10);
+  await next(() => field.fill("y".repeat(5000)));
+  await until("all of it there", () => did(k, "viewer").length >= 12);
   const all = did(k, "viewer") as Array<{ $: string; at?: string; text?: string; key?: string; spot?: string; x?: number; dy?: number }>;
   expect(all[0]).toMatchObject({ $: "tap", y: 0.75 });
   expect(all[0].x).toBeCloseTo(0.5, 1);
   expect(all.filter((x) => x.$ === "drag").map((x) => x.at)).toEqual(["down", "move", "move", "up"]);
   expect(all.find((x) => x.$ === "scroll")?.dy).toBeCloseTo(0.1, 2);
-  expect(all.filter((x) => x.$ === "text").map((x) => x.text).join("")).toBe("hey");
+  expect(all.filter((x) => x.$ === "text").map((x) => x.text).join("")).toBe("hey" + "y".repeat(5000));
   expect(all.filter((x) => x.$ === "key").map((x) => x.key + " in " + x.spot)).toEqual(["Backspace in name", "Enter in name"]);
 
   let asked = 0;

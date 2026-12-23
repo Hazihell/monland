@@ -3,7 +3,7 @@ import { cn } from "cn";
 import { text_of } from "../../lib/json.ts";
 import { post } from "../../lib/post.ts";
 import { backoff } from "../../lib/wait.ts";
-import type { Card, Input as Did } from "../../protocol/extension.ts";
+import { TEXT_MOST, type Card, type Input as Did } from "../../protocol/extension.ts";
 import { Input, Spinner } from "./kit/kit.ts";
 import { note } from "./monhive.ts";
 
@@ -139,6 +139,12 @@ function typed(was: string, value: string): { text: string; back: number; more: 
   return { text, back: was === "" && text === "" ? 1 : old.length - same, more: now.slice(same).join("") };
 }
 
+function parts(text: string): string[] {
+  const chars = Array.from(text);
+  const most = TEXT_MOST / 2;
+  return Array.from({ length: Math.ceil(chars.length / most) }, (_, k) => chars.slice(k * most, (k + 1) * most).join(""));
+}
+
 function Typing({ block, spot, did, className, ...rest }: { block: Block; spot?: Spot; did: (did: Did[]) => void } & Omit<React.ComponentProps<typeof Input>, "value" | "onChange">): ReactNode {
   const [text, setText] = useState("");
   const kind = spot?.kind ?? "text";
@@ -146,7 +152,7 @@ function Typing({ block, spot, did, className, ...rest }: { block: Block; spot?:
   const change = (value: string) => {
     const got = typed(text, value);
     const back = block.takes.includes("key") ? Array.from({ length: got.back }, (): Did => ({ $: "key", key: "Backspace", ...to })) : [];
-    did([...back, ...(got.more === "" ? [] : [{ $: "text" as const, text: got.more, ...to }])]);
+    did([...back, ...parts(got.more).map((part): Did => ({ $: "text", text: part, ...to }))]);
     setText(got.text);
   };
   const key = (ev: KeyboardEvent) => {

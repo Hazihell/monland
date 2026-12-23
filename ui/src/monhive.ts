@@ -75,7 +75,7 @@ let due = false;
 // are made again when anything else comes
 let rows_due = true;
 
-function asked(m: MonRow): boolean {
+export function asked(m: MonRow): boolean {
   return m.waiting.some((w) => w.$ === "ask");
 }
 

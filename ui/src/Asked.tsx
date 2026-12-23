@@ -47,7 +47,7 @@ function Question({ ask, since, place }: { ask: Ask; since: number; place: numbe
       setBusy(false);
     }
   };
-  const off = busy || settled !== place;
+  const off = { disabled: busy || settled !== place, focusableWhenDisabled: true, className: "data-disabled:opacity-50" };
   return (
     <Card size="sm" role="group" aria-label={ask.text} className="gap-3">
       <CardHeader>
@@ -64,9 +64,9 @@ function Question({ ask, since, place }: { ask: Ask; since: number; place: numbe
       <CardContent className="grid gap-3">
         {ask.always ? <p className="text-sm text-pretty wrap-anywhere text-muted-foreground">Always: it won't ask again for <b className="font-medium text-foreground">{ask.scope}</b>, until you revoke that in Settings.</p> : null}
         <div className="flex flex-wrap justify-end gap-2">
-          <Button variant="outline" size="lg" disabled={off} onClick={() => void answer(false)}>No</Button>
-          {ask.always ? <Button variant="outline" size="lg" disabled={off} onClick={() => void answer(true, true)}>Always</Button> : null}
-          <Button size="lg" disabled={off} onClick={() => void answer(true)}>Yes</Button>
+          <Button variant="outline" size="lg" {...off} onClick={() => void answer(false)}>No</Button>
+          {ask.always ? <Button variant="outline" size="lg" {...off} onClick={() => void answer(true, true)}>Always</Button> : null}
+          <Button size="lg" {...off} onClick={() => void answer(true)}>Yes</Button>
         </div>
       </CardContent>
     </Card>
@@ -83,15 +83,15 @@ export function useWaiting(mon: string): Waiting[] {
   return useMonhive((s) => s.team.find((m) => m.id === mon)?.waiting ?? NONE);
 }
 
-export function Questions({ waiting }: { waiting: Waiting[] }): ReactNode {
+export function Questions({ waiting, above = 0 }: { waiting: Waiting[]; above?: number }): ReactNode {
   const all = waiting.flatMap((w) => (w.$ === "ask" ? [w] : []));
-  return all.map((w, k) => <Question key={w.ask.id} ask={w.ask} since={w.since} place={k} />);
+  return all.map((w, k) => <Question key={w.ask.id} ask={w.ask} since={w.since} place={above + k} />);
 }
 
-export function Asked({ mon, waiting }: { mon: string; waiting: Waiting[] }): ReactNode {
+export function Asked({ mon, waiting, above }: { mon: string; waiting: Waiting[]; above?: number }): ReactNode {
   return (
     <>
-      <Questions waiting={waiting} />
+      <Questions waiting={waiting} above={above} />
       {waiting.map((w) => (w.$ !== "card" ? null : (
         <Card key={w.extension + "/" + w.key} size="sm" role="group" aria-label={w.title}>
           <CardHeader>

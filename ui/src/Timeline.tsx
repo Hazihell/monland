@@ -6,7 +6,7 @@ import { createPortal } from "react-dom";
 import { Cards } from "./Cards.tsx";
 import { Hint } from "./Hint.tsx";
 import { Button, Empty, EmptyDescription, MessageScroller, MessageScrollerButton, MessageScrollerContent, MessageScrollerProvider, MessageScrollerViewport } from "./kit/kit.ts";
-import { holds, useMonhive } from "./monhive.ts";
+import { asked, holds, useMonhive } from "./monhive.ts";
 import { items_live, items_of, type Item } from "./items.ts";
 import { rose_keep, Row, useWork } from "./Rows.tsx";
 
@@ -46,7 +46,7 @@ export function Timeline({ head }: { head: HTMLElement | null }): ReactNode {
   const rows = useMonhive((s) => s.rows);
   const tail = useMonhive((s) => s.tail);
   const greeted = useMonhive((s) => s.greeted);
-  const bare = useMonhive((s) => s.cards.length === 0);
+  const bare = useMonhive((s) => s.cards.length === 0 && !s.team.some((m) => m.id === s.mon && asked(m)));
   const about = useMonhive((s) => s.team.find((m) => m.id === s.mon)?.about ?? "");
   const mon = useMonhive((s) => s.mon);
   const open = useWork((s) => s[mon]) ?? NONE;

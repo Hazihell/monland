@@ -13,7 +13,8 @@ export type ExtensionId = z.infer<typeof ID>;
 
 const KEY = z.string().regex(/^[A-Za-z0-9_-]{1,64}$/, "a key is 1 to 64 letters, digits, dashes and underscores");
 const LINE = z.string().min(1).max(200);
-const TEXT = z.string().max(4000);
+export const TEXT_MOST = 4000;
+const TEXT = z.string().max(TEXT_MOST);
 
 const NAMED = { key: KEY, label: LINE, info: TEXT.optional() };
 const FIELD = z.discriminatedUnion("$", [
@@ -66,7 +67,7 @@ const CARD = z.object({
   key    : KEY,
   title  : LINE,
   waits  : z.boolean().default(false),
-  blocks : z.array(BLOCK).max(30).refine((all) => all.filter((b) => b.$ === "live").length < 2, "a card has one live picture at most"),
+  blocks : z.array(BLOCK).max(30).refine((all) => all.filter((b) => b.$ === "live").length < 2, "a card has one live picture at most").refine((all) => unique(all.flatMap((b) => (b.$ === "inputs" ? b.fields.map((f) => f.key) : []))), "two fields of a card have one key"),
 });
 export type Card = z.infer<typeof CARD>;
 
@@ -144,9 +145,13 @@ export type ExtensionRow = {
 export type ExtensionsPage = { extensions: ExtensionRow[] };
 
 export function field_wrong(field: Field, value: Value): string | null {
+  const most = field.$ === "secret" ? 20000 : TEXT_MOST;
+  if (typeof value === "string" && value.length > most) {
+    return field.label + " is too long: it has " + value.length + " characters and takes " + most + ".";
+  }
   const fits = {
-    text   : typeof value === "string" && value.length <= 4000,
-    secret : typeof value === "string" && value !== "" && value.length <= 20000,
+    text   : typeof value === "string",
+    secret : typeof value === "string" && value !== "",
     number : typeof value === "number" && Number.isFinite(value),
     toggle : typeof value === "boolean",
     choice : field.$ === "choice" && field.options.some((o) => o === value),

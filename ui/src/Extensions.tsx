@@ -132,7 +132,7 @@ function Extension({ x, load }: { x: ExtensionRow; load: () => Promise<void> }):
         <CaretDownIcon className="size-4 shrink-0 text-muted-foreground transition-transform group-aria-expanded:rotate-180" />
       </CollapsibleTrigger>
       <CollapsibleContent>
-        <FieldGroup className="gap-6 pt-2 pb-5">
+        <FieldGroup className="gap-6 pt-2 pb-5 wrap-anywhere">
           <div className="grid gap-1 text-sm wrap-anywhere text-muted-foreground">
             {x.about === "" ? null : <p className="text-foreground">{x.about}</p>}
             <p>From <code>{x.url}</code>, at <code>{x.commit.slice(0, 12)}</code></p>

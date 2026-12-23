@@ -121,13 +121,13 @@ export function Waiting(): ReactNode {
         </Empty>
       ) : (
         <div className="scroll animate-none mask-[linear-gradient(transparent,black_1rem)]">
-          {[...mons].map(([mon, { name, picture, waiting: asked, items }]) => (
+          {[...mons].map(([mon, { name, picture, waiting: asked, items }], n, all) => (
             <div key={mon} role="group" aria-label={name} className="pb-2 first:pt-1">
               <Link to="/m/$mon" params={{ mon }} className={cn(buttonVariants({ variant: "outline", size: "lg" }), "sticky top-4 z-1 mx-5.5 mt-3 mb-2 flex w-fit gap-2 ps-1 font-heading font-bold shadow-sm dark:bg-popover hover:bg-popover dark:hover:bg-popover")}>
                 <Face picture={picture} id={mon} size={32} />
                 {name}
               </Link>
-              {asked.some((w) => w.$ !== "todo") ? <div className="mx-5.5 mt-1 mb-2 grid grid-cols-1 gap-2"><Asked mon={mon} waiting={asked} /></div> : null}
+              {asked.some((w) => w.$ !== "todo") ? <div className="mx-5.5 mt-1 mb-2 grid grid-cols-1 gap-2"><Asked mon={mon} waiting={asked} above={all.slice(0, n).flatMap(([, m]) => m.waiting).length} /></div> : null}
               {items.map((h) => <Waited key={key(h)} h={h} handled={!waiting.has(key(h)) || ticked.has(key(h))} tick={() => tick(h)} />)}
             </div>
           ))}

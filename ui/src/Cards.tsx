@@ -18,7 +18,8 @@ const LOOK = { main: "default", plain: "outline", danger: "destructive" } as con
 
 function draft(field: Field, drafts: Record<string, Draft>): Draft {
   const typed = drafts[field.key];
-  const fits = typed !== undefined && (typed === "" || field_wrong(field, value_of(field, typed)) === null);
+  const words = field.$ === "text" || field.$ === "secret";
+  const fits = typed !== undefined && (words ? typeof typed === "string" : typed === "" || field_wrong(field, value_of(field, typed)) === null);
   return fits ? typed : draft_of(field, "def" in field ? field.def ?? null : null);
 }
 
@@ -59,7 +60,7 @@ function Shown({ extension, card }: ShownCard): ReactNode {
         {card.waits ? <CardAction><Needed /></CardAction> : null}
       </CardHeader>
       <form className="contents" autoComplete="off" onSubmit={(ev) => { ev.preventDefault(); main !== undefined && !busy && void press(main.action); }}>
-        {card.blocks.map((b, k) => <CardContent key={k}>{block(b)}</CardContent>)}
+        {card.blocks.map((b, k, all) => <CardContent key={b.$ + all.slice(0, k).filter((x) => x.$ === b.$).length}>{block(b)}</CardContent>)}
         {why === "" ? null : <CardContent><FieldError>{why}</FieldError></CardContent>}
       </form>
     </Card>
