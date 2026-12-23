@@ -1524,9 +1524,11 @@ test.concurrent("a change to a file copied from the chat by hand keeps which lin
   await fake.next(t, { what: "tool", calls: [["edit", { device: "box", edits: [{ path: file, old: "two", new: "2 " + t }] }]] });
   await fake.next("2 " + t, { what: "reply", text: "Edited." });
   const page = await phone(k, true);
+  // no welcome over the row, whose tap would scroll the chat while it waits
+  await page.addInitScript(() => ["monhive.intro", "monhive.welcomed"].forEach((key) => localStorage.setItem(key, "1")));
   await page.goto(k.url + "/m/" + k.mon);
   await k.tell(t + ": edit it");
-  await page.getByText("Edited.").waitFor();
+  await page.getByText("Edited.").first().waitFor();
   await page.getByRole("button", { name: "Stop", exact: true }).waitFor({ state: "detached" });
   await page.getByRole("button", { name: /a\.txt/ }).tap();
   const copied = await until("the lines selected", async () => await page.locator(".talk pre").filter({ hasText: "2 " + t }).last().evaluate((pre) => {
