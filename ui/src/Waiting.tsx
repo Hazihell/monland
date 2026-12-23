@@ -127,7 +127,7 @@ export function Waiting(): ReactNode {
                 <Face picture={picture} id={mon} size={32} />
                 {name}
               </Link>
-              {asked.some((w) => w.$ !== "todo") ? <div className="mx-5.5 mt-1 mb-2 grid grid-cols-1 gap-2"><Asked mon={mon} waiting={asked} above={all.slice(0, n).flatMap(([, m]) => m.waiting).length} /></div> : null}
+              {asked.some((w) => w.$ !== "todo") ? <div className="mx-5.5 mt-1 mb-2 grid grid-cols-1 gap-2"><Asked mon={mon} waiting={asked} above={JSON.stringify(all.slice(0, n).map(([, m]) => m.waiting))} /></div> : null}
               {items.map((h) => <Waited key={key(h)} h={h} handled={!waiting.has(key(h)) || ticked.has(key(h))} tick={() => tick(h)} />)}
             </div>
           ))}

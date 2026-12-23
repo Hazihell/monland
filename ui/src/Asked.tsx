@@ -32,8 +32,8 @@ export function From({ parts }: { parts: ReactNode[] }): ReactNode {
   return <CardDescription className="flex gap-1.5 wrap-anywhere"><PuzzlePieceIcon className="mt-0.5 size-4 shrink-0" /><Dots parts={parts} /></CardDescription>;
 }
 
-function Question({ ask, since, place }: { ask: Ask; since: number; place: number }): ReactNode {
-  const [settled, setSettled] = useState(-1);
+function Question({ ask, since, place }: { ask: Ask; since: number; place: string }): ReactNode {
+  const [settled, setSettled] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   useEffect(() => {
     const timer = setTimeout(() => setSettled(place), DOUBLE_CLICK);
@@ -83,12 +83,12 @@ export function useWaiting(mon: string): Waiting[] {
   return useMonhive((s) => s.team.find((m) => m.id === mon)?.waiting ?? NONE);
 }
 
-export function Questions({ waiting, above = 0 }: { waiting: Waiting[]; above?: number }): ReactNode {
+export function Questions({ waiting, above = "" }: { waiting: Waiting[]; above?: string }): ReactNode {
   const all = waiting.flatMap((w) => (w.$ === "ask" ? [w] : []));
-  return all.map((w, k) => <Question key={w.ask.id} ask={w.ask} since={w.since} place={above + k} />);
+  return all.map((w, k) => <Question key={w.ask.id} ask={w.ask} since={w.since} place={[above, ...all.slice(0, k).map((x) => x.ask.id)].join(" ")} />);
 }
 
-export function Asked({ mon, waiting, above }: { mon: string; waiting: Waiting[]; above?: number }): ReactNode {
+export function Asked({ mon, waiting, above }: { mon: string; waiting: Waiting[]; above?: string }): ReactNode {
   return (
     <>
       <Questions waiting={waiting} above={above} />
