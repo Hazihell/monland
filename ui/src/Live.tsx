@@ -20,7 +20,7 @@ const MOST = 500;
 const AGAIN_MOST = 10e3;
 const UNASKED_MS = 200;
 const PAUSE_MS = 500;
-const LATE_MS = 1000;
+const CARD_LATE_MS = 1000;
 
 const KEYS = new Set(["Enter", "Backspace", "Delete", "Escape", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Home", "End", "PageUp", "PageDown"]);
 
@@ -217,7 +217,6 @@ export function Live({ at, title, block }: { at: string; title: string; block: B
     return { x: inside((ev.clientX - left) / width), y: inside((ev.clientY - top) / height) };
   };
 
-  // begun each time the user goes to a field by themself
   const run = useRef<To | null>(null);
   const goes_to = (spot: string | null) => {
     run.current = { run: uuid(), ...(spot === null ? {} : { spot }) };
@@ -255,7 +254,7 @@ export function Live({ at, title, block }: { at: string; title: string; block: B
     return run.current ??= { run: uuid() };
   };
   const settle = () => {
-    if (next === undefined || block.run !== run.current?.run || run.current === null || box?.contains(document.activeElement) !== true) {
+    if (next === undefined || run.current === null || block.run !== run.current.run || box?.contains(document.activeElement) !== true) {
       return;
     }
     run.current = { ...run.current, spot: next.key };
@@ -333,12 +332,11 @@ export function Live({ at, title, block }: { at: string; title: string; block: B
       did([{ ...got, ...to(ev.currentTarget) }]);
     }
   };
-  // a card that comes late says where the page's focus was
   const tab = (ev: KeyboardEvent) => {
     if (keyboard_at === null || !takes("key")) {
       return;
     }
-    if (next !== undefined && Date.now() - did_at.current > LATE_MS && block.spots[block.spots.indexOf(next) + (ev.shiftKey ? -1 : 1)] === undefined) {
+    if (next !== undefined && Date.now() - did_at.current > CARD_LATE_MS && block.spots[block.spots.indexOf(next) + (ev.shiftKey ? -1 : 1)] === undefined) {
       next.key !== keyboard_at.key && put_keyboard(next);
       return;
     }

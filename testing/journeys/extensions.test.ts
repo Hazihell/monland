@@ -405,7 +405,6 @@ async function fielded(as = PHONE) {
   return {
     k, page,
     run: () => inputs().at(-1)?.run,
-    // run: the last one the extension had as it read its page
     show: async (on: string, labels: string[], run?: string) => {
       const spots: Spots = labels.map((label, at) => ({ key: label, kind: label === "Password" ? "password" : "text", label, x: 0.05 + at * 0.23, y: 0.1, w: 0.2, h: 0.2, focused: label === on }));
       await shows(k, "viewer", { title: "Page", blocks: [{ $: "text", text: "word " + ++n }, { $: "live", width: 400, height: 300, takes: ["tap", "text", "key"], spots, run }] });
@@ -414,7 +413,6 @@ async function fielded(as = PHONE) {
     },
     field: (label: string) => page.getByRole("textbox", { name: label, exact: true }),
     keyboard_in: () => page.evaluate(() => document.activeElement?.getAttribute("aria-label")),
-    // each run's letters, and the fields they name
     typed: async (letters: number) => {
       const all = () => inputs().filter((x) => x.$ !== "tap");
       await until("what was typed", () => all().length >= letters);

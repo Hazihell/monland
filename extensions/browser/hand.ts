@@ -99,8 +99,7 @@ export class Hand {
   private inputs: Promise<unknown> = Promise.resolve();
   private drag: { by: Point; from: string | undefined } | null = null;
   private run: Run = { id: undefined, spot: undefined, lost: false };
-  // where the page's focus was as another screen's run came in between
-  private readonly left = new Map<string, string>();
+  private readonly field_by_run = new Map<string, string>();
   private run_seen: string | undefined;
   private pressing = false;
   private presses = 0;
@@ -491,7 +490,7 @@ export class Hand {
     const { id, lost } = this.run;
     const into = id === undefined || lost ? null : await this.focus();
     if (id !== undefined && into !== null) {
-      this.left.set(id, into.key);
+      this.field_by_run.set(id, into.key);
     }
   }
 
@@ -499,7 +498,7 @@ export class Hand {
     const goes_on = id !== undefined && id === this.run.id && (!this.run.lost || spot === this.run.spot);
     if (!goes_on) {
       await this.leave_run();
-      const to = (id === undefined || id === this.run.id ? undefined : this.left.get(id)) ?? spot;
+      const to = (id === undefined || id === this.run.id ? undefined : this.field_by_run.get(id)) ?? spot;
       this.run = { id, spot, lost: to !== undefined && !(await this.put_in(to)) };
     }
     return !this.run.lost;
@@ -542,7 +541,6 @@ export class Hand {
     }
   }
 
-  // a page may go to a code's next box a moment after its letter
   private async page_moves(from: string): Promise<void> {
     const till = Date.now() + MOVE_MS;
     while ((await this.focus())?.key === from && Date.now() < till) {
