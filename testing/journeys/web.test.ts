@@ -18,6 +18,8 @@ async function phone(k: Monhive, signed: boolean): Promise<Page> {
   const ctx = await browser.newContext({ viewport: { width: 412, height: 900 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true });
   if (signed) {
     await ctx.addCookies([{ name: "monhive", value: k.cookie.slice("monhive=".length), url: k.url }]);
+    // no intro over the chat: a tap that waits for it scrolls the chat meanwhile, and lands where a finger would not
+    await ctx.addInitScript(() => ["monhive.intro", "monhive.welcomed"].forEach((key) => localStorage.setItem(key, "1")));
   }
   const page = await ctx.newPage();
   page.setDefaultTimeout(15000);
@@ -173,7 +175,6 @@ test.concurrent("on a phone a line of parts apart by dots wraps between parts, n
   await Bun.write(path.join(k.dir, "pins.json"), JSON.stringify([{ id: 1, text: "Answer in Portuguese.", from: null, until: "2026-12-31", for: null, made: "2026-11-01", used: "2026-11-02" }]));
   const page = await phone(k, true);
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.addInitScript(() => ["monhive.intro", "monhive.welcomed"].forEach((key) => localStorage.setItem(key, "1")));
   await page.goto(k.url + "/m/" + k.mon + "/memory");
 
   const meta = page.getByText("Shared · until 2026-12-31 · used 2026-11-02");
@@ -1094,10 +1095,11 @@ test.concurrent("a thought and a call join the line of the calls and thoughts be
   const step = (name: string): [string, unknown] => ["shell", { device: "box", command: "echo " + t + "-" + name }];
   const long = Array.from({ length: 30 }, (_, n) => t + " weighs option " + n + ".").join("\n\n");
   await fake.next(t + ": go", { what: "tool", think: long, calls: [step("one")] });
-  await fake.next(t + "-one", { what: "tool", think: t + " thinks again.", calls: [step("two")] });
-  await fake.next(t + "-two", { what: "reply", think: t + " thinks at last.", text: t + " is done." });
+  const held = path.join(d.home, t + "-two");
+  await fake.next(t + "-one", { what: "tool", calls: [["shell", { device: "box", command: gate(held) }]] });
+  await fake.next(t + "-two-done", { what: "tool", think: t + " thinks again.", calls: [step("three")] });
+  await fake.next(t + "-three", { what: "reply", think: t + " thinks at last.", text: t + " is done." });
   const page = await phone(k, true);
-  await page.addInitScript(() => ["monhive.intro", "monhive.welcomed"].forEach((key) => localStorage.setItem(key, "1")));
   await page.goto(k.url + "/m/" + k.mon);
   const talk = page.locator(".talk");
   await talk.waitFor();
@@ -1108,27 +1110,27 @@ test.concurrent("a thought and a call join the line of the calls and thoughts be
   });
   await k.tell(t + ": go");
 
-  await page.getByRole("button", { name: "Ran 1 command, thought once" }).waitFor();
+  await until("the second command at work", () => waiting(held));
+  await page.getByRole("button", { name: gate(held) }).waitFor();
   const came = await slid.evaluate((all) => all.splice(0));
   await page.getByRole("button", { name: "Ran 1 command, thought once" }).tap();
-  await talk.getByText("Thinking…").waitFor();
   await page.getByRole("button", { name: /^Thought for \d+s$/ }).tap();
-  await talk.getByText(t + " weighs option 29.").waitFor();
+  const last = talk.getByText(t + " weighs option 29.");
+  await until("the thought open to its end", () => last.evaluate((el) => {
+    const box = el.getBoundingClientRect();
+    return el.contains(document.elementFromPoint(box.left + 1, box.top + box.height / 2));
+  }));
   const head = page.getByRole("button", { name: /^Ran \d commands?, thought/ });
   const top = () => head.evaluate((el) => el.getBoundingClientRect().top);
-  await until("the line in view", async () => {
-    const was = await top();
-    await Bun.sleep(250);
-    const now = await top();
-    if (now === was && now < 300) {
-      await page.mouse.move(200, 500);
-      await page.mouse.wheel(0, now - 400);
-    }
-    return now === was && now >= 300;
-  });
+  await page.mouse.move(200, 500);
+  await page.mouse.wheel(0, await top() - 400);
+  await until("the line in view", async () => await top() > 0);
+  await page.locator("[aria-label='Latest messages']:not([inert])").waitFor();
   const seen = await tops(head);
-  await page.getByRole("button", { name: "Ran 2 commands, thought 2 times" }).waitFor();
-  await page.getByRole("button", { name: "Ran 2 commands, thought 3 times" }).waitFor();
+  fs.writeFileSync(held, "");
+  await page.getByRole("button", { name: "Ran 2 commands, thought once" }).waitFor();
+  await page.getByRole("button", { name: "Ran 3 commands, thought 2 times" }).waitFor();
+  await page.getByRole("button", { name: "Ran 3 commands, thought 3 times" }).waitFor();
   await until("the turn over", async () => !(await k.state()).busy);
   await page.getByRole("button", { name: "Stop", exact: true }).waitFor({ state: "detached" });
 
@@ -1142,7 +1144,7 @@ test.concurrent("a thought and a call join the line of the calls and thoughts be
   await page.getByRole("button", { name: "Latest messages" }).tap();
   await talk.getByText(t + " is done.").waitFor();
   const lines = await talk.getByRole("button", { name: /^Thought for|^shell/ }).allTextContents();
-  expect(lines.map((text) => text.replace(/\d+s$/, "Ns"))).toEqual(["Thought for Ns", "shellecho " + t + "-onebox", "Thought for Ns", "shellecho " + t + "-twobox", "Thought for Ns"]);
+  expect(lines.map((text) => text.replace(/\d+s$/, "Ns"))).toEqual(["Thought for Ns", "shellecho " + t + "-onebox", "shell" + gate(held) + "box", "Thought for Ns", "shellecho " + t + "-threebox", "Thought for Ns"]);
   await d.kill();
   await k.kill();
 }, 60000);
@@ -1178,7 +1180,6 @@ test.concurrent("a run the owner opened in a mon's chat is open there alone, and
   }));
   const page = await phone(k, true);
   await page.setViewportSize({ width: 1440, height: 900 });
-  await page.addInitScript(() => ["monhive.intro", "monhive.welcomed"].forEach((key) => localStorage.setItem(key, "1")));
   await page.goto(k.url + "/m/" + mons[0]);
   const line = page.getByRole("button", { name: "Used 2 tools" });
   const go = async (name: string) => {
@@ -1653,8 +1654,6 @@ test.concurrent("a change to a file copied from the chat by hand keeps which lin
   await fake.next(t, { what: "tool", calls: [["edit", { device: "box", edits: [{ path: file, old: "two", new: "2 " + t }] }]] });
   await fake.next("2 " + t, { what: "reply", text: "Edited." });
   const page = await phone(k, true);
-  // no welcome over the row, whose tap would scroll the chat while it waits
-  await page.addInitScript(() => ["monhive.intro", "monhive.welcomed"].forEach((key) => localStorage.setItem(key, "1")));
   await page.goto(k.url + "/m/" + k.mon);
   await k.tell(t + ": edit it");
   await page.getByText("Edited.").first().waitFor();
