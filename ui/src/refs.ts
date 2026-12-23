@@ -1,3 +1,4 @@
+import "./renamed.ts";
 import { create } from "zustand";
 import { parse } from "../../lib/json.ts";
 import * as Md from "../../lib/md.ts";

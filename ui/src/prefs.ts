@@ -1,3 +1,4 @@
+import "./renamed.ts";
 import { create } from "zustand";
 
 // how the owner set the look on this device: the one color of the palette,

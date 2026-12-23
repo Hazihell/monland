@@ -1,3 +1,4 @@
+import "./renamed.ts";
 import { create } from "zustand";
 import { get, parse as parsed } from "../../lib/json.ts";
 import { MON_ID } from "../../lib/ids.ts";

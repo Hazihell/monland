@@ -1,3 +1,5 @@
+import "./renamed.ts";
+
 // runs before the router reads the history, so it comes first among
 // the client's imports
 
