@@ -1,0 +1,310 @@
+import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode } from "react";
+import { cn } from "cn";
+import { text_of } from "../../lib/json.ts";
+import { post } from "../../lib/post.ts";
+import { backoff } from "../../lib/wait.ts";
+import { TEXT_MOST, type Card, type Input as Did } from "../../protocol/extension.ts";
+import { Input, Spinner } from "./kit/kit.ts";
+import { note } from "./monhive.ts";
+
+type Block = Extract<Card["blocks"][number], { $: "live" }>;
+type Spot = Block["spots"][number];
+type Frame = { n: string; url: string };
+type Finger = { x: number; y: number; at: { x: number; y: number }; does: "tap" | "drag" | "scroll" | "none" };
+
+const SLOP = 8;
+const WHEEL_LINE = 16;
+const TALL = 0.6;
+const MOST = 500;
+const AGAIN_MOST = 10e3;
+
+const KEYS = new Set(["Enter", "Backspace", "Delete", "Escape", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Home", "End", "PageUp", "PageDown"]);
+
+const MODES: Record<Spot["kind"], "text" | "email" | "tel" | "decimal"> = { text: "text", password: "text", email: "email", tel: "tel", number: "decimal" };
+
+// a phone's keyboard says nothing of a backspace in an empty field, so there
+// is always this to take away
+const MARK = "\u200b";
+
+function useSeen(el: HTMLElement | null): boolean {
+  const [inside, setInside] = useState(false);
+  const [awake, setAwake] = useState(document.visibilityState === "visible");
+  useEffect(() => {
+    const woke = () => setAwake(document.visibilityState === "visible");
+    document.addEventListener("visibilitychange", woke);
+    return () => document.removeEventListener("visibilitychange", woke);
+  }, []);
+  useEffect(() => {
+    if (el === null) {
+      return undefined;
+    }
+    const watch = new IntersectionObserver((all) => setInside(all.at(-1)?.isIntersecting === true));
+    watch.observe(el);
+    return () => watch.disconnect();
+  }, [el]);
+  return inside && awake;
+}
+
+async function frame_next(at: string, has: string, over: AbortSignal): Promise<Frame | "same" | null> {
+  try {
+    const res = await fetch(at + "/picture?has=" + has, { signal: over });
+    const n = res.headers.get("x-frame");
+    if (res.status === 204) {
+      return "same";
+    }
+    if (!res.ok || n === null) {
+      return null;
+    }
+    const url = URL.createObjectURL(await res.blob());
+    const img = new Image();
+    img.src = url;
+    // drawn only once it can be at once, else the picture flickers
+    await img.decode().catch((err: unknown) => {
+      URL.revokeObjectURL(url);
+      throw err;
+    });
+    return { n, url };
+  } catch {
+    return null;
+  }
+}
+
+function useFrame(at: string, on: boolean): { frame: Frame | null; lost: boolean } {
+  const [frame, setFrame] = useState<Frame | null>(null);
+  const [lost, setLost] = useState(false);
+  const last = useRef<Frame | null>(null);
+  useEffect(() => {
+    if (!on) {
+      return undefined;
+    }
+    const over = new AbortController();
+    void (async () => {
+      for (let tries = 0; !over.signal.aborted;) {
+        const got = await frame_next(at, last.current?.n ?? "", over.signal);
+        if (over.signal.aborted) {
+          got !== null && got !== "same" && URL.revokeObjectURL(got.url);
+          return;
+        }
+        setLost(got === null);
+        if (got === null) {
+          await new Promise((ok) => setTimeout(ok, backoff(tries++, AGAIN_MOST)));
+          continue;
+        }
+        tries = 0;
+        if (got !== "same") {
+          last.current !== null && URL.revokeObjectURL(last.current.url);
+          last.current = got;
+          setFrame(got);
+        }
+      }
+    })();
+    return () => over.abort();
+  }, [at, on]);
+  useEffect(() => () => {
+    last.current !== null && URL.revokeObjectURL(last.current.url);
+  }, []);
+  return { frame, lost };
+}
+
+function sender(at: string): (frame: string, did: Did[]) => void {
+  let waits: Array<{ frame: string; did: Did }> = [];
+  let going = false;
+  const flush = async () => {
+    going = true;
+    while (waits.length > 0) {
+      const { frame } = waits[0];
+      const end = waits.findIndex((w) => w.frame !== frame);
+      const now = waits.splice(0, Math.min(end < 0 ? waits.length : end, MOST));
+      const out = await post(at + "/input", { frame, inputs: now.map((w) => w.did) });
+      if (out.error !== undefined) {
+        note(text_of(out.error));
+        waits = [];
+      }
+    }
+    going = false;
+  };
+  return (frame, did) => {
+    waits.push(...did.map((x) => ({ frame, did: x })));
+    going || void flush();
+  };
+}
+
+// a phone's keyboard rewrites a word as it goes, so what was typed is read
+// off the field: what it no longer starts with is taken back, the rest added
+function typed(was: string, value: string): { text: string; back: number; more: string } {
+  const text = value.replaceAll(MARK, "");
+  const [old, now] = [Array.from(was), Array.from(text)];
+  const at = old.findIndex((c, k) => c !== now[k]);
+  const same = at < 0 ? old.length : at;
+  return { text, back: was === "" && text === "" ? 1 : old.length - same, more: now.slice(same).join("") };
+}
+
+function parts(text: string): string[] {
+  const chars = Array.from(text);
+  const most = TEXT_MOST / 2;
+  return Array.from({ length: Math.ceil(chars.length / most) }, (_, k) => chars.slice(k * most, (k + 1) * most).join(""));
+}
+
+function Typing({ block, spot, did, className, ...rest }: { block: Block; spot?: Spot; did: (did: Did[]) => void } & Omit<React.ComponentProps<typeof Input>, "value" | "onChange">): ReactNode {
+  const [text, setText] = useState("");
+  const kind = spot?.kind ?? "text";
+  const to = spot === undefined ? {} : { spot: spot.key };
+  const change = (value: string) => {
+    const got = typed(text, value);
+    const back = block.takes.includes("key") ? Array.from({ length: got.back }, (): Did => ({ $: "key", key: "Backspace", ...to })) : [];
+    did([...back, ...parts(got.more).map((part): Did => ({ $: "text", text: part, ...to }))]);
+    setText(got.text);
+  };
+  const key = (ev: KeyboardEvent) => {
+    ev.stopPropagation();
+    if (KEYS.has(ev.key) && ev.key !== "Backspace" && !ev.nativeEvent.isComposing) {
+      ev.preventDefault();
+      block.takes.includes("key") && did([{ $: "key", key: ev.key, ...to }]);
+      ev.key === "Enter" && setText("");
+    }
+  };
+  return (
+    <Input
+      {...rest}
+      type={kind === "password" ? "password" : "text"}
+      inputMode={MODES[kind]}
+      autoComplete="off"
+      autoCapitalize="off"
+      autoCorrect="off"
+      spellCheck={false}
+      enterKeyHint="go"
+      className={className}
+      value={MARK + text}
+      onChange={(ev) => change(ev.target.value)}
+      onKeyDown={key}
+      onBlur={() => setText("")}
+    />
+  );
+}
+
+export function Live({ at, title, block }: { at: string; title: string; block: Block }): ReactNode {
+  const [box, setBox] = useState<HTMLDivElement | null>(null);
+  const { frame, lost } = useFrame(at, useSeen(box));
+  const [send] = useState(() => sender(at));
+  const [tall] = useState(() => innerHeight * TALL);
+  const finger = useRef<Finger | null>(null);
+  const n = frame?.n;
+  const takes = (what: Did["$"]) => block.takes.includes(what);
+  const did = (all: Did[]) => n !== undefined && all.length > 0 && send(n, all);
+  const place = (ev: { clientX: number; clientY: number }) => {
+    const { left, top, width, height } = box?.getBoundingClientRect() ?? { left: 0, top: 0, width: 1, height: 1 };
+    const inside = (x: number) => Math.min(1, Math.max(0, x));
+    return { x: inside((ev.clientX - left) / width), y: inside((ev.clientY - top) / height) };
+  };
+
+  const down = (ev: PointerEvent) => {
+    if (ev.isPrimary && ev.button === 0) {
+      finger.current = { x: ev.clientX, y: ev.clientY, at: place(ev), does: "tap" };
+    }
+  };
+  const move = (ev: PointerEvent) => {
+    const f = finger.current;
+    if (f === null || !ev.isPrimary) {
+      return;
+    }
+    const [dx, dy] = [ev.clientX - f.x, ev.clientY - f.y];
+    if (f.does === "tap" && Math.hypot(dx, dy) > SLOP) {
+      const scrolls = ev.pointerType === "touch" && takes("scroll") && (Math.abs(dy) > Math.abs(dx) || !takes("drag"));
+      f.does = scrolls ? "scroll" : takes("drag") ? "drag" : "none";
+      f.does !== "none" && box?.setPointerCapture(ev.pointerId);
+      f.does === "drag" && did([{ $: "drag", at: "down", ...f.at }]);
+    }
+    const now = place(ev);
+    if (f.does === "drag") {
+      did([{ $: "drag", at: "move", ...now }]);
+    } else if (f.does === "scroll") {
+      did([{ $: "scroll", ...now, dx: f.at.x - now.x, dy: f.at.y - now.y }]);
+    }
+    if (f.does !== "tap") {
+      f.at = now;
+    }
+  };
+  const up = (ev: PointerEvent) => {
+    const f = finger.current;
+    if (f === null || !ev.isPrimary) {
+      return;
+    }
+    finger.current = null;
+    if (f.does === "drag") {
+      did([{ $: "drag", at: "up", ...f.at }]);
+    } else if (f.does === "tap" && ev.type === "pointerup" && takes("tap")) {
+      did([{ $: "tap", ...f.at }]);
+    }
+  };
+  const key = (ev: KeyboardEvent) => {
+    if (ev.ctrlKey || ev.metaKey || ev.altKey) {
+      return;
+    }
+    const got: Did | null = ev.key.length === 1 && takes("text") ? { $: "text", text: ev.key } : KEYS.has(ev.key) && takes("key") ? { $: "key", key: ev.key } : null;
+    if (got !== null) {
+      ev.preventDefault();
+      did([got]);
+    }
+  };
+  const keeps = (ev: Event) => ev.stopPropagation();
+  const wheel = (ev: WheelEvent) => {
+    ev.preventDefault();
+    keeps(ev);
+    const by = ev.deltaMode === WheelEvent.DOM_DELTA_LINE ? WHEEL_LINE : 1;
+    did([{ $: "scroll", ...place(ev), dx: (ev.deltaX * by) / (box?.clientWidth ?? 1), dy: (ev.deltaY * by) / (box?.clientHeight ?? 1) }]);
+  };
+  // React's own handlers can't keep them from the chat
+  useEffect(() => {
+    if (box === null || !takes("scroll")) {
+      return undefined;
+    }
+    box.addEventListener("wheel", wheel, { passive: false });
+    box.addEventListener("touchmove", keeps, { passive: true });
+    return () => {
+      box.removeEventListener("wheel", wheel);
+      box.removeEventListener("touchmove", keeps);
+    };
+  });
+
+  const focused = block.spots.find((s) => s.focused)?.key;
+  useEffect(() => {
+    if (focused !== undefined && box?.contains(document.activeElement) === true) {
+      box.querySelector<HTMLElement>("[data-spot='" + focused + "']")?.focus({ preventScroll: true });
+    }
+  }, [box, focused]);
+
+  return (
+    <div className="grid gap-3">
+      <div
+        ref={setBox}
+        role="group"
+        aria-label={title + ", live"}
+        aria-busy={frame === null}
+        tabIndex={takes("text") || takes("key") ? 0 : undefined}
+        className={cn("relative mx-auto w-full overflow-hidden rounded-xl bg-muted ring-1 ring-border outline-none select-none focus-visible:ring-3 focus-visible:ring-ring/30", takes("scroll") ? "touch-none" : takes("drag") ? "touch-pan-y" : "touch-manipulation")}
+        style={{ aspectRatio: block.width + " / " + block.height, maxWidth: Math.min(block.width, (tall * block.width) / block.height) }}
+        onPointerDown={down}
+        onPointerMove={move}
+        onPointerUp={up}
+        onPointerCancel={up}
+        onKeyDown={key}
+      >
+        {frame === null ? <Spinner className="absolute inset-0 m-auto text-muted-foreground" /> : <img src={frame.url} alt="" draggable={false} className="size-full" />}
+        {frame === null || !takes("text") ? null : block.spots.map((s) => (
+          <Typing
+            key={s.key}
+            block={block}
+            spot={s}
+            did={did}
+            data-spot={s.key}
+            aria-label={s.label}
+            className="absolute h-auto min-w-0 rounded-md border-0 bg-transparent p-0 text-transparent caret-transparent shadow-none selection:bg-transparent selection:text-transparent focus-visible:ring-2 focus-visible:ring-act dark:bg-transparent"
+            style={{ left: s.x * 100 + "%", top: s.y * 100 + "%", width: s.w * 100 + "%", height: s.h * 100 + "%" }}
+          />
+        ))}
+      </div>
+      {lost ? <p role="status" className="text-center text-sm text-muted-foreground">The picture doesn't come. Trying again…</p> : null}
+      {takes("text") && block.spots.length === 0 ? <Typing block={block} did={did} aria-label={"Type into " + title} placeholder="Type into it" className="pointer-coarse:h-11" /> : null}
+    </div>
+  );
+}

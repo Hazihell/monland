@@ -1,0 +1,425 @@
+import { afterAll, beforeAll, expect, test } from "bun:test";
+import * as fs from "node:fs";
+import * as path from "node:path";
+import { chromium, type Browser, type BrowserContextOptions, type Locator, type Page } from "playwright-core";
+import type { MonId } from "../../lib/ids.ts";
+import type { Card, FromExtension } from "../../protocol/extension.ts";
+import { commit, example, kept, pids } from "../extensions.ts";
+import { chat, fake, Monhive, said, tag, until } from "../rig.ts";
+
+let browser: Browser;
+
+beforeAll(async () => {
+  browser = await chromium.launch();
+});
+
+afterAll(async () => {
+  await browser.close();
+});
+
+const PHONE: BrowserContextOptions = { viewport: { width: 412, height: 900 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true };
+const DESK: BrowserContextOptions = { viewport: { width: 1280, height: 900 } };
+
+async function open(k: Monhive, at: string, as = PHONE): Promise<Page> {
+  const ctx = await browser.newContext(as);
+  await ctx.addCookies([{ name: "monhive", value: k.cookie.slice("monhive=".length), url: k.url }]);
+  await ctx.addInitScript(() => ["monhive.intro", "monhive.welcomed"].forEach((x) => localStorage.setItem(x, "1")));
+  const page = await ctx.newPage();
+  page.setDefaultTimeout(15000);
+  await page.goto(k.url + at);
+  return page;
+}
+
+async function installed(k: Monhive, id: string, set: object = {}): Promise<string> {
+  const dir = example(id);
+  await k.api("POST", "/api/extensions", { url: dir });
+  await until("its process up", () => pids(k.dir, id).length === 1);
+  await k.api("POST", "/api/extensions/" + id + "/settings", { set });
+  return dir;
+}
+
+async function says(k: Monhive, id: string, line: FromExtension, waits = true): Promise<void> {
+  const t = tag();
+  await fake.next(t + ": go", { what: "tool", calls: [[id + "__say", { line: JSON.stringify(line), waits }]] });
+  await k.tell(t + ": go");
+}
+
+async function shows(k: Monhive, id: string, card: Partial<Card> & Pick<Card, "blocks">): Promise<void> {
+  await says(k, id, { $: "card", id: "r", mon: k.mon as MonId, card: { key: "c", title: "Card of " + id, waits: false, ...card } });
+}
+
+function did(k: Monhive, id: string): unknown[] {
+  return kept(k.dir, id, "did").split("\n").filter(Boolean).map((line): unknown => JSON.parse(line));
+}
+
+// Playwright scrolls before it tries a refused tap again
+async function press(button: Locator): Promise<void> {
+  await until("it works and stands still", async () => {
+    const was = await button.boundingBox();
+    await Bun.sleep(100);
+    return await button.isEnabled() && Bun.deepEquals(await button.boundingBox(), was);
+  });
+  await button.tap();
+}
+
+async function cut_off(box: Locator): Promise<boolean> {
+  return await box.evaluate((el) => {
+    const { left, right } = el.getBoundingClientRect();
+    return [...el.querySelectorAll("*")].some((x) => x.scrollWidth > x.clientWidth + 1 || x.getBoundingClientRect().right > right || x.getBoundingClientRect().left < left);
+  });
+}
+
+test.concurrent("a tool that asks shows its question in the chat, saying which extension, what for and with what, and does it on a yes given there or in the waiting list, not on a no", async () => {
+  const k = await Monhive.up();
+  await installed(k, "mail");
+  const [no, yes] = [tag(), tag()];
+  const text = "Dear heron,\n\n" + "longword".repeat(40);
+  await fake.next(no + ": go", { what: "tool", calls: [["mail__post", { text }]] });
+  await fake.next("The user said no.", { what: "reply", text: no + " not sent" });
+  const page = await open(k, "/m/" + k.mon);
+  await k.tell(no + ": go");
+  const asked = page.getByRole("group", { name: "Let Example run post?" });
+  await asked.getByText("Sends something").waitFor();
+  expect(await asked.getByText("mail", { exact: true }).count()).toBe(1);
+  expect(await asked.getByRole("definition").allTextContents()).toEqual([text]);
+  expect(await asked.getByRole("button").allTextContents()).toEqual(["No", "Yes"]);
+  expect(await cut_off(asked)).toBe(false);
+  await page.getByRole("button", { name: "Monhive, Needs you" }).waitFor();
+  await press(asked.getByRole("button", { name: "No" }));
+  await page.getByText(no + " not sent").waitFor();
+  await asked.waitFor({ state: "detached" });
+  expect(kept(k.dir, "mail", "posted")).toBe("");
+
+  await fake.next(yes + ": go", { what: "tool", calls: [["mail__post", { text: yes }]] });
+  await k.tell(yes + ": go");
+  await press(page.getByRole("link", { name: "1 waiting on you" }));
+  await page.getByRole("heading", { name: "Todo" }).waitFor();
+  await asked.waitFor();
+  await page.goto(k.url + "/");
+  await page.getByRole("link", { name: /^Monhive .*1 waiting on you/ }).waitFor();
+  await press(page.getByRole("link", { name: /^Waiting on you\s*1$/ }));
+  await press(asked.getByRole("button", { name: "Yes" }));
+  await page.getByText("Nothing waits on you").waitFor();
+  await until("it posted", () => kept(k.dir, "mail", "posted") === yes + "\n");
+  await k.kill();
+});
+
+test.concurrent("a double click answers one question, not the one of another mon that comes under it, and a question in an empty chat takes the place of what its mon is for", async () => {
+  const k = await Monhive.up();
+  await installed(k, "twin");
+  await k.api("POST", "/api/mons", { name: "Heron", about: "Watches herons.", prompt: "You are Heron." });
+  const other = ((await k.api("GET", "/api/mons")).json as { mons: Array<{ id: string; name: string }> }).mons.find((m) => m.name === "Heron")?.id ?? "";
+  const page = await open(k, "/m/" + other, DESK);
+  await page.locator("[data-about]").waitFor();
+  const ask = (mon: string, id: string, text: string): FromExtension => ({ $: "ask", id, mon: mon as MonId, for: "send", text, scope: id });
+  await says(k, "twin", ask(other, "b", "Second?"), false);
+  await page.getByRole("group", { name: "Second?" }).waitFor();
+  expect(await page.locator("[data-about]").count()).toBe(0);
+
+  await says(k, "twin", ask(k.mon, "a", "First?"), false);
+  await page.goto(k.url + "/waiting");
+  const both = page.getByRole("group", { name: /^(First|Second)\?$/ });
+  await both.nth(1).getByRole("button", { name: "Yes", disabled: false }).waitFor();
+  const { x, y } = await both.first().getByRole("button", { name: "Yes" }).boundingBox() ?? { x: 0, y: 0 };
+  await page.mouse.click(x + 5, y + 5);
+  await both.nth(1).waitFor({ state: "detached" });
+  await page.mouse.click(x + 5, y + 5);
+  await Bun.sleep(300);
+  expect(await both.count()).toBe(1);
+  await both.getByRole("button", { name: "Yes" }).click();
+  await both.waitFor({ state: "detached" });
+  await k.kill();
+});
+
+test.concurrent("a question moved by a card that grows above it takes no click where it lands until it has stood there", async () => {
+  const k = await Monhive.up();
+  await installed(k, "twin");
+  await k.api("POST", "/api/mons", { name: "Heron", about: "Watches herons.", prompt: "You are Heron." });
+  const other = ((await k.api("GET", "/api/mons")).json as { mons: Array<{ id: string; name: string }> }).mons.find((m) => m.name === "Heron")?.id ?? "";
+  await says(k, "twin", { $: "ask", id: "b", mon: other as MonId, for: "send", text: "Second?", scope: "b" }, false);
+  await shows(k, "twin", { title: "One step left", waits: true, blocks: [] });
+  const page = await open(k, "/waiting", DESK);
+  const yes = page.getByRole("group", { name: "Second?" }).getByRole("button", { name: "Yes" });
+  await page.getByRole("group", { name: "One step left" }).waitFor();
+  await page.getByRole("group", { name: "Second?" }).getByRole("button", { name: "Yes", disabled: false }).waitFor();
+  const moved = yes.evaluate((el) => new Promise<boolean>((ok) => {
+    const from = el.getBoundingClientRect().top;
+    const tick = () => (el.getBoundingClientRect().top === from ? requestAnimationFrame(tick) : ok(el.ariaDisabled === "true"));
+    tick();
+  }));
+  await shows(k, "twin", { title: "One step left, ".repeat(10), waits: true, blocks: [] });
+  expect(await moved).toBe(true);
+  await page.getByRole("group", { name: "Second?" }).getByRole("button", { name: "Yes", disabled: false }).waitFor();
+  await k.kill();
+});
+
+test.concurrent("a yes for always is offered where the question has one, holds from then on, and is revoked in the settings", async () => {
+  const k = await Monhive.up();
+  await installed(k, "poster");
+  const ask: FromExtension = { $: "ask", id: "r", mon: k.mon as MonId, for: "send", text: "Post on a.example?", scope: "a.example" };
+  const page = await open(k, "/m/" + k.mon);
+  await says(k, "poster", ask);
+  const asked = page.getByRole("group", { name: "Post on a.example?" });
+  await press(asked.getByRole("button", { name: "Always" }));
+  await asked.waitFor({ state: "detached" });
+  await says(k, "poster", ask);
+  await until("the second one done unasked", async () => (await chat(k)).filter((m) => m.text.includes('"ok":true')).length === 2);
+
+  await page.goto(k.url + "/settings");
+  await press(page.getByRole("button", { name: /^Example/ }));
+  await page.getByText("Send: a.example").waitFor();
+  await press(page.getByRole("button", { name: "Revoke a.example" }));
+  await page.getByText("Send: a.example").waitFor({ state: "detached" });
+  await says(k, "poster", ask);
+  await page.goto(k.url + "/m/" + k.mon);
+  await asked.waitFor();
+  await k.kill();
+});
+
+test.concurrent("a card shows its blocks in the chat, its button gives the extension what was filled in, and it waits on the user only while it says so", async () => {
+  const k = await Monhive.up();
+  await installed(k, "carder", { watcher: k.mon });
+  const page = await open(k, "/m/" + k.mon);
+  const blocks: Card["blocks"] = [
+    { $: "text", text: "Some **bold** words" },
+    { $: "progress", label: "Pages", done: 3, total: 12 },
+    { $: "inputs", fields: [{ $: "text", key: "code", label: "Code" }, { $: "secret", key: "pin", label: "Pin" }, { $: "number", key: "tries", label: "Tries", def: 2 }, { $: "toggle", key: "keep", label: "Keep me in", def: true }, { $: "choice", key: "how", label: "How", options: ["Text", "Call"] }] },
+    { $: "buttons", buttons: [{ action: "go", label: "Go on", look: "main" }, { action: "stop", label: "Stop", look: "danger" }] },
+  ];
+  await shows(k, "carder", { title: "One step left", waits: true, blocks });
+  const card = page.getByRole("group", { name: "One step left" });
+  await card.getByText("Needs you").waitFor();
+  expect([await card.getByText("carder", { exact: true }).count(), await card.locator("strong, b").getByText("bold").count(), await card.getByText("3 of 12").count()]).toEqual([1, 1, 1]);
+
+  await page.goto(k.url + "/waiting");
+  await press(page.getByRole("group", { name: "One step left" }).getByRole("link", { name: "Open" }));
+  await card.getByRole("textbox", { name: "Code" }).fill("x".repeat(4001));
+  await press(card.getByRole("button", { name: "Go on" }));
+  await card.getByText("Code is too long: it has 4001 characters and takes 4000.").waitFor();
+  expect(await card.getByRole("textbox", { name: "Code" }).inputValue()).toHaveLength(4001);
+  await press(card.getByRole("textbox", { name: "Code" }));
+  await shows(k, "carder", { title: "One step left", waits: true, blocks: [{ $: "text", text: "A line more" }, ...blocks.map((b) => (b.$ === "inputs" ? { ...b, fields: [{ $: "text" as const, key: "first", label: "First" }, ...b.fields] } : b))] });
+  await card.getByText("A line more").waitFor();
+  expect(await card.getByRole("textbox", { name: "Code" }).evaluate((el) => el === document.activeElement)).toBe(true);
+  await card.getByRole("textbox", { name: "Code" }).fill("123");
+  await card.getByLabel("Pin").fill("0007");
+  await card.getByRole("combobox", { name: "How" }).selectOption("Call");
+  await press(card.getByRole("switch", { name: "Keep me in" }));
+  await press(card.getByRole("button", { name: "Go on" }));
+  await until("the extension told", async () => await said(k, '[Extension carder] go {"first":"","code":"123","pin":"0007","tries":2,"keep":false,"how":"Call"}') === 1);
+  await until("the secret gone from the field", async () => await card.getByLabel("Pin").inputValue() === "");
+  expect(await card.getByRole("textbox", { name: "Code" }).inputValue()).toBe("123");
+
+  await shows(k, "carder", { title: "One step left", waits: false, blocks: [{ $: "text", text: "All done" }] });
+  await card.getByText("All done").waitFor();
+  await page.getByRole("link", { name: "1 waiting on you" }).waitFor({ state: "detached" });
+  await k.kill();
+});
+
+test.concurrent("in every frame painted as messages land, motion reduced or not, the question at the chat's end stays in its place, no message over it", async () => {
+  const k = await Monhive.up();
+  await installed(k, "calm");
+  const page = await open(k, "/m/" + k.mon);
+  await says(k, "calm", { $: "ask", id: "q", mon: k.mon as MonId, for: "send", text: "Post it?", scope: "wall" }, false);
+  await page.getByRole("group", { name: "Post it?" }).waitFor();
+  const idle = () => page.getByRole("button", { name: "Stop", exact: true }).waitFor({ state: "detached" });
+  await idle();
+
+  for (const reducedMotion of ["reduce", "no-preference", "no-preference"] as const) {
+    await page.emulateMedia({ reducedMotion });
+    const frames = await page.evaluateHandle(() => {
+      const seen: Array<{ top: number; under: number }> = [];
+      const painted = new MessageChannel();
+      painted.port1.onmessage = () => {
+        const lines = [...document.querySelectorAll(".talk p")].filter((p) => p.closest("[role=group]") === null);
+        const top = document.querySelector(".talk [role=group]")?.getBoundingClientRect().top ?? 0;
+        seen.push({ top: Math.round(top), under: Math.max(0, Math.round(Math.max(...lines.map((p) => p.getBoundingClientRect().bottom)) - top)) });
+      };
+      const frame = () => {
+        painted.port2.postMessage(null);
+        requestAnimationFrame(frame);
+      };
+      requestAnimationFrame(frame);
+      return seen;
+    });
+    const t = tag();
+    await fake.next(t + ": tell", { what: "tool", calls: [1, 2, 3, 4].map((n) => ["calm__echo", { text: t + " " + n }]), pace: 300 });
+    await fake.next(t, { what: "reply", text: "A paragraph about herons.\n\n".repeat(20) + t + " told" });
+    await k.tell(t + ": tell");
+    await page.getByText(t + " told").first().waitFor();
+    await idle();
+    const seen = await frames.jsonValue();
+    expect([[...new Set(seen.map((x) => x.top))].length, Math.max(...seen.map((x) => x.under))]).toEqual([1, 0]);
+  }
+  await k.kill();
+});
+
+test.concurrent("what scrolls on its own in a card, a live picture or a question's long text, leaves the chat at its end", async () => {
+  const k = await Monhive.up();
+  await installed(k, "calm", { watcher: k.mon });
+  const page = await open(k, "/m/" + k.mon);
+  await shows(k, "calm", { title: "Page", blocks: [{ $: "text", text: "line\n\n".repeat(40) }, { $: "buttons", buttons: [{ action: "go", label: "Go on", look: "main" }] }, { $: "live", width: 400, height: 300, takes: ["scroll"], spots: [] }] });
+  const view = page.locator(".talk [data-slot=message-scroller-viewport]");
+  const length = () => view.evaluate((el) => el.scrollHeight);
+  const off = () => view.evaluate((el) => Math.round(el.scrollHeight - el.clientHeight - el.scrollTop));
+  const grows = async () => {
+    const was = await length();
+    await k.api("POST", "/api/extensions/calm/cards/c", { action: "go", values: {} });
+    await until("a row more", async () => await length() > was);
+    await Bun.sleep(300);
+    return await off();
+  };
+  const middle = async (el: Locator) => {
+    const { x, y, width, height } = await el.boundingBox() ?? { x: 0, y: 0, width: 0, height: 0 };
+    return [Math.round(x + width / 2), Math.round(y + height / 2)] as const;
+  };
+  const live = page.getByRole("group", { name: "Page, live" });
+  await live.locator("img").waitFor();
+  await page.getByRole("button", { name: "Stop", exact: true }).waitFor({ state: "detached" });
+  await until("the end", async () => await off() === 0);
+
+  const [x, y] = await middle(live);
+  const cdp = await page.context().newCDPSession(page);
+  const touch = (type: "touchStart" | "touchMove" | "touchEnd", ...at: number[]) => cdp.send("Input.dispatchTouchEvent", { type, touchPoints: at.map((dy) => ({ x, y: y + dy })) });
+  await touch("touchStart", 0);
+  for (const dy of [20, 40, 60, 80]) {
+    await touch("touchMove", dy);
+  }
+  await touch("touchEnd");
+  await until("the finger told", () => did(k, "calm").length > 0);
+  expect(await grows()).toBe(0);
+  const seen = did(k, "calm").length;
+  await page.mouse.move(x, y);
+  await page.mouse.wheel(0, -40);
+  await until("the wheel told", () => did(k, "calm").length > seen);
+  expect(await grows()).toBe(0);
+
+  const t = tag();
+  await fake.next(t + ": go", { what: "tool", calls: [["calm__post", { text: "a long line\n".repeat(100) }]] });
+  await k.tell(t + ": go");
+  const given = page.getByLabel("What it is given");
+  await given.waitFor();
+  await until("the end", async () => await off() === 0);
+  await page.mouse.move(...await middle(given));
+  await page.mouse.wheel(0, 200);
+  await until("scrolled", async () => await given.evaluate((el) => el.scrollTop) === 200);
+  await page.mouse.wheel(0, -100);
+  await until("scrolled back", async () => await given.evaluate((el) => el.scrollTop) === 100);
+  expect(await grows()).toBe(0);
+  await k.kill();
+});
+
+test.concurrent("a live picture takes taps, drags, scrolls and typed text, each on the frame it was done on, and isn't asked for while out of sight", async () => {
+  const k = await Monhive.up();
+  await installed(k, "viewer");
+  const page = await open(k, "/m/" + k.mon, DESK);
+  const spot = { key: "name", kind: "text" as const, label: "Name", x: 0.1, y: 0.1, w: 0.5, h: 0.2, focused: false };
+  await shows(k, "viewer", { title: "Page", blocks: [{ $: "text", text: "line\n\n".repeat(80) }, { $: "live", width: 400, height: 300, takes: ["tap", "drag", "scroll", "text", "key"], spots: [spot] }] });
+  const live = page.getByRole("group", { name: "Page, live" });
+  await live.locator("img").waitFor();
+  const [box, frame] = [await live.boundingBox() ?? { x: 0, y: 0 }, () => live.locator("img").getAttribute("src")];
+  const at = (x: number, y: number) => [box.x + 400 * x, box.y + 300 * y] as const;
+  const next = async (what: () => Promise<unknown>) => {
+    const was = await frame();
+    await what();
+    await until("a newer picture", async () => await frame() !== was);
+  };
+
+  await next(() => page.mouse.click(...at(0.5, 0.75)));
+  await next(async () => {
+    await page.mouse.move(...at(0.25, 0.5));
+    await page.mouse.down();
+    await page.mouse.move(...at(0.75, 0.5), { steps: 2 });
+    await page.mouse.up();
+  });
+  await next(() => page.mouse.wheel(0, 30));
+  const field = live.getByRole("textbox", { name: "Name" });
+  await next(() => field.pressSequentially("hey"));
+  await next(() => field.press("Backspace"));
+  await next(() => field.press("Enter"));
+  await next(() => field.fill("y".repeat(5000)));
+  await until("all of it there", () => did(k, "viewer").length >= 12);
+  const all = did(k, "viewer") as Array<{ $: string; at?: string; text?: string; key?: string; spot?: string; x?: number; dy?: number }>;
+  expect(all[0]).toMatchObject({ $: "tap", y: 0.75 });
+  expect(all[0].x).toBeCloseTo(0.5, 1);
+  expect(all.filter((x) => x.$ === "drag").map((x) => x.at)).toEqual(["down", "move", "move", "up"]);
+  expect(all.find((x) => x.$ === "scroll")?.dy).toBeCloseTo(0.1, 2);
+  expect(all.filter((x) => x.$ === "text").map((x) => x.text).join("")).toBe("hey" + "y".repeat(5000));
+  expect(all.filter((x) => x.$ === "key").map((x) => x.key + " in " + x.spot)).toEqual(["Backspace in name", "Enter in name"]);
+
+  let asked = 0;
+  page.on("request", (r) => (asked += r.url().includes("/picture") ? 1 : 0));
+  await page.mouse.move(640, 300);
+  const away = page.waitForEvent("requestfailed", (r) => r.url().includes("/picture"));
+  await page.mouse.wheel(0, -5000);
+  await away;
+  asked = 0;
+  await k.api("POST", "/api/extensions/viewer/cards/c/input", { frame: "1.1", inputs: [{ $: "tap", x: 0, y: 0 }] });
+  await Bun.sleep(500);
+  expect(asked).toBe(0);
+  await k.kill();
+});
+
+test.concurrent("an extension is installed only after saying where its code comes from and that it runs with the user's access, then set, turned off, updated and removed", async () => {
+  const k = await Monhive.up();
+  const dir = example("helper");
+  const page = await open(k, "/settings");
+  const confirm = async (title: string, button: string) => {
+    await press(page.getByRole("alertdialog", { name: title }).getByRole("button", { name: button, exact: true }));
+    await page.getByRole("alertdialog").waitFor({ state: "detached" });
+  };
+  const rows = async () => ((await k.api("GET", "/api/extensions")).json as { extensions: Array<{ on: boolean; settings: unknown }> }).extensions;
+  await page.getByRole("textbox", { name: "The repo's address" }).fill(dir);
+  await press(page.getByRole("button", { name: "Install", exact: true }));
+  const asked = page.getByRole("alertdialog", { name: "Install this extension?" });
+  await asked.getByText("Its code comes from " + dir).waitFor();
+  await asked.getByText("runs on the server's computer with your access").waitFor();
+  await confirm("Install this extension?", "Cancel");
+  expect(await rows()).toEqual([]);
+  await press(page.getByRole("button", { name: "Install", exact: true }));
+  await confirm("Install this extension?", "Install");
+
+  await press(page.getByRole("button", { name: /^Example\s*Running/ }));
+  await page.getByText("Sends the text out.").waitFor();
+  await page.getByRole("textbox", { name: "Greeting" }).fill("hey");
+  await page.getByLabel("Token", { exact: true }).fill("tok-1");
+  await page.getByRole("button", { name: "Remove Token" }).waitFor({ state: "detached" });
+  await page.getByLabel("Token", { exact: true }).blur();
+  await page.getByRole("button", { name: "Remove Token" }).waitFor();
+  expect(await page.getByLabel("Token", { exact: true }).inputValue()).toBe("");
+  expect(await rows()).toMatchObject([{ settings: [{ value: "hey" }, { set: true }, {}] }]);
+
+  await press(page.getByRole("switch", { name: "On", exact: true }));
+  await page.getByRole("button", { name: /^Example\s*Off/ }).waitFor();
+  commit(dir, (m) => Object.assign(m, { name: "Better example" }));
+  await press(page.getByRole("button", { name: "Update", exact: true }));
+  await page.getByRole("button", { name: /^Better example\s*Off/ }).waitFor();
+  await press(page.getByRole("button", { name: "Remove", exact: true }));
+  await page.getByRole("alertdialog").getByText("turn it off instead").waitFor();
+  await confirm("Remove Better example?", "Remove");
+  await page.getByRole("button", { name: /^Better example/ }).waitFor({ state: "detached" });
+  expect(await rows()).toEqual([]);
+  await k.kill();
+});
+
+test.concurrent("a vault whose key was lost can be reset, and only then: the extension stuck on it runs again, its secret not set", async () => {
+  const k = await Monhive.up();
+  await installed(k, "locked", { token: "tok-1" });
+  const page = await open(k, "/settings");
+  const row = page.getByRole("button", { name: /^Example/ });
+  await row.getByText("Running").waitFor();
+  expect(await page.getByRole("button", { name: "Reset the vault" }).count()).toBe(0);
+  await k.kill();
+  fs.writeFileSync(path.join(k.dir, "vault.json"), JSON.stringify({ key: Buffer.alloc(32, 7).toString("base64") }));
+  await k.start();
+
+  await page.goto(k.url + "/settings");
+  await row.getByText(/^Down: it couldn't start: the secret "setting token" doesn't open/).waitFor();
+  await press(page.getByRole("button", { name: "Reset the vault" }));
+  await press(page.getByRole("alertdialog", { name: "Reset the vault?" }).getByRole("button", { name: "Reset", exact: true }));
+  await row.getByText("Running").waitFor();
+  expect(await page.getByRole("button", { name: "Reset the vault" }).count()).toBe(0);
+  await press(row);
+  expect(await page.getByLabel("Token", { exact: true }).getAttribute("placeholder")).toBe("Not set");
+  await k.kill();
+});

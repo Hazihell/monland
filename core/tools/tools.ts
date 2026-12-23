@@ -44,9 +44,9 @@ const MON: By = { as: "mon" };
 
 type Asked = { id: string; name: string; args: Record<string, unknown> };
 
-type Need = "memory" | "devices" | "skills" | "write" | "message" | "lead" | "manage";
+type Need = "memory" | "devices" | "skills" | "write" | "message" | "lead" | "manage" | "mcp";
 
-const MON_HAS: Need[] = ["memory", "devices", "skills", "write"];
+const MON_HAS: Need[] = ["memory", "devices", "skills", "write", "mcp"];
 
 type Call<W extends By["as"] = By["as"]> = { tools: Tools; who: MonId; seat: MonTools; by: By & { as: W }; signal: AbortSignal; id: string };
 
@@ -187,7 +187,7 @@ export namespace Tools {
     return tools;
   }
 
-  function register(tools: Tools, def: ToolDef): void {
+  export function register(tools: Tools, def: ToolDef): void {
     for (const who of def.who) {
       const theirs = tools.defs.get(who) ?? new Map<string, ToolDef>();
       if (theirs.has(def.name)) {
@@ -195,6 +195,10 @@ export namespace Tools {
       }
       tools.defs.set(who, theirs.set(def.name, def));
     }
+  }
+
+  export function unregister(tools: Tools, def: ToolDef): void {
+    def.who.forEach((who) => tools.defs.get(who)?.delete(def.name));
   }
 
   // id, dir: the mon whose store the chat's media are in, and whose
@@ -360,7 +364,7 @@ export namespace Tools {
   export function kit(tools: Tools, who: MonId, as: { memory: boolean; mcp: boolean; write: boolean; devices: boolean; skills: boolean; message: boolean; lead: boolean }): Spec[] {
     const servers = !as.mcp ? [] : [...lease_of(tools, who).values()].sort((a, b) => Mcp.by_name(a.conf.name, b.conf.name));
     const mcp = servers.flatMap((s) => Mcp.kept(s) ?? []);
-    const has = (["memory", "devices", "skills", "write", "message", "lead"] as const).filter((need) => as[need]);
+    const has = (["memory", "devices", "skills", "write", "message", "lead", "mcp"] as const).filter((need) => as[need]);
     return [...list(tools, "submon", has), ...mcp.filter((t) => t.name.length <= NAME_MOST - MCP_PREFIX.length)];
   }
 
@@ -706,7 +710,7 @@ export namespace Tools {
   // a job's report goes to the submon that started it if it can take
   // it (id: what makes it taken once), else to its mon, or, told as its
   // job, to the oldest active mon if that one is gone
-  function report(tools: Tools, job: Pick<Bg, "mon" | "submon">, id: string, text: string): void {
+  export function report(tools: Tools, job: Pick<Bg, "mon" | "submon">, id: string, text: string): void {
     if (job.submon !== undefined && tools.hub.taken(job.submon, { key: id, text })) {
       return;
     }

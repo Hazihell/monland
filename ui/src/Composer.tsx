@@ -489,7 +489,8 @@ export function Composer({ mon, name }: { mon: string; name: string }): ReactNod
     <form ref={box} className="relative z-2 mx-auto mb-2 w-[calc(100%-2*var(--side))] max-w-(--line)" onSubmit={(ev) => { ev.preventDefault(); send(); }} onMouseDown={hold} onFocus={() => { setFocused(true); setKept((was) => was && document.activeElement !== area.current); }} onBlur={(ev) => ev.currentTarget.contains(ev.relatedTarget) || setFocused(false)}>
       {slashes === false ? null : <Slashes id={id} found={list} on={on} choose={choose} point={setAt} leaving={slashes === "leaving"} gone={faded} />}
       <InputGroup className="bg-card">
-        <div className={cn("grid w-full grid-cols-[minmax(0,1fr)] transition-[grid-template-rows,opacity] duration-300 ease-out", open ? "grid-rows-[1fr]" : "grid-rows-[0fr] opacity-0")}>
+        {/* folded a frame after it loses the focus, motion reduced or not: the tap that took it lands where it was meant */}
+        <div className={cn("grid w-full grid-cols-[minmax(0,1fr)] transition-[grid-template-rows,opacity] duration-300 ease-out motion-reduce:transition-[grid-template-rows]! motion-reduce:duration-[0.01ms]!", open ? "grid-rows-[1fr]" : "grid-rows-[0fr] opacity-0")}>
           <div className="min-h-0 overflow-clip">
             {items.length + refs.length === 0 ? null : (
               <AttachmentGroup className="gap-1.5 px-2 pt-2">

@@ -1,6 +1,7 @@
 import * as fs from "node:fs";
 import { Capacity, Cleanup, Submon, Submons, SubmonTool } from "../features/submons/submons.ts";
 import { Memory } from "../core/memory/memory.ts";
+import { Extensions } from "../core/extensions/extensions.ts";
 import { Owner } from "../core/auth/auth.ts";
 import { Push } from "../core/push/push.ts";
 import { Reap } from "./reap.ts";
@@ -26,9 +27,9 @@ import { DATA_DIR } from "../lib/env.ts";
 
 const PID = DATA_DIR + "/server.pid";
 
-const TOOLS: ToolDef[] = [...Search.TOOLS, TODO, SUBMON_TODO, ...Timers.MON_TIMERS, Chat.MESSAGE, Scripts.MESSAGE, Pins.PIN, SubmonTool.TOOL, NOTIFY, Holders.LIMITS, TeamAdmin.SETTINGS, TeamAdmin.MONS, ...DEVICE_TOOLS, SubmonTool.MESSAGE, SubmonTool.LEAD_TOOL, ...Timers.LEAD_TIMERS];
+const TOOLS: ToolDef[] = [...Search.TOOLS, TODO, SUBMON_TODO, ...Timers.MON_TIMERS, Chat.MESSAGE, Scripts.MESSAGE, Pins.PIN, SubmonTool.TOOL, NOTIFY, Holders.LIMITS, TeamAdmin.SETTINGS, TeamAdmin.MONS, Extensions.TOOL, ...DEVICE_TOOLS, SubmonTool.MESSAGE, SubmonTool.LEAD_TOOL, ...Timers.LEAD_TIMERS];
 
-const ROUTES: Http.Route[] = [...Chat.ROUTES, ...TeamAdmin.ROUTES, Todo.ROUTE, TeamAdmin.Settings.ROUTE, TeamAdmin.Settings.MODELS, Pins.ROUTE, ...Submons.ROUTES, ...Tokens.ROUTES, ...SignIns.ROUTES, Scripts.ROUTE];
+const ROUTES: Http.Route[] = [...Chat.ROUTES, ...TeamAdmin.ROUTES, Todo.ROUTE, TeamAdmin.Settings.ROUTE, TeamAdmin.Settings.MODELS, Pins.ROUTE, ...Submons.ROUTES, ...Tokens.ROUTES, ...SignIns.ROUTES, Scripts.ROUTE, ...Extensions.ROUTES];
 
 export async function serve(port: number): Promise<void> {
   Reap.start();
@@ -53,6 +54,7 @@ export async function serve(port: number): Promise<void> {
       Chat.change(chat);
     }
   });
+  Extensions.boot(tools);
   Chat.boot(tools, hello, {
     parts  : [(c) => Pins.block(c.id, true), (c) => Tools.devices(c.tools, c.id, c.mem.dir, null), (c) => Tools.skills(c.tools, new Set()), (c) => Tools.at_work(c.tools, c.id, Capacity.said(Capacity.now(c.id))), (c) => Todo.block(c.id)],
     todo   : Todo.items,

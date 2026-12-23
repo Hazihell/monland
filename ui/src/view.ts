@@ -25,7 +25,7 @@ export const OPENING = 1;
 const MOVED_AS = new RegExp("\\" + MOVED + "\\d+ s as job (\\w+), pid ", "g");
 
 // what the view holds of one mon's chat
-const CHAT = ["busy", "wait", "importing", "limit", "queue", "sent", "sums", "again", "timers", "todo", "conversation", "bg", "pick", "mcp", "skills", "parts", "turn", "nodes", "whole", "firsts", "open", "live", "thoughts", "asides"] as const;
+const CHAT = ["busy", "wait", "importing", "limit", "queue", "sent", "sums", "again", "timers", "todo", "conversation", "bg", "cards", "pick", "mcp", "skills", "parts", "turn", "nodes", "whole", "firsts", "open", "live", "thoughts", "asides"] as const;
 type Thought = { live: Live; began: number; ended: number | null };
 
 type Chat = { [K in (typeof CHAT)[number]]: View[K] };
@@ -171,6 +171,7 @@ export function view_new(mon: string): View {
     skills    : [],
     conversation      : null,
     bg        : [],
+    cards     : [],
     shown      : "",
     kept      : null,
     parts     : [],
@@ -351,7 +352,7 @@ export function view_copy(v: View, from: number): Server[] {
     }
   }
   const { busy, wait, sums, again, importing, limit, queue, sent, pick, vendors, hidden, profiles, listed, timers, todo, mcp, skills, conversation, bg, thinking } = v;
-  const state = { busy, wait, sums, again, importing, limit, queue, sent, pick, vendors, hidden, profiles, listed, timers, todo, mcp, skills, conversation, bg, thinking };
+  const state = { busy, wait, sums, again, importing, limit, queue, sent, pick, vendors, hidden, profiles, listed, timers, todo, mcp, skills, conversation, bg, cards: [], thinking };
   return [{ $: "state", mon: v.mon, ...state }, { $: "know", nodes, whole }, { $: "view", parts, turn: v.turn }, { $: "live", live: v.live }];
 }
 

@@ -692,10 +692,11 @@ function read(file: string): string | null {
 // told by that file, so units started either way are both found again.
 type Unit = { name: string; dir: string };
 
-// a detached unit's own variable: its name, which it and all it starts
-// carry, as a systemd unit's processes are in its cgroup. Its name is the
-// one holders already running were started with, so they're found again
-const UNIT_MARK = "MONHIVE_HOLD";
+// a detached unit's own variable: its name (an extension's: its folder),
+// which it and all it starts carry, as a systemd unit's processes are in its
+// cgroup. Its name is the one holders already running were started with, so
+// they're found again
+export const UNIT_MARK = "MONHIVE_HOLD";
 
 // the variables a systemd unit has from the user's manager, which a
 // detached one takes from its starter
@@ -825,7 +826,7 @@ function running_pids(): number[] {
 }
 
 // every process of the unit's but this one, signalled
-function sweep(name: string, signal: "SIGTERM" | "SIGKILL"): void {
+export function sweep(name: string, signal: "SIGTERM" | "SIGKILL"): void {
   for (const pid of running_pids()) {
     if (pid !== process.pid && marked(pid, name)) {
       try {

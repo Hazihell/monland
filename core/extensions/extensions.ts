@@ -1,0 +1,467 @@
+// An extension's process runs as the user does, so the questions hold against
+// a mistake, not against one that means harm.
+
+import { z } from "zod";
+import { Owner } from "../auth/auth.ts";
+import { body, posted, type Route } from "../http/http.ts";
+import { tool_def, Tools, type ToolDef } from "../tools/tools.ts";
+import { Vault } from "../vault/vault.ts";
+import { clip } from "../../lib/clip.ts";
+import { delivery_text } from "../../lib/delivery.ts";
+import { err_why } from "../../lib/err.ts";
+import type { MonId } from "../../lib/ids.ts";
+import type { Api, Waiting } from "../../protocol/app.ts";
+import type { Out } from "../../protocol/model.ts";
+import { field_wrong, INPUTS, type ExtensionId, type ExtensionRow, type Field, type SettingShown, type ToExtension, type Value } from "../../protocol/extension.ts";
+import { Asks } from "./asks.ts";
+import { Cards } from "./cards.ts";
+import { Programs, type Program, type Said, type Send } from "./process.ts";
+import { Store, type Extension } from "./store.ts";
+import GUIDE from "./guide.md" with { type: "text" };
+
+const VALUE = z.union([z.string(), z.number(), z.boolean(), z.null()]);
+
+const TELLS = 30;
+const TELLS_IN = 3600e3;
+
+const LOG = 60;
+const SHOWN = 4000;
+
+const ALL = new Map<ExtensionId, Program>();
+const TOLD = new Map<ExtensionId, number[]>();
+const LOCKED = new WeakMap<Extension, string>();
+
+type Keep = (saved: Map<string, Extension["state"]["saved"][string]>) => Promise<void> | void;
+type Group = { changes: Keep[]; written: Promise<string | null> };
+const KEEPING = new WeakMap<Program, Group>();
+
+let VAULT = Vault.on();
+let ADDED: ToolDef[] = [];
+
+const in_turn = turns();
+const kept_in_turn = turns();
+
+const OWN: Route[] = [
+  posted(/^\/api\/extensions$/, body(z.object({ url: z.string() })), async ({ url }, _, __, tools) => replied(await install(tools, url, () => Promise.resolve(null))), () => Response.json({ extensions: [...ALL.values()].map(row) } satisfies Api["/api/extensions"], { headers: { "cache-control": "no-store" } })),
+  posted(/^\/api\/extensions\/[a-z0-9-]+$/, body(z.object({ do: z.enum(["update", "off", "on", "remove"]) })), (b, _, at, tools) => of(at, async (p) => replied(await CHANGE[b.do](tools, p))), not_posted),
+  posted(/^\/api\/extensions\/[a-z0-9-]+\/settings$/, body(z.object({ set: z.record(z.string(), VALUE) })), ({ set }, _, at) => of(at, async (p) => replied(await configure(p, set))), not_posted),
+  posted(/^\/api\/extensions\/[a-z0-9-]+\/revoke$/, body(z.object({ for: z.string(), scope: z.string() })), (allow, _, at) => of(at, (p) => {
+    Store.save(p.ext, { allows: p.ext.state.allows.filter((a) => a.for !== allow.for || a.scope !== allow.scope) });
+    return replied(p);
+  }), not_posted),
+  posted(/^\/api\/extensions\/[a-z0-9-]+\/cards\/[\w-]+$/, body(z.object({ action: z.string(), values: z.record(z.string(), VALUE).default({}) })), ({ action, values }, _, at) => done(Cards.act(at.split("/")[3], at.split("/")[5], action, values)), not_posted),
+  posted(/^\/api\/extensions\/[a-z0-9-]+\/cards\/[\w-]+\/input$/, body(INPUTS), (inputs, _, at) => done(Cards.input(at.split("/")[3], at.split("/")[5], inputs)), not_posted),
+  { path: /^\/api\/extensions\/[a-z0-9-]+\/cards\/[\w-]+\/picture$/, run: (req, at) => Cards.picture(at.split("/")[3], at.split("/")[5], new URL(req.url).searchParams.get("has") ?? "", req.signal) },
+  posted(/^\/api\/vault$/, body(z.object({ do: z.literal("reset") })), async () => {
+    await reset_vault();
+    return Response.json({});
+  }, not_posted),
+  Asks.ROUTE,
+];
+
+export namespace Extensions {
+
+  export function boot(tools: Tools): void {
+    VAULT = Vault.on();
+    for (const ext of Store.all()) {
+      Programs.end_left(ext);
+      ALL.set(ext.id, made(tools, ext));
+    }
+    list_tools(tools);
+    ALL.forEach(run);
+  }
+
+  export const cards = Cards.of;
+
+  export function waiting(mon: MonId): Waiting[] {
+    return [...Asks.waiting(mon), ...Cards.waiting(mon)];
+  }
+
+  export const TOOL = tool_def({
+    name  : "extension",
+    info  : "Monhive's extensions: programs on the server's computer that add tools for you and your submons, cards in the chat, settings and background work. list: what is installed, and how each does. guide: how to write one; read it first. install: url, a git repo's, or a repo's full path on the server's computer, which goes live at once (the user is asked about a repo from elsewhere). update: fetch and run its newest commit. log: an extension's latest lines. off, on. remove: its settings, saved secrets and data go too, so the user is asked if it has secrets; off keeps them. Its tools are yours from your next turn.",
+    input : z.object({ action: z.enum(["list", "guide", "install", "update", "log", "off", "on", "remove"]), id: z.string().optional().describe("Which extension, but for list, guide and install."), url: z.string().optional().describe("For install.") }),
+    who   : ["mon"],
+    needs : ["manage"],
+    run   : async ({ action, id, url }, call) => {
+      if (action === "list" || action === "guide") {
+        return said(action === "guide" ? GUIDE : [...ALL.values()].map((p) => line(row(p))).join("\n") || "No extensions.");
+      }
+      if (action === "install") {
+        return url === undefined ? failed("install needs a url.") : answered(await install(call.tools, url, (from) => Asks.once(call.tools, { extension: null, mon: call.who, for: "install", text: "Install the extension at " + from + "? It runs on the server's computer as you.", input: [], scope: from }, call.signal)));
+      }
+      const p = ALL.get(id as ExtensionId);
+      if (p === undefined) {
+        return failed(none(id ?? ""));
+      }
+      if (action === "log") {
+        const text = clip();
+        text.add(Programs.log(p.ext, LOG) || "Its log is empty.");
+        return said(text.text());
+      }
+      const kept = [p.ext.state.sealed, p.ext.state.saved].flatMap(Object.keys).length;
+      const no = action === "remove" && kept > 0 ? await Asks.once(call.tools, { extension: p.ext.id, mon: call.who, for: "remove", text: "Remove the extension " + p.ext.id + "? The secrets it keeps (" + kept + ") go too.", input: [], scope: p.ext.id }, call.signal) : null;
+      return no === null ? answered(await CHANGE[action](call.tools, p)) : failed(no);
+    },
+  });
+
+  export const ROUTES: Route[] = OWN.map((route) => ({ ...route, run: (req, at, tools) => (Owner.browser(req) ? route.run(req, at, tools) : Response.json({ error: "Extensions are the web app's: a device can't use this." }, { status: 403 })) }));
+
+}
+
+const CHANGE: Record<"update" | "off" | "on" | "remove", (tools: Tools, p: Program) => Promise<Program | string>> = {
+  update: async (tools, p) => {
+    const fetched = await Store.fetch(p.ext.state.url);
+    if (typeof fetched === "string") {
+      return fetched;
+    }
+    return await in_turn(async () => {
+      const [id, now] = [p.ext.id, fetched.program.manifest.id];
+      const why = removed(p) ?? (now !== id ? "The repo is now " + now + "'s, not " + id + "'s: remove " + id + " and install it." : fetched.commit === p.ext.state.commit && typeof p.ext.program !== "string" ? "Already at its newest commit, " + short(fetched.commit) + ": a change is taken once it is committed." : null);
+      try {
+        if (why === null) {
+          await Programs.stop(p, "update");
+          Store.swap(p.ext, fetched);
+        }
+        return why ?? p;
+      } finally {
+        Store.drop(fetched.dir);
+        if (why === null) {
+          list_tools(tools);
+          run(p);
+        }
+      }
+    });
+  },
+  off: (tools, p) => switched(tools, p, false),
+  on: (tools, p) => switched(tools, p, true),
+  remove: (tools, p) => in_turn(async () => {
+    const why = removed(p);
+    if (why !== null) {
+      return why;
+    }
+    ALL.delete(p.ext.id);
+    list_tools(tools);
+    await Programs.stop(p, "remove");
+    Store.remove(p.ext);
+    return p;
+  }),
+};
+
+function switched(tools: Tools, p: Program, on: boolean): Promise<Program | string> {
+  return in_turn(async () => {
+    if (p.ext.state.on !== on && removed(p) === null) {
+      Store.save(p.ext, { on });
+      list_tools(tools);
+      on ? run(p) : await Programs.stop(p, "off");
+    }
+    return removed(p) ?? p;
+  });
+}
+
+function removed(p: Program): string | null {
+  return ALL.get(p.ext.id) === p ? null : "The extension " + p.ext.id + " was removed meanwhile.";
+}
+
+async function install(tools: Tools, given: string, asked: (url: string) => Promise<string | null>): Promise<Program | string> {
+  const source = Store.source(given);
+  if (typeof source === "string") {
+    return source;
+  }
+  const no = Store.local(source.url) ? null : await asked(source.url);
+  const fetched = no ?? await Store.fetch(source.url);
+  if (typeof fetched === "string") {
+    return fetched;
+  }
+  return await in_turn(() => {
+    const ext = Store.place(fetched, source.url);
+    if (typeof ext === "string") {
+      Store.drop(fetched.dir);
+      return ext;
+    }
+    const p = made(tools, ext);
+    ALL.set(ext.id, p);
+    list_tools(tools);
+    run(p);
+    return p;
+  });
+}
+
+function turns(): <T>(change: () => T | Promise<T>) => Promise<T> {
+  let last: Promise<unknown> = Promise.resolve();
+  return (change) => {
+    const mine = last.then(change);
+    last = mine.catch(() => {});
+    return mine;
+  };
+}
+
+function made(tools: Tools, ext: Extension): Program {
+  const p: Program = Programs.made(ext, {
+    settings : () => settings(ext),
+    said     : (msg, over, send) => hear(tools, p, msg, over, send).catch((err: unknown) => {
+      if ("id" in msg) {
+        send(answer(msg.id, err_why(err)));
+      }
+    }),
+    ended    : () => Cards.drop(tools, ext.id),
+    failing  : (why) => tools.hub.note("The extension " + ext.id + " keeps ending: it " + why + ". Monhive goes on starting it, a minute apart."),
+  });
+  return p;
+}
+
+function run(p: Program): void {
+  const main = typeof p.ext.program === "string" ? undefined : p.ext.program.manifest.main;
+  if (p.ext.state.on && main !== undefined) {
+    Programs.start(p, main);
+  } else {
+    void Programs.stop(p, "off");
+  }
+}
+
+// in id order, so a restart leaves the models' cached list as it was
+function list_tools(tools: Tools): void {
+  ADDED.forEach((def) => Tools.unregister(tools, def));
+  ADDED = [...ALL.values()].sort((a, b) => (a.ext.id < b.ext.id ? -1 : 1)).flatMap((p) => (p.ext.state.on ? tools_of(p) : []));
+  ADDED.forEach((def) => Tools.register(tools, def));
+}
+
+function tools_of(p: Program): ToolDef[] {
+  const program = p.ext.program;
+  return typeof program === "string" ? [] : program.manifest.tools.map((tool) => tool_def({
+    name  : p.ext.id + "__" + tool.name,
+    info  : tool.info,
+    input : program.inputs.get(tool.name) ?? z.object({}),
+    who   : ["mon", "submon"],
+    needs : ["mcp"],
+    rerun : tool.rerun,
+    run   : async (input, call) => {
+      if (tool.asks !== undefined) {
+        const no = await Asks.once(call.tools, { extension: p.ext.id, mon: call.who, for: tool.asks, text: "Let " + program.manifest.name + " run " + tool.name + "?", input: Object.entries(input).map(([key, x]) => [key, shown(typeof x === "string" ? x : JSON.stringify(x, null, 2))]), scope: tool.name }, AbortSignal.any([call.signal, p.life.signal]));
+        if (no !== null) {
+          return failed(no);
+        }
+      }
+      // a yes, and the input checked, are for the version called: an update
+      // meanwhile has the call start over
+      const out = p.ext.program !== program ? null : await Programs.call(p, tool, input, { mon: call.who, ...(call.by.as === "submon" ? { submon: call.by.id } : {}) }, call.signal);
+      return out ?? await Tools.call(call.tools, call.who, { id: call.id, name: p.ext.id + "__" + tool.name, args: input }, call.signal, call.by);
+    },
+  }));
+}
+
+async function hear(tools: Tools, p: Program, msg: Said, over: AbortSignal, send: Send): Promise<void> {
+  const ext = p.ext;
+  if (msg.$ === "frame") {
+    Cards.frame(ext.id, msg);
+    return;
+  }
+  if ("mon" in msg && !tools.mons.has(msg.mon)) {
+    send(answer(msg.id, "There is no mon " + msg.mon + "."));
+    return;
+  }
+  switch (msg.$) {
+    case "card":
+      send(answer(msg.id, Cards.put(tools, ext.id, msg.mon, msg.card, send)));
+      return;
+    case "uncard":
+      Cards.drop(tools, ext.id, msg.card);
+      send(answer(msg.id, null));
+      return;
+    case "tell": {
+      const late = Date.now() - TELLS_IN;
+      const told = (TOLD.get(ext.id) ?? []).filter((at) => at > late);
+      if (told.length < TELLS) {
+        TOLD.set(ext.id, [...told, Date.now()]);
+        Tools.report(tools, { mon: msg.mon, submon: msg.submon }, crypto.randomUUID(), delivery_text("extension", ext.id, msg.text));
+      }
+      send(answer(msg.id, told.length < TELLS ? null : "It told the mons " + TELLS + " times in the last hour, the most it may."));
+      return;
+    }
+    case "ask": {
+      const { mon, for: risk, text, scope } = msg;
+      send(answer(msg.id, risk === "money" ? await Asks.once(tools, { extension: ext.id, mon, for: risk, text, input: [], scope }, over) : await Asks.wait(tools, ext, { mon, for: risk, text, scope }, over)));
+      return;
+    }
+    case "save":
+      send(answer(msg.id, await keep(p, async (saved) => {
+        saved.set(msg.name, { box: await unlocked(ext, () => Vault.seal(VAULT, ext.id, "own " + msg.name, msg.value)), guarded: msg.guarded });
+      })));
+      return;
+    case "read": {
+      KEEPING.delete(p);
+      const kept = await kept_in_turn(() => ext.state.saved[msg.name]);
+      const no = kept === undefined ? "There is no secret " + msg.name + "." : !kept.guarded ? null : await Asks.wait(tools, ext, { mon: msg.mon, for: "secret", text: "Let " + ext.id + " use the saved " + msg.name + "? " + msg.why, scope: msg.name }, over);
+      send(no === null ? { $: "answer", id: msg.id, ok: true, value: await unlocked(ext, () => Vault.open(VAULT, ext.id, "own " + msg.name, kept.box)) } : answer(msg.id, no));
+      return;
+    }
+    case "forget":
+      send(answer(msg.id, await keep(p, (saved) => {
+        saved.delete(msg.name);
+      })));
+      return;
+  }
+}
+
+async function keep(p: Program, change: Keep): Promise<string | null> {
+  const group = KEEPING.get(p) ?? grouped(p);
+  let failed: string | null = null;
+  group.changes.push(async (saved) => {
+    try {
+      await change(saved);
+    } catch (err) {
+      failed = err_why(err);
+    }
+  });
+  const why = await group.written;
+  return failed ?? why;
+}
+
+// what waits for its turn is written at once: a write each would hold up the
+// chats when thousands come in a row
+function grouped(p: Program): Group {
+  const changes: Keep[] = [];
+  const written = kept_in_turn(async () => {
+    KEEPING.get(p)?.changes === changes && KEEPING.delete(p);
+    const saved = new Map(Object.entries(p.ext.state.saved));
+    for (const change of changes) {
+      await change(saved);
+    }
+    const why = removed(p);
+    if (why === null) {
+      Store.save(p.ext, { saved: Object.fromEntries(saved) });
+    }
+    return why;
+  });
+  const group = { changes, written };
+  KEEPING.set(p, group);
+  return group;
+}
+
+function answer(id: string, no: string | null): ToExtension {
+  return no === null ? { $: "answer", id, ok: true } : { $: "answer", id, ok: false, why: no };
+}
+
+async function unlocked<T>(ext: Extension, use: () => Promise<T>): Promise<T> {
+  try {
+    const got = await use();
+    LOCKED.delete(ext);
+    return got;
+  } catch (err) {
+    LOCKED.set(ext, err_why(err));
+    throw err;
+  }
+}
+
+async function settings(ext: Extension): Promise<Record<string, Value>> {
+  const all = await unlocked(ext, () => Promise.all(Store.settings(ext).map(async (field): Promise<[string, Value]> => {
+    const sealed = ext.state.sealed[field.key];
+    return [field.key, field.$ !== "secret" ? plain(ext, field) : sealed === undefined ? null : await Vault.open(VAULT, ext.id, "setting " + field.key, sealed)];
+  })));
+  return Object.fromEntries(all);
+}
+
+function plain(ext: Extension, field: Exclude<Field, { $: "secret" }>): Value {
+  const set = ext.state.settings[field.key];
+  return set !== undefined && field_wrong(field, set) === null ? set : field.def ?? null;
+}
+
+async function configure(p: Program, set: Record<string, Value>): Promise<Program | string> {
+  const all = Store.settings(p.ext);
+  for (const [key, value] of Object.entries(set)) {
+    const field = all.find((f) => f.key === key);
+    const why = field === undefined ? "There is no setting " + key + "." : value === null ? null : field_wrong(field, value);
+    if (why !== null) {
+      return why;
+    }
+  }
+  return await kept_in_turn(async () => {
+    const state = { settings: { ...p.ext.state.settings }, sealed: { ...p.ext.state.sealed } };
+    for (const { $, key } of all.filter((f) => set[f.key] !== undefined)) {
+      const [to, value] = [$ === "secret" ? state.sealed : state.settings, set[key]];
+      value === null ? delete to[key] : Object.assign(to, { [key]: $ === "secret" ? await unlocked(p.ext, () => Vault.seal(VAULT, p.ext.id, "setting " + key, String(value))) : value });
+    }
+    const why = removed(p);
+    if (why === null) {
+      Store.save(p.ext, state);
+      await tell_settings(p);
+    }
+    return why ?? p;
+  });
+}
+
+function reset_vault(): Promise<void> {
+  return kept_in_turn(async () => {
+    VAULT = Vault.reset();
+    for (const p of ALL.values()) {
+      Store.save(p.ext, { sealed: {}, saved: {} });
+      await tell_settings(p);
+      if (p.phase.$ === "down") {
+        run(p);
+      }
+    }
+  });
+}
+
+async function tell_settings(p: Program): Promise<void> {
+  try {
+    Programs.tell(p, { $: "settings", settings: await settings(p.ext) });
+  } catch (err) {
+    console.error("monhive: extension " + p.ext.id + " wasn't told its settings: " + err_why(err));
+  }
+}
+
+function row(p: Program): ExtensionRow {
+  const { id, state, program } = p.ext;
+  const about = typeof program === "string" ? { name: id, about: "", tools: [] } : { name: program.manifest.name, about: program.manifest.about, tools: program.manifest.tools.map(({ name, info, asks }) => ({ name, info, asks })) };
+  const set = Store.settings(p.ext).map((field): SettingShown => (field.$ === "secret" ? { field, set: state.sealed[field.key] !== undefined } : { field, value: plain(p.ext, field) }));
+  const process = p.phase.$ === "off" ? null : p.phase.$ === "down" ? { state: p.phase.$, why: p.phase.why } : { state: p.phase.$ };
+  return { id, ...about, url: state.url, commit: state.commit, on: state.on, broken: typeof program === "string" ? program : null, locked: LOCKED.get(p.ext) ?? null, process, settings: set, allows: state.allows };
+}
+
+function line(r: ExtensionRow): string {
+  const now = !r.on ? "off" : r.broken !== null ? "broken (" + r.broken + ")" : r.process === null ? "on" : r.process.state + (r.process.state === "down" ? " (it " + r.process.why + ")" : "");
+  return r.id + ": " + now + ", " + short(r.commit) + " of " + r.url + (r.tools.length === 0 ? "" : ", tools " + r.tools.map((t) => r.id + "__" + t.name).join(", ")) + (r.about === "" ? "" : ": " + r.about);
+}
+
+function shown(text: string): string {
+  return text.length <= SHOWN ? text : text.slice(0, SHOWN) + "… (" + (text.length - SHOWN) + " more characters not shown)";
+}
+
+function short(commit: string): string {
+  return commit.slice(0, 12);
+}
+
+function none(id: string): string {
+  return "There is no extension " + JSON.stringify(id) + ". Installed: " + ([...ALL.keys()].join(", ") || "none") + ".";
+}
+
+function said(text: string): Out {
+  return { text, fail: false };
+}
+
+function failed(text: string): Out {
+  return { text, fail: true };
+}
+
+function answered(got: Program | string): Out {
+  return typeof got === "string" ? failed(got) : said(line(row(got)));
+}
+
+function replied(got: Program | string): Response {
+  return typeof got === "string" ? Response.json({ error: got }, { status: 400 }) : Response.json(row(got));
+}
+
+function done(no: string | null): Response {
+  return no === null ? Response.json({}) : Response.json({ error: no }, { status: 400 });
+}
+
+function of(at: string, then: (p: Program) => Promise<Response> | Response): Promise<Response> | Response {
+  const id = at.split("/")[3];
+  const p = ALL.get(id as ExtensionId);
+  return p === undefined ? Response.json({ error: none(id) }, { status: 404 }) : then(p);
+}
+
+function not_posted(): Response {
+  return new Response("this is changed with a POST", { status: 405 });
+}

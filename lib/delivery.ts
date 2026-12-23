@@ -1,19 +1,18 @@
 import type { MonId } from "./ids.ts";
 
-// "[Tag name] body" from a job, timer, submon or script, "[name]" from
-// another mon: the sender is read back from the text, so a message stored
-// before reads the same
+// "[Tag name] body" (TAGS), or "[name]" from another mon: the sender is read
+// back from the text, so a message stored before reads the same
 
 // a message kept to deliver: its id makes it taken once; mon: whose chat it goes to
 export type Delivery = { id: string; mon: MonId; text: string };
 
-type Tagged = "job" | "timer" | "submon" | "script";
+type Tagged = "job" | "timer" | "submon" | "script" | "extension";
 
 export type Sender = Tagged | "mon";
 
 export type Outcome = "done" | "failed" | "stopped" | "says";
 
-const TAGS: Record<Tagged, string> = { job: "Job", timer: "Timer", submon: "Submon", script: "Script" };
+const TAGS: Record<Tagged, string> = { job: "Job", timer: "Timer", submon: "Submon", script: "Script", extension: "Extension" };
 
 const READ = /^\[([^\]\n]+)\]\s*([\s\S]*?)\s*$/;
 

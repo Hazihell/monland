@@ -1,0 +1,79 @@
+import { useState, type ReactNode } from "react";
+import * as Md from "../../lib/md.ts";
+import { text_of } from "../../lib/json.ts";
+import { post } from "../../lib/post.ts";
+import { field_wrong, type Card as CardData, type Field, type ShownCard, type Value } from "../../protocol/extension.ts";
+import { From, Needed, Questions, useWaiting } from "./Asked.tsx";
+import { Button, Card, CardAction, CardContent, CardHeader, CardTitle, FieldError, FieldGroup, Progress, ProgressLabel, ProgressValue } from "./kit/kit.ts";
+import { Live } from "./Live.tsx";
+import { Blocks, PROSE } from "./Markdown.tsx";
+import { useMonhive } from "./monhive.ts";
+import { Place } from "./Rows.tsx";
+import { draft_of, value_of, ValueField, type Draft } from "./ValueField.tsx";
+
+type Block = CardData["blocks"][number];
+type Press = Extract<Block, { $: "buttons" }>["buttons"][number];
+
+const LOOK = { main: "default", plain: "outline", danger: "destructive" } as const;
+
+function draft(field: Field, drafts: Record<string, Draft>): Draft {
+  const typed = drafts[field.key];
+  const words = field.$ === "text" || field.$ === "secret";
+  const fits = typed !== undefined && (words ? typeof typed === "string" : typed === "" || field_wrong(field, value_of(field, typed)) === null);
+  return fits ? typed : draft_of(field, "def" in field ? field.def ?? null : null);
+}
+
+function Shown({ extension, card }: ShownCard): ReactNode {
+  const [drafts, setDrafts] = useState<Record<string, Draft>>({});
+  const [why, setWhy] = useState("");
+  const [busy, setBusy] = useState(false);
+  const fields = card.blocks.flatMap((b) => (b.$ === "inputs" ? b.fields : []));
+  const main = card.blocks.flatMap((b) => (b.$ === "buttons" ? b.buttons : [])).find((b) => b.look === "main");
+  const at = "/api/extensions/" + extension + "/cards/" + card.key;
+  const press = async (action: string) => {
+    setBusy(true);
+    const values: Record<string, Value> = Object.fromEntries(fields.map((f): [string, Value] => [f.key, value_of(f, draft(f, drafts))]).filter(([, value]) => value !== null));
+    const out = await post(at, { action, values });
+    setBusy(false);
+    setWhy(out.error === undefined ? "" : text_of(out.error));
+    if (out.error === undefined) {
+      setDrafts((all) => Object.fromEntries(Object.entries(all).filter(([key]) => !fields.some((f) => f.$ === "secret" && f.key === key))));
+    }
+  };
+  const button = (b: Press) => (
+    <Button key={b.action} type={b === main ? "submit" : "button"} variant={LOOK[b.look]} className="h-auto min-h-10 max-w-full py-1 whitespace-normal wrap-anywhere" disabled={busy} onClick={b === main ? undefined : () => void press(b.action)}>{b.label}</Button>
+  );
+  const block = (b: Block): ReactNode => {
+    switch (b.$) {
+      case "text": return <div className={PROSE}><Blocks x={Md.md_parse(b.text)} /></div>;
+      case "progress": return <Progress value={Math.min(b.done, b.total)} max={b.total}><ProgressLabel className="min-w-0 wrap-anywhere">{b.label}</ProgressLabel><ProgressValue>{() => b.done.toLocaleString("en-US") + " of " + b.total.toLocaleString("en-US")}</ProgressValue></Progress>;
+      case "inputs": return <FieldGroup className="gap-4 pointer-coarse:**:data-[slot=input]:h-11 pointer-coarse:**:data-[slot=native-select]:h-11">{b.fields.map((f) => <ValueField key={f.key} field={f} draft={draft(f, drafts)} set={(to) => setDrafts((all) => ({ ...all, [f.key]: to }))} />)}</FieldGroup>;
+      case "buttons": return <div className="flex flex-wrap gap-2">{b.buttons.map(button)}</div>;
+      case "live": return <Live at={at} title={card.title} block={b} />;
+    }
+  };
+  return (
+    <Card size="sm" role="group" aria-label={card.title}>
+      <CardHeader>
+        <CardTitle className="text-lg text-pretty wrap-anywhere">{card.title}</CardTitle>
+        <From parts={[extension]} />
+        {card.waits ? <CardAction><Needed /></CardAction> : null}
+      </CardHeader>
+      <form className="contents" autoComplete="off" onSubmit={(ev) => { ev.preventDefault(); main !== undefined && !busy && void press(main.action); }}>
+        {card.blocks.map((b, k, all) => <CardContent key={b.$ + all.slice(0, k).filter((x) => x.$ === b.$).length}>{block(b)}</CardContent>)}
+        {why === "" ? null : <CardContent><FieldError>{why}</FieldError></CardContent>}
+      </form>
+    </Card>
+  );
+}
+
+export function Cards(): ReactNode {
+  const cards = useMonhive((s) => s.cards);
+  const waiting = useWaiting(useMonhive((s) => s.mon));
+  return (
+    <>
+      {cards.map((c) => <Place key={c.extension + "/" + c.card.key}><Shown {...c} /></Place>)}
+      {waiting.some((w) => w.$ === "ask") ? <Place><div className="grid grid-cols-1 gap-3"><Questions waiting={waiting} /></div></Place> : null}
+    </>
+  );
+}

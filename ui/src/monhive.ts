@@ -6,6 +6,7 @@ import { until } from "../../lib/wait.ts";
 import * as View from "./view.ts";
 import { api } from "./api.ts";
 import { ACTIVE, type Answer, type BgJob, IDLE, type MonRow, type McpSwitch, type Progress, RETRY, type Server, type SubmonRow, type Slash, type Conversation, type TodoItem as Item, type Waiting, WIRE } from "../../protocol/app.ts";
+import type { ShownCard } from "../../protocol/extension.ts";
 import type { Mood } from "./Avatar.tsx";
 import { push_clear, push_keep } from "./push.ts";
 
@@ -30,6 +31,7 @@ type Monhive = {
   timers    : StoredTimer[];
   todo      : Item[];
   jobs      : BgJob[];
+  cards     : ShownCard[];
   talk      : Conversation | null;
   knobs     : View.Knob[];
   mcp     : McpSwitch[];
@@ -66,17 +68,24 @@ const v = View.view_new(MON.exec(location.pathname)?.[1] ?? localStorage.getItem
 // the chat on screen, counted read by the server while the window has focus
 const SEEN = { mon: null as string | null, at: 0, on: false, ws: null as WebSocket | null };
 
-export const useMonhive = create<Monhive>(() => ({ signed: "unknown", mon: v.mon, loaded: false, greeted: false, offline: false, team: [], rows: [], tail: [], stoppable: false, mood: "idle", timers: [], todo: [], jobs: [], talk: null, knobs: [], mcp: [], skills: [], hearing: false, importing: null, banner: null, intro: localStorage.getItem(INTRO) === null && !new URLSearchParams(location.search).has("skip"), welcome: false }));
+export const useMonhive = create<Monhive>(() => ({ signed: "unknown", mon: v.mon, loaded: false, greeted: false, offline: false, team: [], rows: [], tail: [], stoppable: false, mood: "idle", timers: [], todo: [], jobs: [], cards: [], talk: null, knobs: [], mcp: [], skills: [], hearing: false, importing: null, banner: null, intro: localStorage.getItem(INTRO) === null && !new URLSearchParams(location.search).has("skip"), welcome: false }));
 
 let due = false;
 // a piece of a reply streaming in changes only the tail: the chat's rows
 // are made again when anything else comes
 let rows_due = true;
 
+export function asked(m: MonRow): boolean {
+  return m.waiting.some((w) => w.$ === "ask");
+}
+
 // what the mon of the chat held does now, as its avatar shows it
 function mood(): Mood {
   if (View.view_offline(v) || v.limit !== null) {
     return "sleeping";
+  }
+  if (v.team.some((m) => m.id === v.mon && asked(m))) {
+    return "asking";
   }
   const last = v.live.at(-1);
   if (last === undefined) {
@@ -91,7 +100,7 @@ export function mood_of(m: MonRow, s: { mon: string; loaded: boolean; mood: Mood
   if (m.id === s.mon && s.loaded) {
     return s.mood === "idle" && m.unread > 0 ? "done" : s.mood;
   }
-  return m.busy ? "working" : m.unread > 0 ? "done" : "idle";
+  return asked(m) ? "asking" : m.busy ? "working" : m.unread > 0 ? "done" : "idle";
 }
 
 type SubmonMood = "sleeping" | "working" | "error" | "done";
@@ -164,6 +173,7 @@ function paint(): void {
     timers    : v.timers,
     todo      : v.todo,
     jobs      : v.bg,
+    cards     : v.cards,
     talk      : v.conversation,
     knobs     : View.view_pick(v),
     mcp     : v.mcp,

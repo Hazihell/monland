@@ -1,6 +1,6 @@
 import {
   AlarmIcon, BookOpenTextIcon, BrainIcon, CalendarBlankIcon, CaretDownIcon, CaretRightIcon, FilePlusIcon, type Icon, MagnifyingGlassIcon,
-  MagnifyingGlassPlusIcon, PencilSimpleLineIcon, ScrollIcon, TerminalWindowIcon, UserCircleDashedIcon, WrenchIcon, XCircleIcon,
+  MagnifyingGlassPlusIcon, PencilSimpleLineIcon, PuzzlePieceIcon, ScrollIcon, TerminalWindowIcon, UserCircleDashedIcon, WrenchIcon, XCircleIcon,
 } from "@phosphor-icons/react";
 import { cn } from "cn";
 import { memo, useEffect, useState, type CSSProperties, type ReactNode } from "react";
@@ -89,7 +89,7 @@ export function CallBody({ call }: { call: Call.Call }): ReactNode {
   );
 }
 
-const SENT: Record<Exclude<View.Report["kind"], "submon" | "mon">, Icon> = { job: TerminalWindowIcon, timer: AlarmIcon, script: ScrollIcon };
+const SENT: Record<Exclude<View.Report["kind"], "submon" | "mon">, Icon> = { job: TerminalWindowIcon, timer: AlarmIcon, script: ScrollIcon, extension: PuzzlePieceIcon };
 
 const OUTCOMES: Record<NonNullable<View.Report["outcome"]>, string> = { ...STATES, says: "Says" };
 

@@ -26,7 +26,7 @@ export { Marker, MarkerContent } from "./ui/marker.tsx";
 export { Message, MessageContent, MessageFooter, MessageHeader } from "./ui/message.tsx";
 export { MessageScrollerProvider, MessageScroller, MessageScrollerViewport, MessageScrollerContent, MessageScrollerButton } from "./ui/message-scroller.tsx";
 export { NativeSelect, NativeSelectOptGroup, NativeSelectOption } from "./ui/native-select.tsx";
-export { Progress } from "./ui/progress.tsx";
+export { Progress, ProgressLabel, ProgressValue } from "./ui/progress.tsx";
 export { Separator } from "./ui/separator.tsx";
 export { Slider } from "./ui/slider.tsx";
 export { Spinner } from "./ui/spinner.tsx";

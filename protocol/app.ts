@@ -2,6 +2,7 @@ import type { Done } from "../lib/import.ts";
 import type { Listed, Offer, SentPick, Vendor } from "../lib/pick.ts";
 import type { DeviceName, MonId, SubmonId, TokenId } from "../lib/ids.ts";
 import type { StoredTimer } from "../lib/timer.ts";
+import type { Ask, ExtensionId, ExtensionsPage, ShownCard } from "./extension.ts";
 import type { Told } from "./hold.ts";
 import type { Again, Kind, Out, Parked, SignInState, Whose } from "./model.ts";
 
@@ -18,11 +19,14 @@ export type Live = { kind: Kind; text: string; of?: string };
 
 // a mon as the chat list shows it: last, its last message's gist;
 // works, its submons; edited: when its settings last changed while this
-// server runs, so a settings page open on it reads them again; waits, its
-// todo items waiting on the user
+// server runs, so a settings page open on it reads them again
 export type MonRow = { id: MonId; name: string; about: string; picture: string; unread: number; last: string; busy: boolean; archived: number; submons?: SubmonRow[]; edited?: number; waiting: Waiting[] };
 
-export type Waiting = { id: number; text: string; since: number; noted: boolean; options?: string[] };
+export type Waiting = { since: number } & (
+  | { $: "todo"; id: number; text: string; noted: boolean; options?: string[] }
+  | { $: "ask"; ask: Ask }
+  | { $: "card"; extension: ExtensionId; key: string; title: string }
+);
 
 // what a submon waits on: a usage limit's reset
 export type Limited = "limit" | null;
@@ -97,6 +101,7 @@ type ChatSet = {
   skills    : Slash[];
   conversation      : Conversation | null;
   bg        : BgJob[];
+  cards     : ShownCard[];
 };
 
 type ServerSays = {
@@ -273,6 +278,7 @@ export type Api = {
   "/api/media"           : { name: string; url: string };
   "/api/tree"            : TreeMeta | (TreeCard | null)[];
   "/api/imported"        : Done;
+  "/api/extensions"      : ExtensionsPage;
   "/api/pins"            : Pin[];
   "/api/tokens"          : ListedToken[];
   "/api/signins"         : SignInLine[];

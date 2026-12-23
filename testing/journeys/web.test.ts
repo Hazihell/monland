@@ -1093,6 +1093,380 @@ async function tops(el: Locator): Promise<() => Promise<number[]>> {
   return () => seen.evaluate((all) => [...all]);
 }
 
+test.concurrent("a reader who scrolls up as a reply streams in, by a notch or a pixel at a time, stays where they are until they are back at the chat's end, and a tap or a sideways swipe doesn't leave it", async () => {
+  const k = await Monhive.up();
+  const page = await phone(k, true);
+  await page.goto(k.url + "/m/" + k.mon);
+  const t = tag();
+  await fake.next(t + ": tell", { what: "reply", text: ("A paragraph about herons.\n\n").repeat(2000) + t + " told" });
+  await k.tell(t + ": tell");
+  const view = page.locator(".talk [data-slot=message-scroller-viewport]");
+  const length = () => view.evaluate((el) => el.scrollHeight);
+  const off = () => view.evaluate((el) => el.scrollHeight - el.clientHeight - el.scrollTop);
+  const drawn = () => page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+  const grows = async () => {
+    const from = await length();
+    await until("more of the reply", async () => await length() > from + 300);
+  };
+  await until("a reply longer than the page", async () => await length() > 2000);
+  await page.mouse.move(200, 400);
+
+  const wheel = () => page.mouse.wheel(0, 99999);
+  const button = () => page.getByRole("button", { name: "Latest messages" }).tap();
+  const places = () => view.evaluateHandle((el) => {
+    const all = new Set<number>();
+    const tick = () => {
+      all.add(el.scrollTop);
+      requestAnimationFrame(tick);
+    };
+    tick();
+    return all;
+  });
+  for (const [notch, times, back] of [[40, 1, wheel], [1, 30, button]] as const) {
+    for (let n = 0; n < times; n++) {
+      await page.mouse.wheel(0, -notch);
+      await drawn();
+    }
+    const seen = await places();
+    await grows();
+    expect(await seen.evaluate((all) => all.size)).toBe(1);
+
+    await back();
+    await until("the end", async () => await off() <= 1);
+    await grows();
+    expect(await off()).toBeLessThanOrEqual(1);
+  }
+
+  for (let n = 0; n < 6; n++) {
+    await page.mouse.wheel(-30, -1);
+    await drawn();
+  }
+  await page.evaluate(() => {
+    const target = document.elementFromPoint(200, 400) ?? document.body;
+    [["touchstart", 400], ["touchmove", 402], ["touchmove", 404]].forEach(([type, clientY]) => target.dispatchEvent(new TouchEvent(String(type), { bubbles: true, touches: [new Touch({ identifier: 1, target, clientX: 200, clientY: Number(clientY) })] })));
+    target.dispatchEvent(new TouchEvent("touchend", { bubbles: true }));
+  });
+  await grows();
+  expect(await off()).toBeLessThanOrEqual(1);
+
+  await page.mouse.wheel(0, -40);
+  await grows();
+  const seen = await places();
+  await k.tell(t + ": and reeds?");
+  await grows();
+  expect(await seen.evaluate((all) => all.size)).toBe(1);
+  await page.getByRole("button", { name: "Stop", exact: true }).tap();
+  await page.getByRole("button", { name: "Stop", exact: true }).waitFor({ state: "detached" });
+
+  await page.mouse.wheel(0, -4000);
+  await until("far above", async () => await off() > 3000);
+  await button();
+  await until("the end", async () => await off() <= 1);
+  await fake.next(t + ": more", { what: "reply", text: "A paragraph about ponds.\n\n".repeat(100) });
+  await k.tell(t + ": more");
+  await grows();
+  expect(await off()).toBeLessThanOrEqual(1);
+  await k.kill();
+});
+
+test.concurrent("a reader back at the chat's end, by a notch, by their own message after a small scroll up or as a keyboard closes or a draft goes under them, has the next message in view, and one still above it doesn't", async () => {
+  const k = await Monhive.up();
+  const page = await phone(k, true);
+  await page.goto(k.url + "/m/" + k.mon);
+  const view = page.locator(".talk [data-slot=message-scroller-viewport]");
+  const off = () => view.evaluate((el) => Math.round(el.scrollHeight - el.clientHeight - el.scrollTop));
+  const says = async (text: string) => {
+    const t = tag();
+    await fake.next(text + t, { what: "reply", text: t + " told" });
+    await k.tell(text + t);
+    await page.getByText(t + " told").first().waitFor();
+    await page.getByRole("button", { name: "Stop", exact: true }).waitFor({ state: "detached" });
+    return await off();
+  };
+  await says("A line about herons.\n".repeat(60));
+  await page.mouse.move(200, 400);
+  const notch = async (px: number, to: number) => {
+    await page.mouse.wheel(0, px);
+    await until("scrolled", async () => await off() === to);
+    await Bun.sleep(300);
+  };
+
+  await notch(-40, 40);
+  await notch(40, 0);
+  expect(await says("A line about ponds.\n".repeat(20))).toBe(0);
+  await notch(-40, 40);
+  expect(await says("A line about reeds.\n".repeat(20))).toBe(0);
+
+  const thinks = async () => {
+    const t = tag();
+    await fake.next(t, { what: "reply", think: "Of herons.", text: "A paragraph about herons.\n\n".repeat(40) + t + " told" });
+    await k.tell(t);
+    await page.getByRole("button", { name: "Stop", exact: true }).waitFor();
+    await until("the end", async () => await off() === 0);
+    return () => page.getByRole("button", { name: "Stop", exact: true }).waitFor({ state: "detached" });
+  };
+  const up = async () => {
+    await page.mouse.wheel(0, -60);
+    await until("a little up", async () => await off() > 30);
+    await Bun.sleep(300);
+  };
+  await page.setViewportSize({ width: 412, height: 500 });
+  const told = await thinks();
+  await up();
+  await page.setViewportSize({ width: 412, height: 900 });
+  await told();
+  expect(await off()).toBe(0);
+
+  const draft = page.getByRole("textbox", { name: /^Message/ });
+  await draft.fill("a\nb\nc\nd\ne\nf");
+  const slow = tag();
+  // grows about as fast as a real model writes
+  await fake.next(slow, { what: "reply", text: "o ".repeat(1200) + slow + " told" });
+  await k.tell(slow);
+  await page.getByText("o o o o").waitFor();
+  await page.mouse.wheel(0, -40);
+  await until("a little up", async () => await off() > 30);
+  await draft.fill("");
+  await page.getByText(slow + " told").waitFor();
+  expect(await off()).toBe(0);
+  await page.getByRole("button", { name: "Stop", exact: true }).waitFor({ state: "detached" });
+
+  const over = await thinks();
+  await up();
+  await page.mouse.wheel(0, 5);
+  await over();
+  expect(await off()).toBeGreaterThan(500);
+  await k.kill();
+});
+
+test.concurrent("a reader the chat's end comes to isn't taken to it if it was only for a moment, or if they go on up", async () => {
+  const k = await Monhive.up();
+  const page = await phone(k, true);
+  await page.goto(k.url + "/m/" + k.mon);
+  const view = page.locator(".talk [data-slot=message-scroller-viewport]");
+  const off = () => view.evaluate((el) => Math.round(el.scrollHeight - el.clientHeight - el.scrollTop));
+  const t = tag();
+  await fake.next(t, { what: "reply", text: "A paragraph about herons.\n\n".repeat(60) + t + " told" });
+  await k.tell(t);
+  await page.getByText(t + " told").waitFor();
+  await page.getByRole("button", { name: "Stop", exact: true }).waitFor({ state: "detached" });
+  await page.mouse.move(200, 300);
+  const from = async (height: number) => {
+    await page.setViewportSize({ width: 412, height });
+    await page.mouse.wheel(0, 5000);
+    await until("the end", async () => await off() === 0);
+    await Bun.sleep(300);
+    await page.mouse.wheel(0, -40);
+    await until("a little up", async () => await off() === 40);
+    await Bun.sleep(300);
+  };
+
+  await from(800);
+  await page.setViewportSize({ width: 412, height: 860 });
+  await until("met", async () => await off() === 0);
+  await page.setViewportSize({ width: 412, height: 800 });
+  await Bun.sleep(500);
+  expect(await off()).toBeGreaterThan(30);
+
+  await from(600);
+  await page.setViewportSize({ width: 412, height: 900 });
+  await until("met", async () => await off() === 0);
+  await page.mouse.wheel(0, -40);
+  await Bun.sleep(500);
+  expect(await off()).toBe(40);
+
+  await from(600);
+  await page.setViewportSize({ width: 412, height: 900 });
+  await until("met", async () => await off() === 0);
+  // as a fling goes on once the finger is off
+  await view.evaluate((el) => el.scrollBy(0, -300));
+  await Bun.sleep(500);
+  expect(await off()).toBe(300);
+  await k.kill();
+});
+
+test.concurrent("a finger that turns in one touch leaves a streaming reply as it pulls up, from past the end or after a rest, and is back once it returns to where it pulled from", async () => {
+  const k = await Monhive.up();
+  const page = await phone(k, true);
+  await page.goto(k.url + "/m/" + k.mon);
+  const view = page.locator(".talk [data-slot=message-scroller-viewport]");
+  const off = () => view.evaluate((el) => el.scrollHeight - el.clientHeight - el.scrollTop);
+  const top = () => view.evaluate((el) => el.scrollTop);
+  const t = tag();
+  await fake.next(t + ": tell", { what: "reply", text: "A paragraph about herons.\n\n".repeat(2000) + t + " told" });
+  await k.tell(t + ": tell");
+  const grows = async () => {
+    const from = await view.evaluate((el) => el.scrollHeight);
+    await until("more of the reply", async () => await view.evaluate((el) => el.scrollHeight) > from + 300);
+  };
+  await grows();
+  const cdp = await page.context().newCDPSession(page);
+  const finger = async (from: number, ...stops: number[]) => {
+    const touch = (type: "touchStart" | "touchMove" | "touchEnd", ...at: number[]) => cdp.send("Input.dispatchTouchEvent", { type, touchPoints: at.map((y) => ({ x: 200, y })) });
+    await touch("touchStart", from);
+    await grows();
+    let at = from;
+    for (const to of stops) {
+      while (at !== to) {
+        at += Math.sign(to - at) * Math.min(15, Math.abs(to - at));
+        await touch("touchMove", at);
+        await Bun.sleep(12);
+      }
+    }
+    await touch("touchEnd");
+  };
+
+  await finger(300, 400, 240);
+  await grows();
+  expect(await off()).toBeLessThanOrEqual(1);
+
+  for (const stops of [[350, 430], [600, 590]]) {
+    await finger(500, ...stops);
+    await Bun.sleep(300);
+    const place = await top();
+    await grows();
+    expect(await top()).toBe(place);
+    await page.getByRole("button", { name: "Latest messages" }).tap();
+    await until("the end", async () => await off() <= 1);
+  }
+  await k.kill();
+});
+
+test.concurrent("a message that waits under a streaming reply neither carries down a reader who scrolled up nor keeps them from being back", async () => {
+  const k = await Monhive.up();
+  const page = await phone(k, true);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto(k.url + "/m/" + k.mon);
+  const view = page.locator(".talk [data-slot=message-scroller-viewport]");
+  const off = () => view.evaluate((el) => el.scrollHeight - el.clientHeight - el.scrollTop);
+  const length = () => view.evaluate((el) => el.scrollHeight);
+  const grows = async (px: number) => {
+    const from = await length();
+    await until("more of the reply", async () => await length() > from + px);
+  };
+  const t = tag();
+  await fake.next(t + ": tell", { what: "reply", text: Array.from({ length: 400 }, (_, n) => "Heron " + n + ".\n\n").join("") + t + " told" });
+  await k.tell(t + ": tell");
+  await until("a reply longer than the page", async () => await length() > 1500);
+  await k.tell("And the ponds, " + t + "?");
+  await page.getByText("And the ponds, " + t + "?").waitFor();
+  await page.mouse.move(700, 400);
+  await until("the end", async () => await off() <= 1);
+  const cdp = await page.context().newCDPSession(page);
+  const touch = (type: "touchStart" | "touchMove" | "touchEnd", ...at: number[]) => cdp.send("Input.dispatchTouchEvent", { type, touchPoints: at.map((y) => ({ x: 700, y })) });
+  await touch("touchStart", 300);
+  for (const y of [320, 340, 360, 380, 400, 370, 340, 310, 280, 250, 220]) {
+    await touch("touchMove", y);
+    await Bun.sleep(15);
+  }
+  await touch("touchEnd");
+  await grows(300);
+  await until("the end", async () => await off() <= 1);
+  await grows(300);
+  expect(await off()).toBeLessThanOrEqual(1);
+
+  const seen = await view.evaluateHandle((el) => {
+    const all: number[] = [];
+    el.addEventListener("scroll", () => all.push(el.scrollTop));
+    return all;
+  });
+  await page.mouse.wheel(0, -60);
+  await until("a step up", () => seen.evaluate((all) => all.some((at, n) => n > 0 && at < all[n - 1])));
+  const read = await view.locator("p", { hasText: /^Heron/ }).evaluateAll((all) => all.find((p) => p.getBoundingClientRect().top > 300)?.textContent ?? "");
+  const place = () => view.getByText(read, { exact: true }).evaluate((el) => Math.round(el.getBoundingClientRect().top));
+  const was = await place();
+  await grows(600);
+  expect(await place()).toBe(was);
+  await k.kill();
+});
+
+test.concurrent("a reader who goes on up with the keyboard after a small scroll isn't thrown to the chat's end by a long message drawn above", async () => {
+  const k = await Monhive.up();
+  const page = await phone(k, true);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto(k.url + "/m/" + k.mon);
+  for (let n = 0; n < 16; n++) {
+    const t = tag();
+    await fake.next(t, { what: "reply", text: (n === 1 ? "A paragraph about herons, long enough to take its lines.\n\n".repeat(90) : "") + t + " told" });
+    await k.tell(t);
+    await page.getByText(t + " told").first().waitFor({ state: "attached" });
+  }
+  await page.getByRole("button", { name: "Stop", exact: true }).waitFor({ state: "detached" });
+  await page.reload();
+  const view = page.locator(".talk [data-slot=message-scroller-viewport]");
+  const off = () => view.evaluate((el) => el.scrollHeight - el.clientHeight - el.scrollTop);
+  await page.locator(".talk p").first().waitFor();
+  await until("the end", async () => await off() <= 1);
+  await Bun.sleep(500);
+  await page.mouse.move(700, 400);
+  await page.mouse.wheel(0, -60);
+  await until("a little up", async () => await off() > 30);
+  const offs = await view.evaluateHandle((el) => {
+    const all: number[] = [];
+    const tick = () => {
+      all.push(el.scrollHeight - el.clientHeight - el.scrollTop);
+      requestAnimationFrame(tick);
+    };
+    tick();
+    el.tabIndex = 0;
+    el.focus({ preventScroll: true });
+    return all;
+  });
+  for (let n = 0; n < 5; n++) {
+    await page.keyboard.press("PageUp");
+    await Bun.sleep(300);
+  }
+  const all = await offs.jsonValue();
+  const gone = all.findIndex((px) => px > 600);
+  expect(Math.max(...all)).toBeGreaterThan(2000);
+  expect(Math.min(...all.slice(gone))).toBeGreaterThan(500);
+  await k.kill();
+});
+
+test.concurrent("the way down lands from under an open message box with motion reduced, and glides to the end of a reply that streams in without", async () => {
+  const k = await Monhive.up();
+  const page = await phone(k, true);
+  await page.goto(k.url + "/m/" + k.mon);
+  const view = page.locator(".talk [data-slot=message-scroller-viewport]");
+  const off = () => view.evaluate((el) => Math.round(el.scrollHeight - el.clientHeight - el.scrollTop));
+  const t = tag();
+  await fake.next(t + ": tell", { what: "reply", text: "A paragraph about herons.\n\n".repeat(2000) + t + " told" });
+  await k.tell(t + ": tell");
+  await until("a reply longer than two pages", async () => await view.evaluate((el) => el.scrollHeight) > 2500);
+  await page.mouse.move(200, 400);
+  const down = page.getByRole("button", { name: "Latest messages" });
+
+  await page.mouse.wheel(0, -500);
+  await until("far above", async () => await off() >= 500);
+  const between = await view.evaluateHandle((el) => {
+    const all = new Set<number>();
+    const tick = () => {
+      if (el.scrollHeight - el.clientHeight - el.scrollTop > 1) {
+        all.add(el.scrollTop);
+        requestAnimationFrame(tick);
+      }
+    };
+    tick();
+    return all;
+  });
+  await down.evaluate((el: HTMLElement) => {
+    el.click();
+    el.click();
+  });
+  await until("the end", async () => await off() <= 1);
+  expect(await between.evaluate((all) => all.size)).toBeGreaterThan(5);
+  await page.getByRole("button", { name: "Stop", exact: true }).tap();
+  await page.getByRole("button", { name: "Stop", exact: true }).waitFor({ state: "detached" });
+
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.mouse.wheel(0, -700);
+  await until("far above", async () => await off() >= 700);
+  await page.getByRole("textbox", { name: "Message Monhive" }).focus();
+  await down.tap();
+  await until("the end", async () => await off() <= 1);
+  await k.kill();
+});
+
 test.concurrent("a thought and a call join the line of the calls and thoughts before them, which the owner has open, and it stays open and in place, live and once the turn is over", async () => {
   const k = await Monhive.up();
   const t = tag();

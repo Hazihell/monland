@@ -12,6 +12,9 @@
 - **Device**: a computer running `monhive device`, where a mon's tools run.
 - **Login**: a browser or device signed in to the server.
 - **Token**: the credential a script signs in with, acting as one mon.
+- **Extension**: a git repo that adds to Monhive what it lacks: its background part is a process the server runs, with tools for the mons, cards in their chats and settings.
+- **Card**: what an extension shows in a chat, made of fixed blocks, for as long as its process runs.
+- **Vault**: where an extension's secrets are kept encrypted, its key in the system's keyring or a private file.
 - **Instructions for all mons**: the owner's one text that every mon's system prompt carries, not a submon's.
 - **Overview**: a mon setting: each turn it sees the newest lines of every other mon's memory.
 - **Conversation mode**: from a chosen message on, a mon sees its chat's messages word for word instead of as summary lines.
