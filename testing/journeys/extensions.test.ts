@@ -458,31 +458,31 @@ test.concurrent("a phone's keyboard stays as the page goes from field to field o
   await k.kill();
 });
 
-test.concurrent("a user goes on from the field they are in, by Tab too, when word of an earlier one comes late", async () => {
+test.concurrent("Tab goes to the page, which knows where its focus is, and leaves the picture from its first and last field", async () => {
   const { k, page, run, show, field, keyboard_in, typed } = await fielded(DESK);
   const fields = ["Name", "Street", "Password"];
   await show("none", fields);
   await field("Name").click();
   await page.keyboard.type("Ann");
-  await typed(3);
-  const first = run();
   await page.keyboard.press("Tab");
   await page.keyboard.type("Main");
-  await show("Name", fields, first);
-  await Bun.sleep(700);
   await page.keyboard.press("Tab");
-  expect(await keyboard_in()).toBe("Password");
   await page.keyboard.type("x");
   await page.keyboard.press("Shift+Tab");
   await page.keyboard.type("5");
-  expect(await typed(9)).toEqual(["Ann in Name", "Main in Street", "x in Password", "5 in Street"]);
+  expect(await typed(12)).toEqual(["AnnTabMainTabxShift+Tab5 in Name"]);
 
-  await show("Name", fields, run());
+  await show("Password", fields, run());
+  await page.waitForFunction(() => document.activeElement?.getAttribute("aria-label") === "Password");
+  await Bun.sleep(600);
   await page.keyboard.press("Tab");
-  expect(await keyboard_in()).toBe("Street");
+  expect(await keyboard_in()).not.toBe("Password");
   await page.keyboard.press("Shift+Tab");
+  expect(await keyboard_in()).toBe("Password");
+
+  await field("Name").click();
+  await Bun.sleep(1100);
   await page.keyboard.press("Shift+Tab");
-  await Bun.sleep(700);
   expect(await keyboard_in()).toBe("Page, live");
   await k.kill();
 });

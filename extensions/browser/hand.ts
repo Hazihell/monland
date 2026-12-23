@@ -24,8 +24,7 @@ const PUT_MS = 250;
 const CROP_MS = 300;
 const TELL_AGAIN_MS = 60e3;
 const FRAMES_KEPT = 60;
-const MOVE_MS = 60;
-const PRESS_MOST = 12;
+const MOVE_MS = 200;
 
 const CODE = /^([a-z]{1,3}[- ]?)?\d([- ]?\d){4,9}$/i;
 
@@ -35,10 +34,12 @@ const PHONE_VIEW = { w: 480, h: 640 };
 
 const TITLES: Record<Kind, string> = { "sign-in": "Sign in to ", code: "Enter the code for ", captcha: "Prove you're a person to ", approval: "Approve the sign-in to " };
 
-const KEYS: Record<string, { code: number; text?: string }> = {
+const KEYS: Record<string, { code: number; text?: string; shift?: true }> = {
   Enter: { code: 13, text: "\r" }, Backspace: { code: 8 }, Delete: { code: 46 }, Escape: { code: 27 }, ArrowUp: { code: 38 }, ArrowDown: { code: 40 }, ArrowLeft: { code: 37 }, ArrowRight: { code: 39 },
-  Home: { code: 36 }, End: { code: 35 }, PageUp: { code: 33 }, PageDown: { code: 34 },
+  Home: { code: 36 }, End: { code: 35 }, PageUp: { code: 33 }, PageDown: { code: 34 }, Tab: { code: 9 }, "Shift+Tab": { code: 9, shift: true },
 };
+
+const SHIFT = 8;
 
 let cards = 0;
 
@@ -96,7 +97,7 @@ export class Hand {
   private watched = 0;
 
   private inputs: Promise<unknown> = Promise.resolve();
-  private drag: Point | null = null;
+  private drag: { by: Point; from: string | undefined } | null = null;
   private run: Run = { id: undefined, spot: undefined, lost: false };
   // where the page's focus was as another screen's run came in between
   private readonly left = new Map<string, string>();
@@ -411,9 +412,13 @@ export class Hand {
     const drawn = this.shown.get(n);
     if (input.$ === "drag" && input.at !== "down") {
       if (this.drag !== null && drawn !== undefined) {
-        const at = { x: drawn.region.x + input.x * drawn.region.w + this.drag.x, y: drawn.region.y + input.y * drawn.region.h + this.drag.y };
+        const at = { x: drawn.region.x + input.x * drawn.region.w + this.drag.by.x, y: drawn.region.y + input.y * drawn.region.h + this.drag.by.y };
         await mouse(input.at === "move" ? "mouseMoved" : "mouseReleased", at, { buttons: 1 });
-        this.drag = input.at === "up" ? null : this.drag;
+        if (input.at === "up") {
+          const { from } = this.drag;
+          this.drag = null;
+          from !== undefined && (await this.focus())?.key !== from && await this.put_in(from);
+        }
       }
       return;
     }
@@ -432,17 +437,18 @@ export class Hand {
     }
     await this.typing_ends();
     await this.leave_run();
+    const into = await this.focus();
     const since = Date.now();
     void mouse("mouseMoved", at, { button: "none" }).catch(() => {});
     const down = mouse("mousePressed", at, { buttons: 1 });
     if (input.$ === "drag") {
-      this.drag = { x: at.x - drawn.region.x - input.x * drawn.region.w, y: at.y - drawn.region.y - input.y * drawn.region.h };
+      this.drag = { by: { x: at.x - drawn.region.x - input.x * drawn.region.w, y: at.y - drawn.region.y - input.y * drawn.region.h }, from: into?.key };
       await down;
     } else {
       void down.catch(() => {});
       await mouse("mouseReleased", at);
-      const into = await this.focus();
-      const landed = input.spot === undefined || (into !== null && (into.since >= since || into.key === input.spot)) || await this.put_in(input.spot);
+      const now = await this.focus();
+      const landed = input.spot === undefined || (now !== null && (now.since >= since || now.key === input.spot)) || await this.put_in(input.spot);
       this.run = { id: input.run, spot: input.spot, lost: !landed };
     }
   }
@@ -517,7 +523,7 @@ export class Hand {
     }
     const field = await this.typed_field();
     const letters = input.$ === "text" ? Array.from(input.text) : [];
-    if (letters.length > 1 && (letters.length <= PRESS_MOST || field?.one_letter === true)) {
+    if (letters.length > 1 && field?.may_move_on === true) {
       for (const text of letters) {
         await this.type(session, { $: "text", text, run: input.run, spot: input.run === undefined ? undefined : input.spot });
       }
@@ -531,7 +537,7 @@ export class Hand {
       this.pressing = false;
       this.presses++;
     }
-    if (input.$ === "text" && field?.one_letter === true) {
+    if (input.$ === "text" && field?.may_move_on === true) {
       await this.page_moves(field.key);
     }
   }
@@ -545,8 +551,8 @@ export class Hand {
   }
 
   private async press(to: string, input: Extract<Input, { $: "text" | "key" }>): Promise<void> {
-    const press = (key: string, code: number, text?: string) => {
-      const event = { key, code: key.length === 1 ? undefined : key, windowsVirtualKeyCode: code, text };
+    const press = (key: string, code: number, text?: string, shift?: true) => {
+      const event = { key, code: key.length === 1 ? undefined : key, windowsVirtualKeyCode: code, text, modifiers: shift === true ? SHIFT : 0 };
       void send(to, "Input.dispatchKeyEvent", { type: text === undefined ? "rawKeyDown" : "keyDown", ...event }).catch(() => {});
       return send(to, "Input.dispatchKeyEvent", { type: "keyUp", ...event, text: undefined });
     };
@@ -554,7 +560,7 @@ export class Hand {
       const known = KEYS[input.key] as typeof KEYS[string] | undefined;
       if (known !== undefined) {
         input.key === "Enter" && await this.typing_ends();
-        await press(input.key, known.code, known.text);
+        await press(input.key.replace("Shift+", ""), known.code, known.text, known.shift);
       }
       return;
     }

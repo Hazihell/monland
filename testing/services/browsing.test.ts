@@ -526,18 +526,51 @@ test.concurrent("a code put in at once fills boxes that go on a moment after eac
   expect(site.did).toEqual(["419283 x"]);
 });
 
-test.concurrent("a row of small fields that are no code's is the mon's, and is left as it was when handed back", async () => {
+test.concurrent("a row of boxes under a word for a code is the person's to fill in, though no box says so", async () => {
+  const site = pages();
+  const b = await browser();
+  expect((await b.call("open", { url: site.at + "/loose" })).text).toContain("needs_user: this page asks for a code");
+});
+
+test.concurrent("a row of amounts beside a word for some other code is the mon's, and is left as it was when handed back", async () => {
   const site = pages();
   const b = await browser();
   const page = (await b.call("open", { url: site.at + "/week" })).text;
   expect(page).not.toContain("needs_user");
-  await b.call("type", { ref: ref(page, 'textbox "Mon"'), text: "8" });
+  await b.call("type", { ref: ref(page, 'textbox "Hours"'), text: "8" });
   await b.call("hand_over", { why: "The rest, please." });
   await b.sees();
-  b.input(...letters("1", b.spot("Tue").key, "7"));
+  const { key } = b.live().spots.filter((x) => x.label === "Hours")[1];
+  b.input(...letters("1", key, "7"));
   b.act("back");
   await until("the mon told", () => b.told.length === 1);
-  expect((await b.call("read")).text).toMatch(/"Mon" \[ref=e\d+\]: "?8"?[^]*"Tue" \[ref=e\d+\]: "?7/);
+  expect((await b.call("read")).text.match(/(?<="Hours" \[ref=e\d+\]: "?)\d/g)).toEqual(["8", "7"]);
+});
+
+test.concurrent("Tab goes on from where the page's focus is, whatever the card says of it", async () => {
+  const { b, site } = await joining("/goes-on");
+  const { key } = b.spot("Name");
+  const press = (key: string): Input => ({ $: "key", key, run: "1", spot: b.spot("Name").key });
+  b.input(...letters("1", key, "AnnElm"), press("Tab"), ...letters("1", key, "x"), press("Shift+Tab"), ...letters("1", key, "Oak"), press("Enter"));
+  await until("the form sent", () => site.did.length > 0);
+  expect(site.did).toEqual(["Ann|Oak|x"]);
+});
+
+test.concurrent("a word put in at once stays whole where the page goes on by itself", async () => {
+  const { b, site } = await joining("/goes-on");
+  const { key } = b.spot("Name");
+  b.input({ $: "text", text: "Annabel", run: "1", spot: key }, ...letters("1", key, "Elm"), { $: "key", key: "Enter", run: "1", spot: key });
+  await until("the form sent", () => site.did.length > 0);
+  expect(site.did).toEqual(["Annabel|Elm|"]);
+});
+
+test.concurrent("a finger drawn over another field doesn't take the typing there", async () => {
+  const { b, site } = await joining("/goes-on");
+  const [{ key }, { x, y, w, h }] = [b.spot("Password"), b.spot("Street")];
+  const at = (part: number) => ({ x: x + w * part, y: y + h / 2 });
+  b.input(...letters("1", key, "Hun"), { $: "drag", at: "down", ...at(0.2) }, { $: "drag", at: "move", ...at(0.5) }, { $: "drag", at: "up", ...at(0.8) }, ...letters("1", key, "ter2"), { $: "key", key: "Enter", run: "1", spot: key });
+  await until("the form sent", () => site.did.length > 0);
+  expect(site.did).toEqual(["||Hunter2"]);
 });
 
 test.concurrent("a year a person typed on the card is hidden nowhere", async () => {

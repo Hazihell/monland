@@ -3,7 +3,7 @@ export type Point = { x: number; y: number };
 
 export type Field = {
   key: string; kind: "text" | "password" | "email" | "tel" | "number"; label: string; rect: Rect; focused: boolean;
-  fill: "username" | "current-password" | "new-password" | "one-time-code" | null; secret: boolean; one_letter: boolean; readable: boolean; value: string;
+  fill: "username" | "current-password" | "new-password" | "one-time-code" | null; secret: boolean; one_letter: boolean; may_move_on: boolean; readable: boolean; value: string;
 };
 
 export type Kind = "sign-in" | "code" | "captcha" | "approval";
@@ -39,7 +39,8 @@ function injected(): World {
   const PRESS = "button,input[type=submit],input[type=button],input[type=image],[role=button]";
   const TOUCH = FIELD + "," + PRESS + ",a,label,summary,iframe,canvas,[role=checkbox],[role=link],[role=slider],[role=radio],[onclick],[tabindex],[draggable=true]";
   const CODE = /one-?time|otp|2fa|mfa|\btan\b|pass-?code|(verification|security|auth\w*|sms|login|access|confirm\w*)[-_ ]?code|\bcode\b|\bpin\b|\b[4-8][- ]?digit\b|\bdigits?\b|\bnumber\b.{0,30}\b(app|authenticator)\b/i;
-  const NO_CODE = /zip|postal|post-?code|promo|coupon|discount|voucher|gift|country|area|card|cvv|cvc|invite|referral/i;
+  const NO_CODE = /zip|postal|post-?code|promo|coupon|discount|voucher|gift|country|area|card|cvv|cvc|invite|referral|\b(qr|project|cost|item|product|job|department|activity)\b/i;
+  const OTHER_CODE = new RegExp("(" + NO_CODE.source + ")\\w*[-_ ]?(codes?|number)?", "gi");
   const APPROVE = /passkey|security key|two[- ]?(factor|step)|(approve|confirm|tap|check|open)\b.{0,60}\b(phone|device|authenticator|app)\b/i;
   const SOLVED = "[name$='captcha-response'],[name='cf-turnstile-response']";
   const KEEP_MS = 3000;
@@ -51,7 +52,9 @@ function injected(): World {
   let [count, until, marked]: [number, number, Element | null] = [0, 0, null];
   let touch: Element[] = [];
   let group: Element | null = null;
+  let rows = new Set<Element>();
   let row = new Set<Element>();
+  let codes: Element[] = [];
   let focused_at = 0;
   addEventListener("focusin", () => (focused_at = Date.now()), true);
 
@@ -107,8 +110,8 @@ function injected(): World {
     if (!(el instanceof HTMLInputElement) || !["text", "tel", "number", "password", ""].includes(el.type)) {
       return false;
     }
-    const names = [el.name, el.id, el.placeholder, label_of(el)].join(" ").replace(/([a-z])([A-Z])/g, "$1 $2");
-    return el.autocomplete.includes("one-time-code") || (is_box(el) && boxes >= BOXES) || (CODE.test(names.replaceAll("_", " ")) && !NO_CODE.test(names));
+    const names = [el.name, el.id, el.placeholder, label_of(el)].join(" ").replace(/([a-z])([A-Z])/g, "$1 $2").replaceAll("_", " ");
+    return el.autocomplete.includes("one-time-code") || (is_box(el) && boxes >= BOXES) || (CODE.test(names) && !NO_CODE.test(names));
   };
 
   const form_around = (els: Element[]): Element => {
@@ -119,14 +122,24 @@ function injected(): World {
     }
     return at ?? document.body;
   };
-  const row_of = (inputs: Element[]): Set<Element> => {
+  const words_in = (outer: Element): string => {
+    const said_of_field = (el: Element | null) => el?.closest("option,script,style") !== null || (el.closest("label")?.control ?? null) !== null;
+    const texts = document.createTreeWalker(outer, NodeFilter.SHOW_TEXT, (text) => (said_of_field(text.parentElement) ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT));
+    let words = "";
+    while (texts.nextNode() !== null) {
+      words += " " + texts.currentNode.nodeValue;
+    }
+    return words;
+  };
+  const rows_of = (inputs: Element[]): Element[][] => {
     const alike = Map.groupBy(inputs.filter((el) => el instanceof HTMLInputElement && (el.maxLength < 2 || el.maxLength >= BOXES + 2)), (el) => {
       const { top, width, height } = el.getBoundingClientRect();
       return [label_of(el).replace(/\d+/g, ""), ...[top, width, height].map(Math.round)].join();
     });
-    const for_code = (els: Element[]) => els.some((el) => el instanceof HTMLInputElement && el.maxLength === 1) || (CODE.test(label_of(els[0]) + " " + form_around(els).textContent) && !NO_CODE.test(label_of(els[0])));
-    return new Set([...alike.values()].filter((els) => els.length >= BOXES && for_code(els)).flat());
+    return [...alike.values()].filter((els) => els.length >= BOXES);
   };
+  const is_for_code = (els: Element[]): boolean =>
+    els.some((el) => el instanceof HTMLInputElement && el.maxLength === 1) || CODE.test((label_of(els[0]) + words_in(form_around(els))).replace(OTHER_CODE, ""));
   const drawn_in = (outer: Element): Rect => {
     const parts = [...outer.querySelectorAll(FIELD + "," + PRESS + ",label,h1,h2,h3,p,a,img,canvas,iframe")].filter(seen);
     return parts.length === 0 ? rect(outer.getBoundingClientRect()) : joined(parts);
@@ -154,11 +167,13 @@ function injected(): World {
   return {
     scan: () => {
       const inputs = all(FIELD).filter((el) => TEXTS.includes(kind_of(el)) && seen(el));
-      row = row_of(inputs);
+      const alike = rows_of(inputs);
+      rows = new Set(alike.flat());
+      row = new Set(alike.filter(is_for_code).flat());
       const boxes = inputs.filter(is_box).length;
       inputs.filter(covered).forEach((el) => was_secret.add(el));
       const passwords = inputs.filter((el) => was_secret.has(el) && !is_box(el));
-      const codes = inputs.filter((el) => is_code(el, boxes));
+      codes = inputs.filter((el) => is_code(el, boxes));
       const waits = codes.filter((el) => !passwords.includes(el));
       const answers = all(SOLVED).map(value_of);
       const drawn = all("[class*='captcha' i],[id*='captcha' i]").filter((el, _, every) => {
@@ -194,7 +209,7 @@ function injected(): World {
           const [secret, code] = [passwords.includes(el), codes.includes(el)];
           const fill = code ? "one-time-code" as const : secret ? words.includes("new-password") ? "new-password" as const : "current-password" as const : words.includes("username") || type === "email" || with_password ? "username" as const : null;
           const kind = secret ? "password" as const : type === "email" || type === "tel" || type === "number" ? type : "text" as const;
-          return { key: key_of(el), kind, label: label_of(el), rect: rect(el.getBoundingClientRect()), focused: document.hasFocus() && active() === el, fill, secret: secret || code, one_letter: is_box(el), readable: !covered(el), value: value_of(el) };
+          return { key: key_of(el), kind, label: label_of(el), rect: rect(el.getBoundingClientRect()), focused: document.hasFocus() && active() === el, fill, secret: secret || code, one_letter: is_box(el), may_move_on: is_box(el) || (rows.has(el) && value_of(el) === ""), readable: !covered(el), value: value_of(el) };
         }),
       };
     },
@@ -292,6 +307,6 @@ function injected(): World {
       return true;
     },
 
-    wipe: () => all("input").forEach((el) => is_box(el) && el instanceof HTMLInputElement && (el.value = "")),
+    wipe: () => codes.forEach((el) => is_box(el) && el instanceof HTMLInputElement && (el.value = "")),
   };
 }

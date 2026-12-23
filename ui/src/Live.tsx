@@ -20,6 +20,7 @@ const MOST = 500;
 const AGAIN_MOST = 10e3;
 const UNASKED_MS = 200;
 const PAUSE_MS = 500;
+const LATE_MS = 1000;
 
 const KEYS = new Set(["Enter", "Backspace", "Delete", "Escape", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Home", "End", "PageUp", "PageDown"]);
 
@@ -332,6 +333,19 @@ export function Live({ at, title, block }: { at: string; title: string; block: B
       did([{ ...got, ...to(ev.currentTarget) }]);
     }
   };
+  // a card that comes late says where the page's focus was
+  const tab = (ev: KeyboardEvent) => {
+    if (keyboard_at === null || !takes("key")) {
+      return;
+    }
+    if (next !== undefined && Date.now() - did_at.current > LATE_MS && block.spots[block.spots.indexOf(next) + (ev.shiftKey ? -1 : 1)] === undefined) {
+      next.key !== keyboard_at.key && put_keyboard(next);
+      return;
+    }
+    ev.preventDefault();
+    ev.stopPropagation();
+    did([{ $: "key", key: ev.shiftKey ? "Shift+Tab" : "Tab", ...to(ev.target as Element) }]);
+  };
   const keeps = (ev: Event) => ev.stopPropagation();
   const wheel = (ev: WheelEvent) => {
     ev.preventDefault();
@@ -369,7 +383,7 @@ export function Live({ at, title, block }: { at: string; title: string; block: B
         onKeyDown={key}
         onFocus={went}
         onBlur={left}
-        onKeyDownCapture={(ev) => ev.key === "Tab" && keyboard_at !== null && next !== undefined && next.key !== keyboard_at.key && put_keyboard(next)}
+        onKeyDownCapture={(ev) => ev.key === "Tab" && tab(ev)}
       >
         {frame === null ? <Spinner className="absolute inset-0 m-auto text-muted-foreground" /> : <img src={frame.url} alt="" draggable={false} className="size-full" />}
         {frame === null || !takes("text") ? null : spots.map((s) => (
