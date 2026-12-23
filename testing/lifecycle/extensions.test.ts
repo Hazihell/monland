@@ -53,3 +53,23 @@ test.concurrent("a server killed outright and started again ends what its extens
   expect((await fake.seen("hey | " + t))[0].latest).toContain("token of 5");
   expect(fs.readdirSync(dir)).toEqual(["left"]);
 });
+
+test.concurrent("an extension whose vault can't be read is told its new secret isn't kept, and one it forgets in the same breath goes", async () => {
+  const k = await installed("signed");
+  const says = async (line: string) => {
+    const t = tag();
+    await fake.next(t + ": go", { what: "tool", calls: [["signed__say", { line }]] });
+    await k.tell(t + ": go");
+  };
+  const state = () => fs.readFileSync(path.join(k.dir, "extensions", "signed", "state.json"), "utf8");
+  await says(JSON.stringify({ $: "save", id: "r", name: "old", value: "a", guarded: false }));
+  await until("the secret kept", () => state().includes('"old"'));
+  await k.kill();
+  fs.writeFileSync(path.join(k.dir, "vault.json"), "{");
+  await k.start();
+
+  await until("its process up", () => pids(k.dir, "signed").length === 2);
+  await says([{ $: "save", id: "r", name: "new", value: "b", guarded: false }, { $: "forget", id: "f", name: "old" }].map((m) => JSON.stringify(m)).join("\n"));
+  await until("the old one gone", () => state().includes('"saved": {}'));
+  await until("the save refused", async () => (await fake.seen("vault.json can't be read")).length > 0);
+});

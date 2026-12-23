@@ -32,7 +32,8 @@ const TOLD = new Map<ExtensionId, number[]>();
 const LOCKED = new WeakMap<Extension, string>();
 
 type Keep = (saved: Map<string, Extension["state"]["saved"][string]>) => Promise<void> | void;
-const KEEPING = new WeakMap<Program, { changes: Keep[]; written: Promise<string | null> }>();
+type Group = { changes: Keep[]; written: Promise<string | null> };
+const KEEPING = new WeakMap<Program, Group>();
 
 let VAULT = Vault.on();
 let ADDED: ToolDef[] = [];
@@ -302,20 +303,29 @@ async function hear(tools: Tools, p: Program, msg: Said, over: AbortSignal, send
   }
 }
 
+async function keep(p: Program, change: Keep): Promise<string | null> {
+  const group = KEEPING.get(p) ?? grouped(p);
+  let failed: string | null = null;
+  group.changes.push(async (saved) => {
+    try {
+      await change(saved);
+    } catch (err) {
+      failed = err_why(err);
+    }
+  });
+  const why = await group.written;
+  return failed ?? why;
+}
+
 // what waits for its turn is written at once: a write each would hold up the
 // chats when thousands come in a row
-function keep(p: Program, change: Keep): Promise<string | null> {
-  const waits = KEEPING.get(p);
-  if (waits !== undefined) {
-    waits.changes.push(change);
-    return waits.written;
-  }
-  const changes = [change];
+function grouped(p: Program): Group {
+  const changes: Keep[] = [];
   const written = kept_in_turn(async () => {
     KEEPING.get(p)?.changes === changes && KEEPING.delete(p);
     const saved = new Map(Object.entries(p.ext.state.saved));
-    for (const one of changes) {
-      await one(saved);
+    for (const change of changes) {
+      await change(saved);
     }
     const why = removed(p);
     if (why === null) {
@@ -323,8 +333,9 @@ function keep(p: Program, change: Keep): Promise<string | null> {
     }
     return why;
   });
-  KEEPING.set(p, { changes, written });
-  return written;
+  const group = { changes, written };
+  KEEPING.set(p, group);
+  return group;
 }
 
 function answer(id: string, no: string | null): ToExtension {
