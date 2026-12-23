@@ -15,7 +15,6 @@ const DIR = DATA_DIR + "/extensions";
 const NEW = ".new-";
 const OLD = ".old-";
 
-// the url of one that comes with Monland
 export const MONLAND = "monland";
 
 const CLONE_MS = 120e3;
@@ -30,8 +29,6 @@ const ENV = process.platform === "win32"
   ? ["APPDATA", "HOMEDRIVE", "HOMEPATH", "LOCALAPPDATA", "PATH", "PATHEXT", "PROCESSOR_ARCHITECTURE", "PROGRAMFILES", "SYSTEMDRIVE", "SYSTEMROOT", "TEMP", "TMP", "USERNAME", "USERPROFILE"]
   : ["HOME", "LOGNAME", "PATH", "SHELL", "TERM", "USER", "LANG", "LC_ALL", "LC_CTYPE", "TZ", "TMPDIR", "XDG_CACHE_HOME", "XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_RUNTIME_DIR", "XDG_STATE_HOME", "DISPLAY", "WAYLAND_DISPLAY", "XAUTHORITY", "DBUS_SESSION_BUS_ADDRESS", "NODE_EXTRA_CA_CERTS"];
 
-// a file with on alone, put there before the first start, turns one that
-// comes with Monland off
 const STATE = z.object({
   url      : z.string().default(MONLAND),
   commit   : z.string().default(""),
@@ -113,11 +110,11 @@ export namespace Store {
     const state = state_in(dir);
     if (state !== null && state.url !== MONLAND) {
       console.log("monland: the extension " + own.id + " of " + state.url + " runs in place of the one that comes with Monland");
-    } else if (state !== null && "pack" in own && state.commit !== own.commit) {
+    } else if (state !== null && "pack" in own && state.commit !== own.hash) {
       const next = fresh();
       try {
         await new Bun.Archive(await own.pack.bytes()).extract(path.join(next, "code"));
-        put(dir, path.join(next, "code"), () => keep(dir, { ...state, commit: own.commit }));
+        put(dir, path.join(next, "code"), () => keep(dir, { ...state, commit: own.hash }));
       } finally {
         drop(next);
       }
@@ -218,7 +215,6 @@ export namespace Store {
     drop(old);
   }
 
-  // what one that comes with Monland has in place of a remove
   export function clear(ext: Extension): void {
     save(ext, STATE.parse({ on: false, commit: ext.state.commit }));
     const gone = fresh();

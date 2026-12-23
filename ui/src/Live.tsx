@@ -192,9 +192,8 @@ export function Live({ at, title, block }: { at: string; title: string; block: B
   const [send] = useState(() => sender(at));
   const [tall] = useState(() => innerHeight * TALL);
   const finger = useRef<Finger | null>(null);
-  // a password manager may fill in the sign-in to Monland itself as soon as
-  // a page is touched, and that isn't for the site in the picture
-  const touched = useRef(Infinity);
+  // a password manager may fill in the sign-in to Monland itself at this focus
+  const first_focus = useRef(Infinity);
   const n = frame?.n;
   const takes = (what: Did["$"]) => block.takes.includes(what);
   const did = (all: Did[]) => n !== undefined && all.length > 0 && send(n, all);
@@ -277,8 +276,8 @@ export function Live({ at, title, block }: { at: string; title: string; block: B
   const was = useRef<string | undefined>(undefined);
   useEffect(() => {
     const at = document.activeElement;
-    // the user may be in another field since: the next letters are for that one
-    if (focused !== undefined && box !== null && (at === box || (was.current !== undefined && at?.getAttribute("data-spot") === was.current && box.contains(at)))) {
+    const went_elsewhere = at !== box && (was.current === undefined || at?.getAttribute("data-spot") !== was.current || box?.contains(at) !== true);
+    if (focused !== undefined && box !== null && !went_elsewhere) {
       box.querySelector<HTMLElement>("[data-spot='" + focused + "']")?.focus({ preventScroll: true });
     }
     was.current = focused;
@@ -299,7 +298,7 @@ export function Live({ at, title, block }: { at: string; title: string; block: B
         onPointerUp={up}
         onPointerCancel={up}
         onKeyDown={key}
-        onFocusCapture={() => (touched.current = Math.min(touched.current, Date.now()))}
+        onFocusCapture={() => (first_focus.current = Math.min(first_focus.current, Date.now()))}
       >
         {frame === null ? <Spinner className="absolute inset-0 m-auto text-muted-foreground" /> : <img src={frame.url} alt="" draggable={false} className="size-full" />}
         {frame === null || !takes("text") ? null : block.spots.map((s) => (
@@ -308,7 +307,7 @@ export function Live({ at, title, block }: { at: string; title: string; block: B
             block={block}
             spot={s}
             did={did}
-            unasked={() => Date.now() < touched.current + UNASKED_MS}
+            unasked={() => Date.now() < first_focus.current + UNASKED_MS}
             data-spot={s.key}
             aria-label={s.label}
             className="absolute h-auto min-w-0 rounded-md border-0 bg-transparent p-0 text-transparent caret-transparent shadow-none selection:bg-transparent selection:text-transparent focus-visible:ring-2 focus-visible:ring-act dark:bg-transparent"

@@ -19,7 +19,6 @@ export function example(id: string, change: (manifest: Raw) => void = () => {}):
   return dir;
 }
 
-// Monland as a program of its own that these extensions come with
 export function built(...dirs: string[]): string {
   const to = fs.mkdtempSync(path.join(os.tmpdir(), "built-"));
   const packs = dirs.map((dir) => {

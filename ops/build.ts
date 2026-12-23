@@ -17,7 +17,6 @@ function run(cmd: string[], cwd = ROOT): void {
   }
 }
 
-// each extension that comes with Monland, with its packages for the target
 function pack(id: string, to: string): string {
   const [dir, file] = [path.join(to, id), path.join(to, "extension." + id + ".tgz")];
   fs.cpSync(path.join(ROOT, "extensions", id), dir, { recursive: true, filter: (from) => path.basename(from) !== "node_modules" });

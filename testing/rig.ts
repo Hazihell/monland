@@ -149,7 +149,6 @@ export class Monland {
   mon = "";
   readonly url: string;
   readonly home: string;
-  // a program `bun build --compile` made, run in place of root's code
   built: string | null = null;
   // in each of its credentials
   readonly own = tag();
