@@ -1,7 +1,7 @@
 import { LegendList, type LegendListRef } from "@legendapp/list/react";
 import { ArrowDownIcon } from "@phosphor-icons/react";
 import { cn } from "cn";
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type TouchEvent } from "react";
+import { useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type TouchEvent } from "react";
 import { createPortal, flushSync } from "react-dom";
 import { Cards } from "./Cards.tsx";
 import { Hint } from "./Hint.tsx";
@@ -157,6 +157,28 @@ export function Timeline({ head }: { head: HTMLElement | null }): ReactNode {
       flushSync(() => setLeft(true));
     }
   };
+  // a phone's keyboard covers half the chat, and its end may be all that is
+  // left in view, without the field in a card that the keyboard is for
+  const shrunk = useEffectEvent(() => {
+    const field = document.activeElement;
+    if (field?.matches("input, textarea") === true && bottom.current?.contains(field) === true) {
+      left || aims();
+      flushSync(() => setLeft(true));
+      field.scrollIntoView({ block: "center" });
+    }
+  });
+  useEffect(() => {
+    if (view === null) {
+      return undefined;
+    }
+    let tall = view.clientHeight;
+    const watch = new ResizeObserver(() => {
+      view.clientHeight < tall && shrunk();
+      tall = view.clientHeight;
+    });
+    watch.observe(view);
+    return () => watch.disconnect();
+  }, [view]);
   const rejoins = () => {
     flushSync(() => setLeft(false));
     void list.current?.scrollToEnd({ animated: false });

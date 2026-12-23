@@ -410,6 +410,29 @@ test.concurrent("typing goes on in the next field of a live picture when its pag
   await k.kill();
 });
 
+test.concurrent("a phone's keyboard leaves the field it opened for in view, in a card taller than what it leaves of the chat, and the chat is at its end again once it closes", async () => {
+  const k = await Monland.up();
+  await installed(k, "viewer");
+  const page = await open(k, "/m/" + k.mon);
+  const spots = ["Email", "Password"].map((label, n) => ({ key: label, kind: "text" as const, label, x: 0.1, y: 0.1 + n * 0.5, w: 0.8, h: 0.1, focused: false }));
+  await shows(k, "viewer", { title: "Page", blocks: [{ $: "live", width: 400, height: 500, takes: ["tap", "text", "key"], spots }, { $: "buttons", buttons: [{ action: "back", label: "Hand back", look: "plain" }] }] });
+  const field = page.getByRole("textbox", { name: "Email" });
+  await field.tap();
+  await page.setViewportSize({ width: 412, height: 520 });
+  const seen = () => field.evaluate((el) => {
+    const { left, top, width, height } = el.getBoundingClientRect();
+    return top > 100 && document.elementFromPoint(left + width / 2, top + height / 2) === el;
+  });
+  await until("the field in view", seen);
+  await Bun.sleep(400);
+  expect(await seen()).toBe(true);
+  await page.setViewportSize({ width: 412, height: 900 });
+  const last = page.getByRole("button", { name: "Hand back" });
+  await until("the chat at its end", async () => ((await last.boundingBox())?.y ?? Infinity) < 800);
+  await page.locator("button[aria-label='Latest messages'][inert]").waitFor();
+  await k.kill();
+});
+
 test.concurrent("an extension is installed only after saying where its code comes from and that it runs with the user's access, then set, turned off, updated and removed", async () => {
   const k = await Monland.up();
   const dir = example("helper");
