@@ -71,7 +71,8 @@ export function Timeline({ head }: { head: HTMLElement | null }): ReactNode {
   // where the end was as they last scrolled, how far down the last stored line
   // then started, and which way they went
   const aim = useRef({ end: 0, line: "", at: 0, up: false });
-  const rest = useRef<ReturnType<typeof setTimeout>>(undefined);
+  // where the end last came to them
+  const met = useRef<number>(undefined);
   const bottom = useRef<HTMLDivElement>(null);
   const foot = useMemo(() => <div ref={bottom}><Cards /><div className="h-2" /></div>, []);
   const slide = useRef<Promise<void>>(undefined);
@@ -144,6 +145,11 @@ export function Timeline({ head }: { head: HTMLElement | null }): ReactNode {
     const line = chat.items.at(-1)?.key ?? "";
     aim.current = { end: view === null ? 0 : end_of(view), line, at: start(line) ?? 0, up: false };
   };
+  // where that end is now: a line above that turns out taller moves it down
+  const aimed = (): number => {
+    const { end, line, at } = aim.current;
+    return end + (start(line) ?? at) - at;
+  };
   const pulled = (at: EventTarget) => {
     left || aims();
     aim.current.up = true;
@@ -157,8 +163,15 @@ export function Timeline({ head }: { head: HTMLElement | null }): ReactNode {
   };
   const goes_on = (el: HTMLElement) => {
     // the end came up to them, as when a phone's keyboard closes. It does for
-    // a moment too as the list settles
-    rest.current = setTimeout(() => el.scrollTop > end_of(el) - 1 && rejoins(), REST_MS);
+    // a moment too as the list settles, but the chat gets no shorter by that
+    if (el.scrollTop > end_of(el) - 1) {
+      met.current === undefined && setTimeout(() => {
+        const stays = el.scrollTop >= (met.current ?? Infinity) - 1;
+        met.current = undefined;
+        stays && end_of(el) < aimed() - 1 && rejoins();
+      }, REST_MS);
+      met.current = el.scrollTop;
+    }
     // the list keeps in place the first line all in view: a message that waits
     // under a reply, which moves down as it grows
     const first = live.some(said) ? list.current?.anchorVisibleContent({ hold: false })?.key : undefined;
@@ -166,13 +179,10 @@ export function Timeline({ head }: { head: HTMLElement | null }): ReactNode {
   };
   const scrolled = () => {
     const state = list.current?.getState();
-    clearTimeout(rest.current);
     if (left && view !== null) {
-      const { end, line, at, up } = aim.current;
       // back where the end was as they began to scroll down, as a reply can
-      // grow faster than they scroll. A line above that turns out taller moves
-      // it down
-      const back = !up && view.scrollTop >= end + (start(line) ?? at) - at - 1;
+      // grow faster than they scroll
+      const back = !aim.current.up && view.scrollTop >= aimed() - 1;
       back ? rejoins() : goes_on(view);
     }
     setAway(state?.isAtEnd === false);

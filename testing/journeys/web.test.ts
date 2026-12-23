@@ -1169,7 +1169,7 @@ test.concurrent("a reader who scrolls up as a reply streams in, by a notch or a 
   await k.kill();
 });
 
-test.concurrent("a reader back at the chat's end, by a notch, by their own message after a small scroll up or as a keyboard closes under them, has the next message in view, and one still above it doesn't", async () => {
+test.concurrent("a reader back at the chat's end, by a notch, by their own message after a small scroll up or as a keyboard closes or a draft goes under them, has the next message in view, and one still above it doesn't", async () => {
   const k = await Monhive.up();
   const page = await phone(k, true);
   await page.goto(k.url + "/m/" + k.mon);
@@ -1217,11 +1217,71 @@ test.concurrent("a reader back at the chat's end, by a notch, by their own messa
   await told();
   expect(await off()).toBe(0);
 
+  const draft = page.getByRole("textbox", { name: /^Message/ });
+  await draft.fill("a\nb\nc\nd\ne\nf");
+  const slow = tag();
+  // grows about as fast as a real model writes
+  await fake.next(slow, { what: "reply", text: "o ".repeat(1200) + slow + " told" });
+  await k.tell(slow);
+  await page.getByText("o o o o").waitFor();
+  await page.mouse.wheel(0, -40);
+  await until("a little up", async () => await off() > 30);
+  await draft.fill("");
+  await page.getByText(slow + " told").waitFor();
+  expect(await off()).toBe(0);
+  await page.getByRole("button", { name: "Stop", exact: true }).waitFor({ state: "detached" });
+
   const over = await thinks();
   await up();
   await page.mouse.wheel(0, 5);
   await over();
   expect(await off()).toBeGreaterThan(500);
+  await k.kill();
+});
+
+test.concurrent("a reader the chat's end comes to isn't taken to it if it was only for a moment, or if they go on up", async () => {
+  const k = await Monhive.up();
+  const page = await phone(k, true);
+  await page.goto(k.url + "/m/" + k.mon);
+  const view = page.locator(".talk [data-slot=message-scroller-viewport]");
+  const off = () => view.evaluate((el) => Math.round(el.scrollHeight - el.clientHeight - el.scrollTop));
+  const t = tag();
+  await fake.next(t, { what: "reply", text: "A paragraph about herons.\n\n".repeat(60) + t + " told" });
+  await k.tell(t);
+  await page.getByText(t + " told").waitFor();
+  await page.getByRole("button", { name: "Stop", exact: true }).waitFor({ state: "detached" });
+  await page.mouse.move(200, 300);
+  const from = async (height: number) => {
+    await page.setViewportSize({ width: 412, height });
+    await page.mouse.wheel(0, 5000);
+    await until("the end", async () => await off() === 0);
+    await Bun.sleep(300);
+    await page.mouse.wheel(0, -40);
+    await until("a little up", async () => await off() === 40);
+    await Bun.sleep(300);
+  };
+
+  await from(800);
+  await page.setViewportSize({ width: 412, height: 860 });
+  await until("met", async () => await off() === 0);
+  await page.setViewportSize({ width: 412, height: 800 });
+  await Bun.sleep(500);
+  expect(await off()).toBeGreaterThan(30);
+
+  await from(600);
+  await page.setViewportSize({ width: 412, height: 900 });
+  await until("met", async () => await off() === 0);
+  await page.mouse.wheel(0, -40);
+  await Bun.sleep(500);
+  expect(await off()).toBe(40);
+
+  await from(600);
+  await page.setViewportSize({ width: 412, height: 900 });
+  await until("met", async () => await off() === 0);
+  // as a fling goes on once the finger is off
+  await view.evaluate((el) => el.scrollBy(0, -300));
+  await Bun.sleep(500);
+  expect(await off()).toBe(300);
   await k.kill();
 });
 
