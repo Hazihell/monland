@@ -1,0 +1,94 @@
+import type { Rect } from "./world.ts";
+
+type Target = { targetId: string; type: string; title: string; url: string; openerId?: string };
+
+export type Cookie = { name: string; value: string; domain: string; path: string; expires: number; httpOnly: boolean; secure: boolean; session: boolean; sameSite?: string; partitionKey?: unknown };
+
+type Results = {
+  "Browser.getVersion": { userAgent: string };
+  "DOM.getFrameOwner": { backendNodeId: number };
+  "DOM.getBoxModel": { model: { content: number[] } };
+  "DOMSnapshot.captureSnapshot": { documents: Array<{ nodes: { nodeValue: number[]; attributes: number[][]; inputValue: Drawn; textValue: Drawn }; layout: { text: number[] } }>; strings: string[] };
+  "Page.captureScreenshot": { data: string };
+  "Runtime.evaluate": Evaluated;
+  "Storage.getCookies": { cookies: Cookie[] };
+  "Target.createTarget": { targetId: string };
+};
+type Drawn = { index: number[]; value: number[] };
+type Evaluated = { result: { value?: unknown }; exceptionDetails?: { text: string; exception?: { description?: string } } };
+
+type Events = {
+  "Fetch.requestPaused": { requestId: string };
+  "Page.frameStartedLoading": { frameId: string };
+  "Page.frameStoppedLoading": { frameId: string };
+  "Page.javascriptDialogOpening": { type: string; message: string; defaultPrompt?: string };
+  "Page.screencastFrame": { data: string; sessionId: number; metadata: { timestamp?: number; scrollOffsetX: number; scrollOffsetY: number } };
+  "Runtime.executionContextCreated": { context: { uniqueId: string; name: string; auxData?: { frameId?: string } } };
+  "Runtime.executionContextDestroyed": { executionContextUniqueId: string };
+  "Runtime.executionContextsCleared": object;
+  "Target.attachedToTarget": { sessionId: string; targetInfo: Target };
+  "Target.detachedFromTarget": { sessionId: string };
+};
+export type Event = { [K in keyof Events]: { method: K; params: Events[K]; sessionId?: string } }[keyof Events];
+
+type Reply = { id: number; result?: unknown; error?: { message: string } };
+
+const LATE = 15e3;
+
+export class Cdp {
+  private last = 0;
+  private readonly waits = new Map<number, { done: (result: unknown) => void; fail: (why: Error) => void }>();
+  readonly over: Promise<void>;
+
+  private constructor(private readonly ws: WebSocket, on: (event: Event) => void) {
+    this.over = new Promise((done) => (ws.onclose = () => {
+      this.waits.forEach((w) => w.fail(new Error("the browser closed")));
+      this.waits.clear();
+      done();
+    }));
+    ws.onmessage = ({ data }) => {
+      const msg: unknown = JSON.parse(String(data));
+      const reply = msg as Reply | Event;
+      if (!("id" in reply)) {
+        on(reply);
+        return;
+      }
+      const wait = this.waits.get(reply.id);
+      this.waits.delete(reply.id);
+      reply.error === undefined ? wait?.done(reply.result) : wait?.fail(new Error(reply.error.message));
+    };
+  }
+
+  static async to(url: string, on: (event: Event) => void): Promise<Cdp> {
+    const ws = new WebSocket(url);
+    await new Promise((done, fail) => {
+      ws.onopen = done;
+      ws.onerror = () => fail(new Error("the browser doesn't answer"));
+    });
+    return new Cdp(ws, on);
+  }
+
+  async send<K extends string>(method: K, params: object = {}, sessionId?: string): Promise<K extends keyof Results ? Results[K] : unknown> {
+    const id = ++this.last;
+    const { promise, resolve, reject } = Promise.withResolvers<unknown>();
+    if (this.ws.readyState !== WebSocket.OPEN) {
+      throw new Error("the browser closed");
+    }
+    this.waits.set(id, { done: resolve, fail: reject });
+    this.ws.send(JSON.stringify({ id, method, params, sessionId }));
+    const timer = setTimeout(() => this.waits.delete(id) && reject(new Error("the page doesn't answer")), LATE);
+    try {
+      return await promise as K extends keyof Results ? Results[K] : unknown;
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  tell(method: string, params: object = {}, sessionId?: string): void {
+    this.send(method, params, sessionId).catch(() => {});
+  }
+}
+
+export function rect_of([x, y, right, , , bottom]: number[]): Rect {
+  return { x, y, w: right - x, h: bottom - y };
+}

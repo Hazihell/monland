@@ -398,7 +398,7 @@ test.concurrent("an extension is installed only after saying where its code come
     await press(page.getByRole("alertdialog", { name: title }).getByRole("button", { name: button, exact: true }));
     await page.getByRole("alertdialog").waitFor({ state: "detached" });
   };
-  const rows = async () => ((await k.api("GET", "/api/extensions")).json as { extensions: Array<{ on: boolean; settings: unknown }> }).extensions;
+  const rows = async () => ((await k.api("GET", "/api/extensions")).json as { extensions: Array<{ id: string; on: boolean; settings: unknown }> }).extensions.filter((x) => x.id === "helper");
   await page.getByRole("textbox", { name: "The repo's address" }).fill(dir);
   await press(page.getByRole("button", { name: "Install", exact: true }));
   const asked = page.getByRole("alertdialog", { name: "Install this extension?" });

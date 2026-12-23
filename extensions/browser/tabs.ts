@@ -1,0 +1,441 @@
+import * as fs from "node:fs";
+import * as path from "node:path";
+import type { ToExtension } from "../../protocol/extension.ts";
+import { rect_of, type Event } from "./cdp.ts";
+import { end_leftovers, NOBACKUP, RUN, start, type Chrome } from "./chrome.ts";
+import type { Hand, Until } from "./hand.ts";
+import { brief, masked } from "./secrets.ts";
+import { log } from "./wire.ts";
+import { source, WORLD, type Field, type Kind, type Point, type Rect, type Scan, type World } from "./world.ts";
+
+type Call = Extract<ToExtension, { $: "call" }>;
+export type MonId = Call["mon"];
+type SubmonId = NonNullable<Call["submon"]>;
+
+type Frame = { id: string; no: number; session: string; ctx: string };
+type Session = { id: string; tab: Tab; parent: string | null; root: string };
+type Tab = { target: string; session: string; opener: string | null; owner: Owner | null; loads: boolean };
+
+export type Owner = {
+  name: string; mon: MonId; submon: SubmonId | undefined; tabs: Tab[]; tab: Tab | null; last: string | null; at: number;
+  turn: Promise<unknown>; hand: Hand | null; bound: string; accept: boolean; said: string[];
+};
+
+export type Placed = Field & { frame: Frame; origin: string };
+export type Look = { url: string; title: string; ready: boolean; view: { w: number; h: number }; scroll: Point; fields: Placed[]; need: { kind: Kind; rect: Rect } | null; marked: Rect | null };
+
+const FILE = "tabs.json";
+const FORGET_MS = 30 * 24 * 3600e3;
+const STEP_MS = 60e3;
+const STRAY_MS = 1000;
+const SAID_MOST = 5;
+
+const KINDS: Kind[] = ["sign-in", "code", "captcha", "approval"];
+const CAPTCHA = /recaptcha\/(api2|enterprise)\/(anchor|bframe)|hcaptcha\.com\/captcha|challenges\.cloudflare\.com|arkoselabs|funcaptcha|captcha-delivery\.com|geetest\.com/;
+const UNSEEN = /[?&]size=invisible/;
+
+const AGENT = path.join(import.meta.dir, "node_modules", "@agent-browser", "cli-" + ({ linux: "linux-" + process.arch + "-gnu", darwin: "darwin-" + process.arch, win32: "win32-x64-msvc" } as Record<string, string>)[process.platform], "bin", "agent-browser" + (process.platform === "win32" ? ".exe" : ""));
+
+const OWNERS = new Map<string, Owner>();
+const SESSIONS = new Map<string, Session>();
+const FRAMES = new Map<string, Frame>();
+const CAST = new Map<string, (event: Extract<Event, { method: "Page.screencastFrame" }>["params"]) => void>();
+
+let starts: Promise<void> | null = null;
+let chrome: Chrome | null = null;
+let frames = 0;
+
+export function owner_of(mon: MonId, submon?: SubmonId): Owner {
+  const key = mon + (submon === undefined ? "" : "/" + submon);
+  const owner = OWNERS.get(key) ?? { name: "o" + OWNERS.size, mon, submon, tabs: [], tab: null, last: null, at: 0, turn: Promise.resolve(), hand: null, bound: "", accept: false, said: [] };
+  OWNERS.set(key, owner);
+  owner.at = Date.now();
+  return owner;
+}
+
+export function owners(): Owner[] {
+  return [...OWNERS.values()];
+}
+
+export function in_turn<T>(owner: Owner, act: () => Promise<T>): Promise<T> {
+  const mine = owner.turn.then(act);
+  owner.turn = mine.catch(() => {});
+  return mine;
+}
+
+type Saved = { mon: MonId; submon?: SubmonId; last: string; at: number; hand?: { why: string; until: Until; full: boolean; save: boolean } };
+
+export function remember(): void {
+  const all = owners().filter((o) => o.last !== null && o.at > Date.now() - FORGET_MS).map((o): Saved => {
+    const url = o.last ?? "";
+    return { mon: o.mon, submon: o.submon, last: masked(url) === url ? url : masked(url.split(/[?#]/)[0]), at: o.at, ...(o.hand === null ? {} : { hand: { why: masked(o.hand.why), until: o.hand.until, full: o.hand.full, save: o.hand.save } }) };
+  });
+  fs.writeFileSync(FILE + ".new", JSON.stringify(all), { mode: 0o600 });
+  fs.renameSync(FILE + ".new", FILE);
+}
+
+export function remembered(): Array<{ owner: Owner; hand: Saved["hand"] }> {
+  end_leftovers();
+  let all: unknown;
+  try {
+    all = JSON.parse(fs.readFileSync(FILE, "utf8"));
+  } catch {
+    return [];
+  }
+  return (all as Saved[]).map(({ mon, submon, last, at, hand }) => ({ owner: Object.assign(owner_of(mon, submon), { last, at }), hand }));
+}
+
+export async function browser(file: string, mon: MonId, over: () => void): Promise<void> {
+  starts ??= (async () => {
+    const it = chrome = await start(file, mon, (event) => void hear(event).catch((err: unknown) => log(String(err))));
+    void it.cdp.over.then(() => {
+      if (chrome === it) {
+        lost();
+        over();
+      }
+    });
+    await it.cdp.send("Target.setAutoAttach", { autoAttach: true, waitForDebuggerOnStart: true, flatten: true, filter: [{ type: "page" }] });
+  })().catch((err: unknown) => {
+    starts = null;
+    throw err;
+  });
+  await starts;
+}
+
+function up(): Chrome {
+  if (chrome === null) {
+    throw new Error("the browser closed");
+  }
+  return chrome;
+}
+
+function lost(): void {
+  [starts, chrome] = [null, null];
+  for (const o of OWNERS.values()) {
+    unbind(o);
+    Object.assign(o, { tabs: [], tab: null });
+  }
+  SESSIONS.clear();
+  FRAMES.clear();
+  CAST.clear();
+}
+
+export async function stop(): Promise<void> {
+  await starts?.catch(() => {});
+  const it = chrome;
+  if (it !== null) {
+    lost();
+    await it.stop().catch(() => {});
+  }
+}
+
+export async function keep_signed_in(): Promise<void> {
+  await chrome?.keep();
+}
+
+export async function sweep(idle_ms: number): Promise<void> {
+  const idle = (o: Owner) => o.tab !== null && o.hand === null && o.at < Date.now() - idle_ms;
+  for (const o of owners().filter(idle)) {
+    await in_turn(o, async () => {
+      if (!idle(o)) {
+        return;
+      }
+      for (const tab of o.tabs) {
+        await close(tab).catch(() => {});
+      }
+      Object.assign(o, { tabs: [], tab: null });
+      unbind(o);
+    });
+  }
+  if (chrome !== null && owners().every((o) => o.tab === null && o.hand === null && o.at < Date.now() - STRAY_MS)) {
+    await stop();
+  }
+}
+
+export async function send<K extends string>(session: string, method: K, params: object = {}) {
+  return await up().cdp.send(method, params, method === "Target.closeTarget" ? undefined : session);
+}
+
+async function hear(event: Event): Promise<void> {
+  const from = event.sessionId;
+  switch (event.method) {
+    case "Target.attachedToTarget": {
+      const { sessionId, targetInfo: { targetId, type, openerId } } = event.params;
+      const outer = from === undefined ? undefined : SESSIONS.get(from);
+      const tab = outer?.tab ?? { target: targetId, session: sessionId, opener: openerId ?? null, owner: null, loads: false };
+      SESSIONS.set(sessionId, { id: sessionId, tab, parent: from ?? null, root: targetId });
+      const { cdp, port, agent: name } = up();
+      const first: Array<[string, object?]> = [
+        ["Page.enable"], ["DOM.enable"], ["Runtime.enable"],
+        // a page of Chrome's own port is a console into every tab
+        ["Fetch.enable", { patterns: ["http", "https", "ws"].map((scheme) => ({ urlPattern: scheme + "://*:" + port + "/*" })) }],
+        ["Page.addScriptToEvaluateOnNewDocument", { source: source(), worldName: WORLD, runImmediately: true }],
+        // its window would hold the page until someone closes it
+        ["Page.addScriptToEvaluateOnNewDocument", { source: "window.print = () => {}" }],
+        ["Target.setAutoAttach", { autoAttach: true, waitForDebuggerOnStart: true, flatten: true, filter: [{ type: "iframe" }] }],
+        ...(type === "page" ? [["Emulation.setFocusEmulationEnabled", { enabled: true }]] as Array<[string, object]> : []),
+        ...(name === null ? [] : [["Emulation.setUserAgentOverride", { userAgent: name }]] as Array<[string, object]>),
+        ["Runtime.runIfWaitingForDebugger"],
+      ];
+      first.forEach(([method, params]) => cdp.tell(method, params, sessionId));
+      if (outer === undefined) {
+        adopt_or_close(tab);
+      }
+      return;
+    }
+    case "Target.detachedFromTarget":
+      drop_session(event.params.sessionId);
+      return;
+    case "Runtime.executionContextCreated": {
+      const { uniqueId, name, auxData } = event.params.context;
+      if (name === WORLD && auxData?.frameId !== undefined && from !== undefined) {
+        FRAMES.set(auxData.frameId, { id: auxData.frameId, no: FRAMES.get(auxData.frameId)?.no ?? ++frames, session: from, ctx: uniqueId });
+      }
+      return;
+    }
+    case "Runtime.executionContextDestroyed":
+      [...FRAMES.values()].filter((f) => f.ctx === event.params.executionContextUniqueId).forEach((f) => FRAMES.delete(f.id));
+      return;
+    case "Runtime.executionContextsCleared":
+      [...FRAMES.values()].filter((f) => f.session === from).forEach((f) => FRAMES.delete(f.id));
+      return;
+    case "Fetch.requestPaused":
+      await send(from ?? "", "Fetch.failRequest", { requestId: event.params.requestId, errorReason: "BlockedByClient" });
+      return;
+    case "Page.frameStartedLoading":
+    case "Page.frameStoppedLoading": {
+      const tab = SESSIONS.get(from ?? "")?.tab;
+      if (tab?.target === event.params.frameId) {
+        tab.loads = event.method === "Page.frameStartedLoading";
+      }
+      return;
+    }
+    case "Page.javascriptDialogOpening":
+      asked(from ?? "", event.params);
+      return;
+    case "Page.screencastFrame":
+      CAST.get(from ?? "")?.(event.params);
+  }
+}
+
+function drop_session(id: string): void {
+  const gone = SESSIONS.get(id);
+  SESSIONS.delete(id);
+  [...FRAMES.values()].filter((f) => f.session === id).forEach((f) => FRAMES.delete(f.id));
+  if (gone?.parent === null) {
+    const owner = gone.tab.owner;
+    if (owner !== null) {
+      owner.tabs = owner.tabs.filter((t) => t !== gone.tab);
+      owner.tab = owner.tab === gone.tab ? owner.tabs.at(-1) ?? null : owner.tab;
+    }
+  }
+}
+
+function adopt_or_close(tab: Tab): void {
+  const owner = owners().find((o) => o.tabs.some((t) => t.target === tab.opener));
+  if (owner !== undefined) {
+    take(owner, tab);
+    owner.said.push("The page opened a new tab, and you are in it.");
+    return;
+  }
+  // agent-browser opens a page of its own as it connects
+  setTimeout(() => {
+    if (tab.owner === null && SESSIONS.has(tab.session)) {
+      send(tab.session, "Target.closeTarget", { targetId: tab.target }).catch(() => {});
+    }
+  }, STRAY_MS);
+}
+
+function take(owner: Owner, tab: Tab): void {
+  tab.owner = owner;
+  owner.tabs.push(tab);
+  owner.tab = tab;
+}
+
+function asked(session: string, { type, message, defaultPrompt }: Extract<Event, { method: "Page.javascriptDialogOpening" }>["params"]): void {
+  const tab = SESSIONS.get(session)?.tab;
+  const owner = tab?.owner;
+  const answer = (accept: boolean) => {
+    send(session, "Page.handleJavaScriptDialog", { accept, promptText: defaultPrompt }).catch(() => {});
+  };
+  if (owner?.hand?.shows_dialogs === true && owner.tab === tab && type !== "beforeunload") {
+    owner.hand.ask(message, type === "alert", answer);
+    return;
+  }
+  const yes = type === "alert" || type === "beforeunload" || owner?.accept === true;
+  owner?.said.splice(0, owner.said.length - SAID_MOST + 1);
+  owner?.said.push("The page " + (type === "alert" ? "said" : "asked") + " in a dialog: " + JSON.stringify(brief(message, 500)) + (type === "alert" ? "" : ", and was answered " + (yes ? "yes" : "no")) + ".");
+  answer(yes);
+}
+
+export async function new_tab(owner: Owner, url: string): Promise<void> {
+  const { targetId } = await up().cdp.send("Target.createTarget", { url: "about:blank", newWindow: true });
+  const till = Date.now() + STEP_MS;
+  let session: Session | undefined;
+  while ((session = [...SESSIONS.values()].find((s) => s.root === targetId)) === undefined) {
+    if (Date.now() > till) {
+      throw new Error("the browser opened no tab");
+    }
+    await Bun.sleep(5);
+  }
+  take(owner, session.tab);
+  if (url !== "about:blank") {
+    await agent(owner, "open", url).catch(async (err: unknown) => {
+      await close(session.tab);
+      throw err;
+    });
+  }
+}
+
+export async function close(tab: Tab): Promise<void> {
+  await send(tab.session, "Target.closeTarget", { targetId: tab.target });
+  drop_session(tab.session);
+}
+
+function alive(pid_file: string): boolean {
+  try {
+    return process.kill(Number(fs.readFileSync(pid_file, "utf8")), 0);
+  } catch {
+    return false;
+  }
+}
+
+export async function agent(owner: Owner, ...args: string[]): Promise<string> {
+  const target = owner.tab?.target ?? "";
+  const [pid, stream] = [".pid", ".stream"].map((end) => path.join(RUN, owner.name + end));
+  // it opens a port anyone on this computer can watch and drive its page by
+  const close_port = async () => {
+    if (fs.existsSync(stream) || !alive(pid)) {
+      await ran(owner, ["stream", "disable"]);
+    }
+  };
+  const bound = () => target + " " + (alive(pid) ? fs.readFileSync(pid, "utf8").trim() : "none");
+  if (owner.bound !== bound()) {
+    await close_port();
+    await ran(owner, ["tab", target]);
+    owner.bound = bound();
+  }
+  try {
+    return await ran(owner, args);
+  } finally {
+    await close_port();
+  }
+}
+
+async function ran(owner: Owner, args: string[]): Promise<string> {
+  fs.mkdirSync(RUN, { recursive: true, mode: 0o700 });
+  const home = path.resolve(NOBACKUP, "agent");
+  fs.mkdirSync(home, { recursive: true, mode: 0o700 });
+  const env = { ...process.env, HOME: home, USERPROFILE: home, AGENT_BROWSER_SOCKET_DIR: RUN, AGENT_BROWSER_NO_VERSION_CHECK: "1", AGENT_BROWSER_NO_WEBMCP: "1", AGENT_BROWSER_NO_AUTO_DIALOG: "1" };
+  const p = Bun.spawn([AGENT, "--cdp", String(up().port), "--pin-tab", "--session", owner.name, ...args], { env, stdin: "ignore", stdout: "pipe", stderr: "pipe", timeout: STEP_MS, windowsHide: true });
+  const [out, err] = await Promise.all([new Response(p.stdout).text(), new Response(p.stderr).text()]);
+  if (await p.exited !== 0) {
+    throw new Error(err.replace(/^\s*✗ ?/, "").trim() || "it took over " + STEP_MS / 1e3 + " s");
+  }
+  return out;
+}
+
+function unbind(owner: Owner): void {
+  const file = path.join(RUN, owner.name + ".pid");
+  try {
+    process.kill(Number(fs.readFileSync(file, "utf8")), "SIGKILL");
+    fs.rmSync(file);
+  } catch {}
+  owner.bound = "";
+}
+
+export async function inside<K extends keyof World>(frame: Frame, name: K, ...args: Parameters<World[K]>): Promise<ReturnType<World[K]>> {
+  const { result, exceptionDetails: wrong } = await send(frame.session, "Runtime.evaluate", { expression: WORLD + "." + name + "(" + args.map((a) => JSON.stringify(a)).join(",") + ")", uniqueContextId: frame.ctx, returnByValue: true });
+  if (wrong !== undefined) {
+    throw new Error("the page's " + name + ": " + (wrong.exception?.description ?? wrong.text));
+  }
+  return result.value as ReturnType<World[K]>;
+}
+
+export function frames_of(tab: Tab): Frame[] {
+  return [...FRAMES.values()].filter((f) => SESSIONS.get(f.session)?.tab === tab);
+}
+
+export function top_of(tab: Tab): Frame | undefined {
+  return FRAMES.get(tab.target);
+}
+
+export async function placed(frame: Frame): Promise<Rect | null> {
+  const session = SESSIONS.get(frame.session);
+  const root = session?.root === frame.id;
+  const host = root ? session.parent : frame.session;
+  if (host === null) {
+    return { x: 0, y: 0, w: Infinity, h: Infinity };
+  }
+  try {
+    const { backendNodeId } = await send(host, "DOM.getFrameOwner", { frameId: frame.id });
+    const own = rect_of((await send(host, "DOM.getBoxModel", { backendNodeId })).model.content);
+    const above = SESSIONS.get(host);
+    const outer = above === undefined || above.parent === null ? { x: 0, y: 0 } : await placed(FRAMES.get(above.root) ?? { ...frame, id: above.root, session: host });
+    return outer === null || own.w < 20 || own.h < 20 ? null : { ...own, x: own.x + outer.x, y: own.y + outer.y };
+  } catch {
+    return null;
+  }
+}
+
+function cut(r: Rect, to: Rect): Rect {
+  const [x, y] = [Math.max(r.x, to.x), Math.max(r.y, to.y)];
+  return { x, y, w: Math.min(r.x + r.w, to.x + to.w) - x, h: Math.min(r.y + r.h, to.y + to.h) - y };
+}
+
+function around(rects: Rect[]): Rect {
+  const [x, y] = [Math.min(...rects.map((r) => r.x)), Math.min(...rects.map((r) => r.y))];
+  return { x, y, w: Math.max(...rects.map((r) => r.x + r.w)) - x, h: Math.max(...rects.map((r) => r.y + r.h)) - y };
+}
+
+export function has(r: Rect, { x, y }: Point): boolean {
+  return x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h;
+}
+
+export async function look(tab: Tab): Promise<Look | null> {
+  const all = (await Promise.all(frames_of(tab).map(async (frame) => {
+    const scan = await inside(frame, "scan").catch(() => null);
+    return scan === null ? null : { frame, scan, at: frame.id === tab.target ? { x: 0, y: 0, w: Infinity, h: Infinity } : scan.fields.length + scan.needs.length > 0 || CAPTCHA.test(scan.url) ? await placed(frame) : null };
+  }))).flatMap((x) => (x === null ? [] : [x]));
+  const top: Scan | undefined = all.find((x) => x.frame.id === tab.target)?.scan;
+  if (top === undefined) {
+    return null;
+  }
+  const solved = all.some((x) => x.scan.captcha_solved);
+  const needs = all.flatMap(({ frame, scan, at }) => {
+    if (at === null) {
+      return [];
+    }
+    const own = CAPTCHA.test(scan.url) && frame.id !== tab.target ? (UNSEEN.test(scan.url) ? [] : [{ kind: "captcha" as const, rect: at }]) : scan.needs.map(({ kind, rect }) => ({ kind, rect: frame.id === tab.target ? rect : cut({ ...rect, x: rect.x + at.x, y: rect.y + at.y }, at) }));
+    return own.filter((n) => n.rect.w > 0 && n.rect.h > 0 && n.rect.x + n.rect.w + top.scroll.x > 0 && n.rect.y + n.rect.h + top.scroll.y > 0 && !(solved && n.kind === "captcha"));
+  });
+  const kind = KINDS.find((k) => needs.some((n) => n.kind === k));
+  return {
+    url: top.url, title: top.title, view: top.view, scroll: top.scroll, marked: top.marked, ready: !tab.loads && all.every((x) => x.scan.ready || x.at === null),
+    need: kind === undefined ? null : { kind, rect: around(needs.map((n) => n.rect)) },
+    fields: all.flatMap(({ frame, scan, at }) => (at === null ? [] : scan.fields.map((f): Placed => ({ ...f, key: "f" + frame.no + "_" + f.key, rect: { ...f.rect, x: f.rect.x + at.x, y: f.rect.y + at.y }, frame, origin: scan.origin })))),
+  };
+}
+
+export function secrets_in({ fields }: Look): string[] {
+  const secrets = fields.filter((f) => f.secret);
+  return [...secrets.filter((f) => !f.one_letter).map((f) => f.value), secrets.filter((f) => f.one_letter).map((f) => f.value).join("")];
+}
+
+export async function drawn(tab: Tab): Promise<string[]> {
+  const sessions = [...SESSIONS.values()].filter((s) => s.tab === tab);
+  const all = await Promise.all(sessions.map(async (s) => {
+    const { documents, strings } = await send(s.id, "DOMSnapshot.captureSnapshot", { computedStyles: [] });
+    return documents.flatMap(({ nodes, layout }) => {
+      const of = (node: number) => Object.fromEntries(Array.from({ length: nodes.attributes[node].length / 2 }, (_, k) => [strings[nodes.attributes[node][2 * k]], strings[nodes.attributes[node][2 * k + 1]]])) as Partial<Record<string, string>>;
+      const typed = [nodes.inputValue, nodes.textValue].flatMap(({ index, value }) => value.filter((_, k) => of(index[k]).type?.toLowerCase() !== "password" && value[k] >= 0).map((k) => strings[k]));
+      const said = nodes.attributes.flatMap((_, node) => [of(node).placeholder, of(node).alt, of(node).label].filter((x) => x !== undefined));
+      return [layout.text.filter((k) => k >= 0).map((k) => strings[k]).join(""), ...nodes.nodeValue.filter((k) => k >= 0).map((k) => strings[k]), ...typed, ...said];
+    });
+  }));
+  return all.flat();
+}
+
+export function cast(session: string, on: ((frame: Extract<Event, { method: "Page.screencastFrame" }>["params"]) => void) | null): void {
+  on === null ? CAST.delete(session) : CAST.set(session, on);
+}

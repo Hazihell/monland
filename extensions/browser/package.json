@@ -1,0 +1,7 @@
+{
+  "name": "browser",
+  "private": true,
+  "dependencies": {
+    "agent-browser": "0.45.1"
+  }
+}

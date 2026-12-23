@@ -313,7 +313,12 @@ export function Live({ at, title, block }: { at: string; title: string; block: B
         ))}
       </div>
       {lost ? <p role="status" className="text-center text-sm text-muted-foreground">The picture doesn't come. Trying again…</p> : null}
-      {takes("text") && block.spots.length === 0 ? <Typing block={block} did={did} aria-label={"Type into " + title} placeholder="Type into it" className="pointer-coarse:h-11" /> : null}
+      {takes("text") && block.spots.length === 0 ? (
+        <label className="grid gap-1.5 text-sm text-muted-foreground">
+          Type into the picture
+          <Typing block={block} did={did} aria-label={"Type into " + title} className="pointer-coarse:h-11" />
+        </label>
+      ) : null}
     </div>
   );
 }

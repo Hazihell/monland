@@ -121,7 +121,7 @@ test.concurrent("an extension that comes with the built program and was turned o
   k.built = built(example("quiet"));
   await k.start();
 
-  expect(await rows(k)).toContainEqual(expect.objectContaining({ id: "quiet", name: "Example", shipped: true, on: false, broken: null, process: null }));
+  expect((await rows(k)).find((x) => x.id === "quiet")).toMatchObject({ name: "Example", shipped: true, on: false, broken: null, process: null });
   expect(fs.existsSync(path.join(dir, "code", "main.ts"))).toBe(true);
   await fake.next(t + ": off", { what: "tool", calls: [["quiet__echo", { text: t }]] });
   await k.tell(t + ": off");

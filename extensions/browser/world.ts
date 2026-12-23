@@ -1,0 +1,279 @@
+export type Rect = { x: number; y: number; w: number; h: number };
+export type Point = { x: number; y: number };
+
+export type Field = {
+  key: string; kind: "text" | "password" | "email" | "tel" | "number"; label: string; rect: Rect; focused: boolean;
+  fill: "username" | "current-password" | "new-password" | "one-time-code" | null; secret: boolean; one_letter: boolean; readable: boolean; value: string;
+};
+
+export type Kind = "sign-in" | "code" | "captcha" | "approval";
+
+export type Scan = {
+  url: string; origin: string; title: string; ready: boolean; view: { w: number; h: number }; scroll: Point; fields: Field[];
+  needs: Array<{ kind: Kind; rect: Rect }>;
+  captcha_solved: boolean;
+  marked: Rect | null;
+};
+
+export type World = {
+  scan: () => Scan;
+  where_now: (seen_at: number, x: number, y: number) => (Point & { frame: boolean }) | null;
+  watch: (ms: number) => void;
+  mark: (x: number, y: number) => boolean;
+  show: () => void;
+  aim: (key: string, was_typing: boolean) => boolean;
+  fill: (key: string, origin: string, value: string, user: string) => boolean;
+  wipe: () => void;
+};
+
+export const WORLD = "monland_browser";
+
+export function source(): string {
+  return "globalThis." + WORLD + " ??= (" + injected.toString() + ")();";
+}
+
+function injected(): World {
+  const TEXTS = ["text", "password", "email", "tel", "number", "search", "url", ""];
+  const FIELD = "input,textarea,select,[contenteditable=''],[contenteditable=true]";
+  const PRESS = "button,input[type=submit],input[type=button],input[type=image],[role=button]";
+  const TOUCH = FIELD + "," + PRESS + ",a,label,summary,iframe,canvas,[role=checkbox],[role=link],[role=slider],[role=radio],[onclick],[tabindex],[draggable=true]";
+  const CODE = /one-?time|otp|2fa|mfa|\btan\b|pass-?code|(verification|security|auth\w*|sms|login|access|confirm\w*)[-_ ]?code|\bcode\b|\bpin\b|\b[4-8][- ]?digit\b|\bdigits\b|\bnumber\b.{0,30}\b(app|authenticator)\b/i;
+  const NO_CODE = /zip|postal|post-?code|promo|coupon|discount|voucher|gift|country|area|card|cvv|cvc|invite|referral/i;
+  const APPROVE = /passkey|security key|two[- ]?(factor|step)|(approve|confirm|tap|check|open)\b.{0,60}\b(phone|device|authenticator|app)\b/i;
+  const SOLVED = "[name$='captcha-response'],[name='cf-turnstile-response']";
+  const KEEP_MS = 3000;
+  const BEHIND_MS = 2000;
+
+  const keys = new WeakMap<Element, string>();
+  const was_secret = new WeakSet<Element>();
+  const history: Array<{ at: number; rects: Map<Element, DOMRect> }> = [];
+  let [count, until, marked]: [number, number, Element | null] = [0, 0, null];
+  let touch: Element[] = [];
+  // the boxes of a code the page goes through, which the person's screen follows late
+  const passed = new Map<EventTarget | undefined, number>();
+  addEventListener("focusin", (ev) => passed.set(ev.composedPath()[0], Date.now()), true);
+  addEventListener("pointerdown", () => passed.clear(), true);
+  let group: Element | null = null;
+
+  const rect = ({ x, y, width, height }: DOMRect): Rect => ({ x, y, w: width, h: height });
+  const up = (el: Element): Element | null => el.parentElement ?? (el.getRootNode() instanceof ShadowRoot ? (el.getRootNode() as ShadowRoot).host : null);
+  const holds = (outer: Element, inner: Element | null): boolean => {
+    for (let at = inner; at !== null; at = up(at)) {
+      if (at === outer) {
+        return true;
+      }
+    }
+    return false;
+  };
+  const all = (css: string, root: Document | ShadowRoot = document): Element[] => {
+    const own = [...root.querySelectorAll(css)];
+    const deeper = [...root.querySelectorAll("*")].flatMap((el) => (el.shadowRoot === null ? [] : all(css, el.shadowRoot)));
+    return [...own, ...deeper];
+  };
+  const seen = (el: Element): boolean => {
+    const { width, height, right, bottom } = el.getBoundingClientRect();
+    return width > 4 && height > 4 && right + scrollX > 0 && bottom + scrollY > 0 && el.checkVisibility({ opacityProperty: true, visibilityProperty: true });
+  };
+  const joined = (els: Element[]): Rect => {
+    const rects = els.map((el) => el.getBoundingClientRect());
+    const [x, y] = [Math.min(...rects.map((r) => r.left)), Math.min(...rects.map((r) => r.top))];
+    return { x, y, w: Math.max(...rects.map((r) => r.right)) - x, h: Math.max(...rects.map((r) => r.bottom)) - y };
+  };
+  const active = (): Element | null => {
+    let at = document.activeElement;
+    while (at?.shadowRoot?.activeElement) {
+      at = at.shadowRoot.activeElement;
+    }
+    return at;
+  };
+  const key_of = (el: Element): string => {
+    const key = keys.get(el) ?? "k" + ++count;
+    keys.set(el, key);
+    return key;
+  };
+  const kind_of = (el: Element): string => (el instanceof HTMLInputElement ? el.type : "text");
+  const covered = (el: Element): boolean => {
+    const style = getComputedStyle(el);
+    return kind_of(el) === "password" || !["", "none"].includes(style.getPropertyValue("-webkit-text-security"));
+  };
+  const label_of = (el: Element): string => {
+    const by = el.getAttribute("aria-labelledby")?.split(" ").map((id) => document.getElementById(id)?.textContent ?? "").join(" ") ?? "";
+    const labels = el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement || el instanceof HTMLSelectElement ? [...el.labels ?? []].map((l) => l.textContent).join(" ") : "";
+    return [el.getAttribute("aria-label"), by, labels, el.getAttribute("placeholder"), el.getAttribute("name"), "Field"].map((x) => (x ?? "").replace(/\s+/g, " ").trim()).find((x) => x !== "")?.slice(0, 100) ?? "";
+  };
+  const value_of = (el: Element): string => (el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement ? el.value : el instanceof HTMLSelectElement ? "" : el.textContent);
+  const is_apart = (el: Element): boolean => el instanceof HTMLInputElement && el.maxLength === 1;
+  const is_code = (el: Element, boxes: number): boolean => {
+    if (!(el instanceof HTMLInputElement) || !["text", "tel", "number", "password", ""].includes(el.type)) {
+      return false;
+    }
+    const names = [el.name, el.id, el.placeholder, label_of(el)].join(" ").replace(/([a-z])([A-Z])/g, "$1 $2");
+    return el.autocomplete.includes("one-time-code") || (is_apart(el) && boxes >= 4) || (CODE.test(names.replaceAll("_", " ")) && !NO_CODE.test(names));
+  };
+
+  const form_around = (els: Element[]): Element => {
+    const form = els[0].closest("form");
+    let at: Element | null = els[0];
+    while (at !== null && !(els.every((el) => holds(at as Element, el)) && (at === form || at.querySelector(PRESS) !== null))) {
+      at = up(at);
+    }
+    return at ?? document.body;
+  };
+  const drawn_in = (outer: Element): Rect => {
+    const parts = [...outer.querySelectorAll(FIELD + "," + PRESS + ",label,h1,h2,h3,p,a,img,canvas,iframe")].filter(seen);
+    return parts.length === 0 ? rect(outer.getBoundingClientRect()) : joined(parts);
+  };
+
+  const record = (): void => {
+    const rects = new Map([...touch, ...(group === null ? [] : [group])].filter((el) => el.isConnected).map((el) => [el, el.getBoundingClientRect()]));
+    const last = history.at(-1)?.rects;
+    const same = last?.size === rects.size && [...rects].every(([el, r]) => {
+      const was = last.get(el);
+      return was !== undefined && was.x === r.x && was.y === r.y && was.width === r.width && was.height === r.height;
+    });
+    if (!same) {
+      history.push({ at: Date.now(), rects });
+    }
+    while (history.length > 1 && history[1].at < Date.now() - KEEP_MS) {
+      history.shift();
+    }
+    Date.now() < until && requestAnimationFrame(record);
+  };
+
+  new MutationObserver((changes) => changes.forEach(({ target, oldValue }) => oldValue === "password" && was_secret.add(target as Element)))
+    .observe(document, { subtree: true, attributes: true, attributeFilter: ["type"], attributeOldValue: true });
+
+  return {
+    scan: () => {
+      const inputs = all(FIELD).filter((el) => TEXTS.includes(kind_of(el)) && seen(el));
+      const boxes = inputs.filter(is_apart).length;
+      inputs.filter(covered).forEach((el) => was_secret.add(el));
+      const passwords = inputs.filter((el) => was_secret.has(el) && !is_apart(el));
+      const codes = inputs.filter((el) => is_code(el, boxes));
+      const waits = codes.filter((el) => !passwords.includes(el));
+      const answers = all(SOLVED).map(value_of);
+      const drawn = all("[class*='captcha' i],[id*='captcha' i]").filter((el, _, every) => {
+        const { width, height } = el.getBoundingClientRect();
+        return width >= 120 && height >= 40 && seen(el) && !(el instanceof HTMLInputElement) && el.closest(".grecaptcha-badge") === null && !every.some((other) => other !== el && holds(other, el));
+      });
+      const captcha_solved = answers.some((x) => x !== "");
+      const needs: Scan["needs"] = [];
+      group = null;
+      for (const [kind, els] of [["sign-in", passwords], ["code", waits]] as const) {
+        if (els.length > 0) {
+          group ??= form_around(els);
+          needs.push({ kind, rect: drawn_in(form_around(els)) });
+        }
+      }
+      if (!captcha_solved) {
+        drawn.forEach((el) => needs.push({ kind: "captcha", rect: rect(el.getBoundingClientRect()) }));
+        group ??= drawn.at(0) ?? null;
+      }
+      const text = window === top && needs.length === 0 && inputs.length === 0 ? document.body?.innerText ?? "" : "";
+      if (text.length < 1500 && APPROVE.test(text)) {
+        needs.push({ kind: "approval", rect: drawn_in(document.body) });
+      }
+      touch = [...all(TOUCH).filter(seen), ...drawn.flatMap((el) => [...el.querySelectorAll("*")])].slice(0, 400);
+      const near = marked !== null && marked.isConnected && seen(marked) ? rect(marked.getBoundingClientRect()) : null;
+      group ??= marked;
+      const with_password = passwords.length > 0;
+      return {
+        url: location.href, origin: location.origin, title: document.title, view: { w: innerWidth, h: innerHeight }, scroll: { x: Math.round(scrollX), y: Math.round(scrollY) }, captcha_solved, needs, marked: near,
+        ready: document.readyState === "complete" && !all("[aria-busy=true],[role=progressbar],progress").some(seen),
+        fields: inputs.filter((el) => !(el instanceof HTMLSelectElement)).map((el): Field => {
+          const [type, words] = [kind_of(el), el.getAttribute("autocomplete") ?? ""];
+          const [secret, code] = [passwords.includes(el), codes.includes(el)];
+          const fill = code ? "one-time-code" as const : secret ? words.includes("new-password") ? "new-password" as const : "current-password" as const : words.includes("username") || type === "email" || with_password ? "username" as const : null;
+          const kind = secret ? "password" as const : type === "email" || type === "tel" || type === "number" ? type : "text" as const;
+          return { key: key_of(el), kind, label: label_of(el), rect: rect(el.getBoundingClientRect()), focused: document.hasFocus() && active() === el, fill, secret: secret || code, one_letter: is_apart(el), readable: !covered(el), value: value_of(el) };
+        }),
+      };
+    },
+
+    where_now: (seen_at, x, y) => {
+      if (performance.timeOrigin > seen_at) {
+        return null;
+      }
+      const then = history.findLast((h) => h.at <= seen_at) ?? history.at(0);
+      const under = [...then?.rects ?? []].filter(([, r]) => x >= r.left && x <= r.right && y >= r.top && y <= r.bottom).sort(([, a], [, b]) => a.width * a.height - b.width * b.height).at(0);
+      if (under === undefined) {
+        return { x, y, frame: false };
+      }
+      const [el, was] = under;
+      const now = el.getBoundingClientRect();
+      if (!el.isConnected || now.width === 0 || now.height === 0) {
+        return null;
+      }
+      const to = { x: now.x + ((x - was.x) * now.width) / was.width, y: now.y + ((y - was.y) * now.height) / was.height };
+      let over = document.elementFromPoint(to.x, to.y);
+      while (over?.shadowRoot) {
+        const inner = over.shadowRoot.elementFromPoint(to.x, to.y);
+        if (inner === null || inner === over) {
+          break;
+        }
+        over = inner;
+      }
+      return over === null || holds(el, over) || holds(over, el) || (el instanceof HTMLLabelElement && el.control === over) ? { ...to, frame: el instanceof HTMLIFrameElement } : null;
+    },
+
+    watch: (ms) => {
+      const runs = Date.now() < until;
+      until = Date.now() + ms;
+      runs || record();
+    },
+
+    mark: (x, y) => {
+      let at = document.elementFromPoint(x, y);
+      while (at !== null && at !== document.body) {
+        const { width, height } = at.getBoundingClientRect();
+        if (width >= 240 && height >= 100) {
+          break;
+        }
+        at = up(at);
+      }
+      marked = at;
+      return at !== null;
+    },
+
+    show: () => {
+      const [first] = all(FIELD).filter((el) => was_secret.has(el) || is_code(el, 4));
+      (marked ?? first ?? group)?.scrollIntoView({ block: "center", behavior: "instant" });
+    },
+
+    aim: (key, was_typing) => {
+      const el = all(FIELD).find((x) => keys.get(x) === key);
+      const now = active();
+      if (el === undefined || !(el instanceof HTMLElement)) {
+        return false;
+      }
+      const behind = was_typing || Date.now() - (passed.get(el) ?? 0) < BEHIND_MS;
+      if (now !== el && !(behind && now !== null && is_apart(now) && is_apart(el))) {
+        passed.clear();
+        el.focus({ preventScroll: true });
+        if ((el instanceof HTMLInputElement && ["text", "password", "tel", "search", "url"].includes(el.type)) || el instanceof HTMLTextAreaElement) {
+          el.setSelectionRange(el.value.length, el.value.length);
+        }
+      }
+      return document.hasFocus() && active()?.matches(FIELD) === true;
+    },
+
+    fill: (key, origin, value, user) => {
+      const el = all("input[type=password]").find((x) => keys.get(x) === key);
+      if (location.origin !== origin || !(el instanceof HTMLInputElement) || !seen(el)) {
+        return false;
+      }
+      const put = (into: HTMLInputElement, text: string): void => {
+        into.value = text;
+        into.dispatchEvent(new InputEvent("input", { bubbles: true, composed: true, inputType: "insertText" }));
+        into.dispatchEvent(new Event("change", { bubbles: true }));
+      };
+      const before = [...form_around([el]).querySelectorAll("input")].filter((x) => ["text", "email", "tel"].includes(x.type) && seen(x) && holds(document.body, x) && (x.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0).at(-1);
+      before !== undefined && user !== "" && put(before, user);
+      el.focus();
+      put(el, value);
+      return true;
+    },
+
+    wipe: () => all("input").forEach((el) => is_apart(el) && el instanceof HTMLInputElement && (el.value = "")),
+  };
+}

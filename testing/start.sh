@@ -6,10 +6,13 @@ HOSTS="api.anthropic.com claude.com platform.claude.com console.anthropic.com mc
 mkdir -p $R/logs
 up() { for _ in $(seq 300); do grep -q "$2" "$R/logs/$1" 2> /dev/null && return; sleep 0.2; done; echo "$1: no \"$2\" in 60 s"; tail -20 "$R/logs/$1"; exit 1; }
 
-cmp -s /src/bun.lock /deps/bun.lock || { echo "bun.lock changed since the image was built: build it again"; exit 1; }
+for lock in $(cd /src && ls bun.lock extensions/*/bun.lock); do
+  cmp -s /src/$lock /deps/$lock || { echo "$lock changed since the image was built: build it again"; exit 1; }
+done
 rm -rf /app && mkdir /app
-tar -C /src --exclude=./node_modules --exclude=./.git -cf - . | tar -C /app -xf -
+tar -C /src --exclude=node_modules --exclude=./.git -cf - . | tar -C /app -xf -
 ln -s /deps/node_modules /app/node_modules
+for own in /deps/extensions/*/node_modules; do ln -s "$own" "/app${own#/deps}"; done
 (cd /app && bun run ui > $R/logs/ui.log 2>&1)
 
 SAN="subjectAltName=DNS:${HOSTS// /,DNS:}"

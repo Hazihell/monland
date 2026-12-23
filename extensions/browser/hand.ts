@@ -1,0 +1,547 @@
+import type { Card, Input } from "../../protocol/extension.ts";
+import { Passwords } from "./passwords.ts";
+import { brief, hide, hide_code, masked, URL_MOST } from "./secrets.ts";
+import { cast, frames_of, has, inside, keep_signed_in, look, placed, remember, send, top_of, type Look, type Owner, type Placed } from "./tabs.ts";
+import { log, request, send as say } from "./wire.ts";
+import type { Kind, Point, Rect } from "./world.ts";
+
+export type Until = "need" | "marked" | "page";
+
+type Secret = "password" | "code" | null;
+
+type Draft = { value: string; secret: Secret; editing: boolean };
+
+type Drawn = { data: string; at: number; region: Rect; ack: () => void };
+
+const LOOK_MS = 100;
+const UNSEEN_MS = 1000;
+const WATCHED_MS = 30e3;
+const SETTLED_MS = 2000;
+const LONGEST_MS = 12 * 3600e3;
+const PUT_MS = 250;
+const CROP_MS = 300;
+const TELL_AGAIN_MS = 60e3;
+const FRAMES_KEPT = 60;
+
+const CODE = /^([a-z]{1,3}[- ]?)?\d([- ]?\d){4,9}$/i;
+
+const PAD = 20;
+const LEAST = { w: 280, h: 120 };
+const PHONE_VIEW = { w: 480, h: 640 };
+
+const TITLES: Record<Kind, string> = { "sign-in": "Sign in to ", code: "Enter the code for ", captcha: "Prove you're a person to ", approval: "Approve the sign-in to " };
+
+const KEYS: Record<string, { code: number; text?: string }> = {
+  Enter: { code: 13, text: "\r" }, Backspace: { code: 8 }, Delete: { code: 46 }, Escape: { code: 27 }, ArrowUp: { code: 38 }, ArrowDown: { code: 40 }, ArrowLeft: { code: 37 }, ArrowRight: { code: 39 },
+  Home: { code: 36 }, End: { code: 35 }, PageUp: { code: 33 }, PageDown: { code: 34 },
+};
+
+let cards = 0;
+
+function secret_of(f: Placed): Secret {
+  return !f.secret ? null : f.fill === "one-time-code" ? "code" : "password";
+}
+
+// a site may ask for its code by any name
+function hide_typed(value: string, secret: Secret): void {
+  if (secret === "password") {
+    hide(value, true);
+  } else if (secret === "code" || CODE.test(value)) {
+    hide_code(value);
+  }
+}
+
+function area(r: Rect): number {
+  return r.w * r.h;
+}
+
+function region_for({ x, y, w, h }: Rect, view: { w: number; h: number }): Rect {
+  const [wide, tall] = [Math.min(view.w, Math.max(LEAST.w, w + 2 * PAD)), Math.min(view.h, Math.max(LEAST.h, h + 2 * PAD))];
+  const inside_of = (at: number, size: number, most: number) => Math.round(Math.max(0, Math.min(at, most - size)));
+  return { x: inside_of(x + w / 2 - wide / 2, wide, view.w), y: inside_of(h > view.h ? y : y + h / 2 - tall / 2, tall, view.h), w: Math.round(wide), h: Math.round(tall) };
+}
+
+export class Hand {
+  private readonly key = "page-" + ++cards;
+  private readonly since = Date.now();
+  private over = false;
+  private finishing = false;
+  shows_dialogs = false;
+  private wake: () => void = () => {};
+
+  private seen: Look | null = null;
+  private calm = Date.now();
+  private url = "";
+
+  private session = "";
+  private region: Rect | null = null;
+  private scroll: Point = { x: 0, y: 0 };
+  private behind = false;
+  private natural: Look["view"] | null = null;
+  private view: Look["view"] = PHONE_VIEW;
+  private narrow = false;
+  private wide = false;
+  private cropped = 0;
+  private put = { card: "", at: 0 };
+  private question: { message: string; alert: boolean; answer: (yes: boolean) => void } | null = null;
+
+  private n = 0;
+  private readonly shown = new Map<number, { region: Rect; at: number }>();
+  private held: Drawn | null = null;
+  private wanted = false;
+  private watched = 0;
+
+  private inputs: Promise<unknown> = Promise.resolve();
+  private drag: Point | null = null;
+  private typed_in = "";
+
+  // a page may send a secret with its last letter, before a look sees it whole
+  private readonly drafts = new Map<string, Draft>();
+  private code_typed = "";
+  private typed_nowhere = "";
+  private user = "";
+  private password: { origin: string; value: string } | null = null;
+
+  constructor(private readonly owner: Owner, readonly why: string, readonly until: Until, private readonly scale: () => number, public full: boolean, public save: boolean, private readonly again = false) {}
+
+  async open(): Promise<string | null> {
+    const no = await this.look().catch(String);
+    if (no !== null) {
+      await this.end();
+      return no;
+    }
+    this.shows_dialogs = true;
+    void (async () => {
+      while (!this.over) {
+        const { promise, resolve } = Promise.withResolvers<undefined>();
+        this.wake = () => resolve(undefined);
+        const timer = setTimeout(this.wake, Date.now() - this.watched < WATCHED_MS ? LOOK_MS : UNSEEN_MS);
+        await promise;
+        clearTimeout(timer);
+        await this.look().catch((err: unknown) => this.over || log("a look at the page failed: " + String(err)));
+      }
+    })();
+    return null;
+  }
+
+  // a page answers nothing while a dialog of its own is open
+  private asked(): boolean {
+    this.calm = this.question === null ? this.calm : Date.now();
+    return this.question !== null && this.owner.tab?.session === this.session;
+  }
+
+  private async look(): Promise<string | null> {
+    const { tab } = this.owner;
+    const seen = tab === null || this.over || this.asked() ? null : await look(tab);
+    if (this.seen !== null && this.asked()) {
+      return await this.show(this.seen);
+    }
+    if (tab === null || seen === null || this.over) {
+      if (Date.now() - this.calm > SETTLED_MS) {
+        await this.finish("The page was closed.", true);
+      }
+      return "the page isn't there";
+    }
+    if (tab.session !== this.session) {
+      await this.leave();
+      [this.session, this.region, this.natural, this.narrow, this.wide, this.cropped] = [tab.session, null, null, false, false, 0];
+    }
+    this.notice(seen);
+    frames_of(tab).forEach((frame) => void inside(frame, "watch", 2 * UNSEEN_MS).catch(() => {}));
+    const left = { need: seen.need !== null, marked: seen.marked !== null, page: true }[this.until];
+    if (left || !seen.ready || this.url !== seen.url) {
+      this.calm = Date.now();
+    }
+    if (this.url !== seen.url || (left && this.seen?.need?.kind !== seen.need?.kind)) {
+      [this.url, this.seen] = [seen.url, seen];
+      for (const frame of frames_of(tab)) {
+        await inside(frame, "show").catch(() => {});
+      }
+      return await this.look();
+    }
+    this.seen = seen;
+    if (Date.now() - this.calm > SETTLED_MS) {
+      await this.finish("What needed the user is gone from the page.", true);
+      return null;
+    }
+    if (Date.now() - this.since > LONGEST_MS) {
+      await this.finish("The user didn't do it in " + LONGEST_MS / 3600e3 + " hours.", false);
+      return null;
+    }
+    await this.crop(tab.session, seen);
+    return await this.show(seen);
+  }
+
+  private notice({ fields }: Look): void {
+    for (const [key, draft] of this.drafts) {
+      const field = fields.find((f) => f.key === key);
+      if (field === undefined) {
+        hide_typed(draft.value, draft.secret);
+        this.drafts.delete(key);
+      } else if (field.value !== "" && field.value !== draft.value) {
+        // what a page puts there itself, such as a hash as it sends the form, isn't the user's
+        draft.editing ? this.typed(field, field.value) : draft.secret !== null && hide(field.value);
+      }
+    }
+    const boxes = fields.filter((f) => f.secret && f.one_letter).map((f) => f.value).join("");
+    if (boxes === "") {
+      hide_code(this.code_typed);
+    }
+    this.code_typed = boxes;
+    this.user = fields.find((f) => f.fill === "username" && f.value !== "")?.value ?? this.user;
+  }
+
+  private typed(field: Placed, value: string): void {
+    this.drafts.set(field.key, { value, secret: secret_of(field), editing: true });
+    this.password = field.kind === "password" ? { origin: field.origin, value } : this.password;
+  }
+
+  private async typing_ends(): Promise<void> {
+    const { tab } = this.owner;
+    if (tab !== null && [...this.drafts.values()].some((draft) => draft.editing)) {
+      const seen = await look(tab);
+      seen !== null && this.notice(seen);
+      this.drafts.forEach((draft) => (draft.editing = false));
+    }
+    hide(this.typed_nowhere);
+    this.typed_nowhere = "";
+  }
+
+  private settle(): void {
+    this.drafts.forEach(({ value, secret }) => hide_typed(value, secret));
+    hide_code(this.code_typed);
+    hide(this.typed_nowhere);
+    this.drafts.clear();
+    this.code_typed = "";
+    this.typed_nowhere = "";
+  }
+
+  private async leave(): Promise<void> {
+    const { session } = this;
+    if (session !== "") {
+      cast(session, null);
+      this.held = null;
+      await send(session, "Page.stopScreencast").catch(() => {});
+      await send(session, "Emulation.clearDeviceMetricsOverride").catch(() => {});
+    }
+  }
+
+  private async crop(session: string, seen: Look): Promise<void> {
+    this.natural ??= seen.view;
+    const rect = (this.until === "marked" ? seen.marked : seen.need?.rect) ?? null;
+    this.wide ||= !this.narrow && rect !== null && rect.w + 2 * PAD > PHONE_VIEW.w;
+    const narrow = this.full || this.wide;
+    const view = narrow ? PHONE_VIEW : this.natural;
+    const now = this.region;
+    const next = this.full || narrow !== this.narrow || (rect === null && now === null) ? { x: 0, y: 0, ...view } : rect === null ? now : region_for(rect, view);
+    if (next === null) {
+      return;
+    }
+    const outside = now === null || next.x + PAD < now.x || next.y + PAD < now.y || next.x + next.w - PAD > now.x + now.w || next.y + next.h - PAD > now.y + now.h;
+    const fits = now !== null && (Bun.deepEquals(next, now) || (narrow === this.narrow && !this.full && !outside && area(now) <= 1.5 * area(next)));
+    if (now !== null && (fits || Date.now() - this.cropped < CROP_MS)) {
+      await this.catch_up(session, now, seen.scroll);
+      return;
+    }
+    this.cropped = Date.now();
+    await send(session, "Page.stopScreencast");
+    cast(session, null);
+    [this.region, this.view, this.narrow, this.held] = [next, view, narrow, null];
+    await this.follow(session, next, seen.scroll);
+    await this.record(session, next);
+  }
+
+  private async record(session: string, region: Rect): Promise<void> {
+    this.behind = false;
+    cast(session, ({ data, sessionId, metadata }) => {
+      const [to, at] = [this.scroll, { x: Math.round(metadata.scrollOffsetX), y: Math.round(metadata.scrollOffsetY) }];
+      if (!Bun.deepEquals(at, to)) {
+        this.follow(session, region, at).catch(() => {});
+      }
+      this.held?.ack();
+      this.held = { data, region: { ...region, x: region.x + to.x - at.x, y: region.y + to.y - at.y }, at: (metadata.timestamp ?? Date.now() / 1000) * 1000, ack: () => void send(session, "Page.screencastFrameAck", { sessionId }).catch(() => {}) };
+      this.wanted && this.give();
+    });
+    await send(session, "Page.startScreencast", { format: "jpeg", quality: 80 });
+  }
+
+  // Chrome takes the part to draw from the page's top, not from what is in view
+  private async follow(session: string, { x, y, w: width, h: height }: Rect, scroll: Point): Promise<void> {
+    [this.scroll, this.behind] = [scroll, true];
+    await send(session, "Emulation.setDeviceMetricsOverride", { width: this.view.w, height: this.view.h, deviceScaleFactor: 0, mobile: false, viewport: { x: x + scroll.x, y: y + scroll.y, width, height, scale: this.scale() } });
+  }
+
+  // Chrome sends no picture by itself where it sees nothing new to draw
+  private async catch_up(session: string, region: Rect, scroll: Point): Promise<void> {
+    if (!Bun.deepEquals(scroll, this.scroll)) {
+      await this.follow(session, region, scroll);
+    } else if (this.behind) {
+      await send(session, "Page.stopScreencast");
+      await this.record(session, region);
+    }
+  }
+
+  next(): void {
+    const unseen = Date.now() - this.watched > WATCHED_MS;
+    this.watched = Date.now();
+    unseen && this.wake();
+    this.wanted = true;
+    this.give();
+  }
+
+  private give(): void {
+    if (this.held === null) {
+      return;
+    }
+    const { data, region, at, ack } = this.held;
+    this.shown.set(++this.n, { region, at });
+    this.shown.delete(this.n - FRAMES_KEPT);
+    say({ $: "frame", card: this.key, n: this.n, type: "image/jpeg", data });
+    [this.held, this.wanted] = [null, false];
+    ack();
+  }
+
+  private async show(seen: Look): Promise<string | null> {
+    const region = this.region;
+    if (region === null) {
+      return null;
+    }
+    const kind = this.until === "need" ? seen.need?.kind : undefined;
+    const site = URL.parse(seen.url)?.host ?? "";
+    const part = (at: number, size: number) => Math.round(Math.min(1, Math.max(0, at / size)) * 1000) / 1000;
+    const spots = seen.fields.filter(({ rect: r }) => has(region, { x: r.x + r.w / 2, y: r.y + r.h / 2 })).slice(0, 50).map((f) => {
+      const [x, y] = [part(f.rect.x - region.x, region.w), part(f.rect.y - region.y, region.h)];
+      return { key: f.key, kind: f.kind, label: f.label, x, y, w: part(f.rect.w, region.w), h: part(f.rect.h, region.h), focused: f.focused, ...(f.fill === null ? {} : { fill: f.fill }) };
+    });
+    const can_save = seen.fields.some((f) => f.kind === "password" && Passwords.safe(f.origin));
+    const card: Card = {
+      key: this.key, title: masked((kind === undefined ? "Needs you on " : TITLES[kind]) + site).slice(0, 200), waits: true,
+      blocks: [
+        { $: "text", text: masked(this.why) + (this.again ? "\n\nThe page was opened again, so what was typed before is gone." : "") },
+        ...(this.question === null ? [] : [
+          { $: "text" as const, text: "The page " + (this.question.alert ? "says: " : "asks: ") + this.question.message },
+          { $: "buttons" as const, buttons: this.question.alert ? [{ action: "yes", label: "OK", look: "plain" as const }] : [{ action: "yes", label: "Yes", look: "plain" as const }, { action: "no", label: "No", look: "plain" as const }] },
+        ]),
+        { $: "live", width: region.w, height: region.h, takes: ["tap", "drag", "scroll", ...(kind === "captcha" && spots.length === 0 && !this.full ? [] : ["text" as const, "key" as const])], spots },
+        { $: "buttons", buttons: [
+          ...(can_save || this.save ? [{ action: "save", label: this.save ? "Password will be saved" : "Save password", look: "plain" as const }] : []),
+          ...(this.until === "page" ? [] : [{ action: "full", label: this.full ? "Show only this part" : "Open full page", look: "plain" as const }]),
+          { action: "back", label: "Hand back", look: "plain" },
+        ] },
+      ],
+    };
+    const text = JSON.stringify(card);
+    if (text === this.put.card || Date.now() - this.put.at < PUT_MS) {
+      return null;
+    }
+    this.put = { card: text, at: Date.now() };
+    const { ok, why } = await request({ $: "card", mon: this.owner.mon, card });
+    return ok ? null : why ?? "";
+  }
+
+  is(card: string): boolean {
+    return this.key === card;
+  }
+
+  ask(message: string, alert: boolean, answer: (yes: boolean) => void): void {
+    this.question = { message: message.slice(0, 500), alert, answer };
+    this.put.at = 0;
+    this.seen === null || void this.show(this.seen);
+  }
+
+  async act(action: string): Promise<void> {
+    this.shows_dialogs &&= action !== "back";
+    if (this.question !== null && ["yes", "no", "back"].includes(action)) {
+      this.question.answer(action === "yes");
+      this.question = null;
+    }
+    await this.inputs;
+    switch (action) {
+      case "save":
+        this.save = !this.save;
+        break;
+      case "full":
+        this.full = !this.full;
+        this.cropped = 0;
+        this.url = "";
+        break;
+      case "back":
+        await this.finish("The user handed the page back.", false);
+        return;
+    }
+    this.put.at = 0;
+    remember();
+    this.wake();
+  }
+
+  input(n: number, inputs: Input[]): void {
+    this.watched = Date.now();
+    this.inputs = this.inputs.then(async () => {
+      for (const input of inputs) {
+        await this.did(n, input);
+      }
+      this.wake();
+    }).catch((err: unknown) => this.over || log("an input failed: " + String(err)));
+  }
+
+  private async did(n: number, input: Input): Promise<void> {
+    const { tab } = this.owner;
+    if (tab === null || this.over) {
+      return;
+    }
+    if (input.$ === "text" || input.$ === "key") {
+      await this.type(tab.session, input);
+      return;
+    }
+    const mouse = (type: string, at: Point, more: object = {}) => send(tab.session, "Input.dispatchMouseEvent", { type, ...at, button: "left", clickCount: 1, ...more });
+    const drawn = this.shown.get(n);
+    if (input.$ === "drag" && input.at !== "down") {
+      if (this.drag !== null && drawn !== undefined) {
+        const at = { x: drawn.region.x + input.x * drawn.region.w + this.drag.x, y: drawn.region.y + input.y * drawn.region.h + this.drag.y };
+        await mouse(input.at === "move" ? "mouseMoved" : "mouseReleased", at, { buttons: 1 });
+        this.drag = input.at === "up" ? null : this.drag;
+      }
+      return;
+    }
+    if (input.$ === "scroll") {
+      const { x, y, w, h } = this.region ?? { x: 0, y: 0, ...this.view };
+      await mouse("mouseWheel", { x: x + input.x * w, y: y + input.y * h }, { button: "none", deltaX: input.dx * w, deltaY: input.dy * h });
+      return;
+    }
+    const at = drawn === undefined ? null : await this.now_at(drawn, input);
+    if (at === null || drawn === undefined) {
+      return;
+    }
+    await this.typing_ends();
+    void mouse("mouseMoved", at, { button: "none" }).catch(() => {});
+    const down = mouse("mousePressed", at, { buttons: 1 });
+    if (input.$ === "drag") {
+      this.drag = { x: at.x - drawn.region.x - input.x * drawn.region.w, y: at.y - drawn.region.y - input.y * drawn.region.h };
+      await down;
+    } else {
+      void down.catch(() => {});
+      await mouse("mouseReleased", at);
+    }
+  }
+
+  private async now_at({ region, at }: { region: Rect; at: number }, { x, y }: Point): Promise<Point | null> {
+    const { tab } = this.owner;
+    const top = tab === null ? undefined : top_of(tab);
+    if (tab === null || top === undefined) {
+      return null;
+    }
+    const hit = await inside(top, "where_now", at, region.x + x * region.w, region.y + y * region.h);
+    if (hit === null || !hit.frame) {
+      return hit;
+    }
+    const inner = (await Promise.all(frames_of(tab).filter((f) => f !== top).map(async (frame) => ({ frame, rect: await placed(frame) }))))
+      .flatMap(({ frame, rect }) => (rect !== null && has(rect, hit) ? [{ frame, rect }] : [])).sort((a, b) => area(a.rect) - area(b.rect)).at(0);
+    if (inner === undefined) {
+      return hit;
+    }
+    const deep = await inside(inner.frame, "where_now", at, hit.x - inner.rect.x, hit.y - inner.rect.y);
+    return deep === null ? null : { x: deep.x + inner.rect.x, y: deep.y + inner.rect.y };
+  }
+
+  private async type(session: string, input: Extract<Input, { $: "text" | "key" }>): Promise<void> {
+    const field = this.seen?.fields.find((f) => f.key === input.spot);
+    if (input.spot !== undefined && (field === undefined || !(await inside(field.frame, "aim", field.key.split("_")[1], this.typed_in === field.key)))) {
+      return;
+    }
+    this.typed_in = field?.key ?? "";
+    this.draft(field, input);
+    const to = field?.frame.session ?? session;
+    const press = (key: string, code: number, text?: string) => {
+      const event = { key, code: key.length === 1 ? undefined : key, windowsVirtualKeyCode: code, text };
+      void send(to, "Input.dispatchKeyEvent", { type: text === undefined ? "rawKeyDown" : "keyDown", ...event }).catch(() => {});
+      return send(to, "Input.dispatchKeyEvent", { type: "keyUp", ...event, text: undefined });
+    };
+    if (input.$ === "key") {
+      const known = KEYS[input.key] as typeof KEYS[string] | undefined;
+      if (known !== undefined) {
+        input.key === "Enter" && await this.typing_ends();
+        await press(input.key, known.code, known.text);
+      }
+      return;
+    }
+    const letters = Array.from(input.text);
+    if (letters.length === 1 || field?.one_letter === true) {
+      for (const letter of letters) {
+        // any other sign's number is that of another key: & is ArrowUp's
+        await press(letter, /[a-z0-9 ]/i.test(letter) ? letter.toUpperCase().charCodeAt(0) : 0, letter);
+      }
+    } else {
+      await send(to, "Input.insertText", { text: input.text });
+    }
+  }
+
+  private draft(field: Placed | undefined, input: Extract<Input, { $: "text" | "key" }>): void {
+    const typed = (was: string) => (input.$ === "text" ? was + input.text : input.key === "Backspace" ? was.slice(0, -1) : was);
+    const focused = this.seen?.fields.find((f) => f.focused);
+    if (field?.one_letter === true) {
+      this.code_typed = typed(this.code_typed);
+    } else if (field !== undefined) {
+      this.typed(field, typed(this.drafts.get(field.key)?.value ?? field.value));
+    } else if (focused?.secret !== false) {
+      this.typed_nowhere = typed(this.typed_nowhere);
+    }
+  }
+
+  async finish(what: string, gone: boolean): Promise<void> {
+    const { owner, seen } = this;
+    if (this.over || this.finishing) {
+      return;
+    }
+    [this.finishing, this.shows_dialogs] = [true, false];
+    const tab = owner.tab;
+    if (!gone && tab !== null) {
+      await look(tab).then((now) => now !== null && this.notice(now)).catch(() => {});
+      frames_of(tab).forEach((frame) => void inside(frame, "wipe").catch(() => {}));
+    }
+    await this.end();
+    const saved = gone || this.until === "page" ? await this.keep() : "";
+    void keep_signed_in().catch(() => {});
+    const now = owner.tab === null ? "" : " The page is now at " + brief(seen?.url ?? "", URL_MOST) + ".";
+    void tell(owner, masked(what + saved + now + " Read it to see how it went, and go on."));
+  }
+
+  async taken(): Promise<void> {
+    await this.end();
+    this.seen?.need === null && await this.keep();
+  }
+
+  private async keep(): Promise<string> {
+    const { password } = this;
+    if (!this.save || password === null || !Passwords.safe(password.origin)) {
+      return "";
+    }
+    const why = await Passwords.save(password.origin, this.user, password.value);
+    return why === null ? " They saved the password for " + password.origin + ": sign_in fills it in from now on." : " The password couldn't be saved: " + why;
+  }
+
+  async end(): Promise<void> {
+    if (this.over) {
+      return;
+    }
+    this.over = true;
+    this.wake();
+    this.settle();
+    this.question?.answer(false);
+    this.owner.hand = null;
+    this.owner.at = Date.now();
+    remember();
+    await this.leave();
+    await request({ $: "uncard", card: this.key });
+  }
+}
+
+// Monland takes only so many in an hour, and a mon that isn't told waits for good
+async function tell(owner: Owner, text: string): Promise<void> {
+  for (;;) {
+    const { ok, why } = await request({ $: "tell", mon: owner.mon, submon: owner.submon, text });
+    if (ok || /no mon/.test(why ?? "")) {
+      return;
+    }
+    await Bun.sleep(TELL_AGAIN_MS);
+  }
+}

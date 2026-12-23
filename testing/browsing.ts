@@ -1,0 +1,245 @@
+import * as fs from "node:fs";
+import * as os from "node:os";
+import * as path from "node:path";
+import { chromium } from "playwright-core";
+import type { Card, FromExtension, Input, ToExtension, Value } from "../protocol/extension.ts";
+import { ROOT, until } from "./rig.ts";
+
+const PAGE = (title: string, body: string) => new Response("<!doctype html><meta name=viewport content='width=device-width'><title>" + title + "</title><style>body{font:16px sans-serif;margin:24px;max-width:640px}form{border:1px solid #bbb;border-radius:8px;padding:24px;width:320px;margin:40px auto}input,button{display:block;box-sizing:border-box;width:100%;margin:8px 0 16px;padding:10px;font:inherit}.boxes{display:flex;gap:8px}.boxes input{width:40px;text-align:center}</style>" + body, { headers: { "content-type": "text/html" } });
+
+const LOGIN = (to: string) => "<h1>Example Shop</h1><p>Spring offers for everyone.</p><form method=post action='" + to + "'><h2>Sign in</h2><label>Email<input type=email name=email autocomplete=username></label><label>Password<input type=password name=password autocomplete=current-password></label><button>Sign in</button></form>";
+
+const CODE = "<h1>One more step</h1><form id=f action=/home><h2>Enter the code</h2><div class=boxes>" + "<input maxlength=1 inputmode=numeric>".repeat(6) + "</div><button>Verify</button></form><script>const all=[...document.querySelectorAll('.boxes input')];all.forEach((el,k)=>{el.oninput=()=>{el.value&&all[k+1]?.focus();all.every(x=>x.value)&&setTimeout(()=>{fetch('/did?code='+all.map(x=>x.value).join('')).then(()=>f.submit())},50)}})</script>";
+
+const SLIDER = "<h1>Are you a person?</h1><div class=captcha style='width:300px;height:120px;border:1px solid #bbb;position:relative;margin:40px auto'><p style='text-align:center'>Slide to the right</p><div id=knob style='position:absolute;left:4px;bottom:8px;width:48px;height:40px;background:#26c;border-radius:6px;touch-action:none'></div></div><input type=hidden name=example-captcha-response id=answer><p id=state>not yet</p><script>let from=null;const k=document.getElementById('knob');k.onmousedown=e=>{from=e.clientX};onmousemove=e=>{if(from!==null)k.style.left=Math.max(4,Math.min(248,4+e.clientX-from))+'px'};onmouseup=()=>{from=null;if(parseFloat(k.style.left)>235){answer.value='ok';state.textContent='solved';document.querySelector('.captcha').remove()}else k.style.left='4px'}</script>";
+
+const MOVING = "<h1>News</h1><div id=ad style='height:0;background:#eee'></div><form onsubmit='event.preventDefault()'><label>Password<input type=password name=password></label><button id=right type=button>Go on</button><button id=wrong type=button>Delete it all</button></form><script>let n=0;setInterval(()=>{ad.style.height=(n++%2?0:66)+'px'},400);right.onclick=()=>fetch('/did?tap=right');wrong.onclick=()=>fetch('/did?tap=wrong')</script>";
+
+export function pages() {
+  const did: string[] = [];
+  const server: Bun.Server<undefined> = Bun.serve({
+    port: 0, hostname: "127.0.0.1",
+    async fetch(req): Promise<Response> {
+      const url = new URL(req.url);
+      const form = req.method === "POST" ? new URLSearchParams(await req.text()) : new URLSearchParams();
+      switch (url.pathname) {
+        case "/login":
+          if (req.method === "POST") {
+            did.push(form.get("email") + "\t" + form.get("password"));
+            return new Response(null, { status: 303, headers: { location: url.searchParams.get("then") ?? "/home", "set-cookie": "session=" + COOKIE + "; HttpOnly; Path=/" } });
+          }
+          return PAGE("Sign in", LOGIN("/login" + url.search));
+        case "/code": return PAGE("Your code", CODE);
+        case "/slider": return PAGE("Check", SLIDER);
+        case "/moving": return PAGE("News", MOVING);
+        case "/framed": return PAGE("Framed", "<h1>Pay with Example</h1><iframe src='http://localhost:" + server.port + "/login?then=/done' style='width:420px;height:420px;border:0'></iframe>");
+        case "/window": return PAGE("Sign in elsewhere", "<h1>Example Mail</h1><div class=captcha style='width:300px;height:80px'>Prove it with your Example account</div><button onclick=\"open('/login?then=/closes','w','width=500,height=600')\">Go on</button><script>onmessage=()=>document.querySelector('.captcha').remove()</script>");
+        case "/closes": return PAGE("Bye", "<script>opener.postMessage('in','*');close()</script>");
+        case "/done": return PAGE("Done", "<p>All set.</p><script>parent!==window&&parent.postMessage('done','*')</script>");
+        case "/did":
+          did.push(url.searchParams.get("tap") ?? "code " + url.searchParams.get("code"));
+          return new Response("ok");
+        case "/home": return PAGE("Home", (req.headers.get("cookie") ?? "").includes(COOKIE) ? "<h1>Welcome back</h1><a href=/orders>Your orders</a>" : "<h1>Welcome, stranger</h1><a href=/login>Sign in</a>");
+        case "/careless": {
+          const said = did.findLast((d) => d.includes("\t"))?.split("\t")[1] ?? "";
+          const drawn = Bun.escapeHTML(said);
+          return PAGE("Hello " + drawn, "<h1>Your password is " + drawn + "</h1><a href='/careless?p=" + encodeURIComponent(said) + "'>Again</a><button onclick='alert(document.querySelector(\"input\").value)'>Say it</button><input aria-label='" + drawn + "' value='" + drawn + "'>");
+        }
+        case "/long": return PAGE("Long", "<p>" + Array.from({ length: 4000 }, (_, k) => "word" + k).join(" ") + "</p>");
+        case "/says": {
+          const said = Bun.escapeHTML(did.findLast((d) => d.includes("\t"))?.split("\t")[1] ?? "");
+          return PAGE("Says", ({
+            field: "<input value='" + said + "'>", area: "<textarea>" + said + "</textarea>", hint: "<input placeholder='" + said + "'>", list: "<select><option>" + said + "</select>",
+            broken: "<p>" + said.slice(0, 7) + "&shy;" + said.slice(7) + "</p>", capitals: "<p style='text-transform:uppercase'>" + said + "</p>", closed: "<div id=h></div><script>h.attachShadow({mode:'closed'}).innerHTML=\"<input value='" + said + "'>\"</script>",
+            cut: "<button onclick=\"alert('" + "x".repeat(495) + said + "')\">Say it</button>",
+          } as Record<string, string>)[url.searchParams.get("how") ?? ""]);
+        }
+        case "/pin": return PAGE("Pin", "<form onsubmit='event.preventDefault()'><label>" + Bun.escapeHTML(url.searchParams.get("asks") ?? "Shop number") + "<input name=n></label><button>Go on</button></form>");
+        case "/asks": return PAGE("Asks", "<form onsubmit=\"event.preventDefault();alert('One try left');did.textContent=confirm('Pay 5 euro now?')?'paid':'not paid'\"><label>Password<input type=password></label><button>Pay</button></form><p id=did></p>");
+        case "/hashes": return PAGE("Hashes", "<form onsubmit=\"event.preventDefault();const said=p.value;p.value='5f4dcc3b5aa765d6';setTimeout(()=>location='/told?'+said,400)\"><label>Password<input type=password id=p></label><button>Go on</button></form>");
+        case "/slow":
+          did.push("slow");
+          await Bun.sleep(1500);
+          return PAGE("Slow", "<h1>At last</h1>");
+        case "/told": return PAGE("Told", "<h1>You wrote " + Bun.escapeHTML(decodeURIComponent(url.search.slice(1))) + "</h1>");
+        case "/demo": return PAGE("Demo", "<form><label>Password<input type=password value=demo></label><button>Go on</button></form>");
+        case "/scrolls": return PAGE("Scrolls", "<div style='height:2500px'></div><form><label>Password<input type=password></label></form><script>onscroll=()=>{onscroll=null;alert('Welcome')}</script>");
+        case "/twice": return PAGE("Twice", "<form onsubmit=\"event.preventDefault();confirm('Sure?')||alert('Cancelled')\"><label>Password<input type=password></label><button>Go on</button></form>");
+        case "/prompts": return PAGE("Prompts", "<button onclick=\"state.textContent='it is '+prompt('Your name?','Ann')\">Ask</button><button onclick=\"print();state.textContent='printed'\">Print</button><p id=state></p>");
+        case "/titled": return PAGE("Title ".repeat(9000), "<label>Password<input type=password></label>");
+        case "/low": return PAGE("Low", "<div style='height:1500px;background:red'></div><form style='background:lime;margin:0;width:400px;height:300px'><label>Password<input type=password name=password></label></form><div style='height:3000px;background:blue'></div>");
+        case "/form": return PAGE("Form", "<label>Name<input id=name></label><label>Size<select><option>Small<option>Large</select></label><button onclick=\"confirm('Send it?')?state.textContent='sent '+document.getElementById('name').value:state.textContent='not sent'\">Send</button><a href=/home target=_blank>Home in a new tab</a><p id=state></p>");
+        default: return PAGE("Nothing here", "<h1>Nothing here</h1>");
+      }
+    },
+  });
+  return { did, at: "http://127.0.0.1:" + server.port, stop: () => server.stop(true) };
+}
+
+export const COOKIE = "c00kie-4f1d9a";
+
+// Chrome refuses its sandbox to the root the suite runs as
+export function chrome(): string {
+  const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "chromium-")), "chromium");
+  const shell = chromium.executablePath().replace(/chromium-(\d+)\/chrome-(\w+)\/chrome$/, "chromium_headless_shell-$1/chrome-headless-shell-$2/chrome-headless-shell");
+  fs.writeFileSync(file, "#!/bin/sh\nexec '" + shell + "' --no-sandbox \"$@\"\n", { mode: 0o755 });
+  return file;
+}
+
+export function running(dir: string): number[] {
+  return fs.readdirSync("/proc").filter((pid) => {
+    try {
+      // a process Chrome starts for its pages has a --type
+      const args = fs.readFileSync("/proc/" + pid + "/cmdline", "utf8");
+      return args.includes("--user-data-dir=" + dir) && !args.includes("--type=");
+    } catch {
+      return false;
+    }
+  }).map(Number);
+}
+
+type Told = { mon: string; submon?: string; text: string };
+
+export class Browser {
+  readonly cards = new Map<string, { mon: string; card: Card }>();
+  readonly told: Told[] = [];
+  readonly asked: string[] = [];
+  readonly heard: string[] = [];
+  readonly frames = new Map<string, number>();
+  readonly secrets: Map<string, { value: string; guarded: boolean }>;
+  log = "";
+  yes = true;
+  private readonly calls = new Map<string, (out: Extract<FromExtension, { $: "result" }>["out"]) => void>();
+
+  private constructor(readonly dir: string, readonly p: Bun.Subprocess<"pipe", "pipe", "pipe">, secrets: Map<string, { value: string; guarded: boolean }>) {
+    this.secrets = secrets;
+  }
+
+  static async up({ dir = fs.mkdtempSync(path.join(os.tmpdir(), "browser-")), settings = {}, env = {}, secrets = new Map<string, { value: string; guarded: boolean }>() }: { dir?: string; settings?: Record<string, Value>; env?: Record<string, string>; secrets?: Browser["secrets"] } = {}): Promise<Browser> {
+    const p = Bun.spawn([process.execPath, path.join(ROOT, "extensions/browser/main.ts")], { cwd: dir, env: { ...process.env, ...env }, stdin: "pipe", stdout: "pipe", stderr: "pipe" });
+    const b = new Browser(dir, p, secrets);
+    const { promise, resolve } = Promise.withResolvers<undefined>();
+    void (async () => {
+      for await (const piece of p.stderr) {
+        b.log += new TextDecoder().decode(piece);
+      }
+    })();
+    void (async () => {
+      let rest = "";
+      const decoder = new TextDecoder();
+      for await (const piece of p.stdout) {
+        const lines = (rest + decoder.decode(piece, { stream: true })).split("\n");
+        rest = lines.pop() ?? "";
+        for (const line of lines) {
+          const msg: unknown = JSON.parse(line);
+          (msg as FromExtension).$ === "ready" ? resolve(undefined) : b.took(msg as FromExtension);
+        }
+      }
+    })();
+    b.send({ $: "hello", protocol: 1, data: dir, saved: [...secrets.keys()], settings: { scale: "Sharp", program: chrome(), idle: 15, ...settings } });
+    await promise;
+    return b;
+  }
+
+  send(msg: ToExtension): void {
+    void this.p.stdin.write(JSON.stringify(msg) + "\n");
+    void this.p.stdin.flush();
+  }
+
+  private took(msg: FromExtension): void {
+    const answer = (id: string, more: { ok: boolean; value?: string; why?: string }) => this.send({ $: "answer", id, ...more });
+    switch (msg.$) {
+      case "result":
+        this.heard.push(JSON.stringify(msg.out));
+        this.calls.get(msg.id)?.(msg.out);
+        return;
+      case "card":
+        this.cards.set(msg.card.key, { mon: msg.mon, card: msg.card });
+        answer(msg.id, { ok: true });
+        return;
+      case "uncard":
+        this.cards.delete(msg.card);
+        answer(msg.id, { ok: true });
+        return;
+      case "tell":
+        this.told.push(msg);
+        this.heard.push(msg.text);
+        answer(msg.id, { ok: true });
+        return;
+      case "save":
+        this.secrets.set(msg.name, msg);
+        answer(msg.id, { ok: true });
+        return;
+      case "read": {
+        const kept = this.secrets.get(msg.name);
+        kept?.guarded === true && this.asked.push(msg.name);
+        const ok = kept !== undefined && (!kept.guarded || this.yes);
+        answer(msg.id, ok ? { ok, value: kept.value } : { ok, why: kept === undefined ? "nothing is kept as " + msg.name : "the user said no" });
+        return;
+      }
+      case "frame":
+        this.frames.set(msg.card, msg.n);
+        this.send({ $: "next", card: msg.card });
+    }
+  }
+
+  async call(tool: string, input: Record<string, unknown> = {}, mon = "a", submon?: string): Promise<{ text: string; fail: boolean; imgs?: Array<{ data: string }> }> {
+    const id = crypto.randomUUID();
+    const { promise, resolve } = Promise.withResolvers<Extract<FromExtension, { $: "result" }>["out"]>();
+    this.calls.set(id, resolve);
+    this.send({ $: "call", id, tool, input, mon, submon } as ToExtension);
+    return await promise;
+  }
+
+  card(): Card {
+    const [first] = this.cards.values();
+    if (first === undefined) {
+      throw new Error("no card is shown");
+    }
+    return first.card;
+  }
+
+  live(card = this.card()) {
+    const live = card.blocks.find((b) => b.$ === "live");
+    if (live === undefined) {
+      throw new Error("the card has no live picture");
+    }
+    return live;
+  }
+
+  async sees(): Promise<void> {
+    const { key } = this.card();
+    this.frames.has(key) || this.send({ $: "next", card: key });
+    await until("a picture of " + this.card().title, () => this.frames.has(key));
+    await Bun.sleep(150);
+  }
+
+  spot(label: string) {
+    const spot = this.live().spots.find((s) => s.label === label);
+    if (spot === undefined) {
+      throw new Error("no field " + label + " in " + JSON.stringify(this.live().spots));
+    }
+    return spot;
+  }
+
+  async types(label: string, text: string): Promise<void> {
+    const { x, y, w, h, key } = this.spot(label);
+    this.input({ $: "tap", x: x + w / 2, y: y + h / 2 });
+    await until("the focus in " + label, () => this.live().spots.some((s) => s.key === key && s.focused));
+    this.input(...Array.from(text, (c): Input => ({ $: "text", text: c, spot: key })));
+  }
+
+  input(...inputs: Input[]): void {
+    const { key } = this.card();
+    this.send({ $: "input", card: key, n: this.frames.get(key) ?? 0, inputs });
+  }
+
+  act(action: string): void {
+    this.send({ $: "act", card: this.card().key, action, values: {} });
+  }
+
+  async down(): Promise<void> {
+    this.send({ $: "stop", why: "off" });
+    await this.p.exited;
+  }
+}

@@ -1,0 +1,591 @@
+import { afterAll, expect, test } from "bun:test";
+import * as fs from "node:fs";
+import * as path from "node:path";
+import type { Input } from "../../protocol/extension.ts";
+import { Browser, COOKIE, pages, running } from "../browsing.ts";
+import { until } from "../rig.ts";
+
+const up: Browser[] = [];
+
+afterAll(async () => {
+  await Promise.all(up.map((b) => b.down()));
+});
+
+async function browser(more: Parameters<typeof Browser.up>[0] = {}): Promise<Browser> {
+  const b = await Browser.up(more);
+  up.push(b);
+  return b;
+}
+
+function ref(text: string, name: string): string {
+  const at = text.split("\n").find((l) => l.includes(name));
+  return /ref=(e\d+)/.exec(at ?? "")?.[1] ?? "none";
+}
+
+function files_with(dir: string, text: string): string[] {
+  return fs.readdirSync(dir, { recursive: true, encoding: "utf8" }).filter((name) => {
+    const file = path.join(dir, name);
+    return fs.lstatSync(file).isFile() && fs.readFileSync(file).includes(text);
+  });
+}
+
+test.concurrent("a mon opens a page, fills a field, picks from a list, is told what a dialog asked and answers yes only when it says so", async () => {
+  const site = pages();
+  const b = await browser();
+  const page = (await b.call("open", { url: site.at + "/form" })).text;
+  expect(page).toStartWith(site.at + "/form\n");
+  await b.call("type", { ref: ref(page, 'textbox "Name"'), text: "Ann" });
+  expect((await b.call("type", { ref: ref(page, 'combobox "Size"'), text: "Large" })).text).toContain('combobox "Size" [expanded=false, ref=' + ref(page, 'combobox "Size"') + "]: Large");
+  expect((await b.call("click", { ref: ref(page, 'button "Send"') })).text).toContain('The page asked in a dialog: "Send it?", and was answered no.');
+  expect((await b.call("read")).text).toContain("not sent");
+  await b.call("click", { ref: ref(page, 'button "Send"'), accept: true });
+  expect((await b.call("read")).text).toContain("sent Ann");
+  expect((await b.call("click", { ref: "e999" })).fail).toBe(true);
+});
+
+test.concurrent("a tab a page opened is its mon's, who goes between them and closes one; each mon and submon has tabs of its own", async () => {
+  const site = pages();
+  const b = await browser();
+  const page = (await b.call("open", { url: site.at + "/form" })).text;
+  await Promise.all([b.call("open", { url: site.at + "/home" }, "b"), b.call("open", { url: site.at + "/long" }, "a", "s")]);
+  expect((await b.call("click", { ref: ref(page, 'link "Home in a new tab"') })).text).toContain("The page opened a new tab, and you are in it.");
+  expect((await b.call("tabs")).text).toBe('1. "Form" ' + site.at + '/form\n2. "Home" ' + site.at + "/home (you are here)");
+  expect((await b.call("tabs", { close: 2 })).text).toBe('1. "Form" ' + site.at + "/form (you are here)");
+  expect((await b.call("tabs", {}, "b")).text).toBe('1. "Home" ' + site.at + "/home (you are here)");
+  expect((await b.call("tabs", {}, "a", "s")).text).toBe('1. "Long" ' + site.at + "/long (you are here)");
+  expect((await b.call("tabs", { use: 7 })).fail).toBe(true);
+});
+
+test.concurrent("what a page says is capped and between marks no page can know, and the rest is read from where it was cut", async () => {
+  const site = pages();
+  const b = await browser();
+  await b.call("open", { url: site.at + "/long" });
+  const { text } = await b.call("read");
+  const [, mark] = /until (\w{8}):\n/.exec(text) ?? [];
+  expect(text.split(mark).length).toBe(3);
+  expect(text.length).toBeLessThan(12500);
+  expect(text).toMatch(/\(Cut: read from 12000 for the rest, \d+ characters\.\)$/);
+  expect((await b.call("read", { from: 24000 })).text).toContain("word3999");
+});
+
+test.concurrent("only web pages open: no file, no address with a sign-in in it, nor the browser's own control port, by a link either", async () => {
+  const site = pages();
+  const b = await browser();
+  for (const url of ["file:///etc/passwd", "chrome://settings", "javascript:alert(1)", "http://ann:secret@127.0.0.1/"]) {
+    expect(await b.call("open", { url })).toMatchObject({ fail: true, text: "open takes an http or https address, without a sign-in in it." });
+  }
+  await b.call("open", { url: site.at + "/home" });
+  const [profile] = fs.readdirSync(path.join(b.dir, "nobackup")).filter((x) => x.startsWith("profile-"));
+  const [port] = fs.readFileSync(path.join(b.dir, "nobackup", profile, "DevToolsActivePort"), "utf8").split("\n");
+  const { text, fail } = await b.call("open", { url: "http://127.0.0.1:" + port + "/json" });
+  expect(fail).toBe(true);
+  expect(text).not.toContain("webSocketDebuggerUrl");
+});
+
+test.concurrent("a person signs in on the card, types a code in its boxes and keeps the password: the card goes, the mon is told, and no answer, picture or log has the password, the code or a cookie", async () => {
+  const site = pages();
+  const b = await browser();
+  const [password, code] = ["Hunter2 & <co>", "419283"];
+  expect((await b.call("open", { url: site.at + "/login?then=/code" })).text).toContain("needs_user: this page asks for a sign-in.");
+  expect(b.cards.size).toBe(0);
+  expect(await b.call("hand_over", { why: "Sign in to the shop." })).toMatchObject({ fail: false });
+  expect(b.card()).toMatchObject({ title: "Sign in to " + new URL(site.at).host, waits: true });
+  expect(b.live().spots.map((s) => s.fill)).toEqual(["username", "current-password"]);
+  expect((await b.call("read")).text).toStartWith("needs_user: the user has your tab now.");
+  await b.sees();
+  b.act("save");
+  await b.types("Email", "ann@example.com");
+  await b.types("Password", password);
+  b.input({ $: "key", key: "Enter", spot: b.spot("Password").key });
+  await until("the sign-in", () => site.did.includes("ann@example.com\t" + password));
+  await until("the code's card", () => b.card().title.startsWith("Enter the code"));
+  await b.sees();
+  const [{ key, x, y, w, h }] = b.live().spots;
+  b.input({ $: "tap", x: x + w / 2, y: y + h / 2 }, { $: "text", text: code, spot: key });
+  await until("the code", () => site.did.includes("code " + code));
+  await until("the card gone and the mon told", () => b.cards.size === 0 && b.told.length === 1);
+  expect(b.told[0].text).toContain("They saved the password for " + site.at);
+
+  const careless = (await b.call("open", { url: site.at + "/careless" })).text;
+  expect(careless).toContain("Your password is [hidden]");
+  expect(await b.call("screenshot")).toMatchObject({ fail: true, text: expect.stringContaining("No picture") as string });
+  expect((await b.call("click", { ref: ref(careless, 'button "Say it"') })).text).toContain('The page said in a dialog: "[hidden]"');
+  await b.call("click", { ref: ref(careless, 'link "Again"') });
+  await b.call("tabs");
+
+  const again = (await b.call("open", { url: site.at + "/login?then=/careless" })).text;
+  expect(again).toContain("A password is saved here for ann@example.com: call sign_in");
+  b.yes = false;
+  expect(await b.call("sign_in")).toMatchObject({ fail: true, text: "the user said no" });
+  b.yes = true;
+  const filled = (await b.call("sign_in")).text;
+  expect(filled).toContain("The password of ann@example.com is filled in.");
+  expect((await b.call("screenshot")).imgs?.length).toBe(1);
+  site.did.length = 0;
+  expect((await b.call("click", { ref: ref(filled, 'button "Sign in"') })).text).toContain("Your password is [hidden]");
+  expect(site.did).toEqual(["ann@example.com\t" + password]);
+
+  await b.down();
+  for (const secret of ["Hunter2", encodeURIComponent(password), code, COOKIE]) {
+    expect(b.heard.filter((text) => text.includes(secret))).toEqual([]);
+    expect(b.log).not.toContain(secret);
+    // Chrome caches the pages themselves
+    expect(files_with(b.dir, secret).filter((file) => secret === COOKIE || !file.includes("/Cache/"))).toEqual([]);
+  }
+});
+
+test.concurrent("a restarted extension knows a saved password again, hides it once filled in, and is still signed in by a cookie that ends with the browser", async () => {
+  const site = pages();
+  const a = await browser();
+  await a.call("open", { url: site.at + "/login" });
+  await a.call("hand_over", { why: "Sign in." });
+  await a.sees();
+  a.act("save");
+  await a.types("Email", "bo@example.com");
+  await a.types("Password", "correct horse");
+  a.input({ $: "key", key: "Enter", spot: a.spot("Password").key });
+  await until("told", () => a.told.length === 1);
+  await a.down();
+  const b = await browser({ dir: a.dir, secrets: a.secrets });
+  expect((await b.call("open", { url: site.at + "/home" })).text).toContain("Welcome back");
+  const text = (await b.call("open", { url: site.at + "/login?then=/careless" })).text;
+  await b.call("sign_in", { user: "bo@example.com" });
+  expect((await b.call("click", { ref: ref(text, 'button "Sign in"') })).text).toContain("Your password is [hidden]");
+});
+
+test.concurrent("a slider is dragged on the card, and the card goes once the page has its answer", async () => {
+  const site = pages();
+  const b = await browser();
+  expect((await b.call("open", { url: site.at + "/slider" })).text).toContain("needs_user: this page asks for a captcha.");
+  await b.call("hand_over", { why: "Show you're a person." });
+  await b.sees();
+  const { width, height } = b.live();
+  const at = (x: number) => ({ x: ((width - 300) / 2 + x) / width, y: ((height - 120) / 2 + 92) / height });
+  b.input({ $: "drag", at: "down", ...at(28) });
+  for (let x = 40; x <= 280; x += 24) {
+    b.input({ $: "drag", at: "move", ...at(x) });
+    await Bun.sleep(16);
+  }
+  b.input({ $: "drag", at: "up", ...at(280) });
+  await until("the card gone and the mon told", () => b.cards.size === 0 && b.told.length === 1);
+  expect((await b.call("read")).text).toContain("solved");
+});
+
+test.concurrent("a sign-in in another site's frame is shown where it is and typed into", async () => {
+  const site = pages();
+  const b = await browser();
+  await b.call("open", { url: site.at + "/framed" });
+  await b.call("hand_over", { why: "Pay." });
+  await b.sees();
+  await b.types("Email", "cy@example.com");
+  await b.types("Password", "in a frame");
+  b.input({ $: "key", key: "Enter", spot: b.spot("Password").key });
+  await until("the sign-in", () => site.did.includes("cy@example.com\tin a frame"));
+  await until("the card gone", () => b.cards.size === 0);
+});
+
+test.concurrent("a sign-in that opens a window of its own is followed there and back", async () => {
+  const site = pages();
+  const b = await browser();
+  await b.call("open", { url: site.at + "/window" });
+  await b.call("hand_over", { why: "Go on with your account." });
+  await b.sees();
+  b.act("full");
+  await until("the whole page", () => b.live().height === 640);
+  await b.sees();
+  b.input({ $: "tap", x: 60 / 480, y: 200 / 640 });
+  await until("its window", () => b.live().spots.length === 2);
+  await b.sees();
+  await b.types("Email", "ed@example.com");
+  await b.types("Password", "in a window");
+  b.input({ $: "key", key: "Enter", spot: b.spot("Password").key });
+  await until("the card gone and the mon told", () => b.cards.size === 0 && b.told.length === 1);
+  expect((await b.call("tabs")).text).toBe('1. "Sign in elsewhere" ' + site.at + "/window (you are here)");
+});
+
+test.concurrent("a tap lands on what the person saw under it, though the page has moved since", async () => {
+  const site = pages();
+  const b = await browser();
+  await b.call("open", { url: site.at + "/moving" });
+  await b.call("hand_over", { why: "Press Go on." });
+  await b.sees();
+  for (let k = 0; k < 12; k++) {
+    const { x, y, w, h } = b.spot("Password");
+    const { height } = b.live();
+    b.input({ $: "tap", x: x + w / 2, y: y + h + 36 / height });
+    await Bun.sleep(130);
+  }
+  await Bun.sleep(200);
+  expect(site.did.filter((d) => d === "wrong")).toEqual([]);
+  expect(site.did.filter((d) => d === "right").length).toBeGreaterThan(6);
+});
+
+test.concurrent("a person who hands the page back ends the card, and what was half typed there is hidden from the mon", async () => {
+  const site = pages();
+  const b = await browser();
+  const { text } = await b.call("open", { url: site.at + "/form" });
+  expect(text).not.toContain("needs_user");
+  await b.call("hand_over", { why: "Type your name." });
+  await b.sees();
+  await b.types("Name", "Ann Example");
+  b.act("back");
+  await until("told", () => b.told.length === 1);
+  expect(b.told[0].text).toStartWith("The user handed the page back.");
+  expect(b.cards.size).toBe(0);
+  expect((await b.call("read")).text).toContain("Ann Example");
+
+  await b.call("open", { url: site.at + "/login" });
+  await b.call("hand_over", { why: "Sign in." });
+  await b.sees();
+  await b.types("Password", "half typed");
+  b.act("back");
+  await until("told", () => b.told.length === 2);
+  expect((await b.call("read")).text).not.toContain("half typed");
+});
+
+test.concurrent("a card stays while the person has scrolled its form out of view", async () => {
+  const site = pages();
+  const b = await browser();
+  await b.call("open", { url: site.at + "/low" });
+  await b.call("hand_over", { why: "Sign in." });
+  await b.sees();
+  b.act("full");
+  await until("the whole page", () => b.live().height === 640);
+  b.input(...Array.from({ length: 5 }, (): Input => ({ $: "scroll", x: 0.5, y: 0.5, dx: 0, dy: 0.5 })));
+  await until("the form out of view", () => b.live().spots.length === 0);
+  await Bun.sleep(2500);
+  expect(b.told).toEqual([]);
+  expect(b.card().title).toStartWith("Sign in to ");
+});
+
+test.concurrent("a mon that lists its tabs while a person types a password gets the word they had typed so far shown as ever once they are done", async () => {
+  const site = pages();
+  const b = await browser();
+  await b.call("open", { url: site.at + "/login" });
+  await b.call("hand_over", { why: "Sign in." });
+  await b.sees();
+  await b.types("Password", "Welcome");
+  await Bun.sleep(300);
+  expect((await b.call("tabs")).text).toContain("(you are here)");
+  b.input({ $: "text", text: "-2you", spot: b.spot("Password").key }, { $: "key", key: "Enter", spot: b.spot("Password").key });
+  await until("the mon told", () => b.told.length === 1);
+  expect(site.did).toEqual(["\tWelcome-2you"]);
+  expect((await b.call("read")).text).toContain("Welcome back");
+});
+
+test.concurrent("with Chrome killed while a person has the page, it is opened again on a new card, and a mon's next call goes on at its page", async () => {
+  const site = pages();
+  const b = await browser();
+  await b.call("open", { url: site.at + "/login" });
+  await b.call("open", { url: site.at + "/form" }, "b");
+  await b.call("hand_over", { why: "Sign in." });
+  const { key } = b.card();
+  running(b.dir).forEach((pid) => process.kill(pid, "SIGKILL"));
+  await until("a new card", () => b.cards.size === 1 && b.card().key !== key);
+  expect(JSON.stringify(b.card())).toContain("The page was opened again, so what was typed before is gone.");
+  await b.sees();
+  await b.types("Email", "di@example.com");
+  await b.types("Password", "after the crash");
+  b.input({ $: "key", key: "Enter", spot: b.spot("Password").key });
+  await until("the sign-in", () => site.did.includes("di@example.com\tafter the crash"));
+  expect((await b.call("read", {}, "b")).text).toContain("Its tab was closed, so the page was opened again");
+});
+
+test.concurrent("a new process shows an open hand-over again, one the user can go on with", async () => {
+  const site = pages();
+  const a = await browser();
+  await a.call("open", { url: site.at + "/login" });
+  await a.call("hand_over", { why: "Sign in to go on." });
+  a.p.kill("SIGKILL");
+  await a.p.exited;
+  const b = await browser({ dir: a.dir, secrets: a.secrets });
+  await until("the card", () => b.cards.size === 1);
+  expect(JSON.stringify(b.card())).toContain("Sign in to go on.");
+  expect(running(b.dir).length).toBe(1);
+  b.act("back");
+  await until("the mon told", () => b.told.length === 1);
+});
+
+test.concurrent("the browser ends with a Monland that is gone without a word", async () => {
+  const site = pages();
+  const b = await browser();
+  await b.call("open", { url: site.at + "/form" });
+  expect(running(b.dir).length).toBe(1);
+  await b.p.stdin.end();
+  await b.p.exited;
+  expect(running(b.dir)).toEqual([]);
+});
+
+test.concurrent("a tab no one used for the idle time is closed and the browser ends; the next call opens its page again and says so, and does not click or type there", async () => {
+  const site = pages();
+  const b = await browser({ settings: { idle: 0.01 } });
+  const gone = "Its tab was closed, so the page was opened again: what was typed before is gone, and so are the old refs.";
+  const first = (await b.call("open", { url: site.at + "/form" })).text;
+  for (const [tool, input, more] of [["click", { ref: ref(first, 'button "Send"') }, " Nothing was clicked."], ["type", { ref: ref(first, 'textbox "Name"'), text: "Ann" }, " Nothing was typed."], ["read", {}, ""], ["screenshot", {}, ""]] as const) {
+    await until("the browser ended", () => running(b.dir).length === 0);
+    const { text, fail } = await b.call(tool, input);
+    expect([tool, fail, text.split("\n").slice(0, 2)]).toEqual([tool, false, [site.at + "/form", gone + more]]);
+    expect(text).not.toContain("Ann");
+  }
+});
+
+test.concurrent("without a browser on the computer the user is asked before one is downloaded, and a no is told to the mon", async () => {
+  const site = pages();
+  const b = await browser({ settings: { program: "" }, env: { PATH: "/nowhere" } });
+  expect(await b.call("open", { url: site.at + "/home" })).toMatchObject({ fail: true, text: expect.stringContaining("needs_user: no Brave, Chrome, Edge or Chromium") as string });
+  await until("the card", () => b.cards.size === 1);
+  expect(b.card()).toMatchObject({ title: "Download a browser?", waits: true });
+  b.act("no");
+  await until("told", () => b.told.length === 1 && b.cards.size === 0);
+  expect(b.told[0].text).toBe("The user doesn't want a browser downloaded. Do without one.");
+});
+
+async function signs_in(b: Browser, site: ReturnType<typeof pages>, password: string, at = "/login"): Promise<void> {
+  await b.call("open", { url: site.at + at });
+  await b.call("hand_over", { why: "Sign in." });
+  await b.sees();
+  await b.types("Password", password);
+  b.input({ $: "key", key: "Enter", spot: b.spot("Password").key });
+  await until("the mon told", () => b.told.length === 1);
+}
+
+test.concurrent("a page that says a password back in a field, a hint, a list, capitals or a long dialog gives it in no text and no picture, after a restart either", async () => {
+  const site = pages();
+  const a = await browser();
+  const password = "Blue  Zebra 9";
+  await signs_in(a, site, password);
+  await a.down();
+  expect(files_with(a.dir, "Zebra").filter((file) => !file.includes("/Cache/"))).toEqual([]);
+  const b = await browser({ dir: a.dir, secrets: a.secrets });
+  for (const how of ["field", "area", "hint", "list", "broken", "capitals", "closed"]) {
+    const { text } = await b.call("open", { url: site.at + "/says?how=" + how });
+    expect([how, /zebra/i.test(text), /zebra/i.test((await b.call("read")).text)]).toEqual([how, false, false]);
+    expect([how, (await b.call("screenshot")).text]).toEqual([how, "No picture: the page shows a password or a code of the user's now. read gives its text without it."]);
+  }
+  const cut = (await b.call("open", { url: site.at + "/says?how=cut" })).text;
+  const said = (await b.call("click", { ref: ref(cut, 'button "Say it"') })).text;
+  expect(said).toContain("The page said in a dialog: ");
+  expect(said).not.toContain("Blue");
+});
+
+test.concurrent("a page that puts something else in the password's field as it sends it changes neither what is hidden nor what is saved", async () => {
+  const site = pages();
+  const b = await browser();
+  await b.call("open", { url: site.at + "/hashes" });
+  await b.call("hand_over", { why: "Sign in." });
+  await b.sees();
+  b.act("save");
+  await b.types("Password", "Blue-Zebra9");
+  b.input({ $: "key", key: "Enter", spot: b.spot("Password").key });
+  await until("the mon told", () => b.told.length === 1);
+  expect(b.told[0].text).not.toContain("Zebra");
+  expect((await b.call("read")).text).toContain('"You wrote [hidden]"');
+  expect(b.secrets.get("password for " + site.at)?.value).toBe("Blue-Zebra9");
+});
+
+test.concurrent("a password a page filled in by itself is hidden there, and spoils no other page", async () => {
+  const site = pages();
+  const b = await browser();
+  expect((await b.call("open", { url: site.at + "/demo" })).text).toContain("# [hidden]");
+  expect((await b.call("open", { url: site.at + "/told?Book%20a%20demo" })).text).toContain('"You wrote Book a demo"');
+  expect((await b.call("screenshot")).fail).toBe(false);
+});
+
+test.concurrent("the marks of typed passwords can't be read without the vault, and a damaged file of them stops nothing", async () => {
+  const site = pages();
+  const a = await browser();
+  await signs_in(a, site, "Blue-Zebra9");
+  await a.down();
+  const file = path.join(a.dir, "nobackup/hidden");
+  expect(fs.readFileSync(file, "latin1")).not.toMatch(/size|mac|kept/);
+  fs.writeFileSync(file, "x");
+  const b = await browser({ dir: a.dir, secrets: a.secrets });
+  expect((await b.call("open", { url: site.at + "/home" })).fail).toBe(false);
+  expect(b.log).toContain("the marks of passwords typed before couldn't be read");
+});
+
+test.concurrent("a field that asks for a code in other words is the user's to fill in", async () => {
+  const site = pages();
+  const b = await browser();
+  for (const [asks, needs] of [["PIN", true], ["The 6 digits we sent you", true], ["Enter the 6-digit number", true], ["digits", true], ["Number shown in your authenticator", true], ["Shop number", false], ["PIN code of your area", false]] as const) {
+    expect([asks, (await b.call("open", { url: site.at + "/pin?asks=" + encodeURIComponent(asks) })).text.includes("needs_user")]).toEqual([asks, needs]);
+  }
+});
+
+test.concurrent("a number a person typed on the card is hidden from the mon, whatever its field is called", async () => {
+  const site = pages();
+  const b = await browser();
+  await b.call("open", { url: site.at + "/pin" });
+  await b.call("hand_over", { why: "Your number, please." });
+  await b.sees();
+  await b.types("Shop number", "640518");
+  b.act("back");
+  await until("the mon told", () => b.told.length === 1);
+  const { text } = await b.call("read");
+  expect(text).toContain('textbox "Shop number"');
+  expect(text).not.toContain("640518");
+  expect((await b.call("open", { url: site.at + "/told?640-518" })).text).toContain('"You wrote [hidden]"');
+});
+
+test.concurrent("a code typed faster than the screen follows the page from box to box arrives whole", async () => {
+  const site = pages();
+  const b = await browser();
+  await b.call("open", { url: site.at + "/code" });
+  await b.call("hand_over", { why: "The code." });
+  await b.sees();
+  const [first, second] = b.live().spots;
+  const types = (spot: string, digits: string) => b.input(...Array.from(digits, (text): Input => ({ $: "text", text, spot })));
+  types(first.key, "4");
+  await until("the second box shown as the one", () => b.live().spots[1].focused);
+  types(first.key, "19");
+  types(second.key, "283");
+  await until("the code sent", () => site.did.length > 0);
+  expect(site.did).toEqual(["code 419283"]);
+});
+
+test.concurrent("a digit typed in a box the person went to by themself stays in that box", async () => {
+  const site = pages();
+  const b = await browser();
+  await b.call("open", { url: site.at + "/code" });
+  await b.call("hand_over", { why: "The code." });
+  await b.sees();
+  const spots = b.live().spots;
+  b.input({ $: "text", text: "9", spot: spots[2].key });
+  b.input({ $: "text", text: "4", spot: spots[0].key }, { $: "text", text: "1", spot: spots[0].key });
+  await until("the digits shown", () => b.live().spots[2].focused);
+  b.input({ $: "text", text: "2", spot: spots[3].key }, { $: "text", text: "8", spot: spots[3].key }, { $: "text", text: "3", spot: spots[3].key });
+  await until("the code sent", () => site.did.length > 0);
+  expect(site.did).toEqual(["code 419283"]);
+});
+
+test.concurrent("a year a person typed on the card is hidden nowhere", async () => {
+  const site = pages();
+  const b = await browser();
+  await b.call("open", { url: site.at + "/pin?asks=Year" });
+  await b.call("hand_over", { why: "Which year?" });
+  await b.sees();
+  await b.types("Year", "2024");
+  b.act("back");
+  await until("the mon told", () => b.told.length === 1);
+  expect((await b.call("open", { url: site.at + "/told?2024" })).text).toContain('"You wrote 2024"');
+});
+
+test.concurrent("what a page says and asks in a dialog is shown on the card, and answered by the person", async () => {
+  const site = pages();
+  const b = await browser();
+  await b.call("open", { url: site.at + "/asks" });
+  await b.call("hand_over", { why: "Pay." });
+  await b.sees();
+  await b.types("Password", "Hunter2");
+  b.input({ $: "key", key: "Enter", spot: b.spot("Password").key });
+  await until("what it says", () => JSON.stringify(b.card()).includes("The page says: One try left"));
+  b.act("yes");
+  await until("its question", () => JSON.stringify(b.card()).includes("The page asks: Pay 5 euro now?"));
+  b.act("save");
+  await Bun.sleep(2500);
+  expect(b.told).toEqual([]);
+  b.act("yes");
+  await until("the question gone", () => !JSON.stringify(b.card()).includes("The page asks"));
+  b.act("back");
+  b.act("back");
+  await until("the mon told", () => b.told.length > 0);
+  expect((await b.call("read")).text).toContain('"paid"');
+  expect(b.told.length).toBe(1);
+});
+
+test.concurrent("a dialog that opens as the card is made doesn't keep the card from the person", async () => {
+  const site = pages();
+  const b = await browser();
+  await b.call("open", { url: site.at + "/home" });
+  await b.call("hand_over", { why: "Look." });
+  b.act("back");
+  await until("the mon told", () => b.told.length === 1);
+  await b.call("open", { url: site.at + "/scrolls" });
+  expect((await b.call("hand_over", { why: "Sign in." })).fail).toBe(false);
+  expect(b.live().spots.map((s) => s.label)).toEqual(["Password"]);
+});
+
+test.concurrent("a page handed back in the middle of its dialogs is the mon's at once", async () => {
+  const site = pages();
+  const b = await browser();
+  await b.call("open", { url: site.at + "/twice" });
+  await b.call("hand_over", { why: "Go on." });
+  await b.sees();
+  b.input({ $: "key", key: "Enter", spot: b.spot("Password").key });
+  await until("its question", () => JSON.stringify(b.card()).includes("The page asks: Sure?"));
+  b.act("back");
+  await until("the mon told", () => b.told.length === 1);
+  expect((await b.call("read")).text).toContain('The page said in a dialog: "Cancelled".');
+});
+
+test.concurrent("a yes to a page's question for a text gives the text it proposes, and a page that prints doesn't stop", async () => {
+  const site = pages();
+  const b = await browser();
+  const page = (await b.call("open", { url: site.at + "/prompts" })).text;
+  await b.call("click", { ref: ref(page, 'button "Ask"'), accept: true });
+  expect((await b.call("read")).text).toContain('"it is Ann"');
+  await b.call("click", { ref: ref(page, 'button "Print"') });
+  expect((await b.call("read")).text).toContain('"printed"');
+});
+
+test.concurrent("a password typed on a card of the whole page is saved when the person hands it back", async () => {
+  const site = pages();
+  const b = await browser();
+  await b.call("open", { url: site.at + "/home" });
+  await b.call("hand_over", { why: "Sign in." });
+  await b.sees();
+  const tap = b.live();
+  b.input({ $: "tap", x: 40 / tap.width, y: 95 / tap.height });
+  await until("the sign-in", () => b.live().spots.length === 2);
+  await b.sees();
+  b.act("save");
+  await b.types("Password", "Blue-Zebra9");
+  b.input({ $: "key", key: "Enter", spot: b.spot("Password").key });
+  await until("signed in", () => site.did.length === 1);
+  b.act("back");
+  await until("the mon told", () => b.told.length === 1);
+  expect(b.secrets.get("password for " + site.at)?.value).toBe("Blue-Zebra9");
+});
+
+test.concurrent("a page's endless title is cut in the list of tabs and stays out of what the mon is told", async () => {
+  const site = pages();
+  const b = await browser();
+  await b.call("open", { url: site.at + "/titled" });
+  expect((await b.call("tabs")).text.length).toBeLessThan(500);
+  await b.call("hand_over", { why: "Sign in." });
+  b.act("back");
+  await until("the mon told", () => b.told.length === 1);
+  expect(b.told[0].text).toBe("The user handed the page back. The page is now at " + site.at + "/titled. Read it to see how it went, and go on.");
+});
+
+test.concurrent("the program that clicks for a mon listens on no port", async () => {
+  const site = pages();
+  const b = await browser();
+  await b.call("open", { url: site.at + "/home" });
+  const own = (pid: string) => {
+    try {
+      return fs.readFileSync("/proc/" + pid + "/environ", "utf8").split("\0").some((line) => line.startsWith("HOME=" + b.dir));
+    } catch {
+      return false;
+    }
+  };
+  const pids = () => Bun.spawnSync(["pgrep", "-f", "agent-browser"]).stdout.toString().split("\n").filter((pid) => own(pid));
+  const listens = (all: string[]) => all.some((pid) => Bun.spawnSync(["ss", "-ltnpH"]).stdout.toString().includes("pid=" + pid + ","));
+  expect([pids().length, listens(pids())]).toEqual([1, false]);
+  const [first] = pids();
+  process.kill(Number(first), "SIGKILL");
+  await until("the program gone", () => !fs.existsSync("/proc/" + first));
+  const slow = b.call("open", { url: site.at + "/slow" });
+  await until("the page asked for by a new one", () => site.did.includes("slow"));
+  expect([pids().length > 0, listens(pids())]).toEqual([true, false]);
+  await slow;
+});
+
+test.concurrent("a browser program that isn't there is named, and leaves no screen running", async () => {
+  const site = pages();
+  const b = await browser({ settings: { program: "/nowhere/chrome" } });
+  const screens = () => Bun.spawnSync(["pgrep", "-P", String(b.p.pid), "Xvfb"]).stdout.toString();
+  const { text, fail } = await b.call("open", { url: site.at + "/home" });
+  expect([fail, text]).toEqual([true, "/nowhere/chrome can't be started: see Browser program in the extension's settings."]);
+  await until("no screen", () => screens() === "");
+});
