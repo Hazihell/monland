@@ -53,7 +53,7 @@ const MON_TODO = new RegExp("^/api/mons/(" + MON_ID + ")/todo$");
 
 const HEAD = "Your todo list's open, doing and waiting items, as id|state|text, done ones left out (the todo tool changes it):";
 
-const UNREADABLE = "A later version of Monhive wrote this todo list and this one can't read it, so it can't be shown or changed.";
+const UNREADABLE = "A later version of Monland wrote this todo list and this one can't read it, so it can't be shown or changed.";
 
 const WATCHERS: Array<(whose: string) => void> = [];
 

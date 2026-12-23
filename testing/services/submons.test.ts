@@ -11,10 +11,10 @@ import type { SubmonId } from "../../lib/ids.ts";
 import type { Ev } from "../../protocol/hold.ts";
 import { mon_id, submon_id } from "../ids.ts";
 
-const mine = Submon.add({ id: submon_id("0123abcd"), name: "mine", mon: mon_id("owner1"), repo: "/repo", base: "main", branch: "monhive/mine", worktree: "/repo-mine", provider: "claude", account: "", model: "claude-haiku-7-1", effort: "low", memory: false, write: true, dir: path.join(DIR, "submons", "0123abcd"), script: null, lead: null, report: "mon", ephemeral: false }, "the first message");
+const mine = Submon.add({ id: submon_id("0123abcd"), name: "mine", mon: mon_id("owner1"), repo: "/repo", base: "main", branch: "monland/mine", worktree: "/repo-mine", provider: "claude", account: "", model: "claude-haiku-7-1", effort: "low", memory: false, write: true, dir: path.join(DIR, "submons", "0123abcd"), script: null, lead: null, report: "mon", ephemeral: false }, "the first message");
 
 test("a mon's submon tool lists only its own submons", () => {
-  expect(Submons.act(mon_id("owner1"), { action: "list" }, { as: "mon" }).text.split("\n")[0]).toBe("mine: running, branch monhive/mine");
+  expect(Submons.act(mon_id("owner1"), { action: "list" }, { as: "mon" }).text.split("\n")[0]).toBe("mine: running, branch monland/mine");
   expect(Submons.act(mon_id("other1"), { action: "list" }, { as: "mon" }).text.split("\n")[0]).toBe("You have no submons.");
 });
 
@@ -118,7 +118,7 @@ test("a finished submon is new till whoever started it is told it's done, and on
 test("a submon whose latest run a later version left in a status this one doesn't know is listed by its own status", () => {
   const s = Submon.add({ ...mine, id: submon_id("0123abce"), name: "later", mon: mon_id("owner5"), dir: path.join(DIR, "submons", "0123abce") }, "the task");
   Disk.open().query("update submon_runs set status = 'paused' where submon = ?").run(s.id);
-  expect(Submons.act(mon_id("owner5"), { action: "list" }, { as: "mon" }).text.split("\n")[0]).toBe("later: running, branch monhive/mine");
+  expect(Submons.act(mon_id("owner5"), { action: "list" }, { as: "mon" }).text.split("\n")[0]).toBe("later: running, branch monland/mine");
 });
 
 test("a lead isn't archived while this version can't read the record of a submon under it, and its stop names that submon", () => {
@@ -127,12 +127,12 @@ test("a lead isn't archived while this version can't read the record of a submon
   Submon.apply(lead.id, { seq: 1, at: 1, ev: { k: "end", ok: true, text: "Handed out." } }, () => false);
   Disk.open().query("update submons set status = 'paused' where id = ?").run(w.id);
 
-  expect(Submons.act(mon_id("owner6"), { action: "archive", name: "boss", force: true }, { as: "mon" })).toEqual({ text: "A later version of Monhive wrote its submon hand and this one can't read it, so neither is archived.", fail: true });
+  expect(Submons.act(mon_id("owner6"), { action: "archive", name: "boss", force: true }, { as: "mon" })).toEqual({ text: "A later version of Monland wrote its submon hand and this one can't read it, so neither is archived.", fail: true });
   expect(Submons.sweep(Date.now() + 30 * 864e5, 3).filter((r) => r.submon === lead.id)).toEqual([]);
   expect(Submon.get(lead.id)?.archived).toBe(false);
 
   Submon.again(lead.id, "Go on.");
-  expect(Submons.act(mon_id("owner6"), { action: "stop", name: "boss" }, { as: "mon" }).text).toStartWith("Stopped boss. Its submon hand may still be at work: a later version of Monhive wrote it and this one can't read it. ");
+  expect(Submons.act(mon_id("owner6"), { action: "stop", name: "boss" }, { as: "mon" }).text).toStartWith("Stopped boss. Its submon hand may still be at work: a later version of Monland wrote it and this one can't read it. ");
 });
 
 test("the sweep keeps a submon with a schedule a later version wrote, and the schedule", () => {

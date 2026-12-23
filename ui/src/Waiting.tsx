@@ -13,7 +13,7 @@ import {
   Alert, AlertDescription, Button, buttonVariants, Card, CardContent, Collapsible, CollapsibleContent, CollapsibleTrigger, Empty, EmptyDescription, EmptyHeader, EmptyTitle, Spinner,
 } from "./kit/kit.ts";
 import { Blocks, PROSE, short_links, Spans } from "./Markdown.tsx";
-import { note, useMonhive } from "./monhive.ts";
+import { note, useMonland } from "./monland.ts";
 import { ref_add } from "./refs.ts";
 
 type TodoWaiting = Extract<App.Waiting, { $: "todo" }>;
@@ -83,7 +83,7 @@ function Waited({ h, handled, tick }: { h: WaitingItem; handled: boolean; tick: 
 }
 
 export function Waiting(): ReactNode {
-  const team = useMonhive((s) => s.team).filter((m) => m.archived === 0);
+  const team = useMonland((s) => s.team).filter((m) => m.archived === 0);
   const live = team.flatMap((m) => m.waiting.flatMap((w): WaitingItem[] => (w.$ === "todo" ? [{ mon: m.id, name: m.name, picture: m.picture, w }] : [])));
   const [kept, setKept] = useState(() => new Map<string, WaitingItem>());
   const [ticked, setTicked] = useState(() => new Set<string>());

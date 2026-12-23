@@ -1,7 +1,7 @@
 import { afterAll, expect, test } from "bun:test";
 import * as fs from "node:fs";
 import * as path from "node:path";
-import { chat, down, fake, gate, git, model, shell, Monhive, repo, ROOT, said, SUB, tag, until, waiting, write, type Submon } from "../rig.ts";
+import { chat, down, fake, gate, git, model, shell, Monland, repo, ROOT, said, SUB, tag, until, waiting, write, type Submon } from "../rig.ts";
 
 afterAll(down);
 
@@ -17,9 +17,9 @@ async function asked(match: string): Promise<number> {
   return Math.min(...(await fake.seen(match)).map((s) => Date.parse(s.at)));
 }
 
-// its chat on claude-sub, which calls Monhive's submon tool through Claude Code
+// its chat on claude-sub, which calls Monland's submon tool through Claude Code
 test.concurrent("one with no repo starts with its mon's view, in a folder of its own, and zooms its mon's memory", async () => {
-  const k = await Monhive.up(SUB);
+  const k = await Monland.up(SUB);
   const t = tag();
   await fake.next(t + ": remember", { what: "reply", text: "Noted." });
   await k.tell(t + ": remember the heron-" + t);
@@ -39,7 +39,7 @@ test.concurrent("one with no repo starts with its mon's view, in a folder of its
 });
 
 test.concurrent("codex: one with no repo starts with its mon's view, in a folder of its own, and zooms its mon's memory", async () => {
-  const k = await Monhive.on("codex");
+  const k = await Monland.on("codex");
   const t = tag();
   await fake.next(t + ": remember", { what: "reply", text: "Noted." });
   await k.tell(t + ": remember the heron-" + t);
@@ -58,7 +58,7 @@ test.concurrent("codex: one with no repo starts with its mon's view, in a folder
 });
 
 test.concurrent("three started at once: the first at once, the others once it has begun to answer, each waking its mon once", async () => {
-  const k = await Monhive.up();
+  const k = await Monland.up();
   const t = tag();
   await fake.next(t + ": one", { what: "stall", ms: 1500 });
   const all = await k.submons({ task: t + ": one", name: "s1" }, { task: t + ": two", name: "s2" }, { task: t + ": three", name: "s3" });
@@ -74,7 +74,7 @@ test.concurrent("three started at once: the first at once, the others once it ha
 
 for (const via of ["submon", "codex"] as const) {
   test.concurrent(via + ": a review with write false works on a worktree on no branch, its edit tools denied, removed when its run ends", async () => {
-    const k = await Monhive.on(via);
+    const k = await Monland.on(via);
     const t = tag();
     const r = repo();
     const file = path.join(k.dir, "scratch", k.mon, "submons", "rv", "written-" + t);
@@ -85,13 +85,13 @@ for (const via of ["submon", "codex"] as const) {
     expect(done.log.find((x) => x.ev.k === "result")?.ev).toMatchObject({ error: true });
     await until("its worktree removed", () => !fs.existsSync(done.worktree));
     expect(fs.existsSync(file)).toBe(false);
-    expect(git(r, "branch", "--list", "monhive/rv")).toBe("");
+    expect(git(r, "branch", "--list", "monland/rv")).toBe("");
     await until("the done wake", async () => await said(k, s.woke("done:")) === 1);
   });
 }
 
 test.concurrent("one given a branch works on that new branch, its start says so, and archive removes it", async () => {
-  const k = await Monhive.up();
+  const k = await Monland.up();
   const t = tag();
   const r = repo();
   const branch = "feat/" + t + "-named";
@@ -99,7 +99,7 @@ test.concurrent("one given a branch works on that new branch, its start says so,
 
   await s.status("done");
   expect(git(s.worktree, "symbolic-ref", "--short", "HEAD")).toBe(branch);
-  expect(git(r, "branch", "--list", "monhive/nb")).toBe("");
+  expect(git(r, "branch", "--list", "monland/nb")).toBe("");
   expect(await fake.seen("branch " + branch + " in " + r + ")")).not.toEqual([]);
   await fake.next(t + ": archive", { what: "tool", calls: [["submon", { action: "archive", name: "nb" }]] });
   await k.tell(t + ": archive");
@@ -107,7 +107,7 @@ test.concurrent("one given a branch works on that new branch, its start says so,
 });
 
 test.concurrent("a Claude Code submon's own isolated helpers get their worktrees beside the submon's, from its HEAD, with the files .worktreeinclude names, none in the repo's checkout, and those that keep nothing go when its run ends", async () => {
-  const k = await Monhive.up();
+  const k = await Monland.up();
   const t = tag();
   const r = repo();
   fs.writeFileSync(path.join(r, ".gitignore"), ".env\n");
@@ -132,7 +132,7 @@ test.concurrent("a Claude Code submon's own isolated helpers get their worktrees
 });
 
 test.concurrent("a submon with no repo that made its folder a repo keeps its isolated helper's worktree in that folder, so it goes with it", async () => {
-  const k = await Monhive.up();
+  const k = await Monland.up();
   const t = tag();
   const commit = (what: string) => "git -c user.email=a@example.com -c user.name=a commit -q --allow-empty -m " + what;
   await fake.next(t + ": init", { what: "tool", calls: [["Bash", { command: "git init -q -b main . && " + commit("init") }]] });
@@ -151,17 +151,17 @@ test.concurrent("a submon with no repo that made its folder a repo keeps its iso
 });
 
 test.concurrent("a start with a task whose branch can't be made starts none of its tasks, and says why", async () => {
-  const k = await Monhive.up();
+  const k = await Monland.up();
   const t = tag();
   const r = repo();
   const linked = path.join(path.dirname(r), "linked");
   git(r, "worktree", "add", "-q", "-b", "side-" + t, linked, "main");
-  git(r, "branch", "monhive/kept", "main");
+  git(r, "branch", "monland/kept", "main");
   const fine = { task: t + ": fine", name: "fine", repo: r, base: "main" };
   const starts: Array<[Array<Record<string, unknown>>, string]> = [
-    [[fine, { task: t + ": kept", name: "kept", repo: r }], "Task 2 (\"" + t + ": kept\"): The repo has a branch monhive/kept already"],
+    [[fine, { task: t + ": kept", name: "kept", repo: r }], "Task 2 (\"" + t + ": kept\"): The repo has a branch monland/kept already"],
     [[fine, { task: t + ": invalid", repo: r, branch: "bad.." + t }], "Task 2 (\"" + t + ": invalid\"): bad.." + t + " is no valid branch name"],
-    [[fine, { task: t + ": twice", repo: r, branch: "monhive/fine" }], "Task 2 (\"" + t + ": twice\"): another of these tasks works on branch monhive/fine in this repo already: give each its own. Nothing started."],
+    [[fine, { task: t + ": twice", repo: r, branch: "monland/fine" }], "Task 2 (\"" + t + ": twice\"): another of these tasks works on branch monland/fine in this repo already: give each its own. Nothing started."],
     [[{ task: t + ": here", repo: r, branch: "feat/" + t }, { task: t + ": linked", repo: linked, branch: "feat/" + t }], "Task 2 (\"" + t + ": linked\"): another of these tasks works on branch feat/" + t + " in this repo already: give each its own. Nothing started."],
     [[{ task: t + ": parent", repo: r, branch: "feat/" + t }, { task: t + ": child", repo: r, branch: "feat/" + t + "/more" }], "Task 2 (\"" + t + ": child\"): another of these tasks works on branch feat/" + t + " in this repo, so git can't keep feat/" + t + "/more beside it: pick another name. Nothing started."],
     [[{ task: t + ": review", repo: r, write: false, branch: "feat/" + t }], "Task 1 (\"" + t + ": review\"): branch needs write true: with write false it works on no branch. Nothing started."],
@@ -175,11 +175,11 @@ test.concurrent("a start with a task whose branch can't be made starts none of i
     expect(told).toContain(why);
   }
   expect(await k.listed()).toEqual([]);
-  expect(git(r, "branch", "--format=%(refname:short)").split("\n")).toEqual(["main", "monhive/kept", "side-" + t]);
+  expect(git(r, "branch", "--format=%(refname:short)").split("\n")).toEqual(["main", "monland/kept", "side-" + t]);
 });
 
 test.concurrent("a review stopped mid-run has its worktree removed once its holder has ended", async () => {
-  const k = await Monhive.up();
+  const k = await Monland.up();
   const t = tag();
   await fake.next(t + ": review", { what: "tool", calls: [["Bash", { command: gate(t) }]] });
   const [s] = await k.submons({ task: t + ": review", name: "rs", repo: repo(), base: "main", write: false });
@@ -191,7 +191,7 @@ test.concurrent("a review stopped mid-run has its worktree removed once its hold
 });
 
 test.concurrent("one lists with its task, model and effort, and how full its context was at its latest request", async () => {
-  const k = await Monhive.up();
+  const k = await Monland.up();
   const t = tag();
   await fake.next(t + ": count the herons", { what: "reply", text: "Twelve.", used: { input: 1200, read: 30000, write: 800 } });
   const [s] = await k.submons({ task: t + ": count the herons", name: "ls", model: "haiku-7.1", effort: "low", memory: false });
@@ -202,7 +202,7 @@ test.concurrent("one lists with its task, model and effort, and how full its con
 });
 
 test.concurrent("codex: one lists with its task and model, and how full its context was at its latest request", async () => {
-  const k = await Monhive.on("codex");
+  const k = await Monland.on("codex");
   const t = tag();
   await fake.next(t + ": count the herons", { what: "reply", text: "Twelve.", used: { input: 1200, read: 30000, write: 800 } });
   const [s] = await k.submons({ task: t + ": count the herons", name: "ls", memory: false, ...model("codex") });
@@ -212,7 +212,7 @@ test.concurrent("codex: one lists with its task and model, and how full its cont
 
 for (const via of ["submon", "codex"] as const) {
   test.concurrent(via + ": one waiting out a usage limit lists as waiting on it, with its reset, till it is stopped, and not once resumed", async () => {
-    const k = await Monhive.on(via);
+    const k = await Monland.on(via);
     const t = tag();
     const reset = Date.now() + 3600e3;
     await fake.next(t + ": work", { what: "error", kind: "usage-limit", reset });
@@ -236,7 +236,7 @@ for (const via of ["submon", "codex"] as const) {
   });
 
   test.concurrent(via + ": a usage limit is waited out in its holder, and it goes on by itself at the reset", async () => {
-    const k = await Monhive.on(via);
+    const k = await Monland.on(via);
     const t = tag();
     const reset = Date.now() + 3000;
     await fake.next(t + ": work", { what: "error", kind: "usage-limit", reset });
@@ -250,7 +250,7 @@ for (const via of ["submon", "codex"] as const) {
   });
 
   test.concurrent(via + ": a long usage limit shows on its row, and the user's word that it was reset early (resume) has it ask again", async () => {
-    const k = await Monhive.on(via);
+    const k = await Monland.on(via);
     const t = tag();
     const reset = Date.now() + 3600e3;
     await fake.next(t + ": work", { what: "error", kind: "usage-limit", reset });
@@ -265,7 +265,7 @@ for (const via of ["submon", "codex"] as const) {
   });
 
   test.concurrent(via + ": one at work through a server restart goes on in the same holder, and wakes its mon once", async () => {
-    const k = await Monhive.on(via);
+    const k = await Monland.on(via);
     const t = tag();
     await fake.next(t + ": work", { what: "tool", calls: [shell(via, gate(t))] });
     await fake.next(t + "-done", { what: "reply", text: t + " finished" });
@@ -287,7 +287,7 @@ for (const via of ["submon", "codex"] as const) {
 // moves to the background as a job, once its run is over (it replies t
 // waiting) with the job at work; go lets the job end (its report's run
 // replies t job over)
-async function backgrounded(k: Monhive, t: string, more: Record<string, unknown> = {}): Promise<{ s: Submon; go: () => void }> {
+async function backgrounded(k: Monland, t: string, more: Record<string, unknown> = {}): Promise<{ s: Submon; go: () => void }> {
   const box = await k.device("box");
   await fake.next(t + ": work", { what: "tool", calls: [["shell", { device: "box", command: "echo " + t + "-bg; " + gate(t), timeout: 1 }]] });
   await fake.next(t + "-bg", { what: "reply", text: t + " waiting" });
@@ -298,7 +298,7 @@ async function backgrounded(k: Monhive, t: string, more: Record<string, unknown>
 }
 
 test.concurrent("a device's job a submon's call moved to the background reports to that submon, whose next run it starts, not to its mon", async () => {
-  const k = await Monhive.up();
+  const k = await Monland.up();
   const t = tag();
   const { s, go } = await backgrounded(k, t);
   go();
@@ -313,7 +313,7 @@ test.concurrent("a device's job a submon's call moved to the background reports 
 });
 
 test.concurrent("a submon whose device job outlasts its run wakes its mon once, after the run the job's report started, with that run's reply", async () => {
-  const k = await Monhive.up();
+  const k = await Monland.up();
   const t = tag();
   const { s, go } = await backgrounded(k, t);
   go();
@@ -323,7 +323,7 @@ test.concurrent("a submon whose device job outlasts its run wakes its mon once, 
 });
 
 test.concurrent("a message to a submon whose job for its task before still runs wakes its mon with its answer, and the job's report later with its own", async () => {
-  const k = await Monhive.up();
+  const k = await Monland.up();
   const t = tag();
   const { s, go } = await backgrounded(k, t);
   await fake.next(t + ": and", { what: "reply", text: t + " answered" });
@@ -338,7 +338,7 @@ test.concurrent("a message to a submon whose job for its task before still runs 
 });
 
 test.concurrent("an ephemeral submon whose device job outlasts its run is archived only after the run its report started, which wakes its mon", async () => {
-  const k = await Monhive.up();
+  const k = await Monland.up();
   const t = tag();
   const { s, go } = await backgrounded(k, t, { ephemeral: true });
   go();
@@ -348,9 +348,9 @@ test.concurrent("an ephemeral submon whose device job outlasts its run is archiv
   await until("archived", async () => (await s.page()).archived);
 });
 
-test.concurrent("one on an API key runs Monhive's loop, told to read a folder's instructions, and its calls of Monhive's tools, on a device and on its mon's memory, are answered; its latest request's tokens make its meter", async () => {
+test.concurrent("one on an API key runs Monland's loop, told to read a folder's instructions, and its calls of Monland's tools, on a device and on its mon's memory, are answered; its latest request's tokens make its meter", async () => {
   const model = "claude-api:haiku-7.1:low:slow";
-  const k = await Monhive.up({ vendors: "claude-api", default_model: model, summary_model: model }, ROOT, { anthropic: "sk-ant-api03-test-" + tag() });
+  const k = await Monland.up({ vendors: "claude-api", default_model: model, summary_model: model }, ROOT, { anthropic: "sk-ant-api03-test-" + tag() });
   const t = tag();
   await k.device("box");
   await fake.next(t + ": work", { what: "tool", calls: [["shell", { device: "box", command: "echo " + t + "-ran" }], ["search", { query: "heron-" + t }]] });
@@ -370,7 +370,7 @@ test.concurrent("one on an API key runs Monhive's loop, told to read a folder's 
 const FACTS = /\d+ cores, \d+% busy; memory \d+\.\d GB available of \d+\.\d GB; /;
 
 test.concurrent("the submon tool starts every task it's given, however many, and its start and list tell the computer's resources", async () => {
-  const k = await Monhive.up();
+  const k = await Monland.up();
   const t = tag();
   const names = Array.from({ length: 11 }, (_, n) => "w" + n + "-" + t);
   await fake.next(t + ": start", { what: "tool", calls: [["submon", { action: "start", tasks: names.map((name) => ({ task: t + ": " + name, name, model: "gpt-9-vega", memory: false })) }]] });
@@ -386,7 +386,7 @@ test.concurrent("the submon tool starts every task it's given, however many, and
 });
 
 test.concurrent("a mon is told to split work into submons and judge how many from the computer's resources, which each turn tells", async () => {
-  const k = await Monhive.up();
+  const k = await Monland.up();
   const t = tag();
   await k.tell(t + ": hello");
   await until("its turn", async () => (await fake.seen(t + ": hello")).length > 0);
@@ -398,7 +398,7 @@ test.concurrent("a mon is told to split work into submons and judge how many fro
 });
 
 test.concurrent("one is told the devices' skills, but not those Claude Code lists to it itself", async () => {
-  const k = await Monhive.up();
+  const k = await Monland.up();
   const t = tag();
   const d = await k.device("box", {}, { ["both-" + t]: "On the device and in Claude Code's own.", ["box-" + t]: "On the device only." });
   fs.mkdirSync(path.join(k.home, ".claude", "skills"), { recursive: true });
@@ -412,7 +412,7 @@ test.concurrent("one is told the devices' skills, but not those Claude Code list
 });
 
 test.concurrent("one on a repo whose .agents/skills Claude Code doesn't list is told where they are; on one that links them into .claude/skills it isn't", async () => {
-  const k = await Monhive.up();
+  const k = await Monland.up();
   const t = tag();
   const [apart, linked] = [repo(), repo()];
   for (const r of [apart, linked]) {

@@ -81,7 +81,7 @@ export namespace Team {
       return null;
     }
     const id = new_id();
-    db.query("insert into mons (id, name, about, picture, prompt, made) values (?, ?, ?, ?, null, 0)").run(id, "Monhive", FIRST_ABOUT, LOGO);
+    db.query("insert into mons (id, name, about, picture, prompt, made) values (?, ?, ?, ?, null, 0)").run(id, "Monland", FIRST_ABOUT, LOGO);
     return id;
   }
 
@@ -158,7 +158,7 @@ export namespace Team {
       return "A system prompt holds at most " + OWN / 1024 + " KB.";
     }
     if (claude !== was && claude !== "" && !config.claude_accounts().includes(claude)) {
-      return "No Claude account " + claude + " is signed in: run `monhive serve claude login --account " + claude + "` on the server.";
+      return "No Claude account " + claude + " is signed in: run `monland serve claude login --account " + claude + "` on the server.";
     }
     return { name, about, picture, prompt: own === default_prompt(name) ? null : own, account: claude };
   }

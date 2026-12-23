@@ -6,8 +6,8 @@ import { err_why } from "../lib/err.ts";
 import type { Part } from "../core/service/service.ts";
 import { VERSION } from "../lib/version.ts";
 
-const SET = /^--env=(MONHIVE_DIR|XDG_CONFIG_HOME)=(.+)$/;
-// "--account NAME" reads as NAME, the argument of `monhive serve claude login`
+const SET = /^--env=(MONLAND_DIR|XDG_CONFIG_HOME)=(.+)$/;
+// "--account NAME" reads as NAME, the argument of `monland serve claude login`
 const ARGS = process.argv.slice(2).filter((a) => !SET.test(a) && a !== "--account");
 const SETS = process.argv.slice(2).filter((a) => SET.test(a));
 for (const a of SETS) {
@@ -25,7 +25,7 @@ const FLAG = new Set(ARGS.filter((a) => FLAGS.includes(a)));
 
 // after the --env= given, which it reads
 const { BadSetting, DATA_DIR, ENV, take } = await import("../lib/env.ts").catch((err: unknown) => fail(err_why(err)));
-unset("MONHIVE_SERVICE", "MONHIVE_SUPERVISOR");
+unset("MONLAND_SERVICE", "MONLAND_SUPERVISOR");
 
 type Cmd = {
   use: string;
@@ -46,12 +46,12 @@ async function serve_free(): Promise<void> {
   const pid = Number(fs.existsSync(file) ? fs.readFileSync(file, "utf8") : 0);
   const up = pid > 0 && Service.ours("serve", [pid]).length > 0;
   if (up && Service.running("serve") === null) {
-    fail("a Monhive server runs here already (pid " + pid + "), not as monhive serve -d's service: stop it first.");
+    fail("a Monland server runs here already (pid " + pid + "), not as monland serve -d's service: stop it first.");
   }
 }
 
 function fail(why: string): never {
-  console.error("monhive: " + why);
+  console.error("monland: " + why);
   process.exit(1);
 }
 
@@ -63,7 +63,7 @@ function unset(...names: string[]): void {
 }
 
 function unmark_from_parent_shell(): void {
-  unset("MONHIVE_MARK", "MONHIVE_MON", "INVOCATION_ID");
+  unset("MONLAND_MARK", "MONLAND_MON", "INVOCATION_ID");
 }
 
 function refused(err: unknown): never {
@@ -73,8 +73,8 @@ function refused(err: unknown): never {
   throw err;
 }
 
-// on Windows a running monhive.exe can't be replaced, only renamed: the
-// installer leaves the one it replaced as monhive.exe.old (or .old-<n>),
+// on Windows a running monland.exe can't be replaced, only renamed: the
+// installer leaves the one it replaced as monland.exe.old (or .old-<n>),
 // removed here once it no longer runs (one still running stays till a
 // later start). Only those names: any other file beside it is the user's
 if (WIN && !BUN) {
@@ -97,7 +97,7 @@ if (WIN && !BUN) {
 async function run_here(part: Part): Promise<void> {
   not_by_sudo(part);
   const Service = await import("../core/service/service.ts");
-  if (ENV.MONHIVE_SERVICE === undefined) {
+  if (ENV.MONLAND_SERVICE === undefined) {
     Service.foreground(part);
   } else {
     Service.served(part);
@@ -115,7 +115,7 @@ function service(part: Part, run: (arg?: string) => unknown): Cmd[] {
 function not_by_sudo(cmd: string): void {
   const user = ENV.SUDO_USER;
   if (!WIN && process.getuid?.() === 0 && user !== undefined) {
-    fail("Run `monhive " + cmd + "` without sudo. To give your mons admin rights, set up passwordless sudo for " + user + ".");
+    fail("Run `monland " + cmd + "` without sudo. To give your mons admin rights, set up passwordless sudo for " + user + ".");
   }
 }
 
@@ -133,7 +133,7 @@ function plan(name: "claude" | "chatgpt", about: string): Cmd {
   ] };
 }
 
-const TREE: Cmd = { use: "monhive", about: "Monhive: open your server's address in a browser to chat", kids: [
+const TREE: Cmd = { use: "monland", about: "Monland: open your server's address in a browser to chat", kids: [
   { use: "device [url]", about: "this computer as a device of a server", url: true, run: async () => { await run_here("device"); await (await import("../core/devices/devices.ts")).run(URL_); }, kids: service("device", async () => {
     unmark_from_parent_shell();
     const Service = await import("../core/service/service.ts");
@@ -141,7 +141,7 @@ const TREE: Cmd = { use: "monhive", about: "Monhive: open your server's address 
     await (await import("../core/devices/devices.ts")).signin(URL_);
     await Service.start("device", [], admin);
   }) },
-  { use: "serve [port]", about: "your Monhive server (port 8788)", arg: PORT, run: async (port) => { await run_here("serve"); await (await import("./serve.ts")).serve(Number(port ?? 8788)); }, kids: [
+  { use: "serve [port]", about: "your Monland server (port 8788)", arg: PORT, run: async (port) => { await run_here("serve"); await (await import("./serve.ts")).serve(Number(port ?? 8788)); }, kids: [
     ...service("serve", async (port) => {
       unmark_from_parent_shell();
       await serve_free();
@@ -156,7 +156,7 @@ const TREE: Cmd = { use: "monhive", about: "Monhive: open your server's address 
     plan("chatgpt", "your ChatGPT plan (openai-sub)"),
   ] },
   { use: "hold <dir>", about: "a submon's holder (the server starts it)", arg: /^[/~]/, need: true, run: async (dir) => (await import("../core/holders/holders.ts")).Hold.main(dir ?? "") },
-  { use: "message <mon> <text>", about: "a script's message to a mon (as MONHIVE_TOKEN's mon, at MONHIVE_URL; - reads stdin)" },
+  { use: "message <mon> <text>", about: "a script's message to a mon (as MONLAND_TOKEN's mon, at MONLAND_URL; - reads stdin)" },
   { use: "notify <text> [--url U]", about: "a script's notification to your browsers" },
   { use: "submon", about: "a script's submons, as its token's mon's", kids: [
     { use: "start --task <file|->", about: "start one; --name, --model, --effort, --parts bare|view,pins,devices,skills,mcp,browser, --repo, --base, --branch, --no-write, --report none|mon, --ephemeral, --wait (print its result once done)" },
@@ -171,8 +171,8 @@ const TREE: Cmd = { use: "monhive", about: "Monhive: open your server's address 
     { use: "list", about: "the tokens" },
     { use: "revoke <id>", about: "revoke one" },
   ] },
-  { use: "update", about: "bump the Agent SDK in your Monhive clone, test it and deploy it (`monhive update help`)" },
-  { use: "version", about: "this Monhive's version", run: () => console.log("monhive " + VERSION) },
+  { use: "update", about: "bump the Agent SDK in your Monland clone, test it and deploy it (`monland update help`)" },
+  { use: "version", about: "this Monland's version", run: () => console.log("monland " + VERSION) },
   { use: "help", about: "this" },
 ] };
 
@@ -185,7 +185,7 @@ function rows(c: Cmd, head: string, depth: number): [string, string][] {
 const words = REST[0] === "-v" || REST[0] === "--version" ? ["version", ...REST.slice(1)] : [...REST];
 const help = ARGS.some((a) => HELPS.includes(a)) || ARGS.length === 0;
 let cmd = TREE;
-const trail = ["monhive"];
+const trail = ["monland"];
 while (words.length > 0) {
   const next = cmd.kids?.find((k) => key(k) === words[0]);
   if (next === undefined) {
@@ -202,8 +202,8 @@ if (daemon !== undefined) {
   trail.push("-d");
 }
 
-if (ENV.MONHIVE_SUPERVISOR !== undefined) {
-  (await import("../core/service/service.ts")).watch(ENV.MONHIVE_SUPERVISOR, part ?? undefined);
+if (ENV.MONLAND_SUPERVISOR !== undefined) {
+  (await import("../core/service/service.ts")).watch(ENV.MONLAND_SUPERVISOR, part ?? undefined);
 }
 
 const service_run = FLAG.has("--service") && trail.length === 2 && FLAG.size === 1 ? part : null;
@@ -223,7 +223,7 @@ if (scripted !== undefined) {
   const asked = HELPS.includes(raw[1] ?? "") || (scripted.kids !== undefined && HELPS.includes(raw[2] ?? ""));
   const code = asked || raw.length === 1 ? 2 : raw[0] === "token" ? (await import("../features/scripts/scripts.ts").catch(refused)).Tokens.cli(raw.slice(1)) : await (await import("../features/scripts/scripts.ts").catch(refused)).Remote.main(raw);
   if (code === 2) {
-    const all = rows(scripted, "monhive " + scripted.use, 0);
+    const all = rows(scripted, "monland " + scripted.use, 0);
     const width = Math.max(31, ...all.map(([use]) => use.length + 2));
     console.log(all.map(([use, about]) => use.padEnd(width) + about).join("\n"));
   }

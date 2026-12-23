@@ -1,3 +1,5 @@
+import "./renamed.ts";
+
 // runs before the router reads the history, so it comes first among
 // the client's imports
 
@@ -7,7 +9,7 @@ export const TOP = /^\/$/;
 // opened straight on a chat (a notification's tap, a link), the list sits
 // under it, so back lands there instead of leaving the app; once per tab
 function based(): void {
-  const KEY = "monhive.based";
+  const KEY = "monland.based";
   if (sessionStorage.getItem(KEY) !== null) {
     return;
   }

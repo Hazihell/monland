@@ -15,7 +15,7 @@ ln -s /deps/node_modules /app/node_modules
 SAN="subjectAltName=DNS:${HOSTS// /,DNS:}"
 if ! grep -qxsF "$SAN" $R/certs/san.ext; then
   rm -rf $R/certs && mkdir -p $R/certs && cd $R/certs
-  openssl req -x509 -newkey rsa:2048 -nodes -keyout ca.key -out ca.pem -days 365 -subj "/CN=Monhive test rig" 2> /dev/null
+  openssl req -x509 -newkey rsa:2048 -nodes -keyout ca.key -out ca.pem -days 365 -subj "/CN=Monland test rig" 2> /dev/null
   openssl req -newkey rsa:2048 -nodes -keyout server.key -out server.csr -subj "/CN=fake" 2> /dev/null
   echo "$SAN" > san.ext
   openssl x509 -req -in server.csr -CA ca.pem -CAkey ca.key -CAcreateserial -days 365 -extfile san.ext -out server.pem 2> /dev/null
@@ -27,28 +27,28 @@ bun /app/testing/fake/claude.ts /deps/node_modules/@anthropic-ai/claude-agent-sd
 setsid bun /app/testing/fake/server.ts $R/certs > $R/logs/fake.log 2>&1 &
 up fake.log "fake up"
 
-if [ ! -f ~/.monhive/config.json ]; then
-  mkdir -p ~/.monhive ~/.claude
-  echo '{ "vendors": "claude-sub,claude-api,openai-sub,openai-api", "default_model": "claude-sub:latest-sonnet:low:slow", "summary_model": "claude-sub:latest-haiku:low:slow" }' > ~/.monhive/config.json
-  echo '{ "anthropic": "sk-ant-api03-rig-fake-key", "openai": "sk-proj-rig-fake-key" }' > ~/.monhive/keys.json
+if [ ! -f ~/.monland/config.json ]; then
+  mkdir -p ~/.monland ~/.claude
+  echo '{ "vendors": "claude-sub,claude-api,openai-sub,openai-api", "default_model": "claude-sub:latest-sonnet:low:slow", "summary_model": "claude-sub:latest-haiku:low:slow" }' > ~/.monland/config.json
+  echo '{ "anthropic": "sk-ant-api03-rig-fake-key", "openai": "sk-proj-rig-fake-key" }' > ~/.monland/keys.json
   echo '{"claudeAiOauth":{"accessToken":"sk-ant-oat01-rig-fake","refreshToken":"sk-ant-ort01-rig-fake","expiresAt":4102444800000,"scopes":["user:inference","user:profile","user:sessions:claude_code","user:mcp_servers"],"subscriptionType":"max"}}' > ~/.claude/.credentials.json
-  monhive serve chatgpt login > $R/logs/chatgpt-login.log
+  monland serve chatgpt login > $R/logs/chatgpt-login.log
 fi
 
-setsid monhive serve 8788 > $R/logs/serve.log 2>&1 &
-up serve.log "^monhive: serving"
+setsid monland serve 8788 > $R/logs/serve.log 2>&1 &
+up serve.log "^monland: serving"
 
-mkdir -p $R/box/.config/monhive $R/box/work
-[ -f $R/box/.config/monhive/device.json ] || echo '{ "name": "box", "work": "/rig/box/work" }' > $R/box/.config/monhive/device.json
-HOME=$R/box MONHIVE_DIR=$R/box/.monhive setsid monhive device $B > $R/logs/device.log 2>&1 &
-up device.log "type this code\|^monhive device"
+mkdir -p $R/box/.config/monland $R/box/work
+[ -f $R/box/.config/monland/device.json ] || echo '{ "name": "box", "work": "/rig/box/work" }' > $R/box/.config/monland/device.json
+HOME=$R/box MONLAND_DIR=$R/box/.monland setsid monland device $B > $R/logs/device.log 2>&1 &
+up device.log "type this code\|^monland device"
 if grep -q "type this code" $R/logs/device.log; then
-  code=$(monhive serve login | grep -o '[0-9]\{6\}' | head -1)
+  code=$(monland serve login | grep -o '[0-9]\{6\}' | head -1)
   curl -s -o /dev/null -c $R/jar --data-urlencode "code=$code" $B/auth
   dt=$(grep -o 'auth?t=[^ ]*' $R/logs/device.log | cut -d= -f2)
   code=$(grep -o 'type this code: [0-9]*' $R/logs/device.log | grep -o '[0-9]*$')
   curl -s -o /dev/null -b $R/jar --data-urlencode "t=$dt" --data-urlencode "code=$code" $B/auth
-  up device.log "^monhive device"
+  up device.log "^monland device"
 fi
 
 echo "rig up: server $B, device box, fake models; logs in $R/logs"

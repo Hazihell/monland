@@ -107,14 +107,14 @@ export type Knob = { text: string; move: Move; choices: Choice[]; free: boolean 
 type Choice = { text: string; note: string | null; to: string; move: Move; here: boolean; vendor: string | null };
 export const USE_PING = 20000;
 
-export const HINT = "Message Monhive";
+export const HINT = "Message Monland";
 
 const WAIT = "compressing…";
 const SUMS = "compressing earlier messages…";
 
 const UNSENT = "Sends once connected.";
-const OLDER  = "This Monhive is older than the server: update it by running its installer again.";
-const NEWER  = "The server runs an older Monhive than this one: update it by running the installer there. Trying again every " + SLOW / 1000 + " s.";
+const OLDER  = "This Monland is older than the server: update it by running its installer again.";
+const NEWER  = "The server runs an older Monland than this one: update it by running the installer there. Trying again every " + SLOW / 1000 + " s.";
 
 function Cap(text: string): Row {
   return { $: "Cap", text };

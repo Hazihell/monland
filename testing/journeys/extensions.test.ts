@@ -5,7 +5,7 @@ import { chromium, type Browser, type BrowserContextOptions, type Locator, type 
 import type { MonId } from "../../lib/ids.ts";
 import type { Card, FromExtension } from "../../protocol/extension.ts";
 import { commit, example, kept, pids } from "../extensions.ts";
-import { chat, fake, Monhive, said, tag, until } from "../rig.ts";
+import { chat, fake, Monland, said, tag, until } from "../rig.ts";
 
 let browser: Browser;
 
@@ -20,17 +20,17 @@ afterAll(async () => {
 const PHONE: BrowserContextOptions = { viewport: { width: 412, height: 900 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true };
 const DESK: BrowserContextOptions = { viewport: { width: 1280, height: 900 } };
 
-async function open(k: Monhive, at: string, as = PHONE): Promise<Page> {
+async function open(k: Monland, at: string, as = PHONE): Promise<Page> {
   const ctx = await browser.newContext(as);
-  await ctx.addCookies([{ name: "monhive", value: k.cookie.slice("monhive=".length), url: k.url }]);
-  await ctx.addInitScript(() => ["monhive.intro", "monhive.welcomed"].forEach((x) => localStorage.setItem(x, "1")));
+  await ctx.addCookies([{ name: "monland", value: k.cookie.slice("monland=".length), url: k.url }]);
+  await ctx.addInitScript(() => ["monland.intro", "monland.welcomed"].forEach((x) => localStorage.setItem(x, "1")));
   const page = await ctx.newPage();
   page.setDefaultTimeout(15000);
   await page.goto(k.url + at);
   return page;
 }
 
-async function installed(k: Monhive, id: string, set: object = {}): Promise<string> {
+async function installed(k: Monland, id: string, set: object = {}): Promise<string> {
   const dir = example(id);
   await k.api("POST", "/api/extensions", { url: dir });
   await until("its process up", () => pids(k.dir, id).length === 1);
@@ -38,17 +38,17 @@ async function installed(k: Monhive, id: string, set: object = {}): Promise<stri
   return dir;
 }
 
-async function says(k: Monhive, id: string, line: FromExtension, waits = true): Promise<void> {
+async function says(k: Monland, id: string, line: FromExtension, waits = true): Promise<void> {
   const t = tag();
   await fake.next(t + ": go", { what: "tool", calls: [[id + "__say", { line: JSON.stringify(line), waits }]] });
   await k.tell(t + ": go");
 }
 
-async function shows(k: Monhive, id: string, card: Partial<Card> & Pick<Card, "blocks">): Promise<void> {
+async function shows(k: Monland, id: string, card: Partial<Card> & Pick<Card, "blocks">): Promise<void> {
   await says(k, id, { $: "card", id: "r", mon: k.mon as MonId, card: { key: "c", title: "Card of " + id, waits: false, ...card } });
 }
 
-function did(k: Monhive, id: string): unknown[] {
+function did(k: Monland, id: string): unknown[] {
   return kept(k.dir, id, "did").split("\n").filter(Boolean).map((line): unknown => JSON.parse(line));
 }
 
@@ -70,7 +70,7 @@ async function cut_off(box: Locator): Promise<boolean> {
 }
 
 test.concurrent("a tool that asks shows its question in the chat, saying which extension, what for and with what, and does it on a yes given there or in the waiting list, not on a no", async () => {
-  const k = await Monhive.up();
+  const k = await Monland.up();
   await installed(k, "mail");
   const [no, yes] = [tag(), tag()];
   const text = "Dear heron,\n\n" + "longword".repeat(40);
@@ -84,7 +84,7 @@ test.concurrent("a tool that asks shows its question in the chat, saying which e
   expect(await asked.getByRole("definition").allTextContents()).toEqual([text]);
   expect(await asked.getByRole("button").allTextContents()).toEqual(["No", "Yes"]);
   expect(await cut_off(asked)).toBe(false);
-  await page.getByRole("button", { name: "Monhive, Needs you" }).waitFor();
+  await page.getByRole("button", { name: "Monland, Needs you" }).waitFor();
   await press(asked.getByRole("button", { name: "No" }));
   await page.getByText(no + " not sent").waitFor();
   await asked.waitFor({ state: "detached" });
@@ -96,7 +96,7 @@ test.concurrent("a tool that asks shows its question in the chat, saying which e
   await page.getByRole("heading", { name: "Todo" }).waitFor();
   await asked.waitFor();
   await page.goto(k.url + "/");
-  await page.getByRole("link", { name: /^Monhive .*1 waiting on you/ }).waitFor();
+  await page.getByRole("link", { name: /^Monland .*1 waiting on you/ }).waitFor();
   await press(page.getByRole("link", { name: /^Waiting on you\s*1$/ }));
   await press(asked.getByRole("button", { name: "Yes" }));
   await page.getByText("Nothing waits on you").waitFor();
@@ -105,7 +105,7 @@ test.concurrent("a tool that asks shows its question in the chat, saying which e
 });
 
 test.concurrent("a double click answers one question, not the one of another mon that comes under it, and a question in an empty chat takes the place of what its mon is for", async () => {
-  const k = await Monhive.up();
+  const k = await Monland.up();
   await installed(k, "twin");
   await k.api("POST", "/api/mons", { name: "Heron", about: "Watches herons.", prompt: "You are Heron." });
   const other = ((await k.api("GET", "/api/mons")).json as { mons: Array<{ id: string; name: string }> }).mons.find((m) => m.name === "Heron")?.id ?? "";
@@ -132,7 +132,7 @@ test.concurrent("a double click answers one question, not the one of another mon
 });
 
 test.concurrent("a question moved by a card that grows above it takes no click where it lands until it has stood there", async () => {
-  const k = await Monhive.up();
+  const k = await Monland.up();
   await installed(k, "twin");
   await k.api("POST", "/api/mons", { name: "Heron", about: "Watches herons.", prompt: "You are Heron." });
   const other = ((await k.api("GET", "/api/mons")).json as { mons: Array<{ id: string; name: string }> }).mons.find((m) => m.name === "Heron")?.id ?? "";
@@ -154,7 +154,7 @@ test.concurrent("a question moved by a card that grows above it takes no click w
 });
 
 test.concurrent("a yes for always is offered where the question has one, holds from then on, and is revoked in the settings", async () => {
-  const k = await Monhive.up();
+  const k = await Monland.up();
   await installed(k, "poster");
   const ask: FromExtension = { $: "ask", id: "r", mon: k.mon as MonId, for: "send", text: "Post on a.example?", scope: "a.example" };
   const page = await open(k, "/m/" + k.mon);
@@ -177,7 +177,7 @@ test.concurrent("a yes for always is offered where the question has one, holds f
 });
 
 test.concurrent("a card shows its blocks in the chat, its button gives the extension what was filled in, and it waits on the user only while it says so", async () => {
-  const k = await Monhive.up();
+  const k = await Monland.up();
   await installed(k, "carder", { watcher: k.mon });
   const page = await open(k, "/m/" + k.mon);
   const blocks: Card["blocks"] = [
@@ -217,7 +217,7 @@ test.concurrent("a card shows its blocks in the chat, its button gives the exten
 });
 
 test.concurrent("in every frame painted as messages land, motion reduced or not, the question at the chat's end stays in its place, no message over it", async () => {
-  const k = await Monhive.up();
+  const k = await Monland.up();
   await installed(k, "calm");
   const page = await open(k, "/m/" + k.mon);
   await says(k, "calm", { $: "ask", id: "q", mon: k.mon as MonId, for: "send", text: "Post it?", scope: "wall" }, false);
@@ -255,7 +255,7 @@ test.concurrent("in every frame painted as messages land, motion reduced or not,
 });
 
 test.concurrent("what scrolls on its own in a card, a live picture or a question's long text, leaves the chat at its end", async () => {
-  const k = await Monhive.up();
+  const k = await Monland.up();
   await installed(k, "calm", { watcher: k.mon });
   const page = await open(k, "/m/" + k.mon);
   await shows(k, "calm", { title: "Page", blocks: [{ $: "text", text: "line\n\n".repeat(40) }, { $: "buttons", buttons: [{ action: "go", label: "Go on", look: "main" }] }, { $: "live", width: 400, height: 300, takes: ["scroll"], spots: [] }] });
@@ -310,7 +310,7 @@ test.concurrent("what scrolls on its own in a card, a live picture or a question
 });
 
 test.concurrent("a live picture takes taps, drags, scrolls and typed text, each on the frame it was done on, and isn't asked for while out of sight", async () => {
-  const k = await Monhive.up();
+  const k = await Monland.up();
   await installed(k, "viewer");
   const page = await open(k, "/m/" + k.mon, DESK);
   const spot = { key: "name", kind: "text" as const, label: "Name", x: 0.1, y: 0.1, w: 0.5, h: 0.2, focused: false };
@@ -361,7 +361,7 @@ test.concurrent("a live picture takes taps, drags, scrolls and typed text, each 
 });
 
 test.concurrent("an extension is installed only after saying where its code comes from and that it runs with the user's access, then set, turned off, updated and removed", async () => {
-  const k = await Monhive.up();
+  const k = await Monland.up();
   const dir = example("helper");
   const page = await open(k, "/settings");
   const confirm = async (title: string, button: string) => {
@@ -403,7 +403,7 @@ test.concurrent("an extension is installed only after saying where its code come
 });
 
 test.concurrent("a vault whose key was lost can be reset, and only then: the extension stuck on it runs again, its secret not set", async () => {
-  const k = await Monhive.up();
+  const k = await Monland.up();
   await installed(k, "locked", { token: "tok-1" });
   const page = await open(k, "/settings");
   const row = page.getByRole("button", { name: /^Example/ });

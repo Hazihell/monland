@@ -10,7 +10,7 @@ import {
   DrawerTitle, Field, FieldGroup, FieldLabel, Input, InputGroup, InputGroupAddon, InputGroupButton, InputGroupInput, Item, ItemContent, ItemDescription, Textarea,
 } from "./kit/kit.ts";
 import { useMedia } from "./media.ts";
-import { note } from "./monhive.ts";
+import { note } from "./monland.ts";
 import { Answers, ToChat, Words } from "./Waiting.tsx";
 
 type Send = (args: Record<string, unknown>) => Promise<boolean>;

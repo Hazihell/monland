@@ -13,7 +13,7 @@ import {
   Alert, AlertAction, AlertDescription, Button, Checkbox, Collapsible, CollapsibleContent, CollapsibleTrigger, FieldDescription, FieldError, Input, Item, ItemActions, ItemContent, ItemDescription, ItemTitle,
   Label, NativeSelect, NativeSelectOptGroup, NativeSelectOption,
 } from "./kit/kit.ts";
-import { holds, note } from "./monhive.ts";
+import { holds, note } from "./monland.ts";
 
 // the server's settings as it last gave them, and over them what was
 // changed here and isn't saved yet; bad: what it refused, by setting
@@ -494,7 +494,7 @@ export function Owned(): ReactNode {
       ) : null))}
       {page.profiles === null ? null : <Profiles />}
       {keys.length === 0 ? null : <Group title="Keys">{keys.map((k) => <Secret key={k.name} k={k} />)}</Group>}
-      <p className="px-4 text-sm text-muted-foreground md:px-6">Monhive version {page.release}</p>
+      <p className="px-4 text-sm text-muted-foreground md:px-6">Monland version {page.release}</p>
     </form>
   );
 }

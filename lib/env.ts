@@ -16,15 +16,15 @@ const TEXT = z.string().optional();
 const FILLED = z.string().min(1, "is empty: give it a value, or unset it").optional();
 
 const VARIABLES = z.object({
-  MONHIVE_DIR         : FILLED,
-  MONHIVE_URL         : FILLED,
-  MONHIVE_TOKEN       : TEXT,
-  MONHIVE_SERVICE     : z.enum(["serve", "device"], "needs serve or device").optional(),
-  MONHIVE_SUPERVISOR  : z.string().regex(/^[1-9]\d*$/, "needs a process id").transform(Number).optional(),
-  MONHIVE_UPDATES     : FILLED,
-  MONHIVE_SRC         : FILLED,
-  MONHIVE_INSTALL     : FILLED,
-  MONHIVE_GATE        : FILLED,
+  MONLAND_DIR         : FILLED,
+  MONLAND_URL         : FILLED,
+  MONLAND_TOKEN       : TEXT,
+  MONLAND_SERVICE     : z.enum(["serve", "device"], "needs serve or device").optional(),
+  MONLAND_SUPERVISOR  : z.string().regex(/^[1-9]\d*$/, "needs a process id").transform(Number).optional(),
+  MONLAND_UPDATES     : FILLED,
+  MONLAND_SRC         : FILLED,
+  MONLAND_INSTALL     : FILLED,
+  MONLAND_GATE        : FILLED,
   HOME                : TEXT,
   SHELL               : TEXT,
   SUDO_USER           : TEXT,
@@ -48,14 +48,14 @@ function variables(): z.infer<typeof VARIABLES> {
   return got.data;
 }
 
-export const DATA_NAMED = ENV.MONHIVE_DIR ?? "~/.monhive";
+export const DATA_NAMED = ENV.MONLAND_DIR ?? "~/.monland";
 
 export const DATA_DIR = from_home(DATA_NAMED);
 
 export const CONFIG_HOME = ENV.XDG_CONFIG_HOME || os.homedir() + "/.config";
 
 // the fixed prompts' files, which the installer writes
-export const SHARE = process.platform === "win32" ? (ENV.LOCALAPPDATA ?? os.homedir() + "\\AppData\\Local") + "\\monhive" : (ENV.XDG_DATA_HOME || os.homedir() + "/.local/share") + "/monhive";
+export const SHARE = process.platform === "win32" ? (ENV.LOCALAPPDATA ?? os.homedir() + "\\AppData\\Local") + "\\monland" : (ENV.XDG_DATA_HOME || os.homedir() + "/.local/share") + "/monland";
 
 // a leading ~ is the home folder, as in a shell; ~user is left alone
 export function from_home(p: string): string {

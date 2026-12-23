@@ -1,10 +1,11 @@
+import "./renamed.ts";
 import { create } from "zustand";
 import { parse } from "../../lib/json.ts";
 import * as Md from "../../lib/md.ts";
 
 type Ref = { id: number; label: string };
 
-const KEY = "monhive.refs.";
+const KEY = "monland.refs.";
 const LABEL = 60;
 
 function stored(): Record<string, Ref[]> {

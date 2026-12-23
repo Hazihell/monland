@@ -1,7 +1,7 @@
 // Token
 // =====
 // A script's sign-in: a token that acts as one mon, so what it may do is
-// what that mon's tools do (Scripts), nothing more. Kept in monhive.db
+// what that mon's tools do (Scripts), nothing more. Kept in monland.db
 // beside the browsers' and devices' sign-ins (Owner) as its hash only: it
 // is shown once, as it's made. A run timer's run gets one of its own (kind
 // run), made as the run starts and revoked as it ends.
@@ -24,7 +24,7 @@ const ROW: z.ZodType<Token> = z.object({ id: z.string().brand<"TokenId">(), mon:
 // token)
 const SCHEMA = "create table if not exists tokens (id text primary key, hash text not null unique, mon text not null, name text not null, kind text not null, made integer not null, used integer not null default 0, device text not null default '', login text not null default '')";
 
-const PREFIX = "monhive_";
+const PREFIX = "monland_";
 
 // a run's token outlives a run its device never reported the end of no
 // longer than this

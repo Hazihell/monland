@@ -163,7 +163,7 @@ export namespace Worktree {
   }
 
   function rebuilt(dir: string): (p: string) => boolean {
-    const set = git(dir, ["config", "--get-all", "monhive.rebuildable"]);
+    const set = git(dir, ["config", "--get-all", "monland.rebuildable"]);
     const declared = set.ok ? set.out.split("\n").map((d) => path.posix.normalize(d).replace(/^\/+|\/+$/g, "")).filter((d) => d !== "" && d !== ".") : [];
     const manifests = new Map<string, boolean>();
     const tracked = (m: string) => {

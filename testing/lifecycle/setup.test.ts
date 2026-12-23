@@ -1,12 +1,12 @@
 import { afterAll, expect, test } from "bun:test";
 import * as fs from "node:fs";
 import * as path from "node:path";
-import { down, fake, git, repo, tag, Monhive, until } from "../rig.ts";
+import { down, fake, git, repo, tag, Monland, until } from "../rig.ts";
 
 afterAll(down);
 
 // the mon sets its setup for repo's new worktrees with its submon tool
-async function set_up(k: Monhive, repo: string, command: string): Promise<void> {
+async function set_up(k: Monland, repo: string, command: string): Promise<void> {
   const t = tag();
   await fake.next(t + ": set up", { what: "tool", calls: [["submon", { action: "setup", repo, command }]] });
   await k.tell(t + ": set up");
@@ -32,10 +32,10 @@ const WAYS = [
 ] as const;
 
 test.concurrent.each(WAYS)("%s: a new worktree runs its mon's setup before the first turn, in the worktree with the repo and its path, the files .worktreeinclude names copied in first", async (_what, more) => {
-  const k = await Monhive.up();
+  const k = await Monland.up();
   const t = tag();
   const r = with_env();
-  await set_up(k, r, "echo \"$MONHIVE_REPO|$MONHIVE_WORKTREE|$PWD|$(cat .env)\" > ../setup-" + t);
+  await set_up(k, r, "echo \"$MONLAND_REPO|$MONLAND_WORKTREE|$PWD|$(cat .env)\" > ../setup-" + t);
   await fake.next(t + ": work", { what: "reply", text: "Done." });
   const s = await k.work("submon", "su", t + ": work", r, { ...more });
 
@@ -47,7 +47,7 @@ test.concurrent.each(WAYS)("%s: a new worktree runs its mon's setup before the f
 });
 
 test.concurrent("a review's worktree on no branch, made again for its next run, is set up again", async () => {
-  const k = await Monhive.up();
+  const k = await Monland.up();
   const t = tag();
   const r = repo();
   await set_up(k, r, "echo run >> ../setup-" + t);
@@ -63,7 +63,7 @@ test.concurrent("a review's worktree on no branch, made again for its next run, 
 });
 
 test.concurrent("a worktree's .worktreeinclude files are copied even with no setup command, and no other gitignored file", async () => {
-  const k = await Monhive.up();
+  const k = await Monland.up();
   const t = tag();
   const r = with_env();
   await fake.next(t + ": work", { what: "tool", calls: [["Bash", { command: "ls -a" }]] });
@@ -77,7 +77,7 @@ test.concurrent("a worktree's .worktreeinclude files are copied even with no set
 });
 
 test.concurrent.each(WAYS)("%s: a setup that fails still starts it, its first message telling it so with the setup's last lines", async (_what, more) => {
-  const k = await Monhive.up();
+  const k = await Monland.up();
   const t = tag();
   const r = repo();
   await set_up(k, r, "echo installing; echo broken-" + t + " >&2; exit 3");
@@ -93,7 +93,7 @@ test.concurrent.each(WAYS)("%s: a setup that fails still starts it, its first me
 });
 
 test.concurrent("a submon of another mon gets no setup of this mon's", async () => {
-  const k = await Monhive.up();
+  const k = await Monland.up();
   const t = tag();
   const r = repo();
   await set_up(k, r, "touch ../setup-" + t);
@@ -108,7 +108,7 @@ test.concurrent("a submon of another mon gets no setup of this mon's", async () 
 });
 
 test.concurrent("a mon starting a submon on a repo with no setup is told, in the start's result, to agree one with the user; one with no repo isn't", async () => {
-  const k = await Monhive.up();
+  const k = await Monland.up();
   const t = tag();
   const r = repo();
   const start = async (name: string, more: Record<string, string>) => {

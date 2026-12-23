@@ -217,7 +217,7 @@ export namespace Api {
       const call = before.find((c) => c.kind === "tool" && c.of === undefined);
       const last = before.findLast((r) => r.kind === "echo" && r.of !== undefined && !gone.has(r) && web(r));
       if (call !== undefined) {
-        call.of = e.of = "monhive-" + crypto.randomUUID();
+        call.of = e.of = "monland-" + crypto.randomUUID();
       } else if (last !== undefined) {
         last.text += "\n" + e.text;
         gone.add(e);
@@ -441,7 +441,7 @@ export namespace Api {
     }
   }
 
-  // the tools' notes are for this request: Monhive counts them heard as it
+  // the tools' notes are for this request: Monland counts them heard as it
   // gives them
   async function server(run: Doing): Promise<{ tools: Spec[]; notes: string[] }> {
     if (!run.ask.server) {

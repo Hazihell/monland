@@ -1,3 +1,4 @@
+import "./renamed.ts";
 import { create } from "zustand";
 import { get, parse as parsed } from "../../lib/json.ts";
 import { MON_ID } from "../../lib/ids.ts";
@@ -16,7 +17,7 @@ type Banner = { $: "note" | "stale"; text: string };
 // what the screen draws: taken from the view at most once a frame, so a
 // reply streaming in costs one render a frame however many pieces come;
 // rows are the chat's, tail what streams in and waits after them
-type Monhive = {
+type Monland = {
   signed    : "unknown" | "in" | "out";
   mon     : string;
   loaded    : boolean;
@@ -44,20 +45,20 @@ type Monhive = {
 };
 
 const MON = new RegExp("^/m/(" + MON_ID + ")");
-const LAST  = "monhive.mon";
+const LAST  = "monland.mon";
 // this browser's own: that it is signed in, the team, and each chat's last
 // screens, drawn before the link is up
-const SIGNED = "monhive.signed";
-const TEAM   = "monhive.team";
-const COPY   = "monhive.copy.";
+const SIGNED = "monland.signed";
+const TEAM   = "monland.team";
+const COPY   = "monland.copy.";
 const COPY_MOST  = 2 ** 19;
 const COPY_PARTS = 120;
 const COPY_AFTER = 2000;
 // the build a reload was made for, and how many
-const BUILD = "monhive.build";
+const BUILD = "monland.build";
 const RELOADS = 2;
-const INTRO = "monhive.intro";
-const WELCOMED = "monhive.welcomed";
+const INTRO = "monland.intro";
+const WELCOMED = "monland.welcomed";
 const OLDER = "This page is older than the server: reload it.";
 const DESK = matchMedia("(hover: hover)");
 
@@ -68,7 +69,7 @@ const v = View.view_new(MON.exec(location.pathname)?.[1] ?? localStorage.getItem
 // the chat on screen, counted read by the server while the window has focus
 const SEEN = { mon: null as string | null, at: 0, on: false, ws: null as WebSocket | null };
 
-export const useMonhive = create<Monhive>(() => ({ signed: "unknown", mon: v.mon, loaded: false, greeted: false, offline: false, team: [], rows: [], tail: [], stoppable: false, mood: "idle", timers: [], todo: [], jobs: [], cards: [], talk: null, knobs: [], mcp: [], skills: [], hearing: false, importing: null, banner: null, intro: localStorage.getItem(INTRO) === null && !new URLSearchParams(location.search).has("skip"), welcome: false }));
+export const useMonland = create<Monland>(() => ({ signed: "unknown", mon: v.mon, loaded: false, greeted: false, offline: false, team: [], rows: [], tail: [], stoppable: false, mood: "idle", timers: [], todo: [], jobs: [], cards: [], talk: null, knobs: [], mcp: [], skills: [], hearing: false, importing: null, banner: null, intro: localStorage.getItem(INTRO) === null && !new URLSearchParams(location.search).has("skip"), welcome: false }));
 
 let due = false;
 // a piece of a reply streaming in changes only the tail: the chat's rows
@@ -152,15 +153,15 @@ function draw(rows = true): void {
 }
 
 function said(text: string): Banner {
-  return { $: useMonhive.getState().banner?.$ ?? "note", text };
+  return { $: useMonland.getState().banner?.$ ?? "note", text };
 }
 
 function paint(): void {
   due = false;
   const text = v.notes.shift();
-  const body = rows_due ? View.view_body(v) : useMonhive.getState().rows;
+  const body = rows_due ? View.view_body(v) : useMonland.getState().rows;
   rows_due = false;
-  useMonhive.setState({
+  useMonland.setState({
     mon     : v.mon,
     loaded    : v.shown === v.mon,
     greeted   : v.shown === v.mon && v.on === v.mon && v.greeted,
@@ -180,7 +181,7 @@ function paint(): void {
     skills    : v.skills,
     hearing   : v.out.some((p) => p.msg.$ === "voice"),
     importing : v.importing,
-    banner    : text === undefined ? useMonhive.getState().banner : said(text),
+    banner    : text === undefined ? useMonland.getState().banner : said(text),
   });
 }
 
@@ -203,7 +204,7 @@ function hear(msg: Server): void {
       renew_due(msg.build);
     }
     if (!RENEW.due || !renew_free()) {
-      useMonhive.setState({ banner: old ? { $: "stale", text: OLDER } : { $: "note", text: msg.text } });
+      useMonland.setState({ banner: old ? { $: "stale", text: OLDER } : { $: "note", text: msg.text } });
     }
     draw();
     return;
@@ -244,14 +245,14 @@ function lost(up: boolean): void {
     void api("/api/me").then((got) => {
       if (!got.ok && got.status === 401) {
         copies_drop();
-        useMonhive.setState({ signed: "out" });
+        useMonland.setState({ signed: "out" });
       }
     });
   }
 }
 
 // whether the server knows this browser, asked till it answers: "Can't
-// reach Monhive" once it has failed for the grace offline has
+// reach Monland" once it has failed for the grace offline has
 async function me(): Promise<boolean> {
   const from = Date.now();
   let told = false;
@@ -260,7 +261,7 @@ async function me(): Promise<boolean> {
     if (!got.ok && got.status !== 401) {
       if (!told && Date.now() - from >= View.GRACE) {
         told = true;
-        note("Can't reach Monhive. Reconnecting…");
+        note("Can't reach Monland. Reconnecting…");
       }
       return null;
     }
@@ -400,7 +401,7 @@ async function renew(): Promise<void> {
   const tries = was === RENEW.due ? Number(n) : 0;
   const store = isSecureContext && "caches" in window ? window.caches : null;
   const keys = (await store?.keys().catch(() => [])) ?? [];
-  await Promise.all(store === null ? [] : keys.filter((k) => k.startsWith("monhive-shell")).map((k) => store.delete(k)));
+  await Promise.all(store === null ? [] : keys.filter((k) => k.startsWith("monland-shell")).map((k) => store.delete(k)));
   if (tries > 0) {
     await fetch("/", { cache: "reload" }).catch(() => null);
   }
@@ -416,20 +417,20 @@ async function renew(): Promise<void> {
 // the importer, offered once on a computer to a chat that has only its
 // opening message, after the intro
 function welcome(): void {
-  if (localStorage.getItem(WELCOMED) === null && !useMonhive.getState().intro && DESK.matches && v.pick !== null && v.shown === v.mon && v.parts.length === View.OPENING && v.importing === null) {
+  if (localStorage.getItem(WELCOMED) === null && !useMonland.getState().intro && DESK.matches && v.pick !== null && v.shown === v.mon && v.parts.length === View.OPENING && v.importing === null) {
     localStorage.setItem(WELCOMED, "1");
-    useMonhive.setState({ welcome: true });
+    useMonland.setState({ welcome: true });
   }
 }
 
 export function welcomed(): void {
-  useMonhive.setState({ welcome: false });
+  useMonland.setState({ welcome: false });
 }
 
 // the intro played, or was skipped: once per browser
 export function intro_end(): void {
   localStorage.setItem(INTRO, "1");
-  useMonhive.setState({ intro: false });
+  useMonland.setState({ intro: false });
   welcome();
 }
 
@@ -448,12 +449,12 @@ export async function boot(go: (url: string) => void): Promise<void> {
   // signed in as the page or this browser knows, else as /api/me says
   if (PAGE.signed === "out" || (PAGE.signed === undefined && localStorage.getItem(SIGNED) === null && !(await me()))) {
     copies_drop();
-    useMonhive.setState({ signed: "out" });
+    useMonland.setState({ signed: "out" });
     return;
   }
   localStorage.setItem(SIGNED, "1");
   copy_draw();
-  useMonhive.setState({ signed: "in" });
+  useMonland.setState({ signed: "in" });
   draw();
   void push_keep();
   push_clear();
@@ -549,14 +550,14 @@ export function import_flow(): void {
 
 // signed out: nothing of the session stays in this browser
 export function signed_out(): void {
-  Object.keys(localStorage).filter((k) => k.startsWith("monhive.") && k !== "monhive.look" && k !== "monhive.notify" && k !== INTRO).forEach((k) => localStorage.removeItem(k));
+  Object.keys(localStorage).filter((k) => k.startsWith("monland.") && k !== "monland.look" && k !== "monland.notify" && k !== INTRO).forEach((k) => localStorage.removeItem(k));
   location.assign("/");
 }
 
 export function note(text: string): void {
-  useMonhive.setState({ banner: said(text) });
+  useMonland.setState({ banner: said(text) });
 }
 
 export function noted(): void {
-  useMonhive.setState({ banner: null });
+  useMonland.setState({ banner: null });
 }

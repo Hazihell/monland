@@ -1,7 +1,7 @@
 import { afterAll, expect, test } from "bun:test";
 import * as fs from "node:fs";
 import * as path from "node:path";
-import { chat, down, fake, Monhive, procs, repo, tag, until, VIAS } from "../rig.ts";
+import { chat, down, fake, Monland, procs, repo, tag, until, VIAS } from "../rig.ts";
 
 afterAll(down);
 
@@ -13,8 +13,8 @@ function results(log: Log, text: string): Log {
 }
 
 for (const via of VIAS) {
-  test.concurrent(via + ": Monhive's shell runs on a device, in its mon's scratch folder there", async () => {
-    const k = await Monhive.on(via);
+  test.concurrent(via + ": Monland's shell runs on a device, in its mon's scratch folder there", async () => {
+    const k = await Monland.on(via);
     const t = tag();
     const box = await k.device("box");
     const mine = path.join(box.scratch, k.mon);
@@ -28,8 +28,8 @@ for (const via of VIAS) {
     expect(ran[0].ev.text).toStartWith(mine + "\n" + t + "-ran\n(exit 0 in ");
   });
 
-  test.concurrent(via + ": Monhive's search finds its mon's chat", async () => {
-    const k = await Monhive.on(via);
+  test.concurrent(via + ": Monland's search finds its mon's chat", async () => {
+    const k = await Monland.on(via);
     const t = tag();
     await fake.next(t + ": remember", { what: "reply", text: "Noted." });
     await k.tell(t + ": remember the heron-" + t);
@@ -43,7 +43,7 @@ for (const via of VIAS) {
   });
 
   test.concurrent(via + ": a server killed in the middle of its shell call on a device gives it the result once it's back, the command run once", async () => {
-    const k = await Monhive.on(via);
+    const k = await Monland.on(via);
     const t = tag();
     const box = await k.device("box");
     const go = path.join(box.home, "go-" + t);
@@ -68,10 +68,10 @@ for (const via of VIAS) {
 }
 
 test.concurrent("a chain of messages between two mons goes on as long as they send them", async () => {
-  const k = await Monhive.up();
+  const k = await Monland.up();
   const t = tag();
   const other = ((await k.api("POST", "/api/mons", { name: "Other", about: "Another mon.", prompt: "You are Other." })).json as { mon: { id: string } }).mon.id;
-  const to = (n: number) => (n % 2 === 1 ? "Other" : "Monhive");
+  const to = (n: number) => (n % 2 === 1 ? "Other" : "Monland");
   await fake.next(t + ": start the chain", { what: "tool", calls: [["message", { mon: "Other", text: t + "-m1" }]] });
   for (let n = 1; n < 7; n++) {
     await fake.next(t + "-m" + n, { what: "tool", calls: [["message", { mon: to(n + 1), text: t + "-m" + (n + 1) }]] });

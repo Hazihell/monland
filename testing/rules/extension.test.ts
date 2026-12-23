@@ -12,7 +12,7 @@ test("a manifest's tools and settings get the defaults left out", () => {
 });
 
 test("a manifest is refused by the first thing wrong for its author: another protocol before what else it says, else each field and why", () => {
-  expect(read({ protocol: 3, parts: [] })).toBe("it speaks extension protocol 3 and this Monhive speaks 1: update Monhive");
+  expect(read({ protocol: 3, parts: [] })).toBe("it speaks extension protocol 3 and this Monland speaks 1: update Monland");
   expect(read({ tools: [{ name: "t", info: "T.", input: {}, ask: "send" }] })).toBe('its extension.json is wrong: tools.0: Unrecognized key: "ask"');
   expect(read({ tools: [{ name: "t", info: "T.", input: {}, asks: "money", rerun: true }] })).toBe("its extension.json is wrong: tools.0: a tool that asks can't rerun: a yes is for one run");
   expect(read({ id: "../a" })).toBe("its extension.json is wrong: id: an id is 1 to 30 lowercase letters, digits and dashes, a letter first");

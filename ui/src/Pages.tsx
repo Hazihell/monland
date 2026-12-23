@@ -16,7 +16,7 @@ import {
   Alert, AlertAction, AlertTitle, Badge, Button, buttonVariants, Item, ItemContent, ItemDescription, ItemMedia, ItemTitle, Tabs, TabsList, TabsTrigger,
   ToggleGroup, ToggleGroupItem,
 } from "./kit/kit.ts";
-import { MOODS, mood_of, show, useMonhive, submon_mood, submons_said } from "./monhive.ts";
+import { MOODS, mood_of, show, useMonland, submon_mood, submons_said } from "./monland.ts";
 import { Minis, type Mini } from "./Minis.tsx";
 import { submon_seed } from "./Submons.tsx";
 import { Context, Heading, RunList, Todos, useContext } from "./Panel.tsx";
@@ -44,7 +44,7 @@ function minis_of(submons: SubmonRow[]): Mini[] {
 // reader hears said, and the line under its name holds its last words;
 // beside its name, its submons'
 function MonItem({ m, side }: { m: App.MonRow; side: boolean }): ReactNode {
-  const mood = useMonhive((s) => mood_of(m, s));
+  const mood = useMonland((s) => mood_of(m, s));
   const said = m.last === "" ? m.about : m.last;
   const pop = usePop(m.unread);
   const submons = m.submons ?? [];
@@ -66,10 +66,10 @@ function MonItem({ m, side }: { m: App.MonRow; side: boolean }): ReactNode {
 const COUNT = "ms-auto h-6 min-w-6 px-1.5 font-bold tabular-nums";
 
 function Waits({ side }: { side: boolean }): ReactNode {
-  const n = useMonhive((s) => s.team.reduce((sum, m) => sum + (m.archived === 0 ? m.waiting.length : 0), 0));
+  const n = useMonland((s) => s.team.reduce((sum, m) => sum + (m.archived === 0 ? m.waiting.length : 0), 0));
   const pop = usePop(n);
   const path = useLocation().pathname;
-  const any = useMonhive((s) => s.team.some((m) => m.archived === 0));
+  const any = useMonland((s) => s.team.some((m) => m.archived === 0));
   return (
     <Item size="xs" className={cn("mx-[calc(var(--gut,0px)+0.375rem)] mb-1 w-auto flex-nowrap gap-3 pe-3.75 text-base font-semibold active:bg-muted", side ? "ps-2.25 aria-[current=page]:bg-muted" : "ps-2", n === 0 && "text-dim")} render={<Link to="/waiting" aria-current={side && path === "/" && any ? "page" : undefined} />}>
       <ItemMedia className={cn(side ? "w-14" : "w-17", n > 0 && "text-act-ink")}><HandPalmIcon size={22} /></ItemMedia>
@@ -84,13 +84,13 @@ const PLACE = cn(buttonVariants({ variant: "outline", size: "icon-lg" }), "aria-
 // the home screen: every mon with what it does now and its last words;
 // on a wide screen, the list beside the open chat
 export function Mons({ side = false }: { side?: boolean }): ReactNode {
-  const team = useMonhive((s) => s.team).filter((m) => m.archived === 0);
+  const team = useMonland((s) => s.team).filter((m) => m.archived === 0);
   return (
     <section className={side ? "flex h-full flex-col" : "page"}>
       <header className={cn("head", side && "pl-21")}>
         <h1>Mons</h1>
         <Link to="/new" className={PLACE} aria-label="New mon"><PlusIcon weight="bold" className="size-5" /></Link>
-        <Link to="/settings" className={PLACE} aria-label="Monhive's settings"><GearSixIcon className="size-5" /></Link>
+        <Link to="/settings" className={PLACE} aria-label="Monland's settings"><GearSixIcon className="size-5" /></Link>
       </header>
       <Waits side={side} />
       <div className="scroll grid grid-cols-[auto_minmax(0,1fr)_auto] content-start gap-x-3">
@@ -115,7 +115,7 @@ function useHold(mon: string): void {
 // what goes on for one mon without the owner: its submons, background
 // jobs and timers
 export function Running({ mon }: { mon: string }): ReactNode {
-  const name = useMonhive((s) => s.team.find((m) => m.id === mon)?.name ?? "");
+  const name = useMonland((s) => s.team.find((m) => m.id === mon)?.name ?? "");
   useHold(mon);
   return (
     <section className="page">
@@ -130,7 +130,7 @@ export function Running({ mon }: { mon: string }): ReactNode {
 }
 
 export function Todo({ mon }: { mon: string }): ReactNode {
-  const name = useMonhive((s) => s.team.find((m) => m.id === mon)?.name ?? "");
+  const name = useMonland((s) => s.team.find((m) => m.id === mon)?.name ?? "");
   const waiting = useWaiting(mon);
   useHold(mon);
   return (
@@ -155,7 +155,7 @@ function pin_note(pin: Pin, names: Map<string, string>): ReactNode {
 }
 
 export function MemoryHead({ mon, at }: { mon: string; at: "pins" | "view" | "tree" }): ReactNode {
-  const name = useMonhive((s) => s.team.find((m) => m.id === mon)?.name ?? "");
+  const name = useMonland((s) => s.team.find((m) => m.id === mon)?.name ?? "");
   return (
     <>
       <header className="head">
@@ -182,7 +182,7 @@ type Scope = MonId | "" | null;
 // shared or held for some mons, shown all or one scope's (filter: null
 // for all, "" for the shared ones, else a mon's id)
 export function Memory({ mon }: { mon: string }): ReactNode {
-  const team = useMonhive((s) => s.team);
+  const team = useMonland((s) => s.team);
   const [pins, setPins] = useState<Pin[] | null | undefined>(undefined);
   const [filter, setFilter] = useState<Scope>(null);
   const names = new Map(team.map((m) => [m.id, m.name]));

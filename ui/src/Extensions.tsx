@@ -11,7 +11,7 @@ import { Group, OnOff, Row } from "./Form.tsx";
 import {
   Alert, AlertDescription, AlertTitle, Badge, Button, Collapsible, CollapsibleContent, CollapsibleTrigger, FieldError, FieldGroup, FieldTitle, Input, Item, ItemActions, ItemContent, ItemDescription, ItemTitle, Spinner,
 } from "./kit/kit.ts";
-import { holds, note } from "./monhive.ts";
+import { holds, note } from "./monland.ts";
 import { draft_of, value_of, ValueField, type Draft } from "./ValueField.tsx";
 
 const EVERY = 2000;
@@ -28,7 +28,7 @@ function state(x: ExtensionRow): { text: string; bad: boolean } {
     return { text: "Can't be used: " + x.broken.replace(/\.$/, "") + ".", bad: true };
   }
   if (x.process?.state === "down") {
-    return { text: "Down: it " + x.process.why.replace(/\.$/, "") + ". Monhive keeps trying to start it.", bad: true };
+    return { text: "Down: it " + x.process.why.replace(/\.$/, "") + ". Monland keeps trying to start it.", bad: true };
   }
   return { text: x.process === null ? "On" : x.process.state === "up" ? "Running" : "Starting…", bad: false };
 }

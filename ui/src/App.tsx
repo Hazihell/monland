@@ -8,7 +8,7 @@ import { Composer } from "./Composer.tsx";
 import { Hint } from "./Hint.tsx";
 import { Badge, Button, buttonVariants, DropdownMenu, DropdownMenuTrigger, Empty, EmptyDescription, EmptyMedia, Input, Spinner, Toaster, toast, TooltipProvider } from "./kit/kit.ts";
 import { useMedia } from "./media.ts";
-import { intro_end, MOODS, mood_of, noted, show, useMonhive, welcomed } from "./monhive.ts";
+import { intro_end, MOODS, mood_of, noted, show, useMonland, welcomed } from "./monland.ts";
 import { Back, steps_of, turn, TURNS, useBack, useEdgeBack, useStep } from "./Back.tsx";
 import { Mons, Memory, Running, Todo, usePop } from "./Pages.tsx";
 import { Menu, Panel, useGoing } from "./Panel.tsx";
@@ -16,6 +16,8 @@ import { list_set, panel_set, usePrefs } from "./prefs.ts";
 import { Timeline } from "./Timeline.tsx";
 import { Viewer } from "./Viewer.tsx";
 import { Waiting } from "./Waiting.tsx";
+
+const APP_LOOK = look_of("av:pill.dot.none.pom.19c2a0.2bb3ff", "");
 
 // the pages few visits open come when first opened
 const Importer  = lazy(() => import("./Importer.tsx"));
@@ -38,7 +40,7 @@ function SignIn(): ReactNode {
     <form className="m-auto flex w-full max-w-sm flex-col items-start gap-3 p-6" method="post" action="/auth">
       <div className="-ml-2.75"><Face picture="logo" id="" size={104} /></div>
       <h1 className="text-4xl font-extrabold tracking-tight">Sign in</h1>
-      <p className="text-mid text-pretty">This Monhive server is private. Run{"\u00a0"}<code className="font-mono text-[0.84em] whitespace-nowrap">monhive serve login</code> on the computer it runs on, and type the code it prints here.</p>
+      <p className="text-mid text-pretty">This Monland server is private. Run{"\u00a0"}<code className="font-mono text-[0.84em] whitespace-nowrap">monland serve login</code> on the computer it runs on, and type the code it prints here.</p>
       <input type="hidden" name="to" value={location.pathname} />
       <Input className="h-12 rounded-4xl px-4 font-mono text-xl tracking-[0.3em] placeholder:font-sans placeholder:text-base placeholder:tracking-normal" name="code" inputMode="numeric" autoComplete="one-time-code" autoFocus aria-label="Sign-in code" placeholder="6-digit code" />
       <Button type="submit" size="lg" className="h-12 w-full">Sign in</Button>
@@ -51,7 +53,7 @@ function Wait(): ReactNode {
 }
 
 function Note(): null {
-  const banner = useMonhive((s) => s.banner);
+  const banner = useMonland((s) => s.banner);
   useEffect(() => {
     if (banner === null) {
       toast.close("note");
@@ -63,9 +65,9 @@ function Note(): null {
   return null;
 }
 
-// the first open of this browser: what Monhive is, in two scenes, gone at a tap
+// the first open of this browser: what Monland is, in two scenes, gone at a tap
 function Intro(): ReactNode {
-  const on = useMonhive((s) => s.intro);
+  const on = useMonland((s) => s.intro);
   const [out, setOut] = useState(false);
   useEffect(() => {
     if (!on) {
@@ -90,7 +92,7 @@ function Intro(): ReactNode {
   return (
     <div className={"intro" + (out ? " out" : "")}>
       <div><p>Your entire life.</p><p>One single chat.</p></div>
-      <div><Avatar look={look_of("", "monhive")} mood="idle" size={88} lit /><h1>Monhive</h1></div>
+      <div><Avatar look={APP_LOOK} mood="idle" size={88} lit /><h1>Monland</h1></div>
     </div>
   );
 }
@@ -174,8 +176,8 @@ function Tuck({ shown }: { shown: boolean }): ReactNode {
 // no bar of places: the list is home, and all about one mon opens from
 // its chat
 function Shell(): ReactNode {
-  const signed = useMonhive((s) => s.signed);
-  const offline = useMonhive((s) => s.offline);
+  const signed = useMonland((s) => s.signed);
+  const offline = useMonland((s) => s.offline);
   const path = useLocation().pathname;
   const at = useMatches({ select: (all) => all.at(-1)?.routeId });
   const wide = useMedia(WIDE);
@@ -208,7 +210,7 @@ function Shell(): ReactNode {
 
 function Home(): ReactNode {
   const wide = useMedia(WIDE);
-  const any = useMonhive((s) => s.team.some((m) => m.archived === 0));
+  const any = useMonland((s) => s.team.some((m) => m.archived === 0));
   const listed = usePrefs((s) => s.list);
   if (!wide) {
     return <Mons />;
@@ -219,7 +221,7 @@ function Home(): ReactNode {
   return (
     <section className="page">
       <Empty>
-        <EmptyMedia><Avatar look={look_of("", "monhive")} mood="idle" size={88} lit /></EmptyMedia>
+        <EmptyMedia><Avatar look={APP_LOOK} mood="idle" size={88} lit /></EmptyMedia>
         <EmptyDescription>{!listed ? "Show your mons to open a chat." : "Make your first mon with the + button."}</EmptyDescription>
       </Empty>
     </section>
@@ -231,7 +233,7 @@ function Tree({ mon }: { mon: string }): ReactNode {
 }
 
 // the name on a glass pill over the face's chin, and after it what the face
-// can't show: Monhive offline, or the mon archived (calm: not a fault).
+// can't show: Monland offline, or the mon archived (calm: not a fault).
 // The pill's width follows its words; a note gone stays in it, fading, as it
 // narrows back to the name, which gives way first when both don't fit
 function Tag({ name, note, calm }: { name: string; note: string; calm: boolean }): ReactNode {
@@ -277,11 +279,11 @@ const COUNT_CHIP = cn(buttonVariants({ variant: "outline", size: "sm" }), "col-s
 // a mon's chat
 function Chat({ mon }: { mon: string }): ReactNode {
   const navigate = useNavigate();
-  const mon_row = useMonhive((s) => s.team.find((m) => m.id === mon));
-  const loaded = useMonhive((s) => s.loaded && s.mon === mon);
-  const mood = useMonhive((s) => (mon_row === undefined ? "idle" : mood_of(mon_row, s)));
-  const offline = useMonhive((s) => s.offline);
-  const welcome = useMonhive((s) => s.welcome);
+  const mon_row = useMonland((s) => s.team.find((m) => m.id === mon));
+  const loaded = useMonland((s) => s.loaded && s.mon === mon);
+  const mood = useMonland((s) => (mon_row === undefined ? "idle" : mood_of(mon_row, s)));
+  const offline = useMonland((s) => s.offline);
+  const welcome = useMonland((s) => s.welcome);
   const [head, setHead] = useState<HTMLElement | null>(null);
   const [page, setPage] = useState<HTMLElement | null>(null);
   const back = useBack("/");
@@ -299,7 +301,7 @@ function Chat({ mon }: { mon: string }): ReactNode {
     return () => show(null);
   }, [mon]);
   // the server shows another mon's chat when it has none of this one
-  useEffect(() => useMonhive.subscribe((s) => {
+  useEffect(() => useMonland.subscribe((s) => {
     if (s.loaded && s.mon !== mon) {
       void navigate({ to: "/m/$mon", params: { mon: s.mon }, replace: true });
     }

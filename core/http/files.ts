@@ -9,7 +9,7 @@ import { MEDIA } from "../../lib/media.ts";
 import files from "../../ui/dist/files.ts";
 import { DATA_DIR } from "../../lib/env.ts";
 
-export const FULL = "Monhive's disk is full; try again soon.";
+export const FULL = "Monland's disk is full; try again soon.";
 const SPARE      = 2 ** 30;
 
 const PAGE_CSP   = "default-src 'none'; style-src 'unsafe-inline'; img-src 'self' data:; media-src 'self'; font-src data:; form-action 'none'; base-uri 'none'; frame-ancestors 'self'; sandbox allow-same-origin allow-popups";

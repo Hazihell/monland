@@ -21,7 +21,7 @@ function repo(): string {
 
 test("a mon's worktree setup for a repo is set, shown, listed and cleared with its tools, and no other mon's", () => {
   const r = repo();
-  const command = "cp \"$MONHIVE_REPO\"/.env* . 2>/dev/null; bun install --frozen-lockfile";
+  const command = "cp \"$MONLAND_REPO\"/.env* . 2>/dev/null; bun install --frozen-lockfile";
   expect(Submons.act(mon_id("setter1"), { action: "setup", repo: r }, { as: "mon" })).toEqual({ text: "No worktree setup for " + r + ".", fail: false });
   expect(Submons.act(mon_id("setter1"), { action: "setup", repo: r + "/", command }, { as: "mon" }).text).toStartWith("Set: ");
   expect(Submons.act(mon_id("setter1"), { action: "setup", repo: r }, { as: "mon" })).toEqual({ text: "Worktree setup for " + r + ": " + command, fail: false });

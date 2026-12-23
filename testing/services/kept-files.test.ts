@@ -21,10 +21,10 @@ test("a ChatGPT sign-in file missing one of its tokens is refused by name, its t
 
 test("a device's file this version can't read is refused by name rather than taken for none, which a sign-in would write over", () => {
   const conf = fs.mkdtempSync(path.join(DIR, "conf-"));
-  const file = path.join(conf, "monhive", "device.json");
+  const file = path.join(conf, "monland", "device.json");
   fs.mkdirSync(path.dirname(file));
   fs.writeFileSync(file, JSON.stringify({ name: "box", token: 5 }));
   const run = Bun.spawnSync([process.execPath, path.join(ROOT, "ops/cli.ts"), "device"], { env: { ...process.env, XDG_CONFIG_HOME: conf } });
-  expect([run.exitCode, run.stderr.toString()]).toEqual([1, "monhive: this version can't read " + file + ": token: Invalid input: expected string, received number\n"]);
+  expect([run.exitCode, run.stderr.toString()]).toEqual([1, "monland: this version can't read " + file + ": token: Invalid input: expected string, received number\n"]);
   expect(JSON.parse(fs.readFileSync(file, "utf8"))).toEqual({ name: "box", token: 5 });
 });

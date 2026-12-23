@@ -4,14 +4,14 @@
 // stdio) in the launch's folder, with Codex's own tools, sandbox, config,
 // instructions and compaction, its home the account's (CODEX_HOME), resumed
 // by the thread's id, running until it has nothing left to do: no message
-// waiting, its turn over. Monhive adds to it only its tools, as Codex's
+// waiting, its turn over. Monland adds to it only its tools, as Codex's
 // dynamic tools in a namespace of their own, each call run by the holder
 // (io.call); and the launch's prompt and first message. Codex asks before
 // every command, file change and MCP call that isn't read-only (the
 // approval policy "untrusted"), so a launch that may not write has its file
 // changes declined; every other request is accepted at once. Codex asks
 // the user questions only in plan mode, which launches don't use; one that
-// does come is refused, as no one here answers it. The ChatGPT sign-in stays Monhive's own (ChatGPT): Codex is handed its access
+// does come is refused, as no one here answers it. The ChatGPT sign-in stays Monland's own (ChatGPT): Codex is handed its access
 // token and asks for a fresh one when the backend refuses it, so it never
 // holds or refreshes the refresh token. A usage limit is waited out (Limit),
 // then the run goes on with a new turn.
@@ -393,7 +393,7 @@ export namespace Codex {
   }
 
   // the codex it runs: config.json's, else the one installed on this
-  // computer's PATH (Monhive carries none of its own)
+  // computer's PATH (Monland carries none of its own)
   function bin(): string {
     const found = config.section("programs").codex || Bun.which("codex");
     if (found === null || found === "") {
@@ -403,7 +403,7 @@ export namespace Codex {
   }
 
   // the account's Codex home: a plan's own folder (its sign-in stays
-  // Monhive's), an API key's not served here
+  // Monland's), an API key's not served here
   function home_of(launch: Launch): string {
     if (launch.account.kind !== "plan") {
       throw new Error("Codex runs on a ChatGPT plan's sign-in, not an API key.");
@@ -499,7 +499,7 @@ export namespace Codex {
   }
 
   async function sign(server: Server, signin: Signin): Promise<void> {
-    await server.ask("initialize", { clientInfo: { name: "monhive", title: "Monhive", version: "1" }, capabilities: { experimentalApi: true } });
+    await server.ask("initialize", { clientInfo: { name: "monland", title: "Monland", version: "1" }, capabilities: { experimentalApi: true } });
     server.tell("initialized");
     await server.ask("account/login/start", { type: "chatgptAuthTokens", ...await tokens(signin, false) });
   }
@@ -513,7 +513,7 @@ export namespace Codex {
       return resume;
     }
     const developer = [launch.system, launch.own].filter((s) => s !== "").join("\n\n");
-    const r = await server.ask("thread/start", { ...shared, ...(developer === "" ? {} : { developerInstructions: developer }), dynamicTools: launch.tools.length === 0 ? [] : [{ type: "namespace", name: MCP, description: "Monhive's tools.", tools: launch.tools.map(tool) }] });
+    const r = await server.ask("thread/start", { ...shared, ...(developer === "" ? {} : { developerInstructions: developer }), dynamicTools: launch.tools.length === 0 ? [] : [{ type: "namespace", name: MCP, description: "Monland's tools.", tools: launch.tools.map(tool) }] });
     const id = str(get(get(r, "thread"), "id"));
     if (id === undefined) {
       throw new Error("Codex started no thread.");
@@ -523,7 +523,7 @@ export namespace Codex {
 
   // the ChatGPT sign-in's access token as Codex takes it, and its
   // account; refused: the backend refused the one handed last, so one
-  // newer is taken (Monhive's own refreshed, unless it was already)
+  // newer is taken (Monland's own refreshed, unless it was already)
   async function tokens(signin: Signin, refused: boolean): Promise<{ accessToken: string; chatgptAccountId: string; chatgptPlanType: string | null }> {
     const access = await ChatGPT.token(refused ? signin.given : undefined);
     signin.given = access;
@@ -554,7 +554,7 @@ export namespace Codex {
   }
 
   // a request of Codex's: an approval, accepted but for a file change of
-  // a launch that may not write; one of Monhive's tools run by the holder; a
+  // a launch that may not write; one of Monland's tools run by the holder; a
   // fresh access token; what no one here can answer, refused
   async function answer(asked: Asked, { job, io, signin, note }: Answering): Promise<unknown> {
     switch (asked.method) {

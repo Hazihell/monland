@@ -28,7 +28,7 @@ beforeAll(async () => {
   const code = /Sign-in code: (\d{6})/.exec(String(log.mock.calls[0][0]))?.[1] ?? "";
   log.mockRestore();
   const res = await Owner.http(new Request("http://127.0.0.1:8788/auth", { method: "POST", body: new URLSearchParams({ code, to: "/" }) }));
-  COOKIE = /^monhive=[^;]+/.exec(res?.headers.get("set-cookie") ?? "")?.[0] ?? "";
+  COOKIE = /^monland=[^;]+/.exec(res?.headers.get("set-cookie") ?? "")?.[0] ?? "";
   const mem = Memory.load(DIR + "/mons/m", () => ({ system: "", own: "", searches: 0, server: "" }), () => {});
   TOOLS.mons.set(M, { mem, note: () => {}, report: (text) => HEARD.push(text), timed: () => {}, ran: () => {}, manages: () => true });
   Extensions.boot(TOOLS);
@@ -152,10 +152,10 @@ test("a bad line is refused, answered when it has an id, and never quoted in the
 });
 
 test("an extension of another protocol version is refused, at install and at an update, which leaves the one running", async () => {
-  const newer = "it speaks extension protocol 2 and this Monhive speaks 1: update Monhive";
+  const newer = "it speaks extension protocol 2 and this Monland speaks 1: update Monland";
 
   expect(await call("extension", { action: "install", url: example("newer", (m) => (m.protocol = 2)) })).toEqual({ text: newer, fail: true });
-  expect(await call("extension", { action: "install", url: example("older", (m) => (m.protocol = 0)) })).toEqual({ text: "it speaks extension protocol 0 and this Monhive speaks 1: update the extension", fail: true });
+  expect(await call("extension", { action: "install", url: example("older", (m) => (m.protocol = 0)) })).toEqual({ text: "it speaks extension protocol 0 and this Monland speaks 1: update the extension", fail: true });
   const dir = await installed("moved");
   commit(dir, (m) => (m.protocol = 2));
   expect(await call("extension", { action: "update", id: "moved" })).toEqual({ text: newer, fail: true });
@@ -581,7 +581,7 @@ test("a repo from elsewhere waits for the user when a mon installs it; what is n
 
 test("a device's sign-in, which a mon can read, opens none of the routes", async () => {
   for (const [method, at] of [["GET", "/api/extensions"], ["POST", "/api/extensions"], ["POST", "/api/asks/" + crypto.randomUUID()], ["GET", "/api/extensions/x/cards/y/picture"], ["POST", "/api/vault"]]) {
-    expect((await request(method, at, method === "POST" ? {} : undefined, "monhive=a-device")).status).toBe(403);
+    expect((await request(method, at, method === "POST" ? {} : undefined, "monland=a-device")).status).toBe(403);
   }
 });
 

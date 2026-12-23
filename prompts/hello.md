@@ -1,4 +1,4 @@
-Hello! This is Monhive.
+Hello! This is Monland.
 
 I'm like ChatGPT, but there is only **one chat** between us. *Forever.* Each mon (AI agent) you add with **+** gets a lasting chat of its own, too.
 
@@ -16,7 +16,7 @@ I'll remember:
 
 How? No new model. No magic. Just a regular chatbot with a neat memory system.
 
-I can also work on your computers: install `monhive` there and run `monhive device`.
+I can also work on your computers: install `monland` there and run `monland device`.
 
 ```
 {install}

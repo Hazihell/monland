@@ -152,7 +152,7 @@ test("a list with an item in a state this version doesn't know shows as empty an
   const was = kept();
 
   expect(Todo.items("m-later")).toEqual([]);
-  expect(Todo.change("m-later", { action: "add", items: [{ text: "Ship it" }] })).toBe("A later version of Monhive wrote this todo list and this one can't read it, so it can't be shown or changed.");
+  expect(Todo.change("m-later", { action: "add", items: [{ text: "Ship it" }] })).toBe("A later version of Monland wrote this todo list and this one can't read it, so it can't be shown or changed.");
   expect(kept()).toEqual(was);
 });
 

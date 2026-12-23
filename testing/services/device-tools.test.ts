@@ -70,12 +70,12 @@ test("a job's process that dropped its variables ends with the job a killed devi
 });
 
 test("a device process started from a job of a killed one on its dir, with that job's variables, survives its own start", async () => {
-  const dead = await device("echo \"$MONHIVE_MARK\" > \"$JOB_DIR/mark\"; sleep 600");
+  const dead = await device("echo \"$MONLAND_MARK\" > \"$JOB_DIR/mark\"; sleep 600");
   const mark = (await within(() => fs.existsSync(dead.dir + "/mark") && fs.readFileSync(dead.dir + "/mark", "utf8"))).trim();
   await killed(dead);
 
   const code = "import { DeviceTools } from './core/devices/devices.ts'; DeviceTools.end_orphans(); console.log('alive');";
-  const after = Bun.spawnSync([process.execPath, "-e", code], { cwd: ROOT, env: { ...process.env, MONHIVE_MARK: mark } });
+  const after = Bun.spawnSync([process.execPath, "-e", code], { cwd: ROOT, env: { ...process.env, MONLAND_MARK: mark } });
   expect(after.stdout.toString()).toBe("alive\n");
   await gone(dead.job);
 });

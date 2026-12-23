@@ -1,10 +1,10 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
-import { down, Monhive } from "../rig.ts";
+import { down, Monland } from "../rig.ts";
 
-let k: Monhive;
+let k: Monland;
 
 beforeAll(async () => {
-  k = await Monhive.up();
+  k = await Monland.up();
 });
 
 afterAll(down);
@@ -14,7 +14,7 @@ const CALLS = [["GET", "/0123abcd"], ["POST", "/0123abcd/say"], ["POST", "/0123a
 test("the sessions' calls answer only the signed-in owner; a malformed sign-in cookie reads as signed out", async () => {
   const stranger = "0".repeat(43);
   for (const [method, p] of CALLS) {
-    for (const cookie of ["", "monhive=" + stranger, "monhive=%E0%A4%A"]) {
+    for (const cookie of ["", "monland=" + stranger, "monland=%E0%A4%A"]) {
       const res = await fetch(k.url + "/api/submons" + p, { method, headers: { cookie, "content-type": "application/json" }, body: method === "POST" ? JSON.stringify({ text: "hello", request: "r-1", force: true }) : undefined });
       expect([method, p, cookie, res.status]).toEqual([method, p, cookie, 401]);
     }

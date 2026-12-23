@@ -4,7 +4,7 @@
 // restart or deploy doesn't cut it. Each call of the turn (TurnCalls) is one
 // holder, which runs the server's own call on what the server gives it
 // (AskAI.ask: its fallbacks, vendor APIs and limits, as in the server), its
-// Monhive tools run here once each. What the call tells comes back as the
+// Monland tools run here once each. What the call tells comes back as the
 // server's own events, which the chat logs as ever; an event is acked only
 // once the memory has what it made, and a memory message made from one is
 // known by a key, so a replay after a restart logs nothing twice. A
@@ -57,7 +57,7 @@ type Kept = z.infer<typeof KEPT>;
 
 // a held call in this server: its chat, record and events' sink; done
 // once ended; the last event taken in; the messages sent it and not yet
-// heard, by act; the calls of Monhive's tools it sent, with
+// heard, by act; the calls of Monland's tools it sent, with
 // their results once in (null: running here; kept from a server before:
 // started there, no result); the chain its events are taken in on; the
 // timer that halts it once stopped; when turn.json was last written; what
@@ -107,7 +107,7 @@ export namespace MonTurn {
       told    : (id, told) => {
         const t = DOING.get(id);
         if (t !== undefined) {
-          t.chain = t.chain.then(() => take(t, told)).catch((err: unknown) => console.error("monhive: " + t.port.name + "'s held call: " + err_why(err)));
+          t.chain = t.chain.then(() => take(t, told)).catch((err: unknown) => console.error("monland: " + t.port.name + "'s held call: " + err_why(err)));
         }
         return () => {};
       },
@@ -204,7 +204,7 @@ export namespace MonTurn {
     save(t);
     port.begin(t.rec.from);
     const { steer: _steer, used: _used, repick: _repick, server: _server, cached: _cached, ...plain } = ask;
-    const why = Holders.launch(holder, "Monhive turn of " + port.name, { tools: kit, turn: { ask: { ...plain, effort: plain.effort ?? "", falls: plain.falls.map((f) => ({ ...f, effort: f.effort ?? "" })) }, notes: Object.fromEntries(Object.entries(notes).map(([prefix, n]) => [prefix, n.notes])), shared: { ai: AskAI.shared(), limits: Limit.shared() } } });
+    const why = Holders.launch(holder, "Monland turn of " + port.name, { tools: kit, turn: { ask: { ...plain, effort: plain.effort ?? "", falls: plain.falls.map((f) => ({ ...f, effort: f.effort ?? "" })) }, notes: Object.fromEntries(Object.entries(notes).map(([prefix, n]) => [prefix, n.notes])), shared: { ai: AskAI.shared(), limits: Limit.shared() } } });
     if (why !== null) {
       finish(t, broke("its holder didn't start: " + why));
       drop(t);
@@ -327,7 +327,7 @@ export namespace MonTurn {
     }
   }
 
-  // a call of Monhive's tools the holder sent, run once: its result sent
+  // a call of Monland's tools the holder sent, run once: its result sent
   // as soon as it's in, and again each time the holder tells the call again
   // till it took it; one a server before this one started runs again as
   // Tools.held_call says
@@ -363,7 +363,7 @@ export namespace MonTurn {
         try {
           fs.appendFileSync(path.join(t.rec.holder.dir, CALLS), JSON.stringify({ id: c, out }) + "\n");
         } catch (err) {
-          console.error("monhive: held call " + c + ": its result wasn't noted: " + err_why(err));
+          console.error("monland: held call " + c + ": its result wasn't noted: " + err_why(err));
         }
       }
     });

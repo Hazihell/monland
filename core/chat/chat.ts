@@ -167,7 +167,7 @@ const SLASH_WAIT = 10e3;
 // is gone (ask_limit)
 const PROBE      = "Reply with ok.";
 
-const HELLO_LINE = "reply: hello: Monhive, one endless chat kept in a memory tree, recent days in more detail; build anything for years; recalls the past (ad2cat.py); a chatbot with a memory system; monhive device on the user's computers.";
+const HELLO_LINE = "reply: hello: Monland, one endless chat kept in a memory tree, recent days in more detail; build anything for years; recalls the past (ad2cat.py); a chatbot with a memory system; monland device on the user's computers.";
 
 // a message to a page this long or longer goes deflated, if the page takes
 // that: a chat's messages, as it opens, are most of what a page gets
@@ -1076,7 +1076,7 @@ function ring(chat: Chat, text: string, unread: boolean): void {
     console.log("push " + (mon?.name ?? chat.id) + ": skipped (" + not + ")");
     return;
   }
-  Push.notify(Owner.open(), text, { title: mon.name, url: "/m/" + mon.id, tag: "monhive-" + mon.id });
+  Push.notify(Owner.open(), text, { title: mon.name, url: "/m/" + mon.id, tag: "monland-" + mon.id });
 }
 
 function after(chat: Chat): void {
@@ -1264,7 +1264,7 @@ function fire(chat: Chat, now: number): void {
     const dues = mem.timers.filter((t) => Date.parse(t.at) <= at && !Timer.timer_waits(t));
     try {
       if (dues.length > 0 && Http.full()) {
-        console.error("monhive: the schedules wait: " + Http.FULL);
+        console.error("monland: the schedules wait: " + Http.FULL);
         return timed(chat, true);
       }
       if (dues.length > 0) {
@@ -1283,7 +1283,7 @@ function fire(chat: Chat, now: number): void {
       hooks.owed(chat);
       timed(chat);
     } catch (err) {
-      console.error("monhive: the schedules failed: " + err_stack(err));
+      console.error("monland: the schedules failed: " + err_stack(err));
       timed(chat, true);
     }
   });
@@ -1809,7 +1809,7 @@ function event(what: string, run: () => void, fail: () => void = () => {}): void
   try {
     run();
   } catch (err) {
-    console.error("monhive: " + what + " failed: " + err_stack(err));
+    console.error("monland: " + what + " failed: " + err_stack(err));
     fail();
   }
 }
@@ -2132,7 +2132,7 @@ export function end(): void {
       flush(chat);
       chat.turn.later.splice(0).forEach((l) => l.step());
     } catch (err) {
-      console.error("monhive: " + err_stack(err));
+      console.error("monland: " + err_stack(err));
     }
     TurnCalls.stop(chat.turn, null);
     Memory.stop(chat.mem);

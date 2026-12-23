@@ -10,7 +10,7 @@ import type { Whose } from "../../protocol/model.ts";
 import * as View from "./view.ts";
 import type { Item, Work } from "./items.ts";
 import { Face } from "./Avatar.tsx";
-import { act, useMonhive } from "./monhive.ts";
+import { act, useMonland } from "./monland.ts";
 import {
   Badge, Bubble, BubbleContent, CodeBlockCopyButton, Marker, MarkerContent, Message, MessageContent, MessageFooter, MessageHeader, Spinner,
   TraceCollapsible, TraceCollapsibleContent, TraceCollapsibleTrigger, TraceDescription, TraceIcon, TraceLine, TraceTitle,
@@ -26,7 +26,7 @@ type Of<K extends View.Row["$"]> = Extract<View.Row, { $: K }>;
 export const useWork = create<Record<string, ReadonlySet<number | null>>>(() => ({}));
 
 function work_toggle({ lines, open }: Work): void {
-  const { mon } = useMonhive.getState();
+  const { mon } = useMonland.getState();
   const had = [...useWork.getState()[mon] ?? []];
   const ids = lines.map((line) => line.id);
   useWork.setState({ [mon]: new Set(open ? had.filter((id) => !ids.includes(id)) : [...had, ...ids]) });
@@ -76,7 +76,7 @@ function BoxHead({ row }: { row: Of<"Box"> }): ReactNode {
 }
 
 function Pics({ names }: { names: string[] }): ReactNode {
-  const mon = useMonhive((s) => s.mon);
+  const mon = useMonland((s) => s.mon);
   return names.length === 0 ? null : <div className="mt-2 flex flex-wrap gap-2">{names.map((name) => <Picture key={name} src={"/image/" + mon + "/" + name} name={name} />)}</div>;
 }
 
@@ -97,8 +97,8 @@ const LINE = "touch-target min-h-8 pointer-coarse:min-h-10";
 const OPENED = cn(PROSE, "text-sm text-foreground");
 
 function ReportLine({ row, report }: { row: Of<"Msg">; report: View.Report }): ReactNode {
-  const mon = useMonhive((s) => s.mon);
-  const mon_row = useMonhive((s) => s.team.find((m) => m.id === row.from));
+  const mon = useMonland((s) => s.mon);
+  const mon_row = useMonland((s) => s.team.find((m) => m.id === row.from));
   const w = useSubmons(mon).find((x) => x.name === report.name);
   const [open, setOpen] = useState(false);
   const Sent = report.kind === "submon" || report.kind === "mon" ? null : SENT[report.kind];
@@ -166,8 +166,8 @@ function Msg({ row }: { row: Of<"Msg"> }): ReactNode {
 }
 
 function SignedOut({ id, whose }: { id: number | null; whose: Whose }): ReactNode {
-  const place = useMonhive((s) => s.mon) + "#" + String(id);
-  const last = useMonhive((s) => s.rows.at(-1));
+  const place = useMonland((s) => s.mon) + "#" + String(id);
+  const last = useMonland((s) => s.rows.at(-1));
   const going = useSigning(place);
   return (last?.$ === "Msg" && last.id === id) || going ? <SignIn whose={whose} place={place} /> : null;
 }

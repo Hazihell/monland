@@ -172,7 +172,7 @@ export namespace DeviceTools {
     asked({
       name: "run",
       input: z.object({ command: z.string(), env: z.record(z.string(), z.string()), tag: z.string() }),
-      run: (args, here) => shell(here.job, args.command, 0, here.signal, { env: { ...args.env, MONHIVE_URL: here.server.url }, tag: args.tag }),
+      run: (args, here) => shell(here.job, args.command, 0, here.signal, { env: { ...args.env, MONLAND_URL: here.server.url }, tag: args.tag }),
     }),
     asked({ name: "skills", input: z.object({}), run: () => ({ text: JSON.stringify(skills(os.homedir())), fail: false }) }),
     asked({ name: "skill", input: z.object({ name: z.string() }), run: (args) => skill(os.homedir(), args.name) }),
@@ -330,7 +330,7 @@ export namespace DeviceTools {
     const argv = WIN ? [SHELL, "-NoProfile", "-NonInteractive", "-Command", PWSH + command] : [SHELL, "-c", "exec 2>&1\n" + command];
     return Bun.spawn(argv, {
       cwd,
-      env         : { ...environment(), ...env, MONHIVE_MARK: MARK, MONHIVE_MON: mon },
+      env         : { ...environment(), ...env, MONLAND_MARK: MARK, MONLAND_MON: mon },
       stdin       : "ignore",
       stdout      : "pipe",
       stderr      : WIN ? "pipe" : "ignore",
@@ -410,7 +410,7 @@ export namespace DeviceTools {
     if (WIN) {
       return null; // no ps: a process that left its shell's tree lives on
     }
-    const marks = ["MONHIVE_MARK=" + MARK, ...(mon === null ? [] : ["MONHIVE_MON=" + mon])];
+    const marks = ["MONLAND_MARK=" + MARK, ...(mon === null ? [] : ["MONLAND_MON=" + mon])];
     const found = ps_lines().filter((words) => marks.every((m) => words.includes(m)));
     found.forEach((words) => kill(Number(words[0])));
     return found.length;
@@ -420,7 +420,7 @@ export namespace DeviceTools {
     if (WIN) {
       return;
     }
-    const mark = "MONHIVE_MARK=" + DIR + ":";
+    const mark = "MONLAND_MARK=" + DIR + ":";
     const lines = ps_lines();
     // this process may be one a job started, its mark in its environment
     const own = lines.find((words) => Number(words[0]) === process.pid)?.[1];

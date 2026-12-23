@@ -20,7 +20,7 @@ import {
   Alert, AlertDescription, AlertTitle, Badge, Button, buttonVariants, Card, CardContent, Collapsible, CollapsibleContent, CollapsibleTrigger, InputGroup,
   InputGroupAddon, InputGroupButton, InputGroupText, InputGroupTextarea, Marker, MarkerContent, ToggleGroup, ToggleGroupItem,
 } from "./kit/kit.ts";
-import { note, show } from "./monhive.ts";
+import { note, show } from "./monland.ts";
 import { Blocks, PROSE } from "./Markdown.tsx";
 import { CallBody, Place, Said, ToolLine, Working } from "./Rows.tsx";
 import { todo_left, TodoList, useTodo } from "./Todo.tsx";
@@ -67,7 +67,7 @@ function useDetail(id: string, moved: string): { d: SubmonDetail | null; log: To
       if (got === null || got === "gone") {
         setGone(got === "gone");
         if (got === null) {
-          note("Can't reach Monhive: the submon shows again once it can.");
+          note("Can't reach Monland: the submon shows again once it can.");
         }
         return;
       }

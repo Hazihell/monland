@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { chromium, type Browser } from "playwright-core";
-import { Monhive, old_words, until } from "../rig.ts";
+import { Monland, old_words, until } from "../rig.ts";
 
 let browser: Browser;
 
@@ -12,12 +12,12 @@ afterAll(async () => {
   await browser.close();
 });
 
-test.concurrent("every page of the app says mon, submon and Monhive, in its text and in what it tells screen readers", async () => {
-  const k = await Monhive.up();
+test.concurrent("every page of the app says mon, submon and Monland, in its text and in what it tells screen readers", async () => {
+  const k = await Monland.up();
   const [s] = await k.submons({ task: "count the herons", name: "hr" });
   await until("its run over", async () => (await s.page()).status === "done");
   const ctx = await browser.newContext({ viewport: { width: 412, height: 900 }, isMobile: true, hasTouch: true });
-  await ctx.addCookies([{ name: "monhive", value: k.cookie.slice("monhive=".length), url: k.url }]);
+  await ctx.addCookies([{ name: "monland", value: k.cookie.slice("monland=".length), url: k.url }]);
   const page = await ctx.newPage();
   page.setDefaultTimeout(15000);
   const mon = "/m/" + k.mon;

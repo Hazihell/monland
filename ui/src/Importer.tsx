@@ -10,7 +10,7 @@ import {
   Button, Checkbox, Collapsible, CollapsibleContent, CollapsibleTrigger, Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, FieldLegend, FieldSet, Kbd, KbdGroup, Label,
   Progress, Slider,
 } from "./kit/kit.ts";
-import { import_flow, import_send, useMonhive } from "./monhive.ts";
+import { import_flow, import_send, useMonland } from "./monland.ts";
 
 type Read = { sessions: Import.Session[]; moved: number };
 
@@ -34,7 +34,7 @@ async function copy_of(file: File): Promise<Blob> {
 // past Claude and ChatGPT chats, read in this browser, picked, then sent
 // into the mon's memory, whose tree the server builds meanwhile
 export default function Importer({ mon, shut }: { mon: string; shut: () => void }): ReactNode {
-  const run = useMonhive((s) => s.importing);
+  const run = useMonland((s) => s.importing);
   const [open, setOpen] = useState(true);
   const box = useRef<HTMLDivElement>(null);
   const since_id = useId();

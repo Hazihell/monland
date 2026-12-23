@@ -288,7 +288,7 @@ async function up(p: Program, stop: AbortSignal): Promise<Run | string> {
       return "The extension " + p.ext.id + " is off.";
     }
     if (Date.now() >= till) {
-      return "The extension " + p.ext.id + " isn't running" + (p.phase.$ === "down" ? ": it " + p.phase.why : " yet") + ". Monhive goes on trying to start it.";
+      return "The extension " + p.ext.id + " isn't running" + (p.phase.$ === "down" ? ": it " + p.phase.why : " yet") + ". Monland goes on trying to start it.";
     }
     const { promise, resolve } = Promise.withResolvers<null>();
     const wake = () => resolve(null);
@@ -412,6 +412,6 @@ function note(ext: Extension, text: string): void {
     }
     fs.appendFileSync(file, text.split("\n").map((line) => at + " " + line + "\n").join(""), { mode: 0o600 });
   } catch (err) {
-    console.error("monhive: extension " + ext.id + ": its log can't be written: " + err_why(err));
+    console.error("monland: extension " + ext.id + ": its log can't be written: " + err_why(err));
   }
 }

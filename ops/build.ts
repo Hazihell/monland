@@ -4,7 +4,7 @@ const ROOT = path.dirname(import.meta.dir);
 
 const here   = (process.platform === "win32" ? "windows" : process.platform) + "-" + process.arch;
 const target = process.argv[2] ?? "bun-" + here;
-const out    = process.argv[3] ?? (target.startsWith("bun-windows") ? "monhive.exe" : "monhive");
+const out    = process.argv[3] ?? (target.startsWith("bun-windows") ? "monland.exe" : "monland");
 
 function run(cmd: string[]): void {
   const p = Bun.spawnSync(cmd, { cwd: ROOT, stdio: ["inherit", "inherit", "inherit"] });

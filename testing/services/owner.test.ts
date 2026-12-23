@@ -19,7 +19,7 @@ function typed(fields: Record<string, string>, cookie = ""): Promise<Response | 
 }
 
 function cookie_of(res: Response | null): string {
-  return /^monhive=([^;]+)/.exec(res?.headers.get("set-cookie") ?? "")?.[1] ?? "";
+  return /^monland=([^;]+)/.exec(res?.headers.get("set-cookie") ?? "")?.[1] ?? "";
 }
 
 async function signed_in(): Promise<string> {
@@ -30,15 +30,44 @@ const wrong = (code: string) => (code === "000000" ? "111111" : "000000");
 
 test("a login's token under the cookie of the app's old name signs nothing in", async () => {
   const value = await signed_in();
-  expect(Owner.is(new Request(URL, { headers: { cookie: "monhive=" + value } }))).toBe(true);
+  expect(Owner.is(new Request(URL, { headers: { cookie: "monland=" + value } }))).toBe(true);
   expect(Owner.is(new Request(URL, { headers: { cookie: "montroop=" + value } }))).toBe(false);
 });
 
-test("signing out clears the cookie and the login", async () => {
+test("a browser signed in under the old monhive cookie stays signed in and gets the monland cookie in its place", async () => {
   const value = await signed_in();
-  const res = await Owner.http(new Request("http://127.0.0.1:8788/api/logout", { method: "POST", headers: { cookie: "monhive=" + value } }));
-  expect(res?.headers.getSetCookie()).toEqual(["monhive=; Path=/; Max-Age=0"]);
-  expect(Owner.is(new Request(URL, { headers: { cookie: "monhive=" + value } }))).toBe(false);
+  for (const cookie of ["monhive=" + value, "monland=not-a-login; monhive=" + value]) {
+    const old = new Request(URL, { headers: { cookie } });
+    expect(Owner.is(old)).toBe(true);
+    expect(Owner.browser(old)).toBe(true);
+    expect(Owner.cookie_renamed(old, new Response("ok")).headers.getSetCookie()).toEqual(["monland=" + value + "; Path=/; HttpOnly; SameSite=Lax; Max-Age=31536000", "monhive=; Path=/; Max-Age=0"]);
+  }
+  const next = new Request(URL, { headers: { cookie: "monland=" + value } });
+  expect(Owner.cookie_renamed(next, new Response("ok")).headers.getSetCookie()).toEqual([]);
+});
+
+test("an old monhive cookie that no login has is turned away and not swapped, and leaves a monland one be", async () => {
+  const old = new Request(URL, { headers: { cookie: "monhive=not-a-login" } });
+  expect(Owner.is(old)).toBe(false);
+  expect(Owner.cookie_renamed(old, new Response("sign in first", { status: 401 })).headers.getSetCookie()).toEqual([]);
+  const both = new Request(URL, { headers: { cookie: "monhive=not-a-login; monland=" + (await signed_in()) } });
+  expect(Owner.is(both)).toBe(true);
+  expect(Owner.cookie_renamed(both, new Response("ok")).headers.getSetCookie()).toEqual([]);
+});
+
+test("signing out clears the cookie, the old one too, and the login", async () => {
+  for (const name of ["monland", "monhive"]) {
+    const value = await signed_in();
+    const res = await Owner.http(new Request("http://127.0.0.1:8788/api/logout", { method: "POST", headers: { cookie: name + "=" + value } }));
+    expect(res?.headers.getSetCookie()).toEqual(["monland=; Path=/; Max-Age=0", "monhive=; Path=/; Max-Age=0"]);
+    expect(Owner.is(new Request(URL, { headers: { cookie: "monland=" + value } }))).toBe(false);
+  }
+});
+
+test("signing out of a browser with a login under each cookie leaves it signed out", async () => {
+  const cookie = "monland=" + (await signed_in()) + "; monhive=" + (await signed_in());
+  await Owner.http(new Request("http://127.0.0.1:8788/api/logout", { method: "POST", headers: { cookie } }));
+  expect(Owner.is(new Request(URL, { headers: { cookie } }))).toBe(false);
 });
 
 test("a sign-in code signs one browser in, once, and works no more after 5 wrong ones", async () => {
@@ -59,7 +88,7 @@ test("a device is signed in by the owner typing the code it shows, and its link 
   const asked = await Owner.http(new Request("http://127.0.0.1:8788/api/login", { method: "POST", body: JSON.stringify({ key, what: "the device box" }) }));
   const link: unknown = await asked?.json();
   const [ticket, code] = [text_of(get(link, "ticket")), text_of(get(link, "code"))];
-  const owner = "monhive=" + (await signed_in());
+  const owner = "monland=" + (await signed_in());
   const signed = () => Owner.is(new Request(URL, { headers: { authorization: "Bearer " + key } }));
 
   expect(await (await typed({ t: ticket, code: wrong(code) }, owner))?.text()).toContain("That code didn't match.");
@@ -75,8 +104,8 @@ test("a device's login lets no other login in, and one named a browser that a br
     const key = crypto.randomUUID().repeat(2);
     const asked = await Owner.http(new Request("http://127.0.0.1:8788/api/login", { method: "POST", body: JSON.stringify({ key, what }) }));
     const { ticket, code } = z.object({ ticket: z.string(), code: z.string() }).parse(await asked?.json());
-    await Owner.http(new Request("http://127.0.0.1:8788/auth", { method: "POST", headers: { cookie: "monhive=" + as }, body: new URLSearchParams({ t: ticket, code }) }));
-    const req = new Request(URL, { headers: { cookie: "monhive=" + key } });
+    await Owner.http(new Request("http://127.0.0.1:8788/auth", { method: "POST", headers: { cookie: "monland=" + as }, body: new URLSearchParams({ t: ticket, code }) }));
+    const req = new Request(URL, { headers: { cookie: "monland=" + key } });
     return { key, is: Owner.is(req), browser: Owner.browser(req) };
   };
   const device = await joins(browser, "a browser");
@@ -86,7 +115,7 @@ test("a device's login lets no other login in, and one named a browser that a br
 });
 
 test("a login that names itself as a browser reads, whatever its capitals, spaces and punctuation, is a device on the confirm page and in the logins", async () => {
-  const cookie = "monhive=" + (await signed_in());
+  const cookie = "monland=" + (await signed_in());
   const shown = async (what: string) => {
     const asked = await Owner.http(new Request("http://127.0.0.1:8788/api/login", { method: "POST", body: JSON.stringify({ key: crypto.randomUUID().repeat(2), what }) }));
     const { ticket, code } = z.object({ ticket: z.string(), code: z.string() }).parse(await asked?.json());

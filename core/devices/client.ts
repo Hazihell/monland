@@ -7,7 +7,7 @@ import { post } from "../../lib/post.ts";
 import { read_json, write_whole } from "../write/write.ts";
 import { CONFIG_HOME, ENV } from "../../lib/env.ts";
 
-const DIR   = CONFIG_HOME + "/monhive";
+const DIR   = CONFIG_HOME + "/monland";
 const FILE  = DIR + "/device.json";
 const LOCAL = "http://127.0.0.1:8788";
 
@@ -27,7 +27,7 @@ export function write(conf: Conf): void {
 }
 
 export function server(given: string | undefined, conf: Conf): string {
-  return (given ?? ENV.MONHIVE_URL ?? conf.url ?? LOCAL).replace(/\/$/, "");
+  return (given ?? ENV.MONLAND_URL ?? conf.url ?? LOCAL).replace(/\/$/, "");
 }
 
 export function auth(token: string | undefined): Record<string, string> {
@@ -51,14 +51,14 @@ export async function login(url: string, what: string): Promise<string> {
   }
   const link = url + "/auth?t=" + ticket;
   console.log("To sign " + what + " in to " + url + ", open this link in a browser signed in there");
-  console.log("(on the server's computer, `monhive serve login` gives a code that signs a browser in):\n\n  " + link + "\n");
+  console.log("(on the server's computer, `monland serve login` gives a code that signs a browser in):\n\n  " + link + "\n");
   console.log("and type this code: " + String(get(out, "code")) + "\n");
   const wait = { headers: auth(key), timeout: false } as RequestInit;
   while (true) {
     const done = await fetch(url + "/api/wait", wait).catch(() => null);
     const ans: unknown = (await done?.json().catch(() => ({}))) ?? {};
     if (done?.status === 410) {
-      fail("the sign-in link expired: run monhive again");
+      fail("the sign-in link expired: run monland again");
     }
     if (done?.ok && get(ans, "ok")) {
       console.log("Signed in.");
@@ -71,6 +71,6 @@ export async function login(url: string, what: string): Promise<string> {
 }
 
 export function fail(why: string): never {
-  console.error("monhive: " + why);
+  console.error("monland: " + why);
   process.exit(1);
 }

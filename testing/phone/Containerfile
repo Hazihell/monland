@@ -1,4 +1,4 @@
-# podman build -t monhive-test-phone testing/phone
+# podman build -t monland-test-phone testing/phone
 FROM docker.io/library/ubuntu:24.04 AS touch
 COPY touch.c /
 RUN apt-get update && apt-get install -y --no-install-recommends gcc libc6-dev && gcc -static -O2 -o /touch /touch.c

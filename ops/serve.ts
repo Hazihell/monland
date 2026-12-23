@@ -89,15 +89,15 @@ export async function serve(port: number): Promise<void> {
     SignIns.end_all();
     Chat.end();
   });
-  console.log("monhive: serving on port " + port + " (127.0.0.1), data in " + DATA_DIR);
+  console.log("monland: serving on port " + port + " (127.0.0.1), data in " + DATA_DIR);
   Service.ready("serve");
   for (const note of [config.section("mcp").notes.env, config.section("mcp").notes.file]) {
     if (note !== null) {
-      console.error("monhive: " + note);
+      console.error("monland: " + note);
     }
   }
 }
 
 function unowned(err: unknown): void {
-  console.error("monhive: a failure no one owned: " + err_stack(err));
+  console.error("monland: a failure no one owned: " + err_stack(err));
 }

@@ -6,34 +6,34 @@ import { z } from "zod";
 import type { ModelsPage } from "../../protocol/app.ts";
 import { get, parse } from "../../lib/json.ts";
 import type { Vendor } from "../../lib/pick.ts";
-import { chat, claude_at, down, fake, Monhive, ROOT, tag, until } from "../rig.ts";
+import { chat, claude_at, down, fake, Monland, ROOT, tag, until } from "../rig.ts";
 
 afterAll(down);
 
-type On = { k: Monhive; own: string; claude: string };
+type On = { k: Monland; own: string; claude: string };
 
 async function on(vendor: Vendor, model: string): Promise<On> {
   const claude = claude_at(path.join(fs.mkdtempSync(path.join(os.tmpdir(), "claude-")), "claude"), "7-1");
   const pick = vendor + ":" + model + ":low:slow";
   const key = "sk-ant-api03-test-" + tag();
-  const k = await Monhive.up({ vendors: vendor, default_model: pick, summary_model: pick, claude }, ROOT, { anthropic: key });
+  const k = await Monland.up({ vendors: vendor, default_model: pick, summary_model: pick, claude }, ROOT, { anthropic: key });
   await until("its first list", async () => (await lists(k)).models.length > 0);
   return { k, own: vendor === "claude-api" ? key : k.own, claude };
 }
 
-async function lists(k: Monhive, method = "GET"): Promise<{ models: string[]; names: string[]; latest: Record<string, string>; error: string | null }> {
+async function lists(k: Monland, method = "GET"): Promise<{ models: string[]; names: string[]; latest: Record<string, string>; error: string | null }> {
   const { lists: [row] } = (await k.api(method, "/api/models")).json as ModelsPage;
   return { models: row.models.map((m) => m.label), names: row.models.map((m) => m.name), latest: row.latest, error: row.error };
 }
 
-async function ran(k: Monhive, text: string): Promise<string> {
+async function ran(k: Monland, text: string): Promise<string> {
   const said = text + " " + tag();
   await k.tell(said);
   await until("its reply", async () => (await chat(k)).at(-1)?.kind === "reply" && (await chat(k)).some((m) => m.text === said));
   return (await until("its call", async () => (await fake.seen(said))[0])).model;
 }
 
-function pick(k: Monhive, vendor: Vendor, model: string): Promise<unknown> {
+function pick(k: Monland, vendor: Vendor, model: string): Promise<unknown> {
   return new Promise((done) => {
     const ws = k.link();
     const id = tag();
@@ -116,7 +116,7 @@ test.concurrent.each(["opus-7.1", "claude-api:latest-opus"])("a submon on its mo
   const key = "sk-ant-api03-test-" + tag();
   await fake.list("claude-api", key, ["claude-opus-7-1"], 4000);
   const pick = "openai-api:gpt-9-vega::slow";
-  const k = await Monhive.up({ vendors: "openai-api,claude-api", default_model: pick, summary_model: pick }, ROOT, { anthropic: key });
+  const k = await Monland.up({ vendors: "openai-api,claude-api", default_model: pick, summary_model: pick }, ROOT, { anthropic: key });
   const t = tag();
   // at work throughout: its report would join the turn that starts the other
   await fake.next(t + ": own", { what: "stall", ms: 60000 });
@@ -131,7 +131,7 @@ test.concurrent.each([
   ["a chat on its models' default effort", ["gpt-9-vega", "gpt-9-lyra"], undefined],
   ["a fallback set to its default effort", ["gpt-9-vega:low", "gpt-9-lyra:default"], "low"],
 ])("a profile replies with %s, on its first model and, once that is refused, on the fallback", async (_, models, first) => {
-  const k = await Monhive.up({ vendors: "openai-api", default_model: "best", summary_model: "openai-api:gpt-9-vega::slow", profiles: { best: models.map((m) => "openai-api:" + m) } });
+  const k = await Monland.up({ vendors: "openai-api", default_model: "best", summary_model: "openai-api:gpt-9-vega::slow", profiles: { best: models.map((m) => "openai-api:" + m) } });
   await until("its models listed", async () => (await lists(k)).models.length > 0);
   const effort = async (said: string) => z.object({ reasoning: z.object({ effort: z.string().optional() }) }).parse(await fake.body(said)).reasoning.effort;
   const [one, two] = [tag(), tag()];
@@ -194,7 +194,7 @@ test.concurrent("a saved pick its vendor no longer lists is still asked for, and
 
 test.concurrent("a ChatGPT plan's models aren't listed where Codex isn't installed, which its list and a turn that fails for it say", async () => {
   const pick = "openai-sub:latest-default::slow";
-  const k = await Monhive.up({ vendors: "openai-sub", default_model: pick, summary_model: pick, codex: "/nowhere/codex" });
+  const k = await Monland.up({ vendors: "openai-sub", default_model: pick, summary_model: pick, codex: "/nowhere/codex" });
   const t = tag();
   const none = await lists(k);
   expect(none.models).toEqual([]);

@@ -99,8 +99,8 @@ test("a chat's file this version can't read is told by name and what is wrong in
   try {
     expect(texts(dir)).toEqual(TEXTS);
     expect(said.mock.calls.map(([line]) => String(line))).toEqual([
-      "monhive: this version can't read " + dir + "/chat.json: goal: Invalid input: expected string, received number. It's kept as " + dir + "/chat.json.bad, and the chat goes on without what it held",
-      "monhive: this version can't read " + dir + "/queue.json: it isn't JSON. It's kept as " + dir + "/queue.json.bad, and the chat goes on without what it held",
+      "monland: this version can't read " + dir + "/chat.json: goal: Invalid input: expected string, received number. It's kept as " + dir + "/chat.json.bad, and the chat goes on without what it held",
+      "monland: this version can't read " + dir + "/queue.json: it isn't JSON. It's kept as " + dir + "/queue.json.bad, and the chat goes on without what it held",
     ]);
   } finally {
     said.mockRestore();
@@ -112,7 +112,7 @@ test("a message a later version logged in a way this one can't read shows as one
   const dir = chat();
   const main = file(dir, "main");
   fs.writeFileSync(main, fs.readFileSync(main, "utf8").replace("\"text\":\"two\"", "\"text\":[\"2\"]"));
-  expect(texts(dir)).toEqual(["one", "(A message this version of Monhive can't read.)", "three", "four"]);
+  expect(texts(dir)).toEqual(["one", "(A message this version of Monland can't read.)", "three", "four"]);
 });
 
 test("a chat's timers, as they have been stored all along, read as a wake timer and a run timer and are written back as they were", () => {

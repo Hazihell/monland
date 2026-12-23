@@ -2,12 +2,12 @@ import { afterAll, expect, test } from "bun:test";
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { example, kept, pids } from "../extensions.ts";
-import { down, fake, kill, Monhive, procs, said, tag, until } from "../rig.ts";
+import { down, fake, kill, Monland, procs, said, tag, until } from "../rig.ts";
 
 afterAll(down);
 
-async function installed(id: string): Promise<Monhive> {
-  const k = await Monhive.up();
+async function installed(id: string): Promise<Monland> {
+  const k = await Monland.up();
   const res = await k.api("POST", "/api/extensions", { url: example(id) });
   expect(res).toMatchObject({ status: 200, json: { id, on: true } });
   await until("its process up", () => pids(k.dir, id).length === 1);
