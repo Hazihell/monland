@@ -1345,7 +1345,7 @@ test.concurrent("a message that waits under a streaming reply neither carries do
     await until("more of the reply", async () => await length() > from + px);
   };
   const t = tag();
-  await fake.next(t + ": tell", { what: "reply", text: Array.from({ length: 400 }, (_, n) => "Heron " + n + ".\n\n").join("") + t + " told" });
+  await fake.next(t + ": tell", { what: "reply", text: Array.from({ length: 2000 }, (_, n) => "Heron " + n + ".\n\n").join("") + t + " told" });
   await k.tell(t + ": tell");
   await until("a reply longer than the page", async () => await length() > 1500);
   await k.tell("And the ponds, " + t + "?");
