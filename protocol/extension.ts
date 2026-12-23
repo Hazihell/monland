@@ -79,7 +79,7 @@ const INPUT = z.discriminatedUnion("$", [
   z.object({ $: z.literal("text"), text: TEXT, spot: KEY.optional() }),
   z.object({ $: z.literal("key"), key: z.string().min(1).max(40), spot: KEY.optional() }),
 ]);
-type Input = z.infer<typeof INPUT>;
+export type Input = z.infer<typeof INPUT>;
 
 // frame: the x-frame of the picture the user saw as they did it
 export const INPUTS = z.object({ frame: z.string(), inputs: z.array(INPUT).min(1).max(500) });
@@ -126,18 +126,20 @@ export type ToExtension =
 
 export type ShownCard = { extension: ExtensionId; card: Card };
 
-// extension: null for an install; always: whether a yes may hold from then on,
-// for this scope
-export type Ask = { id: string; extension: ExtensionId | null; mon: MonId; for: z.infer<typeof RISK> | "secret" | "install" | "remove"; text: string; scope: string; always: boolean };
+// extension: null for an install; input: what the tool it is about is given,
+// field by field;
+// always: whether a yes may hold from then on, for this scope
+export type Ask = { id: string; extension: ExtensionId | null; mon: MonId; for: z.infer<typeof RISK> | "secret" | "install" | "remove"; text: string; input: Array<[string, string]>; scope: string; always: boolean };
 
 export type SettingShown = { field: Exclude<Field, { $: "secret" }>; value: Value } | { field: Extract<Field, { $: "secret" }>; set: boolean };
 
 export type Allow = { for: "password" | "send" | "secret"; scope: string; at: number };
 
-// broken: why it can't be used; process: null when it is off or has none
+// broken: why it can't be used; process: null when it is off or has none;
+// locked: why the vault doesn't give its secrets back
 export type ExtensionRow = {
   id: ExtensionId; name: string; about: string; url: string; commit: string;
-  on: boolean; broken: string | null; process: { state: "starting" | "up" } | { state: "down"; why: string } | null;
+  on: boolean; broken: string | null; locked: string | null; process: { state: "starting" | "up" } | { state: "down"; why: string } | null;
   tools: Array<Pick<ExtensionTool, "name" | "info" | "asks">>; settings: SettingShown[]; allows: Allow[];
 };
 

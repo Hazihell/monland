@@ -68,4 +68,4 @@ A card: `{ key, title, waits?, blocks }`; waits: true when it needs the user, wh
 
 - `{ $: "text", text }` in markdown; `{ $: "progress", label, done, total }`
 - `{ $: "inputs", fields }`, as settings; `{ $: "buttons", buttons: [{ action, label, look: "main" | "plain" | "danger" }] }`
-- `{ $: "live", width, height, takes: ["tap", "drag", "scroll", "text", "key"], spots? }`: places in it, and in `input`, are fractions from 0 to 1. spots: its own text fields, `{ key, kind, label, x, y, w, h, focused? }`. An input is `{ $: "tap", x, y }`, `{ $: "drag", at: "down" | "move" | "up", x, y }`, `{ $: "scroll", x, y, dx, dy }`, `{ $: "text", text, spot? }` or `{ $: "key", key, spot? }`.
+- `{ $: "live", width, height, takes: ["tap", "drag", "scroll", "text", "key"], spots? }`: places in it, and in `input`, are fractions from 0 to 1. spots: its own text fields, `{ key, kind, label, x, y, w, h, focused? }`. An input is `{ $: "tap", x, y }`, `{ $: "drag", at: "down" | "move" | "up", x, y }`, `{ $: "scroll", x, y, dx, dy }`, `{ $: "text", text, spot? }` or `{ $: "key", key, spot? }`. A scroll's dx and dy are fractions of the picture too, down and right positive.

@@ -8,6 +8,7 @@ import type { MonId } from "../../lib/ids.ts";
 import { Blank } from "./Blank.tsx";
 import { api } from "./api.ts";
 import { Ask } from "./Ask.tsx";
+import { Asked, useWaiting } from "./Asked.tsx";
 import { Face } from "./Avatar.tsx";
 import { Back } from "./Back.tsx";
 import { Dots } from "./Dots.tsx";
@@ -130,6 +131,7 @@ export function Running({ mon }: { mon: string }): ReactNode {
 
 export function Todo({ mon }: { mon: string }): ReactNode {
   const name = useMonhive((s) => s.team.find((m) => m.id === mon)?.name ?? "");
+  const waiting = useWaiting(mon);
   useHold(mon);
   return (
     <section className="page">
@@ -138,7 +140,10 @@ export function Todo({ mon }: { mon: string }): ReactNode {
         <h1>Todo</h1>
       </header>
       {name === "" ? null : <Lede>{name} keeps its plan here, and what you leave for later.</Lede>}
-      <div className="scroll"><Todos mon={mon} /></div>
+      <div className="scroll">
+        {waiting.some((w) => w.$ !== "todo") ? <div className="grid grid-cols-1 gap-2 px-5.5 pt-1 pb-3"><Asked mon={mon} waiting={waiting} /></div> : null}
+        <Todos mon={mon} />
+      </div>
     </section>
   );
 }

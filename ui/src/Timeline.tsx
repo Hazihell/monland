@@ -3,6 +3,7 @@ import { ArrowDownIcon } from "@phosphor-icons/react";
 import { cn } from "cn";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
+import { Cards } from "./Cards.tsx";
 import { Hint } from "./Hint.tsx";
 import { Button, Empty, EmptyDescription, MessageScroller, MessageScrollerButton, MessageScrollerContent, MessageScrollerProvider, MessageScrollerViewport } from "./kit/kit.ts";
 import { holds, useMonhive } from "./monhive.ts";
@@ -24,7 +25,7 @@ function said_at(items: Item[], from: number): number[] {
 
 // the last row rests a little clear of the box, never under it
 function End(): ReactNode {
-  return <div className="h-2" />;
+  return <><Cards /><div className="h-2" /></>;
 }
 
 // the way up to the owner's message: a bubble tailed on the right, as theirs
@@ -45,6 +46,7 @@ export function Timeline({ head }: { head: HTMLElement | null }): ReactNode {
   const rows = useMonhive((s) => s.rows);
   const tail = useMonhive((s) => s.tail);
   const greeted = useMonhive((s) => s.greeted);
+  const bare = useMonhive((s) => s.cards.length === 0);
   const about = useMonhive((s) => s.team.find((m) => m.id === s.mon)?.about ?? "");
   const mon = useMonhive((s) => s.mon);
   const open = useWork((s) => s[mon]) ?? NONE;
@@ -176,7 +178,7 @@ export function Timeline({ head }: { head: HTMLElement | null }): ReactNode {
           <MessageScrollerButton size="icon-lg" aria-label="Latest messages" onClick={(ev) => { ev.preventDefault(); down(); }}><ArrowDownIcon /></MessageScrollerButton>
         </MessageScroller>
       </MessageScrollerProvider>
-      {count === 0 && about !== "" ? <Empty data-about className="pointer-events-none absolute inset-x-0 top-[calc(var(--head-top)+6.75rem)] px-(--side) py-0"><EmptyDescription className="max-w-[36ch] wrap-anywhere">{about}</EmptyDescription></Empty> : null}
+      {count === 0 && bare && about !== "" ? <Empty data-about className="pointer-events-none absolute inset-x-0 top-[calc(var(--head-top)+6.75rem)] px-(--side) py-0"><EmptyDescription className="max-w-[36ch] wrap-anywhere">{about}</EmptyDescription></Empty> : null}
     </>
   );
 }

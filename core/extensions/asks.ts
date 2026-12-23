@@ -5,6 +5,7 @@ import { Push } from "../push/push.ts";
 import { Team } from "../team/team.ts";
 import type { Tools } from "../tools/tools.ts";
 import type { MonId } from "../../lib/ids.ts";
+import type { Waiting } from "../../protocol/app.ts";
 import type { Allow, Ask } from "../../protocol/extension.ts";
 import { Store, type Extension } from "./store.ts";
 
@@ -12,12 +13,12 @@ type Verdict = { ok: true; always: boolean } | { ok: false; why: string };
 
 const WAIT = 10 * 60e3;
 
-const OPEN = new Map<string, { ask: Ask; end: (verdict: Verdict) => void }>();
+const OPEN = new Map<string, { since: number; ask: Ask; end: (verdict: Verdict) => void }>();
 
 export namespace Asks {
 
-  export function of(mon: MonId): Ask[] {
-    return [...OPEN.values()].flatMap(({ ask }) => (ask.mon === mon ? [ask] : []));
+  export function waiting(mon: MonId): Waiting[] {
+    return [...OPEN.values()].flatMap(({ since, ask }) => (ask.mon === mon ? [{ $: "ask", since, ask }] : []));
   }
 
   // null: yes, now or for always before; else why not
@@ -25,14 +26,14 @@ export namespace Asks {
     if (ext.state.allows.some((a) => a.for === q.for && a.scope === q.scope)) {
       return null;
     }
-    const verdict = await put(tools, { ...q, extension: ext.id, always: true }, signal);
+    const verdict = await put(tools, { ...q, extension: ext.id, input: [], always: true }, signal);
     if (verdict.ok && verdict.always) {
       Store.save(ext, { allows: [...ext.state.allows, { for: q.for, scope: q.scope, at: Date.now() }] });
     }
     return verdict.ok ? null : verdict.why;
   }
 
-  export async function once(tools: Tools, q: Pick<Ask, "extension" | "mon" | "for" | "text" | "scope">, signal: AbortSignal): Promise<string | null> {
+  export async function once(tools: Tools, q: Omit<Ask, "id" | "always">, signal: AbortSignal): Promise<string | null> {
     const verdict = await put(tools, { ...q, always: false }, signal);
     return verdict.ok ? null : verdict.why;
   }
@@ -50,7 +51,7 @@ export namespace Asks {
         resolve(verdict);
       }
     };
-    OPEN.set(ask.id, { ask, end });
+    OPEN.set(ask.id, { since: Date.now(), ask, end });
     signal.aborted ? stop() : signal.addEventListener("abort", stop, { once: true });
     if (OPEN.has(ask.id)) {
       tools.hub.change();

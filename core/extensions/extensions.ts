@@ -11,7 +11,8 @@ import { Vault } from "../vault/vault.ts";
 import { clip } from "../../lib/clip.ts";
 import { delivery_text } from "../../lib/delivery.ts";
 import { err_why } from "../../lib/err.ts";
-import type { Api } from "../../protocol/app.ts";
+import type { MonId } from "../../lib/ids.ts";
+import type { Api, Waiting } from "../../protocol/app.ts";
 import type { Out } from "../../protocol/model.ts";
 import { field_wrong, INPUTS, type ExtensionId, type ExtensionRow, type Field, type SettingShown, type ToExtension, type Value } from "../../protocol/extension.ts";
 import { Asks } from "./asks.ts";
@@ -30,6 +31,7 @@ const SHOWN = 4000;
 
 const ALL = new Map<ExtensionId, Program>();
 const TOLD = new Map<ExtensionId, number[]>();
+const LOCKED = new WeakMap<Extension, string>();
 
 let VAULT = Vault.on();
 let ADDED: ToolDef[] = [];
@@ -69,7 +71,10 @@ export namespace Extensions {
   }
 
   export const cards = Cards.of;
-  export const asks = Asks.of;
+
+  export function waiting(mon: MonId): Waiting[] {
+    return [...Asks.waiting(mon), ...Cards.waiting(mon)];
+  }
 
   export const TOOL = tool_def({
     name  : "extension",
@@ -82,7 +87,7 @@ export namespace Extensions {
         return said(action === "guide" ? GUIDE : [...ALL.values()].map((p) => line(row(p))).join("\n") || "No extensions.");
       }
       if (action === "install") {
-        return url === undefined ? failed("install needs a url.") : answered(await install(call.tools, url, (from) => Asks.once(call.tools, { extension: null, mon: call.who, for: "install", text: "Install the extension at " + from + "? It runs on the server's computer as you.", scope: from }, call.signal)));
+        return url === undefined ? failed("install needs a url.") : answered(await install(call.tools, url, (from) => Asks.once(call.tools, { extension: null, mon: call.who, for: "install", text: "Install the extension at " + from + "? It runs on the server's computer as you.", input: [], scope: from }, call.signal)));
       }
       const p = ALL.get(id as ExtensionId);
       if (p === undefined) {
@@ -94,7 +99,7 @@ export namespace Extensions {
         return said(text.text());
       }
       const kept = [p.ext.state.sealed, p.ext.state.saved].flatMap(Object.keys).length;
-      const no = action === "remove" && kept > 0 ? await Asks.once(call.tools, { extension: p.ext.id, mon: call.who, for: "remove", text: "Remove the extension " + p.ext.id + "? The secrets it keeps (" + kept + ") go too.", scope: p.ext.id }, call.signal) : null;
+      const no = action === "remove" && kept > 0 ? await Asks.once(call.tools, { extension: p.ext.id, mon: call.who, for: "remove", text: "Remove the extension " + p.ext.id + "? The secrets it keeps (" + kept + ") go too.", input: [], scope: p.ext.id }, call.signal) : null;
       return no === null ? answered(await CHANGE[action](call.tools, p)) : failed(no);
     },
   });
@@ -231,7 +236,7 @@ function tools_of(p: Program): ToolDef[] {
     rerun : tool.rerun,
     run   : async (input, call) => {
       if (tool.asks !== undefined) {
-        const no = await Asks.once(call.tools, { extension: p.ext.id, mon: call.who, for: tool.asks, text: "Let " + program.manifest.name + " run " + tool.name + "? " + shown(JSON.stringify(input)), scope: tool.name }, AbortSignal.any([call.signal, p.life.signal]));
+        const no = await Asks.once(call.tools, { extension: p.ext.id, mon: call.who, for: tool.asks, text: "Let " + program.manifest.name + " run " + tool.name + "?", input: Object.entries(input).map(([key, x]) => [key, shown(typeof x === "string" ? x : JSON.stringify(x, null, 2))]), scope: tool.name }, AbortSignal.any([call.signal, p.life.signal]));
         if (no !== null) {
           return failed(no);
         }
@@ -274,12 +279,12 @@ async function hear(tools: Tools, p: Program, msg: Said, over: AbortSignal, send
     }
     case "ask": {
       const { mon, for: risk, text, scope } = msg;
-      send(answer(msg.id, risk === "money" ? await Asks.once(tools, { extension: ext.id, mon, for: risk, text, scope }, over) : await Asks.wait(tools, ext, { mon, for: risk, text, scope }, over)));
+      send(answer(msg.id, risk === "money" ? await Asks.once(tools, { extension: ext.id, mon, for: risk, text, input: [], scope }, over) : await Asks.wait(tools, ext, { mon, for: risk, text, scope }, over)));
       return;
     }
     case "save":
       await kept_in_turn(async () => {
-        const box = await Vault.seal(VAULT, ext.id, "own " + msg.name, msg.value);
+        const box = await unlocked(ext, () => Vault.seal(VAULT, ext.id, "own " + msg.name, msg.value));
         if (removed(p) === null) {
           Store.save(ext, { saved: { ...ext.state.saved, [msg.name]: { box, guarded: msg.guarded } } });
         }
@@ -289,7 +294,7 @@ async function hear(tools: Tools, p: Program, msg: Said, over: AbortSignal, send
     case "read": {
       const kept = await kept_in_turn(() => ext.state.saved[msg.name]);
       const no = kept === undefined ? "There is no secret " + msg.name + "." : !kept.guarded ? null : await Asks.wait(tools, ext, { mon: msg.mon, for: "secret", text: "Let " + ext.id + " use the saved " + msg.name + "? " + msg.why, scope: msg.name }, over);
-      send(no === null ? { $: "answer", id: msg.id, ok: true, value: await Vault.open(VAULT, ext.id, "own " + msg.name, kept.box) } : answer(msg.id, no));
+      send(no === null ? { $: "answer", id: msg.id, ok: true, value: await unlocked(ext, () => Vault.open(VAULT, ext.id, "own " + msg.name, kept.box)) } : answer(msg.id, no));
       return;
     }
     case "forget":
@@ -308,11 +313,22 @@ function answer(id: string, no: string | null): ToExtension {
   return no === null ? { $: "answer", id, ok: true } : { $: "answer", id, ok: false, why: no };
 }
 
+async function unlocked<T>(ext: Extension, use: () => Promise<T>): Promise<T> {
+  try {
+    const got = await use();
+    LOCKED.delete(ext);
+    return got;
+  } catch (err) {
+    LOCKED.set(ext, err_why(err));
+    throw err;
+  }
+}
+
 async function settings(ext: Extension): Promise<Record<string, Value>> {
-  const all = await Promise.all(Store.settings(ext).map(async (field): Promise<[string, Value]> => {
+  const all = await unlocked(ext, () => Promise.all(Store.settings(ext).map(async (field): Promise<[string, Value]> => {
     const sealed = ext.state.sealed[field.key];
     return [field.key, field.$ !== "secret" ? plain(ext, field) : sealed === undefined ? null : await Vault.open(VAULT, ext.id, "setting " + field.key, sealed)];
-  }));
+  })));
   return Object.fromEntries(all);
 }
 
@@ -335,7 +351,7 @@ async function configure(p: Program, set: Record<string, Value>): Promise<Progra
     const state = { settings: { ...p.ext.state.settings }, sealed: { ...p.ext.state.sealed } };
     for (const { $, key } of all.filter((f) => set[f.key] !== undefined)) {
       const [to, value] = [$ === "secret" ? state.sealed : state.settings, set[key]];
-      value === null ? delete to[key] : Object.assign(to, { [key]: $ === "secret" ? await Vault.seal(VAULT, p.ext.id, "setting " + key, String(value)) : value });
+      value === null ? delete to[key] : Object.assign(to, { [key]: $ === "secret" ? await unlocked(p.ext, () => Vault.seal(VAULT, p.ext.id, "setting " + key, String(value))) : value });
     }
     const why = removed(p);
     if (why === null) {
@@ -352,6 +368,9 @@ function reset_vault(): Promise<void> {
     for (const p of ALL.values()) {
       Store.save(p.ext, { sealed: {}, saved: {} });
       await tell_settings(p);
+      if (p.phase.$ === "down") {
+        run(p);
+      }
     }
   });
 }
@@ -371,7 +390,7 @@ function row(p: Program): ExtensionRow {
   const about = typeof program === "string" ? { name: id, about: "", tools: [] } : { name: program.manifest.name, about: program.manifest.about, tools: program.manifest.tools.map(({ name, info, asks }) => ({ name, info, asks })) };
   const set = Store.settings(p.ext).map((field): SettingShown => (field.$ === "secret" ? { field, set: state.sealed[field.key] !== undefined } : { field, value: plain(p.ext, field) }));
   const process = p.phase.$ === "off" ? null : p.phase.$ === "down" ? { state: p.phase.$, why: p.phase.why } : { state: p.phase.$ };
-  return { id, ...about, url: state.url, commit: state.commit, on: state.on, broken: typeof program === "string" ? program : null, process, settings: set, allows: state.allows };
+  return { id, ...about, url: state.url, commit: state.commit, on: state.on, broken: typeof program === "string" ? program : null, locked: LOCKED.get(p.ext) ?? null, process, settings: set, allows: state.allows };
 }
 
 function line(r: ExtensionRow): string {

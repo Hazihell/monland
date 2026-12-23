@@ -109,12 +109,12 @@ test.concurrent("the team each browser is told carries each mon's items waiting 
   const its = await todo(k, two, { action: "add", items: [{ text: "Its own " + t, state: "waiting" }] });
   const waits = (mon: string) => seen.told[0]?.find((m) => m.id === mon)?.waiting;
   await until("both lists told", () => waits(k.mon)?.length === 2 && waits(two)?.length === 1);
-  expect(waits(k.mon)).toEqual([{ id: 1, text: "Approve " + t + " PR 18", since: added[0].since ?? -1, noted: true }, { id: 3, text: "Answer: which " + t + " name?", since: added[2].since ?? -1, noted: false }]);
-  expect(waits(two)).toEqual([{ id: 1, text: "Its own " + t, since: its[0].since ?? -1, noted: false }]);
+  expect(waits(k.mon)).toEqual([{ $: "todo", id: 1, text: "Approve " + t + " PR 18", since: added[0].since ?? -1, noted: true }, { $: "todo", id: 3, text: "Answer: which " + t + " name?", since: added[2].since ?? -1, noted: false }]);
+  expect(waits(two)).toEqual([{ $: "todo", id: 1, text: "Its own " + t, since: its[0].since ?? -1, noted: false }]);
 
   await todo(k, k.mon, { action: "update", items: [{ id: 1, state: "done" }] });
   await until("the change told", () => waits(k.mon)?.length === 1);
-  expect(waits(k.mon)?.map((w) => w.id)).toEqual([3]);
+  expect(waits(k.mon)?.map((w) => w.$ === "todo" && w.id)).toEqual([3]);
   seen.close();
 });
 

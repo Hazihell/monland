@@ -2,6 +2,7 @@ import { AlarmIcon, ClockClockwiseIcon, GearSixIcon, ListChecksIcon, PaintBrushI
 import { Link, type LinkProps } from "@tanstack/react-router";
 import { cn } from "cn";
 import type { ReactNode } from "react";
+import { useWaiting } from "./Asked.tsx";
 import { Blank } from "./Blank.tsx";
 import { Ask } from "./Ask.tsx";
 import { Dots } from "./Dots.tsx";
@@ -174,11 +175,12 @@ export function Menu({ mon }: { mon: string }): ReactNode {
   const going = useGoing(mon);
   const full = useContext(mon);
   const left = useMonhive((s) => (s.mon === mon && s.loaded ? todo_left(s.todo) : 0));
-  const waits = useMonhive((s) => (s.mon === mon && s.loaded ? s.todo.filter((i) => i.state === "waiting").length : 0));
+  const waiting = useWaiting(mon);
+  const open = left - waiting.filter((w) => w.$ === "todo").length;
   return (
     <DropdownMenuContent align="center" sideOffset={24} className="w-70 max-w-(--available-width)">
       <MenuPlace to="/m/$mon/running" params={{ mon }} icon={<PlayIcon className="size-5" />} end={going > 0 ? going + " at work" : null}>Running</MenuPlace>
-      <MenuPlace to="/m/$mon/todo" params={{ mon }} icon={<ListChecksIcon className="size-5" />} end={left === 0 ? null : <Dots parts={[waits === 0 ? "" : waits + " waiting", left === waits ? "" : left - waits + " open"]} />}>Todo</MenuPlace>
+      <MenuPlace to="/m/$mon/todo" params={{ mon }} icon={<ListChecksIcon className="size-5" />} end={waiting.length + left === 0 ? null : <Dots parts={[waiting.length === 0 ? "" : waiting.length + " waiting", open <= 0 ? "" : open + " open"]} />}>Todo</MenuPlace>
       <MenuPlace to="/m/$mon/memory" params={{ mon }} icon={<BrainIcon className="size-5" />} end={full === null ? null : full + "%"}>Memory</MenuPlace>
       <MenuPlace to="/m/$mon/tree" params={{ mon }} icon={<TreeStructureIcon className="size-5" />}>Tree</MenuPlace>
       <DropdownMenuSeparator />

@@ -2,6 +2,9 @@ import * as fs from "node:fs";
 import type { MonId } from "../../lib/ids.ts";
 import type { FromExtension, ToExtension, Value } from "../../protocol/extension.ts";
 
+// one grey dot; what is written after it no viewer reads
+const DOT = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAAAAAA6fptVAAAACklEQVR4nGM4AwAAzgDN1GaQsAAAAABJRU5ErkJggg==", "base64");
+
 let settings: Record<string, Value> = {};
 let say = "";
 let picture = "";
@@ -24,7 +27,7 @@ function show(): void {
   if (wanted === "") {
     return;
   }
-  send({ $: "frame", card: wanted, n: ++frames, type: "image/png", data: Buffer.from("picture " + picture).toString("base64") });
+  send({ $: "frame", card: wanted, n: ++frames, type: "image/png", data: Buffer.concat([DOT, Buffer.from("picture " + picture)]).toString("base64") });
   wanted = "";
 }
 
@@ -81,6 +84,7 @@ for await (const line of console) {
       }
       break;
     case "input":
+      fs.appendFileSync("did", msg.inputs.map((x) => JSON.stringify(x) + "\n").join(""));
       picture += msg.inputs.map((x) => (x.$ === "text" ? x.text : x.$)).join(",") + " on " + msg.n + ";";
       show();
       break;

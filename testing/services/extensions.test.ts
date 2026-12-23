@@ -84,8 +84,12 @@ function runs(pid: number): boolean {
   return procs().some((p) => p.pid === pid);
 }
 
+function asks(): Ask[] {
+  return Extensions.waiting(M).flatMap((w) => (w.$ === "ask" ? [w.ask] : []));
+}
+
 function question(extension: string | null): Promise<Ask> {
-  return until("a question of " + extension, () => Extensions.asks(M).find((a) => a.extension === extension));
+  return until("a question of " + extension, () => asks().find((a) => a.extension === extension));
 }
 
 function card(id: string): ShownCard | undefined {
@@ -216,7 +220,7 @@ test("a tool that asks runs only on the user's yes, each time", async () => {
   await installed("asking");
   const no = call("asking__post", { text: "a" });
   const asked = await question("asking");
-  expect(asked).toMatchObject({ mon: "m", for: "send", text: 'Let Example run post? {"text":"a"}', always: false });
+  expect(asked).toMatchObject({ mon: "m", for: "send", text: "Let Example run post?", input: [["text", "a"]], always: false });
   await post("/api/asks/" + asked.id, { ok: false });
   expect(await no).toEqual({ text: "The user said no.", fail: true });
   expect(kept(DIR, "asking", "posted")).toBe("");
@@ -226,7 +230,7 @@ test("a tool that asks runs only on the user's yes, each time", async () => {
   expect((await yes).text).toBe("posted");
   const long = call("asking__post", { text: "c".repeat(5000) });
   const third = await question("asking");
-  expect(third.text).toEndWith("c… (1011 more characters not shown)");
+  expect(third.input[0][1]).toEndWith("c… (1000 more characters not shown)");
   await post("/api/asks/" + third.id, { ok: false });
   await long;
   expect(kept(DIR, "asking", "posted")).toBe("b\n");
@@ -265,7 +269,7 @@ test("a question asked for a call goes with it, and the call's time stands still
   await question("timed");
   stop.abort();
   await stopped;
-  expect(Extensions.asks(M).filter((a) => a.extension === "timed")).toEqual([]);
+  expect(asks().filter((a) => a.extension === "timed")).toEqual([]);
   expect(await call("timed__slow")).toEqual({ text: "The extension timed didn't answer within 1 s; the call was cancelled.", fail: true });
 });
 
@@ -324,7 +328,7 @@ test("a setting takes only what its field does, and null gives back its default"
   expect((await call("set__echo", { text: "x" })).text).toStartWith("echo | x");
 });
 
-test("the user is notified as a card comes to need them, one shown before too, once", async () => {
+test("a card that comes to need the user notifies them once, one shown before too, and waits on them till it no longer does", async () => {
   await installed("needing");
   const notify = spyOn(Push, "notify").mockImplementation(() => {});
   const show = (title: string, waits: boolean) => says("needing", { $: "card", mon: "m", card: { key: "c", title, waits, blocks: [] } });
@@ -333,8 +337,12 @@ test("the user is notified as a card comes to need them, one shown before too, o
   await show("Sign in, please", true);
   const said = notify.mock.calls.map((args) => args[1]);
   notify.mockRestore();
+  const waits = () => Extensions.waiting(M).filter((w) => w.$ === "card" && w.extension === "needing");
 
   expect(said).toEqual(["Sign in"]);
+  expect(waits()).toMatchObject([{ key: "c", title: "Sign in, please" }]);
+  await show("Done", false);
+  expect(waits()).toEqual([]);
 });
 
 test("a card is shown in its mon's chat until taken away or its process ends; its buttons and fields reach the extension", async () => {
@@ -361,12 +369,13 @@ test("a live picture is asked for as a page wants one, newer than the one it has
   const at = "/api/extensions/live/cards/p";
   const first = await request("GET", at + "/picture");
   const frame = first.headers.get("x-frame") ?? "";
-  expect([first.headers.get("content-type"), await first.text()]).toEqual(["image/png", "picture "]);
+  expect(first.headers.get("content-type")).toBe("image/png");
+  expect(await first.text()).toEndWith("picture ");
 
   const next = request("GET", at + "/picture?has=" + frame);
   expect(await Promise.race([next, Bun.sleep(200).then(() => "waits")])).toBe("waits");
   expect(await post(at + "/input", { frame, inputs: [{ $: "tap", x: 0.5, y: 0.5 }, { $: "text", text: "hi", spot: "name" }] })).toEqual({});
-  expect(await (await next).text()).toBe("picture tap,hi on 1;");
+  expect(await (await next).text()).toEndWith("picture tap,hi on 1;");
   expect(await post(at + "/input", { frame, inputs: [{ $: "scroll", x: 0, y: 0, dx: 0, dy: 9 }] })).toEqual({ error: "This picture takes no scroll." });
   expect(await post(at + "/input", { frame: "0.1", inputs: [{ $: "tap", x: 0, y: 0 }] })).toEqual({ error: "This picture is gone." });
   expect((await request("POST", at + "/input", { frame, inputs: [{ $: "tap", x: 2, y: 0 }] })).status).toBe(400);
@@ -411,7 +420,7 @@ test("a call made during an update runs on the new version, and a question of th
 
   expect(await call("busy__once")).toEqual({ text: "No tool busy__once.", fail: true });
   const echo = call("busy__echo", { text: "new" });
-  await post("/api/asks/" + (await until("a question of the new version", () => Extensions.asks(M).find((a) => a.extension === "busy" && a.for === "money"))).id, { ok: true });
+  await post("/api/asks/" + (await until("a question of the new version", () => asks().find((a) => a.extension === "busy" && a.for === "money"))).id, { ok: true });
   expect((await echo).text).toStartWith("slow to stop | new");
   expect(kept(DIR, "busy", "last")).toBe("true");
   expect((await update).fail).toBe(false);

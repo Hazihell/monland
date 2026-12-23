@@ -3,6 +3,7 @@ import { Owner } from "../auth/auth.ts";
 import { Push } from "../push/push.ts";
 import type { Tools } from "../tools/tools.ts";
 import type { MonId } from "../../lib/ids.ts";
+import type { Waiting } from "../../protocol/app.ts";
 import { field_wrong, INPUTS, type Card, type ExtensionId, type FromExtension, type ShownCard, type Value } from "../../protocol/extension.ts";
 import type { Send } from "./process.ts";
 
@@ -11,7 +12,8 @@ type Said = Extract<FromExtension, { $: "frame" }>;
 type Frame = Pick<Said, "n" | "type"> & { bytes: Uint8Array<ArrayBuffer> };
 
 // no: tells it from an earlier card with the same key
-type Open = { no: number; extension: ExtensionId; mon: MonId; card: Card; send: Send; frame: Frame | null; asked: boolean; waits: Set<() => void> };
+// since: when it came to wait on the user
+type Open = { no: number; since: number; extension: ExtensionId; mon: MonId; card: Card; send: Send; frame: Frame | null; asked: boolean; waits: Set<() => void> };
 
 const MOST = 10;
 const SIZE = 64 * 2 ** 10;
@@ -31,6 +33,10 @@ export namespace Cards {
     return [...OPEN.values()].flatMap(({ extension, mon: at, card }) => (at === mon ? [{ extension, card }] : []));
   }
 
+  export function waiting(mon: MonId): Waiting[] {
+    return [...OPEN.values()].flatMap(({ since, extension, mon: at, card }) => (at === mon && card.waits ? [{ $: "card", since, extension, key: card.key, title: card.title }] : []));
+  }
+
   export function put(tools: Tools, extension: ExtensionId, mon: MonId, card: Card, send: Send): string | null {
     const was = OPEN.get(key(extension, card.key));
     const waited = was?.card.waits === true;
@@ -40,7 +46,8 @@ export namespace Cards {
     if (was === undefined && [...OPEN.values()].filter((o) => o.extension === extension).length >= MOST) {
       return "It has " + MOST + " cards open already.";
     }
-    OPEN.set(key(extension, card.key), was === undefined ? { no: ++OPENED, extension, mon, card, send, frame: null, asked: false, waits: new Set() } : Object.assign(was, { mon, card }));
+    const since = waited ? was.since : Date.now();
+    OPEN.set(key(extension, card.key), was === undefined ? { no: ++OPENED, since, extension, mon, card, send, frame: null, asked: false, waits: new Set() } : Object.assign(was, { since, mon, card }));
     change_soon(tools);
     if (card.waits && !waited) {
       Push.notify(Owner.open(), card.title, { title: extension, url: "/m/" + mon, tag: "card-" + key(extension, card.key) });
