@@ -2,6 +2,7 @@
   "name": "monland",
   "private": true,
   "scripts": {
+    "postinstall": "bun -e \"for (const lock of new Bun.Glob('extensions/*/bun.lock').scanSync()) if (!Bun.spawnSync([process.execPath, 'install', '--frozen-lockfile'], { cwd: lock.slice(0, -8), stdio: ['ignore', 'inherit', 'inherit'] }).success) process.exit(1)\"",
     "build": "bun ops/build.ts",
     "ui": "vite build",
     "lint": "tsc && bun --bun eslint && knip && bun ops/seams.ts",

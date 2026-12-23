@@ -24,7 +24,14 @@ function module_of(file: string): string | null {
 
 const KIT = "ui/src/kit/";
 
-function why_not(file: string, target: string): string | null {
+function why_not(file: string, target: string, type: boolean): string | null {
+  const extension = /^extensions\/[^/]+\//.exec(file)?.[0];
+  if (extension !== undefined) {
+    return target.startsWith(extension) || (type && target.startsWith("protocol/")) ? null : "An extension runs as a program of its own: it imports its own files, its own packages, and only types from protocol/.";
+  }
+  if (target.startsWith("extensions/") && !file.startsWith("testing/")) {
+    return "An extension runs as a program of its own: Monland starts it, and imports nothing from it.";
+  }
   if (file.startsWith(KIT) && !target.startsWith(KIT)) {
     return "The kit knows nothing of the app: it imports only its own files in " + KIT + " and npm packages, such as Base UI and cva. What it needs from the app comes in as props or tokens.";
   }
@@ -64,12 +71,12 @@ const folders: Rule.RuleModule = {
     const file = path.relative(import.meta.dirname, context.filename).split(path.sep).join("/");
     const allowed = new Set(UNTIL_MOVED[file] ?? []);
     const seen = new Set<string>();
-    const check = (node: Rule.Node, spec: unknown) => {
+    const check = (node: Rule.Node, spec: unknown, type = false) => {
       if (typeof spec !== "string" || !/^(\.|@\/kit\/)/.test(spec)) {
         return;
       }
       const target = spec.startsWith("@/") ? path.posix.join("ui/src", spec.slice(2)) : path.posix.join(path.posix.dirname(file), spec);
-      const why = why_not(file, target);
+      const why = why_not(file, target, type);
       if (why !== null && allowed.has(target)) {
         seen.add(target);
       } else if (why !== null) {
@@ -77,7 +84,7 @@ const folders: Rule.RuleModule = {
       }
     };
     return {
-      ImportDeclaration: (node) => check(node, node.source.value),
+      ImportDeclaration: (node) => check(node, node.source.value, "importKind" in node && node.importKind === "type"),
       ExportNamedDeclaration: (node) => check(node, node.source?.value),
       ExportAllDeclaration: (node) => check(node, node.source.value),
       ImportExpression: (node) => check(node, node.source.type === "Literal" ? node.source.value : node.source.type === "TemplateLiteral" && node.source.expressions.length === 0 ? node.source.quasis[0].value.cooked : null),

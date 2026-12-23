@@ -158,7 +158,7 @@ function turn(p: Program, phase: Phase): void {
 }
 
 function launch(p: Program, main: string, settings: Record<string, Value>): Run {
-  const { cmd, env } = Store.bun(["--no-install", path.join(p.ext.dir, "code", main)]);
+  const { cmd, env } = Store.bun(["--no-install", path.join(p.ext.code, main)]);
   const data = path.join(p.ext.dir, "data");
   const child = Bun.spawn(cmd, { cwd: data, env: { ...env, [UNIT_MARK]: p.ext.dir }, stdin: "pipe", stdout: "pipe", stderr: "pipe", detached: !WIN, windowsHide: true });
   const run: Run = { ext: p.ext, child, calls: new Map(), over: new AbortController(), ended: child.exited.then(() => ended()), stopped: null, unanswered: 0, since: Date.now(), secrets: new Set() };

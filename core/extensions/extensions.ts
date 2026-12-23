@@ -16,7 +16,7 @@ import { field_wrong, INPUTS, type ExtensionId, type ExtensionRow, type Field, t
 import { Asks } from "./asks.ts";
 import { Cards } from "./cards.ts";
 import { Programs, type Program, type Said, type Send } from "./process.ts";
-import { Store, type Extension } from "./store.ts";
+import { MONLAND, Store, type Extension } from "./store.ts";
 import GUIDE from "./guide.md" with { type: "text" };
 
 const VALUE = z.union([z.string(), z.number(), z.boolean(), z.null()]);
@@ -61,9 +61,9 @@ const OWN: Route[] = [
 
 export namespace Extensions {
 
-  export function boot(tools: Tools): void {
+  export async function boot(tools: Tools): Promise<void> {
     VAULT = Vault.on();
-    for (const ext of Store.all()) {
+    for (const ext of await Store.all()) {
       Programs.end_left(ext);
       ALL.set(ext.id, made(tools, ext));
     }
@@ -79,7 +79,7 @@ export namespace Extensions {
 
   export const TOOL = tool_def({
     name  : "extension",
-    info  : "Monland's extensions: programs on the server's computer that add tools for you and your submons, cards in the chat, settings and background work. list: what is installed, and how each does. guide: how to write one; read it first. install: url, a git repo's, or a repo's full path on the server's computer, which goes live at once (the user is asked about a repo from elsewhere). update: fetch and run its newest commit. log: an extension's latest lines. off, on. remove: its settings, saved secrets and data go too, so the user is asked if it has secrets; off keeps them. Its tools are yours from your next turn.",
+    info  : "Monland's extensions: programs on the server's computer that add tools for you and your submons, cards in the chat, settings and background work. list: what is installed, and how each does. guide: how to write one; read it first. install: url, a git repo's, or a repo's full path on the server's computer, which goes live at once (the user is asked about a repo from elsewhere). update: fetch and run its newest commit. log: an extension's latest lines. off, on. remove: its settings, saved secrets and data go too, so the user is asked if it has secrets; off keeps them. One that comes with Monland is updated with it, and stays listed, off, when removed. Its tools are yours from your next turn.",
     input : z.object({ action: z.enum(["list", "guide", "install", "update", "log", "off", "on", "remove"]), id: z.string().optional().describe("Which extension, but for list, guide and install."), url: z.string().optional().describe("For install.") }),
     who   : ["mon"],
     needs : ["manage"],
@@ -111,6 +111,9 @@ export namespace Extensions {
 
 const CHANGE: Record<"update" | "off" | "on" | "remove", (tools: Tools, p: Program) => Promise<Program | string>> = {
   update: async (tools, p) => {
+    if (p.ext.state.url === MONLAND) {
+      return p.ext.id + " comes with Monland, and is updated with it.";
+    }
     const fetched = await Store.fetch(p.ext.state.url);
     if (typeof fetched === "string") {
       return fetched;
@@ -140,10 +143,15 @@ const CHANGE: Record<"update" | "off" | "on" | "remove", (tools: Tools, p: Progr
     if (why !== null) {
       return why;
     }
-    ALL.delete(p.ext.id);
+    const stays = shipped(p);
+    if (stays) {
+      Store.save(p.ext, { on: false });
+    } else {
+      ALL.delete(p.ext.id);
+    }
     list_tools(tools);
     await Programs.stop(p, "remove");
-    Store.remove(p.ext);
+    stays ? await kept_in_turn(() => Store.clear(p.ext)) : Store.remove(p.ext);
     return p;
   }),
 };
@@ -157,6 +165,10 @@ function switched(tools: Tools, p: Program, on: boolean): Promise<Program | stri
     }
     return removed(p) ?? p;
   });
+}
+
+function shipped(p: Program): boolean {
+  return p.ext.state.url === MONLAND && typeof p.ext.program !== "string";
 }
 
 function removed(p: Program): string | null {
@@ -416,12 +428,12 @@ function row(p: Program): ExtensionRow {
   const about = typeof program === "string" ? { name: id, about: "", tools: [] } : { name: program.manifest.name, about: program.manifest.about, tools: program.manifest.tools.map(({ name, info, asks }) => ({ name, info, asks })) };
   const set = Store.settings(p.ext).map((field): SettingShown => (field.$ === "secret" ? { field, set: state.sealed[field.key] !== undefined } : { field, value: plain(p.ext, field) }));
   const process = p.phase.$ === "off" ? null : p.phase.$ === "down" ? { state: p.phase.$, why: p.phase.why } : { state: p.phase.$ };
-  return { id, ...about, url: state.url, commit: state.commit, on: state.on, broken: typeof program === "string" ? program : null, locked: LOCKED.get(p.ext) ?? null, process, settings: set, allows: state.allows };
+  return { id, ...about, url: state.url, commit: state.commit, shipped: shipped(p), on: state.on, broken: typeof program === "string" ? program : null, locked: LOCKED.get(p.ext) ?? null, process, settings: set, allows: state.allows };
 }
 
 function line(r: ExtensionRow): string {
   const now = !r.on ? "off" : r.broken !== null ? "broken (" + r.broken + ")" : r.process === null ? "on" : r.process.state + (r.process.state === "down" ? " (it " + r.process.why + ")" : "");
-  return r.id + ": " + now + ", " + short(r.commit) + " of " + r.url + (r.tools.length === 0 ? "" : ", tools " + r.tools.map((t) => r.id + "__" + t.name).join(", ")) + (r.about === "" ? "" : ": " + r.about);
+  return r.id + ": " + now + ", " + (r.shipped ? "comes with Monland" : short(r.commit) + " of " + r.url) + (r.tools.length === 0 ? "" : ", tools " + r.tools.map((t) => r.id + "__" + t.name).join(", ")) + (r.about === "" ? "" : ": " + r.about);
 }
 
 function shown(text: string): string {

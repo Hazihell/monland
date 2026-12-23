@@ -135,9 +135,10 @@ export type SettingShown = { field: Exclude<Field, { $: "secret" }>; value: Valu
 export type Allow = { for: "password" | "send" | "secret"; scope: string; at: number };
 
 // broken: why it can't be used; process: null when it is off or has none;
-// locked: why the vault doesn't give its secrets back
+// locked: why the vault doesn't give its secrets back; shipped: it comes with
+// Monland, which updates it
 export type ExtensionRow = {
-  id: ExtensionId; name: string; about: string; url: string; commit: string;
+  id: ExtensionId; name: string; about: string; url: string; commit: string; shipped: boolean;
   on: boolean; broken: string | null; locked: string | null; process: { state: "starting" | "up" } | { state: "down"; why: string } | null;
   tools: Array<Pick<ExtensionTool, "name" | "info" | "asks">>; settings: SettingShown[]; allows: Allow[];
 };
