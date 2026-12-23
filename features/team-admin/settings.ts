@@ -226,7 +226,7 @@ export namespace Settings {
     }
     const out = await save(req);
     if (out.saved.length > 0) {
-      console.log("monhive: settings saved: " + out.saved.join(", "));
+      console.log("monland: settings saved: " + out.saved.join(", "));
     }
     if (out.wrote) {
       Chat.offer_all();
@@ -239,14 +239,14 @@ export namespace Settings {
   // which a watch on the file itself stops seeing
   export function watch(): void {
     const names = config.FILES.map((f) => path.basename(f));
-    const off = (err: unknown) => console.error("monhive: settings saved by hand apply after a restart: " + err_why(err));
+    const off = (err: unknown) => console.error("monland: settings saved by hand apply after a restart: " + err_why(err));
     let settle: Timer | undefined;
     const reload = () => {
       try {
         config.config_reload();
         Chat.offer_all();
       } catch (err) {
-        console.error("monhive: the settings changed on disk, but " + err_why(err) + "; the ones before stay");
+        console.error("monland: the settings changed on disk, but " + err_why(err) + "; the ones before stay");
       }
     };
     try {

@@ -1,4 +1,4 @@
-const CACHE = "monhive-shell-{build}";
+const CACHE = "monland-shell-{build}";
 // the files a page needs to open offline, as the server names this build's
 const SHELL = "{shell}".split(" ");
 const PAGES = ["/", "/settings", "/new"];
@@ -40,7 +40,7 @@ async function kept(req, key) {
 }
 
 // a reply of a mon: its name and chat; no picture, which Android would
-// show on the right, not where a messaging app has it, but Monhive's mark
+// show on the right, not where a messaging app has it, but Monland's mark
 // in the status bar
 self.addEventListener("push", (ev) => {
   let msg = {};
@@ -64,11 +64,11 @@ function notify(msg) {
 // a push sent again (its first answer timed out) shows its line once
 async function show(msg) {
   const url = typeof msg.url === "string" ? msg.url : "/";
-  const tag = String(msg.tag ?? "monhive");
+  const tag = String(msg.tag ?? "monland");
   const text = String(msg.text ?? "");
   const had = (await self.registration.getNotifications({ tag })).flatMap((n) => n.body.split("\n")).filter((line) => line !== text);
   const body = [text, ...had].slice(0, SHOWN).join("\n");
-  await self.registration.showNotification(String(msg.title ?? "Monhive"), { body, tag, renotify: true, badge: "/badge.png?v=4", data: { url } });
+  await self.registration.showNotification(String(msg.title ?? "Monland"), { body, tag, renotify: true, badge: "/badge.png?v=4", data: { url } });
 }
 
 // the push service renewed the subscription: the server gets the new one

@@ -33,7 +33,7 @@ function endpoint(tools: Spec[], prefix: string, out: string): string {
     const listed = tools.filter((t) => t.name.length <= 128 - prefix.length).map((t) => ({ name: t.name, description: t.info, inputSchema: t.schema, ...(t.defer === true ? { _meta: { "anthropic/alwaysLoad": false } } : {}) }));
     const notes = msg.params?.notes === true && !noted ? [NOTE] : [];
     noted ||= msg.params?.notes === true;
-    const result = msg.method === "initialize" ? { protocolVersion: msg.params?.protocolVersion ?? "2025-06-18", capabilities: { tools: {} }, serverInfo: { name: "monhive", version: "1" } }
+    const result = msg.method === "initialize" ? { protocolVersion: msg.params?.protocolVersion ?? "2025-06-18", capabilities: { tools: {} }, serverInfo: { name: "monland", version: "1" } }
       : msg.method === "tools/list" ? { tools: listed, ...(msg.params?.notes === true ? { notes } : {}) }
       : msg.method === "tools/call" ? { content: [{ type: "text", text: out }], isError: false } : {};
     return Response.json({ jsonrpc: "2.0", id: msg.id, result });
@@ -46,7 +46,7 @@ function hold(ask: Ask, tools: Spec[], shared: Shared = { down: [], views: [] })
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "turn-"));
   const { server: _server, ...plain } = ask;
   fs.writeFileSync(path.join(dir, "start.json"), JSON.stringify({ tools, sock: path.join(dir, "hold.sock"), turn: { ask: plain, notes: { [ask.vendor === "claude-sub" ? MCP_PREFIX : ""]: [NOTE] }, shared: { ai: shared, limits: [] } } }));
-  return { dir, p: Bun.spawn(["bun", path.join(ROOT, "ops/cli.ts"), "hold", dir], { env: { ...process.env, MONHIVE_DIR: DIR }, stdio: ["ignore", "ignore", "ignore"] }) };
+  return { dir, p: Bun.spawn(["bun", path.join(ROOT, "ops/cli.ts"), "hold", dir], { env: { ...process.env, MONLAND_DIR: DIR }, stdio: ["ignore", "ignore", "ignore"] }) };
 }
 
 // a held turn's holder run by hand on ask, its tools tools, a server of

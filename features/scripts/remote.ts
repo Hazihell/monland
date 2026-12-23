@@ -1,9 +1,9 @@
 // Remote
 // ======
-// The CLI of scripts' calls (Scripts): `monhive message`, `monhive notify` and
-// `monhive submon`, each one call of the token's mon's tool, as a client of
-// the server at MONHIVE_URL (by default this computer's device's, else this
-// computer's), signed in with MONHIVE_TOKEN (Token). A text given as - is read
+// The CLI of scripts' calls (Scripts): `monland message`, `monland notify` and
+// `monland submon`, each one call of the token's mon's tool, as a client of
+// the server at MONLAND_URL (by default this computer's device's, else this
+// computer's), signed in with MONLAND_TOKEN (Token). A text given as - is read
 // from stdin. 0: done; 1: the server said no, or the submon waited on
 // failed or was stopped; 2: not a command.
 
@@ -49,15 +49,15 @@ function text(given: string): string {
 
 async function call(method: "GET" | "POST", p: string, body?: object): Promise<Said> {
   const base = Client.server(undefined, Client.read());
-  const token = ENV.MONHIVE_TOKEN ?? "";
+  const token = ENV.MONLAND_TOKEN ?? "";
   if (token === "") {
-    throw new Error("no MONHIVE_TOKEN: make one with `monhive token create --mon <mon>`, or in the app's settings");
+    throw new Error("no MONLAND_TOKEN: make one with `monland token create --mon <mon>`, or in the app's settings");
   }
   let res: Response;
   try {
     res = await fetch(base + p, { method, headers: { ...Client.auth(token), "content-type": "application/json" }, body: body === undefined ? undefined : JSON.stringify(body) });
   } catch (err) {
-    throw new Error("can't reach the server at " + base + " (MONHIVE_URL): " + err_why(err), { cause: err });
+    throw new Error("can't reach the server at " + base + " (MONLAND_URL): " + err_why(err), { cause: err });
   }
   const got: unknown = await res.json().catch(() => null);
   return { status: res.status, body: got };
@@ -66,7 +66,7 @@ async function call(method: "GET" | "POST", p: string, body?: object): Promise<S
 // a call's answer told: its text on stdout, or why not on stderr; 0: done
 function told(said: Said): number {
   if (said.status !== 200) {
-    console.error("monhive: " + (str(get(said.body, "error")) ?? "HTTP " + said.status));
+    console.error("monland: " + (str(get(said.body, "error")) ?? "HTTP " + said.status));
     return 1;
   }
   console.log(str(get(said.body, "text")) ?? "");
@@ -84,7 +84,7 @@ async function waited(id: string): Promise<number> {
     }
     if (status !== "running") {
       const ok = status === "done";
-      (ok ? console.log : console.error)(ok ? str(get(said.body, "result")) ?? "" : "monhive: " + str(get(said.body, "name")) + " " + status + ": " + (str(get(said.body, "why")) ?? ""));
+      (ok ? console.log : console.error)(ok ? str(get(said.body, "result")) ?? "" : "monland: " + str(get(said.body, "name")) + " " + status + ": " + (str(get(said.body, "why")) ?? ""));
       return ok ? 0 : 1;
     }
   }
@@ -121,7 +121,7 @@ async function start(flags: Map<string, string>): Promise<number> {
   return await waited(id);
 }
 
-// argv: the words after monhive
+// argv: the words after monland
 export async function main(argv: string[]): Promise<number> {
   const [cmd, ...rest] = argv;
   const got = read(rest);
@@ -154,7 +154,7 @@ export async function main(argv: string[]): Promise<number> {
     const args = Object.hasOwn(body, action) ? body[action] : undefined;
     return args === undefined ? 2 : told(await call("POST", "/api/script/submon", { action, ...args }));
   } catch (err) {
-    console.error("monhive: " + err_why(err));
+    console.error("monland: " + err_why(err));
     return 1;
   }
 }

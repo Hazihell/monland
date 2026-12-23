@@ -74,7 +74,7 @@ export function serve(port: number, tools: Tools, routes: Route[], links: Links)
       idleTimeout              : PING / 1000,
       open(ws: Sock) {
         if (ws.data.wire !== String(WIRE)) {
-          ws.send(JSON.stringify({ $: "error", text: "This page or Monhive is older than the server: reload or reopen it (its installer gives the latest).", build: BUILD, wire: WIRE }));
+          ws.send(JSON.stringify({ $: "error", text: "This page or Monland is older than the server: reload or reopen it (its installer gives the latest).", build: BUILD, wire: WIRE }));
           return;
         }
         socks.add(ws);
@@ -131,7 +131,7 @@ async function http(req: Request, server: Bun.Server<Sock["data"]>, tools: Tools
       const host = q.get("device");
       const data: Sock["data"] = host === null
         ? { ...link, $: "page", mon: q.get("mon") ?? "", seen: new Set(), active: 0 }
-        : { ...link, $: "device", tab: q.get("tab") ?? "", host, device: null, work: q.get("work") ?? "~/.monhive/work", scratch: q.get("scratch"), shell: q.get("shell") === "PowerShell" ? "PowerShell" : null, joined: Date.now() };
+        : { ...link, $: "device", tab: q.get("tab") ?? "", host, device: null, work: q.get("work") ?? "~/.monland/work", scratch: q.get("scratch"), shell: q.get("shell") === "PowerShell" ? "PowerShell" : null, joined: Date.now() };
       return server.upgrade(req, { data }) ? undefined : new Response("upgrade failed", { status: 400 });
     }
     return route === undefined ? new Response("not found", { status: 404 }) : await route.run(req, p, tools);

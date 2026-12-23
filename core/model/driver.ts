@@ -27,7 +27,7 @@ const BLOCKS = z.array(z.object({ text: z.string(), mark: z.boolean() }));
 // message starts with, new or resumed, before the holder's first message,
 // and the task it's told again after each compaction, "" for none;
 // the folder the provider's own tools work in (null: none); write: false
-// denies its edit tools; Monhive's tools, each run through io.call; the
+// denies its edit tools; Monland's tools, each run through io.call; the
 // web searches a request may make
 export const LAUNCH = z.object({
   account : ACCOUNT,
@@ -48,7 +48,7 @@ export type Launch = z.infer<typeof LAUNCH> & { dir: string; tools: Spec[] };
 // close, the run takes no more, so a message sent after goes to the next
 export type Inbox = { pending: () => boolean; next: () => Promise<string | null>; close: () => void };
 
-// emit: an event told to the server and logged; call: one of Monhive's
+// emit: an event told to the server and logged; call: one of Monland's
 // tools (Launch.tools), run once; context: what the server adds to the
 // context now
 export type Io = {

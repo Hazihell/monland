@@ -12,7 +12,7 @@ import { Avatar, Face, look_of, look_text } from "./Avatar.tsx";
 import { Back } from "./Back.tsx";
 import { Group, GROUPS, OnOff, Row, told } from "./Form.tsx";
 import { Alert, AlertDescription, Button, buttonVariants, FieldDescription, Input, Item, ItemActions, ItemContent, ItemDescription, ItemMedia, ItemTitle, NativeSelect, NativeSelectOption, Textarea } from "./kit/kit.ts";
-import { act, holds, note, show, useMonhive } from "./monhive.ts";
+import { act, holds, note, show, useMonland } from "./monland.ts";
 import { Versions } from "./Versions.tsx";
 
 const Importer = lazy(() => import("./Importer.tsx"));
@@ -37,7 +37,7 @@ function overview_cost(lines: number, mons: number): string {
   return "Adds about " + size + " KB to every request (" + lines + (lines === 1 ? " line" : " lines") + " × " + mons + (mons === 1 ? " mon" : " mons") + ").";
 }
 
-const UNREACHED = "Can't reach Monhive.";
+const UNREACHED = "Can't reach Monland.";
 
 // a picture cropped square to 256 px, into the media store of a mon
 async function picture_up(file: File, mon: string): Promise<string> {
@@ -57,8 +57,8 @@ async function picture_up(file: File, mon: string): Promise<string> {
 // the MCP servers of the devices, each on or off for every mon; the client
 // holds the mon while its settings are open, to know which are on
 function McpSwitches({ mon }: { mon: string }): ReactNode {
-  const held = useMonhive((s) => s.mon === mon && s.loaded);
-  const servers = useMonhive((s) => s.mcp);
+  const held = useMonland((s) => s.mon === mon && s.loaded);
+  const servers = useMonland((s) => s.mcp);
   useEffect(() => {
     show(mon, false);
     return () => show(null);
@@ -78,8 +78,8 @@ function McpSwitches({ mon }: { mon: string }): ReactNode {
 // a's settings, saved as they change, or a new mon's, made with Create
 function Fields({ a, all }: { a: MonSettings | null; all: All }): ReactNode {
   const navigate = useNavigate();
-  const here = useMonhive((s) => s.mon);
-  const others = useMonhive((s) => s.team.filter((m) => m.archived === 0 && m.id !== a?.id).length);
+  const here = useMonland((s) => s.mon);
+  const others = useMonland((s) => s.team.filter((m) => m.archived === 0 && m.id !== a?.id).length);
   const [seed] = useState(() => String(Math.random()));
   const [first] = useState<Form>(() => ({
     name    : a?.name ?? "",
@@ -107,7 +107,7 @@ function Fields({ a, all }: { a: MonSettings | null; all: All }): ReactNode {
   const accounts = all.accounts.includes(form.account) || form.account === "" ? all.accounts : [...all.accounts, form.account];
   // its settings changed elsewhere (by the mon itself, or another page): read
   // again, each field not being edited here taken as the server has it now
-  const edited = useMonhive((s) => s.team.find((m) => m.id === a?.id)?.edited ?? 0);
+  const edited = useMonland((s) => s.team.find((m) => m.id === a?.id)?.edited ?? 0);
   const seen = useRef(edited);
   useEffect(() => {
     if (a === null || edited === seen.current) {
@@ -299,6 +299,6 @@ function Gone({ m }: { m: MonRow }): ReactNode {
 
 // the mons archived, each to restore or delete for good
 export function Archived(): ReactNode {
-  const gone = useMonhive((s) => s.team).filter((m) => m.archived !== 0);
+  const gone = useMonland((s) => s.team).filter((m) => m.archived !== 0);
   return gone.length === 0 ? null : <Group title="Archived mons"><ul>{gone.map((m) => <Gone key={m.id} m={m} />)}</ul></Group>;
 }

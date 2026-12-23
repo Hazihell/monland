@@ -3,13 +3,13 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import type { ModelsPage } from "../../protocol/app.ts";
-import { account_signed, chat, claude_at, down, fake, ROOT, tag, Monhive, until } from "../rig.ts";
+import { account_signed, chat, claude_at, down, fake, ROOT, tag, Monland, until } from "../rig.ts";
 
 afterAll(down);
 
 type Shown = { name: string; about: string; prompt: string; own: boolean; overview: boolean; overview_lines: number; manage: boolean };
 
-async function tool_call(k: Monhive, args: Record<string, unknown>, tool = "settings"): Promise<string> {
+async function tool_call(k: Monland, args: Record<string, unknown>, tool = "settings"): Promise<string> {
   const t = tag();
   await fake.next(t + ": settings", { what: "tool", calls: [[tool, args]] });
   await k.tell(t + ": settings");
@@ -23,27 +23,27 @@ async function tool_call(k: Monhive, args: Record<string, unknown>, tool = "sett
 }
 
 // the mon's settings as the app reads them (what it has unread aside)
-async function shown(k: Monhive): Promise<Shown> {
+async function shown(k: Monland): Promise<Shown> {
   const all = (await k.api("GET", "/api/mons")).json as { mons: Array<Shown & { id: string; unread: number }> };
   const { unread: _, ...a } = all.mons.find((x) => x.id === k.mon) as Shown & { unread: number };
   return a;
 }
 
 test.concurrent("a mon sets its own settings, the answer telling each change before and after, and shows them as the app reads them back", async () => {
-  const k = await Monhive.up();
+  const k = await Monland.up();
   const t = tag();
 
   const set = await tool_call(k, { action: "set", name: "Nova", about: "Watches the " + t + " herons.", overview: true, overview_lines: 5, effort: "medium" });
   expect(set).toStartWith([
     "Changed your settings:",
-    "name: Monhive → Nova",
+    "name: Monland → Nova",
     "about: The user's assistant and first point of contact. → Watches the " + t + " herons.",
     "effort: low → medium",
     "overview: off → on",
     "overview_lines: 6 → 5",
     "prompt:",
   ].join("\n"));
-  expect(set).toEndWith("\n-You are Monhive.\n+You are Nova.\nThey apply from your next turn.");
+  expect(set).toEndWith("\n-You are Monland.\n+You are Nova.\nThey apply from your next turn.");
   expect(await shown(k)).toMatchObject({ name: "Nova", about: "Watches the " + t + " herons.", prompt: "You are Nova.", own: false, overview: true, overview_lines: 5 });
 
   const show = await tool_call(k, { action: "show" });
@@ -53,7 +53,7 @@ test.concurrent("a mon sets its own settings, the answer telling each change bef
 });
 
 test.concurrent("a mon's change of what only the owner changes, or to a model not offered, or Overview as anything but on or off, or a mon's text as anything but text, is refused and saves nothing", async () => {
-  const k = await Monhive.up();
+  const k = await Monland.up();
   const before = await shown(k);
 
   expect(await tool_call(k, { action: "set", manage: false, about: "Changed." })).toStartWith("error: Manage mons");
@@ -65,14 +65,14 @@ test.concurrent("a mon's change of what only the owner changes, or to a model no
 });
 
 test.concurrent("a mon makes another with the mons tool, the answer naming it with its about line once", async () => {
-  const k = await Monhive.up();
+  const k = await Monland.up();
   expect(await tool_call(k, { action: "create", name: "Heron", about: "Watches the herons." }, "mons")).toBe("Made Heron: Watches the herons. Message it to brief it.");
 });
 
 test.concurrent("an edit of a mon's Claude account and model checks the model against what the new account lists", async () => {
   const claude = claude_at(path.join(fs.mkdtempSync(path.join(os.tmpdir(), "claude-")), "claude"), "7-1");
   const pick = "claude-sub:haiku-7.1:low:slow";
-  const k = await Monhive.up({ vendors: "claude-sub", default_model: pick, summary_model: pick, claude });
+  const k = await Monland.up({ vendors: "claude-sub", default_model: pick, summary_model: pick, claude });
   const work = tag();
   account_signed(path.join(k.dir, "claude-work"), work);
   await fake.list("claude-sub", k.own, ["claude-opus-7-0"]);
@@ -89,12 +89,12 @@ test.concurrent("an edit of a mon's Claude account and model checks the model ag
 });
 
 test.concurrent("a mon's settings change with null for a setting, its own or the owner's, changes the rest", async () => {
-  const k = await Monhive.up();
+  const k = await Monland.up();
   expect(await tool_call(k, { action: "set", about: "Changed.", picture: null, account: null })).toBe("Changed your settings:\nabout: The user's assistant and first point of contact. → Changed.\nThey apply from your next turn.");
 });
 
 test.concurrent("the settings tool is offered to a mon, not to its submons", async () => {
-  const k = await Monhive.up();
+  const k = await Monland.up();
   const t = tag();
   await k.tell(t + ": hello");
   // its own turn, before the submon's start sends messages that would join it
@@ -102,29 +102,29 @@ test.concurrent("the settings tool is offered to a mon, not to its submons", asy
   const [s] = await k.submons({ task: t + ": sub", name: "sb", memory: false });
   await s.status("done");
 
-  const offered = async (text: string) => (await until("a request with " + text, async () => (await fake.seen(text))[0])).tools.map((n) => n.replace(/^mcp__monhive__/, ""));
+  const offered = async (text: string) => (await until("a request with " + text, async () => (await fake.seen(text))[0])).tools.map((n) => n.replace(/^mcp__monland__/, ""));
   expect(await offered(t + ": hello")).toContain("settings");
   expect(await offered(t + ": sub")).not.toContain("settings");
 });
 
 test.concurrent("a system prompt a mon sets keeps the one before in its history, as that mon's change, and the owner reverts to it", async () => {
-  const k = await Monhive.up();
+  const k = await Monland.up();
   const t = tag();
-  const mine = "You are Monhive. Answer in haiku about " + t + ".";
+  const mine = "You are Monland. Answer in haiku about " + t + ".";
 
   const set = await tool_call(k, { action: "set", prompt: mine });
   expect(set).toStartWith("Changed your settings:\nprompt:\n");
-  expect(set).toEndWith("\n-You are Monhive.\n+" + mine + "\nThey apply from your next turn. Your system prompt before is kept in your prompt history: the user can revert to it in your settings in the app, or you can set it back with prompt.");
+  expect(set).toEndWith("\n-You are Monland.\n+" + mine + "\nThey apply from your next turn. Your system prompt before is kept in your prompt history: the user can revert to it in your settings in the app, or you can set it back with prompt.");
   const history = (await k.api("GET", "/api/mons/" + k.mon + "/prompts")).json as { prompt: string; versions: Array<{ id: number; who: string | null; prompt: string }> };
   expect(history.prompt).toBe(mine);
-  expect(history.versions.map((v) => [v.who, v.prompt])).toEqual([["Monhive", "You are Monhive."]]);
+  expect(history.versions.map((v) => [v.who, v.prompt])).toEqual([["Monland", "You are Monland."]]);
 
   expect((await k.api("POST", "/api/mons/" + k.mon + "/prompts", { id: history.versions[0].id })).status).toBe(200);
-  expect(await shown(k)).toMatchObject({ prompt: "You are Monhive.", own: false });
+  expect(await shown(k)).toMatchObject({ prompt: "You are Monland.", own: false });
 });
 
 test.concurrent("a mon sets the instructions for all mons, the answer showing the change, and shows them; the owner reverts them from their history", async () => {
-  const k = await Monhive.up();
+  const k = await Monland.up();
   const t = tag();
   const history = async () => (await k.api("GET", "/api/instructions")).json as { prompt: string; versions: Array<{ id: number; who: string | null; prompt: string }> };
 
@@ -138,17 +138,17 @@ test.concurrent("a mon sets the instructions for all mons, the answer showing th
     "They apply from your next turn. The instructions for all mons before are kept in their history: the user can revert to them in Settings in the app.",
   ].join("\n"));
   expect(await tool_call(k, { action: "show" })).toContain("\ninstructions (for all mons):\nBe brief about " + t + ".\nAnswer in Portuguese.\nprompt (the default):\n");
-  expect((await history()).versions.map((v) => [v.who, v.prompt])).toEqual([["Monhive", "Be brief about " + t + "."]]);
+  expect((await history()).versions.map((v) => [v.who, v.prompt])).toEqual([["Monland", "Be brief about " + t + "."]]);
 
   expect((await k.api("POST", "/api/instructions", { id: (await history()).versions[0].id })).status).toBe(200);
   expect((await history()).prompt).toBe("Be brief about " + t + ".");
-  expect((await history()).versions.map((v) => [v.who, v.prompt])).toEqual([[null, "Be brief about " + t + ".\nAnswer in Portuguese."], ["Monhive", "Be brief about " + t + "."]]);
+  expect((await history()).versions.map((v) => [v.who, v.prompt])).toEqual([[null, "Be brief about " + t + ".\nAnswer in Portuguese."], ["Monland", "Be brief about " + t + "."]]);
   expect(await k.api("POST", "/api/instructions", { id: -1 })).toEqual({ status: 400, json: { error: "That version is no longer kept." } });
 });
 
 test.concurrent("the instructions for all mons end each mon's system prompt, under their heading, as written, and are not in its own part; with none, nothing is added", async () => {
   const pick = "claude-api:haiku-7.1:low:slow";
-  const k = await Monhive.up({ vendors: "claude-sub,claude-api", default_model: pick, summary_model: pick }, ROOT, { anthropic: "sk-ant-api03-test-" + tag() });
+  const k = await Monland.up({ vendors: "claude-sub,claude-api", default_model: pick, summary_model: pick }, ROOT, { anthropic: "sk-ant-api03-test-" + tag() });
   const t = tag();
   const system = async (text: string): Promise<string[]> => {
     await k.tell(text);
@@ -168,7 +168,7 @@ test.concurrent("the instructions for all mons end each mon's system prompt, und
 });
 
 test.concurrent("a mon's settings change with instructions for all mons that aren't text, or with another setting refused, saves nothing", async () => {
-  const k = await Monhive.up();
+  const k = await Monland.up();
   expect(await tool_call(k, { action: "set", about: "Changed.", instructions: 7 })).toBe("error: settings didn't run: its input doesn't match its schema.\n✖ Invalid input: expected string, received number\n  → at instructions");
   expect(await tool_call(k, { action: "set", about: "Changed.", picture: "head-99", instructions: "Be brief." })).toStartWith("error: No picture head-99");
   expect((await shown(k)).about).toBe("The user's assistant and first point of contact.");
@@ -176,7 +176,7 @@ test.concurrent("a mon's settings change with instructions for all mons that are
 });
 
 test.concurrent("the instructions for all mons are in every mon's model call from its next turn, a new mon's too, and not in a submon's or a compaction's", async () => {
-  const k = await Monhive.up();
+  const k = await Monland.up();
   const t = tag();
   const rule = "Rule " + t + " for all.";
   await k.tell(t + ": before");
@@ -200,7 +200,7 @@ test.concurrent("the instructions for all mons are in every mon's model call fro
 });
 
 test.concurrent("the memory page unpins a pin by its id; a body without a number to unpin is refused and unpins nothing", async () => {
-  const k = await Monhive.up();
+  const k = await Monland.up();
   await tool_call(k, { action: "add", text: "Answer in Portuguese." }, "pin");
   const pinned = [{ id: 1, text: "Answer in Portuguese." }];
   expect((await k.api("GET", "/api/pins")).json).toMatchObject(pinned);

@@ -94,7 +94,7 @@ export const SETTINGS: Setting[] = [
   { key: "after",           def: "",                         server_only: true },
 ];
 
-const NONE = "Not signed in and no API key: sign in with `monhive serve claude login` (or `monhive serve chatgpt login`) on the server, or set a key in Settings";
+const NONE = "Not signed in and no API key: sign in with `monland serve claude login` (or `monland serve chatgpt login`) on the server, or set a key in Settings";
 
 export const VARS: Record<string, string> = {
   anthropic       : "ANTHROPIC_API_KEY",
@@ -134,11 +134,11 @@ const FIXED: Omit<Config, "models" | "memory" | "chat" | "cleanup" | "mcp"> = {
 };
 
 const MCP_NOTES: Config["mcp"]["notes"] = {
-  env  : config_mcp_some(take("MONHIVE_MCP"))
-    ? "MONHIVE_MCP is set, but monhive serve runs no MCP servers, so they are left out: put them in the mcp of a device's own ~/.monhive/config.json (for this computer, run monhive device beside the server)."
+  env  : config_mcp_some(take("MONLAND_MCP"))
+    ? "MONLAND_MCP is set, but monland serve runs no MCP servers, so they are left out: put them in the mcp of a device's own ~/.monland/config.json (for this computer, run monland device beside the server)."
     : null,
   file : config_mcp_some(STARTED.mcp)
-    ? "monhive serve runs no MCP servers: the mcp in " + FILE_PATH + " runs only on a Monhive device that reads this file (monhive device beside the server)."
+    ? "monland serve runs no MCP servers: the mcp in " + FILE_PATH + " runs only on a Monland device that reads this file (monland device beside the server)."
     : null,
 };
 
@@ -157,7 +157,7 @@ export function section<K extends keyof Config>(name: K): Config[K] {
 }
 
 function variable_of(key: string): string {
-  return "MONHIVE_" + key.toUpperCase();
+  return "MONLAND_" + key.toUpperCase();
 }
 
 function config_env(): File {
@@ -252,7 +252,7 @@ function config_again(): void {
   try {
     config_reload();
   } catch (err) {
-    console.error("monhive: " + err_why(err));
+    console.error("monland: " + err_why(err));
   }
 }
 
@@ -328,7 +328,7 @@ export function config_follow(): boolean {
     config_reload();
     return true;
   } catch (err) {
-    console.error("monhive: the sign-ins changed, but " + err_why(err));
+    console.error("monland: the sign-ins changed, but " + err_why(err));
     return false;
   }
 }
@@ -531,7 +531,7 @@ function config_server(name: string, s: unknown, device: DeviceName): McpServer 
     }
     return { ...server, $: "http", url: s.url, headers: map(s.headers, "headers") };
   }
-  throw bad("has type " + JSON.stringify(type) + "; Monhive runs stdio and http (streamable HTTP) servers");
+  throw bad("has type " + JSON.stringify(type) + "; Monland runs stdio and http (streamable HTTP) servers");
 }
 
 function config_keys(kept: Record<string, string>): Record<string, string> {

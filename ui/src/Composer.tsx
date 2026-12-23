@@ -13,7 +13,7 @@ import {
   DropdownMenu, DropdownMenuContent, DropdownMenuGroup, DropdownMenuLabel, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuTrigger,
   Input, InputGroup, InputGroupAddon, InputGroupButton, InputGroupTextarea,
 } from "./kit/kit.ts";
-import { act, holds, note, useMonhive, voice } from "./monhive.ts";
+import { act, holds, note, useMonland, voice } from "./monland.ts";
 import { useGone, useLeaving } from "./leaving.ts";
 import { answer_taken, ref_drop, ref_md, refs_clear, useAnswer, useRefs } from "./refs.ts";
 import { viewer_open } from "./Viewer.tsx";
@@ -75,7 +75,7 @@ function answer_of(xhr: XMLHttpRequest): { url: string } | { error: string } {
   if (url !== undefined) {
     return { url };
   }
-  const why = str(get(out, "error")) ?? (xhr.status === 0 ? "Can't reach Monhive." : "HTTP " + xhr.status);
+  const why = str(get(out, "error")) ?? (xhr.status === 0 ? "Can't reach Monland." : "HTTP " + xhr.status);
   return { error: "Could not upload: " + why };
 }
 
@@ -163,8 +163,8 @@ const PART = "pb-1 font-semibold text-foreground";
 
 // the model, effort, speed and memory mode of the chat, over the box
 function Knobs({ box }: { box: React.RefObject<HTMLElement | null> }): ReactNode {
-  const knobs = useMonhive((s) => s.knobs);
-  const talk = useMonhive((s) => s.talk);
+  const knobs = useMonland((s) => s.knobs);
+  const talk = useMonland((s) => s.talk);
   const shown = knobs.filter((k) => k.choices.length > 1 || k.free);
   const model = shown.find((k) => k.move === "model");
   const move = (k: View.Knob) => (to: string) => k.choices.some((c) => c.here && c.to === to) || act({ $: "Move", move: k.move, to });
@@ -223,12 +223,12 @@ function Slashes({ id, found, on, choose, point, leaving, gone }: { id: string; 
 }
 
 export function Composer({ mon, name }: { mon: string; name: string }): ReactNode {
-  const stoppable = useMonhive((s) => s.stoppable);
-  const asleep = useMonhive((s) => s.mood === "sleeping");
-  const knobs = useMonhive((s) => s.knobs);
-  const hearing = useMonhive((s) => s.hearing);
-  const skills = useMonhive((s) => s.skills);
-  const draft = "monhive.draft." + mon;
+  const stoppable = useMonland((s) => s.stoppable);
+  const asleep = useMonland((s) => s.mood === "sleeping");
+  const knobs = useMonland((s) => s.knobs);
+  const hearing = useMonland((s) => s.hearing);
+  const skills = useMonland((s) => s.skills);
+  const draft = "monland.draft." + mon;
   const [text, setText] = useState(() => sessionStorage.getItem(draft) ?? "");
   const [items, setItems] = useState<Item[]>([]);
   const refs = useRefs((s) => s[mon]) ?? [];
@@ -380,7 +380,7 @@ export function Composer({ mon, name }: { mon: string; name: string }): ReactNod
     }
     const got = await navigator.mediaDevices.getUserMedia({ audio: true }).catch(() => null);
     if (got === null) {
-      note("Monhive can't use the microphone.");
+      note("Monland can't use the microphone.");
       return;
     }
     const made = new MediaRecorder(got, { mimeType: ["audio/webm", "audio/mp4"].find((t) => MediaRecorder.isTypeSupported(t)) });

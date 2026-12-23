@@ -16,7 +16,7 @@ type Ring = {
 const FILE = DATA_DIR + "/vault.json";
 const KEPT = z.union([z.strictObject({ key: z.base64() }), z.strictObject({ ring: z.string() })]);
 
-const SERVICE = "monhive";
+const SERVICE = "monland";
 const CIPHER = "aes-256-gcm";
 const [KEY, NONCE, TAG] = [32, 12, 16];
 const RING_MS = 10e3;

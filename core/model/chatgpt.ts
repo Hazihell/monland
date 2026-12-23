@@ -50,7 +50,7 @@ const LIMITS: Record<string, string> = {
   insufficient_quota  : "is out of quota",
 };
 
-const SIGN_IN = "run `monhive serve chatgpt login` on the server";
+const SIGN_IN = "run `monland serve chatgpt login` on the server";
 
 let REFRESHING: Promise<Auth> | null = null;
 
@@ -283,7 +283,7 @@ export namespace ChatGPT {
       "openai-beta"        : "responses=experimental",
       "content-type"       : "application/json",
       accept               : "text/event-stream",
-      originator           : "monhive",
+      originator           : "monland",
     };
   }
 

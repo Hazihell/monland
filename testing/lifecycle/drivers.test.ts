@@ -29,11 +29,11 @@ function base(home: string, provider: string, kind: "plan" | "key", model: strin
 
 const evs = (told: Told[]): Ev[] => told.map((x) => x.ev);
 
-// one of Monhive's tools, which the server runs for the holder
+// one of Monland's tools, which the server runs for the holder
 const ECHO: Spec = { name: "echo", info: "Say text back.", schema: { type: "object", properties: { text: { type: "string" } }, required: ["text"] } };
 
 for (const [name, of] of Object.entries(DRIVERS)) {
-  test.concurrent(name + ": a tool call of Monhive's runs through the holder, its result goes back to the model in the same turn", async () => {
+  test.concurrent(name + ": a tool call of Monland's runs through the holder, its result goes back to the model in the same turn", async () => {
     const t = tag();
     const home = signed(fs.mkdtempSync(path.join(os.tmpdir(), "home-")));
     await fake.next(t + ": work", { what: "tool", calls: [["echo", { text: t + " this one" }]] });
@@ -154,7 +154,7 @@ test.concurrent("claude-code, native: a task and the server's latest word on its
   expect(JSON.stringify(await fake.body(t + ": after"))).toContain("Your task, as you were first given it:\\n\\nThe task " + t + ".\\n\\nThe list " + t + " now.");
 });
 
-// a server of the test's own for a holder: each call of Monhive's tools
+// a server of the test's own for a holder: each call of Monland's tools
 // answered with what out makes of its input, says sent to the run just
 // before the first result
 async function serve(dir: string, out: (input: Record<string, unknown>) => string, says: object[] = []): Promise<void> {
@@ -236,7 +236,7 @@ test.concurrent("claude-code, native: Claude Code's tools that act past its hold
   expect(told.find((e) => e.k === "result")).toMatchObject({ error: true });
 });
 
-test.concurrent("claude-code, native: Claude Code's own todo and task tools don't run, even with the owner's settings turning them on: its list is Monhive's", async () => {
+test.concurrent("claude-code, native: Claude Code's own todo and task tools don't run, even with the owner's settings turning them on: its list is Monland's", async () => {
   const t = tag();
   const home = signed(fs.mkdtempSync(path.join(os.tmpdir(), "home-")));
   fs.writeFileSync(path.join(home, ".claude", "settings.json"), JSON.stringify({ env: { CLAUDE_CODE_ENABLE_TODO_TOOLS: "1" } }));
@@ -288,7 +288,7 @@ test.concurrent.each([
   const bin = fs.mkdtempSync(path.join(os.tmpdir(), "bin-"));
   fs.symlinkSync(process.execPath, path.join(bin, "bun"));
 
-  const told = evs(await hold(home, DRIVERS["claude-code, native"](home), t + ": work", undefined, undefined, { PATH: bin, MONHIVE_CLAUDE: claude }));
+  const told = evs(await hold(home, DRIVERS["claude-code, native"](home), t + ": work", undefined, undefined, { PATH: bin, MONLAND_CLAUDE: claude }));
   expect(told.at(-1)).toEqual({ k: "end", ok: false, text });
 });
 

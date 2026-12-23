@@ -19,7 +19,7 @@ export { MCP_VERSION, Mcp, NAME_MOST, type Lease, type Servers } from "./mcp.ts"
 
 const LOCAL = process.platform === "darwin" ? child.spawnSync("scutil", ["--get", "LocalHostName"]).stdout?.toString().trim() : "";
 const HOST  = LOCAL || os.hostname();
-const WORK  = "~/.monhive/work";
+const WORK  = "~/.monland/work";
 const FILE  = DATA_DIR + "/config.json";
 
 const LOOK = 2000;
@@ -54,7 +54,7 @@ export async function signin(given: string | undefined): Promise<{ url: string; 
 
 export async function run(given: string | undefined): Promise<void> {
   const { url, token, name, work } = await signin(given);
-  console.log("monhive device " + name + " on " + url + ", work dir " + work);
+  console.log("monland device " + name + " on " + url + ", work dir " + work);
   const query = "?tab=" + crypto.randomUUID() + "&wire=" + WIRE + "&device=" + encodeURIComponent(name) + "&work=" + encodeURIComponent(work) + "&scratch=" + encodeURIComponent(SCRATCH) + (WIN ? "&shell=PowerShell" : "");
   const asked = new Map<string, AbortController>();
   const outs = new Map<string, Extract<FromDevice, { $: "out" | "done" }> & { id: string }>();
@@ -101,12 +101,12 @@ export async function run(given: string | undefined): Promise<void> {
       } else if (msg?.$ === "error" && !joined) {
         const old = (msg.wire ?? 0) > WIRE;
         if (refused !== old) {
-          console.error("monhive: " + (old ? "this device's Monhive is older than the server: update it (" + install_cmd(process.platform === "win32") + "); it stops trying till then" : "the server runs an older Monhive than this device: update it by running the installer there; trying again every " + SLOW / 1000 + " s"));
+          console.error("monland: " + (old ? "this device's Monland is older than the server: update it (" + install_cmd(process.platform === "win32") + "); it stops trying till then" : "the server runs an older Monland than this device: update it by running the installer there; trying again every " + SLOW / 1000 + " s"));
         }
         [refused, next] = [old, old ? null : SLOW];
         sock.close();
       } else if (msg?.$ === "note" || msg?.$ === "error") {
-        console.error("monhive: " + msg.text);
+        console.error("monland: " + msg.text);
       }
       if (msg?.$ !== "error") {
         [joined, refused] = [true, null];
@@ -120,7 +120,7 @@ export async function run(given: string | undefined): Promise<void> {
       ws = null;
       Mcp.lost();
       if (!up && !await Client.signed(url, token)) {
-        Client.fail("this device is signed out: run monhive device to sign it in again");
+        Client.fail("this device is signed out: run monland device to sign it in again");
       }
       if (next !== null) {
         setTimeout(open, next);
@@ -196,7 +196,7 @@ function servers(): string | null {
     const why = err instanceof SyntaxError ? "isn't JSON" : "can't be read (" + (err_code(err) ?? String(err)) + ")";
     if (why !== said) {
       said = why;
-      console.error("monhive: " + FILE + " or its mcp " + why + ": the MCP servers told stay as they were");
+      console.error("monland: " + FILE + " or its mcp " + why + ": the MCP servers told stay as they were");
     }
     return null;
   }

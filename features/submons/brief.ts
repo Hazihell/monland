@@ -24,7 +24,7 @@ export namespace Brief {
   // message. A bare one (no parts) is told only how to report: to its
   // mon, or to the lead (its name) that started it
   export function submon(mon: { id: MonId; name: string }, lead: string | null, view: Block[], repo: boolean, own: string, tools: Tools | null, parts: ReadonlySet<Part>, own_skills: ReadonlySet<string>): { system: string; first: Block[] } {
-    const by = lead === null ? mon.name + ", one of the user's mons (their AI agents in Monhive)," : lead + ", a submon of " + mon.name + " (one of the user's mons, their AI agents in Monhive),";
+    const by = lead === null ? mon.name + ", one of the user's mons (their AI agents in Monland)," : lead + ", a submon of " + mon.name + " (one of the user's mons, their AI agents in Monland),";
     const intro = Prompts.prompt("submon", { by, to: lead ?? mon.name });
     if (parts.size === 0) {
       return { system: intro, first: [] };

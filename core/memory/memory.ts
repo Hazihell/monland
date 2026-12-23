@@ -88,7 +88,7 @@ const ROOT: z.ZodType<Root> = z.looseObject({
   signed_out: z.looseObject({ provider: z.string(), account: z.string() }).optional(), of: z.string().optional(), tool: z.string().optional(), result: z.number().optional(),
 });
 
-const UNREAD: Msg = { kind: "note", text: "(A message this version of Monhive can't read.)", date: new Date(0).toISOString() };
+const UNREAD: Msg = { kind: "note", text: "(A message this version of Monland can't read.)", date: new Date(0).toISOString() };
 
 const NODE_REC = z.looseObject({ text: z.string() });
 
@@ -219,7 +219,7 @@ export namespace Memory {
     try {
       return read_json(file, schema);
     } catch (err) {
-      console.error("monhive: " + err_why(err) + ". It's kept as " + file + ".bad, and the chat goes on without what it held");
+      console.error("monland: " + err_why(err) + ". It's kept as " + file + ".bad, and the chat goes on without what it held");
       move_over(file, file + ".bad");
       return null;
     }

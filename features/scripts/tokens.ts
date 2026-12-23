@@ -10,7 +10,7 @@ const NAME = /^[\w][\w .:-]{0,39}$/;
 export namespace Tokens {
 
   // a script's token for a mon named, made for the owner (the app's
-  // settings, `monhive token create`): its record and itself, or why not
+  // settings, `monland token create`): its record and itself, or why not
   function create({ mon, name }: { mon: string; name: string }): { token: ScriptToken; secret: string } | string {
     const a = Team.by_name(mon) ?? Team.get(mon);
     if (a === null) {
@@ -58,7 +58,7 @@ export namespace Tokens {
     return Response.json({ error: "Make or revoke a token in the web app: a device can't." }, { status: 403 });
   }
 
-  // `monhive token create --mon <mon> [--name N]`, `list`, `revoke <id>`,
+  // `monland token create --mon <mon> [--name N]`, `list`, `revoke <id>`,
   // on the server's computer, in its data folder; 0: done
   export function cli(words: string[]): number {
     const [verb, ...rest] = words;
@@ -69,33 +69,33 @@ export namespace Tokens {
     try {
       Team.all();
     } catch {
-      console.error("monhive: no mons here yet: start the server (monhive serve) first");
+      console.error("monland: no mons here yet: start the server (monland serve) first");
       return 1;
     }
     if (verb === "create") {
       const mon = flag("--mon");
       if (mon === undefined) {
-        console.error("monhive: token create needs --mon <mon>");
+        console.error("monland: token create needs --mon <mon>");
         return 2;
       }
       const out = create({ mon, name: flag("--name") ?? "" });
       if (typeof out === "string") {
-        console.error("monhive: " + out);
+        console.error("monland: " + out);
         return 1;
       }
-      console.log("Token " + out.token.id + " for " + mon_name(out.token.mon) + " (" + out.token.name + "), shown only now:\n\n" + out.secret + "\n\nA script signs in with it as MONHIVE_TOKEN, with MONHIVE_URL its server's address (by default this computer's device's server, else this computer's).");
+      console.log("Token " + out.token.id + " for " + mon_name(out.token.mon) + " (" + out.token.name + "), shown only now:\n\n" + out.secret + "\n\nA script signs in with it as MONLAND_TOKEN, with MONLAND_URL its server's address (by default this computer's device's server, else this computer's).");
       return 0;
     }
     if (verb === "list") {
       const all = Token.list();
       const when = (at: number) => (at > 0 ? minute_utc(at) : "never");
       all.forEach((t) => console.log(t.id + "  " + mon_name(t.mon).padEnd(16) + t.name.padEnd(24) + " made " + when(t.made) + ", last used " + when(t.used)));
-      console.log(all.length === 0 ? "No tokens. `monhive token create --mon <mon>` makes one." : "`monhive token revoke <id>` revokes one.");
+      console.log(all.length === 0 ? "No tokens. `monland token create --mon <mon>` makes one." : "`monland token revoke <id>` revokes one.");
       return 0;
     }
     if (verb === "revoke" && rest.length === 1) {
       if (!Token.revoke(rest[0])) {
-        console.error("monhive: no token " + rest[0] + ": `monhive token list` lists them");
+        console.error("monland: no token " + rest[0] + ": `monland token list` lists them");
         return 1;
       }
       console.log("Revoked " + rest[0] + ".");

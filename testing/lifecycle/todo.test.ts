@@ -1,6 +1,6 @@
 import { afterAll, expect, test } from "bun:test";
 import { type MonRow, WIRE } from "../../protocol/app.ts";
-import { chat, down, fake, gate, tag, Monhive, until, waiting } from "../rig.ts";
+import { chat, down, fake, gate, tag, Monland, until, waiting } from "../rig.ts";
 
 afterAll(down);
 
@@ -12,11 +12,11 @@ const sent = async (match: string) => JSON.stringify(await until("a request with
 
 type Todo = Array<{ id: number; state: string; since?: number }>;
 
-const todo = async (k: Monhive, mon: string, args: object) => (await k.api("POST", "/api/mons/" + mon + "/todo", args)).json.todo as Todo;
+const todo = async (k: Monland, mon: string, args: object) => (await k.api("POST", "/api/mons/" + mon + "/todo", args)).json.todo as Todo;
 
-const other = async (k: Monhive) => ((await k.api("POST", "/api/mons", { name: "Other", about: "Another mon.", prompt: "You are Other." })).json.mon as { id: string }).id;
+const other = async (k: Monland) => ((await k.api("POST", "/api/mons", { name: "Other", about: "Another mon.", prompt: "You are Other." })).json.mon as { id: string }).id;
 
-function team(k: Monhive): { told: MonRow[][]; close: () => void } {
+function team(k: Monland): { told: MonRow[][]; close: () => void } {
   const told: MonRow[][] = [];
   const ws = new WebSocket(k.url.replace("http", "ws") + "/ws?wire=" + WIRE + "&mon=" + k.mon, { headers: { cookie: k.cookie } } as unknown as string[]);
   ws.onmessage = (m) => {
@@ -28,7 +28,7 @@ function team(k: Monhive): { told: MonRow[][]; close: () => void } {
   return { told, close: () => ws.close() };
 }
 
-async function turn(k: Monhive, text: string): Promise<void> {
+async function turn(k: Monland, text: string): Promise<void> {
   await k.tell(text);
   await until("its turn on " + text, async () => {
     const all = await chat(k);
@@ -37,7 +37,7 @@ async function turn(k: Monhive, text: string): Promise<void> {
 }
 
 test.concurrent("a mon's todo list lasts across turns and a server restart: each turn carries its open and doing items, with the user's changes, and none done", async () => {
-  const k = await Monhive.up();
+  const k = await Monland.up();
   const t = tag();
   await fake.next(t + ": plan", { what: "tool", calls: [["todo", { action: "add", items: [{ text: "Rotate the " + t + " keys" }, { text: "Tell the " + t + " team", topic: "ops" }] }]] });
   await turn(k, t + ": plan");
@@ -55,7 +55,7 @@ test.concurrent("a mon's todo list lasts across turns and a server restart: each
 });
 
 test.concurrent("a mon's open todo items stay in its turns once the turn that added them is summarized", async () => {
-  const k = await Monhive.up();
+  const k = await Monland.up();
   const t = tag();
   const herons = "Count the " + t + " herons" + " on the far shore of the lake".repeat(12);
   await fake.next(t + ": plan", { what: "tool", calls: [["todo", { action: "add", items: [{ text: herons, state: "doing" }, { text: "Tell the user", state: "done" }] }]] });
@@ -69,7 +69,7 @@ test.concurrent("a mon's open todo items stay in its turns once the turn that ad
 });
 
 test.concurrent("a submon's todo list is its own: its open items open each later run of its, and come back, with the owner's changes, once its provider compacted its context", async () => {
-  const k = await Monhive.up();
+  const k = await Monland.up();
   const t = tag();
   const at = async (id: string) => (await k.listed()).find((r) => r.id === id)?.at ?? 0;
   await fake.next(t + ": map", { what: "tool", calls: [["todo", { action: "add", items: [{ text: "Map the " + t + " coast" }] }]] });
@@ -101,7 +101,7 @@ test.concurrent("a submon's todo list is its own: its open items open each later
 });
 
 test.concurrent("the team each browser is told carries each mon's items waiting on the user, without their notes, and is told again as they change", async () => {
-  const k = await Monhive.up();
+  const k = await Monland.up();
   const t = tag();
   const two = await other(k);
   const seen = team(k);
@@ -119,7 +119,7 @@ test.concurrent("the team each browser is told carries each mon's items waiting 
 });
 
 test.concurrent("a message of the user's that links a todo item of its mon's waiting on the user leaves it waiting, from the same time, for the mon to change", async () => {
-  const k = await Monhive.up();
+  const k = await Monland.up();
   const t = tag();
   const added = await todo(k, k.mon, { action: "add", items: [{ text: "Approve " + t + " PR 18", state: "waiting" }, { text: "Ship it", state: "done" }] });
 

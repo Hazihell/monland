@@ -7,7 +7,7 @@ import type { Waiting } from "../../protocol/app.ts";
 import type { Ask } from "../../protocol/extension.ts";
 import { Dots } from "./Dots.tsx";
 import { Badge, Button, buttonVariants, Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle } from "./kit/kit.ts";
-import { note, useMonhive } from "./monhive.ts";
+import { note, useMonland } from "./monland.ts";
 import { useNow } from "./Submons.tsx";
 
 const MINUTE = 60e3;
@@ -80,7 +80,7 @@ export function Needed(): ReactNode {
 const NONE: Waiting[] = [];
 
 export function useWaiting(mon: string): Waiting[] {
-  return useMonhive((s) => s.team.find((m) => m.id === mon)?.waiting ?? NONE);
+  return useMonland((s) => s.team.find((m) => m.id === mon)?.waiting ?? NONE);
 }
 
 export function Questions({ waiting, above = "" }: { waiting: Waiting[]; above?: string }): ReactNode {

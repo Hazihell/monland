@@ -31,7 +31,7 @@ type Turn = z.infer<typeof TURN>;
 const SPECS: z.ZodType<Spec[]> = z.array(z.object({ name: z.string(), info: z.string(), schema: z.looseObject({}), defer: z.boolean().optional() }));
 
 // what one holder starts with: the launch its provider's driver runs and its
-// first message, or a mon turn; Monhive's tools it's offered, the socket
+// first message, or a mon turn; Monland's tools it's offered, the socket
 // it listens on
 const BEGIN = z.object({ tools: SPECS }).and(z.union([z.object({ launch: LAUNCH, message: z.string() }), z.object({ turn: TURN })]));
 export type Begin = z.infer<typeof BEGIN>;
@@ -198,7 +198,7 @@ export namespace Hold {
     };
   }
 
-  // one of Monhive's tools, sent to the server, and again after each
+  // one of Monland's tools, sent to the server, and again after each
   // hello till its result comes
   function call(h: Holding, kit: Spec[], calling: Calling): Promise<Out> {
     if (!kit.some((t) => t.name === calling.tool)) {
@@ -247,7 +247,7 @@ export namespace Hold {
     }
   }
 
-  // Monhive's tools for a mon turn's call, as the server's endpoint
+  // Monland's tools for a mon turn's call, as the server's endpoint
   // answers them (Tools.answer) but with each call run through the holder
   // (call); notes: the first listing that asks for notes gets them, and
   // the server counts them told

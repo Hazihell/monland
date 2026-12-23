@@ -2,13 +2,13 @@
 // =====
 // A mon's setup for the new worktrees of a repo, so its submons don't
 // start in a bare checkout (no dependencies, no gitignored env files). Each
-// mon keeps one shell command per repo (its top folder) in monhive.db,
+// mon keeps one shell command per repo (its top folder) in monland.db,
 // set with its submon tool. When one of its submons gets a new worktree
 // of that repo, the setup is armed in the submon's folder; its holder,
 // before the first turn, copies the repo's gitignored files that the repo's
 // .worktreeinclude names (as Claude Code does), then runs the command in
-// the worktree with MONHIVE_REPO (the repo's main checkout) and
-// MONHIVE_WORKTREE set, for at most MINUTES. The output's last lines go into
+// the worktree with MONLAND_REPO (the repo's main checkout) and
+// MONLAND_WORKTREE set, for at most MINUTES. The output's last lines go into
 // the submon's log; a setup that failed is told in its first message (again
 // by the next holder, if one ends before the provider has that message), so
 // it can fix what it needs. A mon that starts its first submon on a repo
@@ -113,7 +113,7 @@ export namespace Setup {
       return { text: "Cleared the worktree setup for " + repo + "." + include, fail: false };
     }
     opened().query("insert into setups (mon, repo, command) values (?, ?, ?) on conflict (mon, repo) do update set command = excluded.command").run(mon, repo, next);
-    return { text: "Set: each new worktree of " + repo + " that a submon of yours gets runs this in it before its first turn, with MONHIVE_REPO=" + repo + " and MONHIVE_WORKTREE its path, for at most " + MINUTES + " minutes: " + next + include, fail: false };
+    return { text: "Set: each new worktree of " + repo + " that a submon of yours gets runs this in it before its first turn, with MONLAND_REPO=" + repo + " and MONLAND_WORKTREE its path, for at most " + MINUTES + " minutes: " + next + include, fail: false };
   }
 
   // the mon, starting a submon on repo, marked as told to agree a setup
@@ -221,7 +221,7 @@ export namespace Setup {
     return new Promise((done) => {
       let out = "";
       let why: string | null = null;
-      const p = spawn("/bin/sh", ["-c", "exec \"$0\" -c \"$1\" 2>&1", ENV.SHELL || "/bin/sh", a.command], { cwd: a.worktree, env: { ...environment(), MONHIVE_REPO: a.repo, MONHIVE_WORKTREE: a.worktree }, detached: true, stdio: ["ignore", "pipe", "ignore"] });
+      const p = spawn("/bin/sh", ["-c", "exec \"$0\" -c \"$1\" 2>&1", ENV.SHELL || "/bin/sh", a.command], { cwd: a.worktree, env: { ...environment(), MONLAND_REPO: a.repo, MONLAND_WORKTREE: a.worktree }, detached: true, stdio: ["ignore", "pipe", "ignore"] });
       p.stdout.on("data", (b: Buffer) => void (out = (out + b.toString("utf8")).slice(-KEPT)));
       const kill = () => {
         try {

@@ -7,20 +7,20 @@
 set -eu
 cd "$(dirname "$0")/.."
 NS=(unshare --user --map-root-user --mount --net --pid --fork --mount-proc)
-if [ "${MONHIVE_TEST_DIR:-}" = "" ] || [ $$ != 1 ]; then
+if [ "${MONLAND_TEST_DIR:-}" = "" ] || [ $$ != 1 ]; then
   "${NS[@]}" true 2> /dev/null || {
     echo "The suite runs in a user namespace of its own: this system refuses them to unprivileged users (on Ubuntu: sudo sysctl kernel.apparmor_restrict_unprivileged_userns=0)." >&2
     exit 1
   }
-  MONHIVE_TEST_DIR=$(mktemp -d -t monhive-test.XXXXXX)
-  trap 'rmdir "$MONHIVE_TEST_DIR"' EXIT
-  export MONHIVE_TEST_DIR MONHIVE_TEST_BUN="${MONHIVE_TEST_BUN:-$(bun -e "console.log(process.execPath)")}"
+  MONLAND_TEST_DIR=$(mktemp -d -t monland-test.XXXXXX)
+  trap 'rmdir "$MONLAND_TEST_DIR"' EXIT
+  export MONLAND_TEST_DIR MONLAND_TEST_BUN="${MONLAND_TEST_BUN:-$(bun -e "console.log(process.execPath)")}"
   export PLAYWRIGHT_BROWSERS_PATH="${PLAYWRIGHT_BROWSERS_PATH:-$HOME/.cache/ms-playwright}"
   "${NS[@]}" "$0" "$@"
   exit
 fi
 
-T=$MONHIVE_TEST_DIR
+T=$MONLAND_TEST_DIR
 mount -t tmpfs -o mode=700 tmpfs "$T"
 ip link set lo up
 HOSTS="api.anthropic.com claude.com platform.claude.com console.anthropic.com mcp-proxy.anthropic.com claude.ai api.openai.com auth.openai.com chatgpt.com"
@@ -33,18 +33,18 @@ mount --bind "$T/hosts" /etc/hosts
 mkdir -p "$T/certs" "$T/bin" "$T/home" "$T/run" "$T/tmp"
 (
   cd "$T/certs"
-  openssl req -x509 -newkey rsa:2048 -nodes -keyout ca.key -out ca.pem -days 2 -subj "/CN=Monhive tests" 2> /dev/null
+  openssl req -x509 -newkey rsa:2048 -nodes -keyout ca.key -out ca.pem -days 2 -subj "/CN=Monland tests" 2> /dev/null
   openssl req -newkey rsa:2048 -nodes -keyout server.key -out server.csr -subj "/CN=fake" 2> /dev/null
   echo "subjectAltName=DNS:${HOSTS// /,DNS:},DNS:$PUSH" > san.ext
   openssl x509 -req -in server.csr -CA ca.pem -CAkey ca.key -CAcreateserial -days 2 -extfile san.ext -out server.pem 2> /dev/null
 )
-ln -s "$MONHIVE_TEST_BUN" "$T/bin/bun"
+ln -s "$MONLAND_TEST_BUN" "$T/bin/bun"
 # the Claude Code the pinned Agent SDK was built for, as the one installed
 PATH="$T/bin:$PATH" bun testing/fake/claude.ts "$PWD"/node_modules/@anthropic-ai/claude-agent-sdk-*/claude "$T/bin/claude" 7-1
 [ -x "$T/bin/claude" ] || { echo "No Claude Code in node_modules: run bun install." >&2; exit 1; }
 # the caller's word to Claude Code to send less: the suite checks what it sends
 unset DBUS_SESSION_BUS_ADDRESS DO_NOT_TRACK DISABLE_TELEMETRY DISABLE_ERROR_REPORTING
-export PATH="$T/bin:$PATH" HOME="$T/home" MONHIVE_DIR="$T/home/.monhive" XDG_RUNTIME_DIR="$T/run" XDG_CONFIG_HOME="$T/home/.config" XDG_DATA_HOME="$T/home/.local/share" XDG_CACHE_HOME="$T/home/.cache" NODE_EXTRA_CA_CERTS="$T/certs/ca.pem" TMPDIR="$T/tmp"
+export PATH="$T/bin:$PATH" HOME="$T/home" MONLAND_DIR="$T/home/.monland" XDG_RUNTIME_DIR="$T/run" XDG_CONFIG_HOME="$T/home/.config" XDG_DATA_HOME="$T/home/.local/share" XDG_CACHE_HOME="$T/home/.cache" NODE_EXTRA_CA_CERTS="$T/certs/ca.pem" TMPDIR="$T/tmp"
 
 if [ ! -f ui/dist/files.ts ] || [ -n "$(find ui/src lib protocol ui/index.html vite.config.ts -newer ui/dist/files.ts -print -quit)" ]; then
   bun run ui > "$T/ui.log" 2>&1 || { cat "$T/ui.log"; exit 1; }

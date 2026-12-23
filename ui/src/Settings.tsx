@@ -8,7 +8,7 @@ import { Extensions } from "./Extensions.tsx";
 import { Choices, Group, GROUPS, OnOff, Row, swatch, SWATCH, Swatches } from "./Form.tsx";
 import { Button, FieldDescription, FieldError, Textarea } from "./kit/kit.ts";
 import { Archived } from "./Mon.tsx";
-import { holds, note, signed_out } from "./monhive.ts";
+import { holds, note, signed_out } from "./monland.ts";
 import { Owned } from "./Owned.tsx";
 import { SignIns } from "./SignIn.tsx";
 import { Tokens } from "./Tokens.tsx";
@@ -19,8 +19,8 @@ import { Versions } from "./Versions.tsx";
 const THEMES: Array<[Theme, string]> = [["system", "Auto"], ["dark", "Dark"], ["light", "Light"]];
 
 const BELL: Record<Notify, string> = {
-  off     : "Replies on this device, when Monhive isn't open.",
-  on      : "Replies on this device, when Monhive isn't open.",
+  off     : "Replies on this device, when Monland isn't open.",
+  on      : "Replies on this device, when Monland isn't open.",
   blocked : "Blocked in this browser's settings for this site.",
   home    : "On iPhone and iPad: Share, then Add to Home Screen, and open it from there.",
 };

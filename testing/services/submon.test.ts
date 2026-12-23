@@ -145,7 +145,7 @@ test("an event and the wake it makes are taken together, or neither is", () => {
 
 test("a record from an earlier version's tables opens with today's columns, its rows and unknown columns kept", () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "old-"));
-  const db = new Database(path.join(dir, "monhive.db"));
+  const db = new Database(path.join(dir, "monland.db"));
   db.run("create table submons (id text primary key, name text not null, mon text not null, repo text not null, base text not null, branch text not null, worktree text not null, account text not null, model text not null, dir text not null, status text not null, provider_session text not null default '', ack integer not null default 0, launches integer not null default 0, last text not null default '', made integer not null, at integer not null, legacy integer not null default 0)");
   db.run("create table submon_runs (submon text not null, n integer not null, message text not null, status text not null, attempts integer not null default 1, why text not null default '', started integer not null, ended integer, primary key (submon, n))");
   db.run("create table submon_calls (id text primary key, submon text not null, input text not null, out text, at integer not null)");
@@ -154,10 +154,10 @@ test("a record from an earlier version's tables opens with today's columns, its 
   db.run("insert into submon_calls values ('c1', 'a1d5e551', '{}', null, 1)");
   db.close();
   const read = "import { Submon } from './features/submons/submons.ts'; console.log(JSON.stringify({ s: Submon.get('a1d5e551'), runs: Submon.runs('a1d5e551'), calls: Submon.calls('a1d5e551') }))";
-  const out = Bun.spawnSync(["bun", "-e", read], { cwd: path.resolve(import.meta.dir, "../.."), env: { ...process.env, MONHIVE_DIR: dir } });
+  const out = Bun.spawnSync(["bun", "-e", read], { cwd: path.resolve(import.meta.dir, "../.."), env: { ...process.env, MONLAND_DIR: dir } });
   const got = JSON.parse(out.stdout.toString()) as { s: Record<string, unknown>; runs: Record<string, unknown>[]; calls: unknown[] };
   expect(got.s).toMatchObject({ name: "old", status: "done", ack: 3, launches: 2, archived: false, effort: "", memory: false, write: true });
-  const after = new Database(path.join(dir, "monhive.db"));
+  const after = new Database(path.join(dir, "monland.db"));
   expect(after.query("select legacy from submons").all()).toEqual([{ legacy: 7 }]);
   after.close();
   expect(got.runs).toMatchObject([{ n: 1, message: "the old message", result: "" }]);
@@ -307,7 +307,7 @@ test("events are taken in while another process writes to the database, each wai
       db.run("insert into other values (1)");
       await Bun.sleep(1);
     }
-  `, path.join(DIR, "monhive.db")], { stdout: "pipe" });
+  `, path.join(DIR, "monland.db")], { stdout: "pipe" });
   await writer.stdout.getReader().read();
   try {
     for (let seq = 1; seq <= 5000; seq++) {

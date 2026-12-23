@@ -14,7 +14,7 @@ import { DAY, day_here, day_utc } from "../../lib/time.ts";
 import { DATA_DIR } from "../../lib/env.ts";
 
 // what the mons learned about the user that must not fade with the
-// memory's compression: one line each, in pins.json in Monhive's dir.
+// memory's compression: one line each, in pins.json in Monland's dir.
 // for: the mons it holds for, with their submons (null: every
 // mon); ids run in one sequence across them all. A pin
 // with until is temporary; a lasting one leaves when unused for STALE days

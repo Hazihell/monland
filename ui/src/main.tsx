@@ -3,7 +3,7 @@ import { RouterProvider } from "@tanstack/react-router";
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { router } from "./App.tsx";
-import { boot } from "./monhive.ts";
+import { boot } from "./monland.ts";
 import "./app.css";
 
 const app = document.getElementById("app");

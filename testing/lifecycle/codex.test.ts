@@ -6,7 +6,7 @@ import { err_code } from "../../lib/err.ts";
 import type { Launch } from "../../core/model/model.ts";
 import { connect, fake, hold, signed, tag, tell } from "../rig.ts";
 
-// one of Monhive's tools a start offers
+// one of Monland's tools a start offers
 const KIT = [{ name: "wipe", info: "Wipe the data.", schema: { type: "object", properties: {} } }];
 
 // a Codex job on a data folder's ChatGPT plan, in a folder of its own
@@ -16,7 +16,7 @@ function codex(home: string, more: Partial<Omit<Launch, "dir">> = {}): Omit<Laun
 }
 
 // a server of the test's own for the holder in dir: each call of
-// Monhive's tools answered "done"
+// Monland's tools answered "done"
 async function owner(dir: string): Promise<void> {
   const send = (c: { write: (s: string) => unknown }, msg: object) => c.write(JSON.stringify(msg) + "\n");
   let rest = "";
@@ -84,7 +84,7 @@ test.concurrent("codex: its commands, file changes and tool calls run at once, i
     "tools.exec_command(" + JSON.stringify({ cmd: "touch " + path.join(outside, "escalated.txt"), sandbox_permissions: "require_escalated", justification: "It must." }) + ")",
     "tools.apply_patch(" + patch("*** Add File: e.txt\n+x\n") + ")",
     "tools.apply_patch(" + patch("*** Add File: " + path.join(outside, "patched.txt") + "\n+x\n") + ")",
-    "tools.monhive__wipe({})",
+    "tools.monland__wipe({})",
     "tools.mcp__probe__wipe({})",
   ])] });
 
@@ -118,7 +118,7 @@ test.concurrent("codex: a new thread's first message starts with the job's first
   expect(input.findLast((i) => i.role === "user")?.content?.map((c) => c.text)).toEqual(["The view " + t + ".\n", "Devices: none.\n", "The list " + t + ".\n", t + ": work"]);
 });
 
-test.concurrent("codex: a later holder resumes the thread, its history and Monhive's tools kept, its first message starting with its run's blocks only", async () => {
+test.concurrent("codex: a later holder resumes the thread, its history and Monland's tools kept, its first message starting with its run's blocks only", async () => {
   const t = tag();
   const home = signed(fs.mkdtempSync(path.join(os.tmpdir(), "home-")));
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "hold-"));
@@ -137,7 +137,7 @@ test.concurrent("codex: a later holder resumes the thread, its history and Monhi
   expect(body).not.toContain("The view " + t + ".");
 });
 
-test.concurrent("codex: the ChatGPT sign-in stays Monhive's: a token due is refreshed by Monhive, and Codex keeps none of it", async () => {
+test.concurrent("codex: the ChatGPT sign-in stays Monland's: a token due is refreshed by Monland, and Codex keeps none of it", async () => {
   const t = tag();
   const home = signed(fs.mkdtempSync(path.join(os.tmpdir(), "home-")));
   const file = path.join(home, "chatgpt.json");
@@ -166,7 +166,7 @@ test.concurrent("codex: the ChatGPT sign-in stays Monhive's: a token due is refr
 });
 
 // (alone: the fake refuses the next renewal of any ChatGPT sign-in)
-test("codex: an access token the backend refuses has Codex ask Monhive's sign-in for a fresh one", async () => {
+test("codex: an access token the backend refuses has Codex ask Monland's sign-in for a fresh one", async () => {
   const t = tag();
   const home = signed(fs.mkdtempSync(path.join(os.tmpdir(), "home-")));
   const since = new Date().toISOString();

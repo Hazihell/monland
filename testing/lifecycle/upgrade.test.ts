@@ -1,12 +1,12 @@
 import { afterAll, expect, test } from "bun:test";
 import * as path from "node:path";
-import { down, fake, gate, Monhive, older, procs, repo, ROOT, said, tag, until, waiting } from "../rig.ts";
+import { down, fake, gate, Monland, older, procs, repo, ROOT, said, tag, until, waiting } from "../rig.ts";
 
 afterAll(down);
 
 test.concurrent("a submon's holder of the version before is adopted by this version's server and its run seen through; it then runs again on this version's holder", async () => {
   // (on that version's own default, as it may not know this one's models)
-  const k = await Monhive.up({ default_model: undefined, summary_model: undefined }, older());
+  const k = await Monland.up({ default_model: undefined, summary_model: undefined }, older());
   const t = tag();
   await fake.next(t + ": work", { what: "tool", calls: [["Bash", { command: gate(t) }]] });
   await fake.next(t + "-done", { what: "reply", text: t + " finished" });

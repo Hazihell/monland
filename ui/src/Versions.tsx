@@ -11,7 +11,7 @@ import {
   Alert, AlertAction, AlertDescription, Button, CodeBlock, CodeBlockContent, CodeBlockLine, Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle,
   FieldDescription, Item, ItemContent, ItemDescription, ItemTitle,
 } from "./kit/kit.ts";
-import { note } from "./monhive.ts";
+import { note } from "./monland.ts";
 
 const FIRST = 3;
 

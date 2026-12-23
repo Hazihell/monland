@@ -5,7 +5,7 @@
 // server links to it over its socket, takes in what it tells (Wire) and
 // acks it, tries again while it runs, and once it's gone takes in what its
 // log holds past the last ack. What a holder runs for (a submon, a
-// mon's turn), and the calls of Monhive's tools it sends, are its
+// mon's turn), and the calls of Monland's tools it sends, are its
 // runner's business, told through the hooks each runner gives at boot.
 
 import * as fs from "node:fs";
@@ -30,7 +30,7 @@ export type Holder = z.infer<typeof HOLDER>;
 // the last of its events taken in; null: none. told: an event, taken in
 // once, returning what's left to do once it's acked. welcome: a link's
 // first message. gone: the holder ended, its log taken in. call: one of
-// Monhive's tools to run for it; took: it has the result of a call. mine:
+// Monland's tools to run for it; took: it has the result of a call. mine:
 // the holders this runner has, by id; acks: it acks what it took in itself
 // (ack), else each event is acked once told; live: a mon turn's text as
 // it comes
@@ -92,7 +92,7 @@ export namespace Holders {
 
   // the unit and socket of a holder's launch n
   export function named({ id, dir, n }: { id: string; dir: string; n: number }): Holder {
-    return { id, dir, unit: "monhive-hold-" + id + "-" + n, sock: path.join(dir, "hold-" + n + ".sock") };
+    return { id, dir, unit: "monland-hold-" + id + "-" + n, sock: path.join(dir, "hold-" + n + ".sock") };
   }
 
   // a holder found at the server's start: linked to again if it runs,
@@ -114,7 +114,7 @@ export namespace Holders {
   export function launch(h: Holder, about: string, start: Begin): string | null {
     const begin: Start = { ...start, sock: h.sock };
     fs.writeFileSync(path.join(h.dir, START), JSON.stringify(begin, null, 1) + "\n", { mode: 0o600 });
-    const env = { ...variables_set(PASSED), MONHIVE_DIR: DATA_DIR };
+    const env = { ...variables_set(PASSED), MONLAND_DIR: DATA_DIR };
     const why = transient({ name: h.unit, dir: h.dir }, about, [...command(), "hold", h.dir], env);
     if (why === null) {
       unlink(h.id);
@@ -209,7 +209,7 @@ export namespace Holders {
   }
 
   function relink_later(id: string, err: unknown): void {
-    console.error("monhive: holder " + id + ": " + err_why(err));
+    console.error("monland: holder " + id + ": " + err_why(err));
     unlink(id);
     adopt_in(id, FAILED_RETRY);
   }

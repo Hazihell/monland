@@ -3,7 +3,7 @@
 // The Claude Code driver: one Claude Code session in the launch's folder,
 // with its own tools, settings and compaction, resumed by its session id,
 // running until it has nothing left to do: no message waiting, no task in
-// the background. Monhive's tools (Launch.tools) are an MCP server in it,
+// the background. Monland's tools (Launch.tools) are an MCP server in it,
 // each call run by the holder (io.call); every other call runs as its own
 // settings say, never waiting on a permission prompt. A usage limit
 // is waited out (Limit), then the turn it cut goes on. It runs on the
@@ -30,7 +30,7 @@ import { MCP, Wire, type Ev } from "../../protocol/hold.ts";
 // teammates or messages to other sessions, no schedules, wakeups, remote
 // triggers or monitors that fire after its turn, no switching worktrees;
 // it asks no one: what it can't settle goes in its result; and it keeps
-// Monhive's todo list, which the user sees, not a list of its own
+// Monland's todo list, which the user sees, not a list of its own
 const DISALLOWED = ["Workflow", "ListAgents", "SendMessage", "ScheduleWakeup", "CronCreate", "CronDelete", "CronList", "RemoteTrigger", "Monitor", "PushNotification", "EnterWorktree", "ExitWorktree", "AskUserQuestion", "TodoWrite", "TaskCreate", "TaskGet", "TaskList", "TaskUpdate"];
 
 // what a launch that may not write is denied
@@ -115,7 +115,7 @@ export namespace Code {
       disallowedTools            : [...DISALLOWED, ...(job.write ? [] : EDITS)],
       settings                   : SETTINGS,
       settingsDelivery           : "initialize",
-      mcpServers                 : { [MCP]: monhive(io, job.tools) },
+      mcpServers                 : { [MCP]: monland(io, job.tools) },
       resume                     : id === "" ? undefined : id,
       canUseTool                 : (_, input) => Promise.resolve({ behavior: "allow", updatedInput: input }),
       hooks                      : {
@@ -246,7 +246,7 @@ export namespace Code {
   }
 
   // JSON schemas listed whole: the SDK's tool() would turn them into others
-  function monhive(io: Io, tools: Spec[]): McpSdkServerConfigWithInstance {
+  function monland(io: Io, tools: Spec[]): McpSdkServerConfigWithInstance {
     const listed = tools.map((t) => ({ name: t.name, description: t.info, inputSchema: t.schema, _meta: { "anthropic/alwaysLoad": t.defer !== true } }));
     const answer = async (method: unknown, params: unknown): Promise<object> => {
       if (method === "initialize") {

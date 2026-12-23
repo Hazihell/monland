@@ -2,7 +2,7 @@
 // =====
 // Which driver runs a launch: its provider's, for the kind of account it
 // runs on. A plan runs on its provider's harness (Claude Code, Codex), an
-// API key on the API, with Monhive's own loop (Loop) over the vendor's
+// API key on the API, with Monland's own loop (Loop) over the vendor's
 // wire.
 
 import * as fs from "node:fs";

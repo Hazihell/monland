@@ -357,7 +357,7 @@ export namespace Tools {
     return typeof parsed === "string" ? null : def.device(parsed, { tools, who, by });
   }
 
-  // Monhive's tools a submon of who's is offered, as its options say:
+  // Monland's tools a submon of who's is offered, as its options say:
   // the memory tools on who's memory, the devices' tools, the skill tool,
   // the message tool, a lead's own tools, and the devices' MCP tools as
   // last listed (write false: none that edits a file)
@@ -574,7 +574,7 @@ export namespace Tools {
     if (why !== d.why) {
       d.why = why;
       if (why !== "") {
-        console.error("monhive: device " + device + ": " + why);
+        console.error("monland: device " + device + ": " + why);
         tools.hub.note("The device " + device + "'s MCP servers: " + why + ".");
       }
     }
@@ -582,7 +582,7 @@ export namespace Tools {
   }
 
   function same_prefix_note(name: string, prefix: string, other: string): string {
-    return "The device " + name + "'s MCP servers are left out: their tools would be named " + prefix + "_…, as the device " + other + "'s are. Rename one of the two (name in its ~/.config/monhive/device.json).";
+    return "The device " + name + "'s MCP servers are left out: their tools would be named " + prefix + "_…, as the device " + other + "'s are. Rename one of the two (name in its ~/.config/monland/device.json).";
   }
 
   function mcp_sync(tools: Tools): void {
@@ -595,7 +595,7 @@ export namespace Tools {
       if (clash !== d.clash) {
         d.clash = clash;
         if (clash !== "") {
-          console.error("monhive: " + clash);
+          console.error("monland: " + clash);
           tools.hub.note(clash);
         }
       }
@@ -655,7 +655,7 @@ export namespace Tools {
     const d = tools.devices.get(device);
     const open = opened(tools).map(([name]) => name).join(", ") || "none";
     if (d === undefined || d.links.size === 0) {
-      return "No device " + device + " is open (its Monhive device isn't running). Open: " + open + ". Only the user starts it, so don't retry or wait: end your turn, saying what is left.";
+      return "No device " + device + " is open (its Monland device isn't running). Open: " + open + ". Only the user starts it, so don't retry or wait: end your turn, saying what is left.";
     }
     return d;
   }

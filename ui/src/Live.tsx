@@ -5,7 +5,7 @@ import { post } from "../../lib/post.ts";
 import { backoff } from "../../lib/wait.ts";
 import { TEXT_MOST, type Card, type Input as Did } from "../../protocol/extension.ts";
 import { Input, Spinner } from "./kit/kit.ts";
-import { note } from "./monhive.ts";
+import { note } from "./monland.ts";
 
 type Block = Extract<Card["blocks"][number], { $: "live" }>;
 type Spot = Block["spots"][number];

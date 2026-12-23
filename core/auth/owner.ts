@@ -9,7 +9,7 @@ import { DAY, minute_utc } from "../../lib/time.ts";
 import type { Answer, Api } from "../../protocol/app.ts";
 
 // a browser's sign-in, on the app's page and the server's own
-const SIGN_IN = "This Monhive server is private. Run <code>monhive serve login</code> on the computer it runs on, and type the code it prints here.";
+const SIGN_IN = "This Monland server is private. Run <code>monland serve login</code> on the computer it runs on, and type the code it prints here.";
 
 // to: the path of this server the browser goes to once signed in
 function sign_in_form(to: string): string {
@@ -18,7 +18,7 @@ function sign_in_form(to: string): string {
 }
 
 // a device's sign-in (login: the hash of its key), or the browser
-// sign-in code of `monhive serve login` (tries: its wrong ones so far),
+// sign-in code of `monland serve login` (tries: its wrong ones so far),
 // stored with no login
 type Ticket = { $: "device"; login: LoginHash; what: string } | { $: "code"; tries: number };
 
@@ -35,7 +35,7 @@ const ANSWER: z.ZodType<Answer> = z.object({ error: z.string().optional(), statu
 
 const ACT_ROW = z.object({ id: z.string(), ans: Disk.json(ANSWER) });
 
-const COOKIE = "monhive";
+const COOKIE = "monland";
 
 const KEEP = "; Path=/; HttpOnly; SameSite=Lax; Max-Age=31536000";
 
@@ -146,7 +146,7 @@ export namespace Owner {
     if (revoke !== undefined) {
       const row = rows[Number(revoke) - 1];
       if (!/^\d+$/.test(revoke) || row === undefined) {
-        throw new Error("no login " + revoke + (rows.length === 0 ? ": there are none" : ": `monhive serve logins` numbers them 1 to " + rows.length));
+        throw new Error("no login " + revoke + (rows.length === 0 ? ": there are none" : ": `monland serve logins` numbers them 1 to " + rows.length));
       }
       db.query("delete from logins where hash = ?").run(row.hash);
       return console.log("Signed out " + revoke + " (" + (row.what || "a login") + ").");
@@ -156,11 +156,11 @@ export namespace Owner {
     const kind = (what: string) => (what.startsWith("the device ") ? "device" : what === "a browser" ? "browser" : "-");
     const when = (at: number) => (at > 0 ? minute_utc(at) : "(not kept then)");
     rows.forEach((r, i) => console.log(String(i + 1).padStart(3) + ". " + kind(r.what).padEnd(9) + (r.what || "-").padEnd(32) + " signed in " + when(r.at) + (mine.has(r.hash) ? "  (" + mine.get(r.hash) + ")" : "")));
-    console.log(rows.length === 0 ? "No logins." : "Last use isn't tracked. `monhive serve logins revoke <n>` signs one out; `--all`, all.");
+    console.log(rows.length === 0 ? "No logins." : "Last use isn't tracked. `monland serve logins revoke <n>` signs one out; `--all`, all.");
   }
 
   // one code at a time: a new one replaces the one before, in one write
-  // that another `monhive serve login` waits for
+  // that another `monland serve login` waits for
   export function cli(): void {
     const db = open();
     const code = String(crypto.randomInt(0, 1e6)).padStart(6, "0");
@@ -314,7 +314,7 @@ export namespace Owner {
     return page("Signed in", "You can close this tab and go back to " + safe(link.what) + ".");
   }
 
-  // a browser signs in with the code of `monhive serve login`: used once, and
+  // a browser signs in with the code of `monland serve login`: used once, and
   // gone after TRIES wrong ones; it stays on the address it came in on,
   // and goes to the path it was going to. A wrong code and no code get one
   // answer, so a guess learns nothing
@@ -328,9 +328,9 @@ export namespace Owner {
       const ticket = missed === null ? null : read_ticket(missed).data;
       if (live !== null && ticket?.$ === "code" && ticket.tries >= TRIES) {
         db.query("delete from tickets where hash = ?").run(live.hash);
-        return page_login(TRIES + " wrong codes: this sign-in code works no more. Run <code>monhive serve login</code> again for a new one.", to);
+        return page_login(TRIES + " wrong codes: this sign-in code works no more. Run <code>monland serve login</code> again for a new one.", to);
       }
-      return page_login("That code didn't sign in. Check the code <code>monhive serve login</code> printed, or run it again for a new one.", to);
+      return page_login("That code didn't sign in. Check the code <code>monland serve login</code> printed, or run it again for a new one.", to);
     }
     db.query("delete from logins where hash = ?").run(login_of(req));
     const fresh = random_token();
@@ -340,7 +340,7 @@ export namespace Owner {
 
   // a path of this server, never another site: else /
   function relative(to: string): string {
-    const base = "http://monhive.invalid";
+    const base = "http://monland.invalid";
     try {
       const url = new URL(to, base);
       return to.startsWith("/") && url.origin === base && !url.pathname.startsWith("//") ? url.pathname + url.search : "/";
@@ -364,7 +364,7 @@ export namespace Owner {
   }
 
   function page(title: string, body: string): Response {
-    const page = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${title} · Monhive</title><link rel="stylesheet" href="/style.css"></head><body class="solo"><main><h1>${title}</h1><p class="sub">${body}</p></main></body></html>`;
+    const page = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${title} · Monland</title><link rel="stylesheet" href="/style.css"></head><body class="solo"><main><h1>${title}</h1><p class="sub">${body}</p></main></body></html>`;
     return new Response(page, { headers: { "content-type": "text/html; charset=utf-8" } });
   }
 

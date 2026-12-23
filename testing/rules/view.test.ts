@@ -45,10 +45,10 @@ test("a /word sends only as a command or a skill's name: any other is refused, u
 test("a job's report reads as a tool line: its label lowercase, its device apart, its first line without its log's path, its time as a submon's, a non-zero exit failed", () => {
   const v = view_new("a");
   view_hear(v, view_copy(v, 0)[0]);
-  view_hear(v, { $: "entry", id: 1, kind: "work", text: "[Job j1] box: exit 0 in 3 s, output in /home/u/.monhive/scratch/jobs/j1.log\n\n```\nbuilt\n```" });
+  view_hear(v, { $: "entry", id: 1, kind: "work", text: "[Job j1] box: exit 0 in 3 s, output in /home/u/.monland/scratch/jobs/j1.log\n\n```\nbuilt\n```" });
   view_hear(v, { $: "entry", id: 2, kind: "work", text: "[Job j2] laptop: no word on it: the device went away while it ran" });
   view_hear(v, { $: "entry", id: 3, kind: "work", text: "[Submon scout] done: ## Found it\n\nHerons." });
-  view_hear(v, { $: "entry", id: 4, kind: "work", text: "[Job j3] box: exit 1 in 754 s, output in /home/u/.monhive/scratch/jobs/j3.log" });
+  view_hear(v, { $: "entry", id: 4, kind: "work", text: "[Job j3] box: exit 1 in 754 s, output in /home/u/.monland/scratch/jobs/j3.log" });
   expect(view_body(v).map((r) => (r.$ === "Msg" ? r.report : r.$))).toEqual([
     { kind: "job", name: "job j1", outcome: null, device: "box", gist: "exit 0 in 3s" },
     { kind: "job", name: "job j2", outcome: null, device: "laptop", gist: "no word on it: the device went away while it ran" },

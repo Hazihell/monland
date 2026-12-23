@@ -17,7 +17,7 @@ export namespace Disk {
   export function open(): Database {
     if (SHARED === null) {
       fs.mkdirSync(DATA_DIR, { recursive: true, mode: 0o700 });
-      SHARED = db(DATA_DIR + "/monhive.db");
+      SHARED = db(DATA_DIR + "/monland.db");
     }
     return SHARED;
   }
@@ -57,7 +57,7 @@ export namespace Disk {
         const why = err_why(err);
         if (!LEFT_OUT.has(why)) {
           LEFT_OUT.add(why);
-          console.error("monhive: " + why);
+          console.error("monland: " + why);
         }
         return [];
       }

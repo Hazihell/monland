@@ -28,7 +28,7 @@ setTimeout(() => process.exit(0), 1500);
 async function linked(id: string, acks: boolean): Promise<{ told: Told[]; acked: number[] }> {
   const dir = path.join(DIR, id);
   fs.mkdirSync(dir);
-  const holder = { id, dir, unit: "monhive-hold-" + id + "-1", sock: path.join(dir, "hold-1.sock") };
+  const holder = { id, dir, unit: "monland-hold-" + id + "-1", sock: path.join(dir, "hold-1.sock") };
   const told: Told[] = [];
   Holders.boot({
     mine: (x) => x === id, acks, holder: () => ({ holder, ack: 0 }),
@@ -41,7 +41,7 @@ async function linked(id: string, acks: boolean): Promise<{ told: Told[]; acked:
     },
     welcome: () => {}, gone: () => {}, call: () => {}, took: () => {},
   });
-  const p = Bun.spawn(["bun", "-e", HOLDER, holder.sock], { env: { ...process.env, MONHIVE_HOLD: holder.unit }, stdout: "pipe" });
+  const p = Bun.spawn(["bun", "-e", HOLDER, holder.sock], { env: { ...process.env, MONLAND_HOLD: holder.unit }, stdout: "pipe" });
   fs.writeFileSync(path.join(dir, holder.unit + ".pid"), String(p.pid));
   while (!fs.existsSync(holder.sock)) {
     await Bun.sleep(10);
@@ -83,7 +83,7 @@ test("an event that couldn't be taken in is told again before any after it, so n
   const id = "refused";
   const dir = path.join(DIR, id);
   fs.mkdirSync(dir);
-  const holder = { id, dir, unit: "monhive-hold-" + id + "-1", sock: path.join(dir, "hold-1.sock") };
+  const holder = { id, dir, unit: "monland-hold-" + id + "-1", sock: path.join(dir, "hold-1.sock") };
   const taken: number[] = [];
   let fails = 1;
   Holders.boot({
@@ -97,7 +97,7 @@ test("an event that couldn't be taken in is told again before any after it, so n
     },
     welcome: () => {}, gone: () => {}, call: () => {}, took: () => {},
   });
-  const p = Bun.spawn(["bun", "-e", RESENDS, holder.sock], { env: { ...process.env, MONHIVE_HOLD: holder.unit } });
+  const p = Bun.spawn(["bun", "-e", RESENDS, holder.sock], { env: { ...process.env, MONLAND_HOLD: holder.unit } });
   fs.writeFileSync(path.join(dir, holder.unit + ".pid"), String(p.pid));
   while (!fs.existsSync(holder.sock)) {
     await Bun.sleep(10);
@@ -116,7 +116,7 @@ test("an event in the log of a holder that ended, which couldn't be taken in, is
   const dir = path.join(DIR, id);
   fs.mkdirSync(dir);
   fs.writeFileSync(path.join(dir, "log.jsonl"), [1, 2].map((seq) => JSON.stringify({ seq, at: seq, ev: { k: "text", text: "line " + seq } }) + "\n").join(""));
-  const holder = { id, dir, unit: "monhive-hold-" + id + "-1", sock: path.join(dir, "hold-1.sock") };
+  const holder = { id, dir, unit: "monland-hold-" + id + "-1", sock: path.join(dir, "hold-1.sock") };
   const taken: number[] = [];
   let fails = 1;
   const errors = spyOn(console, "error").mockImplementation(() => {});

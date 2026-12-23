@@ -1,21 +1,21 @@
 import { afterAll, expect, test } from "bun:test";
-import { chat, down, fake, Monhive, ROOT, tag, until } from "../rig.ts";
+import { chat, down, fake, Monland, ROOT, tag, until } from "../rig.ts";
 
 afterAll(down);
 
 const ON = "Conversation mode is on from message ";
 
-async function asked(k: Monhive, text: string): Promise<string> {
+async function asked(k: Monland, text: string): Promise<string> {
   await k.tell(text);
   return JSON.stringify(await until("its turn", async () => ((await fake.seen(text)).length > 0 ? await fake.body(text) : null)));
 }
 
-async function conversation(k: Monhive, on: boolean): Promise<number> {
+async function conversation(k: Monland, on: boolean): Promise<number> {
   return (await k.api("POST", "/api/act?$=conversation&id=" + crypto.randomUUID() + "&on=" + on + "&mon=" + k.mon)).status;
 }
 
 test.concurrent("Conversation mode switched on in the app tells the mon's next turns it is on, and switched off no longer", async () => {
-  const k = await Monhive.up();
+  const k = await Monland.up();
   const t = tag();
   expect(await asked(k, t + ": before")).not.toContain(ON);
   expect(await conversation(k, true)).toBe(200);
@@ -30,7 +30,7 @@ test.concurrent.each([
   ["starts on that reply in a window its vendor doesn't tell", "openai-api", 200],
 ] as const)("Conversation mode %s", async (_, vendor, status) => {
   const pick = vendor + ":gpt-9-vega:low:slow";
-  const k = await Monhive.up({ vendors: vendor, default_model: pick, summary_model: pick });
+  const k = await Monland.up({ vendors: vendor, default_model: pick, summary_model: pick });
   const t = tag();
   await until("its models listed", async () => JSON.stringify((await k.api("GET", "/api/models")).json).includes("gpt-9-vega"));
   await fake.next(t, { what: "reply", text: "x".repeat(500000) + "." });
@@ -43,7 +43,7 @@ test.concurrent.each([
   ["switches itself off at 950k tokens of the 1M its vendor tells, against which the app is told how full it is", "claude-api:opus-7.1:low:slow", 950000, false, { window: 1000000 }],
   ["stays on at 195k tokens in a window its vendor doesn't tell, and the app is told of none", "openai-api:gpt-9-vega:low:slow", 195000, true, null],
 ] as const)("Conversation mode %s", async (_, pick, input, on, meter) => {
-  const k = await Monhive.up({ vendors: "claude-api,openai-api", default_model: pick, summary_model: pick }, ROOT, { anthropic: "sk-ant-api03-test-" + tag() });
+  const k = await Monland.up({ vendors: "claude-api,openai-api", default_model: pick, summary_model: pick }, ROOT, { anthropic: "sk-ant-api03-test-" + tag() });
   const t = tag();
   await until("its models listed", async () => JSON.stringify((await k.api("GET", "/api/models")).json).includes(pick.split(":")[1]));
   expect(await conversation(k, true)).toBe(200);

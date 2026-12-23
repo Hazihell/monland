@@ -9,7 +9,7 @@
     { "name": "slow", "info": "Never answers.", "input": { "type": "object", "properties": {} } },
     { "name": "once", "info": "Ends its process the first time, answers the second.", "input": { "type": "object", "properties": {} }, "rerun": true },
     { "name": "post", "info": "Sends the text out.", "input": { "type": "object", "properties": { "text": { "type": "string" } }, "required": ["text"] }, "asks": "send" },
-    { "name": "say", "info": "Sends Monhive a line, and gives back the answer.", "input": { "type": "object", "properties": { "line": { "type": "string" }, "waits": { "type": "boolean" } }, "required": ["line"] } }
+    { "name": "say", "info": "Sends Monland a line, and gives back the answer.", "input": { "type": "object", "properties": { "line": { "type": "string" }, "waits": { "type": "boolean" } }, "required": ["line"] } }
   ],
   "settings": [
     { "$": "text", "key": "greeting", "label": "Greeting", "def": "echo" },

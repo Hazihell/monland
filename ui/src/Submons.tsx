@@ -11,7 +11,7 @@ import type { Meter, SubmonRow } from "../../protocol/app.ts";
 import { Ask } from "./Ask.tsx";
 import { Face } from "./Avatar.tsx";
 import { Button, Item, ItemActions, ItemContent, ItemDescription, ItemMedia, ItemTitle, Progress } from "./kit/kit.ts";
-import { note, useMonhive, submon_mood } from "./monhive.ts";
+import { note, useMonland, submon_mood } from "./monland.ts";
 import { Dots } from "./Dots.tsx";
 
 // a mon's submons as the app shows them: in its list of what runs,
@@ -21,7 +21,7 @@ import { Dots } from "./Dots.tsx";
 const NO_SUBMONS: SubmonRow[] = [];
 
 export function useSubmons(mon: string): SubmonRow[] {
-  return useMonhive((s) => s.team.find((m) => m.id === mon)?.submons ?? NO_SUBMONS);
+  return useMonland((s) => s.team.find((m) => m.id === mon)?.submons ?? NO_SUBMONS);
 }
 
 export function submon_live(w: SubmonRow): boolean {

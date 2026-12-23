@@ -28,17 +28,17 @@ const WEB = ["WebSearch"];
 
 // ToolSearch keeps the claude.ai connectors' tool definitions (~140k
 // tokens with four of them) out of every call until Claude looks one up;
-// Monhive's own tools stay loaded, by alwaysLoad in mcp()
+// Monland's own tools stay loaded, by alwaysLoad in mcp()
 const TOOLS = [...WEB, "ToolSearch"];
 
 const MORE = ["Task", "DesignSync"];
 
-// what every Claude Code of Monhive's runs with, a mon's or a submon's,
+// what every Claude Code of Monland's runs with, a mon's or a submon's,
 // beside the user's own settings: no updater (many sessions at once would
 // each update the one binary) and no session title asked of its model
-// (Monhive names its sessions)
+// (Monland names its sessions)
 export const CODE_ENV = {
-  CLAUDE_AGENT_SDK_CLIENT_APP        : "monhive",
+  CLAUDE_AGENT_SDK_CLIENT_APP        : "monland",
   DISABLE_AUTOUPDATER                : "1",
   CLAUDE_CODE_DISABLE_TERMINAL_TITLE : "1",
 };
@@ -65,7 +65,7 @@ const ENV = {
   CLAUDE_CODE_NO_MODEL_FALLBACK            : "1",
   CLAUDE_CODE_DISABLE_REFUSAL_FALLBACK     : "1",
   CLAUDE_CODE_MAX_OUTPUT_TOKENS            : "128000",
-  MCP_TIMEOUT                              : "60000", // connecting to Monhive's tools, whose list takes up to 5 s
+  MCP_TIMEOUT                              : "60000", // connecting to Monland's tools, whose list takes up to 5 s
   ...CODE_ENV,
 };
 
@@ -131,7 +131,7 @@ const SLOTS = { busy: 0, waits: [] as Wait[], n: 0 };
 export namespace ClaudeSub {
 
   // the Claude Code it runs: config.json's, else the one installed on this
-  // computer's PATH (Monhive carries none of its own)
+  // computer's PATH (Monland carries none of its own)
   export function bin(): string {
     const found = Bun.which(config.section("programs").claude || "claude");
     if (found === null) {
@@ -155,7 +155,7 @@ export namespace ClaudeSub {
   }
 
   function sign_in(account: string): string {
-    return "claude-sub" + named(account) + " is not signed in, or its sign-in ended: sign in again in Monhive's Settings, or with `" + login_cmd(account) + "` on the server";
+    return "claude-sub" + named(account) + " is not signed in, or its sign-in ended: sign in again in Monland's Settings, or with `" + login_cmd(account) + "` on the server";
   }
 
   function named(account: string): string {
@@ -163,7 +163,7 @@ export namespace ClaudeSub {
   }
 
   function login_cmd(account: string): string {
-    return "monhive serve claude login" + (named(account) === "" ? "" : " --account " + account);
+    return "monland serve claude login" + (named(account) === "" ? "" : " --account " + account);
   }
 
   // a browser sign-in's end is unknown on macOS, where Claude Code keeps it
@@ -342,7 +342,7 @@ export namespace ClaudeSub {
     const on = get(st, "loggedIn") === true && s.$ !== "ended";
     const type = get(st, "subscriptionType");
     const plan = type ? " (" + text_of(type) + " plan)" : "";
-    const again = " Sign in again in Monhive's Settings, or with `" + login_cmd(account) + "` here.";
+    const again = " Sign in again in Monland's Settings, or with `" + login_cmd(account) + "` here.";
     console.log(
       on ? "Signed in to Claude" + named(account) + " as " + text_of(get(st, "email"), "an account") + plan + "; sign-in in " + dir + "." + (s.$ === "in" && s.ends !== null ? " It ends " + day_utc(s.ends) + "." : "") :
       s.$ === "ended" ? "Not signed in to Claude" + named(account) + ": its sign-in ended" + (s.ended === null ? "." : " " + day_utc(s.ended) + ".") + again :
@@ -490,7 +490,7 @@ export namespace ClaudeSub {
     }
     const out = await Api.unless_stopped(code.q.setMcpServers(mcp(server)), signal);
     const err = out?.errors?.[MCP];
-    return err === undefined ? null : "claude-sub couldn't reach Monhive's tools: " + err;
+    return err === undefined ? null : "claude-sub couldn't reach Monland's tools: " + err;
   }
 
   // when a limit Claude Code told resets (ms since 1970; null: not told).
@@ -559,7 +559,7 @@ export namespace ClaudeSub {
           if (signal.aborted) {
             return null;
           }
-          // Claude Code passes on no note of its tools' list: Monhive gives them
+          // Claude Code passes on no note of its tools' list: Monland gives them
           // in the first message
           const notes = ask.server === "" ? [] : await Api.notes(url(ask.server), signal);
           await first_message(code, ask, notes);

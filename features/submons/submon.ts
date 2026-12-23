@@ -1,8 +1,8 @@
 // Submon
 // ======
-// A submon's record in monhive.db, kept across server restarts. A
+// A submon's record in monland.db, kept across server restarts. A
 // submon has runs (a message it works on until it's done with it), each
-// tried again (an attempt) when its holder died; the calls of Monhive's
+// tried again (an attempt) when its holder died; the calls of Monland's
 // tools its holder had the server run; the messages sent to it not yet
 // taken in; the messages that wake its mon or the submon that started
 // it: that it's done once nothing is left under it, that it failed at
@@ -41,7 +41,7 @@ const REPORT = z.enum(["mon", "none"]).catch("mon");
 // name, "" for personal; key, an API key; chatgpt, the ChatGPT plan);
 // model, effort: its own ("": the account's default); memory: whether it
 // reads its mon's memory; write: false if its edit tools are denied; dir:
-// its folder in Monhive's, with its log; provider_session: the provider's
+// its folder in Monland's, with its log; provider_session: the provider's
 // session it resumes; ack: the last of its holder's events taken in;
 // launches: its holders so far; unit, sock: the latest one's systemd unit and socket, as
 // named at its launch; last: its latest words; script: the name of the
@@ -108,7 +108,7 @@ const REPO_ROW = z.object({ repo: z.string() });
 const WORKTREE_ROW = z.object({ worktree: z.string() });
 
 // what the server does once a change to the record is in: a delivery;
-// stop the calls of Monhive's tools the submon still runs, its work
+// stop the calls of Monland's tools the submon still runs, its work
 // over; launch the run started on the messages not taken in
 export type Effect =
   | { do: "deliver"; delivery: Kept }

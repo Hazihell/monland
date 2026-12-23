@@ -3,30 +3,30 @@ import { afterAll, expect, test } from "bun:test";
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { delivery_text } from "../../lib/delivery.ts";
-import { down, fake, gate, said, tag, Monhive, until, waiting } from "../rig.ts";
+import { down, fake, gate, said, tag, Monland, until, waiting } from "../rig.ts";
 
 afterAll(down);
 
-const LEAD = ["mcp__monhive__submon", "mcp__monhive__schedule", "mcp__monhive__schedules", "mcp__monhive__unschedule"];
+const LEAD = ["mcp__monland__submon", "mcp__monland__schedule", "mcp__monland__schedules", "mcp__monland__unschedule"];
 
 // a submon of k's mon, by name, once listed
-async function named(k: Monhive, name: string): Promise<{ id: string; status: string; lead: string }> {
+async function named(k: Monland, name: string): Promise<{ id: string; status: string; lead: string }> {
   return await until("submon " + name, async () => (await k.listed()).find((x) => x.name === name));
 }
 
 // a gate()'s command in a submon's worktree let go, by the submon's name
-async function open(k: Monhive, name: string, gate: string): Promise<void> {
+async function open(k: Monland, name: string, gate: string): Promise<void> {
   fs.writeFileSync(path.join((await page(k, (await named(k, name)).id)).worktree, gate), "");
 }
 
 type Page = { status: string; archived: boolean; worktree: string; runs: Array<{ message: string; result: string }>; timers: Array<{ id: string; at: string }> };
 
-async function page(k: Monhive, id: string): Promise<Page> {
+async function page(k: Monland, id: string): Promise<Page> {
   return (await k.api("GET", "/api/submons/" + id)).json as unknown as Page;
 }
 
 test.concurrent("a lead starts a submon of its own, whose result starts the lead's next run, which sees it; its mon hears only from the lead", async () => {
-  const k = await Monhive.up();
+  const k = await Monland.up();
   const t = tag();
   await fake.next(t + ": lead", { what: "tool", calls: [["submon", { action: "start", tasks: [{ task: t + ": work", name: "wk", model: "haiku-7.1", memory: false }] }]] });
   await fake.next(t + ": work", { what: "tool", calls: [["Bash", { command: gate(t) }]] });
@@ -47,7 +47,7 @@ test.concurrent("a lead starts a submon of its own, whose result starts the lead
 });
 
 test.concurrent("a lead whose submon's device job outlasts the submon's run wakes its mon once, after the submon's result, which comes once the job's report was answered", async () => {
-  const k = await Monhive.up();
+  const k = await Monland.up();
   const t = tag();
   const box = await k.device("box");
   await fake.next(t + ": lead", { what: "tool", calls: [["submon", { action: "start", tasks: [{ task: t + ": work", name: "wj", model: "haiku-7.1", memory: false }] }]] });
@@ -64,7 +64,7 @@ test.concurrent("a lead whose submon's device job outlasts the submon's run wake
 });
 
 test.concurrent("a lead with two submons wakes its mon once, when the last is over, with its last run's reply", async () => {
-  const k = await Monhive.up();
+  const k = await Monland.up();
   const t = tag();
   await fake.next(t + ": lead", { what: "tool", calls: [["submon", { action: "start", tasks: [{ task: t + ": quick", name: "wq", model: "haiku-7.1", memory: false }, { task: t + ": slow", name: "ws", model: "haiku-7.1", memory: false }] }]] });
   await fake.next(t + ": quick", { what: "tool", calls: [["Bash", { command: gate(t + "q") }]] });
@@ -90,7 +90,7 @@ test.concurrent("a lead with two submons wakes its mon once, when the last is ov
 });
 
 test.concurrent("a submon's message starts its lead's next run while it works, a lead's reaches its mon's chat, and one that reports to no one has no message tool", async () => {
-  const k = await Monhive.up();
+  const k = await Monland.up();
   const t = tag();
   await fake.next(t + ": lead", { what: "tool", calls: [["submon", { action: "start", tasks: [{ task: t + ": work", name: "mw", model: "haiku-7.1", memory: false }] }]] });
   await fake.next(t + ": work", { what: "tool", calls: [["Bash", { command: gate(t + "m") }]] });
@@ -107,18 +107,18 @@ test.concurrent("a submon's message starts its lead's next run while it works, a
   expect([ran.runs[1].message, waiting(t)]).toEqual([delivery_text("submon", "mw", "says: " + t + " halfway"), true]);
   await until("the lead's message", async () => await said(k, lead.woke("says: " + t + " news")) === 1);
   await quiet.status("done");
-  const offered = async (match: string) => (await fake.seen(match))[0].tools.includes("mcp__monhive__message");
+  const offered = async (match: string) => (await fake.seen(match))[0].tools.includes("mcp__monland__message");
   expect([await offered(t + ": work"), await offered(t + ": quiet")]).toEqual([true, false]);
 });
 
 test.concurrent("a lead's schedule comes after its run is over, through a server restart, and starts its next run", async () => {
-  const k = await Monhive.up();
+  const k = await Monland.up();
   const t = tag();
   await fake.next(t + ": lead", { what: "tool", calls: [["schedule", { message: t + ": tick", cron: "0 0 1 1 *", zone: "UTC" }]] });
   const [lead] = await k.submons({ task: t + ": lead", name: "tk", lead: true, memory: false });
   const [timer] = (await lead.status("done")).timers;
   await k.kill();
-  const db = new Database(path.join(k.dir, "monhive.db"));
+  const db = new Database(path.join(k.dir, "monland.db"));
   db.query("update submon_timers set timer = json_set(timer, '$.at', ?) where id = ?").run(new Date(Date.now() - 1000).toISOString(), timer.id);
   db.close();
   await k.start();
@@ -132,7 +132,7 @@ test.concurrent("a lead's schedule comes after its run is over, through a server
 });
 
 test.concurrent("stopping a lead whose run is over stops its submons and cancels its schedules, waking no one; archiving it archives its submons first", async () => {
-  const k = await Monhive.up();
+  const k = await Monland.up();
   const t = tag();
   await fake.next(t + ": lead", { what: "tool", calls: [["submon", { action: "start", tasks: [{ task: t + ": work", name: "gw", model: "haiku-7.1", memory: false }] }], ["schedule", { message: t + ": tick", cron: "0 0 1 1 *", zone: "UTC" }]] });
   await fake.next(t + ": work", { what: "tool", calls: [["Bash", { command: gate(t) }]] });
@@ -154,7 +154,7 @@ test.concurrent("stopping a lead whose run is over stops its submons and cancels
 });
 
 test.concurrent("a lead's submon its mon stops tells the lead who stopped it, which starts the lead's next run", async () => {
-  const k = await Monhive.up();
+  const k = await Monland.up();
   const t = tag();
   await fake.next(t + ": lead", { what: "tool", calls: [["submon", { action: "start", tasks: [{ task: t + ": work", name: "sw", model: "haiku-7.1", memory: false }] }]] });
   await fake.next(t + ": work", { what: "tool", calls: [["Bash", { command: gate(t) }]] });
@@ -172,7 +172,7 @@ test.concurrent("a lead's submon its mon stops tells the lead who stopped it, wh
 });
 
 test.concurrent("a lead's submons lead none: only a lead gets the submon and schedule tools, and a lead can't give its submons a lead of their own", async () => {
-  const k = await Monhive.up();
+  const k = await Monland.up();
   const t = tag();
   await fake.next(t + ": lead", { what: "tool", calls: [["submon", { action: "start", tasks: [{ task: t + ": deeper", lead: true }] }], ["submon", { action: "start", tasks: [{ task: t + ": work", name: "lw", memory: false }] }]] });
   const [lead, plain] = await k.submons({ task: t + ": lead", name: "gd", lead: true, memory: false }, { task: t + ": plain", name: "pl", memory: false });

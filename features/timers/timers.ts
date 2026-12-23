@@ -15,7 +15,7 @@ const UNSCHEDULE = { name: "unschedule", info: "Cancel a timer, by its id.", inp
 export const MON_TIMERS: ToolDef[] = [
   tool_def({
     name : "schedule",
-    info : "Schedule a message to yourself (action wake, the default): at its time it reaches you as a new message from the timer, starting \"[Timer id]\", and starts a turn as a report does, whether or not the user is online. Write the message as the task to do then, whole: by then this turn is far back in the view. Or a command (action run): at its time it runs on device as a background job of yours, with MONHIVE_TOKEN and MONHIVE_URL set so it can call `monhive message`, `monhive notify` and `monhive submon` as you, and wakes no one: the script decides whether to (its message is only a label). A run its device is offline for runs once the device is back; one still running when the next comes skips that one; you get one message when failures runs in a row failed, and another only after a run succeeds. Give `at` for once, or `cron` for again and again, and the time zone both are read in (the user's).",
+    info : "Schedule a message to yourself (action wake, the default): at its time it reaches you as a new message from the timer, starting \"[Timer id]\", and starts a turn as a report does, whether or not the user is online. Write the message as the task to do then, whole: by then this turn is far back in the view. Or a command (action run): at its time it runs on device as a background job of yours, with MONLAND_TOKEN and MONLAND_URL set so it can call `monland message`, `monland notify` and `monland submon` as you, and wakes no one: the script decides whether to (its message is only a label). A run its device is offline for runs once the device is back; one still running when the next comes skips that one; you get one message when failures runs in a row failed, and another only after a run succeeds. Give `at` for once, or `cron` for again and again, and the time zone both are read in (the user's).",
     input: z.object({
       action  : z.enum(["wake", "run"]).optional(),
       message : z.string().optional(),
@@ -120,13 +120,13 @@ function run(chat: Chat.Chat, t: Timer.RunTimer, act: string): boolean {
   Owner.act_put(act, {});
   const name = "timer " + t.id;
   if (Token.running(chat.id, name, signin) || Tools.tags(chat.tools).some((x) => x.mon === chat.id && tag_read(x.tag)?.timer === t.id)) {
-    console.log("monhive: timer " + t.id + "'s last run still runs: this one skipped");
+    console.log("monland: timer " + t.id + "'s last run still runs: this one skipped");
     return true;
   }
   const { token, secret } = Token.make(chat.id, name, "run", { device: run.device, login: signin });
   const tag: Timer.Tag = { timer: t.id, run: token.id, once: t.cron === null, device: run.device };
-  const job = { name: "run", input: { command: run.command, env: { MONHIVE_TOKEN: secret }, tag: JSON.stringify(tag) }, cwd: chat.id };
-  void Tools.on_device(chat.tools, run.device, job, new AbortController().signal, crypto.randomUUID()).then((out) => out.fail && console.error("monhive: timer " + t.id + "'s run: " + out.text));
+  const job = { name: "run", input: { command: run.command, env: { MONLAND_TOKEN: secret }, tag: JSON.stringify(tag) }, cwd: chat.id };
+  void Tools.on_device(chat.tools, run.device, job, new AbortController().signal, crypto.randomUUID()).then((out) => out.fail && console.error("monland: timer " + t.id + "'s run: " + out.text));
   return true;
 }
 
@@ -145,7 +145,7 @@ export function ran(chat: Chat.Chat, text_tag: string, ran: Ran, text: string): 
   const t = chat.mem.timers.find((x) => x.id === tag.timer);
   const tell = (said: string) => Chat.wake(chat, { id: "timer " + tag.timer + " run " + tag.run, mon: chat.id, text: said }).then((out) => {
     if (out.error !== undefined) {
-      console.error("monhive: timer " + tag.timer + ": its mon wasn't told: " + out.error);
+      console.error("monland: timer " + tag.timer + ": its mon wasn't told: " + out.error);
     }
   });
   if (ran === "gone") {

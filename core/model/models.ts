@@ -45,7 +45,7 @@ export namespace Models {
       try {
         STATE.kept = read_json(FILE, STORE);
       } catch (err) {
-        console.error("monhive: " + err_why(err) + "; the models are listed anew");
+        console.error("monland: " + err_why(err) + "; the models are listed anew");
       }
       STATE.kept ??= { accounts: {}, windows: {} };
     }
@@ -146,7 +146,7 @@ export namespace Models {
       }
       const why = err instanceof z.ZodError ? "its answer is no list of models" : err_why(err);
       if (FAILED.get(key)?.why !== why) {
-        console.error("monhive: " + key + "'s models couldn't be listed: " + why);
+        console.error("monland: " + key + "'s models couldn't be listed: " + why);
       }
       FAILED.set(key, { stamp, at: Date.now(), why });
     }

@@ -45,7 +45,7 @@ type Fetched = { dir: string; commit: string; program: Code };
 
 export namespace Store {
 
-  // BUN_BE_BUN makes a compiled monhive act as plain Bun
+  // BUN_BE_BUN makes a compiled monland act as plain Bun
   export function bun(args: string[]): { cmd: string[]; env: Record<string, string> } {
     return { cmd: [process.execPath, ...args], env: { ...variables_set(ENV), BUN_BE_BUN: "1" } };
   }
@@ -83,7 +83,7 @@ export namespace Store {
       const dir = path.join(DIR, name);
       const state = state_in(dir);
       if (state === null) {
-        console.error("monhive: the extension in " + dir + " is left out: its state.json can't be read");
+        console.error("monland: the extension in " + dir + " is left out: its state.json can't be read");
         return [];
       }
       return [{ id: name as ExtensionId, dir, state, program: program(path.join(dir, "code"), name) }];

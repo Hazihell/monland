@@ -39,15 +39,15 @@ const ENDED: z.ZodType<Ended> = z.looseObject({
   extra: z.boolean().optional(), signed_out: z.looseObject({ provider: z.string(), account: z.string() }).optional(),
 });
 
-// a call of one of Monhive's tools, which the server runs, once however
+// a call of one of Monland's tools, which the server runs, once however
 // often it's told (id: the provider's tool use id)
 const CALLING = z.object({ id: z.string(), tool: z.string(), input: z.record(z.string(), z.unknown()) });
 export type Calling = z.infer<typeof CALLING>;
 
-// Monhive's one MCP server in Claude Code, the server's (ClaudeSub) and a
+// Monland's one MCP server in Claude Code, the server's (ClaudeSub) and a
 // holder's (Code), which names each of its tools for the model
-// mcp__monhive__<name>
-export const MCP = "monhive";
+// mcp__monland__<name>
+export const MCP = "monland";
 export const MCP_PREFIX = "mcp__" + MCP + "__";
 
 // the per-process state a call reads and changes, as a held call's holder
@@ -183,8 +183,8 @@ export namespace Wire {
     return { text: text_of(get(x, "text")), fail: get(x, "fail") === true, ...(get(x, "imgs") === undefined ? {} : { imgs }) };
   }
 
-  // one of Monhive's tools as an MCP listing gives it (a deferred one
-  // overrides alwaysLoad on Monhive's server, tested 20 Nov 2026)
+  // one of Monland's tools as an MCP listing gives it (a deferred one
+  // overrides alwaysLoad on Monland's server, tested 20 Nov 2026)
   export function listed(t: Spec): object {
     return { name: t.name, description: t.info, inputSchema: t.schema, ...(t.defer === true ? { _meta: { "anthropic/alwaysLoad": false } } : {}) };
   }

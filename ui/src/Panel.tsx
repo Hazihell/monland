@@ -15,7 +15,7 @@ import { type StoredTimer, timer_read, timer_runs } from "../../lib/timer.ts";
 import * as View from "./view.ts";
 import { clock } from "../../lib/time.ts";
 import type { BgJob } from "../../protocol/app.ts";
-import { act, useMonhive } from "./monhive.ts";
+import { act, useMonland } from "./monland.ts";
 import { todo_left, TodoList, useTodo } from "./Todo.tsx";
 import { useSubmons, submon_live, SubmonRows } from "./Submons.tsx";
 
@@ -29,20 +29,20 @@ const NO_TIMERS: StoredTimer[] = [];
 // the client holds one mon at a time: its jobs, timers and context are
 // known only while it is that one
 function useHeld(mon: string): boolean {
-  return useMonhive((s) => s.mon === mon && s.loaded);
+  return useMonland((s) => s.mon === mon && s.loaded);
 }
 
 // how many things work for the mon now: its submons at work and its
 // background jobs; timers wait, so they don't count
 export function useGoing(mon: string): number {
-  return useMonhive((s) => {
+  return useMonland((s) => {
     const mon_row = s.team.find((m) => m.id === mon);
     return (mon_row?.submons?.filter(submon_live).length ?? 0) + (s.mon === mon ? s.jobs.length : 0);
   });
 }
 
 export function useContext(mon: string): number | null {
-  return useMonhive((s) => (s.mon === mon && s.talk?.meter ? View.conversation_percent(s.talk.meter) : null));
+  return useMonland((s) => (s.mon === mon && s.talk?.meter ? View.conversation_percent(s.talk.meter) : null));
 }
 
 function Loading(): ReactNode {
@@ -53,8 +53,8 @@ function Loading(): ReactNode {
 export function RunList({ mon }: { mon: string }): ReactNode {
   const held = useHeld(mon);
   const submons = useSubmons(mon);
-  const allJobs = useMonhive((s) => s.jobs);
-  const allTimers = useMonhive((s) => s.timers);
+  const allJobs = useMonland((s) => s.jobs);
+  const allTimers = useMonland((s) => s.timers);
   const jobs = held ? allJobs : NO_JOBS;
   const timers = held ? allTimers : NO_TIMERS;
   if (submons.length + jobs.length + timers.length === 0) {
@@ -95,7 +95,7 @@ export function Todos({ mon }: { mon: string }): ReactNode {
 }
 
 function HeldTodos({ mon }: { mon: string }): ReactNode {
-  const [items, send] = useTodo(useMonhive((s) => s.todo), "/api/mons/:id/todo", mon);
+  const [items, send] = useTodo(useMonland((s) => s.todo), "/api/mons/:id/todo", mon);
   return <TodoList items={items} send={send} mon={mon} />;
 }
 
@@ -105,7 +105,7 @@ export function Heading({ className, children }: { className?: string; children:
 
 // how full the mon's context is
 export function Context({ mon, label = false }: { mon: string; label?: boolean }): ReactNode {
-  const talk = useMonhive((s) => (s.mon === mon ? s.talk : null));
+  const talk = useMonland((s) => (s.mon === mon ? s.talk : null));
   if (!talk?.meter) {
     return null;
   }
@@ -125,7 +125,7 @@ export function Context({ mon, label = false }: { mon: string; label?: boolean }
 // the mon as the head of its column, in words: the chat's header beside
 // it already shows its face, and the face its mood
 function Who({ mon }: { mon: string }): ReactNode {
-  const mon_row = useMonhive((s) => s.team.find((m) => m.id === mon));
+  const mon_row = useMonland((s) => s.team.find((m) => m.id === mon));
   return (
     <header className="px-5.5 pt-3 pb-2">
       <h2 className="truncate text-3xl/9 font-extrabold tracking-[-0.035em]">{mon_row?.name ?? ""}</h2>
@@ -174,7 +174,7 @@ function MenuPlace({ icon, end = null, children, ...to }: { icon: ReactNode; end
 export function Menu({ mon }: { mon: string }): ReactNode {
   const going = useGoing(mon);
   const full = useContext(mon);
-  const left = useMonhive((s) => (s.mon === mon && s.loaded ? todo_left(s.todo) : 0));
+  const left = useMonland((s) => (s.mon === mon && s.loaded ? todo_left(s.todo) : 0));
   const waiting = useWaiting(mon);
   const open = left - waiting.filter((w) => w.$ === "todo").length;
   return (

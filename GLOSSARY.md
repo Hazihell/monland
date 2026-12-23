@@ -1,7 +1,7 @@
 # Glossary
 
-- **Monhive**: the product. The CLI is `monhive`, its data folder `~/.monhive`.
-- **Mon**: one of your AI agents in Monhive, with one chat that never ends and a memory of summaries of it.
+- **Monland**: the product. The CLI is `monland`, its data folder `~/.monland`.
+- **Mon**: one of your AI agents in Monland, with one chat that never ends and a memory of summaries of it.
 - **Submon**: what a mon starts for one task, with its `submon` tool; it runs in a holder, in a folder of its own or a worktree of a repo, and its result goes to whoever started it.
 - **Lead**: a submon started with `lead`: it starts submons of its own (which start none) and schedules timers, and each of their results starts its next run.
 - **Mon turn**: what a mon does with the messages it is given, from the first model call to its reply.
@@ -9,17 +9,17 @@
 - **Delivery**: a message kept for a mon or a submon (a submon's result, a timer, a background job's end, a script's message) until it is taken in.
 - **Timer**: a time a mon or a submon set with its schedule tool, once or on a cron: a wake timer gives it a message, a run timer runs a command on a device.
 - **Background job**: a command a device runs past its tool call's answer; its end is delivered.
-- **Device**: a computer running `monhive device`, where a mon's tools run.
+- **Device**: a computer running `monland device`, where a mon's tools run.
 - **Login**: a browser or device signed in to the server.
 - **Token**: the credential a script signs in with, acting as one mon.
-- **Extension**: a git repo that adds to Monhive what it lacks: its background part is a process the server runs, with tools for the mons, cards in their chats and settings.
+- **Extension**: a git repo that adds to Monland what it lacks: its background part is a process the server runs, with tools for the mons, cards in their chats and settings.
 - **Card**: what an extension shows in a chat, made of fixed blocks, for as long as its process runs.
 - **Vault**: where an extension's secrets are kept encrypted, its key in the system's keyring or a private file.
 - **Instructions for all mons**: the owner's one text that every mon's system prompt carries, not a submon's.
 - **Overview**: a mon setting: each turn it sees the newest lines of every other mon's memory.
 - **Conversation mode**: from a chosen message on, a mon sees its chat's messages word for word instead of as summary lines.
-- **Summary**: Monhive's own condensing of a chat into its memory tree; **compaction** is only the provider's own condensing of its context.
+- **Summary**: Monland's own condensing of a chat into its memory tree; **compaction** is only the provider's own condensing of its context.
 - **Provider**: the company whose models run: Anthropic or OpenAI.
 - **Plan**: a subscription signed in on the server (Claude or ChatGPT), as against an API key.
 - **Vendor**: a provider with a way to pay for it, which is how a model is offered: `claude-api`, `claude-sub`, `openai-api`, `openai-sub`.
-- **Driver**: what runs a holder's work for its vendor: Claude Code for a Claude plan, Codex for a ChatGPT plan, Monhive's own loop for an API key.
+- **Driver**: what runs a holder's work for its vendor: Claude Code for a Claude plan, Codex for a ChatGPT plan, Monland's own loop for an API key.

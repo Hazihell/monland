@@ -9,7 +9,7 @@ import { Avatar, look_of, look_text, Outline, type Look as Drawn, type Mood } fr
 import { Back, useBack } from "./Back.tsx";
 import { Choices, Swatches } from "./Form.tsx";
 import { Button, ToggleGroup, ToggleGroupItem } from "./kit/kit.ts";
-import { MOODS, note, useMonhive } from "./monhive.ts";
+import { MOODS, note, useMonland } from "./monland.ts";
 
 const PARTS: Array<[Part, string]> = [["shape", "Shape"], ["eyes", "Eyes"], ["glasses", "Glasses"], ["extra", "Extras"]];
 const TRY: Mood[] = ["idle", "thinking", "working", "writing", "asking", "done", "sleeping"];
@@ -74,6 +74,6 @@ function Editor({ mon, mon_row }: { mon: string; mon_row: MonRow }): ReactNode {
 }
 
 export function Look({ mon }: { mon: string }): ReactNode {
-  const mon_row = useMonhive((s) => s.team.find((m) => m.id === mon));
+  const mon_row = useMonland((s) => s.team.find((m) => m.id === mon));
   return mon_row === undefined ? <section className="page" /> : <Editor key={mon} mon={mon} mon_row={mon_row} />;
 }

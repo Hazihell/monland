@@ -1,5 +1,5 @@
 {
-  "name": "monhive",
+  "name": "monland",
   "private": true,
   "scripts": {
     "build": "bun ops/build.ts",

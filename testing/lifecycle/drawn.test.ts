@@ -1,11 +1,11 @@
 import { afterAll, expect, test } from "bun:test";
 import type { Server } from "../../protocol/app.ts";
 import { view_body, view_hear, view_new, view_tail } from "../../ui/src/view.ts";
-import { down, fake, Monhive, ROOT, SUB, tag, until } from "../rig.ts";
+import { down, fake, Monland, ROOT, SUB, tag, until } from "../rig.ts";
 
 afterAll(down);
 
-async function drawn(k: Monhive, texts: string[]): Promise<number[][]> {
+async function drawn(k: Monland, texts: string[]): Promise<number[][]> {
   const v = view_new(k.mon);
   const draws: number[][] = [];
   const ws = k.link("&mon=" + k.mon);
@@ -29,10 +29,10 @@ function since(draws: number[][], k: number): number[] {
 
 const OPENAI = ["openai-api", { default_model: "openai-api:gpt-9-vega:low:slow" }, ""] as const;
 const CLAUDE = ["claude-api", { vendors: "claude-api", default_model: "claude-api:haiku-7.1:low:slow", summary_model: "claude-api:haiku-7.1:low:slow" }, ""] as const;
-const CODE = ["claude-sub", SUB, "mcp__monhive__"] as const;
+const CODE = ["claude-sub", SUB, "mcp__monland__"] as const;
 
 test.concurrent.each([OPENAI, CLAUDE, CODE])("calls, a thought and a reply on %s are each drawn once, from their first piece on, after every message the server sends", async (_, more, prefix) => {
-  const k = await Monhive.up(more, ROOT, { anthropic: "sk-ant-api03-test-" + tag() });
+  const k = await Monland.up(more, ROOT, { anthropic: "sk-ant-api03-test-" + tag() });
   const t = tag();
   const texts = ["one-" + t, "two-" + t, "Mused-" + t, "Reply-" + t];
   const draws = await drawn(k, texts);
@@ -48,7 +48,7 @@ test.concurrent.each([OPENAI, CLAUDE, CODE])("calls, a thought and a reply on %s
 });
 
 test.concurrent.each([OPENAI, CLAUDE, CODE])("a reply on %s cut off midway is gone once the service is asked again", async (_, more) => {
-  const k = await Monhive.up(more, ROOT, { anthropic: "sk-ant-api03-test-" + tag() });
+  const k = await Monland.up(more, ROOT, { anthropic: "sk-ant-api03-test-" + tag() });
   const t = tag();
   const texts = ["First-" + t, "asking again", "Second-" + t];
   const draws = await drawn(k, texts);

@@ -2,7 +2,7 @@ import { afterAll, beforeAll, expect, test } from "bun:test";
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { chromium, type Browser, type Locator, type Page } from "playwright-core";
-import { chat, fake, gate, ROOT, said, SUB, tag, Monhive, repo, until, waiting } from "../rig.ts";
+import { chat, fake, gate, ROOT, said, SUB, tag, Monland, repo, until, waiting } from "../rig.ts";
 
 let browser: Browser;
 
@@ -14,12 +14,12 @@ afterAll(async () => {
   await browser.close();
 });
 
-async function phone(k: Monhive, signed: boolean): Promise<Page> {
+async function phone(k: Monland, signed: boolean): Promise<Page> {
   const ctx = await browser.newContext({ viewport: { width: 412, height: 900 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true });
   if (signed) {
-    await ctx.addCookies([{ name: "monhive", value: k.cookie.slice("monhive=".length), url: k.url }]);
+    await ctx.addCookies([{ name: "monland", value: k.cookie.slice("monland=".length), url: k.url }]);
     // no intro over the chat: a tap that waits for it scrolls the chat meanwhile, and lands where a finger would not
-    await ctx.addInitScript(() => ["monhive.intro", "monhive.welcomed"].forEach((key) => localStorage.setItem(key, "1")));
+    await ctx.addInitScript(() => ["monland.intro", "monland.welcomed"].forEach((key) => localStorage.setItem(key, "1")));
   }
   const page = await ctx.newPage();
   page.setDefaultTimeout(15000);
@@ -27,10 +27,10 @@ async function phone(k: Monhive, signed: boolean): Promise<Page> {
 }
 
 test.concurrent("on a phone the keyboard goes down once a message is sent", async () => {
-  const k = await Monhive.up();
+  const k = await Monland.up();
   const page = await phone(k, true);
   await page.goto(k.url + "/m/" + k.mon);
-  const box = page.getByRole("textbox", { name: "Message Monhive" });
+  const box = page.getByRole("textbox", { name: "Message Monland" });
   await box.fill("j-keys: a message");
   await page.getByRole("button", { name: "Send" }).tap();
   await page.getByText("j-keys: a message").first().waitFor();
@@ -39,7 +39,7 @@ test.concurrent("on a phone the keyboard goes down once a message is sent", asyn
 });
 
 test.concurrent("the owner signs in with a code, opens a mon and gets its answer", async () => {
-  const k = await Monhive.up();
+  const k = await Monland.up();
   await fake.next("j1: what's the plan?", { what: "reply", text: "The plan is ready." });
   const page = await phone(k, false);
   await page.goto(k.url + "/");
@@ -47,8 +47,8 @@ test.concurrent("the owner signs in with a code, opens a mon and gets its answer
   await page.getByRole("textbox", { name: "code" }).fill(/\b(\d{6})\b/.exec(out)?.[1] ?? "");
   await page.keyboard.press("Enter");
 
-  await page.getByRole("link", { name: /^Monhive(?!'s settings)/ }).click();
-  await page.getByRole("textbox", { name: "Message Monhive" }).fill("j1: what's the plan?");
+  await page.getByRole("link", { name: /^Monland(?!'s settings)/ }).click();
+  await page.getByRole("textbox", { name: "Message Monland" }).fill("j1: what's the plan?");
   await page.getByRole("button", { name: "Send" }).click();
   await page.getByText("The plan is ready.").first().waitFor();
   expect(new URL(page.url()).pathname).toBe("/m/" + k.mon);
@@ -56,7 +56,7 @@ test.concurrent("the owner signs in with a code, opens a mon and gets its answer
 });
 
 test.concurrent("the owner opens a submon from what runs, reads its result, and sends it on", async () => {
-  const k = await Monhive.up();
+  const k = await Monland.up();
   await fake.next("j2: fix the typo", { what: "reply", text: "Fixed the typo in README.md." });
   await fake.next("j2: and the other one", { what: "reply", text: "Fixed the other one too." });
   const s = await k.work("submon", "typo", "j2: fix the typo", repo());
@@ -65,7 +65,7 @@ test.concurrent("the owner opens a submon from what runs, reads its result, and 
   const page = await phone(k, true);
   await page.goto(k.url + "/m/" + k.mon);
 
-  await page.getByRole("button", { name: "Monhive", exact: true }).click();
+  await page.getByRole("button", { name: "Monland", exact: true }).click();
   await page.getByRole("menuitem", { name: "Running" }).click();
   await page.getByRole("link", { name: /^typo/ }).click();
   await page.getByRole("heading", { name: "typo" }).waitFor();
@@ -78,7 +78,7 @@ test.concurrent("the owner opens a submon from what runs, reads its result, and 
 });
 
 test.concurrent("a submon's report shows in its mon's chat as one folded line, which opens to the whole report", async () => {
-  const k = await Monhive.up();
+  const k = await Monland.up();
   const t = tag();
   await fake.next(t + ": survey", { what: "reply", text: "## Heron survey\n\n" + t + " herons stay all winter." });
   await fake.next(t + " herons stay all winter.", { what: "reply", text: t + " noted" });
@@ -95,7 +95,7 @@ test.concurrent("a submon's report shows in its mon's chat as one folded line, w
 });
 
 test.concurrent("the owner sees in what runs a submon's task and model, and that it waits on a usage limit till its reset, and opens it", async () => {
-  const k = await Monhive.up();
+  const k = await Monland.up();
   await fake.next("j3: tally the herons", { what: "error", kind: "usage-limit", reset: Date.now() + 3600e3 });
   const [s] = await k.submons({ task: "j3: tally the herons", name: "tally", model: "haiku-7.1", memory: false });
   await until("it waits on the limit", async () => (await s.page()).limited === "limit");
@@ -115,7 +115,7 @@ test.concurrent("the owner sees in what runs a submon's task and model, and that
 });
 
 test.concurrent("the owner sees in what runs a lead's submon under it and what the lead waits on, and goes from the submon's page to the lead's", async () => {
-  const k = await Monhive.up();
+  const k = await Monland.up();
   const t = tag();
   await fake.next(t + ": lead", { what: "tool", calls: [["submon", { action: "start", tasks: [{ task: t + ": work", name: "jw", model: "haiku-7.1", memory: false }] }], ["schedule", { message: t + ": tick", cron: "0 0 1 1 *", zone: "UTC" }]] });
   await fake.next(t + ": work", { what: "tool", calls: [["Bash", { command: gate(t) }]] });
@@ -171,7 +171,7 @@ async function lines_shown(el: Locator): Promise<string[]> {
 }
 
 test.concurrent("on a phone a line of parts apart by dots wraps between parts, no line starting or ending on a dot", async () => {
-  const k = await Monhive.up();
+  const k = await Monland.up();
   await Bun.write(path.join(k.dir, "pins.json"), JSON.stringify([{ id: 1, text: "Answer in Portuguese.", from: null, until: "2026-12-31", for: null, made: "2026-11-01", used: "2026-11-02" }]));
   const page = await phone(k, true);
   await page.setViewportSize({ width: 390, height: 844 });
@@ -183,7 +183,7 @@ test.concurrent("on a phone a line of parts apart by dots wraps between parts, n
 });
 
 test.concurrent("the owner's settings page open on a mon shows what the mon changes of its own settings, keeping what the owner is typing", async () => {
-  const k = await Monhive.up();
+  const k = await Monland.up();
   const t = tag();
   const page = await phone(k, true);
   await page.goto(k.url + "/m/" + k.mon + "/edit");
@@ -199,15 +199,15 @@ test.concurrent("the owner's settings page open on a mon shows what the mon chan
 });
 
 test.concurrent("the owner sees on the memory page who each pin holds for, and shows only one mon's", async () => {
-  const k = await Monhive.up();
+  const k = await Monland.up();
   const pin = (id: number, text: string, mons: string[] | null) => ({ id, text, from: null, until: null, for: mons, made: "2026-11-01", used: "2026-11-02" });
   await Bun.write(path.join(k.dir, "pins.json"), JSON.stringify([pin(1, "Answer in Portuguese.", null), pin(2, "Track the heron count.", [k.mon])]));
   const page = await phone(k, true);
   await page.goto(k.url + "/m/" + k.mon + "/memory");
 
   await page.getByText("Shared · lasting · used 2026-11-02").waitFor();
-  await page.getByText("Monhive · lasting · used 2026-11-02").waitFor();
-  await page.getByRole("group", { name: "Show the pins of" }).getByRole("button", { name: "Monhive" }).click();
+  await page.getByText("Monland · lasting · used 2026-11-02").waitFor();
+  await page.getByRole("group", { name: "Show the pins of" }).getByRole("button", { name: "Monland" }).click();
   await page.getByText("Answer in Portuguese.").waitFor({ state: "detached" });
   expect(await page.getByText("Track the heron count.").isVisible()).toBe(true);
   await page.getByRole("button", { name: "Unpin" }).click();
@@ -227,7 +227,7 @@ test.concurrent("the owner sees on the memory page who each pin holds for, and s
 });
 
 test.concurrent("a notification that opens a place not in the app says so, with a way to the list", async () => {
-  const k = await Monhive.up();
+  const k = await Monland.up();
   const page = await phone(k, true);
   await page.goto(k.url + "/");
   await page.getByRole("heading", { name: "Mons" }).waitFor();
@@ -240,7 +240,7 @@ test.concurrent("a notification that opens a place not in the app says so, with 
 });
 
 test.concurrent("the owner cancels a timer only after saying yes to it", async () => {
-  const k = await Monhive.up();
+  const k = await Monland.up();
   const t = tag();
   await fake.next(t + ": plan", { what: "tool", calls: [["schedule", { message: "Water the plants.", cron: "0 0 1 1 *", zone: "UTC" }]] });
   await k.tell(t + ": plan");
@@ -259,7 +259,7 @@ test.concurrent("the owner cancels a timer only after saying yes to it", async (
 });
 
 test.concurrent("the owner opens a mon's todo list from its menu, ticks what it works on, adds and edits items, and the list stays after a reload", async () => {
-  const k = await Monhive.up();
+  const k = await Monland.up();
   const t = tag();
   await fake.next(t + ": plan", { what: "tool", calls: [["todo", { action: "add", items: [{ text: "Rotate the keys", state: "doing" }, { text: "Tell the team", topic: "ops" }, { text: "Write the notes" }] }]] });
   await k.tell(t + ": plan");
@@ -267,7 +267,7 @@ test.concurrent("the owner opens a mon's todo list from its menu, ticks what it 
   const page = await phone(k, true);
   await page.goto(k.url + "/m/" + k.mon);
 
-  await page.getByRole("button", { name: "Monhive", exact: true }).click();
+  await page.getByRole("button", { name: "Monland", exact: true }).click();
   await page.getByRole("menuitem", { name: "Todo 3 open" }).click();
   await page.getByRole("group", { name: "ops" }).getByRole("checkbox", { name: "Open: Tell the team" }).waitFor();
   await page.getByRole("checkbox", { name: "Doing: Rotate the keys" }).click();
@@ -297,7 +297,7 @@ test.concurrent("the owner opens a mon's todo list from its menu, ticks what it 
 });
 
 test.concurrent("on a phone the owner sees at the top of a mon's chat how many items wait on them, and taps it to open its todo list", async () => {
-  const k = await Monhive.up();
+  const k = await Monland.up();
   await k.api("POST", "/api/mons/" + k.mon + "/todo", { action: "add", items: [{ text: "Approve the release", state: "waiting" }, { text: "Pick a name", state: "waiting" }, { text: "Write the notes" }] });
   const page = await phone(k, true);
   await page.goto(k.url + "/m/" + k.mon);
@@ -309,7 +309,7 @@ test.concurrent("on a phone the owner sees at the top of a mon's chat how many i
 });
 
 test.concurrent("the owner keeps their place in a mon's todo list as it ticks and adds items, taps what waits on them done, adds an item and taps away from the list, and finds the done ones folded next time", async () => {
-  const k = await Monhive.up();
+  const k = await Monland.up();
   const t = tag();
   await fake.next(t + ": plan", { what: "tool", calls: [["todo", { action: "add", items: [{ text: "Draft the outline", topic: "docs" }, { text: "Fix the login bug", topic: "code" }, { text: "Proofread the draft", topic: "docs" }, { text: "Approve the release", state: "waiting" }] }]] });
   await fake.next(t + ": go on", { what: "tool", calls: [["todo", { action: "update", items: [{ id: 1, state: "done" }] }], ["todo", { action: "add", items: [{ text: "Index the chapters", topic: "docs" }] }]] });
@@ -345,7 +345,7 @@ test.concurrent("the owner keeps their place in a mon's todo list as it ticks an
 });
 
 test.concurrent("the owner edits an item in a sheet and keeps their typing as the mon ticks it, and opens a link in an item without editing it", async () => {
-  const k = await Monhive.up();
+  const k = await Monland.up();
   const t = tag();
   await fake.next(t + ": plan", { what: "tool", calls: [["todo", { action: "add", items: [{ text: "Check the tests" }, { text: "Review https://example.com/shop/web/pull/18 before the merge" }] }]] });
   await fake.next(t + ": tick", { what: "tool", calls: [["todo", { action: "update", items: [{ id: 1, state: "done" }] }]] });
@@ -374,7 +374,7 @@ test.concurrent("the owner edits an item in a sheet and keeps their typing as th
 });
 
 test.concurrent("the owner taps a file a mon names by its path in a todo item, shown by its file name alone, and the file opens, not the item's edit sheet", async () => {
-  const k = await Monhive.up();
+  const k = await Monland.up();
   const res = await fetch(k.url + "/api/media?mon=" + k.mon + "&name=cabins.html", { method: "POST", headers: { cookie: k.cookie }, body: "<h1>Cabins</h1>" });
   const url = ((await res.json()) as { url: string }).url;
   await k.api("POST", "/api/mons/" + k.mon + "/todo", { action: "add", items: [{ text: "Pick a cabin, both are in " + url }] });
@@ -391,7 +391,7 @@ test.concurrent("the owner taps a file a mon names by its path in a todo item, s
 });
 
 test.concurrent("the owner adds an open item of a mon's todo list to its chat, and the item stays open", async () => {
-  const k = await Monhive.up();
+  const k = await Monland.up();
   const t = tag();
   const url = "/api/mons/" + k.mon + "/todo";
   await k.api("POST", url, { action: "add", items: [{ text: "Write the release notes" }] });
@@ -401,7 +401,7 @@ test.concurrent("the owner adds an open item of a mon's todo list to its chat, a
   await page.getByRole("button", { name: "Add to chat" }).tap();
   await page.getByRole("button", { name: "Remove todo 1" }).waitFor();
   expect(new URL(page.url()).pathname).toBe("/m/" + k.mon);
-  await page.getByRole("textbox", { name: "Message Monhive" }).fill(t + ": these first");
+  await page.getByRole("textbox", { name: "Message Monland" }).fill(t + ": these first");
   await page.getByRole("button", { name: "Send" }).tap();
   expect(await until("the message kept", async () => (await chat(k)).find((m) => m.text.startsWith(t))?.text)).toBe(t + ": these first\n\n[Todo 1: Write the release notes](/m/" + k.mon + "/todo#1)");
   expect(((await k.api("POST", url, { action: "show" })).json.todo as Array<{ state: string }>).map((i) => i.state)).toEqual(["open"]);
@@ -409,12 +409,12 @@ test.concurrent("the owner adds an open item of a mon's todo list to its chat, a
 });
 
 test.concurrent("on a wide screen the owner's tick holds while it is sent though the list changes meanwhile, and the list growing moves nothing under it", async () => {
-  const k = await Monhive.up();
+  const k = await Monland.up();
   const url = "/api/mons/" + k.mon + "/todo";
   await k.api("POST", url, { action: "add", items: [{ text: "Write the report" }, { text: "Check the tests" }, { text: "Ship the build" }] });
   const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 } });
-  await ctx.addCookies([{ name: "monhive", value: k.cookie.slice("monhive=".length), url: k.url }]);
-  await ctx.addInitScript(() => ["monhive.intro", "monhive.welcomed"].forEach((k) => localStorage.setItem(k, "1")));
+  await ctx.addCookies([{ name: "monland", value: k.cookie.slice("monland=".length), url: k.url }]);
+  await ctx.addInitScript(() => ["monland.intro", "monland.welcomed"].forEach((k) => localStorage.setItem(k, "1")));
   const page = await ctx.newPage();
   page.setDefaultTimeout(15000);
   await page.goto(k.url + "/m/" + k.mon);
@@ -447,7 +447,7 @@ test.concurrent("on a wide screen the owner's tick holds while it is sent though
 });
 
 test.concurrent("a tick answered after the mon's newer list came leaves that list on the screen, ticked", async () => {
-  const k = await Monhive.up();
+  const k = await Monland.up();
   const url = "/api/mons/" + k.mon + "/todo";
   await k.api("POST", url, { action: "add", items: [{ text: "Write the report" }, { text: "Check the tests" }] });
   const page = await phone(k, true);
@@ -477,11 +477,11 @@ test.concurrent("a tick answered after the mon's newer list came leaves that lis
 });
 
 test.concurrent("a mon's timers show from the copy a browser kept of its chat, as an older version wrote it, with the server out of reach", async () => {
-  const k = await Monhive.up();
+  const k = await Monland.up();
   const page = await phone(k, true);
-  const key = "monhive.copy." + k.mon;
+  const key = "monland.copy." + k.mon;
   await page.goto(k.url + "/m/" + k.mon);
-  await page.getByRole("textbox", { name: "Message Monhive" }).waitFor();
+  await page.getByRole("textbox", { name: "Message Monland" }).waitFor();
   await until("the copy kept", () => page.evaluate((x) => localStorage.getItem(x) !== null, key));
   await page.goto("about:blank");
   await page.routeWebSocket("**/ws*", (ws) => ws.close());
@@ -503,11 +503,11 @@ test.concurrent("a mon's timers show from the copy a browser kept of its chat, a
 });
 
 test.concurrent("on a wide screen what the owner ticks folds away once the pointer or the keyboard leaves the list, and not while either is on it", async () => {
-  const k = await Monhive.up();
+  const k = await Monland.up();
   await k.api("POST", "/api/mons/" + k.mon + "/todo", { action: "add", items: [{ text: "Write the report" }, { text: "Check the tests" }, { text: "Ship the build" }] });
   const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 } });
-  await ctx.addCookies([{ name: "monhive", value: k.cookie.slice("monhive=".length), url: k.url }]);
-  await ctx.addInitScript(() => ["monhive.intro", "monhive.welcomed"].forEach((k) => localStorage.setItem(k, "1")));
+  await ctx.addCookies([{ name: "monland", value: k.cookie.slice("monland=".length), url: k.url }]);
+  await ctx.addInitScript(() => ["monland.intro", "monland.welcomed"].forEach((k) => localStorage.setItem(k, "1")));
   const page = await ctx.newPage();
   page.setDefaultTimeout(15000);
   await page.goto(k.url + "/m/" + k.mon);
@@ -544,7 +544,7 @@ test.concurrent("on a wide screen what the owner ticks folds away once the point
 });
 
 test.concurrent("a todo item is edited in the middle of a wide screen and at the bottom of a phone's", async () => {
-  const k = await Monhive.up();
+  const k = await Monland.up();
   await k.api("POST", "/api/mons/" + k.mon + "/todo", { action: "add", items: [{ text: "Write the notes" }] });
   const page = await phone(k, true);
   const sheet = page.getByRole("dialog", { name: "Edit the item" });
@@ -570,7 +570,7 @@ test.concurrent("a todo item is edited in the middle of a wide screen and at the
 });
 
 test.concurrent("a change to a todo item that is refused says why where the owner can read it, over the item still open", async () => {
-  const k = await Monhive.up();
+  const k = await Monland.up();
   await k.api("POST", "/api/mons/" + k.mon + "/todo", { action: "add", items: [{ text: "Write the report" }] });
   const page = await phone(k, true);
   await page.goto(k.url + "/m/" + k.mon + "/todo");
@@ -590,13 +590,13 @@ test.concurrent("a change to a todo item that is refused says why where the owne
 });
 
 test.concurrent("on a phone the mon's menu opens over a note that is up, its first places in reach", async () => {
-  const k = await Monhive.up();
+  const k = await Monland.up();
   const page = await phone(k, true);
   await page.goto(k.url + "/m/" + k.mon);
-  await page.getByRole("textbox", { name: "Message Monhive" }).fill("/nope");
+  await page.getByRole("textbox", { name: "Message Monland" }).fill("/nope");
   await page.getByRole("button", { name: "Send" }).tap();
   await page.getByText(/is no command or skill/).first().waitFor();
-  await page.getByRole("button", { name: "Monhive", exact: true }).tap();
+  await page.getByRole("button", { name: "Monland", exact: true }).tap();
   const running = page.getByRole("menuitem", { name: "Running" });
   await until("Running in reach of a tap, the note up", () => running.evaluate((item) => {
     const { x, y, width, height } = item.getBoundingClientRect();
@@ -608,11 +608,11 @@ test.concurrent("on a phone the mon's menu opens over a note that is up, its fir
 });
 
 test.concurrent("on a wide screen a note is as wide as its words, up to the chat's column", async () => {
-  const k = await Monhive.up();
+  const k = await Monland.up();
   const page = await phone(k, true);
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto(k.url + "/m/" + k.mon);
-  const box = page.getByRole("textbox", { name: "Message Monhive" });
+  const box = page.getByRole("textbox", { name: "Message Monland" });
   const width = async (of: Locator) => (await of.boundingBox())?.width ?? 0;
   const noted = async (word: string) => {
     await box.fill(word);
@@ -632,7 +632,7 @@ test.concurrent("on a wide screen a note is as wide as its words, up to the chat
 });
 
 test.concurrent("a page older than its server loads itself again, a note up or not", async () => {
-  const k = await Monhive.up();
+  const k = await Monland.up();
   const page = await phone(k, true);
   const server = { cut: () => {}, newer: false };
   await page.routeWebSocket(/\/ws\?/, (ws) => {
@@ -648,7 +648,7 @@ test.concurrent("a page older than its server loads itself again, a note up or n
     };
   });
   await page.goto(k.url + "/m/" + k.mon);
-  await page.getByRole("textbox", { name: "Message Monhive" }).fill("/nope");
+  await page.getByRole("textbox", { name: "Message Monland" }).fill("/nope");
   await page.getByRole("button", { name: "Send" }).tap();
   await page.getByText(/is no command or skill/).first().waitFor();
   await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
@@ -660,7 +660,7 @@ test.concurrent("a page older than its server loads itself again, a note up or n
 });
 
 test.concurrent("the owner adds the first item to the todo list of a submon that keeps none", async () => {
-  const k = await Monhive.up();
+  const k = await Monland.up();
   const t = tag();
   const [s] = await k.submons({ task: t + ": rest", name: "rest", memory: false });
   await s.status("done");
@@ -676,7 +676,7 @@ test.concurrent("the owner adds the first item to the todo list of a submon that
 });
 
 test.concurrent("the owner sees a submon's todo list folded to what it works on and how much is done, and ticks an item", async () => {
-  const k = await Monhive.up();
+  const k = await Monland.up();
   const t = tag();
   await fake.next(t + ": survey", { what: "tool", calls: [["todo", { action: "add", items: [{ text: "Walk the shore", state: "doing" }, { text: "Count the gulls" }] }]] });
   const [s] = await k.submons({ task: t + ": survey", name: "survey", memory: false });
@@ -694,7 +694,7 @@ test.concurrent("the owner sees a submon's todo list folded to what it works on 
 });
 
 test.concurrent("archiving a submon asks first, and once more, saying why, when it has work found nowhere else", async () => {
-  const k = await Monhive.up();
+  const k = await Monland.up();
   const t = tag();
   const [s] = await k.submons({ task: t + ": rest", name: "rest", repo: repo(), base: "main", memory: false });
   await s.status("done");
@@ -720,7 +720,7 @@ test.concurrent("archiving a submon asks first, and once more, saying why, when 
 });
 
 test.concurrent("a question told no while its yes is on the way stays closed, whatever the server says", async () => {
-  const k = await Monhive.up();
+  const k = await Monland.up();
   const [s] = await k.submons({ task: tag() + ": rest", name: "rest", repo: repo(), base: "main", memory: false });
   await s.status("done");
   const page = await phone(k, true);
@@ -743,7 +743,7 @@ test.concurrent("a question told no while its yes is on the way stays closed, wh
 });
 
 test.concurrent("the owner sees every mon's items waiting on them, grouped by mon and oldest first, a link shortened to its host and path with the whole of it on hover, and adds one to a chat", async () => {
-  const k = await Monhive.up();
+  const k = await Monland.up();
   const t = tag();
   const todo = (mon: string, args: object) => k.api("POST", "/api/mons/" + mon + "/todo", args);
   const two = ((await k.api("POST", "/api/mons", { name: "Other", about: "Another mon.", prompt: "You are Other." })).json.mon as { id: string }).id;
@@ -771,7 +771,7 @@ test.concurrent("the owner sees every mon's items waiting on them, grouped by mo
   await page.getByRole("article").first().getByRole("button", { name: "Add to chat" }).click();
   await page.getByRole("button", { name: "Remove todo 2" }).waitFor();
   expect(new URL(page.url()).pathname).toBe("/m/" + k.mon);
-  await page.getByRole("textbox", { name: "Message Monhive" }).fill(t + ": merged");
+  await page.getByRole("textbox", { name: "Message Monland" }).fill(t + ": merged");
   await page.getByRole("button", { name: "Send" }).click();
   const chip = page.getByRole("link", { name: "Todo 2: Approve PR 18" });
   expect(await chip.getAttribute("href")).toBe("/m/" + k.mon + "/todo#2");
@@ -782,7 +782,7 @@ test.concurrent("the owner sees every mon's items waiting on them, grouped by mo
 });
 
 test.concurrent("down the list of mons, on a phone and beside a chat, what waits on the owner starts at one place, the unread counts end at one place and the last words end at one place, whether a mon has unread or not", async () => {
-  const k = await Monhive.up();
+  const k = await Monland.up();
   const t = tag();
   const mon_add = async (name: string) => ((await k.api("POST", "/api/mons", { name, about: "Keeps the garden plans, the seed orders and the watering rota in order.", prompt: "You are " + name + "." })).json as { mon: { id: string } }).mon.id;
   const [alder, birch] = [await mon_add("Alder"), await mon_add("Birch")];
@@ -798,32 +798,32 @@ test.concurrent("down the list of mons, on a phone and beside a chat, what waits
   }
   const phone_page = await phone(k, true);
   const wide = await browser.newContext({ viewport: { width: 1440, height: 900 } });
-  await wide.addCookies([{ name: "monhive", value: k.cookie.slice("monhive=".length), url: k.url }]);
+  await wide.addCookies([{ name: "monland", value: k.cookie.slice("monland=".length), url: k.url }]);
 
   for (const page of [phone_page, await wide.newPage()]) {
     await page.goto(k.url + "/");
     const list = page.locator("section", { has: page.getByRole("heading", { name: "Mons" }) });
     const row = (name: RegExp) => list.getByRole("link", { name });
-    const [monhive, a, b] = [row(/^Monhive(?!'s settings)/), row(/^Alder/), row(/^Birch/)];
+    const [monland, a, b] = [row(/^Monland(?!'s settings)/), row(/^Alder/), row(/^Birch/)];
     const left = (l: Locator) => l.evaluate((el) => Math.round(el.getBoundingClientRect().left));
     const right = (l: Locator) => l.evaluate((el) => Math.round(el.getBoundingClientRect().right));
-    await monhive.getByLabel("10 unread").waitFor();
+    await monland.getByLabel("10 unread").waitFor();
 
-    expect(await left(a.getByLabel("1 waiting on you"))).toBe(await left(monhive.getByLabel("1 waiting on you")));
+    expect(await left(a.getByLabel("1 waiting on you"))).toBe(await left(monland.getByLabel("1 waiting on you")));
     await until("the unread counts end at one place", async () => {
-      const unread_end = await right(monhive.getByLabel("10 unread"));
+      const unread_end = await right(monland.getByLabel("10 unread"));
       const ends = [await right(b.getByLabel("1 unread")), await right(list.getByRole("link", { name: "Waiting on you 2" }).getByText("2", { exact: true }))];
       return ends.every((x) => Math.abs(x - unread_end) <= 1);
     }, 5000);
     const words = (l: Locator) => l.locator("[data-slot=item-description]");
-    const said_end = await right(words(monhive));
+    const said_end = await right(words(monland));
     expect([await right(words(a)), await right(words(b))]).toEqual([said_end, said_end]);
   }
   await k.kill();
 });
 
 test.concurrent("on a narrow phone a waiting item's long unbroken path and link wrap, in its text and note on the waiting screen and on its mon's todo list", async () => {
-  const k = await Monhive.up();
+  const k = await Monland.up();
   const file = "storage_state_for_the_checkout_flow_of_the_shop_submon_kept_here.json";
   const url = "https://example.com/" + "a".repeat(90);
   await k.api("POST", "/api/mons/" + k.mon + "/todo", { action: "add", items: [{ text: "Archive submon tidy-owl? It holds " + file + " " + url, state: "waiting", note: "src/e2e/.auth/" + file + ": 2 KB\n\n`" + file + "`\n\n" + url, options: ["Archive", "Keep"] }] });
@@ -846,13 +846,13 @@ test.concurrent("on a narrow phone a waiting item's long unbroken path and link 
 });
 
 test.concurrent("the owner adds a waiting item to its mon's chat from its todo list, picks one of the answers it offers, from the waiting screen or its todo list, without sending a thing, then edits it in the chat and sends it", async () => {
-  const k = await Monhive.up();
+  const k = await Monland.up();
   const t = tag();
   await fake.next(t + ": ask", { what: "tool", calls: [["todo", { action: "add", items: [{ text: "Which database for the cache?", state: "waiting", options: ["Postgres, it scales", "SQLite for now"] }] }]] });
   await k.tell(t + ": ask");
   await until("its turn on it", async () => (await chat(k)).some((m) => m.kind === "reply"));
   const page = await phone(k, true);
-  const box = page.getByRole("textbox", { name: "Message Monhive" });
+  const box = page.getByRole("textbox", { name: "Message Monland" });
   const typed = () => box.evaluate((el: HTMLTextAreaElement) => [el.value, document.activeElement === el, el.selectionStart, el.selectionEnd]);
   const answers = page.getByRole("group", { name: "Answers" }).getByRole("button");
   const users = async () => (await chat(k)).filter((m) => m.kind === "user").length;
@@ -894,12 +894,12 @@ test.concurrent("the owner adds a waiting item to its mon's chat from its todo l
 });
 
 test.concurrent("the owner watches a mon's turn go on through a server restart, its live text and its answer shown without a reload", async () => {
-  const k = await Monhive.up();
+  const k = await Monland.up();
   const t = tag();
   await fake.next(t + ": go on", { what: "tool", calls: [["date", { id: 7 }], ["schedules", {}], ["date", { id: 8 }]], pace: 4000 });
   const page = await phone(k, true);
   await page.goto(k.url + "/m/" + k.mon);
-  await page.getByRole("textbox", { name: "Message Monhive" }).fill(t + ": go on");
+  await page.getByRole("textbox", { name: "Message Monland" }).fill(t + ": go on");
   await page.getByRole("button", { name: "Send" }).click();
   await until("its call asked", async () => (await fake.seen(t + ": go on")).length > 0);
   await k.kill();
@@ -913,7 +913,7 @@ test.concurrent("the owner watches a mon's turn go on through a server restart, 
 });
 
 test.concurrent("the owner writes the instructions for all mons in Settings, saved when left, and the ones before show in their history, a long line cut to the phone's width", async () => {
-  const k = await Monhive.up();
+  const k = await Monland.up();
   const t = tag();
   const page = await phone(k, true);
   await page.goto(k.url + "/settings");
@@ -963,7 +963,7 @@ function watch(whose: Record<string, string>): void {
 }
 
 test.concurrent("the owner switches between two mons, fast and while one replies, and each chat shows only its own rows, none over another", async () => {
-  const k = await Monhive.up();
+  const k = await Monland.up();
   const t = tag();
   const other = ((await k.api("POST", "/api/mons", { name: "Other", about: "Another mon.", prompt: "You are Other." })).json as { mon: { id: string } }).mon.id;
   const long = (who: string, n: number) => Array.from({ length: 4 }, (_, p) => who + " " + n + "." + p + " " + "lorem ipsum dolor sit amet ".repeat(12)).join("\n\n");
@@ -975,14 +975,14 @@ test.concurrent("the owner switches between two mons, fast and while one replies
     }
   }
   const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
-  await ctx.addCookies([{ name: "monhive", value: k.cookie.slice("monhive=".length), url: k.url }]);
-  await ctx.addInitScript(() => ["monhive.intro", "monhive.welcomed"].forEach((k) => localStorage.setItem(k, "1")));
-  await ctx.addInitScript(watch, { Monhive: "ALPHA", Other: "BETA" });
+  await ctx.addCookies([{ name: "monland", value: k.cookie.slice("monland=".length), url: k.url }]);
+  await ctx.addInitScript(() => ["monland.intro", "monland.welcomed"].forEach((k) => localStorage.setItem(k, "1")));
+  await ctx.addInitScript(watch, { Monland: "ALPHA", Other: "BETA" });
   const page = await ctx.newPage();
   page.setDefaultTimeout(15000);
   await page.goto(k.url + "/m/" + k.mon);
   const side = page.locator("#mons");
-  const mons = { ALPHA: side.getByRole("link", { name: /^Monhive(?!.s settings)/ }), BETA: side.getByRole("link", { name: /^Other/ }) };
+  const mons = { ALPHA: side.getByRole("link", { name: /^Monland(?!.s settings)/ }), BETA: side.getByRole("link", { name: /^Other/ }) };
   const open = async (who: "ALPHA" | "BETA", last: string) => {
     await mons[who].click();
     await page.locator(".talk").getByText(last).first().waitFor();
@@ -1027,16 +1027,16 @@ function frames_held(): void {
 }
 
 test.concurrent("the owner opens another mon as a note goes, before the next frame, and its chat stays open", async () => {
-  const k = await Monhive.up();
+  const k = await Monland.up();
   const other = ((await k.api("POST", "/api/mons", { name: "Other", about: "Another mon.", prompt: "You are Other." })).json as { mon: { id: string } }).mon.id;
   const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
-  await ctx.addCookies([{ name: "monhive", value: k.cookie.slice("monhive=".length), url: k.url }]);
-  await ctx.addInitScript(() => ["monhive.intro", "monhive.welcomed"].forEach((k) => localStorage.setItem(k, "1")));
+  await ctx.addCookies([{ name: "monland", value: k.cookie.slice("monland=".length), url: k.url }]);
+  await ctx.addInitScript(() => ["monland.intro", "monland.welcomed"].forEach((k) => localStorage.setItem(k, "1")));
   await ctx.addInitScript(frames_held);
   const page = await ctx.newPage();
   page.setDefaultTimeout(15000);
   await page.goto(k.url + "/m/" + k.mon);
-  await page.getByRole("textbox", { name: "Message Monhive" }).fill("/nope");
+  await page.getByRole("textbox", { name: "Message Monland" }).fill("/nope");
   await page.getByRole("button", { name: "Send" }).click();
   const dismiss = page.getByLabel("Close toast");
   await dismiss.waitFor();
@@ -1053,7 +1053,7 @@ test.concurrent("the owner opens another mon as a note goes, before the next fra
 });
 
 test.concurrent("a mon's thinking is one line that says it goes on, then how long it took, and a tap opens the thought", async () => {
-  const k = await Monhive.up();
+  const k = await Monland.up();
   const t = tag();
   const thought = Array.from({ length: 9 }, (_, n) => t + " weighs option " + n + ".").join("\n\n");
   await fake.next(t + ": weigh it", { what: "reply", think: thought, text: t + " picks the first." });
@@ -1094,7 +1094,7 @@ async function tops(el: Locator): Promise<() => Promise<number[]>> {
 }
 
 test.concurrent("a reader who scrolls up as a reply streams in, by a notch or a pixel at a time, stays where they are until they are back at the chat's end, and a tap or a sideways swipe doesn't leave it", async () => {
-  const k = await Monhive.up();
+  const k = await Monland.up();
   const page = await phone(k, true);
   await page.goto(k.url + "/m/" + k.mon);
   const t = tag();
@@ -1170,7 +1170,7 @@ test.concurrent("a reader who scrolls up as a reply streams in, by a notch or a 
 });
 
 test.concurrent("a reader back at the chat's end, by a notch, by their own message after a small scroll up or as a keyboard closes or a draft goes under them, has the next message in view, and one still above it doesn't", async () => {
-  const k = await Monhive.up();
+  const k = await Monland.up();
   const page = await phone(k, true);
   await page.goto(k.url + "/m/" + k.mon);
   const view = page.locator(".talk [data-slot=message-scroller-viewport]");
@@ -1240,7 +1240,7 @@ test.concurrent("a reader back at the chat's end, by a notch, by their own messa
 });
 
 test.concurrent("a reader the chat's end comes to isn't taken to it if it was only for a moment, or if they go on up", async () => {
-  const k = await Monhive.up();
+  const k = await Monland.up();
   const page = await phone(k, true);
   await page.goto(k.url + "/m/" + k.mon);
   const view = page.locator(".talk [data-slot=message-scroller-viewport]");
@@ -1286,7 +1286,7 @@ test.concurrent("a reader the chat's end comes to isn't taken to it if it was on
 });
 
 test.concurrent("a finger that turns in one touch leaves a streaming reply as it pulls up, from past the end or after a rest, and is back once it returns to where it pulled from", async () => {
-  const k = await Monhive.up();
+  const k = await Monland.up();
   const page = await phone(k, true);
   await page.goto(k.url + "/m/" + k.mon);
   const view = page.locator(".talk [data-slot=message-scroller-viewport]");
@@ -1333,7 +1333,7 @@ test.concurrent("a finger that turns in one touch leaves a streaming reply as it
 });
 
 test.concurrent("a message that waits under a streaming reply neither carries down a reader who scrolled up nor keeps them from being back", async () => {
-  const k = await Monhive.up();
+  const k = await Monland.up();
   const page = await phone(k, true);
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto(k.url + "/m/" + k.mon);
@@ -1381,7 +1381,7 @@ test.concurrent("a message that waits under a streaming reply neither carries do
 });
 
 test.concurrent("a reader who goes on up with the keyboard after a small scroll isn't thrown to the chat's end by a long message drawn above", async () => {
-  const k = await Monhive.up();
+  const k = await Monland.up();
   const page = await phone(k, true);
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto(k.url + "/m/" + k.mon);
@@ -1424,7 +1424,7 @@ test.concurrent("a reader who goes on up with the keyboard after a small scroll 
 });
 
 test.concurrent("the way down lands from under an open message box with motion reduced, and glides to the end of a reply that streams in without", async () => {
-  const k = await Monhive.up();
+  const k = await Monland.up();
   const page = await phone(k, true);
   await page.goto(k.url + "/m/" + k.mon);
   const view = page.locator(".talk [data-slot=message-scroller-viewport]");
@@ -1461,14 +1461,14 @@ test.concurrent("the way down lands from under an open message box with motion r
   await page.emulateMedia({ reducedMotion: "reduce" });
   await page.mouse.wheel(0, -700);
   await until("far above", async () => await off() >= 700);
-  await page.getByRole("textbox", { name: "Message Monhive" }).focus();
+  await page.getByRole("textbox", { name: "Message Monland" }).focus();
   await down.tap();
   await until("the end", async () => await off() <= 1);
   await k.kill();
 });
 
 test.concurrent("a thought and a call join the line of the calls and thoughts before them, which the owner has open, and it stays open and in place, live and once the turn is over", async () => {
-  const k = await Monhive.up();
+  const k = await Monland.up();
   const t = tag();
   const d = await k.device("box");
   const step = (name: string): [string, unknown] => ["shell", { device: "box", command: "echo " + t + "-" + name }];
@@ -1529,7 +1529,7 @@ test.concurrent("a thought and a call join the line of the calls and thoughts be
 }, 60000);
 
 test.concurrent("the line of a run says what its calls did, by two kinds and how many more, then how often the mon thought", async () => {
-  const k = await Monhive.up();
+  const k = await Monland.up();
   const t = tag();
   const d = await k.device("box");
   await fake.next(t + ": when", { what: "tool", think: t + " wonders.", calls: [["date", { id: 1 }]] });
@@ -1548,7 +1548,7 @@ test.concurrent("the line of a run says what its calls did, by two kinds and how
 });
 
 test.concurrent("a run the owner opened in a mon's chat is open there alone, and still open as they come back", async () => {
-  const k = await Monhive.up();
+  const k = await Monland.up();
   const t = tag();
   // two new mons, whose chats give their calls the same ids
   const mons = await Promise.all(["Alpha", "Beta"].map(async (name) => {
@@ -1577,12 +1577,12 @@ test.concurrent("a run the owner opened in a mon's chat is open there alone, and
 });
 
 test.concurrent("the owner types / and picks one of the devices' skills from the list, by tap or by keys", async () => {
-  const k = await Monhive.up();
+  const k = await Monland.up();
   const t = tag();
   await k.device("box", {}, { ["deploy-" + t]: "Check a deploy.", ["release-" + t]: "Draft release notes.", ["review-" + t]: "Review a pull request." });
   const page = await phone(k, true);
   await page.goto(k.url + "/m/" + k.mon);
-  const box = page.getByRole("textbox", { name: "Message Monhive" });
+  const box = page.getByRole("textbox", { name: "Message Monland" });
   const skills = page.getByRole("listbox", { name: "Skills" }).getByRole("option");
 
   await box.fill("/");
@@ -1608,7 +1608,7 @@ test.concurrent("the owner types / and picks one of the devices' skills from the
 });
 
 test.concurrent("on a phone a reply's code block of long lines and its table fit the column, each line wrapping two characters past its indent and clear of the copy button, which copies it as written, as does a selection by hand, and code's last brace wraps with the word before it", async () => {
-  const k = await Monhive.up();
+  const k = await Monland.up();
   const lines = [
     "- Payers: finished the payer explorer filters so a search by plan, state and renewal month comes back in one go",
     "    - by state: the map view loads the fifty state totals in one request instead of fifty separate ones",
@@ -1621,7 +1621,7 @@ test.concurrent("on a phone a reply's code block of long lines and its table fit
   const page = await phone(k, true);
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto(k.url + "/m/" + k.mon);
-  await page.getByRole("textbox", { name: "Message Monhive" }).fill("j-wrap: standup");
+  await page.getByRole("textbox", { name: "Message Monland" }).fill("j-wrap: standup");
   await page.getByRole("button", { name: "Send" }).click();
   const block = page.locator(".talk pre").filter({ hasText: "- Payers:" }).last();
   const box = page.locator(".talk [data-slot=table-container]").filter({ hasText: "checkout widget" }).last();
@@ -1675,13 +1675,13 @@ test.concurrent("on a phone a reply's code block of long lines and its table fit
 });
 
 test.concurrent("the owner pastes a long link with no spaces and sees it wrap in the box, with Send on screen, and in the message sent", async () => {
-  const k = await Monhive.up();
+  const k = await Monland.up();
   const link = "https://example.com/" + "a1b2c3d4e5".repeat(30);
   const page = await phone(k, true);
   await page.goto(k.url + "/m/" + k.mon);
   const right = (el: Element) => el.getBoundingClientRect().right;
 
-  const box = page.getByRole("textbox", { name: "Message Monhive" });
+  const box = page.getByRole("textbox", { name: "Message Monland" });
   await box.fill(link);
   expect(await box.evaluate(right)).toBeLessThanOrEqual(412);
   await page.getByRole("button", { name: "Send" }).click();
@@ -1692,7 +1692,7 @@ test.concurrent("the owner pastes a long link with no spaces and sees it wrap in
 });
 
 test.concurrent("a mon's turn that failed on its sign-in has Sign in in its note, which gives the provider's page and a field for its code", async () => {
-  const k = await Monhive.up(SUB);
+  const k = await Monland.up(SUB);
   const t = tag();
   await fake.next(t + ": hi", { what: "error", kind: "auth-expired", reset: 0 });
   await k.tell(t + ": hi");
@@ -1707,7 +1707,7 @@ test.concurrent("a mon's turn that failed on its sign-in has Sign in in its note
 });
 
 test.concurrent("a sign-in done in the open app gives a later failure's note, and the Settings line once it's off again, Sign in again", async () => {
-  const k = await Monhive.up(SUB);
+  const k = await Monland.up(SUB);
   const t = tag();
   await fake.next(t + ": hi", { what: "error", kind: "auth-expired", reset: 0 });
   await k.tell(t + ": hi");
@@ -1718,7 +1718,7 @@ test.concurrent("a sign-in done in the open app gives a later failure's note, an
   const line = page.getByRole("group", { name: "Claude · personal", exact: true });
   const notes = page.locator("[data-slot=message]").filter({ hasText: "No reply: the sign-in to Claude · personal is off or has ended." });
 
-  await page.getByRole("link", { name: "Monhive's settings" }).tap();
+  await page.getByRole("link", { name: "Monland's settings" }).tap();
   await line.getByText("Not signed in.").waitFor();
   await line.getByRole("button", { name: "Sign in" }).tap();
   const url = await line.getByRole("link", { name: "Open the sign-in page" }).getAttribute("href");
@@ -1728,19 +1728,19 @@ test.concurrent("a sign-in done in the open app gives a later failure's note, an
   await page.goBack();
   await fake.next(t + ": again", { what: "error", kind: "auth-expired", reset: 0 });
   await k.tell(t + ": again");
-  await page.getByRole("link", { name: /^Monhive(?!'s settings)/ }).tap();
+  await page.getByRole("link", { name: /^Monland(?!'s settings)/ }).tap();
   await until("the second note", async () => (await notes.count()) === 2 && off());
 
   await notes.nth(1).getByRole("button", { name: "Sign in" }).waitFor();
   await page.goBack();
-  await page.getByRole("link", { name: "Monhive's settings" }).tap();
+  await page.getByRole("link", { name: "Monland's settings" }).tap();
   await line.getByText("Not signed in.").waitFor();
   await line.getByRole("button", { name: "Sign in" }).waitFor();
   await k.kill();
 });
 
 test.concurrent("Settings tells when each Claude sign-in ends, in the browser's time; one within a week, ended or signed out has a warning and Sign in on its line", async () => {
-  const k = await Monhive.up();
+  const k = await Monland.up();
   const signed = (account: string, oauth: object) => {
     fs.mkdirSync(path.join(k.dir, "claude-" + account));
     fs.writeFileSync(path.join(k.dir, "claude-" + account, ".credentials.json"), JSON.stringify({ claudeAiOauth: { accessToken: "sk-ant-oat01-test-" + account, refreshToken: "sk-ant-ort01-test-" + account, ...oauth } }));
@@ -1753,7 +1753,7 @@ test.concurrent("Settings tells when each Claude sign-in ends, in the browser's 
   signed("old", { accessToken: "", refreshToken: "", refreshTokenExpiresAt: Date.parse("2026-11-30T12:00:00Z"), loginEnded: "time_limit" });
   signed("off", { accessToken: "", refreshToken: "", expiresAt: 0, refreshTokenExpiresAt: Date.parse("2099-01-31T12:00:00Z") });
   const ctx = await browser.newContext({ viewport: { width: 412, height: 900 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true, locale: "en-GB", timezoneId: "America/Sao_Paulo" });
-  await ctx.addCookies([{ name: "monhive", value: k.cookie.slice("monhive=".length), url: k.url }]);
+  await ctx.addCookies([{ name: "monland", value: k.cookie.slice("monland=".length), url: k.url }]);
   const page = await ctx.newPage();
   page.setDefaultTimeout(15000);
   await page.clock.setFixedTime(new Date("2099-03-01T12:00:00Z"));
@@ -1776,7 +1776,7 @@ test.concurrent("Settings tells when each Claude sign-in ends, in the browser's 
 
 test.concurrent("Settings sends what the server refused once, not again and again, and saves the rest once what it was refused over is changed back", async () => {
   const best = ["claude-sub:opus-7.1:high:slow", "openai-api:gpt-9-vega:low:slow"];
-  const k = await Monhive.up({ profiles: { best } });
+  const k = await Monland.up({ profiles: { best } });
   const page = await phone(k, true);
   const saves: number[] = [];
   page.on("response", (res) => {
@@ -1815,7 +1815,7 @@ test.concurrent("Settings sends what the server refused once, not again and agai
 });
 
 test.concurrent("a profile's name changed in Settings while the save of the one before, refused, is on its way is saved, and one changed from another's is no longer said to be the same", async () => {
-  const k = await Monhive.up({ profiles: { best: ["openai-api:gpt-9-vega:low:slow"] } });
+  const k = await Monland.up({ profiles: { best: ["openai-api:gpt-9-vega:low:slow"] } });
   const page = await phone(k, true);
   let go = () => {};
   const typed = new Promise<void>((ok) => (go = ok));
@@ -1847,7 +1847,7 @@ test.concurrent("a profile's name changed in Settings while the save of the one 
 });
 
 test.concurrent("a default model refused over its profile stays, and is said to be, till the profile is made, and one reset while its profile's deletion is on its way is reset", async () => {
-  const k = await Monhive.up({ profiles: {} });
+  const k = await Monland.up({ profiles: {} });
   const page = await phone(k, true);
   const saved = async () => {
     const now = (await k.api("GET", "/api/settings")).json as { profiles: object; settings: Array<{ key: string; from: string; value: string }> };
@@ -1898,14 +1898,14 @@ test.concurrent("a default model refused over its profile stays, and is said to 
 test.concurrent("the picker says what a family's latest stands for, moves it to a new model and offers that one as soon as it's listed, and keeps a picked one listed no more, marked and still asked for", async () => {
   const key = "sk-ant-api03-test-" + tag();
   const pick = "claude-api:latest-opus:low:slow";
-  const k = await Monhive.up({ vendors: "claude-api", default_model: pick, summary_model: pick }, ROOT, { anthropic: key });
+  const k = await Monland.up({ vendors: "claude-api", default_model: pick, summary_model: pick }, ROOT, { anthropic: key });
   const page = await phone(k, true);
   const list = async (...ids: string[]) => {
     await fake.list("claude-api", key, ids);
     await k.api("POST", "/api/models");
   };
   await page.goto(k.url + "/m/" + k.mon);
-  await page.getByRole("textbox", { name: "Message Monhive" }).focus();
+  await page.getByRole("textbox", { name: "Message Monland" }).focus();
   await page.getByRole("button", { name: "Opus, latest: 7.1 · low" }).waitFor();
 
   await list("claude-opus-7-2", "claude-opus-7-1");
@@ -1930,12 +1930,12 @@ test.concurrent("a long model name shortens in the pill beside its effort, and a
   const key = "sk-proj-test-" + tag();
   const pick = "openai-api:" + id + ":high:slow";
   await fake.list("openai-api", key, [id, "gpt-9-lyra"]);
-  const k = await Monhive.up({ vendors: "openai-api", default_model: pick, summary_model: pick, profiles: { best: ["openai-api:" + id + ":" + effort] } }, ROOT, { openai: key });
+  const k = await Monland.up({ vendors: "openai-api", default_model: pick, summary_model: pick, profiles: { best: ["openai-api:" + id + ":" + effort] } }, ROOT, { openai: key });
   const page = await phone(k, true);
   await page.setViewportSize({ width: 390, height: 844 });
   const wide = async (of: Locator) => await of.evaluate((el) => [el, ...el.querySelectorAll("*")].filter((x) => x.getBoundingClientRect().right > innerWidth).length);
   await page.goto(k.url + "/m/" + k.mon);
-  await page.getByRole("textbox", { name: "Message Monhive" }).focus();
+  await page.getByRole("textbox", { name: "Message Monland" }).focus();
   const pill = page.getByRole("button", { name: id + " · high" });
   await pill.waitFor();
   const cut = (of: Locator) => of.locator("span").evaluateAll((all) => all.map((el) => el.scrollWidth > el.clientWidth));
@@ -1966,7 +1966,7 @@ test.concurrent("the focus stays by the hidden models: on the Show that takes a 
   const key = "sk-ant-api03-test-" + tag();
   const pick = "claude-api:latest-default::slow";
   await fake.list("claude-api", key, ["claude-opus-7-1", "claude-sonnet-7-1", "claude-haiku-7-1"]);
-  const k = await Monhive.up({ vendors: "claude-api", default_model: pick, summary_model: pick, hidden_models: "opus-7.1,sonnet-7.1" }, ROOT, { anthropic: key });
+  const k = await Monland.up({ vendors: "claude-api", default_model: pick, summary_model: pick, hidden_models: "opus-7.1,sonnet-7.1" }, ROOT, { anthropic: key });
   const page = await phone(k, true);
   await page.goto(k.url + "/settings");
   const show = (name: string) => page.getByRole("button", { name: "Show " + name });
@@ -1986,10 +1986,10 @@ test.concurrent("the focus stays by the hidden models: on the Show that takes a 
 });
 
 test.concurrent("with a mouse, the picker opens on the effort in use, and an effort being typed there keeps the caret as the pointer passes over the choices", async () => {
-  const k = await Monhive.up({ vendors: "openai-api", default_model: "openai-api:latest-default::slow" });
+  const k = await Monland.up({ vendors: "openai-api", default_model: "openai-api:latest-default::slow" });
   const ctx = await browser.newContext({ viewport: { width: 1280, height: 900 } });
-  await ctx.addCookies([{ name: "monhive", value: k.cookie.slice("monhive=".length), url: k.url }]);
-  await ctx.addInitScript(() => ["monhive.intro", "monhive.welcomed"].forEach((k) => localStorage.setItem(k, "1")));
+  await ctx.addCookies([{ name: "monland", value: k.cookie.slice("monland=".length), url: k.url }]);
+  await ctx.addInitScript(() => ["monland.intro", "monland.welcomed"].forEach((k) => localStorage.setItem(k, "1")));
   const page = await ctx.newPage();
   page.setDefaultTimeout(15000);
   await page.goto(k.url + "/m/" + k.mon);
@@ -2006,7 +2006,7 @@ test.concurrent("with a mouse, the picker opens on the effort in use, and an eff
 });
 
 test.concurrent("a picture of a reply opens over the chat at a tap, and the browser's own menu on it is the picture's", async () => {
-  const k = await Monhive.up();
+  const k = await Monland.up();
   const t = tag();
   const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==", "base64");
   const kept = await fetch(k.url + "/api/media?mon=" + k.mon + "&name=dawn.png", { method: "POST", headers: { cookie: k.cookie }, body: png });
@@ -2025,7 +2025,7 @@ test.concurrent("a picture of a reply opens over the chat at a tap, and the brow
 });
 
 test.concurrent("a change to a file copied from the chat by hand keeps which lines went and which came", async () => {
-  const k = await Monhive.up();
+  const k = await Monland.up();
   const t = tag();
   const d = await k.device("box");
   const file = path.join(d.home, "a.txt");
@@ -2048,10 +2048,10 @@ test.concurrent("a change to a file copied from the chat by hand keeps which lin
 });
 
 test.concurrent("an effort is typed in the picker and in Settings where the vendor tells none, and sent as typed", async () => {
-  const k = await Monhive.up({ vendors: "openai-api", default_model: "openai-api:latest-default::slow" });
+  const k = await Monland.up({ vendors: "openai-api", default_model: "openai-api:latest-default::slow" });
   const page = await phone(k, true);
   await page.goto(k.url + "/m/" + k.mon);
-  await page.getByRole("textbox", { name: "Message Monhive" }).focus();
+  await page.getByRole("textbox", { name: "Message Monland" }).focus();
   await page.getByRole("button", { name: "Default: gpt-9-vega · default" }).tap();
   await page.getByRole("textbox", { name: "Other effort" }).tap();
   await page.keyboard.type("turbo");
@@ -2076,7 +2076,7 @@ test.concurrent("an effort is typed in the picker and in Settings where the vend
 test.concurrent("Settings refreshes the lists and says when one failed, offers what is new, hides a model and shows it again, and keeps a default listed no more as its effort changes", async () => {
   const key = "sk-ant-api03-test-" + tag();
   const pick = "claude-api:opus-7.1:low:slow";
-  const k = await Monhive.up({ vendors: "claude-api", default_model: pick, summary_model: pick, profiles: { best: [pick] } }, ROOT, { anthropic: key });
+  const k = await Monland.up({ vendors: "claude-api", default_model: pick, summary_model: pick, profiles: { best: [pick] } }, ROOT, { anthropic: key });
   const page = await phone(k, true);
   const saved = async (name: string) => ((await k.api("GET", "/api/settings")).json as { settings: Array<{ key: string; value: string }> }).settings.find((x) => x.key === name)?.value;
   await page.goto(k.url + "/settings");

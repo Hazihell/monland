@@ -79,7 +79,7 @@ export namespace Extensions {
 
   export const TOOL = tool_def({
     name  : "extension",
-    info  : "Monhive's extensions: programs on the server's computer that add tools for you and your submons, cards in the chat, settings and background work. list: what is installed, and how each does. guide: how to write one; read it first. install: url, a git repo's, or a repo's full path on the server's computer, which goes live at once (the user is asked about a repo from elsewhere). update: fetch and run its newest commit. log: an extension's latest lines. off, on. remove: its settings, saved secrets and data go too, so the user is asked if it has secrets; off keeps them. Its tools are yours from your next turn.",
+    info  : "Monland's extensions: programs on the server's computer that add tools for you and your submons, cards in the chat, settings and background work. list: what is installed, and how each does. guide: how to write one; read it first. install: url, a git repo's, or a repo's full path on the server's computer, which goes live at once (the user is asked about a repo from elsewhere). update: fetch and run its newest commit. log: an extension's latest lines. off, on. remove: its settings, saved secrets and data go too, so the user is asked if it has secrets; off keeps them. Its tools are yours from your next turn.",
     input : z.object({ action: z.enum(["list", "guide", "install", "update", "log", "off", "on", "remove"]), id: z.string().optional().describe("Which extension, but for list, guide and install."), url: z.string().optional().describe("For install.") }),
     who   : ["mon"],
     needs : ["manage"],
@@ -205,7 +205,7 @@ function made(tools: Tools, ext: Extension): Program {
       }
     }),
     ended    : () => Cards.drop(tools, ext.id),
-    failing  : (why) => tools.hub.note("The extension " + ext.id + " keeps ending: it " + why + ". Monhive goes on starting it, a minute apart."),
+    failing  : (why) => tools.hub.note("The extension " + ext.id + " keeps ending: it " + why + ". Monland goes on starting it, a minute apart."),
   });
   return p;
 }
@@ -407,7 +407,7 @@ async function tell_settings(p: Program): Promise<void> {
   try {
     Programs.tell(p, { $: "settings", settings: await settings(p.ext) });
   } catch (err) {
-    console.error("monhive: extension " + p.ext.id + " wasn't told its settings: " + err_why(err));
+    console.error("monland: extension " + p.ext.id + " wasn't told its settings: " + err_why(err));
   }
 }
 

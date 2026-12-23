@@ -3,8 +3,8 @@
 // What scripts call: a request signed with a token (Token) acts as the
 // token's mon, calling that mon's own tools as the mon's call of them
 // would (Tools.scripted), and nothing else; or
-// waits on one of that mon's submons till its run is over. `monhive
-// message`, `monhive notify` and `monhive submon` (Remote) are its clients.
+// waits on one of that mon's submons till its run is over. `monland
+// message`, `monland notify` and `monland submon` (Remote) are its clients.
 
 import { SUBMON_ID } from "../../lib/ids.ts";
 import { rec } from "../../lib/json.ts";
@@ -58,7 +58,7 @@ export namespace Scripts {
   async function http(req: Request, p: string, tools: Tools): Promise<Response> {
     const t = Token.of(req);
     if (t === null) {
-      return Response.json({ error: "No token, or one revoked: a script signs in with MONHIVE_TOKEN." }, { status: 401 });
+      return Response.json({ error: "No token, or one revoked: a script signs in with MONLAND_TOKEN." }, { status: 401 });
     }
     const mon = Team.get(t.mon);
     if (mon === null || mon.archived !== null) {

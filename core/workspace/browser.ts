@@ -19,7 +19,7 @@ export const MEDIA = "media";
 
 const PROFILE = "browser";
 const SETTINGS = "browser.json";
-const NAMESPACE = "monhive";
+const NAMESPACE = "monland";
 const IDLE = "30m";
 const CLOSE_MS = 10e3;
 

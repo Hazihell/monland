@@ -4,7 +4,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { chromium, type Browser, type BrowserContextOptions, type Locator, type Page } from "playwright-core";
 import { z } from "zod";
-import { fake, Monhive, tag, until } from "../rig.ts";
+import { fake, Monland, tag, until } from "../rig.ts";
 
 let browser: Browser;
 
@@ -19,10 +19,10 @@ afterAll(async () => {
 const PHONE: BrowserContextOptions = { viewport: { width: 412, height: 900 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true };
 const DESK: BrowserContextOptions = { viewport: { width: 1280, height: 900 }, timezoneId: "UTC" };
 
-async function open(k: Monhive, at: string, as: BrowserContextOptions = PHONE): Promise<Page> {
+async function open(k: Monland, at: string, as: BrowserContextOptions = PHONE): Promise<Page> {
   const ctx = await browser.newContext(as);
-  await ctx.addCookies([{ name: "monhive", value: k.cookie.slice("monhive=".length), url: k.url }]);
-  await ctx.addInitScript(() => ["monhive.intro", "monhive.welcomed"].forEach((x) => localStorage.setItem(x, "1")));
+  await ctx.addCookies([{ name: "monland", value: k.cookie.slice("monland=".length), url: k.url }]);
+  await ctx.addInitScript(() => ["monland.intro", "monland.welcomed"].forEach((x) => localStorage.setItem(x, "1")));
   const page = await ctx.newPage();
   page.setDefaultTimeout(15000);
   await page.goto(k.url + at);
@@ -37,7 +37,7 @@ async function answer(page: Page, question: string, button: string): Promise<voi
 }
 
 test.concurrent("a script's token is made for the mon picked, its secret shown till Done, and revoked only once the owner says yes", async () => {
-  const k = await Monhive.up();
+  const k = await Monland.up();
   await k.api("POST", "/api/mons", { name: "Heron", about: "Watches herons.", prompt: "You are Heron." });
   const tokens = async () => TOKENS.parse((await k.api("GET", "/api/tokens")).json).map((t) => t.name + " as " + t.mon_name);
   const page = await open(k, "/settings");
@@ -46,7 +46,7 @@ test.concurrent("a script's token is made for the mon picked, its secret shown t
   await page.getByRole("textbox", { name: "Its name" }).fill("backup");
   await page.getByRole("button", { name: "Make a token" }).click();
   const secret = page.getByRole("textbox", { name: "The new token" });
-  expect(await secret.inputValue()).toMatch(/^monhive_/);
+  expect(await secret.inputValue()).toMatch(/^monland_/);
   expect(await tokens()).toEqual(["backup as Heron"]);
   await page.getByRole("button", { name: "Done" }).click();
   expect(await secret.count()).toBe(0);
@@ -62,7 +62,7 @@ test.concurrent("a script's token is made for the mon picked, its secret shown t
 });
 
 test.concurrent("a mon archived from its settings comes back from the app's, and one deleted there is gone for good, each asked first", async () => {
-  const k = await Monhive.up();
+  const k = await Monland.up();
   const heron = (await k.api("POST", "/api/mons", { name: "Heron", about: "Watches herons.", prompt: "You are Heron." })).json.mon as { id: string };
   const page = await open(k, "/m/" + heron.id + "/edit");
 
@@ -90,7 +90,7 @@ test.concurrent("a mon archived from its settings comes back from the app's, and
 });
 
 test.concurrent("on a phone a long name breaks inside its row and its question, and a long prompt's preview stays on one line", async () => {
-  const k = await Monhive.up();
+  const k = await Monland.up();
   await k.api("POST", "/api/tokens", { mon: k.mon, name: "nightly_backup_check_of_the_server_room_" });
   const long = "You keep the notes of the herons, the gulls and the reeds, and you say what changed since the day before.";
   await k.api("POST", "/api/instructions", { prompt: long });
@@ -111,7 +111,7 @@ test.concurrent("on a phone a long name breaks inside its row and its question, 
 });
 
 test.concurrent("a setting's control says what it is for, and why it was refused, to a screen reader", async () => {
-  const k = await Monhive.up();
+  const k = await Monland.up();
   const page = await open(k, "/settings");
 
   await page.getByRole("switch", { name: "Show thinking", description: "The model's thinking, in the chat." }).waitFor();
@@ -127,10 +127,10 @@ test.concurrent("a setting's control says what it is for, and why it was refused
 });
 
 test.concurrent("an earlier version of a mon's prompt opens beside the one now, saying what a revert takes out and brings back, and Revert brings it back", async () => {
-  const k = await Monhive.up();
-  const kept = "You are Monhive.\nCount the herons.\nSay it plainly.";
-  await k.api("POST", "/api/mons/" + k.mon, { name: "Monhive", about: "The first.", prompt: kept });
-  await k.api("POST", "/api/mons/" + k.mon, { name: "Monhive", about: "The first.", prompt: kept.replace("Count the herons.", "Count the gulls.") });
+  const k = await Monland.up();
+  const kept = "You are Monland.\nCount the herons.\nSay it plainly.";
+  await k.api("POST", "/api/mons/" + k.mon, { name: "Monland", about: "The first.", prompt: kept });
+  await k.api("POST", "/api/mons/" + k.mon, { name: "Monland", about: "The first.", prompt: kept.replace("Count the herons.", "Count the gulls.") });
   const page = await open(k, "/m/" + k.mon + "/edit");
   const prompt = page.getByRole("textbox", { name: "System prompt" });
 
@@ -151,7 +151,7 @@ test.concurrent("an earlier version of a mon's prompt opens beside the one now, 
 });
 
 test.concurrent("a revert the server refuses says why over the open version", async () => {
-  const k = await Monhive.up();
+  const k = await Monland.up();
   await k.api("POST", "/api/instructions", { prompt: "Count the herons." });
   await k.api("POST", "/api/instructions", { prompt: "Count the gulls." });
   const page = await open(k, "/settings");
@@ -169,7 +169,7 @@ test.concurrent("a revert the server refuses says why over the open version", as
 });
 
 test.concurrent("a long word in what a mon is about breaks inside the screen", async () => {
-  const k = await Monhive.up();
+  const k = await Monland.up();
   const about = "heron_watching_and_reed_counting_on_the_far_side_of_the_lake";
   const heron = z.object({ mon: z.object({ id: z.string() }) }).parse((await k.api("POST", "/api/mons", { name: "Heron", about, prompt: "You are Heron." })).json).mon;
   const page = await open(k, "/m/" + heron.id);
@@ -185,7 +185,7 @@ test.concurrent("a long word in what a mon is about breaks inside the screen", a
 });
 
 test.concurrent("past chats are read from a folder, one left out and those before a date moved with the keys too, and the rest goes into the mon's memory", async () => {
-  const k = await Monhive.up();
+  const k = await Monland.up();
   const t = tag();
   await fake.next("Summary: " + t, { what: "reply", text: "A summary." });
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "claude-"));
@@ -223,7 +223,7 @@ test.concurrent("past chats are read from a folder, one left out and those befor
 });
 
 test.concurrent("a look drawn from a shape and a color, and saved, is the mon's picture", async () => {
-  const k = await Monhive.up();
+  const k = await Monland.up();
   const page = await open(k, "/m/" + k.mon + "/edit");
   const picked = (name: string) => page.getByRole("button", { name, exact: true, pressed: true });
 
@@ -243,7 +243,7 @@ test.concurrent("a look drawn from a shape and a color, and saved, is the mon's 
 });
 
 test.concurrent("the accent and the theme picked in Settings hold after a reload, and a tap on the one picked leaves it", async () => {
-  const k = await Monhive.up();
+  const k = await Monland.up();
   const page = await open(k, "/settings");
   const seen = () => page.evaluate(() => [document.documentElement.style.getPropertyValue("--act"), document.documentElement.dataset.theme]);
 

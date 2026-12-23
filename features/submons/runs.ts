@@ -3,7 +3,7 @@
 // The server's side of submons (SubmonTool): each run is a
 // holder's (Holders), running its provider's driver as its launch says, in
 // its worktree or a folder of its own; what it tells goes into the
-// submon's record (Submon); each call of Monhive's tools it sends
+// submon's record (Submon); each call of Monland's tools it sends
 // runs here once (Tools), its result kept till the holder took it. On
 // boot the holders still running are adopted, and the submons whose
 // holder is gone marked as failed, to resume; a holder of one that died
@@ -145,7 +145,7 @@ const STANDS = new Map<SubmonId, AbortController>();
 
 // the wakes being delivered
 const SENDING = new Set<string>();
-// the calls of Monhive's tools running here, by id, with their submon
+// the calls of Monland's tools running here, by id, with their submon
 const CALLS = new Map<string, { submon: SubmonId; stop: AbortController }>();
 // the times each submon's holder was tried again lately
 const TRIED = new Map<SubmonId, number[]>();
@@ -269,10 +269,10 @@ export namespace Submons {
       Setup.arm(s.mon, { repo: s.repo, worktree: s.worktree, dir: s.dir });
     }
     const launch = { ...sub.launch, context: { ...sub.launch.context, resume: s.provider_session ?? "", run: [Todo.block(s.id)] } };
-    return Holders.launch(h, "Monhive submon " + s.name, { launch, message, tools: kit_of(s, sub) });
+    return Holders.launch(h, "Monland submon " + s.name, { launch, message, tools: kit_of(s, sub) });
   }
 
-  // Monhive's tools a submon is offered, as its record says
+  // Monland's tools a submon is offered, as its record says
   function kit_of(s: Submon, sub: SubmonJob): Spec[] {
     return HOOKS.tools === null ? [] : Tools.kit(HOOKS.tools, s.mon, { memory: s.memory, mcp: sub.mcp, write: s.write, devices: sub.devices, skills: sub.skills, message: s.report === "mon", lead: sub.lead });
   }
@@ -357,7 +357,7 @@ export namespace Submons {
     Submon.unheard(id).filter((say) => say.mode !== "queue").forEach((say) => Holders.send(id, { $: "say", id: say.id, text: say.text }));
   }
 
-  // a call of Monhive's tools its holder sent, run once: its result sent
+  // a call of Monland's tools its holder sent, run once: its result sent
   // as soon as it's in, and again each time the holder tells the call
   // again till it took it. One a server before this one started runs
   // again, as Tools.held_call says
@@ -480,7 +480,7 @@ export namespace Submons {
     const sub = job_of(s);
     const why = archive(id, false);
     if (why !== null) {
-      console.error("monhive: ephemeral submon " + s.name + " not archived: " + why);
+      console.error("monland: ephemeral submon " + s.name + " not archived: " + why);
     } else if (typeof sub !== "string" && s.provider_session !== null) {
       Model.forget(sub.launch.account, { dir: s.dir, sdk: s.provider_session });
     }
@@ -761,7 +761,7 @@ export namespace Submons {
     }
     const unread = unread_under(s);
     if (unread !== undefined) {
-      return "A later version of Monhive wrote its submon " + unread + " and this one can't read it, so neither is archived.";
+      return "A later version of Monland wrote its submon " + unread + " and this one can't read it, so neither is archived.";
     }
     for (const w of Submon.led_by(s.id)) {
       const why = archive(w.id, force);
@@ -960,7 +960,7 @@ export namespace Submons {
         }
         const idle = record.status === s.status ? "Its submons are stopped and its timers cancelled; it was " + s.status + " already. " : "";
         const unread = unread_under(record);
-        const left = unread === undefined ? "" : "Its submon " + unread + " may still be at work: a later version of Monhive wrote it and this one can't read it. ";
+        const left = unread === undefined ? "" : "Its submon " + unread + " may still be at work: a later version of Monland wrote it and this one can't read it. ";
         return ok("Stopped " + s.name + ". " + idle + left + kept(record) + ": send it a message to go on, or archive it.");
       }
       default: {

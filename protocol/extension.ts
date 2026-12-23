@@ -163,7 +163,7 @@ export function manifest_read(text: string): Manifest | string {
   const x = parsed(text);
   const spoken = z.object({ protocol: z.number() }).safeParse(x);
   if (spoken.success && spoken.data.protocol !== PROTOCOL) {
-    return "it speaks extension protocol " + spoken.data.protocol + " and this Monhive speaks " + PROTOCOL + ": update " + (spoken.data.protocol > PROTOCOL ? "Monhive" : "the extension");
+    return "it speaks extension protocol " + spoken.data.protocol + " and this Monland speaks " + PROTOCOL + ": update " + (spoken.data.protocol > PROTOCOL ? "Monland" : "the extension");
   }
   const got = MANIFEST.safeParse(x);
   return got.success ? got.data : "its extension.json is wrong: " + told(got.error);
