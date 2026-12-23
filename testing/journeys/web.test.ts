@@ -1098,7 +1098,7 @@ test.concurrent("a reader who scrolls up as a reply streams in, by a notch or a 
   const page = await phone(k, true);
   await page.goto(k.url + "/m/" + k.mon);
   const t = tag();
-  await fake.next(t + ": tell", { what: "reply", text: ("A paragraph about herons.\n\n").repeat(400) + t + " told" });
+  await fake.next(t + ": tell", { what: "reply", text: ("A paragraph about herons.\n\n").repeat(2000) + t + " told" });
   await k.tell(t + ": tell");
   const view = page.locator(".talk [data-slot=message-scroller-viewport]");
   const length = () => view.evaluate((el) => el.scrollHeight);
@@ -1293,7 +1293,7 @@ test.concurrent("a finger that turns in one touch leaves a streaming reply as it
   const off = () => view.evaluate((el) => el.scrollHeight - el.clientHeight - el.scrollTop);
   const top = () => view.evaluate((el) => el.scrollTop);
   const t = tag();
-  await fake.next(t + ": tell", { what: "reply", text: "A paragraph about herons.\n\n".repeat(600) + t + " told" });
+  await fake.next(t + ": tell", { what: "reply", text: "A paragraph about herons.\n\n".repeat(2000) + t + " told" });
   await k.tell(t + ": tell");
   const grows = async () => {
     const from = await view.evaluate((el) => el.scrollHeight);
@@ -1430,7 +1430,7 @@ test.concurrent("the way down lands from under an open message box with motion r
   const view = page.locator(".talk [data-slot=message-scroller-viewport]");
   const off = () => view.evaluate((el) => Math.round(el.scrollHeight - el.clientHeight - el.scrollTop));
   const t = tag();
-  await fake.next(t + ": tell", { what: "reply", text: "A paragraph about herons.\n\n".repeat(400) + t + " told" });
+  await fake.next(t + ": tell", { what: "reply", text: "A paragraph about herons.\n\n".repeat(2000) + t + " told" });
   await k.tell(t + ": tell");
   await until("a reply longer than two pages", async () => await view.evaluate((el) => el.scrollHeight) > 2500);
   await page.mouse.move(200, 400);
