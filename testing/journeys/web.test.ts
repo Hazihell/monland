@@ -1074,6 +1074,128 @@ test.concurrent("a mon's thinking is one line that says it goes on, then how lon
   await k.kill();
 });
 
+async function tops(el: Locator): Promise<() => Promise<number[]>> {
+  const seen = await el.evaluateHandle((node) => {
+    const all: number[] = [];
+    const tick = () => {
+      all.push(Math.round(node.isConnected ? node.getBoundingClientRect().top : -1));
+      requestAnimationFrame(tick);
+    };
+    tick();
+    return all;
+  });
+  return () => seen.evaluate((all) => [...all]);
+}
+
+test.concurrent("a thought and a call join the line of the calls and thoughts before them, which the owner has open, and it stays open and in place, live and once the turn is over", async () => {
+  const k = await Monhive.up();
+  const t = tag();
+  const d = await k.device("box");
+  const step = (name: string): [string, unknown] => ["shell", { device: "box", command: "echo " + t + "-" + name }];
+  const long = Array.from({ length: 30 }, (_, n) => t + " weighs option " + n + ".").join("\n\n");
+  await fake.next(t + ": go", { what: "tool", think: long, calls: [step("one")] });
+  await fake.next(t + "-one", { what: "tool", think: t + " thinks again.", calls: [step("two")] });
+  await fake.next(t + "-two", { what: "reply", think: t + " thinks at last.", text: t + " is done." });
+  const page = await phone(k, true);
+  await page.addInitScript(() => ["monhive.intro", "monhive.welcomed"].forEach((key) => localStorage.setItem(key, "1")));
+  await page.goto(k.url + "/m/" + k.mon);
+  const talk = page.locator(".talk");
+  await talk.waitFor();
+  const slid = await page.evaluateHandle(() => {
+    const all: string[] = [];
+    document.addEventListener("animationstart", ({ target }) => target instanceof HTMLElement && target.dataset.slot === "row" && all.push(target.textContent));
+    return all;
+  });
+  await k.tell(t + ": go");
+
+  await page.getByRole("button", { name: "Ran 1 command, thought once" }).waitFor();
+  const came = await slid.evaluate((all) => all.splice(0));
+  await page.getByRole("button", { name: "Ran 1 command, thought once" }).tap();
+  await talk.getByText("Thinking…").waitFor();
+  await page.getByRole("button", { name: /^Thought for \d+s$/ }).tap();
+  await talk.getByText(t + " weighs option 29.").waitFor();
+  const head = page.getByRole("button", { name: /^Ran \d commands?, thought/ });
+  const top = () => head.evaluate((el) => el.getBoundingClientRect().top);
+  await until("the line in view", async () => {
+    const was = await top();
+    await Bun.sleep(250);
+    const now = await top();
+    if (now === was && now < 300) {
+      await page.mouse.move(200, 500);
+      await page.mouse.wheel(0, now - 400);
+    }
+    return now === was && now >= 300;
+  });
+  const seen = await tops(head);
+  await page.getByRole("button", { name: "Ran 2 commands, thought 2 times" }).waitFor();
+  await page.getByRole("button", { name: "Ran 2 commands, thought 3 times" }).waitFor();
+  await until("the turn over", async () => !(await k.state()).busy);
+  await page.getByRole("button", { name: "Stop", exact: true }).waitFor({ state: "detached" });
+
+  const [first, ...rest] = await seen();
+  expect(rest.filter((at) => at !== first)).toEqual([]);
+  expect(await head.getAttribute("aria-expanded")).toBe("true");
+  // what comes slides in; the rows of the line the owner opens do not
+  expect(came).toContain("Thinking…");
+  expect((await slid.evaluate((all) => [...all])).filter((text) => /^Thought for|-one/.test(text))).toEqual([]);
+  await talk.getByText(t + " weighs option 0.").waitFor();
+  await page.getByRole("button", { name: "Latest messages" }).tap();
+  await talk.getByText(t + " is done.").waitFor();
+  const lines = await talk.getByRole("button", { name: /^Thought for|^shell/ }).allTextContents();
+  expect(lines.map((text) => text.replace(/\d+s$/, "Ns"))).toEqual(["Thought for Ns", "shellecho " + t + "-onebox", "Thought for Ns", "shellecho " + t + "-twobox", "Thought for Ns"]);
+  await d.kill();
+  await k.kill();
+}, 60000);
+
+test.concurrent("the line of a run says what its calls did, by two kinds and how many more, then how often the mon thought", async () => {
+  const k = await Monhive.up();
+  const t = tag();
+  const d = await k.device("box");
+  await fake.next(t + ": when", { what: "tool", think: t + " wonders.", calls: [["date", { id: 1 }]] });
+  await fake.next(t + ": work", { what: "tool", think: t + " plans.", calls: [["shell", { device: "box", command: "true" }], ["shell", { device: "box", command: "true" }], ["write", { device: "box", path: path.join(d.home, "a.txt"), content: "a" }], ["date", { id: 1 }]] });
+  const page = await phone(k, true);
+  await page.goto(k.url + "/m/" + k.mon);
+
+  await k.tell(t + ": when");
+  await page.getByRole("button", { name: "Used 1 tool, thought once" }).waitFor();
+  await until("the turn over", async () => !(await k.state()).busy);
+  await k.tell(t + ": work");
+  const line = page.getByRole("button", { name: "Ran 2 commands, edited 1 file, 1 more, thought once" });
+  expect(await line.locator("[data-slot=trace-title]").evaluate((el) => el.scrollWidth <= el.clientWidth && el.scrollHeight <= el.clientHeight)).toBe(true);
+  await d.kill();
+  await k.kill();
+});
+
+test.concurrent("a run the owner opened in a mon's chat is open there alone, and still open as they come back", async () => {
+  const k = await Monhive.up();
+  const t = tag();
+  // two new mons, whose chats give their calls the same ids
+  const mons = await Promise.all(["Alpha", "Beta"].map(async (name) => {
+    const { id } = ((await k.api("POST", "/api/mons", { name, about: "A mon.", prompt: "You are " + name + "." })).json as { mon: { id: string } }).mon;
+    await fake.next(t + ": go " + name, { what: "tool", calls: [["date", { id: 1 }], ["date", { id: 1 }]] });
+    await k.tell(t + ": go " + name, id);
+    return id;
+  }));
+  const page = await phone(k, true);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.addInitScript(() => ["monhive.intro", "monhive.welcomed"].forEach((key) => localStorage.setItem(key, "1")));
+  await page.goto(k.url + "/m/" + mons[0]);
+  const line = page.getByRole("button", { name: "Used 2 tools" });
+  const go = async (name: string) => {
+    await page.locator("#mons").getByRole("link", { name: new RegExp("^" + name + "(?!.s settings)") }).click();
+    await page.locator(".talk").getByText(t + ": go " + name).waitFor();
+    await line.waitFor();
+  };
+  await line.click();
+  await page.getByRole("button", { name: "Used 2 tools", expanded: true }).waitFor();
+
+  await go("Beta");
+  expect(await line.getAttribute("aria-expanded")).toBe("false");
+  await go("Alpha");
+  expect(await line.getAttribute("aria-expanded")).toBe("true");
+  await k.kill();
+});
+
 test.concurrent("the owner types / and picks one of the devices' skills from the list, by tap or by keys", async () => {
   const k = await Monhive.up();
   const t = tag();

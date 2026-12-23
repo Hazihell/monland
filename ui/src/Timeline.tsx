@@ -6,12 +6,14 @@ import { createPortal } from "react-dom";
 import { Hint } from "./Hint.tsx";
 import { Button, Empty, EmptyDescription, MessageScroller, MessageScrollerButton, MessageScrollerContent, MessageScrollerProvider, MessageScrollerViewport } from "./kit/kit.ts";
 import { holds, useMonhive } from "./monhive.ts";
-import { items_of, type Item } from "./items.ts";
+import { items_live, items_of, type Item } from "./items.ts";
 import { rose_keep, Row, useWork } from "./Rows.tsx";
 
 // more items than this coming at once stay still
 const FEW = 3;
 const NEAR = 48;
+
+const NONE: ReadonlySet<number | null> = new Set();
 
 const said = (item: Item): boolean => item.row.$ === "Msg" && item.row.kind === "user";
 
@@ -44,7 +46,8 @@ export function Timeline({ head }: { head: HTMLElement | null }): ReactNode {
   const tail = useMonhive((s) => s.tail);
   const greeted = useMonhive((s) => s.greeted);
   const about = useMonhive((s) => s.team.find((m) => m.id === s.mon)?.about ?? "");
-  const open = useWork((s) => s.open);
+  const mon = useMonhive((s) => s.mon);
+  const open = useWork((s) => s[mon]) ?? NONE;
   const list = useRef<LegendListRef>(null);
   const [away, setAway] = useState(false);
   const [above, setAbove] = useState(false);
@@ -61,7 +64,7 @@ export function Timeline({ head }: { head: HTMLElement | null }): ReactNode {
     const made = items_of(rows, open);
     return { ...made, mine: said_at(made.items, 0) };
   }, [rows, open]);
-  const live = items_of(tail, open, chat.seen).items;
+  const live = items_live(tail, open, chat);
   const items = [...chat.items, ...live];
   const mine = [...chat.mine, ...said_at(live, chat.items.length)];
   // the items that may rise in: what streams in and waits at the end, and
@@ -69,8 +72,9 @@ export function Timeline({ head }: { head: HTMLElement | null }): ReactNode {
   // Those that came since the last of them changed rise; the chat's first
   // rows, what the link brings over this browser's copy as the chat opens
   // or comes back, or many coming at once, stay still
-  const end = chat.items.at(-1);
-  const may = end !== undefined && said(end) ? [end, ...live] : live;
+  const end = chat.run.length === 0 ? chat.items.at(-1) : undefined;
+  const streams = live.filter((item) => tail.some((row) => row === item.row));
+  const may = end !== undefined && said(end) ? [end, ...streams] : streams;
   const keys = may.map((item) => item.key).join("\n");
   const [came, setCame] = useState({ keys, greeted, fresh: new Set<string>(), waited: live.some(said) });
   if (came.keys !== keys || came.greeted !== greeted) {
