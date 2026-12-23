@@ -118,6 +118,8 @@ test.concurrent.each(["opus-7.1", "claude-api:latest-opus"])("a submon on its mo
   const pick = "openai-api:gpt-9-vega::slow";
   const k = await Monhive.up({ vendors: "openai-api,claude-api", default_model: pick, summary_model: pick }, ROOT, { anthropic: key });
   const t = tag();
+  // at work throughout: its report would join the turn that starts the other
+  await fake.next(t + ": own", { what: "stall", ms: 60000 });
   await k.submons({ task: t + ": own", name: "own", model: "gpt-9-lyra", memory: false });
   const { lists: all } = (await k.api("GET", "/api/models")).json as ModelsPage;
   expect(all.find((l) => l.vendor === "claude-api")).toMatchObject({ at: null, reading: true });

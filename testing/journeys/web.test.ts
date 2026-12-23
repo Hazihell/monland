@@ -596,8 +596,13 @@ test.concurrent("on a phone the mon's menu opens over a note that is up, its fir
   await page.getByRole("button", { name: "Send" }).tap();
   await page.getByText(/is no command or skill/).first().waitFor();
   await page.getByRole("button", { name: "Monhive", exact: true }).tap();
-  await page.getByRole("menuitem", { name: "Todo" }).tap({ timeout: 4000 });
-  await page.waitForURL("**/todo");
+  const running = page.getByRole("menuitem", { name: "Running" });
+  await until("Running in reach of a tap, the note up", () => running.evaluate((item) => {
+    const { x, y, width, height } = item.getBoundingClientRect();
+    return document.querySelector("[data-slot=toast]:not([data-ending-style])") !== null && item.contains(document.elementFromPoint(x + width / 2, y + height / 2));
+  }));
+  await running.tap();
+  await page.waitForURL("**/running");
   await k.kill();
 });
 
