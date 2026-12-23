@@ -390,6 +390,26 @@ test.concurrent("what a password manager fills in by itself as a live picture op
   await k.kill();
 });
 
+test.concurrent("typing goes on in the next field of a live picture when its page goes there, and stays where the user went when word of an earlier field comes late", async () => {
+  const k = await Monland.up();
+  await installed(k, "viewer");
+  const page = await open(k, "/m/" + k.mon);
+  const focus = async (on: string) => {
+    const spots = ["One", "Two", "Three"].map((label, n) => ({ key: label, kind: "text" as const, label, x: 0.1, y: 0.1 + n * 0.3, w: 0.5, h: 0.2, focused: label === on }));
+    await shows(k, "viewer", { title: "Page", blocks: [{ $: "text", text: "in " + on }, { $: "live", width: 400, height: 300, takes: ["tap", "text", "key"], spots }] });
+    await page.getByText("in " + on, { exact: true }).waitFor();
+  };
+  const now = () => page.evaluate(() => document.activeElement?.getAttribute("aria-label"));
+  await focus("none");
+  await page.getByRole("textbox", { name: "Two" }).tap();
+  await focus("One");
+  expect(await now()).toBe("Two");
+  await focus("Two");
+  await focus("Three");
+  await until("the next field", async () => await now() === "Three");
+  await k.kill();
+});
+
 test.concurrent("an extension is installed only after saying where its code comes from and that it runs with the user's access, then set, turned off, updated and removed", async () => {
   const k = await Monland.up();
   const dir = example("helper");

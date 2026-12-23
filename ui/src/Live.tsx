@@ -274,10 +274,14 @@ export function Live({ at, title, block }: { at: string; title: string; block: B
   });
 
   const focused = block.spots.find((s) => s.focused)?.key;
+  const was = useRef<string | undefined>(undefined);
   useEffect(() => {
-    if (focused !== undefined && box?.contains(document.activeElement) === true) {
+    const at = document.activeElement;
+    // the user may be in another field since: the next letters are for that one
+    if (focused !== undefined && box !== null && (at === box || (was.current !== undefined && at?.getAttribute("data-spot") === was.current && box.contains(at)))) {
       box.querySelector<HTMLElement>("[data-spot='" + focused + "']")?.focus({ preventScroll: true });
     }
+    was.current = focused;
   }, [box, focused]);
 
   return (
