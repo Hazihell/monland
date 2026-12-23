@@ -52,6 +52,16 @@ function did(k: Monhive, id: string): unknown[] {
   return kept(k.dir, id, "did").split("\n").filter(Boolean).map((line): unknown => JSON.parse(line));
 }
 
+// a tap refused at first scrolls the chat before it is tried again
+async function press(button: Locator): Promise<void> {
+  await until("it works and stands still", async () => {
+    const was = await button.boundingBox();
+    await Bun.sleep(100);
+    return await button.isEnabled() && Bun.deepEquals(await button.boundingBox(), was);
+  });
+  await button.tap();
+}
+
 async function cut_off(box: Locator): Promise<boolean> {
   return await box.evaluate((el) => {
     const { left, right } = el.getBoundingClientRect();
@@ -75,20 +85,20 @@ test.concurrent("a tool that asks shows its question in the chat, saying which e
   expect(await asked.getByRole("button").allTextContents()).toEqual(["No", "Yes"]);
   expect(await cut_off(asked)).toBe(false);
   await page.getByRole("button", { name: "Monhive, Needs you" }).waitFor();
-  await asked.getByRole("button", { name: "No" }).tap();
+  await press(asked.getByRole("button", { name: "No" }));
   await page.getByText(no + " not sent").waitFor();
   await asked.waitFor({ state: "detached" });
   expect(kept(k.dir, "mail", "posted")).toBe("");
 
   await fake.next(yes + ": go", { what: "tool", calls: [["mail__post", { text: yes }]] });
   await k.tell(yes + ": go");
-  await page.getByRole("link", { name: "1 waiting on you" }).tap();
+  await press(page.getByRole("link", { name: "1 waiting on you" }));
   await page.getByRole("heading", { name: "Todo" }).waitFor();
   await asked.waitFor();
   await page.goto(k.url + "/");
   await page.getByRole("link", { name: /^Monhive .*1 waiting on you/ }).waitFor();
-  await page.getByRole("link", { name: /^Waiting on you\s*1$/ }).tap();
-  await asked.getByRole("button", { name: "Yes" }).tap();
+  await press(page.getByRole("link", { name: /^Waiting on you\s*1$/ }));
+  await press(asked.getByRole("button", { name: "Yes" }));
   await page.getByText("Nothing waits on you").waitFor();
   await until("it posted", () => kept(k.dir, "mail", "posted") === yes + "\n");
   await k.kill();
@@ -128,15 +138,15 @@ test.concurrent("a yes for always is offered where the question has one, holds f
   const page = await open(k, "/m/" + k.mon);
   await says(k, "poster", ask);
   const asked = page.getByRole("group", { name: "Post on a.example?" });
-  await asked.getByRole("button", { name: "Always" }).tap();
+  await press(asked.getByRole("button", { name: "Always" }));
   await asked.waitFor({ state: "detached" });
   await says(k, "poster", ask);
   await until("the second one done unasked", async () => (await chat(k)).filter((m) => m.text.includes('"ok":true')).length === 2);
 
   await page.goto(k.url + "/settings");
-  await page.getByRole("button", { name: /^Example/ }).tap();
+  await press(page.getByRole("button", { name: /^Example/ }));
   await page.getByText("Send: a.example").waitFor();
-  await page.getByRole("button", { name: "Revoke a.example" }).tap();
+  await press(page.getByRole("button", { name: "Revoke a.example" }));
   await page.getByText("Send: a.example").waitFor({ state: "detached" });
   await says(k, "poster", ask);
   await page.goto(k.url + "/m/" + k.mon);
@@ -160,20 +170,20 @@ test.concurrent("a card shows its blocks in the chat, its button gives the exten
   expect([await card.getByText("carder", { exact: true }).count(), await card.locator("strong, b").getByText("bold").count(), await card.getByText("3 of 12").count()]).toEqual([1, 1, 1]);
 
   await page.goto(k.url + "/waiting");
-  await page.getByRole("group", { name: "One step left" }).getByRole("link", { name: "Open" }).tap();
+  await press(page.getByRole("group", { name: "One step left" }).getByRole("link", { name: "Open" }));
   await card.getByRole("textbox", { name: "Code" }).fill("x".repeat(4001));
-  await card.getByRole("button", { name: "Go on" }).tap();
+  await press(card.getByRole("button", { name: "Go on" }));
   await card.getByText("Code is too long: it has 4001 characters and takes 4000.").waitFor();
   expect(await card.getByRole("textbox", { name: "Code" }).inputValue()).toHaveLength(4001);
-  await card.getByRole("textbox", { name: "Code" }).tap();
+  await press(card.getByRole("textbox", { name: "Code" }));
   await shows(k, "carder", { title: "One step left", waits: true, blocks: [{ $: "text", text: "A line more" }, ...blocks.map((b) => (b.$ === "inputs" ? { ...b, fields: [{ $: "text" as const, key: "first", label: "First" }, ...b.fields] } : b))] });
   await card.getByText("A line more").waitFor();
   expect(await card.getByRole("textbox", { name: "Code" }).evaluate((el) => el === document.activeElement)).toBe(true);
   await card.getByRole("textbox", { name: "Code" }).fill("123");
   await card.getByLabel("Pin").fill("0007");
   await card.getByRole("combobox", { name: "How" }).selectOption("Call");
-  await card.getByRole("switch", { name: "Keep me in" }).tap();
-  await card.getByRole("button", { name: "Go on" }).tap();
+  await press(card.getByRole("switch", { name: "Keep me in" }));
+  await press(card.getByRole("button", { name: "Go on" }));
   await until("the extension told", async () => await said(k, '[Extension carder] go {"first":"","code":"123","pin":"0007","tries":2,"keep":false,"how":"Call"}') === 1);
   await until("the secret gone from the field", async () => await card.getByLabel("Pin").inputValue() === "");
   expect(await card.getByRole("textbox", { name: "Code" }).inputValue()).toBe("123");
@@ -240,21 +250,21 @@ test.concurrent("an extension is installed only after saying where its code come
   const dir = example("helper");
   const page = await open(k, "/settings");
   const confirm = async (title: string, button: string) => {
-    await page.getByRole("alertdialog", { name: title }).getByRole("button", { name: button, exact: true }).tap();
+    await press(page.getByRole("alertdialog", { name: title }).getByRole("button", { name: button, exact: true }));
     await page.getByRole("alertdialog").waitFor({ state: "detached" });
   };
   const rows = async () => ((await k.api("GET", "/api/extensions")).json as { extensions: Array<{ on: boolean; settings: unknown }> }).extensions;
   await page.getByRole("textbox", { name: "The repo's address" }).fill(dir);
-  await page.getByRole("button", { name: "Install", exact: true }).tap();
+  await press(page.getByRole("button", { name: "Install", exact: true }));
   const asked = page.getByRole("alertdialog", { name: "Install this extension?" });
   await asked.getByText("Its code comes from " + dir).waitFor();
   await asked.getByText("runs on the server's computer with your access").waitFor();
   await confirm("Install this extension?", "Cancel");
   expect(await rows()).toEqual([]);
-  await page.getByRole("button", { name: "Install", exact: true }).tap();
+  await press(page.getByRole("button", { name: "Install", exact: true }));
   await confirm("Install this extension?", "Install");
 
-  await page.getByRole("button", { name: /^Example\s*Running/ }).tap();
+  await press(page.getByRole("button", { name: /^Example\s*Running/ }));
   await page.getByText("Sends the text out.").waitFor();
   await page.getByRole("textbox", { name: "Greeting" }).fill("hey");
   await page.getByLabel("Token", { exact: true }).fill("tok-1");
@@ -264,12 +274,12 @@ test.concurrent("an extension is installed only after saying where its code come
   expect(await page.getByLabel("Token", { exact: true }).inputValue()).toBe("");
   expect(await rows()).toMatchObject([{ settings: [{ value: "hey" }, { set: true }, {}] }]);
 
-  await page.getByRole("switch", { name: "On", exact: true }).tap();
+  await press(page.getByRole("switch", { name: "On", exact: true }));
   await page.getByRole("button", { name: /^Example\s*Off/ }).waitFor();
   commit(dir, (m) => Object.assign(m, { name: "Better example" }));
-  await page.getByRole("button", { name: "Update", exact: true }).tap();
+  await press(page.getByRole("button", { name: "Update", exact: true }));
   await page.getByRole("button", { name: /^Better example\s*Off/ }).waitFor();
-  await page.getByRole("button", { name: "Remove", exact: true }).tap();
+  await press(page.getByRole("button", { name: "Remove", exact: true }));
   await page.getByRole("alertdialog").getByText("turn it off instead").waitFor();
   await confirm("Remove Better example?", "Remove");
   await page.getByRole("button", { name: /^Better example/ }).waitFor({ state: "detached" });
@@ -290,11 +300,11 @@ test.concurrent("a vault whose key was lost can be reset, and only then: the ext
 
   await page.goto(k.url + "/settings");
   await row.getByText(/^Down: it couldn't start: the secret "setting token" doesn't open/).waitFor();
-  await page.getByRole("button", { name: "Reset the vault" }).tap();
-  await page.getByRole("alertdialog", { name: "Reset the vault?" }).getByRole("button", { name: "Reset", exact: true }).tap();
+  await press(page.getByRole("button", { name: "Reset the vault" }));
+  await press(page.getByRole("alertdialog", { name: "Reset the vault?" }).getByRole("button", { name: "Reset", exact: true }));
   await row.getByText("Running").waitFor();
   expect(await page.getByRole("button", { name: "Reset the vault" }).count()).toBe(0);
-  await row.tap();
+  await press(row);
   expect(await page.getByLabel("Token", { exact: true }).getAttribute("placeholder")).toBe("Not set");
   await k.kill();
 });
