@@ -34,11 +34,40 @@ test("a login's token under the cookie of the app's old name signs nothing in", 
   expect(Owner.is(new Request(URL, { headers: { cookie: "montroop=" + value } }))).toBe(false);
 });
 
-test("signing out clears the cookie and the login", async () => {
+test("a browser signed in under the old monhive cookie stays signed in and gets the monland cookie in its place", async () => {
   const value = await signed_in();
-  const res = await Owner.http(new Request("http://127.0.0.1:8788/api/logout", { method: "POST", headers: { cookie: "monland=" + value } }));
-  expect(res?.headers.getSetCookie()).toEqual(["monland=; Path=/; Max-Age=0"]);
-  expect(Owner.is(new Request(URL, { headers: { cookie: "monland=" + value } }))).toBe(false);
+  for (const cookie of ["monhive=" + value, "monland=not-a-login; monhive=" + value]) {
+    const old = new Request(URL, { headers: { cookie } });
+    expect(Owner.is(old)).toBe(true);
+    expect(Owner.browser(old)).toBe(true);
+    expect(Owner.cookie_renamed(old, new Response("ok")).headers.getSetCookie()).toEqual(["monland=" + value + "; Path=/; HttpOnly; SameSite=Lax; Max-Age=31536000", "monhive=; Path=/; Max-Age=0"]);
+  }
+  const next = new Request(URL, { headers: { cookie: "monland=" + value } });
+  expect(Owner.cookie_renamed(next, new Response("ok")).headers.getSetCookie()).toEqual([]);
+});
+
+test("an old monhive cookie that no login has is turned away and not swapped, and leaves a monland one be", async () => {
+  const old = new Request(URL, { headers: { cookie: "monhive=not-a-login" } });
+  expect(Owner.is(old)).toBe(false);
+  expect(Owner.cookie_renamed(old, new Response("sign in first", { status: 401 })).headers.getSetCookie()).toEqual([]);
+  const both = new Request(URL, { headers: { cookie: "monhive=not-a-login; monland=" + (await signed_in()) } });
+  expect(Owner.is(both)).toBe(true);
+  expect(Owner.cookie_renamed(both, new Response("ok")).headers.getSetCookie()).toEqual([]);
+});
+
+test("signing out clears the cookie, the old one too, and the login", async () => {
+  for (const name of ["monland", "monhive"]) {
+    const value = await signed_in();
+    const res = await Owner.http(new Request("http://127.0.0.1:8788/api/logout", { method: "POST", headers: { cookie: name + "=" + value } }));
+    expect(res?.headers.getSetCookie()).toEqual(["monland=; Path=/; Max-Age=0", "monhive=; Path=/; Max-Age=0"]);
+    expect(Owner.is(new Request(URL, { headers: { cookie: "monland=" + value } }))).toBe(false);
+  }
+});
+
+test("signing out of a browser with a login under each cookie leaves it signed out", async () => {
+  const cookie = "monland=" + (await signed_in()) + "; monhive=" + (await signed_in());
+  await Owner.http(new Request("http://127.0.0.1:8788/api/logout", { method: "POST", headers: { cookie } }));
+  expect(Owner.is(new Request(URL, { headers: { cookie } }))).toBe(false);
 });
 
 test("a sign-in code signs one browser in, once, and works no more after 5 wrong ones", async () => {

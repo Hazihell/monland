@@ -37,6 +37,8 @@ const ACT_ROW = z.object({ id: z.string(), ans: Disk.json(ANSWER) });
 
 const COOKIE = "monland";
 
+const OLD_COOKIE = "monhive";
+
 const KEEP = "; Path=/; HttpOnly; SameSite=Lax; Max-Age=31536000";
 
 const ACTS = 7 * DAY;
@@ -88,16 +90,38 @@ export namespace Owner {
 
   function token(req: Request): string {
     const auth = (req.headers.get("authorization") ?? "").replace(/^Bearer /, "");
-    const found = (req.headers.get("cookie") ?? "").split(/;\s*/).find((c) => c.startsWith(COOKIE + "="));
+    return auth || (token_to_rename(req) ?? cookie_of(req, COOKIE));
+  }
+
+  function cookie_of(req: Request, name: string): string {
+    const found = (req.headers.get("cookie") ?? "").split(/;\s*/).find((c) => c.startsWith(name + "="));
     try {
-      return auth || (found === undefined ? "" : decodeURIComponent(found.slice(COOKIE.length + 1)));
+      return found === undefined ? "" : decodeURIComponent(found.slice(name.length + 1));
     } catch {
       return "";
     }
   }
 
+  function token_to_rename(req: Request): string | null {
+    const old = cookie_of(req, OLD_COOKIE);
+    return old !== "" && !known(cookie_of(req, COOKIE)) && known(old) ? old : null;
+  }
+
+  export function cookie_renamed(req: Request, res: Response): Response {
+    const old = token_to_rename(req);
+    if (old !== null) {
+      res.headers.append("set-cookie", COOKIE + "=" + encodeURIComponent(old) + cookie(req));
+      res.headers.append("set-cookie", OLD_COOKIE + "=; Path=/; Max-Age=0");
+    }
+    return res;
+  }
+
+  function known(token: string): boolean {
+    return open().query("select 1 from logins where hash = ?").get(hash(token)) !== null;
+  }
+
   export function is(req: Request): boolean {
-    return open().query("select 1 from logins where hash = ?").get(login_of(req)) !== null;
+    return known(token(req));
   }
 
   // a browser's login: only one lets a login in, makes tokens or changes a
@@ -243,7 +267,7 @@ export namespace Owner {
         return Response.json({ ok: signed }, signed ? {} : { status: 408 });
       }
       case "/api/logout": {
-        db.query("delete from logins where hash = ?").run(login_of(req));
+        [token(req), cookie_of(req, OLD_COOKIE)].forEach((t) => db.query("delete from logins where hash = ?").run(login_hash(t)));
         return out();
       }
     }
@@ -287,7 +311,9 @@ export namespace Owner {
   }
 
   function out(): Response {
-    return new Response(null, { status: 204, headers: { "set-cookie": COOKIE + "=; Path=/; Max-Age=0" } });
+    const res = new Response(null, { status: 204 });
+    [COOKIE, OLD_COOKIE].forEach((name) => res.headers.append("set-cookie", name + "=; Path=/; Max-Age=0"));
+    return res;
   }
 
   async function confirm(req: Request): Promise<Response> {
@@ -332,7 +358,7 @@ export namespace Owner {
       }
       return page_login("That code didn't sign in. Check the code <code>monland serve login</code> printed, or run it again for a new one.", to);
     }
-    db.query("delete from logins where hash = ?").run(login_of(req));
+    [token(req), cookie_of(req, OLD_COOKIE)].forEach((t) => db.query("delete from logins where hash = ?").run(login_hash(t)));
     const fresh = random_token();
     db.query("insert into logins values (?, ?, ?)").run(hash(fresh), "a browser", Date.now());
     return new Response(null, { status: 303, headers: { location: to, "set-cookie": COOKIE + "=" + fresh + cookie(req) } });
