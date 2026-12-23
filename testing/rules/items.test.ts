@@ -52,6 +52,8 @@ test("a thought that streams in keeps its key as it lands, whatever its answer l
 
   view_hear(v, { $: "entry", kind: "mind", text: "thought one" });
   view_hear(v, { $: "live", live: [] });
+  view_hear(v, { $: "entry", kind: "mind", text: "" });
+  view_hear(v, { $: "entry", kind: "note", text: "Asked again." });
   view_hear(v, { $: "entry", kind: "mind", text: "thought two" });
   view_hear(v, { $: "entry", id: 4, kind: "reply", text: "x".repeat(5000), pages: 2 });
   view_hear(v, { $: "entry", kind: "mind", text: "thought three" });
