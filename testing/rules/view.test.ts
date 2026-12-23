@@ -133,6 +133,25 @@ test("two thoughts of one answer keep their own times, though their entries come
   expect(minds(v).map((m) => m.secs)).toEqual([3, 67]);
 });
 
+test("an entry takes its live part's place in one step: what streams in after it stays, a thought there with its time", () => {
+  const v = working();
+  const at = (time: string) => setSystemTime(new Date("2026-01-01T" + time + "Z"));
+  const said = () => [...view_body(v), ...view_tail(v)].slice(1).map((r) => (r.$ === "Mind" ? "thought " + r.secs : r.$ === "Msg" ? r.text : r.$));
+  at("10:00:00");
+  view_hear(v, { $: "delta", kind: "mind", text: "One.", fresh: true });
+  at("10:00:03");
+  view_hear(v, { $: "delta", kind: "mind", text: "Two.", fresh: true });
+  at("10:00:10");
+  view_hear(v, { $: "delta", kind: "reply", text: "Both." });
+  expect(said()).toEqual(["thought 3", "thought 7", "Both."]);
+  view_hear(v, { $: "entry", kind: "mind", text: "One.", live: [{ kind: "mind", text: "Two." }, { kind: "reply", text: "Both." }] });
+  expect(said()).toEqual(["thought 3", "thought 7", "Both."]);
+  view_hear(v, { $: "entry", kind: "mind", text: "Two.", live: [{ kind: "reply", text: "Both." }] });
+  expect(said()).toEqual(["thought 3", "thought 7", "Both."]);
+  view_hear(v, { $: "entry", id: 2, kind: "reply", text: "Both.", live: [] });
+  expect(said()).toEqual(["thought 3", "thought 7", "Both."]);
+});
+
 test("a thought's time is its own after one that ended with nothing kept: a stopped turn's, a wordless one, one asked again", () => {
   const at = (time: string) => setSystemTime(new Date("2026-01-01T" + time + "Z"));
   const stopped = working();

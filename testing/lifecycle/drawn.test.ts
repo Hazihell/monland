@@ -5,8 +5,6 @@ import { down, fake, Monhive, ROOT, SUB, tag, until } from "../rig.ts";
 
 afterAll(down);
 
-// a page of a mon's chat that draws after every message the server sends:
-// how many times each draw shows each of texts
 async function drawn(k: Monhive, texts: string[]): Promise<number[][]> {
   const v = view_new(k.mon);
   const draws: number[][] = [];
@@ -24,7 +22,6 @@ async function drawn(k: Monhive, texts: string[]): Promise<number[][]> {
   return draws;
 }
 
-// the counts of a text in the draws from the first that shows it
 function since(draws: number[][], k: number): number[] {
   const all = draws.map((draw) => draw[k]);
   return [...new Set(all.slice(all.findIndex((n) => n > 0)))];

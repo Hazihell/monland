@@ -25,7 +25,7 @@ import { SEARCHES, tool_def, Tools, type MonTools, type Ran } from "../tools/too
 import { ACTIVE, type Answer, type Api, type Client as Says, type FromDevice as Wired, IDLE, type Live, type MonRow, type Part, type Posted as Posts, type Queued, type Server as Out, type SubmonRow, SUMMARIES, type Sums, type TodoItem, type Meter, type Wait } from "../../protocol/app.ts";
 import { IMAGES } from "../../lib/media.ts";
 import { limit_note } from "../../lib/time.ts";
-import { live_push } from "../../lib/live.ts";
+import { live_land, live_push } from "../../lib/live.ts";
 import * as Http from "../http/http.ts";
 import * as config from "../config/config.ts";
 import { err_stack, err_why } from "../../lib/err.ts";
@@ -472,7 +472,7 @@ function ending(chat: Chat): void {
 
 function finish(chat: Chat): void {
   chat.fresh = true;
-  live(chat, []);
+  live(chat);
   phone(chat, true);
   after(chat);
   change(chat);
@@ -730,7 +730,7 @@ function behind(chat: Chat, step: () => void, showing: Live): void {
     return;
   }
   run.later.push({ before, step, live: showing, n: SEQ.n++ });
-  live(chat, waiting(chat));
+  live(chat);
 }
 
 // sent: a message the run takes from its queue, shown queued till answered (TurnCalls.sent)
@@ -763,7 +763,7 @@ function later(chat: Chat): void {
     run.later.shift()?.step();
   }
   if (run.later.length !== ran) {
-    live(chat, waiting(chat));
+    live(chat);
   }
 }
 
@@ -789,7 +789,7 @@ function put(chat: Chat, msg: Log, sent = false): Msg {
   const { i, kind, date, of, tool, from, result, signed_out } = roots[0];
   const pages = roots.length > 1 ? { pages: roots.length } : {};
   const said = Memory.call_of({ text: roots.map((r) => r.text).join(""), result });
-  all(chat, { $: "entry", id: i, kind, ...said, date, images: roots.flatMap((r) => r.images ?? []), of, tool, from, signed_out, ...pages, ...queued });
+  all(chat, { $: "entry", id: i, kind, ...said, date, images: roots.flatMap((r) => r.images ?? []), of, tool, from, signed_out, ...pages, ...queued, live: live_parts(chat) });
   if (first && real(roots[0])) {
     chat.gist = roots[0].i;
   }
@@ -818,7 +818,7 @@ function flush(chat: Chat): void {
     call.logged = true;
     put(chat, { kind: "tool", text: call.text, of, tool: call.tool }, false);
   }
-  live(chat, waiting(chat));
+  live(chat);
   later(chat);
 }
 
@@ -886,14 +886,16 @@ function on(chat: Chat, ev: Heard): void {
   const run = chat.turn;
   if (ev.$ === "Ended") {
     run.limit = null;
+    run.live = [];
     unanswered(chat);
-    live(chat, []);
     return;
   }
   if (ev.$ === "Limit") {
     return limit(chat, ev.limit);
   }
   if (ev.$ === "Again") {
+    run.live = [];
+    live(chat);
     return;
   }
   if (ev.$ === "Run") {
@@ -917,10 +919,19 @@ function on(chat: Chat, ev: Heard): void {
     }
     return;
   }
+  const land = () => {
+    if (ev.notice === true) {
+      run.live = [];
+    } else if (ev.kind !== "echo") {
+      live_land(run.live, ev.kind, ev.text);
+    }
+  };
   if (ev.kind === "tool" && ev.of !== undefined) {
+    land();
     run.calls.set(ev.of, { text: ev.text, tool: ev.text.split(" ", 1)[0], logged: false, started: ev.queued !== true, answered: false, n: SEQ.n++ });
   } else if (ev.kind === "mind") {
-    all(chat, { $: "entry", kind: ev.notice === true ? "note" : "mind", text: ev.text });
+    land();
+    all(chat, { $: "entry", kind: ev.notice === true ? "note" : "mind", text: ev.text, live: live_parts(chat) });
   } else if (ev.kind !== "user") {
     const { kind, text, of, key } = ev;
     const call = of === undefined ? undefined : run.calls.get(of);
@@ -928,6 +939,7 @@ function on(chat: Chat, ev: Heard): void {
       call.started = true;
     }
     after_write(chat, () => {
+      land();
       const pair = of === undefined ? {} : { of, tool: run.calls.get(of)?.tool };
       if (kind === "echo" && run.calls.get(of ?? "")?.logged === false) {
         push(chat, kind, text, [], undefined, pair);
@@ -935,12 +947,12 @@ function on(chat: Chat, ev: Heard): void {
         behind(chat, () => put(chat, { kind, text, ...pair, replay_key: key }, false), { kind, text });
       }
       if (of !== undefined && run.calls.delete(of)) {
-        live(chat, waiting(chat));
+        live(chat);
         later(chat);
       }
     });
   }
-  live(chat, waiting(chat));
+  live(chat);
 }
 
 function limit(chat: Chat, limit: Parked | null): void {
@@ -961,12 +973,11 @@ function ran(chat: Chat, ev: Extract<Event, { $: "Run" }>): void {
   after_write(chat, () => noted(chat, text, ev.key));
 }
 
-// the calls with no result yet, and what waits for them, in order
-function waiting(chat: Chat): Live[] {
+function live_parts(chat: Chat): Live[] {
   const run = chat.turn;
   const calls = [...run.calls].filter(([, call]) => !call.logged).map(([of, call]) => ({ n: call.n, live: { kind: "tool" as const, text: call.text, of } }));
   const later = run.later.map(({ n, live }) => ({ n, live }));
-  return [...calls, ...later].sort((a, b) => a.n - b.n).map((x) => x.live);
+  return [...calls, ...later].sort((a, b) => a.n - b.n).map((x) => x.live).concat(run.live);
 }
 
 function unanswered(chat: Chat): void {
@@ -976,8 +987,8 @@ function unanswered(chat: Chat): void {
     flush(chat);
     ids.forEach((id) => run.calls.delete(id));
     later(chat);
+    live(chat);
   });
-  live(chat, waiting(chat));
 }
 
 // the model is asked again once each call of its answer has its result
@@ -989,10 +1000,8 @@ function asks(chat: Chat, ev: Event): void {
   }
 }
 
-function live(chat: Chat, live: Live[]): void {
-  const run = chat.turn;
-  run.live = live;
-  all(chat, { $: "live", live });
+function live(chat: Chat): void {
+  all(chat, { $: "live", live: live_parts(chat) });
 }
 
 export function archived(chat: Chat): boolean {
@@ -1407,7 +1416,7 @@ function join(chat: Chat, sock: Http.PageSock, replaced?: string): void {
 function greet(chat: Chat, to: To, replaced?: string): void {
   send(to, { ...state(chat), ...(replaced === undefined ? {} : { replaced }) });
   show(chat, to);
-  send(to, { $: "live", live: chat.turn.live });
+  send(to, { $: "live", live: live_parts(chat) });
 }
 
 // \u003c for <, which could end the script element they are in
