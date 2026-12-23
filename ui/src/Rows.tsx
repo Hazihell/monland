@@ -22,14 +22,14 @@ import { STATES, useSubmons, SubmonFace } from "./Submons.tsx";
 
 type Of<K extends View.Row["$"]> = Extract<View.Row, { $: K }>;
 
-export const useWork = create<{ open: ReadonlySet<string> }>(() => ({ open: new Set() }));
+// by mon, the calls whose run the user opened
+export const useWork = create<Record<string, ReadonlySet<number | null>>>(() => ({}));
 
-function work_toggle(id: string): void {
-  const open = new Set(useWork.getState().open);
-  if (!open.delete(id)) {
-    open.add(id);
-  }
-  useWork.setState({ open });
+function work_toggle({ lines, open }: Work): void {
+  const { mon } = useMonhive.getState();
+  const had = [...useWork.getState()[mon] ?? []];
+  const ids = lines.map((line) => line.id);
+  useWork.setState({ [mon]: new Set(open ? had.filter((id) => !ids.includes(id)) : [...had, ...ids]) });
 }
 
 const TOOLS: Record<string, Icon> = {
@@ -191,23 +191,24 @@ function Changed({ n }: { n: [number, number] }): ReactNode {
 
 const DID: Array<[string[], string, string]> = [[["shell"], "ran", "command"], [["write", "edit"], "edited", "file"], [["read"], "read", "file"], [["search", "zoom"], "looked back", "time"]];
 
-// what a run of calls did, by its two largest kinds, the rest counted
-function did(lines: Array<Of<"Line">>): string {
+// what a run did, by its calls' two largest kinds, the rest counted, then
+// its thoughts
+function did({ lines, thoughts }: Work): string {
   const count = (names: string[]) => lines.filter((l) => names.includes(l.call.name)).length;
   const said = DID.map(([names, verb, thing]) => [count(names), verb, thing] as const).filter(([n]) => n > 0).sort((a, b) => b[0] - a[0]).slice(0, 2);
   const rest = lines.length - said.reduce((sum, [n]) => sum + n, 0);
-  const all = [...said.map(([n, verb, thing]) => verb + " " + n + " " + thing + (n === 1 ? "" : "s")), ...(rest === 0 ? [] : said.length === 0 ? ["used " + rest + " tools"] : [rest + " more"])].join(", ");
+  const all = [...said.map(([n, verb, thing]) => verb + " " + n + " " + thing + (n === 1 ? "" : "s")), ...(rest === 0 ? [] : said.length === 0 ? ["used " + rest + (rest === 1 ? " tool" : " tools")] : [rest + " more"]), ...(thoughts === 0 ? [] : ["thought " + (thoughts === 1 ? "once" : thoughts + " times")])].join(", ");
   return all.charAt(0).toUpperCase() + all.slice(1);
 }
 
 function WorkHead({ row }: { row: Work }): ReactNode {
   const sums = row.lines.map(changed).filter((n) => n !== null);
   return (
-    <TraceCollapsible open={row.open} onOpenChange={() => work_toggle(row.id)}>
+    <TraceCollapsible open={row.open} onOpenChange={() => work_toggle(row)}>
       <TraceCollapsibleTrigger className="min-h-11">
         <TraceLine>
           <TraceIcon><TerminalWindowIcon /></TraceIcon>
-          <TraceTitle>{did(row.lines)}</TraceTitle>
+          <TraceTitle className="whitespace-normal">{did(row)}</TraceTitle>
           {sums.length === 0 ? null : <Changed n={[sums.reduce((sum, n) => sum + n[0], 0), sums.reduce((sum, n) => sum + n[1], 0)]} />}
           {row.lines.some(failed) ? <XCircleIcon weight="fill" className="size-4 shrink-0 text-bad" aria-label="A call failed" /> : null}
         </TraceLine>
@@ -295,7 +296,7 @@ function same(a: { item: Item; rise: boolean }, b: { item: Item; rise: boolean }
     return x.id === y.id && x.n === y.n && x.msgs === y.msgs;
   }
   if (x.$ === "Work" && y.$ === "Work") {
-    return x.id === y.id && x.open === y.open && x.lines.length === y.lines.length && x.lines.at(-1)?.echo === y.lines.at(-1)?.echo;
+    return x.id === y.id && x.open === y.open && x.lines.length === y.lines.length && x.thoughts === y.thoughts && x.lines.at(-1)?.echo === y.lines.at(-1)?.echo;
   }
   return x === y;
 }

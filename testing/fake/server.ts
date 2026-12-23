@@ -5,7 +5,7 @@ import { CASES, type Kind, type Vendor } from "./cases.ts";
 
 export type Order =
   | { what: "reply"; text: string; think?: string; used?: Used }
-  | { what: "tool"; calls: Array<[string, unknown]>; pace?: number }
+  | { what: "tool"; calls: Array<[string, unknown]>; think?: string; pace?: number }
   | { what: "error"; kind: Kind; reset: number }
   | { what: "stall"; ms: number }
   | { what: "cut" };
@@ -585,12 +585,14 @@ async function model(req: Request, vendor: Vendor, url: URL): Promise<Response> 
   // the calls a script makes, in order, as a model in code mode writes it,
   // each one's result (or what it threw) printed
   const script = (calls: Array<[string, unknown]>) => calls.map(([n, input]) => "try { text(await tools." + scripted(n) + "(" + JSON.stringify(input) + ")); } catch (e) { text(String(e)); }").join("\n");
+  const thought = (order.what === "reply" || order.what === "tool") && order.think !== undefined ? [{ think: order.think }] : [];
   const blocks: Sent["blocks"] = compacting ? [{ summary: summed(latest) }] : order.what === "tool"
     ? [
+      ...thought,
       ...(order.calls.some(([n]) => scripted(n) !== undefined) ? [{ id: id("call_"), name: "exec", json: script(order.calls.filter(([n]) => scripted(n) !== undefined)), free: true }] : []),
       ...order.calls.filter(([n]) => scripted(n) === undefined).map(block),
     ]
-    : [...(order.what === "reply" && order.think !== undefined ? [{ think: order.think }] : []), { text: order.what === "reply" ? order.text : "ok" }];
+    : [...thought, { text: order.what === "reply" ? order.text : "ok" }];
   const sent: Sent = { blocks, stall: order.what === "stall" ? order.ms : 0, cut: order.what === "cut", pace: order.what === "tool" ? order.pace ?? 0 : 0 };
   const used = order.what === "reply" && order.used !== undefined ? order.used : cache(got.segs, got.marks, claude ? 20 : Infinity);
   return claude ? anthropic(vendor, name, sent, used) : openai(vendor, name, sent, used);

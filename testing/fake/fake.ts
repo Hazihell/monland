@@ -6,7 +6,8 @@ import { CONTROL, type Order } from "./server.ts";
 const USE = `fake reply "text"              the next call streams this text
 fake reply --think "t" "text"  the same after 5 s of thinking, then its text "t" ("" for none)
 fake tool NAME 'JSON' [...]    the next call asks for these tools; --pace 2s: each after the one before
-                               by that long, as Claude Code passes each on once it is written
+                               by that long, as Claude Code passes each on once it is written;
+                               --think "t": after a thought, as a reply's
 fake error KIND [--reset 5m]   the next call fails: prompt-too-long, overloaded, rate-limit, usage-limit, auth-expired, no-model
 fake stall 60s | fake cut      the next stream hangs that long, or drops halfway
 fake models VENDOR 'JSON'      the models a vendor lists from now on: ids, or null for a list that fails
@@ -34,10 +35,11 @@ function flag(args: string[], name: string): string | undefined {
 }
 
 function order(what: string | undefined, args: string[], reset: string | undefined): Order {
+  const think = flag(args, "--think");
+  const thought = think === undefined ? {} : { think };
   switch (what) {
     case "reply": {
-      const think = flag(args, "--think");
-      return { what, text: args.join(" "), ...(think === undefined ? {} : { think }) };
+      return { what, text: args.join(" "), ...thought };
     }
     case "tool": {
       const pace = flag(args, "--pace");
@@ -45,7 +47,7 @@ function order(what: string | undefined, args: string[], reset: string | undefin
       for (let k = 0; k < args.length; k += 2) {
         calls.push([args[k], JSON.parse(args[k + 1] ?? "{}")]);
       }
-      return { what, calls, ...(pace === undefined ? {} : { pace: span(pace) }) };
+      return { what, calls, ...thought, ...(pace === undefined ? {} : { pace: span(pace) }) };
     }
     case "error": {
       const kind = KINDS.find((k) => k === args[0]);

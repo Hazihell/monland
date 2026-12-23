@@ -1,10 +1,11 @@
 import type * as View from "./view.ts";
 
 type Line = Extract<View.Row, { $: "Line" }>;
+type Mind = Extract<View.Row, { $: "Mind" }>;
 
-// a run of finished tool calls, shown as one line saying what was done:
-// opened, its calls follow it one by one
-export type Work = { $: "Work"; id: string; lines: Line[]; open: boolean };
+// a run of finished tool calls and thoughts, shown as one line saying what
+// was done: opened, they follow it one by one
+export type Work = { $: "Work"; id: string; lines: Line[]; thoughts: number; open: boolean };
 
 // the timeline's items: an opened fold's rows come flat after its head,
 // one level deeper, so a long opened fold is drawn row by row as any other
@@ -12,10 +13,26 @@ export type Item = { key: string; depth: number; row: View.Row | Work };
 
 const RUN = 2;
 
-// after: the counts of the keys of the items before these, which a key
-// made here goes on from
-export function items_of(rows: View.Row[], open: ReadonlySet<string>, after?: Map<string, number>): { items: Item[]; seen: Map<string, number> } {
-  const seen = new Map(after);
+// run: the run the rows end in, left out of items, as what streams in may
+// join it; seen: the counts of the items' keys
+type Stored = { items: Item[]; seen: ReadonlyMap<string, number>; run: View.Row[] };
+
+// open: the calls whose run is open
+export function items_of(rows: View.Row[], open: ReadonlySet<number | null>): Stored {
+  const at = rows.findLastIndex((row) => !done(row)) + 1;
+  const seen = new Map<string, number>();
+  return { items: items_made(rows.slice(0, at), open, seen), seen, run: rows.slice(at) };
+}
+
+export function items_live(tail: View.Row[], open: ReadonlySet<number | null>, stored: Stored): Item[] {
+  return items_made([...stored.run, ...tail], open, new Map(stored.seen));
+}
+
+function done(row: View.Row | undefined): row is Line | Mind {
+  return (row?.$ === "Line" && row.phase === undefined) || (row?.$ === "Mind" && !row.going);
+}
+
+function items_made(rows: View.Row[], open: ReadonlySet<number | null>, seen: Map<string, number>): Item[] {
   const out: Item[] = [];
   const key = (base: string) => {
     const n = seen.get(base) ?? 0;
@@ -29,14 +46,16 @@ export function items_of(rows: View.Row[], open: ReadonlySet<string>, after?: Ma
   const walk = (list: View.Row[], depth: number) => {
     for (let k = 0; k < list.length; k++) {
       const row = list[k];
-      const run: Line[] = [];
-      for (let next = list[k + run.length]; next?.$ === "Line" && next.phase === undefined; next = list[k + run.length]) {
+      const run: Array<Line | Mind> = [];
+      for (let next = list[k]; done(next); next = list[k + run.length]) {
         run.push(next);
       }
-      if (run.length >= RUN) {
-        const id = "w" + String(run[0]?.id) + "d" + depth;
-        out.push({ key: key(id), depth, row: { $: "Work", id, lines: run, open: open.has(id) } });
-        open.has(id) && run.forEach((line) => one(line, depth + 1));
+      const lines = run.filter((part) => part.$ === "Line");
+      if (run.length >= RUN && lines.length > 0) {
+        const id = "w" + String(lines[0].id) + "d" + depth;
+        const opened = lines.some((line) => open.has(line.id));
+        out.push({ key: key(id), depth, row: { $: "Work", id, lines, thoughts: run.length - lines.length, open: opened } });
+        opened && run.forEach((part) => one(part, depth + 1));
         k += run.length - 1;
       } else {
         one(row, depth);
@@ -45,5 +64,5 @@ export function items_of(rows: View.Row[], open: ReadonlySet<string>, after?: Ma
     }
   };
   walk(rows, 0);
-  return { items: out, seen };
+  return out;
 }
