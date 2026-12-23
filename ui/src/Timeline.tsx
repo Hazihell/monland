@@ -17,6 +17,7 @@ const NEAR = 48;
 const CLOSE = 0.1;
 // px a tap may roll
 const SLOP = 10;
+const REST_MS = 250;
 
 const NONE: ReadonlySet<number | null> = new Set();
 
@@ -67,9 +68,10 @@ export function Timeline({ head }: { head: HTMLElement | null }): ReactNode {
   // the reader scrolled up from the end. The list alone follows its end again
   // once a scroll stops near it
   const [left, setLeft] = useState(false);
-  // where the end was as they last scrolled, how far down the last line then
-  // started, and which way they went
+  // where the end was as they last scrolled, how far down the last stored line
+  // then started, and which way they went
   const aim = useRef({ end: 0, line: "", at: 0, up: false });
+  const rest = useRef<ReturnType<typeof setTimeout>>(undefined);
   const bottom = useRef<HTMLDivElement>(null);
   const foot = useMemo(() => <div ref={bottom}><Cards /><div className="h-2" /></div>, []);
   const slide = useRef<Promise<void>>(undefined);
@@ -139,7 +141,7 @@ export function Timeline({ head }: { head: HTMLElement | null }): ReactNode {
   const finger = useRef({ x: 0, from: 0, y: 0 });
   const start = (line: string): number | undefined => list.current?.getState().positionByKey(line);
   const aims = () => {
-    const line = items.at(-1)?.key ?? "";
+    const line = chat.items.at(-1)?.key ?? "";
     aim.current = { end: view === null ? 0 : end_of(view), line, at: start(line) ?? 0, up: false };
   };
   const pulled = (at: EventTarget) => {
@@ -149,20 +151,29 @@ export function Timeline({ head }: { head: HTMLElement | null }): ReactNode {
       flushSync(() => setLeft(true));
     }
   };
-  // back at the end: where it was as they began to scroll down, as a reply can
-  // grow faster than they scroll, or it came up to them, as when a phone's
-  // keyboard closes. A line above that turns out taller moves it all down
-  const back_at = (el: HTMLElement): boolean => {
-    const { line, at, up } = aim.current;
-    const end = end_of(el);
-    const was = aim.current.end + (start(line) ?? at) - at;
-    return el.scrollTop >= Math.min(was, end) - 1 && (!up || end < was);
+  const rejoins = () => {
+    flushSync(() => setLeft(false));
+    void list.current?.scrollToEnd({ animated: false });
+  };
+  const goes_on = (el: HTMLElement) => {
+    // the end came up to them, as when a phone's keyboard closes. It does for
+    // a moment too as the list settles
+    rest.current = setTimeout(() => el.scrollTop > end_of(el) - 1 && rejoins(), REST_MS);
+    // the list keeps in place the first line all in view: a message that waits
+    // under a reply, which moves down as it grows
+    const first = live.some(said) ? list.current?.anchorVisibleContent({ hold: false })?.key : undefined;
+    streams.some((item) => item.key === first) && list.current?.anchorVisibleContent({ key: chat.items.at(-1)?.key });
   };
   const scrolled = () => {
     const state = list.current?.getState();
-    if (left && view !== null && back_at(view)) {
-      flushSync(() => setLeft(false));
-      void list.current?.scrollToEnd({ animated: false });
+    clearTimeout(rest.current);
+    if (left && view !== null) {
+      const { end, line, at, up } = aim.current;
+      // back where the end was as they began to scroll down, as a reply can
+      // grow faster than they scroll. A line above that turns out taller moves
+      // it down
+      const back = !up && view.scrollTop >= end + (start(line) ?? at) - at - 1;
+      back ? rejoins() : goes_on(view);
     }
     setAway(state?.isAtEnd === false);
     setAbove(higher() >= 0);

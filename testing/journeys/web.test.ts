@@ -1272,6 +1272,54 @@ test.concurrent("a finger that turns in one touch leaves a streaming reply as it
   await k.kill();
 });
 
+test.concurrent("a message that waits under a streaming reply neither carries down a reader who scrolled up nor keeps them from being back", async () => {
+  const k = await Monhive.up();
+  const page = await phone(k, true);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto(k.url + "/m/" + k.mon);
+  const view = page.locator(".talk [data-slot=message-scroller-viewport]");
+  const off = () => view.evaluate((el) => el.scrollHeight - el.clientHeight - el.scrollTop);
+  const length = () => view.evaluate((el) => el.scrollHeight);
+  const grows = async (px: number) => {
+    const from = await length();
+    await until("more of the reply", async () => await length() > from + px);
+  };
+  const t = tag();
+  await fake.next(t + ": tell", { what: "reply", text: Array.from({ length: 400 }, (_, n) => "Heron " + n + ".\n\n").join("") + t + " told" });
+  await k.tell(t + ": tell");
+  await until("a reply longer than the page", async () => await length() > 1500);
+  await k.tell("And the ponds, " + t + "?");
+  await page.getByText("And the ponds, " + t + "?").waitFor();
+  await page.mouse.move(700, 400);
+  await until("the end", async () => await off() <= 1);
+  const cdp = await page.context().newCDPSession(page);
+  const touch = (type: "touchStart" | "touchMove" | "touchEnd", ...at: number[]) => cdp.send("Input.dispatchTouchEvent", { type, touchPoints: at.map((y) => ({ x: 700, y })) });
+  await touch("touchStart", 300);
+  for (const y of [320, 340, 360, 380, 400, 370, 340, 310, 280, 250, 220]) {
+    await touch("touchMove", y);
+    await Bun.sleep(15);
+  }
+  await touch("touchEnd");
+  await grows(300);
+  await until("the end", async () => await off() <= 1);
+  await grows(300);
+  expect(await off()).toBeLessThanOrEqual(1);
+
+  const seen = await view.evaluateHandle((el) => {
+    const all: number[] = [];
+    el.addEventListener("scroll", () => all.push(el.scrollTop));
+    return all;
+  });
+  await page.mouse.wheel(0, -60);
+  await until("a step up", () => seen.evaluate((all) => all.some((at, n) => n > 0 && at < all[n - 1])));
+  const read = await view.locator("p", { hasText: /^Heron/ }).evaluateAll((all) => all.find((p) => p.getBoundingClientRect().top > 300)?.textContent ?? "");
+  const place = () => view.getByText(read, { exact: true }).evaluate((el) => Math.round(el.getBoundingClientRect().top));
+  const was = await place();
+  await grows(600);
+  expect(await place()).toBe(was);
+  await k.kill();
+});
+
 test.concurrent("a reader who goes on up with the keyboard after a small scroll isn't thrown to the chat's end by a long message drawn above", async () => {
   const k = await Monhive.up();
   const page = await phone(k, true);
