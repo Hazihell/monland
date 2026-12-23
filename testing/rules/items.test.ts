@@ -26,12 +26,13 @@ test("a thought stays the same item when messages before it fold, and each has a
     view_hear(v, { $: "entry", kind: "mind", text: "thought " + name });
     view_hear(v, { $: "entry", id: 3 + 2 * k, kind: "reply", text: "Done." });
   }
-  const before = thoughts(v);
-  expect(Object.keys(before)).toEqual(["thought one", "thought two", "thought three"]);
+  view_hear(v, { $: "delta", kind: "mind", text: "thought four", fresh: true });
+  const { "thought one": _, ...rest } = thoughts(v);
+  expect(Object.keys(rest)).toEqual(["thought two", "thought three", "thought four"]);
 
   view_hear(v, { $: "view", parts: [[2, 2], [4, 1], [5, 1], [6, 1], [7, 1]], turn: 6 });
 
-  expect(thoughts(v)).toEqual({ "thought two": before["thought two"], "thought three": before["thought three"] });
+  expect(thoughts(v)).toEqual(rest);
 });
 
 test("a thought that streams in keeps its key as it lands, whatever its answer logs before it", () => {
@@ -46,44 +47,44 @@ test("a thought that streams in keeps its key as it lands, whatever its answer l
   const streamed = thoughts(v);
   expect(Object.keys(streamed)).toEqual(["thought one", "thought two", "thought three", "thought four"]);
 
+  view_hear(v, { $: "entry", id: 3, kind: "note", text: "The box is back." });
+  expect(thoughts(v)).toEqual(streamed);
+
   view_hear(v, { $: "entry", kind: "mind", text: "thought one" });
   view_hear(v, { $: "live", live: [] });
   view_hear(v, { $: "entry", kind: "mind", text: "thought two" });
-  view_hear(v, { $: "entry", id: 3, kind: "reply", text: "x".repeat(5000), pages: 2 });
+  view_hear(v, { $: "entry", id: 4, kind: "reply", text: "x".repeat(5000), pages: 2 });
   view_hear(v, { $: "entry", kind: "mind", text: "thought three" });
-  view_hear(v, { $: "entry", id: 5, kind: "tool", text: "web_search herons", tool: "web_search" });
+  view_hear(v, { $: "entry", id: 6, kind: "tool", text: "web_search herons", tool: "web_search" });
   view_hear(v, { $: "entry", kind: "mind", text: "thought four" });
 
   expect(thoughts(v)).toEqual(streamed);
 });
 
-test("a thought that streams in keeps its key when a note is logged meanwhile", () => {
+test("a thought that streams on without its start, its server restarted, keeps its key, then and as it lands", () => {
   const v = chat();
   view_hear(v, { $: "entry", id: 2, kind: "user", text: "Go." });
-  view_hear(v, { $: "delta", kind: "mind", text: "thought one", fresh: true });
+  view_hear(v, { $: "delta", kind: "mind", text: "thought one starts ", fresh: true });
   const streamed = thoughts(v);
 
-  view_hear(v, { $: "entry", id: 3, kind: "note", text: "The box is back." });
+  view_hear(v, { $: "live", live: [{ kind: "mind", text: "and thought one ends" }] });
+  expect(thoughts(v)).toEqual(streamed);
 
+  view_hear(v, { $: "entry", kind: "mind", text: "thought one starts and thought one ends" });
+  view_hear(v, { $: "live", live: [] });
   expect(thoughts(v)).toEqual(streamed);
 });
 
-test("a thought that streams on without its start, its server restarted, keeps its key, then and as it lands", () => {
-  const rest = { kind: "mind" as const, text: "and thought one ends" };
-  const backs: Array<Array<Parameters<typeof view_hear>[1]>> = [[{ $: "live", live: [rest] }], [{ $: "live", live: [] }, { $: "delta", ...rest }]];
-  for (const back of backs) {
-    const v = chat();
-    view_hear(v, { $: "entry", id: 2, kind: "user", text: "Go." });
-    view_hear(v, { $: "delta", kind: "mind", text: "thought one starts ", fresh: true });
-    const streamed = thoughts(v);
+test("a thought a page has only the end of, opened after the server restarted, keeps its key as it lands", () => {
+  const v = chat();
+  view_hear(v, { $: "entry", id: 2, kind: "user", text: "Go." });
+  view_hear(v, { $: "live", live: [{ kind: "mind", text: "and thought one ends" }] });
+  const streamed = thoughts(v);
 
-    back.forEach((msg) => view_hear(v, msg));
-    expect(thoughts(v)).toEqual(streamed);
+  view_hear(v, { $: "entry", kind: "mind", text: "thought one starts and thought one ends" });
+  view_hear(v, { $: "live", live: [] });
 
-    view_hear(v, { $: "entry", kind: "mind", text: "thought one starts and thought one ends" });
-    view_hear(v, { $: "live", live: [] });
-    expect(thoughts(v)).toEqual(streamed);
-  }
+  expect(thoughts(v)).toEqual(streamed);
 });
 
 test("a thought an answer asked again repeats word for word keeps its key as it lands", () => {

@@ -26,7 +26,7 @@ const MOVED_AS = new RegExp("\\" + MOVED + "\\d+ s as job (\\w+), pid ", "g");
 
 // what the view holds of one mon's chat
 const CHAT = ["busy", "wait", "importing", "limit", "queue", "sent", "sums", "again", "timers", "todo", "conversation", "bg", "pick", "mcp", "skills", "parts", "turn", "nodes", "whole", "firsts", "open", "live", "thoughts", "asides"] as const;
-type Thought = { id: number; live: Live; began: number; ended: number | null };
+type Thought = { live: Live; began: number; ended: number | null };
 
 type Chat = { [K in (typeof CHAT)[number]]: View[K] };
 
@@ -290,7 +290,7 @@ function view_heard(v: View, msg: Server): Client[] {
     }
     case "delta": {
       live_push(v.live, msg.kind, msg.text, msg.fresh);
-      thoughts_time(v, msg.fresh);
+      thoughts_time(v);
       return [];
     }
     case "live": {
@@ -478,11 +478,11 @@ const THINKING: Row = { $: "Mind", id: 0, body: [], secs: null, going: true };
 // shows nothing once the model goes on without any
 function live_rows(v: View): Row[] {
   const writing = v.busy && v.wait === "";
+  let mind = minds_landed(v);
   return v.live.flatMap((l, k): Row[] => {
     const last = k === v.live.length - 1;
     if (l.kind === "mind") {
-      const thought = v.thoughts.find((t) => t.live === l);
-      return v.thinking === false || (l.text === "" && !last) ? [] : [mind_row(thought?.id ?? 0, l.text, last ? null : took(thought), last)];
+      return v.thinking === false || (l.text === "" && !last) ? [] : [mind_row(mind++, l.text, last ? null : took(v.thoughts.find((t) => t.live === l)), last)];
     }
     return view_lines(entry_rows(null, l.kind, l.text, [], undefined, undefined, l.of)).map((r): Row => {
       if (r.$ === "Line") {
@@ -493,15 +493,16 @@ function live_rows(v: View): Row[] {
   });
 }
 
-let thought_ids = 0;
+// a thought's id is how many came before it, the folded ones too
+function minds_landed(v: View): number {
+  return [...v.asides.values()].flat().filter((r) => r.$ === "Mind" && r.body.length > 0).length;
+}
 
 function mind_row(id: number, text: string, secs: number | null, going = false): Row {
   return { $: "Mind", id, body: Md.md_parse(text), secs, going };
 }
 
-// what streams first and isn't told fresh goes on with the last thought not
-// landed: a server that restarted sends only what came since
-function thoughts_time(v: View, fresh = false): void {
+function thoughts_time(v: View): void {
   const now = Date.now();
   v.live.forEach((l, k) => {
     if (l.kind !== "mind") {
@@ -509,8 +510,7 @@ function thoughts_time(v: View, fresh = false): void {
     }
     let thought = v.thoughts.find((t) => t.live === l);
     if (thought === undefined) {
-      const before = k === 0 && !fresh ? v.thoughts.at(-1) : undefined;
-      thought = { id: before?.id ?? ++thought_ids, live: l, began: now, ended: null };
+      thought = { live: l, began: now, ended: null };
       v.thoughts.push(thought);
     }
     if (k < v.live.length - 1) {
@@ -674,25 +674,15 @@ function view_entry(v: View, msg: Server & { $: "entry" }): void {
     }
   } else if (last !== undefined) {
     const at = last[0] + last[1] - 1;
-    v.asides.set(at, [...(v.asides.get(at) ?? []), msg.kind === "mind" ? mind_landed(v, msg.text) : Cap(msg.text)]);
+    v.asides.set(at, [...(v.asides.get(at) ?? []), msg.kind === "mind" ? mind_row(minds_landed(v), msg.text, thought_take(v, msg.text)) : Cap(msg.text)]);
   }
 }
 
-function mind_landed(v: View, text: string): Row {
-  const thought = thought_take(v, text);
-  return mind_row(thought?.id ?? ++thought_ids, text, took(thought));
-}
-
-function thought_take(v: View, text: string): Thought | undefined {
+function thought_take(v: View, text: string): number | null {
   // how much of the text each has: one cut off, then asked again, starts as the whole one does
   const has = v.thoughts.map((t) => (text.trim().startsWith(t.live.text.trim()) ? t.live.text.trim().length : 0));
   const most = Math.max(...has);
-  const same = most > 0 ? v.thoughts.filter((_, k) => has[k] === most) : [];
-  const thought = same.find((t) => v.live.includes(t.live)) ?? same.at(0);
-  if (thought !== undefined) {
-    v.thoughts = v.thoughts.slice(v.thoughts.indexOf(thought) + 1).filter((t) => t.id !== thought.id);
-  }
-  return thought;
+  return most > 0 ? took(v.thoughts.splice(0, has.indexOf(most) + 1).at(-1)) : null;
 }
 
 // offline shows only once this long has gone, or a reconnect has failed
