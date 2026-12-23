@@ -53,7 +53,7 @@ export type Manifest = z.infer<typeof MANIFEST>;
 
 const FRACTION = z.number().min(0).max(1);
 const PLACE = { x: FRACTION, y: FRACTION };
-const SPOT = z.object({ key: KEY, kind: z.enum(["text", "password", "email", "tel", "number"]), label: z.string().max(200), ...PLACE, w: FRACTION, h: FRACTION, focused: z.boolean().default(false) });
+const SPOT = z.object({ key: KEY, kind: z.enum(["text", "password", "email", "tel", "number"]), label: z.string().max(200), ...PLACE, w: FRACTION, h: FRACTION, focused: z.boolean().default(false), fill: z.enum(["username", "current-password", "new-password", "one-time-code"]).optional() });
 
 const BLOCK = z.discriminatedUnion("$", [
   z.object({ $: z.literal("text"), text: TEXT }),

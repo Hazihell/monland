@@ -168,7 +168,7 @@ function Typing({ block, spot, did, className, ...rest }: { block: Block; spot?:
       {...rest}
       type={kind === "password" ? "password" : "text"}
       inputMode={MODES[kind]}
-      autoComplete="off"
+      autoComplete={spot?.fill ?? "off"}
       autoCapitalize="off"
       autoCorrect="off"
       spellCheck={false}

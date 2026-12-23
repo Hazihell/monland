@@ -313,7 +313,7 @@ test.concurrent("a live picture takes taps, drags, scrolls and typed text, each 
   const k = await Monland.up();
   await installed(k, "viewer");
   const page = await open(k, "/m/" + k.mon, DESK);
-  const spot = { key: "name", kind: "text" as const, label: "Name", x: 0.1, y: 0.1, w: 0.5, h: 0.2, focused: false };
+  const spot = { key: "name", kind: "text" as const, label: "Name", x: 0.1, y: 0.1, w: 0.5, h: 0.2, focused: false, fill: "username" as const };
   await shows(k, "viewer", { title: "Page", blocks: [{ $: "text", text: "line\n\n".repeat(80) }, { $: "live", width: 400, height: 300, takes: ["tap", "drag", "scroll", "text", "key"], spots: [spot] }] });
   const live = page.getByRole("group", { name: "Page, live" });
   await live.locator("img").waitFor();
