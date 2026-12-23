@@ -1062,6 +1062,13 @@ test.concurrent("a mon's thinking is one line that says it goes on, then how lon
   expect(await page.getByText(t + " weighs option 8.").count()).toBe(0);
   await line.tap();
   await page.getByText(t + " weighs option 8.").waitFor();
+  // the chat holds its end, so the line slides up as the thought opens
+  const top = () => line.evaluate((el) => el.getBoundingClientRect().top);
+  await until("the line still", async () => {
+    const was = await top();
+    await Bun.sleep(250);
+    return await top() === was;
+  });
   await line.tap();
   await page.getByText(t + " weighs option 8.").waitFor({ state: "detached" });
   await k.kill();
