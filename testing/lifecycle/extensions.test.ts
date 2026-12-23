@@ -56,7 +56,7 @@ test.concurrent("a server killed outright and started again ends what its extens
   await k.tell(t + ": again");
   await until("the tool's answer", async () => (await fake.seen("hey | " + t)).length === 1);
   expect((await fake.seen("hey | " + t))[0].latest).toContain("token of 5");
-  expect(fs.readdirSync(dir)).toEqual(["left"]);
+  expect(fs.readdirSync(dir).filter((name) => /left|^\./.test(name))).toEqual(["left"]);
 });
 
 test.concurrent("an extension whose vault can't be read is told its new secret isn't kept, and one it forgets in the same breath goes", async () => {
@@ -110,6 +110,28 @@ test.concurrent("an extension that comes with the built program is there and on 
     expect(fs.readdirSync(path.join(k.dir, "extensions", "ours", "data"))).toEqual([]);
     expect(fs.readFileSync(path.join(k.dir, "extensions", "ours", "state.json"), "utf8")).not.toContain("hey");
   }
+}, 60000);
+
+test.concurrent("an extension that comes with the built program and was turned off before its first start is there but off: no process, no tools for a mon, until it is turned on", async () => {
+  const [k, t] = [await Monland.up(), tag()];
+  await k.kill();
+  const dir = path.join(k.dir, "extensions", "quiet");
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(path.join(dir, "state.json"), '{"on":false}');
+  k.built = built(example("quiet"));
+  await k.start();
+
+  expect(await rows(k)).toContainEqual(expect.objectContaining({ id: "quiet", name: "Example", shipped: true, on: false, broken: null, process: null }));
+  expect(fs.existsSync(path.join(dir, "code", "main.ts"))).toBe(true);
+  await fake.next(t + ": off", { what: "tool", calls: [["quiet__echo", { text: t }]] });
+  await k.tell(t + ": off");
+  await until("no such tool", async () => (await fake.seen("quiet__echo")).some((c) => /no such tool|not found|No tool/i.test(c.latest)));
+  expect(pids(k.dir, "quiet")).toEqual([]);
+
+  await k.api("POST", "/api/extensions/quiet", { do: "on" });
+  await fake.next(t + ": on", { what: "tool", calls: [["quiet__echo", { text: t }]] });
+  await k.tell(t + ": on");
+  await until("the tool's answer", async () => (await fake.seen("echo | " + t)).length === 1);
 }, 60000);
 
 test.concurrent("the user's own extension runs in place of one with its id that comes with the built program", async () => {

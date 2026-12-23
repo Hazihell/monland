@@ -84,7 +84,7 @@ export namespace Extensions {
 
   export const TOOL = tool_def({
     name  : "extension",
-    info  : "Monland's extensions: programs on the server's computer that add tools for you and your submons, cards in the chat, settings and background work. list: what is installed, and how each does. guide: how to write one; read it first. install: url, a git repo's, or a repo's full path on the server's computer, which goes live at once (the user is asked about a repo from elsewhere). update: fetch and run its newest commit. log: an extension's latest lines. off, on. remove: its settings, saved secrets and data go too, so the user is asked if it has secrets; off keeps them. One that comes with Monland is updated with it, and stays listed, off, when removed. Its tools are yours from your next turn.",
+    info  : "Monland's extensions: programs on the server's computer that add tools for you and your submons, cards in the chat, settings and background work. list: what is installed, and how each does. guide: how to write one; read it first. install: url, a git repo's, or a repo's full path on the server's computer, which goes live at once (the user is asked about a repo from elsewhere). update: fetch and run its newest commit. log: an extension's latest lines. off, on. remove: its settings, saved secrets and data go too, so the user is asked if it has secrets or comes with Monland; off keeps them. One that comes with Monland is updated with it, and stays listed, off, when removed. Its tools are yours from your next turn.",
     input : z.object({ action: z.enum(["list", "guide", "install", "update", "log", "off", "on", "remove"]), id: z.string().optional().describe("Which extension, but for list, guide and install."), url: z.string().optional().describe("For install.") }),
     who   : ["mon"],
     needs : ["manage"],
@@ -105,7 +105,8 @@ export namespace Extensions {
         return said(text.text());
       }
       const kept = [p.ext.state.sealed, p.ext.state.saved].flatMap(Object.keys).length;
-      const no = action === "remove" && kept > 0 ? await Asks.once(call.tools, { extension: p.ext.id, mon: call.who, for: "remove", text: "Remove the extension " + p.ext.id + "? The secrets it keeps (" + kept + ") go too.", input: [], scope: p.ext.id }, call.signal) : null;
+      const text = shipped(p) ? "Delete all the extension " + p.ext.id + " keeps, its settings and secrets too, and turn it off?" : "Remove the extension " + p.ext.id + "? The secrets it keeps (" + kept + ") go too.";
+      const no = action === "remove" && (kept > 0 || shipped(p)) ? await Asks.once(call.tools, { extension: p.ext.id, mon: call.who, for: "remove", text, input: [], scope: p.ext.id }, call.signal) : null;
       return no === null ? answered(await CHANGE[action](call.tools, p)) : failed(no);
     },
   });

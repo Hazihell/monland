@@ -104,7 +104,7 @@ function Saved({ x, forget }: { x: ExtensionRow; forget: (name: string) => void 
 function Allowed({ x, revoke }: { x: ExtensionRow; revoke: (a: Allow) => void }): ReactNode {
   return (
     <div>
-      <FieldTitle>Always allowed</FieldTitle>
+      <FieldTitle>Always allowed, for all your mons</FieldTitle>
       <ul>
         {x.allows.map((a) => (
           <Item key={a.for + " " + a.scope} size="xs" className="flex-nowrap px-0" render={<li />}>

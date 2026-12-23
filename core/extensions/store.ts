@@ -30,20 +30,20 @@ const ENV = process.platform === "win32"
   ? ["APPDATA", "HOMEDRIVE", "HOMEPATH", "LOCALAPPDATA", "PATH", "PATHEXT", "PROCESSOR_ARCHITECTURE", "PROGRAMFILES", "SYSTEMDRIVE", "SYSTEMROOT", "TEMP", "TMP", "USERNAME", "USERPROFILE"]
   : ["HOME", "LOGNAME", "PATH", "SHELL", "TERM", "USER", "LANG", "LC_ALL", "LC_CTYPE", "TZ", "TMPDIR", "XDG_CACHE_HOME", "XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_RUNTIME_DIR", "XDG_STATE_HOME", "DISPLAY", "WAYLAND_DISPLAY", "XAUTHORITY", "DBUS_SESSION_BUS_ADDRESS", "NODE_EXTRA_CA_CERTS"];
 
+// a file with on alone, put there before the first start, turns one that
+// comes with Monland off
 const STATE = z.object({
-  url      : z.string(),
-  commit   : z.string(),
+  url      : z.string().default(MONLAND),
+  commit   : z.string().default(""),
   on       : z.boolean(),
-  settings : z.record(z.string(), z.union([z.string(), z.number(), z.boolean()])),
-  sealed   : z.record(z.string(), z.string()),
-  saved    : z.record(z.string(), z.object({ box: z.string(), guarded: z.boolean() })),
-  allows   : z.array(z.object({ for: z.enum(["password", "send", "secret"]), scope: z.string(), at: z.number() })),
+  settings : z.record(z.string(), z.union([z.string(), z.number(), z.boolean()])).default({}),
+  sealed   : z.record(z.string(), z.string()).default({}),
+  saved    : z.record(z.string(), z.object({ box: z.string(), guarded: z.boolean() })).default({}),
+  allows   : z.array(z.object({ for: z.enum(["password", "send", "secret"]), scope: z.string(), at: z.number() })).default([]),
 });
 type State = z.infer<typeof STATE>;
 
 type Code = { manifest: Manifest; inputs: Map<string, z.ZodObject> };
-
-const NEW_STATE: Omit<State, "url" | "commit"> = { on: true, settings: {}, sealed: {}, saved: {}, allows: [] };
 
 export type Extension = { id: ExtensionId; dir: string; code: string; state: State; program: Code | string };
 
@@ -106,9 +106,10 @@ export namespace Store {
     const dir = path.join(DIR, own.id);
     if (!fs.existsSync(dir)) {
       const made = fresh();
-      keep(made, { ...NEW_STATE, url: MONLAND, commit: "" });
+      keep(made, STATE.parse({ on: true }));
       fs.renameSync(made, dir);
     }
+    fs.mkdirSync(path.join(dir, "data"), { recursive: true, mode: 0o700 });
     const state = state_in(dir);
     if (state !== null && state.url !== MONLAND) {
       console.log("monland: the extension " + own.id + " of " + state.url + " runs in place of the one that comes with Monland");
@@ -181,9 +182,10 @@ export namespace Store {
     const id = fetched.program.manifest.id;
     const dir = path.join(DIR, id);
     if (fs.existsSync(dir)) {
-      return state_in(dir) === null ? "An extension " + id + " whose state.json can't be read is in " + dir + ": repair it or delete that folder." : "There is an extension " + id + " here already: update it, or remove it first.";
+      const state = state_in(dir);
+      return state === null ? "An extension " + id + " whose state.json can't be read is in " + dir + ": repair it or delete that folder." : state.url === MONLAND ? "The extension " + id + " comes with Monland: give yours another id." : "There is an extension " + id + " here already: update it, or remove it first.";
     }
-    const state = { ...NEW_STATE, url, commit: fetched.commit };
+    const state = STATE.parse({ on: true, url, commit: fetched.commit });
     keep(fetched.dir, state);
     fs.renameSync(fetched.dir, dir);
     return { id, dir, code: path.join(dir, "code"), state, program: fetched.program };
@@ -218,7 +220,7 @@ export namespace Store {
 
   // what one that comes with Monland has in place of a remove
   export function clear(ext: Extension): void {
-    save(ext, { ...NEW_STATE, on: false });
+    save(ext, STATE.parse({ on: false, commit: ext.state.commit }));
     const gone = fresh();
     fs.renameSync(path.join(ext.dir, "data"), path.join(gone, "code"));
     fs.mkdirSync(path.join(ext.dir, "data"), { mode: 0o700 });
