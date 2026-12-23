@@ -1149,6 +1149,77 @@ test.concurrent("a reader who scrolls up as a reply streams in, by a notch or a 
   await k.kill();
 });
 
+test.concurrent("a reader back at the chat's end, by a notch or by their own message after a small scroll up, has the next message in view", async () => {
+  const k = await Monhive.up();
+  const page = await phone(k, true);
+  await page.goto(k.url + "/m/" + k.mon);
+  const view = page.locator(".talk [data-slot=message-scroller-viewport]");
+  const off = () => view.evaluate((el) => Math.round(el.scrollHeight - el.clientHeight - el.scrollTop));
+  const says = async (text: string) => {
+    const t = tag();
+    await fake.next(text + t, { what: "reply", text: t + " told" });
+    await k.tell(text + t);
+    await page.getByText(t + " told").first().waitFor();
+    await page.getByRole("button", { name: "Stop", exact: true }).waitFor({ state: "detached" });
+    return await off();
+  };
+  await says("A line about herons.\n".repeat(60));
+  await page.mouse.move(200, 400);
+  const notch = async (px: number, to: number) => {
+    await page.mouse.wheel(0, px);
+    await until("scrolled", async () => await off() === to);
+    await Bun.sleep(300);
+  };
+
+  await notch(-40, 40);
+  await notch(40, 0);
+  expect(await says("A line about ponds.\n".repeat(20))).toBe(0);
+  await notch(-40, 40);
+  expect(await says("A line about reeds.\n".repeat(20))).toBe(0);
+  await k.kill();
+});
+
+test.concurrent("the way down lands from under an open message box with motion reduced, and glides to the end of a reply that streams in without", async () => {
+  const k = await Monhive.up();
+  const page = await phone(k, true);
+  await page.goto(k.url + "/m/" + k.mon);
+  const view = page.locator(".talk [data-slot=message-scroller-viewport]");
+  const off = () => view.evaluate((el) => Math.round(el.scrollHeight - el.clientHeight - el.scrollTop));
+  const t = tag();
+  await fake.next(t + ": tell", { what: "reply", text: "A paragraph about herons.\n\n".repeat(400) + t + " told" });
+  await k.tell(t + ": tell");
+  await until("a reply longer than two pages", async () => await view.evaluate((el) => el.scrollHeight) > 2500);
+  await page.mouse.move(200, 400);
+  const down = page.getByRole("button", { name: "Latest messages" });
+
+  await page.mouse.wheel(0, -500);
+  await until("far above", async () => await off() >= 500);
+  const between = await view.evaluateHandle((el) => {
+    const all = new Set<number>();
+    const tick = () => {
+      if (el.scrollHeight - el.clientHeight - el.scrollTop > 1) {
+        all.add(el.scrollTop);
+        requestAnimationFrame(tick);
+      }
+    };
+    tick();
+    return all;
+  });
+  await down.dispatchEvent("click");
+  await until("the end", async () => await off() <= 1);
+  expect(await between.evaluate((all) => all.size)).toBeGreaterThan(5);
+  await page.getByRole("button", { name: "Stop", exact: true }).tap();
+  await page.getByRole("button", { name: "Stop", exact: true }).waitFor({ state: "detached" });
+
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.mouse.wheel(0, -700);
+  await until("far above", async () => await off() >= 700);
+  await page.getByRole("textbox", { name: "Message Monhive" }).focus();
+  await down.tap();
+  await until("the end", async () => await off() <= 1);
+  await k.kill();
+});
+
 test.concurrent("a thought and a call join the line of the calls and thoughts before them, which the owner has open, and it stays open and in place, live and once the turn is over", async () => {
   const k = await Monhive.up();
   const t = tag();
