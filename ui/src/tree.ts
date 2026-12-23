@@ -144,7 +144,7 @@ let which: Which = "TREE";
 const heads = [...head.children] as HTMLElement[], cols = [...pane.children] as HTMLElement[], em = parseFloat(getComputedStyle(tree).fontSize), G = .75 * em, Y = .2 * em;
 const HL = 1.5 * 13, HM = .7 * 13, PB = .7 * em, calm = matchMedia("(prefers-reduced-motion: reduce)");
 const HC = 2 + HM + HL + .2 * 13 + 3 * 1.55 * em + PB + 1;
-tree.style.setProperty("--card", HC + "px");
+tree.style.setProperty("--tree-card", HC + "px");
 const T = B.length - 1, vt = Math.max(-1, ...V.map((p) => p[0])), seen = new Set(V.map((p) => p.join(".")));
 const has = (l: number, i: number) => (l < 0 ? i < N : B[l][i] === "1"), at = (l: number, i: number) => i * 2 ** Math.max(0, l), len = (l: number) => 2 ** Math.max(0, l);
 const note = document.createElement("p");

@@ -7,6 +7,8 @@ import type { SignInLine as Line } from "../../protocol/app.ts";
 import { post } from "../../lib/post.ts";
 import { DAY, moment_said } from "../../lib/time.ts";
 import { api } from "./api.ts";
+import { Group, Row } from "./Form.tsx";
+import { Button, buttonVariants, FieldDescription, FieldError, Input } from "./kit/kit.ts";
 
 type Step =
   | { $: "closed" }
@@ -48,26 +50,26 @@ export function useSigning(place: string): boolean {
 export function SignIn({ whose, place }: { whose: Whose; place: string }): ReactNode {
   const step = useSteps((s) => s[place] ?? CLOSED);
   if (step.$ === "closed" || step.$ === "starting") {
-    return <div className="signin"><button type="button" className="pillbtn small go" disabled={step.$ === "starting"} onClick={() => void start(whose, place)}>Sign in</button></div>;
+    return <div><Button size="sm" disabled={step.$ === "starting"} onClick={() => void start(whose, place)}>Sign in</Button></div>;
   }
   if (step.$ === "done") {
-    return <div className="signin"><p className="text-ok" role="status"><CheckCircleIcon size={18} weight="fill" /> Signed in</p></div>;
+    return <p className="flex items-center gap-1.5 text-sm font-medium text-ok" role="status"><CheckCircleIcon size={18} weight="fill" /> Signed in</p>;
   }
   if (step.$ === "failed") {
     return (
-      <div className="signin">
-        <p className="text-bad" role="alert">{step.why}</p>
-        <button type="button" className="pillbtn small" onClick={() => void start(whose, place)}>Try again</button>
+      <div className="grid justify-items-start gap-2">
+        <FieldError>{step.why}</FieldError>
+        <Button variant="secondary" size="sm" onClick={() => void start(whose, place)}>Try again</Button>
       </div>
     );
   }
   return (
-    <form className="signin" onSubmit={(ev) => { ev.preventDefault(); void send(place, step); }}>
-      <a className="pillbtn small" href={step.url} target="_blank" rel="noreferrer">Open the sign-in page <ArrowSquareOutIcon size={16} /></a>
-      <small>Sign in there, then paste the code it shows.</small>
-      <div className="flex gap-2">
-        <input className="field" aria-label="The code" placeholder="Code" autoComplete="off" spellCheck={false} value={step.code} disabled={step.sending} onChange={(ev) => step_set(place, { ...step, code: ev.target.value })} />
-        <button type="submit" className="pillbtn small go" disabled={step.sending || step.code.trim() === ""}>{step.sending ? "Signing in…" : "Sign in"}</button>
+    <form className="grid justify-items-start gap-2" onSubmit={(ev) => { ev.preventDefault(); void send(place, step); }}>
+      <a className={buttonVariants({ variant: "secondary", size: "sm" })} href={step.url} target="_blank" rel="noreferrer">Open the sign-in page <ArrowSquareOutIcon /></a>
+      <FieldDescription>Sign in there, then paste the code it shows.</FieldDescription>
+      <div className="flex w-full max-w-md items-center gap-2">
+        <Input className="font-mono pointer-coarse:h-11" aria-label="The code" placeholder="Code" autoComplete="off" spellCheck={false} value={step.code} disabled={step.sending} onChange={(ev) => step_set(place, { ...step, code: ev.target.value })} />
+        <Button type="submit" disabled={step.sending || step.code.trim() === ""}>{step.sending ? "Signing in…" : "Sign in"}</Button>
       </div>
     </form>
   );
@@ -105,10 +107,9 @@ function Account({ line }: { line: Line }): ReactNode {
     }
   }, [line, key]);
   return (
-    <div className="set">
-      <span>{line.label}<small className={due ? "text-bad warn" : undefined}>{due ? <WarningIcon size={16} weight="fill" /> : null}{said(line.state)}</small></span>
+    <Row name={line.label} about={<span className={due ? "flex items-start gap-1.5 text-destructive" : undefined}>{due ? <WarningIcon className="mt-0.75 size-4 shrink-0" weight="fill" /> : null}{said(line.state)}</span>}>
       {shown || due ? <SignIn whose={line} place={key} /> : null}
-    </div>
+    </Row>
   );
 }
 
@@ -121,10 +122,5 @@ export function SignIns(): ReactNode {
   if (lines === null || lines.length === 0) {
     return null;
   }
-  return (
-    <>
-      <h2 className="label">Sign-ins</h2>
-      {lines.map((line) => <Account key={key_of(line)} line={line} />)}
-    </>
-  );
+  return <Group title="Sign-ins">{lines.map((line) => <Account key={key_of(line)} line={line} />)}</Group>;
 }

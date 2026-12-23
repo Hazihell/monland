@@ -1,11 +1,15 @@
-import { HandPalmIcon, PlayIcon, SidebarSimpleIcon, XIcon } from "@phosphor-icons/react";
+import { HandPalmIcon, PlayIcon, SidebarSimpleIcon } from "@phosphor-icons/react";
 import { createRootRoute, createRoute, createRouter, lazyRouteComponent, Link, Outlet, useLocation, useMatches, useNavigate, useRouter } from "@tanstack/react-router";
-import { Fragment, lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
+import { cn } from "cn";
+import { Fragment, lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState, type ComponentProps, type ReactNode } from "react";
+import { Blank } from "./Blank.tsx";
 import { Avatar, Face, look_of } from "./Avatar.tsx";
 import { Composer } from "./Composer.tsx";
+import { Hint } from "./Hint.tsx";
+import { Badge, Button, buttonVariants, DropdownMenu, DropdownMenuTrigger, Empty, EmptyDescription, EmptyMedia, Input, Spinner, Toaster, toast, TooltipProvider } from "./kit/kit.ts";
+import { useMedia } from "./media.ts";
 import { intro_end, MOODS, mood_of, noted, show, useMonhive, welcomed } from "./monhive.ts";
 import { Back, steps_of, turn, TURNS, useBack, useEdgeBack, useStep } from "./Back.tsx";
-import { useLeaving } from "./leaving.ts";
 import { Mons, Memory, Running, Todo, usePop } from "./Pages.tsx";
 import { Menu, Panel, useGoing } from "./Panel.tsx";
 import { list_set, panel_set, usePrefs } from "./prefs.ts";
@@ -22,6 +26,7 @@ const Settings  = lazyRouteComponent(() => import("./Settings.tsx"), "Settings")
 const SubmonPage  = lazyRouteComponent(() => import("./Submon.tsx"), "SubmonPage");
 
 const NOTE = 6000;
+const HINT_DELAY = 500;
 // the face over a chat, in px: .isl's height
 const FACE = 76;
 // the intro's two scenes, then its fade
@@ -31,36 +36,31 @@ const FADE = 600;
 function SignIn(): ReactNode {
   return (
     <form className="m-auto flex w-full max-w-sm flex-col items-start gap-3 p-6" method="post" action="/auth">
-      <div className="-ml-[11.375px]"><Face picture="logo" id="" size={104} /></div>
+      <div className="-ml-2.75"><Face picture="logo" id="" size={104} /></div>
       <h1 className="text-4xl font-extrabold tracking-tight">Sign in</h1>
       <p className="text-mid text-pretty">This Monhive server is private. Run{"\u00a0"}<code className="font-mono text-[0.84em] whitespace-nowrap">monhive serve login</code> on the computer it runs on, and type the code it prints here.</p>
       <input type="hidden" name="to" value={location.pathname} />
-      <input className="field font-mono text-xl tracking-[0.3em] placeholder:font-sans placeholder:text-base placeholder:tracking-normal" name="code" inputMode="numeric" autoComplete="one-time-code" autoFocus aria-label="Sign-in code" placeholder="6-digit code" />
-      <button type="submit" className="pillbtn go w-full">Sign in</button>
+      <Input className="h-12 rounded-4xl px-4 font-mono text-xl tracking-[0.3em] placeholder:font-sans placeholder:text-base placeholder:tracking-normal" name="code" inputMode="numeric" autoComplete="one-time-code" autoFocus aria-label="Sign-in code" placeholder="6-digit code" />
+      <Button type="submit" size="lg" className="h-12 w-full">Sign in</Button>
     </form>
   );
 }
 
 function Wait(): ReactNode {
-  return <div className="relative flex-1"><p className="wait below" role="status" aria-label="Loading"><i /><i /><i /></p></div>;
+  return <div className="relative flex-1"><Spinner className="absolute inset-x-0 top-[calc(var(--head-top)+6.75rem)] mx-auto text-muted-foreground" /></div>;
 }
 
-function Note(): ReactNode {
+function Note(): null {
   const banner = useMonhive((s) => s.banner);
   useEffect(() => {
-    const timer = banner?.$ === "note" ? setTimeout(noted, NOTE) : undefined;
-    return () => clearTimeout(timer);
+    if (banner === null) {
+      toast.close("note");
+      return;
+    }
+    const stale = banner.$ === "stale";
+    toast.add({ id: "note", title: <span className="font-sans wrap-anywhere">{banner.text}</span>, timeout: stale ? 0 : NOTE, actionProps: stale ? { children: "Reload", onClick: () => location.reload() } : undefined, onClose: noted });
   }, [banner]);
-  if (banner === null) {
-    return null;
-  }
-  return (
-    <p role="status" className="toast">
-      <span className="min-w-0 flex-1">{banner.text}</span>
-      {banner.$ === "stale" ? <button type="button" className="pillbtn go min-h-9 px-4 text-[0.875rem]" onClick={() => location.reload()}>Reload</button> : null}
-      <button type="button" className="round" aria-label="Dismiss" onClick={noted}><XIcon size={16} weight="bold" /></button>
-    </p>
-  );
+  return null;
 }
 
 // the first open of this browser: what Monhive is, in two scenes, gone at a tap
@@ -99,14 +99,6 @@ function Intro(): ReactNode {
 // still for the mon's own column beside that
 const WIDE = matchMedia("(min-width: 64rem)");
 const WIDER = matchMedia("(min-width: 80rem)");
-
-function useMedia(query: MediaQueryList): boolean {
-  const on = useCallback((then: () => void) => {
-    query.addEventListener("change", then);
-    return () => query.removeEventListener("change", then);
-  }, [query]);
-  return useSyncExternalStore(on, () => query.matches);
-}
 
 // where the ground's lamps sit for each screen
 function lamps(path: string): string {
@@ -173,9 +165,9 @@ function Tuck({ shown }: { shown: boolean }): ReactNode {
     return () => removeEventListener("keydown", key);
   }, [flip]);
   return (
-    <button ref={button} type="button" className="tuck round gl" aria-label="Mons" aria-controls="mons" aria-expanded={shown} aria-keyshortcuts={MAC ? "Meta+B" : "Control+B"} title={(shown ? "Hide" : "Show") + " your mons (" + (MAC ? "⌘B" : "Ctrl+B") + ")"} onClick={flip}>
-      <SidebarSimpleIcon size={22} />
-    </button>
+    <Hint text={(shown ? "Hide" : "Show") + " your mons (" + (MAC ? "⌘B" : "Ctrl+B") + ")"}>
+      <Button ref={button} variant="outline" size="icon-lg" className="fixed top-[calc(var(--head-top)+0.375rem)] left-5.5 z-3 text-muted-foreground duration-240 ease-out aria-expanded:bg-background dark:aria-expanded:bg-input/30 in-[.tucked]:text-foreground in-[.headed]:left-[max(2rem,(100vw-var(--line))/2)] in-[.headed:has(.paned)]:left-[max(2rem,(100vw-var(--line)-22rem)/2)]" aria-label="Mons" aria-controls="mons" aria-expanded={shown} aria-keyshortcuts={MAC ? "Meta+B" : "Control+B"} onClick={flip}><SidebarSimpleIcon className="size-5" /></Button>
+    </Hint>
   );
 }
 
@@ -198,14 +190,19 @@ function Shell(): ReactNode {
   if (signed === "unknown") {
     return null;
   }
+  // clipped: a page moved past the edge would make the screen scrollable, and
+  // a phone then shows its scrollbars
   return (
-    <div className={"shell" + (split ? " split" : "") + tucked + (offline ? " offline" : "")}>
-      <div ref={setAurora} className="aurora"><i /><i /><i /></div>
-      {signed === "in" ? <>{split ? <aside id="mons" className="side" inert={!listed}><Mons side /></aside> : null}<Outlet />{split ? <Tuck shown={listed} /> : null}</> : <div className="flex h-full"><SignIn /></div>}
+    <TooltipProvider delay={HINT_DELAY}>
+      <div className={"relative isolate h-full overflow-clip" + (split ? " split" : "") + tucked + (offline ? " offline" : "")}>
+        <div ref={setAurora} className="aurora"><i /><i /><i /></div>
+        {signed === "in" ? <>{split ? <aside id="mons" className={cn("fixed inset-y-0 left-0 z-2 w-(--list) border-r border-border transition-[translate,visibility] duration-240 ease-out", !listed && "invisible -translate-x-full")} inert={!listed}><Mons side /></aside> : null}<Outlet />{split ? <Tuck shown={listed} /> : null}</> : <div className="flex h-full"><SignIn /></div>}
+        <Viewer />
+        <Intro />
+      </div>
+      <Toaster className="inset-x-5.5 top-[calc(var(--head-top)+5.625rem)] max-w-(--line) *:data-[slot=toast]:inset-x-0 *:data-[slot=toast]:mx-auto *:data-[slot=toast]:w-fit *:data-[slot=toast]:max-w-full **:data-[slot=toast-content]:py-2 **:data-[slot=toast-content]:pe-2 md:inset-x-8 md:in-[:has(.split:not(.tucked))]:left-[calc(var(--list)+2rem)] md:in-[:has(.paned)]:right-96" />
       <Note />
-      <Viewer />
-      <Intro />
-    </div>
+    </TooltipProvider>
   );
 }
 
@@ -221,10 +218,10 @@ function Home(): ReactNode {
   }
   return (
     <section className="page">
-      <div className="m-auto grid max-w-xs justify-items-center gap-3 p-6 text-center">
-        <Avatar look={look_of("", "monhive")} mood="idle" size={88} lit />
-        <p className="text-mid">{!listed ? "Show your mons to open a chat." : "Make your first mon with the + button."}</p>
-      </div>
+      <Empty>
+        <EmptyMedia><Avatar look={look_of("", "monhive")} mood="idle" size={88} lit /></EmptyMedia>
+        <EmptyDescription>{!listed ? "Show your mons to open a chat." : "Make your first mon with the + button."}</EmptyDescription>
+      </Empty>
     </section>
   );
 }
@@ -256,7 +253,7 @@ function Tag({ name, note, calm }: { name: string; note: string; calm: boolean }
       const full = Math.ceil(parseFloat(style.paddingLeft) + parseFloat(style.paddingRight) + parseFloat(style.borderLeftWidth) + parseFloat(style.borderRightWidth) + b.scrollWidth + 1 + (note === "" ? 0 : i.scrollWidth + 1));
       const most = parseFloat(style.maxWidth);
       el.style.width = Math.min(full, most) + "px";
-      el.classList.toggle("long", note !== "" && full > most);
+      el.toggleAttribute("data-long", note !== "" && full > most);
     };
     fit();
     let on = true;
@@ -268,12 +265,14 @@ function Tag({ name, note, calm }: { name: string; note: string; calm: boolean }
     };
   }, [name, note, said]);
   return (
-    <span ref={pill} className="tag">
-      <b ref={named}>{name}</b>
-      <i ref={told} className={(note === "" ? "" : "on") + (calm ? " calm" : "")}>{said}</i>
-    </span>
+    <Badge ref={pill} variant="outline" className="group/tag absolute top-[calc(100%-0.875rem)] left-1/2 h-8 max-w-[min(16rem,100vw-9.25rem)] -translate-x-1/2 justify-start gap-0 bg-popover px-3.5 text-sm/none shadow-sm transition-[width] duration-280 ease-out">
+      <b ref={named} className="max-w-full shrink-0 truncate font-semibold group-data-long/tag:min-w-0 group-data-long/tag:shrink">{name}</b>
+      <i ref={told} className={cn("min-w-0 truncate ps-1.75 not-italic transition-opacity duration-140 ease-out before:me-1.75 before:mb-0.5 before:inline-block before:size-1.25 before:rounded-full before:bg-current before:align-middle group-data-long/tag:shrink-0", note === "" ? "opacity-0" : "delay-60 duration-220", calm ? "text-muted-foreground" : "text-destructive")}>{said}</i>
+    </Badge>
   );
 }
+
+const COUNT_CHIP = cn(buttonVariants({ variant: "outline", size: "sm" }), "col-start-2 row-start-1 min-w-11 bg-popover tabular-nums shadow-sm dark:bg-popover");
 
 // a mon's chat
 function Chat({ mon }: { mon: string }): ReactNode {
@@ -293,8 +292,6 @@ function Chat({ mon }: { mon: string }): ReactNode {
   const pop = usePop(going, mon);
   const popWaits = usePop(waits, mon);
   const [menu, openMenu, closeMenu] = useStep(mon, "about");
-  const [drawn, gone] = useLeaving(menu && !wider);
-  const [face, setFace] = useState<HTMLButtonElement | null>(null);
   const panel = wider && shown;
   useEdgeBack(page, back);
   useEffect(() => {
@@ -310,21 +307,31 @@ function Chat({ mon }: { mon: string }): ReactNode {
   const archived = (mon_row?.archived ?? 0) !== 0;
   const doing = offline ? "Offline" : archived ? "Archived" : MOODS[mood];
   const note = offline || archived ? doing : "";
+  const face: ComponentProps<typeof Button> = {
+    variant: "link",
+    className: "isl relative isolate col-start-2 row-start-1 grid h-19 justify-items-center rounded-2xl p-0 focus-visible:ring-inset active:scale-97",
+    "aria-label": [mon_row?.name ?? "This mon", doing].filter((t) => t !== "").join(", "),
+    children: (
+      <>
+        <span className={archived ? "grayscale-60" : undefined}><Face picture={mon_row?.picture ?? ""} id={mon} mood={mood} size={FACE} /></span>
+        <Tag name={mon_row?.name ?? ""} note={note} calm={!offline} />
+      </>
+    ),
+  };
   return (
-    <section ref={setPage} className={"page swipe" + (panel ? " paned" : "")}>
-      <div className="chat relative flex min-h-0 flex-1 flex-col">
-        <header className="top">
+    <section ref={setPage} className={"page swipe" + (panel ? " paned pr-88" : "")}>
+      <div className="relative flex min-h-0 flex-1 flex-col md:[--side:2rem]">
+        <header className="pointer-events-none absolute inset-x-[max(var(--side),(100%-var(--line))/2)] top-[calc(var(--head-top)-0.75rem)] z-3 grid grid-cols-[minmax(2.75rem,1fr)_minmax(0,auto)_minmax(2.75rem,1fr)] items-center gap-2 *:pointer-events-auto *:first:col-start-1 *:first:justify-self-start">
           <Back to="/" label="Back to your mons" />
-          {going > 0 && !panel ? <Link to="/m/$mon/running" params={{ mon }} className="runs-n" aria-label={going + " at work"}><PlayIcon size={16} /><b key={going} className={pop}>{going}</b></Link> : null}
-          <button ref={setFace} type="button" className="isl" aria-haspopup={wider ? undefined : "menu"} aria-expanded={wider ? panel : menu} aria-label={[mon_row?.name ?? "This mon", doing].filter((t) => t !== "").join(", ")} onClick={() => (wider ? panel_set(!shown) : openMenu())}>
-            <span className={archived ? "grayscale-60" : undefined}>
-              <Face picture={mon_row?.picture ?? ""} id={mon} mood={mood} size={FACE} />
-            </span>
-            <Tag name={mon_row?.name ?? ""} note={note} calm={!offline} />
-          </button>
-          {waits > 0 && !panel ? <Link to="/m/$mon/todo" params={{ mon }} className="waits-n" aria-label={waits + " waiting on you"}><HandPalmIcon size={16} /><b key={waits} className={popWaits}>{waits}</b></Link> : null}
-          <span ref={setHead} className="top-end" />
-          {drawn === false ? null : <Menu mon={mon} face={face} close={closeMenu} leaving={drawn === "leaving"} gone={gone} />}
+          {going > 0 && !panel ? <Link to="/m/$mon/running" params={{ mon }} className={cn(COUNT_CHIP, "justify-self-start -translate-x-[calc(100%+0.5rem)]")} aria-label={going + " at work"}><PlayIcon /><b key={going} className={pop}>{going}</b></Link> : null}
+          {wider ? <Button {...face} aria-expanded={panel} onClick={() => panel_set(!shown)} /> : (
+            <DropdownMenu open={menu} onOpenChange={(on, { reason }) => (on ? openMenu() : reason !== "item-press" && closeMenu())}>
+              <DropdownMenuTrigger render={<Button {...face} />} />
+              <Menu mon={mon} />
+            </DropdownMenu>
+          )}
+          {waits > 0 && !panel ? <Link to="/m/$mon/todo" params={{ mon }} className={cn(COUNT_CHIP, "justify-self-end translate-x-[calc(100%+0.5rem)] text-act-ink")} aria-label={waits + " waiting on you"}><HandPalmIcon /><b key={waits} className={popWaits}>{waits}</b></Link> : null}
+          <span ref={setHead} className="col-start-3 flex items-center justify-self-end" />
         </header>
         <Fragment key={mon}>
           {loaded ? <Timeline head={head} /> : <Wait />}
@@ -337,7 +344,16 @@ function Chat({ mon }: { mon: string }): ReactNode {
   );
 }
 
-const root     = createRootRoute({ component: Shell });
+function Lost(): ReactNode {
+  return (
+    <section className="page">
+      <header className="head"><Back to="/" label="Back to your mons" /><h1>Not found</h1></header>
+      <Blank>There is no such page here.</Blank>
+    </section>
+  );
+}
+
+const root     = createRootRoute({ component: Shell, notFoundComponent: Lost });
 const home     = createRoute({ getParentRoute: () => root, path: "/", component: Home });
 const chat     = createRoute({ getParentRoute: () => root, path: "/m/$mon", validateSearch: steps_of, component: () => <Chat mon={chat.useParams().mon} /> });
 const fresh    = createRoute({ getParentRoute: () => root, path: "/new", component: () => <MonPage mon={null} /> });

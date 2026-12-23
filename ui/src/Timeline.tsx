@@ -1,12 +1,17 @@
 import { LegendList, type LegendListRef } from "@legendapp/list/react";
 import { ArrowDownIcon } from "@phosphor-icons/react";
+import { cn } from "cn";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
+import { Hint } from "./Hint.tsx";
+import { Button, Empty, EmptyDescription, MessageScroller, MessageScrollerButton, MessageScrollerContent, MessageScrollerProvider, MessageScrollerViewport } from "./kit/kit.ts";
 import { holds, useMonhive } from "./monhive.ts";
-import { items_of, rose_keep, Row, useWork, type Item } from "./Rows.tsx";
+import { items_of, type Item } from "./items.ts";
+import { rose_keep, Row, useWork } from "./Rows.tsx";
 
 // more items than this coming at once stay still
 const FEW = 3;
+const NEAR = 48;
 
 const said = (item: Item): boolean => item.row.$ === "Msg" && item.row.kind === "user";
 
@@ -15,21 +20,16 @@ function said_at(items: Item[], from: number): number[] {
   return items.flatMap((item, at) => (said(item) ? [from + at] : []));
 }
 
-// the first rows start under the face and its name, the room they take
-function Top(): ReactNode {
-  return <div className="talk-top" />;
-}
-
 // the last row rests a little clear of the box, never under it
 function End(): ReactNode {
-  return <div className="talk-end" />;
+  return <div className="h-2" />;
 }
 
 // the way up to the owner's message: a bubble tailed on the right, as theirs
 // are, with an arrow up in it, so it reads as neither send nor the top
 function MineIcon(): ReactNode {
   return (
-    <svg width="22" height="22" viewBox="0 0 256 256" fill="none" stroke="currentColor" strokeWidth="22" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+    <svg className="size-5" viewBox="0 0 256 256" fill="none" stroke="currentColor" strokeWidth="22" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
       <path d="M72 40H184A32 32 0 0 1 216 72V216L180 184H72A32 32 0 0 1 40 152V72A32 32 0 0 1 72 40Z" />
       <path d="M128 150V78M96 110L128 78L160 110" />
     </svg>
@@ -48,7 +48,9 @@ export function Timeline({ head }: { head: HTMLElement | null }): ReactNode {
   const list = useRef<LegendListRef>(null);
   const [away, setAway] = useState(false);
   const [above, setAbove] = useState(false);
-  const talk = useRef<HTMLDivElement>(null);
+  const [view, setView] = useState<HTMLDivElement | null>(null);
+  // the first rows start under the face and its name, the room they take
+  const top = useRef<HTMLDivElement>(null);
   useEffect(() => {
     holds("place", away);
     return () => holds("place", false);
@@ -77,12 +79,12 @@ export function Timeline({ head }: { head: HTMLElement | null }): ReactNode {
     setCame({ keys, greeted, fresh: new Set(fresh.length > FEW ? [] : fresh.map((item) => item.key)), waited: live.some(said) });
   }
   useEffect(() => rose_keep(new Set(keys.split("\n"))), [keys]);
-  const room = () => talk.current?.querySelector<HTMLElement>(".talk-top")?.offsetHeight ?? 0;
+  const room = () => top.current?.offsetHeight ?? 0;
   // the last of the user's messages that starts above the face's room: a
   // drawn row says where it is, one not drawn is above when before the drawn
   const higher = (): number => {
     const state = list.current?.getState();
-    const box = talk.current?.getBoundingClientRect();
+    const box = view?.getBoundingClientRect();
     if (state === undefined || box === undefined) {
       return -1;
     }
@@ -130,42 +132,47 @@ export function Timeline({ head }: { head: HTMLElement | null }): ReactNode {
   useEffect(() => {
     const id = setTimeout(() => setAbove(higher() >= 0), 400);
     return () => clearTimeout(id);
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- once per row count: higher reads the list as it is then
-  }, [count]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once per row count, and once the list has its box: higher reads the list as it is then
+  }, [count, view]);
   return (
     <>
-      <div className={"talk" + (held ? " held" : "")} ref={talk} onTouchStart={touched} onWheel={touched} onPointerDown={touched} onKeyDown={touched}>
-        <LegendList
-          ref={list}
-          data={items}
-          keyExtractor={(item) => item.key}
-          renderItem={({ item }) => <Row item={item} rise={came.fresh.has(item.key)} />}
-          ListHeaderComponent={Top}
-          ListFooterComponent={End}
-          estimatedItemSize={72}
-          recycleItems={false}
-          alignItemsAtEnd
-          initialScrollAtEnd
-          maintainScrollAtEnd
-          maintainVisibleContentPosition
-          onScroll={scrolled}
-          style={{ height: "100%" }}
-        />
-        {head === null ? null : createPortal(
-          <button type="button" className={"round gl mine" + (above ? " on" : "")} aria-label="Up to your message" title="Up to your message" inert={!above} onClick={up}>
-            <MineIcon />
-          </button>,
-          head,
-        )}
-        <div className="jump">
-          {away ? (
-            <button type="button" className="round gl" aria-label="Latest messages" onClick={down}>
-              <ArrowDownIcon size={18} weight="bold" />
-            </button>
-          ) : null}
-        </div>
-      </div>
-      {count === 0 && about !== "" ? <p className="talk-empty below">{about}</p> : null}
+      <MessageScrollerProvider defaultScrollPosition="end" scrollEdgeThreshold={NEAR}>
+        <MessageScroller className="talk [--clear:calc(var(--head-top)+5.625rem)] in-[:has([data-slot=toast])]:[--clear:calc(var(--head-top)+10rem)] mask-[linear-gradient(transparent_var(--clear),color-mix(in_srgb,black_12%,transparent)_calc(var(--clear)+1rem),color-mix(in_srgb,black_50%,transparent)_calc(var(--clear)+2rem),black_calc(var(--clear)+3rem))]" onTouchStart={touched} onWheel={touched} onPointerDown={touched} onKeyDown={touched}>
+          {/* a phone shows its scrollbar at each jump of a chat that holds its end on its own */}
+          <MessageScrollerViewport ref={setView} preserveScrollOnPrepend={false} className={cn("scroll-fade-none scrollbar-auto scrollbar-gutter-auto", held && "pointer-coarse:scrollbar-none")}>
+            <MessageScrollerContent className="gap-0">
+              {view === null ? null : (
+                <LegendList
+                  ref={list}
+                  scrollElement={view}
+                  data={items}
+                  keyExtractor={(item) => item.key}
+                  renderItem={({ item }) => <Row item={item} rise={came.fresh.has(item.key)} />}
+                  ListHeaderComponent={<div ref={top} className="h-[calc(var(--head-top)+8.625rem)]" />}
+                  ListFooterComponent={End}
+                  estimatedItemSize={72}
+                  recycleItems={false}
+                  alignItemsAtEnd
+                  initialScrollAtEnd
+                  maintainScrollAtEnd
+                  maintainVisibleContentPosition
+                  onScroll={scrolled}
+                />
+              )}
+            </MessageScrollerContent>
+          </MessageScrollerViewport>
+          {head === null ? null : createPortal(
+            <Hint text="Up to your message">
+              <Button variant="outline" size="icon-lg" className={cn("transition-[translate,scale,opacity,visibility]", !above && "invisible scale-85 opacity-0")} aria-label="Up to your message" inert={!above} onClick={up}>
+                <MineIcon />
+              </Button>
+            </Hint>,
+            head,
+          )}
+          <MessageScrollerButton size="icon-lg" aria-label="Latest messages" onClick={(ev) => { ev.preventDefault(); down(); }}><ArrowDownIcon /></MessageScrollerButton>
+        </MessageScroller>
+      </MessageScrollerProvider>
+      {count === 0 && about !== "" ? <Empty data-about className="pointer-events-none absolute inset-x-0 top-[calc(var(--head-top)+6.75rem)] px-(--side) py-0"><EmptyDescription className="max-w-[36ch] wrap-anywhere">{about}</EmptyDescription></Empty> : null}
     </>
   );
 }

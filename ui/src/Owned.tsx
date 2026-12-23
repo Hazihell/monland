@@ -1,12 +1,18 @@
 import { ArrowDownIcon, ArrowUpIcon, CaretDownIcon, XIcon } from "@phosphor-icons/react";
-import { Fragment, useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { flushSync } from "react-dom";
 import { create } from "zustand";
+import { cn } from "cn";
 import { err_why } from "../../lib/err.ts";
 import { is_vendor, Pick, VENDORS, type Choice, type Shown, type Vendor } from "../../lib/pick.ts";
 import { clock } from "../../lib/time.ts";
-import type { KeyRow as Key, ListedRow, SettingRow as Row, SettingsPage as Page } from "../../protocol/app.ts";
+import type { KeyRow, ListedRow, SettingRow, SettingsPage as Page } from "../../protocol/app.ts";
 import { api, failure, posting } from "./api.ts";
+import { Group, OnOff, Row, told } from "./Form.tsx";
+import {
+  Alert, AlertAction, AlertDescription, Button, Checkbox, Collapsible, CollapsibleContent, CollapsibleTrigger, FieldDescription, FieldError, Input, Item, ItemActions, ItemContent, ItemDescription, ItemTitle,
+  Label, NativeSelect, NativeSelectOptGroup, NativeSelectOption,
+} from "./kit/kit.ts";
 import { holds, note } from "./monhive.ts";
 
 // the server's settings as it last gave them, and over them what was
@@ -47,7 +53,7 @@ const KEYS: Record<string, [string, string]> = {
 
 const VENDOR_KEY: Record<string, string> = { "claude-api": "anthropic", "openai-api": "openai" };
 
-const GROUPS: Array<[string, string[]]> = [
+const SECTIONS: Array<[string, string[]]> = [
   ["Chat", ["thinking"]],
   ["Models", ["vendors", "lists", "hidden_models", "default_model", "summary_model", "summary_context"]],
   ["Cleanup", ["archive_days", "worktree_days"]],
@@ -72,7 +78,7 @@ function page_of(s: Draft): Page | null {
   return s.page.$ === "ready" ? s.page.page : null;
 }
 
-function row_of(s: Draft, key: string): Row | undefined {
+function row_of(s: Draft, key: string): SettingRow | undefined {
   return page_of(s)?.settings.find((r) => r.key === key);
 }
 
@@ -187,14 +193,9 @@ async function save(): Promise<void> {
   });
 }
 
-function Err({ at }: { at: string }): ReactNode {
-  const why = useSet((s) => s.bad[at]);
-  return why === undefined ? null : <p className="text-[0.875rem] text-bad" role="alert">{why}</p>;
-}
-
 // back to the default, for a setting that isn't on it
 function Reset({ keys, what, text = "Reset" }: { keys: string[]; what: string; text?: string }): ReactNode {
-  return <button type="button" className="pillbtn small end" aria-label={text + " " + what} onClick={() => { useSet.setState((s) => ({ unset: [...new Set([...s.unset, ...keys])], bad: still_bad(s, keys), set: Object.fromEntries(Object.entries(s.set).filter(([k]) => !keys.includes(k))), lists: Object.fromEntries(Object.entries(s.lists).filter(([k]) => !keys.includes(k))) })); soon(); }}>{text}</button>;
+  return <Button variant="secondary" size="sm" aria-label={text + " " + what} onClick={() => { useSet.setState((s) => ({ unset: [...new Set([...s.unset, ...keys])], bad: still_bad(s, keys), set: Object.fromEntries(Object.entries(s.set).filter(([k]) => !keys.includes(k))), lists: Object.fromEntries(Object.entries(s.lists).filter(([k]) => !keys.includes(k))) })); soon(); }}>{text}</Button>;
 }
 
 async function models_load(init?: RequestInit): Promise<void> {
@@ -223,15 +224,12 @@ function Vendors(): ReactNode {
     return key !== undefined && (key.from === "default" || s.unset.includes("key." + key.name)) && (s.keys[key.name] ?? "").trim() === "";
   });
   return (
-    <div className="set">
-      <span>Vendors<small>Whose models chats can pick from.</small></span>
-      <div className="vendors">
-        {VENDORS.toSorted().map((v) => <label key={v} className="opt"><input type="checkbox" checked={vendors.includes(v)} onChange={(ev) => flip(s, "vendors", v, ev.target.checked)} /> {v}</label>)}
+    <Row name="Vendors" about="Whose models chats can pick from." end={row_of(s, "vendors")?.from === "file" ? <Reset keys={["vendors"]} what="Vendors" /> : null} why={s.bad.vendors}>
+      <div className="grid grid-flow-col grid-cols-2 grid-rows-2 gap-x-4">
+        {VENDORS.toSorted().map((v) => <Label key={v} className="min-h-10 font-normal pointer-coarse:min-h-11"><Checkbox checked={vendors.includes(v)} onCheckedChange={(on) => flip(s, "vendors", v, on)} />{v}</Label>)}
       </div>
-      {keyless.length === 0 ? null : <p className="text-[0.875rem] text-bad">{keyless.join(" and ") + (keyless.length === 1 ? " has" : " have") + " no key set: its calls will fail till one is."}</p>}
-      {row_of(s, "vendors")?.from === "file" ? <Reset keys={["vendors"]} what="Vendors" /> : null}
-      <Err at="vendors" />
-    </div>
+      {keyless.length === 0 ? null : <FieldDescription className="text-destructive">{keyless.join(" and ") + (keyless.length === 1 ? " has" : " have") + " no key set: its calls will fail till one is."}</FieldDescription>}
+    </Row>
   );
 }
 
@@ -264,21 +262,24 @@ function Lists(): ReactNode {
     }
   };
   return (
-    <div className="set">
-      <span>Model lists<small>Read daily, and when a sign-in, a key or an installed CLI changes.</small></span>
-      <button type="button" className="pillbtn small end" onClick={refresh}>{asked ? "Refreshing…" : "Refresh"}</button>
-      <div className="lists">
+    <Row name="Model lists" about="Read daily, and when a sign-in, a key or an installed CLI changes." end={<Button variant="secondary" size="sm" onClick={refresh}>{asked ? "Refreshing…" : "Refresh"}</Button>}>
+      <div>
         {lists.map((l) => (
-          <details key={l.vendor + "/" + l.account}>
-            <summary>
-              <span>{l.vendor}{lists.filter((x) => x.vendor === l.vendor).length > 1 ? ", " + l.account : ""}<small className={l.error !== null && !l.reading ? "text-bad" : undefined}>{list_state(l)}</small></span>
-              <CaretDownIcon size={14} weight="bold" />
-            </summary>
-            <p>{[...Object.keys(l.latest).map((family) => Pick.title({ vendor: l.vendor, model: { $: "latest", family } }, { listed: { [l.vendor]: l } })), ...l.models.map((m) => Pick.said({ vendor: l.vendor, model: Pick.exact(m) }, { listed: { [l.vendor]: l } }))].map((x) => <span key={x}>{x}</span>)}</p>
-          </details>
+          <Collapsible key={l.vendor + "/" + l.account}>
+            <CollapsibleTrigger className="group flex min-h-13 w-full items-center justify-between gap-4 py-1.5 text-left">
+              <span className="min-w-0">
+                {l.vendor}{lists.filter((x) => x.vendor === l.vendor).length > 1 ? ", " + l.account : ""}
+                <span className={cn("block text-sm wrap-anywhere", l.error !== null && !l.reading ? "text-destructive" : "text-muted-foreground")}>{list_state(l)}</span>
+              </span>
+              <CaretDownIcon className="size-4 shrink-0 text-muted-foreground transition-transform group-aria-expanded:rotate-180" />
+            </CollapsibleTrigger>
+            <CollapsibleContent>
+              <p className="flex flex-wrap gap-x-4 gap-y-1 pb-3 text-sm text-muted-foreground">{[...Object.keys(l.latest).map((family) => Pick.title({ vendor: l.vendor, model: { $: "latest", family } }, { listed: { [l.vendor]: l } })), ...l.models.map((m) => Pick.said({ vendor: l.vendor, model: Pick.exact(m) }, { listed: { [l.vendor]: l } }))].map((x) => <span key={x}>{x}</span>)}</p>
+            </CollapsibleContent>
+          </Collapsible>
         ))}
       </div>
-    </div>
+    </Row>
   );
 }
 
@@ -288,11 +289,11 @@ function Chooser({ label, verb, groups, onPick }: { label: string; verb: string;
   const x = groups.some(([, all]) => all.some(([value]) => value === chosen)) ? chosen : "";
   return (
     <div className="flex items-center gap-2">
-      <select ref={select} className="field" aria-label={label} value={x} onChange={(ev) => setChosen(ev.target.value)}>
-        <option value="">{label}</option>
-        {groups.map(([name, all]) => <optgroup key={name} label={name}>{all.map(([value, text]) => <option key={value} value={value}>{text}</option>)}</optgroup>)}
-      </select>
-      <button type="button" className="pillbtn small" disabled={x === ""} onClick={() => { onPick(x); setChosen(""); select.current?.focus(); }}>{verb}</button>
+      <NativeSelect ref={select} className="min-w-0 flex-1" aria-label={label} value={x} onChange={(ev) => setChosen(ev.target.value)}>
+        <NativeSelectOption value="">{label}</NativeSelectOption>
+        {groups.map(([name, all]) => <NativeSelectOptGroup key={name} label={name}>{all.map(([value, text]) => <NativeSelectOption key={value} value={value}>{text}</NativeSelectOption>)}</NativeSelectOptGroup>)}
+      </NativeSelect>
+      <Button variant="secondary" disabled={x === ""} onClick={() => { onPick(x); setChosen(""); select.current?.focus(); }}>{verb}</Button>
     </div>
   );
 }
@@ -314,20 +315,20 @@ function Hidden(): ReactNode {
     next?.focus();
   };
   return (
-    <div ref={row} className="set">
-      <span>Hidden models<small>Every model listed is offered, new ones too, but for these.</small></span>
-      {offer.hidden.length === 0 ? null : (
-        <ul className="hidden-models">
-          {offer.hidden.map((x) => (
-            <li key={x}>
-              <span>{named(x)} <small>{lister(x).join(", ") || "not listed now"}</small></span>
-              <button type="button" className="pillbtn small" aria-label={"Show " + named(x)} onClick={() => put(x, false)}>Show</button>
-            </li>
-          ))}
-        </ul>
-      )}
-      {groups.size === 0 ? null : <Chooser label="Hide a model" verb="Hide" groups={[...groups].map(([vendors, models]) => [vendors, models.map((x) => [x, named(x)])])} onPick={(x) => put(x, true)} />}
-      <Err at="hidden_models" />
+    <div ref={row}>
+      <Row name="Hidden models" about="Every model listed is offered, new ones too, but for these." why={s.bad.hidden_models}>
+        {offer.hidden.length === 0 ? null : (
+          <ul>
+            {offer.hidden.map((x) => (
+              <Item key={x} size="xs" className="flex-nowrap px-0" render={<li />}>
+                <ItemContent className="block text-base wrap-anywhere">{named(x)} <small className="text-sm text-muted-foreground">{lister(x).join(", ") || "not listed now"}</small></ItemContent>
+                <ItemActions><Button variant="secondary" size="sm" aria-label={"Show " + named(x)} onClick={() => put(x, false)}>Show</Button></ItemActions>
+              </Item>
+            ))}
+          </ul>
+        )}
+        {groups.size === 0 ? null : <Chooser label="Hide a model" verb="Hide" groups={[...groups].map(([vendors, models]) => [vendors, models.map((x) => [x, named(x)])])} onPick={(x) => put(x, true)} />}
+      </Row>
     </div>
   );
 }
@@ -352,17 +353,16 @@ function Picked({ at }: { at: string }): ReactNode {
     change({ set: { ...s.set, [at]: to.vendor === undefined && to.model === undefined ? Pick.text(next) : Pick.mend(next, offer, profiles) } }, now);
   };
   const choose = (field: "Vendor" | "Model" | "Effort" | "Speed", on: string, all: Array<[string, string]>, gone: string, to: (x: string) => void) => (
-    <select className="field" aria-label={field} value={on} onChange={(ev) => to(ev.target.value)}>
-      {all.some(([x]) => x === on) ? null : <option value={on}>{gone}</option>}
-      {all.map(([x, text]) => <option key={x} value={x}>{text}</option>)}
-    </select>
+    <NativeSelect className={cn("w-full", (field === "Vendor" || field === "Model") && "max-md:col-span-2")} aria-label={field} value={on} onChange={(ev) => to(ev.target.value)}>
+      {all.some(([x]) => x === on) ? null : <NativeSelectOption value={on}>{gone}</NativeSelectOption>}
+      {all.map(([x, text]) => <NativeSelectOption key={x} value={x}>{text}</NativeSelectOption>)}
+    </NativeSelect>
   );
   const plain = (all: string[]) => all.map((x): [string, string] => [x, x]);
   const levels = pick === null ? null : Pick.levels(pick, offer);
   return (
-    <div className="set">
-      <span>{SETTING[at][0]}<small>{SETTING[at][1]}</small></span>
-      <div className="four">
+    <Row name={SETTING[at][0]} about={SETTING[at][1]} end={r?.from === "file" ? <Reset keys={[at]} what={SETTING[at][0]} /> : null} why={s.bad[at]}>
+      <div className="grid grid-cols-2 gap-2">
         {choose("Vendor", vendor, plain([...VENDORS.filter((v) => vendors.includes(v)), ...profiles]), vendor === "" ? "None" : vendor + " (not offered)", (x) => put({ vendor: x }))}
         {pick === null || levels === null ? null : (
           <>
@@ -371,7 +371,7 @@ function Picked({ at }: { at: string }): ReactNode {
               ? levels.levels.length === 0 ? null : choose("Effort", effort, [["", "Default"], ...plain(levels.levels)], effort + " (not offered)", (x) => put({ effort: x }))
               : (
                 <>
-                  <input className="field" aria-label="Effort" list={id} placeholder="Default effort" autoComplete="off" autoCapitalize="off" spellCheck={false} value={effort} onChange={(ev) => put({ effort: Pick.effort_text(ev.target.value) }, false)} onBlur={() => (effort.toLowerCase() === "default" ? put({ effort: "" }) : soon())} />
+                  <Input aria-label="Effort" list={id} placeholder="Default effort" autoComplete="off" autoCapitalize="off" spellCheck={false} value={effort} onChange={(ev) => put({ effort: Pick.effort_text(ev.target.value) }, false)} onBlur={() => (effort.toLowerCase() === "default" ? put({ effort: "" }) : soon())} />
                   <datalist id={id}>{levels.levels.map((x) => <option key={x} value={x} />)}</datalist>
                 </>
               )}
@@ -379,32 +379,22 @@ function Picked({ at }: { at: string }): ReactNode {
           </>
         )}
       </div>
-      {r?.from === "file" ? <Reset keys={[at]} what={SETTING[at][0]} /> : null}
-      <Err at={at} />
-    </div>
+    </Row>
   );
 }
 
 function Plain({ at }: { at: string }): ReactNode {
   const s = useSet();
+  const id = useId();
   const r = row_of(s, at);
   const [name, about] = SETTING[at] ?? [at, ""];
   if (at === "thinking") {
-    return (
-      <label className="set">
-        <span>{name}<small>{about}</small></span>
-        <input type="checkbox" role="switch" className="switch" checked={value_of(s, at) === "on"} onChange={(ev) => change({ set: { ...s.set, [at]: ev.target.checked ? "on" : "off" } }, true)} />
-        <Err at={at} />
-      </label>
-    );
+    return <OnOff name={name} about={about} on={value_of(s, at) === "on"} why={s.bad[at]} turn={(on) => change({ set: { ...s.set, [at]: on ? "on" : "off" } }, true)} />;
   }
   return (
-    <label className="set">
-      <span>{name}<small>{about}</small></span>
-      <input className="field" type="number" inputMode="numeric" {...RANGE[at]} step={1} value={value_of(s, at)} placeholder={r?.def} onChange={(ev) => change({ set: { ...s.set, [at]: ev.target.value } })} onBlur={soon} />
-      {r?.from === "file" ? <Reset keys={[at]} what={name} /> : null}
-      <Err at={at} />
-    </label>
+    <Row name={name} about={about} control={id} end={r?.from === "file" ? <Reset keys={[at]} what={name} /> : null} why={s.bad[at]}>
+      <Input {...told(id)} className="max-w-26" type="number" inputMode="numeric" {...RANGE[at]} step={1} aria-invalid={s.bad[at] !== undefined} value={value_of(s, at)} placeholder={r?.def} onChange={(ev) => change({ set: { ...s.set, [at]: ev.target.value } })} onBlur={soon} />
+    </Row>
   );
 }
 
@@ -422,8 +412,7 @@ function Profiles(): ReactNode {
     change({ profs: profs.map(([name, models], k): [string, string[]] => [k === i ? to : name, models]), set: { ...s.set, ...set } });
   };
   return (
-    <div className="set">
-      <span><small>Falls back to the next model when one is out.</small></span>
+    <Group title="Profiles" about="Falls back to the next model when one is out.">
       {profs.map(([name, models], i) => {
         const ranks = models.map((text) => {
           const { vendor, model = "", ...more } = Pick.fields(text);
@@ -432,42 +421,46 @@ function Profiles(): ReactNode {
         });
         const left = offered.filter(([vendor, model]) => !ranks.some((r) => r.key === Pick.key({ vendor, model }, offer)));
         return (
-          <div key={i} className="prof">
-            <div className="flex gap-2">
-              <input className="field" value={name} aria-label="Name" placeholder="The profile's name" maxLength={60} spellCheck={false} autoCapitalize="off" onChange={(ev) => renamed(i, ev.target.value)} onBlur={soon} />
-              <button type="button" className="pillbtn small text-bad" onClick={() => put(profs.filter((_, k) => k !== i))}>Delete</button>
+          <div key={i} className="flex flex-col gap-2 rounded-2xl border border-border p-3">
+            <div className="flex items-center gap-2">
+              <Input value={name} aria-label="Name" placeholder="The profile's name" maxLength={60} spellCheck={false} autoCapitalize="off" onChange={(ev) => renamed(i, ev.target.value)} onBlur={soon} />
+              <Button variant="destructive" onClick={() => put(profs.filter((_, k) => k !== i))}>Delete</Button>
             </div>
             <ol>
               {ranks.map(({ text, vendor, label, effort, speed }, j) => (
-                <li key={text}>
-                  <span>{label} <small>{[effort, speed, vendor].filter((x) => x !== undefined).join(" · ")}</small></span>
-                  <button type="button" aria-label={"Move " + label + " up"} disabled={j === 0} onClick={() => edit(i, (l) => { [l[j - 1], l[j]] = [l[j], l[j - 1]]; return l; })}><ArrowUpIcon size={16} weight="bold" /></button>
-                  <button type="button" aria-label={"Move " + label + " down"} disabled={j === models.length - 1} onClick={() => edit(i, (l) => { [l[j + 1], l[j]] = [l[j], l[j + 1]]; return l; })}><ArrowDownIcon size={16} weight="bold" /></button>
-                  <button type="button" aria-label={"Remove " + label} onClick={() => edit(i, (l) => l.filter((_, k) => k !== j))}><XIcon size={16} weight="bold" /></button>
-                </li>
+                <Item key={text} size="xs" className="flex-nowrap px-1" render={<li />}>
+                  <ItemContent className="min-w-0 wrap-anywhere">
+                    <ItemTitle className="line-clamp-none">{label}</ItemTitle>
+                    <ItemDescription className="line-clamp-none">{[effort, speed, vendor].filter((x) => x !== undefined).join(" · ")}</ItemDescription>
+                  </ItemContent>
+                  <ItemActions className="pointer-coarse:gap-3">
+                    <Button variant="ghost" size="icon-sm" aria-label={"Move " + label + " up"} disabled={j === 0} onClick={() => edit(i, (l) => { [l[j - 1], l[j]] = [l[j], l[j - 1]]; return l; })}><ArrowUpIcon weight="bold" /></Button>
+                    <Button variant="ghost" size="icon-sm" aria-label={"Move " + label + " down"} disabled={j === models.length - 1} onClick={() => edit(i, (l) => { [l[j + 1], l[j]] = [l[j], l[j + 1]]; return l; })}><ArrowDownIcon weight="bold" /></Button>
+                    <Button variant="ghost" size="icon-sm" aria-label={"Remove " + label} onClick={() => edit(i, (l) => l.filter((_, k) => k !== j))}><XIcon weight="bold" /></Button>
+                  </ItemActions>
+                </Item>
               ))}
             </ol>
             {left.length === 0 ? null : <Chooser key={name} label="Add model" verb="Add" groups={[...Map.groupBy(left, ([v]) => v)].map(([v, all]) => [v, all.map(([, model]) => [Pick.key({ vendor: v, model }, offer), Pick.title({ vendor: v, model }, offer)])])} onPick={(x) => edit(i, (l) => [...l, x])} />}
           </div>
         );
       })}
-      <button type="button" className="pillbtn small justify-self-start" onClick={() => put([...profs, ["", []]], false)}>Add profile</button>
-      <Err at="profiles" />
-    </div>
+      <div><Button variant="secondary" size="sm" onClick={() => put([...profs, ["", []]], false)}>Add profile</Button></div>
+      {s.bad.profiles === undefined ? null : <FieldError>{s.bad.profiles}</FieldError>}
+    </Group>
   );
 }
 
-function Secret({ k }: { k: Key }): ReactNode {
+function Secret({ k }: { k: KeyRow }): ReactNode {
   const s = useSet();
+  const id = useId();
+  const at = "key." + k.name;
   const [name, about] = KEYS[k.name] ?? [k.name, ""];
   return (
-    <label className="set">
-      <span>{name}<small>{about}</small></span>
-      <input className="field" type="password" autoComplete="new-password" placeholder="Paste a new key to set it" spellCheck={false} autoCapitalize="off" value={s.keys[k.name] ?? ""} onChange={(ev) => change({ keys: { ...s.keys, [k.name]: ev.target.value } })} onBlur={soon} />
-      <small>{k.from === "file" ? <>Set{k.tail === "" ? "" : <>, ending in <code>{k.tail}</code></>}.</> : "Not set"}</small>
-      {k.from === "file" && !s.unset.includes("key." + k.name) ? <Reset keys={["key." + k.name]} what={name} text="Remove" /> : null}
-      <Err at={"key." + k.name} />
-    </label>
+    <Row name={name} about={about} control={id} end={k.from === "file" && !s.unset.includes(at) ? <Reset keys={[at]} what={name} text="Remove" /> : null} why={s.bad[at]}>
+      <Input {...told(id, id + "-set")} type="password" autoComplete="new-password" placeholder="Paste a new key to set it" spellCheck={false} autoCapitalize="off" aria-invalid={s.bad[at] !== undefined} value={s.keys[k.name] ?? ""} onChange={(ev) => change({ keys: { ...s.keys, [k.name]: ev.target.value } })} onBlur={soon} />
+      <FieldDescription id={id + "-set"}>{k.from === "file" ? <>Set{k.tail === "" ? "" : <>, ending in <code>{k.tail}</code></>}.</> : "Not set"}</FieldDescription>
+    </Row>
   );
 }
 
@@ -480,24 +473,28 @@ export function Owned(): ReactNode {
     return null;
   }
   if (held.$ === "failed") {
-    return <p className="lede">Could not read the server's settings. <button type="button" className="font-semibold text-act-ink underline" onClick={load}>Try again</button></p>;
+    return (
+      <Alert variant="destructive">
+        <AlertDescription>Could not read the server's settings.</AlertDescription>
+        <AlertAction><Button variant="secondary" size="xs" onClick={load}>Try again</Button></AlertAction>
+      </Alert>
+    );
   }
   const { page } = held;
   const shown = new Set(["lists", ...page.settings.filter((r) => r.web && r.from !== "env").map((r) => r.key)]);
   const keys = page.keys.filter((k) => k.from !== "env");
+  const wrong = [page.error, page.none === null ? null : page.none + "."].filter((x) => x !== null);
   return (
-    <form autoComplete="off" onSubmit={(ev) => { ev.preventDefault(); soon(); }}>
-      {page.error === null ? null : <p className="lede text-bad">{page.error}</p>}
-      {page.none === null ? null : <p className="lede text-bad">{page.none}.</p>}
-      {GROUPS.map(([title, all]) => (all.some((k) => shown.has(k)) ? (
-        <Fragment key={title}>
-          <h2 className="label">{title}</h2>
+    <form className="grid grid-cols-1 gap-4" autoComplete="off" onSubmit={(ev) => { ev.preventDefault(); soon(); }}>
+      {wrong.map((x) => <Alert key={x} variant="destructive"><AlertDescription>{x}</AlertDescription></Alert>)}
+      {SECTIONS.map(([title, all]) => (all.some((k) => shown.has(k)) ? (
+        <Group key={title} title={title}>
           {all.filter((k) => shown.has(k)).map((k) => (k === "vendors" ? <Vendors key={k} /> : k === "lists" ? <Lists key={k} /> : k === "hidden_models" ? <Hidden key={k} /> : k === "default_model" || k === "summary_model" ? <Picked key={k} at={k} /> : <Plain key={k} at={k} />))}
-        </Fragment>
+        </Group>
       ) : null))}
-      {page.profiles === null ? null : <><h2 className="label">Profiles</h2><Profiles /></>}
-      {keys.length === 0 ? null : <><h2 className="label">Keys</h2>{keys.map((k) => <Secret key={k.name} k={k} />)}</>}
-      <p className="lede pt-6">Monhive version {page.release}</p>
+      {page.profiles === null ? null : <Profiles />}
+      {keys.length === 0 ? null : <Group title="Keys">{keys.map((k) => <Secret key={k.name} k={k} />)}</Group>}
+      <p className="px-4 text-sm text-muted-foreground md:px-6">Monhive version {page.release}</p>
     </form>
   );
 }

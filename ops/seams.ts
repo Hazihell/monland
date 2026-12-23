@@ -11,6 +11,8 @@ const program = ts.createProgram(config.fileNames, config.options);
 const checker = program.getTypeChecker();
 const files = program.getSourceFiles().filter((file) => !file.isDeclarationFile && !file.fileName.includes("/node_modules/") && !file.fileName.endsWith(".config.ts"));
 
+const GENERATED = ROOT + "/ui/src/kit/ui/";
+
 type Export = { name: string; rel: string; line: number; file: ts.SourceFile; used: boolean };
 
 const exports = new Map<ts.Symbol, Export>();
@@ -38,7 +40,7 @@ function gather(owner: ts.Symbol, file: ts.SourceFile, prefix = ""): void {
 
 for (const file of files) {
   const sym = checker.getSymbolAtLocation(file);
-  if (sym !== undefined) {
+  if (sym !== undefined && !file.fileName.startsWith(GENERATED)) {
     gather(sym, file);
   }
 }

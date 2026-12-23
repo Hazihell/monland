@@ -31,3 +31,15 @@ test("a model with a part too many is refused and changes nothing", async () => 
   expect(await save({ default_model: "claude-api:sonnet-7.1:medium:slow:low" })).toEqual({ status: 400, body: { error: "claude-api:sonnet-7.1:medium:slow:low isn't offered by the vendors checked: pick another.", key: "default_model" } });
   expect(shown("default_model")?.value).toBe("claude-api:latest-default::slow");
 });
+
+test("thinking is shown until the user turns it off, and saving another setting leaves it unsaved", async () => {
+  const thinking = (): object | undefined => Settings.page().settings.find((r) => r.key === "thinking");
+  expect((await save({ archive_days: "5" })).status).toBe(200);
+  expect(thinking()).toMatchObject({ value: "on", def: "on", from: "default" });
+  expect(config.section("chat").thinking).toBe(true);
+
+  expect((await save({ thinking: "off" })).status).toBe(200);
+  expect((await save({ archive_days: "6" })).status).toBe(200);
+  expect(thinking()).toMatchObject({ value: "off", from: "file" });
+  expect(config.section("chat").thinking).toBe(false);
+});

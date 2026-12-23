@@ -1,0 +1,43 @@
+import { cn } from "cn";
+import { buttonVariants as button_classes } from "./ui/button.tsx";
+
+export { Alert, AlertTitle, AlertDescription, AlertAction } from "./ui/alert.tsx";
+export { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger } from "./ui/alert-dialog.tsx";
+export { Attachment, AttachmentGroup, AttachmentMedia, AttachmentContent, AttachmentTitle, AttachmentDescription, AttachmentActions, AttachmentAction, AttachmentTrigger } from "./ui/attachment.tsx";
+export { Avatar, AvatarImage } from "./ui/avatar.tsx";
+export { Badge } from "./ui/badge.tsx";
+export { Bubble, BubbleContent } from "./ui/bubble.tsx";
+export { Button } from "./ui/button.tsx";
+export { Card, CardHeader, CardTitle, CardAction, CardDescription, CardContent } from "./ui/card.tsx";
+export { Checkbox } from "./ui/checkbox.tsx";
+export { CodeBlock, CodeBlockHeader, CodeBlockTitle, CodeBlockActions, CodeBlockCopyButton, CodeBlockContent, CodeBlockLine } from "./ui/code-block.tsx";
+export { Collapsible, CollapsibleTrigger, CollapsibleContent } from "./ui/collapsible.tsx";
+export { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "./ui/dialog.tsx";
+export { Drawer, DrawerContent, DrawerFooter, DrawerTitle } from "./ui/drawer.tsx";
+export { DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuGroup, DropdownMenuLabel, DropdownMenuItem, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuSeparator, DropdownMenuShortcut } from "./ui/dropdown-menu.tsx";
+export { Empty, EmptyHeader, EmptyTitle, EmptyDescription, EmptyMedia } from "./ui/empty.tsx";
+export { Field, FieldLabel, FieldDescription, FieldError, FieldGroup, FieldLegend, FieldSet, FieldContent, FieldTitle } from "./ui/field.tsx";
+export { Input } from "./ui/input.tsx";
+export { InputGroup, InputGroupAddon, InputGroupButton, InputGroupText, InputGroupInput, InputGroupTextarea } from "./ui/input-group.tsx";
+export { Item, ItemMedia, ItemContent, ItemActions, ItemTitle, ItemDescription } from "./ui/item.tsx";
+export { Kbd, KbdGroup } from "./ui/kbd.tsx";
+export { Label } from "./ui/label.tsx";
+export { Marker, MarkerContent } from "./ui/marker.tsx";
+export { Message, MessageContent, MessageFooter, MessageHeader } from "./ui/message.tsx";
+export { MessageScrollerProvider, MessageScroller, MessageScrollerViewport, MessageScrollerContent, MessageScrollerButton } from "./ui/message-scroller.tsx";
+export { NativeSelect, NativeSelectOptGroup, NativeSelectOption } from "./ui/native-select.tsx";
+export { Progress } from "./ui/progress.tsx";
+export { Separator } from "./ui/separator.tsx";
+export { Slider } from "./ui/slider.tsx";
+export { Spinner } from "./ui/spinner.tsx";
+export { Switch } from "./ui/switch.tsx";
+export { Table, TableHeader, TableBody, TableHead, TableRow, TableCell } from "./ui/table.tsx";
+export { Tabs, TabsList, TabsTrigger } from "./ui/tabs.tsx";
+export { Textarea } from "./ui/textarea.tsx";
+export { Toaster, toast } from "./ui/toast.tsx";
+export { ToggleGroup, ToggleGroupItem } from "./ui/toggle-group.tsx";
+export { Tooltip, TooltipTrigger, TooltipContent, TooltipProvider } from "./ui/tooltip.tsx";
+export { TraceLine, TraceIcon, TraceTitle, TraceDescription, TraceCollapsible, TraceCollapsibleTrigger, TraceCollapsibleContent } from "./ui/trace.tsx";
+
+// the registry's own gives classes that undo each other (an outline's border is lost), which Button merges for itself
+export const buttonVariants: typeof button_classes = (look) => cn(button_classes(look));

@@ -1,5 +1,6 @@
 import { CaretLeftIcon, CaretRightIcon } from "@phosphor-icons/react";
 import { useEffect, type ReactNode } from "react";
+import { Button } from "./kit/kit.ts";
 import { tree_hide, tree_show } from "./tree.ts";
 import { MemoryHead } from "./Pages.tsx";
 
@@ -14,9 +15,9 @@ export function Grown({ mon, view }: { mon: string; view: boolean }): ReactNode 
   useEffect(() => tree_hide, []);
   return (
     <section className="page">
-      <MemoryHead mon={mon} />
+      <MemoryHead mon={mon} at={view ? "view" : "tree"} />
       <main id="tree">
-        <nav className="levels"><small className="legend" /><button type="button" className="round gl prev" aria-label="Level below"><CaretLeftIcon size={20} weight="bold" /></button><button type="button" className="round gl next" aria-label="Level above"><CaretRightIcon size={20} weight="bold" /></button></nav>
+        <nav className="levels"><small className="legend" /><Button variant="outline" size="icon-lg" className="prev" aria-label="Level below"><CaretLeftIcon weight="bold" /></Button><Button variant="outline" size="icon-lg" className="next" aria-label="Level above"><CaretRightIcon weight="bold" /></Button></nav>
         <section className="view" tabIndex={-1} />
         <section className="bracket" />
       </main>

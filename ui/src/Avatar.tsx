@@ -1,4 +1,5 @@
 import { useId, type CSSProperties, type ReactNode } from "react";
+import { Avatar as Picture, AvatarImage } from "./kit/kit.ts";
 import { BODIES, DETAILS, DRAWN, LOOKS } from "../../lib/looks.ts";
 
 // A mon's avatar: a character drawn as one SVG from four picks and two
@@ -217,7 +218,7 @@ const LOOP = "M32 32c-4.73-7.27-9.47-10.5-14.2-10.5a10.5 10.5 0 0 0 0 21c4.73 0 
 // the picture "logo": Monhive's mark as a launcher shows the app's icon
 function Logo({ size }: { size: number }): ReactNode {
   return (
-    <svg className="face" style={{ background: "none" }} width={size} height={size} viewBox="0 0 64 64" aria-hidden="true">
+    <svg style={{ width: size, height: size }} viewBox="0 0 64 64" aria-hidden="true">
       <circle cx="32" cy="32" r="25" fill="#6e56f8" />
       <path d={LOOP} transform="translate(13.6 13.6) scale(0.575)" fill="none" stroke="#fff" strokeWidth="8" strokeLinecap="round" strokeLinejoin="round" />
     </svg>
@@ -230,7 +231,7 @@ export function Face({ picture, id, mood, size, lit }: { picture: string; id: st
     return <Logo size={size} />;
   }
   if (picture.startsWith("/media/")) {
-    return <img className="face" style={{ width: size, height: size }} src={picture} alt="" />;
+    return <Picture style={{ width: size, height: size }}><AvatarImage src={picture} alt="" /></Picture>;
   }
   return <Avatar look={look_of(picture, id)} mood={mood} size={size} lit={lit} />;
 }

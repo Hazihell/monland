@@ -1,12 +1,14 @@
-import { CheckIcon, CopyIcon, ListChecksIcon, PaperclipIcon } from "@phosphor-icons/react";
+import { ListChecksIcon, PaperclipIcon } from "@phosphor-icons/react";
 import { Link } from "@tanstack/react-router";
+import { cn } from "cn";
 import { Fragment, useEffect, useState, type CSSProperties, type ReactNode } from "react";
 import { MON_ID } from "../../lib/ids.ts";
 import * as Md from "../../lib/md.ts";
 import { media_kind, size_show, store_file } from "../../lib/media.ts";
-import { viewer_open } from "./Viewer.tsx";
+import { Hint } from "./Hint.tsx";
+import { Badge, Checkbox, CodeBlock, CodeBlockActions, CodeBlockContent, CodeBlockCopyButton, CodeBlockHeader, CodeBlockLine, CodeBlockTitle, Separator, Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "./kit/kit.ts";
+import { Picture, Video } from "./Viewer.tsx";
 
-const COPIED = 1500;
 const SHORT = 10;
 
 const TODO = new RegExp("^/m/(" + MON_ID + ")/todo#(\\d+)$");
@@ -23,21 +25,6 @@ const TAIL = /(?<!\S)\S{1,15}[ \t]+\S{1,2}$/;
 function code_line(line: string): ReactNode[] {
   const tail = TAIL.exec(line)?.[0];
   return tail === undefined ? breaks(line) : [...breaks(line.slice(0, -tail.length)), <span key="tail" className="text-nowrap">{tail}</span>];
-}
-
-export function Copy({ text }: { text: string }): ReactNode {
-  const [done, setDone] = useState(false);
-  const copy = () => {
-    void navigator.clipboard.writeText(text).then(() => {
-      setDone(true);
-      setTimeout(() => setDone(false), COPIED);
-    });
-  };
-  return (
-    <button type="button" className="copy" aria-label={done ? "Copied" : "Copy"} onClick={copy}>
-      {done ? <CheckIcon size={18} /> : <CopyIcon size={18} />}
-    </button>
-  );
 }
 
 const SIZES = new Map<string, Promise<string>>();
@@ -60,10 +47,12 @@ function Size({ url }: { url: string }): ReactNode {
   return text === "" ? null : <small className="shrink-0 text-dim">{text}</small>;
 }
 
+const LINK = "text-act-ink underline decoration-1 underline-offset-[0.18em]";
+
 function Chip({ url, name }: { url: string; name: string }): ReactNode {
   const shown = (name === url ? "" : name.trim()) || (url.split("/").pop() ?? "");
   return (
-    <a className="inline-flex max-w-full items-center gap-1.5 rounded-full bg-raise px-3 py-1.5 text-sm" href={url} download={shown}>
+    <a className={cn(LINK, "inline-flex max-w-full items-center gap-1.5 rounded-full bg-raise px-3 py-1.5 text-sm/5")} href={url} download={shown}>
       <PaperclipIcon size={16} className="shrink-0 text-dim" />
       <span className="truncate">{shown}</span>
       <Size url={url} />
@@ -83,24 +72,27 @@ export function short_links(x: Md.Span[]): Md.Span[] {
 }
 
 function Pict({ s }: { s: Extract<Md.Span, { $: "Pict" }> }): ReactNode {
-  const title = s.t === "" ? undefined : s.t;
   switch (media_kind(s.k)) {
     case "image": {
-      return <img className="media" src={s.k} alt={s.x} title={title} loading="lazy" role="button" tabIndex={0} onClick={(ev) => viewer_open(ev.currentTarget)} onKeyDown={(ev) => ev.key === "Enter" && viewer_open(ev.currentTarget)} />;
+      return <Picture src={s.k} name={s.x} title={s.t} />;
     }
     case "video": {
-      return <video className="media" src={s.k} title={title} controls preload="metadata" />;
+      return <Video src={s.k} hint={s.t} />;
     }
     case "audio": {
-      return <audio className="w-full" src={s.k} title={title} controls preload="metadata" />;
+      return <Hint text={s.t}><audio className="w-full" src={s.k} controls preload="metadata" /></Hint>;
     }
     case "html": {
-      return <iframe className="media h-96 w-full" src={s.k} title={s.t || s.x} sandbox="allow-same-origin allow-popups" loading="lazy" />;
+      return <iframe className="h-96 w-full rounded-2xl" src={s.k} title={s.t || s.x} sandbox="allow-same-origin allow-popups" loading="lazy" />;
     }
     default: {
-      return store_file(s.k) ? <Chip url={s.k} name={s.x} /> : <a href={s.k} title={title} target="_blank" rel="noopener">{s.x || s.k}</a>;
+      return store_file(s.k) ? <Chip url={s.k} name={s.x} /> : <Away to={s.k} hint={s.t}>{s.x || s.k}</Away>;
     }
   }
+}
+
+function Away({ to, hint, children }: { to: string; hint: string; children: ReactNode }): ReactNode {
+  return <Hint text={hint}><a className={LINK} href={to} target="_blank" rel="noopener">{children}</a></Hint>;
 }
 
 export function Spans({ x }: { x: Md.Span[] }): ReactNode {
@@ -110,7 +102,7 @@ export function Spans({ x }: { x: Md.Span[] }): ReactNode {
         return breaks(s.x);
       }
       case "Code": {
-        return <code key={k}>{breaks(s.x)}</code>;
+        return <code key={k} className="rounded-sm bg-muted px-[0.35em] py-[0.1em] font-mono text-[0.84em]">{breaks(s.x)}</code>;
       }
       case "Bold": {
         return <strong key={k}><Spans x={s.x} /></strong>;
@@ -125,10 +117,10 @@ export function Spans({ x }: { x: Md.Span[] }): ReactNode {
         const todo = TODO.exec(s.k);
         const named = media_kind(s.k) !== null && Md.spans_text(s.x) === s.k;
         return todo !== null
-          ? <Link key={k} to="/m/$mon/todo" params={{ mon: todo[1] }} hash={todo[2]} className="ref"><ListChecksIcon size={16} /><span><Spans x={s.x} /></span></Link>
+          ? <Badge key={k} variant="secondary" className="h-auto max-w-full shrink py-1 align-middle no-underline" render={<Link to="/m/$mon/todo" params={{ mon: todo[1] }} hash={todo[2]} />}><ListChecksIcon className="shrink-0" /><span className="truncate"><Spans x={s.x} /></span></Badge>
           : store_file(s.k)
           ? <Chip key={k} url={s.k} name={Md.spans_text(s.x)} />
-          : <a key={k} href={s.k} title={named ? s.k : s.t === "" ? undefined : s.t} target="_blank" rel="noopener">{named ? s.k.split("/").pop() : <Spans x={s.x} />}</a>;
+          : <Away key={k} to={s.k} hint={named ? s.k : s.t}>{named ? s.k.split("/").pop() : <Spans x={s.x} />}</Away>;
       }
       case "Pict": {
         return <Pict key={k} s={s} />;
@@ -148,62 +140,82 @@ function indent(line: string): number {
   return w;
 }
 
-function Numbered({ head, width, children }: { head: ReactNode; width: number; children: ReactNode }): ReactNode {
+const HANG = "*:block *:ps-(--hang) *:-indent-(--hang)";
+
+function Code({ lang, text }: { lang: string; text: string }): ReactNode {
+  const bare = lang === "";
+  const copy = <CodeBlockActions className="[[data-slot=code-block]>&]:opacity-100"><CodeBlockCopyButton value={text} variant={bare ? "ghost" : "outline"} /></CodeBlockActions>;
   return (
-    <pre className="numbered" style={{ "--nw": width + "ch" } as CSSProperties}>
-      <span className="lang">{head}</span>
-      <code>{children}</code>
-    </pre>
+    <CodeBlock size="sm">
+      {bare ? copy : <CodeBlockHeader><CodeBlockTitle>{lang}</CodeBlockTitle>{copy}</CodeBlockHeader>}
+      <CodeBlockContent wrap className={cn("data-wrap:wrap-anywhere", bare && "group-data-[size=sm]/code-block:pe-12")}>
+        {text.split("\n").map((line, k) => <CodeBlockLine key={k} className={HANG} style={{ "--hang": indent(line) + (bare ? 2 : 4) + "ch" } as CSSProperties}>{line === "" ? "" : bare ? breaks(line) : code_line(line)}</CodeBlockLine>)}
+      </CodeBlockContent>
+    </CodeBlock>
   );
 }
+
+function Numbered({ head, children }: { head: ReactNode; children: ReactNode }): ReactNode {
+  return (
+    <CodeBlock size="sm">
+      <CodeBlockHeader><CodeBlockTitle>{head}</CodeBlockTitle></CodeBlockHeader>
+      <CodeBlockContent wrap lineNumbers className="data-wrap:wrap-anywhere">{children}</CodeBlockContent>
+    </CodeBlock>
+  );
+}
+
+const numbered = (n: number): CSSProperties => ({ counterSet: "line " + n });
+
+const MARKED = { "+": "added", "-": "removed" } as const;
 
 function Diff({ b }: { b: Extract<Md.Block, { $: "Diff" }> }): ReactNode {
   const all  = b.x.flat();
   const adds = all.filter((l) => l.s === "+").length;
   const dels = all.filter((l) => l.s === "-").length;
-  const head = <>{b.k} <b className="text-ok">+{adds}</b> <b className="text-bad">−{dels}</b></>;
   return (
-    <Numbered head={head} width={all.reduce((w, l) => Math.max(w, String(l.n).length), 0)}>
-      {b.x.map((hunk, h) => (
-        <span key={h} className={h === 0 ? "contents" : "hunk"}>
-          {hunk.map((l, k) => <span key={k} className={l.s === "+" ? "add" : l.s === "-" ? "del" : ""}><i>{l.n}</i>{l.s} {breaks(l.x)}</span>)}
-        </span>
-      ))}
+    <Numbered head={<>{b.k} <b className="text-ok">+{adds}</b> <b className="text-bad">−{dels}</b></>}>
+      {b.x.map((hunk, h) => hunk.map((l, k) => (
+        <CodeBlockLine key={h + "." + k} variant={l.s === " " ? "default" : MARKED[l.s]} style={numbered(l.n)} className={cn("after:content-none", h > 0 && k === 0 && "mt-1.5 border-t border-dashed pt-1.5")}><span className="block ps-[2ch] -indent-[2ch]">{l.s} {breaks(l.x)}</span></CodeBlockLine>
+      )))}
     </Numbered>
   );
 }
+
+const HEADS = [["h2", "text-xl"], ["h3", "text-lg"], ["h4", ""]] as const;
+
+const BULLET = "before:absolute before:top-[calc(0.5lh-0.15625rem)] before:left-(--mark) before:size-1.25 before:rounded-full before:bg-dim";
+const NUMBER = "before:absolute before:left-(--mark) before:text-dim before:tabular-nums before:content-[counter(list-item)_'.']";
+
+export const PROSE = "[&>*+*:not(h2,h3,h4)]:mt-2.5";
 
 export function Blocks({ x, tight = false }: { x: Md.Block[]; tight?: boolean }): ReactNode {
   return x.map((b, k) => {
     switch (b.$) {
       case "Para": {
-        return tight ? <Spans key={k} x={b.x} /> : <p key={k}><Spans x={b.x} /></p>;
+        const Tag = b.x.some((s) => s.$ === "Pict") ? "div" : "p";
+        return tight ? <Spans key={k} x={b.x} /> : <Tag key={k}><Spans x={b.x} /></Tag>;
       }
       case "Head": {
-        const Tag = (["h2", "h3", "h4"] as const)[Math.min(2, b.k - 1)];
-        return <Tag key={k}><Spans x={b.x} /></Tag>;
+        const [Tag, size] = HEADS[Math.min(2, b.k - 1)];
+        return <Tag key={k} className={cn("mt-4.5 leading-tight font-bold tracking-[-0.01em]", size)}><Spans x={b.x} /></Tag>;
       }
       case "Code": {
-        return (
-          <pre key={k} className={b.k === "" ? "bare" : undefined}>
-            <span className="lang">{b.k}<Copy text={b.x} /></span>
-            <code>{b.x.split("\n").map((line, i, all) => <span key={i} style={{ "--hang": indent(line) + (b.k === "" ? 2 : 4) + "ch" } as CSSProperties}>{b.k === "" ? breaks(line) : code_line(line)}{i < all.length - 1 ? "\n" : null}</span>)}</code>
-          </pre>
-        );
+        return <Code key={k} lang={b.k} text={b.x} />;
       }
       case "Rule": {
-        return <hr key={k} />;
+        return <Separator key={k} />;
       }
       case "Quot": {
-        return <blockquote key={k}><Blocks x={b.x} /></blockquote>;
+        return <blockquote key={k} className="border-l border-border pl-3.5 text-muted-foreground"><Blocks x={b.x} /></blockquote>;
       }
       case "List": {
         const Tag = b.k ? "ol" : "ul";
+        const mark = b.k ? NUMBER : BULLET;
         return (
-          <Tag key={k} start={b.k && b.n !== 1 ? b.n : undefined}>
+          <Tag key={k} className={b.k && b.x.length > 9 ? "pl-7 [--mark:-1.75rem]" : "pl-5.5 [--mark:-1.375rem]"} start={b.k && b.n !== 1 ? b.n : undefined}>
             {b.x.map((item, i) => (
-              <li key={i} className={b.c[i] == null ? undefined : "task"}>
-                {b.c[i] == null ? null : <input type="checkbox" disabled checked={b.c[i]} />}
+              <li key={i} className={cn("relative not-first:mt-1", b.c[i] == null ? mark : "-ml-5.5")}>
+                {b.c[i] == null ? null : <Checkbox disabled checked={b.c[i]} className="me-2 inline-flex align-[-0.125em]" />}
                 <Blocks x={item} tight={b.t} />
               </li>
             ))}
@@ -211,34 +223,32 @@ export function Blocks({ x, tight = false }: { x: Md.Block[]; tight?: boolean })
         );
       }
       case "Tabl": {
-        return (
-          <div key={k} className="tablebox">
-            <table>
-              <tbody>
-                {b.x.map((row, i) => (
-                  <tr key={i}>
-                    {row.map((cell, c) => {
-                      const Tag = i === 0 ? "th" : "td";
-                      const text = Md.spans_text(cell);
-                      return <Tag key={c} className={text.length > SHORT && /\s/.test(text) ? undefined : "short"} style={{ textAlign: b.a[c] === "" ? undefined : (b.a[c] as "left" | "center" | "right") }}><Spans x={cell} /></Tag>;
-                    })}
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        );
+        return <Grid key={k} b={b} />;
       }
       case "Diff": {
         return <Diff key={k} b={b} />;
       }
       case "File": {
         return (
-          <Numbered key={k} head={b.k} width={String(b.n + b.x.length - 1).length}>
-            {b.x.map((line, i) => <span key={i}><i>{b.n + i}</i>{breaks(line)}</span>)}
+          <Numbered key={k} head={b.k}>
+            {b.x.map((line, i) => <CodeBlockLine key={i} style={numbered(b.n + i)}>{line === "" ? "" : breaks(line)}</CodeBlockLine>)}
           </Numbered>
         );
       }
     }
   });
+}
+
+function Grid({ b }: { b: Extract<Md.Block, { $: "Tabl" }> }): ReactNode {
+  const cells = (row: Md.Span[][], Cell: typeof TableHead | typeof TableCell) => row.map((cell, c) => {
+    const text = Md.spans_text(cell);
+    return <Cell key={c} className={cn("h-auto px-0 py-2 pe-3.5 align-top wrap-normal last:pe-0", text.length > SHORT && /\s/.test(text) && "whitespace-normal")} style={{ textAlign: b.a[c] === "" ? undefined : (b.a[c] as "left" | "center" | "right") }}><Spans x={cell} /></Cell>;
+  });
+  const [head, ...rows] = b.x;
+  return (
+    <Table className="tabular-nums">
+      <TableHeader><TableRow>{cells(head, TableHead)}</TableRow></TableHeader>
+      <TableBody>{rows.map((row, i) => <TableRow key={i}>{cells(row, TableCell)}</TableRow>)}</TableBody>
+    </Table>
+  );
 }

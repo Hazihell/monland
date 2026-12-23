@@ -1,4 +1,5 @@
-import { ArrowUpIcon, CaretDownIcon, CheckIcon, FileIcon, ListChecksIcon, MicrophoneIcon, PlusIcon, StopIcon, WarningIcon, XIcon } from "@phosphor-icons/react";
+import { ArrowUpIcon, CaretDownIcon, FileIcon, ListChecksIcon, MicrophoneIcon, PlusIcon, StopIcon, WarningIcon, XIcon } from "@phosphor-icons/react";
+import { cn } from "cn";
 import { useEffect, useId, useRef, useState, type ClipboardEvent, type KeyboardEvent, type MouseEvent, type ReactNode } from "react";
 import * as View from "./view.ts";
 import type { Slash } from "../../protocol/app.ts";
@@ -6,6 +7,12 @@ import { Pick } from "../../lib/pick.ts";
 import { ext_kind, media_ext, media_kind, size_show } from "../../lib/media.ts";
 import { get, parse, str } from "../../lib/json.ts";
 import { useStep } from "./Back.tsx";
+import { Hint } from "./Hint.tsx";
+import {
+  Attachment, AttachmentAction, AttachmentActions, AttachmentContent, AttachmentDescription, AttachmentGroup, AttachmentMedia, AttachmentTitle, AttachmentTrigger, Badge, Button,
+  DropdownMenu, DropdownMenuContent, DropdownMenuGroup, DropdownMenuLabel, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuTrigger,
+  Input, InputGroup, InputGroupAddon, InputGroupButton, InputGroupTextarea,
+} from "./kit/kit.ts";
 import { act, holds, note, useMonhive, voice } from "./monhive.ts";
 import { useGone, useLeaving } from "./leaving.ts";
 import { answer_taken, ref_drop, ref_md, refs_clear, useAnswer, useRefs } from "./refs.ts";
@@ -116,9 +123,9 @@ function Meter({ stream }: { stream: MediaStream }): ReactNode {
     };
   }, [stream]);
   return (
-    <div className="voice" role="status" aria-label="Recording">
-      <canvas ref={canvas} />
-      <span>{Math.floor(secs / 60)}:{String(secs % 60).padStart(2, "0")}</span>
+    <div className="flex h-11 items-center gap-3 px-3 text-act-ink" role="status" aria-label="Recording">
+      <canvas ref={canvas} className="h-7 min-w-0 flex-1" />
+      <span className="text-sm text-muted-foreground tabular-nums">{Math.floor(secs / 60)}:{String(secs % 60).padStart(2, "0")}</span>
     </div>
   );
 }
@@ -132,6 +139,10 @@ function Level(): ReactNode {
     }
   };
   const key = (ev: KeyboardEvent<HTMLInputElement>) => {
+    // the menu's own keys walk it and find an item by its first letters
+    if (ev.key !== "Escape") {
+      ev.stopPropagation();
+    }
     if (ev.key === "Enter") {
       ev.preventDefault();
       set();
@@ -139,69 +150,54 @@ function Level(): ReactNode {
     }
   };
   return (
-    <div className="level">
-      <input className="field" aria-label="Other effort" placeholder="Other effort" autoComplete="off" autoCapitalize="off" spellCheck={false} enterKeyHint="done" value={text} onChange={(ev) => setText(Pick.effort_text(ev.target.value))} onKeyDown={key} />
-      {text === "" ? null : <button type="button" className="pillbtn small" onClick={set}>Set</button>}
+    <div className="flex flex-[1_1_11rem] items-center gap-1.5">
+      <Input aria-label="Other effort" placeholder="Other effort" autoComplete="off" autoCapitalize="off" spellCheck={false} enterKeyHint="done" value={text} onChange={(ev) => setText(Pick.effort_text(ev.target.value))} onKeyDown={key} />
+      {text === "" ? null : <Button size="sm" variant="secondary" onClick={set}>Set</Button>}
     </div>
   );
 }
 
-// the model, effort, speed and memory mode of the chat, behind one pill.
-// Escape closes it; closed, it stays drawn until it has slid away, and a
-// focus in it goes back to the pill
-function Knobs({ opener, shut, leaving, gone }: { opener: React.RefObject<HTMLButtonElement | null>; shut: () => void; leaving: boolean; gone: () => void }): ReactNode {
+const BESIDE = "min-w-0 max-w-full flex-1 basis-auto justify-center px-2 text-sm text-muted-foreground pointer-coarse:min-h-11 data-checked:bg-accent data-checked:text-foreground *:data-[slot$=indicator]:hidden hover:bg-accent";
+
+const PART = "pb-1 font-semibold text-foreground";
+
+// the model, effort, speed and memory mode of the chat, over the box
+function Knobs({ box }: { box: React.RefObject<HTMLElement | null> }): ReactNode {
   const knobs = useMonhive((s) => s.knobs);
   const talk = useMonhive((s) => s.talk);
-  const sheet = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    if (!leaving) {
-      const esc = (ev: globalThis.KeyboardEvent) => {
-        if (ev.key === "Escape") {
-          ev.preventDefault();
-          shut();
-        }
-      };
-      addEventListener("keydown", esc);
-      return () => removeEventListener("keydown", esc);
-    }
-    if (sheet.current?.contains(document.activeElement)) {
-      opener.current?.focus({ preventScroll: true });
-    }
-    return undefined;
-  }, [leaving, shut, opener]);
-  useGone(sheet, leaving, gone);
-  const knob = (k: View.Knob) => (
-    <section key={k.move} className={k.free ? "free" : undefined}>
-      <h3>{k.move}</h3>
-      <div className={k.move === "model" ? "list" : "seg"}>
-        {k.choices.map((c) => (
-          <span key={c.to} className="contents">
-            {c.vendor === null ? null : <p>{c.vendor}</p>}
-            <button type="button" role="menuitemradio" aria-checked={c.here} aria-pressed={c.here} onClick={() => { c.here || act({ $: "Move", move: c.move, to: c.to }); k.move === "model" && shut(); }}>
-              <span>{c.text}{c.note === null ? null : <small> {c.note}</small>}</span>
-              {c.here && k.move === "model" ? <CheckIcon size={17} weight="bold" /> : null}
-            </button>
-          </span>
-        ))}
-      </div>
-      {k.free ? <Level /> : null}
-    </section>
-  );
   const shown = knobs.filter((k) => k.choices.length > 1 || k.free);
+  const model = shown.find((k) => k.move === "model");
+  const move = (k: View.Knob) => (to: string) => k.choices.some((c) => c.here && c.to === to) || act({ $: "Move", move: k.move, to });
+  const here = (k: View.Knob) => k.choices.find((c) => c.here)?.to ?? "";
+  const memory = talk === null ? 0 : 1;
   return (
-    <div ref={sheet} className={"sheet knobs" + (leaving ? " leaving" : "")} inert={leaving} role="menu" aria-label="Model and memory">
-      {shown.filter((k) => k.move !== "model").map(knob)}
-      <section>
-        <h3>memory</h3>
-        <div className="seg">
-          {MODES.map(([name], k) => (
-            <button key={name} type="button" role="menuitemradio" aria-checked={(talk !== null) === (k === 1)} aria-pressed={(talk !== null) === (k === 1)} onClick={() => (talk !== null) === (k === 1) || act({ $: "Conversation", on: k === 1 })}>{name}</button>
-          ))}
-        </div>
-        <p className="hint">{MODES[talk === null ? 0 : 1][1]}{talk?.meter ? " Context " + View.conversation_percent(talk.meter) + "% used." : ""}</p>
-      </section>
-      {shown.filter((k) => k.move === "model").map(knob)}
-    </div>
+    <DropdownMenuContent side="top" sideOffset={8} anchor={box} className="flex max-h-[min(31rem,var(--available-height))] max-w-md flex-col *:shrink-0" aria-label="Model and memory">
+      {shown.filter((k) => k !== model).map((k) => (
+        <DropdownMenuRadioGroup key={k.move} className="flex flex-wrap gap-1 pb-1.5" value={here(k)} onValueChange={move(k)}>
+          <DropdownMenuLabel className={cn(PART, "w-full capitalize")}>{k.move}</DropdownMenuLabel>
+          {k.choices.map((c) => <DropdownMenuRadioItem key={c.to} value={c.to} tabIndex={c.here ? 0 : -1} className={BESIDE}><span className="truncate">{c.text}{c.note === null ? null : <small> {c.note}</small>}</span></DropdownMenuRadioItem>)}
+          {k.free ? <Level /> : null}
+        </DropdownMenuRadioGroup>
+      ))}
+      <DropdownMenuRadioGroup className="flex flex-wrap gap-1 pb-1.5" value={memory} onValueChange={(to: number) => to === memory || act({ $: "Conversation", on: to === 1 })}>
+        <DropdownMenuLabel className={cn(PART, "w-full")}>Memory</DropdownMenuLabel>
+        {MODES.map(([name], k) => <DropdownMenuRadioItem key={name} value={k} className={BESIDE}>{name}</DropdownMenuRadioItem>)}
+        <p className="px-3 pt-1 text-xs text-muted-foreground">{MODES[memory][1]}{talk?.meter ? " Context " + View.conversation_percent(talk.meter) + "% used." : ""}</p>
+      </DropdownMenuRadioGroup>
+      {model === undefined ? null : (
+        <DropdownMenuRadioGroup className="flex min-h-28 shrink! flex-col" value={here(model)} onValueChange={move(model)}>
+          <DropdownMenuLabel className={PART}>Model</DropdownMenuLabel>
+          <div className="min-h-0 scroll-fade overflow-y-auto overscroll-contain">
+            {[...Map.groupBy(model.choices, (c) => c.vendor)].map(([vendor, choices]) => (
+              <DropdownMenuGroup key={vendor}>
+                <DropdownMenuLabel className="pt-1.5 pb-1">{vendor}</DropdownMenuLabel>
+                {choices.map((c) => <DropdownMenuRadioItem key={c.to} value={c.to} closeOnClick className="pointer-coarse:min-h-11 hover:bg-accent data-checked:bg-accent data-checked:text-act-ink"><span>{c.text}{c.note === null ? null : <small className="text-muted-foreground"> {c.note}</small>}</span></DropdownMenuRadioItem>)}
+              </DropdownMenuGroup>
+            ))}
+          </div>
+        </DropdownMenuRadioGroup>
+      )}
+    </DropdownMenuContent>
   );
 }
 
@@ -215,11 +211,11 @@ function Slashes({ id, found, on, choose, point, leaving, gone }: { id: string; 
   }, [id, on]);
   useGone(list, leaving, gone);
   return (
-    <div ref={list} id={id + "-skills"} className={"sheet slash" + (leaving ? " leaving" : "")} inert={leaving} role="listbox" aria-label="Skills">
+    <div ref={list} id={id + "-skills"} className={cn("absolute inset-x-0 bottom-full z-4 mb-2 grid max-h-[min(31rem,62dvh)] overflow-y-auto overscroll-contain rounded-3xl bg-popover p-1.5 text-popover-foreground shadow-lg ring-1 ring-foreground/5 duration-100 dark:ring-foreground/20", leaving ? "animate-out fill-mode-forwards fade-out-0" : "animate-in fade-in-0")} inert={leaving} role="listbox" aria-label="Skills">
       {found.map((s, k) => (
-        <button key={s.name} id={id + "-" + k} type="button" role="option" aria-selected={k === on} tabIndex={-1} onClick={() => choose(s)} onPointerMove={(ev) => ev.pointerType === "mouse" && k !== on && point(k)}>
-          <span><b>/{s.name}</b>{s.device === "" ? null : <i>{s.device}</i>}</span>
-          <small>{s.description}</small>
+        <button key={s.name} id={id + "-" + k} type="button" role="option" className="grid min-h-11 gap-0.5 rounded-2xl px-3 py-2 text-left aria-selected:bg-accent" aria-selected={k === on} tabIndex={-1} onClick={() => choose(s)} onPointerMove={(ev) => ev.pointerType === "mouse" && k !== on && point(k)}>
+          <span className="flex items-baseline gap-2"><b className="truncate font-medium">/{s.name}</b>{s.device === "" ? null : <span className="shrink-0 text-xs text-muted-foreground">{s.device}</span>}</span>
+          <span className="line-clamp-2 text-sm text-muted-foreground">{s.description}</span>
         </button>
       ))}
     </div>
@@ -240,14 +236,13 @@ export function Composer({ mon, name }: { mon: string; name: string }): ReactNod
   const [had, setHad] = useState<string>();
   const [stream, setStream] = useState<MediaStream | null>(null);
   const [shown, show_knobs, shut] = useStep(mon, "knobs");
-  const [menu, gone] = useLeaving(shown);
   const [focused, setFocused] = useState(false);
   // opened with the picker on a phone, the box stays open, its keyboard put
   // away, until the text is touched again or a tap lands outside it
   const [kept, setKept] = useState(false);
+  const [drawn, setDrawn] = useState(false);
   const area = useRef<HTMLTextAreaElement>(null);
   const box = useRef<HTMLFormElement>(null);
-  const opener = useRef<HTMLButtonElement>(null);
   const unwait = useRef(() => {});
   const file = useRef<HTMLInputElement>(null);
   const ups = useRef(new Map<number, XMLHttpRequest>());
@@ -259,7 +254,7 @@ export function Composer({ mon, name }: { mon: string; name: string }): ReactNod
   const [esc, setEsc] = useState<string | null>(null);
   const [at, setAt] = useState(0);
   const found = View.slash_find(skills, text);
-  const listing = found.length > 0 && esc !== text && stream === null && menu === false;
+  const listing = found.length > 0 && esc !== text && stream === null && !shown;
   const [slashes, faded] = useLeaving(listing);
   const [was, setWas] = useState(text);
   if (listing && was !== text) {
@@ -269,7 +264,7 @@ export function Composer({ mon, name }: { mon: string; name: string }): ReactNod
   const on = Math.min(at, list.length - 1);
   useLetGo(area);
   const blank = text.trim() === "" && items.length === 0 && refs.length === 0;
-  const open = FULL || focused || kept || text !== "" || items.length > 0 || refs.length > 0 || stream !== null || menu === "on";
+  const open = FULL || focused || kept || text !== "" || items.length > 0 || refs.length > 0 || stream !== null || shown;
   const lossy = stream !== null || items.length > 0;
   useEffect(() => {
     holds("box", lossy);
@@ -455,15 +450,11 @@ export function Composer({ mon, name }: { mon: string; name: string }): ReactNod
   // box was over the keyboard
   const pick = () => {
     unwait.current();
-    if (menu === "on") {
-      shut();
-      return;
-    }
+    setKept(true);
     if (!TOUCH || document.activeElement !== area.current) {
       show_knobs();
       return;
     }
-    setKept(true);
     area.current?.blur();
     const go = () => {
       unwait.current();
@@ -481,7 +472,7 @@ export function Composer({ mon, name }: { mon: string; name: string }): ReactNod
 
   // only once the picker is gone, so the tap that closed it doesn't fold the box
   useEffect(() => {
-    if (!kept || menu !== false) {
+    if (!kept || shown || drawn) {
       return undefined;
     }
     const tapped = (ev: globalThis.MouseEvent) => {
@@ -491,58 +482,78 @@ export function Composer({ mon, name }: { mon: string; name: string }): ReactNod
     };
     addEventListener("click", tapped, true);
     return () => removeEventListener("click", tapped, true);
-  }, [kept, menu]);
+  }, [kept, shown, drawn]);
 
+  const round = "size-9 in-[.offline]:opacity-45";
   return (
-    <>
-      {menu === "on" ? <button type="button" className="veil" aria-label="Close" onMouseDown={hold} onClick={shut} /> : null}
-      <form ref={box} className={"box gl" + (open ? " open" : "") + (menu === false ? "" : " up")} onSubmit={(ev) => { ev.preventDefault(); send(); }} onMouseDown={hold} onFocus={() => { setFocused(true); setKept(false); }} onBlur={(ev) => ev.currentTarget.contains(ev.relatedTarget) || setFocused(false)}>
-        {menu === false ? null : <Knobs opener={opener} shut={shut} leaving={menu === "leaving"} gone={gone} />}
-        {slashes === false ? null : <Slashes id={id} found={list} on={on} choose={choose} point={setAt} leaving={slashes === "leaving"} gone={faded} />}
-        <div className="words">
-          {items.length + refs.length === 0 ? null : (
-            <ul>
-              {refs.map((r) => (
-                <li key={"ref" + r.id} className="ref" title={r.label}>
-                  <ListChecksIcon size={18} />
-                  <span>
-                    <b>{r.label === "" ? "Todo " + r.id : r.label}</b>
-                    <small>Todo {r.id}</small>
-                  </span>
-                  <button type="button" aria-label={"Remove todo " + r.id} onClick={() => ref_drop(mon, r.id)}><XIcon size={14} weight="bold" /></button>
-                </li>
-              ))}
-              {items.map((item) => (
-                <li key={item.key} data-state={item.state} title={item.name} style={{ "--part": item.part.toFixed(2) } as React.CSSProperties}>
-                  {item.peek !== "" ? <img src={item.peek} alt={item.name} onClick={(ev) => viewer_open(ev.currentTarget)} /> : item.state === "bad" ? <WarningIcon size={18} weight="fill" /> : <FileIcon size={18} />}
-                  <span>
-                    <b>{item.name}</b>
-                    <small>{item.state === "up" ? Math.round(item.part * 100) + "%" : item.state === "bad" ? "Failed" : size_show(item.size)}</small>
-                  </span>
-                  <button type="button" aria-label={"Remove " + item.name} onClick={() => drop(item)}><XIcon size={14} weight="bold" /></button>
-                </li>
-              ))}
-            </ul>
-          )}
-          {stream === null
-            ? <textarea ref={area} id={id} rows={1} placeholder={hint} aria-label={hint} aria-autocomplete="list" aria-controls={listing ? id + "-skills" : undefined} aria-activedescendant={listing ? id + "-" + on : undefined} enterKeyHint={TOUCH ? "enter" : "send"} value={text} onChange={(ev) => type(ev.target.value)} onKeyDown={key} onPaste={paste} />
-            : <Meter stream={stream} />}
+    <form ref={box} className="relative z-2 mx-auto mb-2 w-[calc(100%-2*var(--side))] max-w-(--line)" onSubmit={(ev) => { ev.preventDefault(); send(); }} onMouseDown={hold} onFocus={() => { setFocused(true); setKept((was) => was && document.activeElement !== area.current); }} onBlur={(ev) => ev.currentTarget.contains(ev.relatedTarget) || setFocused(false)}>
+      {slashes === false ? null : <Slashes id={id} found={list} on={on} choose={choose} point={setAt} leaving={slashes === "leaving"} gone={faded} />}
+      <InputGroup className="bg-card">
+        <div className={cn("grid w-full grid-cols-[minmax(0,1fr)] transition-[grid-template-rows,opacity] duration-300 ease-out", open ? "grid-rows-[1fr]" : "grid-rows-[0fr] opacity-0")}>
+          <div className="min-h-0 overflow-clip">
+            {items.length + refs.length === 0 ? null : (
+              <AttachmentGroup className="gap-1.5 px-2 pt-2">
+                {refs.map((r) => {
+                  const label = r.label === "" ? "Todo " + r.id : r.label;
+                  return (
+                    <Badge key={"ref" + r.id} variant="secondary" className="h-auto max-w-56 gap-1.5 self-center py-1 ps-2.5 pe-1">
+                      <ListChecksIcon className="shrink-0 text-act-ink" />
+                      <Hint text={label}><span className="truncate">{label}</span></Hint>
+                      <Button variant="ghost" size="icon-xs" aria-label={"Remove todo " + r.id} onClick={() => ref_drop(mon, r.id)}><XIcon /></Button>
+                    </Badge>
+                  );
+                })}
+                {items.map((item) => <Upload key={item.key} item={item} drop={() => drop(item)} />)}
+              </AttachmentGroup>
+            )}
+            {stream === null
+              ? <InputGroupTextarea ref={area} id={id} className="max-h-[40vh] min-h-0 px-4 pb-0" rows={1} placeholder={hint} aria-label={hint} aria-autocomplete="list" aria-controls={listing ? id + "-skills" : undefined} aria-activedescendant={listing ? id + "-" + on : undefined} enterKeyHint={TOUCH ? "enter" : "send"} value={text} onChange={(ev) => type(ev.target.value)} onKeyDown={key} onPaste={paste} />
+              : <Meter stream={stream} />}
+          </div>
         </div>
-        <div className="bar">
-          <button type="button" aria-label="Attach files" onClick={() => file.current?.click()}><PlusIcon size={21} weight="bold" /></button>
+        <InputGroupAddon align="block-end" className="px-2 pb-2">
+          <InputGroupButton size="icon-sm" className={round} aria-label="Attach files" onClick={() => file.current?.click()}><PlusIcon className="size-5" /></InputGroupButton>
           <input ref={file} type="file" multiple hidden onChange={(ev) => { attach([...(ev.target.files ?? [])]); ev.target.value = ""; }} />
-          <span className="mid">
-            <label htmlFor={id} aria-hidden>{hint}</label>
-            {knobs.length === 0 ? null : <button ref={opener} type="button" className="knob" aria-haspopup="menu" aria-expanded={menu === "on"} onClick={pick}><span>{model.text}</span><span>· {level.text}</span><CaretDownIcon size={12} weight="bold" /></button>}
+          <span className="grid min-w-0 flex-1 items-center *:col-start-1 *:row-start-1 *:transition-[opacity,translate,visibility] *:duration-200">
+            <label htmlFor={id} aria-hidden className={cn("cursor-text truncate px-1.5 text-base leading-9 font-normal", open && "invisible -translate-y-2 opacity-0")}>{hint}</label>
+            {knobs.length === 0 ? null : (
+              <DropdownMenu highlightItemOnHover={false} open={shown} onOpenChange={(on) => (on ? pick() : shut())} onOpenChangeComplete={setDrawn}>
+                <DropdownMenuTrigger render={<InputGroupButton size="sm" className={cn("group max-w-full min-w-0 justify-self-start px-2.5 text-muted-foreground pointer-coarse:h-9 aria-expanded:bg-act/15 aria-expanded:text-foreground dark:aria-expanded:hover:bg-act/15", open ? "in-[.offline]:opacity-45" : "invisible translate-y-1.5 opacity-0")} />}>
+                  <span className="truncate">{model.text}</span>
+                  <span className="max-w-24 shrink-0 truncate">· {level.text}</span>
+                  <CaretDownIcon className="transition-transform group-aria-expanded:rotate-180" />
+                </DropdownMenuTrigger>
+                <Knobs box={box} />
+              </DropdownMenu>
+            )}
           </span>
-          <button type="button" className={stream === null ? "" : "live"} aria-label={stream === null ? "Dictate" : "Stop recording"} aria-pressed={stream !== null} disabled={hearing} onClick={() => void mic()}>
-            {stream === null ? <MicrophoneIcon size={21} /> : <StopIcon size={17} weight="fill" />}
-          </button>
-          {blank && stoppable
-            ? <button type="submit" className={"snd" + (asleep ? " rest" : "")} aria-label="Stop"><StopIcon size={18} weight="fill" /></button>
-            : <button type="submit" className={"snd" + (asleep ? " rest" : "")} aria-label="Send" disabled={blank}><ArrowUpIcon size={20} weight="bold" /></button>}
-        </div>
-      </form>
-    </>
+          <InputGroupButton size="icon-sm" variant={stream === null ? "ghost" : "destructive"} className={round} aria-label={stream === null ? "Dictate" : "Stop recording"} aria-pressed={stream !== null} disabled={hearing} onClick={() => void mic()}>
+            {stream === null ? <MicrophoneIcon className="size-5" /> : <StopIcon weight="fill" />}
+          </InputGroupButton>
+          <InputGroupButton type="submit" size="icon-sm" variant={asleep || blank && !stoppable ? "secondary" : "default"} className="size-9" aria-label={blank && stoppable ? "Stop" : "Send"} disabled={blank && !stoppable}>
+            {blank && stoppable ? <StopIcon weight="fill" /> : <ArrowUpIcon className="size-5" weight="bold" />}
+          </InputGroupButton>
+        </InputGroupAddon>
+      </InputGroup>
+    </form>
+  );
+}
+
+const STATE = { up: "uploading", ok: "done", bad: "error" } as const;
+
+function Upload({ item, drop }: { item: Item; drop: () => void }): ReactNode {
+  const img = useRef<HTMLImageElement>(null);
+  return (
+    <Attachment size="sm" state={STATE[item.state]} className="max-w-56">
+      <AttachmentMedia variant={item.peek === "" ? "icon" : "image"}>
+        {item.peek !== "" ? <img ref={img} src={item.peek} alt={item.name} /> : item.state === "bad" ? <WarningIcon /> : <FileIcon />}
+      </AttachmentMedia>
+      <AttachmentContent>
+        <Hint text={item.name}><AttachmentTitle>{item.name}</AttachmentTitle></Hint>
+        <AttachmentDescription className="tabular-nums">{item.state === "up" ? Math.round(item.part * 100) + "%" : item.state === "bad" ? "Failed" : size_show(item.size)}</AttachmentDescription>
+      </AttachmentContent>
+      <AttachmentActions><AttachmentAction aria-label={"Remove " + item.name} onClick={drop}><XIcon /></AttachmentAction></AttachmentActions>
+      {item.peek === "" ? null : <AttachmentTrigger aria-label={"Open " + item.name} onClick={() => img.current !== null && viewer_open(img.current)} />}
+    </Attachment>
   );
 }

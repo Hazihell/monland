@@ -68,6 +68,7 @@ function weights(): Plugin {
 export default defineConfig({
   root    : "ui",
   plugins : [react(), babel({ presets: [reactCompilerPreset()] }), tailwind(), weights(), preload(), files()],
+  resolve : { tsconfigPaths: true },
   server  : { proxy },
   preview : { proxy },
 });

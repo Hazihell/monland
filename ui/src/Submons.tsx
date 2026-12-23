@@ -1,5 +1,6 @@
 import { CaretRightIcon, StopIcon } from "@phosphor-icons/react";
 import { Link } from "@tanstack/react-router";
+import { cn } from "cn";
 import { useEffect, useState, type ReactNode } from "react";
 import { text_of } from "../../lib/json.ts";
 import * as Md from "../../lib/md.ts";
@@ -7,7 +8,9 @@ import * as View from "./view.ts";
 import { post } from "../../lib/post.ts";
 import { clock } from "../../lib/time.ts";
 import type { Meter, SubmonRow } from "../../protocol/app.ts";
+import { Ask } from "./Ask.tsx";
 import { Face } from "./Avatar.tsx";
+import { Button, Item, ItemActions, ItemContent, ItemDescription, ItemMedia, ItemTitle, Progress } from "./kit/kit.ts";
 import { note, useMonhive, submon_mood } from "./monhive.ts";
 import { Dots } from "./Dots.tsx";
 
@@ -85,7 +88,7 @@ function submon_state(w: SubmonRow, now: number): string {
 // what it does, in words, tinted by it
 export function SubmonState({ w, now }: { w: SubmonRow; now: number }): ReactNode {
   const said = submon_state(w, now);
-  return said === "" ? null : <span className={"state " + (w.limited === null ? w.status : "waiting")}>{said}</span>;
+  return said === "" ? null : <span className={w.limited !== null ? "font-semibold text-act-ink" : w.status === "failed" ? "text-destructive" : undefined}>{said}</span>;
 }
 
 function submon_how(w: SubmonRow): ReactNode[] {
@@ -101,19 +104,25 @@ export function SubmonLine({ w, now, waits = [], how = false }: { w: SubmonRow; 
 function SubmonMeter({ m }: { m: Meter }): ReactNode {
   const full = Math.ceil((m.tokens * 100) / m.window);
   return (
-    <span className="gauge" role="meter" aria-label="Context used" aria-valuemin={0} aria-valuemax={100} aria-valuenow={full}>
-      <i><b style={{ width: Math.min(100, full) + "%" }} /></i>{full}%
+    <span className="inline-flex items-center gap-1.5 align-bottom tabular-nums">
+      <Progress role="meter" aria-label="Context used" className="w-10 **:data-[slot=progress-indicator]:min-w-1 *:data-[slot=progress-track]:h-1.25" value={Math.min(100, full)} />{full}%
     </span>
   );
 }
 
-function SubmonHow({ w }: { w: SubmonRow }): ReactNode {
-  const parts = submon_how(w);
-  return parts.every((p) => p === null || p === "") ? null : <small className="how"><Dots parts={parts} /></small>;
-}
-
 export function SubmonStop({ submons, w }: { submons: SubmonRow[]; w: SubmonRow }): ReactNode {
-  return <button type="button" className="round gl" aria-label={"Stop " + w.name} title="Stop" onClick={() => submon_stop(submons, w)}><StopIcon size={14} weight="fill" /></button>;
+  const lead = led_by(submons, w).length > 0 || w.next !== null;
+  return (
+    <Ask
+      hint="Stop"
+      title={"Stop " + w.name + (lead ? " and its submons?" : "?")}
+      about={lead ? "They stop at once and its timers are cancelled; worktrees and branches stay, and a message starts each again." : "It stops at once; its worktree and branch stay, and a message starts it again."}
+      verb="Stop"
+      yes={() => void submon_act(w.id, "stop")}
+    >
+      <Button variant="outline" size="icon-lg" className="in-[.offline]:opacity-45" aria-label={"Stop " + w.name}><StopIcon weight="fill" /></Button>
+    </Ask>
+  );
 }
 
 // the server's answer, or null when it refused (said in a note)
@@ -126,38 +135,34 @@ export async function submon_act(id: string, act: "say" | "stop" | "resume" | "a
   return out;
 }
 
-function submon_stop(submons: SubmonRow[], w: SubmonRow): void {
-  const lead = led_by(submons, w).length > 0 || w.next !== null;
-  const asked = lead ? "Stop " + w.name + " and its submons? They stop at once and its timers are cancelled; worktrees and branches stay, and a message starts each again." : "Stop " + w.name + "? It stops at once; its worktree and branch stay, and a message starts it again.";
-  if (confirm(asked)) {
-    void submon_act(w.id, "stop");
-  }
+function Row({ mon, submons, w, now }: { mon: string; submons: SubmonRow[]; w: SubmonRow; now: number }): ReactNode {
+  const sub = submons.some((x) => x.id === w.lead);
+  const stoppable = submon_stoppable(submons, w);
+  const how = submon_how(w);
+  return (
+    <div className={cn("relative flex items-center gap-1 ps-3.5 pe-5.5", sub && "ps-11.5 before:absolute before:inset-y-0 before:start-9.25 before:w-0.5 before:rounded-full before:bg-border")}>
+      <Item size="xs" className="min-w-0 flex-1 flex-nowrap items-start gap-3 px-2 py-1.25" render={<Link to="/m/$mon/s/$submon" params={{ mon, submon: w.id }} />}>
+        <ItemMedia><SubmonFace w={w} size={sub ? 28 : 32} /></ItemMedia>
+        <ItemContent className="min-w-0">
+          <ItemTitle className="line-clamp-none flex max-w-full flex-wrap items-center gap-x-2 wrap-anywhere in-[.panel]:flex-col in-[.panel]:items-start in-[.panel]:text-sm">
+            {w.name}
+            <span className="text-sm font-normal text-muted-foreground"><SubmonLine w={w} now={now} waits={submon_waits(submons, w, now)} /></span>
+          </ItemTitle>
+          {w.task === "" ? null : <ItemDescription className="text-foreground wrap-anywhere">{w.task}</ItemDescription>}
+          {w.last === "" ? null : <ItemDescription className={cn("line-clamp-1 break-all in-[.panel]:hidden", w.tool && "font-mono text-xs")}>{w.tool ? w.last : plain(w.last)}</ItemDescription>}
+          {how.every((p) => p === null || p === "") ? null : <div className="text-xs text-muted-foreground in-[.panel]:hidden"><Dots parts={how} /></div>}
+        </ItemContent>
+        {stoppable ? null : <ItemActions className="self-center text-dim"><CaretRightIcon size={16} /></ItemActions>}
+      </Item>
+      {stoppable ? <SubmonStop submons={submons} w={w} /> : null}
+    </div>
+  );
 }
 
 export function SubmonRows({ mon, ended }: { mon: string; ended: boolean }): ReactNode {
   const submons = useSubmons(mon);
   const now = useNow(submons.some(submon_live));
   const leads = submons.filter((w) => !submons.some((x) => x.id === w.lead));
-  const shown = leads.filter((w) => submon_stoppable(submons, w) !== ended).flatMap((w) => [w, ...led_by(submons, w)]);
-  const rows = shown.map((w) => {
-    const sub = submons.some((x) => x.id === w.lead);
-    const waits = submon_waits(submons, w, now);
-    const stoppable = submon_stoppable(submons, w);
-    return (
-      <div key={w.id} className={"item work" + (sub ? " sub" : "")}>
-        <Link to="/m/$mon/s/$submon" params={{ mon, submon: w.id }} className="go">
-          <SubmonFace w={w} size={sub ? 28 : 32} />
-          <p>
-            <span className="named"><b className="font-semibold">{w.name}</b><small><SubmonLine w={w} now={now} waits={waits} /></small></span>
-            {w.task === "" ? null : <small className="task">{w.task}</small>}
-            {w.last === "" ? null : <small className={w.tool ? "said call" : "said"}>{w.tool ? w.last : plain(w.last)}</small>}
-            <SubmonHow w={w} />
-          </p>
-          {stoppable ? null : <CaretRightIcon size={16} className="self-center" />}
-        </Link>
-        {stoppable ? <SubmonStop submons={submons} w={w} /> : null}
-      </div>
-    );
-  });
-  return ended && rows.length > 0 ? <div className="ended"><h3>Done</h3>{rows}</div> : rows;
+  const rows = leads.filter((w) => submon_stoppable(submons, w) !== ended).flatMap((w) => [w, ...led_by(submons, w)]).map((w) => <Row key={w.id} mon={mon} submons={submons} w={w} now={now} />);
+  return ended && rows.length > 0 ? <><h3 className="px-5.5 pt-3 font-sans text-sm font-semibold text-muted-foreground">Done</h3>{rows}</> : rows;
 }

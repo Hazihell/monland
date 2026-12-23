@@ -1,13 +1,17 @@
 import { ShuffleIcon, UploadSimpleIcon } from "@phosphor-icons/react";
 import { Link, useNavigate } from "@tanstack/react-router";
-import { lazy, Suspense, useEffect, useRef, useState, type ReactNode } from "react";
+import { lazy, Suspense, useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { err_why } from "../../lib/err.ts";
 import { get, text_of } from "../../lib/json.ts";
 import { post } from "../../lib/post.ts";
 import { OVERVIEW_LINES, OVERVIEW_LINES_MOST, type MonRow, type MonSettings, type MonsPage as All } from "../../protocol/app.ts";
+import { Blank } from "./Blank.tsx";
 import { api } from "./api.ts";
+import { Ask } from "./Ask.tsx";
 import { Avatar, Face, look_of, look_text } from "./Avatar.tsx";
 import { Back } from "./Back.tsx";
+import { Group, GROUPS, OnOff, Row, told } from "./Form.tsx";
+import { Alert, AlertDescription, Button, buttonVariants, FieldDescription, Input, Item, ItemActions, ItemContent, ItemDescription, ItemMedia, ItemTitle, NativeSelect, NativeSelectOption, Textarea } from "./kit/kit.ts";
 import { act, holds, note, show, useMonhive } from "./monhive.ts";
 import { Versions } from "./Versions.tsx";
 
@@ -50,15 +54,6 @@ async function picture_up(file: File, mon: string): Promise<string> {
   return got.data.url;
 }
 
-export function Set({ name, about, children }: { name?: string; about?: string; children: ReactNode }): ReactNode {
-  return (
-    <label className="set">
-      <span>{name}{about === undefined ? null : <small>{about}</small>}</span>
-      {children}
-    </label>
-  );
-}
-
 // the MCP servers of the devices, each on or off for every mon; the client
 // holds the mon while its settings are open, to know which are on
 function McpSwitches({ mon }: { mon: string }): ReactNode {
@@ -72,15 +67,11 @@ function McpSwitches({ mon }: { mon: string }): ReactNode {
     return null;
   }
   return (
-    <>
-      <h2 className="label">MCP servers</h2>
-      {servers.length === 0 ? <p className="lede">None set up. Add them as <code>mcp</code> in a device's own config.json: they run on that device.</p> : servers.map((p) => (
-        <label key={p.name} className="set">
-          <span>{p.name}</span>
-          <input type="checkbox" role="switch" className="switch" checked={p.on} onChange={() => act({ $: "McpSwitch", name: p.name })} />
-        </label>
-      ))}
-    </>
+    <Group title="MCP servers">
+      {servers.length === 0
+        ? <FieldDescription>None set up. Add them as <code>mcp</code> in a device's own config.json: they run on that device.</FieldDescription>
+        : servers.map((p) => <OnOff key={p.name} name={p.name} on={p.on} turn={() => act({ $: "McpSwitch", name: p.name })} />)}
+    </Group>
   );
 }
 
@@ -110,6 +101,7 @@ function Fields({ a, all }: { a: MonSettings | null; all: All }): ReactNode {
   const [busy, setBusy] = useState(false);
   const [saved, setSaved] = useState(0);
   const [importing, setImporting] = useState(false);
+  const id = useId();
   const saves = useRef(Promise.resolve());
   const file = useRef<HTMLInputElement>(null);
   const accounts = all.accounts.includes(form.account) || form.account === "" ? all.accounts : [...all.accounts, form.account];
@@ -189,71 +181,69 @@ function Fields({ a, all }: { a: MonSettings | null; all: All }): ReactNode {
     picture_up(got, a?.id ?? here).then((url) => set({ picture: url }, true), (err: unknown) => setWhy("Could not upload it: " + err_why(err))).finally(() => setBusy(false));
   };
   const archive = () => {
-    if (a !== null && confirm("Archive " + a.name + "? It leaves the team. A running turn and its jobs finish; its timers pause. Settings can restore it.")) {
+    if (a !== null) {
       void post("/api/mons/" + a.id + "/archive", {}).then((out) => (out.error === undefined ? void navigate({ to: "/", replace: true }) : note(text_of(out.error))));
     }
   };
 
   return (
-    <section className="page settings">
+    <section className="page">
       <header className="head">
         {a === null ? <Back to="/" label="Back to your mons" /> : <Back to={"/m/" + a.id} label="Back to the chat" />}
         <h1>{a === null ? "New mon" : form.name}</h1>
       </header>
       <div className="scroll">
-        <form className="flex flex-col" autoComplete="off" onSubmit={(ev) => { ev.preventDefault(); void send(form); }}>
-          <div className="grid place-items-center gap-4 pt-4 pb-2">
+        <form className={GROUPS} autoComplete="off" onSubmit={(ev) => { ev.preventDefault(); void send(form); }}>
+          <div className="grid place-items-center gap-4 py-2">
             <Face picture={form.picture} id={a?.id ?? seed} size={132} lit />
             <div className="flex flex-wrap justify-center gap-2">
               {a === null
-                ? <button type="button" className="pillbtn small" onClick={() => set({ picture: look_text(look_of("", String(Math.random()))) })}><ShuffleIcon size={18} weight="bold" />Another look</button>
-                : <Link to="/m/$mon/look" params={{ mon: a.id }} className="pillbtn small"><Avatar look={look_of(form.picture, a.id)} size={22} />Draw its look</Link>}
-              <button type="button" className="pillbtn small" disabled={busy} onClick={() => file.current?.click()}><UploadSimpleIcon size={18} weight="bold" />{busy ? "Uploading…" : "Upload a picture"}</button>
+                ? <Button variant="secondary" size="sm" onClick={() => set({ picture: look_text(look_of("", String(Math.random()))) })}><ShuffleIcon weight="bold" />Another look</Button>
+                : <Link to="/m/$mon/look" params={{ mon: a.id }} className={buttonVariants({ variant: "secondary", size: "sm" })}><Avatar look={look_of(form.picture, a.id)} size={22} />Draw its look</Link>}
+              <Button variant="secondary" size="sm" disabled={busy} onClick={() => file.current?.click()}><UploadSimpleIcon weight="bold" />{busy ? "Uploading…" : "Upload a picture"}</Button>
               <input ref={file} type="file" accept="image/png,image/jpeg,image/webp,image/gif" hidden onChange={(ev) => { upload(ev.target.files?.[0]); ev.target.value = ""; }} />
             </div>
           </div>
-          <Set name="Name">
-            <input className="field" maxLength={NAME} spellCheck={false} value={form.name} onChange={(ev) => set({ name: ev.target.value })} onBlur={left} />
-          </Set>
-          <Set name="About" about="For the team list and the other mons.">
-            <input className="field" maxLength={ABOUT} value={form.about} onChange={(ev) => set({ about: ev.target.value })} onBlur={left} />
-          </Set>
-          <Set name="System prompt" about="Who it is and what it does.">
-            <textarea className="field" rows={6} value={form.prompt} placeholder={template?.replace(/\{Name\}\.?/g, "…")} onChange={(ev) => { setTemplate(null); set({ prompt: ev.target.value }); }} onBlur={left} />
-          </Set>
-          {accounts.length < 2 ? null : (
-            <Set name="Claude account" about="The Claude sign-in it, its submons and its memory's summaries use, with that account's usage limits and connectors.">
-              <select className="field" value={form.account} onChange={(ev) => set({ account: ev.target.value }, true)}>
-                {accounts.map((c) => <option key={c} value={c}>{c}{all.accounts.includes(c) ? "" : " (signed out)"}</option>)}
-              </select>
-            </Set>
-          )}
-          <Set name="Manage mons" about="It may create, edit, archive and restore mons, when you ask it to. None is deleted.">
-            <input type="checkbox" role="switch" className="switch" checked={form.manage} onChange={(ev) => set({ manage: ev.target.checked }, true)} />
-          </Set>
-          <Set name="Overview" about="Each turn, the newest lines of every other mon's memory, to zoom into.">
-            <input type="checkbox" role="switch" className="switch" checked={form.overview} onChange={(ev) => set({ overview: ev.target.checked }, true)} />
-          </Set>
-          {form.overview ? (
-            <Set name="Lines per mon" about={Number.isInteger(Number(form.overview_lines)) && Number(form.overview_lines) >= 1 ? overview_cost(Number(form.overview_lines), others) : undefined}>
-              <input className="field" type="number" inputMode="numeric" min={1} max={OVERVIEW_LINES_MOST} step={1} value={form.overview_lines} onChange={(ev) => set({ overview_lines: ev.target.value })} onBlur={left} />
-            </Set>
-          ) : null}
-          {a === null ? null : <McpSwitches mon={a.id} />}
-          {a === null ? null : <Versions mon={a.id} title="Prompt history" saved={saved} reverted={(prompt) => { kept.current = { ...kept.current, prompt }; setTemplate(prompt === all.template.replaceAll("{Name}", form.name.trim()) ? all.template : null); setForm((f) => ({ ...f, prompt })); }} />}
-          {why === "" ? null : <p className="px-5.5 pt-3 text-[0.9375rem] text-bad" role="alert">{why}</p>}
-          {a === null ? <div className="flex justify-end px-5.5 pt-5"><button type="submit" className="pillbtn go">Create</button></div> : (
+          <Group>
+            <Row name="Name" control={id + "name"}>
+              <Input {...told(id + "name")} maxLength={NAME} spellCheck={false} value={form.name} onChange={(ev) => set({ name: ev.target.value })} onBlur={left} />
+            </Row>
+            <Row name="About" about="For the team list and the other mons." control={id + "about"}>
+              <Input {...told(id + "about")} maxLength={ABOUT} value={form.about} onChange={(ev) => set({ about: ev.target.value })} onBlur={left} />
+            </Row>
+            <Row name="System prompt" about="Who it is and what it does." control={id + "prompt"}>
+              <Textarea {...told(id + "prompt")} className="max-h-[50dvh] min-h-20" value={form.prompt} placeholder={template?.replace(/\{Name\}\.?/g, "…")} onChange={(ev) => { setTemplate(null); set({ prompt: ev.target.value }); }} onBlur={left} />
+            </Row>
+            {accounts.length < 2 ? null : (
+              <Row name="Claude account" about="The Claude sign-in it, its submons and its memory's summaries use, with that account's usage limits and connectors." control={id + "account"}>
+                <NativeSelect {...told(id + "account")} className="w-full" value={form.account} onChange={(ev) => set({ account: ev.target.value }, true)}>
+                  {accounts.map((c) => <NativeSelectOption key={c} value={c}>{c}{all.accounts.includes(c) ? "" : " (signed out)"}</NativeSelectOption>)}
+                </NativeSelect>
+              </Row>
+            )}
+            <OnOff name="Manage mons" about="It may create, edit, archive and restore mons, when you ask it to. None is deleted." on={form.manage} turn={(on) => set({ manage: on }, true)} />
+            <OnOff name="Overview" about="Each turn, the newest lines of every other mon's memory, to zoom into." on={form.overview} turn={(on) => set({ overview: on }, true)} />
+            {form.overview ? (
+              <Row name="Lines per mon" about={Number.isInteger(Number(form.overview_lines)) && Number(form.overview_lines) >= 1 ? overview_cost(Number(form.overview_lines), others) : undefined} control={id + "lines"}>
+                <Input {...told(id + "lines")} className="max-w-26" type="number" inputMode="numeric" min={1} max={OVERVIEW_LINES_MOST} step={1} value={form.overview_lines} onChange={(ev) => set({ overview_lines: ev.target.value })} onBlur={left} />
+              </Row>
+            ) : null}
+          </Group>
+          {why === "" ? null : <Alert variant="destructive"><AlertDescription>{why}</AlertDescription></Alert>}
+          {a === null ? <Button type="submit" className="justify-self-end">Create</Button> : (
             <>
-              <h2 className="label">Past chats</h2>
-              <div className="set">
-                <span><small>From Claude and ChatGPT, into its memory.</small></span>
-                <button type="button" className="pillbtn small end" aria-label="Import history" onClick={() => setImporting(true)}>Import</button>
-              </div>
-              <h2 className="label">Archive</h2>
-              <div className="set">
-                <span><small>Settings can restore it.</small></span>
-                <button type="button" className="pillbtn small end text-bad" aria-label={"Archive " + a.name} onClick={archive}>Archive</button>
-              </div>
+              <McpSwitches mon={a.id} />
+              <Versions mon={a.id} title="Prompt history" saved={saved} reverted={(prompt) => { kept.current = { ...kept.current, prompt }; setTemplate(prompt === all.template.replaceAll("{Name}", form.name.trim()) ? all.template : null); setForm((f) => ({ ...f, prompt })); }} />
+              <Group title="Past chats" about="From Claude and ChatGPT, into its memory." action={<Button variant="secondary" size="sm" aria-label="Import history" onClick={() => setImporting(true)}>Import</Button>} />
+              <Group
+                title="Archive"
+                about="Settings can restore it."
+                action={(
+                  <Ask title={"Archive " + a.name + "?"} about="It leaves the team. A running turn and its jobs finish; its timers pause. Settings can restore it." verb="Archive" yes={archive}>
+                    <Button variant="destructive" size="sm" aria-label={"Archive " + a.name}>Archive</Button>
+                  </Ask>
+                )}
+              />
             </>
           )}
         </form>
@@ -271,39 +261,44 @@ export function MonPage({ mon }: { mon: string | null }): ReactNode {
   }, [mon]);
   const a = mon === null ? null : all?.mons.find((x) => x.id === mon);
   if (all == null || a === undefined) {
-    return <section className="page"><p className="lede pt-8">{all === undefined ? "" : all === null ? "Could not read the mons. Try again in a moment." : "No such mon."}</p></section>;
+    return <section className="page">{all === undefined ? null : <Blank>{all === null ? "Could not read the mons. Try again in a moment." : "No such mon."}</Blank>}</section>;
   }
   return <Fields key={mon ?? "new"} a={a} all={all} />;
+}
+
+function Gone({ m }: { m: MonRow }): ReactNode {
+  const [unreached, setUnreached] = useState<string[]>([]);
+  const restore = () => void post("/api/mons/" + m.id + "/restore", {}).then((out) => note(out.error === undefined ? m.name + " is back in the team." : text_of(out.error)));
+  const left = async () => {
+    const got = await api("/api/mons/:id/left", { id: m.id });
+    setUnreached(got.ok ? got.data.left : []);
+  };
+  const drop = () => void api("/api/mons/:id", { id: m.id, init: { method: "DELETE" } }).then((got) => note(got.ok ? m.name + " is deleted." : got.error ?? UNREACHED));
+  return (
+    <Item size="xs" className="flex-nowrap px-0" render={<li />}>
+      <ItemMedia><Face picture={m.picture} id={m.id} size={32} /></ItemMedia>
+      <ItemContent className="min-w-0">
+        <ItemTitle className="line-clamp-none wrap-anywhere">{m.name}</ItemTitle>
+        <ItemDescription className="wrap-anywhere">{m.about}</ItemDescription>
+      </ItemContent>
+      <ItemActions>
+        <Button variant="secondary" size="sm" onClick={restore}>Restore</Button>
+        <Ask
+          title={"Delete " + m.name + " for good?"}
+          about={"Its memory is deleted and can't be brought back, and so are its scratch folders on the open devices." + (unreached.length === 0 ? "" : " These scratch folders stay, on devices not open now: " + unreached.join(", ") + ".")}
+          verb="Delete"
+          before_open={left}
+          yes={drop}
+        >
+          <Button variant="destructive" size="sm">Delete</Button>
+        </Ask>
+      </ItemActions>
+    </Item>
+  );
 }
 
 // the mons archived, each to restore or delete for good
 export function Archived(): ReactNode {
   const gone = useMonhive((s) => s.team).filter((m) => m.archived !== 0);
-  const restore = (m: MonRow) => void post("/api/mons/" + m.id + "/restore", {}).then((out) => note(out.error === undefined ? m.name + " is back in the team." : text_of(out.error)));
-  const drop = async (m: MonRow) => {
-    const listed = await api("/api/mons/:id/left", { id: m.id });
-    const left = listed.ok ? listed.data.left : [];
-    const folders = left.length === 0 ? "" : "\n\nThese scratch folders stay, on devices not open now: " + left.join(", ") + ".";
-    if (!confirm("Delete " + m.name + " for good? Its memory is deleted and can't be brought back, and so are its scratch folders on the open devices." + folders)) {
-      return;
-    }
-    const got = await api("/api/mons/:id", { id: m.id, init: { method: "DELETE" } });
-    note(got.ok ? m.name + " is deleted." : got.error ?? UNREACHED);
-  };
-  if (gone.length === 0) {
-    return null;
-  }
-  return (
-    <>
-      <h2 className="label">Archived mons</h2>
-      {gone.map((m) => (
-        <div key={m.id} className="item">
-          <Face picture={m.picture} id={m.id} size={32} />
-          <p><span className="font-semibold">{m.name}</span><small>{m.about}</small></p>
-          <button type="button" className="pillbtn small" onClick={() => restore(m)}>Restore</button>
-          <button type="button" className="pillbtn small text-bad" onClick={() => void drop(m)}>Delete</button>
-        </div>
-      ))}
-    </>
-  );
+  return gone.length === 0 ? null : <Group title="Archived mons"><ul>{gone.map((m) => <Gone key={m.id} m={m} />)}</ul></Group>;
 }

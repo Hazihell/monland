@@ -88,7 +88,7 @@ export const SETTINGS: Setting[] = [
   { key: "default_model",   def: default_text("claude-api"), server_only: false },
   { key: "summary_model",   def: default_text("claude-api"), server_only: false },
   { key: "summary_context", def: "4",                        server_only: false },
-  { key: "thinking",        def: "off",                      server_only: false },
+  { key: "thinking",        def: "on",                       server_only: false },
   { key: "archive_days",    def: "3",                        server_only: false },
   { key: "worktree_days",   def: "14",                       server_only: false },
   { key: "after",           def: "",                         server_only: true },

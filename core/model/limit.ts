@@ -128,7 +128,7 @@ export namespace Limit {
   }
 
   export function busy(on: (ev: Event) => void, ms: number): void {
-    on({ $: "Entry", kind: "mind", text: "The AI service is busy: asking again in " + Math.ceil(ms / 1e3) + " s." });
+    on({ $: "Entry", kind: "mind", text: "The AI service is busy: asking again in " + Math.ceil(ms / 1e3) + " s.", notice: true });
   }
 
   // a wait of up to ms on a limit of on's account; a long one that a

@@ -1,6 +1,7 @@
 import { CaretLeftIcon } from "@phosphor-icons/react";
 import { useCanGoBack, useNavigate, useRouter, useSearch } from "@tanstack/react-router";
 import { useCallback, useEffect, type ReactNode } from "react";
+import { Button } from "./kit/kit.ts";
 
 // an iPhone's home-screen app has no back gesture of its own: a swipe from
 // the left edge stands in for it
@@ -71,7 +72,7 @@ export function useStep(mon: string, step: keyof Steps): [boolean, () => void, (
 
 export function Back({ to, label }: { to: string; label: string }): ReactNode {
   const back = useBack(to);
-  return <button type="button" className={"round gl" + (to === "/" ? " back" : "")} aria-label={label} onClick={back}><CaretLeftIcon size={22} weight="bold" /></button>;
+  return <Button variant="outline" size="icon-lg" className={to === "/" ? "back in-[.split]:hidden" : undefined} aria-label={label} onClick={back}><CaretLeftIcon weight="bold" className="size-5" /></Button>;
 }
 
 // the page follows a finger dragged from the left edge, and leaves past a

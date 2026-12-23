@@ -1,10 +1,12 @@
-import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { err_why } from "../../lib/err.ts";
 import { text_of } from "../../lib/json.ts";
 import { post } from "../../lib/post.ts";
-import { Archived, Set } from "./Mon.tsx";
 import { api } from "./api.ts";
 import { Back } from "./Back.tsx";
+import { Choices, Group, GROUPS, OnOff, Row, swatch, SWATCH, Swatches } from "./Form.tsx";
+import { Button, FieldDescription, FieldError, Textarea } from "./kit/kit.ts";
+import { Archived } from "./Mon.tsx";
 import { holds, note, signed_out } from "./monhive.ts";
 import { Owned } from "./Owned.tsx";
 import { SignIns } from "./SignIn.tsx";
@@ -12,8 +14,6 @@ import { Tokens } from "./Tokens.tsx";
 import { ACCENTS, prefs_set, usePrefs, type Theme } from "./prefs.ts";
 import { push_state, push_sub, push_turn, type Bell, type Notify } from "./push.ts";
 import { Versions } from "./Versions.tsx";
-
-type Swatch = CSSProperties & { "--s": string };
 
 const THEMES: Array<[Theme, string]> = [["system", "Auto"], ["dark", "Dark"], ["light", "Light"]];
 
@@ -46,12 +46,10 @@ function Bell(): ReactNode {
       setBusy(false);
     });
   };
-  return (
-    <label className="set">
-      <span>Notifications<small>{BELL[bell.state]}</small></span>
-      {bell.state === "home" ? null : <input type="checkbox" role="switch" className="switch" checked={bell.state === "on"} disabled={busy || bell.state === "blocked"} onChange={turn} />}
-    </label>
-  );
+  if (bell.state === "home") {
+    return <Row name="Notifications" about={BELL.home} />;
+  }
+  return <OnOff name="Notifications" about={BELL[bell.state]} on={bell.state === "on"} disabled={busy || bell.state === "blocked"} turn={turn} />;
 }
 
 // the instructions every mon's system prompt carries, saved when left
@@ -84,16 +82,13 @@ function Rules(): ReactNode {
   };
   return (
     <>
-      <h2 className="label">Instructions for all mons</h2>
-      {text === undefined ? null : text === null ? <p className="lede">Could not read them. Try again in a moment.</p> : (
-        <>
-          <Set about="In every mon's system prompt, from its next turn. Submons don't get them.">
-            <textarea className="field" aria-label="Instructions" rows={6} value={text} onChange={(ev) => setText(ev.target.value)} onBlur={left} />
-          </Set>
-          {why === "" ? null : <p className="px-5.5 pt-3 text-[0.9375rem] text-bad" role="alert">{why}</p>}
-          <Versions mon={null} title="Earlier instructions" saved={saved} reverted={(prompt) => { kept.current = prompt; setText(prompt); }} />
-        </>
-      )}
+      <Group title="Instructions for all mons" about="In every mon's system prompt, from its next turn. Submons don't get them.">
+        {text === undefined ? null : text === null ? <FieldDescription>Could not read them. Try again in a moment.</FieldDescription> : (
+          <Textarea className="max-h-[50dvh] min-h-36" aria-label="Instructions" value={text} onChange={(ev) => setText(ev.target.value)} onBlur={left} />
+        )}
+        {why === "" ? null : <FieldError>{why}</FieldError>}
+      </Group>
+      {text == null ? null : <Versions mon={null} title="Earlier instructions" saved={saved} reverted={(prompt) => { kept.current = prompt; setText(prompt); }} />}
     </>
   );
 }
@@ -107,31 +102,31 @@ export function Settings(): ReactNode {
     signed_out();
   };
   return (
-    <section className="page settings">
+    <section className="page">
       <header className="head"><Back to="/" label="Back to your mons" /><h1>Settings</h1></header>
       <div className="scroll">
-        <SignIns />
-        <h2 className="label">Accent</h2>
-        <div className="swatches">
-          {ACCENTS.map((hex) => (
-            <button key={hex} type="button" aria-label={"Accent #" + hex} aria-pressed={hex === accent} onClick={() => prefs_set({ accent: hex })}><i style={{ "--s": "#" + hex } as Swatch} /></button>
-          ))}
-          <label aria-label="Another color" aria-pressed={!ACCENTS.includes(accent)}>
-            <i style={{ "--s": ACCENTS.includes(accent) ? "conic-gradient(#f55,#fc3,#5d5,#3cf,#75f,#f5a,#f55)" : "#" + accent } as Swatch} />
-            <input type="color" className="sr-only" value={"#" + accent} onChange={(ev) => prefs_set({ accent: ev.target.value.slice(1).toLowerCase() })} />
-          </label>
+        <div className={GROUPS}>
+          <SignIns />
+          <Group title="Accent">
+            <Swatches label="Accent" list={ACCENTS} on={accent} pick={(hex) => prefs_set({ accent: hex })} className="sm:grid-cols-9 sm:justify-items-start">
+              <label className="grid size-11 place-items-center rounded-full has-focus-visible:ring-3 has-focus-visible:ring-ring/30" data-pressed={ACCENTS.includes(accent) ? undefined : ""}>
+                <i className={SWATCH} style={swatch(ACCENTS.includes(accent) ? "conic-gradient(#f55,#fc3,#5d5,#3cf,#75f,#f5a,#f55)" : "#" + accent)} />
+                <input type="color" className="sr-only" aria-label="Another color" value={"#" + accent} onChange={(ev) => prefs_set({ accent: ev.target.value.slice(1).toLowerCase() })} />
+              </label>
+            </Swatches>
+          </Group>
+          <Group title="Appearance">
+            <Choices label="Appearance" list={THEMES} on={theme} pick={(to) => prefs_set({ theme: to })} className="max-w-88" />
+          </Group>
+          <Group title="This device">
+            <Bell />
+            <div><Button variant="secondary" size="sm" onClick={() => void out()}>Sign out</Button></div>
+          </Group>
+          <Rules />
+          <Archived />
+          <Tokens />
+          <Owned />
         </div>
-        <h2 className="label">Appearance</h2>
-        <div className="seg gl mx-5.5">
-          {THEMES.map(([value, text]) => <button key={value} type="button" aria-pressed={value === theme} onClick={() => prefs_set({ theme: value })}>{text}</button>)}
-        </div>
-        <h2 className="label">This device</h2>
-        <Bell />
-        <div className="px-5.5 pt-4"><button type="button" className="pillbtn small" onClick={() => void out()}>Sign out</button></div>
-        <Rules />
-        <Archived />
-        <Tokens />
-        <Owned />
       </div>
     </section>
   );
