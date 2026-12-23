@@ -21,7 +21,8 @@ export type World = {
   watch: (ms: number) => void;
   mark: (x: number, y: number) => boolean;
   show: () => void;
-  aim: (key: string, was_typing: boolean) => boolean;
+  aim: (key: string) => boolean;
+  typed_in: () => string | null;
   fill: (key: string, origin: string, value: string, user: string) => boolean;
   wipe: () => void;
 };
@@ -42,18 +43,15 @@ function injected(): World {
   const APPROVE = /passkey|security key|two[- ]?(factor|step)|(approve|confirm|tap|check|open)\b.{0,60}\b(phone|device|authenticator|app)\b/i;
   const SOLVED = "[name$='captcha-response'],[name='cf-turnstile-response']";
   const KEEP_MS = 3000;
-  const BEHIND_MS = 2000;
+  const BOXES = 4;
 
   const keys = new WeakMap<Element, string>();
   const was_secret = new WeakSet<Element>();
   const history: Array<{ at: number; rects: Map<Element, DOMRect> }> = [];
   let [count, until, marked]: [number, number, Element | null] = [0, 0, null];
   let touch: Element[] = [];
-  // the boxes of a code the page goes through, which the person's screen follows late
-  const passed = new Map<EventTarget | undefined, number>();
-  addEventListener("focusin", (ev) => passed.set(ev.composedPath()[0], Date.now()), true);
-  addEventListener("pointerdown", () => passed.clear(), true);
   let group: Element | null = null;
+  let row = new Set<Element>();
 
   const rect = ({ x, y, width, height }: DOMRect): Rect => ({ x, y, w: width, h: height });
   const up = (el: Element): Element | null => el.parentElement ?? (el.getRootNode() instanceof ShadowRoot ? (el.getRootNode() as ShadowRoot).host : null);
@@ -102,13 +100,25 @@ function injected(): World {
     return [el.getAttribute("aria-label"), by, labels, el.getAttribute("placeholder"), el.getAttribute("name"), "Field"].map((x) => (x ?? "").replace(/\s+/g, " ").trim()).find((x) => x !== "")?.slice(0, 100) ?? "";
   };
   const value_of = (el: Element): string => (el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement ? el.value : el instanceof HTMLSelectElement ? "" : el.textContent);
-  const is_apart = (el: Element): boolean => el instanceof HTMLInputElement && el.maxLength === 1;
+  // the boxes of a code: some take more than their letter, so a whole code can be put in
+  const is_box = (el: Element): boolean => el instanceof HTMLInputElement && (el.maxLength === 1 || row.has(el));
+  const row_of = (inputs: Element[]): Set<Element> => {
+    const small = inputs.filter((el) => {
+      const { width, height } = el.getBoundingClientRect();
+      return el instanceof HTMLInputElement && (el.maxLength < 2 || el.maxLength >= BOXES + 2) && width <= 2 * height;
+    });
+    const alike = Map.groupBy(small, (el) => {
+      const { top, width, height } = el.getBoundingClientRect();
+      return [top, width, height].map(Math.round).join();
+    });
+    return new Set([...alike.values()].filter((els) => els.length >= BOXES).flat());
+  };
   const is_code = (el: Element, boxes: number): boolean => {
     if (!(el instanceof HTMLInputElement) || !["text", "tel", "number", "password", ""].includes(el.type)) {
       return false;
     }
     const names = [el.name, el.id, el.placeholder, label_of(el)].join(" ").replace(/([a-z])([A-Z])/g, "$1 $2");
-    return el.autocomplete.includes("one-time-code") || (is_apart(el) && boxes >= 4) || (CODE.test(names.replaceAll("_", " ")) && !NO_CODE.test(names));
+    return el.autocomplete.includes("one-time-code") || (is_box(el) && boxes >= BOXES) || (CODE.test(names.replaceAll("_", " ")) && !NO_CODE.test(names));
   };
 
   const form_around = (els: Element[]): Element => {
@@ -146,9 +156,10 @@ function injected(): World {
   return {
     scan: () => {
       const inputs = all(FIELD).filter((el) => TEXTS.includes(kind_of(el)) && seen(el));
-      const boxes = inputs.filter(is_apart).length;
+      row = row_of(inputs);
+      const boxes = inputs.filter(is_box).length;
       inputs.filter(covered).forEach((el) => was_secret.add(el));
-      const passwords = inputs.filter((el) => was_secret.has(el) && !is_apart(el));
+      const passwords = inputs.filter((el) => was_secret.has(el) && !is_box(el));
       const codes = inputs.filter((el) => is_code(el, boxes));
       const waits = codes.filter((el) => !passwords.includes(el));
       const answers = all(SOLVED).map(value_of);
@@ -185,7 +196,7 @@ function injected(): World {
           const [secret, code] = [passwords.includes(el), codes.includes(el)];
           const fill = code ? "one-time-code" as const : secret ? words.includes("new-password") ? "new-password" as const : "current-password" as const : words.includes("username") || type === "email" || with_password ? "username" as const : null;
           const kind = secret ? "password" as const : type === "email" || type === "tel" || type === "number" ? type : "text" as const;
-          return { key: key_of(el), kind, label: label_of(el), rect: rect(el.getBoundingClientRect()), focused: document.hasFocus() && active() === el, fill, secret: secret || code, one_letter: is_apart(el), readable: !covered(el), value: value_of(el) };
+          return { key: key_of(el), kind, label: label_of(el), rect: rect(el.getBoundingClientRect()), focused: document.hasFocus() && active() === el, fill, secret: secret || code, one_letter: is_box(el), readable: !covered(el), value: value_of(el) };
         }),
       };
     },
@@ -236,25 +247,27 @@ function injected(): World {
     },
 
     show: () => {
-      const [first] = all(FIELD).filter((el) => was_secret.has(el) || is_code(el, 4));
+      const [first] = all(FIELD).filter((el) => was_secret.has(el) || is_code(el, BOXES));
       (marked ?? first ?? group)?.scrollIntoView({ block: "center", behavior: "instant" });
     },
 
-    aim: (key, was_typing) => {
+    aim: (key) => {
       const el = all(FIELD).find((x) => keys.get(x) === key);
-      const now = active();
       if (el === undefined || !(el instanceof HTMLElement)) {
         return false;
       }
-      const behind = was_typing || Date.now() - (passed.get(el) ?? 0) < BEHIND_MS;
-      if (now !== el && !(behind && now !== null && is_apart(now) && is_apart(el))) {
-        passed.clear();
+      if (active() !== el) {
         el.focus({ preventScroll: true });
         if ((el instanceof HTMLInputElement && ["text", "password", "tel", "search", "url"].includes(el.type)) || el instanceof HTMLTextAreaElement) {
           el.setSelectionRange(el.value.length, el.value.length);
         }
       }
       return document.hasFocus() && active()?.matches(FIELD) === true;
+    },
+
+    typed_in: () => {
+      const el = active();
+      return document.hasFocus() && el?.matches(FIELD) === true ? key_of(el) : null;
     },
 
     fill: (key, origin, value, user) => {
@@ -274,6 +287,6 @@ function injected(): World {
       return true;
     },
 
-    wipe: () => all("input").forEach((el) => is_apart(el) && el instanceof HTMLInputElement && (el.value = "")),
+    wipe: () => all("input").forEach((el) => is_box(el) && el instanceof HTMLInputElement && (el.value = "")),
   };
 }

@@ -2,7 +2,7 @@ import { afterAll, expect, test } from "bun:test";
 import * as fs from "node:fs";
 import * as path from "node:path";
 import type { Input } from "../../protocol/extension.ts";
-import { Browser, COOKIE, pages, running } from "../browsing.ts";
+import { BOXES, Browser, COOKIE, pages, running } from "../browsing.ts";
 import { until } from "../rig.ts";
 
 const up: Browser[] = [];
@@ -427,35 +427,61 @@ test.concurrent("a number a person typed on the card is hidden from the mon, wha
   expect((await b.call("open", { url: site.at + "/told?640-518" })).text).toContain('"You wrote [hidden]"');
 });
 
-test.concurrent("a code typed faster than the screen follows the page from box to box arrives whole", async () => {
-  const site = pages();
-  const b = await browser();
-  await b.call("open", { url: site.at + "/code" });
-  await b.call("hand_over", { why: "The code." });
-  await b.sees();
-  const [first, second] = b.live().spots;
-  const types = (spot: string, digits: string) => b.input(...Array.from(digits, (text): Input => ({ $: "text", text, spot })));
-  types(first.key, "4");
-  await until("the second box shown as the one", () => b.live().spots[1].focused);
-  types(first.key, "19");
-  types(second.key, "283");
-  await until("the code sent", () => site.did.length > 0);
-  expect(site.did).toEqual(["code 419283"]);
-});
-
-test.concurrent("a digit typed in a box the person went to by themself stays in that box", async () => {
+test.concurrent("a digit typed in a box the person went to by themself lands there, though the page had gone on to another", async () => {
   const site = pages();
   const b = await browser();
   await b.call("open", { url: site.at + "/code" });
   await b.call("hand_over", { why: "The code." });
   await b.sees();
   const spots = b.live().spots;
-  b.input({ $: "text", text: "9", spot: spots[2].key });
-  b.input({ $: "text", text: "4", spot: spots[0].key }, { $: "text", text: "1", spot: spots[0].key });
-  await until("the digits shown", () => b.live().spots[2].focused);
-  b.input({ $: "text", text: "2", spot: spots[3].key }, { $: "text", text: "8", spot: spots[3].key }, { $: "text", text: "3", spot: spots[3].key });
+  b.input({ $: "text", text: "9", spot: spots[2].key }, { $: "text", text: "4", spot: spots[0].key }, { $: "text", text: "1" });
+  b.input({ $: "text", text: "2", spot: spots[3].key }, { $: "text", text: "8" }, { $: "text", text: "3" });
   await until("the code sent", () => site.did.length > 0);
   expect(site.did).toEqual(["code 419283"]);
+});
+
+for (const boxes of Object.keys(BOXES)) {
+  test.concurrent("a code that comes in one piece, as from a phone's messages, fills all its boxes, and its digits are the mon's in no way, boxes: " + boxes, async () => {
+    const site = pages();
+    const b = await browser();
+    await b.call("open", { url: site.at + "/steps?from=code&boxes=" + boxes });
+    await b.call("hand_over", { why: "Join, please." });
+    await b.sees();
+    await b.types("Digit 1", "41");
+    await until("the third box", () => b.spot("Digit 3").focused);
+    b.act("back");
+    await until("the mon told", () => b.told.length === 1);
+    expect((await b.call("read")).text).not.toMatch(/Digit \d.*: \d/);
+
+    await b.call("hand_over", { why: "Again, please." });
+    await b.sees();
+    b.input({ $: "text", text: "419283", spot: b.spot("Digit 1").key });
+    await until("the password asked for", () => b.live().spots.some((s) => s.label === "Password" && s.focused));
+    b.input({ $: "text", text: "x" }, { $: "key", key: "Enter" });
+    await until("the form sent", () => site.did.length > 0);
+    expect(site.did).toEqual(["419283 x"]);
+    b.act("back");
+    await until("the mon told again", () => b.told.length === 2);
+    expect((await b.call("open", { url: site.at + "/told?419283" })).text).toContain("You wrote [hidden]");
+  });
+}
+
+test.concurrent("what is typed for a field that is gone lands in no other, a password that has the focus least of all", async () => {
+  const site = pages();
+  const b = await browser();
+  await b.call("open", { url: site.at + "/steps?from=name&boxes=one" });
+  await b.call("hand_over", { why: "Join, please." });
+  await b.sees();
+  const { key, x, y, w, h } = b.spot("Name");
+  b.input({ $: "text", text: "Ann", spot: key }, { $: "text", text: "419283" });
+  await until("the password asked for", () => b.live().spots.some((s) => s.label === "Password" && s.focused));
+  b.input(...Array.from("Bob", (text, k): Input => ({ $: "text", text, ...(k === 0 ? { spot: key } : {}) })));
+  await b.sees();
+  b.input({ $: "tap", x: x + w / 2, y: y + h / 2, spot: key });
+  await b.types("Password", "x");
+  b.input({ $: "key", key: "Enter" });
+  await until("the form sent", () => site.did.length > 0);
+  expect(site.did).toEqual(["Ann 419283 x"]);
 });
 
 test.concurrent("a year a person typed on the card is hidden nowhere", async () => {

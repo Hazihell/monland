@@ -2,7 +2,7 @@ import { afterAll, beforeAll, expect, test } from "bun:test";
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { chromium, type Browser, type Locator, type Page } from "playwright-core";
-import { chrome, COOKIE, pages, running } from "../browsing.ts";
+import { BOXES, chrome, COOKIE, pages, running } from "../browsing.ts";
 import { built } from "../extensions.ts";
 import { chat, fake, Monland, ROOT, tag, until } from "../rig.ts";
 
@@ -124,6 +124,52 @@ test.concurrent("the built program's browser works for two mons at once, and an 
   await until("no browser left behind", () => running(k.dir).length === 0);
   await site.stop();
 }, 60000);
+
+async function handed(k: Monland, url: string): Promise<Locator> {
+  const t = tag();
+  await does(t, ["open", { url }], ["hand_over", { why: "Join, please." }]);
+  await k.tell(t);
+  const page = await phone(k);
+  const live = page.getByRole("group", { name: "live" });
+  await live.locator("img").waitFor();
+  await live.locator("input").first().waitFor();
+  return live;
+}
+
+for (const boxes of Object.keys(BOXES)) {
+  test.concurrent("a name, a code and a password typed without a stop, before the screen has word of any field, go each where the page asks for it, boxes: " + boxes, async () => {
+    const [k, site] = [await Monland.up(), pages()];
+    await up(k);
+    for (const [from, keeps, text] of [["code", "", "419283Hunter2"], ["name", "", "Ann419283Hunter2"], ["name", "&keeps", "Ann419283Hunter2"]] as const) {
+      const live = await handed(k, site.at + "/steps?boxes=" + boxes + "&from=" + from + keeps);
+      await live.locator("input").first().tap();
+      await live.page().keyboard.type(text, { delay: 40 });
+      await live.page().keyboard.press("Enter");
+      await until("the form sent", () => site.did.length > 0);
+      expect([from, keeps, site.did.splice(0)]).toEqual([from, keeps, [text.replace("Ann", "Ann ").replace("419283", "419283 ")]]);
+      await live.page().getByRole("button", { name: "Hand back" }).tap();
+      await live.waitFor({ state: "detached" });
+    }
+    await k.kill();
+    await site.stop();
+  }, 60000);
+
+  test.concurrent("a user who stops in the middle of a code goes on where the page is, and in the password it asks for next, boxes: " + boxes, async () => {
+    const [k, site] = [await Monland.up(), pages()];
+    await up(k);
+    const live = await handed(k, site.at + "/steps?from=code&boxes=" + boxes);
+    await live.locator("input").first().tap();
+    for (const part of ["41", "9", "283", "Hun", "ter2"]) {
+      await live.page().keyboard.type(part);
+      await Bun.sleep(900);
+    }
+    await live.page().keyboard.press("Enter");
+    await until("the form sent", () => site.did.length > 0);
+    expect(site.did).toEqual(["419283 Hunter2"]);
+    await k.kill();
+    await site.stop();
+  }, 60000);
+}
 
 test.concurrent("the picture is of what the page shows where it is scrolled to, a form far down it and then the whole page as the user scrolls on", async () => {
   const [k, site, t] = [await Monland.up(), pages(), tag()];

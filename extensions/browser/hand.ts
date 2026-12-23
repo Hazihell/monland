@@ -1,7 +1,7 @@
 import type { Card, Input } from "../../protocol/extension.ts";
 import { Passwords } from "./passwords.ts";
 import { brief, hide, hide_code, masked, URL_MOST } from "./secrets.ts";
-import { cast, frames_of, has, inside, keep_signed_in, look, placed, remember, send, top_of, type Look, type Owner, type Placed } from "./tabs.ts";
+import { cast, frames_of, has, inside, keep_signed_in, key_in, look, placed, remember, send, top_of, type Look, type Owner, type Placed } from "./tabs.ts";
 import { log, request, send as say } from "./wire.ts";
 import type { Kind, Point, Rect } from "./world.ts";
 
@@ -22,6 +22,8 @@ const PUT_MS = 250;
 const CROP_MS = 300;
 const TELL_AGAIN_MS = 60e3;
 const FRAMES_KEPT = 60;
+const RUN_MS = 1000;
+const PRESS_MOST = 12;
 
 const CODE = /^([a-z]{1,3}[- ]?)?\d([- ]?\d){4,9}$/i;
 
@@ -93,7 +95,9 @@ export class Hand {
 
   private inputs: Promise<unknown> = Promise.resolve();
   private drag: Point | null = null;
-  private typed_in = "";
+  private astray = 0;
+  private pressing = false;
+  private presses = 0;
 
   // a page may send a secret with its last letter, before a look sees it whole
   private readonly drafts = new Map<string, Draft>();
@@ -132,6 +136,7 @@ export class Hand {
 
   private async look(): Promise<string | null> {
     const { tab } = this.owner;
+    const { presses } = this;
     const seen = tab === null || this.over || this.asked() ? null : await look(tab);
     if (this.seen !== null && this.asked()) {
       return await this.show(this.seen);
@@ -146,7 +151,8 @@ export class Hand {
       await this.leave();
       [this.session, this.region, this.natural, this.narrow, this.wide, this.cropped] = [tab.session, null, null, false, false, 0];
     }
-    this.notice(seen);
+    // a look from before a letter was there would forget it
+    this.pressing || presses !== this.presses || this.notice(seen);
     frames_of(tab).forEach((frame) => void inside(frame, "watch", 2 * UNSEEN_MS).catch(() => {}));
     const left = { need: seen.need !== null, marked: seen.marked !== null, page: true }[this.until];
     if (left || !seen.ready || this.url !== seen.url) {
@@ -410,8 +416,10 @@ export class Hand {
     }
     const at = drawn === undefined ? null : await this.now_at(drawn, input);
     if (at === null || drawn === undefined) {
+      input.$ === "tap" && input.spot !== undefined && await this.go(input.spot);
       return;
     }
+    this.astray = 0;
     await this.typing_ends();
     void mouse("mouseMoved", at, { button: "none" }).catch(() => {});
     const down = mouse("mousePressed", at, { buttons: 1 });
@@ -443,14 +451,55 @@ export class Hand {
     return deep === null ? null : { x: deep.x + inner.rect.x, y: deep.y + inner.rect.y };
   }
 
+  // what is typed for a field that is gone is for no other, to the end of its run
+  private async go(spot: string): Promise<void> {
+    const field = this.seen?.fields.find((f) => f.key === spot);
+    const there = field !== undefined && await inside(field.frame, "aim", field.key.split("_")[1]).catch(() => false);
+    this.astray = there ? 0 : Date.now();
+  }
+
+  private async typed_field(): Promise<Placed | undefined> {
+    const { tab } = this.owner;
+    const keys = await Promise.all((tab === null ? [] : frames_of(tab)).map(async (frame) => {
+      const key = await inside(frame, "typed_in").catch(() => null);
+      return key === null ? null : key_in(frame, key);
+    }));
+    const known = this.seen?.fields.find((f) => keys.includes(f.key));
+    if (known !== undefined || tab === null || keys.every((key) => key === null)) {
+      return known;
+    }
+    const seen = await look(tab);
+    seen !== null && this.notice(seen);
+    return seen?.fields.find((f) => keys.includes(f.key));
+  }
+
   private async type(session: string, input: Extract<Input, { $: "text" | "key" }>): Promise<void> {
-    const field = this.seen?.fields.find((f) => f.key === input.spot);
-    if (input.spot !== undefined && (field === undefined || !(await inside(field.frame, "aim", field.key.split("_")[1], this.typed_in === field.key)))) {
+    if (input.spot !== undefined) {
+      await this.go(input.spot);
+    }
+    if (Date.now() - this.astray < RUN_MS) {
+      this.astray = Date.now();
       return;
     }
-    this.typed_in = field?.key ?? "";
+    const field = await this.typed_field();
+    const letters = input.$ === "text" ? Array.from(input.text) : [];
+    if (letters.length > 1 && (letters.length <= PRESS_MOST || field?.one_letter === true)) {
+      for (const text of letters) {
+        await this.type(session, { $: "text", text });
+      }
+      return;
+    }
+    this.pressing = true;
     this.draft(field, input);
-    const to = field?.frame.session ?? session;
+    try {
+      await this.press(field?.frame.session ?? session, input);
+    } finally {
+      this.pressing = false;
+      this.presses++;
+    }
+  }
+
+  private async press(to: string, input: Extract<Input, { $: "text" | "key" }>): Promise<void> {
     const press = (key: string, code: number, text?: string) => {
       const event = { key, code: key.length === 1 ? undefined : key, windowsVirtualKeyCode: code, text };
       void send(to, "Input.dispatchKeyEvent", { type: text === undefined ? "rawKeyDown" : "keyDown", ...event }).catch(() => {});
@@ -464,12 +513,9 @@ export class Hand {
       }
       return;
     }
-    const letters = Array.from(input.text);
-    if (letters.length === 1 || field?.one_letter === true) {
-      for (const letter of letters) {
-        // any other sign's number is that of another key: & is ArrowUp's
-        await press(letter, /[a-z0-9 ]/i.test(letter) ? letter.toUpperCase().charCodeAt(0) : 0, letter);
-      }
+    if (Array.from(input.text).length === 1) {
+      // any other sign's number is that of another key: & is ArrowUp's
+      await press(input.text, /[a-z0-9 ]/i.test(input.text) ? input.text.toUpperCase().charCodeAt(0) : 0, input.text);
     } else {
       await send(to, "Input.insertText", { text: input.text });
     }

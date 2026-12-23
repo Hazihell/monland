@@ -378,6 +378,10 @@ export async function placed(frame: Frame): Promise<Rect | null> {
   }
 }
 
+export function key_in(frame: Frame, key: string): string {
+  return "f" + frame.no + "_" + key;
+}
+
 function cut(r: Rect, to: Rect): Rect {
   const [x, y] = [Math.max(r.x, to.x), Math.max(r.y, to.y)];
   return { x, y, w: Math.min(r.x + r.w, to.x + to.w) - x, h: Math.min(r.y + r.h, to.y + to.h) - y };
@@ -413,7 +417,7 @@ export async function look(tab: Tab): Promise<Look | null> {
   return {
     url: top.url, title: top.title, view: top.view, scroll: top.scroll, marked: top.marked, ready: !tab.loads && all.every((x) => x.scan.ready || x.at === null),
     need: kind === undefined ? null : { kind, rect: around(needs.map((n) => n.rect)) },
-    fields: all.flatMap(({ frame, scan, at }) => (at === null ? [] : scan.fields.map((f): Placed => ({ ...f, key: "f" + frame.no + "_" + f.key, rect: { ...f.rect, x: f.rect.x + at.x, y: f.rect.y + at.y }, frame, origin: scan.origin })))),
+    fields: all.flatMap(({ frame, scan, at }) => (at === null ? [] : scan.fields.map((f): Placed => ({ ...f, key: key_in(frame, f.key), rect: { ...f.rect, x: f.rect.x + at.x, y: f.rect.y + at.y }, frame, origin: scan.origin })))),
   };
 }
 

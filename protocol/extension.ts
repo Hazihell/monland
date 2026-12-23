@@ -72,7 +72,7 @@ const CARD = z.object({
 export type Card = z.infer<typeof CARD>;
 
 const INPUT = z.discriminatedUnion("$", [
-  z.object({ $: z.literal("tap"), ...PLACE }),
+  z.object({ $: z.literal("tap"), ...PLACE, spot: KEY.optional() }),
   z.object({ $: z.literal("drag"), at: z.enum(["down", "move", "up"]), ...PLACE }),
   z.object({ $: z.literal("scroll"), ...PLACE, dx: z.number(), dy: z.number() }),
   z.object({ $: z.literal("text"), text: TEXT, spot: KEY.optional() }),

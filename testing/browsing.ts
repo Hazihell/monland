@@ -11,6 +11,11 @@ const LOGIN = (to: string) => "<h1>Example Shop</h1><p>Spring offers for everyon
 
 const CODE = "<h1>One more step</h1><form id=f action=/home><h2>Enter the code</h2><div class=boxes>" + "<input maxlength=1 inputmode=numeric>".repeat(6) + "</div><button>Verify</button></form><script>const all=[...document.querySelectorAll('.boxes input')];all.forEach((el,k)=>{el.oninput=()=>{el.value&&all[k+1]?.focus();all.every(x=>x.value)&&setTimeout(()=>{fetch('/did?code='+all.map(x=>x.value).join('')).then(()=>f.submit())},50)}})</script>";
 
+// a name of three letters, a code and a password, each asked for once the one before is whole
+const STEPS = (boxes: string, from: string, keeps: boolean) => "<h1>Join</h1><form id=f></form><button form=f>Join</button><script>const said=[];const ask=(html)=>{" + (keeps ? "f.insertAdjacentHTML('beforeend',html)" : "f.innerHTML=html") + ";return [...f.lastElementChild.querySelectorAll('input')]};const steps={name(){const [el]=ask('<div><label>Name<input></label></div>');el.focus();el.oninput=()=>{if(el.value.length===3){said.push(el.value);steps.code()}}},code(){const all=ask(\"<div class=boxes>" + boxes + "</div>\");all[0].focus();all.forEach((el,k)=>{el.oninput=()=>{el.value=el.value.slice(-1);el.value&&all[k+1]?.focus();if(all.every(x=>x.value)){all.forEach(x=>x.oninput=null);said.push(all.map(x=>x.value).join(''));steps.password()}}})},password(){const [el]=ask('<div><label>Password<input type=password></label></div>');el.focus();f.onsubmit=(ev)=>{ev.preventDefault();fetch('/did?tap='+encodeURIComponent([...said,el.value].join(' ')))}}};steps." + from + "()</script>";
+
+export const BOXES = { one: "maxlength=1", none: "", six: "maxlength=6" };
+
 const SLIDER = "<h1>Are you a person?</h1><div class=captcha style='width:300px;height:120px;border:1px solid #bbb;position:relative;margin:40px auto'><p style='text-align:center'>Slide to the right</p><div id=knob style='position:absolute;left:4px;bottom:8px;width:48px;height:40px;background:#26c;border-radius:6px;touch-action:none'></div></div><input type=hidden name=example-captcha-response id=answer><p id=state>not yet</p><script>let from=null;const k=document.getElementById('knob');k.onmousedown=e=>{from=e.clientX};onmousemove=e=>{if(from!==null)k.style.left=Math.max(4,Math.min(248,4+e.clientX-from))+'px'};onmouseup=()=>{from=null;if(parseFloat(k.style.left)>235){answer.value='ok';state.textContent='solved';document.querySelector('.captcha').remove()}else k.style.left='4px'}</script>";
 
 const MOVING = "<h1>News</h1><div id=ad style='height:0;background:#eee'></div><form onsubmit='event.preventDefault()'><label>Password<input type=password name=password></label><button id=right type=button>Go on</button><button id=wrong type=button>Delete it all</button></form><script>let n=0;setInterval(()=>{ad.style.height=(n++%2?0:66)+'px'},400);right.onclick=()=>fetch('/did?tap=right');wrong.onclick=()=>fetch('/did?tap=wrong')</script>";
@@ -30,6 +35,11 @@ export function pages() {
           }
           return PAGE("Sign in", LOGIN("/login" + url.search));
         case "/code": return PAGE("Your code", CODE);
+        case "/steps": {
+          const kind = url.searchParams.get("boxes") as keyof typeof BOXES;
+          const boxes = Array.from({ length: 6 }, (_, k) => "<input aria-label='Digit " + (k + 1) + "' " + (k > 0 && kind === "six" ? BOXES.one : BOXES[kind]) + ">").join("");
+          return PAGE("Join", STEPS(boxes, url.searchParams.get("from") ?? "name", url.searchParams.has("keeps")));
+        }
         case "/slider": return PAGE("Check", SLIDER);
         case "/moving": return PAGE("News", MOVING);
         case "/framed": return PAGE("Framed", "<h1>Pay with Example</h1><iframe src='http://localhost:" + server.port + "/login?then=/done' style='width:420px;height:420px;border:0'></iframe>");
@@ -224,9 +234,9 @@ export class Browser {
 
   async types(label: string, text: string): Promise<void> {
     const { x, y, w, h, key } = this.spot(label);
-    this.input({ $: "tap", x: x + w / 2, y: y + h / 2 });
+    this.input({ $: "tap", x: x + w / 2, y: y + h / 2, spot: key });
     await until("the focus in " + label, () => this.live().spots.some((s) => s.key === key && s.focused));
-    this.input(...Array.from(text, (c): Input => ({ $: "text", text: c, spot: key })));
+    this.input(...Array.from(text, (c): Input => ({ $: "text", text: c })));
   }
 
   input(...inputs: Input[]): void {
