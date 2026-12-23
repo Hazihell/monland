@@ -110,10 +110,10 @@ const FROM_EXTENSION = z.discriminatedUnion("$", [
 export type FromExtension = z.infer<typeof FROM_EXTENSION>;
 
 // data: the extension's own folder; next: send one frame newer than the last;
-// n: the frame the user acted on
+// n: the frame the user acted on; saved: the names of the secrets it keeps
 export type ToExtension =
-  | { $: "hello"; protocol: typeof PROTOCOL; data: string; settings: Record<string, Value> }
-  | { $: "settings"; settings: Record<string, Value> }
+  | { $: "hello"; protocol: typeof PROTOCOL; data: string; settings: Record<string, Value>; saved: string[] }
+  | { $: "settings"; settings: Record<string, Value>; saved: string[] }
   | { $: "call"; id: string; tool: string; input: Record<string, unknown>; mon: MonId; submon?: SubmonId }
   | { $: "cancel"; id: string }
   | { $: "act"; card: string; action: string; values: Record<string, Value> }
@@ -140,7 +140,7 @@ export type Allow = { for: "password" | "send" | "secret"; scope: string; at: nu
 export type ExtensionRow = {
   id: ExtensionId; name: string; about: string; url: string; commit: string; shipped: boolean;
   on: boolean; broken: string | null; locked: string | null; process: { state: "starting" | "up" } | { state: "down"; why: string } | null;
-  tools: Array<Pick<ExtensionTool, "name" | "info" | "asks">>; settings: SettingShown[]; allows: Allow[];
+  tools: Array<Pick<ExtensionTool, "name" | "info" | "asks">>; settings: SettingShown[]; saved: string[]; allows: Allow[];
 };
 
 export type ExtensionsPage = { extensions: ExtensionRow[] };

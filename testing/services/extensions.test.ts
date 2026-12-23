@@ -304,6 +304,24 @@ test("a saved secret comes back, a guarded one on the user's yes, and none is in
   expect(await removal).toEqual({ text: "The user said no.", fail: true });
 });
 
+test("a saved secret the user removes is gone with the always given for it, the others stay, and the extension is told which", async () => {
+  await installed("forgets");
+  for (const name of ["a.example", "b.example"]) {
+    await says("forgets", { $: "save", name, value: "hunter2", guarded: true });
+  }
+  const read = () => says("forgets", { $: "read", name: "a.example", mon: "m", why: "w" });
+  const first = read();
+  await post("/api/asks/" + (await question("forgets")).id, { ok: true, always: true });
+  expect(await first).toMatchObject({ ok: true });
+  expect(await row("forgets")).toMatchObject({ saved: ["a.example", "b.example"], allows: [{ scope: "a.example" }] });
+
+  await post("/api/extensions/forgets/forget", { name: "a.example" });
+
+  expect(await row("forgets")).toMatchObject({ saved: ["b.example"], allows: [] });
+  expect(await read()).toMatchObject({ ok: false, why: "There is no secret a.example." });
+  await until("it was told", () => kept(DIR, "forgets", "saved") === '["b.example"]');
+});
+
 test("a vault reset drops every secret, and takes new ones", async () => {
   await installed("fresh");
   const set = (token: string) => post("/api/extensions/fresh/settings", { set: { token } });

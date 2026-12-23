@@ -153,7 +153,7 @@ test.concurrent("a question moved by a card that grows above it takes no click w
   await k.kill();
 });
 
-test.concurrent("a yes for always is offered where the question has one, holds from then on, and is revoked in the settings", async () => {
+test.concurrent("a yes for always is offered where the question has one, holds from then on, and is revoked in the settings, where a saved secret is removed too", async () => {
   const k = await Monland.up();
   await installed(k, "poster");
   const ask: FromExtension = { $: "ask", id: "r", mon: k.mon as MonId, for: "send", text: "Post on a.example?", scope: "a.example" };
@@ -165,8 +165,14 @@ test.concurrent("a yes for always is offered where the question has one, holds f
   await says(k, "poster", ask);
   await until("the second one done unasked", async () => (await chat(k)).filter((m) => m.text.includes('"ok":true')).length === 2);
 
+  await says(k, "poster", { $: "save", id: "r", name: "b.example ada", value: "hunter2", guarded: true });
+  await until("the secret kept", async () => (await chat(k)).filter((m) => m.text.includes('"ok":true')).length === 3);
+
   await page.goto(k.url + "/settings");
   await press(page.getByRole("button", { name: /^Example/ }));
+  await press(page.getByRole("button", { name: "Remove b.example ada" }));
+  await press(page.getByRole("alertdialog").getByRole("button", { name: "Remove" }));
+  await page.getByText("Saved secrets").waitFor({ state: "detached" });
   await page.getByText("Send: a.example").waitFor();
   await press(page.getByRole("button", { name: "Revoke a.example" }));
   await page.getByText("Send: a.example").waitFor({ state: "detached" });
@@ -334,6 +340,7 @@ test.concurrent("a live picture takes taps, drags, scrolls and typed text, each 
   });
   await next(() => page.mouse.wheel(0, 30));
   const field = live.getByRole("textbox", { name: "Name" });
+  expect(await field.getAttribute("autocomplete")).toBe("username");
   await next(() => field.pressSequentially("hey"));
   await next(() => field.press("Backspace"));
   await next(() => field.press("Enter"));

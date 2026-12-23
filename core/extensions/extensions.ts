@@ -49,6 +49,11 @@ const OWN: Route[] = [
     Store.save(p.ext, { allows: p.ext.state.allows.filter((a) => a.for !== allow.for || a.scope !== allow.scope) });
     return replied(p);
   }), not_posted),
+  posted(/^\/api\/extensions\/[a-z0-9-]+\/forget$/, body(z.object({ name: z.string() })), ({ name }, _, at) => of(at, async (p) => {
+    const why = await forget(p, name);
+    await tell_settings(p);
+    return replied(why ?? p);
+  }), not_posted),
   posted(/^\/api\/extensions\/[a-z0-9-]+\/cards\/[\w-]+$/, body(z.object({ action: z.string(), values: z.record(z.string(), VALUE).default({}) })), ({ action, values }, _, at) => done(Cards.act(at.split("/")[3], at.split("/")[5], action, values)), not_posted),
   posted(/^\/api\/extensions\/[a-z0-9-]+\/cards\/[\w-]+\/input$/, body(INPUTS), (inputs, _, at) => done(Cards.input(at.split("/")[3], at.split("/")[5], inputs)), not_posted),
   { path: /^\/api\/extensions\/[a-z0-9-]+\/cards\/[\w-]+\/picture$/, run: (req, at) => Cards.picture(at.split("/")[3], at.split("/")[5], new URL(req.url).searchParams.get("has") ?? "", req.signal) },
@@ -308,11 +313,15 @@ async function hear(tools: Tools, p: Program, msg: Said, over: AbortSignal, send
       return;
     }
     case "forget":
-      send(answer(msg.id, await keep(p, (saved) => {
-        saved.delete(msg.name);
-      })));
+      send(answer(msg.id, await forget(p, msg.name)));
       return;
   }
+}
+
+function forget(p: Program, name: string): Promise<string | null> {
+  return keep(p, (saved) => {
+    saved.delete(name);
+  });
 }
 
 async function keep(p: Program, change: Keep): Promise<string | null> {
@@ -341,7 +350,7 @@ function grouped(p: Program): Group {
     }
     const why = removed(p);
     if (why === null) {
-      Store.save(p.ext, { saved: Object.fromEntries(saved) });
+      Store.save(p.ext, { saved: Object.fromEntries(saved), allows: p.ext.state.allows.filter((a) => a.for !== "secret" || saved.has(a.scope)) });
     }
     return why;
   });
@@ -417,7 +426,7 @@ function reset_vault(): Promise<void> {
 
 async function tell_settings(p: Program): Promise<void> {
   try {
-    Programs.tell(p, { $: "settings", settings: await settings(p.ext) });
+    Programs.tell(p, { $: "settings", settings: await settings(p.ext), saved: Object.keys(p.ext.state.saved) });
   } catch (err) {
     console.error("monland: extension " + p.ext.id + " wasn't told its settings: " + err_why(err));
   }
@@ -428,7 +437,7 @@ function row(p: Program): ExtensionRow {
   const about = typeof program === "string" ? { name: id, about: "", tools: [] } : { name: program.manifest.name, about: program.manifest.about, tools: program.manifest.tools.map(({ name, info, asks }) => ({ name, info, asks })) };
   const set = Store.settings(p.ext).map((field): SettingShown => (field.$ === "secret" ? { field, set: state.sealed[field.key] !== undefined } : { field, value: plain(p.ext, field) }));
   const process = p.phase.$ === "off" ? null : p.phase.$ === "down" ? { state: p.phase.$, why: p.phase.why } : { state: p.phase.$ };
-  return { id, ...about, url: state.url, commit: state.commit, shipped: shipped(p), on: state.on, broken: typeof program === "string" ? program : null, locked: LOCKED.get(p.ext) ?? null, process, settings: set, allows: state.allows };
+  return { id, ...about, url: state.url, commit: state.commit, shipped: shipped(p), on: state.on, broken: typeof program === "string" ? program : null, locked: LOCKED.get(p.ext) ?? null, process, settings: set, saved: Object.keys(state.saved), allows: state.allows };
 }
 
 function line(r: ExtensionRow): string {

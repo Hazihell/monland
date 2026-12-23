@@ -238,7 +238,7 @@ function launch(p: Program, main: string, settings: Record<string, Value>): Run 
       down(p, main, how + (tail.trim() === "" ? "" : ": " + tail.trim()));
     }
   };
-  write(run, { $: "hello", protocol: PROTOCOL, data, settings });
+  write(run, { $: "hello", protocol: PROTOCOL, data, settings, saved: Object.keys(p.ext.state.saved) });
   return run;
 }
 

@@ -72,6 +72,7 @@ for await (const line of console) {
       break;
     case "settings":
       settings = msg.settings;
+      fs.writeFileSync("saved", JSON.stringify(msg.saved));
       console.error("told of " + JSON.stringify(settings.token));
       break;
     case "call":
