@@ -31,6 +31,9 @@ const ALL = new Map<ExtensionId, Program>();
 const TOLD = new Map<ExtensionId, number[]>();
 const LOCKED = new WeakMap<Extension, string>();
 
+type Keep = (saved: Map<string, Extension["state"]["saved"][string]>) => Promise<void> | void;
+const KEEPING = new WeakMap<Program, { changes: Keep[]; written: Promise<string | null> }>();
+
 let VAULT = Vault.on();
 let ADDED: ToolDef[] = [];
 
@@ -280,30 +283,48 @@ async function hear(tools: Tools, p: Program, msg: Said, over: AbortSignal, send
       return;
     }
     case "save":
-      await kept_in_turn(async () => {
-        const box = await unlocked(ext, () => Vault.seal(VAULT, ext.id, "own " + msg.name, msg.value));
-        if (removed(p) === null) {
-          Store.save(ext, { saved: { ...ext.state.saved, [msg.name]: { box, guarded: msg.guarded } } });
-        }
-      });
-      send(answer(msg.id, removed(p)));
+      send(answer(msg.id, await keep(p, async (saved) => {
+        saved.set(msg.name, { box: await unlocked(ext, () => Vault.seal(VAULT, ext.id, "own " + msg.name, msg.value)), guarded: msg.guarded });
+      })));
       return;
     case "read": {
+      KEEPING.delete(p);
       const kept = await kept_in_turn(() => ext.state.saved[msg.name]);
       const no = kept === undefined ? "There is no secret " + msg.name + "." : !kept.guarded ? null : await Asks.wait(tools, ext, { mon: msg.mon, for: "secret", text: "Let " + ext.id + " use the saved " + msg.name + "? " + msg.why, scope: msg.name }, over);
       send(no === null ? { $: "answer", id: msg.id, ok: true, value: await unlocked(ext, () => Vault.open(VAULT, ext.id, "own " + msg.name, kept.box)) } : answer(msg.id, no));
       return;
     }
     case "forget":
-      await kept_in_turn(() => {
-        if (removed(p) === null) {
-          const { [msg.name]: _, ...saved } = ext.state.saved;
-          Store.save(ext, { saved });
-        }
-      });
-      send(answer(msg.id, removed(p)));
+      send(answer(msg.id, await keep(p, (saved) => {
+        saved.delete(msg.name);
+      })));
       return;
   }
+}
+
+// what waits for its turn is written at once: a write each would hold up the
+// chats when thousands come in a row
+function keep(p: Program, change: Keep): Promise<string | null> {
+  const waits = KEEPING.get(p);
+  if (waits !== undefined) {
+    waits.changes.push(change);
+    return waits.written;
+  }
+  const changes = [change];
+  const written = kept_in_turn(async () => {
+    KEEPING.get(p)?.changes === changes && KEEPING.delete(p);
+    const saved = new Map(Object.entries(p.ext.state.saved));
+    for (const one of changes) {
+      await one(saved);
+    }
+    const why = removed(p);
+    if (why === null) {
+      Store.save(p.ext, { saved: Object.fromEntries(saved) });
+    }
+    return why;
+  });
+  KEEPING.set(p, { changes, written });
+  return written;
 }
 
 function answer(id: string, no: string | null): ToExtension {

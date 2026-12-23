@@ -479,6 +479,20 @@ for (const [id, flood] of [["noisy", '["yes", "a line of a very noisy program"],
   });
 }
 
+test("an extension that saves thousands of secrets in a row has them all kept, and a setting changed meanwhile doesn't wait for a write of each", async () => {
+  await installed("saver");
+  const lines = Array.from({ length: 4000 }, (_, k) => JSON.stringify({ $: "save", id: "s" + k, name: "n" + (k % 40), value: "v" + k, guarded: false }));
+  let writes = 0;
+  const watch = fs.watch(DIR + "/extensions/saver", (_, file) => (writes += file === "state.json" ? 1 : 0));
+  await call("saver__say", { line: lines.join("\n"), waits: false });
+  expect(await post("/api/extensions/saver/settings", { set: { greeting: "hey" } })).toMatchObject({ id: "saver" });
+
+  expect(await says("saver", { $: "read", name: "n39", mon: "m", why: "w" })).toMatchObject({ value: "v3999" });
+  expect(await says("saver", { $: "read", name: "n0", mon: "m", why: "w" })).toMatchObject({ value: "v3960" });
+  watch.close();
+  expect(writes).toBeLessThan(400);
+});
+
 test("a secret logged as it is saved is masked", async () => {
   const dir = example("hasty");
   fs.writeFileSync(dir + "/main.ts", `
