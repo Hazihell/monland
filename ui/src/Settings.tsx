@@ -4,6 +4,7 @@ import { text_of } from "../../lib/json.ts";
 import { post } from "../../lib/post.ts";
 import { api } from "./api.ts";
 import { Back } from "./Back.tsx";
+import { Extensions } from "./Extensions.tsx";
 import { Choices, Group, GROUPS, OnOff, Row, swatch, SWATCH, Swatches } from "./Form.tsx";
 import { Button, FieldDescription, FieldError, Textarea } from "./kit/kit.ts";
 import { Archived } from "./Mon.tsx";
@@ -124,6 +125,7 @@ export function Settings(): ReactNode {
           </Group>
           <Rules />
           <Archived />
+          <Extensions />
           <Tokens />
           <Owned />
         </div>
