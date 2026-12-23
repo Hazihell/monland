@@ -367,6 +367,29 @@ test.concurrent("a live picture takes taps, drags, scrolls and typed text, each 
   await k.kill();
 });
 
+test.concurrent("what a password manager fills in by itself as a live picture opens isn't sent, what the user picks from it is", async () => {
+  const k = await Monland.up();
+  await installed(k, "viewer");
+  const page = await open(k, "/m/" + k.mon);
+  const spot = { x: 0.1, w: 0.5, h: 0.2, focused: false };
+  const spots = [{ ...spot, key: "user", kind: "text" as const, label: "User", y: 0.1, fill: "username" as const }, { ...spot, key: "pass", kind: "password" as const, label: "Password", y: 0.5, fill: "current-password" as const }];
+  await shows(k, "viewer", { title: "Page", blocks: [{ $: "live", width: 400, height: 300, takes: ["tap", "text", "key"], spots }] });
+  const live = page.getByRole("group", { name: "Page, live" });
+  await live.locator("input").nth(1).waitFor();
+  const fill = (text: string) => live.evaluate((el, value) => el.querySelectorAll("input").forEach((x) => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set?.call(x, value);
+    x.dispatchEvent(new Event("input", { bubbles: true }));
+  }), text);
+  await fill("unasked");
+  await live.evaluate((el) => el.querySelector("input")?.focus());
+  await fill("unasked");
+  await Bun.sleep(300);
+  await fill("picked");
+  await until("both there", () => did(k, "viewer").length >= 2);
+  expect((did(k, "viewer") as Array<{ text?: string; spot?: string }>).map((x) => x.spot + " " + x.text)).toEqual(["user picked", "pass picked"]);
+  await k.kill();
+});
+
 test.concurrent("an extension is installed only after saying where its code comes from and that it runs with the user's access, then set, turned off, updated and removed", async () => {
   const k = await Monland.up();
   const dir = example("helper");

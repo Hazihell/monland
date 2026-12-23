@@ -17,6 +17,7 @@ const WHEEL_LINE = 16;
 const TALL = 0.6;
 const MOST = 500;
 const AGAIN_MOST = 10e3;
+const UNASKED_MS = 200;
 
 const KEYS = new Set(["Enter", "Backspace", "Delete", "Escape", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Home", "End", "PageUp", "PageDown"]);
 
@@ -145,12 +146,15 @@ function parts(text: string): string[] {
   return Array.from({ length: Math.ceil(chars.length / most) }, (_, k) => chars.slice(k * most, (k + 1) * most).join(""));
 }
 
-function Typing({ block, spot, did, className, ...rest }: { block: Block; spot?: Spot; did: (did: Did[]) => void } & Omit<React.ComponentProps<typeof Input>, "value" | "onChange">): ReactNode {
+function Typing({ block, spot, did, unasked, className, ...rest }: { block: Block; spot?: Spot; did: (did: Did[]) => void; unasked?: () => boolean } & Omit<React.ComponentProps<typeof Input>, "value" | "onChange">): ReactNode {
   const [text, setText] = useState("");
   const kind = spot?.kind ?? "text";
   const to = spot === undefined ? {} : { spot: spot.key };
-  const change = (value: string) => {
-    const got = typed(text, value);
+  const change = (el: HTMLInputElement) => {
+    const got = typed(text, el.value);
+    if (unasked?.() === true && (document.activeElement !== el || got.more.length > 1)) {
+      return;
+    }
     const back = block.takes.includes("key") ? Array.from({ length: got.back }, (): Did => ({ $: "key", key: "Backspace", ...to })) : [];
     did([...back, ...parts(got.more).map((part): Did => ({ $: "text", text: part, ...to }))]);
     setText(got.text);
@@ -175,7 +179,7 @@ function Typing({ block, spot, did, className, ...rest }: { block: Block; spot?:
       enterKeyHint="go"
       className={className}
       value={MARK + text}
-      onChange={(ev) => change(ev.target.value)}
+      onChange={(ev) => change(ev.target)}
       onKeyDown={key}
       onBlur={() => setText("")}
     />
@@ -188,6 +192,9 @@ export function Live({ at, title, block }: { at: string; title: string; block: B
   const [send] = useState(() => sender(at));
   const [tall] = useState(() => innerHeight * TALL);
   const finger = useRef<Finger | null>(null);
+  // a password manager may fill in the sign-in to Monland itself as soon as
+  // a page is touched, and that isn't for the site in the picture
+  const touched = useRef(Infinity);
   const n = frame?.n;
   const takes = (what: Did["$"]) => block.takes.includes(what);
   const did = (all: Did[]) => n !== undefined && all.length > 0 && send(n, all);
@@ -288,6 +295,7 @@ export function Live({ at, title, block }: { at: string; title: string; block: B
         onPointerUp={up}
         onPointerCancel={up}
         onKeyDown={key}
+        onFocusCapture={() => (touched.current = Math.min(touched.current, Date.now()))}
       >
         {frame === null ? <Spinner className="absolute inset-0 m-auto text-muted-foreground" /> : <img src={frame.url} alt="" draggable={false} className="size-full" />}
         {frame === null || !takes("text") ? null : block.spots.map((s) => (
@@ -296,6 +304,7 @@ export function Live({ at, title, block }: { at: string; title: string; block: B
             block={block}
             spot={s}
             did={did}
+            unasked={() => Date.now() < touched.current + UNASKED_MS}
             data-spot={s.key}
             aria-label={s.label}
             className="absolute h-auto min-w-0 rounded-md border-0 bg-transparent p-0 text-transparent caret-transparent shadow-none selection:bg-transparent selection:text-transparent focus-visible:ring-2 focus-visible:ring-act dark:bg-transparent"
