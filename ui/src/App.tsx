@@ -17,6 +17,8 @@ import { Timeline } from "./Timeline.tsx";
 import { Viewer } from "./Viewer.tsx";
 import { Waiting } from "./Waiting.tsx";
 
+const APP_LOOK = look_of("av:pill.dot.none.pom.19c2a0.2bb3ff", "");
+
 // the pages few visits open come when first opened
 const Importer  = lazy(() => import("./Importer.tsx"));
 const MonPage = lazyRouteComponent(() => import("./Mon.tsx"), "MonPage");
@@ -90,7 +92,7 @@ function Intro(): ReactNode {
   return (
     <div className={"intro" + (out ? " out" : "")}>
       <div><p>Your entire life.</p><p>One single chat.</p></div>
-      <div><Avatar look={look_of("", "monland")} mood="idle" size={88} lit /><h1>Monland</h1></div>
+      <div><Avatar look={APP_LOOK} mood="idle" size={88} lit /><h1>Monland</h1></div>
     </div>
   );
 }
@@ -219,7 +221,7 @@ function Home(): ReactNode {
   return (
     <section className="page">
       <Empty>
-        <EmptyMedia><Avatar look={look_of("", "monland")} mood="idle" size={88} lit /></EmptyMedia>
+        <EmptyMedia><Avatar look={APP_LOOK} mood="idle" size={88} lit /></EmptyMedia>
         <EmptyDescription>{!listed ? "Show your mons to open a chat." : "Make your first mon with the + button."}</EmptyDescription>
       </Empty>
     </section>

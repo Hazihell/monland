@@ -9,7 +9,7 @@ Features
 - **A memory system that keeps everything.** Messages are summarized into a tree that the mon sees every turn: recent messages in detail, older ones more broadly. It can zoom into any line, down to the original message.
 - **All your computers.** Run `monland device` on a machine and the mon can run commands and edit files there.
 - **Claude and ChatGPT plans** as vendors (`claude-sub`, `openai-sub`) beside API keys; profiles that fall back to the next model when one is out; auto-resume after hitting usage limits.
-- **A hive of mons** so each one can have specific knowledge.
+- **A team of mons** so each one can have specific knowledge.
 - **Submons** to delegate grunt work while the mon keeps the big picture.
 - **Scheduling tools** to give your mon future or repeating tasks, or to run a script on a device on a schedule that calls a model only when it needs to.
 - **Memory tree viewer** to browse what your mon knows.
