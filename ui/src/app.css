@@ -421,7 +421,7 @@
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {
     animation-duration: 0.01ms !important;
-    /* a duration, however short, would draw each change of any style a frame late */
+    /* even 0.01ms would draw each change a frame late */
     transition: none !important;
   }
 }

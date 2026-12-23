@@ -1,8 +1,8 @@
 import { LegendList, type LegendListRef } from "@legendapp/list/react";
 import { ArrowDownIcon } from "@phosphor-icons/react";
 import { cn } from "cn";
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { createPortal } from "react-dom";
+import { useEffect, useMemo, useRef, useState, type ReactNode, type TouchEvent } from "react";
+import { createPortal, flushSync } from "react-dom";
 import { Cards } from "./Cards.tsx";
 import { Hint } from "./Hint.tsx";
 import { Button, Empty, EmptyDescription, MessageScroller, MessageScrollerButton, MessageScrollerContent, MessageScrollerProvider, MessageScrollerViewport } from "./kit/kit.ts";
@@ -21,6 +21,11 @@ const said = (item: Item): boolean => item.row.$ === "Msg" && item.row.kind === 
 // where the user's messages are among items, the first at from
 function said_at(items: Item[], from: number): number[] {
   return items.flatMap((item, at) => (said(item) ? [from + at] : []));
+}
+
+// what a pull up at el scrolls
+function scrolls_up(el: Element | null): Element | null {
+  return el === null || el.scrollTop > 0 ? el : scrolls_up(el.parentElement);
 }
 
 // the way up to the owner's message: a bubble tailed on the right, as theirs
@@ -51,24 +56,25 @@ export function Timeline({ head }: { head: HTMLElement | null }): ReactNode {
   const [view, setView] = useState<HTMLDivElement | null>(null);
   // the first rows start under the face and its name, the room they take
   const top = useRef<HTMLDivElement>(null);
-  // the last row or card rests a little clear of the box, never under it
+  // the list alone follows its end again once a scroll stops near it
+  const [released, setReleased] = useState(false);
   const bottom = useRef<HTMLDivElement>(null);
   const foot = useMemo(() => <div ref={bottom}><Cards /><div className="h-2" /></div>, []);
-  // the list scrolls to its end before it resizes, which leaves what stands
-  // under its rows off its place for a frame. The slide down gets there itself
-  const slides = useRef(false);
+  const slide = useRef<Promise<void>>(undefined);
+  // the list scrolls to its end, then resizes through its style: what stands
+  // under its rows is off its place for a frame
   useEffect(() => {
-    if (view === null) {
+    if (view === null || released) {
       return undefined;
     }
     const follow = new MutationObserver(() => {
-      if (bottom.current !== null && !slides.current && list.current?.getState().isFollowingEnd === true) {
+      if (bottom.current !== null && slide.current === undefined && list.current?.getState().isFollowingEnd === true) {
         view.scrollTop += bottom.current.getBoundingClientRect().bottom - view.getBoundingClientRect().bottom;
       }
     });
     follow.observe(view, { subtree: true, attributeFilter: ["style"] });
     return () => follow.disconnect();
-  }, [view]);
+  }, [view, released]);
   useEffect(() => {
     holds("place", away);
     return () => holds("place", false);
@@ -113,8 +119,22 @@ export function Timeline({ head }: { head: HTMLElement | null }): ReactNode {
       return el === undefined || el === null ? at < state.start : el.getBoundingClientRect().top < line;
     }) ?? -1;
   };
+  const finger = useRef({ x: 0, from: 0, y: 0 });
+  const gap = useRef(0);
+  const pulled = (at: EventTarget) => {
+    if (!released && view !== null && scrolls_up(at as Element) === view) {
+      flushSync(() => setReleased(true));
+    }
+  };
   const scrolled = () => {
-    setAway(list.current?.getState().isAtEnd === false);
+    const state = list.current?.getState();
+    if (state !== undefined) {
+      if (state.distanceFromEnd < gap.current && state.isWithinMaintainScrollAtEndThreshold) {
+        setReleased(false);
+      }
+      gap.current = state.distanceFromEnd;
+    }
+    setAway(state?.isAtEnd === false);
     setAbove(higher() >= 0);
   };
   // a row far away is measured only as it comes, and each measure moves a
@@ -130,9 +150,16 @@ export function Timeline({ head }: { head: HTMLElement | null }): ReactNode {
   };
   // the same on the way down: slid when the end is near, else jumped to
   const down = () => {
+    flushSync(() => setReleased(false));
     const state = list.current?.getState();
-    slides.current = state !== undefined && state.distanceFromEnd < 2 * state.scrollLength;
-    void list.current?.scrollToEnd({ animated: slides.current }).then(() => { slides.current = false; });
+    const animated = state !== undefined && state.distanceFromEnd < 2 * state.scrollLength;
+    const now = list.current?.scrollToEnd({ animated });
+    slide.current = animated ? now : undefined;
+    void now?.then(() => {
+      if (slide.current === now) {
+        slide.current = undefined;
+      }
+    });
   };
   const count = items.length;
   // until the owner touches the chat it holds its end: the rows drawn from
@@ -140,6 +167,19 @@ export function Timeline({ head }: { head: HTMLElement | null }): ReactNode {
   // keeping the rows on screen in place would leave the chat far from its end
   const [held, setHeld] = useState(true);
   const touched = () => setHeld(false);
+  const lands = (ev: TouchEvent) => {
+    const at = ev.touches[0];
+    touched();
+    finger.current = { x: at.clientX, from: at.clientY, y: at.clientY };
+  };
+  const drags = (ev: TouchEvent) => {
+    const at = ev.touches[0];
+    const { x, from, y } = finger.current;
+    finger.current.y = at.clientY;
+    if (at.clientY > y && at.clientY - from > Math.abs(at.clientX - x)) {
+      pulled(ev.target);
+    }
+  };
   useEffect(() => {
     if (!held) {
       return undefined;
@@ -157,7 +197,7 @@ export function Timeline({ head }: { head: HTMLElement | null }): ReactNode {
   return (
     <>
       <MessageScrollerProvider defaultScrollPosition="end" scrollEdgeThreshold={NEAR}>
-        <MessageScroller className="talk [--clear:calc(var(--head-top)+5.625rem)] in-[:has([data-slot=toast])]:[--clear:calc(var(--head-top)+10rem)] mask-[linear-gradient(transparent_var(--clear),color-mix(in_srgb,black_12%,transparent)_calc(var(--clear)+1rem),color-mix(in_srgb,black_50%,transparent)_calc(var(--clear)+2rem),black_calc(var(--clear)+3rem))]" onTouchStart={touched} onWheel={touched} onPointerDown={touched} onKeyDown={touched}>
+        <MessageScroller className="talk [--clear:calc(var(--head-top)+5.625rem)] in-[:has([data-slot=toast])]:[--clear:calc(var(--head-top)+10rem)] mask-[linear-gradient(transparent_var(--clear),color-mix(in_srgb,black_12%,transparent)_calc(var(--clear)+1rem),color-mix(in_srgb,black_50%,transparent)_calc(var(--clear)+2rem),black_calc(var(--clear)+3rem))]" onTouchStart={lands} onTouchMove={drags} onWheel={(ev) => { touched(); ev.deltaY < 0 && !ev.ctrlKey && pulled(ev.target); }} onPointerDown={touched} onKeyDown={touched}>
           {/* a phone shows its scrollbar at each jump of a chat that holds its end on its own */}
           <MessageScrollerViewport ref={setView} preserveScrollOnPrepend={false} className={cn("scroll-fade-none scrollbar-auto scrollbar-gutter-auto", held && "pointer-coarse:scrollbar-none")}>
             <MessageScrollerContent className="gap-0">
@@ -174,7 +214,7 @@ export function Timeline({ head }: { head: HTMLElement | null }): ReactNode {
                   recycleItems={false}
                   alignItemsAtEnd
                   initialScrollAtEnd
-                  maintainScrollAtEnd
+                  maintainScrollAtEnd={!released}
                   maintainVisibleContentPosition
                   onScroll={scrolled}
                 />

@@ -52,7 +52,7 @@ function did(k: Monhive, id: string): unknown[] {
   return kept(k.dir, id, "did").split("\n").filter(Boolean).map((line): unknown => JSON.parse(line));
 }
 
-// a tap refused at first scrolls the chat before it is tried again
+// Playwright scrolls before it tries a refused tap again
 async function press(button: Locator): Promise<void> {
   await until("it works and stands still", async () => {
     const was = await button.boundingBox();

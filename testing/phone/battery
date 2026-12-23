@@ -1,14 +1,17 @@
 #!/usr/bin/env python3
-"""battery vertical|sideways|guard [ROUNDS]: touches on the tree open in the phone's tab, counted
+"""battery vertical|sideways|guard|chat [ROUNDS]: touches on the tree, or the chat, open in the phone's tab, counted
 
 vertical: flings and drags up and down at several levels and scroll positions; any level change fails.
 sideways: flicks, drags held halfway, slow and slanted drags, ROUNDS times (3) from LVL5; a touch fails
 if it ends off a level, or moves a number of levels it must not (a deliberate swipe none).
 guard: ROUNDS times, swipes up or down that start a little sideways, arcs of either thumb, diagonals at
 a level's top and bottom, none of which may change the level; and slanted sideways swipes, which must.
-Each row: the level (vertical) or round, where, the touch, the level before and after, levels moved,
+chat: ROUNDS times, drags and flings on an open chat as a reply streams in: a finger that pulls it up,
+however slowly, leaves its end for good, one that moves sideways doesn't. Each row: round, the touch,
+the px off the end as the finger lifts and 2 s later.
+Each row of the others: the level (vertical) or round, where, the touch, the level before and after, levels moved,
 scrollTop before and after."""
-import json, subprocess, sys
+import json, subprocess, sys, urllib.request, uuid
 
 def phone(*a):
     return subprocess.run(["phone", *a], capture_output=True, text=True, check=True).stdout
@@ -78,12 +81,34 @@ GUARD = [
       for n, ms in (("flick", 120), ("swipe", 300)) for a, tan in ((20, .36), (30, .58)) for k in (1, -1) for u in (-1, 1)],
 ]
 
+CHAT = {
+    "drag": ("input swipe 540 1000 540 1300 400", True), "nudge": ("input swipe 540 1000 540 1090 150", True), "fling": ("input swipe 540 900 540 1700 120", True),
+    "slow": ("touch 540,1000@0 540,1200@1500", True), "a hair a frame": ("touch 540,1000@0 540,1150@3000", True), "held": ("touch 540,1000@0 540,1200@300 540,1200@1500", True),
+    "sideways": ("touch 300,1200@0 800,1212@400", False), "tap": ("input tap 540 1200", False),
+}
+VIEW = """document.querySelector(".talk [data-slot=message-scroller-viewport]")"""
+OFF = "(v => Math.abs(Math.round(v.scrollHeight - v.clientHeight - v.scrollTop)))(%s)" % VIEW
+
+def streams():
+    t = uuid.uuid4().hex[:8]
+    order = {"what": "reply", "text": "A paragraph about herons and ponds.\n\n" * 350 + t + " told", "match": t + ": tell"}
+    urllib.request.urlopen(urllib.request.Request("http://127.0.0.1:9999/queue", json.dumps(order).encode(), method="POST"))
+    ev("""(async () => { const mon = location.pathname.split("/")[2], top = %s.scrollHeight;
+      await fetch("/api/act?$=say&id=" + crypto.randomUUID() + "&sizes=&mon=" + mon, { method: "POST", body: "%s: tell" });
+      while (%s.scrollHeight < top + 800) await new Promise(requestAnimationFrame);
+      return 1 })()""" % (VIEW, t, VIEW))
+
+def ends():
+    ev("""(async () => { const button = (name) => [...document.querySelectorAll("button:not([inert])")].find((b) => b.ariaLabel === name);
+      while (button("Stop")) await new Promise((ok) => setTimeout(ok, 100));
+      button("Latest messages")?.click(); await new Promise((ok) => setTimeout(ok, 1500)); return 1 })()""")
+
 def main(kind, rounds="3"):
     rows, bad = [], 0
     def row(*r):
         rows.append(r)
         print("\t".join(map(str, r)), flush=True)
-    n = ev(STATE)["cols"]
+    n = 0 if kind == "chat" else ev(STATE)["cols"]
     if kind == "vertical":
         for col in [0, 1, 9, n - 1]:
             for where in ["top", "middle", "bottom"]:
@@ -117,6 +142,16 @@ def main(kind, rounds="3"):
                 why = "OFF A LEVEL" if off else "MOVED %+d" % moved if not lo <= moved <= hi else "ok"
                 bad += why != "ok"
                 row(r, where, name, "%.3f" % a["col"], "%.3f" % b["col"], moved, a["top"], b["top"], why)
+    elif kind == "chat":
+        for r in range(int(rounds)):
+            for name, (g, leaves) in CHAT.items():
+                streams()
+                swipe(g.split())
+                a, b = ev("""(async () => { const a = %s; await new Promise((ok) => setTimeout(ok, 2000)); return [a, %s] })()""" % (OFF, OFF))
+                why = "OVER TOO SOON" if not ev("""[...document.querySelectorAll("button")].some((b) => b.ariaLabel === "Stop")""") else "ok" if (b > a and b > 100 if leaves else b <= 1) else "PULLED BACK" if leaves else "LEFT THE END"
+                bad += why != "ok"
+                row(r, name, a, b, why)
+                ends()
     else:
         sys.exit(__doc__)
     print("%s: %d of %d failed" % (kind, bad, len(rows)), flush=True)
