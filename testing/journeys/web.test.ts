@@ -1529,7 +1529,7 @@ test.concurrent("a change to a file copied from the chat by hand keeps which lin
   await page.getByText("Edited.").waitFor();
   await page.getByRole("button", { name: "Stop", exact: true }).waitFor({ state: "detached" });
   await page.getByRole("button", { name: /a\.txt/ }).tap();
-  const copied = await until("the lines selected", async () => await page.locator(".talk pre").last().evaluate((pre) => {
+  const copied = await until("the lines selected", async () => await page.locator(".talk pre").filter({ hasText: "2 " + t }).last().evaluate((pre) => {
     getSelection()?.selectAllChildren(pre);
     return getSelection()?.toString().trimEnd() || null;
   }));
