@@ -167,7 +167,7 @@ async function hear(event: Event): Promise<void> {
       SESSIONS.set(sessionId, { id: sessionId, tab, parent: from ?? null, root: targetId });
       const { cdp, port, agent: name } = up();
       const first: Array<[string, object?]> = [
-        ["Page.enable"], ["DOM.enable"], ["Runtime.enable"], ["Inspector.enable"],
+        ["Page.enable"], ["DOM.enable"], ["Runtime.enable"],
         // a page of Chrome's own port is a console into every tab
         ["Fetch.enable", { patterns: ["http", "https", "ws"].map((scheme) => ({ urlPattern: scheme + "://*:" + port + "/*" })) }],
         ["Page.addScriptToEvaluateOnNewDocument", { source: source(), worldName: WORLD, runImmediately: true }],

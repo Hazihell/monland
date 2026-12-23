@@ -137,8 +137,10 @@ function injected(): World {
     });
     return [...in_line.values()].flatMap((els) => {
       const alike = [...Map.groupBy(els, (el) => label_of(el).replace(/\d+/g, "")).values()].filter((some) => some.length >= BOXES);
-      // a code's label may be its first box's own
-      return alike.map((some) => [...some, ...els.filter((el) => !some.includes(el) && CODE.test(label_of(el)))]);
+      return alike.map((some) => {
+        const labelled_for_code = els.filter((el) => !some.includes(el) && CODE.test(label_of(el)));
+        return [...some, ...labelled_for_code];
+      });
     });
   };
   const is_for_code = (els: Element[]): boolean =>
