@@ -19,6 +19,7 @@ type Evaluated = { result: { value?: unknown }; exceptionDetails?: { text: strin
 
 type Events = {
   "Fetch.requestPaused": { requestId: string };
+  "Inspector.targetCrashed": object;
   "Page.frameStartedLoading": { frameId: string };
   "Page.frameStoppedLoading": { frameId: string };
   "Page.javascriptDialogOpening": { type: string; message: string; defaultPrompt?: string };

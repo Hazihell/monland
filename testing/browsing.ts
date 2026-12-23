@@ -40,7 +40,11 @@ export function pages() {
           return PAGE("Join", STEPS(boxes, url.searchParams.get("from") ?? "name", url.searchParams.has("keeps"), url.searchParams.has("late")));
         }
         case "/week": return PAGE("Week", "<form><h2>Hours</h2><p>Cost code 4100</p><label>Project code<input value=ACME></label><div class=boxes>" + "<input name='hours[]' aria-label=Hours>".repeat(5) + "</div><button type=button>Keep</button></form>");
-        case "/loose": return PAGE("Loose", "<form><label>Enter the code</label><div class=boxes>" + "<input>".repeat(6) + "</div><button type=button>Go on</button></form>");
+        case "/boxes": {
+          const label = { loose: "<label>Enter the code</label>", first: "<label for=b0>Enter the code</label>", hidden: "<label>Enter the code<input type=hidden></label>" }[url.searchParams.get("label") ?? ""];
+          return PAGE("Boxes", "<form>" + label + "<div class=boxes>" + Array.from({ length: 6 }, (_, k) => "<input id=b" + k + " oninput='this.nextElementSibling?.focus()'>").join("") + "</div><button type=button>Go on</button></form>");
+        }
+        case "/parts": return PAGE("Call me", "<form onsubmit=\"event.preventDefault();fetch('/did?tap='+[a.value,b.value,c.value].join('|'))\"><input id=a maxlength=3 aria-label=Area><input id=b maxlength=3 aria-label=Middle><input id=c maxlength=4 aria-label=End><button>Call</button></form><script>const all=[a,b,c];all.forEach((el,k)=>el.oninput=()=>el.value.length===el.maxLength&&setTimeout(()=>all[k+1]?.focus(),30))</script>");
         case "/goes-on": return PAGE("Goes on", "<form onsubmit=\"event.preventDefault();fetch('/did?tap='+[n.value,s.value,p.value].join('|'))\"><label>Name<input id=n oninput='this.value.length>2&&s.focus()'></label><label>Street<input id=s></label><label>Password<input id=p type=password></label><button>Join</button></form>");
         case "/off": return PAGE("Off", "<form onsubmit=\"event.preventDefault();fetch('/did?tap='+n.value+'|'+p.value)\"><label>Name<input id=n></label><label>Password<input id=p type=password></label><button>Join</button></form><script>fetch('/slow').then(()=>{n.disabled=true;p.focus()})</script>");
         case "/slider": return PAGE("Check", SLIDER);
@@ -109,6 +113,19 @@ export function running(dir: string): number[] {
       return false;
     }
   }).map(Number);
+}
+
+export function pages_of(dir: string): number[] {
+  const all = fs.readdirSync("/proc").filter((pid) => /^\d+$/.test(pid)).flatMap((pid) => {
+    try {
+      const [, parent] = /\) \w (\d+)/.exec(fs.readFileSync("/proc/" + pid + "/stat", "utf8")) ?? [];
+      return [{ pid: Number(pid), parent: Number(parent), page: fs.readFileSync("/proc/" + pid + "/cmdline", "utf8").includes("--type=renderer") }];
+    } catch {
+      return [];
+    }
+  });
+  const under = (pids: number[]): typeof all => all.filter((p) => pids.includes(p.parent)).flatMap((p) => [p, ...under([p.pid])]);
+  return under(running(dir)).filter((p) => p.page).map((p) => p.pid);
 }
 
 type Told = { mon: string; submon?: string; text: string };

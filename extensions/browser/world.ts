@@ -22,7 +22,7 @@ export type World = {
   mark: (x: number, y: number) => boolean;
   show: () => void;
   aim: (key: string) => boolean;
-  typed_in: () => { key: string; since: number } | null;
+  typed_in: () => { key: string; since: number; full: boolean } | null;
   fill: (key: string, origin: string, value: string, user: string) => boolean;
   wipe: () => void;
 };
@@ -39,8 +39,8 @@ function injected(): World {
   const PRESS = "button,input[type=submit],input[type=button],input[type=image],[role=button]";
   const TOUCH = FIELD + "," + PRESS + ",a,label,summary,iframe,canvas,[role=checkbox],[role=link],[role=slider],[role=radio],[onclick],[tabindex],[draggable=true]";
   const CODE = /one-?time|otp|2fa|mfa|\btan\b|pass-?code|(verification|security|auth\w*|sms|login|access|confirm\w*)[-_ ]?code|\bcode\b|\bpin\b|\b[4-8][- ]?digit\b|\bdigits?\b|\bnumber\b.{0,30}\b(app|authenticator)\b/i;
-  const NO_CODE = /zip|postal|post-?code|promo|coupon|discount|voucher|gift|country|area|card|cvv|cvc|invite|referral|\b(qr|project|cost|item|product|job|department|activity)\b/i;
-  const OTHER_CODE = new RegExp("(" + NO_CODE.source + ")\\w*[-_ ]?(codes?|number)?", "gi");
+  const NO_CODE = /zip|postal|post-?code|promo|coupon|discount|voucher|gift|country|area|card|cvv|cvc|invite|referral/i;
+  const OTHER_CODE = /\b(postal|post|country|area|card|gift|promo|discount|qr|project|cost|item|product|job|(?<!one[- ]?)time|pay|task|charge|department|activity)[-_\s]?(codes?|numbers?)\b/gi;
   const APPROVE = /passkey|security key|two[- ]?(factor|step)|(approve|confirm|tap|check|open)\b.{0,60}\b(phone|device|authenticator|app)\b/i;
   const SOLVED = "[name$='captcha-response'],[name='cf-turnstile-response']";
   const KEEP_MS = 3000;
@@ -111,7 +111,7 @@ function injected(): World {
       return false;
     }
     const names = [el.name, el.id, el.placeholder, label_of(el)].join(" ").replace(/([a-z])([A-Z])/g, "$1 $2").replaceAll("_", " ");
-    return el.autocomplete.includes("one-time-code") || (is_box(el) && boxes >= BOXES) || (CODE.test(names) && !NO_CODE.test(names));
+    return el.autocomplete.includes("one-time-code") || (is_box(el) && boxes >= BOXES) || (CODE.test(names.replace(OTHER_CODE, "")) && !NO_CODE.test(names));
   };
 
   const form_around = (els: Element[]): Element => {
@@ -123,23 +123,26 @@ function injected(): World {
     return at ?? document.body;
   };
   const words_in = (outer: Element): string => {
-    const said_of_field = (el: Element | null) => el?.closest("option,script,style") !== null || (el.closest("label")?.control ?? null) !== null;
-    const texts = document.createTreeWalker(outer, NodeFilter.SHOW_TEXT, (text) => (said_of_field(text.parentElement) ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT));
+    const texts = document.createTreeWalker(outer, NodeFilter.SHOW_TEXT);
     let words = "";
     while (texts.nextNode() !== null) {
-      words += " " + texts.currentNode.nodeValue;
+      words += texts.currentNode.parentElement?.closest("script,style") === null ? " " + texts.currentNode.nodeValue : "";
     }
     return words;
   };
   const rows_of = (inputs: Element[]): Element[][] => {
-    const alike = Map.groupBy(inputs.filter((el) => el instanceof HTMLInputElement && (el.maxLength < 2 || el.maxLength >= BOXES + 2)), (el) => {
+    const in_line = Map.groupBy(inputs.filter((el) => el instanceof HTMLInputElement && (el.maxLength < 2 || el.maxLength >= BOXES + 2)), (el) => {
       const { top, width, height } = el.getBoundingClientRect();
-      return [label_of(el).replace(/\d+/g, ""), ...[top, width, height].map(Math.round)].join();
+      return [top, width, height].map(Math.round).join();
     });
-    return [...alike.values()].filter((els) => els.length >= BOXES);
+    return [...in_line.values()].flatMap((els) => {
+      const alike = [...Map.groupBy(els, (el) => label_of(el).replace(/\d+/g, "")).values()].filter((some) => some.length >= BOXES);
+      // a code's label may be its first box's own
+      return alike.map((some) => [...some, ...els.filter((el) => !some.includes(el) && CODE.test(label_of(el)))]);
+    });
   };
   const is_for_code = (els: Element[]): boolean =>
-    els.some((el) => el instanceof HTMLInputElement && el.maxLength === 1) || CODE.test((label_of(els[0]) + words_in(form_around(els))).replace(OTHER_CODE, ""));
+    els.some((el) => el instanceof HTMLInputElement && el.maxLength === 1) || CODE.test((label_of(els[0]) + " " + words_in(form_around(els))).replace(OTHER_CODE, ""));
   const drawn_in = (outer: Element): Rect => {
     const parts = [...outer.querySelectorAll(FIELD + "," + PRESS + ",label,h1,h2,h3,p,a,img,canvas,iframe")].filter(seen);
     return parts.length === 0 ? rect(outer.getBoundingClientRect()) : joined(parts);
@@ -287,7 +290,7 @@ function injected(): World {
 
     typed_in: () => {
       const el = active();
-      return document.hasFocus() && el?.matches(FIELD) === true ? { key: key_of(el), since: focused_at } : null;
+      return document.hasFocus() && el?.matches(FIELD) === true ? { key: key_of(el), since: focused_at, full: el instanceof HTMLInputElement && el.value.length === el.maxLength } : null;
     },
 
     fill: (key, origin, value, user) => {

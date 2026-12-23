@@ -19,8 +19,8 @@ const TALL = 0.6;
 const MOST = 500;
 const AGAIN_MOST = 10e3;
 const UNASKED_MS = 200;
-const PAUSE_MS = 500;
-const CARD_LATE_MS = 1000;
+const PAUSE_MS = 1000;
+const STALL_MS = 200;
 
 const KEYS = new Set(["Enter", "Backspace", "Delete", "Escape", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Home", "End", "PageUp", "PageDown"]);
 
@@ -110,8 +110,8 @@ function useFrame(at: string, on: boolean): { frame: Frame | null; lost: boolean
   return { frame, lost };
 }
 
-function sender(at: string): (frame: string, did: Did[]) => void {
-  let waits: Array<{ frame: string; did: Did }> = [];
+function sender(at: string): (frame: string, did: Did[], lost: () => void) => void {
+  let waits: Array<{ frame: string; did: Did; lost: () => void }> = [];
   let going = false;
   const flush = async () => {
     going = true;
@@ -122,13 +122,14 @@ function sender(at: string): (frame: string, did: Did[]) => void {
       const out = await post(at + "/input", { frame, inputs: now.map((w) => w.did) });
       if (out.error !== undefined) {
         note(text_of(out.error));
+        [...now, ...waits].forEach((w) => w.lost());
         waits = [];
       }
     }
     going = false;
   };
-  return (frame, did) => {
-    waits.push(...did.map((x) => ({ frame, did: x })));
+  return (frame, did, lost) => {
+    waits.push(...did.map((x) => ({ frame, did: x, lost })));
     going || void flush();
   };
 }
@@ -188,6 +189,7 @@ function Typing({ block, spot, did, to, unasked, className, ...rest }: { block: 
       onChange={(ev) => change(ev.target)}
       onKeyDown={key}
       onBlur={() => setText("")}
+      onPointerUp={() => setText("")}
     />
   );
 }
@@ -207,9 +209,11 @@ export function Live({ at, title, block }: { at: string; title: string; block: B
   const n = frame?.n;
   const takes = (what: Did["$"]) => block.takes.includes(what);
   const did_at = useRef(0);
-  const did = (all: Did[]) => {
+  const tabs = useRef(0);
+  const did = (all: Did[], lost = () => {}) => {
     did_at.current = Date.now();
-    n !== undefined && all.length > 0 && send(n, all);
+    tabs.current = 0;
+    n !== undefined && all.length > 0 && send(n, all, lost);
   };
   const place = (ev: { clientX: number; clientY: number }) => {
     const { left, top, width, height } = box?.getBoundingClientRect() ?? { left: 0, top: 0, width: 1, height: 1 };
@@ -267,12 +271,18 @@ export function Live({ at, title, block }: { at: string; title: string; block: B
     box?.querySelector<HTMLElement>("[data-spot='" + key + "']")?.focus({ preventScroll: true });
     follows.current = false;
   };
+  const due = useRef(Infinity);
   useEffect(() => {
     if (next === undefined || next.key === run.current?.spot) {
+      due.current = Infinity;
       return undefined;
     }
     const wait = () => {
-      const more = did_at.current + PAUSE_MS - Date.now();
+      const now = Date.now();
+      // the phone stood still, and keys pressed meanwhile are still to come
+      did_at.current = now > due.current + STALL_MS ? now : did_at.current;
+      const more = did_at.current + PAUSE_MS - now;
+      due.current = now + more;
       more > 0 ? timer = setTimeout(wait, more) : settle();
     };
     let timer = setTimeout(wait);
@@ -292,7 +302,8 @@ export function Live({ at, title, block }: { at: string; title: string; block: B
     const [dx, dy] = [ev.clientX - f.x, ev.clientY - f.y];
     if (f.does === "tap" && Math.hypot(dx, dy) > SLOP) {
       const scrolls = ev.pointerType === "touch" && takes("scroll") && (Math.abs(dy) > Math.abs(dx) || !takes("drag"));
-      f.does = scrolls ? "scroll" : takes("drag") ? "drag" : "none";
+      const by_text = ev.pointerType === "touch" && spot_of(ev.target as Element) !== null;
+      f.does = scrolls ? "scroll" : takes("drag") && !by_text ? "drag" : "none";
       f.does !== "none" && box?.setPointerCapture(ev.pointerId);
       f.does === "drag" && did([{ $: "drag", at: "down", ...f.at }]);
     }
@@ -332,17 +343,24 @@ export function Live({ at, title, block }: { at: string; title: string; block: B
       did([{ ...got, ...to(ev.currentTarget) }]);
     }
   };
+  // a page may never let Tab go
   const tab = (ev: KeyboardEvent) => {
-    if (keyboard_at === null || !takes("key")) {
+    const end = block.spots.at(ev.shiftKey ? 0 : -1);
+    if (keyboard_at === null || end === undefined || !takes("key")) {
       return;
     }
-    if (next !== undefined && Date.now() - did_at.current > CARD_LATE_MS && block.spots[block.spots.indexOf(next) + (ev.shiftKey ? -1 : 1)] === undefined) {
-      next.key !== keyboard_at.key && put_keyboard(next);
+    if (tabs.current >= block.spots.length) {
+      put_keyboard(end);
       return;
     }
     ev.preventDefault();
     ev.stopPropagation();
-    did([{ $: "key", key: ev.shiftKey ? "Shift+Tab" : "Tab", ...to(ev.target as Element) }]);
+    const [before, into] = [tabs.current, to(ev.target as Element)];
+    did([{ $: "key", key: ev.shiftKey ? "Shift+Tab" : "Tab", ...into }], () => {
+      // what is typed next was for a field the user never got to
+      run.current = run.current?.run === into.run ? { run: uuid(), spot: uuid() } : run.current;
+    });
+    tabs.current = before + 1;
   };
   const keeps = (ev: Event) => ev.stopPropagation();
   const wheel = (ev: WheelEvent) => {

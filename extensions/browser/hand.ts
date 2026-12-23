@@ -97,7 +97,7 @@ export class Hand {
   private watched = 0;
 
   private inputs: Promise<unknown> = Promise.resolve();
-  private drag: { by: Point; from: string | undefined } | null = null;
+  private drag: Point | null = null;
   private run: Run = { id: undefined, spot: undefined, lost: false };
   private readonly field_by_run = new Map<string, string>();
   private run_seen: string | undefined;
@@ -111,7 +111,7 @@ export class Hand {
   private user = "";
   private password: { origin: string; value: string } | null = null;
 
-  constructor(private readonly owner: Owner, readonly why: string, readonly until: Until, private readonly scale: () => number, public full: boolean, public save: boolean, private readonly again = false) {}
+  constructor(private readonly owner: Owner, readonly why: string, readonly until: Until, private readonly scale: () => number, public full: boolean, public save: boolean, private again = false) {}
 
   async open(): Promise<string | null> {
     const no = await this.look().catch(String);
@@ -353,6 +353,13 @@ export class Hand {
     return ok ? null : why ?? "";
   }
 
+  starts_over(): void {
+    this.settle();
+    this.field_by_run.clear();
+    [this.run, this.again, this.session, this.held] = [{ ...this.run, lost: true }, true, "", null];
+    this.wake();
+  }
+
   is(card: string): boolean {
     return this.key === card;
   }
@@ -411,13 +418,9 @@ export class Hand {
     const drawn = this.shown.get(n);
     if (input.$ === "drag" && input.at !== "down") {
       if (this.drag !== null && drawn !== undefined) {
-        const at = { x: drawn.region.x + input.x * drawn.region.w + this.drag.by.x, y: drawn.region.y + input.y * drawn.region.h + this.drag.by.y };
+        const at = { x: drawn.region.x + input.x * drawn.region.w + this.drag.x, y: drawn.region.y + input.y * drawn.region.h + this.drag.y };
         await mouse(input.at === "move" ? "mouseMoved" : "mouseReleased", at, { buttons: 1 });
-        if (input.at === "up") {
-          const { from } = this.drag;
-          this.drag = null;
-          from !== undefined && (await this.focus())?.key !== from && await this.put_in(from);
-        }
+        this.drag = input.at === "up" ? null : this.drag;
       }
       return;
     }
@@ -436,18 +439,17 @@ export class Hand {
     }
     await this.typing_ends();
     await this.leave_run();
-    const into = await this.focus();
     const since = Date.now();
     void mouse("mouseMoved", at, { button: "none" }).catch(() => {});
     const down = mouse("mousePressed", at, { buttons: 1 });
     if (input.$ === "drag") {
-      this.drag = { by: { x: at.x - drawn.region.x - input.x * drawn.region.w, y: at.y - drawn.region.y - input.y * drawn.region.h }, from: into?.key };
+      this.drag = { x: at.x - drawn.region.x - input.x * drawn.region.w, y: at.y - drawn.region.y - input.y * drawn.region.h };
       await down;
     } else {
       void down.catch(() => {});
       await mouse("mouseReleased", at);
-      const now = await this.focus();
-      const landed = input.spot === undefined || (now !== null && (now.since >= since || now.key === input.spot)) || await this.put_in(input.spot);
+      const into = await this.focus();
+      const landed = input.spot === undefined || (into !== null && (into.since >= since || into.key === input.spot)) || await this.put_in(input.spot);
       this.run = { id: input.run, spot: input.spot, lost: !landed };
     }
   }
@@ -471,7 +473,7 @@ export class Hand {
     return deep === null ? null : { x: deep.x + inner.rect.x, y: deep.y + inner.rect.y };
   }
 
-  private async focus(): Promise<{ key: string; since: number } | null> {
+  private async focus(): Promise<{ key: string; since: number; full: boolean } | null> {
     const { tab } = this.owner;
     const all = await Promise.all((tab === null ? [] : frames_of(tab)).map(async (frame) => {
       const into = await inside(frame, "typed_in").catch(() => null);
@@ -536,15 +538,17 @@ export class Hand {
       this.pressing = false;
       this.presses++;
     }
-    if (input.$ === "text" && field?.may_move_on === true) {
-      await this.page_moves(field.key);
+    if (input.$ === "text" && field !== undefined) {
+      await this.page_moves(field);
     }
   }
 
-  private async page_moves(from: string): Promise<void> {
+  private async page_moves({ key, may_move_on }: Placed): Promise<void> {
     const till = Date.now() + MOVE_MS;
-    while ((await this.focus())?.key === from && Date.now() < till) {
+    let into = await this.focus();
+    while (into?.key === key && (may_move_on || into.full) && Date.now() < till) {
       await Bun.sleep(5);
+      into = await this.focus();
     }
   }
 

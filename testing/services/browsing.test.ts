@@ -2,7 +2,7 @@ import { afterAll, expect, test } from "bun:test";
 import * as fs from "node:fs";
 import * as path from "node:path";
 import type { Input } from "../../protocol/extension.ts";
-import { BOXES, Browser, COOKIE, pages, running } from "../browsing.ts";
+import { BOXES, Browser, COOKIE, pages, pages_of, running } from "../browsing.ts";
 import { until } from "../rig.ts";
 
 const up: Browser[] = [];
@@ -291,6 +291,29 @@ test.concurrent("with Chrome killed while a person has the page, it is opened ag
   expect((await b.call("read", {}, "b")).text).toContain("Its tab was closed, so the page was opened again");
 });
 
+test.concurrent("a page that crashes while a person has it is loaded again on their card, which says so, and takes no letter meant for the old one", async () => {
+  const site = pages();
+  const b = await browser();
+  await b.call("open", { url: site.at + "/goes-on" });
+  await b.call("hand_over", { why: "Join, please." });
+  await b.sees();
+  const { key } = b.card();
+  const old = b.spot("Password").key;
+  b.input(...letters("1", old, "Hun"));
+  await until("the page's focus", () => b.spot("Password").focused);
+  pages_of(b.dir).forEach((pid) => process.kill(pid, "SIGKILL"));
+  await until("the card to say so", () => JSON.stringify(b.card()).includes("The page was opened again, so what was typed before is gone."));
+  expect(b.card().key).toBe(key);
+  await until("its new fields", () => b.live().spots.some((s) => s.label === "Password" && s.key !== old));
+  b.input(...letters("1", old, "ter2"));
+  b.input(...letters("2", b.spot("Name").key, "Ann"), { $: "key", key: "Enter", run: "2", spot: old });
+  await until("the form sent", () => site.did.length > 0);
+  expect(site.did).toEqual(["Ann||"]);
+  b.act("back");
+  await until("the mon told", () => b.told.length === 1);
+  expect((await b.call("read")).text).toContain("The page crashed and was loaded again");
+});
+
 test.concurrent("a new process shows an open hand-over again, one the user can go on with", async () => {
   const site = pages();
   const a = await browser();
@@ -526,11 +549,28 @@ test.concurrent("a code put in at once fills boxes that go on a moment after eac
   expect(site.did).toEqual(["419283 x"]);
 });
 
-test.concurrent("a row of boxes under a word for a code is the person's to fill in, though no box says so", async () => {
-  const site = pages();
-  const b = await browser();
-  expect((await b.call("open", { url: site.at + "/loose" })).text).toContain("needs_user: this page asks for a code");
-});
+for (const how of ["loose", "first", "hidden"]) {
+  test.concurrent("boxes that take any length are a code's by the words of their form, and what is typed in them isn't the mon's, label: " + how, async () => {
+    const site = pages();
+    const b = await browser();
+    expect((await b.call("open", { url: site.at + "/boxes?label=" + how })).text).toContain("needs_user: this page asks for a code");
+    await b.call("hand_over", { why: "The code, please." });
+    await b.sees();
+    b.input(...letters("1", b.live().spots[0].key, "419283"));
+    await until("the last box", () => b.live().spots.at(-1)?.focused === true);
+    b.act("back");
+    await until("the mon told", () => b.told.length === 1);
+    expect((await b.call("read")).text).not.toMatch(/: \d$|StaticText "\d"/m);
+  });
+}
+
+for (const asks of ["Security code for your job application", "Enter the code to approve this activity"]) {
+  test.concurrent("a code's field is one whatever it is for: " + asks, async () => {
+    const site = pages();
+    const b = await browser();
+    expect((await b.call("open", { url: site.at + "/pin?asks=" + encodeURIComponent(asks) })).text).toContain("needs_user: this page asks for a code");
+  });
+}
 
 test.concurrent("a row of amounts beside a word for some other code is the mon's, and is left as it was when handed back", async () => {
   const site = pages();
@@ -564,13 +604,12 @@ test.concurrent("a word put in at once stays whole where the page goes on by its
   expect(site.did).toEqual(["Annabel|Elm|"]);
 });
 
-test.concurrent("a finger drawn over another field doesn't take the typing there", async () => {
-  const { b, site } = await joining("/goes-on");
-  const [{ key }, { x, y, w, h }] = [b.spot("Password"), b.spot("Street")];
-  const at = (part: number) => ({ x: x + w * part, y: y + h / 2 });
-  b.input(...letters("1", key, "Hun"), { $: "drag", at: "down", ...at(0.2) }, { $: "drag", at: "move", ...at(0.5) }, { $: "drag", at: "up", ...at(0.8) }, ...letters("1", key, "ter2"), { $: "key", key: "Enter", run: "1", spot: key });
+test.concurrent("a number in parts, whose page goes on once each is full, is whole however fast it is typed", async () => {
+  const { b, site } = await joining("/parts");
+  const { key } = b.spot("Area");
+  b.input(...letters("1", key, "4155551234"), { $: "key", key: "Enter", run: "1", spot: key });
   await until("the form sent", () => site.did.length > 0);
-  expect(site.did).toEqual(["||Hunter2"]);
+  expect(site.did).toEqual(["415|555|1234"]);
 });
 
 test.concurrent("a year a person typed on the card is hidden nowhere", async () => {

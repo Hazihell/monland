@@ -161,7 +161,7 @@ for (const boxes of Object.keys(BOXES)) {
     await live.locator("input").first().tap();
     for (const part of ["41", "9", "283", "Hun", "ter2"]) {
       await live.page().keyboard.type(part);
-      await Bun.sleep(900);
+      await Bun.sleep(1400);
     }
     await live.page().keyboard.press("Enter");
     await until("the form sent", () => site.did.length > 0);

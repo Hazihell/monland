@@ -14,7 +14,7 @@ type SubmonId = NonNullable<Call["submon"]>;
 
 type Frame = { id: string; no: number; session: string; ctx: string };
 type Session = { id: string; tab: Tab; parent: string | null; root: string };
-type Tab = { target: string; session: string; opener: string | null; owner: Owner | null; loads: boolean };
+type Tab = { target: string; session: string; opener: string | null; owner: Owner | null; loads: boolean; crashed_at: number };
 
 export type Owner = {
   name: string; mon: MonId; submon: SubmonId | undefined; tabs: Tab[]; tab: Tab | null; last: string | null; at: number;
@@ -28,6 +28,7 @@ const FILE = "tabs.json";
 const FORGET_MS = 30 * 24 * 3600e3;
 const STEP_MS = 60e3;
 const STRAY_MS = 1000;
+const CRASHES_MS = 60e3;
 const SAID_MOST = 5;
 
 const KINDS: Kind[] = ["sign-in", "code", "captcha", "approval"];
@@ -162,11 +163,11 @@ async function hear(event: Event): Promise<void> {
     case "Target.attachedToTarget": {
       const { sessionId, targetInfo: { targetId, type, openerId } } = event.params;
       const outer = from === undefined ? undefined : SESSIONS.get(from);
-      const tab = outer?.tab ?? { target: targetId, session: sessionId, opener: openerId ?? null, owner: null, loads: false };
+      const tab = outer?.tab ?? { target: targetId, session: sessionId, opener: openerId ?? null, owner: null, loads: false, crashed_at: 0 };
       SESSIONS.set(sessionId, { id: sessionId, tab, parent: from ?? null, root: targetId });
       const { cdp, port, agent: name } = up();
       const first: Array<[string, object?]> = [
-        ["Page.enable"], ["DOM.enable"], ["Runtime.enable"],
+        ["Page.enable"], ["DOM.enable"], ["Runtime.enable"], ["Inspector.enable"],
         // a page of Chrome's own port is a console into every tab
         ["Fetch.enable", { patterns: ["http", "https", "ws"].map((scheme) => ({ urlPattern: scheme + "://*:" + port + "/*" })) }],
         ["Page.addScriptToEvaluateOnNewDocument", { source: source(), worldName: WORLD, runImmediately: true }],
@@ -213,9 +214,30 @@ async function hear(event: Event): Promise<void> {
     case "Page.javascriptDialogOpening":
       asked(from ?? "", event.params);
       return;
+    case "Inspector.targetCrashed":
+      await crashed(from ?? "");
+      return;
     case "Page.screencastFrame":
       CAST.get(from ?? "")?.(event.params);
   }
+}
+
+async function crashed(id: string): Promise<void> {
+  const session = SESSIONS.get(id);
+  if (session === undefined || session.parent !== null) {
+    drop_session(id);
+    return;
+  }
+  const { tab } = session;
+  if (tab.crashed_at > Date.now() - CRASHES_MS) {
+    await close(tab);
+    return;
+  }
+  tab.crashed_at = Date.now();
+  frames_of(tab).forEach((f) => FRAMES.delete(f.id));
+  await send(id, "Page.reload");
+  tab.owner?.said.push("The page crashed and was loaded again: what was typed before is gone, and so are the old refs.");
+  tab.owner?.hand?.starts_over();
 }
 
 function drop_session(id: string): void {

@@ -407,7 +407,7 @@ async function fielded(as = PHONE) {
     run: () => inputs().at(-1)?.run,
     show: async (on: string, labels: string[], run?: string) => {
       const spots: Spots = labels.map((label, at) => ({ key: label, kind: label === "Password" ? "password" : "text", label, x: 0.05 + at * 0.23, y: 0.1, w: 0.2, h: 0.2, focused: label === on }));
-      await shows(k, "viewer", { title: "Page", blocks: [{ $: "text", text: "word " + ++n }, { $: "live", width: 400, height: 300, takes: ["tap", "text", "key"], spots, run }] });
+      await shows(k, "viewer", { title: "Page", blocks: [{ $: "text", text: "word " + ++n }, { $: "live", width: 400, height: 300, takes: ["tap", "drag", "text", "key"], spots, run }] });
       await page.getByText("word " + n, { exact: true }).waitFor();
       await page.getByRole("group", { name: "Page, live" }).locator("img").waitFor();
     },
@@ -432,7 +432,7 @@ test.concurrent("a phone's keyboard stays as the page goes from field to field o
   await show("Two", ["One", "Two", "Three"], run());
   await page.keyboard.type("1");
   await show("Two", ["Two", "Three"], run());
-  await Bun.sleep(700);
+  await Bun.sleep(1200);
   await page.keyboard.type("9");
   expect([await keyboard_in(), await page.locator("body[data-left]").count()]).toEqual(["One", 0]);
   await typed(3);
@@ -445,10 +445,18 @@ test.concurrent("a phone's keyboard stays as the page goes from field to field o
     }
   })();
   await show("Password", ["Password"], run());
-  await Bun.sleep(700);
+  await Bun.sleep(1200);
   expect(await keyboard_in()).toBe("One");
   types = false;
   await typing;
+  await page.evaluate(() => {
+    const till = performance.now() + 1500;
+    while (performance.now() < till) {
+      performance.mark("still");
+    }
+  });
+  await Bun.sleep(100);
+  expect(await keyboard_in()).toBe("One");
   await until("the password's keyboard", async () => await keyboard_in() === "Password");
   await page.keyboard.type("x");
   await until("the last letter", async () => (await typed(4)).length === 1 && (await typed(4))[0].includes("x"));
@@ -456,10 +464,9 @@ test.concurrent("a phone's keyboard stays as the page goes from field to field o
   await k.kill();
 });
 
-test.concurrent("Tab goes to the page, which knows where its focus is, and leaves the picture from its first and last field", async () => {
-  const { k, page, run, show, field, keyboard_in, typed } = await fielded(DESK);
-  const fields = ["Name", "Street", "Password"];
-  await show("none", fields);
+test.concurrent("Tab goes to the page, which knows where its focus is, and leaves the picture after as many as it has fields", async () => {
+  const { k, page, show, field, keyboard_in, typed } = await fielded(DESK);
+  await show("none", ["Name", "Street", "Password"]);
   await field("Name").click();
   await page.keyboard.type("Ann");
   await page.keyboard.press("Tab");
@@ -470,18 +477,70 @@ test.concurrent("Tab goes to the page, which knows where its focus is, and leave
   await page.keyboard.type("5");
   expect(await typed(12)).toEqual(["AnnTabMainTabxShift+Tab5 in Name"]);
 
-  await show("Password", fields, run());
-  await page.waitForFunction(() => document.activeElement?.getAttribute("aria-label") === "Password");
-  await Bun.sleep(600);
+  const in_picture = () => page.evaluate(() => document.activeElement?.closest("[aria-label='Page, live']") !== null);
+  for (let k = 0; k < 3; k++) {
+    await page.keyboard.press("Tab");
+    expect(await in_picture()).toBe(true);
+  }
   await page.keyboard.press("Tab");
-  expect(await keyboard_in()).not.toBe("Password");
-  await page.keyboard.press("Shift+Tab");
-  expect(await keyboard_in()).toBe("Password");
+  expect(await in_picture()).toBe(false);
 
-  await field("Name").click();
-  await Bun.sleep(1100);
-  await page.keyboard.press("Shift+Tab");
+  await field("Street").click();
+  for (let k = 0; k < 4; k++) {
+    await page.keyboard.press("Shift+Tab");
+  }
   expect(await keyboard_in()).toBe("Page, live");
+  await k.kill();
+});
+
+test.concurrent("after a Tab that didn't reach the server, what is typed goes to no field until the page's own is known again", async () => {
+  const { k, page, run, show, field, typed } = await fielded(DESK);
+  await show("Street", ["Name", "Street", "Password"]);
+  await field("Street").click();
+  await page.keyboard.type("5");
+  await typed(1);
+  await page.route("**/input", (route) => route.abort(), { times: 1 });
+  await page.keyboard.press("Tab");
+  await page.getByText("Can't reach the server.").first().waitFor();
+  await page.keyboard.type("x");
+  const all = await typed(2);
+  expect(all[0]).toBe("5 in Street");
+  expect(all[1]).toMatch(/^x in (?!Name|Street|Password)/);
+  await show("Street", ["Name", "Street", "Password"], run());
+  await Bun.sleep(1300);
+  await page.keyboard.type("6");
+  expect((await typed(3))[1]).toMatch(/^x6 in .*,Street$/);
+  await k.kill();
+});
+
+test.concurrent("a finger drawn sideways over a text field goes nowhere, one drawn beside it is a drag", async () => {
+  const { k, page, show, field } = await fielded();
+  await show("Name", ["Name", "Street"]);
+  const at = await field("Street").boundingBox() ?? { x: 0, y: 0, width: 0, height: 0 };
+  const cdp = await page.context().newCDPSession(page);
+  const swipes = async (y: number) => {
+    const touch = (type: string, x?: number) => cdp.send("Input.dispatchTouchEvent", { type: type as "touchStart", touchPoints: x === undefined ? [] : [{ x, y }] });
+    await touch("touchStart", at.x + 5);
+    await touch("touchMove", at.x + 30);
+    await touch("touchMove", at.x + 50);
+    await touch("touchEnd");
+  };
+  await swipes(at.y + at.height / 2);
+  await swipes(at.y + 2 * at.height);
+  await until("the drag", () => did(k, "viewer").length >= 3);
+  expect((did(k, "viewer") as Array<{ $: string; at?: string; y?: number }>).filter((x) => x.at === "down").map((x) => (x.y ?? 0) > 0.3)).toEqual([true]);
+  await k.kill();
+});
+
+test.concurrent("a letter typed into a word where the user tapped takes none of the others away", async () => {
+  const { k, page, show, field, typed } = await fielded();
+  await show("Name", ["Name"]);
+  await field("Name").tap();
+  await page.keyboard.type("Barclona");
+  await field("Name").evaluate((el: HTMLInputElement) => el.setSelectionRange(5, 5));
+  await field("Name").tap({ position: { x: 5, y: 5 } });
+  await page.keyboard.type("e");
+  expect((await typed(9)).join()).toBe("Barclona in Name,e in Name");
   await k.kill();
 });
 
