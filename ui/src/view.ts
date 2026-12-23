@@ -290,7 +290,7 @@ function view_heard(v: View, msg: Server): Client[] {
     }
     case "delta": {
       live_push(v.live, msg.kind, msg.text, msg.fresh);
-      thoughts_time(v);
+      thoughts_time(v, msg.fresh);
       return [];
     }
     case "live": {
@@ -499,7 +499,9 @@ function mind_row(id: number, text: string, secs: number | null, going = false):
   return { $: "Mind", id, body: Md.md_parse(text), secs, going };
 }
 
-function thoughts_time(v: View): void {
+// what streams first and isn't told fresh goes on with the last thought not
+// landed: a server that restarted sends only what came since
+function thoughts_time(v: View, fresh = false): void {
   const now = Date.now();
   v.live.forEach((l, k) => {
     if (l.kind !== "mind") {
@@ -507,7 +509,8 @@ function thoughts_time(v: View): void {
     }
     let thought = v.thoughts.find((t) => t.live === l);
     if (thought === undefined) {
-      thought = { id: ++thought_ids, live: l, began: now, ended: null };
+      const before = k === 0 && !fresh ? v.thoughts.at(-1) : undefined;
+      thought = { id: before?.id ?? ++thought_ids, live: l, began: now, ended: null };
       v.thoughts.push(thought);
     }
     if (k < v.live.length - 1) {
@@ -684,7 +687,12 @@ function thought_take(v: View, text: string): Thought | undefined {
   // how much of the text each has: one cut off, then asked again, starts as the whole one does
   const has = v.thoughts.map((t) => (text.trim().startsWith(t.live.text.trim()) ? t.live.text.trim().length : 0));
   const most = Math.max(...has);
-  return most > 0 ? v.thoughts.splice(0, has.indexOf(most) + 1).at(-1) : undefined;
+  const same = most > 0 ? v.thoughts.filter((_, k) => has[k] === most) : [];
+  const thought = same.find((t) => v.live.includes(t.live)) ?? same.at(0);
+  if (thought !== undefined) {
+    v.thoughts = v.thoughts.slice(v.thoughts.indexOf(thought) + 1).filter((t) => t.id !== thought.id);
+  }
+  return thought;
 }
 
 // offline shows only once this long has gone, or a reconnect has failed
