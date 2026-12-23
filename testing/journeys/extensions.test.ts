@@ -64,7 +64,7 @@ test.concurrent("a tool that asks shows its question in the chat, saying which e
   const k = await Monhive.up();
   await installed(k, "mail");
   const [no, yes] = [tag(), tag()];
-  const text = "Dear heron,\n\n" + "long-word-".repeat(40);
+  const text = "Dear heron,\n\n" + "longword".repeat(40);
   await fake.next(no + ": go", { what: "tool", calls: [["mail__post", { text }]] });
   await fake.next("The user said no.", { what: "reply", text: no + " not sent" });
   const page = await open(k, "/m/" + k.mon);
