@@ -18,6 +18,7 @@ const TALL = 0.6;
 const MOST = 500;
 const AGAIN_MOST = 10e3;
 const UNASKED_MS = 200;
+const PAUSE_MS = 500;
 
 const KEYS = new Set(["Enter", "Backspace", "Delete", "Escape", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Home", "End", "PageUp", "PageDown"]);
 
@@ -196,7 +197,11 @@ export function Live({ at, title, block }: { at: string; title: string; block: B
   const first_focus = useRef(Infinity);
   const n = frame?.n;
   const takes = (what: Did["$"]) => block.takes.includes(what);
-  const did = (all: Did[]) => n !== undefined && all.length > 0 && send(n, all);
+  const typed_at = useRef(0);
+  const did = (all: Did[]) => {
+    typed_at.current = all.some((x) => x.$ === "text") ? Date.now() : typed_at.current;
+    n !== undefined && all.length > 0 && send(n, all);
+  };
   const place = (ev: { clientX: number; clientY: number }) => {
     const { left, top, width, height } = box?.getBoundingClientRect() ?? { left: 0, top: 0, width: 1, height: 1 };
     const inside = (x: number) => Math.min(1, Math.max(0, x));
@@ -272,16 +277,28 @@ export function Live({ at, title, block }: { at: string; title: string; block: B
     };
   });
 
-  const focused = block.spots.find((s) => s.focused)?.key;
+  const at_spot = block.spots.find((s) => s.focused);
+  const [focused, in_code] = [at_spot?.key, at_spot?.fill === "one-time-code"];
   const was = useRef<string | undefined>(undefined);
   useEffect(() => {
-    const at = document.activeElement;
-    const went_elsewhere = at !== box && (was.current === undefined || at?.getAttribute("data-spot") !== was.current || box?.contains(at) !== true);
-    if (focused !== undefined && box !== null && !went_elsewhere) {
-      box.querySelector<HTMLElement>("[data-spot='" + focused + "']")?.focus({ preventScroll: true });
-    }
-    was.current = focused;
-  }, [box, focused]);
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const follow = () => {
+      // a phone loses a key pressed as its keyboard changes fields
+      const wait = in_code ? typed_at.current + PAUSE_MS - Date.now() : 0;
+      if (wait > 0) {
+        timer = setTimeout(follow, wait);
+        return;
+      }
+      const at = document.activeElement;
+      const went_elsewhere = at !== box && (was.current === undefined || at?.getAttribute("data-spot") !== was.current || box?.contains(at) !== true);
+      if (focused !== undefined && box !== null && !went_elsewhere) {
+        box.querySelector<HTMLElement>("[data-spot='" + focused + "']")?.focus({ preventScroll: true });
+      }
+      was.current = focused;
+    };
+    follow();
+    return () => clearTimeout(timer);
+  }, [box, focused, in_code]);
 
   return (
     <div className="grid gap-3">

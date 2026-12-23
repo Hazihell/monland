@@ -410,6 +410,36 @@ test.concurrent("typing goes on in the next field of a live picture when its pag
   await k.kill();
 });
 
+test.concurrent("the keyboard stays in one box of a code while the user types it, and goes to the page's box once they pause", async () => {
+  const k = await Monland.up();
+  await installed(k, "viewer");
+  const page = await open(k, "/m/" + k.mon);
+  const at = async (on: number) => {
+    const spots = [0, 1, 2, 3].map((n) => ({ key: "k" + n, kind: "text" as const, label: "Box " + n, x: 0.1 + n * 0.2, y: 0.1, w: 0.1, h: 0.2, focused: n === on, fill: "one-time-code" as const }));
+    await shows(k, "viewer", { title: "Page", blocks: [{ $: "text", text: "at " + on }, { $: "live", width: 400, height: 300, takes: ["tap", "text", "key"], spots }] });
+    await page.getByText("at " + on, { exact: true }).waitFor();
+  };
+  const now = () => page.evaluate(() => document.activeElement?.getAttribute("aria-label"));
+  await at(0);
+  await page.getByRole("group", { name: "Page, live" }).locator("img").waitFor();
+  await page.getByRole("textbox", { name: "Box 0" }).tap();
+  await Bun.sleep(300);
+  let types = true;
+  const typing = (async () => {
+    while (types) {
+      await page.keyboard.type("4");
+      await Bun.sleep(50);
+    }
+  })();
+  await at(1);
+  await at(2);
+  expect(await now()).toBe("Box 0");
+  types = false;
+  await typing;
+  await until("the page's box", async () => await now() === "Box 2");
+  await k.kill();
+});
+
 test.concurrent("a phone's keyboard leaves the field it opened for in view, in a card taller than what it leaves of the chat, and the chat is at its end again once it closes", async () => {
   const k = await Monland.up();
   await installed(k, "viewer");
