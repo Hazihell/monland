@@ -22,7 +22,7 @@ export type World = {
   mark: (x: number, y: number) => boolean;
   show: () => void;
   aim: (key: string) => boolean;
-  typed_in: () => string | null;
+  typed_in: () => { key: string; since: number } | null;
   fill: (key: string, origin: string, value: string, user: string) => boolean;
   wipe: () => void;
 };
@@ -38,7 +38,7 @@ function injected(): World {
   const FIELD = "input,textarea,select,[contenteditable=''],[contenteditable=true]";
   const PRESS = "button,input[type=submit],input[type=button],input[type=image],[role=button]";
   const TOUCH = FIELD + "," + PRESS + ",a,label,summary,iframe,canvas,[role=checkbox],[role=link],[role=slider],[role=radio],[onclick],[tabindex],[draggable=true]";
-  const CODE = /one-?time|otp|2fa|mfa|\btan\b|pass-?code|(verification|security|auth\w*|sms|login|access|confirm\w*)[-_ ]?code|\bcode\b|\bpin\b|\b[4-8][- ]?digit\b|\bdigits\b|\bnumber\b.{0,30}\b(app|authenticator)\b/i;
+  const CODE = /one-?time|otp|2fa|mfa|\btan\b|pass-?code|(verification|security|auth\w*|sms|login|access|confirm\w*)[-_ ]?code|\bcode\b|\bpin\b|\b[4-8][- ]?digit\b|\bdigits?\b|\bnumber\b.{0,30}\b(app|authenticator)\b/i;
   const NO_CODE = /zip|postal|post-?code|promo|coupon|discount|voucher|gift|country|area|card|cvv|cvc|invite|referral/i;
   const APPROVE = /passkey|security key|two[- ]?(factor|step)|(approve|confirm|tap|check|open)\b.{0,60}\b(phone|device|authenticator|app)\b/i;
   const SOLVED = "[name$='captcha-response'],[name='cf-turnstile-response']";
@@ -52,6 +52,8 @@ function injected(): World {
   let touch: Element[] = [];
   let group: Element | null = null;
   let row = new Set<Element>();
+  let focused_at = 0;
+  addEventListener("focusin", () => (focused_at = Date.now()), true);
 
   const rect = ({ x, y, width, height }: DOMRect): Rect => ({ x, y, w: width, h: height });
   const up = (el: Element): Element | null => el.parentElement ?? (el.getRootNode() instanceof ShadowRoot ? (el.getRootNode() as ShadowRoot).host : null);
@@ -101,18 +103,6 @@ function injected(): World {
   };
   const value_of = (el: Element): string => (el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement ? el.value : el instanceof HTMLSelectElement ? "" : el.textContent);
   const is_box = (el: Element): boolean => el instanceof HTMLInputElement && (el.maxLength === 1 || row.has(el));
-  const row_of = (inputs: Element[]): Set<Element> => {
-    const small = inputs.filter((el) => {
-      const { width, height } = el.getBoundingClientRect();
-      const takes_part_of_a_code = el instanceof HTMLInputElement && el.maxLength > 1 && el.maxLength < BOXES + 2;
-      return !takes_part_of_a_code && width <= 2 * height;
-    });
-    const alike = Map.groupBy(small, (el) => {
-      const { top, width, height } = el.getBoundingClientRect();
-      return [top, width, height].map(Math.round).join();
-    });
-    return new Set([...alike.values()].filter((els) => els.length >= BOXES).flat());
-  };
   const is_code = (el: Element, boxes: number): boolean => {
     if (!(el instanceof HTMLInputElement) || !["text", "tel", "number", "password", ""].includes(el.type)) {
       return false;
@@ -128,6 +118,14 @@ function injected(): World {
       at = up(at);
     }
     return at ?? document.body;
+  };
+  const row_of = (inputs: Element[]): Set<Element> => {
+    const alike = Map.groupBy(inputs.filter((el) => el instanceof HTMLInputElement && (el.maxLength < 2 || el.maxLength >= BOXES + 2)), (el) => {
+      const { top, width, height } = el.getBoundingClientRect();
+      return [label_of(el).replace(/\d+/g, ""), ...[top, width, height].map(Math.round)].join();
+    });
+    const for_code = (els: Element[]) => els.some((el) => el instanceof HTMLInputElement && el.maxLength === 1) || (CODE.test(label_of(els[0]) + " " + form_around(els).textContent) && !NO_CODE.test(label_of(els[0])));
+    return new Set([...alike.values()].filter((els) => els.length >= BOXES && for_code(els)).flat());
   };
   const drawn_in = (outer: Element): Rect => {
     const parts = [...outer.querySelectorAll(FIELD + "," + PRESS + ",label,h1,h2,h3,p,a,img,canvas,iframe")].filter(seen);
@@ -256,18 +254,25 @@ function injected(): World {
       if (el === undefined || !(el instanceof HTMLElement)) {
         return false;
       }
-      if (active() !== el) {
+      let reached = active() === el;
+      if (!reached) {
+        const reaches = () => (reached = true);
+        el.addEventListener("focus", reaches);
         el.focus({ preventScroll: true });
+        el.removeEventListener("focus", reaches);
+        if (active() !== el) {
+          return reached;
+        }
         if ((el instanceof HTMLInputElement && ["text", "password", "tel", "search", "url"].includes(el.type)) || el instanceof HTMLTextAreaElement) {
           el.setSelectionRange(el.value.length, el.value.length);
         }
       }
-      return document.hasFocus() && active()?.matches(FIELD) === true;
+      return reached && document.hasFocus();
     },
 
     typed_in: () => {
       const el = active();
-      return document.hasFocus() && el?.matches(FIELD) === true ? key_of(el) : null;
+      return document.hasFocus() && el?.matches(FIELD) === true ? { key: key_of(el), since: focused_at } : null;
     },
 
     fill: (key, origin, value, user) => {

@@ -60,7 +60,7 @@ const BLOCK = z.discriminatedUnion("$", [
   z.object({ $: z.literal("progress"), label: LINE, done: z.number().min(0), total: z.number().positive() }),
   z.object({ $: z.literal("inputs"), fields: z.array(FIELD).min(1).max(30) }),
   z.object({ $: z.literal("buttons"), buttons: z.array(z.object({ action: KEY, label: LINE, look: z.enum(["main", "plain", "danger"]).default("plain") })).min(1).max(10) }),
-  z.object({ $: z.literal("live"), width: z.int().positive(), height: z.int().positive(), takes: z.array(z.enum(["tap", "drag", "scroll", "text", "key"])), spots: z.array(SPOT).max(50).default([]) }),
+  z.object({ $: z.literal("live"), width: z.int().positive(), height: z.int().positive(), takes: z.array(z.enum(["tap", "drag", "scroll", "text", "key"])), spots: z.array(SPOT).max(50).default([]), run: KEY.optional() }),
 ]);
 
 const CARD = z.object({
@@ -71,12 +71,14 @@ const CARD = z.object({
 });
 export type Card = z.infer<typeof CARD>;
 
+const RUN = { spot: KEY.optional(), run: KEY.optional() };
+
 const INPUT = z.discriminatedUnion("$", [
-  z.object({ $: z.literal("tap"), ...PLACE, spot: KEY.optional() }),
+  z.object({ $: z.literal("tap"), ...PLACE, ...RUN }),
   z.object({ $: z.literal("drag"), at: z.enum(["down", "move", "up"]), ...PLACE }),
   z.object({ $: z.literal("scroll"), ...PLACE, dx: z.number(), dy: z.number() }),
-  z.object({ $: z.literal("text"), text: TEXT, spot: KEY.optional() }),
-  z.object({ $: z.literal("key"), key: z.string().min(1).max(40), spot: KEY.optional() }),
+  z.object({ $: z.literal("text"), text: TEXT, ...RUN }),
+  z.object({ $: z.literal("key"), key: z.string().min(1).max(40), ...RUN }),
 ]);
 export type Input = z.infer<typeof INPUT>;
 

@@ -11,7 +11,7 @@ const LOGIN = (to: string) => "<h1>Example Shop</h1><p>Spring offers for everyon
 
 const CODE = "<h1>One more step</h1><form id=f action=/home><h2>Enter the code</h2><div class=boxes>" + "<input maxlength=1 inputmode=numeric>".repeat(6) + "</div><button>Verify</button></form><script>const all=[...document.querySelectorAll('.boxes input')];all.forEach((el,k)=>{el.oninput=()=>{el.value&&all[k+1]?.focus();all.every(x=>x.value)&&setTimeout(()=>{fetch('/did?code='+all.map(x=>x.value).join('')).then(()=>f.submit())},50)}})</script>";
 
-const STEPS = (boxes: string, from: string, keeps: boolean) => "<h1>Join</h1><form id=f></form><button form=f>Join</button><script>const said=[];const ask=(html)=>{" + (keeps ? "f.insertAdjacentHTML('beforeend',html)" : "f.innerHTML=html") + ";return [...f.lastElementChild.querySelectorAll('input')]};const steps={name(){const [el]=ask('<div><label>Name<input></label></div>');el.focus();el.oninput=()=>{if(el.value.length===3){said.push(el.value);steps.code()}}},code(){const all=ask(\"<div class=boxes>" + boxes + "</div>\");all[0].focus();all.forEach((el,k)=>{el.oninput=()=>{el.value=el.value.slice(-1);el.value&&all[k+1]?.focus();if(all.every(x=>x.value)){all.forEach(x=>x.oninput=null);said.push(all.map(x=>x.value).join(''));steps.password()}}})},password(){const [el]=ask('<div><label>Password<input type=password></label></div>');el.focus();f.onsubmit=(ev)=>{ev.preventDefault();fetch('/did?tap='+encodeURIComponent([...said,el.value].join(' ')))}}};steps." + from + "()</script>";
+const STEPS = (boxes: string, from: string, keeps: boolean, late: boolean) => "<h1>Join</h1><form id=f></form><button form=f>Join</button><script>const said=[];const ask=(html)=>{" + (keeps ? "f.insertAdjacentHTML('beforeend',html)" : "f.innerHTML=html") + ";return [...f.lastElementChild.querySelectorAll('input')]};const steps={name(){const [el]=ask('<div><label>Name<input></label></div>');el.focus();el.oninput=()=>{if(el.value.length===3){said.push(el.value);steps.code()}}},code(){const all=ask(\"<div class=boxes>" + boxes + "</div>\");all[0].focus();all.forEach((el,k)=>{el.oninput=()=>{el.value=el.value.slice(-1);el.value&&" + (late ? "setTimeout(()=>all[k+1]?.focus())" : "all[k+1]?.focus()") + ";if(all.every(x=>x.value)){all.forEach(x=>x.oninput=null);said.push(all.map(x=>x.value).join(''));steps.password()}}})},password(){const [el]=ask('<div><label>Password<input type=password></label></div>');el.focus();f.onsubmit=(ev)=>{ev.preventDefault();fetch('/did?tap='+encodeURIComponent([...said,el.value].join(' ')))}}};steps." + from + "()</script>";
 
 export const BOXES = { one: "maxlength=1", none: "", six: "maxlength=6" };
 
@@ -37,8 +37,10 @@ export function pages() {
         case "/steps": {
           const kind = url.searchParams.get("boxes") as keyof typeof BOXES;
           const boxes = Array.from({ length: 6 }, (_, k) => "<input aria-label='Digit " + (k + 1) + "' " + (k > 0 && kind === "six" ? BOXES.one : BOXES[kind]) + ">").join("");
-          return PAGE("Join", STEPS(boxes, url.searchParams.get("from") ?? "name", url.searchParams.has("keeps")));
+          return PAGE("Join", STEPS(boxes, url.searchParams.get("from") ?? "name", url.searchParams.has("keeps"), url.searchParams.has("late")));
         }
+        case "/week": return PAGE("Week", "<form><h2>Hours</h2><div class=boxes>" + ["Mon", "Tue", "Wed", "Thu", "Fri"].map((day) => "<input aria-label=" + day + ">").join("") + "</div><button type=button>Keep</button></form>");
+        case "/off": return PAGE("Off", "<form onsubmit=\"event.preventDefault();fetch('/did?tap='+n.value+'|'+p.value)\"><label>Name<input id=n></label><label>Password<input id=p type=password></label><button>Join</button></form><script>fetch('/slow').then(()=>{n.disabled=true;p.focus()})</script>");
         case "/slider": return PAGE("Check", SLIDER);
         case "/moving": return PAGE("News", MOVING);
         case "/framed": return PAGE("Framed", "<h1>Pay with Example</h1><iframe src='http://localhost:" + server.port + "/login?then=/done' style='width:420px;height:420px;border:0'></iframe>");

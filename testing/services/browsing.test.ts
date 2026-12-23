@@ -466,22 +466,78 @@ for (const boxes of Object.keys(BOXES)) {
   });
 }
 
-test.concurrent("what is typed for a field that is gone lands in no other, a password that has the focus least of all", async () => {
+async function joining(url: string): Promise<{ b: Browser; site: ReturnType<typeof pages> }> {
   const site = pages();
   const b = await browser();
-  await b.call("open", { url: site.at + "/steps?from=name&boxes=one" });
+  await b.call("open", { url: site.at + url });
   await b.call("hand_over", { why: "Join, please." });
   await b.sees();
+  return { b, site };
+}
+
+function letters(run: string, spot: string, text: string): Input[] {
+  return Array.from(text, (c): Input => ({ $: "text", text: c, run, spot }));
+}
+
+test.concurrent("what is typed for a field that is gone lands in no other, however late it comes, until the person goes on in the one they are shown", async () => {
+  const { b, site } = await joining("/steps?from=name&boxes=one");
   const { key, x, y, w, h } = b.spot("Name");
-  b.input({ $: "text", text: "Ann", spot: key }, { $: "text", text: "419283" });
+  b.input(...letters("1", key, "Ann419283"));
   await until("the password asked for", () => b.live().spots.some((s) => s.label === "Password" && s.focused));
-  b.input(...Array.from("Bob", (text, k): Input => ({ $: "text", text, ...(k === 0 ? { spot: key } : {}) })));
   await b.sees();
-  b.input({ $: "tap", x: x + w / 2, y: y + h / 2, spot: key });
-  await b.types("Password", "x");
-  b.input({ $: "key", key: "Enter" });
+  b.input({ $: "tap", x: x + w / 2, y: y + h / 2, run: "2", spot: key });
+  await Bun.sleep(1300);
+  b.input(...letters("2", key, "Bob"));
+  await until("the card to know of it", () => b.live().run === "2");
+  b.input(...letters("2", b.spot("Password").key, "x"), { $: "key", key: "Enter", run: "2", spot: key });
   await until("the form sent", () => site.did.length > 0);
   expect(site.did).toEqual(["Ann 419283 x"]);
+});
+
+test.concurrent("what is typed for a field the page has turned off doesn't land in the password that has the focus", async () => {
+  const { b, site } = await joining("/off");
+  const { key } = b.spot("Name");
+  await until("the password's turn", () => b.spot("Password").focused);
+  const password = b.spot("Password").key;
+  b.input(...letters("1", key, "Bob"), ...letters("2", password, "x"), { $: "key", key: "Enter", run: "2", spot: password });
+  await until("the form sent", () => site.did.some((x) => x.includes("|")));
+  expect(site.did.at(-1)).toBe("|x");
+});
+
+test.concurrent("two screens type on one page, each in the field its user went to and where the page took it from there", async () => {
+  const { b, site } = await joining("/steps?from=name&boxes=none&keeps");
+  const name = b.spot("Name").key;
+  b.input(...letters("one", name, "Ann41"));
+  await until("the code's third box", () => b.spot("Digit 3").focused);
+  b.input(...letters("two", b.spot("Digit 6").key, "3"));
+  b.input(...letters("one", name, "928"));
+  await until("the password asked for", () => b.live().spots.some((s) => s.label === "Password" && s.focused));
+  b.input(...letters("one", name, "x"), { $: "key", key: "Enter", run: "one", spot: name });
+  await until("the form sent", () => site.did.length > 0);
+  expect(site.did).toEqual(["Ann 419283 x"]);
+});
+
+test.concurrent("a code put in at once fills boxes that go on a moment after each letter", async () => {
+  const { b, site } = await joining("/steps?from=code&boxes=none&late");
+  b.input({ $: "text", text: "419283", run: "1", spot: b.spot("Digit 1").key });
+  await until("the password asked for", () => b.live().spots.some((s) => s.label === "Password" && s.focused));
+  b.input(...letters("1", "gone", "x"), { $: "key", key: "Enter", run: "1", spot: "gone" });
+  await until("the form sent", () => site.did.length > 0);
+  expect(site.did).toEqual(["419283 x"]);
+});
+
+test.concurrent("a row of small fields that are no code's is the mon's, and is left as it was when handed back", async () => {
+  const site = pages();
+  const b = await browser();
+  const page = (await b.call("open", { url: site.at + "/week" })).text;
+  expect(page).not.toContain("needs_user");
+  await b.call("type", { ref: ref(page, 'textbox "Mon"'), text: "8" });
+  await b.call("hand_over", { why: "The rest, please." });
+  await b.sees();
+  b.input(...letters("1", b.spot("Tue").key, "7"));
+  b.act("back");
+  await until("the mon told", () => b.told.length === 1);
+  expect((await b.call("read")).text).toMatch(/"Mon" \[ref=e\d+\]: "?8"?[^]*"Tue" \[ref=e\d+\]: "?7/);
 });
 
 test.concurrent("a year a person typed on the card is hidden nowhere", async () => {

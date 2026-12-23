@@ -353,7 +353,7 @@ test.concurrent("a live picture takes taps, drags, scrolls and typed text, each 
   expect(all.find((x) => x.$ === "scroll")?.dy).toBeCloseTo(0.1, 2);
   expect(all.filter((x) => x.$ === "text").map((x) => x.text).join("")).toBe("hey" + "y".repeat(5000));
   expect(all.filter((x) => x.$ === "key").map((x) => x.key)).toEqual(["Backspace", "Enter"]);
-  expect(all.flatMap((x) => (x.spot === undefined ? [] : [x.$ + " " + (x.text ?? x.key) + " in " + x.spot]))).toEqual(["text h in name"]);
+  expect(all.filter((x) => x.$ === "text" || x.$ === "key").every((x) => x.spot === "name")).toBe(true);
 
   let asked = 0;
   page.on("request", (r) => (asked += r.url().includes("/picture") ? 1 : 0));
@@ -394,39 +394,50 @@ test.concurrent("what a password manager fills in by itself as a live picture op
 });
 
 type Spots = Extract<Card["blocks"][number], { $: "live" }>["spots"];
+type Typed = { $: string; text?: string; key?: string; spot?: string; run?: string };
 
 async function fielded(as = PHONE) {
   const k = await Monland.up();
   await installed(k, "viewer");
   const page = await open(k, "/m/" + k.mon, as);
+  const inputs = () => did(k, "viewer") as Typed[];
   let n = 0;
   return {
     k, page,
-    show: async (on: string, ...labels: string[]) => {
+    run: () => inputs().at(-1)?.run,
+    // run: the last one the extension had as it read its page
+    show: async (on: string, labels: string[], run?: string) => {
       const spots: Spots = labels.map((label, at) => ({ key: label, kind: label === "Password" ? "password" : "text", label, x: 0.05 + at * 0.23, y: 0.1, w: 0.2, h: 0.2, focused: label === on }));
-      await shows(k, "viewer", { title: "Page", blocks: [{ $: "text", text: "word " + ++n }, { $: "live", width: 400, height: 300, takes: ["tap", "text", "key"], spots }] });
+      await shows(k, "viewer", { title: "Page", blocks: [{ $: "text", text: "word " + ++n }, { $: "live", width: 400, height: 300, takes: ["tap", "text", "key"], spots, run }] });
       await page.getByText("word " + n, { exact: true }).waitFor();
       await page.getByRole("group", { name: "Page, live" }).locator("img").waitFor();
     },
     field: (label: string) => page.getByRole("textbox", { name: label, exact: true }),
     keyboard_in: () => page.evaluate(() => document.activeElement?.getAttribute("aria-label")),
-    typed: () => (did(k, "viewer") as Array<{ $: string; text?: string; key?: string; spot?: string }>).filter((x) => x.$ !== "tap").map((x) => (x.text ?? x.key) + (x.spot === undefined ? "" : " in " + x.spot)),
+    // each run's letters, and the fields they name
+    typed: async (letters: number) => {
+      const all = () => inputs().filter((x) => x.$ !== "tap");
+      await until("what was typed", () => all().length >= letters);
+      return [...Map.groupBy(all(), (x) => x.run)].map(([, run]) => run.map((x) => x.text ?? x.key).join("") + " in " + [...new Set(run.map((x) => x.spot))].join());
+    },
   };
 }
 
 test.concurrent("a phone's keyboard stays as the page goes from field to field of one kind, a field that goes away under it too, and moves to one of another kind once the typing stops", async () => {
-  const { k, page, show, field, keyboard_in, typed } = await fielded();
-  await show("none", "One", "Two", "Three");
+  const { k, page, run, show, field, keyboard_in, typed } = await fielded();
+  await show("none", ["One", "Two", "Three"]);
   await field("One").tap();
   await page.evaluate(() => addEventListener("focusout", () => document.body.setAttribute("data-left", "")));
   await page.keyboard.type("4");
-  await show("One", "One", "Two", "Three");
-  await show("Two", "One", "Two", "Three");
+  await typed(1);
+  await show("One", ["One", "Two", "Three"], run());
+  await show("Two", ["One", "Two", "Three"], run());
   await page.keyboard.type("1");
-  await show("Two", "Two", "Three");
+  await show("Two", ["Two", "Three"], run());
   await Bun.sleep(700);
   await page.keyboard.type("9");
   expect([await keyboard_in(), await page.locator("body[data-left]").count()]).toEqual(["One", 0]);
+  await typed(3);
 
   let types = true;
   const typing = (async () => {
@@ -435,36 +446,38 @@ test.concurrent("a phone's keyboard stays as the page goes from field to field o
       await Bun.sleep(50);
     }
   })();
-  await show("Password", "Password");
+  await show("Password", ["Password"], run());
   await Bun.sleep(700);
   expect(await keyboard_in()).toBe("One");
   types = false;
   await typing;
   await until("the password's keyboard", async () => await keyboard_in() === "Password");
   await page.keyboard.type("x");
-  await until("the last letter", () => typed().includes("x"));
-  expect(typed().filter((x) => x !== "2")).toEqual(["4", "1", "9", "x"]);
+  await until("the last letter", async () => (await typed(4)).length === 1 && (await typed(4))[0].includes("x"));
+  expect((await typed(4))[0].replace(/2+/, "2")).toBe("4192x in One,Two,Password");
   await k.kill();
 });
 
-test.concurrent("a letter names its field when the user went there by themself, and stays there when word of an earlier field comes late", async () => {
-  const { k, page, show, field, keyboard_in, typed } = await fielded(DESK);
-  await show("none", "Name", "Street", "Password");
-  await field("Street").click();
-  await show("Name", "Name", "Street", "Password");
-  await page.keyboard.type("a");
-  await show("Street", "Name", "Street", "Password");
+test.concurrent("a user goes on from the field they are in, by Tab too, when word of an earlier one comes late", async () => {
+  const { k, page, run, show, field, keyboard_in, typed } = await fielded(DESK);
+  const fields = ["Name", "Street", "Password"];
+  await show("none", fields);
+  await field("Name").click();
+  await page.keyboard.type("Ann");
+  await typed(3);
+  const first = run();
   await page.keyboard.press("Tab");
+  await page.keyboard.type("Main");
+  await show("Name", fields, first);
   await Bun.sleep(700);
+  await page.keyboard.press("Tab");
   expect(await keyboard_in()).toBe("Password");
-  await page.keyboard.type("bc");
-  await show("Password", "Name", "Street", "Password");
+  await page.keyboard.type("x");
   await page.keyboard.press("Shift+Tab");
-  await page.keyboard.type("d");
-  await until("all of it", () => typed().length === 4);
-  expect(typed()).toEqual(["a", "b in Password", "c", "d in Street"]);
+  await page.keyboard.type("5");
+  expect(await typed(9)).toEqual(["Ann in Name", "Main in Street", "x in Password", "5 in Street"]);
 
-  await show("Name", "Name", "Street", "Password");
+  await show("Name", fields, run());
   await page.keyboard.press("Tab");
   expect(await keyboard_in()).toBe("Street");
   await page.keyboard.press("Shift+Tab");
@@ -474,31 +487,19 @@ test.concurrent("a letter names its field when the user went there by themself, 
   await k.kill();
 });
 
-test.concurrent("a user who leaves the window for the code and comes back goes on where the page is", async () => {
-  const { k, page, show, field, typed } = await fielded();
-  await show("none", "One", "Two");
+test.concurrent("a user who leaves the window for the code and comes back goes on in the same run", async () => {
+  const { k, page, run, show, field, typed } = await fielded();
+  await show("none", ["One", "Two"]);
   await field("One").tap();
   await page.keyboard.type("4");
-  await show("Two", "One", "Two");
+  await typed(1);
+  await show("Two", ["One", "Two"], run());
   await field("One").evaluate((el) => {
     el.dispatchEvent(new FocusEvent("focusout", { bubbles: true }));
     el.dispatchEvent(new FocusEvent("focusin", { bubbles: true }));
   });
   await page.keyboard.type("1");
-  await until("both there", () => typed().length === 2);
-  expect(typed()).toEqual(["4", "1"]);
-  await k.kill();
-});
-
-test.concurrent("after an input that didn't reach the server, the next letter names the field the lost one was for", async () => {
-  const { k, page, show, field, typed } = await fielded();
-  await show("Password", "Name", "Password");
-  await page.route("**/input", (route) => route.abort(), { times: 1 });
-  await field("Name").tap();
-  await page.getByText("Failed to fetch").first().waitFor().catch(() => {});
-  await page.keyboard.type("ab");
-  await until("both there", () => typed().length === 2);
-  expect(typed()).toEqual(["a in Name", "b"]);
+  expect((await typed(2)).length).toBe(1);
   await k.kill();
 });
 

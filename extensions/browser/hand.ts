@@ -11,6 +11,8 @@ type Secret = "password" | "code" | null;
 
 type Draft = { value: string; secret: Secret; editing: boolean };
 
+type Run = { id: string | undefined; spot: string | undefined; lost: boolean };
+
 type Drawn = { data: string; at: number; region: Rect; ack: () => void };
 
 const LOOK_MS = 100;
@@ -22,7 +24,7 @@ const PUT_MS = 250;
 const CROP_MS = 300;
 const TELL_AGAIN_MS = 60e3;
 const FRAMES_KEPT = 60;
-const RUN_MS = 1000;
+const MOVE_MS = 60;
 const PRESS_MOST = 12;
 
 const CODE = /^([a-z]{1,3}[- ]?)?\d([- ]?\d){4,9}$/i;
@@ -95,7 +97,10 @@ export class Hand {
 
   private inputs: Promise<unknown> = Promise.resolve();
   private drag: Point | null = null;
-  private dropped_at = 0;
+  private run: Run = { id: undefined, spot: undefined, lost: false };
+  // where the page's focus was as another screen's run came in between
+  private readonly left = new Map<string, string>();
+  private run_seen: string | undefined;
   private pressing = false;
   private presses = 0;
 
@@ -136,7 +141,7 @@ export class Hand {
 
   private async look(): Promise<string | null> {
     const { tab } = this.owner;
-    const { presses } = this;
+    const { presses, run } = this;
     const seen = tab === null || this.over || this.asked() ? null : await look(tab);
     if (this.seen !== null && this.asked()) {
       return await this.show(this.seen);
@@ -158,13 +163,13 @@ export class Hand {
       this.calm = Date.now();
     }
     if (this.url !== seen.url || (left && this.seen?.need?.kind !== seen.need?.kind)) {
-      [this.url, this.seen] = [seen.url, seen];
+      [this.url, this.seen, this.run_seen] = [seen.url, seen, run.id];
       for (const frame of frames_of(tab)) {
         await inside(frame, "show").catch(() => {});
       }
       return await this.look();
     }
-    this.seen = seen;
+    [this.seen, this.run_seen] = [seen, run.id];
     if (Date.now() - this.calm > SETTLED_MS) {
       await this.finish("What needed the user is gone from the page.", true);
       return null;
@@ -331,7 +336,7 @@ export class Hand {
           { $: "text" as const, text: "The page " + (this.question.alert ? "says: " : "asks: ") + this.question.message },
           { $: "buttons" as const, buttons: this.question.alert ? [{ action: "yes", label: "OK", look: "plain" as const }] : [{ action: "yes", label: "Yes", look: "plain" as const }, { action: "no", label: "No", look: "plain" as const }] },
         ]),
-        { $: "live", width: region.w, height: region.h, takes: ["tap", "drag", "scroll", ...(kind === "captcha" && spots.length === 0 && !this.full ? [] : ["text" as const, "key" as const])], spots },
+        { $: "live", width: region.w, height: region.h, takes: ["tap", "drag", "scroll", ...(kind === "captcha" && spots.length === 0 && !this.full ? [] : ["text" as const, "key" as const])], spots, ...(this.run_seen === undefined ? {} : { run: this.run_seen }) },
         { $: "buttons", buttons: [
           ...(can_save || this.save ? [{ action: "save", label: this.save ? "Password will be saved" : "Save password", look: "plain" as const }] : []),
           ...(this.until === "page" ? [] : [{ action: "full", label: this.full ? "Show only this part" : "Open full page", look: "plain" as const }]),
@@ -419,11 +424,15 @@ export class Hand {
     }
     const at = drawn === undefined ? null : await this.now_at(drawn, input);
     if (at === null || drawn === undefined) {
-      input.$ === "tap" && input.spot !== undefined && await this.put_in(input.spot);
+      if (input.$ === "tap") {
+        await this.leave_run();
+        this.run = { id: input.run, spot: input.spot, lost: input.spot === undefined || !(await this.put_in(input.spot)) };
+      }
       return;
     }
-    this.dropped_at = 0;
     await this.typing_ends();
+    await this.leave_run();
+    const since = Date.now();
     void mouse("mouseMoved", at, { button: "none" }).catch(() => {});
     const down = mouse("mousePressed", at, { buttons: 1 });
     if (input.$ === "drag") {
@@ -432,6 +441,9 @@ export class Hand {
     } else {
       void down.catch(() => {});
       await mouse("mouseReleased", at);
+      const into = await this.focus();
+      const landed = input.spot === undefined || (into !== null && (into.since >= since || into.key === input.spot)) || await this.put_in(input.spot);
+      this.run = { id: input.run, spot: input.spot, lost: !landed };
     }
   }
 
@@ -454,40 +466,60 @@ export class Hand {
     return deep === null ? null : { x: deep.x + inner.rect.x, y: deep.y + inner.rect.y };
   }
 
-  private async put_in(spot: string): Promise<void> {
-    const field = this.seen?.fields.find((f) => f.key === spot);
-    const there = field !== undefined && await inside(field.frame, "aim", field.key.split("_")[1]).catch(() => false);
-    this.dropped_at = there ? 0 : Date.now();
+  private async focus(): Promise<{ key: string; since: number } | null> {
+    const { tab } = this.owner;
+    const all = await Promise.all((tab === null ? [] : frames_of(tab)).map(async (frame) => {
+      const into = await inside(frame, "typed_in").catch(() => null);
+      return into === null ? null : { ...into, key: key_in(frame, into.key) };
+    }));
+    return all.find((into) => into !== null) ?? null;
+  }
+
+  private async put_in(spot: string): Promise<boolean> {
+    const { tab } = this.owner;
+    const frame = tab === null ? undefined : frames_of(tab).find((f) => spot.startsWith(key_in(f, "")));
+    return frame !== undefined && await inside(frame, "aim", spot.slice(key_in(frame, "").length)).catch(() => false);
+  }
+
+  private async leave_run(): Promise<void> {
+    const { id, lost } = this.run;
+    const into = id === undefined || lost ? null : await this.focus();
+    if (id !== undefined && into !== null) {
+      this.left.set(id, into.key);
+    }
+  }
+
+  private async in_run(id: string | undefined, spot: string | undefined): Promise<boolean> {
+    const goes_on = id !== undefined && id === this.run.id && (!this.run.lost || spot === this.run.spot);
+    if (!goes_on) {
+      await this.leave_run();
+      const to = (id === undefined || id === this.run.id ? undefined : this.left.get(id)) ?? spot;
+      this.run = { id, spot, lost: to !== undefined && !(await this.put_in(to)) };
+    }
+    return !this.run.lost;
   }
 
   private async typed_field(): Promise<Placed | undefined> {
     const { tab } = this.owner;
-    const keys = await Promise.all((tab === null ? [] : frames_of(tab)).map(async (frame) => {
-      const key = await inside(frame, "typed_in").catch(() => null);
-      return key === null ? null : key_in(frame, key);
-    }));
-    const known = this.seen?.fields.find((f) => keys.includes(f.key));
-    if (known !== undefined || tab === null || keys.every((key) => key === null)) {
+    const into = await this.focus();
+    const known = this.seen?.fields.find((f) => f.key === into?.key);
+    if (known !== undefined || tab === null || into === null) {
       return known;
     }
     const seen = await look(tab);
     seen !== null && this.notice(seen);
-    return seen?.fields.find((f) => keys.includes(f.key));
+    return seen?.fields.find((f) => f.key === into.key);
   }
 
   private async type(session: string, input: Extract<Input, { $: "text" | "key" }>): Promise<void> {
-    if (input.spot !== undefined) {
-      await this.put_in(input.spot);
-    }
-    if (Date.now() - this.dropped_at < RUN_MS) {
-      this.dropped_at = Date.now();
+    if (!(await this.in_run(input.run, input.spot))) {
       return;
     }
     const field = await this.typed_field();
     const letters = input.$ === "text" ? Array.from(input.text) : [];
     if (letters.length > 1 && (letters.length <= PRESS_MOST || field?.one_letter === true)) {
       for (const text of letters) {
-        await this.type(session, { $: "text", text });
+        await this.type(session, { $: "text", text, run: input.run, spot: input.run === undefined ? undefined : input.spot });
       }
       return;
     }
@@ -498,6 +530,17 @@ export class Hand {
     } finally {
       this.pressing = false;
       this.presses++;
+    }
+    if (input.$ === "text" && field?.one_letter === true) {
+      await this.page_moves(field.key);
+    }
+  }
+
+  // a page may go to a code's next box a moment after its letter
+  private async page_moves(from: string): Promise<void> {
+    const till = Date.now() + MOVE_MS;
+    while ((await this.focus())?.key === from && Date.now() < till) {
+      await Bun.sleep(5);
     }
   }
 

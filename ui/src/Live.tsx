@@ -6,6 +6,7 @@ import { backoff } from "../../lib/wait.ts";
 import { TEXT_MOST, type Card, type Input as Did } from "../../protocol/extension.ts";
 import { Input, Spinner } from "./kit/kit.ts";
 import { note } from "./monland.ts";
+import { uuid } from "./view.ts";
 
 type Block = Extract<Card["blocks"][number], { $: "live" }>;
 type Spot = Block["spots"][number];
@@ -108,7 +109,7 @@ function useFrame(at: string, on: boolean): { frame: Frame | null; lost: boolean
   return { frame, lost };
 }
 
-function sender(at: string, lost: (did: Did[]) => void): (frame: string, did: Did[]) => void {
+function sender(at: string): (frame: string, did: Did[]) => void {
   let waits: Array<{ frame: string; did: Did }> = [];
   let going = false;
   const flush = async () => {
@@ -120,7 +121,6 @@ function sender(at: string, lost: (did: Did[]) => void): (frame: string, did: Di
       const out = await post(at + "/input", { frame, inputs: now.map((w) => w.did) });
       if (out.error !== undefined) {
         note(text_of(out.error));
-        lost([...now, ...waits].map((w) => w.did));
         waits = [];
       }
     }
@@ -148,9 +148,9 @@ function parts(text: string): string[] {
   return Array.from({ length: Math.ceil(chars.length / most) }, (_, k) => chars.slice(k * most, (k + 1) * most).join(""));
 }
 
-type To = { spot?: string };
+type To = { spot?: string; run: string };
 
-function Typing({ block, spot, did, to = () => ({}), unasked, className, ...rest }: { block: Block; spot?: Spot; did: (did: Did[]) => void; to?: (el: Element) => To; unasked?: () => boolean } & Omit<React.ComponentProps<typeof Input>, "value" | "onChange">): ReactNode {
+function Typing({ block, spot, did, to, unasked, className, ...rest }: { block: Block; spot?: Spot; did: (did: Did[]) => void; to: (el: Element) => To; unasked?: () => boolean } & Omit<React.ComponentProps<typeof Input>, "value" | "onChange">): ReactNode {
   const [text, setText] = useState("");
   const kind = spot?.kind ?? "text";
   const change = (el: HTMLInputElement) => {
@@ -159,8 +159,9 @@ function Typing({ block, spot, did, to = () => ({}), unasked, className, ...rest
       return;
     }
     const back = block.takes.includes("key") ? Array.from({ length: got.back }, (): Did => ({ $: "key", key: "Backspace" })) : [];
-    const [first, ...more] = [...back, ...parts(got.more).map((text): Did => ({ $: "text", text }))];
-    first === undefined || did([{ ...first, ...to(el) }, ...more]);
+    const all = [...back, ...parts(got.more).map((text): Did => ({ $: "text", text }))];
+    const into = to(el);
+    did(all.map((x) => ({ ...x, ...into })));
     setText(got.text);
   };
   const key = (ev: KeyboardEvent) => {
@@ -197,11 +198,7 @@ function spot_of(el: Element | null): string | null {
 export function Live({ at, title, block }: { at: string; title: string; block: Block }): ReactNode {
   const [box, setBox] = useState<HTMLDivElement | null>(null);
   const { frame, lost } = useFrame(at, useSeen(box));
-  const untold = useRef<string | null>(null);
-  const [send] = useState(() => sender(at, (did) => {
-    const last = did.findLast((x) => x.$ === "tap" || "spot" in x);
-    untold.current ??= last !== undefined && "spot" in last ? last.spot ?? null : null;
-  }));
+  const [send] = useState(() => sender(at));
   const [tall] = useState(() => innerHeight * TALL);
   const finger = useRef<Finger | null>(null);
   // a password manager may fill in the sign-in to Monland itself at this focus
@@ -219,6 +216,12 @@ export function Live({ at, title, block }: { at: string; title: string; block: B
     return { x: inside((ev.clientX - left) / width), y: inside((ev.clientY - top) / height) };
   };
 
+  // begun each time the user goes to a field by themself
+  const run = useRef<To | null>(null);
+  const goes_to = (spot: string | null) => {
+    run.current = { run: uuid(), ...(spot === null ? {} : { spot }) };
+    setPageAt(spot);
+  };
   const focused = block.spots.find((s) => s.focused)?.key ?? null;
   const [page_at, setPageAt] = useState(focused);
   // a phone loses the keys pressed while its keyboard goes from one input to another
@@ -226,10 +229,10 @@ export function Live({ at, title, block }: { at: string; title: string; block: B
   const tapped = useRef<string | null>(null);
   const follows = useRef(false);
   useEffect(() => {
-    untold.current === null && setPageAt(focused);
-  }, [focused]);
+    block.run === run.current?.run && setPageAt(focused);
+  }, [focused, block.run]);
   const spots = keyboard_at === null || block.spots.some((s) => s.key === keyboard_at.key) ? block.spots : [keyboard_at, ...block.spots];
-  const next = block.spots.find((s) => s.key === page_at) ?? (keyboard_at === null ? undefined : block.spots.find((s) => s.focused));
+  const next = block.spots.find((s) => s.key === page_at);
 
   const went = (ev: FocusEvent) => {
     first_focus.current = Math.min(first_focus.current, Date.now());
@@ -238,43 +241,39 @@ export function Live({ at, title, block }: { at: string; title: string; block: B
     if (spot !== null && spot.key === keyboard_at?.key) {
       return;
     }
-    if (!follows.current) {
-      untold.current = spot === null || spot.key === tapped.current ? null : spot.key;
-      setPageAt(spot?.key ?? null);
-    }
+    follows.current || (spot !== null && spot.key === tapped.current) || goes_to(spot?.key ?? null);
     tapped.current = null;
     setKeyboardAt(spot);
   };
-  const left = (ev: FocusEvent) => {
-    if (ev.target !== document.activeElement) {
-      untold.current = null;
-      setKeyboardAt(null);
-    }
-  };
+  const left = (ev: FocusEvent) => ev.target !== document.activeElement && setKeyboardAt(null);
   const to = (el: Element): To => {
-    const at = document.activeElement;
-    if (at !== el) {
-      untold.current = box?.contains(at) === true ? spot_of(at) : null;
-      return { spot: spot_of(el) ?? undefined };
+    const spot = spot_of(el);
+    if (el !== document.activeElement && spot !== null) {
+      return { run: uuid(), spot };
     }
-    const spot = untold.current;
-    untold.current = null;
-    return spot === null ? {} : { spot };
+    return run.current ??= { run: uuid() };
   };
-  const follow = () => {
-    if (next !== undefined && next.key !== keyboard_at?.key && untold.current === null && box?.contains(document.activeElement) === true) {
-      follows.current = true;
-      box.querySelector<HTMLElement>("[data-spot='" + next.key + "']")?.focus({ preventScroll: true });
-      follows.current = false;
+  const settle = () => {
+    if (next === undefined || block.run !== run.current?.run || run.current === null || box?.contains(document.activeElement) !== true) {
+      return;
     }
+    run.current = { ...run.current, spot: next.key };
+    if (keyboard_at?.kind !== next.kind || keyboard_at.fill !== next.fill) {
+      put_keyboard(next);
+    }
+  };
+  const put_keyboard = ({ key }: Spot) => {
+    follows.current = true;
+    box?.querySelector<HTMLElement>("[data-spot='" + key + "']")?.focus({ preventScroll: true });
+    follows.current = false;
   };
   useEffect(() => {
-    if (next === undefined || (keyboard_at?.kind === next.kind && keyboard_at.fill === next.fill)) {
+    if (next === undefined || next.key === run.current?.spot) {
       return undefined;
     }
     const wait = () => {
       const more = did_at.current + PAUSE_MS - Date.now();
-      more > 0 ? timer = setTimeout(wait, more) : follow();
+      more > 0 ? timer = setTimeout(wait, more) : settle();
     };
     let timer = setTimeout(wait);
     return () => clearTimeout(timer);
@@ -317,11 +316,10 @@ export function Live({ at, title, block }: { at: string; title: string; block: B
       did([{ $: "drag", at: "up", ...f.at }]);
     } else if (f.does === "tap" && ev.type === "pointerup" && takes("tap")) {
       const spot = spot_of(ev.target as Element);
-      did([{ $: "tap", ...f.at, ...(spot === null ? {} : { spot }) }]);
-      untold.current = null;
+      goes_to(spot);
+      did([{ $: "tap", ...f.at, ...run.current }]);
       // a finger's tap comes before the focus it gives
       tapped.current = ev.target === document.activeElement ? null : spot;
-      setPageAt(spot);
     }
   };
   const key = (ev: KeyboardEvent) => {
@@ -331,7 +329,7 @@ export function Live({ at, title, block }: { at: string; title: string; block: B
     const got: Did | null = ev.key.length === 1 && takes("text") ? { $: "text", text: ev.key } : KEYS.has(ev.key) && takes("key") ? { $: "key", key: ev.key } : null;
     if (got !== null) {
       ev.preventDefault();
-      did([got]);
+      did([{ ...got, ...to(ev.currentTarget) }]);
     }
   };
   const keeps = (ev: Event) => ev.stopPropagation();
@@ -371,7 +369,7 @@ export function Live({ at, title, block }: { at: string; title: string; block: B
         onKeyDown={key}
         onFocus={went}
         onBlur={left}
-        onKeyDownCapture={(ev) => ev.key === "Tab" && follow()}
+        onKeyDownCapture={(ev) => ev.key === "Tab" && keyboard_at !== null && next !== undefined && next.key !== keyboard_at.key && put_keyboard(next)}
       >
         {frame === null ? <Spinner className="absolute inset-0 m-auto text-muted-foreground" /> : <img src={frame.url} alt="" draggable={false} className="size-full" />}
         {frame === null || !takes("text") ? null : spots.map((s) => (
@@ -393,7 +391,7 @@ export function Live({ at, title, block }: { at: string; title: string; block: B
       {takes("text") && block.spots.length === 0 ? (
         <label className="grid gap-1.5 text-sm text-muted-foreground">
           Type into the picture
-          <Typing block={block} did={did} aria-label={"Type into " + title} className="pointer-coarse:h-11" />
+          <Typing block={block} did={did} to={to} onFocus={() => goes_to(null)} aria-label={"Type into " + title} className="pointer-coarse:h-11" />
         </label>
       ) : null}
     </div>
