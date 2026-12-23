@@ -67,8 +67,9 @@ export function Timeline({ head }: { head: HTMLElement | null }): ReactNode {
   // the reader scrolled up from the end. The list alone follows its end again
   // once a scroll stops near it
   const [left, setLeft] = useState(false);
-  // where the end was as they last scrolled, and which way
-  const aim = useRef({ end: 0, up: false });
+  // where the end was as they last scrolled, how far down the last line then
+  // started, and which way they went
+  const aim = useRef({ end: 0, line: "", at: 0, up: false });
   const bottom = useRef<HTMLDivElement>(null);
   const foot = useMemo(() => <div ref={bottom}><Cards /><div className="h-2" /></div>, []);
   const slide = useRef<Promise<void>>(undefined);
@@ -136,7 +137,13 @@ export function Timeline({ head }: { head: HTMLElement | null }): ReactNode {
     }) ?? -1;
   };
   const finger = useRef({ x: 0, from: 0, y: 0 });
+  const start = (line: string): number | undefined => list.current?.getState().positionByKey(line);
+  const aims = () => {
+    const line = items.at(-1)?.key ?? "";
+    aim.current = { end: view === null ? 0 : end_of(view), line, at: start(line) ?? 0, up: false };
+  };
   const pulled = (at: EventTarget) => {
+    left || aims();
     aim.current.up = true;
     if (!left && view !== null && scrolls_up(at as Element) === view) {
       flushSync(() => setLeft(true));
@@ -144,10 +151,12 @@ export function Timeline({ head }: { head: HTMLElement | null }): ReactNode {
   };
   // back at the end: where it was as they began to scroll down, as a reply can
   // grow faster than they scroll, or it came up to them, as when a phone's
-  // keyboard closes
+  // keyboard closes. A line above that turns out taller moves it all down
   const back_at = (el: HTMLElement): boolean => {
+    const { line, at, up } = aim.current;
     const end = end_of(el);
-    return el.scrollTop >= Math.min(aim.current.end, end) - 1 && (!aim.current.up || end < aim.current.end);
+    const was = aim.current.end + (start(line) ?? at) - at;
+    return el.scrollTop >= Math.min(was, end) - 1 && (!up || end < was);
   };
   const scrolled = () => {
     const state = list.current?.getState();
@@ -189,7 +198,7 @@ export function Timeline({ head }: { head: HTMLElement | null }): ReactNode {
   const [held, setHeld] = useState(true);
   const touched = () => {
     setHeld(false);
-    aim.current = { end: view === null ? 0 : end_of(view), up: false };
+    aims();
   };
   const lands = (ev: TouchEvent) => {
     const at = ev.touches[0];
@@ -199,9 +208,11 @@ export function Timeline({ head }: { head: HTMLElement | null }): ReactNode {
   const drags = (ev: TouchEvent) => {
     const at = ev.touches[0];
     const { x, from, y } = finger.current;
-    finger.current.y = at.clientY;
-    at.clientY < y && touched();
-    if (at.clientY > y && at.clientY - from > Math.max(SLOP, Math.abs(at.clientX - x))) {
+    // a pull is measured from the highest the finger got
+    finger.current = at.clientY < from ? { x: at.clientX, from: at.clientY, y: at.clientY } : { x, from, y: at.clientY };
+    if (at.clientY < y) {
+      aim.current.up = false;
+    } else if (at.clientY > y && at.clientY - from > Math.max(SLOP, Math.abs(at.clientX - x))) {
       pulled(ev.target);
     }
   };

@@ -1225,6 +1225,96 @@ test.concurrent("a reader back at the chat's end, by a notch, by their own messa
   await k.kill();
 });
 
+test.concurrent("a finger that turns in one touch leaves a streaming reply as it pulls up, from past the end or after a rest, and is back once it returns to where it pulled from", async () => {
+  const k = await Monhive.up();
+  const page = await phone(k, true);
+  await page.goto(k.url + "/m/" + k.mon);
+  const view = page.locator(".talk [data-slot=message-scroller-viewport]");
+  const off = () => view.evaluate((el) => el.scrollHeight - el.clientHeight - el.scrollTop);
+  const top = () => view.evaluate((el) => el.scrollTop);
+  const t = tag();
+  await fake.next(t + ": tell", { what: "reply", text: "A paragraph about herons.\n\n".repeat(600) + t + " told" });
+  await k.tell(t + ": tell");
+  const grows = async () => {
+    const from = await view.evaluate((el) => el.scrollHeight);
+    await until("more of the reply", async () => await view.evaluate((el) => el.scrollHeight) > from + 300);
+  };
+  await grows();
+  const cdp = await page.context().newCDPSession(page);
+  const finger = async (from: number, ...stops: number[]) => {
+    const touch = (type: "touchStart" | "touchMove" | "touchEnd", ...at: number[]) => cdp.send("Input.dispatchTouchEvent", { type, touchPoints: at.map((y) => ({ x: 200, y })) });
+    await touch("touchStart", from);
+    await grows();
+    let at = from;
+    for (const to of stops) {
+      while (at !== to) {
+        at += Math.sign(to - at) * Math.min(15, Math.abs(to - at));
+        await touch("touchMove", at);
+        await Bun.sleep(12);
+      }
+    }
+    await touch("touchEnd");
+  };
+
+  await finger(300, 400, 240);
+  await grows();
+  expect(await off()).toBeLessThanOrEqual(1);
+
+  for (const stops of [[350, 430], [600, 590]]) {
+    await finger(500, ...stops);
+    await Bun.sleep(300);
+    const place = await top();
+    await grows();
+    expect(await top()).toBe(place);
+    await page.getByRole("button", { name: "Latest messages" }).tap();
+    await until("the end", async () => await off() <= 1);
+  }
+  await k.kill();
+});
+
+test.concurrent("a reader who goes on up with the keyboard after a small scroll isn't thrown to the chat's end by a long message drawn above", async () => {
+  const k = await Monhive.up();
+  const page = await phone(k, true);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto(k.url + "/m/" + k.mon);
+  for (let n = 0; n < 16; n++) {
+    const t = tag();
+    await fake.next(t, { what: "reply", text: (n === 1 ? "A paragraph about herons, long enough to take its lines.\n\n".repeat(90) : "") + t + " told" });
+    await k.tell(t);
+    await page.getByText(t + " told").first().waitFor({ state: "attached" });
+  }
+  await page.getByRole("button", { name: "Stop", exact: true }).waitFor({ state: "detached" });
+  await page.reload();
+  const view = page.locator(".talk [data-slot=message-scroller-viewport]");
+  const off = () => view.evaluate((el) => el.scrollHeight - el.clientHeight - el.scrollTop);
+  await page.locator(".talk p").first().waitFor();
+  await until("the end", async () => await off() <= 1);
+  await Bun.sleep(500);
+  await page.mouse.move(700, 400);
+  await page.mouse.wheel(0, -60);
+  await until("a little up", async () => await off() > 30);
+  const offs = await view.evaluateHandle((el) => {
+    const all: number[] = [];
+    const tick = () => {
+      all.push(el.scrollHeight - el.clientHeight - el.scrollTop);
+      requestAnimationFrame(tick);
+    };
+    tick();
+    el.tabIndex = 0;
+    el.focus({ preventScroll: true });
+    return all;
+  });
+  for (let n = 0; n < 5; n++) {
+    await page.keyboard.press("PageUp");
+    await Bun.sleep(300);
+  }
+  const all = await offs.jsonValue();
+  const gone = all.findIndex((px) => px > 600);
+  expect(Math.max(...all)).toBeGreaterThan(2000);
+  expect(Math.min(...all.slice(gone))).toBeGreaterThan(500);
+  await k.kill();
+});
+
 test.concurrent("the way down lands from under an open message box with motion reduced, and glides to the end of a reply that streams in without", async () => {
   const k = await Monhive.up();
   const page = await phone(k, true);
