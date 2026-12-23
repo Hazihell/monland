@@ -130,7 +130,7 @@ export type Server =
   | ({ $: "know" } & Pack)
   | { $: "view"; parts: Part[]; turn: number }
   | { $: "zoom"; id: number; n: number; parts: Part[] }
-  | ({ $: "entry"; id?: number; sent?: boolean } & Entry)
+  | ({ $: "entry"; id?: number; sent?: boolean; live?: Live[] } & Entry)
   | { $: "delta"; kind: Kind; text: string; fresh?: boolean }
   | { $: "live"; live: Live[] }
   | ({ $: "state"; replaced?: string } & State)

@@ -286,6 +286,9 @@ function view_heard(v: View, msg: Server): Client[] {
     }
     case "entry": {
       view_entry(v, msg);
+      if (msg.live !== undefined) {
+        live_now(v, msg.live);
+      }
       return [];
     }
     case "delta": {
@@ -295,8 +298,7 @@ function view_heard(v: View, msg: Server): Client[] {
     }
     case "live": {
       v.greeted = true;
-      live_set(v.live, msg.live);
-      thoughts_time(v);
+      live_now(v, msg.live);
       return [];
     }
     case "state": {
@@ -502,6 +504,11 @@ function mind_row(id: number, text: string, secs: number | null, going = false):
   return { $: "Mind", id, body: Md.md_parse(text), secs, going };
 }
 
+function live_now(v: View, live: Live[]): void {
+  live_set(v.live, live);
+  thoughts_time(v);
+}
+
 function thoughts_time(v: View): void {
   const now = Date.now();
   v.live.forEach((l, k) => {
@@ -662,7 +669,7 @@ function view_whole(v: View, id: number, entry: Entry): void {
 }
 
 function view_entry(v: View, msg: Server & { $: "entry" }): void {
-  const { $, id, sent, ...entry } = msg;
+  const { $, id, sent, live, ...entry } = msg;
   if (sent === true && id !== undefined) {
     v.sent = [...v.sent, id];
   }

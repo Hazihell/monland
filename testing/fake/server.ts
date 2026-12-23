@@ -8,7 +8,7 @@ export type Order =
   | { what: "tool"; calls: Array<[string, unknown]>; think?: string; pace?: number }
   | { what: "error"; kind: Kind; reset: number }
   | { what: "stall"; ms: number }
-  | { what: "cut" };
+  | { what: "cut"; text?: string };
 
 type Said = { role: string; text: string; marked: boolean };
 
@@ -592,7 +592,7 @@ async function model(req: Request, vendor: Vendor, url: URL): Promise<Response> 
       ...(order.calls.some(([n]) => scripted(n) !== undefined) ? [{ id: id("call_"), name: "exec", json: script(order.calls.filter(([n]) => scripted(n) !== undefined)), free: true }] : []),
       ...order.calls.filter(([n]) => scripted(n) === undefined).map(block),
     ]
-    : [...thought, { text: order.what === "reply" ? order.text : "ok" }];
+    : [...thought, { text: (order.what === "reply" || order.what === "cut" ? order.text : undefined) ?? "ok" }];
   const sent: Sent = { blocks, stall: order.what === "stall" ? order.ms : 0, cut: order.what === "cut", pace: order.what === "tool" ? order.pace ?? 0 : 0 };
   const used = order.what === "reply" && order.used !== undefined ? order.used : cache(got.segs, got.marks, claude ? 20 : Infinity);
   return claude ? anthropic(vendor, name, sent, used) : openai(vendor, name, sent, used);

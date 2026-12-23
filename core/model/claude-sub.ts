@@ -523,7 +523,7 @@ export namespace ClaudeSub {
   async function run(ask: Ask, on: (ev: Event) => void, signal: AbortSignal, limit: Limit): Promise<End | null> {
     const binary = bin();
     const sdk_found = await sdk();
-    let seen: Live[] = [];
+    const seen: Live[] = [];
     let said = false;
     const emit: Emit = (kind, text, fresh) => {
       said = true;
@@ -568,7 +568,7 @@ export namespace ClaudeSub {
         }
         let got: Turned | null;
         try {
-          got = await turn(code, ask, emit, log, signal, acted, () => (seen = []));
+          got = await turn(code, ask, emit, log, signal, acted, seen);
         } catch (err) {
           if (!died_before_saying(err, said, signal) || tries > 0) {
             throw err;
@@ -649,7 +649,7 @@ export namespace ClaudeSub {
     return !whole && (hit || over || info?.status === "rejected");
   }
 
-  async function turn(code: Code, ask: Ask, emit: Emit, log: (ev: Event) => void, signal: AbortSignal, acted: { v: boolean }, fresh: () => void): Promise<Turned | null> {
+  async function turn(code: Code, ask: Ask, emit: Emit, log: (ev: Event) => void, signal: AbortSignal, acted: { v: boolean }, seen: Live[]): Promise<Turned | null> {
     const stopped = new Promise<"stop">((ok) => (signal.aborted ? ok("stop") : signal.addEventListener("abort", () => ok("stop"), { once: true })));
     let info: SDKRateLimitInfo | null = null;
     let hit = false;
@@ -671,6 +671,11 @@ export namespace ClaudeSub {
         if (used !== null) {
           Api.cached(ask, used);
         }
+        // each whole block had its message before this: what is left was cut off
+        if (ev.type === "message_stop" && seen.length > 0) {
+          seen.length = 0;
+          log({ $: "Again", again: null });
+        }
       }
       if (msg.type === "rate_limit_event") {
         info = msg.rate_limit_info;
@@ -680,7 +685,7 @@ export namespace ClaudeSub {
       if (msg.type === "assistant" && msg.error === undefined) {
         Anthropic.entries(msg.message.content).forEach((e) => log({ $: "Entry", ...e }));
         acted.v ||= msg.message.content.some((b) => b.type === "tool_use" && !TOOLS.includes(b.name));
-        fresh();
+        seen.length = 0;
       }
       if (msg.type === "assistant" && msg.error === "authentication_failed") {
         await settle(code);
