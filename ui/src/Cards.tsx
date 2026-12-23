@@ -18,7 +18,6 @@ const LOOK = { main: "default", plain: "outline", danger: "destructive" } as con
 
 function draft(field: Field, drafts: Record<string, Draft>): Draft {
   const typed = drafts[field.key];
-  // the extension may show its card again with another field under a key
   const fits = typed !== undefined && (typed === "" || field_wrong(field, value_of(field, typed)) === null);
   return fits ? typed : draft_of(field, "def" in field ? field.def ?? null : null);
 }
@@ -67,7 +66,6 @@ function Shown({ extension, card }: ShownCard): ReactNode {
   );
 }
 
-// what the extensions show in the chat on screen, after its last message
 export function Cards(): ReactNode {
   const cards = useMonhive((s) => s.cards);
   const waiting = useWaiting(useMonhive((s) => s.mon));

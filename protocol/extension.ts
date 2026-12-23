@@ -1,5 +1,3 @@
-// Extension wire
-// ==============
 // One JSON message a line, the server's on stdin, the extension's on stdout.
 // Fields are only added; the extension ignores a message it doesn't know, the
 // server answers no to one. A change that breaks this raises PROTOCOL.
@@ -166,7 +164,6 @@ export function manifest_read(text: string): Manifest | string {
   return got.success ? got.data : "its extension.json is wrong: " + told(got.error);
 }
 
-// id: the call or request the line was for, if it says
 type Refused = { $: "refused"; id: string | null; why: string };
 
 export function from_extension(line: string): FromExtension | Refused {

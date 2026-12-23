@@ -1,5 +1,3 @@
-// Extensions
-// ==========
 // An extension's process runs as the user does, so the questions hold against
 // a mistake, not against one that means harm.
 
@@ -36,7 +34,6 @@ const LOCKED = new WeakMap<Extension, string>();
 let VAULT = Vault.on();
 let ADDED: ToolDef[] = [];
 
-// one change of what is installed at a time, and one of the secrets kept
 const in_turn = turns();
 const kept_in_turn = turns();
 
@@ -332,7 +329,6 @@ async function settings(ext: Extension): Promise<Record<string, Value>> {
   return Object.fromEntries(all);
 }
 
-// an update may leave a value its field no longer takes
 function plain(ext: Extension, field: Exclude<Field, { $: "secret" }>): Value {
   const set = ext.state.settings[field.key];
   return set !== undefined && field_wrong(field, set) === null ? set : field.def ?? null;
@@ -375,8 +371,6 @@ function reset_vault(): Promise<void> {
   });
 }
 
-// settings that can't be read now are set all the same: its next start
-// reads them
 async function tell_settings(p: Program): Promise<void> {
   try {
     Programs.tell(p, { $: "settings", settings: await settings(p.ext) });

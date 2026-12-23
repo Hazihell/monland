@@ -21,7 +21,6 @@ export namespace Asks {
     return [...OPEN.values()].flatMap(({ since, ask }) => (ask.mon === mon ? [{ $: "ask", since, ask }] : []));
   }
 
-  // null: yes, now or for always before; else why not
   export async function wait(tools: Tools, ext: Extension, q: Pick<Ask, "mon" | "text" | "scope"> & { for: Allow["for"] }, signal: AbortSignal): Promise<string | null> {
     if (ext.state.allows.some((a) => a.for === q.for && a.scope === q.scope)) {
       return null;

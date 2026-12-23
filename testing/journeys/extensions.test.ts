@@ -38,7 +38,6 @@ async function installed(k: Monhive, id: string, set: object = {}): Promise<stri
   return dir;
 }
 
-// the extension says a line of its own while the mon's call of it waits for the answer
 async function says(k: Monhive, id: string, line: FromExtension): Promise<void> {
   const t = tag();
   await fake.next(t + ": go", { what: "tool", calls: [[id + "__say", { line: JSON.stringify(line) }]] });

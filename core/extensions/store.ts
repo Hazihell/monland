@@ -18,7 +18,6 @@ const CLONE_MS = 120e3;
 const INSTALL_MS = 300e3;
 const TOLD = 500;
 
-// how long the output of a command that ended may take to be read
 const LAST_MS = 500;
 
 const NO_REPO = "There is no such folder on the server's computer.";
@@ -27,7 +26,6 @@ const ENV = process.platform === "win32"
   ? ["APPDATA", "HOMEDRIVE", "HOMEPATH", "LOCALAPPDATA", "PATH", "PATHEXT", "PROCESSOR_ARCHITECTURE", "PROGRAMFILES", "SYSTEMDRIVE", "SYSTEMROOT", "TEMP", "TMP", "USERNAME", "USERPROFILE"]
   : ["HOME", "LOGNAME", "PATH", "SHELL", "TERM", "USER", "LANG", "LC_ALL", "LC_CTYPE", "TZ", "TMPDIR", "XDG_CACHE_HOME", "XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_RUNTIME_DIR", "XDG_STATE_HOME", "DISPLAY", "WAYLAND_DISPLAY", "XAUTHORITY", "DBUS_SESSION_BUS_ADDRESS", "NODE_EXTRA_CA_CERTS"];
 
-// sealed: the secret settings' values; saved: the secrets it keeps itself
 const STATE = z.object({
   url      : z.string(),
   commit   : z.string(),
@@ -41,7 +39,6 @@ type State = z.infer<typeof STATE>;
 
 type Code = { manifest: Manifest; inputs: Map<string, z.ZodObject> };
 
-// program: a string is why it can't be used
 export type Extension = { id: ExtensionId; dir: string; state: State; program: Code | string };
 
 type Fetched = { dir: string; commit: string; program: Code };
@@ -93,14 +90,12 @@ export namespace Store {
     });
   }
 
-  // on disk first, so a write that fails changes nothing
   export function save(ext: Extension, change: Partial<State>): void {
     const state = { ...ext.state, ...change };
     write_whole(path.join(ext.dir, "state.json"), JSON.stringify(state, null, 2) + "\n");
     ext.state = state;
   }
 
-  // the caller moves its dir in place or drops it
   export async function fetch(url: string): Promise<Fetched | string> {
     const dir = path.join(DIR, NEW + crypto.randomUUID());
     const code = path.join(dir, "code");
@@ -174,7 +169,6 @@ export namespace Store {
     drop(old);
   }
 
-  // all() sweeps it if this is cut short
   export function remove(ext: Extension): void {
     const gone = path.join(DIR, NEW + crypto.randomUUID());
     fs.renameSync(ext.dir, gone);

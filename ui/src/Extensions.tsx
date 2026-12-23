@@ -194,8 +194,6 @@ function Install({ load }: { load: () => Promise<void> }): ReactNode {
   );
 }
 
-// offered only where a lost key keeps an extension from its secrets: a reset
-// loses them all
 function Locked({ stuck, load }: { stuck: ExtensionRow[]; load: () => Promise<void> }): ReactNode {
   const reset = async () => {
     const out = await post("/api/vault", { do: "reset" });
@@ -215,7 +213,6 @@ function Locked({ stuck, load }: { stuck: ExtensionRow[]; load: () => Promise<vo
   );
 }
 
-// the extensions installed, each with how it does now
 export function Extensions(): ReactNode {
   const [rows, setRows] = useState<ExtensionRow[] | null | undefined>(undefined);
   const load = useCallback(() => api("/api/extensions").then((got) => setRows((was) => (got.ok ? got.data.extensions : was ?? null))), []);

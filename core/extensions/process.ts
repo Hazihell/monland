@@ -11,12 +11,8 @@ import { Store, type Extension } from "./store.ts";
 
 type Child = Bun.Subprocess<"pipe", "pipe", "pipe">;
 
-// end(null): the process ended first; clock: stopped while the user is asked
-// something for it
 type Under = { end: (out: Out | null) => void; over: AbortController; clock: (runs: boolean) => void };
 
-// stopped: why the server ended it; unanswered: pings since it last said
-// anything; secrets: masked in its log
 type Run = { ext: Extension; child: Child; calls: Map<string, Under>; over: AbortController; ended: Promise<void>; stopped: string | null; unanswered: number; since: number; secrets: Set<string> };
 
 type Phase =
@@ -25,13 +21,10 @@ type Phase =
   | { $: "up"; run: Run }
   | { $: "down"; why: string; timer: Timer };
 
-// secrets: those in msg, masked in the log
 export type Send = (msg: ToExtension, secrets?: string[]) => void;
 
 export type Said = Exclude<FromExtension, { $: "ready" | "pong" | "result" }>;
 
-// said's over aborts with the call the message is for, else with the run;
-// send reaches that run alone, so no later one gets its answers
 type Hooks = {
   settings : () => Promise<Record<string, Value>>;
   said     : (msg: Said, over: AbortSignal, send: Send) => Promise<void>;
@@ -66,8 +59,7 @@ const PIECE     = 2 ** 14;
 const BUSY_MS   = 5;
 const TAIL      = 600;
 
-// a shorter secret would blank out what isn't one
-const SECRET_LEAST = 4;
+const MASKED_LEAST = 4;
 
 const LIVE = new Set<Run>();
 process.on("exit", () => LIVE.forEach((run) => signal(run, "SIGTERM")));
@@ -120,13 +112,11 @@ export namespace Programs {
     }
   }
 
-  // null: an update came first, and it ran nowhere
   export async function call(p: Program, tool: ExtensionTool, input: Record<string, unknown>, by: { mon: MonId; submon?: SubmonId }, stop: AbortSignal): Promise<Out | null> {
     const program = p.ext.program;
     const fail = (text: string): Out => ({ text, fail: true });
     for (let again = tool.rerun; ; again = false) {
       const run = await up(p, stop);
-      // one that isn't up yet has had its wait
       if (p.ext.program !== program && (typeof run !== "string" || p.phase.$ === "off")) {
         return null;
       }
@@ -272,7 +262,7 @@ async function hear(p: Program, run: Run, msg: Said): Promise<void> {
 
 function keep(run: Run, secret: unknown): void {
   const parts = typeof secret === "string" ? secret.split(/\r?\n/) : [];
-  for (const part of parts.filter((x) => x.length >= SECRET_LEAST)) {
+  for (const part of parts.filter((x) => x.length >= MASKED_LEAST)) {
     const forms = [part, encodeURIComponent(part.toWellFormed()), new URLSearchParams([["", part]]).toString().slice(1), JSON.stringify(part).slice(1, -1)];
     forms.forEach((form) => run.secrets.add(form));
   }
@@ -359,7 +349,6 @@ function write(run: Run, msg: ToExtension): void {
   } catch {}
 }
 
-// its process group, and on Linux what it started in other groups too
 function signal({ ext, child }: Run, sig: "SIGTERM" | "SIGKILL"): void {
   if (WIN) {
     DeviceTools.kill(child.pid);

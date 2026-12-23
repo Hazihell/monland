@@ -69,7 +69,6 @@ async function frame_next(at: string, has: string, over: AbortSignal): Promise<F
   }
 }
 
-// the newest frame, one request at a time, while on: none is asked for unseen
 function useFrame(at: string, on: boolean): { frame: Frame | null; lost: boolean } {
   const [frame, setFrame] = useState<Frame | null>(null);
   const [lost, setLost] = useState(false);
@@ -107,8 +106,6 @@ function useFrame(at: string, on: boolean): { frame: Frame | null; lost: boolean
   return { frame, lost };
 }
 
-// what the user does, sent in order: one request at a time, and what
-// happens meanwhile in the next
 function sender(at: string): (frame: string, did: Did[]) => void {
   let waits: Array<{ frame: string; did: Did }> = [];
   let going = false;
@@ -206,7 +203,6 @@ export function Live({ at, title, block }: { at: string; title: string; block: B
     }
     const [dx, dy] = [ev.clientX - f.x, ev.clientY - f.y];
     if (f.does === "tap" && Math.hypot(dx, dy) > SLOP) {
-      // a finger moves the page up and down, and drags what goes sideways
       const scrolls = ev.pointerType === "touch" && takes("scroll") && (Math.abs(dy) > Math.abs(dx) || !takes("drag"));
       f.does = scrolls ? "scroll" : takes("drag") ? "drag" : "none";
       f.does !== "none" && box?.setPointerCapture(ev.pointerId);
@@ -258,7 +254,6 @@ export function Live({ at, title, block }: { at: string; title: string; block: B
     return () => box.removeEventListener("wheel", wheel);
   });
 
-  // the page moved on to another of its fields: so does what is typed
   const focused = block.spots.find((s) => s.focused)?.key;
   useEffect(() => {
     if (focused !== undefined && box?.contains(document.activeElement) === true) {

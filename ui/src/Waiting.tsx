@@ -92,7 +92,6 @@ export function Waiting(): ReactNode {
     setKept(new Map([...kept, ...fresh.map((h): [string, WaitingItem] => [key(h), h])]));
   }
   const waiting = new Set(live.map(key));
-  // a mon that asks comes first: its call stands still till it is answered
   const mons = new Map(team.filter((m) => m.waiting.some((w) => w.$ !== "todo")).map((m): [string, Whose] => [m.id, { name: m.name, picture: m.picture, waiting: m.waiting, items: [] }]));
   for (const h of [...kept.values()].sort((a, b) => a.w.since - b.w.since)) {
     const own = mons.get(h.mon) ?? { name: h.name, picture: h.picture, waiting: [], items: [] };

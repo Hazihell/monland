@@ -11,8 +11,6 @@ type Said = Extract<FromExtension, { $: "frame" }>;
 
 type Frame = Pick<Said, "n" | "type"> & { bytes: Uint8Array<ArrayBuffer> };
 
-// no: tells it from an earlier card with the same key
-// since: when it came to wait on the user
 type Open = { no: number; since: number; extension: ExtensionId; mon: MonId; card: Card; send: Send; frame: Frame | null; asked: boolean; waits: Set<() => void> };
 
 const MOST = 10;
@@ -111,8 +109,6 @@ export namespace Cards {
     return null;
   }
 
-  // a frame is asked for only as a page wants one: none is sent unseen, and a
-  // slow page skips some instead of falling behind
   export async function picture(extension: string, card: string, has: string, signal: AbortSignal): Promise<Response> {
     const open = OPEN.get(key(extension, card));
     if (open === undefined || !open.card.blocks.some((b) => b.$ === "live")) {

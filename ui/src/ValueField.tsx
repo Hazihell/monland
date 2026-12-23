@@ -3,14 +3,12 @@ import type { Field, Value } from "../../protocol/extension.ts";
 import { OnOff, Row, told } from "./Form.tsx";
 import { Input, NativeSelect, NativeSelectOption } from "./kit/kit.ts";
 
-// what the user left in a field, not yet a value: a number half typed is text
 export type Draft = string | boolean;
 
 export function draft_of(field: Field, value: Value): Draft {
   return field.$ === "toggle" ? value === true : value === null ? "" : String(value);
 }
 
-// null: left empty
 export function value_of(field: Field, draft: Draft): Value {
   return draft === "" && field.$ !== "text" ? null : field.$ === "number" ? Number(draft) : draft;
 }

@@ -12,9 +12,7 @@ import { useNow } from "./Submons.tsx";
 
 const MINUTE = 60e3;
 
-// longer than a double click: its second one is no yes to a question that
-// has just come under it
-const SETTLE = 600;
+const DOUBLE_CLICK = 600;
 
 const WANTS: Record<Ask["for"], string> = {
   password : "Uses a password",
@@ -34,13 +32,13 @@ export function From({ parts }: { parts: ReactNode[] }): ReactNode {
   return <CardDescription className="flex gap-1.5 wrap-anywhere"><PuzzlePieceIcon className="mt-0.5 size-4 shrink-0" /><Dots parts={parts} /></CardDescription>;
 }
 
-function Question({ ask, since }: { ask: Ask; since: number }): ReactNode {
-  const [settled, setSettled] = useState(false);
+function Question({ ask, since, place }: { ask: Ask; since: number; place: number }): ReactNode {
+  const [settled, setSettled] = useState(-1);
   const [busy, setBusy] = useState(false);
   useEffect(() => {
-    const timer = setTimeout(() => setSettled(true), SETTLE);
+    const timer = setTimeout(() => setSettled(place), DOUBLE_CLICK);
     return () => clearTimeout(timer);
-  }, []);
+  }, [place]);
   const answer = async (ok: boolean, always = false) => {
     setBusy(true);
     const out = await post("/api/asks/" + ask.id, { ok, always });
@@ -49,7 +47,7 @@ function Question({ ask, since }: { ask: Ask; since: number }): ReactNode {
       setBusy(false);
     }
   };
-  const off = busy || !settled;
+  const off = busy || settled !== place;
   return (
     <Card size="sm" role="group" aria-label={ask.text} className="gap-3">
       <CardHeader>
@@ -85,14 +83,11 @@ export function useWaiting(mon: string): Waiting[] {
   return useMonhive((s) => s.team.find((m) => m.id === mon)?.waiting ?? NONE);
 }
 
-// the questions, the one asked first on top
 export function Questions({ waiting }: { waiting: Waiting[] }): ReactNode {
   const all = waiting.flatMap((w) => (w.$ === "ask" ? [w] : []));
-  // one that moves up as another is answered is made anew, so it settles again
-  return all.map((w) => <Question key={w.ask.id + all.length} ask={w.ask} since={w.since} />);
+  return all.map((w, k) => <Question key={w.ask.id} ask={w.ask} since={w.since} place={k} />);
 }
 
-// the mon's questions, and its cards that wait on the user, which its chat shows
 export function Asked({ mon, waiting }: { mon: string; waiting: Waiting[] }): ReactNode {
   return (
     <>

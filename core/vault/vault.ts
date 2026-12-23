@@ -1,5 +1,3 @@
-// Vault
-// =====
 // FILE says for good where the key is: a keyring that doesn't answer later is
 // an error, as a new key would lose what the old one sealed.
 
