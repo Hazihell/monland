@@ -421,7 +421,8 @@
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {
     animation-duration: 0.01ms !important;
-    transition-duration: 0.01ms !important;
+    /* a duration, however short, would draw each change of any style a frame late */
+    transition: none !important;
   }
 }
 

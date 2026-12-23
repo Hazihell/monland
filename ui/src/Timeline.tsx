@@ -23,11 +23,6 @@ function said_at(items: Item[], from: number): number[] {
   return items.flatMap((item, at) => (said(item) ? [from + at] : []));
 }
 
-// the last row rests a little clear of the box, never under it
-function End(): ReactNode {
-  return <><Cards /><div className="h-2" /></>;
-}
-
 // the way up to the owner's message: a bubble tailed on the right, as theirs
 // are, with an arrow up in it, so it reads as neither send nor the top
 function MineIcon(): ReactNode {
@@ -56,6 +51,24 @@ export function Timeline({ head }: { head: HTMLElement | null }): ReactNode {
   const [view, setView] = useState<HTMLDivElement | null>(null);
   // the first rows start under the face and its name, the room they take
   const top = useRef<HTMLDivElement>(null);
+  // the last row or card rests a little clear of the box, never under it
+  const bottom = useRef<HTMLDivElement>(null);
+  const foot = useMemo(() => <div ref={bottom}><Cards /><div className="h-2" /></div>, []);
+  // the list scrolls to its end before it resizes, which leaves what stands
+  // under its rows off its place for a frame. The slide down gets there itself
+  const slides = useRef(false);
+  useEffect(() => {
+    if (view === null) {
+      return undefined;
+    }
+    const follow = new MutationObserver(() => {
+      if (bottom.current !== null && !slides.current && list.current?.getState().isFollowingEnd === true) {
+        view.scrollTop += bottom.current.getBoundingClientRect().bottom - view.getBoundingClientRect().bottom;
+      }
+    });
+    follow.observe(view, { subtree: true, attributeFilter: ["style"] });
+    return () => follow.disconnect();
+  }, [view]);
   useEffect(() => {
     holds("place", away);
     return () => holds("place", false);
@@ -118,7 +131,8 @@ export function Timeline({ head }: { head: HTMLElement | null }): ReactNode {
   // the same on the way down: slid when the end is near, else jumped to
   const down = () => {
     const state = list.current?.getState();
-    void list.current?.scrollToEnd({ animated: state !== undefined && state.distanceFromEnd < 2 * state.scrollLength });
+    slides.current = state !== undefined && state.distanceFromEnd < 2 * state.scrollLength;
+    void list.current?.scrollToEnd({ animated: slides.current }).then(() => { slides.current = false; });
   };
   const count = items.length;
   // until the owner touches the chat it holds its end: the rows drawn from
@@ -155,7 +169,7 @@ export function Timeline({ head }: { head: HTMLElement | null }): ReactNode {
                   keyExtractor={(item) => item.key}
                   renderItem={({ item }) => <Row item={item} rise={came.fresh.has(item.key)} />}
                   ListHeaderComponent={<div ref={top} className="h-[calc(var(--head-top)+8.625rem)]" />}
-                  ListFooterComponent={End}
+                  ListFooterComponent={foot}
                   estimatedItemSize={72}
                   recycleItems={false}
                   alignItemsAtEnd

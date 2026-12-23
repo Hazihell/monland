@@ -194,6 +194,43 @@ test.concurrent("a card shows its blocks in the chat, its button gives the exten
   await k.kill();
 });
 
+test.concurrent("in every frame painted as messages land, motion reduced or not, the question at the chat's end stays in its place, no message over it", async () => {
+  const k = await Monhive.up();
+  await installed(k, "calm");
+  const page = await open(k, "/m/" + k.mon);
+  await says(k, "calm", { $: "ask", id: "q", mon: k.mon as MonId, for: "send", text: "Post it?", scope: "wall" }, false);
+  await page.getByRole("group", { name: "Post it?" }).waitFor();
+  const idle = () => page.getByRole("button", { name: "Stop", exact: true }).waitFor({ state: "detached" });
+  await idle();
+
+  for (const reducedMotion of ["reduce", "no-preference", "no-preference"] as const) {
+    await page.emulateMedia({ reducedMotion });
+    const frames = await page.evaluateHandle(() => {
+      const seen: Array<{ top: number; under: number }> = [];
+      const painted = new MessageChannel();
+      painted.port1.onmessage = () => {
+        const lines = [...document.querySelectorAll(".talk p")].filter((p) => p.closest("[role=group]") === null);
+        const top = document.querySelector(".talk [role=group]")?.getBoundingClientRect().top ?? 0;
+        seen.push({ top: Math.round(top), under: Math.max(0, Math.round(Math.max(...lines.map((p) => p.getBoundingClientRect().bottom)) - top)) });
+      };
+      const frame = () => {
+        painted.port2.postMessage(null);
+        requestAnimationFrame(frame);
+      };
+      requestAnimationFrame(frame);
+      return seen;
+    });
+    const t = tag();
+    await fake.next(t + ": tell", { what: "reply", text: "A paragraph about herons.\n\n".repeat(20) + t + " told" });
+    await k.tell(t + ": tell");
+    await page.getByText(t + " told").first().waitFor();
+    await idle();
+    const seen = await frames.jsonValue();
+    expect([[...new Set(seen.map((x) => x.top))].length, Math.max(...seen.map((x) => x.under))]).toEqual([1, 0]);
+  }
+  await k.kill();
+});
+
 test.concurrent("a live picture takes taps, drags, scrolls and typed text, each on the frame it was done on, and isn't asked for while out of sight", async () => {
   const k = await Monhive.up();
   await installed(k, "viewer");
