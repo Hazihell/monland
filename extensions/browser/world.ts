@@ -100,12 +100,12 @@ function injected(): World {
     return [el.getAttribute("aria-label"), by, labels, el.getAttribute("placeholder"), el.getAttribute("name"), "Field"].map((x) => (x ?? "").replace(/\s+/g, " ").trim()).find((x) => x !== "")?.slice(0, 100) ?? "";
   };
   const value_of = (el: Element): string => (el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement ? el.value : el instanceof HTMLSelectElement ? "" : el.textContent);
-  // the boxes of a code: some take more than their letter, so a whole code can be put in
   const is_box = (el: Element): boolean => el instanceof HTMLInputElement && (el.maxLength === 1 || row.has(el));
   const row_of = (inputs: Element[]): Set<Element> => {
     const small = inputs.filter((el) => {
       const { width, height } = el.getBoundingClientRect();
-      return el instanceof HTMLInputElement && (el.maxLength < 2 || el.maxLength >= BOXES + 2) && width <= 2 * height;
+      const takes_part_of_a_code = el instanceof HTMLInputElement && el.maxLength > 1 && el.maxLength < BOXES + 2;
+      return !takes_part_of_a_code && width <= 2 * height;
     });
     const alike = Map.groupBy(small, (el) => {
       const { top, width, height } = el.getBoundingClientRect();

@@ -197,11 +197,10 @@ function spot_of(el: Element | null): string | null {
 export function Live({ at, title, block }: { at: string; title: string; block: Block }): ReactNode {
   const [box, setBox] = useState<HTMLDivElement | null>(null);
   const { frame, lost } = useFrame(at, useSeen(box));
-  // the field the user went to by themself, until the page is told of it
-  const own = useRef<string | null>(null);
+  const untold = useRef<string | null>(null);
   const [send] = useState(() => sender(at, (did) => {
     const last = did.findLast((x) => x.$ === "tap" || "spot" in x);
-    own.current ??= last !== undefined && "spot" in last ? last.spot ?? null : null;
+    untold.current ??= last !== undefined && "spot" in last ? last.spot ?? null : null;
   }));
   const [tall] = useState(() => innerHeight * TALL);
   const finger = useRef<Finger | null>(null);
@@ -220,59 +219,57 @@ export function Live({ at, title, block }: { at: string; title: string; block: B
     return { x: inside((ev.clientX - left) / width), y: inside((ev.clientY - top) / height) };
   };
 
-  // the field the page's focus is in, as far as known here, and the one whose
-  // input has the keyboard: a phone loses the keys pressed while its keyboard
-  // goes from one input to another
   const focused = block.spots.find((s) => s.focused)?.key ?? null;
-  const [here, setHere] = useState(focused);
-  const [seat, setSeat] = useState<Spot | null>(null);
+  const [page_at, setPageAt] = useState(focused);
+  // a phone loses the keys pressed while its keyboard goes from one input to another
+  const [keyboard_at, setKeyboardAt] = useState<Spot | null>(null);
   const tapped = useRef<string | null>(null);
   const follows = useRef(false);
   useEffect(() => {
-    own.current === null && setHere(focused);
+    untold.current === null && setPageAt(focused);
   }, [focused]);
-  const spots = seat === null || block.spots.some((s) => s.key === seat.key) ? block.spots : [seat, ...block.spots];
-  const next = block.spots.find((s) => s.key === here) ?? (seat === null ? undefined : block.spots.find((s) => s.focused));
+  const spots = keyboard_at === null || block.spots.some((s) => s.key === keyboard_at.key) ? block.spots : [keyboard_at, ...block.spots];
+  const next = block.spots.find((s) => s.key === page_at) ?? (keyboard_at === null ? undefined : block.spots.find((s) => s.focused));
 
   const went = (ev: FocusEvent) => {
     first_focus.current = Math.min(first_focus.current, Date.now());
     const spot = spots.find((s) => s.key === spot_of(ev.target)) ?? null;
     // the window has the focus again, not the user another field
-    if (spot !== null && spot.key === seat?.key) {
+    if (spot !== null && spot.key === keyboard_at?.key) {
       return;
     }
     if (!follows.current) {
-      own.current = spot === null || spot.key === tapped.current ? null : spot.key;
-      setHere(spot?.key ?? null);
+      untold.current = spot === null || spot.key === tapped.current ? null : spot.key;
+      setPageAt(spot?.key ?? null);
     }
     tapped.current = null;
-    setSeat(spot);
+    setKeyboardAt(spot);
   };
   const left = (ev: FocusEvent) => {
     if (ev.target !== document.activeElement) {
-      own.current = null;
-      setSeat(null);
+      untold.current = null;
+      setKeyboardAt(null);
     }
   };
   const to = (el: Element): To => {
     const at = document.activeElement;
     if (at !== el) {
-      own.current = box?.contains(at) === true ? spot_of(at) : null;
+      untold.current = box?.contains(at) === true ? spot_of(at) : null;
       return { spot: spot_of(el) ?? undefined };
     }
-    const spot = own.current;
-    own.current = null;
+    const spot = untold.current;
+    untold.current = null;
     return spot === null ? {} : { spot };
   };
   const follow = () => {
-    if (next !== undefined && next.key !== seat?.key && own.current === null && box?.contains(document.activeElement) === true) {
+    if (next !== undefined && next.key !== keyboard_at?.key && untold.current === null && box?.contains(document.activeElement) === true) {
       follows.current = true;
       box.querySelector<HTMLElement>("[data-spot='" + next.key + "']")?.focus({ preventScroll: true });
       follows.current = false;
     }
   };
   useEffect(() => {
-    if (next === undefined || (seat?.kind === next.kind && seat.fill === next.fill)) {
+    if (next === undefined || (keyboard_at?.kind === next.kind && keyboard_at.fill === next.fill)) {
       return undefined;
     }
     const wait = () => {
@@ -321,10 +318,10 @@ export function Live({ at, title, block }: { at: string; title: string; block: B
     } else if (f.does === "tap" && ev.type === "pointerup" && takes("tap")) {
       const spot = spot_of(ev.target as Element);
       did([{ $: "tap", ...f.at, ...(spot === null ? {} : { spot }) }]);
-      own.current = null;
+      untold.current = null;
       // a finger's tap comes before the focus it gives
       tapped.current = ev.target === document.activeElement ? null : spot;
-      setHere(spot);
+      setPageAt(spot);
     }
   };
   const key = (ev: KeyboardEvent) => {
@@ -387,7 +384,7 @@ export function Live({ at, title, block }: { at: string; title: string; block: B
             unasked={() => Date.now() < first_focus.current + UNASKED_MS}
             data-spot={s.key}
             aria-label={s.label}
-            className={cn("absolute h-auto min-w-0 rounded-md border-0 bg-transparent p-0 text-transparent caret-transparent shadow-none selection:bg-transparent selection:text-transparent focus-visible:ring-0 dark:bg-transparent", seat !== null && s.key === next?.key && "ring-2 ring-act focus-visible:ring-2 focus-visible:ring-act", !block.spots.includes(s) && "pointer-events-none")}
+            className={cn("absolute h-auto min-w-0 rounded-md border-0 bg-transparent p-0 text-transparent caret-transparent shadow-none selection:bg-transparent selection:text-transparent focus-visible:ring-0 dark:bg-transparent", keyboard_at !== null && s.key === next?.key && "ring-2 ring-act focus-visible:ring-2 focus-visible:ring-act", !block.spots.includes(s) && "pointer-events-none")}
             style={{ left: s.x * 100 + "%", top: s.y * 100 + "%", width: s.w * 100 + "%", height: s.h * 100 + "%" }}
           />
         ))}

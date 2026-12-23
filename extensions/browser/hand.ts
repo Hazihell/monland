@@ -95,7 +95,7 @@ export class Hand {
 
   private inputs: Promise<unknown> = Promise.resolve();
   private drag: Point | null = null;
-  private astray = 0;
+  private dropped_at = 0;
   private pressing = false;
   private presses = 0;
 
@@ -151,8 +151,7 @@ export class Hand {
       await this.leave();
       [this.session, this.region, this.natural, this.narrow, this.wide, this.cropped] = [tab.session, null, null, false, false, 0];
     }
-    // a look from before a letter was there would forget it
-    this.pressing || presses !== this.presses || this.notice(seen);
+    this.saw_all_typed(presses) && this.notice(seen);
     frames_of(tab).forEach((frame) => void inside(frame, "watch", 2 * UNSEEN_MS).catch(() => {}));
     const left = { need: seen.need !== null, marked: seen.marked !== null, page: true }[this.until];
     if (left || !seen.ready || this.url !== seen.url) {
@@ -176,6 +175,10 @@ export class Hand {
     }
     await this.crop(tab.session, seen);
     return await this.show(seen);
+  }
+
+  private saw_all_typed(presses: number): boolean {
+    return !this.pressing && presses === this.presses;
   }
 
   private notice({ fields }: Look): void {
@@ -416,10 +419,10 @@ export class Hand {
     }
     const at = drawn === undefined ? null : await this.now_at(drawn, input);
     if (at === null || drawn === undefined) {
-      input.$ === "tap" && input.spot !== undefined && await this.go(input.spot);
+      input.$ === "tap" && input.spot !== undefined && await this.put_in(input.spot);
       return;
     }
-    this.astray = 0;
+    this.dropped_at = 0;
     await this.typing_ends();
     void mouse("mouseMoved", at, { button: "none" }).catch(() => {});
     const down = mouse("mousePressed", at, { buttons: 1 });
@@ -451,11 +454,10 @@ export class Hand {
     return deep === null ? null : { x: deep.x + inner.rect.x, y: deep.y + inner.rect.y };
   }
 
-  // what is typed for a field that is gone is for no other, to the end of its run
-  private async go(spot: string): Promise<void> {
+  private async put_in(spot: string): Promise<void> {
     const field = this.seen?.fields.find((f) => f.key === spot);
     const there = field !== undefined && await inside(field.frame, "aim", field.key.split("_")[1]).catch(() => false);
-    this.astray = there ? 0 : Date.now();
+    this.dropped_at = there ? 0 : Date.now();
   }
 
   private async typed_field(): Promise<Placed | undefined> {
@@ -475,10 +477,10 @@ export class Hand {
 
   private async type(session: string, input: Extract<Input, { $: "text" | "key" }>): Promise<void> {
     if (input.spot !== undefined) {
-      await this.go(input.spot);
+      await this.put_in(input.spot);
     }
-    if (Date.now() - this.astray < RUN_MS) {
-      this.astray = Date.now();
+    if (Date.now() - this.dropped_at < RUN_MS) {
+      this.dropped_at = Date.now();
       return;
     }
     const field = await this.typed_field();
