@@ -1,4 +1,4 @@
-import { masked } from "./secrets.ts";
+import { masked, masked_all } from "./secrets.ts";
 import { agent, look, secrets_in, settled, type Look, type Owner } from "./tabs.ts";
 
 export type Thing = { ref: string; role: string; name: string; line: string; frames: string[]; part: boolean };
@@ -14,6 +14,20 @@ const LISTED = 10;
 const LINE_MOST = 160;
 const NAME_MOST = 100;
 
+const QUOTED = /^(\s*- (\S+) ")((?:[^"\\]|\\.)*)(?=")/;
+
+// a page may draw each sign of a code in a box of its own
+function masked_tree(tree: string, secrets: string[]): string {
+  const lines = tree.split("\n").map((line) => {
+    const [start = "", before = "", role = "", name = ""] = QUOTED.exec(line) ?? [];
+    return { before, role, name, rest: line.slice(start.length) };
+  });
+  for (const alike of Map.groupBy(lines, (line) => line.role).values()) {
+    masked_all(alike.map((line) => line.name), secrets).forEach((name, k) => (alike[k].name = name));
+  }
+  return masked(lines.map((line) => line.before + line.name + line.rest).join("\n"), secrets);
+}
+
 // numbers begin again with each agent-browser, and an old one may not name another thing
 export async function snapshot(owner: Owner): Promise<{ text: string; seen: Look } | null> {
   const given = await agent(owner, "snapshot");
@@ -24,7 +38,7 @@ export async function snapshot(owner: Owner): Promise<{ text: string; seen: Look
   const text = owner.agents > 1 ? given.replace(/\bref=e\d+/g, "$&." + owner.agents) : given;
   const short = seen.fields.some((f) => f.secret && f.value !== "" && f.value.length <= 3);
   const said = (short ? text.replace(/^(\s*- (?:textbox|spinbutton).*\]): .{1,3}$/gm, "$1: [hidden]") : text).replace(/•+/g, "[hidden]").trim();
-  return { text: masked("# " + seen.title + "\n" + said, secrets_in(seen)), seen };
+  return { text: masked_tree("# " + seen.title + "\n" + said, secrets_in(seen)), seen };
 }
 
 export async function things(owner: Owner): Promise<Thing[]> {

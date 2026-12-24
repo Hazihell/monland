@@ -112,16 +112,29 @@ export function no_window(): string | null {
   return !LINUX ? why + "." : Bun.which("Xvfb") === null ? why + ": install Xvfb (on Ubuntu: sudo apt install xvfb)." : null;
 }
 
-async function screen(): Promise<{ display: string; end: () => void } | null> {
+type Screen = { display: string; key: string; end: () => void };
+
+// without a key, every account on the computer can look at the screen
+function screen_key(): string {
+  const file = path.join(RUN, "screen.key");
+  const sized = (part: Uint8Array) => Buffer.concat([Buffer.from([part.length >> 8, part.length & 255]), part]);
+  const any_host = Buffer.from([255, 255]);
+  fs.mkdirSync(RUN, { recursive: true, mode: 0o700 });
+  fs.writeFileSync(file, Buffer.concat([any_host, ...["", "", "MIT-MAGIC-COOKIE-1"].map((x) => sized(Buffer.from(x))), sized(crypto.getRandomValues(new Uint8Array(16)))]), { mode: 0o600 });
+  return file;
+}
+
+async function screen(): Promise<Screen | null> {
   const xvfb = LINUX ? Bun.which("Xvfb") : null;
   if (xvfb === null) {
     return null;
   }
-  const p = Bun.spawn([xvfb, "-displayfd", "1", "-screen", "0", "1280x900x24", "-nolisten", "tcp", "-nolisten", "unix"], { stdin: "ignore", stdout: "pipe", stderr: "ignore" });
+  const key = screen_key();
+  const p = Bun.spawn([xvfb, "-auth", key, "-displayfd", "1", "-screen", "0", "1280x900x24", "-nolisten", "tcp", "-nolisten", "unix"], { stdin: "ignore", stdout: "pipe", stderr: "ignore" });
   runs("screen", p.pid);
   const { value } = await p.stdout.getReader().read();
   const display = /\d+/.exec(new TextDecoder().decode(value))?.[0];
-  return display === undefined ? null : { display: ":" + display, end: () => p.kill() };
+  return display === undefined ? null : { display: ":" + display, key, end: () => p.kill() };
 }
 
 function why_not(said: string, code: number | null): string {
@@ -134,9 +147,9 @@ function why_not(said: string, code: number | null): string {
   return (code === null ? "it didn't start in " + START_MS / 1e3 + " s" : "it ended with code " + code) + (said === "" ? "" : ": " + said.slice(-300));
 }
 
-function spawned(drawn: { display: string; end: () => void } | null, file: string, args: string[]) {
+function spawned(drawn: Screen | null, file: string, args: string[]) {
   try {
-    return Bun.spawn([file, ...args], { env: { ...process.env, ...(drawn === null ? {} : { DISPLAY: drawn.display }) }, stdin: "ignore", stdout: "ignore", stderr: "pipe", windowsHide: true });
+    return Bun.spawn([file, ...args], { env: { ...process.env, ...(drawn === null ? {} : { DISPLAY: drawn.display, XAUTHORITY: drawn.key }) }, stdin: "ignore", stdout: "ignore", stderr: "pipe", windowsHide: true });
   } catch {
     drawn?.end();
     throw new Error(file + " can't be started: see Browser program in the extension's settings.");

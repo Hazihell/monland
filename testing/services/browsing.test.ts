@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
 import * as fs from "node:fs";
+import * as net from "node:net";
 import * as path from "node:path";
 import { chromium } from "playwright-core";
 import { z } from "zod";
@@ -199,6 +200,26 @@ test.concurrent("by hand too a captcha, a password and a code are the user's, an
   expect(site.did.filter((x) => !x.startsWith("events "))).toEqual([]);
   expect(b.heard.filter((x) => x.includes("419283"))).toEqual([]);
 });
+
+for (const [label, path, typed, signs] of [
+  ["a code that its page draws one digit a box", "/slots", "419283", /"[419283]"/],
+  ["a password typed in a field that shows it from the start", "/plain", "Hunter2x", /Hunter/],
+] as const) {
+  test.concurrent(label + " is hidden from the mon", async () => {
+    const site = pages();
+    await using b = await Browser.up();
+    await b.call("open", { url: site.at + path });
+    await b.call("hand_over", { why: "Go on." });
+    await b.sees();
+    await b.types(path === "/slots" ? "Verification code" : "Password", typed);
+    await b.sees();
+    b.act("back");
+    await until("the page back", () => b.told.length > 0);
+    const { text } = await b.call("read");
+    expect(text).toContain("[hidden]");
+    expect(text).not.toMatch(signs);
+  });
+}
 
 test.concurrent("there is no picture by hand of a code typed in a frame", async () => {
   const site = pages();
@@ -1495,6 +1516,28 @@ test.concurrent("the program that clicks for a mon listens on no port", async ()
   await until("the page asked for by a new one", () => site.did.includes("slow"));
   expect([pids().length > 0, listens(pids())]).toEqual([true, false]);
   await slow;
+});
+
+test.concurrent("another account on this computer can't look at the browser's screen, nor read the way to its pages in the list of processes", async () => {
+  const site = pages();
+  await using b = await Browser.up();
+  const seen = new Set<string>();
+  const looks = setInterval(() => Bun.spawnSync(["ps", "-eo", "args="]).stdout.toString().split("\n").forEach((line) => seen.add(line)), 5);
+  await b.call("open", { url: site.at + "/home" });
+  await b.call("read");
+  clearInterval(looks);
+  expect([...seen].some((line) => line.includes("agent-browser") && line.includes("--session"))).toBe(true);
+  expect([...seen].filter((line) => /ws:\/\/127/.test(line))).toEqual([]);
+
+  const screens = [...new Set(fs.readFileSync("/proc/net/unix", "utf8").match(/@\/tmp\/\.X11-unix\/X\d+/g))];
+  expect(screens.length).toBeGreaterThan(0);
+  const answers = await Promise.all(screens.map(async (at) => {
+    const { promise, resolve } = Promise.withResolvers<number>();
+    const line = net.connect({ path: "\0" + at.slice(1) }, () => line.write(Buffer.from([0x6C, 0, 11, 0, 0, 0, 0, 0, 0, 0, 0, 0])));
+    line.on("data", (data: Buffer) => resolve(data[0]));
+    return await promise.finally(() => line.destroy());
+  }));
+  expect(answers).toEqual(screens.map(() => 0));
 });
 
 test.concurrent("a browser program that isn't there is named, and leaves no screen running", async () => {

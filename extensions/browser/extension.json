@@ -2,7 +2,7 @@
   "protocol": 1,
   "id": "browser",
   "name": "Browser",
-  "about": "A web browser for your mons, who share its sign-ins. You do what needs a person in the chat. A mon with a shell on this computer can still read what the browser keeps.",
+  "about": "A web browser for your mons, who share its sign-ins. You do what needs a person. While it runs, any account on this computer can read its pages: a mon's shell, another person's, a service's.",
   "main": "main.ts",
   "tools": [
     {

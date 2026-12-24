@@ -289,7 +289,7 @@ function injected(): World {
       rows = new Set(alike.flat());
       row = new Set(alike.filter(is_for_code).flat());
       boxes = inputs.filter(is_box).length;
-      inputs.filter(covered).forEach((el) => was_secret.add(el));
+      inputs.filter((el) => covered(el) || (el.getAttribute("autocomplete") ?? "").includes("current-password")).forEach((el) => was_secret.add(el));
       // "Show" may put another input in the password's stead, with what stood in it, or an empty one while the rest of the form stays
       const come = inputs.filter((el) => !last_inputs.has(el));
       const only_plain = !come.some((el) => covered(el) || named_for_code(el));

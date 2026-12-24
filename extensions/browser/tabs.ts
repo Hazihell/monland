@@ -495,8 +495,8 @@ async function ran(owner: Owner, args: string[]): Promise<string> {
   fs.mkdirSync(RUN, { recursive: true, mode: 0o700 });
   const home = path.resolve(NOBACKUP, "agent");
   fs.mkdirSync(home, { recursive: true, mode: 0o700 });
-  const env = { ...process.env, HOME: home, USERPROFILE: home, AGENT_BROWSER_SOCKET_DIR: RUN, AGENT_BROWSER_NO_VERSION_CHECK: "1", AGENT_BROWSER_NO_WEBMCP: "1", AGENT_BROWSER_NO_AUTO_DIALOG: "1" };
-  const p = Bun.spawn([AGENT, "--cdp", gate?.url(owner.name) ?? "", "--pin-tab", "--session", owner.name, ...args], { env, stdin: "ignore", stdout: "pipe", stderr: "pipe", timeout: STEP_MS, windowsHide: true });
+  const env = { ...process.env, HOME: home, USERPROFILE: home, AGENT_BROWSER_SOCKET_DIR: RUN, AGENT_BROWSER_CDP: gate?.url(owner.name) ?? "", AGENT_BROWSER_NO_VERSION_CHECK: "1", AGENT_BROWSER_NO_WEBMCP: "1", AGENT_BROWSER_NO_AUTO_DIALOG: "1" };
+  const p = Bun.spawn([AGENT, "--pin-tab", "--session", owner.name, ...args], { env, stdin: "ignore", stdout: "pipe", stderr: "pipe", timeout: STEP_MS, windowsHide: true });
   const [out, err] = await Promise.all([new Response(p.stdout).text(), new Response(p.stderr).text()]);
   if (await p.exited !== 0) {
     throw new Error(err.replace(/^\s*✗ ?/, "").trim() || "it took over " + STEP_MS / 1e3 + " s");
