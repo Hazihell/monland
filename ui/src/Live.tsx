@@ -22,7 +22,7 @@ const UNASKED_MS = 200;
 const ANSWER_MS = 5000;
 const RETRY_MS = 300;
 const GIVE_UP_MS = 30e3;
-const LATE_MS = 1000;
+const LATE_MS = 2000;
 const PAUSE_MS = 1000;
 const STALL_MS = 200;
 
