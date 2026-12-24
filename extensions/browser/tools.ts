@@ -136,9 +136,9 @@ async function pictured(owner: Owner, lines: string[], first: string[] = [], of:
   ], { first }), imgs: [{ type: "image/jpeg", data: got.data }] };
 }
 
-async function plain(owner: Owner): Promise<{ text: string; seen: Look; behind: string[] } | null> {
+async function plain(owner: Owner): Promise<{ text: string; seen: Look; only_dialog: string[] } | null> {
   const page = await shown(owner);
-  return page === null ? null : { text: masked(page.text, secrets_in(page.seen)), seen: page.seen, behind: [] };
+  return page === null ? null : { text: masked(page.text, secrets_in(page.seen)), seen: page.seen, only_dialog: [] };
 }
 
 async function whole(owner: Owner, lines: string[], from: number): Promise<Out> {
@@ -147,9 +147,9 @@ async function whole(owner: Owner, lines: string[], from: number): Promise<Out> 
   if (now === null || page === null) {
     return fail(NO_PAGE);
   }
-  const { text, seen, behind } = page;
+  const { text, seen, only_dialog } = page;
   const more = text.length > from + MOST ? "\n(Cut: read from " + (from + MOST) + " for the rest, " + text.length + " characters.)" : "";
-  return await told(owner, seen, [...lines, ...state(now), ...behind, quoted("Text of the page", text.slice(from, from + MOST), more)]);
+  return await told(owner, seen, [...lines, ...state(now), ...only_dialog, quoted("Text of the page", text.slice(from, from + MOST), more)]);
 }
 
 function closed(owner: Owner, what: string): Out {
@@ -311,7 +311,7 @@ const TOOLS: Record<string, (owner: Owner, input: Given, call: Call) => Promise<
         await Bun.sleep(LOOKS_MS);
         found = with_words(await things(owner), find);
       }
-      return await here(owner, [...lines, ...(found.length === 0 ? ["No field, button or link has the words " + JSON.stringify(find) + ".", ...(await snapshot(owner))?.behind ?? []] : [quoted("Found", listed(found))])]);
+      return await here(owner, [...lines, ...(found.length === 0 ? ["No field, button or link has the words " + JSON.stringify(find) + ".", ...(await snapshot(owner))?.only_dialog ?? []] : [quoted("Found", listed(found))])]);
     }
     if (wrong === true) {
       const seen = await settled(owner);

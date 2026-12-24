@@ -30,14 +30,13 @@ function masked_tree(tree: string, secrets: string[]): string {
 
 const DIALOG = /^- (?:alert)?dialog(?: "((?:[^"\\]|\\.)*)")?/;
 
-// what lies behind a dialog that says it is modal isn't in the tree, though it may be in sight
-function behind(tree: string): string[] {
+function only_dialog(tree: string): string[] {
   const tops = tree.split("\n").filter((line) => line.startsWith("- "));
   return tops.length === 0 || !tops.every((line) => DIALOG.test(line)) ? [] : ["Only its dialog " + JSON.stringify((DIALOG.exec(tops[0])?.[1] ?? "").slice(0, NAME_MOST)) + " can be used now: the rest of the page is behind it."];
 }
 
 // numbers begin again with each agent-browser, and an old one may not name another thing
-export async function snapshot(owner: Owner): Promise<{ text: string; seen: Look; behind: string[] } | null> {
+export async function snapshot(owner: Owner): Promise<{ text: string; seen: Look; only_dialog: string[] } | null> {
   const given = await agent(owner, "snapshot");
   const seen = owner.tab === null ? null : await look(owner.tab);
   if (seen === null) {
@@ -47,7 +46,7 @@ export async function snapshot(owner: Owner): Promise<{ text: string; seen: Look
   const short = seen.fields.some((f) => f.secret && f.value !== "" && f.value.length <= 3);
   const said = (short ? text.replace(/^(\s*- (?:textbox|spinbutton).*\]): .{1,3}$/gm, "$1: [hidden]") : text).replace(/•+/g, "[hidden]").trim();
   const tree = masked_tree("# " + seen.title + "\n" + said, secrets_in(seen));
-  return { text: tree, seen, behind: behind(tree) };
+  return { text: tree, seen, only_dialog: only_dialog(tree) };
 }
 
 export async function things(owner: Owner): Promise<Thing[]> {
@@ -89,12 +88,11 @@ export async function things(owner: Owner): Promise<Thing[]> {
     role === "Iframe" && frames.push({ deep, ref });
     role === "generic" && blocks.push({ deep, ref });
   }
-  page?.seen.hints === true && await hinted(owner, all.filter((t) => FIELDS.test(t.role)), secrets_in(page.seen));
+  page?.seen.hints === true && await add_placeholders(owner, all.filter((t) => FIELDS.test(t.role)), secrets_in(page.seen));
   return all;
 }
 
-// agent-browser names a field by its label only
-async function hinted(owner: Owner, fields: Thing[], secrets: string[]): Promise<void> {
+async function add_placeholders(owner: Owner, fields: Thing[], secrets: string[]): Promise<void> {
   const got: unknown = fields.length === 0 ? [] : JSON.parse(await agent(owner, "--json", "batch", ...fields.map((t) => "get attr " + raw(t.ref) + " placeholder")).catch(() => "[]"));
   const hints = (got as Array<{ result?: { value?: string | null } | null }>).map((x) => (x.result?.value ?? "").replace(/\s+/g, " ").trim());
   masked_all(hints, secrets).forEach((hint, k) => {
@@ -170,7 +168,7 @@ export async function picked(owner: Owner, wanted: string[], fields = false): Pr
       throw why;
     }
     if (Date.now() > till) {
-      throw new Unclear([why.message, ...(await snapshot(owner))?.behind ?? []].join("\n"), why.things);
+      throw new Unclear([why.message, ...(await snapshot(owner))?.only_dialog ?? []].join("\n"), why.things);
     }
     await Bun.sleep(AGAIN_MS);
   }
