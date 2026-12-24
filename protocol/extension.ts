@@ -113,7 +113,6 @@ const FROM_EXTENSION = z.discriminatedUnion("$", [
 ]);
 export type FromExtension = z.infer<typeof FROM_EXTENSION>;
 
-// the best language first; none: not known
 export type Locale = { languages: string[]; zone: string };
 
 // data: the extension's own folder; folders: where the calling mon's files

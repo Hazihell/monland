@@ -43,8 +43,6 @@ function of_system(): Told {
   return { languages: /^(C|POSIX|)$/.test(tag) ? [] : languages_in(tag) ?? [], zone: Intl.DateTimeFormat().resolvedOptions().timeZone };
 }
 
-// The owner's languages, the best first, and time zone, as the device they last
-// opened the app on has them; before that, this computer's.
 export namespace Locale {
 
   export function now(): Told {
