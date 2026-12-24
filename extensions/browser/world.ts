@@ -48,6 +48,8 @@ function injected(): World {
   const CODE = /one[- ]?time|otp|2fa|mfa|\btan\b|pass-?code|(verification|security|auth\w*|sms|login|access|confirm\w*)[-_ ]?code|\bcodes?\b|\bwe(['’]ve| have)?( just)? (sent|texted|e-?mailed)\b|\bpin\b|\b[4-8][- ]?(digit|number)s?\b|\bdigits?\b|\bnumbers?\b.{0,30}\b(app|authenticator|sent|texted|text message)\b|verification number/i;
   const NO_CODE = /zip|postal|post-?code|promo|coupon|discount|voucher|gift|country|area|card|cvv|cvc|invite|referral/i;
   const OTHER_CODE = /\b(postal|post|country|area|card|gift|promo|discount|qr|project|cost|item|product|job|(?<!one[- ]?)time|pay|task|charge|department|activity)[-_ ]?(codes?|numbers?)\b(?![^/]{0,20}\b(app|phone|authenticator|text|message|sms|e-?mail)\b)/gi;
+  const CODE_ABROAD = /(?<!\p{L})(?:c[oó]digos?|c[oò]dic[ei]|codis?|cod(?:ul)?|(?:best[aä]tigungs|sicherheits|einmal|zugangs|zugriffs|verifizierungs|pr[uü]f|freischalt|anmelde|aktivierungs|authentifizierungs|bevestigings|verificatie|beveiligings|toegangs|inlog|activatie|controle)-?codes?|\p{L}*k[oó]d(?!ak)\p{L}{0,4}|\p{L}*koodi?\p{L}{0,3}|код(?:а|у|ом|е|ы|ов)?|κωδικ\p{L}*|[הב]?קוד|(?:ال)?(?:رمز|كود)|کد|कोड|ओटीपी|รหัส|mã (?:xác|otp|bảo)|token)(?!\p{L})|[4-8][- ]?(?:d[ií]gitos?|cifre|chiffres|ziffern|stellig\p{L}*|cijfers|cyfr\p{L}*|haneli|siff\p{L}+|цифр\p{L}*)|验证码|驗證碼|校验码|动态码|安全码|(?:認証|確認|検証|セキュリティ|ログイン|パス)コード|(?:認証|確認|暗証)番号|ワンタイム|인증 ?(?:번호|코드)|(?:확인|보안) ?코드|일회용/iu;
+  const OTHER_ABROAD = /(?:c[oó]digos?|codice|codici|codis?|cod|k[oó]d\p{L}{0,3}|код\p{L}{0,2}|κωδικός) (?:(?:de|da|do|dos|das|del|della|di|d') ?)?(?:la |el |o |a )?(?:post|barr|promo|descon|descuent|scont|cup[oó]|pa[ií]s|paese|[aá]rea|produ|prodo|art[ií]|client|convite|invita|fiscal|pocztow|rabat|kraj|город|стран|товар|регион|почт|proje|proye|refer|indica|vended|civil|consum|defesa|[eé]tica|condu[tc]|tr[aâ]nsito|προϊ|ταχ)\p{L}*|(?:post|rabatt?|produkt?|kampanj|lands?|bar|vare|artikkel|artikel|posta |ürün |indirim |kupon |ülke |promo)-?k[oó]d\p{L}{0,4}|posti\p{L}*koodi|tuotekoodi|alennuskoodi/giu;
   const APPROVE = /passkey|security key|two[- ]?(factor|step)|(approve|confirm|tap|check|open)\b.{0,60}\b(phone|device|authenticator|app)\b/i;
   const SOLVED = "[name$='captcha-response'],[name='cf-turnstile-response']";
   const NO_LABEL = "Field";
@@ -162,8 +164,10 @@ function injected(): World {
     const [was, value] = [asked.get(el), value_of(el)];
     event.isTrusted && value === "" ? asked.delete(el) : was !== undefined && asked.set(el, { ...was, value });
   }, true);
-  const says_code = (text: string): boolean =>
-    CODE.test(text.normalize("NFKC").replaceAll("\u00ad", "").replace(/[\u2010-\u2015\u2212]/g, "-").replace(/\s+/g, " ").replace(OTHER_CODE, ""));
+  const says_code = (text: string): boolean => {
+    const said = text.normalize("NFKC").replaceAll("\u00ad", "").replace(/[\u2010-\u2015\u2212]/g, "-").replace(/\s+/g, " ").replace(OTHER_CODE, "");
+    return CODE.test(said) || CODE_ABROAD.test(said.replace(OTHER_ABROAD, ""));
+  };
   const is_box = (el: Element): el is HTMLInputElement => el instanceof HTMLInputElement && (el.maxLength === 1 || row.has(el));
   const takes_code = (el: Element): el is HTMLInputElement => el instanceof HTMLInputElement && ["text", "tel", "number", "password", ""].includes(el.type);
   const named_for_code = (el: Element): boolean => {
