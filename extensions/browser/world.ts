@@ -15,9 +15,9 @@ export type Scan = {
   marked: Rect | null;
 };
 
-export type Focus = { key: string; since: number; rect: Rect; full: boolean; field: boolean; inert: boolean };
+export type Focus = { key: string; since: number; rect: Rect; room: number; field: boolean; inert: boolean };
 
-type Place = { at: number; not_at: number; r: DOMRect | null };
+type Place = { at: number; not_at: number; r: DOMRect | null; shown: boolean };
 
 export type World = {
   scan: () => Scan;
@@ -53,12 +53,13 @@ function injected(): World {
   const TOUCH_MOST = 400;
   const BOXES = 4;
 
-  const keys = new WeakMap<Element, string>();
+  const keys = new WeakMap<Element, { key: string; type: string; label: string }>();
   const was_secret = new WeakSet<Element>();
   const stood = new Map<Element, Place[]>();
   const last_without = new WeakMap<Element, number>();
   let [count, until, marked]: [number, number, Element | null] = [0, 0, null];
   let touch: Element[] = [];
+  let left_out = new Set<Element>();
   let scanned_at = 0;
   let group: Element | null = null;
   let rows = new Set<Element>();
@@ -66,7 +67,7 @@ function injected(): World {
   let codes: Element[] = [];
   let came_at = performance.timeOrigin;
   let focused_at = came_at;
-  let focused: Element | null = null;
+  let focused: string | null = null;
 
   const rect = ({ x, y, width, height }: DOMRect): Rect => ({ x, y, w: width, h: height });
   const up = (el: Element): Element | null => el.parentElement ?? (el.getRootNode() instanceof ShadowRoot ? (el.getRootNode() as ShadowRoot).host : null);
@@ -85,8 +86,10 @@ function injected(): World {
   };
   const seen = (el: Element): boolean => {
     const { width, height, right, bottom } = el.getBoundingClientRect();
-    return width > 4 && height > 4 && right + scrollX > 0 && bottom + scrollY > 0 && el.checkVisibility({ opacityProperty: true, visibilityProperty: true });
+    return width > 4 && height > 4 && right + scrollX > 0 && bottom + scrollY > 0 && shows(el);
   };
+  const shows = (el: Element): boolean => el.checkVisibility({ opacityProperty: true, visibilityProperty: true });
+  const same = (p: DOMRect | null, q: DOMRect | null): boolean => p?.x === q?.x && p?.y === q?.y && p?.width === q?.width && p?.height === q?.height;
   const joined = (els: Element[]): Rect => {
     const rects = els.map((el) => el.getBoundingClientRect());
     const [x, y] = [Math.min(...rects.map((r) => r.left)), Math.min(...rects.map((r) => r.top))];
@@ -99,22 +102,6 @@ function injected(): World {
     }
     return at === document.documentElement || (at === document.body && !document.body.isContentEditable) ? null : at;
   };
-  focused = active();
-  // back in the same element with none between, it never left
-  const watch_focus = (): void => {
-    const now = active();
-    if (now !== null && now !== focused) {
-      [focused, focused_at] = [now, Date.now()];
-    }
-  };
-  addEventListener("focusin", watch_focus, true);
-  // gone back to, a page may be the one that was left, with its focus and all
-  window.addEventListener("pageshow", ({ persisted }) => persisted && ([came_at, focused_at] = [Date.now(), Date.now()]));
-  const key_of = (el: Element): string => {
-    const key = keys.get(el) ?? "k" + ++count;
-    keys.set(el, key);
-    return key;
-  };
   const kind_of = (el: Element): string => (el instanceof HTMLInputElement ? el.type : "text");
   const covered = (el: Element): boolean => {
     const style = getComputedStyle(el);
@@ -126,6 +113,31 @@ function injected(): World {
     return [el.getAttribute("aria-label"), by, labels, el.getAttribute("placeholder"), el.getAttribute("name"), "Field"].map((x) => (x ?? "").replace(/\s+/g, " ").trim()).find((x) => x !== "")?.slice(0, 100) ?? "";
   };
   const value_of = (el: Element): string => (el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement ? el.value : el instanceof HTMLSelectElement ? "" : el.textContent);
+  // a page may use one input for each of its steps: a field is what it asks for too, a password shown or not
+  const key_of = (el: Element): string => {
+    const was = keys.get(el);
+    const [type, label] = [kind_of(el).replace("password", "text"), label_of(el).replace(/\d+/g, "")];
+    if (was !== undefined && (!el.matches(FIELD) || (was.type === type && (was.label.includes(label) || label.includes(was.label))))) {
+      return was.key;
+    }
+    const key = "k" + ++count;
+    keys.set(el, { key, type, label });
+    return key;
+  };
+  const watch_focus = (at = Date.now()): void => {
+    const now = active();
+    const key = now === null ? null : key_of(now);
+    // back in the same field with none between, it never left
+    if (key !== null && key !== focused) {
+      [focused, focused_at] = [key, at];
+    }
+  };
+  watch_focus(came_at);
+  addEventListener("focusin", () => watch_focus(), true);
+  // a page that had the focus before has it in the same element when it comes back from another frame
+  window.addEventListener("focus", () => (focused_at = Date.now()));
+  // gone back to, a page may be the one that was left, with its focus and all
+  window.addEventListener("pageshow", ({ persisted }) => persisted && ([came_at, focused_at] = [Date.now(), Date.now()]));
   const says_code = (text: string): boolean =>
     CODE.test(text.normalize("NFKC").replaceAll("\u00ad", "").replace(/[\u2010-\u2015\u2212]/g, "-").replace(/\s+/g, " ").replace(OTHER_CODE, ""));
   const is_box = (el: Element): boolean => el instanceof HTMLInputElement && (el.maxLength === 1 || row.has(el));
@@ -183,12 +195,12 @@ function injected(): World {
 
   const record = (): void => {
     watch_focus();
-    const now = new Map([...touch, ...(group === null ? [] : [group])].filter((el) => el.isConnected).map((el) => [el, el.getBoundingClientRect()]));
+    const now = new Map([...touch, ...(group === null ? [] : [group])].filter((el) => el.isConnected).map((el) => [el, { r: el.getBoundingClientRect(), shown: shows(el) }]));
     for (const el of new Set([...stood.keys(), ...now.keys()])) {
-      const [r, places] = [now.get(el) ?? null, stood.get(el) ?? []];
-      const was = places.at(-1)?.r ?? null;
-      if (was?.x !== r?.x || was?.y !== r?.y || was?.width !== r?.width || was?.height !== r?.height) {
-        places.push({ at: Date.now(), not_at: was === null ? last_without.get(el) ?? 0 : Infinity, r });
+      const [{ r, shown }, places] = [now.get(el) ?? { r: null, shown: false }, stood.get(el) ?? []];
+      const was = places.at(-1);
+      if (was === undefined || was.shown !== shown || !same(was.r, r)) {
+        places.push({ at: Date.now(), not_at: (was?.r ?? null) === null ? last_without.get(el) ?? 0 : Infinity, r, shown });
         stood.set(el, places.slice(-PLACES_KEPT));
       }
     }
@@ -244,7 +256,10 @@ function injected(): World {
         needs.push({ kind: "approval", rect: drawn_in(document.body) });
       }
       const before = new Set(touch);
-      touch = [...new Set([...[FIELD, PRESS, TOUCH].flatMap((css) => all(css)).filter(seen), ...drawn.flatMap((el) => [...el.querySelectorAll("*")])])].slice(0, TOUCH_MOST);
+      const touched = all(TOUCH);
+      const every = [...new Set([...[...all(FIELD), ...all(PRESS), ...touched, ...all("a *")].filter(seen), ...drawn.flatMap((el) => [...el.querySelectorAll("*")]), ...touched])];
+      touch = every.slice(0, TOUCH_MOST);
+      left_out = new Set(every.slice(TOUCH_MOST));
       touch.forEach((el) => before.has(el) || last_without.set(el, scanned_at));
       scanned_at = Date.now();
       const near = marked !== null && marked.isConnected && seen(marked) ? rect(marked.getBoundingClientRect()) : null;
@@ -267,13 +282,17 @@ function injected(): World {
       if (came_at > seen_at) {
         return null;
       }
-      const contains = (r: DOMRect | null | undefined): r is DOMRect => r !== null && r !== undefined && x >= r.left && x <= r.right && y >= r.top && y <= r.bottom;
-      const place_then = (places: Place[]) => places.findLast((p) => p.at <= seen_at)?.r;
+      const contains = (r: DOMRect | null): r is DOMRect => r !== null && x >= r.left && x <= r.right && y >= r.top && y <= r.bottom;
+      const place_then = (places: Place[]) => places.findLast((p) => p.at <= seen_at);
       // what is new on a page is drawn before a scan knows it
-      const place_maybe = (places: Place[]) => places.find((p) => p.at > seen_at && p.not_at < seen_at)?.r;
+      const place_maybe = (places: Place[]) => places.find((p) => p.at > seen_at && p.not_at < seen_at);
+      const stood_so = (el: Element, places: Place[], holds_it: (r: DOMRect | null) => boolean): boolean =>
+        [place_then(places), place_maybe(places)].some((p) => p !== undefined && p.shown === shows(el) && holds_it(p.r));
+      // what is drawn of a link, or takes its taps, may lie outside its box
+      const stands = (el: Element, places: Place[]): boolean => el.isConnected && stood_so(el, places, (r) => same(r, el.getBoundingClientRect()));
       const was_elsewhere = (el: Element): boolean => {
         const places = stood.get(el);
-        return places === undefined ? touch.length < TOUCH_MOST && scanned_at > seen_at : !contains(place_then(places)) && !contains(place_maybe(places));
+        return places === undefined ? !left_out.has(el) && scanned_at > seen_at : !stands(el, places) && !stood_so(el, places, contains);
       };
       const reached = (el: Element | null, to: Point): (Point & { frame: boolean }) | null => {
         const over = at_point(to);
@@ -288,14 +307,15 @@ function injected(): World {
             return null;
           }
         }
-        return { ...to, frame: el instanceof HTMLIFrameElement };
+        return { ...to, frame: over instanceof HTMLIFrameElement };
       };
       const under = [place_then, place_maybe].map((place) => [...stood].flatMap(([el, places]): Array<[Element, DOMRect]> => {
-        const r = place(places);
-        return contains(r) ? [[el, r]] : [];
+        const p = place(places);
+        return p?.shown === shows(el) && contains(p.r) ? [[el, p.r]] : [];
       }).sort(([, p], [, q]) => p.width * p.height - q.width * q.height)).flat();
-      if (under.length === 0) {
-        return reached(null, { x, y });
+      const here = under.every(([el]) => stands(el, stood.get(el) ?? [])) ? reached(null, { x, y }) : null;
+      if (here !== null || under.length === 0) {
+        return here;
       }
       // one of them may have been behind the others
       for (const [el, was] of under) {
@@ -333,7 +353,7 @@ function injected(): World {
     },
 
     aim: (key) => {
-      const el = all(FIELD).find((x) => keys.get(x) === key);
+      const el = all(FIELD).find((x) => key_of(x) === key);
       if (el === undefined || !(el instanceof HTMLElement)) {
         return false;
       }
@@ -362,11 +382,11 @@ function injected(): World {
       const field = el.matches(FIELD);
       // one that can't have the focus itself has a closed component in it that does
       const inert = !field && !el.localName.includes("-") && (el.hasAttribute("tabindex") || (el instanceof HTMLElement && el.tabIndex >= 0));
-      return { key: key_of(el), since: focused_at, rect: rect(el.getBoundingClientRect()), full: el instanceof HTMLInputElement && el.value.length === el.maxLength, field, inert };
+      return { key: key_of(el), since: focused_at, rect: rect(el.getBoundingClientRect()), room: el instanceof HTMLInputElement ? el.maxLength - el.value.length : -1, field, inert };
     },
 
     fill: (key, origin, value, user) => {
-      const el = all("input[type=password]").find((x) => keys.get(x) === key);
+      const el = all("input[type=password]").find((x) => key_of(x) === key);
       if (location.origin !== origin || !(el instanceof HTMLInputElement) || !seen(el)) {
         return false;
       }

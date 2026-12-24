@@ -71,6 +71,10 @@ export function pages() {
             knows: [form, "e.onkeydown=(ev)=>{if(ev.key==='Enter'){setTimeout(()=>p.focus(),100);setTimeout(()=>e.focus(),1500)}}"],
             shifts: [(url.searchParams.has("links") ? "<a href='#'>Go</a> ".repeat(450) : "") + "<div style='position:absolute;inset:0;background:#fff'><form onsubmit='return false'><p id=why></p>" + form.slice(form.indexOf("<label>")) + "</div>", "later(()=>{why.style.height=p.getBoundingClientRect().y-e.getBoundingClientRect().y+'px'})"],
             busy: [form, "later(()=>{e.focus();fetch('/did?tap=busy');const till=Date.now()+700;while(Date.now()<till);})"],
+            answers: ["<iframe id=r style='width:300px;height:60px'></iframe>" + form, "r.srcdoc='<input id=c>';r.onload=()=>r.contentDocument.getElementById('c').focus();window.far={get value(){return r.contentDocument?.getElementById('c')?.value}};later(()=>r.contentDocument.getElementById('c').focus())"],
+            one: ["<form onsubmit='return false'><label><span>Password</span><input id=e type=password></label><input id=p hidden></form>", "e.oninput=()=>{e.oninput=null;setTimeout(()=>{document.querySelector('span').textContent='Email';e.type='email';e.value='';fetch('/did?tap=changed')},1500)}"],
+            one_code: ["<form onsubmit='return false'><label><span>Code</span><input id=e></label><input id=p hidden></form>", "e.oninput=()=>{e.oninput=null;setTimeout(()=>{document.querySelector('span').textContent='Email';e.value='';fetch('/did?tap=changed')},1500)}"],
+            just: [form, "p.onkeyup=()=>{p.onkeyup=null;e.focus()}"],
             checks: [form, "e.onblur=()=>{e.onblur=null;setTimeout(()=>e.focus(),500)}"],
           }[how] ?? [form, "later(()=>e.focus())"];
           return PAGE("Leaves", body + "<script>const later=(go)=>queueMicrotask(()=>{(window.h?.shadowRoot??document).querySelectorAll('input')[1].addEventListener('input',()=>setTimeout(go,1500),{once:true})});" + script + ";" + says(how === "shadow" ? "[e.value,p.value,''].join('|')" : "[window.e.value,window.p.value,window.far?.value].join('|')") + "</script>");
@@ -79,6 +83,16 @@ export function pages() {
         case "/focuses": {
           const [heading, field] = url.searchParams.get("how") === "date" ? ["<h1>Born</h1>", "<label>Born<input type=date id=to></label>"] : ["<h1 id=to tabindex=-1>Go on</h1>", ""];
           return PAGE("Focuses", "<div id=all><form onsubmit='return false'><label>Name<input id=n></label><label>PIN<input></label></form></div><script>n.onkeydown=(ev)=>{ev.key==='Enter'&&setTimeout(()=>{all.innerHTML=" + JSON.stringify(heading + "<div style='height:60px'></div><form>" + field + "<label>Password<input id=p type=password></label><button>Join</button></form>") + ";document.forms[0].onsubmit=(e)=>{e.preventDefault();fetch('/did?tap='+[to.value,p.value].join('|'))};to.focus()},1500)}</script>");
+        }
+        case "/targets": {
+          const did = (what: string) => "\"fetch('/did?tap=" + what + "');return false\"";
+          const spot = (top: number, what: string, inner: string) => "<div id=" + what + " style='position:absolute;left:20px;top:" + top + "px;width:200px;height:60px'>" + inner + "</div>";
+          return PAGE("Targets", "<style>body{margin:0;height:640px;position:relative}.more::after{content:'';position:absolute;inset:0}</style><form style='position:absolute;top:0'><label>Password<input id=p type=password></label></form>"
+            + spot(100, "picture", "<a href='#' onclick=" + did("picture") + "><img alt='' src=\"data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' width='60' height='60'/>\"></a>")
+            + spot(200, "tick", "<input type=checkbox style='opacity:0;width:60px;height:60px;margin:0' onclick=" + did("tick") + ">")
+            + spot(300, "card", "<a href='#' class=more onclick=" + did("card") + ">Read</a>")
+            + spot(400, "late", "<button type=button style='width:200px;height:60px;margin:0;opacity:0' onclick=" + did("late") + ">Delete it all</button>")
+            + "<script>p.oninput=()=>setTimeout(()=>{picture.style.top='500px';late.firstChild.style.opacity=1},500)</script>");
         }
         case "/opens": return PAGE("Opens", "<form onsubmit='return false'><label>Email<input id=e autofocus></label><label>Password<input type=password></label><button onmousedown='event.preventDefault()' onclick=\"" + (url.searchParams.has("tab") ? "window.open('/opened?tab')" : "location='/opened'") + "\">Go on elsewhere</button></form><button style='position:fixed;inset:0;height:100%;margin:0;z-index:-1' onclick=\"fetch('/did?tap=deleted')\">Delete it all</button><script>e.oninput=()=>fetch('/did?tap='+e.value)</script>");
         case "/opened": return PAGE("Opened", "<form onsubmit='return false'><label>Pass phrase<input id=p type=password></label></form><script>p.oninput=()=>{p.oninput=null;setTimeout(()=>" + (url.searchParams.has("tab") ? "close()" : "history.back()") + ",1200)}</script>");

@@ -570,6 +570,45 @@ test.concurrent("the rest of a password lands in no other field of a page slow t
   expect(site.did.at(-1)).toBe("|Hun|");
 });
 
+test.concurrent("the rest of a password lands in no field in a frame that had the focus before", async () => {
+  const { b, site } = await joining("/leaves?how=answers");
+  b.act("full");
+  await until("the frame's field in focus", () => b.live().spots.some((f) => f.label === "Field" && f.focused));
+  const { key, x, y, w, h } = b.spot("Password");
+  b.input({ $: "tap", x: x + w / 2, y: y + h / 2, run: "1", spot: key });
+  await until("the password in focus", () => b.spot("Password").focused);
+  await b.sees();
+  const n = b.n();
+  b.input_on(n, ...letters("1", key, "Hun"));
+  await until("the frame's field in focus again", () => b.live().spots.some((f) => f.label === "Field" && f.focused));
+  b.input_on(n, ...letters("1", key, "ter2"));
+  await until("the card to say so", () => JSON.stringify(b.card()).includes("What you type now goes nowhere. Choose a field to go on."));
+  await Bun.sleep(300);
+  expect(site.did.at(-1)).toBe("|Hun|");
+});
+
+for (const [how, label, first, rest] of [["one", "Password", "Hun", "ter2"], ["one_code", "Code", "K7Q", "XPB"]] as const) {
+  test.concurrent("the rest of a " + label.toLowerCase() + " stays out of what its input asks for next, before the picture shows it", async () => {
+    const { b, site } = await joining("/leaves?how=" + how);
+    const [n, { key }] = [b.n(), b.spot(label)];
+    b.input_on(n, ...letters("1", key, first));
+    await until("the input to ask for another thing", () => site.did.includes("changed"));
+    b.input_on(n, ...letters("1", key, rest));
+    await until("the card to say so", () => JSON.stringify(b.card()).includes("What you type now goes nowhere. Choose a field to go on."));
+    await Bun.sleep(300);
+    expect(site.did.at(-1)).toBe("||");
+  });
+}
+
+test.concurrent("the rest of a password lands in no other field, though its page moves there just as a letter is typed", async () => {
+  const { b, site } = await joining("/leaves?how=just");
+  const { key } = b.spot("Password");
+  b.input(...letters("1", key, "Hunter2"));
+  await until("the card to say so", () => JSON.stringify(b.card()).includes("What you type now goes nowhere. Choose a field to go on."));
+  await Bun.sleep(300);
+  expect(site.did.at(-1)).toBe("|H|");
+});
+
 test.concurrent("a password lands in no field that took its place after the picture, though the card names it already", async () => {
   const { b, site } = await joining("/leaves?how=swaps");
   const [n, { key, x, y, w, h }] = [b.n(), b.spot("Password")];
@@ -680,6 +719,26 @@ test.concurrent("a tap on plain text presses no button that came there after the
   b.input_on(n, { $: "tap", x: 0.5, y: 0.97 });
   await Bun.sleep(400);
   expect(site.did).toEqual([]);
+});
+
+test.concurrent("a tap reaches what takes it, wherever its box is, follows it, and presses nothing that wasn't to be seen", async () => {
+  const { b, site } = await joining("/targets");
+  b.act("full");
+  await until("the full page", () => b.live().height === 640);
+  await b.sees();
+  const n = b.n();
+  const tap = (x: number, y: number) => b.input_on(n, { $: "tap", x: x / b.live().width, y: y / 640 });
+  for (const [k, [what, x, y]] of ([["picture", 50, 130], ["tick", 50, 230], ["card", 180, 345]] as const).entries()) {
+    tap(x, y);
+    await until("the tap on the " + what, () => site.did.length > k);
+  }
+  b.input(...letters("1", b.spot("Password").key, "x"));
+  await Bun.sleep(1500);
+  tap(50, 430);
+  tap(50, 130);
+  await until("the tap on what has moved", () => site.did.length > 3);
+  await Bun.sleep(300);
+  expect(site.did).toEqual(["picture", "tick", "card", "picture"]);
 });
 
 test.concurrent("a button on a picture that stands still is pressed, whatever moves elsewhere on the page", async () => {

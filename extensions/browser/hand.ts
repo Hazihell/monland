@@ -617,7 +617,8 @@ export class Hand {
     }
     const into = await this.focus();
     const field = await this.typed_field(into);
-    if (into !== null && !this.user_knows(into, field?.secret === true, n, input)) {
+    const to_secret = field?.secret === true && (field.kind !== "password" || !field.readable);
+    if (into !== null && !this.user_knows(into, to_secret, n, input)) {
       this.run.lost = true;
       return;
     }
@@ -638,14 +639,14 @@ export class Hand {
       this.pressing = false;
       this.presses++;
     }
-    const now = input.$ === "text" && field !== undefined ? await this.page_moves(field) : input.$ === "key" && input.key.endsWith("Tab") ? await this.focus() : null;
-    this.user_is_at(now);
+    const fills = field?.may_move_on === true || (into !== null && into.room > 0 && letters.length >= into.room);
+    this.user_is_at(fills && letters.length > 0 ? await this.page_moves(field?.key) : input.$ === "key" && input.key.endsWith("Tab") ? await this.focus() : null);
   }
 
-  private async page_moves({ key, may_move_on }: Placed): Promise<Focused | null> {
+  private async page_moves(from: string | undefined): Promise<Focused | null> {
     const till = Date.now() + MOVE_MS;
     let into = await this.focus();
-    while (into?.key === key && (may_move_on || into.full) && Date.now() < till) {
+    while (into?.key === from && Date.now() < till) {
       await Bun.sleep(5);
       into = await this.focus();
     }
