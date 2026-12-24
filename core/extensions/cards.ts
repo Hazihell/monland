@@ -41,8 +41,8 @@ export namespace Cards {
     if (JSON.stringify(card).length > SIZE) {
       return "A card is " + SIZE / 2 ** 10 + " KB at most.";
     }
-    if (was === undefined && [...OPEN.values()].filter((o) => o.extension === extension).length >= MOST) {
-      return "It has " + MOST + " cards open already.";
+    if (was === undefined && [...OPEN.values()].filter((o) => o.extension === extension && o.mon === mon).length >= MOST) {
+      return "It has " + MOST + " cards open in this chat already.";
     }
     const since = waited ? was.since : Date.now();
     OPEN.set(key(extension, card.key), was === undefined ? { no: ++OPENED, since, extension, mon, card, send, frame: null, asked: false, waits: new Set(), taken: new Map() } : Object.assign(was, { since, mon, card }));

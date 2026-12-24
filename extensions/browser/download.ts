@@ -10,7 +10,7 @@ export namespace Download {
 
   async function show(text: string, blocks: Array<{ $: "progress"; label: string; done: number; total: number }> = []): Promise<void> {
     const [mon] = mons;
-    await request({ $: "card", mon, card: { key: CARD, title: "Download a browser?", waits: !busy, blocks: [
+    await request({ $: "card", mon, card: { key: CARD, title: "Download a browser?", waits: !busy, folded: false, blocks: [
       { $: "text", text }, ...blocks,
       ...(busy ? [] : [{ $: "buttons" as const, buttons: [{ action: "download", label: "Download", look: "main" as const }, { action: "no", label: "No", look: "plain" as const }] }]),
     ] } });

@@ -368,6 +368,18 @@ test("a card that comes to need the user notifies them once, one shown before to
   expect(waits()).toEqual([]);
 });
 
+test("an extension has ten cards at most in a chat, each chat its own ten", async () => {
+  await installed("many");
+  const other = mon_id("m2");
+  TOOLS.mons.set(other, TOOLS.mons.get(M) ?? (() => { throw new Error("no mon"); })());
+  const put = (mon: string, n: number) => says("many", { $: "card", mon, card: { key: mon + n, title: "Card", blocks: [] } });
+  for (let n = 0; n < 10; n++) {
+    expect(await put("m", n)).toMatchObject({ ok: true });
+  }
+  expect(await put("m", 10)).toMatchObject({ ok: false, why: "It has 10 cards open in this chat already." });
+  expect(await put("m2", 0)).toMatchObject({ ok: true });
+});
+
 test("a card is shown in its mon's chat until taken away or its process ends; its buttons and fields reach the extension", async () => {
   await installed("carded", (m) => m.settings.forEach((f) => f.key === "watcher" && (f.def = "m")));
   const blocks = [{ $: "inputs", fields: [{ $: "text", key: "code", label: "Code" }] }, { $: "buttons", buttons: [{ action: "go", label: "Go" }] }];

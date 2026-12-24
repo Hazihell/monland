@@ -45,7 +45,7 @@ async function says(k: Monland, id: string, line: FromExtension, waits = true): 
 }
 
 async function shows(k: Monland, id: string, card: Partial<Card> & Pick<Card, "blocks">): Promise<void> {
-  await says(k, id, { $: "card", id: "r", mon: k.mon as MonId, card: { key: "c", title: "Card of " + id, waits: false, ...card } });
+  await says(k, id, { $: "card", id: "r", mon: k.mon as MonId, card: { key: "c", title: "Card of " + id, waits: false, folded: false, ...card } });
 }
 
 function did(k: Monland, id: string): unknown[] {
@@ -365,6 +365,29 @@ test.concurrent("a live picture takes taps, drags, scrolls and typed text, each 
   await k.api("POST", "/api/extensions/viewer/cards/c/input", { frame: "1.1", inputs: [{ $: "tap", x: 0, y: 0 }] });
   await Bun.sleep(500);
   expect(asked).toBe(0);
+  await k.kill();
+});
+
+test.concurrent("a folded card is a line with its title until the user opens it, and its picture is asked for only while it is open", async () => {
+  const k = await Monland.up();
+  await installed(k, "viewer", { watcher: k.mon });
+  const page = await open(k, "/m/" + k.mon);
+  const asked: string[] = [];
+  page.on("request", (req) => req.url().includes("/picture") && asked.push(req.url()));
+  await shows(k, "viewer", { title: "Browsing example.com", folded: true, blocks: [{ $: "live", width: 400, height: 300, takes: [], spots: [] }, { $: "buttons", buttons: [{ action: "go", label: "Go", look: "plain" }] }] });
+  const [line, card] = [page.getByRole("button", { name: "Browsing example.com" }), page.getByRole("group", { name: "Browsing example.com", exact: true })];
+  await line.waitFor();
+  await Bun.sleep(500);
+  expect([asked.length, await card.getByRole("button", { name: "Go" }).count(), (await card.boundingBox())?.height ?? 0]).toEqual([0, 0, expect.closeTo(46, -1)]);
+  await press(line);
+  await card.locator("img").waitFor();
+  await press(card.getByRole("button", { name: "Go" }));
+  await until("the button's act", async () => await said(k, '[Extension viewer] go {}') === 1);
+  await press(line);
+  await card.locator("img").waitFor({ state: "detached" });
+  const before = asked.length;
+  await Bun.sleep(1000);
+  expect(asked.length - before).toBe(0);
   await k.kill();
 });
 

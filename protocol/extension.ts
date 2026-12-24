@@ -67,6 +67,7 @@ const CARD = z.object({
   key    : KEY,
   title  : LINE,
   waits  : z.boolean().default(false),
+  folded : z.boolean().default(false),
   blocks : z.array(BLOCK).max(30).refine((all) => all.filter((b) => b.$ === "live").length < 2, "a card has one live picture at most").refine((all) => unique(all.flatMap((b) => (b.$ === "inputs" ? b.fields.map((f) => f.key) : []))), "two fields of a card have one key"),
 });
 export type Card = z.infer<typeof CARD>;

@@ -65,7 +65,7 @@ You send:
   - `save { id, name, value, guarded }`: keep a secret, encrypted. `read { id, name, mon, call?, why }`: get it back as `value`; a guarded one asks the user first: keep passwords guarded. `forget { id, name }`.
 - `frame { card, n, type, data }`: a card's live picture (image/jpeg, image/png or image/webp, in base64), n one more each time. One for each `next`, the first at once.
 
-A card: `{ key, title, waits?, blocks }`; waits: true when it needs the user, who is notified. At most 10 cards of 64 KB. Its blocks:
+A card: `{ key, title, waits?, folded?, blocks }`; waits: true when it needs the user, who is notified; folded: true for one the user may want but needn't see, which is a line with its title until they open it, and asks for its live picture only then. At most 10 cards of 64 KB in a chat. Its blocks:
 
 - `{ $: "text", text }` in markdown; `{ $: "progress", label, done, total }`
 - `{ $: "inputs", fields }`, as settings; `{ $: "buttons", buttons: [{ action, label, look: "main" | "plain" | "danger" }] }`
