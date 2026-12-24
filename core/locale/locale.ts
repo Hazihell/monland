@@ -8,12 +8,13 @@ const FILE = DATA_DIR + "/locale.json";
 const TOLD: z.ZodType<Told> = z.object({ languages: z.array(z.string()), zone: z.string() });
 
 const LANGUAGES = 10;
+const LANGUAGE_MOST = 35;
 
 let changed = (): void => {};
 
 function languages_in(text: string): string[] | null {
   try {
-    return Intl.getCanonicalLocales(text.split(",").slice(0, LANGUAGES));
+    return Intl.getCanonicalLocales(text.split(",").filter((tag) => tag.length <= LANGUAGE_MOST).slice(0, LANGUAGES));
   } catch {
     return null;
   }

@@ -67,6 +67,16 @@ function refusal(status: number): string[] {
     : status >= 400 ? ["The site answered with status " + status + "."] : [];
 }
 
+function languages_in(text: string): string[] {
+  const names = new Intl.DisplayNames("en", { type: "language", fallback: "none" });
+  const all = Intl.getCanonicalLocales(text.split(",").map((tag) => tag.trim()));
+  const unknown = all.find((tag) => names.of(tag) === undefined);
+  if (unknown !== undefined) {
+    throw new Error("no language has the tag " + unknown);
+  }
+  return all;
+}
+
 function locale(): Locale {
   const { languages, zone, user } = settings;
   try {
@@ -74,7 +84,7 @@ function locale(): Locale {
       throw new Error("a time zone goes by its name, not by " + zone);
     }
     return {
-      languages : languages === "" ? user.languages : Intl.getCanonicalLocales(languages.split(",").map((tag) => tag.trim())),
+      languages : languages === "" ? user.languages : languages_in(languages),
       zone      : zone === "" ? user.zone : new Intl.DateTimeFormat("en", { timeZone: zone }).resolvedOptions().timeZone,
     };
   } catch (err) {

@@ -142,11 +142,14 @@ async function http(req: Request, server: Bun.Server<Sock["data"]>, tools: Tools
       const q    = new URL(req.url).searchParams;
       const link = { login: Owner.login_of(req), wire: q.get("wire") };
       const host = q.get("device");
-      host === null && Locale.told(q.get("languages"), q.get("zone"));
       const data: Sock["data"] = host === null
         ? { ...link, $: "page", mon: q.get("mon") ?? "", seen: new Set(), active: 0 }
         : { ...link, $: "device", tab: q.get("tab") ?? "", host, device: null, work: q.get("work") ?? "~/.monland/work", scratch: q.get("scratch"), shell: q.get("shell") === "PowerShell" ? "PowerShell" : null, joined: Date.now() };
-      return server.upgrade(req, { data }) ? undefined : new Response("upgrade failed", { status: 400 });
+      if (!server.upgrade(req, { data })) {
+        return new Response("upgrade failed", { status: 400 });
+      }
+      host === null && Locale.told(q.get("languages"), q.get("zone"));
+      return undefined;
     }
     return route === undefined ? new Response("not found", { status: 404 }) : await route.run(req, p, tools);
   } catch (err) {

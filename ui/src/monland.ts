@@ -67,6 +67,8 @@ const PAGE = document.documentElement.dataset;
 const v = View.view_new(MON.exec(location.pathname)?.[1] ?? localStorage.getItem(LAST) ?? PAGE.first ?? "");
 
 // the chat on screen, counted read by the server while the window has focus
+const LOCALE = { told: false };
+
 const SEEN = { mon: null as string | null, at: 0, on: false, ws: null as WebSocket | null };
 
 export const useMonland = create<Monland>(() => ({ signed: "unknown", mon: v.mon, loaded: false, greeted: false, offline: false, team: [], rows: [], tail: [], stoppable: false, mood: "idle", timers: [], todo: [], jobs: [], cards: [], talk: null, knobs: [], mcp: [], skills: [], hearing: false, importing: null, banner: null, intro: localStorage.getItem(INTRO) === null && !new URLSearchParams(location.search).has("skip"), welcome: false }));
@@ -195,7 +197,13 @@ function seen(): void {
   [SEEN.ws, SEEN.on, SEEN.at] = [ws, on, Date.now()];
 }
 
+// on a link after one that was lost, another device may have been opened since
+function locale_query(): string {
+  return LOCALE.told ? "" : "&" + String(new URLSearchParams({ languages: navigator.languages.join(), zone: Intl.DateTimeFormat().resolvedOptions().timeZone }));
+}
+
 function hear(msg: Server): void {
+  LOCALE.told = true;
   // the server took no part in the link: a page older than it loads again
   // once nothing is lost by it, and says so meanwhile
   if (msg.$ === "error" && v.refused !== null) {
@@ -460,7 +468,7 @@ export async function boot(go: (url: string) => void): Promise<void> {
   push_clear();
   [v.down, v.woke] = [Date.now(), Date.now()];
   View.link_open(v, {
-    open : (query) => new WebSocket(location.origin.replace(/^http/, "ws") + "/ws" + query + "&" + String(new URLSearchParams({ languages: navigator.languages.join(), zone: Intl.DateTimeFormat().resolvedOptions().timeZone }))),
+    open : (query) => new WebSocket(location.origin.replace(/^http/, "ws") + "/ws" + query + locale_query()),
     post : (query, body) => api("/api/act", { query, init: { method: "POST", body: body as BodyInit } }),
     hear,
     lost,

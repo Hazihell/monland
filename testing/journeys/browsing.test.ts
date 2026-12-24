@@ -199,8 +199,18 @@ for (const boxes of Object.keys(BOXES)) {
 test.concurrent("a page is told the languages and time zone of the device the user has the app open on", async () => {
   const [k, site, t] = [await Monland.up(), pages(), tag()];
   await up(k);
-  await phone(k, k.mon, { locale: "de-CH", timezoneId: "Asia/Tokyo" });
-  await until("the app connected", () => fs.existsSync(k.dir + "/locale.json"));
+  const kept = () => (fs.existsSync(k.dir + "/locale.json") ? fs.readFileSync(k.dir + "/locale.json", "utf8") : "");
+  const other = await phone(k, k.mon, { locale: "pt-BR", timezoneId: "America/Bahia" });
+  await until("the first device", () => kept().includes("pt-BR"));
+  const last = await phone(k, k.mon, { locale: "de-CH", timezoneId: "Asia/Tokyo" });
+  await until("the second device", () => kept().includes("de-CH"));
+  await last.close();
+  const again = other.waitForEvent("websocket", { predicate: async (ws) => await ws.waitForEvent("framereceived").then(() => true, () => false), timeout: 30000 });
+  await k.kill();
+  await k.start();
+  await again;
+  expect(kept()).toContain("de-CH");
+  await up(k);
   await does(t, ["open", { url: site.at + "/locale" }]);
   await k.tell(t);
   await until("page, frame and worker", () => site.did.length === 3);

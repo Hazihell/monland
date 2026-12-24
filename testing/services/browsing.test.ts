@@ -729,7 +729,9 @@ test.concurrent("the marks of typed passwords can't be read without the vault, a
 test.concurrent("a field that asks for a code in other words is the user's to fill in", async () => {
   const site = pages();
   await using b = await Browser.up();
-  for (const [asks, needs] of [["PIN", true], ["The 6 digits we sent you", true], ["Enter the 6-digit number", true], ["digits", true], ["Number shown in your authenticator", true], ["Shop number", false], ["PIN code of your area", false]] as const) {
+  for (const [asks, needs] of [["PIN", true], ["The 6 digits we sent you", true], ["Enter the 6-digit number", true], ["digits", true], ["Number shown in your authenticator", true], ["Shop number", false], ["PIN code of your area", false],
+    ["Código de verificação", true], ["Digite o código", true], ["Os 4 dígitos que enviamos", true], ["Token", true], ["Código de seguridad", true], ["Codice di accesso", true], ["Bestätigungscode", true], ["Verificatiecode", true], ["Kod weryfikacyjny", true], ["Engångskod", true], ["Doğrulama kodu", true], ["Vahvistuskoodi", true], ["Код из СМС", true], ["Κωδικός επαλήθευσης", true], ["认证验证码", true], ["確認コード", true], ["인증번호", true], ["رمز التحقق", true], ["קוד אימות", true],
+    ["Código postal", false], ["Código do produto", false], ["Código de barras", false], ["Cupom de desconto", false], ["Codice fiscale", false], ["Kod pocztowy", false], ["Rabattkod", false], ["Posta kodu", false], ["Промокод", false], ["Код города", false], ["Kodak", false], ["Gutscheincode", false], ["レコード", false]] as const) {
     expect([asks, (await b.call("open", { url: site.at + "/pin?asks=" + encodeURIComponent(asks) })).text.includes("needs_user")]).toEqual([asks, needs]);
   }
 });
@@ -1809,11 +1811,12 @@ test.concurrent("a page is told the user's languages and time zone, or those set
   expect(await told()).toEqual(everywhere("de-CH,de,en de-CH,de,en de Asia/Tokyo -540"));
   await set("fr-fr, fr", "America/Bogota");
   expect(await told()).toEqual(everywhere("fr-FR,fr fr-FR,fr fr America/Bogota 300"));
-  for (const zone of ["Bogota", "-05:00"]) {
+  for (const [languages, zone, wrong] of [["", "Bogota", "Bogota"], ["", "-05:00", "-05:00"], ["French", "", "french"], ["fr, Portuguese (BR)", "", "Portuguese (BR)"]]) {
     await set("", "UTC");
     await b.call("open", { url: site.at + "/home" });
-    await set("", zone);
-    expect(await b.call("open", { url: site.at + "/home" })).toMatchObject({ fail: true, text: expect.stringMatching("Time zone in the extension's settings: .*" + zone) as string });
+    await set(languages, zone);
+    const { text, fail } = await b.call("open", { url: site.at + "/home" });
+    expect([text.includes("settings: ") && text.includes(wrong), fail]).toEqual([true, true]);
   }
 }, 40000);
 
