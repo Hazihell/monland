@@ -588,8 +588,8 @@ test.concurrent("the rest of a password lands in no field in a frame that had th
   expect(site.did.at(-1)).toBe("|Hun|");
 });
 
-for (const [how, label, first, rest] of [["one", "Password", "Hun", "ter2"], ["one_code", "Code", "K7Q", "XPB"]] as const) {
-  test.concurrent("the rest of a " + label.toLowerCase() + " stays out of what its input asks for next, before the picture shows it", async () => {
+for (const [how, label, first, rest] of [["one", "Password", "Hun", "ter2"], ["one_bare", "Field", "Hun", "ter2"], ["one_code", "Code", "K7Q", "XPB"]] as const) {
+  test.concurrent("the rest of a " + label.toLowerCase() + " stays out of what its input asks for next, before the picture shows it (" + how + ")", async () => {
     const { b, site } = await joining("/leaves?how=" + how);
     const [n, { key }] = [b.n(), b.spot(label)];
     b.input_on(n, ...letters("1", key, first));
@@ -740,6 +740,63 @@ test.concurrent("a tap reaches what takes it, wherever its box is, follows it, a
   await until("the tap on what has moved", () => site.did.length > 3);
   await Bun.sleep(300);
   expect(site.did).toEqual(["picture", "tick", "card", "picture"]);
+});
+
+test.concurrent("what lay behind a dialog takes no tap and no letter made on the picture with the dialog", async () => {
+  const { b, site } = await joining("/covers");
+  b.act("full");
+  await until("the full page", () => b.live().height === 640 && b.live().spots.some((f) => f.label === "Password"));
+  await b.sees();
+  const [n, { key, x, y, w, h }] = [b.n(), b.spot("Password")];
+  b.input_on(n, ...letters("1", b.spot("Email").key, "a"));
+  await until("the dialog closed", () => !b.live().spots.some((f) => f.label === "Password"));
+  b.input_on(n, { $: "tap", x: 160 / b.live().width, y: 300 / 640 });
+  b.input_on(n, { $: "tap", x: x + w / 2, y: y + h / 2, run: "2", spot: key }, ...letters("2", key, "Hunter2"));
+  await until("the card to say so", () => JSON.stringify(b.card()).includes("What you type now goes nowhere. Choose a field to go on."));
+  await Bun.sleep(300);
+  expect(site.did).toEqual([]);
+});
+
+test.concurrent("a tap on words that stand where they stood goes to them, though the form around them has grown", async () => {
+  const { b, site } = await joining("/grows");
+  b.act("full");
+  await until("the full page", () => b.live().height === 640);
+  await b.sees();
+  const n = b.n();
+  b.input_on(n, ...letters("1", b.spot("Password").key, "x"));
+  await Bun.sleep(1200);
+  b.input_on(n, { $: "tap", x: 100 / b.live().width, y: 195 / 640 });
+  await until("the tap", () => site.did.length > 0);
+  expect(site.did).toEqual(["terms"]);
+});
+
+test.concurrent("typing goes on in a field whose placeholder turns", async () => {
+  const { b, site } = await joining("/turning");
+  const { key } = b.spot("Email");
+  b.input(...letters("1", key, "a"));
+  await until("the letter typed", () => site.did.includes("a"));
+  const n = b.n();
+  await until("the placeholder turned", () => site.did.includes("turned"));
+  await Bun.sleep(100);
+  b.input_on(n, ...letters("1", key, "nn"));
+  await until("the rest typed", () => site.did.at(-1) === "ann");
+});
+
+test.concurrent("a password shown by another input in the place of its own stays hidden from the mon", async () => {
+  const { b, site } = await joining("/eye");
+  b.act("full");
+  await until("the full page", () => b.live().height === 640);
+  await b.sees();
+  b.input({ $: "tap", x: 100 / b.live().width, y: 430 / 640 });
+  const was = b.spot("Password").key;
+  await until("the other input", () => b.spot("Password").key !== was && b.spot("Password").focused);
+  await b.sees();
+  b.input(...letters("1", b.spot("Password").key, "Hunter2"));
+  await until("the letters typed", () => site.did.length === 7);
+  b.act("back");
+  await until("the card gone", () => b.cards.size === 0);
+  expect((await b.call("read")).text).toContain("[hidden]");
+  expect((await b.call("read")).text).not.toContain("Hunter2");
 });
 
 test.concurrent("a button on a picture that stands still is pressed, whatever moves elsewhere on the page", async () => {

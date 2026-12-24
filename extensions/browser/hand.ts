@@ -480,10 +480,11 @@ export class Hand {
       void down.catch(() => {});
       await mouse("mouseReleased", at);
       const into = await this.focus();
-      const landed = into !== null && (into.since >= since || into.key === input.spot || (input.spot === undefined && has(into.rect, at)));
+      const named = into?.key === input.spot ? undefined : (await look(tab))?.fields.find((f) => f.key === input.spot && has(f.rect, at));
+      const landed = into !== null && (into.key === input.spot || ((input.spot === undefined || named !== undefined) && into.since >= since) || (input.spot === undefined && has(into.rect, at)));
       landed && this.user_is_at(into);
-      const named = this.seen?.fields.find((f) => f.key === input.spot && has(f.rect, at));
-      this.run = { id: input.run, lost: !landed && input.spot !== undefined && (named === undefined || !(await this.put_in(named.key))) };
+      const reached = landed || (named !== undefined && await this.put_in(named.key));
+      this.run = { id: input.run, lost: reached ? !this.asked_so(drawn) : input.spot !== undefined };
     }
   }
 
@@ -544,6 +545,15 @@ export class Hand {
     return true;
   }
 
+  private asked_so(drawn: Picture | undefined): boolean {
+    const { user_at } = this;
+    return user_at === null || user_at.asks_since <= (drawn?.at ?? 0) || this.answers(user_at.asks_since);
+  }
+
+  private answers(moved: number): boolean {
+    return this.just_did.some((at) => moved >= at && moved <= at + ANSWERS_MS);
+  }
+
   private leave_run(): void {
     const { run: { id, lost }, user_at } = this;
     if (id !== undefined && !lost && user_at?.field === true) {
@@ -556,7 +566,7 @@ export class Hand {
       this.leave_run();
       const left_in = id === undefined ? undefined : this.field_by_run.get(id);
       const to = left_in ?? spot;
-      this.run = { id, lost: to !== undefined && ((left_in === undefined && this.came_after(to, n)) || !(await this.put_in(to))) };
+      this.run = { id, lost: to !== undefined && ((left_in === undefined && this.came_after(to, n)) || !(await this.put_in(to)) || !this.asked_so(this.picture(n))) };
     }
     return !this.run.lost;
   }
@@ -594,11 +604,14 @@ export class Hand {
     if (drawn === undefined) {
       return false;
     }
+    const leaves_secret = !to_secret && (this.in_secret > this.known_at || (user_at !== null && this.secrets.has(user_at.key)));
+    if (into.asks_since > Math.max(drawn.at, this.known_at) && (leaves_secret || !this.answers(into.asks_since))) {
+      return false;
+    }
     if (into.key === user_at?.key && into.since === user_at.since) {
       return true;
     }
-    const leaves_secret = !to_secret && (this.in_secret > this.known_at || (user_at !== null && this.secrets.has(user_at.key)));
-    if (!leaves_secret && (into.key === input.spot || this.just_did.some((at) => into.since >= at && into.since <= at + ANSWERS_MS))) {
+    if (!leaves_secret && (into.key === input.spot || this.answers(into.since))) {
       return true;
     }
     if (into.since > drawn.at) {
