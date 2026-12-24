@@ -102,12 +102,12 @@ export namespace Cards {
     if (open === undefined || live === undefined || no !== open.no || !Number.isInteger(n)) {
       return "This picture is gone.";
     }
+    if (once !== undefined && once.no <= (open.taken.get(once.screen) ?? 0)) {
+      return null;
+    }
     const wrong = inputs.find((x) => !live.takes.includes(x.$));
     if (wrong !== undefined) {
       return "This picture takes no " + wrong.$ + ".";
-    }
-    if (once !== undefined && once.no <= (open.taken.get(once.screen) ?? 0)) {
-      return null;
     }
     once === undefined || open.taken.set(once.screen, once.no);
     open.send({ $: "input", card, n, inputs }, inputs.flatMap((x) => (x.$ === "text" ? [x.text] : [])));

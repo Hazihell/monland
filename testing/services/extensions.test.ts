@@ -398,6 +398,7 @@ test("a live picture is asked for as a page wants one, newer than the one it has
   for (const [text, once] of [["a", { screen: one, no: 1 }], ["a", { screen: one, no: 1 }], ["b", { screen: one, no: 2 }], ["a", { screen: one, no: 1 }], ["c", { screen: two, no: 1 }]] as const) {
     expect(await post(at + "/input", { frame, inputs: [{ $: "text", text }], once })).toEqual({});
   }
+  expect(await post(at + "/input", { frame, inputs: [{ $: "scroll", x: 0, y: 0, dx: 0, dy: 9 }], once: { screen: one, no: 1 } })).toEqual({});
   const texts = () => Array.from(kept(DIR, "live", "did").matchAll(/"text":"(\w+)"/g), ([, text]) => text);
   await until("the last text", () => texts().includes("c"));
   expect(texts()).toEqual(["hi", "a", "b", "c"]);
