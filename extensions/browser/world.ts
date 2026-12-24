@@ -75,6 +75,7 @@ function injected(): World {
   let typing: Who | null = null;
   const typed_unsaid = new Set<Element>();
   const users_were = new Set<string>();
+  const held = new WeakMap<Element, string>();
   const stood = new Map<Element, Place[]>();
   const last_without = new WeakMap<Element, number>();
   let covers = new Map<Element, Cover[]>();
@@ -176,9 +177,10 @@ function injected(): World {
   }, true);
   const takes_text = (el: Element): boolean => el.matches(FIELD) && !(el instanceof HTMLSelectElement) && !NOT_TYPED.includes(kind_of(el));
   const as_told = (el: Element): string => label_of(el) + "\n" + value_of(el);
+  const is_users = (el: Element): boolean => typed_by.get(el) === "user" && !["", held.get(el)].includes(value_of(el));
   const users_now = (el: Element): void => {
     typed_by.set(el, "user");
-    users_were.add(as_told(el));
+    is_users(el) && users_were.add(as_told(el));
   };
   // the mon's driver empties a field first; a page may take a key and write the field itself
   for (const kind of ["keydown", "beforeinput", "input"]) {
@@ -189,6 +191,7 @@ function injected(): World {
       }
       if (typing !== "mon") {
         if (event.isTrusted && !(event instanceof KeyboardEvent && event.key.length > 1)) {
+          kind === "input" || typed_by.get(el) === "user" || typed_unsaid.has(el) || users_were.has(as_told(el)) || held.set(el, value_of(el));
           typing === null ? typed_unsaid.add(el) : users_now(el);
         }
       } else if (kind === "input" && (["", (event as InputEvent).data].includes(value_of(el)) || (!event.isTrusted && !TEXTS.includes(kind_of(el))))) {
@@ -202,7 +205,6 @@ function injected(): World {
     by === "user" && typed_unsaid.forEach(users_now);
     typed_unsaid.clear();
   };
-  const is_users = (el: Element): boolean => typed_by.get(el) === "user" && value_of(el) !== "";
   const says_code = (text: string): boolean =>
     CODE.test(text.normalize("NFKC").replaceAll("\u00ad", "").replace(/[\u2010-\u2015\u2212]/g, "-").replace(/\s+/g, " ").replace(OTHER_CODE, ""));
   const is_box = (el: Element): el is HTMLInputElement => el instanceof HTMLInputElement && (el.maxLength === 1 || row.has(el));

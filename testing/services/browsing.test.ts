@@ -1456,12 +1456,13 @@ for (const whose of ["handed over", "under Take control"]) {
   });
 }
 
-const hands_over = async (b: Browser, typed: Record<string, string>): Promise<void> => {
+const hands_over = async (b: Browser, typed: Record<string, string>, then = ""): Promise<void> => {
   await b.call("hand_over", { why: "Yours to fill in." });
   await b.sees();
   await Bun.sleep(700);
   for (const [label, text] of Object.entries(typed)) {
     await b.types(label, text);
+    then === "" || b.input({ $: "key", key: then });
     await Bun.sleep(100);
   }
   const told = b.told.length;
@@ -1469,13 +1470,27 @@ const hands_over = async (b: Browser, typed: Record<string, string>): Promise<vo
   await until("the mon told", () => b.told.length > told);
 };
 
-test.concurrent("a field a page draws anew at each letter stays the person's", async () => {
+for (const at of ["input", "key"]) {
+  test.concurrent("a field a page draws anew at each letter stays the person's: at its " + at, async () => {
+    const site = pages();
+    await using b = await Browser.up();
+    await b.call("open", { url: site.at + "/anew?at=" + at });
+    await hands_over(b, { Name: "Blue-Zebra9" });
+    const text = await reads(b);
+    expect([text.includes("filled by the user"), text.includes("Zebra")]).toEqual([true, false]);
+  });
+}
+
+test.concurrent("what a page filled in is the person's only where they changed it", async () => {
   const site = pages();
   await using b = await Browser.up();
-  await b.call("open", { url: site.at + "/anew" });
-  await hands_over(b, { Name: "Blue-Zebra9" });
-  const text = await reads(b);
-  expect([text.includes("filled by the user"), text.includes("Zebra")]).toEqual([true, false]);
+  await b.call("open", { url: site.at + "/address" });
+  await hands_over(b, { Name: "", Zip: "x", Note: "", Street: "b", Door: "7" }, "Tab");
+  const text = await reads(b, "input,textarea");
+  expect(["Ann Lee", "1234", "ring twice", "High Street"].map((x) => text.split(x).length > 2)).toEqual([true, true, true, false]);
+  expect(text.match(/\[filled by the user\]/g)?.length).toBe(4);
+  await b.call("open", { url: site.at + "/address" });
+  expect((await b.call("read")).text).toContain("]: Ann Lee");
 });
 
 test.concurrent("a password that begins with another thing the person typed is hidden to its end", async () => {

@@ -231,7 +231,6 @@ export class Hand {
   }
 
   private typed(field: Placed, value: string): void {
-    keep_typed(field.page, field.label, value);
     this.drafts.set(field.key, { value, secret: secret_of(field), editing: true });
     this.password = field.kind === "password" ? { origin: field.origin, value } : this.password;
   }
@@ -694,7 +693,10 @@ export class Hand {
     if (field?.one_letter === true) {
       this.code_typed = typed(this.code_typed);
     } else if (field !== undefined) {
-      this.typed(field, typed(this.drafts.get(field.key)?.value ?? field.value));
+      const was = this.drafts.get(field.key)?.value ?? field.value;
+      const now = typed(was);
+      now !== was && keep_typed(field.page, field.label, now);
+      this.typed(field, now);
     } else if (focused?.secret !== false) {
       this.typed_nowhere = typed(this.typed_nowhere);
     }
