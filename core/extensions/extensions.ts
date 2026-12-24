@@ -3,7 +3,9 @@
 
 import { z } from "zod";
 import { Owner } from "../auth/auth.ts";
+import { DeviceTools } from "../devices/devices.ts";
 import { body, posted, type Route } from "../http/http.ts";
+import { Memory } from "../memory/memory.ts";
 import { tool_def, Tools, type ToolDef } from "../tools/tools.ts";
 import { Vault } from "../vault/vault.ts";
 import { clip } from "../../lib/clip.ts";
@@ -262,7 +264,7 @@ function tools_of(p: Program): ToolDef[] {
       }
       // a yes, and the input checked, are for the version called: an update
       // meanwhile has the call start over
-      const out = p.ext.program !== program ? null : await Programs.call(p, tool, input, { mon: call.who, ...(call.by.as === "submon" ? { submon: call.by.id } : {}) }, call.signal);
+      const out = p.ext.program !== program ? null : await Programs.call(p, tool, input, { mon: call.who, ...(call.by.as === "submon" ? { submon: call.by.id } : {}), folders: [DeviceTools.mon_dir(call.who), Memory.media_dir(call.seat.mem)] }, call.signal);
       return out ?? await Tools.call(call.tools, call.who, { id: call.id, name: p.ext.id + "__" + tool.name, args: input }, call.signal, call.by);
     },
   }));

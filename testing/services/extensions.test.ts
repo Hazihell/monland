@@ -100,8 +100,9 @@ test("an extension installed from a git URL adds its tools to the mon's list, ru
   const dir = example("first", (m) => m.settings.forEach((f) => f.key === "watcher" && (f.def = "m")));
 
   expect((await call("extension", { action: "install", url: "file://" + dir })).text).toStartWith("first: starting, " + git(dir, "rev-parse", "HEAD").slice(0, 12) + " of file://" + dir + ", tools first__echo, ");
-  expect(Tools.listed(TOOLS, M).filter((t) => t.name.startsWith("first__")).map((t) => t.name)).toEqual(["first__echo", "first__slow", "first__once", "first__post", "first__say"]);
+  expect(Tools.listed(TOOLS, M).filter((t) => t.name.startsWith("first__")).map((t) => t.name)).toEqual(["first__echo", "first__slow", "first__once", "first__post", "first__say", "first__folders"]);
   expect(await call("first__echo", { text: "hi" })).toEqual({ text: "echo | hi | m | - | no token", fail: false });
+  expect((await call("first__folders")).text).toBe(DIR + "/scratch/m\n" + DIR + "/mons/m/media/");
   expect((await call("first__echo", {})).text).toStartWith("first__echo didn't run: its input doesn't match its schema.");
   expect(HEARD).toContain("[Extension first] background work of " + pids(DIR, "first")[0]);
 });

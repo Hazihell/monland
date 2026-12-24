@@ -112,7 +112,7 @@ export namespace Programs {
     }
   }
 
-  export async function call(p: Program, tool: ExtensionTool, input: Record<string, unknown>, by: { mon: MonId; submon?: SubmonId }, stop: AbortSignal): Promise<Out | null> {
+  export async function call(p: Program, tool: ExtensionTool, input: Record<string, unknown>, by: { mon: MonId; submon?: SubmonId; folders: string[] }, stop: AbortSignal): Promise<Out | null> {
     const program = p.ext.program;
     const fail = (text: string): Out => ({ text, fail: true });
     for (let again = tool.rerun; ; again = false) {
@@ -303,7 +303,7 @@ async function up(p: Program, stop: AbortSignal): Promise<Run | string> {
   return p.phase.run;
 }
 
-async function asked(p: Program, run: Run, tool: ExtensionTool, input: Record<string, unknown>, by: { mon: MonId; submon?: SubmonId }, stop: AbortSignal): Promise<Out | null> {
+async function asked(p: Program, run: Run, tool: ExtensionTool, input: Record<string, unknown>, by: { mon: MonId; submon?: SubmonId; folders: string[] }, stop: AbortSignal): Promise<Out | null> {
   const id = crypto.randomUUID();
   const { promise, resolve } = Promise.withResolvers<Out | null>();
   const over = new AbortController();
