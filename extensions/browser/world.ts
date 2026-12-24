@@ -9,7 +9,7 @@ export type Field = {
 
 export type Who = "user" | "mon";
 
-export type Typed = { label: string; value: string; rect: Rect; readable: boolean; block: boolean };
+export type Typed = { label: string; value: string; rect: Rect; readable: boolean; editable: boolean };
 
 export type Kind = "sign-in" | "code" | "captcha" | "approval";
 
@@ -34,7 +34,7 @@ export type World = {
   show: () => void;
   aim: (key: string) => boolean;
   typed_in: (by: Who) => Focus | null;
-  give_user: (keys: string[]) => void;
+  mark_users: (keys: string[]) => void;
   fill: (key: string, origin: string, value: string, user: string) => boolean;
   wipe: () => void;
   secret: (el: Element) => boolean;
@@ -71,7 +71,7 @@ function injected(): World {
   const keys = new WeakMap<Element, string>();
   const asked = new WeakMap<Element, { value: string; label: string; what: string; at: number }>();
   const was_secret = new WeakSet<Element>();
-  const typed = new WeakMap<Element, Who>();
+  const typed_by = new WeakMap<Element, Who>();
   let typing: Who = "user";
   const stood = new Map<Element, Place[]>();
   const last_without = new WeakMap<Element, number>();
@@ -181,13 +181,13 @@ function injected(): World {
         return;
       }
       if (typing === "user") {
-        event.isTrusted && !(event instanceof KeyboardEvent && event.key.length > 1) && typed.set(el, "user");
+        event.isTrusted && !(event instanceof KeyboardEvent && event.key.length > 1) && typed_by.set(el, "user");
       } else if (kind === "input" && (["", (event as InputEvent).data].includes(value_of(el)) || (!event.isTrusted && !TEXTS.includes(kind_of(el))))) {
-        typed.set(el, "mon");
+        typed_by.set(el, "mon");
       }
     }, true);
   }
-  const is_users = (el: Element): boolean => typed.get(el) === "user" && value_of(el) !== "";
+  const is_users = (el: Element): boolean => typed_by.get(el) === "user" && value_of(el) !== "";
   const says_code = (text: string): boolean =>
     CODE.test(text.normalize("NFKC").replaceAll("\u00ad", "").replace(/[\u2010-\u2015\u2212]/g, "-").replace(/\s+/g, " ").replace(OTHER_CODE, ""));
   const is_box = (el: Element): el is HTMLInputElement => el instanceof HTMLInputElement && (el.maxLength === 1 || row.has(el));
@@ -368,15 +368,15 @@ function injected(): World {
         loaded: document.readyState === "complete", busy: all("[aria-busy=true],[role=progressbar],progress").some(seen),
         hints: inputs.some((el) => ![null, "", label_of(el)].includes(el.getAttribute("placeholder"))),
         typed: all(FIELD).filter(is_users).map((el) => {
-          const block = !(el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement);
-          return { label: label_of(el), value: block ? (el as HTMLElement).innerText : value_of(el), rect: rect(el.getBoundingClientRect()), readable: !covered(el), block };
+          const editable = !(el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement);
+          return { label: label_of(el), value: editable ? (el as HTMLElement).innerText : value_of(el), rect: rect(el.getBoundingClientRect()), readable: !covered(el), editable };
         }),
         fields: inputs.filter((el) => !(el instanceof HTMLSelectElement)).map((el): Field => {
           const [type, words] = [kind_of(el), el.getAttribute("autocomplete") ?? ""];
           const [secret, code] = [passwords.includes(el), codes.includes(el)];
           const fill = code ? "one-time-code" as const : secret ? words.includes("new-password") ? "new-password" as const : "current-password" as const : words.includes("username") || type === "email" || with_password ? "username" as const : null;
           const kind = secret ? "password" as const : type === "email" || type === "tel" || type === "number" ? type : "text" as const;
-          return { key: key_of(el), kind, label: label_of(el), rect: rect(el.getBoundingClientRect()), focused: document.hasFocus() && active() === el, fill, secret: secret || code, one_letter: is_box(el), may_move_on: is_box(el) || (rows.has(el) && value_of(el) === ""), readable: !covered(el), value: value_of(el), by: typed.get(el) ?? null };
+          return { key: key_of(el), kind, label: label_of(el), rect: rect(el.getBoundingClientRect()), focused: document.hasFocus() && active() === el, fill, secret: secret || code, one_letter: is_box(el), may_move_on: is_box(el) || (rows.has(el) && value_of(el) === ""), readable: !covered(el), value: value_of(el), by: typed_by.get(el) ?? null };
         }),
       };
     },
@@ -492,7 +492,7 @@ function injected(): World {
       return { key: key_of(el), since: focused_at, asks_since: asks_since(el), rect: rect(el.getBoundingClientRect()), room: el instanceof HTMLInputElement ? el.maxLength - el.value.length : -1, field, inert };
     },
 
-    give_user: (given) => all(FIELD).filter((el) => given.includes(keys.get(el) ?? "")).forEach((el) => typed.set(el, "user")),
+    mark_users: (given) => all(FIELD).filter((el) => given.includes(keys.get(el) ?? "")).forEach((el) => typed_by.set(el, "user")),
 
     fill: (key, origin, value, user) => {
       const el = all("input[type=password]").find((x) => keys.get(x) === key);

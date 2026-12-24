@@ -591,17 +591,17 @@ export function has(r: Rect, { x, y }: Point): boolean {
 }
 
 // a page puts what was typed back in its field when it comes again, or draws the field anew
-export async function gave_user(frame: Frame, { url, fields, typed }: { url: string; fields: Field[]; typed: Typed[] }): Promise<boolean> {
+export async function marked_typed(frame: Frame, { url, fields, typed }: { url: string; fields: Field[]; typed: Typed[] }): Promise<boolean> {
   const at = ({ label, value }: { label: string; value: string }) => [url.split(/[?#]/)[0], label, value].join("\n");
   typed.forEach((t) => keep_typed(at(t)));
   const again = fields.filter((f) => f.by === null && f.value !== "" && was_typed(at(f))).map((f) => f.key);
-  again.length > 0 && await inside(frame, "give_user", again);
+  again.length > 0 && await inside(frame, "mark_users", again);
   return again.length > 0;
 }
 
 async function scanned(frame: Frame): Promise<Awaited<ReturnType<World["scan"]>>> {
   const scan = await inside(frame, "scan");
-  return await gave_user(frame, scan) ? await scanned(frame) : scan;
+  return await marked_typed(frame, scan) ? await scanned(frame) : scan;
 }
 
 export async function mon_types(tab: Tab): Promise<void> {
@@ -654,7 +654,7 @@ export async function settled(owner: Owner): Promise<Look | null> {
 
 export function secrets_in({ fields, typed = [] }: { fields: Field[]; typed?: Typed[] }): string[] {
   const secrets = fields.filter((f) => f.secret);
-  return [...typed.filter((t) => t.block).map((t) => t.value), ...secrets.filter((f) => !f.one_letter).map((f) => f.value), secrets.filter((f) => f.one_letter).map((f) => f.value).join("")];
+  return [...typed.filter((t) => t.editable).map((t) => t.value), ...secrets.filter((f) => !f.one_letter).map((f) => f.value), secrets.filter((f) => f.one_letter).map((f) => f.value).join("")];
 }
 
 export async function drawn(tab: Tab, covers: Rect[]): Promise<string[]> {

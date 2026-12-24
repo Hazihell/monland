@@ -29,9 +29,9 @@ function masked_tree(tree: string, secrets: string[]): string {
   return masked(lines.map((line) => line.before + line.name + line.rest).join("\n"), secrets);
 }
 
-const VALUE = /(?:[\]"]|^\s*- \w+): ?/g;
+const BEFORE_VALUE = /(?:[\]"]|^\s*- \w+): ?/g;
 
-function deep(line: string): number {
+function indent_of(line: string): number {
   return /^\s*(?=- )/.exec(line)?.[0].length ?? Infinity;
 }
 
@@ -39,15 +39,15 @@ function deep(line: string): number {
 function without_typed(tree: string, typed: Typed[]): string {
   const lines = tree.split("\n");
   // Chrome gives the value of a number's field as a number of 32 bits
-  const rounded = (text: string): string => (text === "" || Number.isNaN(Number(text)) ? text : "number " + Math.fround(Number(text)));
+  const number_key = (text: string): string => (text === "" || Number.isNaN(Number(text)) ? text : "number " + Math.fround(Number(text)));
   const values = new Map(typed.flatMap(({ value }) => {
     const { letters } = bare(value);
-    return letters === "" ? [] : [letters, rounded(letters)].map((form): [string, string] => [form, JSON.stringify(value.replace(/\s+/g, " ").trim()).slice(1, -1)]);
+    return letters === "" ? [] : [letters, number_key(letters)].map((form): [string, string] => [form, JSON.stringify(value.replace(/\s+/g, " ").trim()).slice(1, -1)]);
   }));
   const ends = (from: number, start: number): { at: number; value: string } | null => {
     let [said, found]: [string, { at: number; value: string } | null] = [bare(lines[from].slice(start)).letters, null];
     for (let at = from; ; said += bare(lines[at]).letters) {
-      const value = values.get(said) ?? values.get(rounded(said));
+      const value = values.get(said) ?? values.get(number_key(said));
       found = value === undefined ? found : { at, value };
       if (++at >= lines.length || ![...values.keys()].some((whole) => whole.startsWith(said))) {
         return found;
@@ -55,21 +55,21 @@ function without_typed(tree: string, typed: Typed[]): string {
     }
   };
   for (let k = 0; k < lines.length; k++) {
-    const start = [...lines[k].matchAll(VALUE)].map((x) => x.index + x[0].length).find((x) => ends(k, x) !== null) ?? 0;
-    const [own, end] = [deep(lines[k]), start === 0 ? null : ends(k, start)];
+    const start = [...lines[k].matchAll(BEFORE_VALUE)].map((x) => x.index + x[0].length).find((x) => ends(k, x) !== null) ?? 0;
+    const [own, end] = [indent_of(lines[k]), start === 0 ? null : ends(k, start)];
     if (end === null) {
       continue;
     }
     lines[k] = lines[k].slice(0, start) + BY_USER;
-    const under = lines.slice(end.at + 1).findIndex((line) => deep(line) <= own);
+    const under = lines.slice(end.at + 1).findIndex((line) => indent_of(line) <= own);
     lines.splice(k + 1, under === -1 ? lines.length : end.at - k + under);
     const value = new RegExp("(?<![\\p{L}\\p{N}])" + RegExp.escape(end.value) + "(?![\\p{L}\\p{N}])", "gu");
     const clean = (at: number) => (lines[at] = lines[at].replace(QUOTED, (all, before: string, role: string, name: string) => (role === "StaticText" ? all : before + name.replace(value, BY_USER))));
     for (let [at, above] = [k - 1, own]; at >= 0; at--) {
-      if (deep(lines[at]) < above) {
-        above = deep(lines[at]);
+      if (indent_of(lines[at]) < above) {
+        above = indent_of(lines[at]);
         clean(at);
-        for (let by = at + 1; /^\s*- LabelText/.test(lines[at]) && by < lines.length && deep(lines[by]) > above; by++) {
+        for (let by = at + 1; /^\s*- LabelText/.test(lines[at]) && by < lines.length && indent_of(lines[by]) > above; by++) {
           clean(by);
         }
       }

@@ -1,5 +1,5 @@
 import { BY_USER, masked_all, masked } from "./secrets.ts";
-import { alone, evaluated, frames_of, gave_user, secrets_in, type Frame, type Tab } from "./tabs.ts";
+import { alone, evaluated, frames_of, marked_typed, secrets_in, type Frame, type Tab } from "./tabs.ts";
 import { WORLD, type Field, type Typed, type World } from "./world.ts";
 
 type Copied = string | [name: string, attributes: Array<[string, string]>, inner: Copied[]];
@@ -110,7 +110,7 @@ export async function asked(tab: Tab, script: string): Promise<Asked> {
   const frames = frames_of(tab).sort((a, b) => Number(b.id === tab.target) - Number(a.id === tab.target));
   const copy = async (frame: Frame): Promise<Part> => {
     const part: unknown = JSON.parse(String(await evaluated(frame, "JSON.stringify((" + copied.toString() + ")(" + WORLD + "," + JSON.stringify(BY_USER) + "))")));
-    return await gave_user(frame, part as Part) ? await copy(frame) : part as Part;
+    return await marked_typed(frame, part as Part) ? await copy(frame) : part as Part;
   };
   const parts = (await Promise.all(frames.map((frame) => copy(frame).catch(() => null)))).filter((part) => part !== null);
   if (parts.length === 0) {
