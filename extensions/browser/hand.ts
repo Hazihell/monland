@@ -108,6 +108,7 @@ export class Hand {
   private run: Run = { id: undefined, lost: false };
   // where the page's focus is as far as the user knows
   private user_at: Focused | null = null;
+  private known_at = 0;
   private readonly field_by_run = new Map<string, string>();
   private run_seen: string | undefined;
   private not_here = new Map<string, number>();
@@ -175,7 +176,7 @@ export class Hand {
       await this.leave();
       [this.session, this.region, this.natural, this.narrow, this.wide, this.cropped, this.drag] = [tab.session, null, null, false, false, 0, null];
     }
-    this.knows(seen, began);
+    this.learns(seen, began);
     this.saw_all_typed(presses) && this.notice(seen);
     frames_of(tab).forEach((frame) => void inside(frame, "watch", 2 * UNSEEN_MS).catch(() => {}));
     const left = { need: seen.need !== null, marked: seen.marked !== null, page: true }[this.until];
@@ -465,7 +466,7 @@ export class Hand {
     if (at === null || drawn === undefined) {
       if (input.$ === "tap") {
         this.leave_run();
-        this.run = { id: input.run, lost: input.spot === undefined || this.came_after(input.spot, n) || !(await this.put_in(input.spot)) };
+        this.run = { id: input.run, lost: true };
       }
       return;
     }
@@ -482,9 +483,10 @@ export class Hand {
       void down.catch(() => {});
       await mouse("mouseReleased", at);
       const into = await this.focus();
-      const landed = into !== null && (into.since >= since || into.key === input.spot);
-      this.user_at = landed ? into : this.user_at;
-      this.run = { id: input.run, lost: input.spot !== undefined && !(landed && into.field) && !(await this.put_in(input.spot)) };
+      const landed = into !== null && (into.since >= since || into.key === input.spot || (input.spot === undefined && has(into.rect, at)));
+      landed && this.user_is_at(into);
+      const named = this.seen?.fields.find((f) => f.key === input.spot && has(f.rect, at));
+      this.run = { id: input.run, lost: !landed && input.spot !== undefined && (named === undefined || !(await this.put_in(named.key))) };
     }
   }
 
@@ -518,7 +520,16 @@ export class Hand {
       const into = await inside(frame, "typed_in").catch(() => null);
       return into === null ? null : { ...into, key: key_in(frame, into.key), frame };
     }));
-    return all.find((into) => into !== null) ?? null;
+    const into = all.find((x) => x !== null) ?? null;
+    if (into === null || tab === null || into.frame === top_of(tab)) {
+      return into;
+    }
+    const { x, y } = await placed(into.frame) ?? { x: -Infinity, y: -Infinity };
+    return { ...into, rect: { ...into.rect, x: into.rect.x + x, y: into.rect.y + y } };
+  }
+
+  private user_is_at(into: Focused | null): void {
+    [this.user_at, this.known_at] = into === null ? [this.user_at, this.known_at] : [into, Date.now()];
   }
 
   private async field_in_focus(): Promise<Focused | null> {
@@ -532,7 +543,7 @@ export class Hand {
     if (frame === undefined || !(await inside(frame, "aim", spot.slice(key_in(frame, "").length)).catch(() => false))) {
       return false;
     }
-    this.user_at = await this.focus() ?? this.user_at;
+    this.user_is_at(await this.focus());
     return true;
   }
 
@@ -562,13 +573,13 @@ export class Hand {
     const began = Date.now();
     const seen = await look(tab);
     if (seen !== null) {
-      this.knows(seen, began);
+      this.learns(seen, began);
       this.notice(seen);
     }
     return seen?.fields.find((f) => f.key === into.key);
   }
 
-  private knows({ fields }: Look, began: number): void {
+  private learns({ fields }: Look, began: number): void {
     this.not_here = new Map(fields.map(({ key }) => [key, this.not_here.get(key) ?? this.looked]));
     this.looked = began;
     fields.forEach((f) => f.secret && this.secrets.add(f.key));
@@ -589,8 +600,8 @@ export class Hand {
     if (into.key === user_at?.key && into.since === user_at.since) {
       return true;
     }
-    const answers = (at: number) => into.since >= at && into.since <= at + ANSWERS_MS;
-    if (to_secret ? this.just_did.some(answers) : !(user_at !== null && this.secrets.has(user_at.key)) && this.just_did.some((at) => answers(at) && this.in_secret < at)) {
+    const leaves_secret = !to_secret && (this.in_secret > this.known_at || (user_at !== null && this.secrets.has(user_at.key)));
+    if (!leaves_secret && (into.key === input.spot || this.just_did.some((at) => into.since >= at && into.since <= at + ANSWERS_MS))) {
       return true;
     }
     if (into.since > drawn.at) {
@@ -602,9 +613,8 @@ export class Hand {
     if (into.inert && input.$ === "key" && input.key.endsWith("Tab")) {
       return true;
     }
-    const at = await placed(into.frame);
     const { x, y, w, h } = into.rect;
-    return at !== null && has(drawn.region, { x: at.x + x + w / 2, y: at.y + y + h / 2 });
+    return has(drawn.region, { x: x + w / 2, y: y + h / 2 });
   }
 
   private async type(session: string, n: number, input: Extract<Input, { $: "text" | "key" }>): Promise<void> {
@@ -617,7 +627,7 @@ export class Hand {
       this.run.lost = true;
       return;
     }
-    this.user_at = into ?? this.user_at;
+    this.user_is_at(into);
     const letters = input.$ === "text" ? Array.from(input.text) : [];
     if (letters.length > 1 && field?.may_move_on === true) {
       for (const text of letters) {
@@ -635,7 +645,7 @@ export class Hand {
       this.presses++;
     }
     const now = input.$ === "text" && field !== undefined ? await this.page_moves(field) : input.$ === "key" && input.key.endsWith("Tab") ? await this.focus() : null;
-    this.user_at = now ?? this.user_at;
+    this.user_is_at(now);
   }
 
   private async page_moves({ key, may_move_on }: Placed): Promise<Focused | null> {

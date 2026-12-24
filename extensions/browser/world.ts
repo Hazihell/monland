@@ -56,14 +56,16 @@ function injected(): World {
   const keys = new WeakMap<Element, string>();
   const was_secret = new WeakSet<Element>();
   const stood = new Map<Element, Place[]>();
+  const last_without = new WeakMap<Element, number>();
   let [count, until, marked]: [number, number, Element | null] = [0, 0, null];
   let touch: Element[] = [];
-  let scans = [0, 0];
+  let scanned_at = 0;
   let group: Element | null = null;
   let rows = new Set<Element>();
   let row = new Set<Element>();
   let codes: Element[] = [];
-  let focused_at = performance.timeOrigin;
+  let came_at = performance.timeOrigin;
+  let focused_at = came_at;
   let focused: Element | null = null;
 
   const rect = ({ x, y, width, height }: DOMRect): Rect => ({ x, y, w: width, h: height });
@@ -106,6 +108,8 @@ function injected(): World {
     }
   };
   addEventListener("focusin", watch_focus, true);
+  // gone back to, a page may be the one that was left, with its focus and all
+  window.addEventListener("pageshow", ({ persisted }) => persisted && ([came_at, focused_at] = [Date.now(), Date.now()]));
   const key_of = (el: Element): string => {
     const key = keys.get(el) ?? "k" + ++count;
     keys.set(el, key);
@@ -184,7 +188,7 @@ function injected(): World {
       const [r, places] = [now.get(el) ?? null, stood.get(el) ?? []];
       const was = places.at(-1)?.r ?? null;
       if (was?.x !== r?.x || was?.y !== r?.y || was?.width !== r?.width || was?.height !== r?.height) {
-        places.push({ at: Date.now(), not_at: was === null ? scans[0] : Infinity, r });
+        places.push({ at: Date.now(), not_at: was === null ? last_without.get(el) ?? 0 : Infinity, r });
         stood.set(el, places.slice(-PLACES_KEPT));
       }
     }
@@ -239,8 +243,10 @@ function injected(): World {
       if (text.length < 1500 && APPROVE.test(text)) {
         needs.push({ kind: "approval", rect: drawn_in(document.body) });
       }
+      const before = new Set(touch);
       touch = [...all(TOUCH).filter(seen), ...drawn.flatMap((el) => [...el.querySelectorAll("*")])].slice(0, TOUCH_MOST);
-      scans = [scans[1], Date.now()];
+      touch.forEach((el) => before.has(el) || last_without.set(el, scanned_at));
+      scanned_at = Date.now();
       const near = marked !== null && marked.isConnected && seen(marked) ? rect(marked.getBoundingClientRect()) : null;
       group ??= marked;
       const with_password = passwords.length > 0;
@@ -258,7 +264,7 @@ function injected(): World {
     },
 
     where_now: (seen_at, x, y) => {
-      if (performance.timeOrigin > seen_at) {
+      if (came_at > seen_at) {
         return null;
       }
       const contains = (r: DOMRect | null | undefined): r is DOMRect => r !== null && r !== undefined && x >= r.left && x <= r.right && y >= r.top && y <= r.bottom;
@@ -271,7 +277,7 @@ function injected(): World {
       }).sort(([, a], [, b]) => a.width * a.height - b.width * b.height).at(0);
       const was_elsewhere = (el: Element): boolean => {
         const places = stood.get(el);
-        return places === undefined ? touch.length < TOUCH_MOST && scans[1] > seen_at : !contains(place_then(places)) && !contains(place_maybe(places));
+        return places === undefined ? touch.length < TOUCH_MOST && scanned_at > seen_at : !contains(place_then(places)) && !contains(place_maybe(places));
       };
       const [el, was] = under_by(place_then) ?? under_by(place_maybe) ?? [null, null];
       let to = { x, y };
