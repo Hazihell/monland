@@ -62,7 +62,7 @@ function Question({ ask, since, place }: { ask: Ask; since: number; place: strin
         </CardContent>
       )}
       <CardContent className="grid gap-3">
-        {ask.always ? <p className="text-sm text-pretty wrap-anywhere text-muted-foreground">Always: it won't ask again for <b className="font-medium text-foreground">{ask.scope}</b>, until you revoke that in Settings.</p> : null}
+        {ask.always ? <p className="text-sm text-pretty wrap-anywhere text-muted-foreground">Always: all your mons may do this for <b className="font-medium text-foreground">{ask.scope}</b> without asking, until you revoke that in Settings.</p> : null}
         <div className="flex flex-wrap justify-end gap-2">
           <Button variant="outline" size="lg" {...off} onClick={() => void answer(false)}>No</Button>
           {ask.always ? <Button variant="outline" size="lg" {...off} onClick={() => void answer(true, true)}>Always</Button> : null}

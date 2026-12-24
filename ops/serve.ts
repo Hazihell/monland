@@ -54,7 +54,7 @@ export async function serve(port: number): Promise<void> {
       Chat.change(chat);
     }
   });
-  Extensions.boot(tools);
+  await Extensions.boot(tools);
   Chat.boot(tools, hello, {
     parts  : [(c) => Pins.block(c.id, true), (c) => Tools.devices(c.tools, c.id, c.mem.dir, null), (c) => Tools.skills(c.tools, new Set()), (c) => Tools.at_work(c.tools, c.id, Capacity.said(Capacity.now(c.id))), (c) => Todo.block(c.id)],
     todo   : Todo.items,

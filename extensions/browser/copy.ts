@@ -1,0 +1,123 @@
+import { masked_all, masked } from "./secrets.ts";
+import { alone, evaluated, frames_of, secrets_in, type Tab } from "./tabs.ts";
+import { WORLD, type Field, type World } from "./world.ts";
+
+type Copied = string | [name: string, attributes: Array<[string, string]>, inner: Copied[]];
+type Part = { url: string; title: string; head: Copied[]; body: Copied; fields: Field[] };
+
+const RUN_MS = 3000;
+const POLICY = "default-src 'none'; form-action 'none'";
+
+function copied(world: World): Part {
+  const LEFT_OUT = ["script", "style", "template", "noscript", "link", "meta", "iframe", "frame", "object", "embed", "base"];
+  const NOT_COPIED = /^(on.*|value|checked|selected|style|srcdoc|srcset|nonce|http-equiv)$/i;
+  const NAMES = ["type", "name", "id", "class", "placeholder", "aria-label", "autocomplete"];
+  const INLINE = ["a", "abbr", "b", "bdi", "cite", "code", "data", "em", "font", "i", "label", "mark", "q", "s", "small", "span", "strong", "sub", "sup", "time", "u"];
+  const VALUE_MOST = 2000;
+  const FRAME_LEAST = 20;
+  const { fields } = world.scan();
+
+  const attributes = (el: Element): Array<[string, string]> => [...el.attributes].filter(({ name, value }) => !NOT_COPIED.test(name) && value.length <= VALUE_MOST).map(({ name, value }) => [name, value]);
+  const data = (root: ParentNode): Copied[] => [...root.querySelectorAll("script[type='application/ld+json']")].map((el) => ["script", [["type", "application/ld+json"]], [el.textContent]]);
+  const nodes = (all: Iterable<Node>): Copied[] => [...all].flatMap(node);
+  const node = (at: Node): Copied[] => {
+    if (at instanceof Text) {
+      return [at.data];
+    }
+    if (!(at instanceof Element) || LEFT_OUT.includes(at.localName) || (at instanceof HTMLInputElement && at.type === "hidden")) {
+      return [];
+    }
+    const { display } = getComputedStyle(at);
+    const option = at instanceof HTMLOptionElement || at instanceof HTMLOptGroupElement;
+    if (!option && display !== "contents" && !at.checkVisibility()) {
+      return [];
+    }
+    if (world.secret(at)) {
+      return [[at.localName, attributes(at).filter(([name]) => NAMES.includes(name)), []]];
+    }
+    const own = attributes(at);
+    (display === "inline") === (INLINE.includes(at.localName) || at.localName.includes("-")) || own.push(["style", display]);
+    if (at instanceof HTMLInputElement) {
+      at.type === "file" || own.push(["value", at.value]);
+      at.checked && own.push(["checked", ""]);
+      return [["input", own, []]];
+    }
+    at instanceof HTMLOptionElement && at.selected && own.push(["selected", ""]);
+    const inner = at instanceof HTMLTextAreaElement ? [at.value]
+      : at instanceof SVGElement ? []
+      : nodes(at.shadowRoot?.childNodes ?? (at instanceof HTMLSlotElement ? at.assignedNodes({ flatten: true }) : at.childNodes));
+    return [[at.localName, own, inner]];
+  };
+
+  const about = [...document.querySelectorAll("meta[property],meta[itemprop],meta[name=description]")].map((el): Copied => ["meta", attributes(el), []]);
+  const empty = document.body === null || (window !== top && (innerWidth < FRAME_LEAST || innerHeight < FRAME_LEAST));
+  return { url: location.href, title: document.title, head: [...about, ...data(document)], body: ["body", empty ? [] : attributes(document.body), empty ? [] : nodes(document.body.childNodes)], fields };
+}
+
+function built(parts: Array<Omit<Part, "fields">>, policy: string): void {
+  const make = (one: Copied): Node => {
+    if (typeof one === "string") {
+      return document.createTextNode(one);
+    }
+    const [name, attributes, inner] = one;
+    const el = document.createElement(name);
+    for (const [key, value] of attributes) {
+      try {
+        key === "style" ? el.style.display = value : el.setAttribute(key, value);
+      } catch {}
+    }
+    el.append(...inner.map(make));
+    return el;
+  };
+  const [top, ...framed] = parts;
+  const [meta, base] = [document.createElement("meta"), document.createElement("base")];
+  [meta.httpEquiv, meta.content, base.href] = ["content-security-policy", policy, top.url];
+  document.head.append(meta, base);
+  document.title = top.title;
+  document.head.append(...top.head.map(make));
+  document.body.replaceWith(make(top.body));
+  document.body.append(...framed.map(({ url, body }) => make(["section", [["data-frame", url]], typeof body === "string" ? [body] : body[2]])));
+}
+
+function strings(one: Copied, on: { text: (text: string) => string; value: (text: string) => string }): Copied {
+  return typeof one === "string" ? on.text(one) : [one[0], one[1].map(([key, value]) => [key, on.value(value)]), one[2].map((x) => strings(x, on))];
+}
+
+function without_secrets(parts: Part[], secrets: string[]): Array<Omit<Part, "fields">> {
+  const [texts, values]: [string[], string[]] = [[], []];
+  const each = (on: Parameters<typeof strings>[1]) => parts.map(({ url, title, head, body }) => ({ url: on.value(url), title: on.value(title), head: head.map((x) => strings(x, on)), body: strings(body, on) }));
+  const put = (into: string[]) => (text: string) => (into.push(text), text);
+  each({ text: put(texts), value: put(values) });
+  const [clean_texts, clean_values] = [masked_all(texts, secrets).values(), masked_all(values, secrets).values()];
+  return each({ text: () => clean_texts.next().value ?? "", value: () => clean_values.next().value ?? "" });
+}
+
+function nothing(value: unknown): boolean {
+  return value === undefined || value === null || value === "" || (typeof value === "object" && Object.values(value).every(nothing));
+}
+
+function text_of(value: unknown): string {
+  return typeof value === "string" ? value : Array.isArray(value) ? value.map((x: unknown) => (typeof x === "string" ? x : JSON.stringify(x))).join("\n") : JSON.stringify(value) ?? "undefined";
+}
+
+type Asked = { text: string; fail: boolean; empty: boolean; of: string };
+
+export async function asked(tab: Tab, script: string): Promise<Asked> {
+  const frames = frames_of(tab).sort((a, b) => Number(b.id === tab.target) - Number(a.id === tab.target));
+  const parts = (await Promise.all(frames.map((frame) => evaluated(frame, "JSON.stringify((" + copied.toString() + ")(" + WORLD + "))").then((json) => {
+    const part: unknown = JSON.parse(String(json));
+    return part as Part;
+  }, () => null)))).filter((part) => part !== null);
+  const secrets = parts.flatMap(secrets_in);
+  const clean = JSON.stringify(without_secrets(parts, secrets));
+  return await alone(async (run) => {
+    await run("(" + built.toString() + ")(" + clean + "," + JSON.stringify(POLICY) + ")", RUN_MS);
+    try {
+      const value = await run(script, RUN_MS);
+      return { text: masked(text_of(value), secrets), fail: false, empty: nothing(value), of: clean };
+    } catch (err) {
+      const why = err instanceof Error ? err.message : String(err);
+      return { text: why === "Execution was terminated" ? "The script took over " + RUN_MS / 1e3 + " s and was stopped." : why, fail: true, empty: /^TypeError/.test(why), of: clean };
+    }
+  });
+}

@@ -149,6 +149,7 @@ export class Monland {
   mon = "";
   readonly url: string;
   readonly home: string;
+  built: string | null = null;
   // in each of its credentials
   readonly own = tag();
 
@@ -160,6 +161,10 @@ export class Monland {
   get cli(): string {
     const cli = path.join(this.root, "ops/cli.ts");
     return fs.existsSync(cli) ? cli : path.join(this.root, CLI_BEFORE_FOLDERS);
+  }
+
+  private get program(): string[] {
+    return this.built === null ? ["bun", this.cli] : [this.built];
   }
 
   // more: config.json's settings beyond the suite's own; root: the checkout
@@ -195,7 +200,7 @@ export class Monland {
   // a server started on this data folder; up: once it serves
   spawn(): Bun.Subprocess {
     const log = fs.openSync(path.join(this.home, "serve.log"), "a");
-    const proc = Bun.spawn(["bun", this.cli, "serve", String(this.port)], { cwd: this.home, env: this.env(), stdio: ["ignore", log, log] });
+    const proc = Bun.spawn([...this.program, "serve", String(this.port)], { cwd: this.home, env: this.env(), stdio: ["ignore", log, log] });
     fs.closeSync(log);
     return proc;
   }
@@ -217,7 +222,7 @@ export class Monland {
   }
 
   async login(): Promise<void> {
-    const out = Bun.spawnSync(["bun", this.cli, "serve", "login"], { env: this.env() }).stdout.toString();
+    const out = Bun.spawnSync([...this.program, "serve", "login"], { env: this.env() }).stdout.toString();
     const code = /\b(\d{6})\b/.exec(out)?.[1] ?? "";
     const res = await fetch(this.url + "/auth", { method: "POST", body: new URLSearchParams({ code }), redirect: "manual" });
     this.cookie = res.headers.getSetCookie().map((c) => c.split(";")[0]).find((c) => c.startsWith("monland=")) ?? "";

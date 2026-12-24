@@ -1,11 +1,12 @@
-import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode } from "react";
+import { useEffect, useRef, useState, type FocusEvent, type KeyboardEvent, type PointerEvent, type ReactNode, type RefObject } from "react";
 import { cn } from "cn";
 import { text_of } from "../../lib/json.ts";
 import { post } from "../../lib/post.ts";
-import { backoff } from "../../lib/wait.ts";
+import { until } from "../../lib/wait.ts";
 import { TEXT_MOST, type Card, type Input as Did } from "../../protocol/extension.ts";
 import { Input, Spinner } from "./kit/kit.ts";
 import { note } from "./monland.ts";
+import { uuid } from "./view.ts";
 
 type Block = Extract<Card["blocks"][number], { $: "live" }>;
 type Spot = Block["spots"][number];
@@ -16,7 +17,14 @@ const SLOP = 8;
 const WHEEL_LINE = 16;
 const TALL = 0.6;
 const MOST = 500;
-const AGAIN_MOST = 10e3;
+const AGAIN_MS = 1000;
+const UNASKED_MS = 200;
+const ANSWER_MS = 5000;
+const RETRY_MS = 300;
+const GIVE_UP_MS = 30e3;
+const LATE_MS = 2000;
+const PAUSE_MS = 1000;
+const STALL_MS = 200;
 
 const KEYS = new Set(["Enter", "Backspace", "Delete", "Escape", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Home", "End", "PageUp", "PageDown"]);
 
@@ -79,7 +87,7 @@ function useFrame(at: string, on: boolean): { frame: Frame | null; lost: boolean
     }
     const over = new AbortController();
     void (async () => {
-      for (let tries = 0; !over.signal.aborted;) {
+      while (!over.signal.aborted) {
         const got = await frame_next(at, last.current?.n ?? "", over.signal);
         if (over.signal.aborted) {
           got !== null && got !== "same" && URL.revokeObjectURL(got.url);
@@ -87,10 +95,9 @@ function useFrame(at: string, on: boolean): { frame: Frame | null; lost: boolean
         }
         setLost(got === null);
         if (got === null) {
-          await new Promise((ok) => setTimeout(ok, backoff(tries++, AGAIN_MOST)));
+          await new Promise((ok) => setTimeout(ok, AGAIN_MS));
           continue;
         }
-        tries = 0;
         if (got !== "same") {
           last.current !== null && URL.revokeObjectURL(last.current.url);
           last.current = got;
@@ -106,26 +113,40 @@ function useFrame(at: string, on: boolean): { frame: Frame | null; lost: boolean
   return { frame, lost };
 }
 
-function sender(at: string): (frame: string, did: Did[]) => void {
-  let waits: Array<{ frame: string; did: Did }> = [];
+function sender(at: string, sent: RefObject<Promise<boolean>>, late: (is: boolean) => void): (frame: string, did: Did[], on_lost: () => void) => void {
+  let waits: Array<{ frame: string; did: Did; on_lost: () => void }> = [];
   let going = false;
+  let no = 0;
+  const screen = uuid();
   const flush = async () => {
     going = true;
+    let all = true;
     while (waits.length > 0) {
       const { frame } = waits[0];
       const end = waits.findIndex((w) => w.frame !== frame);
       const now = waits.splice(0, Math.min(end < 0 ? waits.length : end, MOST));
-      const out = await post(at + "/input", { frame, inputs: now.map((w) => w.did) });
+      const body = { frame, inputs: now.map((w) => w.did), once: { screen, no: ++no } };
+      const timer = setTimeout(() => late(true), LATE_MS);
+      const out = await until(async () => {
+        const got = await post(at + "/input", body, AbortSignal.timeout(ANSWER_MS));
+        return got.status === 0 || Number(got.status) >= 502 ? null : got;
+      }, RETRY_MS, GIVE_UP_MS) ?? { error: "Can't reach the server." };
+      clearTimeout(timer);
+      late(false);
       if (out.error !== undefined) {
         note(text_of(out.error));
+        now[0].on_lost();
         waits = [];
+        all = false;
       }
     }
     going = false;
+    sent.current = Promise.resolve(true);
+    return all;
   };
-  return (frame, did) => {
-    waits.push(...did.map((x) => ({ frame, did: x })));
-    going || void flush();
+  return (frame, did, on_lost) => {
+    waits.push(...did.map((x) => ({ frame, did: x, on_lost })));
+    going || (sent.current = flush());
   };
 }
 
@@ -145,21 +166,29 @@ function parts(text: string): string[] {
   return Array.from({ length: Math.ceil(chars.length / most) }, (_, k) => chars.slice(k * most, (k + 1) * most).join(""));
 }
 
-function Typing({ block, spot, did, className, ...rest }: { block: Block; spot?: Spot; did: (did: Did[]) => void } & Omit<React.ComponentProps<typeof Input>, "value" | "onChange">): ReactNode {
+type To = { spot?: string; run: string };
+
+const to_no_field = (): To => ({ run: uuid(), spot: uuid() });
+
+function Typing({ block, spot, did, to, unasked, className, ...rest }: { block: Block; spot?: Spot; did: (did: Did[]) => void; to: (el: Element) => To; unasked?: () => boolean } & Omit<React.ComponentProps<typeof Input>, "value" | "onChange">): ReactNode {
   const [text, setText] = useState("");
   const kind = spot?.kind ?? "text";
-  const to = spot === undefined ? {} : { spot: spot.key };
-  const change = (value: string) => {
-    const got = typed(text, value);
-    const back = block.takes.includes("key") ? Array.from({ length: got.back }, (): Did => ({ $: "key", key: "Backspace", ...to })) : [];
-    did([...back, ...parts(got.more).map((part): Did => ({ $: "text", text: part, ...to }))]);
+  const change = (el: HTMLInputElement) => {
+    const got = typed(text, el.value);
+    if (unasked?.() === true && (document.activeElement !== el || got.more.length > 1)) {
+      return;
+    }
+    const back = block.takes.includes("key") ? Array.from({ length: got.back }, (): Did => ({ $: "key", key: "Backspace" })) : [];
+    const all = [...back, ...parts(got.more).map((text): Did => ({ $: "text", text }))];
+    const into = to(el);
+    did(all.map((x) => ({ ...x, ...into })));
     setText(got.text);
   };
   const key = (ev: KeyboardEvent) => {
     ev.stopPropagation();
     if (KEYS.has(ev.key) && ev.key !== "Backspace" && !ev.nativeEvent.isComposing) {
       ev.preventDefault();
-      block.takes.includes("key") && did([{ $: "key", key: ev.key, ...to }]);
+      block.takes.includes("key") && did([{ $: "key", key: ev.key, ...to(ev.currentTarget) }]);
       ev.key === "Enter" && setText("");
     }
   };
@@ -168,34 +197,116 @@ function Typing({ block, spot, did, className, ...rest }: { block: Block; spot?:
       {...rest}
       type={kind === "password" ? "password" : "text"}
       inputMode={MODES[kind]}
-      autoComplete="off"
+      autoComplete={spot?.fill ?? "off"}
       autoCapitalize="off"
       autoCorrect="off"
       spellCheck={false}
       enterKeyHint="go"
       className={className}
       value={MARK + text}
-      onChange={(ev) => change(ev.target.value)}
+      onChange={(ev) => change(ev.target)}
       onKeyDown={key}
       onBlur={() => setText("")}
+      onPointerUp={() => setText("")}
     />
   );
 }
 
-export function Live({ at, title, block }: { at: string; title: string; block: Block }): ReactNode {
+function spot_of(el: Element | null): string | null {
+  return el?.getAttribute("data-spot") ?? null;
+}
+
+export function Live({ at, title, block, sent }: { at: string; title: string; block: Block; sent: RefObject<Promise<boolean>> }): ReactNode {
   const [box, setBox] = useState<HTMLDivElement | null>(null);
   const { frame, lost } = useFrame(at, useSeen(box));
-  const [send] = useState(() => sender(at));
+  const [late, setLate] = useState(false);
+  const [send] = useState(() => sender(at, sent, setLate));
   const [tall] = useState(() => innerHeight * TALL);
   const finger = useRef<Finger | null>(null);
+  // a password manager may fill in the sign-in to Monland itself at this focus
+  const first_focus = useRef(Infinity);
   const n = frame?.n;
   const takes = (what: Did["$"]) => block.takes.includes(what);
-  const did = (all: Did[]) => n !== undefined && all.length > 0 && send(n, all);
+  const quiet_since = useRef(0);
+  const tabs_in_a_row = useRef(0);
+  const run = useRef<To | null>(null);
+  const did = (all: Did[]) => {
+    quiet_since.current = Date.now();
+    tabs_in_a_row.current = all.some((x) => x.$ === "key" && x.key.endsWith("Tab")) ? tabs_in_a_row.current + 1 : 0;
+    n !== undefined && all.length > 0 && send(n, all, () => (run.current = to_no_field()));
+  };
   const place = (ev: { clientX: number; clientY: number }) => {
     const { left, top, width, height } = box?.getBoundingClientRect() ?? { left: 0, top: 0, width: 1, height: 1 };
     const inside = (x: number) => Math.min(1, Math.max(0, x));
     return { x: inside((ev.clientX - left) / width), y: inside((ev.clientY - top) / height) };
   };
+
+  const goes_to = (spot: string | null) => {
+    run.current = { run: uuid(), ...(spot === null ? {} : { spot }) };
+    setPageAt(spot);
+  };
+  const focused = block.spots.find((s) => s.focused)?.key ?? null;
+  const [page_at, setPageAt] = useState(focused);
+  // a phone loses the keys pressed while its keyboard goes from one input to another
+  const [keyboard_at, setKeyboardAt] = useState<Spot | null>(null);
+  const tapped = useRef<string | null>(null);
+  const follows = useRef(false);
+  useEffect(() => {
+    block.run === run.current?.run && setPageAt(focused);
+  }, [focused, block.run]);
+  const spots = keyboard_at === null || block.spots.some((s) => s.key === keyboard_at.key) ? block.spots : [keyboard_at, ...block.spots];
+  const next = block.spots.find((s) => s.key === page_at);
+
+  const went = (ev: FocusEvent) => {
+    first_focus.current = Math.min(first_focus.current, Date.now());
+    const spot = spots.find((s) => s.key === spot_of(ev.target)) ?? null;
+    // the window has the focus again, not the user another field
+    if (spot !== null && spot.key === keyboard_at?.key) {
+      return;
+    }
+    follows.current || (spot !== null && spot.key === tapped.current) || goes_to(spot?.key ?? null);
+    tapped.current = null;
+    setKeyboardAt(spot);
+  };
+  const left = (ev: FocusEvent) => ev.target !== document.activeElement && setKeyboardAt(null);
+  const to = (el: Element): To => {
+    const spot = spot_of(el);
+    if (el !== document.activeElement && spot !== null) {
+      return { run: uuid(), spot };
+    }
+    return run.current ??= { run: uuid() };
+  };
+  const settle = () => {
+    if (next === undefined || run.current === null || block.run !== run.current.run || box?.contains(document.activeElement) !== true) {
+      return;
+    }
+    run.current = { ...run.current, spot: next.key };
+    if (keyboard_at?.kind !== next.kind || keyboard_at.fill !== next.fill) {
+      put_keyboard(next);
+    }
+  };
+  const put_keyboard = ({ key }: Spot) => {
+    follows.current = true;
+    box?.querySelector<HTMLElement>("[data-spot='" + key + "']")?.focus({ preventScroll: true });
+    follows.current = false;
+  };
+  const due = useRef(Infinity);
+  useEffect(() => {
+    if (next === undefined || next.key === run.current?.spot) {
+      due.current = Infinity;
+      return undefined;
+    }
+    const wait = () => {
+      const now = Date.now();
+      const keys_may_be_queued = now > due.current + STALL_MS;
+      quiet_since.current = keys_may_be_queued ? now : quiet_since.current;
+      const more = quiet_since.current + PAUSE_MS - now;
+      due.current = more > 0 ? now + more : Infinity;
+      more > 0 ? timer = setTimeout(wait, more) : settle();
+    };
+    let timer = setTimeout(wait);
+    return () => clearTimeout(timer);
+  });
 
   const down = (ev: PointerEvent) => {
     if (ev.isPrimary && ev.button === 0) {
@@ -210,7 +321,8 @@ export function Live({ at, title, block }: { at: string; title: string; block: B
     const [dx, dy] = [ev.clientX - f.x, ev.clientY - f.y];
     if (f.does === "tap" && Math.hypot(dx, dy) > SLOP) {
       const scrolls = ev.pointerType === "touch" && takes("scroll") && (Math.abs(dy) > Math.abs(dx) || !takes("drag"));
-      f.does = scrolls ? "scroll" : takes("drag") ? "drag" : "none";
+      const by_text = ev.pointerType === "touch" && spot_of(ev.target as Element) !== null;
+      f.does = scrolls ? "scroll" : takes("drag") && !by_text ? "drag" : "none";
       f.does !== "none" && box?.setPointerCapture(ev.pointerId);
       f.does === "drag" && did([{ $: "drag", at: "down", ...f.at }]);
     }
@@ -233,7 +345,11 @@ export function Live({ at, title, block }: { at: string; title: string; block: B
     if (f.does === "drag") {
       did([{ $: "drag", at: "up", ...f.at }]);
     } else if (f.does === "tap" && ev.type === "pointerup" && takes("tap")) {
-      did([{ $: "tap", ...f.at }]);
+      const spot = spot_of(ev.target as Element);
+      goes_to(spot);
+      did([{ $: "tap", ...f.at, ...run.current }]);
+      // a finger's tap comes before the focus it gives
+      tapped.current = ev.target === document.activeElement ? null : spot;
     }
   };
   const key = (ev: KeyboardEvent) => {
@@ -243,8 +359,23 @@ export function Live({ at, title, block }: { at: string; title: string; block: B
     const got: Did | null = ev.key.length === 1 && takes("text") ? { $: "text", text: ev.key } : KEYS.has(ev.key) && takes("key") ? { $: "key", key: ev.key } : null;
     if (got !== null) {
       ev.preventDefault();
-      did([got]);
+      did([{ ...got, ...to(ev.currentTarget) }]);
     }
+  };
+  const tab = (ev: KeyboardEvent) => {
+    const end = block.spots.at(ev.shiftKey ? 0 : -1);
+    if (keyboard_at === null || end === undefined || !takes("key")) {
+      return;
+    }
+    const page_may_trap_tab = tabs_in_a_row.current >= block.spots.length;
+    if (page_may_trap_tab) {
+      tabs_in_a_row.current = 0;
+      put_keyboard(end);
+      return;
+    }
+    ev.preventDefault();
+    ev.stopPropagation();
+    did([{ $: "key", key: ev.shiftKey ? "Shift+Tab" : "Tab", ...to(ev.target as Element) }]);
   };
   const keeps = (ev: Event) => ev.stopPropagation();
   const wheel = (ev: WheelEvent) => {
@@ -266,13 +397,6 @@ export function Live({ at, title, block }: { at: string; title: string; block: B
     };
   });
 
-  const focused = block.spots.find((s) => s.focused)?.key;
-  useEffect(() => {
-    if (focused !== undefined && box?.contains(document.activeElement) === true) {
-      box.querySelector<HTMLElement>("[data-spot='" + focused + "']")?.focus({ preventScroll: true });
-    }
-  }, [box, focused]);
-
   return (
     <div className="grid gap-3">
       <div
@@ -288,23 +412,33 @@ export function Live({ at, title, block }: { at: string; title: string; block: B
         onPointerUp={up}
         onPointerCancel={up}
         onKeyDown={key}
+        onFocus={went}
+        onBlur={left}
+        onKeyDownCapture={(ev) => ev.key === "Tab" && tab(ev)}
       >
         {frame === null ? <Spinner className="absolute inset-0 m-auto text-muted-foreground" /> : <img src={frame.url} alt="" draggable={false} className="size-full" />}
-        {frame === null || !takes("text") ? null : block.spots.map((s) => (
+        {frame === null || !takes("text") ? null : spots.map((s) => (
           <Typing
             key={s.key}
             block={block}
             spot={s}
             did={did}
+            to={to}
+            unasked={() => Date.now() < first_focus.current + UNASKED_MS}
             data-spot={s.key}
             aria-label={s.label}
-            className="absolute h-auto min-w-0 rounded-md border-0 bg-transparent p-0 text-transparent caret-transparent shadow-none selection:bg-transparent selection:text-transparent focus-visible:ring-2 focus-visible:ring-act dark:bg-transparent"
+            className={cn("absolute h-auto min-w-0 rounded-md border-0 bg-transparent p-0 text-transparent caret-transparent shadow-none selection:bg-transparent selection:text-transparent focus-visible:ring-0 dark:bg-transparent", keyboard_at !== null && s.key === next?.key && "ring-2 ring-act focus-visible:ring-2 focus-visible:ring-act", !block.spots.includes(s) && "pointer-events-none")}
             style={{ left: s.x * 100 + "%", top: s.y * 100 + "%", width: s.w * 100 + "%", height: s.h * 100 + "%" }}
           />
         ))}
+        {late || lost ? <p role="status" className="pointer-events-none absolute inset-x-2 top-2 mx-auto w-fit rounded-md bg-background/90 px-2 py-1 text-center text-sm shadow-sm">{late ? "Waiting… What you typed is kept." : "The picture doesn't come. Trying again…"}</p> : null}
       </div>
-      {lost ? <p role="status" className="text-center text-sm text-muted-foreground">The picture doesn't come. Trying again…</p> : null}
-      {takes("text") && block.spots.length === 0 ? <Typing block={block} did={did} aria-label={"Type into " + title} placeholder="Type into it" className="pointer-coarse:h-11" /> : null}
+      {takes("text") && block.spots.length === 0 ? (
+        <label className="grid gap-1.5 text-sm text-muted-foreground">
+          Type into the picture
+          <Typing block={block} did={did} to={to} onFocus={() => goes_to(null)} aria-label={"Type into " + title} className="pointer-coarse:h-11" />
+        </label>
+      ) : null}
     </div>
   );
 }

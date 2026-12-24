@@ -31,7 +31,7 @@ beforeAll(async () => {
   COOKIE = /^monland=[^;]+/.exec(res?.headers.get("set-cookie") ?? "")?.[0] ?? "";
   const mem = Memory.load(DIR + "/mons/m", () => ({ system: "", own: "", searches: 0, server: "" }), () => {});
   TOOLS.mons.set(M, { mem, note: () => {}, report: (text) => HEARD.push(text), timed: () => {}, ran: () => {}, manages: () => true });
-  Extensions.boot(TOOLS);
+  await Extensions.boot(TOOLS);
 });
 
 afterAll(async () => {
@@ -100,8 +100,13 @@ test("an extension installed from a git URL adds its tools to the mon's list, ru
   const dir = example("first", (m) => m.settings.forEach((f) => f.key === "watcher" && (f.def = "m")));
 
   expect((await call("extension", { action: "install", url: "file://" + dir })).text).toStartWith("first: starting, " + git(dir, "rev-parse", "HEAD").slice(0, 12) + " of file://" + dir + ", tools first__echo, ");
-  expect(Tools.listed(TOOLS, M).filter((t) => t.name.startsWith("first__")).map((t) => t.name)).toEqual(["first__echo", "first__slow", "first__once", "first__post", "first__say"]);
+  expect(Tools.listed(TOOLS, M).filter((t) => t.name.startsWith("first__")).map((t) => t.name)).toEqual(["first__echo", "first__slow", "first__once", "first__post", "first__say", "first__folders"]);
   expect(await call("first__echo", { text: "hi" })).toEqual({ text: "echo | hi | m | - | no token", fail: false });
+  expect((await call("first__folders")).text).toBe(DIR + "/scratch/m\n" + DIR + "/mons/m/media/");
+  await call("first__say", { line: '{"$":"notice","text":"Install the other half."}', waits: false });
+  expect((await call("extension", { action: "list" })).text).toContain("first: up (it says: Install the other half.), ");
+  await call("first__say", { line: '{"$":"notice","text":null}', waits: false });
+  expect((await call("extension", { action: "list" })).text).toContain("first: up, ");
   expect((await call("first__echo", {})).text).toStartWith("first__echo didn't run: its input doesn't match its schema.");
   expect(HEARD).toContain("[Extension first] background work of " + pids(DIR, "first")[0]);
 });
@@ -141,7 +146,7 @@ test("a bad line is refused, answered when it has an id, and never quoted in the
   await call("bad__say", { line: "password hunter2", waits: false });
   await call("bad__say", { line: '{"$":"frame","card":"hunter2 hunter2"}', waits: false });
 
-  expect(await says("bad", { $: "launch", key: "hunter2" })).toMatchObject({ ok: false, why: "$: Invalid discriminator value. Expected 'ready' | 'pong' | 'result' | 'frame' | 'card' | 'uncard' | 'tell' | 'ask' | 'save' | 'read' | 'forget'" });
+  expect(await says("bad", { $: "launch", key: "hunter2" })).toMatchObject({ ok: false, why: "$: Invalid discriminator value. Expected 'ready' | 'pong' | 'notice' | 'result' | 'frame' | 'card' | 'uncard' | 'tell' | 'ask' | 'save' | 'read' | 'forget'" });
   expect(await says("bad", { $: "tell", mon: "nobody", text: "hi" })).toMatchObject({ ok: false, why: "There is no mon nobody." });
   expect((await call("bad__say", { line: '{"$":"result","id":"CALL","out":"hunter2"}' })).text).toStartWith("The extension bad's answer was wrong: out: Invalid input");
   const log = (await call("extension", { action: "log", id: "bad" })).text;
@@ -304,6 +309,24 @@ test("a saved secret comes back, a guarded one on the user's yes, and none is in
   expect(await removal).toEqual({ text: "The user said no.", fail: true });
 });
 
+test("a saved secret the user removes is gone with the always given for it, the others stay, and the extension is told which", async () => {
+  await installed("forgets");
+  for (const name of ["a.example", "b.example"]) {
+    await says("forgets", { $: "save", name, value: "hunter2", guarded: true });
+  }
+  const read = () => says("forgets", { $: "read", name: "a.example", mon: "m", why: "w" });
+  const first = read();
+  await post("/api/asks/" + (await question("forgets")).id, { ok: true, always: true });
+  expect(await first).toMatchObject({ ok: true });
+  expect(await row("forgets")).toMatchObject({ saved: ["a.example", "b.example"], allows: [{ scope: "a.example" }] });
+
+  await post("/api/extensions/forgets/forget", { name: "a.example" });
+
+  expect(await row("forgets")).toMatchObject({ saved: ["b.example"], allows: [] });
+  expect(await read()).toMatchObject({ ok: false, why: "There is no secret a.example." });
+  await until("it was told", () => kept(DIR, "forgets", "saved") === '["b.example"]');
+});
+
 test("a vault reset drops every secret, and takes new ones", async () => {
   await installed("fresh");
   const set = (token: string) => post("/api/extensions/fresh/settings", { set: { token } });
@@ -345,6 +368,18 @@ test("a card that comes to need the user notifies them once, one shown before to
   expect(waits()).toEqual([]);
 });
 
+test("an extension has ten cards at most in a chat, each chat its own ten", async () => {
+  await installed("many");
+  const other = mon_id("m2");
+  TOOLS.mons.set(other, TOOLS.mons.get(M) ?? (() => { throw new Error("no mon"); })());
+  const put = (mon: string, n: number) => says("many", { $: "card", mon, card: { key: mon + n, title: "Card", blocks: [] } });
+  for (let n = 0; n < 10; n++) {
+    expect(await put("m", n)).toMatchObject({ ok: true });
+  }
+  expect(await put("m", 10)).toMatchObject({ ok: false, why: "It has 10 cards open in this chat already." });
+  expect(await put("m2", 0)).toMatchObject({ ok: true });
+});
+
 test("a card is shown in its mon's chat until taken away or its process ends; its buttons and fields reach the extension", async () => {
   await installed("carded", (m) => m.settings.forEach((f) => f.key === "watcher" && (f.def = "m")));
   const blocks = [{ $: "inputs", fields: [{ $: "text", key: "code", label: "Code" }] }, { $: "buttons", buttons: [{ action: "go", label: "Go" }] }];
@@ -376,6 +411,14 @@ test("a live picture is asked for as a page wants one, newer than the one it has
   expect(await Promise.race([next, Bun.sleep(200).then(() => "waits")])).toBe("waits");
   expect(await post(at + "/input", { frame, inputs: [{ $: "tap", x: 0.5, y: 0.5 }, { $: "text", text: "hi", spot: "name" }] })).toEqual({});
   expect(await (await next).text()).toEndWith("picture tap,hi on 1;");
+  const [one, two] = [crypto.randomUUID(), crypto.randomUUID()];
+  for (const [text, once] of [["a", { screen: one, no: 1 }], ["a", { screen: one, no: 1 }], ["b", { screen: one, no: 2 }], ["a", { screen: one, no: 1 }], ["c", { screen: two, no: 1 }]] as const) {
+    expect(await post(at + "/input", { frame, inputs: [{ $: "text", text }], once })).toEqual({});
+  }
+  expect(await post(at + "/input", { frame, inputs: [{ $: "scroll", x: 0, y: 0, dx: 0, dy: 9 }], once: { screen: one, no: 1 } })).toEqual({});
+  const texts = () => Array.from(kept(DIR, "live", "did").matchAll(/"text":"(\w+)"/g), ([, text]) => text);
+  await until("the last text", () => texts().includes("c"));
+  expect(texts()).toEqual(["hi", "a", "b", "c"]);
   expect(await post(at + "/input", { frame, inputs: [{ $: "scroll", x: 0, y: 0, dx: 0, dy: 9 }] })).toEqual({ error: "This picture takes no scroll." });
   expect(await post(at + "/input", { frame: "0.1", inputs: [{ $: "tap", x: 0, y: 0 }] })).toEqual({ error: "This picture is gone." });
   expect((await request("POST", at + "/input", { frame, inputs: [{ $: "tap", x: 2, y: 0 }] })).status).toBe(400);

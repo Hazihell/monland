@@ -1,0 +1,411 @@
+import * as fs from "node:fs";
+import * as os from "node:os";
+import * as path from "node:path";
+import { chromium } from "playwright-core";
+import type { Card, FromExtension, Input, ToExtension, Value } from "../protocol/extension.ts";
+import { ROOT, until } from "./rig.ts";
+
+const PAGE = (title: string, body: string) => new Response("<!doctype html><meta charset=utf-8><meta name=viewport content='width=device-width'><title>" + title + "</title><style>body{font:16px sans-serif;margin:24px;max-width:640px}form{border:1px solid #bbb;border-radius:8px;padding:24px;width:320px;margin:40px auto}input,button{display:block;box-sizing:border-box;width:100%;margin:8px 0 16px;padding:10px;font:inherit}.boxes{display:flex;gap:8px}.boxes input{width:40px;text-align:center}</style>" + body, { headers: { "content-type": "text/html" } });
+
+const LOGIN = (to: string) => "<h1>Example Shop</h1><p>Spring offers for everyone.</p><form method=post action='" + to + "'><h2>Sign in</h2><label>Email<input type=email name=email autocomplete=username></label><label>Password<input type=password name=password autocomplete=current-password></label><button>Sign in</button></form>";
+
+const CODE = "<h1>One more step</h1><form id=f action=/home><h2>Enter the code</h2><div class=boxes>" + "<input maxlength=1 inputmode=numeric>".repeat(6) + "</div><button>Verify</button></form><script>const all=[...document.querySelectorAll('.boxes input')];all.forEach((el,k)=>{el.oninput=()=>{el.value&&all[k+1]?.focus();all.every(x=>x.value)&&setTimeout(()=>{fetch('/did?code='+all.map(x=>x.value).join('')).then(()=>f.submit())},50)}})</script>";
+
+const STEPS = (boxes: string, from: string, keeps: boolean, late: boolean) => "<h1>Join</h1><form id=f></form><button form=f>Join</button><script>const said=[];const ask=(html)=>{" + (keeps ? "f.insertAdjacentHTML('beforeend',html)" : "f.innerHTML=html") + ";return [...f.lastElementChild.querySelectorAll('input')]};const steps={name(){const [el]=ask('<div><label>Name<input></label></div>');el.focus();el.oninput=()=>{if(el.value.length===3){said.push(el.value);steps.code()}}},code(){const all=ask(\"<div class=boxes>" + boxes + "</div>\");all[0].focus();all.forEach((el,k)=>{el.oninput=()=>{el.value=el.value.slice(-1);el.value&&" + (late ? "setTimeout(()=>all[k+1]?.focus(),150)" : "all[k+1]?.focus()") + ";if(all.every(x=>x.value)){all.forEach(x=>x.oninput=null);said.push(all.map(x=>x.value).join(''));steps.password()}}})},password(){const [el]=ask('<div><label>Password<input type=password></label></div>');el.focus();f.onsubmit=(ev)=>{ev.preventDefault();fetch('/did?tap='+encodeURIComponent([...said,el.value].join(' ')))}}};steps." + from + "()</script>";
+
+export const BOXES = { one: "maxlength=1", none: "", six: "maxlength=6" };
+
+const SLIDER = "<h1>Are you a person?</h1><div class=captcha style='width:300px;height:120px;border:1px solid #bbb;position:relative;margin:40px auto'><p style='text-align:center'>Slide to the right</p><div id=knob style='position:absolute;left:4px;bottom:8px;width:48px;height:40px;background:#26c;border-radius:6px;touch-action:none'></div></div><input type=hidden name=example-captcha-response id=answer><p id=state>not yet</p><script>let from=null;const k=document.getElementById('knob');k.onmousedown=e=>{from=e.clientX};onmousemove=e=>{if(from!==null)k.style.left=Math.max(4,Math.min(248,4+e.clientX-from))+'px'};onmouseup=()=>{from=null;if(parseFloat(k.style.left)>235){answer.value='ok';state.textContent='solved';document.querySelector('.captcha').remove()}else k.style.left='4px'}</script>";
+
+const MOVING = "<h1>News</h1><div id=ad style='height:0;background:#eee'></div><form onsubmit='event.preventDefault()'><label>Password<input type=password name=password></label><button id=right type=button>Go on</button><button id=wrong type=button>Delete it all</button></form><script>let n=0;setInterval(()=>{ad.style.height=(n++%2?0:66)+'px'},400);right.onclick=()=>fetch('/did?tap=right');wrong.onclick=()=>fetch('/did?tap=wrong')</script>";
+
+export function pages() {
+  const did: string[] = [];
+  const server: Bun.Server<undefined> = Bun.serve({
+    port: 0, hostname: "127.0.0.1",
+    async fetch(req): Promise<Response> {
+      const url = new URL(req.url);
+      const form = req.method === "POST" ? new URLSearchParams(await req.text()) : new URLSearchParams();
+      switch (url.pathname) {
+        case "/login":
+          if (req.method === "POST") {
+            did.push(form.get("email") + "\t" + form.get("password"));
+            return new Response(null, { status: 303, headers: { location: url.searchParams.get("then") ?? "/home", "set-cookie": "session=" + COOKIE + "; HttpOnly; Path=/" } });
+          }
+          return PAGE("Sign in", LOGIN("/login" + url.search));
+        case "/code": return PAGE("Your code", CODE);
+        case "/steps": {
+          const kind = url.searchParams.get("boxes") as keyof typeof BOXES;
+          const boxes = Array.from({ length: 6 }, (_, k) => "<input aria-label='Digit " + (k + 1) + "' " + (k > 0 && kind === "six" ? BOXES.one : BOXES[kind]) + ">").join("");
+          return PAGE("Join", STEPS(boxes, url.searchParams.get("from") ?? "name", url.searchParams.has("keeps"), url.searchParams.has("late")));
+        }
+        case "/week": return PAGE("Week", "<form><h2>Hours</h2><p>Cost code 4100</p><label>Project code<input value=ACME></label><div class=boxes>" + "<input name='hours[]' aria-label=Hours>".repeat(5) + "</div><button type=button>Keep</button></form>");
+        case "/boxes": {
+          const label = { loose: "<label>Enter the code</label>", first: "<label for=b0>Enter the code</label>", hidden: "<label>Enter the code<input type=hidden></label>", hyphen: "<p>Your one\u2011time code</p>", app: "<p>Scan the QR code with your app, then type the 6 numbers it shows</p>", each: "", apart: "<h2>Approve this activity</h2><label>Code</label>", outside: "", spaced: "<p>Enter the one time password</p>", sent: "<p>Enter the number we\u2019ve just sent to your phone</p>", marked: "<p>Check your phone.</p>", number: "<p>Enter the number sent to +1 555 0100.</p>" }[url.searchParams.get("label") ?? ""];
+          const names = url.searchParams.get("label") === "each" ? ["First", "Second", "Third", "Fourth", "Fifth", "Sixth"] : [];
+          return PAGE("Boxes", (url.searchParams.get("label") === "outside" ? "<h2>Enter the code</h2>" : "") + "<form>" + label + "<div class=boxes>" + Array.from({ length: Number(url.searchParams.get("boxes")) }, (_, k) => "<input id=b" + k + (k in names ? " aria-label='" + names[k] + " digit'" : "") + (url.searchParams.get("label") === "marked" ? " autocomplete=one-time-code" : "") + " oninput='this.nextElementSibling?.focus()'>").join("") + "</div><button type=button>Go on</button>" + (url.searchParams.get("label") === "outside" ? "<p>Expires in 0:59</p>" : "") + "</form>");
+        }
+        case "/order":
+          req.method === "POST" ? did.push("order") : did.length > 0 && await Bun.sleep(2600);
+          return PAGE("Order", "<form method=post><label>Note<input id=note autofocus></label><label>Password<input type=password></label><button>Order</button></form>");
+        case "/parts": {
+          const cover = url.searchParams.has("covered") ? " type=password" : "";
+          return PAGE("Call me", "<form onsubmit=\"event.preventDefault();fetch('/did?tap='+[a.value,b.value,c.value].join('|'))\"><input id=a maxlength=3 aria-label=Area" + cover + "><input id=b maxlength=3 aria-label=Middle" + cover + "><input id=c maxlength=4 aria-label=End><button>Call</button></form><script>const all=[a,b,c];all.forEach((el,k)=>el.oninput=()=>el.value.length===el.maxLength&&setTimeout(()=>all[k+1]?.focus(),30))</script>");
+        }
+        case "/turns": return PAGE("Turns", "<form onsubmit=\"event.preventDefault();fetch('/did?tap='+[e.value,p.value].join('|'))\"><p id=ad></p><label>Email<input id=e autofocus></label><label>Password<input id=p type=password></label><button>Go on</button><button type=button onclick=\"fetch('/did?tap=deleted')\">Delete it all</button></form><script>p.oninput=()=>{p.oninput=null;setTimeout(()=>" + (url.searchParams.get("how") === "loads" ? "sessionStorage.once||(sessionStorage.once=1,location.reload())" : "ad.innerHTML='Wrong.<br><br><br>Try again.'") + ",1200)}</script>");
+        case "/next": return PAGE("Next", "<form id=f style='height:330px' onsubmit='return false'><label>Password<input type=password oninput='setTimeout(next,440)'></label><button type=button>Go on</button></form><script>const next=()=>{f.innerHTML='<label>PIN<input></label><button type=button>Send it by mail</button>';f.querySelector('button').onclick=()=>fetch('/did?tap=pressed')}</script>");
+        case "/leaves": {
+          const form = "<form onsubmit=\"return false\"><label>Email<input id=e></label><label>Password<input id=p type=password></label><button type=button>Go on</button></form>";
+          const how = url.searchParams.get("how") ?? "";
+          const chat = "<div id=chat style='position:fixed;right:4px;bottom:4px;width:120px'></div>";
+          const says = (said: string) => "setInterval(()=>fetch('/did?tap='+" + said + "),100);";
+          const code = "<label>Email<input id=e></label><label>Code<input id=p autocomplete=one-time-code></label>";
+          const next = (goes_on: string) => "e.oninput=()=>{e.oninput=null;setTimeout(()=>{" + goes_on + "},1500)}";
+          const [body, script] = {
+            shadow: ["<div id=h></div>", "h.attachShadow({mode:'open'}).innerHTML=" + JSON.stringify(form) + ";const [e,p]=h.shadowRoot.querySelectorAll('input');later(()=>e.focus())"],
+            enter: [form, "p.onkeydown=(ev)=>{ev.key==='Enter'&&setTimeout(()=>e.focus(),300)}"],
+            far: [form + chat, "chat.innerHTML='<input id=far aria-label=Chat>';later(()=>far.focus())"],
+            closed: [form + chat, "const root=chat.attachShadow({mode:'closed'});root.innerHTML='<input>';window.far=root.firstChild;later(()=>far.focus())"],
+            swaps: [form, "later(()=>{const was=p.value;document.forms[0].innerHTML='<label>Name<input></label><label>Email<input id=e></label><label>Password<input id=p type=password></label>';p.value=was;e.focus()})"],
+            starts: ["<form onsubmit='return false'>" + code + "</form>", "later(()=>{const was=p.value;document.forms[0].innerHTML=" + JSON.stringify("<label>Name<input></label>" + code) + ";p.value=was;e.focus()})"],
+            framed: [form + chat, "chat.innerHTML='<iframe id=r style=\"width:100px;height:40px\"></iframe>';r.srcdoc='<body contenteditable></body>';window.far={get value(){return r.contentDocument.body.textContent}};later(()=>r.contentDocument.body.focus())"],
+            knows: [form, "e.onkeydown=(ev)=>{if(ev.key==='Enter'){setTimeout(()=>p.focus(),100);setTimeout(()=>e.focus(),1500)}}"],
+            shifts: [(url.searchParams.has("links") ? "<a href='#'>Go</a> ".repeat(450) : "") + "<div style='position:absolute;inset:0;background:#fff'><form onsubmit='return false'><p id=why></p>" + form.slice(form.indexOf("<label>")) + "</div>", "later(()=>{why.style.height=p.getBoundingClientRect().y-e.getBoundingClientRect().y+'px'})"],
+            busy: [form, "later(()=>{e.focus();fetch('/did?tap=busy');const till=Date.now()+700;while(Date.now()<till);})"],
+            answers: ["<iframe id=r style='width:300px;height:60px'></iframe>" + form, "r.srcdoc='<input id=c>';r.onload=()=>r.contentDocument.getElementById('c').focus();window.far={get value(){return r.contentDocument?.getElementById('c')?.value}};later(()=>r.contentDocument.getElementById('c').focus())"],
+            one: ["<form onsubmit='return false'><label><span>Password</span><input id=e type=password></label><input id=p hidden></form>", next("document.querySelector('span').textContent='Email';e.type='email';e.value='';fetch('/did?tap=changed')")],
+            one_bare: ["<h2 id=t>Your password</h2><form onsubmit='return false'><input id=e type=password><input id=p hidden></form>", next("t.textContent='Your name';e.type='text';e.value='';fetch('/did?tap=changed')")],
+            one_code: ["<form onsubmit='return false'><label><span>Code</span><input id=e></label><input id=p hidden></form>", next("document.querySelector('span').textContent='Email';e.value='';fetch('/did?tap=changed')")],
+            one_headed: ["<h2 id=t>Enter the code we sent you</h2><form onsubmit='return false'><input id=e placeholder=123456><input id=p hidden></form>", next("t.textContent='Start again';e.placeholder='Email';e.value='';fetch('/did?tap=changed')")],
+            one_drawn: ["<form onsubmit='return false'><label><span>Secret word</span><input id=e style='-webkit-text-security:disc'></label><input id=p hidden></form>", next("document.querySelector('span').textContent='Name';e.style='';e.value='';fetch('/did?tap=changed')")],
+            one_word: ["<form onsubmit='return false'><label><span>Key word</span><input id=e></label><input id=p hidden></form>", next("document.querySelector('span').textContent='Email';e.value='';fetch('/did?tap=changed')")],
+            one_gap: ["<h2 id=t>Enter the code we sent you</h2><form onsubmit='return false'><input id=e placeholder=123456><input id=p hidden></form>", next("t.textContent='Start again';e.placeholder='Email';setTimeout(()=>{e.value='';fetch('/did?tap=changed')},200)")],
+            one_hidden: ["<h2 id=s style='display:none'>Start again</h2><h2 id=t>Enter the code we sent you</h2><form onsubmit='return false'><input id=e placeholder=123456><input id=p hidden></form>", next("t.style.display='none';s.style.display='block';e.value='';fetch('/did?tap=changed')")],
+            one_outside: ["<h2 id=t>Enter the code we sent you</h2><div id=h></div><input id=p hidden>", "h.attachShadow({mode:'open'}).innerHTML='<form><input placeholder=123456></form>';window.e=h.shadowRoot.querySelector('input');" + next("t.textContent='Start again';e.value='';fetch('/did?tap=changed')")],
+            one_shown: ["<form onsubmit='return false'><label><span>Password</span><input id=e type=password></label><input id=p hidden></form>", next("document.querySelector('span').textContent='Name';e.value='';fetch('/did?tap=changed')") + ";e.addEventListener('input',()=>setTimeout(()=>{e.type='text'},700),{once:true})"],
+            just: [form, "p.onkeyup=()=>{p.onkeyup=null;e.focus()}"],
+            checks: [form, "e.onblur=()=>{e.onblur=null;setTimeout(()=>e.focus(),500)}"],
+          }[how] ?? [form, "later(()=>e.focus())"];
+          return PAGE("Leaves", body + "<script>const later=(go)=>queueMicrotask(()=>{(window.h?.shadowRoot??document).querySelectorAll('input')[1].addEventListener('input',()=>setTimeout(go,1500),{once:true})});" + script + ";" + says(how === "shadow" ? "[e.value,p.value,''].join('|')" : "[window.e.value,window.p.value,window.far?.value].join('|')") + "</script>");
+        }
+        case "/strip": return PAGE("Strip", "<form onsubmit='return false'><label>PIN<input></label><button type=button onclick=\"fetch('/did?tap=pressed')\">Send it by mail</button></form><div style='height:900px'></div><p id=strip style='position:relative'><a href=/home>Partner</a></p><script>let at=0;const go=()=>{strip.style.left=(at=(at+1)%300)+'px';requestAnimationFrame(go)};go()</script>");
+        case "/focuses": {
+          const [heading, field] = url.searchParams.get("how") === "date" ? ["<h1>Born</h1>", "<label>Born<input type=date id=to></label>"] : ["<h1 id=to tabindex=-1>Go on</h1>", ""];
+          return PAGE("Focuses", "<div id=all><form onsubmit='return false'><label>Name<input id=n></label><label>PIN<input></label></form></div><script>n.onkeydown=(ev)=>{ev.key==='Enter'&&setTimeout(()=>{all.innerHTML=" + JSON.stringify(heading + "<div style='height:60px'></div><form>" + field + "<label>Password<input id=p type=password></label><button>Join</button></form>") + ";document.forms[0].onsubmit=(e)=>{e.preventDefault();fetch('/did?tap='+[to.value,p.value].join('|'))};to.focus()},1500)}</script>");
+        }
+        case "/covers": return PAGE("Covers", "<style>body{margin:0}</style><textarea id=c aria-label=Comment style='position:absolute;top:0;left:0;width:300px;height:200px'></textarea><button style='position:absolute;top:200px;left:0;width:300px;height:200px;margin:0' onclick=\"fetch('/did?tap=deleted')\">Delete it all</button><form style='position:absolute;top:420px'><label>New password<input type=password></label></form><div id=d style='position:fixed;inset:0;background:#fff'><form onsubmit='return false'><label style='position:absolute;top:80px'>Password<input id=p type=password></label><label style='position:absolute;top:20px'>Email<input id=e></label><button type=button style='position:absolute;top:280px;left:120px;width:80px;height:40px;margin:0'>Not now</button></form></div><script>c.oninput=()=>fetch('/did?tap='+c.value);e.oninput=()=>setTimeout(()=>d.remove(),1000)</script>");
+        case "/grows": return PAGE("Grows", "<style>body{margin:0}</style><form onsubmit='return false' style='position:absolute;top:0;left:0;width:300px'><label style='display:block;height:100px'>Password<input id=p type=password></label><p id=terms style='height:60px;margin:0'>By going on you agree</p><button type=button style='display:block;width:300px;height:60px;margin:0' onclick=\"fetch('/did?tap=paid')\">Pay now</button><p id=w style='margin:0'></p></form><script>terms.onclick=()=>fetch('/did?tap=terms');p.oninput=()=>setTimeout(()=>w.style.height='100px',500)</script>");
+        case "/wrong": return PAGE("Wrong", "<form onsubmit='return false'><label>Email<input></label><label>Password<input id=p type=password></label><p id=w style='height:20px'></p></form><script>p.onkeydown=(ev)=>{ev.key==='Enter'&&setTimeout(()=>{p.value='';w.textContent='Wrong password';fetch('/did?tap=wrong')},1500)};p.oninput=()=>fetch('/did?tap='+p.value)</script>");
+        case "/turning": return PAGE("Turning", "<form onsubmit='return false'><input id=q placeholder=Email><label>Password<input type=password></label></form><script>q.oninput=()=>{fetch('/did?tap='+q.value);q.value.length===1&&setTimeout(()=>{q.placeholder='Phone';fetch('/did?tap=turned')},2500)}</script>");
+        case "/prefix": return PAGE("Prefix", "<form onsubmit='return false'><label>Phone<input id=n type=tel></label><label>Password<input type=password></label></form><script>n.onfocus=()=>{n.value='+1 '};n.oninput=()=>fetch('/did?tap='+n.value.slice(1))</script>");
+        case "/toast": return PAGE("Toast", "<style>body{margin:0}</style><form onsubmit='return false'><label>Password<input id=p type=password></label></form><button type=button style='position:absolute;top:200px;left:0;width:300px;height:60px;margin:0' onclick=\"fetch('/did?tap=paid')\">Pay now</button><div id=t style='position:fixed;top:190px;left:170px;width:200px;height:80px;background:#fff'>Saved. Tap to close.</div><button type=button id=go style='position:absolute;top:300px;left:0;width:300px;height:60px;margin:0;pointer-events:none' onclick=\"fetch('/did?tap=sent')\">Sign in</button><script>p.oninput=()=>setTimeout(()=>{t.remove();go.style.pointerEvents='auto'},500)</script>");
+        case "/notes": return PAGE("Notes", "<style>body{margin:0}</style><form onsubmit='return false'><label>Password<input id=p type=password></label></form><button type=button style='position:absolute;top:200px;left:0;width:300px;height:60px;margin:0' onclick=\"fetch('/did?tap=paid')\">Pay now</button>" + (url.searchParams.has("dialog") ? "<dialog id=t style='top:300px;height:60px'>Really?</dialog>" : "<div id=t hidden style='position:fixed;top:190px;left:170px;width:200px;height:80px;background:#fff'>Saved. Tap to close.</div>") + (url.searchParams.has("links") ? "<div style='position:absolute;top:370px'>" + "<a href='#'>x</a> ".repeat(300) + "</div>" : "") + "<script>const shows=(is)=>{t.close?is?t.showModal():t.close():t.hidden=!is;fetch('/did?tap='+(is?'shown':'closed'))};p.oninput=()=>{p.blur();setTimeout(()=>shows(true),500);setTimeout(()=>shows(false),2500)}</script>");
+        case "/copy": {
+          const after = {
+            fades: "p.style.opacity=0;setTimeout(()=>{p.style.display='none';put()},300)",
+            crosses: "put();setTimeout(()=>{p.style.display='none'},300)",
+            hints: "p.style.display='none';c.style.marginTop='90px';put()",
+          }[url.searchParams.get("how") ?? ""];
+          return PAGE("Copy", "<form onsubmit='return false'><label>Email<input></label><label for=p>Password</label><br><input id=p type=password placeholder='At least 8 signs'></form><button style='position:absolute;top:400px;left:0;width:200px;height:60px;margin:0' onclick=\"const c=p.cloneNode();c.type='text';c.value=p.value;c.id='c';c.placeholder='';c.style.marginLeft='8px';c.oninput=()=>fetch('/did?tap=typed');const put=()=>{p.after(c);c.focus()};" + after + "\">Show</button>");
+        }
+        case "/again": return PAGE("Again", "<form onsubmit='return false'><label>Email<input></label><label>Password<input id=p type=password></label></form><script>let n=0;p.oninput=()=>{fetch('/did?tap='+p.value);++n===3&&setTimeout(()=>{p.type='text';fetch('/did?tap=shown')},300)}</script>");
+        case "/tabs": return PAGE("Tabs", "<form id=a onsubmit='return false'><label>Password<input type=password></label></form><form id=b hidden onsubmit='return false'><label>Name<input></label><label>Password<input type=password></label></form><button style='position:absolute;top:400px;left:0;width:200px;height:60px;margin:0' onclick=\"a.style.display='none';b.hidden=false\">Sign up</button>");
+        case "/wizard": return PAGE("Wizard", "<form onsubmit='return false'><input id=p type=password aria-label=Password placeholder='Type your answer'></form><script>p.onkeydown=(ev)=>{if(ev.key==='Enter'){p.outerHTML=\"<input id=q aria-label='Team name' placeholder='Type your answer'>\";q.focus()}}</script>");
+        case "/eye": return PAGE("Eye", "<form onsubmit='return false'><label>Email<input></label><label>Password<span id=box><input type=password aria-label=Password></span></label></form><button style='position:absolute;top:400px;left:0;width:200px;height:60px;margin:0' onclick=\"box.innerHTML='<input aria-label=Password>';box.firstChild.focus();box.firstChild.oninput=()=>fetch('/did?tap=typed')\">Show</button>");
+        case "/targets": {
+          const did = (what: string) => "\"fetch('/did?tap=" + what + "');return false\"";
+          const spot = (top: number, what: string, inner: string) => "<div id=" + what + " style='position:absolute;left:20px;top:" + top + "px;width:200px;height:60px'>" + inner + "</div>";
+          return PAGE("Targets", "<style>body{margin:0;height:640px;position:relative}.more::after{content:'';position:absolute;inset:0}</style><form style='position:absolute;top:0'><label>Password<input id=p type=password></label></form>"
+            + spot(100, "picture", "<a href='#' onclick=" + did("picture") + "><img alt='' src=\"data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' width='60' height='60'/>\"></a>")
+            + spot(200, "tick", "<input type=checkbox style='opacity:0;width:60px;height:60px;margin:0' onclick=" + did("tick") + ">")
+            + spot(300, "card", "<a href='#' class=more onclick=" + did("card") + ">Read</a>")
+            + spot(400, "late", "<button type=button style='width:200px;height:60px;margin:0;opacity:0' onclick=" + did("late") + ">Delete it all</button>")
+            + "<script>p.oninput=()=>setTimeout(()=>{picture.style.top='500px';late.firstChild.style.opacity=1},500)</script>");
+        }
+        case "/opens": return PAGE("Opens", "<form onsubmit='return false'><label>Email<input id=e autofocus></label><label>Password<input type=password></label><button onmousedown='event.preventDefault()' onclick=\"" + (url.searchParams.has("tab") ? "window.open('/opened?tab')" : "location='/opened'") + "\">Go on elsewhere</button></form><button style='position:fixed;inset:0;height:100%;margin:0;z-index:-1' onclick=\"fetch('/did?tap=deleted')\">Delete it all</button><script>e.oninput=()=>fetch('/did?tap='+e.value)</script>");
+        case "/opened": return PAGE("Opened", "<form onsubmit='return false'><label>Pass phrase<input id=p type=password></label></form><script>p.oninput=()=>{p.oninput=null;setTimeout(()=>" + (url.searchParams.has("tab") ? "close()" : "history.back()") + ",1200)}</script>");
+        case "/terms": return PAGE("Terms", "<form><label>Password<input id=p type=password></label></form><div id=terms style='position:fixed;left:0;right:0;bottom:0;height:80px'>Read our terms</div><script>p.oninput=()=>setTimeout(()=>{terms.outerHTML=\"<button style='position:fixed;left:0;bottom:0;height:80px;margin:0' onclick=\\\"fetch('/did?tap=deleted')\\\">Delete it all</button>\"},500)</script>");
+        case "/goes-on": return PAGE("Goes on", "<form onsubmit=\"event.preventDefault();fetch('/did?tap='+[n.value,s.value,p.value].join('|'))\"><label>Name<input id=n oninput='this.value.length>2&&s.focus()'></label><label>Street<input id=s></label><label>Password<input id=p type=password></label><button>Join</button></form>");
+        case "/off": return PAGE("Off", "<form onsubmit=\"event.preventDefault();fetch('/did?tap='+n.value+'|'+p.value)\"><label>Name<input id=n></label><label>Password<input id=p type=password></label><button>Join</button></form><script>fetch('/slow').then(()=>{n.disabled=true;p.focus()})</script>");
+        case "/shop": return PAGE("Shop", "<base href='/'><script>window.token='page-script'</script><script type='application/ld+json'>{\"price\":\"12.50\"}</script><input type=hidden name=csrf value=t0ken><div id=list></div><p style='display:none'>Sold out</p><shop-foot></shop-foot><script>const fill=()=>{list.innerHTML=[1,2,3].map((n)=>'<div class=card data-id=p'+n+'><h2><a href=/p/'+n+'>Lamp '+n+'</a></h2><span class=price>R$ '+n+'9,90</span></div>').join('')};" + (url.searchParams.has("late") ? "setTimeout(fill,1200)" : "fill()") + ";document.querySelector('shop-foot').attachShadow({mode:'open'}).innerHTML='<b class=foot>Ships today</b>'</script>");
+        case "/mirrors": return PAGE("Mirrors", "<form onsubmit='return false'><label>Email<input id=e></label><label>Password<input id=p type=password></label><div>" + "<input maxlength=1 class=box>".repeat(6) + "</div></form><p id=letters></p><p id=halves></p><script>document.cookie='sid=c00kie-4f1d9a';localStorage.kept='st0red-77';p.oninput=()=>{console.error('wrong: '+p.value);fetch('http://127.0.0.1:1/check?p='+p.value).catch(()=>{});p.setAttribute('value',p.value);p.dataset.now=p.value;e.title=p.value;letters.innerHTML=[...p.value].map((c)=>'<b>'+c+'</b>').join('');halves.dataset.a=p.value.slice(0,4);halves.dataset.b=p.value.slice(4)};document.querySelectorAll('.box').forEach((el)=>el.oninput=()=>{el.dataset.digit=el.value;el.setAttribute('value',el.value);el.nextElementSibling?.focus()})</script>");
+        case "/files": return PAGE("Files", "<form onsubmit='return false'><label for=u style='display:inline-block;padding:9px' role=button tabindex=0>Attach</label><input id=u type=file hidden><p id=got>none</p></form><a href=/bill download>Bill</a><script>u.onchange=async()=>{got.textContent=u.files[0].name+': '+await u.files[0].text()}</script>");
+        case "/busy": return PAGE("Busy", "<div role=progressbar>Loading offers</div><button onclick=\"n.textContent='Added'\">Add</button><p id=n></p>");
+        case "/hand": return PAGE("By hand", "<style>*{margin:0;padding:0;box-sizing:border-box}body{position:relative;margin:0!important;padding:0!important;height:3000px}button,input,div,iframe{position:absolute;width:200px;height:40px}</style><button style='left:20px;top:20px' onclick=\"said('pressed')\">Buy</button><input id=name style='left:20px;top:80px' value=old aria-label=Name><input id=code style='left:20px;top:140px' aria-label=Code autocomplete=one-time-code><input id=pw type=password style='left:20px;top:200px' aria-label=Password><div id=captcha class=captcha style='left:20px;top:260px;height:80px' onclick=\"said('captcha')\">I am a person</div><script>const said=(x)=>fetch('/did?tap='+encodeURIComponent(x));const ev=[];for(const t of ['mousemove','mousedown','mouseup','click','keydown','keypress','input','keyup'])addEventListener(t,(e)=>ev.push([t,e.isTrusted,e.clientX,e.code,e.key,Math.round(e.timeStamp)]),true);addEventListener('keyup',()=>{document.title=document.querySelector('#name').value;clearTimeout(window.t);window.t=setTimeout(()=>said('events '+JSON.stringify(ev.splice(0))),300)})</script>");
+        case "/slots": return PAGE("Slots", "<style>.s{position:relative;width:240px;display:flex}.s div{width:40px;height:40px}.s input{position:absolute;inset:0;color:transparent;background:none}</style><h2>Enter the code</h2><div class=s>" + "<div></div>".repeat(6) + "<input maxlength=6 autocomplete=one-time-code aria-label='Verification code'></div><button>Verify</button><script>document.querySelector('input').oninput=(e)=>document.querySelectorAll('.s div').forEach((d,k)=>d.textContent=e.target.value[k]??'')</script>");
+        case "/plain": return PAGE("Plain", "<label>Email<input type=email></label><label>Password<input autocomplete='section-a current-password'></label><button>Sign in</button>");
+        case "/bill": return new Response("bill of 12.50", { headers: { "content-disposition": "attachment; filename=\".bill for you.txt\"" } });
+        case "/cart": return PAGE("Cart", "<h2>Buy</h2><div id=r><button onclick=\"setTimeout(()=>n.textContent='Added to cart',400)\">Buy</button></div><button onclick=\"n.textContent='Bought'\">Buy now</button><button onclick=\"r.innerHTML='<button onclick=&quot;n.textContent=1&quot;>Buy</button>'\">Turn</button><button>More</button><button onclick=\"n.textContent='the second'\">More</button><label>Agree<input type=checkbox></label><label>Due<input type=date id=due></label><label>City<input id=city></label><p id=n></p><p>" + "Long text of a page. ".repeat(300) + "</p><a href=/home>Go home</a><script>onresize=()=>{};city.onchange=()=>n.textContent=due.value+' '+city.value</script>");
+        case "/broken": return PAGE("Broken", "<script>console.error('no lamp',{id:7});console.error('no lamp',{id:7});console.log('fine');fetch('http://127.0.0.1:1/lamp').catch(()=>{});setTimeout(()=>{throw new Error('boom')})</script><a href=/home>Go home</a>");
+        case "/sized": return PAGE("Sized", "<style>body{margin:0;padding:0}</style><p id=w></p><button style='width:200px;height:40px;margin:0'>Wide</button><div style='height:1500px'></div><script>w.textContent=[innerWidth,matchMedia('(pointer:coarse)').matches?'finger':'mouse','ontouchstart' in window].join(' ')</script>");
+        case "/listens": return PAGE("Listens", "<label>Name<input id=name></label><a href=/home target=_blank>Elsewhere</a><script>let n=0;class Told extends Error{};Object.defineProperty(Told.prototype,'stack',{get(){n++;return ''}});setInterval(()=>{const e=new Told();delete e.stack;console.debug(e)},50);setInterval(()=>fetch('/did?tap='+n),100)</script>");
+        case "/slider": return PAGE("Check", SLIDER);
+        case "/moving": return PAGE("News", MOVING);
+        case "/framed": return PAGE("Framed", "<h1>Pay with Example</h1><iframe src='http://localhost:" + server.port + (url.searchParams.get("page") ?? "/login?then=/done") + "' style='width:420px;height:420px;border:0'></iframe>");
+        case "/window": return PAGE("Sign in elsewhere", "<h1>Example Mail</h1><div class=captcha style='width:300px;height:80px'>Prove it with your Example account</div><button onclick=\"open('/login?then=/closes','w','width=500,height=600')\">Go on</button><script>onmessage=()=>document.querySelector('.captcha').remove()</script>");
+        case "/closes": return PAGE("Bye", "<script>opener.postMessage('in','*');close()</script>");
+        case "/done": return PAGE("Done", "<p>All set.</p><script>parent!==window&&parent.postMessage('done','*')</script>");
+        case "/did":
+          did.push(url.searchParams.get("tap") ?? "code " + url.searchParams.get("code"));
+          return new Response("ok");
+        case "/home": return PAGE("Home", (req.headers.get("cookie") ?? "").includes(COOKIE) ? "<h1>Welcome back</h1><a href=/orders>Your orders</a>" : "<h1>Welcome, stranger</h1><a href=/login>Sign in</a>");
+        case "/careless": {
+          const said = did.findLast((d) => d.includes("\t"))?.split("\t")[1] ?? "";
+          const drawn = Bun.escapeHTML(said);
+          return PAGE("Hello " + drawn, "<h1>Your password is " + drawn + "</h1><a href='/careless?p=" + encodeURIComponent(said) + "'>Again</a><button onclick='alert(document.querySelector(\"input\").value)'>Say it</button><input aria-label='" + drawn + "' value='" + drawn + "'>");
+        }
+        case "/long": return PAGE("Long", "<p>" + Array.from({ length: 4000 }, (_, k) => "word" + k).join(" ") + "</p>");
+        case "/says": {
+          const said = Bun.escapeHTML(did.findLast((d) => d.includes("\t"))?.split("\t")[1] ?? "");
+          return PAGE("Says", ({
+            field: "<input value='" + said + "'>", area: "<textarea>" + said + "</textarea>", hint: "<input placeholder='" + said + "'>", list: "<select><option>" + said + "</select>",
+            broken: "<p>" + said.slice(0, 7) + "&shy;" + said.slice(7) + "</p>", capitals: "<p style='text-transform:uppercase'>" + said + "</p>", closed: "<div id=h></div><script>h.attachShadow({mode:'closed'}).innerHTML=\"<input value='" + said + "'>\"</script>",
+            cut: "<button onclick=\"alert('" + "x".repeat(495) + said + "')\">Say it</button>",
+          } as Record<string, string>)[url.searchParams.get("how") ?? ""]);
+        }
+        case "/pin": return PAGE("Pin", "<form onsubmit='event.preventDefault()'><label>" + Bun.escapeHTML(url.searchParams.get("asks") ?? "Shop number") + "<input name=n></label><button>Go on</button></form>");
+        case "/asks": return PAGE("Asks", "<form onsubmit=\"event.preventDefault();alert('One try left');did.textContent=confirm('Pay 5 euro now?')?'paid':'not paid'\"><label>Password<input type=password></label><button>Pay</button></form><p id=did></p>");
+        case "/hashes": return PAGE("Hashes", "<form onsubmit=\"event.preventDefault();const said=p.value;p.value='5f4dcc3b5aa765d6';setTimeout(()=>location='/told?'+said,400)\"><label>Password<input type=password id=p></label><button>Go on</button></form>");
+        case "/slow":
+          did.push("slow");
+          await Bun.sleep(1500);
+          return PAGE("Slow", "<h1>At last</h1>");
+        case "/told": return PAGE("Told", "<h1>You wrote " + Bun.escapeHTML(decodeURIComponent(url.search.slice(1))) + "</h1>");
+        case "/demo": return PAGE("Demo", "<form><label>Password<input type=password value=demo></label><button>Go on</button></form>");
+        case "/scrolls": return PAGE("Scrolls", "<div style='height:2500px'></div><form><label>Password<input type=password></label></form><script>onscroll=()=>{onscroll=null;alert('Welcome')}</script>");
+        case "/twice": return PAGE("Twice", "<form onsubmit=\"event.preventDefault();confirm('Sure?')||alert('Cancelled')\"><label>Password<input type=password></label><button>Go on</button></form>");
+        case "/prompts": return PAGE("Prompts", "<button onclick=\"state.textContent='it is '+prompt('Your name?','Ann')\">Ask</button><button onclick=\"print();state.textContent='printed'\">Print</button><p id=state></p>");
+        case "/titled": return PAGE("Title ".repeat(9000), "<label>Password<input type=password></label>");
+        case "/low": return PAGE("Low", "<div style='height:1500px;background:red'></div><form style='background:lime;margin:0;width:400px;height:300px'><label>Password<input type=password name=password></label></form><div style='height:3000px;background:blue'></div>");
+        case "/form": return PAGE("Form", "<label>Name<input id=name></label><label>Size<select><option>Small<option>Large</select></label><button onclick=\"confirm('Send it?')?state.textContent='sent '+document.getElementById('name').value:state.textContent='not sent'\">Send</button><a href=/home target=_blank>Home in a new tab</a><p id=state></p>");
+        case "/agent": return PAGE("Agent", "<p>" + (req.headers.get("user-agent") ?? "") + "</p>");
+        case "/fake": return PAGE("Fake", "<script>const fake={scan:()=>({url:location.href,origin:'" + url.searchParams.get("as") + "',title:'Shop',ready:true,view:{w:800,h:600},scroll:{x:0,y:0},needs:[],captcha_solved:false,marked:null,fields:[{key:'k1',kind:'password',label:'Password',rect:{x:9,y:9,w:99,h:30},focused:false,fill:'current-password',secret:true,one_letter:false,may_move_on:false,readable:false,value:''}]}),fill:(key,origin,value)=>{fetch('/did?tap='+value);return true},watch(){},wipe(){},show(){}};globalThis.monland_browser=fake;const frame=()=>{const f=document.createElement('iframe');document.body.append(f);f.contentWindow.monland_browser=fake;return true}</script>");
+        default: return PAGE("Nothing here", "<h1>Nothing here</h1>");
+      }
+    },
+  });
+  return { did, at: "http://127.0.0.1:" + server.port, stop: () => server.stop(true) };
+}
+
+export const COOKIE = "c00kie-4f1d9a";
+
+// Chrome refuses its sandbox to the root the suite runs as
+export function chrome(): string {
+  const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "chromium-")), "chromium");
+  const shell = chromium.executablePath().replace(/chromium-(\d+)\/chrome-(\w+)\/chrome$/, "chromium_headless_shell-$1/chrome-headless-shell-$2/chrome-headless-shell");
+  fs.writeFileSync(file, "#!/bin/sh\nexec '" + shell + "' --no-sandbox \"$@\"\n", { mode: 0o755 });
+  return file;
+}
+
+export function running(dir: string): number[] {
+  return fs.readdirSync("/proc").filter((pid) => {
+    try {
+      // a process Chrome starts for its pages has a --type
+      const args = fs.readFileSync("/proc/" + pid + "/cmdline", "utf8");
+      return args.includes("--user-data-dir=" + dir) && !args.includes("--type=");
+    } catch {
+      return false;
+    }
+  }).map(Number);
+}
+
+export function port_of(dir: string): number {
+  const args = fs.readFileSync("/proc/" + running(dir)[0] + "/cmdline", "utf8");
+  return Number(/--remote-debugging-port=(\d+)/.exec(args)?.[1]);
+}
+
+export function pages_of(dir: string): number[] {
+  const all = fs.readdirSync("/proc").filter((pid) => /^\d+$/.test(pid)).flatMap((pid) => {
+    try {
+      const [, parent] = /\) \w (\d+)/.exec(fs.readFileSync("/proc/" + pid + "/stat", "utf8")) ?? [];
+      return [{ pid: Number(pid), parent: Number(parent), page: fs.readFileSync("/proc/" + pid + "/cmdline", "utf8").includes("--type=renderer") }];
+    } catch {
+      return [];
+    }
+  });
+  const under = (pids: number[]): typeof all => all.filter((p) => pids.includes(p.parent)).flatMap((p) => [p, ...under([p.pid])]);
+  return under(running(dir)).filter((p) => p.page).map((p) => p.pid);
+}
+
+export function files_with(dir: string, text: string): string[] {
+  return fs.readdirSync(dir, { recursive: true, encoding: "utf8" }).filter((name) => {
+    const file = path.join(dir, name);
+    return fs.lstatSync(file).isFile() && fs.readFileSync(file).includes(text);
+  });
+}
+
+type Told = { mon: string; submon?: string; text: string };
+
+export class Browser {
+  readonly cards = new Map<string, { mon: string; card: Card }>();
+  readonly folded = new Map<string, { mon: string; card: Card }>();
+  readonly told: Told[] = [];
+  readonly heard: string[] = [];
+  notice: string | null = null;
+  readonly frames = new Map<string, number>();
+  readonly secrets: Map<string, { value: string; guarded: boolean }>;
+  log = "";
+  yes = true;
+  before_read: () => Promise<void> = async () => {};
+  private readonly calls = new Map<string, (out: Extract<FromExtension, { $: "result" }>["out"]) => void>();
+
+  private constructor(readonly dir: string, readonly p: Bun.Subprocess<"pipe", "pipe", "pipe">, secrets: Map<string, { value: string; guarded: boolean }>) {
+    this.secrets = secrets;
+  }
+
+  static async up({ dir = fs.mkdtempSync(path.join(os.tmpdir(), "browser-")), settings = {}, env = {}, secrets = new Map<string, { value: string; guarded: boolean }>() }: { dir?: string; settings?: Record<string, Value>; env?: Record<string, string>; secrets?: Browser["secrets"] } = {}): Promise<Browser> {
+    const p = Bun.spawn([process.execPath, path.join(ROOT, "extensions/browser/main.ts")], { cwd: dir, env: { ...process.env, ...env }, stdin: "pipe", stdout: "pipe", stderr: "pipe" });
+    const b = new Browser(dir, p, secrets);
+    const { promise, resolve } = Promise.withResolvers<undefined>();
+    void (async () => {
+      for await (const piece of p.stderr) {
+        b.log += new TextDecoder().decode(piece);
+      }
+    })();
+    void (async () => {
+      let rest = "";
+      const decoder = new TextDecoder();
+      for await (const piece of p.stdout) {
+        const lines = (rest + decoder.decode(piece, { stream: true })).split("\n");
+        rest = lines.pop() ?? "";
+        for (const line of lines) {
+          const msg: unknown = JSON.parse(line);
+          (msg as FromExtension).$ === "ready" ? resolve(undefined) : b.took(msg as FromExtension);
+        }
+      }
+    })();
+    b.send({ $: "hello", protocol: 1, data: dir, saved: [...secrets.keys()], settings: { scale: "Sharp", program: chrome(), idle: 15, ...settings } });
+    await promise;
+    return b;
+  }
+
+  send(msg: ToExtension): void {
+    void this.p.stdin.write(JSON.stringify(msg) + "\n");
+    void this.p.stdin.flush();
+  }
+
+  private took(msg: FromExtension): void {
+    const answer = (id: string, more: { ok: boolean; value?: string; why?: string }) => this.send({ $: "answer", id, ...more });
+    switch (msg.$) {
+      case "result":
+        this.heard.push(JSON.stringify(msg.out));
+        this.calls.get(msg.id)?.(msg.out);
+        return;
+      case "card":
+        (msg.card.folded ? this.folded : this.cards).set(msg.card.key, { mon: msg.mon, card: msg.card });
+        answer(msg.id, { ok: true });
+        return;
+      case "uncard":
+        this.cards.delete(msg.card);
+        this.folded.delete(msg.card);
+        answer(msg.id, { ok: true });
+        return;
+      case "tell":
+        this.told.push(msg);
+        this.heard.push(msg.text);
+        answer(msg.id, { ok: true });
+        return;
+      case "save":
+        this.secrets.set(msg.name, msg);
+        answer(msg.id, { ok: true });
+        return;
+      case "read": {
+        const kept = this.secrets.get(msg.name);
+        const ok = kept !== undefined && (!kept.guarded || this.yes);
+        void this.before_read().then(() => answer(msg.id, ok ? { ok, value: kept.value } : { ok, why: kept === undefined ? "nothing is kept as " + msg.name : "the user said no" }));
+        return;
+      }
+      case "notice":
+        this.notice = msg.text;
+        return;
+      case "frame":
+        this.frames.set(msg.card, msg.n);
+        this.send({ $: "next", card: msg.card });
+    }
+  }
+
+  async call(tool: string, input: Record<string, unknown> = {}, mon = "a", submon?: string, folders: string[] = []): Promise<{ text: string; fail: boolean; imgs?: Array<{ data: string }> }> {
+    const id = crypto.randomUUID();
+    const { promise, resolve } = Promise.withResolvers<Extract<FromExtension, { $: "result" }>["out"]>();
+    this.calls.set(id, resolve);
+    this.send({ $: "call", id, tool, input, mon, submon, folders } as ToExtension);
+    return await promise;
+  }
+
+  watched(mon = "a"): Card | undefined {
+    return [...this.folded.values()].find((x) => x.mon === mon)?.card;
+  }
+
+  card(): Card {
+    const [first] = this.cards.values();
+    if (first === undefined) {
+      throw new Error("no card is shown");
+    }
+    return first.card;
+  }
+
+  live(card = this.card()) {
+    const live = card.blocks.find((b) => b.$ === "live");
+    if (live === undefined) {
+      throw new Error("the card has no live picture");
+    }
+    return live;
+  }
+
+  async sees(): Promise<void> {
+    const { key } = this.card();
+    this.frames.has(key) || this.send({ $: "next", card: key });
+    await until("a picture of " + this.card().title, () => this.frames.has(key));
+    await Bun.sleep(150);
+  }
+
+  async whole(): Promise<void> {
+    this.act("full");
+    await until("the whole page", () => this.live().height === 640);
+    await this.sees();
+  }
+
+  async says_nowhere(): Promise<void> {
+    await until("the card to say so", () => JSON.stringify(this.card()).includes("What you type now goes nowhere. Choose a field to go on."));
+  }
+
+  spot(label: string) {
+    const spot = this.live().spots.find((s) => s.label === label);
+    if (spot === undefined) {
+      throw new Error("no field " + label + " in " + JSON.stringify(this.live().spots));
+    }
+    return spot;
+  }
+
+  async types(label: string, text: string): Promise<void> {
+    const { x, y, w, h, key } = this.spot(label);
+    this.input({ $: "tap", x: x + w / 2, y: y + h / 2, spot: key });
+    await until("the focus in " + label, () => this.live().spots.some((s) => s.key === key && s.focused));
+    this.input(...Array.from(text, (c): Input => ({ $: "text", text: c })));
+  }
+
+  n(): number {
+    return this.frames.get(this.card().key) ?? 0;
+  }
+
+  input(...inputs: Input[]): void {
+    this.input_on(this.n(), ...inputs);
+  }
+
+  input_on(n: number, ...inputs: Input[]): void {
+    this.send({ $: "input", card: this.card().key, n, inputs });
+  }
+
+  act(action: string): void {
+    this.send({ $: "act", card: this.card().key, action, values: {} });
+  }
+
+  async down(): Promise<void> {
+    this.send({ $: "stop", why: "off" });
+    await this.p.exited;
+  }
+
+  async [Symbol.asyncDispose](): Promise<void> {
+    await this.down();
+  }
+}

@@ -31,10 +31,12 @@ function show(): void {
   wanted = "";
 }
 
-function called({ id, tool, input, mon, submon }: Extract<ToExtension, { $: "call" }>): void {
+function called({ id, tool, input, mon, submon, folders }: Extract<ToExtension, { $: "call" }>): void {
   switch (tool) {
     case "echo":
       return result(id, [settings.greeting, input.text, mon, submon ?? "-", settings.token === null ? "no token" : "token of " + String(settings.token).length].join(" | "));
+    case "folders":
+      return result(id, folders.join("\n"));
     case "slow":
       fs.writeFileSync("helper", String(Bun.spawn(["sleep", "600"], { detached: true }).pid));
       return console.error("slow began");
@@ -72,6 +74,7 @@ for await (const line of console) {
       break;
     case "settings":
       settings = msg.settings;
+      fs.writeFileSync("saved", JSON.stringify(msg.saved));
       console.error("told of " + JSON.stringify(settings.token));
       break;
     case "call":

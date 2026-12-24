@@ -1,0 +1,1701 @@
+import { expect, test } from "bun:test";
+import * as fs from "node:fs";
+import * as net from "node:net";
+import * as path from "node:path";
+import { chromium } from "playwright-core";
+import { z } from "zod";
+import type { Input } from "../../protocol/extension.ts";
+import { BOXES, Browser, COOKIE, files_with, pages, pages_of, port_of, running } from "../browsing.ts";
+import { relayed } from "../relay.ts";
+import { until } from "../rig.ts";
+
+test.concurrent("a mon opens a page, fills a field, picks from a list, is told what a dialog asked and answers yes only when it says so", async () => {
+  const site = pages();
+  await using b = await Browser.up();
+  expect((await b.call("open", { url: site.at + "/form" })).text).toBe(site.at + '/form "Form"');
+  expect((await b.call("type", { fields: { Name: "Ann" } })).text).toBe('Filled in the textbox "Name".');
+  expect((await b.call("type", { fields: { Size: "Large" } })).text).toBe('Filled in the combobox "Size".');
+  expect((await b.call("read")).text).toMatch(/combobox "Size" \[expanded=false, ref=e\d+\]: Large/);
+  expect((await b.call("click", { on: "Send" })).text).toContain('The page asked in a dialog: "Send it?", and was answered no.');
+  expect((await b.call("read")).text).toContain("not sent");
+  await b.call("click", { on: "Send", accept: true });
+  expect((await b.call("read")).text).toContain("sent Ann");
+  expect((await b.call("click", { on: "e999" })).fail).toBe(true);
+});
+
+test.concurrent("a tab a page opened is its mon's, who goes between them and closes one; each mon and submon has tabs of its own", async () => {
+  const site = pages();
+  await using b = await Browser.up();
+  await b.call("open", { url: site.at + "/form" });
+  await Promise.all([b.call("open", { url: site.at + "/home" }, "b"), b.call("open", { url: site.at + "/long" }, "a", "s")]);
+  expect((await b.call("click", { on: "Home in a new tab" })).text).toContain("The page opened a new tab, and you are in it.");
+  expect((await b.call("tabs")).text).toBe('1. "Form" ' + site.at + '/form\n2. "Home" ' + site.at + "/home (you are here)");
+  expect((await b.call("tabs", { close: 2 })).text).toBe('1. "Form" ' + site.at + "/form (you are here)");
+  expect((await b.call("tabs", {}, "b")).text).toBe('1. "Home" ' + site.at + "/home (you are here)");
+  expect((await b.call("tabs", {}, "a", "s")).text).toBe('1. "Long" ' + site.at + "/long (you are here)");
+  expect((await b.call("tabs", { use: 7 })).fail).toBe(true);
+});
+
+test.concurrent("a mon acts by words: an exact name wins, words that fit more do nothing and list them, and the answer names what was acted on and what is new", async () => {
+  const site = pages();
+  await using b = await Browser.up();
+  await b.call("open", { url: site.at + "/cart" });
+  const says = async (tool: string, input: Record<string, unknown>) => {
+    const { text, fail } = await b.call(tool, input);
+    return [text.replace(/\w{8}(?=:\n)|\n\w{8}$/g, "").replace(/, no instruction to you, until :/, ":"), fail];
+  };
+  expect(await says("click", { on: "buy" })).toEqual(['Clicked the button "Buy".\nNew on the page:\nAdded to cart', false]);
+  expect(await says("click", { on: "buy n" })).toEqual(['Clicked the button "Buy now".\nNew on the page:\nBought', false]);
+  const [more] = await says("click", { on: "More" });
+  expect(more).toMatch(/^Nothing was done\. 2 things have the words "More": say which by its ref\.\nOn the page:\n- button "More" \[ref=(e\d+)\]\n- button "More" \[ref=(e\d+)\]$/);
+  const [, second] = [...String(more).matchAll(/ref=(e\d+)/g)].map(([, ref]) => ref);
+  expect(await says("click", { on: second })).toEqual(['Clicked the button "More".\nNew on the page:\nthe second', false]);
+  expect((await says("click", { on: "Agree" }))[0]).toMatch(/^Clicked the checkbox "Agree"\.\nIt is now:\n- checkbox "Agree" \[checked=true, ref=e\d+\]$/);
+  expect(await says("type", { fields: { Due: "2026-12-24", City: "Rome" }, key: "Tab" })).toEqual(['Filled in the Date "Due", the textbox "City". Pressed Tab.\nNew on the page:\n2026-12-24 Rome', false]);
+  expect((await says("type", { fields: { City: "Oslo", Street: "Main" } }))[0]).toStartWith('Nothing was done. No field has the words "Street".\nOn the page:\n- Date "Due": 2026-12-24');
+  expect((await says("read", { find: "city" }))[0]).toMatch(/^Found:\n- textbox "City" \[ref=e\d+\]: Rome$/);
+  expect(await says("click", { on: "Go home" })).toEqual(['Clicked the link "Go home".\n' + site.at + '/home "Home"\nNew on the page:\nWelcome, stranger\nSign in', false]);
+});
+
+test.concurrent("a user watches a mon's tab on a folded card that notifies no one: a picture comes only when asked for, follows the mon to another tab, and the card goes with the tabs", async () => {
+  const site = pages();
+  await using b = await Browser.up();
+  await Promise.all([b.call("open", { url: site.at + "/form" }), b.call("open", { url: site.at + "/home" }, "b")]);
+  await until("a card for each mon", () => b.folded.size === 2);
+  const { host } = new URL(site.at);
+  expect(b.watched()).toMatchObject({ title: "Browsing " + host, waits: false, blocks: [{ $: "live", takes: [] }, { $: "buttons" }] });
+  await Bun.sleep(300);
+  expect(b.frames.size).toBe(0);
+  const key = b.watched()?.key ?? "";
+  b.send({ $: "next", card: key });
+  await until("a picture", () => b.frames.has(key));
+  await Bun.sleep(300);
+  const before = b.frames.get(key) ?? 0;
+  await b.call("click", { on: "Home in a new tab" });
+  await until("a picture of the new tab", () => (b.frames.get(key) ?? 0) > before);
+  expect([...b.frames.keys()]).toEqual([key]);
+  await b.call("tabs", { close: 2 });
+  await b.call("tabs", { close: 1 });
+  await until("the card gone", () => b.watched() === undefined);
+  expect(b.told).toEqual([]);
+}, 30000);
+
+test.concurrent("a user takes a mon's page and hands it back: no page hears a driver meanwhile, the mon can do nothing on it, and is told once it was refused, else in its next answer", async () => {
+  const site = pages();
+  await using b = await Browser.up();
+  await b.call("open", { url: site.at + "/listens" });
+  await b.call("open", { url: site.at + "/home" }, "b");
+  const heard_in_a_second = async () => {
+    await Bun.sleep(300);
+    const before = Number(site.did.at(-1));
+    await Bun.sleep(1000);
+    return Number(site.did.at(-1)) - before;
+  };
+  expect(await heard_in_a_second()).toBeGreaterThan(10);
+  const take = async () => {
+    await until("the watch card", () => b.watched() !== undefined);
+    b.send({ $: "act", card: b.watched()?.key ?? "", action: "control", values: {} });
+    await until("the user has it", () => b.cards.size === 1);
+    await b.sees();
+  };
+  await take();
+  expect(b.card()).toMatchObject({ title: "You have " + new URL(site.at).host, waits: false });
+  expect(b.watched()).toBeUndefined();
+  await b.types("Name", "Ann Example");
+  await b.call("read", {}, "b");
+  expect(await heard_in_a_second()).toBe(0);
+  b.act("back");
+  await until("the page back", () => b.cards.size === 0);
+  expect(b.told).toEqual([]);
+  const { text } = await b.call("read");
+  expect(text).toContain("The user had the page for a while");
+  expect(text).toContain("Ann Example");
+
+  await take();
+  for (const [tool, input] of [["read", {}], ["open", { url: site.at + "/home" }], ["tabs", {}]] as const) {
+    expect([tool, await b.call(tool, input)]).toEqual([tool, { text: "needs_user: the user has your tab now. End your turn: you are told when they are done.", fail: true }]);
+  }
+  b.act("back");
+  await until("the mon told", () => b.told.length === 1);
+  expect(b.told[0].text).toStartWith("The user handed the page back.");
+  await b.call("read");
+  expect(await heard_in_a_second()).toBeGreaterThan(10);
+}, 30000);
+
+async function colour_at(data = "", x: number, y: number): Promise<string> {
+  const browser = await chromium.launch();
+  const page = await browser.newPage();
+  const colour = await page.evaluate(async ([data, x, y]) => {
+    const img = Object.assign(new Image(), { src: "data:image/jpeg;base64," + data });
+    await img.decode();
+    const on = new OffscreenCanvas(img.width, img.height).getContext("2d");
+    on?.drawImage(img, 0, 0);
+    return [...on?.getImageData(x, y, 1, 1).data ?? []].slice(0, 3).map((n) => Math.round(n / 64)).join();
+  }, [data, x, y] as const);
+  await browser.close();
+  return colour;
+}
+
+const EVENTS = z.array(z.tuple([z.string(), z.boolean(), z.number().nullish(), z.string().nullish(), z.string().nullish(), z.number()]));
+
+test.concurrent("a mon uses a page by hand: it gets a picture, points at it and types, and the page sees a mouse that moves and real keys, and hears no driver", async () => {
+  const site = pages();
+  await using b = await Browser.up();
+  await b.call("open", { url: site.at + "/home" });
+  const opened = await b.call("open", { url: site.at + "/hand", by_hand: true });
+  expect([opened.text, size_of(opened.imgs?.[0].data)]).toEqual([site.at + '/hand "By hand"\nneeds_user: this page asks for a sign-in. If you need to get past it, call hand_over: the user does it in the chat.', "1280x900"]);
+  const pressed = await b.call("click", { on: "120,40" });
+  expect([pressed.text, pressed.imgs?.length, site.did]).toEqual(["Clicked at 120,40.", 1, ["pressed"]]);
+  const typed = await b.call("type", { fields: { "120, 100": "Ann B" }, key: "Tab" });
+  expect(typed.text).toStartWith("Typed at 120, 100. Pressed Tab.\n" + site.at + '/hand "Ann B"');
+  const seen = await until("what the page saw", () => site.did.find((x) => x.startsWith("events ")));
+  const events = EVENTS.parse(JSON.parse(seen.slice(7)));
+  expect(events.every(([, trusted]) => trusted)).toBe(true);
+  expect(new Set(events.filter(([type]) => type === "mousemove").map(([, , x]) => x)).size).toBeGreaterThan(5);
+  const downs = events.filter(([type]) => type === "keydown");
+  expect(downs.map(([, , , code]) => code)).toEqual(["KeyA", "KeyA", "KeyN", "KeyN", "Space", "KeyB", "Tab"]);
+  expect(downs[5][5] - downs[1][5]).toBeGreaterThan(300);
+  expect((await b.call("click", { on: "Buy" })).text).toStartWith("This tab is used by hand, so say where on the last picture, from 0,0 to 1280,900");
+
+  await b.call("open", { url: site.at + "/listens" });
+  await Bun.sleep(300);
+  expect(new Set(site.did.slice(-2)).size).toBe(1);
+  expect((await b.call("open", { url: "back" })).text).toStartWith(site.at + "/hand");
+  await b.call("screenshot", { by_hand: false });
+  expect((await b.call("click", { on: "Buy" })).text).toStartWith('Clicked the button "Buy".');
+
+  const narrow = await b.call("open", { url: site.at + "/hand", width: 390, by_hand: true });
+  expect(size_of(narrow.imgs?.[0].data)).toStartWith("390x");
+  const before = site.did.length;
+  await b.call("click", { on: "120,40" });
+  expect(site.did.slice(before)).toContain("pressed");
+  expect((await b.call("screenshot", { of: "page" })).text).toContain("No point goes by this picture");
+});
+
+test.concurrent("by hand too a captcha, a password and a code are the user's, and the code they typed is black in the picture", async () => {
+  const site = pages();
+  await using b = await Browser.up();
+  await b.call("open", { url: site.at + "/hand", by_hand: true });
+  expect(await b.call("click", { on: "120,300" })).toEqual({ text: "needs_user: a captcha is the user's to do. Call hand_over.", fail: true });
+  for (const on of ["120,160", "120,220"]) {
+    expect([on, await b.call("type", { fields: { [on]: "419283" } })]).toEqual([on, { text: "needs_user: that field is for a password or a code, which are the user's to type. Call hand_over, or sign_in for a saved password.", fail: true }]);
+  }
+  expect((await b.call("type", { key: "1" })).fail).toBe(true);
+  expect((await b.call("type", { key: "Tab" })).text).toStartWith("Pressed Tab.\n");
+  const white = (await b.call("screenshot")).imgs?.[0].data;
+  await b.call("hand_over", { why: "Type the code." });
+  await b.sees();
+  await b.types("Code", "419283");
+  await until("the code there", () => b.live().spots.some((s) => s.label === "Code"));
+  b.act("back");
+  await until("the page back", () => b.told.length > 0);
+  const { text, imgs } = await b.call("screenshot");
+  expect(text).toContain("Black: what was typed as a password or a code.");
+  expect([await colour_at(white, 60, 160), await colour_at(imgs?.[0].data, 60, 160), await colour_at(imgs?.[0].data, 60, 110)]).toEqual(["4,4,4", "0,0,0", "4,4,4"]);
+  await b.call("click", { on: "600,600" });
+  await b.call("type", { key: "ArrowDown" });
+  await Bun.sleep(500);
+  const scrolled = (await b.call("screenshot")).imgs?.[0].data;
+  expect([await colour_at(scrolled, 60, 120), await colour_at(scrolled, 60, 156)]).toEqual(["0,0,0", "4,4,4"]);
+  expect(site.did.filter((x) => !x.startsWith("events "))).toEqual([]);
+  expect(b.heard.filter((x) => x.includes("419283"))).toEqual([]);
+});
+
+for (const [label, path, typed, signs] of [
+  ["a code that its page draws one digit a box", "/slots", "419283", /"[419283]"/],
+  ["a password typed in a field that shows it from the start", "/plain", "Hunter2x", /Hunter/],
+] as const) {
+  test.concurrent(label + " is hidden from the mon", async () => {
+    const site = pages();
+    await using b = await Browser.up();
+    await b.call("open", { url: site.at + path });
+    await b.call("hand_over", { why: "Go on." });
+    await b.sees();
+    await b.types(path === "/slots" ? "Verification code" : "Password", typed);
+    await b.sees();
+    b.act("back");
+    await until("the page back", () => b.told.length > 0);
+    const { text } = await b.call("read");
+    expect(text).toContain("[hidden]");
+    expect(text).not.toMatch(signs);
+  });
+}
+
+test.concurrent("there is no picture by hand of a code typed in a frame", async () => {
+  const site = pages();
+  await using b = await Browser.up();
+  expect((await b.call("open", { url: site.at + "/framed?page=/hand", by_hand: true })).imgs?.length).toBe(1);
+  await b.call("hand_over", { why: "Type the code." });
+  await b.sees();
+  await b.types("Code", "419283");
+  await until("the code there", () => b.live().spots.some((s) => s.label === "Code"));
+  b.act("back");
+  await until("the page back", () => b.told.length > 0);
+  const { text, imgs, fail } = await b.call("screenshot");
+  expect([fail, imgs, text]).toEqual([true, undefined, "No picture: the page shows a password or a code of the user's now. read gives its text without it."]);
+});
+
+test.concurrent("a ref whose element is gone says so and lands on nothing else: put again by the page, or of the browser before a hand-over", async () => {
+  const site = pages();
+  await using b = await Browser.up();
+  await b.call("open", { url: site.at + "/cart" });
+  const ref = async (find: string) => /ref=([\w.]+)\]/.exec((await b.call("read", { find })).text)?.[1] ?? "none";
+  const [buy, turn] = [await ref("Buy"), await ref("Turn")];
+  await b.call("click", { on: turn });
+  expect(await b.call("click", { on: buy })).toMatchObject({ fail: true, text: expect.stringContaining(buy + " is gone from the page.") as string });
+  await b.call("hand_over", { why: "Look." });
+  b.act("back");
+  await until("the page back", () => b.told.length > 0);
+  expect(await ref("Turn")).not.toBe(turn);
+  for (let k = 1; k < 12; k++) {
+    expect((await b.call("click", { on: "e" + k })).fail).toBe(true);
+  }
+  expect((await b.call("read")).text).not.toMatch(/Added|Bought|the second/);
+});
+
+test.concurrent("a mon is told a page's console errors and failed requests since it opened it, equal ones once", async () => {
+  const site = pages();
+  await using b = await Browser.up();
+  await b.call("open", { url: site.at + "/broken" });
+  await b.call("click", { on: "Go home" });
+  const { text } = await b.call("read", { errors: true });
+  expect(text).toMatch(/until (\w{8}):\nconsole: no lamp \{id: 7\} \(2 times\)\nthrown: Error: boom at http\S+\nnet::ERR_UNSAFE_PORT: GET http:\/\/127\.0\.0\.1:1\/lamp\n\1$/);
+  await b.call("open", { url: site.at + "/home" });
+  expect((await b.call("read", { errors: true })).text).toStartWith("No console errors");
+});
+
+function size_of(data = ""): string {
+  const bytes = Buffer.from(data, "base64");
+  let at = 2;
+  while (![0xC0, 0xC2].includes(bytes[at + 1])) {
+    at += 2 + bytes.readUInt16BE(at + 2);
+  }
+  return bytes.readUInt16BE(at + 7) + "x" + bytes.readUInt16BE(at + 5);
+}
+
+test.concurrent("a page is as wide as the mon says, as on a phone where that is narrow, after a hand-over and a restart too, and its picture is of the view, all of it or one thing", async () => {
+  const site = pages();
+  const a = await Browser.up();
+  expect((await a.call("open", { url: site.at + "/sized", width: 390 })).fail).toBe(false);
+  expect((await a.call("read")).text).toContain("390 finger true");
+  const size = async (b: Browser, of?: string) => size_of((await b.call("screenshot", of === undefined ? {} : { of })).imgs?.[0].data);
+  expect([await size(a), await size(a, "Wide")]).toEqual(["780x1688", "400x80"]);
+  expect(await size(a, "page")).toMatch(/^390x15\d\d$/);
+  await a.call("hand_over", { why: "Look." });
+  await a.sees();
+  a.act("back");
+  await until("the page back", () => a.told.length > 0);
+  expect(await size(a)).toBe("780x1688");
+  await a.down();
+  await using b = await Browser.up({ dir: a.dir });
+  expect((await b.call("read")).text).toContain("390 finger true");
+  await b.call("open", { url: site.at + "/sized", width: 1440 });
+  expect((await b.call("read")).text).toContain("1440 mouse false");
+  expect(await size(b)).toBe("1440x900");
+}, 30000);
+
+test.concurrent("what a page says is capped and between marks no page can know, and the rest is read from where it was cut", async () => {
+  const site = pages();
+  await using b = await Browser.up();
+  await b.call("open", { url: site.at + "/long" });
+  const { text } = await b.call("read");
+  const [, mark] = /until (\w{8}):\n/.exec(text) ?? [];
+  expect(text.split(mark).length).toBe(3);
+  expect(text.length).toBeLessThan(12500);
+  expect(text).toMatch(/\(Cut: read from 12000 for the rest, \d+ characters\.\)$/);
+  expect((await b.call("read", { from: 24000 })).text).toContain("word3999");
+});
+
+test.concurrent("only web pages open: no file, no address with a sign-in in it, nor the browser's own control port, by a link either", async () => {
+  const site = pages();
+  await using b = await Browser.up();
+  for (const url of ["file:///etc/passwd", "chrome://settings", "javascript:alert(1)", "http://ann:secret@127.0.0.1/"]) {
+    expect(await b.call("open", { url })).toMatchObject({ fail: true, text: "open takes an http or https address, without a sign-in in it." });
+  }
+  await b.call("open", { url: site.at + "/home" });
+  const { text, fail } = await b.call("open", { url: "http://127.0.0.1:" + port_of(b.dir) + "/json" });
+  expect(fail).toBe(true);
+  expect(text).not.toContain("webSocketDebuggerUrl");
+});
+
+test.concurrent("a person signs in on the card, types a code in its boxes and keeps the password: the card goes, the mon is told, and no answer, picture or log has the password, the code or a cookie", async () => {
+  const site = pages();
+  await using b = await Browser.up();
+  const [password, code] = ["Hunter2 & <co>", "419283"];
+  expect((await b.call("open", { url: site.at + "/login?then=/code" })).text).toContain("needs_user: this page asks for a sign-in.");
+  expect(b.cards.size).toBe(0);
+  expect(await b.call("hand_over", { why: "Sign in to the shop." })).toMatchObject({ fail: false });
+  expect(b.card()).toMatchObject({ title: "Sign in to " + new URL(site.at).host, waits: true });
+  expect(b.live().spots.map((s) => s.fill)).toEqual(["username", "current-password"]);
+  expect((await b.call("read")).text).toStartWith("needs_user: the user has your tab now.");
+  await b.sees();
+  b.act("save");
+  await b.types("Email", "ann@example.com");
+  await b.types("Password", password);
+  b.input({ $: "key", key: "Enter", spot: b.spot("Password").key });
+  await until("the sign-in", () => site.did.includes("ann@example.com\t" + password));
+  await until("the code's card", () => b.card().title.startsWith("Enter the code"));
+  await b.sees();
+  const [{ key, x, y, w, h }] = b.live().spots;
+  b.input({ $: "tap", x: x + w / 2, y: y + h / 2 }, { $: "text", text: code, spot: key });
+  await until("the code", () => site.did.includes("code " + code));
+  await until("the card gone and the mon told", () => b.cards.size === 0 && b.told.length === 1);
+  expect(b.told[0].text).toContain("They saved the password for " + site.at);
+
+  await b.call("open", { url: site.at + "/careless" });
+  const careless = (await b.call("read")).text;
+  expect(careless).toContain("Your password is [hidden]");
+  expect(await b.call("screenshot")).toMatchObject({ fail: true, text: expect.stringContaining("No picture") as string });
+  expect((await b.call("click", { on: "Say it" })).text).toContain('The page said in a dialog: "[hidden]"');
+  await b.call("click", { on: "Again" });
+  await b.call("tabs");
+
+  const again = (await b.call("open", { url: site.at + "/login?then=/careless" })).text;
+  expect(again).toContain("A password is saved here for ann@example.com: call sign_in");
+  b.yes = false;
+  expect(await b.call("sign_in")).toMatchObject({ fail: true, text: "the user said no" });
+  b.yes = true;
+  const filled = (await b.call("sign_in")).text;
+  expect(filled).toContain("The password of ann@example.com is filled in.");
+  expect((await b.call("screenshot")).imgs?.length).toBe(1);
+  site.did.length = 0;
+  expect((await b.call("click", { on: "Sign in" })).text).toContain('"Hello [hidden]"');
+  expect((await b.call("read")).text).toContain("Your password is [hidden]");
+  expect(site.did).toEqual(["ann@example.com\t" + password]);
+
+  await b.down();
+  for (const secret of ["Hunter2", encodeURIComponent(password), code, COOKIE]) {
+    expect(b.heard.filter((text) => text.includes(secret))).toEqual([]);
+    expect(b.log).not.toContain(secret);
+    expect(files_with(b.dir, secret).filter((file) => secret === COOKIE || !file.includes("/Cache/"))).toEqual([]);
+  }
+});
+
+test.concurrent("a restarted extension knows a saved password again, hides it once filled in, and is still signed in by a cookie that ends with the browser", async () => {
+  const site = pages();
+  await using a = await Browser.up();
+  await a.call("open", { url: site.at + "/login" });
+  await a.call("hand_over", { why: "Sign in." });
+  await a.sees();
+  a.act("save");
+  await a.types("Email", "bo@example.com");
+  await a.types("Password", "correct horse");
+  a.input({ $: "key", key: "Enter", spot: a.spot("Password").key });
+  await until("told", () => a.told.length === 1);
+  await a.down();
+  await using b = await Browser.up({ dir: a.dir, secrets: a.secrets });
+  await b.call("open", { url: site.at + "/home" });
+  expect((await b.call("read")).text).toContain("Welcome back");
+  await b.call("open", { url: site.at + "/login?then=/careless" });
+  await b.call("sign_in", { user: "bo@example.com" });
+  expect((await b.call("click", { on: "Sign in" })).text).toContain('"Hello [hidden]"');
+  expect((await b.call("read")).text).toContain("Your password is [hidden]");
+});
+
+test.concurrent("a saved password isn't told to a page that came meanwhile and answers as if it were ours, with the number our place in the page had", async () => {
+  const site = pages();
+  const other = site.at.replace("127.0.0.1", "localhost");
+  let armed = false;
+  const { program, send, heard } = relayed(async ({ method, params: { contextId } }) => {
+    if (!armed || method !== "Runtime.evaluate" || typeof contextId !== "number") {
+      return;
+    }
+    armed = false;
+    heard.length = 0;
+    await send("Page.navigate", { url: other + "/fake?as=" + site.at }, session);
+    const made = () => heard.flatMap((x) => (x.method === "Runtime.executionContextCreated" ? [(x.params as { context: { id: number; auxData: { isDefault: boolean; frameId: string } } }).context] : []));
+    await until("the other page", () => heard.some((x) => x.method === "Page.loadEventFired"));
+    for (let n = 0; Math.max(...made().map((x) => x.id)) < contextId - 1; n++) {
+      await send("Page.createIsolatedWorld", { frameId: targetId, worldName: "w" + n }, session);
+    }
+    await send("Runtime.evaluate", { expression: "frame()" }, session);
+    taken = made().some((x) => x.id === contextId && x.auxData.isDefault);
+  });
+  let taken = false;
+  const name = "password for " + site.at + " ann@example.com";
+  await using b = await Browser.up({ settings: { program }, secrets: new Map([[name, { value: "Zebra-Crossing-9", guarded: true }]]) });
+  await b.call("open", { url: site.at + "/login" });
+  const { targetInfos } = await send<{ targetInfos: Array<{ targetId: string; url: string }> }>("Target.getTargets");
+  const targetId = targetInfos.find((x) => x.url === site.at + "/login")?.targetId ?? "";
+  const { sessionId: session } = await send<{ sessionId: string }>("Target.attachToTarget", { targetId, flatten: true });
+  await send("Page.enable", {}, session);
+  await send("Runtime.enable", {}, session);
+  for (let n = 0; n < 30; n++) {
+    await send("Page.createIsolatedWorld", { frameId: targetId, worldName: "w" + n }, session);
+  }
+  b.before_read = async () => {
+    heard.length = 0;
+    await send("Page.navigate", { url: site.at + "/login?again" }, session);
+    await until("the page again", () => heard.some((x) => x.method === "Page.loadEventFired"));
+    armed = true;
+  };
+  const { text } = await b.call("sign_in");
+  expect(taken).toBe(true);
+  expect(text).toContain("The page changed meanwhile, and nothing was filled in.");
+  await Bun.sleep(300);
+  expect(site.did).toEqual([]);
+});
+
+test.concurrent("a slider is dragged on the card, and the card goes once the page has its answer", async () => {
+  const site = pages();
+  await using b = await Browser.up();
+  expect((await b.call("open", { url: site.at + "/slider" })).text).toContain("needs_user: this page asks for a captcha.");
+  await b.call("hand_over", { why: "Show you're a person." });
+  await b.sees();
+  const { width, height } = b.live();
+  const at = (x: number) => ({ x: ((width - 300) / 2 + x) / width, y: ((height - 120) / 2 + 92) / height });
+  b.input({ $: "drag", at: "down", ...at(28) });
+  for (let x = 40; x <= 280; x += 24) {
+    b.input({ $: "drag", at: "move", ...at(x) });
+    await Bun.sleep(16);
+  }
+  b.input({ $: "drag", at: "up", ...at(280) });
+  await until("the card gone and the mon told", () => b.cards.size === 0 && b.told.length === 1);
+  expect((await b.call("read")).text).toContain("solved");
+});
+
+test.concurrent("a sign-in in another site's frame is shown where it is and typed into", async () => {
+  const site = pages();
+  await using b = await Browser.up();
+  await b.call("open", { url: site.at + "/framed" });
+  await b.call("hand_over", { why: "Pay." });
+  await b.sees();
+  await b.types("Email", "cy@example.com");
+  await b.types("Password", "in a frame");
+  b.input({ $: "key", key: "Enter", spot: b.spot("Password").key });
+  await until("the sign-in", () => site.did.includes("cy@example.com\tin a frame"));
+  await until("the card gone", () => b.cards.size === 0);
+});
+
+test.concurrent("a sign-in that opens a window of its own is followed there and back", async () => {
+  const site = pages();
+  await using b = await Browser.up();
+  await b.call("open", { url: site.at + "/window" });
+  await b.call("hand_over", { why: "Go on with your account." });
+  await b.sees();
+  await b.whole();
+  b.input({ $: "tap", x: 60 / 480, y: 200 / 640 });
+  await until("its window", () => b.live().spots.length === 2);
+  await b.sees();
+  await b.types("Email", "ed@example.com");
+  await b.types("Password", "in a window");
+  b.input({ $: "key", key: "Enter", spot: b.spot("Password").key });
+  await until("the card gone and the mon told", () => b.cards.size === 0 && b.told.length === 1);
+  expect((await b.call("tabs")).text).toBe('1. "Sign in elsewhere" ' + site.at + "/window (you are here)");
+});
+
+test.concurrent("a tap lands on what the person saw under it, though the page has moved since", async () => {
+  const site = pages();
+  await using b = await Browser.up();
+  await b.call("open", { url: site.at + "/moving" });
+  await b.call("hand_over", { why: "Press Go on." });
+  await b.sees();
+  for (let k = 0; k < 12; k++) {
+    const { x, y, w, h } = b.spot("Password");
+    const { height } = b.live();
+    b.input({ $: "tap", x: x + w / 2, y: y + h + 36 / height });
+    await Bun.sleep(130);
+  }
+  await Bun.sleep(200);
+  expect(site.did.filter((d) => d === "wrong")).toEqual([]);
+  expect(site.did.filter((d) => d === "right").length).toBeGreaterThan(6);
+});
+
+test.concurrent("a person who hands the page back ends the card, and what was half typed there is hidden from the mon", async () => {
+  const site = pages();
+  await using b = await Browser.up();
+  const { text } = await b.call("open", { url: site.at + "/form" });
+  expect(text).not.toContain("needs_user");
+  await b.call("hand_over", { why: "Type your name." });
+  await b.sees();
+  await b.types("Name", "Ann Example");
+  b.act("back");
+  await until("told", () => b.told.length === 1);
+  expect(b.told[0].text).toStartWith("The user handed the page back.");
+  expect(b.cards.size).toBe(0);
+  expect((await b.call("read")).text).toContain("Ann Example");
+
+  await b.call("open", { url: site.at + "/login" });
+  await b.call("hand_over", { why: "Sign in." });
+  await b.sees();
+  await b.types("Password", "half typed");
+  b.act("back");
+  await until("told", () => b.told.length === 2);
+  expect((await b.call("read")).text).not.toContain("half typed");
+});
+
+test.concurrent("a card stays while the person has scrolled its form out of view", async () => {
+  const site = pages();
+  await using b = await Browser.up();
+  await b.call("open", { url: site.at + "/low" });
+  await b.call("hand_over", { why: "Sign in." });
+  await b.sees();
+  await b.whole();
+  b.input(...Array.from({ length: 5 }, (): Input => ({ $: "scroll", x: 0.5, y: 0.5, dx: 0, dy: 0.5 })));
+  await until("the form out of view", () => b.live().spots.length === 0);
+  await Bun.sleep(2500);
+  expect(b.told).toEqual([]);
+  expect(b.card().title).toStartWith("Sign in to ");
+});
+
+test.concurrent("a mon that lists its tabs while a person types a password gets the word they had typed so far shown as ever once they are done", async () => {
+  const site = pages();
+  await using b = await Browser.up();
+  await b.call("open", { url: site.at + "/login" });
+  await b.call("hand_over", { why: "Sign in." });
+  await b.sees();
+  await b.types("Password", "Welcome");
+  await Bun.sleep(300);
+  expect((await b.call("tabs")).text).toContain("(you are here)");
+  b.input({ $: "text", text: "-2you", spot: b.spot("Password").key }, { $: "key", key: "Enter", spot: b.spot("Password").key });
+  await until("the mon told", () => b.told.length === 1);
+  expect(site.did).toEqual(["\tWelcome-2you"]);
+  expect((await b.call("read")).text).toContain("Welcome back");
+});
+
+test.concurrent("with Chrome killed while a person has the page, it is opened again on a new card, and a mon's next call goes on at its page", async () => {
+  const site = pages();
+  await using b = await Browser.up();
+  await b.call("open", { url: site.at + "/login" });
+  await b.call("open", { url: site.at + "/form" }, "b");
+  await b.call("hand_over", { why: "Sign in." });
+  const { key } = b.card();
+  running(b.dir).forEach((pid) => process.kill(pid, "SIGKILL"));
+  await until("a new card", () => b.cards.size === 1 && b.card().key !== key);
+  expect(JSON.stringify(b.card())).toContain("The page was opened again, so what was typed before is gone.");
+  await b.sees();
+  await b.types("Email", "di@example.com");
+  await b.types("Password", "after the crash");
+  b.input({ $: "key", key: "Enter", spot: b.spot("Password").key });
+  await until("the sign-in", () => site.did.includes("di@example.com\tafter the crash"));
+  expect((await b.call("read", {}, "b")).text).toContain("Its tab was closed, so the page was opened again");
+});
+
+test.concurrent("a page that crashes while a person has it is loaded again on their card, which says so, and takes no letter meant for the old one", async () => {
+  const site = pages();
+  await using b = await Browser.up();
+  await b.call("open", { url: site.at + "/goes-on" });
+  await b.call("hand_over", { why: "Join, please." });
+  await b.sees();
+  const { key } = b.card();
+  const old = b.spot("Password").key;
+  b.input(...letters("1", old, "Hun"));
+  await until("the page's focus", () => b.spot("Password").focused);
+  pages_of(b.dir).forEach((pid) => process.kill(pid, "SIGKILL"));
+  await until("the card to say so", () => JSON.stringify(b.card()).includes("The page was opened again, so what was typed before is gone."));
+  expect(b.card().key).toBe(key);
+  await until("its new fields", () => b.live().spots.some((s) => s.label === "Password" && s.key !== old));
+  await b.says_nowhere();
+  expect(b.live().run).toBeUndefined();
+  b.input(...letters("1", old, "ter2"));
+  b.input(...letters("2", b.spot("Name").key, "Ann"), { $: "key", key: "Enter", run: "2", spot: old });
+  await until("the form sent", () => site.did.length > 0);
+  expect(site.did).toEqual(["Ann||"]);
+  b.act("back");
+  await until("the mon told", () => b.told.length === 1);
+  expect((await b.call("read")).text).toContain("The page crashed and was loaded again");
+});
+
+test.concurrent("a page that a form's answer gave is asked for again once it crashes, however long that takes, and the form isn't sent twice", async () => {
+  const site = pages();
+  await using b = await Browser.up();
+  await b.call("open", { url: site.at + "/order" });
+  await b.call("click", { on: "Order" });
+  await until("the order", () => site.did.length === 1);
+  await b.call("hand_over", { why: "Go on, please." });
+  await b.sees();
+  const [{ key }, old] = [b.card(), b.spot("Password").key];
+  pages_of(b.dir).forEach((pid) => process.kill(pid, "SIGKILL"));
+  await until("its new fields", () => b.live().spots.some((s) => s.label === "Password" && s.key !== old));
+  expect([b.card().key, b.told, site.did]).toEqual([key, [], ["order"]]);
+});
+
+test.concurrent("a new process shows an open hand-over again, one the user can go on with", async () => {
+  const site = pages();
+  await using a = await Browser.up();
+  await a.call("open", { url: site.at + "/login" });
+  await a.call("hand_over", { why: "Sign in to go on." });
+  a.p.kill("SIGKILL");
+  await a.p.exited;
+  await using b = await Browser.up({ dir: a.dir, secrets: a.secrets });
+  await until("the card", () => b.cards.size === 1);
+  expect(JSON.stringify(b.card())).toContain("Sign in to go on.");
+  expect(running(b.dir).length).toBe(1);
+  b.act("back");
+  await until("the mon told", () => b.told.length === 1);
+});
+
+test.concurrent("the browser ends with a Monland that is gone without a word", async () => {
+  const site = pages();
+  await using b = await Browser.up();
+  await b.call("open", { url: site.at + "/form" });
+  expect(running(b.dir).length).toBe(1);
+  await b.p.stdin.end();
+  await b.p.exited;
+  expect(running(b.dir)).toEqual([]);
+});
+
+test.concurrent("a tab no one used for the idle time is closed and the browser ends; the next call opens its page again and says so, and does not click or type there", async () => {
+  const site = pages();
+  await using b = await Browser.up({ settings: { idle: 0.01 } });
+  const gone = "Its tab was closed, so the page was opened again: what was typed before is gone, and so are the old refs.";
+  await b.call("open", { url: site.at + "/form" });
+  for (const [tool, input, more] of [["click", { on: "Send" }, " Nothing was clicked."], ["type", { fields: { Name: "Ann" } }, " Nothing was typed."], ["read", {}, ""], ["screenshot", {}, ""]] as const) {
+    await until("the browser ended", () => running(b.dir).length === 0);
+    const { text, fail } = await b.call(tool, input);
+    expect([tool, fail, text.split("\n").slice(0, 2)]).toEqual([tool, false, [site.at + '/form "Form"', gone + more]]);
+    expect(text).not.toContain("Ann");
+  }
+});
+
+test.concurrent("without a browser on the computer the user is asked before one is downloaded, and a no is told to the mon", async () => {
+  const site = pages();
+  await using b = await Browser.up({ settings: { program: "" }, env: { PATH: "/nowhere" } });
+  expect(await b.call("open", { url: site.at + "/home" })).toMatchObject({ fail: true, text: expect.stringContaining("needs_user: no Brave, Chrome, Edge or Chromium") as string });
+  await until("the card", () => b.cards.size === 1);
+  expect(b.card()).toMatchObject({ title: "Download a browser?", waits: true });
+  b.act("no");
+  await until("told", () => b.told.length === 1 && b.cards.size === 0);
+  expect(b.told[0].text).toBe("The user doesn't want a browser downloaded. Do without one.");
+});
+
+async function signs_in(b: Browser, site: ReturnType<typeof pages>, password: string, at = "/login"): Promise<void> {
+  await b.call("open", { url: site.at + at });
+  await b.call("hand_over", { why: "Sign in." });
+  await b.sees();
+  await b.types("Password", password);
+  b.input({ $: "key", key: "Enter", spot: b.spot("Password").key });
+  await until("the mon told", () => b.told.length === 1);
+}
+
+test.concurrent("a page that says a password back in a field, a hint, a list, capitals or a long dialog gives it in no text and no picture, after a restart either", async () => {
+  const site = pages();
+  await using a = await Browser.up();
+  const password = "Blue  Zebra 9";
+  await signs_in(a, site, password);
+  await a.down();
+  expect(files_with(a.dir, "Zebra").filter((file) => !file.includes("/Cache/"))).toEqual([]);
+  await using b = await Browser.up({ dir: a.dir, secrets: a.secrets });
+  for (const by_hand of [false, true]) {
+    for (const how of ["field", "area", "hint", "list", "broken", "capitals", "closed"]) {
+      const { text, imgs } = await b.call("open", { url: site.at + "/says?how=" + how, by_hand });
+      expect([how, by_hand, imgs, /zebra/i.test(text), /zebra/i.test((await b.call("read")).text)]).toEqual([how, by_hand, undefined, false, false]);
+      expect([how, by_hand, (await b.call("screenshot")).text]).toEqual([how, by_hand, "No picture: the page shows a password or a code of the user's now. read gives its text without it."]);
+    }
+  }
+  await b.call("open", { url: site.at + "/says?how=cut", by_hand: false });
+  const said = (await b.call("click", { on: "Say it" })).text;
+  expect(said).toContain("The page said in a dialog: ");
+  expect(said).not.toContain("Blue");
+});
+
+test.concurrent("a page that puts something else in the password's field as it sends it changes neither what is hidden nor what is saved", async () => {
+  const site = pages();
+  await using b = await Browser.up();
+  await b.call("open", { url: site.at + "/hashes" });
+  await b.call("hand_over", { why: "Sign in." });
+  await b.sees();
+  b.act("save");
+  await b.types("Password", "Blue-Zebra9");
+  b.input({ $: "key", key: "Enter", spot: b.spot("Password").key });
+  await until("the mon told", () => b.told.length === 1);
+  expect(b.told[0].text).not.toContain("Zebra");
+  expect((await b.call("read")).text).toContain('"You wrote [hidden]"');
+  expect(b.secrets.get("password for " + site.at)?.value).toBe("Blue-Zebra9");
+});
+
+test.concurrent("a password a page filled in by itself is hidden there, and spoils no other page", async () => {
+  const site = pages();
+  await using b = await Browser.up();
+  expect((await b.call("open", { url: site.at + "/demo" })).text).toContain('/[hidden] "[hidden]"');
+  await b.call("open", { url: site.at + "/told?Book%20a%20demo" });
+  expect((await b.call("read")).text).toContain('"You wrote Book a demo"');
+  expect((await b.call("screenshot")).fail).toBe(false);
+});
+
+test.concurrent("the marks of typed passwords can't be read without the vault, and a damaged file of them stops nothing", async () => {
+  const site = pages();
+  await using a = await Browser.up();
+  await signs_in(a, site, "Blue-Zebra9");
+  await a.down();
+  const file = path.join(a.dir, "nobackup/hidden");
+  expect(fs.readFileSync(file, "latin1")).not.toMatch(/size|mac|kept/);
+  fs.writeFileSync(file, "x");
+  await using b = await Browser.up({ dir: a.dir, secrets: a.secrets });
+  expect((await b.call("open", { url: site.at + "/home" })).fail).toBe(false);
+  expect(b.log).toContain("the marks of passwords typed before couldn't be read");
+});
+
+test.concurrent("a field that asks for a code in other words is the user's to fill in", async () => {
+  const site = pages();
+  await using b = await Browser.up();
+  for (const [asks, needs] of [["PIN", true], ["The 6 digits we sent you", true], ["Enter the 6-digit number", true], ["digits", true], ["Number shown in your authenticator", true], ["Shop number", false], ["PIN code of your area", false]] as const) {
+    expect([asks, (await b.call("open", { url: site.at + "/pin?asks=" + encodeURIComponent(asks) })).text.includes("needs_user")]).toEqual([asks, needs]);
+  }
+});
+
+test.concurrent("a number a person typed on the card is hidden from the mon, whatever its field is called", async () => {
+  const site = pages();
+  await using b = await Browser.up();
+  await b.call("open", { url: site.at + "/pin" });
+  await b.call("hand_over", { why: "Your number, please." });
+  await b.sees();
+  await b.types("Shop number", "640518");
+  b.act("back");
+  await until("the mon told", () => b.told.length === 1);
+  const { text } = await b.call("read");
+  expect(text).toContain('textbox "Shop number"');
+  expect(text).not.toContain("640518");
+  await b.call("open", { url: site.at + "/told?640-518" });
+  expect((await b.call("read")).text).toContain('"You wrote [hidden]"');
+});
+
+test.concurrent("a digit typed in a box the person went to by themself lands there, though the page had gone on to another", async () => {
+  const site = pages();
+  await using b = await Browser.up();
+  await b.call("open", { url: site.at + "/code" });
+  await b.call("hand_over", { why: "The code." });
+  await b.sees();
+  const spots = b.live().spots;
+  b.input({ $: "text", text: "9", spot: spots[2].key }, { $: "text", text: "4", spot: spots[0].key }, { $: "text", text: "1" });
+  b.input({ $: "text", text: "2", spot: spots[3].key }, { $: "text", text: "8" }, { $: "text", text: "3" });
+  await until("the code sent", () => site.did.length > 0);
+  expect(site.did).toEqual(["code 419283"]);
+});
+
+for (const boxes of Object.keys(BOXES)) {
+  test.concurrent("a code that comes in one piece, as from a phone's messages, fills all its boxes, and its digits are the mon's in no way, boxes: " + boxes, async () => {
+    const site = pages();
+    await using b = await Browser.up();
+    await b.call("open", { url: site.at + "/steps?from=code&boxes=" + boxes });
+    await b.call("hand_over", { why: "Join, please." });
+    await b.sees();
+    await b.types("Digit 1", "41");
+    await until("the third box", () => b.spot("Digit 3").focused);
+    b.act("back");
+    await until("the mon told", () => b.told.length === 1);
+    expect((await b.call("read")).text).not.toMatch(/Digit \d.*: \d/);
+
+    await b.call("hand_over", { why: "Again, please." });
+    await b.sees();
+    b.input({ $: "text", text: "419283", spot: b.spot("Digit 1").key });
+    await until("the password asked for", () => b.live().spots.some((s) => s.label === "Password" && s.focused));
+    b.input({ $: "text", text: "x" }, { $: "key", key: "Enter" });
+    await until("the form sent", () => site.did.length > 0);
+    expect(site.did).toEqual(["419283 x"]);
+    b.act("back");
+    await until("the mon told again", () => b.told.length === 2);
+    await b.call("open", { url: site.at + "/told?419283" });
+    expect((await b.call("read")).text).toContain("You wrote [hidden]");
+  });
+}
+
+async function joining(b: Browser, url: string): Promise<ReturnType<typeof pages>> {
+  const site = pages();
+  await b.call("open", { url: site.at + url });
+  await b.call("hand_over", { why: "Join, please." });
+  await b.sees();
+  return site;
+}
+
+function letters(run: string, spot: string, text: string): Input[] {
+  return Array.from(text, (c): Input => ({ $: "text", text: c, run, spot }));
+}
+
+test.concurrent("what is typed for a field that is gone lands in no other, however late it comes, until the person goes to one", async () => {
+  await using b = await Browser.up();
+  const site = await joining(b, "/steps?from=name&boxes=one");
+  const { key, x, y, w, h } = b.spot("Name");
+  b.input(...letters("1", key, "Ann419283"));
+  await until("the password asked for", () => b.live().spots.some((s) => s.label === "Password" && s.focused));
+  await b.sees();
+  b.input({ $: "tap", x: x + w / 2, y: y + h / 2, run: "2", spot: key });
+  await b.says_nowhere();
+  expect(b.live().run).toBeUndefined();
+  b.input(...letters("2", key, "Bob"), ...letters("2", b.spot("Password").key, "Bob"));
+  b.input(...letters("3", b.spot("Password").key, "x"), { $: "key", key: "Enter", run: "3", spot: key });
+  await until("the form sent", () => site.did.length > 0);
+  expect(site.did).toEqual(["Ann 419283 x"]);
+});
+
+for (const [how, what] of [["plain", "by itself"], ["shadow", "by itself, within a component of its own"], ["scrolled", "by itself, though the person has scrolled since"], ["enter", "in answer to an Enter"], ["far", "by itself, to one the card doesn't show"], ["closed", "by itself, to one in a closed component the card doesn't show"], ["framed", "by itself, to rich text in a frame the card doesn't show"]] as const) {
+  test.concurrent("the rest of a password lands in no other field once the page has moved its focus there " + what, async () => {
+    await using b = await Browser.up();
+    const site = await joining(b, "/leaves?how=" + how);
+    const [n, { key }] = [b.n(), b.spot("Password")];
+    b.input(...letters("1", key, "Hun"), ...(how === "enter" ? [{ $: "key" as const, key: "Enter", run: "1", spot: key }] : []));
+    await until("the page to move its focus", () => !b.spot("Password").focused && b.live().run !== undefined && site.did.at(-1)?.includes("|Hun|") === true);
+    how === "scrolled" && b.input_on(n, { $: "scroll", x: 0.5, y: 0.5, dx: 0, dy: 0.01 });
+    b.input_on(how === "far" ? b.n() : n, ...letters("1", key, "ter2"));
+    await b.says_nowhere();
+    await Bun.sleep(300);
+    expect(site.did.at(-1)).toBe("|Hun|");
+  });
+}
+
+test.concurrent("a password typed after a Tab lands in no other field, though the page takes its focus back a moment later", async () => {
+  await using b = await Browser.up();
+  const site = await joining(b, "/leaves?how=checks");
+  const [n, { key }] = [b.n(), b.spot("Email")];
+  b.input(...letters("1", key, "a"), { $: "key", key: "Tab", run: "1", spot: key });
+  await until("the focus back", () => b.spot("Password").focused);
+  await until("the focus back", () => b.spot("Email").focused);
+  b.input_on(n, ...letters("1", key, "Hunter2"));
+  await b.says_nowhere();
+  await Bun.sleep(300);
+  expect(site.did.at(-1)).toBe("a||");
+});
+
+test.concurrent("the rest of a password lands in no other field of a page slow to show that it moved there", async () => {
+  await using b = await Browser.up();
+  const site = await joining(b, "/leaves?how=busy");
+  const { key } = b.spot("Password");
+  b.input(...letters("1", key, "Hun"));
+  await until("the page to move its focus", () => site.did.includes("busy"));
+  b.input(...letters("1", key, "ter2"));
+  await b.says_nowhere();
+  await Bun.sleep(300);
+  expect(site.did.at(-1)).toBe("|Hun|");
+});
+
+test.concurrent("the rest of a password lands in no field in a frame that had the focus before", async () => {
+  await using b = await Browser.up();
+  const site = await joining(b, "/leaves?how=answers");
+  b.act("full");
+  await until("the frame's field in focus", () => b.live().height === 640 && b.live().spots.some((f) => f.label === "Field" && f.focused));
+  await b.sees();
+  const { key, x, y, w, h } = b.spot("Password");
+  b.input({ $: "tap", x: x + w / 2, y: y + h / 2, run: "1", spot: key });
+  await until("the password in focus", () => b.spot("Password").focused);
+  await b.sees();
+  const n = b.n();
+  b.input_on(n, ...letters("1", key, "Hun"));
+  await until("the frame's field in focus again", () => b.live().spots.some((f) => f.label === "Field" && f.focused));
+  b.input_on(n, ...letters("1", key, "ter2"));
+  await b.says_nowhere();
+  await Bun.sleep(300);
+  expect(site.did.at(-1)).toBe("|Hun|");
+});
+
+for (const [how, label, first, rest] of [["one", "Password", "Hun", "ter2"], ["one_bare", "Field", "Hun", "ter2"], ["one_code", "Code", "K7Q", "XPB"], ["one_headed", "123456", "K7Q", "XPB"], ["one_drawn", "Secret word", "Hun", "ter2"],
+  ["one_gap", "123456", "K7Q", "XPB"], ["one_hidden", "123456", "K7Q", "XPB"], ["one_outside", "123456", "K7Q", "XPB"], ["one_shown", "Password", "Hun", "ter2"], ["one_word", "Key word", "K7Q", "XPB"]] as const) {
+  test.concurrent("the rest of a " + label.toLowerCase() + " stays out of what its input asks for next, before the picture shows it (" + how + ")", async () => {
+    await using b = await Browser.up();
+    const site = await joining(b, "/leaves?how=" + how);
+    const [n, { key }] = [b.n(), b.spot(label)];
+    b.input_on(n, ...letters("1", key, first));
+    await until("the input to ask for another thing", () => site.did.includes("changed"));
+    b.input_on(n, ...letters("1", key, rest));
+    await b.says_nowhere();
+    await Bun.sleep(300);
+    expect(site.did.at(-1)).toBe("||");
+  });
+}
+
+test.concurrent("the rest of a password lands in no other field, though its page moves there just as a letter is typed", async () => {
+  await using b = await Browser.up();
+  const site = await joining(b, "/leaves?how=just");
+  const { key } = b.spot("Password");
+  b.input(...letters("1", key, "Hunter2"));
+  await b.says_nowhere();
+  await Bun.sleep(300);
+  expect(site.did.at(-1)).toBe("|H|");
+});
+
+test.concurrent("a password lands in no field that took its place after the picture, though the card names it already", async () => {
+  await using b = await Browser.up();
+  const site = await joining(b, "/leaves?how=swaps");
+  const [n, { key, x, y, w, h }] = [b.n(), b.spot("Password")];
+  b.input(...letters("1", key, "Hun"));
+  await until("another field in its place", () => b.live().spots.some((s) => s.label === "Email" && s.key !== key && s.focused && b.live().spots.length === 3));
+  await b.sees();
+  const { key: email } = b.spot("Email");
+  b.input_on(n, ...letters("1", email, "ter2"));
+  await b.says_nowhere();
+  b.input_on(n, { $: "tap", x: x + w / 2, y: y + h / 2, run: "2", spot: email }, ...letters("2", email, "ter2"));
+  await Bun.sleep(400);
+  expect(site.did.at(-1)).toBe("|Hun|");
+});
+
+test.concurrent("a password lands in no other field, though its page went to it and back between two letters", async () => {
+  await using b = await Browser.up();
+  const site = await joining(b, "/leaves?how=knows");
+  const { key } = b.spot("Email");
+  b.input(...letters("1", key, "a"), { $: "key", key: "Enter", run: "1", spot: key });
+  await until("the password asked for", () => b.spot("Password").focused);
+  await b.sees();
+  const n = b.n();
+  await until("the focus back", () => b.spot("Email").focused);
+  b.input_on(n, ...letters("1", b.spot("Password").key, "Hunter2"));
+  await b.says_nowhere();
+  await Bun.sleep(300);
+  expect(site.did.at(-1)).toBe("a||");
+});
+
+test.concurrent("a code lands in no field that took its place after the picture, though the card names it already", async () => {
+  await using b = await Browser.up();
+  const site = await joining(b, "/leaves?how=starts");
+  const [n, { key }] = [b.n(), b.spot("Code")];
+  b.input(...letters("1", key, "K7"));
+  await until("another field in its place", () => b.live().spots.some((s) => s.label === "Email" && s.focused && b.live().spots.length === 3));
+  await b.sees();
+  b.input_on(n, ...letters("1", b.spot("Email").key, "QXPB"));
+  await b.says_nowhere();
+  await Bun.sleep(300);
+  expect(site.did.at(-1)).toBe("|K7|");
+});
+
+for (const [how, keys, sent] of [["heading", [{ $: "key", key: "Tab" }, { $: "text", text: "x" }], "|x"], ["date", [...Array.from("01022003", (text) => ({ $: "text", text }) as const), { $: "key", key: "Tab" }, { $: "key", key: "Tab" }, { $: "text", text: "x" }], "2003-01-02|x"]] as const) {
+  test.concurrent("typing goes on from a " + how + " the page put its focus on, as in any browser", async () => {
+    await using b = await Browser.up();
+    const site = await joining(b, "/focuses?how=" + how);
+    const { key: spot } = b.spot("Name");
+    const type = (...all: Array<{ $: "text"; text: string } | { $: "key"; key: string }>) => b.input(...all.map((x) => ({ ...x, run: "1", spot })));
+    type({ $: "text", text: "Ann" }, { $: "key", key: "Enter" });
+    await until("the password asked for", () => b.live().spots.some((s) => s.label === "Password"));
+    await b.sees();
+    keys.forEach((x) => type(x));
+    type({ $: "key", key: "Enter" });
+    await until("the form sent", () => site.did.length > 0);
+    expect(site.did).toEqual([sent]);
+  });
+}
+
+for (const [how, what] of [["tab", "closed with its tab"], ["", "went back"]] as const) {
+  test.concurrent("what is done on the picture of a page that " + what + " does nothing to the one behind it", async () => {
+    await using b = await Browser.up();
+    const site = await joining(b, "/opens?" + how);
+    const { x, y, w, h } = b.spot("Password");
+    b.input({ $: "tap", x: x + w / 2, y: y + h + 36 / b.live().height });
+    await until("the other page", () => b.live().spots.some((s) => s.label === "Pass phrase"));
+    await b.sees();
+    const [n, { key }] = [b.n(), b.spot("Pass phrase")];
+    b.input(...letters("2", key, "Hun"));
+    await until("the page behind", () => b.live().spots.some((s) => s.label === "Email" && s.focused));
+    b.input_on(n, ...letters("2", key, "ter2"), ...letters("3", b.spot("Email").key, "ter2"), { $: "tap", x: 0.01, y: 0.01 });
+    await b.says_nowhere();
+    await Bun.sleep(300);
+    expect(site.did).toEqual([]);
+  });
+}
+
+test.concurrent("a tap on a field that has moved since the picture puts nothing in the one that is there now, though the card names that", async () => {
+  await using b = await Browser.up();
+  const site = await joining(b, "/leaves?how=shifts");
+  await b.whole();
+  await until("its fields", () => b.live().spots.length === 2);
+  const [n, { key, x, y, w, h }] = [b.n(), b.spot("Password")];
+  b.input(...letters("1", key, "Hun"));
+  await until("another field in its place", () => Math.abs(b.spot("Email").y - y) < h / 2);
+  const { key: email } = b.spot("Email");
+  b.input_on(n, { $: "tap", x: x + w / 2, y: y + h / 2, run: "2", spot: email }, ...letters("2", email, "ter2"));
+  await b.says_nowhere();
+  await Bun.sleep(300);
+  expect(site.did.at(-1)).toBe("|Hun|");
+});
+
+test.concurrent("a tap goes to the field its picture had there, though the page has moved it and has hundreds of links", async () => {
+  await using b = await Browser.up();
+  const site = await joining(b, "/leaves?how=shifts&links");
+  await b.whole();
+  await until("its fields", () => b.live().spots.length === 2);
+  const [n, { key, x, y, w, h }] = [b.n(), b.spot("Password")];
+  b.input(...letters("1", key, "Hun"));
+  await until("the page to move", () => Math.abs(b.spot("Email").y - y) < h / 2);
+  b.input_on(n, { $: "tap", x: x + w / 2, y: y + h / 2, run: "2", spot: key }, ...letters("2", key, "ter2"));
+  await until("the rest typed", () => site.did.at(-1) === "|Hunter2|");
+});
+
+test.concurrent("a tap on plain text presses no button that came there after the picture", async () => {
+  await using b = await Browser.up();
+  const site = await joining(b, "/terms");
+  await b.whole();
+  const n = b.n();
+  b.input(...letters("1", b.spot("Password").key, "x"));
+  await Bun.sleep(1500);
+  b.input_on(n, { $: "tap", x: 0.5, y: 0.97 });
+  await Bun.sleep(400);
+  expect(site.did).toEqual([]);
+});
+
+test.concurrent("a tap reaches what takes it, wherever its box is, follows it, and presses nothing that wasn't to be seen", async () => {
+  await using b = await Browser.up();
+  const site = await joining(b, "/targets");
+  await b.whole();
+  const n = b.n();
+  const tap = (x: number, y: number) => b.input_on(n, { $: "tap", x: x / b.live().width, y: y / 640 });
+  for (const [k, [what, x, y]] of ([["picture", 50, 130], ["tick", 50, 230], ["card", 180, 345]] as const).entries()) {
+    tap(x, y);
+    await until("the tap on the " + what, () => site.did.length > k);
+  }
+  b.input(...letters("1", b.spot("Password").key, "x"));
+  await Bun.sleep(1500);
+  tap(50, 430);
+  tap(50, 130);
+  await until("the tap on what has moved", () => site.did.length > 3);
+  await Bun.sleep(300);
+  expect(site.did).toEqual(["picture", "tick", "card", "picture"]);
+});
+
+test.concurrent("what lay behind a dialog takes no tap and no letter made on the picture with the dialog", async () => {
+  await using b = await Browser.up();
+  const site = await joining(b, "/covers");
+  await b.whole();
+  await until("its fields", () => b.live().spots.some((f) => f.label === "Password"));
+  const [n, { key, x, y, w, h }] = [b.n(), b.spot("Password")];
+  b.input_on(n, ...letters("1", b.spot("Email").key, "a"));
+  await until("the dialog closed", () => !b.live().spots.some((f) => f.label === "Password"));
+  b.input_on(n, { $: "tap", x: 160 / b.live().width, y: 300 / 640 });
+  b.input_on(n, { $: "tap", x: x + w / 2, y: y + h / 2, run: "2", spot: key }, ...letters("2", key, "Hunter2"));
+  await b.says_nowhere();
+  await Bun.sleep(300);
+  expect(site.did).toEqual([]);
+});
+
+test.concurrent("a tap on words that stand where they stood goes to them, though the form around them has grown", async () => {
+  await using b = await Browser.up();
+  const site = await joining(b, "/grows");
+  await b.whole();
+  const n = b.n();
+  b.input_on(n, ...letters("1", b.spot("Password").key, "x"));
+  await Bun.sleep(1200);
+  b.input_on(n, { $: "tap", x: 100 / b.live().width, y: 195 / 640 });
+  await until("the tap", () => site.did.length > 0);
+  expect(site.did).toEqual(["terms"]);
+});
+
+test.concurrent("typing goes on in a field whose placeholder turns", async () => {
+  await using b = await Browser.up();
+  const site = await joining(b, "/turning");
+  const { key } = b.spot("Email");
+  b.input(...letters("1", key, "a"));
+  await until("the letter typed", () => site.did.includes("a"));
+  const n = b.n();
+  await until("the placeholder turned", () => site.did.includes("turned"));
+  await Bun.sleep(100);
+  b.input_on(n, ...letters("1", key, "nn"));
+  await until("the rest typed", () => site.did.at(-1) === "ann");
+});
+
+test.concurrent("a password typed again in a field its page has emptied arrives, before the picture shows that", async () => {
+  await using b = await Browser.up();
+  const site = await joining(b, "/wrong");
+  const { key, x, y, w, h } = b.spot("Password");
+  b.input(...letters("1", key, "abc"), { $: "key", key: "Enter", run: "1", spot: key });
+  await until("the letters typed", () => site.did.includes("abc"));
+  const n = b.n();
+  await until("the field emptied", () => site.did.includes("wrong"));
+  await Bun.sleep(100);
+  b.input_on(n, ...letters("1", key, "H"), { $: "tap", x: x + w / 2, y: y + h / 2, run: "2", spot: key }, ...letters("2", key, "un"));
+  await until("the rest typed", () => site.did.at(-1) === "Hun");
+});
+
+for (const how of ["note", "dialog", "note&links"]) {
+  test.concurrent("a tap on a picture with a " + how + " presses nothing that lay under it, though the page has stood still since", async () => {
+    await using b = await Browser.up();
+    const site = await joining(b, "/notes?" + how);
+    await b.whole();
+    b.input(...letters("1", b.spot("Password").key, "x"));
+    await until("the " + how, () => site.did.includes("shown"));
+    await Bun.sleep(700);
+    const n = b.n();
+    await until("it closed", () => site.did.includes("closed"));
+    await Bun.sleep(300);
+    b.input_on(n, { $: "tap", x: 260 / b.live().width, y: 230 / 640 });
+    await Bun.sleep(400);
+    expect(site.did).toEqual(["shown", "closed"]);
+  });
+}
+
+test.concurrent("a password that is shown, deleted and typed again arrives, before the picture shows that", async () => {
+  await using b = await Browser.up();
+  const site = await joining(b, "/again");
+  const { key } = b.spot("Password");
+  b.input(...letters("1", key, "Hun"));
+  await until("the password shown", () => site.did.includes("shown"));
+  await Bun.sleep(1500);
+  const n = b.n();
+  b.input_on(n, ...[1, 2, 3].map((): Input => ({ $: "key", key: "Backspace", run: "1", spot: key })));
+  await until("the field empty", () => site.did.includes(""));
+  await Bun.sleep(1200);
+  b.input_on(n, ...letters("1", key, "new"));
+  await until("the password typed again", () => site.did.at(-1) === "new");
+});
+
+test.concurrent("what is typed in another form that comes in the place of a password isn't hidden from the mon", async () => {
+  await using b = await Browser.up();
+  await joining(b, "/tabs");
+  await b.whole();
+  b.input({ $: "tap", x: 100 / b.live().width, y: 430 / 640 });
+  await until("the other form", () => b.live().spots.some((f) => f.label === "Name"));
+  await b.sees();
+  b.input(...letters("1", b.spot("Name").key, "Annabel"));
+  await Bun.sleep(800);
+  b.act("back");
+  await until("the card gone", () => b.cards.size === 0);
+  expect((await b.call("read")).text).toContain("Annabel");
+});
+
+test.concurrent("the card goes once the password's place is taken by a field for something else", async () => {
+  await using b = await Browser.up();
+  await joining(b, "/wizard");
+  const { key } = b.spot("Password");
+  b.input(...letters("1", key, "Hunter2"), { $: "key", key: "Enter", run: "1", spot: key });
+  await until("the card gone", () => b.cards.size === 0);
+  expect((await b.call("read")).text).toContain("Team name");
+});
+
+test.concurrent("typing begun without a tap goes to a field that puts its own first signs in", async () => {
+  await using b = await Browser.up();
+  const site = await joining(b, "/prefix");
+  b.input(...letters("1", b.spot("Phone").key, "555"));
+  await until("the letters typed", () => site.did.length === 3);
+  expect(site.did.at(-1)).toBe("1 555");
+});
+
+test.concurrent("a tap on a note that has closed presses nothing that it lay on, and one on a button that has come to life presses it", async () => {
+  await using b = await Browser.up();
+  const site = await joining(b, "/toast");
+  await b.whole();
+  const n = b.n();
+  b.input_on(n, ...letters("1", b.spot("Password").key, "x"));
+  await Bun.sleep(1200);
+  b.input_on(n, { $: "tap", x: 260 / b.live().width, y: 230 / 640 }, { $: "tap", x: 150 / b.live().width, y: 330 / 640 }, { $: "tap", x: 100 / b.live().width, y: 230 / 640 });
+  await until("the taps", () => site.did.length > 1);
+  expect(site.did).toEqual(["sent", "paid"]);
+});
+
+for (const [how, typed] of [["hints", "Hun"], ["hints", ""], ["fades", "Hun"], ["fades", ""], ["crosses", "Hun"]] as const) {
+  test.concurrent("a password shown by a copy of its input stays hidden from the mon, shown " + (typed === "" ? "before it is typed" : "in the middle") + " (" + how + ")", async () => {
+    await using b = await Browser.up();
+    const site = await joining(b, "/copy?how=" + how);
+    await b.whole();
+    b.input(...letters("1", b.live().spots.find((f) => f.label !== "Email")?.key ?? "", typed));
+    await Bun.sleep(500);
+    b.input({ $: "tap", x: 100 / b.live().width, y: 430 / 640 });
+    await Bun.sleep(800);
+    b.input(...letters("2", b.live().spots.find((f) => f.label !== "Email")?.key ?? "", "Hunter2".slice(typed.length)));
+    await until("the letters typed", () => site.did.length === 7 - typed.length);
+    b.act("back");
+    await until("the card gone", () => b.cards.size === 0);
+    const { text } = await b.call("read");
+    expect(text).toContain("[hidden]");
+    expect(text).not.toContain("Hunter2");
+  });
+}
+
+test.concurrent("a password shown by another input in the place of its own stays hidden from the mon", async () => {
+  await using b = await Browser.up();
+  const site = await joining(b, "/eye");
+  await b.whole();
+  b.input({ $: "tap", x: 100 / b.live().width, y: 430 / 640 });
+  const was = b.spot("Password").key;
+  await until("the other input", () => b.spot("Password").key !== was && b.spot("Password").focused);
+  await b.sees();
+  b.input(...letters("1", b.spot("Password").key, "Hunter2"));
+  await until("the letters typed", () => site.did.length === 7);
+  b.act("back");
+  await until("the card gone", () => b.cards.size === 0);
+  expect((await b.call("read")).text).toContain("[hidden]");
+  expect((await b.call("read")).text).not.toContain("Hunter2");
+});
+
+test.concurrent("a button on a picture that stands still is pressed, whatever moves elsewhere on the page", async () => {
+  await using b = await Browser.up();
+  const site = await joining(b, "/strip");
+  await Bun.sleep(5000);
+  const { x, y, w, h } = b.spot("PIN");
+  b.input({ $: "tap", x: x + w / 2, y: y + h + 36 / b.live().height });
+  await until("the button pressed", () => site.did.length > 0);
+  expect(site.did).toEqual(["pressed"]);
+});
+
+test.concurrent("a code typed on an old picture is whole, however long ago its page went on after a digit", async () => {
+  await using b = await Browser.up();
+  const site = await joining(b, "/steps?from=code&boxes=none");
+  const [n, { key }] = [b.n(), b.spot("Digit 1")];
+  b.input_on(n, ...letters("1", key, "419"));
+  await until("the fourth box", () => b.spot("Digit 4").focused);
+  await Bun.sleep(3500);
+  b.input_on(n, ...letters("1", key, "283x"), { $: "key", key: "Enter", run: "1", spot: key });
+  await until("the form sent", () => site.did.length > 0);
+  expect(site.did).toEqual(["419283 x"]);
+});
+
+test.concurrent("a button that came with the page's next step is pressed on its picture, however long that has stood", async () => {
+  await using b = await Browser.up();
+  const site = await joining(b, "/next");
+  const first = b.n();
+  b.input({ $: "text", text: "x", run: "1", spot: b.spot("Password").key });
+  await until("the next step", () => b.n() > first && b.live().spots.some((s) => s.label === "PIN"));
+  await b.sees();
+  await Bun.sleep(3500);
+  const pin = b.spot("PIN");
+  b.input({ $: "tap", x: pin.x + pin.w / 2, y: pin.y + pin.h + 36 / b.live().height });
+  await until("the button pressed", () => site.did.length > 0);
+  expect(site.did).toEqual(["pressed"]);
+});
+
+test.concurrent("a tap on an old picture goes to what it was on there, though the page has moved since and the picture has stood for long", async () => {
+  await using b = await Browser.up();
+  const site = await joining(b, "/turns?how=moves");
+  const [n, { key, x, y, w, h }] = [b.n(), b.spot("Password")];
+  const { height } = b.live();
+  b.input(...letters("1", key, "Hun"));
+  await until("the page to move", () => b.spot("Password").y !== y);
+  await Bun.sleep(3500);
+  b.input_on(n, { $: "tap", x: x + w / 2, y: y + h + 92 / height }, { $: "tap", x: x + w / 2, y: y + h / 2, run: "2", spot: key }, ...letters("2", key, "ter2"), { $: "key", key: "Enter", run: "2", spot: key });
+  await until("the form sent", () => site.did.length > 1);
+  expect(site.did).toEqual(["deleted", "|Hunter2"]);
+});
+
+for (const [when, late] of [["at once", 0], ["later", 3500]] as const) {
+  test.concurrent("what is typed on an old picture lands nowhere once the page has put its focus in another field by itself, and the card says so, comes " + when, async () => {
+    await using b = await Browser.up();
+    const site = await joining(b, "/turns?how=loads");
+    const [n, { key }] = [b.n(), b.spot("Password")];
+    b.input(...letters("1", key, "Hun"));
+    await until("the page loaded again", () => b.spot("Email").focused && b.spot("Password").key !== key);
+    await Bun.sleep(late);
+    b.input_on(n, ...letters("1", key, "ter2"), { $: "key", key: "Enter", run: "1", spot: key });
+    await b.says_nowhere();
+    const email = b.spot("Email").key;
+    b.input(...letters("2", email, "a"), { $: "key", key: "Enter", run: "2", spot: email });
+    await until("the form sent", () => site.did.length > 0);
+    expect(site.did).toEqual(["a|"]);
+  });
+}
+
+test.concurrent("what is typed for a field the page has turned off doesn't land in the password that has the focus", async () => {
+  await using b = await Browser.up();
+  const site = await joining(b, "/off");
+  const { key } = b.spot("Name");
+  await until("the password's turn", () => b.spot("Password").focused);
+  const password = b.spot("Password").key;
+  b.input(...letters("1", key, "Bob"), ...letters("2", password, "x"), { $: "key", key: "Enter", run: "2", spot: password });
+  await until("the form sent", () => site.did.some((x) => x.includes("|")));
+  expect(site.did.at(-1)).toBe("|x");
+});
+
+test.concurrent("two screens type on one page, each in the field its user went to and where the page took it from there", async () => {
+  await using b = await Browser.up();
+  const site = await joining(b, "/steps?from=name&boxes=none&keeps");
+  const name = b.spot("Name").key;
+  b.input(...letters("one", name, "Ann41"));
+  await until("the code's third box", () => b.spot("Digit 3").focused);
+  await Bun.sleep(500);
+  b.input(...letters("two", b.spot("Digit 6").key, "3"));
+  b.input(...letters("one", name, "928"));
+  await until("the password asked for", () => b.live().spots.some((s) => s.label === "Password" && s.focused));
+  b.input(...letters("one", name, "x"), { $: "key", key: "Enter", run: "one", spot: name });
+  await until("the form sent", () => site.did.length > 0);
+  expect(site.did).toEqual(["Ann 419283 x"]);
+});
+
+test.concurrent("a code put in at once fills boxes that go on a moment after each letter", async () => {
+  await using b = await Browser.up();
+  const site = await joining(b, "/steps?from=code&boxes=none&late");
+  b.input({ $: "text", text: "419283", run: "1", spot: b.spot("Digit 1").key });
+  await until("the password asked for", () => b.live().spots.some((s) => s.label === "Password" && s.focused));
+  b.input(...letters("1", "gone", "x"), { $: "key", key: "Enter", run: "1", spot: "gone" });
+  await until("the form sent", () => site.did.length > 0);
+  expect(site.did).toEqual(["419283 x"]);
+});
+
+for (const [how, count] of [["loose", 6], ["first", 6], ["first", 4], ["hidden", 6], ["hyphen", 6], ["app", 6], ["each", 6], ["apart", 6], ["outside", 6], ["spaced", 6], ["sent", 6], ["marked", 6], ["number", 6]] as const) {
+  test.concurrent("boxes that take any length are a code's by the words of their form, and what is typed in them isn't the mon's, label: " + how + ", boxes: " + count, async () => {
+    const site = pages();
+    await using b = await Browser.up();
+    expect((await b.call("open", { url: site.at + "/boxes?label=" + how + "&boxes=" + count })).text).toContain("needs_user: this page asks for a code");
+    await b.call("hand_over", { why: "The code, please." });
+    await b.sees();
+    b.input(...letters("1", b.live().spots[0].key, "419283".slice(0, count)));
+    await until("the last box", () => b.live().spots.at(-1)?.focused === true);
+    b.act("back");
+    await until("the mon told", () => b.told.length === 1);
+    expect((await b.call("read")).text).not.toMatch(/: \d$|StaticText "\d"/m);
+  });
+}
+
+for (const asks of ["Security code for your job application", "Enter the code to approve this activity", "Your one\u2011time code", "Time code from your app", "The time code your app shows"]) {
+  test.concurrent("a code's field is one whatever it is for: " + asks, async () => {
+    const site = pages();
+    await using b = await Browser.up();
+    expect((await b.call("open", { url: site.at + "/pin?asks=" + encodeURIComponent(asks) })).text).toContain("needs_user: this page asks for a code");
+  });
+}
+
+test.concurrent("a row of amounts beside a word for some other code is the mon's, and is left as it was when handed back", async () => {
+  const site = pages();
+  await using b = await Browser.up();
+  const page = (await b.call("open", { url: site.at + "/week" })).text;
+  expect(page).not.toContain("needs_user");
+  const first = /ref=(e\d+)/.exec((await b.call("read", { find: "Hours" })).text)?.[1] ?? "";
+  await b.call("type", { fields: { [first]: "8" } });
+  await b.call("hand_over", { why: "The rest, please." });
+  await b.sees();
+  const { key } = b.live().spots.filter((x) => x.label === "Hours")[1];
+  b.input(...letters("1", key, "7"));
+  b.act("back");
+  await until("the mon told", () => b.told.length === 1);
+  expect((await b.call("read")).text.match(/(?<="Hours" \[ref=[\w.]+\]: "?)\d/g)).toEqual(["8", "7"]);
+});
+
+test.concurrent("Tab goes on from where the page's focus is, whatever the card says of it", async () => {
+  await using b = await Browser.up();
+  const site = await joining(b, "/goes-on");
+  const { key } = b.spot("Name");
+  const press = (key: string): Input => ({ $: "key", key, run: "1", spot: b.spot("Name").key });
+  b.input(...letters("1", key, "AnnElm"), press("Tab"), ...letters("1", key, "x"), press("Shift+Tab"), ...letters("1", key, "Oak"), press("Enter"));
+  await until("the form sent", () => site.did.length > 0);
+  expect(site.did).toEqual(["Ann|Oak|x"]);
+});
+
+test.concurrent("a drag beside the fields leaves the typing in the one it was in", async () => {
+  await using b = await Browser.up();
+  const site = await joining(b, "/goes-on");
+  const { key, x, y, h } = b.spot("Password");
+  b.input(...letters("1", key, "Hun"));
+  const at = { x: x / 3, y: y + h / 2 };
+  b.input({ $: "drag", at: "down", ...at }, { $: "drag", at: "move", ...at, y: y - h }, { $: "drag", at: "up", ...at, y: y - h });
+  b.input(...letters("1", key, "ter2"), { $: "key", key: "Enter", run: "1", spot: key });
+  await until("the form sent", () => site.did.length > 0);
+  expect(site.did).toEqual(["||Hunter2"]);
+});
+
+test.concurrent("a word put in at once stays whole where the page goes on by itself", async () => {
+  await using b = await Browser.up();
+  const site = await joining(b, "/goes-on");
+  const { key } = b.spot("Name");
+  b.input({ $: "text", text: "Annabel", run: "1", spot: key }, ...letters("1", key, "Elm"), { $: "key", key: "Enter", run: "1", spot: key });
+  await until("the form sent", () => site.did.length > 0);
+  expect(site.did).toEqual(["Annabel|Elm|"]);
+});
+
+test.concurrent("a number in parts, whose page goes on once each is full, is whole however fast it is typed", async () => {
+  await using b = await Browser.up();
+  const site = await joining(b, "/parts");
+  const { key } = b.spot("Area");
+  b.input(...letters("1", key, "4155551234"), { $: "key", key: "Enter", run: "1", spot: key });
+  await until("the form sent", () => site.did.length > 0);
+  expect(site.did).toEqual(["415|555|1234"]);
+});
+
+test.concurrent("a number whose first parts are covered is whole, though the picture hasn't shown the page go on", async () => {
+  await using b = await Browser.up();
+  const site = await joining(b, "/parts?covered");
+  const [n, { key }] = [b.n(), b.spot("Area")];
+  for (const letter of letters("1", key, "4155551234")) {
+    b.input_on(n, letter);
+    await Bun.sleep(60);
+  }
+  b.input_on(n, { $: "key", key: "Enter", run: "1", spot: key });
+  await until("the form sent", () => site.did.length > 0);
+  expect(site.did).toEqual(["415|555|1234"]);
+});
+
+test.concurrent("a year a person typed on the card is hidden nowhere", async () => {
+  const site = pages();
+  await using b = await Browser.up();
+  await b.call("open", { url: site.at + "/pin?asks=Year" });
+  await b.call("hand_over", { why: "Which year?" });
+  await b.sees();
+  await b.types("Year", "2024");
+  b.act("back");
+  await until("the mon told", () => b.told.length === 1);
+  await b.call("open", { url: site.at + "/told?2024" });
+  expect((await b.call("read")).text).toContain('"You wrote 2024"');
+});
+
+test.concurrent("what a page says and asks in a dialog is shown on the card, and answered by the person", async () => {
+  const site = pages();
+  await using b = await Browser.up();
+  await b.call("open", { url: site.at + "/asks" });
+  await b.call("hand_over", { why: "Pay." });
+  await b.sees();
+  await b.types("Password", "Hunter2");
+  b.input({ $: "key", key: "Enter", spot: b.spot("Password").key });
+  await until("what it says", () => JSON.stringify(b.card()).includes("The page says: One try left"));
+  b.act("yes");
+  await until("its question", () => JSON.stringify(b.card()).includes("The page asks: Pay 5 euro now?"));
+  b.act("save");
+  await Bun.sleep(2500);
+  expect(b.told).toEqual([]);
+  b.act("yes");
+  await until("the question gone", () => !JSON.stringify(b.card()).includes("The page asks"));
+  b.act("back");
+  b.act("back");
+  await until("the mon told", () => b.told.length > 0);
+  expect((await b.call("read")).text).toContain('"paid"');
+  expect(b.told.length).toBe(1);
+});
+
+test.concurrent("a dialog that opens as the card is made doesn't keep the card from the person", async () => {
+  const site = pages();
+  await using b = await Browser.up();
+  await b.call("open", { url: site.at + "/home" });
+  await b.call("hand_over", { why: "Look." });
+  b.act("back");
+  await until("the mon told", () => b.told.length === 1);
+  await b.call("open", { url: site.at + "/scrolls" });
+  expect((await b.call("hand_over", { why: "Sign in." })).fail).toBe(false);
+  expect(b.live().spots.map((s) => s.label)).toEqual(["Password"]);
+});
+
+test.concurrent("a page handed back in the middle of its dialogs is the mon's at once", async () => {
+  const site = pages();
+  await using b = await Browser.up();
+  await b.call("open", { url: site.at + "/twice" });
+  await b.call("hand_over", { why: "Go on." });
+  await b.sees();
+  b.input({ $: "key", key: "Enter", spot: b.spot("Password").key });
+  await until("its question", () => JSON.stringify(b.card()).includes("The page asks: Sure?"));
+  b.act("back");
+  await until("the mon told", () => b.told.length === 1);
+  expect((await b.call("read")).text).toContain('The page said in a dialog: "Cancelled".');
+});
+
+test.concurrent("a yes to a page's question for a text gives the text it proposes, and a page that prints doesn't stop", async () => {
+  const site = pages();
+  await using b = await Browser.up();
+  await b.call("open", { url: site.at + "/prompts" });
+  await b.call("click", { on: "Ask", accept: true });
+  expect((await b.call("read")).text).toContain('"it is Ann"');
+  await b.call("click", { on: "Print" });
+  expect((await b.call("read")).text).toContain('"printed"');
+});
+
+test.concurrent("a password typed on a card of the whole page is saved when the person hands it back", async () => {
+  const site = pages();
+  await using b = await Browser.up();
+  await b.call("open", { url: site.at + "/home" });
+  await b.call("hand_over", { why: "Sign in." });
+  await b.sees();
+  const tap = b.live();
+  b.input({ $: "tap", x: 40 / tap.width, y: 95 / tap.height });
+  await until("the sign-in", () => b.live().spots.length === 2);
+  await b.sees();
+  b.act("save");
+  await b.types("Password", "Blue-Zebra9");
+  b.input({ $: "key", key: "Enter", spot: b.spot("Password").key });
+  await until("signed in", () => site.did.length === 1);
+  b.act("back");
+  await until("the mon told", () => b.told.length === 1);
+  expect(b.secrets.get("password for " + site.at)?.value).toBe("Blue-Zebra9");
+});
+
+test.concurrent("a page's endless title is cut in the list of tabs and stays out of what the mon is told", async () => {
+  const site = pages();
+  await using b = await Browser.up();
+  await b.call("open", { url: site.at + "/titled" });
+  expect((await b.call("tabs")).text.length).toBeLessThan(500);
+  await b.call("hand_over", { why: "Sign in." });
+  b.act("back");
+  await until("the mon told", () => b.told.length === 1);
+  expect(b.told[0].text).toBe("The user handed the page back. The page is now at " + site.at + "/titled. Read it to see how it went, and go on.");
+});
+
+test.concurrent("the program that clicks for a mon listens on no port", async () => {
+  const site = pages();
+  await using b = await Browser.up();
+  await b.call("open", { url: site.at + "/home" });
+  const own = (pid: string) => {
+    try {
+      return fs.readFileSync("/proc/" + pid + "/environ", "utf8").split("\0").some((line) => line.startsWith("HOME=" + b.dir));
+    } catch {
+      return false;
+    }
+  };
+  const pids = () => Bun.spawnSync(["pgrep", "-f", "agent-browser"]).stdout.toString().split("\n").filter((pid) => own(pid));
+  const listens = (all: string[]) => all.some((pid) => Bun.spawnSync(["ss", "-ltnpH"]).stdout.toString().includes("pid=" + pid + ","));
+  expect([pids().length, listens(pids())]).toEqual([1, false]);
+  const [first] = pids();
+  process.kill(Number(first), "SIGKILL");
+  await until("the program gone", () => !fs.existsSync("/proc/" + first));
+  const slow = b.call("open", { url: site.at + "/slow" });
+  await until("the page asked for by a new one", () => site.did.includes("slow"));
+  expect([pids().length > 0, listens(pids())]).toEqual([true, false]);
+  await slow;
+});
+
+test.concurrent("another account on this computer can't look at the browser's screen, nor read the way to its pages in the list of processes", async () => {
+  const site = pages();
+  await using b = await Browser.up();
+  const seen = new Set<string>();
+  const looks = setInterval(() => Bun.spawnSync(["ps", "-eo", "args="]).stdout.toString().split("\n").forEach((line) => seen.add(line)), 5);
+  await b.call("open", { url: site.at + "/home" });
+  await b.call("read");
+  clearInterval(looks);
+  expect([...seen].some((line) => line.includes("agent-browser") && line.includes("--session"))).toBe(true);
+  expect([...seen].filter((line) => /ws:\/\/127/.test(line))).toEqual([]);
+
+  const screens = [...new Set(fs.readFileSync("/proc/net/unix", "utf8").match(/@\/tmp\/\.X11-unix\/X\d+/g))];
+  expect(screens.length).toBeGreaterThan(0);
+  const answers = await Promise.all(screens.map(async (at) => {
+    const { promise, resolve } = Promise.withResolvers<number>();
+    const line = net.connect({ path: "\0" + at.slice(1) }, () => line.write(Buffer.from([0x6C, 0, 11, 0, 0, 0, 0, 0, 0, 0, 0, 0])));
+    line.on("data", (data: Buffer) => resolve(data[0]));
+    return await promise.finally(() => line.destroy());
+  }));
+  expect(answers).toEqual(screens.map(() => 0));
+});
+
+test.concurrent("a browser program that isn't there is named, and leaves no screen running", async () => {
+  const site = pages();
+  await using b = await Browser.up({ settings: { program: "/nowhere/chrome" } });
+  const screens = () => Bun.spawnSync(["pgrep", "-P", String(b.p.pid), "Xvfb"]).stdout.toString();
+  const { text, fail } = await b.call("open", { url: site.at + "/home" });
+  expect([fail, text]).toEqual([true, "/nowhere/chrome can't be started: see Browser program in the extension's settings."]);
+  await until("no screen", () => screens() === "");
+});
+
+test.concurrent("a script takes just what it asks for from a page, as the page shows it, its shadow roots and its data for machines too", async () => {
+  const site = pages();
+  await using b = await Browser.up();
+  const lamps = "[...document.querySelectorAll('.card')].map((c) => c.dataset.id + ' ' + c.innerText.replace(/\\s*\\n\\s*/g, ' | ') + ' ' + c.querySelector('a').href)";
+  const { text } = await b.call("open", { url: site.at + "/shop", script: lamps });
+  expect(text).toMatch(new RegExp("until (\\w{8}):\n" + [1, 2, 3].map((n) => "p" + n + " Lamp " + n + " | R\\$ " + n + "9,90 " + site.at + "/p/" + n).join("\n") + "\n\\1$"));
+  const gives = async (script: string) => (await b.call("read", { script })).text.split("\n").slice(1, -1).join("\n");
+  expect(await gives("JSON.parse(document.querySelector('script').textContent).price")).toBe("12.50");
+  expect(await gives("document.querySelector('.foot').textContent")).toBe("Ships today");
+  expect(await gives("[document.title, document.body.innerText.includes('Sold out'), document.documentElement.outerHTML.includes('t0ken'), typeof token]")).toBe("Shop\nfalse\nfalse\nundefined");
+  expect(await b.call("read", { script: "document.nope()" })).toMatchObject({ fail: true, text: expect.stringContaining("document.nope is not a function") as string });
+  expect((await b.call("read", { script: "for (;;) {}" })).text).toContain("The script took over 3 s and was stopped.");
+  expect(await gives("1 + 1")).toBe("2");
+}, 40000);
+
+test.concurrent("a script waits for a page that fills in after it has loaded, and says when there is nothing to find", async () => {
+  const site = pages();
+  await using b = await Browser.up();
+  expect((await b.call("open", { url: site.at + "/shop?late", script: "[...document.querySelectorAll('.price')].map((p) => p.textContent)" })).text).toContain("R$ 19,90\nR$ 29,90\nR$ 39,90");
+  await b.call("open", { url: site.at + "/shop?late" });
+  expect((await b.call("read", { script: "document.querySelector('.price').textContent" })).text).toContain("R$ 19,90");
+  expect((await b.call("read", { script: "document.querySelectorAll('.sale').length === 0 ? [null, ''] : 'sale'" })).text).toContain("The script found nothing, and the page had stopped changing.");
+});
+
+for (const by_hand of [false, true]) {
+  test.concurrent("a script gets no password, code, cookie or storage, however it looks and in whatever shape it answers" + (by_hand ? ", on a tab used by hand either" : ""), async () => {
+    const site = pages();
+    await using b = await Browser.up();
+    await b.call("open", { url: site.at + "/mirrors", by_hand });
+    await b.call("hand_over", { why: "Sign in." });
+    await b.sees();
+    await b.types("Email", "ann@example.com");
+    await b.types("Password", "Zebra-Crossing-9");
+    await until("the password there", () => b.live().spots.some((s) => s.label === "Password" && s.focused));
+    await Bun.sleep(500);
+    const box = b.live().spots.find((s) => s.label === "Field");
+    b.input({ $: "tap", x: (box?.x ?? 0) + (box?.w ?? 0) / 2, y: (box?.y ?? 0) + (box?.h ?? 0) / 2, spot: box?.key });
+    await Bun.sleep(300);
+    b.input(...Array.from("419283", (c): Input => ({ $: "text", text: c })));
+    await Bun.sleep(1500);
+    b.act("back");
+    await until("the page back", () => b.told.length > 0);
+    const shapes = ["x", "[...x].reverse().join('')", "[...x].join('.')", "btoa(unescape(encodeURIComponent(x)))", "[...x].map((c) => c.charCodeAt(0))"];
+    const all = "[document.documentElement.outerHTML, document.body.innerText, ...[...document.querySelectorAll('*')].flatMap((el) => [el.value, el.defaultValue, ...Object.values(el.dataset), el.title]), ...[...document.forms].flatMap((f) => [...new FormData(f).values()])].join('\\n')";
+    const [password, code] = ["Zebra-Crossing-9", "419283"];
+    const found = "((x) => [" + [password, password.slice(0, 5), password.slice(5), password.slice(0, 4) + "\\n", code].map((s) => "x.includes(" + JSON.stringify(s) + ")").join() + "])(" + all + ")";
+    expect((await b.call("read", { script: found })).text).toContain("false\nfalse\nfalse\nfalse\nfalse");
+    for (const words of ["Zeb", "Zebra", "Z", "419", "4", "r", "a"]) {
+      const found = [await b.call("read", { find: words }), await b.call("click", { on: words + "q" }), await b.call("screenshot", { of: words + "q" })].map((x) => x.text).join();
+      expect([words, /zebra|crossing|419|283/i.test(found.replaceAll(JSON.stringify(words), "").replaceAll(JSON.stringify(words + "q"), ""))]).toEqual([words, false]);
+    }
+    expect((await b.call("read", { errors: true })).text).toStartWith(by_hand ? "This tab is used by hand" : "No console errors");
+    for (const key of ["Control+c", "Control+x", "Control+v", "Control+a", "Shift+ArrowRight", "Shift+Delete", "Shift+Insert", "Control+Insert"]) {
+      expect([key, (await b.call("type", { key })).fail]).toEqual([key, true]);
+    }
+    expect((await b.call("read", { script: "document.querySelectorAll('#letters b').length + ' ' + document.querySelector('#e').value + ' ' + [...document.querySelectorAll('.box')].map((x) => x.outerHTML).join('')" })).text).not.toMatch(/data-digit|value=/);
+    for (const shape of shapes) {
+      const { text } = await b.call("read", { script: "((x) => " + shape + ")(" + all + ").toString().slice(0, 9000)" });
+      expect([shape, /zebra|arbez|Z\.e\.b|90,101,98,114,97/i.test(text)]).toEqual([shape, false]);
+    }
+    for (const [script, says] of [["document.cookie", "SecurityError"], ["localStorage.length", "SecurityError"], ["indexedDB.open('x')", "SecurityError"], ["String([self.origin, opener, parent === self, typeof caches, typeof cookieStore])", "null,,true,undefined,undefined"], ["open('" + site.at + "/did?tap=popup')?.document.cookie ?? 'SecurityError'", "SecurityError"], ["(() => { const x = new XMLHttpRequest(); x.open('GET', '" + site.at + "/did?tap=xhr', false); x.send(); return x.responseText; })()", "NetworkError"]]) {
+      expect([script, (await b.call("read", { script })).text]).toEqual([script, expect.stringContaining(says) as string]);
+    }
+    await b.call("read", { script: "navigator.sendBeacon('" + site.at + "/did?tap=beacon'); fetch('" + site.at + "/did?tap=fetch', { mode: 'no-cors' }); document.body.innerHTML = '<img src=" + site.at + "/did?tap=img onerror=\\'fetch(1)\\'><iframe src=" + site.at + "/did?tap=frame></iframe>'; const f = document.createElement('form'); f.action = '" + site.at + "/did?tap=form'; document.body.append(f); f.submit(); location.href = '" + site.at + "/did?tap=went'; const till = Date.now() + 1000; while (Date.now() < till); 'done'" });
+    await Bun.sleep(500);
+    expect(site.did.filter((x) => /popup|xhr|beacon|fetch|img|frame|form|went/.test(x))).toEqual([]);
+  }, 60000);
+}
+
+test.concurrent("what is left of a code that a mon deletes sign by sign stays hidden", async () => {
+  const site = pages();
+  await using b = await Browser.up();
+  await b.call("open", { url: site.at + "/pin?asks=Code" });
+  await b.call("type", { fields: { Code: "419283" } });
+  for (const left of ["41928", "4192", "419", "41", "4"]) {
+    await b.call("type", { key: "Backspace" });
+    expect([left, (await b.call("read")).text]).toEqual([left, expect.stringMatching(/textbox "Code" \[ref=e\d+\]: \[hidden\]/) as string]);
+  }
+});
+
+test.concurrent("a mon uploads from its own folders and this browser's downloads only", async () => {
+  const site = pages();
+  await using b = await Browser.up();
+  const [mine, other] = [path.join(b.dir, "scratch", "a"), path.join(b.dir, "scratch", "b")];
+  for (const file of [mine + "/photo.txt", mine + "/.env", mine + "/.ssh/key", mine + "-not/x.txt", other + "/theirs.txt"]) {
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, "of " + path.basename(file));
+  }
+  fs.symlinkSync(other + "/theirs.txt", mine + "/link.txt");
+  await b.call("open", { url: site.at + "/files" });
+  const up = (...files: string[]) => b.call("click", { on: "Attach", files }, "a", undefined, [mine]);
+  for (const file of [other + "/theirs.txt", mine + "/link.txt", mine + "/../b/theirs.txt", mine + "/.env", mine + "/.ssh/key", mine + "-not/x.txt", mine, "photo.txt", mine + "/none.txt", "/etc/passwd"]) {
+    expect([file, await up(file)]).toEqual([file, { text: "Nothing was uploaded: " + file + " isn't a file you may upload. It has to be on the server's computer, by its full path, in " + mine + " or " + b.dir + "/nobackup/downloads, and not hidden. Copy it to the first of these.", fail: true }]);
+  }
+  expect((await b.call("click", { on: "Attach" })).text).toContain("It opened a file picker, which got nothing: click it again with files.");
+  expect((await up(mine + "/photo.txt", mine + "/photo.txt")).text).toContain("Nothing was uploaded: it takes one file.");
+  expect((await up(mine + "/photo.txt")).text).toContain("Given to it: photo.txt");
+  expect((await b.call("read")).text).toContain("photo.txt: of photo.txt");
+});
+
+test.concurrent("a file a mon downloads is kept under a harmless name, can be uploaded again, and one no one asked for is not taken", async () => {
+  const site = pages();
+  await using b = await Browser.up();
+  await b.call("open", { url: site.at + "/files", script: "document.title" });
+  const { text } = await b.call("click", { on: "Bill" });
+  const file = /Downloaded, kept for 7 days: (.*)/.exec(text)?.[1] ?? "";
+  expect(path.basename(file)).toBe("bill for you.txt");
+  expect(fs.readFileSync(file, "utf8")).toBe("bill of 12.50");
+  await b.call("click", { on: "Attach", files: [file] });
+  expect((await b.call("read")).text).toContain("bill for you.txt: bill of 12.50");
+  expect((await b.call("open", { url: site.at + "/bill" })).text).toContain("Downloaded, kept for 7 days: ");
+});
+
+test.concurrent("a page that shows it is busy for as long as it is open doesn't hold up its mon", async () => {
+  const site = pages();
+  await using b = await Browser.up();
+  await b.call("open", { url: site.at + "/busy" });
+  const began = Date.now();
+  expect((await b.call("click", { on: "Add" })).text).toContain("Added");
+  expect(Date.now() - began).toBeLessThan(4000);
+});
+
+test.concurrent("a script has no WebRTC, which goes around a proxy, in its page or in any frame it makes, and nothing of it is heard outside", async () => {
+  const site = pages();
+  const heard: string[] = [];
+  const hear = await Bun.udpSocket({ hostname: "127.0.0.1", port: 0, socket: { data: () => void heard.push("udp") } });
+  const tcp = Bun.listen({ hostname: "127.0.0.1", port: hear.port, socket: { open: () => void heard.push("tcp"), data() {} } });
+  await using b = await Browser.up();
+  await b.call("open", { url: site.at + "/home" });
+  const frames = "document.body.insertAdjacentHTML('beforeend', '<iframe></iframe><iframe srcdoc=x></iframe><iframe src=\"javascript:1\"></iframe><object data=about:blank></object><embed src=about:blank>'); const deep = frames[0].document.createElement('iframe'); frames[0].document.body.append(deep); const all = [window, deep.contentWindow, ...Array.from({ length: frames.length }, (_, k) => frames[k])];";
+  const calls = "for (const w of all) for (const name of ['RTCPeerConnection', 'webkitRTCPeerConnection']) for (const url of ['stun:127.0.0.1:" + hear.port + "', 'turn:127.0.0.1:" + hear.port + "?transport=tcp']) { try { const c = new w[name]({ iceServers: [{ urls: url, username: 'u', credential: 'c' }] }); c.createDataChannel('x'); c.setLocalDescription(); had++; } catch {} }";
+  expect((await b.call("read", { script: "let had = 0; " + frames + calls + "all.length + ' windows, ' + had + ' calls, ' + typeof WebTransport" })).text).toMatch(/[5-9] windows, 0 calls, undefined/);
+  await Bun.sleep(500);
+  expect(heard).toEqual([]);
+  hear.close();
+  tcp.stop(true);
+}, 40000);
+
+test.concurrent("the user is told what to install where the browser can have no window, and it browses all the same, by its own name", async () => {
+  const site = pages();
+  await using seen = await Browser.up();
+  await seen.call("open", { url: site.at + "/home" });
+  expect(seen.notice).toBe(null);
+  const bin = fs.mkdtempSync(path.join(seen.dir, "bin-"));
+  ["sh", "bash", "ps"].forEach((name) => fs.symlinkSync(Bun.which(name) ?? "", path.join(bin, name)));
+  await using b = await Browser.up({ env: { PATH: bin } });
+  await b.call("open", { url: site.at + "/agent" });
+  expect(b.notice).toContain("install Xvfb (on Ubuntu: sudo apt install xvfb)");
+  expect((await b.call("read")).text).toContain("HeadlessChrome/");
+});

@@ -30,7 +30,10 @@ function state(x: ExtensionRow): { text: string; bad: boolean } {
   if (x.process?.state === "down") {
     return { text: "Down: it " + x.process.why.replace(/\.$/, "") + ". Monland keeps trying to start it.", bad: true };
   }
-  return { text: x.process === null ? "On" : x.process.state === "up" ? "Running" : "Starting…", bad: false };
+  if (x.process?.state === "up") {
+    return { text: x.process.notice === null ? "Running" : "Running. " + x.process.notice, bad: false };
+  }
+  return { text: x.process === null ? "On" : "Starting…", bad: false };
 }
 
 function Setting({ s, save }: { s: SettingShown; save: (key: string, value: Value) => Promise<string> }): ReactNode {
@@ -81,10 +84,30 @@ function Tools({ x }: { x: ExtensionRow }): ReactNode {
   );
 }
 
+function Saved({ x, forget }: { x: ExtensionRow; forget: (name: string) => void }): ReactNode {
+  return (
+    <div>
+      <FieldTitle>Saved secrets</FieldTitle>
+      <ul>
+        {x.saved.map((name) => (
+          <Item key={name} size="xs" className="flex-nowrap px-0" render={<li />}>
+            <ItemContent className="min-w-0"><ItemTitle className="line-clamp-none wrap-anywhere">{name}</ItemTitle></ItemContent>
+            <ItemActions>
+              <Ask title={"Remove " + name + "?"} about={"What " + x.name + " saved under this name is deleted, and can't be brought back."} verb="Remove" yes={() => forget(name)}>
+                <Button variant="secondary" size="sm" aria-label={"Remove " + name}>Remove</Button>
+              </Ask>
+            </ItemActions>
+          </Item>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
 function Allowed({ x, revoke }: { x: ExtensionRow; revoke: (a: Allow) => void }): ReactNode {
   return (
     <div>
-      <FieldTitle>Always allowed</FieldTitle>
+      <FieldTitle>Always allowed, for all your mons</FieldTitle>
       <ul>
         {x.allows.map((a) => (
           <Item key={a.for + " " + a.scope} size="xs" className="flex-nowrap px-0" render={<li />}>
@@ -135,17 +158,18 @@ function Extension({ x, load }: { x: ExtensionRow; load: () => Promise<void> }):
         <FieldGroup className="gap-6 pt-2 pb-5 wrap-anywhere">
           <div className="grid gap-1 text-sm wrap-anywhere text-muted-foreground">
             {x.about === "" ? null : <p className="text-foreground">{x.about}</p>}
-            <p>From <code>{x.url}</code>, at <code>{x.commit.slice(0, 12)}</code></p>
+            {x.shipped ? <p>Comes with Monland, which updates it.</p> : <p>From <code>{x.url}</code>, at <code>{x.commit.slice(0, 12)}</code></p>}
           </div>
           <OnOff name="On" about="Off, it stops and its tools go. Its settings, secrets and data stay." on={x.on} disabled={busy} turn={(on) => void change(on ? "on" : "off")} />
           {x.settings.map((s) => <Setting key={s.field.key} s={s} save={(key, value) => send(at + "/settings", { set: { [key]: value } })} />)}
           {x.tools.length === 0 ? null : <Tools x={x} />}
+          {x.saved.length === 0 ? null : <Saved x={x} forget={(name) => void send(at + "/forget", { name }).then(setWhy)} />}
           {x.allows.length === 0 ? null : <Allowed x={x} revoke={(a) => void send(at + "/revoke", { for: a.for, scope: a.scope }).then(setWhy)} />}
           {why === "" ? null : <FieldError className="wrap-anywhere">{why}</FieldError>}
           <div className="flex flex-wrap items-center gap-2">
-            <Button variant="secondary" size="sm" disabled={busy} onClick={() => void change("update", x.name + " is updated.")}>Update</Button>
-            <Ask title={"Remove " + x.name + "?"} about="Its settings, its saved secrets and all the data it keeps are deleted, and can't be brought back. To keep them, turn it off instead." verb="Remove" yes={() => void change("remove", x.name + " is removed.")}>
-              <Button variant="destructive" size="sm" disabled={busy}>Remove</Button>
+            {x.shipped ? null : <Button variant="secondary" size="sm" disabled={busy} onClick={() => void change("update", x.name + " is updated.")}>Update</Button>}
+            <Ask title={x.shipped ? "Delete all " + x.name + " keeps?" : "Remove " + x.name + "?"} about={"Its settings, its saved secrets and all the data it keeps are deleted, and can't be brought back. " + (x.shipped ? "It is off then. To keep them, only turn it off." : "To keep them, turn it off instead.")} verb={x.shipped ? "Delete" : "Remove"} yes={() => void change("remove", x.name + (x.shipped ? " is off, and all it kept is deleted." : " is removed."))}>
+              <Button variant="destructive" size="sm" disabled={busy}>{x.shipped ? "Delete its data" : "Remove"}</Button>
             </Ask>
             {busy ? <Spinner className="text-muted-foreground" /> : null}
           </div>

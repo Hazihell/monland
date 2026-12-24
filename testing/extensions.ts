@@ -4,7 +4,7 @@ import * as path from "node:path";
 import type { Value } from "../protocol/extension.ts";
 import { git, ROOT } from "./rig.ts";
 
-export type Raw = { id: string; protocol: number; main?: string; tools: Array<{ name: string; timeout?: number; input: object }>; settings: Array<{ key: string; def?: Value }> };
+export type Raw = { id: string; name: string; protocol: number; main?: string; tools: Array<{ name: string; timeout?: number; input: object }>; settings: Array<{ key: string; def?: Value }> };
 
 export function example(id: string, change: (manifest: Raw) => void = () => {}): string {
   const dir = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "extension-")), id);
@@ -17,6 +17,20 @@ export function example(id: string, change: (manifest: Raw) => void = () => {}):
     change(manifest);
   });
   return dir;
+}
+
+export function built(...dirs: string[]): string {
+  const to = fs.mkdtempSync(path.join(os.tmpdir(), "built-"));
+  const packs = dirs.map((dir) => {
+    const pack = path.join(to, "extension." + path.basename(dir) + ".tgz");
+    Bun.spawnSync(["tar", "-czf", pack, "-C", dir, "."]);
+    return pack;
+  });
+  const p = Bun.spawnSync(["bun", "build", "--compile", path.join(ROOT, "ops/cli.ts"), ...packs, "--outfile", path.join(to, "monland")]);
+  if (!p.success) {
+    throw new Error("no program: " + p.stderr.toString());
+  }
+  return path.join(to, "monland");
 }
 
 export function commit(dir: string, change: (manifest: Raw) => void): void {

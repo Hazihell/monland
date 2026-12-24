@@ -45,7 +45,7 @@ async function says(k: Monland, id: string, line: FromExtension, waits = true): 
 }
 
 async function shows(k: Monland, id: string, card: Partial<Card> & Pick<Card, "blocks">): Promise<void> {
-  await says(k, id, { $: "card", id: "r", mon: k.mon as MonId, card: { key: "c", title: "Card of " + id, waits: false, ...card } });
+  await says(k, id, { $: "card", id: "r", mon: k.mon as MonId, card: { key: "c", title: "Card of " + id, waits: false, folded: false, ...card } });
 }
 
 function did(k: Monland, id: string): unknown[] {
@@ -153,7 +153,7 @@ test.concurrent("a question moved by a card that grows above it takes no click w
   await k.kill();
 });
 
-test.concurrent("a yes for always is offered where the question has one, holds from then on, and is revoked in the settings", async () => {
+test.concurrent("a yes for always is offered where the question has one, holds from then on, and is revoked in the settings, where a saved secret is removed too", async () => {
   const k = await Monland.up();
   await installed(k, "poster");
   const ask: FromExtension = { $: "ask", id: "r", mon: k.mon as MonId, for: "send", text: "Post on a.example?", scope: "a.example" };
@@ -165,8 +165,14 @@ test.concurrent("a yes for always is offered where the question has one, holds f
   await says(k, "poster", ask);
   await until("the second one done unasked", async () => (await chat(k)).filter((m) => m.text.includes('"ok":true')).length === 2);
 
+  await says(k, "poster", { $: "save", id: "r", name: "b.example ada", value: "hunter2", guarded: true });
+  await until("the secret kept", async () => (await chat(k)).filter((m) => m.text.includes('"ok":true')).length === 3);
+
   await page.goto(k.url + "/settings");
   await press(page.getByRole("button", { name: /^Example/ }));
+  await press(page.getByRole("button", { name: "Remove b.example ada" }));
+  await press(page.getByRole("alertdialog").getByRole("button", { name: "Remove" }));
+  await page.getByText("Saved secrets").waitFor({ state: "detached" });
   await page.getByText("Send: a.example").waitFor();
   await press(page.getByRole("button", { name: "Revoke a.example" }));
   await page.getByText("Send: a.example").waitFor({ state: "detached" });
@@ -313,7 +319,7 @@ test.concurrent("a live picture takes taps, drags, scrolls and typed text, each 
   const k = await Monland.up();
   await installed(k, "viewer");
   const page = await open(k, "/m/" + k.mon, DESK);
-  const spot = { key: "name", kind: "text" as const, label: "Name", x: 0.1, y: 0.1, w: 0.5, h: 0.2, focused: false };
+  const spot = { key: "name", kind: "text" as const, label: "Name", x: 0.1, y: 0.1, w: 0.5, h: 0.2, focused: false, fill: "username" as const };
   await shows(k, "viewer", { title: "Page", blocks: [{ $: "text", text: "line\n\n".repeat(80) }, { $: "live", width: 400, height: 300, takes: ["tap", "drag", "scroll", "text", "key"], spots: [spot] }] });
   const live = page.getByRole("group", { name: "Page, live" });
   await live.locator("img").waitFor();
@@ -334,6 +340,7 @@ test.concurrent("a live picture takes taps, drags, scrolls and typed text, each 
   });
   await next(() => page.mouse.wheel(0, 30));
   const field = live.getByRole("textbox", { name: "Name" });
+  expect(await field.getAttribute("autocomplete")).toBe("username");
   await next(() => field.pressSequentially("hey"));
   await next(() => field.press("Backspace"));
   await next(() => field.press("Enter"));
@@ -345,7 +352,8 @@ test.concurrent("a live picture takes taps, drags, scrolls and typed text, each 
   expect(all.filter((x) => x.$ === "drag").map((x) => x.at)).toEqual(["down", "move", "move", "up"]);
   expect(all.find((x) => x.$ === "scroll")?.dy).toBeCloseTo(0.1, 2);
   expect(all.filter((x) => x.$ === "text").map((x) => x.text).join("")).toBe("hey" + "y".repeat(5000));
-  expect(all.filter((x) => x.$ === "key").map((x) => x.key + " in " + x.spot)).toEqual(["Backspace in name", "Enter in name"]);
+  expect(all.filter((x) => x.$ === "key").map((x) => x.key)).toEqual(["Backspace", "Enter"]);
+  expect(all.filter((x) => x.$ === "text" || x.$ === "key").every((x) => x.spot === "name")).toBe(true);
 
   let asked = 0;
   page.on("request", (r) => (asked += r.url().includes("/picture") ? 1 : 0));
@@ -360,6 +368,320 @@ test.concurrent("a live picture takes taps, drags, scrolls and typed text, each 
   await k.kill();
 });
 
+test.concurrent("a folded card is a line with its title until the user opens it, and its picture is asked for only while it is open", async () => {
+  const k = await Monland.up();
+  await installed(k, "viewer", { watcher: k.mon });
+  const page = await open(k, "/m/" + k.mon);
+  const asked: string[] = [];
+  page.on("request", (req) => req.url().includes("/picture") && asked.push(req.url()));
+  await shows(k, "viewer", { title: "Browsing example.com", folded: true, blocks: [{ $: "live", width: 400, height: 300, takes: [], spots: [] }, { $: "buttons", buttons: [{ action: "go", label: "Go", look: "plain" }] }] });
+  const [line, card] = [page.getByRole("button", { name: "Browsing example.com" }), page.getByRole("group", { name: "Browsing example.com", exact: true })];
+  await line.waitFor();
+  await Bun.sleep(500);
+  expect([asked.length, await card.getByRole("button", { name: "Go" }).count(), ((await card.boundingBox())?.height ?? 0) < 60]).toEqual([0, 0, true]);
+  await press(line);
+  await card.locator("img").waitFor();
+  await press(card.getByRole("button", { name: "Go" }));
+  await until("the button's act", async () => await said(k, '[Extension viewer] go {}') === 1);
+  await press(line);
+  await card.locator("img").waitFor({ state: "detached" });
+  const before = asked.length;
+  await Bun.sleep(1000);
+  expect(asked.length - before).toBe(0);
+  await k.kill();
+});
+
+test.concurrent("what a password manager fills in by itself as a live picture opens isn't sent, what the user picks from it is", async () => {
+  const k = await Monland.up();
+  await installed(k, "viewer");
+  const page = await open(k, "/m/" + k.mon);
+  const spot = { x: 0.1, w: 0.5, h: 0.2, focused: false };
+  const spots = [{ ...spot, key: "user", kind: "text" as const, label: "User", y: 0.1, fill: "username" as const }, { ...spot, key: "pass", kind: "password" as const, label: "Password", y: 0.5, fill: "current-password" as const }];
+  await shows(k, "viewer", { title: "Page", blocks: [{ $: "live", width: 400, height: 300, takes: ["tap", "text", "key"], spots }] });
+  const live = page.getByRole("group", { name: "Page, live" });
+  await live.locator("input").nth(1).waitFor();
+  const fill = (text: string, focus = false) => live.evaluate((el, [value, goes]) => {
+    goes && el.querySelector("input")?.focus();
+    el.querySelectorAll("input").forEach((x) => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set?.call(x, value);
+      x.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+  }, [text, focus] as const);
+  await fill("unasked");
+  await fill("unasked", true);
+  await Bun.sleep(300);
+  await fill("picked");
+  await until("both there", () => did(k, "viewer").length >= 2);
+  expect((did(k, "viewer") as Array<{ text?: string; spot?: string }>).map((x) => x.spot + " " + x.text)).toEqual(["user picked", "pass picked"]);
+  await k.kill();
+});
+
+type Spots = Extract<Card["blocks"][number], { $: "live" }>["spots"];
+type Typed = { $: string; text?: string; key?: string; spot?: string; run?: string };
+
+async function fielded(as = PHONE) {
+  const k = await Monland.up();
+  await installed(k, "viewer");
+  const page = await open(k, "/m/" + k.mon, as);
+  const inputs = () => did(k, "viewer") as Typed[];
+  let n = 0;
+  return {
+    k, page,
+    run: () => inputs().at(-1)?.run,
+    show: async (on: string, labels: string[], run?: string) => {
+      const spots: Spots = labels.map((label, at) => ({ key: label, kind: label === "Password" ? "password" : "text", label, x: 0.05 + at * 0.23, y: 0.1, w: 0.2, h: 0.2, focused: label === on }));
+      await shows(k, "viewer", { title: "Page", blocks: [{ $: "text", text: "word " + ++n }, { $: "live", width: 400, height: 300, takes: ["tap", "drag", "text", "key"], spots, run }] });
+      await page.getByText("word " + n, { exact: true }).waitFor();
+      await page.getByRole("group", { name: "Page, live" }).locator("img").waitFor();
+    },
+    field: (label: string) => page.getByRole("textbox", { name: label, exact: true }),
+    keyboard_in: () => page.evaluate(() => document.activeElement?.getAttribute("aria-label")),
+    typed: async (letters: number) => {
+      const all = () => inputs().filter((x) => x.$ !== "tap");
+      await until("what was typed", () => all().length >= letters);
+      return [...Map.groupBy(all(), (x) => x.run)].map(([, run]) => run.map((x) => x.text ?? x.key).join("") + " in " + [...new Set(run.map((x) => x.spot))].join());
+    },
+  };
+}
+
+test.concurrent("a phone's keyboard stays as the page goes from field to field of one kind, a field that goes away under it too, and moves to one of another kind once the typing stops", async () => {
+  const { k, page, run, show, field, keyboard_in, typed } = await fielded();
+  await show("none", ["One", "Two", "Three"]);
+  await field("One").tap();
+  await page.evaluate(() => addEventListener("focusout", () => document.body.setAttribute("data-left", "")));
+  await page.keyboard.type("4");
+  await typed(1);
+  await show("One", ["One", "Two", "Three"], run());
+  await show("Two", ["One", "Two", "Three"], run());
+  await page.keyboard.type("1");
+  await show("Two", ["Two", "Three"], run());
+  await Bun.sleep(1200);
+  await page.keyboard.type("9");
+  expect([await keyboard_in(), await page.locator("body[data-left]").count()]).toEqual(["One", 0]);
+  await typed(3);
+
+  let types = true;
+  const typing = (async () => {
+    while (types) {
+      await page.keyboard.type("2");
+      await Bun.sleep(50);
+    }
+  })();
+  await show("Password", ["Password"], run());
+  await Bun.sleep(1200);
+  expect(await keyboard_in()).toBe("One");
+  types = false;
+  await typing;
+  await page.evaluate(() => {
+    const till = performance.now() + 1500;
+    while (performance.now() < till) {
+      performance.mark("still");
+    }
+  });
+  await Bun.sleep(100);
+  expect(await keyboard_in()).toBe("One");
+  await until("the password's keyboard", async () => await keyboard_in() === "Password");
+  await page.keyboard.type("x");
+  await until("the last letter", async () => (await typed(4)).length === 1 && (await typed(4))[0].includes("x"));
+  expect((await typed(4))[0].replace(/2+/, "2")).toBe("4192x in One,Two,Password");
+  await k.kill();
+});
+
+test.concurrent("Tab goes to the page, which knows where its focus is, and leaves the picture after as many as it has fields", async () => {
+  const { k, page, show, field, keyboard_in, typed } = await fielded(DESK);
+  await show("none", ["Name", "Street", "Password"]);
+  await field("Name").click();
+  await page.keyboard.type("Ann");
+  await page.keyboard.press("Tab");
+  await page.keyboard.type("Main");
+  await page.keyboard.press("Tab");
+  await page.keyboard.type("x");
+  await page.keyboard.press("Shift+Tab");
+  await page.keyboard.type("5");
+  expect(await typed(12)).toEqual(["AnnTabMainTabxShift+Tab5 in Name"]);
+
+  const in_picture = () => page.evaluate(() => document.activeElement?.closest("[aria-label='Page, live']") !== null);
+  for (let k = 0; k < 3; k++) {
+    await page.keyboard.press("Tab");
+    expect(await in_picture()).toBe(true);
+  }
+  await page.keyboard.press("Tab");
+  expect(await in_picture()).toBe(false);
+  for (let k = 0; k < 2; k++) {
+    await page.keyboard.press("Shift+Tab");
+    expect(await in_picture()).toBe(true);
+  }
+
+  await field("Street").click();
+  for (let k = 0; k < 4; k++) {
+    await page.keyboard.press("Shift+Tab");
+  }
+  expect(await keyboard_in()).toBe("Page, live");
+  await k.kill();
+});
+
+test.concurrent("on a link that drops, what is done in a live picture gets there once and in order, be it the way there or the answer that is lost", async () => {
+  const { k, page, show, field, typed } = await fielded(DESK);
+  await show("Name", ["Name", "Street", "Password"]);
+  await field("Name").click();
+  await page.keyboard.type("5");
+  await typed(1);
+  for (const reaches of [false, true]) {
+    let down = true;
+    await page.route("**/input", async (route) => {
+      reaches && down && await route.fetch();
+      await (down ? route.abort() : route.continue());
+    });
+    await page.keyboard.press("Tab");
+    await page.keyboard.type("6");
+    await page.keyboard.press("Enter");
+    await page.keyboard.type("7");
+    const says = page.getByText("Waiting… What you typed is kept.");
+    const top = async () => (await field("Name").boundingBox())?.y;
+    const before = await top();
+    await says.waitFor();
+    expect(await top()).toBe(before);
+    down = false;
+    await says.waitFor({ state: "detached" });
+    await typed(reaches ? 9 : 5);
+    await page.unroute("**/input");
+  }
+  await Bun.sleep(700);
+  expect(await typed(9)).toEqual(["5Tab6Enter7Tab6Enter7 in Name"]);
+  expect(await page.getByText("Can't reach the server.").count()).toBe(0);
+  await k.kill();
+});
+
+test.concurrent("a button of a card waits for what was typed in its live picture, and isn't pressed when that never arrives", async () => {
+  const k = await Monland.up();
+  await installed(k, "viewer");
+  const page = await open(k, "/m/" + k.mon, DESK);
+  const spots: Spots = [{ key: "Name", kind: "text", label: "Name", x: 0.1, y: 0.1, w: 0.5, h: 0.2, focused: true }];
+  await shows(k, "viewer", { title: "Page", blocks: [{ $: "live", width: 400, height: 300, takes: ["tap", "text", "key"], spots }, { $: "buttons", buttons: [{ action: "back", label: "Hand back", look: "plain" }] }] });
+  await page.getByRole("textbox", { name: "Name", exact: true }).click();
+  const { promise: link, resolve: back } = Promise.withResolvers<undefined>();
+  let pressed = false;
+  page.on("request", (r) => (pressed ||= r.method() === "POST" && /\/cards\/[^/]+$/.test(r.url())));
+  await page.route("**/input", async (route) => {
+    await link;
+    await route.continue();
+  });
+  await page.keyboard.type("5");
+  await page.getByRole("button", { name: "Hand back" }).click();
+  await Bun.sleep(300);
+  expect(pressed).toBe(false);
+  back(undefined);
+  await until("the button's turn", () => pressed);
+  expect((did(k, "viewer") as Typed[]).at(-1)?.text).toBe("5");
+
+  await page.unroute("**/input");
+  pressed = false;
+  const { promise: refused, resolve: refuse } = Promise.withResolvers<undefined>();
+  await page.route("**/input", async (route) => {
+    await refused;
+    await route.fulfill({ status: 400, json: { error: "This picture is gone." } });
+  });
+  await page.getByRole("textbox", { name: "Name", exact: true }).click();
+  await page.keyboard.type("6");
+  await page.getByRole("button", { name: "Hand back" }).click();
+  refuse(undefined);
+  await page.getByText("This picture is gone.").first().waitFor();
+  await Bun.sleep(300);
+  expect(pressed).toBe(false);
+  await page.getByRole("button", { name: "Hand back" }).click();
+  await until("the button's turn again", () => pressed);
+  await k.kill();
+});
+
+test.concurrent("once the server refuses what was done in a live picture, what is typed goes to no field until the user goes to one", async () => {
+  const { k, page, show, field, typed } = await fielded(DESK);
+  await show("Name", ["Name", "Street", "Password"]);
+  await field("Name").click();
+  await page.keyboard.type("5");
+  await typed(1);
+  await page.route("**/input", (route) => route.fulfill({ status: 400, json: { error: "This picture is gone." } }), { times: 1 });
+  await page.keyboard.press("Tab");
+  await page.getByText("This picture is gone.").first().waitFor();
+  await page.keyboard.type("6");
+  await page.keyboard.press("Tab");
+  await page.keyboard.type("7");
+  expect((await typed(4))[1]).toMatch(/^6Tab7 in (?!Name|Street|Password)/);
+  await field("Street").click();
+  await page.keyboard.type("8");
+  expect((await typed(5))[2]).toBe("8 in Street");
+  await k.kill();
+});
+
+test.concurrent("a finger drawn sideways over a text field goes nowhere, one drawn beside it is a drag", async () => {
+  const { k, page, show, field } = await fielded();
+  await show("Name", ["Name", "Street"]);
+  const at = await field("Street").boundingBox() ?? { x: 0, y: 0, width: 0, height: 0 };
+  const cdp = await page.context().newCDPSession(page);
+  const swipes = async (y: number) => {
+    const touch = (type: string, x?: number) => cdp.send("Input.dispatchTouchEvent", { type: type as "touchStart", touchPoints: x === undefined ? [] : [{ x, y }] });
+    await touch("touchStart", at.x + 5);
+    await touch("touchMove", at.x + 30);
+    await touch("touchMove", at.x + 50);
+    await touch("touchEnd");
+  };
+  await swipes(at.y + at.height / 2);
+  await swipes(at.y + 2 * at.height);
+  await until("the drag", () => did(k, "viewer").length >= 3);
+  expect((did(k, "viewer") as Array<{ $: string; at?: string; y?: number }>).filter((x) => x.at === "down").map((x) => (x.y ?? 0) > 0.3)).toEqual([true]);
+  await k.kill();
+});
+
+test.concurrent("a letter typed into a word where the user tapped takes none of the others away", async () => {
+  const { k, page, show, field, typed } = await fielded();
+  await show("Name", ["Name"]);
+  await field("Name").tap();
+  await page.keyboard.type("Barclona");
+  await field("Name").evaluate((el: HTMLInputElement) => el.setSelectionRange(5, 5));
+  await field("Name").tap({ position: { x: 5, y: 5 } });
+  await page.keyboard.type("e");
+  expect((await typed(9)).join()).toBe("Barclona in Name,e in Name");
+  await k.kill();
+});
+
+test.concurrent("a user who leaves the window for the code and comes back goes on in the same run", async () => {
+  const { k, page, run, show, field, typed } = await fielded();
+  await show("none", ["One", "Two"]);
+  await field("One").tap();
+  await page.keyboard.type("4");
+  await typed(1);
+  await show("Two", ["One", "Two"], run());
+  await field("One").evaluate((el) => {
+    el.dispatchEvent(new FocusEvent("focusout", { bubbles: true }));
+    el.dispatchEvent(new FocusEvent("focusin", { bubbles: true }));
+  });
+  await page.keyboard.type("1");
+  expect((await typed(2)).length).toBe(1);
+  await k.kill();
+});
+
+test.concurrent("a phone's keyboard leaves the field it opened for in view, in a card taller than what it leaves of the chat, and the chat is at its end again once it closes", async () => {
+  const k = await Monland.up();
+  await installed(k, "viewer");
+  const page = await open(k, "/m/" + k.mon);
+  const spots = ["Email", "Password"].map((label, n) => ({ key: label, kind: "text" as const, label, x: 0.1, y: 0.1 + n * 0.5, w: 0.8, h: 0.1, focused: false }));
+  await shows(k, "viewer", { title: "Page", blocks: [{ $: "live", width: 400, height: 500, takes: ["tap", "text", "key"], spots }, { $: "buttons", buttons: [{ action: "back", label: "Hand back", look: "plain" }] }] });
+  const field = page.getByRole("textbox", { name: "Email" });
+  await field.tap();
+  await page.setViewportSize({ width: 412, height: 520 });
+  const seen = () => field.evaluate((el) => {
+    const { left, top, width, height } = el.getBoundingClientRect();
+    return top > 100 && document.elementFromPoint(left + width / 2, top + height / 2) === el;
+  });
+  await until("the field in view", seen);
+  await Bun.sleep(400);
+  expect(await seen()).toBe(true);
+  await page.setViewportSize({ width: 412, height: 900 });
+  const last = page.getByRole("button", { name: "Hand back" });
+  await until("the chat at its end", async () => ((await last.boundingBox())?.y ?? Infinity) < 800);
+  await page.locator("button[aria-label='Latest messages'][inert]").waitFor();
+  await k.kill();
+});
+
 test.concurrent("an extension is installed only after saying where its code comes from and that it runs with the user's access, then set, turned off, updated and removed", async () => {
   const k = await Monland.up();
   const dir = example("helper");
@@ -368,7 +690,7 @@ test.concurrent("an extension is installed only after saying where its code come
     await press(page.getByRole("alertdialog", { name: title }).getByRole("button", { name: button, exact: true }));
     await page.getByRole("alertdialog").waitFor({ state: "detached" });
   };
-  const rows = async () => ((await k.api("GET", "/api/extensions")).json as { extensions: Array<{ on: boolean; settings: unknown }> }).extensions;
+  const rows = async () => ((await k.api("GET", "/api/extensions")).json as { extensions: Array<{ id: string; on: boolean; settings: unknown }> }).extensions.filter((x) => x.id === "helper");
   await page.getByRole("textbox", { name: "The repo's address" }).fill(dir);
   await press(page.getByRole("button", { name: "Install", exact: true }));
   const asked = page.getByRole("alertdialog", { name: "Install this extension?" });

@@ -579,6 +579,10 @@ export namespace Memory {
     }
   }
 
+  export function media_dir(mem: Memory): string {
+    return mem.dir + MEDIA_DIR;
+  }
+
   export function media_file(mem: Memory, name: string): string | null {
     const file = mem.dir + MEDIA_DIR + name;
     return STORED.test(name) && fs.existsSync(file) ? file : image_file(mem, name);

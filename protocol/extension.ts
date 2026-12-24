@@ -53,35 +53,38 @@ export type Manifest = z.infer<typeof MANIFEST>;
 
 const FRACTION = z.number().min(0).max(1);
 const PLACE = { x: FRACTION, y: FRACTION };
-const SPOT = z.object({ key: KEY, kind: z.enum(["text", "password", "email", "tel", "number"]), label: z.string().max(200), ...PLACE, w: FRACTION, h: FRACTION, focused: z.boolean().default(false) });
+const SPOT = z.object({ key: KEY, kind: z.enum(["text", "password", "email", "tel", "number"]), label: z.string().max(200), ...PLACE, w: FRACTION, h: FRACTION, focused: z.boolean().default(false), fill: z.enum(["username", "current-password", "new-password", "one-time-code"]).optional() });
 
 const BLOCK = z.discriminatedUnion("$", [
   z.object({ $: z.literal("text"), text: TEXT }),
   z.object({ $: z.literal("progress"), label: LINE, done: z.number().min(0), total: z.number().positive() }),
   z.object({ $: z.literal("inputs"), fields: z.array(FIELD).min(1).max(30) }),
   z.object({ $: z.literal("buttons"), buttons: z.array(z.object({ action: KEY, label: LINE, look: z.enum(["main", "plain", "danger"]).default("plain") })).min(1).max(10) }),
-  z.object({ $: z.literal("live"), width: z.int().positive(), height: z.int().positive(), takes: z.array(z.enum(["tap", "drag", "scroll", "text", "key"])), spots: z.array(SPOT).max(50).default([]) }),
+  z.object({ $: z.literal("live"), width: z.int().positive(), height: z.int().positive(), takes: z.array(z.enum(["tap", "drag", "scroll", "text", "key"])), spots: z.array(SPOT).max(50).default([]), run: KEY.optional() }),
 ]);
 
 const CARD = z.object({
   key    : KEY,
   title  : LINE,
   waits  : z.boolean().default(false),
+  folded : z.boolean().default(false),
   blocks : z.array(BLOCK).max(30).refine((all) => all.filter((b) => b.$ === "live").length < 2, "a card has one live picture at most").refine((all) => unique(all.flatMap((b) => (b.$ === "inputs" ? b.fields.map((f) => f.key) : []))), "two fields of a card have one key"),
 });
 export type Card = z.infer<typeof CARD>;
 
+const RUN = { spot: KEY.optional(), run: KEY.optional() };
+
 const INPUT = z.discriminatedUnion("$", [
-  z.object({ $: z.literal("tap"), ...PLACE }),
+  z.object({ $: z.literal("tap"), ...PLACE, ...RUN }),
   z.object({ $: z.literal("drag"), at: z.enum(["down", "move", "up"]), ...PLACE }),
   z.object({ $: z.literal("scroll"), ...PLACE, dx: z.number(), dy: z.number() }),
-  z.object({ $: z.literal("text"), text: TEXT, spot: KEY.optional() }),
-  z.object({ $: z.literal("key"), key: z.string().min(1).max(40), spot: KEY.optional() }),
+  z.object({ $: z.literal("text"), text: TEXT, ...RUN }),
+  z.object({ $: z.literal("key"), key: z.string().min(1).max(40), ...RUN }),
 ]);
 export type Input = z.infer<typeof INPUT>;
 
 // frame: the x-frame of the picture the user saw as they did it
-export const INPUTS = z.object({ frame: z.string(), inputs: z.array(INPUT).min(1).max(500) });
+export const INPUTS = z.object({ frame: z.string(), inputs: z.array(INPUT).min(1).max(500), once: z.object({ screen: z.uuid(), no: z.number().int().positive() }).optional() });
 
 const OUT: z.ZodType<Out> = z.object({ text: z.string(), fail: z.boolean().default(false), imgs: z.array(z.object({ type: z.enum(["image/png", "image/jpeg", "image/gif", "image/webp"]), data: z.base64() })).max(20).optional() });
 
@@ -97,6 +100,7 @@ const ASKED = { ...REQUEST, mon: MON, call: z.string().optional() };
 const FROM_EXTENSION = z.discriminatedUnion("$", [
   z.object({ $: z.literal("ready") }),
   z.object({ $: z.literal("pong") }),
+  z.object({ $: z.literal("notice"), text: LINE.nullable() }),
   z.object({ $: z.literal("result"), id: z.string(), out: OUT }),
   z.object({ $: z.literal("frame"), card: KEY, n: z.int(), type: z.enum(["image/jpeg", "image/png", "image/webp"]), data: z.string() }),
   z.object({ $: z.literal("card"), ...REQUEST, mon: MON, card: CARD }),
@@ -109,12 +113,13 @@ const FROM_EXTENSION = z.discriminatedUnion("$", [
 ]);
 export type FromExtension = z.infer<typeof FROM_EXTENSION>;
 
-// data: the extension's own folder; next: send one frame newer than the last;
-// n: the frame the user acted on
+// data: the extension's own folder; folders: where the calling mon's files
+// are on this computer, its scratch folder and what the chat was sent; next: send one frame newer than the last;
+// n: the frame the user acted on; saved: the names of the secrets it keeps
 export type ToExtension =
-  | { $: "hello"; protocol: typeof PROTOCOL; data: string; settings: Record<string, Value> }
-  | { $: "settings"; settings: Record<string, Value> }
-  | { $: "call"; id: string; tool: string; input: Record<string, unknown>; mon: MonId; submon?: SubmonId }
+  | { $: "hello"; protocol: typeof PROTOCOL; data: string; settings: Record<string, Value>; saved: string[] }
+  | { $: "settings"; settings: Record<string, Value>; saved: string[] }
+  | { $: "call"; id: string; tool: string; input: Record<string, unknown>; mon: MonId; submon?: SubmonId; folders: string[] }
   | { $: "cancel"; id: string }
   | { $: "act"; card: string; action: string; values: Record<string, Value> }
   | { $: "next"; card: string }
@@ -137,9 +142,9 @@ export type Allow = { for: "password" | "send" | "secret"; scope: string; at: nu
 // broken: why it can't be used; process: null when it is off or has none;
 // locked: why the vault doesn't give its secrets back
 export type ExtensionRow = {
-  id: ExtensionId; name: string; about: string; url: string; commit: string;
-  on: boolean; broken: string | null; locked: string | null; process: { state: "starting" | "up" } | { state: "down"; why: string } | null;
-  tools: Array<Pick<ExtensionTool, "name" | "info" | "asks">>; settings: SettingShown[]; allows: Allow[];
+  id: ExtensionId; name: string; about: string; url: string; commit: string; shipped: boolean;
+  on: boolean; broken: string | null; locked: string | null; process: { state: "starting" } | { state: "up"; notice: string | null } | { state: "down"; why: string } | null;
+  tools: Array<Pick<ExtensionTool, "name" | "info" | "asks">>; settings: SettingShown[]; saved: string[]; allows: Allow[];
 };
 
 export type ExtensionsPage = { extensions: ExtensionRow[] };

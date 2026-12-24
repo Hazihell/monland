@@ -1,10 +1,11 @@
-import { useState, type ReactNode } from "react";
+import { CaretRightIcon } from "@phosphor-icons/react";
+import { useRef, useState, type ReactNode } from "react";
 import * as Md from "../../lib/md.ts";
 import { text_of } from "../../lib/json.ts";
 import { post } from "../../lib/post.ts";
 import { field_wrong, type Card as CardData, type Field, type ShownCard, type Value } from "../../protocol/extension.ts";
 import { From, Needed, Questions, useWaiting } from "./Asked.tsx";
-import { Button, Card, CardAction, CardContent, CardHeader, CardTitle, FieldError, FieldGroup, Progress, ProgressLabel, ProgressValue } from "./kit/kit.ts";
+import { Button, Card, CardAction, CardContent, CardHeader, CardTitle, Collapsible, CollapsibleContent, CollapsibleTrigger, FieldError, FieldGroup, Progress, ProgressLabel, ProgressValue } from "./kit/kit.ts";
 import { Live } from "./Live.tsx";
 import { Blocks, PROSE } from "./Markdown.tsx";
 import { useMonland } from "./monland.ts";
@@ -27,11 +28,16 @@ function Shown({ extension, card }: ShownCard): ReactNode {
   const [drafts, setDrafts] = useState<Record<string, Draft>>({});
   const [why, setWhy] = useState("");
   const [busy, setBusy] = useState(false);
+  const sent = useRef(Promise.resolve(true));
   const fields = card.blocks.flatMap((b) => (b.$ === "inputs" ? b.fields : []));
   const main = card.blocks.flatMap((b) => (b.$ === "buttons" ? b.buttons : [])).find((b) => b.look === "main");
   const at = "/api/extensions/" + extension + "/cards/" + card.key;
   const press = async (action: string) => {
     setBusy(true);
+    if (!(await sent.current)) {
+      setBusy(false);
+      return;
+    }
     const values: Record<string, Value> = Object.fromEntries(fields.map((f): [string, Value] => [f.key, value_of(f, draft(f, drafts))]).filter(([, value]) => value !== null));
     const out = await post(at, { action, values });
     setBusy(false);
@@ -49,20 +55,31 @@ function Shown({ extension, card }: ShownCard): ReactNode {
       case "progress": return <Progress value={Math.min(b.done, b.total)} max={b.total}><ProgressLabel className="min-w-0 wrap-anywhere">{b.label}</ProgressLabel><ProgressValue>{() => b.done.toLocaleString("en-US") + " of " + b.total.toLocaleString("en-US")}</ProgressValue></Progress>;
       case "inputs": return <FieldGroup className="gap-4 pointer-coarse:**:data-[slot=input]:h-11 pointer-coarse:**:data-[slot=native-select]:h-11">{b.fields.map((f) => <ValueField key={f.key} field={f} draft={draft(f, drafts)} set={(to) => setDrafts((all) => ({ ...all, [f.key]: to }))} />)}</FieldGroup>;
       case "buttons": return <div className="flex flex-wrap gap-2">{b.buttons.map(button)}</div>;
-      case "live": return <Live at={at} title={card.title} block={b} />;
+      case "live": return <Live at={at} title={card.title} block={b} sent={sent} />;
     }
   };
-  return (
+  const body = (
+    <form className="contents" autoComplete="off" onSubmit={(ev) => { ev.preventDefault(); main !== undefined && !busy && void press(main.action); }}>
+      {card.blocks.map((b, k, all) => <CardContent key={b.$ + all.slice(0, k).filter((x) => x.$ === b.$).length}>{block(b)}</CardContent>)}
+      {why === "" ? null : <CardContent><FieldError>{why}</FieldError></CardContent>}
+    </form>
+  );
+  return card.folded && !card.waits ? (
+    <Collapsible render={<Card size="sm" role="group" aria-label={card.title} className="gap-0 py-0" />}>
+      <CollapsibleTrigger className="group flex min-h-11 w-full items-center gap-2 px-4 text-left text-sm">
+        <span className="min-w-0 flex-1 truncate">{card.title}</span>
+        <CaretRightIcon className="size-4 shrink-0 text-muted-foreground transition-transform group-aria-expanded:rotate-90" />
+      </CollapsibleTrigger>
+      <CollapsibleContent className="grid gap-4 pb-4">{body}</CollapsibleContent>
+    </Collapsible>
+  ) : (
     <Card size="sm" role="group" aria-label={card.title}>
       <CardHeader>
         <CardTitle className="text-lg text-pretty wrap-anywhere">{card.title}</CardTitle>
         <From parts={[extension]} />
         {card.waits ? <CardAction><Needed /></CardAction> : null}
       </CardHeader>
-      <form className="contents" autoComplete="off" onSubmit={(ev) => { ev.preventDefault(); main !== undefined && !busy && void press(main.action); }}>
-        {card.blocks.map((b, k, all) => <CardContent key={b.$ + all.slice(0, k).filter((x) => x.$ === b.$).length}>{block(b)}</CardContent>)}
-        {why === "" ? null : <CardContent><FieldError>{why}</FieldError></CardContent>}
-      </form>
+      {body}
     </Card>
   );
 }

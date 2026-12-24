@@ -13,7 +13,7 @@ type Child = Bun.Subprocess<"pipe", "pipe", "pipe">;
 
 type Under = { end: (out: Out | null) => void; over: AbortController; clock: (runs: boolean) => void };
 
-type Run = { ext: Extension; child: Child; calls: Map<string, Under>; over: AbortController; ended: Promise<void>; stopped: string | null; unanswered: number; since: number; secrets: Set<string> };
+type Run = { ext: Extension; child: Child; calls: Map<string, Under>; over: AbortController; ended: Promise<void>; stopped: string | null; unanswered: number; since: number; secrets: Set<string>; notice: string | null };
 
 type Phase =
   | { $: "off" }
@@ -112,7 +112,7 @@ export namespace Programs {
     }
   }
 
-  export async function call(p: Program, tool: ExtensionTool, input: Record<string, unknown>, by: { mon: MonId; submon?: SubmonId }, stop: AbortSignal): Promise<Out | null> {
+  export async function call(p: Program, tool: ExtensionTool, input: Record<string, unknown>, by: { mon: MonId; submon?: SubmonId; folders: string[] }, stop: AbortSignal): Promise<Out | null> {
     const program = p.ext.program;
     const fail = (text: string): Out => ({ text, fail: true });
     for (let again = tool.rerun; ; again = false) {
@@ -158,10 +158,10 @@ function turn(p: Program, phase: Phase): void {
 }
 
 function launch(p: Program, main: string, settings: Record<string, Value>): Run {
-  const { cmd, env } = Store.bun(["--no-install", path.join(p.ext.dir, "code", main)]);
+  const { cmd, env } = Store.bun(["--no-install", path.join(p.ext.code, main)]);
   const data = path.join(p.ext.dir, "data");
   const child = Bun.spawn(cmd, { cwd: data, env: { ...env, [UNIT_MARK]: p.ext.dir }, stdin: "pipe", stdout: "pipe", stderr: "pipe", detached: !WIN, windowsHide: true });
-  const run: Run = { ext: p.ext, child, calls: new Map(), over: new AbortController(), ended: child.exited.then(() => ended()), stopped: null, unanswered: 0, since: Date.now(), secrets: new Set() };
+  const run: Run = { ext: p.ext, child, calls: new Map(), over: new AbortController(), ended: child.exited.then(() => ended()), stopped: null, unanswered: 0, since: Date.now(), secrets: new Set(), notice: null };
   LIVE.add(run);
   let why: string | null = null;
   const end = (because: string) => {
@@ -193,6 +193,8 @@ function launch(p: Program, main: string, settings: Record<string, Value>): Run 
       if (p.phase.$ === "starting" && p.phase.run === run) {
         turn(p, { $: "up", run });
       }
+    } else if (msg.$ === "notice") {
+      run.notice = msg.text;
     } else if (msg.$ === "result") {
       run.calls.get(msg.id)?.end(msg.out);
     } else if (msg.$ !== "pong" && !run.over.signal.aborted) {
@@ -238,7 +240,7 @@ function launch(p: Program, main: string, settings: Record<string, Value>): Run 
       down(p, main, how + (tail.trim() === "" ? "" : ": " + tail.trim()));
     }
   };
-  write(run, { $: "hello", protocol: PROTOCOL, data, settings });
+  write(run, { $: "hello", protocol: PROTOCOL, data, settings, saved: Object.keys(p.ext.state.saved) });
   return run;
 }
 
@@ -303,7 +305,7 @@ async function up(p: Program, stop: AbortSignal): Promise<Run | string> {
   return p.phase.run;
 }
 
-async function asked(p: Program, run: Run, tool: ExtensionTool, input: Record<string, unknown>, by: { mon: MonId; submon?: SubmonId }, stop: AbortSignal): Promise<Out | null> {
+async function asked(p: Program, run: Run, tool: ExtensionTool, input: Record<string, unknown>, by: { mon: MonId; submon?: SubmonId; folders: string[] }, stop: AbortSignal): Promise<Out | null> {
   const id = crypto.randomUUID();
   const { promise, resolve } = Promise.withResolvers<Out | null>();
   const over = new AbortController();

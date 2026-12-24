@@ -7,12 +7,15 @@ import { write_whole } from "../write/write.ts";
 import { DATA_DIR, environment, variables_set } from "../../lib/env.ts";
 import { err_why } from "../../lib/err.ts";
 import { manifest_read, type ExtensionId, type Field, type Manifest } from "../../protocol/extension.ts";
+import { shipped, type Shipped } from "./shipped.ts";
 
 const DIR = DATA_DIR + "/extensions";
 // NEW: a change until it moves in place; OLD + id: the code it replaces,
 // which all() puts back if that was cut short
 const NEW = ".new-";
 const OLD = ".old-";
+
+export const MONLAND = "monland";
 
 const CLONE_MS = 120e3;
 const INSTALL_MS = 300e3;
@@ -27,19 +30,19 @@ const ENV = process.platform === "win32"
   : ["HOME", "LOGNAME", "PATH", "SHELL", "TERM", "USER", "LANG", "LC_ALL", "LC_CTYPE", "TZ", "TMPDIR", "XDG_CACHE_HOME", "XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_RUNTIME_DIR", "XDG_STATE_HOME", "DISPLAY", "WAYLAND_DISPLAY", "XAUTHORITY", "DBUS_SESSION_BUS_ADDRESS", "NODE_EXTRA_CA_CERTS"];
 
 const STATE = z.object({
-  url      : z.string(),
-  commit   : z.string(),
+  url      : z.string().default(MONLAND),
+  commit   : z.string().default(""),
   on       : z.boolean(),
-  settings : z.record(z.string(), z.union([z.string(), z.number(), z.boolean()])),
-  sealed   : z.record(z.string(), z.string()),
-  saved    : z.record(z.string(), z.object({ box: z.string(), guarded: z.boolean() })),
-  allows   : z.array(z.object({ for: z.enum(["password", "send", "secret"]), scope: z.string(), at: z.number() })),
+  settings : z.record(z.string(), z.union([z.string(), z.number(), z.boolean()])).default({}),
+  sealed   : z.record(z.string(), z.string()).default({}),
+  saved    : z.record(z.string(), z.object({ box: z.string(), guarded: z.boolean() })).default({}),
+  allows   : z.array(z.object({ for: z.enum(["password", "send", "secret"]), scope: z.string(), at: z.number() })).default([]),
 });
 type State = z.infer<typeof STATE>;
 
 type Code = { manifest: Manifest; inputs: Map<string, z.ZodObject> };
 
-export type Extension = { id: ExtensionId; dir: string; state: State; program: Code | string };
+export type Extension = { id: ExtensionId; dir: string; code: string; state: State; program: Code | string };
 
 type Fetched = { dir: string; commit: string; program: Code };
 
@@ -69,7 +72,7 @@ export namespace Store {
     return /^[\w.-]+@[\w.-]+:[^:]+$/.test(url) ? { url } : "An extension comes from a git URL (https://, ssh://, git@host:path) or a repo's full path on the server's computer.";
   }
 
-  export function all(): Extension[] {
+  export async function all(): Promise<Extension[]> {
     fs.mkdirSync(DIR, { recursive: true, mode: 0o700 });
     const names = fs.readdirSync(DIR);
     for (const name of names.filter((n) => n.startsWith(OLD))) {
@@ -79,27 +82,64 @@ export namespace Store {
       }
     }
     names.filter((name) => name.startsWith(NEW) || name.startsWith(OLD)).forEach((name) => drop(path.join(DIR, name)));
-    return names.filter((name) => !name.startsWith(".")).sort().flatMap((name) => {
+    const ours = shipped();
+    for (const own of ours) {
+      await bring(own).catch((err: unknown) => console.error("monland: the extension " + own.id + " that comes with Monland couldn't be put in place: " + err_why(err)));
+    }
+    return fs.readdirSync(DIR).filter((name) => !name.startsWith(".")).sort().flatMap((name) => {
       const dir = path.join(DIR, name);
       const state = state_in(dir);
       if (state === null) {
         console.error("monland: the extension in " + dir + " is left out: its state.json can't be read");
         return [];
       }
-      return [{ id: name as ExtensionId, dir, state, program: program(path.join(dir, "code"), name) }];
+      const own = state.url === MONLAND ? ours.find(({ id }) => id === name) : undefined;
+      const code = own !== undefined && "code" in own ? own.code : path.join(dir, "code");
+      return [{ id: name as ExtensionId, dir, code, state, program: state.url === MONLAND && own === undefined ? "it no longer comes with Monland" : program(code, name) }];
     });
+  }
+
+  async function bring(own: Shipped): Promise<void> {
+    const dir = path.join(DIR, own.id);
+    if (!fs.existsSync(dir)) {
+      const made = fresh();
+      keep(made, STATE.parse({ on: true }));
+      fs.renameSync(made, dir);
+    }
+    fs.mkdirSync(path.join(dir, "data"), { recursive: true, mode: 0o700 });
+    const state = state_in(dir);
+    if (state !== null && state.url !== MONLAND) {
+      console.log("monland: the extension " + own.id + " of " + state.url + " runs in place of the one that comes with Monland");
+    } else if (state !== null && "pack" in own && state.commit !== own.hash) {
+      const next = fresh();
+      try {
+        await new Bun.Archive(await own.pack.bytes()).extract(path.join(next, "code"));
+        put(dir, path.join(next, "code"), () => keep(dir, { ...state, commit: own.hash }));
+      } finally {
+        drop(next);
+      }
+    }
+  }
+
+  function fresh(): string {
+    const dir = path.join(DIR, NEW + crypto.randomUUID());
+    fs.mkdirSync(path.join(dir, "data"), { recursive: true, mode: 0o700 });
+    return dir;
+  }
+
+  function keep(dir: string, state: State): void {
+    write_whole(path.join(dir, "state.json"), JSON.stringify(state, null, 2) + "\n");
   }
 
   export function save(ext: Extension, change: Partial<State>): void {
     const state = { ...ext.state, ...change };
-    write_whole(path.join(ext.dir, "state.json"), JSON.stringify(state, null, 2) + "\n");
+    keep(ext.dir, state);
     ext.state = state;
   }
 
   export async function fetch(url: string): Promise<Fetched | string> {
-    const dir = path.join(DIR, NEW + crypto.randomUUID());
+    const dir = fresh();
     const code = path.join(dir, "code");
-    fs.mkdirSync(path.join(dir, "data"), { recursive: true, mode: 0o700 });
     const got = await ready(url, code);
     if (typeof got === "string") {
       drop(dir);
@@ -139,34 +179,48 @@ export namespace Store {
     const id = fetched.program.manifest.id;
     const dir = path.join(DIR, id);
     if (fs.existsSync(dir)) {
-      return state_in(dir) === null ? "An extension " + id + " whose state.json can't be read is in " + dir + ": repair it or delete that folder." : "There is an extension " + id + " here already: update it, or remove it first.";
+      const state = state_in(dir);
+      return state === null ? "An extension " + id + " whose state.json can't be read is in " + dir + ": repair it or delete that folder." : state.url === MONLAND ? "The extension " + id + " comes with Monland: give yours another id." : "There is an extension " + id + " here already: update it, or remove it first.";
     }
-    const ext: Extension = { id, dir: fetched.dir, state: { url, commit: fetched.commit, on: true, settings: {}, sealed: {}, saved: {}, allows: [] }, program: fetched.program };
-    save(ext, {});
+    const state = STATE.parse({ on: true, url, commit: fetched.commit });
+    keep(fetched.dir, state);
     fs.renameSync(fetched.dir, dir);
-    return { ...ext, dir };
+    return { id, dir, code: path.join(dir, "code"), state, program: fetched.program };
   }
 
   export function swap(ext: Extension, fetched: Fetched): void {
-    const code = path.join(ext.dir, "code");
-    const old = path.join(DIR, OLD + ext.id);
-    const next = path.join(fetched.dir, "code");
+    put(ext.dir, path.join(fetched.dir, "code"), () => save(ext, { commit: fetched.commit }));
+    ext.program = fetched.program;
+  }
+
+  function put(dir: string, next: string, kept: () => void): void {
+    const code = path.join(dir, "code");
+    const old = path.join(DIR, OLD + path.basename(dir));
     drop(old);
     if (fs.existsSync(code)) {
       fs.renameSync(code, old);
     }
     try {
       fs.renameSync(next, code);
-      save(ext, { commit: fetched.commit });
+      kept();
     } catch (err) {
       if (!fs.existsSync(next)) {
         fs.renameSync(code, next);
       }
-      fs.renameSync(old, code);
+      if (fs.existsSync(old)) {
+        fs.renameSync(old, code);
+      }
       throw err;
     }
-    ext.program = fetched.program;
     drop(old);
+  }
+
+  export function clear(ext: Extension): void {
+    save(ext, STATE.parse({ on: false, commit: ext.state.commit }));
+    const gone = fresh();
+    fs.renameSync(path.join(ext.dir, "data"), path.join(gone, "code"));
+    fs.mkdirSync(path.join(ext.dir, "data"), { mode: 0o700 });
+    drop(gone);
   }
 
   export function remove(ext: Extension): void {
