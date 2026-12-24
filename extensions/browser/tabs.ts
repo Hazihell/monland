@@ -9,13 +9,13 @@ import type { Hand, Until } from "./hand.ts";
 import type { Watch } from "./watch.ts";
 import { brief, masked } from "./secrets.ts";
 import { log } from "./wire.ts";
-import { source, WORLD, type Field, type Kind, type Point, type Rect, type Scan, type World } from "./world.ts";
+import { source, WORLD, type Field, type Kind, type Point, type Rect, type World } from "./world.ts";
 
 type Call = Extract<ToExtension, { $: "call" }>;
 export type MonId = Call["mon"];
 type SubmonId = NonNullable<Call["submon"]>;
 
-export type Frame = { id: string; no: number; session: string; world: Promise<string> | null };
+export type Frame = { id: string; no: number; came_at: number; session: string; world: Promise<string> | null };
 type Session = { id: string; tab: Tab; parent: string | null; root: string };
 export type Tab = { target: string; session: string; opener: string | null; owner: Owner | null; loads: boolean; asks: Map<string, number>; crashed_at: number; alone: boolean };
 
@@ -26,7 +26,7 @@ export type Owner = {
 };
 
 export type Placed = Field & { frame: Frame; origin: string };
-export type Look = { url: string; title: string; status: number; loaded: boolean; ready: boolean; hints: boolean; view: { w: number; h: number }; scroll: Point; fields: Placed[]; need: { kind: Kind; rect: Rect } | null; captchas: Rect[]; marked: Rect | null };
+export type Look = { came_at: number; url: string; title: string; status: number; loaded: boolean; ready: boolean; hints: boolean; view: { w: number; h: number }; scroll: Point; fields: Placed[]; need: { kind: Kind; rect: Rect } | null; captchas: Rect[]; marked: Rect | null };
 
 const FILE = "tabs.json";
 const FORGET_MS = 30 * 24 * 3600e3;
@@ -268,7 +268,7 @@ async function hear(event: Event): Promise<void> {
 }
 
 function framed(id: string, session: string): void {
-  FRAMES.set(id, { id, no: ++frames, session, world: null });
+  FRAMES.set(id, { id, no: ++frames, came_at: Date.now(), session, world: null });
 }
 
 // a page the frame went on to in another process may have the number of our
@@ -595,8 +595,8 @@ export async function look(tab: Tab): Promise<Look | null> {
     const scan = await inside(frame, "scan").catch(() => null);
     return scan === null ? null : { frame, scan, at: frame.id === tab.target ? { x: 0, y: 0, w: Infinity, h: Infinity } : scan.fields.length + scan.needs.length > 0 || CAPTCHA.test(scan.url) ? await placed(frame) : null };
   }))).flatMap((x) => (x === null ? [] : [x]));
-  const top: Scan | undefined = all.find((x) => x.frame.id === tab.target)?.scan;
-  if (top === undefined) {
+  const { frame, scan: top } = all.find((x) => x.frame.id === tab.target) ?? {};
+  if (frame === undefined || top === undefined) {
     return null;
   }
   const solved = all.some((x) => x.scan.captcha_solved);
@@ -611,7 +611,7 @@ export async function look(tab: Tab): Promise<Look | null> {
   const loaded = !tab.loads && shown.every((x) => x.scan.loaded);
   const kind = KINDS.find((k) => needs.some((n) => n.kind === k));
   return {
-    url: top.url, title: top.title, status: top.status, view: top.view, scroll: top.scroll, marked: top.marked, loaded, ready: loaded && !shown.some((x) => x.scan.busy), hints: all.some((x) => x.scan.hints),
+    came_at: frame.came_at, url: top.url, title: top.title, status: top.status, view: top.view, scroll: top.scroll, marked: top.marked, loaded, ready: loaded && !shown.some((x) => x.scan.busy), hints: all.some((x) => x.scan.hints),
     need: kind === undefined ? null : { kind, rect: around(needs.map((n) => n.rect)) },
     captchas: needs.filter((n) => n.kind === "captcha").map((n) => n.rect),
     fields: all.flatMap(({ frame, scan, at }) => (at === null ? [] : scan.fields.map((f): Placed => ({ ...f, key: key_in(frame, f.key), rect: { ...f.rect, x: f.rect.x + at.x, y: f.rect.y + at.y }, frame, origin: scan.origin })))),
@@ -619,8 +619,7 @@ export async function look(tab: Tab): Promise<Look | null> {
 }
 
 export function waited_for(seen: Look | null, began: number): boolean {
-  const took = Date.now() - began;
-  return seen?.ready === true || (seen?.loaded === true && took > BUSY_MS) || took > LOADED_MS;
+  return seen?.ready === true || (seen?.loaded === true && Date.now() - began > BUSY_MS) || Date.now() - (seen?.came_at ?? began) > LOADED_MS;
 }
 
 export async function settled(owner: Owner): Promise<Look | null> {

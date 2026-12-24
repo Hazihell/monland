@@ -8,7 +8,7 @@ export type Field = {
 
 export type Kind = "sign-in" | "code" | "captcha" | "approval";
 
-export type Scan = {
+type Scan = {
   url: string; origin: string; title: string; status: number; loaded: boolean; busy: boolean; view: { w: number; h: number }; scroll: Point; fields: Field[];
   needs: Array<{ kind: Kind; rect: Rect }>;
   captcha_solved: boolean; hints: boolean;

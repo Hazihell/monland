@@ -182,7 +182,7 @@ export function pages() {
         case "/checks": return PAGE("", "<iframe src='http://localhost:" + server.port + "/recaptcha/api2/anchor' style='width:256px;height:60px;border:0'></iframe><script>setTimeout(()=>location.replace('/store'),2500)</script>");
         case "/recaptcha/api2/anchor": return PAGE("", "<p>protected by a check</p>");
         case "/to-store": return PAGE("Offers", "<a href=/store>To the store</a>");
-        case "/hangs": return PAGE("Hangs", "<h1>Half of it</h1><img src=/never>");
+        case "/hangs": return PAGE("Hangs", "<h1>Half of it</h1><button onclick=\"this.textContent='All of it'\">The other half</button><img src=/never>");
         case "/never": return await new Promise<Response>(() => {});
         case "/offer": return PAGE("Offer", "<h1>Lamps</h1><button>Sort</button><div role=dialog aria-modal=true aria-label='Our new app' style='position:fixed;right:0;bottom:0'><button onclick='this.parentNode.remove()'>Close</button></div>");
         case "/nothing": return PAGE("", "");

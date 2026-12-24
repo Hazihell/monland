@@ -1678,7 +1678,7 @@ test.concurrent("a frame of another site is read and typed into after a hand-ove
   expect((await b.call("type", { fields: { Name: "Ann" } })).text).toContain('Filled in the textbox "Name".');
 });
 
-test.concurrent("a mon is told what the site answered where it refused, that a page is still loading, and that it shows nothing", async () => {
+test.concurrent("a mon is told what the site answered where it refused, that a dialog is in the way, and that a page shows nothing", async () => {
   const site = pages();
   await using b = await Browser.up();
   const { text } = await b.call("open", { url: site.at + "/refused" });
@@ -1687,7 +1687,6 @@ test.concurrent("a mon is told what the site answered where it refused, that a p
   expect(await b.call("open", { url: site.at + "/gone" })).toMatchObject({ fail: false, text: expect.stringContaining("The site answered with status 404.") as string });
   expect((await b.call("open", { url: site.at + "/home" })).text).toBe(site.at + '/home "Home"');
   expect((await b.call("open", { url: site.at + "/checks" })).text).toBe(site.at + '/store "Store"');
-  expect((await b.call("open", { url: site.at + "/hangs" })).text).toContain("The page is still loading.");
   await b.call("open", { url: site.at + "/offer" });
   const behind = 'Only its dialog "Our new app" can be used now: the rest of the page is behind it.';
   expect((await b.call("read")).text).toContain(behind);
@@ -1696,6 +1695,16 @@ test.concurrent("a mon is told what the site answered where it refused, that a p
   await b.call("click", { on: "Close" });
   expect((await b.call("read", { find: "sort" })).text).toMatch(/- button "Sort"/);
   expect((await b.call("open", { url: site.at + "/nothing" })).text).toContain("The page shows nothing yet.");
+}, 40000);
+
+test.concurrent("a page that never ends loading is a mon's to use, waited for once", async () => {
+  const site = pages();
+  await using b = await Browser.up();
+  expect((await b.call("open", { url: site.at + "/hangs" })).text).toBe(site.at + '/hangs "Hangs"\nThe page is still loading.');
+  expect((await b.call("read", { find: "half" })).text).toMatch(/- button "The other half"/);
+  const began = Date.now();
+  expect((await b.call("click", { on: "The other half" })).text).toContain("All of it");
+  expect(Date.now() - began).toBeLessThan(3000);
 }, 40000);
 
 test.concurrent("what is new on a page is what it is about first, once it is there, with no code and no clock said again and again", async () => {
