@@ -533,15 +533,54 @@ test.concurrent("what is typed for a field that is gone lands in no other, howev
   expect(site.did).toEqual(["Ann 419283 x"]);
 });
 
-test.concurrent("a tap on an old picture goes to the field it was on, and presses nothing where the page has moved since", async () => {
+for (const [how, what] of [["plain", "by itself"], ["shadow", "by itself, within a component of its own"], ["scrolled", "by itself, though the person has scrolled since"], ["enter", "in answer to an Enter"], ["far", "by itself, to one the card doesn't show"]] as const) {
+  test.concurrent("the rest of a password lands in no other field once the page has moved its focus there " + what, async () => {
+    const { b, site } = await joining("/leaves?how=" + how);
+    const [n, { key }] = [b.n(), b.spot("Password")];
+    b.input(...letters("1", key, "Hun"), ...(how === "enter" ? [{ $: "key" as const, key: "Enter", run: "1", spot: key }] : []));
+    await until("the page to move its focus", () => !b.spot("Password").focused && b.live().run !== undefined && site.did.at(-1)?.includes("|Hun|") === true);
+    how === "scrolled" && b.input_on(n, { $: "scroll", x: 0.5, y: 0.5, dx: 0, dy: 0.01 });
+    b.input_on(how === "far" ? b.n() : n, ...letters("1", key, "ter2"));
+    await until("the card to say so", () => JSON.stringify(b.card()).includes("What you type now goes nowhere. Choose a field to go on."));
+    await Bun.sleep(300);
+    expect(site.did.at(-1)).toBe("|Hun|");
+  });
+}
+
+test.concurrent("a code typed on an old picture is whole, however long ago its page went on after a digit", async () => {
+  const { b, site } = await joining("/steps?from=code&boxes=none");
+  const [n, { key }] = [b.n(), b.spot("Digit 1")];
+  b.input_on(n, ...letters("1", key, "419"));
+  await until("the fourth box", () => b.spot("Digit 4").focused);
+  await Bun.sleep(3500);
+  b.input_on(n, ...letters("1", key, "283x"), { $: "key", key: "Enter", run: "1", spot: key });
+  await until("the form sent", () => site.did.length > 0);
+  expect(site.did).toEqual(["419283 x"]);
+});
+
+test.concurrent("a button that came with the page's next step is pressed on its picture, however long that has stood", async () => {
+  const { b, site } = await joining("/next");
+  const first = b.n();
+  b.input({ $: "text", text: "x", run: "1", spot: b.spot("Password").key });
+  await until("the next step", () => b.n() > first && b.live().spots.some((s) => s.label === "PIN"));
+  await b.sees();
+  await Bun.sleep(3500);
+  const pin = b.spot("PIN");
+  b.input({ $: "tap", x: pin.x + pin.w / 2, y: pin.y + pin.h + 36 / b.live().height });
+  await until("the button pressed", () => site.did.length > 0);
+  expect(site.did).toEqual(["pressed"]);
+});
+
+test.concurrent("a tap on an old picture goes to what it was on there, though the page has moved since and the picture has stood for long", async () => {
   const { b, site } = await joining("/turns?how=moves");
   const [n, { key, x, y, w, h }] = [b.n(), b.spot("Password")];
+  const { height } = b.live();
   b.input(...letters("1", key, "Hun"));
   await until("the page to move", () => b.spot("Password").y !== y);
   await Bun.sleep(3500);
-  b.input_on(n, { $: "tap", x: x + w / 2, y: y + h + 92 / b.live().height }, { $: "tap", x: x + w / 2, y: y + h / 2, run: "2", spot: key }, ...letters("2", key, "ter2"), { $: "key", key: "Enter", run: "2", spot: key });
-  await until("the form sent", () => site.did.length > 0);
-  expect(site.did).toEqual(["|Hunter2"]);
+  b.input_on(n, { $: "tap", x: x + w / 2, y: y + h + 92 / height }, { $: "tap", x: x + w / 2, y: y + h / 2, run: "2", spot: key }, ...letters("2", key, "ter2"), { $: "key", key: "Enter", run: "2", spot: key });
+  await until("the form sent", () => site.did.length > 1);
+  expect(site.did).toEqual(["deleted", "|Hunter2"]);
 });
 
 for (const [when, late] of [["at once", 0], ["later", 3500]] as const) {
@@ -592,7 +631,7 @@ test.concurrent("a code put in at once fills boxes that go on a moment after eac
   expect(site.did).toEqual(["419283 x"]);
 });
 
-for (const [how, count] of [["loose", 6], ["first", 6], ["first", 4], ["hidden", 6], ["hyphen", 6], ["app", 6], ["each", 6], ["apart", 6], ["outside", 6], ["spaced", 6], ["sent", 6], ["marked", 6]] as const) {
+for (const [how, count] of [["loose", 6], ["first", 6], ["first", 4], ["hidden", 6], ["hyphen", 6], ["app", 6], ["each", 6], ["apart", 6], ["outside", 6], ["spaced", 6], ["sent", 6], ["marked", 6], ["number", 6]] as const) {
   test.concurrent("boxes that take any length are a code's by the words of their form, and what is typed in them isn't the mon's, label: " + how + ", boxes: " + count, async () => {
     const site = pages();
     const b = await browser();

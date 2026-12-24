@@ -38,13 +38,13 @@ function injected(): World {
   const FIELD = "input,textarea,select,[contenteditable=''],[contenteditable=true]";
   const PRESS = "button,input[type=submit],input[type=button],input[type=image],[role=button]";
   const TOUCH = FIELD + "," + PRESS + ",a,label,summary,iframe,canvas,[role=checkbox],[role=link],[role=slider],[role=radio],[onclick],[tabindex],[draggable=true]";
-  const CODE = /one[- ]?time|otp|2fa|mfa|\btan\b|pass-?code|(verification|security|auth\w*|sms|login|access|confirm\w*)[-_ ]?code|\bcodes?\b|\bwe(['’]ve| have)?( just)? (sent|texted|e-?mailed)\b|\bpin\b|\b[4-8][- ]?(digit|number)s?\b|\bdigits?\b|\bnumbers?\b.{0,30}\b(app|authenticator)\b/i;
+  const CODE = /one[- ]?time|otp|2fa|mfa|\btan\b|pass-?code|(verification|security|auth\w*|sms|login|access|confirm\w*)[-_ ]?code|\bcodes?\b|\bwe(['’]ve| have)?( just)? (sent|texted|e-?mailed)\b|\bpin\b|\b[4-8][- ]?(digit|number)s?\b|\bdigits?\b|\bnumbers?\b.{0,30}\b(app|authenticator|sent|texted)\b|verification number/i;
   const NO_CODE = /zip|postal|post-?code|promo|coupon|discount|voucher|gift|country|area|card|cvv|cvc|invite|referral/i;
   const OTHER_CODE = /\b(postal|post|country|area|card|gift|promo|discount|qr|project|cost|item|product|job|(?<!one[- ]?)time|pay|task|charge|department|activity)[-_ ]?(codes?|numbers?)\b(?![^/]{0,20}\b(app|phone|authenticator|text|message|sms|e-?mail)\b)/gi;
   const APPROVE = /passkey|security key|two[- ]?(factor|step)|(approve|confirm|tap|check|open)\b.{0,60}\b(phone|device|authenticator|app)\b/i;
   const SOLVED = "[name$='captcha-response'],[name='cf-turnstile-response']";
   const NEAR = 300;
-  const KEEP_MS = 3000;
+  const CHANGES_KEPT = 200;
   const BOXES = 4;
 
   const keys = new WeakMap<Element, string>();
@@ -57,8 +57,8 @@ function injected(): World {
   let row = new Set<Element>();
   let codes: Element[] = [];
   let focused_at = performance.timeOrigin;
+  let focused: Element | null = null;
   let known_since = 0;
-  addEventListener("focusin", () => (focused_at = Date.now()), true);
 
   const rect = ({ x, y, width, height }: DOMRect): Rect => ({ x, y, w: width, h: height });
   const up = (el: Element): Element | null => el.parentElement ?? (el.getRootNode() instanceof ShadowRoot ? (el.getRootNode() as ShadowRoot).host : null);
@@ -90,6 +90,15 @@ function injected(): World {
       at = at.shadowRoot.activeElement;
     }
     return at;
+  };
+  const focus_went = (): void => {
+    [focused, focused_at] = [active(), Date.now()];
+  };
+  focused = active();
+  addEventListener("focusin", focus_went, true);
+  // a focus that moves within one shadow root is no event out here
+  const watch_focus = (): void => {
+    active() !== focused && focus_went();
   };
   const key_of = (el: Element): string => {
     const key = keys.get(el) ?? "k" + ++count;
@@ -163,6 +172,7 @@ function injected(): World {
   };
 
   const record = (): void => {
+    watch_focus();
     const rects = new Map([...touch, ...(group === null ? [] : [group])].filter((el) => el.isConnected).map((el) => [el, el.getBoundingClientRect()]));
     const last = history.at(-1)?.rects;
     const same = last?.size === rects.size && [...rects].every(([el, r]) => {
@@ -172,7 +182,7 @@ function injected(): World {
     if (!same) {
       history.push({ at: Date.now(), rects });
     }
-    while (history.length > 1 && history[1].at < Date.now() - KEEP_MS) {
+    if (history.length > CHANGES_KEPT) {
       history.shift();
       known_since = history[0].at;
     }
@@ -236,8 +246,9 @@ function injected(): World {
       if (performance.timeOrigin > seen_at || known_since > seen_at) {
         return null;
       }
-      const then = history.findLast((h) => h.at <= seen_at) ?? history.at(0);
-      const under = [...then?.rects ?? []].filter(([, r]) => x >= r.left && x <= r.right && y >= r.top && y <= r.bottom).sort(([, a], [, b]) => a.width * a.height - b.width * b.height).at(0);
+      const under_in = (then: typeof history[number] | undefined) => [...then?.rects ?? []].filter(([, r]) => x >= r.left && x <= r.right && y >= r.top && y <= r.bottom).sort(([, a], [, b]) => a.width * a.height - b.width * b.height).at(0);
+      // what is new on a page is drawn before a scan knows it
+      const under = under_in(history.findLast((h) => h.at <= seen_at)) ?? under_in(history.find((h) => h.at > seen_at));
       if (under === undefined) {
         return { x, y, frame: false };
       }
@@ -304,6 +315,7 @@ function injected(): World {
     },
 
     typed_in: () => {
+      watch_focus();
       const el = active();
       return document.hasFocus() && el?.matches(FIELD) === true ? { key: key_of(el), since: focused_at, full: el instanceof HTMLInputElement && el.value.length === el.maxLength } : null;
     },
