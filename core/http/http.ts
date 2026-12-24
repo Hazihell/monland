@@ -108,6 +108,12 @@ export function serve(port: number, tools: Tools, routes: Route[], links: Links)
   }, PING / 2);
 }
 
+// a browser sends the cookie to every port of a host, and says no sec-fetch-site as it opens a socket
+function other_port(req: Request): boolean {
+  const [from, host] = [URL.parse(req.headers.get("origin") ?? ""), req.headers.get("host") ?? ""];
+  return from !== null && from.host !== host && from.hostname === URL.parse("http://" + host)?.hostname;
+}
+
 async function http(req: Request, server: Bun.Server<Sock["data"]>, tools: Tools, routes: Route[], links: Links): Promise<Response | undefined> {
   const p = new URL(req.url).pathname;
   const away = /^(cross|same)-site$/.test(req.headers.get("sec-fetch-site") ?? "");
@@ -130,6 +136,9 @@ async function http(req: Request, server: Bun.Server<Sock["data"]>, tools: Tools
       return new Response("sign in first", { status: 401 });
     }
     if (p === "/ws") {
+      if (other_port(req)) {
+        return new Response("not from another port", { status: 403 });
+      }
       const q    = new URL(req.url).searchParams;
       const link = { login: Owner.login_of(req), wire: q.get("wire") };
       const host = q.get("device");
