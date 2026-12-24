@@ -544,19 +544,21 @@ test.concurrent("a tap on an old picture goes to the field it was on, and presse
   expect(site.did).toEqual(["|Hunter2"]);
 });
 
-test.concurrent("what is typed on an old picture lands nowhere once the page has put its focus in another field, and the card says so", async () => {
-  const { b, site } = await joining("/turns?how=loads");
-  const [n, { key }] = [b.n(), b.spot("Password")];
-  b.input(...letters("1", key, "Hun"));
-  await until("the page loaded again", () => b.spot("Email").focused && b.spot("Password").key !== key);
-  await Bun.sleep(3500);
-  b.input_on(n, ...letters("1", key, "ter2"), { $: "key", key: "Enter", run: "1", spot: key });
-  await until("the card to say so", () => JSON.stringify(b.card()).includes("What you type now goes nowhere. Choose a field to go on."));
-  const email = b.spot("Email").key;
-  b.input(...letters("2", email, "a"), { $: "key", key: "Enter", run: "2", spot: email });
-  await until("the form sent", () => site.did.length > 0);
-  expect(site.did).toEqual(["a|"]);
-});
+for (const [when, late] of [["at once", 0], ["later", 3500]] as const) {
+  test.concurrent("what is typed on an old picture lands nowhere once the page has put its focus in another field by itself, and the card says so, comes " + when, async () => {
+    const { b, site } = await joining("/turns?how=loads");
+    const [n, { key }] = [b.n(), b.spot("Password")];
+    b.input(...letters("1", key, "Hun"));
+    await until("the page loaded again", () => b.spot("Email").focused && b.spot("Password").key !== key);
+    await Bun.sleep(late);
+    b.input_on(n, ...letters("1", key, "ter2"), { $: "key", key: "Enter", run: "1", spot: key });
+    await until("the card to say so", () => JSON.stringify(b.card()).includes("What you type now goes nowhere. Choose a field to go on."));
+    const email = b.spot("Email").key;
+    b.input(...letters("2", email, "a"), { $: "key", key: "Enter", run: "2", spot: email });
+    await until("the form sent", () => site.did.length > 0);
+    expect(site.did).toEqual(["a|"]);
+  });
+}
 
 test.concurrent("what is typed for a field the page has turned off doesn't land in the password that has the focus", async () => {
   const { b, site } = await joining("/off");

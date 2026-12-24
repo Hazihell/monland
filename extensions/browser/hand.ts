@@ -27,6 +27,7 @@ const CROP_MS = 300;
 const TELL_AGAIN_MS = 60e3;
 const FRAMES_KEPT = 1000;
 const OLD_MS = 3000;
+const ANSWERS_MS = 1000;
 const MOVE_MS = 200;
 
 const CODE = /^([a-z]{1,3}[- ]?)?\d([- ]?\d){4,9}$/i;
@@ -104,6 +105,7 @@ export class Hand {
   private run: Run = { id: undefined, field: undefined, lost: false };
   private readonly field_by_run = new Map<string, string>();
   private run_seen: string | undefined;
+  private did_at = 0;
   private pressing = false;
   private presses = 0;
 
@@ -410,6 +412,7 @@ export class Hand {
     this.inputs = this.inputs.then(async () => {
       for (const input of inputs) {
         await this.did(n, came, input);
+        this.did_at = Date.now();
       }
       this.wake();
     }).catch((err: unknown) => this.over || log("an input failed: " + String(err)));
@@ -531,10 +534,13 @@ export class Hand {
     return seen?.fields.find((f) => f.key === into.key);
   }
 
-  private moved_unseen({ key, since }: Focus, n: number, came: number): boolean {
+  private moved_unseen({ key, since }: Focus, n: number, came: number, spot: string | undefined): boolean {
     const drawn = this.shown.get(n);
-    const unseen = drawn === undefined || (since > drawn.at && drawn.replaced_at !== undefined && drawn.replaced_at < came - OLD_MS);
-    return unseen && key !== this.run.field && since < came - OLD_MS;
+    if (key === this.run.field || key === spot || (drawn !== undefined && (since <= drawn.at || drawn.replaced_at === undefined))) {
+      return false;
+    }
+    const by_itself = since > this.did_at + ANSWERS_MS;
+    return by_itself || Math.max(since, drawn?.replaced_at ?? 0) < came - OLD_MS;
   }
 
   private async type(session: string, n: number, came: number, input: Extract<Input, { $: "text" | "key" }>): Promise<void> {
@@ -542,7 +548,7 @@ export class Hand {
       return;
     }
     const into = await this.focus();
-    if (into !== null && this.moved_unseen(into, n, came)) {
+    if (into !== null && this.moved_unseen(into, n, came, input.spot)) {
       this.run.lost = true;
       return;
     }
@@ -562,6 +568,7 @@ export class Hand {
     } finally {
       this.pressing = false;
       this.presses++;
+      this.did_at = Date.now();
     }
     if (input.$ === "text" && field !== undefined) {
       await this.page_moves(field);
