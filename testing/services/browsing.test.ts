@@ -782,6 +782,18 @@ test.concurrent("typing goes on in a field whose placeholder turns", async () =>
   await until("the rest typed", () => site.did.at(-1) === "ann");
 });
 
+test.concurrent("a password typed again in a field its page has emptied arrives, before the picture shows that", async () => {
+  const { b, site } = await joining("/wrong");
+  const { key, x, y, w, h } = b.spot("Password");
+  b.input(...letters("1", key, "abc"), { $: "key", key: "Enter", run: "1", spot: key });
+  await until("the letters typed", () => site.did.includes("abc"));
+  const n = b.n();
+  await until("the field emptied", () => site.did.includes("wrong"));
+  await Bun.sleep(100);
+  b.input_on(n, ...letters("1", key, "H"), { $: "tap", x: x + w / 2, y: y + h / 2, run: "2", spot: key }, ...letters("2", key, "un"));
+  await until("the rest typed", () => site.did.at(-1) === "Hun");
+});
+
 test.concurrent("a password shown by another input in the place of its own stays hidden from the mon", async () => {
   const { b, site } = await joining("/eye");
   b.act("full");

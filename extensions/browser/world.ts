@@ -70,6 +70,7 @@ function injected(): World {
   let rows = new Set<Element>();
   let row = new Set<Element>();
   let codes: Element[] = [];
+  let boxes = 0;
   let came_at = performance.timeOrigin;
   let focused_at = came_at;
   let focused: Element | null = null;
@@ -128,13 +129,10 @@ function injected(): World {
     if (!(el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement)) {
       return 0;
     }
-    const [was, now] = [asked.get(el), { value: el.value, password: kind_of(el) === "password", code: codes.includes(el) }];
-    let at = was?.at ?? 0;
-    if (was !== undefined) {
-      // a password with something in it that turns to text is only shown
-      const changed = was.value !== now.value || (was.password !== now.password && now.value === "");
-      at = changed ? Date.now() : was.code !== now.code ? scanned_before : at;
-    }
+    const [was, now] = [asked.get(el), { value: el.value, password: kind_of(el) === "password", code: is_code(el, boxes) }];
+    // emptied, it still asks for the same, and a password with something in it that turns to text is only shown
+    const changed = was !== undefined && (now.value === "" ? was.password !== now.password || was.code !== now.code : was.value !== now.value || was.code !== now.code);
+    const at = changed ? Date.now() : was?.at ?? 0;
     asked.set(el, { ...now, at });
     return at;
   };
@@ -159,12 +157,12 @@ function injected(): World {
   const says_code = (text: string): boolean =>
     CODE.test(text.normalize("NFKC").replaceAll("\u00ad", "").replace(/[\u2010-\u2015\u2212]/g, "-").replace(/\s+/g, " ").replace(OTHER_CODE, ""));
   const is_box = (el: Element): boolean => el instanceof HTMLInputElement && (el.maxLength === 1 || row.has(el));
-  const is_code = (el: Element, boxes: number): boolean => {
+  const is_code = (el: Element, among: number): boolean => {
     if (!(el instanceof HTMLInputElement) || !["text", "tel", "number", "password", ""].includes(el.type)) {
       return false;
     }
     const names = [el.name, el.id, el.placeholder, label_of(el)].join(" ").replace(/([a-z])([A-Z])/g, "$1 $2").replaceAll("_", " ");
-    return el.autocomplete.includes("one-time-code") || (is_box(el) && boxes >= BOXES) || (says_code(names) && !NO_CODE.test(names));
+    return el.autocomplete.includes("one-time-code") || (is_box(el) && among >= BOXES) || (says_code(names) && !NO_CODE.test(names));
   };
 
   const form_around = (els: Element[]): Element => {
@@ -254,7 +252,7 @@ function injected(): World {
       const alike = rows_of(inputs);
       rows = new Set(alike.flat());
       row = new Set(alike.filter(is_for_code).flat());
-      const boxes = inputs.filter(is_box).length;
+      boxes = inputs.filter(is_box).length;
       inputs.filter(covered).forEach((el) => was_secret.add(el));
       // "Show" may put another input in the place of the password's
       inputs.filter((el) => !last_inputs.has(el) && last_passwords.some(({ label, top, left }) => {
