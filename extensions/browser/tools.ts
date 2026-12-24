@@ -37,8 +37,7 @@ const AGAIN_IN = 60e3;
 
 const ASKS: Record<Kind, string> = { "sign-in": "a sign-in", code: "a code", captcha: "a captcha", approval: "an approval, on the user's phone or by a key" };
 
-// none that copies: a code could be pasted elsewhere a digit at a time
-const KEYS = /^(((Shift|Control)\+)?(Enter|Tab)|Escape|Space|Backspace|Delete|Arrow(Up|Down|Left|Right)|Page(Up|Down)|Home|End|\S)$/;
+const KEYS_THAT_COPY_NOTHING = /^(((Shift|Control)\+)?(Enter|Tab)|Escape|Space|Backspace|Delete|Arrow(Up|Down|Left|Right)|Page(Up|Down)|Home|End|\S)$/;
 
 const STATE = /^- (option|tab|switch|checkbox|radio|menuitem)|\b(checked|expanded|selected|pressed)\b/;
 
@@ -180,7 +179,6 @@ async function did(owner: Owner, before: Shown | null, what: string, wait: numbe
   ], { first: [what] });
 }
 
-// a page may fill in what the script looks for after it has loaded
 async function scripted(owner: Owner, script: string, lines: string[]): Promise<Out> {
   let seen: Look | null = null;
   const till = Date.now() + FILLS_MS;
@@ -343,7 +341,7 @@ const TOOLS: Record<string, (owner: Owner, input: Given, call: Call) => Promise<
     if (wanted.length === 0 && key === undefined) {
       return fail("Give fields, a key, or both.");
     }
-    if (key !== undefined && !KEYS.test(key)) {
+    if (key !== undefined && !KEYS_THAT_COPY_NOTHING.test(key)) {
       return fail("Nothing was typed: key is one sign, or Enter, Tab, Escape, Space, Backspace, Delete, Home, End, PageUp, PageDown or an arrow such as ArrowDown.");
     }
     if (owner.by_hand) {

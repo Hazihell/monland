@@ -7,7 +7,6 @@ import { Watch } from "./watch.ts";
 import { log, request, send as say } from "./wire.ts";
 import type { Focus, Kind, Point, Rect } from "./world.ts";
 
-// control: the user took it by themself
 export type Until = "need" | "marked" | "page" | "control";
 
 type Secret = "password" | "code" | null;

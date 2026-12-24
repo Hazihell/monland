@@ -24,7 +24,6 @@ export async function shown({ tab }: Owner): Promise<Shown | null> {
   return { at, seen, top: top_of(tab), text: texts.join("\n") };
 }
 
-// the page once it stands still, waited for longer while nothing on it is new
 export async function after(owner: Owner, before: Shown | null, wait: number): Promise<Shown | null> {
   const began = Date.now();
   let [now, since]: [Shown | null, number] = [null, began];

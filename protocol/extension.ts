@@ -140,7 +140,6 @@ export type SettingShown = { field: Exclude<Field, { $: "secret" }>; value: Valu
 export type Allow = { for: "password" | "send" | "secret"; scope: string; at: number };
 
 // broken: why it can't be used; process: null when it is off or has none;
-// notice: what it says the user should know;
 // locked: why the vault doesn't give its secrets back
 export type ExtensionRow = {
   id: ExtensionId; name: string; about: string; url: string; commit: string; shipped: boolean;

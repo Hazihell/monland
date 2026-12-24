@@ -6,8 +6,6 @@ import { chrome } from "./browsing.ts";
 type Said = { id: number; method: string; params: Record<string, unknown>; sessionId?: string };
 type Reply = { id?: number; method?: string; params?: unknown; result?: unknown; sessionId?: string };
 
-// Chrome as program, whose every order from the extension goes by before()
-// first; send: orders of the test's own
 export function relayed(before: (said: Said) => Promise<void>) {
   let at = "";
   const waits = new Map<number, (result: unknown) => void>();

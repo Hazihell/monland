@@ -1,12 +1,3 @@
-// What browsing costs a mon with the browser extension, against a shell
-// command for the same. Not part of the suite: it opens public pages.
-//
-//   bun testing/bench/browser.ts BROWSER COMMAND STORE [ROUNDS]
-//
-// BROWSER: a Chromium's program. COMMAND: one with agent-browser's commands
-// that works on the browser at $CDP_PORT. STORE: a file with `search`, an
-// address, and two scripts for its page: `list` gives ten products with
-// prices, `first` a product's address; `price` is one for a product's page.
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
@@ -20,6 +11,9 @@ type Task = { name: string; steps: Step[] };
 
 const PORT = "9471";
 const [PROGRAM, COMMAND, STORE, ROUNDS = "3"] = process.argv.slice(2);
+if (process.argv.length < 5) {
+  throw new Error("bun testing/bench/browser.ts <a Chromium's program> <a command such as agent-browser, on the browser at $CDP_PORT> <a store's JSON: search (its address), and the scripts list (ten products with prices), first (a product's address), price> [rounds]");
+}
 const DIR = fs.mkdtempSync(path.join(os.tmpdir(), "bench-"));
 const FILES = path.join(DIR, "mine");
 const DOWN = path.join(DIR, "down");
@@ -70,9 +64,7 @@ const TASKS = (store: Store, product: string): Task[] => [
   ] },
 ];
 
-// what the processes under these keep in memory for themselves alone: files
-// they share with each other count nowhere
-function memory(mark: string, root: number): number {
+function unshared_memory(mark: string, root: number): number {
   const all = fs.readdirSync("/proc").filter((pid) => /^\d+$/.test(pid)).flatMap((pid) => {
     try {
       const status = fs.readFileSync("/proc/" + pid + "/status", "utf8");
@@ -113,7 +105,7 @@ await until("the other browser", async () => (await fetch("http://127.0.0.1:" + 
 
 const ext = await Browser.up({ dir: path.join(DIR, "ext"), settings: { program: PROGRAM }, env: { BENCH_ARM: "ext" } });
 const call = (tool: string, input: Record<string, unknown>): Promise<Said> => ext.call(tool, input, "bench", undefined, [FILES]);
-const memories = () => ({ ext: memory("ext", ext.p.pid), ab: memory("ab", other.pid) });
+const memories = () => ({ ext: unshared_memory("ext", ext.p.pid), ab: unshared_memory("ab", other.pid) });
 const idle = memories();
 
 const parsed: unknown = JSON.parse(fs.readFileSync(STORE, "utf8"));

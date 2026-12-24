@@ -61,7 +61,6 @@ export class Gate {
     line.send(text);
   }
 
-  // a tab may become a mon's only after Chrome told of it
   owned(name: string, target: string): void {
     for (const line of this.lines) {
       const text = line.data.name === name ? line.data.late.get(target) : undefined;

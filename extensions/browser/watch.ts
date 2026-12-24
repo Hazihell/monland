@@ -10,8 +10,6 @@ const WIDTH_MOST = 1280;
 
 let cards = 0;
 
-// what a mon's tab shows, for a user who wants to see it: nothing is asked of
-// the page while no one looks
 export class Watch {
   private readonly key = "watch-" + ++cards;
   private put = "";

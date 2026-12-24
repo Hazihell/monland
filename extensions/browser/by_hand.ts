@@ -28,7 +28,6 @@ export async function click(owner: Owner, tab: Tab, to: Point): Promise<void> {
   const from = owner.pointer;
   const steps = Math.round(Math.min(STEPS.most, Math.max(STEPS.least, Math.hypot(to.x - from.x, to.y - from.y) / PIXELS_A_STEP)));
   for (let k = 1; k <= steps; k++) {
-    // slow at both ends
     const gone = (1 - Math.cos((Math.PI * k) / steps)) / 2;
     await Promise.all([mouse("mouseMoved", { x: from.x + (to.x - from.x) * gone, y: from.y + (to.y - from.y) * gone }, { button: "none" }), Bun.sleep(STEP_MS)]);
   }

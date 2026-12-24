@@ -395,7 +395,6 @@ async function blank(where: { newWindow: true } | { browserContextId: string }):
   return session;
 }
 
-// a tab without network, cookies or storage, gone once act is over
 export async function alone<T>(act: (run: (js: string, ms: number, awaitPromise?: boolean) => Promise<unknown>) => Promise<T>): Promise<T> {
   nowhere ??= (async () => {
     const { cdp } = up();
@@ -607,7 +606,6 @@ export async function look(tab: Tab): Promise<Look | null> {
   };
 }
 
-// a page can show that it is busy for as long as it is open
 export function waited_for(seen: Look | null, began: number): boolean {
   const took = Date.now() - began;
   return seen?.ready === true || (seen?.loaded === true && took > BUSY_MS) || took > LOADED_MS;
@@ -629,7 +627,6 @@ export function secrets_in({ fields }: { fields: Field[] }): string[] {
   return [...secrets.filter((f) => !f.one_letter).map((f) => f.value), secrets.filter((f) => f.one_letter).map((f) => f.value).join("")];
 }
 
-// covers: places on the page whose fields' values don't count
 export async function drawn(tab: Tab, covers: Rect[]): Promise<string[]> {
   const sessions = [...SESSIONS.values()].filter((s) => s.tab === tab);
   const all = await Promise.all(sessions.map(async (s) => {

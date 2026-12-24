@@ -101,7 +101,6 @@ function pick(all: Thing[], on: string, fields: boolean): Thing | Unclear {
     : new Unclear("No " + what + " has the words " + JSON.stringify(on) + ".", fields ? some : with_words(all, on));
 }
 
-// a page may still be filling in
 export async function picked(owner: Owner, wanted: string[], fields = false): Promise<Thing[]> {
   if (wanted.some((on) => plain(on) === "")) {
     throw new Error("Say what, by its words or a ref.");

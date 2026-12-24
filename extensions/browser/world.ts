@@ -156,7 +156,6 @@ function injected(): World {
   addEventListener("focusin", () => watch_focus(), true);
   // a page that had the focus before has it in the same element when it comes back from another frame
   window.addEventListener("focus", () => (focused_at = Date.now()));
-  // gone back to, a page may be the one that was left, with its focus and all
   window.addEventListener("pageshow", ({ persisted }) => persisted && ([came_at, focused_at] = [Date.now(), Date.now()]));
   addEventListener("input", (event) => {
     const el = event.composedPath()[0] as Element;

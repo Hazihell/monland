@@ -21,9 +21,8 @@ async function to_cover(tab: Tab): Promise<Rect[] | null> {
   const readable = seen.fields.filter((f) => f.secret && f.readable && f.value !== "");
   const [covers, own] = [boxes(seen, readable), secrets_in(seen)];
   const texts = await drawn(tab, covers);
-  // the first signs of a code are too few to be found, and a page may draw each in a box with words between
-  const part = secrets_in({ fields: readable }).some((x) => x.length > 0 && x.length < LEAST);
-  return part || [...texts, ...texts.map((text) => text.replace(/\D/g, ""))].some((text) => masked(text, own) !== text) ? null : covers;
+  const too_short_to_find = secrets_in({ fields: readable }).some((x) => x.length > 0 && x.length < LEAST);
+  return too_short_to_find || [...texts, ...texts.map((text) => text.replace(/\D/g, ""))].some((text) => masked(text, own) !== text) ? null : covers;
 }
 
 async function covered(data: string, covers: Rect[]): Promise<string> {
@@ -40,7 +39,6 @@ async function covered(data: string, covers: Rect[]): Promise<string> {
   return String(await alone((run) => run("(" + paints.toString() + ")(" + [data, covers, QUALITY].map((x) => JSON.stringify(x)).join() + ")", COVERS_MS, true)));
 }
 
-// null: the page shows a password or a code outside the field it was typed in
 export async function picture(owner: Owner, tab: Tab, view: Look["view"], of: Rect | "page" | "view"): Promise<Picture | null> {
   const before = await to_cover(tab);
   const { cssContentSize: all, cssLayoutViewport: { pageX, pageY } } = await send(tab.session, "Page.getLayoutMetrics");

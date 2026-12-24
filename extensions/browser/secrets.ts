@@ -102,8 +102,6 @@ export function masked(text: string, also: string[] = []): string {
   return masked_all([text], also)[0];
 }
 
-// a secret may begin in one of the texts and end in another, as one printed
-// letter by letter does
 export function masked_all(texts: string[], also: string[]): string[] {
   const all = new Map([...also.flatMap(prints).map((print) => [print.mac, print] as const), ...[...PRINTS].filter(([, { until }]) => until === undefined || until > Date.now())]);
   if (all.size === 0) {

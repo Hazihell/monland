@@ -15,7 +15,6 @@ export function known(key: string): boolean {
   return Object.hasOwn(KEYS, KEY.exec(key)?.[2] ?? "");
 }
 
-// key: one that is known, or one sign
 export async function press(session: string, key: string, held_ms = 0): Promise<void> {
   const [, modifier = "", name = key] = known(key) ? KEY.exec(key) ?? [] : [];
   const { code, text } = known(key) ? KEYS[name] : {
