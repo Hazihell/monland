@@ -559,6 +559,17 @@ test.concurrent("a password typed after a Tab lands in no other field, though th
   expect(site.did.at(-1)).toBe("a||");
 });
 
+test.concurrent("the rest of a password lands in no other field of a page slow to show that it moved there", async () => {
+  const { b, site } = await joining("/leaves?how=busy");
+  const { key } = b.spot("Password");
+  b.input(...letters("1", key, "Hun"));
+  await until("the page to move its focus", () => site.did.includes("busy"));
+  b.input(...letters("1", key, "ter2"));
+  await until("the card to say so", () => JSON.stringify(b.card()).includes("What you type now goes nowhere. Choose a field to go on."));
+  await Bun.sleep(300);
+  expect(site.did.at(-1)).toBe("|Hun|");
+});
+
 test.concurrent("a password lands in no field that took its place after the picture, though the card names it already", async () => {
   const { b, site } = await joining("/leaves?how=swaps");
   const [n, { key, x, y, w, h }] = [b.n(), b.spot("Password")];

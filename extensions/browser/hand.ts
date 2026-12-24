@@ -15,7 +15,7 @@ type Run = { id: string | undefined; lost: boolean };
 
 type Focused = Focus & { frame: Frame };
 
-type Picture = { session: string; region: Rect; at: number; replaced: boolean };
+type Picture = { session: string; region: Rect; at: number };
 
 type Drawn = { data: string; at: number; region: Rect; ack: () => void };
 
@@ -31,7 +31,6 @@ const FRAMES_KEPT = 1000;
 const ANSWERS_MS = 1000;
 const DID_KEPT = 500;
 const MOVE_MS = 200;
-const DRAWN_MS = 150;
 
 const CODE = /^([a-z]{1,3}[- ]?)?\d([- ]?\d){4,9}$/i;
 
@@ -293,8 +292,6 @@ export class Hand {
       if (!Bun.deepEquals(at, to)) {
         this.follow(session, region, at).catch(() => {});
       }
-      const last = this.shown.get(this.n);
-      last !== undefined && (last.replaced = true);
       this.held?.ack();
       this.held = { data, region: { ...region, x: region.x + to.x - at.x, y: region.y + to.y - at.y }, at: (metadata.timestamp ?? Date.now() / 1000) * 1000, ack: () => void send(session, "Page.screencastFrameAck", { sessionId }).catch(() => {}) };
       this.wanted && this.give();
@@ -331,7 +328,7 @@ export class Hand {
       return;
     }
     const { data, region, at, ack } = this.held;
-    this.shown.set(++this.n, { session: this.session, region, at, replaced: false });
+    this.shown.set(++this.n, { session: this.session, region, at });
     this.shown.delete(this.n - FRAMES_KEPT);
     say({ $: "frame", card: this.key, n: this.n, type: "image/jpeg", data });
     [this.held, this.wanted] = [null, false];
@@ -591,7 +588,7 @@ export class Hand {
     return drawn === undefined || (this.not_here.get(spot) ?? Infinity) > drawn.at;
   }
 
-  private async user_knows(into: Focused, to_secret: boolean, n: number, input: Extract<Input, { $: "text" | "key" }>): Promise<boolean> {
+  private user_knows(into: Focused, to_secret: boolean, n: number, input: Extract<Input, { $: "text" | "key" }>): boolean {
     const { user_at } = this;
     const drawn = this.picture(n);
     if (drawn === undefined) {
@@ -605,10 +602,7 @@ export class Hand {
       return true;
     }
     if (into.since > drawn.at) {
-      await Bun.sleep(Math.max(0, into.since + DRAWN_MS - Date.now()));
-      if (drawn.replaced) {
-        return false;
-      }
+      return false;
     }
     if (into.inert && input.$ === "key" && input.key.endsWith("Tab")) {
       return true;
@@ -623,7 +617,7 @@ export class Hand {
     }
     const into = await this.focus();
     const field = await this.typed_field(into);
-    if (into !== null && !(await this.user_knows(into, field?.secret === true, n, input))) {
+    if (into !== null && !this.user_knows(into, field?.secret === true, n, input)) {
       this.run.lost = true;
       return;
     }
