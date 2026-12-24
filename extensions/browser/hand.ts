@@ -2,10 +2,12 @@ import type { Card, Input } from "../../protocol/extension.ts";
 import { Passwords } from "./passwords.ts";
 import { brief, hide, hide_code, masked, URL_MOST } from "./secrets.ts";
 import { cast, fit, frames_of, has, inside, keep_signed_in, key_in, look, placed, remember, send, top_of, unbind, type Frame, type Look, type Owner, type Placed } from "./tabs.ts";
+import { Watch } from "./watch.ts";
 import { log, request, send as say } from "./wire.ts";
 import type { Focus, Kind, Point, Rect } from "./world.ts";
 
-export type Until = "need" | "marked" | "page";
+// control: the user took it by themself
+export type Until = "need" | "marked" | "page" | "control";
 
 type Secret = "password" | "code" | null;
 
@@ -24,6 +26,7 @@ const UNSEEN_MS = 1000;
 const WATCHED_MS = 30e3;
 const SETTLED_MS = 2000;
 const LONGEST_MS = 12 * 3600e3;
+const LEFT_MS = 10 * 60e3;
 const PUT_MS = 250;
 const CROP_MS = 300;
 const TELL_AGAIN_MS = 60e3;
@@ -78,6 +81,7 @@ export class Hand {
   private over = false;
   private finishing = false;
   shows_dialogs = false;
+  refused: boolean;
   private wake: () => void = () => {};
 
   private seen: Look | null = null;
@@ -124,10 +128,13 @@ export class Hand {
   private user = "";
   private password: { origin: string; value: string } | null = null;
 
-  constructor(private readonly owner: Owner, readonly why: string, readonly until: Until, private readonly scale: () => number, public full: boolean, public save: boolean, private again = false) {}
+  constructor(private readonly owner: Owner, readonly why: string, readonly until: Until, private readonly scale: () => number, public full: boolean, public save: boolean, private again = false) {
+    this.refused = again;
+  }
 
   async open(): Promise<string | null> {
     unbind(this.owner);
+    this.owner.watch?.end();
     const no = await this.look().catch(String);
     if (no !== null) {
       await this.end();
@@ -178,7 +185,7 @@ export class Hand {
     this.learns(seen, began);
     this.saw_all_typed(presses) && this.notice(seen);
     frames_of(tab).forEach((frame) => void inside(frame, "watch", 2 * UNSEEN_MS).catch(() => {}));
-    const left = { need: seen.need !== null, marked: seen.marked !== null, page: true }[this.until];
+    const left = { need: seen.need !== null, marked: seen.marked !== null, page: true, control: true }[this.until];
     if (left || !seen.ready || this.url !== seen.url) {
       this.calm = Date.now();
     }
@@ -196,6 +203,10 @@ export class Hand {
     }
     if (Date.now() - this.since > LONGEST_MS) {
       await this.finish("The user didn't do it in " + LONGEST_MS / 3600e3 + " hours.", false);
+      return null;
+    }
+    if (this.until === "control" && Date.now() - Math.max(this.since, this.watched) > LEFT_MS) {
+      await this.finish("The user left the page.", false);
       return null;
     }
     await this.crop(tab.session, seen);
@@ -350,7 +361,7 @@ export class Hand {
     });
     const can_save = seen.fields.some((f) => f.kind === "password" && Passwords.safe(f.origin));
     const card: Card = {
-      key: this.key, title: masked((kind === undefined ? "Needs you on " : TITLES[kind]) + site).slice(0, 200), waits: true,
+      key: this.key, title: masked((this.until === "control" ? "You have " : kind === undefined ? "Needs you on " : TITLES[kind]) + site).slice(0, 200), waits: this.until !== "control", folded: false,
       blocks: [
         { $: "text", text: masked(this.why) + (this.again ? "\n\nThe page was opened again, so what was typed before is gone." : "") + (this.run.lost && spots.length > 0 ? "\n\nWhat you type now goes nowhere. Choose a field to go on." : "") },
         ...(this.question === null ? [] : [
@@ -360,7 +371,7 @@ export class Hand {
         { $: "live", width: region.w, height: region.h, takes: ["tap", "drag", "scroll", ...(kind === "captcha" && spots.length === 0 && !this.full ? [] : ["text" as const, "key" as const])], spots, ...(this.run_seen === undefined ? {} : { run: this.run_seen }) },
         { $: "buttons", buttons: [
           ...(can_save || this.save ? [{ action: "save", label: this.save ? "Password will be saved" : "Save password", look: "plain" as const }] : []),
-          ...(this.until === "page" ? [] : [{ action: "full", label: this.full ? "Show only this part" : "Open full page", look: "plain" as const }]),
+          ...(this.whole() ? [] : [{ action: "full", label: this.full ? "Show only this part" : "Open full page", look: "plain" as const }]),
           { action: "back", label: "Hand back", look: "plain" },
         ] },
       ],
@@ -715,15 +726,23 @@ export class Hand {
       frames_of(tab).forEach((frame) => void inside(frame, "wipe").catch(() => {}));
     }
     await this.end();
-    const saved = gone || this.until === "page" ? await this.keep() : "";
+    const saved = gone || this.whole() ? await this.keep() : "";
     void keep_signed_in().catch(() => {});
     const now = owner.tab === null ? "" : " The page is now at " + brief(seen?.url ?? "", URL_MOST) + ".";
-    void tell(owner, masked(what + saved + now + " Read it to see how it went, and go on."));
+    if (this.until === "control" && !this.refused) {
+      owner.said.push(masked("The user had the page for a while: it may be elsewhere now, and the old refs are gone." + saved));
+    } else {
+      void tell(owner, masked(what + saved + now + " Read it to see how it went, and go on."));
+    }
   }
 
   async taken(): Promise<void> {
     await this.end();
     this.seen?.need === null && await this.keep();
+  }
+
+  private whole(): boolean {
+    return this.until === "page" || this.until === "control";
   }
 
   private async keep(): Promise<string> {
@@ -745,9 +764,11 @@ export class Hand {
     this.question?.answer(false);
     this.owner.hand = null;
     this.owner.at = Date.now();
+    this.owner.where = "";
     remember();
     await this.leave();
     await request({ $: "uncard", card: this.key });
+    Watch.show(this.owner);
   }
 }
 

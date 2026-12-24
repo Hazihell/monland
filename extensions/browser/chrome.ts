@@ -36,7 +36,7 @@ const DOWNLOADS: Record<string, { at: string; sha256: string; program: string }>
 
 const OWN = DOWNLOADS[process.platform + "-" + process.arch] as typeof DOWNLOADS[string] | undefined;
 
-export type Chrome = { cdp: Cdp; port: number; stop: () => Promise<void>; keep: () => Promise<void> };
+export type Chrome = { cdp: Cdp; url: string; stop: () => Promise<void>; keep: () => Promise<void> };
 
 function own_program(): string | null {
   return OWN === undefined ? null : path.resolve(NOBACKUP, "chrome-" + VERSION, "chrome-" + OWN.at, OWN.program);
@@ -203,9 +203,9 @@ export async function start(file: string, mon: MonId, on: (event: Event) => void
   const jar = await cookies(cdp, vault, path.join(NOBACKUP, "sign-ins-" + kind));
   return {
     cdp,
-    port  : Number(new URL(url).port),
-    keep  : jar,
-    stop  : async () => {
+    url,
+    keep : jar,
+    stop : async () => {
       await jar();
       cdp.tell("Browser.close");
       await Promise.race([p.exited, Bun.sleep(STOP_MS)]);

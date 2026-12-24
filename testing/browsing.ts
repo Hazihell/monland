@@ -134,6 +134,7 @@ export function pages() {
         case "/cart": return PAGE("Cart", "<h2>Buy</h2><div id=r><button onclick=\"setTimeout(()=>n.textContent='Added to cart',400)\">Buy</button></div><button onclick=\"n.textContent='Bought'\">Buy now</button><button onclick=\"r.innerHTML='<button onclick=&quot;n.textContent=1&quot;>Buy</button>'\">Turn</button><button>More</button><button onclick=\"n.textContent='the second'\">More</button><label>Agree<input type=checkbox></label><label>Due<input type=date id=due></label><label>City<input id=city></label><p id=n></p><p>" + "Long text of a page. ".repeat(300) + "</p><a href=/home>Go home</a><script>onresize=()=>{};city.onchange=()=>n.textContent=due.value+' '+city.value</script>");
         case "/broken": return PAGE("Broken", "<script>console.error('no lamp',{id:7});console.error('no lamp',{id:7});console.log('fine');fetch('http://127.0.0.1:1/lamp').catch(()=>{});setTimeout(()=>{throw new Error('boom')})</script><a href=/home>Go home</a>");
         case "/sized": return PAGE("Sized", "<style>body{margin:0;padding:0}</style><p id=w></p><button style='width:200px;height:40px;margin:0'>Wide</button><div style='height:1500px'></div><script>w.textContent=[innerWidth,matchMedia('(pointer:coarse)').matches?'finger':'mouse','ontouchstart' in window].join(' ')</script>");
+        case "/listens": return PAGE("Listens", "<label>Name<input id=name></label><a href=/home target=_blank>Elsewhere</a><script>let n=0;class Told extends Error{};Object.defineProperty(Told.prototype,'stack',{get(){n++;return ''}});setInterval(()=>{const e=new Told();delete e.stack;console.debug(e)},50);setInterval(()=>fetch('/did?tap='+n),100)</script>");
         case "/slider": return PAGE("Check", SLIDER);
         case "/moving": return PAGE("News", MOVING);
         case "/framed": return PAGE("Framed", "<h1>Pay with Example</h1><iframe src='http://localhost:" + server.port + "/login?then=/done' style='width:420px;height:420px;border:0'></iframe>");
@@ -233,6 +234,7 @@ type Told = { mon: string; submon?: string; text: string };
 
 export class Browser {
   readonly cards = new Map<string, { mon: string; card: Card }>();
+  readonly folded = new Map<string, { mon: string; card: Card }>();
   readonly told: Told[] = [];
   readonly heard: string[] = [];
   notice: string | null = null;
@@ -286,11 +288,12 @@ export class Browser {
         this.calls.get(msg.id)?.(msg.out);
         return;
       case "card":
-        this.cards.set(msg.card.key, { mon: msg.mon, card: msg.card });
+        (msg.card.folded ? this.folded : this.cards).set(msg.card.key, { mon: msg.mon, card: msg.card });
         answer(msg.id, { ok: true });
         return;
       case "uncard":
         this.cards.delete(msg.card);
+        this.folded.delete(msg.card);
         answer(msg.id, { ok: true });
         return;
       case "tell":
@@ -323,6 +326,10 @@ export class Browser {
     this.calls.set(id, resolve);
     this.send({ $: "call", id, tool, input, mon, submon, folders } as ToExtension);
     return await promise;
+  }
+
+  watched(mon = "a"): Card | undefined {
+    return [...this.folded.values()].find((x) => x.mon === mon)?.card;
   }
 
   card(): Card {

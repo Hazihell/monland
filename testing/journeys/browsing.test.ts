@@ -82,6 +82,34 @@ test.concurrent("a mon reaches a sign-in, the user does it in the chat on a phon
   await site.stop();
 }, 60000);
 
+test.concurrent("a user on a phone opens the line of what the mon browses, takes control of the page, types in it and hands it back, and the mon reads what they typed", async () => {
+  const [k, site, t] = [await Monland.up(), pages(), tag()];
+  await up(k);
+  const page = await phone(k);
+  await does(t, ["open", { url: site.at + "/listens" }]);
+  await k.tell(t);
+  const host = new URL(site.at).host;
+  const line = page.getByRole("button", { name: "Browsing " + host });
+  await line.waitFor();
+  await line.tap();
+  const watched = page.getByRole("group", { name: "Browsing " + host, exact: true });
+  await watched.locator("img").waitFor();
+  expect(await watched.getByRole("textbox").count()).toBe(0);
+  await watched.getByRole("button", { name: "Take control" }).tap();
+  const card = page.getByRole("group", { name: "You have " + host, exact: true });
+  await card.locator("img").waitFor();
+  await line.waitFor({ state: "detached" });
+  await type(card, "Name", "Ann Example");
+  await card.getByRole("button", { name: "Hand back" }).tap();
+  await card.waitFor({ state: "detached" });
+  await line.waitFor();
+  await does(t + ": go on", ["read", {}]);
+  await k.tell(t + ": go on");
+  await until("what the user typed", async () => (await texts(k)).some((text) => text.includes("Ann Example") && text.includes("The user had the page for a while")));
+  await k.kill();
+  await site.stop();
+});
+
 test.concurrent("the built program's browser works for two mons at once, and an open card is the same on two screens and there again after a restart", async () => {
   const [k, site, t] = [await Monland.up(), pages(), tag()];
   await k.kill();

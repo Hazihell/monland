@@ -4,7 +4,9 @@ import type { ToExtension } from "../../protocol/extension.ts";
 import { rect_of, type Evaluated, type Event, type Tree } from "./cdp.ts";
 import { end_leftovers, RUN, start, type Chrome } from "./chrome.ts";
 import { Downloads, NOBACKUP, type Picker } from "./files.ts";
+import { Gate } from "./gate.ts";
 import type { Hand, Until } from "./hand.ts";
+import type { Watch } from "./watch.ts";
 import { brief, masked } from "./secrets.ts";
 import { log } from "./wire.ts";
 import { source, WORLD, type Field, type Kind, type Point, type Rect, type Scan, type World } from "./world.ts";
@@ -19,7 +21,7 @@ export type Tab = { target: string; session: string; opener: string | null; owne
 
 export type Owner = {
   name: string; mon: MonId; submon: SubmonId | undefined; tabs: Tab[]; tab: Tab | null; last: string | null; at: number;
-  turn: Promise<unknown>; hand: Hand | null; bound: string; agents: number; width: number | null; where: string; accept: boolean; picker: Picker | null; said: string[];
+  turn: Promise<unknown>; hand: Hand | null; watch: Watch | null; bound: string; agents: number; width: number | null; where: string; accept: boolean; picker: Picker | null; said: string[];
 };
 
 export type Placed = Field & { frame: Frame; origin: string };
@@ -47,12 +49,13 @@ const CAST = new Map<string, (event: Extract<Event, { method: "Page.screencastFr
 
 let starts: Promise<void> | null = null;
 let chrome: Chrome | null = null;
+let gate: Gate | null = null;
 let frames = 0;
 let nowhere: Promise<string> | null = null;
 
 export function owner_of(mon: MonId, submon?: SubmonId): Owner {
   const key = mon + (submon === undefined ? "" : "/" + submon);
-  const owner = OWNERS.get(key) ?? { name: "o" + OWNERS.size, mon, submon, tabs: [], tab: null, last: null, at: 0, turn: Promise.resolve(), hand: null, bound: "", agents: 0, width: null, where: "", accept: false, picker: null, said: [] };
+  const owner = OWNERS.get(key) ?? { name: "o" + OWNERS.size, mon, submon, tabs: [], tab: null, last: null, at: 0, turn: Promise.resolve(), hand: null, watch: null, bound: "", agents: 0, width: null, where: "", accept: false, picker: null, said: [] };
   OWNERS.set(key, owner);
   owner.at = Date.now();
   return owner;
@@ -93,6 +96,7 @@ export function remembered(): Array<{ owner: Owner; hand: Saved["hand"] }> {
 export async function browser(file: string, mon: MonId, over: () => void): Promise<void> {
   starts ??= (async () => {
     const it = chrome = await start(file, mon, (event) => void hear(event).catch((err: unknown) => log(String(err))));
+    gate = new Gate(it.url, (name, target) => owners().some((o) => o.name === name && o.tabs.some((t) => t.target === target)));
     void it.cdp.over.then(() => {
       if (chrome === it) {
         lost();
@@ -115,10 +119,12 @@ function up(): Chrome {
 }
 
 function lost(): void {
-  [starts, chrome, nowhere] = [null, null, null];
+  gate?.end();
+  [starts, chrome, gate, nowhere] = [null, null, null, null];
   for (const o of OWNERS.values()) {
     unbind(o);
     Object.assign(o, { tabs: [], tab: null });
+    o.watch?.end();
   }
   Downloads.none_left();
   SESSIONS.clear();
@@ -170,11 +176,11 @@ async function hear(event: Event): Promise<void> {
       const outer = from === undefined ? undefined : SESSIONS.get(from);
       const tab = outer?.tab ?? { target: targetId, session: sessionId, opener: openerId ?? null, owner: null, loads: false, crashed_at: 0, alone: false };
       SESSIONS.set(sessionId, { id: sessionId, tab, parent: from ?? null, root: targetId });
-      const { cdp, port } = up();
+      const { cdp, url } = up();
       const first: Array<[string, object?]> = [
         ["Page.enable"], ["DOM.enable"],
         // a page of Chrome's own port is a console into every tab
-        ["Fetch.enable", { patterns: ["http", "https", "ws"].map((scheme) => ({ urlPattern: scheme + "://*:" + port + "/*" })) }],
+        ["Fetch.enable", { patterns: ["http", "https", "ws"].map((scheme) => ({ urlPattern: scheme + "://*:" + new URL(url).port + "/*" })) }],
         ["Page.addScriptToEvaluateOnNewDocument", { source: source(), worldName: WORLD, runImmediately: true }],
         // its window would hold the page until someone closes it
         ["Page.addScriptToEvaluateOnNewDocument", { source: "window.print = () => {}" }],
@@ -289,6 +295,7 @@ function drop_session(id: string): void {
     if (owner !== null) {
       owner.tabs = owner.tabs.filter((t) => t !== gone.tab);
       owner.tab = owner.tab === gone.tab ? owner.tabs.at(-1) ?? null : owner.tab;
+      owner.tab === null && owner.watch?.end();
     }
   }
 }
@@ -312,6 +319,7 @@ function take(owner: Owner, tab: Tab): void {
   tab.owner = owner;
   owner.tabs.push(tab);
   owner.tab = tab;
+  gate?.owned(owner.name, tab.target);
   owner.width === null || void fit(tab).catch(() => {});
 }
 
@@ -453,7 +461,7 @@ async function ran(owner: Owner, args: string[]): Promise<string> {
   const home = path.resolve(NOBACKUP, "agent");
   fs.mkdirSync(home, { recursive: true, mode: 0o700 });
   const env = { ...process.env, HOME: home, USERPROFILE: home, AGENT_BROWSER_SOCKET_DIR: RUN, AGENT_BROWSER_NO_VERSION_CHECK: "1", AGENT_BROWSER_NO_WEBMCP: "1", AGENT_BROWSER_NO_AUTO_DIALOG: "1" };
-  const p = Bun.spawn([AGENT, "--cdp", String(up().port), "--pin-tab", "--session", owner.name, ...args], { env, stdin: "ignore", stdout: "pipe", stderr: "pipe", timeout: STEP_MS, windowsHide: true });
+  const p = Bun.spawn([AGENT, "--cdp", gate?.url(owner.name) ?? "", "--pin-tab", "--session", owner.name, ...args], { env, stdin: "ignore", stdout: "pipe", stderr: "pipe", timeout: STEP_MS, windowsHide: true });
   const [out, err] = await Promise.all([new Response(p.stdout).text(), new Response(p.stderr).text()]);
   if (await p.exited !== 0) {
     throw new Error(err.replace(/^\s*✗ ?/, "").trim() || "it took over " + STEP_MS / 1e3 + " s");

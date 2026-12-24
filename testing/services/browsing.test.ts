@@ -54,6 +54,71 @@ test.concurrent("a mon acts by words: an exact name wins, words that fit more do
   expect(await says("click", { on: "Go home" })).toEqual(['Clicked the link "Go home".\n' + site.at + '/home "Home"', false]);
 });
 
+test.concurrent("a user watches a mon's tab on a folded card that notifies no one: a picture comes only when asked for, follows the mon to another tab, and the card goes with the tabs", async () => {
+  const site = pages();
+  await using b = await Browser.up();
+  await Promise.all([b.call("open", { url: site.at + "/form" }), b.call("open", { url: site.at + "/home" }, "b")]);
+  await until("a card for each mon", () => b.folded.size === 2);
+  const { host } = new URL(site.at);
+  expect(b.watched()).toMatchObject({ title: "Browsing " + host, waits: false, blocks: [{ $: "live", takes: [] }, { $: "buttons" }] });
+  await Bun.sleep(300);
+  expect(b.frames.size).toBe(0);
+  const key = b.watched()?.key ?? "";
+  b.send({ $: "next", card: key });
+  await until("a picture", () => b.frames.has(key));
+  await Bun.sleep(300);
+  const before = b.frames.get(key) ?? 0;
+  await b.call("click", { on: "Home in a new tab" });
+  await until("a picture of the new tab", () => (b.frames.get(key) ?? 0) > before);
+  expect([...b.frames.keys()]).toEqual([key]);
+  await b.call("tabs", { close: 2 });
+  await b.call("tabs", { close: 1 });
+  await until("the card gone", () => b.watched() === undefined);
+  expect(b.told).toEqual([]);
+}, 30000);
+
+test.concurrent("a user takes a mon's page and hands it back: no page hears a driver meanwhile, the mon can do nothing on it, and is told once it was refused, else in its next answer", async () => {
+  const site = pages();
+  await using b = await Browser.up();
+  await b.call("open", { url: site.at + "/listens" });
+  await b.call("open", { url: site.at + "/home" }, "b");
+  const heard_in_a_second = async () => {
+    await Bun.sleep(300);
+    const before = Number(site.did.at(-1));
+    await Bun.sleep(1000);
+    return Number(site.did.at(-1)) - before;
+  };
+  expect(await heard_in_a_second()).toBeGreaterThan(10);
+  const take = async () => {
+    await until("the watch card", () => b.watched() !== undefined);
+    b.send({ $: "act", card: b.watched()?.key ?? "", action: "control", values: {} });
+    await until("the user has it", () => b.cards.size === 1);
+    await b.sees();
+  };
+  await take();
+  expect(b.card()).toMatchObject({ title: "You have " + new URL(site.at).host, waits: false });
+  expect(b.watched()).toBeUndefined();
+  await b.types("Name", "Ann Example");
+  await b.call("read", {}, "b");
+  expect(await heard_in_a_second()).toBe(0);
+  b.act("back");
+  await until("the page back", () => b.cards.size === 0);
+  expect(b.told).toEqual([]);
+  const { text } = await b.call("read");
+  expect(text).toContain("The user had the page for a while");
+  expect(text).toContain("Ann Example");
+
+  await take();
+  for (const [tool, input] of [["read", {}], ["open", { url: site.at + "/home" }], ["tabs", {}]] as const) {
+    expect([tool, await b.call(tool, input)]).toEqual([tool, { text: "needs_user: the user has your tab now. End your turn: you are told when they are done.", fail: true }]);
+  }
+  b.act("back");
+  await until("the mon told", () => b.told.length === 1);
+  expect(b.told[0].text).toStartWith("The user handed the page back.");
+  await b.call("read");
+  expect(await heard_in_a_second()).toBeGreaterThan(10);
+}, 30000);
+
 test.concurrent("a ref whose element is gone says so and lands on nothing else: put again by the page, or of the browser before a hand-over", async () => {
   const site = pages();
   await using b = await Browser.up();

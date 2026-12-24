@@ -13,21 +13,19 @@ export function relayed(before: (said: Said) => Promise<void>) {
   const waits = new Map<number, (result: unknown) => void>();
   const heard: Reply[] = [];
   let own: Promise<WebSocket> | null = null;
-  const server = Bun.serve<{ to: string; extension: boolean; up: WebSocket | null; turn: Promise<void> }>({
+  let first = true;
+  const server = Bun.serve<{ extension: boolean; up: WebSocket | null; turn: Promise<void> }>({
     port: 0, hostname: "127.0.0.1",
-    fetch: async (req, self) => {
-      const { pathname } = new URL(req.url);
-      const [, port, rest] = /^\/(\d+)(\/.*)$/.exec(pathname) ?? [];
-      at = port === undefined ? at : "ws://127.0.0.1:" + port + rest;
-      const chrome_at = "127.0.0.1:" + new URL(at).port;
-      if (self.upgrade(req, { data: { to: port === undefined ? "ws://" + chrome_at + pathname : at, extension: port !== undefined, up: null, turn: Promise.resolve() } })) {
-        return undefined;
-      }
-      return new Response(await (await fetch("http://" + chrome_at + pathname)).text());
+    fetch: (req, self) => {
+      const [, port, rest] = /^\/(\d+)(\/.*)$/.exec(new URL(req.url).pathname) ?? [];
+      at = "ws://127.0.0.1:" + port + rest;
+      const extension = first;
+      first = false;
+      return self.upgrade(req, { data: { extension, up: null, turn: Promise.resolve() } }) ? undefined : new Response(null, { status: 400 });
     },
     websocket: {
       open: (ws) => {
-        ws.data.turn = opened(ws.data.to).then((up) => {
+        ws.data.turn = opened(at).then((up) => {
           up.onmessage = ({ data }) => void ws.send(String(data));
           up.onclose = () => ws.close();
           ws.data.up = up;

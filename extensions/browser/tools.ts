@@ -10,6 +10,7 @@ import { Passwords } from "./passwords.ts";
 import { brief, masked, URL_MOST } from "./secrets.ts";
 import { agent, browser, close, dots, drawn, fit, in_turn, inside, keep_signed_in, look, new_tab, owner_of, owners, remember, secrets_in, send, settled, takes_files, top_of, type Look, type Owner } from "./tabs.ts";
 import { box_of, listed, picked, raw, said_of, snapshot, things, Unclear, with_words, type Thing } from "./things.ts";
+import { Watch } from "./watch.ts";
 import { log, request } from "./wire.ts";
 import type { Kind } from "./world.ts";
 
@@ -383,10 +384,17 @@ export async function called(call: Call): Promise<Out> {
   const owner = owner_of(mon, submon);
   const takes = tool === "open" || tool === "tabs";
   try {
-    if (owner.hand !== null && !takes) {
-      return { text: "needs_user: the user has your tab now. End your turn: you are told when they are done. To take it back, open a page.", fail: true };
-    }
-    const out = await in_turn(owner, () => TOOLS[tool](owner, input, call).finally(() => (owner.at = Date.now())));
+    const out = await in_turn(owner, async () => {
+      const { hand } = owner;
+      if (hand !== null && (!takes || hand.until === "control")) {
+        hand.refused = true;
+        return fail("needs_user: the user has your tab now. End your turn: you are told when they are done." + (hand.until === "control" ? "" : " To take it back, open a page."));
+      }
+      return await TOOLS[tool](owner, input, call).finally(() => {
+        owner.at = Date.now();
+        Watch.show(owner);
+      });
+    });
     return { ...out, text: masked(out.text) };
   } catch (err) {
     const why = err instanceof Error ? err.message : String(err);
@@ -395,6 +403,13 @@ export async function called(call: Call): Promise<Out> {
     }
     return fail(masked(why === "the browser closed" ? "The browser closed during this. It starts again at your next call, on the same page." : why));
   }
+}
+
+export async function control(owner: Owner): Promise<void> {
+  await in_turn(owner, async () => {
+    const no = owner.tab === null || owner.hand !== null ? null : await give(owner, "Your mon does nothing on this page until you hand it back.", "control", true, false, false);
+    no === null || log("the user couldn't take the page: " + no);
+  });
 }
 
 export async function revive(from: Array<{ owner: Owner; hand: Handed }> = owners().flatMap((owner) => (owner.hand === null ? [] : [{ owner, hand: owner.hand }]))): Promise<void> {
@@ -410,7 +425,7 @@ export async function revive(from: Array<{ owner: Owner; hand: Handed }> = owner
       await in_turn(owner, async () => {
         await ready(owner);
         const until = hand.until === "marked" ? "page" : hand.until;
-        const no = await give(owner, hand.why, until, hand.full || until === "page", hand.save, true);
+        const no = await give(owner, hand.why, until, hand.full || until === "page" || until === "control", hand.save, true);
         if (no !== null) {
           throw new Error(no);
         }

@@ -4,7 +4,7 @@ import { Download } from "./download.ts";
 import { Downloads } from "./files.ts";
 import { Passwords } from "./passwords.ts";
 import { owners, remembered, stop, sweep } from "./tabs.ts";
-import { called, revive, set } from "./tools.ts";
+import { called, control, revive, set } from "./tools.ts";
 import { answered, log, send } from "./wire.ts";
 
 const SWEEP_MS = 60e3;
@@ -44,11 +44,17 @@ async function heard(msg: ToExtension): Promise<void> {
     case "call":
       send({ $: "result", id: msg.id, out: await called(msg) });
       return;
-    case "act":
+    case "act": {
+      const watched = owners().find((o) => o.watch?.is(msg.card));
+      if (watched !== undefined) {
+        await control(watched);
+        return;
+      }
       await (Download.is(msg.card) ? Download.act(msg.action) : owners().find((o) => o.hand?.is(msg.card))?.hand?.act(msg.action));
       return;
+    }
     case "next":
-      owners().find((o) => o.hand?.is(msg.card))?.hand?.next();
+      owners().forEach((o) => (o.hand?.is(msg.card) ? o.hand.next() : o.watch?.is(msg.card) && o.watch.next()));
       return;
     case "input":
       owners().find((o) => o.hand?.is(msg.card))?.hand?.input(msg.n, msg.inputs);
