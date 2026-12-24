@@ -55,7 +55,7 @@ function copied(world: World, by_user: string): Part {
 
   const about = [...document.querySelectorAll("meta[property],meta[itemprop],meta[name=description]")].map((el): Copied => ["meta", attributes(el), []]);
   const empty = document.body === null || (window !== top && (innerWidth < FRAME_LEAST || innerHeight < FRAME_LEAST));
-  return { url: location.href, title: document.title, head: [...about, ...data(document)], body: ["body", empty ? [] : attributes(document.body), empty ? [] : nodes(document.body.childNodes)], fields, typed };
+  return { url: location.href, title: document.title, head: [...about, ...data(document)], body: (empty ? undefined : node(document.body)[0]) ?? ["body", [], []], fields, typed };
 }
 
 function built(parts: Array<Omit<Part, "fields" | "typed">>, policy: string): void {

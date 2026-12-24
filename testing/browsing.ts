@@ -198,6 +198,7 @@ export function pages() {
         case "/anew": return PAGE("Anew", "<form onsubmit='return false'><label>Name<input id=n></label></form><script>const draws=(old)=>{const el=old.cloneNode();el.value=old.value;el.oninput=()=>draws(el);old.replaceWith(el);el.focus()};n.oninput=()=>draws(n)</script>");
         case "/both": return PAGE("Both", "<table role=grid><tr><td role=gridcell><label>Name<input></label> <label>Password<input id=p type=password></label></td></tr></table><button onclick=\"p.type='text'\">Show</button>");
         case "/rich": return PAGE("Rich", "<div contenteditable aria-label=Search id=s style='border:1px solid;min-height:20px'></div><button onclick=\"s.focus();document.execCommand('insertText',false,'Kind regards')\">Sign it</button><p>Blue lamp</p><p>Red lamp</p>");
+        case "/letter": return PAGE("Letter", "<iframe style='width:300px;height:100px' srcdoc='<body contenteditable aria-label=Letter><p><br></p></body>'></iframe>");
         case "/widget": return PAGE("Widget", "<script>example.init(\"[\\x22ainput\\x22]\")</script><p>widget</p>");
         case "/search": return PAGE("Search", "<label for=q>Look for anything we sell</label><input id=q placeholder='Search lamps, brands and more'><button>Search</button><button onclick=\"n.textContent='sent'\">Send</button><p id=n></p>");
         case "/slow":

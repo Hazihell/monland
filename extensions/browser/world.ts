@@ -7,7 +7,7 @@ export type Field = {
   by: Who | null;
 };
 
-export type Who = "user" | "mon";
+type Who = "user" | "mon";
 
 export type Typed = { label: string; value: string; rect: Rect; readable: boolean; pieces: string[] };
 

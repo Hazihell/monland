@@ -1505,6 +1505,15 @@ test.concurrent("a search a person typed in rich text hides that box and not the
   expect(by_hand.match(/lamp/g)?.length).toBe(2);
 });
 
+test.concurrent("a letter a person typed in a frame that is all one rich text is not read out", async () => {
+  const site = pages();
+  await using b = await Browser.up();
+  await b.call("open", { url: site.at + "/letter" });
+  await hands_over(b, { Letter: "Blue-Zebra9" });
+  const text = await reads(b, "section");
+  expect([text.match(/\[filled by the user\]/g)?.length, text.includes("Zebra")]).toEqual([2, false]);
+});
+
 test.concurrent("a key a mon adds to what a person typed shows none of it, in another site's frame too", async () => {
   const site = pages();
   await using b = await Browser.up({ settings: { program: chrome("--site-per-process") } });
