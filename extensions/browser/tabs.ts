@@ -235,9 +235,12 @@ async function crashed(id: string): Promise<void> {
   }
   tab.crashed_at = Date.now();
   frames_of(tab).forEach((f) => FRAMES.delete(f.id));
-  await send(id, "Page.reload");
+  tab.loads = true;
   tab.owner?.said.push("The page crashed and was loaded again: what was typed before is gone, and so are the old refs.");
   tab.owner?.hand?.starts_over();
+  const { entries, currentIndex } = await send(id, "Page.getNavigationHistory");
+  // a reload would send a form a second time
+  up().cdp.tell("Page.navigate", { url: entries[currentIndex].url }, id);
 }
 
 function drop_session(id: string): void {

@@ -484,6 +484,10 @@ test.concurrent("Tab goes to the page, which knows where its focus is, and leave
   }
   await page.keyboard.press("Tab");
   expect(await in_picture()).toBe(false);
+  for (let k = 0; k < 2; k++) {
+    await page.keyboard.press("Shift+Tab");
+    expect(await in_picture()).toBe(true);
+  }
 
   await field("Street").click();
   for (let k = 0; k < 4; k++) {
@@ -493,8 +497,8 @@ test.concurrent("Tab goes to the page, which knows where its focus is, and leave
   await k.kill();
 });
 
-test.concurrent("after a Tab that didn't reach the server, what is typed goes to no field until the page's own is known again", async () => {
-  const { k, page, run, show, field, typed } = await fielded(DESK);
+test.concurrent("after a Tab that didn't reach the server, what is typed goes to no field until the user goes to one or presses it again", async () => {
+  const { k, page, show, field, typed } = await fielded(DESK);
   await show("Street", ["Name", "Street", "Password"]);
   await field("Street").click();
   await page.keyboard.type("5");
@@ -506,10 +510,21 @@ test.concurrent("after a Tab that didn't reach the server, what is typed goes to
   const all = await typed(2);
   expect(all[0]).toBe("5 in Street");
   expect(all[1]).toMatch(/^x in (?!Name|Street|Password)/);
-  await show("Street", ["Name", "Street", "Password"], run());
+  await show("Street", ["Name", "Street", "Password"]);
   await Bun.sleep(1300);
   await page.keyboard.type("6");
-  expect((await typed(3))[1]).toMatch(/^x6 in .*,Street$/);
+  expect((await typed(3))[1]).toMatch(/^x6 in (?!.*(Name|Street|Password))/);
+  await page.keyboard.press("Tab");
+  await page.keyboard.type("7");
+  expect((await typed(5))[0]).toBe("5Tab7 in Street");
+
+  await page.route("**/input", (route) => route.abort(), { times: 1 });
+  await page.keyboard.press("Enter");
+  await until("the error again", async () => await page.getByText("Can't reach the server.").count() > 0);
+  await field("Name").click();
+  await page.keyboard.type("8");
+  await page.keyboard.press("Enter");
+  expect((await typed(7)).at(-1)).toBe("8Enter in Name");
   await k.kill();
 });
 

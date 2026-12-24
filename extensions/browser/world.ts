@@ -38,9 +38,9 @@ function injected(): World {
   const FIELD = "input,textarea,select,[contenteditable=''],[contenteditable=true]";
   const PRESS = "button,input[type=submit],input[type=button],input[type=image],[role=button]";
   const TOUCH = FIELD + "," + PRESS + ",a,label,summary,iframe,canvas,[role=checkbox],[role=link],[role=slider],[role=radio],[onclick],[tabindex],[draggable=true]";
-  const CODE = /one-?time|otp|2fa|mfa|\btan\b|pass-?code|(verification|security|auth\w*|sms|login|access|confirm\w*)[-_ ]?code|\bcode\b|\bpin\b|\b[4-8][- ]?digit\b|\bdigits?\b|\bnumber\b.{0,30}\b(app|authenticator)\b/i;
+  const CODE = /one-?time|otp|2fa|mfa|\btan\b|pass-?code|(verification|security|auth\w*|sms|login|access|confirm\w*)[-_ ]?code|\bcode\b|\bpin\b|\b[4-8][- ]?(digit|number)s?\b|\bdigits?\b|\bnumbers?\b.{0,30}\b(app|authenticator)\b/i;
   const NO_CODE = /zip|postal|post-?code|promo|coupon|discount|voucher|gift|country|area|card|cvv|cvc|invite|referral/i;
-  const OTHER_CODE = /\b(postal|post|country|area|card|gift|promo|discount|qr|project|cost|item|product|job|(?<!one[- ]?)time|pay|task|charge|department|activity)[-_\s]?(codes?|numbers?)\b/gi;
+  const OTHER_CODE = /\b(postal|post|country|area|card|gift|promo|discount|qr|project|cost|item|product|job|(?<!one[- ]?)time|pay|task|charge|department|activity)[-_ ]?(codes?|numbers?)\b(?![^/]{0,20}\b(app|phone|authenticator|text|message|sms|e-?mail)\b)/gi;
   const APPROVE = /passkey|security key|two[- ]?(factor|step)|(approve|confirm|tap|check|open)\b.{0,60}\b(phone|device|authenticator|app)\b/i;
   const SOLVED = "[name$='captcha-response'],[name='cf-turnstile-response']";
   const KEEP_MS = 3000;
@@ -105,13 +105,15 @@ function injected(): World {
     return [el.getAttribute("aria-label"), by, labels, el.getAttribute("placeholder"), el.getAttribute("name"), "Field"].map((x) => (x ?? "").replace(/\s+/g, " ").trim()).find((x) => x !== "")?.slice(0, 100) ?? "";
   };
   const value_of = (el: Element): string => (el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement ? el.value : el instanceof HTMLSelectElement ? "" : el.textContent);
+  const says_code = (text: string): boolean =>
+    CODE.test(text.normalize("NFKC").replaceAll("\u00ad", "").replace(/[\u2010-\u2015\u2212]/g, "-").replace(/\s+/g, " ").replace(OTHER_CODE, ""));
   const is_box = (el: Element): boolean => el instanceof HTMLInputElement && (el.maxLength === 1 || row.has(el));
   const is_code = (el: Element, boxes: number): boolean => {
     if (!(el instanceof HTMLInputElement) || !["text", "tel", "number", "password", ""].includes(el.type)) {
       return false;
     }
     const names = [el.name, el.id, el.placeholder, label_of(el)].join(" ").replace(/([a-z])([A-Z])/g, "$1 $2").replaceAll("_", " ");
-    return el.autocomplete.includes("one-time-code") || (is_box(el) && boxes >= BOXES) || (CODE.test(names.replace(OTHER_CODE, "")) && !NO_CODE.test(names));
+    return el.autocomplete.includes("one-time-code") || (is_box(el) && boxes >= BOXES) || (says_code(names) && !NO_CODE.test(names));
   };
 
   const form_around = (els: Element[]): Element => {
@@ -122,13 +124,21 @@ function injected(): World {
     }
     return at ?? document.body;
   };
-  const words_in = (outer: Element): string => {
+  const words_in = (outer: Element, but = "script,style"): string => {
     const texts = document.createTreeWalker(outer, NodeFilter.SHOW_TEXT);
     let words = "";
     while (texts.nextNode() !== null) {
-      words += texts.currentNode.parentElement?.closest("script,style") === null ? " " + texts.currentNode.nodeValue : "";
+      words += texts.currentNode.parentElement?.closest(but) === null ? " / " + texts.currentNode.nodeValue : "";
     }
     return words;
+  };
+  const words_about = (els: Element[]): string => {
+    let outer = form_around(els);
+    const own = words_in(outer);
+    while (outer.parentElement !== null && !/\w/.test(words_in(outer, "script,style," + PRESS))) {
+      outer = outer.parentElement;
+    }
+    return own + words_in(outer);
   };
   const rows_of = (inputs: Element[]): Element[][] => {
     const in_line = Map.groupBy(inputs.filter((el) => el instanceof HTMLInputElement && (el.maxLength < 2 || el.maxLength >= BOXES + 2)), (el) => {
@@ -136,15 +146,13 @@ function injected(): World {
       return [top, width, height].map(Math.round).join();
     });
     return [...in_line.values()].flatMap((els) => {
-      const alike = [...Map.groupBy(els, (el) => label_of(el).replace(/\d+/g, "")).values()].filter((some) => some.length >= BOXES);
-      return alike.map((some) => {
-        const labelled_for_code = els.filter((el) => !some.includes(el) && CODE.test(label_of(el)));
-        return [...some, ...labelled_for_code];
-      });
+      const labelled_for_code = els.filter((el) => says_code(label_of(el)));
+      const alike = Map.groupBy(els.filter((el) => !labelled_for_code.includes(el)), (el) => label_of(el).replace(/\d+/g, ""));
+      return [[], ...alike.values()].map((some) => [...some, ...labelled_for_code]).filter((some) => some.length >= BOXES);
     });
   };
   const is_for_code = (els: Element[]): boolean =>
-    els.some((el) => el instanceof HTMLInputElement && el.maxLength === 1) || CODE.test((label_of(els[0]) + " " + words_in(form_around(els))).replace(OTHER_CODE, ""));
+    els.some((el) => el instanceof HTMLInputElement && el.maxLength === 1) || says_code(els.map(label_of).join(" / ") + words_about(els));
   const drawn_in = (outer: Element): Rect => {
     const parts = [...outer.querySelectorAll(FIELD + "," + PRESS + ",label,h1,h2,h3,p,a,img,canvas,iframe")].filter(seen);
     return parts.length === 0 ? rect(outer.getBoundingClientRect()) : joined(parts);

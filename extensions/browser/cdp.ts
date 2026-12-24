@@ -10,6 +10,7 @@ type Results = {
   "DOM.getBoxModel": { model: { content: number[] } };
   "DOMSnapshot.captureSnapshot": { documents: Array<{ nodes: { nodeValue: number[]; attributes: number[][]; inputValue: Drawn; textValue: Drawn }; layout: { text: number[] } }>; strings: string[] };
   "Page.captureScreenshot": { data: string };
+  "Page.getNavigationHistory": { currentIndex: number; entries: Array<{ url: string }> };
   "Runtime.evaluate": Evaluated;
   "Storage.getCookies": { cookies: Cookie[] };
   "Target.createTarget": { targetId: string };

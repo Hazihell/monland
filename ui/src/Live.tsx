@@ -23,6 +23,7 @@ const PAUSE_MS = 1000;
 const STALL_MS = 200;
 
 const KEYS = new Set(["Enter", "Backspace", "Delete", "Escape", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Home", "End", "PageUp", "PageDown"]);
+const MOVES_ON = new Set(["Enter", "Tab", "Shift+Tab"]);
 
 const MODES: Record<Spot["kind"], "text" | "email" | "tel" | "decimal"> = { text: "text", password: "text", email: "email", tel: "tel", number: "decimal" };
 
@@ -154,7 +155,7 @@ type To = { spot?: string; run: string };
 
 const to_no_field = (): To => ({ run: uuid(), spot: uuid() });
 
-function Typing({ block, spot, did, to, unasked, className, ...rest }: { block: Block; spot?: Spot; did: (did: Did[]) => void; to: (el: Element) => To; unasked?: () => boolean } & Omit<React.ComponentProps<typeof Input>, "value" | "onChange">): ReactNode {
+function Typing({ block, spot, did, to, unasked, className, ...rest }: { block: Block; spot?: Spot; did: (did: Did[]) => void; to: (el: Element, key?: string) => To; unasked?: () => boolean } & Omit<React.ComponentProps<typeof Input>, "value" | "onChange">): ReactNode {
   const [text, setText] = useState("");
   const kind = spot?.kind ?? "text";
   const change = (el: HTMLInputElement) => {
@@ -172,7 +173,7 @@ function Typing({ block, spot, did, to, unasked, className, ...rest }: { block: 
     ev.stopPropagation();
     if (KEYS.has(ev.key) && ev.key !== "Backspace" && !ev.nativeEvent.isComposing) {
       ev.preventDefault();
-      block.takes.includes("key") && did([{ $: "key", key: ev.key, ...to(ev.currentTarget) }]);
+      block.takes.includes("key") && did([{ $: "key", key: ev.key, ...to(ev.currentTarget, ev.key) }]);
       ev.key === "Enter" && setText("");
     }
   };
@@ -212,10 +213,17 @@ export function Live({ at, title, block }: { at: string; title: string; block: B
   const takes = (what: Did["$"]) => block.takes.includes(what);
   const quiet_since = useRef(0);
   const tabs_in_a_row = useRef(0);
-  const did = (all: Did[], on_lost = () => {}) => {
+  const run = useRef<To | null>(null);
+  const lost_at = useRef<To | null>(null);
+  const did = (all: Did[]) => {
     quiet_since.current = Date.now();
     tabs_in_a_row.current = all.some((x) => x.$ === "key" && x.key.endsWith("Tab")) ? tabs_in_a_row.current + 1 : 0;
-    n !== undefined && all.length > 0 && send(n, all, on_lost);
+    const into = all.some((x) => x.$ === "key" && MOVES_ON.has(x.key)) ? run.current : null;
+    n !== undefined && all.length > 0 && send(n, all, () => {
+      if (into !== null && run.current?.run === into.run) {
+        [lost_at.current, run.current] = [into, to_no_field()];
+      }
+    });
   };
   const place = (ev: { clientX: number; clientY: number }) => {
     const { left, top, width, height } = box?.getBoundingClientRect() ?? { left: 0, top: 0, width: 1, height: 1 };
@@ -223,8 +231,8 @@ export function Live({ at, title, block }: { at: string; title: string; block: B
     return { x: inside((ev.clientX - left) / width), y: inside((ev.clientY - top) / height) };
   };
 
-  const run = useRef<To | null>(null);
   const goes_to = (spot: string | null) => {
+    lost_at.current = null;
     run.current = { run: uuid(), ...(spot === null ? {} : { spot }) };
     setPageAt(spot);
   };
@@ -252,10 +260,13 @@ export function Live({ at, title, block }: { at: string; title: string; block: B
     setKeyboardAt(spot);
   };
   const left = (ev: FocusEvent) => ev.target !== document.activeElement && setKeyboardAt(null);
-  const to = (el: Element): To => {
+  const to = (el: Element, key = ""): To => {
     const spot = spot_of(el);
     if (el !== document.activeElement && spot !== null) {
       return { run: uuid(), spot };
+    }
+    if (lost_at.current !== null && MOVES_ON.has(key)) {
+      [run.current, lost_at.current] = [lost_at.current, null];
     }
     return run.current ??= { run: uuid() };
   };
@@ -342,7 +353,7 @@ export function Live({ at, title, block }: { at: string; title: string; block: B
     const got: Did | null = ev.key.length === 1 && takes("text") ? { $: "text", text: ev.key } : KEYS.has(ev.key) && takes("key") ? { $: "key", key: ev.key } : null;
     if (got !== null) {
       ev.preventDefault();
-      did([{ ...got, ...to(ev.currentTarget) }]);
+      did([{ ...got, ...to(ev.currentTarget, ev.key) }]);
     }
   };
   const tab = (ev: KeyboardEvent) => {
@@ -352,15 +363,14 @@ export function Live({ at, title, block }: { at: string; title: string; block: B
     }
     const page_may_trap_tab = tabs_in_a_row.current >= block.spots.length;
     if (page_may_trap_tab) {
+      tabs_in_a_row.current = 0;
       put_keyboard(end);
       return;
     }
     ev.preventDefault();
     ev.stopPropagation();
-    const into = to(ev.target as Element);
-    did([{ $: "key", key: ev.shiftKey ? "Shift+Tab" : "Tab", ...into }], () => {
-      run.current = run.current?.run === into.run ? to_no_field() : run.current;
-    });
+    const key = ev.shiftKey ? "Shift+Tab" : "Tab";
+    did([{ $: "key", key, ...to(ev.target as Element, key) }]);
   };
   const keeps = (ev: Event) => ev.stopPropagation();
   const wheel = (ev: WheelEvent) => {

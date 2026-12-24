@@ -97,7 +97,7 @@ export class Hand {
   private watched = 0;
 
   private inputs: Promise<unknown> = Promise.resolve();
-  private drag: Point | null = null;
+  private drag: { by: Point; from: string | undefined } | null = null;
   private run: Run = { id: undefined, spot: undefined, lost: false };
   private readonly field_by_run = new Map<string, string>();
   private run_seen: string | undefined;
@@ -141,10 +141,14 @@ export class Hand {
 
   private async look(): Promise<string | null> {
     const { tab } = this.owner;
-    const { presses, run } = this;
+    const { presses } = this;
+    const run_seen = this.run.lost ? undefined : this.run.id;
     const seen = tab === null || this.over || this.asked() ? null : await look(tab);
     if (this.seen !== null && this.asked()) {
       return await this.show(this.seen);
+    }
+    if (tab?.loads === true) {
+      this.calm = Date.now();
     }
     if (tab === null || seen === null || this.over) {
       if (Date.now() - this.calm > SETTLED_MS) {
@@ -163,13 +167,13 @@ export class Hand {
       this.calm = Date.now();
     }
     if (this.url !== seen.url || (left && this.seen?.need?.kind !== seen.need?.kind)) {
-      [this.url, this.seen, this.run_seen] = [seen.url, seen, run.id];
+      [this.url, this.seen, this.run_seen] = [seen.url, seen, run_seen];
       for (const frame of frames_of(tab)) {
         await inside(frame, "show").catch(() => {});
       }
       return await this.look();
     }
-    [this.seen, this.run_seen] = [seen, run.id];
+    [this.seen, this.run_seen] = [seen, run_seen];
     if (Date.now() - this.calm > SETTLED_MS) {
       await this.finish("What needed the user is gone from the page.", true);
       return null;
@@ -331,7 +335,7 @@ export class Hand {
     const card: Card = {
       key: this.key, title: masked((kind === undefined ? "Needs you on " : TITLES[kind]) + site).slice(0, 200), waits: true,
       blocks: [
-        { $: "text", text: masked(this.why) + (this.again ? "\n\nThe page was opened again, so what was typed before is gone." : "") },
+        { $: "text", text: masked(this.why) + (this.again ? "\n\nThe page was opened again, so what was typed before is gone." : "") + (this.run.lost && spots.length > 0 ? "\n\nWhat you type now goes nowhere. Choose a field to go on." : "") },
         ...(this.question === null ? [] : [
           { $: "text" as const, text: "The page " + (this.question.alert ? "says: " : "asks: ") + this.question.message },
           { $: "buttons" as const, buttons: this.question.alert ? [{ action: "yes", label: "OK", look: "plain" as const }] : [{ action: "yes", label: "Yes", look: "plain" as const }, { action: "no", label: "No", look: "plain" as const }] },
@@ -356,8 +360,8 @@ export class Hand {
   starts_over(): void {
     this.settle();
     this.field_by_run.clear();
-    [this.run, this.again, this.session, this.held] = [{ ...this.run, lost: true }, true, "", null];
-    this.wake();
+    [this.run, this.run_seen, this.again, this.session, this.held, this.put.at] = [{ ...this.run, lost: true }, undefined, true, "", null, 0];
+    this.seen === null || void this.show(this.seen);
   }
 
   is(card: string): boolean {
@@ -418,9 +422,13 @@ export class Hand {
     const drawn = this.shown.get(n);
     if (input.$ === "drag" && input.at !== "down") {
       if (this.drag !== null && drawn !== undefined) {
-        const at = { x: drawn.region.x + input.x * drawn.region.w + this.drag.x, y: drawn.region.y + input.y * drawn.region.h + this.drag.y };
+        const at = { x: drawn.region.x + input.x * drawn.region.w + this.drag.by.x, y: drawn.region.y + input.y * drawn.region.h + this.drag.by.y };
         await mouse(input.at === "move" ? "mouseMoved" : "mouseReleased", at, { buttons: 1 });
-        this.drag = input.at === "up" ? null : this.drag;
+        if (input.at === "up") {
+          const { from } = this.drag;
+          this.drag = null;
+          from !== undefined && await this.focus() === null && await this.put_in(from);
+        }
       }
       return;
     }
@@ -439,11 +447,12 @@ export class Hand {
     }
     await this.typing_ends();
     await this.leave_run();
+    const from = (await this.focus())?.key;
     const since = Date.now();
     void mouse("mouseMoved", at, { button: "none" }).catch(() => {});
     const down = mouse("mousePressed", at, { buttons: 1 });
     if (input.$ === "drag") {
-      this.drag = { x: at.x - drawn.region.x - input.x * drawn.region.w, y: at.y - drawn.region.y - input.y * drawn.region.h };
+      this.drag = { by: { x: at.x - drawn.region.x - input.x * drawn.region.w, y: at.y - drawn.region.y - input.y * drawn.region.h }, from };
       await down;
     } else {
       void down.catch(() => {});
@@ -497,10 +506,9 @@ export class Hand {
   }
 
   private async in_run(id: string | undefined, spot: string | undefined): Promise<boolean> {
-    const goes_on = id !== undefined && id === this.run.id && (!this.run.lost || spot === this.run.spot);
-    if (!goes_on) {
+    if (id === undefined || id !== this.run.id) {
       await this.leave_run();
-      const to = (id === undefined || id === this.run.id ? undefined : this.field_by_run.get(id)) ?? spot;
+      const to = (id === undefined ? undefined : this.field_by_run.get(id)) ?? spot;
       this.run = { id, spot, lost: to !== undefined && !(await this.put_in(to)) };
     }
     return !this.run.lost;

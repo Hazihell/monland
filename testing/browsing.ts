@@ -5,7 +5,7 @@ import { chromium } from "playwright-core";
 import type { Card, FromExtension, Input, ToExtension, Value } from "../protocol/extension.ts";
 import { ROOT, until } from "./rig.ts";
 
-const PAGE = (title: string, body: string) => new Response("<!doctype html><meta name=viewport content='width=device-width'><title>" + title + "</title><style>body{font:16px sans-serif;margin:24px;max-width:640px}form{border:1px solid #bbb;border-radius:8px;padding:24px;width:320px;margin:40px auto}input,button{display:block;box-sizing:border-box;width:100%;margin:8px 0 16px;padding:10px;font:inherit}.boxes{display:flex;gap:8px}.boxes input{width:40px;text-align:center}</style>" + body, { headers: { "content-type": "text/html" } });
+const PAGE = (title: string, body: string) => new Response("<!doctype html><meta charset=utf-8><meta name=viewport content='width=device-width'><title>" + title + "</title><style>body{font:16px sans-serif;margin:24px;max-width:640px}form{border:1px solid #bbb;border-radius:8px;padding:24px;width:320px;margin:40px auto}input,button{display:block;box-sizing:border-box;width:100%;margin:8px 0 16px;padding:10px;font:inherit}.boxes{display:flex;gap:8px}.boxes input{width:40px;text-align:center}</style>" + body, { headers: { "content-type": "text/html" } });
 
 const LOGIN = (to: string) => "<h1>Example Shop</h1><p>Spring offers for everyone.</p><form method=post action='" + to + "'><h2>Sign in</h2><label>Email<input type=email name=email autocomplete=username></label><label>Password<input type=password name=password autocomplete=current-password></label><button>Sign in</button></form>";
 
@@ -41,9 +41,13 @@ export function pages() {
         }
         case "/week": return PAGE("Week", "<form><h2>Hours</h2><p>Cost code 4100</p><label>Project code<input value=ACME></label><div class=boxes>" + "<input name='hours[]' aria-label=Hours>".repeat(5) + "</div><button type=button>Keep</button></form>");
         case "/boxes": {
-          const label = { loose: "<label>Enter the code</label>", first: "<label for=b0>Enter the code</label>", hidden: "<label>Enter the code<input type=hidden></label>" }[url.searchParams.get("label") ?? ""];
-          return PAGE("Boxes", "<form>" + label + "<div class=boxes>" + Array.from({ length: 6 }, (_, k) => "<input id=b" + k + " oninput='this.nextElementSibling?.focus()'>").join("") + "</div><button type=button>Go on</button></form>");
+          const label = { loose: "<label>Enter the code</label>", first: "<label for=b0>Enter the code</label>", hidden: "<label>Enter the code<input type=hidden></label>", hyphen: "<p>Your one\u2011time code</p>", app: "<p>Scan the QR code with your app, then type the 6 numbers it shows</p>", each: "", apart: "<h2>Approve this activity</h2><label>Code</label>", outside: "" }[url.searchParams.get("label") ?? ""];
+          const names = url.searchParams.get("label") === "each" ? ["First", "Second", "Third", "Fourth", "Fifth", "Sixth"] : [];
+          return PAGE("Boxes", (url.searchParams.get("label") === "outside" ? "<h2>Enter the code</h2>" : "") + "<form>" + label + "<div class=boxes>" + Array.from({ length: Number(url.searchParams.get("boxes")) }, (_, k) => "<input id=b" + k + (k in names ? " aria-label='" + names[k] + " digit'" : "") + " oninput='this.nextElementSibling?.focus()'>").join("") + "</div><button type=button>Go on</button></form>");
         }
+        case "/order":
+          req.method === "POST" ? did.push("order") : did.length > 0 && await Bun.sleep(2600);
+          return PAGE("Order", "<form method=post><label>Note<input id=note autofocus></label><label>Password<input type=password></label><button>Order</button></form>");
         case "/parts": return PAGE("Call me", "<form onsubmit=\"event.preventDefault();fetch('/did?tap='+[a.value,b.value,c.value].join('|'))\"><input id=a maxlength=3 aria-label=Area><input id=b maxlength=3 aria-label=Middle><input id=c maxlength=4 aria-label=End><button>Call</button></form><script>const all=[a,b,c];all.forEach((el,k)=>el.oninput=()=>el.value.length===el.maxLength&&setTimeout(()=>all[k+1]?.focus(),30))</script>");
         case "/goes-on": return PAGE("Goes on", "<form onsubmit=\"event.preventDefault();fetch('/did?tap='+[n.value,s.value,p.value].join('|'))\"><label>Name<input id=n oninput='this.value.length>2&&s.focus()'></label><label>Street<input id=s></label><label>Password<input id=p type=password></label><button>Join</button></form>");
         case "/off": return PAGE("Off", "<form onsubmit=\"event.preventDefault();fetch('/did?tap='+n.value+'|'+p.value)\"><label>Name<input id=n></label><label>Password<input id=p type=password></label><button>Join</button></form><script>fetch('/slow').then(()=>{n.disabled=true;p.focus()})</script>");

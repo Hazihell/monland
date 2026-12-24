@@ -305,6 +305,8 @@ test.concurrent("a page that crashes while a person has it is loaded again on th
   await until("the card to say so", () => JSON.stringify(b.card()).includes("The page was opened again, so what was typed before is gone."));
   expect(b.card().key).toBe(key);
   await until("its new fields", () => b.live().spots.some((s) => s.label === "Password" && s.key !== old));
+  await until("the card to say where letters go", () => JSON.stringify(b.card()).includes("What you type now goes nowhere. Choose a field to go on."));
+  expect(b.live().run).toBeUndefined();
   b.input(...letters("1", old, "ter2"));
   b.input(...letters("2", b.spot("Name").key, "Ann"), { $: "key", key: "Enter", run: "2", spot: old });
   await until("the form sent", () => site.did.length > 0);
@@ -312,6 +314,20 @@ test.concurrent("a page that crashes while a person has it is loaded again on th
   b.act("back");
   await until("the mon told", () => b.told.length === 1);
   expect((await b.call("read")).text).toContain("The page crashed and was loaded again");
+});
+
+test.concurrent("a page that a form's answer gave is asked for again once it crashes, however long that takes, and the form isn't sent twice", async () => {
+  const site = pages();
+  const b = await browser();
+  const page = (await b.call("open", { url: site.at + "/order" })).text;
+  await b.call("click", { ref: ref(page, 'button "Order"') });
+  await until("the order", () => site.did.length === 1);
+  await b.call("hand_over", { why: "Go on, please." });
+  await b.sees();
+  const [{ key }, old] = [b.card(), b.spot("Password").key];
+  pages_of(b.dir).forEach((pid) => process.kill(pid, "SIGKILL"));
+  await until("its new fields", () => b.live().spots.some((s) => s.label === "Password" && s.key !== old));
+  expect([b.card().key, b.told, site.did]).toEqual([key, [], ["order"]]);
 });
 
 test.concurrent("a new process shows an open hand-over again, one the user can go on with", async () => {
@@ -502,17 +518,17 @@ function letters(run: string, spot: string, text: string): Input[] {
   return Array.from(text, (c): Input => ({ $: "text", text: c, run, spot }));
 }
 
-test.concurrent("what is typed for a field that is gone lands in no other, however late it comes, until the person goes on in the one they are shown", async () => {
+test.concurrent("what is typed for a field that is gone lands in no other, however late it comes, until the person goes to one", async () => {
   const { b, site } = await joining("/steps?from=name&boxes=one");
   const { key, x, y, w, h } = b.spot("Name");
   b.input(...letters("1", key, "Ann419283"));
   await until("the password asked for", () => b.live().spots.some((s) => s.label === "Password" && s.focused));
   await b.sees();
   b.input({ $: "tap", x: x + w / 2, y: y + h / 2, run: "2", spot: key });
-  await Bun.sleep(1300);
-  b.input(...letters("2", key, "Bob"));
-  await until("the card to know of it", () => b.live().run === "2");
-  b.input(...letters("2", b.spot("Password").key, "x"), { $: "key", key: "Enter", run: "2", spot: key });
+  await until("the card to say so", () => JSON.stringify(b.card()).includes("What you type now goes nowhere. Choose a field to go on."));
+  expect(b.live().run).toBeUndefined();
+  b.input(...letters("2", key, "Bob"), ...letters("2", b.spot("Password").key, "Bob"));
+  b.input(...letters("3", b.spot("Password").key, "x"), { $: "key", key: "Enter", run: "3", spot: key });
   await until("the form sent", () => site.did.length > 0);
   expect(site.did).toEqual(["Ann 419283 x"]);
 });
@@ -549,14 +565,14 @@ test.concurrent("a code put in at once fills boxes that go on a moment after eac
   expect(site.did).toEqual(["419283 x"]);
 });
 
-for (const how of ["loose", "first", "hidden"]) {
-  test.concurrent("boxes that take any length are a code's by the words of their form, and what is typed in them isn't the mon's, label: " + how, async () => {
+for (const [how, count] of [["loose", 6], ["first", 6], ["first", 4], ["hidden", 6], ["hyphen", 6], ["app", 6], ["each", 6], ["apart", 6], ["outside", 6]] as const) {
+  test.concurrent("boxes that take any length are a code's by the words of their form, and what is typed in them isn't the mon's, label: " + how + ", boxes: " + count, async () => {
     const site = pages();
     const b = await browser();
-    expect((await b.call("open", { url: site.at + "/boxes?label=" + how })).text).toContain("needs_user: this page asks for a code");
+    expect((await b.call("open", { url: site.at + "/boxes?label=" + how + "&boxes=" + count })).text).toContain("needs_user: this page asks for a code");
     await b.call("hand_over", { why: "The code, please." });
     await b.sees();
-    b.input(...letters("1", b.live().spots[0].key, "419283"));
+    b.input(...letters("1", b.live().spots[0].key, "419283".slice(0, count)));
     await until("the last box", () => b.live().spots.at(-1)?.focused === true);
     b.act("back");
     await until("the mon told", () => b.told.length === 1);
@@ -564,7 +580,7 @@ for (const how of ["loose", "first", "hidden"]) {
   });
 }
 
-for (const asks of ["Security code for your job application", "Enter the code to approve this activity"]) {
+for (const asks of ["Security code for your job application", "Enter the code to approve this activity", "Your one\u2011time code", "Time code from your app", "The time code your app shows"]) {
   test.concurrent("a code's field is one whatever it is for: " + asks, async () => {
     const site = pages();
     const b = await browser();
@@ -594,6 +610,17 @@ test.concurrent("Tab goes on from where the page's focus is, whatever the card s
   b.input(...letters("1", key, "AnnElm"), press("Tab"), ...letters("1", key, "x"), press("Shift+Tab"), ...letters("1", key, "Oak"), press("Enter"));
   await until("the form sent", () => site.did.length > 0);
   expect(site.did).toEqual(["Ann|Oak|x"]);
+});
+
+test.concurrent("a drag beside the fields leaves the typing in the one it was in", async () => {
+  const { b, site } = await joining("/goes-on");
+  const { key, x, y, h } = b.spot("Password");
+  b.input(...letters("1", key, "Hun"));
+  const at = { x: x / 3, y: y + h / 2 };
+  b.input({ $: "drag", at: "down", ...at }, { $: "drag", at: "move", ...at, y: y - h }, { $: "drag", at: "up", ...at, y: y - h });
+  b.input(...letters("1", key, "ter2"), { $: "key", key: "Enter", run: "1", spot: key });
+  await until("the form sent", () => site.did.length > 0);
+  expect(site.did).toEqual(["||Hunter2"]);
 });
 
 test.concurrent("a word put in at once stays whole where the page goes on by itself", async () => {
