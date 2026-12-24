@@ -17,7 +17,9 @@ export type Scan = {
 
 export type Focus = { key: string; since: number; asks_since: number; rect: Rect; room: number; field: boolean; inert: boolean };
 
-type Place = { at: number; not_at: number; r: DOMRect | null; under: DOMRect[] };
+type Cover = { el: Element; whole: boolean };
+
+type Place = { at: number; not_at: number; r: DOMRect | null; by: Cover[]; under: DOMRect[] };
 
 export type World = {
   scan: () => Scan;
@@ -51,18 +53,20 @@ function injected(): World {
   const NEAR = 300;
   const PLACES_KEPT = 200;
   const ELEMENTS_KEPT = 2000;
+  const PASSWORDS_KEPT = 20;
   const TOUCH_MOST = 400;
   const BOXES = 4;
   const LOOKS_SHARE = 0.1;
+  const SHOWN_MS = 1000;
 
   const keys = new WeakMap<Element, string>();
   const asked = new WeakMap<Element, { value: string; label: string; what: string; at: number }>();
   const was_secret = new WeakSet<Element>();
   const stood = new Map<Element, Place[]>();
   const last_without = new WeakMap<Element, number>();
-  let lies_under = new Map<Element, DOMRect[]>();
+  let covers = new Map<Element, Cover[]>();
   let last_inputs = new Set<Element>();
-  let last_passwords: Array<{ el: Element; value: string; r: DOMRect }> = [];
+  const passwords_seen = new Map<Element, { value: string; at: number; beside: Element[] }>();
   let [count, until, marked]: [number, number, Element | null] = [0, 0, null];
   let touch: Element[] = [];
   let left_out = new Set<Element>();
@@ -156,8 +160,9 @@ function injected(): World {
   window.addEventListener("pageshow", ({ persisted }) => persisted && ([came_at, focused_at] = [Date.now(), Date.now()]));
   addEventListener("input", (event) => {
     const el = event.composedPath()[0] as Element;
-    const was = asked.get(el);
-    was !== undefined && asked.set(el, { ...was, value: value_of(el) });
+    const [was, value] = [asked.get(el), value_of(el)];
+    // emptied by its user, it asks for what it says now
+    event.isTrusted && value === "" ? asked.delete(el) : was !== undefined && asked.set(el, { ...was, value });
   }, true);
   const says_code = (text: string): boolean =>
     CODE.test(text.normalize("NFKC").replaceAll("\u00ad", "").replace(/[\u2010-\u2015\u2212]/g, "-").replace(/\s+/g, " ").replace(OTHER_CODE, ""));
@@ -225,14 +230,16 @@ function injected(): World {
     const now = new Set([...touch, ...(group === null ? [] : [group])].filter((el) => el.isConnected));
     if (Date.now() - looked_at >= look_took / LOOKS_SHARE) {
       const began = performance.now();
-      [looked_before, looked_at, lies_under] = [looked_at, Date.now(), new Map([...now].map((el) => [el, over_it(el)]))];
+      [looked_before, looked_at, covers] = [looked_at, Date.now(), new Map([...now].map((el) => [el, over_it(el)]))];
       look_took = performance.now() - began;
     }
     for (const el of new Set([...stood.keys(), ...now])) {
-      const [r, under, places] = [now.has(el) ? el.getBoundingClientRect() : null, lies_under.get(el) ?? [], stood.get(el) ?? []];
-      const was = places.at(-1);
+      const [r, by, places] = [now.has(el) ? el.getBoundingClientRect() : null, covers.get(el) ?? [], stood.get(el) ?? []];
+      const [under, was] = [r === null ? [] : drawn_over(el, by), places.at(-1)];
       if (was === undefined || !all_same(was.under, under) || !same(was.r, r)) {
-        places.push({ at: Date.now(), not_at: (was?.r ?? null) === null ? last_without.get(el) ?? 0 : same(was?.r ?? null, r) ? looked_before : Infinity, r, under });
+        // what lay over it is seen to go or move at once, and what comes there only by the next look
+        const came = was !== undefined && same(was.r, r) && !all_same(drawn_over(el, was.by), under);
+        places.push({ at: Date.now(), not_at: (was?.r ?? null) === null ? last_without.get(el) ?? 0 : came ? looked_before : Infinity, r, by, under });
         stood.set(el, places.slice(-PLACES_KEPT));
       }
     }
@@ -252,14 +259,11 @@ function injected(): World {
   };
 
   // what lies over it, as far as its middle and corners tell
-  const over_it = (el: Element): DOMRect[] => {
+  const over_it = (el: Element): Cover[] => {
     const own = el.getBoundingClientRect();
     const [left, right, top, bottom] = [Math.max(own.left, 0), Math.min(own.right, innerWidth), Math.max(own.top, 0), Math.min(own.bottom, innerHeight)];
     if (left >= right || top >= bottom) {
       return [];
-    }
-    if (!shows(el)) {
-      return [own];
     }
     const found = [[0.5, 0.5], [0.1, 0.1], [0.9, 0.1], [0.1, 0.9], [0.9, 0.9]].flatMap(([x, y]) => {
       const point = { x: left + (right - left) * x, y: top + (bottom - top) * y };
@@ -268,15 +272,16 @@ function injected(): World {
         return [];
       }
       // what is drawn outside its box, as a dialog's backdrop, may lie over all of it
-      let whole = own;
+      let cover: Cover = { el: over, whole: true };
       for (let at: Element | null = over; at !== null && !holds(at, el) && getComputedStyle(at).pointerEvents !== "none"; at = up(at)) {
-        const r = at.getBoundingClientRect();
-        whole = has(r, point) ? r : whole;
+        cover = has(at.getBoundingClientRect(), point) ? { el: at, whole: false } : cover;
       }
-      return [whole];
+      return [cover];
     });
-    return found.filter((r, i) => found.findIndex((other) => same(other, r)) === i);
+    return found.filter((c, i) => found.findIndex((other) => other.el === c.el) === i);
   };
+  const drawn_over = (el: Element, by: Cover[]): DOMRect[] =>
+    shows(el) ? by.filter((c) => c.el.isConnected && shows(c.el)).map((c) => (c.whole ? el : c.el).getBoundingClientRect()) : [el.getBoundingClientRect()];
 
   new MutationObserver((changes) => changes.forEach(({ target, oldValue }) => oldValue === "password" && was_secret.add(target as Element)))
     .observe(document, { subtree: true, attributes: true, attributeFilter: ["type"], attributeOldValue: true });
@@ -289,12 +294,12 @@ function injected(): World {
       row = new Set(alike.filter(is_for_code).flat());
       boxes = inputs.filter(is_box).length;
       inputs.filter(covered).forEach((el) => was_secret.add(el));
-      // "Show" may put another input in the place of the password's, with what stands in it
-      const middle = ({ x, y, width, height }: DOMRect): Point => ({ x: x + width / 2, y: y + height / 2 });
-      inputs.filter((el) => !last_inputs.has(el) && last_passwords.some(({ el: was, value, r }) => {
-        const now = el.getBoundingClientRect();
-        return !inputs.includes(was) && has(r, middle(now)) && has(now, middle(r)) && (value === "" ? value_of(el) === "" : value_of(el).startsWith(value));
-      })).forEach((el) => was_secret.add(el));
+      // "Show" may put another input in the password's stead, with what stood in it, or an empty one while the rest of the form stays
+      const come = inputs.filter((el) => !last_inputs.has(el));
+      const swapped = !come.some((el) => covered(el) || named_for_code(el));
+      come.filter((el) => [...passwords_seen].some(([was, { value, at, beside }]) => (value === ""
+        ? swapped && kind_of(el) === "text" && value_of(el) === "" && at >= Math.min(scanned_at, Date.now() - SHOWN_MS) && !inputs.includes(was) && beside.every((x) => inputs.includes(x))
+        : value_of(el).startsWith(value)))).forEach((el) => was_secret.add(el));
       const passwords = inputs.filter((el) => was_secret.has(el) && !is_box(el));
       codes = inputs.filter((el) => is_code(el, boxes));
       const waits = codes.filter((el) => !passwords.includes(el));
@@ -328,7 +333,9 @@ function injected(): World {
       touch.forEach((el) => before.has(el) || last_without.set(el, scanned_at));
       scanned_at = Date.now();
       look_took = 0;
-      last_passwords = passwords.map((el) => ({ el, value: value_of(el), r: el.getBoundingClientRect() }));
+      passwords.forEach((el) => passwords_seen.delete(el));
+      passwords.forEach((el) => passwords_seen.set(el, { value: value_of(el), at: scanned_at, beside: inputs.filter((x) => !passwords.includes(x)) }));
+      [...passwords_seen.keys()].slice(0, -PASSWORDS_KEPT).forEach((el) => passwords_seen.delete(el));
       last_inputs = new Set(inputs);
       inputs.forEach(asks_since);
       const near = marked !== null && marked.isConnected && seen(marked) ? rect(marked.getBoundingClientRect()) : null;
@@ -353,10 +360,11 @@ function injected(): World {
       }
       const contains = (r: DOMRect | null): r is DOMRect => has(r, { x, y });
       const place_then = (places: Place[]) => places.findLast((p) => p.at <= seen_at);
-      // what is new on a page is drawn before a scan knows it
+      // what is new on a page is drawn before a scan or a look knows it: a thing may have been there, and what may have lain over one did
       const place_maybe = (places: Place[]) => places.find((p) => p.at > seen_at && p.not_at < seen_at);
+      const free = (places: Place[]): boolean => ![place_then(places), place_maybe(places)].some((p) => p?.under.some(contains) === true);
       const stood_so = (el: Element, places: Place[], holds_it: (r: DOMRect | null) => boolean): boolean =>
-        [place_then(places), place_maybe(places)].some((p) => p !== undefined && (!p.under.some(contains) || over_it(el).some(contains)) && holds_it(p.r));
+        (free(places) || drawn_over(el, over_it(el)).some(contains)) && [place_then(places), place_maybe(places)].some((p) => p !== undefined && holds_it(p.r));
       // what is drawn of a link, or takes its taps, may lie outside its box
       const stands = (el: Element, places: Place[]): boolean => el.isConnected && stood_so(el, places, (r) => same(r, el.getBoundingClientRect()));
       const was_elsewhere = (el: Element, to: Point): boolean => {
@@ -380,7 +388,7 @@ function injected(): World {
       };
       const under = [place_then, place_maybe].map((place) => [...stood].flatMap(([el, places]): Array<[Element, DOMRect]> => {
         const p = place(places);
-        return p !== undefined && contains(p.r) && !p.under.some(contains) ? [[el, p.r]] : [];
+        return p !== undefined && contains(p.r) && free(places) ? [[el, p.r]] : [];
       }).sort(([, p], [, q]) => p.width * p.height - q.width * q.height)).flat();
       const here = under.every(([el]) => stands(el, stood.get(el) ?? [])) ? reached(null, { x, y }) : null;
       if (here !== null || under.length === 0) {

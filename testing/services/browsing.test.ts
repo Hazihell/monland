@@ -795,7 +795,7 @@ test.concurrent("a password typed again in a field its page has emptied arrives,
   await until("the rest typed", () => site.did.at(-1) === "Hun");
 });
 
-for (const how of ["note", "dialog"]) {
+for (const how of ["note", "dialog", "note&links"]) {
   test.concurrent("a tap on a picture with a " + how + " presses nothing that lay under it, though the page has stood still since", async () => {
     const { b, site } = await joining("/notes?" + how);
     b.act("full");
@@ -812,6 +812,35 @@ for (const how of ["note", "dialog"]) {
     expect(site.did).toEqual(["shown", "closed"]);
   });
 }
+
+test.concurrent("a password that is shown, deleted and typed again arrives, before the picture shows that", async () => {
+  const { b, site } = await joining("/again");
+  const { key } = b.spot("Password");
+  b.input(...letters("1", key, "Hun"));
+  await until("the password shown", () => site.did.includes("shown"));
+  await Bun.sleep(1500);
+  const n = b.n();
+  b.input_on(n, ...[1, 2, 3].map((): Input => ({ $: "key", key: "Backspace", run: "1", spot: key })));
+  await until("the field empty", () => site.did.includes(""));
+  await Bun.sleep(1200);
+  b.input_on(n, ...letters("1", key, "new"));
+  await until("the password typed again", () => site.did.at(-1) === "new");
+});
+
+test.concurrent("what is typed in another form that comes in the place of a password isn't hidden from the mon", async () => {
+  const { b } = await joining("/tabs");
+  b.act("full");
+  await until("the full page", () => b.live().height === 640);
+  await b.sees();
+  b.input({ $: "tap", x: 100 / b.live().width, y: 430 / 640 });
+  await until("the other form", () => b.live().spots.some((f) => f.label === "Name"));
+  await b.sees();
+  b.input(...letters("1", b.spot("Name").key, "Annabel"));
+  await Bun.sleep(800);
+  b.act("back");
+  await until("the card gone", () => b.cards.size === 0);
+  expect((await b.call("read")).text).toContain("Annabel");
+});
 
 test.concurrent("the card goes once the password's place is taken by a field for something else", async () => {
   const { b } = await joining("/wizard");
@@ -841,9 +870,9 @@ test.concurrent("a tap on a note that has closed presses nothing that it lay on,
   expect(site.did).toEqual(["sent", "paid"]);
 });
 
-for (const typed of ["Hun", ""]) {
-  test.concurrent("a password shown by a copy of its input stays hidden from the mon, " + (typed === "" ? "shown before it is typed" : "shown in the middle"), async () => {
-    const { b, site } = await joining("/copy");
+for (const [how, typed] of [["hints", "Hun"], ["hints", ""], ["fades", "Hun"], ["fades", ""], ["crosses", "Hun"]] as const) {
+  test.concurrent("a password shown by a copy of its input stays hidden from the mon, shown " + (typed === "" ? "before it is typed" : "in the middle") + " (" + how + ")", async () => {
+    const { b, site } = await joining("/copy?how=" + how);
     b.act("full");
     await until("the full page", () => b.live().height === 640);
     await b.sees();
@@ -954,6 +983,7 @@ test.concurrent("two screens type on one page, each in the field its user went t
   const name = b.spot("Name").key;
   b.input(...letters("one", name, "Ann41"));
   await until("the code's third box", () => b.spot("Digit 3").focused);
+  await Bun.sleep(500);
   b.input(...letters("two", b.spot("Digit 6").key, "3"));
   b.input(...letters("one", name, "928"));
   await until("the password asked for", () => b.live().spots.some((s) => s.label === "Password" && s.focused));
