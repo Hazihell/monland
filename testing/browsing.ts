@@ -2,7 +2,7 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { chromium } from "playwright-core";
-import type { Card, FromExtension, Input, ToExtension, Value } from "../protocol/extension.ts";
+import type { Card, FromExtension, Input, Locale, ToExtension, Value } from "../protocol/extension.ts";
 import { ROOT, until } from "./rig.ts";
 
 const PAGE = (title: string, body: string) => new Response("<!doctype html><meta charset=utf-8><meta name=viewport content='width=device-width'><title>" + title + "</title><style>body{font:16px sans-serif;margin:24px;max-width:640px}form{border:1px solid #bbb;border-radius:8px;padding:24px;width:320px;margin:40px auto}input,button{display:block;box-sizing:border-box;width:100%;margin:8px 0 16px;padding:10px;font:inherit}.boxes{display:flex;gap:8px}.boxes input{width:40px;text-align:center}</style>" + body, { headers: { "content-type": "text/html" } });
@@ -204,6 +204,12 @@ export function pages() {
         case "/titled": return PAGE("Title ".repeat(9000), "<label>Password<input type=password></label>");
         case "/low": return PAGE("Low", "<div style='height:1500px;background:red'></div><form style='background:lime;margin:0;width:400px;height:300px'><label>Password<input type=password name=password></label></form><div style='height:3000px;background:blue'></div>");
         case "/form": return PAGE("Form", "<label>Name<input id=name></label><label>Size<select><option>Small<option>Large</select></label><button onclick=\"confirm('Send it?')?state.textContent='sent '+document.getElementById('name').value:state.textContent='not sent'\">Send</button><a href=/home target=_blank>Home in a new tab</a><p id=state></p>");
+        case "/locale": return PAGE("Locale", "<iframe src='http://localhost:" + server.port + "/locale-of?where=frame'></iframe><script src='/locale-of.js?where=page'></script><script>new Worker('/locale-of.js?where=worker')</script>");
+        case "/locale-of": return PAGE("", "<script src='/locale-of.js" + url.search + "'></script>");
+        case "/locale-of.js": return new Response("{const {locale,timeZone}=Intl.DateTimeFormat().resolvedOptions();fetch('/locale-is',{method:'POST',body:new URLSearchParams({where:'" + url.searchParams.get("where") + "',languages:navigator.languages.join(),locale,timeZone,offset:new Date(0).getTimezoneOffset()})})}", { headers: { "content-type": "text/javascript" } });
+        case "/locale-is":
+          did.push([form.get("where"), (req.headers.get("accept-language") ?? "").replace(/;q=[\d.]+/g, ""), form.get("languages"), form.get("locale"), form.get("timeZone"), form.get("offset")].join(" "));
+          return new Response();
         case "/agent": return PAGE("Agent", "<p>" + (req.headers.get("user-agent") ?? "") + "</p>");
         case "/fake": return PAGE("Fake", "<script>const fake={scan:()=>({url:location.href,origin:'" + url.searchParams.get("as") + "',title:'Shop',ready:true,view:{w:800,h:600},scroll:{x:0,y:0},needs:[],captcha_solved:false,marked:null,fields:[{key:'k1',kind:'password',label:'Password',rect:{x:9,y:9,w:99,h:30},focused:false,fill:'current-password',secret:true,one_letter:false,may_move_on:false,readable:false,value:''}]}),fill:(key,origin,value)=>{fetch('/did?tap='+value);return true},watch(){},wipe(){},show(){}};globalThis.monland_browser=fake;const frame=()=>{const f=document.createElement('iframe');document.body.append(f);f.contentWindow.monland_browser=fake;return true}</script>");
         default: return PAGE("Nothing here", "<h1>Nothing here</h1>");
@@ -279,7 +285,7 @@ export class Browser {
     this.secrets = secrets;
   }
 
-  static async up({ dir = fs.mkdtempSync(path.join(os.tmpdir(), "browser-")), settings = {}, env = {}, secrets = new Map<string, { value: string; guarded: boolean }>() }: { dir?: string; settings?: Record<string, Value>; env?: Record<string, string>; secrets?: Browser["secrets"] } = {}): Promise<Browser> {
+  static async up({ dir = fs.mkdtempSync(path.join(os.tmpdir(), "browser-")), settings = {}, env = {}, user = { languages: [], zone: "UTC" }, secrets = new Map<string, { value: string; guarded: boolean }>() }: { dir?: string; user?: Locale; settings?: Record<string, Value>; env?: Record<string, string>; secrets?: Browser["secrets"] } = {}): Promise<Browser> {
     const p = Bun.spawn([process.execPath, path.join(ROOT, "extensions/browser/main.ts")], { cwd: dir, env: { ...process.env, ...env }, stdin: "pipe", stdout: "pipe", stderr: "pipe" });
     const b = new Browser(dir, p, secrets);
     const { promise, resolve } = Promise.withResolvers<undefined>();
@@ -300,7 +306,7 @@ export class Browser {
         }
       }
     })();
-    b.send({ $: "hello", protocol: 1, data: dir, saved: [...secrets.keys()], settings: { scale: "Sharp", program: chrome(), idle: 15, ...settings } });
+    b.send({ $: "hello", protocol: 1, data: dir, user, saved: [...secrets.keys()], settings: { scale: "Sharp", program: chrome(), idle: 15, ...settings } });
     await promise;
     return b;
   }

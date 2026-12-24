@@ -1,6 +1,7 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { DeviceTools } from "../devices/devices.ts";
+import { Locale } from "../locale/locale.ts";
 import { sweep, UNIT_MARK } from "../service/service.ts";
 import { clip } from "../../lib/clip.ts";
 import { err_why } from "../../lib/err.ts";
@@ -240,7 +241,7 @@ function launch(p: Program, main: string, settings: Record<string, Value>): Run 
       down(p, main, how + (tail.trim() === "" ? "" : ": " + tail.trim()));
     }
   };
-  write(run, { $: "hello", protocol: PROTOCOL, data, settings, saved: Object.keys(p.ext.state.saved) });
+  write(run, { $: "hello", protocol: PROTOCOL, data, settings, saved: Object.keys(p.ext.state.saved), user: Locale.now() });
   return run;
 }
 

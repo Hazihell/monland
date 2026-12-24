@@ -460,7 +460,7 @@ export async function boot(go: (url: string) => void): Promise<void> {
   push_clear();
   [v.down, v.woke] = [Date.now(), Date.now()];
   View.link_open(v, {
-    open : (query) => new WebSocket(location.origin.replace(/^http/, "ws") + "/ws" + query),
+    open : (query) => new WebSocket(location.origin.replace(/^http/, "ws") + "/ws" + query + "&" + String(new URLSearchParams({ languages: navigator.languages.join(), zone: Intl.DateTimeFormat().resolvedOptions().timeZone }))),
     post : (query, body) => api("/api/act", { query, init: { method: "POST", body: body as BodyInit } }),
     hear,
     lost,

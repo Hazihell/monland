@@ -113,12 +113,15 @@ const FROM_EXTENSION = z.discriminatedUnion("$", [
 ]);
 export type FromExtension = z.infer<typeof FROM_EXTENSION>;
 
+// the best language first; none: not known
+export type Locale = { languages: string[]; zone: string };
+
 // data: the extension's own folder; folders: where the calling mon's files
 // are on this computer, its scratch folder and what the chat was sent; next: send one frame newer than the last;
 // n: the frame the user acted on; saved: the names of the secrets it keeps
 export type ToExtension =
-  | { $: "hello"; protocol: typeof PROTOCOL; data: string; settings: Record<string, Value>; saved: string[] }
-  | { $: "settings"; settings: Record<string, Value>; saved: string[] }
+  | { $: "hello"; protocol: typeof PROTOCOL; data: string; settings: Record<string, Value>; saved: string[]; user: Locale }
+  | { $: "settings"; settings: Record<string, Value>; saved: string[]; user: Locale }
   | { $: "call"; id: string; tool: string; input: Record<string, unknown>; mon: MonId; submon?: SubmonId; folders: string[] }
   | { $: "cancel"; id: string }
   | { $: "act"; card: string; action: string; values: Record<string, Value> }

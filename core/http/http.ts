@@ -1,6 +1,7 @@
 import type { ServerWebSocket } from "bun";
 import { z } from "zod";
 import { Owner } from "../auth/auth.ts";
+import { Locale } from "../locale/locale.ts";
 import type { Tools } from "../tools/tools.ts";
 import { FRAME, PING, QUIT, TICK, WIRE } from "../../protocol/app.ts";
 import { err_why } from "../../lib/err.ts";
@@ -132,6 +133,7 @@ async function http(req: Request, server: Bun.Server<Sock["data"]>, tools: Tools
       const q    = new URL(req.url).searchParams;
       const link = { login: Owner.login_of(req), wire: q.get("wire") };
       const host = q.get("device");
+      host === null && Locale.told(q.get("languages"), q.get("zone"));
       const data: Sock["data"] = host === null
         ? { ...link, $: "page", mon: q.get("mon") ?? "", seen: new Set(), active: 0 }
         : { ...link, $: "device", tab: q.get("tab") ?? "", host, device: null, work: q.get("work") ?? "~/.monland/work", scratch: q.get("scratch"), shell: q.get("shell") === "PowerShell" ? "PowerShell" : null, joined: Date.now() };
