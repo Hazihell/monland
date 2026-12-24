@@ -17,7 +17,7 @@ export type Scan = {
 
 export type Focus = { key: string; since: number; asks_since: number; rect: Rect; room: number; field: boolean; inert: boolean };
 
-type Place = { at: number; not_at: number; r: DOMRect | null; under: DOMRect[] };
+type Place = { at: number; not_at: number; r: DOMRect | null; by: Element[]; under: DOMRect[] };
 
 export type World = {
   scan: () => Scan;
@@ -59,7 +59,7 @@ function injected(): World {
   const was_secret = new WeakSet<Element>();
   const stood = new Map<Element, Place[]>();
   const last_without = new WeakMap<Element, number>();
-  let lies_under = new Map<Element, DOMRect[]>();
+  let covers = new Map<Element, Element[]>();
   let last_inputs = new Set<Element>();
   let last_passwords: Array<{ names: string[]; value: string; top: number; left: number }> = [];
   let [count, until, marked]: [number, number, Element | null] = [0, 0, null];
@@ -97,6 +97,7 @@ function injected(): World {
   const shows = (el: Element): boolean => el.checkVisibility({ opacityProperty: true, visibilityProperty: true });
   const has = (r: DOMRect | null, { x, y }: Point): r is DOMRect => r !== null && x >= r.left && x <= r.right && y >= r.top && y <= r.bottom;
   const same = (p: DOMRect | null, q: DOMRect | null): boolean => p?.x === q?.x && p?.y === q?.y && p?.width === q?.width && p?.height === q?.height;
+  const all_same = (p: DOMRect[], q: DOMRect[]): boolean => p.length === q.length && p.every((r, i) => same(r, q[i]));
   const joined = (els: Element[]): Rect => {
     const rects = els.map((el) => el.getBoundingClientRect());
     const [x, y] = [Math.min(...rects.map((r) => r.left)), Math.min(...rects.map((r) => r.top))];
@@ -124,7 +125,8 @@ function injected(): World {
   };
   const names_of = (el: Element): string[] => {
     const by = el.getAttribute("aria-labelledby")?.split(" ").map((id) => document.getElementById(id)?.textContent ?? "").join(" ") ?? "";
-    const labels = el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement || el instanceof HTMLSelectElement ? [...el.labels ?? []].map((l) => texts_in(l, PRESS).join("")).join(" ") : "";
+    // a button in a label takes the label from its field
+    const labels = [...new Set([...(el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement || el instanceof HTMLSelectElement ? el.labels ?? [] : []), el.closest("label")])].map((l) => (l === null ? "" : texts_in(l, PRESS).join(""))).join(" ");
     return [el.getAttribute("aria-label"), by, labels, el.getAttribute("placeholder")].map((x) => (x ?? "").replace(/\s+/g, " ").trim()).filter((x) => x !== "");
   };
   const label_of = (el: Element): string => [...names_of(el), el.getAttribute("name")?.replace(/\s+/g, " ").trim() ?? ""].find((x) => x !== "")?.slice(0, 100) ?? NO_LABEL;
@@ -216,12 +218,14 @@ function injected(): World {
   const record = (): void => {
     watch_focus();
     focused !== null && asks_since(focused);
-    const now = new Map([...touch, ...(group === null ? [] : [group])].filter((el) => el.isConnected).map((el) => [el, { r: el.getBoundingClientRect(), under: lies_under.get(el) ?? [] }]));
-    for (const el of new Set([...stood.keys(), ...now.keys()])) {
-      const [{ r, under }, places] = [now.get(el) ?? { r: null, under: [] }, stood.get(el) ?? []];
-      const was = places.at(-1);
-      if (was === undefined || was.under.length !== under.length || !was.under.every((x, i) => same(x, under[i])) || !same(was.r, r)) {
-        places.push({ at: Date.now(), not_at: (was?.r ?? null) === null ? last_without.get(el) ?? 0 : same(was?.r ?? null, r) ? scanned_before : Infinity, r, under });
+    const now = new Set([...touch, ...(group === null ? [] : [group])].filter((el) => el.isConnected));
+    for (const el of new Set([...stood.keys(), ...now])) {
+      const [r, by, places] = [now.has(el) ? el.getBoundingClientRect() : null, covers.get(el) ?? [], stood.get(el) ?? []];
+      const [under, was] = [r === null ? [] : drawn_over(el, by), places.at(-1)];
+      if (was === undefined || !all_same(was.under, under) || !same(was.r, r)) {
+        // what lay over it goes in a frame, and only a scan finds what is new there
+        const found_late = was !== undefined && same(was.r, r) && !all_same(drawn_over(el, was.by), under);
+        places.push({ at: Date.now(), not_at: (was?.r ?? null) === null ? last_without.get(el) ?? 0 : found_late ? scanned_before : Infinity, r, by, under });
         stood.set(el, places.slice(-PLACES_KEPT));
       }
     }
@@ -241,24 +245,20 @@ function injected(): World {
   };
 
   // what lies over it, as far as its middle and corners tell
-  const over_it = (el: Element): DOMRect[] => {
+  const over_it = (el: Element): Element[] => {
     const own = el.getBoundingClientRect();
-    if (!shows(el)) {
-      return [own];
-    }
     const [left, right, top, bottom] = [Math.max(own.left, 0), Math.min(own.right, innerWidth), Math.max(own.top, 0), Math.min(own.bottom, innerHeight)];
-    const found = [[0.5, 0.5], [0.1, 0.1], [0.9, 0.1], [0.1, 0.9], [0.9, 0.9]].flatMap(([x, y]) => {
+    return [...new Set([[0.5, 0.5], [0.1, 0.1], [0.9, 0.1], [0.1, 0.9], [0.9, 0.9]].flatMap(([x, y]) => {
       const point = { x: left + (right - left) * x, y: top + (bottom - top) * y };
-      let [at, whole]: [Element | null, DOMRect | null] = [at_point(point), null];
+      let [at, whole]: [Element | null, Element | null] = [at_point(point), null];
       while (at !== null && !holds(at, el) && !holds(el, at) && getComputedStyle(at).pointerEvents !== "none") {
-        const r = at.getBoundingClientRect();
-        whole = has(r, point) ? r : whole;
+        whole = has(at.getBoundingClientRect(), point) ? at : whole;
         at = up(at);
       }
       return whole === null ? [] : [whole];
-    });
-    return found.filter((r, i) => found.findIndex((other) => same(other, r)) === i);
+    }))];
   };
+  const drawn_over = (el: Element, by: Element[]): DOMRect[] => (shows(el) ? by.filter((x) => x.isConnected && shows(x)) : [el]).map((x) => x.getBoundingClientRect());
 
   new MutationObserver((changes) => changes.forEach(({ target, oldValue }) => oldValue === "password" && was_secret.add(target as Element)))
     .observe(document, { subtree: true, attributes: true, attributeFilter: ["type"], attributeOldValue: true });
@@ -308,7 +308,7 @@ function injected(): World {
       left_out = new Set(every.slice(TOUCH_MOST));
       touch.forEach((el) => before.has(el) || last_without.set(el, scanned_at));
       [scanned_before, scanned_at] = [scanned_at, Date.now()];
-      lies_under = new Map([...touch, ...(group === null ? [] : [group])].map((el) => [el, over_it(el)]));
+      covers = new Map([...touch, ...(group === null ? [] : [group])].map((el) => [el, over_it(el)]));
       last_passwords = passwords.map((el) => ({ names: [label_of(el), ...names_of(el)].filter((name) => name !== NO_LABEL), value: value_of(el), top: el.getBoundingClientRect().top, left: el.getBoundingClientRect().left }));
       last_inputs = new Set(inputs);
       inputs.forEach(asks_since);
@@ -337,7 +337,7 @@ function injected(): World {
       // what is new on a page is drawn before a scan knows it
       const place_maybe = (places: Place[]) => places.find((p) => p.at > seen_at && p.not_at < seen_at);
       const stood_so = (el: Element, places: Place[], holds_it: (r: DOMRect | null) => boolean): boolean =>
-        [place_then(places), place_maybe(places)].some((p) => p !== undefined && (!p.under.some(contains) || over_it(el).some(contains)) && holds_it(p.r));
+        [place_then(places), place_maybe(places)].some((p) => p !== undefined && (!p.under.some(contains) || drawn_over(el, over_it(el)).some(contains)) && holds_it(p.r));
       // what is drawn of a link, or takes its taps, may lie outside its box
       const stands = (el: Element, places: Place[]): boolean => el.isConnected && stood_so(el, places, (r) => same(r, el.getBoundingClientRect()));
       const was_elsewhere = (el: Element, to: Point): boolean => {
