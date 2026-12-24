@@ -513,7 +513,7 @@ test.concurrent("on a link that drops, what is done in a live picture gets there
     await page.keyboard.type("6");
     await page.keyboard.press("Enter");
     await page.keyboard.type("7");
-    const says = page.getByText("Waiting for the server. What you typed is kept.");
+    const says = page.getByText("Waiting… What you typed is kept.");
     const top = async () => (await field("Name").boundingBox())?.y;
     const before = await top();
     await says.waitFor();

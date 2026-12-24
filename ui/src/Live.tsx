@@ -427,7 +427,7 @@ export function Live({ at, title, block, sent }: { at: string; title: string; bl
             style={{ left: s.x * 100 + "%", top: s.y * 100 + "%", width: s.w * 100 + "%", height: s.h * 100 + "%" }}
           />
         ))}
-        {late || lost ? <p role="status" className="pointer-events-none absolute inset-x-2 top-2 mx-auto w-fit rounded-md bg-background/90 px-2 py-1 text-center text-sm shadow-sm">{late ? "Waiting for the server. What you typed is kept." : "The picture doesn't come. Trying again…"}</p> : null}
+        {late || lost ? <p role="status" className="pointer-events-none absolute inset-x-2 top-2 mx-auto w-fit rounded-md bg-background/90 px-2 py-1 text-center text-sm shadow-sm">{late ? "Waiting… What you typed is kept." : "The picture doesn't come. Trying again…"}</p> : null}
       </div>
       {takes("text") && block.spots.length === 0 ? (
         <label className="grid gap-1.5 text-sm text-muted-foreground">
