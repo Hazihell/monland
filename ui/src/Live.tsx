@@ -1,8 +1,8 @@
-import { useEffect, useRef, useState, type FocusEvent, type KeyboardEvent, type PointerEvent, type ReactNode } from "react";
+import { useEffect, useRef, useState, type FocusEvent, type KeyboardEvent, type PointerEvent, type ReactNode, type RefObject } from "react";
 import { cn } from "cn";
 import { text_of } from "../../lib/json.ts";
 import { post } from "../../lib/post.ts";
-import { backoff, until } from "../../lib/wait.ts";
+import { until } from "../../lib/wait.ts";
 import { TEXT_MOST, type Card, type Input as Did } from "../../protocol/extension.ts";
 import { Input, Spinner } from "./kit/kit.ts";
 import { note } from "./monland.ts";
@@ -17,7 +17,7 @@ const SLOP = 8;
 const WHEEL_LINE = 16;
 const TALL = 0.6;
 const MOST = 500;
-const AGAIN_MOST = 10e3;
+const AGAIN_MS = 1000;
 const UNASKED_MS = 200;
 const ANSWER_MS = 5000;
 const RETRY_MS = 300;
@@ -87,7 +87,7 @@ function useFrame(at: string, on: boolean): { frame: Frame | null; lost: boolean
     }
     const over = new AbortController();
     void (async () => {
-      for (let tries = 0; !over.signal.aborted;) {
+      while (!over.signal.aborted) {
         const got = await frame_next(at, last.current?.n ?? "", over.signal);
         if (over.signal.aborted) {
           got !== null && got !== "same" && URL.revokeObjectURL(got.url);
@@ -95,10 +95,9 @@ function useFrame(at: string, on: boolean): { frame: Frame | null; lost: boolean
         }
         setLost(got === null);
         if (got === null) {
-          await new Promise((ok) => setTimeout(ok, backoff(tries++, AGAIN_MOST)));
+          await new Promise((ok) => setTimeout(ok, AGAIN_MS));
           continue;
         }
-        tries = 0;
         if (got !== "same") {
           last.current !== null && URL.revokeObjectURL(last.current.url);
           last.current = got;
@@ -114,7 +113,7 @@ function useFrame(at: string, on: boolean): { frame: Frame | null; lost: boolean
   return { frame, lost };
 }
 
-function sender(at: string, late: (is: boolean) => void): (frame: string, did: Did[], on_lost: () => void) => void {
+function sender(at: string, sent: RefObject<Promise<void>>, late: (is: boolean) => void): (frame: string, did: Did[], on_lost: () => void) => void {
   let waits: Array<{ frame: string; did: Did; on_lost: () => void }> = [];
   let going = false;
   let no = 0;
@@ -143,7 +142,7 @@ function sender(at: string, late: (is: boolean) => void): (frame: string, did: D
   };
   return (frame, did, on_lost) => {
     waits.push(...did.map((x) => ({ frame, did: x, on_lost })));
-    going || void flush();
+    going || (sent.current = flush());
   };
 }
 
@@ -213,11 +212,11 @@ function spot_of(el: Element | null): string | null {
   return el?.getAttribute("data-spot") ?? null;
 }
 
-export function Live({ at, title, block }: { at: string; title: string; block: Block }): ReactNode {
+export function Live({ at, title, block, sent }: { at: string; title: string; block: Block; sent: RefObject<Promise<void>> }): ReactNode {
   const [box, setBox] = useState<HTMLDivElement | null>(null);
   const { frame, lost } = useFrame(at, useSeen(box));
   const [late, setLate] = useState(false);
-  const [send] = useState(() => sender(at, setLate));
+  const [send] = useState(() => sender(at, sent, setLate));
   const [tall] = useState(() => innerHeight * TALL);
   const finger = useRef<Finger | null>(null);
   // a password manager may fill in the sign-in to Monland itself at this focus
@@ -428,8 +427,8 @@ export function Live({ at, title, block }: { at: string; title: string; block: B
             style={{ left: s.x * 100 + "%", top: s.y * 100 + "%", width: s.w * 100 + "%", height: s.h * 100 + "%" }}
           />
         ))}
+        {late || lost ? <p role="status" className="pointer-events-none absolute inset-x-2 top-2 mx-auto w-fit rounded-md bg-background/90 px-2 py-1 text-center text-sm shadow-sm">{late ? "Waiting for the server. What you typed is kept." : "The picture doesn't come. Trying again…"}</p> : null}
       </div>
-      {late || lost ? <p role="status" className="text-center text-sm text-muted-foreground">{late ? "Waiting for the server. What you typed is kept and sent in order." : "The picture doesn't come. Trying again…"}</p> : null}
       {takes("text") && block.spots.length === 0 ? (
         <label className="grid gap-1.5 text-sm text-muted-foreground">
           Type into the picture

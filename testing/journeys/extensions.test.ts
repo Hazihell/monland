@@ -513,8 +513,11 @@ test.concurrent("on a link that drops, what is done in a live picture gets there
     await page.keyboard.type("6");
     await page.keyboard.press("Enter");
     await page.keyboard.type("7");
-    const says = page.getByText("Waiting for the server. What you typed is kept and sent in order.");
+    const says = page.getByText("Waiting for the server. What you typed is kept.");
+    const top = async () => (await field("Name").boundingBox())?.y;
+    const before = await top();
     await says.waitFor();
+    expect(await top()).toBe(before);
     down = false;
     await says.waitFor({ state: "detached" });
     await typed(reaches ? 9 : 5);
@@ -523,6 +526,30 @@ test.concurrent("on a link that drops, what is done in a live picture gets there
   await Bun.sleep(700);
   expect(await typed(9)).toEqual(["5Tab6Enter7Tab6Enter7 in Name"]);
   expect(await page.getByText("Can't reach the server.").count()).toBe(0);
+  await k.kill();
+});
+
+test.concurrent("a button of a card waits for what was typed in its live picture", async () => {
+  const k = await Monland.up();
+  await installed(k, "viewer");
+  const page = await open(k, "/m/" + k.mon, DESK);
+  const spots: Spots = [{ key: "Name", kind: "text", label: "Name", x: 0.1, y: 0.1, w: 0.5, h: 0.2, focused: true }];
+  await shows(k, "viewer", { title: "Page", blocks: [{ $: "live", width: 400, height: 300, takes: ["tap", "text", "key"], spots }, { $: "buttons", buttons: [{ action: "back", label: "Hand back", look: "plain" }] }] });
+  await page.getByRole("textbox", { name: "Name", exact: true }).click();
+  const { promise: link, resolve: back } = Promise.withResolvers<undefined>();
+  let pressed = false;
+  page.on("request", (r) => (pressed ||= r.method() === "POST" && /\/cards\/[^/]+$/.test(r.url())));
+  await page.route("**/input", async (route) => {
+    await link;
+    await route.continue();
+  });
+  await page.keyboard.type("5");
+  await page.getByRole("button", { name: "Hand back" }).click();
+  await Bun.sleep(300);
+  expect(pressed).toBe(false);
+  back(undefined);
+  await until("the button's turn", () => pressed);
+  expect((did(k, "viewer") as Typed[]).at(-1)?.text).toBe("5");
   await k.kill();
 });
 
