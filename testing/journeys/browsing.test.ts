@@ -1,8 +1,7 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
-import * as fs from "node:fs";
 import * as path from "node:path";
 import { chromium, type Browser, type Locator, type Page } from "playwright-core";
-import { BOXES, chrome, COOKIE, pages, running } from "../browsing.ts";
+import { BOXES, chrome, COOKIE, files_with, pages, running } from "../browsing.ts";
 import { built } from "../extensions.ts";
 import { chat, fake, Monland, ROOT, tag, until } from "../rig.ts";
 
@@ -45,13 +44,6 @@ async function type(card: Locator, label: string, text: string): Promise<void> {
   await field.tap();
   await until("the page's own field has it", () => field.evaluate((el) => document.activeElement === el));
   await field.pressSequentially(text);
-}
-
-function files_with(dir: string, text: string): string[] {
-  return fs.readdirSync(dir, { recursive: true, encoding: "utf8" }).filter((name) => {
-    const file = path.join(dir, name);
-    return fs.lstatSync(file).isFile() && fs.readFileSync(file).includes(text);
-  });
 }
 
 test.concurrent("a mon reaches a sign-in, the user does it in the chat on a phone and keeps the password, the mon goes on and later signs in by itself after a yes, and nothing Monland keeps, sends or logs has the password", async () => {

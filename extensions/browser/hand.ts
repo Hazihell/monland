@@ -527,7 +527,9 @@ export class Hand {
   }
 
   private user_is_at(into: Focused | null): void {
-    [this.user_at, this.known_at] = into === null ? [this.user_at, this.known_at] : [into, Date.now()];
+    if (into !== null) {
+      [this.user_at, this.known_at] = [into, Date.now()];
+    }
   }
 
   private async field_in_focus(): Promise<Focused | null> {

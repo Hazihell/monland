@@ -60,6 +60,7 @@ export function pages() {
           const chat = "<div id=chat style='position:fixed;right:4px;bottom:4px;width:120px'></div>";
           const says = (said: string) => "setInterval(()=>fetch('/did?tap='+" + said + "),100);";
           const code = "<label>Email<input id=e></label><label>Code<input id=p autocomplete=one-time-code></label>";
+          const next = (goes_on: string) => "e.oninput=()=>{e.oninput=null;setTimeout(()=>{" + goes_on + "},1500)}";
           const [body, script] = {
             shadow: ["<div id=h></div>", "h.attachShadow({mode:'open'}).innerHTML=" + JSON.stringify(form) + ";const [e,p]=h.shadowRoot.querySelectorAll('input');later(()=>e.focus())"],
             enter: [form, "p.onkeydown=(ev)=>{ev.key==='Enter'&&setTimeout(()=>e.focus(),300)}"],
@@ -72,16 +73,16 @@ export function pages() {
             shifts: [(url.searchParams.has("links") ? "<a href='#'>Go</a> ".repeat(450) : "") + "<div style='position:absolute;inset:0;background:#fff'><form onsubmit='return false'><p id=why></p>" + form.slice(form.indexOf("<label>")) + "</div>", "later(()=>{why.style.height=p.getBoundingClientRect().y-e.getBoundingClientRect().y+'px'})"],
             busy: [form, "later(()=>{e.focus();fetch('/did?tap=busy');const till=Date.now()+700;while(Date.now()<till);})"],
             answers: ["<iframe id=r style='width:300px;height:60px'></iframe>" + form, "r.srcdoc='<input id=c>';r.onload=()=>r.contentDocument.getElementById('c').focus();window.far={get value(){return r.contentDocument?.getElementById('c')?.value}};later(()=>r.contentDocument.getElementById('c').focus())"],
-            one: ["<form onsubmit='return false'><label><span>Password</span><input id=e type=password></label><input id=p hidden></form>", "e.oninput=()=>{e.oninput=null;setTimeout(()=>{document.querySelector('span').textContent='Email';e.type='email';e.value='';fetch('/did?tap=changed')},1500)}"],
-            one_bare: ["<h2 id=t>Your password</h2><form onsubmit='return false'><input id=e type=password><input id=p hidden></form>", "e.oninput=()=>{e.oninput=null;setTimeout(()=>{t.textContent='Your name';e.type='text';e.value='';fetch('/did?tap=changed')},1500)}"],
-            one_code: ["<form onsubmit='return false'><label><span>Code</span><input id=e></label><input id=p hidden></form>", "e.oninput=()=>{e.oninput=null;setTimeout(()=>{document.querySelector('span').textContent='Email';e.value='';fetch('/did?tap=changed')},1500)}"],
-            one_headed: ["<h2 id=t>Enter the code we sent you</h2><form onsubmit='return false'><input id=e placeholder=123456><input id=p hidden></form>", "e.oninput=()=>{e.oninput=null;setTimeout(()=>{t.textContent='Start again';e.placeholder='Email';e.value='';fetch('/did?tap=changed')},1500)}"],
-            one_drawn: ["<form onsubmit='return false'><label><span>Secret word</span><input id=e style='-webkit-text-security:disc'></label><input id=p hidden></form>", "e.oninput=()=>{e.oninput=null;setTimeout(()=>{document.querySelector('span').textContent='Name';e.style='';e.value='';fetch('/did?tap=changed')},1500)}"],
-            one_word: ["<form onsubmit='return false'><label><span>Key word</span><input id=e></label><input id=p hidden></form>", "e.oninput=()=>{e.oninput=null;setTimeout(()=>{document.querySelector('span').textContent='Email';e.value='';fetch('/did?tap=changed')},1500)}"],
-            one_gap: ["<h2 id=t>Enter the code we sent you</h2><form onsubmit='return false'><input id=e placeholder=123456><input id=p hidden></form>", "e.oninput=()=>{e.oninput=null;setTimeout(()=>{t.textContent='Start again';e.placeholder='Email';setTimeout(()=>{e.value='';fetch('/did?tap=changed')},200)},1500)}"],
-            one_hidden: ["<h2 id=s style='display:none'>Start again</h2><h2 id=t>Enter the code we sent you</h2><form onsubmit='return false'><input id=e placeholder=123456><input id=p hidden></form>", "e.oninput=()=>{e.oninput=null;setTimeout(()=>{t.style.display='none';s.style.display='block';e.value='';fetch('/did?tap=changed')},1500)}"],
-            one_outside: ["<h2 id=t>Enter the code we sent you</h2><div id=h></div><input id=p hidden>", "h.attachShadow({mode:'open'}).innerHTML='<form><input placeholder=123456></form>';window.e=h.shadowRoot.querySelector('input');e.oninput=()=>{e.oninput=null;setTimeout(()=>{t.textContent='Start again';e.value='';fetch('/did?tap=changed')},1500)}"],
-            one_shown: ["<form onsubmit='return false'><label><span>Password</span><input id=e type=password></label><input id=p hidden></form>", "e.oninput=()=>{e.oninput=null;setTimeout(()=>{e.type='text'},700);setTimeout(()=>{document.querySelector('span').textContent='Name';e.value='';fetch('/did?tap=changed')},1500)}"],
+            one: ["<form onsubmit='return false'><label><span>Password</span><input id=e type=password></label><input id=p hidden></form>", next("document.querySelector('span').textContent='Email';e.type='email';e.value='';fetch('/did?tap=changed')")],
+            one_bare: ["<h2 id=t>Your password</h2><form onsubmit='return false'><input id=e type=password><input id=p hidden></form>", next("t.textContent='Your name';e.type='text';e.value='';fetch('/did?tap=changed')")],
+            one_code: ["<form onsubmit='return false'><label><span>Code</span><input id=e></label><input id=p hidden></form>", next("document.querySelector('span').textContent='Email';e.value='';fetch('/did?tap=changed')")],
+            one_headed: ["<h2 id=t>Enter the code we sent you</h2><form onsubmit='return false'><input id=e placeholder=123456><input id=p hidden></form>", next("t.textContent='Start again';e.placeholder='Email';e.value='';fetch('/did?tap=changed')")],
+            one_drawn: ["<form onsubmit='return false'><label><span>Secret word</span><input id=e style='-webkit-text-security:disc'></label><input id=p hidden></form>", next("document.querySelector('span').textContent='Name';e.style='';e.value='';fetch('/did?tap=changed')")],
+            one_word: ["<form onsubmit='return false'><label><span>Key word</span><input id=e></label><input id=p hidden></form>", next("document.querySelector('span').textContent='Email';e.value='';fetch('/did?tap=changed')")],
+            one_gap: ["<h2 id=t>Enter the code we sent you</h2><form onsubmit='return false'><input id=e placeholder=123456><input id=p hidden></form>", next("t.textContent='Start again';e.placeholder='Email';setTimeout(()=>{e.value='';fetch('/did?tap=changed')},200)")],
+            one_hidden: ["<h2 id=s style='display:none'>Start again</h2><h2 id=t>Enter the code we sent you</h2><form onsubmit='return false'><input id=e placeholder=123456><input id=p hidden></form>", next("t.style.display='none';s.style.display='block';e.value='';fetch('/did?tap=changed')")],
+            one_outside: ["<h2 id=t>Enter the code we sent you</h2><div id=h></div><input id=p hidden>", "h.attachShadow({mode:'open'}).innerHTML='<form><input placeholder=123456></form>';window.e=h.shadowRoot.querySelector('input');" + next("t.textContent='Start again';e.value='';fetch('/did?tap=changed')")],
+            one_shown: ["<form onsubmit='return false'><label><span>Password</span><input id=e type=password></label><input id=p hidden></form>", next("document.querySelector('span').textContent='Name';e.value='';fetch('/did?tap=changed')") + ";e.addEventListener('input',()=>setTimeout(()=>{e.type='text'},700),{once:true})"],
             just: [form, "p.onkeyup=()=>{p.onkeyup=null;e.focus()}"],
             checks: [form, "e.onblur=()=>{e.onblur=null;setTimeout(()=>e.focus(),500)}"],
           }[how] ?? [form, "later(()=>e.focus())"];
@@ -207,12 +208,18 @@ export function pages_of(dir: string): number[] {
   return under(running(dir)).filter((p) => p.page).map((p) => p.pid);
 }
 
+export function files_with(dir: string, text: string): string[] {
+  return fs.readdirSync(dir, { recursive: true, encoding: "utf8" }).filter((name) => {
+    const file = path.join(dir, name);
+    return fs.lstatSync(file).isFile() && fs.readFileSync(file).includes(text);
+  });
+}
+
 type Told = { mon: string; submon?: string; text: string };
 
 export class Browser {
   readonly cards = new Map<string, { mon: string; card: Card }>();
   readonly told: Told[] = [];
-  readonly asked: string[] = [];
   readonly heard: string[] = [];
   readonly frames = new Map<string, number>();
   readonly secrets: Map<string, { value: string; guarded: boolean }>;
@@ -281,7 +288,6 @@ export class Browser {
         return;
       case "read": {
         const kept = this.secrets.get(msg.name);
-        kept?.guarded === true && this.asked.push(msg.name);
         const ok = kept !== undefined && (!kept.guarded || this.yes);
         answer(msg.id, ok ? { ok, value: kept.value } : { ok, why: kept === undefined ? "nothing is kept as " + msg.name : "the user said no" });
         return;
@@ -321,6 +327,16 @@ export class Browser {
     this.frames.has(key) || this.send({ $: "next", card: key });
     await until("a picture of " + this.card().title, () => this.frames.has(key));
     await Bun.sleep(150);
+  }
+
+  async whole(): Promise<void> {
+    this.act("full");
+    await until("the whole page", () => this.live().height === 640);
+    await this.sees();
+  }
+
+  async says_nowhere(): Promise<void> {
+    await until("the card to say so", () => JSON.stringify(this.card()).includes("What you type now goes nowhere. Choose a field to go on."));
   }
 
   spot(label: string) {

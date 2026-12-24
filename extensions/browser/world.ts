@@ -166,7 +166,7 @@ function injected(): World {
   }, true);
   const says_code = (text: string): boolean =>
     CODE.test(text.normalize("NFKC").replaceAll("\u00ad", "").replace(/[\u2010-\u2015\u2212]/g, "-").replace(/\s+/g, " ").replace(OTHER_CODE, ""));
-  const is_box = (el: Element): boolean => el instanceof HTMLInputElement && (el.maxLength === 1 || row.has(el));
+  const is_box = (el: Element): el is HTMLInputElement => el instanceof HTMLInputElement && (el.maxLength === 1 || row.has(el));
   const takes_code = (el: Element): el is HTMLInputElement => el instanceof HTMLInputElement && ["text", "tel", "number", "password", ""].includes(el.type);
   const named_for_code = (el: Element): boolean => {
     if (!takes_code(el)) {
@@ -296,9 +296,9 @@ function injected(): World {
       inputs.filter(covered).forEach((el) => was_secret.add(el));
       // "Show" may put another input in the password's stead, with what stood in it, or an empty one while the rest of the form stays
       const come = inputs.filter((el) => !last_inputs.has(el));
-      const swapped = !come.some((el) => covered(el) || named_for_code(el));
+      const only_plain = !come.some((el) => covered(el) || named_for_code(el));
       come.filter((el) => [...passwords_seen].some(([was, { value, at, beside }]) => (value === ""
-        ? swapped && kind_of(el) === "text" && value_of(el) === "" && at >= Math.min(scanned_at, Date.now() - SHOWN_MS) && !inputs.includes(was) && beside.every((x) => inputs.includes(x))
+        ? only_plain && kind_of(el) === "text" && value_of(el) === "" && at >= Math.min(scanned_at, Date.now() - SHOWN_MS) && !inputs.includes(was) && beside.every((x) => inputs.includes(x))
         : value_of(el).startsWith(value)))).forEach((el) => was_secret.add(el));
       const passwords = inputs.filter((el) => was_secret.has(el) && !is_box(el));
       codes = inputs.filter((el) => is_code(el, boxes));
@@ -475,13 +475,13 @@ function injected(): World {
         into.dispatchEvent(new InputEvent("input", { bubbles: true, composed: true, inputType: "insertText" }));
         into.dispatchEvent(new Event("change", { bubbles: true }));
       };
-      const before = [...form_around([el]).querySelectorAll("input")].filter((x) => ["text", "email", "tel"].includes(x.type) && seen(x) && holds(document.body, x) && (x.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0).at(-1);
+      const before = [...form_around([el]).querySelectorAll("input")].filter((x) => ["text", "email", "tel"].includes(x.type) && seen(x) && (x.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0).at(-1);
       before !== undefined && user !== "" && put(before, user);
       el.focus();
       put(el, value);
       return true;
     },
 
-    wipe: () => codes.forEach((el) => is_box(el) && el instanceof HTMLInputElement && (el.value = "")),
+    wipe: () => codes.forEach((el) => is_box(el) && (el.value = "")),
   };
 }

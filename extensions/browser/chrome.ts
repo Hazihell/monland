@@ -34,11 +34,12 @@ const DOWNLOADS: Record<string, { at: string; sha256: string; program: string }>
   "win32-arm64"  : { at: "win64", sha256: "15213afbf51b58d415731ad42d53fac7e2151b534c4325c2b14c5899e9ca9f31", program: "chrome.exe" },
 };
 
+const OWN = DOWNLOADS[process.platform + "-" + process.arch] as typeof DOWNLOADS[string] | undefined;
+
 export type Chrome = { cdp: Cdp; port: number; agent: string | null; stop: () => Promise<void>; keep: () => Promise<void> };
 
 function own_program(): string | null {
-  const own = DOWNLOADS[process.platform + "-" + process.arch] as typeof DOWNLOADS[string] | undefined;
-  return own === undefined ? null : path.resolve(NOBACKUP, "chrome-" + VERSION, "chrome-" + own.at, own.program);
+  return OWN === undefined ? null : path.resolve(NOBACKUP, "chrome-" + VERSION, "chrome-" + OWN.at, OWN.program);
 }
 
 export function program(set: string): string | null {
@@ -52,11 +53,10 @@ export function program(set: string): string | null {
 }
 
 export async function download(on: (done: number, total: number) => void): Promise<void> {
-  const own = DOWNLOADS[process.platform + "-" + process.arch] as typeof DOWNLOADS[string] | undefined;
-  if (own === undefined) {
+  if (OWN === undefined) {
     throw new Error("there is no Chrome to download for this computer");
   }
-  const res = await fetch("https://storage.googleapis.com/chrome-for-testing-public/" + VERSION + "/" + own.at + "/chrome-" + own.at + ".zip");
+  const res = await fetch("https://storage.googleapis.com/chrome-for-testing-public/" + VERSION + "/" + OWN.at + "/chrome-" + OWN.at + ".zip");
   if (!res.ok || res.body === null) {
     throw new Error("the download answered " + res.status);
   }
@@ -72,7 +72,7 @@ export async function download(on: (done: number, total: number) => void): Promi
   }
   await file.end();
   try {
-    if (hash.digest("hex") !== own.sha256) {
+    if (hash.digest("hex") !== OWN.sha256) {
       throw new Error("what was downloaded isn't the Chrome expected");
     }
     fs.rmSync(part, { recursive: true, force: true });
