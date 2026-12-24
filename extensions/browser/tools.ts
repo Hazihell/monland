@@ -153,6 +153,10 @@ async function whole(owner: Owner, lines: string[], from: number): Promise<Out> 
   return await told(owner, seen, [...lines, quoted("Text of the page", text.slice(from, from + MOST), more)]);
 }
 
+function closed(owner: Owner, what: string): Out {
+  return { text: masked([what + " The page is closed.", ...owner.said.splice(0)].join("\n")), fail: false };
+}
+
 function place(seen: Look): string {
   return seen.url.split("#")[0];
 }
@@ -163,7 +167,7 @@ async function did(owner: Owner, before: Shown | null, what: string, wait: numbe
   const turned = now_so !== undefined && now_so !== on?.line;
   const now = await after(owner, before, turned ? 0 : wait);
   if (now === null) {
-    return { text: masked([what + " The page is closed.", ...owner.said.splice(0)].join("\n")), fail: false };
+    return closed(owner, what);
   }
   const left = before === null || now.top !== before.top || place(now.seen) !== place(before.seen);
   const { came, went } = news(before, now);
@@ -218,7 +222,7 @@ type Given = { url?: string; width?: number; by_hand?: boolean; script?: string;
 async function by_hand(owner: Owner, before: Shown | null, what: string): Promise<Out> {
   const now = await after(owner, before, WAITS_MS);
   await Downloads.here(owner, DOWN_MS);
-  return now === null ? { text: masked([what + " The page is closed.", ...owner.said.splice(0)].join("\n")), fail: false } : await pictured(owner, [], [what]);
+  return now === null ? closed(owner, what) : await pictured(owner, [], [what]);
 }
 
 async function typed_by_hand(owner: Owner, wanted: Array<[on: string, text: string]>, key: string | undefined): Promise<Out> {
