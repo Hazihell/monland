@@ -48,15 +48,28 @@ export function pages() {
         case "/order":
           req.method === "POST" ? did.push("order") : did.length > 0 && await Bun.sleep(2600);
           return PAGE("Order", "<form method=post><label>Note<input id=note autofocus></label><label>Password<input type=password></label><button>Order</button></form>");
-        case "/parts": return PAGE("Call me", "<form onsubmit=\"event.preventDefault();fetch('/did?tap='+[a.value,b.value,c.value].join('|'))\"><input id=a maxlength=3 aria-label=Area><input id=b maxlength=3 aria-label=Middle><input id=c maxlength=4 aria-label=End><button>Call</button></form><script>const all=[a,b,c];all.forEach((el,k)=>el.oninput=()=>el.value.length===el.maxLength&&setTimeout(()=>all[k+1]?.focus(),30))</script>");
+        case "/parts": {
+          const cover = url.searchParams.has("covered") ? " type=password" : "";
+          return PAGE("Call me", "<form onsubmit=\"event.preventDefault();fetch('/did?tap='+[a.value,b.value,c.value].join('|'))\"><input id=a maxlength=3 aria-label=Area" + cover + "><input id=b maxlength=3 aria-label=Middle" + cover + "><input id=c maxlength=4 aria-label=End><button>Call</button></form><script>const all=[a,b,c];all.forEach((el,k)=>el.oninput=()=>el.value.length===el.maxLength&&setTimeout(()=>all[k+1]?.focus(),30))</script>");
+        }
         case "/turns": return PAGE("Turns", "<form onsubmit=\"event.preventDefault();fetch('/did?tap='+[e.value,p.value].join('|'))\"><p id=ad></p><label>Email<input id=e autofocus></label><label>Password<input id=p type=password></label><button>Go on</button><button type=button onclick=\"fetch('/did?tap=deleted')\">Delete it all</button></form><script>p.oninput=()=>{p.oninput=null;setTimeout(()=>" + (url.searchParams.get("how") === "loads" ? "sessionStorage.once||(sessionStorage.once=1,location.reload())" : "ad.innerHTML='Wrong.<br><br><br>Try again.'") + ",1200)}</script>");
         case "/next": return PAGE("Next", "<form id=f onsubmit='return false'><label>Password<input type=password oninput='next()'></label><button type=button>Go on</button></form><script>const next=()=>{f.innerHTML='<label>PIN<input></label><button type=button>Send it by mail</button>';f.querySelector('button').onclick=()=>fetch('/did?tap=pressed')}</script>");
         case "/leaves": {
           const form = "<form onsubmit=\"return false\"><label>Email<input id=e></label><label>Password<input id=p type=password></label><button type=button>Go on</button></form>";
           const how = url.searchParams.get("how") ?? "";
-          const [root, far] = [how === "shadow" ? "h.shadowRoot" : "document", how === "far" ? "<input id=far aria-label=Chat style='position:fixed;right:4px;bottom:4px;width:120px'>" : ""];
-          return PAGE("Leaves", (how === "shadow" ? "<div id=h></div>" : form + far) + "<script>" + (how === "shadow" ? "h.attachShadow({mode:'open'}).innerHTML=" + JSON.stringify(form) + ";" : "") + "const [e,p]=" + root + ".querySelectorAll('input');const to=" + (how === "far" ? "far" : "e") + ";" + (how === "enter" ? "p.onkeydown=(ev)=>{ev.key==='Enter'&&setTimeout(()=>to.focus(),300)}" : "p.oninput=()=>{p.oninput=null;setTimeout(()=>to.focus(),1500)}") + ";setInterval(()=>fetch('/did?tap='+[e.value,p.value,window.far?.value].join('|')),100)</script>");
+          const chat = "<div id=chat style='position:fixed;right:4px;bottom:4px;width:120px'></div>";
+          const says = (said: string) => "setInterval(()=>fetch('/did?tap='+" + said + "),100);";
+          const [body, script] = {
+            shadow: ["<div id=h></div>", "h.attachShadow({mode:'open'}).innerHTML=" + JSON.stringify(form) + ";const [e,p]=h.shadowRoot.querySelectorAll('input');later(()=>e.focus())"],
+            enter: [form, "p.onkeydown=(ev)=>{ev.key==='Enter'&&setTimeout(()=>e.focus(),300)}"],
+            far: [form + chat, "chat.innerHTML='<input id=far aria-label=Chat>';later(()=>far.focus())"],
+            closed: [form + chat, "const root=chat.attachShadow({mode:'closed'});root.innerHTML='<input>';window.far=root.firstChild;later(()=>far.focus())"],
+            swaps: [form, "later(()=>{const was=p.value;document.forms[0].innerHTML='<label>Name<input></label><label>Email<input id=e></label><label>Password<input id=p type=password></label>';p.value=was;e.focus()})"],
+            checks: [form, "e.onblur=()=>{e.onblur=null;setTimeout(()=>e.focus(),500)}"],
+          }[how] ?? [form, "later(()=>e.focus())"];
+          return PAGE("Leaves", body + "<script>const later=(go)=>queueMicrotask(()=>{(window.h?.shadowRoot??document).querySelector('[type=password]').addEventListener('input',()=>setTimeout(go,1500),{once:true})});" + script + ";" + says(how === "shadow" ? "[e.value,p.value,''].join('|')" : "[window.e.value,window.p.value,window.far?.value].join('|')") + "</script>");
         }
+        case "/strip": return PAGE("Strip", "<form onsubmit='return false'><label>PIN<input></label><button type=button onclick=\"fetch('/did?tap=pressed')\">Send it by mail</button></form><div style='height:900px'></div><p id=strip style='position:relative'><a href=/home>Partner</a></p><script>let at=0;const go=()=>{strip.style.left=(at=(at+1)%300)+'px';requestAnimationFrame(go)};go()</script>");
         case "/goes-on": return PAGE("Goes on", "<form onsubmit=\"event.preventDefault();fetch('/did?tap='+[n.value,s.value,p.value].join('|'))\"><label>Name<input id=n oninput='this.value.length>2&&s.focus()'></label><label>Street<input id=s></label><label>Password<input id=p type=password></label><button>Join</button></form>");
         case "/off": return PAGE("Off", "<form onsubmit=\"event.preventDefault();fetch('/did?tap='+n.value+'|'+p.value)\"><label>Name<input id=n></label><label>Password<input id=p type=password></label><button>Join</button></form><script>fetch('/slow').then(()=>{n.disabled=true;p.focus()})</script>");
         case "/slider": return PAGE("Check", SLIDER);

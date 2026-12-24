@@ -533,7 +533,7 @@ test.concurrent("what is typed for a field that is gone lands in no other, howev
   expect(site.did).toEqual(["Ann 419283 x"]);
 });
 
-for (const [how, what] of [["plain", "by itself"], ["shadow", "by itself, within a component of its own"], ["scrolled", "by itself, though the person has scrolled since"], ["enter", "in answer to an Enter"], ["far", "by itself, to one the card doesn't show"]] as const) {
+for (const [how, what] of [["plain", "by itself"], ["shadow", "by itself, within a component of its own"], ["scrolled", "by itself, though the person has scrolled since"], ["enter", "in answer to an Enter"], ["far", "by itself, to one the card doesn't show"], ["closed", "by itself, to one in a closed component the card doesn't show"]] as const) {
   test.concurrent("the rest of a password lands in no other field once the page has moved its focus there " + what, async () => {
     const { b, site } = await joining("/leaves?how=" + how);
     const [n, { key }] = [b.n(), b.spot("Password")];
@@ -546,6 +546,41 @@ for (const [how, what] of [["plain", "by itself"], ["shadow", "by itself, within
     expect(site.did.at(-1)).toBe("|Hun|");
   });
 }
+
+test.concurrent("a password typed after a Tab lands in no other field, though the page takes its focus back a moment later", async () => {
+  const { b, site } = await joining("/leaves?how=checks");
+  const [n, { key }] = [b.n(), b.spot("Email")];
+  b.input(...letters("1", key, "a"), { $: "key", key: "Tab", run: "1", spot: key });
+  await until("the focus back", () => b.spot("Password").focused);
+  await until("the focus back", () => b.spot("Email").focused);
+  b.input_on(n, ...letters("1", key, "Hunter2"));
+  await until("the card to say so", () => JSON.stringify(b.card()).includes("What you type now goes nowhere. Choose a field to go on."));
+  await Bun.sleep(300);
+  expect(site.did.at(-1)).toBe("a||");
+});
+
+test.concurrent("a password lands in no field that took its place after the picture, though the card names it already", async () => {
+  const { b, site } = await joining("/leaves?how=swaps");
+  const [n, { key, x, y, w, h }] = [b.n(), b.spot("Password")];
+  b.input(...letters("1", key, "Hun"));
+  await until("another field in its place", () => b.live().spots.some((s) => s.label === "Email" && s.key !== key && s.focused && b.live().spots.length === 3));
+  await b.sees();
+  const { key: email } = b.spot("Email");
+  b.input_on(n, ...letters("1", email, "ter2"));
+  await until("the card to say so", () => JSON.stringify(b.card()).includes("What you type now goes nowhere. Choose a field to go on."));
+  b.input_on(n, { $: "tap", x: x + w / 2, y: y + h / 2, run: "2", spot: email }, ...letters("2", email, "ter2"));
+  await Bun.sleep(400);
+  expect(site.did.at(-1)).toBe("|Hun|");
+});
+
+test.concurrent("a button on a picture that stands still is pressed, whatever moves elsewhere on the page", async () => {
+  const { b, site } = await joining("/strip");
+  await Bun.sleep(5000);
+  const { x, y, w, h } = b.spot("PIN");
+  b.input({ $: "tap", x: x + w / 2, y: y + h + 36 / b.live().height });
+  await until("the button pressed", () => site.did.length > 0);
+  expect(site.did).toEqual(["pressed"]);
+});
 
 test.concurrent("a code typed on an old picture is whole, however long ago its page went on after a digit", async () => {
   const { b, site } = await joining("/steps?from=code&boxes=none");
@@ -701,6 +736,18 @@ test.concurrent("a number in parts, whose page goes on once each is full, is who
   const { b, site } = await joining("/parts");
   const { key } = b.spot("Area");
   b.input(...letters("1", key, "4155551234"), { $: "key", key: "Enter", run: "1", spot: key });
+  await until("the form sent", () => site.did.length > 0);
+  expect(site.did).toEqual(["415|555|1234"]);
+});
+
+test.concurrent("a number whose first parts are covered is whole, though the picture hasn't shown the page go on", async () => {
+  const { b, site } = await joining("/parts?covered");
+  const [n, { key }] = [b.n(), b.spot("Area")];
+  for (const letter of letters("1", key, "4155551234")) {
+    b.input_on(n, letter);
+    await Bun.sleep(60);
+  }
+  b.input_on(n, { $: "key", key: "Enter", run: "1", spot: key });
   await until("the form sent", () => site.did.length > 0);
   expect(site.did).toEqual(["415|555|1234"]);
 });
