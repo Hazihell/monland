@@ -1,21 +1,9 @@
-import { afterAll, expect, test } from "bun:test";
+import { expect, test } from "bun:test";
 import * as fs from "node:fs";
 import * as path from "node:path";
 import type { Input } from "../../protocol/extension.ts";
 import { BOXES, Browser, COOKIE, files_with, pages, pages_of, running } from "../browsing.ts";
 import { until } from "../rig.ts";
-
-const up: Browser[] = [];
-
-afterAll(async () => {
-  await Promise.all(up.map((b) => b.down()));
-});
-
-async function browser(more: Parameters<typeof Browser.up>[0] = {}): Promise<Browser> {
-  const b = await Browser.up(more);
-  up.push(b);
-  return b;
-}
 
 function ref(text: string, name: string): string {
   const at = text.split("\n").find((l) => l.includes(name));
@@ -24,7 +12,7 @@ function ref(text: string, name: string): string {
 
 test.concurrent("a mon opens a page, fills a field, picks from a list, is told what a dialog asked and answers yes only when it says so", async () => {
   const site = pages();
-  const b = await browser();
+  await using b = await Browser.up();
   const page = (await b.call("open", { url: site.at + "/form" })).text;
   expect(page).toStartWith(site.at + "/form\n");
   await b.call("type", { ref: ref(page, 'textbox "Name"'), text: "Ann" });
@@ -38,7 +26,7 @@ test.concurrent("a mon opens a page, fills a field, picks from a list, is told w
 
 test.concurrent("a tab a page opened is its mon's, who goes between them and closes one; each mon and submon has tabs of its own", async () => {
   const site = pages();
-  const b = await browser();
+  await using b = await Browser.up();
   const page = (await b.call("open", { url: site.at + "/form" })).text;
   await Promise.all([b.call("open", { url: site.at + "/home" }, "b"), b.call("open", { url: site.at + "/long" }, "a", "s")]);
   expect((await b.call("click", { ref: ref(page, 'link "Home in a new tab"') })).text).toContain("The page opened a new tab, and you are in it.");
@@ -51,7 +39,7 @@ test.concurrent("a tab a page opened is its mon's, who goes between them and clo
 
 test.concurrent("what a page says is capped and between marks no page can know, and the rest is read from where it was cut", async () => {
   const site = pages();
-  const b = await browser();
+  await using b = await Browser.up();
   await b.call("open", { url: site.at + "/long" });
   const { text } = await b.call("read");
   const [, mark] = /until (\w{8}):\n/.exec(text) ?? [];
@@ -63,7 +51,7 @@ test.concurrent("what a page says is capped and between marks no page can know, 
 
 test.concurrent("only web pages open: no file, no address with a sign-in in it, nor the browser's own control port, by a link either", async () => {
   const site = pages();
-  const b = await browser();
+  await using b = await Browser.up();
   for (const url of ["file:///etc/passwd", "chrome://settings", "javascript:alert(1)", "http://ann:secret@127.0.0.1/"]) {
     expect(await b.call("open", { url })).toMatchObject({ fail: true, text: "open takes an http or https address, without a sign-in in it." });
   }
@@ -77,7 +65,7 @@ test.concurrent("only web pages open: no file, no address with a sign-in in it, 
 
 test.concurrent("a person signs in on the card, types a code in its boxes and keeps the password: the card goes, the mon is told, and no answer, picture or log has the password, the code or a cookie", async () => {
   const site = pages();
-  const b = await browser();
+  await using b = await Browser.up();
   const [password, code] = ["Hunter2 & <co>", "419283"];
   expect((await b.call("open", { url: site.at + "/login?then=/code" })).text).toContain("needs_user: this page asks for a sign-in.");
   expect(b.cards.size).toBe(0);
@@ -128,7 +116,7 @@ test.concurrent("a person signs in on the card, types a code in its boxes and ke
 
 test.concurrent("a restarted extension knows a saved password again, hides it once filled in, and is still signed in by a cookie that ends with the browser", async () => {
   const site = pages();
-  const a = await browser();
+  await using a = await Browser.up();
   await a.call("open", { url: site.at + "/login" });
   await a.call("hand_over", { why: "Sign in." });
   await a.sees();
@@ -138,7 +126,7 @@ test.concurrent("a restarted extension knows a saved password again, hides it on
   a.input({ $: "key", key: "Enter", spot: a.spot("Password").key });
   await until("told", () => a.told.length === 1);
   await a.down();
-  const b = await browser({ dir: a.dir, secrets: a.secrets });
+  await using b = await Browser.up({ dir: a.dir, secrets: a.secrets });
   expect((await b.call("open", { url: site.at + "/home" })).text).toContain("Welcome back");
   const text = (await b.call("open", { url: site.at + "/login?then=/careless" })).text;
   await b.call("sign_in", { user: "bo@example.com" });
@@ -147,7 +135,7 @@ test.concurrent("a restarted extension knows a saved password again, hides it on
 
 test.concurrent("a slider is dragged on the card, and the card goes once the page has its answer", async () => {
   const site = pages();
-  const b = await browser();
+  await using b = await Browser.up();
   expect((await b.call("open", { url: site.at + "/slider" })).text).toContain("needs_user: this page asks for a captcha.");
   await b.call("hand_over", { why: "Show you're a person." });
   await b.sees();
@@ -165,7 +153,7 @@ test.concurrent("a slider is dragged on the card, and the card goes once the pag
 
 test.concurrent("a sign-in in another site's frame is shown where it is and typed into", async () => {
   const site = pages();
-  const b = await browser();
+  await using b = await Browser.up();
   await b.call("open", { url: site.at + "/framed" });
   await b.call("hand_over", { why: "Pay." });
   await b.sees();
@@ -178,7 +166,7 @@ test.concurrent("a sign-in in another site's frame is shown where it is and type
 
 test.concurrent("a sign-in that opens a window of its own is followed there and back", async () => {
   const site = pages();
-  const b = await browser();
+  await using b = await Browser.up();
   await b.call("open", { url: site.at + "/window" });
   await b.call("hand_over", { why: "Go on with your account." });
   await b.sees();
@@ -195,7 +183,7 @@ test.concurrent("a sign-in that opens a window of its own is followed there and 
 
 test.concurrent("a tap lands on what the person saw under it, though the page has moved since", async () => {
   const site = pages();
-  const b = await browser();
+  await using b = await Browser.up();
   await b.call("open", { url: site.at + "/moving" });
   await b.call("hand_over", { why: "Press Go on." });
   await b.sees();
@@ -212,7 +200,7 @@ test.concurrent("a tap lands on what the person saw under it, though the page ha
 
 test.concurrent("a person who hands the page back ends the card, and what was half typed there is hidden from the mon", async () => {
   const site = pages();
-  const b = await browser();
+  await using b = await Browser.up();
   const { text } = await b.call("open", { url: site.at + "/form" });
   expect(text).not.toContain("needs_user");
   await b.call("hand_over", { why: "Type your name." });
@@ -235,7 +223,7 @@ test.concurrent("a person who hands the page back ends the card, and what was ha
 
 test.concurrent("a card stays while the person has scrolled its form out of view", async () => {
   const site = pages();
-  const b = await browser();
+  await using b = await Browser.up();
   await b.call("open", { url: site.at + "/low" });
   await b.call("hand_over", { why: "Sign in." });
   await b.sees();
@@ -249,7 +237,7 @@ test.concurrent("a card stays while the person has scrolled its form out of view
 
 test.concurrent("a mon that lists its tabs while a person types a password gets the word they had typed so far shown as ever once they are done", async () => {
   const site = pages();
-  const b = await browser();
+  await using b = await Browser.up();
   await b.call("open", { url: site.at + "/login" });
   await b.call("hand_over", { why: "Sign in." });
   await b.sees();
@@ -264,7 +252,7 @@ test.concurrent("a mon that lists its tabs while a person types a password gets 
 
 test.concurrent("with Chrome killed while a person has the page, it is opened again on a new card, and a mon's next call goes on at its page", async () => {
   const site = pages();
-  const b = await browser();
+  await using b = await Browser.up();
   await b.call("open", { url: site.at + "/login" });
   await b.call("open", { url: site.at + "/form" }, "b");
   await b.call("hand_over", { why: "Sign in." });
@@ -282,7 +270,7 @@ test.concurrent("with Chrome killed while a person has the page, it is opened ag
 
 test.concurrent("a page that crashes while a person has it is loaded again on their card, which says so, and takes no letter meant for the old one", async () => {
   const site = pages();
-  const b = await browser();
+  await using b = await Browser.up();
   await b.call("open", { url: site.at + "/goes-on" });
   await b.call("hand_over", { why: "Join, please." });
   await b.sees();
@@ -307,7 +295,7 @@ test.concurrent("a page that crashes while a person has it is loaded again on th
 
 test.concurrent("a page that a form's answer gave is asked for again once it crashes, however long that takes, and the form isn't sent twice", async () => {
   const site = pages();
-  const b = await browser();
+  await using b = await Browser.up();
   const page = (await b.call("open", { url: site.at + "/order" })).text;
   await b.call("click", { ref: ref(page, 'button "Order"') });
   await until("the order", () => site.did.length === 1);
@@ -321,12 +309,12 @@ test.concurrent("a page that a form's answer gave is asked for again once it cra
 
 test.concurrent("a new process shows an open hand-over again, one the user can go on with", async () => {
   const site = pages();
-  const a = await browser();
+  await using a = await Browser.up();
   await a.call("open", { url: site.at + "/login" });
   await a.call("hand_over", { why: "Sign in to go on." });
   a.p.kill("SIGKILL");
   await a.p.exited;
-  const b = await browser({ dir: a.dir, secrets: a.secrets });
+  await using b = await Browser.up({ dir: a.dir, secrets: a.secrets });
   await until("the card", () => b.cards.size === 1);
   expect(JSON.stringify(b.card())).toContain("Sign in to go on.");
   expect(running(b.dir).length).toBe(1);
@@ -336,7 +324,7 @@ test.concurrent("a new process shows an open hand-over again, one the user can g
 
 test.concurrent("the browser ends with a Monland that is gone without a word", async () => {
   const site = pages();
-  const b = await browser();
+  await using b = await Browser.up();
   await b.call("open", { url: site.at + "/form" });
   expect(running(b.dir).length).toBe(1);
   await b.p.stdin.end();
@@ -346,7 +334,7 @@ test.concurrent("the browser ends with a Monland that is gone without a word", a
 
 test.concurrent("a tab no one used for the idle time is closed and the browser ends; the next call opens its page again and says so, and does not click or type there", async () => {
   const site = pages();
-  const b = await browser({ settings: { idle: 0.01 } });
+  await using b = await Browser.up({ settings: { idle: 0.01 } });
   const gone = "Its tab was closed, so the page was opened again: what was typed before is gone, and so are the old refs.";
   const first = (await b.call("open", { url: site.at + "/form" })).text;
   for (const [tool, input, more] of [["click", { ref: ref(first, 'button "Send"') }, " Nothing was clicked."], ["type", { ref: ref(first, 'textbox "Name"'), text: "Ann" }, " Nothing was typed."], ["read", {}, ""], ["screenshot", {}, ""]] as const) {
@@ -359,7 +347,7 @@ test.concurrent("a tab no one used for the idle time is closed and the browser e
 
 test.concurrent("without a browser on the computer the user is asked before one is downloaded, and a no is told to the mon", async () => {
   const site = pages();
-  const b = await browser({ settings: { program: "" }, env: { PATH: "/nowhere" } });
+  await using b = await Browser.up({ settings: { program: "" }, env: { PATH: "/nowhere" } });
   expect(await b.call("open", { url: site.at + "/home" })).toMatchObject({ fail: true, text: expect.stringContaining("needs_user: no Brave, Chrome, Edge or Chromium") as string });
   await until("the card", () => b.cards.size === 1);
   expect(b.card()).toMatchObject({ title: "Download a browser?", waits: true });
@@ -379,12 +367,12 @@ async function signs_in(b: Browser, site: ReturnType<typeof pages>, password: st
 
 test.concurrent("a page that says a password back in a field, a hint, a list, capitals or a long dialog gives it in no text and no picture, after a restart either", async () => {
   const site = pages();
-  const a = await browser();
+  await using a = await Browser.up();
   const password = "Blue  Zebra 9";
   await signs_in(a, site, password);
   await a.down();
   expect(files_with(a.dir, "Zebra").filter((file) => !file.includes("/Cache/"))).toEqual([]);
-  const b = await browser({ dir: a.dir, secrets: a.secrets });
+  await using b = await Browser.up({ dir: a.dir, secrets: a.secrets });
   for (const how of ["field", "area", "hint", "list", "broken", "capitals", "closed"]) {
     const { text } = await b.call("open", { url: site.at + "/says?how=" + how });
     expect([how, /zebra/i.test(text), /zebra/i.test((await b.call("read")).text)]).toEqual([how, false, false]);
@@ -398,7 +386,7 @@ test.concurrent("a page that says a password back in a field, a hint, a list, ca
 
 test.concurrent("a page that puts something else in the password's field as it sends it changes neither what is hidden nor what is saved", async () => {
   const site = pages();
-  const b = await browser();
+  await using b = await Browser.up();
   await b.call("open", { url: site.at + "/hashes" });
   await b.call("hand_over", { why: "Sign in." });
   await b.sees();
@@ -413,7 +401,7 @@ test.concurrent("a page that puts something else in the password's field as it s
 
 test.concurrent("a password a page filled in by itself is hidden there, and spoils no other page", async () => {
   const site = pages();
-  const b = await browser();
+  await using b = await Browser.up();
   expect((await b.call("open", { url: site.at + "/demo" })).text).toContain("# [hidden]");
   expect((await b.call("open", { url: site.at + "/told?Book%20a%20demo" })).text).toContain('"You wrote Book a demo"');
   expect((await b.call("screenshot")).fail).toBe(false);
@@ -421,20 +409,20 @@ test.concurrent("a password a page filled in by itself is hidden there, and spoi
 
 test.concurrent("the marks of typed passwords can't be read without the vault, and a damaged file of them stops nothing", async () => {
   const site = pages();
-  const a = await browser();
+  await using a = await Browser.up();
   await signs_in(a, site, "Blue-Zebra9");
   await a.down();
   const file = path.join(a.dir, "nobackup/hidden");
   expect(fs.readFileSync(file, "latin1")).not.toMatch(/size|mac|kept/);
   fs.writeFileSync(file, "x");
-  const b = await browser({ dir: a.dir, secrets: a.secrets });
+  await using b = await Browser.up({ dir: a.dir, secrets: a.secrets });
   expect((await b.call("open", { url: site.at + "/home" })).fail).toBe(false);
   expect(b.log).toContain("the marks of passwords typed before couldn't be read");
 });
 
 test.concurrent("a field that asks for a code in other words is the user's to fill in", async () => {
   const site = pages();
-  const b = await browser();
+  await using b = await Browser.up();
   for (const [asks, needs] of [["PIN", true], ["The 6 digits we sent you", true], ["Enter the 6-digit number", true], ["digits", true], ["Number shown in your authenticator", true], ["Shop number", false], ["PIN code of your area", false]] as const) {
     expect([asks, (await b.call("open", { url: site.at + "/pin?asks=" + encodeURIComponent(asks) })).text.includes("needs_user")]).toEqual([asks, needs]);
   }
@@ -442,7 +430,7 @@ test.concurrent("a field that asks for a code in other words is the user's to fi
 
 test.concurrent("a number a person typed on the card is hidden from the mon, whatever its field is called", async () => {
   const site = pages();
-  const b = await browser();
+  await using b = await Browser.up();
   await b.call("open", { url: site.at + "/pin" });
   await b.call("hand_over", { why: "Your number, please." });
   await b.sees();
@@ -457,7 +445,7 @@ test.concurrent("a number a person typed on the card is hidden from the mon, wha
 
 test.concurrent("a digit typed in a box the person went to by themself lands there, though the page had gone on to another", async () => {
   const site = pages();
-  const b = await browser();
+  await using b = await Browser.up();
   await b.call("open", { url: site.at + "/code" });
   await b.call("hand_over", { why: "The code." });
   await b.sees();
@@ -471,7 +459,7 @@ test.concurrent("a digit typed in a box the person went to by themself lands the
 for (const boxes of Object.keys(BOXES)) {
   test.concurrent("a code that comes in one piece, as from a phone's messages, fills all its boxes, and its digits are the mon's in no way, boxes: " + boxes, async () => {
     const site = pages();
-    const b = await browser();
+    await using b = await Browser.up();
     await b.call("open", { url: site.at + "/steps?from=code&boxes=" + boxes });
     await b.call("hand_over", { why: "Join, please." });
     await b.sees();
@@ -494,13 +482,12 @@ for (const boxes of Object.keys(BOXES)) {
   });
 }
 
-async function joining(url: string): Promise<{ b: Browser; site: ReturnType<typeof pages> }> {
+async function joining(b: Browser, url: string): Promise<ReturnType<typeof pages>> {
   const site = pages();
-  const b = await browser();
   await b.call("open", { url: site.at + url });
   await b.call("hand_over", { why: "Join, please." });
   await b.sees();
-  return { b, site };
+  return site;
 }
 
 function letters(run: string, spot: string, text: string): Input[] {
@@ -508,7 +495,8 @@ function letters(run: string, spot: string, text: string): Input[] {
 }
 
 test.concurrent("what is typed for a field that is gone lands in no other, however late it comes, until the person goes to one", async () => {
-  const { b, site } = await joining("/steps?from=name&boxes=one");
+  await using b = await Browser.up();
+  const site = await joining(b, "/steps?from=name&boxes=one");
   const { key, x, y, w, h } = b.spot("Name");
   b.input(...letters("1", key, "Ann419283"));
   await until("the password asked for", () => b.live().spots.some((s) => s.label === "Password" && s.focused));
@@ -524,7 +512,8 @@ test.concurrent("what is typed for a field that is gone lands in no other, howev
 
 for (const [how, what] of [["plain", "by itself"], ["shadow", "by itself, within a component of its own"], ["scrolled", "by itself, though the person has scrolled since"], ["enter", "in answer to an Enter"], ["far", "by itself, to one the card doesn't show"], ["closed", "by itself, to one in a closed component the card doesn't show"], ["framed", "by itself, to rich text in a frame the card doesn't show"]] as const) {
   test.concurrent("the rest of a password lands in no other field once the page has moved its focus there " + what, async () => {
-    const { b, site } = await joining("/leaves?how=" + how);
+    await using b = await Browser.up();
+    const site = await joining(b, "/leaves?how=" + how);
     const [n, { key }] = [b.n(), b.spot("Password")];
     b.input(...letters("1", key, "Hun"), ...(how === "enter" ? [{ $: "key" as const, key: "Enter", run: "1", spot: key }] : []));
     await until("the page to move its focus", () => !b.spot("Password").focused && b.live().run !== undefined && site.did.at(-1)?.includes("|Hun|") === true);
@@ -537,7 +526,8 @@ for (const [how, what] of [["plain", "by itself"], ["shadow", "by itself, within
 }
 
 test.concurrent("a password typed after a Tab lands in no other field, though the page takes its focus back a moment later", async () => {
-  const { b, site } = await joining("/leaves?how=checks");
+  await using b = await Browser.up();
+  const site = await joining(b, "/leaves?how=checks");
   const [n, { key }] = [b.n(), b.spot("Email")];
   b.input(...letters("1", key, "a"), { $: "key", key: "Tab", run: "1", spot: key });
   await until("the focus back", () => b.spot("Password").focused);
@@ -549,7 +539,8 @@ test.concurrent("a password typed after a Tab lands in no other field, though th
 });
 
 test.concurrent("the rest of a password lands in no other field of a page slow to show that it moved there", async () => {
-  const { b, site } = await joining("/leaves?how=busy");
+  await using b = await Browser.up();
+  const site = await joining(b, "/leaves?how=busy");
   const { key } = b.spot("Password");
   b.input(...letters("1", key, "Hun"));
   await until("the page to move its focus", () => site.did.includes("busy"));
@@ -560,7 +551,8 @@ test.concurrent("the rest of a password lands in no other field of a page slow t
 });
 
 test.concurrent("the rest of a password lands in no field in a frame that had the focus before", async () => {
-  const { b, site } = await joining("/leaves?how=answers");
+  await using b = await Browser.up();
+  const site = await joining(b, "/leaves?how=answers");
   b.act("full");
   await until("the frame's field in focus", () => b.live().height === 640 && b.live().spots.some((f) => f.label === "Field" && f.focused));
   await b.sees();
@@ -580,7 +572,8 @@ test.concurrent("the rest of a password lands in no field in a frame that had th
 for (const [how, label, first, rest] of [["one", "Password", "Hun", "ter2"], ["one_bare", "Field", "Hun", "ter2"], ["one_code", "Code", "K7Q", "XPB"], ["one_headed", "123456", "K7Q", "XPB"], ["one_drawn", "Secret word", "Hun", "ter2"],
   ["one_gap", "123456", "K7Q", "XPB"], ["one_hidden", "123456", "K7Q", "XPB"], ["one_outside", "123456", "K7Q", "XPB"], ["one_shown", "Password", "Hun", "ter2"], ["one_word", "Key word", "K7Q", "XPB"]] as const) {
   test.concurrent("the rest of a " + label.toLowerCase() + " stays out of what its input asks for next, before the picture shows it (" + how + ")", async () => {
-    const { b, site } = await joining("/leaves?how=" + how);
+    await using b = await Browser.up();
+    const site = await joining(b, "/leaves?how=" + how);
     const [n, { key }] = [b.n(), b.spot(label)];
     b.input_on(n, ...letters("1", key, first));
     await until("the input to ask for another thing", () => site.did.includes("changed"));
@@ -592,7 +585,8 @@ for (const [how, label, first, rest] of [["one", "Password", "Hun", "ter2"], ["o
 }
 
 test.concurrent("the rest of a password lands in no other field, though its page moves there just as a letter is typed", async () => {
-  const { b, site } = await joining("/leaves?how=just");
+  await using b = await Browser.up();
+  const site = await joining(b, "/leaves?how=just");
   const { key } = b.spot("Password");
   b.input(...letters("1", key, "Hunter2"));
   await b.says_nowhere();
@@ -601,7 +595,8 @@ test.concurrent("the rest of a password lands in no other field, though its page
 });
 
 test.concurrent("a password lands in no field that took its place after the picture, though the card names it already", async () => {
-  const { b, site } = await joining("/leaves?how=swaps");
+  await using b = await Browser.up();
+  const site = await joining(b, "/leaves?how=swaps");
   const [n, { key, x, y, w, h }] = [b.n(), b.spot("Password")];
   b.input(...letters("1", key, "Hun"));
   await until("another field in its place", () => b.live().spots.some((s) => s.label === "Email" && s.key !== key && s.focused && b.live().spots.length === 3));
@@ -615,7 +610,8 @@ test.concurrent("a password lands in no field that took its place after the pict
 });
 
 test.concurrent("a password lands in no other field, though its page went to it and back between two letters", async () => {
-  const { b, site } = await joining("/leaves?how=knows");
+  await using b = await Browser.up();
+  const site = await joining(b, "/leaves?how=knows");
   const { key } = b.spot("Email");
   b.input(...letters("1", key, "a"), { $: "key", key: "Enter", run: "1", spot: key });
   await until("the password asked for", () => b.spot("Password").focused);
@@ -629,7 +625,8 @@ test.concurrent("a password lands in no other field, though its page went to it 
 });
 
 test.concurrent("a code lands in no field that took its place after the picture, though the card names it already", async () => {
-  const { b, site } = await joining("/leaves?how=starts");
+  await using b = await Browser.up();
+  const site = await joining(b, "/leaves?how=starts");
   const [n, { key }] = [b.n(), b.spot("Code")];
   b.input(...letters("1", key, "K7"));
   await until("another field in its place", () => b.live().spots.some((s) => s.label === "Email" && s.focused && b.live().spots.length === 3));
@@ -642,7 +639,8 @@ test.concurrent("a code lands in no field that took its place after the picture,
 
 for (const [how, keys, sent] of [["heading", [{ $: "key", key: "Tab" }, { $: "text", text: "x" }], "|x"], ["date", [...Array.from("01022003", (text) => ({ $: "text", text }) as const), { $: "key", key: "Tab" }, { $: "key", key: "Tab" }, { $: "text", text: "x" }], "2003-01-02|x"]] as const) {
   test.concurrent("typing goes on from a " + how + " the page put its focus on, as in any browser", async () => {
-    const { b, site } = await joining("/focuses?how=" + how);
+    await using b = await Browser.up();
+    const site = await joining(b, "/focuses?how=" + how);
     const { key: spot } = b.spot("Name");
     const type = (...all: Array<{ $: "text"; text: string } | { $: "key"; key: string }>) => b.input(...all.map((x) => ({ ...x, run: "1", spot })));
     type({ $: "text", text: "Ann" }, { $: "key", key: "Enter" });
@@ -657,7 +655,8 @@ for (const [how, keys, sent] of [["heading", [{ $: "key", key: "Tab" }, { $: "te
 
 for (const [how, what] of [["tab", "closed with its tab"], ["", "went back"]] as const) {
   test.concurrent("what is done on the picture of a page that " + what + " does nothing to the one behind it", async () => {
-    const { b, site } = await joining("/opens?" + how);
+    await using b = await Browser.up();
+    const site = await joining(b, "/opens?" + how);
     const { x, y, w, h } = b.spot("Password");
     b.input({ $: "tap", x: x + w / 2, y: y + h + 36 / b.live().height });
     await until("the other page", () => b.live().spots.some((s) => s.label === "Pass phrase"));
@@ -673,7 +672,8 @@ for (const [how, what] of [["tab", "closed with its tab"], ["", "went back"]] as
 }
 
 test.concurrent("a tap on a field that has moved since the picture puts nothing in the one that is there now, though the card names that", async () => {
-  const { b, site } = await joining("/leaves?how=shifts");
+  await using b = await Browser.up();
+  const site = await joining(b, "/leaves?how=shifts");
   await b.whole();
   await until("its fields", () => b.live().spots.length === 2);
   const [n, { key, x, y, w, h }] = [b.n(), b.spot("Password")];
@@ -687,7 +687,8 @@ test.concurrent("a tap on a field that has moved since the picture puts nothing 
 });
 
 test.concurrent("a tap goes to the field its picture had there, though the page has moved it and has hundreds of links", async () => {
-  const { b, site } = await joining("/leaves?how=shifts&links");
+  await using b = await Browser.up();
+  const site = await joining(b, "/leaves?how=shifts&links");
   await b.whole();
   await until("its fields", () => b.live().spots.length === 2);
   const [n, { key, x, y, w, h }] = [b.n(), b.spot("Password")];
@@ -698,7 +699,8 @@ test.concurrent("a tap goes to the field its picture had there, though the page 
 });
 
 test.concurrent("a tap on plain text presses no button that came there after the picture", async () => {
-  const { b, site } = await joining("/terms");
+  await using b = await Browser.up();
+  const site = await joining(b, "/terms");
   await b.whole();
   const n = b.n();
   b.input(...letters("1", b.spot("Password").key, "x"));
@@ -709,7 +711,8 @@ test.concurrent("a tap on plain text presses no button that came there after the
 });
 
 test.concurrent("a tap reaches what takes it, wherever its box is, follows it, and presses nothing that wasn't to be seen", async () => {
-  const { b, site } = await joining("/targets");
+  await using b = await Browser.up();
+  const site = await joining(b, "/targets");
   await b.whole();
   const n = b.n();
   const tap = (x: number, y: number) => b.input_on(n, { $: "tap", x: x / b.live().width, y: y / 640 });
@@ -727,7 +730,8 @@ test.concurrent("a tap reaches what takes it, wherever its box is, follows it, a
 });
 
 test.concurrent("what lay behind a dialog takes no tap and no letter made on the picture with the dialog", async () => {
-  const { b, site } = await joining("/covers");
+  await using b = await Browser.up();
+  const site = await joining(b, "/covers");
   await b.whole();
   await until("its fields", () => b.live().spots.some((f) => f.label === "Password"));
   const [n, { key, x, y, w, h }] = [b.n(), b.spot("Password")];
@@ -741,7 +745,8 @@ test.concurrent("what lay behind a dialog takes no tap and no letter made on the
 });
 
 test.concurrent("a tap on words that stand where they stood goes to them, though the form around them has grown", async () => {
-  const { b, site } = await joining("/grows");
+  await using b = await Browser.up();
+  const site = await joining(b, "/grows");
   await b.whole();
   const n = b.n();
   b.input_on(n, ...letters("1", b.spot("Password").key, "x"));
@@ -752,7 +757,8 @@ test.concurrent("a tap on words that stand where they stood goes to them, though
 });
 
 test.concurrent("typing goes on in a field whose placeholder turns", async () => {
-  const { b, site } = await joining("/turning");
+  await using b = await Browser.up();
+  const site = await joining(b, "/turning");
   const { key } = b.spot("Email");
   b.input(...letters("1", key, "a"));
   await until("the letter typed", () => site.did.includes("a"));
@@ -764,7 +770,8 @@ test.concurrent("typing goes on in a field whose placeholder turns", async () =>
 });
 
 test.concurrent("a password typed again in a field its page has emptied arrives, before the picture shows that", async () => {
-  const { b, site } = await joining("/wrong");
+  await using b = await Browser.up();
+  const site = await joining(b, "/wrong");
   const { key, x, y, w, h } = b.spot("Password");
   b.input(...letters("1", key, "abc"), { $: "key", key: "Enter", run: "1", spot: key });
   await until("the letters typed", () => site.did.includes("abc"));
@@ -777,7 +784,8 @@ test.concurrent("a password typed again in a field its page has emptied arrives,
 
 for (const how of ["note", "dialog", "note&links"]) {
   test.concurrent("a tap on a picture with a " + how + " presses nothing that lay under it, though the page has stood still since", async () => {
-    const { b, site } = await joining("/notes?" + how);
+    await using b = await Browser.up();
+    const site = await joining(b, "/notes?" + how);
     await b.whole();
     b.input(...letters("1", b.spot("Password").key, "x"));
     await until("the " + how, () => site.did.includes("shown"));
@@ -792,7 +800,8 @@ for (const how of ["note", "dialog", "note&links"]) {
 }
 
 test.concurrent("a password that is shown, deleted and typed again arrives, before the picture shows that", async () => {
-  const { b, site } = await joining("/again");
+  await using b = await Browser.up();
+  const site = await joining(b, "/again");
   const { key } = b.spot("Password");
   b.input(...letters("1", key, "Hun"));
   await until("the password shown", () => site.did.includes("shown"));
@@ -806,7 +815,8 @@ test.concurrent("a password that is shown, deleted and typed again arrives, befo
 });
 
 test.concurrent("what is typed in another form that comes in the place of a password isn't hidden from the mon", async () => {
-  const { b } = await joining("/tabs");
+  await using b = await Browser.up();
+  await joining(b, "/tabs");
   await b.whole();
   b.input({ $: "tap", x: 100 / b.live().width, y: 430 / 640 });
   await until("the other form", () => b.live().spots.some((f) => f.label === "Name"));
@@ -819,7 +829,8 @@ test.concurrent("what is typed in another form that comes in the place of a pass
 });
 
 test.concurrent("the card goes once the password's place is taken by a field for something else", async () => {
-  const { b } = await joining("/wizard");
+  await using b = await Browser.up();
+  await joining(b, "/wizard");
   const { key } = b.spot("Password");
   b.input(...letters("1", key, "Hunter2"), { $: "key", key: "Enter", run: "1", spot: key });
   await until("the card gone", () => b.cards.size === 0);
@@ -827,14 +838,16 @@ test.concurrent("the card goes once the password's place is taken by a field for
 });
 
 test.concurrent("typing begun without a tap goes to a field that puts its own first signs in", async () => {
-  const { b, site } = await joining("/prefix");
+  await using b = await Browser.up();
+  const site = await joining(b, "/prefix");
   b.input(...letters("1", b.spot("Phone").key, "555"));
   await until("the letters typed", () => site.did.length === 3);
   expect(site.did.at(-1)).toBe("1 555");
 });
 
 test.concurrent("a tap on a note that has closed presses nothing that it lay on, and one on a button that has come to life presses it", async () => {
-  const { b, site } = await joining("/toast");
+  await using b = await Browser.up();
+  const site = await joining(b, "/toast");
   await b.whole();
   const n = b.n();
   b.input_on(n, ...letters("1", b.spot("Password").key, "x"));
@@ -846,7 +859,8 @@ test.concurrent("a tap on a note that has closed presses nothing that it lay on,
 
 for (const [how, typed] of [["hints", "Hun"], ["hints", ""], ["fades", "Hun"], ["fades", ""], ["crosses", "Hun"]] as const) {
   test.concurrent("a password shown by a copy of its input stays hidden from the mon, shown " + (typed === "" ? "before it is typed" : "in the middle") + " (" + how + ")", async () => {
-    const { b, site } = await joining("/copy?how=" + how);
+    await using b = await Browser.up();
+    const site = await joining(b, "/copy?how=" + how);
     await b.whole();
     b.input(...letters("1", b.live().spots.find((f) => f.label !== "Email")?.key ?? "", typed));
     await Bun.sleep(500);
@@ -863,7 +877,8 @@ for (const [how, typed] of [["hints", "Hun"], ["hints", ""], ["fades", "Hun"], [
 }
 
 test.concurrent("a password shown by another input in the place of its own stays hidden from the mon", async () => {
-  const { b, site } = await joining("/eye");
+  await using b = await Browser.up();
+  const site = await joining(b, "/eye");
   await b.whole();
   b.input({ $: "tap", x: 100 / b.live().width, y: 430 / 640 });
   const was = b.spot("Password").key;
@@ -878,7 +893,8 @@ test.concurrent("a password shown by another input in the place of its own stays
 });
 
 test.concurrent("a button on a picture that stands still is pressed, whatever moves elsewhere on the page", async () => {
-  const { b, site } = await joining("/strip");
+  await using b = await Browser.up();
+  const site = await joining(b, "/strip");
   await Bun.sleep(5000);
   const { x, y, w, h } = b.spot("PIN");
   b.input({ $: "tap", x: x + w / 2, y: y + h + 36 / b.live().height });
@@ -887,7 +903,8 @@ test.concurrent("a button on a picture that stands still is pressed, whatever mo
 });
 
 test.concurrent("a code typed on an old picture is whole, however long ago its page went on after a digit", async () => {
-  const { b, site } = await joining("/steps?from=code&boxes=none");
+  await using b = await Browser.up();
+  const site = await joining(b, "/steps?from=code&boxes=none");
   const [n, { key }] = [b.n(), b.spot("Digit 1")];
   b.input_on(n, ...letters("1", key, "419"));
   await until("the fourth box", () => b.spot("Digit 4").focused);
@@ -898,7 +915,8 @@ test.concurrent("a code typed on an old picture is whole, however long ago its p
 });
 
 test.concurrent("a button that came with the page's next step is pressed on its picture, however long that has stood", async () => {
-  const { b, site } = await joining("/next");
+  await using b = await Browser.up();
+  const site = await joining(b, "/next");
   const first = b.n();
   b.input({ $: "text", text: "x", run: "1", spot: b.spot("Password").key });
   await until("the next step", () => b.n() > first && b.live().spots.some((s) => s.label === "PIN"));
@@ -911,7 +929,8 @@ test.concurrent("a button that came with the page's next step is pressed on its 
 });
 
 test.concurrent("a tap on an old picture goes to what it was on there, though the page has moved since and the picture has stood for long", async () => {
-  const { b, site } = await joining("/turns?how=moves");
+  await using b = await Browser.up();
+  const site = await joining(b, "/turns?how=moves");
   const [n, { key, x, y, w, h }] = [b.n(), b.spot("Password")];
   const { height } = b.live();
   b.input(...letters("1", key, "Hun"));
@@ -924,7 +943,8 @@ test.concurrent("a tap on an old picture goes to what it was on there, though th
 
 for (const [when, late] of [["at once", 0], ["later", 3500]] as const) {
   test.concurrent("what is typed on an old picture lands nowhere once the page has put its focus in another field by itself, and the card says so, comes " + when, async () => {
-    const { b, site } = await joining("/turns?how=loads");
+    await using b = await Browser.up();
+    const site = await joining(b, "/turns?how=loads");
     const [n, { key }] = [b.n(), b.spot("Password")];
     b.input(...letters("1", key, "Hun"));
     await until("the page loaded again", () => b.spot("Email").focused && b.spot("Password").key !== key);
@@ -939,7 +959,8 @@ for (const [when, late] of [["at once", 0], ["later", 3500]] as const) {
 }
 
 test.concurrent("what is typed for a field the page has turned off doesn't land in the password that has the focus", async () => {
-  const { b, site } = await joining("/off");
+  await using b = await Browser.up();
+  const site = await joining(b, "/off");
   const { key } = b.spot("Name");
   await until("the password's turn", () => b.spot("Password").focused);
   const password = b.spot("Password").key;
@@ -949,7 +970,8 @@ test.concurrent("what is typed for a field the page has turned off doesn't land 
 });
 
 test.concurrent("two screens type on one page, each in the field its user went to and where the page took it from there", async () => {
-  const { b, site } = await joining("/steps?from=name&boxes=none&keeps");
+  await using b = await Browser.up();
+  const site = await joining(b, "/steps?from=name&boxes=none&keeps");
   const name = b.spot("Name").key;
   b.input(...letters("one", name, "Ann41"));
   await until("the code's third box", () => b.spot("Digit 3").focused);
@@ -963,7 +985,8 @@ test.concurrent("two screens type on one page, each in the field its user went t
 });
 
 test.concurrent("a code put in at once fills boxes that go on a moment after each letter", async () => {
-  const { b, site } = await joining("/steps?from=code&boxes=none&late");
+  await using b = await Browser.up();
+  const site = await joining(b, "/steps?from=code&boxes=none&late");
   b.input({ $: "text", text: "419283", run: "1", spot: b.spot("Digit 1").key });
   await until("the password asked for", () => b.live().spots.some((s) => s.label === "Password" && s.focused));
   b.input(...letters("1", "gone", "x"), { $: "key", key: "Enter", run: "1", spot: "gone" });
@@ -974,7 +997,7 @@ test.concurrent("a code put in at once fills boxes that go on a moment after eac
 for (const [how, count] of [["loose", 6], ["first", 6], ["first", 4], ["hidden", 6], ["hyphen", 6], ["app", 6], ["each", 6], ["apart", 6], ["outside", 6], ["spaced", 6], ["sent", 6], ["marked", 6], ["number", 6]] as const) {
   test.concurrent("boxes that take any length are a code's by the words of their form, and what is typed in them isn't the mon's, label: " + how + ", boxes: " + count, async () => {
     const site = pages();
-    const b = await browser();
+    await using b = await Browser.up();
     expect((await b.call("open", { url: site.at + "/boxes?label=" + how + "&boxes=" + count })).text).toContain("needs_user: this page asks for a code");
     await b.call("hand_over", { why: "The code, please." });
     await b.sees();
@@ -989,14 +1012,14 @@ for (const [how, count] of [["loose", 6], ["first", 6], ["first", 4], ["hidden",
 for (const asks of ["Security code for your job application", "Enter the code to approve this activity", "Your one\u2011time code", "Time code from your app", "The time code your app shows"]) {
   test.concurrent("a code's field is one whatever it is for: " + asks, async () => {
     const site = pages();
-    const b = await browser();
+    await using b = await Browser.up();
     expect((await b.call("open", { url: site.at + "/pin?asks=" + encodeURIComponent(asks) })).text).toContain("needs_user: this page asks for a code");
   });
 }
 
 test.concurrent("a row of amounts beside a word for some other code is the mon's, and is left as it was when handed back", async () => {
   const site = pages();
-  const b = await browser();
+  await using b = await Browser.up();
   const page = (await b.call("open", { url: site.at + "/week" })).text;
   expect(page).not.toContain("needs_user");
   await b.call("type", { ref: ref(page, 'textbox "Hours"'), text: "8" });
@@ -1010,7 +1033,8 @@ test.concurrent("a row of amounts beside a word for some other code is the mon's
 });
 
 test.concurrent("Tab goes on from where the page's focus is, whatever the card says of it", async () => {
-  const { b, site } = await joining("/goes-on");
+  await using b = await Browser.up();
+  const site = await joining(b, "/goes-on");
   const { key } = b.spot("Name");
   const press = (key: string): Input => ({ $: "key", key, run: "1", spot: b.spot("Name").key });
   b.input(...letters("1", key, "AnnElm"), press("Tab"), ...letters("1", key, "x"), press("Shift+Tab"), ...letters("1", key, "Oak"), press("Enter"));
@@ -1019,7 +1043,8 @@ test.concurrent("Tab goes on from where the page's focus is, whatever the card s
 });
 
 test.concurrent("a drag beside the fields leaves the typing in the one it was in", async () => {
-  const { b, site } = await joining("/goes-on");
+  await using b = await Browser.up();
+  const site = await joining(b, "/goes-on");
   const { key, x, y, h } = b.spot("Password");
   b.input(...letters("1", key, "Hun"));
   const at = { x: x / 3, y: y + h / 2 };
@@ -1030,7 +1055,8 @@ test.concurrent("a drag beside the fields leaves the typing in the one it was in
 });
 
 test.concurrent("a word put in at once stays whole where the page goes on by itself", async () => {
-  const { b, site } = await joining("/goes-on");
+  await using b = await Browser.up();
+  const site = await joining(b, "/goes-on");
   const { key } = b.spot("Name");
   b.input({ $: "text", text: "Annabel", run: "1", spot: key }, ...letters("1", key, "Elm"), { $: "key", key: "Enter", run: "1", spot: key });
   await until("the form sent", () => site.did.length > 0);
@@ -1038,7 +1064,8 @@ test.concurrent("a word put in at once stays whole where the page goes on by its
 });
 
 test.concurrent("a number in parts, whose page goes on once each is full, is whole however fast it is typed", async () => {
-  const { b, site } = await joining("/parts");
+  await using b = await Browser.up();
+  const site = await joining(b, "/parts");
   const { key } = b.spot("Area");
   b.input(...letters("1", key, "4155551234"), { $: "key", key: "Enter", run: "1", spot: key });
   await until("the form sent", () => site.did.length > 0);
@@ -1046,7 +1073,8 @@ test.concurrent("a number in parts, whose page goes on once each is full, is who
 });
 
 test.concurrent("a number whose first parts are covered is whole, though the picture hasn't shown the page go on", async () => {
-  const { b, site } = await joining("/parts?covered");
+  await using b = await Browser.up();
+  const site = await joining(b, "/parts?covered");
   const [n, { key }] = [b.n(), b.spot("Area")];
   for (const letter of letters("1", key, "4155551234")) {
     b.input_on(n, letter);
@@ -1059,7 +1087,7 @@ test.concurrent("a number whose first parts are covered is whole, though the pic
 
 test.concurrent("a year a person typed on the card is hidden nowhere", async () => {
   const site = pages();
-  const b = await browser();
+  await using b = await Browser.up();
   await b.call("open", { url: site.at + "/pin?asks=Year" });
   await b.call("hand_over", { why: "Which year?" });
   await b.sees();
@@ -1071,7 +1099,7 @@ test.concurrent("a year a person typed on the card is hidden nowhere", async () 
 
 test.concurrent("what a page says and asks in a dialog is shown on the card, and answered by the person", async () => {
   const site = pages();
-  const b = await browser();
+  await using b = await Browser.up();
   await b.call("open", { url: site.at + "/asks" });
   await b.call("hand_over", { why: "Pay." });
   await b.sees();
@@ -1094,7 +1122,7 @@ test.concurrent("what a page says and asks in a dialog is shown on the card, and
 
 test.concurrent("a dialog that opens as the card is made doesn't keep the card from the person", async () => {
   const site = pages();
-  const b = await browser();
+  await using b = await Browser.up();
   await b.call("open", { url: site.at + "/home" });
   await b.call("hand_over", { why: "Look." });
   b.act("back");
@@ -1106,7 +1134,7 @@ test.concurrent("a dialog that opens as the card is made doesn't keep the card f
 
 test.concurrent("a page handed back in the middle of its dialogs is the mon's at once", async () => {
   const site = pages();
-  const b = await browser();
+  await using b = await Browser.up();
   await b.call("open", { url: site.at + "/twice" });
   await b.call("hand_over", { why: "Go on." });
   await b.sees();
@@ -1119,7 +1147,7 @@ test.concurrent("a page handed back in the middle of its dialogs is the mon's at
 
 test.concurrent("a yes to a page's question for a text gives the text it proposes, and a page that prints doesn't stop", async () => {
   const site = pages();
-  const b = await browser();
+  await using b = await Browser.up();
   const page = (await b.call("open", { url: site.at + "/prompts" })).text;
   await b.call("click", { ref: ref(page, 'button "Ask"'), accept: true });
   expect((await b.call("read")).text).toContain('"it is Ann"');
@@ -1129,7 +1157,7 @@ test.concurrent("a yes to a page's question for a text gives the text it propose
 
 test.concurrent("a password typed on a card of the whole page is saved when the person hands it back", async () => {
   const site = pages();
-  const b = await browser();
+  await using b = await Browser.up();
   await b.call("open", { url: site.at + "/home" });
   await b.call("hand_over", { why: "Sign in." });
   await b.sees();
@@ -1148,7 +1176,7 @@ test.concurrent("a password typed on a card of the whole page is saved when the 
 
 test.concurrent("a page's endless title is cut in the list of tabs and stays out of what the mon is told", async () => {
   const site = pages();
-  const b = await browser();
+  await using b = await Browser.up();
   await b.call("open", { url: site.at + "/titled" });
   expect((await b.call("tabs")).text.length).toBeLessThan(500);
   await b.call("hand_over", { why: "Sign in." });
@@ -1159,7 +1187,7 @@ test.concurrent("a page's endless title is cut in the list of tabs and stays out
 
 test.concurrent("the program that clicks for a mon listens on no port", async () => {
   const site = pages();
-  const b = await browser();
+  await using b = await Browser.up();
   await b.call("open", { url: site.at + "/home" });
   const own = (pid: string) => {
     try {
@@ -1182,7 +1210,7 @@ test.concurrent("the program that clicks for a mon listens on no port", async ()
 
 test.concurrent("a browser program that isn't there is named, and leaves no screen running", async () => {
   const site = pages();
-  const b = await browser({ settings: { program: "/nowhere/chrome" } });
+  await using b = await Browser.up({ settings: { program: "/nowhere/chrome" } });
   const screens = () => Bun.spawnSync(["pgrep", "-P", String(b.p.pid), "Xvfb"]).stdout.toString();
   const { text, fail } = await b.call("open", { url: site.at + "/home" });
   expect([fail, text]).toEqual([true, "/nowhere/chrome can't be started: see Browser program in the extension's settings."]);

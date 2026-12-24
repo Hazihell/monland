@@ -374,4 +374,8 @@ export class Browser {
     this.send({ $: "stop", why: "off" });
     await this.p.exited;
   }
+
+  async [Symbol.asyncDispose](): Promise<void> {
+    await this.down();
+  }
 }
