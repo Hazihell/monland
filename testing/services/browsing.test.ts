@@ -1567,7 +1567,9 @@ test.concurrent("a script takes just what it asks for from a page, as the page s
 test.concurrent("a script waits for a page that fills in after it has loaded, and says when there is nothing to find", async () => {
   const site = pages();
   await using b = await Browser.up();
-  expect((await b.call("open", { url: site.at + "/shop?late", script: "[...document.querySelectorAll('.price')].map((p) => p.textContent)" })).text).toContain("R$ 19,90\nR$ 29,90\nR$ 39,90");
+  for (let k = 0; k < 2; k++) {
+    expect((await b.call("open", { url: site.at + "/shop?late", script: "[...document.querySelectorAll('.price')].map((p) => p.textContent)" })).text).toContain("R$ 19,90\nR$ 29,90\nR$ 39,90");
+  }
   await b.call("open", { url: site.at + "/shop?late" });
   expect((await b.call("read", { script: "document.querySelector('.price').textContent" })).text).toContain("R$ 19,90");
   expect((await b.call("read", { script: "document.querySelectorAll('.sale').length === 0 ? [null, ''] : 'sale'" })).text).toContain("The script found nothing, and the page had stopped changing.");

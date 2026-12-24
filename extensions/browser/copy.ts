@@ -108,6 +108,9 @@ export async function asked(tab: Tab, script: string): Promise<Asked> {
     const part: unknown = JSON.parse(String(json));
     return part as Part;
   }, () => null)))).filter((part) => part !== null);
+  if (parts.length === 0) {
+    return { text: "", fail: false, empty: true, of: "" };
+  }
   const secrets = parts.flatMap(secrets_in);
   const clean = JSON.stringify(without_secrets(parts, secrets));
   return await alone(async (run) => {

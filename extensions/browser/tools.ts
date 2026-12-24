@@ -186,7 +186,7 @@ function same(now: string, before = ""): boolean {
 }
 
 async function scripted(owner: Owner, script: string, lines: string[]): Promise<Out> {
-  let seen: Look | null = null;
+  let seen = await settled(owner);
   const till = Date.now() + FILLS_MS;
   let got: Awaited<ReturnType<typeof asked>> | null = null;
   for (let changed_at = Date.now(); owner.tab !== null; await Bun.sleep(LOOKS_MS)) {

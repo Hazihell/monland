@@ -36,6 +36,7 @@ const CRASHES_MS = 60e3;
 const SAID_MOST = 5;
 const LOADED_MS = 5000;
 const BUSY_MS = 1500;
+const LOOKS_MS = 25;
 const PHONE_MOST = 600;
 const REFUSED = "net::ERR_HTTP_RESPONSE_CODE_FAILURE";
 
@@ -629,7 +630,7 @@ export async function settled(owner: Owner): Promise<Look | null> {
     if (waited_for(seen, began)) {
       return seen;
     }
-    await Bun.sleep(100);
+    await Bun.sleep(LOOKS_MS);
   }
 }
 
