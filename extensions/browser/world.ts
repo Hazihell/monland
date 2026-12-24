@@ -9,7 +9,7 @@ export type Field = {
 
 export type Who = "user" | "mon";
 
-export type Typed = { label: string; value: string; rect: Rect; readable: boolean; editable: boolean };
+export type Typed = { label: string; value: string; rect: Rect; readable: boolean; pieces: string[] };
 
 export type Kind = "sign-in" | "code" | "captcha" | "approval";
 
@@ -72,7 +72,9 @@ function injected(): World {
   const asked = new WeakMap<Element, { value: string; label: string; what: string; at: number }>();
   const was_secret = new WeakSet<Element>();
   const typed_by = new WeakMap<Element, Who>();
-  let typing: Who = "user";
+  let typing: Who | null = null;
+  const typed_unsaid = new Set<Element>();
+  const users_were = new Set<string>();
   const stood = new Map<Element, Place[]>();
   const last_without = new WeakMap<Element, number>();
   let covers = new Map<Element, Cover[]>();
@@ -173,6 +175,11 @@ function injected(): World {
     event.isTrusted && value === "" ? asked.delete(el) : was !== undefined && asked.set(el, { ...was, value });
   }, true);
   const takes_text = (el: Element): boolean => el.matches(FIELD) && !(el instanceof HTMLSelectElement) && !NOT_TYPED.includes(kind_of(el));
+  const as_told = (el: Element): string => label_of(el) + "\n" + value_of(el);
+  const users_now = (el: Element): void => {
+    typed_by.set(el, "user");
+    users_were.add(as_told(el));
+  };
   // the mon's driver empties a field first; a page may take a key and write the field itself
   for (const kind of ["keydown", "beforeinput", "input"]) {
     addEventListener(kind, (event) => {
@@ -180,13 +187,21 @@ function injected(): World {
       if (!(el instanceof Element) || !takes_text(el)) {
         return;
       }
-      if (typing === "user") {
-        event.isTrusted && !(event instanceof KeyboardEvent && event.key.length > 1) && typed_by.set(el, "user");
+      if (typing !== "mon") {
+        if (event.isTrusted && !(event instanceof KeyboardEvent && event.key.length > 1)) {
+          typing === null ? typed_unsaid.add(el) : users_now(el);
+        }
       } else if (kind === "input" && (["", (event as InputEvent).data].includes(value_of(el)) || (!event.isTrusted && !TEXTS.includes(kind_of(el))))) {
         typed_by.set(el, "mon");
       }
     }, true);
   }
+  // a page may come between the user and their next key
+  const types = (by: Who): void => {
+    typing = by;
+    by === "user" && typed_unsaid.forEach(users_now);
+    typed_unsaid.clear();
+  };
   const is_users = (el: Element): boolean => typed_by.get(el) === "user" && value_of(el) !== "";
   const says_code = (text: string): boolean =>
     CODE.test(text.normalize("NFKC").replaceAll("\u00ad", "").replace(/[\u2010-\u2015\u2212]/g, "-").replace(/\s+/g, " ").replace(OTHER_CODE, ""));
@@ -310,6 +325,7 @@ function injected(): World {
 
   return {
     scan: () => {
+      users_were.size > 0 && all(FIELD).filter((el) => !typed_by.has(el) && takes_text(el) && value_of(el) !== "" && users_were.has(as_told(el))).forEach((el) => typed_by.set(el, "user"));
       const inputs = all(FIELD).filter((el) => TEXTS.includes(kind_of(el)) && seen(el));
       const alike = rows_of(inputs);
       rows = new Set(alike.flat());
@@ -368,8 +384,8 @@ function injected(): World {
         loaded: document.readyState === "complete", busy: all("[aria-busy=true],[role=progressbar],progress").some(seen),
         hints: inputs.some((el) => ![null, "", label_of(el)].includes(el.getAttribute("placeholder"))),
         typed: all(FIELD).filter(is_users).map((el) => {
-          const editable = !(el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement);
-          return { label: label_of(el), value: editable ? (el as HTMLElement).innerText : value_of(el), rect: rect(el.getBoundingClientRect()), readable: !covered(el), editable };
+          const rich = el instanceof HTMLElement && el.isContentEditable;
+          return { label: label_of(el), value: rich ? el.innerText : value_of(el), rect: rect(el.getBoundingClientRect()), readable: !covered(el), pieces: rich ? [el, ...el.querySelectorAll("*")].flatMap((x) => [...x.childNodes]).flatMap((x) => (x instanceof Text ? [x.data] : [])) : [] };
         }),
         fields: inputs.filter((el) => !(el instanceof HTMLSelectElement)).map((el): Field => {
           const [type, words] = [kind_of(el), el.getAttribute("autocomplete") ?? ""];
@@ -435,6 +451,7 @@ function injected(): World {
     },
 
     watch: (ms) => {
+      types("user");
       const runs = Date.now() < until;
       until = Date.now() + ms;
       runs || record();
@@ -480,7 +497,7 @@ function injected(): World {
     },
 
     typed_in: (by) => {
-      typing = by;
+      types(by);
       watch_focus();
       const el = active();
       if (!document.hasFocus() || el === null || el instanceof HTMLIFrameElement) {

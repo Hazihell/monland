@@ -1456,6 +1456,55 @@ for (const whose of ["handed over", "under Take control"]) {
   });
 }
 
+const hands_over = async (b: Browser, typed: Record<string, string>): Promise<void> => {
+  await b.call("hand_over", { why: "Yours to fill in." });
+  await b.sees();
+  await Bun.sleep(700);
+  for (const [label, text] of Object.entries(typed)) {
+    await b.types(label, text);
+    await Bun.sleep(100);
+  }
+  const told = b.told.length;
+  b.act("back");
+  await until("the mon told", () => b.told.length > told);
+};
+
+test.concurrent("a field a page draws anew at each letter stays the person's", async () => {
+  const site = pages();
+  await using b = await Browser.up();
+  await b.call("open", { url: site.at + "/anew" });
+  await hands_over(b, { Name: "Blue-Zebra9" });
+  const text = await reads(b);
+  expect([text.includes("filled by the user"), text.includes("Zebra")]).toEqual([true, false]);
+});
+
+test.concurrent("a password that begins with another thing the person typed is hidden to its end", async () => {
+  const site = pages();
+  await using b = await Browser.up();
+  await b.call("open", { url: site.at + "/both" });
+  await hands_over(b, { Name: "Ann", Password: "Ann-Zebra77!" });
+  await b.call("click", { on: "Show" });
+  const text = await reads(b);
+  expect([text.includes("filled by the user"), text.includes("Zebra")]).toEqual([true, false]);
+});
+
+test.concurrent("a search a person typed in rich text hides that box and not the results, and what a mon's click writes there is the mon's", async () => {
+  const site = pages();
+  await using b = await Browser.up();
+  await b.call("open", { url: site.at + "/rich" });
+  const { text: signed } = await b.call("click", { on: "Sign it" });
+  expect(signed).toContain("Kind regards");
+  expect((await b.call("read")).text).toContain("]: Kind regards");
+  await b.call("type", { fields: { Search: "" } });
+  await hands_over(b, { Search: "lamp" });
+  const text = (await reads(b, "div")) + (await b.call("click", { on: "Search" })).text;
+  expect([text.match(/(Blue|Red) lamp/g)?.length, text.replace(/(Blue|Red) lamp/g, "").includes("lamp")]).toEqual([2, false]);
+  await b.call("open", { url: site.at + "/rich", by_hand: true });
+  await hands_over(b, { Search: "lamp" });
+  const by_hand = (await b.call("read")).text;
+  expect(by_hand.match(/lamp/g)?.length).toBe(2);
+});
+
 test.concurrent("a key a mon adds to what a person typed shows none of it, in another site's frame too", async () => {
   const site = pages();
   await using b = await Browser.up({ settings: { program: chrome("--site-per-process") } });
@@ -1479,7 +1528,7 @@ test.concurrent("what a person typed is hidden in a field of any kind, in the na
     await b.call("hand_over", { why: "About you." });
     await b.sees();
     await Bun.sleep(700);
-    const typed = { Name: "Zebra1", Note: "- Zebra2\n- textbox: Zebra3", About: "Zebra4", Written: "Zebra5", Phone: "5550199", Days: "1999", Count: count };
+    const typed = { Name: "Zebra1", Note: "- Zebra2\n- textbox: Zebra3", About: "Zebra4", Written: "Zebra5", Phone: "5550199", Days: "ZebraD", Count: count };
     for (const [label, text] of Object.entries(typed)) {
       await b.types(label, label === "Note" ? "" : text);
       label === "Note" && b.input({ $: "text", text });
@@ -1494,7 +1543,7 @@ test.concurrent("what a person typed is hidden in a field of any kind, in the na
     b.act("back");
     await until("the mon told", () => b.told.length > told);
     const text = (await b.call("read")).text + (await b.call("read", { script: "document.body.innerHTML + [...document.querySelectorAll('input,textarea')].map((x) => x.value) + document.body.innerText" })).text;
-    expect([page, text.match(/Zebra\d?|555.?01|91999|591|415555|1990|02-03/g), text.includes("Open since 1999")]).toEqual([page, null, true]);
+    expect([page, text.match(/Zebra\d?|555.?01|591|415555|1990|02-03/g), text.includes("Open since 1999")]).toEqual([page, null, true]);
     expect(text).toContain('checkbox "Every [filled by the user] days"');
     expect(text).toContain('Date "Born": [filled by the user]\n');
   }

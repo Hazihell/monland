@@ -1,8 +1,8 @@
 import type { Card, Input } from "../../protocol/extension.ts";
 import { known, press } from "./keys.ts";
 import { Passwords } from "./passwords.ts";
-import { brief, hide, hide_code, masked, URL_MOST } from "./secrets.ts";
-import { cast, fit, frames_of, has, inside, keep_signed_in, key_in, look, placed, remember, send, top_of, unbind, type Frame, type Look, type Owner, type Placed } from "./tabs.ts";
+import { brief, hide, hide_code, keep_typed, masked, URL_MOST } from "./secrets.ts";
+import { cast, fit, frames_of, has, inside, keep_signed_in, key_in, look, mon_types, placed, remember, send, top_of, unbind, type Frame, type Look, type Owner, type Placed } from "./tabs.ts";
 import { Watch } from "./watch.ts";
 import { log, request, send as say } from "./wire.ts";
 import type { Focus, Kind, Point, Rect } from "./world.ts";
@@ -128,6 +128,7 @@ export class Hand {
   async open(): Promise<string | null> {
     unbind(this.owner);
     this.owner.watch?.end();
+    this.owner.tab !== null && void mon_types(this.owner.tab);
     const no = await this.look().catch(String);
     if (no !== null) {
       await this.end();
@@ -230,6 +231,7 @@ export class Hand {
   }
 
   private typed(field: Placed, value: string): void {
+    keep_typed(field.page, field.label, value);
     this.drafts.set(field.key, { value, secret: secret_of(field), editing: true });
     this.password = field.kind === "password" ? { origin: field.origin, value } : this.password;
   }
@@ -746,6 +748,7 @@ export class Hand {
     this.wake();
     this.settle();
     this.question?.answer(false);
+    this.owner.tab !== null && void mon_types(this.owner.tab);
     this.owner.hand = null;
     this.owner.at = Date.now();
     this.owner.where = "";

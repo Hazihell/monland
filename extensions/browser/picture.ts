@@ -20,7 +20,7 @@ async function to_cover(tab: Tab): Promise<Rect[] | null> {
   }
   const readable = seen.fields.filter((f) => f.secret && f.readable && f.value !== "");
   const typed = seen.typed.filter((t) => t.readable && Number.isFinite(t.rect.x));
-  const [covers, own] = [boxes(seen, [...readable, ...typed]), secrets_in({ fields: seen.fields })];
+  const [covers, own] = [boxes(seen, [...readable, ...typed]), secrets_in(seen)];
   const texts = await drawn(tab, covers);
   const too_short_to_find = secrets_in({ fields: readable }).some((x) => x.length > 0 && x.length < LEAST);
   return too_short_to_find || [...texts, ...texts.map((text) => text.replace(/\D/g, ""))].some((text) => masked(text, own) !== text) ? null : covers;

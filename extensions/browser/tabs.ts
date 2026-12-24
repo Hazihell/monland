@@ -25,7 +25,7 @@ export type Owner = {
   by_hand: boolean; pointer: Point;
 };
 
-export type Placed = Field & { frame: Frame; origin: string };
+export type Placed = Field & { frame: Frame; origin: string; page: string };
 export type Look = { came_at: number; url: string; title: string; status: number; loaded: boolean; ready: boolean; hints: boolean; view: { w: number; h: number }; scroll: Point; fields: Placed[]; typed: Typed[]; need: { kind: Kind; rect: Rect } | null; captchas: Rect[]; marked: Rect | null };
 
 const FILE = "tabs.json";
@@ -590,11 +590,14 @@ export function has(r: Rect, { x, y }: Point): boolean {
   return x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h;
 }
 
+function page_of(url: string): string {
+  return url.split(/[?#]/)[0];
+}
+
 // a page puts what was typed back in its field when it comes again, or draws the field anew
 export async function marked_typed(frame: Frame, { url, fields, typed }: { url: string; fields: Field[]; typed: Typed[] }): Promise<boolean> {
-  const at = ({ label, value }: { label: string; value: string }) => [url.split(/[?#]/)[0], label, value].join("\n");
-  typed.forEach((t) => keep_typed(at(t)));
-  const again = fields.filter((f) => f.by === null && f.value !== "" && was_typed(at(f))).map((f) => f.key);
+  typed.forEach((t) => keep_typed(page_of(url), t.label, t.value));
+  const again = fields.filter((f) => f.by === null && f.value !== "" && was_typed(page_of(url), f.label, f.value)).map((f) => f.key);
   again.length > 0 && await inside(frame, "mark_users", again);
   return again.length > 0;
 }
@@ -633,7 +636,7 @@ export async function look(tab: Tab): Promise<Look | null> {
     need: kind === undefined ? null : { kind, rect: around(needs.map((n) => n.rect)) },
     captchas: needs.filter((n) => n.kind === "captcha").map((n) => n.rect),
     typed: all.flatMap(({ scan, at }) => scan.typed.map((t) => ({ ...t, rect: { ...t.rect, x: t.rect.x + (at?.x ?? -Infinity), y: t.rect.y + (at?.y ?? -Infinity) } }))),
-    fields: all.flatMap(({ frame, scan, at }) => (at === null ? [] : scan.fields.map((f): Placed => ({ ...f, key: key_in(frame, f.key), rect: { ...f.rect, x: f.rect.x + at.x, y: f.rect.y + at.y }, frame, origin: scan.origin })))),
+    fields: all.flatMap(({ frame, scan, at }) => (at === null ? [] : scan.fields.map((f): Placed => ({ ...f, key: key_in(frame, f.key), rect: { ...f.rect, x: f.rect.x + at.x, y: f.rect.y + at.y }, frame, origin: scan.origin, page: page_of(scan.url) })))),
   };
 }
 
@@ -652,9 +655,9 @@ export async function settled(owner: Owner): Promise<Look | null> {
   }
 }
 
-export function secrets_in({ fields, typed = [] }: { fields: Field[]; typed?: Typed[] }): string[] {
+export function secrets_in({ fields }: { fields: Field[] }): string[] {
   const secrets = fields.filter((f) => f.secret);
-  return [...typed.filter((t) => t.editable).map((t) => t.value), ...secrets.filter((f) => !f.one_letter).map((f) => f.value), secrets.filter((f) => f.one_letter).map((f) => f.value).join("")];
+  return [...secrets.filter((f) => !f.one_letter).map((f) => f.value), secrets.filter((f) => f.one_letter).map((f) => f.value).join("")];
 }
 
 export async function drawn(tab: Tab, covers: Rect[]): Promise<string[]> {

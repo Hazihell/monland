@@ -1,6 +1,7 @@
 import { Downloads } from "./files.ts";
 import { masked } from "./secrets.ts";
 import { CAPTCHA, evaluated, frames_of, look, secrets_in, top_of, waited_for, type Frame, type Look, type Owner } from "./tabs.ts";
+import { WORLD, type World } from "./world.ts";
 
 type Part = { url: string; text: string; over: string; main: string; side: string; drawn: boolean };
 export type Shown = Record<"text" | "over" | "main" | "side", string> & { at: number; seen: Look; top: Frame | undefined; blank: boolean };
@@ -13,13 +14,28 @@ const LOOKS_MS = 25;
 const MOST = 600;
 const CLOCK = /\b\d{1,2}(:\d{2}){1,2}\b/g;
 
-function said(): Part {
+function said(world: World): Part {
   const LEAST = 20;
   const roots_in = (root: ParentNode): ParentNode[] => [...root.querySelectorAll("*")].flatMap((el) => (el.shadowRoot === null ? [] : [el.shadowRoot, ...roots_in(el.shadowRoot)]));
   const shadows = roots_in(document);
   const all = (css: string): Element[] => [document, ...shadows].flatMap((root) => [...root.querySelectorAll(css)]);
   // the innerText of what isn't drawn is its source, scripts and all
-  const text_of = (el: Element): string => (el instanceof HTMLElement && el.checkVisibility() ? el.innerText : "");
+  const inside_users = (at: Element | null): boolean => at !== null && (world.is_users(at) || inside_users(at.parentElement));
+  const block_of = (at: Element | null): Element | null => (at === null || getComputedStyle(at).display !== "inline" ? at : block_of(at.parentElement));
+  const without_users = (el: Element): string => {
+    const texts = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+    let [text, block]: [string, Element | null] = ["", null];
+    while (texts.nextNode() !== null) {
+      const around = texts.currentNode.parentElement;
+      if (around?.checkVisibility() === true && !inside_users(around)) {
+        text += (block_of(around) === block ? "" : "\n") + (texts.currentNode as Text).data.replace(/\s+/g, " ");
+        block = block_of(around);
+      }
+    }
+    return text;
+  };
+  const rich = all("[contenteditable]").filter((el) => world.is_users(el));
+  const text_of = (el: Element): string => (!(el instanceof HTMLElement) || !el.checkVisibility() ? "" : rich.some((x) => el.contains(x) || x.contains(el)) ? without_users(el) : el.innerText);
   const text = (css: string): string => all(css).map(text_of).join("\n");
   const small = window !== top && (innerWidth < LEAST || innerHeight < LEAST);
   return {
@@ -39,7 +55,7 @@ export async function shown({ tab }: Owner): Promise<Shown | null> {
     return null;
   }
   const all = await Promise.all(frames_of(tab).map(async (frame) => {
-    const part = await evaluated(frame, "(" + said.toString() + ")()").then((x) => x as Part, () => null);
+    const part = await evaluated(frame, "(" + said.toString() + ")(" + WORLD + ")").then((x) => x as Part, () => null);
     return part === null || (frame !== top_of(tab) && CAPTCHA.test(part.url)) ? [] : [part];
   }));
   const parts = all.flat();

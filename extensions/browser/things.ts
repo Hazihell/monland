@@ -36,46 +36,58 @@ function indent_of(line: string): number {
 }
 
 // a value goes on over the lines after it, then once more under it, and in the names of what is around it
-function without_typed(tree: string, typed: Typed[]): string {
+function without_typed(tree: string, typed: Typed[], secrets: string[]): string {
   const lines = tree.split("\n");
   // Chrome gives the value of a number's field as a number of 32 bits
   const number_key = (text: string): string => (text === "" || Number.isNaN(Number(text)) ? text : "number " + Math.fround(Number(text)));
-  const values = new Map(typed.flatMap(({ value }) => {
-    const { letters } = bare(value);
-    return letters === "" ? [] : [letters, number_key(letters)].map((form): [string, string] => [form, JSON.stringify(value.replace(/\s+/g, " ").trim()).slice(1, -1)]);
-  }));
-  const ends = (from: number, start: number): { at: number; value: string } | null => {
-    let [said, found]: [string, { at: number; value: string } | null] = [bare(lines[from].slice(start)).letters, null];
+  const values = new Set(typed.flatMap(({ value }) => [bare(value).letters, number_key(bare(value).letters)]).filter((letters) => letters !== ""));
+  const last_line = (from: number, start: number): number => {
+    let [said, last] = [bare(lines[from].slice(start)).letters, -1];
     for (let at = from; ; said += bare(lines[at]).letters) {
-      const value = values.get(said) ?? values.get(number_key(said));
-      found = value === undefined ? found : { at, value };
-      if (++at >= lines.length || ![...values.keys()].some((whole) => whole.startsWith(said))) {
-        return found;
+      last = values.has(said) || values.has(number_key(said)) ? at : last;
+      if (++at >= lines.length || ![...values].some((whole) => whole.startsWith(said))) {
+        return last;
       }
     }
   };
-  for (let k = 0; k < lines.length; k++) {
-    const start = [...lines[k].matchAll(BEFORE_VALUE)].map((x) => x.index + x[0].length).find((x) => ends(k, x) !== null) ?? 0;
-    const [own, end] = [indent_of(lines[k]), start === 0 ? null : ends(k, start)];
-    if (end === null) {
-      continue;
-    }
-    lines[k] = lines[k].slice(0, start) + BY_USER;
-    const under = lines.slice(end.at + 1).findIndex((line) => indent_of(line) <= own);
-    lines.splice(k + 1, under === -1 ? lines.length : end.at - k + under);
-    const value = new RegExp("(?<![\\p{L}\\p{N}])" + RegExp.escape(end.value) + "(?![\\p{L}\\p{N}])", "gu");
-    const clean = (at: number) => (lines[at] = lines[at].replace(QUOTED, (all, before: string, role: string, name: string) => (role === "StaticText" ? all : before + name.replace(value, BY_USER))));
-    for (let [at, above] = [k - 1, own]; at >= 0; at--) {
+  const named = typed.map(({ value }) => JSON.stringify(value.replace(/\s+/g, " ").trim()).slice(1, -1)).filter((name) => name !== "").sort((a, b) => b.length - a.length);
+  const any = new RegExp("(?<![\\p{L}\\p{N}])(?:" + named.map((name) => RegExp.escape(name)).join("|") + ")(?![\\p{L}\\p{N}])", "gu");
+  const clean = (text: string): string => (named.length === 0 ? text : masked(text, secrets).replace(any, BY_USER));
+  const clean_name = (at: number) => (lines[at] = lines[at].replace(QUOTED, (all, before: string, role: string, name: string) => (role === "StaticText" ? all : before + clean(name))));
+  const clean_around = (k: number): void => {
+    for (let [at, above] = [k - 1, indent_of(lines[k])]; at >= 0; at--) {
       if (indent_of(lines[at]) < above) {
         above = indent_of(lines[at]);
-        clean(at);
+        clean_name(at);
         for (let by = at + 1; /^\s*- LabelText/.test(lines[at]) && by < lines.length && indent_of(lines[by]) > above; by++) {
-          clean(by);
+          clean_name(by);
         }
       }
     }
+  };
+  const found = new Set<string>();
+  for (let k = 0; k < lines.length; k++) {
+    const start = [...lines[k].matchAll(BEFORE_VALUE)].map((x) => x.index + x[0].length).find((x) => last_line(k, x) !== -1);
+    if (start === undefined) {
+      continue;
+    }
+    const [own, last] = [indent_of(lines[k]), last_line(k, start)];
+    found.add(bare(lines[k].slice(start) + lines.slice(k + 1, last + 1).join("")).letters);
+    lines[k] = lines[k].slice(0, start) + BY_USER;
+    const under = lines.slice(last + 1).findIndex((line) => indent_of(line) <= own);
+    lines.splice(k + 1, under === -1 ? lines.length : last - k + under);
+    clean_around(k);
   }
-  return lines.join("\n");
+  // in a frame rich text comes without its field
+  const pieces = new Set(typed.filter(({ value }) => !found.has(bare(value).letters)).flatMap((t) => t.pieces.map((piece) => bare(JSON.stringify(piece).slice(1, -1)).letters)).filter((letters) => letters !== ""));
+  lines.forEach((line, k) => {
+    const [, before = "", role = "", name = ""] = QUOTED.exec(line) ?? [];
+    if (role === "StaticText" && pieces.has(bare(name).letters)) {
+      lines[k] = before + BY_USER + "\"";
+      clean_around(k);
+    }
+  });
+  return lines.map((line) => line.replace(/ hint="[^"]*"/, clean)).join("\n");
 }
 
 const DIALOG_BUTTONS = 6;
@@ -102,7 +114,7 @@ export async function snapshot(owner: Owner): Promise<{ text: string; seen: Look
   const text = owner.agents > 1 ? given.replace(/\bref=e\d+/g, "$&." + owner.agents) : given;
   const short = seen.fields.some((f) => f.secret && f.value !== "" && f.value.length <= 3);
   const said = (short ? text.replace(/^(\s*- (?:textbox|spinbutton).*\]): .{1,3}$/gm, "$1: [hidden]") : text).replace(/•+/g, "[hidden]").trim();
-  const tree = masked_tree("# " + seen.title + "\n" + (seen.typed.length === 0 ? said : without_typed(said, seen.typed)), secrets_in(seen));
+  const tree = masked_tree("# " + seen.title + "\n" + (seen.typed.length === 0 ? said : without_typed(said, seen.typed, secrets_in(seen))), secrets_in(seen));
   return { text: tree, seen, only_dialog: only_dialog(tree) };
 }
 

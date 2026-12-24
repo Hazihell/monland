@@ -101,12 +101,12 @@ export function hide_code(code: string): void {
 
 const TYPED = new Set<string>();
 
-export function keep_typed(what: string): void {
-  TYPED.add(mac_of(what));
+export function keep_typed(...where_and_what: string[]): void {
+  TYPED.add(mac_of(where_and_what.join("\n")));
 }
 
-export function was_typed(what: string): boolean {
-  return TYPED.size > 0 && TYPED.has(mac_of(what));
+export function was_typed(...where_and_what: string[]): boolean {
+  return TYPED.size > 0 && TYPED.has(mac_of(where_and_what.join("\n")));
 }
 
 export function masked(text: string, also: string[] = []): string {
