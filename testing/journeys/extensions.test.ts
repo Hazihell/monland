@@ -529,7 +529,7 @@ test.concurrent("on a link that drops, what is done in a live picture gets there
   await k.kill();
 });
 
-test.concurrent("a button of a card waits for what was typed in its live picture", async () => {
+test.concurrent("a button of a card waits for what was typed in its live picture, and isn't pressed when that never arrives", async () => {
   const k = await Monland.up();
   await installed(k, "viewer");
   const page = await open(k, "/m/" + k.mon, DESK);
@@ -550,6 +550,23 @@ test.concurrent("a button of a card waits for what was typed in its live picture
   back(undefined);
   await until("the button's turn", () => pressed);
   expect((did(k, "viewer") as Typed[]).at(-1)?.text).toBe("5");
+
+  await page.unroute("**/input");
+  pressed = false;
+  const { promise: refused, resolve: refuse } = Promise.withResolvers<undefined>();
+  await page.route("**/input", async (route) => {
+    await refused;
+    await route.fulfill({ status: 400, json: { error: "This picture is gone." } });
+  });
+  await page.getByRole("textbox", { name: "Name", exact: true }).click();
+  await page.keyboard.type("6");
+  await page.getByRole("button", { name: "Hand back" }).click();
+  refuse(undefined);
+  await page.getByText("This picture is gone.").first().waitFor();
+  await Bun.sleep(300);
+  expect(pressed).toBe(false);
+  await page.getByRole("button", { name: "Hand back" }).click();
+  await until("the button's turn again", () => pressed);
   await k.kill();
 });
 

@@ -27,13 +27,16 @@ function Shown({ extension, card }: ShownCard): ReactNode {
   const [drafts, setDrafts] = useState<Record<string, Draft>>({});
   const [why, setWhy] = useState("");
   const [busy, setBusy] = useState(false);
-  const sent = useRef(Promise.resolve());
+  const sent = useRef(Promise.resolve(true));
   const fields = card.blocks.flatMap((b) => (b.$ === "inputs" ? b.fields : []));
   const main = card.blocks.flatMap((b) => (b.$ === "buttons" ? b.buttons : [])).find((b) => b.look === "main");
   const at = "/api/extensions/" + extension + "/cards/" + card.key;
   const press = async (action: string) => {
     setBusy(true);
-    await sent.current;
+    if (!(await sent.current)) {
+      setBusy(false);
+      return;
+    }
     const values: Record<string, Value> = Object.fromEntries(fields.map((f): [string, Value] => [f.key, value_of(f, draft(f, drafts))]).filter(([, value]) => value !== null));
     const out = await post(at, { action, values });
     setBusy(false);

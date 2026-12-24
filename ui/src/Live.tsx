@@ -113,13 +113,14 @@ function useFrame(at: string, on: boolean): { frame: Frame | null; lost: boolean
   return { frame, lost };
 }
 
-function sender(at: string, sent: RefObject<Promise<void>>, late: (is: boolean) => void): (frame: string, did: Did[], on_lost: () => void) => void {
+function sender(at: string, sent: RefObject<Promise<boolean>>, late: (is: boolean) => void): (frame: string, did: Did[], on_lost: () => void) => void {
   let waits: Array<{ frame: string; did: Did; on_lost: () => void }> = [];
   let going = false;
   let no = 0;
   const screen = uuid();
   const flush = async () => {
     going = true;
+    let all = true;
     while (waits.length > 0) {
       const { frame } = waits[0];
       const end = waits.findIndex((w) => w.frame !== frame);
@@ -136,9 +137,12 @@ function sender(at: string, sent: RefObject<Promise<void>>, late: (is: boolean) 
         note(text_of(out.error));
         now[0].on_lost();
         waits = [];
+        all = false;
       }
     }
     going = false;
+    sent.current = Promise.resolve(true);
+    return all;
   };
   return (frame, did, on_lost) => {
     waits.push(...did.map((x) => ({ frame, did: x, on_lost })));
@@ -212,7 +216,7 @@ function spot_of(el: Element | null): string | null {
   return el?.getAttribute("data-spot") ?? null;
 }
 
-export function Live({ at, title, block, sent }: { at: string; title: string; block: Block; sent: RefObject<Promise<void>> }): ReactNode {
+export function Live({ at, title, block, sent }: { at: string; title: string; block: Block; sent: RefObject<Promise<boolean>> }): ReactNode {
   const [box, setBox] = useState<HTMLDivElement | null>(null);
   const { frame, lost } = useFrame(at, useSeen(box));
   const [late, setLate] = useState(false);
