@@ -11,7 +11,7 @@ type Said = Extract<FromExtension, { $: "frame" }>;
 
 type Frame = Pick<Said, "n" | "type"> & { bytes: Uint8Array<ArrayBuffer> };
 
-type Open = { no: number; since: number; extension: ExtensionId; mon: MonId; card: Card; send: Send; frame: Frame | null; asked: boolean; waits: Set<() => void> };
+type Open = { no: number; since: number; extension: ExtensionId; mon: MonId; card: Card; send: Send; frame: Frame | null; asked: boolean; waits: Set<() => void>; taken: Map<string, number> };
 
 const MOST = 10;
 const SIZE = 64 * 2 ** 10;
@@ -22,7 +22,8 @@ const SOON = 100;
 
 const OPEN = new Map<string, Open>();
 
-let OPENED = 0;
+// a picture from before a restart is never taken for one of now
+let OPENED = Date.now();
 let CHANGE: Timer | null = null;
 
 export namespace Cards {
@@ -45,7 +46,7 @@ export namespace Cards {
       return "It has " + MOST + " cards open already.";
     }
     const since = waited ? was.since : Date.now();
-    OPEN.set(key(extension, card.key), was === undefined ? { no: ++OPENED, since, extension, mon, card, send, frame: null, asked: false, waits: new Set() } : Object.assign(was, { since, mon, card }));
+    OPEN.set(key(extension, card.key), was === undefined ? { no: ++OPENED, since, extension, mon, card, send, frame: null, asked: false, waits: new Set(), taken: new Map() } : Object.assign(was, { since, mon, card }));
     change_soon(tools);
     if (card.waits && !waited) {
       Push.notify(Owner.open(), card.title, { title: extension, url: "/m/" + mon, tag: "card-" + key(extension, card.key) });
@@ -94,7 +95,7 @@ export namespace Cards {
     return null;
   }
 
-  export function input(extension: string, card: string, { frame, inputs }: z.infer<typeof INPUTS>): string | null {
+  export function input(extension: string, card: string, { frame, inputs, once }: z.infer<typeof INPUTS>): string | null {
     const open = OPEN.get(key(extension, card));
     const live = open?.card.blocks.find((b) => b.$ === "live");
     const [no, n] = frame.split(".").map(Number);
@@ -105,6 +106,10 @@ export namespace Cards {
     if (wrong !== undefined) {
       return "This picture takes no " + wrong.$ + ".";
     }
+    if (once !== undefined && once.no <= (open.taken.get(once.screen) ?? 0)) {
+      return null;
+    }
+    once === undefined || open.taken.set(once.screen, once.no);
     open.send({ $: "input", card, n, inputs }, inputs.flatMap((x) => (x.$ === "text" ? [x.text] : [])));
     return null;
   }

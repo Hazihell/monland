@@ -83,7 +83,8 @@ const INPUT = z.discriminatedUnion("$", [
 export type Input = z.infer<typeof INPUT>;
 
 // frame: the x-frame of the picture the user saw as they did it
-export const INPUTS = z.object({ frame: z.string(), inputs: z.array(INPUT).min(1).max(500) });
+// once: a screen counts what it sends, so what it sends again for want of an answer is taken once
+export const INPUTS = z.object({ frame: z.string(), inputs: z.array(INPUT).min(1).max(500), once: z.object({ screen: z.uuid(), no: z.number().int().positive() }).optional() });
 
 const OUT: z.ZodType<Out> = z.object({ text: z.string(), fail: z.boolean().default(false), imgs: z.array(z.object({ type: z.enum(["image/png", "image/jpeg", "image/gif", "image/webp"]), data: z.base64() })).max(20).optional() });
 

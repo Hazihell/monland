@@ -394,6 +394,13 @@ test("a live picture is asked for as a page wants one, newer than the one it has
   expect(await Promise.race([next, Bun.sleep(200).then(() => "waits")])).toBe("waits");
   expect(await post(at + "/input", { frame, inputs: [{ $: "tap", x: 0.5, y: 0.5 }, { $: "text", text: "hi", spot: "name" }] })).toEqual({});
   expect(await (await next).text()).toEndWith("picture tap,hi on 1;");
+  const [one, two] = [crypto.randomUUID(), crypto.randomUUID()];
+  for (const [text, once] of [["a", { screen: one, no: 1 }], ["a", { screen: one, no: 1 }], ["b", { screen: one, no: 2 }], ["a", { screen: one, no: 1 }], ["c", { screen: two, no: 1 }]] as const) {
+    expect(await post(at + "/input", { frame, inputs: [{ $: "text", text }], once })).toEqual({});
+  }
+  const texts = () => Array.from(kept(DIR, "live", "did").matchAll(/"text":"(\w+)"/g), ([, text]) => text);
+  await until("the last text", () => texts().includes("c"));
+  expect(texts()).toEqual(["hi", "a", "b", "c"]);
   expect(await post(at + "/input", { frame, inputs: [{ $: "scroll", x: 0, y: 0, dx: 0, dy: 9 }] })).toEqual({ error: "This picture takes no scroll." });
   expect(await post(at + "/input", { frame: "0.1", inputs: [{ $: "tap", x: 0, y: 0 }] })).toEqual({ error: "This picture is gone." });
   expect((await request("POST", at + "/input", { frame, inputs: [{ $: "tap", x: 2, y: 0 }] })).status).toBe(400);

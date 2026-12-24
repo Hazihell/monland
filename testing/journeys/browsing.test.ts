@@ -108,12 +108,16 @@ test.concurrent("the built program's browser works for two mons at once, and an 
   await Promise.all(screens.map((card) => card.locator("img").waitFor()));
   await screens[0].getByRole("button", { name: "Save password" }).tap();
   await screens[1].getByRole("button", { name: "Password will be saved" }).waitFor();
+  const sent = screens[1].page().waitForRequest("**/input");
+  await type(screens[1], "Email", "before a restart");
+  const before = await sent;
 
   await k.kill();
   await k.start();
   const [card] = screens;
   await card.getByText("The page was opened again, so what was typed before is gone.").waitFor();
   await card.locator("img").waitFor();
+  expect((await k.api("POST", new URL(before.url()).pathname, before.postDataJSON())).json).toEqual({ error: "This picture is gone." });
   await type(card, "Email", "bo@example.com");
   await type(card, "Password", "after a restart");
   await card.getByLabel("Password", { exact: true }).press("Enter");
