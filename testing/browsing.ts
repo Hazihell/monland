@@ -43,7 +43,7 @@ export function pages() {
         case "/boxes": {
           const label = { loose: "<label>Enter the code</label>", first: "<label for=b0>Enter the code</label>", hidden: "<label>Enter the code<input type=hidden></label>", hyphen: "<p>Your one\u2011time code</p>", app: "<p>Scan the QR code with your app, then type the 6 numbers it shows</p>", each: "", apart: "<h2>Approve this activity</h2><label>Code</label>", outside: "" }[url.searchParams.get("label") ?? ""];
           const names = url.searchParams.get("label") === "each" ? ["First", "Second", "Third", "Fourth", "Fifth", "Sixth"] : [];
-          return PAGE("Boxes", (url.searchParams.get("label") === "outside" ? "<h2>Enter the code</h2>" : "") + "<form>" + label + "<div class=boxes>" + Array.from({ length: Number(url.searchParams.get("boxes")) }, (_, k) => "<input id=b" + k + (k in names ? " aria-label='" + names[k] + " digit'" : "") + " oninput='this.nextElementSibling?.focus()'>").join("") + "</div><button type=button>Go on</button></form>");
+          return PAGE("Boxes", (url.searchParams.get("label") === "outside" ? "<h2>Enter the code</h2>" : "") + "<form>" + label + "<div class=boxes>" + Array.from({ length: Number(url.searchParams.get("boxes")) }, (_, k) => "<input id=b" + k + (k in names ? " aria-label='" + names[k] + " digit'" : "") + " oninput='this.nextElementSibling?.focus()'>").join("") + "</div><button type=button>Go on</button>" + (url.searchParams.get("label") === "outside" ? "<p>Expires in 0:59</p>" : "") + "</form>");
         }
         case "/order":
           req.method === "POST" ? did.push("order") : did.length > 0 && await Bun.sleep(2600);

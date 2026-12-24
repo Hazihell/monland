@@ -38,11 +38,12 @@ function injected(): World {
   const FIELD = "input,textarea,select,[contenteditable=''],[contenteditable=true]";
   const PRESS = "button,input[type=submit],input[type=button],input[type=image],[role=button]";
   const TOUCH = FIELD + "," + PRESS + ",a,label,summary,iframe,canvas,[role=checkbox],[role=link],[role=slider],[role=radio],[onclick],[tabindex],[draggable=true]";
-  const CODE = /one-?time|otp|2fa|mfa|\btan\b|pass-?code|(verification|security|auth\w*|sms|login|access|confirm\w*)[-_ ]?code|\bcode\b|\bpin\b|\b[4-8][- ]?(digit|number)s?\b|\bdigits?\b|\bnumbers?\b.{0,30}\b(app|authenticator)\b/i;
+  const CODE = /one-?time|otp|2fa|mfa|\btan\b|pass-?code|(verification|security|auth\w*|sms|login|access|confirm\w*)[-_ ]?code|\bcodes?\b|\bwe (sent|texted|e-?mailed)\b|\bpin\b|\b[4-8][- ]?(digit|number)s?\b|\bdigits?\b|\bnumbers?\b.{0,30}\b(app|authenticator)\b/i;
   const NO_CODE = /zip|postal|post-?code|promo|coupon|discount|voucher|gift|country|area|card|cvv|cvc|invite|referral/i;
   const OTHER_CODE = /\b(postal|post|country|area|card|gift|promo|discount|qr|project|cost|item|product|job|(?<!one[- ]?)time|pay|task|charge|department|activity)[-_ ]?(codes?|numbers?)\b(?![^/]{0,20}\b(app|phone|authenticator|text|message|sms|e-?mail)\b)/gi;
   const APPROVE = /passkey|security key|two[- ]?(factor|step)|(approve|confirm|tap|check|open)\b.{0,60}\b(phone|device|authenticator|app)\b/i;
   const SOLVED = "[name$='captcha-response'],[name='cf-turnstile-response']";
+  const NEAR = 300;
   const KEEP_MS = 3000;
   const BOXES = 4;
 
@@ -124,21 +125,23 @@ function injected(): World {
     }
     return at ?? document.body;
   };
-  const words_in = (outer: Element, but = "script,style"): string => {
+  const words_in = (outer: Element): string => {
     const texts = document.createTreeWalker(outer, NodeFilter.SHOW_TEXT);
     let words = "";
     while (texts.nextNode() !== null) {
-      words += texts.currentNode.parentElement?.closest(but) === null ? " / " + texts.currentNode.nodeValue : "";
+      words += texts.currentNode.parentElement?.closest("script,style") === null ? " / " + texts.currentNode.nodeValue : "";
     }
     return words;
   };
-  const words_about = (els: Element[]): string => {
-    let outer = form_around(els);
-    const own = words_in(outer);
-    while (outer.parentElement !== null && !/\w/.test(words_in(outer, "script,style," + PRESS))) {
-      outer = outer.parentElement;
+  const words_before = (el: Element): string => {
+    const texts = document.createTreeWalker(el.getRootNode(), NodeFilter.SHOW_TEXT);
+    texts.currentNode = el;
+    let words = "";
+    while (words.length < NEAR && texts.previousNode() !== null) {
+      const text = texts.currentNode.parentElement?.closest("script,style") === null ? texts.currentNode.nodeValue?.trim() ?? "" : "";
+      words = text === "" ? words : text + " / " + words;
     }
-    return own + words_in(outer);
+    return words;
   };
   const rows_of = (inputs: Element[]): Element[][] => {
     const in_line = Map.groupBy(inputs.filter((el) => el instanceof HTMLInputElement && (el.maxLength < 2 || el.maxLength >= BOXES + 2)), (el) => {
@@ -152,7 +155,7 @@ function injected(): World {
     });
   };
   const is_for_code = (els: Element[]): boolean =>
-    els.some((el) => el instanceof HTMLInputElement && el.maxLength === 1) || says_code(els.map(label_of).join(" / ") + words_about(els));
+    els.some((el) => el instanceof HTMLInputElement && el.maxLength === 1) || says_code([...els.map(label_of), words_before(form_around(els)), words_in(form_around(els))].join(" / "));
   const drawn_in = (outer: Element): Rect => {
     const parts = [...outer.querySelectorAll(FIELD + "," + PRESS + ",label,h1,h2,h3,p,a,img,canvas,iframe")].filter(seen);
     return parts.length === 0 ? rect(outer.getBoundingClientRect()) : joined(parts);
