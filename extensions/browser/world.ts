@@ -55,7 +55,7 @@ function injected(): World {
   const BOXES = 4;
 
   const keys = new WeakMap<Element, string>();
-  const asked = new WeakMap<Element, { value: string; label: string; password: boolean; code: boolean; at: number }>();
+  const asked = new WeakMap<Element, { value: string; password: boolean; code: boolean; at: number }>();
   const was_secret = new WeakSet<Element>();
   const stood = new Map<Element, Place[]>();
   const last_without = new WeakMap<Element, number>();
@@ -128,13 +128,12 @@ function injected(): World {
     if (!(el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement)) {
       return 0;
     }
-    const label = [...el.labels ?? []].map((l) => l.textContent).join(" ").replace(/\d+/g, "").trim();
-    const [was, now] = [asked.get(el), { value: el.value, label, password: kind_of(el) === "password", code: codes.includes(el) }];
+    const [was, now] = [asked.get(el), { value: el.value, password: kind_of(el) === "password", code: codes.includes(el) }];
     let at = was?.at ?? 0;
     if (was !== undefined) {
-      const shown = was.password !== now.password && was.value === now.value && now.value !== "";
-      const other_label = label !== was.label && (label === "" || was.label === "" || !(label.includes(was.label) || was.label.includes(label)));
-      at = was.value !== now.value || other_label || (was.password !== now.password && !shown) ? Date.now() : was.code !== now.code ? scanned_before : at;
+      // a password with something in it that turns to text is only shown
+      const changed = was.value !== now.value || (was.password !== now.password && now.value === "");
+      at = changed ? Date.now() : was.code !== now.code ? scanned_before : at;
     }
     asked.set(el, { ...now, at });
     return at;
