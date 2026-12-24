@@ -178,6 +178,9 @@ export function pages() {
         case "/asks": return PAGE("Asks", "<form onsubmit=\"event.preventDefault();alert('One try left');did.textContent=confirm('Pay 5 euro now?')?'paid':'not paid'\"><label>Password<input type=password></label><button>Pay</button></form><p id=did></p>");
         case "/hashes": return PAGE("Hashes", "<form onsubmit=\"event.preventDefault();const said=p.value;p.value='5f4dcc3b5aa765d6';setTimeout(()=>location='/told?'+said,400)\"><label>Password<input type=password id=p></label><button>Go on</button></form>");
         case "/refused": return new Response("<title>Example Shop</title><h1>You can't open this page</h1><p>Try again in 1 minute</p>", { status: 403, headers: { "content-type": "text/html" } });
+        case "/refused-blank":
+          did.push("asked");
+          return new Response("<title></title><div></div>", { status: 403, headers: { "content-type": "text/html" } });
         case "/gone": return new Response(null, { status: 404 });
         case "/checks": return PAGE("", "<iframe src='http://localhost:" + server.port + "/recaptcha/api2/anchor' style='width:256px;height:60px;border:0'></iframe><script>setTimeout(()=>location.replace('/store'),2500)</script>");
         case "/recaptcha/api2/anchor": return PAGE("", "<p>protected by a check</p>");

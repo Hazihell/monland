@@ -62,6 +62,11 @@ function fail(text: string): Out {
   return { text, fail: true };
 }
 
+function refusal(status: number): string[] {
+  return status === 403 || status === 429 ? ["The site refused this page (status " + status + "). Opening it again right away won't change that."]
+    : status >= 400 ? ["The site answered with status " + status + "."] : [];
+}
+
 function locale(): Locale {
   const { languages, zone, user } = settings;
   try {
@@ -119,10 +124,10 @@ async function told(owner: Owner, seen: Look, lines: string[], { first = [], fai
   void keep_signed_in().catch(() => {});
   await Downloads.here(owner, DOWN_MS);
   const secrets = secrets_in(seen);
-  const where = [brief(seen.url, URL_MOST, secrets) + " " + JSON.stringify(brief(seen.title, TITLE_MOST, secrets)), ...(seen.status >= 400 ? ["The site answered with status " + seen.status + "."] : []), ...needed(seen)];
+  const where = [brief(seen.url, URL_MOST, secrets) + " " + JSON.stringify(brief(seen.title, TITLE_MOST, secrets)), ...needed(seen)];
   const known = where.join("\n") === owner.where;
   owner.where = where.join("\n");
-  return { text: masked([...first, ...(known ? [] : where), ...(seen.loaded ? [] : ["The page is still loading."]), ...owner.said.splice(0), ...lines].join("\n"), secrets), fail: failed };
+  return { text: masked([...first, ...(known ? [] : where), ...refusal(seen.status), ...(seen.loaded ? [] : ["The page is still loading."]), ...owner.said.splice(0), ...lines].join("\n"), secrets), fail: failed };
 }
 
 async function here(owner: Owner, lines: string[]): Promise<Out> {

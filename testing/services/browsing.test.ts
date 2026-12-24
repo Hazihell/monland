@@ -1682,19 +1682,35 @@ test.concurrent("a mon is told what the site answered where it refused, that a d
   const site = pages();
   await using b = await Browser.up();
   const { text } = await b.call("open", { url: site.at + "/refused" });
-  expect(text).toContain("The site answered with status 403.");
+  expect(text).toContain("The site refused this page (status 403).");
   expect(text).toContain("You can't open this page\nTry again in 1 minute");
   expect(await b.call("open", { url: site.at + "/gone" })).toMatchObject({ fail: false, text: expect.stringContaining("The site answered with status 404.") as string });
   expect((await b.call("open", { url: site.at + "/home" })).text).toBe(site.at + '/home "Home"');
   expect((await b.call("open", { url: site.at + "/checks" })).text).toBe(site.at + '/store "Store"');
   await b.call("open", { url: site.at + "/offer" });
-  const behind = 'Only its dialog "Our new app" can be used now: the rest of the page is behind it.';
+  const behind = 'Only its dialog "Our new app" can be used now: the rest of the page is behind it. Its buttons: "Close".';
   expect((await b.call("read")).text).toContain(behind);
   expect((await b.call("read", { find: "sort" })).text).toBe('No field, button or link has the words "sort".\n' + behind);
   expect((await b.call("click", { on: "Sort" })).text).toContain(behind);
   await b.call("click", { on: "Close" });
   expect((await b.call("read", { find: "sort" })).text).toMatch(/- button "Sort"/);
   expect((await b.call("open", { url: site.at + "/nothing" })).text).toContain("The page shows nothing yet.");
+}, 40000);
+
+test.concurrent("a mon is told soon that a site refused it, by hand too, though the page is blank, and the site is asked once each time", async () => {
+  const site = pages();
+  await using b = await Browser.up();
+  const refused = "The site refused this page (status 403). Opening it again right away won't change that.";
+  for (const input of [{}, {}, { by_hand: true }]) {
+    const began = Date.now();
+    const { text } = await b.call("open", { url: site.at + "/refused-blank", ...input });
+    expect(text).toContain(refused);
+    expect(text.includes("The page shows nothing yet.")).toBe(!("by_hand" in input));
+    expect(Date.now() - began).toBeLessThan(6000);
+  }
+  expect(site.did).toEqual(["asked", "asked", "asked"]);
+  await b.call("open", { url: site.at + "/refused", by_hand: false });
+  expect((await b.call("read", { find: "lamp" })).text).toContain('refused this page (status 403). Opening it again right away won\'t change that.\nNo field, button or link has the words "lamp".');
 }, 40000);
 
 test.concurrent("a page that never ends loading is a mon's to use, waited for once", async () => {

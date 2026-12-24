@@ -62,7 +62,7 @@ export async function after(owner: Owner, before: Shown | null, wait: number): P
     const took = Date.now() - began;
     const [left, moved] = [now?.top !== before?.top, still(now) !== still(before)];
     const drawn = now !== null && !now.blank && (waited_for(now.seen, began) || Date.now() - since > STANDS_MS);
-    const [there, asks] = [took > COMES_MS || drawn, [...owner.tab?.asks.values() ?? []].some((at) => at >= (before?.at ?? began))];
+    const [there, asks] = [took > (now !== null && now.seen.status >= 400 ? STANDS_MS : COMES_MS) || drawn, [...owner.tab?.asks.values() ?? []].some((at) => at >= (before?.at ?? began))];
     if (owner.tab === null || (there && (left || took > MOVES_MS || (Date.now() - since >= CALM_MS && !asks && (moved || took >= wait || Downloads.began(owner, before?.at ?? began)))))) {
       return now;
     }
