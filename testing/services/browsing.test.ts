@@ -2,7 +2,8 @@ import { expect, test } from "bun:test";
 import * as fs from "node:fs";
 import * as path from "node:path";
 import type { Input } from "../../protocol/extension.ts";
-import { BOXES, Browser, COOKIE, files_with, pages, pages_of, running } from "../browsing.ts";
+import { BOXES, Browser, COOKIE, files_with, pages, pages_of, port_of, running } from "../browsing.ts";
+import { relayed } from "../relay.ts";
 import { until } from "../rig.ts";
 
 function ref(text: string, name: string): string {
@@ -56,9 +57,7 @@ test.concurrent("only web pages open: no file, no address with a sign-in in it, 
     expect(await b.call("open", { url })).toMatchObject({ fail: true, text: "open takes an http or https address, without a sign-in in it." });
   }
   await b.call("open", { url: site.at + "/home" });
-  const [profile] = fs.readdirSync(path.join(b.dir, "nobackup")).filter((x) => x.startsWith("profile-"));
-  const [port] = fs.readFileSync(path.join(b.dir, "nobackup", profile, "DevToolsActivePort"), "utf8").split("\n");
-  const { text, fail } = await b.call("open", { url: "http://127.0.0.1:" + port + "/json" });
+  const { text, fail } = await b.call("open", { url: "http://127.0.0.1:" + port_of(b.dir) + "/json" });
   expect(fail).toBe(true);
   expect(text).not.toContain("webSocketDebuggerUrl");
 });
@@ -131,6 +130,50 @@ test.concurrent("a restarted extension knows a saved password again, hides it on
   const text = (await b.call("open", { url: site.at + "/login?then=/careless" })).text;
   await b.call("sign_in", { user: "bo@example.com" });
   expect((await b.call("click", { ref: ref(text, 'button "Sign in"') })).text).toContain("Your password is [hidden]");
+});
+
+test.concurrent("a saved password isn't told to a page that came meanwhile and answers as if it were ours, with the number our place in the page had", async () => {
+  const site = pages();
+  const other = site.at.replace("127.0.0.1", "localhost");
+  let armed = false;
+  const { program, send, heard } = relayed(async ({ method, params: { contextId } }) => {
+    if (!armed || method !== "Runtime.evaluate" || typeof contextId !== "number") {
+      return;
+    }
+    armed = false;
+    heard.length = 0;
+    await send("Page.navigate", { url: other + "/fake?as=" + site.at }, session);
+    const made = () => heard.flatMap((x) => (x.method === "Runtime.executionContextCreated" ? [(x.params as { context: { id: number; auxData: { isDefault: boolean; frameId: string } } }).context] : []));
+    await until("the other page", () => heard.some((x) => x.method === "Page.loadEventFired"));
+    for (let n = 0; Math.max(...made().map((x) => x.id)) < contextId - 1; n++) {
+      await send("Page.createIsolatedWorld", { frameId: targetId, worldName: "w" + n }, session);
+    }
+    await send("Runtime.evaluate", { expression: "frame()" }, session);
+    taken = made().some((x) => x.id === contextId && x.auxData.isDefault);
+  });
+  let taken = false;
+  const name = "password for " + site.at + " ann@example.com";
+  await using b = await Browser.up({ settings: { program }, secrets: new Map([[name, { value: "Zebra-Crossing-9", guarded: true }]]) });
+  await b.call("open", { url: site.at + "/login" });
+  const { targetInfos } = await send<{ targetInfos: Array<{ targetId: string; url: string }> }>("Target.getTargets");
+  const targetId = targetInfos.find((x) => x.url === site.at + "/login")?.targetId ?? "";
+  const { sessionId: session } = await send<{ sessionId: string }>("Target.attachToTarget", { targetId, flatten: true });
+  await send("Page.enable", {}, session);
+  await send("Runtime.enable", {}, session);
+  for (let n = 0; n < 30; n++) {
+    await send("Page.createIsolatedWorld", { frameId: targetId, worldName: "w" + n }, session);
+  }
+  b.before_read = async () => {
+    heard.length = 0;
+    await send("Page.navigate", { url: site.at + "/login?again" }, session);
+    await until("the page again", () => heard.some((x) => x.method === "Page.loadEventFired"));
+    armed = true;
+  };
+  const { text } = await b.call("sign_in");
+  expect(taken).toBe(true);
+  expect(text).toContain("The page changed meanwhile, and nothing was filled in.");
+  await Bun.sleep(300);
+  expect(site.did).toEqual([]);
 });
 
 test.concurrent("a slider is dragged on the card, and the card goes once the page has its answer", async () => {
@@ -1307,4 +1350,33 @@ test.concurrent("a file a mon downloads is kept under a harmless name, can be up
   await b.call("click", { ref: ref(page, "Attach"), files: [file] });
   expect((await b.call("read")).text).toContain("bill for you.txt: bill of 12.50");
   expect((await b.call("open", { url: site.at + "/bill" })).text).toContain("Downloaded, kept for 7 days: ");
+});
+
+test.concurrent("a script has no WebRTC, which goes around a proxy, in its page or in any frame it makes, and nothing of it is heard outside", async () => {
+  const site = pages();
+  const heard: string[] = [];
+  const hear = await Bun.udpSocket({ hostname: "127.0.0.1", port: 0, socket: { data: () => void heard.push("udp") } });
+  const tcp = Bun.listen({ hostname: "127.0.0.1", port: hear.port, socket: { open: () => void heard.push("tcp"), data() {} } });
+  await using b = await Browser.up();
+  await b.call("open", { url: site.at + "/home" });
+  const frames = "document.body.insertAdjacentHTML('beforeend', '<iframe></iframe><iframe srcdoc=x></iframe><iframe src=\"javascript:1\"></iframe><object data=about:blank></object><embed src=about:blank>'); const deep = frames[0].document.createElement('iframe'); frames[0].document.body.append(deep); const all = [window, deep.contentWindow, ...Array.from({ length: frames.length }, (_, k) => frames[k])];";
+  const calls = "for (const w of all) for (const name of ['RTCPeerConnection', 'webkitRTCPeerConnection']) for (const url of ['stun:127.0.0.1:" + hear.port + "', 'turn:127.0.0.1:" + hear.port + "?transport=tcp']) { try { const c = new w[name]({ iceServers: [{ urls: url, username: 'u', credential: 'c' }] }); c.createDataChannel('x'); c.setLocalDescription(); had++; } catch {} }";
+  expect((await b.call("read", { script: "let had = 0; " + frames + calls + "all.length + ' windows, ' + had + ' calls, ' + typeof WebTransport" })).text).toMatch(/[5-9] windows, 0 calls, undefined/);
+  await Bun.sleep(500);
+  expect(heard).toEqual([]);
+  hear.close();
+  tcp.stop(true);
+}, 40000);
+
+test.concurrent("the user is told what to install where the browser can have no window, and it browses all the same, by its own name", async () => {
+  const site = pages();
+  await using seen = await Browser.up();
+  await seen.call("open", { url: site.at + "/home" });
+  expect(seen.notice).toBe(null);
+  const bin = fs.mkdtempSync(path.join(seen.dir, "bin-"));
+  ["sh", "bash", "ps"].forEach((name) => fs.symlinkSync(Bun.which(name) ?? "", path.join(bin, name)));
+  await using b = await Browser.up({ env: { PATH: bin } });
+  await b.call("open", { url: site.at + "/agent" });
+  expect(b.notice).toContain("install Xvfb (on Ubuntu: sudo apt install xvfb)");
+  expect((await b.call("read")).text).toContain("HeadlessChrome/");
 });

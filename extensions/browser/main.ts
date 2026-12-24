@@ -1,4 +1,5 @@
 import type { ToExtension, Value } from "../../protocol/extension.ts";
+import { no_window } from "./chrome.ts";
 import { Download } from "./download.ts";
 import { Downloads } from "./files.ts";
 import { Passwords } from "./passwords.ts";
@@ -22,6 +23,7 @@ async function heard(msg: ToExtension): Promise<void> {
       taken(msg.settings);
       Passwords.known(msg.saved);
       send({ $: "ready" });
+      send({ $: "notice", text: no_window() });
       const left = remembered().flatMap(({ owner, hand }) => (hand === undefined || owner.at < Date.now() - HANDED_MS ? [] : [{ owner, hand }]));
       left.length > 0 && await revive(left);
       const again = async () => {

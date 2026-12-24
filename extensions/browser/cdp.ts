@@ -5,19 +5,22 @@ type Target = { targetId: string; type: string; title: string; url: string; open
 export type Cookie = { name: string; value: string; domain: string; path: string; expires: number; httpOnly: boolean; secure: boolean; session: boolean; sameSite?: string; partitionKey?: unknown };
 
 type Results = {
-  "Browser.getVersion": { userAgent: string };
   "DOM.getFrameOwner": { backendNodeId: number };
   "DOM.getBoxModel": { model: { content: number[] } };
   "DOMSnapshot.captureSnapshot": { documents: Array<{ nodes: { nodeValue: number[]; attributes: number[][]; inputValue: Drawn; textValue: Drawn }; layout: { text: number[] } }>; strings: string[] };
   "Page.captureScreenshot": { data: string };
   "Page.getNavigationHistory": { currentIndex: number; entries: Array<{ url: string }> };
+  "Page.createIsolatedWorld": { executionContextId: number };
+  "Page.getFrameTree": { frameTree: Tree };
+  "Runtime.callFunctionOn": Evaluated;
   "Runtime.evaluate": Evaluated;
   "Storage.getCookies": { cookies: Cookie[] };
   "Target.createBrowserContext": { browserContextId: string };
   "Target.createTarget": { targetId: string };
 };
 type Drawn = { index: number[]; value: number[] };
-export type Evaluated = { result: { value?: unknown }; exceptionDetails?: { text: string; exception?: { description?: string } } };
+export type Tree = { frame: { id: string }; childFrames?: Tree[] };
+export type Evaluated = { result: { value?: unknown; objectId?: string }; exceptionDetails?: { text: string; exception?: { description?: string } } };
 
 type Events = {
   "Browser.downloadProgress": { guid: string; receivedBytes: number; state: "inProgress" | "completed" | "canceled" };
@@ -29,9 +32,9 @@ type Events = {
   "Page.frameStoppedLoading": { frameId: string };
   "Page.javascriptDialogOpening": { type: string; message: string; defaultPrompt?: string };
   "Page.screencastFrame": { data: string; sessionId: number; metadata: { timestamp?: number; scrollOffsetX: number; scrollOffsetY: number } };
-  "Runtime.executionContextCreated": { context: { uniqueId: string; name: string; auxData?: { frameId?: string } } };
-  "Runtime.executionContextDestroyed": { executionContextUniqueId: string };
-  "Runtime.executionContextsCleared": object;
+  "Page.frameAttached": { frameId: string };
+  "Page.frameNavigated": { frame: { id: string } };
+  "Page.frameDetached": { frameId: string };
   "Target.attachedToTarget": { sessionId: string; targetInfo: Target };
   "Target.detachedFromTarget": { sessionId: string };
 };

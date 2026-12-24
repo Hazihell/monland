@@ -1,7 +1,7 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
 import type { ToExtension } from "../../protocol/extension.ts";
-import { rect_of, type Evaluated, type Event } from "./cdp.ts";
+import { rect_of, type Evaluated, type Event, type Tree } from "./cdp.ts";
 import { end_leftovers, RUN, start, type Chrome } from "./chrome.ts";
 import { Downloads, NOBACKUP, type Picker } from "./files.ts";
 import type { Hand, Until } from "./hand.ts";
@@ -13,7 +13,7 @@ type Call = Extract<ToExtension, { $: "call" }>;
 export type MonId = Call["mon"];
 type SubmonId = NonNullable<Call["submon"]>;
 
-export type Frame = { id: string; no: number; session: string; ctx: string };
+export type Frame = { id: string; no: number; session: string; world: Promise<string> | null };
 type Session = { id: string; tab: Tab; parent: string | null; root: string };
 export type Tab = { target: string; session: string; opener: string | null; owner: Owner | null; loads: boolean; crashed_at: number; alone: boolean };
 
@@ -168,9 +168,9 @@ async function hear(event: Event): Promise<void> {
       const outer = from === undefined ? undefined : SESSIONS.get(from);
       const tab = outer?.tab ?? { target: targetId, session: sessionId, opener: openerId ?? null, owner: null, loads: false, crashed_at: 0, alone: false };
       SESSIONS.set(sessionId, { id: sessionId, tab, parent: from ?? null, root: targetId });
-      const { cdp, port, agent: name } = up();
+      const { cdp, port } = up();
       const first: Array<[string, object?]> = [
-        ["Page.enable"], ["DOM.enable"], ["Runtime.enable"],
+        ["Page.enable"], ["DOM.enable"],
         // a page of Chrome's own port is a console into every tab
         ["Fetch.enable", { patterns: ["http", "https", "ws"].map((scheme) => ({ urlPattern: scheme + "://*:" + port + "/*" })) }],
         ["Page.addScriptToEvaluateOnNewDocument", { source: source(), worldName: WORLD, runImmediately: true }],
@@ -178,10 +178,17 @@ async function hear(event: Event): Promise<void> {
         ["Page.addScriptToEvaluateOnNewDocument", { source: "window.print = () => {}" }],
         ["Target.setAutoAttach", { autoAttach: true, waitForDebuggerOnStart: true, flatten: true, filter: [{ type: "iframe" }] }],
         ...(type === "page" ? [["Emulation.setFocusEmulationEnabled", { enabled: true }]] as Array<[string, object]> : []),
-        ...(name === null ? [] : [["Emulation.setUserAgentOverride", { userAgent: name }]] as Array<[string, object]>),
         ["Runtime.runIfWaitingForDebugger"],
       ];
       first.forEach(([method, params]) => cdp.tell(method, params, sessionId));
+      framed(targetId, sessionId);
+      void cdp.send("Page.getFrameTree", {}, sessionId).then(({ frameTree }) => {
+        const each = ({ frame, childFrames }: Tree): void => {
+          FRAMES.get(frame.id)?.session === sessionId || framed(frame.id, sessionId);
+          childFrames?.forEach(each);
+        };
+        each(frameTree);
+      }, () => {});
       if (outer === undefined) {
         adopt_or_close(tab);
       }
@@ -190,18 +197,14 @@ async function hear(event: Event): Promise<void> {
     case "Target.detachedFromTarget":
       drop_session(event.params.sessionId);
       return;
-    case "Runtime.executionContextCreated": {
-      const { uniqueId, name, auxData } = event.params.context;
-      if (name === WORLD && auxData?.frameId !== undefined && from !== undefined) {
-        FRAMES.set(auxData.frameId, { id: auxData.frameId, no: FRAMES.get(auxData.frameId)?.no ?? ++frames, session: from, ctx: uniqueId });
-      }
+    case "Page.frameAttached":
+      framed(event.params.frameId, from ?? "");
       return;
-    }
-    case "Runtime.executionContextDestroyed":
-      [...FRAMES.values()].filter((f) => f.ctx === event.params.executionContextUniqueId).forEach((f) => FRAMES.delete(f.id));
+    case "Page.frameNavigated":
+      framed(event.params.frame.id, from ?? "");
       return;
-    case "Runtime.executionContextsCleared":
-      [...FRAMES.values()].filter((f) => f.session === from).forEach((f) => FRAMES.delete(f.id));
+    case "Page.frameDetached":
+      FRAMES.get(event.params.frameId)?.session === from && FRAMES.delete(event.params.frameId);
       return;
     case "Fetch.requestPaused":
       await send(from ?? "", "Fetch.failRequest", { requestId: event.params.requestId, errorReason: "BlockedByClient" });
@@ -235,6 +238,23 @@ async function hear(event: Event): Promise<void> {
     case "Page.screencastFrame":
       CAST.get(from ?? "")?.(event.params);
   }
+}
+
+function framed(id: string, session: string): void {
+  FRAMES.set(id, { id, no: ++frames, session, world: null });
+}
+
+// a page the frame went on to in another process may have the number of our
+// world for its own, and what a page answers as ours is told a password: the
+// same number before and after says the object is of our world
+async function world_of({ session, id }: Frame): Promise<string> {
+  const made = async () => (await send(session, "Page.createIsolatedWorld", { frameId: id, worldName: WORLD })).executionContextId;
+  const contextId = await made();
+  const { result: { objectId } } = await send(session, "Runtime.evaluate", { expression: source() + WORLD, contextId });
+  if (objectId === undefined || await made() !== contextId) {
+    throw new Error("the page went on");
+  }
+  return objectId;
 }
 
 async function crashed(id: string): Promise<void> {
@@ -348,6 +368,8 @@ export async function alone<T>(act: (run: (js: string, ms: number) => Promise<un
   })();
   const { id, tab } = await blank({ browserContextId: await nowhere });
   tab.alone = true;
+  // WebRTC goes around a proxy
+  await send(id, "Page.addScriptToEvaluateOnNewDocument", { source: "delete window.RTCPeerConnection; delete window.webkitRTCPeerConnection", runImmediately: true });
   try {
     return await act(async (js, ms) => value_of(await send(id, "Runtime.evaluate", { expression: js, returnByValue: true, timeout: ms })));
   } finally {
@@ -431,7 +453,13 @@ function value_of({ result, exceptionDetails: wrong }: Evaluated): unknown {
 }
 
 export async function evaluated(frame: Frame, expression: string): Promise<unknown> {
-  return value_of(await send(frame.session, "Runtime.evaluate", { expression, uniqueContextId: frame.ctx, returnByValue: true }));
+  frame.world ??= world_of(frame);
+  try {
+    return value_of(await send(frame.session, "Runtime.callFunctionOn", { objectId: await frame.world, functionDeclaration: "function () { const " + WORLD + " = this; return (" + expression + "); }", returnByValue: true }));
+  } catch (err) {
+    frame.world = null;
+    throw err;
+  }
 }
 
 export async function inside<K extends Exclude<keyof World, "secret">>(frame: Frame, name: K, ...args: Parameters<World[K]>): Promise<ReturnType<World[K]>> {

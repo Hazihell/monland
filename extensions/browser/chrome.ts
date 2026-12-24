@@ -36,7 +36,7 @@ const DOWNLOADS: Record<string, { at: string; sha256: string; program: string }>
 
 const OWN = DOWNLOADS[process.platform + "-" + process.arch] as typeof DOWNLOADS[string] | undefined;
 
-export type Chrome = { cdp: Cdp; port: number; agent: string | null; stop: () => Promise<void>; keep: () => Promise<void> };
+export type Chrome = { cdp: Cdp; port: number; stop: () => Promise<void>; keep: () => Promise<void> };
 
 function own_program(): string | null {
   return OWN === undefined ? null : path.resolve(NOBACKUP, "chrome-" + VERSION, "chrome-" + OWN.at, OWN.program);
@@ -107,6 +107,11 @@ function runs(name: string, pid: number): void {
   fs.writeFileSync(path.join(RUN, name + ".pid"), String(pid));
 }
 
+export function no_window(): string | null {
+  const why = "The browser has no window here, and some sites, such as Google Search, refuse that";
+  return !LINUX ? why + "." : Bun.which("Xvfb") === null ? why + ": install Xvfb (on Ubuntu: sudo apt install xvfb)." : null;
+}
+
 async function screen(): Promise<{ display: string; end: () => void } | null> {
   const xvfb = LINUX ? Bun.which("Xvfb") : null;
   if (xvfb === null) {
@@ -144,11 +149,18 @@ async function vault_key(mon: MonId): Promise<{ raw: Buffer<ArrayBuffer>; saved:
   return { raw, saved: ok || (await request({ $: "save", name: COOKIE_KEY, value: raw.toString("base64"), guarded: false })).ok };
 }
 
+// with 0 for it, Chrome chooses one itself and tells every page it is automated
+function free_port(): number {
+  const held = Bun.listen({ hostname: "127.0.0.1", port: 0, socket: { data() {} } });
+  held.stop(true);
+  return held.port;
+}
+
 export async function start(file: string, mon: MonId, on: (event: Event) => void): Promise<Chrome> {
   const kind = /brave|edge|chromium|chrome/.exec(path.basename(file).toLowerCase())?.[0] ?? "other";
   const profile = path.resolve(NOBACKUP, "profile-" + kind);
   fs.mkdirSync(path.join(profile, "Default"), { recursive: true, mode: 0o700 });
-  for (const stale of ["DevToolsActivePort", "SingletonLock", "SingletonSocket", "SingletonCookie"]) {
+  for (const stale of ["SingletonLock", "SingletonSocket", "SingletonCookie"]) {
     fs.rmSync(path.join(profile, stale), { force: true });
   }
   const preferences = path.join(profile, "Default", "Preferences");
@@ -164,39 +176,34 @@ export async function start(file: string, mon: MonId, on: (event: Event) => void
   }
   const drawn = await screen();
   const p = spawned(drawn, file, [
-    ...(drawn === null ? ["--headless=new"] : []), "--user-data-dir=" + profile, "--remote-debugging-port=0", "--password-store=basic", "--use-mock-keychain",
+    ...(drawn === null ? ["--headless=new"] : []), "--user-data-dir=" + profile, "--remote-debugging-port=" + free_port(), "--password-store=basic", "--use-mock-keychain",
     "--no-first-run", "--no-default-browser-check", "--no-startup-window", "--hide-crash-restore-bubble", "--disable-gpu", "--window-size=1280,900", "--window-position=0,0",
     "--disable-backgrounding-occluded-windows", "--disable-renderer-backgrounding", "--disable-background-timer-throttling",
-    // WebRTC goes around a proxy, and the tab a mon's script runs in has a dead one to have no network
-    "--webrtc-ip-handling-policy=disable_non_proxied_udp",
   ]);
   runs("browser", p.pid);
   let said = "";
+  let url: string | undefined;
   void (async () => {
     for await (const piece of p.stderr) {
       said = (said + new TextDecoder().decode(piece)).slice(-TAIL);
+      url ??= /^DevTools listening on (ws:\S+)$/m.exec(said)?.[1];
     }
   })();
   void p.exited.then(() => drawn?.end());
-  const port_file = path.join(profile, "DevToolsActivePort");
   const till = Date.now() + START_MS;
-  let at: string[] = [];
-  while (at.length < 2) {
+  while (url === undefined) {
     if (p.exitCode !== null || p.signalCode !== null || Date.now() > till) {
       p.kill("SIGKILL");
       throw new Error(path.basename(file) + " can't be used: " + why_not(said.trim(), p.exitCode));
     }
     await Bun.sleep(20);
-    at = fs.existsSync(port_file) ? fs.readFileSync(port_file, "utf8").split("\n") : [];
   }
-  const cdp = await Cdp.to("ws://127.0.0.1:" + at[0] + at[1], on);
-  const { userAgent } = await cdp.send("Browser.getVersion");
+  const cdp = await Cdp.to(url, on);
   cdp.tell("Browser.setDownloadBehavior", { behavior: "allowAndName", downloadPath: DOWNLOADED, eventsEnabled: true });
   const jar = await cookies(cdp, vault, path.join(NOBACKUP, "sign-ins-" + kind));
   return {
     cdp,
-    port  : Number(at[0]),
-    agent : userAgent.includes("Headless") ? userAgent.replace("Headless", "") : null,
+    port  : Number(new URL(url).port),
     keep  : jar,
     stop  : async () => {
       await jar();
