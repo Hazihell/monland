@@ -61,6 +61,7 @@ async function heard(msg: ToExtension): Promise<void> {
   }
 }
 
+// with Monland killed outright, a write here would be an uncaught EPIPE
 process.stdout.on("error", () => {});
 for await (const line of console) {
   const msg: unknown = line === "" ? {} : JSON.parse(line);
