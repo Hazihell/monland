@@ -497,34 +497,51 @@ test.concurrent("Tab goes to the page, which knows where its focus is, and leave
   await k.kill();
 });
 
-test.concurrent("after a Tab that didn't reach the server, what is typed goes to no field until the user goes to one or presses it again", async () => {
+test.concurrent("on a link that drops, what is done in a live picture gets there once and in order, be it the way there or the answer that is lost", async () => {
   const { k, page, show, field, typed } = await fielded(DESK);
-  await show("Street", ["Name", "Street", "Password"]);
-  await field("Street").click();
+  await show("Name", ["Name", "Street", "Password"]);
+  await field("Name").click();
   await page.keyboard.type("5");
   await typed(1);
-  await page.route("**/input", (route) => route.abort(), { times: 1 });
+  for (const reaches of [false, true]) {
+    let down = true;
+    await page.route("**/input", async (route) => {
+      reaches && down && await route.fetch();
+      await (down ? route.abort() : route.continue());
+    });
+    await page.keyboard.press("Tab");
+    await page.keyboard.type("6");
+    await page.keyboard.press("Enter");
+    await page.keyboard.type("7");
+    const says = page.getByText("Waiting for the server. What you typed is kept and sent in order.");
+    await says.waitFor();
+    down = false;
+    await says.waitFor({ state: "detached" });
+    await typed(reaches ? 9 : 5);
+    await page.unroute("**/input");
+  }
+  await Bun.sleep(700);
+  expect(await typed(9)).toEqual(["5Tab6Enter7Tab6Enter7 in Name"]);
+  expect(await page.getByText("Can't reach the server.").count()).toBe(0);
+  await k.kill();
+});
+
+test.concurrent("once the server refuses what was done in a live picture, what is typed goes to no field until the user goes to one", async () => {
+  const { k, page, show, field, typed } = await fielded(DESK);
+  await show("Name", ["Name", "Street", "Password"]);
+  await field("Name").click();
+  await page.keyboard.type("5");
+  await typed(1);
+  await page.route("**/input", (route) => route.fulfill({ status: 400, json: { error: "This picture is gone." } }), { times: 1 });
   await page.keyboard.press("Tab");
-  await page.getByText("Can't reach the server.").first().waitFor();
-  await page.keyboard.type("x");
-  const all = await typed(2);
-  expect(all[0]).toBe("5 in Street");
-  expect(all[1]).toMatch(/^x in (?!Name|Street|Password)/);
-  await show("Street", ["Name", "Street", "Password"]);
-  await Bun.sleep(1300);
+  await page.getByText("This picture is gone.").first().waitFor();
   await page.keyboard.type("6");
-  expect((await typed(3))[1]).toMatch(/^x6 in (?!.*(Name|Street|Password))/);
   await page.keyboard.press("Tab");
   await page.keyboard.type("7");
-  expect((await typed(5))[0]).toBe("5Tab7 in Street");
-
-  await page.route("**/input", (route) => route.abort(), { times: 1 });
-  await page.keyboard.press("Enter");
-  await until("the error again", async () => await page.getByText("Can't reach the server.").count() > 0);
-  await field("Name").click();
+  expect((await typed(4))[1]).toMatch(/^6Tab7 in (?!Name|Street|Password)/);
+  await field("Street").click();
   await page.keyboard.type("8");
-  await page.keyboard.press("Enter");
-  expect((await typed(7)).at(-1)).toBe("8Enter in Name");
+  expect((await typed(5))[2]).toBe("8 in Street");
   await k.kill();
 });
 

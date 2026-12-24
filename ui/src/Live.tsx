@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type FocusEvent, type KeyboardEvent, type 
 import { cn } from "cn";
 import { text_of } from "../../lib/json.ts";
 import { post } from "../../lib/post.ts";
-import { backoff } from "../../lib/wait.ts";
+import { backoff, until } from "../../lib/wait.ts";
 import { TEXT_MOST, type Card, type Input as Did } from "../../protocol/extension.ts";
 import { Input, Spinner } from "./kit/kit.ts";
 import { note } from "./monland.ts";
@@ -19,11 +19,14 @@ const TALL = 0.6;
 const MOST = 500;
 const AGAIN_MOST = 10e3;
 const UNASKED_MS = 200;
+const ANSWER_MS = 5000;
+const RETRY_MS = 300;
+const GIVE_UP_MS = 30e3;
+const LATE_MS = 1000;
 const PAUSE_MS = 1000;
 const STALL_MS = 200;
 
 const KEYS = new Set(["Enter", "Backspace", "Delete", "Escape", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Home", "End", "PageUp", "PageDown"]);
-const MOVES_ON = new Set(["Enter", "Tab", "Shift+Tab"]);
 
 const MODES: Record<Spot["kind"], "text" | "email" | "tel" | "decimal"> = { text: "text", password: "text", email: "email", tel: "tel", number: "decimal" };
 
@@ -111,19 +114,28 @@ function useFrame(at: string, on: boolean): { frame: Frame | null; lost: boolean
   return { frame, lost };
 }
 
-function sender(at: string): (frame: string, did: Did[], on_lost: () => void) => void {
+function sender(at: string, late: (is: boolean) => void): (frame: string, did: Did[], on_lost: () => void) => void {
   let waits: Array<{ frame: string; did: Did; on_lost: () => void }> = [];
   let going = false;
+  let no = 0;
+  const screen = uuid();
   const flush = async () => {
     going = true;
     while (waits.length > 0) {
       const { frame } = waits[0];
       const end = waits.findIndex((w) => w.frame !== frame);
       const now = waits.splice(0, Math.min(end < 0 ? waits.length : end, MOST));
-      const out = await post(at + "/input", { frame, inputs: now.map((w) => w.did) });
+      const body = { frame, inputs: now.map((w) => w.did), once: { screen, no: ++no } };
+      const timer = setTimeout(() => late(true), LATE_MS);
+      const out = await until(async () => {
+        const got = await post(at + "/input", body, AbortSignal.timeout(ANSWER_MS));
+        return got.status === 0 || Number(got.status) >= 502 ? null : got;
+      }, RETRY_MS, GIVE_UP_MS) ?? { error: "Can't reach the server." };
+      clearTimeout(timer);
+      late(false);
       if (out.error !== undefined) {
         note(text_of(out.error));
-        [...now, ...waits].forEach((w) => w.on_lost());
+        now[0].on_lost();
         waits = [];
       }
     }
@@ -155,7 +167,7 @@ type To = { spot?: string; run: string };
 
 const to_no_field = (): To => ({ run: uuid(), spot: uuid() });
 
-function Typing({ block, spot, did, to, unasked, className, ...rest }: { block: Block; spot?: Spot; did: (did: Did[]) => void; to: (el: Element, key?: string) => To; unasked?: () => boolean } & Omit<React.ComponentProps<typeof Input>, "value" | "onChange">): ReactNode {
+function Typing({ block, spot, did, to, unasked, className, ...rest }: { block: Block; spot?: Spot; did: (did: Did[]) => void; to: (el: Element) => To; unasked?: () => boolean } & Omit<React.ComponentProps<typeof Input>, "value" | "onChange">): ReactNode {
   const [text, setText] = useState("");
   const kind = spot?.kind ?? "text";
   const change = (el: HTMLInputElement) => {
@@ -173,7 +185,7 @@ function Typing({ block, spot, did, to, unasked, className, ...rest }: { block: 
     ev.stopPropagation();
     if (KEYS.has(ev.key) && ev.key !== "Backspace" && !ev.nativeEvent.isComposing) {
       ev.preventDefault();
-      block.takes.includes("key") && did([{ $: "key", key: ev.key, ...to(ev.currentTarget, ev.key) }]);
+      block.takes.includes("key") && did([{ $: "key", key: ev.key, ...to(ev.currentTarget) }]);
       ev.key === "Enter" && setText("");
     }
   };
@@ -204,7 +216,8 @@ function spot_of(el: Element | null): string | null {
 export function Live({ at, title, block }: { at: string; title: string; block: Block }): ReactNode {
   const [box, setBox] = useState<HTMLDivElement | null>(null);
   const { frame, lost } = useFrame(at, useSeen(box));
-  const [send] = useState(() => sender(at));
+  const [late, setLate] = useState(false);
+  const [send] = useState(() => sender(at, setLate));
   const [tall] = useState(() => innerHeight * TALL);
   const finger = useRef<Finger | null>(null);
   // a password manager may fill in the sign-in to Monland itself at this focus
@@ -214,16 +227,10 @@ export function Live({ at, title, block }: { at: string; title: string; block: B
   const quiet_since = useRef(0);
   const tabs_in_a_row = useRef(0);
   const run = useRef<To | null>(null);
-  const lost_at = useRef<To | null>(null);
   const did = (all: Did[]) => {
     quiet_since.current = Date.now();
     tabs_in_a_row.current = all.some((x) => x.$ === "key" && x.key.endsWith("Tab")) ? tabs_in_a_row.current + 1 : 0;
-    const into = all.some((x) => x.$ === "key" && MOVES_ON.has(x.key)) ? run.current : null;
-    n !== undefined && all.length > 0 && send(n, all, () => {
-      if (into !== null && run.current?.run === into.run) {
-        [lost_at.current, run.current] = [into, to_no_field()];
-      }
-    });
+    n !== undefined && all.length > 0 && send(n, all, () => (run.current = to_no_field()));
   };
   const place = (ev: { clientX: number; clientY: number }) => {
     const { left, top, width, height } = box?.getBoundingClientRect() ?? { left: 0, top: 0, width: 1, height: 1 };
@@ -232,7 +239,6 @@ export function Live({ at, title, block }: { at: string; title: string; block: B
   };
 
   const goes_to = (spot: string | null) => {
-    lost_at.current = null;
     run.current = { run: uuid(), ...(spot === null ? {} : { spot }) };
     setPageAt(spot);
   };
@@ -260,13 +266,10 @@ export function Live({ at, title, block }: { at: string; title: string; block: B
     setKeyboardAt(spot);
   };
   const left = (ev: FocusEvent) => ev.target !== document.activeElement && setKeyboardAt(null);
-  const to = (el: Element, key = ""): To => {
+  const to = (el: Element): To => {
     const spot = spot_of(el);
     if (el !== document.activeElement && spot !== null) {
       return { run: uuid(), spot };
-    }
-    if (lost_at.current !== null && MOVES_ON.has(key)) {
-      [run.current, lost_at.current] = [lost_at.current, null];
     }
     return run.current ??= { run: uuid() };
   };
@@ -353,7 +356,7 @@ export function Live({ at, title, block }: { at: string; title: string; block: B
     const got: Did | null = ev.key.length === 1 && takes("text") ? { $: "text", text: ev.key } : KEYS.has(ev.key) && takes("key") ? { $: "key", key: ev.key } : null;
     if (got !== null) {
       ev.preventDefault();
-      did([{ ...got, ...to(ev.currentTarget, ev.key) }]);
+      did([{ ...got, ...to(ev.currentTarget) }]);
     }
   };
   const tab = (ev: KeyboardEvent) => {
@@ -369,8 +372,7 @@ export function Live({ at, title, block }: { at: string; title: string; block: B
     }
     ev.preventDefault();
     ev.stopPropagation();
-    const key = ev.shiftKey ? "Shift+Tab" : "Tab";
-    did([{ $: "key", key, ...to(ev.target as Element, key) }]);
+    did([{ $: "key", key: ev.shiftKey ? "Shift+Tab" : "Tab", ...to(ev.target as Element) }]);
   };
   const keeps = (ev: Event) => ev.stopPropagation();
   const wheel = (ev: WheelEvent) => {
@@ -427,7 +429,7 @@ export function Live({ at, title, block }: { at: string; title: string; block: B
           />
         ))}
       </div>
-      {lost ? <p role="status" className="text-center text-sm text-muted-foreground">The picture doesn't come. Trying again…</p> : null}
+      {late || lost ? <p role="status" className="text-center text-sm text-muted-foreground">{late ? "Waiting for the server. What you typed is kept and sent in order." : "The picture doesn't come. Trying again…"}</p> : null}
       {takes("text") && block.spots.length === 0 ? (
         <label className="grid gap-1.5 text-sm text-muted-foreground">
           Type into the picture
