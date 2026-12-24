@@ -244,7 +244,7 @@ function injected(): World {
         needs.push({ kind: "approval", rect: drawn_in(document.body) });
       }
       const before = new Set(touch);
-      touch = [...all(TOUCH).filter(seen), ...drawn.flatMap((el) => [...el.querySelectorAll("*")])].slice(0, TOUCH_MOST);
+      touch = [...new Set([...[FIELD, PRESS, TOUCH].flatMap((css) => all(css)).filter(seen), ...drawn.flatMap((el) => [...el.querySelectorAll("*")])])].slice(0, TOUCH_MOST);
       touch.forEach((el) => before.has(el) || last_without.set(el, scanned_at));
       scanned_at = Date.now();
       const near = marked !== null && marked.isConnected && seen(marked) ? rect(marked.getBoundingClientRect()) : null;
@@ -271,36 +271,41 @@ function injected(): World {
       const place_then = (places: Place[]) => places.findLast((p) => p.at <= seen_at)?.r;
       // what is new on a page is drawn before a scan knows it
       const place_maybe = (places: Place[]) => places.find((p) => p.at > seen_at && p.not_at < seen_at)?.r;
-      const under_by = (place: (places: Place[]) => DOMRect | null | undefined) => [...stood].flatMap(([el, places]): Array<[Element, DOMRect]> => {
-        const r = place(places);
-        return contains(r) ? [[el, r]] : [];
-      }).sort(([, a], [, b]) => a.width * a.height - b.width * b.height).at(0);
       const was_elsewhere = (el: Element): boolean => {
         const places = stood.get(el);
         return places === undefined ? touch.length < TOUCH_MOST && scanned_at > seen_at : !contains(place_then(places)) && !contains(place_maybe(places));
       };
-      const [el, was] = under_by(place_then) ?? under_by(place_maybe) ?? [null, null];
-      let to = { x, y };
-      if (el !== null) {
+      const reached = (el: Element | null, to: Point): (Point & { frame: boolean }) | null => {
+        const over = at_point(to);
+        if (over === null || (el instanceof HTMLLabelElement && el.control === over)) {
+          return { ...to, frame: false };
+        }
+        if (el !== null && !holds(el, over) && !holds(over, el)) {
+          return null;
+        }
+        for (let at: Element | null = over; at !== null && (el === null || !holds(at, el)); at = up(at)) {
+          if (at.matches(TOUCH) && was_elsewhere(at)) {
+            return null;
+          }
+        }
+        return { ...to, frame: el instanceof HTMLIFrameElement };
+      };
+      const under = [place_then, place_maybe].map((place) => [...stood].flatMap(([el, places]): Array<[Element, DOMRect]> => {
+        const r = place(places);
+        return contains(r) ? [[el, r]] : [];
+      }).sort(([, p], [, q]) => p.width * p.height - q.width * q.height)).flat();
+      if (under.length === 0) {
+        return reached(null, { x, y });
+      }
+      // one of them may have been behind the others
+      for (const [el, was] of under) {
         const now = el.getBoundingClientRect();
-        if (!el.isConnected || now.width === 0 || now.height === 0) {
-          return null;
-        }
-        to = { x: now.x + ((x - was.x) * now.width) / was.width, y: now.y + ((y - was.y) * now.height) / was.height };
-      }
-      const over = at_point(to);
-      if (over === null || el instanceof HTMLLabelElement && el.control === over) {
-        return { ...to, frame: false };
-      }
-      if (el !== null && !holds(el, over) && !holds(over, el)) {
-        return null;
-      }
-      for (let at: Element | null = over; at !== null && (el === null || !holds(at, el)); at = up(at)) {
-        if (at.matches(TOUCH) && was_elsewhere(at)) {
-          return null;
+        const to = el.isConnected && now.width > 0 && now.height > 0 ? reached(el, { x: now.x + ((x - was.x) * now.width) / was.width, y: now.y + ((y - was.y) * now.height) / was.height }) : null;
+        if (to !== null) {
+          return to;
         }
       }
-      return { ...to, frame: el instanceof HTMLIFrameElement };
+      return null;
     },
 
     watch: (ms) => {

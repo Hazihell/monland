@@ -69,7 +69,7 @@ export function pages() {
             starts: ["<form onsubmit='return false'>" + code + "</form>", "later(()=>{const was=p.value;document.forms[0].innerHTML=" + JSON.stringify("<label>Name<input></label>" + code) + ";p.value=was;e.focus()})"],
             framed: [form + chat, "chat.innerHTML='<iframe id=r style=\"width:100px;height:40px\"></iframe>';r.srcdoc='<body contenteditable></body>';window.far={get value(){return r.contentDocument.body.textContent}};later(()=>r.contentDocument.body.focus())"],
             knows: [form, "e.onkeydown=(ev)=>{if(ev.key==='Enter'){setTimeout(()=>p.focus(),100);setTimeout(()=>e.focus(),1500)}}"],
-            shifts: ["<form onsubmit='return false'><p id=why></p>" + form.slice(form.indexOf("<label>")), "later(()=>{why.style.height=p.getBoundingClientRect().y-e.getBoundingClientRect().y+'px'})"],
+            shifts: [(url.searchParams.has("links") ? "<a href='#'>Go</a> ".repeat(450) : "") + "<div style='position:absolute;inset:0;background:#fff'><form onsubmit='return false'><p id=why></p>" + form.slice(form.indexOf("<label>")) + "</div>", "later(()=>{why.style.height=p.getBoundingClientRect().y-e.getBoundingClientRect().y+'px'})"],
             checks: [form, "e.onblur=()=>{e.onblur=null;setTimeout(()=>e.focus(),500)}"],
           }[how] ?? [form, "later(()=>e.focus())"];
           return PAGE("Leaves", body + "<script>const later=(go)=>queueMicrotask(()=>{(window.h?.shadowRoot??document).querySelectorAll('input')[1].addEventListener('input',()=>setTimeout(go,1500),{once:true})});" + script + ";" + says(how === "shadow" ? "[e.value,p.value,''].join('|')" : "[window.e.value,window.p.value,window.far?.value].join('|')") + "</script>");

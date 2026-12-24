@@ -634,7 +634,7 @@ for (const [how, what] of [["tab", "closed with its tab"], ["", "went back"]] as
 test.concurrent("a tap on a field that has moved since the picture puts nothing in the one that is there now, though the card names that", async () => {
   const { b, site } = await joining("/leaves?how=shifts");
   b.act("full");
-  await until("the full page", () => b.live().height === 640);
+  await until("the full page", () => b.live().height === 640 && b.live().spots.length === 2);
   await b.sees();
   const [n, { key, x, y, w, h }] = [b.n(), b.spot("Password")];
   b.input(...letters("1", key, "Hun"));
@@ -644,6 +644,18 @@ test.concurrent("a tap on a field that has moved since the picture puts nothing 
   await until("the card to say so", () => JSON.stringify(b.card()).includes("What you type now goes nowhere. Choose a field to go on."));
   await Bun.sleep(300);
   expect(site.did.at(-1)).toBe("|Hun|");
+});
+
+test.concurrent("a tap goes to the field its picture had there, though the page has moved it and has hundreds of links", async () => {
+  const { b, site } = await joining("/leaves?how=shifts&links");
+  b.act("full");
+  await until("the full page", () => b.live().height === 640 && b.live().spots.length === 2);
+  await b.sees();
+  const [n, { key, x, y, w, h }] = [b.n(), b.spot("Password")];
+  b.input(...letters("1", key, "Hun"));
+  await until("the page to move", () => Math.abs(b.spot("Email").y - y) < h / 2);
+  b.input_on(n, { $: "tap", x: x + w / 2, y: y + h / 2, run: "2", spot: key }, ...letters("2", key, "ter2"));
+  await until("the rest typed", () => site.did.at(-1) === "|Hunter2|");
 });
 
 test.concurrent("a tap on plain text presses no button that came there after the picture", async () => {
