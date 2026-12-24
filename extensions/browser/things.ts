@@ -1,0 +1,138 @@
+import { masked } from "./secrets.ts";
+import { agent, look, secrets_in, settled, type Look, type Owner } from "./tabs.ts";
+
+export type Thing = { ref: string; role: string; name: string; line: string; frames: string[]; part: boolean };
+
+const LINE = /^(\s*)- (\S+)(?: "((?:[^"\\]|\\.)*)")?(?: \[([^\]]*)\](?: hint="([^"]*)")?)?/;
+const TIMES = /^(Date|DateTime|InputTime|Month|Week)$/;
+const FIELDS = /^(textbox|searchbox|combobox|listbox|spinbutton|slider|ColorWell|Date|DateTime|InputTime|Month|Week)$/;
+const NOT_PRESSED = /^(heading|Iframe)$/;
+const REF = /^e\d+(\.\d+)?$/;
+const COMES_MS = 2000;
+const AGAIN_MS = 150;
+const LISTED = 10;
+const LINE_MOST = 160;
+const NAME_MOST = 100;
+
+// numbers begin again with each agent-browser, and an old one may not name another thing
+export async function snapshot(owner: Owner): Promise<{ text: string; seen: Look } | null> {
+  const given = await agent(owner, "snapshot");
+  const seen = owner.tab === null ? null : await look(owner.tab);
+  if (seen === null) {
+    return null;
+  }
+  const text = owner.agents > 1 ? given.replace(/\bref=e\d+/g, "$&." + owner.agents) : given;
+  const short = seen.fields.some((f) => f.secret && f.value !== "" && f.value.length <= 3);
+  const said = (short ? text.replace(/^(\s*- (?:textbox|spinbutton).*\]): .{1,3}$/gm, "$1: [hidden]") : text).replace(/•+/g, "[hidden]").trim();
+  return { text: masked("# " + seen.title + "\n" + said, secrets_in(seen)), seen };
+}
+
+export async function things(owner: Owner): Promise<Thing[]> {
+  const all: Thing[] = [];
+  const frames: Array<{ deep: number; ref: string }> = [];
+  let unnamed: { deep: number; thing: Thing } | null = null;
+  let time: { deep: number; thing: Omit<Thing, "ref"> | null } | null = null;
+  for (const line of (await snapshot(owner))?.text.split("\n") ?? []) {
+    const [, { length: deep } = "", role = "", quoted = "", more = "", hint = ""] = LINE.exec(line) ?? [];
+    const ref = /\bref=([\w.]+)/.exec(more)?.[1];
+    if (role === "") {
+      continue;
+    }
+    while (deep <= (frames.at(-1)?.deep ?? -1)) {
+      frames.pop();
+    }
+    const name = quoted.replace(/\\(.)/g, (_, c: string) => (c === "n" ? " " : c));
+    unnamed = unnamed !== null && deep > unnamed.deep ? unnamed : null;
+    if (unnamed !== null && role === "StaticText") {
+      unnamed.thing.name = (unnamed.thing.name + " " + name).trim();
+      unnamed.thing.line = unnamed.thing.line.replace(/^(- \S+)[^[]*\[/, (_, start: string) => start + " " + JSON.stringify(unnamed?.thing.name.slice(0, NAME_MOST)) + " [");
+    }
+    time = time !== null && deep > time.deep ? time : null;
+    const thing: Omit<Thing, "ref"> = { part: time !== null || (name !== "" && hint !== ""), role, name: name === "" ? hint : name, line: line.trim().slice(0, LINE_MOST), frames: frames.map((f) => f.ref) };
+    if (ref === undefined) {
+      time = TIMES.test(role) ? { deep, thing } : time;
+      continue;
+    }
+    if (time?.thing) {
+      all.push({ ...time.thing, ref, line: time.thing.line + " [ref=" + ref + "]" });
+      time.thing = null;
+    }
+    const whole = { ...thing, ref };
+    all.push(whole);
+    unnamed = name === "" && hint === "" && role !== "Iframe" ? { deep, thing: whole } : unnamed;
+    role === "Iframe" && frames.push({ deep, ref });
+  }
+  return all;
+}
+
+function plain(text: string): string {
+  return text.replace(/\s+/g, " ").trim().toLowerCase();
+}
+
+export function listed(all: Thing[]): string {
+  return all.slice(0, LISTED).map((t) => t.line).join("\n") + (all.length > LISTED ? "\n(" + (all.length - LISTED) + " more.)" : "");
+}
+
+export function with_words(all: Thing[], words: string): Thing[] {
+  const parts = plain(words).split(" ");
+  return all.filter((t) => !t.part && !NOT_PRESSED.test(t.role) && parts.every((part) => plain(t.name).includes(part)));
+}
+
+export function said_of({ role, name }: Thing): string {
+  return (role === "generic" ? "" : "the " + role + " ") + JSON.stringify(name.slice(0, NAME_MOST));
+}
+
+export class Unclear extends Error {
+  constructor(why: string, readonly things: Thing[], readonly many = false) {
+    super(why);
+  }
+}
+
+function pick(all: Thing[], on: string, fields: boolean): Thing | Unclear {
+  if (REF.test(on)) {
+    return all.find((t) => t.ref === on) ?? new Unclear(on + " is gone from the page. Say its words, or read's find gives the refs there are now.", []);
+  }
+  const some = all.filter((t) => !t.part && (fields ? FIELDS.test(t.role) || /\[contenteditable\]/.test(t.line) : !NOT_PRESSED.test(t.role)));
+  const [exact, partly] = [some.filter((t) => plain(t.name) === plain(on)), some.filter((t) => plain(t.name).includes(plain(on)))];
+  const fit = exact.length > 0 ? exact : partly;
+  const what = fields ? "field" : "field, button or link";
+  return fit.length === 1 ? fit[0]
+    : fit.length > 1 ? new Unclear(fit.length + " things have the words " + JSON.stringify(on) + ": say which by its ref.", fit, true)
+    : new Unclear("No " + what + " has the words " + JSON.stringify(on) + ".", fields ? some : with_words(all, on));
+}
+
+// a page may still be filling in
+export async function picked(owner: Owner, wanted: string[], fields = false): Promise<Thing[]> {
+  if (wanted.some((on) => plain(on) === "")) {
+    throw new Error("Say what, by its words or a ref.");
+  }
+  await settled(owner);
+  const till = Date.now() + COMES_MS;
+  for (;;) {
+    const all = await things(owner);
+    const found = wanted.map((on) => pick(all, on.trim(), fields));
+    const wrong = found.findIndex((x) => x instanceof Unclear);
+    if (wrong === -1) {
+      return found as Thing[];
+    }
+    const why = found[wrong] as Unclear;
+    if (REF.test(wanted[wrong].trim()) || why.many || Date.now() > till) {
+      throw why;
+    }
+    await Bun.sleep(AGAIN_MS);
+  }
+}
+
+export function raw(ref: string): string {
+  return "@" + ref.split(".")[0];
+}
+
+export async function box_of(owner: Owner, { ref, frames }: Thing): Promise<{ x: number; y: number; w: number; h: number }> {
+  await agent(owner, "scrollintoview", raw(ref));
+  const boxes = await Promise.all([...frames, ref].map(async (one) => {
+    const box: unknown = JSON.parse(await agent(owner, "--json", "get", "box", raw(one)));
+    return (box as { data: { x: number; y: number; width: number; height: number } }).data;
+  }));
+  const { width: w, height: h } = boxes[boxes.length - 1];
+  return { x: boxes.reduce((sum, box) => sum + box.x, 0), y: boxes.reduce((sum, box) => sum + box.y, 0), w, h };
+}

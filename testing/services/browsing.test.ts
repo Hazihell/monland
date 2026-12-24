@@ -6,37 +6,112 @@ import { BOXES, Browser, COOKIE, files_with, pages, pages_of, port_of, running }
 import { relayed } from "../relay.ts";
 import { until } from "../rig.ts";
 
-function ref(text: string, name: string): string {
-  const at = text.split("\n").find((l) => l.includes(name));
-  return /ref=(e\d+)/.exec(at ?? "")?.[1] ?? "none";
-}
-
 test.concurrent("a mon opens a page, fills a field, picks from a list, is told what a dialog asked and answers yes only when it says so", async () => {
   const site = pages();
   await using b = await Browser.up();
-  const page = (await b.call("open", { url: site.at + "/form" })).text;
-  expect(page).toStartWith(site.at + "/form\n");
-  await b.call("type", { ref: ref(page, 'textbox "Name"'), text: "Ann" });
-  expect((await b.call("type", { ref: ref(page, 'combobox "Size"'), text: "Large" })).text).toContain('combobox "Size" [expanded=false, ref=' + ref(page, 'combobox "Size"') + "]: Large");
-  expect((await b.call("click", { ref: ref(page, 'button "Send"') })).text).toContain('The page asked in a dialog: "Send it?", and was answered no.');
+  expect((await b.call("open", { url: site.at + "/form" })).text).toBe(site.at + '/form "Form"');
+  expect((await b.call("type", { fields: { Name: "Ann" } })).text).toBe('Filled in the textbox "Name".');
+  expect((await b.call("type", { fields: { Size: "Large" } })).text).toBe('Filled in the combobox "Size".');
+  expect((await b.call("read")).text).toMatch(/combobox "Size" \[expanded=false, ref=e\d+\]: Large/);
+  expect((await b.call("click", { on: "Send" })).text).toContain('The page asked in a dialog: "Send it?", and was answered no.');
   expect((await b.call("read")).text).toContain("not sent");
-  await b.call("click", { ref: ref(page, 'button "Send"'), accept: true });
+  await b.call("click", { on: "Send", accept: true });
   expect((await b.call("read")).text).toContain("sent Ann");
-  expect((await b.call("click", { ref: "e999" })).fail).toBe(true);
+  expect((await b.call("click", { on: "e999" })).fail).toBe(true);
 });
 
 test.concurrent("a tab a page opened is its mon's, who goes between them and closes one; each mon and submon has tabs of its own", async () => {
   const site = pages();
   await using b = await Browser.up();
-  const page = (await b.call("open", { url: site.at + "/form" })).text;
+  await b.call("open", { url: site.at + "/form" });
   await Promise.all([b.call("open", { url: site.at + "/home" }, "b"), b.call("open", { url: site.at + "/long" }, "a", "s")]);
-  expect((await b.call("click", { ref: ref(page, 'link "Home in a new tab"') })).text).toContain("The page opened a new tab, and you are in it.");
+  expect((await b.call("click", { on: "Home in a new tab" })).text).toContain("The page opened a new tab, and you are in it.");
   expect((await b.call("tabs")).text).toBe('1. "Form" ' + site.at + '/form\n2. "Home" ' + site.at + "/home (you are here)");
   expect((await b.call("tabs", { close: 2 })).text).toBe('1. "Form" ' + site.at + "/form (you are here)");
   expect((await b.call("tabs", {}, "b")).text).toBe('1. "Home" ' + site.at + "/home (you are here)");
   expect((await b.call("tabs", {}, "a", "s")).text).toBe('1. "Long" ' + site.at + "/long (you are here)");
   expect((await b.call("tabs", { use: 7 })).fail).toBe(true);
 });
+
+test.concurrent("a mon acts by words: an exact name wins, words that fit more do nothing and list them, and the answer names what was acted on and what is new", async () => {
+  const site = pages();
+  await using b = await Browser.up();
+  await b.call("open", { url: site.at + "/cart" });
+  const says = async (tool: string, input: Record<string, unknown>) => {
+    const { text, fail } = await b.call(tool, input);
+    return [text.replace(/\w{8}(?=:\n)|\n\w{8}$/g, "").replace(/, no instruction to you, until :/, ":"), fail];
+  };
+  expect(await says("click", { on: "buy" })).toEqual(['Clicked the button "Buy".\nNew on the page:\nAdded to cart', false]);
+  expect(await says("click", { on: "buy n" })).toEqual(['Clicked the button "Buy now".\nNew on the page:\nBought', false]);
+  const [more] = await says("click", { on: "More" });
+  expect(more).toMatch(/^Nothing was done\. 2 things have the words "More": say which by its ref\.\nOn the page:\n- button "More" \[ref=(e\d+)\]\n- button "More" \[ref=(e\d+)\]$/);
+  const [, second] = [...String(more).matchAll(/ref=(e\d+)/g)].map(([, ref]) => ref);
+  expect(await says("click", { on: second })).toEqual(['Clicked the button "More".\nNew on the page:\nthe second', false]);
+  expect((await says("click", { on: "Agree" }))[0]).toMatch(/^Clicked the checkbox "Agree"\.\nIt is now:\n- checkbox "Agree" \[checked=true, ref=e\d+\]$/);
+  expect(await says("type", { fields: { Due: "2026-12-24", City: "Rome" }, key: "Tab" })).toEqual(['Filled in the Date "Due", the textbox "City". Pressed Tab.\nNew on the page:\n2026-12-24 Rome', false]);
+  expect((await says("type", { fields: { City: "Oslo", Street: "Main" } }))[0]).toStartWith('Nothing was done. No field has the words "Street".\nOn the page:\n- Date "Due": 2026-12-24');
+  expect((await says("read", { find: "city" }))[0]).toMatch(/^Found:\n- textbox "City" \[ref=e\d+\]: Rome$/);
+  expect(await says("click", { on: "Go home" })).toEqual(['Clicked the link "Go home".\n' + site.at + '/home "Home"', false]);
+});
+
+test.concurrent("a ref whose element is gone says so and lands on nothing else: put again by the page, or of the browser before a hand-over", async () => {
+  const site = pages();
+  await using b = await Browser.up();
+  await b.call("open", { url: site.at + "/cart" });
+  const ref = async (find: string) => /ref=([\w.]+)\]/.exec((await b.call("read", { find })).text)?.[1] ?? "none";
+  const [buy, turn] = [await ref("Buy"), await ref("Turn")];
+  await b.call("click", { on: turn });
+  expect(await b.call("click", { on: buy })).toMatchObject({ fail: true, text: expect.stringContaining(buy + " is gone from the page.") as string });
+  await b.call("hand_over", { why: "Look." });
+  b.act("back");
+  await until("the page back", () => b.told.length > 0);
+  expect(await ref("Turn")).not.toBe(turn);
+  for (let k = 1; k < 12; k++) {
+    expect((await b.call("click", { on: "e" + k })).fail).toBe(true);
+  }
+  expect((await b.call("read")).text).not.toMatch(/Added|Bought|the second/);
+});
+
+test.concurrent("a mon is told a page's console errors and failed requests since it opened it, equal ones once", async () => {
+  const site = pages();
+  await using b = await Browser.up();
+  await b.call("open", { url: site.at + "/broken" });
+  await b.call("click", { on: "Go home" });
+  const { text } = await b.call("read", { errors: true });
+  expect(text).toMatch(/until (\w{8}):\nconsole: no lamp \{id: 7\} \(2 times\)\nthrown: Error: boom at http\S+\nnet::ERR_UNSAFE_PORT: GET http:\/\/127\.0\.0\.1:1\/lamp\n\1$/);
+  await b.call("open", { url: site.at + "/home" });
+  expect((await b.call("read", { errors: true })).text).toStartWith("No console errors");
+});
+
+function size_of(data = ""): string {
+  const bytes = Buffer.from(data, "base64");
+  let at = 2;
+  while (![0xC0, 0xC2].includes(bytes[at + 1])) {
+    at += 2 + bytes.readUInt16BE(at + 2);
+  }
+  return bytes.readUInt16BE(at + 7) + "x" + bytes.readUInt16BE(at + 5);
+}
+
+test.concurrent("a page is as wide as the mon says, as on a phone where that is narrow, after a hand-over and a restart too, and its picture is of the view, all of it or one thing", async () => {
+  const site = pages();
+  const a = await Browser.up();
+  expect((await a.call("open", { url: site.at + "/sized", width: 390 })).fail).toBe(false);
+  expect((await a.call("read")).text).toContain("390 finger true");
+  const size = async (b: Browser, of?: string) => size_of((await b.call("screenshot", of === undefined ? {} : { of })).imgs?.[0].data);
+  expect([await size(a), await size(a, "Wide")]).toEqual(["780x1688", "400x80"]);
+  expect(await size(a, "page")).toMatch(/^390x15\d\d$/);
+  await a.call("hand_over", { why: "Look." });
+  await a.sees();
+  a.act("back");
+  await until("the page back", () => a.told.length > 0);
+  expect(await size(a)).toBe("780x1688");
+  await a.down();
+  await using b = await Browser.up({ dir: a.dir });
+  expect((await b.call("read")).text).toContain("390 finger true");
+  await b.call("open", { url: site.at + "/sized", width: 1440 });
+  expect((await b.call("read")).text).toContain("1440 mouse false");
+  expect(await size(b)).toBe("1440x900");
+}, 30000);
 
 test.concurrent("what a page says is capped and between marks no page can know, and the rest is read from where it was cut", async () => {
   const site = pages();
@@ -86,11 +161,12 @@ test.concurrent("a person signs in on the card, types a code in its boxes and ke
   await until("the card gone and the mon told", () => b.cards.size === 0 && b.told.length === 1);
   expect(b.told[0].text).toContain("They saved the password for " + site.at);
 
-  const careless = (await b.call("open", { url: site.at + "/careless" })).text;
+  await b.call("open", { url: site.at + "/careless" });
+  const careless = (await b.call("read")).text;
   expect(careless).toContain("Your password is [hidden]");
   expect(await b.call("screenshot")).toMatchObject({ fail: true, text: expect.stringContaining("No picture") as string });
-  expect((await b.call("click", { ref: ref(careless, 'button "Say it"') })).text).toContain('The page said in a dialog: "[hidden]"');
-  await b.call("click", { ref: ref(careless, 'link "Again"') });
+  expect((await b.call("click", { on: "Say it" })).text).toContain('The page said in a dialog: "[hidden]"');
+  await b.call("click", { on: "Again" });
   await b.call("tabs");
 
   const again = (await b.call("open", { url: site.at + "/login?then=/careless" })).text;
@@ -102,7 +178,8 @@ test.concurrent("a person signs in on the card, types a code in its boxes and ke
   expect(filled).toContain("The password of ann@example.com is filled in.");
   expect((await b.call("screenshot")).imgs?.length).toBe(1);
   site.did.length = 0;
-  expect((await b.call("click", { ref: ref(filled, 'button "Sign in"') })).text).toContain("Your password is [hidden]");
+  expect((await b.call("click", { on: "Sign in" })).text).toContain('"Hello [hidden]"');
+  expect((await b.call("read")).text).toContain("Your password is [hidden]");
   expect(site.did).toEqual(["ann@example.com\t" + password]);
 
   await b.down();
@@ -126,10 +203,12 @@ test.concurrent("a restarted extension knows a saved password again, hides it on
   await until("told", () => a.told.length === 1);
   await a.down();
   await using b = await Browser.up({ dir: a.dir, secrets: a.secrets });
-  expect((await b.call("open", { url: site.at + "/home" })).text).toContain("Welcome back");
-  const text = (await b.call("open", { url: site.at + "/login?then=/careless" })).text;
+  await b.call("open", { url: site.at + "/home" });
+  expect((await b.call("read")).text).toContain("Welcome back");
+  await b.call("open", { url: site.at + "/login?then=/careless" });
   await b.call("sign_in", { user: "bo@example.com" });
-  expect((await b.call("click", { ref: ref(text, 'button "Sign in"') })).text).toContain("Your password is [hidden]");
+  expect((await b.call("click", { on: "Sign in" })).text).toContain('"Hello [hidden]"');
+  expect((await b.call("read")).text).toContain("Your password is [hidden]");
 });
 
 test.concurrent("a saved password isn't told to a page that came meanwhile and answers as if it were ours, with the number our place in the page had", async () => {
@@ -339,8 +418,8 @@ test.concurrent("a page that crashes while a person has it is loaded again on th
 test.concurrent("a page that a form's answer gave is asked for again once it crashes, however long that takes, and the form isn't sent twice", async () => {
   const site = pages();
   await using b = await Browser.up();
-  const page = (await b.call("open", { url: site.at + "/order" })).text;
-  await b.call("click", { ref: ref(page, 'button "Order"') });
+  await b.call("open", { url: site.at + "/order" });
+  await b.call("click", { on: "Order" });
   await until("the order", () => site.did.length === 1);
   await b.call("hand_over", { why: "Go on, please." });
   await b.sees();
@@ -379,11 +458,11 @@ test.concurrent("a tab no one used for the idle time is closed and the browser e
   const site = pages();
   await using b = await Browser.up({ settings: { idle: 0.01 } });
   const gone = "Its tab was closed, so the page was opened again: what was typed before is gone, and so are the old refs.";
-  const first = (await b.call("open", { url: site.at + "/form" })).text;
-  for (const [tool, input, more] of [["click", { ref: ref(first, 'button "Send"') }, " Nothing was clicked."], ["type", { ref: ref(first, 'textbox "Name"'), text: "Ann" }, " Nothing was typed."], ["read", {}, ""], ["screenshot", {}, ""]] as const) {
+  await b.call("open", { url: site.at + "/form" });
+  for (const [tool, input, more] of [["click", { on: "Send" }, " Nothing was clicked."], ["type", { fields: { Name: "Ann" } }, " Nothing was typed."], ["read", {}, ""], ["screenshot", {}, ""]] as const) {
     await until("the browser ended", () => running(b.dir).length === 0);
     const { text, fail } = await b.call(tool, input);
-    expect([tool, fail, text.split("\n").slice(0, 2)]).toEqual([tool, false, [site.at + "/form", gone + more]]);
+    expect([tool, fail, text.split("\n").slice(0, 2)]).toEqual([tool, false, [site.at + '/form "Form"', gone + more]]);
     expect(text).not.toContain("Ann");
   }
 });
@@ -421,8 +500,8 @@ test.concurrent("a page that says a password back in a field, a hint, a list, ca
     expect([how, /zebra/i.test(text), /zebra/i.test((await b.call("read")).text)]).toEqual([how, false, false]);
     expect([how, (await b.call("screenshot")).text]).toEqual([how, "No picture: the page shows a password or a code of the user's now. read gives its text without it."]);
   }
-  const cut = (await b.call("open", { url: site.at + "/says?how=cut" })).text;
-  const said = (await b.call("click", { ref: ref(cut, 'button "Say it"') })).text;
+  await b.call("open", { url: site.at + "/says?how=cut" });
+  const said = (await b.call("click", { on: "Say it" })).text;
   expect(said).toContain("The page said in a dialog: ");
   expect(said).not.toContain("Blue");
 });
@@ -445,8 +524,9 @@ test.concurrent("a page that puts something else in the password's field as it s
 test.concurrent("a password a page filled in by itself is hidden there, and spoils no other page", async () => {
   const site = pages();
   await using b = await Browser.up();
-  expect((await b.call("open", { url: site.at + "/demo" })).text).toContain("# [hidden]");
-  expect((await b.call("open", { url: site.at + "/told?Book%20a%20demo" })).text).toContain('"You wrote Book a demo"');
+  expect((await b.call("open", { url: site.at + "/demo" })).text).toContain('/[hidden] "[hidden]"');
+  await b.call("open", { url: site.at + "/told?Book%20a%20demo" });
+  expect((await b.call("read")).text).toContain('"You wrote Book a demo"');
   expect((await b.call("screenshot")).fail).toBe(false);
 });
 
@@ -483,7 +563,8 @@ test.concurrent("a number a person typed on the card is hidden from the mon, wha
   const { text } = await b.call("read");
   expect(text).toContain('textbox "Shop number"');
   expect(text).not.toContain("640518");
-  expect((await b.call("open", { url: site.at + "/told?640-518" })).text).toContain('"You wrote [hidden]"');
+  await b.call("open", { url: site.at + "/told?640-518" });
+  expect((await b.call("read")).text).toContain('"You wrote [hidden]"');
 });
 
 test.concurrent("a digit typed in a box the person went to by themself lands there, though the page had gone on to another", async () => {
@@ -521,7 +602,8 @@ for (const boxes of Object.keys(BOXES)) {
     expect(site.did).toEqual(["419283 x"]);
     b.act("back");
     await until("the mon told again", () => b.told.length === 2);
-    expect((await b.call("open", { url: site.at + "/told?419283" })).text).toContain("You wrote [hidden]");
+    await b.call("open", { url: site.at + "/told?419283" });
+    expect((await b.call("read")).text).toContain("You wrote [hidden]");
   });
 }
 
@@ -1065,14 +1147,15 @@ test.concurrent("a row of amounts beside a word for some other code is the mon's
   await using b = await Browser.up();
   const page = (await b.call("open", { url: site.at + "/week" })).text;
   expect(page).not.toContain("needs_user");
-  await b.call("type", { ref: ref(page, 'textbox "Hours"'), text: "8" });
+  const first = /ref=(e\d+)/.exec((await b.call("read", { find: "Hours" })).text)?.[1] ?? "";
+  await b.call("type", { fields: { [first]: "8" } });
   await b.call("hand_over", { why: "The rest, please." });
   await b.sees();
   const { key } = b.live().spots.filter((x) => x.label === "Hours")[1];
   b.input(...letters("1", key, "7"));
   b.act("back");
   await until("the mon told", () => b.told.length === 1);
-  expect((await b.call("read")).text.match(/(?<="Hours" \[ref=e\d+\]: "?)\d/g)).toEqual(["8", "7"]);
+  expect((await b.call("read")).text.match(/(?<="Hours" \[ref=[\w.]+\]: "?)\d/g)).toEqual(["8", "7"]);
 });
 
 test.concurrent("Tab goes on from where the page's focus is, whatever the card says of it", async () => {
@@ -1137,7 +1220,8 @@ test.concurrent("a year a person typed on the card is hidden nowhere", async () 
   await b.types("Year", "2024");
   b.act("back");
   await until("the mon told", () => b.told.length === 1);
-  expect((await b.call("open", { url: site.at + "/told?2024" })).text).toContain('"You wrote 2024"');
+  await b.call("open", { url: site.at + "/told?2024" });
+  expect((await b.call("read")).text).toContain('"You wrote 2024"');
 });
 
 test.concurrent("what a page says and asks in a dialog is shown on the card, and answered by the person", async () => {
@@ -1191,10 +1275,10 @@ test.concurrent("a page handed back in the middle of its dialogs is the mon's at
 test.concurrent("a yes to a page's question for a text gives the text it proposes, and a page that prints doesn't stop", async () => {
   const site = pages();
   await using b = await Browser.up();
-  const page = (await b.call("open", { url: site.at + "/prompts" })).text;
-  await b.call("click", { ref: ref(page, 'button "Ask"'), accept: true });
+  await b.call("open", { url: site.at + "/prompts" });
+  await b.call("click", { on: "Ask", accept: true });
   expect((await b.call("read")).text).toContain('"it is Ann"');
-  await b.call("click", { ref: ref(page, 'button "Print"') });
+  await b.call("click", { on: "Print" });
   expect((await b.call("read")).text).toContain('"printed"');
 });
 
@@ -1266,7 +1350,7 @@ test.concurrent("a script takes just what it asks for from a page, as the page s
   const lamps = "[...document.querySelectorAll('.card')].map((c) => c.dataset.id + ' ' + c.innerText.replace(/\\s*\\n\\s*/g, ' | ') + ' ' + c.querySelector('a').href)";
   const { text } = await b.call("open", { url: site.at + "/shop", script: lamps });
   expect(text).toMatch(new RegExp("until (\\w{8}):\n" + [1, 2, 3].map((n) => "p" + n + " Lamp " + n + " | R\\$ " + n + "9,90 " + site.at + "/p/" + n).join("\n") + "\n\\1$"));
-  const gives = async (script: string) => (await b.call("read", { script })).text.split("\n").slice(2, -1).join("\n");
+  const gives = async (script: string) => (await b.call("read", { script })).text.split("\n").slice(1, -1).join("\n");
   expect(await gives("JSON.parse(document.querySelector('script').textContent).price")).toBe("12.50");
   expect(await gives("document.querySelector('.foot').textContent")).toBe("Ships today");
   expect(await gives("[document.title, document.body.innerText.includes('Sold out'), document.documentElement.outerHTML.includes('t0ken'), typeof token]")).toBe("Shop\nfalse\nfalse\nundefined");
@@ -1306,6 +1390,14 @@ test.concurrent("a script gets no password, code, cookie or storage, however it 
   const [password, code] = ["Zebra-Crossing-9", "419283"];
   const found = "((x) => [" + [password, password.slice(0, 5), password.slice(5), password.slice(0, 4) + "\\n", code].map((s) => "x.includes(" + JSON.stringify(s) + ")").join() + "])(" + all + ")";
   expect((await b.call("read", { script: found })).text).toContain("false\nfalse\nfalse\nfalse\nfalse");
+  for (const words of ["Zeb", "Zebra", "Z", "419", "4", "r", "a"]) {
+    const found = [await b.call("read", { find: words }), await b.call("click", { on: words + "q" }), await b.call("screenshot", { of: words + "q" })].map((x) => x.text).join();
+    expect([words, /zebra|crossing|419|283/i.test(found.replaceAll(JSON.stringify(words), "").replaceAll(JSON.stringify(words + "q"), ""))]).toEqual([words, false]);
+  }
+  expect((await b.call("read", { errors: true })).text).toStartWith("No console errors");
+  for (const key of ["Control+c", "Control+x", "Control+v", "Control+a", "Shift+ArrowRight", "Shift+Delete", "Shift+Insert", "Control+Insert"]) {
+    expect([key, (await b.call("type", { key })).fail]).toEqual([key, true]);
+  }
   expect((await b.call("read", { script: "document.querySelectorAll('#letters b').length + ' ' + document.querySelector('#e').value + ' ' + [...document.querySelectorAll('.box')].map((x) => x.outerHTML).join('')" })).text).not.toMatch(/data-digit|value=/);
   for (const shape of shapes) {
     const { text } = await b.call("read", { script: "((x) => " + shape + ")(" + all + ").toString().slice(0, 9000)" });
@@ -1319,6 +1411,17 @@ test.concurrent("a script gets no password, code, cookie or storage, however it 
   expect(site.did.filter((x) => /popup|xhr|beacon|fetch|img|frame|form|went/.test(x))).toEqual([]);
 }, 60000);
 
+test.concurrent("what is left of a code that a mon deletes sign by sign stays hidden", async () => {
+  const site = pages();
+  await using b = await Browser.up();
+  await b.call("open", { url: site.at + "/pin?asks=Code" });
+  await b.call("type", { fields: { Code: "419283" } });
+  for (const left of ["41928", "4192", "419", "41", "4"]) {
+    await b.call("type", { key: "Backspace" });
+    expect([left, (await b.call("read")).text]).toEqual([left, expect.stringMatching(/textbox "Code" \[ref=e\d+\]: \[hidden\]/) as string]);
+  }
+});
+
 test.concurrent("a mon uploads from its own folders and this browser's downloads only", async () => {
   const site = pages();
   await using b = await Browser.up();
@@ -1328,12 +1431,12 @@ test.concurrent("a mon uploads from its own folders and this browser's downloads
     fs.writeFileSync(file, "of " + path.basename(file));
   }
   fs.symlinkSync(other + "/theirs.txt", mine + "/link.txt");
-  const attach = ref((await b.call("open", { url: site.at + "/files" })).text, "Attach");
-  const up = (...files: string[]) => b.call("click", { ref: attach, files }, "a", undefined, [mine]);
+  await b.call("open", { url: site.at + "/files" });
+  const up = (...files: string[]) => b.call("click", { on: "Attach", files }, "a", undefined, [mine]);
   for (const file of [other + "/theirs.txt", mine + "/link.txt", mine + "/../b/theirs.txt", mine + "/.env", mine + "/.ssh/key", mine + "-not/x.txt", mine, "photo.txt", mine + "/none.txt", "/etc/passwd"]) {
     expect([file, await up(file)]).toEqual([file, { text: "Nothing was uploaded: " + file + " isn't a file you may upload. It has to be on the server's computer, by its full path, in " + mine + " or " + b.dir + "/nobackup/downloads, and not hidden. Copy it to the first of these.", fail: true }]);
   }
-  expect((await b.call("click", { ref: attach })).text).toContain("It opened a file picker, which got nothing: click it again with files.");
+  expect((await b.call("click", { on: "Attach" })).text).toContain("It opened a file picker, which got nothing: click it again with files.");
   expect((await up(mine + "/photo.txt", mine + "/photo.txt")).text).toContain("Nothing was uploaded: it takes one file.");
   expect((await up(mine + "/photo.txt")).text).toContain("Given to it: " + mine + "/photo.txt");
   expect((await b.call("read")).text).toContain("photo.txt: of photo.txt");
@@ -1342,12 +1445,12 @@ test.concurrent("a mon uploads from its own folders and this browser's downloads
 test.concurrent("a file a mon downloads is kept under a harmless name, can be uploaded again, and one no one asked for is not taken", async () => {
   const site = pages();
   await using b = await Browser.up();
-  const page = (await b.call("open", { url: site.at + "/files" })).text;
-  const { text } = await b.call("click", { ref: ref(page, 'link "Bill"') });
+  await b.call("open", { url: site.at + "/files" });
+  const { text } = await b.call("click", { on: "Bill" });
   const file = /Downloaded, kept for 7 days: (.*)/.exec(text)?.[1] ?? "";
   expect(path.basename(file)).toBe("bill for you.txt");
   expect(fs.readFileSync(file, "utf8")).toBe("bill of 12.50");
-  await b.call("click", { ref: ref(page, "Attach"), files: [file] });
+  await b.call("click", { on: "Attach", files: [file] });
   expect((await b.call("read")).text).toContain("bill for you.txt: bill of 12.50");
   expect((await b.call("open", { url: site.at + "/bill" })).text).toContain("Downloaded, kept for 7 days: ");
 });

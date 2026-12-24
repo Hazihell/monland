@@ -19,7 +19,7 @@ export type Tab = { target: string; session: string; opener: string | null; owne
 
 export type Owner = {
   name: string; mon: MonId; submon: SubmonId | undefined; tabs: Tab[]; tab: Tab | null; last: string | null; at: number;
-  turn: Promise<unknown>; hand: Hand | null; bound: string; accept: boolean; picker: Picker | null; said: string[];
+  turn: Promise<unknown>; hand: Hand | null; bound: string; agents: number; width: number | null; where: string; accept: boolean; picker: Picker | null; said: string[];
 };
 
 export type Placed = Field & { frame: Frame; origin: string };
@@ -31,6 +31,8 @@ const STEP_MS = 60e3;
 const STRAY_MS = 1000;
 const CRASHES_MS = 60e3;
 const SAID_MOST = 5;
+const READY_MS = 5000;
+const PHONE_MOST = 600;
 
 const KINDS: Kind[] = ["sign-in", "code", "captcha", "approval"];
 const CAPTCHA = /recaptcha\/(api2|enterprise)\/(anchor|bframe)|hcaptcha\.com\/captcha|challenges\.cloudflare\.com|arkoselabs|funcaptcha|captcha-delivery\.com|geetest\.com/;
@@ -50,7 +52,7 @@ let nowhere: Promise<string> | null = null;
 
 export function owner_of(mon: MonId, submon?: SubmonId): Owner {
   const key = mon + (submon === undefined ? "" : "/" + submon);
-  const owner = OWNERS.get(key) ?? { name: "o" + OWNERS.size, mon, submon, tabs: [], tab: null, last: null, at: 0, turn: Promise.resolve(), hand: null, bound: "", accept: false, picker: null, said: [] };
+  const owner = OWNERS.get(key) ?? { name: "o" + OWNERS.size, mon, submon, tabs: [], tab: null, last: null, at: 0, turn: Promise.resolve(), hand: null, bound: "", agents: 0, width: null, where: "", accept: false, picker: null, said: [] };
   OWNERS.set(key, owner);
   owner.at = Date.now();
   return owner;
@@ -66,12 +68,12 @@ export function in_turn<T>(owner: Owner, act: () => Promise<T>): Promise<T> {
   return mine;
 }
 
-type Saved = { mon: MonId; submon?: SubmonId; last: string; at: number; hand?: { why: string; until: Until; full: boolean; save: boolean } };
+type Saved = { mon: MonId; submon?: SubmonId; last: string; at: number; agents: number; width: number | null; hand?: { why: string; until: Until; full: boolean; save: boolean } };
 
 export function remember(): void {
   const all = owners().filter((o) => o.last !== null && o.at > Date.now() - FORGET_MS).map((o): Saved => {
     const url = o.last ?? "";
-    return { mon: o.mon, submon: o.submon, last: masked(url) === url ? url : masked(url.split(/[?#]/)[0]), at: o.at, ...(o.hand === null ? {} : { hand: { why: masked(o.hand.why), until: o.hand.until, full: o.hand.full, save: o.hand.save } }) };
+    return { mon: o.mon, submon: o.submon, last: masked(url) === url ? url : masked(url.split(/[?#]/)[0]), at: o.at, agents: o.agents, width: o.width, ...(o.hand === null ? {} : { hand: { why: masked(o.hand.why), until: o.hand.until, full: o.hand.full, save: o.hand.save } }) };
   });
   fs.writeFileSync(FILE + ".new", JSON.stringify(all), { mode: 0o600 });
   fs.renameSync(FILE + ".new", FILE);
@@ -85,7 +87,7 @@ export function remembered(): Array<{ owner: Owner; hand: Saved["hand"] }> {
   } catch {
     return [];
   }
-  return (all as Saved[]).map(({ mon, submon, last, at, hand }) => ({ owner: Object.assign(owner_of(mon, submon), { last, at }), hand }));
+  return (all as Saved[]).map(({ hand, mon, submon, ...rest }) => ({ owner: Object.assign(owner_of(mon, submon), rest), hand }));
 }
 
 export async function browser(file: string, mon: MonId, over: () => void): Promise<void> {
@@ -310,6 +312,24 @@ function take(owner: Owner, tab: Tab): void {
   tab.owner = owner;
   owner.tabs.push(tab);
   owner.tab = tab;
+  owner.width === null || void fit(tab).catch(() => {});
+}
+
+function phone_of(owner: Owner | null): boolean {
+  return (owner?.width ?? Infinity) <= PHONE_MOST;
+}
+
+export function dots(owner: Owner | null): number {
+  return phone_of(owner) ? 2 : 1;
+}
+
+export async function fit(tab: Tab): Promise<void> {
+  const width = tab.owner?.width ?? null;
+  const phone = phone_of(tab.owner);
+  await Promise.all([
+    width === null ? send(tab.session, "Emulation.clearDeviceMetricsOverride") : send(tab.session, "Emulation.setDeviceMetricsOverride", { width, height: phone ? 844 : 900, deviceScaleFactor: dots(tab.owner), mobile: phone }),
+    send(tab.session, "Emulation.setTouchEmulationEnabled", { enabled: phone, ...(phone ? { maxTouchPoints: 5 } : {}) }),
+  ]);
 }
 
 function asked(session: string, { type, message, defaultPrompt }: Extract<Event, { method: "Page.javascriptDialogOpening" }>["params"]): void {
@@ -410,11 +430,16 @@ export async function agent(owner: Owner, ...args: string[]): Promise<string> {
       await ran(owner, ["stream", "disable"]);
     }
   };
-  const bound = () => target + " " + (alive(pid) ? fs.readFileSync(pid, "utf8").trim() : "none");
-  if (owner.bound !== bound()) {
+  const process_now = () => (alive(pid) ? fs.readFileSync(pid, "utf8").trim() : "none");
+  if (owner.bound !== target + " " + process_now()) {
+    const [, process_then] = owner.bound.split(" ");
     await close_port();
     await ran(owner, ["tab", target]);
-    owner.bound = bound();
+    owner.bound = target + " " + process_now();
+    if (process_then !== process_now()) {
+      owner.agents++;
+      remember();
+    }
   }
   try {
     return await ran(owner, args);
@@ -436,7 +461,7 @@ async function ran(owner: Owner, args: string[]): Promise<string> {
   return out;
 }
 
-function unbind(owner: Owner): void {
+export function unbind(owner: Owner): void {
   const file = path.join(RUN, owner.name + ".pid");
   try {
     process.kill(Number(fs.readFileSync(file, "utf8")), "SIGKILL");
@@ -533,6 +558,17 @@ export async function look(tab: Tab): Promise<Look | null> {
     need: kind === undefined ? null : { kind, rect: around(needs.map((n) => n.rect)) },
     fields: all.flatMap(({ frame, scan, at }) => (at === null ? [] : scan.fields.map((f): Placed => ({ ...f, key: key_in(frame, f.key), rect: { ...f.rect, x: f.rect.x + at.x, y: f.rect.y + at.y }, frame, origin: scan.origin })))),
   };
+}
+
+export async function settled(owner: Owner): Promise<Look | null> {
+  const till = Date.now() + READY_MS;
+  for (;;) {
+    const seen = owner.tab === null ? null : await look(owner.tab);
+    if (seen?.ready === true || Date.now() > till) {
+      return seen;
+    }
+    await Bun.sleep(100);
+  }
 }
 
 export function secrets_in({ fields }: { fields: Field[] }): string[] {

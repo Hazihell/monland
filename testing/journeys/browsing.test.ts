@@ -60,7 +60,7 @@ test.concurrent("a mon reaches a sign-in, the user does it in the chat on a phon
   await type(card, "Email", "ann@example.com");
   await type(card, "Password", password);
 
-  await does("They saved the password for " + site.at, ["open", { url: site.at + "/careless" }], ["read", {}], ["screenshot", {}], ["click", { ref: "e999" }], ["open", { url: site.at + "/login?then=/careless" }], ["sign_in", {}]);
+  await does("They saved the password for " + site.at, ["open", { url: site.at + "/careless" }], ["read", {}], ["screenshot", {}], ["click", { on: "e999" }], ["open", { url: site.at + "/login?then=/careless" }], ["sign_in", {}]);
   await card.getByLabel("Password", { exact: true }).press("Enter");
   await card.waitFor({ state: "detached" });
   expect(site.did).toEqual(["ann@example.com\t" + password]);
@@ -68,11 +68,11 @@ test.concurrent("a mon reaches a sign-in, the user does it in the chat on a phon
   const asked = page.getByRole("group", { name: "Let browser use the saved password for " + site.at + " ann@example.com?" });
   await asked.getByRole("button", { name: "Yes" }).waitFor();
   await until("it takes a tap", async () => await asked.getByRole("button", { name: "Yes" }).getAttribute("aria-disabled") !== "true");
-  await does("is filled in. Press the button to sign in", ["type", { key: "Enter" }]);
+  await does("is filled in. Press the button to sign in", ["type", { key: "Enter" }], ["read", {}]);
   await asked.getByRole("button", { name: "Yes" }).tap();
   await until("the second sign-in", () => site.did.length === 2);
   expect(site.did[1]).toBe("ann@example.com\t" + password);
-  await until("the page after it", async () => (await texts(k)).filter((text) => text.includes("Your password is [hidden]")).length >= 3);
+  await until("the page after it", async () => (await texts(k)).filter((text) => text.includes("Your password is [hidden]")).length >= 2);
   expect((await texts(k)).some((text) => text.includes("No picture: the page shows a password"))).toBe(true);
 
   await k.kill("SIGTERM");

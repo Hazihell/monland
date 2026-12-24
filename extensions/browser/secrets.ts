@@ -136,6 +136,6 @@ export function masked_all(texts: string[], also: string[]): string[] {
   });
 }
 
-export function brief(text: string, most: number): string {
-  return masked(text).slice(0, most);
+export function brief(text: string, most: number, also: string[] = []): string {
+  return masked(text, also).slice(0, most);
 }

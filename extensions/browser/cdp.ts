@@ -9,6 +9,7 @@ type Results = {
   "DOM.getBoxModel": { model: { content: number[] } };
   "DOMSnapshot.captureSnapshot": { documents: Array<{ nodes: { nodeValue: number[]; attributes: number[][]; inputValue: Drawn; textValue: Drawn }; layout: { text: number[] } }>; strings: string[] };
   "Page.captureScreenshot": { data: string };
+  "Page.getLayoutMetrics": { cssContentSize: { width: number; height: number }; cssLayoutViewport: { pageX: number; pageY: number } };
   "Page.getNavigationHistory": { currentIndex: number; entries: Array<{ url: string }> };
   "Page.createIsolatedWorld": { executionContextId: number };
   "Page.getFrameTree": { frameTree: Tree };

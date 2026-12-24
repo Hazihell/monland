@@ -1,7 +1,7 @@
 import type { Card, Input } from "../../protocol/extension.ts";
 import { Passwords } from "./passwords.ts";
 import { brief, hide, hide_code, masked, URL_MOST } from "./secrets.ts";
-import { cast, frames_of, has, inside, keep_signed_in, key_in, look, placed, remember, send, top_of, type Frame, type Look, type Owner, type Placed } from "./tabs.ts";
+import { cast, fit, frames_of, has, inside, keep_signed_in, key_in, look, placed, remember, send, top_of, unbind, type Frame, type Look, type Owner, type Placed } from "./tabs.ts";
 import { log, request, send as say } from "./wire.ts";
 import type { Focus, Kind, Point, Rect } from "./world.ts";
 
@@ -127,6 +127,7 @@ export class Hand {
   constructor(private readonly owner: Owner, readonly why: string, readonly until: Until, private readonly scale: () => number, public full: boolean, public save: boolean, private again = false) {}
 
   async open(): Promise<string | null> {
+    unbind(this.owner);
     const no = await this.look().catch(String);
     if (no !== null) {
       await this.end();
@@ -255,7 +256,8 @@ export class Hand {
       cast(session, null);
       this.held = null;
       await send(session, "Page.stopScreencast").catch(() => {});
-      await send(session, "Emulation.clearDeviceMetricsOverride").catch(() => {});
+      const tab = this.owner.tabs.find((t) => t.session === session);
+      tab === undefined || await fit(tab).catch(() => {});
     }
   }
 
