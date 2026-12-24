@@ -467,6 +467,37 @@ test.concurrent("a sign-in in another site's frame is shown where it is and type
   await until("the card gone", () => b.cards.size === 0);
 });
 
+for (const scale of ["Sharp", "Fast"]) {
+  test.concurrent("a tap, a drag and a scroll reach the very spot in a frame of another site, however it has moved: " + scale, async () => {
+    const site = pages();
+    await using b = await Browser.up({ settings: { program: chrome("--site-per-process"), scale } });
+    await b.call("open", { url: site.at + "/framed?page=/touched" });
+    await b.call("hand_over", { why: "Join." });
+    await b.sees();
+    await Bun.sleep(1500);
+    const { x, y, w, h } = b.spot("Password");
+    const middle = { x: x + w / 2, y: y + h / 2 };
+    const heard = async (what: string) => (await until(what, () => site.did.findLast((d) => d.startsWith(what)))).split("|").map(Number).slice(1);
+    const near = ([buttons, dx, dy]: number[], [at_x, at_y]: number[]) => [buttons, Math.abs(dx - at_x) <= 2, Math.abs(dy - at_y) <= 2];
+    b.input({ $: "tap", ...middle });
+    expect(near(await heard("mousedown"), [0, 0])).toEqual([1, true, true]);
+    await heard("mouseup");
+    const { width, height } = b.live();
+    site.did.length = 0;
+    b.input({ $: "drag", at: "down", ...middle }, { $: "drag", at: "move", x: middle.x + 40 / width, y: middle.y + 10 / height });
+    await until("the drag", () => site.did.some((d) => d.startsWith("mousemove|1|") && !d.startsWith("mousemove|1|0|")));
+    b.input({ $: "drag", at: "up", x: middle.x + 40 / width, y: middle.y + 10 / height });
+    expect(near(await heard("mouseup"), [40, 10])).toEqual([0, true, true]);
+    b.input({ $: "scroll", ...middle, dx: 0, dy: 0.1 });
+    const [, dx, dy] = await heard("wheel");
+    expect([Math.abs(dx) <= 2, dy >= -2 && dy <= 0.1 * height + 2]).toEqual([true, true]);
+    await b.types("Password", "in a frame");
+    b.act("back");
+    await until("handed back", () => b.cards.size === 0);
+    expect(site.did).not.toContain("nickname");
+  }, 30000);
+}
+
 test.concurrent("a sign-in that opens a window of its own is followed there and back", async () => {
   const site = pages();
   await using b = await Browser.up();
