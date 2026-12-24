@@ -17,7 +17,7 @@ type SubmonId = NonNullable<Call["submon"]>;
 
 export type Frame = { id: string; no: number; session: string; world: Promise<string> | null };
 type Session = { id: string; tab: Tab; parent: string | null; root: string };
-export type Tab = { target: string; session: string; opener: string | null; owner: Owner | null; loads: boolean; crashed_at: number; alone: boolean };
+export type Tab = { target: string; session: string; opener: string | null; owner: Owner | null; loads: boolean; asks: Map<string, number>; crashed_at: number; alone: boolean };
 
 export type Owner = {
   name: string; mon: MonId; submon: SubmonId | undefined; tabs: Tab[]; tab: Tab | null; last: string | null; at: number;
@@ -26,7 +26,7 @@ export type Owner = {
 };
 
 export type Placed = Field & { frame: Frame; origin: string };
-export type Look = { url: string; title: string; loaded: boolean; ready: boolean; view: { w: number; h: number }; scroll: Point; fields: Placed[]; need: { kind: Kind; rect: Rect } | null; captchas: Rect[]; marked: Rect | null };
+export type Look = { url: string; title: string; status: number; loaded: boolean; ready: boolean; hints: boolean; view: { w: number; h: number }; scroll: Point; fields: Placed[]; need: { kind: Kind; rect: Rect } | null; captchas: Rect[]; marked: Rect | null };
 
 const FILE = "tabs.json";
 const FORGET_MS = 30 * 24 * 3600e3;
@@ -37,9 +37,10 @@ const SAID_MOST = 5;
 const LOADED_MS = 5000;
 const BUSY_MS = 1500;
 const PHONE_MOST = 600;
+const REFUSED = "net::ERR_HTTP_RESPONSE_CODE_FAILURE";
 
 const KINDS: Kind[] = ["sign-in", "code", "captcha", "approval"];
-const CAPTCHA = /recaptcha\/(api2|enterprise)\/(anchor|bframe)|hcaptcha\.com\/captcha|challenges\.cloudflare\.com|arkoselabs|funcaptcha|captcha-delivery\.com|geetest\.com/;
+export const CAPTCHA = /recaptcha\/(api2|enterprise)\/(anchor|bframe)|hcaptcha\.com\/captcha|challenges\.cloudflare\.com|arkoselabs|funcaptcha|captcha-delivery\.com|geetest\.com/;
 const UNSEEN = /[?&]size=invisible/;
 
 const AGENT = path.join(import.meta.dir, "node_modules", "@agent-browser", "cli-" + ({ linux: "linux-" + process.arch + "-gnu", darwin: "darwin-" + process.arch, win32: "win32-x64-msvc" } as Record<string, string>)[process.platform], "bin", "agent-browser" + (process.platform === "win32" ? ".exe" : ""));
@@ -176,7 +177,7 @@ async function hear(event: Event): Promise<void> {
     case "Target.attachedToTarget": {
       const { sessionId, targetInfo: { targetId, type, openerId } } = event.params;
       const outer = from === undefined ? undefined : SESSIONS.get(from);
-      const tab = outer?.tab ?? { target: targetId, session: sessionId, opener: openerId ?? null, owner: null, loads: false, crashed_at: 0, alone: false };
+      const tab = outer?.tab ?? { target: targetId, session: sessionId, opener: openerId ?? null, owner: null, loads: false, asks: new Map(), crashed_at: 0, alone: false };
       SESSIONS.set(sessionId, { id: sessionId, tab, parent: from ?? null, root: targetId });
       const { cdp, url } = up();
       const first: Array<[string, object?]> = [
@@ -187,7 +188,7 @@ async function hear(event: Event): Promise<void> {
         // its window would hold the page until someone closes it
         ["Page.addScriptToEvaluateOnNewDocument", { source: "window.print = () => {}" }],
         ["Target.setAutoAttach", { autoAttach: true, waitForDebuggerOnStart: true, flatten: true, filter: [{ type: "iframe" }] }],
-        ...(type === "page" ? [["Emulation.setFocusEmulationEnabled", { enabled: true }]] as Array<[string, object]> : []),
+        ...(type === "page" ? [["Emulation.setFocusEmulationEnabled", { enabled: true }], ["Network.enable"]] as Array<[string, object?]> : []),
         ["Runtime.runIfWaitingForDebugger"],
       ];
       first.forEach(([method, params]) => cdp.tell(method, params, sessionId));
@@ -212,12 +213,20 @@ async function hear(event: Event): Promise<void> {
       return;
     case "Page.frameNavigated":
       framed(event.params.frame.id, from ?? "");
+      SESSIONS.get(from ?? "")?.tab.target === event.params.frame.id && SESSIONS.get(from ?? "")?.tab.asks.clear();
       return;
     case "Page.frameDetached":
       FRAMES.get(event.params.frameId)?.session === from && FRAMES.delete(event.params.frameId);
       return;
     case "Fetch.requestPaused":
       await send(from ?? "", "Fetch.failRequest", { requestId: event.params.requestId, errorReason: "BlockedByClient" });
+      return;
+    case "Network.requestWillBeSent":
+      /^(Fetch|XHR)$/.test(event.params.type ?? "") && SESSIONS.get(from ?? "")?.tab.asks.set(event.params.requestId, Date.now());
+      return;
+    case "Network.loadingFinished":
+    case "Network.loadingFailed":
+      SESSIONS.get(from ?? "")?.tab.asks.delete(event.params.requestId);
       return;
     case "Page.fileChooserOpened":
       await picks(from ?? "", event.params);
@@ -312,7 +321,7 @@ function drop_session(id: string): void {
 function adopt_or_close(tab: Tab): void {
   const owner = owners().find((o) => o.tabs.some((t) => t.target === tab.opener));
   if (owner !== undefined) {
-    take(owner, tab);
+    void take(owner, tab);
     owner.said.push("The page opened a new tab, and you are in it.");
     return;
   }
@@ -324,12 +333,12 @@ function adopt_or_close(tab: Tab): void {
   }, STRAY_MS);
 }
 
-function take(owner: Owner, tab: Tab): void {
+async function take(owner: Owner, tab: Tab): Promise<void> {
   tab.owner = owner;
   owner.tabs.push(tab);
   owner.tab = tab;
   gate?.owned(owner.name, tab.target);
-  owner.width === null || void fit(tab).catch(() => {});
+  owner.width === null || await fit(tab).catch(() => {});
 }
 
 function phone_of(owner: Owner | null): boolean {
@@ -416,8 +425,7 @@ export async function alone<T>(act: (run: (js: string, ms: number, awaitPromise?
 
 export async function go(owner: Owner, to: string): Promise<void> {
   const { tab } = owner;
-  if (!owner.by_hand || tab === null) {
-    await (to === "back" ? agent(owner, "back") : agent(owner, "open", to));
+  if (tab === null) {
     return;
   }
   tab.loads = true;
@@ -430,16 +438,18 @@ export async function go(owner: Owner, to: string): Promise<void> {
     await send(tab.session, "Page.navigateToHistoryEntry", { entryId: entries[currentIndex - 1].id });
     return;
   }
-  const { errorText } = await send(tab.session, "Page.navigate", { url: to, transitionType: "typed" });
-  if (errorText !== undefined) {
+  const { errorText, loaderId } = await send(tab.session, "Page.navigate", { url: to, transitionType: "typed" });
+  if (loaderId === undefined || errorText !== undefined) {
     tab.loads = false;
+  }
+  if (errorText !== undefined && errorText !== REFUSED) {
     throw new Error(errorText);
   }
 }
 
 export async function new_tab(owner: Owner, url: string): Promise<void> {
   const session = await blank({ newWindow: true });
-  take(owner, session.tab);
+  await take(owner, session.tab);
   if (url !== "about:blank") {
     await go(owner, url).catch(async (err: unknown) => {
       await close(session.tab);
@@ -600,7 +610,7 @@ export async function look(tab: Tab): Promise<Look | null> {
   const loaded = !tab.loads && shown.every((x) => x.scan.loaded);
   const kind = KINDS.find((k) => needs.some((n) => n.kind === k));
   return {
-    url: top.url, title: top.title, view: top.view, scroll: top.scroll, marked: top.marked, loaded, ready: loaded && !shown.some((x) => x.scan.busy),
+    url: top.url, title: top.title, status: top.status, view: top.view, scroll: top.scroll, marked: top.marked, loaded, ready: loaded && !shown.some((x) => x.scan.busy), hints: all.some((x) => x.scan.hints),
     need: kind === undefined ? null : { kind, rect: around(needs.map((n) => n.rect)) },
     captchas: needs.filter((n) => n.kind === "captcha").map((n) => n.rect),
     fields: all.flatMap(({ frame, scan, at }) => (at === null ? [] : scan.fields.map((f): Placed => ({ ...f, key: key_in(frame, f.key), rect: { ...f.rect, x: f.rect.x + at.x, y: f.rect.y + at.y }, frame, origin: scan.origin })))),

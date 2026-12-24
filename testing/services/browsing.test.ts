@@ -1682,9 +1682,17 @@ test.concurrent("a mon is told what the site answered where it refused, that a p
   const { text } = await b.call("open", { url: site.at + "/refused" });
   expect(text).toContain("The site answered with status 403.");
   expect(text).toContain("You can't open this page\nTry again in 1 minute");
+  expect(await b.call("open", { url: site.at + "/gone" })).toMatchObject({ fail: false, text: expect.stringContaining("The site answered with status 404.") as string });
   expect((await b.call("open", { url: site.at + "/home" })).text).toBe(site.at + '/home "Home"');
   expect((await b.call("open", { url: site.at + "/checks" })).text).toBe(site.at + '/store "Store"');
   expect((await b.call("open", { url: site.at + "/hangs" })).text).toContain("The page is still loading.");
+  await b.call("open", { url: site.at + "/offer" });
+  const behind = 'Only its dialog "Our new app" can be used now: the rest of the page is behind it.';
+  expect((await b.call("read")).text).toContain(behind);
+  expect((await b.call("read", { find: "sort" })).text).toBe('No field, button or link has the words "sort".\n' + behind);
+  expect((await b.call("click", { on: "Sort" })).text).toContain(behind);
+  await b.call("click", { on: "Close" });
+  expect((await b.call("read", { find: "sort" })).text).toMatch(/- button "Sort"/);
   expect((await b.call("open", { url: site.at + "/nothing" })).text).toContain("The page shows nothing yet.");
 }, 40000);
 
@@ -1719,7 +1727,8 @@ test.concurrent("a field goes by the hint in it too, and a match inside a block 
   expect((await b.call("type", { fields: { "Search lamps": "desk" } })).text).toBe('Filled in the textbox "Look for anything we sell".');
   expect((await b.call("click", { on: "Search" })).text).toStartWith('Clicked the button "Search".');
   await b.call("open", { url: site.at + "/store" });
-  expect((await b.call("read", { find: "talk" })).text.split("\n").slice(1, -1)).toEqual([expect.stringMatching(/^- link "Talk \(25\)" \[ref=e\d+\]$/)]);
+  expect((await b.call("read", { find: "talk" })).text.split("\n").slice(1, -1)).toEqual([expect.stringMatching(/^- link "Talk \(25\)" \[ref=e\d+\]$/) as string]);
+  expect((await b.call("read", { find: "week" })).text).toMatch(/- button \[ref=e\d+\] hint="in:Our talk of the week"/);
 });
 
 test.concurrent("a script that finds nothing on a page with a clock says that it isn't there", async () => {

@@ -11,7 +11,7 @@ type Results = {
   "Page.captureScreenshot": { data: string };
   "Page.getLayoutMetrics": { cssContentSize: { width: number; height: number }; cssLayoutViewport: { pageX: number; pageY: number } };
   "Page.getNavigationHistory": { currentIndex: number; entries: Array<{ id: number; url: string }> };
-  "Page.navigate": { errorText?: string };
+  "Page.navigate": { errorText?: string; loaderId?: string };
   "Page.createIsolatedWorld": { executionContextId: number };
   "Page.getFrameTree": { frameTree: Tree };
   "Runtime.callFunctionOn": Evaluated;
@@ -29,6 +29,9 @@ type Events = {
   "Browser.downloadWillBegin": { frameId: string; guid: string; suggestedFilename: string };
   "Fetch.requestPaused": { requestId: string };
   "Inspector.targetCrashed": object;
+  "Network.loadingFailed": { requestId: string };
+  "Network.loadingFinished": { requestId: string };
+  "Network.requestWillBeSent": { requestId: string; type?: string };
   "Page.fileChooserOpened": { mode: "selectSingle" | "selectMultiple"; backendNodeId?: number };
   "Page.frameStartedLoading": { frameId: string };
   "Page.frameStoppedLoading": { frameId: string };

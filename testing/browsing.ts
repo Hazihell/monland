@@ -21,13 +21,13 @@ const MOVING = "<h1>News</h1><div id=ad style='height:0;background:#eee'></div><
 
 const STORE = "<style>.off{display:none}</style><header><p>Skip to the content</p><nav>" + Array.from({ length: 40 }, (_, k) => "<a href=#d" + k + ">Department " + k + "</a><br>").join("") + "</nav></header>"
   + "<aside>" + Array.from({ length: 40 }, (_, k) => "<label><input type=checkbox>Brand " + k + "</label>").join("") + "</aside>"
-  + "<main><p id=chosen></p><button id=sort>Cheapest first</button><button id=turn>Turn around</button><button id=next>Page 2</button><p id=state></p><ul id=list>" + [1, 2, 3].map((k) => "<li>Lamp " + k + "</li>").join("") + "</ul>" + "<p class=clock></p>".repeat(4) + "<div id=block style='cursor:pointer' onclick='1'>All of the talk <a href=#talk>Talk (25)</a> and much more talk around it</div></main>"
+  + "<main><p id=chosen></p><button id=sort>Cheapest first</button><button id=turn>Turn around</button><button id=next>Page 2</button><p id=state></p><ul id=list>" + [1, 2, 3].map((k) => "<li>Lamp " + k + "</li>").join("") + "</ul>" + "<p class=clock></p>".repeat(4) + "<div id=block style='cursor:pointer' onclick='1'>All of the talk <a href=#talk>Talk (25)</a> and much more talk around it</div><ul><li>Our talk of the week <button><svg width=20 height=20></svg></button></li></ul></main>"
   + "<iframe src='/widget' class=off></iframe><div id=shadow></div><script>"
   + "const put=async(by)=>{list.innerHTML=(await(await fetch('/lamps?by='+by)).json()).map(x=>'<li>'+x+'</li>').join('');state.textContent=''};"
   + "sort.onclick=()=>{chosen.textContent='Sorted. Clear all';put('Cheap')};"
   + "turn.onclick=()=>list.append(...[...list.children].reverse());"
   + "next.onclick=()=>{history.pushState(0,'','?page=2');put('Second')};"
-  + "setInterval(()=>document.querySelectorAll('.clock').forEach(el=>el.textContent=new Date().toISOString().slice(11,19)),100);"
+  + "const tick=()=>document.querySelectorAll('.clock').forEach(el=>el.textContent=new Date().toISOString().slice(11,19));tick();setInterval(tick,100);"
   + "shadow.attachShadow({mode:'open'}).innerHTML='<style>:host{display:block}</style><p>From the shadow</p>'</script>";
 
 export function pages() {
@@ -170,7 +170,7 @@ export function pages() {
           const said = Bun.escapeHTML(did.findLast((d) => d.includes("\t"))?.split("\t")[1] ?? "");
           return PAGE("Says", ({
             field: "<input value='" + said + "'>", area: "<textarea>" + said + "</textarea>", hint: "<input placeholder='" + said + "'>", list: "<select><option>" + said + "</select>",
-            broken: "<p>" + said.slice(0, 7) + "&shy;" + said.slice(7) + "</p>", capitals: "<p style='text-transform:uppercase'>" + said + "</p>", closed: "<div id=h></div><script>h.attachShadow({mode:'closed'}).innerHTML=\"<input value='" + said + "'>\"</script>",
+            broken: "<p>" + said.slice(0, 7) + "&shy;" + said.slice(7) + "</p>", capitals: "<p style='text-transform:uppercase'>" + said + "</p>", closed: "<p>Kept apart</p><div id=h></div><script>h.attachShadow({mode:'closed'}).innerHTML=\"<input value='" + said + "'>\"</script>",
             cut: "<button onclick=\"alert('" + "x".repeat(495) + said + "')\">Say it</button>",
           } as Record<string, string>)[url.searchParams.get("how") ?? ""]);
         }
@@ -178,11 +178,13 @@ export function pages() {
         case "/asks": return PAGE("Asks", "<form onsubmit=\"event.preventDefault();alert('One try left');did.textContent=confirm('Pay 5 euro now?')?'paid':'not paid'\"><label>Password<input type=password></label><button>Pay</button></form><p id=did></p>");
         case "/hashes": return PAGE("Hashes", "<form onsubmit=\"event.preventDefault();const said=p.value;p.value='5f4dcc3b5aa765d6';setTimeout(()=>location='/told?'+said,400)\"><label>Password<input type=password id=p></label><button>Go on</button></form>");
         case "/refused": return new Response("<title>Example Shop</title><h1>You can't open this page</h1><p>Try again in 1 minute</p>", { status: 403, headers: { "content-type": "text/html" } });
+        case "/gone": return new Response(null, { status: 404 });
         case "/checks": return PAGE("", "<iframe src='http://localhost:" + server.port + "/recaptcha/api2/anchor' style='width:256px;height:60px;border:0'></iframe><script>setTimeout(()=>location.replace('/store'),2500)</script>");
         case "/recaptcha/api2/anchor": return PAGE("", "<p>protected by a check</p>");
         case "/to-store": return PAGE("Offers", "<a href=/store>To the store</a>");
         case "/hangs": return PAGE("Hangs", "<h1>Half of it</h1><img src=/never>");
         case "/never": return await new Promise<Response>(() => {});
+        case "/offer": return PAGE("Offer", "<h1>Lamps</h1><button>Sort</button><div role=dialog aria-modal=true aria-label='Our new app' style='position:fixed;right:0;bottom:0'><button onclick='this.parentNode.remove()'>Close</button></div>");
         case "/nothing": return PAGE("", "");
         case "/store": return PAGE("Store", STORE);
         case "/lamps":

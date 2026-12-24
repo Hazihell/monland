@@ -7,7 +7,7 @@ import { Download } from "./download.ts";
 import { Downloads, to_upload } from "./files.ts";
 import { errors } from "./errors.ts";
 import { Hand, type Until } from "./hand.ts";
-import { after, news, shown, type Shown } from "./news.ts";
+import { after, news, shown, state, type Shown } from "./news.ts";
 import { Passwords } from "./passwords.ts";
 import { picture } from "./picture.ts";
 import { brief, masked, URL_MOST } from "./secrets.ts";
@@ -102,10 +102,10 @@ async function told(owner: Owner, seen: Look, lines: string[], { first = [], fai
   void keep_signed_in().catch(() => {});
   await Downloads.here(owner, DOWN_MS);
   const secrets = secrets_in(seen);
-  const where = [brief(seen.url, URL_MOST, secrets) + " " + JSON.stringify(brief(seen.title, TITLE_MOST, secrets)), ...needed(seen)];
+  const where = [brief(seen.url, URL_MOST, secrets) + " " + JSON.stringify(brief(seen.title, TITLE_MOST, secrets)), ...(seen.status >= 400 ? ["The site answered with status " + seen.status + "."] : []), ...needed(seen)];
   const known = where.join("\n") === owner.where;
   owner.where = where.join("\n");
-  return { text: masked([...first, ...(known ? [] : where), ...owner.said.splice(0), ...lines].join("\n"), secrets), fail: failed };
+  return { text: masked([...first, ...(known ? [] : where), ...(seen.loaded ? [] : ["The page is still loading."]), ...owner.said.splice(0), ...lines].join("\n"), secrets), fail: failed };
 }
 
 async function here(owner: Owner, lines: string[]): Promise<Out> {
@@ -136,20 +136,20 @@ async function pictured(owner: Owner, lines: string[], first: string[] = [], of:
   ], { first }), imgs: [{ type: "image/jpeg", data: got.data }] };
 }
 
-async function plain(owner: Owner): Promise<{ text: string; seen: Look } | null> {
+async function plain(owner: Owner): Promise<{ text: string; seen: Look; behind: string[] } | null> {
   const page = await shown(owner);
-  return page === null ? null : { text: masked(page.text, secrets_in(page.seen)), seen: page.seen };
+  return page === null ? null : { text: masked(page.text, secrets_in(page.seen)), seen: page.seen, behind: [] };
 }
 
 async function whole(owner: Owner, lines: string[], from: number): Promise<Out> {
-  await settled(owner);
+  const now = await after(owner, null, 0);
   const page = await (owner.by_hand ? plain(owner) : snapshot(owner));
-  if (page === null) {
+  if (now === null || page === null) {
     return fail(NO_PAGE);
   }
-  const { text, seen } = page;
+  const { text, seen, behind } = page;
   const more = text.length > from + MOST ? "\n(Cut: read from " + (from + MOST) + " for the rest, " + text.length + " characters.)" : "";
-  return await told(owner, seen, [...lines, quoted("Text of the page", text.slice(from, from + MOST), more)]);
+  return await told(owner, seen, [...lines, ...state(now), ...behind, quoted("Text of the page", text.slice(from, from + MOST), more)]);
 }
 
 function closed(owner: Owner, what: string): Out {
@@ -169,14 +169,20 @@ async function did(owner: Owner, before: Shown | null, what: string, wait: numbe
     return closed(owner, what);
   }
   const left = before === null || now.top !== before.top || place(now.seen) !== place(before.seen);
-  const { came, went } = news(before, now);
+  const { came, went, turned: other_order } = news(before, now);
   await Downloads.here(owner, DOWN_MS);
   const quiet = !left && came === "" && owner.said.length === 0;
   return await told(owner, now.seen, [
     ...(turned ? [quoted("It is now", now_so)] : []),
     ...(came === "" ? [] : [quoted("New on the page", came)]),
-    ...(quiet && !turned && wait > 0 ? ["Nothing new is on the page" + (went > 0 ? ", and " + went + " lines of its text are gone" : "") + "."] : []),
+    ...state(now),
+    ...(other_order ? ["The same text is there in another order."] : quiet && !turned && wait > 0 ? ["Nothing new is on the page" + (went > 0 ? ", and " + went + " lines of its text are gone" : "") + "."] : []),
   ], { first: [what] });
+}
+
+function same(now: string, before = ""): boolean {
+  const without_numbers = (text: string) => text.replace(/\d+/g, "");
+  return without_numbers(now) === without_numbers(before);
 }
 
 async function scripted(owner: Owner, script: string, lines: string[]): Promise<Out> {
@@ -186,11 +192,11 @@ async function scripted(owner: Owner, script: string, lines: string[]): Promise<
   for (let changed_at = Date.now(); owner.tab !== null; await Bun.sleep(LOOKS_MS)) {
     const now = await asked(owner.tab, script);
     seen = await look(owner.tab) ?? seen;
-    changed_at = now.of === got?.of && seen?.ready === true ? changed_at : Date.now();
+    changed_at = same(now.of, got?.of) && seen?.ready === true ? changed_at : Date.now();
     got = now;
     const calm = changed_at < Date.now() - CALM_MS;
     if (!got.empty || calm || Date.now() > till) {
-      got.empty && !got.fail && lines.push("The script found nothing" + (calm ? ", and the page had stopped changing." : " in " + FILLS_MS / 1e3 + " s, and the page was still changing."));
+      got.empty && !got.fail && lines.push("The script found nothing" + (calm ? ", and the page had stopped changing." : " in " + FILLS_MS / 1e3 + " s, and the page was still " + (seen?.loaded === true ? "changing: it may be there later, or never." : "loading.")));
       break;
     }
   }
@@ -281,7 +287,15 @@ const TOOLS: Record<string, (owner: Owner, input: Given, call: Call) => Promise<
     if (script !== undefined) {
       return await scripted(owner, script, lines);
     }
-    return await (owner.by_hand ? pictured : here)(owner, lines);
+    if (owner.by_hand) {
+      return await pictured(owner, lines);
+    }
+    const now = await after(owner, null, 0);
+    if (now === null) {
+      return fail(NO_PAGE);
+    }
+    const { came } = news(null, now);
+    return await told(owner, now.seen, [...lines, ...state(now), ...((now.seen.title === "" || now.seen.status >= 400) && came !== "" ? [quoted("On the page", came)] : [])]);
   },
 
   read: async (owner, { from = 0, script, find, errors: wrong }) => {
@@ -297,7 +311,7 @@ const TOOLS: Record<string, (owner: Owner, input: Given, call: Call) => Promise<
         await Bun.sleep(LOOKS_MS);
         found = with_words(await things(owner), find);
       }
-      return await here(owner, [...lines, found.length === 0 ? "No field, button or link has the words " + JSON.stringify(find) + "." : quoted("Found", listed(found))]);
+      return await here(owner, [...lines, ...(found.length === 0 ? ["No field, button or link has the words " + JSON.stringify(find) + ".", ...(await snapshot(owner))?.behind ?? []] : [quoted("Found", listed(found))])]);
     }
     if (wrong === true) {
       const seen = await settled(owner);

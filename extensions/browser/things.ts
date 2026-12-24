@@ -1,9 +1,9 @@
 import { masked, masked_all } from "./secrets.ts";
 import { agent, look, secrets_in, settled, type Look, type Owner } from "./tabs.ts";
 
-export type Thing = { ref: string; role: string; name: string; line: string; frames: string[]; part: boolean };
+export type Thing = { ref: string; role: string; name: string; line: string; frames: string[]; blocks: string[]; part: boolean; hint: string; near: string };
 
-const LINE = /^(\s*)- (\S+)(?: "((?:[^"\\]|\\.)*)")?(?: \[([^\]]*)\](?: hint="([^"]*)")?)?/;
+const LINE = /^(\s*)- (\S+)(?: "((?:[^"\\]|\\.)*)")?(?: \[([^\]]*)\](?: hint="((?:(?!\bin:)[^"])*)(?:\bin:([^"]*))?")?)?/;
 const TIMES = /^(Date|DateTime|InputTime|Month|Week)$/;
 const FIELDS = /^(textbox|searchbox|combobox|listbox|spinbutton|slider|ColorWell|Date|DateTime|InputTime|Month|Week)$/;
 const NOT_PRESSED = /^(heading|Iframe)$/;
@@ -28,8 +28,16 @@ function masked_tree(tree: string, secrets: string[]): string {
   return masked(lines.map((line) => line.before + line.name + line.rest).join("\n"), secrets);
 }
 
+const DIALOG = /^- (?:alert)?dialog(?: "((?:[^"\\]|\\.)*)")?/;
+
+// what lies behind a dialog that says it is modal isn't in the tree, though it may be in sight
+function behind(tree: string): string[] {
+  const tops = tree.split("\n").filter((line) => line.startsWith("- "));
+  return tops.length === 0 || !tops.every((line) => DIALOG.test(line)) ? [] : ["Only its dialog " + JSON.stringify((DIALOG.exec(tops[0])?.[1] ?? "").slice(0, NAME_MOST)) + " can be used now: the rest of the page is behind it."];
+}
+
 // numbers begin again with each agent-browser, and an old one may not name another thing
-export async function snapshot(owner: Owner): Promise<{ text: string; seen: Look } | null> {
+export async function snapshot(owner: Owner): Promise<{ text: string; seen: Look; behind: string[] } | null> {
   const given = await agent(owner, "snapshot");
   const seen = owner.tab === null ? null : await look(owner.tab);
   if (seen === null) {
@@ -38,22 +46,26 @@ export async function snapshot(owner: Owner): Promise<{ text: string; seen: Look
   const text = owner.agents > 1 ? given.replace(/\bref=e\d+/g, "$&." + owner.agents) : given;
   const short = seen.fields.some((f) => f.secret && f.value !== "" && f.value.length <= 3);
   const said = (short ? text.replace(/^(\s*- (?:textbox|spinbutton).*\]): .{1,3}$/gm, "$1: [hidden]") : text).replace(/•+/g, "[hidden]").trim();
-  return { text: masked_tree("# " + seen.title + "\n" + said, secrets_in(seen)), seen };
+  const tree = masked_tree("# " + seen.title + "\n" + said, secrets_in(seen));
+  return { text: tree, seen, behind: behind(tree) };
 }
 
 export async function things(owner: Owner): Promise<Thing[]> {
   const all: Thing[] = [];
-  const frames: Array<{ deep: number; ref: string }> = [];
+  const [frames, blocks]: Array<Array<{ deep: number; ref: string }>> = [[], []];
   let unnamed: { deep: number; thing: Thing } | null = null;
   let time: { deep: number; thing: Omit<Thing, "ref"> | null } | null = null;
-  for (const line of (await snapshot(owner))?.text.split("\n") ?? []) {
-    const [, { length: deep } = "", role = "", quoted = "", more = "", hint = ""] = LINE.exec(line) ?? [];
+  const page = await snapshot(owner);
+  for (const line of page?.text.split("\n") ?? []) {
+    const [, { length: deep } = "", role = "", quoted = "", more = "", hint = "", near = ""] = LINE.exec(line) ?? [];
     const ref = /\bref=([\w.]+)/.exec(more)?.[1];
     if (role === "") {
       continue;
     }
-    while (deep <= (frames.at(-1)?.deep ?? -1)) {
-      frames.pop();
+    for (const around of [frames, blocks]) {
+      while (deep <= (around.at(-1)?.deep ?? -1)) {
+        around.pop();
+      }
     }
     const name = quoted.replace(/\\(.)/g, (_, c: string) => (c === "n" ? " " : c));
     unnamed = unnamed !== null && deep > unnamed.deep ? unnamed : null;
@@ -62,7 +74,7 @@ export async function things(owner: Owner): Promise<Thing[]> {
       unnamed.thing.line = unnamed.thing.line.replace(/^(- \S+)[^[]*\[/, (_, start: string) => start + " " + JSON.stringify(unnamed?.thing.name.slice(0, NAME_MOST)) + " [");
     }
     time = time !== null && deep > time.deep ? time : null;
-    const thing: Omit<Thing, "ref"> = { part: time !== null || (name !== "" && hint !== ""), role, name: name === "" ? hint : name, line: line.trim().slice(0, LINE_MOST), frames: frames.map((f) => f.ref) };
+    const thing: Omit<Thing, "ref"> = { part: time !== null || (name !== "" && hint + near !== ""), role, name: name === "" ? hint : name, near, line: line.trim().slice(0, LINE_MOST), frames: frames.map((f) => f.ref), blocks: blocks.map((b) => b.ref), hint: "" };
     if (ref === undefined) {
       time = TIMES.test(role) ? { deep, thing } : time;
       continue;
@@ -73,10 +85,24 @@ export async function things(owner: Owner): Promise<Thing[]> {
     }
     const whole = { ...thing, ref };
     all.push(whole);
-    unnamed = name === "" && hint === "" && role !== "Iframe" ? { deep, thing: whole } : unnamed;
+    unnamed = name === "" && hint + near === "" && role !== "Iframe" ? { deep, thing: whole } : unnamed;
     role === "Iframe" && frames.push({ deep, ref });
+    role === "generic" && blocks.push({ deep, ref });
   }
+  page?.seen.hints === true && await hinted(owner, all.filter((t) => FIELDS.test(t.role)), secrets_in(page.seen));
   return all;
+}
+
+// agent-browser names a field by its label only
+async function hinted(owner: Owner, fields: Thing[], secrets: string[]): Promise<void> {
+  const got: unknown = fields.length === 0 ? [] : JSON.parse(await agent(owner, "--json", "batch", ...fields.map((t) => "get attr " + raw(t.ref) + " placeholder")).catch(() => "[]"));
+  const hints = (got as Array<{ result?: { value?: string | null } | null }>).map((x) => (x.result?.value ?? "").replace(/\s+/g, " ").trim());
+  masked_all(hints, secrets).forEach((hint, k) => {
+    const field = fields[k];
+    if (hint !== "" && plain(hint) !== plain(field.name)) {
+      Object.assign(field, { hint, line: field.line + " placeholder=" + JSON.stringify(hint.slice(0, NAME_MOST)) });
+    }
+  });
 }
 
 function plain(text: string): string {
@@ -89,7 +115,14 @@ export function listed(all: Thing[]): string {
 
 export function with_words(all: Thing[], words: string): Thing[] {
   const parts = plain(words).split(" ");
-  return all.filter((t) => !t.part && !NOT_PRESSED.test(t.role) && parts.every((part) => plain(t.name).includes(part)));
+  const has = (said: string) => parts.every((part) => plain(said).includes(part));
+  const some = all.filter((t) => !t.part && !NOT_PRESSED.test(t.role));
+  const own = innermost(some.filter((t) => has(t.name) || has(t.hint)));
+  return own.length > 0 ? own : some.filter((t) => has(t.near));
+}
+
+function innermost(all: Thing[]): Thing[] {
+  return all.filter((t) => !all.some((other) => other.blocks.includes(t.ref)));
 }
 
 export function said_of({ role, name }: Thing): string {
@@ -107,8 +140,12 @@ function pick(all: Thing[], on: string, fields: boolean): Thing | Unclear {
     return all.find((t) => t.ref === on) ?? new Unclear(on + " is gone from the page. Say its words, or read's find gives the refs there are now.", []);
   }
   const some = all.filter((t) => !t.part && (fields ? FIELDS.test(t.role) || /\[contenteditable\]/.test(t.line) : !NOT_PRESSED.test(t.role)));
-  const [exact, partly] = [some.filter((t) => plain(t.name) === plain(on)), some.filter((t) => plain(t.name).includes(plain(on)))];
-  const fit = exact.length > 0 ? exact : partly;
+  const fit = [
+    innermost(some.filter((t) => plain(t.name) === plain(on))),
+    some.filter((t) => plain(t.hint) === plain(on)),
+    some.filter((t) => plain(t.name).includes(plain(on)) || plain(t.hint).includes(plain(on))),
+    some.filter((t) => plain(t.near).includes(plain(on))),
+  ].find((these) => these.length > 0) ?? [];
   const what = fields ? "field" : "field, button or link";
   return fit.length === 1 ? fit[0]
     : fit.length > 1 ? new Unclear(fit.length + " things have the words " + JSON.stringify(on) + ": say which by its ref.", fit, true)
@@ -129,8 +166,11 @@ export async function picked(owner: Owner, wanted: string[], fields = false): Pr
       return found as Thing[];
     }
     const why = found[wrong] as Unclear;
-    if (REF.test(wanted[wrong].trim()) || why.many || Date.now() > till) {
+    if (REF.test(wanted[wrong].trim()) || why.many) {
       throw why;
+    }
+    if (Date.now() > till) {
+      throw new Unclear([why.message, ...(await snapshot(owner))?.behind ?? []].join("\n"), why.things);
     }
     await Bun.sleep(AGAIN_MS);
   }
