@@ -12,7 +12,7 @@ type Call = Extract<ToExtension, { $: "call" }>;
 export type MonId = Call["mon"];
 type SubmonId = NonNullable<Call["submon"]>;
 
-type Frame = { id: string; no: number; session: string; ctx: string };
+export type Frame = { id: string; no: number; session: string; ctx: string };
 type Session = { id: string; tab: Tab; parent: string | null; root: string };
 type Tab = { target: string; session: string; opener: string | null; owner: Owner | null; loads: boolean; crashed_at: number };
 

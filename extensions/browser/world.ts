@@ -15,9 +15,9 @@ export type Scan = {
   marked: Rect | null;
 };
 
-export type Focus = { key: string; since: number; full: boolean; field: boolean };
+export type Focus = { key: string; since: number; rect: Rect; full: boolean; field: boolean; inert: boolean };
 
-type Stood = { cut: boolean; places: Array<{ at: number; r: DOMRect | null }> };
+type Place = { at: number; not_at: number; r: DOMRect | null };
 
 export type World = {
   scan: () => Scan;
@@ -50,13 +50,15 @@ function injected(): World {
   const NEAR = 300;
   const PLACES_KEPT = 200;
   const ELEMENTS_KEPT = 2000;
+  const TOUCH_MOST = 400;
   const BOXES = 4;
 
   const keys = new WeakMap<Element, string>();
   const was_secret = new WeakSet<Element>();
-  const stood = new Map<Element, Stood>();
+  const stood = new Map<Element, Place[]>();
   let [count, until, marked]: [number, number, Element | null] = [0, 0, null];
   let touch: Element[] = [];
+  let scans = [0, 0];
   let group: Element | null = null;
   let rows = new Set<Element>();
   let row = new Set<Element>();
@@ -93,17 +95,17 @@ function injected(): World {
     while (at?.shadowRoot?.activeElement) {
       at = at.shadowRoot.activeElement;
     }
-    return at;
-  };
-  const focus_went = (): void => {
-    [focused, focused_at] = [active(), Date.now()];
+    return at === document.documentElement || (at === document.body && !document.body.isContentEditable) ? null : at;
   };
   focused = active();
-  addEventListener("focusin", focus_went, true);
-  // a focus that moves within one shadow root is no event out here
+  // back in the same element with none between, it never left
   const watch_focus = (): void => {
-    active() !== focused && focus_went();
+    const now = active();
+    if (now !== null && now !== focused) {
+      [focused, focused_at] = [now, Date.now()];
+    }
   };
+  addEventListener("focusin", watch_focus, true);
   const key_of = (el: Element): string => {
     const key = keys.get(el) ?? "k" + ++count;
     keys.set(el, key);
@@ -179,21 +181,14 @@ function injected(): World {
     watch_focus();
     const now = new Map([...touch, ...(group === null ? [] : [group])].filter((el) => el.isConnected).map((el) => [el, el.getBoundingClientRect()]));
     for (const el of new Set([...stood.keys(), ...now.keys()])) {
-      const [r, own] = [now.get(el) ?? null, stood.get(el) ?? { cut: false, places: [] }];
-      const was = own.places.at(-1)?.r ?? null;
+      const [r, places] = [now.get(el) ?? null, stood.get(el) ?? []];
+      const was = places.at(-1)?.r ?? null;
       if (was?.x !== r?.x || was?.y !== r?.y || was?.width !== r?.width || was?.height !== r?.height) {
-        own.places.push({ at: Date.now(), r });
-        stood.set(el, own);
-      }
-      if (own.places.length > PLACES_KEPT) {
-        own.places.shift();
-        own.cut = true;
+        places.push({ at: Date.now(), not_at: was === null ? scans[0] : Infinity, r });
+        stood.set(el, places.slice(-PLACES_KEPT));
       }
     }
-    if (stood.size > ELEMENTS_KEPT) {
-      const gone = [...stood].find(([el]) => !now.has(el));
-      gone !== undefined && stood.delete(gone[0]);
-    }
+    [...stood.keys()].filter((el) => !now.has(el)).slice(0, Math.max(0, stood.size - ELEMENTS_KEPT)).forEach((el) => stood.delete(el));
     Date.now() < until && requestAnimationFrame(record);
   };
   const at_point = ({ x, y }: Point): Element | null => {
@@ -244,7 +239,8 @@ function injected(): World {
       if (text.length < 1500 && APPROVE.test(text)) {
         needs.push({ kind: "approval", rect: drawn_in(document.body) });
       }
-      touch = [...all(TOUCH).filter(seen), ...drawn.flatMap((el) => [...el.querySelectorAll("*")])].slice(0, 400);
+      touch = [...all(TOUCH).filter(seen), ...drawn.flatMap((el) => [...el.querySelectorAll("*")])].slice(0, TOUCH_MOST);
+      scans = [scans[1], Date.now()];
       const near = marked !== null && marked.isConnected && seen(marked) ? rect(marked.getBoundingClientRect()) : null;
       group ??= marked;
       const with_password = passwords.length > 0;
@@ -265,25 +261,40 @@ function injected(): World {
       if (performance.timeOrigin > seen_at) {
         return null;
       }
-      const under_by = (place: (own: Stood) => DOMRect | null | undefined) => [...stood].flatMap(([el, own]): Array<[Element, DOMRect]> => {
-        const r = place(own) ?? null;
-        return r !== null && x >= r.left && x <= r.right && y >= r.top && y <= r.bottom ? [[el, r]] : [];
-      }).sort(([, a], [, b]) => a.width * a.height - b.width * b.height).at(0);
-      const came_later = ({ places }: Stood) => places[0].at > seen_at;
+      const contains = (r: DOMRect | null | undefined): r is DOMRect => r !== null && r !== undefined && x >= r.left && x <= r.right && y >= r.top && y <= r.bottom;
+      const place_then = (places: Place[]) => places.findLast((p) => p.at <= seen_at)?.r;
       // what is new on a page is drawn before a scan knows it
-      const under = under_by(({ places }) => places.findLast((p) => p.at <= seen_at)?.r) ?? under_by((own) => (came_later(own) && !own.cut ? own.places[0].r : null));
-      if (under === undefined) {
-        const over = at_point({ x, y });
-        return [...stood].some(([el, own]) => own.cut && came_later(own) && holds(el, over)) ? null : { x, y, frame: false };
+      const place_maybe = (places: Place[]) => places.find((p) => p.at > seen_at && p.not_at < seen_at)?.r;
+      const under_by = (place: (places: Place[]) => DOMRect | null | undefined) => [...stood].flatMap(([el, places]): Array<[Element, DOMRect]> => {
+        const r = place(places);
+        return contains(r) ? [[el, r]] : [];
+      }).sort(([, a], [, b]) => a.width * a.height - b.width * b.height).at(0);
+      const was_elsewhere = (el: Element): boolean => {
+        const places = stood.get(el);
+        return places === undefined ? touch.length < TOUCH_MOST && scans[1] > seen_at : !contains(place_then(places)) && !contains(place_maybe(places));
+      };
+      const [el, was] = under_by(place_then) ?? under_by(place_maybe) ?? [null, null];
+      let to = { x, y };
+      if (el !== null) {
+        const now = el.getBoundingClientRect();
+        if (!el.isConnected || now.width === 0 || now.height === 0) {
+          return null;
+        }
+        to = { x: now.x + ((x - was.x) * now.width) / was.width, y: now.y + ((y - was.y) * now.height) / was.height };
       }
-      const [el, was] = under;
-      const now = el.getBoundingClientRect();
-      if (!el.isConnected || now.width === 0 || now.height === 0) {
+      const over = at_point(to);
+      if (over === null || el instanceof HTMLLabelElement && el.control === over) {
+        return { ...to, frame: false };
+      }
+      if (el !== null && !holds(el, over) && !holds(over, el)) {
         return null;
       }
-      const to = { x: now.x + ((x - was.x) * now.width) / was.width, y: now.y + ((y - was.y) * now.height) / was.height };
-      const over = at_point(to);
-      return over === null || holds(el, over) || holds(over, el) || (el instanceof HTMLLabelElement && el.control === over) ? { ...to, frame: el instanceof HTMLIFrameElement } : null;
+      for (let at: Element | null = over; at !== null && (el === null || !holds(at, el)); at = up(at)) {
+        if (at.matches(TOUCH) && was_elsewhere(at)) {
+          return null;
+        }
+      }
+      return { ...to, frame: el instanceof HTMLIFrameElement };
     },
 
     watch: (ms) => {
@@ -334,10 +345,13 @@ function injected(): World {
     typed_in: () => {
       watch_focus();
       const el = active();
-      if (!document.hasFocus() || el === null || el === document.body || el === document.documentElement || el instanceof HTMLIFrameElement) {
+      if (!document.hasFocus() || el === null || el instanceof HTMLIFrameElement) {
         return null;
       }
-      return { key: key_of(el), since: focused_at, full: el instanceof HTMLInputElement && el.value.length === el.maxLength, field: el.matches(FIELD) };
+      const field = el.matches(FIELD);
+      // one that can't have the focus itself has a closed component in it that does
+      const inert = !field && !el.localName.includes("-") && (el.hasAttribute("tabindex") || (el instanceof HTMLElement && el.tabIndex >= 0));
+      return { key: key_of(el), since: focused_at, rect: rect(el.getBoundingClientRect()), full: el instanceof HTMLInputElement && el.value.length === el.maxLength, field, inert };
     },
 
     fill: (key, origin, value, user) => {

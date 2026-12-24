@@ -533,7 +533,7 @@ test.concurrent("what is typed for a field that is gone lands in no other, howev
   expect(site.did).toEqual(["Ann 419283 x"]);
 });
 
-for (const [how, what] of [["plain", "by itself"], ["shadow", "by itself, within a component of its own"], ["scrolled", "by itself, though the person has scrolled since"], ["enter", "in answer to an Enter"], ["far", "by itself, to one the card doesn't show"], ["closed", "by itself, to one in a closed component the card doesn't show"]] as const) {
+for (const [how, what] of [["plain", "by itself"], ["shadow", "by itself, within a component of its own"], ["scrolled", "by itself, though the person has scrolled since"], ["enter", "in answer to an Enter"], ["far", "by itself, to one the card doesn't show"], ["closed", "by itself, to one in a closed component the card doesn't show"], ["framed", "by itself, to rich text in a frame the card doesn't show"]] as const) {
   test.concurrent("the rest of a password lands in no other field once the page has moved its focus there " + what, async () => {
     const { b, site } = await joining("/leaves?how=" + how);
     const [n, { key }] = [b.n(), b.spot("Password")];
@@ -571,6 +571,75 @@ test.concurrent("a password lands in no field that took its place after the pict
   b.input_on(n, { $: "tap", x: x + w / 2, y: y + h / 2, run: "2", spot: email }, ...letters("2", email, "ter2"));
   await Bun.sleep(400);
   expect(site.did.at(-1)).toBe("|Hun|");
+});
+
+test.concurrent("a password lands in no other field, though its page went to it and back between two letters", async () => {
+  const { b, site } = await joining("/leaves?how=knows");
+  const { key } = b.spot("Email");
+  b.input(...letters("1", key, "a"), { $: "key", key: "Enter", run: "1", spot: key });
+  await until("the password asked for", () => b.spot("Password").focused);
+  await b.sees();
+  const n = b.n();
+  await until("the focus back", () => b.spot("Email").focused);
+  b.input_on(n, ...letters("1", b.spot("Password").key, "Hunter2"));
+  await until("the card to say so", () => JSON.stringify(b.card()).includes("What you type now goes nowhere. Choose a field to go on."));
+  await Bun.sleep(300);
+  expect(site.did.at(-1)).toBe("a||");
+});
+
+test.concurrent("a code lands in no field that took its place after the picture, though the card names it already", async () => {
+  const { b, site } = await joining("/leaves?how=starts");
+  const [n, { key }] = [b.n(), b.spot("Code")];
+  b.input(...letters("1", key, "K7"));
+  await until("another field in its place", () => b.live().spots.some((s) => s.label === "Email" && s.focused && b.live().spots.length === 3));
+  await b.sees();
+  b.input_on(n, ...letters("1", b.spot("Email").key, "QXPB"));
+  await until("the card to say so", () => JSON.stringify(b.card()).includes("What you type now goes nowhere. Choose a field to go on."));
+  await Bun.sleep(300);
+  expect(site.did.at(-1)).toBe("|K7|");
+});
+
+for (const [how, keys, sent] of [["heading", [{ $: "key", key: "Tab" }, { $: "text", text: "x" }], "|x"], ["date", [...Array.from("01022003", (text) => ({ $: "text", text }) as const), { $: "key", key: "Tab" }, { $: "key", key: "Tab" }, { $: "text", text: "x" }], "2003-01-02|x"]] as const) {
+  test.concurrent("typing goes on from a " + how + " the page put its focus on, as in any browser", async () => {
+    const { b, site } = await joining("/focuses?how=" + how);
+    const { key: spot } = b.spot("Name");
+    const type = (...all: Array<{ $: "text"; text: string } | { $: "key"; key: string }>) => b.input(...all.map((x) => ({ ...x, run: "1", spot })));
+    type({ $: "text", text: "Ann" }, { $: "key", key: "Enter" });
+    await until("the password asked for", () => b.live().spots.some((s) => s.label === "Password"));
+    await b.sees();
+    keys.forEach((x) => type(x));
+    type({ $: "key", key: "Enter" });
+    await until("the form sent", () => site.did.length > 0);
+    expect(site.did).toEqual([sent]);
+  });
+}
+
+test.concurrent("what is done on the picture of a tab that has closed does nothing to the page behind it", async () => {
+  const { b, site } = await joining("/opens");
+  const { x, y, w, h } = b.spot("Password");
+  b.input({ $: "tap", x: x + w / 2, y: y + h + 36 / b.live().height });
+  await until("the other tab", () => b.live().spots.some((s) => s.label === "Pass phrase"));
+  await b.sees();
+  const [n, { key }] = [b.n(), b.spot("Pass phrase")];
+  b.input(...letters("2", key, "Hun"));
+  await until("the page behind", () => b.live().spots.some((s) => s.label === "Email" && s.focused));
+  b.input_on(n, ...letters("2", key, "ter2"), ...letters("3", b.spot("Email").key, "ter2"), { $: "tap", x: 0.01, y: 0.01 });
+  await until("the card to say so", () => JSON.stringify(b.card()).includes("What you type now goes nowhere. Choose a field to go on."));
+  await Bun.sleep(300);
+  expect(site.did).toEqual([]);
+});
+
+test.concurrent("a tap on plain text presses no button that came there after the picture", async () => {
+  const { b, site } = await joining("/terms");
+  b.act("full");
+  await until("the full page", () => b.live().height === 640);
+  await b.sees();
+  const n = b.n();
+  b.input(...letters("1", b.spot("Password").key, "x"));
+  await Bun.sleep(1500);
+  b.input_on(n, { $: "tap", x: 0.5, y: 0.97 });
+  await Bun.sleep(400);
+  expect(site.did).toEqual([]);
 });
 
 test.concurrent("a button on a picture that stands still is pressed, whatever moves elsewhere on the page", async () => {

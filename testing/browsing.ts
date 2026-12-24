@@ -59,17 +59,28 @@ export function pages() {
           const how = url.searchParams.get("how") ?? "";
           const chat = "<div id=chat style='position:fixed;right:4px;bottom:4px;width:120px'></div>";
           const says = (said: string) => "setInterval(()=>fetch('/did?tap='+" + said + "),100);";
+          const code = "<label>Email<input id=e></label><label>Code<input id=p autocomplete=one-time-code></label>";
           const [body, script] = {
             shadow: ["<div id=h></div>", "h.attachShadow({mode:'open'}).innerHTML=" + JSON.stringify(form) + ";const [e,p]=h.shadowRoot.querySelectorAll('input');later(()=>e.focus())"],
             enter: [form, "p.onkeydown=(ev)=>{ev.key==='Enter'&&setTimeout(()=>e.focus(),300)}"],
             far: [form + chat, "chat.innerHTML='<input id=far aria-label=Chat>';later(()=>far.focus())"],
             closed: [form + chat, "const root=chat.attachShadow({mode:'closed'});root.innerHTML='<input>';window.far=root.firstChild;later(()=>far.focus())"],
             swaps: [form, "later(()=>{const was=p.value;document.forms[0].innerHTML='<label>Name<input></label><label>Email<input id=e></label><label>Password<input id=p type=password></label>';p.value=was;e.focus()})"],
+            starts: ["<form onsubmit='return false'>" + code + "</form>", "later(()=>{const was=p.value;document.forms[0].innerHTML=" + JSON.stringify("<label>Name<input></label>" + code) + ";p.value=was;e.focus()})"],
+            framed: [form + chat, "chat.innerHTML='<iframe id=r style=\"width:100px;height:40px\"></iframe>';r.srcdoc='<body contenteditable></body>';window.far={get value(){return r.contentDocument.body.textContent}};later(()=>r.contentDocument.body.focus())"],
+            knows: [form, "e.onkeydown=(ev)=>{if(ev.key==='Enter'){setTimeout(()=>p.focus(),100);setTimeout(()=>e.focus(),1500)}}"],
             checks: [form, "e.onblur=()=>{e.onblur=null;setTimeout(()=>e.focus(),500)}"],
           }[how] ?? [form, "later(()=>e.focus())"];
-          return PAGE("Leaves", body + "<script>const later=(go)=>queueMicrotask(()=>{(window.h?.shadowRoot??document).querySelector('[type=password]').addEventListener('input',()=>setTimeout(go,1500),{once:true})});" + script + ";" + says(how === "shadow" ? "[e.value,p.value,''].join('|')" : "[window.e.value,window.p.value,window.far?.value].join('|')") + "</script>");
+          return PAGE("Leaves", body + "<script>const later=(go)=>queueMicrotask(()=>{(window.h?.shadowRoot??document).querySelectorAll('input')[1].addEventListener('input',()=>setTimeout(go,1500),{once:true})});" + script + ";" + says(how === "shadow" ? "[e.value,p.value,''].join('|')" : "[window.e.value,window.p.value,window.far?.value].join('|')") + "</script>");
         }
         case "/strip": return PAGE("Strip", "<form onsubmit='return false'><label>PIN<input></label><button type=button onclick=\"fetch('/did?tap=pressed')\">Send it by mail</button></form><div style='height:900px'></div><p id=strip style='position:relative'><a href=/home>Partner</a></p><script>let at=0;const go=()=>{strip.style.left=(at=(at+1)%300)+'px';requestAnimationFrame(go)};go()</script>");
+        case "/focuses": {
+          const [heading, field] = url.searchParams.get("how") === "date" ? ["<h1>Born</h1>", "<label>Born<input type=date id=to></label>"] : ["<h1 id=to tabindex=-1>Go on</h1>", ""];
+          return PAGE("Focuses", "<div id=all><form onsubmit='return false'><label>Name<input id=n></label><label>PIN<input></label></form></div><script>n.onkeydown=(ev)=>{ev.key==='Enter'&&setTimeout(()=>{all.innerHTML=" + JSON.stringify(heading + "<div style='height:60px'></div><form>" + field + "<label>Password<input id=p type=password></label><button>Join</button></form>") + ";document.forms[0].onsubmit=(e)=>{e.preventDefault();fetch('/did?tap='+[to.value,p.value].join('|'))};to.focus()},1500)}</script>");
+        }
+        case "/opens": return PAGE("Opens", "<form onsubmit='return false'><label>Email<input id=e autofocus></label><label>Password<input type=password></label><button onmousedown='event.preventDefault()' onclick=\"window.open('/opened')\">Go on elsewhere</button></form><button style='position:fixed;inset:0;height:100%;margin:0;z-index:-1' onclick=\"fetch('/did?tap=deleted')\">Delete it all</button><script>e.oninput=()=>fetch('/did?tap='+e.value)</script>");
+        case "/opened": return PAGE("Opened", "<form onsubmit='return false'><label>Pass phrase<input id=p type=password></label></form><script>p.oninput=()=>{p.oninput=null;setTimeout(close,1200)}</script>");
+        case "/terms": return PAGE("Terms", "<form><label>Password<input id=p type=password></label></form><div id=terms style='position:fixed;left:0;right:0;bottom:0;height:80px'>Read our terms</div><script>p.oninput=()=>setTimeout(()=>{terms.outerHTML=\"<button style='position:fixed;left:0;bottom:0;height:80px;margin:0' onclick=\\\"fetch('/did?tap=deleted')\\\">Delete it all</button>\"},500)</script>");
         case "/goes-on": return PAGE("Goes on", "<form onsubmit=\"event.preventDefault();fetch('/did?tap='+[n.value,s.value,p.value].join('|'))\"><label>Name<input id=n oninput='this.value.length>2&&s.focus()'></label><label>Street<input id=s></label><label>Password<input id=p type=password></label><button>Join</button></form>");
         case "/off": return PAGE("Off", "<form onsubmit=\"event.preventDefault();fetch('/did?tap='+n.value+'|'+p.value)\"><label>Name<input id=n></label><label>Password<input id=p type=password></label><button>Join</button></form><script>fetch('/slow').then(()=>{n.disabled=true;p.focus()})</script>");
         case "/slider": return PAGE("Check", SLIDER);

@@ -1,7 +1,7 @@
 import type { Card, Input } from "../../protocol/extension.ts";
 import { Passwords } from "./passwords.ts";
 import { brief, hide, hide_code, masked, URL_MOST } from "./secrets.ts";
-import { cast, frames_of, has, inside, keep_signed_in, key_in, look, placed, remember, send, top_of, type Look, type Owner, type Placed } from "./tabs.ts";
+import { cast, frames_of, has, inside, keep_signed_in, key_in, look, placed, remember, send, top_of, type Frame, type Look, type Owner, type Placed } from "./tabs.ts";
 import { log, request, send as say } from "./wire.ts";
 import type { Focus, Kind, Point, Rect } from "./world.ts";
 
@@ -11,7 +11,11 @@ type Secret = "password" | "code" | null;
 
 type Draft = { value: string; secret: Secret; editing: boolean };
 
-type Run = { id: string | undefined; field: string | undefined; lost: boolean };
+type Run = { id: string | undefined; lost: boolean };
+
+type Focused = Focus & { frame: Frame };
+
+type Picture = { session: string; region: Rect; at: number; replaced: boolean };
 
 type Drawn = { data: string; at: number; region: Rect; ack: () => void };
 
@@ -27,6 +31,7 @@ const FRAMES_KEPT = 1000;
 const ANSWERS_MS = 1000;
 const DID_KEPT = 500;
 const MOVE_MS = 200;
+const DRAWN_MS = 150;
 
 const CODE = /^([a-z]{1,3}[- ]?)?\d([- ]?\d){4,9}$/i;
 
@@ -93,17 +98,22 @@ export class Hand {
   private question: { message: string; alert: boolean; answer: (yes: boolean) => void } | null = null;
 
   private n = 0;
-  private readonly shown = new Map<number, { region: Rect; at: number; replaced: boolean }>();
+  private readonly shown = new Map<number, Picture>();
   private held: Drawn | null = null;
   private wanted = false;
   private watched = 0;
 
   private inputs: Promise<unknown> = Promise.resolve();
   private drag: { by: Point; from: string | undefined } | null = null;
-  private run: Run = { id: undefined, field: undefined, lost: false };
+  private run: Run = { id: undefined, lost: false };
+  // where the page's focus is as far as the user knows
+  private user_at: Focused | null = null;
   private readonly field_by_run = new Map<string, string>();
   private run_seen: string | undefined;
-  private readonly known = new Map<string, { since: number; password: boolean }>();
+  private not_here = new Map<string, number>();
+  private looked = 0;
+  private readonly secrets = new Set<string>();
+  private in_secret = 0;
   private just_did: number[] = [];
   private pressing = false;
   private presses = 0;
@@ -147,6 +157,7 @@ export class Hand {
     const { tab } = this.owner;
     const { presses } = this;
     const run_seen = this.run.lost ? undefined : this.run.id;
+    const began = Date.now();
     const seen = tab === null || this.over || this.asked() ? null : await look(tab);
     if (this.seen !== null && this.asked()) {
       return await this.show(this.seen);
@@ -162,9 +173,9 @@ export class Hand {
     }
     if (tab.session !== this.session) {
       await this.leave();
-      [this.session, this.region, this.natural, this.narrow, this.wide, this.cropped] = [tab.session, null, null, false, false, 0];
+      [this.session, this.region, this.natural, this.narrow, this.wide, this.cropped, this.drag] = [tab.session, null, null, false, false, 0, null];
     }
-    this.knows(seen);
+    this.knows(seen, began);
     this.saw_all_typed(presses) && this.notice(seen);
     frames_of(tab).forEach((frame) => void inside(frame, "watch", 2 * UNSEEN_MS).catch(() => {}));
     const left = { need: seen.need !== null, marked: seen.marked !== null, page: true }[this.until];
@@ -319,7 +330,7 @@ export class Hand {
       return;
     }
     const { data, region, at, ack } = this.held;
-    this.shown.set(++this.n, { region, at, replaced: false });
+    this.shown.set(++this.n, { session: this.session, region, at, replaced: false });
     this.shown.delete(this.n - FRAMES_KEPT);
     say({ $: "frame", card: this.key, n: this.n, type: "image/jpeg", data });
     [this.held, this.wanted] = [null, false];
@@ -367,7 +378,7 @@ export class Hand {
   starts_over(): void {
     this.settle();
     this.field_by_run.clear();
-    [this.run, this.run_seen, this.again, this.session, this.held, this.put.at] = [{ ...this.run, lost: true }, undefined, true, "", null, 0];
+    [this.run, this.user_at, this.run_seen, this.again, this.session, this.held, this.put.at] = [{ ...this.run, lost: true }, null, undefined, true, "", null, 0];
     this.seen === null || void this.show(this.seen);
   }
 
@@ -430,7 +441,7 @@ export class Hand {
       return;
     }
     const mouse = (type: string, at: Point, more: object = {}) => send(tab.session, "Input.dispatchMouseEvent", { type, ...at, button: "left", clickCount: 1, ...more });
-    const drawn = this.shown.get(n);
+    const drawn = this.picture(n);
     if (input.$ === "drag" && input.at !== "down") {
       if (this.drag !== null && drawn !== undefined) {
         const at = { x: drawn.region.x + input.x * drawn.region.w + this.drag.by.x, y: drawn.region.y + input.y * drawn.region.h + this.drag.by.y };
@@ -453,13 +464,13 @@ export class Hand {
     const at = drawn === undefined ? null : await this.now_at(drawn, input);
     if (at === null || drawn === undefined) {
       if (input.$ === "tap") {
-        await this.leave_run();
-        this.run = { id: input.run, field: input.spot, lost: input.spot === undefined || this.came_after(input.spot, n) || !(await this.put_in(input.spot)) };
+        this.leave_run();
+        this.run = { id: input.run, lost: input.spot === undefined || this.came_after(input.spot, n) || !(await this.put_in(input.spot)) };
       }
       return;
     }
     await this.typing_ends();
-    await this.leave_run();
+    this.leave_run();
     const from = (await this.field_in_focus())?.key;
     const since = Date.now();
     void mouse("mouseMoved", at, { button: "none" }).catch(() => {});
@@ -470,13 +481,14 @@ export class Hand {
     } else {
       void down.catch(() => {});
       await mouse("mouseReleased", at);
-      const into = await this.field_in_focus();
-      const landed = input.spot === undefined || (into !== null && (into.since >= since || into.key === input.spot)) || await this.put_in(input.spot);
-      this.run = { id: input.run, field: input.spot, lost: !landed };
+      const into = await this.focus();
+      const landed = into !== null && (into.since >= since || into.key === input.spot);
+      this.user_at = landed ? into : this.user_at;
+      this.run = { id: input.run, lost: input.spot !== undefined && !(landed && into.field) && !(await this.put_in(input.spot)) };
     }
   }
 
-  private async now_at({ region, at }: { region: Rect; at: number }, { x, y }: Point): Promise<Point | null> {
+  private async now_at({ region, at }: Picture, { x, y }: Point): Promise<Point | null> {
     const { tab } = this.owner;
     const top = tab === null ? undefined : top_of(tab);
     if (tab === null || top === undefined) {
@@ -495,16 +507,21 @@ export class Hand {
     return deep === null ? null : { x: deep.x + inner.rect.x, y: deep.y + inner.rect.y };
   }
 
-  private async focus(): Promise<Focus | null> {
+  private picture(n: number): Picture | undefined {
+    const drawn = this.shown.get(n);
+    return drawn?.session === this.owner.tab?.session ? drawn : undefined;
+  }
+
+  private async focus(): Promise<Focused | null> {
     const { tab } = this.owner;
     const all = await Promise.all((tab === null ? [] : frames_of(tab)).map(async (frame) => {
       const into = await inside(frame, "typed_in").catch(() => null);
-      return into === null ? null : { ...into, key: key_in(frame, into.key) };
+      return into === null ? null : { ...into, key: key_in(frame, into.key), frame };
     }));
     return all.find((into) => into !== null) ?? null;
   }
 
-  private async field_in_focus(): Promise<Focus | null> {
+  private async field_in_focus(): Promise<Focused | null> {
     const into = await this.focus();
     return into?.field === true ? into : null;
   }
@@ -512,66 +529,82 @@ export class Hand {
   private async put_in(spot: string): Promise<boolean> {
     const { tab } = this.owner;
     const frame = tab === null ? undefined : frames_of(tab).find((f) => spot.startsWith(key_in(f, "")));
-    return frame !== undefined && await inside(frame, "aim", spot.slice(key_in(frame, "").length)).catch(() => false);
+    if (frame === undefined || !(await inside(frame, "aim", spot.slice(key_in(frame, "").length)).catch(() => false))) {
+      return false;
+    }
+    this.user_at = await this.focus() ?? this.user_at;
+    return true;
   }
 
-  private async leave_run(): Promise<void> {
-    const { id, lost } = this.run;
-    const into = id === undefined || lost ? null : await this.field_in_focus();
-    if (id !== undefined && into !== null) {
-      this.field_by_run.set(id, into.key);
+  private leave_run(): void {
+    const { run: { id, lost }, user_at } = this;
+    if (id !== undefined && !lost && user_at?.field === true) {
+      this.field_by_run.set(id, user_at.key);
     }
   }
 
   private async in_run(id: string | undefined, spot: string | undefined, n: number): Promise<boolean> {
     if (id === undefined || id !== this.run.id) {
-      await this.leave_run();
+      this.leave_run();
       const left_in = id === undefined ? undefined : this.field_by_run.get(id);
       const to = left_in ?? spot;
-      this.run = { id, field: to, lost: to !== undefined && ((left_in === undefined && this.came_after(to, n)) || !(await this.put_in(to))) };
+      this.run = { id, lost: to !== undefined && ((left_in === undefined && this.came_after(to, n)) || !(await this.put_in(to))) };
     }
     return !this.run.lost;
   }
 
-  private async typed_field(into: Focus | null): Promise<Placed | undefined> {
+  private async typed_field(into: Focused | null): Promise<Placed | undefined> {
     const { tab } = this.owner;
     const known = this.seen?.fields.find((f) => f.key === into?.key);
     if (known !== undefined || tab === null || into?.field !== true) {
       return known;
     }
+    const began = Date.now();
     const seen = await look(tab);
     if (seen !== null) {
-      this.knows(seen);
+      this.knows(seen, began);
       this.notice(seen);
     }
     return seen?.fields.find((f) => f.key === into.key);
   }
 
-  private knows({ fields }: Look): void {
-    for (const { key, kind } of fields) {
-      const { since, password } = this.known.get(key) ?? { since: Date.now(), password: false };
-      this.known.set(key, { since, password: password || kind === "password" });
-    }
+  private knows({ fields }: Look, began: number): void {
+    this.not_here = new Map(fields.map(({ key }) => [key, this.not_here.get(key) ?? this.looked]));
+    this.looked = began;
+    fields.forEach((f) => f.secret && this.secrets.add(f.key));
+    this.in_secret = fields.some((f) => f.secret && f.focused) ? Date.now() : this.in_secret;
   }
 
   private came_after(spot: string, n: number): boolean {
-    const drawn = this.shown.get(n);
-    return drawn === undefined || (drawn.replaced && (this.known.get(spot)?.since ?? 0) > drawn.at);
+    const drawn = this.picture(n);
+    return drawn === undefined || (this.not_here.get(spot) ?? Infinity) > drawn.at;
   }
 
-  private moved_unseen({ key, since, field: is_field }: Focus, field: Placed | undefined, n: number, spot: string | undefined): boolean {
-    const { field: from } = this.run;
-    if (key === from) {
+  private async user_knows(into: Focused, to_secret: boolean, n: number, input: Extract<Input, { $: "text" | "key" }>): Promise<boolean> {
+    const { user_at } = this;
+    const drawn = this.picture(n);
+    if (drawn === undefined) {
       return false;
     }
-    const leaves_password = from !== undefined && this.known.get(from)?.password === true && field?.kind !== "password";
-    if (!leaves_password && (key === spot || this.just_did.some((at) => since >= at && since <= at + ANSWERS_MS))) {
-      return false;
+    if (into.key === user_at?.key && into.since === user_at.since) {
+      return true;
     }
-    const drawn = this.shown.get(n);
-    const shows_it = drawn !== undefined && (since <= drawn.at || !drawn.replaced);
-    const in_view = is_field ? field !== undefined && drawn !== undefined && has(drawn.region, { x: field.rect.x + field.rect.w / 2, y: field.rect.y + field.rect.h / 2 }) : from === undefined;
-    return !(shows_it && in_view);
+    const answers = (at: number) => into.since >= at && into.since <= at + ANSWERS_MS;
+    if (to_secret ? this.just_did.some(answers) : !(user_at !== null && this.secrets.has(user_at.key)) && this.just_did.some((at) => answers(at) && this.in_secret < at)) {
+      return true;
+    }
+    if (into.since > drawn.at) {
+      await Bun.sleep(Math.max(0, into.since + DRAWN_MS - Date.now()));
+      if (drawn.replaced) {
+        return false;
+      }
+    }
+    if (into.inert && input.$ === "key" && input.key.endsWith("Tab")) {
+      return true;
+    }
+    const at = await placed(into.frame);
+    const { x, y, w, h } = into.rect;
+    return at !== null && has(drawn.region, { x: at.x + x + w / 2, y: at.y + y + h / 2 });
   }
 
   private async type(session: string, n: number, input: Extract<Input, { $: "text" | "key" }>): Promise<void> {
@@ -580,11 +613,11 @@ export class Hand {
     }
     const into = await this.focus();
     const field = await this.typed_field(into);
-    if (into !== null && this.moved_unseen(into, field, n, input.spot)) {
+    if (into !== null && !(await this.user_knows(into, field?.secret === true, n, input))) {
       this.run.lost = true;
       return;
     }
-    this.run.field = into?.key ?? this.run.field;
+    this.user_at = into ?? this.user_at;
     const letters = input.$ === "text" ? Array.from(input.text) : [];
     if (letters.length > 1 && field?.may_move_on === true) {
       for (const text of letters) {
@@ -596,16 +629,16 @@ export class Hand {
     this.does();
     this.draft(field, input);
     try {
-      await this.press(field?.frame.session ?? session, input);
+      await this.press(into?.frame.session ?? session, input);
     } finally {
       this.pressing = false;
       this.presses++;
     }
     const now = input.$ === "text" && field !== undefined ? await this.page_moves(field) : input.$ === "key" && input.key.endsWith("Tab") ? await this.focus() : null;
-    this.run.field = now?.key ?? this.run.field;
+    this.user_at = now ?? this.user_at;
   }
 
-  private async page_moves({ key, may_move_on }: Placed): Promise<Focus | null> {
+  private async page_moves({ key, may_move_on }: Placed): Promise<Focused | null> {
     const till = Date.now() + MOVE_MS;
     let into = await this.focus();
     while (into?.key === key && (may_move_on || into.full) && Date.now() < till) {
