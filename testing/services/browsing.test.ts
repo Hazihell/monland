@@ -1791,6 +1791,29 @@ test.concurrent("a field goes by the hint in it too, and a match inside a block 
   expect((await b.call("read", { find: "week" })).text).toMatch(/- button \[ref=e\d+\] hint="in:Our talk of the week"/);
 });
 
+test.concurrent("words beside a nameless button press nothing: they give its ref, and the answer says what it stood beside", async () => {
+  const site = pages();
+  await using b = await Browser.up();
+  await b.call("open", { url: site.at + "/invoices" });
+  const { text, fail } = await b.call("click", { on: "Invoice 7" });
+  expect([fail, site.did]).toEqual([true, []]);
+  expect(text).toContain('No field, button or link has the words "Invoice 7".');
+  const [, ref] = /- button \[ref=(e\d+)\] hint="in:Invoice 7/.exec(text) ?? [];
+  expect((await b.call("click", { on: ref })).text).toStartWith('Clicked the button beside "Invoice 7 12 euro".');
+  await until("the button pressed", () => site.did.includes("bin"));
+  expect((await b.call("type", { fields: { Email: "ann@example.com" } })).text).toContain('2 things have the words "Email": say which by its ref.');
+});
+
+test.concurrent("a page that stays empty is waited for once, and an address with a captcha's name in it makes no page empty", async () => {
+  const site = pages();
+  await using b = await Browser.up();
+  await b.call("open", { url: site.at + "/nothing" });
+  const began = Date.now();
+  expect((await b.call("read")).text).toContain("The page shows nothing yet.");
+  expect((await b.call("open", { url: site.at + "/home?from=funcaptcha" })).text).toBe(site.at + '/home?from=funcaptcha "Home"');
+  expect(Date.now() - began).toBeLessThan(5000);
+}, 40000);
+
 test.concurrent("a script that finds nothing on a page with a clock says that it isn't there", async () => {
   const site = pages();
   await using b = await Browser.up();

@@ -38,8 +38,11 @@ export async function shown({ tab }: Owner): Promise<Shown | null> {
   if (tab === null || seen === null) {
     return null;
   }
-  const all = await Promise.all(frames_of(tab).map((frame) => evaluated(frame, "(" + said.toString() + ")()").then((part) => part as Part, () => null)));
-  const parts = all.flatMap((part) => (part === null || CAPTCHA.test(part.url) ? [] : [part]));
+  const all = await Promise.all(frames_of(tab).map(async (frame) => {
+    const part = await evaluated(frame, "(" + said.toString() + ")()").then((x) => x as Part, () => null);
+    return part === null || (frame !== top_of(tab) && CAPTCHA.test(part.url)) ? [] : [part];
+  }));
+  const parts = all.flat();
   const of = (key: "text" | "over" | "main" | "side") => parts.map((part) => part[key]).join("\n");
   return { at, seen, top: top_of(tab), text: of("text"), over: of("over"), main: of("main"), side: of("side"), blank: /^https?:/.test(seen.url) && parts.every((part) => !part.drawn && part.text.trim() === "") };
 }
@@ -60,9 +63,10 @@ export async function after(owner: Owner, before: Shown | null, wait: number): P
     since = still(next) === still(now) && next?.top === now?.top ? since : Date.now();
     now = next;
     const took = Date.now() - began;
+    const blank_for = before === null && now !== null ? Date.now() - now.seen.came_at : took;
     const [left, moved] = [now?.top !== before?.top, still(now) !== still(before)];
     const drawn = now !== null && !now.blank && (waited_for(now.seen, began) || Date.now() - since > STANDS_MS);
-    const [there, asks] = [took > (now !== null && now.seen.status >= 400 ? STANDS_MS : COMES_MS) || drawn, [...owner.tab?.asks.values() ?? []].some((at) => at >= (before?.at ?? began))];
+    const [there, asks] = [blank_for > (now !== null && now.seen.status >= 400 ? STANDS_MS : COMES_MS) || drawn, [...owner.tab?.asks.values() ?? []].some((at) => at >= (before?.at ?? began))];
     if (owner.tab === null || (there && (left || took > MOVES_MS || (Date.now() - since >= CALM_MS && !asks && (moved || took >= wait || Downloads.began(owner, before?.at ?? began)))))) {
       return now;
     }

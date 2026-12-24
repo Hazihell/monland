@@ -130,8 +130,9 @@ function innermost(all: Thing[]): Thing[] {
   return all.filter((t) => !all.some((other) => other.blocks.includes(t.ref)));
 }
 
-export function said_of({ role, name }: Thing): string {
-  return (role === "generic" ? "" : "the " + role + " ") + JSON.stringify(name.slice(0, NAME_MOST));
+export function said_of({ role, name, near }: Thing): string {
+  const beside = name === "" && near !== "";
+  return (role === "generic" ? "" : "the " + role + " ") + (beside ? "beside " : "") + JSON.stringify((beside ? near : name).slice(0, NAME_MOST));
 }
 
 export class Unclear extends Error {
@@ -147,9 +148,7 @@ function pick(all: Thing[], on: string, fields: boolean): Thing | Unclear {
   const some = all.filter((t) => !t.part && (fields ? FIELDS.test(t.role) || /\[contenteditable\]/.test(t.line) : !NOT_PRESSED.test(t.role)));
   const fit = [
     innermost(some.filter((t) => plain(t.name) === plain(on))),
-    some.filter((t) => plain(t.hint) === plain(on)),
     some.filter((t) => plain(t.name).includes(plain(on)) || plain(t.hint).includes(plain(on))),
-    some.filter((t) => plain(t.near).includes(plain(on))),
   ].find((these) => these.length > 0) ?? [];
   const what = fields ? "field" : "field, button or link";
   return fit.length === 1 ? fit[0]
