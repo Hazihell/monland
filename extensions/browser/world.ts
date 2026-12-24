@@ -9,7 +9,7 @@ export type Field = {
 export type Kind = "sign-in" | "code" | "captcha" | "approval";
 
 export type Scan = {
-  url: string; origin: string; title: string; ready: boolean; view: { w: number; h: number }; scroll: Point; fields: Field[];
+  url: string; origin: string; title: string; loaded: boolean; busy: boolean; view: { w: number; h: number }; scroll: Point; fields: Field[];
   needs: Array<{ kind: Kind; rect: Rect }>;
   captcha_solved: boolean;
   marked: Rect | null;
@@ -340,7 +340,7 @@ function injected(): World {
       const with_password = passwords.length > 0;
       return {
         url: location.href, origin: location.origin, title: document.title, view: { w: innerWidth, h: innerHeight }, scroll: { x: Math.round(scrollX), y: Math.round(scrollY) }, captcha_solved, needs, marked: near,
-        ready: document.readyState === "complete" && !all("[aria-busy=true],[role=progressbar],progress").some(seen),
+        loaded: document.readyState === "complete", busy: all("[aria-busy=true],[role=progressbar],progress").some(seen),
         fields: inputs.filter((el) => !(el instanceof HTMLSelectElement)).map((el): Field => {
           const [type, words] = [kind_of(el), el.getAttribute("autocomplete") ?? ""];
           const [secret, code] = [passwords.includes(el), codes.includes(el)];

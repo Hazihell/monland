@@ -1,12 +1,12 @@
+import { Downloads } from "./files.ts";
 import { masked } from "./secrets.ts";
-import { evaluated, frames_of, look, secrets_in, top_of, type Frame, type Look, type Owner } from "./tabs.ts";
+import { evaluated, frames_of, look, secrets_in, top_of, waited_for, type Frame, type Look, type Owner } from "./tabs.ts";
 
-export type Shown = { seen: Look; top: Frame | undefined; text: string };
+export type Shown = { at: number; seen: Look; top: Frame | undefined; text: string };
 
-const READY_MS = 5000;
 const MOVES_MS = 1500;
-const CALM_MS = 150;
-const LOOKS_MS = 40;
+const CALM_MS = 60;
+const LOOKS_MS = 25;
 const MOST = 600;
 
 function said(): string {
@@ -15,12 +15,13 @@ function said(): string {
 }
 
 export async function shown({ tab }: Owner): Promise<Shown | null> {
+  const at = Date.now();
   const seen = tab === null ? null : await look(tab);
   if (tab === null || seen === null) {
     return null;
   }
   const texts = await Promise.all(frames_of(tab).map((frame) => evaluated(frame, "(" + said.toString() + ")()").then(String, () => "")));
-  return { seen, top: top_of(tab), text: texts.join("\n") };
+  return { at, seen, top: top_of(tab), text: texts.join("\n") };
 }
 
 // the page once it stands still, waited for longer while nothing on it is new
@@ -33,7 +34,7 @@ export async function after(owner: Owner, before: Shown | null, wait: number): P
     now = next;
     const took = Date.now() - began;
     const [left, moved] = [now?.top !== before?.top, now?.text !== before?.text];
-    if (took > READY_MS || (now?.seen.ready === true && (left || took > MOVES_MS || (Date.now() - since >= CALM_MS && (moved || took >= wait))))) {
+    if (owner.tab === null || (waited_for(now?.seen ?? null, began) && (left || took > MOVES_MS || (Date.now() - since >= CALM_MS && (moved || took >= wait || Downloads.began(owner, before?.at ?? began)))))) {
       return now;
     }
     await Bun.sleep(LOOKS_MS);

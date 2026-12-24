@@ -25,7 +25,7 @@ export type Owner = {
 };
 
 export type Placed = Field & { frame: Frame; origin: string };
-export type Look = { url: string; title: string; ready: boolean; view: { w: number; h: number }; scroll: Point; fields: Placed[]; need: { kind: Kind; rect: Rect } | null; marked: Rect | null };
+export type Look = { url: string; title: string; loaded: boolean; ready: boolean; view: { w: number; h: number }; scroll: Point; fields: Placed[]; need: { kind: Kind; rect: Rect } | null; marked: Rect | null };
 
 const FILE = "tabs.json";
 const FORGET_MS = 30 * 24 * 3600e3;
@@ -33,7 +33,8 @@ const STEP_MS = 60e3;
 const STRAY_MS = 1000;
 const CRASHES_MS = 60e3;
 const SAID_MOST = 5;
-const READY_MS = 5000;
+const LOADED_MS = 5000;
+const BUSY_MS = 1500;
 const PHONE_MOST = 600;
 
 const KINDS: Kind[] = ["sign-in", "code", "captcha", "approval"];
@@ -237,6 +238,13 @@ async function hear(event: Event): Promise<void> {
       }
       return;
     }
+    case "Page.loadEventFired": {
+      const session = SESSIONS.get(from ?? "");
+      if (session?.parent === null) {
+        session.tab.loads = false;
+      }
+      return;
+    }
     case "Page.javascriptDialogOpening":
       asked(from ?? "", event.params);
       return;
@@ -391,7 +399,8 @@ export async function alone<T>(act: (run: (js: string, ms: number) => Promise<un
   nowhere ??= (async () => {
     const { cdp } = up();
     const { browserContextId } = await cdp.send("Target.createBrowserContext", { proxyServer: "http://127.0.0.1:1", proxyBypassList: "<-loopback>" });
-    await cdp.send("Browser.setDownloadBehavior", { behavior: "deny", browserContextId });
+    // without eventsEnabled Chrome tells of no download any more, in any tab
+    await cdp.send("Browser.setDownloadBehavior", { behavior: "deny", browserContextId, eventsEnabled: true });
     return browserContextId;
   })();
   const { id, tab } = await blank({ browserContextId: await nowhere });
@@ -560,19 +569,27 @@ export async function look(tab: Tab): Promise<Look | null> {
     const own = CAPTCHA.test(scan.url) && frame.id !== tab.target ? (UNSEEN.test(scan.url) ? [] : [{ kind: "captcha" as const, rect: at }]) : scan.needs.map(({ kind, rect }) => ({ kind, rect: frame.id === tab.target ? rect : cut({ ...rect, x: rect.x + at.x, y: rect.y + at.y }, at) }));
     return own.filter((n) => n.rect.w > 0 && n.rect.h > 0 && n.rect.x + n.rect.w + top.scroll.x > 0 && n.rect.y + n.rect.h + top.scroll.y > 0 && !(solved && n.kind === "captcha"));
   });
+  const shown = all.filter((x) => x.at !== null);
+  const loaded = !tab.loads && shown.every((x) => x.scan.loaded);
   const kind = KINDS.find((k) => needs.some((n) => n.kind === k));
   return {
-    url: top.url, title: top.title, view: top.view, scroll: top.scroll, marked: top.marked, ready: !tab.loads && all.every((x) => x.scan.ready || x.at === null),
+    url: top.url, title: top.title, view: top.view, scroll: top.scroll, marked: top.marked, loaded, ready: loaded && !shown.some((x) => x.scan.busy),
     need: kind === undefined ? null : { kind, rect: around(needs.map((n) => n.rect)) },
     fields: all.flatMap(({ frame, scan, at }) => (at === null ? [] : scan.fields.map((f): Placed => ({ ...f, key: key_in(frame, f.key), rect: { ...f.rect, x: f.rect.x + at.x, y: f.rect.y + at.y }, frame, origin: scan.origin })))),
   };
 }
 
+// a page can show that it is busy for as long as it is open
+export function waited_for(seen: Look | null, began: number): boolean {
+  const took = Date.now() - began;
+  return seen?.ready === true || (seen?.loaded === true && took > BUSY_MS) || took > LOADED_MS;
+}
+
 export async function settled(owner: Owner): Promise<Look | null> {
-  const till = Date.now() + READY_MS;
+  const began = Date.now();
   for (;;) {
     const seen = owner.tab === null ? null : await look(owner.tab);
-    if (seen?.ready === true || Date.now() > till) {
+    if (waited_for(seen, began)) {
       return seen;
     }
     await Bun.sleep(100);

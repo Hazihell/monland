@@ -32,6 +32,7 @@ type Events = {
   "Page.frameStartedLoading": { frameId: string };
   "Page.frameStoppedLoading": { frameId: string };
   "Page.javascriptDialogOpening": { type: string; message: string; defaultPrompt?: string };
+  "Page.loadEventFired": object;
   "Page.screencastFrame": { data: string; sessionId: number; metadata: { timestamp?: number; scrollOffsetX: number; scrollOffsetY: number } };
   "Page.frameAttached": { frameId: string };
   "Page.frameNavigated": { frame: { id: string } };

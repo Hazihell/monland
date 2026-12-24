@@ -1,3 +1,4 @@
+import * as path from "node:path";
 import type { ToExtension } from "../../protocol/extension.ts";
 import { program } from "./chrome.ts";
 import { asked } from "./copy.ts";
@@ -25,7 +26,7 @@ const DOWN_MS = 10e3;
 const PICKER_MS = 2000;
 const FILLS_MS = 6000;
 const CALM_MS = 1500;
-const LOOKS_MS = 250;
+const LOOKS_MS = 50;
 const WAITS_MS = 1000;
 const COMES_MS = 2000;
 const PICTURE_MOST = 8000;
@@ -136,7 +137,8 @@ async function did(owner: Owner, before: Shown | null, what: string, wait: numbe
     return { text: masked([what + " The page is closed.", ...owner.said.splice(0)].join("\n")), fail: false };
   }
   const left = before === null || now.top !== before.top || place(now.seen) !== place(before.seen);
-  const { came, went } = left ? { came: "", went: 0 } : news(before, now);
+  const { came, went } = news(before, now);
+  await Downloads.here(owner, DOWN_MS);
   const quiet = !left && came === "" && owner.said.length === 0;
   return await told(owner, now.seen, [
     ...(turned ? [quoted("It is now", now_so)] : []),
@@ -147,7 +149,7 @@ async function did(owner: Owner, before: Shown | null, what: string, wait: numbe
 
 // a page may fill in what the script looks for after it has loaded
 async function scripted(owner: Owner, script: string, lines: string[]): Promise<Out> {
-  let seen = await settled(owner);
+  let seen: Look | null = null;
   const till = Date.now() + FILLS_MS;
   let got: Awaited<ReturnType<typeof asked>> | null = null;
   for (let changed_at = Date.now(); owner.tab !== null; await Bun.sleep(LOOKS_MS)) {
@@ -248,14 +250,16 @@ const TOOLS: Record<string, (owner: Owner, input: Given, call: Call) => Promise<
     const [thing] = await picked(owner, [on]);
     const before = await shown(owner);
     const { promise: opened, resolve } = Promise.withResolvers<string | null>();
-    owner.picker = { files: given, opened: resolve };
+    owner.picker = { files: given, opened: (no) => (files.length > 0 ? resolve(no) : no === null && owner.said.push("It opened a file picker, which got nothing: click it again with files.")) };
     owner.accept = accept === true;
     const { tab } = owner;
     tab !== null && await takes_files(tab, true);
     try {
       await agent(owner, "click", raw(thing.ref));
-      const no = await Promise.race([opened, Bun.sleep(files.length > 0 ? PICKER_MS : LEAVES_MS).then(() => "no file picker opened")]);
-      files.length > 0 ? owner.said.push(no === null ? "Given to it: " + files.join(", ") : "Nothing was uploaded: " + no + ".") : no === null && owner.said.push("It opened a file picker, which got nothing: click it again with files.");
+      if (files.length > 0) {
+        const no = await Promise.race([opened, Bun.sleep(PICKER_MS).then(() => "no file picker opened")]);
+        owner.said.push(no === null ? "Given to it: " + files.map((file) => path.basename(file)).join(", ") : "Nothing was uploaded: " + no + ".");
+      }
       return await did(owner, before, "Clicked " + said_of(thing) + ".", WAITS_MS, thing);
     } finally {
       [owner.accept, owner.picker] = [false, null];

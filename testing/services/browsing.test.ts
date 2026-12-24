@@ -51,7 +51,7 @@ test.concurrent("a mon acts by words: an exact name wins, words that fit more do
   expect(await says("type", { fields: { Due: "2026-12-24", City: "Rome" }, key: "Tab" })).toEqual(['Filled in the Date "Due", the textbox "City". Pressed Tab.\nNew on the page:\n2026-12-24 Rome', false]);
   expect((await says("type", { fields: { City: "Oslo", Street: "Main" } }))[0]).toStartWith('Nothing was done. No field has the words "Street".\nOn the page:\n- Date "Due": 2026-12-24');
   expect((await says("read", { find: "city" }))[0]).toMatch(/^Found:\n- textbox "City" \[ref=e\d+\]: Rome$/);
-  expect(await says("click", { on: "Go home" })).toEqual(['Clicked the link "Go home".\n' + site.at + '/home "Home"', false]);
+  expect(await says("click", { on: "Go home" })).toEqual(['Clicked the link "Go home".\n' + site.at + '/home "Home"\nNew on the page:\nWelcome, stranger\nSign in', false]);
 });
 
 test.concurrent("a user watches a mon's tab on a folded card that notifies no one: a picture comes only when asked for, follows the mon to another tab, and the card goes with the tabs", async () => {
@@ -1503,14 +1503,14 @@ test.concurrent("a mon uploads from its own folders and this browser's downloads
   }
   expect((await b.call("click", { on: "Attach" })).text).toContain("It opened a file picker, which got nothing: click it again with files.");
   expect((await up(mine + "/photo.txt", mine + "/photo.txt")).text).toContain("Nothing was uploaded: it takes one file.");
-  expect((await up(mine + "/photo.txt")).text).toContain("Given to it: " + mine + "/photo.txt");
+  expect((await up(mine + "/photo.txt")).text).toContain("Given to it: photo.txt");
   expect((await b.call("read")).text).toContain("photo.txt: of photo.txt");
 });
 
 test.concurrent("a file a mon downloads is kept under a harmless name, can be uploaded again, and one no one asked for is not taken", async () => {
   const site = pages();
   await using b = await Browser.up();
-  await b.call("open", { url: site.at + "/files" });
+  await b.call("open", { url: site.at + "/files", script: "document.title" });
   const { text } = await b.call("click", { on: "Bill" });
   const file = /Downloaded, kept for 7 days: (.*)/.exec(text)?.[1] ?? "";
   expect(path.basename(file)).toBe("bill for you.txt");
@@ -1518,6 +1518,15 @@ test.concurrent("a file a mon downloads is kept under a harmless name, can be up
   await b.call("click", { on: "Attach", files: [file] });
   expect((await b.call("read")).text).toContain("bill for you.txt: bill of 12.50");
   expect((await b.call("open", { url: site.at + "/bill" })).text).toContain("Downloaded, kept for 7 days: ");
+});
+
+test.concurrent("a page that shows it is busy for as long as it is open doesn't hold up its mon", async () => {
+  const site = pages();
+  await using b = await Browser.up();
+  await b.call("open", { url: site.at + "/busy" });
+  const began = Date.now();
+  expect((await b.call("click", { on: "Add" })).text).toContain("Added");
+  expect(Date.now() - began).toBeLessThan(4000);
 });
 
 test.concurrent("a script has no WebRTC, which goes around a proxy, in its page or in any frame it makes, and nothing of it is heard outside", async () => {
