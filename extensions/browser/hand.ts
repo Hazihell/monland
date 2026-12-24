@@ -18,7 +18,6 @@ type Run = { id: string | undefined; lost: boolean };
 type Focused = Focus & { frame: Frame };
 
 type Picture = { session: string; region: Rect; at: number };
-type Aim = Point & { own_process: boolean };
 
 type Drawn = { data: string; at: number; region: Rect; ack: () => void };
 
@@ -101,7 +100,7 @@ export class Hand {
   private watched = 0;
 
   private inputs: Promise<unknown> = Promise.resolve();
-  private drag: { by: Point; from: string | undefined; own_process: boolean } | null = null;
+  private drag: { by: Point; from: string | undefined } | null = null;
   private run: Run = { id: undefined, lost: false };
   private user_at: Focused | null = null;
   private known_at = 0;
@@ -444,11 +443,11 @@ export class Hand {
       await this.type(tab.session, n, input);
       return;
     }
-    const mouse = (type: string, at: Aim, more: object = {}) => send(tab.session, "Input.dispatchMouseEvent", { type, ...this.for_chrome(at), button: "left", clickCount: 1, ...more });
+    const mouse = (type: string, at: Point, more: object = {}) => send(tab.session, "Input.dispatchMouseEvent", { type, ...at, button: "left", clickCount: 1, ...more });
     const drawn = this.picture(n);
     if (input.$ === "drag" && input.at !== "down") {
       if (this.drag !== null && drawn !== undefined) {
-        const at = { x: drawn.region.x + input.x * drawn.region.w + this.drag.by.x, y: drawn.region.y + input.y * drawn.region.h + this.drag.by.y, own_process: this.drag.own_process };
+        const at = { x: drawn.region.x + input.x * drawn.region.w + this.drag.by.x, y: drawn.region.y + input.y * drawn.region.h + this.drag.by.y };
         this.does();
         await mouse(input.at === "move" ? "mouseMoved" : "mouseReleased", at, { buttons: 1 });
         if (input.at === "up") {
@@ -461,8 +460,7 @@ export class Hand {
     }
     if (input.$ === "scroll") {
       const { x, y, w, h } = this.region ?? { x: 0, y: 0, ...this.view };
-      const at = drawn === undefined ? null : await this.now_at(drawn, input);
-      await mouse("mouseWheel", at ?? { x: x + input.x * w, y: y + input.y * h, own_process: false }, { button: "none", deltaX: input.dx * w, deltaY: input.dy * h });
+      await mouse("mouseWheel", { x: x + input.x * w, y: y + input.y * h }, { button: "none", deltaX: input.dx * w, deltaY: input.dy * h });
       return;
     }
     this.does();
@@ -481,7 +479,7 @@ export class Hand {
     void mouse("mouseMoved", at, { button: "none" }).catch(() => {});
     const down = mouse("mousePressed", at, { buttons: 1 });
     if (input.$ === "drag") {
-      this.drag = { by: { x: at.x - drawn.region.x - input.x * drawn.region.w, y: at.y - drawn.region.y - input.y * drawn.region.h }, from, own_process: at.own_process };
+      this.drag = { by: { x: at.x - drawn.region.x - input.x * drawn.region.w, y: at.y - drawn.region.y - input.y * drawn.region.h }, from };
       await down;
     } else {
       void down.catch(() => {});
@@ -495,12 +493,7 @@ export class Hand {
     }
   }
 
-  // there Chrome looks for the point in the part it draws, not in the page
-  private for_chrome({ x, y, own_process }: Aim): Point {
-    return own_process && this.region !== null ? { x: (x - this.region.x) * this.scale(), y: (y - this.region.y) * this.scale() } : { x, y };
-  }
-
-  private async now_at({ region, at }: Picture, { x, y }: Point): Promise<Aim | null> {
+  private async now_at({ region, at }: Picture, { x, y }: Point): Promise<Point | null> {
     const { tab } = this.owner;
     const top = tab === null ? undefined : top_of(tab);
     if (tab === null || top === undefined) {
@@ -508,15 +501,15 @@ export class Hand {
     }
     const hit = await inside(top, "where_now", at, region.x + x * region.w, region.y + y * region.h);
     if (hit === null || !hit.frame) {
-      return hit === null ? null : { x: hit.x, y: hit.y, own_process: false };
+      return hit;
     }
     const inner = (await Promise.all(frames_of(tab).filter((f) => f !== top).map(async (frame) => ({ frame, rect: await placed(frame) }))))
       .flatMap(({ frame, rect }) => (rect !== null && has(rect, hit) ? [{ frame, rect }] : [])).sort((a, b) => area(a.rect) - area(b.rect)).at(0);
     if (inner === undefined) {
-      return { x: hit.x, y: hit.y, own_process: false };
+      return hit;
     }
     const deep = await inside(inner.frame, "where_now", at, hit.x - inner.rect.x, hit.y - inner.rect.y);
-    return deep === null ? null : { x: deep.x + inner.rect.x, y: deep.y + inner.rect.y, own_process: inner.frame.session !== tab.session };
+    return deep === null ? null : { x: deep.x + inner.rect.x, y: deep.y + inner.rect.y };
   }
 
   private picture(n: number): Picture | undefined {
