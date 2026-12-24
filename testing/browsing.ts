@@ -19,6 +19,17 @@ const SLIDER = "<h1>Are you a person?</h1><div class=captcha style='width:300px;
 
 const MOVING = "<h1>News</h1><div id=ad style='height:0;background:#eee'></div><form onsubmit='event.preventDefault()'><label>Password<input type=password name=password></label><button id=right type=button>Go on</button><button id=wrong type=button>Delete it all</button></form><script>let n=0;setInterval(()=>{ad.style.height=(n++%2?0:66)+'px'},400);right.onclick=()=>fetch('/did?tap=right');wrong.onclick=()=>fetch('/did?tap=wrong')</script>";
 
+const STORE = "<style>.off{display:none}</style><header><p>Skip to the content</p><nav>" + Array.from({ length: 40 }, (_, k) => "<a href=#d" + k + ">Department " + k + "</a><br>").join("") + "</nav></header>"
+  + "<aside>" + Array.from({ length: 40 }, (_, k) => "<label><input type=checkbox>Brand " + k + "</label>").join("") + "</aside>"
+  + "<main><p id=chosen></p><button id=sort>Cheapest first</button><button id=turn>Turn around</button><button id=next>Page 2</button><p id=state></p><ul id=list>" + [1, 2, 3].map((k) => "<li>Lamp " + k + "</li>").join("") + "</ul>" + "<p class=clock></p>".repeat(4) + "<div id=block style='cursor:pointer' onclick='1'>All of the talk <a href=#talk>Talk (25)</a> and much more talk around it</div></main>"
+  + "<iframe src='/widget' class=off></iframe><div id=shadow></div><script>"
+  + "const put=async(by)=>{list.innerHTML=(await(await fetch('/lamps?by='+by)).json()).map(x=>'<li>'+x+'</li>').join('');state.textContent=''};"
+  + "sort.onclick=()=>{chosen.textContent='Sorted. Clear all';put('Cheap')};"
+  + "turn.onclick=()=>list.append(...[...list.children].reverse());"
+  + "next.onclick=()=>{history.pushState(0,'','?page=2');put('Second')};"
+  + "setInterval(()=>document.querySelectorAll('.clock').forEach(el=>el.textContent=new Date().toISOString().slice(11,19)),100);"
+  + "shadow.attachShadow({mode:'open'}).innerHTML='<style>:host{display:block}</style><p>From the shadow</p>'</script>";
+
 export function pages() {
   const did: string[] = [];
   const server: Bun.Server<undefined> = Bun.serve({
@@ -166,6 +177,19 @@ export function pages() {
         case "/pin": return PAGE("Pin", "<form onsubmit='event.preventDefault()'><label>" + Bun.escapeHTML(url.searchParams.get("asks") ?? "Shop number") + "<input name=n></label><button>Go on</button></form>");
         case "/asks": return PAGE("Asks", "<form onsubmit=\"event.preventDefault();alert('One try left');did.textContent=confirm('Pay 5 euro now?')?'paid':'not paid'\"><label>Password<input type=password></label><button>Pay</button></form><p id=did></p>");
         case "/hashes": return PAGE("Hashes", "<form onsubmit=\"event.preventDefault();const said=p.value;p.value='5f4dcc3b5aa765d6';setTimeout(()=>location='/told?'+said,400)\"><label>Password<input type=password id=p></label><button>Go on</button></form>");
+        case "/refused": return new Response("<title>Example Shop</title><h1>You can't open this page</h1><p>Try again in 1 minute</p>", { status: 403, headers: { "content-type": "text/html" } });
+        case "/checks": return PAGE("", "<iframe src='http://localhost:" + server.port + "/recaptcha/api2/anchor' style='width:256px;height:60px;border:0'></iframe><script>setTimeout(()=>location.replace('/store'),2500)</script>");
+        case "/recaptcha/api2/anchor": return PAGE("", "<p>protected by a check</p>");
+        case "/to-store": return PAGE("Offers", "<a href=/store>To the store</a>");
+        case "/hangs": return PAGE("Hangs", "<h1>Half of it</h1><img src=/never>");
+        case "/never": return await new Promise<Response>(() => {});
+        case "/nothing": return PAGE("", "");
+        case "/store": return PAGE("Store", STORE);
+        case "/lamps":
+          await Bun.sleep(800);
+          return Response.json(Array.from({ length: 3 }, (_, k) => url.searchParams.get("by") + " lamp " + (k + 1)));
+        case "/widget": return PAGE("Widget", "<script>example.init(\"[\\x22ainput\\x22]\")</script><p>widget</p>");
+        case "/search": return PAGE("Search", "<label for=q>Look for anything we sell</label><input id=q placeholder='Search lamps, brands and more'><button>Search</button><button onclick=\"n.textContent='sent'\">Send</button><p id=n></p>");
         case "/slow":
           did.push("slow");
           await Bun.sleep(1500);
@@ -190,10 +214,10 @@ export function pages() {
 export const COOKIE = "c00kie-4f1d9a";
 
 // Chrome refuses its sandbox to the root the suite runs as
-export function chrome(): string {
+export function chrome(flags = ""): string {
   const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "chromium-")), "chromium");
   const shell = chromium.executablePath().replace(/chromium-(\d+)\/chrome-(\w+)\/chrome$/, "chromium_headless_shell-$1/chrome-headless-shell-$2/chrome-headless-shell");
-  fs.writeFileSync(file, "#!/bin/sh\nexec '" + shell + "' --no-sandbox \"$@\"\n", { mode: 0o755 });
+  fs.writeFileSync(file, "#!/bin/sh\nexec '" + shell + "' --no-sandbox " + flags + " \"$@\"\n", { mode: 0o755 });
   return file;
 }
 

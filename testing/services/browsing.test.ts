@@ -5,7 +5,7 @@ import * as path from "node:path";
 import { chromium } from "playwright-core";
 import { z } from "zod";
 import type { Input } from "../../protocol/extension.ts";
-import { BOXES, Browser, COOKIE, files_with, pages, pages_of, port_of, running } from "../browsing.ts";
+import { BOXES, Browser, chrome, COOKIE, files_with, pages, pages_of, port_of, running } from "../browsing.ts";
 import { relayed } from "../relay.ts";
 import { until } from "../rig.ts";
 
@@ -1660,6 +1660,73 @@ test.concurrent("a file a mon downloads is kept under a harmless name, can be up
   await b.call("click", { on: "Attach", files: [file] });
   expect((await b.call("read")).text).toContain("bill for you.txt: bill of 12.50");
   expect((await b.call("open", { url: site.at + "/bill" })).text).toContain("Downloaded, kept for 7 days: ");
+});
+
+test.concurrent("a frame of another site is read and typed into after a hand-over too", async () => {
+  const site = pages();
+  await using b = await Browser.up({ settings: { program: chrome("--site-per-process") } });
+  await b.call("open", { url: site.at + "/framed?page=/form" });
+  const reads = async () => expect((await b.call("read")).text).toMatch(/textbox "Name" \[ref=/);
+  await reads();
+  await b.call("hand_over", { why: "Look." });
+  await b.sees();
+  b.act("back");
+  await until("the mon told", () => b.told.length === 1);
+  await reads();
+  expect((await b.call("type", { fields: { Name: "Ann" } })).text).toContain('Filled in the textbox "Name".');
+});
+
+test.concurrent("a mon is told what the site answered where it refused, that a page is still loading, and that it shows nothing", async () => {
+  const site = pages();
+  await using b = await Browser.up();
+  const { text } = await b.call("open", { url: site.at + "/refused" });
+  expect(text).toContain("The site answered with status 403.");
+  expect(text).toContain("You can't open this page\nTry again in 1 minute");
+  expect((await b.call("open", { url: site.at + "/home" })).text).toBe(site.at + '/home "Home"');
+  expect((await b.call("open", { url: site.at + "/checks" })).text).toBe(site.at + '/store "Store"');
+  expect((await b.call("open", { url: site.at + "/hangs" })).text).toContain("The page is still loading.");
+  expect((await b.call("open", { url: site.at + "/nothing" })).text).toContain("The page shows nothing yet.");
+}, 40000);
+
+test.concurrent("what is new on a page is what it is about first, once it is there, with no code and no clock said again and again", async () => {
+  const site = pages();
+  await using b = await Browser.up();
+  const news = async (on: string) => (await b.call("click", { on })).text.split("\n").filter((line) => !/\d:\d\d$|^\w{8}$/.test(line)).slice(1);
+  const said = async (url: string) => {
+    await b.call("open", { url: site.at + "/home" });
+    return (await b.call("open", { url: site.at + url })).text;
+  };
+  expect(await said("/store")).toBe(site.at + '/store "Store"');
+  const sorted = await news("Cheapest first");
+  expect(sorted.slice(1)).toEqual(["Sorted. Clear all", "Cheap lamp 1", "Cheap lamp 2", "Cheap lamp 3"]);
+  const second = await news("Page 2");
+  expect(second.slice(2)).toEqual(["Second lamp 1", "Second lamp 2", "Second lamp 3"]);
+  expect((await b.call("click", { on: "Turn around" })).text).toContain("The same text is there in another order.");
+
+  await b.call("open", { url: site.at + "/to-store" });
+  const { text } = await b.call("click", { on: "To the store" });
+  expect(text).toContain("Page 2\nLamp 1\nLamp 2\nLamp 3");
+  expect(text).not.toMatch(/example\.init|:host/);
+  expect(text.match(/\d\d:\d\d:\d\d/g)?.length).toBe(1);
+  expect(text.indexOf("Lamp 3")).toBeLessThan(text.indexOf("Department 1"));
+}, 30000);
+
+test.concurrent("a field goes by the hint in it too, and a match inside a block is given without the block", async () => {
+  const site = pages();
+  await using b = await Browser.up();
+  await b.call("open", { url: site.at + "/search" });
+  expect((await b.call("read", { find: "search" })).text).toMatch(/- textbox "Look for anything we sell" .*placeholder="Search lamps, brands and more"\n- button "Search"/);
+  expect((await b.call("type", { fields: { "Search lamps": "desk" } })).text).toBe('Filled in the textbox "Look for anything we sell".');
+  expect((await b.call("click", { on: "Search" })).text).toStartWith('Clicked the button "Search".');
+  await b.call("open", { url: site.at + "/store" });
+  expect((await b.call("read", { find: "talk" })).text.split("\n").slice(1, -1)).toEqual([expect.stringMatching(/^- link "Talk \(25\)" \[ref=e\d+\]$/)]);
+});
+
+test.concurrent("a script that finds nothing on a page with a clock says that it isn't there", async () => {
+  const site = pages();
+  await using b = await Browser.up();
+  await b.call("open", { url: site.at + "/store" });
+  expect((await b.call("read", { script: "[...document.querySelectorAll('select')].map((s) => s.name)" })).text).toBe("The script found nothing, and the page had stopped changing.");
 });
 
 test.concurrent("a page that shows it is busy for as long as it is open doesn't hold up its mon", async () => {
