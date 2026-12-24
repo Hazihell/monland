@@ -1,4 +1,5 @@
 import type { Card, Input } from "../../protocol/extension.ts";
+import { known, press } from "./keys.ts";
 import { Passwords } from "./passwords.ts";
 import { brief, hide, hide_code, masked, URL_MOST } from "./secrets.ts";
 import { cast, fit, frames_of, has, inside, keep_signed_in, key_in, look, placed, remember, send, top_of, unbind, type Frame, type Look, type Owner, type Placed } from "./tabs.ts";
@@ -42,13 +43,6 @@ const LEAST = { w: 280, h: 120 };
 const PHONE_VIEW = { w: 480, h: 640 };
 
 const TITLES: Record<Kind, string> = { "sign-in": "Sign in to ", code: "Enter the code for ", captcha: "Prove you're a person to ", approval: "Approve the sign-in to " };
-
-const KEYS: Record<string, { code: number; text?: string; shift?: true }> = {
-  Enter: { code: 13, text: "\r" }, Backspace: { code: 8 }, Delete: { code: 46 }, Escape: { code: 27 }, ArrowUp: { code: 38 }, ArrowDown: { code: 40 }, ArrowLeft: { code: 37 }, ArrowRight: { code: 39 },
-  Home: { code: 36 }, End: { code: 35 }, PageUp: { code: 33 }, PageDown: { code: 34 }, Tab: { code: 9 }, "Shift+Tab": { code: 9, shift: true },
-};
-
-const SHIFT = 8;
 
 let cards = 0;
 
@@ -681,22 +675,13 @@ export class Hand {
   }
 
   private async press(to: string, input: Extract<Input, { $: "text" | "key" }>): Promise<void> {
-    const press = (key: string, code: number, text?: string, shift?: true) => {
-      const event = { key, code: key.length === 1 ? undefined : key, windowsVirtualKeyCode: code, text, modifiers: shift === true ? SHIFT : 0 };
-      void send(to, "Input.dispatchKeyEvent", { type: text === undefined ? "rawKeyDown" : "keyDown", ...event }).catch(() => {});
-      return send(to, "Input.dispatchKeyEvent", { type: "keyUp", ...event, text: undefined });
-    };
     if (input.$ === "key") {
-      const known = KEYS[input.key] as typeof KEYS[string] | undefined;
-      if (known !== undefined) {
+      if (known(input.key)) {
         input.key === "Enter" && await this.typing_ends();
-        await press(input.key.replace("Shift+", ""), known.code, known.text, known.shift);
+        await press(to, input.key);
       }
-      return;
-    }
-    if (Array.from(input.text).length === 1) {
-      // any other sign's number is that of another key: & is ArrowUp's
-      await press(input.text, /[a-z0-9 ]/i.test(input.text) ? input.text.toUpperCase().charCodeAt(0) : 0, input.text);
+    } else if (Array.from(input.text).length === 1) {
+      await press(to, input.text);
     } else {
       await send(to, "Input.insertText", { text: input.text });
     }

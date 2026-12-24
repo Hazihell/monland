@@ -2,7 +2,7 @@ import { read_sealed, write_sealed } from "./sealed.ts";
 
 type Print = { size: number; sum: number; mac: string; kept: boolean; until?: number };
 
-const LEAST = 4;
+export const LEAST = 4;
 const KEPT_MOST = 200;
 const CODE_MS = 30 * 60e3;
 export const URL_MOST = 300;

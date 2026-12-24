@@ -1,6 +1,7 @@
 import * as path from "node:path";
 import type { ToExtension } from "../../protocol/extension.ts";
 import { program } from "./chrome.ts";
+import * as ByHand from "./by_hand.ts";
 import { asked } from "./copy.ts";
 import { Download } from "./download.ts";
 import { Downloads, to_upload } from "./files.ts";
@@ -8,12 +9,13 @@ import { errors } from "./errors.ts";
 import { Hand, type Until } from "./hand.ts";
 import { after, news, shown, type Shown } from "./news.ts";
 import { Passwords } from "./passwords.ts";
+import { picture } from "./picture.ts";
 import { brief, masked, URL_MOST } from "./secrets.ts";
-import { agent, browser, close, dots, drawn, fit, in_turn, inside, keep_signed_in, look, new_tab, owner_of, owners, remember, secrets_in, send, settled, takes_files, top_of, type Look, type Owner } from "./tabs.ts";
+import { agent, browser, close, fit, go, in_turn, inside, keep_signed_in, look, new_tab, owner_of, owners, remember, secrets_in, send, settled, takes_files, top_of, unbind, type Look, type Owner } from "./tabs.ts";
 import { box_of, listed, picked, raw, said_of, snapshot, things, Unclear, with_words, type Thing } from "./things.ts";
 import { Watch } from "./watch.ts";
 import { log, request } from "./wire.ts";
-import type { Kind } from "./world.ts";
+import type { Kind, Rect } from "./world.ts";
 
 type Call = Extract<ToExtension, { $: "call" }>;
 type Handed = Pick<Hand, "why" | "until" | "full" | "save">;
@@ -29,7 +31,6 @@ const CALM_MS = 1500;
 const LOOKS_MS = 50;
 const WAITS_MS = 1000;
 const COMES_MS = 2000;
-const PICTURE_MOST = 8000;
 const WIDTHS = { least: 240, most: 3840 };
 const AGAIN = 3;
 const AGAIN_IN = 60e3;
@@ -113,9 +114,37 @@ async function here(owner: Owner, lines: string[]): Promise<Out> {
   return seen === null ? fail(NO_PAGE) : await told(owner, seen, lines);
 }
 
+function set_by_hand(owner: Owner, by_hand = owner.by_hand): void {
+  owner.by_hand = by_hand;
+  by_hand && unbind(owner);
+}
+
+async function pictured(owner: Owner, lines: string[], first: string[] = [], of: Rect | "page" | "view" = "view"): Promise<Out> {
+  const { tab } = owner;
+  const seen = await settled(owner);
+  if (tab === null || seen === null) {
+    return fail(NO_PAGE);
+  }
+  const got = await picture(owner, tab, seen.view, of);
+  if (got === null) {
+    return fail(masked([...first, ...lines, "No picture: the page shows a password or a code of the user's now. read gives its text without it."].join("\n"), secrets_in(seen)));
+  }
+  return { ...await told(owner, seen, [
+    ...lines,
+    ...(got.covered ? ["Black: what was typed as a password or a code."] : []),
+    ...(got.cut === null ? [] : ["Cut: the page is " + got.cut + " px high, and this is its top."]),
+    ...(owner.by_hand && of === "page" ? ["No point goes by this picture: take one of the view first."] : []),
+  ], { first }), imgs: [{ type: "image/jpeg", data: got.data }] };
+}
+
+async function plain(owner: Owner): Promise<{ text: string; seen: Look } | null> {
+  const page = await shown(owner);
+  return page === null ? null : { text: masked(page.text, secrets_in(page.seen)), seen: page.seen };
+}
+
 async function whole(owner: Owner, lines: string[], from: number): Promise<Out> {
   await settled(owner);
-  const page = await snapshot(owner);
+  const page = await (owner.by_hand ? plain(owner) : snapshot(owner));
   if (page === null) {
     return fail(NO_PAGE);
   }
@@ -184,19 +213,50 @@ async function give(owner: Owner, why: string, until: Until, full: boolean, save
   return await hand.open();
 }
 
-type Given = { url?: string; width?: number; script?: string; find?: string; errors?: boolean; from?: number; on?: string; accept?: boolean; files?: string[]; fields?: Record<string, string>; key?: string; of?: string; use?: number; close?: number; why?: string; user?: string };
+type Given = { url?: string; width?: number; by_hand?: boolean; script?: string; find?: string; errors?: boolean; from?: number; on?: string; accept?: boolean; files?: string[]; fields?: Record<string, string>; key?: string; of?: string; use?: number; close?: number; why?: string; user?: string };
+
+async function by_hand(owner: Owner, before: Shown | null, what: string): Promise<Out> {
+  const now = await after(owner, before, WAITS_MS);
+  await Downloads.here(owner, DOWN_MS);
+  return now === null ? { text: masked([what + " The page is closed.", ...owner.said.splice(0)].join("\n")), fail: false } : await pictured(owner, [], [what]);
+}
+
+async function typed_by_hand(owner: Owner, wanted: Array<[on: string, text: string]>, key: string | undefined): Promise<Out> {
+  const before = await shown(owner);
+  const { tab } = owner;
+  if (before === null || tab === null) {
+    return fail(NO_PAGE);
+  }
+  const points = wanted.map(([on]) => ByHand.point_of(on, before.seen));
+  const done: string[] = [];
+  try {
+    for (const [k, [on, text]] of wanted.entries()) {
+      await ByHand.click(owner, tab, points[k]);
+      await ByHand.write(tab, text);
+      done.push("Typed at " + on.trim() + ".");
+    }
+    if (key !== undefined) {
+      await ByHand.key(tab, key);
+      done.push("Pressed " + key + ".");
+    }
+  } catch (err) {
+    throw new Error([...done, err instanceof Error ? err.message : String(err)].join(" "), { cause: err });
+  }
+  return await by_hand(owner, before, done.join(" "));
+}
 
 const TOOLS: Record<string, (owner: Owner, input: Given, call: Call) => Promise<Out>> = {
-  open: async (owner, { url = "", width, script }) => {
+  open: async (owner, { url = "", width, by_hand, script }) => {
     const back = url.trim() === "back";
     const to = back ? "" : address(url.trim());
     await owner.hand?.taken();
     const lines: string[] = [];
     owner.where = "";
+    set_by_hand(owner, by_hand);
     owner.width = width === undefined ? owner.width : Math.min(WIDTHS.most, Math.max(WIDTHS.least, width));
     if (back) {
       const again = await ready(owner);
-      again ? lines.push(GONE) : await agent(owner, "back");
+      again ? lines.push(GONE) : await go(owner, "back");
     } else {
       await started(owner);
       owner.tab === null && await new_tab(owner, "about:blank");
@@ -206,8 +266,8 @@ const TOOLS: Record<string, (owner: Owner, input: Given, call: Call) => Promise<
       const [last, since] = [owner.last, Date.now()];
       owner.last = to;
       try {
-        await agent(owner, "batch", "console --clear", "errors --clear", "network requests --clear");
-        await agent(owner, "open", to);
+        owner.by_hand || await agent(owner, "batch", "console --clear", "errors --clear", "network requests --clear");
+        await go(owner, to);
       } catch (err) {
         owner.last = last;
         await Bun.sleep(LEAVES_MS);
@@ -216,7 +276,10 @@ const TOOLS: Record<string, (owner: Owner, input: Given, call: Call) => Promise<
         }
       }
     }
-    return script === undefined ? await here(owner, lines) : await scripted(owner, script, lines);
+    if (script !== undefined) {
+      return await scripted(owner, script, lines);
+    }
+    return await (owner.by_hand ? pictured : here)(owner, lines);
   },
 
   read: async (owner, { from = 0, script, find, errors: wrong }) => {
@@ -247,20 +310,21 @@ const TOOLS: Record<string, (owner: Owner, input: Given, call: Call) => Promise<
       return await here(owner, [GONE + " Nothing was clicked."]);
     }
     const given = files.map((file) => to_upload(file, folders));
-    const [thing] = await picked(owner, [on]);
     const before = await shown(owner);
+    const at = owner.by_hand && before !== null ? ByHand.point_of(on, before.seen) : null;
+    const [thing] = at === null ? await picked(owner, [on]) : [];
     const { promise: opened, resolve } = Promise.withResolvers<string | null>();
     owner.picker = { files: given, opened: (no) => (files.length > 0 ? resolve(no) : no === null && owner.said.push("It opened a file picker, which got nothing: click it again with files.")) };
     owner.accept = accept === true;
     const { tab } = owner;
     tab !== null && await takes_files(tab, true);
     try {
-      await agent(owner, "click", raw(thing.ref));
+      await (thing === undefined ? at !== null && tab !== null && ByHand.click(owner, tab, at) : agent(owner, "click", raw(thing.ref)));
       if (files.length > 0) {
         const no = await Promise.race([opened, Bun.sleep(PICKER_MS).then(() => "no file picker opened")]);
         owner.said.push(no === null ? "Given to it: " + files.map((file) => path.basename(file)).join(", ") : "Nothing was uploaded: " + no + ".");
       }
-      return await did(owner, before, "Clicked " + said_of(thing) + ".", WAITS_MS, thing);
+      return thing === undefined ? await by_hand(owner, before, "Clicked at " + on.trim() + ".") : await did(owner, before, "Clicked " + said_of(thing) + ".", WAITS_MS, thing);
     } finally {
       [owner.accept, owner.picker] = [false, null];
       tab !== null && await takes_files(tab, false);
@@ -277,6 +341,9 @@ const TOOLS: Record<string, (owner: Owner, input: Given, call: Call) => Promise<
     }
     if (key !== undefined && !KEYS.test(key)) {
       return fail("Nothing was typed: key is one sign, or Enter, Tab, Escape, Space, Backspace, Delete, Home, End, PageUp, PageDown or an arrow such as ArrowDown.");
+    }
+    if (owner.by_hand) {
+      return await typed_by_hand(owner, wanted, key);
     }
     const into = wanted.length === 0 ? [] : await picked(owner, wanted.map(([on]) => on), true);
     const before = await shown(owner);
@@ -297,25 +364,12 @@ const TOOLS: Record<string, (owner: Owner, input: Given, call: Call) => Promise<
     return await did(owner, before, (says() + (key === undefined ? "" : "Pressed " + key + ".")).trim(), key === "Enter" || key === "Space" ? WAITS_MS : 0);
   },
 
-  screenshot: async (owner, { of }) => {
+  screenshot: async (owner, { of, by_hand }) => {
     const again = await ready(owner);
-    const box = of === undefined || of === "page" ? null : await box_of(owner, (await picked(owner, [of]))[0]);
-    const { tab } = owner;
-    const seen = await settled(owner);
-    if (tab === null || seen === null) {
-      return fail(NO_PAGE);
-    }
-    const own = secrets_in(seen);
-    const shows = async () => (await drawn(tab)).some((text) => masked(text, own) !== text) || ((await look(tab))?.fields.some((f) => f.secret && f.readable && f.value !== "") ?? true);
-    const before = await shows();
-    const { cssContentSize: all, cssLayoutViewport: { pageX, pageY } } = await send(tab.session, "Page.getLayoutMetrics");
-    const part = of === "page" ? { x: 0, y: 0, width: all.width, height: Math.min(all.height, PICTURE_MOST) } : box === null ? null : { x: box.x + pageX, y: box.y + pageY, width: box.w, height: box.h };
-    const { data } = await send(tab.session, "Page.captureScreenshot", { format: "jpeg", quality: 80, ...(part === null ? {} : { captureBeyondViewport: true, clip: { ...part, scale: of === "page" ? 1 / dots(owner) : 1 } }) });
-    if (before || await shows()) {
-      return fail("No picture: the page shows a password or a code of the user's now. read gives its text without it.");
-    }
+    set_by_hand(owner, by_hand);
+    const part = of === undefined ? "view" : of === "page" ? of : await box_of(owner, (await picked(owner, [of]))[0]);
     owner.where = "";
-    return { ...await told(owner, seen, [...(again ? [GONE] : []), ...(of === "page" && all.height > PICTURE_MOST ? ["Cut: the page is " + Math.round(all.height) + " px high, and this is its first " + PICTURE_MOST + "."] : [])]), imgs: [{ type: "image/jpeg", data }] };
+    return await pictured(owner, again ? [GONE] : [], [], part);
   },
 
   tabs: async (owner, { use, close: shut }) => {
@@ -335,7 +389,7 @@ const TOOLS: Record<string, (owner: Owner, input: Given, call: Call) => Promise<
       await send(other.session, "Page.bringToFront");
     }
     if (owner.tabs.length === 0) {
-      owner.last = null;
+      [owner.last, owner.by_hand] = [null, false];
       remember();
       return { text: "All your tabs are closed.", fail: false };
     }
@@ -352,9 +406,10 @@ const TOOLS: Record<string, (owner: Owner, input: Given, call: Call) => Promise<
     if (on !== undefined && again) {
       return await here(owner, [GONE + " Nothing was shown to the user."]);
     }
-    let until: Until = (await settled(owner))?.need ? "need" : "page";
-    if (on !== undefined && top !== undefined) {
-      const { x, y, w, h } = await box_of(owner, (await picked(owner, [on]))[0]);
+    const seen = await settled(owner);
+    let until: Until = seen?.need ? "need" : "page";
+    if (on !== undefined && top !== undefined && seen !== null) {
+      const { x, y, w, h } = owner.by_hand ? { ...ByHand.point_of(on, seen), w: 0, h: 0 } : await box_of(owner, (await picked(owner, [on]))[0]);
       until = await inside(top, "mark", x + w / 2, y + h / 2) ? "marked" : "page";
     }
     const no = await give(owner, why, until, until === "page", false, again);

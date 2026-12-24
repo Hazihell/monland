@@ -22,10 +22,11 @@ export type Tab = { target: string; session: string; opener: string | null; owne
 export type Owner = {
   name: string; mon: MonId; submon: SubmonId | undefined; tabs: Tab[]; tab: Tab | null; last: string | null; at: number;
   turn: Promise<unknown>; hand: Hand | null; watch: Watch | null; bound: string; agents: number; width: number | null; where: string; accept: boolean; picker: Picker | null; said: string[];
+  by_hand: boolean; pointer: Point;
 };
 
 export type Placed = Field & { frame: Frame; origin: string };
-export type Look = { url: string; title: string; loaded: boolean; ready: boolean; view: { w: number; h: number }; scroll: Point; fields: Placed[]; need: { kind: Kind; rect: Rect } | null; marked: Rect | null };
+export type Look = { url: string; title: string; loaded: boolean; ready: boolean; view: { w: number; h: number }; scroll: Point; fields: Placed[]; need: { kind: Kind; rect: Rect } | null; captchas: Rect[]; marked: Rect | null };
 
 const FILE = "tabs.json";
 const FORGET_MS = 30 * 24 * 3600e3;
@@ -56,7 +57,7 @@ let nowhere: Promise<string> | null = null;
 
 export function owner_of(mon: MonId, submon?: SubmonId): Owner {
   const key = mon + (submon === undefined ? "" : "/" + submon);
-  const owner = OWNERS.get(key) ?? { name: "o" + OWNERS.size, mon, submon, tabs: [], tab: null, last: null, at: 0, turn: Promise.resolve(), hand: null, watch: null, bound: "", agents: 0, width: null, where: "", accept: false, picker: null, said: [] };
+  const owner = OWNERS.get(key) ?? { name: "o" + OWNERS.size, mon, submon, tabs: [], tab: null, last: null, at: 0, turn: Promise.resolve(), hand: null, watch: null, bound: "", agents: 0, width: null, where: "", accept: false, picker: null, said: [], by_hand: false, pointer: { x: 0, y: 0 } };
   OWNERS.set(key, owner);
   owner.at = Date.now();
   return owner;
@@ -72,12 +73,12 @@ export function in_turn<T>(owner: Owner, act: () => Promise<T>): Promise<T> {
   return mine;
 }
 
-type Saved = { mon: MonId; submon?: SubmonId; last: string; at: number; agents: number; width: number | null; hand?: { why: string; until: Until; full: boolean; save: boolean } };
+type Saved = { mon: MonId; submon?: SubmonId; last: string; at: number; agents: number; width: number | null; by_hand: boolean; hand?: { why: string; until: Until; full: boolean; save: boolean } };
 
 export function remember(): void {
   const all = owners().filter((o) => o.last !== null && o.at > Date.now() - FORGET_MS).map((o): Saved => {
     const url = o.last ?? "";
-    return { mon: o.mon, submon: o.submon, last: masked(url) === url ? url : masked(url.split(/[?#]/)[0]), at: o.at, agents: o.agents, width: o.width, ...(o.hand === null ? {} : { hand: { why: masked(o.hand.why), until: o.hand.until, full: o.hand.full, save: o.hand.save } }) };
+    return { mon: o.mon, submon: o.submon, last: masked(url) === url ? url : masked(url.split(/[?#]/)[0]), at: o.at, agents: o.agents, width: o.width, by_hand: o.by_hand, ...(o.hand === null ? {} : { hand: { why: masked(o.hand.why), until: o.hand.until, full: o.hand.full, save: o.hand.save } }) };
   });
   fs.writeFileSync(FILE + ".new", JSON.stringify(all), { mode: 0o600 });
   fs.renameSync(FILE + ".new", FILE);
@@ -395,7 +396,7 @@ async function blank(where: { newWindow: true } | { browserContextId: string }):
 }
 
 // a tab without network, cookies or storage, gone once act is over
-export async function alone<T>(act: (run: (js: string, ms: number) => Promise<unknown>) => Promise<T>): Promise<T> {
+export async function alone<T>(act: (run: (js: string, ms: number, awaitPromise?: boolean) => Promise<unknown>) => Promise<T>): Promise<T> {
   nowhere ??= (async () => {
     const { cdp } = up();
     const { browserContextId } = await cdp.send("Target.createBrowserContext", { proxyServer: "http://127.0.0.1:1", proxyBypassList: "<-loopback>" });
@@ -408,9 +409,32 @@ export async function alone<T>(act: (run: (js: string, ms: number) => Promise<un
   // WebRTC goes around a proxy
   await send(id, "Page.addScriptToEvaluateOnNewDocument", { source: "delete window.RTCPeerConnection; delete window.webkitRTCPeerConnection", runImmediately: true });
   try {
-    return await act(async (js, ms) => value_of(await send(id, "Runtime.evaluate", { expression: js, returnByValue: true, timeout: ms })));
+    return await act(async (js, ms, awaitPromise = false) => value_of(await send(id, "Runtime.evaluate", { expression: js, returnByValue: true, timeout: ms, awaitPromise })));
   } finally {
     await close(tab).catch(() => {});
+  }
+}
+
+export async function go(owner: Owner, to: string): Promise<void> {
+  const { tab } = owner;
+  if (!owner.by_hand || tab === null) {
+    await (to === "back" ? agent(owner, "back") : agent(owner, "open", to));
+    return;
+  }
+  tab.loads = true;
+  if (to === "back") {
+    const { entries, currentIndex } = await send(tab.session, "Page.getNavigationHistory");
+    if (currentIndex === 0) {
+      tab.loads = false;
+      throw new Error("There is no page to go back to.");
+    }
+    await send(tab.session, "Page.navigateToHistoryEntry", { entryId: entries[currentIndex - 1].id });
+    return;
+  }
+  const { errorText } = await send(tab.session, "Page.navigate", { url: to, transitionType: "typed" });
+  if (errorText !== undefined) {
+    tab.loads = false;
+    throw new Error(errorText);
   }
 }
 
@@ -418,7 +442,7 @@ export async function new_tab(owner: Owner, url: string): Promise<void> {
   const session = await blank({ newWindow: true });
   take(owner, session.tab);
   if (url !== "about:blank") {
-    await agent(owner, "open", url).catch(async (err: unknown) => {
+    await go(owner, url).catch(async (err: unknown) => {
       await close(session.tab);
       throw err;
     });
@@ -439,6 +463,9 @@ function alive(pid_file: string): boolean {
 }
 
 export async function agent(owner: Owner, ...args: string[]): Promise<string> {
+  if (owner.by_hand) {
+    throw new Error("This tab is used by hand: words, refs and errors aren't there until by_hand: false.");
+  }
   const target = owner.tab?.target ?? "";
   const [pid, stream] = [".pid", ".stream"].map((end) => path.join(RUN, owner.name + end));
   // it opens a port anyone on this computer can watch and drive its page by
@@ -575,6 +602,7 @@ export async function look(tab: Tab): Promise<Look | null> {
   return {
     url: top.url, title: top.title, view: top.view, scroll: top.scroll, marked: top.marked, loaded, ready: loaded && !shown.some((x) => x.scan.busy),
     need: kind === undefined ? null : { kind, rect: around(needs.map((n) => n.rect)) },
+    captchas: needs.filter((n) => n.kind === "captcha").map((n) => n.rect),
     fields: all.flatMap(({ frame, scan, at }) => (at === null ? [] : scan.fields.map((f): Placed => ({ ...f, key: key_in(frame, f.key), rect: { ...f.rect, x: f.rect.x + at.x, y: f.rect.y + at.y }, frame, origin: scan.origin })))),
   };
 }
@@ -601,13 +629,18 @@ export function secrets_in({ fields }: { fields: Field[] }): string[] {
   return [...secrets.filter((f) => !f.one_letter).map((f) => f.value), secrets.filter((f) => f.one_letter).map((f) => f.value).join("")];
 }
 
-export async function drawn(tab: Tab): Promise<string[]> {
+// covers: places on the page whose fields' values don't count
+export async function drawn(tab: Tab, covers: Rect[]): Promise<string[]> {
   const sessions = [...SESSIONS.values()].filter((s) => s.tab === tab);
   const all = await Promise.all(sessions.map(async (s) => {
     const { documents, strings } = await send(s.id, "DOMSnapshot.captureSnapshot", { computedStyles: [] });
-    return documents.flatMap(({ nodes, layout }) => {
+    return documents.flatMap(({ nodes, layout }, n) => {
       const of = (node: number) => Object.fromEntries(Array.from({ length: nodes.attributes[node].length / 2 }, (_, k) => [strings[nodes.attributes[node][2 * k]], strings[nodes.attributes[node][2 * k + 1]]])) as Partial<Record<string, string>>;
-      const typed = [nodes.inputValue, nodes.textValue].flatMap(({ index, value }) => value.filter((_, k) => of(index[k]).type?.toLowerCase() !== "password" && value[k] >= 0).map((k) => strings[k]));
+      const under = new Set(s.parent !== null || n > 0 ? [] : layout.nodeIndex.filter((_, k) => {
+        const [x, y, w, h] = layout.bounds[k];
+        return covers.some((c) => has(c, { x, y }) && has(c, { x: x + w, y: y + h }));
+      }));
+      const typed = [nodes.inputValue, nodes.textValue].flatMap(({ index, value }) => value.filter((_, k) => !under.has(index[k]) && of(index[k]).type?.toLowerCase() !== "password" && value[k] >= 0).map((k) => strings[k]));
       const said = nodes.attributes.flatMap((_, node) => [of(node).placeholder, of(node).alt, of(node).label].filter((x) => x !== undefined));
       return [layout.text.filter((k) => k >= 0).map((k) => strings[k]).join(""), ...nodes.nodeValue.filter((k) => k >= 0).map((k) => strings[k]), ...typed, ...said];
     });

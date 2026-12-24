@@ -7,10 +7,11 @@ export type Cookie = { name: string; value: string; domain: string; path: string
 type Results = {
   "DOM.getFrameOwner": { backendNodeId: number };
   "DOM.getBoxModel": { model: { content: number[] } };
-  "DOMSnapshot.captureSnapshot": { documents: Array<{ nodes: { nodeValue: number[]; attributes: number[][]; inputValue: Drawn; textValue: Drawn }; layout: { text: number[] } }>; strings: string[] };
+  "DOMSnapshot.captureSnapshot": { documents: Array<{ nodes: { nodeValue: number[]; attributes: number[][]; inputValue: Drawn; textValue: Drawn }; layout: { nodeIndex: number[]; bounds: number[][]; text: number[] } }>; strings: string[] };
   "Page.captureScreenshot": { data: string };
   "Page.getLayoutMetrics": { cssContentSize: { width: number; height: number }; cssLayoutViewport: { pageX: number; pageY: number } };
-  "Page.getNavigationHistory": { currentIndex: number; entries: Array<{ url: string }> };
+  "Page.getNavigationHistory": { currentIndex: number; entries: Array<{ id: number; url: string }> };
+  "Page.navigate": { errorText?: string };
   "Page.createIsolatedWorld": { executionContextId: number };
   "Page.getFrameTree": { frameTree: Tree };
   "Runtime.callFunctionOn": Evaluated;

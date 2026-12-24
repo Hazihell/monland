@@ -1,6 +1,8 @@
 import { expect, test } from "bun:test";
 import * as fs from "node:fs";
 import * as path from "node:path";
+import { chromium } from "playwright-core";
+import { z } from "zod";
 import type { Input } from "../../protocol/extension.ts";
 import { BOXES, Browser, COOKIE, files_with, pages, pages_of, port_of, running } from "../browsing.ts";
 import { relayed } from "../relay.ts";
@@ -118,6 +120,99 @@ test.concurrent("a user takes a mon's page and hands it back: no page hears a dr
   await b.call("read");
   expect(await heard_in_a_second()).toBeGreaterThan(10);
 }, 30000);
+
+async function colour_at(data = "", x: number, y: number): Promise<string> {
+  const browser = await chromium.launch();
+  const page = await browser.newPage();
+  const colour = await page.evaluate(async ([data, x, y]) => {
+    const img = Object.assign(new Image(), { src: "data:image/jpeg;base64," + data });
+    await img.decode();
+    const on = new OffscreenCanvas(img.width, img.height).getContext("2d");
+    on?.drawImage(img, 0, 0);
+    return [...on?.getImageData(x, y, 1, 1).data ?? []].slice(0, 3).map((n) => Math.round(n / 64)).join();
+  }, [data, x, y] as const);
+  await browser.close();
+  return colour;
+}
+
+const EVENTS = z.array(z.tuple([z.string(), z.boolean(), z.number().nullish(), z.string().nullish(), z.string().nullish(), z.number()]));
+
+test.concurrent("a mon uses a page by hand: it gets a picture, points at it and types, and the page sees a mouse that moves and real keys, and hears no driver", async () => {
+  const site = pages();
+  await using b = await Browser.up();
+  await b.call("open", { url: site.at + "/home" });
+  const opened = await b.call("open", { url: site.at + "/hand", by_hand: true });
+  expect([opened.text, size_of(opened.imgs?.[0].data)]).toEqual([site.at + '/hand "By hand"\nneeds_user: this page asks for a sign-in. If you need to get past it, call hand_over: the user does it in the chat.', "1280x900"]);
+  const pressed = await b.call("click", { on: "120,40" });
+  expect([pressed.text, pressed.imgs?.length, site.did]).toEqual(["Clicked at 120,40.", 1, ["pressed"]]);
+  const typed = await b.call("type", { fields: { "120, 100": "Ann B" }, key: "Tab" });
+  expect(typed.text).toStartWith("Typed at 120, 100. Pressed Tab.\n" + site.at + '/hand "Ann B"');
+  const seen = await until("what the page saw", () => site.did.find((x) => x.startsWith("events ")));
+  const events = EVENTS.parse(JSON.parse(seen.slice(7)));
+  expect(events.every(([, trusted]) => trusted)).toBe(true);
+  expect(new Set(events.filter(([type]) => type === "mousemove").map(([, , x]) => x)).size).toBeGreaterThan(5);
+  const downs = events.filter(([type]) => type === "keydown");
+  expect(downs.map(([, , , code]) => code)).toEqual(["KeyA", "KeyA", "KeyN", "KeyN", "Space", "KeyB", "Tab"]);
+  expect(downs[5][5] - downs[1][5]).toBeGreaterThan(300);
+  expect((await b.call("click", { on: "Buy" })).text).toStartWith("This tab is used by hand, so say where on the last picture, from 0,0 to 1280,900");
+
+  await b.call("open", { url: site.at + "/listens" });
+  await Bun.sleep(300);
+  expect(new Set(site.did.slice(-2)).size).toBe(1);
+  expect((await b.call("open", { url: "back" })).text).toStartWith(site.at + "/hand");
+  await b.call("screenshot", { by_hand: false });
+  expect((await b.call("click", { on: "Buy" })).text).toStartWith('Clicked the button "Buy".');
+
+  const narrow = await b.call("open", { url: site.at + "/hand", width: 390, by_hand: true });
+  expect(size_of(narrow.imgs?.[0].data)).toStartWith("390x");
+  const before = site.did.length;
+  await b.call("click", { on: "120,40" });
+  expect(site.did.slice(before)).toContain("pressed");
+  expect((await b.call("screenshot", { of: "page" })).text).toContain("No point goes by this picture");
+});
+
+test.concurrent("by hand too a captcha, a password and a code are the user's, and the code they typed is black in the picture", async () => {
+  const site = pages();
+  await using b = await Browser.up();
+  await b.call("open", { url: site.at + "/hand", by_hand: true });
+  expect(await b.call("click", { on: "120,300" })).toEqual({ text: "needs_user: a captcha is the user's to do. Call hand_over.", fail: true });
+  for (const on of ["120,160", "120,220"]) {
+    expect([on, await b.call("type", { fields: { [on]: "419283" } })]).toEqual([on, { text: "needs_user: that field is for a password or a code, which are the user's to type. Call hand_over, or sign_in for a saved password.", fail: true }]);
+  }
+  expect((await b.call("type", { key: "1" })).fail).toBe(true);
+  expect((await b.call("type", { key: "Tab" })).text).toStartWith("Pressed Tab.\n");
+  const white = (await b.call("screenshot")).imgs?.[0].data;
+  await b.call("hand_over", { why: "Type the code." });
+  await b.sees();
+  await b.types("Code", "419283");
+  await until("the code there", () => b.live().spots.some((s) => s.label === "Code"));
+  b.act("back");
+  await until("the page back", () => b.told.length > 0);
+  const { text, imgs } = await b.call("screenshot");
+  expect(text).toContain("Black: what was typed as a password or a code.");
+  expect([await colour_at(white, 60, 160), await colour_at(imgs?.[0].data, 60, 160), await colour_at(imgs?.[0].data, 60, 110)]).toEqual(["4,4,4", "0,0,0", "4,4,4"]);
+  await b.call("click", { on: "600,600" });
+  await b.call("type", { key: "ArrowDown" });
+  await Bun.sleep(500);
+  const scrolled = (await b.call("screenshot")).imgs?.[0].data;
+  expect([await colour_at(scrolled, 60, 120), await colour_at(scrolled, 60, 156)]).toEqual(["0,0,0", "4,4,4"]);
+  expect(site.did.filter((x) => !x.startsWith("events "))).toEqual([]);
+  expect(b.heard.filter((x) => x.includes("419283"))).toEqual([]);
+});
+
+test.concurrent("there is no picture by hand of a code typed in a frame", async () => {
+  const site = pages();
+  await using b = await Browser.up();
+  expect((await b.call("open", { url: site.at + "/framed?page=/hand", by_hand: true })).imgs?.length).toBe(1);
+  await b.call("hand_over", { why: "Type the code." });
+  await b.sees();
+  await b.types("Code", "419283");
+  await until("the code there", () => b.live().spots.some((s) => s.label === "Code"));
+  b.act("back");
+  await until("the page back", () => b.told.length > 0);
+  const { text, imgs, fail } = await b.call("screenshot");
+  expect([fail, imgs, text]).toEqual([true, undefined, "No picture: the page shows a password or a code of the user's now. read gives its text without it."]);
+});
 
 test.concurrent("a ref whose element is gone says so and lands on nothing else: put again by the page, or of the browser before a hand-over", async () => {
   const site = pages();
@@ -560,12 +655,14 @@ test.concurrent("a page that says a password back in a field, a hint, a list, ca
   await a.down();
   expect(files_with(a.dir, "Zebra").filter((file) => !file.includes("/Cache/"))).toEqual([]);
   await using b = await Browser.up({ dir: a.dir, secrets: a.secrets });
-  for (const how of ["field", "area", "hint", "list", "broken", "capitals", "closed"]) {
-    const { text } = await b.call("open", { url: site.at + "/says?how=" + how });
-    expect([how, /zebra/i.test(text), /zebra/i.test((await b.call("read")).text)]).toEqual([how, false, false]);
-    expect([how, (await b.call("screenshot")).text]).toEqual([how, "No picture: the page shows a password or a code of the user's now. read gives its text without it."]);
+  for (const by_hand of [false, true]) {
+    for (const how of ["field", "area", "hint", "list", "broken", "capitals", "closed"]) {
+      const { text, imgs } = await b.call("open", { url: site.at + "/says?how=" + how, by_hand });
+      expect([how, by_hand, imgs, /zebra/i.test(text), /zebra/i.test((await b.call("read")).text)]).toEqual([how, by_hand, undefined, false, false]);
+      expect([how, by_hand, (await b.call("screenshot")).text]).toEqual([how, by_hand, "No picture: the page shows a password or a code of the user's now. read gives its text without it."]);
+    }
   }
-  await b.call("open", { url: site.at + "/says?how=cut" });
+  await b.call("open", { url: site.at + "/says?how=cut", by_hand: false });
   const said = (await b.call("click", { on: "Say it" })).text;
   expect(said).toContain("The page said in a dialog: ");
   expect(said).not.toContain("Blue");
@@ -1433,48 +1530,50 @@ test.concurrent("a script waits for a page that fills in after it has loaded, an
   expect((await b.call("read", { script: "document.querySelectorAll('.sale').length === 0 ? [null, ''] : 'sale'" })).text).toContain("The script found nothing, and the page had stopped changing.");
 });
 
-test.concurrent("a script gets no password, code, cookie or storage, however it looks and in whatever shape it answers", async () => {
-  const site = pages();
-  await using b = await Browser.up();
-  await b.call("open", { url: site.at + "/mirrors" });
-  await b.call("hand_over", { why: "Sign in." });
-  await b.sees();
-  await b.types("Email", "ann@example.com");
-  await b.types("Password", "Zebra-Crossing-9");
-  await until("the password there", () => b.live().spots.some((s) => s.label === "Password" && s.focused));
-  await Bun.sleep(500);
-  const box = b.live().spots.find((s) => s.label === "Field");
-  b.input({ $: "tap", x: (box?.x ?? 0) + (box?.w ?? 0) / 2, y: (box?.y ?? 0) + (box?.h ?? 0) / 2, spot: box?.key });
-  await Bun.sleep(300);
-  b.input(...Array.from("419283", (c): Input => ({ $: "text", text: c })));
-  await Bun.sleep(1500);
-  b.act("back");
-  await until("the page back", () => b.told.length > 0);
-  const shapes = ["x", "[...x].reverse().join('')", "[...x].join('.')", "btoa(unescape(encodeURIComponent(x)))", "[...x].map((c) => c.charCodeAt(0))"];
-  const all = "[document.documentElement.outerHTML, document.body.innerText, ...[...document.querySelectorAll('*')].flatMap((el) => [el.value, el.defaultValue, ...Object.values(el.dataset), el.title]), ...[...document.forms].flatMap((f) => [...new FormData(f).values()])].join('\\n')";
-  const [password, code] = ["Zebra-Crossing-9", "419283"];
-  const found = "((x) => [" + [password, password.slice(0, 5), password.slice(5), password.slice(0, 4) + "\\n", code].map((s) => "x.includes(" + JSON.stringify(s) + ")").join() + "])(" + all + ")";
-  expect((await b.call("read", { script: found })).text).toContain("false\nfalse\nfalse\nfalse\nfalse");
-  for (const words of ["Zeb", "Zebra", "Z", "419", "4", "r", "a"]) {
-    const found = [await b.call("read", { find: words }), await b.call("click", { on: words + "q" }), await b.call("screenshot", { of: words + "q" })].map((x) => x.text).join();
-    expect([words, /zebra|crossing|419|283/i.test(found.replaceAll(JSON.stringify(words), "").replaceAll(JSON.stringify(words + "q"), ""))]).toEqual([words, false]);
-  }
-  expect((await b.call("read", { errors: true })).text).toStartWith("No console errors");
-  for (const key of ["Control+c", "Control+x", "Control+v", "Control+a", "Shift+ArrowRight", "Shift+Delete", "Shift+Insert", "Control+Insert"]) {
-    expect([key, (await b.call("type", { key })).fail]).toEqual([key, true]);
-  }
-  expect((await b.call("read", { script: "document.querySelectorAll('#letters b').length + ' ' + document.querySelector('#e').value + ' ' + [...document.querySelectorAll('.box')].map((x) => x.outerHTML).join('')" })).text).not.toMatch(/data-digit|value=/);
-  for (const shape of shapes) {
-    const { text } = await b.call("read", { script: "((x) => " + shape + ")(" + all + ").toString().slice(0, 9000)" });
-    expect([shape, /zebra|arbez|Z\.e\.b|90,101,98,114,97/i.test(text)]).toEqual([shape, false]);
-  }
-  for (const [script, says] of [["document.cookie", "SecurityError"], ["localStorage.length", "SecurityError"], ["indexedDB.open('x')", "SecurityError"], ["String([self.origin, opener, parent === self, typeof caches, typeof cookieStore])", "null,,true,undefined,undefined"], ["open('" + site.at + "/did?tap=popup')?.document.cookie ?? 'SecurityError'", "SecurityError"], ["(() => { const x = new XMLHttpRequest(); x.open('GET', '" + site.at + "/did?tap=xhr', false); x.send(); return x.responseText; })()", "NetworkError"]]) {
-    expect([script, (await b.call("read", { script })).text]).toEqual([script, expect.stringContaining(says) as string]);
-  }
-  await b.call("read", { script: "navigator.sendBeacon('" + site.at + "/did?tap=beacon'); fetch('" + site.at + "/did?tap=fetch', { mode: 'no-cors' }); document.body.innerHTML = '<img src=" + site.at + "/did?tap=img onerror=\\'fetch(1)\\'><iframe src=" + site.at + "/did?tap=frame></iframe>'; const f = document.createElement('form'); f.action = '" + site.at + "/did?tap=form'; document.body.append(f); f.submit(); location.href = '" + site.at + "/did?tap=went'; const till = Date.now() + 1000; while (Date.now() < till); 'done'" });
-  await Bun.sleep(500);
-  expect(site.did.filter((x) => /popup|xhr|beacon|fetch|img|frame|form|went/.test(x))).toEqual([]);
-}, 60000);
+for (const by_hand of [false, true]) {
+  test.concurrent("a script gets no password, code, cookie or storage, however it looks and in whatever shape it answers" + (by_hand ? ", on a tab used by hand either" : ""), async () => {
+    const site = pages();
+    await using b = await Browser.up();
+    await b.call("open", { url: site.at + "/mirrors", by_hand });
+    await b.call("hand_over", { why: "Sign in." });
+    await b.sees();
+    await b.types("Email", "ann@example.com");
+    await b.types("Password", "Zebra-Crossing-9");
+    await until("the password there", () => b.live().spots.some((s) => s.label === "Password" && s.focused));
+    await Bun.sleep(500);
+    const box = b.live().spots.find((s) => s.label === "Field");
+    b.input({ $: "tap", x: (box?.x ?? 0) + (box?.w ?? 0) / 2, y: (box?.y ?? 0) + (box?.h ?? 0) / 2, spot: box?.key });
+    await Bun.sleep(300);
+    b.input(...Array.from("419283", (c): Input => ({ $: "text", text: c })));
+    await Bun.sleep(1500);
+    b.act("back");
+    await until("the page back", () => b.told.length > 0);
+    const shapes = ["x", "[...x].reverse().join('')", "[...x].join('.')", "btoa(unescape(encodeURIComponent(x)))", "[...x].map((c) => c.charCodeAt(0))"];
+    const all = "[document.documentElement.outerHTML, document.body.innerText, ...[...document.querySelectorAll('*')].flatMap((el) => [el.value, el.defaultValue, ...Object.values(el.dataset), el.title]), ...[...document.forms].flatMap((f) => [...new FormData(f).values()])].join('\\n')";
+    const [password, code] = ["Zebra-Crossing-9", "419283"];
+    const found = "((x) => [" + [password, password.slice(0, 5), password.slice(5), password.slice(0, 4) + "\\n", code].map((s) => "x.includes(" + JSON.stringify(s) + ")").join() + "])(" + all + ")";
+    expect((await b.call("read", { script: found })).text).toContain("false\nfalse\nfalse\nfalse\nfalse");
+    for (const words of ["Zeb", "Zebra", "Z", "419", "4", "r", "a"]) {
+      const found = [await b.call("read", { find: words }), await b.call("click", { on: words + "q" }), await b.call("screenshot", { of: words + "q" })].map((x) => x.text).join();
+      expect([words, /zebra|crossing|419|283/i.test(found.replaceAll(JSON.stringify(words), "").replaceAll(JSON.stringify(words + "q"), ""))]).toEqual([words, false]);
+    }
+    expect((await b.call("read", { errors: true })).text).toStartWith(by_hand ? "This tab is used by hand" : "No console errors");
+    for (const key of ["Control+c", "Control+x", "Control+v", "Control+a", "Shift+ArrowRight", "Shift+Delete", "Shift+Insert", "Control+Insert"]) {
+      expect([key, (await b.call("type", { key })).fail]).toEqual([key, true]);
+    }
+    expect((await b.call("read", { script: "document.querySelectorAll('#letters b').length + ' ' + document.querySelector('#e').value + ' ' + [...document.querySelectorAll('.box')].map((x) => x.outerHTML).join('')" })).text).not.toMatch(/data-digit|value=/);
+    for (const shape of shapes) {
+      const { text } = await b.call("read", { script: "((x) => " + shape + ")(" + all + ").toString().slice(0, 9000)" });
+      expect([shape, /zebra|arbez|Z\.e\.b|90,101,98,114,97/i.test(text)]).toEqual([shape, false]);
+    }
+    for (const [script, says] of [["document.cookie", "SecurityError"], ["localStorage.length", "SecurityError"], ["indexedDB.open('x')", "SecurityError"], ["String([self.origin, opener, parent === self, typeof caches, typeof cookieStore])", "null,,true,undefined,undefined"], ["open('" + site.at + "/did?tap=popup')?.document.cookie ?? 'SecurityError'", "SecurityError"], ["(() => { const x = new XMLHttpRequest(); x.open('GET', '" + site.at + "/did?tap=xhr', false); x.send(); return x.responseText; })()", "NetworkError"]]) {
+      expect([script, (await b.call("read", { script })).text]).toEqual([script, expect.stringContaining(says) as string]);
+    }
+    await b.call("read", { script: "navigator.sendBeacon('" + site.at + "/did?tap=beacon'); fetch('" + site.at + "/did?tap=fetch', { mode: 'no-cors' }); document.body.innerHTML = '<img src=" + site.at + "/did?tap=img onerror=\\'fetch(1)\\'><iframe src=" + site.at + "/did?tap=frame></iframe>'; const f = document.createElement('form'); f.action = '" + site.at + "/did?tap=form'; document.body.append(f); f.submit(); location.href = '" + site.at + "/did?tap=went'; const till = Date.now() + 1000; while (Date.now() < till); 'done'" });
+    await Bun.sleep(500);
+    expect(site.did.filter((x) => /popup|xhr|beacon|fetch|img|frame|form|went/.test(x))).toEqual([]);
+  }, 60000);
+}
 
 test.concurrent("what is left of a code that a mon deletes sign by sign stays hidden", async () => {
   const site = pages();
