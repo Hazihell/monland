@@ -573,7 +573,8 @@ test.concurrent("the rest of a password lands in no other field of a page slow t
 test.concurrent("the rest of a password lands in no field in a frame that had the focus before", async () => {
   const { b, site } = await joining("/leaves?how=answers");
   b.act("full");
-  await until("the frame's field in focus", () => b.live().spots.some((f) => f.label === "Field" && f.focused));
+  await until("the frame's field in focus", () => b.live().height === 640 && b.live().spots.some((f) => f.label === "Field" && f.focused));
+  await b.sees();
   const { key, x, y, w, h } = b.spot("Password");
   b.input({ $: "tap", x: x + w / 2, y: y + h / 2, run: "1", spot: key });
   await until("the password in focus", () => b.spot("Password").focused);
