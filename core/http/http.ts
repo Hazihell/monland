@@ -108,7 +108,7 @@ export function serve(port: number, tools: Tools, routes: Route[], links: Links)
   }, PING / 2);
 }
 
-// a browser sends the cookie to every port of a host, and says no sec-fetch-site as it opens a socket
+// a browser sends the cookie to every port of a host, and not every one says sec-fetch-site as it opens a socket
 function other_port(req: Request): boolean {
   const [from, host] = [URL.parse(req.headers.get("origin") ?? ""), req.headers.get("host") ?? ""];
   return from !== null && from.host !== host && from.hostname === URL.parse("http://" + host)?.hostname;
