@@ -99,10 +99,17 @@ export function hide_code(code: string): void {
 }
 
 export function masked(text: string, also: string[] = []): string {
+  return masked_all([text], also)[0];
+}
+
+// a secret may begin in one of the texts and end in another, as one printed
+// letter by letter does
+export function masked_all(texts: string[], also: string[]): string[] {
   const all = new Map([...also.flatMap(prints).map((print) => [print.mac, print] as const), ...[...PRINTS].filter(([, { until }]) => until === undefined || until > Date.now())]);
   if (all.size === 0) {
-    return text;
+    return texts;
   }
+  const text = texts.join("");
   const { letters, at } = bare(text);
   const spans = [...Map.groupBy(all.values(), (print) => print.size)].flatMap(([size, alike]) => {
     const known = new Set(alike.map((print) => print.sum));
@@ -114,12 +121,19 @@ export function masked(text: string, also: string[] = []): string {
     });
     return found;
   }).sort((a, b) => a.from - b.from);
-  let [out, done] = ["", 0];
-  for (const { from, to } of spans) {
-    out += from < done ? "" : text.slice(done, from) + HIDDEN;
-    done = Math.max(done, to);
-  }
-  return out + text.slice(done);
+  let [start, done, next] = [0, 0, 0];
+  return texts.map((one) => {
+    const end = start + one.length;
+    let out = "";
+    for (; next < spans.length && spans[next].from < end; next++) {
+      const { from, to } = spans[next];
+      out += from < done ? "" : text.slice(Math.max(done, start), from) + HIDDEN;
+      done = Math.max(done, to);
+    }
+    out += text.slice(Math.max(done, start), end);
+    start = end;
+    return out;
+  });
 }
 
 export function brief(text: string, most: number): string {

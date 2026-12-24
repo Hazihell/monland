@@ -1,5 +1,6 @@
 import type { ToExtension, Value } from "../../protocol/extension.ts";
 import { Download } from "./download.ts";
+import { Downloads } from "./files.ts";
 import { Passwords } from "./passwords.ts";
 import { owners, remembered, stop, sweep } from "./tabs.ts";
 import { called, revive, set } from "./tools.ts";
@@ -25,6 +26,7 @@ async function heard(msg: ToExtension): Promise<void> {
       left.length > 0 && await revive(left);
       const again = async () => {
         await sweep(idle_ms).catch((err: unknown) => log("idle tabs couldn't be closed: " + String(err)));
+        Downloads.sweep();
         setTimeout(() => void again(), Math.min(SWEEP_MS, idle_ms));
       };
       await again();

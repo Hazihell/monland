@@ -1216,3 +1216,95 @@ test.concurrent("a browser program that isn't there is named, and leaves no scre
   expect([fail, text]).toEqual([true, "/nowhere/chrome can't be started: see Browser program in the extension's settings."]);
   await until("no screen", () => screens() === "");
 });
+
+test.concurrent("a script takes just what it asks for from a page, as the page shows it, its shadow roots and its data for machines too", async () => {
+  const site = pages();
+  await using b = await Browser.up();
+  const lamps = "[...document.querySelectorAll('.card')].map((c) => c.dataset.id + ' ' + c.innerText.replace(/\\s*\\n\\s*/g, ' | ') + ' ' + c.querySelector('a').href)";
+  const { text } = await b.call("open", { url: site.at + "/shop", script: lamps });
+  expect(text).toMatch(new RegExp("until (\\w{8}):\n" + [1, 2, 3].map((n) => "p" + n + " Lamp " + n + " | R\\$ " + n + "9,90 " + site.at + "/p/" + n).join("\n") + "\n\\1$"));
+  const gives = async (script: string) => (await b.call("read", { script })).text.split("\n").slice(2, -1).join("\n");
+  expect(await gives("JSON.parse(document.querySelector('script').textContent).price")).toBe("12.50");
+  expect(await gives("document.querySelector('.foot').textContent")).toBe("Ships today");
+  expect(await gives("[document.title, document.body.innerText.includes('Sold out'), document.documentElement.outerHTML.includes('t0ken'), typeof token]")).toBe("Shop\nfalse\nfalse\nundefined");
+  expect(await b.call("read", { script: "document.nope()" })).toMatchObject({ fail: true, text: expect.stringContaining("document.nope is not a function") as string });
+  expect((await b.call("read", { script: "for (;;) {}" })).text).toContain("The script took over 3 s and was stopped.");
+  expect(await gives("1 + 1")).toBe("2");
+}, 40000);
+
+test.concurrent("a script waits for a page that fills in after it has loaded, and says when there is nothing to find", async () => {
+  const site = pages();
+  await using b = await Browser.up();
+  expect((await b.call("open", { url: site.at + "/shop?late", script: "[...document.querySelectorAll('.price')].map((p) => p.textContent)" })).text).toContain("R$ 19,90\nR$ 29,90\nR$ 39,90");
+  await b.call("open", { url: site.at + "/shop?late" });
+  expect((await b.call("read", { script: "document.querySelector('.price').textContent" })).text).toContain("R$ 19,90");
+  expect((await b.call("read", { script: "document.querySelectorAll('.sale').length === 0 ? [null, ''] : 'sale'" })).text).toContain("The script found nothing, and the page had stopped changing.");
+});
+
+test.concurrent("a script gets no password, code, cookie or storage, however it looks and in whatever shape it answers", async () => {
+  const site = pages();
+  await using b = await Browser.up();
+  await b.call("open", { url: site.at + "/mirrors" });
+  await b.call("hand_over", { why: "Sign in." });
+  await b.sees();
+  await b.types("Email", "ann@example.com");
+  await b.types("Password", "Zebra-Crossing-9");
+  await until("the password there", () => b.live().spots.some((s) => s.label === "Password" && s.focused));
+  await Bun.sleep(500);
+  const box = b.live().spots.find((s) => s.label === "Field");
+  b.input({ $: "tap", x: (box?.x ?? 0) + (box?.w ?? 0) / 2, y: (box?.y ?? 0) + (box?.h ?? 0) / 2, spot: box?.key });
+  await Bun.sleep(300);
+  b.input(...Array.from("419283", (c): Input => ({ $: "text", text: c })));
+  await Bun.sleep(1500);
+  b.act("back");
+  await until("the page back", () => b.told.length > 0);
+  const shapes = ["x", "[...x].reverse().join('')", "[...x].join('.')", "btoa(unescape(encodeURIComponent(x)))", "[...x].map((c) => c.charCodeAt(0))"];
+  const all = "[document.documentElement.outerHTML, document.body.innerText, ...[...document.querySelectorAll('*')].flatMap((el) => [el.value, el.defaultValue, ...Object.values(el.dataset), el.title]), ...[...document.forms].flatMap((f) => [...new FormData(f).values()])].join('\\n')";
+  const [password, code] = ["Zebra-Crossing-9", "419283"];
+  const found = "((x) => [" + [password, password.slice(0, 5), password.slice(5), password.slice(0, 4) + "\\n", code].map((s) => "x.includes(" + JSON.stringify(s) + ")").join() + "])(" + all + ")";
+  expect((await b.call("read", { script: found })).text).toContain("false\nfalse\nfalse\nfalse\nfalse");
+  expect((await b.call("read", { script: "document.querySelectorAll('#letters b').length + ' ' + document.querySelector('#e').value + ' ' + [...document.querySelectorAll('.box')].map((x) => x.outerHTML).join('')" })).text).not.toMatch(/data-digit|value=/);
+  for (const shape of shapes) {
+    const { text } = await b.call("read", { script: "((x) => " + shape + ")(" + all + ").toString().slice(0, 9000)" });
+    expect([shape, /zebra|arbez|Z\.e\.b|90,101,98,114,97/i.test(text)]).toEqual([shape, false]);
+  }
+  for (const [script, says] of [["document.cookie", "SecurityError"], ["localStorage.length", "SecurityError"], ["indexedDB.open('x')", "SecurityError"], ["String([self.origin, opener, parent === self, typeof caches, typeof cookieStore])", "null,,true,undefined,undefined"], ["open('" + site.at + "/did?tap=popup')?.document.cookie ?? 'SecurityError'", "SecurityError"], ["(() => { const x = new XMLHttpRequest(); x.open('GET', '" + site.at + "/did?tap=xhr', false); x.send(); return x.responseText; })()", "NetworkError"]]) {
+    expect([script, (await b.call("read", { script })).text]).toEqual([script, expect.stringContaining(says) as string]);
+  }
+  await b.call("read", { script: "navigator.sendBeacon('" + site.at + "/did?tap=beacon'); fetch('" + site.at + "/did?tap=fetch', { mode: 'no-cors' }); document.body.innerHTML = '<img src=" + site.at + "/did?tap=img onerror=\\'fetch(1)\\'><iframe src=" + site.at + "/did?tap=frame></iframe>'; const f = document.createElement('form'); f.action = '" + site.at + "/did?tap=form'; document.body.append(f); f.submit(); location.href = '" + site.at + "/did?tap=went'; const till = Date.now() + 1000; while (Date.now() < till); 'done'" });
+  await Bun.sleep(500);
+  expect(site.did.filter((x) => /popup|xhr|beacon|fetch|img|frame|form|went/.test(x))).toEqual([]);
+}, 60000);
+
+test.concurrent("a mon uploads from its own folders and this browser's downloads only", async () => {
+  const site = pages();
+  await using b = await Browser.up();
+  const [mine, other] = [path.join(b.dir, "scratch", "a"), path.join(b.dir, "scratch", "b")];
+  for (const file of [mine + "/photo.txt", mine + "/.env", mine + "/.ssh/key", mine + "-not/x.txt", other + "/theirs.txt"]) {
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, "of " + path.basename(file));
+  }
+  fs.symlinkSync(other + "/theirs.txt", mine + "/link.txt");
+  const attach = ref((await b.call("open", { url: site.at + "/files" })).text, "Attach");
+  const up = (...files: string[]) => b.call("click", { ref: attach, files }, "a", undefined, [mine]);
+  for (const file of [other + "/theirs.txt", mine + "/link.txt", mine + "/../b/theirs.txt", mine + "/.env", mine + "/.ssh/key", mine + "-not/x.txt", mine, "photo.txt", mine + "/none.txt", "/etc/passwd"]) {
+    expect([file, await up(file)]).toEqual([file, { text: "Nothing was uploaded: " + file + " isn't a file you may upload. It has to be on the server's computer, by its full path, in " + mine + " or " + b.dir + "/nobackup/downloads, and not hidden. Copy it to the first of these.", fail: true }]);
+  }
+  expect((await b.call("click", { ref: attach })).text).toContain("It opened a file picker, which got nothing: click it again with files.");
+  expect((await up(mine + "/photo.txt", mine + "/photo.txt")).text).toContain("Nothing was uploaded: it takes one file.");
+  expect((await up(mine + "/photo.txt")).text).toContain("Given to it: " + mine + "/photo.txt");
+  expect((await b.call("read")).text).toContain("photo.txt: of photo.txt");
+});
+
+test.concurrent("a file a mon downloads is kept under a harmless name, can be uploaded again, and one no one asked for is not taken", async () => {
+  const site = pages();
+  await using b = await Browser.up();
+  const page = (await b.call("open", { url: site.at + "/files" })).text;
+  const { text } = await b.call("click", { ref: ref(page, 'link "Bill"') });
+  const file = /Downloaded, kept for 7 days: (.*)/.exec(text)?.[1] ?? "";
+  expect(path.basename(file)).toBe("bill for you.txt");
+  expect(fs.readFileSync(file, "utf8")).toBe("bill of 12.50");
+  await b.call("click", { ref: ref(page, "Attach"), files: [file] });
+  expect((await b.call("read")).text).toContain("bill for you.txt: bill of 12.50");
+  expect((await b.call("open", { url: site.at + "/bill" })).text).toContain("Downloaded, kept for 7 days: ");
+});

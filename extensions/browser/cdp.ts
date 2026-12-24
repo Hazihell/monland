@@ -13,14 +13,18 @@ type Results = {
   "Page.getNavigationHistory": { currentIndex: number; entries: Array<{ url: string }> };
   "Runtime.evaluate": Evaluated;
   "Storage.getCookies": { cookies: Cookie[] };
+  "Target.createBrowserContext": { browserContextId: string };
   "Target.createTarget": { targetId: string };
 };
 type Drawn = { index: number[]; value: number[] };
-type Evaluated = { result: { value?: unknown }; exceptionDetails?: { text: string; exception?: { description?: string } } };
+export type Evaluated = { result: { value?: unknown }; exceptionDetails?: { text: string; exception?: { description?: string } } };
 
 type Events = {
+  "Browser.downloadProgress": { guid: string; receivedBytes: number; state: "inProgress" | "completed" | "canceled" };
+  "Browser.downloadWillBegin": { frameId: string; guid: string; suggestedFilename: string };
   "Fetch.requestPaused": { requestId: string };
   "Inspector.targetCrashed": object;
+  "Page.fileChooserOpened": { mode: "selectSingle" | "selectMultiple"; backendNodeId?: number };
   "Page.frameStartedLoading": { frameId: string };
   "Page.frameStoppedLoading": { frameId: string };
   "Page.javascriptDialogOpening": { type: string; message: string; defaultPrompt?: string };

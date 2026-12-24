@@ -1,8 +1,9 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
 import type { ToExtension } from "../../protocol/extension.ts";
-import { rect_of, type Event } from "./cdp.ts";
-import { end_leftovers, NOBACKUP, RUN, start, type Chrome } from "./chrome.ts";
+import { rect_of, type Evaluated, type Event } from "./cdp.ts";
+import { end_leftovers, RUN, start, type Chrome } from "./chrome.ts";
+import { Downloads, NOBACKUP, type Picker } from "./files.ts";
 import type { Hand, Until } from "./hand.ts";
 import { brief, masked } from "./secrets.ts";
 import { log } from "./wire.ts";
@@ -14,11 +15,11 @@ type SubmonId = NonNullable<Call["submon"]>;
 
 export type Frame = { id: string; no: number; session: string; ctx: string };
 type Session = { id: string; tab: Tab; parent: string | null; root: string };
-type Tab = { target: string; session: string; opener: string | null; owner: Owner | null; loads: boolean; crashed_at: number };
+export type Tab = { target: string; session: string; opener: string | null; owner: Owner | null; loads: boolean; crashed_at: number; alone: boolean };
 
 export type Owner = {
   name: string; mon: MonId; submon: SubmonId | undefined; tabs: Tab[]; tab: Tab | null; last: string | null; at: number;
-  turn: Promise<unknown>; hand: Hand | null; bound: string; accept: boolean; said: string[];
+  turn: Promise<unknown>; hand: Hand | null; bound: string; accept: boolean; picker: Picker | null; said: string[];
 };
 
 export type Placed = Field & { frame: Frame; origin: string };
@@ -45,10 +46,11 @@ const CAST = new Map<string, (event: Extract<Event, { method: "Page.screencastFr
 let starts: Promise<void> | null = null;
 let chrome: Chrome | null = null;
 let frames = 0;
+let nowhere: Promise<string> | null = null;
 
 export function owner_of(mon: MonId, submon?: SubmonId): Owner {
   const key = mon + (submon === undefined ? "" : "/" + submon);
-  const owner = OWNERS.get(key) ?? { name: "o" + OWNERS.size, mon, submon, tabs: [], tab: null, last: null, at: 0, turn: Promise.resolve(), hand: null, bound: "", accept: false, said: [] };
+  const owner = OWNERS.get(key) ?? { name: "o" + OWNERS.size, mon, submon, tabs: [], tab: null, last: null, at: 0, turn: Promise.resolve(), hand: null, bound: "", accept: false, picker: null, said: [] };
   OWNERS.set(key, owner);
   owner.at = Date.now();
   return owner;
@@ -111,11 +113,12 @@ function up(): Chrome {
 }
 
 function lost(): void {
-  [starts, chrome] = [null, null];
+  [starts, chrome, nowhere] = [null, null, null];
   for (const o of OWNERS.values()) {
     unbind(o);
     Object.assign(o, { tabs: [], tab: null });
   }
+  Downloads.none_left();
   SESSIONS.clear();
   FRAMES.clear();
   CAST.clear();
@@ -163,7 +166,7 @@ async function hear(event: Event): Promise<void> {
     case "Target.attachedToTarget": {
       const { sessionId, targetInfo: { targetId, type, openerId } } = event.params;
       const outer = from === undefined ? undefined : SESSIONS.get(from);
-      const tab = outer?.tab ?? { target: targetId, session: sessionId, opener: openerId ?? null, owner: null, loads: false, crashed_at: 0 };
+      const tab = outer?.tab ?? { target: targetId, session: sessionId, opener: openerId ?? null, owner: null, loads: false, crashed_at: 0, alone: false };
       SESSIONS.set(sessionId, { id: sessionId, tab, parent: from ?? null, root: targetId });
       const { cdp, port, agent: name } = up();
       const first: Array<[string, object?]> = [
@@ -202,6 +205,18 @@ async function hear(event: Event): Promise<void> {
       return;
     case "Fetch.requestPaused":
       await send(from ?? "", "Fetch.failRequest", { requestId: event.params.requestId, errorReason: "BlockedByClient" });
+      return;
+    case "Page.fileChooserOpened":
+      await picks(from ?? "", event.params);
+      return;
+    case "Browser.downloadWillBegin": {
+      const { frameId, guid, suggestedFilename } = event.params;
+      const tab = SESSIONS.get(FRAMES.get(frameId)?.session ?? "")?.tab ?? [...SESSIONS.values()].find((s) => s.root === frameId)?.tab;
+      Downloads.begins(guid, suggestedFilename, tab?.owner ?? null) || up().cdp.tell("Browser.cancelDownload", { guid });
+      return;
+    }
+    case "Browser.downloadProgress":
+      Downloads.goes_on(event.params) || up().cdp.tell("Browser.cancelDownload", { guid: event.params.guid });
       return;
     case "Page.frameStartedLoading":
     case "Page.frameStoppedLoading": {
@@ -265,7 +280,7 @@ function adopt_or_close(tab: Tab): void {
   }
   // agent-browser opens a page of its own as it connects
   setTimeout(() => {
-    if (tab.owner === null && SESSIONS.has(tab.session)) {
+    if (tab.owner === null && !tab.alone && SESSIONS.has(tab.session)) {
       send(tab.session, "Target.closeTarget", { targetId: tab.target }).catch(() => {});
     }
   }, STRAY_MS);
@@ -293,8 +308,25 @@ function asked(session: string, { type, message, defaultPrompt }: Extract<Event,
   answer(yes);
 }
 
-export async function new_tab(owner: Owner, url: string): Promise<void> {
-  const { targetId } = await up().cdp.send("Target.createTarget", { url: "about:blank", newWindow: true });
+async function picks(session: string, { mode, backendNodeId }: Extract<Event, { method: "Page.fileChooserOpened" }>["params"]): Promise<void> {
+  const owner = SESSIONS.get(session)?.tab.owner;
+  const picker = owner?.picker ?? null;
+  if (picker === null) {
+    return;
+  }
+  const no = backendNodeId === undefined ? "it takes no files from here" : picker.files.length > 1 && mode === "selectSingle" ? "it takes one file" : null;
+  if (no === null && picker.files.length > 0) {
+    await send(session, "DOM.setFileInputFiles", { files: picker.files, backendNodeId });
+  }
+  picker.opened(no);
+}
+
+export async function takes_files(tab: Tab, enabled: boolean): Promise<void> {
+  await Promise.all([...SESSIONS.values()].filter((s) => s.tab === tab).map((s) => send(s.id, "Page.setInterceptFileChooserDialog", { enabled }).catch(() => {})));
+}
+
+async function blank(where: { newWindow: true } | { browserContextId: string }): Promise<Session> {
+  const { targetId } = await up().cdp.send("Target.createTarget", { url: "about:blank", ...where });
   const till = Date.now() + STEP_MS;
   let session: Session | undefined;
   while ((session = [...SESSIONS.values()].find((s) => s.root === targetId)) === undefined) {
@@ -303,6 +335,28 @@ export async function new_tab(owner: Owner, url: string): Promise<void> {
     }
     await Bun.sleep(5);
   }
+  return session;
+}
+
+// a tab without network, cookies or storage, gone once act is over
+export async function alone<T>(act: (run: (js: string, ms: number) => Promise<unknown>) => Promise<T>): Promise<T> {
+  nowhere ??= (async () => {
+    const { cdp } = up();
+    const { browserContextId } = await cdp.send("Target.createBrowserContext", { proxyServer: "http://127.0.0.1:1", proxyBypassList: "<-loopback>" });
+    await cdp.send("Browser.setDownloadBehavior", { behavior: "deny", browserContextId });
+    return browserContextId;
+  })();
+  const { id, tab } = await blank({ browserContextId: await nowhere });
+  tab.alone = true;
+  try {
+    return await act(async (js, ms) => value_of(await send(id, "Runtime.evaluate", { expression: js, returnByValue: true, timeout: ms })));
+  } finally {
+    await close(tab).catch(() => {});
+  }
+}
+
+export async function new_tab(owner: Owner, url: string): Promise<void> {
+  const session = await blank({ newWindow: true });
   take(owner, session.tab);
   if (url !== "about:blank") {
     await agent(owner, "open", url).catch(async (err: unknown) => {
@@ -369,12 +423,19 @@ function unbind(owner: Owner): void {
   owner.bound = "";
 }
 
-export async function inside<K extends keyof World>(frame: Frame, name: K, ...args: Parameters<World[K]>): Promise<ReturnType<World[K]>> {
-  const { result, exceptionDetails: wrong } = await send(frame.session, "Runtime.evaluate", { expression: WORLD + "." + name + "(" + args.map((a) => JSON.stringify(a)).join(",") + ")", uniqueContextId: frame.ctx, returnByValue: true });
+function value_of({ result, exceptionDetails: wrong }: Evaluated): unknown {
   if (wrong !== undefined) {
-    throw new Error("the page's " + name + ": " + (wrong.exception?.description ?? wrong.text));
+    throw new Error((wrong.exception?.description ?? wrong.text).split("\n")[0]);
   }
-  return result.value as ReturnType<World[K]>;
+  return result.value;
+}
+
+export async function evaluated(frame: Frame, expression: string): Promise<unknown> {
+  return value_of(await send(frame.session, "Runtime.evaluate", { expression, uniqueContextId: frame.ctx, returnByValue: true }));
+}
+
+export async function inside<K extends Exclude<keyof World, "secret">>(frame: Frame, name: K, ...args: Parameters<World[K]>): Promise<ReturnType<World[K]>> {
+  return await evaluated(frame, WORLD + "." + name + "(" + args.map((a) => JSON.stringify(a)).join(",") + ")") as ReturnType<World[K]>;
 }
 
 export function frames_of(tab: Tab): Frame[] {
@@ -446,7 +507,7 @@ export async function look(tab: Tab): Promise<Look | null> {
   };
 }
 
-export function secrets_in({ fields }: Look): string[] {
+export function secrets_in({ fields }: { fields: Field[] }): string[] {
   const secrets = fields.filter((f) => f.secret);
   return [...secrets.filter((f) => !f.one_letter).map((f) => f.value), secrets.filter((f) => f.one_letter).map((f) => f.value).join("")];
 }

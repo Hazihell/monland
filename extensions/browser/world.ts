@@ -31,6 +31,7 @@ export type World = {
   typed_in: () => Focus | null;
   fill: (key: string, origin: string, value: string, user: string) => boolean;
   wipe: () => void;
+  secret: (el: Element) => boolean;
 };
 
 export const WORLD = "monland_browser";
@@ -478,5 +479,7 @@ function injected(): World {
     },
 
     wipe: () => codes.forEach((el) => is_box(el) && (el.value = "")),
+
+    secret: (el) => covered(el) || was_secret.has(el) || is_code(el, boxes),
   };
 }

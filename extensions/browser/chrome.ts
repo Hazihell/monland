@@ -3,6 +3,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { Cdp, type Cookie, type Event } from "./cdp.ts";
 import type { MonId } from "./tabs.ts";
+import { DOWNLOADED, NOBACKUP } from "./files.ts";
 import { read_sealed, write_sealed } from "./sealed.ts";
 import { unlock } from "./secrets.ts";
 import { log, request } from "./wire.ts";
@@ -12,7 +13,6 @@ const START_MS = 30e3;
 const STOP_MS = 4e3;
 const TAIL = 2000;
 
-export const NOBACKUP = "nobackup";
 // not in data: a socket's path has room for about 100 characters
 export const RUN = path.join(process.env.XDG_RUNTIME_DIR ?? os.tmpdir(), "monland-browser-" + Bun.hash(process.cwd()).toString(36));
 const COOKIE_KEY = "key of the kept sign-ins";
@@ -167,6 +167,8 @@ export async function start(file: string, mon: MonId, on: (event: Event) => void
     ...(drawn === null ? ["--headless=new"] : []), "--user-data-dir=" + profile, "--remote-debugging-port=0", "--password-store=basic", "--use-mock-keychain",
     "--no-first-run", "--no-default-browser-check", "--no-startup-window", "--hide-crash-restore-bubble", "--disable-gpu", "--window-size=1280,900", "--window-position=0,0",
     "--disable-backgrounding-occluded-windows", "--disable-renderer-backgrounding", "--disable-background-timer-throttling",
+    // WebRTC goes around a proxy, and the tab a mon's script runs in has a dead one to have no network
+    "--webrtc-ip-handling-policy=disable_non_proxied_udp",
   ]);
   runs("browser", p.pid);
   let said = "";
@@ -189,7 +191,7 @@ export async function start(file: string, mon: MonId, on: (event: Event) => void
   }
   const cdp = await Cdp.to("ws://127.0.0.1:" + at[0] + at[1], on);
   const { userAgent } = await cdp.send("Browser.getVersion");
-  cdp.tell("Browser.setDownloadBehavior", { behavior: "deny" });
+  cdp.tell("Browser.setDownloadBehavior", { behavior: "allowAndName", downloadPath: DOWNLOADED, eventsEnabled: true });
   const jar = await cookies(cdp, vault, path.join(NOBACKUP, "sign-ins-" + kind));
   return {
     cdp,
