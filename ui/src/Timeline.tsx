@@ -157,8 +157,6 @@ export function Timeline({ head }: { head: HTMLElement | null }): ReactNode {
       flushSync(() => setLeft(true));
     }
   };
-  // a phone's keyboard covers half the chat, and its end may be all that is
-  // left in view, without the field in a card that the keyboard is for
   const shrunk = useEffectEvent(() => {
     const field = document.activeElement;
     if (field?.matches("input, textarea") === true && bottom.current?.contains(field) === true) {

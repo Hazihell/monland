@@ -122,7 +122,6 @@ test.concurrent("a person signs in on the card, types a code in its boxes and ke
   for (const secret of ["Hunter2", encodeURIComponent(password), code, COOKIE]) {
     expect(b.heard.filter((text) => text.includes(secret))).toEqual([]);
     expect(b.log).not.toContain(secret);
-    // Chrome caches the pages themselves
     expect(files_with(b.dir, secret).filter((file) => secret === COOKIE || !file.includes("/Cache/"))).toEqual([]);
   }
 });

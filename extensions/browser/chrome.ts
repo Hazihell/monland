@@ -76,7 +76,6 @@ export async function download(on: (done: number, total: number) => void): Promi
       throw new Error("what was downloaded isn't the Chrome expected");
     }
     fs.rmSync(part, { recursive: true, force: true });
-    // a Mac's program has links in it, which only its own tool brings back
     if (process.platform === "darwin") {
       const p = Bun.spawnSync(["ditto", "-x", "-k", zip, part]);
       if (!p.success) {

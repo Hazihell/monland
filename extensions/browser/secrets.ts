@@ -1,6 +1,5 @@
 import { read_sealed, write_sealed } from "./sealed.ts";
 
-// a one-way mark of a secret, by which it is known again in a text
 type Print = { size: number; sum: number; mac: string; kept: boolean; until?: number };
 
 const LEAST = 4;
@@ -36,7 +35,6 @@ function mac_of(letters: string): string {
   return new Bun.CryptoHasher("sha256", key).update(letters).digest("hex");
 }
 
-// the sum of each piece of that size, each from the one before
 function sums(letters: string, size: number): Uint32Array {
   const by = key.readUInt32LE() | 1;
   const all = new Uint32Array(Math.max(0, letters.length - size + 1));
@@ -89,7 +87,6 @@ export function hide(secret: string, kept = false): void {
   }
 }
 
-// a code is soon worth nothing, and hiding a number for good would spoil other pages
 export function hide_code(code: string): void {
   const digits = code.replace(/\D/g, "");
   const grouped = [2, 3, 4].map((size) => digits.match(new RegExp(".{1," + size + "}", "g"))?.join("-") ?? "");

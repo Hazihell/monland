@@ -61,7 +61,6 @@ async function heard(msg: ToExtension): Promise<void> {
   }
 }
 
-// else a write once Monland is gone ends this before stop() does
 process.stdout.on("error", () => {});
 for await (const line of console) {
   const msg: unknown = line === "" ? {} : JSON.parse(line);

@@ -22,7 +22,6 @@ const SOON = 100;
 
 const OPEN = new Map<string, Open>();
 
-// a picture from before a restart is never taken for one of now
 let OPENED = Date.now();
 let CHANGE: Timer | null = null;
 

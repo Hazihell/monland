@@ -105,7 +105,6 @@ export class Hand {
   private inputs: Promise<unknown> = Promise.resolve();
   private drag: { by: Point; from: string | undefined } | null = null;
   private run: Run = { id: undefined, lost: false };
-  // where the page's focus is as far as the user knows
   private user_at: Focused | null = null;
   private known_at = 0;
   private readonly field_by_run = new Map<string, string>();
@@ -750,7 +749,6 @@ export class Hand {
   }
 }
 
-// Monland takes only so many in an hour, and a mon that isn't told waits for good
 async function tell(owner: Owner, text: string): Promise<void> {
   for (;;) {
     const { ok, why } = await request({ $: "tell", mon: owner.mon, submon: owner.submon, text });

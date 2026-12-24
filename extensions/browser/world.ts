@@ -132,7 +132,7 @@ function injected(): World {
     keys.set(el, key);
     return key;
   };
-  // a page may use one input for each of its steps: when it last came to ask for something else
+  // a page may use one input for each of its steps
   const asks_since = (el: Element): number => {
     if (!(el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement)) {
       return 0;
@@ -147,7 +147,6 @@ function injected(): World {
   };
   const watch_focus = (at = Date.now()): void => {
     const now = active();
-    // back in the same element with none between, it never left
     if (now !== null && now !== focused) {
       [focused, focused_at] = [now, at];
     }
@@ -161,7 +160,6 @@ function injected(): World {
   addEventListener("input", (event) => {
     const el = event.composedPath()[0] as Element;
     const [was, value] = [asked.get(el), value_of(el)];
-    // emptied by its user, it asks for what it says now
     event.isTrusted && value === "" ? asked.delete(el) : was !== undefined && asked.set(el, { ...was, value });
   }, true);
   const says_code = (text: string): boolean =>
@@ -237,7 +235,6 @@ function injected(): World {
       const [r, by, places] = [now.has(el) ? el.getBoundingClientRect() : null, covers.get(el) ?? [], stood.get(el) ?? []];
       const [under, was] = [r === null ? [] : drawn_over(el, by), places.at(-1)];
       if (was === undefined || !all_same(was.under, under) || !same(was.r, r)) {
-        // what lay over it is seen to go or move at once, and what comes there only by the next look
         const came = was !== undefined && same(was.r, r) && !all_same(drawn_over(el, was.by), under);
         places.push({ at: Date.now(), not_at: (was?.r ?? null) === null ? last_without.get(el) ?? 0 : came ? looked_before : Infinity, r, by, under });
         stood.set(el, places.slice(-PLACES_KEPT));
@@ -258,7 +255,6 @@ function injected(): World {
     return over;
   };
 
-  // what lies over it, as far as its middle and corners tell
   const over_it = (el: Element): Cover[] => {
     const own = el.getBoundingClientRect();
     const [left, right, top, bottom] = [Math.max(own.left, 0), Math.min(own.right, innerWidth), Math.max(own.top, 0), Math.min(own.bottom, innerHeight)];
@@ -360,7 +356,6 @@ function injected(): World {
       }
       const contains = (r: DOMRect | null): r is DOMRect => has(r, { x, y });
       const place_then = (places: Place[]) => places.findLast((p) => p.at <= seen_at);
-      // what is new on a page is drawn before a scan or a look knows it: a thing may have been there, and what may have lain over one did
       const place_maybe = (places: Place[]) => places.find((p) => p.at > seen_at && p.not_at < seen_at);
       const free = (places: Place[]): boolean => ![place_then(places), place_maybe(places)].some((p) => p?.under.some(contains) === true);
       const stood_so = (el: Element, places: Place[], holds_it: (r: DOMRect | null) => boolean): boolean =>
