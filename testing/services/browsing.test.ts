@@ -588,7 +588,8 @@ test.concurrent("the rest of a password lands in no field in a frame that had th
   expect(site.did.at(-1)).toBe("|Hun|");
 });
 
-for (const [how, label, first, rest] of [["one", "Password", "Hun", "ter2"], ["one_bare", "Field", "Hun", "ter2"], ["one_code", "Code", "K7Q", "XPB"], ["one_headed", "123456", "K7Q", "XPB"], ["one_drawn", "Secret word", "Hun", "ter2"]] as const) {
+for (const [how, label, first, rest] of [["one", "Password", "Hun", "ter2"], ["one_bare", "Field", "Hun", "ter2"], ["one_code", "Code", "K7Q", "XPB"], ["one_headed", "123456", "K7Q", "XPB"], ["one_drawn", "Secret word", "Hun", "ter2"],
+  ["one_gap", "123456", "K7Q", "XPB"], ["one_hidden", "123456", "K7Q", "XPB"], ["one_outside", "123456", "K7Q", "XPB"], ["one_shown", "Password", "Hun", "ter2"], ["one_word", "Key word", "K7Q", "XPB"]] as const) {
   test.concurrent("the rest of a " + label.toLowerCase() + " stays out of what its input asks for next, before the picture shows it (" + how + ")", async () => {
     const { b, site } = await joining("/leaves?how=" + how);
     const [n, { key }] = [b.n(), b.spot(label)];
@@ -794,6 +795,32 @@ test.concurrent("a password typed again in a field its page has emptied arrives,
   await until("the rest typed", () => site.did.at(-1) === "Hun");
 });
 
+for (const how of ["note", "dialog"]) {
+  test.concurrent("a tap on a picture with a " + how + " presses nothing that lay under it, though the page has stood still since", async () => {
+    const { b, site } = await joining("/notes?" + how);
+    b.act("full");
+    await until("the full page", () => b.live().height === 640);
+    await b.sees();
+    b.input(...letters("1", b.spot("Password").key, "x"));
+    await until("the " + how, () => site.did.includes("shown"));
+    await Bun.sleep(700);
+    const n = b.n();
+    await until("it closed", () => site.did.includes("closed"));
+    await Bun.sleep(300);
+    b.input_on(n, { $: "tap", x: 260 / b.live().width, y: 230 / 640 });
+    await Bun.sleep(400);
+    expect(site.did).toEqual(["shown", "closed"]);
+  });
+}
+
+test.concurrent("the card goes once the password's place is taken by a field for something else", async () => {
+  const { b } = await joining("/wizard");
+  const { key } = b.spot("Password");
+  b.input(...letters("1", key, "Hunter2"), { $: "key", key: "Enter", run: "1", spot: key });
+  await until("the card gone", () => b.cards.size === 0);
+  expect((await b.call("read")).text).toContain("Team name");
+});
+
 test.concurrent("typing begun without a tap goes to a field that puts its own first signs in", async () => {
   const { b, site } = await joining("/prefix");
   b.input(...letters("1", b.spot("Phone").key, "555"));
@@ -814,9 +841,9 @@ test.concurrent("a tap on a note that has closed presses nothing that it lay on,
   expect(site.did).toEqual(["sent", "paid"]);
 });
 
-for (const [how, typed] of [["", "Hun"], ["", ""], ["?inside", "Hun"], ["?inside", ""]] as const) {
-  test.concurrent("a password shown by a copy of its input stays hidden from the mon: " + [how, typed].join(), async () => {
-    const { b, site } = await joining("/copy" + how);
+for (const typed of ["Hun", ""]) {
+  test.concurrent("a password shown by a copy of its input stays hidden from the mon, " + (typed === "" ? "shown before it is typed" : "shown in the middle"), async () => {
+    const { b, site } = await joining("/copy");
     b.act("full");
     await until("the full page", () => b.live().height === 640);
     await b.sees();

@@ -17,7 +17,7 @@ export type Scan = {
 
 export type Focus = { key: string; since: number; asks_since: number; rect: Rect; room: number; field: boolean; inert: boolean };
 
-type Place = { at: number; not_at: number; r: DOMRect | null; by: Element[]; under: DOMRect[] };
+type Place = { at: number; not_at: number; r: DOMRect | null; under: DOMRect[] };
 
 export type World = {
   scan: () => Scan;
@@ -53,19 +53,21 @@ function injected(): World {
   const ELEMENTS_KEPT = 2000;
   const TOUCH_MOST = 400;
   const BOXES = 4;
+  const LOOKS_SHARE = 0.1;
 
   const keys = new WeakMap<Element, string>();
-  const asked = new WeakMap<Element, { value: string; what: string; at: number }>();
+  const asked = new WeakMap<Element, { value: string; label: string; what: string; at: number }>();
   const was_secret = new WeakSet<Element>();
   const stood = new Map<Element, Place[]>();
   const last_without = new WeakMap<Element, number>();
-  let covers = new Map<Element, Element[]>();
+  let lies_under = new Map<Element, DOMRect[]>();
   let last_inputs = new Set<Element>();
-  let last_passwords: Array<{ names: string[]; value: string; top: number; left: number }> = [];
+  let last_passwords: Array<{ el: Element; value: string; r: DOMRect }> = [];
   let [count, until, marked]: [number, number, Element | null] = [0, 0, null];
   let touch: Element[] = [];
   let left_out = new Set<Element>();
-  let [scanned_at, scanned_before] = [0, 0];
+  let scanned_at = 0;
+  let [looked_at, looked_before, look_took] = [0, 0, 0];
   let group: Element | null = null;
   let rows = new Set<Element>();
   let row = new Set<Element>();
@@ -115,21 +117,11 @@ function injected(): World {
     const style = getComputedStyle(el);
     return kind_of(el) === "password" || !["", "none"].includes(style.getPropertyValue("-webkit-text-security"));
   };
-  const texts_in = (outer: Element, but: string): string[] => {
-    const texts = document.createTreeWalker(outer, NodeFilter.SHOW_TEXT);
-    const found: string[] = [];
-    while (texts.nextNode() !== null) {
-      texts.currentNode.parentElement?.closest(but) === null && found.push(texts.currentNode.nodeValue ?? "");
-    }
-    return found;
-  };
-  const names_of = (el: Element): string[] => {
+  const label_of = (el: Element): string => {
     const by = el.getAttribute("aria-labelledby")?.split(" ").map((id) => document.getElementById(id)?.textContent ?? "").join(" ") ?? "";
-    // a button in a label takes the label from its field
-    const labels = [...new Set([...(el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement || el instanceof HTMLSelectElement ? el.labels ?? [] : []), el.closest("label")])].map((l) => (l === null ? "" : texts_in(l, PRESS).join(""))).join(" ");
-    return [el.getAttribute("aria-label"), by, labels, el.getAttribute("placeholder")].map((x) => (x ?? "").replace(/\s+/g, " ").trim()).filter((x) => x !== "");
+    const labels = el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement || el instanceof HTMLSelectElement ? [...el.labels ?? []].map((l) => l.textContent).join(" ") : "";
+    return [el.getAttribute("aria-label"), by, labels, el.getAttribute("placeholder"), el.getAttribute("name"), NO_LABEL].map((x) => (x ?? "").replace(/\s+/g, " ").trim()).find((x) => x !== "")?.slice(0, 100) ?? NO_LABEL;
   };
-  const label_of = (el: Element): string => [...names_of(el), el.getAttribute("name")?.replace(/\s+/g, " ").trim() ?? ""].find((x) => x !== "")?.slice(0, 100) ?? NO_LABEL;
   const value_of = (el: Element): string => (el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement ? el.value : el instanceof HTMLSelectElement ? "" : el.textContent);
   const key_of = (el: Element): string => {
     const key = keys.get(el) ?? "k" + ++count;
@@ -141,10 +133,12 @@ function injected(): World {
     if (!(el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement)) {
       return 0;
     }
-    const [was, value, what] = [asked.get(el), el.value, [covered(el), named_for_code(el), says_code(words_before(el))].join()];
-    // a page that goes on to another step doesn't keep what was typed: with it still there, a password is only shown
-    const at = was !== undefined && was.what !== what && (value === "" || value !== was.value) ? Date.now() : was?.at ?? 0;
-    asked.set(el, { value, what, at });
+    const was = asked.get(el);
+    const now = { value: el.value, label: label_of(el).replace(/\d+/g, ""), what: [covered(el), named_for_code(el), says_code(words_before(el))].join() };
+    // a page may change its words before it empties the field, and a password with what was typed still in it is only shown
+    const { label, what } = was !== undefined && was.value !== "" && was.value === now.value ? was : now;
+    const at = was !== undefined && (was.what !== what || (was.value !== now.value && was.label !== label)) ? Date.now() : was?.at ?? 0;
+    asked.set(el, { value: now.value, label, what, at });
     return at;
   };
   const watch_focus = (at = Date.now()): void => {
@@ -186,14 +180,24 @@ function injected(): World {
     }
     return at ?? document.body;
   };
-  const words_in = (outer: Element): string => texts_in(outer, "script,style").join(" / ");
-  const words_before = (el: Element): string => {
-    const texts = document.createTreeWalker(el.getRootNode(), NodeFilter.SHOW_TEXT);
-    texts.currentNode = el;
+  const words_in = (outer: Element): string => {
+    const texts = document.createTreeWalker(outer, NodeFilter.SHOW_TEXT);
     let words = "";
-    while (words.length < NEAR && texts.previousNode() !== null) {
-      const text = texts.currentNode.parentElement?.closest("script,style") === null ? texts.currentNode.nodeValue?.trim() ?? "" : "";
-      words = text === "" ? words : text + " / " + words;
+    while (texts.nextNode() !== null) {
+      words += texts.currentNode.parentElement?.closest("script,style") === null ? " / " + texts.currentNode.nodeValue : "";
+    }
+    return words;
+  };
+  const words_before = (el: Element): string => {
+    let words = "";
+    for (let from: Element | null = el; from !== null && words.length < NEAR; from = from.getRootNode() instanceof ShadowRoot ? (from.getRootNode() as ShadowRoot).host : null) {
+      const texts = document.createTreeWalker(from.getRootNode(), NodeFilter.SHOW_TEXT);
+      texts.currentNode = from;
+      while (words.length < NEAR && texts.previousNode() !== null) {
+        const { parentElement: around, nodeValue } = texts.currentNode;
+        const text = around !== null && around.closest("script,style") === null && shows(around) ? nodeValue?.trim() ?? "" : "";
+        words = text === "" ? words : text + " / " + words;
+      }
     }
     return words;
   };
@@ -219,13 +223,16 @@ function injected(): World {
     watch_focus();
     focused !== null && asks_since(focused);
     const now = new Set([...touch, ...(group === null ? [] : [group])].filter((el) => el.isConnected));
+    if (Date.now() - looked_at >= look_took / LOOKS_SHARE) {
+      const began = performance.now();
+      [looked_before, looked_at, lies_under] = [looked_at, Date.now(), new Map([...now].map((el) => [el, over_it(el)]))];
+      look_took = performance.now() - began;
+    }
     for (const el of new Set([...stood.keys(), ...now])) {
-      const [r, by, places] = [now.has(el) ? el.getBoundingClientRect() : null, covers.get(el) ?? [], stood.get(el) ?? []];
-      const [under, was] = [r === null ? [] : drawn_over(el, by), places.at(-1)];
+      const [r, under, places] = [now.has(el) ? el.getBoundingClientRect() : null, lies_under.get(el) ?? [], stood.get(el) ?? []];
+      const was = places.at(-1);
       if (was === undefined || !all_same(was.under, under) || !same(was.r, r)) {
-        // what lay over it goes in a frame, and only a scan finds what is new there
-        const found_late = was !== undefined && same(was.r, r) && !all_same(drawn_over(el, was.by), under);
-        places.push({ at: Date.now(), not_at: (was?.r ?? null) === null ? last_without.get(el) ?? 0 : found_late ? scanned_before : Infinity, r, by, under });
+        places.push({ at: Date.now(), not_at: (was?.r ?? null) === null ? last_without.get(el) ?? 0 : same(was?.r ?? null, r) ? looked_before : Infinity, r, under });
         stood.set(el, places.slice(-PLACES_KEPT));
       }
     }
@@ -245,20 +252,31 @@ function injected(): World {
   };
 
   // what lies over it, as far as its middle and corners tell
-  const over_it = (el: Element): Element[] => {
+  const over_it = (el: Element): DOMRect[] => {
     const own = el.getBoundingClientRect();
     const [left, right, top, bottom] = [Math.max(own.left, 0), Math.min(own.right, innerWidth), Math.max(own.top, 0), Math.min(own.bottom, innerHeight)];
-    return [...new Set([[0.5, 0.5], [0.1, 0.1], [0.9, 0.1], [0.1, 0.9], [0.9, 0.9]].flatMap(([x, y]) => {
+    if (left >= right || top >= bottom) {
+      return [];
+    }
+    if (!shows(el)) {
+      return [own];
+    }
+    const found = [[0.5, 0.5], [0.1, 0.1], [0.9, 0.1], [0.1, 0.9], [0.9, 0.9]].flatMap(([x, y]) => {
       const point = { x: left + (right - left) * x, y: top + (bottom - top) * y };
-      let [at, whole]: [Element | null, Element | null] = [at_point(point), null];
-      while (at !== null && !holds(at, el) && !holds(el, at) && getComputedStyle(at).pointerEvents !== "none") {
-        whole = has(at.getBoundingClientRect(), point) ? at : whole;
-        at = up(at);
+      const over = at_point(point);
+      if (over === null || holds(over, el) || holds(el, over)) {
+        return [];
       }
-      return whole === null ? [] : [whole];
-    }))];
+      // what is drawn outside its box, as a dialog's backdrop, may lie over all of it
+      let whole = own;
+      for (let at: Element | null = over; at !== null && !holds(at, el) && getComputedStyle(at).pointerEvents !== "none"; at = up(at)) {
+        const r = at.getBoundingClientRect();
+        whole = has(r, point) ? r : whole;
+      }
+      return [whole];
+    });
+    return found.filter((r, i) => found.findIndex((other) => same(other, r)) === i);
   };
-  const drawn_over = (el: Element, by: Element[]): DOMRect[] => (shows(el) ? by.filter((x) => x.isConnected && shows(x)) : [el]).map((x) => x.getBoundingClientRect());
 
   new MutationObserver((changes) => changes.forEach(({ target, oldValue }) => oldValue === "password" && was_secret.add(target as Element)))
     .observe(document, { subtree: true, attributes: true, attributeFilter: ["type"], attributeOldValue: true });
@@ -271,10 +289,11 @@ function injected(): World {
       row = new Set(alike.filter(is_for_code).flat());
       boxes = inputs.filter(is_box).length;
       inputs.filter(covered).forEach((el) => was_secret.add(el));
-      // "Show" may put another input in the place of the password's
-      inputs.filter((el) => !last_inputs.has(el) && last_passwords.some(({ names, value, top, left }) => {
-        const r = el.getBoundingClientRect();
-        return Math.abs(r.top - top) < 4 && Math.abs(r.left - left) < 4 && ([label_of(el), ...names_of(el)].some((name) => names.includes(name)) || (value !== "" && value_of(el).startsWith(value)));
+      // "Show" may put another input in the place of the password's, with what stands in it
+      const middle = ({ x, y, width, height }: DOMRect): Point => ({ x: x + width / 2, y: y + height / 2 });
+      inputs.filter((el) => !last_inputs.has(el) && last_passwords.some(({ el: was, value, r }) => {
+        const now = el.getBoundingClientRect();
+        return !inputs.includes(was) && has(r, middle(now)) && has(now, middle(r)) && (value === "" ? value_of(el) === "" : value_of(el).startsWith(value));
       })).forEach((el) => was_secret.add(el));
       const passwords = inputs.filter((el) => was_secret.has(el) && !is_box(el));
       codes = inputs.filter((el) => is_code(el, boxes));
@@ -307,9 +326,9 @@ function injected(): World {
       touch = every.slice(0, TOUCH_MOST);
       left_out = new Set(every.slice(TOUCH_MOST));
       touch.forEach((el) => before.has(el) || last_without.set(el, scanned_at));
-      [scanned_before, scanned_at] = [scanned_at, Date.now()];
-      covers = new Map([...touch, ...(group === null ? [] : [group])].map((el) => [el, over_it(el)]));
-      last_passwords = passwords.map((el) => ({ names: [label_of(el), ...names_of(el)].filter((name) => name !== NO_LABEL), value: value_of(el), top: el.getBoundingClientRect().top, left: el.getBoundingClientRect().left }));
+      scanned_at = Date.now();
+      look_took = 0;
+      last_passwords = passwords.map((el) => ({ el, value: value_of(el), r: el.getBoundingClientRect() }));
       last_inputs = new Set(inputs);
       inputs.forEach(asks_since);
       const near = marked !== null && marked.isConnected && seen(marked) ? rect(marked.getBoundingClientRect()) : null;
@@ -337,7 +356,7 @@ function injected(): World {
       // what is new on a page is drawn before a scan knows it
       const place_maybe = (places: Place[]) => places.find((p) => p.at > seen_at && p.not_at < seen_at);
       const stood_so = (el: Element, places: Place[], holds_it: (r: DOMRect | null) => boolean): boolean =>
-        [place_then(places), place_maybe(places)].some((p) => p !== undefined && (!p.under.some(contains) || drawn_over(el, over_it(el)).some(contains)) && holds_it(p.r));
+        [place_then(places), place_maybe(places)].some((p) => p !== undefined && (!p.under.some(contains) || over_it(el).some(contains)) && holds_it(p.r));
       // what is drawn of a link, or takes its taps, may lie outside its box
       const stands = (el: Element, places: Place[]): boolean => el.isConnected && stood_so(el, places, (r) => same(r, el.getBoundingClientRect()));
       const was_elsewhere = (el: Element, to: Point): boolean => {
