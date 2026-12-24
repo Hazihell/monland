@@ -28,11 +28,18 @@ function masked_tree(tree: string, secrets: string[]): string {
   return masked(lines.map((line) => line.before + line.name + line.rest).join("\n"), secrets);
 }
 
+const DIALOG_BUTTONS = 6;
 const DIALOG = /^- (?:alert)?dialog(?: "((?:[^"\\]|\\.)*)")?/;
+const BUTTON = /^\s*- button "((?:[^"\\]|\\.)+)"/gm;
 
 function only_dialog(tree: string): string[] {
   const tops = tree.split("\n").filter((line) => line.startsWith("- "));
-  return tops.length === 0 || !tops.every((line) => DIALOG.test(line)) ? [] : ["Only its dialog " + JSON.stringify((DIALOG.exec(tops[0])?.[1] ?? "").slice(0, NAME_MOST)) + " can be used now: the rest of the page is behind it."];
+  if (tops.length === 0 || !tops.every((line) => DIALOG.test(line))) {
+    return [];
+  }
+  const short = (name = "") => JSON.stringify(name.slice(0, NAME_MOST));
+  const buttons = [...tree.matchAll(BUTTON)].slice(0, DIALOG_BUTTONS).map(([, name]) => short(name));
+  return ["Only its dialog " + short(DIALOG.exec(tops[0])?.[1]) + " can be used now: the rest of the page is behind it." + (buttons.length === 0 ? "" : " Its buttons: " + buttons.join(", ") + ".")];
 }
 
 // numbers begin again with each agent-browser, and an old one may not name another thing
