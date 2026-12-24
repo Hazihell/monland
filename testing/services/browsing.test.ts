@@ -1493,6 +1493,15 @@ test.concurrent("what a page filled in is the person's only where they changed i
   expect((await b.call("read")).text).toContain("]: Ann Lee");
 });
 
+test.concurrent("a password a page writes in two parts, the first as something else the person typed, is hidden whole", async () => {
+  const site = pages();
+  await using b = await Browser.up();
+  await b.call("open", { url: site.at + "/split" });
+  await hands_over(b, { Name: "Ann", Password: "Ann-Zebra77!" });
+  await b.call("click", { on: "Show" });
+  expect(await reads(b)).not.toContain("Zebra");
+});
+
 test.concurrent("a password that begins with another thing the person typed is hidden to its end", async () => {
   const site = pages();
   await using b = await Browser.up();
@@ -1524,9 +1533,9 @@ test.concurrent("a letter a person typed in a frame that is all one rich text is
   const site = pages();
   await using b = await Browser.up();
   await b.call("open", { url: site.at + "/letter" });
-  await hands_over(b, { Letter: "Blue-Zebra9" });
+  await hands_over(b, { Password: "Ann-Zebra77!", Letter: "It is Ann-Zebra77! now" });
   const text = await reads(b, "section");
-  expect([text.match(/\[filled by the user\]/g)?.length, text.includes("Zebra")]).toEqual([2, false]);
+  expect([text.match(/\[filled by the user\]/g)?.length, /Zebra|It is/.test(text)]).toEqual([2, false]);
 });
 
 test.concurrent("a key a mon adds to what a person typed shows none of it, in another site's frame too", async () => {

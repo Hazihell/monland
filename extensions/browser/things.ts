@@ -18,15 +18,15 @@ const NAME_MOST = 100;
 const QUOTED = /^(\s*- (\S+) ")((?:[^"\\]|\\.)*)(?=")/;
 
 // a page may draw each sign of a code in a box of its own
-function masked_tree(tree: string, secrets: string[]): string {
+function masked_names(tree: string, secrets: string[], but = ""): string {
   const lines = tree.split("\n").map((line) => {
     const [start = "", before = "", role = "", name = ""] = QUOTED.exec(line) ?? [];
     return { before, role, name, rest: line.slice(start.length) };
   });
-  for (const alike of Map.groupBy(lines, (line) => line.role).values()) {
+  for (const alike of Map.groupBy(lines.filter((line) => line.role !== but), (line) => line.role).values()) {
     masked_all(alike.map((line) => line.name), secrets).forEach((name, k) => (alike[k].name = name));
   }
-  return masked(lines.map((line) => line.before + line.name + line.rest).join("\n"), secrets);
+  return lines.map((line) => line.before + line.name + line.rest).join("\n");
 }
 
 const BEFORE_VALUE = /(?:[\]"]|^\s*- \w+): ?/g;
@@ -114,7 +114,8 @@ export async function snapshot(owner: Owner): Promise<{ text: string; seen: Look
   const text = owner.agents > 1 ? given.replace(/\bref=e\d+/g, "$&." + owner.agents) : given;
   const short = seen.fields.some((f) => f.secret && f.value !== "" && f.value.length <= 3);
   const said = (short ? text.replace(/^(\s*- (?:textbox|spinbutton).*\]): .{1,3}$/gm, "$1: [hidden]") : text).replace(/•+/g, "[hidden]").trim();
-  const tree = masked_tree("# " + seen.title + "\n" + (seen.typed.length === 0 ? said : without_typed(said, seen.typed, secrets_in(seen))), secrets_in(seen));
+  const secrets = secrets_in(seen);
+  const tree = masked(masked_names("# " + seen.title + "\n" + without_typed(masked_names(said, secrets, "StaticText"), seen.typed, secrets), secrets), secrets);
   return { text: tree, seen, only_dialog: only_dialog(tree) };
 }
 
