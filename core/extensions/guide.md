@@ -56,6 +56,7 @@ Monland sends (ignore what you don't know):
 You send:
 
 - `ready`, once you take calls (within 30 seconds). `pong`.
+- `notice { text }`: a line for the user under your name in Settings, such as what is missing on their computer; null takes it away.
 - `result { id, out: { text, fail, imgs?: [{ type, data }] } }`, data in base64.
 - Requests, each with an `id` of your own, which the `answer` has (a wrong one gets ok: false and why; a wrong line without an id is only in the log):
   - `tell { id, mon, submon?, text }`: a message to a mon, which starts its turn. At most 30 an hour. A call says which mon it is from.

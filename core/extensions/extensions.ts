@@ -439,12 +439,12 @@ function row(p: Program): ExtensionRow {
   const { id, state, program } = p.ext;
   const about = typeof program === "string" ? { name: id, about: "", tools: [] } : { name: program.manifest.name, about: program.manifest.about, tools: program.manifest.tools.map(({ name, info, asks }) => ({ name, info, asks })) };
   const set = Store.settings(p.ext).map((field): SettingShown => (field.$ === "secret" ? { field, set: state.sealed[field.key] !== undefined } : { field, value: plain(p.ext, field) }));
-  const process = p.phase.$ === "off" ? null : p.phase.$ === "down" ? { state: p.phase.$, why: p.phase.why } : { state: p.phase.$ };
+  const process = p.phase.$ === "off" ? null : p.phase.$ === "down" ? { state: p.phase.$, why: p.phase.why } : p.phase.$ === "up" ? { state: p.phase.$, notice: p.phase.run.notice } : { state: p.phase.$ };
   return { id, ...about, url: state.url, commit: state.commit, shipped: shipped(p), on: state.on, broken: typeof program === "string" ? program : null, locked: LOCKED.get(p.ext) ?? null, process, settings: set, saved: Object.keys(state.saved), allows: state.allows };
 }
 
 function line(r: ExtensionRow): string {
-  const now = !r.on ? "off" : r.broken !== null ? "broken (" + r.broken + ")" : r.process === null ? "on" : r.process.state + (r.process.state === "down" ? " (it " + r.process.why + ")" : "");
+  const now = !r.on ? "off" : r.broken !== null ? "broken (" + r.broken + ")" : r.process === null ? "on" : r.process.state + (r.process.state === "down" ? " (it " + r.process.why + ")" : r.process.state === "up" && r.process.notice !== null ? " (it says: " + r.process.notice + ")" : "");
   return r.id + ": " + now + ", " + (r.shipped ? "comes with Monland" : short(r.commit) + " of " + r.url) + (r.tools.length === 0 ? "" : ", tools " + r.tools.map((t) => r.id + "__" + t.name).join(", ")) + (r.about === "" ? "" : ": " + r.about);
 }
 

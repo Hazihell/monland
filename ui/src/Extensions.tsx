@@ -30,7 +30,10 @@ function state(x: ExtensionRow): { text: string; bad: boolean } {
   if (x.process?.state === "down") {
     return { text: "Down: it " + x.process.why.replace(/\.$/, "") + ". Monland keeps trying to start it.", bad: true };
   }
-  return { text: x.process === null ? "On" : x.process.state === "up" ? "Running" : "Starting…", bad: false };
+  if (x.process?.state === "up") {
+    return { text: x.process.notice === null ? "Running" : "Running. " + x.process.notice, bad: false };
+  }
+  return { text: x.process === null ? "On" : "Starting…", bad: false };
 }
 
 function Setting({ s, save }: { s: SettingShown; save: (key: string, value: Value) => Promise<string> }): ReactNode {

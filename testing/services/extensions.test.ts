@@ -103,6 +103,10 @@ test("an extension installed from a git URL adds its tools to the mon's list, ru
   expect(Tools.listed(TOOLS, M).filter((t) => t.name.startsWith("first__")).map((t) => t.name)).toEqual(["first__echo", "first__slow", "first__once", "first__post", "first__say", "first__folders"]);
   expect(await call("first__echo", { text: "hi" })).toEqual({ text: "echo | hi | m | - | no token", fail: false });
   expect((await call("first__folders")).text).toBe(DIR + "/scratch/m\n" + DIR + "/mons/m/media/");
+  await call("first__say", { line: '{"$":"notice","text":"Install the other half."}', waits: false });
+  expect((await call("extension", { action: "list" })).text).toContain("first: up (it says: Install the other half.), ");
+  await call("first__say", { line: '{"$":"notice","text":null}', waits: false });
+  expect((await call("extension", { action: "list" })).text).toContain("first: up, ");
   expect((await call("first__echo", {})).text).toStartWith("first__echo didn't run: its input doesn't match its schema.");
   expect(HEARD).toContain("[Extension first] background work of " + pids(DIR, "first")[0]);
 });
@@ -142,7 +146,7 @@ test("a bad line is refused, answered when it has an id, and never quoted in the
   await call("bad__say", { line: "password hunter2", waits: false });
   await call("bad__say", { line: '{"$":"frame","card":"hunter2 hunter2"}', waits: false });
 
-  expect(await says("bad", { $: "launch", key: "hunter2" })).toMatchObject({ ok: false, why: "$: Invalid discriminator value. Expected 'ready' | 'pong' | 'result' | 'frame' | 'card' | 'uncard' | 'tell' | 'ask' | 'save' | 'read' | 'forget'" });
+  expect(await says("bad", { $: "launch", key: "hunter2" })).toMatchObject({ ok: false, why: "$: Invalid discriminator value. Expected 'ready' | 'pong' | 'notice' | 'result' | 'frame' | 'card' | 'uncard' | 'tell' | 'ask' | 'save' | 'read' | 'forget'" });
   expect(await says("bad", { $: "tell", mon: "nobody", text: "hi" })).toMatchObject({ ok: false, why: "There is no mon nobody." });
   expect((await call("bad__say", { line: '{"$":"result","id":"CALL","out":"hunter2"}' })).text).toStartWith("The extension bad's answer was wrong: out: Invalid input");
   const log = (await call("extension", { action: "log", id: "bad" })).text;
