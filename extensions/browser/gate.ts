@@ -1,5 +1,5 @@
-type Told = { id?: number; method?: string; sessionId?: string; result?: { targetInfos?: Array<{ targetId: string }> }; params?: { targetInfo?: { targetId: string } } };
-type Line = { name: string; chrome: WebSocket; late: Map<string, string> };
+type Told = { id?: number; method?: string; sessionId?: string; result?: { targetInfos?: Array<{ targetId: string }> }; params?: { sessionId?: string; targetInfo?: { targetId: string } } };
+type Line = { name: string; chrome: WebSocket; late: Map<string, string>; frames: Map<string, string> };
 
 const BIGGEST = 2 ** 28;
 
@@ -20,7 +20,7 @@ export class Gate {
         }
         const chrome = new WebSocket(chrome_url);
         await new Promise((done) => (chrome.onopen = chrome.onerror = done));
-        return server.upgrade(req, { data: { name, chrome, late: new Map() } }) ? undefined : new Response(null, { status: 400 });
+        return server.upgrade(req, { data: { name, chrome, late: new Map(), frames: new Map() } }) ? undefined : new Response(null, { status: 400 });
       },
       websocket: {
         maxPayloadLength: BIGGEST, backpressureLimit: BIGGEST, idleTimeout: 0,
@@ -43,11 +43,15 @@ export class Gate {
   }
 
   private tell(line: Bun.ServerWebSocket<Line>, text: string): void {
-    const { name, late } = line.data;
-    if (text.includes('"targetInfo')) {
+    const { name, late, frames } = line.data;
+    if (text.includes('"targetInfo') || text.includes('"Target.detachedFromTarget"')) {
       const parsed: unknown = JSON.parse(text);
       const said = parsed as Told;
       const about = said.params?.targetInfo?.targetId;
+      const session = said.params?.sessionId;
+      if (session !== undefined && said.sessionId !== undefined) {
+        said.method === "Target.attachedToTarget" ? frames.set(session, text) : frames.delete(session);
+      }
       if (said.sessionId === undefined && about !== undefined && !this.owns(name, about)) {
         said.method === "Target.targetCreated" && late.set(about, text);
         return;
@@ -68,6 +72,13 @@ export class Gate {
         line.data.late.delete(target);
         line.send(text);
       }
+    }
+  }
+
+  // Chrome names the frames of a page once, and agent-browser misses it as it connects
+  frames_again(name: string): void {
+    for (const line of this.lines) {
+      line.data.name === name && line.data.frames.forEach((text) => line.send(text));
     }
   }
 

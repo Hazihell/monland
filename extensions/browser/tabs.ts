@@ -478,6 +478,7 @@ export async function agent(owner: Owner, ...args: string[]): Promise<string> {
     const [, process_then] = owner.bound.split(" ");
     await close_port();
     await ran(owner, ["tab", target]);
+    gate?.frames_again(owner.name);
     owner.bound = target + " " + process_now();
     if (process_then !== process_now()) {
       owner.agents++;
