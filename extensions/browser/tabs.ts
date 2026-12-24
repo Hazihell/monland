@@ -7,9 +7,9 @@ import { Downloads, NOBACKUP, type Picker } from "./files.ts";
 import { Gate } from "./gate.ts";
 import type { Hand, Until } from "./hand.ts";
 import type { Watch } from "./watch.ts";
-import { brief, masked } from "./secrets.ts";
+import { brief, keep_typed, masked, was_typed } from "./secrets.ts";
 import { log } from "./wire.ts";
-import { source, WORLD, type Field, type Kind, type Point, type Rect, type World } from "./world.ts";
+import { source, WORLD, type Field, type Kind, type Point, type Rect, type Typed, type World } from "./world.ts";
 
 type Call = Extract<ToExtension, { $: "call" }>;
 export type MonId = Call["mon"];
@@ -26,7 +26,7 @@ export type Owner = {
 };
 
 export type Placed = Field & { frame: Frame; origin: string };
-export type Look = { came_at: number; url: string; title: string; status: number; loaded: boolean; ready: boolean; hints: boolean; view: { w: number; h: number }; scroll: Point; fields: Placed[]; need: { kind: Kind; rect: Rect } | null; captchas: Rect[]; marked: Rect | null };
+export type Look = { came_at: number; url: string; title: string; status: number; loaded: boolean; ready: boolean; hints: boolean; view: { w: number; h: number }; scroll: Point; fields: Placed[]; typed: Typed[]; need: { kind: Kind; rect: Rect } | null; captchas: Rect[]; marked: Rect | null };
 
 const FILE = "tabs.json";
 const FORGET_MS = 30 * 24 * 3600e3;
@@ -542,7 +542,7 @@ export async function evaluated(frame: Frame, expression: string): Promise<unkno
   }
 }
 
-export async function inside<K extends Exclude<keyof World, "secret">>(frame: Frame, name: K, ...args: Parameters<World[K]>): Promise<ReturnType<World[K]>> {
+export async function inside<K extends Exclude<keyof World, "secret" | "is_users">>(frame: Frame, name: K, ...args: Parameters<World[K]>): Promise<ReturnType<World[K]>> {
   return await evaluated(frame, WORLD + "." + name + "(" + args.map((a) => JSON.stringify(a)).join(",") + ")") as ReturnType<World[K]>;
 }
 
@@ -590,10 +590,28 @@ export function has(r: Rect, { x, y }: Point): boolean {
   return x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h;
 }
 
+// a page puts what was typed back in its field when it comes again, or draws the field anew
+export async function gave_user(frame: Frame, { url, fields, typed }: { url: string; fields: Field[]; typed: Typed[] }): Promise<boolean> {
+  const at = ({ label, value }: { label: string; value: string }) => [url.split(/[?#]/)[0], label, value].join("\n");
+  typed.forEach((t) => keep_typed(at(t)));
+  const again = fields.filter((f) => f.by === null && f.value !== "" && was_typed(at(f))).map((f) => f.key);
+  again.length > 0 && await inside(frame, "give_user", again);
+  return again.length > 0;
+}
+
+async function scanned(frame: Frame): Promise<Awaited<ReturnType<World["scan"]>>> {
+  const scan = await inside(frame, "scan");
+  return await gave_user(frame, scan) ? await scanned(frame) : scan;
+}
+
+export async function mon_types(tab: Tab): Promise<void> {
+  await Promise.all(frames_of(tab).map((frame) => inside(frame, "typed_in", "mon").catch(() => null)));
+}
+
 export async function look(tab: Tab): Promise<Look | null> {
   const all = (await Promise.all(frames_of(tab).map(async (frame) => {
-    const scan = await inside(frame, "scan").catch(() => null);
-    return scan === null ? null : { frame, scan, at: frame.id === tab.target ? { x: 0, y: 0, w: Infinity, h: Infinity } : scan.fields.length + scan.needs.length > 0 || CAPTCHA.test(scan.url) ? await placed(frame) : null };
+    const scan = await scanned(frame).catch(() => null);
+    return scan === null ? null : { frame, scan, at: frame.id === tab.target ? { x: 0, y: 0, w: Infinity, h: Infinity } : scan.fields.length + scan.needs.length + scan.typed.length > 0 || CAPTCHA.test(scan.url) ? await placed(frame) : null };
   }))).flatMap((x) => (x === null ? [] : [x]));
   const { frame, scan: top } = all.find((x) => x.frame.id === tab.target) ?? {};
   if (frame === undefined || top === undefined) {
@@ -614,6 +632,7 @@ export async function look(tab: Tab): Promise<Look | null> {
     came_at: frame.came_at, url: top.url, title: top.title, status: top.status, view: top.view, scroll: top.scroll, marked: top.marked, loaded, ready: loaded && !shown.some((x) => x.scan.busy), hints: all.some((x) => x.scan.hints),
     need: kind === undefined ? null : { kind, rect: around(needs.map((n) => n.rect)) },
     captchas: needs.filter((n) => n.kind === "captcha").map((n) => n.rect),
+    typed: all.flatMap(({ scan, at }) => scan.typed.map((t) => ({ ...t, rect: { ...t.rect, x: t.rect.x + (at?.x ?? -Infinity), y: t.rect.y + (at?.y ?? -Infinity) } }))),
     fields: all.flatMap(({ frame, scan, at }) => (at === null ? [] : scan.fields.map((f): Placed => ({ ...f, key: key_in(frame, f.key), rect: { ...f.rect, x: f.rect.x + at.x, y: f.rect.y + at.y }, frame, origin: scan.origin })))),
   };
 }
@@ -633,9 +652,9 @@ export async function settled(owner: Owner): Promise<Look | null> {
   }
 }
 
-export function secrets_in({ fields }: { fields: Field[] }): string[] {
+export function secrets_in({ fields, typed = [] }: { fields: Field[]; typed?: Typed[] }): string[] {
   const secrets = fields.filter((f) => f.secret);
-  return [...secrets.filter((f) => !f.one_letter).map((f) => f.value), secrets.filter((f) => f.one_letter).map((f) => f.value).join("")];
+  return [...typed.filter((t) => t.block).map((t) => t.value), ...secrets.filter((f) => !f.one_letter).map((f) => f.value), secrets.filter((f) => f.one_letter).map((f) => f.value).join("")];
 }
 
 export async function drawn(tab: Tab, covers: Rect[]): Promise<string[]> {

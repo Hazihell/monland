@@ -7,6 +7,7 @@ const KEPT_MOST = 200;
 const CODE_MS = 30 * 60e3;
 export const URL_MOST = 300;
 const HIDDEN = "[hidden]";
+export const BY_USER = "[filled by the user]";
 
 const HTML: Record<string, string> = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" };
 
@@ -18,7 +19,7 @@ let unlocked = false;
 const NOT_SEEN = /[\s\u00AD\u200B-\u200D\u2060\uFEFF]/;
 
 // a page draws a text in capitals, in boxes apart or with fewer spaces
-function bare(text: string): { letters: string; at: number[] } {
+export function bare(text: string): { letters: string; at: number[] } {
   const at: number[] = [];
   let letters = "";
   for (let k = 0; k < text.length; k++) {
@@ -96,6 +97,16 @@ export function hide_code(code: string): void {
       PRINTS.set(print.mac, { ...print, kept: false, until: Date.now() + CODE_MS });
     }
   }
+}
+
+const TYPED = new Set<string>();
+
+export function keep_typed(what: string): void {
+  TYPED.add(mac_of(what));
+}
+
+export function was_typed(what: string): boolean {
+  return TYPED.size > 0 && TYPED.has(mac_of(what));
 }
 
 export function masked(text: string, also: string[] = []): string {

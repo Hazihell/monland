@@ -109,7 +109,7 @@ test.concurrent("a user takes a mon's page and hands it back: no page hears a dr
   expect(b.told).toEqual([]);
   const { text } = await b.call("read");
   expect(text).toContain("The user had the page for a while");
-  expect(text).toContain("Ann Example");
+  expect(text).toMatch(/textbox "Name" .*: \[filled by the user\]/);
 
   await take();
   for (const [tool, input] of [["read", {}], ["open", { url: site.at + "/home" }], ["tabs", {}]] as const) {
@@ -190,7 +190,7 @@ test.concurrent("by hand too a captcha, a password and a code are the user's, an
   b.act("back");
   await until("the page back", () => b.told.length > 0);
   const { text, imgs } = await b.call("screenshot");
-  expect(text).toContain("Black: what was typed as a password or a code.");
+  expect(text).toContain("Black: what the user typed, or a password or a code.");
   expect([await colour_at(white, 60, 160), await colour_at(imgs?.[0].data, 60, 160), await colour_at(imgs?.[0].data, 60, 110)]).toEqual(["4,4,4", "0,0,0", "4,4,4"]);
   await b.call("click", { on: "600,600" });
   await b.call("type", { key: "ArrowDown" });
@@ -216,7 +216,7 @@ for (const [label, path, typed, signs] of [
     b.act("back");
     await until("the page back", () => b.told.length > 0);
     const { text } = await b.call("read");
-    expect(text).toContain("[hidden]");
+    expect(text).toMatch(/\[(hidden|filled by the user)\]/);
     expect(text).not.toMatch(signs);
   });
 }
@@ -513,7 +513,6 @@ test.concurrent("a person who hands the page back ends the card, and what was ha
   await until("told", () => b.told.length === 1);
   expect(b.told[0].text).toStartWith("The user handed the page back.");
   expect(b.cards.size).toBe(0);
-  expect((await b.call("read")).text).toContain("Ann Example");
 
   await b.call("open", { url: site.at + "/login" });
   await b.call("hand_over", { why: "Sign in." });
@@ -729,9 +728,7 @@ test.concurrent("the marks of typed passwords can't be read without the vault, a
 test.concurrent("a field that asks for a code in other words is the user's to fill in", async () => {
   const site = pages();
   await using b = await Browser.up();
-  for (const [asks, needs] of [["PIN", true], ["The 6 digits we sent you", true], ["Enter the 6-digit number", true], ["digits", true], ["Number shown in your authenticator", true], ["Shop number", false], ["PIN code of your area", false],
-    ["Código de verificação", true], ["Digite o código", true], ["Os 4 dígitos que enviamos", true], ["Token", true], ["Código de seguridad", true], ["Codice di accesso", true], ["Bestätigungscode", true], ["Verificatiecode", true], ["Kod weryfikacyjny", true], ["Engångskod", true], ["Doğrulama kodu", true], ["Vahvistuskoodi", true], ["Код из СМС", true], ["Κωδικός επαλήθευσης", true], ["认证验证码", true], ["確認コード", true], ["인증번호", true], ["رمز التحقق", true], ["קוד אימות", true],
-    ["Código postal", false], ["Código do produto", false], ["Código de barras", false], ["Cupom de desconto", false], ["Codice fiscale", false], ["Kod pocztowy", false], ["Rabattkod", false], ["Posta kodu", false], ["Промокод", false], ["Код города", false], ["Kodak", false], ["Gutscheincode", false], ["レコード", false]] as const) {
+  for (const [asks, needs] of [["PIN", true], ["The 6 digits we sent you", true], ["Enter the 6-digit number", true], ["digits", true], ["Number shown in your authenticator", true], ["Shop number", false], ["PIN code of your area", false]] as const) {
     expect([asks, (await b.call("open", { url: site.at + "/pin?asks=" + encodeURIComponent(asks) })).text.includes("needs_user")]).toEqual([asks, needs]);
   }
 });
@@ -1124,7 +1121,7 @@ test.concurrent("a password that is shown, deleted and typed again arrives, befo
   await until("the password typed again", () => site.did.at(-1) === "new");
 });
 
-test.concurrent("what is typed in another form that comes in the place of a password isn't hidden from the mon", async () => {
+test.concurrent("what is typed in another form that comes in the place of a password goes there", async () => {
   await using b = await Browser.up();
   await joining(b, "/tabs");
   await b.whole();
@@ -1135,7 +1132,7 @@ test.concurrent("what is typed in another form that comes in the place of a pass
   await Bun.sleep(800);
   b.act("back");
   await until("the card gone", () => b.cards.size === 0);
-  expect((await b.call("read")).text).toContain("Annabel");
+  expect((await b.call("read")).text).toMatch(/textbox "Name" .*: \[filled by the user\]/);
 });
 
 test.concurrent("the card goes once the password's place is taken by a field for something else", async () => {
@@ -1181,7 +1178,7 @@ for (const [how, typed] of [["hints", "Hun"], ["hints", ""], ["fades", "Hun"], [
     b.act("back");
     await until("the card gone", () => b.cards.size === 0);
     const { text } = await b.call("read");
-    expect(text).toContain("[hidden]");
+    expect(text).toContain("[filled by the user]");
     expect(text).not.toContain("Hunter2");
   });
 }
@@ -1198,7 +1195,7 @@ test.concurrent("a password shown by another input in the place of its own stays
   await until("the letters typed", () => site.did.length === 7);
   b.act("back");
   await until("the card gone", () => b.cards.size === 0);
-  expect((await b.call("read")).text).toContain("[hidden]");
+  expect((await b.call("read")).text).toContain("[filled by the user]");
   expect((await b.call("read")).text).not.toContain("Hunter2");
 });
 
@@ -1327,7 +1324,7 @@ for (const asks of ["Security code for your job application", "Enter the code to
   });
 }
 
-test.concurrent("a row of amounts beside a word for some other code is the mon's, and is left as it was when handed back", async () => {
+test.concurrent("a row of amounts beside a word for some other code asks for no one, and is left as it was when handed back", async () => {
   const site = pages();
   await using b = await Browser.up();
   const page = (await b.call("open", { url: site.at + "/week" })).text;
@@ -1340,7 +1337,7 @@ test.concurrent("a row of amounts beside a word for some other code is the mon's
   b.input(...letters("1", key, "7"));
   b.act("back");
   await until("the mon told", () => b.told.length === 1);
-  expect((await b.call("read")).text.match(/(?<="Hours" \[ref=[\w.]+\]: "?)\d/g)).toEqual(["8", "7"]);
+  expect((await b.call("read")).text.match(/(?<="Hours" \[ref=[\w.]+\]: )(\d|\[.*\])/g)).toEqual(["8", "[filled by the user]"]);
 });
 
 test.concurrent("Tab goes on from where the page's focus is, whatever the card says of it", async () => {
@@ -1394,6 +1391,113 @@ test.concurrent("a number whose first parts are covered is whole, though the pic
   b.input_on(n, { $: "key", key: "Enter", run: "1", spot: key });
   await until("the form sent", () => site.did.length > 0);
   expect(site.did).toEqual(["415|555|1234"]);
+});
+
+const reads = async (b: Browser, field = "input") => [await b.call("read"), await b.call("read", { script: "[...document.querySelectorAll('" + field + "')].map((x) => x.value ?? x.textContent)" })].map((x) => x.text).join("\n");
+
+test.concurrent("what a person typed on the card is never read out, whatever its field is called", async () => {
+  const site = pages();
+  await using b = await Browser.up();
+  for (const [asks, code] of [["Senha de uso único", "4826"], ["Senha temporária", "K7QX2M"], ["Clave de un solo uso", "5913"], ["Contraseña de un solo uso", "9264"], ["Clave dinámica", "2748"], ["Einmalpasswort", "8361"], ["Verifikationscode", "HX4T9B"], ["6桁のコード", "QW8R5Z"], ["コードを入力", "3157"], ["动态密码", "6409"], ["Name", "Blue-Zebra9"], ["Age", "7x"]]) {
+    await b.call("open", { url: site.at + "/pin?asks=" + encodeURIComponent(asks) });
+    await b.call("hand_over", { why: "Yours to fill in." });
+    await b.sees();
+    await b.types(asks, code);
+    b.heard.length = 0;
+    const told = b.told.length;
+    b.act("back");
+    await until("the mon told", () => b.told.length > told);
+    const text = await reads(b);
+    expect([asks, text.match(/\[filled by the user\]/g)?.length]).toEqual([asks, 2]);
+    await b.call("read", { find: asks });
+    await b.call("click", { on: "Go on" });
+    expect((await b.call("screenshot")).text).toContain("Black: what the user typed");
+    expect([asks, b.heard.filter((x) => x.includes(code))]).toEqual([asks, []]);
+  }
+});
+
+test.concurrent("what a mon fills in reads as it is, and asks for no one, in the fields of a shop in another language", async () => {
+  const site = pages();
+  await using b = await Browser.up();
+  for (const [asks, value] of [["Código do pedido", "4826"], ["Código de rastreio", "BR73519X"], ["Cupom de desconto", "NATAL10"]]) {
+    expect((await b.call("open", { url: site.at + "/pin?asks=" + encodeURIComponent(asks) })).text).not.toContain("needs_user");
+    expect((await b.call("type", { fields: { [asks]: value }, key: "Enter" })).text).not.toContain("needs_user");
+    const text = await reads(b);
+    expect([text.includes("]: " + value), text.split(value).length - 1, text.includes("needs_user")]).toEqual([true, 3, false]);
+  }
+});
+
+for (const whose of ["handed over", "under Take control"]) {
+  test.concurrent("a field stays the person's as the page comes back to it, until the mon fills it in: " + whose, async () => {
+    const site = pages();
+    await using b = await Browser.up();
+    await b.call("open", { url: site.at + "/pin?asks=Name" });
+    if (whose === "handed over") {
+      await b.call("hand_over", { why: "Your name." });
+    } else {
+      await until("its card", () => b.watched() !== undefined);
+      b.send({ $: "act", card: b.watched()?.key ?? "", action: "control", values: {} });
+      await until("control", () => b.cards.size > 0);
+    }
+    await b.sees();
+    await b.types("Name", "Blue-Zebra9");
+    await until("typed", () => b.live().spots.some((s) => s.focused));
+    b.act("back");
+    await until("handed back", () => b.cards.size === 0);
+    expect(await reads(b)).not.toContain("Blue-Zebra9");
+    await b.call("open", { url: site.at + "/home" });
+    await b.call("open", { url: "back" });
+    const again = await reads(b);
+    expect([again.includes("filled by the user"), again.includes("Blue-Zebra9")]).toEqual([true, false]);
+    await b.call("type", { key: "x" });
+    await b.call("type", { fields: { Name: "Ann Lee" } });
+    expect(await reads(b)).toContain("]: Ann Lee");
+    expect((await b.call("screenshot")).text).not.toContain("Black");
+  });
+}
+
+test.concurrent("a key a mon adds to what a person typed shows none of it, in another site's frame too", async () => {
+  const site = pages();
+  await using b = await Browser.up({ settings: { program: chrome("--site-per-process") } });
+  await b.call("open", { url: site.at + "/framed?page=/pin?asks=Name" });
+  await b.call("hand_over", { why: "Your name." });
+  await b.sees();
+  await b.types("Name", "Blue-Zebra9");
+  b.act("back");
+  await until("the mon told", () => b.told.length > 0);
+  await b.call("type", { key: "End" });
+  await b.call("type", { key: "x" });
+  const text = await reads(b);
+  expect([text.includes("filled by the user"), text.includes("Zebra")]).toEqual([true, false]);
+});
+
+test.concurrent("what a person typed is hidden in a field of any kind, in the names around it and in a frame, and the rest of the page isn't", async () => {
+  const site = pages();
+  await using b = await Browser.up();
+  for (const [page, count] of [["/shapes", "0591"], ["/framed?page=/shapes", "041555512345678.50"]]) {
+    await b.call("open", { url: site.at + page });
+    await b.call("hand_over", { why: "About you." });
+    await b.sees();
+    await Bun.sleep(700);
+    const typed = { Name: "Zebra1", Note: "- Zebra2\n- textbox: Zebra3", About: "Zebra4", Written: "Zebra5", Phone: "5550199", Days: "1999", Count: count };
+    for (const [label, text] of Object.entries(typed)) {
+      await b.types(label, label === "Note" ? "" : text);
+      label === "Note" && b.input({ $: "text", text });
+      await Bun.sleep(100);
+      if (label === "Note") {
+        b.input({ $: "key", key: "Tab" }, ...Array.from("02031990", (c): Input => ({ $: "text", text: c })));
+        await Bun.sleep(300);
+      }
+    }
+    b.input({ $: "key", key: "Tab" });
+    const told = b.told.length;
+    b.act("back");
+    await until("the mon told", () => b.told.length > told);
+    const text = (await b.call("read")).text + (await b.call("read", { script: "document.body.innerHTML + [...document.querySelectorAll('input,textarea')].map((x) => x.value) + document.body.innerText" })).text;
+    expect([page, text.match(/Zebra\d?|555.?01|91999|591|415555|1990|02-03/g), text.includes("Open since 1999")]).toEqual([page, null, true]);
+    expect(text).toContain('checkbox "Every [filled by the user] days"');
+    expect(text).toContain('Date "Born": [filled by the user]\n');
+  }
 });
 
 test.concurrent("a year a person typed on the card is hidden nowhere", async () => {

@@ -4,12 +4,17 @@ export type Point = { x: number; y: number };
 export type Field = {
   key: string; kind: "text" | "password" | "email" | "tel" | "number"; label: string; rect: Rect; focused: boolean;
   fill: "username" | "current-password" | "new-password" | "one-time-code" | null; secret: boolean; one_letter: boolean; may_move_on: boolean; readable: boolean; value: string;
+  by: Who | null;
 };
+
+export type Who = "user" | "mon";
+
+export type Typed = { label: string; value: string; rect: Rect; readable: boolean; block: boolean };
 
 export type Kind = "sign-in" | "code" | "captcha" | "approval";
 
 type Scan = {
-  url: string; origin: string; title: string; status: number; loaded: boolean; busy: boolean; view: { w: number; h: number }; scroll: Point; fields: Field[];
+  url: string; origin: string; title: string; status: number; loaded: boolean; busy: boolean; view: { w: number; h: number }; scroll: Point; fields: Field[]; typed: Typed[];
   needs: Array<{ kind: Kind; rect: Rect }>;
   captcha_solved: boolean; hints: boolean;
   marked: Rect | null;
@@ -28,10 +33,12 @@ export type World = {
   mark: (x: number, y: number) => boolean;
   show: () => void;
   aim: (key: string) => boolean;
-  typed_in: () => Focus | null;
+  typed_in: (by: Who) => Focus | null;
+  give_user: (keys: string[]) => void;
   fill: (key: string, origin: string, value: string, user: string) => boolean;
   wipe: () => void;
   secret: (el: Element) => boolean;
+  is_users: (el: Element) => boolean;
 };
 
 export const WORLD = "monland_browser";
@@ -48,11 +55,10 @@ function injected(): World {
   const CODE = /one[- ]?time|otp|2fa|mfa|\btan\b|pass-?code|(verification|security|auth\w*|sms|login|access|confirm\w*)[-_ ]?code|\bcodes?\b|\bwe(['’]ve| have)?( just)? (sent|texted|e-?mailed)\b|\bpin\b|\b[4-8][- ]?(digit|number)s?\b|\bdigits?\b|\bnumbers?\b.{0,30}\b(app|authenticator|sent|texted|text message)\b|verification number/i;
   const NO_CODE = /zip|postal|post-?code|promo|coupon|discount|voucher|gift|country|area|card|cvv|cvc|invite|referral/i;
   const OTHER_CODE = /\b(postal|post|country|area|card|gift|promo|discount|qr|project|cost|item|product|job|(?<!one[- ]?)time|pay|task|charge|department|activity)[-_ ]?(codes?|numbers?)\b(?![^/]{0,20}\b(app|phone|authenticator|text|message|sms|e-?mail)\b)/gi;
-  const CODE_ABROAD = /(?<!\p{L})(?:c[oó]digos?|c[oò]dic[ei]|codis?|cod(?:ul)?|(?:best[aä]tigungs|sicherheits|einmal|zugangs|zugriffs|verifizierungs|pr[uü]f|freischalt|anmelde|aktivierungs|authentifizierungs|bevestigings|verificatie|beveiligings|toegangs|inlog|activatie|controle)-?codes?|\p{L}*k[oó]d(?!ak)\p{L}{0,4}|\p{L}*koodi?\p{L}{0,3}|код(?:а|у|ом|е|ы|ов)?|κωδικ\p{L}*|[הב]?קוד|(?:ال)?(?:رمز|كود)|کد|कोड|ओटीपी|รหัส|mã (?:xác|otp|bảo)|token)(?!\p{L})|[4-8][- ]?(?:d[ií]gitos?|cifre|chiffres|ziffern|stellig\p{L}*|cijfers|cyfr\p{L}*|haneli|siff\p{L}+|цифр\p{L}*)|验证码|驗證碼|校验码|动态码|安全码|(?:認証|確認|検証|セキュリティ|ログイン|パス)コード|(?:認証|確認|暗証)番号|ワンタイム|인증 ?(?:번호|코드)|(?:확인|보안) ?코드|일회용/iu;
-  const OTHER_ABROAD = /(?:c[oó]digos?|codice|codici|codis?|cod|k[oó]d\p{L}{0,3}|код\p{L}{0,2}|κωδικός) (?:(?:de|da|do|dos|das|del|della|di|d') ?)?(?:la |el |o |a )?(?:post|barr|promo|descon|descuent|scont|cup[oó]|pa[ií]s|paese|[aá]rea|produ|prodo|art[ií]|client|convite|invita|fiscal|pocztow|rabat|kraj|город|стран|товар|регион|почт|proje|proye|refer|indica|vended|civil|consum|defesa|[eé]tica|condu[tc]|tr[aâ]nsito|προϊ|ταχ)\p{L}*|(?:post|rabatt?|produkt?|kampanj|lands?|bar|vare|artikkel|artikel|posta |ürün |indirim |kupon |ülke |promo)-?k[oó]d\p{L}{0,4}|posti\p{L}*koodi|tuotekoodi|alennuskoodi/giu;
   const APPROVE = /passkey|security key|two[- ]?(factor|step)|(approve|confirm|tap|check|open)\b.{0,60}\b(phone|device|authenticator|app)\b/i;
   const SOLVED = "[name$='captcha-response'],[name='cf-turnstile-response']";
   const NO_LABEL = "Field";
+  const NOT_TYPED = ["button", "submit", "image", "reset", "checkbox", "radio", "range", "color", "file", "hidden"];
   const NEAR = 300;
   const PLACES_KEPT = 200;
   const ELEMENTS_KEPT = 2000;
@@ -65,6 +71,8 @@ function injected(): World {
   const keys = new WeakMap<Element, string>();
   const asked = new WeakMap<Element, { value: string; label: string; what: string; at: number }>();
   const was_secret = new WeakSet<Element>();
+  const typed = new WeakMap<Element, Who>();
+  let typing: Who = "user";
   const stood = new Map<Element, Place[]>();
   const last_without = new WeakMap<Element, number>();
   let covers = new Map<Element, Cover[]>();
@@ -164,10 +172,24 @@ function injected(): World {
     const [was, value] = [asked.get(el), value_of(el)];
     event.isTrusted && value === "" ? asked.delete(el) : was !== undefined && asked.set(el, { ...was, value });
   }, true);
-  const says_code = (text: string): boolean => {
-    const said = text.normalize("NFKC").replaceAll("\u00ad", "").replace(/[\u2010-\u2015\u2212]/g, "-").replace(/\s+/g, " ").replace(OTHER_CODE, "");
-    return CODE.test(said) || CODE_ABROAD.test(said.replace(OTHER_ABROAD, ""));
-  };
+  const takes_text = (el: Element): boolean => el.matches(FIELD) && !(el instanceof HTMLSelectElement) && !NOT_TYPED.includes(kind_of(el));
+  // the mon's driver empties a field first; a page may take a key and write the field itself
+  for (const kind of ["keydown", "beforeinput", "input"]) {
+    addEventListener(kind, (event) => {
+      const el = event.composedPath()[0];
+      if (!(el instanceof Element) || !takes_text(el)) {
+        return;
+      }
+      if (typing === "user") {
+        event.isTrusted && !(event instanceof KeyboardEvent && event.key.length > 1) && typed.set(el, "user");
+      } else if (kind === "input" && (["", (event as InputEvent).data].includes(value_of(el)) || (!event.isTrusted && !TEXTS.includes(kind_of(el))))) {
+        typed.set(el, "mon");
+      }
+    }, true);
+  }
+  const is_users = (el: Element): boolean => typed.get(el) === "user" && value_of(el) !== "";
+  const says_code = (text: string): boolean =>
+    CODE.test(text.normalize("NFKC").replaceAll("\u00ad", "").replace(/[\u2010-\u2015\u2212]/g, "-").replace(/\s+/g, " ").replace(OTHER_CODE, ""));
   const is_box = (el: Element): el is HTMLInputElement => el instanceof HTMLInputElement && (el.maxLength === 1 || row.has(el));
   const takes_code = (el: Element): el is HTMLInputElement => el instanceof HTMLInputElement && ["text", "tel", "number", "password", ""].includes(el.type);
   const named_for_code = (el: Element): boolean => {
@@ -345,12 +367,16 @@ function injected(): World {
         url: location.href, origin: location.origin, title: document.title, status: performance.getEntriesByType("navigation").map((x) => (x as PerformanceNavigationTiming).responseStatus)[0] ?? 0, view: { w: innerWidth, h: innerHeight }, scroll: { x: Math.round(scrollX), y: Math.round(scrollY) }, captcha_solved, needs, marked: near,
         loaded: document.readyState === "complete", busy: all("[aria-busy=true],[role=progressbar],progress").some(seen),
         hints: inputs.some((el) => ![null, "", label_of(el)].includes(el.getAttribute("placeholder"))),
+        typed: all(FIELD).filter(is_users).map((el) => {
+          const block = !(el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement);
+          return { label: label_of(el), value: block ? (el as HTMLElement).innerText : value_of(el), rect: rect(el.getBoundingClientRect()), readable: !covered(el), block };
+        }),
         fields: inputs.filter((el) => !(el instanceof HTMLSelectElement)).map((el): Field => {
           const [type, words] = [kind_of(el), el.getAttribute("autocomplete") ?? ""];
           const [secret, code] = [passwords.includes(el), codes.includes(el)];
           const fill = code ? "one-time-code" as const : secret ? words.includes("new-password") ? "new-password" as const : "current-password" as const : words.includes("username") || type === "email" || with_password ? "username" as const : null;
           const kind = secret ? "password" as const : type === "email" || type === "tel" || type === "number" ? type : "text" as const;
-          return { key: key_of(el), kind, label: label_of(el), rect: rect(el.getBoundingClientRect()), focused: document.hasFocus() && active() === el, fill, secret: secret || code, one_letter: is_box(el), may_move_on: is_box(el) || (rows.has(el) && value_of(el) === ""), readable: !covered(el), value: value_of(el) };
+          return { key: key_of(el), kind, label: label_of(el), rect: rect(el.getBoundingClientRect()), focused: document.hasFocus() && active() === el, fill, secret: secret || code, one_letter: is_box(el), may_move_on: is_box(el) || (rows.has(el) && value_of(el) === ""), readable: !covered(el), value: value_of(el), by: typed.get(el) ?? null };
         }),
       };
     },
@@ -453,7 +479,8 @@ function injected(): World {
       return reached && document.hasFocus();
     },
 
-    typed_in: () => {
+    typed_in: (by) => {
+      typing = by;
       watch_focus();
       const el = active();
       if (!document.hasFocus() || el === null || el instanceof HTMLIFrameElement) {
@@ -464,6 +491,8 @@ function injected(): World {
       const inert = !field && !el.localName.includes("-") && (el.hasAttribute("tabindex") || (el instanceof HTMLElement && el.tabIndex >= 0));
       return { key: key_of(el), since: focused_at, asks_since: asks_since(el), rect: rect(el.getBoundingClientRect()), room: el instanceof HTMLInputElement ? el.maxLength - el.value.length : -1, field, inert };
     },
+
+    give_user: (given) => all(FIELD).filter((el) => given.includes(keys.get(el) ?? "")).forEach((el) => typed.set(el, "user")),
 
     fill: (key, origin, value, user) => {
       const el = all("input[type=password]").find((x) => keys.get(x) === key);
@@ -485,5 +514,7 @@ function injected(): World {
     wipe: () => codes.forEach((el) => is_box(el) && (el.value = "")),
 
     secret: (el) => covered(el) || was_secret.has(el) || is_code(el, boxes),
+
+    is_users,
   };
 }

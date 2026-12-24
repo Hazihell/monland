@@ -11,7 +11,7 @@ import { after, news, shown, state, type Shown } from "./news.ts";
 import { Passwords } from "./passwords.ts";
 import { picture } from "./picture.ts";
 import { brief, masked, URL_MOST } from "./secrets.ts";
-import { agent, browser, close, fit, go, in_turn, inside, keep_signed_in, look, new_tab, owner_of, owners, remember, secrets_in, send, settled, takes_files, top_of, unbind, type Look, type Owner } from "./tabs.ts";
+import { agent, browser, close, fit, go, in_turn, inside, keep_signed_in, look, mon_types, new_tab, owner_of, owners, remember, secrets_in, send, settled, takes_files, top_of, unbind, type Look, type Owner } from "./tabs.ts";
 import { box_of, listed, picked, raw, said_of, snapshot, things, Unclear, with_words, type Thing } from "./things.ts";
 import { Watch } from "./watch.ts";
 import { log, request } from "./wire.ts";
@@ -162,7 +162,7 @@ async function pictured(owner: Owner, lines: string[], first: string[] = [], of:
   }
   return { ...await told(owner, seen, [
     ...lines,
-    ...(got.covered ? ["Black: what was typed as a password or a code."] : []),
+    ...(got.covered ? ["Black: what the user typed, or a password or a code."] : []),
     ...(got.cut === null ? [] : ["Cut: the page is " + got.cut + " px high, and this is its top."]),
     ...(owner.by_hand && of === "page" ? ["No point goes by this picture: take one of the view first."] : []),
   ], { first }), imgs: [{ type: "image/jpeg", data: got.data }] };
@@ -395,6 +395,7 @@ const TOOLS: Record<string, (owner: Owner, input: Given, call: Call) => Promise<
     }
     const into = wanted.length === 0 ? [] : await picked(owner, wanted.map(([on]) => on), true);
     const before = await shown(owner);
+    owner.tab !== null && await mon_types(owner.tab);
     const done: string[] = [];
     const says = () => (done.length === 0 ? "" : "Filled in " + done.join(", ") + ". ");
     for (const [k, thing] of into.entries()) {

@@ -193,6 +193,8 @@ export function pages() {
         case "/lamps":
           await Bun.sleep(800);
           return Response.json(Array.from({ length: 3 }, (_, k) => url.searchParams.get("by") + " lamp " + (k + 1)));
+        case "/shapes": return PAGE("Shapes", "<style>body{margin:4px}form label{display:inline-block;margin:0}form input{width:90px}</style><form onsubmit='return false'><label>Name<input name=n></label><label>Note<textarea></textarea></label><label>Born<input type=date></label><div contenteditable aria-label=About style='border:1px solid'><br></div><label>Unseen<input style='opacity:0'></label>"
+          + "<label>Written<input onkeydown='if(event.key.length===1){event.preventDefault();this.value+=event.key}'></label><label>Phone<input onblur='this.value=this.value.replace(/(...)(...)/,\"$1-$2-\")'></label><label><input type=checkbox>Every <input aria-label=Days value=9> days</label><label>Count<input type=number></label></form><h2>Open since 1999</h2>");
         case "/widget": return PAGE("Widget", "<script>example.init(\"[\\x22ainput\\x22]\")</script><p>widget</p>");
         case "/search": return PAGE("Search", "<label for=q>Look for anything we sell</label><input id=q placeholder='Search lamps, brands and more'><button>Search</button><button onclick=\"n.textContent='sent'\">Send</button><p id=n></p>");
         case "/slow":

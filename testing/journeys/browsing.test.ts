@@ -83,7 +83,7 @@ test.concurrent("a mon reaches a sign-in, the user does it in the chat on a phon
   await site.stop();
 }, 60000);
 
-test.concurrent("a user on a phone opens the line of what the mon browses, takes control of the page, types in it and hands it back, and the mon reads what they typed", async () => {
+test.concurrent("a user on a phone opens the line of what the mon browses, takes control of the page, types in it and hands it back, and the mon is told that they filled it in, not with what", async () => {
   const [k, site, t] = [await Monland.up(), pages(), tag()];
   await up(k);
   const page = await phone(k);
@@ -106,7 +106,8 @@ test.concurrent("a user on a phone opens the line of what the mon browses, takes
   await line.waitFor();
   await does(t + ": go on", ["read", {}]);
   await k.tell(t + ": go on");
-  await until("what the user typed", async () => (await texts(k)).some((text) => text.includes("Ann Example") && text.includes("The user had the page for a while")));
+  await until("the page read", async () => (await texts(k)).some((text) => text.includes("[filled by the user]") && text.includes("The user had the page for a while")));
+  expect((await texts(k)).filter((text) => text.includes("Ann Example"))).toEqual([]);
   await k.kill();
   await site.stop();
 });

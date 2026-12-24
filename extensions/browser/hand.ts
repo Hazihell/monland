@@ -520,7 +520,7 @@ export class Hand {
   private async focus(): Promise<Focused | null> {
     const { tab } = this.owner;
     const all = await Promise.all((tab === null ? [] : frames_of(tab)).map(async (frame) => {
-      const into = await inside(frame, "typed_in").catch(() => null);
+      const into = await inside(frame, "typed_in", "user").catch(() => null);
       return into === null ? null : { ...into, key: key_in(frame, into.key), frame };
     }));
     const into = all.find((x) => x !== null) ?? null;

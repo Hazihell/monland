@@ -1,5 +1,6 @@
-import { masked, masked_all } from "./secrets.ts";
+import { bare, BY_USER, masked, masked_all } from "./secrets.ts";
 import { agent, look, secrets_in, settled, type Look, type Owner } from "./tabs.ts";
+import type { Typed } from "./world.ts";
 
 export type Thing = { ref: string; role: string; name: string; line: string; frames: string[]; blocks: string[]; part: boolean; hint: string; near: string };
 
@@ -28,6 +29,55 @@ function masked_tree(tree: string, secrets: string[]): string {
   return masked(lines.map((line) => line.before + line.name + line.rest).join("\n"), secrets);
 }
 
+const VALUE = /(?:[\]"]|^\s*- \w+): ?/g;
+
+function deep(line: string): number {
+  return /^\s*(?=- )/.exec(line)?.[0].length ?? Infinity;
+}
+
+// a value goes on over the lines after it, then once more under it, and in the names of what is around it
+function without_typed(tree: string, typed: Typed[]): string {
+  const lines = tree.split("\n");
+  // Chrome gives the value of a number's field as a number of 32 bits
+  const rounded = (text: string): string => (text === "" || Number.isNaN(Number(text)) ? text : "number " + Math.fround(Number(text)));
+  const values = new Map(typed.flatMap(({ value }) => {
+    const { letters } = bare(value);
+    return letters === "" ? [] : [letters, rounded(letters)].map((form): [string, string] => [form, JSON.stringify(value.replace(/\s+/g, " ").trim()).slice(1, -1)]);
+  }));
+  const ends = (from: number, start: number): { at: number; value: string } | null => {
+    let [said, found]: [string, { at: number; value: string } | null] = [bare(lines[from].slice(start)).letters, null];
+    for (let at = from; ; said += bare(lines[at]).letters) {
+      const value = values.get(said) ?? values.get(rounded(said));
+      found = value === undefined ? found : { at, value };
+      if (++at >= lines.length || ![...values.keys()].some((whole) => whole.startsWith(said))) {
+        return found;
+      }
+    }
+  };
+  for (let k = 0; k < lines.length; k++) {
+    const start = [...lines[k].matchAll(VALUE)].map((x) => x.index + x[0].length).find((x) => ends(k, x) !== null) ?? 0;
+    const [own, end] = [deep(lines[k]), start === 0 ? null : ends(k, start)];
+    if (end === null) {
+      continue;
+    }
+    lines[k] = lines[k].slice(0, start) + BY_USER;
+    const under = lines.slice(end.at + 1).findIndex((line) => deep(line) <= own);
+    lines.splice(k + 1, under === -1 ? lines.length : end.at - k + under);
+    const value = new RegExp("(?<![\\p{L}\\p{N}])" + RegExp.escape(end.value) + "(?![\\p{L}\\p{N}])", "gu");
+    const clean = (at: number) => (lines[at] = lines[at].replace(QUOTED, (all, before: string, role: string, name: string) => (role === "StaticText" ? all : before + name.replace(value, BY_USER))));
+    for (let [at, above] = [k - 1, own]; at >= 0; at--) {
+      if (deep(lines[at]) < above) {
+        above = deep(lines[at]);
+        clean(at);
+        for (let by = at + 1; /^\s*- LabelText/.test(lines[at]) && by < lines.length && deep(lines[by]) > above; by++) {
+          clean(by);
+        }
+      }
+    }
+  }
+  return lines.join("\n");
+}
+
 const DIALOG_BUTTONS = 6;
 const DIALOG = /^- (?:alert)?dialog(?: "((?:[^"\\]|\\.)*)")?/;
 const BUTTON = /^\s*- button "((?:[^"\\]|\\.)+)"/gm;
@@ -52,7 +102,7 @@ export async function snapshot(owner: Owner): Promise<{ text: string; seen: Look
   const text = owner.agents > 1 ? given.replace(/\bref=e\d+/g, "$&." + owner.agents) : given;
   const short = seen.fields.some((f) => f.secret && f.value !== "" && f.value.length <= 3);
   const said = (short ? text.replace(/^(\s*- (?:textbox|spinbutton).*\]): .{1,3}$/gm, "$1: [hidden]") : text).replace(/•+/g, "[hidden]").trim();
-  const tree = masked_tree("# " + seen.title + "\n" + said, secrets_in(seen));
+  const tree = masked_tree("# " + seen.title + "\n" + (seen.typed.length === 0 ? said : without_typed(said, seen.typed)), secrets_in(seen));
   return { text: tree, seen, only_dialog: only_dialog(tree) };
 }
 
