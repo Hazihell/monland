@@ -588,7 +588,7 @@ test.concurrent("the rest of a password lands in no field in a frame that had th
   expect(site.did.at(-1)).toBe("|Hun|");
 });
 
-for (const [how, label, first, rest] of [["one", "Password", "Hun", "ter2"], ["one_bare", "Field", "Hun", "ter2"], ["one_code", "Code", "K7Q", "XPB"]] as const) {
+for (const [how, label, first, rest] of [["one", "Password", "Hun", "ter2"], ["one_bare", "Field", "Hun", "ter2"], ["one_code", "Code", "K7Q", "XPB"], ["one_headed", "123456", "K7Q", "XPB"], ["one_drawn", "Secret word", "Hun", "ter2"]] as const) {
   test.concurrent("the rest of a " + label.toLowerCase() + " stays out of what its input asks for next, before the picture shows it (" + how + ")", async () => {
     const { b, site } = await joining("/leaves?how=" + how);
     const [n, { key }] = [b.n(), b.spot(label)];
@@ -793,6 +793,46 @@ test.concurrent("a password typed again in a field its page has emptied arrives,
   b.input_on(n, ...letters("1", key, "H"), { $: "tap", x: x + w / 2, y: y + h / 2, run: "2", spot: key }, ...letters("2", key, "un"));
   await until("the rest typed", () => site.did.at(-1) === "Hun");
 });
+
+test.concurrent("typing begun without a tap goes to a field that puts its own first signs in", async () => {
+  const { b, site } = await joining("/prefix");
+  b.input(...letters("1", b.spot("Phone").key, "555"));
+  await until("the letters typed", () => site.did.length === 3);
+  expect(site.did.at(-1)).toBe("1 555");
+});
+
+test.concurrent("a tap on a note that has closed presses nothing that it lay on, and one on a button that has come to life presses it", async () => {
+  const { b, site } = await joining("/toast");
+  b.act("full");
+  await until("the full page", () => b.live().height === 640);
+  await b.sees();
+  const n = b.n();
+  b.input_on(n, ...letters("1", b.spot("Password").key, "x"));
+  await Bun.sleep(1200);
+  b.input_on(n, { $: "tap", x: 260 / b.live().width, y: 230 / 640 }, { $: "tap", x: 150 / b.live().width, y: 330 / 640 }, { $: "tap", x: 100 / b.live().width, y: 230 / 640 });
+  await until("the taps", () => site.did.length > 1);
+  expect(site.did).toEqual(["sent", "paid"]);
+});
+
+for (const [how, typed] of [["", "Hun"], ["", ""], ["?inside", "Hun"], ["?inside", ""]] as const) {
+  test.concurrent("a password shown by a copy of its input stays hidden from the mon: " + [how, typed].join(), async () => {
+    const { b, site } = await joining("/copy" + how);
+    b.act("full");
+    await until("the full page", () => b.live().height === 640);
+    await b.sees();
+    b.input(...letters("1", b.live().spots.find((f) => f.label !== "Email")?.key ?? "", typed));
+    await Bun.sleep(500);
+    b.input({ $: "tap", x: 100 / b.live().width, y: 430 / 640 });
+    await Bun.sleep(800);
+    b.input(...letters("2", b.live().spots.find((f) => f.label !== "Email")?.key ?? "", "Hunter2".slice(typed.length)));
+    await until("the letters typed", () => site.did.length === 7 - typed.length);
+    b.act("back");
+    await until("the card gone", () => b.cards.size === 0);
+    const { text } = await b.call("read");
+    expect(text).toContain("[hidden]");
+    expect(text).not.toContain("Hunter2");
+  });
+}
 
 test.concurrent("a password shown by another input in the place of its own stays hidden from the mon", async () => {
   const { b, site } = await joining("/eye");
