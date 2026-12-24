@@ -1774,6 +1774,33 @@ test.concurrent("a script has no WebRTC, which goes around a proxy, in its page 
   tcp.stop(true);
 }, 40000);
 
+test.concurrent("a page is told the user's languages and time zone, or those set for the browser, the same ones wherever it asks", async () => {
+  const site = pages();
+  const swiss = { languages: ["de-CH", "de", "en"], zone: "Asia/Tokyo" };
+  const program = chrome();
+  await using b = await Browser.up({ user: swiss, settings: { program } });
+  const told = async () => {
+    site.did.length = 0;
+    await b.call("open", { url: site.at + "/locale" });
+    await until("page, frame and worker", () => site.did.length === 3);
+    return site.did.toSorted();
+  };
+  const everywhere = (is: string) => ["frame", "page", "worker"].map((where) => where + " " + is);
+  const set = async (languages: string, zone: string) => {
+    b.send({ $: "settings", saved: [], user: swiss, settings: { scale: "Sharp", program, idle: 15, languages, zone } });
+    await until("the browser ended", () => running(b.dir).length === 0);
+  };
+  expect(await told()).toEqual(everywhere("de-CH,de,en de-CH,de,en de Asia/Tokyo -540"));
+  await set("fr-fr, fr", "America/Bogota");
+  expect(await told()).toEqual(everywhere("fr-FR,fr fr-FR,fr fr America/Bogota 300"));
+  for (const zone of ["Bogota", "-05:00"]) {
+    await set("", "UTC");
+    await b.call("open", { url: site.at + "/home" });
+    await set("", zone);
+    expect(await b.call("open", { url: site.at + "/home" })).toMatchObject({ fail: true, text: expect.stringMatching("Time zone in the extension's settings: .*" + zone) as string });
+  }
+}, 40000);
+
 test.concurrent("the user is told what to install where the browser can have no window, and it browses all the same, by its own name", async () => {
   const site = pages();
   await using seen = await Browser.up();

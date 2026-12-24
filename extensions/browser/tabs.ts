@@ -1,6 +1,6 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
-import type { ToExtension } from "../../protocol/extension.ts";
+import type { Locale, ToExtension } from "../../protocol/extension.ts";
 import { rect_of, type Evaluated, type Event, type Tree } from "./cdp.ts";
 import { end_leftovers, RUN, start, type Chrome } from "./chrome.ts";
 import { Downloads, NOBACKUP, type Picker } from "./files.ts";
@@ -97,9 +97,9 @@ export function remembered(): Array<{ owner: Owner; hand: Saved["hand"] }> {
   return (all as Saved[]).map(({ hand, mon, submon, ...rest }) => ({ owner: Object.assign(owner_of(mon, submon), rest), hand }));
 }
 
-export async function browser(file: string, mon: MonId, over: () => void): Promise<void> {
+export async function browser(file: string, locale: Locale, mon: MonId, over: () => void): Promise<void> {
   starts ??= (async () => {
-    const it = chrome = await start(file, mon, (event) => void hear(event).catch((err: unknown) => log(String(err))));
+    const it = chrome = await start(file, locale, mon, (event) => void hear(event).catch((err: unknown) => log(String(err))));
     gate = new Gate(it.url, (name, target) => owners().some((o) => o.name === name && o.tabs.some((t) => t.target === target)));
     void it.cdp.over.then(() => {
       if (chrome === it) {

@@ -59,6 +59,8 @@
   "settings": [
     { "$": "choice", "key": "scale", "label": "Live picture", "info": "What you see when a page needs you. Sharp shows small text better; fast answers a tap sooner on a slow connection.", "options": ["Sharp", "Fast"], "def": "Sharp" },
     { "$": "text", "key": "program", "label": "Browser program", "info": "The full path of Brave, Chrome, Edge or Chromium on the server's computer. Empty: the first one found." },
+    { "$": "text", "key": "languages", "label": "Languages", "info": "What sites are told you read, the best first, such as fr-CA, fr, en. Empty: those of the device you last opened Monland on." },
+    { "$": "text", "key": "zone", "label": "Time zone", "info": "Such as Europe/Lisbon. Empty: that of the device you last opened Monland on." },
     { "$": "number", "key": "idle", "label": "Close an unused tab after", "info": "In minutes. Its page is opened again when its mon goes on.", "def": 15 }
   ]
 }

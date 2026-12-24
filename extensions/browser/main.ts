@@ -1,4 +1,4 @@
-import type { ToExtension, Value } from "../../protocol/extension.ts";
+import type { ToExtension } from "../../protocol/extension.ts";
 import { no_window } from "./chrome.ts";
 import { Download } from "./download.ts";
 import { Downloads } from "./files.ts";
@@ -12,15 +12,16 @@ const HANDED_MS = 12 * 3600e3;
 
 let idle_ms = 0;
 
-function taken(settings: Record<string, Value>): boolean {
+function taken({ settings, user }: Extract<ToExtension, { $: "hello" | "settings" }>): boolean {
+  const text = (key: string) => String(settings[key] ?? "").trim();
   idle_ms = Math.max(0.01, Number(settings.idle) || 1) * 60e3;
-  return set({ scale: settings.scale === "Fast" ? 1 : 2, program: String(settings.program ?? "").trim() });
+  return set({ scale: settings.scale === "Fast" ? 1 : 2, program: text("program"), languages: text("languages"), zone: text("zone"), user });
 }
 
 async function heard(msg: ToExtension): Promise<void> {
   switch (msg.$) {
     case "hello": {
-      taken(msg.settings);
+      taken(msg);
       Passwords.known(msg.saved);
       send({ $: "ready" });
       send({ $: "notice", text: no_window() });
@@ -36,7 +37,7 @@ async function heard(msg: ToExtension): Promise<void> {
     }
     case "settings":
       Passwords.known(msg.saved);
-      if (taken(msg.settings)) {
+      if (taken(msg)) {
         await stop();
         await revive();
       }

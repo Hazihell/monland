@@ -1,5 +1,5 @@
 import * as path from "node:path";
-import type { ToExtension } from "../../protocol/extension.ts";
+import type { Locale, ToExtension } from "../../protocol/extension.ts";
 import { program } from "./chrome.ts";
 import * as ByHand from "./by_hand.ts";
 import { asked } from "./copy.ts";
@@ -45,11 +45,13 @@ const NO_PAGE = "The page isn't there any more. Call read again.";
 
 const GONE = "Its tab was closed, so the page was opened again: what was typed before is gone, and so are the old refs.";
 
-let settings = { scale: 2, program: "" };
+type Settings = { scale: number; program: string; languages: string; zone: string; user: Locale };
+
+let settings: Settings = { scale: 2, program: "", languages: "", zone: "", user: { languages: [], zone: "UTC" } };
 const revived: number[] = [];
 
-export function set(to: { scale: number; program: string }): boolean {
-  const other = settings.program !== to.program;
+export function set(to: Settings): boolean {
+  const other = (["program", "languages", "zone"] as const).some((key) => settings[key] !== to[key]);
   settings = to;
   return other;
 }
@@ -60,13 +62,28 @@ function fail(text: string): Out {
   return { text, fail: true };
 }
 
+function locale(): Locale {
+  const { languages, zone, user } = settings;
+  try {
+    if (/^[+-]/.test(zone)) {
+      throw new Error("a time zone goes by its name, not by " + zone);
+    }
+    return {
+      languages : languages === "" ? user.languages : Intl.getCanonicalLocales(languages.split(",").map((tag) => tag.trim())),
+      zone      : zone === "" ? user.zone : new Intl.DateTimeFormat("en", { timeZone: zone }).resolvedOptions().timeZone,
+    };
+  } catch (err) {
+    throw new Error("The browser can't start with the Languages and Time zone in the extension's settings: " + (err as Error).message);
+  }
+}
+
 async function started(owner: Owner): Promise<void> {
   const file = program(settings.program);
   if (file === null) {
     Download.ask(owner.mon);
     throw new Needs("needs_user: no Brave, Chrome, Edge or Chromium is on this computer. The user is asked in the chat whether to download one. End your turn: you are told what they said.");
   }
-  await browser(file, owner.mon, () => void revive());
+  await browser(file, locale(), owner.mon, () => void revive());
 }
 
 async function ready(owner: Owner): Promise<boolean> {
