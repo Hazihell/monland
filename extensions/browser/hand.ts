@@ -11,7 +11,9 @@ type Secret = "password" | "code" | null;
 
 type Draft = { value: string; secret: Secret; editing: boolean };
 
-type Run = { id: string | undefined; spot: string | undefined; lost: boolean };
+type Run = { id: string | undefined; field: string | undefined; lost: boolean };
+
+type Focus = { key: string; since: number; full: boolean };
 
 type Drawn = { data: string; at: number; region: Rect; ack: () => void };
 
@@ -23,7 +25,8 @@ const LONGEST_MS = 12 * 3600e3;
 const PUT_MS = 250;
 const CROP_MS = 300;
 const TELL_AGAIN_MS = 60e3;
-const FRAMES_KEPT = 60;
+const FRAMES_KEPT = 1000;
+const OLD_MS = 3000;
 const MOVE_MS = 200;
 
 const CODE = /^([a-z]{1,3}[- ]?)?\d([- ]?\d){4,9}$/i;
@@ -91,14 +94,14 @@ export class Hand {
   private question: { message: string; alert: boolean; answer: (yes: boolean) => void } | null = null;
 
   private n = 0;
-  private readonly shown = new Map<number, { region: Rect; at: number }>();
+  private readonly shown = new Map<number, { region: Rect; at: number; replaced_at?: number }>();
   private held: Drawn | null = null;
   private wanted = false;
   private watched = 0;
 
   private inputs: Promise<unknown> = Promise.resolve();
   private drag: { by: Point; from: string | undefined } | null = null;
-  private run: Run = { id: undefined, spot: undefined, lost: false };
+  private run: Run = { id: undefined, field: undefined, lost: false };
   private readonly field_by_run = new Map<string, string>();
   private run_seen: string | undefined;
   private pressing = false;
@@ -276,6 +279,8 @@ export class Hand {
       if (!Bun.deepEquals(at, to)) {
         this.follow(session, region, at).catch(() => {});
       }
+      const last = this.shown.get(this.n);
+      last !== undefined && (last.replaced_at ??= Date.now());
       this.held?.ack();
       this.held = { data, region: { ...region, x: region.x + to.x - at.x, y: region.y + to.y - at.y }, at: (metadata.timestamp ?? Date.now() / 1000) * 1000, ack: () => void send(session, "Page.screencastFrameAck", { sessionId }).catch(() => {}) };
       this.wanted && this.give();
@@ -401,21 +406,22 @@ export class Hand {
 
   input(n: number, inputs: Input[]): void {
     this.watched = Date.now();
+    const came = Date.now();
     this.inputs = this.inputs.then(async () => {
       for (const input of inputs) {
-        await this.did(n, input);
+        await this.did(n, came, input);
       }
       this.wake();
     }).catch((err: unknown) => this.over || log("an input failed: " + String(err)));
   }
 
-  private async did(n: number, input: Input): Promise<void> {
+  private async did(n: number, came: number, input: Input): Promise<void> {
     const { tab } = this.owner;
     if (tab === null || this.over) {
       return;
     }
     if (input.$ === "text" || input.$ === "key") {
-      await this.type(tab.session, input);
+      await this.type(tab.session, n, came, input);
       return;
     }
     const mouse = (type: string, at: Point, more: object = {}) => send(tab.session, "Input.dispatchMouseEvent", { type, ...at, button: "left", clickCount: 1, ...more });
@@ -441,7 +447,7 @@ export class Hand {
     if (at === null || drawn === undefined) {
       if (input.$ === "tap") {
         await this.leave_run();
-        this.run = { id: input.run, spot: input.spot, lost: input.spot === undefined || !(await this.put_in(input.spot)) };
+        this.run = { id: input.run, field: input.spot, lost: input.spot === undefined || !(await this.put_in(input.spot)) };
       }
       return;
     }
@@ -459,7 +465,7 @@ export class Hand {
       await mouse("mouseReleased", at);
       const into = await this.focus();
       const landed = input.spot === undefined || (into !== null && (into.since >= since || into.key === input.spot)) || await this.put_in(input.spot);
-      this.run = { id: input.run, spot: input.spot, lost: !landed };
+      this.run = { id: input.run, field: input.spot, lost: !landed };
     }
   }
 
@@ -482,7 +488,7 @@ export class Hand {
     return deep === null ? null : { x: deep.x + inner.rect.x, y: deep.y + inner.rect.y };
   }
 
-  private async focus(): Promise<{ key: string; since: number; full: boolean } | null> {
+  private async focus(): Promise<Focus | null> {
     const { tab } = this.owner;
     const all = await Promise.all((tab === null ? [] : frames_of(tab)).map(async (frame) => {
       const into = await inside(frame, "typed_in").catch(() => null);
@@ -509,14 +515,13 @@ export class Hand {
     if (id === undefined || id !== this.run.id) {
       await this.leave_run();
       const to = (id === undefined ? undefined : this.field_by_run.get(id)) ?? spot;
-      this.run = { id, spot, lost: to !== undefined && !(await this.put_in(to)) };
+      this.run = { id, field: to, lost: to !== undefined && !(await this.put_in(to)) };
     }
     return !this.run.lost;
   }
 
-  private async typed_field(): Promise<Placed | undefined> {
+  private async typed_field(into: Focus | null): Promise<Placed | undefined> {
     const { tab } = this.owner;
-    const into = await this.focus();
     const known = this.seen?.fields.find((f) => f.key === into?.key);
     if (known !== undefined || tab === null || into === null) {
       return known;
@@ -526,15 +531,27 @@ export class Hand {
     return seen?.fields.find((f) => f.key === into.key);
   }
 
-  private async type(session: string, input: Extract<Input, { $: "text" | "key" }>): Promise<void> {
+  private moved_unseen({ key, since }: Focus, n: number, came: number): boolean {
+    const drawn = this.shown.get(n);
+    const unseen = drawn === undefined || (since > drawn.at && drawn.replaced_at !== undefined && drawn.replaced_at < came - OLD_MS);
+    return unseen && key !== this.run.field && since < came - OLD_MS;
+  }
+
+  private async type(session: string, n: number, came: number, input: Extract<Input, { $: "text" | "key" }>): Promise<void> {
     if (!(await this.in_run(input.run, input.spot))) {
       return;
     }
-    const field = await this.typed_field();
+    const into = await this.focus();
+    if (into !== null && this.moved_unseen(into, n, came)) {
+      this.run.lost = true;
+      return;
+    }
+    this.run.field = into?.key;
+    const field = await this.typed_field(into);
     const letters = input.$ === "text" ? Array.from(input.text) : [];
     if (letters.length > 1 && field?.may_move_on === true) {
       for (const text of letters) {
-        await this.type(session, { $: "text", text, run: input.run, spot: input.run === undefined ? undefined : input.spot });
+        await this.type(session, n, came, { $: "text", text, run: input.run, spot: input.run === undefined ? undefined : input.spot });
       }
       return;
     }

@@ -533,6 +533,31 @@ test.concurrent("what is typed for a field that is gone lands in no other, howev
   expect(site.did).toEqual(["Ann 419283 x"]);
 });
 
+test.concurrent("a tap on an old picture goes to the field it was on, and presses nothing where the page has moved since", async () => {
+  const { b, site } = await joining("/turns?how=moves");
+  const [n, { key, x, y, w, h }] = [b.n(), b.spot("Password")];
+  b.input(...letters("1", key, "Hun"));
+  await until("the page to move", () => b.spot("Password").y !== y);
+  await Bun.sleep(3500);
+  b.input_on(n, { $: "tap", x: x + w / 2, y: y + h + 92 / b.live().height }, { $: "tap", x: x + w / 2, y: y + h / 2, run: "2", spot: key }, ...letters("2", key, "ter2"), { $: "key", key: "Enter", run: "2", spot: key });
+  await until("the form sent", () => site.did.length > 0);
+  expect(site.did).toEqual(["|Hunter2"]);
+});
+
+test.concurrent("what is typed on an old picture lands nowhere once the page has put its focus in another field, and the card says so", async () => {
+  const { b, site } = await joining("/turns?how=loads");
+  const [n, { key }] = [b.n(), b.spot("Password")];
+  b.input(...letters("1", key, "Hun"));
+  await until("the page loaded again", () => b.spot("Email").focused && b.spot("Password").key !== key);
+  await Bun.sleep(3500);
+  b.input_on(n, ...letters("1", key, "ter2"), { $: "key", key: "Enter", run: "1", spot: key });
+  await until("the card to say so", () => JSON.stringify(b.card()).includes("What you type now goes nowhere. Choose a field to go on."));
+  const email = b.spot("Email").key;
+  b.input(...letters("2", email, "a"), { $: "key", key: "Enter", run: "2", spot: email });
+  await until("the form sent", () => site.did.length > 0);
+  expect(site.did).toEqual(["a|"]);
+});
+
 test.concurrent("what is typed for a field the page has turned off doesn't land in the password that has the focus", async () => {
   const { b, site } = await joining("/off");
   const { key } = b.spot("Name");
@@ -565,7 +590,7 @@ test.concurrent("a code put in at once fills boxes that go on a moment after eac
   expect(site.did).toEqual(["419283 x"]);
 });
 
-for (const [how, count] of [["loose", 6], ["first", 6], ["first", 4], ["hidden", 6], ["hyphen", 6], ["app", 6], ["each", 6], ["apart", 6], ["outside", 6]] as const) {
+for (const [how, count] of [["loose", 6], ["first", 6], ["first", 4], ["hidden", 6], ["hyphen", 6], ["app", 6], ["each", 6], ["apart", 6], ["outside", 6], ["spaced", 6], ["sent", 6], ["marked", 6]] as const) {
   test.concurrent("boxes that take any length are a code's by the words of their form, and what is typed in them isn't the mon's, label: " + how + ", boxes: " + count, async () => {
     const site = pages();
     const b = await browser();

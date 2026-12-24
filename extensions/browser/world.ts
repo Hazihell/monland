@@ -38,7 +38,7 @@ function injected(): World {
   const FIELD = "input,textarea,select,[contenteditable=''],[contenteditable=true]";
   const PRESS = "button,input[type=submit],input[type=button],input[type=image],[role=button]";
   const TOUCH = FIELD + "," + PRESS + ",a,label,summary,iframe,canvas,[role=checkbox],[role=link],[role=slider],[role=radio],[onclick],[tabindex],[draggable=true]";
-  const CODE = /one-?time|otp|2fa|mfa|\btan\b|pass-?code|(verification|security|auth\w*|sms|login|access|confirm\w*)[-_ ]?code|\bcodes?\b|\bwe (sent|texted|e-?mailed)\b|\bpin\b|\b[4-8][- ]?(digit|number)s?\b|\bdigits?\b|\bnumbers?\b.{0,30}\b(app|authenticator)\b/i;
+  const CODE = /one[- ]?time|otp|2fa|mfa|\btan\b|pass-?code|(verification|security|auth\w*|sms|login|access|confirm\w*)[-_ ]?code|\bcodes?\b|\bwe(['’]ve| have)?( just)? (sent|texted|e-?mailed)\b|\bpin\b|\b[4-8][- ]?(digit|number)s?\b|\bdigits?\b|\bnumbers?\b.{0,30}\b(app|authenticator)\b/i;
   const NO_CODE = /zip|postal|post-?code|promo|coupon|discount|voucher|gift|country|area|card|cvv|cvc|invite|referral/i;
   const OTHER_CODE = /\b(postal|post|country|area|card|gift|promo|discount|qr|project|cost|item|product|job|(?<!one[- ]?)time|pay|task|charge|department|activity)[-_ ]?(codes?|numbers?)\b(?![^/]{0,20}\b(app|phone|authenticator|text|message|sms|e-?mail)\b)/gi;
   const APPROVE = /passkey|security key|two[- ]?(factor|step)|(approve|confirm|tap|check|open)\b.{0,60}\b(phone|device|authenticator|app)\b/i;
@@ -56,7 +56,8 @@ function injected(): World {
   let rows = new Set<Element>();
   let row = new Set<Element>();
   let codes: Element[] = [];
-  let focused_at = 0;
+  let focused_at = performance.timeOrigin;
+  let known_since = 0;
   addEventListener("focusin", () => (focused_at = Date.now()), true);
 
   const rect = ({ x, y, width, height }: DOMRect): Rect => ({ x, y, w: width, h: height });
@@ -155,7 +156,7 @@ function injected(): World {
     });
   };
   const is_for_code = (els: Element[]): boolean =>
-    els.some((el) => el instanceof HTMLInputElement && el.maxLength === 1) || says_code([...els.map(label_of), words_before(form_around(els)), words_in(form_around(els))].join(" / "));
+    els.some((el) => el instanceof HTMLInputElement && (el.maxLength === 1 || el.autocomplete.includes("one-time-code"))) || says_code([...els.map(label_of), words_before(form_around(els)), words_in(form_around(els))].join(" / "));
   const drawn_in = (outer: Element): Rect => {
     const parts = [...outer.querySelectorAll(FIELD + "," + PRESS + ",label,h1,h2,h3,p,a,img,canvas,iframe")].filter(seen);
     return parts.length === 0 ? rect(outer.getBoundingClientRect()) : joined(parts);
@@ -173,6 +174,7 @@ function injected(): World {
     }
     while (history.length > 1 && history[1].at < Date.now() - KEEP_MS) {
       history.shift();
+      known_since = history[0].at;
     }
     Date.now() < until && requestAnimationFrame(record);
   };
@@ -231,7 +233,7 @@ function injected(): World {
     },
 
     where_now: (seen_at, x, y) => {
-      if (performance.timeOrigin > seen_at) {
+      if (performance.timeOrigin > seen_at || known_since > seen_at) {
         return null;
       }
       const then = history.findLast((h) => h.at <= seen_at) ?? history.at(0);
