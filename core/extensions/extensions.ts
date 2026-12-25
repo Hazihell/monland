@@ -61,7 +61,7 @@ const OWN: Route[] = [
   posted(/^\/api\/extensions\/[a-z0-9-]+\/cards\/[\w-]+\/input$/, body(INPUTS), async (inputs, req, at) => done(await Cards.input(at.split("/")[3], at.split("/")[5], inputs, req.signal)), not_posted),
   { path: /^\/api\/extensions\/[a-z0-9-]+\/cards\/[\w-]+\/picture$/, run: (req, at) => {
     const q = new URL(req.url).searchParams;
-    return Cards.picture(at.split("/")[3], at.split("/")[5], { has: q.get("has") ?? "", screen: q.get("screen") ?? crypto.randomUUID() }, req.signal);
+    return Cards.picture(at.split("/")[3], at.split("/")[5], { has: q.get("has") ?? "", screen: q.get("screen") ?? crypto.randomUUID(), spare: q.has("spare") }, req.signal);
   } },
   posted(/^\/api\/vault$/, body(z.object({ do: z.literal("reset") })), async () => {
     await reset_vault();

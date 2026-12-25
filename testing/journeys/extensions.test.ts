@@ -655,6 +655,57 @@ test.concurrent("what was typed after a tap goes nowhere when the tap is refused
   await k.kill();
 });
 
+test.concurrent("what is typed on a card put anew under its key gets there while an answer of the one before is on its way", async () => {
+  const { k, page, show, field, typed } = await fielded(DESK);
+  const { promise: link, resolve: arrives } = Promise.withResolvers<undefined>();
+  await page.route("**/input", async (route) => {
+    const response = await route.fetch();
+    route.request().postData()?.includes('"text":"4"') === true && await link;
+    await route.fulfill({ response });
+  });
+  await show("Name", ["Name"]);
+  await field("Name").click();
+  await page.keyboard.type("4");
+  await typed(1);
+  const picture = () => page.getByRole("group", { name: "Page, live" }).locator("img").getAttribute("src");
+  await Bun.sleep(300);
+  const before = await picture();
+  const spots: Spots = [{ key: "Name", kind: "text", label: "Name", x: 0.05, y: 0.1, w: 0.2, h: 0.2, focused: true }];
+  const [t, card] = [tag(), { key: "c", title: "Page", waits: false, folded: false, blocks: [{ $: "text", text: "word 1" }, { $: "live", width: 400, height: 300, takes: ["tap", "drag", "text", "key"], spots }] }];
+  const frame = { n: 500, type: "image/png", data: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAAAAAA6fptVAAAACklEQVR4nGM4AwAAzgDN1GaQsAAAAABJRU5ErkJggg==" };
+  const lines = [{ $: "uncard", id: "u", card: "c" }, { $: "card", id: "r", mon: k.mon, card }, { $: "frame", card: "c", ...frame }];
+  await fake.next(t + ": go", { what: "tool", calls: [["viewer__say", { line: lines.map((x) => JSON.stringify(x)).join("\n"), waits: false }]] });
+  await k.tell(t + ": go");
+  await until("the new card's picture", async () => await picture() !== before);
+  await field("Name").click();
+  await page.keyboard.type("5");
+  await Bun.sleep(300);
+  arrives(undefined);
+  await until("the 5", () => (did(k, "viewer") as Typed[]).some((x) => x.text === "5"), 5000);
+  await page.unrouteAll({ behavior: "ignoreErrors" });
+  await k.kill();
+});
+
+test.concurrent("still live pictures open in two windows leave the rest of the app its connections", async () => {
+  const k = await Monland.up();
+  await installed(k, "viewer");
+  const one = await open(k, "/m/" + k.mon, DESK);
+  const two = await one.context().newPage();
+  await two.goto(k.url + "/m/" + k.mon);
+  for (const key of ["a", "b"]) {
+    await shows(k, "viewer", { key, title: "Page " + key, blocks: [{ $: "live", width: 200, height: 100, takes: ["tap"], spots: [] }] });
+  }
+  for (const page of [one, two]) {
+    await until("both live", async () => await page.getByRole("group", { name: /^Page \w, live$/ }).count() === 2);
+  }
+  await Bun.sleep(2500);
+  expect(await one.evaluate(async () => {
+    const answer = fetch("/api/extensions").then(() => "answered");
+    return await Promise.race([answer, new Promise((ok) => setTimeout(() => ok("waits"), 5000))]);
+  })).toBe("answered");
+  await k.kill();
+});
+
 test.concurrent("a button of a card waits for what was typed in its live picture, and isn't pressed when that never arrives", async () => {
   const k = await Monland.up();
   await installed(k, "viewer");

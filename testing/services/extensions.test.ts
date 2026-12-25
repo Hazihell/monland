@@ -459,6 +459,19 @@ test("a screen that asks for a few pictures at once gets another one for each", 
   expect((await third).shows).toBe("a on 1;b on 1;");
 });
 
+test("a picture is given to a screen whatever its number, counted from 0 or again from 1 too", async () => {
+  await installed("counts");
+  await says("counts", { $: "card", mon: "m", card: { key: "p", title: "Page", blocks: [{ $: "live", width: 4, height: 3, takes: [] }] } });
+  const seen: string[] = [];
+  for (const n of [0, 7, 1]) {
+    await call("counts__say", { line: JSON.stringify({ $: "frame", card: "p", n, type: "image/png", data: "" }), waits: false });
+    await Bun.sleep(200);
+    const got = await Promise.race([request("GET", "/api/extensions/counts/cards/p/picture?screen=phone&has=" + (seen.at(-1) ?? "")), Bun.sleep(1000)]);
+    seen.push(got?.headers.get("x-frame") ?? "waits");
+  }
+  expect(seen.map((x) => x.split(".")[1])).toEqual(["0", "7", "1"]);
+});
+
 test("what a screen sends without waiting for an answer is done once and in the order it was, and nothing that comes after a newer one, or whose turn never came", async () => {
   await installed("order");
   await says("order", { $: "card", mon: "m", card: { key: "p", title: "Page", blocks: [{ $: "live", width: 4, height: 3, takes: ["text"] }] } });

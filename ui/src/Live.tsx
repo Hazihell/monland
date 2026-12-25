@@ -67,10 +67,11 @@ function at_once(most: number): number {
 // took: without the time the server had no newer picture
 type Got = { frame: Frame | null; took: number };
 
-async function frame_next(at: string, has: string, screen: string, over: AbortSignal): Promise<Got | null> {
+// spare: not the only one, so not held for long
+async function frame_next(at: string, has: string, screen: string, spare: boolean, over: AbortSignal): Promise<Got | null> {
   try {
     const began = performance.now();
-    const res = await fetch(at + "/picture?has=" + has + "&screen=" + screen, { signal: over, cache: "no-store" });
+    const res = await fetch(at + "/picture?has=" + has + "&screen=" + screen + (spare ? "&spare" : ""), { signal: over, cache: "no-store" });
     const n = res.headers.get("x-frame");
     const took = () => performance.now() - began - Number(res.headers.get("x-waited"));
     if (res.status === 204) {
@@ -95,7 +96,7 @@ async function frame_next(at: string, has: string, screen: string, over: AbortSi
 }
 
 function newer(n: string, than: string): boolean {
-  const [[card, k], [old_card, old_k]] = [n, than].map((x) => x.split(".").map(Number));
+  const [[card, , k], [old_card, , old_k]] = [n, than].map((x) => x.split(".").map(Number));
   return than === "" || card > old_card || (card === old_card && k > old_k);
 }
 
@@ -120,10 +121,11 @@ function useFrame(at: string, on: boolean): { frame: Frame | null; lost: boolean
     const follow = async () => {
       const [round, screen, top] = [new AbortController(), uuid(), at_once(PICTURES)];
       const signal = AbortSignal.any([over.signal, round.signal]);
+      const few = top === ON_FEW_CONNECTIONS;
       let [asking, most, least] = [0, top, Infinity];
       const ask = async () => {
         const alone = asking++ === 0;
-        const got = await frame_next(at, last.current?.n ?? "", screen, signal);
+        const got = await frame_next(at, last.current?.n ?? "", screen, few && !alone, signal);
         asking--;
         if (got === null) {
           round.abort();
@@ -134,6 +136,8 @@ function useFrame(at: string, on: boolean): { frame: Frame | null; lost: boolean
         // on a narrow link pictures queue up, each later than the one before
         least = alone ? got.took : Math.min(least, got.took);
         most = got.took > least * 1.5 + QUEUED_MS ? Math.max(1, most - 1) : Math.min(top, most + 1 / most);
+        // a still picture holds one connection, not each of the few
+        most = got.frame === null && few ? 1 : most;
         fill();
       };
       const fill = () => {
@@ -172,12 +176,15 @@ function sender(at: string, sent: RefObject<Promise<boolean>>, late: (is: boolea
   let over = new AbortController();
   let [no, flying, went] = [0, 0, 0];
   const screen = uuid();
+  let on = "";
   let timer: ReturnType<typeof setTimeout> | undefined;
   let all_sent: (ok: boolean) => void = () => {};
 
   const fly = async (now: Waits[]) => {
     const mine = over;
-    const after = flying > 0 ? { after: no } : {};
+    const card = now[0].frame.split(".")[0];
+    const after = flying > 0 && card === on ? { after: no } : {};
+    on = card;
     const body = { frame: now[0].frame, inputs: now.map((w) => w.did), once: { screen, no: ++no, ...after } };
     flying++;
     went = Date.now();

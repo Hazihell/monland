@@ -9,7 +9,7 @@ import type { Send } from "./process.ts";
 
 type Said = Extract<FromExtension, { $: "frame" }>;
 
-type Frame = Pick<Said, "n" | "type"> & { bytes: Uint8Array<ArrayBuffer> };
+type Frame = Pick<Said, "n" | "type"> & { at: number; bytes: Uint8Array<ArrayBuffer> };
 
 type Open = { no: number; since: number; extension: ExtensionId; mon: MonId; card: Card; send: Send; frame: Frame | null; asked: boolean; waits: Set<Wait>; given: Map<string, number>; taken: Map<string, number>; turns: Set<() => void> };
 
@@ -19,6 +19,7 @@ const MOST = 10;
 const SIZE = 64 * 2 ** 10;
 
 const HELD = 25e3;
+const SPARE = 1000;
 
 const SOON = 100;
 
@@ -70,7 +71,7 @@ export namespace Cards {
   export function frame(extension: ExtensionId, { card, n, type, data }: Said): void {
     const open = OPEN.get(key(extension, card));
     if (open !== undefined) {
-      open.frame = { n, type, bytes: new Uint8Array(Buffer.from(data, "base64")) };
+      open.frame = { n, at: (open.frame?.at ?? 0) + 1, type, bytes: new Uint8Array(Buffer.from(data, "base64")) };
       open.asked = false;
       const first = new Map([...open.waits].toReversed().map((wait) => [wait.screen, wait]));
       first.forEach((wait) => {
@@ -130,17 +131,17 @@ export namespace Cards {
   }
 
   // a screen may ask for its next few pictures at once: no two of them get the same one
-  export async function picture(extension: string, card: string, { has, screen }: { has: string; screen: string }, signal: AbortSignal): Promise<Response> {
+  export async function picture(extension: string, card: string, { has, screen, spare }: { has: string; screen: string; spare: boolean }, signal: AbortSignal): Promise<Response> {
     const open = OPEN.get(key(extension, card));
     if (open === undefined || !open.card.blocks.some((b) => b.$ === "live")) {
       return Response.json({ error: "This card is gone." }, { status: 404 });
     }
     const began = Date.now();
-    const fresh = () => (open.frame !== null && open.frame.n > (open.given.get(screen) ?? 0) && shown(open, open.frame) !== has ? open.frame : null);
+    const fresh = () => (open.frame !== null && open.frame.at > (open.given.get(screen) ?? 0) && shown(open, open.frame) !== has ? open.frame : null);
     if (fresh() === null) {
       const { promise, resolve } = Promise.withResolvers<null>();
       const wait = { screen, wake: () => resolve(null) };
-      const timer = setTimeout(wait.wake, HELD);
+      const timer = setTimeout(wait.wake, spare ? SPARE : HELD);
       open.waits.add(wait);
       signal.addEventListener("abort", wait.wake, { once: true });
       ask(open);
@@ -154,7 +155,7 @@ export namespace Cards {
     if (now === null) {
       return new Response(null, { status: 204, headers: { "x-waited": waited } });
     }
-    open.given.set(screen, now.n);
+    open.given.set(screen, now.at);
     return new Response(now.bytes, { headers: { "content-type": now.type, "cache-control": "no-store", "x-frame": shown(open, now), "x-waited": waited } });
   }
 
@@ -184,7 +185,7 @@ function change_soon(tools: Tools): void {
 }
 
 function shown(open: Open, frame: Frame): string {
-  return open.no + "." + frame.n;
+  return open.no + "." + frame.n + "." + frame.at;
 }
 
 function key(extension: string, card: string): string {
