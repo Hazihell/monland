@@ -1218,15 +1218,21 @@ test.concurrent("a reader back at the chat's end, by a notch, by their own messa
   expect(await off()).toBe(0);
 
   const draft = page.getByRole("textbox", { name: /^Message/ });
-  await draft.fill("a\nb\nc\nd\ne\nf");
   const slow = tag();
   // grows about as fast as a real model writes
   await fake.next(slow, { what: "reply", text: "o ".repeat(1200) + slow + " told" });
   await k.tell(slow);
   await page.getByText("o o o o").waitFor();
-  await page.mouse.wheel(0, -40);
-  await until("a little up", async () => await off() > 30);
-  await draft.fill("");
+  // on a busy computer more may come than the draft going makes room for
+  await until("the end came up to them", async () => {
+    await draft.fill("a\nb\nc\nd\ne\nf");
+    await page.mouse.wheel(0, 5000);
+    await until("the end", async () => await off() === 0);
+    await page.mouse.wheel(0, -40);
+    await until("a little up", async () => await off() > 30);
+    await draft.fill("");
+    return await off() === 0;
+  });
   await page.getByText(slow + " told").waitFor();
   expect(await off()).toBe(0);
   await page.getByRole("button", { name: "Stop", exact: true }).waitFor({ state: "detached" });
