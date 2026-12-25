@@ -556,29 +556,71 @@ test.concurrent("on a page slow to scroll, a tap after a swipe waits for one ste
   expect(did.split(",").filter((x) => x === "scroll").length).toBeLessThan(steps / 2);
 });
 
-test.concurrent("a tap soon after a swipe presses what the picture showed under the finger, or nothing", async () => {
+async function presses_what_it_showed(name: string, dy: number, y_of: (k: number) => number): Promise<number> {
   const site = pages();
   await using b = await Browser.up();
-  await b.call("open", { url: site.at + "/rows" });
+  await b.call("open", { url: site.at + name });
   await b.call("hand_over", { why: "Pick a row." });
   await b.sees();
-  const taps: Array<{ picture: string; y: number }> = [];
-  for (const wait of [0, 50, 150, 400, 0, 50, 150, 400]) {
+  const swipe = async (dy: number) => {
     for (let k = 0; k < 20; k++) {
-      b.input({ $: "scroll", x: 0.5, y: 0.8 - 0.02 * k, dx: 0, dy: 0.02 });
+      b.input({ $: "scroll", x: 0.5, y: 0.5 - dy * (k - 10), dx: 0, dy });
       await Bun.sleep(16);
     }
+  };
+  const taps: Array<{ picture: string; y: number }> = [];
+  for (const wait of [0, 50, 150, 400, 0, 50, 150, 400]) {
+    dy < 0 && await swipe(0.04);
+    await swipe(dy);
     await Bun.sleep(wait);
-    const y = 64 + 70 * taps.length;
+    const y = y_of(taps.length);
     taps.push({ picture: b.picture, y });
-    b.input({ $: "tap", x: 0.5, y: y / 640 }, { $: "scroll", x: 0.5, y: 0.5, dx: 0, dy: -0.02 });
+    b.input({ $: "tap", x: 0.5, y: y / 640 }, { $: "scroll", x: 0.5, y: 0.5, dx: 0.01, dy: 0 });
     await until("the tap done", () => site.did.length === taps.length);
   }
   const seen = await colours_at(480, taps.flatMap(({ picture, y }) => [[picture, 240, y - 4], [picture, 240, y + 4]]));
   const pressed = site.did.flatMap((row, k) => (row === "none" ? [] : [{ row, seen: seen.slice(2 * k, 2 * k + 2) }]));
   expect(pressed.filter((p) => !p.seen.includes(p.row))).toEqual([]);
-  expect(pressed.length).toBeGreaterThan(0);
+  return pressed.length;
+}
+
+test.concurrent("a tap soon after a swipe presses what the picture showed under the finger, or nothing", async () => {
+  expect(await presses_what_it_showed("/rows", 0.02, (k) => 64 + 70 * k)).toBeGreaterThan(0);
 }, 30000);
+
+test.concurrent("a tap on a bar that stays at the top while the page moves under it never presses what the bar hides", async () => {
+  await presses_what_it_showed("/stuck", -0.02, (k) => 16 + 12 * k);
+}, 30000);
+
+test.concurrent("on a sign-in card, a swipe leaves the password's field as easy to tap as before, though something on the page never stands still", async () => {
+  const site = pages();
+  await using b = await Browser.up();
+  await b.call("open", { url: site.at + "/pulsing" });
+  await b.call("hand_over", { why: "Sign in." });
+  await b.sees();
+  b.input({ $: "scroll", x: 0.5, y: 0.5, dx: 0, dy: 0.05 });
+  await Bun.sleep(1000);
+  await b.types("Password", "still here");
+  await until("the password there", () => b.live().spots.some((s) => s.label === "Password" && s.focused));
+  b.input({ $: "key", key: "Enter", spot: b.spot("Password").key });
+  await until("the sign-in", () => site.did.includes("\tstill here"));
+});
+
+test.concurrent("a page handed back just as the whole of it is shown takes its card with it", async () => {
+  const site = pages();
+  await using b = await Browser.up();
+  for (const wait of [10, 30, 50]) {
+    await b.call("open", { url: site.at + "/login" });
+    await b.call("hand_over", { why: "Sign in." });
+    await b.sees();
+    b.act("full");
+    await Bun.sleep(wait);
+    b.act("back");
+    await until("the card gone", () => b.cards.size === 0);
+    await Bun.sleep(300);
+    expect(b.cards.size).toBe(0);
+  }
+});
 
 test.concurrent("what waits for a slow page is done in the order it was, the steps of one swipe as one and a drag along its whole way", async () => {
   const site = pages();

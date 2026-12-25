@@ -20,9 +20,9 @@ const SLIDER = "<h1>Are you a person?</h1><div class=captcha style='width:300px;
 const MOVING = "<h1>News</h1><div id=ad style='height:0;background:#eee'></div><form onsubmit='event.preventDefault()'><label>Password<input type=password name=password></label><button id=right type=button>Go on</button><button id=wrong type=button>Delete it all</button></form><script>let n=0;setInterval(()=>{ad.style.height=(n++%2?0:66)+'px'},400);right.onclick=()=>fetch('/did?tap=right');wrong.onclick=()=>fetch('/did?tap=wrong')</script>";
 
 const STEP_COSTS_MS = 60;
-const ROWS = "<style>body{margin:0}button{display:block;border:0;width:100%;height:64px}</style><main id=rows></main><script>let row='none';"
-  + "for(let k=0;k<125;k++){const c=[k%5,Math.floor(k/5)%5,Math.floor(k/25)],b=document.createElement('button');b.style.background='rgb('+c.map(n=>n*63)+')';b.onclick=()=>row=c.join();rows.append(b)}"
-  + "addEventListener('wheel',(ev)=>{if(ev.deltaY<0){fetch('/did?tap='+row);row='none'}const till=performance.now()+" + STEP_COSTS_MS + ";while(performance.now()<till);},{passive:false})</script>";
+const ROWS = (tag: string, before: string) => "<style>body{margin:0;max-width:none}#rows>*{display:block;border:0;margin:0;width:100%;height:64px}</style>" + before + "<main id=rows></main><script>let row='none';"
+  + "for(let k=0;k<125;k++){const c=[k%5,Math.floor(k/5)%5,Math.floor(k/25)],b=document.createElement('" + tag + "');b.style.background='rgb('+c.map(n=>n*63)+')';b.onclick=()=>row=c.join();rows.append(b)}"
+  + "addEventListener('wheel',(ev)=>{if(ev.deltaX>0){fetch('/did?tap='+row);row='none'}const till=performance.now()+" + STEP_COSTS_MS + ";while(performance.now()<till);},{passive:false})</script>";
 
 const HEAVY = "<style>body{height:20000px}button{position:fixed;left:24px;top:24px;width:200px;margin:0}</style><button>Say it</button><input aria-label=Note style='position:fixed;left:24px;top:100px;width:200px;margin:0'><script>"
   + "const did=[];let y=0;const busy=()=>{const till=performance.now()+" + STEP_COSTS_MS + ";while(performance.now()<till);};"
@@ -223,7 +223,9 @@ export function pages() {
         case "/told": return PAGE("Told", "<h1>You wrote " + Bun.escapeHTML(decodeURIComponent(url.search.slice(1))) + "</h1>");
         case "/demo": return PAGE("Demo", "<form><label>Password<input type=password value=demo></label><button>Go on</button></form>");
         case "/heavy": return PAGE("Heavy", HEAVY);
-        case "/rows": return PAGE("Rows", ROWS);
+        case "/rows": return PAGE("Rows", ROWS("button", ""));
+        case "/stuck": return PAGE("Stuck", ROWS("div", "<div style='position:sticky;top:0;height:128px;background:rgb(252,0,252)' onmousedown=\"row='4,0,4'\"></div>"));
+        case "/pulsing": return PAGE("Pulsing", LOGIN("/login?then=/done") + "<style>@keyframes pulse{50%{transform:scale(1.2)}}</style><button style='position:fixed;left:900px;top:300px;width:100px;animation:pulse 2s infinite'>Chat</button><div style='height:3000px'></div>");
         case "/scrolls": return PAGE("Scrolls", "<div style='height:2500px'></div><form><label>Password<input type=password></label></form><script>onscroll=()=>{onscroll=null;alert('Welcome')}</script>");
         case "/twice": return PAGE("Twice", "<form onsubmit=\"event.preventDefault();confirm('Sure?')||alert('Cancelled')\"><label>Password<input type=password></label><button>Go on</button></form>");
         case "/prompts": return PAGE("Prompts", "<button onclick=\"state.textContent='it is '+prompt('Your name?','Ann')\">Ask</button><button onclick=\"print();state.textContent='printed'\">Print</button><p id=state></p>");
