@@ -33,7 +33,7 @@ import { Wire, type Told, type ToHold } from "../../protocol/hold.ts";
 // messages waiting, each with its act (one given to a message with none);
 // hear, the one with act logged, taken by the call; idle, whether the
 // memory has all the chat took in; used, the tokens of a request of the
-// model's
+// model's; unsaved: why part of a call that is now over isn't in the memory
 export type Port = {
   id     : MonId;
   name   : string;
@@ -46,6 +46,7 @@ export type Port = {
   hear   : (act: string) => Promise<void>;
   idle   : () => boolean;
   used   : (model: string, tokens: number) => void;
+  unsaved: (why: string) => void;
 };
 
 // a chat's held call as turn.json keeps it: its holder, the last event
@@ -60,7 +61,8 @@ type Kept = z.infer<typeof KEPT>;
 // heard, by act; the calls of Monland's tools it sent, with
 // their results once in (null: running here; kept from a server before:
 // started there, no result); the chain its events are taken in on; the
-// timer that halts it once stopped; when turn.json was last written; what
+// timer that halts it once stopped; when turn.json was last written; why
+// the first of its events that failed to be taken in did; what
 // counts its tools' notes told, once its holder gave them for a prefix (a
 // server before this one counted them, or not)
 type Doing = {
@@ -75,6 +77,7 @@ type Doing = {
   chain   : Promise<void>;
   halt    : Timer | null;
   saved   : number;
+  unsaved : string | null;
   count   : (prefix: string) => void;
 };
 
@@ -107,7 +110,10 @@ export namespace MonTurn {
       told    : (id, told) => {
         const t = DOING.get(id);
         if (t !== undefined) {
-          t.chain = t.chain.then(() => take(t, told)).catch((err: unknown) => console.error("monland: " + t.port.name + "'s held call: " + err_why(err)));
+          t.chain = t.chain.then(() => take(t, told)).catch((err: unknown) => {
+            console.error("monland: " + t.port.name + "'s held call: " + err_why(err));
+            t.unsaved ??= err_why(err);
+          });
         }
         return () => {};
       },
@@ -186,7 +192,7 @@ export namespace MonTurn {
 
   function doing(port: Port, rec: Kept, on: (ev: Event) => void, calls: Doing["calls"]): { t: Doing; call: ModelCall } {
     const { promise, resolve } = Promise.withResolvers<End>();
-    const t: Doing = { port, rec, on, done: resolve, ended: false, last: 0, says: new Map(), calls, chain: Promise.resolve(), halt: null, saved: 0, count: () => {} };
+    const t: Doing = { port, rec, on, done: resolve, ended: false, last: 0, says: new Map(), calls, chain: Promise.resolve(), halt: null, saved: 0, unsaved: null, count: () => {} };
     return { t, call: { wake: () => wake(t), stop: () => stop(t), done: promise } };
   }
 
@@ -281,6 +287,9 @@ export namespace MonTurn {
     Holders.ack(t.rec.holder.id, t.last);
     fs.rmSync(path.join(t.port.dir, FILE), { force: true });
     t.port.end();
+    if (t.unsaved !== null) {
+      t.port.unsaved(t.unsaved);
+    }
     t.done(end);
   }
 
