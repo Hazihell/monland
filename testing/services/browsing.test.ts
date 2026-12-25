@@ -537,6 +537,38 @@ test.concurrent("a card stays while the person has scrolled its form out of view
   expect(b.card().title).toStartWith("Sign in to ");
 });
 
+test.concurrent("on a page slow to scroll, a tap after a swipe waits for one step of it or a few, not for them all, and the page has gone as far as the finger", async () => {
+  const site = pages();
+  await using b = await Browser.up();
+  await b.call("open", { url: site.at + "/heavy" });
+  await b.call("hand_over", { why: "Look around." });
+  await b.sees();
+  const steps = 40;
+  for (let k = 1; k <= steps; k++) {
+    b.input({ $: "scroll", x: 0.5, y: 0.9 - 0.02 * k, dx: 0, dy: 0.02 });
+    await Bun.sleep(16);
+  }
+  b.input({ $: "tap", x: 124 / 480, y: 45 / 640 });
+  await until("the tap", () => site.did.length === 1);
+  const [at, did] = site.did[0].split(" ");
+  expect(Number(at)).toBe(0.02 * steps * 640);
+  expect(did.split(",").filter((x) => x === "scroll").length).toBeLessThan(steps / 2);
+});
+
+test.concurrent("what waits for a slow page is done in the order it was, the steps of one swipe as one and a drag along its whole way", async () => {
+  const site = pages();
+  await using b = await Browser.up();
+  await b.call("open", { url: site.at + "/heavy" });
+  await b.call("hand_over", { why: "Look around." });
+  await b.sees();
+  const say: Input = { $: "tap", x: 124 / 480, y: 45 / 640 };
+  const swipe = (from: number, dy: number) => Array.from({ length: 10 }, (_, k): Input => ({ $: "scroll", x: 0.5, y: from - dy * (k + 1), dx: 0, dy }));
+  const drag = (from: number, by: number): Input[] => [{ $: "drag", at: "down", x: 0.5, y: from }, ...Array.from({ length: 10 }, (_, k): Input => ({ $: "drag", at: "move", x: 0.5, y: from + by * (k + 1) })), { $: "drag", at: "up", x: 0.5, y: from + by * 10 }];
+  b.input(...swipe(0.9, 0.05), say, ...swipe(0.3, -0.025), ...swipe(0.9, 0.05), ...drag(0.5, 0.025), { $: "key", key: "Escape" }, ...swipe(0.9, 0.05), say);
+  await until("both taps", () => site.did.length === 2);
+  expect(site.did).toEqual(["320 scroll,down,up at 0", "800 scroll,scroll,down," + "move,".repeat(10) + "up at 480,Escape,scroll,down,up at 480"]);
+});
+
 test.concurrent("a mon that lists its tabs while a person types a password gets the word they had typed so far shown as ever once they are done", async () => {
   const site = pages();
   await using b = await Browser.up();

@@ -535,15 +535,15 @@ function value_of({ result, exceptionDetails: wrong }: Evaluated): unknown {
 export async function evaluated(frame: Frame, expression: string): Promise<unknown> {
   frame.world ??= world_of(frame);
   try {
-    return value_of(await send(frame.session, "Runtime.callFunctionOn", { objectId: await frame.world, functionDeclaration: "function () { const " + WORLD + " = this; return (" + expression + "); }", returnByValue: true }));
+    return value_of(await send(frame.session, "Runtime.callFunctionOn", { objectId: await frame.world, functionDeclaration: "function () { const " + WORLD + " = this; return (" + expression + "); }", returnByValue: true, awaitPromise: true }));
   } catch (err) {
     frame.world = null;
     throw err;
   }
 }
 
-export async function inside<K extends Exclude<keyof World, "secret" | "is_users">>(frame: Frame, name: K, ...args: Parameters<World[K]>): Promise<ReturnType<World[K]>> {
-  return await evaluated(frame, WORLD + "." + name + "(" + args.map((a) => JSON.stringify(a)).join(",") + ")") as ReturnType<World[K]>;
+export async function inside<K extends Exclude<keyof World, "secret" | "is_users">>(frame: Frame, name: K, ...args: Parameters<World[K]>): Promise<Awaited<ReturnType<World[K]>>> {
+  return await evaluated(frame, WORLD + "." + name + "(" + args.map((a) => JSON.stringify(a)).join(",") + ")") as Awaited<ReturnType<World[K]>>;
 }
 
 export function frames_of(tab: Tab): Frame[] {

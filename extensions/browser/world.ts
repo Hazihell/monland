@@ -29,6 +29,7 @@ type Place = { at: number; not_at: number; r: DOMRect | null; by: Cover[]; under
 export type World = {
   scan: () => Scan;
   where_now: (seen_at: number, x: number, y: number) => (Point & { frame: boolean }) | null;
+  scrolled: () => Promise<void>;
   watch: (ms: number) => void;
   mark: (x: number, y: number) => boolean;
   show: () => void;
@@ -67,6 +68,7 @@ function injected(): World {
   const BOXES = 4;
   const LOOKS_SHARE = 0.1;
   const SHOWN_MS = 1000;
+  const UNDRAWN_MS = 500;
 
   const keys = new WeakMap<Element, string>();
   const asked = new WeakMap<Element, { value: string; label: string; what: string; at: number }>();
@@ -399,6 +401,11 @@ function injected(): World {
       };
     },
 
+    // Chrome says a wheel is done before the page's own places have moved
+    scrolled: () => new Promise((done) => {
+      requestAnimationFrame(() => done());
+      setTimeout(done, UNDRAWN_MS);
+    }),
     where_now: (seen_at, x, y) => {
       if (came_at > seen_at) {
         return null;
