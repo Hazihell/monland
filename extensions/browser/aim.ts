@@ -98,7 +98,10 @@ function scale_of([x1, y1, x2, y2, x3, y3, x4, y4]: number[], width: number, hei
   if (!straight || least > most) {
     return null;
   }
-  return least <= 1 && most >= 1 ? 1 : (least + most) / 2;
+  if (least <= 1 && most >= 1) {
+    return 1;
+  }
+  return width > height ? across / width : down / height;
 }
 
 export async function mouse({ frame, base }: Aim, type: string, at: Point, more: object = {}): Promise<void> {
