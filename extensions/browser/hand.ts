@@ -624,15 +624,23 @@ export class Hand {
     const down = mouse(aim, "mousePressed", at, { buttons: 1 });
     if (input.$ === "drag") {
       this.drag = { aim, by: { x: at.x - drawn.region.x - input.x * drawn.region.w, y: at.y - drawn.region.y - input.y * drawn.region.h }, from };
-      await down;
+      if (!(await down)) {
+        this.drag = null;
+        await this.lets_go();
+        this.reached_nothing(input);
+      }
     } else {
-      void down.catch(() => {});
+      const pressed = down.catch(() => false);
       await mouse(aim, "mouseReleased", at);
       await this.lets_go();
       if (await this.press_missed(input)) {
         return;
       }
       const into = await this.focus();
+      if (!(await pressed) && (into === null || into.since < since)) {
+        this.reached_nothing(input);
+        return;
+      }
       const named = into?.key === input.spot ? undefined : (await look(tab))?.fields.find((f) => f.key === input.spot && has(f.rect, at));
       const landed = into !== null && (into.key === input.spot || ((input.spot === undefined || named !== undefined) && into.since >= since) || (input.spot === undefined && has(into.rect, at)));
       landed && this.user_is_at(into);
@@ -810,7 +818,7 @@ export class Hand {
     }
     this.pressing = true;
     this.does();
-    this.draft(field, into, input);
+    this.draft(field, input);
     try {
       await this.press(into?.frame.session ?? session, input);
     } finally {
@@ -844,9 +852,8 @@ export class Hand {
     }
   }
 
-  private draft(field: Placed | undefined, into: Focused | null, input: Extract<Input, { $: "text" | "key" }>): void {
+  private draft(field: Placed | undefined, input: Extract<Input, { $: "text" | "key" }>): void {
     const typed = (was: string) => (input.$ === "text" ? was + input.text : input.key === "Backspace" ? was.slice(0, -1) : was);
-    const focused = this.seen?.fields.find((f) => f.focused);
     if (field?.one_letter === true) {
       this.code_typed = typed(this.code_typed);
     } else if (field !== undefined) {
@@ -854,7 +861,7 @@ export class Hand {
       const now = typed(was);
       now !== was && keep_typed(field.page, field.label, now);
       this.typed(field, now);
-    } else if (into?.field === false || focused?.secret !== false) {
+    } else {
       this.typed_nowhere = typed(this.typed_nowhere);
     }
   }

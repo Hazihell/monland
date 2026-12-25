@@ -74,7 +74,6 @@ export class Cdp {
       const msg: unknown = JSON.parse(String(data));
       const reply = msg as Reply | Event;
       if (!("id" in reply)) {
-        reply.method === "Target.detachedFromTarget" && this.drop(reply.params.sessionId);
         on(reply);
         return;
       }
@@ -84,7 +83,7 @@ export class Cdp {
     };
   }
 
-  private drop(session: string): void {
+  drop(session: string): void {
     [...this.waits].filter(([, wait]) => wait.sessionId === session).forEach(([id, wait]) => {
       this.waits.delete(id);
       wait.fail(new Gone());

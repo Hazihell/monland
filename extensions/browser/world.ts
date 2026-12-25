@@ -32,6 +32,7 @@ export type World = {
   scan: () => Scan;
   where_now: (seen_at: number, x: number, y: number, scroll: Point | null) => (Point & { frame: boolean }) | null;
   keeps_out: (ms: number) => void;
+  lets_by: (el: Element, on: boolean) => void;
   press_missed: () => boolean;
   scrolled: () => Promise<void>;
   take_hover: () => boolean;
@@ -93,6 +94,7 @@ function injected(): World {
   let due: { el: Element; press: Element | null; to: Point } | null = null;
   let refused = false;
   let out_until = 0;
+  const letting_by = new WeakSet<Element>();
   const rolled = new WeakMap<Element, number>();
   const last_without = new WeakMap<Element, number>();
   let covers = new Map<Element, Cover[]>();
@@ -351,7 +353,7 @@ function injected(): World {
 
   const over_it = (el: Element): Cover[] => {
     // a tap beside it has it let events by, so it only seems to lie under the page
-    if (el instanceof HTMLIFrameElement && getComputedStyle(el).pointerEvents === "none") {
+    if (letting_by.has(el)) {
       return covers.get(el) ?? [];
     }
     const own = el.getBoundingClientRect();
@@ -592,6 +594,10 @@ function injected(): World {
       const el = to === null || to.frame ? null : at_point(to);
       due = to === null || el === null ? null : { el, press: press_of(el), to };
       return to;
+    },
+
+    lets_by: (el, on) => {
+      on ? letting_by.add(el) : letting_by.delete(el);
     },
 
     keeps_out: (ms) => {

@@ -1383,6 +1383,51 @@ test.concurrent("another site's frame that goes away at the tap or drag in it ho
   }
 }, 40e3);
 
+test.concurrent("what is typed after a tap or drag in another site's frame that goes away before the press goes nowhere", async () => {
+  await using b = await isolated();
+  const site = pages();
+  for (const press of [{ $: "tap", ...at(170, 280), run: "2" }, { $: "drag", at: "down", ...at(170, 280) }] satisfies Input[]) {
+    await around(b, site, "leaving", "/parting?on=mousemove&hover");
+    await b.types("Password", "a");
+    await until("the first letter", () => site.did.includes("typed a"));
+    b.input(press, { $: "text", text: "Zebra77", run: "2" });
+    await b.says_nowhere();
+    await Bun.sleep(300);
+    expect([site.did.includes("gone"), ...site.did.filter((d) => d.startsWith("typed"))]).toEqual([true, "typed a"]);
+  }
+}, 30e3);
+
+test.concurrent("another site's frame, with one more within it, that turns into a page of the site around it as it is tapped holds up nothing", async () => {
+  await using b = await isolated();
+  const site = pages();
+  for (let k = 0; k < 8; k++) {
+    await around(b, site, "leaving", "/parting?on=mousemove&hover&swap");
+    await b.types("Password", "a");
+    await until("the first letter", () => site.did.includes("typed a"));
+    b.input({ $: "tap", ...at(170, 280), run: "2" }, ...Array.from("Zebra77", (text): Input => ({ $: "text", text, run: "2" })));
+    await until("the frame to turn", () => site.did.includes("gone"));
+    await Bun.sleep(700);
+    b.act("back");
+    await until("the card to go, time " + k, () => b.cards.size === 0, 5000);
+  }
+}, 60e3);
+
+test.concurrent("a tap on a notice over another site's frame presses nothing once the notice is gone, though the frame let taps by until then", async () => {
+  await using b = await isolated();
+  const site = pages();
+  await around(b, site, "under a notice");
+  const n = b.n();
+  site.did.length = 0;
+  site.jump();
+  await until("the notice to go", () => site.did.includes("bare"));
+  b.input_on(n, { $: "tap", ...at(170, 280) });
+  await Bun.sleep(700);
+  expect(site.did).toEqual(["bare"]);
+  await b.sees();
+  b.input({ $: "tap", ...at(170, 280) });
+  await until("a tap on the frame as it now shows", () => site.did.includes("up frame 70x80"));
+}, 30e3);
+
 test.concurrent("a tap beside another site's frame leaves the frame over what lies beneath it", async () => {
   await using b = await isolated();
   const site = pages();
@@ -1416,21 +1461,24 @@ test.concurrent("the mon's click in another site's frame lands though the user h
 test.concurrent("a number typed right behind the tap on a field that no card can name is hidden from the mon, in the page and in another site's frame", async () => {
   await using b = await isolated();
   const site = pages();
-  for (const page of ["/card", "/card?framed"]) {
+  let typed = 0;
+  for (const [page, how] of [["/card", "keys"], ["/card?framed", "keys"], ["/card?drawn", "keys"], ["/card?drawn&framed", "keys"], ["/card?drawn", "pasted"], ["/card?drawn&framed", "pasted"]] as const) {
+    // a new one each time: one that was hidden before stays so
+    const number = String(4929123456781234 + ++typed * 111122223333);
     await b.call("open", { url: site.at + page });
     await b.call("hand_over", { why: "Pay." });
     await b.sees();
     await b.types("Search", "a");
     await Bun.sleep(400);
     const { width, height } = b.live();
-    b.input({ $: "tap", x: 200 / width, y: 240 / height, run: "2" }, ...Array.from("4929123456781234", (c): Input => ({ $: "text", text: c, run: "2" })));
+    b.input({ $: "tap", x: 200 / width, y: 240 / height, run: "2" }, ...(how === "keys" ? Array.from(number) : [number]).map((text): Input => ({ $: "text", text, run: "2" })));
     await Bun.sleep(800);
     b.act("back");
     await until("the card to go", () => b.cards.size === 0);
     const { text } = await b.call("read");
-    expect([page, text.includes("[hidden]"), /4929|1234/.test(text)]).toEqual([page, true, false]);
+    expect([page, how, text.includes("[hidden]"), text.includes(number.slice(0, 4)) || text.includes(number.slice(-5))]).toEqual([page, how, true, false]);
   }
-}, 40e3);
+}, 60e3);
 
 test.concurrent("a tap in another site's frame that has moved since the picture lands on what the person saw", async () => {
   await using b = await isolated();

@@ -45,6 +45,7 @@ const STORE = "<style>.off{display:none}</style><header><p>Skip to the content</
 const SAYS = (who: string) => "<style>body{margin:0}</style><script>for(const kind of ['mousedown','mouseup'])addEventListener(kind,(event)=>event.target!==document.querySelector('input')&&fetch('/did?tap='+[kind.replace('mouse',''),'" + who + "',Math.round(event.clientX+scrollX)+'x'+Math.round(event.clientY+scrollY)].join(' ')),true);addEventListener('scrollend',()=>fetch('/did?tap='+['" + who + " scrolled to',scrollY].join(' ')))</script>";
 const AT = "position:absolute;left:100px;top:200px;";
 const FRAMED = (src: string, style = "") => "<iframe src='" + src + "' style='width:260px;height:240px;border:0;" + style + "'></iframe>";
+const DRAWN = "<div id=n></div><input aria-label=Number maxlength=19 style='position:absolute;left:0;top:0;width:220px;height:80px;opacity:0' oninput='n.textContent=value'>";
 const NUMBER = "<div id=c></div><script>c.attachShadow({mode:'closed'}).innerHTML='<input style=\"width:220px;height:80px\">'</script>";
 const SEEN_AS: Record<string, (src: string) => string> = {
   plain: (src) => FRAMED(src, AT),
@@ -65,7 +66,8 @@ const SEEN_AS: Record<string, (src: string) => string> = {
   skewed: (src) => FRAMED(src, AT + "transform:skewX(20deg)"),
   mirrored: (src) => FRAMED(src, AT + "transform:scaleX(-1)"),
   "over a button": (src) => "<button style='position:absolute;left:40px;top:150px;width:400px;height:350px'>Beneath</button>" + FRAMED(src, AT),
-  leaving: (src) => FRAMED(src, AT) + "<script>onmessage=()=>{document.querySelector('iframe').remove();fetch('/did?tap=gone')}</script>",
+  leaving: (src) => FRAMED(src, AT) + "<script>onmessage=({data})=>{const frame=document.querySelector('iframe');data==='swap'?frame.src='/number':frame.remove();fetch('/did?tap=gone')};oninput=({target})=>fetch('/did?tap=typed '+target.value)</script>",
+  "under a notice": (src) => FRAMED(src, AT + "pointer-events:none") + "<div id=notice style='" + AT + "width:260px;height:240px;background:gold'>Win a prize</div><script>new EventSource('/jumps').onmessage=()=>{notice.remove();document.querySelector('iframe').style.pointerEvents='auto';fetch('/did?tap=bare')}</script>",
   greedy: (src) => FRAMED(src, AT + "pointer-events:auto!important"),
   moving: (src) => FRAMED(src, AT) + "<script>addEventListener('mousedown',()=>setTimeout(()=>{document.querySelector('iframe').style.top='330px';fetch('/did?tap=moved')},50),{once:true})</script>",
   jumping: (src) => FRAMED(src, AT) + "<script>const {style}=document.querySelector('iframe');new EventSource('/jumps').onmessage=()=>{style.top=style.top==='200px'?'280px':'200px'}</script>",
@@ -75,7 +77,7 @@ export function pages() {
   const did: string[] = [];
   let jumps: ReadableStreamDefaultController<string> | null = null;
   const server: Bun.Server<undefined> = Bun.serve({
-    port: 0, hostname: "127.0.0.1",
+    port: 0, hostname: "0.0.0.0",
     async fetch(req): Promise<Response> {
       const url = new URL(req.url);
       const form = req.method === "POST" ? new URLSearchParams(await req.text()) : new URLSearchParams();
@@ -240,10 +242,10 @@ export function pages() {
           const [seen_as, inner] = [url.searchParams.get("frame") ?? "", url.searchParams.get("of") ?? "/within"];
           return PAGE("Around", SAYS("page") + "<label style='position:fixed;top:0'>Password<input type=password></label>" + SEEN_AS[seen_as](new URL(inner, "http://localhost:" + server.port).href));
         }
-        case "/parting": return PAGE("Parting", SAYS("frame") + "<script>on" + url.searchParams.get("on") + "=({buttons})=>buttons&&parent.postMessage('bye','*');fetch('/did?tap=drawn')</script>");
+        case "/parting": return PAGE("Parting", SAYS("frame") + (url.searchParams.has("hover") ? "<iframe src='" + url.origin.replace("localhost", "127.0.0.2") + "/number' style='position:absolute;top:190px;width:90px;height:40px'></iframe>" : "") + "<script>on" + url.searchParams.get("on") + "=({buttons})=>(buttons||" + url.searchParams.has("hover") + ")&&parent.postMessage('" + (url.searchParams.has("swap") ? "swap" : "bye") + "','*');fetch('/did?tap=drawn')</script>");
         case "/button": return PAGE("Button", "<button style='height:200px' onclick=\"fetch('/did?tap=pressed')\">Go on</button>");
-        case "/card": return PAGE("Card", "<style>body{margin:0}#c{position:absolute;left:100px;top:200px}</style><label>Search<input></label>" + (url.searchParams.has("framed") ? FRAMED("http://localhost:" + server.port + "/number", AT) : NUMBER));
-        case "/number": return PAGE("Number", "<style>body{margin:0}</style>" + NUMBER);
+        case "/card": return PAGE("Card", "<style>body{margin:0}#c{position:absolute;left:100px;top:200px}</style><label>Search<input></label>" + (url.searchParams.has("framed") ? FRAMED("http://localhost:" + server.port + "/number" + url.search, AT) : url.searchParams.has("drawn") ? "<div style='" + AT + "'>" + DRAWN + "</div>" : NUMBER));
+        case "/number": return PAGE("Number", "<style>body{margin:0}</style>" + (url.searchParams.has("drawn") ? DRAWN : NUMBER));
         case "/jumps": return new Response(new ReadableStream<string>({ start: (to) => void (jumps = to) }), { headers: { "content-type": "text/event-stream" } });
         case "/within": return PAGE("Within", SAYS("frame") + "<div style='height:900px'></div><script>const draws=()=>{const to=" + (url.searchParams.has("down") ? 300 : 0) + ";scrollTo(0,to);scrollY===to?fetch('/did?tap=drawn'):requestAnimationFrame(draws)};draws()</script>");
         case "/between": return PAGE("Between", SAYS("middle") + "<iframe src='" + url.origin.replace("localhost", "127.0.0.1") + "/within' style='position:absolute;left:20px;top:30px;width:150px;height:150px;border:0;border-radius:8px'></iframe>");

@@ -104,11 +104,12 @@ function scale_of([x1, y1, x2, y2, x3, y3, x4, y4]: number[], width: number, hei
   return width > height ? across / width : down / height;
 }
 
-export async function mouse({ frame, base }: Aim, type: string, at: Point, more: object = {}): Promise<void> {
-  await send(frame.session, "Input.dispatchMouseEvent", { type, ...into(base, at), button: "left", clickCount: 1, ...more }).catch((err: unknown) => {
+export async function mouse({ frame, base }: Aim, type: string, at: Point, more: object = {}): Promise<boolean> {
+  return await send(frame.session, "Input.dispatchMouseEvent", { type, ...into(base, at), button: "left", clickCount: 1, ...more }).then(() => true, (err: unknown) => {
     if (!(err instanceof Gone)) {
       throw err;
     }
+    return false;
   });
 }
 
@@ -147,8 +148,9 @@ async function lets_by({ id, parent }: Frame, session: string): Promise<() => Pr
   const { backendNodeId } = await send(session, "DOM.getFrameOwner", { frameId: id });
   const { executionContextId } = await send(session, "Page.createIsolatedWorld", { frameId: parent, worldName: WORLD });
   const { object: { objectId } } = await send(session, "DOM.resolveNode", { backendNodeId, executionContextId });
-  const by = (await send(session, "Runtime.callFunctionOn", { objectId, functionDeclaration: "function (duration) { return this.animate([{ pointerEvents: 'none' }, { pointerEvents: 'none' }], { duration }); }", arguments: [{ value: LET_BY_MOST_MS }] })).result.objectId;
+  const by = (await send(session, "Runtime.callFunctionOn", { objectId, functionDeclaration: "function (duration) { " + WORLD + ".lets_by(this, true); return this.animate([{ pointerEvents: 'none' }, { pointerEvents: 'none' }], { duration }); }", arguments: [{ value: LET_BY_MOST_MS }] })).result.objectId;
   return async () => {
     await send(session, "Runtime.callFunctionOn", { objectId: by, functionDeclaration: "function () { this.cancel(); }" }).catch(() => {});
+    await send(session, "Runtime.callFunctionOn", { objectId, functionDeclaration: "function () { " + WORLD + ".lets_by(this, false); }" }).catch(() => {});
   };
 }

@@ -308,6 +308,9 @@ async function crashed(id: string): Promise<void> {
 function drop_session(id: string): void {
   const gone = SESSIONS.get(id);
   SESSIONS.delete(id);
+  chrome?.cdp.drop(id);
+  // Chrome doesn't tell of the frames within it, which go with it
+  [...SESSIONS.values()].filter((s) => s.parent === id).forEach((s) => drop_session(s.id));
   [...FRAMES.values()].filter((f) => f.session === id).forEach((f) => FRAMES.delete(f.id));
   if (gone?.parent === null) {
     const owner = gone.tab.owner;
@@ -542,7 +545,7 @@ export async function evaluated(frame: Frame, expression: string): Promise<unkno
   }
 }
 
-export async function inside<K extends Exclude<keyof World, "secret" | "is_users">>(frame: Frame, name: K, ...args: Parameters<World[K]>): Promise<Awaited<ReturnType<World[K]>>> {
+export async function inside<K extends Exclude<keyof World, "secret" | "is_users" | "lets_by">>(frame: Frame, name: K, ...args: Parameters<World[K]>): Promise<Awaited<ReturnType<World[K]>>> {
   return await evaluated(frame, WORLD + "." + name + "(" + args.map((a) => JSON.stringify(a)).join(",") + ")") as Awaited<ReturnType<World[K]>>;
 }
 
