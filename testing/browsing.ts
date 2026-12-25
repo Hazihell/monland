@@ -19,9 +19,9 @@ const SLIDER = "<h1>Are you a person?</h1><div class=captcha style='width:300px;
 
 const MOVING = "<h1>News</h1><div id=ad style='height:0;background:#eee'></div><form onsubmit='event.preventDefault()'><label>Password<input type=password name=password></label><button id=right type=button>Go on</button><button id=wrong type=button>Delete it all</button></form><script>let n=0;setInterval(()=>{ad.style.height=(n++%2?0:66)+'px'},400);right.onclick=()=>fetch('/did?tap=right');wrong.onclick=()=>fetch('/did?tap=wrong')</script>";
 
-// each step of a finger costs it what a big shop's page takes to draw again
+const STEP_COSTS_MS = 60;
 const HEAVY = "<style>body{height:20000px}button{position:fixed;left:24px;top:24px;width:200px;margin:0}</style><button>Say it</button><input aria-label=Note style='position:fixed;left:24px;top:100px;width:200px;margin:0'><script>"
-  + "const did=[];let y=0;const busy=()=>{const till=performance.now()+60;while(performance.now()<till);};"
+  + "const did=[];let y=0;const busy=()=>{const till=performance.now()+" + STEP_COSTS_MS + ";while(performance.now()<till);};"
   + "addEventListener('wheel',()=>{busy();did.push('scroll')},{passive:false});"
   + "addEventListener('mousedown',()=>did.push('down'));addEventListener('mousemove',ev=>{if(ev.buttons===1){busy();y=ev.clientY;did.push('move')}});addEventListener('mouseup',()=>did.push('up at '+Math.round(y)));"
   + "addEventListener('keydown',ev=>did.push(ev.key));"
