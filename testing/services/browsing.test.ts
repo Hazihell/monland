@@ -588,6 +588,21 @@ test.concurrent("a tap soon after a swipe presses what the picture showed under 
   expect(await presses_what_it_showed("/rows", 0.02, (k) => 64 + 70 * k)).toBeGreaterThan(0);
 }, 30000);
 
+test.concurrent("a tap after a swipe that moves nothing, on a page at its end, presses what the picture showed", async () => {
+  const site = pages();
+  await using b = await Browser.up();
+  await b.call("open", { url: site.at + "/rows" });
+  await b.call("hand_over", { why: "Pick a row." });
+  await b.sees();
+  for (let k = 0; k < 25; k++) {
+    b.input({ $: "scroll", x: 0.5, y: 0.5, dx: 0, dy: -0.02 });
+    await Bun.sleep(16);
+  }
+  b.input({ $: "tap", x: 0.5, y: 96 / 640 }, { $: "scroll", x: 0.5, y: 0.5, dx: 0.01, dy: 0 });
+  await until("the tap done", () => site.did.length > 0);
+  expect(site.did).toEqual(["1,0,0"]);
+});
+
 test.concurrent("a tap on a bar that stays at the top while the page moves under it never presses what the bar hides", async () => {
   await presses_what_it_showed("/stuck", -0.02, (k) => 16 + 12 * k);
 }, 30000);

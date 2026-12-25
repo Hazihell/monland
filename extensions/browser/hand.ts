@@ -401,16 +401,18 @@ export class Hand {
 
   // Chrome sends no picture by itself where it sees nothing new to draw
   private async catch_up(session: string, region: Rect, { scroll, moved_at }: Look): Promise<void> {
-    if (this.scrolls || Date.now() - this.moved_at < REST_MS) {
+    const goes_on = this.scrolls || Date.now() - this.moved_at < REST_MS;
+    const still_since = moved_at + LATE_MS;
+    const stands = still_since <= Date.now();
+    if (goes_on && !stands) {
       return;
     }
-    const part = moved(region, scroll);
-    const { sure } = this.cut();
-    const still_since = moved_at + LATE_MS;
-    if (!Bun.deepEquals(part, this.cut().part)) {
+    const { part: drawn, sure } = this.cut();
+    const part = goes_on ? drawn : moved(region, scroll);
+    if (!Bun.deepEquals(part, drawn)) {
       this.scroll = scroll;
       await this.draw(session, part);
-    } else if (sure <= Date.now() && (this.drawn_at < sure || (this.drawn_at < still_since && still_since <= Date.now()))) {
+    } else if (sure <= Date.now() && this.drawn_at < (goes_on || !stands ? sure : Math.max(sure, still_since))) {
       await send(session, "Page.stopScreencast");
       await this.record(session, region);
     }
