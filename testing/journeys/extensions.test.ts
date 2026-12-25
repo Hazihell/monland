@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import * as fs from "node:fs";
 import * as path from "node:path";
-import { chromium, type Browser, type BrowserContextOptions, type Locator, type Page } from "playwright-core";
+import { chromium, type Browser, type BrowserContextOptions, type Locator, type Page, type Route } from "playwright-core";
 import type { MonId } from "../../lib/ids.ts";
 import type { Card, FromExtension } from "../../protocol/extension.ts";
 import { commit, example, kept, pids } from "../extensions.ts";
@@ -368,6 +368,36 @@ test.concurrent("a live picture takes taps, drags, scrolls and typed text, each 
   await k.kill();
 });
 
+test.concurrent("a tap and a drag are told on the picture the finger came down on, though another came before it moved or lifted", async () => {
+  const k = await Monland.up();
+  await installed(k, "viewer");
+  const page = await open(k, "/m/" + k.mon, DESK);
+  let newest = "";
+  page.on("response", (r) => (newest = r.url().includes("/picture") ? r.headers()["x-frame"] ?? newest : newest));
+  await shows(k, "viewer", { title: "Page", blocks: [{ $: "live", width: 400, height: 300, takes: ["tap", "drag"], spots: [] }] });
+  const live = page.getByRole("group", { name: "Page, live" });
+  await live.locator("img").waitFor();
+  const box = await live.boundingBox() ?? { x: 0, y: 0 };
+  const [x, y] = [box.x + 200, box.y + 150];
+  const told_on = async (goes_on: () => Promise<unknown>): Promise<[string, string]> => {
+    const [on, picture] = [newest, await live.locator("img").getAttribute("src")];
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    await k.api("POST", "/api/extensions/viewer/cards/c/input", { frame: on, inputs: [{ $: "tap", x: 0, y: 0 }] });
+    await until("a newer picture", async () => await live.locator("img").getAttribute("src") !== picture);
+    const [told] = await Promise.all([page.waitForRequest((r) => r.url().endsWith("/input")), goes_on()]);
+    return [(told.postDataJSON() as { frame: string }).frame, on];
+  };
+
+  const [tap_on, seen] = await told_on(() => page.mouse.up());
+  expect(tap_on).toBe(seen);
+  await Bun.sleep(300);
+  const [drag_on, seen_next] = await told_on(() => page.mouse.move(x + 60, y));
+  expect(drag_on).toBe(seen_next);
+  expect(seen_next).not.toBe(seen);
+  await k.kill();
+});
+
 test.concurrent("a folded card is a line with its title until the user opens it, and its picture is asked for only while it is open", async () => {
   const k = await Monland.up();
   await installed(k, "viewer", { watcher: k.mon });
@@ -556,16 +586,19 @@ test.concurrent("a button of a card waits for what was typed in its live picture
   const k = await Monland.up();
   await installed(k, "viewer");
   const page = await open(k, "/m/" + k.mon, DESK);
+  // Chrome may let the first requests after a route is set go past it
+  let answer = (route: Route) => route.continue();
+  await page.route("**/input", (route) => answer(route));
   const spots: Spots = [{ key: "Name", kind: "text", label: "Name", x: 0.1, y: 0.1, w: 0.5, h: 0.2, focused: true }];
   await shows(k, "viewer", { title: "Page", blocks: [{ $: "live", width: 400, height: 300, takes: ["tap", "text", "key"], spots }, { $: "buttons", buttons: [{ action: "back", label: "Hand back", look: "plain" }] }] });
   await page.getByRole("textbox", { name: "Name", exact: true }).click();
   const { promise: link, resolve: back } = Promise.withResolvers<undefined>();
   let pressed = false;
   page.on("request", (r) => (pressed ||= r.method() === "POST" && /\/cards\/[^/]+$/.test(r.url())));
-  await page.route("**/input", async (route) => {
+  answer = async (route) => {
     await link;
     await route.continue();
-  });
+  };
   await page.keyboard.type("5");
   await page.getByRole("button", { name: "Hand back" }).click();
   await Bun.sleep(300);
@@ -574,13 +607,12 @@ test.concurrent("a button of a card waits for what was typed in its live picture
   await until("the button's turn", () => pressed);
   expect((did(k, "viewer") as Typed[]).at(-1)?.text).toBe("5");
 
-  await page.unroute("**/input");
   pressed = false;
   const { promise: refused, resolve: refuse } = Promise.withResolvers<undefined>();
-  await page.route("**/input", async (route) => {
+  answer = async (route) => {
     await refused;
     await route.fulfill({ status: 400, json: { error: "This picture is gone." } });
-  });
+  };
   await page.getByRole("textbox", { name: "Name", exact: true }).click();
   await page.keyboard.type("6");
   await page.getByRole("button", { name: "Hand back" }).click();

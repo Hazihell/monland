@@ -11,7 +11,7 @@ import { uuid } from "./view.ts";
 type Block = Extract<Card["blocks"][number], { $: "live" }>;
 type Spot = Block["spots"][number];
 type Frame = { n: string; url: string };
-type Finger = { x: number; y: number; at: { x: number; y: number }; does: "tap" | "drag" | "scroll" | "none" };
+type Finger = { x: number; y: number; on: string; at: { x: number; y: number }; does: "tap" | "drag" | "scroll" | "none" };
 
 const SLOP = 8;
 const WHEEL_LINE = 16;
@@ -230,10 +230,10 @@ export function Live({ at, title, block, sent }: { at: string; title: string; bl
   const quiet_since = useRef(0);
   const tabs_in_a_row = useRef(0);
   const run = useRef<To | null>(null);
-  const did = (all: Did[]) => {
+  const did = (all: Did[], on = n) => {
     quiet_since.current = Date.now();
     tabs_in_a_row.current = all.some((x) => x.$ === "key" && x.key.endsWith("Tab")) ? tabs_in_a_row.current + 1 : 0;
-    n !== undefined && all.length > 0 && send(n, all, () => (run.current = to_no_field()));
+    on !== undefined && all.length > 0 && send(on, all, () => (run.current = to_no_field()));
   };
   const place = (ev: { clientX: number; clientY: number }) => {
     const { left, top, width, height } = box?.getBoundingClientRect() ?? { left: 0, top: 0, width: 1, height: 1 };
@@ -309,8 +309,8 @@ export function Live({ at, title, block, sent }: { at: string; title: string; bl
   });
 
   const down = (ev: PointerEvent) => {
-    if (ev.isPrimary && ev.button === 0) {
-      finger.current = { x: ev.clientX, y: ev.clientY, at: place(ev), does: "tap" };
+    if (n !== undefined && ev.isPrimary && ev.button === 0) {
+      finger.current = { x: ev.clientX, y: ev.clientY, on: n, at: place(ev), does: "tap" };
     }
   };
   const move = (ev: PointerEvent) => {
@@ -324,7 +324,7 @@ export function Live({ at, title, block, sent }: { at: string; title: string; bl
       const by_text = ev.pointerType === "touch" && spot_of(ev.target as Element) !== null;
       f.does = scrolls ? "scroll" : takes("drag") && !by_text ? "drag" : "none";
       f.does !== "none" && box?.setPointerCapture(ev.pointerId);
-      f.does === "drag" && did([{ $: "drag", at: "down", ...f.at }]);
+      f.does === "drag" && did([{ $: "drag", at: "down", ...f.at }], f.on);
     }
     const now = place(ev);
     if (f.does === "drag") {
@@ -347,7 +347,7 @@ export function Live({ at, title, block, sent }: { at: string; title: string; bl
     } else if (f.does === "tap" && ev.type === "pointerup" && takes("tap")) {
       const spot = spot_of(ev.target as Element);
       goes_to(spot);
-      did([{ $: "tap", ...f.at, ...run.current }]);
+      did([{ $: "tap", ...f.at, ...run.current }], f.on);
       // a finger's tap comes before the focus it gives
       tapped.current = ev.target === document.activeElement ? null : spot;
     }

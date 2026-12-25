@@ -122,18 +122,19 @@ test.concurrent("a user takes a mon's page and hands it back: no page hears a dr
   expect(await heard_in_a_second()).toBeGreaterThan(10);
 }, 30000);
 
-async function colour_at(data = "", x: number, y: number): Promise<string> {
+async function colours_at(width: number, spots: Array<[data: string | undefined, x: number, y: number]>): Promise<string[]> {
   const browser = await chromium.launch();
   const page = await browser.newPage();
-  const colour = await page.evaluate(async ([data, x, y]) => {
+  const colours = await page.evaluate(async ([width, spots]) => await Promise.all(spots.map(async ([data, x, y]) => {
     const img = Object.assign(new Image(), { src: "data:image/jpeg;base64," + data });
     await img.decode();
-    const on = new OffscreenCanvas(img.width, img.height).getContext("2d");
-    on?.drawImage(img, 0, 0);
+    const height = (width * img.height) / img.width;
+    const on = new OffscreenCanvas(width, height).getContext("2d");
+    on?.drawImage(img, 0, 0, width, height);
     return [...on?.getImageData(x, y, 1, 1).data ?? []].slice(0, 3).map((n) => Math.round(n / 64)).join();
-  }, [data, x, y] as const);
+  })), [width, spots] as const);
   await browser.close();
-  return colour;
+  return colours;
 }
 
 const EVENTS = z.array(z.tuple([z.string(), z.boolean(), z.number().nullish(), z.string().nullish(), z.string().nullish(), z.number()]));
@@ -191,12 +192,12 @@ test.concurrent("by hand too a captcha, a password and a code are the user's, an
   await until("the page back", () => b.told.length > 0);
   const { text, imgs } = await b.call("screenshot");
   expect(text).toContain("Black: what the user typed, or a password or a code.");
-  expect([await colour_at(white, 60, 160), await colour_at(imgs?.[0].data, 60, 160), await colour_at(imgs?.[0].data, 60, 110)]).toEqual(["4,4,4", "0,0,0", "4,4,4"]);
+  expect(await colours_at(1280, [[white, 60, 160], [imgs?.[0].data, 60, 160], [imgs?.[0].data, 60, 110]])).toEqual(["4,4,4", "0,0,0", "4,4,4"]);
   await b.call("click", { on: "600,600" });
   await b.call("type", { key: "ArrowDown" });
   await Bun.sleep(500);
   const scrolled = (await b.call("screenshot")).imgs?.[0].data;
-  expect([await colour_at(scrolled, 60, 120), await colour_at(scrolled, 60, 156)]).toEqual(["0,0,0", "4,4,4"]);
+  expect(await colours_at(1280, [[scrolled, 60, 120], [scrolled, 60, 156]])).toEqual(["0,0,0", "4,4,4"]);
   expect(site.did.filter((x) => !x.startsWith("events "))).toEqual([]);
   expect(b.heard.filter((x) => x.includes("419283"))).toEqual([]);
 });
@@ -555,6 +556,239 @@ test.concurrent("on a page slow to scroll, a tap after a swipe waits for one ste
   expect(did.split(",").filter((x) => x === "scroll").length).toBeLessThan(steps / 2);
 });
 
+async function presses_what_it_showed(name: string, dy: number, y_of: (k: number) => number): Promise<number> {
+  const site = pages();
+  await using b = await Browser.up();
+  await b.call("open", { url: site.at + name });
+  await b.call("hand_over", { why: "Pick a row." });
+  await b.sees();
+  const swipe = async (dy: number) => {
+    for (let k = 0; k < 20; k++) {
+      b.input({ $: "scroll", x: 0.5, y: 0.5 - dy * (k - 10), dx: 0, dy });
+      await Bun.sleep(16);
+    }
+  };
+  const taps: Array<{ picture: string; y: number }> = [];
+  for (const wait of [0, 50, 150, 400, 0, 50, 150, 400]) {
+    dy < 0 && await swipe(0.04);
+    await swipe(dy);
+    await Bun.sleep(wait);
+    const y = y_of(taps.length);
+    taps.push({ picture: b.picture, y });
+    b.input({ $: "tap", x: 0.5, y: y / 640 }, { $: "scroll", x: 0.5, y: 0.5, dx: 0.01, dy: 0 });
+    await until("the tap done", () => site.did.length === taps.length);
+  }
+  const seen = await colours_at(480, taps.flatMap(({ picture, y }) => [[picture, 240, y - 4], [picture, 240, y + 4]]));
+  const pressed = site.did.flatMap((row, k) => (row === "none" ? [] : [{ row, seen: seen.slice(2 * k, 2 * k + 2) }]));
+  expect(pressed.filter((p) => !p.seen.includes(p.row))).toEqual([]);
+  return pressed.length;
+}
+
+test.concurrent("a tap soon after a swipe presses what the picture showed under the finger, or nothing", async () => {
+  expect(await presses_what_it_showed("/rows", 0.02, (k) => 64 + 70 * k)).toBeGreaterThan(0);
+}, 30000);
+
+test.concurrent("a tap after a swipe that moves nothing, on a page at its end, presses what the picture showed", async () => {
+  const site = pages();
+  await using b = await Browser.up();
+  await b.call("open", { url: site.at + "/rows" });
+  await b.call("hand_over", { why: "Pick a row." });
+  await b.sees();
+  for (let k = 0; k < 25; k++) {
+    b.input({ $: "scroll", x: 0.5, y: 0.5, dx: 0, dy: -0.02 });
+    await Bun.sleep(16);
+  }
+  b.input({ $: "tap", x: 0.5, y: 96 / 640 }, { $: "scroll", x: 0.5, y: 0.5, dx: 0.01, dy: 0 });
+  await until("the tap done", () => site.did.length > 0);
+  expect(site.did).toEqual(["1,0,0"]);
+});
+
+test.concurrent("a tap on a bar that stays at the top while the page moves under it never presses what the bar hides", async () => {
+  await presses_what_it_showed("/stuck", -0.02, (k) => 16 + 12 * k);
+}, 30000);
+
+test.concurrent("on a sign-in card, a swipe leaves the password's field as easy to tap as before, though something on the page never stands still", async () => {
+  const site = pages();
+  await using b = await Browser.up();
+  await b.call("open", { url: site.at + "/pulsing" });
+  await b.call("hand_over", { why: "Sign in." });
+  await b.sees();
+  b.input({ $: "scroll", x: 0.5, y: 0.5, dx: 0, dy: 0.05 });
+  await Bun.sleep(1000);
+  await b.types("Password", "still here");
+  await until("the password there", () => b.live().spots.some((s) => s.label === "Password" && s.focused));
+  b.input({ $: "key", key: "Enter", spot: b.spot("Password").key });
+  await until("the sign-in", () => site.did.includes("\tstill here"));
+});
+
+test.concurrent("a tap presses nothing where the page moves something else under it in the last moment, and the next one lands", async () => {
+  const site = pages();
+  await using b = await Browser.up();
+  await b.call("open", { url: site.at + "/dodging" });
+  await b.call("hand_over", { why: "Press Go on." });
+  await b.sees();
+  b.input({ $: "tap", x: 0.5, y: 120 / 640 });
+  await Bun.sleep(500);
+  expect(site.did).toEqual([]);
+  b.input({ $: "tap", x: 0.5, y: 54 / 640 });
+  await until("the tap", () => site.did.length === 1);
+  expect(site.did).toEqual(["right"]);
+});
+
+test.concurrent("a tap beside a dialog, and one below all a page has, reach the page", async () => {
+  const site = pages();
+  await using b = await Browser.up();
+  await b.call("open", { url: site.at + "/beside" });
+  await b.call("hand_over", { why: "Close the offer." });
+  await b.sees();
+  b.input({ $: "tap", x: 0.5, y: 0.9 });
+  await until("the offer closed", () => site.did.length === 1);
+  await Bun.sleep(300);
+  b.input({ $: "tap", x: 0.5, y: 0.9 });
+  await until("the second tap", () => site.did.length === 2);
+  expect(site.did).toEqual(["beside", "ground"]);
+});
+
+test.concurrent("a tap doesn't press a button that shows only once the pointer is there, until a picture showed it", async () => {
+  const site = pages();
+  await using b = await Browser.up();
+  await b.call("open", { url: site.at + "/hovered" });
+  await b.call("hand_over", { why: "Pick one." });
+  await b.sees();
+  b.input({ $: "tap", x: 0.5, y: 200 / 640 });
+  await Bun.sleep(500);
+  expect(site.did).toEqual([]);
+  b.input({ $: "tap", x: 0.5, y: 200 / 640 });
+  await until("the tap", () => site.did.length === 1);
+  expect(site.did).toEqual(["add"]);
+});
+
+const ON_THE_PASSWORD = { x: 190 / 480, y: 340 / 640 };
+for (const [how, press, then] of [
+  ["a tap", [{ $: "tap", ...ON_THE_PASSWORD, run: "2" }], "2"],
+  ["a tap, and the user has left the card and come back,", [{ $: "tap", ...ON_THE_PASSWORD, run: "2" }], "3"],
+  ["a drag", [{ $: "drag", at: "down", ...ON_THE_PASSWORD }, { $: "drag", at: "up", ...ON_THE_PASSWORD }], "3"],
+  ["a drag, with the phone's keyboard still open,", [{ $: "drag", at: "down", ...ON_THE_PASSWORD }, { $: "drag", at: "up", ...ON_THE_PASSWORD }], "1"],
+] satisfies Array<[string, Input[], string]>) {
+  test.concurrent("a password typed after " + how + " that something else came under in the last moment goes to no other field", async () => {
+    const site = pages();
+    await using b = await Browser.up();
+    await b.call("open", { url: site.at + "/covered" });
+    await b.call("hand_over", { why: "Sign in." });
+    await b.sees();
+    const { key, x, y, w, h } = b.spot("Search");
+    b.input({ $: "tap", x: x + w / 2, y: y + h / 2, run: "1", spot: key }, { $: "text", text: "a", run: "1", spot: key });
+    await until("the search", () => site.did.length === 1);
+    await b.sees();
+    b.input(...press);
+    b.input(...Array.from("s3cret", (text): Input => ({ $: "text", text, run: then })));
+    await b.says_nowhere();
+    b.act("back");
+    await until("the card gone", () => b.cards.size === 0);
+    expect((await b.call("read")).text).toContain("Results for a");
+    expect(site.did).toEqual(["a"]);
+  });
+}
+
+test.concurrent("a tap in another site's frame that the page covers in the last moment takes no click of the mon's", async () => {
+  const site = pages();
+  await using b = await Browser.up();
+  await b.call("open", { url: site.at + "/curtained" });
+  await b.call("hand_over", { why: "Pick one." });
+  await b.sees();
+  b.input({ $: "tap", x: 150 / 480, y: 140 / 640 });
+  await Bun.sleep(500);
+  b.act("back");
+  await until("the card gone", () => b.cards.size === 0);
+  await b.call("click", { on: "Late" });
+  await until("the click", () => site.did.length > 0);
+  expect(site.did).toEqual(["late"]);
+});
+
+test.concurrent("a tap presses a link the page draws anew at every move of the pointer", async () => {
+  const site = pages();
+  await using b = await Browser.up();
+  await b.call("open", { url: site.at + "/redrawn" });
+  await b.call("hand_over", { why: "Pick one." });
+  await b.sees();
+  b.input({ $: "tap", x: 0.5, y: 40 / 640 });
+  await until("the tap", () => site.did.length === 1);
+  expect(site.did).toEqual(["orders"]);
+});
+
+test.concurrent("a press a page makes up doesn't let a tap press what came under it in the last moment", async () => {
+  const site = pages();
+  await using b = await Browser.up();
+  await b.call("open", { url: site.at + "/faking" });
+  await b.call("hand_over", { why: "Pick one." });
+  await b.sees();
+  b.input({ $: "tap", x: 150 / 480, y: 340 / 640 });
+  await Bun.sleep(500);
+  expect(site.did).toEqual([]);
+  b.input({ $: "tap", x: 150 / 480, y: 140 / 640 });
+  await until("the next tap", () => site.did.length === 1);
+  expect(site.did).toEqual(["safe"]);
+});
+
+test.concurrent("what is typed after a tap on a field lands there on a page that wrote itself anew", async () => {
+  const site = pages();
+  await using b = await Browser.up();
+  await b.call("open", { url: site.at + "/rewritten" });
+  await b.call("hand_over", { why: "Your name." });
+  await b.sees();
+  await until("the field", () => JSON.stringify(b.card()).includes('"Name"'));
+  const { key, x, y, w, h } = b.spot("Name");
+  b.input({ $: "tap", x: x + w / 2, y: y + h / 2, run: "1", spot: key }, { $: "text", text: "a", run: "1", spot: key });
+  await until("the letter", () => site.did.length === 1);
+  expect(site.did).toEqual(["a"]);
+});
+
+test.concurrent("a password typed after a tap that pressed nothing goes to no field in a closed part of the page either", async () => {
+  const site = pages();
+  await using b = await Browser.up();
+  await b.call("open", { url: site.at + "/closed" });
+  await b.call("hand_over", { why: "Sign in." });
+  await b.sees();
+  b.input({ $: "tap", x: 190 / 480, y: 80 / 640, run: "1" }, { $: "text", text: "a", run: "1" });
+  await until("the name", () => site.did.length === 1);
+  await b.sees();
+  b.input({ $: "tap", ...ON_THE_PASSWORD, run: "2" }, ...Array.from("s3cret", (text): Input => ({ $: "text", text, run: "3" })));
+  await b.says_nowhere();
+  expect(site.did).toEqual(["user:a"]);
+});
+
+for (const rows of ["pictures", "buttons"]) {
+  test.concurrent("a tap doesn't press the new first of a list of " + rows + " that is drawn anew once the pointer is over it", async () => {
+    const site = pages();
+    await using b = await Browser.up();
+    await b.call("open", { url: site.at + "/regrown?" + rows });
+    await b.call("hand_over", { why: "Pick one." });
+    await b.sees();
+    b.input({ $: "tap", x: 150 / 480, y: 30 / 640 });
+    await Bun.sleep(500);
+    expect(site.did).toEqual([]);
+    b.input({ $: "tap", x: 150 / 480, y: 110 / 640 });
+    await until("the next tap", () => site.did.length === 1);
+    expect(site.did).toEqual(["Ann"]);
+  });
+}
+
+test.concurrent("a page handed back just as the whole of it is shown takes its card with it", async () => {
+  const site = pages();
+  await using b = await Browser.up();
+  for (const wait of [10, 30, 50]) {
+    await b.call("open", { url: site.at + "/login" });
+    await b.call("hand_over", { why: "Sign in." });
+    await b.sees();
+    b.act("full");
+    await Bun.sleep(wait);
+    b.act("back");
+    await until("the card gone", () => b.cards.size === 0);
+    await Bun.sleep(300);
+    expect(b.cards.size).toBe(0);
+  }
+});
+
 test.concurrent("what waits for a slow page is done in the order it was, the steps of one swipe as one and a drag along its whole way", async () => {
   const site = pages();
   await using b = await Browser.up();
@@ -563,10 +797,11 @@ test.concurrent("what waits for a slow page is done in the order it was, the ste
   await b.sees();
   const say: Input = { $: "tap", x: 124 / 480, y: 45 / 640 };
   const swipe = (from: number, dy: number) => Array.from({ length: 10 }, (_, k): Input => ({ $: "scroll", x: 0.5, y: from - dy * (k + 1), dx: 0, dy }));
-  const drag = (from: number, by: number): Input[] => [{ $: "drag", at: "down", x: 0.5, y: from }, ...Array.from({ length: 10 }, (_, k): Input => ({ $: "drag", at: "move", x: 0.5, y: from + by * (k + 1) })), { $: "drag", at: "up", x: 0.5, y: from + by * 10 }];
-  b.input(...swipe(0.9, 0.05), say, ...swipe(0.3, -0.025), ...swipe(0.9, 0.05), ...drag(0.5, 0.025), { $: "key", key: "Escape" }, ...swipe(0.9, 0.05), say);
+  const x = 0.25;
+  const drag = (from: number, by: number): Input[] => [{ $: "drag", at: "down", x, y: from }, ...Array.from({ length: 10 }, (_, k): Input => ({ $: "drag", at: "move", x, y: from + by * (k + 1) })), { $: "drag", at: "up", x, y: from + by * 10 }];
+  b.input(...swipe(0.9, 0.05), say, ...swipe(0.3, -0.025), ...swipe(0.9, 0.05), ...drag(0.1875, 0.025), { $: "key", key: "Escape" }, ...swipe(0.9, 0.05), say);
   await until("both taps", () => site.did.length === 2);
-  expect(site.did).toEqual(["320 scroll,down,up at 0", "800 scroll,scroll,down," + "move,".repeat(10) + "up at 480,Escape,scroll,down,up at 480"]);
+  expect(site.did).toEqual(["320 scroll,down,up at 0", "800 scroll,scroll,down," + "move,".repeat(10) + "up at 280,Escape,scroll,down,up at 280"]);
 });
 
 test.concurrent("a mon that lists its tabs while a person types a password gets the word they had typed so far shown as ever once they are done", async () => {

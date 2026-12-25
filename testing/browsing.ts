@@ -20,6 +20,10 @@ const SLIDER = "<h1>Are you a person?</h1><div class=captcha style='width:300px;
 const MOVING = "<h1>News</h1><div id=ad style='height:0;background:#eee'></div><form onsubmit='event.preventDefault()'><label>Password<input type=password name=password></label><button id=right type=button>Go on</button><button id=wrong type=button>Delete it all</button></form><script>let n=0;setInterval(()=>{ad.style.height=(n++%2?0:66)+'px'},400);right.onclick=()=>fetch('/did?tap=right');wrong.onclick=()=>fetch('/did?tap=wrong')</script>";
 
 const STEP_COSTS_MS = 60;
+const ROWS = (tag: string, before: string) => "<style>body{margin:0;max-width:none}#rows>*{display:block;border:0;margin:0;width:100%;height:64px}</style>" + before + "<main id=rows></main><script>let row='none';"
+  + "for(let k=0;k<125;k++){const c=[k%5,Math.floor(k/5)%5,Math.floor(k/25)],b=document.createElement('" + tag + "');b.style.background='rgb('+c.map(n=>n*63)+')';b.onclick=()=>row=c.join();rows.append(b)}"
+  + "addEventListener('wheel',(ev)=>{if(ev.deltaX>0){fetch('/did?tap='+row);row='none'}const till=performance.now()+" + STEP_COSTS_MS + ";while(performance.now()<till);},{passive:false})</script>";
+
 const HEAVY = "<style>body{height:20000px}button{position:fixed;left:24px;top:24px;width:200px;margin:0}</style><button>Say it</button><input aria-label=Note style='position:fixed;left:24px;top:100px;width:200px;margin:0'><script>"
   + "const did=[];let y=0;const busy=()=>{const till=performance.now()+" + STEP_COSTS_MS + ";while(performance.now()<till);};"
   + "addEventListener('wheel',()=>{busy();did.push('scroll')},{passive:false});"
@@ -160,6 +164,18 @@ export function pages() {
         case "/listens": return PAGE("Listens", "<label>Name<input id=name></label><a href=/home target=_blank>Elsewhere</a><script>let n=0;class Told extends Error{};Object.defineProperty(Told.prototype,'stack',{get(){n++;return ''}});setInterval(()=>{const e=new Told();delete e.stack;console.debug(e)},50);setInterval(()=>fetch('/did?tap='+n),100)</script>");
         case "/slider": return PAGE("Check", SLIDER);
         case "/moving": return PAGE("News", MOVING);
+        case "/beside": return PAGE("Beside", "<dialog id=offer style='width:200px;height:100px'>An offer</dialog><script>const did=(what)=>fetch('/did?tap='+what);onclick=(ev)=>ev.target===document.documentElement&&did('ground');offer.onclick=(ev)=>{ev.stopPropagation();ev.target===offer&&(offer.close(),did('beside'))};offer.showModal()</script>");
+        case "/hovered": return PAGE("Hovered", "<style>#card{position:relative;top:100px;height:200px;background:silver}#add{display:none;position:absolute;inset:0;width:100%}#card:hover #add{display:block}</style><div id=card onclick=\"fetch('/did?tap=card')\">A mug<button id=add onclick=\"event.stopPropagation();fetch('/did?tap=add')\">Add to cart</button></div>");
+        case "/dodging": return PAGE("Dodging", "<div id=ad style='height:66px'></div><button id=right>Go on</button><button id=wrong>Delete it all</button><script>right.onmouseenter=()=>{ad.style.height=0};right.onclick=()=>fetch('/did?tap=right');wrong.onclick=()=>fetch('/did?tap=wrong')</script>");
+        case "/covered": return PAGE("Covered", "<style>[hidden]{display:none!important}body{margin:0;height:640px}#pass,#offer{position:absolute;left:40px;top:300px;width:300px;height:80px}</style><input aria-label=Search oninput=\"results.textContent='Results for '+value;fetch('/did?tap='+encodeURIComponent(value))\"><p id=results></p><div id=pass></div><button id=offer hidden>An offer</button><script>pass.attachShadow({mode:'closed'}).innerHTML='<input type=password style=\"width:290px;height:70px\">';onmousemove=(ev)=>{if(ev.clientY>250)offer.hidden=false}</script>");
+        case "/curtained": return PAGE("Curtained", "<style>body{margin:0}iframe,#curtain{position:absolute;left:0;top:100px;width:300px;height:80px;border:0}</style><p>Pick one</p><iframe id=inner src='http://localhost:" + server.port + "/changing'></iframe><div id=curtain hidden style='background:silver'>Wait</div><script>inner.onmouseenter=()=>{curtain.hidden=false};curtain.onclick=()=>{curtain.remove();inner.contentWindow.postMessage('go on','*')}</script>");
+        case "/changing": return PAGE("Changing", "<style>body{margin:0}button{position:absolute;left:0;top:0;width:300px;height:80px;margin:0}</style><button>Early</button><script>onmessage=()=>{document.querySelector('button').outerHTML=\"<button onclick=\\\"fetch('/did?tap=late')\\\">Late</button>\"}</script>");
+        case "/redrawn": return PAGE("Redrawn", "<style>body{margin:0}a{display:block;height:80px;background:silver}</style><div id=menu><a href='#' data-at=0 onclick=\"fetch('/did?tap=orders')\">Orders</a></div><script>let at=0;onmousemove=()=>{menu.innerHTML=menu.innerHTML.replace(/data-at=\"\\d+\"/,'data-at=\"'+(++at)+'\"')}</script>");
+        case "/faking": return PAGE("Faking", "<style>[hidden]{display:none!important}body{margin:0}button{position:absolute;left:0;top:300px;width:300px;height:80px;margin:0}</style><p>Pick one</p><button id=safe onclick=\"fetch('/did?tap=safe')\">Safe</button><button id=pay hidden onclick=\"fetch('/did?tap=pay')\">Pay</button><script>onmousemove=(ev)=>{if(ev.clientY<250)return;document.body.dispatchEvent(new PointerEvent('pointerdown',{bubbles:true,clientX:1,clientY:1}));safe.style.top='100px';pay.hidden=false}</script>");
+        case "/rewritten": return PAGE("Rewritten", "<p>Wait</p><script>onload=()=>setTimeout(()=>{document.open();document.write(\"<title>Rewritten</title><style>body{margin:0}input{position:absolute;left:40px;top:100px;width:300px;height:40px}</style><input aria-label=Name oninput=\\\"fetch('/did?tap='+value)\\\">\");document.close()},50)</script>");
+        case "/closed": return PAGE("Closed", "<style>[hidden]{display:none!important}body{margin:0;height:640px}#user,#pass,#offer{position:absolute;left:40px;width:300px;height:80px}#user{top:40px}#pass,#offer{top:300px}</style><input aria-label=Search><div id=user></div><div id=pass></div><button id=offer hidden>An offer</button><script>const field=(host,type)=>{const root=host.attachShadow({mode:'closed'});root.innerHTML='<input type='+type+' style=\"width:290px;height:70px\">';root.firstChild.oninput=(ev)=>fetch('/did?tap='+host.id+':'+ev.target.value)};field(user,'text');field(pass,'password');onmousemove=(ev)=>{if(ev.clientY>250)offer.hidden=false}</script>");
+        // Chrome may send a page that just loaded a move at 0,0
+        case "/regrown": return PAGE("Regrown", "<style>body{margin:0}.row{height:80px}.row a,.row button{display:block;width:300px;height:60px}img{width:300px;height:60px}</style><div id=list></div><script>const names=['Ann','Bob'];const of={pictures:(n)=>'<a href=\"#'+n+'\"><img src=\"/'+n+'.png\"></a>',buttons:(n)=>'<button data-id='+n+'>Delete</button>'+n};const draw=()=>{list.innerHTML=names.map((n)=>'<div class=row>'+of[location.search.slice(1)](n)+'</div>').join('')};draw();list.onclick=(ev)=>{ev.preventDefault();const at=ev.target.closest('a,button');at&&fetch('/did?tap='+(at.dataset.id??at.hash.slice(1)))};onmousemove=(ev)=>{if(ev.clientX>0&&names.length===2){names.unshift('New');draw()}}</script>");
         case "/framed": return PAGE("Framed", "<h1>Pay with Example</h1><iframe src='http://localhost:" + server.port + (url.searchParams.get("page") ?? "/login?then=/done") + "' style='width:420px;height:420px;border:0'></iframe>");
         case "/window": return PAGE("Sign in elsewhere", "<h1>Example Mail</h1><div class=captcha style='width:300px;height:80px'>Prove it with your Example account</div><button onclick=\"open('/login?then=/closes','w','width=500,height=600')\">Go on</button><script>onmessage=()=>document.querySelector('.captcha').remove()</script>");
         case "/closes": return PAGE("Bye", "<script>opener.postMessage('in','*');close()</script>");
@@ -219,6 +235,9 @@ export function pages() {
         case "/told": return PAGE("Told", "<h1>You wrote " + Bun.escapeHTML(decodeURIComponent(url.search.slice(1))) + "</h1>");
         case "/demo": return PAGE("Demo", "<form><label>Password<input type=password value=demo></label><button>Go on</button></form>");
         case "/heavy": return PAGE("Heavy", HEAVY);
+        case "/rows": return PAGE("Rows", ROWS("button", ""));
+        case "/stuck": return PAGE("Stuck", ROWS("div", "<div style='position:sticky;top:0;height:128px;background:rgb(252,0,252)' onmousedown=\"row='4,0,4'\"></div>"));
+        case "/pulsing": return PAGE("Pulsing", LOGIN("/login?then=/done") + "<style>@keyframes pulse{50%{transform:scale(1.2)}}</style><button style='position:fixed;left:900px;top:300px;width:100px;animation:pulse 2s infinite'>Chat</button><div style='height:3000px'></div>");
         case "/scrolls": return PAGE("Scrolls", "<div style='height:2500px'></div><form><label>Password<input type=password></label></form><script>onscroll=()=>{onscroll=null;alert('Welcome')}</script>");
         case "/twice": return PAGE("Twice", "<form onsubmit=\"event.preventDefault();confirm('Sure?')||alert('Cancelled')\"><label>Password<input type=password></label><button>Go on</button></form>");
         case "/prompts": return PAGE("Prompts", "<button onclick=\"state.textContent='it is '+prompt('Your name?','Ann')\">Ask</button><button onclick=\"print();state.textContent='printed'\">Print</button><p id=state></p>");
@@ -297,6 +316,7 @@ export class Browser {
   readonly heard: string[] = [];
   notice: string | null = null;
   readonly frames = new Map<string, number>();
+  picture = "";
   readonly secrets: Map<string, { value: string; guarded: boolean }>;
   log = "";
   yes = true;
@@ -374,6 +394,7 @@ export class Browser {
         return;
       case "frame":
         this.frames.set(msg.card, msg.n);
+        this.picture = msg.data;
         this.send({ $: "next", card: msg.card });
     }
   }

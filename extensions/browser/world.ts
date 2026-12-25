@@ -17,18 +17,21 @@ type Scan = {
   url: string; origin: string; title: string; status: number; loaded: boolean; busy: boolean; view: { w: number; h: number }; scroll: Point; fields: Field[]; typed: Typed[];
   needs: Array<{ kind: Kind; rect: Rect }>;
   captcha_solved: boolean; hints: boolean;
-  marked: Rect | null;
+  marked: Rect | null; moved_at: number;
 };
 
 export type Focus = { key: string; since: number; asks_since: number; rect: Rect; room: number; field: boolean; inert: boolean };
 
 type Cover = { el: Element; whole: boolean };
 
+type Moment = { at: number; before: number; scroll: Point; goes_on: boolean };
+
 type Place = { at: number; not_at: number; r: DOMRect | null; by: Cover[]; under: DOMRect[] };
 
 export type World = {
   scan: () => Scan;
-  where_now: (seen_at: number, x: number, y: number) => (Point & { frame: boolean }) | null;
+  where_now: (seen_at: number, x: number, y: number, scroll: Point | null) => (Point & { frame: boolean }) | null;
+  press_missed: () => boolean;
   scrolled: () => Promise<void>;
   watch: (ms: number) => void;
   mark: (x: number, y: number) => boolean;
@@ -53,6 +56,7 @@ function injected(): World {
   const FIELD = "input,textarea,select,[contenteditable=''],[contenteditable=true],[contenteditable=plaintext-only]";
   const PRESS = "button,input[type=submit],input[type=button],input[type=image],[role=button]";
   const TOUCH = FIELD + "," + PRESS + ",a,label,summary,iframe,canvas,[role=checkbox],[role=link],[role=slider],[role=radio],[onclick],[tabindex],[draggable=true]";
+  const BY_PLACE = "canvas,iframe,img,svg,input,textarea,[role=slider]";
   const CODE = /one[- ]?time|otp|2fa|mfa|\btan\b|pass-?code|(verification|security|auth\w*|sms|login|access|confirm\w*)[-_ ]?code|\bcodes?\b|\bwe(['’]ve| have)?( just)? (sent|texted|e-?mailed)\b|\bpin\b|\b[4-8][- ]?(digit|number)s?\b|\bdigits?\b|\bnumbers?\b.{0,30}\b(app|authenticator|sent|texted|text message)\b|verification number/i;
   const NO_CODE = /zip|postal|post-?code|promo|coupon|discount|voucher|gift|country|area|card|cvv|cvc|invite|referral/i;
   const OTHER_CODE = /\b(postal|post|country|area|card|gift|promo|discount|qr|project|cost|item|product|job|(?<!one[- ]?)time|pay|task|charge|department|activity)[-_ ]?(codes?|numbers?)\b(?![^/]{0,20}\b(app|phone|authenticator|text|message|sms|e-?mail)\b)/gi;
@@ -62,6 +66,8 @@ function injected(): World {
   const NOT_TYPED = ["button", "submit", "image", "reset", "checkbox", "radio", "range", "color", "file", "hidden"];
   const NEAR = 300;
   const PLACES_KEPT = 200;
+  const MOMENTS_KEPT = 1000;
+  const LATE_MS = 50;
   const ELEMENTS_KEPT = 2000;
   const PASSWORDS_KEPT = 20;
   const TOUCH_MOST = 400;
@@ -79,6 +85,12 @@ function injected(): World {
   const users_were = new Set<string>();
   const held = new WeakMap<Element, string>();
   const stood = new Map<Element, Place[]>();
+  const moments: Moment[] = [];
+  let recorded_at = Infinity;
+  let rolled_at = 0;
+  let due: { el: Element; press: Element | null; to: Point } | null = null;
+  let refused = false;
+  const rolled = new WeakMap<Element, number>();
   const last_without = new WeakMap<Element, number>();
   let covers = new Map<Element, Cover[]>();
   let last_inputs = new Set<Element>();
@@ -171,6 +183,27 @@ function injected(): World {
   addEventListener("focusin", () => watch_focus(), true);
   // a page that had the focus before has it in the same element when it comes back from another frame
   window.addEventListener("focus", () => (focused_at = Date.now()));
+  // the page may still move between where_now and the press
+  for (const kind of ["pointerdown", "mousedown", "pointerup", "mouseup", "click"]) {
+    addEventListener(kind, (event) => {
+      if (!event.isTrusted) {
+        return;
+      }
+      if (kind === "pointerdown") {
+        const { clientX: x, clientY: y } = event as MouseEvent;
+        refused = due !== null && Math.hypot(x - due.to.x, y - due.to.y) < 1 && presses_other(due, event.composedPath()[0] as Element, { x, y });
+        due = null;
+      }
+      if (refused && (kind !== "click" || (event as MouseEvent).detail > 0)) {
+        event.preventDefault();
+        event.stopImmediatePropagation();
+      }
+    }, true);
+  }
+  document.addEventListener("scroll", ({ target }) => {
+    rolled_at = Date.now();
+    target instanceof Element && rolled.set(target, rolled_at);
+  }, { capture: true, passive: true });
   window.addEventListener("pageshow", ({ persisted }) => persisted && ([came_at, focused_at] = [Date.now(), Date.now()]));
   addEventListener("input", (event) => {
     const el = event.composedPath()[0] as Element;
@@ -267,7 +300,11 @@ function injected(): World {
     return parts.length === 0 ? rect(outer.getBoundingClientRect()) : joined(parts);
   };
 
-  const record = (): void => {
+  const record = (frame_began = performance.now()): void => {
+    const at = Date.now();
+    const last = moments.at(-1);
+    const rolls = last !== undefined && (rolled_at >= last.at || last.scroll.x !== scrollX || last.scroll.y !== scrollY);
+    let moves = rolls || last === undefined;
     watch_focus();
     focused !== null && asks_since(focused);
     const now = new Set([...touch, ...(group === null ? [] : [group])].filter((el) => el.isConnected));
@@ -281,10 +318,17 @@ function injected(): World {
       const [under, was] = [r === null ? [] : drawn_over(el, by), places.at(-1)];
       if (was === undefined || !all_same(was.under, under) || !same(was.r, r)) {
         const came = was !== undefined && same(was.r, r) && !all_same(drawn_over(el, was.by), under);
-        places.push({ at: Date.now(), not_at: (was?.r ?? null) === null ? last_without.get(el) ?? 0 : came ? looked_before : Infinity, r, by, under });
+        moves = true;
+        places.push({ at, not_at: (was?.r ?? null) === null ? last_without.get(el) ?? 0 : came ? looked_before : Infinity, r, by, under });
         stood.set(el, places.slice(-PLACES_KEPT));
       }
     }
+    if (moves) {
+      moments.push({ at, before: recorded_at, scroll: { x: scrollX, y: scrollY }, goes_on: rolls || at - (last?.at ?? 0) < LATE_MS });
+      moments.splice(0, moments.length - MOMENTS_KEPT);
+    }
+    // a busy page runs this late, on the scroll of when its frame began
+    recorded_at = Date.now() - performance.now() + frame_began;
     [...stood.keys()].filter((el) => !now.has(el)).slice(0, Math.max(0, stood.size - ELEMENTS_KEPT)).forEach((el) => stood.delete(el));
     Date.now() < until && requestAnimationFrame(record);
   };
@@ -323,6 +367,130 @@ function injected(): World {
   };
   const drawn_over = (el: Element, by: Cover[]): DOMRect[] =>
     shows(el) ? by.filter((c) => c.el.isConnected && shows(c.el)).map((c) => (c.whole ? el : c.el).getBoundingClientRect()) : [el.getBoundingClientRect()];
+
+  const held_by = (el: Element | null, position: string): boolean => {
+    for (let at = el; at !== null; at = up(at)) {
+      if (getComputedStyle(at).position === position) {
+        return true;
+      }
+    }
+    return false;
+  };
+  const by_scrolls_alone = (seen_at: number, { x, y }: Point): Point | null => {
+    const then = moments.findLast((m) => m.at <= seen_at)?.scroll ?? { x: scrollX, y: scrollY };
+    const here = at_point({ x, y });
+    const by = held_by(here, "fixed") ? { x: 0, y: 0 } : { x: then.x - scrollX, y: then.y - scrollY };
+    const to = { x: x + by.x, y: y + by.y };
+    const over = at_point(to);
+    if ((by.x !== 0 || by.y !== 0) && (held_by(over, "fixed") || [here, over].some((el) => held_by(el, "sticky")))) {
+      return null;
+    }
+    for (let at = over; at !== null; at = up(at)) {
+      if ((rolled.get(at) ?? 0) > seen_at - LATE_MS) {
+        return null;
+      }
+    }
+    return to;
+  };
+  const stood_at = (seen_at: number, x: number, y: number): (Point & { frame: boolean }) | null => {
+    const contains = (r: DOMRect | null): r is DOMRect => has(r, { x, y });
+    const place_then = (places: Place[]) => places.findLast((p) => p.at <= seen_at);
+    const place_maybe = (places: Place[]) => places.find((p) => p.at > seen_at && p.not_at < seen_at);
+    const free = (places: Place[]): boolean => ![place_then(places), place_maybe(places)].some((p) => p?.under.some(contains) === true);
+    const stood_so = (el: Element, places: Place[], holds_it: (r: DOMRect | null) => boolean): boolean =>
+      (free(places) || drawn_over(el, over_it(el)).some(contains)) && [place_then(places), place_maybe(places)].some((p) => p !== undefined && holds_it(p.r));
+    // what is drawn of a link, or takes its taps, may lie outside its box
+    const stands = (el: Element, places: Place[]): boolean => el.isConnected && stood_so(el, places, (r) => same(r, el.getBoundingClientRect()));
+    const was_elsewhere = (el: Element, to: Point): boolean => {
+      const places = stood.get(el);
+      return places === undefined ? !left_out.has(el) && scanned_at > seen_at : !(to.x === x && to.y === y && stands(el, places)) && !stood_so(el, places, contains);
+    };
+    const reached = (el: Element | null, to: Point): (Point & { frame: boolean }) | null => {
+      const over = at_point(to);
+      if (over === null) {
+        return null;
+      }
+      if (el instanceof HTMLLabelElement && el.control === over) {
+        return { ...to, frame: false };
+      }
+      if (el !== null && !holds(el, over) && !holds(over, el)) {
+        return null;
+      }
+      for (let at: Element | null = over; at !== null && (el === null || !holds(at, el)); at = up(at)) {
+        if (at.matches(TOUCH) && was_elsewhere(at, to)) {
+          return null;
+        }
+      }
+      return { ...to, frame: over instanceof HTMLIFrameElement };
+    };
+    const under = [place_then, place_maybe].map((place) => [...stood].flatMap(([el, places]): Array<[Element, DOMRect]> => {
+      const p = place(places);
+      return p !== undefined && contains(p.r) && free(places) ? [[el, p.r]] : [];
+    }).sort(([, p], [, q]) => p.width * p.height - q.width * q.height)).flat();
+    if (under.length === 0) {
+      const to = by_scrolls_alone(seen_at, { x, y });
+      return to === null ? null : reached(null, to);
+    }
+    const here = under.every(([el]) => stands(el, stood.get(el) ?? [])) ? reached(null, { x, y }) : null;
+    if (here !== null) {
+      return here;
+    }
+    const along = (d: number, was: number, now: number): number => (d < now ? d : (d * now) / was);
+    for (const [el, was] of under) {
+      if ((!el.isConnected || !shows(el)) && el.matches(TOUCH)) {
+        return null;
+      }
+      const now = el.getBoundingClientRect();
+      const to = el.isConnected && now.width > 0 && now.height > 0 ? reached(el, { x: now.x + along(x - was.x, was.width, now.width), y: now.y + along(y - was.y, was.height, now.height) }) : null;
+      if (to !== null) {
+        return to;
+      }
+    }
+    return null;
+  };
+  // Chrome's picture of a moving page may be a little behind the page's own scripts, or ahead of them
+  const could_show = (seen_at: number, scroll: Point | null): number[] => {
+    const last = moments.findLastIndex((m) => m.at <= seen_at);
+    return last < 0 ? [seen_at] : moments.flatMap((m, i) => {
+      const next = moments.at(i + 1);
+      const till = next?.at ?? Infinity;
+      const could = i <= last ? till > seen_at - (next?.goes_on === true ? LATE_MS : 0) : m.goes_on && m.before <= seen_at;
+      const there = scroll === null || (Math.abs(m.scroll.x - scroll.x) <= 1 && Math.abs(m.scroll.y - scroll.y) <= 1);
+      return could && there ? [i <= last ? Math.min(seen_at, till - 1) : m.at] : [];
+    });
+  };
+  const in_one_press = (a: Element, b: Element): boolean => {
+    const whole = a.closest(PRESS + ",a,label,summary");
+    return whole !== null && holds(whole, b);
+  };
+  const press_of = (el: Element | null): Element | null => (el === null || el.matches(TOUCH) ? el : press_of(up(el)));
+  const looks = (el: Element): string => JSON.stringify([el.localName, ...["href", "src", "title", "type", "name", "value", "aria-label"].map((x) => el.getAttribute(x)), el.textContent.trim() || el.innerHTML]);
+  const redrawn = (was: Element | null, el: Element | null): boolean => {
+    if (was === null || was.isConnected) {
+      return false;
+    }
+    for (let [p, q]: [Element | null, Element | null] = [was, el]; p !== null; [p, q] = [up(p), up(q)]) {
+      if (q === null || looks(p) !== looks(q)) {
+        return false;
+      }
+    }
+    return true;
+  };
+  const presses_other = ({ el, press }: { el: Element; press: Element | null }, over: Element, at: Point): boolean => {
+    const now = press_of(over);
+    if (holds(over, el) || redrawn(press, now) || redrawn(el, over)) {
+      return false;
+    }
+    return press !== now || (!in_one_press(el, over) && !has(el.getBoundingClientRect(), at));
+  };
+  const same_press = (p: Point | null, q: Point | null): boolean => {
+    const [a, b] = [p, q].map((to) => to && at_point(to));
+    if (p === null || q === null || !a || !b) {
+      return false;
+    }
+    const near = Math.abs(p.x - q.x) <= 1 && Math.abs(p.y - q.y) <= 1;
+    return in_one_press(a, b) || (a === b && (near || !a.matches(BY_PLACE)));
+  };
 
   new MutationObserver((changes) => changes.forEach(({ target, oldValue }) => oldValue === "password" && was_secret.add(target as Element)))
     .observe(document, { subtree: true, attributes: true, attributeFilter: ["type"], attributeOldValue: true });
@@ -384,7 +552,7 @@ function injected(): World {
       group ??= marked;
       const with_password = passwords.length > 0;
       return {
-        url: location.href, origin: location.origin, title: document.title, status: performance.getEntriesByType("navigation").map((x) => (x as PerformanceNavigationTiming).responseStatus)[0] ?? 0, view: { w: innerWidth, h: innerHeight }, scroll: { x: Math.round(scrollX), y: Math.round(scrollY) }, captcha_solved, needs, marked: near,
+        url: location.href, origin: location.origin, title: document.title, status: performance.getEntriesByType("navigation").map((x) => (x as PerformanceNavigationTiming).responseStatus)[0] ?? 0, view: { w: innerWidth, h: innerHeight }, scroll: { x: Math.round(scrollX), y: Math.round(scrollY) }, captcha_solved, needs, marked: near, moved_at: moments.findLast((m) => m.goes_on)?.at ?? 0,
         loaded: document.readyState === "complete", busy: all("[aria-busy=true],[role=progressbar],progress").some(seen),
         hints: inputs.some((el) => ![null, "", label_of(el)].includes(el.getAttribute("placeholder"))),
         typed: all(FIELD).filter(is_users).map((el) => {
@@ -406,57 +574,22 @@ function injected(): World {
       requestAnimationFrame(() => done());
       setTimeout(done, UNDRAWN_MS);
     }),
-    where_now: (seen_at, x, y) => {
+    where_now: (seen_at, x, y, scroll) => {
       if (came_at > seen_at) {
         return null;
       }
-      const contains = (r: DOMRect | null): r is DOMRect => has(r, { x, y });
-      const place_then = (places: Place[]) => places.findLast((p) => p.at <= seen_at);
-      const place_maybe = (places: Place[]) => places.find((p) => p.at > seen_at && p.not_at < seen_at);
-      const free = (places: Place[]): boolean => ![place_then(places), place_maybe(places)].some((p) => p?.under.some(contains) === true);
-      const stood_so = (el: Element, places: Place[], holds_it: (r: DOMRect | null) => boolean): boolean =>
-        (free(places) || drawn_over(el, over_it(el)).some(contains)) && [place_then(places), place_maybe(places)].some((p) => p !== undefined && holds_it(p.r));
-      // what is drawn of a link, or takes its taps, may lie outside its box
-      const stands = (el: Element, places: Place[]): boolean => el.isConnected && stood_so(el, places, (r) => same(r, el.getBoundingClientRect()));
-      const was_elsewhere = (el: Element, to: Point): boolean => {
-        const places = stood.get(el);
-        return places === undefined ? !left_out.has(el) && scanned_at > seen_at : !(to.x === x && to.y === y && stands(el, places)) && !stood_so(el, places, contains);
-      };
-      const reached = (el: Element | null, to: Point): (Point & { frame: boolean }) | null => {
-        const over = at_point(to);
-        if (over === null || (el instanceof HTMLLabelElement && el.control === over)) {
-          return { ...to, frame: false };
-        }
-        if (el !== null && !holds(el, over) && !holds(over, el)) {
-          return null;
-        }
-        for (let at: Element | null = over; at !== null && (el === null || !holds(at, el)); at = up(at)) {
-          if (at.matches(TOUCH) && was_elsewhere(at, to)) {
-            return null;
-          }
-        }
-        return { ...to, frame: over instanceof HTMLIFrameElement };
-      };
-      const under = [place_then, place_maybe].map((place) => [...stood].flatMap(([el, places]): Array<[Element, DOMRect]> => {
-        const p = place(places);
-        return p !== undefined && contains(p.r) && free(places) ? [[el, p.r]] : [];
-      }).sort(([, p], [, q]) => p.width * p.height - q.width * q.height)).flat();
-      const here = under.every(([el]) => stands(el, stood.get(el) ?? [])) ? reached(null, { x, y }) : null;
-      if (here !== null || under.length === 0) {
-        return here;
-      }
-      const along = (d: number, was: number, now: number): number => (d < now ? d : (d * now) / was);
-      for (const [el, was] of under) {
-        if ((!el.isConnected || !shows(el)) && el.matches(TOUCH)) {
-          return null;
-        }
-        const now = el.getBoundingClientRect();
-        const to = el.isConnected && now.width > 0 && now.height > 0 ? reached(el, { x: now.x + along(x - was.x, was.width, now.width), y: now.y + along(y - was.y, was.height, now.height) }) : null;
-        if (to !== null) {
-          return to;
-        }
-      }
-      return null;
+      const [first = null, ...others] = could_show(seen_at, scroll).map((at) => stood_at(at, x, y));
+      const to = others.every((other) => same_press(first, other)) ? first : null;
+      const el = to === null || to.frame ? null : at_point(to);
+      due = to === null || el === null ? null : { el, press: press_of(el), to };
+      return to;
+    },
+
+    // what is still due never came here: something in the page around took it
+    press_missed: () => {
+      const missed = refused;
+      [refused, due] = [false, null];
+      return missed;
     },
 
     watch: (ms) => {
