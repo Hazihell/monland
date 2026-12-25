@@ -21,7 +21,7 @@ type Picture = { session: string; region: Rect; at: number };
 
 type Drawn = { data: string; at: number; region: Rect; ack: () => void };
 
-type Step = { n: number; input: Input; last: Input; starts_drag: boolean; began: boolean };
+type Step = { input: Input; last: Input; began: boolean };
 
 const LOOK_MS = 100;
 const UNSEEN_MS = 1000;
@@ -75,16 +75,9 @@ function near(a: Point, b: Point): boolean {
   return Math.hypot(a.x - b.x, a.y - b.y) < SAME_PLACE;
 }
 
-function joined(step: Step, n: number, input: Input): boolean {
+function joined(step: Step, input: Input): boolean {
   const { input: was, last } = step;
-  if (step.began) {
-    return false;
-  }
-  if (was.$ === "drag" && was.at === "move" && input.$ === "drag" && input.at === "move" && !step.starts_drag) {
-    [step.n, step.input] = [n, input];
-    return true;
-  }
-  if (was.$ !== "scroll" || last.$ !== "scroll" || input.$ !== "scroll") {
+  if (step.began || was.$ !== "scroll" || last.$ !== "scroll" || input.$ !== "scroll") {
     return false;
   }
   const goes_on = near(last, input) || near(last, { x: input.x + input.dx, y: input.y + input.dy });
@@ -454,17 +447,26 @@ export class Hand {
   input(n: number, inputs: Input[]): void {
     this.watched = Date.now();
     for (const input of inputs) {
-      const was = this.step;
-      if (was !== null && joined(was, n, input)) {
+      if (this.step !== null && joined(this.step, input)) {
         continue;
       }
-      const step: Step = { n, input, last: input, starts_drag: was?.input.$ === "drag" && was.input.at === "down", began: false };
+      const step: Step = { input, last: input, began: false };
       this.step = step;
       this.inputs = this.inputs.then(async () => {
         step.began = true;
-        await this.did(step.n, step.input);
-        this.wake();
-      }).catch((err: unknown) => this.over || log("an input failed: " + String(err)));
+        await this.did(n, step.input);
+        this.step === step && this.wake();
+      }).catch((err: unknown) => {
+        this.reached_nothing(step.input);
+        this.over || log("an input failed: " + String(err));
+      });
+    }
+  }
+
+  private reached_nothing(input: Input): void {
+    if (input.$ === "tap") {
+      this.leave_run();
+      this.run = { id: input.run, lost: true };
     }
   }
 
@@ -500,15 +502,13 @@ export class Hand {
       const { x, y, w, h } = this.region ?? { x: 0, y: 0, ...this.view };
       await mouse("mouseWheel", { x: x + input.x * w, y: y + input.y * h }, { button: "none", deltaX: input.dx * w, deltaY: input.dy * h });
       this.just_scrolled = true;
+      frames_of(tab).forEach((frame) => void inside(frame, "scrolled").then(() => (this.behind = true), () => {}));
       return;
     }
     this.does();
     const at = drawn === undefined ? null : await this.now_at(drawn, input);
     if (at === null || drawn === undefined) {
-      if (input.$ === "tap") {
-        this.leave_run();
-        this.run = { id: input.run, lost: true };
-      }
+      this.reached_nothing(input);
       return;
     }
     await this.typing_ends();

@@ -555,7 +555,7 @@ test.concurrent("on a page slow to scroll, a tap after a swipe waits for one ste
   expect(did.split(",").filter((x) => x === "scroll").length).toBeLessThan(steps / 2);
 });
 
-test.concurrent("what waits for a slow page is done in the order it was, the steps of one swipe or drag as one", async () => {
+test.concurrent("what waits for a slow page is done in the order it was, the steps of one swipe as one and a drag along its whole way", async () => {
   const site = pages();
   await using b = await Browser.up();
   await b.call("open", { url: site.at + "/heavy" });
@@ -566,7 +566,7 @@ test.concurrent("what waits for a slow page is done in the order it was, the ste
   const drag = (from: number, by: number): Input[] => [{ $: "drag", at: "down", x: 0.5, y: from }, ...Array.from({ length: 10 }, (_, k): Input => ({ $: "drag", at: "move", x: 0.5, y: from + by * (k + 1) })), { $: "drag", at: "up", x: 0.5, y: from + by * 10 }];
   b.input(...swipe(0.9, 0.05), say, ...swipe(0.3, -0.025), ...swipe(0.9, 0.05), ...drag(0.5, 0.025), { $: "key", key: "Escape" }, ...swipe(0.9, 0.05), say);
   await until("both taps", () => site.did.length === 2);
-  expect(site.did).toEqual(["320 scroll,down,up at 0", "800 scroll,scroll,down,move,move,up at 480,Escape,scroll,down,up at 480"]);
+  expect(site.did).toEqual(["320 scroll,down,up at 0", "800 scroll,scroll,down," + "move,".repeat(10) + "up at 480,Escape,scroll,down,up at 480"]);
 });
 
 test.concurrent("a mon that lists its tabs while a person types a password gets the word they had typed so far shown as ever once they are done", async () => {
