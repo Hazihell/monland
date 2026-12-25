@@ -1,12 +1,15 @@
 import type { Rect } from "./world.ts";
 
-type Target = { targetId: string; type: string; title: string; url: string; openerId?: string };
+type Target = { targetId: string; type: string; title: string; url: string; openerId?: string; parentFrameId?: string };
 
 export type Cookie = { name: string; value: string; domain: string; path: string; expires: number; httpOnly: boolean; secure: boolean; session: boolean; sameSite?: string; partitionKey?: unknown };
 
 type Results = {
   "DOM.getFrameOwner": { backendNodeId: number };
-  "DOM.getBoxModel": { model: { content: number[] } };
+  "DOM.describeNode": { node: { frameId?: string } };
+  "DOM.getBoxModel": { model: { content: number[]; border: number[]; width: number } };
+  "DOM.getNodeForLocation": { backendNodeId: number; frameId: string };
+  "DOM.resolveNode": { object: { objectId: string } };
   "DOMSnapshot.captureSnapshot": { documents: Array<{ nodes: { nodeValue: number[]; attributes: number[][]; inputValue: Drawn; textValue: Drawn }; layout: { nodeIndex: number[]; bounds: number[][]; text: number[] } }>; strings: string[] };
   "Page.captureScreenshot": { data: string };
   "Page.getLayoutMetrics": { cssContentSize: { width: number; height: number }; cssLayoutViewport: { pageX: number; pageY: number } };
@@ -21,7 +24,7 @@ type Results = {
   "Target.createTarget": { targetId: string };
 };
 type Drawn = { index: number[]; value: number[] };
-export type Tree = { frame: { id: string }; childFrames?: Tree[] };
+export type Tree = { frame: { id: string; parentId?: string }; childFrames?: Tree[] };
 export type Evaluated = { result: { value?: unknown; objectId?: string }; exceptionDetails?: { text: string; exception?: { description?: string } } };
 
 type Events = {
@@ -38,8 +41,8 @@ type Events = {
   "Page.javascriptDialogOpening": { type: string; message: string; defaultPrompt?: string };
   "Page.loadEventFired": object;
   "Page.screencastFrame": { data: string; sessionId: number; metadata: { timestamp?: number; scrollOffsetX: number; scrollOffsetY: number } };
-  "Page.frameAttached": { frameId: string };
-  "Page.frameNavigated": { frame: { id: string } };
+  "Page.frameAttached": { frameId: string; parentFrameId: string };
+  "Page.frameNavigated": { frame: { id: string; parentId?: string } };
   "Page.frameDetached": { frameId: string };
   "Target.attachedToTarget": { sessionId: string; targetInfo: Target };
   "Target.detachedFromTarget": { sessionId: string };

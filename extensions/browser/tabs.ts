@@ -15,7 +15,7 @@ type Call = Extract<ToExtension, { $: "call" }>;
 export type MonId = Call["mon"];
 type SubmonId = NonNullable<Call["submon"]>;
 
-export type Frame = { id: string; no: number; came_at: number; session: string; world: Promise<string> | null };
+export type Frame = { id: string; parent: string | null; no: number; came_at: number; session: string; world: Promise<string> | null };
 type Session = { id: string; tab: Tab; parent: string | null; root: string };
 export type Tab = { target: string; session: string; opener: string | null; owner: Owner | null; loads: boolean; asks: Map<string, number>; crashed_at: number; alone: boolean };
 
@@ -176,7 +176,7 @@ async function hear(event: Event): Promise<void> {
   const from = event.sessionId;
   switch (event.method) {
     case "Target.attachedToTarget": {
-      const { sessionId, targetInfo: { targetId, type, openerId } } = event.params;
+      const { sessionId, targetInfo: { targetId, type, openerId, parentFrameId } } = event.params;
       const outer = from === undefined ? undefined : SESSIONS.get(from);
       const tab = outer?.tab ?? { target: targetId, session: sessionId, opener: openerId ?? null, owner: null, loads: false, asks: new Map(), crashed_at: 0, alone: false };
       SESSIONS.set(sessionId, { id: sessionId, tab, parent: from ?? null, root: targetId });
@@ -193,10 +193,10 @@ async function hear(event: Event): Promise<void> {
         ["Runtime.runIfWaitingForDebugger"],
       ];
       first.forEach(([method, params]) => cdp.tell(method, params, sessionId));
-      framed(targetId, sessionId);
+      framed(targetId, sessionId, parentFrameId);
       void cdp.send("Page.getFrameTree", {}, sessionId).then(({ frameTree }) => {
         const each = ({ frame, childFrames }: Tree): void => {
-          FRAMES.get(frame.id)?.session === sessionId || framed(frame.id, sessionId);
+          FRAMES.get(frame.id)?.session === sessionId || framed(frame.id, sessionId, frame.parentId);
           childFrames?.forEach(each);
         };
         each(frameTree);
@@ -210,10 +210,10 @@ async function hear(event: Event): Promise<void> {
       drop_session(event.params.sessionId);
       return;
     case "Page.frameAttached":
-      framed(event.params.frameId, from ?? "");
+      framed(event.params.frameId, from ?? "", event.params.parentFrameId);
       return;
     case "Page.frameNavigated":
-      framed(event.params.frame.id, from ?? "");
+      framed(event.params.frame.id, from ?? "", event.params.frame.parentId);
       SESSIONS.get(from ?? "")?.tab.target === event.params.frame.id && SESSIONS.get(from ?? "")?.tab.asks.clear();
       return;
     case "Page.frameDetached":
@@ -267,8 +267,8 @@ async function hear(event: Event): Promise<void> {
   }
 }
 
-function framed(id: string, session: string): void {
-  FRAMES.set(id, { id, no: ++frames, came_at: Date.now(), session, world: null });
+function framed(id: string, session: string, parent = FRAMES.get(id)?.parent ?? null): void {
+  FRAMES.set(id, { id, parent, no: ++frames, came_at: Date.now(), session, world: null });
 }
 
 // a page the frame went on to in another process may have the number of our
