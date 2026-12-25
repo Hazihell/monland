@@ -1,0 +1,223 @@
+// Monland's extension library, protocol 1. Leave this file as it is and beside
+// extension.json: `new` on this folder brings the newest one.
+
+import manifest from "./extension.json";
+
+declare const process: { stdout: { write(text: string): boolean; on(event: "error", run: () => void): void }; exit(code: number): never };
+declare const console: AsyncIterable<string> & Record<"log" | "info" | "debug" | "error", (...said: unknown[]) => void>;
+
+export type Value = string | number | boolean | null;
+
+type Named = { key: string; label: string; info?: string };
+export type Field =
+  | Named & { $: "text"; def?: string }
+  | Named & { $: "secret" }
+  | Named & { $: "number"; def?: number }
+  | Named & { $: "toggle"; def?: boolean }
+  | Named & { $: "choice"; options: string[]; def?: string };
+
+type Spot = { key: string; kind: "text" | "password" | "email" | "tel" | "number"; label: string; x: number; y: number; w: number; h: number; focused?: boolean; fill?: "username" | "current-password" | "new-password" | "one-time-code" };
+export type Block =
+  | { $: "text"; text: string }
+  | { $: "progress"; label: string; done: number; total: number }
+  | { $: "inputs"; fields: Field[] }
+  | { $: "buttons"; buttons: Array<{ action: string; label: string; look?: "main" | "plain" | "danger" }> }
+  | { $: "live"; width: number; height: number; takes: Array<Input["$"]>; spots?: Spot[]; run?: string };
+export type Card = { key: string; title: string; waits?: boolean; folded?: boolean; blocks: Block[] };
+
+type On = { spot?: string; run?: string };
+export type Input =
+  | On & { $: "tap"; x: number; y: number }
+  | { $: "drag"; at: "down" | "move" | "up"; x: number; y: number }
+  | { $: "scroll"; x: number; y: number; dx: number; dy: number }
+  | On & { $: "text"; text: string }
+  | On & { $: "key"; key: string };
+
+// data in base64
+export type Image = { type: "image/png" | "image/jpeg" | "image/webp"; data: string };
+
+export type Out = string | { text: string; fail?: boolean; imgs?: Array<Image | { type: "image/gif"; data: string }> };
+
+// a mon, or one of its submons; a Call is one too, and what is asked with it
+// ends with that call
+export type To = { mon: string; submon?: string; id?: string };
+export type Call = To & { id: string; folders: string[]; stop: AbortSignal };
+
+// never: each tool names the type of its own input, as extension.json has it
+type Tool = (input: never, call: Call) => Out | Promise<Out>;
+
+export type Does = {
+  tools?: Record<string, Tool>;
+  begin?: () => unknown;
+  changed?: () => unknown;
+  end?: (why: "off" | "update" | "remove") => unknown;
+};
+
+export type CardDoes = {
+  pressed?: (action: string, values: Record<string, Value>) => unknown;
+  picture?: (n: number) => Promise<Image>;
+  input?: (inputs: Input[], n: number) => unknown;
+};
+
+type Known = { settings: Record<string, Value>; saved: string[]; user: { languages: string[]; zone: string } };
+type Answer = { id: string; ok: boolean; value?: string; why?: string };
+type Heard =
+  | Known & { $: "hello" | "settings" }
+  | { $: "call"; id: string; tool: string; input: Record<string, unknown>; mon: string; submon?: string; folders: string[] }
+  | { $: "cancel"; id: string }
+  | { $: "act"; card: string; action: string; values: Record<string, Value> }
+  | { $: "next"; card: string }
+  | { $: "input"; card: string; n: number; inputs: Input[] }
+  | Answer & { $: "answer" }
+  | { $: "ping" }
+  | { $: "stop"; why: "off" | "update" | "remove" };
+
+export let settings: Known["settings"] = {};
+export let saved: Known["saved"] = [];
+export let user: Known["user"] = { languages: [], zone: "UTC" };
+
+let up = false;
+
+const CALLS = new Map<string, AbortController>();
+const ASKED = new Map<string, (answer: Answer) => void>();
+const CARDS = new Map<string, { does: CardDoes; n: number }>();
+
+export function start(does: Does): void {
+  const [told, made] = [names(manifest), Object.keys(does.tools ?? {})];
+  const lacks = [...told.filter((name) => !made.includes(name)).map((name) => name + " isn't in start()'s tools"), ...made.filter((name) => !told.includes(name)).map((name) => name + " isn't in extension.json's tools")];
+  if (lacks.length > 0) {
+    throw new Error("The tools don't match: " + lacks.join(", "));
+  }
+  console.log = console.info = console.debug = console.error;
+  // with Monland gone, a write is an EPIPE
+  process.stdout.on("error", () => {});
+  void listen(does);
+}
+
+function names({ tools }: { id: string; tools?: Array<{ name: string }> }): string[] {
+  return (tools ?? []).map((t) => t.name);
+}
+
+export async function tell(to: To, text: string): Promise<void> {
+  await request({ $: "tell", mon: to.mon, submon: to.submon, text });
+}
+
+export async function show(to: To, card: Card, does?: CardDoes): Promise<void> {
+  const was = CARDS.get(card.key);
+  CARDS.set(card.key, { does: does ?? was?.does ?? {}, n: was?.n ?? 0 });
+  await request({ $: "card", mon: to.mon, card });
+}
+
+export async function hide(key: string): Promise<void> {
+  CARDS.delete(key);
+  await request({ $: "uncard", card: key });
+}
+
+// throws unless the user says yes
+export async function ask(to: To, what: { for: "password" | "money" | "send"; text: string; scope: string }): Promise<void> {
+  await request({ $: "ask", mon: to.mon, call: to.id, ...what });
+}
+
+export async function save(name: string, value: string, guarded = true): Promise<void> {
+  await request({ $: "save", name, value, guarded });
+  saved = [...saved.filter((x) => x !== name), name];
+}
+
+export async function read(to: To, name: string, why: string): Promise<string> {
+  return await request({ $: "read", mon: to.mon, call: to.id, name, why });
+}
+
+export async function forget(name: string): Promise<void> {
+  await request({ $: "forget", name });
+  saved = saved.filter((x) => x !== name);
+}
+
+export function notice(text: string | null): void {
+  send({ $: "notice", text });
+}
+
+// what a program it runs printed may have left the line open
+function send(msg: object): void {
+  process.stdout.write("\n" + JSON.stringify(msg) + "\n");
+}
+
+function request(msg: object): Promise<string> {
+  const id = crypto.randomUUID();
+  const { promise, resolve, reject } = Promise.withResolvers<string>();
+  ASKED.set(id, ({ ok, value, why }) => (ok ? resolve(value ?? "") : reject(new Error(why))));
+  send({ ...msg, id });
+  return promise;
+}
+
+async function listen(does: Does): Promise<void> {
+  for await (const line of console) {
+    const msg: unknown = JSON.parse(line);
+    heard(does, msg as Heard).catch((err: unknown) => {
+      console.error(err);
+      up || process.exit(1);
+    });
+  }
+  process.exit(0);
+}
+
+async function heard(does: Does, msg: Heard): Promise<void> {
+  switch (msg.$) {
+    case "hello":
+      ({ settings, saved, user } = msg);
+      await does.begin?.();
+      up = true;
+      send({ $: "ready" });
+      return;
+    case "settings":
+      ({ settings, saved, user } = msg);
+      await does.changed?.();
+      return;
+    case "call":
+      await called(does.tools ?? {}, msg);
+      return;
+    case "cancel":
+      CALLS.get(msg.id)?.abort();
+      return;
+    case "act":
+      await CARDS.get(msg.card)?.does.pressed?.(msg.action, msg.values);
+      return;
+    case "next": {
+      const card = CARDS.get(msg.card);
+      if (card?.does.picture !== undefined) {
+        card.n += 1;
+        const n = card.n;
+        send({ $: "frame", card: msg.card, n, ...await card.does.picture(n) });
+      }
+      return;
+    }
+    case "input":
+      await CARDS.get(msg.card)?.does.input?.(msg.inputs, msg.n);
+      return;
+    case "answer":
+      ASKED.get(msg.id)?.(msg);
+      ASKED.delete(msg.id);
+      return;
+    case "ping":
+      send({ $: "pong" });
+      return;
+    case "stop":
+      try {
+        await does.end?.(msg.why);
+      } finally {
+        process.exit(0);
+      }
+  }
+}
+
+async function called(tools: Record<string, Tool>, { id, tool, input, mon, submon, folders }: Extract<Heard, { $: "call" }>): Promise<void> {
+  const stop = new AbortController();
+  CALLS.set(id, stop);
+  try {
+    const out = await tools[tool](input as never, { id, mon, submon, folders, stop: stop.signal });
+    send({ $: "result", id, out: typeof out === "string" ? { text: out, fail: false } : out });
+  } catch (err) {
+    send({ $: "result", id, out: { text: err instanceof Error ? err.message : String(err), fail: true } });
+  } finally {
+    CALLS.delete(id);
+  }
+}

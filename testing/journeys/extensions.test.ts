@@ -901,3 +901,43 @@ test.concurrent("a vault whose key was lost can be reset, and only then: the ext
   expect(await page.getByLabel("Token", { exact: true }).getAttribute("placeholder")).toBe("Not set");
   await k.kill();
 });
+
+test.concurrent("the page a check links to shows an extension's cards and settings to a browser that isn't signed in, phone and desktop wide, and does nothing for it", async () => {
+  const k = await Monland.up();
+  const dir = await installed(k, "seen", { greeting: "hey", token: "tok-1" });
+  const t = tag();
+  await fake.next(t + ": go", { what: "tool", calls: [["extension", { action: "dev", folder: dir }]] });
+  await fake.next("in dev from " + dir, { what: "reply", text: t + " runs" });
+  await k.tell(t + ": go");
+  await until("dev", async () => await said(k, t + " runs") === 1);
+  await shows(k, "seen", { title: "Office VPN", blocks: [{ $: "text", text: "To connect it." }, { $: "inputs", fields: [{ $: "secret", key: "psk", label: "VPN password" }] }, { $: "buttons", buttons: [{ action: "save", label: "Save", look: "main" }] }] });
+  await until("the card", async () => (await k.state()).cards.length === 1 && !(await k.state()).busy);
+  await fake.next(t + ": see", { what: "tool", calls: [["extension", { action: "check", folder: dir }]] });
+  await k.tell(t + ": see");
+  const link = await until("the link", async () => /http:\S+\/preview\/[\w-]+/.exec((await fake.last("as the user sees them")).at(-1)?.text ?? "")?.[0]);
+
+  for (const width of [390, 1440]) {
+    const page = await (await browser.newContext({ viewport: { width, height: 900 } })).newPage();
+    await page.goto(link);
+    const card = page.getByRole("group", { name: "Office VPN" });
+    await card.getByLabel("VPN password").waitFor();
+    expect(await page.getByLabel("Greeting").inputValue()).toBe("hey");
+    expect(await page.content()).not.toContain("tok-1");
+    expect(await cut_off(page.locator("main"))).toBe(false);
+    await card.getByRole("button", { name: "Save" }).click();
+    await card.getByText("HTTP 401").waitFor();
+    expect(await page.context().cookies()).toEqual([]);
+    await page.close();
+  }
+  const own = await open(k, new URL(link).pathname, DESK);
+  await own.getByRole("button", { name: "Save" }).click();
+  await own.getByRole("group", { name: "Office VPN" }).getByText("HTTP 401").waitFor();
+  fs.appendFileSync(path.join(dir, "main.ts"), "const x = ;");
+  const late = await (await browser.newContext()).newPage();
+  await until("the page to say that what is saved doesn't run", async () => {
+    await late.goto(link);
+    return await late.getByText("What is saved in its folder now doesn't run. The version before it still does.").waitFor({ timeout: 1000 }).then(() => true, () => false);
+  });
+  expect((await fetch(k.url + "/api/previews/" + crypto.randomUUID())).status).toBe(404);
+  expect((await fetch(k.url + "/api/extensions")).status).toBe(401);
+});

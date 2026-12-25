@@ -24,6 +24,9 @@ function state(x: ExtensionRow): { text: string; bad: boolean } {
   if (!x.on) {
     return { text: "Off", bad: false };
   }
+  if (x.dev !== null && x.dev.failed !== null) {
+    return { text: "What is saved in its folder now doesn't run." + (x.broken === null ? " The version before it still does." : ""), bad: true };
+  }
   if (x.broken !== null) {
     return { text: "Can't be used: " + x.broken.replace(/\.$/, "") + ".", bad: true };
   }
@@ -123,7 +126,7 @@ function Allowed({ x, revoke }: { x: ExtensionRow; revoke: (a: Allow) => void })
   );
 }
 
-function Extension({ x, load }: { x: ExtensionRow; load: () => Promise<void> }): ReactNode {
+export function Extension({ x, load, open = false }: { x: ExtensionRow; load: () => Promise<void>; open?: boolean }): ReactNode {
   const [why, setWhy] = useState("");
   const [busy, setBusy] = useState(false);
   const now = state(x);
@@ -146,7 +149,7 @@ function Extension({ x, load }: { x: ExtensionRow; load: () => Promise<void> }):
     }
   };
   return (
-    <Collapsible>
+    <Collapsible defaultOpen={open}>
       <CollapsibleTrigger className="group flex min-h-13 w-full items-center justify-between gap-4 py-1.5 text-left">
         <span className="min-w-0">
           <span className="wrap-anywhere">{x.name}</span>
@@ -158,7 +161,7 @@ function Extension({ x, load }: { x: ExtensionRow; load: () => Promise<void> }):
         <FieldGroup className="gap-6 pt-2 pb-5 wrap-anywhere">
           <div className="grid gap-1 text-sm wrap-anywhere text-muted-foreground">
             {x.about === "" ? null : <p className="text-foreground">{x.about}</p>}
-            {x.shipped ? <p>Comes with Monland, which updates it.</p> : <p>From <code>{x.url}</code>, at <code>{x.commit.slice(0, 12)}</code></p>}
+            {x.dev !== null ? <p>Being worked on: it runs the files in <code>{x.dev.from}</code> as they are saved. Update puts {x.shipped ? "back the one that comes with Monland" : "its newest commit in their place"}.</p> : x.shipped ? <p>Comes with Monland, which updates it.</p> : <p>From <code>{x.url}</code>, at <code>{x.commit.slice(0, 12)}</code></p>}
           </div>
           <OnOff name="On" about="Off, it stops and its tools go. What it keeps stays, unless it says otherwise above." on={x.on} disabled={busy} turn={(on) => void change(on ? "on" : "off")} />
           {x.settings.map((s) => <Setting key={s.field.key} s={s} save={(key, value) => send(at + "/settings", { set: { [key]: value } })} />)}
@@ -167,7 +170,7 @@ function Extension({ x, load }: { x: ExtensionRow; load: () => Promise<void> }):
           {x.allows.length === 0 ? null : <Allowed x={x} revoke={(a) => void send(at + "/revoke", { for: a.for, scope: a.scope }).then(setWhy)} />}
           {why === "" ? null : <FieldError className="wrap-anywhere">{why}</FieldError>}
           <div className="flex flex-wrap items-center gap-2">
-            {x.shipped ? null : <Button variant="secondary" size="sm" disabled={busy} onClick={() => void change("update", x.name + " is updated.")}>Update</Button>}
+            {x.shipped && x.dev === null ? null : <Button variant="secondary" size="sm" disabled={busy} onClick={() => void change("update", x.name + " is updated.")}>Update</Button>}
             <Ask title={x.shipped ? "Delete all " + x.name + " keeps?" : "Remove " + x.name + "?"} about={"Its settings, its saved secrets and all the data it keeps are deleted, and can't be brought back. " + (x.shipped ? "It is off then." : "To keep them, turn it off instead.")} verb={x.shipped ? "Delete" : "Remove"} yes={() => void change("remove", x.name + (x.shipped ? " is off, and all it kept is deleted." : " is removed."))}>
               <Button variant="destructive" size="sm" disabled={busy}>{x.shipped ? "Delete its data" : "Remove"}</Button>
             </Ask>

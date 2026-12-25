@@ -17,9 +17,9 @@ function run(cmd: string[], cwd = ROOT): void {
   }
 }
 
-function pack(id: string, to: string): string {
-  const [dir, file] = [path.join(to, id), path.join(to, "extension." + id + ".tgz")];
-  fs.cpSync(path.join(ROOT, "extensions", id), dir, { recursive: true, filter: (from) => path.basename(from) !== "node_modules" });
+function pack(from: string, name: string, to: string): string {
+  const [dir, file] = [path.join(to, name), path.join(to, name + ".tgz")];
+  fs.cpSync(path.join(ROOT, from), dir, { recursive: true, filter: (from) => path.basename(from) !== "node_modules" });
   if (fs.existsSync(path.join(dir, "bun.lock"))) {
     run(["bun", "install", "--production", "--frozen-lockfile", "--ignore-scripts", "--os=" + (system === "windows" ? "win32" : system), "--cpu=" + cpu], dir);
   }
@@ -30,7 +30,7 @@ function pack(id: string, to: string): string {
 const packs = fs.mkdtempSync(path.join(os.tmpdir(), "monland-build-"));
 try {
   run(["bun", "run", "ui"]);
-  run(["bun", "build", "--compile", "--target=" + target, "ops/cli.ts", ...fs.readdirSync(path.join(ROOT, "extensions")).map((id) => pack(id, packs)), "--outfile", out]);
+  run(["bun", "build", "--compile", "--target=" + target, "ops/cli.ts", ...fs.readdirSync(path.join(ROOT, "extensions")).map((id) => pack("extensions/" + id, "extension." + id, packs)), pack("core/extensions/template", "template", packs), "--outfile", out]);
 } finally {
   fs.rmSync(packs, { recursive: true, force: true });
 }

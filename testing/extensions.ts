@@ -21,8 +21,8 @@ export function example(id: string, change: (manifest: Raw) => void = () => {}):
 
 export function built(...dirs: string[]): string {
   const to = fs.mkdtempSync(path.join(os.tmpdir(), "built-"));
-  const packs = dirs.map((dir) => {
-    const pack = path.join(to, "extension." + path.basename(dir) + ".tgz");
+  const packs = [...dirs.map((dir) => ["extension." + path.basename(dir), dir]), ["template", path.join(ROOT, "core/extensions/template")]].map(([name, dir]) => {
+    const pack = path.join(to, name + ".tgz");
     Bun.spawnSync(["tar", "-czf", pack, "-C", dir, "."]);
     return pack;
   });

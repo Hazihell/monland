@@ -43,6 +43,8 @@ const PING_MS  = 20e3;
 const QUIET    = 2;
 const STOP_MS  = 5e3;
 const UP_MS    = 30e3;
+// shorter than UP_MS, so a call that waits meanwhile still gets its answer
+const TRIED_MS = 10e3;
 
 const LAST_MS  = 200;
 
@@ -105,6 +107,23 @@ export namespace Programs {
       await run.ended;
       clearTimeout(timer);
     }
+  }
+
+  // of one just started: why it didn't come up; null: it did
+  export async function came_up(p: Program): Promise<string | null> {
+    const till = Date.now() + TRIED_MS;
+    while (p.phase.$ === "starting") {
+      if (Date.now() >= till) {
+        return "wasn't ready within " + TRIED_MS / 1e3 + " s";
+      }
+      await turned(p, till);
+    }
+    return p.phase.$ === "down" ? p.phase.why : null;
+  }
+
+  export function masked(p: Program, text: string): string {
+    const run = p.phase.$ === "up" || p.phase.$ === "starting" ? p.phase.run : null;
+    return run === null ? text : hidden(run, text);
   }
 
   export function tell(p: Program, msg: ToExtension): void {
@@ -215,7 +234,7 @@ function launch(p: Program, main: string, settings: Record<string, Value>): Run 
       held += said.length;
       setTimeout(() => {
         held -= said.length;
-        const shown = [...run.secrets].sort((a, b) => b.length - a.length).reduce((text, secret) => text.replaceAll(secret, "***"), said);
+        const shown = hidden(run, said);
         tail = (tail + "\n" + shown).slice(-TAIL);
         note(p.ext, shown);
       }, LOG_MS);
@@ -271,6 +290,10 @@ function keep(run: Run, secret: unknown): void {
   }
 }
 
+function hidden(run: Run, text: string): string {
+  return [...run.secrets].sort((a, b) => b.length - a.length).reduce((shown, secret) => shown.replaceAll(secret, "***"), text);
+}
+
 function down(p: Program, main: string, why: string): void {
   note(p.ext, "It " + why);
   const wait = Math.min(AGAIN_MOST, AGAIN_MS * 2 ** p.ends);
@@ -293,17 +316,21 @@ async function up(p: Program, stop: AbortSignal): Promise<Run | string> {
     if (Date.now() >= till) {
       return "The extension " + p.ext.id + " isn't running" + (p.phase.$ === "down" ? ": it " + p.phase.why : " yet") + ". Monland goes on trying to start it.";
     }
-    const { promise, resolve } = Promise.withResolvers<null>();
-    const wake = () => resolve(null);
-    const timer = setTimeout(wake, till - Date.now());
-    p.waits.add(wake);
-    stop.addEventListener("abort", wake, { once: true });
-    await promise;
-    stop.removeEventListener("abort", wake);
-    p.waits.delete(wake);
-    clearTimeout(timer);
+    await turned(p, till, stop);
   }
   return p.phase.run;
+}
+
+async function turned(p: Program, till: number, stop?: AbortSignal): Promise<void> {
+  const { promise, resolve } = Promise.withResolvers<null>();
+  const wake = () => resolve(null);
+  const timer = setTimeout(wake, till - Date.now());
+  p.waits.add(wake);
+  stop?.addEventListener("abort", wake, { once: true });
+  await promise;
+  stop?.removeEventListener("abort", wake);
+  p.waits.delete(wake);
+  clearTimeout(timer);
 }
 
 async function asked(p: Program, run: Run, tool: ExtensionTool, input: Record<string, unknown>, by: { mon: MonId; submon?: SubmonId; folders: string[] }, stop: AbortSignal): Promise<Out | null> {
