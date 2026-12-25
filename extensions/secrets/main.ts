@@ -42,7 +42,7 @@ async function show(job: Job, wrong?: string): Promise<void> {
   const { ok, why } = await request({ $: "card", mon: job.mon, card: { key: job.key, title: job.title, waits: true, blocks: [
     { $: "text", text: job.why },
     { $: "inputs", fields: job.secrets.map(field) },
-    { $: "text", text: wrong ?? "Saved to a private file on the server's computer, not in the chat. The mon gets the file's path to use in its commands. Deleted after 24 hours." },
+    { $: "text", text: wrong ?? "One line each: a key of several lines doesn't fit. Saved to a private file on the server's computer, not in the chat. The mon gets the file's path to use in its commands. Deleted after 24 hours." },
     { $: "buttons", buttons: [{ action: "save", label: "Save", look: "main" }, { action: "no", label: "Decline", look: "plain" }] },
   ] } });
   if (!ok) {

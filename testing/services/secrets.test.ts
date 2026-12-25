@@ -4,7 +4,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 import type { Card, FromExtension, ToExtension, Value } from "../../protocol/extension.ts";
 import { mon_id, submon_id } from "../ids.ts";
-import { ROOT } from "../rig.ts";
+import { ROOT, until } from "../rig.ts";
 
 const MAIN = path.join(ROOT, "extensions/secrets/main.ts");
 const PSK = " gr3en/heron+'7\"ç ";
@@ -89,7 +89,7 @@ test("what the user saves is in a file only they can read, and only its path is 
 
 test("a decline saves nothing, and a press after it does nothing", async () => {
   const data = folder();
-  const x = up(data);
+  const x = up(data, "tell");
   const card = await x.asked();
   const msg = await x.press(card, "no", { VPN_PSK: PSK }, "tell");
   expect(msg.text).toContain("the user declined");
@@ -205,3 +205,12 @@ test("a broken file of waiting cards doesn't stop it", async () => {
   fs.writeFileSync(path.join(data, "waiting.json"), "[{");
   expect((await up(data).call(["VPN_PSK"])).fail).toBe(false);
 });
+
+test("a file goes after its day while it runs too", async () => {
+  const data = folder();
+  const dir = path.join(data, "nobackup", Date.now() - DAY + 5000 + "-abc");
+  fs.mkdirSync(dir, { recursive: true });
+  await up(data).comes("ready");
+  expect(fs.existsSync(dir)).toBe(true);
+  await until("it gone", () => !fs.existsSync(dir), 75000);
+}, 80000);

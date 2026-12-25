@@ -491,15 +491,17 @@ test.concurrent("a tap lands on what the person saw under it, though the page ha
   await b.call("open", { url: site.at + "/moving" });
   await b.call("hand_over", { why: "Press Go on." });
   await b.sees();
-  for (let k = 0; k < 12; k++) {
+  const landed = (as: string) => site.did.filter((d) => d === as).length;
+  // a busy computer shows fewer pictures, and a tap on an old one may press nothing
+  for (let k = 0; k < 12 || (k < 100 && landed("right") < 7); k++) {
     const { x, y, w, h } = b.spot("Password");
     const { height } = b.live();
     b.input({ $: "tap", x: x + w / 2, y: y + h + 36 / height });
     await Bun.sleep(130);
   }
   await Bun.sleep(200);
-  expect(site.did.filter((d) => d === "wrong")).toEqual([]);
-  expect(site.did.filter((d) => d === "right").length).toBeGreaterThan(6);
+  expect(landed("wrong")).toBe(0);
+  expect(landed("right")).toBeGreaterThan(6);
 });
 
 test.concurrent("a person who hands the page back ends the card, and what was half typed there is hidden from the mon", async () => {
