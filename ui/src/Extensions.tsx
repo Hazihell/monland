@@ -160,7 +160,7 @@ function Extension({ x, load }: { x: ExtensionRow; load: () => Promise<void> }):
             {x.about === "" ? null : <p className="text-foreground">{x.about}</p>}
             {x.shipped ? <p>Comes with Monland, which updates it.</p> : <p>From <code>{x.url}</code>, at <code>{x.commit.slice(0, 12)}</code></p>}
           </div>
-          <OnOff name="On" about="Off, it stops and its tools go. Its settings, secrets and data stay." on={x.on} disabled={busy} turn={(on) => void change(on ? "on" : "off")} />
+          <OnOff name="On" about="Off, it stops and its tools go. What it keeps stays, unless it says otherwise above." on={x.on} disabled={busy} turn={(on) => void change(on ? "on" : "off")} />
           {x.settings.map((s) => <Setting key={s.field.key} s={s} save={(key, value) => send(at + "/settings", { set: { [key]: value } })} />)}
           {x.tools.length === 0 ? null : <Tools x={x} />}
           {x.saved.length === 0 ? null : <Saved x={x} forget={(name) => void send(at + "/forget", { name }).then(setWhy)} />}
