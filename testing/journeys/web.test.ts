@@ -61,6 +61,7 @@ const SIGNING = ["body", "svg", "h1", "p", "input[name=code]", "button"];
 // each thing on a sign-in page: how it looks, and where it is
 async function signing(page: Page): Promise<Array<{ of: string; look: string[]; left: number; at: number[] }>> {
   await page.getByRole("button").waitFor();
+  await page.locator("input[name=code]:focus").waitFor();
   await page.evaluate(async () => {
     await document.fonts.ready;
     await Promise.all(document.getAnimations().map((a) => a.finished));

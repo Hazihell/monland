@@ -440,6 +440,65 @@ test("a live picture is asked for as a page wants one, newer than the one it has
   expect((await request("POST", at + "/input", { frame, inputs: [{ $: "tap", x: 2, y: 0 }] })).status).toBe(400);
 });
 
+test("a screen that asks for a few pictures at once gets another one for each", async () => {
+  await installed("fast");
+  await says("fast", { $: "card", mon: "m", card: { key: "p", title: "Page", blocks: [{ $: "live", width: 4, height: 3, takes: ["text"] }] } });
+  const at = "/api/extensions/fast/cards/p";
+  const picture = async (screen: string) => {
+    const got = await request("GET", at + "/picture?screen=" + screen);
+    return { frame: got.headers.get("x-frame") ?? "", shows: (await got.text()).split("picture ")[1] };
+  };
+  const { frame } = await picture("phone");
+  const [second, third, other] = [picture("phone"), picture("phone"), picture("desk")];
+  expect(await other).toEqual({ frame, shows: "" });
+  const types = (text: string) => post(at + "/input", { frame, inputs: [{ $: "text", text }] });
+  await types("a");
+  expect((await second).shows).toBe("a on 1;");
+  expect(await Promise.race([third, Bun.sleep(200).then(() => "waits")])).toBe("waits");
+  await types("b");
+  expect((await third).shows).toBe("a on 1;b on 1;");
+});
+
+test("a picture is given to a screen whatever its number, counted from 0 or again from 1 too", async () => {
+  await installed("counts");
+  await says("counts", { $: "card", mon: "m", card: { key: "p", title: "Page", blocks: [{ $: "live", width: 4, height: 3, takes: [] }] } });
+  const seen: string[] = [];
+  for (const n of [0, 7, 1]) {
+    await call("counts__say", { line: JSON.stringify({ $: "frame", card: "p", n, type: "image/png", data: "" }), waits: false });
+    await Bun.sleep(200);
+    const got = await Promise.race([request("GET", "/api/extensions/counts/cards/p/picture?screen=phone&has=" + (seen.at(-1) ?? "")), Bun.sleep(1000)]);
+    seen.push(got?.headers.get("x-frame") ?? "waits");
+  }
+  expect(seen.map((x) => x.split(".")[1])).toEqual(["0", "7", "1"]);
+});
+
+test("what a screen sends without waiting for an answer is done once and in the order it was, and nothing that comes after a newer one, or whose turn never came", async () => {
+  await installed("order");
+  await says("order", { $: "card", mon: "m", card: { key: "p", title: "Page", blocks: [{ $: "live", width: 4, height: 3, takes: ["text"] }] } });
+  const at = "/api/extensions/order/cards/p";
+  const frame = (await request("GET", at + "/picture")).headers.get("x-frame") ?? "";
+  const screen = crypto.randomUUID();
+  const sends = (no: number, after?: number) => post(at + "/input", { frame, inputs: [{ $: "text", text: String(no) }], once: { screen, no, after } });
+  const waits = async (...all: Promise<object>[]) => expect(await Promise.race([Promise.any(all), Bun.sleep(200).then(() => "waits")])).toBe("waits");
+
+  const early = [sends(3, 2), sends(2, 1), sends(2, 1)];
+  await waits(...early);
+  expect(await Promise.all([sends(1), ...early])).toEqual([{}, {}, {}, {}]);
+
+  const after_a_lost_one = sends(5, 4);
+  await waits(after_a_lost_one);
+  await Promise.all([sends(6), after_a_lost_one, sends(4, 3)]);
+
+  const after_a_refused_one = sends(8, 7);
+  expect(await post(at + "/input", { frame, inputs: [{ $: "tap", x: 0, y: 0 }], once: { screen, no: 7 } })).toEqual({ error: "This picture takes no tap." });
+  await waits(after_a_refused_one);
+  await Promise.all([sends(9), after_a_refused_one]);
+
+  const texts = () => Array.from(kept(DIR, "order", "did").matchAll(/"text":"(\w+)"/g), ([, text]) => text);
+  await until("the last text", () => texts().includes("9"));
+  expect(texts()).toEqual(["1", "2", "3", "6", "9"]);
+});
+
 test("a change of an extension that was removed meanwhile changes nothing, not even one installed anew", async () => {
   const dir = await installed("twice");
   await says("twice", { $: "save", name: "s", value: "secret", guarded: false });

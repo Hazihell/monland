@@ -9,14 +9,17 @@ import type { Send } from "./process.ts";
 
 type Said = Extract<FromExtension, { $: "frame" }>;
 
-type Frame = Pick<Said, "n" | "type"> & { bytes: Uint8Array<ArrayBuffer> };
+type Frame = Pick<Said, "n" | "type"> & { at: number; bytes: Uint8Array<ArrayBuffer> };
 
-type Open = { no: number; since: number; extension: ExtensionId; mon: MonId; card: Card; send: Send; frame: Frame | null; asked: boolean; waits: Set<() => void>; taken: Map<string, number> };
+type Open = { no: number; since: number; extension: ExtensionId; mon: MonId; card: Card; send: Send; frame: Frame | null; asked: boolean; waits: Set<Wait>; given: Map<string, number>; taken: Map<string, number>; turns: Set<() => void> };
+
+type Wait = { screen: string; wake: () => void };
 
 const MOST = 10;
 const SIZE = 64 * 2 ** 10;
 
 const HELD = 25e3;
+const SPARE = 1000;
 
 const SOON = 100;
 
@@ -45,7 +48,7 @@ export namespace Cards {
       return "It has " + MOST + " cards open in this chat already.";
     }
     const since = waited ? was.since : Date.now();
-    OPEN.set(key(extension, card.key), was === undefined ? { no: ++OPENED, since, extension, mon, card, send, frame: null, asked: false, waits: new Set(), taken: new Map() } : Object.assign(was, { since, mon, card }));
+    OPEN.set(key(extension, card.key), was === undefined ? { no: ++OPENED, since, extension, mon, card, send, frame: null, asked: false, waits: new Set(), given: new Map(), taken: new Map(), turns: new Set() } : Object.assign(was, { since, mon, card }));
     change_soon(tools);
     if (card.waits && !waited) {
       Push.notify(Owner.open(), card.title, { title: extension, url: "/m/" + mon, tag: "card-" + key(extension, card.key) });
@@ -57,7 +60,8 @@ export namespace Cards {
     const gone = [...OPEN].filter(([, o]) => o.extension === extension && (only === undefined || o.card.key === only));
     for (const [at, o] of gone) {
       OPEN.delete(at);
-      o.waits.forEach((wake) => wake());
+      o.waits.forEach(({ wake }) => wake());
+      o.turns.forEach((wake) => wake());
     }
     if (gone.length > 0) {
       change_soon(tools);
@@ -67,9 +71,14 @@ export namespace Cards {
   export function frame(extension: ExtensionId, { card, n, type, data }: Said): void {
     const open = OPEN.get(key(extension, card));
     if (open !== undefined) {
-      open.frame = { n, type, bytes: new Uint8Array(Buffer.from(data, "base64")) };
+      open.frame = { n, at: (open.frame?.at ?? 0) + 1, type, bytes: new Uint8Array(Buffer.from(data, "base64")) };
       open.asked = false;
-      open.waits.forEach((wake) => wake());
+      const first = new Map([...open.waits].toReversed().map((wait) => [wait.screen, wait]));
+      first.forEach((wait) => {
+        open.waits.delete(wait);
+        wait.wake();
+      });
+      ask(open);
     }
   }
 
@@ -94,14 +103,21 @@ export namespace Cards {
     return null;
   }
 
-  export function input(extension: string, card: string, { frame, inputs, once }: z.infer<typeof INPUTS>): string | null {
+  export async function input(extension: string, card: string, { frame, inputs, once }: z.infer<typeof INPUTS>, signal: AbortSignal): Promise<string | null> {
     const open = OPEN.get(key(extension, card));
     const live = open?.card.blocks.find((b) => b.$ === "live");
     const [no, n] = frame.split(".").map(Number);
     if (open === undefined || live === undefined || no !== open.no || !Number.isInteger(n)) {
       return "This picture is gone.";
     }
-    if (once !== undefined && once.no <= (open.taken.get(once.screen) ?? 0)) {
+    const taken = () => open.taken.get(once?.screen ?? "") ?? 0;
+    while (once?.after !== undefined && once.after > taken()) {
+      await woken(open.turns, signal);
+      if (signal.aborted || OPEN.get(key(extension, card)) !== open) {
+        return "This picture is gone.";
+      }
+    }
+    if (once !== undefined && once.no <= taken()) {
       return null;
     }
     const wrong = inputs.find((x) => !live.takes.includes(x.$));
@@ -110,33 +126,55 @@ export namespace Cards {
     }
     once === undefined || open.taken.set(once.screen, once.no);
     open.send({ $: "input", card, n, inputs }, inputs.flatMap((x) => (x.$ === "text" ? [x.text] : [])));
+    open.turns.forEach((wake) => wake());
     return null;
   }
 
-  export async function picture(extension: string, card: string, has: string, signal: AbortSignal): Promise<Response> {
+  // a screen may ask for its next few pictures at once: no two of them get the same one
+  export async function picture(extension: string, card: string, { has, screen, spare }: { has: string; screen: string; spare: boolean }, signal: AbortSignal): Promise<Response> {
     const open = OPEN.get(key(extension, card));
     if (open === undefined || !open.card.blocks.some((b) => b.$ === "live")) {
       return Response.json({ error: "This card is gone." }, { status: 404 });
     }
-    if (open.frame === null || shown(open, open.frame) === has) {
+    const began = Date.now();
+    const fresh = () => (open.frame !== null && open.frame.at > (open.given.get(screen) ?? 0) && shown(open, open.frame) !== has ? open.frame : null);
+    if (fresh() === null) {
       const { promise, resolve } = Promise.withResolvers<null>();
-      const wake = () => resolve(null);
-      const timer = setTimeout(wake, HELD);
-      open.waits.add(wake);
-      signal.addEventListener("abort", wake, { once: true });
-      if (!open.asked) {
-        open.asked = true;
-        open.send({ $: "next", card });
-      }
+      const wait = { screen, wake: () => resolve(null) };
+      const timer = setTimeout(wait.wake, spare ? SPARE : HELD);
+      open.waits.add(wait);
+      signal.addEventListener("abort", wait.wake, { once: true });
+      ask(open);
       await promise;
-      open.waits.delete(wake);
+      open.waits.delete(wait);
       open.asked = open.asked && open.waits.size > 0;
       clearTimeout(timer);
     }
-    const now = open.frame;
-    return now === null || shown(open, now) === has ? new Response(null, { status: 204 }) : new Response(now.bytes, { headers: { "content-type": now.type, "cache-control": "no-store", "x-frame": shown(open, now) } });
+    const now = signal.aborted ? null : fresh();
+    const waited = String(Date.now() - began);
+    if (now === null) {
+      return new Response(null, { status: 204, headers: { "x-waited": waited } });
+    }
+    open.given.set(screen, now.at);
+    return new Response(now.bytes, { headers: { "content-type": now.type, "cache-control": "no-store", "x-frame": shown(open, now), "x-waited": waited } });
   }
 
+}
+
+function ask(open: Open): void {
+  if (!open.asked && open.waits.size > 0) {
+    open.asked = true;
+    open.send({ $: "next", card: open.card.key });
+  }
+}
+
+async function woken(turns: Set<() => void>, signal: AbortSignal): Promise<void> {
+  const { promise, resolve } = Promise.withResolvers<undefined>();
+  const wake = () => resolve(undefined);
+  turns.add(wake);
+  signal.addEventListener("abort", wake, { once: true });
+  await promise;
+  turns.delete(wake);
 }
 
 function change_soon(tools: Tools): void {
@@ -147,7 +185,7 @@ function change_soon(tools: Tools): void {
 }
 
 function shown(open: Open, frame: Frame): string {
-  return open.no + "." + frame.n;
+  return open.no + "." + frame.n + "." + frame.at;
 }
 
 function key(extension: string, card: string): string {

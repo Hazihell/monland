@@ -851,6 +851,8 @@ test.concurrent("a page that crashes while a person has it is loaded again on th
   await until("the card to say so", () => JSON.stringify(b.card()).includes("The page was opened again, so what was typed before is gone."));
   expect(b.card().key).toBe(key);
   await until("its new fields", () => b.live().spots.some((s) => s.label === "Password" && s.key !== old));
+  // a field newer than the picture the person saw takes nothing from them
+  await b.whole();
   await b.says_nowhere();
   expect(b.live().run).toBeUndefined();
   b.input(...letters("1", old, "ter2"));
