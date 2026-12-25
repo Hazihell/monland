@@ -399,8 +399,19 @@ export class Browser {
     void this.p.stdin.flush();
   }
 
+  private reply(msg: ToExtension): void {
+    try {
+      this.send(msg);
+    } catch (err) {
+      // it asked as it ended
+      if ((err as NodeJS.ErrnoException).code !== "EPIPE") {
+        throw err;
+      }
+    }
+  }
+
   private took(msg: FromExtension): void {
-    const answer = (id: string, more: { ok: boolean; value?: string; why?: string }) => this.send({ $: "answer", id, ...more });
+    const answer = (id: string, more: { ok: boolean; value?: string; why?: string }) => this.reply({ $: "answer", id, ...more });
     switch (msg.$) {
       case "result":
         this.heard.push(JSON.stringify(msg.out));
@@ -436,7 +447,7 @@ export class Browser {
       case "frame":
         this.frames.set(msg.card, msg.n);
         this.picture = msg.data;
-        this.send({ $: "next", card: msg.card });
+        this.reply({ $: "next", card: msg.card });
     }
   }
 
