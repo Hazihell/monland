@@ -33,7 +33,7 @@ export async function aimed(tab: Tab, at: Point, to: Gesture, now_at: NowAt): Pr
     if (child === null) {
       return { frame, base, at: out_of(base, here) };
     }
-    if (child.bent && child.frame?.session !== frame.session && to !== "scroll") {
+    if (child.bent && to !== "scroll") {
       return null;
     }
     at = into(child.box, here);
@@ -82,9 +82,10 @@ async function child_at(tab: Tab, { id, session }: Frame, { x, y }: Point): Prom
   }
   const { backendNodeId } = await send(session, "DOM.getFrameOwner", { frameId: at });
   const { content: [left, top, right, , , bottom], border, width, height } = (await send(session, "DOM.getBoxModel", { backendNodeId })).model;
-  const scale = scale_of(border, width, height);
+  const [scale, inner] = [scale_of(border, width, height), frames.get(at)];
+  const bent = scale === null && inner?.session !== session;
   const on_edge = x < left || y < top || x >= right || y >= bottom;
-  return on_edge && scale !== null ? null : { frame: frames.get(at), box: { x: left, y: top, scale: scale ?? (border[2] - border[0]) / width }, bent: scale === null };
+  return on_edge && !bent ? null : { frame: inner, box: { x: left, y: top, scale: scale ?? (border[2] - border[0]) / width }, bent };
 }
 
 // null for a box that is turned, skewed, mirrored or stretched. Chrome gives its width and

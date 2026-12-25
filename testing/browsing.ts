@@ -60,6 +60,7 @@ const SEEN_AS: Record<string, (src: string) => string> = {
   "tall and small": (src) => FRAMED(src, "position:absolute;left:10px;top:100px;width:358.4px;height:2300.5px;transform:scale(.8);transform-origin:0 0") + "<script>scrollTo(0,1000)</script>",
   stretched: (src) => FRAMED(src, AT + "transform:scaleY(.7)"),
   turned: (src) => FRAMED(src, AT + "transform:rotate(180deg)"),
+  "on its side": (src) => FRAMED(src, AT + "transform:rotate(90deg)"),
   tilted: (src) => FRAMED(src, AT + "transform:rotate(8deg)"),
   skewed: (src) => FRAMED(src, AT + "transform:skewX(20deg)"),
   mirrored: (src) => FRAMED(src, AT + "transform:scaleX(-1)"),
@@ -237,7 +238,7 @@ export function pages() {
         case "/gone": return new Response(null, { status: 404 });
         case "/around": {
           const [seen_as, inner] = [url.searchParams.get("frame") ?? "", url.searchParams.get("of") ?? "/within"];
-          return PAGE("Around", SAYS("page") + "<label style='position:fixed;top:0'>Password<input type=password></label>" + SEEN_AS[seen_as]("http://localhost:" + server.port + inner));
+          return PAGE("Around", SAYS("page") + "<label style='position:fixed;top:0'>Password<input type=password></label>" + SEEN_AS[seen_as](new URL(inner, "http://localhost:" + server.port).href));
         }
         case "/parting": return PAGE("Parting", SAYS("frame") + "<script>on" + url.searchParams.get("on") + "=({buttons})=>buttons&&parent.postMessage('bye','*');fetch('/did?tap=drawn')</script>");
         case "/button": return PAGE("Button", "<button style='height:200px' onclick=\"fetch('/did?tap=pressed')\">Go on</button>");

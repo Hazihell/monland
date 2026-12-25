@@ -1336,7 +1336,7 @@ test.concurrent("a tap in another site's frame that is tall and no whole number 
 test.concurrent("a tap in another site's frame that is stretched, turned, skewed or mirrored presses nothing, and what is typed then goes nowhere", async () => {
   await using b = await isolated();
   const site = pages();
-  for (const frame of ["stretched", "turned", "tilted", "skewed", "mirrored"]) {
+  for (const frame of ["stretched", "turned", "on its side", "tilted", "skewed", "mirrored"]) {
     await around(b, site, frame);
     await b.types("Password", "a");
     site.did.length = 0;
@@ -1349,6 +1349,21 @@ test.concurrent("a tap in another site's frame that is stretched, turned, skewed
   b.input({ $: "scroll", ...at(230, 320), dx: 0, dy: 0.1 });
   await until("the scroll of the frame", () => site.did[0]?.startsWith("frame scrolled to"));
 }, 40e3);
+
+test.concurrent("a tap in a frame of the page's own site lands on what the person sees there, however it is turned", async () => {
+  await using b = await isolated();
+  const site = pages();
+  const cases = [["stretched", "frame 70x62"], ["turned", "frame 190x160"], ["on its side", "frame 90x180"], ["mirrored", "frame 190x80"]] as const;
+  const did: string[][] = [];
+  for (const [frame] of cases) {
+    await around(b, site, frame, site.at + "/within");
+    site.did.length = 0;
+    b.input({ $: "tap", ...at(170, 280) });
+    await until("the tap " + frame, () => site.did.some((d) => d.startsWith("up")));
+    did.push([frame, ...site.did]);
+  }
+  expect(did).toEqual(cases.map(([frame, lands]) => [frame, "down " + lands, "up " + lands]));
+}, 30e3);
 
 test.concurrent("another site's frame that goes away at the tap or drag in it holds up nothing that comes next", async () => {
   await using b = await isolated();
