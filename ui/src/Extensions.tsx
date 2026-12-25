@@ -160,7 +160,7 @@ function Extension({ x, load }: { x: ExtensionRow; load: () => Promise<void> }):
             {x.about === "" ? null : <p className="text-foreground">{x.about}</p>}
             {x.shipped ? <p>Comes with Monland, which updates it.</p> : <p>From <code>{x.url}</code>, at <code>{x.commit.slice(0, 12)}</code></p>}
           </div>
-          <OnOff name="On" about="Off, it stops and its tools go. Its settings, secrets and data stay." on={x.on} disabled={busy} turn={(on) => void change(on ? "on" : "off")} />
+          <OnOff name="On" about="Off, it stops and its tools go. What it keeps stays, unless it says otherwise above." on={x.on} disabled={busy} turn={(on) => void change(on ? "on" : "off")} />
           {x.settings.map((s) => <Setting key={s.field.key} s={s} save={(key, value) => send(at + "/settings", { set: { [key]: value } })} />)}
           {x.tools.length === 0 ? null : <Tools x={x} />}
           {x.saved.length === 0 ? null : <Saved x={x} forget={(name) => void send(at + "/forget", { name }).then(setWhy)} />}
@@ -168,7 +168,7 @@ function Extension({ x, load }: { x: ExtensionRow; load: () => Promise<void> }):
           {why === "" ? null : <FieldError className="wrap-anywhere">{why}</FieldError>}
           <div className="flex flex-wrap items-center gap-2">
             {x.shipped ? null : <Button variant="secondary" size="sm" disabled={busy} onClick={() => void change("update", x.name + " is updated.")}>Update</Button>}
-            <Ask title={x.shipped ? "Delete all " + x.name + " keeps?" : "Remove " + x.name + "?"} about={"Its settings, its saved secrets and all the data it keeps are deleted, and can't be brought back. " + (x.shipped ? "It is off then. To keep them, only turn it off." : "To keep them, turn it off instead.")} verb={x.shipped ? "Delete" : "Remove"} yes={() => void change("remove", x.name + (x.shipped ? " is off, and all it kept is deleted." : " is removed."))}>
+            <Ask title={x.shipped ? "Delete all " + x.name + " keeps?" : "Remove " + x.name + "?"} about={"Its settings, its saved secrets and all the data it keeps are deleted, and can't be brought back. " + (x.shipped ? "It is off then." : "To keep them, turn it off instead.")} verb={x.shipped ? "Delete" : "Remove"} yes={() => void change("remove", x.name + (x.shipped ? " is off, and all it kept is deleted." : " is removed."))}>
               <Button variant="destructive" size="sm" disabled={busy}>{x.shipped ? "Delete its data" : "Remove"}</Button>
             </Ask>
             {busy ? <Spinner className="text-muted-foreground" /> : null}

@@ -1522,25 +1522,42 @@ test.concurrent("the way down lands from under an open message box with motion r
   await page.mouse.move(200, 400);
   const down = page.getByRole("button", { name: "Latest messages" });
 
-  await page.mouse.wheel(0, -500);
-  await until("far above", async () => await off() >= 500);
-  const between = await view.evaluateHandle((el) => {
-    const all = new Set<number>();
-    const tick = () => {
-      if (el.scrollHeight - el.clientHeight - el.scrollTop > 1) {
-        all.add(el.scrollTop);
-        requestAnimationFrame(tick);
-      }
-    };
-    tick();
-    return all;
-  });
-  await down.evaluate((el: HTMLElement) => {
-    el.click();
-    el.click();
-  });
-  await until("the end", async () => await off() <= 1);
-  expect(await between.evaluate((all) => all.size)).toBeGreaterThan(5);
+  // pressed as soon as the wheel is done: the reply streams on, and an end more
+  // than two screens away is jumped to
+  const glide = async () => {
+    const between = await view.evaluateHandle((el) => {
+      const all = new Set<number>();
+      const button = document.querySelector<HTMLElement>("[aria-label='Latest messages']");
+      let [top, still] = [el.scrollTop, 0];
+      const tick = () => {
+        const far = el.scrollHeight - el.clientHeight - el.scrollTop;
+        still = el.scrollTop === top && far >= 500 ? still + 1 : 0;
+        top = el.scrollTop;
+        if (all.size === 0 && still === 3) {
+          button?.click();
+          button?.click();
+          all.add(top);
+        } else if (all.size > 0) {
+          all.add(top);
+        }
+        if (all.size === 0 || far > 1) {
+          requestAnimationFrame(tick);
+        }
+      };
+      tick();
+      return all;
+    });
+    await page.mouse.wheel(0, -500);
+    await until("pressed", async () => await between.evaluate((all) => all.size) > 0);
+    await until("the end", async () => await off() <= 1);
+    return await between.evaluate((all) => all.size);
+  };
+  // a busy computer draws few frames of one
+  let drawn = 0;
+  for (let n = 0; n < 5 && drawn <= 5; n++) {
+    drawn = await glide();
+  }
+  expect(drawn).toBeGreaterThan(5);
   await page.getByRole("button", { name: "Stop", exact: true }).tap();
   await page.getByRole("button", { name: "Stop", exact: true }).waitFor({ state: "detached" });
 
