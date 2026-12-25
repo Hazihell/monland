@@ -73,17 +73,21 @@ export function state(shown: Shown): string[] {
 
 export async function after(owner: Owner, before: Shown | null, wait: number): Promise<Shown | null> {
   const began = Date.now();
-  let [now, since]: [Shown | null, number] = [null, began];
+  const asks = () => [...owner.tab?.asks.values() ?? []].some((at) => at >= (before?.at ?? began));
+  let [now, since, asked]: [Shown | null, number, number] = [null, began, 0];
   for (;;) {
+    const asking = asks();
     const next = await shown(owner);
+    asked = asking || asks() ? Date.now() : asked;
     since = still(next) === still(now) && next?.top === now?.top ? since : Date.now();
     now = next;
     const took = Date.now() - began;
     const blank_for = before === null && now !== null ? Date.now() - now.seen.came_at : took;
     const [left, moved] = [now?.top !== before?.top, still(now) !== still(before)];
     const drawn = now !== null && !now.blank && (waited_for(now.seen, began) || Date.now() - since > STANDS_MS);
-    const [there, asks] = [blank_for > (now !== null && now.seen.status >= 400 ? STANDS_MS : COMES_MS) || drawn, [...owner.tab?.asks.values() ?? []].some((at) => at >= (before?.at ?? began))];
-    if (owner.tab === null || (there && (left || took > MOVES_MS || (Date.now() - since >= CALM_MS && !asks && (moved || took >= wait || Downloads.began(owner, before?.at ?? began)))))) {
+    const there = blank_for > (now !== null && now.seen.status >= 400 ? STANDS_MS : COMES_MS) || drawn;
+    const calm_since_answer = now !== null && now.at - asked >= CALM_MS;
+    if (owner.tab === null || (there && (left || took > MOVES_MS || (Date.now() - since >= CALM_MS && calm_since_answer && (moved || took >= wait || Downloads.began(owner, before?.at ?? began)))))) {
       return now;
     }
     await Bun.sleep(LOOKS_MS);

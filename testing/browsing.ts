@@ -35,7 +35,7 @@ const STORE = "<style>.off{display:none}</style><header><p>Skip to the content</
   + "<aside>" + Array.from({ length: 40 }, (_, k) => "<label><input type=checkbox>Brand " + k + "</label>").join("") + "</aside>"
   + "<main><p id=chosen></p><button id=sort>Cheapest first</button><button id=turn>Turn around</button><button id=next>Page 2</button><p id=state></p><ul id=list>" + [1, 2, 3].map((k) => "<li>Lamp " + k + "</li>").join("") + "</ul>" + "<p class=clock></p>".repeat(4) + "<div id=block style='cursor:pointer' onclick='1'>All of the talk <a href=#talk>Talk (25)</a> and much more talk around it</div><ul><li>Our talk of the week <button><svg width=20 height=20></svg></button></li></ul></main>"
   + "<iframe src='/widget' class=off></iframe><div id=shadow></div><script>"
-  + "const put=async(by)=>{list.innerHTML=(await(await fetch('/lamps?by='+by)).json()).map(x=>'<li>'+x+'</li>').join('');state.textContent=''};"
+  + "const put=async(by)=>{const lamps=await(await fetch('/lamps?by='+by)).json();setTimeout(()=>{list.innerHTML=lamps.map(x=>'<li>'+x+'</li>').join('');state.textContent=''},30)};"
   + "sort.onclick=()=>{chosen.textContent='Sorted. Clear all';put('Cheap')};"
   + "turn.onclick=()=>list.append(...[...list.children].reverse());"
   + "next.onclick=()=>{history.pushState(0,'','?page=2');put('Second')};"
