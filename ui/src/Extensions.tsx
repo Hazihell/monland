@@ -168,7 +168,7 @@ function Extension({ x, load }: { x: ExtensionRow; load: () => Promise<void> }):
           {why === "" ? null : <FieldError className="wrap-anywhere">{why}</FieldError>}
           <div className="flex flex-wrap items-center gap-2">
             {x.shipped ? null : <Button variant="secondary" size="sm" disabled={busy} onClick={() => void change("update", x.name + " is updated.")}>Update</Button>}
-            <Ask title={x.shipped ? "Delete all " + x.name + " keeps?" : "Remove " + x.name + "?"} about={"Its settings, its saved secrets and all the data it keeps are deleted, and can't be brought back." + (x.shipped ? " It is off then." : "")} verb={x.shipped ? "Delete" : "Remove"} yes={() => void change("remove", x.name + (x.shipped ? " is off, and all it kept is deleted." : " is removed."))}>
+            <Ask title={x.shipped ? "Delete all " + x.name + " keeps?" : "Remove " + x.name + "?"} about={"Its settings, its saved secrets and all the data it keeps are deleted, and can't be brought back. " + (x.shipped ? "It is off then." : "To keep them, turn it off instead.")} verb={x.shipped ? "Delete" : "Remove"} yes={() => void change("remove", x.name + (x.shipped ? " is off, and all it kept is deleted." : " is removed."))}>
               <Button variant="destructive" size="sm" disabled={busy}>{x.shipped ? "Delete its data" : "Remove"}</Button>
             </Ask>
             {busy ? <Spinner className="text-muted-foreground" /> : null}

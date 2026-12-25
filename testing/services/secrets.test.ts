@@ -14,8 +14,11 @@ afterEach(() => kills.splice(0).forEach((kill) => kill()));
 
 type Kind<K extends FromExtension["$"]> = Extract<FromExtension, { $: K }>;
 
-function up(data: string, refused?: FromExtension["$"]) {
-  const child = Bun.spawn([process.execPath, MAIN], { cwd: data, stdin: "pipe", stdout: "pipe", stderr: "inherit" });
+// its minutes pass in a tenth of a second
+const FAST = "const every = setInterval; globalThis.setInterval = (run, ms) => every(run, ms / 600); await import(" + JSON.stringify(MAIN) + ");";
+
+function up(data: string, refused?: FromExtension["$"], fast = false) {
+  const child = Bun.spawn([process.execPath, ...(fast ? ["-e", FAST] : [MAIN])], { cwd: data, stdin: "pipe", stdout: "pipe", stderr: "inherit" });
   kills.push(() => child.kill("SIGKILL"));
   const all: FromExtension[] = [];
   const say = (msg: ToExtension): void => {
@@ -208,9 +211,9 @@ test("a broken file of waiting cards doesn't stop it", async () => {
 
 test("a file goes after its day while it runs too", async () => {
   const data = folder();
-  const dir = path.join(data, "nobackup", Date.now() - DAY + 5000 + "-abc");
+  const dir = path.join(data, "nobackup", Date.now() - DAY + 2000 + "-abc");
   fs.mkdirSync(dir, { recursive: true });
-  await up(data).comes("ready");
+  await up(data, undefined, true).comes("ready");
   expect(fs.existsSync(dir)).toBe(true);
-  await until("it gone", () => !fs.existsSync(dir), 75000);
-}, 80000);
+  await until("it gone", () => !fs.existsSync(dir), 10000);
+});

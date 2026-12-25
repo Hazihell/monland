@@ -1522,20 +1522,23 @@ test.concurrent("the way down lands from under an open message box with motion r
   await page.mouse.move(200, 400);
   const down = page.getByRole("button", { name: "Latest messages" });
 
-  // pressed as soon as it is far above: the reply streams on, and an end more
+  // pressed as soon as the wheel is done: the reply streams on, and an end more
   // than two screens away is jumped to
   const glide = async () => {
     const between = await view.evaluateHandle((el) => {
       const all = new Set<number>();
       const button = document.querySelector<HTMLElement>("[aria-label='Latest messages']");
+      let [top, still] = [el.scrollTop, 0];
       const tick = () => {
         const far = el.scrollHeight - el.clientHeight - el.scrollTop;
-        if (all.size === 0 && far >= 500) {
+        still = el.scrollTop === top && far >= 500 ? still + 1 : 0;
+        top = el.scrollTop;
+        if (all.size === 0 && still === 3) {
           button?.click();
           button?.click();
-        }
-        if (all.size > 0 || far >= 500) {
-          all.add(el.scrollTop);
+          all.add(top);
+        } else if (all.size > 0) {
+          all.add(top);
         }
         if (all.size === 0 || far > 1) {
           requestAnimationFrame(tick);
