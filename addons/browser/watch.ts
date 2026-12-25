@@ -1,4 +1,4 @@
-import type { Card } from "../../protocol/extension.ts";
+import type { Card } from "../../protocol/addon.ts";
 import { masked } from "./secrets.ts";
 import { cast, look, owners, send, type Owner } from "./tabs.ts";
 import { request, send as say } from "./wire.ts";

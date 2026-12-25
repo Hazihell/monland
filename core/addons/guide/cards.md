@@ -1,4 +1,4 @@
-A card is what the user sees of an extension in the chat, for as long as its process runs.
+A card is what the user sees of an addon in the chat, for as long as its process runs.
 
 ```ts
 import { hide, show, start, tell, type Call } from "./monland.ts";

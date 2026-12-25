@@ -4,7 +4,7 @@ import * as net from "node:net";
 import * as path from "node:path";
 import { chromium } from "playwright-core";
 import { z } from "zod";
-import type { Input } from "../../protocol/extension.ts";
+import type { Input } from "../../protocol/addon.ts";
 import { BOXES, Browser, chrome, COOKIE, files_with, pages, pages_of, port_of, running } from "../browsing.ts";
 import { relayed } from "../relay.ts";
 import { until } from "../rig.ts";
@@ -372,7 +372,7 @@ test.concurrent("a person signs in on the card, types a code in its boxes and ke
   }
 });
 
-test.concurrent("a restarted extension knows a saved password again, hides it once filled in, and is still signed in by a cookie that ends with the browser", async () => {
+test.concurrent("a restarted addon knows a saved password again, hides it once filled in, and is still signed in by a cookie that ends with the browser", async () => {
   const site = pages();
   await using a = await Browser.up();
   await a.call("open", { url: site.at + "/login" });
@@ -2323,7 +2323,7 @@ test.concurrent("a browser program that isn't there is named, and leaves no scre
   await using b = await Browser.up({ settings: { program: "/nowhere/chrome" } });
   const screens = () => Bun.spawnSync(["pgrep", "-P", String(b.p.pid), "Xvfb"]).stdout.toString();
   const { text, fail } = await b.call("open", { url: site.at + "/home" });
-  expect([fail, text]).toEqual([true, "/nowhere/chrome can't be started: see Browser program in the extension's settings."]);
+  expect([fail, text]).toEqual([true, "/nowhere/chrome can't be started: see Browser program in the addon's settings."]);
   await until("no screen", () => screens() === "");
 });
 

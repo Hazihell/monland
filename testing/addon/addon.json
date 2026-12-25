@@ -2,7 +2,7 @@
   "protocol": 1,
   "id": "example",
   "name": "Example",
-  "about": "What the tests drive the extension core with.",
+  "about": "What the tests drive the addon core with.",
   "main": "main.ts",
   "tools": [
     { "name": "echo", "info": "Says the text back.", "input": { "type": "object", "properties": { "text": { "type": "string" } }, "required": ["text"] } },

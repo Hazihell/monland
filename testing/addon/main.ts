@@ -1,6 +1,6 @@
 import * as fs from "node:fs";
 import type { MonId } from "../../lib/ids.ts";
-import type { FromExtension, ToExtension, Value } from "../../protocol/extension.ts";
+import type { FromAddon, ToAddon, Value } from "../../protocol/addon.ts";
 
 // one grey dot; what is written after it no viewer reads
 const DOT = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAAAAAA6fptVAAAACklEQVR4nGM4AwAAzgDN1GaQsAAAAABJRU5ErkJggg==", "base64");
@@ -11,11 +11,11 @@ let picture = "";
 let frames = 0;
 let wanted = "";
 
-function send(msg: FromExtension): void {
+function send(msg: FromAddon): void {
   process.stdout.write(JSON.stringify(msg) + "\n");
 }
 
-function told(x: unknown): x is ToExtension {
+function told(x: unknown): x is ToAddon {
   return typeof x === "object" && x !== null && "$" in x;
 }
 
@@ -31,7 +31,7 @@ function show(): void {
   wanted = "";
 }
 
-function called({ id, tool, input, mon, submon, folders }: Extract<ToExtension, { $: "call" }>): void {
+function called({ id, tool, input, mon, submon, folders }: Extract<ToAddon, { $: "call" }>): void {
   switch (tool) {
     case "echo":
       return result(id, [settings.greeting, input.text, mon, submon ?? "-", settings.token === null ? "no token" : "token of " + String(settings.token).length].join(" | "));

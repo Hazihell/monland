@@ -1,8 +1,8 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
 
-const FOLDER = path.resolve(import.meta.dir, "../../extensions");
-const PACK = /^extension\.([a-z0-9-]+)-([a-z0-9]+)\.tgz$/;
+const FOLDER = path.resolve(import.meta.dir, "../../addons");
+const PACK = /^addon\.([a-z0-9-]+)-([a-z0-9]+)\.tgz$/;
 
 export type Shipped = { id: string; code: string } | { id: string; hash: string; pack: Blob };
 

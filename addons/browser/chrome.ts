@@ -7,7 +7,7 @@ import { DOWNLOADED, NOBACKUP } from "./files.ts";
 import { read_sealed, write_sealed } from "./sealed.ts";
 import { unlock } from "./secrets.ts";
 import { log, request } from "./wire.ts";
-import type { Locale } from "../../protocol/extension.ts";
+import type { Locale } from "../../protocol/addon.ts";
 
 const LINUX = process.platform === "linux";
 const START_MS = 30e3;
@@ -158,7 +158,7 @@ function spawned(drawn: Screen | null, { languages, zone }: Locale, file: string
     return Bun.spawn([file, ...args], { env, stdin: "ignore", stdout: "ignore", stderr: "pipe", windowsHide: true });
   } catch {
     drawn?.end();
-    throw new Error(file + " can't be started: see Browser program in the extension's settings.");
+    throw new Error(file + " can't be started: see Browser program in the addon's settings.");
   }
 }
 

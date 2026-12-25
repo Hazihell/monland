@@ -89,7 +89,7 @@ export function CallBody({ call }: { call: Call.Call }): ReactNode {
   );
 }
 
-const SENT: Record<Exclude<View.Report["kind"], "submon" | "mon">, Icon> = { job: TerminalWindowIcon, timer: AlarmIcon, script: ScrollIcon, extension: PuzzlePieceIcon };
+const SENT: Record<Exclude<View.Report["kind"], "submon" | "mon">, Icon> = { job: TerminalWindowIcon, timer: AlarmIcon, script: ScrollIcon, addon: PuzzlePieceIcon };
 
 const OUTCOMES: Record<NonNullable<View.Report["outcome"]>, string> = { ...STATES, says: "Says" };
 

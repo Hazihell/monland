@@ -12,14 +12,14 @@ export function relayed(before: (said: Said) => Promise<void>) {
   const heard: Reply[] = [];
   let own: Promise<WebSocket> | null = null;
   let first = true;
-  const server = Bun.serve<{ extension: boolean; up: WebSocket | null; turn: Promise<void> }>({
+  const server = Bun.serve<{ addon: boolean; up: WebSocket | null; turn: Promise<void> }>({
     port: 0, hostname: "127.0.0.1",
     fetch: (req, self) => {
       const [, port, rest] = /^\/(\d+)(\/.*)$/.exec(new URL(req.url).pathname) ?? [];
       at = "ws://127.0.0.1:" + port + rest;
-      const extension = first;
+      const addon = first;
       first = false;
-      return self.upgrade(req, { data: { extension, up: null, turn: Promise.resolve() } }) ? undefined : new Response(null, { status: 400 });
+      return self.upgrade(req, { data: { addon, up: null, turn: Promise.resolve() } }) ? undefined : new Response(null, { status: 400 });
     },
     websocket: {
       open: (ws) => {
@@ -31,7 +31,7 @@ export function relayed(before: (said: Said) => Promise<void>) {
       },
       message: (ws, text) => {
         const said: unknown = JSON.parse(String(text));
-        ws.data.turn = ws.data.turn.then(() => (ws.data.extension ? before(said as Said) : undefined)).then(() => ws.data.up?.send(String(text)));
+        ws.data.turn = ws.data.turn.then(() => (ws.data.addon ? before(said as Said) : undefined)).then(() => ws.data.up?.send(String(text)));
       },
       close: (ws) => ws.data.up?.close(),
     },

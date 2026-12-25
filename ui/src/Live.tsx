@@ -3,7 +3,7 @@ import { cn } from "cn";
 import { text_of } from "../../lib/json.ts";
 import { post } from "../../lib/post.ts";
 import { until } from "../../lib/wait.ts";
-import { TEXT_MOST, type Card, type Input as Did } from "../../protocol/extension.ts";
+import { TEXT_MOST, type Card, type Input as Did } from "../../protocol/addon.ts";
 import { Input, Spinner } from "./kit/kit.ts";
 import { note } from "./monland.ts";
 import { uuid } from "./view.ts";

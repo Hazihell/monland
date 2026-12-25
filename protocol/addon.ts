@@ -1,5 +1,5 @@
-// One JSON message a line, the server's on stdin, the extension's on stdout.
-// Fields are only added; the extension ignores a message it doesn't know, the
+// One JSON message a line, the server's on stdin, the addon's on stdout.
+// Fields are only added; the addon ignores a message it doesn't know, the
 // server answers no to one. A change that breaks this raises PROTOCOL.
 
 import { z } from "zod";
@@ -8,8 +8,8 @@ import type { Out } from "./model.ts";
 
 export const PROTOCOL = 1;
 
-const ID = z.string().regex(/^[a-z][a-z0-9-]{0,29}$/, "an id is 1 to 30 lowercase letters, digits and dashes, a letter first").brand<"ExtensionId">();
-export type ExtensionId = z.infer<typeof ID>;
+const ID = z.string().regex(/^[a-z][a-z0-9-]{0,29}$/, "an id is 1 to 30 lowercase letters, digits and dashes, a letter first").brand<"AddonId">();
+export type AddonId = z.infer<typeof ID>;
 
 const KEY = z.string().regex(/^[A-Za-z0-9_-]{1,64}$/, "a key is 1 to 64 letters, digits, dashes and underscores");
 const LINE = z.string().min(1).max(200);
@@ -38,14 +38,14 @@ const TOOL = z.strictObject({
   asks    : RISK.optional(),
   timeout : z.number().positive().max(86400).default(600),
 }).refine((t) => !t.rerun || t.asks === undefined, "a tool that asks can't rerun: a yes is for one run");
-export type ExtensionTool = z.infer<typeof TOOL>;
+export type AddonTool = z.infer<typeof TOOL>;
 
 const MANIFEST = z.strictObject({
   protocol : z.literal(PROTOCOL),
   id       : ID,
   name     : LINE,
   about    : LINE,
-  main     : z.string().regex(/^(?!\.\.?\/)[\w.-]+(\/(?!\.\.?\/)[\w.-]+)*$/, "main is a file's path inside the extension").optional(),
+  main     : z.string().regex(/^(?!\.\.?\/)[\w.-]+(\/(?!\.\.?\/)[\w.-]+)*$/, "main is a file's path inside the addon").optional(),
   tools    : z.array(TOOL).max(50).refine((all) => unique(all.map((t) => t.name)), "two tools have one name").default([]),
   settings : z.array(FIELD).max(50).refine((all) => unique(all.map((f) => f.key)), "two settings have one key").default([]),
 }).refine((m) => m.main !== undefined || m.tools.length === 0, "its tools need a main, the file whose process answers their calls");
@@ -98,7 +98,7 @@ const ASKED = { ...REQUEST, mon: MON, call: z.string().optional() };
 
 // n: the n-th frame of its card; scope: what an always holds for; guarded:
 // the user is asked before it is read back
-const FROM_EXTENSION = z.discriminatedUnion("$", [
+const FROM_ADDON = z.discriminatedUnion("$", [
   z.object({ $: z.literal("ready") }),
   z.object({ $: z.literal("pong") }),
   z.object({ $: z.literal("notice"), text: LINE.nullable() }),
@@ -112,14 +112,14 @@ const FROM_EXTENSION = z.discriminatedUnion("$", [
   z.object({ $: z.literal("read"), ...ASKED, name: NAME, why: z.string().max(2000) }),
   z.object({ $: z.literal("forget"), ...REQUEST, name: NAME }),
 ]);
-export type FromExtension = z.infer<typeof FROM_EXTENSION>;
+export type FromAddon = z.infer<typeof FROM_ADDON>;
 
 export type Locale = { languages: string[]; zone: string };
 
-// data: the extension's own folder; folders: where the calling mon's files
+// data: the addon's own folder; folders: where the calling mon's files
 // are on this computer, its scratch folder and what the chat was sent; next: send one frame newer than the last;
 // n: the frame the user acted on; saved: the names of the secrets it keeps
-export type ToExtension =
+export type ToAddon =
   | { $: "hello"; protocol: typeof PROTOCOL; data: string; settings: Record<string, Value>; saved: string[]; user: Locale }
   | { $: "settings"; settings: Record<string, Value>; saved: string[]; user: Locale }
   | { $: "call"; id: string; tool: string; input: Record<string, unknown>; mon: MonId; submon?: SubmonId; folders: string[] }
@@ -131,12 +131,12 @@ export type ToExtension =
   | { $: "ping" }
   | { $: "stop"; why: "off" | "update" | "remove" };
 
-export type ShownCard = { extension: ExtensionId; card: Card };
+export type ShownCard = { addon: AddonId; card: Card };
 
-// extension: null for an install; input: what the tool it is about is given,
+// addon: null for an install; input: what the tool it is about is given,
 // field by field;
 // always: whether a yes may hold from then on, for this scope
-export type Ask = { id: string; extension: ExtensionId | null; mon: MonId; for: z.infer<typeof RISK> | "secret" | "install" | "remove"; text: string; input: Array<[string, string]>; scope: string; always: boolean };
+export type Ask = { id: string; addon: AddonId | null; mon: MonId; for: z.infer<typeof RISK> | "secret" | "install" | "remove"; text: string; input: Array<[string, string]>; scope: string; always: boolean };
 
 export type SettingShown = { field: Exclude<Field, { $: "secret" }>; value: Value } | { field: Extract<Field, { $: "secret" }>; set: boolean };
 
@@ -145,15 +145,15 @@ export type Allow = { for: "password" | "send" | "secret"; scope: string; at: nu
 // broken: why it can't be used; process: null when it is off or has none;
 // locked: why the vault doesn't give its secrets back; dev: it runs what its
 // author's folder has, failed: why what is saved there now doesn't run
-export type ExtensionRow = {
-  id: ExtensionId; name: string; about: string; url: string; commit: string; shipped: boolean; dev: { from: string; failed: string | null } | null;
+export type AddonRow = {
+  id: AddonId; name: string; about: string; url: string; commit: string; shipped: boolean; dev: { from: string; failed: string | null } | null;
   on: boolean; broken: string | null; locked: string | null; process: { state: "starting" } | { state: "up"; notice: string | null } | { state: "down"; why: string } | null;
-  tools: Array<Pick<ExtensionTool, "name" | "info" | "asks">>; settings: SettingShown[]; saved: string[]; allows: Allow[];
+  tools: Array<Pick<AddonTool, "name" | "info" | "asks">>; settings: SettingShown[]; saved: string[]; allows: Allow[];
 };
 
-export type ExtensionsPage = { extensions: ExtensionRow[] };
+export type AddonsPage = { addons: AddonRow[] };
 
-export type PreviewPage = { extension: ExtensionRow; cards: ShownCard[] };
+export type PreviewPage = { addon: AddonRow; cards: ShownCard[] };
 
 export function field_wrong(field: Field, value: Value): string | null {
   const most = field.$ === "secret" ? 20000 : TEXT_MOST;
@@ -174,20 +174,20 @@ export function manifest_read(text: string): Manifest | string {
   const x = parsed(text);
   const spoken = z.object({ protocol: z.number() }).safeParse(x);
   if (spoken.success && spoken.data.protocol !== PROTOCOL) {
-    return "it speaks extension protocol " + spoken.data.protocol + " and this Monland speaks " + PROTOCOL + ": update " + (spoken.data.protocol > PROTOCOL ? "Monland" : "the extension");
+    return "it speaks addon protocol " + spoken.data.protocol + " and this Monland speaks " + PROTOCOL + ": update " + (spoken.data.protocol > PROTOCOL ? "Monland" : "the addon");
   }
   const got = MANIFEST.safeParse(x);
-  return got.success ? got.data : "its extension.json is wrong: " + told(got.error);
+  return got.success ? got.data : "its addon.json is wrong: " + told(got.error);
 }
 
 type Refused = { $: "refused"; id: string | null; why: string };
 
-export function from_extension(line: string): FromExtension | Refused {
+export function from_addon(line: string): FromAddon | Refused {
   const x = parsed(line);
   if (x === undefined) {
     return { $: "refused", id: null, why: "no JSON: stdout is for messages, one a line; write a log to stderr" };
   }
-  const got = FROM_EXTENSION.safeParse(x);
+  const got = FROM_ADDON.safeParse(x);
   return got.success ? got.data : { $: "refused", id: z.object({ id: z.string() }).safeParse(x).data?.id ?? null, why: told(got.error) };
 }
 

@@ -25,12 +25,12 @@ function module_of(file: string): string | null {
 const KIT = "ui/src/kit/";
 
 function why_not(file: string, target: string, type: boolean): string | null {
-  const extension = /^extensions\/[^/]+\//.exec(file)?.[0];
-  if (extension !== undefined) {
-    return target.startsWith(extension) || (type && target.startsWith("protocol/")) ? null : "An extension runs as a program of its own: it imports its own files, its own packages, and only types from protocol/.";
+  const addon = /^addons\/[^/]+\//.exec(file)?.[0];
+  if (addon !== undefined) {
+    return target.startsWith(addon) || (type && target.startsWith("protocol/")) ? null : "An addon runs as a program of its own: it imports its own files, its own packages, and only types from protocol/.";
   }
-  if (target.startsWith("extensions/") && !file.startsWith("testing/")) {
-    return "An extension runs as a program of its own: Monland starts it, and imports nothing from it.";
+  if (target.startsWith("addons/") && !file.startsWith("testing/")) {
+    return "An addon runs as a program of its own: Monland starts it, and imports nothing from it.";
   }
   if (file.startsWith(KIT) && !target.startsWith(KIT)) {
     return "The kit knows nothing of the app: it imports only its own files in " + KIT + " and npm packages, such as Base UI and cva. What it needs from the app comes in as props or tokens.";

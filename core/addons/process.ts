@@ -7,14 +7,14 @@ import { clip } from "../../lib/clip.ts";
 import { err_why } from "../../lib/err.ts";
 import type { MonId, SubmonId } from "../../lib/ids.ts";
 import type { Out } from "../../protocol/model.ts";
-import { from_extension, PROTOCOL, type ExtensionTool, type FromExtension, type ToExtension, type Value } from "../../protocol/extension.ts";
-import { Store, type Extension } from "./store.ts";
+import { from_addon, PROTOCOL, type AddonTool, type FromAddon, type ToAddon, type Value } from "../../protocol/addon.ts";
+import { Store, type Addon } from "./store.ts";
 
 type Child = Bun.Subprocess<"pipe", "pipe", "pipe">;
 
 type Under = { end: (out: Out | null) => void; over: AbortController; clock: (runs: boolean) => void };
 
-type Run = { ext: Extension; child: Child; calls: Map<string, Under>; over: AbortController; ended: Promise<void>; stopped: string | null; unanswered: number; since: number; secrets: Set<string>; notice: string | null };
+type Run = { addon: Addon; child: Child; calls: Map<string, Under>; over: AbortController; ended: Promise<void>; stopped: string | null; unanswered: number; since: number; secrets: Set<string>; notice: string | null };
 
 type Phase =
   | { $: "off" }
@@ -22,9 +22,9 @@ type Phase =
   | { $: "up"; run: Run }
   | { $: "down"; why: string; timer: Timer };
 
-export type Send = (msg: ToExtension, secrets?: string[]) => void;
+export type Send = (msg: ToAddon, secrets?: string[]) => void;
 
-export type Said = Exclude<FromExtension, { $: "ready" | "pong" | "result" }>;
+export type Said = Exclude<FromAddon, { $: "ready" | "pong" | "result" }>;
 
 type Hooks = {
   settings : () => Promise<Record<string, Value>>;
@@ -33,7 +33,7 @@ type Hooks = {
   failing  : (why: string) => void;
 };
 
-export type Program = { ext: Extension; hooks: Hooks; phase: Phase; life: AbortController; ends: number; waits: Set<() => void> };
+export type Program = { addon: Addon; hooks: Hooks; phase: Phase; life: AbortController; ends: number; waits: Set<() => void> };
 
 const WIN = process.platform === "win32";
 const LINUX = process.platform === "linux";
@@ -69,8 +69,8 @@ process.on("exit", () => LIVE.forEach((run) => signal(run, "SIGTERM")));
 
 export namespace Programs {
 
-  export function made(ext: Extension, hooks: Hooks): Program {
-    return { ext, hooks, phase: { $: "off" }, life: new AbortController(), ends: 0, waits: new Set() };
+  export function made(addon: Addon, hooks: Hooks): Program {
+    return { addon, hooks, phase: { $: "off" }, life: new AbortController(), ends: 0, waits: new Set() };
   }
 
   export function start(p: Program, main: string): void {
@@ -126,18 +126,18 @@ export namespace Programs {
     return run === null ? text : hidden(run, text);
   }
 
-  export function tell(p: Program, msg: ToExtension): void {
+  export function tell(p: Program, msg: ToAddon): void {
     if ((p.phase.$ === "up" || p.phase.$ === "starting") && p.phase.run !== null) {
       write(p.phase.run, msg);
     }
   }
 
-  export async function call(p: Program, tool: ExtensionTool, input: Record<string, unknown>, by: { mon: MonId; submon?: SubmonId; folders: string[] }, stop: AbortSignal): Promise<Out | null> {
-    const program = p.ext.program;
+  export async function call(p: Program, tool: AddonTool, input: Record<string, unknown>, by: { mon: MonId; submon?: SubmonId; folders: string[] }, stop: AbortSignal): Promise<Out | null> {
+    const program = p.addon.program;
     const fail = (text: string): Out => ({ text, fail: true });
     for (let again = tool.rerun; ; again = false) {
       const run = await up(p, stop);
-      if (p.ext.program !== program && (typeof run !== "string" || p.phase.$ === "off")) {
+      if (p.addon.program !== program && (typeof run !== "string" || p.phase.$ === "off")) {
         return null;
       }
       if (typeof run === "string") {
@@ -148,25 +148,25 @@ export namespace Programs {
         return out;
       }
       if (run.stopped !== null) {
-        return fail("The extension " + p.ext.id + " " + run.stopped + " during this call, so whether it ran is unknown.");
+        return fail("The addon " + p.addon.id + " " + run.stopped + " during this call, so whether it ran is unknown.");
       }
       if (!again) {
-        return fail("The extension " + p.ext.id + " stopped during this call, so whether it ran is unknown: check before calling it again. It is being started again.");
+        return fail("The addon " + p.addon.id + " stopped during this call, so whether it ran is unknown: check before calling it again. It is being started again.");
       }
     }
   }
 
-  export function log(ext: Extension, lines: number): string {
+  export function log(addon: Addon, lines: number): string {
     try {
-      return fs.readFileSync(log_file(ext), "utf8").trimEnd().split("\n").slice(-lines).join("\n");
+      return fs.readFileSync(log_file(addon), "utf8").trimEnd().split("\n").slice(-lines).join("\n");
     } catch {
       return "";
     }
   }
 
-  export function end_left(ext: Extension): void {
+  export function end_left(addon: Addon): void {
     if (LINUX) {
-      sweep(ext.dir, "SIGKILL");
+      sweep(addon.dir, "SIGKILL");
     }
   }
 
@@ -178,10 +178,10 @@ function turn(p: Program, phase: Phase): void {
 }
 
 function launch(p: Program, main: string, settings: Record<string, Value>): Run {
-  const { cmd, env } = Store.bun(["--no-install", path.join(p.ext.code, main)]);
-  const data = path.join(p.ext.dir, "data");
-  const child = Bun.spawn(cmd, { cwd: data, env: { ...env, [UNIT_MARK]: p.ext.dir }, stdin: "pipe", stdout: "pipe", stderr: "pipe", detached: !WIN, windowsHide: true });
-  const run: Run = { ext: p.ext, child, calls: new Map(), over: new AbortController(), ended: child.exited.then(() => ended()), stopped: null, unanswered: 0, since: Date.now(), secrets: new Set(), notice: null };
+  const { cmd, env } = Store.bun(["--no-install", path.join(p.addon.code, main)]);
+  const data = path.join(p.addon.dir, "data");
+  const child = Bun.spawn(cmd, { cwd: data, env: { ...env, [UNIT_MARK]: p.addon.dir }, stdin: "pipe", stdout: "pipe", stderr: "pipe", detached: !WIN, windowsHide: true });
+  const run: Run = { addon: p.addon, child, calls: new Map(), over: new AbortController(), ended: child.exited.then(() => ended()), stopped: null, unanswered: 0, since: Date.now(), secrets: new Set(), notice: null };
   LIVE.add(run);
   let why: string | null = null;
   const end = (because: string) => {
@@ -199,12 +199,12 @@ function launch(p: Program, main: string, settings: Record<string, Value>): Run 
   const refused: string[] = [];
   const heard = (line: string) => {
     run.unanswered = 0;
-    const msg = from_extension(line);
+    const msg = from_addon(line);
     if (msg.$ === "refused") {
       refused.push("refused: " + msg.why);
       const call = msg.id === null ? undefined : run.calls.get(msg.id);
       if (call !== undefined) {
-        call.end({ text: "The extension " + p.ext.id + "'s answer was wrong: " + msg.why, fail: true });
+        call.end({ text: "The addon " + p.addon.id + "'s answer was wrong: " + msg.why, fail: true });
       } else if (msg.id !== null) {
         write(run, { $: "answer", id: msg.id, ok: false, why: msg.why });
       }
@@ -226,7 +226,7 @@ function launch(p: Program, main: string, settings: Record<string, Value>): Run 
     lines(child.stdout, LINE_MOST, (all) => {
       all.forEach(heard);
       if (refused.length > 0) {
-        note(p.ext, refused.splice(0).join("\n"));
+        note(p.addon, refused.splice(0).join("\n"));
       }
     }, () => end("sent a line over " + LINE_MOST / 2 ** 20 + " MB")).catch((err: unknown) => end(err_why(err))),
     lines(child.stderr, LOG_MOST, (all) => {
@@ -236,7 +236,7 @@ function launch(p: Program, main: string, settings: Record<string, Value>): Run 
         held -= said.length;
         const shown = hidden(run, said);
         tail = (tail + "\n" + shown).slice(-TAIL);
-        note(p.ext, shown);
+        note(p.addon, shown);
       }, LOG_MS);
       return held > LOG_MOST ? Bun.sleep(LOG_MS) : undefined;
     }).then(() => Bun.sleep(LOG_MS)).catch(() => {}),
@@ -260,7 +260,7 @@ function launch(p: Program, main: string, settings: Record<string, Value>): Run 
       down(p, main, how + (tail.trim() === "" ? "" : ": " + tail.trim()));
     }
   };
-  write(run, { $: "hello", protocol: PROTOCOL, data, settings, saved: Object.keys(p.ext.state.saved), user: Locale.now() });
+  write(run, { $: "hello", protocol: PROTOCOL, data, settings, saved: Object.keys(p.addon.state.saved), user: Locale.now() });
   return run;
 }
 
@@ -295,7 +295,7 @@ function hidden(run: Run, text: string): string {
 }
 
 function down(p: Program, main: string, why: string): void {
-  note(p.ext, "It " + why);
+  note(p.addon, "It " + why);
   const wait = Math.min(AGAIN_MOST, AGAIN_MS * 2 ** p.ends);
   p.ends += 1;
   turn(p, { $: "down", why, timer: setTimeout(() => Programs.start(p, main), wait) });
@@ -311,10 +311,10 @@ async function up(p: Program, stop: AbortSignal): Promise<Run | string> {
       return "Stopped.";
     }
     if (p.phase.$ === "off") {
-      return "The extension " + p.ext.id + " is off.";
+      return "The addon " + p.addon.id + " is off.";
     }
     if (Date.now() >= till) {
-      return "The extension " + p.ext.id + " isn't running" + (p.phase.$ === "down" ? ": it " + p.phase.why : " yet") + ". Monland goes on trying to start it.";
+      return "The addon " + p.addon.id + " isn't running" + (p.phase.$ === "down" ? ": it " + p.phase.why : " yet") + ". Monland goes on trying to start it.";
     }
     await turned(p, till, stop);
   }
@@ -333,7 +333,7 @@ async function turned(p: Program, till: number, stop?: AbortSignal): Promise<voi
   clearTimeout(timer);
 }
 
-async function asked(p: Program, run: Run, tool: ExtensionTool, input: Record<string, unknown>, by: { mon: MonId; submon?: SubmonId; folders: string[] }, stop: AbortSignal): Promise<Out | null> {
+async function asked(p: Program, run: Run, tool: AddonTool, input: Record<string, unknown>, by: { mon: MonId; submon?: SubmonId; folders: string[] }, stop: AbortSignal): Promise<Out | null> {
   const id = crypto.randomUUID();
   const { promise, resolve } = Promise.withResolvers<Out | null>();
   const over = new AbortController();
@@ -347,7 +347,7 @@ async function asked(p: Program, run: Run, tool: ExtensionTool, input: Record<st
     open += runs ? -1 : 1;
     clearTimeout(timer);
     if (open === 0 && !over.signal.aborted) {
-      timer = setTimeout(() => cancel("The extension " + p.ext.id + " didn't answer within " + tool.timeout + " s; the call was cancelled."), tool.timeout * 1e3);
+      timer = setTimeout(() => cancel("The addon " + p.addon.id + " didn't answer within " + tool.timeout + " s; the call was cancelled."), tool.timeout * 1e3);
     }
   };
   clock(true);
@@ -367,11 +367,11 @@ async function asked(p: Program, run: Run, tool: ExtensionTool, input: Record<st
   return { ...out, text: text.text() };
 }
 
-function write(run: Run, msg: ToExtension): void {
+function write(run: Run, msg: ToAddon): void {
   if (msg.$ === "answer") {
     keep(run, msg.value);
   } else if (msg.$ === "hello" || msg.$ === "settings") {
-    Store.settings(run.ext).filter((f) => f.$ === "secret").forEach((f) => keep(run, msg.settings[f.key]));
+    Store.settings(run.addon).filter((f) => f.$ === "secret").forEach((f) => keep(run, msg.settings[f.key]));
   }
   try {
     void run.child.stdin.write(JSON.stringify(msg) + "\n");
@@ -379,7 +379,7 @@ function write(run: Run, msg: ToExtension): void {
   } catch {}
 }
 
-function signal({ ext, child }: Run, sig: "SIGTERM" | "SIGKILL"): void {
+function signal({ addon, child }: Run, sig: "SIGTERM" | "SIGKILL"): void {
   if (WIN) {
     DeviceTools.kill(child.pid);
     return;
@@ -388,7 +388,7 @@ function signal({ ext, child }: Run, sig: "SIGTERM" | "SIGKILL"): void {
     process.kill(-child.pid, sig);
   } catch {}
   if (LINUX) {
-    sweep(ext.dir, sig);
+    sweep(addon.dir, sig);
   }
 }
 
@@ -430,18 +430,18 @@ async function lines(stream: ReadableStream<Uint8Array>, most: number, on: (all:
   }
 }
 
-function log_file(ext: Extension): string {
-  return path.join(ext.dir, "log");
+function log_file(addon: Addon): string {
+  return path.join(addon.dir, "log");
 }
 
-function note(ext: Extension, text: string): void {
-  const [file, at] = [log_file(ext), new Date().toISOString()];
+function note(addon: Addon, text: string): void {
+  const [file, at] = [log_file(addon), new Date().toISOString()];
   try {
     if ((fs.statSync(file, { throwIfNoEntry: false })?.size ?? 0) > LOG_MOST) {
       fs.renameSync(file, file + ".1");
     }
     fs.appendFileSync(file, text.split("\n").map((line) => at + " " + line + "\n").join(""), { mode: 0o600 });
   } catch (err) {
-    console.error("monland: extension " + ext.id + ": its log can't be written: " + err_why(err));
+    console.error("monland: addon " + addon.id + ": its log can't be written: " + err_why(err));
   }
 }

@@ -30,7 +30,7 @@ function pack(from: string, name: string, to: string): string {
 const packs = fs.mkdtempSync(path.join(os.tmpdir(), "monland-build-"));
 try {
   run(["bun", "run", "ui"]);
-  run(["bun", "build", "--compile", "--target=" + target, "ops/cli.ts", ...fs.readdirSync(path.join(ROOT, "extensions")).map((id) => pack("extensions/" + id, "extension." + id, packs)), pack("core/extensions/template", "template", packs), "--outfile", out]);
+  run(["bun", "build", "--compile", "--target=" + target, "ops/cli.ts", ...fs.readdirSync(path.join(ROOT, "addons")).map((id) => pack("addons/" + id, "addon." + id, packs)), pack("core/addons/template", "template", packs), "--outfile", out]);
 } finally {
   fs.rmSync(packs, { recursive: true, force: true });
 }

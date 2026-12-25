@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useState, type ReactNode } from "react";
-import type { PreviewPage } from "../../protocol/extension.ts";
+import type { PreviewPage } from "../../protocol/addon.ts";
 import { api, failure } from "./api.ts";
 import { Blank } from "./Blank.tsx";
 import { Cards } from "./Cards.tsx";
-import { Extension } from "./Extensions.tsx";
+import { Addon } from "./Addons.tsx";
 import { Group } from "./Form.tsx";
 import { useMonland } from "./monland.ts";
 import { Place } from "./Rows.tsx";
@@ -23,7 +23,7 @@ export function Preview({ id }: { id: string }): ReactNode {
     <main className="page">
       <div className="scroll py-6">
         <Cards />
-        <Place><Group><Extension x={got.extension} load={load} open /></Group></Place>
+        <Place><Group><Addon x={got.addon} load={load} open /></Group></Place>
       </div>
     </main>
   );

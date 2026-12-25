@@ -1,6 +1,6 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
-import type { Locale, ToExtension } from "../../protocol/extension.ts";
+import type { Locale, ToAddon } from "../../protocol/addon.ts";
 import { rect_of, type Evaluated, type Event, type Tree } from "./cdp.ts";
 import { end_leftovers, RUN, start, type Chrome } from "./chrome.ts";
 import { Downloads, NOBACKUP, type Picker } from "./files.ts";
@@ -11,7 +11,7 @@ import { brief, keep_typed, masked, was_typed } from "./secrets.ts";
 import { log } from "./wire.ts";
 import { source, WORLD, type Field, type Kind, type Point, type Rect, type Typed, type World } from "./world.ts";
 
-type Call = Extract<ToExtension, { $: "call" }>;
+type Call = Extract<ToAddon, { $: "call" }>;
 export type MonId = Call["mon"];
 type SubmonId = NonNullable<Call["submon"]>;
 

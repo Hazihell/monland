@@ -17,5 +17,5 @@
     "noImplicitOverride": true,
     "paths": { "@/kit/*": ["./ui/src/kit/*"] }
   },
-  "include": ["*.ts", "core/*/*.ts", "features/*/*.ts", "extensions/*/*.ts", "ops/*.ts", "protocol/*.ts", "lib/*.ts", "ui/src/*.ts", "ui/src/*.tsx", "ui/src/kit/*.ts", "ui/src/kit/*.tsx", "ui/src/kit/ui/*.ts", "ui/src/kit/ui/*.tsx", "ui/gallery/*.tsx", "testing/*.ts", "testing/*/*.ts"]
+  "include": ["*.ts", "core/*/*.ts", "features/*/*.ts", "addons/*/*.ts", "ops/*.ts", "protocol/*.ts", "lib/*.ts", "ui/src/*.ts", "ui/src/*.tsx", "ui/src/kit/*.ts", "ui/src/kit/*.tsx", "ui/src/kit/ui/*.ts", "ui/src/kit/ui/*.tsx", "ui/gallery/*.tsx", "testing/*.ts", "testing/*/*.ts"]
 }

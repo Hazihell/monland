@@ -1,14 +1,14 @@
-import type { FromExtension, ToExtension } from "../../protocol/extension.ts";
+import type { FromAddon, ToAddon } from "../../protocol/addon.ts";
 import { masked } from "./secrets.ts";
 
-type Request = Extract<FromExtension, { $: "card" | "uncard" | "tell" | "save" | "read" }>;
+type Request = Extract<FromAddon, { $: "card" | "uncard" | "tell" | "save" | "read" }>;
 type NoId<T> = T extends unknown ? Omit<T, "id"> : never;
 
-type Answer = Extract<ToExtension, { $: "answer" }>;
+type Answer = Extract<ToAddon, { $: "answer" }>;
 
 const WAITS = new Map<string, (answer: Answer) => void>();
 
-export function send(msg: FromExtension): void {
+export function send(msg: FromAddon): void {
   process.stdout.write(JSON.stringify(msg) + "\n");
 }
 

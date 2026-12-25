@@ -3,8 +3,8 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import { chromium, type Browser, type BrowserContextOptions, type Locator, type Page, type Route } from "playwright-core";
 import type { MonId } from "../../lib/ids.ts";
-import type { Card, FromExtension } from "../../protocol/extension.ts";
-import { commit, example, kept, pids } from "../extensions.ts";
+import type { Card, FromAddon } from "../../protocol/addon.ts";
+import { commit, example, kept, pids } from "../addons.ts";
 import { chat, fake, Monland, said, tag, until } from "../rig.ts";
 
 let browser: Browser;
@@ -32,13 +32,13 @@ async function open(k: Monland, at: string, as = PHONE): Promise<Page> {
 
 async function installed(k: Monland, id: string, set: object = {}): Promise<string> {
   const dir = example(id);
-  await k.api("POST", "/api/extensions", { url: dir });
+  await k.api("POST", "/api/addons", { url: dir });
   await until("its process up", () => pids(k.dir, id).length === 1);
-  await k.api("POST", "/api/extensions/" + id + "/settings", { set });
+  await k.api("POST", "/api/addons/" + id + "/settings", { set });
   return dir;
 }
 
-async function says(k: Monland, id: string, line: FromExtension, waits = true): Promise<void> {
+async function says(k: Monland, id: string, line: FromAddon, waits = true): Promise<void> {
   const t = tag();
   await fake.next(t + ": go", { what: "tool", calls: [[id + "__say", { line: JSON.stringify(line), waits }]] });
   await k.tell(t + ": go");
@@ -69,7 +69,7 @@ async function cut_off(box: Locator): Promise<boolean> {
   });
 }
 
-test.concurrent("a tool that asks shows its question in the chat, saying which extension, what for and with what, and does it on a yes given there or in the waiting list, not on a no", async () => {
+test.concurrent("a tool that asks shows its question in the chat, saying which addon, what for and with what, and does it on a yes given there or in the waiting list, not on a no", async () => {
   const k = await Monland.up();
   await installed(k, "mail");
   const [no, yes] = [tag(), tag()];
@@ -111,7 +111,7 @@ test.concurrent("a double click answers one question, not the one of another mon
   const other = ((await k.api("GET", "/api/mons")).json as { mons: Array<{ id: string; name: string }> }).mons.find((m) => m.name === "Heron")?.id ?? "";
   const page = await open(k, "/m/" + other, DESK);
   await page.locator("[data-about]").waitFor();
-  const ask = (mon: string, id: string, text: string): FromExtension => ({ $: "ask", id, mon: mon as MonId, for: "send", text, scope: id });
+  const ask = (mon: string, id: string, text: string): FromAddon => ({ $: "ask", id, mon: mon as MonId, for: "send", text, scope: id });
   await says(k, "twin", ask(other, "b", "Second?"), false);
   await page.getByRole("group", { name: "Second?" }).waitFor();
   expect(await page.locator("[data-about]").count()).toBe(0);
@@ -156,7 +156,7 @@ test.concurrent("a question moved by a card that grows above it takes no click w
 test.concurrent("a yes for always is offered where the question has one, holds from then on, and is revoked in the settings, where a saved secret is removed too", async () => {
   const k = await Monland.up();
   await installed(k, "poster");
-  const ask: FromExtension = { $: "ask", id: "r", mon: k.mon as MonId, for: "send", text: "Post on a.example?", scope: "a.example" };
+  const ask: FromAddon = { $: "ask", id: "r", mon: k.mon as MonId, for: "send", text: "Post on a.example?", scope: "a.example" };
   const page = await open(k, "/m/" + k.mon);
   await says(k, "poster", ask);
   const asked = page.getByRole("group", { name: "Post on a.example?" });
@@ -182,7 +182,7 @@ test.concurrent("a yes for always is offered where the question has one, holds f
   await k.kill();
 });
 
-test.concurrent("a card shows its blocks in the chat, its button gives the extension what was filled in, and it waits on the user only while it says so", async () => {
+test.concurrent("a card shows its blocks in the chat, its button gives the addon what was filled in, and it waits on the user only while it says so", async () => {
   const k = await Monland.up();
   await installed(k, "carder", { watcher: k.mon });
   const page = await open(k, "/m/" + k.mon);
@@ -212,7 +212,7 @@ test.concurrent("a card shows its blocks in the chat, its button gives the exten
   await card.getByRole("combobox", { name: "How" }).selectOption("Call");
   await press(card.getByRole("switch", { name: "Keep me in" }));
   await press(card.getByRole("button", { name: "Go on" }));
-  await until("the extension told", async () => await said(k, '[Extension carder] go {"first":"","code":"123","pin":"0007","tries":2,"keep":false,"how":"Call"}') === 1);
+  await until("the addon told", async () => await said(k, '[Addon carder] go {"first":"","code":"123","pin":"0007","tries":2,"keep":false,"how":"Call"}') === 1);
   await until("the secret gone from the field", async () => await card.getByLabel("Pin").inputValue() === "");
   expect(await card.getByRole("textbox", { name: "Code" }).inputValue()).toBe("123");
 
@@ -270,7 +270,7 @@ test.concurrent("what scrolls on its own in a card, a live picture or a question
   const off = () => view.evaluate((el) => Math.round(el.scrollHeight - el.clientHeight - el.scrollTop));
   const grows = async () => {
     const was = await length();
-    await k.api("POST", "/api/extensions/calm/cards/c", { action: "go", values: {} });
+    await k.api("POST", "/api/addons/calm/cards/c", { action: "go", values: {} });
     await until("a row more", async () => await length() > was);
     await Bun.sleep(300);
     return await off();
@@ -362,7 +362,7 @@ test.concurrent("a live picture takes taps, drags, scrolls and typed text, each 
   await page.mouse.wheel(0, -5000);
   await away;
   asked = 0;
-  await k.api("POST", "/api/extensions/viewer/cards/c/input", { frame: "1.1", inputs: [{ $: "tap", x: 0, y: 0 }] });
+  await k.api("POST", "/api/addons/viewer/cards/c/input", { frame: "1.1", inputs: [{ $: "tap", x: 0, y: 0 }] });
   await Bun.sleep(500);
   expect(asked).toBe(0);
   await k.kill();
@@ -383,7 +383,7 @@ test.concurrent("a tap and a drag are told on the picture the finger came down o
     const [on, picture] = [newest, await live.locator("img").getAttribute("src")];
     await page.mouse.move(x, y);
     await page.mouse.down();
-    await k.api("POST", "/api/extensions/viewer/cards/c/input", { frame: on, inputs: [{ $: "tap", x: 0, y: 0 }] });
+    await k.api("POST", "/api/addons/viewer/cards/c/input", { frame: on, inputs: [{ $: "tap", x: 0, y: 0 }] });
     await until("a newer picture", async () => await live.locator("img").getAttribute("src") !== picture);
     const [told] = await Promise.all([page.waitForRequest((r) => r.url().endsWith("/input")), goes_on()]);
     return [(told.postDataJSON() as { frame: string }).frame, on];
@@ -412,7 +412,7 @@ test.concurrent("a folded card is a line with its title until the user opens it,
   await press(line);
   await card.locator("img").waitFor();
   await press(card.getByRole("button", { name: "Go" }));
-  await until("the button's act", async () => await said(k, '[Extension viewer] go {}') === 1);
+  await until("the button's act", async () => await said(k, '[Addon viewer] go {}') === 1);
   await press(line);
   await card.locator("img").waitFor({ state: "detached" });
   const before = asked.length;
@@ -700,7 +700,7 @@ test.concurrent("still live pictures open in two windows leave the rest of the a
   }
   await Bun.sleep(2500);
   expect(await one.evaluate(async () => {
-    const answer = fetch("/api/extensions").then(() => "answered");
+    const answer = fetch("/api/addons").then(() => "answered");
     return await Promise.race([answer, new Promise((ok) => setTimeout(() => ok("waits"), 5000))]);
   })).toBe("answered");
   await k.kill();
@@ -838,7 +838,7 @@ test.concurrent("a phone's keyboard leaves the field it opened for in view, in a
   await k.kill();
 });
 
-test.concurrent("an extension is installed only after saying where its code comes from and that it runs with the user's access, then set, turned off, updated and removed", async () => {
+test.concurrent("an addon is installed only after saying where its code comes from and that it runs with the user's access, then set, turned off, updated and removed", async () => {
   const k = await Monland.up();
   const dir = example("helper");
   const page = await open(k, "/settings");
@@ -846,16 +846,16 @@ test.concurrent("an extension is installed only after saying where its code come
     await press(page.getByRole("alertdialog", { name: title }).getByRole("button", { name: button, exact: true }));
     await page.getByRole("alertdialog").waitFor({ state: "detached" });
   };
-  const rows = async () => ((await k.api("GET", "/api/extensions")).json as { extensions: Array<{ id: string; on: boolean; settings: unknown }> }).extensions.filter((x) => x.id === "helper");
+  const rows = async () => ((await k.api("GET", "/api/addons")).json as { addons: Array<{ id: string; on: boolean; settings: unknown }> }).addons.filter((x) => x.id === "helper");
   await page.getByRole("textbox", { name: "The repo's address" }).fill(dir);
   await press(page.getByRole("button", { name: "Install", exact: true }));
-  const asked = page.getByRole("alertdialog", { name: "Install this extension?" });
+  const asked = page.getByRole("alertdialog", { name: "Install this addon?" });
   await asked.getByText("Its code comes from " + dir).waitFor();
   await asked.getByText("runs on the server's computer with your access").waitFor();
-  await confirm("Install this extension?", "Cancel");
+  await confirm("Install this addon?", "Cancel");
   expect(await rows()).toEqual([]);
   await press(page.getByRole("button", { name: "Install", exact: true }));
-  await confirm("Install this extension?", "Install");
+  await confirm("Install this addon?", "Install");
 
   await press(page.getByRole("button", { name: /^Example\s*Running/ }));
   await page.getByText("Sends the text out.").waitFor();
@@ -880,7 +880,7 @@ test.concurrent("an extension is installed only after saying where its code come
   await k.kill();
 });
 
-test.concurrent("a vault whose key was lost can be reset, and only then: the extension stuck on it runs again, its secret not set", async () => {
+test.concurrent("a vault whose key was lost can be reset, and only then: the addon stuck on it runs again, its secret not set", async () => {
   const k = await Monland.up();
   await installed(k, "locked", { token: "tok-1" });
   const page = await open(k, "/settings");
@@ -902,17 +902,17 @@ test.concurrent("a vault whose key was lost can be reset, and only then: the ext
   await k.kill();
 });
 
-test.concurrent("the page a check links to shows an extension's cards and settings to a browser that isn't signed in, phone and desktop wide, and does nothing for it", async () => {
+test.concurrent("the page a check links to shows an addon's cards and settings to a browser that isn't signed in, phone and desktop wide, and does nothing for it", async () => {
   const k = await Monland.up();
   const dir = await installed(k, "seen", { greeting: "hey", token: "tok-1" });
   const t = tag();
-  await fake.next(t + ": go", { what: "tool", calls: [["extension", { action: "dev", folder: dir }]] });
+  await fake.next(t + ": go", { what: "tool", calls: [["addon", { action: "dev", folder: dir }]] });
   await fake.next("in dev from " + dir, { what: "reply", text: t + " runs" });
   await k.tell(t + ": go");
   await until("dev", async () => await said(k, t + " runs") === 1);
   await shows(k, "seen", { title: "Office VPN", blocks: [{ $: "text", text: "To connect it." }, { $: "inputs", fields: [{ $: "secret", key: "psk", label: "VPN password" }] }, { $: "buttons", buttons: [{ action: "save", label: "Save", look: "main" }] }] });
   await until("the card", async () => (await k.state()).cards.length === 1 && !(await k.state()).busy);
-  await fake.next(t + ": see", { what: "tool", calls: [["extension", { action: "check", folder: dir }]] });
+  await fake.next(t + ": see", { what: "tool", calls: [["addon", { action: "check", folder: dir }]] });
   await k.tell(t + ": see");
   const link = await until("the link", async () => /http:\S+\/preview\/[\w-]+/.exec((await fake.last("as the user sees them")).at(-1)?.text ?? "")?.[0]);
 
@@ -939,5 +939,5 @@ test.concurrent("the page a check links to shows an extension's cards and settin
     return await late.getByText("What is saved in its folder now doesn't run. The version before it still does.").waitFor({ timeout: 1000 }).then(() => true, () => false);
   });
   expect((await fetch(k.url + "/api/previews/" + crypto.randomUUID())).status).toBe(404);
-  expect((await fetch(k.url + "/api/extensions")).status).toBe(401);
+  expect((await fetch(k.url + "/api/addons")).status).toBe(401);
 });

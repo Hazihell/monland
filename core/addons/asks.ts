@@ -6,8 +6,8 @@ import { Team } from "../team/team.ts";
 import type { Tools } from "../tools/tools.ts";
 import type { MonId } from "../../lib/ids.ts";
 import type { Waiting } from "../../protocol/app.ts";
-import type { Allow, Ask } from "../../protocol/extension.ts";
-import { Store, type Extension } from "./store.ts";
+import type { Allow, Ask } from "../../protocol/addon.ts";
+import { Store, type Addon } from "./store.ts";
 
 type Verdict = { ok: true; always: boolean } | { ok: false; why: string };
 
@@ -21,13 +21,13 @@ export namespace Asks {
     return [...OPEN.values()].flatMap(({ since, ask }) => (ask.mon === mon ? [{ $: "ask", since, ask }] : []));
   }
 
-  export async function wait(tools: Tools, ext: Extension, q: Pick<Ask, "mon" | "text" | "scope"> & { for: Allow["for"] }, signal: AbortSignal): Promise<string | null> {
-    if (ext.state.allows.some((a) => a.for === q.for && a.scope === q.scope)) {
+  export async function wait(tools: Tools, addon: Addon, q: Pick<Ask, "mon" | "text" | "scope"> & { for: Allow["for"] }, signal: AbortSignal): Promise<string | null> {
+    if (addon.state.allows.some((a) => a.for === q.for && a.scope === q.scope)) {
       return null;
     }
-    const verdict = await put(tools, { ...q, extension: ext.id, input: [], always: true }, signal);
+    const verdict = await put(tools, { ...q, addon: addon.id, input: [], always: true }, signal);
     if (verdict.ok && verdict.always) {
-      Store.save(ext, { allows: [...ext.state.allows, { for: q.for, scope: q.scope, at: Date.now() }] });
+      Store.save(addon, { allows: [...addon.state.allows, { for: q.for, scope: q.scope, at: Date.now() }] });
     }
     return verdict.ok ? null : verdict.why;
   }

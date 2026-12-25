@@ -2,7 +2,7 @@ import { z } from "zod";
 import { read_json, write_whole } from "../write/write.ts";
 import { DATA_DIR, variable } from "../../lib/env.ts";
 import { err_why } from "../../lib/err.ts";
-import type { Locale as Told } from "../../protocol/extension.ts";
+import type { Locale as Told } from "../../protocol/addon.ts";
 
 const FILE = DATA_DIR + "/locale.json";
 const TOLD: z.ZodType<Told> = z.object({ languages: z.array(z.string()), zone: z.string() });

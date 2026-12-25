@@ -1,6 +1,6 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
-import type { ToExtension } from "../../protocol/extension.ts";
+import type { ToAddon } from "../../protocol/addon.ts";
 
 type Secret = { name: string; label: string };
 type Job = { key: string; mon: string; submon?: string; title: string; why: string; secrets: Secret[]; said?: string; files?: string[] };
@@ -54,7 +54,7 @@ async function show_again(job: Job, wrong?: string): Promise<void> {
   await show(job, wrong).catch((err: unknown) => end(job, "nothing was saved. " + told(err)));
 }
 
-async function ask(msg: Extract<ToExtension, { $: "call" }>): Promise<string> {
+async function ask(msg: Extract<ToAddon, { $: "call" }>): Promise<string> {
   const { title, why, secrets } = msg.input as Pick<Job, "title" | "why" | "secrets">;
   const job: Job = { key: crypto.randomUUID(), mon: msg.mon, ...(msg.submon === undefined ? {} : { submon: msg.submon }), title, why, secrets };
   JOBS.set(job.key, job);
@@ -171,7 +171,7 @@ setInterval(() => attempt(() => sweep()), SWEEP_MS);
 
 for await (const line of console) {
   const got: unknown = JSON.parse(line);
-  const msg = got as ToExtension;
+  const msg = got as ToAddon;
   switch (msg.$) {
     case "hello":
       send({ $: "ready" });

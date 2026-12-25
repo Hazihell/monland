@@ -1,4 +1,4 @@
-// An extension's process runs as the user does, so the questions hold against
+// An addon's process runs as the user does, so the questions hold against
 // a mistake, not against one that means harm.
 
 import { z } from "zod";
@@ -15,13 +15,13 @@ import { err_why } from "../../lib/err.ts";
 import type { MonId } from "../../lib/ids.ts";
 import type { Api, Waiting } from "../../protocol/app.ts";
 import type { Out } from "../../protocol/model.ts";
-import { field_wrong, INPUTS, type ExtensionId, type ExtensionRow, type Field, type SettingShown, type ToExtension, type Value } from "../../protocol/extension.ts";
+import { field_wrong, INPUTS, type AddonId, type AddonRow, type Field, type SettingShown, type ToAddon, type Value } from "../../protocol/addon.ts";
 import { Asks } from "./asks.ts";
 import { Cards } from "./cards.ts";
 import { Folder, type Copied } from "./folder.ts";
 import { Guide } from "./guide.ts";
 import { Programs, type Program, type Said, type Send } from "./process.ts";
-import { MONLAND, Store, type Extension } from "./store.ts";
+import { MONLAND, Store, type Addon } from "./store.ts";
 
 const VALUE = z.union([z.string(), z.number(), z.boolean(), z.null()]);
 
@@ -34,15 +34,15 @@ const SHOWN = 4000;
 const LOOK_MS = 500;
 const PREVIEW_MS = 3600e3;
 
-const ALL = new Map<ExtensionId, Program>();
+const ALL = new Map<AddonId, Program>();
 // of those in dev: the files last tried, and why they don't run
 const TRIED = new Map<Program, { mark: string; failed: string | null }>();
 const WATCHED = new Set<Program>();
 const PREVIEWS = new Map<string, { p: Program; mon: MonId; till: number }>();
-const TOLD = new Map<ExtensionId, number[]>();
-const LOCKED = new WeakMap<Extension, string>();
+const TOLD = new Map<AddonId, number[]>();
+const LOCKED = new WeakMap<Addon, string>();
 
-type Keep = (saved: Map<string, Extension["state"]["saved"][string]>) => Promise<void> | void;
+type Keep = (saved: Map<string, Addon["state"]["saved"][string]>) => Promise<void> | void;
 type Group = { changes: Keep[]; written: Promise<string | null> };
 const KEEPING = new WeakMap<Program, Group>();
 
@@ -54,21 +54,21 @@ const in_turn = turns();
 const kept_in_turn = turns();
 
 const OWN: Route[] = [
-  posted(/^\/api\/extensions$/, body(z.object({ url: z.string() })), async ({ url }, _, __, tools) => replied(await install(tools, url, () => Promise.resolve(null))), () => Response.json({ extensions: [...ALL.values()].map(row) } satisfies Api["/api/extensions"], { headers: { "cache-control": "no-store" } })),
-  posted(/^\/api\/extensions\/[a-z0-9-]+$/, body(z.object({ do: z.enum(["update", "off", "on", "remove"]) })), (b, _, at, tools) => of(at, async (p) => replied(await CHANGE[b.do](tools, p))), not_posted),
-  posted(/^\/api\/extensions\/[a-z0-9-]+\/settings$/, body(z.object({ set: z.record(z.string(), VALUE) })), ({ set }, _, at) => of(at, async (p) => replied(await configure(p, set))), not_posted),
-  posted(/^\/api\/extensions\/[a-z0-9-]+\/revoke$/, body(z.object({ for: z.string(), scope: z.string() })), (allow, _, at) => of(at, (p) => {
-    Store.save(p.ext, { allows: p.ext.state.allows.filter((a) => a.for !== allow.for || a.scope !== allow.scope) });
+  posted(/^\/api\/addons$/, body(z.object({ url: z.string() })), async ({ url }, _, __, tools) => replied(await install(tools, url, () => Promise.resolve(null))), () => Response.json({ addons: [...ALL.values()].map(row) } satisfies Api["/api/addons"], { headers: { "cache-control": "no-store" } })),
+  posted(/^\/api\/addons\/[a-z0-9-]+$/, body(z.object({ do: z.enum(["update", "off", "on", "remove"]) })), (b, _, at, tools) => of(at, async (p) => replied(await CHANGE[b.do](tools, p))), not_posted),
+  posted(/^\/api\/addons\/[a-z0-9-]+\/settings$/, body(z.object({ set: z.record(z.string(), VALUE) })), ({ set }, _, at) => of(at, async (p) => replied(await configure(p, set))), not_posted),
+  posted(/^\/api\/addons\/[a-z0-9-]+\/revoke$/, body(z.object({ for: z.string(), scope: z.string() })), (allow, _, at) => of(at, (p) => {
+    Store.save(p.addon, { allows: p.addon.state.allows.filter((a) => a.for !== allow.for || a.scope !== allow.scope) });
     return replied(p);
   }), not_posted),
-  posted(/^\/api\/extensions\/[a-z0-9-]+\/forget$/, body(z.object({ name: z.string() })), ({ name }, _, at) => of(at, async (p) => {
+  posted(/^\/api\/addons\/[a-z0-9-]+\/forget$/, body(z.object({ name: z.string() })), ({ name }, _, at) => of(at, async (p) => {
     const why = await forget(p, name);
     await tell_settings(p);
     return replied(why ?? p);
   }), not_posted),
-  posted(/^\/api\/extensions\/[a-z0-9-]+\/cards\/[\w-]+$/, body(z.object({ action: z.string(), values: z.record(z.string(), VALUE).default({}) })), ({ action, values }, _, at) => done(Cards.act(at.split("/")[3], at.split("/")[5], action, values)), not_posted),
-  posted(/^\/api\/extensions\/[a-z0-9-]+\/cards\/[\w-]+\/input$/, body(INPUTS), async (inputs, req, at) => done(await Cards.input(at.split("/")[3], at.split("/")[5], inputs, req.signal)), not_posted),
-  { path: /^\/api\/extensions\/[a-z0-9-]+\/cards\/[\w-]+\/picture$/, run: (req, at) => {
+  posted(/^\/api\/addons\/[a-z0-9-]+\/cards\/[\w-]+$/, body(z.object({ action: z.string(), values: z.record(z.string(), VALUE).default({}) })), ({ action, values }, _, at) => done(Cards.act(at.split("/")[3], at.split("/")[5], action, values)), not_posted),
+  posted(/^\/api\/addons\/[a-z0-9-]+\/cards\/[\w-]+\/input$/, body(INPUTS), async (inputs, req, at) => done(await Cards.input(at.split("/")[3], at.split("/")[5], inputs, req.signal)), not_posted),
+  { path: /^\/api\/addons\/[a-z0-9-]+\/cards\/[\w-]+\/picture$/, run: (req, at) => {
     const q = new URL(req.url).searchParams;
     return Cards.picture(at.split("/")[3], at.split("/")[5], { has: q.get("has") ?? "", screen: q.get("screen") ?? crypto.randomUUID(), spare: q.has("spare") }, req.signal);
   } },
@@ -79,27 +79,27 @@ const OWN: Route[] = [
   Asks.ROUTE,
 ];
 
-// for a browser with no sign-in, as the mon's is: one extension's looks, with
+// for a browser with no sign-in, as the mon's is: one addon's looks, with
 // no secret Monland knows and no line of its code, and nothing it could do with them
 const PREVIEW: Route = { path: /^\/api\/previews\/[\w-]+$/, script: true, run: (_, at) => {
   const it = PREVIEWS.get(at.split("/")[3]);
   if (it === undefined || it.till < Date.now() || removed(it.p) !== null) {
-    return Response.json({ error: "This preview is over: check the extension again for a new one." }, { status: 404 });
+    return Response.json({ error: "This preview is over: check the addon again for a new one." }, { status: 404 });
   }
-  const { dev, ...extension } = row(it.p);
-  const page = { extension: { ...extension, dev: dev === null ? null : { ...dev, failed: dev.failed === null ? null : "" } }, cards: Cards.of(it.mon).filter((c) => c.extension === it.p.ext.id) } satisfies Api["/api/previews/:id"];
+  const { dev, ...addon } = row(it.p);
+  const page = { addon: { ...addon, dev: dev === null ? null : { ...dev, failed: dev.failed === null ? null : "" } }, cards: Cards.of(it.mon).filter((c) => c.addon === it.p.addon.id) } satisfies Api["/api/previews/:id"];
   return new Response(JSON.stringify(page, (_, x: unknown) => (typeof x === "string" ? Programs.masked(it.p, x) : x)), { headers: { "content-type": "application/json", "cache-control": "no-store" } });
 } };
 
-export namespace Extensions {
+export namespace Addons {
 
   export async function boot(tools: Tools, port: number): Promise<void> {
     PORT = port;
     VAULT = Vault.on();
     Locale.on_change(() => ALL.forEach((p) => void tell_settings(p)));
-    for (const ext of await Store.all()) {
-      Programs.end_left(ext);
-      ALL.set(ext.id, made(tools, ext));
+    for (const addon of await Store.all()) {
+      Programs.end_left(addon);
+      ALL.set(addon.id, made(tools, addon));
     }
     list_tools(tools);
     ALL.forEach((p) => {
@@ -115,11 +115,11 @@ export namespace Extensions {
   }
 
   export const TOOL = tool_def({
-    name  : "extension",
-    info  : "Monland's extensions: programs on the server's computer that add tools for you and your submons, cards in the chat, settings and background work. To make or change one, read guide first; topic is one of its parts. new: a working one in a new folder. dev: run a folder's files live, and again at each save. check: what is wrong with one in dev, what its tool answers to input, and a page to see it as the user does. install: url, a git repo's, or a repo's full path on the server's computer, which goes live at once (the user is asked about a repo from elsewhere). list: what is installed, and how each does. update: fetch and run its newest commit. log: its latest lines. off, on. remove: its settings, saved secrets and data go too, so the user is asked if it has secrets or comes with Monland; off keeps them, unless its line in the list says otherwise. One that comes with Monland is updated with it, and stays listed, off, when removed. Its tools are yours from your next turn.",
+    name  : "addon",
+    info  : "Monland's addons: programs on the server's computer that add tools for you and your submons, cards in the chat, settings and background work. To make or change one, read guide first; topic is one of its parts. new: a working one in a new folder. dev: run a folder's files live, and again at each save. check: what is wrong with one in dev, what its tool answers to input, and a page to see it as the user does. install: url, a git repo's, or a repo's full path on the server's computer, which goes live at once (the user is asked about a repo from elsewhere). list: what is installed, and how each does. update: fetch and run its newest commit. log: its latest lines. off, on. remove: its settings, saved secrets and data go too, so the user is asked if it has secrets or comes with Monland; off keeps them, unless its line in the list says otherwise. One that comes with Monland is updated with it, and stays listed, off, when removed. Its tools are yours from your next turn.",
     input : z.object({
       action : z.enum(["guide", "new", "dev", "check", "install", "list", "update", "log", "off", "on", "remove"]),
-      id     : z.string().optional().describe("Which extension: for update, log, off, on and remove."),
+      id     : z.string().optional().describe("Which addon: for update, log, off, on and remove."),
       url    : z.string().optional().describe("For install."),
       folder : z.string().optional().describe("For new, dev and check: its full path on the server's computer."),
       topic  : z.string().optional().describe("For guide."),
@@ -134,10 +134,10 @@ export namespace Extensions {
         return text === null ? failed("The guide has no " + topic + ". Its topics: " + Guide.TOPICS + ".") : said(text);
       }
       if (action === "list") {
-        return said([...ALL.values()].map((p) => line(row(p))).join("\n") || "No extensions.");
+        return said([...ALL.values()].map((p) => line(row(p))).join("\n") || "No addons.");
       }
       if (action === "install") {
-        return url === undefined ? failed("install needs a url.") : answered(await install(call.tools, url, (from) => Asks.once(call.tools, { extension: null, mon: call.who, for: "install", text: "Install the extension at " + from + "? It runs on the server's computer as you.", input: [], scope: from }, call.signal)));
+        return url === undefined ? failed("install needs a url.") : answered(await install(call.tools, url, (from) => Asks.once(call.tools, { addon: null, mon: call.who, for: "install", text: "Install the addon at " + from + "? It runs on the server's computer as you.", input: [], scope: from }, call.signal)));
       }
       if (action === "new" || action === "dev" || action === "check") {
         const dir = Folder.at(folder ?? "");
@@ -150,41 +150,41 @@ export namespace Extensions {
         }
         return action === "dev" ? answered(await develop(call.tools, dir)) : await checked(call.tools, dir, call.who, tool === undefined ? null : (name) => Tools.call(call.tools, call.who, { id: call.id, name: name + "__" + tool, args: input ?? {} }, call.signal, call.by));
       }
-      const p = ALL.get(id as ExtensionId);
+      const p = ALL.get(id as AddonId);
       if (p === undefined) {
         return failed(none(id ?? ""));
       }
       if (action === "log") {
         const text = clip();
-        text.add(Programs.log(p.ext, LOG) || "Its log is empty.");
+        text.add(Programs.log(p.addon, LOG) || "Its log is empty.");
         return said(text.text());
       }
-      const kept = [p.ext.state.sealed, p.ext.state.saved].flatMap(Object.keys).length;
-      const text = shipped(p) ? "Delete all the extension " + p.ext.id + " keeps, its settings and secrets too, and turn it off?" : "Remove the extension " + p.ext.id + "? The secrets it keeps (" + kept + ") go too.";
-      const no = action === "remove" && (kept > 0 || shipped(p)) ? await Asks.once(call.tools, { extension: p.ext.id, mon: call.who, for: "remove", text, input: [], scope: p.ext.id }, call.signal) : null;
+      const kept = [p.addon.state.sealed, p.addon.state.saved].flatMap(Object.keys).length;
+      const text = shipped(p) ? "Delete all the addon " + p.addon.id + " keeps, its settings and secrets too, and turn it off?" : "Remove the addon " + p.addon.id + "? The secrets it keeps (" + kept + ") go too.";
+      const no = action === "remove" && (kept > 0 || shipped(p)) ? await Asks.once(call.tools, { addon: p.addon.id, mon: call.who, for: "remove", text, input: [], scope: p.addon.id }, call.signal) : null;
       return no === null ? answered(await CHANGE[action](call.tools, p)) : failed(no);
     },
   });
 
-  export const ROUTES: Route[] = [PREVIEW, ...OWN.map((route): Route => ({ ...route, run: (req, at, tools) => (Owner.browser(req) ? route.run(req, at, tools) : Response.json({ error: "Extensions are the web app's: a device can't use this." }, { status: 403 })) }))];
+  export const ROUTES: Route[] = [PREVIEW, ...OWN.map((route): Route => ({ ...route, run: (req, at, tools) => (Owner.browser(req) ? route.run(req, at, tools) : Response.json({ error: "Addons are the web app's: a device can't use this." }, { status: 403 })) }))];
 
 }
 
 const CHANGE: Record<"update" | "off" | "on" | "remove", (tools: Tools, p: Program) => Promise<Program | string>> = {
   update: async (tools, p) => {
-    const dev_over = () => in_turn(async () => removed(p) ?? await renewed(tools, p, () => Store.dev_over(p.ext)));
-    if (p.ext.state.url === MONLAND) {
-      return p.ext.state.dev === null ? p.ext.id + " comes with Monland, and is updated with it." : await dev_over();
+    const dev_over = () => in_turn(async () => removed(p) ?? await renewed(tools, p, () => Store.dev_over(p.addon)));
+    if (p.addon.state.url === MONLAND) {
+      return p.addon.state.dev === null ? p.addon.id + " comes with Monland, and is updated with it." : await dev_over();
     }
-    const fetched = await Store.fetch(p.ext.state.url);
+    const fetched = await Store.fetch(p.addon.state.url);
     if (typeof fetched === "string") {
-      return p.ext.state.dev === null || p.ext.state.commit === "" ? fetched : await dev_over();
+      return p.addon.state.dev === null || p.addon.state.commit === "" ? fetched : await dev_over();
     }
     return await in_turn(async () => {
-      const [id, now] = [p.ext.id, fetched.program.manifest.id];
-      const why = removed(p) ?? (now !== id ? "The repo is now " + now + "'s, not " + id + "'s: remove " + id + " and install it." : fetched.commit === p.ext.state.commit && p.ext.state.dev === null && typeof p.ext.program !== "string" ? "Already at its newest commit, " + short(fetched.commit) + ": a change is taken once it is committed." : null);
+      const [id, now] = [p.addon.id, fetched.program.manifest.id];
+      const why = removed(p) ?? (now !== id ? "The repo is now " + now + "'s, not " + id + "'s: remove " + id + " and install it." : fetched.commit === p.addon.state.commit && p.addon.state.dev === null && typeof p.addon.program !== "string" ? "Already at its newest commit, " + short(fetched.commit) + ": a change is taken once it is committed." : null);
       try {
-        return why ?? await renewed(tools, p, () => Store.swap(p.ext, fetched, p.ext.state.url));
+        return why ?? await renewed(tools, p, () => Store.swap(p.addon, fetched, p.addon.state.url));
       } finally {
         Store.drop(fetched.dir);
       }
@@ -199,13 +199,13 @@ const CHANGE: Record<"update" | "off" | "on" | "remove", (tools: Tools, p: Progr
     }
     const stays = shipped(p);
     if (stays) {
-      Store.save(p.ext, { on: false });
+      Store.save(p.addon, { on: false });
     } else {
-      ALL.delete(p.ext.id);
+      ALL.delete(p.addon.id);
     }
     list_tools(tools);
     await Programs.stop(p, "remove");
-    stays ? await kept_in_turn(() => Store.clear(p.ext)) : Store.remove(p.ext);
+    stays ? await kept_in_turn(() => Store.clear(p.addon)) : Store.remove(p.addon);
     return p;
   }),
 };
@@ -223,8 +223,8 @@ async function renewed(tools: Tools, p: Program, change: () => void): Promise<Pr
 
 function switched(tools: Tools, p: Program, on: boolean): Promise<Program | string> {
   return in_turn(async () => {
-    if (p.ext.state.on !== on && removed(p) === null) {
-      Store.save(p.ext, { on });
+    if (p.addon.state.on !== on && removed(p) === null) {
+      Store.save(p.addon, { on });
       list_tools(tools);
       on ? run(p) : await Programs.stop(p, "off");
     }
@@ -233,11 +233,11 @@ function switched(tools: Tools, p: Program, on: boolean): Promise<Program | stri
 }
 
 function shipped(p: Program): boolean {
-  return p.ext.state.url === MONLAND && typeof p.ext.program !== "string";
+  return p.addon.state.url === MONLAND && typeof p.addon.program !== "string";
 }
 
 function removed(p: Program): string | null {
-  return ALL.get(p.ext.id) === p ? null : "The extension " + p.ext.id + " was removed meanwhile.";
+  return ALL.get(p.addon.id) === p ? null : "The addon " + p.addon.id + " was removed meanwhile.";
 }
 
 async function install(tools: Tools, given: string, asked: (url: string) => Promise<string | null>): Promise<Program | string> {
@@ -253,20 +253,20 @@ async function install(tools: Tools, given: string, asked: (url: string) => Prom
   return await in_turn(async () => {
     const at = ALL.get(fetched.program.manifest.id);
     try {
-      if (at !== undefined && at.ext.state.dev !== null && at.ext.state.url !== MONLAND) {
-        return await renewed(tools, at, () => Store.swap(at.ext, fetched, source.url));
+      if (at !== undefined && at.addon.state.dev !== null && at.addon.state.url !== MONLAND) {
+        return await renewed(tools, at, () => Store.swap(at.addon, fetched, source.url));
       }
-      const ext = Store.place(fetched, source.url);
-      return typeof ext === "string" ? ext : await renewed(tools, added(tools, ext), () => {});
+      const addon = Store.place(fetched, source.url);
+      return typeof addon === "string" ? addon : await renewed(tools, added(tools, addon), () => {});
     } finally {
       Store.drop(fetched.dir);
     }
   });
 }
 
-function added(tools: Tools, ext: Extension): Program {
-  const p = made(tools, ext);
-  ALL.set(ext.id, p);
+function added(tools: Tools, addon: Addon): Program {
+  const p = made(tools, addon);
+  ALL.set(addon.id, p);
   return p;
 }
 
@@ -287,12 +287,12 @@ async function develop(tools: Tools, from: string): Promise<Program | string> {
         return from + " can't run, so dev isn't on: " + got.program;
       }
       const id = got.program.manifest.id;
-      const ext = ALL.get(id)?.ext ?? Store.begun(id, from);
-      if (typeof ext === "string") {
-        return ext;
+      const addon = ALL.get(id)?.addon ?? Store.begun(id, from);
+      if (typeof addon === "string") {
+        return addon;
       }
-      const p = ALL.get(id) ?? added(tools, ext);
-      Store.save(ext, { on: true, dev: { from, code: ext.state.dev?.code ?? null, mark: "" } });
+      const p = ALL.get(id) ?? added(tools, addon);
+      Store.save(addon, { on: true, dev: { from, code: addon.state.dev?.code ?? null, mark: "" } });
       await tried(tools, p, from, got);
       watch(tools, p);
       return p;
@@ -303,18 +303,18 @@ async function develop(tools: Tools, from: string): Promise<Program | string> {
 }
 
 function in_dev(from: string): Program | undefined {
-  return [...ALL.values()].find((p) => p.ext.state.dev?.from === from);
+  return [...ALL.values()].find((p) => p.addon.state.dev?.from === from);
 }
 
 function watch(tools: Tools, p: Program): void {
-  if (WATCHED.has(p) || p.ext.state.dev === null) {
+  if (WATCHED.has(p) || p.addon.state.dev === null) {
     return;
   }
   WATCHED.add(p);
-  TRIED.has(p) || TRIED.set(p, { mark: p.ext.state.dev.mark, failed: null });
+  TRIED.has(p) || TRIED.set(p, { mark: p.addon.state.dev.mark, failed: null });
   void (async () => {
-    while (removed(p) === null && p.ext.state.dev !== null) {
-      await reload(tools, p).catch((err: unknown) => console.error("monland: extension " + p.ext.id + " can't be run from its folder: " + err_why(err)));
+    while (removed(p) === null && p.addon.state.dev !== null) {
+      await reload(tools, p).catch((err: unknown) => console.error("monland: addon " + p.addon.id + " can't be run from its folder: " + err_why(err)));
       await Bun.sleep(LOOK_MS);
     }
     WATCHED.delete(p);
@@ -323,18 +323,18 @@ function watch(tools: Tools, p: Program): void {
 }
 
 async function reload(tools: Tools, p: Program): Promise<void> {
-  const { dev, on } = p.ext.state;
+  const { dev, on } = p.addon.state;
   const now = dev === null || !on ? null : await Folder.seen(dev.from);
   if (dev === null || now === null || (typeof now !== "string" && now.mark === TRIED.get(p)?.mark)) {
     return;
   }
-  const got = typeof now === "string" ? now : await Folder.copied(dev.from, p.ext.id);
+  const got = typeof now === "string" ? now : await Folder.copied(dev.from, p.addon.id);
   if (typeof got === "string") {
     TRIED.set(p, { mark: "", failed: got });
     return;
   }
   await in_turn(async () => {
-    if (removed(p) === null && p.ext.state.on && p.ext.state.dev?.from === dev.from && TRIED.get(p)?.mark !== got.mark) {
+    if (removed(p) === null && p.addon.state.on && p.addon.state.dev?.from === dev.from && TRIED.get(p)?.mark !== got.mark) {
       await tried(tools, p, dev.from, got);
     }
     Store.drop(got.dir);
@@ -348,27 +348,27 @@ async function tried(tools: Tools, p: Program, from: string, { dir, mark, progra
     TRIED.set(p, { mark, failed: program });
     return;
   }
-  const { code, program: before } = p.ext;
-  await renewed(tools, p, () => Store.try_copy(p.ext, dir + "/code", program));
+  const { code, program: before } = p.addon;
+  await renewed(tools, p, () => Store.try_copy(p.addon, dir + "/code", program));
   const why = await Programs.came_up(p);
   if (why === null) {
-    Store.good(p.ext, { from, mark });
+    Store.good(p.addon, { from, mark });
   } else {
-    await renewed(tools, p, () => Object.assign(p.ext, { code, program: before }));
+    await renewed(tools, p, () => Object.assign(p.addon, { code, program: before }));
   }
   TRIED.set(p, { mark, failed: why === null ? null : "it " + why });
 }
 
-async function checked(tools: Tools, dir: string, mon: MonId, call: ((id: ExtensionId) => Promise<Out>) | null): Promise<Out> {
+async function checked(tools: Tools, dir: string, mon: MonId, call: ((id: AddonId) => Promise<Out>) | null): Promise<Out> {
   const p = in_dev(dir);
   if (p === undefined) {
-    return failed("No extension runs from " + dir + ": dev does that.");
+    return failed("No addon runs from " + dir + ": dev does that.");
   }
   await reload(tools, p);
   const now = row(p);
   const runs = now.on && now.dev?.failed === null && now.process?.state !== "down";
   const [types, old, changed] = await Promise.all([Folder.types(dir), Folder.old_library(dir), Folder.uncommitted(dir)]);
-  const out = runs && call !== null ? await call(p.ext.id) : null;
+  const out = runs && call !== null ? await call(p.addon.id) : null;
   const preview = crypto.randomUUID();
   PREVIEWS.forEach(({ till }, id) => till < Date.now() && PREVIEWS.delete(id));
   PREVIEWS.set(preview, { p, mon, till: Date.now() + PREVIEW_MS });
@@ -392,23 +392,23 @@ function turns(): <T>(change: () => T | Promise<T>) => Promise<T> {
   };
 }
 
-function made(tools: Tools, ext: Extension): Program {
-  const p: Program = Programs.made(ext, {
-    settings : () => settings(ext),
+function made(tools: Tools, addon: Addon): Program {
+  const p: Program = Programs.made(addon, {
+    settings : () => settings(addon),
     said     : (msg, over, send) => hear(tools, p, msg, over, send).catch((err: unknown) => {
       if ("id" in msg) {
         send(answer(msg.id, err_why(err)));
       }
     }),
-    ended    : () => Cards.drop(tools, ext.id),
-    failing  : (why) => tools.hub.note("The extension " + ext.id + " keeps ending: it " + why + ". Monland goes on starting it, a minute apart."),
+    ended    : () => Cards.drop(tools, addon.id),
+    failing  : (why) => tools.hub.note("The addon " + addon.id + " keeps ending: it " + why + ". Monland goes on starting it, a minute apart."),
   });
   return p;
 }
 
 function run(p: Program): void {
-  const main = typeof p.ext.program === "string" ? undefined : p.ext.program.manifest.main;
-  if (p.ext.state.on && main !== undefined) {
+  const main = typeof p.addon.program === "string" ? undefined : p.addon.program.manifest.main;
+  if (p.addon.state.on && main !== undefined) {
     Programs.start(p, main);
   } else {
     void Programs.stop(p, "off");
@@ -418,14 +418,14 @@ function run(p: Program): void {
 // in id order, so a restart leaves the models' cached list as it was
 function list_tools(tools: Tools): void {
   ADDED.forEach((def) => Tools.unregister(tools, def));
-  ADDED = [...ALL.values()].sort((a, b) => (a.ext.id < b.ext.id ? -1 : 1)).flatMap((p) => (p.ext.state.on ? tools_of(p) : []));
+  ADDED = [...ALL.values()].sort((a, b) => (a.addon.id < b.addon.id ? -1 : 1)).flatMap((p) => (p.addon.state.on ? tools_of(p) : []));
   ADDED.forEach((def) => Tools.register(tools, def));
 }
 
 function tools_of(p: Program): ToolDef[] {
-  const program = p.ext.program;
+  const program = p.addon.program;
   return typeof program === "string" ? [] : program.manifest.tools.map((tool) => tool_def({
-    name  : p.ext.id + "__" + tool.name,
+    name  : p.addon.id + "__" + tool.name,
     info  : tool.info,
     input : program.inputs.get(tool.name) ?? z.object({}),
     who   : ["mon", "submon"],
@@ -433,23 +433,23 @@ function tools_of(p: Program): ToolDef[] {
     rerun : tool.rerun,
     run   : async (input, call) => {
       if (tool.asks !== undefined) {
-        const no = await Asks.once(call.tools, { extension: p.ext.id, mon: call.who, for: tool.asks, text: "Let " + program.manifest.name + " run " + tool.name + "?", input: Object.entries(input).map(([key, x]) => [key, shown(typeof x === "string" ? x : JSON.stringify(x, null, 2))]), scope: tool.name }, AbortSignal.any([call.signal, p.life.signal]));
+        const no = await Asks.once(call.tools, { addon: p.addon.id, mon: call.who, for: tool.asks, text: "Let " + program.manifest.name + " run " + tool.name + "?", input: Object.entries(input).map(([key, x]) => [key, shown(typeof x === "string" ? x : JSON.stringify(x, null, 2))]), scope: tool.name }, AbortSignal.any([call.signal, p.life.signal]));
         if (no !== null) {
           return failed(no);
         }
       }
       // a yes, and the input checked, are for the version called: an update
       // meanwhile has the call start over
-      const out = p.ext.program !== program ? null : await Programs.call(p, tool, input, { mon: call.who, ...(call.by.as === "submon" ? { submon: call.by.id } : {}), folders: [DeviceTools.mon_dir(call.who), Memory.media_dir(call.seat.mem)] }, call.signal);
-      return out ?? await Tools.call(call.tools, call.who, { id: call.id, name: p.ext.id + "__" + tool.name, args: input }, call.signal, call.by);
+      const out = p.addon.program !== program ? null : await Programs.call(p, tool, input, { mon: call.who, ...(call.by.as === "submon" ? { submon: call.by.id } : {}), folders: [DeviceTools.mon_dir(call.who), Memory.media_dir(call.seat.mem)] }, call.signal);
+      return out ?? await Tools.call(call.tools, call.who, { id: call.id, name: p.addon.id + "__" + tool.name, args: input }, call.signal, call.by);
     },
   }));
 }
 
 async function hear(tools: Tools, p: Program, msg: Said, over: AbortSignal, send: Send): Promise<void> {
-  const ext = p.ext;
+  const addon = p.addon;
   if (msg.$ === "frame") {
-    Cards.frame(ext.id, msg);
+    Cards.frame(addon.id, msg);
     return;
   }
   if ("mon" in msg && !tools.mons.has(msg.mon)) {
@@ -458,37 +458,37 @@ async function hear(tools: Tools, p: Program, msg: Said, over: AbortSignal, send
   }
   switch (msg.$) {
     case "card":
-      send(answer(msg.id, Cards.put(tools, ext.id, msg.mon, msg.card, send)));
+      send(answer(msg.id, Cards.put(tools, addon.id, msg.mon, msg.card, send)));
       return;
     case "uncard":
-      Cards.drop(tools, ext.id, msg.card);
+      Cards.drop(tools, addon.id, msg.card);
       send(answer(msg.id, null));
       return;
     case "tell": {
       const late = Date.now() - TELLS_IN;
-      const told = (TOLD.get(ext.id) ?? []).filter((at) => at > late);
+      const told = (TOLD.get(addon.id) ?? []).filter((at) => at > late);
       if (told.length < TELLS) {
-        TOLD.set(ext.id, [...told, Date.now()]);
-        Tools.report(tools, { mon: msg.mon, submon: msg.submon }, crypto.randomUUID(), delivery_text("extension", ext.id, msg.text));
+        TOLD.set(addon.id, [...told, Date.now()]);
+        Tools.report(tools, { mon: msg.mon, submon: msg.submon }, crypto.randomUUID(), delivery_text("addon", addon.id, msg.text));
       }
       send(answer(msg.id, told.length < TELLS ? null : "It told the mons " + TELLS + " times in the last hour, the most it may."));
       return;
     }
     case "ask": {
       const { mon, for: risk, text, scope } = msg;
-      send(answer(msg.id, risk === "money" ? await Asks.once(tools, { extension: ext.id, mon, for: risk, text, input: [], scope }, over) : await Asks.wait(tools, ext, { mon, for: risk, text, scope }, over)));
+      send(answer(msg.id, risk === "money" ? await Asks.once(tools, { addon: addon.id, mon, for: risk, text, input: [], scope }, over) : await Asks.wait(tools, addon, { mon, for: risk, text, scope }, over)));
       return;
     }
     case "save":
       send(answer(msg.id, await keep(p, async (saved) => {
-        saved.set(msg.name, { box: await unlocked(ext, () => Vault.seal(VAULT, ext.id, "own " + msg.name, msg.value)), guarded: msg.guarded });
+        saved.set(msg.name, { box: await unlocked(addon, () => Vault.seal(VAULT, addon.id, "own " + msg.name, msg.value)), guarded: msg.guarded });
       })));
       return;
     case "read": {
       KEEPING.delete(p);
-      const kept = await kept_in_turn(() => ext.state.saved[msg.name]);
-      const no = kept === undefined ? "There is no secret " + msg.name + "." : !kept.guarded ? null : await Asks.wait(tools, ext, { mon: msg.mon, for: "secret", text: "Let " + ext.id + " use the saved " + msg.name + "? " + msg.why, scope: msg.name }, over);
-      send(no === null ? { $: "answer", id: msg.id, ok: true, value: await unlocked(ext, () => Vault.open(VAULT, ext.id, "own " + msg.name, kept.box)) } : answer(msg.id, no));
+      const kept = await kept_in_turn(() => addon.state.saved[msg.name]);
+      const no = kept === undefined ? "There is no secret " + msg.name + "." : !kept.guarded ? null : await Asks.wait(tools, addon, { mon: msg.mon, for: "secret", text: "Let " + addon.id + " use the saved " + msg.name + "? " + msg.why, scope: msg.name }, over);
+      send(no === null ? { $: "answer", id: msg.id, ok: true, value: await unlocked(addon, () => Vault.open(VAULT, addon.id, "own " + msg.name, kept.box)) } : answer(msg.id, no));
       return;
     }
     case "forget":
@@ -523,13 +523,13 @@ function grouped(p: Program): Group {
   const changes: Keep[] = [];
   const written = kept_in_turn(async () => {
     KEEPING.get(p)?.changes === changes && KEEPING.delete(p);
-    const saved = new Map(Object.entries(p.ext.state.saved));
+    const saved = new Map(Object.entries(p.addon.state.saved));
     for (const change of changes) {
       await change(saved);
     }
     const why = removed(p);
     if (why === null) {
-      Store.save(p.ext, { saved: Object.fromEntries(saved), allows: p.ext.state.allows.filter((a) => a.for !== "secret" || saved.has(a.scope)) });
+      Store.save(p.addon, { saved: Object.fromEntries(saved), allows: p.addon.state.allows.filter((a) => a.for !== "secret" || saved.has(a.scope)) });
     }
     return why;
   });
@@ -538,36 +538,36 @@ function grouped(p: Program): Group {
   return group;
 }
 
-function answer(id: string, no: string | null): ToExtension {
+function answer(id: string, no: string | null): ToAddon {
   return no === null ? { $: "answer", id, ok: true } : { $: "answer", id, ok: false, why: no };
 }
 
-async function unlocked<T>(ext: Extension, use: () => Promise<T>): Promise<T> {
+async function unlocked<T>(addon: Addon, use: () => Promise<T>): Promise<T> {
   try {
     const got = await use();
-    LOCKED.delete(ext);
+    LOCKED.delete(addon);
     return got;
   } catch (err) {
-    LOCKED.set(ext, err_why(err));
+    LOCKED.set(addon, err_why(err));
     throw err;
   }
 }
 
-async function settings(ext: Extension): Promise<Record<string, Value>> {
-  const all = await unlocked(ext, () => Promise.all(Store.settings(ext).map(async (field): Promise<[string, Value]> => {
-    const sealed = ext.state.sealed[field.key];
-    return [field.key, field.$ !== "secret" ? plain(ext, field) : sealed === undefined ? null : await Vault.open(VAULT, ext.id, "setting " + field.key, sealed)];
+async function settings(addon: Addon): Promise<Record<string, Value>> {
+  const all = await unlocked(addon, () => Promise.all(Store.settings(addon).map(async (field): Promise<[string, Value]> => {
+    const sealed = addon.state.sealed[field.key];
+    return [field.key, field.$ !== "secret" ? plain(addon, field) : sealed === undefined ? null : await Vault.open(VAULT, addon.id, "setting " + field.key, sealed)];
   })));
   return Object.fromEntries(all);
 }
 
-function plain(ext: Extension, field: Exclude<Field, { $: "secret" }>): Value {
-  const set = ext.state.settings[field.key];
+function plain(addon: Addon, field: Exclude<Field, { $: "secret" }>): Value {
+  const set = addon.state.settings[field.key];
   return set !== undefined && field_wrong(field, set) === null ? set : field.def ?? null;
 }
 
 async function configure(p: Program, set: Record<string, Value>): Promise<Program | string> {
-  const all = Store.settings(p.ext);
+  const all = Store.settings(p.addon);
   for (const [key, value] of Object.entries(set)) {
     const field = all.find((f) => f.key === key);
     const why = field === undefined ? "There is no setting " + key + "." : value === null ? null : field_wrong(field, value);
@@ -576,14 +576,14 @@ async function configure(p: Program, set: Record<string, Value>): Promise<Progra
     }
   }
   return await kept_in_turn(async () => {
-    const state = { settings: { ...p.ext.state.settings }, sealed: { ...p.ext.state.sealed } };
+    const state = { settings: { ...p.addon.state.settings }, sealed: { ...p.addon.state.sealed } };
     for (const { $, key } of all.filter((f) => set[f.key] !== undefined)) {
       const [to, value] = [$ === "secret" ? state.sealed : state.settings, set[key]];
-      value === null ? delete to[key] : Object.assign(to, { [key]: $ === "secret" ? await unlocked(p.ext, () => Vault.seal(VAULT, p.ext.id, "setting " + key, String(value))) : value });
+      value === null ? delete to[key] : Object.assign(to, { [key]: $ === "secret" ? await unlocked(p.addon, () => Vault.seal(VAULT, p.addon.id, "setting " + key, String(value))) : value });
     }
     const why = removed(p);
     if (why === null) {
-      Store.save(p.ext, state);
+      Store.save(p.addon, state);
       await tell_settings(p);
     }
     return why ?? p;
@@ -594,7 +594,7 @@ function reset_vault(): Promise<void> {
   return kept_in_turn(async () => {
     VAULT = Vault.reset();
     for (const p of ALL.values()) {
-      Store.save(p.ext, { sealed: {}, saved: {} });
+      Store.save(p.addon, { sealed: {}, saved: {} });
       await tell_settings(p);
       if (p.phase.$ === "down") {
         run(p);
@@ -605,21 +605,21 @@ function reset_vault(): Promise<void> {
 
 async function tell_settings(p: Program): Promise<void> {
   try {
-    Programs.tell(p, { $: "settings", settings: await settings(p.ext), saved: Object.keys(p.ext.state.saved), user: Locale.now() });
+    Programs.tell(p, { $: "settings", settings: await settings(p.addon), saved: Object.keys(p.addon.state.saved), user: Locale.now() });
   } catch (err) {
-    console.error("monland: extension " + p.ext.id + " wasn't told its settings: " + err_why(err));
+    console.error("monland: addon " + p.addon.id + " wasn't told its settings: " + err_why(err));
   }
 }
 
-function row(p: Program): ExtensionRow {
-  const { id, state, program } = p.ext;
+function row(p: Program): AddonRow {
+  const { id, state, program } = p.addon;
   const about = typeof program === "string" ? { name: id, about: "", tools: [] } : { name: program.manifest.name, about: program.manifest.about, tools: program.manifest.tools.map(({ name, info, asks }) => ({ name, info, asks })) };
-  const set = Store.settings(p.ext).map((field): SettingShown => (field.$ === "secret" ? { field, set: state.sealed[field.key] !== undefined } : { field, value: plain(p.ext, field) }));
+  const set = Store.settings(p.addon).map((field): SettingShown => (field.$ === "secret" ? { field, set: state.sealed[field.key] !== undefined } : { field, value: plain(p.addon, field) }));
   const process = p.phase.$ === "off" ? null : p.phase.$ === "down" ? { state: p.phase.$, why: p.phase.why } : p.phase.$ === "up" ? { state: p.phase.$, notice: p.phase.run.notice } : { state: p.phase.$ };
-  return { id, ...about, url: state.url, commit: state.commit, shipped: shipped(p), dev: state.dev === null ? null : { from: state.dev.from, failed: TRIED.get(p)?.failed ?? null }, on: state.on, broken: typeof program === "string" ? program : null, locked: LOCKED.get(p.ext) ?? null, process, settings: set, saved: Object.keys(state.saved), allows: state.allows };
+  return { id, ...about, url: state.url, commit: state.commit, shipped: shipped(p), dev: state.dev === null ? null : { from: state.dev.from, failed: TRIED.get(p)?.failed ?? null }, on: state.on, broken: typeof program === "string" ? program : null, locked: LOCKED.get(p.addon) ?? null, process, settings: set, saved: Object.keys(state.saved), allows: state.allows };
 }
 
-function line(r: ExtensionRow): string {
+function line(r: AddonRow): string {
   const now = !r.on ? "off" : r.broken !== null ? "broken (" + r.broken + ")" : r.process === null ? "on" : r.process.state + (r.process.state === "down" ? " (it " + r.process.why + ")" : r.process.state === "up" && r.process.notice !== null ? " (it says: " + r.process.notice + ")" : "");
   const from = r.dev !== null ? "in dev from " + r.dev.from + (r.dev.failed === null ? "" : " (what is saved there now doesn't run, " + (r.broken === null ? "so the last version that did goes on" : "and nothing did before") + ": " + r.dev.failed + ")") : r.shipped ? "comes with Monland" : short(r.commit) + " of " + r.url;
   return r.id + ": " + now + ", " + from + (r.tools.length === 0 ? "" : ", tools " + r.tools.map((t) => r.id + "__" + t.name).join(", ")) + (r.about === "" ? "" : ": " + r.about);
@@ -634,7 +634,7 @@ function short(commit: string): string {
 }
 
 function none(id: string): string {
-  return "There is no extension " + JSON.stringify(id) + ". Installed: " + ([...ALL.keys()].join(", ") || "none") + ".";
+  return "There is no addon " + JSON.stringify(id) + ". Installed: " + ([...ALL.keys()].join(", ") || "none") + ".";
 }
 
 function said(text: string): Out {
@@ -659,7 +659,7 @@ function done(no: string | null): Response {
 
 function of(at: string, then: (p: Program) => Promise<Response> | Response): Promise<Response> | Response {
   const id = at.split("/")[3];
-  const p = ALL.get(id as ExtensionId);
+  const p = ALL.get(id as AddonId);
   return p === undefined ? Response.json({ error: none(id) }, { status: 404 }) : then(p);
 }
 

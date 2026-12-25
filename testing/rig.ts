@@ -615,7 +615,7 @@ export async function said(k: Monland, text: string, mon = k.mon): Promise<numbe
   return (await chat(k, mon)).filter((m) => m.text.startsWith(text)).length;
 }
 
-const OLD = /\b(?:sub)?agents?\b|\bworkers?\b|monhive|montroop|\btroop\b/gi;
+const OLD = /\b(?:sub)?agents?\b|\bextensions?\b|\bworkers?\b|monhive|montroop|\btroop\b/gi;
 
 const KEPT = [
   /\bAI agents?\b/g,

@@ -1,7 +1,7 @@
-// Monland's extension library, protocol 1. Leave this file as it is and beside
-// extension.json: `new` on this folder brings the newest one.
+// Monland's addon library, protocol 1. Leave this file as it is and beside
+// addon.json: `new` on this folder brings the newest one.
 
-import manifest from "./extension.json";
+import manifest from "./addon.json";
 
 declare const process: { stdout: { write(text: string): boolean; on(event: "error", run: () => void): void }; exit(code: number): never };
 declare const console: AsyncIterable<string> & Record<"log" | "info" | "debug" | "error", (...said: unknown[]) => void>;
@@ -43,7 +43,7 @@ export type Out = string | { text: string; fail?: boolean; imgs?: Array<Image | 
 export type To = { mon: string; submon?: string; id?: string };
 export type Call = To & { id: string; folders: string[]; stop: AbortSignal };
 
-// never: each tool names the type of its own input, as extension.json has it
+// never: each tool names the type of its own input, as addon.json has it
 type Tool = (input: never, call: Call) => Out | Promise<Out>;
 
 export type Does = {
@@ -84,7 +84,7 @@ const CARDS = new Map<string, { does: CardDoes; n: number }>();
 
 export function start(does: Does): void {
   const [told, made] = [names(manifest), Object.keys(does.tools ?? {})];
-  const lacks = [...told.filter((name) => !made.includes(name)).map((name) => name + " isn't in start()'s tools"), ...made.filter((name) => !told.includes(name)).map((name) => name + " isn't in extension.json's tools")];
+  const lacks = [...told.filter((name) => !made.includes(name)).map((name) => name + " isn't in start()'s tools"), ...made.filter((name) => !told.includes(name)).map((name) => name + " isn't in addon.json's tools")];
   if (lacks.length > 0) {
     throw new Error("The tools don't match: " + lacks.join(", "));
   }

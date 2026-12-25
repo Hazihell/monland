@@ -237,7 +237,7 @@ function snapshot(): string {
   const dir = SNAPSHOTS + "/" + stamp();
   fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
   const skip = (name: string) => /^claude-/.test(name) || name === "lock" || name === "server.pid" || /^monland\.db/.test(name);
-  const left_out = /^extensions[\\/][^\\/]+[\\/]data[\\/]nobackup$/;
+  const left_out = /^addons[\\/][^\\/]+[\\/]data[\\/]nobackup$/;
   for (const name of fs.readdirSync(data).filter((n) => !skip(n))) {
     // a held turn's socket lives only as long as its holder: nothing to restore
     fs.cpSync(path.join(data, name), path.join(dir, name), { recursive: true, preserveTimestamps: true, verbatimSymlinks: true, filter: (from) => !left_out.test(path.relative(data, from)) && !fs.lstatSync(from).isSocket() });

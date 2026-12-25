@@ -1,4 +1,4 @@
-import type { ToExtension } from "../../protocol/extension.ts";
+import type { ToAddon } from "../../protocol/addon.ts";
 import { no_window } from "./chrome.ts";
 import { Download } from "./download.ts";
 import { Downloads } from "./files.ts";
@@ -12,13 +12,13 @@ const HANDED_MS = 12 * 3600e3;
 
 let idle_ms = 0;
 
-function taken({ settings, user }: Extract<ToExtension, { $: "hello" | "settings" }>): boolean {
+function taken({ settings, user }: Extract<ToAddon, { $: "hello" | "settings" }>): boolean {
   const text = (key: string) => String(settings[key] ?? "").trim();
   idle_ms = Math.max(0.01, Number(settings.idle) || 1) * 60e3;
   return set({ scale: settings.scale === "Fast" ? 1 : 2, program: text("program"), languages: text("languages"), zone: text("zone"), user });
 }
 
-async function heard(msg: ToExtension): Promise<void> {
+async function heard(msg: ToAddon): Promise<void> {
   switch (msg.$) {
     case "hello": {
       taken(msg);
@@ -76,7 +76,7 @@ async function heard(msg: ToExtension): Promise<void> {
 process.stdout.on("error", () => {});
 for await (const line of console) {
   const msg: unknown = line === "" ? {} : JSON.parse(line);
-  heard(msg as ToExtension).catch((err: unknown) => log(String(err)));
+  heard(msg as ToAddon).catch((err: unknown) => log(String(err)));
 }
 await stop();
 process.exit(0);

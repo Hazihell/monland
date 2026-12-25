@@ -6,10 +6,10 @@ import { z } from "zod";
 import { write_whole } from "../write/write.ts";
 import { DATA_DIR, environment, variables_set } from "../../lib/env.ts";
 import { err_why } from "../../lib/err.ts";
-import { manifest_read, type ExtensionId, type Field, type Manifest } from "../../protocol/extension.ts";
+import { manifest_read, type AddonId, type Field, type Manifest } from "../../protocol/addon.ts";
 import { shipped, type Shipped } from "./shipped.ts";
 
-const DIR = DATA_DIR + "/extensions";
+const DIR = DATA_DIR + "/addons";
 // NEW: a change until it moves in place; OLD + id: the code it replaces,
 // which all() puts back if that was cut short
 const NEW = ".new-";
@@ -47,7 +47,7 @@ type State = z.infer<typeof STATE>;
 export type Code = { manifest: Manifest; inputs: Map<string, z.ZodObject> };
 
 // installed: where the code of its commit is; code: where what runs is
-export type Extension = { id: ExtensionId; dir: string; installed: string; code: string; state: State; program: Code | string };
+export type Addon = { id: AddonId; dir: string; installed: string; code: string; state: State; program: Code | string };
 
 type Fetched = { dir: string; commit: string; program: Code };
 
@@ -74,10 +74,10 @@ export namespace Store {
     if (path.isAbsolute(url)) {
       return folder(url) ? { url } : NO_REPO;
     }
-    return /^[\w.-]+@[\w.-]+:[^:]+$/.test(url) ? { url } : "An extension comes from a git URL (https://, ssh://, git@host:path) or a repo's full path on the server's computer.";
+    return /^[\w.-]+@[\w.-]+:[^:]+$/.test(url) ? { url } : "An addon comes from a git URL (https://, ssh://, git@host:path) or a repo's full path on the server's computer.";
   }
 
-  export async function all(): Promise<Extension[]> {
+  export async function all(): Promise<Addon[]> {
     fs.mkdirSync(DIR, { recursive: true, mode: 0o700 });
     const names = fs.readdirSync(DIR);
     for (const name of names.filter((n) => n.startsWith(OLD))) {
@@ -89,22 +89,22 @@ export namespace Store {
     names.filter((name) => name.startsWith(NEW) || name.startsWith(OLD)).forEach((name) => drop(path.join(DIR, name)));
     const ours = shipped();
     for (const own of ours) {
-      await bring(own).catch((err: unknown) => console.error("monland: the extension " + own.id + " that comes with Monland couldn't be put in place: " + err_why(err)));
+      await bring(own).catch((err: unknown) => console.error("monland: the addon " + own.id + " that comes with Monland couldn't be put in place: " + err_why(err)));
     }
     return fs.readdirSync(DIR).filter((name) => !name.startsWith(".")).sort().flatMap((name) => {
       const dir = path.join(DIR, name);
       const state = state_in(dir);
       if (state === null) {
-        console.error("monland: the extension in " + dir + " is left out: its state.json can't be read");
+        console.error("monland: the addon in " + dir + " is left out: its state.json can't be read");
         return [];
       }
       const own = state.url === MONLAND ? ours.find(({ id }) => id === name) : undefined;
       const installed = own !== undefined && "code" in own ? own.code : path.join(dir, "code");
       const last = state.dev?.code ?? null;
       const code = last === null ? installed : path.join(dir, last);
-      const ext: Extension = { id: name as ExtensionId, dir, installed, code, state, program: state.url === MONLAND && own === undefined && last === null ? "it no longer comes with Monland" : program(code, name) };
-      drop_copies(ext);
-      return [ext];
+      const addon: Addon = { id: name as AddonId, dir, installed, code, state, program: state.url === MONLAND && own === undefined && last === null ? "it no longer comes with Monland" : program(code, name) };
+      drop_copies(addon);
+      return [addon];
     });
   }
 
@@ -118,7 +118,7 @@ export namespace Store {
     fs.mkdirSync(path.join(dir, "data"), { recursive: true, mode: 0o700 });
     const state = state_in(dir);
     if (state !== null && state.url !== MONLAND) {
-      console.log("monland: the extension " + own.id + " of " + state.url + " runs in place of the one that comes with Monland");
+      console.log("monland: the addon " + own.id + " of " + state.url + " runs in place of the one that comes with Monland");
     } else if (state !== null && "pack" in own && state.commit !== own.hash) {
       const next = fresh();
       try {
@@ -140,10 +140,10 @@ export namespace Store {
     write_whole(path.join(dir, "state.json"), JSON.stringify(state, null, 2) + "\n");
   }
 
-  export function save(ext: Extension, change: Partial<State>): void {
-    const state = { ...ext.state, ...change };
-    keep(ext.dir, state);
-    ext.state = state;
+  export function save(addon: Addon, change: Partial<State>): void {
+    const state = { ...addon.state, ...change };
+    keep(addon.dir, state);
+    addon.state = state;
   }
 
   export async function fetch(url: string): Promise<Fetched | string> {
@@ -184,12 +184,12 @@ export namespace Store {
     return { commit: head.said, program: got };
   }
 
-  export function place(fetched: Fetched, url: string): Extension | string {
+  export function place(fetched: Fetched, url: string): Addon | string {
     const id = fetched.program.manifest.id;
     const dir = path.join(DIR, id);
     if (fs.existsSync(dir)) {
       const state = state_in(dir);
-      return state === null ? unreadable(id, dir) : state.url === MONLAND ? "The extension " + id + " comes with Monland: give yours another id." : "There is an extension " + id + " here already: update it, or remove it first.";
+      return state === null ? unreadable(id, dir) : state.url === MONLAND ? "The addon " + id + " comes with Monland: give yours another id." : "There is an addon " + id + " here already: update it, or remove it first.";
     }
     const state = STATE.parse({ on: true, url, commit: fetched.commit });
     keep(fetched.dir, state);
@@ -198,13 +198,13 @@ export namespace Store {
     return { id, dir, installed: code, code, state, program: fetched.program };
   }
 
-  export function swap(ext: Extension, fetched: Fetched, url: string): void {
-    put(ext.dir, path.join(fetched.dir, "code"), () => save(ext, { url, commit: fetched.commit, dev: null }));
-    installed(ext, fetched.program);
+  export function swap(addon: Addon, fetched: Fetched, url: string): void {
+    put(addon.dir, path.join(fetched.dir, "code"), () => save(addon, { url, commit: fetched.commit, dev: null }));
+    installed(addon, fetched.program);
   }
 
   // one that is only its author's folder so far, with nothing installed
-  export function begun(id: ExtensionId, from: string): Extension | string {
+  export function begun(id: AddonId, from: string): Addon | string {
     const dir = path.join(DIR, id);
     if (fs.existsSync(dir)) {
       return unreadable(id, dir);
@@ -216,33 +216,33 @@ export namespace Store {
     return { id, dir, installed: code, code, state, program: "nothing of it has run yet" };
   }
 
-  export function try_copy(ext: Extension, copy: string, tried: Code): void {
-    const code = path.join(ext.dir, DEV + crypto.randomUUID());
+  export function try_copy(addon: Addon, copy: string, tried: Code): void {
+    const code = path.join(addon.dir, DEV + crypto.randomUUID());
     fs.renameSync(copy, code);
-    Object.assign(ext, { code, program: tried });
+    Object.assign(addon, { code, program: tried });
   }
 
-  export function good(ext: Extension, dev: { from: string; mark: string }): void {
-    save(ext, { dev: { ...dev, code: path.basename(ext.code) } });
-    drop_copies(ext);
+  export function good(addon: Addon, dev: { from: string; mark: string }): void {
+    save(addon, { dev: { ...dev, code: path.basename(addon.code) } });
+    drop_copies(addon);
   }
 
-  export function dev_over(ext: Extension): void {
-    save(ext, { dev: null });
-    installed(ext, program(ext.installed, ext.id));
+  export function dev_over(addon: Addon): void {
+    save(addon, { dev: null });
+    installed(addon, program(addon.installed, addon.id));
   }
 
-  function installed(ext: Extension, now: Code | string): void {
-    Object.assign(ext, { code: ext.installed, program: now });
-    drop_copies(ext);
+  function installed(addon: Addon, now: Code | string): void {
+    Object.assign(addon, { code: addon.installed, program: now });
+    drop_copies(addon);
   }
 
-  function drop_copies(ext: Extension): void {
-    fs.readdirSync(ext.dir).filter((name) => name.startsWith(DEV) && path.join(ext.dir, name) !== ext.code).forEach((name) => drop(path.join(ext.dir, name)));
+  function drop_copies(addon: Addon): void {
+    fs.readdirSync(addon.dir).filter((name) => name.startsWith(DEV) && path.join(addon.dir, name) !== addon.code).forEach((name) => drop(path.join(addon.dir, name)));
   }
 
   function unreadable(id: string, dir: string): string {
-    return "An extension " + id + " whose state.json can't be read is in " + dir + ": repair it or delete that folder.";
+    return "An addon " + id + " whose state.json can't be read is in " + dir + ": repair it or delete that folder.";
   }
 
   function put(dir: string, next: string, kept: () => void): void {
@@ -267,23 +267,23 @@ export namespace Store {
     drop(old);
   }
 
-  export function clear(ext: Extension): void {
-    save(ext, STATE.parse({ on: false, commit: ext.state.commit }));
+  export function clear(addon: Addon): void {
+    save(addon, STATE.parse({ on: false, commit: addon.state.commit }));
     const gone = fresh();
-    fs.renameSync(path.join(ext.dir, "data"), path.join(gone, "code"));
-    fs.mkdirSync(path.join(ext.dir, "data"), { mode: 0o700 });
+    fs.renameSync(path.join(addon.dir, "data"), path.join(gone, "code"));
+    fs.mkdirSync(path.join(addon.dir, "data"), { mode: 0o700 });
     drop(gone);
-    installed(ext, program(ext.installed, ext.id));
+    installed(addon, program(addon.installed, addon.id));
   }
 
-  export function remove(ext: Extension): void {
+  export function remove(addon: Addon): void {
     const gone = path.join(DIR, NEW + crypto.randomUUID());
-    fs.renameSync(ext.dir, gone);
+    fs.renameSync(addon.dir, gone);
     drop(gone);
   }
 
-  export function settings(ext: Extension): Field[] {
-    return typeof ext.program === "string" ? [] : ext.program.manifest.settings;
+  export function settings(addon: Addon): Field[] {
+    return typeof addon.program === "string" ? [] : addon.program.manifest.settings;
   }
 
   export function drop(dir: string): void {
@@ -314,16 +314,16 @@ function state_in(dir: string): State | null {
 export function program(code: string, id?: string): Code | string {
   let text: string;
   try {
-    text = fs.readFileSync(path.join(code, "extension.json"), "utf8");
+    text = fs.readFileSync(path.join(code, "addon.json"), "utf8");
   } catch {
-    return "it has no extension.json";
+    return "it has no addon.json";
   }
   const manifest = manifest_read(text);
   if (typeof manifest === "string") {
     return manifest;
   }
   if (id !== undefined && manifest.id !== id) {
-    return "its extension.json is " + manifest.id + "'s";
+    return "its addon.json is " + manifest.id + "'s";
   }
   if (manifest.main !== undefined && !fs.existsSync(path.join(code, manifest.main))) {
     return "it has no " + manifest.main + ", its main";

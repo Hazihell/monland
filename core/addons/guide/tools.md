@@ -1,4 +1,4 @@
-`start` takes a function for each tool in `extension.json`, by its name. It returns the answer's text; what it throws fails the call, with the error's message.
+`start` takes a function for each tool in `addon.json`, by its name. It returns the answer's text; what it throws fails the call, with the error's message.
 
 ```ts
 import { settings, start, type Call } from "./monland.ts";
@@ -19,4 +19,4 @@ start({
 - `call.stop` is aborted when the user stops the call or its time is up. `call.mon`, `call.submon`: who called. `call.folders`: the mon's own on this computer, its scratch folder, which its submons share, and the files of its chat.
 - `settings.<key>` is always the newest value; null for one with no value. `user` has the user's `languages`, the best first, and time `zone`.
 - Calls run at once, so keep each call's state in its own function.
-- `console.log` and `console.error` write to the extension's log.
+- `console.log` and `console.error` write to the addon's log.

@@ -3,7 +3,7 @@ import { useRef, useState, type ReactNode } from "react";
 import * as Md from "../../lib/md.ts";
 import { text_of } from "../../lib/json.ts";
 import { post } from "../../lib/post.ts";
-import { field_wrong, type Card as CardData, type Field, type ShownCard, type Value } from "../../protocol/extension.ts";
+import { field_wrong, type Card as CardData, type Field, type ShownCard, type Value } from "../../protocol/addon.ts";
 import { From, Needed, Questions, useWaiting } from "./Asked.tsx";
 import { Button, Card, CardAction, CardContent, CardHeader, CardTitle, Collapsible, CollapsibleContent, CollapsibleTrigger, FieldError, FieldGroup, Progress, ProgressLabel, ProgressValue } from "./kit/kit.ts";
 import { Live } from "./Live.tsx";
@@ -24,14 +24,14 @@ function draft(field: Field, drafts: Record<string, Draft>): Draft {
   return fits ? typed : draft_of(field, "def" in field ? field.def ?? null : null);
 }
 
-function Shown({ extension, card }: ShownCard): ReactNode {
+function Shown({ addon, card }: ShownCard): ReactNode {
   const [drafts, setDrafts] = useState<Record<string, Draft>>({});
   const [why, setWhy] = useState("");
   const [busy, setBusy] = useState(false);
   const sent = useRef(Promise.resolve(true));
   const fields = card.blocks.flatMap((b) => (b.$ === "inputs" ? b.fields : []));
   const main = card.blocks.flatMap((b) => (b.$ === "buttons" ? b.buttons : [])).find((b) => b.look === "main");
-  const at = "/api/extensions/" + extension + "/cards/" + card.key;
+  const at = "/api/addons/" + addon + "/cards/" + card.key;
   const press = async (action: string) => {
     setBusy(true);
     if (!(await sent.current)) {
@@ -76,7 +76,7 @@ function Shown({ extension, card }: ShownCard): ReactNode {
     <Card size="sm" role="group" aria-label={card.title}>
       <CardHeader>
         <CardTitle className="text-lg text-pretty wrap-anywhere">{card.title}</CardTitle>
-        <From parts={[extension]} />
+        <From parts={[addon]} />
         {card.waits ? <CardAction><Needed /></CardAction> : null}
       </CardHeader>
       {body}
@@ -89,7 +89,7 @@ export function Cards(): ReactNode {
   const waiting = useWaiting(useMonland((s) => s.mon));
   return (
     <>
-      {cards.map((c) => <Place key={c.extension + "/" + c.card.key}><Shown {...c} /></Place>)}
+      {cards.map((c) => <Place key={c.addon + "/" + c.card.key}><Shown {...c} /></Place>)}
       {waiting.some((w) => w.$ === "ask") ? <Place><div className="grid grid-cols-1 gap-3"><Questions waiting={waiting} /></div></Place> : null}
     </>
   );

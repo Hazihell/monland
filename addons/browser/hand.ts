@@ -1,4 +1,4 @@
-import type { Card, Input } from "../../protocol/extension.ts";
+import type { Card, Input } from "../../protocol/addon.ts";
 import { aimed, mouse, ready_for, type Aim, type Gesture } from "./aim.ts";
 import { known, press } from "./keys.ts";
 import { Passwords } from "./passwords.ts";

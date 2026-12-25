@@ -2,26 +2,26 @@ import { afterEach, expect, test } from "bun:test";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
-import type { Card, FromExtension, ToExtension, Value } from "../../protocol/extension.ts";
+import type { Card, FromAddon, ToAddon, Value } from "../../protocol/addon.ts";
 import { mon_id, submon_id } from "../ids.ts";
 import { ROOT, until } from "../rig.ts";
 
-const MAIN = path.join(ROOT, "extensions/secrets/main.ts");
+const MAIN = path.join(ROOT, "addons/secrets/main.ts");
 const PSK = " gr3en/heron+'7\"ç ";
 const DAY = 24 * 3600e3;
 const kills: Array<() => void> = [];
 afterEach(() => kills.splice(0).forEach((kill) => kill()));
 
-type Kind<K extends FromExtension["$"]> = Extract<FromExtension, { $: K }>;
+type Kind<K extends FromAddon["$"]> = Extract<FromAddon, { $: K }>;
 
 // its minutes pass in a tenth of a second
 const FAST = "const every = setInterval; globalThis.setInterval = (run, ms) => every(run, ms / 600); await import(" + JSON.stringify(MAIN) + ");";
 
-function up(data: string, refused?: FromExtension["$"], fast = false) {
+function up(data: string, refused?: FromAddon["$"], fast = false) {
   const child = Bun.spawn([process.execPath, ...(fast ? ["-e", FAST] : [MAIN])], { cwd: data, stdin: "pipe", stdout: "pipe", stderr: "inherit" });
   kills.push(() => child.kill("SIGKILL"));
-  const all: FromExtension[] = [];
-  const say = (msg: ToExtension): void => {
+  const all: FromAddon[] = [];
+  const say = (msg: ToAddon): void => {
     void child.stdin.write(JSON.stringify(msg) + "\n");
     void child.stdin.flush();
   };
@@ -33,7 +33,7 @@ function up(data: string, refused?: FromExtension["$"], fast = false) {
       rest = lines.pop() ?? "";
       for (const line of lines) {
         const got: unknown = JSON.parse(line);
-        const msg = got as FromExtension;
+        const msg = got as FromAddon;
         all.push(msg);
         if (msg.$ !== "result" && "id" in msg) {
           say(msg.$ === refused ? { $: "answer", id: msg.id, ok: false, why: "too many" } : { $: "answer", id: msg.id, ok: true });
@@ -41,7 +41,7 @@ function up(data: string, refused?: FromExtension["$"], fast = false) {
       }
     }
   })();
-  const comes = async <K extends FromExtension["$"]>(kind: K, from = 0): Promise<Kind<K>> => {
+  const comes = async <K extends FromAddon["$"]>(kind: K, from = 0): Promise<Kind<K>> => {
     for (const end = Date.now() + 5000; Date.now() < end; await Bun.sleep(10)) {
       const hit = all.slice(from).find((msg): msg is Kind<K> => msg.$ === kind);
       if (hit !== undefined) {
@@ -61,7 +61,7 @@ function up(data: string, refused?: FromExtension["$"], fast = false) {
     expect((await call(names, submon)).fail).toBe(false);
     return (await comes("card", from)).card;
   };
-  const press = async <K extends FromExtension["$"]>(card: Card, action: string, values: Record<string, Value>, then: K): Promise<Kind<K>> => {
+  const press = async <K extends FromAddon["$"]>(card: Card, action: string, values: Record<string, Value>, then: K): Promise<Kind<K>> => {
     const from = all.length;
     say({ $: "act", card: card.key, action, values });
     return await comes(then, from);

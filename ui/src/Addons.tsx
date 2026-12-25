@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from "react"
 import { text_of } from "../../lib/json.ts";
 import { post } from "../../lib/post.ts";
 import { day_said } from "../../lib/time.ts";
-import type { Allow, ExtensionRow, SettingShown, Value } from "../../protocol/extension.ts";
+import type { Allow, AddonRow, SettingShown, Value } from "../../protocol/addon.ts";
 import { api } from "./api.ts";
 import { Ask } from "./Ask.tsx";
 import { Group, OnOff, Row } from "./Form.tsx";
@@ -16,11 +16,11 @@ import { draft_of, value_of, ValueField, type Draft } from "./ValueField.tsx";
 
 const EVERY = 2000;
 
-const ASKS: Record<NonNullable<ExtensionRow["tools"][number]["asks"]>, string> = { password: "Asks before a password", money: "Asks before spending", send: "Asks before sending" };
+const ASKS: Record<NonNullable<AddonRow["tools"][number]["asks"]>, string> = { password: "Asks before a password", money: "Asks before spending", send: "Asks before sending" };
 
 const HOLDS: Record<Allow["for"], string> = { password: "Use a password", send: "Send", secret: "Read a saved secret" };
 
-function state(x: ExtensionRow): { text: string; bad: boolean } {
+function state(x: AddonRow): { text: string; bad: boolean } {
   if (!x.on) {
     return { text: "Off", bad: false };
   }
@@ -69,7 +69,7 @@ function Setting({ s, save }: { s: SettingShown; save: (key: string, value: Valu
   );
 }
 
-function Tools({ x }: { x: ExtensionRow }): ReactNode {
+function Tools({ x }: { x: AddonRow }): ReactNode {
   return (
     <div>
       <FieldTitle>Its tools</FieldTitle>
@@ -87,7 +87,7 @@ function Tools({ x }: { x: ExtensionRow }): ReactNode {
   );
 }
 
-function Saved({ x, forget }: { x: ExtensionRow; forget: (name: string) => void }): ReactNode {
+function Saved({ x, forget }: { x: AddonRow; forget: (name: string) => void }): ReactNode {
   return (
     <div>
       <FieldTitle>Saved secrets</FieldTitle>
@@ -107,7 +107,7 @@ function Saved({ x, forget }: { x: ExtensionRow; forget: (name: string) => void 
   );
 }
 
-function Allowed({ x, revoke }: { x: ExtensionRow; revoke: (a: Allow) => void }): ReactNode {
+function Allowed({ x, revoke }: { x: AddonRow; revoke: (a: Allow) => void }): ReactNode {
   return (
     <div>
       <FieldTitle>Always allowed, for all your mons</FieldTitle>
@@ -126,13 +126,13 @@ function Allowed({ x, revoke }: { x: ExtensionRow; revoke: (a: Allow) => void })
   );
 }
 
-export function Extension({ x, load, open = false }: { x: ExtensionRow; load: () => Promise<void>; open?: boolean }): ReactNode {
+export function Addon({ x, load, open = false }: { x: AddonRow; load: () => Promise<void>; open?: boolean }): ReactNode {
   const [why, setWhy] = useState("");
   const [busy, setBusy] = useState(false);
   const now = state(x);
-  const at = "/api/extensions/" + x.id;
+  const at = "/api/addons/" + x.id;
   const send = async (to: string, body: object): Promise<string> => {
-    const hold = "extension " + x.id;
+    const hold = "addon " + x.id;
     holds(hold, true);
     const out = await post(to, body);
     await load();
@@ -191,7 +191,7 @@ function Install({ load }: { load: () => Promise<void> }): ReactNode {
   const install = async () => {
     setBusy(true);
     holds("install", true);
-    const out = await post("/api/extensions", { url: from });
+    const out = await post("/api/addons", { url: from });
     await load();
     holds("install", false);
     setBusy(false);
@@ -207,7 +207,7 @@ function Install({ load }: { load: () => Promise<void> }): ReactNode {
         <Input aria-label="The repo's address" placeholder="https://github.com/…" inputMode="url" autoComplete="off" autoCapitalize="off" spellCheck={false} value={url} disabled={busy} onChange={(ev) => setUrl(ev.target.value)} />
         <div>
           <Ask
-            title="Install this extension?"
+            title="Install this addon?"
             about={"Its code comes from " + from + ". It runs on the server's computer with your access: it can read and change your files, use what you are signed in to there, and reach the network. Install it only if you trust who wrote it."}
             verb="Install"
             bad={false}
@@ -221,10 +221,10 @@ function Install({ load }: { load: () => Promise<void> }): ReactNode {
   );
 }
 
-function Locked({ stuck, load }: { stuck: ExtensionRow[]; load: () => Promise<void> }): ReactNode {
+function Locked({ stuck, load }: { stuck: AddonRow[]; load: () => Promise<void> }): ReactNode {
   const reset = async () => {
     const out = await post("/api/vault", { do: "reset" });
-    note(out.error === undefined ? "The vault is reset. Set your extensions' secrets again." : text_of(out.error));
+    note(out.error === undefined ? "The vault is reset. Set your addons' secrets again." : text_of(out.error));
     await load();
   };
   return (
@@ -232,7 +232,7 @@ function Locked({ stuck, load }: { stuck: ExtensionRow[]; load: () => Promise<vo
       <AlertTitle>{stuck.map((x) => x.name).join(", ")} can't read {stuck.length === 1 ? "its" : "their"} saved secrets</AlertTitle>
       <AlertDescription className="grid gap-3 wrap-anywhere">
         <p>It says: {stuck[0].locked}. If the key can't be brought back, reset the vault to go on without them.</p>
-        <Ask title="Reset the vault?" about="Every secret your extensions keep is lost, in all of them: the secrets in their settings, and the passwords and sign-ins they saved. Their other settings and data stay." verb="Reset" yes={() => void reset()}>
+        <Ask title="Reset the vault?" about="Every secret your addons keep is lost, in all of them: the secrets in their settings, and the passwords and sign-ins they saved. Their other settings and data stay." verb="Reset" yes={() => void reset()}>
           <Button variant="destructive" size="sm" className="justify-self-start">Reset the vault</Button>
         </Ask>
       </AlertDescription>
@@ -240,9 +240,9 @@ function Locked({ stuck, load }: { stuck: ExtensionRow[]; load: () => Promise<vo
   );
 }
 
-export function Extensions(): ReactNode {
-  const [rows, setRows] = useState<ExtensionRow[] | null | undefined>(undefined);
-  const load = useCallback(() => api("/api/extensions").then((got) => setRows((was) => (got.ok ? got.data.extensions : was ?? null))), []);
+export function Addons(): ReactNode {
+  const [rows, setRows] = useState<AddonRow[] | null | undefined>(undefined);
+  const load = useCallback(() => api("/api/addons").then((got) => setRows((was) => (got.ok ? got.data.addons : was ?? null))), []);
   useEffect(() => {
     void load();
     const timer = setInterval(() => document.visibilityState === "visible" && void load(), EVERY);
@@ -253,10 +253,10 @@ export function Extensions(): ReactNode {
   }
   const stuck = (rows ?? []).filter((x) => x.locked !== null);
   return (
-    <Group title="Extensions" about="Programs that add tools for your mons, cards in the chat and work in the background.">
+    <Group title="Addons" about="Programs that add tools for your mons, cards in the chat and work in the background.">
       {rows === null ? <FieldError>Could not read them. Trying again…</FieldError> : null}
       {stuck.length === 0 ? null : <Locked stuck={stuck} load={load} />}
-      {rows === null || rows.length === 0 ? null : <div>{rows.map((x) => <Extension key={x.id} x={x} load={load} />)}</div>}
+      {rows === null || rows.length === 0 ? null : <div>{rows.map((x) => <Addon key={x.id} x={x} load={load} />)}</div>}
       <Install load={load} />
     </Group>
   );

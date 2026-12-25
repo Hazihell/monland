@@ -4,14 +4,14 @@ import { Push } from "../push/push.ts";
 import type { Tools } from "../tools/tools.ts";
 import type { MonId } from "../../lib/ids.ts";
 import type { Waiting } from "../../protocol/app.ts";
-import { field_wrong, INPUTS, type Card, type ExtensionId, type FromExtension, type ShownCard, type Value } from "../../protocol/extension.ts";
+import { field_wrong, INPUTS, type Card, type AddonId, type FromAddon, type ShownCard, type Value } from "../../protocol/addon.ts";
 import type { Send } from "./process.ts";
 
-type Said = Extract<FromExtension, { $: "frame" }>;
+type Said = Extract<FromAddon, { $: "frame" }>;
 
 type Frame = Pick<Said, "n" | "type"> & { at: number; bytes: Uint8Array<ArrayBuffer> };
 
-type Open = { no: number; since: number; extension: ExtensionId; mon: MonId; card: Card; send: Send; frame: Frame | null; asked: boolean; waits: Set<Wait>; given: Map<string, number>; taken: Map<string, number>; turns: Set<() => void> };
+type Open = { no: number; since: number; addon: AddonId; mon: MonId; card: Card; send: Send; frame: Frame | null; asked: boolean; waits: Set<Wait>; given: Map<string, number>; taken: Map<string, number>; turns: Set<() => void> };
 
 type Wait = { screen: string; wake: () => void };
 
@@ -31,33 +31,33 @@ let CHANGE: Timer | null = null;
 export namespace Cards {
 
   export function of(mon: MonId): ShownCard[] {
-    return [...OPEN.values()].flatMap(({ extension, mon: at, card }) => (at === mon ? [{ extension, card }] : []));
+    return [...OPEN.values()].flatMap(({ addon, mon: at, card }) => (at === mon ? [{ addon, card }] : []));
   }
 
   export function waiting(mon: MonId): Waiting[] {
-    return [...OPEN.values()].flatMap(({ since, extension, mon: at, card }) => (at === mon && card.waits ? [{ $: "card", since, extension, key: card.key, title: card.title }] : []));
+    return [...OPEN.values()].flatMap(({ since, addon, mon: at, card }) => (at === mon && card.waits ? [{ $: "card", since, addon, key: card.key, title: card.title }] : []));
   }
 
-  export function put(tools: Tools, extension: ExtensionId, mon: MonId, card: Card, send: Send): string | null {
-    const was = OPEN.get(key(extension, card.key));
+  export function put(tools: Tools, addon: AddonId, mon: MonId, card: Card, send: Send): string | null {
+    const was = OPEN.get(key(addon, card.key));
     const waited = was?.card.waits === true;
     if (JSON.stringify(card).length > SIZE) {
       return "A card is " + SIZE / 2 ** 10 + " KB at most.";
     }
-    if (was === undefined && [...OPEN.values()].filter((o) => o.extension === extension && o.mon === mon).length >= MOST) {
+    if (was === undefined && [...OPEN.values()].filter((o) => o.addon === addon && o.mon === mon).length >= MOST) {
       return "It has " + MOST + " cards open in this chat already.";
     }
     const since = waited ? was.since : Date.now();
-    OPEN.set(key(extension, card.key), was === undefined ? { no: ++OPENED, since, extension, mon, card, send, frame: null, asked: false, waits: new Set(), given: new Map(), taken: new Map(), turns: new Set() } : Object.assign(was, { since, mon, card }));
+    OPEN.set(key(addon, card.key), was === undefined ? { no: ++OPENED, since, addon, mon, card, send, frame: null, asked: false, waits: new Set(), given: new Map(), taken: new Map(), turns: new Set() } : Object.assign(was, { since, mon, card }));
     change_soon(tools);
     if (card.waits && !waited) {
-      Push.notify(Owner.open(), card.title, { title: extension, url: "/m/" + mon, tag: "card-" + key(extension, card.key) });
+      Push.notify(Owner.open(), card.title, { title: addon, url: "/m/" + mon, tag: "card-" + key(addon, card.key) });
     }
     return null;
   }
 
-  export function drop(tools: Tools, extension: ExtensionId, only?: string): void {
-    const gone = [...OPEN].filter(([, o]) => o.extension === extension && (only === undefined || o.card.key === only));
+  export function drop(tools: Tools, addon: AddonId, only?: string): void {
+    const gone = [...OPEN].filter(([, o]) => o.addon === addon && (only === undefined || o.card.key === only));
     for (const [at, o] of gone) {
       OPEN.delete(at);
       o.waits.forEach(({ wake }) => wake());
@@ -68,8 +68,8 @@ export namespace Cards {
     }
   }
 
-  export function frame(extension: ExtensionId, { card, n, type, data }: Said): void {
-    const open = OPEN.get(key(extension, card));
+  export function frame(addon: AddonId, { card, n, type, data }: Said): void {
+    const open = OPEN.get(key(addon, card));
     if (open !== undefined) {
       open.frame = { n, at: (open.frame?.at ?? 0) + 1, type, bytes: new Uint8Array(Buffer.from(data, "base64")) };
       open.asked = false;
@@ -82,8 +82,8 @@ export namespace Cards {
     }
   }
 
-  export function act(extension: string, card: string, action: string, values: Record<string, Value>): string | null {
-    const open = OPEN.get(key(extension, card));
+  export function act(addon: string, card: string, action: string, values: Record<string, Value>): string | null {
+    const open = OPEN.get(key(addon, card));
     if (open === undefined) {
       return "This card is gone.";
     }
@@ -103,8 +103,8 @@ export namespace Cards {
     return null;
   }
 
-  export async function input(extension: string, card: string, { frame, inputs, once }: z.infer<typeof INPUTS>, signal: AbortSignal): Promise<string | null> {
-    const open = OPEN.get(key(extension, card));
+  export async function input(addon: string, card: string, { frame, inputs, once }: z.infer<typeof INPUTS>, signal: AbortSignal): Promise<string | null> {
+    const open = OPEN.get(key(addon, card));
     const live = open?.card.blocks.find((b) => b.$ === "live");
     const [no, n] = frame.split(".").map(Number);
     if (open === undefined || live === undefined || no !== open.no || !Number.isInteger(n)) {
@@ -113,7 +113,7 @@ export namespace Cards {
     const taken = () => open.taken.get(once?.screen ?? "") ?? 0;
     while (once?.after !== undefined && once.after > taken()) {
       await woken(open.turns, signal);
-      if (signal.aborted || OPEN.get(key(extension, card)) !== open) {
+      if (signal.aborted || OPEN.get(key(addon, card)) !== open) {
         return "This picture is gone.";
       }
     }
@@ -131,8 +131,8 @@ export namespace Cards {
   }
 
   // a screen may ask for its next few pictures at once: no two of them get the same one
-  export async function picture(extension: string, card: string, { has, screen, spare }: { has: string; screen: string; spare: boolean }, signal: AbortSignal): Promise<Response> {
-    const open = OPEN.get(key(extension, card));
+  export async function picture(addon: string, card: string, { has, screen, spare }: { has: string; screen: string; spare: boolean }, signal: AbortSignal): Promise<Response> {
+    const open = OPEN.get(key(addon, card));
     if (open === undefined || !open.card.blocks.some((b) => b.$ === "live")) {
       return Response.json({ error: "This card is gone." }, { status: 404 });
     }
@@ -188,6 +188,6 @@ function shown(open: Open, frame: Frame): string {
   return open.no + "." + frame.n + "." + frame.at;
 }
 
-function key(extension: string, card: string): string {
-  return extension + "/" + card;
+function key(addon: string, card: string): string {
+  return addon + "/" + card;
 }

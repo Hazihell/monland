@@ -3,7 +3,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { environment } from "../../lib/env.ts";
 import { err_why } from "../../lib/err.ts";
-import { manifest_read } from "../../protocol/extension.ts";
+import { manifest_read } from "../../protocol/addon.ts";
 import { program, run, Store, type Code } from "./store.ts";
 
 const TEMPLATE = path.join(import.meta.dir, "template");
@@ -24,7 +24,7 @@ type Seen = { files: string[]; mark: string };
 
 export type Copied = { dir: string; mark: string; program: Code | string };
 
-// the folder an author writes an extension in: theirs, so only made() writes to it
+// the folder an author writes an addon in: theirs, so only made() writes to it
 export namespace Folder {
 
   export function at(given: string): string | null {
@@ -35,24 +35,24 @@ export namespace Folder {
   export async function made(dir: string): Promise<{ said: string } | string> {
     const files = await template();
     const has = fs.existsSync(dir) ? fs.readdirSync(dir).filter((name) => name !== ".git") : [];
-    if (has.includes("extension.json")) {
+    if (has.includes("addon.json")) {
       fs.writeFileSync(path.join(dir, LIBRARY), files.get(LIBRARY) ?? "");
-      return { said: dir + " has an extension already: its " + LIBRARY + " is now this Monland's, and the rest is as it was." };
+      return { said: dir + " has an addon already: its " + LIBRARY + " is now this Monland's, and the rest is as it was." };
     }
     if (has.length > 0) {
       return dir + " has other files in it: name a new folder.";
     }
     const id = path.basename(dir);
     const name = id.charAt(0).toUpperCase() + id.slice(1).replaceAll("-", " ");
-    const manifest = (files.get("extension.json") ?? "").replace('"template"', JSON.stringify(id)).replace('"Template"', JSON.stringify(name));
+    const manifest = (files.get("addon.json") ?? "").replace('"template"', JSON.stringify(id)).replace('"Template"', JSON.stringify(name));
     const why = manifest_read(manifest);
     if (typeof why === "string") {
-      return "The folder's name is the extension's id: " + why;
+      return "The folder's name is the addon's id: " + why;
     }
     fs.mkdirSync(dir, { recursive: true });
-    files.set("extension.json", manifest).forEach((text, file) => fs.writeFileSync(path.join(dir, file), text));
+    files.set("addon.json", manifest).forEach((text, file) => fs.writeFileSync(path.join(dir, file), text));
     const git = await run(["git", "init", "--quiet", dir], environment(), dir, GIT_MS);
-    return git.ok ? { said: dir + " has a working extension, " + id + ": " + [...files.keys()].sort().join(", ") + "." } : "git couldn't make a repo of " + dir + ": " + git.said;
+    return git.ok ? { said: dir + " has a working addon, " + id + ": " + [...files.keys()].sort().join(", ") + "." } : "git couldn't make a repo of " + dir + ": " + git.said;
   }
 
   export async function seen(dir: string): Promise<Seen | string> {

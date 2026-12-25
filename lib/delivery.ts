@@ -6,13 +6,13 @@ import type { MonId } from "./ids.ts";
 // a message kept to deliver: its id makes it taken once; mon: whose chat it goes to
 export type Delivery = { id: string; mon: MonId; text: string };
 
-type Tagged = "job" | "timer" | "submon" | "script" | "extension";
+type Tagged = "job" | "timer" | "submon" | "script" | "addon";
 
 export type Sender = Tagged | "mon";
 
 export type Outcome = "done" | "failed" | "stopped" | "says";
 
-const TAGS: Record<Tagged, string> = { job: "Job", timer: "Timer", submon: "Submon", script: "Script", extension: "Extension" };
+const TAGS: Record<Tagged, string> = { job: "Job", timer: "Timer", submon: "Submon", script: "Script", addon: "Addon" };
 
 const READ = /^\[([^\]\n]+)\]\s*([\s\S]*?)\s*$/;
 

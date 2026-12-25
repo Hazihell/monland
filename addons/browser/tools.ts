@@ -1,5 +1,5 @@
 import * as path from "node:path";
-import type { Locale, ToExtension } from "../../protocol/extension.ts";
+import type { Locale, ToAddon } from "../../protocol/addon.ts";
 import { program } from "./chrome.ts";
 import * as ByHand from "./by_hand.ts";
 import { asked } from "./copy.ts";
@@ -17,7 +17,7 @@ import { Watch } from "./watch.ts";
 import { log, request } from "./wire.ts";
 import type { Kind, Rect } from "./world.ts";
 
-type Call = Extract<ToExtension, { $: "call" }>;
+type Call = Extract<ToAddon, { $: "call" }>;
 type Handed = Pick<Hand, "why" | "until" | "full" | "save">;
 type Out = { text: string; fail: boolean; imgs?: Array<{ type: "image/jpeg"; data: string }> };
 
@@ -88,7 +88,7 @@ function locale(): Locale {
       zone      : zone === "" ? user.zone : new Intl.DateTimeFormat("en", { timeZone: zone }).resolvedOptions().timeZone,
     };
   } catch (err) {
-    throw new Error("The browser can't start with the Languages and Time zone in the extension's settings: " + (err as Error).message);
+    throw new Error("The browser can't start with the Languages and Time zone in the addon's settings: " + (err as Error).message);
   }
 }
 

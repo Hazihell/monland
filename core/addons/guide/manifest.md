@@ -1,4 +1,4 @@
-`extension.json` (an unknown key is refused):
+`addon.json` (an unknown key is refused):
 
 ```json
 {

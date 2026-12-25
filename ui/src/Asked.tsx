@@ -4,7 +4,7 @@ import { useEffect, useState, type ReactNode } from "react";
 import { text_of } from "../../lib/json.ts";
 import { post } from "../../lib/post.ts";
 import type { Waiting } from "../../protocol/app.ts";
-import type { Ask } from "../../protocol/extension.ts";
+import type { Ask } from "../../protocol/addon.ts";
 import { Dots } from "./Dots.tsx";
 import { Badge, Button, buttonVariants, Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle } from "./kit/kit.ts";
 import { note, useMonland } from "./monland.ts";
@@ -19,8 +19,8 @@ const WANTS: Record<Ask["for"], string> = {
   money    : "Spends money",
   send     : "Sends something",
   secret   : "Reads a saved secret",
-  install  : "Installs an extension",
-  remove   : "Removes an extension",
+  install  : "Installs an addon",
+  remove   : "Removes an addon",
 };
 
 export function Age({ since }: { since: number }): ReactNode {
@@ -52,7 +52,7 @@ function Question({ ask, since, place }: { ask: Ask; since: number; place: strin
     <Card size="sm" role="group" aria-label={ask.text} className="gap-3">
       <CardHeader>
         <CardTitle className="text-base text-pretty wrap-anywhere whitespace-pre-line">{ask.text}</CardTitle>
-        <From parts={[ask.extension ?? "Your mon", WANTS[ask.for], <Age since={since} />]} />
+        <From parts={[ask.addon ?? "Your mon", WANTS[ask.for], <Age since={since} />]} />
       </CardHeader>
       {ask.input.length === 0 ? null : (
         <CardContent>
@@ -93,10 +93,10 @@ export function Asked({ mon, waiting, above }: { mon: string; waiting: Waiting[]
     <>
       <Questions waiting={waiting} above={above} />
       {waiting.map((w) => (w.$ !== "card" ? null : (
-        <Card key={w.extension + "/" + w.key} size="sm" role="group" aria-label={w.title}>
+        <Card key={w.addon + "/" + w.key} size="sm" role="group" aria-label={w.title}>
           <CardHeader>
             <CardTitle className="text-base text-pretty wrap-anywhere">{w.title}</CardTitle>
-            <From parts={[w.extension, <Age since={w.since} />]} />
+            <From parts={[w.addon, <Age since={w.since} />]} />
             <CardAction><Link to="/m/$mon" params={{ mon }} className={buttonVariants({ variant: "outline", size: "lg" })}>Open<CaretRightIcon /></Link></CardAction>
           </CardHeader>
         </Card>

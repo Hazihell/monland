@@ -2,7 +2,7 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { chromium } from "playwright-core";
-import type { Card, FromExtension, Input, Locale, ToExtension, Value } from "../protocol/extension.ts";
+import type { Card, FromAddon, Input, Locale, ToAddon, Value } from "../protocol/addon.ts";
 import { ROOT, until } from "./rig.ts";
 
 const PAGE = (title: string, body: string) => new Response("<!doctype html><meta charset=utf-8><meta name=viewport content='width=device-width'><title>" + title + "</title><style>body{font:16px sans-serif;margin:24px;max-width:640px}form{border:1px solid #bbb;border-radius:8px;padding:24px;width:320px;margin:40px auto}input,button{display:block;box-sizing:border-box;width:100%;margin:8px 0 16px;padding:10px;font:inherit}.boxes{display:flex;gap:8px}.boxes input{width:40px;text-align:center}</style>" + body, { headers: { "content-type": "text/html" } });
@@ -364,14 +364,14 @@ export class Browser {
   log = "";
   yes = true;
   before_read: () => Promise<void> = async () => {};
-  private readonly calls = new Map<string, (out: Extract<FromExtension, { $: "result" }>["out"]) => void>();
+  private readonly calls = new Map<string, (out: Extract<FromAddon, { $: "result" }>["out"]) => void>();
 
   private constructor(readonly dir: string, readonly p: Bun.Subprocess<"pipe", "pipe", "pipe">, secrets: Map<string, { value: string; guarded: boolean }>) {
     this.secrets = secrets;
   }
 
   static async up({ dir = fs.mkdtempSync(path.join(os.tmpdir(), "browser-")), settings = {}, env = {}, user = { languages: [], zone: "UTC" }, secrets = new Map<string, { value: string; guarded: boolean }>() }: { dir?: string; user?: Locale; settings?: Record<string, Value>; env?: Record<string, string>; secrets?: Browser["secrets"] } = {}): Promise<Browser> {
-    const p = Bun.spawn([process.execPath, path.join(ROOT, "extensions/browser/main.ts")], { cwd: dir, env: { ...process.env, ...env }, stdin: "pipe", stdout: "pipe", stderr: "pipe" });
+    const p = Bun.spawn([process.execPath, path.join(ROOT, "addons/browser/main.ts")], { cwd: dir, env: { ...process.env, ...env }, stdin: "pipe", stdout: "pipe", stderr: "pipe" });
     const b = new Browser(dir, p, secrets);
     const { promise, resolve } = Promise.withResolvers<undefined>();
     void (async () => {
@@ -387,7 +387,7 @@ export class Browser {
         rest = lines.pop() ?? "";
         for (const line of lines) {
           const msg: unknown = JSON.parse(line);
-          (msg as FromExtension).$ === "ready" ? resolve(undefined) : b.took(msg as FromExtension);
+          (msg as FromAddon).$ === "ready" ? resolve(undefined) : b.took(msg as FromAddon);
         }
       }
     })();
@@ -396,12 +396,12 @@ export class Browser {
     return b;
   }
 
-  send(msg: ToExtension): void {
+  send(msg: ToAddon): void {
     void this.p.stdin.write(JSON.stringify(msg) + "\n");
     void this.p.stdin.flush();
   }
 
-  private reply(msg: ToExtension): void {
+  private reply(msg: ToAddon): void {
     try {
       this.send(msg);
     } catch (err) {
@@ -412,7 +412,7 @@ export class Browser {
     }
   }
 
-  private took(msg: FromExtension): void {
+  private took(msg: FromAddon): void {
     const answer = (id: string, more: { ok: boolean; value?: string; why?: string }) => this.reply({ $: "answer", id, ...more });
     switch (msg.$) {
       case "result":
@@ -455,9 +455,9 @@ export class Browser {
 
   async call(tool: string, input: Record<string, unknown> = {}, mon = "a", submon?: string, folders: string[] = []): Promise<{ text: string; fail: boolean; imgs?: Array<{ data: string }> }> {
     const id = crypto.randomUUID();
-    const { promise, resolve } = Promise.withResolvers<Extract<FromExtension, { $: "result" }>["out"]>();
+    const { promise, resolve } = Promise.withResolvers<Extract<FromAddon, { $: "result" }>["out"]>();
     this.calls.set(id, resolve);
-    this.send({ $: "call", id, tool, input, mon, submon, folders } as ToExtension);
+    this.send({ $: "call", id, tool, input, mon, submon, folders } as ToAddon);
     return await promise;
   }
 

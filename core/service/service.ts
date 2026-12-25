@@ -692,7 +692,7 @@ function read(file: string): string | null {
 // told by that file, so units started either way are both found again.
 type Unit = { name: string; dir: string };
 
-// a detached unit's own variable: its name (an extension's: its folder),
+// a detached unit's own variable: its name (an addon's: its folder),
 // which it and all it starts carry, as a systemd unit's processes are in its
 // cgroup. Its name is the one holders already running were started with, so
 // they're found again

@@ -1,5 +1,5 @@
 import { useId, type ReactNode } from "react";
-import type { Field, Value } from "../../protocol/extension.ts";
+import type { Field, Value } from "../../protocol/addon.ts";
 import { OnOff, Row, told } from "./Form.tsx";
 import { Input, NativeSelect, NativeSelectOption } from "./kit/kit.ts";
 
