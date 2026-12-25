@@ -1318,6 +1318,105 @@ for (const [where, cases] of [
   }, 60e3);
 }
 
+test.concurrent("a tap in another site's frame that is tall and no whole number of pixels wide or high lands on what the person sees there", async () => {
+  await using b = await isolated();
+  const site = pages();
+  const cases = [["tall", "frame 100x1600"], ["tall, a third of the page wide", "frame 100x1200"], ["tall and small", "frame 125x1500"]] as const;
+  const did: string[][] = [];
+  for (const [frame] of cases) {
+    await around(b, site, frame);
+    site.did.length = 0;
+    b.input({ $: "tap", ...at(110, 300) });
+    await until("the tap " + frame, () => site.did.some((d) => d.startsWith("up")));
+    did.push([frame, ...site.did]);
+  }
+  expect(did).toEqual(cases.map(([frame, lands]) => [frame, "down " + lands, "up " + lands]));
+}, 30e3);
+
+test.concurrent("a tap in another site's frame that is stretched, turned, skewed or mirrored presses nothing, and what is typed then goes nowhere", async () => {
+  await using b = await isolated();
+  const site = pages();
+  for (const frame of ["stretched", "turned", "tilted", "skewed", "mirrored"]) {
+    await around(b, site, frame);
+    await b.types("Password", "a");
+    site.did.length = 0;
+    b.input({ $: "tap", ...at(200, 300), run: "2" });
+    await b.says_nowhere();
+    expect([frame, ...site.did]).toEqual([frame]);
+  }
+  await around(b, site, "skewed");
+  site.did.length = 0;
+  b.input({ $: "scroll", ...at(230, 320), dx: 0, dy: 0.1 });
+  await until("the scroll of the frame", () => site.did[0]?.startsWith("frame scrolled to"));
+}, 40e3);
+
+test.concurrent("another site's frame that goes away at the tap or drag in it holds up nothing that comes next", async () => {
+  await using b = await isolated();
+  const site = pages();
+  const from = at(170, 280);
+  for (const [on, inputs] of [
+    ["mousedown", [{ $: "tap", ...from, run: "2" }]],
+    ["mousemove", [{ $: "drag", at: "down", ...from }, ...[200, 230, 260].map((x) => ({ $: "drag" as const, at: "move" as const, ...at(x, 280) })), { $: "drag", at: "up", ...at(260, 280) }]],
+  ] satisfies Array<[string, Input[]]>) {
+    await around(b, site, "leaving", "/parting?on=" + on);
+    b.input(...inputs);
+    await until("the frame to go", () => site.did.includes("gone"));
+    await Bun.sleep(500);
+    expect(JSON.stringify(b.card())).not.toContain("goes nowhere");
+    b.input({ $: "tap", ...at(420, 480) });
+    await until("the next tap, after " + on, () => site.did.includes("up page 420x480"), 4000);
+  }
+}, 40e3);
+
+test.concurrent("a tap beside another site's frame leaves the frame over what lies beneath it", async () => {
+  await using b = await isolated();
+  const site = pages();
+  await around(b, site, "over a button");
+  for (let k = 0; k < 8; k++) {
+    site.did.length = 0;
+    b.input({ $: "tap", ...at(420, 480) });
+    await until("the tap beside it", () => site.did.some((d) => d.startsWith("up")));
+    await Bun.sleep(k * 60);
+    b.input({ $: "tap", ...at(170, 280) });
+    await until("the tap in it, " + k * 60 + " ms on", () => site.did.includes("up frame 70x80"), 3000);
+  }
+}, 40e3);
+
+test.concurrent("the mon's click in another site's frame lands though the user handed back in the middle of a drag beside it", async () => {
+  await using b = await isolated();
+  const site = pages();
+  await b.call("open", { url: site.at + "/around?frame=plain&of=/button" });
+  await b.call("hand_over", { why: "Slide it." });
+  await b.sees();
+  await b.whole();
+  b.input({ $: "drag", at: "down", ...at(420, 480) }, { $: "drag", at: "move", ...at(420, 500) });
+  await until("the drag", () => site.did.some((d) => d.startsWith("down page")));
+  b.act("back");
+  await until("the card to go", () => b.cards.size === 0);
+  await b.call("click", { on: "Go on" });
+  await Bun.sleep(300);
+  expect(site.did).toContain("pressed");
+});
+
+test.concurrent("a number typed right behind the tap on a field that no card can name is hidden from the mon, in the page and in another site's frame", async () => {
+  await using b = await isolated();
+  const site = pages();
+  for (const page of ["/card", "/card?framed"]) {
+    await b.call("open", { url: site.at + page });
+    await b.call("hand_over", { why: "Pay." });
+    await b.sees();
+    await b.types("Search", "a");
+    await Bun.sleep(400);
+    const { width, height } = b.live();
+    b.input({ $: "tap", x: 200 / width, y: 240 / height, run: "2" }, ...Array.from("4929123456781234", (c): Input => ({ $: "text", text: c, run: "2" })));
+    await Bun.sleep(800);
+    b.act("back");
+    await until("the card to go", () => b.cards.size === 0);
+    const { text } = await b.call("read");
+    expect([page, text.includes("[hidden]"), /4929|1234/.test(text)]).toEqual([page, true, false]);
+  }
+}, 40e3);
+
 test.concurrent("a tap in another site's frame that has moved since the picture lands on what the person saw", async () => {
   await using b = await isolated();
   const site = pages();
