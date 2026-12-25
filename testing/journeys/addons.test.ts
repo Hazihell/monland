@@ -914,7 +914,7 @@ test.concurrent("the page a check links to shows an addon's cards and settings t
   await until("the card", async () => (await k.state()).cards.length === 1 && !(await k.state()).busy);
   await fake.next(t + ": see", { what: "tool", calls: [["addon", { action: "check", folder: dir }]] });
   await k.tell(t + ": see");
-  const link = await until("the link", async () => /http:\S+\/preview\/[\w-]+/.exec((await fake.last("as the user sees them")).at(-1)?.text ?? "")?.[0]);
+  const link = await until("the link", async () => /http:\S+\/preview\/[\w-]+/.exec((await fake.last("in dev from " + dir)).at(-1)?.text ?? "")?.[0]);
 
   for (const width of [390, 1440]) {
     const page = await (await browser.newContext({ viewport: { width, height: 900 } })).newPage();
