@@ -180,6 +180,38 @@
     transform: translateY(-9rem);
   }
 
+  /* the sign-in pages the server writes (core/auth/owner.ts), as SignIn in App.tsx */
+  .solo {
+    @apply flex;
+  }
+  .solo main {
+    @apply m-auto flex w-full max-w-sm flex-col items-start gap-3 p-6;
+  }
+  .solo svg {
+    @apply -ml-2.75 size-26;
+  }
+  .solo h1 {
+    @apply text-4xl font-extrabold tracking-tight wrap-anywhere;
+  }
+  .solo p {
+    @apply text-pretty text-mid;
+  }
+  .solo .err {
+    @apply text-destructive;
+  }
+  .solo code {
+    @apply font-mono text-[0.84em] whitespace-nowrap;
+  }
+  .solo form {
+    @apply contents;
+  }
+  .solo input {
+    @apply h-12 w-full rounded-4xl border border-border bg-input/50 px-4 py-1 font-mono text-xl tracking-[0.3em] outline-none placeholder:font-sans placeholder:text-base placeholder:tracking-normal placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/30;
+  }
+  .solo button {
+    @apply h-12 w-full rounded-4xl border border-transparent bg-primary bg-clip-padding px-4 text-base font-medium text-primary-foreground outline-none hover:bg-primary/80 focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/30 active:translate-y-px;
+  }
+
   .page {
     display: flex;
     flex-direction: column;
