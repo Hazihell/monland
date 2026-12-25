@@ -355,8 +355,7 @@ function injected(): World {
     }
     return false;
   };
-  // where no place is kept, only the scrolls tell what was there
-  const plain_now = (seen_at: number, { x, y }: Point): Point | null => {
+  const by_scrolls_alone = (seen_at: number, { x, y }: Point): Point | null => {
     const then = moments.findLast((m) => m.at <= seen_at)?.scroll ?? { x: scrollX, y: scrollY };
     const by = held_by(at_point({ x, y }), "fixed") ? { x: 0, y: 0 } : { x: then.x - scrollX, y: then.y - scrollY };
     const to = { x: x + by.x, y: y + by.y };
@@ -407,7 +406,7 @@ function injected(): World {
       return p !== undefined && contains(p.r) && free(places) ? [[el, p.r]] : [];
     }).sort(([, p], [, q]) => p.width * p.height - q.width * q.height)).flat();
     if (under.length === 0) {
-      const to = plain_now(seen_at, { x, y });
+      const to = by_scrolls_alone(seen_at, { x, y });
       return to === null ? null : reached(null, to);
     }
     const here = under.every(([el]) => stands(el, stood.get(el) ?? [])) ? reached(null, { x, y }) : null;
@@ -427,7 +426,7 @@ function injected(): World {
     }
     return null;
   };
-  // while the page goes on moving, a picture may show it a little after it moved on, or before its own scripts know that it moved
+  // Chrome's picture of a moving page may be a little behind the page's own scripts, or ahead of them
   const could_show = (seen_at: number, scroll: Point | null): number[] => {
     const last = moments.findLastIndex((m) => m.at <= seen_at);
     return last < 0 ? [seen_at] : moments.flatMap((m, i) => {

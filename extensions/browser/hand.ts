@@ -337,7 +337,7 @@ export class Hand {
       const at = (metadata.timestamp ?? Date.now() / 1000) * 1000;
       this.drawn_at = Math.max(this.drawn_at, at);
       const ack = () => void send(session, "Page.screencastFrameAck", { sessionId }).catch(() => {});
-      // the first pictures of a sharp cut may show another place, and the one before is still right
+      // Chrome's first pictures of a cut may show another place
       if (this.sees_all(region) && this.cut().part !== null && at < this.cut().sure) {
         ack();
         return;
@@ -374,8 +374,7 @@ export class Hand {
     this.cut().part !== null && await this.draw(session, null);
   }
 
-  // Chrome says a cut is made before the page has drawn it
-  private async drawn(): Promise<void> {
+  private async page_draws(): Promise<void> {
     const { tab } = this.owner;
     const top = tab === null ? undefined : top_of(tab);
     for (let k = 0; k < 2 && top !== undefined; k++) {
@@ -388,7 +387,7 @@ export class Hand {
     const cut: Cut = { part, sure: Infinity };
     this.cuts = [...this.cuts, cut].slice(-CUTS_KEPT);
     await send(session, "Emulation.setDeviceMetricsOverride", { width: this.view.w, height: this.view.h, deviceScaleFactor: 0, mobile: false, ...(part === null ? {} : { viewport: { x: part.x, y: part.y, width: part.w, height: part.h, scale: this.scale() } }) });
-    await this.drawn();
+    await this.page_draws();
     cut.sure = Date.now() + LATE_MS;
     setTimeout(() => this.cut() === cut && this.wake(), LATE_MS);
   }
