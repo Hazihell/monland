@@ -137,6 +137,7 @@ export class Hand {
   private just_scrolled = false;
   private drag: { by: Point; from: string | undefined } | null = null;
   private run: Run = { id: undefined, lost: false };
+  private missed = false;
   private user_at: Focused | null = null;
   private known_at = 0;
   private readonly field_by_run = new Map<string, string>();
@@ -538,10 +539,20 @@ export class Hand {
     }
   }
 
+  private async press_missed(input: Input): Promise<boolean> {
+    const { tab } = this.owner;
+    const all = await Promise.all((tab === null ? [] : frames_of(tab)).map((frame) => inside(frame, "press_missed").catch(() => false)));
+    this.missed = all.includes(true);
+    this.missed && this.reached_nothing(input);
+    return this.missed;
+  }
+
+  // the focus stays where it was, which is not where the user went
   private reached_nothing(input: Input): void {
-    if (input.$ === "tap") {
+    if (input.$ === "tap" || input.$ === "drag") {
       this.leave_run();
-      this.run = { id: input.run, lost: true };
+      this.run = { id: input.$ === "tap" ? input.run : this.run.id, lost: true };
+      this.missed = true;
     }
   }
 
@@ -568,7 +579,7 @@ export class Hand {
         if (input.at === "up") {
           const { from } = this.drag;
           this.drag = null;
-          from !== undefined && await this.field_in_focus() === null && await this.put_in(from);
+          !(await this.press_missed(input)) && from !== undefined && await this.field_in_focus() === null && await this.put_in(from);
         }
       }
       return;
@@ -599,6 +610,9 @@ export class Hand {
     } else {
       void down.catch(() => {});
       await mouse("mouseReleased", at);
+      if (await this.press_missed(input)) {
+        return;
+      }
       const into = await this.focus();
       const named = into?.key === input.spot ? undefined : (await look(tab))?.fields.find((f) => f.key === input.spot && has(f.rect, at));
       const landed = into !== null && (into.key === input.spot || ((input.spot === undefined || named !== undefined) && into.since >= since) || (input.spot === undefined && has(into.rect, at)));
@@ -692,7 +706,8 @@ export class Hand {
       this.leave_run();
       const left_in = id === undefined ? undefined : this.field_by_run.get(id);
       const to = left_in ?? spot;
-      this.run = { id, lost: to !== undefined && ((left_in === undefined && this.came_after(to, n)) || !(await this.put_in(to)) || !this.asked_so(this.picture(n))) };
+      this.run = { id, lost: to === undefined ? this.missed && await this.field_in_focus() !== null : ((left_in === undefined && this.came_after(to, n)) || !(await this.put_in(to)) || !this.asked_so(this.picture(n))) };
+      this.missed &&= to === undefined || this.run.lost;
     }
     return !this.run.lost;
   }

@@ -663,6 +663,73 @@ test.concurrent("a tap doesn't press a button that shows only once the pointer i
   expect(site.did).toEqual(["add"]);
 });
 
+const ON_THE_PASSWORD = { x: 190 / 480, y: 340 / 640 };
+for (const [how, press, then] of [
+  ["a tap", [{ $: "tap", ...ON_THE_PASSWORD, run: "2" }], "2"],
+  ["a tap, and the user has left the card and come back,", [{ $: "tap", ...ON_THE_PASSWORD, run: "2" }], "3"],
+  ["a drag", [{ $: "drag", at: "down", ...ON_THE_PASSWORD }, { $: "drag", at: "up", ...ON_THE_PASSWORD }], "3"],
+  ["a drag, with the phone's keyboard still open,", [{ $: "drag", at: "down", ...ON_THE_PASSWORD }, { $: "drag", at: "up", ...ON_THE_PASSWORD }], "1"],
+] satisfies Array<[string, Input[], string]>) {
+  test.concurrent("a password typed after " + how + " that something else came under in the last moment goes to no other field", async () => {
+    const site = pages();
+    await using b = await Browser.up();
+    await b.call("open", { url: site.at + "/covered" });
+    await b.call("hand_over", { why: "Sign in." });
+    await b.sees();
+    const { key, x, y, w, h } = b.spot("Search");
+    b.input({ $: "tap", x: x + w / 2, y: y + h / 2, run: "1", spot: key }, { $: "text", text: "a", run: "1", spot: key });
+    await until("the search", () => site.did.length === 1);
+    await b.sees();
+    b.input(...press);
+    b.input(...Array.from("s3cret", (text): Input => ({ $: "text", text, run: then })));
+    await b.says_nowhere();
+    b.act("back");
+    await until("the card gone", () => b.cards.size === 0);
+    expect((await b.call("read")).text).toContain("Results for a");
+    expect(site.did).toEqual(["a"]);
+  });
+}
+
+test.concurrent("a tap in another site's frame that the page covers in the last moment takes no click of the mon's", async () => {
+  const site = pages();
+  await using b = await Browser.up();
+  await b.call("open", { url: site.at + "/curtained" });
+  await b.call("hand_over", { why: "Pick one." });
+  await b.sees();
+  b.input({ $: "tap", x: 150 / 480, y: 140 / 640 });
+  await Bun.sleep(500);
+  b.act("back");
+  await until("the card gone", () => b.cards.size === 0);
+  await b.call("click", { on: "Late" });
+  await until("the click", () => site.did.length > 0);
+  expect(site.did).toEqual(["late"]);
+});
+
+test.concurrent("a tap presses a link the page draws anew at every move of the pointer", async () => {
+  const site = pages();
+  await using b = await Browser.up();
+  await b.call("open", { url: site.at + "/redrawn" });
+  await b.call("hand_over", { why: "Pick one." });
+  await b.sees();
+  b.input({ $: "tap", x: 0.5, y: 40 / 640 });
+  await until("the tap", () => site.did.length === 1);
+  expect(site.did).toEqual(["orders"]);
+});
+
+test.concurrent("a press a page makes up doesn't let a tap press what came under it in the last moment", async () => {
+  const site = pages();
+  await using b = await Browser.up();
+  await b.call("open", { url: site.at + "/faking" });
+  await b.call("hand_over", { why: "Pick one." });
+  await b.sees();
+  b.input({ $: "tap", x: 150 / 480, y: 340 / 640 });
+  await Bun.sleep(500);
+  expect(site.did).toEqual([]);
+  b.input({ $: "tap", x: 150 / 480, y: 140 / 640 });
+  await until("the next tap", () => site.did.length === 1);
+  expect(site.did).toEqual(["safe"]);
+});
+
 test.concurrent("a page handed back just as the whole of it is shown takes its card with it", async () => {
   const site = pages();
   await using b = await Browser.up();

@@ -31,6 +31,7 @@ type Place = { at: number; not_at: number; r: DOMRect | null; by: Cover[]; under
 export type World = {
   scan: () => Scan;
   where_now: (seen_at: number, x: number, y: number, scroll: Point | null) => (Point & { frame: boolean }) | null;
+  press_missed: () => boolean;
   scrolled: () => Promise<void>;
   watch: (ms: number) => void;
   mark: (x: number, y: number) => boolean;
@@ -185,6 +186,9 @@ function injected(): World {
   // the page may still move between where_now and the press
   for (const kind of ["pointerdown", "mousedown", "pointerup", "mouseup", "click"]) {
     addEventListener(kind, (event) => {
+      if (!event.isTrusted) {
+        return;
+      }
       if (kind === "pointerdown") {
         const { clientX: x, clientY: y } = event as MouseEvent;
         refused = due !== null && Math.hypot(x - due.to.x, y - due.to.y) < 1 && presses_other(due, event.composedPath()[0] as Element, { x, y });
@@ -460,7 +464,8 @@ function injected(): World {
     return whole !== null && holds(whole, b);
   };
   const press_of = (el: Element | null): Element | null => (el === null || el.matches(TOUCH) ? el : press_of(up(el)));
-  const redrawn = (was: Element | null, el: Element | null): boolean => was?.isConnected === false && was.isEqualNode(el);
+  const looks = (el: Element): string => JSON.stringify([el.localName, ...["href", "type", "name", "value", "aria-label"].map((x) => el.getAttribute(x)), el.textContent.trim() || el.innerHTML]);
+  const redrawn = (was: Element | null, el: Element | null): boolean => was?.isConnected === false && el !== null && looks(was) === looks(el);
   const presses_other = ({ el, press }: { el: Element; press: Element | null }, over: Element, at: Point): boolean => {
     const now = press_of(over);
     if (holds(over, el) || redrawn(press, now) || redrawn(el, over)) {
@@ -568,6 +573,13 @@ function injected(): World {
       const el = to === null || to.frame ? null : at_point(to);
       due = to === null || el === null ? null : { el, press: press_of(el), to };
       return to;
+    },
+
+    // what is still due never came here: something in the page around took it
+    press_missed: () => {
+      const missed = refused || due !== null;
+      [refused, due] = [false, null];
+      return missed;
     },
 
     watch: (ms) => {
