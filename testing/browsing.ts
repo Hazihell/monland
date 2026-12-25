@@ -164,6 +164,7 @@ export function pages() {
         case "/listens": return PAGE("Listens", "<label>Name<input id=name></label><a href=/home target=_blank>Elsewhere</a><script>let n=0;class Told extends Error{};Object.defineProperty(Told.prototype,'stack',{get(){n++;return ''}});setInterval(()=>{const e=new Told();delete e.stack;console.debug(e)},50);setInterval(()=>fetch('/did?tap='+n),100)</script>");
         case "/slider": return PAGE("Check", SLIDER);
         case "/moving": return PAGE("News", MOVING);
+        case "/dodging": return PAGE("Dodging", "<div id=ad style='height:66px'></div><button id=right>Go on</button><button id=wrong>Delete it all</button><script>right.onmouseenter=()=>{ad.style.height=0};right.onclick=()=>fetch('/did?tap=right');wrong.onclick=()=>fetch('/did?tap=wrong')</script>");
         case "/framed": return PAGE("Framed", "<h1>Pay with Example</h1><iframe src='http://localhost:" + server.port + (url.searchParams.get("page") ?? "/login?then=/done") + "' style='width:420px;height:420px;border:0'></iframe>");
         case "/window": return PAGE("Sign in elsewhere", "<h1>Example Mail</h1><div class=captcha style='width:300px;height:80px'>Prove it with your Example account</div><button onclick=\"open('/login?then=/closes','w','width=500,height=600')\">Go on</button><script>onmessage=()=>document.querySelector('.captcha').remove()</script>");
         case "/closes": return PAGE("Bye", "<script>opener.postMessage('in','*');close()</script>");

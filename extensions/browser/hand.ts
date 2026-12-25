@@ -115,6 +115,7 @@ export class Hand {
   private region: Rect | null = null;
   private scroll: Point = { x: 0, y: 0 };
   private moved_at = 0;
+  private scrolls = false;
   private cuts: Cut[] = [];
   private drawn_at = 0;
   private natural: Look["view"] | null = null;
@@ -238,7 +239,7 @@ export class Hand {
       return null;
     }
     await this.crop(tab.session, seen);
-    return await this.show(seen);
+    return this.over ? null : await this.show(seen);
   }
 
   private saw_all_typed(presses: number): boolean {
@@ -328,6 +329,9 @@ export class Hand {
   }
 
   private async record(session: string, region: Rect): Promise<void> {
+    if (this.over) {
+      return;
+    }
     this.drawn_at = Date.now();
     cast(session, ({ data, sessionId, metadata }) => {
       const scroll = { x: Math.round(metadata.scrollOffsetX), y: Math.round(metadata.scrollOffsetY) };
@@ -365,7 +369,7 @@ export class Hand {
   }
 
   private async follow(session: string, region: Rect, scroll: Point): Promise<void> {
-    this.scroll = scroll;
+    [this.scroll, this.moved_at] = [scroll, Date.now()];
     await (this.sees_all(region) ? this.uncut(session) : this.draw(session, moved(region, scroll)));
   }
 
@@ -384,6 +388,9 @@ export class Hand {
 
   // Chrome takes the part to draw from the page's top, not from what is in view, and only a part is drawn sharp
   private async draw(session: string, part: Rect | null): Promise<void> {
+    if (this.over) {
+      return;
+    }
     const cut: Cut = { part, sure: Infinity };
     this.cuts = [...this.cuts, cut].slice(-CUTS_KEPT);
     await send(session, "Emulation.setDeviceMetricsOverride", { width: this.view.w, height: this.view.h, deviceScaleFactor: 0, mobile: false, ...(part === null ? {} : { viewport: { x: part.x, y: part.y, width: part.w, height: part.h, scale: this.scale() } }) });
@@ -394,14 +401,16 @@ export class Hand {
 
   // Chrome sends no picture by itself where it sees nothing new to draw
   private async catch_up(session: string, region: Rect, { scroll, moved_at }: Look): Promise<void> {
-    if (Date.now() - Math.max(this.moved_at, moved_at) < REST_MS) {
+    if (this.scrolls || Date.now() - this.moved_at < REST_MS) {
       return;
     }
     const part = moved(region, scroll);
+    const { sure } = this.cut();
+    const still_since = moved_at + LATE_MS;
     if (!Bun.deepEquals(part, this.cut().part)) {
       this.scroll = scroll;
       await this.draw(session, part);
-    } else if (Date.now() >= this.cut().sure && this.drawn_at < Math.max(this.cut().sure, moved_at + LATE_MS)) {
+    } else if (sure <= Date.now() && (this.drawn_at < sure || (this.drawn_at < still_since && still_since <= Date.now()))) {
       await send(session, "Page.stopScreencast");
       await this.record(session, region);
     }
@@ -565,7 +574,8 @@ export class Hand {
     if (input.$ === "scroll") {
       const { x, y, w, h } = this.region ?? { x: 0, y: 0, ...this.view };
       this.region !== null && this.sees_all(this.region) && void this.uncut(tab.session).catch(() => {});
-      await mouse("mouseWheel", { x: x + input.x * w, y: y + input.y * h }, { button: "none", deltaX: input.dx * w, deltaY: input.dy * h });
+      this.scrolls = true;
+      await mouse("mouseWheel", { x: x + input.x * w, y: y + input.y * h }, { button: "none", deltaX: input.dx * w, deltaY: input.dy * h }).finally(() => ([this.scrolls, this.moved_at] = [false, Date.now()]));
       this.just_scrolled = true;
       return;
     }

@@ -606,6 +606,20 @@ test.concurrent("on a sign-in card, a swipe leaves the password's field as easy 
   await until("the sign-in", () => site.did.includes("\tstill here"));
 });
 
+test.concurrent("a tap presses nothing where the page moves something else under it in the last moment, and the next one lands", async () => {
+  const site = pages();
+  await using b = await Browser.up();
+  await b.call("open", { url: site.at + "/dodging" });
+  await b.call("hand_over", { why: "Press Go on." });
+  await b.sees();
+  b.input({ $: "tap", x: 0.5, y: 120 / 640 });
+  await Bun.sleep(500);
+  expect(site.did).toEqual([]);
+  b.input({ $: "tap", x: 0.5, y: 54 / 640 });
+  await until("the tap", () => site.did.length === 1);
+  expect(site.did).toEqual(["right"]);
+});
+
 test.concurrent("a page handed back just as the whole of it is shown takes its card with it", async () => {
   const site = pages();
   await using b = await Browser.up();

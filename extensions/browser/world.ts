@@ -55,6 +55,7 @@ function injected(): World {
   const FIELD = "input,textarea,select,[contenteditable=''],[contenteditable=true],[contenteditable=plaintext-only]";
   const PRESS = "button,input[type=submit],input[type=button],input[type=image],[role=button]";
   const TOUCH = FIELD + "," + PRESS + ",a,label,summary,iframe,canvas,[role=checkbox],[role=link],[role=slider],[role=radio],[onclick],[tabindex],[draggable=true]";
+  const BY_PLACE = "canvas,iframe,img,svg,input,textarea,[role=slider]";
   const CODE = /one[- ]?time|otp|2fa|mfa|\btan\b|pass-?code|(verification|security|auth\w*|sms|login|access|confirm\w*)[-_ ]?code|\bcodes?\b|\bwe(['’]ve| have)?( just)? (sent|texted|e-?mailed)\b|\bpin\b|\b[4-8][- ]?(digit|number)s?\b|\bdigits?\b|\bnumbers?\b.{0,30}\b(app|authenticator|sent|texted|text message)\b|verification number/i;
   const NO_CODE = /zip|postal|post-?code|promo|coupon|discount|voucher|gift|country|area|card|cvv|cvc|invite|referral/i;
   const OTHER_CODE = /\b(postal|post|country|area|card|gift|promo|discount|qr|project|cost|item|product|job|(?<!one[- ]?)time|pay|task|charge|department|activity)[-_ ]?(codes?|numbers?)\b(?![^/]{0,20}\b(app|phone|authenticator|text|message|sms|e-?mail)\b)/gi;
@@ -86,6 +87,8 @@ function injected(): World {
   const moments: Moment[] = [];
   let recorded_at = Infinity;
   let rolled_at = 0;
+  let due: Element | null = null;
+  let refused = false;
   const rolled = new WeakMap<Element, number>();
   const last_without = new WeakMap<Element, number>();
   let covers = new Map<Element, Cover[]>();
@@ -179,6 +182,20 @@ function injected(): World {
   addEventListener("focusin", () => watch_focus(), true);
   // a page that had the focus before has it in the same element when it comes back from another frame
   window.addEventListener("focus", () => (focused_at = Date.now()));
+  // the page may still move between where_now and the press
+  for (const kind of ["pointerdown", "mousedown", "pointerup", "mouseup", "click"]) {
+    addEventListener(kind, (event) => {
+      if (kind === "pointerdown") {
+        const { clientX: x, clientY: y } = event as MouseEvent;
+        refused = due !== null && due.isConnected && !has(due.getBoundingClientRect(), { x, y }) && !in_one_press(due, event.composedPath()[0] as Element);
+        due = null;
+      }
+      if (refused && (kind !== "click" || (event as MouseEvent).detail > 0)) {
+        event.preventDefault();
+        event.stopImmediatePropagation();
+      }
+    }, true);
+  }
   document.addEventListener("scroll", ({ target }) => {
     rolled_at = Date.now();
     target instanceof Element && rolled.set(target, rolled_at);
@@ -357,10 +374,11 @@ function injected(): World {
   };
   const by_scrolls_alone = (seen_at: number, { x, y }: Point): Point | null => {
     const then = moments.findLast((m) => m.at <= seen_at)?.scroll ?? { x: scrollX, y: scrollY };
-    const by = held_by(at_point({ x, y }), "fixed") ? { x: 0, y: 0 } : { x: then.x - scrollX, y: then.y - scrollY };
+    const here = at_point({ x, y });
+    const by = held_by(here, "fixed") ? { x: 0, y: 0 } : { x: then.x - scrollX, y: then.y - scrollY };
     const to = { x: x + by.x, y: y + by.y };
     const over = at_point(to);
-    if ((by.x !== 0 || by.y !== 0) && (held_by(over, "fixed") || held_by(over, "sticky"))) {
+    if ((by.x !== 0 || by.y !== 0) && (held_by(over, "fixed") || [here, over].some((el) => held_by(el, "sticky")))) {
       return null;
     }
     for (let at = over; at !== null; at = up(at)) {
@@ -437,10 +455,17 @@ function injected(): World {
       return could && there ? [i <= last ? Math.min(seen_at, till - 1) : m.at] : [];
     });
   };
+  const in_one_press = (a: Element, b: Element): boolean => {
+    const whole = a.closest(PRESS + ",a,label,summary");
+    return whole !== null && holds(whole, b);
+  };
   const same_press = (p: Point | null, q: Point | null): boolean => {
     const [a, b] = [p, q].map((to) => to && at_point(to));
-    const whole = a?.closest(PRESS + ",a,label,summary") ?? null;
-    return p !== null && q !== null && ((a === b && Math.abs(p.x - q.x) <= 1 && Math.abs(p.y - q.y) <= 1) || (whole !== null && holds(whole, b ?? null)));
+    if (p === null || q === null || !a || !b) {
+      return false;
+    }
+    const near = Math.abs(p.x - q.x) <= 1 && Math.abs(p.y - q.y) <= 1;
+    return in_one_press(a, b) || (a === b && (near || !a.matches(BY_PLACE)));
   };
 
   new MutationObserver((changes) => changes.forEach(({ target, oldValue }) => oldValue === "password" && was_secret.add(target as Element)))
@@ -530,7 +555,9 @@ function injected(): World {
         return null;
       }
       const [first = null, ...others] = could_show(seen_at, scroll).map((at) => stood_at(at, x, y));
-      return others.every((other) => same_press(first, other)) ? first : null;
+      const to = others.every((other) => same_press(first, other)) ? first : null;
+      due = to === null || to.frame ? null : at_point(to);
+      return to;
     },
 
     watch: (ms) => {
