@@ -32,6 +32,9 @@ for (const place of ["/settings", "/new", "/waiting"]) {
 // and /s/<submon id>
 const MON_PAGE = new RegExp("^/m/(" + MON_ID + ")(/edit|/look|/running|/todo|/memory|/tree|/s/" + SUBMON_ID + ")?$");
 
+// an extension's looks, for a browser that isn't signed in
+const PREVIEW = /^\/preview\/[\w-]+$/;
+
 // vite names these by what is in them, so one never changes
 const NAMED_BY_HASH = "/assets/";
 // asked again each time, and answered "the same" while the build is
@@ -85,7 +88,7 @@ function file_path(x: unknown): string {
 }
 
 export function file(pathname: string, req: Request, opening: (mon: string | null) => string): Response {
-  const file = WEB[MON_PAGE.test(pathname) ? "/" : pathname];
+  const file = WEB[MON_PAGE.test(pathname) || PREVIEW.test(pathname) ? "/" : pathname];
   if (file === undefined) {
     return new Response("not found", { status: 404 });
   }

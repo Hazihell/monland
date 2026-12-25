@@ -1,6 +1,7 @@
 import { DIR } from "../home.ts";
 import { afterAll, beforeAll, expect, spyOn, test } from "bun:test";
 import * as fs from "node:fs";
+import * as os from "node:os";
 import * as path from "node:path";
 import { Owner } from "../../core/auth/auth.ts";
 import { Extensions } from "../../core/extensions/extensions.ts";
@@ -32,7 +33,7 @@ beforeAll(async () => {
   COOKIE = /^monland=[^;]+/.exec(res?.headers.get("set-cookie") ?? "")?.[0] ?? "";
   const mem = Memory.load(DIR + "/mons/m", () => ({ system: "", own: "", searches: 0, server: "" }), () => {});
   TOOLS.mons.set(M, { mem, note: () => {}, report: (text) => HEARD.push(text), timed: () => {}, ran: () => {}, manages: () => true });
-  await Extensions.boot(TOOLS);
+  await Extensions.boot(TOOLS, 8788);
 });
 
 afterAll(async () => {
@@ -703,14 +704,138 @@ test("a device's sign-in, which a mon can read, opens none of the routes", async
   }
 });
 
-test("what the guide shows a mon runs as it is", async () => {
-  const guide = (await call("extension", { action: "guide" })).text;
-  const [json, code] = ["json", "ts"].map((lang) => new RegExp("```" + lang + "\\n([\\s\\S]*?)```").exec(guide)?.[1] ?? "");
+async function guide(topic: string): Promise<string> {
+  const text = (await call("extension", { action: "guide", topic })).text;
+  return new RegExp("```" + (topic === "manifest" ? "json" : "ts") + "\\n([\\s\\S]*?)```").exec(text)?.[1] ?? "";
+}
+
+// one in dev, made as the guide says
+async function authored(id: string, main: string, tools: string[] = [], more: object = {}): Promise<Out> {
+  const folder = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "author-")), id);
+  await call("extension", { action: "new", folder });
+  fs.writeFileSync(path.join(folder, "main.ts"), main);
+  fs.writeFileSync(path.join(folder, "extension.json"), JSON.stringify({ protocol: 1, id, name: id, about: "A test.", main: "main.ts", tools: tools.map((name) => ({ name, info: name, input: { type: "object" } })), ...more }));
+  return await call("extension", { action: "dev", folder });
+}
+
+const BUTTON = { $: "buttons", buttons: [{ action: "go", label: "Go" }] };
+
+test("the guide's first page names every topic, and one it hasn't is refused with those it has", async () => {
+  const start = (await call("extension", { action: "guide" })).text;
+  const no = await call("extension", { action: "guide", topic: "marketplace" });
+  const topics = /Its topics: start, (.*)\./.exec(no.text)?.[1].split(", ") ?? [];
+  expect([no.fail, topics.length]).toEqual([true, 9]);
+  for (const topic of topics) {
+    expect(start).toContain("\n- " + topic + ": ");
+    expect((await call("extension", { action: "guide", topic })).fail).toBe(false);
+  }
+});
+
+test("the guide's example of the raw protocol runs as it is, with its manifest", async () => {
   const dir = example("greeter");
-  fs.writeFileSync(path.join(dir, "main.ts"), code);
-  fs.writeFileSync(path.join(dir, "extension.json"), json);
+  fs.writeFileSync(path.join(dir, "main.ts"), await guide("protocol"));
+  fs.writeFileSync(path.join(dir, "extension.json"), await guide("manifest"));
   commit(dir, () => {});
 
   expect((await call("extension", { action: "install", url: dir })).fail).toBe(false);
   expect(await call("greeter__greet", { who: "you" })).toEqual({ text: "Hello, you!", fail: false });
+});
+
+test("the guide's example of tools runs as it is: a setting's newest value, and an answer that failed", async () => {
+  await authored("g-tools", await guide("tools"), ["greet", "page"], { settings: [{ $: "text", key: "word", label: "Greeting", def: "Hello" }] });
+  expect(await call("g-tools__greet", { who: "Ana" })).toEqual({ text: "Hello, Ana!", fail: false });
+  await post("/api/extensions/g-tools/settings", { set: { word: "Oi" } });
+  expect((await call("g-tools__greet", { who: "Ana" })).text).toBe("Oi, Ana!");
+  const site = Bun.serve({ port: 0, fetch: () => new Response("gone", { status: 404 }) });
+  expect(await call("g-tools__page", { url: site.url.href })).toEqual({ text: "gone", fail: true });
+  await site.stop(true);
+});
+
+test("the guide's example of a card runs as it is: what the user picks is told to the mon, and the card goes", async () => {
+  await authored("g-cards", await guide("cards"), ["pick"]);
+  expect((await call("g-cards__pick", { title: "A shirt" })).text).toStartWith("The user has the card.");
+  const shown = card("g-cards")?.card;
+  expect(shown).toMatchObject({ title: "A shirt", waits: true });
+  await post("/api/extensions/g-cards/cards/" + shown?.key, { action: "ok", values: { size: "L" } });
+  await until("the mon told", () => HEARD.includes("[Extension g-cards] The user picked L."));
+  expect(card("g-cards")).toBeUndefined();
+});
+
+test("the guide's example of asking runs as it is: nothing is sent on a no, and on a yes the guarded secret is asked for", async () => {
+  const main = (await guide("secrets")).replace('"https://" + site', '"http://" + site').replace("tools: {", 'begin: () => save("token of " + SITE, "tok-1"),\n  tools: {').replaceAll("SITE", "String(settings.site)").replace("saved, ", "settings, ");
+  const got: Array<string | null> = [];
+  const site = Bun.serve({ port: 0, fetch: async (req) => new Response(String(got.push(req.headers.get("authorization") + " " + await req.text()))) });
+  await authored("g-secrets", main.replace("begin: () => save", "begin: () => void save"), ["post"], { settings: [{ $: "text", key: "site", label: "Site", def: site.url.host }] });
+  const says_no = call("g-secrets__post", { site: site.url.host, text: "hi" });
+  await post("/api/asks/" + (await question("g-secrets")).id, { ok: false });
+  expect(await says_no).toEqual({ text: "The user said no.", fail: true });
+  expect(got).toEqual([]);
+
+  const yes = call("g-secrets__post", { site: site.url.host, text: "hi" });
+  expect(await question("g-secrets")).toMatchObject({ for: "send", text: "Post to " + site.url.host + "? hi" });
+  await post("/api/asks/" + (await question("g-secrets")).id, { ok: true });
+  const read = await until("the secret asked for", () => asks().find((a) => a.extension === "g-secrets" && a.for === "secret"));
+  await post("/api/asks/" + read.id, { ok: true });
+  expect(await yes).toEqual({ text: "It answered 200.", fail: false });
+  expect(got).toEqual(["Bearer tok-1 hi"]);
+  await site.stop(true);
+});
+
+test("the guide's example of background work runs as it is: its notice, and a message to the mon", async () => {
+  const main = (await guide("background")).replace("5e6", "Infinity").replace("setInterval(() => void look(), 3600e3)", "void look()");
+  await authored("g-back", main, [], { settings: [{ $: "text", key: "mon", label: "Mon" }] });
+  await until("its notice", async () => ((await row("g-back")).process as { notice?: string }).notice === "Say which mon to tell, in its settings.");
+  await post("/api/extensions/g-back/settings", { set: { mon: "m" } });
+  await post("/api/extensions/g-back", { do: "off" });
+  await post("/api/extensions/g-back", { do: "on" });
+  await until("the mon told", () => HEARD.some((text) => /^\[Extension g-back\] The disk has only \d+ KB left\.$/.test(text)));
+  await until("its notice gone", async () => ((await row("g-back")).process as { notice?: string | null }).notice === null);
+});
+
+test("an extension on the library: a call stopped, an error thrown and a picture reach where they go, a card changed keeps what it does, and an error in a press ends nothing", async () => {
+  await authored("lib", `import { appendFileSync } from "node:fs";
+import { forget, hide, save, saved, show, start, user } from "./monland.ts";
+const note = (text: string) => appendFileSync("notes", text + "\\n");
+const card = { key: "c", title: "First", blocks: [${JSON.stringify(BUTTON)}, { $: "live", width: 4, height: 3, takes: ["tap"] }] };
+start({
+  tools: {
+    slow: (_, call) => new Promise(() => call.stop.addEventListener("abort", () => note("stopped"))),
+    wrong: () => { console.log("a line of its log"); throw new Error("No such page."); },
+    image: () => ({ text: "", imgs: [{ type: "image/png", data: "AAAA" }] }),
+    first: async (_, call) => { await show(call, card, { pressed: (action) => { note(action); throw new Error("in the press"); }, picture: async (n) => ({ type: "image/png", data: btoa("picture " + n) }), input: ([x], n) => note(x.$ + " on " + n) }); return "shown"; },
+    second: async (_, call) => { await show(call, { ...card, title: "Second" }); return "changed"; },
+    third: async () => { await hide("c"); return "hidden"; },
+    names: async () => { await save("a", "x"); await save("b", "x"); await forget("a"); return saved.join() + " " + user.zone; },
+  },
+  end: async (why) => { await Bun.sleep(100); note("ended by " + why); },
+});`, ["slow", "wrong", "image", "first", "second", "third", "names"]);
+  const notes = () => kept(DIR, "lib", "notes").split("\n").filter(Boolean);
+  const stop = new AbortController();
+  const slow = call("lib__slow", {}, stop.signal);
+  await call("lib__names").then((out) => expect(out.text).toBe("b " + Locale.now().zone));
+  stop.abort();
+  await slow;
+  await until("the call told it is stopped", () => notes().includes("stopped"));
+  expect(await call("lib__wrong")).toEqual({ text: "No such page.", fail: true });
+  expect(await call("lib__image")).toEqual({ text: "", fail: false, imgs: [{ type: "image/png", data: "AAAA" }] });
+
+  await call("lib__first");
+  await call("lib__second");
+  expect(card("lib")?.card.title).toBe("Second");
+  await post("/api/extensions/lib/cards/c", { action: "go" });
+  const picture = await request("GET", "/api/extensions/lib/cards/c/picture");
+  expect(await picture.text()).toBe("picture 1");
+  await post("/api/extensions/lib/cards/c/input", { frame: picture.headers.get("x-frame"), inputs: [{ $: "tap", x: 0, y: 0 }] });
+  await until("the tap", () => notes().includes("tap on 1"));
+  expect(notes()).toEqual(["stopped", "go", "tap on 1"]);
+  await call("lib__third");
+  expect(card("lib")).toBeUndefined();
+  await until("its log", async () => /^\S+Z a line of its log\n[\s\S]*in the press/m.test((await call("extension", { action: "log", id: "lib" })).text));
+  await post("/api/extensions/lib", { do: "off" });
+  expect(notes().at(-1)).toBe("ended by off");
+});
+
+test("tools that extension.json and main.ts don't both have are told before a call finds out", async () => {
+  const out = await authored("apart", 'import { start } from "./monland.ts";\nstart({ tools: { greet: () => "hi" } });', ["great"]);
+  expect(out.text).toContain("The tools don't match: great isn't in start()'s tools, greet isn't in extension.json's tools");
 });

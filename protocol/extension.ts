@@ -143,14 +143,17 @@ export type SettingShown = { field: Exclude<Field, { $: "secret" }>; value: Valu
 export type Allow = { for: "password" | "send" | "secret"; scope: string; at: number };
 
 // broken: why it can't be used; process: null when it is off or has none;
-// locked: why the vault doesn't give its secrets back
+// locked: why the vault doesn't give its secrets back; dev: it runs what its
+// author's folder has, failed: why what is saved there now doesn't run
 export type ExtensionRow = {
-  id: ExtensionId; name: string; about: string; url: string; commit: string; shipped: boolean;
+  id: ExtensionId; name: string; about: string; url: string; commit: string; shipped: boolean; dev: { from: string; failed: string | null } | null;
   on: boolean; broken: string | null; locked: string | null; process: { state: "starting" } | { state: "up"; notice: string | null } | { state: "down"; why: string } | null;
   tools: Array<Pick<ExtensionTool, "name" | "info" | "asks">>; settings: SettingShown[]; saved: string[]; allows: Allow[];
 };
 
 export type ExtensionsPage = { extensions: ExtensionRow[] };
+
+export type PreviewPage = { extension: ExtensionRow; cards: ShownCard[] };
 
 export function field_wrong(field: Field, value: Value): string | null {
   const most = field.$ === "secret" ? 20000 : TEXT_MOST;

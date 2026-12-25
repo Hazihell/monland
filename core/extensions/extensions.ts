@@ -18,9 +18,10 @@ import type { Out } from "../../protocol/model.ts";
 import { field_wrong, INPUTS, type ExtensionId, type ExtensionRow, type Field, type SettingShown, type ToExtension, type Value } from "../../protocol/extension.ts";
 import { Asks } from "./asks.ts";
 import { Cards } from "./cards.ts";
+import { Folder, type Copied } from "./folder.ts";
+import { Guide } from "./guide.ts";
 import { Programs, type Program, type Said, type Send } from "./process.ts";
 import { MONLAND, Store, type Extension } from "./store.ts";
-import GUIDE from "./guide.md" with { type: "text" };
 
 const VALUE = z.union([z.string(), z.number(), z.boolean(), z.null()]);
 
@@ -30,7 +31,14 @@ const TELLS_IN = 3600e3;
 const LOG = 60;
 const SHOWN = 4000;
 
+const LOOK_MS = 500;
+const PREVIEW_MS = 3600e3;
+
 const ALL = new Map<ExtensionId, Program>();
+// of those in dev: the files last tried, and why they don't run
+const TRIED = new Map<Program, { mark: string; failed: string | null }>();
+const WATCHED = new Set<Program>();
+const PREVIEWS = new Map<string, { p: Program; mon: MonId; till: number }>();
 const TOLD = new Map<ExtensionId, number[]>();
 const LOCKED = new WeakMap<Extension, string>();
 
@@ -39,6 +47,7 @@ type Group = { changes: Keep[]; written: Promise<string | null> };
 const KEEPING = new WeakMap<Program, Group>();
 
 let VAULT = Vault.on();
+let PORT = 0;
 let ADDED: ToolDef[] = [];
 
 const in_turn = turns();
@@ -70,9 +79,18 @@ const OWN: Route[] = [
   Asks.ROUTE,
 ];
 
+// for a browser with no sign-in, as the mon's is: one extension's looks, and nothing it could do with them
+const PREVIEW: Route = { path: /^\/api\/previews\/[\w-]+$/, script: true, run: (_, at) => {
+  const it = PREVIEWS.get(at.split("/")[3]);
+  return it === undefined || it.till < Date.now() || removed(it.p) !== null
+    ? Response.json({ error: "This preview is over: check the extension again for a new one." }, { status: 404 })
+    : Response.json({ extension: row(it.p), cards: Cards.of(it.mon).filter((c) => c.extension === it.p.ext.id) } satisfies Api["/api/previews/:id"], { headers: { "cache-control": "no-store" } });
+} };
+
 export namespace Extensions {
 
-  export async function boot(tools: Tools): Promise<void> {
+  export async function boot(tools: Tools, port: number): Promise<void> {
+    PORT = port;
     VAULT = Vault.on();
     Locale.on_change(() => ALL.forEach((p) => void tell_settings(p)));
     for (const ext of await Store.all()) {
@@ -80,7 +98,10 @@ export namespace Extensions {
       ALL.set(ext.id, made(tools, ext));
     }
     list_tools(tools);
-    ALL.forEach(run);
+    ALL.forEach((p) => {
+      run(p);
+      watch(tools, p);
+    });
   }
 
   export const cards = Cards.of;
@@ -91,16 +112,39 @@ export namespace Extensions {
 
   export const TOOL = tool_def({
     name  : "extension",
-    info  : "Monland's extensions: programs on the server's computer that add tools for you and your submons, cards in the chat, settings and background work. list: what is installed, and how each does. guide: how to write one; read it first. install: url, a git repo's, or a repo's full path on the server's computer, which goes live at once (the user is asked about a repo from elsewhere). update: fetch and run its newest commit. log: an extension's latest lines. off, on. remove: its settings, saved secrets and data go too, so the user is asked if it has secrets or comes with Monland; off keeps them, unless its line in the list says otherwise. One that comes with Monland is updated with it, and stays listed, off, when removed. Its tools are yours from your next turn.",
-    input : z.object({ action: z.enum(["list", "guide", "install", "update", "log", "off", "on", "remove"]), id: z.string().optional().describe("Which extension, but for list, guide and install."), url: z.string().optional().describe("For install.") }),
+    info  : "Monland's extensions: programs on the server's computer that add tools for you and your submons, cards in the chat, settings and background work. To make or change one, read guide first; topic is one of its parts. new: a working one in a new folder. dev: run a folder's files live, and again at each save. check: what is wrong with one in dev, what its tool answers to input, and a page to see it as the user does. install: url, a git repo's, or a repo's full path on the server's computer, which goes live at once (the user is asked about a repo from elsewhere). list: what is installed, and how each does. update: fetch and run its newest commit. log: its latest lines. off, on. remove: its settings, saved secrets and data go too, so the user is asked if it has secrets or comes with Monland; off keeps them, unless its line in the list says otherwise. One that comes with Monland is updated with it, and stays listed, off, when removed. Its tools are yours from your next turn.",
+    input : z.object({
+      action : z.enum(["guide", "new", "dev", "check", "install", "list", "update", "log", "off", "on", "remove"]),
+      id     : z.string().optional().describe("Which extension: for update, log, off, on and remove."),
+      url    : z.string().optional().describe("For install."),
+      folder : z.string().optional().describe("For new, dev and check: its full path on the server's computer."),
+      topic  : z.string().optional().describe("For guide."),
+      tool   : z.string().optional().describe("For check."),
+      input  : z.record(z.string(), z.unknown()).optional().describe("For check."),
+    }),
     who   : ["mon"],
     needs : ["manage"],
-    run   : async ({ action, id, url }, call) => {
-      if (action === "list" || action === "guide") {
-        return said(action === "guide" ? GUIDE : [...ALL.values()].map((p) => line(row(p))).join("\n") || "No extensions.");
+    run   : async ({ action, id, url, folder, topic, tool, input }, call) => {
+      if (action === "guide") {
+        const text = Guide.of(topic ?? "start");
+        return text === null ? failed("The guide has no " + topic + ". Its topics: " + Guide.TOPICS + ".") : said(text);
+      }
+      if (action === "list") {
+        return said([...ALL.values()].map((p) => line(row(p))).join("\n") || "No extensions.");
       }
       if (action === "install") {
         return url === undefined ? failed("install needs a url.") : answered(await install(call.tools, url, (from) => Asks.once(call.tools, { extension: null, mon: call.who, for: "install", text: "Install the extension at " + from + "? It runs on the server's computer as you.", input: [], scope: from }, call.signal)));
+      }
+      if (action === "new" || action === "dev" || action === "check") {
+        const dir = Folder.at(folder ?? "");
+        if (dir === null) {
+          return failed(action + " needs a folder: its full path on the server's computer.");
+        }
+        if (action === "new") {
+          const made = await Folder.made(dir);
+          return typeof made === "string" ? failed(made) : said(made.said);
+        }
+        return action === "dev" ? answered(await develop(call.tools, dir)) : await checked(call.tools, dir, call.who, tool === undefined ? null : (name) => Tools.call(call.tools, call.who, { id: call.id, name: name + "__" + tool, args: input ?? {} }, call.signal, call.by));
       }
       const p = ALL.get(id as ExtensionId);
       if (p === undefined) {
@@ -118,14 +162,14 @@ export namespace Extensions {
     },
   });
 
-  export const ROUTES: Route[] = OWN.map((route) => ({ ...route, run: (req, at, tools) => (Owner.browser(req) ? route.run(req, at, tools) : Response.json({ error: "Extensions are the web app's: a device can't use this." }, { status: 403 })) }));
+  export const ROUTES: Route[] = [PREVIEW, ...OWN.map((route): Route => ({ ...route, run: (req, at, tools) => (Owner.browser(req) ? route.run(req, at, tools) : Response.json({ error: "Extensions are the web app's: a device can't use this." }, { status: 403 })) }))];
 
 }
 
 const CHANGE: Record<"update" | "off" | "on" | "remove", (tools: Tools, p: Program) => Promise<Program | string>> = {
   update: async (tools, p) => {
     if (p.ext.state.url === MONLAND) {
-      return p.ext.id + " comes with Monland, and is updated with it.";
+      return p.ext.state.dev === null ? p.ext.id + " comes with Monland, and is updated with it." : await in_turn(async () => removed(p) ?? await renewed(tools, p, () => Store.dev_over(p.ext)));
     }
     const fetched = await Store.fetch(p.ext.state.url);
     if (typeof fetched === "string") {
@@ -133,19 +177,11 @@ const CHANGE: Record<"update" | "off" | "on" | "remove", (tools: Tools, p: Progr
     }
     return await in_turn(async () => {
       const [id, now] = [p.ext.id, fetched.program.manifest.id];
-      const why = removed(p) ?? (now !== id ? "The repo is now " + now + "'s, not " + id + "'s: remove " + id + " and install it." : fetched.commit === p.ext.state.commit && typeof p.ext.program !== "string" ? "Already at its newest commit, " + short(fetched.commit) + ": a change is taken once it is committed." : null);
+      const why = removed(p) ?? (now !== id ? "The repo is now " + now + "'s, not " + id + "'s: remove " + id + " and install it." : fetched.commit === p.ext.state.commit && p.ext.state.dev === null && typeof p.ext.program !== "string" ? "Already at its newest commit, " + short(fetched.commit) + ": a change is taken once it is committed." : null);
       try {
-        if (why === null) {
-          await Programs.stop(p, "update");
-          Store.swap(p.ext, fetched);
-        }
-        return why ?? p;
+        return why ?? await renewed(tools, p, () => Store.swap(p.ext, fetched, p.ext.state.url));
       } finally {
         Store.drop(fetched.dir);
-        if (why === null) {
-          list_tools(tools);
-          run(p);
-        }
       }
     });
   },
@@ -168,6 +204,17 @@ const CHANGE: Record<"update" | "off" | "on" | "remove", (tools: Tools, p: Progr
     return p;
   }),
 };
+
+async function renewed(tools: Tools, p: Program, change: () => void): Promise<Program> {
+  await Programs.stop(p, "update");
+  try {
+    change();
+  } finally {
+    list_tools(tools);
+    run(p);
+  }
+  return p;
+}
 
 function switched(tools: Tools, p: Program, on: boolean): Promise<Program | string> {
   return in_turn(async () => {
@@ -198,18 +245,137 @@ async function install(tools: Tools, given: string, asked: (url: string) => Prom
   if (typeof fetched === "string") {
     return fetched;
   }
-  return await in_turn(() => {
-    const ext = Store.place(fetched, source.url);
-    if (typeof ext === "string") {
+  return await in_turn(async () => {
+    const at = ALL.get(fetched.program.manifest.id);
+    try {
+      if (at !== undefined && at.ext.state.dev !== null && at.ext.state.url !== MONLAND) {
+        return await renewed(tools, at, () => Store.swap(at.ext, fetched, source.url));
+      }
+      const ext = Store.place(fetched, source.url);
+      return typeof ext === "string" ? ext : await renewed(tools, added(tools, ext), () => {});
+    } finally {
       Store.drop(fetched.dir);
-      return ext;
     }
-    const p = made(tools, ext);
-    ALL.set(ext.id, p);
-    list_tools(tools);
-    run(p);
-    return p;
   });
+}
+
+function added(tools: Tools, ext: Extension): Program {
+  const p = made(tools, ext);
+  ALL.set(ext.id, p);
+  return p;
+}
+
+async function develop(tools: Tools, from: string): Promise<Program | string> {
+  const on = in_dev(from);
+  if (on !== undefined) {
+    const p = await switched(tools, on, true);
+    await reload(tools, on);
+    return p;
+  }
+  const got = await Folder.copied(from);
+  if (typeof got === "string") {
+    return got;
+  }
+  return await in_turn(async () => {
+    try {
+      if (typeof got.program === "string") {
+        return from + " can't run, so dev isn't on: " + got.program;
+      }
+      const id = got.program.manifest.id;
+      const ext = ALL.get(id)?.ext ?? Store.begun(id, from);
+      if (typeof ext === "string") {
+        return ext;
+      }
+      const p = ALL.get(id) ?? added(tools, ext);
+      Store.save(ext, { on: true, dev: { from, code: ext.state.dev?.code ?? null, mark: "" } });
+      await tried(tools, p, from, got);
+      watch(tools, p);
+      return p;
+    } finally {
+      Store.drop(got.dir);
+    }
+  });
+}
+
+function in_dev(from: string): Program | undefined {
+  return [...ALL.values()].find((p) => p.ext.state.dev?.from === from);
+}
+
+function watch(tools: Tools, p: Program): void {
+  if (WATCHED.has(p) || p.ext.state.dev === null) {
+    return;
+  }
+  WATCHED.add(p);
+  TRIED.has(p) || TRIED.set(p, { mark: p.ext.state.dev.mark, failed: null });
+  void (async () => {
+    while (removed(p) === null && p.ext.state.dev !== null) {
+      await reload(tools, p).catch((err: unknown) => console.error("monland: extension " + p.ext.id + " can't be run from its folder: " + err_why(err)));
+      await Bun.sleep(LOOK_MS);
+    }
+    WATCHED.delete(p);
+    TRIED.delete(p);
+  })();
+}
+
+async function reload(tools: Tools, p: Program): Promise<void> {
+  const { dev, on } = p.ext.state;
+  const now = dev === null || !on ? null : await Folder.seen(dev.from);
+  if (dev === null || now === null || (typeof now !== "string" && now.mark === TRIED.get(p)?.mark)) {
+    return;
+  }
+  const got = typeof now === "string" ? now : await Folder.copied(dev.from, p.ext.id);
+  if (typeof got === "string") {
+    TRIED.set(p, { mark: "", failed: got });
+    return;
+  }
+  await in_turn(async () => {
+    if (removed(p) === null && p.ext.state.on && p.ext.state.dev?.from === dev.from && TRIED.get(p)?.mark !== got.mark) {
+      await tried(tools, p, dev.from, got);
+    }
+    Store.drop(got.dir);
+  });
+}
+
+// one process at a time, as two would share its data; what doesn't come up
+// makes way for the version before it
+async function tried(tools: Tools, p: Program, from: string, { dir, mark, program }: Copied): Promise<void> {
+  if (typeof program === "string") {
+    TRIED.set(p, { mark, failed: program });
+    return;
+  }
+  const { code, program: before } = p.ext;
+  await renewed(tools, p, () => Store.try_copy(p.ext, dir + "/code", program));
+  const why = await Programs.came_up(p);
+  if (why === null) {
+    Store.good(p.ext, { from, mark });
+  } else {
+    await renewed(tools, p, () => Object.assign(p.ext, { code, program: before }));
+  }
+  TRIED.set(p, { mark, failed: why === null ? null : "it " + why });
+}
+
+async function checked(tools: Tools, dir: string, mon: MonId, call: ((id: ExtensionId) => Promise<Out>) | null): Promise<Out> {
+  const p = in_dev(dir);
+  if (p === undefined) {
+    return failed("No extension runs from " + dir + ": dev does that.");
+  }
+  await reload(tools, p);
+  const now = row(p);
+  const runs = now.on && now.dev?.failed === null && now.process?.state !== "down";
+  const [types, old, changed] = await Promise.all([Folder.types(dir), Folder.old_library(dir), Folder.uncommitted(dir)]);
+  const out = runs && call !== null ? await call(p.ext.id) : null;
+  const preview = crypto.randomUUID();
+  PREVIEWS.forEach(({ till }, id) => till < Date.now() && PREVIEWS.delete(id));
+  PREVIEWS.set(preview, { p, mon, till: Date.now() + PREVIEW_MS });
+  const text = [
+    line(row(p)),
+    types === null ? null : "Its types are wrong:\n" + types,
+    old ? "Its monland.ts isn't this Monland's: new on its folder brings that one, and changes nothing else." : null,
+    out === null ? null : "The tool " + (out.fail ? "failed: " : "answered: ") + out.text,
+    changed === "" ? null : "Not committed, so not in an install:\n" + changed,
+    "Its cards in your chat and its settings, as the user sees them, for an hour: http://127.0.0.1:" + PORT + "/preview/" + preview,
+  ].filter((part) => part !== null).join("\n\n");
+  return { ...out, text, fail: !runs || types !== null || out?.fail === true };
 }
 
 function turns(): <T>(change: () => T | Promise<T>) => Promise<T> {
@@ -445,12 +611,13 @@ function row(p: Program): ExtensionRow {
   const about = typeof program === "string" ? { name: id, about: "", tools: [] } : { name: program.manifest.name, about: program.manifest.about, tools: program.manifest.tools.map(({ name, info, asks }) => ({ name, info, asks })) };
   const set = Store.settings(p.ext).map((field): SettingShown => (field.$ === "secret" ? { field, set: state.sealed[field.key] !== undefined } : { field, value: plain(p.ext, field) }));
   const process = p.phase.$ === "off" ? null : p.phase.$ === "down" ? { state: p.phase.$, why: p.phase.why } : p.phase.$ === "up" ? { state: p.phase.$, notice: p.phase.run.notice } : { state: p.phase.$ };
-  return { id, ...about, url: state.url, commit: state.commit, shipped: shipped(p), on: state.on, broken: typeof program === "string" ? program : null, locked: LOCKED.get(p.ext) ?? null, process, settings: set, saved: Object.keys(state.saved), allows: state.allows };
+  return { id, ...about, url: state.url, commit: state.commit, shipped: shipped(p), dev: state.dev === null ? null : { from: state.dev.from, failed: TRIED.get(p)?.failed ?? null }, on: state.on, broken: typeof program === "string" ? program : null, locked: LOCKED.get(p.ext) ?? null, process, settings: set, saved: Object.keys(state.saved), allows: state.allows };
 }
 
 function line(r: ExtensionRow): string {
   const now = !r.on ? "off" : r.broken !== null ? "broken (" + r.broken + ")" : r.process === null ? "on" : r.process.state + (r.process.state === "down" ? " (it " + r.process.why + ")" : r.process.state === "up" && r.process.notice !== null ? " (it says: " + r.process.notice + ")" : "");
-  return r.id + ": " + now + ", " + (r.shipped ? "comes with Monland" : short(r.commit) + " of " + r.url) + (r.tools.length === 0 ? "" : ", tools " + r.tools.map((t) => r.id + "__" + t.name).join(", ")) + (r.about === "" ? "" : ": " + r.about);
+  const from = r.dev !== null ? "in dev from " + r.dev.from + (r.dev.failed === null ? "" : " (what is saved there now doesn't run, " + (r.broken === null ? "so the last version that did goes on" : "and nothing did before") + ": " + r.dev.failed + ")") : r.shipped ? "comes with Monland" : short(r.commit) + " of " + r.url;
+  return r.id + ": " + now + ", " + from + (r.tools.length === 0 ? "" : ", tools " + r.tools.map((t) => r.id + "__" + t.name).join(", ")) + (r.about === "" ? "" : ": " + r.about);
 }
 
 function shown(text: string): string {

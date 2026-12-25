@@ -2,7 +2,7 @@ import type { Done } from "../lib/import.ts";
 import type { Listed, Offer, SentPick, Vendor } from "../lib/pick.ts";
 import type { DeviceName, MonId, SubmonId, TokenId } from "../lib/ids.ts";
 import type { StoredTimer } from "../lib/timer.ts";
-import type { Ask, ExtensionId, ExtensionsPage, ShownCard } from "./extension.ts";
+import type { Ask, ExtensionId, ExtensionsPage, PreviewPage, ShownCard } from "./extension.ts";
 import type { Told } from "./hold.ts";
 import type { Again, Kind, Out, Parked, SignInState, Whose } from "./model.ts";
 
@@ -279,6 +279,7 @@ export type Api = {
   "/api/tree"            : TreeMeta | (TreeCard | null)[];
   "/api/imported"        : Done;
   "/api/extensions"      : ExtensionsPage;
+  "/api/previews/:id"    : PreviewPage;
   "/api/pins"            : Pin[];
   "/api/tokens"          : ListedToken[];
   "/api/signins"         : SignInLine[];

@@ -1,30 +1,4 @@
-An extension is a git repo with an `extension.json`, whose `main` is a TypeScript or JavaScript file. Monland runs that file with its own Bun as a process on the server's computer, as the user, and starts it again whenever it ends. Commit the repo, then install it by its full path; after a change, commit and update. `log` shows what it wrote to stderr and what Monland refused.
-
-`extension.json` (an unknown key is refused):
-
-```json
-{
-  "protocol": 1,
-  "id": "greeter",
-  "name": "Greeter",
-  "about": "Says hello.",
-  "main": "main.ts",
-  "tools": [
-    {
-      "name": "greet",
-      "info": "Greet someone. What the model reads to know when and how to call it.",
-      "input": { "type": "object", "properties": { "who": { "type": "string" } }, "required": ["who"] },
-      "rerun": true
-    }
-  ],
-  "settings": [{ "$": "text", "key": "word", "label": "Greeting", "def": "Hello" }]
-}
-```
-
-- id: lowercase letters, digits and dashes. Its tools are named `<id>__<name>`.
-- `main` may be left out: then nothing runs, and there can be no tools.
-- A tool's `input` is JSON Schema, an object. Monland checks a call's input by it; check yourself what plain types, enums and `required` don't say. `rerun`: true for one that only reads, which may run again after a crash or restart cut it. `timeout`: seconds, 600 if left out. `asks`: "password", "money" or "send" for one that does that: the user is asked before each run, so it can't be `rerun`. Always set it on such a tool, or ask yourself (`ask`) where an "always" for a scope makes sense.
-- Settings: `$` is text, number, toggle, choice (with `options`) or secret; `key`, `label`, and if wanted `info` and `def` (a secret has none).
+What `monland.ts` does for you, for an extension without it, in any way you like. The topic manifest has `extension.json`; its `main` is run with Monland's own Bun.
 
 `main.ts`: one JSON message a line, Monland's on stdin, yours on stdout. Never print anything else to stdout; use console.error. End when stdin ends.
 
