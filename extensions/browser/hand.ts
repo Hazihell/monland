@@ -706,7 +706,7 @@ export class Hand {
       this.leave_run();
       const left_in = id === undefined ? undefined : this.field_by_run.get(id);
       const to = left_in ?? spot;
-      this.run = { id, lost: to === undefined ? this.missed && await this.field_in_focus() !== null : ((left_in === undefined && this.came_after(to, n)) || !(await this.put_in(to)) || !this.asked_so(this.picture(n))) };
+      this.run = { id, lost: to === undefined ? this.missed && await this.focus() !== null : ((left_in === undefined && this.came_after(to, n)) || !(await this.put_in(to)) || !this.asked_so(this.picture(n))) };
       this.missed &&= to === undefined || this.run.lost;
     }
     return !this.run.lost;

@@ -464,8 +464,18 @@ function injected(): World {
     return whole !== null && holds(whole, b);
   };
   const press_of = (el: Element | null): Element | null => (el === null || el.matches(TOUCH) ? el : press_of(up(el)));
-  const looks = (el: Element): string => JSON.stringify([el.localName, ...["href", "type", "name", "value", "aria-label"].map((x) => el.getAttribute(x)), el.textContent.trim() || el.innerHTML]);
-  const redrawn = (was: Element | null, el: Element | null): boolean => was?.isConnected === false && el !== null && looks(was) === looks(el);
+  const looks = (el: Element): string => JSON.stringify([el.localName, ...["href", "src", "title", "type", "name", "value", "aria-label"].map((x) => el.getAttribute(x)), el.textContent.trim() || el.innerHTML]);
+  const redrawn = (was: Element | null, el: Element | null): boolean => {
+    if (was === null || was.isConnected) {
+      return false;
+    }
+    for (let [p, q]: [Element | null, Element | null] = [was, el]; p !== null; [p, q] = [up(p), up(q)]) {
+      if (q === null || looks(p) !== looks(q)) {
+        return false;
+      }
+    }
+    return true;
+  };
   const presses_other = ({ el, press }: { el: Element; press: Element | null }, over: Element, at: Point): boolean => {
     const now = press_of(over);
     if (holds(over, el) || redrawn(press, now) || redrawn(el, over)) {
@@ -577,7 +587,7 @@ function injected(): World {
 
     // what is still due never came here: something in the page around took it
     press_missed: () => {
-      const missed = refused || due !== null;
+      const missed = refused;
       [refused, due] = [false, null];
       return missed;
     },

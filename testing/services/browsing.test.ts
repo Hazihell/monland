@@ -730,6 +730,49 @@ test.concurrent("a press a page makes up doesn't let a tap press what came under
   expect(site.did).toEqual(["safe"]);
 });
 
+test.concurrent("what is typed after a tap on a field lands there on a page that wrote itself anew", async () => {
+  const site = pages();
+  await using b = await Browser.up();
+  await b.call("open", { url: site.at + "/rewritten" });
+  await b.call("hand_over", { why: "Your name." });
+  await b.sees();
+  await until("the field", () => JSON.stringify(b.card()).includes('"Name"'));
+  const { key, x, y, w, h } = b.spot("Name");
+  b.input({ $: "tap", x: x + w / 2, y: y + h / 2, run: "1", spot: key }, { $: "text", text: "a", run: "1", spot: key });
+  await until("the letter", () => site.did.length === 1);
+  expect(site.did).toEqual(["a"]);
+});
+
+test.concurrent("a password typed after a tap that pressed nothing goes to no field in a closed part of the page either", async () => {
+  const site = pages();
+  await using b = await Browser.up();
+  await b.call("open", { url: site.at + "/closed" });
+  await b.call("hand_over", { why: "Sign in." });
+  await b.sees();
+  b.input({ $: "tap", x: 190 / 480, y: 80 / 640, run: "1" }, { $: "text", text: "a", run: "1" });
+  await until("the name", () => site.did.length === 1);
+  await b.sees();
+  b.input({ $: "tap", ...ON_THE_PASSWORD, run: "2" }, ...Array.from("s3cret", (text): Input => ({ $: "text", text, run: "3" })));
+  await b.says_nowhere();
+  expect(site.did).toEqual(["user:a"]);
+});
+
+for (const rows of ["pictures", "buttons"]) {
+  test.concurrent("a tap doesn't press the new first of a list of " + rows + " that is drawn anew once the pointer is over it", async () => {
+    const site = pages();
+    await using b = await Browser.up();
+    await b.call("open", { url: site.at + "/regrown?" + rows });
+    await b.call("hand_over", { why: "Pick one." });
+    await b.sees();
+    b.input({ $: "tap", x: 150 / 480, y: 30 / 640 });
+    await Bun.sleep(500);
+    expect(site.did).toEqual([]);
+    b.input({ $: "tap", x: 150 / 480, y: 110 / 640 });
+    await until("the next tap", () => site.did.length === 1);
+    expect(site.did).toEqual(["Ann"]);
+  });
+}
+
 test.concurrent("a page handed back just as the whole of it is shown takes its card with it", async () => {
   const site = pages();
   await using b = await Browser.up();
