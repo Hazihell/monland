@@ -32,7 +32,7 @@ for (const place of ["/settings", "/new", "/waiting"]) {
 // and /s/<submon id>
 const MON_PAGE = new RegExp("^/m/(" + MON_ID + ")(/edit|/look|/running|/todo|/memory|/tree|/s/" + SUBMON_ID + ")?$");
 
-// an extension's looks, for a browser that isn't signed in
+// an addon's looks, for a browser that isn't signed in
 const PREVIEW = /^\/preview\/[\w-]+$/;
 
 // vite names these by what is in them, so one never changes

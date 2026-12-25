@@ -3,7 +3,7 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import { chromium, type Browser, type BrowserContextOptions, type Locator, type Page } from "playwright-core";
 import { BOXES, chrome, COOKIE, files_with, pages, running } from "../browsing.ts";
-import { built } from "../extensions.ts";
+import { built } from "../addons.ts";
 import { chat, fake, Monland, ROOT, tag, until } from "../rig.ts";
 
 let browser: Browser;
@@ -27,7 +27,7 @@ async function phone(k: Monland, mon = k.mon, more: BrowserContextOptions = {}):
 }
 
 async function up(k: Monland): Promise<void> {
-  await until("the browser extension up", async () => (await k.api("POST", "/api/extensions/browser/settings", { set: { program: chrome() } })).status === 200);
+  await until("the browser addon up", async () => (await k.api("POST", "/api/addons/browser/settings", { set: { program: chrome() } })).status === 200);
 }
 
 type Step = [tool: string, input: object];
@@ -115,7 +115,7 @@ test.concurrent("a user on a phone opens the line of what the mon browses, takes
 test.concurrent("the built program's browser works for two mons at once, and an open card is the same on two screens and there again after a restart", async () => {
   const [k, site, t] = [await Monland.up(), pages(), tag()];
   await k.kill();
-  k.built = built(path.join(ROOT, "extensions/browser"));
+  k.built = built(path.join(ROOT, "addons/browser"));
   await k.start();
   await up(k);
   await k.api("POST", "/api/mons", { name: "Heron", about: "Watches herons.", prompt: "You are Heron." });

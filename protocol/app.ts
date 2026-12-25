@@ -2,7 +2,7 @@ import type { Done } from "../lib/import.ts";
 import type { Listed, Offer, SentPick, Vendor } from "../lib/pick.ts";
 import type { DeviceName, MonId, SubmonId, TokenId } from "../lib/ids.ts";
 import type { StoredTimer } from "../lib/timer.ts";
-import type { Ask, ExtensionId, ExtensionsPage, PreviewPage, ShownCard } from "./extension.ts";
+import type { Ask, AddonId, AddonsPage, PreviewPage, ShownCard } from "./addon.ts";
 import type { Told } from "./hold.ts";
 import type { Again, Kind, Out, Parked, SignInState, Whose } from "./model.ts";
 
@@ -25,7 +25,7 @@ export type MonRow = { id: MonId; name: string; about: string; picture: string; 
 export type Waiting = { since: number } & (
   | { $: "todo"; id: number; text: string; noted: boolean; options?: string[] }
   | { $: "ask"; ask: Ask }
-  | { $: "card"; extension: ExtensionId; key: string; title: string }
+  | { $: "card"; addon: AddonId; key: string; title: string }
 );
 
 // what a submon waits on: a usage limit's reset
@@ -167,7 +167,7 @@ export type FromDevice =
   | { $: "done"; mon: MonId; text: string; tag?: string; ok?: boolean; submon?: SubmonId }
   | { $: "out"; request: string; out: Out };
 
-export const WIRE = 10;
+export const WIRE = 11;
 
 export const PING  = 10000;
 
@@ -278,7 +278,7 @@ export type Api = {
   "/api/media"           : { name: string; url: string };
   "/api/tree"            : TreeMeta | (TreeCard | null)[];
   "/api/imported"        : Done;
-  "/api/extensions"      : ExtensionsPage;
+  "/api/addons"          : AddonsPage;
   "/api/previews/:id"    : PreviewPage;
   "/api/pins"            : Pin[];
   "/api/tokens"          : ListedToken[];

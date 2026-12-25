@@ -7,7 +7,7 @@ import { until } from "../../lib/wait.ts";
 import * as View from "./view.ts";
 import { api } from "./api.ts";
 import { ACTIVE, type Answer, type BgJob, IDLE, type MonRow, type McpSwitch, type Progress, RETRY, type Server, type SubmonRow, type Slash, type Conversation, type TodoItem as Item, type Waiting, WIRE } from "../../protocol/app.ts";
-import type { ShownCard } from "../../protocol/extension.ts";
+import type { ShownCard } from "../../protocol/addon.ts";
 import type { Mood } from "./Avatar.tsx";
 import { push_clear, push_keep } from "./push.ts";
 

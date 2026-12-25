@@ -1,0 +1,55 @@
+import * as fs from "node:fs";
+import * as os from "node:os";
+import * as path from "node:path";
+import type { Value } from "../protocol/addon.ts";
+import { git, ROOT } from "./rig.ts";
+
+export type Raw = { id: string; name: string; protocol: number; main?: string; tools: Array<{ name: string; timeout?: number; input: object }>; settings: Array<{ key: string; def?: Value }> };
+
+export function example(id: string, change: (manifest: Raw) => void = () => {}): string {
+  const dir = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "addon-")), id);
+  fs.cpSync(path.join(ROOT, "testing/addon"), dir, { recursive: true });
+  git(dir, "init", "-q");
+  git(dir, "config", "user.email", "test@example.com");
+  git(dir, "config", "user.name", "test");
+  commit(dir, (manifest) => {
+    manifest.id = id;
+    change(manifest);
+  });
+  return dir;
+}
+
+export function built(...dirs: string[]): string {
+  const to = fs.mkdtempSync(path.join(os.tmpdir(), "built-"));
+  const packs = [...dirs.map((dir) => ["addon." + path.basename(dir), dir]), ["template", path.join(ROOT, "core/addons/template")]].map(([name, dir]) => {
+    const pack = path.join(to, name + ".tgz");
+    Bun.spawnSync(["tar", "-czf", pack, "-C", dir, "."]);
+    return pack;
+  });
+  const p = Bun.spawnSync(["bun", "build", "--compile", path.join(ROOT, "ops/cli.ts"), ...packs, "--outfile", path.join(to, "monland")]);
+  if (!p.success) {
+    throw new Error("no program: " + p.stderr.toString());
+  }
+  return path.join(to, "monland");
+}
+
+export function commit(dir: string, change: (manifest: Raw) => void): void {
+  const file = path.join(dir, "addon.json");
+  const manifest: unknown = JSON.parse(fs.readFileSync(file, "utf8"));
+  change(manifest as Raw);
+  fs.writeFileSync(file, JSON.stringify(manifest));
+  git(dir, "add", "-A");
+  git(dir, "commit", "-qm", "change");
+}
+
+export function kept(home: string, id: string, file: string): string {
+  try {
+    return fs.readFileSync(path.join(home, "addons", id, "data", file), "utf8");
+  } catch {
+    return "";
+  }
+}
+
+export function pids(home: string, id: string): number[] {
+  return kept(home, id, "starts").split("\n").filter(Boolean).map(Number);
+}
