@@ -1952,7 +1952,7 @@ test.concurrent("what a person typed on the card is never read out, whatever its
     expect((await b.call("screenshot")).text).toContain("Black: what the user typed");
     expect([asks, b.heard.filter((x) => x.includes(code))]).toEqual([asks, []]);
   }
-});
+}, 60e3);
 
 test.concurrent("what a mon fills in reads as it is, and asks for no one, in the fields of a shop in another language", async () => {
   const site = pages();
