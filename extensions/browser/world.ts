@@ -87,7 +87,7 @@ function injected(): World {
   const moments: Moment[] = [];
   let recorded_at = Infinity;
   let rolled_at = 0;
-  let due: Element | null = null;
+  let due: { el: Element; press: Element | null; to: Point } | null = null;
   let refused = false;
   const rolled = new WeakMap<Element, number>();
   const last_without = new WeakMap<Element, number>();
@@ -187,7 +187,7 @@ function injected(): World {
     addEventListener(kind, (event) => {
       if (kind === "pointerdown") {
         const { clientX: x, clientY: y } = event as MouseEvent;
-        refused = due !== null && due.isConnected && !has(due.getBoundingClientRect(), { x, y }) && !in_one_press(due, event.composedPath()[0] as Element);
+        refused = due !== null && Math.hypot(x - due.to.x, y - due.to.y) < 1 && presses_other(due, event.composedPath()[0] as Element, { x, y });
         due = null;
       }
       if (refused && (kind !== "click" || (event as MouseEvent).detail > 0)) {
@@ -459,6 +459,15 @@ function injected(): World {
     const whole = a.closest(PRESS + ",a,label,summary");
     return whole !== null && holds(whole, b);
   };
+  const press_of = (el: Element | null): Element | null => (el === null || el.matches(TOUCH) ? el : press_of(up(el)));
+  const redrawn = (was: Element | null, el: Element | null): boolean => was?.isConnected === false && was.isEqualNode(el);
+  const presses_other = ({ el, press }: { el: Element; press: Element | null }, over: Element, at: Point): boolean => {
+    const now = press_of(over);
+    if (holds(over, el) || redrawn(press, now) || redrawn(el, over)) {
+      return false;
+    }
+    return press !== now || (!in_one_press(el, over) && !has(el.getBoundingClientRect(), at));
+  };
   const same_press = (p: Point | null, q: Point | null): boolean => {
     const [a, b] = [p, q].map((to) => to && at_point(to));
     if (p === null || q === null || !a || !b) {
@@ -556,7 +565,8 @@ function injected(): World {
       }
       const [first = null, ...others] = could_show(seen_at, scroll).map((at) => stood_at(at, x, y));
       const to = others.every((other) => same_press(first, other)) ? first : null;
-      due = to === null || to.frame ? null : at_point(to);
+      const el = to === null || to.frame ? null : at_point(to);
+      due = to === null || el === null ? null : { el, press: press_of(el), to };
       return to;
     },
 

@@ -635,6 +635,34 @@ test.concurrent("a tap presses nothing where the page moves something else under
   expect(site.did).toEqual(["right"]);
 });
 
+test.concurrent("a tap beside a dialog, and one below all a page has, reach the page", async () => {
+  const site = pages();
+  await using b = await Browser.up();
+  await b.call("open", { url: site.at + "/beside" });
+  await b.call("hand_over", { why: "Close the offer." });
+  await b.sees();
+  b.input({ $: "tap", x: 0.5, y: 0.9 });
+  await until("the offer closed", () => site.did.length === 1);
+  await Bun.sleep(300);
+  b.input({ $: "tap", x: 0.5, y: 0.9 });
+  await until("the second tap", () => site.did.length === 2);
+  expect(site.did).toEqual(["beside", "ground"]);
+});
+
+test.concurrent("a tap doesn't press a button that shows only once the pointer is there, until a picture showed it", async () => {
+  const site = pages();
+  await using b = await Browser.up();
+  await b.call("open", { url: site.at + "/hovered" });
+  await b.call("hand_over", { why: "Pick one." });
+  await b.sees();
+  b.input({ $: "tap", x: 0.5, y: 200 / 640 });
+  await Bun.sleep(500);
+  expect(site.did).toEqual([]);
+  b.input({ $: "tap", x: 0.5, y: 200 / 640 });
+  await until("the tap", () => site.did.length === 1);
+  expect(site.did).toEqual(["add"]);
+});
+
 test.concurrent("a page handed back just as the whole of it is shown takes its card with it", async () => {
   const site = pages();
   await using b = await Browser.up();
