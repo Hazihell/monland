@@ -119,8 +119,7 @@ for (const [name, more] of [["api", {}], ["claude code", SUB]] as const) {
 
 // whether the mon's turn runs
 async function busy(k: Monland): Promise<boolean> {
-  const mons = (await k.api("GET", "/api/mons")).json as { mons: Array<{ id: string; busy: boolean }> };
-  return mons.mons.find((a) => a.id === k.mon)?.busy === true;
+  return (await k.team()).find((m) => m.id === k.mon)?.busy === true;
 }
 
 // (the search's result has the message, so the request after it takes the
@@ -231,6 +230,78 @@ test.concurrent("a mon's turn's word on its prompt cache is in the server's log 
   const got = fs.readFileSync(path.join(k.home, "serve.log"), "utf8").split("\n").filter((l) => l.startsWith("cache ") && l.includes(" " + k.mon + ": ")).map((l) => l.replace(k.mon, "A"));
   expect(got).toHaveLength(1);
   expect(got[0]).toMatch(/^cache openai-api gpt-9-vega A: read 0, write \d+, uncached \d+$/);
+}, 60e3);
+
+// a turn whose first command's result couldn't be logged, the day's file
+// away till restore(); its second command waits for go_on()
+async function unlogged(k: Monland, t: string): Promise<{ restore: () => void; go_on: () => void }> {
+  const box = await k.device("box");
+  const call = (name: string) => ({ what: "tool" as const, calls: [["shell", { device: "box", command: gate(name) }]] as Array<[string, object]> });
+  const open = (name: string) => fs.writeFileSync(path.join(box.scratch, k.mon, name), "");
+  await fake.next(t + ": go", call(t + "-1"));
+  await fake.next(t + "-1-done", call(t + "-2"));
+  await k.tell(t + ": go");
+  await until("its first command", () => waiting(t + "-1"));
+  const main = path.join(k.dir, "mons", k.mon, "main");
+  const day = path.join(main, fs.readdirSync(main).filter((f) => f.endsWith(".jsonl")).sort().at(-1) ?? "");
+  fs.renameSync(day, day + "-away");
+  fs.mkdirSync(day);
+  open(t + "-1");
+  await until("its second command", () => waiting(t + "-2"));
+  return {
+    restore : () => {
+      fs.rmdirSync(day);
+      fs.renameSync(day + "-away", day);
+    },
+    go_on   : () => open(t + "-2"),
+  };
+}
+
+test.concurrent("a mon's turn part of which couldn't be saved says so in the chat, once", async () => {
+  const k = await Monland.up();
+  const t = tag();
+  const { restore, go_on } = await unlogged(k, t);
+  restore();
+  go_on();
+  await replied(k, t);
+  await until("its turn over", async () => !(await busy(k)));
+  const notes = (await since(k, t + ": go")).filter((m) => m.kind === "note");
+  expect(notes).toHaveLength(1);
+  expect(notes[0].text).toMatch(/^Part of this turn couldn't be saved: EISDIR.*[^.]\.$/);
+}, 60e3);
+
+test.concurrent("a mon's turn whose own record alone couldn't be written says nothing of it in the chat, all of it saved", async () => {
+  const k = await Monland.up();
+  const box = await k.device("box");
+  const t = tag();
+  await fake.next(t + ": go", { what: "tool", calls: [["shell", { device: "box", command: gate(t + "-1") }]] });
+  await k.tell(t + ": go");
+  await until("its command", () => waiting(t + "-1"));
+  const record = path.join(k.dir, "mons", k.mon, "turn.json.new");
+  fs.mkdirSync(record);
+  await Bun.sleep(1200);
+  fs.writeFileSync(path.join(box.scratch, k.mon, t + "-1"), "");
+  await replied(k, t);
+  await until("its turn over", async () => !(await busy(k)));
+  fs.rmdirSync(record);
+  expect(fs.readFileSync(path.join(k.home, "serve.log"), "utf8")).toContain("held call: EISDIR");
+  expect((await since(k, t + ": go")).map((m) => m.kind)).toEqual(["user", "tool", "reply"]);
+}, 60e3);
+
+test.concurrent("a mon's turn that can't be saved to its end says so to the open pages, and ends", async () => {
+  const k = await Monland.up();
+  const t = tag();
+  const ws = k.link("&mon=" + k.mon);
+  const told: string[] = [];
+  ws.onmessage = (m) => told.push(String(m.data));
+  const { restore, go_on } = await unlogged(k, t);
+  go_on();
+  await until("its word", () => told.some((m) => m.includes('"note"') && m.includes("Part of this turn couldn't be saved: EISDIR")));
+  await until("its turn over", async () => !(await busy(k)));
+  restore();
+  ws.close();
+  await k.tell(t + ": next");
+  await until("the next turn's reply", async () => (await since(k, t + ": next")).some((m) => m.kind === "reply"), 25000);
 }, 60e3);
 
 test.concurrent("a mon's turn the user stops just before a server restart stays stopped, and the next turn is told", async () => {

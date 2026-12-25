@@ -1,6 +1,6 @@
 import { CaretRightIcon, HandPalmIcon, PlusIcon, TrashIcon } from "@phosphor-icons/react";
 import { cn } from "cn";
-import { useEffect, useId, useRef, useState, type ReactNode, type SyntheticEvent } from "react";
+import { useEffect, useId, useRef, useState, type FocusEvent, type ReactNode, type SyntheticEvent } from "react";
 import type { TodoItem as Todo } from "../../protocol/app.ts";
 import { Blank } from "./Blank.tsx";
 import { api, failure, posting } from "./api.ts";
@@ -94,6 +94,7 @@ type Draft = { id: number; text: string; topic: string };
 
 function Edit({ open, draft, set, items, send, close, closed }: { open: boolean; draft: Draft; set: (d: Draft) => void; items: Todo[]; send: Send; close: () => void; closed: () => void }): ReactNode {
   const box = useRef<HTMLTextAreaElement>(null);
+  const last = useRef<HTMLInputElement | HTMLTextAreaElement>(null);
   const id = useId();
   const roomy = useMedia(ROOMY);
   const item = items.find((i) => i.id === draft.id);
@@ -112,16 +113,33 @@ function Edit({ open, draft, set, items, send, close, closed }: { open: boolean;
     }
   };
   const shown = { open, onOpenChange: (on: boolean) => on || close(), onOpenChangeComplete: (on: boolean) => on || closed() };
+  useEffect(() => {
+    if (!open) {
+      last.current = null;
+    }
+  }, [open]);
+  // the dialog and the drawer take each other's place as the window crosses
+  // ROOMY, each with fields of its own: the one last typed in keeps its caret
+  const focus = () => {
+    const was = last.current;
+    if (was === null) {
+      return box.current;
+    }
+    const now = document.querySelector<HTMLInputElement>("#" + CSS.escape(was.id));
+    now?.setSelectionRange(was.selectionStart, was.selectionEnd);
+    return now;
+  };
+  const used = (ev: FocusEvent<HTMLInputElement | HTMLTextAreaElement>) => { last.current = ev.currentTarget; };
   const submit = (ev: SyntheticEvent) => { ev.preventDefault(); void save(); };
   const fields = (
     <>
       <Field>
         <FieldLabel htmlFor={id + "text"}>Item</FieldLabel>
-        <Textarea ref={box} id={id + "text"} className="min-h-11 py-2" value={draft.text} rows={1} maxLength={500} aria-label="The item" enterKeyHint="done" onChange={(ev) => set({ ...draft, text: ev.target.value })} onKeyDown={(ev) => { if (ev.key === "Enter" && !ev.nativeEvent.isComposing) { ev.preventDefault(); ev.currentTarget.form?.requestSubmit(); } }} />
+        <Textarea ref={box} id={id + "text"} className="min-h-11 py-2" value={draft.text} rows={1} maxLength={500} aria-label="The item" enterKeyHint="done" onFocus={used} onChange={(ev) => set({ ...draft, text: ev.target.value })} onKeyDown={(ev) => { if (ev.key === "Enter" && !ev.nativeEvent.isComposing) { ev.preventDefault(); ev.currentTarget.form?.requestSubmit(); } }} />
       </Field>
       <Field>
         <FieldLabel htmlFor={id + "topic"}>Topic</FieldLabel>
-        <Input id={id + "topic"} className="h-11" value={draft.topic} maxLength={40} placeholder="None" aria-label="Its topic" onChange={(ev) => set({ ...draft, topic: ev.target.value })} />
+        <Input id={id + "topic"} className="h-11" value={draft.topic} maxLength={40} placeholder="None" aria-label="Its topic" onFocus={used} onChange={(ev) => set({ ...draft, topic: ev.target.value })} />
       </Field>
     </>
   );
@@ -134,7 +152,7 @@ function Edit({ open, draft, set, items, send, close, closed }: { open: boolean;
   );
   return roomy ? (
     <Dialog {...shown}>
-      <DialogContent showCloseButton={false} initialFocus={box} className="max-h-[calc(100dvh-3rem)] overflow-y-auto">
+      <DialogContent showCloseButton={false} initialFocus={focus} className="max-h-[calc(100dvh-3rem)] overflow-y-auto">
         <DialogTitle className="sr-only">Edit the item</DialogTitle>
         <form className="grid gap-6" onSubmit={submit}>
           <FieldGroup className="gap-4">{fields}</FieldGroup>
@@ -144,7 +162,7 @@ function Edit({ open, draft, set, items, send, close, closed }: { open: boolean;
     </Dialog>
   ) : (
     <Drawer showSwipeHandle {...shown}>
-      <DrawerContent initialFocus={box}>
+      <DrawerContent initialFocus={focus}>
         <DrawerTitle className="sr-only">Edit the item</DrawerTitle>
         <form className="flex min-h-0 flex-col" onSubmit={submit}>
           <FieldGroup className="min-h-0 gap-4 overflow-y-auto p-4">{fields}</FieldGroup>

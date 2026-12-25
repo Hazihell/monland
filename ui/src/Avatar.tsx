@@ -1,6 +1,7 @@
 import { useId, type CSSProperties, type ReactNode } from "react";
 import { Avatar as Picture, AvatarImage } from "./kit/kit.ts";
 import { BODIES, DETAILS, DRAWN, LOOKS } from "../../lib/looks.ts";
+import { LOOP } from "../../lib/mark.ts";
 
 // A mon's avatar: a character drawn as one SVG from four picks and two
 // colors. avatar.css moves it from the mood class on its root, so the
@@ -211,9 +212,6 @@ export function Avatar({ look, mood = "idle", size, lit = false }: { look: Look;
 export function Outline({ shape, size }: { shape: string; size: number }): ReactNode {
   return <svg viewBox="0 0 120 120" width={size} height={size} aria-hidden="true"><path d={(SHAPES[shape]).d} fill="currentColor" stroke="currentColor" strokeWidth="4" strokeLinejoin="round" /></svg>;
 }
-
-// the loop of public/mark.svg, on its 64 grid
-const LOOP = "M32 32c-4.73-7.27-9.47-10.5-14.2-10.5a10.5 10.5 0 0 0 0 21c4.73 0 9.47-3.23 14.2-10.5s9.47-10.5 14.2-10.5a10.5 10.5 0 0 1 0 21c-4.73 0-9.47-3.23-14.2-10.5z";
 
 // the picture "logo": Monland's mark as a launcher shows the app's icon
 function Logo({ size }: { size: number }): ReactNode {

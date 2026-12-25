@@ -7,14 +7,21 @@ import { Push } from "../push/push.ts";
 import { type LoginHash, random_token } from "../../lib/ids.ts";
 import { DAY, minute_utc } from "../../lib/time.ts";
 import type { Answer, Api } from "../../protocol/app.ts";
+import { LOOP } from "../../lib/mark.ts";
+import files from "../../ui/dist/files.ts";
+
+// the app's own style sheet, as vite named it
+const STYLE = Object.keys(files).find((name) => name.endsWith(".css")) ?? "";
+
+const LOGO = `<svg viewBox="0 0 64 64" aria-hidden="true"><circle cx="32" cy="32" r="25" fill="#6e56f8"/><path d="${LOOP}" transform="translate(13.6 13.6) scale(0.575)" fill="none" stroke="#fff" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
 
 // a browser's sign-in, on the app's page and the server's own
-const SIGN_IN = "This Monland server is private. Run <code>monland serve login</code> on the computer it runs on, and type the code it prints here.";
+const SIGN_IN = "This Monland server is private. Run&nbsp;<code>monland serve login</code> on the computer it runs on, and type the code it prints here.";
 
 // to: the path of this server the browser goes to once signed in
 function sign_in_form(to: string): string {
   const value = to.replace(/[&<>"]/g, (c) => "&#" + c.charCodeAt(0) + ";");
-  return `<form class="code" method="post" action="/auth"><input type="hidden" name="to" value="${value}"><input name="code" inputmode="numeric" autocomplete="one-time-code" autofocus aria-label="Sign-in code"><button type="submit">Sign in</button></form>`;
+  return `<form method="post" action="/auth"><input type="hidden" name="to" value="${value}"><input name="code" inputmode="numeric" autocomplete="one-time-code" autofocus aria-label="Sign-in code" placeholder="6-digit code"><button type="submit">Sign in</button></form>`;
 }
 
 // a device's sign-in (login: the hash of its key), or the browser
@@ -376,21 +383,20 @@ export namespace Owner {
   }
 
   function page_login(err: string, to: string, title = "Sign in"): Response {
-    const note = err === "" ? "" : `<p class="err">${err}</p>`;
-    return page(title, `${SIGN_IN}</p>${note}${sign_in_form(to)}<p>`);
+    return page(title, SIGN_IN, err, sign_in_form(to));
   }
 
   function page_confirm(t: string, what: string, err: string): Response {
-    const note = err === "" ? "" : `<p class="err">${err}</p>`;
-    return page("Sign in " + safe(what), `Type the code it shows to let it use this server as you.</p>${note}<form method="post" action="/auth"><input type="hidden" name="t" value="${safe(t)}"><input name="code" inputmode="numeric" autocomplete="off" autofocus aria-label="code"><button type="submit">Confirm</button></form><p>`);
+    return page("Sign in " + safe(what), "Type the code it shows to let it use this server as you.", err, `<form method="post" action="/auth"><input type="hidden" name="t" value="${safe(t)}"><input name="code" inputmode="numeric" autocomplete="off" autofocus aria-label="code" placeholder="6-digit code"><button type="submit">Confirm</button></form>`);
   }
 
   function safe(s: string): string {
     return s.replace(/[<>&"]/g, "");
   }
 
-  function page(title: string, body: string): Response {
-    const page = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${title} · Monland</title><link rel="stylesheet" href="/style.css"></head><body class="solo"><main><h1>${title}</h1><p class="sub">${body}</p></main></body></html>`;
+  function page(title: string, text: string, err = "", form = ""): Response {
+    const note = err === "" ? "" : `<p class="err">${err}</p>`;
+    const page = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${title} · Monland</title><link rel="stylesheet" href="${STYLE}"></head><body class="solo"><div class="aurora" data-at="team"><i></i><i></i><i></i></div><main>${LOGO}<h1>${title}</h1><p>${text}</p>${note}${form}</main></body></html>`;
     return new Response(page, { headers: { "content-type": "text/html; charset=utf-8" } });
   }
 

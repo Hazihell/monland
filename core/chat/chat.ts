@@ -398,6 +398,7 @@ function port(chat: Chat): Port {
         used(chat, tokens);
       }
     },
+    unsaved: (why) => unsaved(chat, why),
   };
 }
 
@@ -655,6 +656,17 @@ function failed(chat: Chat, why: string, signed_out?: Whose): void {
     note(chat, "No reply: " + why.replace(/\.$/, "") + ". Send a message to try again.");
   } else {
     note(chat, "No reply: the sign-in to " + Model.label(signed_out) + " is off or has ended. Once it's signed in again, this turn runs again.", signed_out);
+  }
+}
+
+// what kept part of a turn out of the memory may keep this note out too:
+// then the open pages alone are told
+function unsaved(chat: Chat, why: string): void {
+  const text = "Part of this turn couldn't be saved: " + why.replace(/\.$/, "") + ".";
+  try {
+    note(chat, text);
+  } catch {
+    all(chat, { $: "note", text });
   }
 }
 

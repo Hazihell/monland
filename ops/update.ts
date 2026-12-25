@@ -52,7 +52,7 @@ monland update apply [sdk[=VERSION]] [--dry-run]
 monland update apply current          the same for the clone's main as it is, nothing bumped
 monland update apply --resume         go on after you fixed what it stopped on
 monland update rollback               put the previous binary back and restart
-monland update gate [dir]             the cache test alone, on a checkout (default: this clone)
+monland update gate [dir]             the cache test alone, on a checkout (default: this clone as checked out; with --base, that branch)
 Options: --src DIR (the git clone; remembered), --bin FILE (where monland is installed), --base BRANCH (the default branch of the clone's origin)`;
 
 function sh(cmd: string[]): Out {
@@ -307,6 +307,40 @@ async function rig(log: string, work: string): Promise<void> {
   }
 }
 
+function gate_asked(args: string[]): number {
+  const { values, positionals: [dir] } = parseArgs({ args, allowPositionals: true, options: { src: { type: "string" }, base: { type: "string" } } });
+  if (dir !== undefined) {
+    if (values.src !== undefined || values.base !== undefined) {
+      throw new Stop("gate takes a checkout, or a clone's branch (--src, --base), not both");
+    }
+    return gate(dir);
+  }
+  const { src, base } = source(values.src, values.base ?? "HEAD");
+  return values.base === undefined ? gate(src) : gate_branch(src, base);
+}
+
+function gate_branch(src: string, base: string): number {
+  // a stop ends the command under way, and the worktree still goes
+  for (const sig of ["SIGINT", "SIGTERM"]) {
+    process.on(sig, () => {});
+  }
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "monland-gate-"));
+  try {
+    const made = git(src, "worktree", "add", "--detach", dir, base);
+    if (!made.ok) {
+      throw new Stop("git worktree add: " + made.err);
+    }
+    const installed = sh(["bun", "install", "--frozen-lockfile", "--cwd", dir]);
+    if (!installed.ok) {
+      throw new Stop("bun install: " + installed.err);
+    }
+    return gate(dir);
+  } finally {
+    git(src, "worktree", "remove", "--force", dir);
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+}
+
 function gate(dir: string): number {
   const d = path.resolve(dir);
   if (!fs.existsSync(path.join(d, CLI)) || !fs.existsSync(d + "/node_modules")) {
@@ -544,7 +578,7 @@ export async function update(args: string[]): Promise<number> {
       case "rollback":
         return await rollback(rest);
       case "gate":
-        return ENV.MONLAND_GATE === undefined ? gate(rest[0] ?? source(undefined, "HEAD").src) : await gate_turns(ENV.MONLAND_GATE);
+        return ENV.MONLAND_GATE === undefined ? gate_asked(rest) : await gate_turns(ENV.MONLAND_GATE);
       default:
         console.log(HELP);
         return sub === "help" ? 0 : 2;

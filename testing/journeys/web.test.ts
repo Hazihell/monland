@@ -2,6 +2,7 @@ import { afterAll, beforeAll, expect, test } from "bun:test";
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { chromium, type Browser, type Locator, type Page } from "playwright-core";
+import { get, text_of } from "../../lib/json.ts";
 import { chat, fake, gate, ROOT, said, SUB, tag, Monland, repo, until, waiting } from "../rig.ts";
 
 let browser: Browser;
@@ -52,6 +53,45 @@ test.concurrent("the owner signs in with a code, opens a mon and gets its answer
   await page.getByRole("button", { name: "Send" }).click();
   await page.getByText("The plan is ready.").first().waitFor();
   expect(new URL(page.url()).pathname).toBe("/m/" + k.mon);
+  await k.kill();
+});
+
+const SIGNING = ["body", "svg", "h1", "p", "input[name=code]", "button"];
+
+// each thing on a sign-in page: how it looks, and where it is
+async function signing(page: Page): Promise<Array<{ of: string; look: string[]; left: number; at: number[] }>> {
+  await page.getByRole("button").waitFor();
+  await page.evaluate(async () => {
+    await document.fonts.ready;
+    await Promise.all(document.getAnimations().map((a) => a.finished));
+  });
+  return await page.evaluate((all) => all.flatMap((of) => [...document.querySelectorAll(of)].slice(0, 1).map((el) => {
+    const s = getComputedStyle(el);
+    const { x, y, width, height } = el.getBoundingClientRect();
+    const look = [s.color, s.backgroundColor, s.fontFamily, s.fontSize, s.fontWeight, s.lineHeight, s.letterSpacing, s.borderRadius, s.borderColor, s.boxShadow];
+    return { of, look, left: x, at: [y, width, height] };
+  })), SIGNING);
+}
+
+test.concurrent.each([["light", 390], ["light", 1440], ["dark", 390], ["dark", 1440]] as const)("the server's own sign-in pages look as the app's does, %s and %i px wide", async (colorScheme, width) => {
+  const k = await Monland.up();
+  const asked: unknown = await (await fetch(k.url + "/api/login", { method: "POST", body: JSON.stringify({ key: "k".repeat(40), what: "monland device on box" }) })).json();
+  const [out, own] = [await phone(k, false), await phone(k, true)];
+  await out.addInitScript(() => localStorage.setItem("monland.intro", "1"));
+  for (const page of [out, own]) {
+    await page.emulateMedia({ colorScheme });
+    await page.setViewportSize({ width, height: 900 });
+  }
+  await out.goto(k.url + "/");
+  const app = await signing(out);
+  expect(app.map((x) => x.of)).toEqual(SIGNING);
+  await out.goto(k.url + "/auth");
+  expect(await signing(out)).toEqual(app);
+
+  await own.goto(k.url + "/auth?t=" + text_of(get(asked, "ticket")));
+  const looks = (all: Awaited<ReturnType<typeof signing>>) => all.map(({ of, look, left }) => ({ of, look, left }));
+  expect(looks(await signing(own))).toEqual(looks(app));
+  expect(await own.getByRole("heading").innerText()).toBe("Sign in monland device on box");
   await k.kill();
 });
 
@@ -566,6 +606,43 @@ test.concurrent("a todo item is edited in the middle of a wide screen and at the
     const narrow = await room(width);
     expect(narrow?.under).toBeLessThanOrEqual(8);
   }
+  await k.kill();
+});
+
+test.concurrent("a todo item is typed on where the caret was as the window gets narrow and wide again, in its text and its topic", async () => {
+  const k = await Monland.up();
+  await k.api("POST", "/api/mons/" + k.mon + "/todo", { action: "add", items: [{ text: "Write the notes", topic: "At work" }] });
+  const page = await phone(k, true);
+  await page.setViewportSize({ width: 700, height: 900 });
+  await page.goto(k.url + "/m/" + k.mon + "/todo");
+  await page.getByRole("button", { name: "Edit: Write the notes" }).press("Enter");
+  const sheet = page.getByRole("dialog", { name: "Edit the item" });
+  const under = async () => 900 - (await sheet.boundingBox().then((at) => (at === null ? 900 : at.y + at.height)));
+  const cross = async (width: number) => {
+    await page.setViewportSize({ width, height: 900 });
+    await until("the editor in its place", async () => ((await under()) <= 8) === width < 640);
+    await until("its focus", async () => await sheet.evaluate((el) => el.querySelector("input:focus, textarea:focus") !== null));
+  };
+
+  for (const [name, right, said] of [["The item", 6, "Write up all the notes"], ["Its topic", 3, "At up all work"]] as const) {
+    const field = page.getByRole("textbox", { name });
+    await field.press("Home");
+    for (let n = 0; n < right; n++) {
+      await field.press("ArrowRight");
+    }
+    await cross(390);
+    await page.keyboard.type("up ");
+    await cross(700);
+    await page.keyboard.type("all ");
+    expect(await field.inputValue()).toBe(said);
+  }
+
+  // crossed as it closes, the next one opens on its text all the same
+  await page.keyboard.press("Escape");
+  await page.setViewportSize({ width: 390, height: 900 });
+  await sheet.waitFor({ state: "detached" });
+  await page.getByRole("button", { name: "Edit: Write the notes" }).press("Enter");
+  await until("its focus", async () => await sheet.evaluate((el) => el.querySelector("textarea:focus") !== null));
   await k.kill();
 });
 
