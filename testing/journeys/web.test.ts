@@ -569,6 +569,36 @@ test.concurrent("a todo item is edited in the middle of a wide screen and at the
   await k.kill();
 });
 
+test.concurrent("a todo item is typed on where the caret was as the window gets narrow and wide again, in its text and its topic", async () => {
+  const k = await Monland.up();
+  await k.api("POST", "/api/mons/" + k.mon + "/todo", { action: "add", items: [{ text: "Write the notes", topic: "At work" }] });
+  const page = await phone(k, true);
+  await page.setViewportSize({ width: 700, height: 900 });
+  await page.goto(k.url + "/m/" + k.mon + "/todo");
+  await page.getByRole("button", { name: "Edit: Write the notes" }).press("Enter");
+  const sheet = page.getByRole("dialog", { name: "Edit the item" });
+  const under = async () => 900 - (await sheet.boundingBox().then((at) => (at === null ? 900 : at.y + at.height)));
+  const cross = async (width: number) => {
+    await page.setViewportSize({ width, height: 900 });
+    await until("the editor in its place", async () => ((await under()) <= 8) === width < 640);
+    await until("its focus", async () => await sheet.evaluate((el) => el.querySelector("input:focus, textarea:focus") !== null));
+  };
+
+  for (const [name, right, said] of [["The item", 6, "Write up all the notes"], ["Its topic", 3, "At up all work"]] as const) {
+    const field = page.getByRole("textbox", { name });
+    await field.press("Home");
+    for (let n = 0; n < right; n++) {
+      await field.press("ArrowRight");
+    }
+    await cross(390);
+    await page.keyboard.type("up ");
+    await cross(700);
+    await page.keyboard.type("all ");
+    expect(await field.inputValue()).toBe(said);
+  }
+  await k.kill();
+});
+
 test.concurrent("a change to a todo item that is refused says why where the owner can read it, over the item still open", async () => {
   const k = await Monland.up();
   await k.api("POST", "/api/mons/" + k.mon + "/todo", { action: "add", items: [{ text: "Write the report" }] });
