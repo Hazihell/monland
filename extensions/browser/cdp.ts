@@ -1,12 +1,15 @@
 import type { Rect } from "./world.ts";
 
-type Target = { targetId: string; type: string; title: string; url: string; openerId?: string };
+type Target = { targetId: string; type: string; title: string; url: string; openerId?: string; parentFrameId?: string };
 
 export type Cookie = { name: string; value: string; domain: string; path: string; expires: number; httpOnly: boolean; secure: boolean; session: boolean; sameSite?: string; partitionKey?: unknown };
 
 type Results = {
   "DOM.getFrameOwner": { backendNodeId: number };
-  "DOM.getBoxModel": { model: { content: number[] } };
+  "DOM.describeNode": { node: { frameId?: string } };
+  "DOM.getBoxModel": { model: { content: number[]; border: number[]; width: number; height: number } };
+  "DOM.getNodeForLocation": { backendNodeId: number; frameId: string };
+  "DOM.resolveNode": { object: { objectId: string } };
   "DOMSnapshot.captureSnapshot": { documents: Array<{ nodes: { nodeValue: number[]; attributes: number[][]; inputValue: Drawn; textValue: Drawn }; layout: { nodeIndex: number[]; bounds: number[][]; text: number[] } }>; strings: string[] };
   "Page.captureScreenshot": { data: string };
   "Page.getLayoutMetrics": { cssContentSize: { width: number; height: number }; cssLayoutViewport: { pageX: number; pageY: number } };
@@ -21,7 +24,7 @@ type Results = {
   "Target.createTarget": { targetId: string };
 };
 type Drawn = { index: number[]; value: number[] };
-export type Tree = { frame: { id: string }; childFrames?: Tree[] };
+export type Tree = { frame: { id: string; parentId?: string }; childFrames?: Tree[] };
 export type Evaluated = { result: { value?: unknown; objectId?: string }; exceptionDetails?: { text: string; exception?: { description?: string } } };
 
 type Events = {
@@ -38,21 +41,27 @@ type Events = {
   "Page.javascriptDialogOpening": { type: string; message: string; defaultPrompt?: string };
   "Page.loadEventFired": object;
   "Page.screencastFrame": { data: string; sessionId: number; metadata: { timestamp?: number; scrollOffsetX: number; scrollOffsetY: number } };
-  "Page.frameAttached": { frameId: string };
-  "Page.frameNavigated": { frame: { id: string } };
+  "Page.frameAttached": { frameId: string; parentFrameId: string };
+  "Page.frameNavigated": { frame: { id: string; parentId?: string } };
   "Page.frameDetached": { frameId: string };
   "Target.attachedToTarget": { sessionId: string; targetInfo: Target };
   "Target.detachedFromTarget": { sessionId: string };
 };
 export type Event = { [K in keyof Events]: { method: K; params: Events[K]; sessionId?: string } }[keyof Events];
 
-type Reply = { id: number; result?: unknown; error?: { message: string } };
+type Reply = { id: number; result?: unknown; error?: { code: number; message: string } };
+type Wait = { sessionId: string | undefined; done: (result: unknown) => void; fail: (why: Error) => void };
 
 const LATE = 15e3;
+const NO_SUCH_SESSION = -32001;
+
+export class Gone extends Error {
+  override message = "the page or frame is gone";
+}
 
 export class Cdp {
   private last = 0;
-  private readonly waits = new Map<number, { done: (result: unknown) => void; fail: (why: Error) => void }>();
+  private readonly waits = new Map<number, Wait>();
   readonly over: Promise<void>;
 
   private constructor(private readonly ws: WebSocket, on: (event: Event) => void) {
@@ -70,8 +79,15 @@ export class Cdp {
       }
       const wait = this.waits.get(reply.id);
       this.waits.delete(reply.id);
-      reply.error === undefined ? wait?.done(reply.result) : wait?.fail(new Error(reply.error.message));
+      reply.error === undefined ? wait?.done(reply.result) : wait?.fail(reply.error.code === NO_SUCH_SESSION ? new Gone() : new Error(reply.error.message));
     };
+  }
+
+  drop(session: string): void {
+    [...this.waits].filter(([, wait]) => wait.sessionId === session).forEach(([id, wait]) => {
+      this.waits.delete(id);
+      wait.fail(new Gone());
+    });
   }
 
   static async to(url: string, on: (event: Event) => void): Promise<Cdp> {
@@ -89,7 +105,7 @@ export class Cdp {
     if (this.ws.readyState !== WebSocket.OPEN) {
       throw new Error("the browser closed");
     }
-    this.waits.set(id, { done: resolve, fail: reject });
+    this.waits.set(id, { sessionId, done: resolve, fail: reject });
     this.ws.send(JSON.stringify({ id, method, params, sessionId }));
     const timer = setTimeout(() => this.waits.delete(id) && reject(new Error("the page doesn't answer")), LATE);
     try {

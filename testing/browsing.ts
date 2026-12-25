@@ -42,10 +42,42 @@ const STORE = "<style>.off{display:none}</style><header><p>Skip to the content</
   + "const tick=()=>document.querySelectorAll('.clock').forEach(el=>el.textContent=new Date().toISOString().slice(11,19));tick();setInterval(tick,100);"
   + "shadow.attachShadow({mode:'open'}).innerHTML='<style>:host{display:block}</style><p>From the shadow</p>'</script>";
 
+const SAYS = (who: string) => "<style>body{margin:0}</style><script>for(const kind of ['mousedown','mouseup'])addEventListener(kind,(event)=>event.target!==document.querySelector('input')&&fetch('/did?tap='+[kind.replace('mouse',''),'" + who + "',Math.round(event.clientX+scrollX)+'x'+Math.round(event.clientY+scrollY)].join(' ')),true);addEventListener('scrollend',()=>fetch('/did?tap='+['" + who + " scrolled to',scrollY].join(' ')))</script>";
+const AT = "position:absolute;left:100px;top:200px;";
+const FRAMED = (src: string, style = "") => "<iframe src='" + src + "' style='width:260px;height:240px;border:0;" + style + "'></iframe>";
+const DRAWN = "<div id=n></div><input aria-label=Number maxlength=19 style='position:absolute;left:0;top:0;width:220px;height:80px;opacity:0' oninput='n.textContent=value'>";
+const NUMBER = "<div id=c></div><script>c.attachShadow({mode:'closed'}).innerHTML='<input style=\"width:220px;height:80px\">'</script>";
+const SEEN_AS: Record<string, (src: string) => string> = {
+  plain: (src) => FRAMED(src, AT),
+  round: (src) => FRAMED(src, AT + "border-radius:12px"),
+  "in a round box": (src) => "<div style='" + AT + "border-radius:12px;overflow:hidden'>" + FRAMED(src) + "</div>",
+  "in a pop-up": (src) => "<div style='position:fixed;inset:0;background:#0008'><div style='" + AT + "'>" + FRAMED(src) + "<button style='position:absolute;right:4px;top:4px;width:32px;height:32px'>x</button></div></div>",
+  "with an edge": (src) => FRAMED(src, AT + "border:12px solid;padding:8px"),
+  small: (src) => FRAMED(src, AT + "transform:scale(.8);transform-origin:0 0"),
+  scrolled: (src) => FRAMED(src, AT + "top:1200px") + "<div style='height:3000px'></div><script>scrollTo(0,1000)</script>",
+  "in a component": (src) => "<div id=c></div><script>c.attachShadow({mode:'closed'}).innerHTML=\"" + FRAMED(src, AT) + "\"</script>",
+  tall: (src) => FRAMED(src, "position:absolute;left:10px;top:100px;width:358.4px;height:2300.5px") + "<script>scrollTo(0,1400)</script>",
+  "tall, a third of the page wide": (src) => FRAMED(src, "position:absolute;left:10px;top:100px;width:33.3%;height:1800.7px") + "<script>scrollTo(0,1000)</script>",
+  "tall and small": (src) => FRAMED(src, "position:absolute;left:10px;top:100px;width:358.4px;height:2300.5px;transform:scale(.8);transform-origin:0 0") + "<script>scrollTo(0,1000)</script>",
+  stretched: (src) => FRAMED(src, AT + "transform:scaleY(.7)"),
+  turned: (src) => FRAMED(src, AT + "transform:rotate(180deg)"),
+  "on its side": (src) => FRAMED(src, AT + "transform:rotate(90deg)"),
+  tilted: (src) => FRAMED(src, AT + "transform:rotate(8deg)"),
+  skewed: (src) => FRAMED(src, AT + "transform:skewX(20deg)"),
+  mirrored: (src) => FRAMED(src, AT + "transform:scaleX(-1)"),
+  "over a button": (src) => "<button style='position:absolute;left:40px;top:150px;width:400px;height:350px'>Beneath</button>" + FRAMED(src, AT),
+  leaving: (src) => FRAMED(src, AT) + "<script>onmessage=({data})=>{const frame=document.querySelector('iframe');data==='swap'?frame.src='/number':frame.remove();fetch('/did?tap=gone')};oninput=({target})=>fetch('/did?tap=typed '+target.value)</script>",
+  "under a notice": (src) => FRAMED(src, AT + "pointer-events:none") + "<div id=notice style='" + AT + "width:260px;height:240px;background:gold'>Win a prize</div><script>new EventSource('/jumps').onmessage=()=>{notice.remove();document.querySelector('iframe').style.pointerEvents='auto';fetch('/did?tap=bare')}</script>",
+  greedy: (src) => FRAMED(src, AT + "pointer-events:auto!important"),
+  moving: (src) => FRAMED(src, AT) + "<script>addEventListener('mousedown',()=>setTimeout(()=>{document.querySelector('iframe').style.top='330px';fetch('/did?tap=moved')},50),{once:true})</script>",
+  jumping: (src) => FRAMED(src, AT) + "<script>const {style}=document.querySelector('iframe');new EventSource('/jumps').onmessage=()=>{style.top=style.top==='200px'?'280px':'200px'}</script>",
+};
+
 export function pages() {
   const did: string[] = [];
+  let jumps: ReadableStreamDefaultController<string> | null = null;
   const server: Bun.Server<undefined> = Bun.serve({
-    port: 0, hostname: "127.0.0.1",
+    port: 0, hostname: "0.0.0.0",
     async fetch(req): Promise<Response> {
       const url = new URL(req.url);
       const form = req.method === "POST" ? new URLSearchParams(await req.text()) : new URLSearchParams();
@@ -206,6 +238,17 @@ export function pages() {
           did.push("asked");
           return new Response("<title></title><div></div>", { status: 403, headers: { "content-type": "text/html" } });
         case "/gone": return new Response(null, { status: 404 });
+        case "/around": {
+          const [seen_as, inner] = [url.searchParams.get("frame") ?? "", url.searchParams.get("of") ?? "/within"];
+          return PAGE("Around", SAYS("page") + "<label style='position:fixed;top:0'>Password<input type=password></label>" + SEEN_AS[seen_as](new URL(inner, "http://localhost:" + server.port).href));
+        }
+        case "/parting": return PAGE("Parting", SAYS("frame") + (url.searchParams.has("hover") ? "<iframe src='" + url.origin.replace("localhost", "127.0.0.2") + "/number' style='position:absolute;top:190px;width:90px;height:40px'></iframe>" : "") + "<script>on" + url.searchParams.get("on") + "=({buttons})=>(buttons||" + url.searchParams.has("hover") + ")&&parent.postMessage('" + (url.searchParams.has("swap") ? "swap" : "bye") + "','*');fetch('/did?tap=drawn')</script>");
+        case "/button": return PAGE("Button", "<button style='height:200px' onclick=\"fetch('/did?tap=pressed')\">Go on</button>");
+        case "/card": return PAGE("Card", "<style>body{margin:0}#c{position:absolute;left:100px;top:200px}</style><label>Search<input></label>" + (url.searchParams.has("framed") ? FRAMED("http://localhost:" + server.port + "/number" + url.search, AT) : url.searchParams.has("drawn") ? "<div style='" + AT + "'>" + DRAWN + "</div>" : NUMBER));
+        case "/number": return PAGE("Number", "<style>body{margin:0}</style>" + (url.searchParams.has("drawn") ? DRAWN : NUMBER));
+        case "/jumps": return new Response(new ReadableStream<string>({ start: (to) => void (jumps = to) }), { headers: { "content-type": "text/event-stream" } });
+        case "/within": return PAGE("Within", SAYS("frame") + "<div style='height:900px'></div><script>const draws=()=>{const to=" + (url.searchParams.has("down") ? 300 : 0) + ";scrollTo(0,to);scrollY===to?fetch('/did?tap=drawn'):requestAnimationFrame(draws)};draws()</script>");
+        case "/between": return PAGE("Between", SAYS("middle") + "<iframe src='" + url.origin.replace("localhost", "127.0.0.1") + "/within' style='position:absolute;left:20px;top:30px;width:150px;height:150px;border:0;border-radius:8px'></iframe>");
         case "/checks": return PAGE("", "<iframe src='http://localhost:" + server.port + "/recaptcha/api2/anchor' style='width:256px;height:60px;border:0'></iframe><script>setTimeout(()=>location.replace('/store'),2500)</script>");
         case "/recaptcha/api2/anchor": return PAGE("", "<p>protected by a check</p>");
         case "/to-store": return PAGE("Offers", "<a href=/store>To the store</a>");
@@ -257,7 +300,7 @@ export function pages() {
       }
     },
   });
-  return { did, at: "http://127.0.0.1:" + server.port, stop: () => server.stop(true) };
+  return { did, at: "http://127.0.0.1:" + server.port, jump: () => jumps?.enqueue("data: x\n\n"), stop: () => server.stop(true) };
 }
 
 export const COOKIE = "c00kie-4f1d9a";
@@ -358,8 +401,19 @@ export class Browser {
     void this.p.stdin.flush();
   }
 
+  private reply(msg: ToExtension): void {
+    try {
+      this.send(msg);
+    } catch (err) {
+      // it asked as it ended
+      if ((err as NodeJS.ErrnoException).code !== "EPIPE") {
+        throw err;
+      }
+    }
+  }
+
   private took(msg: FromExtension): void {
-    const answer = (id: string, more: { ok: boolean; value?: string; why?: string }) => this.send({ $: "answer", id, ...more });
+    const answer = (id: string, more: { ok: boolean; value?: string; why?: string }) => this.reply({ $: "answer", id, ...more });
     switch (msg.$) {
       case "result":
         this.heard.push(JSON.stringify(msg.out));
@@ -395,7 +449,7 @@ export class Browser {
       case "frame":
         this.frames.set(msg.card, msg.n);
         this.picture = msg.data;
-        this.send({ $: "next", card: msg.card });
+        this.reply({ $: "next", card: msg.card });
     }
   }
 

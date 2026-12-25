@@ -31,8 +31,11 @@ type Place = { at: number; not_at: number; r: DOMRect | null; by: Cover[]; under
 export type World = {
   scan: () => Scan;
   where_now: (seen_at: number, x: number, y: number, scroll: Point | null) => (Point & { frame: boolean }) | null;
+  keeps_out: (ms: number) => void;
+  lets_by: (el: Element, on: boolean) => void;
   press_missed: () => boolean;
   scrolled: () => Promise<void>;
+  take_hover: () => boolean;
   watch: (ms: number) => void;
   mark: (x: number, y: number) => boolean;
   show: () => void;
@@ -90,6 +93,8 @@ function injected(): World {
   let rolled_at = 0;
   let due: { el: Element; press: Element | null; to: Point } | null = null;
   let refused = false;
+  let out_until = 0;
+  const letting_by = new WeakSet<Element>();
   const rolled = new WeakMap<Element, number>();
   const last_without = new WeakMap<Element, number>();
   let covers = new Map<Element, Cover[]>();
@@ -98,6 +103,7 @@ function injected(): World {
   let [count, until, marked]: [number, number, Element | null] = [0, 0, null];
   let touch: Element[] = [];
   let left_out = new Set<Element>();
+  let hovered = false;
   let scanned_at = 0;
   let [looked_at, looked_before, look_took] = [0, 0, 0];
   let group: Element | null = null;
@@ -180,6 +186,7 @@ function injected(): World {
     }
   };
   watch_focus(came_at);
+  addEventListener("mousemove", ({ isTrusted }) => (hovered ||= isTrusted), true);
   addEventListener("focusin", () => watch_focus(), true);
   // a page that had the focus before has it in the same element when it comes back from another frame
   window.addEventListener("focus", () => (focused_at = Date.now()));
@@ -191,7 +198,7 @@ function injected(): World {
       }
       if (kind === "pointerdown") {
         const { clientX: x, clientY: y } = event as MouseEvent;
-        refused = due !== null && Math.hypot(x - due.to.x, y - due.to.y) < 1 && presses_other(due, event.composedPath()[0] as Element, { x, y });
+        refused = Date.now() < out_until || due !== null && Math.hypot(x - due.to.x, y - due.to.y) < 1 && presses_other(due, event.composedPath()[0] as Element, { x, y });
         due = null;
       }
       if (refused && (kind !== "click" || (event as MouseEvent).detail > 0)) {
@@ -345,6 +352,10 @@ function injected(): World {
   };
 
   const over_it = (el: Element): Cover[] => {
+    // a tap beside it has it let events by, so it only seems to lie under the page
+    if (letting_by.has(el)) {
+      return covers.get(el) ?? [];
+    }
     const own = el.getBoundingClientRect();
     const [left, right, top, bottom] = [Math.max(own.left, 0), Math.min(own.right, innerWidth), Math.max(own.top, 0), Math.min(own.bottom, innerHeight)];
     if (left >= right || top >= bottom) {
@@ -585,11 +596,25 @@ function injected(): World {
       return to;
     },
 
+    lets_by: (el, on) => {
+      on ? letting_by.add(el) : letting_by.delete(el);
+    },
+
+    keeps_out: (ms) => {
+      out_until = Date.now() + ms;
+    },
+
     // what is still due never came here: something in the page around took it
     press_missed: () => {
       const missed = refused;
-      [refused, due] = [false, null];
+      [refused, due, out_until] = [false, null, 0];
       return missed;
+    },
+
+    take_hover: () => {
+      const was = hovered;
+      hovered = false;
+      return was;
     },
 
     watch: (ms) => {
