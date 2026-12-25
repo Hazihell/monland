@@ -7,6 +7,7 @@ import { write_whole } from "../write/write.ts";
 import { DATA_DIR, environment, variables_set } from "../../lib/env.ts";
 import { err_why } from "../../lib/err.ts";
 import { manifest_read, type AddonId, type Field, type Manifest } from "../../protocol/addon.ts";
+import { carry_over } from "./carried.ts";
 import { shipped, type Shipped } from "./shipped.ts";
 
 const DIR = DATA_DIR + "/addons";
@@ -78,6 +79,7 @@ export namespace Store {
   }
 
   export async function all(): Promise<Addon[]> {
+    carry_over(DIR);
     fs.mkdirSync(DIR, { recursive: true, mode: 0o700 });
     const names = fs.readdirSync(DIR);
     for (const name of names.filter((n) => n.startsWith(OLD))) {

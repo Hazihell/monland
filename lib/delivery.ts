@@ -13,6 +13,8 @@ export type Sender = Tagged | "mon";
 export type Outcome = "done" | "failed" | "stopped" | "says";
 
 const TAGS: Record<Tagged, string> = { job: "Job", timer: "Timer", submon: "Submon", script: "Script", addon: "Addon" };
+// an addon's on messages stored while addons were extensions
+const ADDON_BEFORE = "Extension ";
 
 const READ = /^\[([^\]\n]+)\]\s*([\s\S]*?)\s*$/;
 
@@ -30,7 +32,7 @@ export function delivery_read(text: string): Read | null {
   if (m === null) {
     return null;
   }
-  const kind = (Object.keys(TAGS) as Tagged[]).find((k) => m[1].startsWith(TAGS[k] + " ")) ?? null;
+  const kind = m[1].startsWith(ADDON_BEFORE) ? "addon" : (Object.keys(TAGS) as Tagged[]).find((k) => m[1].startsWith(TAGS[k] + " ")) ?? null;
   const ended = kind === "submon" ? OUTCOME.exec(m[2]) : null;
   return { kind, who: m[1], outcome: (ended?.[1] as Outcome | undefined) ?? null, text: m[2].slice(ended?.[0].length ?? 0) };
 }

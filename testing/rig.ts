@@ -439,19 +439,25 @@ export class Submon {
 // holders; made once per test file
 let OLDER: string | null = null;
 export function older(): string {
-  if (OLDER !== null) {
-    return OLDER;
-  }
-  const raised = git(ROOT, "log", "--reverse", "--format=%H", "-S", "export const VERSION = " + VERSION + ";", "--", "protocol/hold.ts", "Wire.ts").split("\n")[0];
+  OLDER ??= checkout(git(ROOT, "log", "--reverse", "--format=%H", "-S", "export const VERSION = " + VERSION + ";", "--", "protocol/hold.ts", "Wire.ts").split("\n")[0] + "^");
+  return OLDER;
+}
+
+export function last_before_addons(): string {
+  const dir = checkout(git(ROOT, "log", "-1", "--format=%H", "--diff-filter=D", "--", "core/extensions/store.ts") + "^");
+  fs.symlinkSync(path.join(ROOT, "addons/browser/node_modules"), path.join(dir, "extensions/browser/node_modules"));
+  return dir;
+}
+
+function checkout(commit: string): string {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "older-"));
-  const r = Bun.spawnSync(["sh", "-c", "git -C \"$1\" archive \"$2^\" | tar -x -C \"$3\"", "sh", ROOT, raised, dir], { stderr: "pipe" });
-  if (r.exitCode !== 0 || raised === "") {
-    throw new Error("no checkout of the version before " + VERSION + ": " + r.stderr.toString());
+  const r = Bun.spawnSync(["sh", "-c", "git -C \"$1\" archive \"$2\" | tar -x -C \"$3\"", "sh", ROOT, commit, dir], { stderr: "pipe" });
+  if (r.exitCode !== 0 || commit === "^") {
+    throw new Error("no checkout of " + commit + ": " + r.stderr.toString());
   }
   fs.symlinkSync(path.join(ROOT, "node_modules"), path.join(dir, "node_modules"));
   fs.mkdirSync(path.join(dir, "ui"), { recursive: true });
   fs.symlinkSync(path.join(ROOT, "ui", "dist"), path.join(dir, "ui", "dist"));
-  OLDER = dir;
   return dir;
 }
 

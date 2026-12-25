@@ -11,6 +11,8 @@ test("a wake read back gives its kind, sender and text, a submon's outcome off i
   expect(delivery_read("[Submon scout] failed: no model")).toEqual({ kind: "submon", who: "Submon scout", outcome: "failed", text: "no model" });
   expect(delivery_read("[Submon scout] says: halfway")).toEqual({ kind: "submon", who: "Submon scout", outcome: "says", text: "halfway" });
   expect(delivery_read("[Job j3] box: done: ok")).toEqual({ kind: "job", who: "Job j3", outcome: null, text: "box: done: ok" });
+  expect(delivery_read("[Addon tides] High at 18:40.")).toEqual({ kind: "addon", who: "Addon tides", outcome: null, text: "High at 18:40." });
+  expect(delivery_read("[Extension tides] High at 18:40.")).toEqual({ kind: "addon", who: "Extension tides", outcome: null, text: "High at 18:40." });
   expect(delivery_read("[scout]\ndone: Found it.")).toEqual({ kind: null, who: "scout", outcome: null, text: "done: Found it." });
   expect(delivery_read("no brackets")).toBeNull();
 });
