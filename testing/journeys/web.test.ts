@@ -1325,6 +1325,33 @@ test.concurrent("a reader back at the chat's end, by a notch, by their own messa
   await k.kill();
 }, 60000);
 
+test.concurrent("a reader who scrolls down to the end of a streaming reply is followed again on a page that draws slowly", async () => {
+  const k = await Monland.up();
+  const page = await phone(k, true);
+  await page.goto(k.url + "/m/" + k.mon);
+  const off = () => page.locator(".talk [data-slot=message-scroller-viewport]").evaluate((el) => el.scrollHeight - el.clientHeight - el.scrollTop);
+  const t = tag();
+  await fake.next(t, { what: "reply", text: "o ".repeat(12000) });
+  await k.tell(t);
+  await page.getByText("o ".repeat(100)).waitFor();
+  await page.evaluate(() => {
+    const draws = () => {
+      const till = performance.now() + 150;
+      while (performance.now() < till);
+      requestAnimationFrame(draws);
+    };
+    draws();
+  });
+  await page.mouse.move(200, 400);
+  for (let n = 0; n < 5; n++) {
+    await page.mouse.wheel(0, -40);
+    await until("a little up", async () => await off() > 30);
+    await page.mouse.wheel(0, 5000);
+    await until("the end", async () => await off() <= 1);
+  }
+  await k.kill();
+}, 60000);
+
 test.concurrent("a reader the chat's end comes to isn't taken to it if it was only for a moment, or if they go on up", async () => {
   const k = await Monland.up();
   const page = await phone(k, true);

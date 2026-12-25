@@ -1,7 +1,7 @@
 import { LegendList, type LegendListRef } from "@legendapp/list/react";
 import { ArrowDownIcon } from "@phosphor-icons/react";
 import { cn } from "cn";
-import { useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type TouchEvent } from "react";
+import { useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type TouchEvent, type WheelEvent } from "react";
 import { createPortal, flushSync } from "react-dom";
 import { Cards } from "./Cards.tsx";
 import { Hint } from "./Hint.tsx";
@@ -27,6 +27,8 @@ const said = (item: Item): boolean => item.row.$ === "Msg" && item.row.kind === 
 function said_at(items: Item[], from: number): number[] {
   return items.flatMap((item, at) => (said(item) ? [from + at] : []));
 }
+
+type End = { end: number; line: string; line_at: number };
 
 function end_of(el: Element): number {
   return el.scrollHeight - el.clientHeight;
@@ -68,9 +70,13 @@ export function Timeline({ head }: { head: HTMLElement | null }): ReactNode {
   // the reader scrolled up from the end. The list alone follows its end again
   // once a scroll stops near it
   const [left, setLeft] = useState(false);
-  // where the end was as they last scrolled, how far down the last stored line
-  // then started, and which way they went
-  const aim = useRef({ end: 0, line: "", at: 0, up: false });
+  // where the end was as they last scrolled, and which way they went
+  const aim = useRef<End & { up: boolean }>({ end: 0, line: "", line_at: 0, up: false });
+  const wheel_down = useRef<{ from: number; by: number; stops: End[] }>(undefined);
+  // the ends the browser may still stop a scroll at: it scrolls what it last
+  // drew, up to two frames behind the page
+  const drawn = useRef<End[]>([]);
+  const stood = useRef(0);
   // where the end last came to them
   const met = useRef<number>(undefined);
   const bottom = useRef<HTMLDivElement>(null);
@@ -141,15 +147,19 @@ export function Timeline({ head }: { head: HTMLElement | null }): ReactNode {
   };
   const finger = useRef({ x: 0, from: 0, y: 0 });
   const start = (line: string): number | undefined => list.current?.getState().positionByKey(line);
-  const aims = () => {
+  const ends = (): End => {
     const line = chat.items.at(-1)?.key ?? "";
-    aim.current = { end: view === null ? 0 : end_of(view), line, at: start(line) ?? 0, up: false };
+    return { end: view === null ? 0 : end_of(view), line, line_at: start(line) ?? 0 };
+  };
+  const aims = () => {
+    aim.current = { ...ends(), up: false };
   };
   // where that end is now: a line above that turns out taller moves it down
-  const aimed = (): number => {
-    const { end, line, at } = aim.current;
-    return end + (start(line) ?? at) - at;
-  };
+  const aimed = ({ end, line, line_at }: End = aim.current): number => end + (start(line) ?? line_at) - line_at;
+  const draws = useEffectEvent(() => {
+    drawn.current.push(ends());
+    drawn.current.length > 1 && requestAnimationFrame(() => requestAnimationFrame(() => drawn.current.shift()));
+  });
   const pulled = (at: EventTarget) => {
     left || aims();
     aim.current.up = true;
@@ -171,10 +181,11 @@ export function Timeline({ head }: { head: HTMLElement | null }): ReactNode {
     }
     let tall = view.clientHeight;
     const watch = new ResizeObserver(() => {
+      draws();
       view.clientHeight < tall && shrunk();
       tall = view.clientHeight;
     });
-    watch.observe(view);
+    [view, ...view.children].forEach((el) => watch.observe(el));
     return () => watch.disconnect();
   }, [view]);
   const rejoins = () => {
@@ -197,14 +208,19 @@ export function Timeline({ head }: { head: HTMLElement | null }): ReactNode {
     const first = live.some(said) ? list.current?.anchorVisibleContent({ hold: false })?.key : undefined;
     streams.some((item) => item.key === first) && list.current?.anchorVisibleContent({ key: chat.items.at(-1)?.key });
   };
+  const cut_short = (at: number): boolean => {
+    const { from, by, stops } = wheel_down.current ?? { from: 0, by: 0, stops: [] };
+    return at - from < by - 1 && stops.some((end) => Math.abs(at - aimed(end)) <= 1);
+  };
   const scrolled = () => {
     const state = list.current?.getState();
     if (left && view !== null) {
       // back where the end was as they began to scroll down, as a reply can
       // grow faster than they scroll
-      const back = !aim.current.up && view.scrollTop >= aimed() - 1;
+      const back = !aim.current.up && (view.scrollTop >= aimed() - 1 || cut_short(view.scrollTop));
       back ? rejoins() : goes_on(view);
     }
+    stood.current = view?.scrollTop ?? 0;
     setAway(state?.isAtEnd === false);
     setAbove(higher() >= 0);
   };
@@ -240,6 +256,14 @@ export function Timeline({ head }: { head: HTMLElement | null }): ReactNode {
   const touched = () => {
     setHeld(false);
     aims();
+    wheel_down.current = undefined;
+  };
+  const wheels = (ev: WheelEvent) => {
+    touched();
+    if (ev.deltaY > 0) {
+      wheel_down.current = { from: stood.current, by: ev.deltaY, stops: drawn.current.filter((end) => aimed(end) > stood.current) };
+    }
+    -ev.deltaY > Math.abs(ev.deltaX) && !ev.ctrlKey && pulled(ev.target);
   };
   const lands = (ev: TouchEvent) => {
     const at = ev.touches[0];
@@ -274,7 +298,7 @@ export function Timeline({ head }: { head: HTMLElement | null }): ReactNode {
   return (
     <>
       <MessageScrollerProvider defaultScrollPosition="end" scrollEdgeThreshold={NEAR}>
-        <MessageScroller className="talk [--clear:calc(var(--head-top)+5.625rem)] in-[:has([data-slot=toast])]:[--clear:calc(var(--head-top)+10rem)] mask-[linear-gradient(transparent_var(--clear),color-mix(in_srgb,black_12%,transparent)_calc(var(--clear)+1rem),color-mix(in_srgb,black_50%,transparent)_calc(var(--clear)+2rem),black_calc(var(--clear)+3rem))]" onTouchStart={lands} onTouchMove={drags} onWheel={(ev) => { touched(); -ev.deltaY > Math.abs(ev.deltaX) && !ev.ctrlKey && pulled(ev.target); }} onPointerDown={touched} onKeyDown={touched}>
+        <MessageScroller className="talk [--clear:calc(var(--head-top)+5.625rem)] in-[:has([data-slot=toast])]:[--clear:calc(var(--head-top)+10rem)] mask-[linear-gradient(transparent_var(--clear),color-mix(in_srgb,black_12%,transparent)_calc(var(--clear)+1rem),color-mix(in_srgb,black_50%,transparent)_calc(var(--clear)+2rem),black_calc(var(--clear)+3rem))]" onTouchStart={lands} onTouchMove={drags} onWheel={wheels} onPointerDown={touched} onKeyDown={touched}>
           {/* a phone shows its scrollbar at each jump of a chat that holds its end on its own */}
           <MessageScrollerViewport ref={setView} preserveScrollOnPrepend={false} className={cn("scroll-fade-none scrollbar-auto scrollbar-gutter-auto", held && "pointer-coarse:scrollbar-none")}>
             <MessageScrollerContent className="gap-0">
