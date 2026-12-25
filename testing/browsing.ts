@@ -19,6 +19,14 @@ const SLIDER = "<h1>Are you a person?</h1><div class=captcha style='width:300px;
 
 const MOVING = "<h1>News</h1><div id=ad style='height:0;background:#eee'></div><form onsubmit='event.preventDefault()'><label>Password<input type=password name=password></label><button id=right type=button>Go on</button><button id=wrong type=button>Delete it all</button></form><script>let n=0;setInterval(()=>{ad.style.height=(n++%2?0:66)+'px'},400);right.onclick=()=>fetch('/did?tap=right');wrong.onclick=()=>fetch('/did?tap=wrong')</script>";
 
+// each step of a finger costs it what a big shop's page takes to draw again
+const HEAVY = "<style>body{height:20000px}button{position:fixed;left:24px;top:24px;width:200px;margin:0}</style><button>Say it</button><input aria-label=Note style='position:fixed;left:24px;top:100px;width:200px;margin:0'><script>"
+  + "const did=[];let y=0;const busy=()=>{const till=performance.now()+60;while(performance.now()<till);};"
+  + "addEventListener('wheel',()=>{busy();did.push('scroll')},{passive:false});"
+  + "addEventListener('mousedown',()=>did.push('down'));addEventListener('mousemove',ev=>{if(ev.buttons===1){busy();y=ev.clientY;did.push('move')}});addEventListener('mouseup',()=>did.push('up at '+Math.round(y)));"
+  + "addEventListener('keydown',ev=>did.push(ev.key));"
+  + "document.querySelector('button').onclick=()=>fetch('/did?tap='+encodeURIComponent(scrollY+' '+did.splice(0).join()))</script>";
+
 const STORE = "<style>.off{display:none}</style><header><p>Skip to the content</p><nav>" + Array.from({ length: 40 }, (_, k) => "<a href=#d" + k + ">Department " + k + "</a><br>").join("") + "</nav></header>"
   + "<aside>" + Array.from({ length: 40 }, (_, k) => "<label><input type=checkbox>Brand " + k + "</label>").join("") + "</aside>"
   + "<main><p id=chosen></p><button id=sort>Cheapest first</button><button id=turn>Turn around</button><button id=next>Page 2</button><p id=state></p><ul id=list>" + [1, 2, 3].map((k) => "<li>Lamp " + k + "</li>").join("") + "</ul>" + "<p class=clock></p>".repeat(4) + "<div id=block style='cursor:pointer' onclick='1'>All of the talk <a href=#talk>Talk (25)</a> and much more talk around it</div><ul><li>Our talk of the week <button><svg width=20 height=20></svg></button></li></ul></main>"
@@ -210,6 +218,7 @@ export function pages() {
           return PAGE("Slow", "<h1>At last</h1>");
         case "/told": return PAGE("Told", "<h1>You wrote " + Bun.escapeHTML(decodeURIComponent(url.search.slice(1))) + "</h1>");
         case "/demo": return PAGE("Demo", "<form><label>Password<input type=password value=demo></label><button>Go on</button></form>");
+        case "/heavy": return PAGE("Heavy", HEAVY);
         case "/scrolls": return PAGE("Scrolls", "<div style='height:2500px'></div><form><label>Password<input type=password></label></form><script>onscroll=()=>{onscroll=null;alert('Welcome')}</script>");
         case "/twice": return PAGE("Twice", "<form onsubmit=\"event.preventDefault();confirm('Sure?')||alert('Cancelled')\"><label>Password<input type=password></label><button>Go on</button></form>");
         case "/prompts": return PAGE("Prompts", "<button onclick=\"state.textContent='it is '+prompt('Your name?','Ann')\">Ask</button><button onclick=\"print();state.textContent='printed'\">Print</button><p id=state></p>");

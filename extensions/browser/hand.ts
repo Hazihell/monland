@@ -21,6 +21,8 @@ type Picture = { session: string; region: Rect; at: number };
 
 type Drawn = { data: string; at: number; region: Rect; ack: () => void };
 
+type Step = { n: number; input: Input; last: Input; starts_drag: boolean; began: boolean };
+
 const LOOK_MS = 100;
 const UNSEEN_MS = 1000;
 const WATCHED_MS = 30e3;
@@ -34,6 +36,7 @@ const FRAMES_KEPT = 1000;
 const ANSWERS_MS = 1000;
 const DID_KEPT = 500;
 const MOVE_MS = 200;
+const SAME_PLACE = 0.02;
 
 const CODE = /^([a-z]{1,3}[- ]?)?\d([- ]?\d){4,9}$/i;
 
@@ -68,6 +71,31 @@ function region_for({ x, y, w, h }: Rect, view: { w: number; h: number }): Rect 
   return { x: inside_of(x + w / 2 - wide / 2, wide, view.w), y: inside_of(h > view.h ? y : y + h / 2 - tall / 2, tall, view.h), w: Math.round(wide), h: Math.round(tall) };
 }
 
+function near(a: Point, b: Point): boolean {
+  return Math.hypot(a.x - b.x, a.y - b.y) < SAME_PLACE;
+}
+
+function joined(step: Step, n: number, input: Input): boolean {
+  const { input: was, last } = step;
+  if (step.began) {
+    return false;
+  }
+  if (was.$ === "drag" && was.at === "move" && input.$ === "drag" && input.at === "move" && !step.starts_drag) {
+    [step.n, step.input] = [n, input];
+    return true;
+  }
+  if (was.$ !== "scroll" || last.$ !== "scroll" || input.$ !== "scroll") {
+    return false;
+  }
+  const goes_on = near(last, input) || near(last, { x: input.x + input.dx, y: input.y + input.dy });
+  const turns_back = was.dx * input.dx + was.dy * input.dy < 0;
+  if (!goes_on || turns_back) {
+    return false;
+  }
+  [step.input, step.last] = [{ ...was, dx: was.dx + input.dx, dy: was.dy + input.dy }, input];
+  return true;
+}
+
 export class Hand {
   private readonly key = "page-" + ++cards;
   private readonly since = Date.now();
@@ -100,6 +128,8 @@ export class Hand {
   private watched = 0;
 
   private inputs: Promise<unknown> = Promise.resolve();
+  private step: Step | null = null;
+  private just_scrolled = false;
   private drag: { by: Point; from: string | undefined } | null = null;
   private run: Run = { id: undefined, lost: false };
   private user_at: Focused | null = null;
@@ -423,12 +453,19 @@ export class Hand {
 
   input(n: number, inputs: Input[]): void {
     this.watched = Date.now();
-    this.inputs = this.inputs.then(async () => {
-      for (const input of inputs) {
-        await this.did(n, input);
+    for (const input of inputs) {
+      const was = this.step;
+      if (was !== null && joined(was, n, input)) {
+        continue;
       }
-      this.wake();
-    }).catch((err: unknown) => this.over || log("an input failed: " + String(err)));
+      const step: Step = { n, input, last: input, starts_drag: was?.input.$ === "drag" && was.input.at === "down", began: false };
+      this.step = step;
+      this.inputs = this.inputs.then(async () => {
+        step.began = true;
+        await this.did(step.n, step.input);
+        this.wake();
+      }).catch((err: unknown) => this.over || log("an input failed: " + String(err)));
+    }
   }
 
   private does(): void {
@@ -462,6 +499,7 @@ export class Hand {
     if (input.$ === "scroll") {
       const { x, y, w, h } = this.region ?? { x: 0, y: 0, ...this.view };
       await mouse("mouseWheel", { x: x + input.x * w, y: y + input.y * h }, { button: "none", deltaX: input.dx * w, deltaY: input.dy * h });
+      this.just_scrolled = true;
       return;
     }
     this.does();
@@ -500,6 +538,9 @@ export class Hand {
     if (tab === null || top === undefined) {
       return null;
     }
+    const { just_scrolled } = this;
+    this.just_scrolled = false;
+    just_scrolled && await inside(top, "scrolled");
     const hit = await inside(top, "where_now", at, region.x + x * region.w, region.y + y * region.h);
     if (hit === null || !hit.frame) {
       return hit;
@@ -509,6 +550,7 @@ export class Hand {
     if (inner === undefined) {
       return hit;
     }
+    just_scrolled && await inside(inner.frame, "scrolled");
     const deep = await inside(inner.frame, "where_now", at, hit.x - inner.rect.x, hit.y - inner.rect.y);
     return deep === null ? null : { x: deep.x + inner.rect.x, y: deep.y + inner.rect.y };
   }
