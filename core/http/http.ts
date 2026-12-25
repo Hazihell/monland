@@ -1,6 +1,7 @@
 import type { ServerWebSocket } from "bun";
 import { z } from "zod";
 import { Owner } from "../auth/auth.ts";
+import { Locale } from "../locale/locale.ts";
 import type { Tools } from "../tools/tools.ts";
 import { FRAME, PING, QUIT, TICK, WIRE } from "../../protocol/app.ts";
 import { err_why } from "../../lib/err.ts";
@@ -107,6 +108,12 @@ export function serve(port: number, tools: Tools, routes: Route[], links: Links)
   }, PING / 2);
 }
 
+// a browser sends the cookie to every port of a host, and not every one says sec-fetch-site as it opens a socket
+function other_port(req: Request): boolean {
+  const [from, host] = [URL.parse(req.headers.get("origin") ?? ""), req.headers.get("host") ?? ""];
+  return from !== null && from.host !== host && from.hostname === URL.parse("http://" + host)?.hostname;
+}
+
 async function http(req: Request, server: Bun.Server<Sock["data"]>, tools: Tools, routes: Route[], links: Links): Promise<Response | undefined> {
   const p = new URL(req.url).pathname;
   const away = /^(cross|same)-site$/.test(req.headers.get("sec-fetch-site") ?? "");
@@ -129,13 +136,20 @@ async function http(req: Request, server: Bun.Server<Sock["data"]>, tools: Tools
       return new Response("sign in first", { status: 401 });
     }
     if (p === "/ws") {
+      if (other_port(req)) {
+        return new Response("not from another port", { status: 403 });
+      }
       const q    = new URL(req.url).searchParams;
       const link = { login: Owner.login_of(req), wire: q.get("wire") };
       const host = q.get("device");
       const data: Sock["data"] = host === null
         ? { ...link, $: "page", mon: q.get("mon") ?? "", seen: new Set(), active: 0 }
         : { ...link, $: "device", tab: q.get("tab") ?? "", host, device: null, work: q.get("work") ?? "~/.monland/work", scratch: q.get("scratch"), shell: q.get("shell") === "PowerShell" ? "PowerShell" : null, joined: Date.now() };
-      return server.upgrade(req, { data }) ? undefined : new Response("upgrade failed", { status: 400 });
+      if (!server.upgrade(req, { data })) {
+        return new Response("upgrade failed", { status: 400 });
+      }
+      host === null && Locale.told(q.get("languages"), q.get("zone"));
+      return undefined;
     }
     return route === undefined ? new Response("not found", { status: 404 }) : await route.run(req, p, tools);
   } catch (err) {

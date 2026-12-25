@@ -67,6 +67,7 @@ for await (const line of console) {
     case "hello":
       settings = msg.settings;
       fs.appendFileSync("starts", process.pid + "\n");
+      fs.appendFileSync("user", JSON.stringify(msg.user) + "\n");
       send({ $: "ready" });
       if (settings.watcher) {
         send({ $: "tell", id: "watch", mon: String(settings.watcher) as MonId, text: "background work of " + process.pid });
@@ -75,6 +76,7 @@ for await (const line of console) {
     case "settings":
       settings = msg.settings;
       fs.writeFileSync("saved", JSON.stringify(msg.saved));
+      fs.appendFileSync("user", JSON.stringify(msg.user) + "\n");
       console.error("told of " + JSON.stringify(settings.token));
       break;
     case "call":

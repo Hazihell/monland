@@ -1,8 +1,8 @@
 import type { Card, Input } from "../../protocol/extension.ts";
 import { known, press } from "./keys.ts";
 import { Passwords } from "./passwords.ts";
-import { brief, hide, hide_code, masked, URL_MOST } from "./secrets.ts";
-import { cast, fit, frames_of, has, inside, keep_signed_in, key_in, look, placed, remember, send, top_of, unbind, type Frame, type Look, type Owner, type Placed } from "./tabs.ts";
+import { brief, hide, hide_code, keep_typed, masked, URL_MOST } from "./secrets.ts";
+import { cast, fit, frames_of, has, inside, keep_signed_in, key_in, look, mon_types, placed, remember, send, top_of, unbind, type Frame, type Look, type Owner, type Placed } from "./tabs.ts";
 import { Watch } from "./watch.ts";
 import { log, request, send as say } from "./wire.ts";
 import type { Focus, Kind, Point, Rect } from "./world.ts";
@@ -128,6 +128,7 @@ export class Hand {
   async open(): Promise<string | null> {
     unbind(this.owner);
     this.owner.watch?.end();
+    this.owner.tab !== null && void mon_types(this.owner.tab);
     const no = await this.look().catch(String);
     if (no !== null) {
       await this.end();
@@ -520,7 +521,7 @@ export class Hand {
   private async focus(): Promise<Focused | null> {
     const { tab } = this.owner;
     const all = await Promise.all((tab === null ? [] : frames_of(tab)).map(async (frame) => {
-      const into = await inside(frame, "typed_in").catch(() => null);
+      const into = await inside(frame, "typed_in", "user").catch(() => null);
       return into === null ? null : { ...into, key: key_in(frame, into.key), frame };
     }));
     const into = all.find((x) => x !== null) ?? null;
@@ -692,7 +693,10 @@ export class Hand {
     if (field?.one_letter === true) {
       this.code_typed = typed(this.code_typed);
     } else if (field !== undefined) {
-      this.typed(field, typed(this.drafts.get(field.key)?.value ?? field.value));
+      const was = this.drafts.get(field.key)?.value ?? field.value;
+      const now = typed(was);
+      now !== was && keep_typed(field.page, field.label, now);
+      this.typed(field, now);
     } else if (focused?.secret !== false) {
       this.typed_nowhere = typed(this.typed_nowhere);
     }
@@ -746,6 +750,7 @@ export class Hand {
     this.wake();
     this.settle();
     this.question?.answer(false);
+    this.owner.tab !== null && void mon_types(this.owner.tab);
     this.owner.hand = null;
     this.owner.at = Date.now();
     this.owner.where = "";

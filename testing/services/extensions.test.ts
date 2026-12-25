@@ -4,6 +4,7 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import { Owner } from "../../core/auth/auth.ts";
 import { Extensions } from "../../core/extensions/extensions.ts";
+import { Locale } from "../../core/locale/locale.ts";
 import { Memory } from "../../core/memory/memory.ts";
 import { Push } from "../../core/push/push.ts";
 import { Team } from "../../core/team/team.ts";
@@ -167,6 +168,21 @@ test("an extension of another protocol version is refused, at install and at an 
   expect((await call("moved__echo", { text: "still" })).text).toStartWith("echo | still");
   expect(pids(DIR, "moved")).toHaveLength(1);
   expect((await rows()).map((r) => r.id)).not.toContain("newer");
+});
+
+test("an extension is told the user's languages and time zone as the device they last opened the app on has them, at once and when it starts", async () => {
+  await installed("local");
+  const told = () => kept(DIR, "local", "user").split("\n").filter(Boolean).map(parsed);
+  Locale.told("de-ch,de", "Asia/Tokyo");
+  await until("the new ones", () => told().length === 2);
+  Locale.told("de-CH,de", "Asia/Tokyo");
+  Locale.told("--no-sandbox", "Asia/Tokyo");
+  Locale.told("fr", "../../etc/passwd");
+  Locale.told(null, null);
+  await post("/api/extensions/local", { do: "off" });
+  await post("/api/extensions/local", { do: "on" });
+  await until("it started again", () => told().length === 3);
+  expect(told().slice(1)).toEqual([{ languages: ["de-CH", "de"], zone: "Asia/Tokyo" }, { languages: ["de-CH", "de"], zone: "Asia/Tokyo" }]);
 });
 
 test("an update runs the repo's newest commit with the settings and data it had", async () => {

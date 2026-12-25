@@ -241,9 +241,9 @@ export class Monland {
     return { status: res.status, json: json as Json };
   }
 
-  link(more = ""): WebSocket {
+  link(more = "", headers: Record<string, string> = {}): WebSocket {
     const wire = /WIRE = (\d+)/.exec(fs.readFileSync(path.join(this.root, "protocol/app.ts"), "utf8"))?.[1] ?? "";
-    return new WebSocket(this.url.replace("http", "ws") + "/ws?wire=" + wire + more, { headers: { cookie: this.cookie } } as unknown as string[]);
+    return new WebSocket(this.url.replace("http", "ws") + "/ws?wire=" + wire + more, { headers: { cookie: this.cookie, ...headers } } as unknown as string[]);
   }
 
   // the mon's chat state as the app is told it as it opens

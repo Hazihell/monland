@@ -46,8 +46,8 @@ Answer `ping` while a call works: don't await a long call in that loop.
 
 Monland sends (ignore what you don't know):
 
-- `hello { protocol, data, settings, saved }`: first. data is your own folder, where you start; keep your files there. What is large or changes all the time goes in `nobackup/` in it, which Monland's update leaves out of its backup. saved: the names of the secrets you keep.
-- `settings { settings, saved }`: the user changed them, or removed a saved secret.
+- `hello { protocol, data, settings, saved, user }`: first. data is your own folder, where you start; keep your files there. What is large or changes all the time goes in `nobackup/` in it, which Monland's update leaves out of its backup. saved: the names of the secrets you keep. user: `{ languages, zone }`, the user's languages, the best first (none if not known), and time zone, by the device they last opened Monland on.
+- `settings { settings, saved, user }`: the user changed them, removed a saved secret, or has another language or time zone.
 - `call { id, tool, input, mon, submon?, folders }`, answered with `result`; folders: the mon's own on this computer, its scratch folder, which its submons share, and the files of its chat; `cancel { id }`: that call is off.
 - `act { card, action, values }`: a button on a card was pressed. `next { card }`: someone waits for its live picture, newer than the last you sent: send one `frame` as soon as there is one. `input { card, n, inputs }`: what the user did on frame n, in order; drop it if the page has moved since.
 - `answer { id, ok, value?, why? }`: to a request of yours.

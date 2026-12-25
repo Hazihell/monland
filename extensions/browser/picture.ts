@@ -1,5 +1,5 @@
 import { LEAST, masked } from "./secrets.ts";
-import { alone, dots, drawn, look, secrets_in, send, type Look, type Owner, type Placed, type Tab } from "./tabs.ts";
+import { alone, dots, drawn, look, secrets_in, send, type Look, type Owner, type Tab } from "./tabs.ts";
 import type { Rect } from "./world.ts";
 
 const HIGH_MOST = 8000;
@@ -9,7 +9,7 @@ const WIDER = 2;
 
 type Picture = { data: string; cut: number | null; covered: boolean };
 
-function boxes({ scroll }: Look, readable: Placed[]): Rect[] {
+function boxes({ scroll }: Look, readable: Array<{ rect: Rect }>): Rect[] {
   return readable.map(({ rect: { x, y, w, h } }) => ({ x: x + scroll.x - WIDER, y: y + scroll.y - WIDER, w: w + 2 * WIDER, h: h + 2 * WIDER }));
 }
 
@@ -19,7 +19,8 @@ async function to_cover(tab: Tab): Promise<Rect[] | null> {
     return null;
   }
   const readable = seen.fields.filter((f) => f.secret && f.readable && f.value !== "");
-  const [covers, own] = [boxes(seen, readable), secrets_in(seen)];
+  const typed = seen.typed.filter((t) => t.readable && Number.isFinite(t.rect.x));
+  const [covers, own] = [boxes(seen, [...readable, ...typed]), secrets_in(seen)];
   const texts = await drawn(tab, covers);
   const too_short_to_find = secrets_in({ fields: readable }).some((x) => x.length > 0 && x.length < LEAST);
   return too_short_to_find || [...texts, ...texts.map((text) => text.replace(/\D/g, ""))].some((text) => masked(text, own) !== text) ? null : covers;

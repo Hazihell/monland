@@ -38,7 +38,7 @@ export async function click(owner: Owner, tab: Tab, to: Point): Promise<void> {
 }
 
 async function focus(tab: Tab, writes: boolean): Promise<{ session: string | undefined; field: Placed | undefined }> {
-  const all = await Promise.all(frames_of(tab).map(async (frame) => ({ session: frame.session, into: await inside(frame, "typed_in").catch(() => null) })));
+  const all = await Promise.all(frames_of(tab).map(async (frame) => ({ session: frame.session, into: await inside(frame, "typed_in", "mon").catch(() => null) })));
   const field = (await look(tab))?.fields.find((f) => f.focused);
   if (writes && field?.secret === true) {
     throw new Error("needs_user: that field is for a password or a code, which are the user's to type. Call hand_over, or sign_in for a saved password.");

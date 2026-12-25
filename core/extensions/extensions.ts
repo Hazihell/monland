@@ -5,6 +5,7 @@ import { z } from "zod";
 import { Owner } from "../auth/auth.ts";
 import { DeviceTools } from "../devices/devices.ts";
 import { body, posted, type Route } from "../http/http.ts";
+import { Locale } from "../locale/locale.ts";
 import { Memory } from "../memory/memory.ts";
 import { tool_def, Tools, type ToolDef } from "../tools/tools.ts";
 import { Vault } from "../vault/vault.ts";
@@ -70,6 +71,7 @@ export namespace Extensions {
 
   export async function boot(tools: Tools): Promise<void> {
     VAULT = Vault.on();
+    Locale.on_change(() => ALL.forEach((p) => void tell_settings(p)));
     for (const ext of await Store.all()) {
       Programs.end_left(ext);
       ALL.set(ext.id, made(tools, ext));
@@ -429,7 +431,7 @@ function reset_vault(): Promise<void> {
 
 async function tell_settings(p: Program): Promise<void> {
   try {
-    Programs.tell(p, { $: "settings", settings: await settings(p.ext), saved: Object.keys(p.ext.state.saved) });
+    Programs.tell(p, { $: "settings", settings: await settings(p.ext), saved: Object.keys(p.ext.state.saved), user: Locale.now() });
   } catch (err) {
     console.error("monland: extension " + p.ext.id + " wasn't told its settings: " + err_why(err));
   }

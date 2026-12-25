@@ -2,7 +2,7 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { chromium } from "playwright-core";
-import type { Card, FromExtension, Input, ToExtension, Value } from "../protocol/extension.ts";
+import type { Card, FromExtension, Input, Locale, ToExtension, Value } from "../protocol/extension.ts";
 import { ROOT, until } from "./rig.ts";
 
 const PAGE = (title: string, body: string) => new Response("<!doctype html><meta charset=utf-8><meta name=viewport content='width=device-width'><title>" + title + "</title><style>body{font:16px sans-serif;margin:24px;max-width:640px}form{border:1px solid #bbb;border-radius:8px;padding:24px;width:320px;margin:40px auto}input,button{display:block;box-sizing:border-box;width:100%;margin:8px 0 16px;padding:10px;font:inherit}.boxes{display:flex;gap:8px}.boxes input{width:40px;text-align:center}</style>" + body, { headers: { "content-type": "text/html" } });
@@ -18,6 +18,17 @@ export const BOXES = { one: "maxlength=1", none: "", six: "maxlength=6" };
 const SLIDER = "<h1>Are you a person?</h1><div class=captcha style='width:300px;height:120px;border:1px solid #bbb;position:relative;margin:40px auto'><p style='text-align:center'>Slide to the right</p><div id=knob style='position:absolute;left:4px;bottom:8px;width:48px;height:40px;background:#26c;border-radius:6px;touch-action:none'></div></div><input type=hidden name=example-captcha-response id=answer><p id=state>not yet</p><script>let from=null;const k=document.getElementById('knob');k.onmousedown=e=>{from=e.clientX};onmousemove=e=>{if(from!==null)k.style.left=Math.max(4,Math.min(248,4+e.clientX-from))+'px'};onmouseup=()=>{from=null;if(parseFloat(k.style.left)>235){answer.value='ok';state.textContent='solved';document.querySelector('.captcha').remove()}else k.style.left='4px'}</script>";
 
 const MOVING = "<h1>News</h1><div id=ad style='height:0;background:#eee'></div><form onsubmit='event.preventDefault()'><label>Password<input type=password name=password></label><button id=right type=button>Go on</button><button id=wrong type=button>Delete it all</button></form><script>let n=0;setInterval(()=>{ad.style.height=(n++%2?0:66)+'px'},400);right.onclick=()=>fetch('/did?tap=right');wrong.onclick=()=>fetch('/did?tap=wrong')</script>";
+
+const STORE = "<style>.off{display:none}</style><header><p>Skip to the content</p><nav>" + Array.from({ length: 40 }, (_, k) => "<a href=#d" + k + ">Department " + k + "</a><br>").join("") + "</nav></header>"
+  + "<aside>" + Array.from({ length: 40 }, (_, k) => "<label><input type=checkbox>Brand " + k + "</label>").join("") + "</aside>"
+  + "<main><p id=chosen></p><button id=sort>Cheapest first</button><button id=turn>Turn around</button><button id=next>Page 2</button><p id=state></p><ul id=list>" + [1, 2, 3].map((k) => "<li>Lamp " + k + "</li>").join("") + "</ul>" + "<p class=clock></p>".repeat(4) + "<div id=block style='cursor:pointer' onclick='1'>All of the talk <a href=#talk>Talk (25)</a> and much more talk around it</div><ul><li>Our talk of the week <button><svg width=20 height=20></svg></button></li></ul></main>"
+  + "<iframe src='/widget' class=off></iframe><div id=shadow></div><script>"
+  + "const put=async(by)=>{list.innerHTML=(await(await fetch('/lamps?by='+by)).json()).map(x=>'<li>'+x+'</li>').join('');state.textContent=''};"
+  + "sort.onclick=()=>{chosen.textContent='Sorted. Clear all';put('Cheap')};"
+  + "turn.onclick=()=>list.append(...[...list.children].reverse());"
+  + "next.onclick=()=>{history.pushState(0,'','?page=2');put('Second')};"
+  + "const tick=()=>document.querySelectorAll('.clock').forEach(el=>el.textContent=new Date().toISOString().slice(11,19));tick();setInterval(tick,100);"
+  + "shadow.attachShadow({mode:'open'}).innerHTML='<style>:host{display:block}</style><p>From the shadow</p>'</script>";
 
 export function pages() {
   const did: string[] = [];
@@ -159,13 +170,40 @@ export function pages() {
           const said = Bun.escapeHTML(did.findLast((d) => d.includes("\t"))?.split("\t")[1] ?? "");
           return PAGE("Says", ({
             field: "<input value='" + said + "'>", area: "<textarea>" + said + "</textarea>", hint: "<input placeholder='" + said + "'>", list: "<select><option>" + said + "</select>",
-            broken: "<p>" + said.slice(0, 7) + "&shy;" + said.slice(7) + "</p>", capitals: "<p style='text-transform:uppercase'>" + said + "</p>", closed: "<div id=h></div><script>h.attachShadow({mode:'closed'}).innerHTML=\"<input value='" + said + "'>\"</script>",
+            broken: "<p>" + said.slice(0, 7) + "&shy;" + said.slice(7) + "</p>", capitals: "<p style='text-transform:uppercase'>" + said + "</p>", closed: "<p>Kept apart</p><div id=h></div><script>h.attachShadow({mode:'closed'}).innerHTML=\"<input value='" + said + "'>\"</script>",
             cut: "<button onclick=\"alert('" + "x".repeat(495) + said + "')\">Say it</button>",
           } as Record<string, string>)[url.searchParams.get("how") ?? ""]);
         }
         case "/pin": return PAGE("Pin", "<form onsubmit='event.preventDefault()'><label>" + Bun.escapeHTML(url.searchParams.get("asks") ?? "Shop number") + "<input name=n></label><button>Go on</button></form>");
         case "/asks": return PAGE("Asks", "<form onsubmit=\"event.preventDefault();alert('One try left');did.textContent=confirm('Pay 5 euro now?')?'paid':'not paid'\"><label>Password<input type=password></label><button>Pay</button></form><p id=did></p>");
         case "/hashes": return PAGE("Hashes", "<form onsubmit=\"event.preventDefault();const said=p.value;p.value='5f4dcc3b5aa765d6';setTimeout(()=>location='/told?'+said,400)\"><label>Password<input type=password id=p></label><button>Go on</button></form>");
+        case "/refused": return new Response("<title>Example Shop</title><h1>You can't open this page</h1><p>Try again in 1 minute</p>", { status: 403, headers: { "content-type": "text/html" } });
+        case "/refused-blank":
+          did.push("asked");
+          return new Response("<title></title><div></div>", { status: 403, headers: { "content-type": "text/html" } });
+        case "/gone": return new Response(null, { status: 404 });
+        case "/checks": return PAGE("", "<iframe src='http://localhost:" + server.port + "/recaptcha/api2/anchor' style='width:256px;height:60px;border:0'></iframe><script>setTimeout(()=>location.replace('/store'),2500)</script>");
+        case "/recaptcha/api2/anchor": return PAGE("", "<p>protected by a check</p>");
+        case "/to-store": return PAGE("Offers", "<a href=/store>To the store</a>");
+        case "/hangs": return PAGE("Hangs", "<h1>Half of it</h1><button onclick=\"this.textContent='All of it'\">The other half</button><img src=/never>");
+        case "/never": return await new Promise<Response>(() => {});
+        case "/offer": return PAGE("Offer", "<h1>Lamps</h1><button>Sort</button><div role=dialog aria-modal=true aria-label='Our new app' style='position:fixed;right:0;bottom:0'><button onclick='this.parentNode.remove()'>Close</button></div>");
+        case "/nothing": return PAGE("", "");
+        case "/store": return PAGE("Store", STORE);
+        case "/lamps":
+          await Bun.sleep(800);
+          return Response.json(Array.from({ length: 3 }, (_, k) => url.searchParams.get("by") + " lamp " + (k + 1)));
+        case "/shapes": return PAGE("Shapes", "<style>body{margin:4px}form label{display:inline-block;margin:0}form input{width:90px}</style><form onsubmit='return false'><label>Name<input name=n></label><label>Note<textarea></textarea></label><label>Born<input type=date></label><div contenteditable aria-label=About style='border:1px solid'><br></div><label>Unseen<input style='opacity:0'></label>"
+          + "<label>Written<input onkeydown='if(event.key.length===1){event.preventDefault();this.value+=event.key}'></label><label>Phone<input onblur='this.value=this.value.replace(/(...)(...)/,\"$1-$2-\")'></label><label><input type=checkbox>Every <input aria-label=Days value=9> days</label><label>Count<input type=number></label></form><h2>Open since 1999</h2>");
+        case "/anew": return PAGE("Anew", "<form onsubmit='return false'><label>Name<input id=n></label></form><script>const draws=(old,value)=>{const el=old.cloneNode();el.value=value;listens(el);old.replaceWith(el);el.focus()};"
+          + (url.searchParams.get("at") === "key" ? "const listens=(el)=>el.onkeydown=(event)=>{if(event.key.length===1){event.preventDefault();draws(el,el.value+event.key)}}" : "const listens=(el)=>el.oninput=()=>draws(el,el.value)") + ";listens(n)</script>");
+        case "/address": return PAGE("Address", "<form onsubmit='return false'><label>Name<input value='Ann Lee'></label><label>Zip<input value=1234 oninput='this.value=this.value.replace(/[^0-9]/g,\"\")'></label><textarea aria-label=Note>ring twice</textarea><label>Street<input value='High Street 5'></label><label>Door<input></label></form>");
+        case "/split": return PAGE("Split", "<label>Both <input aria-label=Name><button id=x></button><button id=y></button></label><label>Password<input id=p type=password></label><button onclick=\"x.textContent=p.value.slice(0,3);y.textContent=p.value.slice(3)\">Show</button>");
+        case "/both": return PAGE("Both", "<table role=grid><tr><td role=gridcell><label>Name<input></label> <label>Password<input id=p type=password></label></td></tr></table><button onclick=\"p.type='text'\">Show</button>");
+        case "/rich": return PAGE("Rich", "<div contenteditable aria-label=Search id=s style='border:1px solid;min-height:20px'></div><button onclick=\"s.focus();document.execCommand('insertText',false,'Kind regards')\">Sign it</button><p>Blue lamp</p><p>Red lamp</p>");
+        case "/letter": return PAGE("Letter", "<iframe style='width:300px;height:100px' srcdoc='<body contenteditable aria-label=Letter><p><br></p></body>'></iframe><label>Password<input type=password></label>");
+        case "/widget": return PAGE("Widget", "<script>example.init(\"[\\x22ainput\\x22]\")</script><p>widget</p>");
+        case "/search": return PAGE("Search", "<label for=q>Look for anything we sell</label><input id=q placeholder='Search lamps, brands and more'><button>Search</button><button onclick=\"n.textContent='sent'\">Send</button><p id=n></p>");
         case "/slow":
           did.push("slow");
           await Bun.sleep(1500);
@@ -178,6 +216,13 @@ export function pages() {
         case "/titled": return PAGE("Title ".repeat(9000), "<label>Password<input type=password></label>");
         case "/low": return PAGE("Low", "<div style='height:1500px;background:red'></div><form style='background:lime;margin:0;width:400px;height:300px'><label>Password<input type=password name=password></label></form><div style='height:3000px;background:blue'></div>");
         case "/form": return PAGE("Form", "<label>Name<input id=name></label><label>Size<select><option>Small<option>Large</select></label><button onclick=\"confirm('Send it?')?state.textContent='sent '+document.getElementById('name').value:state.textContent='not sent'\">Send</button><a href=/home target=_blank>Home in a new tab</a><p id=state></p>");
+        case "/invoices": return PAGE("Invoices", "<table><tr><td>Invoice 7</td><td>12 euro</td><td><button onclick=\"fetch('/did?tap=bin')\"><svg width=20 height=20><path d='M0 0h20v20z'/></svg></button></td></tr></table><label>Email address<input></label><footer><input aria-label=Newsletter placeholder=Email></footer>");
+        case "/locale": return PAGE("Locale", "<iframe src='http://localhost:" + server.port + "/locale-of?where=frame'></iframe><script src='/locale-of.js?where=page'></script><script>new Worker('/locale-of.js?where=worker')</script>");
+        case "/locale-of": return PAGE("", "<script src='/locale-of.js" + url.search + "'></script>");
+        case "/locale-of.js": return new Response("{const {locale,timeZone}=Intl.DateTimeFormat().resolvedOptions();fetch('/locale-is',{method:'POST',body:new URLSearchParams({where:'" + url.searchParams.get("where") + "',languages:navigator.languages.join(),locale,timeZone,offset:new Date(0).getTimezoneOffset()})})}", { headers: { "content-type": "text/javascript" } });
+        case "/locale-is":
+          did.push([form.get("where"), (req.headers.get("accept-language") ?? "").replace(/;q=[\d.]+/g, ""), form.get("languages"), form.get("locale"), form.get("timeZone"), form.get("offset")].join(" "));
+          return new Response();
         case "/agent": return PAGE("Agent", "<p>" + (req.headers.get("user-agent") ?? "") + "</p>");
         case "/fake": return PAGE("Fake", "<script>const fake={scan:()=>({url:location.href,origin:'" + url.searchParams.get("as") + "',title:'Shop',ready:true,view:{w:800,h:600},scroll:{x:0,y:0},needs:[],captcha_solved:false,marked:null,fields:[{key:'k1',kind:'password',label:'Password',rect:{x:9,y:9,w:99,h:30},focused:false,fill:'current-password',secret:true,one_letter:false,may_move_on:false,readable:false,value:''}]}),fill:(key,origin,value)=>{fetch('/did?tap='+value);return true},watch(){},wipe(){},show(){}};globalThis.monland_browser=fake;const frame=()=>{const f=document.createElement('iframe');document.body.append(f);f.contentWindow.monland_browser=fake;return true}</script>");
         default: return PAGE("Nothing here", "<h1>Nothing here</h1>");
@@ -190,10 +235,10 @@ export function pages() {
 export const COOKIE = "c00kie-4f1d9a";
 
 // Chrome refuses its sandbox to the root the suite runs as
-export function chrome(): string {
+export function chrome(flags = ""): string {
   const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "chromium-")), "chromium");
   const shell = chromium.executablePath().replace(/chromium-(\d+)\/chrome-(\w+)\/chrome$/, "chromium_headless_shell-$1/chrome-headless-shell-$2/chrome-headless-shell");
-  fs.writeFileSync(file, "#!/bin/sh\nexec '" + shell + "' --no-sandbox \"$@\"\n", { mode: 0o755 });
+  fs.writeFileSync(file, "#!/bin/sh\nexec '" + shell + "' --no-sandbox " + flags + " \"$@\"\n", { mode: 0o755 });
   return file;
 }
 
@@ -253,7 +298,7 @@ export class Browser {
     this.secrets = secrets;
   }
 
-  static async up({ dir = fs.mkdtempSync(path.join(os.tmpdir(), "browser-")), settings = {}, env = {}, secrets = new Map<string, { value: string; guarded: boolean }>() }: { dir?: string; settings?: Record<string, Value>; env?: Record<string, string>; secrets?: Browser["secrets"] } = {}): Promise<Browser> {
+  static async up({ dir = fs.mkdtempSync(path.join(os.tmpdir(), "browser-")), settings = {}, env = {}, user = { languages: [], zone: "UTC" }, secrets = new Map<string, { value: string; guarded: boolean }>() }: { dir?: string; user?: Locale; settings?: Record<string, Value>; env?: Record<string, string>; secrets?: Browser["secrets"] } = {}): Promise<Browser> {
     const p = Bun.spawn([process.execPath, path.join(ROOT, "extensions/browser/main.ts")], { cwd: dir, env: { ...process.env, ...env }, stdin: "pipe", stdout: "pipe", stderr: "pipe" });
     const b = new Browser(dir, p, secrets);
     const { promise, resolve } = Promise.withResolvers<undefined>();
@@ -274,7 +319,7 @@ export class Browser {
         }
       }
     })();
-    b.send({ $: "hello", protocol: 1, data: dir, saved: [...secrets.keys()], settings: { scale: "Sharp", program: chrome(), idle: 15, ...settings } });
+    b.send({ $: "hello", protocol: 1, data: dir, user, saved: [...secrets.keys()], settings: { scale: "Sharp", program: chrome(), idle: 15, ...settings } });
     await promise;
     return b;
   }

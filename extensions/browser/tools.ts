@@ -1,5 +1,5 @@
 import * as path from "node:path";
-import type { ToExtension } from "../../protocol/extension.ts";
+import type { Locale, ToExtension } from "../../protocol/extension.ts";
 import { program } from "./chrome.ts";
 import * as ByHand from "./by_hand.ts";
 import { asked } from "./copy.ts";
@@ -7,11 +7,11 @@ import { Download } from "./download.ts";
 import { Downloads, to_upload } from "./files.ts";
 import { errors } from "./errors.ts";
 import { Hand, type Until } from "./hand.ts";
-import { after, news, shown, type Shown } from "./news.ts";
+import { after, news, shown, state, type Shown } from "./news.ts";
 import { Passwords } from "./passwords.ts";
 import { picture } from "./picture.ts";
 import { brief, masked, URL_MOST } from "./secrets.ts";
-import { agent, browser, close, fit, go, in_turn, inside, keep_signed_in, look, new_tab, owner_of, owners, remember, secrets_in, send, settled, takes_files, top_of, unbind, type Look, type Owner } from "./tabs.ts";
+import { agent, browser, close, fit, go, in_turn, inside, keep_signed_in, look, mon_types, new_tab, owner_of, owners, remember, secrets_in, send, settled, takes_files, top_of, unbind, type Look, type Owner } from "./tabs.ts";
 import { box_of, listed, picked, raw, said_of, snapshot, things, Unclear, with_words, type Thing } from "./things.ts";
 import { Watch } from "./watch.ts";
 import { log, request } from "./wire.ts";
@@ -45,11 +45,13 @@ const NO_PAGE = "The page isn't there any more. Call read again.";
 
 const GONE = "Its tab was closed, so the page was opened again: what was typed before is gone, and so are the old refs.";
 
-let settings = { scale: 2, program: "" };
+type Settings = { scale: number; program: string; languages: string; zone: string; user: Locale };
+
+let settings: Settings = { scale: 2, program: "", languages: "", zone: "", user: { languages: [], zone: "UTC" } };
 const revived: number[] = [];
 
-export function set(to: { scale: number; program: string }): boolean {
-  const other = settings.program !== to.program;
+export function set(to: Settings): boolean {
+  const other = (["program", "languages", "zone"] as const).some((key) => settings[key] !== to[key]);
   settings = to;
   return other;
 }
@@ -60,13 +62,43 @@ function fail(text: string): Out {
   return { text, fail: true };
 }
 
+function refusal(status: number): string[] {
+  return status === 403 || status === 429 ? ["The site refused this page (status " + status + "). Opening it again right away won't change that."]
+    : status >= 400 ? ["The site answered with status " + status + "."] : [];
+}
+
+function languages_in(text: string): string[] {
+  const names = new Intl.DisplayNames("en", { type: "language", fallback: "none" });
+  const all = Intl.getCanonicalLocales(text.split(",").map((tag) => tag.trim()));
+  const unknown = all.find((tag) => names.of(tag) === undefined);
+  if (unknown !== undefined) {
+    throw new Error("no language has the tag " + unknown);
+  }
+  return all;
+}
+
+function locale(): Locale {
+  const { languages, zone, user } = settings;
+  try {
+    if (/^[+-]/.test(zone)) {
+      throw new Error("a time zone goes by its name, not by " + zone);
+    }
+    return {
+      languages : languages === "" ? user.languages : languages_in(languages),
+      zone      : zone === "" ? user.zone : new Intl.DateTimeFormat("en", { timeZone: zone }).resolvedOptions().timeZone,
+    };
+  } catch (err) {
+    throw new Error("The browser can't start with the Languages and Time zone in the extension's settings: " + (err as Error).message);
+  }
+}
+
 async function started(owner: Owner): Promise<void> {
   const file = program(settings.program);
   if (file === null) {
     Download.ask(owner.mon);
     throw new Needs("needs_user: no Brave, Chrome, Edge or Chromium is on this computer. The user is asked in the chat whether to download one. End your turn: you are told what they said.");
   }
-  await browser(file, owner.mon, () => void revive());
+  await browser(file, locale(), owner.mon, () => void revive());
 }
 
 async function ready(owner: Owner): Promise<boolean> {
@@ -105,7 +137,7 @@ async function told(owner: Owner, seen: Look, lines: string[], { first = [], fai
   const where = [brief(seen.url, URL_MOST, secrets) + " " + JSON.stringify(brief(seen.title, TITLE_MOST, secrets)), ...needed(seen)];
   const known = where.join("\n") === owner.where;
   owner.where = where.join("\n");
-  return { text: masked([...first, ...(known ? [] : where), ...owner.said.splice(0), ...lines].join("\n"), secrets), fail: failed };
+  return { text: masked([...first, ...(known ? [] : where), ...refusal(seen.status), ...(seen.loaded ? [] : ["The page is still loading."]), ...owner.said.splice(0), ...lines].join("\n"), secrets), fail: failed };
 }
 
 async function here(owner: Owner, lines: string[]): Promise<Out> {
@@ -130,26 +162,26 @@ async function pictured(owner: Owner, lines: string[], first: string[] = [], of:
   }
   return { ...await told(owner, seen, [
     ...lines,
-    ...(got.covered ? ["Black: what was typed as a password or a code."] : []),
+    ...(got.covered ? ["Black: what the user typed, or a password or a code."] : []),
     ...(got.cut === null ? [] : ["Cut: the page is " + got.cut + " px high, and this is its top."]),
     ...(owner.by_hand && of === "page" ? ["No point goes by this picture: take one of the view first."] : []),
   ], { first }), imgs: [{ type: "image/jpeg", data: got.data }] };
 }
 
-async function plain(owner: Owner): Promise<{ text: string; seen: Look } | null> {
+async function plain(owner: Owner): Promise<{ text: string; seen: Look; only_dialog: string[] } | null> {
   const page = await shown(owner);
-  return page === null ? null : { text: masked(page.text, secrets_in(page.seen)), seen: page.seen };
+  return page === null ? null : { text: masked(page.text, secrets_in(page.seen)), seen: page.seen, only_dialog: [] };
 }
 
 async function whole(owner: Owner, lines: string[], from: number): Promise<Out> {
-  await settled(owner);
+  const now = await after(owner, null, 0);
   const page = await (owner.by_hand ? plain(owner) : snapshot(owner));
-  if (page === null) {
+  if (now === null || page === null) {
     return fail(NO_PAGE);
   }
-  const { text, seen } = page;
+  const { text, seen, only_dialog } = page;
   const more = text.length > from + MOST ? "\n(Cut: read from " + (from + MOST) + " for the rest, " + text.length + " characters.)" : "";
-  return await told(owner, seen, [...lines, quoted("Text of the page", text.slice(from, from + MOST), more)]);
+  return await told(owner, seen, [...lines, ...state(now), ...only_dialog, quoted("Text of the page", text.slice(from, from + MOST), more)]);
 }
 
 function closed(owner: Owner, what: string): Out {
@@ -169,28 +201,34 @@ async function did(owner: Owner, before: Shown | null, what: string, wait: numbe
     return closed(owner, what);
   }
   const left = before === null || now.top !== before.top || place(now.seen) !== place(before.seen);
-  const { came, went } = news(before, now);
+  const { came, went, turned: other_order } = news(before, now);
   await Downloads.here(owner, DOWN_MS);
   const quiet = !left && came === "" && owner.said.length === 0;
   return await told(owner, now.seen, [
     ...(turned ? [quoted("It is now", now_so)] : []),
     ...(came === "" ? [] : [quoted("New on the page", came)]),
-    ...(quiet && !turned && wait > 0 ? ["Nothing new is on the page" + (went > 0 ? ", and " + went + " lines of its text are gone" : "") + "."] : []),
+    ...state(now),
+    ...(other_order ? ["The same text is there in another order."] : quiet && !turned && wait > 0 ? ["Nothing new is on the page" + (went > 0 ? ", and " + went + " lines of its text are gone" : "") + "."] : []),
   ], { first: [what] });
 }
 
+function same(now: string, before = ""): boolean {
+  const without_numbers = (text: string) => text.replace(/\d+/g, "");
+  return without_numbers(now) === without_numbers(before);
+}
+
 async function scripted(owner: Owner, script: string, lines: string[]): Promise<Out> {
-  let seen: Look | null = null;
+  let seen = await settled(owner);
   const till = Date.now() + FILLS_MS;
   let got: Awaited<ReturnType<typeof asked>> | null = null;
   for (let changed_at = Date.now(); owner.tab !== null; await Bun.sleep(LOOKS_MS)) {
     const now = await asked(owner.tab, script);
     seen = await look(owner.tab) ?? seen;
-    changed_at = now.of === got?.of && seen?.ready === true ? changed_at : Date.now();
+    changed_at = same(now.of, got?.of) && seen?.ready === true ? changed_at : Date.now();
     got = now;
     const calm = changed_at < Date.now() - CALM_MS;
     if (!got.empty || calm || Date.now() > till) {
-      got.empty && !got.fail && lines.push("The script found nothing" + (calm ? ", and the page had stopped changing." : " in " + FILLS_MS / 1e3 + " s, and the page was still changing."));
+      got.empty && !got.fail && lines.push("The script found nothing" + (calm ? ", and the page had stopped changing." : " in " + FILLS_MS / 1e3 + " s, and the page was still " + (seen?.loaded === true ? "changing: it may be there later, or never." : "loading.")));
       break;
     }
   }
@@ -281,7 +319,15 @@ const TOOLS: Record<string, (owner: Owner, input: Given, call: Call) => Promise<
     if (script !== undefined) {
       return await scripted(owner, script, lines);
     }
-    return await (owner.by_hand ? pictured : here)(owner, lines);
+    if (owner.by_hand) {
+      return await pictured(owner, lines);
+    }
+    const now = await after(owner, null, 0);
+    if (now === null) {
+      return fail(NO_PAGE);
+    }
+    const { came } = news(null, now);
+    return await told(owner, now.seen, [...lines, ...state(now), ...((now.seen.title === "" || now.seen.status >= 400) && came !== "" ? [quoted("On the page", came)] : [])]);
   },
 
   read: async (owner, { from = 0, script, find, errors: wrong }) => {
@@ -297,7 +343,7 @@ const TOOLS: Record<string, (owner: Owner, input: Given, call: Call) => Promise<
         await Bun.sleep(LOOKS_MS);
         found = with_words(await things(owner), find);
       }
-      return await here(owner, [...lines, found.length === 0 ? "No field, button or link has the words " + JSON.stringify(find) + "." : quoted("Found", listed(found))]);
+      return await here(owner, [...lines, ...(found.length === 0 ? ["No field, button or link has the words " + JSON.stringify(find) + ".", ...(await snapshot(owner))?.only_dialog ?? []] : [quoted("Found", listed(found))])]);
     }
     if (wrong === true) {
       const seen = await settled(owner);
@@ -349,6 +395,7 @@ const TOOLS: Record<string, (owner: Owner, input: Given, call: Call) => Promise<
     }
     const into = wanted.length === 0 ? [] : await picked(owner, wanted.map(([on]) => on), true);
     const before = await shown(owner);
+    owner.tab !== null && await mon_types(owner.tab);
     const done: string[] = [];
     const says = () => (done.length === 0 ? "" : "Filled in " + done.join(", ") + ". ");
     for (const [k, thing] of into.entries()) {

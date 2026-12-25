@@ -1,23 +1,23 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
-import type { ToExtension } from "../../protocol/extension.ts";
+import type { Locale, ToExtension } from "../../protocol/extension.ts";
 import { rect_of, type Evaluated, type Event, type Tree } from "./cdp.ts";
 import { end_leftovers, RUN, start, type Chrome } from "./chrome.ts";
 import { Downloads, NOBACKUP, type Picker } from "./files.ts";
 import { Gate } from "./gate.ts";
 import type { Hand, Until } from "./hand.ts";
 import type { Watch } from "./watch.ts";
-import { brief, masked } from "./secrets.ts";
+import { brief, keep_typed, masked, was_typed } from "./secrets.ts";
 import { log } from "./wire.ts";
-import { source, WORLD, type Field, type Kind, type Point, type Rect, type Scan, type World } from "./world.ts";
+import { source, WORLD, type Field, type Kind, type Point, type Rect, type Typed, type World } from "./world.ts";
 
 type Call = Extract<ToExtension, { $: "call" }>;
 export type MonId = Call["mon"];
 type SubmonId = NonNullable<Call["submon"]>;
 
-export type Frame = { id: string; no: number; session: string; world: Promise<string> | null };
+export type Frame = { id: string; no: number; came_at: number; session: string; world: Promise<string> | null };
 type Session = { id: string; tab: Tab; parent: string | null; root: string };
-export type Tab = { target: string; session: string; opener: string | null; owner: Owner | null; loads: boolean; crashed_at: number; alone: boolean };
+export type Tab = { target: string; session: string; opener: string | null; owner: Owner | null; loads: boolean; asks: Map<string, number>; crashed_at: number; alone: boolean };
 
 export type Owner = {
   name: string; mon: MonId; submon: SubmonId | undefined; tabs: Tab[]; tab: Tab | null; last: string | null; at: number;
@@ -25,8 +25,8 @@ export type Owner = {
   by_hand: boolean; pointer: Point;
 };
 
-export type Placed = Field & { frame: Frame; origin: string };
-export type Look = { url: string; title: string; loaded: boolean; ready: boolean; view: { w: number; h: number }; scroll: Point; fields: Placed[]; need: { kind: Kind; rect: Rect } | null; captchas: Rect[]; marked: Rect | null };
+export type Placed = Field & { frame: Frame; origin: string; page: string };
+export type Look = { came_at: number; url: string; title: string; status: number; loaded: boolean; ready: boolean; hints: boolean; view: { w: number; h: number }; scroll: Point; fields: Placed[]; typed: Typed[]; need: { kind: Kind; rect: Rect } | null; captchas: Rect[]; marked: Rect | null };
 
 const FILE = "tabs.json";
 const FORGET_MS = 30 * 24 * 3600e3;
@@ -36,10 +36,12 @@ const CRASHES_MS = 60e3;
 const SAID_MOST = 5;
 const LOADED_MS = 5000;
 const BUSY_MS = 1500;
+const LOOKS_MS = 25;
 const PHONE_MOST = 600;
+const REFUSED = "net::ERR_HTTP_RESPONSE_CODE_FAILURE";
 
 const KINDS: Kind[] = ["sign-in", "code", "captcha", "approval"];
-const CAPTCHA = /recaptcha\/(api2|enterprise)\/(anchor|bframe)|hcaptcha\.com\/captcha|challenges\.cloudflare\.com|arkoselabs|funcaptcha|captcha-delivery\.com|geetest\.com/;
+export const CAPTCHA = /recaptcha\/(api2|enterprise)\/(anchor|bframe)|hcaptcha\.com\/captcha|challenges\.cloudflare\.com|arkoselabs|funcaptcha|captcha-delivery\.com|geetest\.com/;
 const UNSEEN = /[?&]size=invisible/;
 
 const AGENT = path.join(import.meta.dir, "node_modules", "@agent-browser", "cli-" + ({ linux: "linux-" + process.arch + "-gnu", darwin: "darwin-" + process.arch, win32: "win32-x64-msvc" } as Record<string, string>)[process.platform], "bin", "agent-browser" + (process.platform === "win32" ? ".exe" : ""));
@@ -95,9 +97,9 @@ export function remembered(): Array<{ owner: Owner; hand: Saved["hand"] }> {
   return (all as Saved[]).map(({ hand, mon, submon, ...rest }) => ({ owner: Object.assign(owner_of(mon, submon), rest), hand }));
 }
 
-export async function browser(file: string, mon: MonId, over: () => void): Promise<void> {
+export async function browser(file: string, locale: Locale, mon: MonId, over: () => void): Promise<void> {
   starts ??= (async () => {
-    const it = chrome = await start(file, mon, (event) => void hear(event).catch((err: unknown) => log(String(err))));
+    const it = chrome = await start(file, locale, mon, (event) => void hear(event).catch((err: unknown) => log(String(err))));
     gate = new Gate(it.url, (name, target) => owners().some((o) => o.name === name && o.tabs.some((t) => t.target === target)));
     void it.cdp.over.then(() => {
       if (chrome === it) {
@@ -176,7 +178,7 @@ async function hear(event: Event): Promise<void> {
     case "Target.attachedToTarget": {
       const { sessionId, targetInfo: { targetId, type, openerId } } = event.params;
       const outer = from === undefined ? undefined : SESSIONS.get(from);
-      const tab = outer?.tab ?? { target: targetId, session: sessionId, opener: openerId ?? null, owner: null, loads: false, crashed_at: 0, alone: false };
+      const tab = outer?.tab ?? { target: targetId, session: sessionId, opener: openerId ?? null, owner: null, loads: false, asks: new Map(), crashed_at: 0, alone: false };
       SESSIONS.set(sessionId, { id: sessionId, tab, parent: from ?? null, root: targetId });
       const { cdp, url } = up();
       const first: Array<[string, object?]> = [
@@ -187,7 +189,7 @@ async function hear(event: Event): Promise<void> {
         // its window would hold the page until someone closes it
         ["Page.addScriptToEvaluateOnNewDocument", { source: "window.print = () => {}" }],
         ["Target.setAutoAttach", { autoAttach: true, waitForDebuggerOnStart: true, flatten: true, filter: [{ type: "iframe" }] }],
-        ...(type === "page" ? [["Emulation.setFocusEmulationEnabled", { enabled: true }]] as Array<[string, object]> : []),
+        ...(type === "page" ? [["Emulation.setFocusEmulationEnabled", { enabled: true }], ["Network.enable"]] as Array<[string, object?]> : []),
         ["Runtime.runIfWaitingForDebugger"],
       ];
       first.forEach(([method, params]) => cdp.tell(method, params, sessionId));
@@ -212,12 +214,20 @@ async function hear(event: Event): Promise<void> {
       return;
     case "Page.frameNavigated":
       framed(event.params.frame.id, from ?? "");
+      SESSIONS.get(from ?? "")?.tab.target === event.params.frame.id && SESSIONS.get(from ?? "")?.tab.asks.clear();
       return;
     case "Page.frameDetached":
       FRAMES.get(event.params.frameId)?.session === from && FRAMES.delete(event.params.frameId);
       return;
     case "Fetch.requestPaused":
       await send(from ?? "", "Fetch.failRequest", { requestId: event.params.requestId, errorReason: "BlockedByClient" });
+      return;
+    case "Network.requestWillBeSent":
+      /^(Fetch|XHR)$/.test(event.params.type ?? "") && SESSIONS.get(from ?? "")?.tab.asks.set(event.params.requestId, Date.now());
+      return;
+    case "Network.loadingFinished":
+    case "Network.loadingFailed":
+      SESSIONS.get(from ?? "")?.tab.asks.delete(event.params.requestId);
       return;
     case "Page.fileChooserOpened":
       await picks(from ?? "", event.params);
@@ -258,7 +268,7 @@ async function hear(event: Event): Promise<void> {
 }
 
 function framed(id: string, session: string): void {
-  FRAMES.set(id, { id, no: ++frames, session, world: null });
+  FRAMES.set(id, { id, no: ++frames, came_at: Date.now(), session, world: null });
 }
 
 // a page the frame went on to in another process may have the number of our
@@ -312,7 +322,7 @@ function drop_session(id: string): void {
 function adopt_or_close(tab: Tab): void {
   const owner = owners().find((o) => o.tabs.some((t) => t.target === tab.opener));
   if (owner !== undefined) {
-    take(owner, tab);
+    void take(owner, tab);
     owner.said.push("The page opened a new tab, and you are in it.");
     return;
   }
@@ -324,12 +334,12 @@ function adopt_or_close(tab: Tab): void {
   }, STRAY_MS);
 }
 
-function take(owner: Owner, tab: Tab): void {
+async function take(owner: Owner, tab: Tab): Promise<void> {
   tab.owner = owner;
   owner.tabs.push(tab);
   owner.tab = tab;
   gate?.owned(owner.name, tab.target);
-  owner.width === null || void fit(tab).catch(() => {});
+  owner.width === null || await fit(tab).catch(() => {});
 }
 
 function phone_of(owner: Owner | null): boolean {
@@ -416,8 +426,7 @@ export async function alone<T>(act: (run: (js: string, ms: number, awaitPromise?
 
 export async function go(owner: Owner, to: string): Promise<void> {
   const { tab } = owner;
-  if (!owner.by_hand || tab === null) {
-    await (to === "back" ? agent(owner, "back") : agent(owner, "open", to));
+  if (tab === null) {
     return;
   }
   tab.loads = true;
@@ -430,16 +439,18 @@ export async function go(owner: Owner, to: string): Promise<void> {
     await send(tab.session, "Page.navigateToHistoryEntry", { entryId: entries[currentIndex - 1].id });
     return;
   }
-  const { errorText } = await send(tab.session, "Page.navigate", { url: to, transitionType: "typed" });
-  if (errorText !== undefined) {
+  const { errorText, loaderId } = await send(tab.session, "Page.navigate", { url: to, transitionType: "typed" });
+  if (loaderId === undefined || errorText !== undefined) {
     tab.loads = false;
+  }
+  if (errorText !== undefined && errorText !== REFUSED) {
     throw new Error(errorText);
   }
 }
 
 export async function new_tab(owner: Owner, url: string): Promise<void> {
   const session = await blank({ newWindow: true });
-  take(owner, session.tab);
+  await take(owner, session.tab);
   if (url !== "about:blank") {
     await go(owner, url).catch(async (err: unknown) => {
       await close(session.tab);
@@ -478,6 +489,7 @@ export async function agent(owner: Owner, ...args: string[]): Promise<string> {
     const [, process_then] = owner.bound.split(" ");
     await close_port();
     await ran(owner, ["tab", target]);
+    gate?.frames_again(owner.name);
     owner.bound = target + " " + process_now();
     if (process_then !== process_now()) {
       owner.agents++;
@@ -530,7 +542,7 @@ export async function evaluated(frame: Frame, expression: string): Promise<unkno
   }
 }
 
-export async function inside<K extends Exclude<keyof World, "secret">>(frame: Frame, name: K, ...args: Parameters<World[K]>): Promise<ReturnType<World[K]>> {
+export async function inside<K extends Exclude<keyof World, "secret" | "is_users">>(frame: Frame, name: K, ...args: Parameters<World[K]>): Promise<ReturnType<World[K]>> {
   return await evaluated(frame, WORLD + "." + name + "(" + args.map((a) => JSON.stringify(a)).join(",") + ")") as ReturnType<World[K]>;
 }
 
@@ -578,13 +590,34 @@ export function has(r: Rect, { x, y }: Point): boolean {
   return x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h;
 }
 
+function page_of(url: string): string {
+  return url.split(/[?#]/)[0];
+}
+
+// a page puts what was typed back in its field when it comes again, or draws the field anew
+export async function marked_typed(frame: Frame, { url, fields, typed }: { url: string; fields: Field[]; typed: Typed[] }): Promise<boolean> {
+  typed.forEach((t) => keep_typed(page_of(url), t.label, t.value));
+  const again = fields.filter((f) => f.by === null && f.value !== "" && was_typed(page_of(url), f.label, f.value)).map((f) => f.key);
+  again.length > 0 && await inside(frame, "mark_users", again);
+  return again.length > 0;
+}
+
+async function scanned(frame: Frame): Promise<Awaited<ReturnType<World["scan"]>>> {
+  const scan = await inside(frame, "scan");
+  return await marked_typed(frame, scan) ? await scanned(frame) : scan;
+}
+
+export async function mon_types(tab: Tab): Promise<void> {
+  await Promise.all(frames_of(tab).map((frame) => inside(frame, "typed_in", "mon").catch(() => null)));
+}
+
 export async function look(tab: Tab): Promise<Look | null> {
   const all = (await Promise.all(frames_of(tab).map(async (frame) => {
-    const scan = await inside(frame, "scan").catch(() => null);
-    return scan === null ? null : { frame, scan, at: frame.id === tab.target ? { x: 0, y: 0, w: Infinity, h: Infinity } : scan.fields.length + scan.needs.length > 0 || CAPTCHA.test(scan.url) ? await placed(frame) : null };
+    const scan = await scanned(frame).catch(() => null);
+    return scan === null ? null : { frame, scan, at: frame.id === tab.target ? { x: 0, y: 0, w: Infinity, h: Infinity } : scan.fields.length + scan.needs.length + scan.typed.length > 0 || CAPTCHA.test(scan.url) ? await placed(frame) : null };
   }))).flatMap((x) => (x === null ? [] : [x]));
-  const top: Scan | undefined = all.find((x) => x.frame.id === tab.target)?.scan;
-  if (top === undefined) {
+  const { frame, scan: top } = all.find((x) => x.frame.id === tab.target) ?? {};
+  if (frame === undefined || top === undefined) {
     return null;
   }
   const solved = all.some((x) => x.scan.captcha_solved);
@@ -599,16 +632,16 @@ export async function look(tab: Tab): Promise<Look | null> {
   const loaded = !tab.loads && shown.every((x) => x.scan.loaded);
   const kind = KINDS.find((k) => needs.some((n) => n.kind === k));
   return {
-    url: top.url, title: top.title, view: top.view, scroll: top.scroll, marked: top.marked, loaded, ready: loaded && !shown.some((x) => x.scan.busy),
+    came_at: frame.came_at, url: top.url, title: top.title, status: top.status, view: top.view, scroll: top.scroll, marked: top.marked, loaded, ready: loaded && !shown.some((x) => x.scan.busy), hints: all.some((x) => x.scan.hints),
     need: kind === undefined ? null : { kind, rect: around(needs.map((n) => n.rect)) },
     captchas: needs.filter((n) => n.kind === "captcha").map((n) => n.rect),
-    fields: all.flatMap(({ frame, scan, at }) => (at === null ? [] : scan.fields.map((f): Placed => ({ ...f, key: key_in(frame, f.key), rect: { ...f.rect, x: f.rect.x + at.x, y: f.rect.y + at.y }, frame, origin: scan.origin })))),
+    typed: all.flatMap(({ scan, at }) => scan.typed.map((t) => ({ ...t, rect: { ...t.rect, x: t.rect.x + (at?.x ?? -Infinity), y: t.rect.y + (at?.y ?? -Infinity) } }))),
+    fields: all.flatMap(({ frame, scan, at }) => (at === null ? [] : scan.fields.map((f): Placed => ({ ...f, key: key_in(frame, f.key), rect: { ...f.rect, x: f.rect.x + at.x, y: f.rect.y + at.y }, frame, origin: scan.origin, page: page_of(scan.url) })))),
   };
 }
 
 export function waited_for(seen: Look | null, began: number): boolean {
-  const took = Date.now() - began;
-  return seen?.ready === true || (seen?.loaded === true && took > BUSY_MS) || took > LOADED_MS;
+  return seen?.ready === true || (seen?.loaded === true && Date.now() - began > BUSY_MS) || Date.now() - (seen?.came_at ?? began) > LOADED_MS;
 }
 
 export async function settled(owner: Owner): Promise<Look | null> {
@@ -618,7 +651,7 @@ export async function settled(owner: Owner): Promise<Look | null> {
     if (waited_for(seen, began)) {
       return seen;
     }
-    await Bun.sleep(100);
+    await Bun.sleep(LOOKS_MS);
   }
 }
 

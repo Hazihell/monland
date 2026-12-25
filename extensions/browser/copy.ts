@@ -1,21 +1,21 @@
-import { masked_all, masked } from "./secrets.ts";
-import { alone, evaluated, frames_of, secrets_in, type Tab } from "./tabs.ts";
-import { WORLD, type Field, type World } from "./world.ts";
+import { BY_USER, masked_all, masked } from "./secrets.ts";
+import { alone, evaluated, frames_of, marked_typed, secrets_in, type Frame, type Tab } from "./tabs.ts";
+import { WORLD, type Field, type Typed, type World } from "./world.ts";
 
 type Copied = string | [name: string, attributes: Array<[string, string]>, inner: Copied[]];
-type Part = { url: string; title: string; head: Copied[]; body: Copied; fields: Field[] };
+type Part = { url: string; title: string; head: Copied[]; body: Copied; fields: Field[]; typed: Typed[] };
 
 const RUN_MS = 3000;
 const POLICY = "default-src 'none'; form-action 'none'";
 
-function copied(world: World): Part {
+function copied(world: World, by_user: string): Part {
   const LEFT_OUT = ["script", "style", "template", "noscript", "link", "meta", "iframe", "frame", "object", "embed", "base"];
   const NOT_COPIED = /^(on.*|value|checked|selected|style|srcdoc|srcset|nonce|http-equiv)$/i;
   const NAMES = ["type", "name", "id", "class", "placeholder", "aria-label", "autocomplete"];
   const INLINE = ["a", "abbr", "b", "bdi", "cite", "code", "data", "em", "font", "i", "label", "mark", "q", "s", "small", "span", "strong", "sub", "sup", "time", "u"];
   const VALUE_MOST = 2000;
   const FRAME_LEAST = 20;
-  const { fields } = world.scan();
+  const { fields, typed } = world.scan();
 
   const attributes = (el: Element): Array<[string, string]> => [...el.attributes].filter(({ name, value }) => !NOT_COPIED.test(name) && value.length <= VALUE_MOST).map(({ name, value }) => [name, value]);
   const data = (root: ParentNode): Copied[] => [...root.querySelectorAll("script[type='application/ld+json']")].map((el) => ["script", [["type", "application/ld+json"]], [el.textContent]]);
@@ -35,6 +35,10 @@ function copied(world: World): Part {
     if (world.secret(at)) {
       return [[at.localName, attributes(at).filter(([name]) => NAMES.includes(name)), []]];
     }
+    if (world.is_users(at)) {
+      const named = attributes(at).filter(([name]) => NAMES.includes(name));
+      return [at instanceof HTMLInputElement ? ["input", [...named, ["value", by_user]], []] : [at.localName, named, [by_user]]];
+    }
     const own = attributes(at);
     (display === "inline") === (INLINE.includes(at.localName) || at.localName.includes("-")) || own.push(["style", display]);
     if (at instanceof HTMLInputElement) {
@@ -51,10 +55,10 @@ function copied(world: World): Part {
 
   const about = [...document.querySelectorAll("meta[property],meta[itemprop],meta[name=description]")].map((el): Copied => ["meta", attributes(el), []]);
   const empty = document.body === null || (window !== top && (innerWidth < FRAME_LEAST || innerHeight < FRAME_LEAST));
-  return { url: location.href, title: document.title, head: [...about, ...data(document)], body: ["body", empty ? [] : attributes(document.body), empty ? [] : nodes(document.body.childNodes)], fields };
+  return { url: location.href, title: document.title, head: [...about, ...data(document)], body: (empty ? undefined : node(document.body)[0]) ?? ["body", [], []], fields, typed };
 }
 
-function built(parts: Array<Omit<Part, "fields">>, policy: string): void {
+function built(parts: Array<Omit<Part, "fields" | "typed">>, policy: string): void {
   const make = (one: Copied): Node => {
     if (typeof one === "string") {
       return document.createTextNode(one);
@@ -83,7 +87,7 @@ function strings(one: Copied, on: { text: (text: string) => string; value: (text
   return typeof one === "string" ? on.text(one) : [one[0], one[1].map(([key, value]) => [key, on.value(value)]), one[2].map((x) => strings(x, on))];
 }
 
-function without_secrets(parts: Part[], secrets: string[]): Array<Omit<Part, "fields">> {
+function without_secrets(parts: Part[], secrets: string[]): Array<Omit<Part, "fields" | "typed">> {
   const [texts, values]: [string[], string[]] = [[], []];
   const each = (on: Parameters<typeof strings>[1]) => parts.map(({ url, title, head, body }) => ({ url: on.value(url), title: on.value(title), head: head.map((x) => strings(x, on)), body: strings(body, on) }));
   const put = (into: string[]) => (text: string) => (into.push(text), text);
@@ -104,10 +108,14 @@ type Asked = { text: string; fail: boolean; empty: boolean; of: string };
 
 export async function asked(tab: Tab, script: string): Promise<Asked> {
   const frames = frames_of(tab).sort((a, b) => Number(b.id === tab.target) - Number(a.id === tab.target));
-  const parts = (await Promise.all(frames.map((frame) => evaluated(frame, "JSON.stringify((" + copied.toString() + ")(" + WORLD + "))").then((json) => {
-    const part: unknown = JSON.parse(String(json));
-    return part as Part;
-  }, () => null)))).filter((part) => part !== null);
+  const copy = async (frame: Frame): Promise<Part> => {
+    const part: unknown = JSON.parse(String(await evaluated(frame, "JSON.stringify((" + copied.toString() + ")(" + WORLD + "," + JSON.stringify(BY_USER) + "))")));
+    return await marked_typed(frame, part as Part) ? await copy(frame) : part as Part;
+  };
+  const parts = (await Promise.all(frames.map((frame) => copy(frame).catch(() => null)))).filter((part) => part !== null);
+  if (parts.length === 0) {
+    return { text: "", fail: false, empty: true, of: "" };
+  }
   const secrets = parts.flatMap(secrets_in);
   const clean = JSON.stringify(without_secrets(parts, secrets));
   return await alone(async (run) => {

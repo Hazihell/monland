@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
+import * as fs from "node:fs";
 import * as path from "node:path";
-import { chromium, type Browser, type Locator, type Page } from "playwright-core";
+import { chromium, type Browser, type BrowserContextOptions, type Locator, type Page } from "playwright-core";
 import { BOXES, chrome, COOKIE, files_with, pages, running } from "../browsing.ts";
 import { built } from "../extensions.ts";
 import { chat, fake, Monland, ROOT, tag, until } from "../rig.ts";
@@ -15,8 +16,8 @@ afterAll(async () => {
   await browser.close();
 });
 
-async function phone(k: Monland, mon = k.mon): Promise<Page> {
-  const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true });
+async function phone(k: Monland, mon = k.mon, more: BrowserContextOptions = {}): Promise<Page> {
+  const ctx = await browser.newContext({ ...more, viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true });
   await ctx.addCookies([{ name: "monland", value: k.cookie.slice("monland=".length), url: k.url }]);
   await ctx.addInitScript(() => ["monland.intro", "monland.welcomed"].forEach((x) => localStorage.setItem(x, "1")));
   const page = await ctx.newPage();
@@ -82,7 +83,7 @@ test.concurrent("a mon reaches a sign-in, the user does it in the chat on a phon
   await site.stop();
 }, 60000);
 
-test.concurrent("a user on a phone opens the line of what the mon browses, takes control of the page, types in it and hands it back, and the mon reads what they typed", async () => {
+test.concurrent("a user on a phone opens the line of what the mon browses, takes control of the page, types in it and hands it back, and the mon is told that they filled it in, not with what", async () => {
   const [k, site, t] = [await Monland.up(), pages(), tag()];
   await up(k);
   const page = await phone(k);
@@ -105,7 +106,8 @@ test.concurrent("a user on a phone opens the line of what the mon browses, takes
   await line.waitFor();
   await does(t + ": go on", ["read", {}]);
   await k.tell(t + ": go on");
-  await until("what the user typed", async () => (await texts(k)).some((text) => text.includes("Ann Example") && text.includes("The user had the page for a while")));
+  await until("the page read", async () => (await texts(k)).some((text) => text.includes("[filled by the user]") && text.includes("The user had the page for a while")));
+  expect((await texts(k)).filter((text) => text.includes("Ann Example"))).toEqual([]);
   await k.kill();
   await site.stop();
 });
@@ -194,6 +196,29 @@ for (const boxes of Object.keys(BOXES)) {
     await site.stop();
   }, 60000);
 }
+
+test.concurrent("a page is told the languages and time zone of the device the user has the app open on", async () => {
+  const [k, site, t] = [await Monland.up(), pages(), tag()];
+  await up(k);
+  const kept = () => (fs.existsSync(k.dir + "/locale.json") ? fs.readFileSync(k.dir + "/locale.json", "utf8") : "");
+  const other = await phone(k, k.mon, { locale: "pt-BR", timezoneId: "America/Bahia" });
+  await until("the first device", () => kept().includes("pt-BR"));
+  const last = await phone(k, k.mon, { locale: "de-CH", timezoneId: "Asia/Tokyo" });
+  await until("the second device", () => kept().includes("de-CH"));
+  await last.close();
+  const again = other.waitForEvent("websocket", { predicate: async (ws) => await ws.waitForEvent("framereceived").then(() => true, () => false), timeout: 30000 });
+  await k.kill();
+  await k.start();
+  await again;
+  expect(kept()).toContain("de-CH");
+  await up(k);
+  await does(t, ["open", { url: site.at + "/locale" }]);
+  await k.tell(t);
+  await until("page, frame and worker", () => site.did.length === 3);
+  expect(site.did.toSorted()).toEqual(["frame", "page", "worker"].map((where) => where + " de-CH de-CH de Asia/Tokyo -540"));
+  await k.kill();
+  await site.stop();
+});
 
 test.concurrent("the picture is of what the page shows where it is scrolled to, a form far down it and then the whole page as the user scrolls on", async () => {
   const [k, site, t] = [await Monland.up(), pages(), tag()];

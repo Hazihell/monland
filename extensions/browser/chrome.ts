@@ -7,6 +7,7 @@ import { DOWNLOADED, NOBACKUP } from "./files.ts";
 import { read_sealed, write_sealed } from "./sealed.ts";
 import { unlock } from "./secrets.ts";
 import { log, request } from "./wire.ts";
+import type { Locale } from "../../protocol/extension.ts";
 
 const LINUX = process.platform === "linux";
 const START_MS = 30e3;
@@ -147,9 +148,14 @@ function why_not(said: string, code: number | null): string {
   return (code === null ? "it didn't start in " + START_MS / 1e3 + " s" : "it ended with code " + code) + (said === "" ? "" : ": " + said.slice(-300));
 }
 
-function spawned(drawn: Screen | null, file: string, args: string[]) {
+function spawned(drawn: Screen | null, { languages, zone }: Locale, file: string, args: string[]) {
+  const env = {
+    ...process.env, TZ: zone,
+    ...(languages.length === 0 ? {} : { LANGUAGE: languages.join(":").replaceAll("-", "_") }),
+    ...(drawn === null ? {} : { DISPLAY: drawn.display, XAUTHORITY: drawn.key }),
+  };
   try {
-    return Bun.spawn([file, ...args], { env: { ...process.env, ...(drawn === null ? {} : { DISPLAY: drawn.display, XAUTHORITY: drawn.key }) }, stdin: "ignore", stdout: "ignore", stderr: "pipe", windowsHide: true });
+    return Bun.spawn([file, ...args], { env, stdin: "ignore", stdout: "ignore", stderr: "pipe", windowsHide: true });
   } catch {
     drawn?.end();
     throw new Error(file + " can't be started: see Browser program in the extension's settings.");
@@ -169,7 +175,7 @@ function free_port(): number {
   return held.port;
 }
 
-export async function start(file: string, mon: MonId, on: (event: Event) => void): Promise<Chrome> {
+export async function start(file: string, locale: Locale, mon: MonId, on: (event: Event) => void): Promise<Chrome> {
   const kind = /brave|edge|chromium|chrome/.exec(path.basename(file).toLowerCase())?.[0] ?? "other";
   const profile = path.resolve(NOBACKUP, "profile-" + kind);
   fs.mkdirSync(path.join(profile, "Default"), { recursive: true, mode: 0o700 });
@@ -188,9 +194,10 @@ export async function start(file: string, mon: MonId, on: (event: Event) => void
     log("the marks of passwords typed before couldn't be read: " + String(err));
   }
   const drawn = await screen();
-  const p = spawned(drawn, file, [
+  const p = spawned(drawn, locale, file, [
     ...(drawn === null ? ["--headless=new"] : []), "--user-data-dir=" + profile, "--remote-debugging-port=" + free_port(), "--password-store=basic", "--use-mock-keychain",
     "--no-first-run", "--no-default-browser-check", "--no-startup-window", "--hide-crash-restore-bubble", "--disable-gpu", "--window-size=1280,900", "--window-position=0,0",
+    ...(locale.languages.length === 0 ? [] : ["--lang=" + locale.languages[0], "--accept-lang=" + locale.languages.join()]),
     "--disable-backgrounding-occluded-windows", "--disable-renderer-backgrounding", "--disable-background-timer-throttling",
   ]);
   runs("browser", p.pid);
