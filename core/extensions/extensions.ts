@@ -79,12 +79,16 @@ const OWN: Route[] = [
   Asks.ROUTE,
 ];
 
-// for a browser with no sign-in, as the mon's is: one extension's looks, and nothing it could do with them
+// for a browser with no sign-in, as the mon's is: one extension's looks, with
+// no secret Monland knows and no line of its code, and nothing it could do with them
 const PREVIEW: Route = { path: /^\/api\/previews\/[\w-]+$/, script: true, run: (_, at) => {
   const it = PREVIEWS.get(at.split("/")[3]);
-  return it === undefined || it.till < Date.now() || removed(it.p) !== null
-    ? Response.json({ error: "This preview is over: check the extension again for a new one." }, { status: 404 })
-    : Response.json({ extension: row(it.p), cards: Cards.of(it.mon).filter((c) => c.extension === it.p.ext.id) } satisfies Api["/api/previews/:id"], { headers: { "cache-control": "no-store" } });
+  if (it === undefined || it.till < Date.now() || removed(it.p) !== null) {
+    return Response.json({ error: "This preview is over: check the extension again for a new one." }, { status: 404 });
+  }
+  const { dev, ...extension } = row(it.p);
+  const page = { extension: { ...extension, dev: dev === null ? null : { ...dev, failed: dev.failed === null ? null : "" } }, cards: Cards.of(it.mon).filter((c) => c.extension === it.p.ext.id) } satisfies Api["/api/previews/:id"];
+  return new Response(JSON.stringify(page, (_, x: unknown) => (typeof x === "string" ? Programs.masked(it.p, x) : x)), { headers: { "content-type": "application/json", "cache-control": "no-store" } });
 } };
 
 export namespace Extensions {
@@ -168,12 +172,13 @@ export namespace Extensions {
 
 const CHANGE: Record<"update" | "off" | "on" | "remove", (tools: Tools, p: Program) => Promise<Program | string>> = {
   update: async (tools, p) => {
+    const dev_over = () => in_turn(async () => removed(p) ?? await renewed(tools, p, () => Store.dev_over(p.ext)));
     if (p.ext.state.url === MONLAND) {
-      return p.ext.state.dev === null ? p.ext.id + " comes with Monland, and is updated with it." : await in_turn(async () => removed(p) ?? await renewed(tools, p, () => Store.dev_over(p.ext)));
+      return p.ext.state.dev === null ? p.ext.id + " comes with Monland, and is updated with it." : await dev_over();
     }
     const fetched = await Store.fetch(p.ext.state.url);
     if (typeof fetched === "string") {
-      return fetched;
+      return p.ext.state.dev === null || p.ext.state.commit === "" ? fetched : await dev_over();
     }
     return await in_turn(async () => {
       const [id, now] = [p.ext.id, fetched.program.manifest.id];

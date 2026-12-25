@@ -121,6 +121,11 @@ export namespace Programs {
     return p.phase.$ === "down" ? p.phase.why : null;
   }
 
+  export function masked(p: Program, text: string): string {
+    const run = p.phase.$ === "up" || p.phase.$ === "starting" ? p.phase.run : null;
+    return run === null ? text : hidden(run, text);
+  }
+
   export function tell(p: Program, msg: ToExtension): void {
     if ((p.phase.$ === "up" || p.phase.$ === "starting") && p.phase.run !== null) {
       write(p.phase.run, msg);
@@ -229,7 +234,7 @@ function launch(p: Program, main: string, settings: Record<string, Value>): Run 
       held += said.length;
       setTimeout(() => {
         held -= said.length;
-        const shown = [...run.secrets].sort((a, b) => b.length - a.length).reduce((text, secret) => text.replaceAll(secret, "***"), said);
+        const shown = hidden(run, said);
         tail = (tail + "\n" + shown).slice(-TAIL);
         note(p.ext, shown);
       }, LOG_MS);
@@ -283,6 +288,10 @@ function keep(run: Run, secret: unknown): void {
     const forms = [part, encodeURIComponent(part.toWellFormed()), new URLSearchParams([["", part]]).toString().slice(1), JSON.stringify(part).slice(1, -1)];
     forms.forEach((form) => run.secrets.add(form));
   }
+}
+
+function hidden(run: Run, text: string): string {
+  return [...run.secrets].sort((a, b) => b.length - a.length).reduce((shown, secret) => shown.replaceAll(secret, "***"), text);
 }
 
 function down(p: Program, main: string, why: string): void {

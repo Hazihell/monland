@@ -929,6 +929,9 @@ test.concurrent("the page a check links to shows an extension's cards and settin
     expect(await page.context().cookies()).toEqual([]);
     await page.close();
   }
+  const own = await open(k, new URL(link).pathname, DESK);
+  await own.getByRole("button", { name: "Save" }).click();
+  await own.getByRole("group", { name: "Office VPN" }).getByText("HTTP 401").waitFor();
   fs.appendFileSync(path.join(dir, "main.ts"), "const x = ;");
   const late = await (await browser.newContext()).newPage();
   await until("the page to say that what is saved doesn't run", async () => {

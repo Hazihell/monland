@@ -8,6 +8,10 @@ import { Group } from "./Form.tsx";
 import { useMonland } from "./monland.ts";
 import { Place } from "./Rows.tsx";
 
+// whoever opens it may be signed in: what is pressed here is still no one's
+const send = window.fetch.bind(window);
+window.fetch = Object.assign((at: RequestInfo | URL, init?: RequestInit) => send(at, { ...init, credentials: "omit" }), send);
+
 export function Preview({ id }: { id: string }): ReactNode {
   const [got, setGot] = useState<PreviewPage | string | null>(null);
   const load = useCallback(() => api("/api/previews/:id", { id }).then((page) => {

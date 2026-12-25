@@ -4,7 +4,7 @@
 import manifest from "./extension.json";
 
 declare const process: { stdout: { write(text: string): boolean; on(event: "error", run: () => void): void }; exit(code: number): never };
-declare const console: AsyncIterable<string> & { log: (...said: unknown[]) => void; error: (...said: unknown[]) => void };
+declare const console: AsyncIterable<string> & Record<"log" | "info" | "debug" | "error", (...said: unknown[]) => void>;
 
 export type Value = string | number | boolean | null;
 
@@ -36,7 +36,7 @@ export type Input =
 // data in base64
 export type Image = { type: "image/png" | "image/jpeg" | "image/webp"; data: string };
 
-export type Out = string | { text: string; fail?: boolean; imgs?: Image[] };
+export type Out = string | { text: string; fail?: boolean; imgs?: Array<Image | { type: "image/gif"; data: string }> };
 
 // a mon, or one of its submons; a Call is one too, and what is asked with it
 // ends with that call
@@ -88,7 +88,7 @@ export function start(does: Does): void {
   if (lacks.length > 0) {
     throw new Error("The tools don't match: " + lacks.join(", "));
   }
-  console.log = console.error;
+  console.log = console.info = console.debug = console.error;
   // with Monland gone, a write is an EPIPE
   process.stdout.on("error", () => {});
   void listen(does);
@@ -136,8 +136,9 @@ export function notice(text: string | null): void {
   send({ $: "notice", text });
 }
 
+// what a program it runs printed may have left the line open
 function send(msg: object): void {
-  process.stdout.write(JSON.stringify(msg) + "\n");
+  process.stdout.write("\n" + JSON.stringify(msg) + "\n");
 }
 
 function request(msg: object): Promise<string> {

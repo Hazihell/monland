@@ -1,5 +1,5 @@
 import { DIR } from "../home.ts";
-import { afterAll, beforeAll, expect, spyOn, test } from "bun:test";
+import { afterAll, beforeAll, expect, setSystemTime, spyOn, test } from "bun:test";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
@@ -838,4 +838,27 @@ start({
 test("tools that extension.json and main.ts don't both have are told before a call finds out", async () => {
   const out = await authored("apart", 'import { start } from "./monland.ts";\nstart({ tools: { greet: () => "hi" } });', ["great"]);
   expect(out.text).toContain("The tools don't match: great isn't in start()'s tools, greet isn't in extension.json's tools");
+});
+
+test("a preview has the cards of its extension alone, no secret of its settings, no line of code that doesn't build, and ends after an hour", async () => {
+  const main = 'import { notice, settings, show, start } from "./monland.ts";\nstart({ tools: { put: async (_: object, call) => { notice("with " + settings.token); await show(call, { key: "k", title: "Mine", blocks: [{ $: "text", text: "It is " + settings.token }] }); return "shown"; } } });\n';
+  const more = { settings: [{ $: "secret", key: "token", label: "Token" }] };
+  await authored("p-other", main.replace("Mine", "Other"), ["put"], more);
+  const folder = /in dev from (\S+?),/.exec((await authored("p-own", main, ["put"], more)).text)?.[1] ?? "";
+  await post("/api/extensions/p-own/settings", { set: { token: "tok-of-mine" } });
+  await call("p-other__put");
+  await call("p-own__put");
+  fs.writeFileSync(path.join(folder, "main.ts"), main + 'const key = "in-the-code" + ;');
+  const link = /preview\/(\S+)/.exec((await call("extension", { action: "check", folder })).text)?.[1] ?? "";
+
+  const page = await request("GET", "/api/previews/" + link, undefined, "");
+  const text = await page.text();
+  expect(parsed(text)).toMatchObject({ extension: { id: "p-own", process: { state: "up", notice: "with ***" } }, cards: [{ extension: "p-own", card: { title: "Mine", blocks: [{ text: "It is ***" }] } }] });
+  expect(text).not.toContain("Other");
+  expect(text).not.toContain("tok-of-mine");
+  expect(text).not.toContain("in-the-code");
+  setSystemTime(Date.now() + 3601e3);
+  const late = await request("GET", "/api/previews/" + link, undefined, "");
+  setSystemTime();
+  expect(late.status).toBe(404);
 });

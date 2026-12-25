@@ -272,3 +272,23 @@ start({ tools: { greet: async (_: object, call: Call) => { await show(call, card
   expect(check).toMatchObject({ fail: true });
   expect(check.text).toContain("Property 'lenght' does not exist on type 'string'");
 });
+
+test.concurrent("an update of one in dev whose repo is gone brings back the installed version, on its settings, secrets and data", async () => {
+  const folder = await made("stranded", "committed");
+  commit(folder);
+  await extension("install", { url: folder });
+  await greets("stranded", "keep");
+  write(folder, "main.ts", MAIN("draft"));
+  await extension("dev", { folder });
+  fs.renameSync(folder, folder + "-away");
+
+  expect(await extension("update", { id: "stranded" })).toMatchObject({ fail: false });
+  expect(await greets("stranded")).toBe("committed | Hello | you | of-Hello | 3");
+});
+
+test.concurrent("a tool answers though a program it ran printed words with no line end", async () => {
+  const folder = await made("prints");
+  write(folder, "main.ts", 'import { start } from "./monland.ts";\nstart({ tools: { greet: async () => { await Bun.$`printf words`; return "said"; } } });\n');
+  await extension("dev", { folder });
+  expect(await greets("prints")).toBe("said");
+});
