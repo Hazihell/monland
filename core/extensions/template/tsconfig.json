@@ -1,0 +1,14 @@
+{
+  "compilerOptions": {
+    "target": "esnext",
+    "module": "esnext",
+    "moduleResolution": "bundler",
+    "allowImportingTsExtensions": true,
+    "resolveJsonModule": true,
+    "noEmit": true,
+    "lib": ["esnext", "dom"],
+    "types": [],
+    "skipLibCheck": true,
+    "strict": true
+  }
+}

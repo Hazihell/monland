@@ -1,0 +1,16 @@
+{
+  "protocol": 1,
+  "id": "template",
+  "name": "Template",
+  "about": "Says hello.",
+  "main": "main.ts",
+  "tools": [
+    {
+      "name": "greet",
+      "info": "Greet someone by name.",
+      "input": { "type": "object", "properties": { "who": { "type": "string", "description": "Their name" } }, "required": ["who"] },
+      "rerun": true
+    }
+  ],
+  "settings": [{ "$": "text", "key": "greeting", "label": "Greeting", "def": "Hello" }]
+}
