@@ -803,6 +803,55 @@ test.concurrent("once the server refuses what was done in a live picture, what i
   await k.kill();
 });
 
+test.concurrent("a card opened again while the app couldn't reach the server shows none of its old picture, and what is typed in the new one arrives", async () => {
+  const { k, page, show, field, typed } = await fielded(DESK);
+  await show("Name", ["Name"]);
+  await page.context().setOffline(true);
+  await k.kill();
+  await k.start();
+  const { promise: link, resolve: back } = Promise.withResolvers<undefined>();
+  await page.route("**/picture*", async (route) => {
+    await link;
+    await route.continue();
+  });
+  const spots: Spots = [{ key: "Street", kind: "text", label: "Street", x: 0.1, y: 0.1, w: 0.5, h: 0.2, focused: false }];
+  await shows(k, "viewer", { title: "Page", blocks: [{ $: "text", text: "opened again" }, { $: "live", width: 400, height: 300, takes: ["tap", "text"], spots }] });
+  await until("the card again", async () => (await k.state()).cards.length === 1);
+  await page.context().setOffline(false);
+  await page.getByText("opened again", { exact: true }).waitFor();
+  const picture = page.getByRole("group", { name: "Page, live" }).locator("img");
+  expect(await picture.count()).toBe(0);
+  back(undefined);
+  await picture.waitFor();
+  await field("Street").click();
+  await page.keyboard.type("5");
+  expect(await typed(1)).toEqual(["5 in Street"]);
+  await k.kill();
+});
+
+test.concurrent("a picture of a card opened again shows only once the app knows the new card, and what is typed in it arrives", async () => {
+  const { k, page, show, field, typed } = await fielded(DESK);
+  await show("Name", ["Name"]);
+  const { promise: link, resolve: back } = Promise.withResolvers<undefined>();
+  await page.routeWebSocket("**/ws*", async (ws) => {
+    await link;
+    ws.connectToServer();
+  });
+  await k.kill();
+  await k.start();
+  const spots: Spots = [{ key: "Street", kind: "text", label: "Street", x: 0.1, y: 0.1, w: 0.5, h: 0.2, focused: false }];
+  await shows(k, "viewer", { title: "Page", blocks: [{ $: "text", text: "opened again" }, { $: "live", width: 400, height: 300, takes: ["tap", "text"], spots }] });
+  const picture = page.getByRole("group", { name: "Page, live" }).locator("img");
+  await until("no picture", async () => await picture.count() === 0);
+  expect(await page.getByText("opened again", { exact: true }).count()).toBe(0);
+  back(undefined);
+  await picture.waitFor();
+  await field("Street").click();
+  await page.keyboard.type("5");
+  expect(await typed(1)).toEqual(["5 in Street"]);
+  await k.kill();
+});
+
 test.concurrent("a finger drawn sideways over a text field goes nowhere, one drawn beside it is a drag", async () => {
   const { k, page, show, field } = await fielded();
   await show("Name", ["Name", "Street"]);

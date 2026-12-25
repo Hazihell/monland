@@ -24,7 +24,7 @@ function draft(field: Field, drafts: Record<string, Draft>): Draft {
   return fits ? typed : draft_of(field, "def" in field ? field.def ?? null : null);
 }
 
-function Shown({ addon, card }: ShownCard): ReactNode {
+function Shown({ addon, opening, card }: ShownCard): ReactNode {
   const [drafts, setDrafts] = useState<Record<string, Draft>>({});
   const [why, setWhy] = useState("");
   const [busy, setBusy] = useState(false);
@@ -55,7 +55,7 @@ function Shown({ addon, card }: ShownCard): ReactNode {
       case "progress": return <Progress value={Math.min(b.done, b.total)} max={b.total}><ProgressLabel className="min-w-0 wrap-anywhere">{b.label}</ProgressLabel><ProgressValue>{() => b.done.toLocaleString("en-US") + " of " + b.total.toLocaleString("en-US")}</ProgressValue></Progress>;
       case "inputs": return <FieldGroup className="gap-4 pointer-coarse:**:data-[slot=input]:h-11 pointer-coarse:**:data-[slot=native-select]:h-11">{b.fields.map((f) => <ValueField key={f.key} field={f} draft={draft(f, drafts)} set={(to) => setDrafts((all) => ({ ...all, [f.key]: to }))} />)}</FieldGroup>;
       case "buttons": return <div className="flex flex-wrap gap-2">{b.buttons.map(button)}</div>;
-      case "live": return <Live at={at} title={card.title} block={b} sent={sent} />;
+      case "live": return <Live key={opening} at={at} opening={opening} title={card.title} block={b} sent={sent} />;
     }
   };
   const body = (

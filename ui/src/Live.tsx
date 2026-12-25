@@ -5,7 +5,7 @@ import { post } from "../../lib/post.ts";
 import { until } from "../../lib/wait.ts";
 import { TEXT_MOST, type Card, type Input as Did } from "../../protocol/addon.ts";
 import { Input, Spinner } from "./kit/kit.ts";
-import { note } from "./monland.ts";
+import { note, wake } from "./monland.ts";
 import { uuid } from "./view.ts";
 
 type Block = Extract<Card["blocks"][number], { $: "live" }>;
@@ -101,7 +101,7 @@ function newer(n: string, than: string): boolean {
   return than === "" || card > old_card || (card === old_card && k > old_k);
 }
 
-function useFrame(at: string, on: boolean): { frame: Frame | null; lost: boolean } {
+function useFrame(at: string, opening: number, on: boolean): { frame: Frame | null; lost: boolean } {
   const [frame, setFrame] = useState<Frame | null>(null);
   const [lost, setLost] = useState(false);
   const last = useRef<Frame | null>(null);
@@ -117,7 +117,9 @@ function useFrame(at: string, on: boolean): { frame: Frame | null; lost: boolean
       }
       last.current !== null && URL.revokeObjectURL(last.current.url);
       last.current = next;
-      setFrame(next);
+      const of_this_opening = next.n.startsWith(opening + ".");
+      setFrame(of_this_opening ? next : null);
+      of_this_opening || wake();
     };
     const follow = async () => {
       const [round, screen, top] = [new AbortController(), uuid(), at_once(PICTURES)];
@@ -159,7 +161,7 @@ function useFrame(at: string, on: boolean): { frame: Frame | null; lost: boolean
       }
     })();
     return () => over.abort();
-  }, [at, on]);
+  }, [at, opening, on]);
   useEffect(() => () => {
     last.current !== null && URL.revokeObjectURL(last.current.url);
   }, []);
@@ -314,9 +316,9 @@ function beside(spot: Spot | undefined, height: number): CSSProperties | null {
   return spot.h * height >= 3 * NOTE_ROOM ? { top: "0.5rem" } : null;
 }
 
-export function Live({ at, title, block, sent }: { at: string; title: string; block: Block; sent: RefObject<Promise<boolean>> }): ReactNode {
+export function Live({ at, opening, title, block, sent }: { at: string; opening: number; title: string; block: Block; sent: RefObject<Promise<boolean>> }): ReactNode {
   const [box, setBox] = useState<HTMLDivElement | null>(null);
-  const { frame, lost } = useFrame(at, useSeen(box));
+  const { frame, lost } = useFrame(at, opening, useSeen(box));
   const [late, setLate] = useState(false);
   const [send] = useState(() => sender(at, sent, setLate));
   const [tall] = useState(() => innerHeight * TALL);

@@ -561,6 +561,10 @@ export function signed_out(): void {
   location.assign("/");
 }
 
+export function wake(): void {
+  v.wake();
+}
+
 export function note(text: string): void {
   useMonland.setState({ banner: said(text) });
 }

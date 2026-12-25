@@ -31,7 +31,7 @@ let CHANGE: Timer | null = null;
 export namespace Cards {
 
   export function of(mon: MonId): ShownCard[] {
-    return [...OPEN.values()].flatMap(({ addon, mon: at, card }) => (at === mon ? [{ addon, card }] : []));
+    return [...OPEN.values()].flatMap(({ addon, no, mon: at, card }) => (at === mon ? [{ addon, opening: no, card }] : []));
   }
 
   export function waiting(mon: MonId): Waiting[] {
