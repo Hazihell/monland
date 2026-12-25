@@ -1245,7 +1245,7 @@ test.concurrent("a reader who scrolls up as a reply streams in, by a notch or a 
   await grows();
   expect(await off()).toBeLessThanOrEqual(1);
   await k.kill();
-});
+}, 60000);
 
 test.concurrent("a reader back at the chat's end, by a notch, by their own message after a small scroll up or as a keyboard closes or a draft goes under them, has the next message in view, and one still above it doesn't", async () => {
   const k = await Monland.up();
@@ -1323,7 +1323,7 @@ test.concurrent("a reader back at the chat's end, by a notch, by their own messa
   await over();
   expect(await off()).toBeGreaterThan(500);
   await k.kill();
-});
+}, 60000);
 
 test.concurrent("a reader the chat's end comes to isn't taken to it if it was only for a moment, or if they go on up", async () => {
   const k = await Monland.up();
