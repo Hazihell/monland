@@ -649,7 +649,7 @@ export class Hand {
     const top = top_of(tab);
     const moving = new Set(seen !== undefined && this.just_scrolled ? frames_of(tab) : []);
     this.just_scrolled &&= seen === undefined;
-    const aim = await aimed(tab, at, async (frame, p) => {
+    const aim = await aimed(tab, at, to, async (frame, p) => {
       if (seen === undefined) {
         return { ...p, frame: false };
       }
@@ -810,7 +810,7 @@ export class Hand {
     }
     this.pressing = true;
     this.does();
-    this.draft(field, input);
+    this.draft(field, into, input);
     try {
       await this.press(into?.frame.session ?? session, input);
     } finally {
@@ -844,7 +844,7 @@ export class Hand {
     }
   }
 
-  private draft(field: Placed | undefined, input: Extract<Input, { $: "text" | "key" }>): void {
+  private draft(field: Placed | undefined, into: Focused | null, input: Extract<Input, { $: "text" | "key" }>): void {
     const typed = (was: string) => (input.$ === "text" ? was + input.text : input.key === "Backspace" ? was.slice(0, -1) : was);
     const focused = this.seen?.fields.find((f) => f.focused);
     if (field?.one_letter === true) {
@@ -854,7 +854,7 @@ export class Hand {
       const now = typed(was);
       now !== was && keep_typed(field.page, field.label, now);
       this.typed(field, now);
-    } else if (focused?.secret !== false) {
+    } else if (into?.field === false || focused?.secret !== false) {
       this.typed_nowhere = typed(this.typed_nowhere);
     }
   }

@@ -350,6 +350,10 @@ function injected(): World {
   };
 
   const over_it = (el: Element): Cover[] => {
+    // a tap beside it has it let events by, so it only seems to lie under the page
+    if (el instanceof HTMLIFrameElement && getComputedStyle(el).pointerEvents === "none") {
+      return covers.get(el) ?? [];
+    }
     const own = el.getBoundingClientRect();
     const [left, right, top, bottom] = [Math.max(own.left, 0), Math.min(own.right, innerWidth), Math.max(own.top, 0), Math.min(own.bottom, innerHeight)];
     if (left >= right || top >= bottom) {

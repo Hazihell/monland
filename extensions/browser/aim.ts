@@ -1,3 +1,4 @@
+import { Gone } from "./cdp.ts";
 import { frames_of, inside, send, top_of, type Frame, type Tab } from "./tabs.ts";
 import { WORLD, type Point } from "./world.ts";
 
@@ -18,10 +19,10 @@ const WHOLE: Scaled = { x: 0, y: 0, scale: 1 };
 const out_of = (from: Scaled, { x, y }: Point): Point => ({ x: from.x + x * from.scale, y: from.y + y * from.scale });
 const into = (to: Scaled, { x, y }: Point): Point => ({ x: (x - to.x) / to.scale, y: (y - to.y) / to.scale });
 
-type Child = { frame: Frame | undefined; box: Scaled };
+type Child = { frame: Frame | undefined; box: Scaled; bent: boolean };
 type NowAt = (frame: Frame, at: Point) => Promise<(Point & { frame: boolean }) | null>;
 
-export async function aimed(tab: Tab, at: Point, now_at: NowAt): Promise<Aim | null> {
+export async function aimed(tab: Tab, at: Point, to: Gesture, now_at: NowAt): Promise<Aim | null> {
   let [frame, own, base] = [top_of(tab), WHOLE, WHOLE];
   while (frame !== undefined) {
     const found = await found_in(tab, frame, own, at, now_at);
@@ -31,6 +32,9 @@ export async function aimed(tab: Tab, at: Point, now_at: NowAt): Promise<Aim | n
     const { here, child } = found;
     if (child === null) {
       return { frame, base, at: out_of(base, here) };
+    }
+    if (child.bent && child.frame?.session !== frame.session && to !== "scroll") {
+      return null;
     }
     at = into(child.box, here);
     [own, base] = child.frame?.session === frame.session ? [child.box, base] : [WHOLE, { ...out_of(base, child.box), scale: base.scale * child.box.scale }];
@@ -69,7 +73,7 @@ async function child_at(tab: Tab, { id, session }: Frame, { x, y }: Point): Prom
   while (at !== id && frames.get(at)?.parent !== id) {
     const above = frames.get(at)?.parent;
     if (above === null || above === undefined) {
-      return { frame: undefined, box: WHOLE };
+      return { frame: undefined, box: WHOLE, bent: false };
     }
     at = above;
   }
@@ -77,13 +81,31 @@ async function child_at(tab: Tab, { id, session }: Frame, { x, y }: Point): Prom
     return null;
   }
   const { backendNodeId } = await send(session, "DOM.getFrameOwner", { frameId: at });
-  const { content: [left, top, right, , , bottom], border, width } = (await send(session, "DOM.getBoxModel", { backendNodeId })).model;
+  const { content: [left, top, right, , , bottom], border, width, height } = (await send(session, "DOM.getBoxModel", { backendNodeId })).model;
+  const scale = scale_of(border, width, height);
   const on_edge = x < left || y < top || x >= right || y >= bottom;
-  return on_edge ? null : { frame: frames.get(at), box: { x: left, y: top, scale: (border[2] - border[0]) / width } };
+  return on_edge && scale !== null ? null : { frame: frames.get(at), box: { x: left, y: top, scale: scale ?? (border[2] - border[0]) / width }, bent: scale === null };
+}
+
+// null for a box that is turned, skewed, mirrored or stretched. Chrome gives its width and
+// height in whole pixels, up to one off
+function scale_of([x1, y1, x2, y2, x3, y3, x4, y4]: number[], width: number, height: number): number | null {
+  const [across, down] = [x2 - x1, y3 - y2];
+  const straight = [y2 - y1, x3 - x2, y4 - y3, x4 - x1].every((by) => Math.abs(by) < 1);
+  const least = Math.max(across / (width + 1), down / (height + 1));
+  const most = Math.min(across / (width - 1), down / (height - 1));
+  if (!straight || least > most) {
+    return null;
+  }
+  return least <= 1 && most >= 1 ? 1 : (least + most) / 2;
 }
 
 export async function mouse({ frame, base }: Aim, type: string, at: Point, more: object = {}): Promise<void> {
-  await send(frame.session, "Input.dispatchMouseEvent", { type, ...into(base, at), button: "left", clickCount: 1, ...more });
+  await send(frame.session, "Input.dispatchMouseEvent", { type, ...into(base, at), button: "left", clickCount: 1, ...more }).catch((err: unknown) => {
+    if (!(err instanceof Gone)) {
+      throw err;
+    }
+  });
 }
 
 // Chrome reads a mouse event's numbers as those of the part a card has it draw, so
@@ -110,9 +132,10 @@ export async function ready_for(tab: Tab, aim: Aim, to: Gesture): Promise<() => 
   while (!clear && Date.now() < end) {
     clear = await heard();
   }
-  to !== "scroll" && await Promise.all(frames.filter((f) => f.session !== aim.frame.session).map((f) => inside(f, "keeps_out", KEPT_OUT_MS).catch(() => {})));
+  const keep_out = async (ms: number) => await Promise.all(frames.filter((f) => f.session !== aim.frame.session).map((f) => inside(f, "keeps_out", ms).catch(() => {})));
+  to !== "scroll" && await keep_out(KEPT_OUT_MS);
   return async () => {
-    await Promise.all(backs.map((back) => back()));
+    await Promise.all([keep_out(0), ...backs.map((back) => back())]);
   };
 }
 
