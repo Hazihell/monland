@@ -112,7 +112,12 @@ function Edit({ open, draft, set, items, send, close, closed }: { open: boolean;
       close();
     }
   };
-  const shown = { open, onOpenChange: (on: boolean) => on || close(), onOpenChangeComplete: (on: boolean) => { if (!on) { last.current = null; closed(); } } };
+  const shown = { open, onOpenChange: (on: boolean) => on || close(), onOpenChangeComplete: (on: boolean) => on || closed() };
+  useEffect(() => {
+    if (!open) {
+      last.current = null;
+    }
+  }, [open]);
   // the dialog and the drawer take each other's place as the window crosses
   // ROOMY, each with fields of its own: the one last typed in keeps its caret
   const focus = () => {

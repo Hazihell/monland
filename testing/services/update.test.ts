@@ -77,6 +77,22 @@ test("the cache gate's candidate is the branch asked for, whatever the clone has
   expect(git(r, "worktree", "list").split("\n")).toHaveLength(1);
 });
 
+test.each(["SIGINT", "SIGTERM"] as const)("the cache gate of a branch stopped with %s leaves no worktree behind", async (sig) => {
+  const r = candidate(repo());
+  fs.writeFileSync(path.join(r, "package.json"), '{ "name": "candidate" }');
+  fs.writeFileSync(path.join(r, "node_modules/kept"), "");
+  fs.writeFileSync(path.join(r, "ops/cli.ts"), 'console.log("running"); await Bun.sleep(20e3);\n');
+  Bun.spawnSync(["bun", "install", "--cwd", r]);
+  git(r, "add", "-f", ".");
+  git(r, "commit", "-qm", "the CLI");
+  const { MONLAND_GATE: _, ...env } = process.env;
+  const p = Bun.spawn(["bun", CLI, "update", "gate", "--src", r, "--base", "main"], { env: { ...env, MONLAND_UPDATES: path.join(DIR, "updates") }, stdout: "pipe", stderr: "ignore", detached: true });
+  await p.stdout.getReader().read();
+  process.kill(-p.pid, sig);
+  expect(await p.exited).toBe(1);
+  expect(git(r, "worktree", "list").split("\n")).toHaveLength(1);
+});
+
 test("the cache gate takes a folder or a branch, not both", () => {
   const d = candidate(fs.mkdtempSync(path.join(DIR, "candidate-")));
   expect(gate({}, d, "--base", "main")).toEqual({ code: 1, out: "monland update: gate takes a checkout, or a clone's branch (--src, --base), not both\n" });

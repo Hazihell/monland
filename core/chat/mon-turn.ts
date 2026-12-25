@@ -255,7 +255,12 @@ export namespace MonTurn {
       t.rec.ack = told.seq;
       Holders.ack(t.rec.holder.id, told.seq);
       if (Date.now() - t.saved > SAVE) {
-        save(t);
+        // (the memory has all of the turn so far, and a later save its place)
+        try {
+          save(t);
+        } catch (err) {
+          console.error("monland: " + t.port.name + "'s held call: " + err_why(err));
+        }
       }
     }
   }

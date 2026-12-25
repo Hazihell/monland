@@ -320,6 +320,10 @@ function gate_asked(args: string[]): number {
 }
 
 function gate_branch(src: string, base: string): number {
+  // a stop ends the command under way, and the worktree still goes
+  for (const sig of ["SIGINT", "SIGTERM"]) {
+    process.on(sig, () => {});
+  }
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "monland-gate-"));
   try {
     const made = git(src, "worktree", "add", "--detach", dir, base);

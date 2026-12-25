@@ -636,6 +636,13 @@ test.concurrent("a todo item is typed on where the caret was as the window gets 
     await page.keyboard.type("all ");
     expect(await field.inputValue()).toBe(said);
   }
+
+  // crossed as it closes, the next one opens on its text all the same
+  await page.keyboard.press("Escape");
+  await page.setViewportSize({ width: 390, height: 900 });
+  await sheet.waitFor({ state: "detached" });
+  await page.getByRole("button", { name: "Edit: Write the notes" }).press("Enter");
+  await until("its focus", async () => await sheet.evaluate((el) => el.querySelector("textarea:focus") !== null));
   await k.kill();
 });
 
