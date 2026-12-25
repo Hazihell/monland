@@ -83,8 +83,9 @@ const INPUT = z.discriminatedUnion("$", [
 ]);
 export type Input = z.infer<typeof INPUT>;
 
-// frame: the x-frame of the picture the user saw as they did it
-export const INPUTS = z.object({ frame: z.string(), inputs: z.array(INPUT).min(1).max(500), once: z.object({ screen: z.uuid(), no: z.number().int().positive() }).optional() });
+// frame: the x-frame of the picture the user saw as they did it; after: the no
+// of the one before, while the screen doesn't know yet that it got here
+export const INPUTS = z.object({ frame: z.string(), inputs: z.array(INPUT).min(1).max(500), once: z.object({ screen: z.uuid(), no: z.number().int().positive(), after: z.number().int().positive().optional() }).optional() });
 
 const OUT: z.ZodType<Out> = z.object({ text: z.string(), fail: z.boolean().default(false), imgs: z.array(z.object({ type: z.enum(["image/png", "image/jpeg", "image/gif", "image/webp"]), data: z.base64() })).max(20).optional() });
 

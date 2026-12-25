@@ -582,6 +582,79 @@ test.concurrent("on a link that drops, what is done in a live picture gets there
   await k.kill();
 });
 
+test.concurrent("on a slow link, neither what the user does nor a newer picture waits for an answer still on its way, and an older picture that comes late isn't shown", async () => {
+  const { k, page, show, field, typed } = await fielded(DESK);
+  const { promise: link, resolve: arrives } = Promise.withResolvers<undefined>();
+  const on_its_way = new Set<string>();
+  let slow = false;
+  await page.route(/\/(input|picture\?.*)$/, async (route) => {
+    const response = await route.fetch();
+    const what = route.request().method();
+    if (slow && !on_its_way.has(what) && response.status() === 200) {
+      on_its_way.add(what);
+      await link;
+    }
+    await route.fulfill({ response });
+  });
+  await show("Name", ["Name"]);
+  await field("Name").click();
+  await page.keyboard.type("4");
+  await typed(1);
+  const picture = () => page.getByRole("group", { name: "Page, live" }).locator("img").getAttribute("src");
+  await Bun.sleep(300);
+  const before = await picture();
+
+  slow = true;
+  await page.keyboard.type("5");
+  await until("both answers on their way", () => on_its_way.size === 2);
+  await page.keyboard.type("6");
+  await until("a newer picture", async () => await picture() !== before, 3000);
+  expect(await typed(3)).toEqual(["456 in Name"]);
+  const newer = await picture();
+  arrives(undefined);
+  await Bun.sleep(300);
+  expect(await picture()).toBe(newer);
+  await page.unrouteAll({ behavior: "ignoreErrors" });
+  await k.kill();
+});
+
+test.concurrent("what was typed after a tap goes nowhere when the tap is refused, on its way already or not, and so does what is typed next, until a field is chosen", async () => {
+  const { k, page, show, field, typed } = await fielded(DESK);
+  const { promise: refused, resolve: refuse } = Promise.withResolvers<undefined>();
+  const told: string[] = [];
+  let refuses = false;
+  await page.route("**/input", async (route) => {
+    told.push(route.request().postData() ?? "");
+    if (refuses && told.at(-1)?.includes('"tap"')) {
+      await refused;
+      await route.fulfill({ status: 400, json: { error: "This picture is gone." } });
+    } else {
+      await route.continue();
+    }
+  });
+  await show("Name", ["Name", "Street"]);
+  await field("Name").click();
+  await page.keyboard.type("4");
+  await typed(1);
+  refuses = true;
+  await field("Street").click();
+  await until("the tap on its way", () => told.at(-1)?.includes('"tap"'));
+  await page.keyboard.type("5");
+  await until("what was typed on its way", () => told.at(-1)?.includes('"5"'));
+  await page.keyboard.type("6");
+  refuse(undefined);
+  await page.getByText("This picture is gone.").first().waitFor();
+  refuses = false;
+  await page.keyboard.type("7");
+  await typed(2);
+  await field("Name").click();
+  await page.keyboard.type("8");
+  const [before, nowhere, after] = await typed(3);
+  expect([before, after]).toEqual(["4 in Name", "8 in Name"]);
+  expect(nowhere).toMatch(/^7 in (?!Name$|Street$)/);
+  await k.kill();
+});
+
 test.concurrent("a button of a card waits for what was typed in its live picture, and isn't pressed when that never arrives", async () => {
   const k = await Monland.up();
   await installed(k, "viewer");

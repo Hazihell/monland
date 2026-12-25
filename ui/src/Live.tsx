@@ -25,6 +25,11 @@ const GIVE_UP_MS = 30e3;
 const LATE_MS = 2000;
 const PAUSE_MS = 1000;
 const STALL_MS = 200;
+const PICTURES = 5;
+const QUEUED_MS = 50;
+const FLYING = 6;
+const ON_FEW_CONNECTIONS = 2;
+const PACE_MS = 50;
 
 const KEYS = new Set(["Enter", "Backspace", "Delete", "Escape", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Home", "End", "PageUp", "PageDown"]);
 
@@ -53,17 +58,29 @@ function useSeen(el: HTMLElement | null): boolean {
   return inside && awake;
 }
 
-async function frame_next(at: string, has: string, over: AbortSignal): Promise<Frame | "same" | null> {
+// over HTTP/1 a browser has six connections to a server, for all its windows
+function at_once(most: number): number {
+  const many = performance.getEntriesByType("resource").some((x) => /^h[23]/.test((x as PerformanceResourceTiming).nextHopProtocol));
+  return many ? most : ON_FEW_CONNECTIONS;
+}
+
+// took: without the time the server had no newer picture
+type Got = { frame: Frame | null; took: number };
+
+async function frame_next(at: string, has: string, screen: string, over: AbortSignal): Promise<Got | null> {
   try {
-    const res = await fetch(at + "/picture?has=" + has, { signal: over });
+    const began = performance.now();
+    const res = await fetch(at + "/picture?has=" + has + "&screen=" + screen, { signal: over, cache: "no-store" });
     const n = res.headers.get("x-frame");
+    const took = () => performance.now() - began - Number(res.headers.get("x-waited"));
     if (res.status === 204) {
-      return "same";
+      return { frame: null, took: took() };
     }
     if (!res.ok || n === null) {
       return null;
     }
     const url = URL.createObjectURL(await res.blob());
+    const got = { frame: { n, url }, took: took() };
     const img = new Image();
     img.src = url;
     // drawn only once it can be at once, else the picture flickers
@@ -71,10 +88,15 @@ async function frame_next(at: string, has: string, over: AbortSignal): Promise<F
       URL.revokeObjectURL(url);
       throw err;
     });
-    return { n, url };
+    return got;
   } catch {
     return null;
   }
+}
+
+function newer(n: string, than: string): boolean {
+  const [[card, k], [old_card, old_k]] = [n, than].map((x) => x.split(".").map(Number));
+  return than === "" || card > old_card || (card === old_card && k > old_k);
 }
 
 function useFrame(at: string, on: boolean): { frame: Frame | null; lost: boolean } {
@@ -86,22 +108,48 @@ function useFrame(at: string, on: boolean): { frame: Frame | null; lost: boolean
       return undefined;
     }
     const over = new AbortController();
-    void (async () => {
-      while (!over.signal.aborted) {
-        const got = await frame_next(at, last.current?.n ?? "", over.signal);
-        if (over.signal.aborted) {
-          got !== null && got !== "same" && URL.revokeObjectURL(got.url);
+    const show = (next: Frame) => {
+      if (over.signal.aborted || !newer(next.n, last.current?.n ?? "")) {
+        URL.revokeObjectURL(next.url);
+        return;
+      }
+      last.current !== null && URL.revokeObjectURL(last.current.url);
+      last.current = next;
+      setFrame(next);
+    };
+    const follow = async () => {
+      const [round, screen, top] = [new AbortController(), uuid(), at_once(PICTURES)];
+      const signal = AbortSignal.any([over.signal, round.signal]);
+      let [asking, most, least] = [0, top, Infinity];
+      const ask = async () => {
+        const alone = asking++ === 0;
+        const got = await frame_next(at, last.current?.n ?? "", screen, signal);
+        asking--;
+        if (got === null) {
+          round.abort();
           return;
         }
-        setLost(got === null);
-        if (got === null) {
-          await new Promise((ok) => setTimeout(ok, AGAIN_MS));
-          continue;
+        got.frame !== null && show(got.frame);
+        signal.aborted || setLost(false);
+        // on a narrow link pictures queue up, each later than the one before
+        least = alone ? got.took : Math.min(least, got.took);
+        most = got.took > least * 1.5 + QUEUED_MS ? Math.max(1, most - 1) : Math.min(top, most + 1 / most);
+        fill();
+      };
+      const fill = () => {
+        while (!signal.aborted && asking < most) {
+          void ask();
         }
-        if (got !== "same") {
-          last.current !== null && URL.revokeObjectURL(last.current.url);
-          last.current = got;
-          setFrame(got);
+      };
+      fill();
+      await new Promise((ok) => signal.addEventListener("abort", ok));
+    };
+    void (async () => {
+      while (!over.signal.aborted) {
+        await follow();
+        if (!over.signal.aborted) {
+          setLost(true);
+          await new Promise((ok) => setTimeout(ok, AGAIN_MS));
         }
       }
     })();
@@ -113,40 +161,68 @@ function useFrame(at: string, on: boolean): { frame: Frame | null; lost: boolean
   return { frame, lost };
 }
 
+type Waits = { frame: string; did: Did; on_lost: () => void };
+
+function moves({ did }: Waits): boolean {
+  return did.$ === "scroll" || (did.$ === "drag" && did.at === "move");
+}
+
 function sender(at: string, sent: RefObject<Promise<boolean>>, late: (is: boolean) => void): (frame: string, did: Did[], on_lost: () => void) => void {
-  let waits: Array<{ frame: string; did: Did; on_lost: () => void }> = [];
-  let going = false;
-  let no = 0;
+  let waits: Waits[] = [];
+  let over = new AbortController();
+  let [no, flying, went] = [0, 0, 0];
   const screen = uuid();
-  const flush = async () => {
-    going = true;
-    let all = true;
-    while (waits.length > 0) {
-      const { frame } = waits[0];
-      const end = waits.findIndex((w) => w.frame !== frame);
-      const now = waits.splice(0, Math.min(end < 0 ? waits.length : end, MOST));
-      const body = { frame, inputs: now.map((w) => w.did), once: { screen, no: ++no } };
-      const timer = setTimeout(() => late(true), LATE_MS);
-      const out = await until(async () => {
-        const got = await post(at + "/input", body, AbortSignal.timeout(ANSWER_MS));
-        return got.status === 0 || Number(got.status) >= 502 ? null : got;
-      }, RETRY_MS, GIVE_UP_MS) ?? { error: "Can't reach the server." };
-      clearTimeout(timer);
-      late(false);
-      if (out.error !== undefined) {
-        note(text_of(out.error));
-        now[0].on_lost();
-        waits = [];
-        all = false;
-      }
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let all_sent: (ok: boolean) => void = () => {};
+
+  const fly = async (now: Waits[]) => {
+    const mine = over;
+    const after = flying > 0 ? { after: no } : {};
+    const body = { frame: now[0].frame, inputs: now.map((w) => w.did), once: { screen, no: ++no, ...after } };
+    flying++;
+    went = Date.now();
+    const slow = setTimeout(() => late(true), LATE_MS);
+    const out = await until(async () => {
+      const got = await post(at + "/input", body, AbortSignal.any([mine.signal, AbortSignal.timeout(ANSWER_MS)]));
+      return mine.signal.aborted ? got : got.status === 0 || Number(got.status) >= 502 ? null : got;
+    }, RETRY_MS, GIVE_UP_MS) ?? { error: "Can't reach the server." };
+    clearTimeout(slow);
+    if (mine !== over) {
+      return;
     }
-    going = false;
-    sent.current = Promise.resolve(true);
-    return all;
+    flying--;
+    late(false);
+    if (out.error !== undefined) {
+      // what was done after it must not arrive without it
+      mine.abort();
+      [over, waits, flying] = [new AbortController(), [], 0];
+      note(text_of(out.error));
+      now[0].on_lost();
+      all_sent(false);
+      sent.current = Promise.resolve(true);
+      return;
+    }
+    flush();
+  };
+  const flush = () => {
+    clearTimeout(timer);
+    while (waits.length > 0 && flying < at_once(FLYING)) {
+      const rest = went + PACE_MS - Date.now();
+      if (flying > 0 && rest > 0 && waits.every(moves)) {
+        timer = setTimeout(flush, rest);
+        return;
+      }
+      const end = waits.findIndex((w) => w.frame !== waits[0].frame);
+      void fly(waits.splice(0, Math.min(end < 0 ? waits.length : end, MOST)));
+    }
+    flying === 0 && all_sent(true);
   };
   return (frame, did, on_lost) => {
+    if (flying === 0) {
+      sent.current = new Promise((ok) => (all_sent = ok));
+    }
     waits.push(...did.map((x) => ({ frame, did: x, on_lost })));
-    going || (sent.current = flush());
+    flush();
   };
 }
 
