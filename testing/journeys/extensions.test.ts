@@ -368,6 +368,36 @@ test.concurrent("a live picture takes taps, drags, scrolls and typed text, each 
   await k.kill();
 });
 
+test.concurrent("a tap and a drag are told on the picture the finger came down on, though another came before it moved or lifted", async () => {
+  const k = await Monland.up();
+  await installed(k, "viewer");
+  const page = await open(k, "/m/" + k.mon, DESK);
+  let newest = "";
+  page.on("response", (r) => (newest = r.url().includes("/picture") ? r.headers()["x-frame"] ?? newest : newest));
+  await shows(k, "viewer", { title: "Page", blocks: [{ $: "live", width: 400, height: 300, takes: ["tap", "drag"], spots: [] }] });
+  const live = page.getByRole("group", { name: "Page, live" });
+  await live.locator("img").waitFor();
+  const box = await live.boundingBox() ?? { x: 0, y: 0 };
+  const [x, y] = [box.x + 200, box.y + 150];
+  const told_on = async (goes_on: () => Promise<unknown>): Promise<[string, string]> => {
+    const [on, picture] = [newest, await live.locator("img").getAttribute("src")];
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    await k.api("POST", "/api/extensions/viewer/cards/c/input", { frame: on, inputs: [{ $: "tap", x: 0, y: 0 }] });
+    await until("a newer picture", async () => await live.locator("img").getAttribute("src") !== picture);
+    const [told] = await Promise.all([page.waitForRequest((r) => r.url().endsWith("/input")), goes_on()]);
+    return [(told.postDataJSON() as { frame: string }).frame, on];
+  };
+
+  const [tap_on, seen] = await told_on(() => page.mouse.up());
+  expect(tap_on).toBe(seen);
+  await Bun.sleep(300);
+  const [drag_on, seen_next] = await told_on(() => page.mouse.move(x + 60, y));
+  expect(drag_on).toBe(seen_next);
+  expect(seen_next).not.toBe(seen);
+  await k.kill();
+});
+
 test.concurrent("a folded card is a line with its title until the user opens it, and its picture is asked for only while it is open", async () => {
   const k = await Monland.up();
   await installed(k, "viewer", { watcher: k.mon });
