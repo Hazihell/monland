@@ -1223,7 +1223,7 @@ test.concurrent("a reader back at the chat's end, by a notch, by their own messa
   await fake.next(slow, { what: "reply", text: "o ".repeat(1200) + slow + " told" });
   await k.tell(slow);
   await page.getByText("o o o o").waitFor();
-  // on a busy computer more may come than the draft going makes room for
+  // on a busy computer more may come than the draft going makes room for, at once or before the app takes them for back
   await until("the end came up to them", async () => {
     await draft.fill("a\nb\nc\nd\ne\nf");
     await page.mouse.wheel(0, 5000);
@@ -1231,7 +1231,9 @@ test.concurrent("a reader back at the chat's end, by a notch, by their own messa
     await page.mouse.wheel(0, -40);
     await until("a little up", async () => await off() > 30);
     await draft.fill("");
-    return await off() === 0;
+    const met = await off() === 0;
+    await Bun.sleep(300);
+    return met && await off() === 0 && !(await page.getByText(slow + " told").isVisible());
   });
   await page.getByText(slow + " told").waitFor();
   expect(await off()).toBe(0);
