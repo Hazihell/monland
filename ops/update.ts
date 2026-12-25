@@ -237,7 +237,8 @@ function snapshot(): string {
   const dir = SNAPSHOTS + "/" + stamp();
   fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
   const skip = (name: string) => /^claude-/.test(name) || name === "lock" || name === "server.pid" || /^monland\.db/.test(name);
-  const left_out = /^addons[\\/][^\\/]+[\\/]data[\\/]nobackup$/;
+  // extensions: what addons were called, in a data folder the new version has not started on yet
+  const left_out = /^(?:addons|extensions)[\\/][^\\/]+[\\/]data[\\/]nobackup$/;
   for (const name of fs.readdirSync(data).filter((n) => !skip(n))) {
     // a held turn's socket lives only as long as its holder: nothing to restore
     fs.cpSync(path.join(data, name), path.join(dir, name), { recursive: true, preserveTimestamps: true, verbatimSymlinks: true, filter: (from) => !left_out.test(path.relative(data, from)) && !fs.lstatSync(from).isSocket() });
@@ -284,8 +285,8 @@ async function rig(log: string, work: string): Promise<void> {
   const docker = engine();
   const stop = () => sh([docker, "rm", "-f", RIG]);
   const context = fs.mkdtempSync(path.join(os.tmpdir(), "monland-rig-"));
-  for (const f of ["package.json", "bun.lock"]) {
-    fs.copyFileSync(path.join(work, f), path.join(context, f));
+  for (const f of ["package.json", "bun.lock", "addons"]) {
+    fs.cpSync(path.join(work, f), path.join(context, f), { recursive: true, filter: (from) => path.basename(from) !== "node_modules" });
   }
   try {
     logged(log, "test rig: build the image", [docker, "build", "-t", RIG, "-f", "testing/Containerfile", context], work);

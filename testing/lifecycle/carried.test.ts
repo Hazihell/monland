@@ -139,6 +139,13 @@ test.concurrent("with both folders there the addons are used, the old folder is 
   const was = path.join(k.dir, "extensions");
   fs.mkdirSync(path.join(was, "plain"), { recursive: true });
   fs.writeFileSync(path.join(was, "plain", "state.json"), '{"on":true}');
+  const saved = (dir: string, ago: number) => path.join(dir, "secrets", "data", "nobackup", Date.now() - ago * 3600e3 + "-abc", "VPN");
+  const [old, fresh] = [25, 1].map((ago) => saved(was, ago));
+  const copied = saved(was, 2);
+  for (const file of [old, fresh, copied, copied.replace("/extensions/", "/addons/")]) {
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, SECRET);
+  }
   const left = Bun.spawn(["sleep", "600"], { env: { ...process.env, MONLAND_HOLD: path.join(was, "plain") } });
   await until("it to run", () => left_running(was).length === 1);
   await k.start();
@@ -146,4 +153,22 @@ test.concurrent("with both folders there the addons are used, the old folder is 
   expect(await left.exited).not.toBe(0);
   expect(fs.readFileSync(path.join(was, "plain", "state.json"), "utf8")).toBe('{"on":true}');
   expect((await k.api("GET", "/api/addons")).json).toMatchObject({ addons: [{ id: "browser" }, { id: "secrets" }] });
+  await until("the private file past 24 hours deleted", () => ![old, old.replace("/extensions/", "/addons/")].some((file) => fs.existsSync(file)));
+  expect([fresh, copied].map((file) => fs.readFileSync(file.replace("/extensions/", "/addons/"), "utf8"))).toEqual([SECRET, SECRET]);
+  expect(fs.existsSync(copied)).toBe(false);
+});
+
+test.concurrent("an addon whose manifest can't be read stays as broken as it was, and the others are taken over", async () => {
+  const k = await Monland.up();
+  await k.kill();
+  const [was, now] = [path.join(k.dir, "extensions"), path.join(k.dir, "addons")];
+  fs.renameSync(now, was);
+  for (const id of ["odd", "plain"]) {
+    fs.mkdirSync(path.join(was, id, "code"), { recursive: true });
+    fs.writeFileSync(path.join(was, id, "state.json"), JSON.stringify({ on: true, url: "/repos/" + id, commit: "c1" }));
+  }
+  fs.symlinkSync("gone.json", path.join(was, "odd", "code", "extension.json"));
+  fs.writeFileSync(path.join(was, "plain", "code", "extension.json"), JSON.stringify({ protocol: 1, id: "plain", name: "Plain", about: "It has no program.", tools: [], settings: [] }));
+  await k.start();
+  expect((await k.api("GET", "/api/addons")).json).toMatchObject({ addons: [{ id: "browser" }, { id: "odd", broken: "it has no addon.json" }, { id: "plain", broken: null }, { id: "secrets" }] });
 });
