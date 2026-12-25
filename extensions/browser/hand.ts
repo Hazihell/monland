@@ -17,9 +17,11 @@ type Run = { id: string | undefined; lost: boolean };
 
 type Focused = Focus & { frame: Frame };
 
-type Picture = { session: string; region: Rect; at: number };
+type Cut = { part: Rect | null; sure: number };
 
-type Drawn = { data: string; at: number; region: Rect; ack: () => void };
+type Picture = { session: string; region: Rect; sure: boolean; scroll: Point; at: number };
+
+type Drawn = { picture: Picture; data: string; ack: () => void };
 
 type Step = { input: Input; last: Input; began: boolean };
 
@@ -36,6 +38,9 @@ const FRAMES_KEPT = 1000;
 const ANSWERS_MS = 1000;
 const DID_KEPT = 500;
 const MOVE_MS = 200;
+const REST_MS = 100;
+const LATE_MS = 50;
+const CUTS_KEPT = 20;
 const SAME_PLACE = 0.02;
 
 const CODE = /^([a-z]{1,3}[- ]?)?\d([- ]?\d){4,9}$/i;
@@ -69,6 +74,10 @@ function region_for({ x, y, w, h }: Rect, view: { w: number; h: number }): Rect 
   const [wide, tall] = [Math.min(view.w, Math.max(LEAST.w, w + 2 * PAD)), Math.min(view.h, Math.max(LEAST.h, h + 2 * PAD))];
   const inside_of = (at: number, size: number, most: number) => Math.round(Math.max(0, Math.min(at, most - size)));
   return { x: inside_of(x + w / 2 - wide / 2, wide, view.w), y: inside_of(h > view.h ? y : y + h / 2 - tall / 2, tall, view.h), w: Math.round(wide), h: Math.round(tall) };
+}
+
+function moved(r: Rect, by: Point): Rect {
+  return { ...r, x: r.x + by.x, y: r.y + by.y };
 }
 
 function near(a: Point, b: Point): boolean {
@@ -105,7 +114,9 @@ export class Hand {
   private session = "";
   private region: Rect | null = null;
   private scroll: Point = { x: 0, y: 0 };
-  private behind = false;
+  private moved_at = 0;
+  private cuts: Cut[] = [];
+  private drawn_at = 0;
   private natural: Look["view"] | null = null;
   private view: Look["view"] = PHONE_VIEW;
   private narrow = false;
@@ -303,42 +314,95 @@ export class Hand {
     const outside = now === null || next.x + PAD < now.x || next.y + PAD < now.y || next.x + next.w - PAD > now.x + now.w || next.y + next.h - PAD > now.y + now.h;
     const fits = now !== null && (Bun.deepEquals(next, now) || (narrow === this.narrow && !this.full && !outside && area(now) <= 1.5 * area(next)));
     if (now !== null && (fits || Date.now() - this.cropped < CROP_MS)) {
-      await this.catch_up(session, now, seen.scroll);
+      await this.catch_up(session, now, seen);
       return;
     }
     this.cropped = Date.now();
     await send(session, "Page.stopScreencast");
     cast(session, null);
     [this.region, this.view, this.narrow, this.held] = [next, view, narrow, null];
-    await this.follow(session, next, seen.scroll);
+    [this.scroll, this.cuts] = [seen.scroll, []];
+    await this.draw(session, moved(next, seen.scroll));
+    await Bun.sleep(LATE_MS);
     await this.record(session, next);
   }
 
   private async record(session: string, region: Rect): Promise<void> {
-    this.behind = false;
+    this.drawn_at = Date.now();
     cast(session, ({ data, sessionId, metadata }) => {
-      const [to, at] = [this.scroll, { x: Math.round(metadata.scrollOffsetX), y: Math.round(metadata.scrollOffsetY) }];
-      if (!Bun.deepEquals(at, to)) {
-        this.follow(session, region, at).catch(() => {});
+      const scroll = { x: Math.round(metadata.scrollOffsetX), y: Math.round(metadata.scrollOffsetY) };
+      if (!Bun.deepEquals(scroll, this.scroll)) {
+        this.follow(session, region, scroll).catch(() => {});
+      }
+      const at = (metadata.timestamp ?? Date.now() / 1000) * 1000;
+      this.drawn_at = Math.max(this.drawn_at, at);
+      const ack = () => void send(session, "Page.screencastFrameAck", { sessionId }).catch(() => {});
+      // the first pictures of a sharp cut may show another place, and the one before is still right
+      if (this.sees_all(region) && this.cut().part !== null && at < this.cut().sure) {
+        ack();
+        return;
       }
       this.held?.ack();
-      this.held = { data, region: { ...region, x: region.x + to.x - at.x, y: region.y + to.y - at.y }, at: (metadata.timestamp ?? Date.now() / 1000) * 1000, ack: () => void send(session, "Page.screencastFrameAck", { sessionId }).catch(() => {}) };
+      this.held = { picture: { session, region, sure: this.shows(moved(region, scroll), at), scroll, at }, data, ack };
       this.wanted && this.give();
     });
     await send(session, "Page.startScreencast", { format: "jpeg", quality: 80 });
   }
 
-  // Chrome takes the part to draw from the page's top, not from what is in view
-  private async follow(session: string, { x, y, w: width, h: height }: Rect, scroll: Point): Promise<void> {
-    [this.scroll, this.behind] = [scroll, true];
-    await send(session, "Emulation.setDeviceMetricsOverride", { width: this.view.w, height: this.view.h, deviceScaleFactor: 0, mobile: false, viewport: { x: x + scroll.x, y: y + scroll.y, width, height, scale: this.scale() } });
+  private sees_all(region: Rect): boolean {
+    return region.w === this.view.w && region.h === this.view.h;
+  }
+
+  private cut(): Cut {
+    return this.cuts[this.cuts.length - 1];
+  }
+
+  // Chrome draws a new cut some time between being asked for it and a little after it says so
+  private shows(part: Rect, at: number): boolean {
+    const last_sure = this.cuts.findLastIndex((cut) => cut.sure <= at);
+    const [first, ...others] = this.cuts.slice(last_sure);
+    return last_sure >= 0 && (first.part === null || Bun.deepEquals(first.part, part)) && others.every((cut) => Bun.deepEquals(cut.part, first.part));
+  }
+
+  private async follow(session: string, region: Rect, scroll: Point): Promise<void> {
+    this.scroll = scroll;
+    await (this.sees_all(region) ? this.uncut(session) : this.draw(session, moved(region, scroll)));
+  }
+
+  private async uncut(session: string): Promise<void> {
+    this.moved_at = Date.now();
+    this.cut().part !== null && await this.draw(session, null);
+  }
+
+  // Chrome says a cut is made before the page has drawn it
+  private async drawn(): Promise<void> {
+    const { tab } = this.owner;
+    const top = tab === null ? undefined : top_of(tab);
+    for (let k = 0; k < 2 && top !== undefined; k++) {
+      await inside(top, "scrolled").catch(() => {});
+    }
+  }
+
+  // Chrome takes the part to draw from the page's top, not from what is in view, and only a part is drawn sharp
+  private async draw(session: string, part: Rect | null): Promise<void> {
+    const cut: Cut = { part, sure: Infinity };
+    this.cuts = [...this.cuts, cut].slice(-CUTS_KEPT);
+    await send(session, "Emulation.setDeviceMetricsOverride", { width: this.view.w, height: this.view.h, deviceScaleFactor: 0, mobile: false, ...(part === null ? {} : { viewport: { x: part.x, y: part.y, width: part.w, height: part.h, scale: this.scale() } }) });
+    await this.drawn();
+    cut.sure = Date.now() + LATE_MS;
+    setTimeout(() => this.cut() === cut && this.wake(), LATE_MS);
   }
 
   // Chrome sends no picture by itself where it sees nothing new to draw
-  private async catch_up(session: string, region: Rect, scroll: Point): Promise<void> {
-    if (!Bun.deepEquals(scroll, this.scroll)) {
-      await this.follow(session, region, scroll);
-    } else if (this.behind) {
+  private async catch_up(session: string, region: Rect, { scroll, moved_at }: Look): Promise<void> {
+    if (Date.now() - Math.max(this.moved_at, moved_at) < REST_MS) {
+      return;
+    }
+    const part = moved(region, scroll);
+    if (!Bun.deepEquals(part, this.cut().part)) {
+      this.scroll = scroll;
+      await this.draw(session, part);
+    } else if (Date.now() >= this.cut().sure && this.drawn_at < Math.max(this.cut().sure, moved_at + LATE_MS)) {
       await send(session, "Page.stopScreencast");
       await this.record(session, region);
     }
@@ -356,8 +420,8 @@ export class Hand {
     if (this.held === null) {
       return;
     }
-    const { data, region, at, ack } = this.held;
-    this.shown.set(++this.n, { session: this.session, region, at });
+    const { picture, data, ack } = this.held;
+    this.shown.set(++this.n, picture);
     this.shown.delete(this.n - FRAMES_KEPT);
     say({ $: "frame", card: this.key, n: this.n, type: "image/jpeg", data });
     [this.held, this.wanted] = [null, false];
@@ -456,6 +520,7 @@ export class Hand {
         step.began = true;
         await this.did(n, step.input);
         this.step === step && this.wake();
+        input.$ === "scroll" && setTimeout(() => this.step === step && this.wake(), REST_MS + LATE_MS);
       }).catch((err: unknown) => {
         this.reached_nothing(step.input);
         this.over || log("an input failed: " + String(err));
@@ -500,9 +565,9 @@ export class Hand {
     }
     if (input.$ === "scroll") {
       const { x, y, w, h } = this.region ?? { x: 0, y: 0, ...this.view };
+      this.region !== null && this.sees_all(this.region) && void this.uncut(tab.session).catch(() => {});
       await mouse("mouseWheel", { x: x + input.x * w, y: y + input.y * h }, { button: "none", deltaX: input.dx * w, deltaY: input.dy * h });
       this.just_scrolled = true;
-      frames_of(tab).forEach((frame) => void inside(frame, "scrolled").then(() => (this.behind = true), () => {}));
       return;
     }
     this.does();
@@ -532,16 +597,16 @@ export class Hand {
     }
   }
 
-  private async now_at({ region, at }: Picture, { x, y }: Point): Promise<Point | null> {
+  private async now_at({ region, sure, scroll, at }: Picture, { x, y }: Point): Promise<Point | null> {
     const { tab } = this.owner;
     const top = tab === null ? undefined : top_of(tab);
-    if (tab === null || top === undefined) {
+    if (tab === null || top === undefined || !sure) {
       return null;
     }
     const { just_scrolled } = this;
     this.just_scrolled = false;
     just_scrolled && await inside(top, "scrolled");
-    const hit = await inside(top, "where_now", at, region.x + x * region.w, region.y + y * region.h);
+    const hit = await inside(top, "where_now", at, region.x + x * region.w, region.y + y * region.h, scroll);
     if (hit === null || !hit.frame) {
       return hit;
     }
@@ -551,7 +616,7 @@ export class Hand {
       return hit;
     }
     just_scrolled && await inside(inner.frame, "scrolled");
-    const deep = await inside(inner.frame, "where_now", at, hit.x - inner.rect.x, hit.y - inner.rect.y);
+    const deep = await inside(inner.frame, "where_now", at, hit.x - inner.rect.x, hit.y - inner.rect.y, null);
     return deep === null ? null : { x: deep.x + inner.rect.x, y: deep.y + inner.rect.y };
   }
 
