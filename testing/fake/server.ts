@@ -414,8 +414,12 @@ function models(url: URL, req: Request): Promise<Response> | null {
     return now ?? { models: LISTED[vendor], wait: 0 };
   };
   const answer = async (vendor: Vendor, body: (models: string[]) => object) => {
-    const { models, wait } = listed(vendor);
-    await Bun.sleep(wait);
+    // held for its wait, or until its account is ordered another list
+    const held = listed(vendor);
+    for (const end = Date.now() + held.wait; Date.now() < end && listed(vendor) === held; ) {
+      await Bun.sleep(20);
+    }
+    const { models } = listed(vendor);
     return models === null ? json(500, { error: { message: "The list is out." } }) : json(200, models === "garbled" ? {} : body(models));
   };
   switch (url.hostname + url.pathname) {
