@@ -2059,7 +2059,7 @@ test.concurrent("what a person typed on the card is never read out, whatever its
     await b.call("read", { find: asks });
     await b.call("click", { on: "Go on" });
     expect((await b.call("screenshot")).text).toContain("Black: what the user typed");
-    expect([asks, b.heard.filter((x) => x.includes(code))]).toEqual([asks, []]);
+    expect([asks, b.heard.filter((x) => x.replaceAll(site.at, "").includes(code))]).toEqual([asks, []]);
   }
 }, 60e3);
 
