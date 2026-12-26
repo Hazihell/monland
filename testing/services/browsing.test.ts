@@ -789,7 +789,7 @@ test.concurrent("a press a page makes up doesn't let a tap press what came under
   expect(site.did).toEqual(["safe"]);
 });
 
-test.concurrent("what is typed after a tap on a field lands there on a page that wrote itself anew", async () => {
+test.concurrent("what is typed after a tap on a field lands there on a page that wrote itself anew and keeps its keys to itself", async () => {
   const site = pages();
   await using b = await Browser.up();
   await b.call("open", { url: site.at + "/rewritten" });
@@ -797,9 +797,9 @@ test.concurrent("what is typed after a tap on a field lands there on a page that
   await b.sees();
   await until("the field", () => JSON.stringify(b.card()).includes('"Name"'));
   const { key, x, y, w, h } = b.spot("Name");
-  b.input({ $: "tap", x: x + w / 2, y: y + h / 2, run: "1", spot: key }, { $: "text", text: "a", run: "1", spot: key });
-  await until("the letter", () => site.did.length === 1);
-  expect(site.did).toEqual(["a"]);
+  b.input({ $: "tap", x: x + w / 2, y: y + h / 2, run: "1", spot: key }, ...letters("1", key, "abc"));
+  await until("the letters", () => site.did.length === 3);
+  expect(site.did).toEqual(["a", "ab", "abc"]);
 });
 
 test.concurrent("a password typed after a tap that pressed nothing goes to no field in a closed part of the page either", async () => {

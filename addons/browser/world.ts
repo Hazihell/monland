@@ -112,7 +112,7 @@ function injected(): World {
   let touch: Element[] = [];
   let left_out = new Set<Element>();
   let hovered = false;
-  let heard_key = true;
+  let keys_before = -1;
   let scanned_at = 0;
   let [looked_at, looked_before, look_took] = [0, 0, 0];
   let group: Element | null = null;
@@ -196,9 +196,9 @@ function injected(): World {
       [focused, focused_at] = [now, at];
     }
   };
+  const keys_down = (): number => performance.eventCounts.get("keydown") ?? 0;
   watch_focus(came_at);
   addEventListener("mousemove", ({ isTrusted }) => (hovered ||= isTrusted), true);
-  addEventListener("keydown", ({ isTrusted }) => (heard_key ||= isTrusted), true);
   addEventListener("focusin", (event) => {
     watch_focus();
     const el = event.composedPath()[0] as Element;
@@ -667,7 +667,8 @@ function injected(): World {
       return missed;
     },
 
-    heard_key: () => heard_key,
+    // counted by Chrome, as a page can keep a key from every listener
+    heard_key: () => keys_down() !== keys_before,
 
     take_hover: () => {
       const was = hovered;
@@ -723,7 +724,7 @@ function injected(): World {
     },
 
     typed_in: (by) => {
-      heard_key = false;
+      keys_before = keys_down();
       types(by);
       watch_focus();
       const el = active();
