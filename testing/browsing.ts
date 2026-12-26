@@ -35,7 +35,7 @@ const STORE = "<style>.off{display:none}</style><header><p>Skip to the content</
   + "<aside>" + Array.from({ length: 40 }, (_, k) => "<label><input type=checkbox>Brand " + k + "</label>").join("") + "</aside>"
   + "<main><p id=chosen></p><button id=sort>Cheapest first</button><button id=turn>Turn around</button><button id=next>Page 2</button><p id=state></p><ul id=list>" + [1, 2, 3].map((k) => "<li>Lamp " + k + "</li>").join("") + "</ul>" + "<p class=clock></p>".repeat(4) + "<div id=block style='cursor:pointer' onclick='1'>All of the talk <a href=#talk>Talk (25)</a> and much more talk around it</div><ul><li>Our talk of the week <button><svg width=20 height=20></svg></button></li></ul></main>"
   + "<iframe src='/widget' class=off></iframe><div id=shadow></div><script>"
-  + "const put=async(by)=>{list.innerHTML=(await(await fetch('/lamps?by='+by)).json()).map(x=>'<li>'+x+'</li>').join('');state.textContent=''};"
+  + "const put=async(by)=>{const lamps=await(await fetch('/lamps?by='+by)).json();setTimeout(()=>{list.innerHTML=lamps.map(x=>'<li>'+x+'</li>').join('');state.textContent=''},30)};"
   + "sort.onclick=()=>{chosen.textContent='Sorted. Clear all';put('Cheap')};"
   + "turn.onclick=()=>list.append(...[...list.children].reverse());"
   + "next.onclick=()=>{history.pushState(0,'','?page=2');put('Second')};"
@@ -182,7 +182,7 @@ export function pages() {
         case "/terms": return PAGE("Terms", "<form><label>Password<input id=p type=password></label></form><div id=terms style='position:fixed;left:0;right:0;bottom:0;height:80px'>Read our terms</div><script>p.oninput=()=>setTimeout(()=>{terms.outerHTML=\"<button style='position:fixed;left:0;bottom:0;height:80px;margin:0' onclick=\\\"fetch('/did?tap=deleted')\\\">Delete it all</button>\"},500)</script>");
         case "/goes-on": return PAGE("Goes on", "<form onsubmit=\"event.preventDefault();fetch('/did?tap='+[n.value,s.value,p.value].join('|'))\"><label>Name<input id=n oninput='this.value.length>2&&s.focus()'></label><label>Street<input id=s></label><label>Password<input id=p type=password></label><button>Join</button></form>");
         case "/off": return PAGE("Off", "<form onsubmit=\"event.preventDefault();fetch('/did?tap='+n.value+'|'+p.value)\"><label>Name<input id=n></label><label>Password<input id=p type=password></label><button>Join</button></form><script>fetch('/slow').then(()=>{n.disabled=true;p.focus()})</script>");
-        case "/shop": return PAGE("Shop", "<base href='/'><script>window.token='page-script'</script><script type='application/ld+json'>{\"price\":\"12.50\"}</script><input type=hidden name=csrf value=t0ken><div id=list></div><p style='display:none'>Sold out</p><shop-foot></shop-foot><script>const fill=()=>{list.innerHTML=[1,2,3].map((n)=>'<div class=card data-id=p'+n+'><h2><a href=/p/'+n+'>Lamp '+n+'</a></h2><span class=price>R$ '+n+'9,90</span></div>').join('')};" + (url.searchParams.has("late") ? "setTimeout(fill,1200)" : "fill()") + ";document.querySelector('shop-foot').attachShadow({mode:'open'}).innerHTML='<b class=foot>Ships today</b>'</script>");
+        case "/shop": return PAGE("Shop", "<base href='/'><script>window.token='page-script'</script><script type='application/ld+json'>{\"price\":\"12.50\"}</script><input type=hidden name=csrf value=t0ken><div id=list></div><p style='display:none'>Sold out</p><shop-foot></shop-foot><script>const fill=()=>{list.innerHTML=[1,2,3].map((n)=>'<div class=card data-id=p'+n+'><h2><a href=/p/'+n+'>Lamp '+n+'</a></h2><span class=price>R$ '+n+'9,90</span></div>').join('')};" + (url.searchParams.has("late") ? "setTimeout(fill,1200)" : "fill()") + (url.searchParams.has("restless") ? ";setInterval(()=>{list.title+='!'},200)" : "") + ";document.querySelector('shop-foot').attachShadow({mode:'open'}).innerHTML='<b class=foot>Ships today</b>'</script>");
         case "/mirrors": return PAGE("Mirrors", "<form onsubmit='return false'><label>Email<input id=e></label><label>Password<input id=p type=password></label><div>" + "<input maxlength=1 class=box>".repeat(6) + "</div></form><p id=letters></p><p id=halves></p><script>document.cookie='sid=c00kie-4f1d9a';localStorage.kept='st0red-77';p.oninput=()=>{console.error('wrong: '+p.value);fetch('http://127.0.0.1:1/check?p='+p.value).catch(()=>{});p.setAttribute('value',p.value);p.dataset.now=p.value;e.title=p.value;letters.innerHTML=[...p.value].map((c)=>'<b>'+c+'</b>').join('');halves.dataset.a=p.value.slice(0,4);halves.dataset.b=p.value.slice(4)};document.querySelectorAll('.box').forEach((el)=>el.oninput=()=>{el.dataset.digit=el.value;el.setAttribute('value',el.value);el.nextElementSibling?.focus()})</script>");
         case "/files": return PAGE("Files", "<form onsubmit='return false'><label for=u style='display:inline-block;padding:9px' role=button tabindex=0>Attach</label><input id=u type=file hidden><p id=got>none</p></form><a href=/bill download>Bill</a><script>u.onchange=async()=>{got.textContent=u.files[0].name+': '+await u.files[0].text()}</script>");
         case "/busy": return PAGE("Busy", "<div role=progressbar>Loading offers</div><button onclick=\"n.textContent='Added'\">Add</button><p id=n></p>");
@@ -255,6 +255,7 @@ export function pages() {
         case "/hangs": return PAGE("Hangs", "<h1>Half of it</h1><button onclick=\"this.textContent='All of it'\">The other half</button><img src=/never>");
         case "/never": return await new Promise<Response>(() => {});
         case "/offer": return PAGE("Offer", "<h1>Lamps</h1><button>Sort</button><div role=dialog aria-modal=true aria-label='Our new app' style='position:fixed;right:0;bottom:0'><button onclick='this.parentNode.remove()'>Close</button></div>");
+        case "/place": return PAGE("Place", "<div id=tip><p>Say where you are</p><button onclick=\"tip.remove();setTimeout(()=>document.body.insertAdjacentHTML('beforeend','<div role=dialog>Choose your city</div>'),400)\">Choose a place</button><button onclick='tip.remove()'>Not now</button></div><h1>Lamps</h1>");
         case "/nothing": return PAGE("", "");
         case "/store": return PAGE("Store", STORE);
         case "/lamps":
@@ -341,7 +342,7 @@ export function port_of(dir: string): number {
   return Number(/--remote-debugging-port=(\d+)/.exec(args)?.[1]);
 }
 
-export function pages_of(dir: string): number[] {
+function pages_of(dir: string): number[] {
   const all = fs.readdirSync("/proc").filter((pid) => /^\d+$/.test(pid)).flatMap((pid) => {
     try {
       const [, parent] = /\) \w (\d+)/.exec(fs.readFileSync("/proc/" + pid + "/stat", "utf8")) ?? [];
@@ -352,6 +353,12 @@ export function pages_of(dir: string): number[] {
   });
   const under = (pids: number[]): typeof all => all.filter((p) => pids.includes(p.parent)).flatMap((p) => [p, ...under([p.pid])]);
   return under(running(dir)).filter((p) => p.page).map((p) => p.pid);
+}
+
+// a page's process that is no longer used ends by itself a moment later
+export async function crash(dir: string): Promise<void> {
+  await until("one page's process", () => pages_of(dir).length === 1);
+  pages_of(dir).forEach((pid) => process.kill(pid, "SIGKILL"));
 }
 
 export function files_with(dir: string, text: string): string[] {

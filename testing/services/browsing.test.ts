@@ -5,7 +5,7 @@ import * as path from "node:path";
 import { chromium } from "playwright-core";
 import { z } from "zod";
 import type { Input } from "../../protocol/addon.ts";
-import { BOXES, Browser, chrome, COOKIE, files_with, pages, pages_of, port_of, running } from "../browsing.ts";
+import { BOXES, Browser, chrome, COOKIE, crash, files_with, pages, port_of, running } from "../browsing.ts";
 import { relayed } from "../relay.ts";
 import { until } from "../rig.ts";
 
@@ -906,7 +906,7 @@ test.concurrent("a page that crashes while a person has it is loaded again on th
   const old = b.spot("Password").key;
   b.input(...letters("1", old, "Hun"));
   await until("the page's focus", () => b.spot("Password").focused);
-  pages_of(b.dir).forEach((pid) => process.kill(pid, "SIGKILL"));
+  await crash(b.dir);
   await until("the card to say so", () => JSON.stringify(b.card()).includes("The page was opened again, so what was typed before is gone."));
   expect(b.card().key).toBe(key);
   await until("its new fields", () => b.live().spots.some((s) => s.label === "Password" && s.key !== old));
@@ -932,7 +932,7 @@ test.concurrent("a page that a form's answer gave is asked for again once it cra
   await b.call("hand_over", { why: "Go on, please." });
   await b.sees();
   const [{ key }, old] = [b.card(), b.spot("Password").key];
-  pages_of(b.dir).forEach((pid) => process.kill(pid, "SIGKILL"));
+  await crash(b.dir);
   await until("its new fields", () => b.live().spots.some((s) => s.label === "Password" && s.key !== old));
   expect([b.card().key, b.told, site.did]).toEqual([key, [], ["order"]]);
 });
@@ -2410,6 +2410,27 @@ test.concurrent("a script waits for a page that fills in after it has loaded, an
   expect((await b.call("read", { script: "document.querySelectorAll('.sale').length === 0 ? [null, ''] : 'sale'" })).text).toContain("The script found nothing, and the page had stopped changing.");
 });
 
+test.concurrent("a script's answer that holds an empty list or a 0 waits for the page to fill in, and is given as it is when it doesn't", async () => {
+  const site = pages();
+  await using b = await Browser.up();
+  const holds = (css: string) => "({ title: document.title, n: document.querySelectorAll('" + css + "').length, of: { items: [...document.querySelectorAll('" + css + "')].map((x) => x.textContent) } })";
+  for (const [script, gives] of [
+    [holds(".price"), '{"title":"Shop","n":3,"of":{"items":["R$ 19,90","R$ 29,90","R$ 39,90"]}}'],
+    ["document.querySelectorAll('.price').length", "\n3\n"],
+    ["[document.title, [...document.querySelectorAll('.price')].map((x) => x.textContent)]", 'Shop\n["R$ 19,90","R$ 29,90","R$ 39,90"]'],
+  ]) {
+    expect((await b.call("open", { url: site.at + "/shop?late", script })).text).toContain(gives);
+  }
+  const none = '{"title":"Shop","n":0,"of":{"items":[]}}';
+  const calm = (await b.call("read", { script: holds(".sale") })).text;
+  expect(calm).toContain(none);
+  expect(calm).not.toContain("still");
+  const restless = (await b.call("open", { url: site.at + "/shop?restless", script: holds(".sale") })).text;
+  expect(restless).toContain(none);
+  expect(restless).toContain("No more came in 6 s, and the page was still changing: it may be there later, or never.");
+  expect((await b.call("read", { script: holds(".price") })).text).not.toContain("still");
+}, 40000);
+
 for (const by_hand of [false, true]) {
   test.concurrent("a script gets no password, code, cookie or storage, however it looks and in whatever shape it answers" + (by_hand ? ", on a tab used by hand either" : ""), async () => {
     const site = pages();
@@ -2580,6 +2601,15 @@ test.concurrent("what is new on a page is what it is about first, once it is the
   expect(text.match(/\d\d:\d\d:\d\d/g)?.length).toBe(1);
   expect(text.indexOf("Lamp 3")).toBeLessThan(text.indexOf("Department 1"));
 }, 30000);
+
+test.concurrent("a click that first takes text away is answered with what is drawn next, and one that only closes something says so", async () => {
+  const site = pages();
+  await using b = await Browser.up();
+  await b.call("open", { url: site.at + "/place" });
+  expect((await b.call("click", { on: "Choose a place" })).text).toContain("Choose your city");
+  await b.call("open", { url: site.at + "/place" });
+  expect((await b.call("click", { on: "Not now" })).text).toContain("Nothing new is on the page, and 3 lines of its text are gone.");
+});
 
 test.concurrent("a field goes by the hint in it too, and a match inside a block is given without the block", async () => {
   const site = pages();

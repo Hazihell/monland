@@ -100,11 +100,15 @@ function nothing(value: unknown): boolean {
   return value === undefined || value === null || value === "" || (typeof value === "object" && Object.values(value).every(nothing));
 }
 
+function lacks(value: unknown): boolean {
+  return value === 0 || (Array.isArray(value) && value.length === 0) || (typeof value === "object" && value !== null && Object.values(value).some(lacks));
+}
+
 function text_of(value: unknown): string {
   return typeof value === "string" ? value : Array.isArray(value) ? value.map((x: unknown) => (typeof x === "string" ? x : JSON.stringify(x))).join("\n") : JSON.stringify(value) ?? "undefined";
 }
 
-type Asked = { text: string; fail: boolean; empty: boolean; of: string };
+type Asked = { text: string; fail: boolean; found: "all" | "some" | "nothing"; of: string };
 
 export async function asked(tab: Tab, script: string): Promise<Asked> {
   const frames = frames_of(tab).sort((a, b) => Number(b.id === tab.target) - Number(a.id === tab.target));
@@ -114,7 +118,7 @@ export async function asked(tab: Tab, script: string): Promise<Asked> {
   };
   const parts = (await Promise.all(frames.map((frame) => copy(frame).catch(() => null)))).filter((part) => part !== null);
   if (parts.length === 0) {
-    return { text: "", fail: false, empty: true, of: "" };
+    return { text: "", fail: false, found: "nothing", of: "" };
   }
   const secrets = parts.flatMap(secrets_in);
   const clean = JSON.stringify(without_secrets(parts, secrets));
@@ -122,10 +126,10 @@ export async function asked(tab: Tab, script: string): Promise<Asked> {
     await run("(" + built.toString() + ")(" + clean + "," + JSON.stringify(POLICY) + ")", RUN_MS);
     try {
       const value = await run(script, RUN_MS);
-      return { text: masked(text_of(value), secrets), fail: false, empty: nothing(value), of: clean };
+      return { text: masked(text_of(value), secrets), fail: false, found: nothing(value) ? "nothing" : lacks(value) ? "some" : "all", of: clean };
     } catch (err) {
       const why = err instanceof Error ? err.message : String(err);
-      return { text: why === "Execution was terminated" ? "The script took over " + RUN_MS / 1e3 + " s and was stopped." : why, fail: true, empty: /^TypeError/.test(why), of: clean };
+      return { text: why === "Execution was terminated" ? "The script took over " + RUN_MS / 1e3 + " s and was stopped." : why, fail: true, found: /^TypeError/.test(why) ? "nothing" : "all", of: clean };
     }
   });
 }

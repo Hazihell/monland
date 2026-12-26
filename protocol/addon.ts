@@ -131,7 +131,7 @@ export type ToAddon =
   | { $: "ping" }
   | { $: "stop"; why: "off" | "update" | "remove" };
 
-export type ShownCard = { addon: AddonId; card: Card };
+export type ShownCard = { addon: AddonId; opening: number; card: Card };
 
 // addon: null for an install; input: what the tool it is about is given,
 // field by field;

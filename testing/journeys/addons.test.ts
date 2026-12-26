@@ -42,6 +42,8 @@ async function says(k: Monland, id: string, line: FromAddon, waits = true): Prom
   const t = tag();
   await fake.next(t + ": go", { what: "tool", calls: [[id + "__say", { line: JSON.stringify(line), waits }]] });
   await k.tell(t + ": go");
+  // one more message before the model is asked would take this one's place
+  await until("the model asked", async () => (await fake.seen(t + ": go")).length > 0);
 }
 
 async function shows(k: Monland, id: string, card: Partial<Card> & Pick<Card, "blocks">): Promise<void> {
@@ -618,43 +620,51 @@ test.concurrent("on a slow link, neither what the user does nor a newer picture 
   await k.kill();
 });
 
-test.concurrent("on a link that brings one picture at a time, none is asked for that would wait behind another", async () => {
-  const { k, page, show, field, typed } = await fielded(DESK);
-  await page.evaluate(() => {
-    const real = window.fetch.bind(window);
-    let [came, waited, coming, last] = [0, 0, 0, Promise.resolve()];
-    window.fetch = Object.assign(async (...asked: Parameters<typeof fetch>) => {
-      const [at] = asked;
-      const res = await real(...asked);
-      if (typeof at !== "string" || !at.includes("/picture") || res.status !== 200) {
-        return res;
-      }
-      const bytes = new Uint8Array(await res.arrayBuffer());
-      waited += coming++ > 0 ? 1 : 0;
-      const before = last;
-      const body = new ReadableStream({
-        start: (to) => {
-          last = before.then(() => new Promise((ok) => setTimeout(ok, 200))).then(() => {
-            to.enqueue(bytes);
-            to.close();
-            coming--;
-            document.body.setAttribute("data-link", ++came + " came, " + waited + " waited");
-          });
-        },
-      });
-      return new Response(body, { headers: res.headers });
-    }, real);
+for (const [but, first_ms, may_wait] of [["", 10, /^$/], [", but the third after a slow first answer", 150, /^3?$/]] as const) {
+  test.concurrent("on a link that brings one picture at a time, none is asked for that would wait behind another" + but, async () => {
+    const { k, page, show, field } = await fielded(DESK);
+    await page.evaluate((first_ms) => {
+      const real = window.fetch.bind(window);
+      let [answered, came, coming, last] = [0, 0, 0, Promise.resolve()];
+      const waited: number[] = [];
+      window.fetch = Object.assign(async (...asked: Parameters<typeof fetch>) => {
+        const [at] = asked;
+        const began = performance.now();
+        const res = await real(...asked);
+        if (typeof at !== "string" || !at.includes("/picture") || res.status !== 200) {
+          return res;
+        }
+        const bytes = new Uint8Array(await res.arrayBuffer());
+        answered++;
+        coming++ > 0 && waited.push(answered);
+        const before = last;
+        const body = new ReadableStream({
+          start: (to) => {
+            last = before.then(() => new Promise((ok) => setTimeout(ok, 200))).then(() => {
+              to.enqueue(bytes);
+              to.close();
+              coming--;
+              document.body.setAttribute("data-came", String(++came));
+              document.body.setAttribute("data-waited", waited.join(" "));
+            });
+          },
+        });
+        const headers = new Headers(res.headers);
+        // the answer took as long as the link says, however busy this computer is
+        headers.set("x-waited", String(performance.now() - began - (answered === 1 ? first_ms : 10)));
+        return new Response(body, { headers });
+      }, real);
+    }, first_ms);
+    await show("Name", ["Name"]);
+    await field("Name").click();
+    await until("ten pictures", async () => {
+      await page.keyboard.type("a");
+      return Number(await page.locator("body").getAttribute("data-came")) >= 10;
+    });
+    expect(await page.locator("body").getAttribute("data-waited")).toMatch(may_wait);
+    await k.kill();
   });
-  await show("Name", ["Name"]);
-  await field("Name").click();
-  for (let n = 0; n < 40; n++) {
-    await page.keyboard.type("a");
-    await Bun.sleep(50);
-  }
-  await typed(40);
-  expect(await page.locator("body").getAttribute("data-link")).toMatch(/^([6-9]|\d\d) came, 0 waited$/);
-  await k.kill();
-});
+}
 
 test.concurrent("a picture that never comes is asked for again", async () => {
   const { k, page, show, field, typed } = await fielded(DESK);
@@ -851,10 +861,16 @@ test.concurrent("a button of a card waits for what was typed in its live picture
 test.concurrent("once the server refuses what was done in a live picture, what is typed goes to no field until the user goes to one", async () => {
   const { k, page, show, field, typed } = await fielded(DESK);
   await show("Name", ["Name", "Street", "Password"]);
+  let refuses = false;
+  await page.route("**/input", async (route) => {
+    const refused = refuses;
+    refuses = false;
+    await (refused ? route.fulfill({ status: 400, json: { error: "This picture is gone." } }) : route.continue());
+  });
   await field("Name").click();
   await page.keyboard.type("5");
   await typed(1);
-  await page.route("**/input", (route) => route.fulfill({ status: 400, json: { error: "This picture is gone." } }), { times: 1 });
+  refuses = true;
   await page.keyboard.press("Tab");
   await page.getByText("This picture is gone.").first().waitFor();
   await page.keyboard.type("6");
@@ -864,6 +880,229 @@ test.concurrent("once the server refuses what was done in a live picture, what i
   await field("Street").click();
   await page.keyboard.type("8");
   expect((await typed(5))[2]).toBe("8 in Street");
+  await k.kill();
+});
+
+test.concurrent("a card opened again while the app couldn't reach the server shows none of its old picture, and what is typed in the new one arrives", async () => {
+  const { k, page, show, field, typed } = await fielded(DESK);
+  await show("Name", ["Name"]);
+  await page.context().setOffline(true);
+  await k.kill();
+  await k.start();
+  const { promise: link, resolve: back } = Promise.withResolvers<undefined>();
+  await page.route("**/picture*", async (route) => {
+    await link;
+    await route.continue();
+  });
+  const spots: Spots = [{ key: "Street", kind: "text", label: "Street", x: 0.1, y: 0.1, w: 0.5, h: 0.2, focused: false }];
+  await shows(k, "viewer", { title: "Page", blocks: [{ $: "text", text: "opened again" }, { $: "live", width: 400, height: 300, takes: ["tap", "text"], spots }] });
+  await until("the card again", async () => (await k.state()).cards.length === 1);
+  await page.context().setOffline(false);
+  await page.getByText("opened again", { exact: true }).waitFor();
+  const picture = page.getByRole("group", { name: "Page, live" }).locator("img");
+  expect(await picture.count()).toBe(0);
+  back(undefined);
+  await picture.waitFor();
+  await field("Street").click();
+  await page.keyboard.type("5");
+  expect(await typed(1)).toEqual(["5 in Street"]);
+  await k.kill();
+});
+
+const NOWHERE = "What you type now goes nowhere. Choose a field to go on.";
+
+async function opened_again({ k, page }: { k: Monland; page: Page }, fields: Array<[key: string, label: string]>): Promise<(without_picture?: () => Promise<void>) => Promise<void>> {
+  const { promise: link, resolve: back } = Promise.withResolvers<undefined>();
+  await page.routeWebSocket("**/ws*", async (ws) => {
+    await Promise.all([link, Bun.sleep(1500)]);
+    ws.connectToServer();
+  });
+  let [n, held] = [0, false];
+  // a picture that moves all the time
+  await page.route("**/picture*", async (route) => {
+    await Bun.sleep(100);
+    const url = new URL(route.request().url());
+    url.searchParams.set("has", "");
+    url.searchParams.set("screen", crypto.randomUUID());
+    const response = await route.fetch({ url: url.href }).catch(() => null);
+    if (response === null) {
+      await route.abort();
+      return;
+    }
+    await until("a picture let through", () => !held);
+    const [opening, of] = (response.headers()["x-frame"] ?? "").split(".");
+    await route.fulfill({ response, headers: { ...response.headers(), "x-frame": [opening, of, 1000 + ++n].join(".") } });
+  });
+  await k.kill();
+  await k.start();
+  const spots: Spots = fields.map(([key, label], at) => ({ key, kind: label === "Email" ? "text" : "password", label, x: 0.05 + at * 0.23, y: 0.1, w: 0.2, h: 0.2, focused: false }));
+  await shows(k, "viewer", { title: "Page", blocks: [{ $: "text", text: "opened again" }, { $: "live", width: 400, height: 300, takes: ["tap", "text", "key"], spots }] });
+  const picture = page.getByRole("group", { name: "Page, live" }).locator("img");
+  await until("no picture", async () => await picture.count() === 0);
+  expect(await page.getByText("opened again", { exact: true }).count()).toBe(0);
+  return async (without_picture) => {
+    held = without_picture !== undefined;
+    back(undefined);
+    await page.getByText("opened again", { exact: true }).waitFor();
+    await without_picture?.();
+    held = false;
+    await picture.waitFor();
+  };
+}
+
+test.concurrent("a card opened again shows no picture until the app knows it, doesn't keep a slow link from opening, and takes no letter until the user goes to a field, which it says", async () => {
+  const { k, page, show } = await fielded(DESK);
+  const spot = (key: string, label: string, at: number, on: string) => ({ key, kind: "password" as const, label, x: 0.05 + at * 0.23, y: 0.1, w: 0.2, h: 0.2, focused: key === on });
+  const fields = (on: string, run?: string) => shows(k, "viewer", { title: "Page", blocks: [{ $: "text", text: "in " + on }, { $: "live", width: 400, height: 300, takes: ["tap", "text", "key"], spots: [spot("k0", "Password", 0, on), spot("k1", "Repeat password", 1, on)], run }] });
+  await show("none", ["Name"]);
+  await fields("k0");
+  await page.getByText("in k0", { exact: true }).waitFor();
+  await page.getByRole("textbox", { name: "Password", exact: true }).click();
+  await page.keyboard.press("Tab");
+  const typed = () => (did(k, "viewer") as Typed[]).filter((x) => x.$ !== "tap");
+  await until("the Tab", () => typed().length === 1);
+  await fields("k1", typed()[0].run);
+  await page.getByText("in k1", { exact: true }).waitFor();
+  await Bun.sleep(1200);
+  await page.keyboard.type("a");
+  await until("a letter", () => typed().length === 2);
+
+  const back = await opened_again({ k, page }, [["k0", "Password"], ["k1", "Email"]]);
+  await back();
+  await page.getByText(NOWHERE).waitFor();
+  await page.keyboard.type("b");
+  await page.getByRole("textbox", { name: "Password", exact: true }).click();
+  await page.getByText(NOWHERE).waitFor({ state: "detached" });
+  await page.keyboard.type("c");
+  await until("the next letter", () => typed().length > 2);
+  expect(typed().slice(2).map((x) => x.text + " in " + x.spot)).toEqual(["c in k0"]);
+  await k.kill();
+});
+
+test.concurrent("a card that is gone for a moment as Monland restarts says once it is back, under another key too, that what is typed goes nowhere, until the user goes to a field or elsewhere", async () => {
+  const { k, page, show, field, typed } = await fielded(DESK);
+  await show("none", ["Name"]);
+  await field("Name").click();
+  const live = page.getByRole("group", { name: "Page, live" });
+  const restart = async (key: string) => {
+    await k.kill();
+    await k.start();
+    await live.waitFor({ state: "detached" });
+    const spots: Spots = [{ key: "Name", kind: "text", label: "Name", x: 0.1, y: 0.1, w: 0.5, h: 0.2, focused: true }];
+    await shows(k, "viewer", { key, title: "Page", blocks: [{ $: "live", width: 400, height: 300, takes: ["tap", "text"], spots }] });
+    await live.locator("img").waitFor();
+  };
+  await restart("c");
+  await page.getByText(NOWHERE).waitFor();
+  await page.keyboard.type("b");
+  await field("Name").click();
+  await page.getByText(NOWHERE).waitFor({ state: "detached" });
+  await page.keyboard.type("c");
+  expect(await typed(1)).toEqual(["c in Name"]);
+  await restart("d");
+  await page.getByText(NOWHERE).waitFor();
+  await page.getByRole("textbox", { name: "Message Monland" }).click();
+  await page.getByText(NOWHERE).waitFor({ state: "detached" });
+  await k.kill();
+}, 60000);
+
+test.concurrent("a card opened again whose picture doesn't come says that, and only once it has come to choose a field", async () => {
+  const { k, page, show, field } = await fielded(DESK);
+  await show("none", ["Name"]);
+  await field("Name").click();
+  let fails = true;
+  await page.route("**/picture*", (route) => (fails ? route.abort() : route.continue()));
+  await page.context().setOffline(true);
+  await k.kill();
+  await k.start();
+  const spots: Spots = [{ key: "Name", kind: "text", label: "Name", x: 0.1, y: 0.1, w: 0.5, h: 0.2, focused: true }];
+  await shows(k, "viewer", { title: "Page", blocks: [{ $: "text", text: "opened again" }, { $: "live", width: 400, height: 300, takes: ["tap", "text"], spots }] });
+  await until("the card again", async () => (await k.state()).cards.length === 1);
+  await page.context().setOffline(false);
+  await page.getByText("opened again", { exact: true }).waitFor();
+  await page.getByText("The picture doesn't come. Trying again…").waitFor();
+  expect(await page.getByText(NOWHERE).count()).toBe(0);
+  fails = false;
+  await page.getByText(NOWHERE).waitFor();
+  expect(await page.getByRole("group", { name: "Page, live" }).locator("img").count()).toBe(1);
+  await k.kill();
+});
+
+test.concurrent("a tap before the picture has come on a card that takes no typing says nothing of typing", async () => {
+  const { k, page } = await fielded(DESK);
+  const { promise: link, resolve: back } = Promise.withResolvers<undefined>();
+  await page.route("**/picture*", async (route) => {
+    await link;
+    await route.continue();
+  });
+  await shows(k, "viewer", { title: "Page", blocks: [{ $: "live", width: 400, height: 300, takes: ["tap"], spots: [] }] });
+  const live = page.getByRole("group", { name: "Page, live" });
+  await live.click();
+  expect(await live.locator("img").count()).toBe(0);
+  await Bun.sleep(300);
+  expect(await page.getByText(NOWHERE).count()).toBe(0);
+  back(undefined);
+  await live.locator("img").waitFor();
+  await live.click();
+  await until("the tap", () => did(k, "viewer").length === 1);
+  expect(await page.getByText(NOWHERE).count()).toBe(0);
+  await k.kill();
+});
+
+test.concurrent("a tap on a card opened again that has no picture yet chooses no field, and it says so until the user goes to one", async () => {
+  const { k, page, show, field } = await fielded(DESK);
+  await show("none", ["Name"]);
+  const back = await opened_again({ k, page }, [["k0", "Password"], ["k1", "Email"]]);
+  await back(async () => {
+    await page.getByRole("group", { name: "Page, live" }).click();
+    await page.getByText(NOWHERE).waitFor();
+  });
+  await page.keyboard.type("b");
+  expect(await page.getByText(NOWHERE).count()).toBe(1);
+  await field("Password").click();
+  await page.getByText(NOWHERE).waitFor({ state: "detached" });
+  await page.keyboard.type("c");
+  await until("the next letter", () => (did(k, "viewer") as Typed[]).some((x) => x.text === "c"));
+  expect((did(k, "viewer") as Typed[]).filter((x) => x.$ !== "tap").map((x) => x.text + " in " + x.spot)).toEqual(["c in k0"]);
+  await k.kill();
+});
+
+test.concurrent("no part of a word typed as a card without fields is opened again arrives without the rest", async () => {
+  const { k, page, show } = await fielded(DESK);
+  await show("none", []);
+  const box = page.getByRole("textbox", { name: "Type into Page" });
+  await box.click();
+  const back = await opened_again({ k, page }, []);
+  await page.getByText(NOWHERE).waitFor();
+  await back(async () => {
+    await box.click({ force: true });
+    await page.keyboard.type("he");
+  });
+  await page.keyboard.type("llo");
+  await box.click();
+  await page.keyboard.type("!");
+  await until("the last letter", () => (did(k, "viewer") as Typed[]).some((x) => x.text === "!"));
+  expect(did(k, "viewer")).toHaveLength(1);
+  await k.kill();
+});
+
+test.concurrent("what a password manager fills in by itself as a card is opened again isn't sent", async () => {
+  const { k, page, show, field } = await fielded(DESK);
+  await show("none", ["Password"]);
+  await field("Password").click();
+  await Bun.sleep(300);
+  const back = await opened_again({ k, page }, [["Password", "Password"]]);
+  await back();
+  const fill = (text: string) => field("Password").evaluate((el: HTMLInputElement, value) => {
+    el.focus();
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set?.call(el, value);
+    el.dispatchEvent(new Event("input", { bubbles: true }));
+  }, text);
+  await fill("unasked");
+  await Bun.sleep(300);
+  await fill("picked");
+  await until("what the user picked", () => (did(k, "viewer") as Typed[]).some((x) => x.text === "picked"));
+  expect((did(k, "viewer") as Typed[]).flatMap((x) => x.text ?? [])).toEqual(["picked"]);
   await k.kill();
 });
 
@@ -914,24 +1153,42 @@ test.concurrent("a user who leaves the window for the code and comes back goes o
   await k.kill();
 });
 
-test.concurrent("a phone's keyboard leaves the field it opened for in view, in a card taller than what it leaves of the chat, and the chat is at its end again once it closes", async () => {
+test.concurrent("a phone's keyboard leaves the field it opened for in view, in a card taller than what it leaves of the chat as a reply grows, and the chat is at its end again once it closes", async () => {
   const k = await Monland.up();
   await installed(k, "viewer");
   const page = await open(k, "/m/" + k.mon);
   const spots = ["Email", "Password"].map((label, n) => ({ key: label, kind: "text" as const, label, x: 0.1, y: 0.1 + n * 0.5, w: 0.8, h: 0.1, focused: false }));
   await shows(k, "viewer", { title: "Page", blocks: [{ $: "live", width: 400, height: 500, takes: ["tap", "text", "key"], spots }, { $: "buttons", buttons: [{ action: "back", label: "Hand back", look: "plain" }] }] });
   const field = page.getByRole("textbox", { name: "Email" });
-  await field.tap();
-  await page.setViewportSize({ width: 412, height: 520 });
+  const last = page.getByRole("button", { name: "Hand back" });
   const seen = () => field.evaluate((el) => {
     const { left, top, width, height } = el.getBoundingClientRect();
     return top > 100 && document.elementFromPoint(left + width / 2, top + height / 2) === el;
   });
+  await field.tap();
+  const t = tag();
+  // what is left of it is too short to push the field, which is under it, out of view
+  await fake.next(t, { what: "reply", text: "word ".repeat(55) });
+  // as the keyboard makes it, in the frame in which the reply gets a line longer
+  const shorter = page.locator(".talk [data-slot=message-scroller-viewport]").evaluate((chat) => new Promise<void>((done) => {
+    let tall = chat.scrollHeight;
+    const watch = new MutationObserver(() => {
+      const grown = chat.scrollHeight > tall;
+      tall = chat.scrollHeight;
+      if (grown && chat.textContent.includes("word ".repeat(20))) {
+        watch.disconnect();
+        document.body.style.height = "520px";
+        done();
+      }
+    });
+    watch.observe(chat, { subtree: true, childList: true, characterData: true });
+  }));
+  await k.tell(t);
+  await shorter;
   await until("the field in view", seen);
   await Bun.sleep(400);
   expect(await seen()).toBe(true);
-  await page.setViewportSize({ width: 412, height: 900 });
-  const last = page.getByRole("button", { name: "Hand back" });
+  await page.evaluate(() => { document.body.style.height = ""; });
   await until("the chat at its end", async () => ((await last.boundingBox())?.y ?? Infinity) < 800);
   await page.locator("button[aria-label='Latest messages'][inert]").waitFor();
   await k.kill();

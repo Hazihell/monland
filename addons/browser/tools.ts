@@ -227,15 +227,20 @@ async function scripted(owner: Owner, script: string, lines: string[]): Promise<
     changed_at = same(now.of, got?.of) && seen?.ready === true ? changed_at : Date.now();
     got = now;
     const calm = changed_at < Date.now() - CALM_MS;
-    if (!got.empty || calm || Date.now() > till) {
-      got.empty && !got.fail && lines.push("The script found nothing" + (calm ? ", and the page had stopped changing." : " in " + FILLS_MS / 1e3 + " s, and the page was still " + (seen?.loaded === true ? "changing: it may be there later, or never." : "loading.")));
+    if (got.found === "all" || calm || Date.now() > till) {
+      const so_far = " in " + FILLS_MS / 1e3 + " s, and the page was still " + (seen?.loaded === true ? "changing: it may be there later, or never." : "loading.");
+      if (got.found === "nothing" && !got.fail) {
+        lines.push("The script found nothing" + (calm ? ", and the page had stopped changing." : so_far));
+      } else if (got.found === "some" && !calm) {
+        lines.push("No more came" + so_far);
+      }
       break;
     }
   }
   if (got === null || seen === null) {
     return fail(NO_PAGE);
   }
-  return await told(owner, seen, [...lines, ...(got.empty && !got.fail ? [] : [quoted("What it gave", got.text.slice(0, MOST), got.text.length > MOST ? "\n(Cut: " + got.text.length + " characters. Return less.)" : "")])], { failed: got.fail });
+  return await told(owner, seen, [...lines, ...(got.found === "nothing" && !got.fail ? [] : [quoted("What it gave", got.text.slice(0, MOST), got.text.length > MOST ? "\n(Cut: " + got.text.length + " characters. Return less.)" : "")])], { failed: got.fail });
 }
 
 function address(given: string): string {

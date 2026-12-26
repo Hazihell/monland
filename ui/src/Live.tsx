@@ -1,11 +1,11 @@
-import { useEffect, useRef, useState, type CSSProperties, type FocusEvent, type KeyboardEvent, type PointerEvent, type ReactNode, type RefObject } from "react";
+import { useEffect, useRef, useState, type CSSProperties, type FocusEvent, type KeyboardEvent, type PointerEvent, type ReactNode, type RefObject, type SetStateAction } from "react";
 import { cn } from "cn";
 import { text_of } from "../../lib/json.ts";
 import { post } from "../../lib/post.ts";
 import { until } from "../../lib/wait.ts";
 import { TEXT_MOST, type Card, type Input as Did } from "../../protocol/addon.ts";
 import { Input, Spinner } from "./kit/kit.ts";
-import { note } from "./monland.ts";
+import { note, wake } from "./monland.ts";
 import { uuid } from "./view.ts";
 
 type Block = Extract<Card["blocks"][number], { $: "live" }>;
@@ -110,7 +110,11 @@ function newer(n: string, than: string): boolean {
   return than === "" || card > old_card || (card === old_card && k > old_k);
 }
 
-function useFrame(at: string, on: boolean): { frame: Frame | null; lost: boolean } {
+function opening_of({ n }: Frame): number {
+  return Number(n.split(".")[0]);
+}
+
+function useFrame(at: string, opening: number, on: boolean): { frame: Frame | null; lost: boolean } {
   const [frame, setFrame] = useState<Frame | null>(null);
   const [lost, setLost] = useState(false);
   const last = useRef<Frame | null>(null);
@@ -124,9 +128,12 @@ function useFrame(at: string, on: boolean): { frame: Frame | null; lost: boolean
         URL.revokeObjectURL(next.url);
         return;
       }
+      const known = [opening, last.current === null ? opening : opening_of(last.current)];
       last.current !== null && URL.revokeObjectURL(last.current.url);
       last.current = next;
       setFrame(next);
+      // only once: each wake begins anew a link that is slow to open
+      known.includes(opening_of(next)) || wake();
     };
     const follow = async () => {
       const [round, screen, top] = [new AbortController(), uuid(), at_once(PICTURES)];
@@ -167,11 +174,11 @@ function useFrame(at: string, on: boolean): { frame: Frame | null; lost: boolean
       }
     })();
     return () => over.abort();
-  }, [at, on]);
+  }, [at, opening, on]);
   useEffect(() => () => {
     last.current !== null && URL.revokeObjectURL(last.current.url);
   }, []);
-  return { frame, lost };
+  return { frame: frame !== null && opening_of(frame) === opening ? frame : null, lost };
 }
 
 type Waits = { frame: string; did: Did; on_lost: () => void };
@@ -322,9 +329,19 @@ function beside(spot: Spot | undefined, height: number): CSSProperties | null {
   return spot.h * height >= 3 * NOTE_ROOM ? { top: "0.5rem" } : null;
 }
 
-export function Live({ at, title, block, sent }: { at: string; title: string; block: Block; sent: RefObject<Promise<boolean>> }): ReactNode {
+// typed_in: the live picture the user is in; in_field: false once they tapped
+// it before it had come. cut_off: it is gone, and they went nowhere since
+export type TypedIn = {
+  typed_in     : { opening: number; in_field: boolean } | null;
+  cut_off      : boolean;
+  set_typed_in : (to: SetStateAction<TypedIn["typed_in"]>) => void;
+};
+
+// made anew each time its card is opened again: what is typed then goes to no
+// field until the user goes to one
+export function Live({ at, opening, title, block, sent, typed_in, cut_off, set_typed_in }: { at: string; opening: number; title: string; block: Block; sent: RefObject<Promise<boolean>> } & TypedIn): ReactNode {
   const [box, setBox] = useState<HTMLDivElement | null>(null);
-  const { frame, lost } = useFrame(at, useSeen(box));
+  const { frame, lost } = useFrame(at, opening, useSeen(box));
   const [late, setLate] = useState(false);
   const [send] = useState(() => sender(at, sent, setLate));
   const [tall] = useState(() => innerHeight * TALL);
@@ -363,7 +380,10 @@ export function Live({ at, title, block, sent }: { at: string; title: string; bl
   const spots = keyboard_at === null || block.spots.some((s) => s.key === keyboard_at.key) ? block.spots : [keyboard_at, ...block.spots];
   const next = block.spots.find((s) => s.key === page_at);
   const ringed = keyboard_at === null ? undefined : next;
-  const says = late ? "Waiting… What you typed is kept." : lost ? "The picture doesn't come. Trying again…" : block.note;
+  const [came_after] = useState(cut_off);
+  const nowhere = takes("text") && (typed_in?.opening === opening ? !typed_in.in_field || frame === null : came_after && cut_off);
+  const no_picture = lost ? "The picture doesn't come. Trying again…" : undefined;
+  const says = (frame === null ? no_picture : undefined) ?? (nowhere ? "What you type now goes nowhere. Choose a field to go on." : late ? "Waiting… What you typed is kept." : no_picture ?? block.note);
   const place_of_note = beside(ringed, box?.clientHeight ?? block.height);
   const told = says === undefined ? null : <p role="status" className={cn("pointer-events-none mx-auto w-fit rounded-md bg-background/90 px-2 py-1 text-center text-sm shadow-sm", place_of_note !== null && "absolute inset-x-2")} style={place_of_note ?? undefined}>{says}</p>;
 
@@ -508,13 +528,18 @@ export function Live({ at, title, block, sent }: { at: string; title: string; bl
   });
 
   return (
-    <div className="grid gap-3">
+    <div
+      className="grid gap-3"
+      onPointerDown={() => frame === null && takes("text") && set_typed_in({ opening, in_field: false })}
+      onFocus={() => set_typed_in({ opening, in_field: true })}
+      onBlur={(ev) => frame !== null && ev.target !== document.activeElement && set_typed_in((was) => (was?.opening === opening ? null : was))}
+    >
       <div
         ref={setBox}
         role="group"
         aria-label={title + ", live"}
         aria-busy={frame === null}
-        tabIndex={takes("text") || takes("key") ? 0 : undefined}
+        tabIndex={frame !== null && (takes("text") || takes("key")) ? 0 : undefined}
         className={cn("relative mx-auto w-full overflow-hidden rounded-xl bg-muted ring-1 ring-border outline-none select-none focus-visible:ring-3 focus-visible:ring-ring/30", takes("scroll") ? "touch-none" : takes("drag") ? "touch-pan-y" : "touch-manipulation")}
         style={{ aspectRatio: block.width + " / " + block.height, maxWidth: Math.min(block.width, (tall * block.width) / block.height) }}
         onPointerDown={down}
@@ -547,7 +572,7 @@ export function Live({ at, title, block, sent }: { at: string; title: string; bl
       {takes("text") && block.spots.length === 0 ? (
         <label className="grid gap-1.5 text-sm text-muted-foreground">
           Type into the picture
-          <Typing block={block} did={did} to={to} onFocus={() => goes_to(null)} aria-label={"Type into " + title} className="pointer-coarse:h-11" />
+          <Typing block={block} did={did} to={to} disabled={frame === null} onFocus={() => goes_to(null)} aria-label={"Type into " + title} className="pointer-coarse:h-11" />
         </label>
       ) : null}
     </div>
