@@ -12,6 +12,8 @@ const checker = program.getTypeChecker();
 const files = program.getSourceFiles().filter((file) => !file.isDeclarationFile && !file.fileName.includes("/node_modules/") && !file.fileName.endsWith(".config.ts"));
 
 const GENERATED = ROOT + "/ui/src/kit/ui/";
+// what an addon draws in the app, whose exports the app takes by name
+const PIECE = /\/addons\/[^/]+\/app\.tsx$/;
 
 type Export = { name: string; rel: string; line: number; file: ts.SourceFile; used: boolean };
 
@@ -40,7 +42,7 @@ function gather(owner: ts.Symbol, file: ts.SourceFile, prefix = ""): void {
 
 for (const file of files) {
   const sym = checker.getSymbolAtLocation(file);
-  if (sym !== undefined && !file.fileName.startsWith(GENERATED)) {
+  if (sym !== undefined && !file.fileName.startsWith(GENERATED) && !PIECE.test(file.fileName)) {
     gather(sym, file);
   }
 }
