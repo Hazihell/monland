@@ -1252,7 +1252,7 @@ test.concurrent("a reader who scrolls up as a reply streams in, by a notch or a 
   const page = await phone(k, true);
   await page.goto(k.url + "/m/" + k.mon);
   const t = tag();
-  await fake.next(t + ": tell", { what: "reply", text: ("A paragraph about herons.\n\n").repeat(2000) + t + " told" });
+  await fake.next(t + ": tell", { what: "reply", text: ("A paragraph about herons.\n\n").repeat(4000) + t + " told" });
   await k.tell(t + ": tell");
   const view = page.locator(".talk [data-slot=message-scroller-viewport]");
   const length = () => view.evaluate((el) => el.scrollHeight);
@@ -1321,7 +1321,7 @@ test.concurrent("a reader who scrolls up as a reply streams in, by a notch or a 
   await grows();
   expect(await off()).toBeLessThanOrEqual(1);
   await k.kill();
-}, 60000);
+}, 120000);
 
 test.concurrent("a reader back at the chat's end, by a notch, by their own message after a small scroll up or as a keyboard closes or a draft goes under them, has the next message in view, and one still above it doesn't", async () => {
   const k = await Monland.up();
@@ -1480,7 +1480,7 @@ test.concurrent("a finger that turns in one touch leaves a streaming reply as it
   const off = () => view.evaluate((el) => el.scrollHeight - el.clientHeight - el.scrollTop);
   const top = () => view.evaluate((el) => el.scrollTop);
   const t = tag();
-  await fake.next(t + ": tell", { what: "reply", text: "A paragraph about herons.\n\n".repeat(2000) + t + " told" });
+  await fake.next(t + ": tell", { what: "reply", text: "A paragraph about herons.\n\n".repeat(4000) + t + " told" });
   await k.tell(t + ": tell");
   const grows = async () => {
     const from = await view.evaluate((el) => el.scrollHeight);
@@ -1517,7 +1517,7 @@ test.concurrent("a finger that turns in one touch leaves a streaming reply as it
     await until("the end", async () => await off() <= 1);
   }
   await k.kill();
-});
+}, 60000);
 
 test.concurrent("a message that waits under a streaming reply neither carries down a reader who scrolled up nor keeps them from being back", async () => {
   const k = await Monland.up();
