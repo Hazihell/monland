@@ -73,7 +73,7 @@ export function Menu({ monland }: Piece): ReactNode {
         <svg className="size-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><rect x="3" y="4" width="18" height="12" rx="2" /><path d="M12 16v4M8 20h8" /></svg>
         This PC
       </div>
-      <div className={cn("ms-[calc(--spacing(5)+var(--row-gap))] mt-2 grid leading-[1.3]", columns.length > 3 ? "grid-cols-[1.3fr_1fr_1fr_1fr]" : "grid-cols-3", told === null && why === null && "invisible")}>
+      <div className={cn("ms-[calc(--spacing(5)+var(--row-gap))] mt-2 grid leading-[1.3]", columns.length > 3 ? "grid-cols-[1.3fr_1fr_1fr_1fr] max-[18rem]:grid-cols-2" : "grid-cols-3 max-[14rem]:grid-cols-2", told === null && why === null && "invisible")}>
         {COLUMNS.filter(({ key }) => columns.includes(key)).map(({ key, label, unit }) => {
           const figure = all?.[key];
           return (

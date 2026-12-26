@@ -109,6 +109,25 @@ test.concurrent("the menu has three numbers, red when hot, the disk's as a fourt
   await k.kill();
 });
 
+test.concurrent("with very large browser text no number touches the next or leaves the menu", async () => {
+  const k = await Monland.up();
+  for (const [width, text, lines] of [[390, 16, 1], [360, 24, 2], [320, 24, 2], [390, 32, 2]]) {
+    const { page } = await open(k, { ...PHONE, viewport: { width, height: 844 } }, () => Promise.resolve({ ...NORMAL, temp: 100, cpu: 1, memory: { total: GB, free: 0 }, disk: { total: GB, used: GB, free: 0 } }));
+    await (await page.context().newCDPSession(page)).send("Page.setFontSizes", { fontSizes: { standard: text } });
+    await page.getByRole("button", { name: "Monland", exact: true }).tap();
+    await until("the numbers", async () => await menu(page) === "This PC 100 °C Temp 100% CPU 100% RAM 100% Disk");
+    const boxes = await page.locator("[data-addon=this-pc]").evaluate((box) => {
+      const words = document.createRange();
+      return [...box.querySelectorAll(".tabular-nums")].map((el) => (words.selectNodeContents(el), words.getBoundingClientRect())).map(({ left, right, top }) => ({ left, right, top }));
+    });
+    const edge = await page.getByRole("menu").evaluate((el) => el.getBoundingClientRect().right);
+    const close = boxes.filter((a) => a.right > edge || boxes.some((b) => b !== a && b.top === a.top && b.left > a.left && b.left < a.right + 2));
+    expect([width, text, new Set(boxes.map((x) => x.top)).size, close]).toEqual([width, text, lines, []]);
+    await page.context().close();
+  }
+  await k.kill();
+});
+
 test.concurrent("its page tells each number with its bar and a line on it, what the computer doesn't say as not available, and why when it can't be read", async () => {
   const k = await Monland.up();
   for (const as of [PHONE, DESK]) {
