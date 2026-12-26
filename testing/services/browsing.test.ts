@@ -5,7 +5,7 @@ import * as path from "node:path";
 import { chromium } from "playwright-core";
 import { z } from "zod";
 import type { Input } from "../../protocol/addon.ts";
-import { BOXES, Browser, chrome, COOKIE, files_with, pages, pages_of, port_of, running } from "../browsing.ts";
+import { BOXES, Browser, chrome, COOKIE, crash, files_with, pages, port_of, running } from "../browsing.ts";
 import { relayed } from "../relay.ts";
 import { until } from "../rig.ts";
 
@@ -877,7 +877,7 @@ test.concurrent("a page that crashes while a person has it is loaded again on th
   const old = b.spot("Password").key;
   b.input(...letters("1", old, "Hun"));
   await until("the page's focus", () => b.spot("Password").focused);
-  pages_of(b.dir).forEach((pid) => process.kill(pid, "SIGKILL"));
+  await crash(b.dir);
   await until("the card to say so", () => JSON.stringify(b.card()).includes("The page was opened again, so what was typed before is gone."));
   expect(b.card().key).toBe(key);
   await until("its new fields", () => b.live().spots.some((s) => s.label === "Password" && s.key !== old));
@@ -903,7 +903,7 @@ test.concurrent("a page that a form's answer gave is asked for again once it cra
   await b.call("hand_over", { why: "Go on, please." });
   await b.sees();
   const [{ key }, old] = [b.card(), b.spot("Password").key];
-  pages_of(b.dir).forEach((pid) => process.kill(pid, "SIGKILL"));
+  await crash(b.dir);
   await until("its new fields", () => b.live().spots.some((s) => s.label === "Password" && s.key !== old));
   expect([b.card().key, b.told, site.did]).toEqual([key, [], ["order"]]);
 });

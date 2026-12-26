@@ -341,7 +341,7 @@ export function port_of(dir: string): number {
   return Number(/--remote-debugging-port=(\d+)/.exec(args)?.[1]);
 }
 
-export function pages_of(dir: string): number[] {
+function pages_of(dir: string): number[] {
   const all = fs.readdirSync("/proc").filter((pid) => /^\d+$/.test(pid)).flatMap((pid) => {
     try {
       const [, parent] = /\) \w (\d+)/.exec(fs.readFileSync("/proc/" + pid + "/stat", "utf8")) ?? [];
@@ -352,6 +352,12 @@ export function pages_of(dir: string): number[] {
   });
   const under = (pids: number[]): typeof all => all.filter((p) => pids.includes(p.parent)).flatMap((p) => [p, ...under([p.pid])]);
   return under(running(dir)).filter((p) => p.page).map((p) => p.pid);
+}
+
+// a page's process that is no longer used ends by itself a moment later
+export async function crash(dir: string): Promise<void> {
+  await until("one page's process", () => pages_of(dir).length === 1);
+  pages_of(dir).forEach((pid) => process.kill(pid, "SIGKILL"));
 }
 
 export function files_with(dir: string, text: string): string[] {

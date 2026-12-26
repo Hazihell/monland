@@ -787,10 +787,16 @@ test.concurrent("a button of a card waits for what was typed in its live picture
 test.concurrent("once the server refuses what was done in a live picture, what is typed goes to no field until the user goes to one", async () => {
   const { k, page, show, field, typed } = await fielded(DESK);
   await show("Name", ["Name", "Street", "Password"]);
+  let refuses = false;
+  await page.route("**/input", async (route) => {
+    const refused = refuses;
+    refuses = false;
+    await (refused ? route.fulfill({ status: 400, json: { error: "This picture is gone." } }) : route.continue());
+  });
   await field("Name").click();
   await page.keyboard.type("5");
   await typed(1);
-  await page.route("**/input", (route) => route.fulfill({ status: 400, json: { error: "This picture is gone." } }), { times: 1 });
+  refuses = true;
   await page.keyboard.press("Tab");
   await page.getByText("This picture is gone.").first().waitFor();
   await page.keyboard.type("6");
