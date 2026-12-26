@@ -618,6 +618,27 @@ test.concurrent("on a slow link, neither what the user does nor a newer picture 
   await k.kill();
 });
 
+test.concurrent("a note over the picture stands at the field the user is in, above it where there is no room below, and at the top with no field", async () => {
+  const { k, page, field } = await fielded();
+  const spot = (label: string, y: number) => ({ key: label, kind: "text" as const, label, x: 0.1, y, w: 0.8, h: 0.1, focused: false });
+  const live = (note?: string): Card["blocks"] => [{ $: "live", width: 480, height: 640, takes: ["tap", "text", "key"], spots: [spot("Name", 0.4), spot("Street", 0.85)], note }];
+  await shows(k, "viewer", { title: "Page", blocks: live() });
+  const [picture, note] = [page.getByRole("group", { name: "Page, live" }), page.getByRole("group", { name: "Page, live" }).getByRole("status")];
+  await picture.locator("img").waitFor();
+  expect(await note.count()).toBe(0);
+  await shows(k, "viewer", { title: "Page", blocks: live("It goes nowhere.") });
+  await note.getByText("It goes nowhere.").waitFor();
+  const box = async (at: Locator) => await at.boundingBox() ?? { x: 0, y: 0, width: 0, height: 0 };
+  const from = async (at: Locator) => (await box(note)).y - (await box(at)).y;
+  const near = (px: number) => px > 0 && px < 16;
+  expect(near(await from(picture))).toBe(true);
+  await field("Name").tap();
+  await until("it below the field", async () => near(await from(field("Name")) - (await box(field("Name"))).height));
+  await field("Street").tap();
+  await until("it above the field", async () => near(-await from(field("Street")) - (await box(note)).height));
+  await k.kill();
+});
+
 test.concurrent("what was typed after a tap goes nowhere when the tap is refused, on its way already or not, and so does what is typed next, until a field is chosen", async () => {
   const { k, page, show, field, typed } = await fielded(DESK);
   const { promise: refused, resolve: refuse } = Promise.withResolvers<undefined>();
