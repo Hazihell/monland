@@ -1543,48 +1543,47 @@ test.concurrent("the way down lands from under an open message box with motion r
   const view = page.locator(".talk [data-slot=message-scroller-viewport]");
   const off = () => view.evaluate((el) => Math.round(el.scrollHeight - el.clientHeight - el.scrollTop));
   const t = tag();
-  await fake.next(t + ": tell", { what: "reply", text: "A paragraph about herons.\n\n".repeat(2000) + t + " told" });
+  await fake.next(t + ": tell", { what: "reply", text: "A paragraph about herons.\n\n".repeat(70) + "o ".repeat(12000) });
   await k.tell(t + ": tell");
-  await until("a reply longer than two pages", async () => await view.evaluate((el) => el.scrollHeight) > 2500);
+  await page.getByText("o ".repeat(20)).waitFor();
   await page.mouse.move(200, 400);
   const down = page.getByRole("button", { name: "Latest messages" });
 
-  // pressed as soon as the wheel is done: the reply streams on, and an end more
-  // than two screens away is jumped to
-  const glide = async () => {
-    const between = await view.evaluateHandle((el) => {
-      const all = new Set<number>();
+  // an end more than two screens away is jumped to: the reply grows slowly by now
+  const glide_ms = async () => {
+    const seen = await view.evaluateHandle((el) => {
       const button = document.querySelector<HTMLElement>("[aria-label='Latest messages']");
+      const glided = { from: 0, to: 0, at: 0, ms: 0 };
       let [top, still] = [el.scrollTop, 0];
-      const tick = () => {
-        const far = el.scrollHeight - el.clientHeight - el.scrollTop;
-        still = el.scrollTop === top && far >= 500 ? still + 1 : 0;
+      const tick = (now: number) => {
+        const end = el.scrollHeight - el.clientHeight;
+        still = el.scrollTop === top && end - top >= 500 ? still + 1 : 0;
         top = el.scrollTop;
-        if (all.size === 0 && still === 3) {
+        if (glided.at === 0 && still === 3) {
+          Object.assign(glided, { from: top, to: end, at: now });
           button?.click();
           button?.click();
-          all.add(top);
-        } else if (all.size > 0) {
-          all.add(top);
+        } else if (glided.at > 0 && top > glided.from + 1 && top < glided.to - 1) {
+          glided.ms = now - glided.at;
         }
-        if (all.size === 0 || far > 1) {
+        if (glided.at === 0 || top < glided.to - 1) {
           requestAnimationFrame(tick);
         }
       };
-      tick();
-      return all;
+      requestAnimationFrame(tick);
+      return glided;
     });
     await page.mouse.wheel(0, -500);
-    await until("pressed", async () => await between.evaluate((all) => all.size) > 0);
+    await until("pressed", async () => await seen.evaluate(({ at }) => at) > 0);
     await until("the end", async () => await off() <= 1);
-    return await between.evaluate((all) => all.size);
+    return await seen.evaluate(({ ms }) => ms);
   };
-  // a busy computer draws few frames of one
-  let drawn = 0;
-  for (let n = 0; n < 5 && drawn <= 5; n++) {
-    drawn = await glide();
+  // a busy computer may draw none of its later frames
+  let ms = 0;
+  for (let n = 0; n < 5 && ms <= 200; n++) {
+    ms = await glide_ms();
   }
-  expect(drawn).toBeGreaterThan(5);
+  expect(ms).toBeGreaterThan(200);
   await page.getByRole("button", { name: "Stop", exact: true }).tap();
   await page.getByRole("button", { name: "Stop", exact: true }).waitFor({ state: "detached" });
 
