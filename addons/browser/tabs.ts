@@ -562,8 +562,25 @@ export async function evaluated(frame: Frame, expression: string): Promise<unkno
   }
 }
 
-export async function inside<K extends Exclude<keyof World, "secret" | "is_users" | "lets_by">>(frame: Frame, name: K, ...args: Parameters<World[K]>): Promise<Awaited<ReturnType<World[K]>>> {
+export async function inside<K extends Exclude<keyof World, "secret" | "is_users" | "lets_by" | "field_of">>(frame: Frame, name: K, ...args: Parameters<World[K]>): Promise<Awaited<ReturnType<World[K]>>> {
   return await evaluated(frame, WORLD + "." + name + "(" + args.map((a) => JSON.stringify(a)).join(",") + ")") as Awaited<ReturnType<World[K]>>;
+}
+
+async function in_page(frame: Frame, node: string, functionDeclaration: string): Promise<unknown> {
+  frame.world ??= world_of(frame);
+  const { result: { objectId } } = await send(frame.session, "Runtime.callFunctionOn", { objectId: await frame.world, functionDeclaration: "function () { return " + node + "; }" });
+  const { node: { backendNodeId } } = await send(frame.session, "DOM.describeNode", { objectId });
+  const { object } = await send(frame.session, "DOM.resolveNode", { backendNodeId });
+  return value_of(await send(frame.session, "Runtime.callFunctionOn", { objectId: object.objectId, functionDeclaration, returnByValue: true }));
+}
+
+export async function has_react_text(frame: Frame): Promise<boolean> {
+  return await in_page(frame, "document", "function () { return [...this.querySelectorAll('input, textarea')].some((el) => el._valueTracker && el.value !== ''); }") === true;
+}
+
+// React holds an input event for no change where the value is the last one a script wrote
+export async function tell_react_empty(frame: Frame, key: string): Promise<void> {
+  await in_page(frame, "this.field_of(" + JSON.stringify(key) + ")", "function () { if (this._valueTracker) { this.value = ''; this._valueTracker.setValue('not empty'); this.dispatchEvent(new InputEvent('input', { bubbles: true, composed: true })); } }");
 }
 
 export function frames_of(tab: Tab): Frame[] {

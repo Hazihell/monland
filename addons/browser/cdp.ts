@@ -6,7 +6,7 @@ export type Cookie = { name: string; value: string; domain: string; path: string
 
 type Results = {
   "DOM.getFrameOwner": { backendNodeId: number };
-  "DOM.describeNode": { node: { frameId?: string } };
+  "DOM.describeNode": { node: { backendNodeId: number; frameId?: string } };
   "DOM.getBoxModel": { model: { content: number[]; border: number[]; width: number; height: number } };
   "DOM.getNodeForLocation": { backendNodeId: number; frameId: string };
   "DOM.resolveNode": { object: { objectId: string } };
