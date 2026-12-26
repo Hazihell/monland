@@ -66,6 +66,40 @@ test("a detached unit whose main process ended is inactive, and what it left run
   await until("what it left ended", () => !runs("c-" + t));
 });
 
+test("a detached unit whose variables can't be read is active till it ends", async () => {
+  const unit = { name: "u-" + tag(), dir: folder() };
+  const file = long(unit.dir, "long");
+  // as on a busy computer, where they can't be read till its program is loaded
+  expect(transient(unit, "a test unit", ["env", "-i", "tail", "-f", file], {})).toBeNull();
+  const { pid } = await until("its process", () => procs().find((p) => p.cmd === "tail -f " + file));
+  expect(fs.readFileSync("/proc/" + pid + "/environ", "utf8")).toBe("");
+  expect(active(unit)).toBe(true);
+
+  process.kill(pid, "SIGKILL");
+  await until("it ended", () => !active(unit));
+});
+
+test("a detached unit that ended is inactive when another process has its id", async () => {
+  const unit = { name: "u-" + tag(), dir: folder() };
+  const file = long(unit.dir, "long");
+  expect(transient(unit, "a test unit", ["tail", "-f", file], {})).toBeNull();
+  const { pid } = await until("its process", () => procs().find((p) => p.cmd === "tail -f " + file));
+  process.kill(pid, "SIGKILL");
+  const other = await until("its id used again", () => {
+    fs.writeFileSync("/proc/sys/kernel/ns_last_pid", String(pid - 1));
+    const p = Bun.spawn(["sleep", "300"]);
+    if (p.pid === pid) {
+      return p;
+    }
+    p.kill();
+    return null;
+  });
+
+  expect(active(unit)).toBe(false);
+  expect(other.exitCode).toBeNull();
+  other.kill();
+});
+
 test("a unit that can't start says why", () => {
   expect(transient({ name: "u-" + tag(), dir: folder() }, "a test unit", ["/nonexistent/program"], {})).toStartWith("its process didn't start: ");
 });
