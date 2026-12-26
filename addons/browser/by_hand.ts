@@ -1,5 +1,5 @@
 import { press, select_all } from "./keys.ts";
-import { frames_of, has, inside, look, send, type Look, type Owner, type Placed, type Tab } from "./tabs.ts";
+import { frames_of, has, look, mon_types, placed, send, type Look, type Owner, type Placed, type Tab } from "./tabs.ts";
 import type { Point } from "./world.ts";
 
 const POINT = /^\s*(\d+)\s*,\s*(\d+)\s*$/;
@@ -17,6 +17,11 @@ export function point_of(given: string, { view }: Look): Point {
     throw new Error("This tab is used by hand, so say where on the last picture, from 0,0 to " + view.w + "," + view.h + ": \"400,300\". by_hand: false ends that.");
   }
   return { x, y };
+}
+
+export async function in_frame(tab: Tab, points: Point[]): Promise<boolean> {
+  const others = await Promise.all(frames_of(tab).filter((frame) => frame.session !== tab.session).map(placed));
+  return points.some((at) => others.some((r) => r !== null && has(r, at)));
 }
 
 export async function click(owner: Owner, tab: Tab, to: Point): Promise<void> {
@@ -38,12 +43,12 @@ export async function click(owner: Owner, tab: Tab, to: Point): Promise<void> {
 }
 
 async function focus(tab: Tab, writes: boolean): Promise<{ session: string | undefined; field: Placed | undefined }> {
-  const all = await Promise.all(frames_of(tab).map(async (frame) => ({ session: frame.session, into: await inside(frame, "typed_in", "mon").catch(() => null) })));
+  const into = await mon_types(tab);
   const field = (await look(tab))?.fields.find((f) => f.focused);
   if (writes && field?.secret === true) {
     throw new Error("needs_user: that field is for a password or a code, which are the user's to type. Call hand_over, or sign_in for a saved password.");
   }
-  return { session: all.find((x) => x.into !== null)?.session, field };
+  return { session: into?.frame.session, field };
 }
 
 export async function key(tab: Tab, name: string): Promise<void> {

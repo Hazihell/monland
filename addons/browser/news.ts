@@ -1,12 +1,13 @@
 import { Downloads } from "./files.ts";
 import { masked } from "./secrets.ts";
-import { CAPTCHA, evaluated, frames_of, look, secrets_in, top_of, waited_for, type Frame, type Look, type Owner } from "./tabs.ts";
+import { asks_of, CAPTCHA, evaluated, frames_of, look, secrets_in, top_of, waited_for, type Ask, type Frame, type Look, type Owner } from "./tabs.ts";
 import { WORLD, type World } from "./world.ts";
 
 type Part = { url: string; text: string; over: string; main: string; side: string; drawn: boolean };
-export type Shown = Record<"text" | "over" | "main" | "side", string> & { at: number; seen: Look; top: Frame | undefined; blank: boolean };
+export type Shown = Record<"text" | "over" | "main" | "side", string> & { at: number; seen: Look; top: Frame | undefined; blank: boolean; asking: string[] };
 
 const MOVES_MS = 1500;
+const ANSWERS_MS = 6000;
 const COMES_MS = 15e3;
 const STANDS_MS = 2000;
 const CALM_MS = 60;
@@ -50,6 +51,7 @@ function said(world: World): Part {
 
 export async function shown({ tab }: Owner): Promise<Shown | null> {
   const at = Date.now();
+  const asking = tab === null ? [] : asks_of(tab).map((ask) => ask.to);
   const seen = tab === null ? null : await look(tab);
   if (tab === null || seen === null) {
     return null;
@@ -60,7 +62,7 @@ export async function shown({ tab }: Owner): Promise<Shown | null> {
   }));
   const parts = all.flat();
   const of = (key: "text" | "over" | "main" | "side") => parts.map((part) => part[key]).join("\n");
-  return { at, seen, top: top_of(tab), text: of("text"), over: of("over"), main: of("main"), side: of("side"), blank: /^https?:/.test(seen.url) && parts.every((part) => !part.drawn && part.text.trim() === "") };
+  return { at, seen, asking, top: top_of(tab), text: of("text"), over: of("over"), main: of("main"), side: of("side"), blank: /^https?:/.test(seen.url) && parts.every((part) => !part.drawn && part.text.trim() === "") };
 }
 
 function still(shown: Shown | null): string | undefined {
@@ -76,14 +78,24 @@ export function state(shown: Shown): string[] {
   return shown.blank ? ["The page shows nothing yet."] : [];
 }
 
-export async function after(owner: Owner, before: Shown | null, wait: number): Promise<Shown | null> {
+export async function after(owner: Owner, before: Shown | null, wait: number, in_frame = false): Promise<Shown | null> {
   const began = Date.now();
-  const asks = () => [...owner.tab?.asks.values() ?? []].some((at) => at >= (before?.at ?? began));
-  let [now, since, asked]: [Shown | null, number, number] = [null, began, 0];
+  const asks = () => (owner.tab === null ? [] : asks_of(owner.tab)).filter((ask) => ask.at >= (before?.at ?? began) && (in_frame || ask.session === owner.tab?.session));
+  const polled_since = new Map((before?.asking ?? []).map((to) => [to, 0]));
+  const awaits = (ask: Ask) => {
+    const by_the_mon = before !== null && ask.at < began + MOVES_MS && ask.at < (polled_since.get(ask.to) ?? Infinity);
+    const streams = Date.now() > ask.answered_at + MOVES_MS;
+    return by_the_mon && !streams && Date.now() < began + ANSWERS_MS;
+  };
+  let [now, since, asked, awaited, open]: [Shown | null, number, number, number, Ask[]] = [null, began, 0, began, []];
   for (;;) {
-    const asking = asks();
+    const asking = asks().length > 0;
     const next = await shown(owner);
-    asked = asking || asks() ? Date.now() : asked;
+    const open_now = asks();
+    asked = asking || open_now.length > 0 ? Date.now() : asked;
+    open.filter((ask) => !open_now.includes(ask) && !polled_since.has(ask.to)).forEach((ask) => polled_since.set(ask.to, Date.now()));
+    open = open_now;
+    awaited = open.some(awaits) ? Date.now() : awaited;
     since = still(next) === still(now) && next?.top === now?.top ? since : Date.now();
     now = next;
     const took = Date.now() - began;
@@ -92,7 +104,7 @@ export async function after(owner: Owner, before: Shown | null, wait: number): P
     const drawn = now !== null && !now.blank && (waited_for(now.seen, began) || Date.now() - since > STANDS_MS);
     const there = blank_for > (now !== null && now.seen.status >= 400 ? STANDS_MS : COMES_MS) || drawn;
     const calm_since_answer = now !== null && now.at - asked >= CALM_MS;
-    if (owner.tab === null || (there && (left || took > MOVES_MS || (Date.now() - since >= CALM_MS && calm_since_answer && (moved || took >= wait || Downloads.began(owner, before?.at ?? began)))))) {
+    if (owner.tab === null || (there && (left || took > ANSWERS_MS || Date.now() - awaited > MOVES_MS || (Date.now() - since >= CALM_MS && calm_since_answer && (moved || took >= wait || Downloads.began(owner, before?.at ?? began)))))) {
       return now;
     }
     await Bun.sleep(LOOKS_MS);

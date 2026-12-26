@@ -198,11 +198,11 @@ function place(seen: Look): string {
   return seen.url.split("#")[0];
 }
 
-async function did(owner: Owner, before: Shown | null, what: string, wait: number, on?: Thing): Promise<Out> {
+async function did(owner: Owner, before: Shown | null, what: string, wait: number, on?: Thing, in_frame = false): Promise<Out> {
   const line = async () => (on === undefined ? undefined : (await things(owner).catch(() => [])).find((t) => t.ref === on.ref)?.line);
   const now_so = on !== undefined && STATE.test(on.line) ? await line() : undefined;
   const turned = now_so !== undefined && now_so !== on?.line;
-  const now = await after(owner, before, turned ? 0 : wait);
+  const now = await after(owner, before, turned ? 0 : wait, in_frame);
   if (now === null) {
     return closed(owner, what);
   }
@@ -313,10 +313,15 @@ function held(now: Look, before: Look | undefined, key: string | null, text: str
   return " (it now holds " + (signs(has) === signs(given) && signs(has) !== "" ? told : theirs ? "something else" : told + ", not what you gave") + ")";
 }
 
-async function by_hand(owner: Owner, before: Shown | null, what: string): Promise<Out> {
-  const now = await after(owner, before, WAITS_MS);
+async function by_hand(owner: Owner, before: Shown | null, what: string, in_frame: boolean): Promise<Out> {
+  const now = await after(owner, before, WAITS_MS, in_frame);
   await Downloads.here(owner, DOWN_MS);
   return now === null ? closed(owner, what) : await pictured(owner, [], [what]);
+}
+
+async function types_in_frame(tab: Tab): Promise<boolean> {
+  const at = await mon_types(tab);
+  return at !== null && at.frame.session !== tab.session;
 }
 
 async function typed_by_hand(owner: Owner, wanted: Array<[on: string, text: string]>, key: string | undefined): Promise<Out> {
@@ -326,6 +331,7 @@ async function typed_by_hand(owner: Owner, wanted: Array<[on: string, text: stri
     return fail(NO_PAGE);
   }
   const points = wanted.map(([on]) => ByHand.point_of(on, before.seen));
+  const in_frame = points.length === 0 ? await types_in_frame(tab) : await ByHand.in_frame(tab, points);
   const done: string[] = [];
   try {
     for (const [k, [on, text]] of wanted.entries()) {
@@ -340,7 +346,7 @@ async function typed_by_hand(owner: Owner, wanted: Array<[on: string, text: stri
   } catch (err) {
     throw new Error([...done, err instanceof Error ? err.message : String(err)].join(" "), { cause: err });
   }
-  return await by_hand(owner, before, done.join(" "));
+  return await by_hand(owner, before, done.join(" "), in_frame);
 }
 
 const TOOLS: Record<string, (owner: Owner, input: Given, call: Call) => Promise<Out>> = {
@@ -419,6 +425,7 @@ const TOOLS: Record<string, (owner: Owner, input: Given, call: Call) => Promise<
     const before = await shown(owner);
     const at = owner.by_hand && before !== null ? ByHand.point_of(on, before.seen) : null;
     const [thing] = at === null ? await picked(owner, [on]) : [];
+    const in_frame = at === null ? thing.frames.length > 0 : owner.tab !== null && await ByHand.in_frame(owner.tab, [at]);
     const { promise: opened, resolve } = Promise.withResolvers<string | null>();
     owner.picker = { files: given, opened: (no) => (files.length > 0 ? resolve(no) : no === null && owner.said.push("It opened a file picker, which got nothing: click it again with files.")) };
     owner.accept = accept === true;
@@ -430,7 +437,7 @@ const TOOLS: Record<string, (owner: Owner, input: Given, call: Call) => Promise<
         const no = await Promise.race([opened, Bun.sleep(PICKER_MS).then(() => "no file picker opened")]);
         owner.said.push(no === null ? "Given to it: " + files.map((file) => path.basename(file)).join(", ") : "Nothing was uploaded: " + no + ".");
       }
-      return thing === undefined ? await by_hand(owner, before, "Clicked at " + on.trim() + ".") : await did(owner, before, "Clicked " + said_of(thing) + ".", WAITS_MS, thing);
+      return thing === undefined ? await by_hand(owner, before, "Clicked at " + on.trim() + ".", in_frame) : await did(owner, before, "Clicked " + said_of(thing) + ".", WAITS_MS, thing, in_frame);
     } finally {
       [owner.accept, owner.picker] = [false, null];
       tab !== null && await takes_files(tab, false);
@@ -454,7 +461,8 @@ const TOOLS: Record<string, (owner: Owner, input: Given, call: Call) => Promise<
     const into = wanted.length === 0 ? [] : await picked(owner, wanted.map(([on]) => on), true);
     const before = await shown(owner);
     const { tab } = owner;
-    tab !== null && await mon_types(tab);
+    const focus_in_frame = tab !== null && await types_in_frame(tab);
+    const in_frame = into.length === 0 ? focus_in_frame : into.some((thing) => thing.frames.length > 0);
     const filled: Array<{ thing: Thing; text: string; key: string | null }> = [];
     const says = (now: Look | null = null) => (filled.length === 0 ? "" : "Filled in " + filled.map((f) => said_of(f.thing) + (now === null ? "" : held(now, before?.seen, f.key, f.text))).join(", ") + ". ");
     for (const [k, thing] of into.entries()) {
@@ -471,7 +479,7 @@ const TOOLS: Record<string, (owner: Owner, input: Given, call: Call) => Promise<
     filled.length > 0 && await Bun.sleep(REWRITES_MS);
     const said = says(tab === null ? null : await look(tab));
     key !== undefined && await agent(owner, "press", key);
-    return await did(owner, before, (said + (key === undefined ? "" : "Pressed " + key + ".")).trim(), key === "Enter" || key === "Space" ? WAITS_MS : 0);
+    return await did(owner, before, (said + (key === undefined ? "" : "Pressed " + key + ".")).trim(), key === "Enter" || key === "Space" ? WAITS_MS : 0, undefined, in_frame);
   },
 
   screenshot: async (owner, { of, by_hand }) => {

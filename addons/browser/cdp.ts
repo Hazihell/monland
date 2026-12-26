@@ -34,7 +34,8 @@ type Events = {
   "Inspector.targetCrashed": object;
   "Network.loadingFailed": { requestId: string };
   "Network.loadingFinished": { requestId: string };
-  "Network.requestWillBeSent": { requestId: string; type?: string };
+  "Network.requestWillBeSent": { requestId: string; type?: string; frameId?: string; request: { method: string; url: string } };
+  "Network.responseReceived": { requestId: string };
   "Page.fileChooserOpened": { mode: "selectSingle" | "selectMultiple"; backendNodeId?: number };
   "Page.frameStartedLoading": { frameId: string };
   "Page.frameStoppedLoading": { frameId: string };

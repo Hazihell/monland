@@ -35,15 +35,20 @@ const AS_REACT = "const own=Object.getOwnPropertyDescriptor(HTMLInputElement.pro
   + "const as_react=(el,as)=>{let [text,last]=['',''];el._valueTracker={setValue:(x)=>last=x};Object.defineProperty(el,'value',{get(){return own.get.call(el)},set(x){last=''+x;own.set.call(el,x)}});"
   + "el.oninput=()=>{if(el.value!==last){last=el.value;text=as(el.value,text)}el.value=text}};";
 
-const COUPON = "<label>Coupon<input id=c></label><label>Phone<input id=t></label><label>Longest<input id=l></label><p id=full></p><script>"
+const COUPON = "<label>Coupon<input id=c></label><label>Phone<input id=t></label><label>Longest<input id=l></label><p id=full></p><button id=b>Apply</button><p id=said></p><script>"
   + AS_REACT
   + "let times=0;as_react(c,(x)=>{if(x.length===6)full.textContent='Full '+ ++times;return x.toUpperCase()});t.oninput=()=>setTimeout(()=>{t.value=t.value.replace(/\\D/g,'').replace(/^(\\d\\d)(\\d{5})(\\d+)$/,'($1) $2-$3')},20);as_react(l,(x,was)=>x.length<was.length?was:x);"
-  + "</script>";
+  + "b.onclick=async()=>{said.textContent='Applying';said.textContent=await(await fetch('/apply',{method:'POST'})).text()}</script>";
 
 const CROWDED = "<div id=h></div>"
   + ["One", "Two"].map((name) => "<label>" + name + "<input maxlength=2 oninput='this.value&&this.parentElement.nextElementSibling?.firstElementChild?.focus()'></label>").join("")
   + "<script>h.attachShadow({mode:'closed'}).innerHTML='<label>Coupon<input></label>';"
   + "document.body.append(Object.assign(document.createElement('iframe'),{src:'http://localhost:'+location.port+'/advert'}))</script>";
+
+const CHAT = "<button id=again>Ask again</button><button id=lost>Ask in vain</button><button id=tell>Tell the frame</button><p id=n>0</p><script>"
+  + "const ear=document.body.appendChild(Object.assign(document.createElement('iframe'),{src:'http://localhost:'+location.port+'/ear'}));tell.onclick=()=>{n.textContent='Told';ear.contentWindow.postMessage('hi','*')};"
+  + "let asked;const listen=()=>{asked?.abort();asked=new AbortController();fetch('/never',{signal:asked.signal}).catch(()=>{})};listen();"
+  + "again.onclick=()=>{n.textContent='Asked again';listen()};lost.onclick=()=>{n.textContent='Asked in vain';fetch('/never?lost',{method:'POST'})}</script>";
 
 const STORE = "<style>.off{display:none}</style><header><p>Skip to the content</p><nav>" + Array.from({ length: 40 }, (_, k) => "<a href=#d" + k + ">Department " + k + "</a><br>").join("") + "</nav></header>"
   + "<aside>" + Array.from({ length: 40 }, (_, k) => "<label><input type=checkbox>Brand " + k + "</label>").join("") + "</aside>"
@@ -228,7 +233,12 @@ export function pages() {
         case "/caret": return PAGE("Caret", "<label>Caret<input id=c onselect='this.setSelectionRange(this.value.length,this.value.length)'></label><label>Digits<input onbeforeinput='event.data!==null&&!/^\\d+$/.test(event.data)&&event.preventDefault()'></label><script>" + AS_REACT + "as_react(c,(x)=>x)</script>");
         case "/crowded": return PAGE("Crowded", CROWDED);
         case "/advert": return PAGE("Advert", "<input id=x aria-label=Advert><script>setInterval(()=>x.focus(),500)</script>");
+        case "/chat": return PAGE("Chat", CHAT);
+        case "/ear": return PAGE("Ear", "<script>onmessage=()=>fetch('/never',{method:'PUT'})</script>");
         case "/cut": return PAGE("Cut", "<label>Password<input type=password oninput='this.value=this.value.slice(0,6)'></label>");
+        case "/apply":
+          await Bun.sleep(2500);
+          return new Response("The coupon is no longer available.");
         case "/closes": return PAGE("Bye", "<script>opener.postMessage('in','*');close()</script>");
         case "/done": return PAGE("Done", "<p>All set.</p><script>parent!==window&&parent.postMessage('done','*')</script>");
         case "/did":

@@ -2546,6 +2546,13 @@ for (const [where, page] of [["on a page", "/coupon"], ["in a frame", "/framed?s
     expect([await types({ Coupon: "" }), await holds("Coupon")]).toEqual(['Filled in the textbox "Coupon".', undefined]);
     expect((await b.call("read")).text).toContain("Full 2");
   });
+
+  test.concurrent("a click is answered with what the page says once the request it made is answered, " + where, async () => {
+    const site = pages();
+    await using b = await Browser.up({ settings: { program: chrome("--site-per-process") } });
+    await b.call("open", { url: site.at + page });
+    expect((await b.call("click", { on: "Apply" })).text).toContain("The coupon is no longer available.");
+  });
 }
 
 test.concurrent("what a mon types goes to the field it named, in a closed component, where the page moves the caret or the focus, and next to a frame that takes the focus", async () => {
@@ -2592,6 +2599,26 @@ test.concurrent("a mon is told what a field holds where that isn't what it typed
   expect(await types({ Password: "long enough" })).toBe('Filled in the textbox "Password" (it now holds something else). Pressed Tab.');
   expect((await b.call("sign_in")).text).toContain("The password of ann@example.com was filled in, but the page put something else in its field.");
   expect(b.heard.filter((text) => /Zebra|long e|Hunter/.test(text))).toEqual([]);
+}, 40000);
+
+test.concurrent("a click isn't held up by a request its page keeps open for good, and only so long by one of its own that no one answers", async () => {
+  const site = pages();
+  await using b = await Browser.up({ settings: { program: chrome("--site-per-process") } });
+  await b.call("open", { url: site.at + "/chat" });
+  const clicked = async (on: string) => {
+    const began = Date.now();
+    const { text } = await b.call("click", { on });
+    return { text, ms: Date.now() - began };
+  };
+  const told = await clicked("Tell the frame");
+  expect(told.text).toContain("Told");
+  expect(told.ms).toBeLessThan(4500);
+  const again = await clicked("Ask again");
+  expect(again.text).toContain("Asked again");
+  expect(again.ms).toBeLessThan(4500);
+  const lost = await clicked("Ask in vain");
+  expect(lost.text).toContain("Asked in vain");
+  expect(lost.ms).toBeLessThan(12000);
 }, 40000);
 
 test.concurrent("a mon is told what the site answered where it refused, that a dialog is in the way, and that a page shows nothing", async () => {

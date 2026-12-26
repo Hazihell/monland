@@ -16,8 +16,9 @@ export type MonId = Call["mon"];
 type SubmonId = NonNullable<Call["submon"]>;
 
 export type Frame = { id: string; parent: string | null; no: number; came_at: number; session: string; world: Promise<string> | null };
+export type Ask = { to: string; at: number; session: string; frame: string; answered_at: number };
 type Session = { id: string; tab: Tab; parent: string | null; root: string };
-export type Tab = { target: string; session: string; opener: string | null; owner: Owner | null; loads: boolean; asks: Map<string, number>; crashed_at: number; alone: boolean };
+export type Tab = { target: string; session: string; opener: string | null; owner: Owner | null; loads: boolean; asks: Map<string, Ask>; crashed_at: number; alone: boolean };
 
 export type Owner = {
   name: string; mon: MonId; submon: SubmonId | undefined; tabs: Tab[]; tab: Tab | null; last: string | null; at: number;
@@ -199,14 +200,14 @@ async function hear(event: Event): Promise<void> {
       SESSIONS.set(sessionId, { id: sessionId, tab, parent: from ?? null, root: targetId });
       const { cdp, url } = up();
       const first: Array<[string, object?]> = [
-        ["Page.enable"], ["DOM.enable"],
+        ["Page.enable"], ["DOM.enable"], ["Network.enable"],
         // a page of Chrome's own port is a console into every tab
         ["Fetch.enable", { patterns: ["http", "https", "ws"].map((scheme) => ({ urlPattern: scheme + "://*:" + new URL(url).port + "/*" })) }],
         ["Page.addScriptToEvaluateOnNewDocument", { source: source(), worldName: WORLD, runImmediately: true }],
         // its window would hold the page until someone closes it
         ["Page.addScriptToEvaluateOnNewDocument", { source: "window.print = () => {}" }],
         ["Target.setAutoAttach", { autoAttach: true, waitForDebuggerOnStart: true, flatten: true, filter: [{ type: "iframe" }] }],
-        ...(type === "page" ? [["Emulation.setFocusEmulationEnabled", { enabled: true }], ["Network.enable"]] as Array<[string, object?]> : []),
+        ...(type === "page" ? [["Emulation.setFocusEmulationEnabled", { enabled: true }]] as Array<[string, object?]> : []),
         ["Runtime.runIfWaitingForDebugger"],
       ];
       first.forEach(([method, params]) => cdp.tell(method, params, sessionId));
@@ -239,9 +240,19 @@ async function hear(event: Event): Promise<void> {
     case "Fetch.requestPaused":
       await send(from ?? "", "Fetch.failRequest", { requestId: event.params.requestId, errorReason: "BlockedByClient" });
       return;
-    case "Network.requestWillBeSent":
-      /^(Fetch|XHR)$/.test(event.params.type ?? "") && SESSIONS.get(from ?? "")?.tab.asks.set(event.params.requestId, Date.now());
+    case "Network.requestWillBeSent": {
+      const { requestId, type = "", frameId = "", request: { method, url } } = event.params;
+      const tab = SESSIONS.get(from ?? "")?.tab;
+      if (/^(Fetch|XHR)$/.test(type) || (type === "Document" && frameId === tab?.target)) {
+        tab?.asks.has(requestId) || tab?.asks.set(requestId, { to: method + " " + page_of(url).replace(/\d+/g, ""), at: Date.now(), session: from ?? "", frame: frameId, answered_at: Infinity });
+      }
       return;
+    }
+    case "Network.responseReceived": {
+      const ask = SESSIONS.get(from ?? "")?.tab.asks.get(event.params.requestId);
+      ask !== undefined && (ask.answered_at = Date.now());
+      return;
+    }
     case "Network.loadingFinished":
     case "Network.loadingFailed":
       SESSIONS.get(from ?? "")?.tab.asks.delete(event.params.requestId);
@@ -286,6 +297,11 @@ async function hear(event: Event): Promise<void> {
 
 function framed(id: string, session: string, parent = FRAMES.get(id)?.parent ?? null): void {
   FRAMES.set(id, { id, parent, no: ++frames, came_at: Date.now(), session, world: null });
+}
+
+// Chrome may not say how a request ended whose page is gone
+export function asks_of(tab: Tab): Ask[] {
+  return [...tab.asks.values()].filter(({ frame, at }) => at >= (FRAMES.get(frame)?.came_at ?? Infinity));
 }
 
 // a page the frame went on to in another process may have the number of our
@@ -644,8 +660,9 @@ async function scanned(frame: Frame): Promise<Awaited<ReturnType<World["scan"]>>
   return await marked_typed(frame, scan) ? await scanned(frame) : scan;
 }
 
-export async function mon_types(tab: Tab): Promise<void> {
-  await Promise.all(frames_of(tab).map((frame) => inside(frame, "typed_in", "mon").catch(() => null)));
+export async function mon_types(tab: Tab): Promise<{ frame: Frame; key: string } | null> {
+  const all = await Promise.all(frames_of(tab).map(async (frame) => ({ frame, into: await inside(frame, "typed_in", "mon").catch(() => null) })));
+  return all.flatMap(({ frame, into }) => (into === null ? [] : [{ frame, key: into.key }]))[0] ?? null;
 }
 
 export async function look(tab: Tab): Promise<Look | null> {
