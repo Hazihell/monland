@@ -1,4 +1,7 @@
 import { afterAll, expect, test } from "bun:test";
+import * as fs from "node:fs";
+import * as path from "node:path";
+import { z } from "zod";
 import { type MonRow, WIRE } from "../../protocol/app.ts";
 import { chat, down, fake, gate, tag, Monland, until, waiting } from "../rig.ts";
 
@@ -10,11 +13,13 @@ const inside_json = (text: string) => JSON.stringify(text).slice(1, -1);
 
 const sent = async (match: string) => JSON.stringify(await until("a request with " + match, async () => await fake.body(match)));
 
-type Todo = Array<{ id: number; state: string; since?: number }>;
+const SPEC = z.object({ $: z.enum(["asked", "approved"]), id: z.string().optional(), lines: z.array(z.object({ result: z.unknown().optional() })) });
 
-const todo = async (k: Monland, mon: string, args: object) => (await k.api("POST", "/api/mons/" + mon + "/todo", args)).json.todo as Todo;
+const TODO = z.array(z.object({ id: z.int(), state: z.string(), since: z.number().optional(), files: z.unknown().optional(), spec: SPEC.optional() }));
 
-const other = async (k: Monland) => ((await k.api("POST", "/api/mons", { name: "Other", about: "Another mon.", prompt: "You are Other." })).json.mon as { id: string }).id;
+const todo = async (k: Monland, mon: string, args: object) => TODO.parse((await k.api("POST", "/api/mons/" + mon + "/todo", args)).json.todo);
+
+const other = async (k: Monland) => z.object({ id: z.string() }).parse((await k.api("POST", "/api/mons", { name: "Other", about: "Another mon.", prompt: "You are Other." })).json.mon).id;
 
 function team(k: Monland): { told: MonRow[][]; close: () => void } {
   const told: MonRow[][] = [];
@@ -126,4 +131,71 @@ test.concurrent("a message of the user's that links a todo item of its mon's wai
   await turn(k, t + ": is it safe?\n\n[Todo 1: Approve PR 18](/m/" + k.mon + "/todo#1)");
   expect((await todo(k, k.mon, { action: "show" })).map((i) => [i.id, i.state, i.since])).toEqual([[1, "waiting", added[0].since], [2, "done", undefined]]);
   expect(await sent(t + ": is it safe?")).toContain(inside_json(HEAD + "\n1|waiting|Approve " + t + " PR 18\n\n"));
+});
+
+const spec_of = async (k: Monland, mon = k.mon) => (await todo(k, mon, { action: "show" }))[0].spec;
+
+const spec_id = async (k: Monland, mon = k.mon) => (await spec_of(k, mon))?.id;
+
+const with_spec = (t: string) => ({ action: "add", items: [{ text: "Sign in " + t, spec: { lines: ["Open fills the " + t + " screen.", "Close closes it."] } }] });
+
+test.concurrent("the user's yes to a spec its mon wrote starts the mon on it, with the spec's count and no line in its turn, and it reads the lines with its tool", async () => {
+  const k = await Monland.up();
+  const t = tag();
+  const seen = team(k);
+  await fake.next(t + ": plan", { what: "tool", calls: [["todo", with_spec(t)]] });
+  await turn(k, t + ": plan");
+  await until("the team told", () => seen.told[0]?.[0]?.waiting.length === 1);
+  expect(seen.told[0][0].waiting[0]).toMatchObject({ $: "todo", id: 1, yes: true });
+
+  await fake.next("I approve the spec, go ahead: [Todo 1: Sign in " + t, { what: "tool", calls: [["todo", { action: "show", id: 1 }]] });
+  await fake.next("1|unchecked|Open fills the " + t, { what: "reply", text: t + " under way" });
+  expect((await k.api("POST", "/api/mons/" + k.mon + "/todo/answer", { item: 1, id: await spec_id(k), yes: true })).status).toBe(200);
+  await until("the mon at work on it", async () => (await chat(k)).some((m) => m.text === t + " under way"));
+  expect((await chat(k)).filter((m) => m.kind === "user").at(-1)?.text).toBe("I approve the spec, go ahead: [Todo 1: Sign in " + t + "](/m/" + k.mon + "/todo#1)");
+  const asked = await sent("I approve the spec, go ahead: [Todo 1: Sign in " + t);
+  expect(asked).toContain(inside_json(HEAD + "\n1|open|Sign in " + t + " (spec: 0 of 2 done)\n\n"));
+  await until("nothing waits", () => seen.told[0]?.[0]?.waiting.length === 0);
+  seen.close();
+});
+
+test.concurrent("a mon can't say yes with what it can read on a computer, a device's sign-in or a script's token, nor remove an approved spec with it", async () => {
+  const k = await Monland.up();
+  await todo(k, k.mon, with_spec(tag()));
+  const box = await k.device("box");
+  const signin = z.object({ token: z.string() }).parse(JSON.parse(fs.readFileSync(path.join(box.home, ".config", "monland", "device.json"), "utf8"))).token;
+  const script = String((await k.api("POST", "/api/tokens", { mon: k.mon, name: "own" })).json.secret);
+  const as = async (secret: string, p: string, body: object) => (await fetch(k.url + p, { method: "POST", headers: { authorization: "Bearer " + secret, "content-type": "application/json" }, body: JSON.stringify(body) })).status;
+  const answer = "/api/mons/" + k.mon + "/todo/answer";
+  const yes = { item: 1, id: await spec_id(k), yes: true };
+
+  expect([await as(signin, answer, yes), await as(script, answer, yes), await as("", answer, yes)]).toEqual([403, 401, 401]);
+  expect(await as(script, "/api/script/todo", { action: "answer", ...yes })).toBeGreaterThanOrEqual(400);
+  expect((await spec_of(k))?.$).toBe("asked");
+  expect((await k.api("POST", answer, yes)).status).toBe(200);
+  expect(await as(signin, "/api/mons/" + k.mon + "/todo", { action: "remove", ids: [1] })).toBe(400);
+  expect((await spec_of(k))?.$).toBe("approved");
+});
+
+test.concurrent("a mon's result keeps a picture of its media store as proof, an item its files there, and an archived mon's spec takes no yes", async () => {
+  const k = await Monland.up();
+  const t = tag();
+  const kept = async (name: string, body: BodyInit) => z.object({ url: z.string() }).parse(await (await fetch(k.url + "/api/media?mon=" + k.mon + "&name=" + name, { method: "POST", headers: { cookie: k.cookie }, body })).json()).url;
+  const [picture, review] = [await kept("shot.png", Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==", "base64")), await kept("review.md", "# Review " + t)];
+  await todo(k, k.mon, with_spec(t));
+  await k.api("POST", "/api/mons/" + k.mon + "/todo/answer", { item: 1, id: await spec_id(k), yes: true });
+  await fake.next(t + ": check", { what: "tool", calls: [["todo", { action: "update", items: [{ id: 1, files: [{ name: "Review.md", url: review }], results: [{ line: 1, result: "done", proof: "It did.", picture }] }] }]] });
+  await turn(k, t + ": check");
+  const [item] = await todo(k, k.mon, { action: "show" });
+  expect(item.files).toEqual([{ name: "Review.md", url: review }]);
+  expect(item.spec?.lines[0].result).toMatchObject({ is: "done", proof: "It did.", picture });
+  expect((await k.api("POST", "/api/mons/" + k.mon + "/todo", { action: "update", items: [{ id: 1, results: [{ line: 1, result: "done", proof: "It did.", picture: review }] }] })).status).toBe(400);
+
+  const two = await other(k);
+  await todo(k, two, with_spec(t));
+  const id = await spec_id(k, two);
+  await k.api("POST", "/api/mons/" + two + "/archive", {});
+  const refused = await k.api("POST", "/api/mons/" + two + "/todo/answer", { item: 1, id, yes: true });
+  expect(refused).toEqual({ status: 400, json: { error: "Other is archived: restore it in Settings to answer it." } });
+  expect((await spec_of(k, two))?.$).toBe("asked");
 });

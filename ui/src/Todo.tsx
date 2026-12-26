@@ -1,7 +1,10 @@
 import { CaretRightIcon, HandPalmIcon, PlusIcon, TrashIcon } from "@phosphor-icons/react";
+import { useNavigate } from "@tanstack/react-router";
 import { cn } from "cn";
 import { useEffect, useId, useRef, useState, type FocusEvent, type ReactNode, type SyntheticEvent } from "react";
 import type { TodoItem as Todo } from "../../protocol/app.ts";
+import { spec_count } from "../../lib/spec.ts";
+import { Ask } from "./Ask.tsx";
 import { Blank } from "./Blank.tsx";
 import { api, failure, posting } from "./api.ts";
 import { Hint } from "./Hint.tsx";
@@ -21,7 +24,7 @@ type Tick = { id: number; state: Exclude<Todo["state"], "waiting">; over: Todo[]
 // browser may send a mouse's pointerleave all the same
 const HOVER = matchMedia("(hover: hover)").matches;
 
-const ROOMY = matchMedia("(min-width: 40rem)");
+export const ROOMY = matchMedia("(min-width: 40rem)");
 
 const SAYS: Record<Todo["state"], string> = { open: "Open: ", doing: "Doing: ", waiting: "Waiting: ", done: "Done: " };
 
@@ -92,7 +95,11 @@ function runs(items: Todo[]): Todo[][] {
 
 type Draft = { id: number; text: string; topic: string };
 
-function Edit({ open, draft, set, items, send, close, closed }: { open: boolean; draft: Draft; set: (d: Draft) => void; items: Todo[]; send: Send; close: () => void; closed: () => void }): ReactNode {
+export function draft_of(i: Todo): Draft {
+  return { id: i.id, text: i.text, topic: i.topic ?? "" };
+}
+
+export function Edit({ open, draft, set, items, send, close, closed, removed }: { open: boolean; draft: Draft; set: (d: Draft) => void; items: Todo[]; send: Send; close: () => void; closed?: () => void; removed?: () => void }): ReactNode {
   const box = useRef<HTMLTextAreaElement>(null);
   const last = useRef<HTMLInputElement | HTMLTextAreaElement>(null);
   const id = useId();
@@ -110,9 +117,10 @@ function Edit({ open, draft, set, items, send, close, closed }: { open: boolean;
   const remove = async () => {
     if (await send({ action: "remove", ids: [draft.id] })) {
       close();
+      removed?.();
     }
   };
-  const shown = { open, onOpenChange: (on: boolean) => on || close(), onOpenChangeComplete: (on: boolean) => on || closed() };
+  const shown = { open, onOpenChange: (on: boolean) => on || close(), onOpenChangeComplete: (on: boolean) => on || closed?.() };
   useEffect(() => {
     if (!open) {
       last.current = null;
@@ -143,9 +151,10 @@ function Edit({ open, draft, set, items, send, close, closed }: { open: boolean;
       </Field>
     </>
   );
+  const trash = <Button variant="outline" size="icon-lg" className="me-auto" aria-label="Remove" onClick={item?.spec === undefined ? () => void remove() : undefined}><TrashIcon /></Button>;
   const buttons = (
     <>
-      <Hint text="Remove"><Button variant="outline" size="icon-lg" className="me-auto" aria-label="Remove" onClick={() => void remove()}><TrashIcon /></Button></Hint>
+      {item?.spec === undefined ? <Hint text="Remove">{trash}</Hint> : <Ask hint="Remove" title="Remove this item?" about="Its spec goes with it, its results and older versions too." verb="Remove" yes={() => void remove()}>{trash}</Ask>}
       <Button variant="outline" size="lg" onClick={close}>Cancel</Button>
       <Button type="submit" size="lg" disabled={draft.text.trim() === ""}>Save</Button>
     </>
@@ -182,19 +191,30 @@ const TICK: Record<Todo["state"], string> = {
 
 const TEXT: Record<Todo["state"], string> = { open: "", doing: "font-semibold", waiting: "", done: "text-muted-foreground" };
 
+export function Tick({ item, send }: { item: Todo; send: Send }): ReactNode {
+  return (
+    <label className="grid size-11 shrink-0 place-items-center *:col-start-1 *:row-start-1">
+      <Checkbox className={cn("size-5 rounded-full border-2 bg-transparent data-checked:border-ok data-checked:bg-ok data-checked:text-background dark:data-checked:bg-ok", TICK[item.state])} checked={item.state === "done"} aria-label={SAYS[item.state] + item.text} onCheckedChange={(on) => void send({ action: "update", items: [{ id: item.id, state: on ? "done" : "open" }] })} />
+      {item.state === "waiting" ? <HandPalmIcon weight="fill" className="pointer-events-none size-3.5 text-act-ink" /> : null}
+    </label>
+  );
+}
+
+function paged(item: Todo): boolean {
+  return item.spec !== undefined || item.files !== undefined;
+}
+
 function Row({ item, send, edit, topic, mon }: { item: Todo; send: Send; edit: () => void; topic: boolean; mon?: string }): ReactNode {
   const done = item.state === "done";
   return (
     <Item size="xs" className="mx-1.5 w-auto items-start gap-0 py-0 ps-2.5 pe-4 text-base in-[.panel]:text-sm hover:bg-muted">
-      <label className="grid size-11 place-items-center *:col-start-1 *:row-start-1">
-        <Checkbox className={cn("size-5 rounded-full border-2 bg-transparent data-checked:border-ok data-checked:bg-ok data-checked:text-background dark:data-checked:bg-ok", TICK[item.state])} checked={done} aria-label={SAYS[item.state] + item.text} onCheckedChange={(on) => void send({ action: "update", items: [{ id: item.id, state: on ? "done" : "open" }] })} />
-        {item.state === "waiting" ? <HandPalmIcon weight="fill" className="pointer-events-none size-3.5 text-act-ink" /> : null}
-      </label>
+      <Tick item={item} send={send} />
       <ItemContent className={cn("relative block min-w-0 cursor-pointer py-2.5 ps-1.5 text-pretty wrap-anywhere", TEXT[item.state])} onClick={(ev) => ev.target instanceof Element && ev.target.closest("a, [role=button]") === null && edit()}>
         <span className={done ? "line-through decoration-muted-foreground/70" : undefined}><Words text={item.text} /></span>
         {topic && item.topic !== null ? <ItemDescription className="text-xs">{item.topic}</ItemDescription> : null}
-        <Button variant="ghost" className="pointer-events-none absolute inset-y-1 start-0 -end-1.5 h-auto rounded-xl" aria-label={"Edit: " + item.text} />
+        <Button variant="ghost" className="pointer-events-none absolute inset-y-1 start-0 -end-1.5 h-auto rounded-xl" aria-label={(paged(item) ? "Open: " : "Edit: ") + item.text} />
       </ItemContent>
+      {item.spec === undefined ? null : <span className="py-2.5 ps-3 whitespace-nowrap text-muted-foreground tabular-nums in-[.panel]:ps-2">{spec_count(item.spec)}</span>}
       {mon === undefined ? null : <ToChat mon={mon} w={item} variant="ghost" className="my-0.5 ms-1.5" />}
       {mon === undefined || item.state !== "waiting" || item.options === undefined ? null : <div className="basis-full ps-12.5 pb-2.5"><Answers mon={mon} w={item} /></div>}
     </Item>
@@ -234,8 +254,12 @@ export function TodoList({ items, send, mon, needs = false }: { items: Todo[]; s
   const at = needs ? laid(items.filter((i) => i.state === "waiting")) : shown;
   const list = at.list.flatMap((id) => by.get(id) ?? []);
   const fold = at.fold.flatMap((id) => by.get(id) ?? []);
+  const navigate = useNavigate();
   const open = (i: Todo) => {
-    setDraft({ id: i.id, text: i.text, topic: i.topic ?? "" });
+    if (mon !== undefined && paged(i)) {
+      return void navigate({ to: "/m/$mon/todo/$item", params: { mon, item: String(i.id) } });
+    }
+    setDraft(draft_of(i));
     setEditing(true);
   };
   // typing after a tap stays touch: a phone's on-screen keys send keydown too

@@ -104,7 +104,7 @@ function Lede({ children }: { children: ReactNode }): ReactNode {
 }
 
 // hold the mon for one of its pages, without its chat counted read
-function useHold(mon: string): void {
+export function useHold(mon: string): void {
   useEffect(() => {
     show(mon, false);
     return () => show(null);

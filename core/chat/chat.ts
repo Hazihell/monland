@@ -13,6 +13,7 @@ import { Owner, Token } from "../auth/auth.ts";
 import { Pick, VENDORS, type Offer, type Run, type Vendor } from "../../lib/pick.ts";
 import { ACTIVE_MS, Push } from "../push/push.ts";
 import { Team, Prompts } from "../team/team.ts";
+import { spec_waits } from "../../lib/spec.ts";
 import { install_cmd } from "../../lib/version.ts";
 import { move_over, read_json } from "../write/write.ts";
 import { Setup } from "../workspace/workspace.ts";
@@ -292,6 +293,10 @@ async function say(chat: Chat, id: string, sizes: number[], body: Body): Promise
   const pics = [...images, ...await pictured(chat, text, images)];
   const why = await TurnCalls.take(chat.turn, { kind: "user", text, images: pics, act: id, ...await slashed(chat, text) });
   return why === null ? {} : { error: why };
+}
+
+export async function tell(chat: Chat, text: string): Promise<string | null> {
+  return await TurnCalls.take(chat.turn, { kind: "user", text, images: [] });
 }
 
 // a message's /name, when a skill on an open device has that name: the
@@ -1742,7 +1747,7 @@ const MEDIA = new RegExp("^/media/(?:" + MON_ID + "/)?([^/]+)$");
 // store, else in any mon's (that mon deleted, or the file is with the
 // mon whose memory has the link), as a name is its file's hash; without
 // the mon (a link an early chat holds): in any mon's
-function stored(url: string): string | null {
+export function stored(url: string): string | null {
   const m = STORED.exec(url);
   if (m === null) {
     return null;
@@ -1783,7 +1788,7 @@ let teamed: ReturnType<typeof setTimeout> | undefined;
 function mon_rows(): MonRow[] {
   return Team.all().map((a) => {
     const chat = chats.get(a.id);
-    return { id: a.id, name: a.name, about: a.about, picture: a.picture, unread: a.unread, last: chat === undefined ? "" : last(chat), busy: chat?.turn.busy === true, edited: EDITED.get(a.id) ?? 0, archived: a.archived ?? 0, submons: hooks.submons(a.id), waiting: [...Addons.waiting(a.id), ...hooks.todo(a.id).flatMap((i): Waiting[] => (i.state === "waiting" ? [{ $: "todo", id: i.id, text: i.text, since: i.since, noted: i.note !== undefined, ...(i.options === undefined ? {} : { options: i.options }) }] : []))] };
+    return { id: a.id, name: a.name, about: a.about, picture: a.picture, unread: a.unread, last: chat === undefined ? "" : last(chat), busy: chat?.turn.busy === true, edited: EDITED.get(a.id) ?? 0, archived: a.archived ?? 0, submons: hooks.submons(a.id), waiting: [...Addons.waiting(a.id), ...hooks.todo(a.id).flatMap((i): Waiting[] => (i.state === "waiting" ? [{ $: "todo", id: i.id, text: i.text, since: i.since, noted: i.note !== undefined, ...(i.options === undefined ? {} : { options: i.options }), ...(i.spec !== undefined && spec_waits(i.spec) !== null ? { yes: true as const } : {}) }] : []))] };
   });
 }
 

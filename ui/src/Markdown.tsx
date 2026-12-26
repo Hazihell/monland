@@ -37,25 +37,26 @@ async function size_ask(url: string): Promise<string> {
 }
 
 // how big a stored file is, asked once
-function Size({ url }: { url: string }): ReactNode {
+export function useSize(url: string): string {
   const [text, setText] = useState("");
   useEffect(() => {
     const got = SIZES.get(url) ?? size_ask(url);
     SIZES.set(url, got);
     void got.then(setText);
   }, [url]);
-  return text === "" ? null : <small className="shrink-0 text-dim">{text}</small>;
+  return text;
 }
 
 const LINK = "text-act-ink underline decoration-1 underline-offset-[0.18em]";
 
 function Chip({ url, name }: { url: string; name: string }): ReactNode {
   const shown = (name === url ? "" : name.trim()) || (url.split("/").pop() ?? "");
+  const size = useSize(url);
   return (
     <a className={cn(LINK, "inline-flex max-w-full items-center gap-1.5 rounded-full bg-raise px-3 py-1.5 text-sm/5")} href={url} download={shown}>
       <PaperclipIcon size={16} className="shrink-0 text-dim" />
       <span className="truncate">{shown}</span>
-      <Size url={url} />
+      {size === "" ? null : <small className="shrink-0 text-dim">{size}</small>}
     </a>
   );
 }

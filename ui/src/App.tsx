@@ -15,6 +15,7 @@ import { Menu, Panel, useGoing } from "./Panel.tsx";
 import { list_set, panel_set, usePrefs } from "./prefs.ts";
 import { Timeline } from "./Timeline.tsx";
 import { Viewer } from "./Viewer.tsx";
+import { TodoPage } from "./TodoPage.tsx";
 import { Waiting } from "./Waiting.tsx";
 
 const APP_LOOK = look_of("av:pill.dot.none.pom.19c2a0.2bb3ff", "");
@@ -363,13 +364,14 @@ const edit     = createRoute({ getParentRoute: () => root, path: "/m/$mon/edit",
 const look     = createRoute({ getParentRoute: () => root, path: "/m/$mon/look", component: () => <Look mon={look.useParams().mon} /> });
 const running  = createRoute({ getParentRoute: () => root, path: "/m/$mon/running", component: () => <Running mon={running.useParams().mon} /> });
 const todo     = createRoute({ getParentRoute: () => root, path: "/m/$mon/todo", validateSearch: needs_of, component: () => <Todo mon={todo.useParams().mon} /> });
+const item     = createRoute({ getParentRoute: () => root, path: "/m/$mon/todo/$item", component: () => <TodoPage key={item.useParams().item} mon={item.useParams().mon} id={Number(item.useParams().item)} /> });
 const submon   = createRoute({ getParentRoute: () => root, path: "/m/$mon/s/$submon", component: () => <SubmonPage key={submon.useParams().submon} mon={submon.useParams().mon} id={submon.useParams().submon} /> });
 const memory   = createRoute({ getParentRoute: () => root, path: "/m/$mon/memory", component: () => <Memory mon={memory.useParams().mon} /> });
 const tree     = createRoute({ getParentRoute: () => root, path: "/m/$mon/tree", component: () => <Tree mon={tree.useParams().mon} /> });
 const settings = createRoute({ getParentRoute: () => root, path: "/settings", component: Settings });
 const waiting  = createRoute({ getParentRoute: () => root, path: "/waiting", component: Waiting });
 
-export const router = createRouter({ routeTree: root.addChildren([home, chat, fresh, edit, look, running, todo, submon, memory, tree, settings, waiting]), defaultViewTransition: TURNS && { types: turn } });
+export const router = createRouter({ routeTree: root.addChildren([home, chat, fresh, edit, look, running, todo, item, submon, memory, tree, settings, waiting]), defaultViewTransition: TURNS && { types: turn } });
 
 declare module "@tanstack/react-router" {
   interface Register {

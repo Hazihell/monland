@@ -425,6 +425,73 @@ test.concurrent("with only what waits on the owner shown, a double click ticks o
   await k.kill();
 });
 
+test.concurrent("on a phone the owner opens a spec that waits on them, approves it, reads what its check found, says yes to a changed line and finds the older wording, and the mon is told each yes", async () => {
+  const k = await Monland.up();
+  const url = "/api/mons/" + k.mon + "/todo";
+  const change = (item: object) => k.api("POST", url, { action: "update", items: [{ id: 1, ...item }] });
+  await k.api("POST", url, { action: "add", items: [{ text: "Sign in on the phone", state: "doing", spec: { lines: ["Open fills the screen.", "Text goes only into the field tapped, never another.", "Close closes it."], not: "speed" } }, { text: "Write the notes" }] });
+  const page = await phone(k, true);
+  await page.goto(k.url + "/waiting");
+  const card = page.getByRole("article", { name: "Sign in on the phone" });
+  await card.getByText("Waiting for your yes").waitFor();
+  expect(await card.getByRole("button", { name: "Done" }).count()).toBe(0);
+  await card.getByRole("link", { name: "Open" }).tap();
+  expect(new URL(page.url()).pathname).toBe("/m/" + k.mon + "/todo/1");
+  await page.getByText("3 lines").waitFor();
+  await page.getByText("Not part of it: speed").waitFor();
+  await page.getByRole("button", { name: "Approve" }).tap();
+  await page.getByText("Not checked yet.").waitFor();
+  await page.getByText("0 of 3").waitFor();
+  expect(await page.getByRole("button", { name: "Approve" }).count()).toBe(0);
+  await until("the mon told", async () => await said(k, "I approve the spec, go ahead: [Todo 1: Sign in on the phone]") === 1);
+
+  await change({ results: [{ line: 1, result: "done", proof: "It did." }, { line: 2, result: "different", proof: "Letters went to another field." }, { line: 3, result: "missing", proof: "It stayed open." }], asks: [{ line: 2, text: "Text goes only into the field tapped or the page moved to.", why: "Codes move by themselves." }] });
+  await page.getByText("1 missing, 1 different. Checked").waitFor();
+  await page.getByRole("button", { name: "Line 3: Missing", expanded: true }).waitFor();
+  expect(await page.getByText("It did.").count()).toBe(0);
+  await page.getByRole("button", { name: "Line 1: Done", expanded: false }).tap();
+  await page.getByText("It did.").waitFor();
+  const asked = page.getByRole("group", { name: "Monland asks to change line 2" });
+  expect(await asked.locator("ins").allTextContents()).toEqual(["or the page moved to"]);
+  expect(await asked.locator("del").allTextContents()).toEqual([", never another"]);
+  await asked.getByRole("button", { name: "Yes, change it" }).tap();
+  await asked.waitFor({ state: "detached" });
+  await page.getByText("Text goes only into the field tapped or the page moved to.").waitFor();
+  await until("the mon told", async () => await said(k, "Yes, change line 2 of") === 1);
+  await page.getByRole("button", { name: /^Version 1/ }).tap();
+  const older = page.getByRole("dialog", { name: "Version 1" });
+  await older.getByText("What changed: line 2").waitFor();
+  expect(await older.getByRole("listitem").allTextContents()).toEqual(["1Open fills the screen.", "2Text goes only into the field tapped, never another.", "3Close closes it."]);
+  await older.getByRole("button", { name: "Close" }).tap();
+
+  await page.goto(k.url + "/m/" + k.mon + "/todo");
+  await page.getByText("1 of 3").waitFor();
+  await page.getByText("Write the notes", { exact: true }).tap();
+  await page.getByRole("dialog", { name: "Edit the item" }).waitFor();
+  await k.kill();
+});
+
+test.concurrent("a spec written anew while the owner reads it is approved only once they read it again", async () => {
+  const k = await Monland.up();
+  const url = "/api/mons/" + k.mon + "/todo";
+  await k.api("POST", url, { action: "add", items: [{ text: "Sign in", spec: { lines: ["It is free."] } }] });
+  const page = await phone(k, true);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto(k.url + "/m/" + k.mon + "/todo/1");
+  await page.getByRole("button", { name: "Approve" }).waitFor();
+  await k.api("POST", url, { action: "update", items: [{ id: 1, spec: { lines: ["It costs 5 euro."] } }] });
+  await page.getByText("The spec changed while you had it open.").waitFor();
+  expect(await page.getByRole("button", { name: "Approve" }).count()).toBe(0);
+  await page.getByRole("button", { name: "Read it again" }).click();
+  await page.getByRole("button", { name: "Ask for a change" }).click();
+  await page.getByRole("button", { name: "Remove todo 1" }).waitFor();
+  expect(new URL(page.url()).pathname).toBe("/m/" + k.mon);
+  await page.goBack();
+  await page.getByRole("button", { name: "Approve" }).click();
+  await page.getByText("Not checked yet.").waitFor();
+  await k.kill();
+});
+
 test.concurrent("the owner keeps their place in a mon's todo list as it ticks and adds items, taps what waits on them done, adds an item and taps away from the list, and finds the done ones folded next time", async () => {
   const k = await Monland.up();
   const t = tag();

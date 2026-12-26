@@ -92,9 +92,14 @@ function submon_shown(x: Input): Shown {
   return { head: [text_of(action), whom, more.head].filter((s) => s !== "").join(" "), blocks: [...briefs, ...text_block(text), ...more.blocks] };
 }
 
+function spec_shown({ spec, asks, results }: Input): string[] {
+  const many = (x: unknown, what: string) => (Array.isArray(x) && x.length > 0 ? [x.length + " " + what + (x.length === 1 ? "" : "s")] : []);
+  return [...many(get(spec, "lines"), "spec line"), ...many(asks, "asked change"), ...many(results, "result")];
+}
+
 function todo_shown(x: Input): Shown {
   const items = Array.isArray(x.items) ? x.items.filter(rec) : [];
-  const fields = (i: Input) => [text_of(i.id), i.state === undefined ? undefined : text_of(i.state), i.text === undefined ? undefined : JSON.stringify(i.text), i.topic === undefined ? undefined : "topic " + JSON.stringify(i.topic)].filter((f) => f !== undefined).join(" ");
+  const fields = (i: Input) => [text_of(i.id), i.state === undefined ? undefined : text_of(i.state), i.text === undefined ? undefined : JSON.stringify(i.text), i.topic === undefined ? undefined : "topic " + JSON.stringify(i.topic), ...spec_shown(i)].filter((f) => f !== undefined).join(" ");
   const what = x.action === "add" ? items.map((i) => text_of(i.text)).join(" · ")
     : x.action === "update" ? items.map(fields).join(", ")
     : x.action === "move" ? text_of(x.id) + " to " + text_of(x.to)
