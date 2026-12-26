@@ -310,9 +310,9 @@ export function rose_keep(keys: ReadonlySet<string>): void {
   [...ROSE].filter((key) => !keys.has(key)).forEach((key) => ROSE.delete(key));
 }
 
-export function Place({ depth = 0, thin = false, rise = false, children }: { depth?: number; thin?: boolean; rise?: boolean; children: ReactNode }): ReactNode {
+export function Place({ id, depth = 0, thin = false, rise = false, children }: { id?: string; depth?: number; thin?: boolean; rise?: boolean; children: ReactNode }): ReactNode {
   return (
-    <div data-slot="row" className={cn("mx-auto max-w-[calc(var(--line)+2*var(--side))] ps-[calc(var(--side)+var(--depth)*0.75rem)] pe-(--side) wrap-anywhere", thin ? "py-0.5" : "py-2", rise && "animate-in duration-200 ease-out slide-in-from-bottom-2")} style={{ "--depth": depth } as CSSProperties}>{children}</div>
+    <div id={id} data-slot="row" className={cn("mx-auto max-w-[calc(var(--line)+2*var(--side))] ps-[calc(var(--side)+var(--depth)*0.75rem)] pe-(--side) wrap-anywhere", thin ? "py-0.5" : "py-2", rise && "animate-in duration-200 ease-out slide-in-from-bottom-2")} style={{ "--depth": depth } as CSSProperties}>{children}</div>
   );
 }
 

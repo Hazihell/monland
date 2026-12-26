@@ -221,7 +221,7 @@ function Add({ send }: { send: Send }): ReactNode {
   );
 }
 
-export function TodoList({ items, send, mon }: { items: Todo[]; send: Send; mon?: string }): ReactNode {
+export function TodoList({ items, send, mon, needs = false }: { items: Todo[]; send: Send; mon?: string; needs?: boolean }): ReactNode {
   const [shown, setShown] = useState(() => laid(items));
   const [draft, setDraft] = useState<Draft>({ id: 0, text: "", topic: "" });
   const [editing, setEditing] = useState(false);
@@ -231,8 +231,9 @@ export function TodoList({ items, send, mon }: { items: Todo[]; send: Send; mon?
     setShown({ ...shown, list: [...shown.list, ...fresh.map((i) => i.id)] });
   }
   const by = new Map(items.map((i) => [i.id, i]));
-  const list = shown.list.flatMap((id) => by.get(id) ?? []);
-  const fold = shown.fold.flatMap((id) => by.get(id) ?? []);
+  const at = needs ? laid(items.filter((i) => i.state === "waiting")) : shown;
+  const list = at.list.flatMap((id) => by.get(id) ?? []);
+  const fold = at.fold.flatMap((id) => by.get(id) ?? []);
   const open = (i: Todo) => {
     setDraft({ id: i.id, text: i.text, topic: i.topic ?? "" });
     setEditing(true);
@@ -251,8 +252,8 @@ export function TodoList({ items, send, mon }: { items: Todo[]; send: Send; mon?
         onPointerLeave={(ev) => HOVER && ev.pointerType !== "touch" && !(how.current === "keys" && ev.currentTarget.contains(document.activeElement)) && refold()}
         onBlur={(ev) => how.current === "keys" && !ev.currentTarget.contains(ev.relatedTarget) && !ev.currentTarget.matches(":hover") && refold()}
       >
-        <Add send={send} />
-        {list.length === 0 ? <Blank>{fold.length === 0 ? "Nothing on it yet." : "All done."}</Blank> : null}
+        {needs ? null : <Add send={send} />}
+        {list.length === 0 && !needs ? <Blank>{fold.length === 0 ? "Nothing on it yet." : "All done."}</Blank> : null}
         {runs(list).map((run) => (
           <div key={run[0].id} role="group" aria-label={run[0].topic ?? "No topic"}>
             {run[0].topic === null ? null : <h3 className="px-5.5 pt-3 font-sans text-sm font-semibold text-muted-foreground">{run[0].topic}</h3>}

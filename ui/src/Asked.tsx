@@ -5,6 +5,7 @@ import { text_of } from "../../lib/json.ts";
 import { post } from "../../lib/post.ts";
 import type { Waiting } from "../../protocol/app.ts";
 import type { Ask } from "../../protocol/addon.ts";
+import { needs_of } from "./Back.tsx";
 import { Dots } from "./Dots.tsx";
 import { Badge, Button, buttonVariants, Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle } from "./kit/kit.ts";
 import { note, useMonland } from "./monland.ts";
@@ -92,7 +93,7 @@ export function Asked({ mon, waiting, above }: { mon: string; waiting: Waiting[]
           <CardHeader>
             <CardTitle className="text-base text-pretty wrap-anywhere">{w.title}</CardTitle>
             <From parts={[w.addon, <Age since={w.since} />]} />
-            <CardAction><Link to="/m/$mon" params={{ mon }} className={buttonVariants({ variant: "outline", size: "lg" })}>Open<CaretRightIcon /></Link></CardAction>
+            <CardAction><Link to="/m/$mon" params={{ mon }} search={needs_of} onClick={() => document.getElementById("card-" + w.addon + "/" + w.key)?.scrollIntoView({ block: "center" })} className={buttonVariants({ variant: "outline", size: "lg" })}>Open<CaretRightIcon /></Link></CardAction>
           </CardHeader>
         </Card>
       )))}

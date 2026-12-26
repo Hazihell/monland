@@ -191,7 +191,7 @@ export function Cards({ step }: { step: CardStep }): ReactNode {
   }, []);
   return (
     <div ref={all} className="contents">
-      {cards.map((c) => <Place key={c.addon + "/" + c.card.key}><Shown {...c} step={step} pressed={pressed} typed_in={typed_in} cut_off={cut_off} set_typed_in={set_typed_in} /></Place>)}
+      {cards.map((c) => <Place key={id_of(c)} id={"card-" + id_of(c)}><Shown {...c} step={step} pressed={pressed} typed_in={typed_in} cut_off={cut_off} set_typed_in={set_typed_in} /></Place>)}
       {waiting.some((w) => w.$ === "ask") ? <Place><div className="grid grid-cols-1 gap-3"><Questions waiting={waiting} /></div></Place> : null}
     </div>
   );

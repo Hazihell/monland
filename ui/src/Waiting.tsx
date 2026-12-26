@@ -7,7 +7,7 @@ import type * as App from "../../protocol/app.ts";
 import { api, failure, posting } from "./api.ts";
 import { Age, Asked } from "./Asked.tsx";
 import { Face } from "./Avatar.tsx";
-import { Back } from "./Back.tsx";
+import { Back, needs_of } from "./Back.tsx";
 import { Hint } from "./Hint.tsx";
 import {
   Alert, AlertDescription, Button, buttonVariants, Card, CardContent, Collapsible, CollapsibleContent, CollapsibleTrigger, Empty, EmptyDescription, EmptyHeader, EmptyTitle, Spinner,
@@ -28,7 +28,7 @@ function useAdd(mon: string): (w: { id: number; text: string }, answer?: string)
   const navigate = useNavigate();
   return (w, answer) => {
     ref_add(mon, w, answer);
-    void navigate({ to: "/m/$mon", params: { mon } });
+    void navigate({ to: "/m/$mon", params: { mon }, search: needs_of });
   };
 }
 

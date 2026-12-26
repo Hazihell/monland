@@ -46,15 +46,22 @@ export function useBack(to: string): () => void {
   return useCallback(() => (can ? router.history.back() : void navigate({ to, replace: true })), [can, router, navigate, to]);
 }
 
+export type Needs = { needs?: 1 };
+
+const on = (s: Record<string, unknown>, step: string) => s[step] === 1 || s[step] === "1";
+
+export function needs_of(s: Record<string, unknown>): Needs {
+  return on(s, "needs") ? { needs: 1 } : {};
+}
+
 // what opens over a chat as a step in its history, so the phone's back
 // closes it
 type Steps = { about?: 1; knobs?: 1; card?: string };
 
 const CARD = /^[a-z][a-z0-9-]*\/[\w-]+$/;
 
-export function steps_of(s: Record<string, unknown>): Steps {
-  const on = (step: keyof Steps) => s[step] === 1 || s[step] === "1";
-  return { ...(on("about") ? { about: 1 } : {}), ...(on("knobs") ? { knobs: 1 } : {}), ...(typeof s.card === "string" && CARD.test(s.card) ? { card: s.card } : {}) };
+export function steps_of(s: Record<string, unknown>): Needs & Steps {
+  return { ...needs_of(s), ...(on(s, "about") ? { about: 1 } : {}), ...(on(s, "knobs") ? { knobs: 1 } : {}), ...(typeof s.card === "string" && CARD.test(s.card) ? { card: s.card } : {}) };
 }
 
 function useHide(mon: string): () => void {
@@ -64,7 +71,7 @@ function useHide(mon: string): () => void {
     if ((router.history.location.state as { __TSR_index?: number }).__TSR_index !== 0) {
       router.history.back();
     } else {
-      void navigate({ to: "/m/$mon", params: { mon }, search: {}, replace: true });
+      void navigate({ to: "/m/$mon", params: { mon }, search: needs_of, replace: true });
     }
   }, [router, navigate, mon]);
 }
@@ -72,7 +79,7 @@ function useHide(mon: string): () => void {
 export function useStep(mon: string, step: "about" | "knobs"): [boolean, () => void, () => void] {
   const open = useSearch({ strict: false, select: (s: Steps) => s[step] === 1 });
   const navigate = useNavigate();
-  const show_it = useCallback(() => void navigate({ to: "/m/$mon", params: { mon }, search: step === "about" ? { about: 1 } : { knobs: 1 } }), [navigate, mon, step]);
+  const show_it = useCallback(() => void navigate({ to: "/m/$mon", params: { mon }, search: (s) => ({ ...needs_of(s), ...(step === "about" ? { about: 1 } : { knobs: 1 }) }) }), [navigate, mon, step]);
   return [open, show_it, useHide(mon)];
 }
 
@@ -89,7 +96,7 @@ export function useCardStep(mon: string): CardStep {
   }, [open]);
   return {
     open,
-    show: useCallback((card) => void navigate({ to: "/m/$mon", params: { mon }, search: { card } }), [navigate, mon]),
+    show: useCallback((card) => void navigate({ to: "/m/$mon", params: { mon }, search: (s) => ({ ...needs_of(s), card }) }), [navigate, mon]),
     hide: useCallback((card) => {
       if (to_leave.current === card) {
         to_leave.current = undefined;

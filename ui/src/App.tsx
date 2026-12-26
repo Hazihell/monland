@@ -9,7 +9,7 @@ import { Hint } from "./Hint.tsx";
 import { Badge, Button, buttonVariants, DropdownMenu, DropdownMenuTrigger, Empty, EmptyDescription, EmptyMedia, Input, Spinner, Toaster, toast, TooltipProvider } from "./kit/kit.ts";
 import { useMedia } from "./media.ts";
 import { intro_end, MOODS, mood_of, noted, show, useMonland, welcomed } from "./monland.ts";
-import { Back, steps_of, turn, TURNS, useBack, useEdgeBack, useStep } from "./Back.tsx";
+import { Back, needs_of, steps_of, turn, TURNS, useBack, useEdgeBack, useStep } from "./Back.tsx";
 import { Mons, Memory, Running, Todo, usePop } from "./Pages.tsx";
 import { Menu, Panel, useGoing } from "./Panel.tsx";
 import { list_set, panel_set, usePrefs } from "./prefs.ts";
@@ -332,7 +332,7 @@ function Chat({ mon }: { mon: string }): ReactNode {
               <Menu mon={mon} />
             </DropdownMenu>
           )}
-          {waits > 0 && !panel ? <Link to="/m/$mon/todo" params={{ mon }} className={cn(COUNT_CHIP, "justify-self-end translate-x-[calc(100%+0.5rem)] text-act-ink")} aria-label={waits + " waiting on you"}><HandPalmIcon /><b key={waits} className={popWaits}>{waits}</b></Link> : null}
+          {waits > 0 && !panel ? <Link to="/m/$mon/todo" params={{ mon }} search={{ needs: 1 }} className={cn(COUNT_CHIP, "justify-self-end translate-x-[calc(100%+0.5rem)] text-act-ink")} aria-label={waits + " waiting on you"}><HandPalmIcon /><b key={waits} className={popWaits}>{waits}</b></Link> : null}
           <span ref={setHead} className="col-start-3 flex items-center justify-self-end" />
         </header>
         <Fragment key={mon}>
@@ -362,7 +362,7 @@ const fresh    = createRoute({ getParentRoute: () => root, path: "/new", compone
 const edit     = createRoute({ getParentRoute: () => root, path: "/m/$mon/edit", component: () => <MonPage mon={edit.useParams().mon} /> });
 const look     = createRoute({ getParentRoute: () => root, path: "/m/$mon/look", component: () => <Look mon={look.useParams().mon} /> });
 const running  = createRoute({ getParentRoute: () => root, path: "/m/$mon/running", component: () => <Running mon={running.useParams().mon} /> });
-const todo     = createRoute({ getParentRoute: () => root, path: "/m/$mon/todo", component: () => <Todo mon={todo.useParams().mon} /> });
+const todo     = createRoute({ getParentRoute: () => root, path: "/m/$mon/todo", validateSearch: needs_of, component: () => <Todo mon={todo.useParams().mon} /> });
 const submon   = createRoute({ getParentRoute: () => root, path: "/m/$mon/s/$submon", component: () => <SubmonPage key={submon.useParams().submon} mon={submon.useParams().mon} id={submon.useParams().submon} /> });
 const memory   = createRoute({ getParentRoute: () => root, path: "/m/$mon/memory", component: () => <Memory mon={memory.useParams().mon} /> });
 const tree     = createRoute({ getParentRoute: () => root, path: "/m/$mon/tree", component: () => <Tree mon={tree.useParams().mon} /> });
