@@ -6,6 +6,7 @@ import type { MonId } from "../../lib/ids.ts";
 import type { Card, FromAddon } from "../../protocol/addon.ts";
 import { commit, example, kept, pids } from "../addons.ts";
 import { chat, fake, Monland, said, tag, until } from "../rig.ts";
+import { off_end, path_of } from "../scroll.ts";
 
 let browser: Browser;
 
@@ -291,12 +292,13 @@ test.concurrent("what scrolls on its own in a card, a live picture or a question
   const view = page.locator(".talk [data-slot=message-scroller-viewport]");
   const length = () => view.evaluate((el) => el.scrollHeight);
   const off = () => view.evaluate((el) => Math.round(el.scrollHeight - el.clientHeight - el.scrollTop));
+  const went = await path_of(view);
   const grows = async () => {
     const was = await length();
     await k.api("POST", "/api/addons/calm/cards/c", { action: "go", values: {} });
     await until("a row more", async () => await length() > was);
     await Bun.sleep(300);
-    return await off();
+    return Math.round(await off_end(view));
   };
   const middle = async (el: Locator) => {
     const { x, y, width, height } = await el.boundingBox() ?? { x: 0, y: 0, width: 0, height: 0 };
@@ -316,12 +318,12 @@ test.concurrent("what scrolls on its own in a card, a live picture or a question
   }
   await touch("touchEnd");
   await until("the finger told", () => did(k, "calm").length > 0);
-  expect(await grows()).toBe(0);
+  expect(await grows(), await went()).toBe(0);
   const seen = did(k, "calm").length;
   await page.mouse.move(x, y);
   await page.mouse.wheel(0, -40);
   await until("the wheel told", () => did(k, "calm").length > seen);
-  expect(await grows()).toBe(0);
+  expect(await grows(), await went()).toBe(0);
 
   const t = tag();
   await fake.next(t + ": go", { what: "tool", calls: [["calm__post", { text: "a long line\n".repeat(100) }]] });
@@ -334,7 +336,7 @@ test.concurrent("what scrolls on its own in a card, a live picture or a question
   await until("scrolled", async () => await given.evaluate((el) => el.scrollTop) === 200);
   await page.mouse.wheel(0, -100);
   await until("scrolled back", async () => await given.evaluate((el) => el.scrollTop) === 100);
-  expect(await grows()).toBe(0);
+  expect(await grows(), await went()).toBe(0);
   await k.kill();
 });
 

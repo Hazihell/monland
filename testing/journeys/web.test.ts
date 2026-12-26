@@ -4,6 +4,7 @@ import * as path from "node:path";
 import { chromium, type Browser, type Locator, type Page } from "playwright-core";
 import { get, text_of } from "../../lib/json.ts";
 import { chat, fake, gate, ROOT, said, SUB, tag, Monland, repo, until, waiting } from "../rig.ts";
+import { off_end, path_of } from "../scroll.ts";
 
 let browser: Browser;
 
@@ -1288,7 +1289,7 @@ test.concurrent("a reader who scrolls up as a reply streams in, by a notch or a 
     await back();
     await until("the end", async () => await off() <= 1);
     await grows();
-    expect(await off()).toBeLessThanOrEqual(1);
+    expect(await off_end(view)).toBeLessThanOrEqual(1);
   }
 
   for (let n = 0; n < 6; n++) {
@@ -1301,7 +1302,7 @@ test.concurrent("a reader who scrolls up as a reply streams in, by a notch or a 
     target.dispatchEvent(new TouchEvent("touchend", { bubbles: true }));
   });
   await grows();
-  expect(await off()).toBeLessThanOrEqual(1);
+  expect(await off_end(view)).toBeLessThanOrEqual(1);
 
   await page.mouse.wheel(0, -40);
   await grows();
@@ -1319,7 +1320,7 @@ test.concurrent("a reader who scrolls up as a reply streams in, by a notch or a 
   await fake.next(t + ": more", { what: "reply", text: "A paragraph about ponds.\n\n".repeat(100) });
   await k.tell(t + ": more");
   await grows();
-  expect(await off()).toBeLessThanOrEqual(1);
+  expect(await off_end(view)).toBeLessThanOrEqual(1);
   await k.kill();
 }, 120000);
 
@@ -1448,19 +1449,20 @@ test.concurrent("a reader the chat's end comes to isn't taken to it if it was on
     await Bun.sleep(300);
   };
 
+  const went = await path_of(view);
   await from(800);
   await page.setViewportSize({ width: 412, height: 860 });
   await until("met", async () => await off() === 0);
   await page.setViewportSize({ width: 412, height: 800 });
   await Bun.sleep(500);
-  expect(await off()).toBeGreaterThan(30);
+  expect(await off(), await went()).toBeGreaterThan(30);
 
   await from(600);
   await page.setViewportSize({ width: 412, height: 900 });
   await until("met", async () => await off() === 0);
   await page.mouse.wheel(0, -40);
   await Bun.sleep(500);
-  expect(await off()).toBe(40);
+  expect(await off(), await went()).toBe(40);
 
   await from(600);
   await page.setViewportSize({ width: 412, height: 900 });
@@ -1468,7 +1470,7 @@ test.concurrent("a reader the chat's end comes to isn't taken to it if it was on
   // as a fling goes on once the finger is off
   await view.evaluate((el) => el.scrollBy(0, -300));
   await Bun.sleep(500);
-  expect(await off()).toBe(300);
+  expect(await off(), await went()).toBe(300);
   await k.kill();
 });
 
@@ -1505,7 +1507,7 @@ test.concurrent("a finger that turns in one touch leaves a streaming reply as it
 
   await finger(300, 400, 240);
   await grows();
-  expect(await off()).toBeLessThanOrEqual(1);
+  expect(await off_end(view)).toBeLessThanOrEqual(1);
 
   for (const stops of [[350, 430], [600, 590]]) {
     await finger(500, ...stops);
@@ -1550,7 +1552,7 @@ test.concurrent("a message that waits under a streaming reply neither carries do
   await grows(300);
   await until("the end", async () => await off() <= 1);
   await grows(300);
-  expect(await off()).toBeLessThanOrEqual(1);
+  expect(await off_end(view)).toBeLessThanOrEqual(1);
 
   const seen = await view.evaluateHandle((el) => {
     const all: number[] = [];
@@ -1588,6 +1590,7 @@ test.concurrent("a reader who goes on up with the keyboard after a small scroll 
   await page.mouse.move(700, 400);
   await page.mouse.wheel(0, -60);
   await until("a little up", async () => await off() > 30);
+  const went = await path_of(view);
   const offs = await view.evaluateHandle((el) => {
     const all: number[] = [];
     const tick = () => {
@@ -1605,8 +1608,8 @@ test.concurrent("a reader who goes on up with the keyboard after a small scroll 
   }
   const all = await offs.jsonValue();
   const gone = all.findIndex((px) => px > 600);
-  expect(Math.max(...all)).toBeGreaterThan(2000);
-  expect(Math.min(...all.slice(gone))).toBeGreaterThan(500);
+  expect(Math.max(...all), await went()).toBeGreaterThan(2000);
+  expect(Math.min(...all.slice(gone)), await went()).toBeGreaterThan(500);
   await k.kill();
 });
 
