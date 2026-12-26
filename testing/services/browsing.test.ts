@@ -5,7 +5,7 @@ import * as path from "node:path";
 import { chromium } from "playwright-core";
 import { z } from "zod";
 import type { Input } from "../../protocol/addon.ts";
-import { BOXES, Browser, chrome, COOKIE, crash, files_with, pages, port_of, running } from "../browsing.ts";
+import { BOXES, Browser, chrome, chrome_with_windows, COOKIE, crash, files_with, pages, port_of, running } from "../browsing.ts";
 import { relayed } from "../relay.ts";
 import { until } from "../rig.ts";
 
@@ -789,7 +789,7 @@ test.concurrent("a press a page makes up doesn't let a tap press what came under
   expect(site.did).toEqual(["safe"]);
 });
 
-test.concurrent("what is typed after a tap on a field lands there on a page that wrote itself anew", async () => {
+test.concurrent("what is typed after a tap on a field lands there on a page that wrote itself anew and keeps its keys to itself", async () => {
   const site = pages();
   await using b = await Browser.up();
   await b.call("open", { url: site.at + "/rewritten" });
@@ -797,9 +797,9 @@ test.concurrent("what is typed after a tap on a field lands there on a page that
   await b.sees();
   await until("the field", () => JSON.stringify(b.card()).includes('"Name"'));
   const { key, x, y, w, h } = b.spot("Name");
-  b.input({ $: "tap", x: x + w / 2, y: y + h / 2, run: "1", spot: key }, { $: "text", text: "a", run: "1", spot: key });
-  await until("the letter", () => site.did.length === 1);
-  expect(site.did).toEqual(["a"]);
+  b.input({ $: "tap", x: x + w / 2, y: y + h / 2, run: "1", spot: key }, ...letters("1", key, "abc"));
+  await until("the letters", () => site.did.length === 3);
+  expect(site.did).toEqual(["a", "ab", "abc"]);
 });
 
 test.concurrent("a password typed after a tap that pressed nothing goes to no field in a closed part of the page either", async () => {
@@ -2903,3 +2903,29 @@ test.concurrent("on a phone's whole screen saving the password is offered only w
   await until("the password asked for", () => b.live().spots.some((s) => s.label === "Password"));
   expect(saving()).toEqual(["Password will be saved"]);
 });
+
+test.concurrent("a page that asks for a passkey, in a tab, a window it opened or another site's frame, is told no at once, and the user goes on with the password", async () => {
+  const site = pages();
+  const at = site.at.replace("127.0.0.1", "shop.localhost");
+  await using b = await Browser.up({ settings: { program: chrome_with_windows() } });
+  await b.call("open", { url: at + "/passkey?in=tab&framed" });
+  await b.call("click", { on: "In a window" });
+  const no = ["tab", "frame", "window"].flatMap((where) => ["get", "create"].map((what) => where + " " + what + " NotAllowedError"));
+  await until("every no", () => no.every((said) => site.did.includes(said)));
+  await b.call("hand_over", { why: "Sign in." });
+  await b.sees();
+  await b.types("Password", "sesame-9");
+  b.input({ $: "key", key: "Enter" });
+  await until("the sign-in", () => site.did.includes("sent sesame-9"));
+  expect(site.did).toContain("window field NotAllowedError");
+}, 60e3);
+
+test.concurrent("a user whose letters a window of Chrome's own takes is told that they go nowhere", async () => {
+  const site = pages();
+  await using b = await Browser.up({ settings: { program: chrome_with_windows() } });
+  await b.call("open", { url: site.at + "/asks-name" });
+  await b.call("hand_over", { why: "Sign in." });
+  await b.sees();
+  await b.types("Password", "sesame-9");
+  await b.says_nowhere();
+}, 60e3);

@@ -1,7 +1,7 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
 import type { Locale, ToAddon } from "../../protocol/addon.ts";
-import { rect_of, type Evaluated, type Event, type Tree } from "./cdp.ts";
+import { rect_of, type Cdp, type Evaluated, type Event, type Tree } from "./cdp.ts";
 import { end_leftovers, RUN, start, type Chrome } from "./chrome.ts";
 import { Downloads, NOBACKUP, type Picker } from "./files.ts";
 import { Gate } from "./gate.ts";
@@ -118,7 +118,9 @@ export function remembered(): Array<{ owner: Owner; hand: Saved["hand"] }> {
 export async function browser(file: string, locale: Locale, mon: MonId, over: () => void): Promise<void> {
   starts ??= (async () => {
     const it = chrome = await start(file, locale, mon, (event) => void hear(event).catch((err: unknown) => log(String(err))));
-    gate = new Gate(it.url, (name, target) => owners().some((o) => o.name === name && o.tabs.some((t) => t.target === target)));
+    gate = new Gate(it.url, (name, target) => owners().some((o) => o.name === name && o.tabs.some((t) => t.target === target)), (name) => {
+      [...SESSIONS.values()].filter((s) => s.tab.owner?.name === name).forEach((s) => refuse_passkeys(it.cdp, s.id));
+    });
     void it.cdp.over.then(() => {
       if (chrome === it) {
         lost();
@@ -190,6 +192,14 @@ export async function send<K extends string>(session: string, method: K, params:
   return await up().cdp.send(method, params, method === "Target.closeTarget" ? undefined : session);
 }
 
+// Chrome's own passkey window is in no picture, and takes every key and tap while
+// it is open: a key that holds none and refuses to make one answers in its stead
+function refuse_passkeys(cdp: Cdp, session: string): void {
+  cdp.tell("WebAuthn.disable", {}, session);
+  cdp.tell("WebAuthn.enable", {}, session);
+  cdp.tell("WebAuthn.addVirtualAuthenticator", { options: { protocol: "ctap2", transport: "usb", hasUserVerification: true, isUserVerified: false } }, session);
+}
+
 async function hear(event: Event): Promise<void> {
   const from = event.sessionId;
   switch (event.method) {
@@ -210,6 +220,7 @@ async function hear(event: Event): Promise<void> {
         ...(type === "page" ? [["Emulation.setFocusEmulationEnabled", { enabled: true }]] as Array<[string, object?]> : []),
         ["Runtime.runIfWaitingForDebugger"],
       ];
+      refuse_passkeys(cdp, sessionId);
       first.forEach(([method, params]) => cdp.tell(method, params, sessionId));
       framed(targetId, sessionId, parentFrameId);
       void cdp.send("Page.getFrameTree", {}, sessionId).then(({ frameTree }) => {

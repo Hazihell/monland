@@ -854,6 +854,10 @@ export class Hand {
       this.pressing = false;
       this.presses++;
     }
+    if (into !== null && letters.length === 1 && !(await inside(into.frame, "heard_key").catch(() => true))) {
+      this.run.lost = true;
+      return;
+    }
     const fills = field?.may_move_on === true || (into !== null && into.room > 0 && letters.length >= into.room);
     this.user_is_at(fills && letters.length > 0 ? await this.page_moves(field?.key) : input.$ === "key" && input.key.endsWith("Tab") ? await this.focus() : null);
   }

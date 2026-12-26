@@ -10,7 +10,7 @@ export class Gate {
   private readonly lines = new Set<Bun.ServerWebSocket<Line>>();
   private readonly server: Bun.Server<Line>;
 
-  constructor(chrome_url: string, private readonly owns: (name: string, target: string) => boolean) {
+  constructor(chrome_url: string, private readonly owns: (name: string, target: string) => boolean, left: (name: string) => void) {
     this.server = Bun.serve<Line>({
       hostname: "127.0.0.1", port: 0,
       fetch: async (req, server) => {
@@ -32,6 +32,8 @@ export class Gate {
         message: (line, text) => line.data.chrome.send(text),
         close: (line) => {
           this.lines.delete(line);
+          // whoever leaves a tab takes what Chrome was told of its passkeys along, others' too
+          line.data.chrome.onclose = () => left(line.data.name);
           line.data.chrome.close();
         },
       },
