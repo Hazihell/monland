@@ -521,10 +521,10 @@ async function box_of(what: Locator): Promise<{ x: number; y: number; width: num
   return await what.boundingBox({ timeout: 1000 }).catch(() => null) ?? { x: 0, y: 0, width: 0, height: 0 };
 }
 
-const PUZZLE = "<div class=captcha style='position:absolute;left:45px;top:500px;width:300px;height:180px;background:#eee'><h2 style='margin:10px'>Slide to complete the puzzle</h2><div id=knob style='position:absolute;left:4px;bottom:8px;width:48px;height:40px;background:#26c;touch-action:none'></div></div><script>"
-  + "let from=null;knob.onmousedown=e=>{from=e.clientX};onmousemove=e=>{if(from!==null)knob.style.left=4+Math.max(0,Math.min(240,e.clientX-from))+'px'};onmouseup=()=>{tell('knob '+Math.round(parseFloat(knob.style.left)/20));from=null}</script>";
+const PUZZLE = "<div style='width:900px;height:1px'></div><div class=captcha style='position:absolute;left:45px;top:500px;width:300px;height:180px;background:#eee'><h2 style='margin:0;padding:10px;height:60px'>Slide to complete the puzzle</h2><div id=knob style='position:absolute;left:4px;bottom:8px;width:48px;height:40px;background:#26c;touch-action:none'></div></div><script>"
+  + "addEventListener('scrollend',()=>tell('at '+Math.round(scrollX/20)*20));let from=null;knob.onmousedown=e=>{from=e.clientX};onmousemove=e=>{if(from!==null)knob.style.left=4+Math.max(0,Math.min(240,e.clientX-from))+'px'};onmouseup=()=>{tell('knob '+Math.round(parseFloat(knob.style.left)/20));from=null}</script>";
 
-test.concurrent("a slider captcha fills the sheet, and a finger that starts on its knob takes the knob along", async () => {
+test.concurrent("a slider captcha fills the sheet, a finger drawn sideways beside its knob moves the page, and one that starts on the knob takes it along", async () => {
   const site = tells(PUZZLE);
   const { k, page, screen, sheet } = await given(site.at);
   await sheet();
@@ -538,14 +538,26 @@ test.concurrent("a slider captcha fills the sheet, and a finger that starts on i
   await Bun.sleep(800);
   const [, left, right, bottom] = await shown();
   const [scale, sheet_at] = [(right - left) / 340, await box_of(screen)];
-  const [x, y] = [left + (20 + 28) * scale, bottom - (20 + 28) * scale];
   const cdp = await page.context().newCDPSession(page);
-  await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x, y }] });
-  for (let n = 1; n <= 20; n++) {
-    await cdp.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x: x + 10 * scale * n, y }] });
-    await Bun.sleep(16);
-  }
-  await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+  const swipe = async (x: number, y: number, by: number) => {
+    const touch = async (type: "touchStart" | "touchMove" | "touchEnd", n = 0) => await cdp.send("Input.dispatchTouchEvent", { type, touchPoints: type === "touchEnd" ? [] : [{ x: x + (by * scale * n) / 20, y }] });
+    await touch("touchStart");
+    for (let n = 1; n <= 20; n++) {
+      await touch("touchMove", n);
+      await Bun.sleep(16);
+    }
+    await touch("touchEnd");
+  };
+  const words = bottom - 170 * scale;
+  await swipe(left + 200 * scale, words, -100);
+  await until("the page moved", () => site.did.includes("at 100"));
+  await Bun.sleep(500);
+  expect((await shown())[0]).toBe(340);
+  expect(site.did.some((did) => did.startsWith("knob "))).toBe(false);
+  await swipe(left + 200 * scale, words, 100);
+  await until("the page back", () => site.did.includes("at 0"));
+  await Bun.sleep(500);
+  await swipe(left + (20 + 28) * scale, bottom - (20 + 28) * scale, 200);
   await until("the knob let go", () => site.did.some((did) => did.startsWith("knob ")));
   expect(site.did.filter((did) => did.startsWith("knob "))).toEqual(["knob 10"]);
   expect(await box_of(screen)).toEqual(sheet_at);
