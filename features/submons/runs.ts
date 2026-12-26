@@ -224,10 +224,12 @@ export namespace Submons {
     };
   }
 
-  // whether a stopped submon's holder, or what it started, may still work in
-  // its worktree; the holder of a run that ended has only its own end left
+  // whether a holder told to stop (a stopped submon's, or one with no socket,
+  // whose start failed) may still work in its worktree. One whose run ended is
+  // not waited for: what it left running and ignores SIGTERM can go on beside
+  // the next run till it's killed (Service's UNIT_STOP)
   function stopping(s: Submon): boolean {
-    return s.status === "stopped" && Holders.alive(holder(s));
+    return (s.status === "stopped" || s.sock === "") && Holders.alive(holder(s));
   }
 
   // a live submon's holder, to link to
@@ -250,6 +252,9 @@ export namespace Submons {
     const text = first === message ? message : first + "\n\n" + message;
     const why = start_holder(s, h, text);
     if (why !== null) {
+      // its unit may run all the same: stopped, and nothing to link to
+      Holders.stop(h);
+      Submon.set(s.id, { sock: "" });
       after(s.id, Submon.move(s.id, "failed", why, about === null ? null : { about, text: why }, jobs) ?? []);
       return why;
     }
