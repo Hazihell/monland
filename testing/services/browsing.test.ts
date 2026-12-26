@@ -3150,6 +3150,27 @@ test.concurrent("a phone's screen is told what of the page needs the user: all o
   await served.stop(true);
 });
 
+test.concurrent("what needs the user is still told to a phone's screen, as the same, once they scrolled it out of view", async () => {
+  const served = Bun.serve({ port: 0, hostname: "127.0.0.1", fetch: () => new Response(STEPS_ON_A_PHONE.replace("{margin:0;", "{margin:0;height:3000px;"), { headers: { "content-type": "text/html" } }) });
+  await using b = await Browser.up();
+  await b.call("open", { url: served.url.href });
+  await b.call("hand_over", { why: "Sign in." });
+  await b.sees();
+  b.send({ $: "size", card: b.card().key, size: { width: 390, height: 700 } });
+  const part = () => b.live().screen?.part;
+  await until("the form", () => part() !== undefined);
+  const spots = () => b.live().spots.length;
+  await until("the form out of view", async () => {
+    b.input({ $: "scroll", x: 0.5, y: 0.5, dx: 0, dy: 1 });
+    await Bun.sleep(300);
+    return spots() === 0;
+  });
+  const was = part();
+  await Bun.sleep(500);
+  expect([part()?.n, part()?.y]).toEqual([was?.n ?? -1, 0]);
+  await served.stop(true);
+});
+
 test.concurrent("a page a phone's screen no longer shows is cut to what needs the user again, and what was typed in it stays", async () => {
   const site = pages();
   await using b = await Browser.up();

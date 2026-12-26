@@ -519,7 +519,7 @@ export class Hand {
       return undefined;
     }
     const rect = this.until === "marked" ? seen.marked : seen.need?.rect ?? seen.form;
-    if (rect === null || rect.y + rect.h <= 0 || rect.y >= region.h) {
+    if (rect === null) {
       return seen.ready ? undefined : this.part;
     }
     const { x, y, w, h } = region_for(rect, this.view);

@@ -1658,6 +1658,15 @@ test.concurrent("the sheet goes to what needs the user as that changes, and stay
   await until_in(10, 50, 80, 40);
   await Bun.sleep(700);
   const room = await box_of(screen.locator("img").locator("../.."));
+  await finger(page, [room.x + 60, room.y + 20], [room.x + 160, room.y + 20]);
+  await goes({ ...PART, x: 0.2, h: 0.4 });
+  await Bun.sleep(500);
+  expect(await in_sheet(screen)).toEqual([10, 50, 80, 40]);
+  await goes({ ...PART, x: 0.2, w: 0.7, h: 0.4 });
+  await until_in(20, 50, 70, 40);
+  await goes({ ...PART, h: 0.4 });
+  await until_in(10, 50, 80, 40);
+  await Bun.sleep(700);
   await finger(page, [room.x + 10, room.y + 20], [room.x + 10, room.y + 120]);
   await until("the picture moved down", async () => (await in_sheet(screen))[1] < 45);
   const [, top] = await in_sheet(screen);

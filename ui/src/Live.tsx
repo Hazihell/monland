@@ -14,8 +14,8 @@ import { uuid } from "./view.ts";
 type Block = Extract<Card["blocks"][number], { $: "live" }>;
 type Spot = Block["spots"][number];
 type Frame = { n: string; url: string; shape: number };
-type Finger = { x: number; y: number; on: string; at: { x: number; y: number }; does: "tap" | "drag" | "scroll" | "none"; last: number; up: number; swiped: boolean };
-type Moved = { up: number; by: "finger" | "tap" | "swipe" };
+type Finger = { x: number; y: number; on: string; at: { x: number; y: number }; does: "tap" | "drag" | "scroll" | "none"; last: number; up: number; was: Moved["by"] | undefined };
+type Moved = { up: number; by: "finger" | "tap" | "drag" | "swipe" };
 type Part = NonNullable<NonNullable<Block["screen"]>["part"]>;
 
 const SLOP = 8;
@@ -420,8 +420,9 @@ function useFill(at: string, fill: Fill | undefined): Size {
 function useShownPart(now: Part | undefined, moved: Moved | null, let_go: () => void): Part | undefined {
   const [shown, setShown] = useState(now);
   const other = now?.n !== shown?.n;
-  const free = moved === null || moved.by === "tap" || (moved.by === "swipe" && other);
-  if (free && (other || (["x", "y", "w", "h"] as const).some((of) => now?.[of] !== shown?.[of]))) {
+  const resized = now?.w !== shown?.w || now?.h !== shown?.h;
+  const goes = { finger: false, swipe: other, drag: other || resized, tap: other || resized || now?.x !== shown?.x || now?.y !== shown?.y };
+  if (goes[moved?.by ?? "tap"]) {
     setShown(now);
     let_go();
   }
@@ -591,7 +592,7 @@ export function Live({ at, opening, title, block, sent, pressing, fill, under, t
 
   const down = (ev: PointerEvent) => {
     if (n !== undefined && ev.isPrimary && ev.button === 0) {
-      finger.current = { x: ev.clientX, y: ev.clientY, on: n, at: place(ev), does: "tap", last: ev.clientY, up: up_by, swiped: moved?.by === "swipe" };
+      finger.current = { x: ev.clientX, y: ev.clientY, on: n, at: place(ev), does: "tap", last: ev.clientY, up: up_by, was: moved?.by };
       // a tap's focus comes last, and goes to what is under the finger then
       setMoved({ up: up_by, by: "finger" });
     }
@@ -633,7 +634,7 @@ export function Live({ at, opening, title, block, sent, pressing, fill, under, t
       return;
     }
     finger.current = null;
-    setMoved({ up: f.up, by: f.swiped || f.does === "scroll" ? "swipe" : "tap" });
+    setMoved({ up: f.up, by: f.does === "scroll" ? "swipe" : f.does === "drag" && f.was !== "swipe" ? "drag" : f.was ?? "tap" });
     if (f.does === "drag") {
       did([{ $: "drag", at: "up", ...f.at }]);
     } else if (f.does === "tap" && ev.type === "pointerup" && takes("tap")) {
