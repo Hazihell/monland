@@ -656,6 +656,32 @@ test.concurrent("on a link that brings one picture at a time, none is asked for 
   await k.kill();
 });
 
+test.concurrent("a picture that never comes is asked for again", async () => {
+  const { k, page, show, field, typed } = await fielded(DESK);
+  let [loses, lost] = [false, 0];
+  await page.route(/\/picture\?/, async (route) => {
+    const response = await route.fetch();
+    if (loses && response.status() === 200) {
+      [loses, lost] = [false, lost + 1];
+    } else {
+      await route.fulfill({ response });
+    }
+  });
+  await show("Name", ["Name"]);
+  await field("Name").click();
+  await page.keyboard.type("a");
+  await typed(1);
+  const picture = () => page.getByRole("group", { name: "Page, live" }).locator("img").getAttribute("src");
+  await Bun.sleep(1500);
+  const before = await picture();
+  loses = true;
+  await page.keyboard.type("b");
+  await until("one to be lost", () => lost === 1);
+  await until("the letter's picture", async () => await picture() !== before);
+  await page.unrouteAll({ behavior: "ignoreErrors" });
+  await k.kill();
+}, 60e3);
+
 test.concurrent("a note over the picture stands at the field the user is in, above it where there is no room below, and at the top with no field", async () => {
   const { k, page, field } = await fielded();
   const spot = (label: string, y: number) => ({ key: label, kind: "text" as const, label, x: 0.1, y, w: 0.8, h: 0.1, focused: false });

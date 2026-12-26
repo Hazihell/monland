@@ -19,6 +19,9 @@ const TALL = 0.6;
 const NOTE_ROOM = 64;
 const MOST = 500;
 const AGAIN_MS = 1000;
+// a little over what the server holds a request for
+const PICTURE_MS = 15e3;
+const DOWN_MS = 30e3;
 const UNASKED_MS = 200;
 const ANSWER_MS = 5000;
 const RETRY_MS = 300;
@@ -69,9 +72,13 @@ type Got = { frame: Frame | null; there: number; down: number };
 
 // spare: not the only one, so not held for long
 async function frame_next(at: string, has: string, screen: string, spare: boolean, over: AbortSignal): Promise<Got | null> {
+  const stuck = new AbortController();
+  let timer = setTimeout(() => stuck.abort(), PICTURE_MS);
   try {
     const began = performance.now();
-    const res = await fetch(at + "/picture?has=" + has + "&screen=" + screen + (spare ? "&spare" : ""), { signal: over, cache: "no-store" });
+    const res = await fetch(at + "/picture?has=" + has + "&screen=" + screen + (spare ? "&spare" : ""), { signal: AbortSignal.any([over, stuck.signal]), cache: "no-store" });
+    clearTimeout(timer);
+    timer = setTimeout(() => stuck.abort(), DOWN_MS);
     const n = res.headers.get("x-frame");
     const answered = performance.now();
     const there = Math.max(1, answered - began - Number(res.headers.get("x-waited")));
@@ -93,6 +100,8 @@ async function frame_next(at: string, has: string, screen: string, spare: boolea
     return got;
   } catch {
     return null;
+  } finally {
+    clearTimeout(timer);
   }
 }
 

@@ -654,6 +654,18 @@ test.concurrent("a still page with the caret in a field sends no pictures until 
   await until("the letter's picture", () => b.n() > still);
 });
 
+test.concurrent("what is typed arrives though the page has changed what the field is for and no picture shows it, and nothing is left on the page once it is handed back", async () => {
+  await using b = await Browser.up();
+  const site = await joining(b, "/renamed");
+  await b.types("Name", "");
+  await Bun.sleep(4500);
+  b.input({ $: "text", text: "b" });
+  await until("the letter", () => site.did.includes("b"));
+  expect(site.did).toContain("1 sheets");
+  b.act("back");
+  await until("the page as it was", () => site.did.at(-1) === "0 sheets");
+});
+
 test.concurrent("on a sign-in card, a swipe leaves the password's field as easy to tap as before, though something on the page never stands still", async () => {
   const site = pages();
   await using b = await Browser.up();

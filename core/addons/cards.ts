@@ -18,7 +18,7 @@ type Wait = { screen: string; wake: () => void };
 const MOST = 10;
 const SIZE = 64 * 2 ** 10;
 
-const HELD = 25e3;
+const HELD = 10e3;
 const SPARE = 1000;
 
 const SOON = 100;

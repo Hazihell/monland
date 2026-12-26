@@ -115,9 +115,7 @@ function injected(): World {
   let focused_at = came_at;
   let focused: Element | null = null;
 
-  // each blink is a picture of the whole page
-  const still_caret = new CSSStyleSheet();
-  still_caret.replaceSync(":root{caret-animation:manual}");
+  let still_caret: { on: Document; sheet: CSSStyleSheet } | null = null;
 
   const rect = ({ x, y, width, height }: DOMRect): Rect => ({ x, y, w: width, h: height });
   const up = (el: Element): Element | null => el.parentElement ?? (el.getRootNode() instanceof ShadowRoot ? (el.getRootNode() as ShadowRoot).host : null);
@@ -251,6 +249,15 @@ function injected(): World {
     by === "user" && typed_unsaid.forEach(users_now);
     typed_unsaid.clear();
   };
+  // each blink is a picture of the whole page
+  const stills_caret = (): void => {
+    // a new window's first page takes over the window, with this in it, from the blank one, whose sheets it refuses
+    if (still_caret?.on !== document) {
+      still_caret = { on: document, sheet: new CSSStyleSheet() };
+      still_caret.sheet.replaceSync(":root{caret-animation:manual}");
+    }
+    document.adoptedStyleSheets.includes(still_caret.sheet) || document.adoptedStyleSheets.push(still_caret.sheet);
+  };
   const says_code = (text: string): boolean =>
     CODE.test(text.normalize("NFKC").replaceAll("\u00ad", "").replace(/[\u2010-\u2015\u2212]/g, "-").replace(/\s+/g, " ").replace(OTHER_CODE, ""));
   const is_box = (el: Element): el is HTMLInputElement => el instanceof HTMLInputElement && (el.maxLength === 1 || row.has(el));
@@ -341,7 +348,11 @@ function injected(): World {
     // a busy page runs this late, on the scroll of when its frame began
     recorded_at = Date.now() - performance.now() + frame_began;
     [...stood.keys()].filter((el) => !now.has(el)).slice(0, Math.max(0, stood.size - ELEMENTS_KEPT)).forEach((el) => stood.delete(el));
-    Date.now() < until && requestAnimationFrame(record);
+    if (Date.now() < until) {
+      requestAnimationFrame(record);
+    } else {
+      document.adoptedStyleSheets = document.adoptedStyleSheets.filter((sheet) => sheet !== still_caret?.sheet);
+    }
   };
   const at_point = ({ x, y }: Point): Element | null => {
     let over = document.elementFromPoint(x, y);
@@ -562,12 +573,13 @@ function injected(): World {
       passwords.forEach((el) => passwords_seen.set(el, { value: value_of(el), at: scanned_at, beside: inputs.filter((x) => !passwords.includes(x)) }));
       [...passwords_seen.keys()].slice(0, -PASSWORDS_KEPT).forEach((el) => passwords_seen.delete(el));
       last_inputs = new Set(inputs);
-      inputs.forEach(asks_since);
+      // no picture need show that a field asks for something else, yet the user types on by a newer one
+      const asked_at = Math.max(0, ...inputs.map(asks_since));
       const near = marked !== null && marked.isConnected && seen(marked) ? rect(marked.getBoundingClientRect()) : null;
       group ??= marked;
       const with_password = passwords.length > 0;
       return {
-        url: location.href, origin: location.origin, title: document.title, status: performance.getEntriesByType("navigation").map((x) => (x as PerformanceNavigationTiming).responseStatus)[0] ?? 0, view: { w: innerWidth, h: innerHeight }, scroll: { x: Math.round(scrollX), y: Math.round(scrollY) }, captcha_solved, needs, marked: near, moved_at: moments.findLast((m) => m.goes_on)?.at ?? 0,
+        url: location.href, origin: location.origin, title: document.title, status: performance.getEntriesByType("navigation").map((x) => (x as PerformanceNavigationTiming).responseStatus)[0] ?? 0, view: { w: innerWidth, h: innerHeight }, scroll: { x: Math.round(scrollX), y: Math.round(scrollY) }, captcha_solved, needs, marked: near, moved_at: Math.max(asked_at, moments.findLast((m) => m.goes_on)?.at ?? 0),
         loaded: document.readyState === "complete", busy: all("[aria-busy=true],[role=progressbar],progress").some(seen),
         hints: inputs.some((el) => ![null, "", label_of(el)].includes(el.getAttribute("placeholder"))),
         typed: all(FIELD).filter(is_users).map((el) => {
@@ -623,7 +635,7 @@ function injected(): World {
 
     watch: (ms) => {
       types("user");
-      document.adoptedStyleSheets.includes(still_caret) || document.adoptedStyleSheets.push(still_caret);
+      stills_caret();
       const runs = Date.now() < until;
       until = Date.now() + ms;
       runs || record();
