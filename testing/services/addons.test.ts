@@ -228,7 +228,7 @@ test("an addon without a main has no process, is on or off, keeps its settings, 
     delete m.main;
     m.tools = [];
   };
-  expect(await call("addon", { action: "install", url: example("toolless", (m) => delete m.main) })).toEqual({ text: "its addon.json is wrong: its tools and commands need a main, the file whose process answers their calls", fail: true });
+  expect(await call("addon", { action: "install", url: example("toolless", (m) => delete m.main) })).toEqual({ text: "its addon.json is wrong: its tools, commands and app calls need a main, the file whose process answers them", fail: true });
   await installed("plain", plain);
 
   expect(await post("/api/addons/plain/settings", { set: { greeting: "hey", token: "s3cret" } })).toMatchObject({ on: true, broken: null, process: null, settings: [{ value: "hey" }, { set: true }, { value: null }] });
@@ -692,7 +692,7 @@ test("a repo from elsewhere waits for the user when a mon installs it; what is n
   expect((await install("ext::sh -c touch% /tmp/x")).text).toStartWith("An addon comes from a git URL");
   expect((await install(example("typo", (m) => Object.assign(m, { mian: "x" })))).text).toContain('Unrecognized key: "mian"');
   expect((await install(example("outside", (m) => (m.main = "../x.ts")))).text).toContain("main is a file's path inside the addon");
-  expect((await install(example("schema", (m) => (m.tools[0].input = { type: "object", properties: twice })))).text).toContain("its tool echo's input can't be used");
+  expect((await install(example("schema", (m) => (m.tools[0].input = { type: "object", properties: twice })))).text).toContain("the input of its echo can't be used");
   await installed("taken");
   expect((await install(example("taken"))).text).toBe("There is an addon taken here already: update it, or remove it first.");
   expect(fs.readdirSync(DIR + "/addons").filter((n) => n.startsWith("."))).toEqual([]);
@@ -724,7 +724,7 @@ test("the guide's first page names every topic, and one it hasn't is refused wit
   const start = (await call("addon", { action: "guide" })).text;
   const no = await call("addon", { action: "guide", topic: "marketplace" });
   const topics = /Its topics: start, (.*)\./.exec(no.text)?.[1].split(", ") ?? [];
-  expect([no.fail, topics.length]).toEqual([true, 9]);
+  expect([no.fail, topics.length]).toEqual([true, 10]);
   for (const topic of topics) {
     expect(start).toContain("\n- " + topic + ": ");
     expect((await call("addon", { action: "guide", topic })).fail).toBe(false);
@@ -837,7 +837,7 @@ start({
 
 test("tools that addon.json and main.ts don't both have are told before a call finds out", async () => {
   const out = await authored("apart", 'import { start } from "./monland.ts";\nstart({ tools: { greet: () => "hi" } });', ["great"]);
-  expect(out.text).toContain("The tools don't match: great isn't in start()'s tools, greet isn't in addon.json's tools or commands");
+  expect(out.text).toContain("The tools don't match: great isn't in start()'s tools, greet isn't in addon.json's tools, commands or app calls");
 });
 
 test("a command written with the library answers a script alone, with an exit of its own when it fails, and is in the addon tool's list", async () => {

@@ -48,18 +48,45 @@ export type AddonTool = z.infer<typeof TOOL>;
 export const COMMAND_S = { most: 300, unless_said: 60 };
 export const LATE_EXIT = 3;
 
+const FILE = /^(?!\.\.?\/)[\w.-]+(\/(?!\.\.?\/)[\w.-]+)*$/;
+
+const PLACE_IN_APP = z.enum(["menu", "page"]);
+export type Place = z.infer<typeof PLACE_IN_APP>;
+
+export const SHARED = [
+  "react", "react/jsx-runtime", "react-dom", "class-variance-authority", "cn",
+  "@base-ui/react/accordion", "@base-ui/react/alert-dialog", "@base-ui/react/autocomplete", "@base-ui/react/avatar", "@base-ui/react/button",
+  "@base-ui/react/checkbox", "@base-ui/react/checkbox-group", "@base-ui/react/collapsible", "@base-ui/react/combobox", "@base-ui/react/context-menu",
+  "@base-ui/react/dialog", "@base-ui/react/drawer", "@base-ui/react/field", "@base-ui/react/fieldset", "@base-ui/react/form",
+  "@base-ui/react/input", "@base-ui/react/menu", "@base-ui/react/menubar", "@base-ui/react/merge-props", "@base-ui/react/meter",
+  "@base-ui/react/navigation-menu", "@base-ui/react/number-field", "@base-ui/react/popover", "@base-ui/react/preview-card", "@base-ui/react/progress",
+  "@base-ui/react/radio", "@base-ui/react/radio-group", "@base-ui/react/scroll-area", "@base-ui/react/select", "@base-ui/react/separator",
+  "@base-ui/react/slider", "@base-ui/react/switch", "@base-ui/react/tabs", "@base-ui/react/toast", "@base-ui/react/toggle",
+  "@base-ui/react/toggle-group", "@base-ui/react/toolbar", "@base-ui/react/tooltip", "@base-ui/react/use-render",
+] as const;
+
+const APP = z.strictObject({
+  experimental : z.literal(true, "the places in the app may still change: say so with \"experimental\": true"),
+  file         : z.string().regex(FILE, "file is a file's path inside the addon"),
+  places       : z.array(PLACE_IN_APP).min(1).refine(unique, "a place is there twice"),
+  calls        : z.array(z.strictObject({ ...CALLED, rerun: z.boolean().default(false) })).max(50).default([]),
+});
+
 const MANIFEST = z.strictObject({
   protocol : z.literal(PROTOCOL),
   id       : ID,
   name     : LINE,
   about    : LINE,
-  main     : z.string().regex(/^(?!\.\.?\/)[\w.-]+(\/(?!\.\.?\/)[\w.-]+)*$/, "main is a file's path inside the addon").optional(),
+  main     : z.string().regex(FILE, "main is a file's path inside the addon").optional(),
   tools    : z.array(TOOL).max(50).refine((all) => unique(all.map((t) => t.name)), "two tools have one name").default([]),
   commands : z.array(z.strictObject(CALLED)).max(50).default([]),
   settings : z.array(FIELD).max(50).refine((all) => unique(all.map((f) => f.key)), "two settings have one key").default([]),
-}).refine((m) => m.main !== undefined || m.tools.length + m.commands.length === 0, "its tools and commands need a main, the file whose process answers their calls")
-  .refine((m) => unique([...m.tools, ...m.commands].map((x) => x.name)), "a command has the name of a tool or of another command");
+  app      : APP.optional(),
+}).refine((m) => m.main !== undefined || called(m).length === 0, "its tools, commands and app calls need a main, the file whose process answers them")
+  .refine((m) => unique(called(m).map((x) => x.name)), "two of its tools, commands and app calls have one name");
 export type Manifest = z.infer<typeof MANIFEST>;
+
+export type Piece = { addon: AddonId; name: string; places: Place[]; src: string };
 
 const FRACTION = z.number().min(0).max(1);
 const PLACE = { x: FRACTION, y: FRACTION };
@@ -133,7 +160,7 @@ export type Locale = { languages: string[]; zone: string };
 
 // data: the addon's own folder; folders: where the calling mon's files
 // are on this computer, its scratch folder and what the chat was sent; next: send one frame newer than the last;
-// until: when a script's call of a command has to be answered, in ms since 1970;
+// until: when a script's call of a command, or a piece's call, has to be answered, in ms since 1970;
 // press: this one press, which a screen it brings names, to open by itself;
 // n: the frame the user acted on; saved: the names of the secrets it keeps
 export type ToAddon =
@@ -168,12 +195,12 @@ export type Allow = { for: "password" | "send" | "secret"; scope: string; at: nu
 export type AddonRow = {
   id: AddonId; name: string; about: string; url: string; commit: string; shipped: boolean; dev: { from: string; failed: string | null } | null;
   on: boolean; broken: string | null; locked: string | null; process: { state: "starting" } | { state: "up"; notice: string | null } | { state: "down"; why: string } | null;
-  tools: Array<Pick<AddonTool, "name" | "info" | "asks">>; commands: Array<{ name: string; info: string }>; settings: SettingShown[]; saved: string[]; allows: Allow[];
+  tools: Array<Pick<AddonTool, "name" | "info" | "asks">>; commands: Array<{ name: string; info: string }>; app: { places: Place[]; calls: Array<{ name: string; info: string }>; failed: string | null } | null; settings: SettingShown[]; saved: string[]; allows: Allow[];
 };
 
 export type AddonsPage = { addons: AddonRow[] };
 
-export type PreviewPage = { addon: AddonRow; cards: ShownCard[] };
+export type PreviewPage = { addon: AddonRow; cards: ShownCard[]; piece: Piece | null };
 
 export function field_wrong(field: Field, value: Value): string | null {
   const most = field.$ === "secret" ? 20000 : TEXT_MOST;
@@ -209,6 +236,12 @@ export function from_addon(line: string): FromAddon | Refused {
   }
   const got = FROM_ADDON.safeParse(x);
   return got.success ? got.data : { $: "refused", id: z.object({ id: z.string() }).safeParse(x).data?.id ?? null, why: told(got.error) };
+}
+
+type Called = { name: string; input: Record<string, unknown> };
+
+export function called(m: { tools: Called[]; commands: Called[]; app?: { calls: Called[] } }): Called[] {
+  return [...m.tools, ...m.commands, ...m.app?.calls ?? []];
 }
 
 function parsed(text: string): unknown {

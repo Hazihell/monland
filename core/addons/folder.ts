@@ -4,6 +4,7 @@ import * as path from "node:path";
 import { environment } from "../../lib/env.ts";
 import { err_why } from "../../lib/err.ts";
 import { manifest_read } from "../../protocol/addon.ts";
+import { Pieces } from "./pieces.ts";
 import { program, run, Store, type Code } from "./store.ts";
 
 const TEMPLATE = path.join(import.meta.dir, "template");
@@ -32,8 +33,8 @@ export namespace Folder {
     return path.isAbsolute(dir) && !/^[\\/]{2}/.test(dir) ? path.resolve(dir) : null;
   }
 
-  export async function made(dir: string): Promise<{ said: string } | string> {
-    const files = await template();
+  export async function made(dir: string, app: boolean): Promise<{ said: string } | string> {
+    const files = await template(app);
     const has = fs.existsSync(dir) ? fs.readdirSync(dir).filter((name) => name !== ".git") : [];
     if (has.includes("addon.json")) {
       fs.writeFileSync(path.join(dir, LIBRARY), files.get(LIBRARY) ?? "");
@@ -112,7 +113,7 @@ export namespace Folder {
 
   export async function old_library(dir: string): Promise<boolean> {
     const own = path.join(dir, LIBRARY);
-    return fs.existsSync(own) && fs.readFileSync(own, "utf8") !== (await template()).get(LIBRARY);
+    return fs.existsSync(own) && fs.readFileSync(own, "utf8") !== (await template(false)).get(LIBRARY);
   }
 
   export async function uncommitted(dir: string): Promise<string> {
@@ -129,15 +130,29 @@ async function same(dir: string, was: Seen): Promise<boolean> {
 // what can be told without running it, so the version that runs goes on
 async function built(code: string, id?: string): Promise<Code | string> {
   const got = program(code, id);
-  if (typeof got === "string" || got.manifest.main === undefined) {
+  if (typeof got === "string") {
     return got;
   }
-  const { cmd, env } = Store.bun(["build", "--target=bun", "--packages=external", "--outdir", path.join(code, "..", "built"), path.join(code, got.manifest.main)]);
+  return await Pieces.build(got, code) ?? (got.manifest.main === undefined ? got : await main_built(got, code, got.manifest.main));
+}
+
+async function main_built(got: Code, code: string, main: string): Promise<Code | string> {
+  const { cmd, env } = Store.bun(["build", "--target=bun", "--packages=external", "--outdir", path.join(code, "..", "built"), path.join(code, main)]);
   const out = await run(cmd, env, code, BUILD_MS);
   return out.ok ? got : "it doesn't build: " + out.said.replaceAll(code + path.sep, "");
 }
 
-async function template(): Promise<Map<string, string>> {
+async function template(app: boolean): Promise<Map<string, string>> {
+  const files = await packed();
+  if (!app) {
+    files.delete("app.tsx");
+    files.set("addon.json", (files.get("addon.json") ?? "").replace(/,\n {2}"app": [^]*\n {2}\}(?=\n\}\n$)/, ""));
+    files.set("main.ts", (files.get("main.ts") ?? "").replace(/^ +greeting: .*\n/m, ""));
+  }
+  return files;
+}
+
+async function packed(): Promise<Map<string, string>> {
   const pack = Bun.embeddedFiles.find((file) => "name" in file && PACK.test(String(file.name)));
   if (pack === undefined) {
     return new Map(fs.readdirSync(TEMPLATE).map((name) => [name, fs.readFileSync(path.join(TEMPLATE, name), "utf8")]));

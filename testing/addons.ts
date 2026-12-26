@@ -4,11 +4,17 @@ import * as path from "node:path";
 import type { Value } from "../protocol/addon.ts";
 import { git, ROOT } from "./rig.ts";
 
-export type Raw = { id: string; name: string; protocol: number; main?: string; tools: Array<{ name: string; timeout?: number; input: object }>; commands?: Array<{ name: string; info: string; input: object }>; settings: Array<{ key: string; def?: Value }> };
+export type Raw = { id: string; name: string; protocol: number; main?: string; tools: Array<{ name: string; timeout?: number; input: object }>; commands?: Array<{ name: string; info: string; input: object }>; settings: Array<{ key: string; def?: Value }>; app?: object };
 
-export function example(id: string, change: (manifest: Raw) => void = () => {}): string {
+export function placed(id: string, code: string, places = ["menu", "page"]): string {
+  const input = { type: "object", properties: { text: { type: "string" } } };
+  return example(id, (m) => (m.app = { experimental: true, file: "app.tsx", places, calls: [{ name: "says", info: "Says the text back.", input, rerun: true }, { name: "fails", info: "Fails.", input }] }), { "app.tsx": code });
+}
+
+export function example(id: string, change: (manifest: Raw) => void = () => {}, files: Record<string, string> = {}): string {
   const dir = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "addon-")), id);
   fs.cpSync(path.join(ROOT, "testing/addon"), dir, { recursive: true });
+  Object.entries(files).forEach(([name, text]) => fs.writeFileSync(path.join(dir, name), text));
   git(dir, "init", "-q");
   git(dir, "config", "user.email", "test@example.com");
   git(dir, "config", "user.name", "test");

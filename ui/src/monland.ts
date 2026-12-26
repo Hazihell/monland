@@ -7,7 +7,7 @@ import { until } from "../../lib/wait.ts";
 import * as View from "./view.ts";
 import { api } from "./api.ts";
 import { ACTIVE, type Answer, type BgJob, IDLE, type MonRow, type McpSwitch, type Progress, RETRY, type Server, type SubmonRow, type Slash, type Conversation, type TodoItem as Item, type Waiting, WIRE } from "../../protocol/app.ts";
-import type { ShownCard } from "../../protocol/addon.ts";
+import type { Piece, ShownCard } from "../../protocol/addon.ts";
 import type { Mood } from "./Avatar.tsx";
 import { push_clear, push_keep } from "./push.ts";
 
@@ -33,6 +33,7 @@ type Monland = {
   todo      : Item[];
   jobs      : BgJob[];
   cards     : ShownCard[];
+  pieces    : Piece[];
   talk      : Conversation | null;
   knobs     : View.Knob[];
   mcp     : McpSwitch[];
@@ -72,7 +73,7 @@ const LOCALE = { told: false };
 // the chat on screen, counted read by the server while the window has focus
 const SEEN = { mon: null as string | null, at: 0, on: false, ws: null as WebSocket | null };
 
-export const useMonland = create<Monland>(() => ({ signed: "unknown", mon: v.mon, loaded: false, greeted: false, offline: false, team: [], rows: [], tail: [], stoppable: false, mood: "idle", timers: [], todo: [], jobs: [], cards: [], talk: null, knobs: [], mcp: [], skills: [], hearing: false, importing: null, banner: null, faded: 0, intro: localStorage.getItem(INTRO) === null && !new URLSearchParams(location.search).has("skip"), welcome: false }));
+export const useMonland = create<Monland>(() => ({ signed: "unknown", mon: v.mon, loaded: false, greeted: false, offline: false, team: [], rows: [], tail: [], stoppable: false, mood: "idle", timers: [], todo: [], jobs: [], cards: [], pieces: [], talk: null, knobs: [], mcp: [], skills: [], hearing: false, importing: null, banner: null, faded: 0, intro: localStorage.getItem(INTRO) === null && !new URLSearchParams(location.search).has("skip"), welcome: false }));
 
 let due = false;
 // a piece of a reply streaming in changes only the tail: the chat's rows
@@ -178,6 +179,7 @@ function paint(): void {
     todo      : v.todo,
     jobs      : v.bg,
     cards     : v.cards,
+    pieces    : v.pieces,
     talk      : v.conversation,
     knobs     : View.view_pick(v),
     mcp     : v.mcp,

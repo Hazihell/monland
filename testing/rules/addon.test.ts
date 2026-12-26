@@ -15,13 +15,28 @@ test("a manifest is refused by the first thing wrong for its author: another pro
   expect(read({ protocol: 3, parts: [] })).toBe("it speaks addon protocol 3 and this Monland speaks 1: update Monland");
   expect(read({ tools: [{ name: "t", info: "T.", input: {}, ask: "send" }] })).toBe('its addon.json is wrong: tools.0: Unrecognized key: "ask"');
   expect(read({ tools: [{ name: "t", info: "T.", input: {}, asks: "money", rerun: true }] })).toBe("its addon.json is wrong: tools.0: a tool that asks can't rerun: a yes is for one run");
-  expect(read({ tools: [{ name: "t", info: "T.", input: {} }], commands: [{ name: "t", info: "T.", input: {} }] })).toBe("its addon.json is wrong: a command has the name of a tool or of another command");
+  expect(read({ tools: [{ name: "t", info: "T.", input: {} }], commands: [{ name: "t", info: "T.", input: {} }] })).toBe("its addon.json is wrong: two of its tools, commands and app calls have one name");
   expect(read({ id: "../a" })).toBe("its addon.json is wrong: id: an id is 1 to 30 lowercase letters, digits and dashes, a letter first");
   expect(read({ settings: [{ $: "toggle", key: "a", label: "A" }, { $: "text", key: "a", label: "B" }] })).toBe("its addon.json is wrong: settings: two settings have one key");
   expect(read({ settings: [{ $: "choice", key: "a", label: "A", options: ["x"], def: "y" }] })).toBe("its addon.json is wrong: settings.0: def is none of its options");
   for (const main of ["../x.ts", "/x.ts", "a/../../x.ts", "./x.ts"]) {
     expect(read({ main })).toBe("its addon.json is wrong: main: main is a file's path inside the addon");
   }
+});
+
+test("a manifest's app says that it is experimental, which places it has and which calls it makes, and is refused when it doesn't", () => {
+  const app = { experimental: true, file: "app.tsx", places: ["menu", "page"], calls: [{ name: "now", info: "N.", input: {} }] };
+  expect(read({ app })).toMatchObject({ app: { places: ["menu", "page"], calls: [{ name: "now", rerun: false }] } });
+  const refused: Array<[object, string]> = [
+    [{ experimental: undefined }, "app.experimental: the places in the app may still change: say so with \"experimental\": true"],
+    [{ places: ["header"] }, "app.places.0: Invalid option: expected one of \"menu\"|\"page\""],
+    [{ places: ["menu", "menu"] }, "app.places: a place is there twice"],
+    [{ file: "../app.tsx" }, "app.file: file is a file's path inside the addon"],
+    [{ window: true }, "app: Unrecognized key: \"window\""],
+  ];
+  refused.forEach(([more, why]) => expect(read({ app: { ...app, ...more } })).toBe("its addon.json is wrong: " + why));
+  expect(read({ app, tools: [{ name: "now", info: "N.", input: {} }] })).toBe("its addon.json is wrong: two of its tools, commands and app calls have one name");
+  expect(read({ app, main: undefined })).toBe("its addon.json is wrong: its tools, commands and app calls need a main, the file whose process answers them");
 });
 
 test("a line's message comes without fields this side doesn't know, and a line that is none has why, and the id it meant", () => {

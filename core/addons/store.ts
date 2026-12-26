@@ -6,7 +6,7 @@ import { z } from "zod";
 import { write_whole } from "../write/write.ts";
 import { DATA_DIR, environment, variables_set } from "../../lib/env.ts";
 import { err_why } from "../../lib/err.ts";
-import { manifest_read, type AddonId, type Field, type Manifest } from "../../protocol/addon.ts";
+import { called, manifest_read, type AddonId, type Field, type Manifest } from "../../protocol/addon.ts";
 import { carry_over } from "./carried.ts";
 import { shipped, type Shipped } from "./shipped.ts";
 
@@ -330,12 +330,14 @@ export function program(code: string, id?: string): Code | string {
   if (manifest.main !== undefined && !fs.existsSync(path.join(code, manifest.main))) {
     return "it has no " + manifest.main + ", its main";
   }
+  if (manifest.app !== undefined && !fs.existsSync(path.join(code, manifest.app.file))) {
+    return "it has no " + manifest.app.file + ", its app's file";
+  }
   const inputs = new Map<string, z.ZodObject>();
-  const called = [...manifest.tools.map((x) => ({ ...x, kind: "tool" })), ...manifest.commands.map((x) => ({ ...x, kind: "command" }))];
-  for (const { kind, name, input: schema } of called) {
+  for (const { name, input: schema } of called(manifest)) {
     const input = input_of(schema);
     if (typeof input === "string") {
-      return "its " + kind + " " + name + "'s input can't be used: " + input;
+      return "the input of its " + name + " can't be used: " + input;
     }
     inputs.set(name, input);
   }

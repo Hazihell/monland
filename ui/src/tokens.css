@@ -1,0 +1,14 @@
+@theme inline {
+  --color-mid: var(--mid);
+  --color-dim: var(--dim);
+  --color-raise: var(--raise);
+  --color-act: var(--act);
+  --color-act-ink: var(--act-ink);
+  --color-ok: var(--ok);
+  --color-bad: var(--bad);
+  --font-sans: "Hanken Grotesk", system-ui, sans-serif;
+  --font-display: "Bricolage Grotesque", "Hanken Grotesk", system-ui, sans-serif;
+  --font-mono: "Geist Mono", ui-monospace, monospace;
+  --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+  --animate-pop: pop 240ms var(--ease-out);
+}

@@ -1,6 +1,7 @@
 // An addon's process runs as the user does, so the questions hold against
 // a mistake, not against one that means harm.
 
+import * as path from "node:path";
 import { z } from "zod";
 import { Owner } from "../auth/auth.ts";
 import { DeviceTools } from "../devices/devices.ts";
@@ -15,13 +16,14 @@ import { err_why } from "../../lib/err.ts";
 import type { MonId } from "../../lib/ids.ts";
 import type { Api, Waiting } from "../../protocol/app.ts";
 import type { Out } from "../../protocol/model.ts";
-import { COMMAND_S, field_wrong, INPUTS, LATE_EXIT, PRESS, SIZE, type AddonId, type AddonRow, type EndedCard, type Field, type SettingShown, type ToAddon, type Value } from "../../protocol/addon.ts";
+import { COMMAND_S, field_wrong, INPUTS, LATE_EXIT, PRESS, SIZE, type AddonId, type AddonRow, type EndedCard, type Field, type Piece, type SettingShown, type ToAddon, type Value } from "../../protocol/addon.ts";
 import { Asks } from "./asks.ts";
 import { Cards } from "./cards.ts";
 import { Folder, type Copied } from "./folder.ts";
 import { Guide } from "./guide.ts";
+import { Pieces } from "./pieces.ts";
 import { Programs, type Program, type Said, type Send } from "./process.ts";
-import { MONLAND, Store, type Addon } from "./store.ts";
+import { MONLAND, Store, type Addon, type Code } from "./store.ts";
 
 const VALUE = z.union([z.string(), z.number(), z.boolean(), z.null()]);
 
@@ -32,14 +34,16 @@ const LOG = 60;
 const SHOWN = 4000;
 
 const LOOK_MS = 500;
+const BOOT_MS = 1000;
 const ANSWERS_MS = 500;
 const PREVIEW_MS = 3600e3;
+const PIECE_CALL_S = 60;
 
 const ALL = new Map<AddonId, Program>();
 // of those in dev: the files last tried, and why they don't run
 const TRIED = new Map<Program, { mark: string; failed: string | null }>();
 const WATCHED = new Set<Program>();
-const PREVIEWS = new Map<string, { p: Program; mon: MonId; till: number }>();
+const PREVIEWS = new Map<string, Preview>();
 const TOLD = new Map<AddonId, number[]>();
 const LOCKED = new WeakMap<Addon, string>();
 
@@ -53,6 +57,8 @@ let ADDED: ToolDef[] = [];
 
 const in_turn = turns();
 const kept_in_turn = turns();
+
+const PIECE_CALL = body(z.object({ mon: z.string().brand<"MonId">(), name: z.string(), input: z.record(z.string(), z.unknown()) }));
 
 const OWN: Route[] = [
   posted(/^\/api\/addons$/, body(z.object({ url: z.string() })), async ({ url }, _, __, tools) => replied(await install(tools, url, () => Promise.resolve(null))), () => Response.json({ addons: [...ALL.values()].map(row) } satisfies Api["/api/addons"], { headers: { "cache-control": "no-store" } })),
@@ -74,24 +80,83 @@ const OWN: Route[] = [
     const q = new URL(req.url).searchParams;
     return Cards.picture(at.split("/")[3], at.split("/")[5], { has: q.get("has") ?? "", screen: q.get("screen") ?? crypto.randomUUID(), spare: q.has("spare") }, req.signal);
   } },
-  posted(/^\/api\/vault$/, body(z.object({ do: z.literal("reset") })), async () => {
-    await reset_vault();
+  { path: /^\/api\/addons\/[a-z0-9-]+\/piece\/\w+\.js$/, run: (_, at) => of(at, (p) => module_of(p, at)) },
+  posted(/^\/api\/addons\/[a-z0-9-]+\/call$/, PIECE_CALL, (asked, req, at, tools) => of(at, (p) => piece_call(tools, p, asked, req.signal)), not_posted),
+  posted(/^\/api\/vault$/, body(z.object({ do: z.literal("reset") })), async (_, __, ___, tools) => {
+    await reset_vault(tools);
     return Response.json({});
   }, not_posted),
   Asks.ROUTE,
 ];
 
+type Preview = { p: Program; mon: MonId; till: number };
+
 // for a browser with no sign-in, as the mon's is: one addon's looks, with
-// no secret Monland knows and no line of its code, and nothing it could do with them
-const PREVIEW: Route = { path: /^\/api\/previews\/[\w-]+$/, script: true, run: (_, at) => {
-  const it = PREVIEWS.get(at.split("/")[3]);
-  if (it === undefined || it.till < Date.now() || removed(it.p) !== null) {
-    return Response.json({ error: "This preview is over: check the addon again for a new one." }, { status: 404 });
+// no secret Monland knows, and of what it could do only the calls that read
+const PREVIEW: Route[] = [
+  previewed(/^\/api\/previews\/[\w-]+$/, ({ p, mon }, at) => {
+    const { dev, app, ...addon } = row(p);
+    const piece = piece_of(p)?.piece ?? null;
+    const page = { addon: { ...addon, dev: dev && { ...dev, failed: dev.failed && "" }, app: app && { ...app, failed: app.failed && "" } }, cards: Cards.of(mon).filter((c) => c.addon === p.addon.id), piece: piece && { ...piece, src: at + "/piece/" + path.basename(piece.src) } } satisfies Api["/api/previews/:id"];
+    return new Response(JSON.stringify(page, (_, x: unknown) => (typeof x === "string" ? Programs.masked(p, x) : x)), { headers: { "content-type": "application/json", "cache-control": "no-store" } });
+  }),
+  previewed(/^\/api\/previews\/[\w-]+\/piece\/\w+\.js$/, ({ p }, at) => module_of(p, at)),
+  previewed(/^\/api\/previews\/[\w-]+\/call$/, async ({ p, mon }, _, req, tools) => {
+    const asked = PIECE_CALL({ ...z.record(z.string(), z.unknown()).catch({}).parse(await req.json().catch(() => ({}))), mon });
+    const reads = typeof asked !== "string" && typeof p.addon.program !== "string" && p.addon.program.manifest.app?.calls.some((c) => c.name === asked.name && c.rerun) === true;
+    return reads ? await piece_call(tools, p, asked, req.signal, (text) => Programs.masked(p, text)) : Response.json({ error: "A preview answers only the calls its addon.json marks rerun." }, { status: 403 });
+  }),
+];
+
+function previewed(path: RegExp, run: (it: Preview, at: string, req: Request, tools: Tools) => Promise<Response> | Response): Route {
+  return { path, script: true, run: (req, at, tools) => {
+    const it = PREVIEWS.get(at.split("/")[3]);
+    return it === undefined || it.till < Date.now() || removed(it.p) !== null ? Response.json({ error: "This preview is over: check the addon again for a new one." }, { status: 404 }) : run(it, at, req, tools);
+  } };
+}
+
+function piece_of(p: Program): { piece: Piece; js: string } | null {
+  const { id, program, state } = p.addon;
+  if (!state.on || typeof program === "string" || program.manifest.app === undefined) {
+    return null;
   }
-  const { dev, ...addon } = row(it.p);
-  const page = { addon: { ...addon, dev: dev === null ? null : { ...dev, failed: dev.failed === null ? null : "" } }, cards: Cards.of(it.mon).filter((c) => c.addon === it.p.addon.id) } satisfies Api["/api/previews/:id"];
-  return new Response(JSON.stringify(page, (_, x: unknown) => (typeof x === "string" ? Programs.masked(it.p, x) : x)), { headers: { "content-type": "application/json", "cache-control": "no-store" } });
-} };
+  const made = Pieces.of(program);
+  return typeof made !== "object" ? null : { piece: { addon: id, name: program.manifest.name, places: program.manifest.app.places, src: "/api/addons/" + id + "/piece/" + made.hash + ".js" }, js: made.js };
+}
+
+function module_of(p: Program, at: string): Response {
+  const it = piece_of(p);
+  if (it === null || path.basename(it.piece.src) !== path.basename(at)) {
+    return Response.json({ error: "This piece of " + p.addon.id + " is gone." }, { status: 404 });
+  }
+  return new Response(it.js, { headers: { "content-type": "text/javascript;charset=utf-8", "cache-control": "private, max-age=31536000, immutable", "x-content-type-options": "nosniff" } });
+}
+
+async function piece_call(tools: Tools, p: Program, asked: { mon: MonId; name: string; input: Record<string, unknown> }, stop: AbortSignal, shown = (text: string) => text): Promise<Response> {
+  const out = await piece_ran(tools, p, asked, stop);
+  return out.fail ? Response.json({ error: shown(out.text) }, { status: 400 }) : Response.json({ text: shown(out.text) } satisfies Api["/api/addons/:id/call"], { headers: { "cache-control": "no-store" } });
+}
+
+async function piece_ran(tools: Tools, p: Program, { mon, name, input }: { mon: MonId; name: string; input: Record<string, unknown> }, stop: AbortSignal): Promise<Out> {
+  const { id, program, state } = p.addon;
+  if (!state.on || typeof program === "string") {
+    return failed("The addon " + id + " is " + (state.on ? "broken." : "off."));
+  }
+  const call = program.manifest.app?.calls.find((c) => c.name === name);
+  const given = program.inputs.get(name)?.safeParse(input);
+  if (call === undefined || given === undefined) {
+    return failed(id + "'s addon.json has no app call " + name + ".");
+  }
+  if (!given.success) {
+    return failed(z.prettifyError(given.error));
+  }
+  const seat = tools.mons.get(mon);
+  if (seat === undefined) {
+    return failed("There is no mon " + mon + ".");
+  }
+  const out = await Programs.call(p, { ...call, timeout: PIECE_CALL_S }, given.data, { mon, folders: folders_of(mon, seat.mem), until: Date.now() + PIECE_CALL_S * 1e3 }, AbortSignal.any([stop, p.life.signal]));
+  return out ?? failed("The addon " + id + " was updated during this call.");
+}
 
 export namespace Addons {
 
@@ -104,13 +169,21 @@ export namespace Addons {
       ALL.set(addon.id, made(tools, addon));
     }
     list_tools(tools);
+    // an app left open over a restart keeps its rows and pages; before run,
+    // which tells of a piece built later to chats not there yet
+    const built = [...ALL.values()].flatMap(({ addon: { program, code, state } }) => (state.on && typeof program !== "string" ? [Pieces.build(program, code)] : []));
+    await Promise.race([Promise.all(built), Bun.sleep(BOOT_MS)]);
     ALL.forEach((p) => {
-      run(p);
+      run(tools, p);
       watch(tools, p);
     });
   }
 
   export const cards = Cards.of;
+
+  export function pieces(): Piece[] {
+    return [...ALL.values()].map((p) => piece_of(p)?.piece).filter((piece) => piece !== undefined).sort((a, b) => (a.addon < b.addon ? -1 : 1));
+  }
 
   export function waiting(mon: MonId): Waiting[] {
     return [...Asks.waiting(mon), ...Cards.waiting(mon)];
@@ -118,19 +191,20 @@ export namespace Addons {
 
   export const TOOL = tool_def({
     name  : "addon",
-    info  : "Monland's addons: programs on the server's computer that add tools for you and your submons, cards in the chat, settings and background work. To make or change one, read guide first; topic is one of its parts. new: a working one in a new folder. dev: run a folder's files live, and again at each save. check: what is wrong with one in dev, what its tool answers to input, and a page to see it as the user does. install: url, a git repo's, or a repo's full path on the server's computer, which goes live at once (the user is asked about a repo from elsewhere). list: what is installed, and how each does. update: fetch and run its newest commit. log: its latest lines. off, on. remove: its settings, saved secrets and data go too, so the user is asked if it has secrets or comes with Monland; off keeps them, unless its line in the list says otherwise. One that comes with Monland is updated with it, and stays listed, off, when removed. Its tools are yours from your next turn.",
+    info  : "Monland's addons: programs on the server's computer that add tools for you and your submons, cards in the chat, a row in the mon menu, a page, settings and background work. To make or change one, read guide first; topic is one of its parts. new: a working one in a new folder. dev: run a folder's files live, and again at each save. check: what is wrong with one in dev, what its tool answers to input, and a page to see it as the user does. install: url, a git repo's, or a repo's full path on the server's computer, which goes live at once (the user is asked about a repo from elsewhere). list: what is installed, and how each does. update: fetch and run its newest commit. log: its latest lines. off, on. remove: its settings, saved secrets and data go too, so the user is asked if it has secrets or comes with Monland; off keeps them, unless its line in the list says otherwise. One that comes with Monland is updated with it, and stays listed, off, when removed. Its tools are yours from your next turn.",
     input : z.object({
       action : z.enum(["guide", "new", "dev", "check", "install", "list", "update", "log", "off", "on", "remove"]),
       id     : z.string().optional().describe("Which addon: for update, log, off, on and remove."),
       url    : z.string().optional().describe("For install."),
       folder : z.string().optional().describe("For new, dev and check: its full path on the server's computer."),
+      app    : z.boolean().optional().describe("For new: with a row in the mon menu and a page."),
       topic  : z.string().optional().describe("For guide."),
       tool   : z.string().optional().describe("For check."),
       input  : z.record(z.string(), z.unknown()).optional().describe("For check."),
     }),
     who   : ["mon"],
     needs : ["manage"],
-    run   : async ({ action, id, url, folder, topic, tool, input }, call) => {
+    run   : async ({ action, id, url, folder, app, topic, tool, input }, call) => {
       if (action === "guide") {
         const text = Guide.of(topic ?? "start");
         return text === null ? failed("The guide has no " + topic + ". Its topics: " + Guide.TOPICS + ".") : said(text);
@@ -147,7 +221,7 @@ export namespace Addons {
           return failed(action + " needs a folder: its full path on the server's computer.");
         }
         if (action === "new") {
-          const made = await Folder.made(dir);
+          const made = await Folder.made(dir, app === true);
           return typeof made === "string" ? failed(made) : said(made.said);
         }
         return action === "dev" ? answered(await develop(call.tools, dir)) : await checked(call.tools, dir, call.who, tool === undefined ? null : (name) => Tools.call(call.tools, call.who, { id: call.id, name: name + "__" + tool, args: input ?? {} }, call.signal, call.by));
@@ -168,7 +242,7 @@ export namespace Addons {
     },
   });
 
-  export const ROUTES: Route[] = [PREVIEW, ...OWN.map((route): Route => ({ ...route, run: (req, at, tools) => (Owner.browser(req) ? route.run(req, at, tools) : Response.json({ error: "Addons are the web app's: a device can't use this." }, { status: 403 })) }))];
+  export const ROUTES: Route[] = [...PREVIEW, ...OWN.map((route): Route => ({ ...route, run: (req, at, tools) => (Owner.browser(req) ? route.run(req, at, tools) : Response.json({ error: "Addons are the web app's: a device can't use this." }, { status: 403 })) }))];
 
 }
 
@@ -178,7 +252,7 @@ const CHANGE: Record<"update" | "off" | "on" | "remove", (tools: Tools, p: Progr
     if (p.addon.state.url === MONLAND) {
       return p.addon.state.dev === null ? p.addon.id + " comes with Monland, and is updated with it." : await dev_over();
     }
-    const fetched = await Store.fetch(p.addon.state.url);
+    const fetched = await fetch_whole(p.addon.state.url);
     if (typeof fetched === "string") {
       return p.addon.state.dev === null || p.addon.state.commit === "" ? fetched : await dev_over();
     }
@@ -205,7 +279,7 @@ const CHANGE: Record<"update" | "off" | "on" | "remove", (tools: Tools, p: Progr
     } else {
       ALL.delete(p.addon.id);
     }
-    list_tools(tools);
+    list(tools);
     await Programs.stop(p, "remove");
     stays ? await kept_in_turn(() => Store.clear(p.addon)) : Store.remove(p.addon);
     return p;
@@ -217,8 +291,8 @@ async function renewed(tools: Tools, p: Program, change: () => void): Promise<Pr
   try {
     change();
   } finally {
-    list_tools(tools);
-    run(p);
+    list(tools);
+    run(tools, p);
   }
   return p;
 }
@@ -227,8 +301,8 @@ function switched(tools: Tools, p: Program, on: boolean): Promise<Program | stri
   return in_turn(async () => {
     if (p.addon.state.on !== on && removed(p) === null) {
       Store.save(p.addon, { on });
-      list_tools(tools);
-      on ? run(p) : await Programs.stop(p, "off");
+      list(tools);
+      on ? run(tools, p) : await Programs.stop(p, "off");
     }
     return removed(p) ?? p;
   });
@@ -242,13 +316,23 @@ function removed(p: Program): string | null {
   return ALL.get(p.addon.id) === p ? null : "The addon " + p.addon.id + " was removed meanwhile.";
 }
 
+async function fetch_whole(url: string): ReturnType<typeof Store.fetch> {
+  const got = await Store.fetch(url);
+  const why = typeof got === "string" ? null : await Pieces.build(got.program, got.dir + "/code");
+  if (typeof got === "string" || why === null) {
+    return got;
+  }
+  Store.drop(got.dir);
+  return why;
+}
+
 async function install(tools: Tools, given: string, asked: (url: string) => Promise<string | null>): Promise<Program | string> {
   const source = Store.source(given);
   if (typeof source === "string") {
     return source;
   }
   const no = Store.local(source.url) ? null : await asked(source.url);
-  const fetched = no ?? await Store.fetch(source.url);
+  const fetched = no ?? await fetch_whole(source.url);
   if (typeof fetched === "string") {
     return fetched;
   }
@@ -368,7 +452,7 @@ async function checked(tools: Tools, dir: string, mon: MonId, call: ((id: AddonI
   }
   await reload(tools, p);
   const now = row(p);
-  const runs = now.on && now.dev?.failed === null && now.process?.state !== "down";
+  const runs = now.on && now.dev?.failed === null && now.app?.failed == null && now.process?.state !== "down";
   const [types, old, changed] = await Promise.all([Folder.types(dir), Folder.old_library(dir), Folder.uncommitted(dir)]);
   const out = runs && call !== null ? await call(p.addon.id) : null;
   const preview = crypto.randomUUID();
@@ -380,7 +464,7 @@ async function checked(tools: Tools, dir: string, mon: MonId, call: ((id: AddonI
     old ? "Its monland.ts isn't this Monland's: new on its folder brings that one, and changes nothing else." : null,
     out === null ? null : "The tool " + (out.fail ? "failed: " : "answered: ") + out.text,
     changed === "" ? null : "Not committed, so not in an install:\n" + changed,
-    "Its cards in your chat and its settings, as the user sees them, for an hour: http://127.0.0.1:" + PORT + "/preview/" + preview,
+    "Its cards in your chat, " + (now.app === null ? "" : "its places in the app ") + "and its settings, as the user sees them, for an hour: http://127.0.0.1:" + PORT + "/preview/" + preview,
   ].filter((part) => part !== null).join("\n\n");
   return { ...out, text, fail: !runs || types !== null || out?.fail === true };
 }
@@ -408,13 +492,22 @@ function made(tools: Tools, addon: Addon): Program {
   return p;
 }
 
-function run(p: Program): void {
+function run(tools: Tools, p: Program): void {
+  const { program, code, state } = p.addon;
+  if (state.on && typeof program !== "string" && program.manifest.app !== undefined && Pieces.of(program) === undefined) {
+    void Pieces.build(program, code).then(() => tools.hub.change());
+  }
   const main = typeof p.addon.program === "string" ? undefined : p.addon.program.manifest.main;
   if (p.addon.state.on && main !== undefined) {
     Programs.start(p, main);
   } else {
     void Programs.stop(p, "off");
   }
+}
+
+function list(tools: Tools): void {
+  list_tools(tools);
+  tools.hub.change();
 }
 
 // in id order, so a restart leaves the models' cached list as it was
@@ -615,14 +708,14 @@ async function configure(p: Program, set: Record<string, Value>): Promise<Progra
   });
 }
 
-function reset_vault(): Promise<void> {
+function reset_vault(tools: Tools): Promise<void> {
   return kept_in_turn(async () => {
     VAULT = Vault.reset();
     for (const p of ALL.values()) {
       Store.save(p.addon, { sealed: {}, saved: {} });
       await tell_settings(p);
       if (p.phase.$ === "down") {
-        run(p);
+        run(tools, p);
       }
     }
   });
@@ -638,16 +731,24 @@ async function tell_settings(p: Program): Promise<void> {
 
 function row(p: Program): AddonRow {
   const { id, state, program } = p.addon;
-  const about = typeof program === "string" ? { name: id, about: "", tools: [], commands: [] } : { name: program.manifest.name, about: program.manifest.about, tools: program.manifest.tools.map(({ name, info, asks }) => ({ name, info, asks })), commands: program.manifest.commands.map(({ name, info }) => ({ name, info })) };
+  const about = typeof program === "string" ? { name: id, about: "", tools: [], commands: [], app: null } : { name: program.manifest.name, about: program.manifest.about, tools: program.manifest.tools.map(({ name, info, asks }) => ({ name, info, asks })), commands: program.manifest.commands.map(({ name, info }) => ({ name, info })), app: app_of(program) };
   const set = Store.settings(p.addon).map((field): SettingShown => (field.$ === "secret" ? { field, set: state.sealed[field.key] !== undefined } : { field, value: plain(p.addon, field) }));
   const process = p.phase.$ === "off" ? null : p.phase.$ === "down" ? { state: p.phase.$, why: p.phase.why } : p.phase.$ === "up" ? { state: p.phase.$, notice: p.phase.run.notice } : { state: p.phase.$ };
   return { id, ...about, url: state.url, commit: state.commit, shipped: shipped(p), dev: state.dev === null ? null : { from: state.dev.from, failed: TRIED.get(p)?.failed ?? null }, on: state.on, broken: typeof program === "string" ? program : null, locked: LOCKED.get(p.addon) ?? null, process, settings: set, saved: Object.keys(state.saved), allows: state.allows };
 }
 
+function app_of(program: Code): AddonRow["app"] {
+  const { app } = program.manifest;
+  const made = Pieces.of(program);
+  return app === undefined ? null : { places: app.places, calls: app.calls.map(({ name, info }) => ({ name, info })), failed: typeof made === "string" ? made : null };
+}
+
+const PLACE: Record<Piece["places"][number], string> = { menu: "in the mon menu", page: "a page" };
+
 function line(r: AddonRow): string {
   const now = !r.on ? "off" : r.broken !== null ? "broken (" + r.broken + ")" : r.process === null ? "on" : r.process.state + (r.process.state === "down" ? " (it " + r.process.why + ")" : r.process.state === "up" && r.process.notice !== null ? " (it says: " + r.process.notice + ")" : "");
   const from = r.dev !== null ? "in dev from " + r.dev.from + (r.dev.failed === null ? "" : " (what is saved there now doesn't run, " + (r.broken === null ? "so the last version that did goes on" : "and nothing did before") + ": " + r.dev.failed + ")") : r.shipped ? "comes with Monland" : short(r.commit) + " of " + r.url;
-  return r.id + ": " + now + ", " + from + (r.tools.length === 0 ? "" : ", tools " + r.tools.map((t) => r.id + "__" + t.name).join(", ")) + (r.about === "" ? "" : ": " + r.about)
+  return r.id + ": " + now + ", " + from + (r.tools.length === 0 ? "" : ", tools " + r.tools.map((t) => r.id + "__" + t.name).join(", ")) + (r.app === null ? "" : ", in the app " + r.app.places.map((place) => PLACE[place]).join(" and ") + (r.app.failed === null ? "" : " (not shown: " + r.app.failed + ")")) + (r.about === "" ? "" : ": " + r.about)
     + r.commands.map((c) => "\n  For scripts, `monland addon " + r.id + " " + c.name + "`: " + c.info).join("");
 }
 
