@@ -829,28 +829,65 @@ test.concurrent("a card opened again while the app couldn't reach the server sho
   await k.kill();
 });
 
-test.concurrent("a picture of a card opened again shows only once the app knows the new card, and what is typed in it arrives", async () => {
-  const { k, page, show, field, typed } = await fielded(DESK);
-  await show("Name", ["Name"]);
+async function opened_again({ k, page }: { k: Monland; page: Page }, label: string): Promise<() => void> {
   const { promise: link, resolve: back } = Promise.withResolvers<undefined>();
   await page.routeWebSocket("**/ws*", async (ws) => {
-    await link;
+    await Promise.all([link, Bun.sleep(1500)]);
     ws.connectToServer();
+  });
+  let n = 0;
+  // a picture that moves all the time
+  await page.route("**/picture*", async (route) => {
+    await Bun.sleep(100);
+    const url = new URL(route.request().url());
+    url.searchParams.set("has", "");
+    url.searchParams.set("screen", crypto.randomUUID());
+    const response = await route.fetch({ url: url.href }).catch(() => null);
+    if (response === null) {
+      await route.abort();
+      return;
+    }
+    const [opening, of] = (response.headers()["x-frame"] ?? "").split(".");
+    await route.fulfill({ response, headers: { ...response.headers(), "x-frame": [opening, of, 1000 + ++n].join(".") } });
   });
   await k.kill();
   await k.start();
-  const spots: Spots = [{ key: "Street", kind: "text", label: "Street", x: 0.1, y: 0.1, w: 0.5, h: 0.2, focused: false }];
+  const spots: Spots = [{ key: "Name", kind: "text", label, x: 0.1, y: 0.1, w: 0.5, h: 0.2, focused: true }];
   await shows(k, "viewer", { title: "Page", blocks: [{ $: "text", text: "opened again" }, { $: "live", width: 400, height: 300, takes: ["tap", "text"], spots }] });
+  return () => back(undefined);
+}
+
+test.concurrent("a picture of a card opened again shows only once the app knows the new card, and doesn't keep a slow link from opening; what is typed next goes on into the same field", async () => {
+  const { k, page, show, field, typed } = await fielded(DESK);
+  await show("Name", ["Name"]);
+  await field("Name").click();
+  const back = await opened_again({ k, page }, "Name");
   const picture = page.getByRole("group", { name: "Page, live" }).locator("img");
   await until("no picture", async () => await picture.count() === 0);
   expect(await page.getByText("opened again", { exact: true }).count()).toBe(0);
-  back(undefined);
+  back();
   await picture.waitFor();
-  await field("Street").click();
   await page.keyboard.type("5");
-  expect(await typed(1)).toEqual(["5 in Street"]);
+  expect(await typed(1)).toEqual(["5 in Name"]);
   await k.kill();
 });
+
+test.concurrent("what is typed goes into no field where a card opened again has another in the place of the one the user was in, or shows no picture yet", async () => {
+  for (const [label, early] of [["Password", false], ["Name", true]] as const) {
+    const { k, page, show, field, typed } = await fielded(DESK);
+    await show("Name", ["Name"]);
+    await field("Name").click();
+    const back = await opened_again({ k, page }, label);
+    const picture = page.getByRole("group", { name: "Page, live" }).locator("img");
+    await until("no picture", async () => await picture.count() === 0);
+    early && await page.keyboard.type("4");
+    back();
+    await picture.waitFor();
+    await page.keyboard.type("5");
+    expect(await typed(1)).toEqual([expect.stringMatching(/^5 in [\da-f-]{36}$/) as string]);
+    await k.kill();
+  }
+}, 60000);
 
 test.concurrent("a finger drawn sideways over a text field goes nowhere, one drawn beside it is a drag", async () => {
   const { k, page, show, field } = await fielded();

@@ -101,6 +101,10 @@ function newer(n: string, than: string): boolean {
   return than === "" || card > old_card || (card === old_card && k > old_k);
 }
 
+function opening_of({ n }: Frame): number {
+  return Number(n.split(".")[0]);
+}
+
 function useFrame(at: string, opening: number, on: boolean): { frame: Frame | null; lost: boolean } {
   const [frame, setFrame] = useState<Frame | null>(null);
   const [lost, setLost] = useState(false);
@@ -115,11 +119,12 @@ function useFrame(at: string, opening: number, on: boolean): { frame: Frame | nu
         URL.revokeObjectURL(next.url);
         return;
       }
+      const known = [opening, last.current === null ? opening : opening_of(last.current)];
       last.current !== null && URL.revokeObjectURL(last.current.url);
       last.current = next;
-      const of_this_opening = next.n.startsWith(opening + ".");
-      setFrame(of_this_opening ? next : null);
-      of_this_opening || wake();
+      setFrame(next);
+      // only once: each wake begins anew a link that is slow to open
+      known.includes(opening_of(next)) || wake();
     };
     const follow = async () => {
       const [round, screen, top] = [new AbortController(), uuid(), at_once(PICTURES)];
@@ -165,7 +170,7 @@ function useFrame(at: string, opening: number, on: boolean): { frame: Frame | nu
   useEffect(() => () => {
     last.current !== null && URL.revokeObjectURL(last.current.url);
   }, []);
-  return { frame, lost };
+  return { frame: frame !== null && opening_of(frame) === opening ? frame : null, lost };
 }
 
 type Waits = { frame: string; did: Did; on_lost: () => void };
@@ -333,7 +338,11 @@ export function Live({ at, opening, title, block, sent }: { at: string; opening:
   const did = (all: Did[], on = n) => {
     quiet_since.current = Date.now();
     tabs_in_a_row.current = all.some((x) => x.$ === "key" && x.key.endsWith("Tab")) ? tabs_in_a_row.current + 1 : 0;
-    on !== undefined && all.length > 0 && send(on, all, () => (run.current = to_no_field()));
+    if (on !== undefined) {
+      all.length > 0 && send(on, all, () => (run.current = to_no_field()));
+    } else if (keyboard_at !== null && all.some((x) => x.$ === "text" || x.$ === "key")) {
+      run.current = to_no_field();
+    }
   };
   const place = (ev: { clientX: number; clientY: number }) => {
     const { left, top, width, height } = box?.getBoundingClientRect() ?? { left: 0, top: 0, width: 1, height: 1 };
@@ -354,6 +363,15 @@ export function Live({ at, opening, title, block, sent }: { at: string; opening:
   useEffect(() => {
     block.run === run.current?.run && setPageAt(focused);
   }, [focused, block.run]);
+  // a page opened again numbers its fields anew
+  const opened = useRef(opening);
+  useEffect(() => {
+    const same = block.spots.some((s) => s.key === keyboard_at?.key && s.kind === keyboard_at.kind && s.label === keyboard_at.label);
+    if (opened.current !== opening && keyboard_at !== null && !same) {
+      run.current = to_no_field();
+    }
+    opened.current = opening;
+  });
   const spots = keyboard_at === null || block.spots.some((s) => s.key === keyboard_at.key) ? block.spots : [keyboard_at, ...block.spots];
   const next = block.spots.find((s) => s.key === page_at);
   const ringed = keyboard_at === null ? undefined : next;
@@ -521,7 +539,7 @@ export function Live({ at, opening, title, block, sent }: { at: string; opening:
         onKeyDownCapture={(ev) => ev.key === "Tab" && tab(ev)}
       >
         {frame === null ? <Spinner className="absolute inset-0 m-auto text-muted-foreground" /> : <img src={frame.url} alt="" draggable={false} className="size-full" />}
-        {frame === null || !takes("text") ? null : spots.map((s) => (
+        {(frame === null && keyboard_at === null) || !takes("text") ? null : spots.map((s) => (
           <Typing
             key={s.key}
             block={block}
