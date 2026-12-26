@@ -1,5 +1,5 @@
 import { afterEach, expect, setSystemTime, test } from "bun:test";
-import { slash_find, view_act, view_body, view_copy, view_hear, view_new, view_switch, view_tail } from "../../ui/src/view.ts";
+import { slash_find, view_act, view_adopt, view_body, view_copy, view_hear, view_new, view_switch, view_tail } from "../../ui/src/view.ts";
 import type { AddonId } from "../../protocol/addon.ts";
 
 // as the server lists them: by name, then by device
@@ -221,10 +221,16 @@ test("a turn over, its thoughts stay by their reply and its busy notices go", ()
   expect(view_body(v).map((r) => r.$)).toEqual(["Msg", "Mind", "Msg"]);
 });
 
-test("the addons' places stay as another mon's chat is opened, before the server says more, as every mon has the same", () => {
+test("the addons' places are there from a copy until the server says, and stay as another mon's chat is opened, whatever its copy had", () => {
+  const places = (src: string) => [{ addon: "lake" as AddonId, name: "Lake", places: ["menu" as const], src }];
+  const copy = (mon: string, src: string) => view_copy(Object.assign(view_new(mon), { pieces: places(src) }), 0);
   const v = view_new("a");
-  const pieces = [{ addon: "lake" as AddonId, name: "Lake", places: ["menu" as const], src: "/api/addons/lake/piece/a.js" }];
-  v.pieces = pieces;
+  view_adopt(v, copy("a", "last seen"));
+  expect(v.pieces).toEqual(places("last seen"));
+
+  view_hear(v, copy("a", "said")[0]);
   view_switch(v, "b");
-  expect(v.pieces).toEqual(pieces);
+  expect(v.pieces).toEqual(places("said"));
+  view_adopt(v, copy("b", "older"));
+  expect(v.pieces).toEqual(places("said"));
 });

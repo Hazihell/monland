@@ -370,6 +370,10 @@ export function view_adopt(v: View, copy: Server[]): void {
   for (const k of [...CHAT, "vendors", "hidden", "profiles", "listed", "thinking"] as const) {
     Object.assign(v, { [k]: made[k] });
   }
+  // the same for every mon: another's copy can be older than what the server said
+  if (v.on === "") {
+    v.pieces = made.pieces;
+  }
   v.shown = v.mon;
 }
 
