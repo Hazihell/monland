@@ -414,6 +414,7 @@ export class Browser {
   readonly heard: string[] = [];
   notice: string | null = null;
   readonly frames = new Map<string, number>();
+  private readonly sizes = new Map<string, { width: number; height: number }>();
   picture = "";
   readonly secrets: Map<string, { value: string; guarded: boolean }>;
   log = "";
@@ -503,7 +504,8 @@ export class Browser {
         this.notice = msg.text;
         return;
       case "frame":
-        void this.before_picture().then(() => {
+        void this.before_picture().then(async () => {
+          this.sizes.set(msg.card, await new Bun.Image(Buffer.from(msg.data, "base64")).metadata());
           this.frames.set(msg.card, msg.n);
           this.picture = msg.data;
           this.reply({ $: "next", card: msg.card });
@@ -547,6 +549,15 @@ export class Browser {
     this.frames.has(key) || this.send({ $: "next", card: key });
     await until("a picture of " + this.card().title, () => this.frames.has(key));
     await Bun.sleep(150);
+    await this.sees_the_cut();
+  }
+
+  // the card of a new cut comes before its picture, and its spots lie elsewhere on the one before
+  private async sees_the_cut(): Promise<void> {
+    await until("the picture of what the card shows", () => {
+      const [of, { width, height }] = [this.sizes.get(this.card().key), this.live()];
+      return of !== undefined && Math.abs(of.height - (of.width * height) / width) < 2;
+    });
   }
 
   async whole(): Promise<void> {
@@ -568,6 +579,7 @@ export class Browser {
   }
 
   async types(label: string, text: string): Promise<void> {
+    await this.sees_the_cut();
     const { x, y, w, h, key } = this.spot(label);
     const n = this.n();
     this.input({ $: "tap", x: x + w / 2, y: y + h / 2, spot: key });
