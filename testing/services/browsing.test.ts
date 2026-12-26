@@ -495,6 +495,14 @@ test.concurrent("a field takes a tap and what is typed in a window whose page wa
   await until("all that was typed", () => site.did.includes("ed@example.com"));
 });
 
+test.concurrent("a password's field on a page that has no body is on the card and takes what is typed", async () => {
+  await using b = await Browser.up();
+  const site = await joining(b, "/bodiless");
+  await until("its field", () => b.live().spots.some((s) => s.label === "Password"));
+  await b.types("Password", "abc");
+  await until("all that was typed", () => site.did.includes("abc"));
+});
+
 test.concurrent("a refused tap is told over the picture, until a field takes one", async () => {
   await using b = await Browser.up();
   await joining(b, "/login");

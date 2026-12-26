@@ -266,7 +266,7 @@ function injected(): World {
     while (at !== null && !(els.every((el) => holds(at as Element, el)) && (at === form || at.querySelector(PRESS) !== null))) {
       at = up(at);
     }
-    return at ?? document.body;
+    return at ?? document.body ?? document.documentElement;
   };
   const words_in = (outer: Element): string => {
     const texts = document.createTreeWalker(outer, NodeFilter.SHOW_TEXT);

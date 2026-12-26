@@ -639,6 +639,20 @@ test.concurrent("a note over the picture stands at the field the user is in, abo
   await k.kill();
 });
 
+for (const [what, height, y, h] of [["fills the picture", 640, 0, 1], ["stands in a picture hardly higher than itself", 120, 0.23, 0.54]] as const) {
+  test.concurrent("a note is there to read, whole, at a field that " + what, async () => {
+    const { k, page, field } = await fielded();
+    const live = (note?: string): Card["blocks"] => [{ $: "live", width: 280, height, takes: ["tap", "text", "key"], spots: [{ key: "Name", kind: "text", label: "Name", x: 0.1, y, w: 0.8, h, focused: false }], note }];
+    await shows(k, "viewer", { title: "Page", blocks: live() });
+    await field("Name").tap();
+    await shows(k, "viewer", { title: "Page", blocks: live("What you type now goes nowhere. Choose a field to go on.") });
+    const note = page.getByRole("status").filter({ hasText: "goes nowhere" });
+    await note.waitFor();
+    await until("all of it in view", () => note.evaluate((el) => new Promise<boolean>((done) => new IntersectionObserver(([seen]) => done(seen.intersectionRatio > 0.99)).observe(el))));
+    await k.kill();
+  });
+}
+
 test.concurrent("what was typed after a tap goes nowhere when the tap is refused, on its way already or not, and so does what is typed next, until a field is chosen", async () => {
   const { k, page, show, field, typed } = await fielded(DESK);
   const { promise: refused, resolve: refuse } = Promise.withResolvers<undefined>();

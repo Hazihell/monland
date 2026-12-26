@@ -16,7 +16,7 @@ type Finger = { x: number; y: number; on: string; at: { x: number; y: number }; 
 const SLOP = 8;
 const WHEEL_LINE = 16;
 const TALL = 0.6;
-const LOW = 0.75;
+const NOTE_ROOM = 64;
 const MOST = 500;
 const AGAIN_MS = 1000;
 const UNASKED_MS = 200;
@@ -300,11 +300,18 @@ function spot_of(el: Element | null): string | null {
   return el?.getAttribute("data-spot") ?? null;
 }
 
-function beside(spot: Spot | undefined): CSSProperties {
-  if (spot !== undefined && spot.y + spot.h > LOW) {
+// null: no room for it over a picture this short, so it goes under it
+function beside(spot: Spot | undefined, height: number): CSSProperties | null {
+  if (spot === undefined) {
+    return { top: "0.5rem" };
+  }
+  if ((1 - spot.y - spot.h) * height >= NOTE_ROOM) {
+    return { top: "calc(" + (spot.y + spot.h) * 100 + "% + 0.5rem)" };
+  }
+  if (spot.y * height >= NOTE_ROOM) {
     return { bottom: "calc(" + (1 - spot.y) * 100 + "% + 0.5rem)" };
   }
-  return { top: "calc(" + (spot === undefined ? 0 : spot.y + spot.h) * 100 + "% + 0.5rem)" };
+  return spot.h * height >= 3 * NOTE_ROOM ? { top: "0.5rem" } : null;
 }
 
 export function Live({ at, title, block, sent }: { at: string; title: string; block: Block; sent: RefObject<Promise<boolean>> }): ReactNode {
@@ -349,6 +356,8 @@ export function Live({ at, title, block, sent }: { at: string; title: string; bl
   const next = block.spots.find((s) => s.key === page_at);
   const ringed = keyboard_at === null ? undefined : next;
   const says = late ? "Waiting… What you typed is kept." : lost ? "The picture doesn't come. Trying again…" : block.note;
+  const place_of_note = beside(ringed, box?.clientHeight ?? block.height);
+  const told = says === undefined ? null : <p role="status" className={cn("pointer-events-none mx-auto w-fit rounded-md bg-background/90 px-2 py-1 text-center text-sm shadow-sm", place_of_note !== null && "absolute inset-x-2")} style={place_of_note ?? undefined}>{says}</p>;
 
   const went = (ev: FocusEvent) => {
     first_focus.current = Math.min(first_focus.current, Date.now());
@@ -524,8 +533,9 @@ export function Live({ at, title, block, sent }: { at: string; title: string; bl
             style={{ left: s.x * 100 + "%", top: s.y * 100 + "%", width: s.w * 100 + "%", height: s.h * 100 + "%" }}
           />
         ))}
-        {says === undefined ? null : <p role="status" className="pointer-events-none absolute inset-x-2 mx-auto w-fit rounded-md bg-background/90 px-2 py-1 text-center text-sm shadow-sm" style={beside(ringed)}>{says}</p>}
+        {place_of_note === null ? null : told}
       </div>
+      {place_of_note === null ? told : null}
       {takes("text") && block.spots.length === 0 ? (
         <label className="grid gap-1.5 text-sm text-muted-foreground">
           Type into the picture
