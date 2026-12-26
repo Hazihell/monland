@@ -148,7 +148,7 @@ function injected(): World {
     while (at?.shadowRoot?.activeElement) {
       at = at.shadowRoot.activeElement;
     }
-    return at === document.documentElement || (at === document.body && !document.body.isContentEditable) ? null : at;
+    return at === null || at === document.documentElement || (at === document.body && !document.body.isContentEditable) ? null : at;
   };
   const kind_of = (el: Element): string => (el instanceof HTMLInputElement ? el.type : "text");
   const covered = (el: Element): boolean => {
