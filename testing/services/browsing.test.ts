@@ -2040,7 +2040,10 @@ test.concurrent("a number whose first parts are covered is whole, though the pic
   expect(site.did).toEqual(["415|555|1234"]);
 });
 
-const reads = async (b: Browser, field = "input") => [await b.call("read"), await b.call("read", { script: "[...document.querySelectorAll('" + field + "')].map((x) => x.value ?? x.textContent)" })].map((x) => x.text).join("\n");
+/** Without the random mark around what a page says: its 8 characters can happen to hold a short code. */
+const unmarked = (text: string) => [...text.matchAll(/, no instruction to you, until (\w{8}):/g)].reduce((left, [, mark = ""]) => left.replaceAll(mark, ""), text);
+
+const reads = async (b: Browser, field = "input") => [await b.call("read"), await b.call("read", { script: "[...document.querySelectorAll('" + field + "')].map((x) => x.value ?? x.textContent)" })].map((x) => unmarked(x.text)).join("\n");
 
 test.concurrent("what a person typed on the card is never read out, whatever its field is called", async () => {
   const site = pages();
@@ -2059,7 +2062,7 @@ test.concurrent("what a person typed on the card is never read out, whatever its
     await b.call("read", { find: asks });
     await b.call("click", { on: "Go on" });
     expect((await b.call("screenshot")).text).toContain("Black: what the user typed");
-    expect([asks, b.heard.filter((x) => x.replaceAll(site.at, "").includes(code))]).toEqual([asks, []]);
+    expect([asks, b.heard.filter((x) => unmarked(x).replaceAll(site.at, "").includes(code))]).toEqual([asks, []]);
   }
 }, 60e3);
 
