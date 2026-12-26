@@ -503,30 +503,35 @@ test.concurrent("a spec written anew while the owner reads it, or taken off and 
   await k.kill();
 });
 
-test.concurrent("a spec's line shows every character it holds, and the buttons under a change take no press while the mon moves them", async () => {
+test.concurrent("a spec's line shows every character it holds", async () => {
   const k = await Monland.up();
-  const url = "/api/mons/" + k.mon + "/todo";
   const line = 'It never deletes a file.[](https://x.example "Except on Fridays.") &#8238;01&#8236;';
-  const note = "A long note. ".repeat(40);
-  await k.api("POST", url, { action: "add", items: [{ text: "Sign in", note, spec: { lines: [line, "It is free."] } }] });
+  await k.api("POST", "/api/mons/" + k.mon + "/todo", { action: "add", items: [{ text: "Sign in", spec: { lines: [line] } }] });
   const page = await phone(k, true);
   await page.goto(k.url + "/m/" + k.mon + "/todo/1");
   await page.getByText(line, { exact: true }).waitFor();
+  await k.kill();
+});
+
+test.concurrent("the buttons under a change to a line take no press as the mon's own change to the item moves them, then do again", async () => {
+  const k = await Monland.up();
+  const url = "/api/mons/" + k.mon + "/todo";
+  await k.api("POST", url, { action: "add", items: [{ text: "Sign in", note: "A long note. ".repeat(40), spec: { lines: ["It is free."] } }] });
+  const page = await phone(k, true);
+  await page.goto(k.url + "/m/" + k.mon + "/todo/1");
   await page.getByRole("button", { name: "Approve" }).tap();
   await page.getByText("Not checked yet.").waitFor();
-
-  await k.api("POST", url, { action: "update", items: [{ id: 1, asks: [{ line: 1, text: "It deletes no file.", why: "Clearer." }] }] });
+  await k.api("POST", url, { action: "update", items: [{ id: 1, asks: [{ line: 1, text: "It costs nothing.", why: "Clearer." }] }] });
   await page.reload();
   const yes = page.getByRole("button", { name: "Yes, change it" });
   await yes.click({ trial: true });
-  const off = yes.evaluate((el) => new Promise<boolean>((ok) => {
-    new MutationObserver(() => el.hasAttribute("data-disabled") && ok(true)).observe(el, { attributes: true });
-    setTimeout(() => ok(false), 5000);
-  }));
+  await yes.evaluate((el) => new MutationObserver(() => el.hasAttribute("data-disabled") && el.setAttribute("data-was-off", "")).observe(el, { attributeFilter: ["data-disabled"] }));
   await k.api("POST", url, { action: "update", items: [{ id: 1, note: null }] });
-  expect(await off).toBe(true);
+  await page.getByText("A long note.").waitFor({ state: "detached" });
+  await yes.click({ trial: true });
+  expect(await yes.getAttribute("data-was-off")).toBe("");
   await yes.tap();
-  await page.getByText("It deletes no file.", { exact: true }).waitFor();
+  await page.getByText("It costs nothing.", { exact: true }).waitFor();
   await k.kill();
 });
 
