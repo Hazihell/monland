@@ -22,7 +22,7 @@ export type Block =
   | { $: "progress"; label: string; done: number; total: number }
   | { $: "inputs"; fields: Field[] }
   | { $: "buttons"; buttons: Array<{ action: string; label: string; look?: "main" | "plain" | "danger" }> }
-  | { $: "live"; width: number; height: number; takes: Array<Input["$"]>; spots?: Spot[]; run?: string; note?: string };
+  | { $: "live"; width: number; height: number; takes: Array<Input["$"]>; spots?: Spot[]; run?: string; note?: string; screen?: { place: string; done: string; press?: string } };
 export type Card = { key: string; title: string; waits?: boolean; folded?: boolean; blocks: Block[] };
 
 type On = { spot?: string; run?: string };
@@ -32,6 +32,9 @@ export type Input =
   | { $: "scroll"; x: number; y: number; dx: number; dy: number }
   | On & { $: "text"; text: string }
   | On & { $: "key"; key: string };
+
+// null: no phone's screen is filled with it any more
+export type Size = { width: number; height: number } | null;
 
 // data in base64
 export type Image = { type: "image/png" | "image/jpeg" | "image/webp"; data: string };
@@ -54,9 +57,11 @@ export type Does = {
 };
 
 export type CardDoes = {
-  pressed?: (action: string, values: Record<string, Value>) => unknown;
+  // press: a screen that names it opens by itself where it was pressed
+  pressed?: (action: string, values: Record<string, Value>, press?: string) => unknown;
   picture?: (n: number) => Promise<Image>;
   input?: (inputs: Input[], n: number) => unknown;
+  fills?: (size: Size) => unknown;
 };
 
 type Known = { settings: Record<string, Value>; saved: string[]; user: { languages: string[]; zone: string } };
@@ -65,9 +70,10 @@ type Heard =
   | Known & { $: "hello" | "settings" }
   | { $: "call"; id: string; tool: string; input: Record<string, unknown>; mon: string; submon?: string; folders: string[] }
   | { $: "cancel"; id: string }
-  | { $: "act"; card: string; action: string; values: Record<string, Value> }
+  | { $: "act"; card: string; action: string; values: Record<string, Value>; press?: string }
   | { $: "next"; card: string }
   | { $: "input"; card: string; n: number; inputs: Input[] }
+  | { $: "size"; card: string; size: Size }
   | Answer & { $: "answer" }
   | { $: "ping" }
   | { $: "stop"; why: "off" | "update" | "remove" };
@@ -108,9 +114,10 @@ export async function show(to: To, card: Card, does?: CardDoes): Promise<void> {
   await request({ $: "card", mon: to.mon, card });
 }
 
-export async function hide(key: string): Promise<void> {
+// why: for a phone that has it open over the chat
+export async function hide(key: string, why?: string): Promise<void> {
   CARDS.delete(key);
-  await request({ $: "uncard", card: key });
+  await request({ $: "uncard", card: key, why });
 }
 
 // throws unless the user says yes
@@ -179,7 +186,7 @@ async function heard(does: Does, msg: Heard): Promise<void> {
       CALLS.get(msg.id)?.abort();
       return;
     case "act":
-      await CARDS.get(msg.card)?.does.pressed?.(msg.action, msg.values);
+      await CARDS.get(msg.card)?.does.pressed?.(msg.action, msg.values, msg.press);
       return;
     case "next": {
       const card = CARDS.get(msg.card);
@@ -192,6 +199,9 @@ async function heard(does: Does, msg: Heard): Promise<void> {
     }
     case "input":
       await CARDS.get(msg.card)?.does.input?.(msg.inputs, msg.n);
+      return;
+    case "size":
+      await CARDS.get(msg.card)?.does.fills?.(msg.size);
       return;
     case "answer":
       ASKED.get(msg.id)?.(msg);

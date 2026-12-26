@@ -1297,3 +1297,534 @@ test.concurrent("the page a check links to shows an addon's cards and settings t
   expect((await fetch(k.url + "/api/previews/" + crypto.randomUUID())).status).toBe(404);
   expect((await fetch(k.url + "/api/addons")).status).toBe(401);
 });
+
+const ROOM = { width: 390, height: 844 };
+const HANDED: Card["blocks"] = [
+  { $: "text", text: "Sign in, so I can look up your orders." },
+  { $: "live", width: 390, height: 700, takes: ["tap", "drag", "scroll", "text", "key"], spots: [{ key: "pass", kind: "password", label: "Password", x: 0.1, y: 0.9, w: 0.8, h: 0.05, focused: false }], screen: { place: "shop.example", done: "back" } },
+  { $: "buttons", buttons: [{ action: "save", label: "Save password", look: "plain" }, { action: "back", label: "Hand back", look: "plain" }] },
+];
+
+function presses(k: Monland): string[] {
+  return kept(k.dir, "viewer", "presses").split("\n").filter(Boolean);
+}
+
+function brought_by(press: string): Card["blocks"] {
+  return HANDED.map((b) => (b.$ === "live" ? { ...b, screen: { place: "shop.example", done: "back", press } } : b));
+}
+
+async function handed(as: BrowserContextOptions = { ...PHONE, viewport: ROOM }, blocks = HANDED) {
+  const k = await Monland.up();
+  await installed(k, "viewer", { watcher: k.mon });
+  const page = await open(k, "/m/" + k.mon, as);
+  await shows(k, "viewer", { title: "Sign in to shop.example", waits: true, blocks });
+  const lines = (file: string) => kept(k.dir, "viewer", file).split("\n").filter(Boolean);
+  const card = page.getByRole("group", { name: / needs you on /, exact: true });
+  return {
+    k, page, card,
+    screen: page.getByRole("dialog", { name: "shop.example" }),
+    show: async () => await card.getByRole("button", { name: "Open", exact: true }).tap(),
+    sizes: () => lines("sizes"),
+    acts: () => lines("acts"),
+  };
+}
+
+// an iPhone's keyboard: it covers the page, which is as high as before
+async function keyboard(page: Page, leaves: number | null): Promise<void> {
+  await page.evaluate((to) => {
+    to === null ? Reflect.deleteProperty(visualViewport ?? {}, "height") : Object.defineProperty(visualViewport, "height", { configurable: true, value: to });
+    visualViewport?.dispatchEvent(new Event("resize"));
+  }, leaves);
+}
+
+async function box_of(what: Locator): Promise<{ x: number; y: number; width: number; height: number }> {
+  return await what.boundingBox() ?? { x: 0, y: 0, width: 0, height: 0 };
+}
+
+test.concurrent("on a phone a card with a screen says which mon needs the user, where and why, with no picture, and Open fills the screen with the picture under a bar", async () => {
+  const { k, page, card, screen, show, sizes } = await handed();
+  let asked = 0;
+  page.on("request", (r) => (asked += r.url().includes("/picture") ? 1 : 0));
+  const name = ((await k.api("GET", "/api/mons")).json as { mons: Array<{ id: string; name: string }> }).mons.find((m) => m.id === k.mon)?.name ?? "";
+  await card.getByText(name + " needs you on shop.example").waitFor();
+  await card.getByText("Sign in, so I can look up your orders.").waitFor();
+  expect(await card.getByRole("button").allInnerTexts()).toEqual(["Open"]);
+  await Bun.sleep(300);
+  expect([asked, await card.locator("img").count(), await screen.count()]).toEqual([0, 0, 0]);
+
+  await show();
+  await screen.locator("img").waitFor();
+  await until("it fills the screen", async () => Bun.deepEquals(await box_of(screen), { x: 0, y: 0, ...ROOM }));
+  const [picture, bar] = [await box_of(screen.locator("img")), await box_of(screen.locator("header"))];
+  expect([picture.x, picture.width, bar.y, bar.height < 60]).toEqual([0, 390, 0, true]);
+  expect(await page.getByRole("textbox", { name: /message/i }).count()).toBe(0);
+  await until("the room told", () => sizes().length > 0);
+  expect(sizes()).toEqual(["390x" + (ROOM.height - bar.height)]);
+  await k.kill();
+});
+
+const LEAVES: Record<string, (page: Page) => Promise<unknown>> = {
+  Close: async (page) => await page.getByRole("button", { name: "Close", exact: true }).dblclick(),
+  "the phone's back button": async (page) => await page.goBack(),
+};
+
+for (const [how, leave] of Object.entries(LEAVES)) {
+  test.concurrent(how + " only shows the chat again: the card still waits and opens again", async () => {
+    const { k, page, card, screen, show, sizes, acts } = await handed();
+    for (let n = 1; n <= 2; n++) {
+      await show();
+      await screen.locator("img").waitFor();
+      await until("the room told", () => sizes().filter((x) => x !== "none").length === n);
+      await leave(page);
+      await screen.waitFor({ state: "detached" });
+      await until("the room given back", () => sizes().filter((x) => x === "none").length === n);
+      expect(new URL(page.url()).pathname + new URL(page.url()).search).toBe("/m/" + k.mon);
+      expect(await card.isVisible()).toBe(true);
+    }
+    expect(acts()).toEqual([]);
+    await k.kill();
+  });
+}
+
+test.concurrent("Done presses the card's button once, after what was typed, and a double tap no more than once; the card's other buttons stand under the picture", async () => {
+  const { k, screen, show, acts } = await handed();
+  await show();
+  await screen.getByRole("textbox", { name: "Password" }).tap();
+  await screen.page().keyboard.type("sesame");
+  await screen.getByRole("button", { name: "Save password" }).tap();
+  await until("the other button", () => acts().length === 1);
+  await screen.getByRole("button", { name: "Done", exact: true }).dblclick();
+  await screen.waitFor({ state: "detached" });
+  await Bun.sleep(300);
+  expect(acts()).toEqual(["save", "back"]);
+  expect((did(k, "viewer") as Array<{ text?: string }>).map((x) => x.text ?? "").join("")).toBe("sesame");
+  await k.kill();
+});
+
+test.concurrent("a screen open as the page is loaded again is open after it, and one whose card ends by itself closes and says why", async () => {
+  const { k, page, card, screen, show, acts } = await handed();
+  await show();
+  await screen.locator("img").waitFor();
+  await page.reload();
+  await screen.locator("img").waitFor();
+  await says(k, "viewer", { $: "uncard", id: "r", card: "c", why: "What needed you is gone from the page." });
+  await screen.waitFor({ state: "detached" });
+  await page.getByText("What needed you is gone from the page.").waitFor();
+  expect([new URL(page.url()).search, await card.count(), acts().length]).toEqual(["", 0, 0]);
+  await k.kill();
+});
+
+test.concurrent("the phone's keyboard takes from what is seen of the picture, not from its layout, and the field typed in and a note at it stay over it", async () => {
+  const [text, live, buttons] = HANDED;
+  const noted = [text, { ...live, note: "What you type now goes nowhere." }, buttons] as Card["blocks"];
+  const { k, page, screen, show, sizes } = await handed(undefined, noted);
+  await show();
+  await screen.locator("img").waitFor();
+  await until("the room told", () => sizes().length === 1);
+  await until("it stands still", async () => (await box_of(screen)).width === ROOM.width);
+  const [field, note] = [screen.getByRole("textbox", { name: "Password" }), screen.getByRole("status")];
+  const picture = await box_of(screen.locator("img"));
+  await field.tap();
+  const over = async (what: Locator, till: number) => {
+    const [{ y, height }, bar] = [await box_of(what), await box_of(screen.locator("header"))];
+    return y >= bar.y + bar.height && y + height <= till && height > 0;
+  };
+  for (const covers of [true, false]) {
+    await (covers ? keyboard(page, 460) : page.setViewportSize({ ...ROOM, height: 460 }));
+    await until("the field and its note over the keyboard", async () => await over(field, 460) && await over(note, 460));
+    expect((await box_of(screen.locator("img"))).height).toBe(picture.height);
+    expect(await screen.getByRole("button", { name: "Save password" }).count()).toBe(0);
+    await Bun.sleep(600);
+    await (covers ? keyboard(page, null) : page.setViewportSize(ROOM));
+    await until("the picture where it was", async () => Bun.deepEquals(await box_of(screen.locator("img")), picture));
+    await Bun.sleep(600);
+  }
+  expect(new Set(sizes()).size).toBe(1);
+
+  await page.setViewportSize({ width: 844, height: 390 });
+  await until("the room of the turned phone", () => sizes().at(-1)?.startsWith("844x") === true);
+  await k.kill();
+});
+
+test.concurrent("a screen closed and opened again at once keeps its room, and gives it back only once it stays closed", async () => {
+  const { k, screen, show, sizes } = await handed();
+  for (let n = 0; n < 2; n++) {
+    await show();
+    await screen.locator("img").waitFor();
+    await screen.getByRole("button", { name: "Close", exact: true }).tap();
+    await screen.waitFor({ state: "detached" });
+  }
+  await until("the room given back", () => sizes().includes("none"));
+  expect([sizes().indexOf("none"), new Set(sizes()).size]).toEqual([sizes().length - 1, 2]);
+  await k.kill();
+});
+
+test.concurrent("what stands under the picture comes and goes without its room being told anew", async () => {
+  const { k, screen, show, sizes } = await handed();
+  await show();
+  await until("the room told", () => sizes().length === 1);
+  const save = screen.getByRole("button", { name: "Save password" });
+  await save.waitFor();
+  await shows(k, "viewer", { title: "Sign in to shop.example", waits: true, blocks: HANDED.slice(0, 2) });
+  await save.waitFor({ state: "detached" });
+  await Bun.sleep(600);
+  await shows(k, "viewer", { title: "Sign in to shop.example", waits: true, blocks: HANDED });
+  await save.waitFor();
+  await Bun.sleep(600);
+  expect(sizes().length).toBe(1);
+  await k.kill();
+});
+
+for (const [what, height, y, h] of [["fills the picture", 780, 0, 1], ["stands in a picture hardly higher than itself", 120, 0.23, 0.54]] as const) {
+  test.concurrent("on the whole screen too a note is there to read, whole, at a field that " + what + ", with the phone's keyboard open or not", async () => {
+    const [text, live] = HANDED;
+    const { k, page, screen, show } = await handed(undefined, [text, { ...live, height, spots: [{ key: "pass", kind: "password", label: "Password", x: 0.1, y, w: 0.8, h, focused: false }], note: "What you type now goes nowhere. Choose a field to go on." } as Card["blocks"][number]]);
+    await show();
+    await screen.getByRole("textbox", { name: "Password" }).tap();
+    const note = screen.getByRole("status");
+    for (const till of [ROOM.height, 460]) {
+      await keyboard(page, till);
+      await until("all of it in view", async () => {
+        const [{ y, height }, seen] = [await box_of(note), await note.evaluate((el) => new Promise<number>((done) => new IntersectionObserver(([x]) => done(x.intersectionRatio)).observe(el)))];
+        return seen > 0.99 && height > 0 && y + height <= till;
+      });
+    }
+    await k.kill();
+  });
+}
+
+test.concurrent("a finger moves up what the keyboard hides of the picture first, and only then scrolls the page", async () => {
+  const { k, page, screen, show } = await handed();
+  await show();
+  await screen.locator("img").waitFor();
+  const field = screen.getByRole("textbox", { name: "Password" });
+  await field.tap();
+  await keyboard(page, 460);
+  const top = async () => (await box_of(screen.locator("img"))).y;
+  await until("the picture moved up", async () => await top() < 0);
+  const cdp = await page.context().newCDPSession(page);
+  const swipe = async (from: number, by: number) => {
+    const touch = async (type: "touchStart" | "touchMove" | "touchEnd", y?: number) => await cdp.send("Input.dispatchTouchEvent", { type, touchPoints: y === undefined ? [] : [{ x: 20, y }] });
+    await touch("touchStart", from);
+    for (let n = 1; n <= 10; n++) {
+      await touch("touchMove", from + (by * n) / 10);
+    }
+    await touch("touchEnd");
+  };
+  const scrolls = () => (did(k, "viewer") as Array<{ $: string; dy: number }>).filter((x) => x.$ === "scroll");
+  const was = await top();
+  await swipe(150, 100);
+  await until("the picture moved down with it", async () => await top() === was + 100);
+  expect(scrolls()).toEqual([]);
+  await swipe(90, 340);
+  const bar = await box_of(screen.locator("header"));
+  await until("the picture's top", async () => await top() === bar.y + bar.height);
+  await until("the page scrolled by the rest", () => scrolls().length > 0);
+  expect(scrolls().every((x) => x.dy < 0)).toBe(true);
+  await k.kill();
+});
+
+test.concurrent("what was typed and hadn't left the phone as the screen was closed is not sent once it is open again", async () => {
+  const { k, page, screen, show } = await handed();
+  let holds = true;
+  await page.route("**/input", async (route) => await (holds ? route.abort() : route.continue()));
+  await show();
+  await screen.getByRole("textbox", { name: "Password" }).tap();
+  await page.keyboard.type("Hunter2");
+  await screen.getByRole("button", { name: "Close", exact: true }).tap();
+  await screen.waitFor({ state: "detached" });
+  holds = false;
+  await show();
+  await screen.getByRole("textbox", { name: "Password" }).tap();
+  await page.keyboard.type("x");
+  const texts = () => (did(k, "viewer") as Array<{ text?: string }>).flatMap((x) => x.text ?? []);
+  await until("the new letter", () => texts().length > 0);
+  await Bun.sleep(1000);
+  expect(texts()).toEqual(["x"]);
+  await k.kill();
+});
+
+test.concurrent("a screen closed before the last letters are known to have arrived says so in the chat, and says nothing when they all have", async () => {
+  const { k, page, screen, show } = await handed();
+  let holds = false;
+  await page.route("**/input", async (route) => {
+    holds || await route.continue();
+  });
+  const says = page.getByText("The last of what you did may not have reached the page.");
+  const texts = () => (did(k, "viewer") as Typed[]).map((x) => x.text ?? "").join("");
+  const type = async (text: string) => {
+    await show();
+    await screen.getByRole("textbox", { name: "Password" }).click();
+    await page.keyboard.type(text);
+  };
+  await type("Hunter2");
+  await until("all of it", () => texts() === "Hunter2");
+  await Bun.sleep(300);
+  await screen.getByRole("button", { name: "Close", exact: true }).tap();
+  await screen.waitFor({ state: "detached" });
+  await Bun.sleep(500);
+  expect(await says.count()).toBe(0);
+  holds = true;
+  await type("z");
+  await screen.getByRole("button", { name: "Close", exact: true }).tap();
+  await says.waitFor();
+  expect([await screen.count(), texts()]).toEqual([0, "Hunter2"]);
+  await page.reload();
+  await show();
+  await screen.locator("img").waitFor();
+  expect(await says.count()).toBe(0);
+  await screen.locator("img").click({ position: { x: 100, y: 100 } });
+  await screen.getByRole("button", { name: "Close", exact: true }).tap();
+  await says.waitFor();
+  await k.kill();
+});
+
+test.concurrent("a long place keeps its end, the host's own name, in the bar", async () => {
+  const place = "accounts.google.com.sign-in.session-4821.secure-login.check.evil.example";
+  const [text, live, buttons] = HANDED;
+  const { k, page, show } = await handed(undefined, [text, { ...live, screen: { place, done: "back" } }, buttons] as Card["blocks"]);
+  await page.getByText("needs you on " + place).waitFor();
+  await show();
+  const title = page.getByRole("dialog").getByRole("heading", { name: place });
+  await title.waitFor();
+  const [ends, begins] = await title.evaluate((el) => {
+    const [whole, text] = [el.getBoundingClientRect(), el.firstElementChild?.getBoundingClientRect()];
+    return [text !== undefined && text.right <= whole.right + 1, text !== undefined && text.left >= whole.left];
+  });
+  expect([ends, begins]).toEqual([true, false]);
+  await k.kill();
+});
+
+test.concurrent("on a desktop a card with a screen has its picture and all its buttons in the chat, and opens none", async () => {
+  const { k, page } = await handed(DESK);
+  const card = page.getByRole("group", { name: "Sign in to shop.example", exact: true });
+  await card.locator("img").waitFor();
+  expect((await card.getByRole("button").allInnerTexts())).toEqual(["Save password", "Hand back"]);
+  expect([await page.getByRole("dialog").count(), kept(k.dir, "viewer", "sizes")]).toEqual([0, ""]);
+  await k.kill();
+});
+
+test.concurrent("a card that comes from a button opens by itself on the phone it was pressed on, once, and on no other; one the mon shows never does", async () => {
+  const { k, page, card, screen } = await handed();
+  const other = await open(k, "/m/" + k.mon, { ...PHONE, viewport: ROOM });
+  await other.getByRole("group", { name: / needs you on /, exact: true }).waitFor();
+  await Bun.sleep(500);
+  expect(await screen.count()).toBe(0);
+  await says(k, "viewer", { $: "uncard", id: "r", card: "c" });
+  await shows(k, "viewer", { key: "watch", title: "Browsing", blocks: [{ $: "buttons", buttons: [{ action: "control", label: "Take control", look: "plain" }] }] });
+  await press(page.getByRole("button", { name: "Take control" }));
+  await until("the press", () => presses(k).length === 1);
+  await shows(k, "viewer", { title: "You have shop.example", blocks: brought_by(presses(k)[0]) });
+  await screen.locator("img").waitFor();
+  await screen.getByRole("button", { name: "Close", exact: true }).tap();
+  await screen.waitFor({ state: "detached" });
+  const small = { name: "You have shop.example", exact: true };
+  await page.getByRole("group", small).getByRole("button", { name: "Open", exact: true }).waitFor();
+  await other.getByRole("group", small).waitFor();
+  await Bun.sleep(500);
+  expect([await screen.count(), await other.getByRole("dialog").count(), await card.count()]).toEqual([0, 0, 0]);
+  await k.kill();
+});
+
+test.concurrent("a press that brings no card opens nothing later, when one from another phone brings its card", async () => {
+  const { k, page, card, screen } = await handed();
+  await card.waitFor();
+  await shows(k, "viewer", { key: "watch", title: "Browsing", blocks: [{ $: "buttons", buttons: [{ action: "control", label: "Take control", look: "plain" }] }] });
+  const other = await open(k, "/m/" + k.mon, { ...PHONE, viewport: ROOM });
+  for (const [n, phone] of [page, other].entries()) {
+    await press(phone.getByRole("button", { name: "Take control" }));
+    await until("the press", () => presses(k).length === n + 1);
+  }
+  await shows(k, "viewer", { title: "You have shop.example", blocks: brought_by(presses(k)[1]) });
+  await other.getByRole("dialog").locator("img").waitFor();
+  await page.getByRole("group", { name: "You have shop.example", exact: true }).getByRole("button", { name: "Open", exact: true }).waitFor();
+  await Bun.sleep(500);
+  expect(await screen.count()).toBe(0);
+  await k.kill();
+});
+
+test.concurrent("what stands over the picture may say something new all the time, and the picture still takes taps", async () => {
+  const [text, live, buttons] = HANDED;
+  const left = (n: number): Card["blocks"] => [text, { $: "text", text: "The code runs out in " + n + " s." }, { $: "progress", label: "Time left", done: n, total: 60 }, live, buttons];
+  const { k, page, screen, show } = await handed(undefined, left(60));
+  await show();
+  await screen.locator("img").waitFor();
+  await Bun.sleep(1000);
+  const taps = () => (did(k, "viewer") as Typed[]).filter((x) => x.$ === "tap").length;
+  for (const n of [1, 2, 3]) {
+    await shows(k, "viewer", { title: "Sign in to shop.example", waits: true, blocks: left(60 - n) });
+    await screen.getByText("The code runs out in " + (60 - n) + " s.").waitFor();
+    await page.touchscreen.tap(200, 300);
+    await until("the tap", () => taps() === n);
+  }
+  await k.kill();
+});
+
+test.concurrent("with the keyboard open, a tap on another field puts the keyboard in that one, though the picture moves to show it", async () => {
+  const [text, live, buttons] = HANDED;
+  const spot = (key: string, y: number, h: number) => ({ key, kind: "text", label: key, x: 0.1, y, w: 0.8, h, focused: false });
+  const { k, page, screen, show } = await handed(undefined, [text, { ...live, spots: [spot("Email", 0.3, 0.1), spot("Password", 0.6, 0.05), spot("Promo", 0.9, 0.05)] }, buttons] as Card["blocks"]);
+  await show();
+  await screen.getByRole("textbox", { name: "Promo" }).tap();
+  await keyboard(page, 460);
+  const top = async () => (await box_of(screen.locator("img"))).y;
+  await until("the picture moved up", async () => await top() < -200);
+  const was = await top();
+  const { x, y, width, height } = await box_of(screen.getByRole("textbox", { name: "Password" }));
+  await page.touchscreen.tap(x + width / 2, y + height / 2);
+  await page.keyboard.type("sesame");
+  const typed = () => (did(k, "viewer") as Array<{ text?: string; spot?: string }>).filter((d) => d.text !== undefined);
+  await until("all that was typed", () => typed().map((d) => d.text).join("") === "sesame");
+  expect([...new Set(typed().map((d) => d.spot))]).toEqual(["Password"]);
+  await until("the picture moved to the field", async () => await top() > was);
+  await k.kill();
+});
+
+test.concurrent("Done whose answer comes after its card has gone closes the screen, not the chat too", async () => {
+  const { k, page, screen, show, acts } = await handed();
+  await page.goto(k.url + "/");
+  await page.locator("a[href*='" + k.mon + "']").first().tap();
+  await show();
+  await screen.locator("img").waitFor();
+  const { promise: answered, resolve: answer } = Promise.withResolvers<undefined>();
+  await page.route("**/cards/c", async (route) => {
+    const response = await route.fetch();
+    route.request().method() === "POST" && await answered;
+    await route.fulfill({ response });
+  });
+  await screen.getByRole("button", { name: "Done", exact: true }).tap();
+  await until("it pressed", () => acts().length === 1);
+  await says(k, "viewer", { $: "uncard", id: "r", card: "c" });
+  await screen.waitFor({ state: "detached" });
+  answer(undefined);
+  await Bun.sleep(500);
+  expect(new URL(page.url()).pathname).toBe("/m/" + k.mon);
+  await k.kill();
+});
+
+test.concurrent("a screen open as the server starts again is open once its card is there again, and no one is told it is gone", async () => {
+  const { k, page, screen, show } = await handed();
+  await show();
+  await screen.locator("img").waitFor();
+  await k.kill();
+  await k.start();
+  await until("its process up again", () => pids(k.dir, "viewer").length === 2);
+  await screen.waitFor({ state: "detached" });
+  await Bun.sleep(1000);
+  await shows(k, "viewer", { title: "Sign in to shop.example", waits: true, blocks: HANDED });
+  await screen.locator("img").waitFor();
+  expect(await page.getByText("gone from the chat").count()).toBe(0);
+  await k.kill();
+});
+
+test.concurrent("a room whose telling never gets an answer doesn't keep the next one from being told", async () => {
+  const { k, page, screen, show, sizes } = await handed();
+  let held = 0;
+  await page.route("**/size", async (route) => {
+    held++ > 0 && await route.continue();
+  });
+  await show();
+  await screen.waitFor();
+  await until("the first held", () => held === 1);
+  await page.setViewportSize({ width: 844, height: 390 });
+  await until("the room of the turned phone", () => sizes().at(-1)?.startsWith("844x") === true);
+  await k.kill();
+});
+
+test.concurrent("a keyboard's Escape on the whole screen's picture goes to the page and doesn't close the screen", async () => {
+  const { k, page, screen, show } = await handed();
+  await show();
+  await screen.locator("img").waitFor();
+  await screen.getByRole("group", { name: "live" }).focus();
+  await page.keyboard.press("Escape");
+  await until("the key", () => (did(k, "viewer") as Array<{ key?: string }>).some((d) => d.key === "Escape"));
+  expect(await screen.count()).toBe(1);
+  await k.kill();
+});
+
+test.concurrent("what a page asks stands between the bar and the picture, over the phone's keyboard too, and the answer leaves the screen open", async () => {
+  const [text, live, buttons] = HANDED;
+  const asks: Card["blocks"] = [{ $: "text", text: "The page asks: Pay 5 euro now?" }, { $: "buttons", buttons: [{ action: "yes", label: "Yes", look: "plain" }, { action: "no", label: "No", look: "plain" }] }];
+  const { k, page, screen, show, acts } = await handed(undefined, [text, ...asks, live, buttons]);
+  await show();
+  await screen.locator("img").waitFor();
+  const [question, yes] = [screen.getByText("The page asks: Pay 5 euro now?"), screen.getByRole("button", { name: "Yes", exact: true })];
+  await until("one under the other", async () => {
+    const [bar, asked, answer, picture] = await Promise.all([screen.locator("header"), question, yes, screen.locator("img")].map(box_of));
+    return bar.height > 0 && bar.y + bar.height <= asked.y && asked.y + asked.height <= answer.y && answer.y + answer.height <= picture.y;
+  });
+  await screen.getByRole("textbox", { name: "Password" }).tap();
+  await keyboard(page, 460);
+  await screen.getByRole("button", { name: "Save password" }).waitFor({ state: "detached" });
+  const { y, height } = await box_of(yes);
+  expect(height > 0 && y + height <= 460).toBe(true);
+  await yes.tap();
+  await until("the answer", () => acts().length === 1);
+  await shows(k, "viewer", { title: "Sign in to shop.example", waits: true, blocks: HANDED });
+  await question.waitFor({ state: "detached" });
+  expect([acts(), await screen.count()]).toEqual([["yes"], 1]);
+  await k.kill();
+});
+
+test.concurrent("a screen whose card isn't there again after the server starts says that its page is gone, though the phone loaded the app again meanwhile", async () => {
+  const { k, page, screen, show } = await handed();
+  await show();
+  await screen.locator("img").waitFor();
+  await k.kill();
+  await k.start();
+  await page.reload();
+  await page.getByText("This page is gone from the chat.").waitFor({ timeout: 20000 });
+  await until("the chat alone", () => new URL(page.url()).search === "");
+  expect(await screen.count()).toBe(0);
+  await k.kill();
+}, 60000);
+
+test.concurrent("a page that doesn't come back is said to be gone within 15 seconds of leaving the screen, though the server starts once more meanwhile", async () => {
+  const { k, page, screen, show } = await handed();
+  await show();
+  await screen.locator("img").waitFor();
+  await k.kill();
+  await k.start();
+  await screen.waitFor({ state: "detached" });
+  const from = Date.now();
+  await Bun.sleep(6000);
+  await k.kill();
+  await k.start();
+  await page.getByText("This page is gone from the chat.").waitFor({ timeout: 30000 });
+  expect(Date.now() - from).toBeLessThan(15000);
+  await k.kill();
+}, 60000);
+
+test.concurrent("a server away for longer than a page has to come back, and an app loaded again meanwhile, still leave its card the time to be there again", async () => {
+  const { k, page, screen, show } = await handed();
+  await show();
+  await screen.locator("img").waitFor();
+  await k.kill();
+  await page.reload();
+  await Bun.sleep(15000);
+  const asks_why = page.waitForRequest("**/cards/c", { timeout: 20000 });
+  await k.start();
+  await asks_why;
+  await Bun.sleep(500);
+  await shows(k, "viewer", { title: "Sign in to shop.example", waits: true, blocks: HANDED });
+  await screen.locator("img").waitFor();
+  expect(await page.getByText("gone from the chat").count()).toBe(0);
+  await k.kill();
+}, 60000);
+
+test.concurrent("what stands under the picture is there only once the picture is, as it may be another by then", async () => {
+  const { k, page, screen, show, sizes } = await handed();
+  const { promise: comes, resolve: come } = Promise.withResolvers<undefined>();
+  await page.route("**/picture?*", async (route) => {
+    await comes;
+    await route.continue();
+  });
+  await show();
+  await until("the room told", () => sizes().length === 1);
+  const save = screen.getByRole("button", { name: "Save password" });
+  expect([await screen.locator("img").count(), await save.count(), await screen.getByRole("button", { name: "Done", exact: true }).count()]).toEqual([0, 0, 1]);
+  come(undefined);
+  await save.waitFor();
+  expect(await screen.locator("img").count()).toBe(1);
+  await k.kill();
+});

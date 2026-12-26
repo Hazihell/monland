@@ -99,7 +99,12 @@ for await (const line of console) {
       picture += msg.inputs.map((x) => (x.$ === "text" ? x.text : x.$)).join(",") + " on " + msg.n + ";";
       show();
       break;
+    case "size":
+      fs.appendFileSync("sizes", (msg.size === null ? "none" : msg.size.width + "x" + msg.size.height) + "\n");
+      break;
     case "act":
+      fs.appendFileSync("acts", msg.action + "\n");
+      fs.appendFileSync("presses", msg.press + "\n");
       console.error("pressed with " + JSON.stringify(msg.values));
       send({ $: "tell", id: "act", mon: String(settings.watcher) as MonId, text: msg.action + " " + JSON.stringify(msg.values) });
       break;

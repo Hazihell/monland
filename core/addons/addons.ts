@@ -15,7 +15,7 @@ import { err_why } from "../../lib/err.ts";
 import type { MonId } from "../../lib/ids.ts";
 import type { Api, Waiting } from "../../protocol/app.ts";
 import type { Out } from "../../protocol/model.ts";
-import { COMMAND_S, field_wrong, INPUTS, LATE_EXIT, type AddonId, type AddonRow, type Field, type SettingShown, type ToAddon, type Value } from "../../protocol/addon.ts";
+import { COMMAND_S, field_wrong, INPUTS, LATE_EXIT, PRESS, SIZE, type AddonId, type AddonRow, type EndedCard, type Field, type SettingShown, type ToAddon, type Value } from "../../protocol/addon.ts";
 import { Asks } from "./asks.ts";
 import { Cards } from "./cards.ts";
 import { Folder, type Copied } from "./folder.ts";
@@ -67,7 +67,8 @@ const OWN: Route[] = [
     await tell_settings(p);
     return replied(why ?? p);
   }), not_posted),
-  posted(/^\/api\/addons\/[a-z0-9-]+\/cards\/[\w-]+$/, body(z.object({ action: z.string(), values: z.record(z.string(), VALUE).default({}) })), ({ action, values }, _, at) => done(Cards.act(at.split("/")[3], at.split("/")[5], action, values)), not_posted),
+  posted(/^\/api\/addons\/[a-z0-9-]+\/cards\/[\w-]+$/, body(z.object({ action: z.string(), values: z.record(z.string(), VALUE).default({}), press: PRESS.optional() })), ({ action, values, press }, _, at) => done(Cards.act(at.split("/")[3], at.split("/")[5], action, values, press)), (_, at) => Response.json({ why: Cards.ended(at.split("/")[3], at.split("/")[5]) } satisfies EndedCard, { headers: { "cache-control": "no-store" } })),
+  posted(/^\/api\/addons\/[a-z0-9-]+\/cards\/[\w-]+\/size$/, body(z.object({ size: SIZE })), ({ size }, _, at) => done(Cards.size(at.split("/")[3], at.split("/")[5], size)), not_posted),
   posted(/^\/api\/addons\/[a-z0-9-]+\/cards\/[\w-]+\/input$/, body(INPUTS), async (inputs, req, at) => done(await Cards.input(at.split("/")[3], at.split("/")[5], inputs, req.signal)), not_posted),
   { path: /^\/api\/addons\/[a-z0-9-]+\/cards\/[\w-]+\/picture$/, run: (req, at) => {
     const q = new URL(req.url).searchParams;
@@ -401,7 +402,7 @@ function made(tools: Tools, addon: Addon): Program {
         send(answer(msg.id, err_why(err)));
       }
     }),
-    ended    : () => Cards.drop(tools, addon.id),
+    ended    : () => Cards.drop(tools, addon.id, null),
     failing  : (why) => tools.hub.note("The addon " + addon.id + " keeps ending: it " + why + ". Monland goes on starting it, a minute apart."),
   });
   return p;
@@ -485,7 +486,7 @@ async function hear(tools: Tools, p: Program, msg: Said, over: AbortSignal, send
       send(answer(msg.id, Cards.put(tools, addon.id, msg.mon, msg.card, send)));
       return;
     case "uncard":
-      Cards.drop(tools, addon.id, msg.card);
+      Cards.drop(tools, addon.id, msg.why ?? "", msg.card);
       send(answer(msg.id, null));
       return;
     case "tell": {

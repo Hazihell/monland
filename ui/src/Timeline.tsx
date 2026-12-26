@@ -3,6 +3,7 @@ import { ArrowDownIcon } from "@phosphor-icons/react";
 import { cn } from "cn";
 import { useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type TouchEvent, type WheelEvent } from "react";
 import { createPortal, flushSync } from "react-dom";
+import { useCardStep } from "./Back.tsx";
 import { Cards } from "./Cards.tsx";
 import { Hint } from "./Hint.tsx";
 import { Button, Empty, EmptyDescription, MessageScroller, MessageScrollerButton, MessageScrollerContent, MessageScrollerProvider, MessageScrollerViewport } from "./kit/kit.ts";
@@ -50,6 +51,10 @@ function MineIcon(): ReactNode {
   );
 }
 
+function Foot(): ReactNode {
+  return <Cards step={useCardStep(useMonland((s) => s.mon))} />;
+}
+
 // head: the header's end, where the way up shows, out of the last row's way.
 // Each tap goes one of the user's messages further up, and the way shows as
 // long as one of them is above the face's room.
@@ -80,7 +85,7 @@ export function Timeline({ head }: { head: HTMLElement | null }): ReactNode {
   // where the end last came to them
   const met = useRef<number>(undefined);
   const bottom = useRef<HTMLDivElement>(null);
-  const foot = useMemo(() => <div ref={bottom}><Cards /><div className="h-2" /></div>, []);
+  const foot = useMemo(() => <div ref={bottom}><Foot /><div className="h-2" /></div>, []);
   const slide = useRef<Promise<void>>(undefined);
   // the list scrolls to its end, then resizes through its style: what stands
   // under its rows is off its place for a frame

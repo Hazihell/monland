@@ -1,4 +1,4 @@
-import type { Card, Input } from "../../protocol/addon.ts";
+import type { Card, Input, Size } from "../../protocol/addon.ts";
 import { aimed, mouse, ready_for, type Aim, type Gesture } from "./aim.ts";
 import { known, press } from "./keys.ts";
 import { Passwords } from "./passwords.ts";
@@ -50,10 +50,13 @@ const CODE = /^([a-z]{1,3}[- ]?)?\d([- ]?\d){4,9}$/i;
 const PAD = 20;
 const LEAST = { w: 280, h: 120 };
 const PHONE_VIEW = { w: 480, h: 640 };
+const SCREEN_LEAST = { w: 240, h: 200 };
+
+const PLACE_MOST = 200;
+
+const AGAIN = "The page was opened again, so what was typed before is gone.";
 
 const TITLES: Record<Kind, string> = { "sign-in": "Sign in to ", code: "Enter the code for ", captcha: "Prove you're a person to ", approval: "Approve the sign-in to " };
-
-let cards = 0;
 
 function secret_of(f: Placed): Secret {
   return !f.secret ? null : f.fill === "one-time-code" ? "code" : "password";
@@ -104,12 +107,12 @@ function joined(step: Step, input: Input): boolean {
 }
 
 export class Hand {
-  private readonly key = "page-" + ++cards;
   private readonly since = Date.now();
   private over = false;
   private finishing = false;
   shows_dialogs = false;
   refused: boolean;
+  private told_again = false;
   private wake: () => void = () => {};
 
   private seen: Look | null = null;
@@ -125,11 +128,13 @@ export class Hand {
   private drawn_at = 0;
   private natural: Look["view"] | null = null;
   private view: Look["view"] = PHONE_VIEW;
-  private narrow = false;
+  private laid_out: Look["view"] | null = null;
+  private screen: Look["view"] | null = null;
   private wide = false;
   private cropped = 0;
   private put = { card: "", at: 0 };
-  private question: { message: string; alert: boolean; answer: (yes: boolean) => void } | null = null;
+  private question: { no: number; message: string; alert: boolean; answer: (yes: boolean) => void } | null = null;
+  private questions = 0;
 
   private n = 0;
   private readonly shown = new Map<number, Picture>();
@@ -165,7 +170,7 @@ export class Hand {
   private user = "";
   private password: { origin: string; value: string } | null = null;
 
-  constructor(private readonly owner: Owner, readonly why: string, readonly until: Until, private readonly scale: () => number, public full: boolean, public save: boolean, private again = false) {
+  constructor(private readonly owner: Owner, readonly why: string, readonly until: Until, private readonly scale: () => number, public full: boolean, public save: boolean, private again = false, private readonly by_press?: string, readonly key = "page-" + crypto.randomUUID()) {
     this.refused = again;
   }
 
@@ -212,13 +217,13 @@ export class Hand {
     }
     if (tab === null || seen === null || this.over) {
       if (Date.now() - this.calm > SETTLED_MS) {
-        await this.finish("The page was closed.", true);
+        await this.finish("The page was closed.", true, "The page was closed.");
       }
       return "the page isn't there";
     }
     if (tab.session !== this.session) {
       await this.leave();
-      [this.session, this.region, this.natural, this.narrow, this.wide, this.cropped, this.drag] = [tab.session, null, null, false, false, 0, null];
+      [this.session, this.region, this.natural, this.laid_out, this.wide, this.cropped, this.drag] = [tab.session, null, null, null, false, 0, null];
     }
     this.learns(seen, began);
     this.saw_all_typed(presses) && this.notice(seen);
@@ -236,18 +241,22 @@ export class Hand {
     }
     [this.seen, this.run_seen] = [seen, run_seen];
     if (Date.now() - this.calm > SETTLED_MS) {
-      await this.finish("What needed the user is gone from the page.", true);
+      await this.finish("What needed the user is gone from the page.", true, "What needed you is gone from the page.");
       return null;
     }
     if (Date.now() - this.since > LONGEST_MS) {
-      await this.finish("The user didn't do it in " + LONGEST_MS / 3600e3 + " hours.", false);
+      await this.finish("The user didn't do it in " + LONGEST_MS / 3600e3 + " hours.", false, "It waited " + LONGEST_MS / 3600e3 + " hours, so your mon has the page back.");
       return null;
     }
     if (this.until === "control" && Date.now() - Math.max(this.since, this.watched) > LEFT_MS) {
-      await this.finish("The user left the page.", false);
+      await this.finish("The user left the page.", false, "You were away, so your mon has the page back.");
       return null;
     }
+    const { laid_out } = this;
     await this.crop(tab.session, seen);
+    if (this.laid_out !== laid_out) {
+      return await this.look();
+    }
     return this.over ? null : await this.show(seen);
   }
 
@@ -313,16 +322,18 @@ export class Hand {
   private async crop(session: string, seen: Look): Promise<void> {
     this.natural ??= seen.view;
     const rect = (this.until === "marked" ? seen.marked : seen.need?.rect) ?? null;
-    this.wide ||= !this.narrow && rect !== null && rect.w + 2 * PAD > PHONE_VIEW.w;
-    const narrow = this.full || this.wide;
-    const view = narrow ? PHONE_VIEW : this.natural;
+    this.wide ||= this.laid_out === null && rect !== null && rect.w + 2 * PAD > PHONE_VIEW.w;
+    const whole = this.full || this.screen !== null;
+    const laid_out = this.screen ?? (this.full || this.wide ? PHONE_VIEW : null);
+    const view = laid_out ?? this.natural;
+    const as_before = Bun.deepEquals(laid_out, this.laid_out);
     const now = this.region;
-    const next = this.full || narrow !== this.narrow || (rect === null && now === null) ? { x: 0, y: 0, ...view } : rect === null ? now : region_for(rect, view);
+    const next = whole || !as_before || (rect === null && now === null) ? { x: 0, y: 0, ...view } : rect === null ? now : region_for(rect, view);
     if (next === null) {
       return;
     }
     const outside = now === null || next.x + PAD < now.x || next.y + PAD < now.y || next.x + next.w - PAD > now.x + now.w || next.y + next.h - PAD > now.y + now.h;
-    const fits = now !== null && (Bun.deepEquals(next, now) || (narrow === this.narrow && !this.full && !outside && area(now) <= 1.5 * area(next)));
+    const fits = now !== null && (Bun.deepEquals(next, now) || (as_before && !whole && !outside && area(now) <= 1.5 * area(next)));
     if (now !== null && (fits || Date.now() - this.cropped < CROP_MS)) {
       await this.catch_up(session, now, seen);
       return;
@@ -330,7 +341,7 @@ export class Hand {
     this.cropped = Date.now();
     await send(session, "Page.stopScreencast");
     cast(session, null);
-    [this.region, this.view, this.narrow, this.held] = [next, view, narrow, null];
+    [this.region, this.view, this.laid_out, this.held] = [next, view, laid_out, null];
     [this.scroll, this.cuts] = [seen.scroll, []];
     await this.draw(session, moved(next, seen.scroll));
     await Bun.sleep(LATE_MS);
@@ -454,24 +465,30 @@ export class Hand {
     }
     const kind = this.until === "need" ? seen.need?.kind : undefined;
     const site = URL.parse(seen.url)?.host ?? "";
+    const place = masked(site) || "a page with no address";
     const part = (at: number, size: number) => Math.round(Math.min(1, Math.max(0, at / size)) * 1000) / 1000;
     const spots = seen.fields.filter(({ rect: r }) => has(region, { x: r.x + r.w / 2, y: r.y + r.h / 2 })).slice(0, 50).map((f) => {
       const [x, y] = [part(f.rect.x - region.x, region.w), part(f.rect.y - region.y, region.h)];
       return { key: f.key, kind: f.kind, label: f.label, x, y, w: part(f.rect.w, region.w), h: part(f.rect.h, region.h), focused: f.focused, ...(f.fill === null ? {} : { fill: f.fill }) };
     });
     const can_save = seen.fields.some((f) => f.kind === "password" && Passwords.safe(f.origin));
+    const notes = [
+      // a phone's whole screen has none of the card's text
+      ...(this.again && !this.told_again && this.screen !== null ? [AGAIN] : []),
+      ...(this.run.lost && spots.length > 0 ? ["What you type now goes nowhere. Choose a field to go on."] : []),
+    ];
     const card: Card = {
       key: this.key, title: masked((this.until === "control" ? "You have " : kind === undefined ? "Needs you on " : TITLES[kind]) + site).slice(0, 200), waits: this.until !== "control", folded: false,
       blocks: [
-        { $: "text", text: masked(this.why) + (this.again ? "\n\nThe page was opened again, so what was typed before is gone." : "") },
+        { $: "text", text: masked(this.why) + (this.again ? "\n\n" + AGAIN : "") },
         ...(this.question === null ? [] : [
           { $: "text" as const, text: "The page " + (this.question.alert ? "says: " : "asks: ") + this.question.message },
-          { $: "buttons" as const, buttons: this.question.alert ? [{ action: "yes", label: "OK", look: "plain" as const }] : [{ action: "yes", label: "Yes", look: "plain" as const }, { action: "no", label: "No", look: "plain" as const }] },
+          { $: "buttons" as const, buttons: this.question.alert ? [{ action: "yes-" + this.question.no, label: "OK", look: "plain" as const }] : [{ action: "yes-" + this.question.no, label: "Yes", look: "plain" as const }, { action: "no-" + this.question.no, label: "No", look: "plain" as const }] },
         ]),
-        { $: "live", width: region.w, height: region.h, takes: ["tap", "drag", "scroll", ...(kind === "captcha" && spots.length === 0 && !this.full ? [] : ["text" as const, "key" as const])], spots, ...(this.run_seen === undefined ? {} : { run: this.run_seen }), ...(this.run.lost && spots.length > 0 ? { note: "What you type now goes nowhere. Choose a field to go on." } : {}) },
+        { $: "live", width: region.w, height: region.h, takes: ["tap", "drag", "scroll", ...(kind === "captcha" && spots.length === 0 && !this.full ? [] : ["text" as const, "key" as const])], spots, ...(this.run_seen === undefined ? {} : { run: this.run_seen }), ...(notes.length === 0 ? {} : { note: notes.join(" ") }), screen: { place: place.length > PLACE_MOST ? "…" + place.slice(1 - PLACE_MOST) : place, done: "back", ...(this.by_press === undefined ? {} : { press: this.by_press }) } },
         { $: "buttons", buttons: [
-          ...(can_save || this.save ? [{ action: "save", label: this.save ? "Password will be saved" : "Save password", look: "plain" as const }] : []),
-          ...(this.whole() ? [] : [{ action: "full", label: this.full ? "Show only this part" : "Open full page", look: "plain" as const }]),
+          ...(can_save || (this.save && this.screen === null) ? [{ action: "save", label: this.save ? "Password will be saved" : "Save password", look: "plain" as const }] : []),
+          ...(this.whole() || this.screen !== null ? [] : [{ action: "full", label: this.full ? "Show only this part" : "Open full page", look: "plain" as const }]),
           { action: "back", label: "Hand back", look: "plain" },
         ] },
       ],
@@ -487,6 +504,7 @@ export class Hand {
 
   starts_over(): void {
     this.settle();
+    this.told_again = false;
     this.field_by_run.clear();
     [this.run, this.user_at, this.run_seen, this.again, this.session, this.held, this.put.at] = [{ ...this.run, lost: true }, null, undefined, true, "", null, 0];
     this.seen === null || void this.show(this.seen);
@@ -497,15 +515,16 @@ export class Hand {
   }
 
   ask(message: string, alert: boolean, answer: (yes: boolean) => void): void {
-    this.question = { message: message.slice(0, 500), alert, answer };
+    this.question = { no: ++this.questions, message: message.slice(0, 500), alert, answer };
     this.put.at = 0;
     this.seen === null || void this.show(this.seen);
   }
 
   async act(action: string): Promise<void> {
     this.shows_dialogs &&= action !== "back";
-    if (this.question !== null && ["yes", "no", "back"].includes(action)) {
-      this.question.answer(action === "yes");
+    // a yes to the question before must not answer this one
+    if (this.question !== null && ["yes-" + this.question.no, "no-" + this.question.no, "back"].includes(action)) {
+      this.question.answer(action.startsWith("yes"));
       this.question = null;
     }
     await this.inputs;
@@ -524,6 +543,15 @@ export class Hand {
     }
     this.put.at = 0;
     remember();
+    this.wake();
+  }
+
+  async fills(size: Size): Promise<void> {
+    await this.inputs;
+    const turned = this.screen !== null && size !== null;
+    this.screen = size === null ? null : { w: Math.max(SCREEN_LEAST.w, size.width), h: Math.max(SCREEN_LEAST.h, size.height) };
+    this.cropped = 0;
+    this.url = turned ? this.url : "";
     this.wake();
   }
 
@@ -566,6 +594,7 @@ export class Hand {
 
   private does(): void {
     this.just_did = [...this.just_did, Date.now()].slice(-DID_KEPT);
+    this.told_again = true;
   }
 
   private async did(n: number, { input, goes_on }: Step): Promise<void> {
@@ -866,7 +895,7 @@ export class Hand {
     }
   }
 
-  async finish(what: string, gone: boolean): Promise<void> {
+  async finish(what: string, gone: boolean, says?: string): Promise<void> {
     const { owner, seen } = this;
     if (this.over || this.finishing) {
       return;
@@ -877,7 +906,7 @@ export class Hand {
       await look(tab).then((now) => now !== null && this.notice(now)).catch(() => {});
       frames_of(tab).forEach((frame) => void inside(frame, "wipe").catch(() => {}));
     }
-    await this.end();
+    await this.end(says);
     const saved = gone || this.whole() ? await this.keep() : "";
     void keep_signed_in().catch(() => {});
     const now = owner.tab === null ? "" : " The page is now at " + brief(seen?.url ?? "", URL_MOST) + ".";
@@ -889,7 +918,7 @@ export class Hand {
   }
 
   async taken(): Promise<void> {
-    await this.end();
+    await this.end("Your mon went on with the page.");
     this.seen?.need === null && await this.keep();
   }
 
@@ -906,7 +935,7 @@ export class Hand {
     return why === null ? " They saved the password for " + password.origin + ": sign_in fills it in from now on." : " The password couldn't be saved: " + why;
   }
 
-  async end(): Promise<void> {
+  async end(why?: string): Promise<void> {
     if (this.over) {
       return;
     }
@@ -921,7 +950,7 @@ export class Hand {
     remember();
     await this.lets_go();
     await this.leave();
-    await request({ $: "uncard", card: this.key });
+    await request({ $: "uncard", card: this.key, why });
     Watch.show(this.owner);
   }
 }

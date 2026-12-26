@@ -16,8 +16,11 @@ afterAll(async () => {
   await browser.close();
 });
 
+const PHONE: BrowserContextOptions = { viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true };
+const DESK: BrowserContextOptions = { viewport: { width: 1440, height: 900 }, isMobile: false };
+
 async function phone(k: Monland, mon = k.mon, more: BrowserContextOptions = {}): Promise<Page> {
-  const ctx = await browser.newContext({ ...more, viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true });
+  const ctx = await browser.newContext({ ...PHONE, ...more });
   await ctx.addCookies([{ name: "monland", value: k.cookie.slice("monland=".length), url: k.url }]);
   await ctx.addInitScript(() => ["monland.intro", "monland.welcomed"].forEach((x) => localStorage.setItem(x, "1")));
   const page = await ctx.newPage();
@@ -40,6 +43,11 @@ async function texts(k: Monland, mon = k.mon): Promise<string[]> {
   return (await chat(k, mon)).map((m) => m.text);
 }
 
+function on_phone(page: Page, title = / needs you on /) {
+  const small = page.getByRole("group", { name: title });
+  return { small, screen: page.getByRole("dialog"), show: async () => await small.getByRole("button", { name: "Open", exact: true }).tap() };
+}
+
 async function type(card: Locator, label: string, text: string): Promise<void> {
   const field = card.getByLabel(label, { exact: true });
   await field.tap();
@@ -53,9 +61,10 @@ test.concurrent("a mon reaches a sign-in, the user does it in the chat on a phon
   const page = await phone(k);
   await does(t + ": orders", ["open", { url: site.at + "/login" }], ["hand_over", { why: "Sign in to the shop, so I can look up your orders." }]);
   await k.tell(t + ": orders");
-  const card = page.getByRole("group", { name: "Sign in to " + new URL(site.at).host, exact: true });
+  const { small, screen: card, show } = on_phone(page, new RegExp(" needs you on " + new URL(site.at).host + "$"));
+  await small.getByText("Sign in to the shop, so I can look up your orders.").waitFor();
+  await show();
   await card.locator("img").waitFor();
-  await card.getByText("Sign in to the shop, so I can look up your orders.").waitFor();
   await card.getByRole("button", { name: "Save password" }).tap();
   await card.getByRole("button", { name: "Password will be saved" }).waitFor();
   await type(card, "Email", "ann@example.com");
@@ -83,7 +92,7 @@ test.concurrent("a mon reaches a sign-in, the user does it in the chat on a phon
   await site.stop();
 }, 60000);
 
-test.concurrent("a user on a phone opens the line of what the mon browses, takes control of the page, types in it and hands it back, and the mon is told that they filled it in, not with what", async () => {
+test.concurrent("a user on a phone opens the line of what the mon browses, takes control of the page, which fills the screen at once, types in it and hands it back, and the mon is told that they filled it in, not with what", async () => {
   const [k, site, t] = [await Monland.up(), pages(), tag()];
   await up(k);
   const page = await phone(k);
@@ -97,11 +106,15 @@ test.concurrent("a user on a phone opens the line of what the mon browses, takes
   await watched.locator("img").waitFor();
   expect(await watched.getByRole("textbox").count()).toBe(0);
   await watched.getByRole("button", { name: "Take control" }).tap();
-  const card = page.getByRole("group", { name: "You have " + host, exact: true });
+  const { small, screen: card, show } = on_phone(page, new RegExp("^You have " + host + "$"));
   await card.locator("img").waitFor();
   await line.waitFor({ state: "detached" });
   await type(card, "Name", "Ann Example");
-  await card.getByRole("button", { name: "Hand back" }).tap();
+  await card.getByRole("button", { name: "Close" }).tap();
+  await card.waitFor({ state: "detached" });
+  await small.waitFor();
+  await show();
+  await card.getByRole("button", { name: "Done", exact: true }).tap();
   await card.waitFor({ state: "detached" });
   await line.waitFor();
   await does(t + ": go on", ["read", {}]);
@@ -126,7 +139,7 @@ test.concurrent("the built program's browser works for two mons at once, and an 
   await until("the other mon's page", async () => (await texts(k, other)).some((text) => text.includes("Home in a new tab")));
 
   const name = { name: "Sign in to " + new URL(site.at).host, exact: true };
-  const screens = (await Promise.all([phone(k), phone(k)])).map((page) => page.getByRole("group", name));
+  const screens = (await Promise.all([phone(k, k.mon, DESK), phone(k, k.mon, DESK)])).map((page) => page.getByRole("group", name));
   await Promise.all(screens.map((card) => card.locator("img").waitFor()));
   await screens[0].getByRole("button", { name: "Save password" }).tap();
   await screens[1].getByRole("button", { name: "Password will be saved" }).waitFor();
@@ -156,6 +169,7 @@ async function handed(k: Monland, url: string): Promise<Locator> {
   await does(t, ["open", { url }], ["hand_over", { why: "Join, please." }]);
   await k.tell(t);
   const page = await phone(k);
+  await on_phone(page).show();
   const live = page.getByRole("group", { name: "live" });
   await live.locator("img").waitFor();
   await live.locator("input").first().waitFor();
@@ -173,7 +187,7 @@ for (const boxes of Object.keys(BOXES)) {
       await live.page().keyboard.press("Enter");
       await until("the form sent", () => site.did.length > 0);
       expect([from, keeps, site.did.splice(0)]).toEqual([from, keeps, [text.replace("Ann", "Ann ").replace("419283", "419283 ")]]);
-      await live.page().getByRole("button", { name: "Hand back" }).tap();
+      await live.page().getByRole("button", { name: "Done", exact: true }).tap();
       await live.waitFor({ state: "detached" });
     }
     await k.kill();
@@ -223,7 +237,7 @@ test.concurrent("a page is told the languages and time zone of the device the us
 test.concurrent("the picture is of what the page shows where it is scrolled to, a form far down it and then the whole page as the user scrolls on", async () => {
   const [k, site, t] = [await Monland.up(), pages(), tag()];
   await up(k);
-  const page = await phone(k);
+  const page = await phone(k, k.mon, DESK);
   await does(t, ["open", { url: site.at + "/low" }], ["hand_over", { why: "Sign in." }]);
   await k.tell(t);
   const live = page.getByRole("group", { name: "live" });
@@ -239,9 +253,334 @@ test.concurrent("the picture is of what the page shows where it is scrolled to, 
   await until("the page around it", async () => await colour(0.03) === "red" && await colour(0.95) === "green");
   await live.hover();
   for (let n = 0; n < 5; n++) {
-    await page.mouse.wheel(0, 200);
+    await page.mouse.wheel(0, 400);
   }
   await until("what is below", async () => await colour(0.03) === "blue" && await colour(0.95) === "blue");
   await k.kill();
   await site.stop();
 });
+
+test.concurrent("a phone's card and bar name the site the page is really on, as it goes to a sign-in window of another site and back, and the user does all of it on the whole screen", async () => {
+  const [k, site, t] = [await Monland.up(), pages(), tag()];
+  await up(k);
+  const page = await phone(k);
+  await does(t, ["open", { url: site.at + "/fits" }], ["hand_over", { why: "Sign in, please." }]);
+  await k.tell(t);
+  const host = new URL(site.at).host;
+  const other = host.replace("127.0.0.1", "localhost");
+  const { small, screen, show } = on_phone(page);
+  await small.getByText("needs you on " + host).waitFor();
+  expect(await screen.count()).toBe(0);
+  await show();
+  await screen.getByRole("heading", { name: host }).waitFor();
+  const live = page.getByRole("group", { name: "live" });
+  const under_bar = async () => 844 - ((await screen.locator("header").boundingBox())?.height ?? 0);
+  await until("the page as large as the screen under the bar", async () => site.did.includes("390x" + await under_bar()) && (await live.boundingBox())?.height === await under_bar());
+  await live.tap({ position: { x: 100, y: 45 } });
+  await screen.getByRole("heading", { name: other }).waitFor();
+  await screen.getByRole("button", { name: "Close" }).tap();
+  await small.getByText("needs you on " + other).waitFor();
+  await show();
+  await type(screen, "Email", "ann@example.com");
+  await type(screen, "Password", "sesame-9");
+  await screen.getByLabel("Password", { exact: true }).press("Enter");
+  await until("the sign-in", () => site.did.includes("ann@example.com\tsesame-9"));
+  await screen.getByRole("heading", { name: host }).waitFor();
+  await k.kill();
+  await site.stop();
+}, 60000);
+
+test.concurrent("a page on a phone's whole screen as Monland starts again is there again by itself, not another page of the same chat, and the user goes on in it", async () => {
+  const [k, site, t] = [await Monland.up(), pages(), tag()];
+  await up(k);
+  const page = await phone(k);
+  const { screen, show } = on_phone(page);
+  await does(t + ": one", ["open", { url: site.at + "/listens" }], ["hand_over", { why: "Look at this, please." }]);
+  await k.tell(t + ": one");
+  await show();
+  await screen.getByRole("button", { name: "Done", exact: true }).tap();
+  await screen.waitFor({ state: "detached" });
+  await does(t + ": two", ["open", { url: site.at + "/login" }], ["hand_over", { why: "Sign in, please." }]);
+  await k.tell(t + ": two");
+  await show();
+  await screen.locator("img").waitFor();
+  const open = page.url();
+  await type(screen, "Email", "ann@example.com");
+  await page.setViewportSize({ width: 390, height: 460 });
+  await Bun.sleep(500);
+
+  await k.kill("SIGTERM");
+  await k.start();
+  // the keyboard goes with the field it was open for
+  await until("no field", () => page.evaluate(() => !(document.activeElement instanceof HTMLInputElement)));
+  await page.setViewportSize({ width: 390, height: 844 });
+  const told = screen.getByRole("status").filter({ hasText: "The page was opened again, so what was typed before is gone." });
+  await told.waitFor();
+  expect(await told.evaluate((el) => {
+    const { left, right, top, bottom } = el.getBoundingClientRect();
+    return left >= 0 && top >= 0 && right <= innerWidth && bottom <= innerHeight;
+  })).toBe(true);
+  await screen.locator("img").waitFor();
+  expect(page.url()).toBe(open);
+  await type(screen, "Email", "bo@example.com");
+  await told.waitFor({ state: "detached" });
+  await type(screen, "Password", "after a restart");
+  await screen.getByLabel("Password", { exact: true }).press("Enter");
+  await until("the sign-in", () => site.did.includes("bo@example.com\tafter a restart"));
+  await screen.waitFor({ state: "detached" });
+  await k.kill();
+  await site.stop();
+}, 60000);
+
+function tells(body: string) {
+  const [did, asked]: [string[], string[]] = [[], []];
+  const site = Bun.serve({
+    port: 0, hostname: "127.0.0.1", idleTimeout: 60,
+    async fetch(req) {
+      const { pathname, searchParams } = new URL(req.url);
+      asked.push(pathname);
+      if (pathname === "/slow") {
+        await Bun.sleep(12000);
+      }
+      if (pathname === "/did") {
+        did.push(searchParams.get("x") ?? "");
+        return new Response();
+      }
+      return new Response("<!doctype html><meta name=viewport content='width=device-width'><style>body{margin:0}button{display:block;width:100%;height:50px}input{display:block;height:44px;margin:40px 24px}</style>" + body + "<script>const tell=(x)=>fetch('/did?x='+encodeURIComponent(x),{keepalive:true});const size=()=>tell('size '+innerWidth);size();addEventListener('resize',size);addEventListener('input',(e)=>tell('typed '+e.target.value));addEventListener('click',(e)=>e.target.tagName==='BUTTON'&&tell('pressed'))</script>", { headers: { "content-type": "text/html" } });
+    },
+  });
+  return { did, asked, at: "http://127.0.0.1:" + site.port, stop: async () => await site.stop(true) };
+}
+
+const EMAIL = "<input aria-label=Email>";
+
+async function given(url: string, as: BrowserContextOptions = {}) {
+  const [k, t] = [await Monland.up(), tag()];
+  await up(k);
+  await does(t, ["open", { url }], ["hand_over", { why: "Go on here, please." }]);
+  await k.tell(t);
+  const page = await phone(k, k.mon, as);
+  return { k, page, ...on_phone(page) };
+}
+
+test.concurrent("Done waits for the last letters on a slow link and hands the page back with them, though the user closes the screen meanwhile", async () => {
+  const site = tells(EMAIL);
+  const { k, page, small, screen, show } = await given(site.at);
+  const { promise: closed, resolve: close } = Promise.withResolvers<undefined>();
+  await page.route("**/input", async (route) => {
+    await closed;
+    await route.continue();
+  });
+  await show();
+  await type(screen, "Email", "ann@example.com");
+  await screen.getByRole("button", { name: "Done", exact: true }).tap();
+  await screen.getByRole("button", { name: "Close", exact: true }).tap();
+  await screen.waitFor({ state: "detached" });
+  close(undefined);
+  await small.waitFor({ state: "detached" });
+  await until("the mon told", async () => (await texts(k)).some((text) => text.includes("handed the page back")));
+  expect(site.did.filter((x) => x.startsWith("typed ")).at(-1)).toBe("typed ann@example.com");
+  expect(await page.getByText("may not have reached the page").count()).toBe(0);
+  await k.kill();
+  await site.stop();
+}, 60000);
+
+test.concurrent("a tablet's keyboard, which makes the view as low as a phone's, leaves the page in the chat and the user typing in it, where a phone on its side has the small card", async () => {
+  const site = tells(EMAIL);
+  const { k, page } = await given(site.at, { viewport: { width: 1024, height: 768 } });
+  const live = page.getByRole("group", { name: "live" });
+  await live.locator("img").waitFor();
+  await type(live, "Email", "abc");
+  const cdp = await page.context().newCDPSession(page);
+  await cdp.send("Emulation.setDeviceMetricsOverride", { width: 1024, height: 400, screenWidth: 1024, screenHeight: 768, deviceScaleFactor: 2, mobile: true });
+  await until("the lower view", () => page.evaluate(() => innerHeight === 400));
+  await Bun.sleep(500);
+  await page.keyboard.type("def");
+  await until("all of it", () => site.did.includes("typed abcdef"));
+  expect([await live.count(), await page.getByRole("button", { name: "Open", exact: true }).count()]).toEqual([1, 0]);
+  const turned = await phone(k, k.mon, { viewport: { width: 844, height: 390 }, screen: { width: 844, height: 390 } });
+  await turned.getByRole("button", { name: "Open", exact: true }).waitFor();
+  await k.kill();
+  await site.stop();
+}, 60000);
+
+test.concurrent("a page on a phone's whole screen has the phone's width again after a restart so quick that the phone never saw it gone", async () => {
+  const site = tells(EMAIL);
+  const { k, page, screen, show } = await given(site.at);
+  // the phone hears of the restart only once the card is there again
+  let through = true;
+  let again: () => void = () => {};
+  await page.routeWebSocket("**/*", (ws) => {
+    const go = () => {
+      ws.connectToServer();
+    };
+    through ? go() : (again = go);
+  });
+  await page.reload();
+  await show();
+  await screen.locator("img").waitFor();
+  const widths = () => site.did.filter((x) => x.startsWith("size "));
+  await until("the phone's width", () => widths().at(-1) === "size 390");
+  through = false;
+  const before = widths().length;
+  await k.kill();
+  await k.start();
+  await until("the page again", () => widths().length > before);
+  await Bun.sleep(1500);
+  expect(await screen.count()).toBe(1);
+  through = true;
+  again();
+  await until("the phone's width again", () => widths().at(-1) === "size 390" && widths().length > before + 1);
+  await Bun.sleep(1000);
+  expect([widths().at(-1), await screen.getByRole("button", { name: "Open full page" }).count()]).toEqual(["size 390", 0]);
+  await k.kill();
+  await site.stop();
+}, 60000);
+
+// how long after what finds came the last finger came down: a busy computer
+// can make the second tap of a double tap a tap of its own
+async function lateness(page: Page, finds: string): Promise<() => Promise<number>> {
+  await page.evaluate((finds) => {
+    let came = 0;
+    const look = () => {
+      came = document.querySelector(finds) === null ? 0 : came || performance.now();
+    };
+    new MutationObserver(look).observe(document.body, { childList: true, subtree: true });
+    addEventListener("pointerdown", () => (document.body.dataset.late = String(came === 0 ? 0 : performance.now() - came)), true);
+  }, finds);
+  return async () => Number(await page.locator("body").getAttribute("data-late"));
+}
+
+const QUICK_MS = 550;
+
+async function box_of(what: Locator): Promise<{ x: number; y: number; width: number; height: number }> {
+  return await what.boundingBox({ timeout: 1000 }).catch(() => null) ?? { x: 0, y: 0, width: 0, height: 0 };
+}
+
+test.concurrent("the second of two quick taps on Open presses nothing on the page that has come, and a tap after them does", async () => {
+  const site = tells("<button>Buy</button>".repeat(30));
+  const { k, page, small, screen } = await given(site.at);
+  const button = small.getByRole("button", { name: "Open", exact: true });
+  const late = await lateness(page, "[role=dialog] img");
+  let tap = async () => {};
+  for (let quick = false; !quick;) {
+    let at = await button.boundingBox();
+    await until("Open stands still", async () => {
+      const was = at;
+      await Bun.sleep(300);
+      at = await button.boundingBox();
+      return at !== null && Bun.deepEquals(at, was);
+    });
+    const { x, y, width, height } = at ?? { x: 0, y: 0, width: 0, height: 0 };
+    tap = async () => await page.touchscreen.tap(x + width / 2, y + height / 2);
+    await tap();
+    await screen.locator("img").waitFor();
+    await tap();
+    quick = await late() < QUICK_MS;
+    await Bun.sleep(1200);
+    if (!quick) {
+      await screen.getByRole("button", { name: "Close", exact: true }).tap();
+      await screen.waitFor({ state: "detached" });
+      site.did.length = 0;
+    }
+  }
+  expect(site.did.filter((did) => did === "pressed")).toEqual([]);
+  await tap();
+  await until("the press", () => site.did.includes("pressed"));
+  await k.kill();
+  await site.stop();
+}, 60000);
+
+test.concurrent("a user who takes control while the mon waits for a slow page has it on the whole screen once it has come", async () => {
+  const site = tells(EMAIL);
+  const [k, t] = [await Monland.up(), tag()];
+  await up(k);
+  const page = await phone(k);
+  await does(t + ": one", ["open", { url: site.at }]);
+  await k.tell(t + ": one");
+  const host = new URL(site.at).host;
+  await page.getByRole("button", { name: "Browsing " + host }).tap();
+  const control = page.getByRole("group", { name: "Browsing " + host, exact: true }).getByRole("button", { name: "Take control" });
+  await control.waitFor();
+  await does(t + ": two", ["open", { url: site.at + "/slow" }]);
+  await k.tell(t + ": two");
+  await until("the slow page asked for", () => site.asked.includes("/slow"));
+  await control.tap();
+  const { screen } = on_phone(page);
+  await screen.locator("img").waitFor({ timeout: 30000 });
+  await type(screen, "Email", "ann");
+  await until("it in the page", () => site.did.includes("typed ann"));
+  await k.kill();
+  await site.stop();
+}, 60000);
+
+test.concurrent("the second of two quick taps on a page's button gives no answer to the question that comes under the finger, however far apart a double tap's are, and one on purpose does", async () => {
+  const site = tells("<button>Look</button><button onclick=\"tell('answer ' + confirm('Pay 5 euro now?'))\">Buy</button>");
+  const { k, page, screen, show } = await given(site.at);
+  await show();
+  await screen.locator("img").waitFor();
+  const [yes, no] = ["Yes", "No"].map((name) => screen.getByRole("button", { name, exact: true }));
+  const answers = () => site.did.filter((did) => did.startsWith("answer "));
+  const late = await lateness(page, "[role=dialog] form button");
+  const at = { x: 40, y: 115 };
+  const tap = async () => await page.touchscreen.tap(at.x, at.y);
+  for (const gap of [100, 300, 600]) {
+    for (let quick = false; !quick;) {
+      await Bun.sleep(1000);
+      site.did.length = 0;
+      await tap();
+      await Bun.sleep(gap);
+      await tap();
+      await until("the question", async () => await yes.count() + answers().length > 0);
+      quick = await late() < QUICK_MS;
+      await Bun.sleep(1000);
+      quick && expect([gap, answers(), await screen.count()]).toEqual([gap, [], 1]);
+      const { x, y, width, height } = await box_of(yes);
+      quick && expect(x < at.x && at.x < x + width && y < at.y && at.y < y + height).toBe(true);
+      if (quick && gap === 600) {
+        await tap();
+        await until("a yes on purpose", () => answers().includes("answer true"));
+      }
+      // two taps on the page before its question shows make it ask twice
+      await until("no question left", async () => {
+        await no.count() > 0 && await no.tap();
+        await Bun.sleep(700);
+        return site.did.includes("pressed") && await no.count() === 0;
+      });
+      quick && gap < 600 && expect(answers()).not.toContain("answer true");
+    }
+  }
+  await k.kill();
+  await site.stop();
+}, 60000);
+
+test.concurrent("a double tap on Yes answers one question of a page that asks the same twice, and a tap after it the other", async () => {
+  const site = tells("<button>Look</button><button onclick=\"for (const _ of [1, 2]) tell('answer ' + confirm('Pay 5 euro now?'))\">Buy</button>");
+  const { k, page, screen, show } = await given(site.at);
+  await show();
+  await screen.locator("img").waitFor();
+  const yes = screen.getByRole("button", { name: "Yes", exact: true });
+  const answers = () => site.did.filter((did) => did === "answer true").length;
+  for (let quick = false; !quick;) {
+    await Bun.sleep(1000);
+    site.did.length = 0;
+    await page.touchscreen.tap(40, 115);
+    await yes.waitFor();
+    await Bun.sleep(1000);
+    const from = Date.now();
+    await page.touchscreen.tap(40, 115);
+    await Bun.sleep(200);
+    await page.touchscreen.tap(40, 115);
+    quick = Date.now() - from < QUICK_MS;
+    await Bun.sleep(1000);
+    quick && expect([answers(), await yes.count()]).toEqual([1, 1]);
+    await until("both answered", async () => {
+      await yes.count() > 0 && await page.touchscreen.tap(40, 115);
+      await Bun.sleep(700);
+      return site.did.includes("pressed");
+    });
+  }
+  expect(answers()).toBe(2);
+  await k.kill();
+  await site.stop();
+}, 60000);

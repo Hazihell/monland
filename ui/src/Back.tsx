@@ -1,6 +1,6 @@
 import { CaretLeftIcon } from "@phosphor-icons/react";
 import { useCanGoBack, useNavigate, useRouter, useSearch } from "@tanstack/react-router";
-import { useCallback, useEffect, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, type ReactNode } from "react";
 import { Button } from "./kit/kit.ts";
 
 // an iPhone's home-screen app has no back gesture of its own: a swipe from
@@ -48,31 +48,64 @@ export function useBack(to: string): () => void {
 
 // what opens over a chat as a step in its history, so the phone's back
 // closes it
-type Steps = { about?: 1; knobs?: 1 };
+type Steps = { about?: 1; knobs?: 1; card?: string };
+
+const CARD = /^[a-z][a-z0-9-]*\/[\w-]+$/;
 
 export function steps_of(s: Record<string, unknown>): Steps {
   const on = (step: keyof Steps) => s[step] === 1 || s[step] === "1";
-  return { ...(on("about") ? { about: 1 } : {}), ...(on("knobs") ? { knobs: 1 } : {}) };
+  return { ...(on("about") ? { about: 1 } : {}), ...(on("knobs") ? { knobs: 1 } : {}), ...(typeof s.card === "string" && CARD.test(s.card) ? { card: s.card } : {}) };
 }
 
-export function useStep(mon: string, step: keyof Steps): [boolean, () => void, () => void] {
-  const open = useSearch({ strict: false, select: (s: Steps) => s[step] === 1 });
+function useHide(mon: string): () => void {
   const navigate = useNavigate();
   const router = useRouter();
-  const show_it = useCallback(() => void navigate({ to: "/m/$mon", params: { mon }, search: step === "about" ? { about: 1 } : { knobs: 1 } }), [navigate, mon, step]);
-  const hide = useCallback(() => {
+  return useCallback(() => {
     if ((router.history.location.state as { __TSR_index?: number }).__TSR_index !== 0) {
       router.history.back();
     } else {
       void navigate({ to: "/m/$mon", params: { mon }, search: {}, replace: true });
     }
   }, [router, navigate, mon]);
-  return [open, show_it, hide];
+}
+
+export function useStep(mon: string, step: "about" | "knobs"): [boolean, () => void, () => void] {
+  const open = useSearch({ strict: false, select: (s: Steps) => s[step] === 1 });
+  const navigate = useNavigate();
+  const show_it = useCallback(() => void navigate({ to: "/m/$mon", params: { mon }, search: step === "about" ? { about: 1 } : { knobs: 1 } }), [navigate, mon, step]);
+  return [open, show_it, useHide(mon)];
+}
+
+export type CardStep = { open: string | undefined; show: (card: string) => void; hide: (card: string) => void };
+
+export function useCardStep(mon: string): CardStep {
+  const open = useSearch({ strict: false, select: (s: Steps) => s.card });
+  const navigate = useNavigate();
+  const hide = useHide(mon);
+  // going back takes a moment, and twice would leave the chat
+  const to_leave = useRef(open);
+  useEffect(() => {
+    to_leave.current = open;
+  }, [open]);
+  return {
+    open,
+    show: useCallback((card) => void navigate({ to: "/m/$mon", params: { mon }, search: { card } }), [navigate, mon]),
+    hide: useCallback((card) => {
+      if (to_leave.current === card) {
+        to_leave.current = undefined;
+        hide();
+      }
+    }, [hide]),
+  };
 }
 
 export function Back({ to, label }: { to: string; label: string }): ReactNode {
   const back = useBack(to);
   return <Button variant="outline" size="icon-lg" className={to === "/" ? "back in-[.split]:hidden" : undefined} aria-label={label} onClick={back}><CaretLeftIcon weight="bold" className="size-5" /></Button>;
+}
+
+export function from_edge(x: number): boolean {
+  return IOS_APP && x <= EDGE;
 }
 
 // the page follows a finger dragged from the left edge, and leaves past a
