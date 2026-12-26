@@ -197,7 +197,7 @@ export namespace Submons {
         if (until !== null && until > Date.now()) {
           stand_in(s.id, until, extra);
         }
-      } else if (s.status === "stopped" && Holders.alive(holder(s))) {
+      } else if (stopping(s)) {
         Holders.stop(holder(s));
       }
       if (s.status !== "running") {
@@ -222,6 +222,12 @@ export namespace Submons {
         release(id);
       }
     };
+  }
+
+  // whether a stopped submon's holder, or what it started, may still work in
+  // its worktree; the holder of a run that ended has only its own end left
+  function stopping(s: Submon): boolean {
+    return s.status === "stopped" && Holders.alive(holder(s));
   }
 
   // a live submon's holder, to link to
@@ -678,7 +684,7 @@ export namespace Submons {
     if (floor !== null) {
       return { why: floor };
     }
-    if (!live && Holders.alive(holder(s))) {
+    if (stopping(s)) {
       return { why: STOPPING };
     }
     const fresh = Submon.say({ id: key, submon: id, text, mode, at: Date.now() });
@@ -709,7 +715,7 @@ export namespace Submons {
     if (s.status === "done" || s.status === "running") {
       return Submon.label(s) + " is " + s.status + ": nothing to resume.";
     }
-    if (Holders.alive(holder(s))) {
+    if (stopping(s)) {
       return STOPPING;
     }
     const run = Submon.again(id, null);

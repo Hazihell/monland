@@ -806,14 +806,15 @@ export function reap(): void {
 
 const BOOT = read("/proc/sys/kernel/random/boot_id")?.trim() ?? "";
 
-// when a process that runs, not a zombie, started, in ticks since which boot:
-// with its id that names it alone, and from its first moment, unlike its
-// mark (mark_of); null: none runs
+// when a process that runs started, in ticks since which boot: with its id that
+// names it alone, and from its first moment, unlike its mark (mark_of); null:
+// none runs (a zombie doesn't, nor one ending, whose memory is gone)
 function birth_of(pid: number): string | null {
   const stat = read("/proc/" + pid + "/stat");
-  // the fields after the name: state is the 3rd of stat's, the start the 22nd
+  // the fields after the name: state is the 3rd of stat's, the start the 22nd,
+  // the memory's size the 23rd
   const f = stat?.slice(stat.lastIndexOf(")") + 2).split(" ") ?? ["Z"];
-  return f[0] === "Z" ? null : f[19] + " " + BOOT;
+  return f[0] === "Z" || f[20] === "0" ? null : f[19] + " " + BOOT;
 }
 
 // the detached unit a process that runs is of (so not one that took the id
