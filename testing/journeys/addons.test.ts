@@ -905,6 +905,76 @@ test.concurrent("a card opened again shows no picture until the app knows it, do
   await k.kill();
 });
 
+test.concurrent("a card that is gone for a moment as Monland restarts says once it is back, under another key too, that what is typed goes nowhere, until the user goes to a field or elsewhere", async () => {
+  const { k, page, show, field, typed } = await fielded(DESK);
+  await show("none", ["Name"]);
+  await field("Name").click();
+  const live = page.getByRole("group", { name: "Page, live" });
+  const restart = async (key: string) => {
+    await k.kill();
+    await k.start();
+    await live.waitFor({ state: "detached" });
+    const spots: Spots = [{ key: "Name", kind: "text", label: "Name", x: 0.1, y: 0.1, w: 0.5, h: 0.2, focused: true }];
+    await shows(k, "viewer", { key, title: "Page", blocks: [{ $: "live", width: 400, height: 300, takes: ["tap", "text"], spots }] });
+    await live.locator("img").waitFor();
+  };
+  await restart("c");
+  await page.getByText(NOWHERE).waitFor();
+  await page.keyboard.type("b");
+  await field("Name").click();
+  await page.getByText(NOWHERE).waitFor({ state: "detached" });
+  await page.keyboard.type("c");
+  expect(await typed(1)).toEqual(["c in Name"]);
+  await restart("d");
+  await page.getByText(NOWHERE).waitFor();
+  await page.getByRole("textbox", { name: "Message Monland" }).click();
+  await page.getByText(NOWHERE).waitFor({ state: "detached" });
+  await k.kill();
+}, 60000);
+
+test.concurrent("a card opened again whose picture doesn't come says that, and only once it has come to choose a field", async () => {
+  const { k, page, show, field } = await fielded(DESK);
+  await show("none", ["Name"]);
+  await field("Name").click();
+  let fails = true;
+  await page.route("**/picture*", (route) => (fails ? route.abort() : route.continue()));
+  await page.context().setOffline(true);
+  await k.kill();
+  await k.start();
+  const spots: Spots = [{ key: "Name", kind: "text", label: "Name", x: 0.1, y: 0.1, w: 0.5, h: 0.2, focused: true }];
+  await shows(k, "viewer", { title: "Page", blocks: [{ $: "text", text: "opened again" }, { $: "live", width: 400, height: 300, takes: ["tap", "text"], spots }] });
+  await until("the card again", async () => (await k.state()).cards.length === 1);
+  await page.context().setOffline(false);
+  await page.getByText("opened again", { exact: true }).waitFor();
+  await page.getByText("The picture doesn't come. Trying again…").waitFor();
+  expect(await page.getByText(NOWHERE).count()).toBe(0);
+  fails = false;
+  await page.getByText(NOWHERE).waitFor();
+  expect(await page.getByRole("group", { name: "Page, live" }).locator("img").count()).toBe(1);
+  await k.kill();
+});
+
+test.concurrent("a tap before the picture has come on a card that takes no typing says nothing of typing", async () => {
+  const { k, page } = await fielded(DESK);
+  const { promise: link, resolve: back } = Promise.withResolvers<undefined>();
+  await page.route("**/picture*", async (route) => {
+    await link;
+    await route.continue();
+  });
+  await shows(k, "viewer", { title: "Page", blocks: [{ $: "live", width: 400, height: 300, takes: ["tap"], spots: [] }] });
+  const live = page.getByRole("group", { name: "Page, live" });
+  await live.click();
+  expect(await live.locator("img").count()).toBe(0);
+  await Bun.sleep(300);
+  expect(await page.getByText(NOWHERE).count()).toBe(0);
+  back(undefined);
+  await live.locator("img").waitFor();
+  await live.click();
+  await until("the tap", () => did(k, "viewer").length === 1);
+  expect(await page.getByText(NOWHERE).count()).toBe(0);
+  await k.kill();
+});
+
 test.concurrent("a tap on a card opened again that has no picture yet chooses no field, and it says so until the user goes to one", async () => {
   const { k, page, show, field } = await fielded(DESK);
   await show("none", ["Name"]);

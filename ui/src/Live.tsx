@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type CSSProperties, type FocusEvent, type KeyboardEvent, type PointerEvent, type ReactNode, type RefObject } from "react";
+import { useEffect, useRef, useState, type CSSProperties, type FocusEvent, type KeyboardEvent, type PointerEvent, type ReactNode, type RefObject, type SetStateAction } from "react";
 import { cn } from "cn";
 import { text_of } from "../../lib/json.ts";
 import { post } from "../../lib/post.ts";
@@ -321,10 +321,17 @@ function beside(spot: Spot | undefined, height: number): CSSProperties | null {
   return spot.h * height >= 3 * NOTE_ROOM ? { top: "0.5rem" } : null;
 }
 
+// typed_in: the live picture the user is in; in_field: false once they tapped
+// it before it had come. cut_off: it is gone, and they went nowhere since
+export type TypedIn = {
+  typed_in     : { opening: number; in_field: boolean } | null;
+  cut_off      : boolean;
+  set_typed_in : (to: SetStateAction<TypedIn["typed_in"]>) => void;
+};
+
 // made anew each time its card is opened again: what is typed then goes to no
-// field until the user goes to one. typed_in: the opening they last typed in,
-// 0 once they tapped where no picture is yet
-export function Live({ at, opening, title, block, sent, typed_in, set_typed_in }: { at: string; opening: number; title: string; block: Block; sent: RefObject<Promise<boolean>>; typed_in: number | null; set_typed_in: (opening: number | null) => void }): ReactNode {
+// field until the user goes to one
+export function Live({ at, opening, title, block, sent, typed_in, cut_off, set_typed_in }: { at: string; opening: number; title: string; block: Block; sent: RefObject<Promise<boolean>> } & TypedIn): ReactNode {
   const [box, setBox] = useState<HTMLDivElement | null>(null);
   const { frame, lost } = useFrame(at, opening, useSeen(box));
   const [late, setLate] = useState(false);
@@ -365,8 +372,10 @@ export function Live({ at, opening, title, block, sent, typed_in, set_typed_in }
   const spots = keyboard_at === null || block.spots.some((s) => s.key === keyboard_at.key) ? block.spots : [keyboard_at, ...block.spots];
   const next = block.spots.find((s) => s.key === page_at);
   const ringed = keyboard_at === null ? undefined : next;
-  const nowhere = typed_in !== null && (typed_in !== opening || frame === null);
-  const says = nowhere ? "What you type now goes nowhere. Choose a field to go on." : late ? "Waiting… What you typed is kept." : lost ? "The picture doesn't come. Trying again…" : block.note;
+  const [came_after] = useState(cut_off);
+  const nowhere = takes("text") && (typed_in?.opening === opening ? !typed_in.in_field || frame === null : came_after && cut_off);
+  const no_picture = lost ? "The picture doesn't come. Trying again…" : undefined;
+  const says = (frame === null ? no_picture : undefined) ?? (nowhere ? "What you type now goes nowhere. Choose a field to go on." : late ? "Waiting… What you typed is kept." : no_picture ?? block.note);
   const place_of_note = beside(ringed, box?.clientHeight ?? block.height);
   const told = says === undefined ? null : <p role="status" className={cn("pointer-events-none mx-auto w-fit rounded-md bg-background/90 px-2 py-1 text-center text-sm shadow-sm", place_of_note !== null && "absolute inset-x-2")} style={place_of_note ?? undefined}>{says}</p>;
 
@@ -511,7 +520,12 @@ export function Live({ at, opening, title, block, sent, typed_in, set_typed_in }
   });
 
   return (
-    <div className="grid gap-3" onPointerDown={() => frame === null && set_typed_in(0)} onFocus={() => set_typed_in(opening)} onBlur={(ev) => frame !== null && ev.target !== document.activeElement && set_typed_in(null)}>
+    <div
+      className="grid gap-3"
+      onPointerDown={() => frame === null && takes("text") && set_typed_in({ opening, in_field: false })}
+      onFocus={() => set_typed_in({ opening, in_field: true })}
+      onBlur={(ev) => frame !== null && ev.target !== document.activeElement && set_typed_in((was) => (was?.opening === opening ? null : was))}
+    >
       <div
         ref={setBox}
         role="group"
