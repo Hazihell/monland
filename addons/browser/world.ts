@@ -17,7 +17,7 @@ type Scan = {
   url: string; origin: string; title: string; status: number; loaded: boolean; busy: boolean; view: { w: number; h: number }; scroll: Point; fields: Field[]; typed: Typed[];
   needs: Array<{ kind: Kind; rect: Rect }>;
   captcha_solved: boolean; hints: boolean;
-  marked: Rect | null; moved_at: number;
+  marked: Rect | null; moved_at: number; asks: string[]; reloaded: boolean;
 };
 
 export type Focus = { key: string; since: number; asks_since: number; rect: Rect; room: number; field: boolean; inert: boolean };
@@ -39,7 +39,8 @@ export type World = {
   take_hover: () => boolean;
   watch: (ms: number) => void;
   mark: (x: number, y: number) => boolean;
-  show: (again: boolean) => void;
+  show: () => void;
+  center: (asks: string[] | null) => void;
   grip: (node: Node, in_captcha: boolean) => { drags: boolean; ground: number };
   aim: (key: string) => boolean;
   typed_in: (by: Who) => Focus | null;
@@ -121,7 +122,8 @@ function injected(): World {
   let scanned_at = 0;
   let [looked_at, looked_before, look_took] = [0, 0, 0];
   let group: Element | null = null;
-  let brought: { need: Element; asked_at: number } | null = null;
+  let captchas: Element[] = [];
+  let marked_at: Element | null = null;
   let rows = new Set<Element>();
   let row = new Set<Element>();
   let codes: Element[] = [];
@@ -136,6 +138,7 @@ function injected(): World {
     const { width, height } = el.getBoundingClientRect();
     return width >= 120 && height >= 40;
   };
+  const area = (el: Element): number => el.getBoundingClientRect().width * el.getBoundingClientRect().height;
   const rect = ({ x, y, width, height }: DOMRect): Rect => ({ x, y, w: width, h: height });
   const up = (el: Element): Element | null => el.parentElement ?? (el.getRootNode() instanceof ShadowRoot ? (el.getRootNode() as ShadowRoot).host : null);
   const holds = (outer: Element, inner: Element | null): boolean => {
@@ -319,6 +322,18 @@ function injected(): World {
     return el.autocomplete.includes("one-time-code") || (says_code(names) && !NO_CODE.test(names));
   };
   const is_code = (el: Element, among: number): boolean => named_for_code(el) || (takes_code(el) && is_box(el) && among >= BOXES);
+
+  // a page may draw the same field anew at any time
+  const asking = (): Array<{ ask: string; el: Element }> => {
+    if (marked !== null) {
+      return [{ ask: "part", el: marked }];
+    }
+    const field = all(FIELD).find((el) => (was_secret.has(el) || is_code(el, boxes)) && seen(el));
+    return [
+      ...(field === undefined ? [] : [{ ask: "field " + [field.getAttribute("name"), label_of(field)].join(" ").replace(/\d+/g, ""), el: field }]),
+      ...captchas.slice(0, 1).map((el) => ({ ask: "captcha", el })),
+    ];
+  };
 
   const form_around = (els: Element[]): Element => {
     const form = els[0].closest("form");
@@ -599,6 +614,7 @@ function injected(): World {
       const drawn = all("[class*='captcha' i],[id*='captcha' i]").filter((el, _, every) =>
         is_sizable(el) && seen(el) && !(el instanceof HTMLInputElement) && el.closest(".grecaptcha-badge") === null && !every.some((other) => other !== el && holds(other, el)));
       const captcha_solved = answers.some((x) => x !== "");
+      captchas = captcha_solved ? [] : drawn;
       const needs: Scan["needs"] = [];
       group = null;
       for (const [kind, els] of [["sign-in", passwords], ["code", waits]] as const) {
@@ -607,10 +623,8 @@ function injected(): World {
           needs.push({ kind, rect: drawn_in(form_around(els)) });
         }
       }
-      if (!captcha_solved) {
-        drawn.forEach((el) => needs.push({ kind: "captcha", rect: rect(el.getBoundingClientRect()) }));
-        group ??= drawn.at(0) ?? null;
-      }
+      captchas.forEach((el) => needs.push({ kind: "captcha", rect: rect(el.getBoundingClientRect()) }));
+      group ??= captchas.at(0) ?? null;
       const text = window === top && needs.length === 0 && inputs.length === 0 ? document.body?.innerText ?? "" : "";
       if (text.length < 1500 && APPROVE.test(text)) {
         needs.push({ kind: "approval", rect: drawn_in(document.body) });
@@ -633,7 +647,7 @@ function injected(): World {
       group ??= marked;
       const with_password = passwords.length > 0;
       return {
-        url: location.href, origin: location.origin, title: document.title, status: performance.getEntriesByType("navigation").map((x) => (x as PerformanceNavigationTiming).responseStatus)[0] ?? 0, view: { w: innerWidth, h: innerHeight }, scroll: { x: Math.round(scrollX), y: Math.round(scrollY) }, captcha_solved, needs, marked: near, moved_at: Math.max(asked_at, moments.findLast((m) => m.goes_on)?.at ?? 0),
+        url: location.href, origin: location.origin, title: document.title, status: performance.getEntriesByType("navigation").map((x) => (x as PerformanceNavigationTiming).responseStatus)[0] ?? 0, view: { w: innerWidth, h: innerHeight }, scroll: { x: Math.round(scrollX), y: Math.round(scrollY) }, captcha_solved, needs, asks: asking().map(({ ask }) => ask), reloaded: performance.getEntriesByType("navigation").some((x) => (x as PerformanceNavigationTiming).type === "reload"), marked: near, moved_at: Math.max(asked_at, moments.findLast((m) => m.goes_on)?.at ?? 0),
         loaded: document.readyState === "complete", busy: all("[aria-busy=true],[role=progressbar],progress").some(seen),
         hints: inputs.some((el) => ![null, "", label_of(el)].includes(el.getAttribute("placeholder"))),
         typed: all(FIELD).filter(is_users).map((el) => {
@@ -700,6 +714,7 @@ function injected(): World {
 
     mark: (x, y) => {
       let at = document.elementFromPoint(x, y);
+      marked_at = at;
       while (at !== null && at !== document.body) {
         const { width, height } = at.getBoundingClientRect();
         if (width >= 240 && height >= 100) {
@@ -711,18 +726,20 @@ function injected(): World {
       return at !== null;
     },
 
-    show: (again) => {
+    show: () => {
       const [first] = all(FIELD).filter((el) => was_secret.has(el) || is_code(el, BOXES));
-      const need = marked ?? first ?? group;
-      const asked_at = need === null ? 0 : asks_since(need);
-      if (need === null || (!again && need === brought?.need && asked_at === brought.asked_at)) {
+      (marked ?? first ?? group)?.scrollIntoView({ block: "center", behavior: "instant" });
+    },
+
+    center: (asks) => {
+      const el = asking().find((one) => asks === null || asks.includes(one.ask))?.el;
+      if (el === undefined) {
         return;
       }
-      brought = { need, asked_at };
-      const wide = (el: Element): boolean => el.getBoundingClientRect().width > innerWidth;
-      const to = wide(need) && need !== marked ? [...need.querySelectorAll("*")].find((el) => is_sizable(el) && seen(el) && !wide(el)) ?? need : need;
-      const { left, right } = to.getBoundingClientRect();
-      to.scrollIntoView({ block: "center", inline: wide(to) ? "start" : window === top && left >= 0 && right <= innerWidth ? "nearest" : "center", behavior: "instant" });
+      const wide = (x: Element): boolean => x.getBoundingClientRect().width > innerWidth;
+      const parts = el === marked && marked_at !== null ? [marked_at] : [...el.querySelectorAll("*")].filter((x) => is_sizable(x) && seen(x) && !wide(x)).toSorted((x, y) => area(y) - area(x));
+      const to = wide(el) ? parts[0] ?? el : el;
+      to.scrollIntoView({ block: "center", inline: wide(to) ? "start" : "center", behavior: "instant" });
     },
 
     grip: (node, in_captcha) => {

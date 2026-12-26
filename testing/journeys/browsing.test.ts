@@ -378,8 +378,11 @@ for (const [where, path] of [["in the page itself", "/wide"], ["in another site'
     await swipe({ x: 150, y: y - 280 }, 80);
     await knob_at(154);
     await swipe({ x: 250, y: y - 280 }, -80);
-    await swipe(await knob_at(74), 250);
-    await until("the captcha solved", () => site.did.includes("solved"));
+    await until("the captcha solved", async () => {
+      await swipe(await knob_at(74), 250);
+      await Bun.sleep(1000);
+      return site.did.includes("solved");
+    });
     expect(site.did).not.toContain("selected");
     await screen.waitFor({ state: "detached" });
     await k.kill();

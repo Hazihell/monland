@@ -46,12 +46,17 @@ export const THINGS: Record<string, { html: string; drags: boolean }> = {
 const ROOMY = (body: string) => "<style>body{margin:0;max-width:none;width:1200px;height:3400px}form{all:unset}#need,#later{position:absolute;left:700px;top:900px;width:200px}#go{position:absolute;left:700px;top:960px;width:200px;height:40px;margin:0}</style>" + body
   + "<script>const tell=(x)=>fetch('/did?tap='+encodeURIComponent(x));const where=()=>{const {left,top}=document.getElementById('need').getBoundingClientRect();tell('need at '+Math.round(left)+' '+Math.round(top))};addEventListener('scrollend',where)</script>";
 const ROOM: Record<string, string> = {
-  captcha: "<div class=captcha style='position:absolute;left:0;top:900px;width:1200px'><p>Slide</p><div id=need style='left:0;top:0;width:300px;height:120px;border:1px solid'>Slide</div></div>",
+  captcha: "<div class=captcha style='position:absolute;left:0;top:900px;width:1200px'><p style='margin:0;width:200px;height:50px'>Are you a person?</p><div id=need style='top:0;width:300px;height:120px;border:1px solid'>Slide</div></div>",
+  knob: "<div id=need class=captcha style='width:300px;height:120px;border:1px solid'><div style='width:100px;height:100px;background:#26c;touch-action:none'>Slide to the right</div></div>",
   field: "<input id=need type=password style='left:300px;width:700px'>",
-  part: "<section style='position:absolute;left:200px;top:900px;width:900px;height:200px'><h2 id=need style='left:0;top:0;margin:0'>Pick your plan</h2><button style='position:absolute;left:0;top:80px;width:200px'>Basic plan</button></section>",
+  part: "<section style='position:absolute;left:200px;top:900px;width:900px;height:200px'><h2 style='margin:0'>Pick your plan</h2><button id=need style='left:650px;top:80px'>Basic plan</button></section>",
   terms: "<input id=need type=password><a id=go href='#terms'>Terms</a><h2 id=terms style='position:absolute;top:2400px'>Terms</h2>",
   again: "<form method=post><input id=need type=password name=p><button id=go>Go on</button></form>",
-  steps: "<input id=need type=password><button id=go onclick=\"setTimeout(()=>{history.pushState(0,'','#next');need.remove();later.id='need';later.hidden=false},100)\">Go on</button><input id=later hidden type=password style='left:60px;top:2000px'>",
+  steps: "<input id=need type=password name=p><button id=go onclick=\"setTimeout(()=>{history.pushState(0,'','#next');need.remove();later.id='need';later.hidden=false},100)\">Go on</button><input id=later hidden type=password name=q style='left:60px;top:2000px'>",
+  same: "<input id=need type=password name=p><button id=go onclick=\"setTimeout(()=>{history.pushState(0,'','/roomy/next');scrollTo(0,0)},100)\">Go on</button>",
+  late: "<input id=need type=password name=p><button id=go onclick=\"need.id='';later.hidden=false;later.id='need'\">Go on</button><div id=later hidden class=captcha style='left:60px;top:2000px;width:300px;height:120px;border:1px solid'>Slide</div>",
+  tab: "<input id=need type=password name=p><a id=go target=_blank href='/roomy?with=field'>Go on</a>",
+  reloads: "<input id=need type=password name=p><script>addEventListener('wheel',()=>setTimeout(()=>location.reload(),600),{once:true})</script>",
   grows: "<div id=need class=captcha style='left:20px;width:300px;height:120px;border:1px solid'>Slide</div><script>addEventListener('wheel',()=>setTimeout(()=>{need.style.width='600px'},1000),{once:true})</script>",
 };
 
@@ -256,7 +261,7 @@ export function pages() {
         case "/wide": return PAGE("Wide", WIDE(url.searchParams.has("framed") ? "<iframe src='http://localhost:" + server.port + "/slider' style='width:348px;height:340px;border:0'></iframe>" : SLIDER));
         case "/thing": return PAGE("Thing", "<style>body{margin:0;padding:0;max-width:none;width:1200px;height:1600px}.t{display:block;width:200px;height:60px;margin:0;padding:0}</style><div id=ground style='position:absolute;left:0;top:0;width:1200px;height:1600px'><div style='position:absolute;left:300px;top:100px'>" + THINGS[url.searchParams.get("is") ?? ""].html + "</div></div><script>const tell=(x)=>fetch('/did?tap='+encodeURIComponent(x));ground." + LISTENS + ";document." + LISTENS + ";for(const kind of ['mousedown','mouseup'])addEventListener(kind,({buttons})=>tell(kind),true);addEventListener('scrollend',()=>tell('at '+Math.round(scrollX)));document.addEventListener('selectionchange',()=>String(getSelection())&&tell('selected'));scrollTo(200,0)</script>");
         case "/noting": return PAGE("Noting", WIDE(SLIDER) + "<script>addEventListener('scroll',()=>history.replaceState(0,'','#'+Math.round(scrollX)))</script>");
-        case "/roomy": return PAGE("Roomy", ROOMY(ROOM[url.searchParams.get("with") ?? ""]));
+        case "/roomy": case "/roomy/next": return PAGE("Roomy", ROOMY(ROOM[url.searchParams.get("with") ?? ""]));
         case "/moving": return PAGE("News", MOVING);
         case "/beside": return PAGE("Beside", "<dialog id=offer style='width:200px;height:100px'>An offer</dialog><script>const did=(what)=>fetch('/did?tap='+what);onclick=(ev)=>ev.target===document.documentElement&&did('ground');offer.onclick=(ev)=>{ev.stopPropagation();ev.target===offer&&(offer.close(),did('beside'))};offer.showModal()</script>");
         case "/hovered": return PAGE("Hovered", "<style>#card{position:relative;top:100px;height:200px;background:silver}#add{display:none;position:absolute;inset:0;width:100%}#card:hover #add{display:block}</style><div id=card onclick=\"fetch('/did?tap=card')\">A mug<button id=add onclick=\"event.stopPropagation();fetch('/did?tap=add')\">Add to cart</button></div>");

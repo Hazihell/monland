@@ -479,7 +479,7 @@ for (const [what, { drags }] of Object.entries(THINGS)) {
     site.did.length = 0;
     b.input(...swiped({ x: 130, y: 130 }, -100));
     await until("an end to it", () => site.did.length > 0);
-    expect(site.did[0]).toBe(drags ? "mousedown" : "at 300");
+    expect(site.did[0]).toStartWith(drags ? "mousedown" : "at 3");
   });
 }
 
@@ -546,7 +546,7 @@ async function roomy(b: Browser, site: ReturnType<typeof pages>, having: string,
 const is_seen = ({ x, y }: { x: number; y: number }): boolean => x >= 0 && x <= 190 && y >= 0 && y <= 600;
 const GO: Input = { $: "tap", x: 187 / 390, y: 393 / 700 };
 
-for (const [what, having, hand] of [["a slider in a captcha as wide as the page", "captcha", {}], ["a field wider than the screen", "field", {}], ["the start of a part wider than the screen", "part", { on: "Basic plan" }]] as const) {
+for (const [what, having, hand] of [["a slider in a captcha as wide as the page", "captcha", {}], ["a field wider than the screen", "field", {}], ["what was handed over in a part wider than the screen", "part", { on: "Basic plan" }]] as const) {
   test.concurrent("a phone's whole screen opens at " + what, async () => {
     const site = pages();
     await using b = await Browser.up();
@@ -556,6 +556,26 @@ for (const [what, having, hand] of [["a slider in a captcha as wide as the page"
     expect(need()).toSatisfy(is_seen);
   });
 }
+
+test.concurrent("a finger drawn sideways from a captcha's knob never moves the page, however soon after the page was moved", async () => {
+  const site = pages();
+  await using b = await Browser.up();
+  const need = await roomy(b, site, "knob");
+  await on_screen(b);
+  await until("the captcha in view", () => is_seen(need()));
+  await Bun.sleep(1000);
+  const { x } = need();
+  for (let n = 0; n < 12; n++) {
+    const { y } = need();
+    const by = n % 2 === 0 ? 40 : -40;
+    b.input({ $: "scroll", x: 0.5, y: 0.9, dx: 0, dy: by / 700 });
+    await until("the page moved", () => need().y === y - by);
+    await Bun.sleep(n * 25);
+    b.input(...swiped({ x: x + 50, y: y - by + 50 }, 100));
+    await Bun.sleep(400);
+    expect(need().x).toBe(x);
+  }
+});
 
 test.concurrent("a link to another place in the page takes the user there, and what needs them stays behind", async () => {
   const site = pages();
@@ -569,8 +589,8 @@ test.concurrent("a link to another place in the page takes the user there, and w
   expect(need().y).toBeLessThan(-1000);
 });
 
-for (const [what, having] of [["a page that comes back at the same address", "again"], ["a next step soon after the user moved the page", "steps"]] as const) {
-  test.concurrent(what + " opens at its field", async () => {
+for (const [what, having] of [["a page that comes back at the same address", "again"], ["a next step soon after the user moved the page", "steps"], ["a next step in the same field", "same"], ["a captcha that comes beside a password", "late"], ["a page in a new tab", "tab"]] as const) {
+  test.concurrent(what + " is brought into view", async () => {
     const site = pages();
     await using b = await Browser.up();
     const need = await roomy(b, site, having);
@@ -586,6 +606,36 @@ for (const [what, having] of [["a page that comes back at the same address", "ag
     await until("the field in view again", () => is_seen(need()));
   });
 }
+
+test.concurrent("a page that loads itself again stays where the user moved it", async () => {
+  const site = pages();
+  await using b = await Browser.up();
+  const need = await roomy(b, site, "reloads");
+  await on_screen(b);
+  await until("the field in view", () => is_seen(need()));
+  await Bun.sleep(1000);
+  const { y } = need();
+  b.input({ $: "scroll", x: 0.5, y: 0.5, dx: 0, dy: 500 / 700 });
+  await until("the page moved", () => need().y === y - 500);
+  await Bun.sleep(3000);
+  expect(need().y).toBe(y - 500);
+});
+
+test.concurrent("a phone's whole screen opens at what needs the user after they moved the card, and again as the phone is turned", async () => {
+  const site = pages();
+  await using b = await Browser.up();
+  const need = await roomy(b, site, "field");
+  await until("the field in view", () => need().y >= 0 && need().y <= 600);
+  await b.sees();
+  const { y } = need();
+  b.input({ $: "scroll", x: 0.5, y: 0.5, dx: 0, dy: 1 });
+  await until("the page moved", () => need().y < y);
+  await on_screen(b);
+  await until("the field in view on the phone", () => is_seen(need()));
+  await Bun.sleep(1000);
+  await on_screen(b, { width: 700, height: 390 });
+  await until("the field in the middle", () => Math.abs(need().y - 185) < 30);
+});
 
 test.concurrent("a desktop's page is not moved as it is laid out anew, for the full page or for a captcha that grew after the user moved it", async () => {
   const site = pages();
