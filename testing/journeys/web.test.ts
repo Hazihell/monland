@@ -583,9 +583,159 @@ test.concurrent("the buttons under a change to a line take no press as something
     await page.getByRole("button", { name: "Line 2: Done" }).click();
     await page.getByText("It took 1 s.").waitFor();
   })).toBe(false);
+  await page.mouse.move(700, 500);
+  expect(await sleeps(yes, () => moved(() => page.mouse.wheel(0, 60)))).toBe(false);
   expect(await sleeps(yes, () => moved(() => k.api("POST", url, { action: "update", items: [{ id: 1, note: null }] })))).toBe(true);
   await yes.click();
   await page.getByText("It costs nothing.", { exact: true }).waitFor();
+  await k.kill();
+});
+
+// an item with 16 lines approved and a change asked to the first two, on a page
+// of this width whose yeses go nowhere: sent counts them
+async function two_asked(width: number, note = "") {
+  const k = await Monland.up();
+  const url = "/api/mons/" + k.mon + "/todo";
+  await k.api("POST", url, { action: "add", items: [{ text: "Sign in", ...(note === "" ? {} : { note }), spec: { lines: Array.from({ length: 16 }, (_, n) => "It has part " + n + ".") } }] });
+  const page = await phone(k, true);
+  await page.setViewportSize({ width, height: 844 });
+  await page.goto(k.url + "/m/" + k.mon + "/todo/1");
+  await page.getByRole("button", { name: "Approve" }).click();
+  await page.getByText("Not checked yet.").waitFor();
+  await k.api("POST", url, { action: "update", items: [{ id: 1, asks: [1, 2].map((line) => ({ line, text: "It costs " + line + " euro.", why: "Clearer." })) }] });
+  await page.reload();
+  let sent = 0;
+  await page.route("**/todo/answer", (route) => {
+    sent += 1;
+    return route.abort();
+  });
+  const yes = page.getByRole("button", { name: "Yes, change it" });
+  const at = async (what: Locator) => {
+    const box = await what.boundingBox();
+    return box === null ? { x: 0, y: 0 } : { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+  };
+  const press = (x: number, y: number) => (width < 1000 ? page.touchscreen.tap(x, y) : page.mouse.click(x, y));
+  const scroll = (by: number) => page.locator(".page .scroll").evaluate((el, d) => el.scrollBy(0, d), by);
+  return { k, page, yes, at, press, scroll, sent: () => sent };
+}
+
+for (const width of [390, 1440]) {
+  test.concurrent("a second press on the notice that goes to a change to a line gives it no yes, at " + width + " px", async () => {
+    const { k, page, yes, at, press, scroll, sent } = await two_asked(width, "A long note. ".repeat(width < 1000 ? 40 : 150));
+    const first = yes.first();
+    const notice = page.getByRole("button", { name: "Monland asks for 2 changes" });
+    await notice.click();
+    const goal = await at(first);
+    await scroll(-1000);
+    await scroll((await at(notice)).y - goal.y);
+    expect((await at(notice)).y).toBeCloseTo(goal.y, 0);
+    await press(goal.x, goal.y);
+    await Bun.sleep(200);
+    expect((await at(first)).y).toBeCloseTo(goal.y, 0);
+    await press(goal.x, goal.y);
+    await first.click({ trial: true });
+    expect(sent()).toBe(0);
+    await first.click();
+    await until("a yes that counts", () => sent() === 1);
+    await k.kill();
+  });
+
+  test.concurrent("a second press on the X of a message over a change's yes, or one as the message goes by itself, gives no yes, at " + width + " px", async () => {
+    const { k, page, yes, at, press, scroll, sent } = await two_asked(width, "A long note. ".repeat(width < 1000 ? 40 : 150));
+    const [first, second] = [yes.first(), yes.nth(1)];
+    const message = page.getByText("Can't reach the server.");
+    const under_x = async () => {
+      await second.click();
+      // a message stays for as long as the pointer is on it
+      await page.mouse.move(0, 0);
+      await until("the message in its place", () => page.locator("[data-slot=toast]").evaluate((el) => el.getAnimations().length === 0));
+      const x = await at(page.locator("[data-slot=toast-close]"));
+      await scroll((await at(first)).y - x.y);
+      return x;
+    };
+    const x = await under_x();
+    await press(x.x, x.y);
+    await Bun.sleep(250);
+    await press(x.x, x.y);
+    await Bun.sleep(200);
+    expect(sent()).toBe(1);
+    await message.waitFor({ state: "detached" });
+
+    const then = await under_x();
+    await message.waitFor({ state: "detached" });
+    await press(then.x, then.y);
+    await Bun.sleep(200);
+    expect(sent()).toBe(2);
+    await first.click();
+    await until("a yes that counts", () => sent() === 3);
+    await k.kill();
+  });
+
+  test.concurrent("a press on a change's yes that a picture above has just moved, before the page shows it, gives no yes, at " + width + " px", async () => {
+    const { k, page, yes, sent } = await two_asked(width);
+    const kept = await fetch(k.url + "/api/media?mon=" + k.mon + "&name=late.svg", { method: "POST", headers: { cookie: k.cookie }, body: '<svg xmlns="http://www.w3.org/2000/svg" width="300" height="300"/>' });
+    await k.api("POST", "/api/mons/" + k.mon + "/todo", { action: "update", items: [{ id: 1, note: "![drawing](" + String(get(await kept.json(), "url")) + ")" }] });
+    const picture = page.getByRole("img", { name: "drawing" });
+    await until("the picture", () => picture.evaluate((el) => el.clientHeight > 200));
+    await picture.evaluate((el) => { el.style.height = "0"; });
+    await until("no picture", () => picture.evaluate((el) => el.clientHeight === 0));
+    await yes.first().click({ trial: true });
+    expect(await yes.first().evaluate((el) => {
+      el.closest(".scroll")?.scrollTo(0, 0);
+      const from = el.getBoundingClientRect().top;
+      document.querySelector<HTMLElement>("img[alt=drawing]")?.style.removeProperty("height");
+      const moved = el.getBoundingClientRect().top - from;
+      const awake = !el.hasAttribute("data-disabled");
+      el instanceof HTMLElement && el.click();
+      return [moved > 200, awake];
+    })).toEqual([true, true]);
+    await yes.first().click({ trial: true });
+    expect(sent()).toBe(0);
+    await yes.first().click();
+    await until("a yes that counts", () => sent() === 1);
+    await k.kill();
+  });
+}
+
+test.concurrent("a second press on the editor's Save, or the press that skips the first visit's intro, approves no spec under it", async () => {
+  const k = await Monland.up();
+  await k.api("POST", "/api/mons/" + k.mon + "/todo", { action: "add", items: [{ text: "Sign in", spec: { lines: ["It is free."] } }] });
+  const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+  await ctx.addCookies([{ name: "monland", value: k.cookie.slice("monland=".length), url: k.url }]);
+  const page = await ctx.newPage();
+  let sent = 0;
+  await page.route("**/todo/answer", (route) => {
+    sent += 1;
+    return route.abort();
+  });
+  await page.goto(k.url + "/m/" + k.mon + "/todo/1");
+  const approve = page.getByRole("button", { name: "Approve" });
+  await approve.waitFor();
+  const box = async (what: Locator) => {
+    const { x, y, width, height } = await what.boundingBox() ?? { x: 0, y: 0, width: 0, height: 0 };
+    return { left: x, top: y, right: x + width, bottom: y + height };
+  };
+  const under = await box(approve);
+  await Bun.sleep(800);
+  await page.touchscreen.tap((under.left + under.right) / 2, (under.top + under.bottom) / 2);
+  await page.locator(".intro").waitFor({ state: "detached" });
+  await approve.click({ trial: true });
+  expect(sent).toBe(0);
+
+  await page.getByRole("button", { name: "Edit the text" }).tap();
+  const save = page.getByRole("button", { name: "Save" });
+  await save.click({ trial: true });
+  const over = await box(save);
+  const [x, y] = [(Math.max(over.left, under.left) + Math.min(over.right, under.right)) / 2, (Math.max(over.top, under.top) + Math.min(over.bottom, under.bottom)) / 2];
+  expect([y > over.top && y < over.bottom, y > under.top && y < under.bottom]).toEqual([true, true]);
+  await page.touchscreen.tap(x, y);
+  await Bun.sleep(300);
+  await page.touchscreen.tap(x, y);
+  await save.waitFor({ state: "detached" });
+  await approve.click({ trial: true });
+  expect(sent).toBe(0);
+  await page.touchscreen.tap(x, y);
+  await until("a yes that counts", () => sent === 1);
   await k.kill();
 });
 

@@ -29,8 +29,9 @@ type Approved = Extract<Spec, { $: "approved" }>;
 
 type Say = (id: string, yes: boolean) => Promise<void>;
 
-// what asks for a yes and was on the page as it opened, or read since
-type Reading = { read: Set<string>; setRead: (id: string) => void };
+// what asks for a yes and was on the page as it opened, or read since; whether
+// a yes counts now; and to: the page goes to a change
+type Reading = { read: Set<string>; setRead: (id: string) => void; awake: boolean; to: (id: string) => void };
 
 const RESULT: Record<SpecResult["is"], { word: string; tone: string; icon: ReactNode }> = {
   done      : { word: "Done", tone: "text-ok", icon: <CheckCircleIcon weight="fill" className="size-5" /> },
@@ -126,19 +127,16 @@ const WANTS: Record<Wants, { asks: string; no: string; yes: string; holds: strin
   out    : { asks: "take out", no: "No, keep it", yes: "Yes, take it out", holds: "The line holds until you say yes." },
 };
 
-const to_ask = (id: string) => document.getElementById("ask-" + id)?.scrollIntoView({ block: "start" });
-
 const wants = (a: LineAsk): Wants => (a.n === null ? "add" : a.now === null ? "out" : "change");
 
-function Change({ ask, line, name, say, place, read, setRead }: { ask: LineAsk; line: SpecLine | undefined; name: string; say: Say; place: string } & Reading): ReactNode {
-  const settled = useSettled(place);
+function Change({ ask, line, name, say, read, setRead, awake, to }: { ask: LineAsk; line: SpecLine | undefined; name: string; say: Say } & Reading): ReactNode {
   const [busy, setBusy] = useState(false);
   const { asks, no, yes, holds } = WANTS[wants(ask)];
   const answer = (on: boolean) => {
     setBusy(true);
     void say(ask.id, on).then(() => setBusy(false));
   };
-  const off = { disabled: busy || !settled, focusableWhenDisabled: true };
+  const off = { disabled: busy || !awake, focusableWhenDisabled: true };
   return (
     <li id={"ask-" + ask.id} className="scroll-mt-9 border-t border-border py-2.5" role="group" aria-label={name + " asks to " + asks + " " + (line === undefined ? "a line" : "line " + line.n)}>
       <div className="flex gap-3">
@@ -155,14 +153,14 @@ function Change({ ask, line, name, say, place, read, setRead }: { ask: LineAsk; 
             <Button variant="outline" className="h-11 data-disabled:opacity-50" {...off} onClick={() => answer(false)}>{no}</Button>
             <Button className="h-11 data-disabled:opacity-50" {...off} onClick={() => answer(true)}>{yes}</Button>
           </div>
-        ) : <Button className="h-11" onClick={() => { setRead(ask.id); to_ask(ask.id); }}>Read it</Button>}
+        ) : <Button className="h-11" onClick={() => { setRead(ask.id); to(ask.id); }}>Read it</Button>}
         <p className="text-sm text-muted-foreground">{read.has(ask.id) ? holds : "This came while you had the page open."}</p>
       </div>
     </li>
   );
 }
 
-function Standing({ spec, name }: { spec: Approved; name: string }): ReactNode {
+function Standing({ spec, name, to }: { spec: Approved; name: string; to: Reading["to"] }): ReactNode {
   const many = (is: SpecResult["is"]) => spec.lines.filter((l) => l.result?.is === is).length;
   const at = Math.max(0, ...spec.lines.map((l) => l.result?.at ?? 0));
   const wrong = [[many("missing"), "missing"], [many("different"), "different"]].flatMap(([k, word]) => (k === 0 ? [] : [k + " " + word])).join(", ");
@@ -173,7 +171,7 @@ function Standing({ spec, name }: { spec: Approved; name: string }): ReactNode {
       <Progress aria-label="Lines done" className="my-2 *:data-[slot=progress-track]:h-2" value={(many("done") / spec.lines.length) * 100} />
       <p className="pb-3 text-sm text-muted-foreground">{at === 0 ? "Not checked yet." : (wrong === "" ? "" : wrong + ". ") + "Checked " + day_short(at) + "."}</p>
       {first === undefined ? null : (
-        <Button variant="ghost" className="mb-3 h-auto min-h-11 w-full gap-2.5 rounded-2xl bg-act/12 px-3.5 py-2 text-left text-base font-semibold whitespace-normal text-act-ink hover:bg-act/18 hover:text-act-ink" onClick={() => to_ask(first.id)}>
+        <Button variant="ghost" className="mb-3 h-auto min-h-11 w-full gap-2.5 rounded-2xl bg-act/12 px-3.5 py-2 text-left text-base font-semibold whitespace-normal text-act-ink hover:bg-act/18 hover:text-act-ink" onClick={() => to(first.id)}>
           <HandPalmIcon weight="fill" className="size-5" /><span className="min-w-0 flex-1 wrap-anywhere">{name} {what}</span><CaretRightIcon weight="bold" className="size-4" />
         </Button>
       )}
@@ -240,9 +238,8 @@ function Older({ spec }: { spec: Approved }): ReactNode {
   );
 }
 
-function Approve({ item, spec, mon, say, read, setRead, top }: { item: Todo; spec: Extract<Spec, { $: "asked" }>; mon: string; say: Say; top: () => void } & Reading): ReactNode {
+function Approve({ item, spec, mon, say, read, setRead, awake, top }: { item: Todo; spec: Extract<Spec, { $: "asked" }>; mon: string; say: Say; top: () => void } & Reading): ReactNode {
   const add = useAdd(mon);
-  const settled = useSettled(read.has(spec.id) ? spec.id : "");
   const [busy, setBusy] = useState(false);
   const approve = () => {
     setBusy(true);
@@ -254,14 +251,14 @@ function Approve({ item, spec, mon, say, read, setRead, top }: { item: Todo; spe
       <div className="grid grid-cols-2 gap-2">
         <Button variant="outline" className="h-11" onClick={() => add(item)}>Ask for a change</Button>
         {read.has(spec.id)
-          ? <Button className="h-11 data-disabled:opacity-50" disabled={busy || !settled} focusableWhenDisabled onClick={approve}>Approve</Button>
+          ? <Button className="h-11 data-disabled:opacity-50" disabled={busy || !awake} focusableWhenDisabled onClick={approve}>Approve</Button>
           : <Button className="h-11" onClick={() => { setRead(spec.id); top(); }}>Read it again</Button>}
       </div>
     </footer>
   );
 }
 
-function SpecPart({ spec, name, say, place, over, ...reading }: { spec: Spec; name: string; say: Say; place: string; over: boolean } & Reading): ReactNode {
+function SpecPart({ spec, name, say, over, ...reading }: { spec: Spec; name: string; say: Say; over: boolean } & Reading): ReactNode {
   const asks = spec.$ === "approved" ? spec.asks : [];
   return (
     <>
@@ -269,13 +266,13 @@ function SpecPart({ spec, name, say, place, over, ...reading }: { spec: Spec; na
         <h2 className="text-xl font-bold tracking-[-0.015em]">Spec</h2>
         <span className="text-sm font-semibold tabular-nums">{spec.$ === "approved" ? spec_count(spec) : spec.lines.length + (spec.lines.length === 1 ? " line" : " lines")}</span>
       </div>
-      {spec.$ === "approved" ? <Standing spec={spec} name={name} /> : over ? <p className="mt-1 pb-3 text-sm text-muted-foreground">Not approved.</p> : <p className="mt-1 flex items-center gap-1.5 pb-3 font-semibold text-act-ink"><HandPalmIcon weight="fill" className="size-5" />Waiting for your yes</p>}
+      {spec.$ === "approved" ? <Standing spec={spec} name={name} to={reading.to} /> : over ? <p className="mt-1 pb-3 text-sm text-muted-foreground">Not approved.</p> : <p className="mt-1 flex items-center gap-1.5 pb-3 font-semibold text-act-ink"><HandPalmIcon weight="fill" className="size-5" />Waiting for your yes</p>}
       <ol className="border-b border-border">
         {spec.lines.map((l) => {
           const ask = asks.find((a) => a.n === l.n);
-          return ask === undefined ? <li key={l.n} className="border-t border-border"><Line key={l.result?.at} line={l} /></li> : <Change key={ask.id} ask={ask} line={l} name={name} say={say} place={place} {...reading} />;
+          return ask === undefined ? <li key={l.n} className="border-t border-border"><Line key={l.result?.at} line={l} /></li> : <Change key={ask.id} ask={ask} line={l} name={name} say={say} {...reading} />;
         })}
-        {asks.filter((a) => a.n === null).map((a) => <Change key={a.id} ask={a} line={undefined} name={name} say={say} place={place} {...reading} />)}
+        {asks.filter((a) => a.n === null).map((a) => <Change key={a.id} ask={a} line={undefined} name={name} say={say} {...reading} />)}
       </ol>
       {spec.not === undefined ? null : <p className="py-3.5 text-sm text-pretty wrap-anywhere text-muted-foreground">Not part of it: {spec.not}</p>}
       {spec.$ === "approved" ? <div className={spec.not === undefined ? "pt-3.5" : undefined}><Older spec={spec} /></div> : null}
@@ -283,11 +280,24 @@ function SpecPart({ spec, name, say, place, over, ...reading }: { spec: Spec; na
   );
 }
 
-// where the changes stand on the page, seen anew as any of its boxes changes
-// size: a picture, a video or a font takes its place only as it loads, and
-// moves what is under it; not as the owner scrolls
-function useStand(at: RefObject<HTMLElement | null>, place: string): string {
-  const [stand, setStand] = useState("");
+const stand_of = (page: HTMLElement) => [...page.querySelectorAll("li[id^=ask-]")].flatMap((li) => {
+  const { left, right, bottom } = li.getBoundingClientRect();
+  return [left, right, bottom + page.scrollTop].map(Math.round);
+});
+
+// awake: whether nothing but the owner's own scrolling has put another button
+// under their finger for a moment. still: the same as a press comes, which can
+// be before the page shows a move. shift: the page moves by itself, or what
+// was over it is gone
+function useAwake(at: RefObject<HTMLElement | null>, place: string): { awake: boolean; still: () => boolean; shift: () => void } {
+  const told = useMonland((s) => s.banner !== null);
+  const faded = useMonland((s) => s.faded);
+  const intro = useMonland((s) => s.intro);
+  const [stand, setStand] = useState<{ changes: number[]; end: number | null }>({ changes: [], end: null });
+  const [shifts, setShifts] = useState(0);
+  const shift = () => setShifts((n) => n + 1);
+  // a picture, a video or a font takes its place only as it loads, and moves
+  // what is under it
   useEffect(() => {
     const page = at.current;
     if (page === null) {
@@ -295,17 +305,27 @@ function useStand(at: RefObject<HTMLElement | null>, place: string): string {
     }
     const watch = new ResizeObserver(() => {
       const { scrollTop, scrollHeight, clientHeight } = page;
-      const changes = [...page.querySelectorAll("li[id^=ask-]")].map((li) => {
-        const { left, right, bottom } = li.getBoundingClientRect();
-        return [left, right, bottom + scrollTop].map(Math.round);
-      });
       // at the page's end, less under the changes moves them too
-      setStand(JSON.stringify([changes, scrollTop + clientHeight >= scrollHeight - 1 && scrollHeight]));
+      setStand({ changes: stand_of(page), end: scrollTop + clientHeight >= scrollHeight - 1 ? scrollHeight : null });
     });
     [page, ...page.querySelectorAll(":scope > *, :scope > * > *, li")].forEach((el) => watch.observe(el, { box: "border-box" }));
     return () => watch.disconnect();
   }, [at, place]);
-  return stand;
+  // a press on what lies over the page closes it, and a second one is meant for it too
+  useEffect(() => {
+    const press = (ev: MouseEvent) => ev.target instanceof Element && ev.target.closest(".page") === null && shift();
+    window.addEventListener("click", press, true);
+    return () => window.removeEventListener("click", press, true);
+  }, []);
+  const still = () => {
+    const changes = at.current === null ? [] : stand_of(at.current);
+    const same = changes.every((x, k) => Math.abs(x - (stand.changes[k] ?? NaN)) < 4);
+    if (!same) {
+      setStand({ ...stand, changes });
+    }
+    return same;
+  };
+  return { awake: useSettled(JSON.stringify([place, stand, shifts, told, faded, intro])) && !intro, still, shift };
 }
 
 const asking = (spec: Spec | undefined) => (spec === undefined ? [] : spec.$ === "asked" ? [spec.id] : spec.asks.map((a) => a.id));
@@ -319,10 +339,16 @@ function Held({ mon, id }: { mon: string; id: number }): ReactNode {
   const [editing, setEditing] = useState(false);
   const page = useRef<HTMLDivElement>(null);
   const [read, setRead] = useState(() => new Set(asking(item?.spec)));
-  const place = JSON.stringify([item, ...read]);
-  const stand = useStand(page, place);
-  const reading: Reading = { read, setRead: (id) => setRead(new Set([...read, id])) };
+  const { awake, still, shift } = useAwake(page, JSON.stringify([item, ...read]));
+  const reading: Reading = {
+    read, awake,
+    setRead : (id) => setRead(new Set([...read, id])),
+    to      : (id) => { document.getElementById("ask-" + id)?.scrollIntoView({ block: "start" }); shift(); },
+  };
   const say: Say = async (what, yes) => {
+    if (!still()) {
+      return;
+    }
     const got = await api("/api/mons/:id/todo/answer", { id: mon, init: posting({ item: id, id: what, yes }) });
     if (!got.ok) {
       note(failure(got));
@@ -347,12 +373,12 @@ function Held({ mon, id }: { mon: string; id: number }): ReactNode {
             <div className="-ms-3 flex items-start"><Tick item={item} send={send} /><h1 className="min-w-0 flex-1 pt-1.5 text-2xl/8 font-extrabold tracking-[-0.025em] wrap-anywhere"><Words text={item.text} /></h1></div>
             {item.note === undefined ? null : <div className={cn(PROSE, "mt-1 text-pretty wrap-anywhere")}><Blocks x={Md.md_parse(item.note)} /></div>}
             {item.files === undefined ? null : <div className="mt-3.5 grid grid-cols-2 gap-2 sm:flex sm:flex-wrap">{item.files.map((f) => <File key={f.url + f.name} file={f} />)}</div>}
-            {item.spec === undefined ? null : <SpecPart spec={item.spec} name={name} say={say} place={place + stand} over={item.state === "done"} {...reading} />}
+            {item.spec === undefined ? null : <SpecPart spec={item.spec} name={name} say={say} over={item.state === "done"} {...reading} />}
           </div>
         </div>
       )}
       {item === undefined || asked === null ? null : <Approve item={item} spec={asked} mon={mon} say={say} {...reading} top={() => page.current?.scrollTo({ top: 0 })} />}
-      <Edit open={editing} draft={draft} set={setDraft} items={items} send={send} close={() => setEditing(false)} removed={back} />
+      <Edit open={editing} draft={draft} set={setDraft} items={items} send={send} close={() => setEditing(false)} closed={shift} removed={back} />
     </>
   );
 }

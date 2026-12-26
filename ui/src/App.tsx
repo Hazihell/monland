@@ -8,7 +8,7 @@ import { Composer } from "./Composer.tsx";
 import { Hint } from "./Hint.tsx";
 import { Badge, Button, buttonVariants, DropdownMenu, DropdownMenuTrigger, Empty, EmptyDescription, EmptyMedia, Input, Spinner, Toaster, toast, TooltipProvider } from "./kit/kit.ts";
 import { useMedia } from "./media.ts";
-import { intro_end, MOODS, mood_of, noted, show, useMonland, welcomed } from "./monland.ts";
+import { faded, intro_end, MOODS, mood_of, noted, show, useMonland, welcomed } from "./monland.ts";
 import { Back, needs_of, steps_of, turn, TURNS, useBack, useEdgeBack, useStep } from "./Back.tsx";
 import { Mons, Memory, Running, Todo, usePop } from "./Pages.tsx";
 import { Menu, Panel, useGoing } from "./Panel.tsx";
@@ -61,7 +61,7 @@ function Note(): null {
       return;
     }
     const stale = banner.$ === "stale";
-    toast.add({ id: "note", title: <span className="font-sans wrap-anywhere">{banner.text}</span>, timeout: stale ? 0 : NOTE, actionProps: stale ? { children: "Reload", onClick: () => location.reload() } : undefined, onClose: noted });
+    toast.add({ id: "note", title: <span className="font-sans wrap-anywhere">{banner.text}</span>, timeout: stale ? 0 : NOTE, actionProps: stale ? { children: "Reload", onClick: () => location.reload() } : undefined, onClose: noted, onRemove: faded });
   }, [banner]);
   return null;
 }
