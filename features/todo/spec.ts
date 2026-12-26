@@ -45,8 +45,11 @@ const APPROVED = "The user approved this spec, so its lines change only by their
 
 const UNAPPROVED = "This spec waits for the user's yes: until then change it with spec, and record results after it.";
 
+// what no one sees goes, but for what joins emoji and letters
+const UNSEEN = /(?![\s\u200c\u200d\ufe0f])[\p{Default_Ignorable_Code_Point}\p{Cf}\p{Cc}]/gu;
+
 export function one_line(x: string): string {
-  return x.replace(/\s+/g, " ").trim();
+  return x.replace(UNSEEN, "").replace(/\s+/g, " ").trim();
 }
 
 function line_wrong(text: string): string | null {
@@ -87,6 +90,9 @@ function asked(spec: Approved, given: NonNullable<Given["asks"]>, now: number): 
     }
     if (line !== undefined && asks.some((a) => a.n === line)) {
       return "Line " + line + " is asked for twice.";
+    }
+    if (line === undefined && asks.some((a) => a.n === null && a.now === to)) {
+      return "The same new line is asked for twice.";
     }
     if (was !== undefined && was.text === to) {
       return "Line " + was.n + " already says that.";

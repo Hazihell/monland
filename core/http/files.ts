@@ -15,6 +15,9 @@ const SPARE      = 2 ** 30;
 const PAGE_CSP   = "default-src 'none'; style-src 'unsafe-inline'; img-src 'self' data:; media-src 'self'; font-src data:; form-action 'none'; base-uri 'none'; frame-ancestors 'self'; sandbox allow-same-origin allow-popups";
 const PAGE_BASE  = `<!doctype html><meta charset="utf-8"><base target="_blank"><style>:root { color-scheme: light dark; } body { margin: 10px 12px; font: 15px/1.5 -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", Roboto, sans-serif; color: #111111; background: #ffffff; } a { color: inherit; } @media (prefers-color-scheme: dark) { body { color: #e3e3e6; background: #171719; } }</style>\n`;
 
+// no other page can hold the app in a frame and lead a press onto its buttons
+const UNFRAMED   = { "content-security-policy": "frame-ancestors 'none'" };
+
 // the app's files as vite built them (bun run ui), each path a browser
 // asks with its file: imported as files, paths
 const UI         = Object.fromEntries(Object.entries(files).map(([name, file]) => [name, file_path(file)]));
@@ -112,7 +115,7 @@ export function file(pathname: string, req: Request, opening: (mon: string | nul
   if (file === PAGE && req.headers.get("sec-fetch-mode") === "navigate") {
     return navigated(req, first, opening);
   }
-  const headers = new Headers({ "cache-control": "no-cache", etag: `"${BUILD}${first === "" ? "" : "-" + first}"` });
+  const headers = new Headers({ ...(file === PAGE ? UNFRAMED : {}), "cache-control": "no-cache", etag: `"${BUILD}${first === "" ? "" : "-" + first}"` });
   if (req.headers.get("if-none-match") === headers.get("etag")) {
     return new Response(null, { status: 304, headers });
   }
@@ -132,7 +135,7 @@ function navigated(req: Request, first: string, opening: (mon: string | null) =>
   const id = MON_PAGE.exec(url.pathname)?.[1] ?? null;
   const page = INDEX.replace("<html ", `<html data-first="${first}" data-signed="${signed ? "in" : "out"}" `);
   const made = signed ? page.replace("</body>", () => `<script type="application/json" id="opening">${opening(id)}</script>\n</body>`) : page;
-  const headers = { "content-type": "text/html;charset=utf-8", "cache-control": "no-store", vary: "accept-encoding" };
+  const headers = { ...UNFRAMED, "content-type": "text/html;charset=utf-8", "cache-control": "no-store", vary: "accept-encoding" };
   if (takes(req, "br")) {
     return new Response(zlib.brotliCompressSync(made, PAGE_BROTLI), { headers: { ...headers, "content-encoding": "br" } });
   }

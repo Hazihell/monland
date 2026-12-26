@@ -454,6 +454,7 @@ test.concurrent("on a phone the owner opens a spec that waits on them, approves 
   const asked = page.getByRole("group", { name: "Monland asks to change line 2" });
   expect(await asked.locator("ins").allTextContents()).toEqual(["or the page moved to"]);
   expect(await asked.locator("del").allTextContents()).toEqual([", never another"]);
+  await asked.getByRole("button", { name: "Read it" }).tap();
   await asked.getByRole("button", { name: "Yes, change it" }).tap();
   await asked.waitFor({ state: "detached" });
   await page.getByText("Text goes only into the field tapped or the page moved to.").waitFor();
@@ -471,15 +472,16 @@ test.concurrent("on a phone the owner opens a spec that waits on them, approves 
   await k.kill();
 });
 
-test.concurrent("a spec written anew while the owner reads it is approved only once they read it again", async () => {
+test.concurrent("a spec written anew while the owner reads it, or taken off and put back, is approved only once they read it again, one of a done item not at all, and so a change to a line", async () => {
   const k = await Monland.up();
   const url = "/api/mons/" + k.mon + "/todo";
+  const change = (item: object) => k.api("POST", url, { action: "update", items: [{ id: 1, ...item }] });
   await k.api("POST", url, { action: "add", items: [{ text: "Sign in", spec: { lines: ["It is free."] } }] });
   const page = await phone(k, true);
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto(k.url + "/m/" + k.mon + "/todo/1");
   await page.getByRole("button", { name: "Approve" }).waitFor();
-  await k.api("POST", url, { action: "update", items: [{ id: 1, spec: { lines: ["It costs 5 euro."] } }] });
+  await change({ spec: { lines: ["It costs 5 euro."] } });
   await page.getByText("The spec changed while you had it open.").waitFor();
   expect(await page.getByRole("button", { name: "Approve" }).count()).toBe(0);
   await page.getByRole("button", { name: "Read it again" }).click();
@@ -487,8 +489,29 @@ test.concurrent("a spec written anew while the owner reads it is approved only o
   await page.getByRole("button", { name: "Remove todo 1" }).waitFor();
   expect(new URL(page.url()).pathname).toBe("/m/" + k.mon);
   await page.goBack();
+  await page.getByRole("button", { name: "Approve" }).waitFor();
+  await change({ spec: null });
+  await page.getByRole("button", { name: "Approve" }).waitFor({ state: "detached" });
+  await change({ spec: { lines: ["It costs 9 euro."] } });
+  await page.getByRole("button", { name: "Read it again" }).click();
+  await page.getByRole("checkbox", { name: "Waiting: Sign in" }).click();
+  await page.getByText("Not approved.").waitFor();
+  expect(await page.getByRole("button", { name: "Approve" }).count()).toBe(0);
+  await page.getByRole("checkbox", { name: "Done: Sign in" }).click();
   await page.getByRole("button", { name: "Approve" }).click();
   await page.getByText("Not checked yet.").waitFor();
+
+  const ask = (text: string) => change({ asks: [{ line: 1, text, why: "Clearer." }] });
+  await ask("It costs 8 euro.");
+  await page.reload();
+  const yes = page.getByRole("button", { name: "Yes, change it" });
+  await yes.waitFor();
+  await ask("It costs 99 euro.");
+  await page.getByText("This came while you had the page open.").waitFor();
+  expect(await yes.count()).toBe(0);
+  await page.getByRole("button", { name: "Read it" }).click();
+  await yes.click();
+  await page.getByText("It costs 99 euro.").waitFor();
   await k.kill();
 });
 

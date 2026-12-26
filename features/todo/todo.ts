@@ -105,11 +105,14 @@ function line(item: Item): string {
   return item.id + "|" + item.state + "|" + (item.topic === null ? "" : "[" + item.topic + "] ") + item.text + (item.spec === undefined ? "" : " (spec: " + spec_count(item.spec) + " done)");
 }
 
-function answered(item: Item): Item {
-  if (item.state !== "waiting" || item.spec === undefined || spec_waits(item.spec) !== null) {
+function approved(item: Item): Item {
+  if (item.state === "done") {
+    return { ...item, state: "open" };
+  }
+  if (item.state !== "waiting" || item.options !== undefined) {
     return item;
   }
-  const { since: _, options: __, ...rest } = item;
+  const { since: _, ...rest } = item;
   return { ...rest, state: "open" };
 }
 
@@ -171,6 +174,8 @@ function kept({ note, files, spec: was, since, options, state, ...rest }: Draft,
   }
   return given.options === undefined || given.options.length === 0 ? { ...item, state } : "Options are for a waiting item.";
 }
+
+const about = ({ text, note, files }: Item) => JSON.stringify([text, note, files]);
 
 export namespace Todo {
 
@@ -240,7 +245,10 @@ export namespace Todo {
             if (typeof item === "string") {
               return item;
             }
-            out = out.map((i) => (i === was ? item : i));
+            const { spec } = item;
+            // the yes is to the item as the user read it, its text, note and files too
+            const reread = by === "mon" && spec?.$ === "asked" && about(item) !== about(was);
+            out = out.map((i) => (i !== was ? i : reread ? { ...item, spec: { ...spec, id: crypto.randomUUID() } } : item));
           }
           return out;
         }
@@ -288,7 +296,7 @@ export namespace Todo {
     if (typeof out === "string") {
       return out;
     }
-    const after = list.items.map((i) => (i === item ? answered({ ...item, spec: out.spec }) : i));
+    const after = list.items.map((i) => (i !== item ? i : item.spec?.$ === "asked" ? approved({ ...item, spec: out.spec }) : { ...item, spec: out.spec }));
     save(whose, after, list.next);
     return { items: after.map(told), said: out.told };
   }

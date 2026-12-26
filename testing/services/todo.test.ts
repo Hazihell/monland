@@ -220,11 +220,21 @@ test("a new spec waits for the user: its item is told as waiting till their yes,
   expect(item("p1")).toEqual({ id: 1, text: "Sign in on the phone", state: "doing", topic: null, spec: { $: "approved", at: Date.parse("2026-03-01T10:00:00Z"), lines: [{ n: 1, text: LINES[0] }, { n: 2, text: LINES[1] }], not: "speed", asks: [], past: [] } });
 });
 
-test("an item its mon set waiting for the yes stops waiting with it", () => {
-  calls("p2", { action: "add", items: [{ text: "Sign in", state: "waiting", options: ["Now"], spec: { lines: LINES } }] });
-  says("p2", waits("p2"), true);
-  expect(item("p2")).toMatchObject({ state: "open" });
-  expect(item("p2")).not.toHaveProperty("options");
+test("an item its mon set waiting for the yes stops waiting with it, one with a question of its own waits on, and one ticked meanwhile is open again", () => {
+  calls("p2", { action: "add", items: [{ text: "Sign in", state: "waiting", spec: { lines: LINES } }, { text: "Which name?", state: "waiting", options: ["Ann", "Bo"], spec: { lines: LINES } }, { text: "Sign out", spec: { lines: LINES } }] });
+  calls("p2", { action: "update", items: [{ id: 3, state: "done" }] });
+  [1, 2, 3].forEach((id) => says("p2", waits("p2", id), true, id));
+  expect(item("p2", 1)?.state).toBe("open");
+  expect(item("p2", 1)).not.toHaveProperty("since");
+  expect(item("p2", 2)).toMatchObject({ state: "waiting", options: ["Ann", "Bo"] });
+  expect(item("p2", 3)?.state).toBe("open");
+});
+
+test("an answer to a changed line leaves what its item waits on the user for", () => {
+  agreed("p4");
+  calls("p4", { action: "update", items: [{ id: 1, state: "waiting", note: "Which name?", asks: [{ line: 1, text: "Open works.", why: "Shorter." }] }] });
+  says("p4", approved("p4").asks[0].id, true);
+  expect(item("p4")).toMatchObject({ state: "waiting", note: "Which name?" });
 });
 
 test("the context carries a spec's count and none of its lines, and show with an item's id gives it whole", () => {
@@ -307,6 +317,24 @@ test("a yes is to what the user read: to a spec or a change its mon wrote anew m
   expect(texts("b4")[0]).toBe("1 " + LINES[0]);
 });
 
+test("a yes to a spec does nothing once its mon wrote its item's text, note or files anew; its state, or the user's own edit, leaves the yes good", () => {
+  calls("b5", { action: "add", items: [{ text: "Sign in", note: "Free.", spec: { lines: LINES } }] });
+  for (const anew of [{ text: "Sign in and pay" }, { note: "It costs 5 euro." }]) {
+    const read = waits("b5");
+    calls("b5", { action: "update", items: [{ id: 1, ...anew }] });
+    expect(says("b5", read, true)).toBe("The spec changed since you read it: read it again.");
+  }
+  const read = waits("b5");
+  calls("b5", { action: "update", items: [{ id: 1, state: "doing", text: "Sign in and pay" }] });
+  Todo.change("b5", asked({ action: "update", items: [{ id: 1, text: "Pay" }] }), "owner");
+  expect(says("b5", read, true)).not.toBeString();
+});
+
+test("a spec's lines lose what a reader can't see, and keep what joins an emoji", () => {
+  calls("b6", { action: "add", items: [{ text: "Sign in", spec: { lines: ["It is\u200b fr\u202eee\u2066.\u0000", "A family \u{1f468}\u200d\u{1f469} \u2764\ufe0f."] } }] });
+  expect(item("b6")?.spec?.lines.map((l) => l.text)).toEqual(["It is free.", "A family \u{1f468}\u200d\u{1f469} \u2764\ufe0f."]);
+});
+
 test("a change to a line holds the old wording till the yes, which keeps the version before and drops the line's result; a no keeps the line", () => {
   setSystemTime(new Date("2026-03-01T10:00:00Z"));
   agreed("c1");
@@ -369,6 +397,7 @@ test("what a spec, a change, a result or a file lacks is said, and nothing chang
   expect(on({ asks: [{ line: 1, text: "x", why: "" }] })).toBe("A change to a line says why, in at most 500 characters.");
   expect(on({ asks: [{ line: 1, text: LINES[0], why: "y" }] })).toBe("Line 1 already says that.");
   expect(on({ asks: [1, 1].map((line) => ({ line, text: "x", why: "y" })) })).toBe("Line 1 is asked for twice.");
+  expect(on({ asks: ["y", "z"].map((why) => ({ text: "Back closes it.", why })) })).toBe("The same new line is asked for twice.");
   expect(on({ asks: [1, 2, 3].map((line) => ({ line, text: null, why: "y" })) })).toBe("A spec keeps at least one line.");
 });
 
