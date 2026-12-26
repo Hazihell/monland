@@ -513,24 +513,78 @@ test.concurrent("a spec's line shows every character it holds", async () => {
   await k.kill();
 });
 
-test.concurrent("the buttons under a change to a line take no press as the mon's own change to the item moves them, then do again", async () => {
+test.concurrent("with the server away the app still opens a mon's todo list and an item's page, as they were last seen", async () => {
+  const k = await Monland.up();
+  await k.api("POST", "/api/mons/" + k.mon + "/todo", { action: "add", items: [{ text: "Sign in", spec: { lines: ["It is free."] } }] });
+  const page = await phone(k, true);
+  const list = k.url + "/m/" + k.mon + "/todo";
+  await page.goto(list + "/1");
+  await page.getByText("It is free.").waitFor();
+  await page.evaluate(() => navigator.serviceWorker.ready.then(() => undefined));
+  await page.waitForFunction(() => navigator.serviceWorker.controller !== null);
+  await page.reload();
+  await page.getByText("It is free.").waitFor();
+  await until("the page's copy kept", () => page.evaluate(() => Object.keys(localStorage).some((key) => localStorage.getItem(key)?.includes("It is free.") === true)));
+  await k.kill();
+  await page.goto(list);
+  await page.getByText("Sign in").waitFor();
+  await page.goto(list + "/1");
+  await page.getByText("It is free.").waitFor();
+});
+
+async function sleeps(button: Locator, move: () => Promise<unknown>): Promise<boolean> {
+  await button.click({ trial: true });
+  await button.evaluate((el) => {
+    delete el.dataset.slept;
+    new MutationObserver(() => el.hasAttribute("data-disabled") && (el.dataset.slept = "")).observe(el, { attributeFilter: ["data-disabled"] });
+  });
+  await move();
+  return await button.evaluate(async (el) => {
+    for (const end = Date.now() + 1000; Date.now() < end && !("slept" in el.dataset);) {
+      await new Promise(requestAnimationFrame);
+    }
+    return "slept" in el.dataset;
+  });
+}
+
+test.concurrent("the buttons under a change to a line take no press as something else on the page moves them, then do again, and stay awake as what is under them grows", async () => {
   const k = await Monland.up();
   const url = "/api/mons/" + k.mon + "/todo";
-  await k.api("POST", url, { action: "add", items: [{ text: "Sign in", note: "A long note. ".repeat(40), spec: { lines: ["It is free."] } }] });
+  const kept = await fetch(k.url + "/api/media?mon=" + k.mon + "&name=late.svg", { method: "POST", headers: { cookie: k.cookie }, body: '<svg xmlns="http://www.w3.org/2000/svg" width="300" height="300"/>' });
+  const picture = String(get(await kept.json(), "url"));
+  const note = "![drawing](" + picture + ")\n\n" + "A long note. ".repeat(40);
+  await k.api("POST", url, { action: "add", items: [{ text: "Sign in", note, spec: { lines: ["It is free.", "It is fast."] } }] });
   const page = await phone(k, true);
+  await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto(k.url + "/m/" + k.mon + "/todo/1");
-  await page.getByRole("button", { name: "Approve" }).tap();
+  await page.getByRole("button", { name: "Approve" }).click();
   await page.getByText("Not checked yet.").waitFor();
-  await k.api("POST", url, { action: "update", items: [{ id: 1, asks: [{ line: 1, text: "It costs nothing.", why: "Clearer." }] }] });
-  await page.reload();
+  await k.api("POST", url, { action: "update", items: [{ id: 1, results: [{ line: 2, result: "done", proof: "It took 1 s." }], asks: [{ line: 1, text: "It costs nothing.", why: "Clearer." }] }] });
+  const held = Promise.withResolvers<undefined>();
+  await page.route("**" + picture, (route) => held.promise.then(() => route.continue()));
+  await page.reload({ waitUntil: "commit" });
   const yes = page.getByRole("button", { name: "Yes, change it" });
-  await yes.click({ trial: true });
-  await yes.evaluate((el) => new MutationObserver(() => el.hasAttribute("data-disabled") && el.setAttribute("data-was-off", "")).observe(el, { attributeFilter: ["data-disabled"] }));
-  await k.api("POST", url, { action: "update", items: [{ id: 1, note: null }] });
-  await page.getByText("A long note.").waitFor({ state: "detached" });
-  await yes.click({ trial: true });
-  expect(await yes.getAttribute("data-was-off")).toBe("");
-  await yes.tap();
+  const at = () => yes.evaluate((el) => [el.getBoundingClientRect().left, el.getBoundingClientRect().top].join());
+  const moved = async (move: () => unknown) => {
+    const from = await at();
+    await move();
+    await until("the buttons moved", async () => await at() !== from);
+  };
+
+  expect(await sleeps(yes, () => moved(() => held.resolve(undefined)))).toBe(true);
+  expect(await sleeps(yes, () => moved(() => page.setViewportSize({ width: 1340, height: 900 })))).toBe(true);
+  expect(await sleeps(yes, () => moved(() => yes.evaluate((el) => {
+    const parts = el.closest(".scroll")?.firstElementChild?.children;
+    const [text, last] = [parts?.item(1), parts?.item(parts.length - 1)];
+    text instanceof HTMLElement && (text.style.paddingTop = "80px");
+    last instanceof HTMLElement && (last.style.marginTop = "-80px");
+  })))).toBe(true);
+  expect(await sleeps(yes, async () => {
+    await page.getByRole("button", { name: "Line 2: Done" }).click();
+    await page.getByText("It took 1 s.").waitFor();
+  })).toBe(false);
+  expect(await sleeps(yes, () => moved(() => k.api("POST", url, { action: "update", items: [{ id: 1, note: null }] })))).toBe(true);
+  await yes.click();
   await page.getByText("It costs nothing.", { exact: true }).waitFor();
   await k.kill();
 });

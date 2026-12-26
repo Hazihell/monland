@@ -1,6 +1,6 @@
 import { CaretRightIcon, CheckCircleIcon, ClockCounterClockwiseIcon, FileTextIcon, HandPalmIcon, PencilSimpleIcon, WarningCircleIcon, XCircleIcon } from "@phosphor-icons/react";
 import { cn } from "cn";
-import { useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import { Diff } from "../../lib/diff.ts";
 import * as Md from "../../lib/md.ts";
 import { media_kind, store_file } from "../../lib/media.ts";
@@ -283,6 +283,31 @@ function SpecPart({ spec, name, say, place, over, ...reading }: { spec: Spec; na
   );
 }
 
+// where the changes stand on the page, seen anew as any of its boxes changes
+// size: a picture, a video or a font takes its place only as it loads, and
+// moves what is under it; not as the owner scrolls
+function useStand(at: RefObject<HTMLElement | null>, place: string): string {
+  const [stand, setStand] = useState("");
+  useEffect(() => {
+    const page = at.current;
+    if (page === null) {
+      return undefined;
+    }
+    const watch = new ResizeObserver(() => {
+      const { scrollTop, scrollHeight, clientHeight } = page;
+      const changes = [...page.querySelectorAll("li[id^=ask-]")].map((li) => {
+        const { left, right, bottom } = li.getBoundingClientRect();
+        return [left, right, bottom + scrollTop].map(Math.round);
+      });
+      // at the page's end, less under the changes moves them too
+      setStand(JSON.stringify([changes, scrollTop + clientHeight >= scrollHeight - 1 && scrollHeight]));
+    });
+    [page, ...page.querySelectorAll(":scope > *, :scope > * > *, li")].forEach((el) => watch.observe(el, { box: "border-box" }));
+    return () => watch.disconnect();
+  }, [at, place]);
+  return stand;
+}
+
 const asking = (spec: Spec | undefined) => (spec === undefined ? [] : spec.$ === "asked" ? [spec.id] : spec.asks.map((a) => a.id));
 
 function Held({ mon, id }: { mon: string; id: number }): ReactNode {
@@ -294,6 +319,8 @@ function Held({ mon, id }: { mon: string; id: number }): ReactNode {
   const [editing, setEditing] = useState(false);
   const page = useRef<HTMLDivElement>(null);
   const [read, setRead] = useState(() => new Set(asking(item?.spec)));
+  const place = JSON.stringify([item, ...read]);
+  const stand = useStand(page, place);
   const reading: Reading = { read, setRead: (id) => setRead(new Set([...read, id])) };
   const say: Say = async (what, yes) => {
     const got = await api("/api/mons/:id/todo/answer", { id: mon, init: posting({ item: id, id: what, yes }) });
@@ -320,7 +347,7 @@ function Held({ mon, id }: { mon: string; id: number }): ReactNode {
             <div className="-ms-3 flex items-start"><Tick item={item} send={send} /><h1 className="min-w-0 flex-1 pt-1.5 text-2xl/8 font-extrabold tracking-[-0.025em] wrap-anywhere"><Words text={item.text} /></h1></div>
             {item.note === undefined ? null : <div className={cn(PROSE, "mt-1 text-pretty wrap-anywhere")}><Blocks x={Md.md_parse(item.note)} /></div>}
             {item.files === undefined ? null : <div className="mt-3.5 grid grid-cols-2 gap-2 sm:flex sm:flex-wrap">{item.files.map((f) => <File key={f.url + f.name} file={f} />)}</div>}
-            {item.spec === undefined ? null : <SpecPart spec={item.spec} name={name} say={say} place={JSON.stringify([item, ...read])} over={item.state === "done"} {...reading} />}
+            {item.spec === undefined ? null : <SpecPart spec={item.spec} name={name} say={say} place={place + stand} over={item.state === "done"} {...reading} />}
           </div>
         </div>
       )}
