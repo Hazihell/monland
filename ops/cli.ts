@@ -166,6 +166,7 @@ const TREE: Cmd = { use: "monland", about: "Monland: open your server's address 
     { use: "list", about: "the mon's submons" },
     { use: "archive <name> [--force]", about: "remove its folder, keep its record" },
   ] },
+  { use: "addon <addon> <command>", about: "a script's call of a command an addon has for scripts (a mon's addon tool lists them); --<input> <text>, @file or - (stdin), --timeout <s> (60, at most 300); exits 1 refused or failed, 3 out of time, 4 no server, 10 and up as the addon says" },
   { use: "token", about: "the tokens scripts sign in with, each acting as one mon (on the server's computer)", kids: [
     { use: "create --mon <mon> [--name N]", about: "make one, shown only then" },
     { use: "list", about: "the tokens" },
@@ -217,7 +218,7 @@ const fits =
   (SETS.length === 0 || service_run !== null);
 
 // a script's commands read their own arguments, a text of any words
-const scripted = ["message", "notify", "submon", "token"].includes(process.argv[2]) ? TREE.kids?.find((k) => key(k) === process.argv[2]) : undefined;
+const scripted = ["message", "notify", "submon", "addon", "token"].includes(process.argv[2]) ? TREE.kids?.find((k) => key(k) === process.argv[2]) : undefined;
 if (scripted !== undefined) {
   const raw = process.argv.slice(2);
   const asked = HELPS.includes(raw[1] ?? "") || (scripted.kids !== undefined && HELPS.includes(raw[2] ?? ""));

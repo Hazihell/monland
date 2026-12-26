@@ -361,6 +361,11 @@ export async function crash(dir: string): Promise<void> {
   pages_of(dir).forEach((pid) => process.kill(pid, "SIGKILL"));
 }
 
+export async function tabs_in(dir: string): Promise<string[]> {
+  const all: unknown = await (await fetch("http://127.0.0.1:" + port_of(dir) + "/json/list")).json();
+  return (all as Array<{ type: string; url: string }>).filter((t) => t.type === "page").map((t) => t.url).sort();
+}
+
 export function files_with(dir: string, text: string): string[] {
   return fs.readdirSync(dir, { recursive: true, encoding: "utf8" }).filter((name) => {
     const file = path.join(dir, name);
@@ -369,6 +374,7 @@ export function files_with(dir: string, text: string): string[] {
 }
 
 type Told = { mon: string; submon?: string; text: string };
+type Out = Extract<FromAddon, { $: "result" }>["out"];
 
 export class Browser {
   readonly cards = new Map<string, { mon: string; card: Card }>();
@@ -382,7 +388,7 @@ export class Browser {
   log = "";
   yes = true;
   before_read: () => Promise<void> = async () => {};
-  private readonly calls = new Map<string, (out: Extract<FromAddon, { $: "result" }>["out"]) => void>();
+  private readonly calls = new Map<string, (out: Out) => void>();
 
   private constructor(readonly dir: string, readonly p: Bun.Subprocess<"pipe", "pipe", "pipe">, secrets: Map<string, { value: string; guarded: boolean }>) {
     this.secrets = secrets;
@@ -471,11 +477,14 @@ export class Browser {
     }
   }
 
-  async call(tool: string, input: Record<string, unknown> = {}, mon = "a", submon?: string, folders: string[] = []): Promise<{ text: string; fail: boolean; imgs?: Array<{ data: string }> }> {
-    const id = crypto.randomUUID();
-    const { promise, resolve } = Promise.withResolvers<Extract<FromAddon, { $: "result" }>["out"]>();
+  async fetch(url: string, script: string, ms = 30e3, id: string = crypto.randomUUID()): Promise<Out> {
+    return await this.call("fetch", { url, script }, "a", undefined, [], { id, until: Date.now() + ms });
+  }
+
+  async call(tool: string, input: Record<string, unknown> = {}, mon = "a", submon?: string, folders: string[] = [], { id = crypto.randomUUID(), until }: { id?: string; until?: number } = {}): Promise<Out> {
+    const { promise, resolve } = Promise.withResolvers<Out>();
     this.calls.set(id, resolve);
-    this.send({ $: "call", id, tool, input, mon, submon, folders } as ToAddon);
+    this.send({ $: "call", id, tool, input, mon, submon, folders, until } as ToAddon);
     return await promise;
   }
 

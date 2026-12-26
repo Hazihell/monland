@@ -20,7 +20,8 @@
 ```
 
 - id: lowercase letters, digits and dashes. Its tools are named `<id>__<name>`.
-- `main` may be left out: then nothing runs, and there can be no tools.
+- `main` may be left out: then nothing runs, and there can be no tools or commands.
 - A tool's `input` is JSON Schema, an object. Monland checks a call's input by it; check yourself what plain types, enums and `required` don't say. `rerun`: true for one that only reads, which may run again after a crash or restart cut it. `timeout`: seconds, 600 if left out. `asks`: "password", "money" or "send" for one that does that: the user is asked before each run, so it can't be `rerun`. Always set it on such a tool, or ask yourself (topic secrets) where an "always" for a scope makes sense.
 - Every mon has each tool's `info` and `input` in its context on every turn: keep them short.
+- `commands`: what a script may call, each with a `name`, `info` and `input` as a tool's, but each input a text, and none named `timeout`: `monland addon <id> <name> --<input> <text>`, or `@file` or `-` (stdin) in the text's place. They are no tools of a mon and in no mon's context. A script can call nothing of an addon that isn't here, and no one is asked before it runs, so keep out what needs the user's yes.
 - Settings: `$` is text, number, toggle, choice (with `options`) or secret; `key`, `label`, and if wanted `info` and `def` (a secret has none).

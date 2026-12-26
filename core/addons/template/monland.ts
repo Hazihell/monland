@@ -36,14 +36,14 @@ export type Input =
 // data in base64
 export type Image = { type: "image/png" | "image/jpeg" | "image/webp"; data: string };
 
-export type Out = string | { text: string; fail?: boolean; imgs?: Array<Image | { type: "image/gif"; data: string }> };
+export type Out = string | { text: string; fail?: boolean; imgs?: Array<Image | { type: "image/gif"; data: string }>; exit?: number };
 
 // a mon, or one of its submons; a Call is one too, and what is asked with it
 // ends with that call
 export type To = { mon: string; submon?: string; id?: string };
 export type Call = To & { id: string; folders: string[]; stop: AbortSignal };
 
-// never: each tool names the type of its own input, as addon.json has it
+// a tool's or a command's; never: each names the type of its own input, as addon.json has it
 type Tool = (input: never, call: Call) => Out | Promise<Out>;
 
 export type Does = {
@@ -84,7 +84,7 @@ const CARDS = new Map<string, { does: CardDoes; n: number }>();
 
 export function start(does: Does): void {
   const [told, made] = [names(manifest), Object.keys(does.tools ?? {})];
-  const lacks = [...told.filter((name) => !made.includes(name)).map((name) => name + " isn't in start()'s tools"), ...made.filter((name) => !told.includes(name)).map((name) => name + " isn't in addon.json's tools")];
+  const lacks = [...told.filter((name) => !made.includes(name)).map((name) => name + " isn't in start()'s tools"), ...made.filter((name) => !told.includes(name)).map((name) => name + " isn't in addon.json's tools or commands")];
   if (lacks.length > 0) {
     throw new Error("The tools don't match: " + lacks.join(", "));
   }
@@ -94,8 +94,8 @@ export function start(does: Does): void {
   void listen(does);
 }
 
-function names({ tools }: { id: string; tools?: Array<{ name: string }> }): string[] {
-  return (tools ?? []).map((t) => t.name);
+function names({ tools = [], commands = [] }: { id: string } & Partial<Record<"tools" | "commands", Array<{ name: string }>>>): string[] {
+  return [...tools, ...commands].map((x) => x.name);
 }
 
 export async function tell(to: To, text: string): Promise<void> {

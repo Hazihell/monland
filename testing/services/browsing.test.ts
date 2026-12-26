@@ -311,7 +311,7 @@ test.concurrent("only web pages open: no file, no address with a sign-in in it, 
   const site = pages();
   await using b = await Browser.up();
   for (const url of ["file:///etc/passwd", "chrome://settings", "javascript:alert(1)", "http://ann:secret@127.0.0.1/"]) {
-    expect(await b.call("open", { url })).toMatchObject({ fail: true, text: "open takes an http or https address, without a sign-in in it." });
+    expect(await b.call("open", { url })).toMatchObject({ fail: true, text: "Give an http or https address, without a sign-in in it." });
   }
   await b.call("open", { url: site.at + "/home" });
   const { text, fail } = await b.call("open", { url: "http://127.0.0.1:" + port_of(b.dir) + "/json" });
@@ -2059,7 +2059,7 @@ test.concurrent("what a person typed on the card is never read out, whatever its
     await b.call("read", { find: asks });
     await b.call("click", { on: "Go on" });
     expect((await b.call("screenshot")).text).toContain("Black: what the user typed");
-    expect([asks, b.heard.filter((x) => x.includes(code))]).toEqual([asks, []]);
+    expect([asks, b.heard.filter((x) => x.replaceAll(site.at, "").includes(code))]).toEqual([asks, []]);
   }
 }, 60e3);
 

@@ -2,9 +2,10 @@
 // =======
 // What scripts call: a request signed with a token (Token) acts as the
 // token's mon, calling that mon's own tools as the mon's call of them
-// would (Tools.scripted), and nothing else; or
-// waits on one of that mon's submons till its run is over. `monland
-// message`, `monland notify` and `monland submon` (Remote) are its clients.
+// would (Tools.scripted), or a command an addon declares for scripts, and
+// nothing else; or waits on one of that mon's submons till its run is over.
+// `monland message`, `monland notify`, `monland submon` and `monland addon`
+// (Remote) are its clients.
 
 import { SUBMON_ID } from "../../lib/ids.ts";
 import { rec } from "../../lib/json.ts";
@@ -16,6 +17,7 @@ import * as Chat from "../../core/chat/chat.ts";
 import type { Out as Done } from "../../protocol/model.ts";
 import { delivery_text } from "../../lib/delivery.ts";
 import type { Route } from "../../core/http/http.ts";
+import { COMMAND_S } from "../../protocol/addon.ts";
 import * as Remote from "./remote.ts";
 export { Remote };
 export { Tokens } from "./tokens.ts";
@@ -28,7 +30,8 @@ const SUBMON = new RegExp("^/api/script/submon/(" + SUBMON_ID + ")$");
 export namespace Scripts {
 
   // POST /api/script/<tool> { its arguments }: the token's mon's tool, its
-  // text and data back (409: the tool said no); GET
+  // text and data back (409: the tool said no); tool may be an addon's
+  // command, <addon>__<command>, which ?timeout=<s> gives as long; GET
   // /api/script/submon/<id>?wait=<s>: that submon's state once its
   // run is over, or s on
   export const ROUTE: Route = { path: /^\/api\/script\//, script: true, run: http };
@@ -71,7 +74,7 @@ export namespace Scripts {
       const waited = await Submons.waited(t.mon, one[1], ms, req.signal);
       return waited === null ? Response.json({ error: "No submon " + one[1] + " of " + mon.name + "'s." }, { status: 404 }) : Response.json(waited);
     }
-    const tool = /^\/api\/script\/([a-z]+)$/.exec(p)?.[1];
+    const tool = /^\/api\/script\/([a-z0-9_-]+)$/.exec(p)?.[1];
     if (tool === undefined) {
       return Response.json({ error: "No such script call." }, { status: 404 });
     }
@@ -82,8 +85,10 @@ export namespace Scripts {
     if (!rec(args)) {
       return Response.json({ error: "A call's body is its arguments, a JSON object." }, { status: 400 });
     }
-    const out = await Tools.scripted(tools, t.mon, t.name, { name: tool, args }, req.signal);
-    return Response.json(out.fail ? { error: out.text } : { text: out.text, ...out.data }, { status: out.fail ? 409 : 200 });
+    const s = Number(new URL(req.url).searchParams.get("timeout") ?? COMMAND_S.unless_said);
+    const until = Date.now() + Math.min(s > 0 ? s : COMMAND_S.unless_said, COMMAND_S.most) * 1e3;
+    const out = await Tools.scripted(tools, t.mon, { token: t.name, until }, { name: tool, args }, req.signal);
+    return Response.json(out.fail ? { error: out.text, ...out.data } : { text: out.text, ...out.data }, { status: out.fail ? 409 : 200 });
   }
 
 }

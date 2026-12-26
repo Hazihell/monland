@@ -108,7 +108,22 @@ function text_of(value: unknown): string {
   return typeof value === "string" ? value : Array.isArray(value) ? value.map((x: unknown) => (typeof x === "string" ? x : JSON.stringify(x))).join("\n") : JSON.stringify(value) ?? "undefined";
 }
 
-type Asked = { text: string; fail: boolean; found: "all" | "some" | "nothing"; of: string };
+function masked_in(value: unknown, secrets: string[]): unknown {
+  const each = (x: unknown, on: (text: string) => string): unknown => {
+    if (typeof x === "number") {
+      const text = on(String(x));
+      return text === String(x) ? x : text;
+    }
+    return typeof x === "string" ? on(x) : Array.isArray(x) ? x.map((y) => each(y, on))
+      : typeof x === "object" && x !== null ? Object.fromEntries(Object.entries(x).map(([key, y]) => [on(key), each(y, on)])) : x;
+  };
+  const texts: string[] = [];
+  each(value, (text) => (texts.push(text), text));
+  const clean = masked_all(texts, secrets).values();
+  return each(value, () => clean.next().value ?? "");
+}
+
+export type Asked = { text: string; value: unknown; fail: boolean; found: "all" | "some" | "nothing"; of: string };
 
 export async function asked(tab: Tab, script: string): Promise<Asked> {
   const frames = frames_of(tab).sort((a, b) => Number(b.id === tab.target) - Number(a.id === tab.target));
@@ -118,7 +133,7 @@ export async function asked(tab: Tab, script: string): Promise<Asked> {
   };
   const parts = (await Promise.all(frames.map((frame) => copy(frame).catch(() => null)))).filter((part) => part !== null);
   if (parts.length === 0) {
-    return { text: "", fail: false, found: "nothing", of: "" };
+    return { text: "", value: null, fail: false, found: "nothing", of: "" };
   }
   const secrets = parts.flatMap(secrets_in);
   const clean = JSON.stringify(without_secrets(parts, secrets));
@@ -126,10 +141,10 @@ export async function asked(tab: Tab, script: string): Promise<Asked> {
     await run("(" + built.toString() + ")(" + clean + "," + JSON.stringify(POLICY) + ")", RUN_MS);
     try {
       const value = await run(script, RUN_MS);
-      return { text: masked(text_of(value), secrets), fail: false, found: nothing(value) ? "nothing" : lacks(value) ? "some" : "all", of: clean };
+      return { text: masked(text_of(value), secrets), value: masked_in(value ?? null, secrets), fail: false, found: nothing(value) ? "nothing" : lacks(value) ? "some" : "all", of: clean };
     } catch (err) {
       const why = err instanceof Error ? err.message : String(err);
-      return { text: why === "Execution was terminated" ? "The script took over " + RUN_MS / 1e3 + " s and was stopped." : why, fail: true, found: /^TypeError/.test(why) ? "nothing" : "all", of: clean };
+      return { text: why === "Execution was terminated" ? "The script took over " + RUN_MS / 1e3 + " s and was stopped." : masked(why, secrets), value: null, fail: true, found: /^TypeError/.test(why) ? "nothing" : "all", of: clean };
     }
   });
 }

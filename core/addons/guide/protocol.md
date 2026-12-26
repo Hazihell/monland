@@ -22,7 +22,7 @@ Monland sends (ignore what you don't know):
 
 - `hello { protocol, data, settings, saved, user }`: first. data is your own folder, where you start; keep your files there. What is large or changes all the time goes in `nobackup/` in it, which Monland's update leaves out of its backup. saved: the names of the secrets you keep. user: `{ languages, zone }`, the user's languages, the best first (none if not known), and time zone, by the device they last opened Monland on.
 - `settings { settings, saved, user }`: the user changed them, removed a saved secret, or has another language or time zone.
-- `call { id, tool, input, mon, submon?, folders }`, answered with `result`; folders: the mon's own on this computer, its scratch folder, which its submons share, and the files of its chat; `cancel { id }`: that call is off.
+- `call { id, tool, input, mon, submon?, folders, until? }`, answered with `result`; tool: a command's name too; until: only for a command, the time to answer it by, in ms since 1970; folders: the mon's own on this computer, its scratch folder, which its submons share, and the files of its chat; `cancel { id }`: that call is off.
 - `act { card, action, values }`: a button on a card was pressed. `next { card }`: someone waits for its live picture, newer than the last you sent: send one `frame` as soon as there is one. `input { card, n, inputs }`: what the user did on frame n, in order; drop it if the page has moved since.
 - `answer { id, ok, value?, why? }`: to a request of yours.
 - `ping`, `stop { why }`: you have 5 seconds.
@@ -31,7 +31,7 @@ You send:
 
 - `ready`, once you take calls (within 30 seconds). `pong`.
 - `notice { text }`: a line for the user under your name in Settings, such as what is missing on their computer; null takes it away.
-- `result { id, out: { text, fail, imgs?: [{ type, data }] } }`, data in base64.
+- `result { id, out: { text, fail, imgs?: [{ type, data }], exit? } }`, data in base64; exit: for a command that failed, 10 to 99, or 3 if its time was over.
 - Requests, each with an `id` of your own, which the `answer` has (a wrong one gets ok: false and why; a wrong line without an id is only in the log):
   - `tell { id, mon, submon?, text }`: a message to a mon, which starts its turn. At most 30 an hour. A call says which mon it is from.
   - `card { id, mon, card }`: show a card in the mon's chat, or change the one with its key. `uncard { id, card }`: take it away. Your cards go when your process ends: show them again after `hello` if they still matter.

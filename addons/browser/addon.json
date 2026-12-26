@@ -56,6 +56,13 @@
       "timeout": 600
     }
   ],
+  "commands": [
+    {
+      "name": "fetch",
+      "info": "opens --url in a tab of its own, with the browser's sign-ins, runs --script (JavaScript, as the read tool's) once the page is there, closes the tab, and prints JSON: url, title, status and value, what the script gave. Exits 10 if the site refuses the page or asks for a captcha: stop then, as trying again makes it worse. 11: the script failed. A --timeout under 15 can end, or give an empty value, before a slow page is ready.",
+      "input": { "type": "object", "properties": { "url": { "type": "string" }, "script": { "type": "string" } }, "required": ["url", "script"], "additionalProperties": false }
+    }
+  ],
   "settings": [
     { "$": "choice", "key": "scale", "label": "Live picture", "info": "What you see when a page needs you. Sharp shows small text better; fast answers a tap sooner on a slow connection.", "options": ["Sharp", "Fast"], "def": "Sharp" },
     { "$": "text", "key": "program", "label": "Browser program", "info": "The full path of Brave, Chrome, Edge or Chromium on the server's computer. Empty: the first one found." },

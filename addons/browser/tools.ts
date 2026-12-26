@@ -2,7 +2,7 @@ import * as path from "node:path";
 import type { Locale, ToAddon } from "../../protocol/addon.ts";
 import { program } from "./chrome.ts";
 import * as ByHand from "./by_hand.ts";
-import { asked } from "./copy.ts";
+import { asked, type Asked } from "./copy.ts";
 import { Download } from "./download.ts";
 import { Downloads, to_upload } from "./files.ts";
 import { errors } from "./errors.ts";
@@ -27,6 +27,7 @@ const LEAVES_MS = 100;
 const DOWN_MS = 10e3;
 const PICKER_MS = 2000;
 const FILLS_MS = 6000;
+export const ANSWERS_MS = 1000;
 const CALM_MS = 1500;
 const LOOKS_MS = 50;
 const WAITS_MS = 1000;
@@ -92,8 +93,11 @@ function locale(): Locale {
   }
 }
 
-async function started(owner: Owner): Promise<void> {
+export async function started(owner: Owner): Promise<void> {
   const file = program(settings.program);
+  if (file === null && owner.passes) {
+    throw new Error("No Brave, Chrome, Edge or Chromium is on this computer.");
+  }
   if (file === null) {
     Download.ask(owner.mon);
     throw new Needs("needs_user: no Brave, Chrome, Edge or Chromium is on this computer. The user is asked in the chat whether to download one. End your turn: you are told what they said.");
@@ -217,36 +221,44 @@ function same(now: string, before = ""): boolean {
   return without_numbers(now) === without_numbers(before);
 }
 
-async function scripted(owner: Owner, script: string, lines: string[]): Promise<Out> {
+// until: when a script needs its answer. It takes an empty one as final, so it
+// gets that later than a mon, who can read again
+export async function filled(owner: Owner, script: string, until?: number): Promise<{ got: Asked; seen: Look; calm: boolean } | null> {
   let seen = await settled(owner);
-  const till = Date.now() + FILLS_MS;
-  let got: Awaited<ReturnType<typeof asked>> | null = null;
+  const till = Math.min(Date.now() + FILLS_MS, Math.max(Date.now() + CALM_MS, (until ?? Infinity) - ANSWERS_MS));
+  let got: Asked | null = null;
   for (let changed_at = Date.now(); owner.tab !== null; await Bun.sleep(LOOKS_MS)) {
     const now = await asked(owner.tab, script);
     seen = await look(owner.tab) ?? seen;
     changed_at = same(now.of, got?.of) && seen?.ready === true ? changed_at : Date.now();
     got = now;
     const calm = changed_at < Date.now() - CALM_MS;
-    if (got.found === "all" || calm || Date.now() > till) {
-      const so_far = " in " + FILLS_MS / 1e3 + " s, and the page was still " + (seen?.loaded === true ? "changing: it may be there later, or never." : "loading.");
-      if (got.found === "nothing" && !got.fail) {
-        lines.push("The script found nothing" + (calm ? ", and the page had stopped changing." : so_far));
-      } else if (got.found === "some" && !calm) {
-        lines.push("No more came" + so_far);
-      }
-      break;
+    if (got.found === "all" || (calm && until === undefined) || Date.now() > till) {
+      return seen === null ? null : { got, seen, calm };
     }
   }
-  if (got === null || seen === null) {
+  return null;
+}
+
+async function scripted(owner: Owner, script: string, lines: string[]): Promise<Out> {
+  const page = await filled(owner, script);
+  if (page === null) {
     return fail(NO_PAGE);
+  }
+  const { got, seen, calm } = page;
+  const so_far = " in " + FILLS_MS / 1e3 + " s, and the page was still " + (seen.loaded ? "changing: it may be there later, or never." : "loading.");
+  if (got.found === "nothing" && !got.fail) {
+    lines.push("The script found nothing" + (calm ? ", and the page had stopped changing." : so_far));
+  } else if (got.found === "some" && !calm) {
+    lines.push("No more came" + so_far);
   }
   return await told(owner, seen, [...lines, ...(got.found === "nothing" && !got.fail ? [] : [quoted("What it gave", got.text.slice(0, MOST), got.text.length > MOST ? "\n(Cut: " + got.text.length + " characters. Return less.)" : "")])], { failed: got.fail });
 }
 
-function address(given: string): string {
+export function address(given: string): string {
   const url = URL.parse(/^[a-z][a-z0-9+.-]*:/i.test(given) && !/^[\w.-]+:\d+(\/|$)/.test(given) ? given : (/^(localhost|127\.|\[)/.test(given) ? "http://" : "https://") + given);
   if (url === null || !["http:", "https:"].includes(url.protocol) || url.username !== "" || url.password !== "") {
-    throw new Error("open takes an http or https address, without a sign-in in it.");
+    throw new Error("Give an http or https address, without a sign-in in it.");
   }
   return url.href;
 }

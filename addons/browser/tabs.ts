@@ -23,6 +23,7 @@ export type Owner = {
   name: string; mon: MonId; submon: SubmonId | undefined; tabs: Tab[]; tab: Tab | null; last: string | null; at: number;
   turn: Promise<unknown>; hand: Hand | null; watch: Watch | null; bound: string; agents: number; width: number | null; where: string; accept: boolean; picker: Picker | null; said: string[];
   by_hand: boolean; pointer: Point;
+  passes: boolean;
 };
 
 export type Placed = Field & { frame: Frame; origin: string; page: string };
@@ -55,14 +56,30 @@ let starts: Promise<void> | null = null;
 let chrome: Chrome | null = null;
 let gate: Gate | null = null;
 let frames = 0;
+let named = 0;
 let nowhere: Promise<string> | null = null;
+
+function new_owner(mon: MonId, submon?: SubmonId): Owner {
+  return { name: "o" + named++, mon, submon, tabs: [], tab: null, last: null, at: 0, turn: Promise.resolve(), hand: null, watch: null, bound: "", agents: 0, width: null, where: "", accept: false, picker: null, said: [], by_hand: false, pointer: { x: 0, y: 0 }, passes: false };
+}
 
 export function owner_of(mon: MonId, submon?: SubmonId): Owner {
   const key = mon + (submon === undefined ? "" : "/" + submon);
-  const owner = OWNERS.get(key) ?? { name: "o" + OWNERS.size, mon, submon, tabs: [], tab: null, last: null, at: 0, turn: Promise.resolve(), hand: null, watch: null, bound: "", agents: 0, width: null, where: "", accept: false, picker: null, said: [], by_hand: false, pointer: { x: 0, y: 0 } };
+  const owner = OWNERS.get(key) ?? new_owner(mon, submon);
   OWNERS.set(key, owner);
   owner.at = Date.now();
   return owner;
+}
+
+export async function passing<T>(mon: MonId, act: (owner: Owner) => Promise<T>): Promise<T> {
+  const owner: Owner = { ...new_owner(mon), at: Infinity, passes: true };
+  OWNERS.set(owner.name, owner);
+  try {
+    return await act(owner);
+  } finally {
+    await Promise.all(owner.tabs.map((tab) => close(tab).catch(() => {})));
+    OWNERS.delete(owner.name);
+  }
 }
 
 export function owners(): Owner[] {
@@ -323,7 +340,7 @@ function drop_session(id: string): void {
 }
 
 function adopt_or_close(tab: Tab): void {
-  const owner = owners().find((o) => o.tabs.some((t) => t.target === tab.opener));
+  const owner = owners().find((o) => !o.passes && o.tabs.some((t) => t.target === tab.opener));
   if (owner !== undefined) {
     void take(owner, tab);
     owner.said.push("The page opened a new tab, and you are in it.");
@@ -651,7 +668,7 @@ export async function settled(owner: Owner): Promise<Look | null> {
   const began = Date.now();
   for (;;) {
     const seen = owner.tab === null ? null : await look(owner.tab);
-    if (waited_for(seen, began)) {
+    if (waited_for(seen, began) || (owner.passes && owner.tab === null)) {
       return seen;
     }
     await Bun.sleep(LOOKS_MS);
