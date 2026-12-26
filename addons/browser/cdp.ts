@@ -24,7 +24,7 @@ type Results = {
   "Target.createTarget": { targetId: string };
 };
 type Drawn = { index: number[]; value: number[] };
-export type Tree = { frame: { id: string; parentId?: string }; childFrames?: Tree[] };
+export type Tree = { frame: { id: string; parentId?: string; domainAndRegistry: string }; childFrames?: Tree[] };
 export type Evaluated = { result: { value?: unknown; objectId?: string }; exceptionDetails?: { text: string; exception?: { description?: string } } };
 
 type Events = {

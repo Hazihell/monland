@@ -236,6 +236,7 @@ export function pages() {
         case "/chat": return PAGE("Chat", CHAT);
         case "/ear": return PAGE("Ear", "<script>onmessage=()=>fetch('/never',{method:'PUT'})</script>");
         case "/cut": return PAGE("Cut", "<label>Password<input type=password oninput='this.value=this.value.slice(0,6)'></label>");
+        case "/moved": return Response.redirect(url.searchParams.get("to") ?? "");
         case "/apply":
           await Bun.sleep(2500);
           return new Response("The coupon is no longer available.");

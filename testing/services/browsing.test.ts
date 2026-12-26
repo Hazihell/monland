@@ -2621,6 +2621,23 @@ test.concurrent("a click isn't held up by a request its page keeps open for good
   expect(lost.ms).toBeLessThan(12000);
 }, 40000);
 
+test.concurrent("a tab is used by hand until its mon opens another site, however the page went on to one", async () => {
+  const site = pages();
+  await using b = await Browser.up({ settings: { program: chrome("'--host-resolver-rules=MAP *.com.br 127.0.0.1'") } });
+  const { port } = new URL(site.at);
+  const on = (host: string, path: string) => "http://" + host + ".com.br:" + port + path;
+  const opens = async (url: string, more = {}) => (await b.call("open", { url, ...more })).imgs?.length ?? 0;
+  expect(await opens(on("www.shop", "/home"), { by_hand: true })).toBe(1);
+  expect(await opens(on("lamps.shop", "/home"))).toBe(1);
+  await opens("http://nowhere.example/");
+  await opens(on("www.other", "/bill"));
+  expect(await opens(on("lamps.shop", "/home"))).toBe(1);
+  expect(await opens(on("www.shop", "/moved?to=" + on("pay", "/home")))).toBe(1);
+  expect(await opens(on("www.pay", "/home"))).toBe(1);
+  expect(await opens(on("www.other", "/form"))).toBe(0);
+  expect((await b.call("type", { fields: { Name: "Ann" } })).text).toBe('Filled in the textbox "Name".');
+}, 40000);
+
 test.concurrent("a mon is told what the site answered where it refused, that a dialog is in the way, and that a page shows nothing", async () => {
   const site = pages();
   await using b = await Browser.up();

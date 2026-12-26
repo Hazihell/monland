@@ -151,6 +151,15 @@ async function here(owner: Owner, lines: string[]): Promise<Out> {
   return seen === null ? fail(NO_PAGE) : await told(owner, seen, lines);
 }
 
+async function site_of({ tab }: Owner): Promise<string> {
+  return tab === null ? "" : await send(tab.session, "Page.getFrameTree").then(({ frameTree }) => frameTree.frame.domainAndRegistry, () => "");
+}
+
+function same_site(one: string, other: string, sites: string[]): boolean {
+  const hosts = [one, other].map((url) => URL.parse(url)?.hostname ?? "");
+  return hosts[0] === hosts[1] || sites.some((site) => site !== "" && hosts.every((host) => ("." + host).endsWith("." + site)));
+}
+
 function set_by_hand(owner: Owner, by_hand = owner.by_hand): void {
   owner.by_hand = by_hand;
   by_hand && unbind(owner);
@@ -357,6 +366,7 @@ const TOOLS: Record<string, (owner: Owner, input: Given, call: Call) => Promise<
     const lines: string[] = [];
     owner.where = "";
     set_by_hand(owner, by_hand);
+    const site = owner.by_hand ? await site_of(owner) : "";
     owner.width = width === undefined ? owner.width : Math.min(WIDTHS.most, Math.max(WIDTHS.least, width));
     if (back) {
       const again = await ready(owner);
@@ -372,6 +382,9 @@ const TOOLS: Record<string, (owner: Owner, input: Given, call: Call) => Promise<
       try {
         owner.by_hand || await agent(owner, "batch", "console --clear", "errors --clear", "network requests --clear");
         await go(owner, to);
+        if (owner.by_hand && by_hand === undefined && !same_site(last ?? "", to, [site, await site_of(owner)])) {
+          set_by_hand(owner, false);
+        }
       } catch (err) {
         owner.last = last;
         await Bun.sleep(LEAVES_MS);
