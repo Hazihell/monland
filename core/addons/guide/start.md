@@ -9,8 +9,8 @@ To change one that is installed, `dev` on a clone of its repo, then keep it the 
 
 Read a topic when you need it:
 
-- manifest: `addon.json`: tools, their input, settings.
-- tools: a tool's code: its input, the calling mon, pictures, being stopped, settings.
+- manifest: `addon.json`: tools, their input, commands for scripts, settings.
+- tools: a tool's or a command's code: its input, the calling mon, pictures, being stopped, settings.
 - cards: something on screen in the chat, with fields, buttons or a live picture.
 - secrets: passwords, money, sending things: asking the user, and keeping a secret.
 - background: work of its own, messages to a mon, files it keeps, starting and stopping.

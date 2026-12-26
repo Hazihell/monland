@@ -331,12 +331,13 @@ export function program(code: string, id?: string): Code | string {
     return "it has no " + manifest.main + ", its main";
   }
   const inputs = new Map<string, z.ZodObject>();
-  for (const tool of manifest.tools) {
-    const input = input_of(tool.input);
+  const called = [...manifest.tools.map((x) => ({ ...x, kind: "tool" })), ...manifest.commands.map((x) => ({ ...x, kind: "command" }))];
+  for (const { kind, name, input: schema } of called) {
+    const input = input_of(schema);
     if (typeof input === "string") {
-      return "its tool " + tool.name + "'s input can't be used: " + input;
+      return "its " + kind + " " + name + "'s input can't be used: " + input;
     }
-    inputs.set(tool.name, input);
+    inputs.set(name, input);
   }
   return { manifest, inputs };
 }

@@ -1,19 +1,26 @@
 // Remote
 // ======
 // The CLI of scripts' calls (Scripts): `monland message`, `monland notify` and
-// `monland submon`, each one call of the token's mon's tool, as a client of
-// the server at MONLAND_URL (by default this computer's device's, else this
-// computer's), signed in with MONLAND_TOKEN (Token). A text given as - is read
-// from stdin. 0: done; 1: the server said no, or the submon waited on
-// failed or was stopped; 2: not a command.
+// `monland submon`, each one call of the token's mon's tool, and `monland
+// addon`, a call of an addon's command, as a client of the server at
+// MONLAND_URL (by default this computer's device's, else this computer's),
+// signed in with MONLAND_TOKEN (Token). A text given as - is read from stdin.
+// 0: done; 1: the server said no, or the submon waited on failed or was
+// stopped; 2: not a command. An addon's command also has 3: its time limit;
+// 4: no server, or one in trouble; 10 to 99: the addon's own.
 
 import * as fs from "node:fs";
 import { Client } from "../../core/devices/devices.ts";
 import { err_why } from "../../lib/err.ts";
 import { get, list, str } from "../../lib/json.ts";
 import { ENV } from "../../lib/env.ts";
+import { COMMAND_S, LATE_EXIT } from "../../protocol/addon.ts";
 
 type Said = { status: number; body: unknown };
+
+class NoServer extends Error {}
+
+const NO_SERVER_EXIT = 4;
 
 // how long one wait asks for, in s (the server answers by WAIT_MOST)
 const WAIT = 50;
@@ -57,7 +64,7 @@ async function call(method: "GET" | "POST", p: string, body?: object): Promise<S
   try {
     res = await fetch(base + p, { method, headers: { ...Client.auth(token), "content-type": "application/json" }, body: body === undefined ? undefined : JSON.stringify(body) });
   } catch (err) {
-    throw new Error("can't reach the server at " + base + " (MONLAND_URL): " + err_why(err), { cause: err });
+    throw new NoServer("can't reach the server at " + base + " (MONLAND_URL): " + err_why(err), { cause: err });
   }
   const got: unknown = await res.json().catch(() => null);
   return { status: res.status, body: got };
@@ -121,9 +128,46 @@ async function start(flags: Map<string, string>): Promise<number> {
   return await waited(id);
 }
 
+async function given(value: string): Promise<string> {
+  return value === "-" ? await Bun.stdin.text() : value.startsWith("@") ? await Bun.file(value.slice(1)).text() : value;
+}
+
+async function addon([id, command, ...rest]: string[]): Promise<number> {
+  const flags = new Map<string, string>();
+  for (let k = 0; k < rest.length; k += 2) {
+    const name = /^--([\w-]+)$/.exec(rest[k])?.[1];
+    if (name === undefined || k + 1 === rest.length || flags.has(name)) {
+      return 2;
+    }
+    flags.set(name, rest[k + 1]);
+  }
+  const s = Number(flags.get("timeout") ?? COMMAND_S.unless_said);
+  if (!/^[a-z][a-z0-9-]*$/.test(id) || !/^[a-z][a-z0-9_]*$/.test(command) || !(s > 0 && s <= COMMAND_S.most)) {
+    return 2;
+  }
+  flags.delete("timeout");
+  const till = Date.now() + s * 1e3;
+  setTimeout(() => {
+    console.error("monland: " + id + " " + command + " took over " + s + " s.");
+    process.exit(LATE_EXIT);
+  }, s * 1e3);
+  const args: Record<string, string> = {};
+  for (const [name, value] of flags) {
+    args[name] = await given(value);
+  }
+  const said = await call("POST", "/api/script/" + id + "__" + command + "?timeout=" + Math.max(1, till - Date.now()) / 1e3, args);
+  return told(said) === 0 ? 0 : said.status >= 500 ? NO_SERVER_EXIT : Number(get(said.body, "exit") ?? 1);
+}
+
 // argv: the words after monland
 export async function main(argv: string[]): Promise<number> {
   const [cmd, ...rest] = argv;
+  if (cmd === "addon") {
+    return rest.length < 2 ? 2 : await addon(rest).catch((err: unknown) => {
+      console.error("monland: " + err_why(err));
+      return err instanceof NoServer ? NO_SERVER_EXIT : 1;
+    });
+  }
   const got = read(rest);
   if (got === null) {
     return 2;

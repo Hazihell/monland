@@ -228,7 +228,7 @@ test("an addon without a main has no process, is on or off, keeps its settings, 
     delete m.main;
     m.tools = [];
   };
-  expect(await call("addon", { action: "install", url: example("toolless", (m) => delete m.main) })).toEqual({ text: "its addon.json is wrong: its tools need a main, the file whose process answers their calls", fail: true });
+  expect(await call("addon", { action: "install", url: example("toolless", (m) => delete m.main) })).toEqual({ text: "its addon.json is wrong: its tools and commands need a main, the file whose process answers their calls", fail: true });
   await installed("plain", plain);
 
   expect(await post("/api/addons/plain/settings", { set: { greeting: "hey", token: "s3cret" } })).toMatchObject({ on: true, broken: null, process: null, settings: [{ value: "hey" }, { set: true }, { value: null }] });
@@ -837,7 +837,18 @@ start({
 
 test("tools that addon.json and main.ts don't both have are told before a call finds out", async () => {
   const out = await authored("apart", 'import { start } from "./monland.ts";\nstart({ tools: { greet: () => "hi" } });', ["great"]);
-  expect(out.text).toContain("The tools don't match: great isn't in start()'s tools, greet isn't in addon.json's tools");
+  expect(out.text).toContain("The tools don't match: great isn't in start()'s tools, greet isn't in addon.json's tools or commands");
+});
+
+test("a command written with the library answers a script alone, with an exit of its own when it fails, and is in the addon tool's list", async () => {
+  const main = `import { start } from "./monland.ts";
+start({ tools: { price: ({ of }: { of: string }) => (of === "lamp" ? JSON.stringify({ price: 10 }) : { text: "no " + of, fail: true, exit: 12 }) } });`;
+  await authored("priced", main, [], { commands: [{ name: "price", info: "prints the price of --of.", input: { type: "object", properties: { of: { type: "string" } }, required: ["of"] } }] });
+  const script = (of: string) => Tools.scripted(TOOLS, M, { token: "t", until: Date.now() + 10e3 }, { name: "priced__price", args: { of } }, new AbortController().signal);
+  expect(await script("lamp")).toMatchObject({ text: '{"price":10}', fail: false });
+  expect(await script("desk")).toMatchObject({ text: "no desk", fail: true, data: { exit: 12 } });
+  expect(await call("priced__price", { of: "lamp" })).toMatchObject({ fail: true, text: expect.not.stringContaining("10") as string });
+  expect((await call("addon", { action: "list" })).text).toContain("\n  For scripts, `monland addon priced price`: prints the price of --of.");
 });
 
 test("a preview has the cards of its addon alone, no secret of its settings, no line of code that doesn't build, and ends after an hour", async () => {

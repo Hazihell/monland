@@ -5,14 +5,12 @@ import { Locale } from "../locale/locale.ts";
 import { sweep, UNIT_MARK } from "../service/service.ts";
 import { clip } from "../../lib/clip.ts";
 import { err_why } from "../../lib/err.ts";
-import type { MonId, SubmonId } from "../../lib/ids.ts";
-import type { Out } from "../../protocol/model.ts";
-import { from_addon, PROTOCOL, type AddonTool, type FromAddon, type ToAddon, type Value } from "../../protocol/addon.ts";
+import { from_addon, PROTOCOL, type AddonTool, type CalledOut, type FromAddon, type ToAddon, type Value } from "../../protocol/addon.ts";
 import { Store, type Addon } from "./store.ts";
 
 type Child = Bun.Subprocess<"pipe", "pipe", "pipe">;
 
-type Under = { end: (out: Out | null) => void; over: AbortController; clock: (runs: boolean) => void };
+type Under = { end: (out: CalledOut | null) => void; over: AbortController; clock: (runs: boolean) => void };
 
 type Run = { addon: Addon; child: Child; calls: Map<string, Under>; over: AbortController; ended: Promise<void>; stopped: string | null; unanswered: number; since: number; secrets: Set<string>; notice: string | null };
 
@@ -21,6 +19,9 @@ type Phase =
   | { $: "starting"; run: Run | null }
   | { $: "up"; run: Run }
   | { $: "down"; why: string; timer: Timer };
+
+type By = Pick<Extract<ToAddon, { $: "call" }>, "mon" | "submon" | "folders" | "until">;
+type Called = Pick<AddonTool, "name" | "rerun" | "timeout">;
 
 export type Send = (msg: ToAddon, secrets?: string[]) => void;
 
@@ -132,9 +133,9 @@ export namespace Programs {
     }
   }
 
-  export async function call(p: Program, tool: AddonTool, input: Record<string, unknown>, by: { mon: MonId; submon?: SubmonId; folders: string[] }, stop: AbortSignal): Promise<Out | null> {
+  export async function call(p: Program, tool: Called, input: Record<string, unknown>, by: By, stop: AbortSignal): Promise<CalledOut | null> {
     const program = p.addon.program;
-    const fail = (text: string): Out => ({ text, fail: true });
+    const fail = (text: string): CalledOut => ({ text, fail: true });
     for (let again = tool.rerun; ; again = false) {
       const run = await up(p, stop);
       if (p.addon.program !== program && (typeof run !== "string" || p.phase.$ === "off")) {
@@ -333,9 +334,9 @@ async function turned(p: Program, till: number, stop?: AbortSignal): Promise<voi
   clearTimeout(timer);
 }
 
-async function asked(p: Program, run: Run, tool: AddonTool, input: Record<string, unknown>, by: { mon: MonId; submon?: SubmonId; folders: string[] }, stop: AbortSignal): Promise<Out | null> {
+async function asked(p: Program, run: Run, tool: Called, input: Record<string, unknown>, by: By, stop: AbortSignal): Promise<CalledOut | null> {
   const id = crypto.randomUUID();
-  const { promise, resolve } = Promise.withResolvers<Out | null>();
+  const { promise, resolve } = Promise.withResolvers<CalledOut | null>();
   const over = new AbortController();
   const cancel = (text: string) => {
     write(run, { $: "cancel", id });
@@ -359,8 +360,9 @@ async function asked(p: Program, run: Run, tool: AddonTool, input: Record<string
   clearTimeout(timer);
   over.abort();
   stop.removeEventListener("abort", stopped);
-  if (out === null) {
-    return null;
+  const for_script = by.until !== undefined;
+  if (out === null || for_script) {
+    return out;
   }
   const text = clip();
   text.add(out.text);

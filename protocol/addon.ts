@@ -30,15 +30,22 @@ export type Value = string | number | boolean | null;
 
 const RISK = z.enum(["password", "money", "send"]);
 
+const CALLED = {
+  name  : z.string().regex(/^[a-z][a-z0-9_]{0,39}$/, "a name is 1 to 40 lowercase letters, digits and underscores, a letter first"),
+  info  : z.string().min(1).max(4000),
+  input : z.record(z.string(), z.unknown()),
+};
+
 const TOOL = z.strictObject({
-  name    : z.string().regex(/^[a-z][a-z0-9_]{0,39}$/, "a tool's name is 1 to 40 lowercase letters, digits and underscores, a letter first"),
-  info    : z.string().min(1).max(4000),
-  input   : z.record(z.string(), z.unknown()),
+  ...CALLED,
   rerun   : z.boolean().default(false),
   asks    : RISK.optional(),
   timeout : z.number().positive().max(86400).default(600),
 }).refine((t) => !t.rerun || t.asks === undefined, "a tool that asks can't rerun: a yes is for one run");
 export type AddonTool = z.infer<typeof TOOL>;
+
+export const COMMAND_S = { most: 300, unless_said: 60 };
+export const LATE_EXIT = 3;
 
 const MANIFEST = z.strictObject({
   protocol : z.literal(PROTOCOL),
@@ -47,8 +54,10 @@ const MANIFEST = z.strictObject({
   about    : LINE,
   main     : z.string().regex(/^(?!\.\.?\/)[\w.-]+(\/(?!\.\.?\/)[\w.-]+)*$/, "main is a file's path inside the addon").optional(),
   tools    : z.array(TOOL).max(50).refine((all) => unique(all.map((t) => t.name)), "two tools have one name").default([]),
+  commands : z.array(z.strictObject(CALLED)).max(50).default([]),
   settings : z.array(FIELD).max(50).refine((all) => unique(all.map((f) => f.key)), "two settings have one key").default([]),
-}).refine((m) => m.main !== undefined || m.tools.length === 0, "its tools need a main, the file whose process answers their calls");
+}).refine((m) => m.main !== undefined || m.tools.length + m.commands.length === 0, "its tools and commands need a main, the file whose process answers their calls")
+  .refine((m) => unique([...m.tools, ...m.commands].map((x) => x.name)), "a command has the name of a tool or of another command");
 export type Manifest = z.infer<typeof MANIFEST>;
 
 const FRACTION = z.number().min(0).max(1);
@@ -87,7 +96,9 @@ export type Input = z.infer<typeof INPUT>;
 // of the one before, while the screen doesn't know yet that it got here
 export const INPUTS = z.object({ frame: z.string(), inputs: z.array(INPUT).min(1).max(500), once: z.object({ screen: z.uuid(), no: z.number().int().positive(), after: z.number().int().positive().optional() }).optional() });
 
-const OUT: z.ZodType<Out> = z.object({ text: z.string(), fail: z.boolean().default(false), imgs: z.array(z.object({ type: z.enum(["image/png", "image/jpeg", "image/gif", "image/webp"]), data: z.base64() })).max(20).optional() });
+// exit: what `monland addon` exits with, for a command that failed
+export type CalledOut = Out & { exit?: number };
+const OUT: z.ZodType<CalledOut> = z.object({ text: z.string(), fail: z.boolean().default(false), imgs: z.array(z.object({ type: z.enum(["image/png", "image/jpeg", "image/gif", "image/webp"]), data: z.base64() })).max(20).optional(), exit: z.union([z.literal(LATE_EXIT), z.int().min(10).max(99)]).optional() });
 
 const REQUEST = { id: z.string().min(1).max(100) };
 const NAME = z.string().min(1).max(200);
@@ -118,11 +129,12 @@ export type Locale = { languages: string[]; zone: string };
 
 // data: the addon's own folder; folders: where the calling mon's files
 // are on this computer, its scratch folder and what the chat was sent; next: send one frame newer than the last;
+// until: when a script's call of a command has to be answered, in ms since 1970;
 // n: the frame the user acted on; saved: the names of the secrets it keeps
 export type ToAddon =
   | { $: "hello"; protocol: typeof PROTOCOL; data: string; settings: Record<string, Value>; saved: string[]; user: Locale }
   | { $: "settings"; settings: Record<string, Value>; saved: string[]; user: Locale }
-  | { $: "call"; id: string; tool: string; input: Record<string, unknown>; mon: MonId; submon?: SubmonId; folders: string[] }
+  | { $: "call"; id: string; tool: string; input: Record<string, unknown>; mon: MonId; submon?: SubmonId; folders: string[]; until?: number }
   | { $: "cancel"; id: string }
   | { $: "act"; card: string; action: string; values: Record<string, Value> }
   | { $: "next"; card: string }
@@ -148,7 +160,7 @@ export type Allow = { for: "password" | "send" | "secret"; scope: string; at: nu
 export type AddonRow = {
   id: AddonId; name: string; about: string; url: string; commit: string; shipped: boolean; dev: { from: string; failed: string | null } | null;
   on: boolean; broken: string | null; locked: string | null; process: { state: "starting" } | { state: "up"; notice: string | null } | { state: "down"; why: string } | null;
-  tools: Array<Pick<AddonTool, "name" | "info" | "asks">>; settings: SettingShown[]; saved: string[]; allows: Allow[];
+  tools: Array<Pick<AddonTool, "name" | "info" | "asks">>; commands: Array<{ name: string; info: string }>; settings: SettingShown[]; saved: string[]; allows: Allow[];
 };
 
 export type AddonsPage = { addons: AddonRow[] };

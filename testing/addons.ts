@@ -4,7 +4,7 @@ import * as path from "node:path";
 import type { Value } from "../protocol/addon.ts";
 import { git, ROOT } from "./rig.ts";
 
-export type Raw = { id: string; name: string; protocol: number; main?: string; tools: Array<{ name: string; timeout?: number; input: object }>; settings: Array<{ key: string; def?: Value }> };
+export type Raw = { id: string; name: string; protocol: number; main?: string; tools: Array<{ name: string; timeout?: number; input: object }>; commands?: Array<{ name: string; info: string; input: object }>; settings: Array<{ key: string; def?: Value }> };
 
 export function example(id: string, change: (manifest: Raw) => void = () => {}): string {
   const dir = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "addon-")), id);

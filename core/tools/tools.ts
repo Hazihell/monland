@@ -38,7 +38,7 @@ type Link = { send: (msg: object) => void; live: () => boolean; work: string; sc
 
 // who makes a call of a mon's tools: the mon itself, a script calling
 // as the mon with its token (Scripts), or one of its submons (Submons)
-export type By = { as: "mon" } | { as: "script"; token: string } | { as: "submon"; id: SubmonId };
+export type By = { as: "mon" } | { as: "script"; token: string; until: number } | { as: "submon"; id: SubmonId };
 
 const MON: By = { as: "mon" };
 
@@ -321,12 +321,12 @@ export namespace Tools {
 
   // a script's call of one of its mon's tools, as the mon's own call
   // of it
-  export async function scripted(tools: Tools, who: MonId, by: string, { name, args }: Omit<Asked, "id">, signal: AbortSignal): Promise<Out> {
+  export async function scripted(tools: Tools, who: MonId, by: Omit<By & { as: "script" }, "as">, { name, args }: Omit<Asked, "id">, signal: AbortSignal): Promise<Out> {
     const theirs = tools.defs.get("script") ?? new Map<string, ToolDef>();
     if (!theirs.has(name)) {
       return { text: "No tool " + name + " for a script: " + [...theirs.keys()].join(", ") + ".", fail: true };
     }
-    return await call(tools, who, { id: crypto.randomUUID(), name, args }, signal, { as: "script", token: by });
+    return await call(tools, who, { id: crypto.randomUUID(), name, args }, signal, { as: "script", ...by });
   }
 
   export async function call(tools: Tools, who: MonId, { id, name, args }: Asked, signal: AbortSignal, by: By = MON): Promise<Out> {

@@ -13,6 +13,7 @@
 - **Login**: a browser or device signed in to the server.
 - **Token**: the credential a script signs in with, acting as one mon.
 - **Addon**: a git repo that adds to Monland what it lacks: its background part is a process the server runs, with tools for the mons, cards in their chats and settings.
+- **Command**: what an addon lets scripts call with a token; it is no tool of a mon.
 - **Card**: what an addon shows in a chat, made of fixed blocks, for as long as its process runs.
 - **Vault**: where an addon's secrets are kept encrypted, its key in the system's keyring or a private file.
 - **Instructions for all mons**: the owner's one text that every mon's system prompt carries, not a submon's.

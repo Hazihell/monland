@@ -15,7 +15,7 @@ import { err_why } from "../../lib/err.ts";
 import type { MonId } from "../../lib/ids.ts";
 import type { Api, Waiting } from "../../protocol/app.ts";
 import type { Out } from "../../protocol/model.ts";
-import { field_wrong, INPUTS, type AddonId, type AddonRow, type Field, type SettingShown, type ToAddon, type Value } from "../../protocol/addon.ts";
+import { COMMAND_S, field_wrong, INPUTS, LATE_EXIT, type AddonId, type AddonRow, type Field, type SettingShown, type ToAddon, type Value } from "../../protocol/addon.ts";
 import { Asks } from "./asks.ts";
 import { Cards } from "./cards.ts";
 import { Folder, type Copied } from "./folder.ts";
@@ -32,6 +32,7 @@ const LOG = 60;
 const SHOWN = 4000;
 
 const LOOK_MS = 500;
+const ANSWERS_MS = 500;
 const PREVIEW_MS = 3600e3;
 
 const ALL = new Map<AddonId, Program>();
@@ -418,7 +419,7 @@ function run(p: Program): void {
 // in id order, so a restart leaves the models' cached list as it was
 function list_tools(tools: Tools): void {
   ADDED.forEach((def) => Tools.unregister(tools, def));
-  ADDED = [...ALL.values()].sort((a, b) => (a.addon.id < b.addon.id ? -1 : 1)).flatMap((p) => (p.addon.state.on ? tools_of(p) : []));
+  ADDED = [...ALL.values()].sort((a, b) => (a.addon.id < b.addon.id ? -1 : 1)).flatMap((p) => (p.addon.state.on ? [...tools_of(p), ...commands_of(p)] : []));
   ADDED.forEach((def) => Tools.register(tools, def));
 }
 
@@ -440,10 +441,33 @@ function tools_of(p: Program): ToolDef[] {
       }
       // a yes, and the input checked, are for the version called: an update
       // meanwhile has the call start over
-      const out = p.addon.program !== program ? null : await Programs.call(p, tool, input, { mon: call.who, ...(call.by.as === "submon" ? { submon: call.by.id } : {}), folders: [DeviceTools.mon_dir(call.who), Memory.media_dir(call.seat.mem)] }, call.signal);
+      const out = p.addon.program !== program ? null : await Programs.call(p, tool, input, { mon: call.who, ...(call.by.as === "submon" ? { submon: call.by.id } : {}), folders: folders_of(call.who, call.seat.mem) }, call.signal);
       return out ?? await Tools.call(call.tools, call.who, { id: call.id, name: p.addon.id + "__" + tool.name, args: input }, call.signal, call.by);
     },
   }));
+}
+
+function commands_of(p: Program): ToolDef[] {
+  const program = p.addon.program;
+  return typeof program === "string" ? [] : program.manifest.commands.map(({ name, info }) => tool_def({
+    name  : p.addon.id + "__" + name,
+    info,
+    input : program.inputs.get(name) ?? z.object({}),
+    who   : ["script"],
+    run   : async (input, call): Promise<Out> => {
+      const { until, token } = call.by;
+      const late = AbortSignal.timeout(Math.max(0, until - Date.now()));
+      const out = p.addon.program !== program ? null : await Programs.call(p, { name, rerun: false, timeout: COMMAND_S.most }, input, { mon: call.who, folders: folders_of(call.who, call.seat.mem), until: until - ANSWERS_MS }, AbortSignal.any([call.signal, late]));
+      if (late.aborted) {
+        return { ...failed(p.addon.id + " " + name + " took too long and was stopped."), data: { exit: LATE_EXIT } };
+      }
+      return out === null ? await Tools.scripted(call.tools, call.who, { token, until }, { name: p.addon.id + "__" + name, args: input }, call.signal) : { text: out.text, fail: out.fail, data: { exit: out.exit } };
+    },
+  }));
+}
+
+function folders_of(mon: MonId, memory: Memory): string[] {
+  return [DeviceTools.mon_dir(mon), Memory.media_dir(memory)];
 }
 
 async function hear(tools: Tools, p: Program, msg: Said, over: AbortSignal, send: Send): Promise<void> {
@@ -613,7 +637,7 @@ async function tell_settings(p: Program): Promise<void> {
 
 function row(p: Program): AddonRow {
   const { id, state, program } = p.addon;
-  const about = typeof program === "string" ? { name: id, about: "", tools: [] } : { name: program.manifest.name, about: program.manifest.about, tools: program.manifest.tools.map(({ name, info, asks }) => ({ name, info, asks })) };
+  const about = typeof program === "string" ? { name: id, about: "", tools: [], commands: [] } : { name: program.manifest.name, about: program.manifest.about, tools: program.manifest.tools.map(({ name, info, asks }) => ({ name, info, asks })), commands: program.manifest.commands.map(({ name, info }) => ({ name, info })) };
   const set = Store.settings(p.addon).map((field): SettingShown => (field.$ === "secret" ? { field, set: state.sealed[field.key] !== undefined } : { field, value: plain(p.addon, field) }));
   const process = p.phase.$ === "off" ? null : p.phase.$ === "down" ? { state: p.phase.$, why: p.phase.why } : p.phase.$ === "up" ? { state: p.phase.$, notice: p.phase.run.notice } : { state: p.phase.$ };
   return { id, ...about, url: state.url, commit: state.commit, shipped: shipped(p), dev: state.dev === null ? null : { from: state.dev.from, failed: TRIED.get(p)?.failed ?? null }, on: state.on, broken: typeof program === "string" ? program : null, locked: LOCKED.get(p.addon) ?? null, process, settings: set, saved: Object.keys(state.saved), allows: state.allows };
@@ -622,7 +646,8 @@ function row(p: Program): AddonRow {
 function line(r: AddonRow): string {
   const now = !r.on ? "off" : r.broken !== null ? "broken (" + r.broken + ")" : r.process === null ? "on" : r.process.state + (r.process.state === "down" ? " (it " + r.process.why + ")" : r.process.state === "up" && r.process.notice !== null ? " (it says: " + r.process.notice + ")" : "");
   const from = r.dev !== null ? "in dev from " + r.dev.from + (r.dev.failed === null ? "" : " (what is saved there now doesn't run, " + (r.broken === null ? "so the last version that did goes on" : "and nothing did before") + ": " + r.dev.failed + ")") : r.shipped ? "comes with Monland" : short(r.commit) + " of " + r.url;
-  return r.id + ": " + now + ", " + from + (r.tools.length === 0 ? "" : ", tools " + r.tools.map((t) => r.id + "__" + t.name).join(", ")) + (r.about === "" ? "" : ": " + r.about);
+  return r.id + ": " + now + ", " + from + (r.tools.length === 0 ? "" : ", tools " + r.tools.map((t) => r.id + "__" + t.name).join(", ")) + (r.about === "" ? "" : ": " + r.about)
+    + r.commands.map((c) => "\n  For scripts, `monland addon " + r.id + " " + c.name + "`: " + c.info).join("");
 }
 
 function shown(text: string): string {

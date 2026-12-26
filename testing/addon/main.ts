@@ -31,10 +31,16 @@ function show(): void {
   wanted = "";
 }
 
-function called({ id, tool, input, mon, submon, folders }: Extract<ToAddon, { $: "call" }>): void {
+function called({ id, tool, input, mon, submon, folders, until }: Extract<ToAddon, { $: "call" }>): void {
   switch (tool) {
     case "echo":
       return result(id, [settings.greeting, input.text, mon, submon ?? "-", settings.token === null ? "no token" : "token of " + String(settings.token).length].join(" | "));
+    case "says":
+      return result(id, JSON.stringify([input.text, input.more, mon, Math.ceil(((until ?? 0) - Date.now()) / 1e3)]));
+    case "fails":
+      return send({ $: "result", id, out: { text: "no lamps left", fail: true, exit: 42 } });
+    case "hangs":
+      return fs.writeFileSync("hanging", id);
     case "folders":
       return result(id, folders.join("\n"));
     case "slow":
@@ -98,6 +104,7 @@ for await (const line of console) {
       send({ $: "tell", id: "act", mon: String(settings.watcher) as MonId, text: msg.action + " " + JSON.stringify(msg.values) });
       break;
     case "cancel":
+      fs.writeFileSync("cancelled", msg.id);
       console.error("cancelled");
       break;
     case "ping":
