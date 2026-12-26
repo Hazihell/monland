@@ -688,8 +688,8 @@ function read(file: string): string | null {
 // A transient unit: a process the server starts that outlives it, as a
 // systemd user unit where the user's systemd answers, else (Linux without
 // it, as in a container) as a detached process kept track of by a file of
-// its pid in dir, its output in a log beside it. Which one a unit is, is
-// told by that file, so units started either way are both found again.
+// its pid and birth in dir, its output in a log beside it. Which one a unit
+// is, is told by that file, so units started either way are both found again.
 type Unit = { name: string; dir: string };
 
 // a detached unit's own variable: its name (an addon's: its folder),
@@ -753,7 +753,7 @@ const DETACHED: Kind = {
       const own = variables_set(UNIT_OWN);
       p = Bun.spawn(cmd, { env: { ...own, ...env, [UNIT_MARK]: u.name }, stdio: ["ignore", log, log], detached: true });
       p.unref();
-      fs.writeFileSync(pid_file(u), String(p.pid));
+      fs.writeFileSync(pid_file(u), p.pid + " " + birth_of(p.pid));
       return null;
     } catch (err) {
       p?.kill("SIGKILL");
@@ -763,7 +763,9 @@ const DETACHED: Kind = {
     }
   },
   active: (u) => {
-    if (marked(Number(read(pid_file(u))) || 0, u.name)) {
+    const [, pid = "0", birth] = /^(\d+)(?: (.+))?/.exec(read(pid_file(u)) ?? "") ?? [];
+    // (a unit an older server started has only its pid there)
+    if (birth === undefined ? marked(Number(pid), u.name) : birth_of(Number(pid)) === birth) {
       return true;
     }
     sweep(u.name, "SIGKILL");
@@ -802,14 +804,25 @@ export function reap(): void {
   }
 }
 
-// the detached unit a process that runs, not a zombie, is of (so not one
-// that took the id of one since); null: none
+const BOOT = read("/proc/sys/kernel/random/boot_id")?.trim() ?? "";
+
+// when a process that runs, not a zombie, started, in ticks since which boot:
+// with its id that names it alone, and from its first moment, unlike its
+// mark (mark_of); null: none runs
+function birth_of(pid: number): string | null {
+  const stat = read("/proc/" + pid + "/stat");
+  // the fields after the name: state is the 3rd of stat's, the start the 22nd
+  const f = stat?.slice(stat.lastIndexOf(")") + 2).split(" ") ?? ["Z"];
+  return f[0] === "Z" ? null : f[19] + " " + BOOT;
+}
+
+// the detached unit a process that runs is of (so not one that took the id
+// of one since), told once its program is loaded; null: none
 function mark_of(pid: number): string | null {
+  if (birth_of(pid) === null) {
+    return null;
+  }
   try {
-    const stat = fs.readFileSync("/proc/" + pid + "/stat", "utf8");
-    if (stat.slice(stat.lastIndexOf(")") + 2).startsWith("Z")) {
-      return null;
-    }
     const own = fs.readFileSync("/proc/" + pid + "/environ", "utf8").split("\0").find((v) => v.startsWith(UNIT_MARK + "="));
     return own === undefined ? null : own.slice(UNIT_MARK.length + 1);
   } catch {
