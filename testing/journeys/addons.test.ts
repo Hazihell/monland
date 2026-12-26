@@ -42,6 +42,8 @@ async function says(k: Monland, id: string, line: FromAddon, waits = true): Prom
   const t = tag();
   await fake.next(t + ": go", { what: "tool", calls: [[id + "__say", { line: JSON.stringify(line), waits }]] });
   await k.tell(t + ": go");
+  // one more message before the model is asked would take this one's place
+  await until("the model asked", async () => (await fake.seen(t + ": go")).length > 0);
 }
 
 async function shows(k: Monland, id: string, card: Partial<Card> & Pick<Card, "blocks">): Promise<void> {
