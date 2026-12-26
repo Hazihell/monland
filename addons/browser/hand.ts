@@ -1,9 +1,9 @@
 import type { Card, Input, Size } from "../../protocol/addon.ts";
-import { aimed, mouse, ready_for, type Aim, type Gesture } from "./aim.ts";
+import { aimed, drags_at, mouse, ready_for, type Aim, type Gesture } from "./aim.ts";
 import { known, press } from "./keys.ts";
 import { Passwords } from "./passwords.ts";
 import { brief, hide, hide_code, keep_typed, masked, URL_MOST } from "./secrets.ts";
-import { bring, cast, drags_at, fit, frames_of, has, inside, keep_signed_in, key_in, look, mon_types, placed, remember, send, top_of, unbind, type Frame, type Look, type Owner, type Placed, type Tab } from "./tabs.ts";
+import { bring, cast, fit, frames_of, has, inside, keep_signed_in, key_in, look, mon_types, placed, remember, send, top_of, unbind, type Frame, type Look, type Owner, type Placed, type Tab } from "./tabs.ts";
 import { Watch } from "./watch.ts";
 import { log, request, send as say } from "./wire.ts";
 import type { Focus, Kind, Point, Rect } from "./world.ts";
@@ -121,7 +121,7 @@ export class Hand {
   private calm = Date.now();
   private url = "";
   private opens = true;
-  private panned_at = 0;
+  private user_moves = false;
 
   private session = "";
   private region: Rect | null = null;
@@ -237,19 +237,20 @@ export class Hand {
     if (left || !seen.ready || this.url !== seen.url) {
       this.calm = Date.now();
     }
-    // a page may write into its address where the user moved it to
-    const by_moving = this.url !== "" && this.seen?.came_at === seen.came_at && Date.now() - this.panned_at < ANSWERS_MS;
-    if ((this.url !== seen.url && !by_moving) || (left && this.seen?.need?.kind !== seen.need?.kind)) {
+    const came_anew = this.screen !== null && this.seen?.came_at !== seen.came_at;
+    if (this.url !== seen.url || came_anew || (left && this.seen?.need?.kind !== seen.need?.kind)) {
+      const again = !this.user_moves;
+      const brought = this.seen?.captcha_frames ?? [];
       [this.url, this.seen, this.run_seen] = [seen.url, seen, run_seen];
       for (const frame of frames_of(tab)) {
-        await inside(frame, "show").catch(() => {});
+        await inside(frame, "show", again).catch(() => {});
       }
       if (seen.need?.kind === "captcha") {
-        await Promise.all(seen.captcha_frames.map((frame) => bring(frame).catch(() => {})));
+        await Promise.all(seen.captcha_frames.filter((frame) => again || !brought.includes(frame)).map((frame) => bring(frame).catch(() => {})));
       }
       return await this.look();
     }
-    [this.url, this.seen, this.run_seen] = [seen.url, seen, run_seen];
+    [this.seen, this.run_seen] = [seen, run_seen];
     if (Date.now() - this.calm > SETTLED_MS) {
       await this.finish("What needed the user is gone from the page.", true, "What needed you is gone from the page.");
       return null;
@@ -266,10 +267,9 @@ export class Hand {
     this.opens = false;
     await this.crop(tab.session, seen);
     if (this.laid_out !== laid_out) {
-      this.url = opens ? "" : this.url;
+      this.url = opens && this.screen !== null && !this.user_moves ? "" : this.url;
       return await this.look();
     }
-    this.opens ||= opens;
     return this.over ? null : await this.show(seen);
   }
 
@@ -548,7 +548,7 @@ export class Hand {
       case "full":
         this.full = !this.full;
         this.cropped = 0;
-        [this.url, this.opens] = ["", true];
+        [this.url, this.user_moves] = ["", false];
         break;
       case "back":
         await this.finish("The user handed the page back.", false);
@@ -564,12 +564,12 @@ export class Hand {
     const turned = this.screen !== null && size !== null;
     this.screen = size === null ? null : { w: Math.max(SCREEN_LEAST.w, size.width), h: Math.max(SCREEN_LEAST.h, size.height) };
     this.cropped = 0;
-    [this.url, this.opens] = turned ? [this.url, this.opens] : ["", true];
+    [this.url, this.opens, this.user_moves] = turned ? [this.url, this.opens, this.user_moves] : ["", true, false];
     this.wake();
   }
 
   input(n: number, inputs: Input[]): void {
-    this.watched = Date.now();
+    [this.watched, this.user_moves] = [Date.now(), true];
     for (const given of inputs) {
       const input = this.as_scroll(given);
       const if_grabbed = given.$ === "drag" && input !== given ? [{ n, input: given }] : [];
@@ -667,7 +667,7 @@ export class Hand {
         [this.scrolls, this.moved_at] = [false, Date.now()];
         this.scroll_ends = setTimeout(() => void this.lets_go(), SCROLL_MS);
       }
-      [this.just_scrolled, this.panned_at] = [true, Date.now()];
+      this.just_scrolled = true;
       return;
     }
     const to = drawn === undefined ? null : { x: drawn.region.x + input.x * drawn.region.w, y: drawn.region.y + input.y * drawn.region.h };
@@ -717,7 +717,7 @@ export class Hand {
 
   private async grabs(tab: Tab, at: Point, drawn: Picture | undefined): Promise<boolean> {
     const aim = await this.finds(tab, at, "drag", drawn);
-    return aim !== null && await drags_at(aim.frame, aim.in_frame, this.seen?.captchas.some((r) => has(r, aim.at)) === true).catch(() => false);
+    return aim !== null && await drags_at(aim, this.seen?.captchas.some((r) => has(r, aim.at)) === true).catch(() => false);
   }
 
   private async aims(tab: Tab, at: Point, to: Gesture, seen?: Picture): Promise<Aim | null> {

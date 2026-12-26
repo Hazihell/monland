@@ -1,10 +1,10 @@
 import { Gone } from "./cdp.ts";
 import { frames_of, inside, send, top_of, type Frame, type Tab } from "./tabs.ts";
-import { WORLD, type Point } from "./world.ts";
+import { WORLD, type Point, type World } from "./world.ts";
 
 type Scaled = Point & { scale: number };
 
-export type Aim = { frame: Frame; base: Scaled; at: Point; in_frame: Point };
+export type Aim = { frame: Frame; base: Scaled; at: Point };
 
 export type Gesture = "tap" | "drag" | "scroll";
 
@@ -13,6 +13,11 @@ const HEARD_MS = 500;
 const LET_BY_MOST_MS = 60e3;
 const KEPT_OUT_MS = 2000;
 const TRIES = 3;
+const PRESSES = ["mousedown", "pointerdown"];
+const LISTENS_TO_ALL = 40;
+const AROUND = "function (many) { const all = []; for (let el = this instanceof Element ? this : this.parentElement; el && all.length < many; el = el.parentElement ?? el.getRootNode().host) all.push(el); return all; }";
+// React listens at its root for all it draws
+const REACT_HEARS_PRESS = "function () { return this.some((el) => { const of = el[Object.keys(el).find((name) => /^__react(Props|EventHandlers)\\$/.test(name))]; return !!(of && (of.onMouseDown || of.onPointerDown)); }); }";
 
 const WHOLE: Scaled = { x: 0, y: 0, scale: 1 };
 
@@ -31,7 +36,7 @@ export async function aimed(tab: Tab, at: Point, to: Gesture, now_at: NowAt): Pr
     }
     const { here, child } = found;
     if (child === null) {
-      return { frame, base, at: out_of(base, here), in_frame: into(own, here) };
+      return { frame, base, at: out_of(base, here) };
     }
     if (child.bent && to !== "scroll") {
       return null;
@@ -63,8 +68,7 @@ async function child_at(tab: Tab, { id, session }: Frame, { x, y }: Point): Prom
   if (![...frames.values()].some((f) => f.parent === id)) {
     return null;
   }
-  const { cssLayoutViewport: { pageX, pageY } } = await send(session, "Page.getLayoutMetrics");
-  const hit = await send(session, "DOM.getNodeForLocation", { x: Math.floor(x + pageX), y: Math.floor(y + pageY) }).catch(() => null);
+  const hit = await node_at(session, { x, y });
   if (hit === null) {
     return null;
   }
@@ -86,6 +90,30 @@ async function child_at(tab: Tab, { id, session }: Frame, { x, y }: Point): Prom
   const bent = scale === null && inner?.session !== session;
   const on_edge = x < left || y < top || x >= right || y >= bottom;
   return on_edge && !bent ? null : { frame: inner, box: { x: left, y: top, scale: scale ?? (border[2] - border[0]) / width }, bent };
+}
+
+async function node_at(session: string, { x, y }: Point): Promise<{ backendNodeId: number; frameId: string } | null> {
+  const { cssLayoutViewport: { pageX, pageY } } = await send(session, "Page.getLayoutMetrics");
+  return await send(session, "DOM.getNodeForLocation", { x: Math.floor(x + pageX), y: Math.floor(y + pageY) }).catch(() => null);
+}
+
+export async function drags_at({ frame: { id, session }, base, at }: Aim, in_captcha: boolean): Promise<boolean> {
+  const hit = await node_at(session, into(base, at));
+  if (hit === null) {
+    return false;
+  }
+  const { object: { objectId: ours } } = await in_our_world(session, id, hit.backendNodeId);
+  const { drags, ground } = (await send(session, "Runtime.callFunctionOn", { objectId: ours, functionDeclaration: "function (in_captcha) { return " + WORLD + ".grip(this, in_captcha); }", arguments: [{ value: in_captcha }], returnByValue: true })).result.value as ReturnType<World["grip"]>;
+  if (drags || ground === 0) {
+    return drags;
+  }
+  // Chrome may crash when it is asked for the listeners of a node of our world
+  const { object: { objectId } } = await send(session, "DOM.resolveNode", { backendNodeId: hit.backendNodeId });
+  const around = await send(session, "Runtime.callFunctionOn", { objectId, functionDeclaration: AROUND, arguments: [{ value: ground }] });
+  const things = (await send(session, "Runtime.getProperties", { objectId: around.result.objectId, ownProperties: true })).result.filter(({ name }) => /^\d+$/.test(name));
+  const heard = await Promise.all(things.map(async ({ value }) => (await send(session, "DOMDebugger.getEventListeners", { objectId: value?.objectId })).listeners.map((l) => l.type)));
+  return heard.some((types) => types.length < LISTENS_TO_ALL && types.some((type) => PRESSES.includes(type)))
+    || (await send(session, "Runtime.callFunctionOn", { objectId: around.result.objectId, functionDeclaration: REACT_HEARS_PRESS, returnByValue: true })).result.value === true;
 }
 
 // null for a box that is turned, skewed, mirrored or stretched. Chrome gives its width and
@@ -144,10 +172,14 @@ export async function ready_for(tab: Tab, aim: Aim, to: Gesture): Promise<() => 
   };
 }
 
+async function in_our_world(session: string, frameId: string | null, backendNodeId: number): Promise<{ object: { objectId: string } }> {
+  const { executionContextId } = await send(session, "Page.createIsolatedWorld", { frameId, worldName: WORLD });
+  return await send(session, "DOM.resolveNode", { backendNodeId, executionContextId });
+}
+
 async function lets_by({ id, parent }: Frame, session: string): Promise<() => Promise<void>> {
   const { backendNodeId } = await send(session, "DOM.getFrameOwner", { frameId: id });
-  const { executionContextId } = await send(session, "Page.createIsolatedWorld", { frameId: parent, worldName: WORLD });
-  const { object: { objectId } } = await send(session, "DOM.resolveNode", { backendNodeId, executionContextId });
+  const { object: { objectId } } = await in_our_world(session, parent, backendNodeId);
   const by = (await send(session, "Runtime.callFunctionOn", { objectId, functionDeclaration: "function (duration) { " + WORLD + ".lets_by(this, true); return this.animate([{ pointerEvents: 'none' }, { pointerEvents: 'none' }], { duration }); }", arguments: [{ value: LET_BY_MOST_MS }] })).result.objectId;
   return async () => {
     await send(session, "Runtime.callFunctionOn", { objectId: by, functionDeclaration: "function () { this.cancel(); }" }).catch(() => {});

@@ -33,6 +33,7 @@ export const THINGS: Record<string, { html: string; drags: boolean }> = {
   "a draggable thing": { html: "<div class=t draggable=true>Words</div>", drags: true },
   "a thing with a grip's cursor": { html: "<div class=t style='cursor:grab'>Words</div>", drags: true },
   "a thing that keeps a finger's swipe": { html: "<div class=t style='touch-action:pan-y'>Words</div>", drags: true },
+  "a knob in a closed component": { html: LISTENING("<div style='width:200px;height:60px'></div>", "const root=el.attachShadow({mode:'closed'});root.innerHTML='<div style=\"width:200px;height:60px\">Words</div>';root.firstChild." + LISTENS), drags: true },
   "a knob in a captcha, heard by the page": { html: "<div class=captcha style='width:200px;height:60px'><div style='width:60px;height:60px;background:#26c'>Slide</div></div>", drags: true },
   "words in a captcha": { html: "<div class=captcha style='width:200px;height:60px'><p style='margin:0;height:60px'>Words</p></div>", drags: false },
   words: { html: PLAIN, drags: false },
@@ -40,6 +41,18 @@ export const THINGS: Record<string, { html: string; drags: boolean }> = {
   "a picture": { html: "<img class=t alt='' src=\"data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' width='200' height='60'/>\">", drags: false },
   "a button": { html: "<button class=t>Words</button>", drags: false },
   "all that React draws in": { html: LISTENING("<div>" + PLAIN + "</div>", "for(let k=0;k<60;k++)el.addEventListener('kind'+k,()=>{});el." + LISTENS), drags: false },
+};
+
+const ROOMY = (body: string) => "<style>body{margin:0;max-width:none;width:1200px;height:3400px}form{all:unset}#need,#later{position:absolute;left:700px;top:900px;width:200px}#go{position:absolute;left:700px;top:960px;width:200px;height:40px;margin:0}</style>" + body
+  + "<script>const tell=(x)=>fetch('/did?tap='+encodeURIComponent(x));const where=()=>{const {left,top}=document.getElementById('need').getBoundingClientRect();tell('need at '+Math.round(left)+' '+Math.round(top))};addEventListener('scrollend',where)</script>";
+const ROOM: Record<string, string> = {
+  captcha: "<div class=captcha style='position:absolute;left:0;top:900px;width:1200px'><p>Slide</p><div id=need style='left:0;top:0;width:300px;height:120px;border:1px solid'>Slide</div></div>",
+  field: "<input id=need type=password style='left:300px;width:700px'>",
+  part: "<section style='position:absolute;left:200px;top:900px;width:900px;height:200px'><h2 id=need style='left:0;top:0;margin:0'>Pick your plan</h2><button style='position:absolute;left:0;top:80px;width:200px'>Basic plan</button></section>",
+  terms: "<input id=need type=password><a id=go href='#terms'>Terms</a><h2 id=terms style='position:absolute;top:2400px'>Terms</h2>",
+  again: "<form method=post><input id=need type=password name=p><button id=go>Go on</button></form>",
+  steps: "<input id=need type=password><button id=go onclick=\"setTimeout(()=>{history.pushState(0,'','#next');need.remove();later.id='need';later.hidden=false},100)\">Go on</button><input id=later hidden type=password style='left:60px;top:2000px'>",
+  grows: "<div id=need class=captcha style='left:20px;width:300px;height:120px;border:1px solid'>Slide</div><script>addEventListener('wheel',()=>setTimeout(()=>{need.style.width='600px'},1000),{once:true})</script>",
 };
 
 const MOVING = "<h1>News</h1><div id=ad style='height:0;background:#eee'></div><form onsubmit='event.preventDefault()'><label>Password<input type=password name=password></label><button id=right type=button>Go on</button><button id=wrong type=button>Delete it all</button></form><script>let n=0;setInterval(()=>{ad.style.height=(n++%2?0:66)+'px'},400);right.onclick=()=>fetch('/did?tap=right');wrong.onclick=()=>fetch('/did?tap=wrong')</script>";
@@ -243,6 +256,7 @@ export function pages() {
         case "/wide": return PAGE("Wide", WIDE(url.searchParams.has("framed") ? "<iframe src='http://localhost:" + server.port + "/slider' style='width:348px;height:340px;border:0'></iframe>" : SLIDER));
         case "/thing": return PAGE("Thing", "<style>body{margin:0;padding:0;max-width:none;width:1200px;height:1600px}.t{display:block;width:200px;height:60px;margin:0;padding:0}</style><div id=ground style='position:absolute;left:0;top:0;width:1200px;height:1600px'><div style='position:absolute;left:300px;top:100px'>" + THINGS[url.searchParams.get("is") ?? ""].html + "</div></div><script>const tell=(x)=>fetch('/did?tap='+encodeURIComponent(x));ground." + LISTENS + ";document." + LISTENS + ";for(const kind of ['mousedown','mouseup'])addEventListener(kind,({buttons})=>tell(kind),true);addEventListener('scrollend',()=>tell('at '+Math.round(scrollX)));document.addEventListener('selectionchange',()=>String(getSelection())&&tell('selected'));scrollTo(200,0)</script>");
         case "/noting": return PAGE("Noting", WIDE(SLIDER) + "<script>addEventListener('scroll',()=>history.replaceState(0,'','#'+Math.round(scrollX)))</script>");
+        case "/roomy": return PAGE("Roomy", ROOMY(ROOM[url.searchParams.get("with") ?? ""]));
         case "/moving": return PAGE("News", MOVING);
         case "/beside": return PAGE("Beside", "<dialog id=offer style='width:200px;height:100px'>An offer</dialog><script>const did=(what)=>fetch('/did?tap='+what);onclick=(ev)=>ev.target===document.documentElement&&did('ground');offer.onclick=(ev)=>{ev.stopPropagation();ev.target===offer&&(offer.close(),did('beside'))};offer.showModal()</script>");
         case "/hovered": return PAGE("Hovered", "<style>#card{position:relative;top:100px;height:200px;background:silver}#add{display:none;position:absolute;inset:0;width:100%}#card:hover #add{display:block}</style><div id=card onclick=\"fetch('/did?tap=card')\">A mug<button id=add onclick=\"event.stopPropagation();fetch('/did?tap=add')\">Add to cart</button></div>");

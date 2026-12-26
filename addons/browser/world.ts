@@ -39,9 +39,8 @@ export type World = {
   take_hover: () => boolean;
   watch: (ms: number) => void;
   mark: (x: number, y: number) => boolean;
-  show: () => void;
-  things_at: (x: number, y: number) => Element[];
-  lets_drag: (x: number, y: number, in_captcha: boolean) => boolean;
+  show: (again: boolean) => void;
+  grip: (node: Node, in_captcha: boolean) => { drags: boolean; ground: number };
   aim: (key: string) => boolean;
   typed_in: (by: Who) => Focus | null;
   will_fill: (text: string, replaces: boolean) => void;
@@ -122,6 +121,7 @@ function injected(): World {
   let scanned_at = 0;
   let [looked_at, looked_before, look_took] = [0, 0, 0];
   let group: Element | null = null;
+  let brought: { need: Element; asked_at: number } | null = null;
   let rows = new Set<Element>();
   let row = new Set<Element>();
   let codes: Element[] = [];
@@ -132,6 +132,10 @@ function injected(): World {
 
   let still_caret: { on: Document; sheet: CSSStyleSheet } | null = null;
 
+  const is_sizable = (el: Element): boolean => {
+    const { width, height } = el.getBoundingClientRect();
+    return width >= 120 && height >= 40;
+  };
   const rect = ({ x, y, width, height }: DOMRect): Rect => ({ x, y, w: width, h: height });
   const up = (el: Element): Element | null => el.parentElement ?? (el.getRootNode() instanceof ShadowRoot ? (el.getRootNode() as ShadowRoot).host : null);
   const holds = (outer: Element, inner: Element | null): boolean => {
@@ -415,13 +419,7 @@ function injected(): World {
     const { width, height } = el.getBoundingClientRect();
     return el === document.body || el === document.documentElement || width * height > (innerWidth * innerHeight) / 2;
   };
-  const things_at = (x: number, y: number): Element[] => {
-    const things: Element[] = [];
-    for (let at = at_point({ x, y }); at !== null && !is_ground(at); at = up(at)) {
-      things.push(at);
-    }
-    return things;
-  };
+  const things_from = (el: Element | null): Element[] => (el === null || is_ground(el) ? [] : [el, ...things_from(up(el))]);
 
   const over_it = (el: Element): Cover[] => {
     // a tap beside it has it let events by, so it only seems to lie under the page
@@ -598,10 +596,8 @@ function injected(): World {
       codes = inputs.filter((el) => is_code(el, boxes));
       const waits = codes.filter((el) => !passwords.includes(el));
       const answers = all(SOLVED).map(value_of);
-      const drawn = all("[class*='captcha' i],[id*='captcha' i]").filter((el, _, every) => {
-        const { width, height } = el.getBoundingClientRect();
-        return width >= 120 && height >= 40 && seen(el) && !(el instanceof HTMLInputElement) && el.closest(".grecaptcha-badge") === null && !every.some((other) => other !== el && holds(other, el));
-      });
+      const drawn = all("[class*='captcha' i],[id*='captcha' i]").filter((el, _, every) =>
+        is_sizable(el) && seen(el) && !(el instanceof HTMLInputElement) && el.closest(".grecaptcha-badge") === null && !every.some((other) => other !== el && holds(other, el)));
       const captcha_solved = answers.some((x) => x !== "");
       const needs: Scan["needs"] = [];
       group = null;
@@ -715,24 +711,29 @@ function injected(): World {
       return at !== null;
     },
 
-    show: () => {
+    show: (again) => {
       const [first] = all(FIELD).filter((el) => was_secret.has(el) || is_code(el, BOXES));
-      const to = marked ?? first ?? group;
-      if (to !== null) {
-        const { left, right } = to.getBoundingClientRect();
-        to.scrollIntoView({ block: "center", inline: window === top && left >= 0 && right <= innerWidth ? "nearest" : "center", behavior: "instant" });
+      const need = marked ?? first ?? group;
+      const asked_at = need === null ? 0 : asks_since(need);
+      if (need === null || (!again && need === brought?.need && asked_at === brought.asked_at)) {
+        return;
       }
+      brought = { need, asked_at };
+      const wide = (el: Element): boolean => el.getBoundingClientRect().width > innerWidth;
+      const to = wide(need) && need !== marked ? [...need.querySelectorAll("*")].find((el) => is_sizable(el) && seen(el) && !wide(el)) ?? need : need;
+      const { left, right } = to.getBoundingClientRect();
+      to.scrollIntoView({ block: "center", inline: wide(to) ? "start" : window === top && left >= 0 && right <= innerWidth ? "nearest" : "center", behavior: "instant" });
     },
 
-    things_at,
-
-    lets_drag: (x, y, in_captcha) => {
-      const hit = at_point({ x, y });
+    grip: (node, in_captcha) => {
+      const hit = node instanceof Element ? node : node.parentElement;
       if (hit === null) {
-        return false;
+        return { drags: false, ground: 0 };
       }
       const { width, height } = hit.getBoundingClientRect();
-      return hit.closest(DRAGS) !== null || GRIP.test(getComputedStyle(hit).cursor) || things_at(x, y).some((el) => !PANS.test(getComputedStyle(el).touchAction)) || (in_captcha && Math.max(width, height) <= KNOB);
+      const things = things_from(hit);
+      const drags = hit.closest(DRAGS) !== null || GRIP.test(getComputedStyle(hit).cursor) || things.some((el) => !PANS.test(getComputedStyle(el).touchAction)) || (in_captcha && Math.max(width, height) <= KNOB);
+      return { drags, ground: things.length };
     },
 
     aim: (key) => {

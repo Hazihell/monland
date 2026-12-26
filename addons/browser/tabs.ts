@@ -40,8 +40,6 @@ const LOADED_MS = 5000;
 const BUSY_MS = 1500;
 const LOOKS_MS = 25;
 const PHONE_MOST = 600;
-const PRESSES = ["mousedown", "pointerdown"];
-const LISTENS_TO_ALL = 40;
 const REFUSED = "net::ERR_HTTP_RESPONSE_CODE_FAILURE";
 
 const KINDS: Kind[] = ["sign-in", "code", "captcha", "approval"];
@@ -591,7 +589,7 @@ export async function evaluated(frame: Frame, expression: string): Promise<unkno
   }
 }
 
-export async function inside<K extends Exclude<keyof World, "secret" | "is_users" | "lets_by" | "field_of" | "things_at">>(frame: Frame, name: K, ...args: Parameters<World[K]>): Promise<Awaited<ReturnType<World[K]>>> {
+export async function inside<K extends Exclude<keyof World, "secret" | "is_users" | "lets_by" | "field_of" | "grip">>(frame: Frame, name: K, ...args: Parameters<World[K]>): Promise<Awaited<ReturnType<World[K]>>> {
   return await evaluated(frame, WORLD + "." + name + "(" + args.map((a) => JSON.stringify(a)).join(",") + ")") as Awaited<ReturnType<World[K]>>;
 }
 
@@ -610,24 +608,6 @@ export async function has_react_text(frame: Frame): Promise<boolean> {
 // React holds an input event for no change where the value is the last one a script wrote
 export async function tell_react_empty(frame: Frame, key: string): Promise<void> {
   await in_page(frame, "this.field_of(" + JSON.stringify(key) + ")", "function () { if (this._valueTracker) { this.value = ''; this._valueTracker.setValue('not empty'); this.dispatchEvent(new InputEvent('input', { bubbles: true, composed: true })); } }");
-}
-
-export async function drags_at(frame: Frame, { x, y }: Point, in_captcha: boolean): Promise<boolean> {
-  if (await inside(frame, "lets_drag", x, y, in_captcha)) {
-    return true;
-  }
-  const { session } = frame;
-  const at = "this.things_at(" + x + ", " + y + ")";
-  frame.world ??= world_of(frame);
-  const { result: { objectId } } = await send(session, "Runtime.callFunctionOn", { objectId: await frame.world, functionDeclaration: "function () { return " + at + "; }" });
-  const things = (await send(session, "Runtime.getProperties", { objectId, ownProperties: true })).result.filter(({ name }) => /^\d+$/.test(name));
-  const heard = await Promise.all(things.map(async ({ value }) => (await send(session, "DOMDebugger.getEventListeners", { objectId: value?.objectId, pierce: true })).listeners.map((l) => l.type)));
-  return heard.some((types) => types.length < LISTENS_TO_ALL && types.some((type) => PRESSES.includes(type))) || (things.length > 0 && await react_hears_press(frame, at + "[0]", things.length));
-}
-
-// React listens at its root for all it draws
-async function react_hears_press(frame: Frame, node: string, up_to: number): Promise<boolean> {
-  return await in_page(frame, node, "function () { let el = this; for (let k = 0; k < " + up_to + " && el; k++, el = el.parentElement) { const key = Object.keys(el).find((name) => /^__react(Props|EventHandlers)\\$/.test(name)); if (key && (el[key].onMouseDown || el[key].onPointerDown)) return true; } return false; }") === true;
 }
 
 export function frames_of(tab: Tab): Frame[] {
