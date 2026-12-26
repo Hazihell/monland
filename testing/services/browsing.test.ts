@@ -2381,6 +2381,27 @@ test.concurrent("a script waits for a page that fills in after it has loaded, an
   expect((await b.call("read", { script: "document.querySelectorAll('.sale').length === 0 ? [null, ''] : 'sale'" })).text).toContain("The script found nothing, and the page had stopped changing.");
 });
 
+test.concurrent("a script's answer that holds an empty list or a 0 waits for the page to fill in, and is given as it is when it doesn't", async () => {
+  const site = pages();
+  await using b = await Browser.up();
+  const holds = (css: string) => "({ title: document.title, n: document.querySelectorAll('" + css + "').length, of: { items: [...document.querySelectorAll('" + css + "')].map((x) => x.textContent) } })";
+  for (const [script, gives] of [
+    [holds(".price"), '{"title":"Shop","n":3,"of":{"items":["R$ 19,90","R$ 29,90","R$ 39,90"]}}'],
+    ["document.querySelectorAll('.price').length", "\n3\n"],
+    ["[document.title, [...document.querySelectorAll('.price')].map((x) => x.textContent)]", 'Shop\n["R$ 19,90","R$ 29,90","R$ 39,90"]'],
+  ]) {
+    expect((await b.call("open", { url: site.at + "/shop?late", script })).text).toContain(gives);
+  }
+  const none = '{"title":"Shop","n":0,"of":{"items":[]}}';
+  const calm = (await b.call("read", { script: holds(".sale") })).text;
+  expect(calm).toContain(none);
+  expect(calm).not.toContain("still");
+  const restless = (await b.call("open", { url: site.at + "/shop?restless", script: holds(".sale") })).text;
+  expect(restless).toContain(none);
+  expect(restless).toContain("No more came in 6 s, and the page was still changing: it may be there later, or never.");
+  expect((await b.call("read", { script: holds(".price") })).text).not.toContain("still");
+}, 40000);
+
 for (const by_hand of [false, true]) {
   test.concurrent("a script gets no password, code, cookie or storage, however it looks and in whatever shape it answers" + (by_hand ? ", on a tab used by hand either" : ""), async () => {
     const site = pages();
