@@ -71,6 +71,7 @@ function injected(): World {
   const GRIP = /(grab|grabbing|move|all-scroll|-resize)$/;
   const PANS = /auto|manipulation|pan-(x|left|right)/;
   const KNOB = 100;
+  const SIGN_IN = /\b(sign|log)[-_ ]?(in|on)\b|\bentrar\b|iniciar sesi|anmelden|connexion|se connecter/i;
   const CODE = /one[- ]?time|otp|2fa|mfa|\btan\b|pass-?code|(verification|security|auth\w*|sms|login|access|confirm\w*)[-_ ]?code|\bcodes?\b|\bwe(['’]ve| have)?( just)? (sent|texted|e-?mailed)\b|\bpin\b|\b[4-8][- ]?(digit|number)s?\b|\bdigits?\b|\bnumbers?\b.{0,30}\b(app|authenticator|sent|texted|text message)\b|verification number/i;
   const NO_CODE = /zip|postal|post-?code|promo|coupon|discount|voucher|gift|country|area|card|cvv|cvc|invite|referral/i;
   const OTHER_CODE = /\b(postal|post|country|area|card|gift|promo|discount|qr|project|cost|item|product|job|(?<!one[- ]?)time|pay|task|charge|department|activity)[-_ ]?(codes?|numbers?)\b(?![^/]{0,20}\b(app|phone|authenticator|text|message|sms|e-?mail)\b)/gi;
@@ -635,8 +636,7 @@ function injected(): World {
       if (text.length < 1500 && APPROVE.test(text)) {
         needs.push({ kind: "approval", rect: drawn_in(document.body) });
       }
-      const at = active();
-      const asks = needs.length > 0 ? undefined : inputs.find((el) => el === at && kind_of(el) !== "search") ?? inputs.find((el) => kind_of(el) === "email" || (el.getAttribute("autocomplete") ?? "").includes("username"));
+      const asks = needs.length > 0 ? undefined : inputs.find((el) => (kind_of(el) === "email" || (el.getAttribute("autocomplete") ?? "").includes("username")) && SIGN_IN.test([location.pathname, document.title, words_in(form_around([el]))].join(" / ")));
       const before = new Set(touch);
       const touched = all(TOUCH);
       const every = [...new Set([...[...all(FIELD), ...all(PRESS), ...touched, ...all("a *")].filter(seen), ...drawn.flatMap((el) => [...el.querySelectorAll("*")]), ...touched])];

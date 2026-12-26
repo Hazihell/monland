@@ -3150,6 +3150,20 @@ test.concurrent("a phone's screen is told what of the page needs the user: all o
   await served.stop(true);
 });
 
+test.concurrent("a phone's screen is told no part of a page that asks for nothing known, such as one with a box for a newsletter", async () => {
+  const served = Bun.serve({ port: 0, hostname: "127.0.0.1", fetch: () => new Response("<!doctype html><title>Shop</title><meta name=viewport content='width=device-width'><a href='#'>Sign in</a><button>Accept</button><form><label>News by email<input type=email></label><button>Subscribe</button></form>", { headers: { "content-type": "text/html" } }) });
+  await using b = await Browser.up();
+  await b.call("open", { url: served.url.href });
+  await b.call("hand_over", { why: "Accept the terms." });
+  await b.sees();
+  b.send({ $: "size", card: b.card().key, size: { width: 390, height: 700 } });
+  await until("the phone's size", () => b.live().height === 700);
+  await Bun.sleep(1000);
+  expect(b.live().spots.length).toBe(1);
+  expect(b.live().screen?.part).toBeUndefined();
+  await served.stop(true);
+});
+
 test.concurrent("what needs the user is still told to a phone's screen, as the same, once they scrolled it out of view", async () => {
   const served = Bun.serve({ port: 0, hostname: "127.0.0.1", fetch: () => new Response(STEPS_ON_A_PHONE.replace("{margin:0;", "{margin:0;height:3000px;"), { headers: { "content-type": "text/html" } }) });
   await using b = await Browser.up();
