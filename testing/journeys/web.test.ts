@@ -2023,7 +2023,11 @@ test.concurrent("a thought and a call join the line of the calls and thoughts be
   await fake.next(t + "-two-done", { what: "tool", think: t + " thinks again.", calls: [step("three")] });
   await fake.next(t + "-three", { what: "reply", think: t + " thinks at last.", text: t + " is done." });
   const page = await phone(k, true);
+  // what comes before the page's link is up is drawn still, and a busy computer may take more than one try to link it
+  const link = { up: false };
+  page.on("websocket", (ws) => ws.on("framereceived", ({ payload }) => (link.up ||= String(payload).includes('"$":"live"'))));
   await page.goto(k.url + "/m/" + k.mon);
+  await until("the page's link up", () => link.up);
   const talk = page.locator(".talk");
   await talk.waitFor();
   const slid = await page.evaluateHandle(() => {
