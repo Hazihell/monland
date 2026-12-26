@@ -6,6 +6,7 @@ import type { MonId } from "../../lib/ids.ts";
 import type { Card, FromAddon } from "../../protocol/addon.ts";
 import { commit, example, kept, pids } from "../addons.ts";
 import { chat, fake, Monland, said, tag, until } from "../rig.ts";
+import { off_end } from "../scroll.ts";
 
 let browser: Browser;
 
@@ -296,7 +297,7 @@ test.concurrent("what scrolls on its own in a card, a live picture or a question
     await k.api("POST", "/api/addons/calm/cards/c", { action: "go", values: {} });
     await until("a row more", async () => await length() > was);
     await Bun.sleep(300);
-    return await off();
+    return Math.round(await off_end(view));
   };
   const middle = async (el: Locator) => {
     const { x, y, width, height } = await el.boundingBox() ?? { x: 0, y: 0, width: 0, height: 0 };
