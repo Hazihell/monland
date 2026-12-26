@@ -607,6 +607,17 @@ for (const [what, having] of [["a page that comes back at the same address", "ag
   });
 }
 
+test.concurrent("a tap made as a phone's whole screen opens lands", async () => {
+  const site = pages();
+  await using b = await Browser.up();
+  await b.call("open", { url: site.at + "/login" });
+  await b.call("hand_over", { why: "Sign in." });
+  await b.sees();
+  b.send({ $: "size", card: b.card().key, size: ON_PHONE });
+  await until("the whole page", () => b.live().height === ON_PHONE.height);
+  await b.types("Email", "ann@example.com");
+});
+
 test.concurrent("a page that loads itself again stays where the user moved it", async () => {
   const site = pages();
   await using b = await Browser.up();

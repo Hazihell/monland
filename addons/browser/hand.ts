@@ -247,11 +247,12 @@ export class Hand {
     const asks = this.screen === null ? [] : this.new_asks(seen);
     if (this.screen === null ? this.url !== seen.url || (left && this.seen?.need?.kind !== seen.need?.kind) : asks === null || asks.length > 0) {
       [this.url, this.asks, this.seen, this.run_seen] = [seen.url, seen.asks, seen, run_seen];
-      for (const frame of frames_of(tab)) {
-        await (this.screen === null ? inside(frame, "show") : inside(frame, "center", asks)).catch(() => {});
-      }
       if (this.screen !== null) {
-        await Promise.all(seen.captcha_frames.filter(({ ask }) => asks === null ? seen.need?.kind === "captcha" : asks.includes(ask)).map(({ frame }) => bring(frame).catch(() => {})));
+        await this.center(tab, seen, asks);
+        return await this.look();
+      }
+      for (const frame of frames_of(tab)) {
+        await inside(frame, "show").catch(() => {});
       }
       return await this.look();
     }
@@ -270,12 +271,18 @@ export class Hand {
     }
     const { laid_out, opens } = this;
     this.opens = false;
-    await this.crop(tab.session, seen);
+    await this.crop(tab, seen, opens && this.screen !== null && !this.user_moves);
     if (this.laid_out !== laid_out) {
-      this.url = opens && this.screen !== null && !this.user_moves ? "" : this.url;
       return await this.look();
     }
     return this.over ? null : await this.show(seen);
+  }
+
+  private async center(tab: Tab, seen: Look, asks: string[] | null): Promise<void> {
+    for (const frame of frames_of(tab)) {
+      await inside(frame, "center", asks).catch(() => {});
+    }
+    await Promise.all(seen.captcha_frames.filter(({ ask }) => asks === null ? seen.need?.kind === "captcha" : asks.includes(ask)).map(({ frame }) => bring(frame).catch(() => {})));
   }
 
   // null where all that is asked for is
@@ -345,7 +352,8 @@ export class Hand {
     }
   }
 
-  private async crop(session: string, seen: Look): Promise<void> {
+  private async crop(tab: Tab, seen: Look, centers: boolean): Promise<void> {
+    const { session } = tab;
     this.natural ??= seen.view;
     const rect = (this.until === "marked" ? seen.marked : seen.need?.rect) ?? null;
     this.wide ||= this.laid_out === null && rect !== null && rect.w + 2 * PAD > PHONE_VIEW.w;
@@ -370,6 +378,11 @@ export class Hand {
     [this.region, this.view, this.laid_out, this.held] = [next, view, laid_out, null];
     [this.scroll, this.cuts] = [seen.scroll, []];
     await this.draw(session, moved(next, seen.scroll));
+    if (centers && !as_before) {
+      await this.center(tab, seen, null);
+      this.scroll = (await look(tab))?.scroll ?? seen.scroll;
+      await this.draw(session, moved(next, this.scroll));
+    }
     await Bun.sleep(LATE_MS);
     await this.record(session, next);
   }
