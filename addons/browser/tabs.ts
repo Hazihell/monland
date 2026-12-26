@@ -93,12 +93,12 @@ export function in_turn<T>(owner: Owner, act: () => Promise<T>): Promise<T> {
   return mine;
 }
 
-type Saved = { mon: MonId; submon?: SubmonId; last: string; at: number; agents: number; width: number | null; by_hand: boolean; hand?: { why: string; until: Until; full: boolean; save: boolean } };
+type Saved = { mon: MonId; submon?: SubmonId; last: string; at: number; agents: number; width: number | null; by_hand: boolean; hand?: { key?: string; why: string; until: Until; full: boolean; save: boolean } };
 
 export function remember(): void {
   const all = owners().filter((o) => o.last !== null && o.at > Date.now() - FORGET_MS).map((o): Saved => {
     const url = o.last ?? "";
-    return { mon: o.mon, submon: o.submon, last: masked(url) === url ? url : masked(url.split(/[?#]/)[0]), at: o.at, agents: o.agents, width: o.width, by_hand: o.by_hand, ...(o.hand === null ? {} : { hand: { why: masked(o.hand.why), until: o.hand.until, full: o.hand.full, save: o.hand.save } }) };
+    return { mon: o.mon, submon: o.submon, last: masked(url) === url ? url : masked(url.split(/[?#]/)[0]), at: o.at, agents: o.agents, width: o.width, by_hand: o.by_hand, ...(o.hand === null ? {} : { hand: { key: o.hand.key, why: masked(o.hand.why), until: o.hand.until, full: o.hand.full, save: o.hand.save } }) };
   });
   fs.writeFileSync(FILE + ".new", JSON.stringify(all), { mode: 0o600 });
   fs.renameSync(FILE + ".new", FILE);

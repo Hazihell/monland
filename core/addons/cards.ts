@@ -4,7 +4,7 @@ import { Push } from "../push/push.ts";
 import type { Tools } from "../tools/tools.ts";
 import type { MonId } from "../../lib/ids.ts";
 import type { Waiting } from "../../protocol/app.ts";
-import { field_wrong, INPUTS, type Card, type AddonId, type FromAddon, type ShownCard, type Value } from "../../protocol/addon.ts";
+import { field_wrong, INPUTS, type Card, type AddonId, type FromAddon, type ShownCard, type Size, type Value } from "../../protocol/addon.ts";
 import type { Send } from "./process.ts";
 
 type Said = Extract<FromAddon, { $: "frame" }>;
@@ -17,6 +17,7 @@ type Wait = { screen: string; wake: () => void };
 
 const MOST = 10;
 const SIZE = 64 * 2 ** 10;
+const ENDED_KEPT = 100;
 
 const HELD = 10e3;
 const SPARE = 1000;
@@ -24,6 +25,8 @@ const SPARE = 1000;
 const SOON = 100;
 
 const OPEN = new Map<string, Open>();
+
+const ENDED = new Map<string, string>();
 
 let OPENED = Date.now();
 let CHANGE: Timer | null = null;
@@ -56,16 +59,24 @@ export namespace Cards {
     return null;
   }
 
-  export function drop(tools: Tools, addon: AddonId, only?: string): void {
+  export function drop(tools: Tools, addon: AddonId, why: string | null, only?: string): void {
     const gone = [...OPEN].filter(([, o]) => o.addon === addon && (only === undefined || o.card.key === only));
     for (const [at, o] of gone) {
       OPEN.delete(at);
+      ENDED.delete(at);
+      why !== null && ENDED.set(at, why);
       o.waits.forEach(({ wake }) => wake());
       o.turns.forEach((wake) => wake());
     }
+    [...ENDED.keys()].slice(0, -ENDED_KEPT).forEach((at) => ENDED.delete(at));
     if (gone.length > 0) {
       change_soon(tools);
     }
+  }
+
+  export function ended(addon: string, card: string): string | null {
+    const at = key(addon, card);
+    return OPEN.has(at) ? null : ENDED.get(at) ?? null;
   }
 
   export function frame(addon: AddonId, { card, n, type, data }: Said): void {
@@ -82,7 +93,7 @@ export namespace Cards {
     }
   }
 
-  export function act(addon: string, card: string, action: string, values: Record<string, Value>): string | null {
+  export function act(addon: string, card: string, action: string, values: Record<string, Value>, press?: string): string | null {
     const open = OPEN.get(key(addon, card));
     if (open === undefined) {
       return "This card is gone.";
@@ -99,7 +110,16 @@ export namespace Cards {
       }
     }
     const secrets = fields.flatMap((f) => (f.$ === "secret" && typeof values[f.key] === "string" ? [String(values[f.key])] : []));
-    open.send({ $: "act", card, action, values }, secrets);
+    open.send({ $: "act", card, action, values, press }, secrets);
+    return null;
+  }
+
+  export function size(addon: string, card: string, size: Size): string | null {
+    const open = OPEN.get(key(addon, card));
+    if (open === undefined) {
+      return "This card is gone.";
+    }
+    open.send({ $: "size", card, size });
     return null;
   }
 

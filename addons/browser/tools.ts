@@ -18,7 +18,7 @@ import { log, request } from "./wire.ts";
 import type { Kind, Rect } from "./world.ts";
 
 type Call = Extract<ToAddon, { $: "call" }>;
-type Handed = Pick<Hand, "why" | "until" | "full" | "save">;
+type Handed = Pick<Hand, "why" | "until" | "full" | "save"> & { key?: string };
 type Out = { text: string; fail: boolean; imgs?: Array<{ type: "image/jpeg"; data: string }> };
 
 const MOST = 12000;
@@ -274,8 +274,8 @@ export function address(given: string): string {
   return url.href;
 }
 
-async function give(owner: Owner, why: string, until: Until, full: boolean, save: boolean, again: boolean): Promise<string | null> {
-  const hand = new Hand(owner, why, until, () => settings.scale, full, save, again);
+async function give(owner: Owner, why: string, until: Until, full: boolean, save: boolean, again: boolean, press?: string, key?: string): Promise<string | null> {
+  const hand = new Hand(owner, why, until, () => settings.scale, full, save, again, press, key);
   owner.hand = hand;
   remember();
   return await hand.open();
@@ -599,9 +599,9 @@ export async function called(call: Call): Promise<Out> {
   }
 }
 
-export async function control(owner: Owner): Promise<void> {
+export async function control(owner: Owner, press: string | undefined): Promise<void> {
   await in_turn(owner, async () => {
-    const no = owner.tab === null || owner.hand !== null ? null : await give(owner, "Your mon does nothing on this page until you hand it back.", "control", true, false, false);
+    const no = owner.tab === null || owner.hand !== null ? null : await give(owner, "Your mon does nothing on this page until you hand it back.", "control", true, false, false, press);
     no === null || log("the user couldn't take the page: " + no);
   });
 }
@@ -611,7 +611,8 @@ export async function revive(from: Array<{ owner: Owner; hand: Handed }> = owner
   revived.push(now);
   const often = revived.filter((at) => at > now - AGAIN_IN).length > AGAIN;
   await Promise.all(from.map(async ({ owner, hand }) => {
-    await owner.hand?.end();
+    const card_seen_before = owner.hand === null ? hand.key : undefined;
+    await owner.hand?.end("The browser had to start again.");
     try {
       if (often) {
         throw new Error("it keeps closing");
@@ -619,7 +620,7 @@ export async function revive(from: Array<{ owner: Owner; hand: Handed }> = owner
       await in_turn(owner, async () => {
         await ready(owner);
         const until = hand.until === "marked" ? "page" : hand.until;
-        const no = await give(owner, hand.why, until, hand.full || until === "page" || until === "control", hand.save, true);
+        const no = await give(owner, hand.why, until, hand.full || until === "page" || until === "control", hand.save, true, undefined, card_seen_before);
         if (no !== null) {
           throw new Error(no);
         }

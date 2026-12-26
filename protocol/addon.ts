@@ -13,6 +13,7 @@ export type AddonId = z.infer<typeof ID>;
 
 const KEY = z.string().regex(/^[A-Za-z0-9_-]{1,64}$/, "a key is 1 to 64 letters, digits, dashes and underscores");
 const LINE = z.string().min(1).max(200);
+export const PRESS = z.uuid();
 export const TEXT_MOST = 4000;
 const TEXT = z.string().max(TEXT_MOST);
 
@@ -69,7 +70,7 @@ const BLOCK = z.discriminatedUnion("$", [
   z.object({ $: z.literal("progress"), label: LINE, done: z.number().min(0), total: z.number().positive() }),
   z.object({ $: z.literal("inputs"), fields: z.array(FIELD).min(1).max(30) }),
   z.object({ $: z.literal("buttons"), buttons: z.array(z.object({ action: KEY, label: LINE, look: z.enum(["main", "plain", "danger"]).default("plain") })).min(1).max(10) }),
-  z.object({ $: z.literal("live"), width: z.int().positive(), height: z.int().positive(), takes: z.array(z.enum(["tap", "drag", "scroll", "text", "key"])), spots: z.array(SPOT).max(50).default([]), run: KEY.optional(), note: LINE.optional() }),
+  z.object({ $: z.literal("live"), width: z.int().positive(), height: z.int().positive(), takes: z.array(z.enum(["tap", "drag", "scroll", "text", "key"])), spots: z.array(SPOT).max(50).default([]), run: KEY.optional(), note: LINE.optional(), screen: z.object({ place: LINE, done: KEY, press: PRESS.optional() }).optional() }),
 ]);
 
 const CARD = z.object({
@@ -91,6 +92,9 @@ const INPUT = z.discriminatedUnion("$", [
   z.object({ $: z.literal("key"), key: z.string().min(1).max(40), ...RUN }),
 ]);
 export type Input = z.infer<typeof INPUT>;
+
+export const SIZE = z.object({ width: z.int().min(1).max(4000), height: z.int().min(1).max(4000) }).nullable();
+export type Size = z.infer<typeof SIZE>;
 
 // frame: the x-frame of the picture the user saw as they did it; after: the no
 // of the one before, while the screen doesn't know yet that it got here
@@ -116,7 +120,7 @@ const FROM_ADDON = z.discriminatedUnion("$", [
   z.object({ $: z.literal("result"), id: z.string(), out: OUT }),
   z.object({ $: z.literal("frame"), card: KEY, n: z.int(), type: z.enum(["image/jpeg", "image/png", "image/webp"]), data: z.string() }),
   z.object({ $: z.literal("card"), ...REQUEST, mon: MON, card: CARD }),
-  z.object({ $: z.literal("uncard"), ...REQUEST, card: KEY }),
+  z.object({ $: z.literal("uncard"), ...REQUEST, card: KEY, why: LINE.optional() }),
   z.object({ $: z.literal("tell"), ...REQUEST, mon: MON, submon: z.string().brand<"SubmonId">().optional(), text: z.string().min(1).max(20000) }),
   z.object({ $: z.literal("ask"), ...ASKED, for: RISK, text: z.string().min(1).max(2000), scope: NAME }),
   z.object({ $: z.literal("save"), ...REQUEST, name: NAME, value: z.string().max(100000), guarded: z.boolean() }),
@@ -130,18 +134,22 @@ export type Locale = { languages: string[]; zone: string };
 // data: the addon's own folder; folders: where the calling mon's files
 // are on this computer, its scratch folder and what the chat was sent; next: send one frame newer than the last;
 // until: when a script's call of a command has to be answered, in ms since 1970;
+// press: this one press, which a screen it brings names, to open by itself;
 // n: the frame the user acted on; saved: the names of the secrets it keeps
 export type ToAddon =
   | { $: "hello"; protocol: typeof PROTOCOL; data: string; settings: Record<string, Value>; saved: string[]; user: Locale }
   | { $: "settings"; settings: Record<string, Value>; saved: string[]; user: Locale }
   | { $: "call"; id: string; tool: string; input: Record<string, unknown>; mon: MonId; submon?: SubmonId; folders: string[]; until?: number }
   | { $: "cancel"; id: string }
-  | { $: "act"; card: string; action: string; values: Record<string, Value> }
+  | { $: "act"; card: string; action: string; values: Record<string, Value>; press?: string }
   | { $: "next"; card: string }
   | { $: "input"; card: string; n: number; inputs: Input[] }
+  | { $: "size"; card: string; size: Size }
   | { $: "answer"; id: string; ok: boolean; value?: string; why?: string }
   | { $: "ping" }
   | { $: "stop"; why: "off" | "update" | "remove" };
+
+export type EndedCard = { why: string | null };
 
 export type ShownCard = { addon: AddonId; opening: number; card: Card };
 

@@ -1,6 +1,6 @@
 import { CaretRightIcon, HandPalmIcon, PuzzlePieceIcon } from "@phosphor-icons/react";
 import { Link } from "@tanstack/react-router";
-import { useEffect, useState, type ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { text_of } from "../../lib/json.ts";
 import { post } from "../../lib/post.ts";
 import type { Waiting } from "../../protocol/app.ts";
@@ -8,11 +8,10 @@ import type { Ask } from "../../protocol/addon.ts";
 import { Dots } from "./Dots.tsx";
 import { Badge, Button, buttonVariants, Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle } from "./kit/kit.ts";
 import { note, useMonland } from "./monland.ts";
+import { useSettled } from "./settled.ts";
 import { useNow } from "./Submons.tsx";
 
 const MINUTE = 60e3;
-
-const DOUBLE_CLICK = 600;
 
 const WANTS: Record<Ask["for"], string> = {
   password : "Uses a password",
@@ -33,12 +32,8 @@ export function From({ parts }: { parts: ReactNode[] }): ReactNode {
 }
 
 function Question({ ask, since, place }: { ask: Ask; since: number; place: string }): ReactNode {
-  const [settled, setSettled] = useState<string | null>(null);
+  const settled = useSettled(place);
   const [busy, setBusy] = useState(false);
-  useEffect(() => {
-    const timer = setTimeout(() => setSettled(place), DOUBLE_CLICK);
-    return () => clearTimeout(timer);
-  }, [place]);
   const answer = async (ok: boolean, always = false) => {
     setBusy(true);
     const out = await post("/api/asks/" + ask.id, { ok, always });
@@ -47,7 +42,7 @@ function Question({ ask, since, place }: { ask: Ask; since: number; place: strin
       setBusy(false);
     }
   };
-  const off = { disabled: busy || settled !== place, focusableWhenDisabled: true, className: "data-disabled:opacity-50" };
+  const off = { disabled: busy || !settled, focusableWhenDisabled: true, className: "data-disabled:opacity-50" };
   return (
     <Card size="sm" role="group" aria-label={ask.text} className="gap-3">
       <CardHeader>

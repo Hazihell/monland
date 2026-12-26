@@ -52,7 +52,7 @@ async function heard(msg: ToAddon): Promise<void> {
     case "act": {
       const watched = owners().find((o) => o.watch?.is(msg.card));
       if (watched !== undefined) {
-        await control(watched);
+        await control(watched, msg.press);
         return;
       }
       await (Download.is(msg.card) ? Download.act(msg.action) : owners().find((o) => o.hand?.is(msg.card))?.hand?.act(msg.action));
@@ -63,6 +63,9 @@ async function heard(msg: ToAddon): Promise<void> {
       return;
     case "input":
       owners().find((o) => o.hand?.is(msg.card))?.hand?.input(msg.n, msg.inputs);
+      return;
+    case "size":
+      await owners().find((o) => o.hand?.is(msg.card))?.hand?.fills(msg.size);
       return;
     case "answer":
       answered(msg);

@@ -197,6 +197,7 @@ export function pages() {
             + "<script>p.oninput=()=>setTimeout(()=>{picture.style.top='500px';late.firstChild.style.opacity=1},500)</script>");
         }
         case "/opens": return PAGE("Opens", "<form onsubmit='return false'><label>Email<input id=e autofocus></label><label>Password<input type=password></label><button onmousedown='event.preventDefault()' onclick=\"" + (url.searchParams.has("tab") ? "window.open('/opened?tab')" : "location='/opened'") + "\">Go on elsewhere</button></form><button style='position:fixed;inset:0;height:100%;margin:0;z-index:-1' onclick=\"fetch('/did?tap=deleted')\">Delete it all</button><script>e.oninput=()=>fetch('/did?tap='+e.value)</script>");
+        case "/fits": return PAGE("Fits", "<button onclick=\"window.open('http://localhost:" + server.port + "/login?then=/closes')\">Sign in with Example</button><label style='position:absolute;left:24px;bottom:16px;width:300px'>Password<input type=password></label><script>const told=()=>fetch('/did?tap='+innerWidth+'x'+innerHeight);told();addEventListener('resize',told)</script>");
         case "/opened": return PAGE("Opened", "<form onsubmit='return false'><label>Pass phrase<input id=p type=password></label></form><script>p.oninput=()=>{p.oninput=null;setTimeout(()=>" + (url.searchParams.has("tab") ? "close()" : "history.back()") + ",1200)}</script>");
         case "/terms": return PAGE("Terms", "<form><label>Password<input id=p type=password></label></form><div id=terms style='position:fixed;left:0;right:0;bottom:0;height:80px'>Read our terms</div><script>p.oninput=()=>setTimeout(()=>{terms.outerHTML=\"<button style='position:fixed;left:0;bottom:0;height:80px;margin:0' onclick=\\\"fetch('/did?tap=deleted')\\\">Delete it all</button>\"},500)</script>");
         case "/goes-on": return PAGE("Goes on", "<form onsubmit=\"event.preventDefault();fetch('/did?tap='+[n.value,s.value,p.value].join('|'))\"><label>Name<input id=n oninput='this.value.length>2&&s.focus()'></label><label>Street<input id=s></label><label>Password<input id=p type=password></label><button>Join</button></form>");
@@ -580,6 +581,10 @@ export class Browser {
 
   input_on(n: number, ...inputs: Input[]): void {
     this.send({ $: "input", card: this.card().key, n, inputs });
+  }
+
+  button(label: string): string {
+    return this.card().blocks.flatMap((b) => (b.$ === "buttons" ? b.buttons : [])).find((b) => b.label === label)?.action ?? "";
   }
 
   act(action: string): void {

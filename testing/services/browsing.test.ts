@@ -2245,7 +2245,7 @@ test.concurrent("a year a person typed on the card is hidden nowhere", async () 
   expect((await b.call("read")).text).toContain('"You wrote 2024"');
 });
 
-test.concurrent("what a page says and asks in a dialog is shown on the card, and answered by the person", async () => {
+test.concurrent("what a page says and asks in a dialog is shown on the card, and answered by the person, each by its own button and no late press of the one before", async () => {
   const site = pages();
   await using b = await Browser.up();
   await b.call("open", { url: site.at + "/asks" });
@@ -2254,12 +2254,15 @@ test.concurrent("what a page says and asks in a dialog is shown on the card, and
   await b.types("Password", "Hunter2");
   b.input({ $: "key", key: "Enter", spot: b.spot("Password").key });
   await until("what it says", () => JSON.stringify(b.card()).includes("The page says: One try left"));
-  b.act("yes");
+  const ok = b.button("OK");
+  b.act(ok);
   await until("its question", () => JSON.stringify(b.card()).includes("The page asks: Pay 5 euro now?"));
+  b.act(ok);
   b.act("save");
   await Bun.sleep(2500);
+  expect(JSON.stringify(b.card())).toContain("The page asks: Pay 5 euro now?");
   expect(b.told).toEqual([]);
-  b.act("yes");
+  b.act(b.button("Yes"));
   await until("the question gone", () => !JSON.stringify(b.card()).includes("The page asks"));
   b.act("back");
   b.act("back");
@@ -2824,4 +2827,79 @@ test.concurrent("the user is told what to install where the browser can have no 
   await b.call("open", { url: site.at + "/agent" });
   expect(b.notice).toContain("install Xvfb (on Ubuntu: sudo apt install xvfb)");
   expect((await b.call("read")).text).toContain("HeadlessChrome/");
+});
+
+test.concurrent("a page is laid out in the room a phone's screen has for it, again as the phone is turned, and in the mon's own size once it is handed back", async () => {
+  const site = pages();
+  await using b = await Browser.up();
+  await b.call("open", { url: site.at + "/fits", width: 1000 });
+  const own = site.did.at(-1);
+  expect(own).toStartWith("1000x");
+  await b.call("hand_over", { why: "Sign in." });
+  await b.sees();
+  const { key } = b.card();
+  for (const [width, height] of [[390, 700], [844, 300]]) {
+    b.send({ $: "size", card: key, size: { width, height } });
+    await until("the page in that room", () => site.did.at(-1) === width + "x" + height && b.live().width === width && b.live().height === height);
+  }
+  const laid_out = site.did.length;
+  b.send({ $: "size", card: key, size: { width: 844, height: 300 } });
+  await Bun.sleep(600);
+  expect(site.did.length).toBe(laid_out);
+  await b.sees();
+  await b.types("Password", "sesame-9");
+  b.act("back");
+  await until("the page in its own size", () => site.did.at(-1) === own);
+  expect(b.cards.size).toBe(0);
+});
+
+test.concurrent("a page a phone's screen no longer shows is cut to what needs the user again, and what was typed in it stays", async () => {
+  const site = pages();
+  await using b = await Browser.up();
+  await b.call("open", { url: site.at + "/login" });
+  await b.call("hand_over", { why: "Sign in." });
+  await b.sees();
+  const { width, height } = b.live();
+  b.send({ $: "size", card: b.card().key, size: { width: 390, height: 700 } });
+  await until("the whole page", () => b.live().height === 700);
+  await b.types("Email", "ann@example.com");
+  b.send({ $: "size", card: b.card().key, size: null });
+  await until("the form alone", () => b.live().width === width && b.live().height === height);
+  await b.sees();
+  await b.types("Password", "sesame-9");
+  b.input({ $: "key", key: "Enter" });
+  await until("the sign-in", () => site.did.length > 0);
+  expect(site.did).toEqual(["ann@example.com\tsesame-9"]);
+});
+
+test.concurrent("the first word of a page laid out anew has its fields where they are now, not where they were", async () => {
+  const site = pages();
+  await using b = await Browser.up();
+  await b.call("open", { url: site.at + "/steps?boxes=one&from=code" });
+  await b.call("hand_over", { why: "Join." });
+  await b.sees();
+  b.send({ $: "size", card: b.card().key, size: { width: 390, height: 700 } });
+  await until("the page in that room", () => b.live().height === 700);
+  const at_once = b.live().spots.map((s) => [s.x, s.y]);
+  await Bun.sleep(1000);
+  expect(b.live().spots.map((s) => [s.x, s.y])).toEqual(at_once);
+  expect(at_once.length).toBe(6);
+});
+
+test.concurrent("on a phone's whole screen saving the password is offered only while the page has a password field, chosen before or not", async () => {
+  const site = pages();
+  await using b = await Browser.up();
+  await b.call("open", { url: site.at + "/steps?boxes=one&from=code" });
+  await b.call("hand_over", { why: "Join." });
+  await b.sees();
+  const saving = () => b.card().blocks.flatMap((x) => (x.$ === "buttons" ? x.buttons : [])).filter((x) => x.action === "save").map((x) => x.label);
+  b.act("save");
+  await until("the choice in the chat", () => Bun.deepEquals(saving(), ["Password will be saved"]));
+  b.send({ $: "size", card: b.card().key, size: { width: 390, height: 700 } });
+  await until("the page in that room", () => b.live().height === 700);
+  expect(saving()).toEqual([]);
+  await b.sees();
+  await b.types("Digit 1", "419283");
+  await until("the password asked for", () => b.live().spots.some((s) => s.label === "Password"));
+  expect(saving()).toEqual(["Password will be saved"]);
 });
