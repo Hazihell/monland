@@ -321,7 +321,10 @@ function beside(spot: Spot | undefined, height: number): CSSProperties | null {
   return spot.h * height >= 3 * NOTE_ROOM ? { top: "0.5rem" } : null;
 }
 
-export function Live({ at, opening, title, block, sent }: { at: string; opening: number; title: string; block: Block; sent: RefObject<Promise<boolean>> }): ReactNode {
+// made anew each time its card is opened again: what is typed then goes to no
+// field until the user goes to one. typed_in: the opening they last typed in,
+// 0 once they tapped where no picture is yet
+export function Live({ at, opening, title, block, sent, typed_in, set_typed_in }: { at: string; opening: number; title: string; block: Block; sent: RefObject<Promise<boolean>>; typed_in: number | null; set_typed_in: (opening: number | null) => void }): ReactNode {
   const [box, setBox] = useState<HTMLDivElement | null>(null);
   const { frame, lost } = useFrame(at, opening, useSeen(box));
   const [late, setLate] = useState(false);
@@ -338,11 +341,7 @@ export function Live({ at, opening, title, block, sent }: { at: string; opening:
   const did = (all: Did[], on = n) => {
     quiet_since.current = Date.now();
     tabs_in_a_row.current = all.some((x) => x.$ === "key" && x.key.endsWith("Tab")) ? tabs_in_a_row.current + 1 : 0;
-    if (on !== undefined) {
-      all.length > 0 && send(on, all, () => (run.current = to_no_field()));
-    } else if (keyboard_at !== null && all.some((x) => x.$ === "text" || x.$ === "key")) {
-      run.current = to_no_field();
-    }
+    on !== undefined && all.length > 0 && send(on, all, () => (run.current = to_no_field()));
   };
   const place = (ev: { clientX: number; clientY: number }) => {
     const { left, top, width, height } = box?.getBoundingClientRect() ?? { left: 0, top: 0, width: 1, height: 1 };
@@ -363,19 +362,11 @@ export function Live({ at, opening, title, block, sent }: { at: string; opening:
   useEffect(() => {
     block.run === run.current?.run && setPageAt(focused);
   }, [focused, block.run]);
-  // a page opened again numbers its fields anew
-  const opened = useRef(opening);
-  useEffect(() => {
-    const same = block.spots.some((s) => s.key === keyboard_at?.key && s.kind === keyboard_at.kind && s.label === keyboard_at.label);
-    if (opened.current !== opening && keyboard_at !== null && !same) {
-      run.current = to_no_field();
-    }
-    opened.current = opening;
-  });
   const spots = keyboard_at === null || block.spots.some((s) => s.key === keyboard_at.key) ? block.spots : [keyboard_at, ...block.spots];
   const next = block.spots.find((s) => s.key === page_at);
   const ringed = keyboard_at === null ? undefined : next;
-  const says = late ? "Waiting… What you typed is kept." : lost ? "The picture doesn't come. Trying again…" : block.note;
+  const nowhere = typed_in !== null && (typed_in !== opening || frame === null);
+  const says = nowhere ? "What you type now goes nowhere. Choose a field to go on." : late ? "Waiting… What you typed is kept." : lost ? "The picture doesn't come. Trying again…" : block.note;
   const place_of_note = beside(ringed, box?.clientHeight ?? block.height);
   const told = says === undefined ? null : <p role="status" className={cn("pointer-events-none mx-auto w-fit rounded-md bg-background/90 px-2 py-1 text-center text-sm shadow-sm", place_of_note !== null && "absolute inset-x-2")} style={place_of_note ?? undefined}>{says}</p>;
 
@@ -520,13 +511,13 @@ export function Live({ at, opening, title, block, sent }: { at: string; opening:
   });
 
   return (
-    <div className="grid gap-3">
+    <div className="grid gap-3" onPointerDown={() => frame === null && set_typed_in(0)} onFocus={() => set_typed_in(opening)} onBlur={(ev) => frame !== null && ev.target !== document.activeElement && set_typed_in(null)}>
       <div
         ref={setBox}
         role="group"
         aria-label={title + ", live"}
         aria-busy={frame === null}
-        tabIndex={takes("text") || takes("key") ? 0 : undefined}
+        tabIndex={frame !== null && (takes("text") || takes("key")) ? 0 : undefined}
         className={cn("relative mx-auto w-full overflow-hidden rounded-xl bg-muted ring-1 ring-border outline-none select-none focus-visible:ring-3 focus-visible:ring-ring/30", takes("scroll") ? "touch-none" : takes("drag") ? "touch-pan-y" : "touch-manipulation")}
         style={{ aspectRatio: block.width + " / " + block.height, maxWidth: Math.min(block.width, (tall * block.width) / block.height) }}
         onPointerDown={down}
@@ -539,7 +530,7 @@ export function Live({ at, opening, title, block, sent }: { at: string; opening:
         onKeyDownCapture={(ev) => ev.key === "Tab" && tab(ev)}
       >
         {frame === null ? <Spinner className="absolute inset-0 m-auto text-muted-foreground" /> : <img src={frame.url} alt="" draggable={false} className="size-full" />}
-        {(frame === null && keyboard_at === null) || !takes("text") ? null : spots.map((s) => (
+        {frame === null || !takes("text") ? null : spots.map((s) => (
           <Typing
             key={s.key}
             block={block}
@@ -559,7 +550,7 @@ export function Live({ at, opening, title, block, sent }: { at: string; opening:
       {takes("text") && block.spots.length === 0 ? (
         <label className="grid gap-1.5 text-sm text-muted-foreground">
           Type into the picture
-          <Typing block={block} did={did} to={to} onFocus={() => goes_to(null)} aria-label={"Type into " + title} className="pointer-coarse:h-11" />
+          <Typing block={block} did={did} to={to} disabled={frame === null} onFocus={() => goes_to(null)} aria-label={"Type into " + title} className="pointer-coarse:h-11" />
         </label>
       ) : null}
     </div>

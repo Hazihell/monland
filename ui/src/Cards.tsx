@@ -29,6 +29,7 @@ function Shown({ addon, opening, card }: ShownCard): ReactNode {
   const [why, setWhy] = useState("");
   const [busy, setBusy] = useState(false);
   const sent = useRef(Promise.resolve(true));
+  const [typed_in, setTypedIn] = useState<number | null>(null);
   const fields = card.blocks.flatMap((b) => (b.$ === "inputs" ? b.fields : []));
   const main = card.blocks.flatMap((b) => (b.$ === "buttons" ? b.buttons : [])).find((b) => b.look === "main");
   const at = "/api/addons/" + addon + "/cards/" + card.key;
@@ -55,7 +56,7 @@ function Shown({ addon, opening, card }: ShownCard): ReactNode {
       case "progress": return <Progress value={Math.min(b.done, b.total)} max={b.total}><ProgressLabel className="min-w-0 wrap-anywhere">{b.label}</ProgressLabel><ProgressValue>{() => b.done.toLocaleString("en-US") + " of " + b.total.toLocaleString("en-US")}</ProgressValue></Progress>;
       case "inputs": return <FieldGroup className="gap-4 pointer-coarse:**:data-[slot=input]:h-11 pointer-coarse:**:data-[slot=native-select]:h-11">{b.fields.map((f) => <ValueField key={f.key} field={f} draft={draft(f, drafts)} set={(to) => setDrafts((all) => ({ ...all, [f.key]: to }))} />)}</FieldGroup>;
       case "buttons": return <div className="flex flex-wrap gap-2">{b.buttons.map(button)}</div>;
-      case "live": return <Live at={at} opening={opening} title={card.title} block={b} sent={sent} />;
+      case "live": return <Live key={opening} at={at} opening={opening} title={card.title} block={b} sent={sent} typed_in={typed_in} set_typed_in={setTypedIn} />;
     }
   };
   const body = (
