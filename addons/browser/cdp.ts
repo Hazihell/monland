@@ -59,6 +59,10 @@ export class Gone extends Error {
   override message = "the page or frame is gone";
 }
 
+export class Late extends Error {
+  override message = "the page doesn't answer";
+}
+
 export class Cdp {
   private last = 0;
   private readonly waits = new Map<number, Wait>();
@@ -107,7 +111,7 @@ export class Cdp {
     }
     this.waits.set(id, { sessionId, done: resolve, fail: reject });
     this.ws.send(JSON.stringify({ id, method, params, sessionId }));
-    const timer = setTimeout(() => this.waits.delete(id) && reject(new Error("the page doesn't answer")), LATE);
+    const timer = setTimeout(() => this.waits.delete(id) && reject(new Late()), LATE);
     try {
       return await promise as K extends keyof Results ? Results[K] : unknown;
     } finally {

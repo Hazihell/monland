@@ -58,7 +58,7 @@ export function Tokens(): ReactNode {
     return null;
   }
   return (
-    <Group title="Scripts" about={<>A token lets a script act as one mon: message it, notify you and start its submons, with <code>monland message</code>, <code>monland notify</code> and <code>monland submon</code>, signed in as <code>MONLAND_TOKEN</code>. A mon's run timers get tokens of their own.</>}>
+    <Group title="Scripts" about={<>A token lets a script act as one mon: message it, notify you, start its submons and call what addons have for scripts, such as reading a page with the browser's sign-ins, with <code>monland message</code>, <code>monland notify</code>, <code>monland submon</code> and <code>monland addon</code>, signed in as <code>MONLAND_TOKEN</code>. A mon's run timers get tokens of their own.</>}>
       {rows.length === 0 ? null : <div>{rows.map((t) => <Token key={t.id} t={t} load={load} />)}</div>}
       {made === null ? null : (
         <Row name={made.name} control={id} about="Copy it now: it isn't shown again.">

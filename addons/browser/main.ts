@@ -5,6 +5,7 @@ import { Downloads } from "./files.ts";
 import { Passwords } from "./passwords.ts";
 import { owners, remembered, stop, sweep } from "./tabs.ts";
 import { called, control, revive, set } from "./tools.ts";
+import { cancelled, visited } from "./visit.ts";
 import { answered, log, send } from "./wire.ts";
 
 const SWEEP_MS = 60e3;
@@ -43,7 +44,10 @@ async function heard(msg: ToAddon): Promise<void> {
       }
       return;
     case "call":
-      send({ $: "result", id: msg.id, out: await called(msg) });
+      send({ $: "result", id: msg.id, out: await (msg.until === undefined ? called(msg) : visited(msg, msg.until)) });
+      return;
+    case "cancel":
+      cancelled(msg.id);
       return;
     case "act": {
       const watched = owners().find((o) => o.watch?.is(msg.card));

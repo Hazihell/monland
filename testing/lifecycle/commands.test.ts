@@ -2,6 +2,7 @@ import { afterAll, expect, test } from "bun:test";
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { example, kept, pids } from "../addons.ts";
+import { chrome, running, tabs_in } from "../browsing.ts";
 import { down, fake, Monland, ROOT, tag, until } from "../rig.ts";
 
 afterAll(down);
@@ -64,7 +65,7 @@ test.concurrent("a script calls a command an addon declares, as its token's mon,
     const seen = (await fake.seen(t + ": hello")).filter((x) => x.model !== "");
     return seen.length > 0 ? seen : null;
   });
-  expect(JSON.stringify(asked)).not.toMatch(/shop__says/);
+  expect(JSON.stringify(asked)).not.toMatch(/shop__says|browser__fetch/);
 
   expect(await ran(k.url, "", ["shop", "says", "--text", "a"])).toMatchObject({ code: 1, err: expect.stringContaining("no MONLAND_TOKEN") as string });
   await revoke();
@@ -93,4 +94,41 @@ test.concurrent("a call ends by its time limit with the command, the server or s
   k.proc?.kill("SIGCONT");
   await k.kill();
   expect(await timed(["says", "--text", "a"])).toEqual({ code: 4, err: expect.stringContaining("can't reach the server") as string, soon: true });
+}, 60000);
+
+test.concurrent("a script reads a page in the browser; its tab goes when the caller is killed, and with a server killed outright, which opens it no more", async () => {
+  const { k, secret } = await signed();
+  let [asked, open] = [0, 0];
+  using site = Bun.serve({ port: 0, hostname: "127.0.0.1", idleTimeout: 0, fetch: async (req) => {
+    const { pathname } = new URL(req.url);
+    if (pathname === "/hangs") {
+      [asked, open] = [asked + 1, open + 1];
+      await new Promise((done) => req.signal.addEventListener("abort", done));
+      open--;
+    }
+    return new Response("<title>Lamps</title><p class=price>10</p>", { status: pathname === "/no" ? 403 : 200, headers: { "content-type": "text/html" } });
+  } });
+  const at = "http://127.0.0.1:" + site.port;
+  const data = path.join(k.dir, "addons", "browser", "data");
+  await k.api("POST", "/api/addons/browser/settings", { set: { program: chrome() } });
+  const args = (page: string) => ["browser", "fetch", "--url", at + page, "--script", "-"];
+  const script = () => new Response("[...document.querySelectorAll('.price')].map((p) => p.textContent)");
+  const got = await ran(k.url, secret, args("/list"), script());
+  expect([got.code, JSON.parse(got.out)]).toEqual([0, { url: at + "/list", title: "Lamps", status: 200, value: ["10"] }]);
+  expect(await ran(k.url, secret, args("/no"), script())).toEqual({ code: 10, out: "", err: "monland: The site refused this page (status 403).\n" });
+
+  const caller = started(k.url, secret, args("/hangs"), script());
+  await until("its page asked for", () => open === 1);
+  caller.kill("SIGKILL");
+  await until("its page let go", () => open === 0);
+  await until("no tab", async () => (await tabs_in(data)).length === 0);
+
+  const cut = ran(k.url, secret, args("/hangs"), script());
+  await until("its page asked for", () => open === 1);
+  await k.kill();
+  expect((await cut).code).toBe(4);
+  await until("no browser", () => running(data).length === 0);
+  await k.start();
+  expect((await ran(k.url, secret, args("/list"), script())).code).toBe(0);
+  expect([asked, open]).toEqual([2, 0]);
 }, 60000);

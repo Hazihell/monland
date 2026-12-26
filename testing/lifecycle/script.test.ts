@@ -54,7 +54,7 @@ test.concurrent("a token acts as its mon and nothing more: none, a stranger's or
   expect((await script_call(k, "monland_" + "0".repeat(43), "POST", "/api/script/notify", { text: "x" })).status).toBe(401);
   expect((await script_call(k, mine.secret, "GET", "/api/me")).status).toBe(401);
   expect((await script_call(k, mine.secret, "POST", "/api/submons/" + s.id + "/stop")).status).toBe(401);
-  expect(await script_call(k, mine.secret, "POST", "/api/script/schedule", { message: "x", at: "2099-01-01 10:00", zone: "UTC" })).toEqual({ status: 409, json: { error: "No tool schedule for a script: message, submon, notify." } });
+  expect(await script_call(k, mine.secret, "POST", "/api/script/schedule", { message: "x", at: "2099-01-01 10:00", zone: "UTC" })).toEqual({ status: 409, json: { error: "No tool schedule for a script: message, submon, notify, browser__fetch." } });
   expect(await script_call(k, theirs.secret, "POST", "/api/script/submon", { action: "read", name: "kept" })).toEqual({ status: 409, json: { error: "You have no submon \"kept\". Yours: none." } });
   expect((await script_call(k, theirs.secret, "GET", "/api/script/submon/" + s.id)).status).toBe(404);
   expect((await script_call(k, mine.secret, "POST", "/api/script/submon", { action: "read", name: "kept" })).status).toBe(200);

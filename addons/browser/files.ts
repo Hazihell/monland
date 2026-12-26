@@ -42,7 +42,7 @@ function clean(name: string): string {
 export namespace Downloads {
 
   export function begins(guid: string, name: string, owner: Owner | null): boolean {
-    if (owner === null || (owner.hand === null && owner.at < Date.now() - ASKED_MS)) {
+    if (owner === null || owner.passes || (owner.hand === null && owner.at < Date.now() - ASKED_MS)) {
       return false;
     }
     const { promise: done, resolve: end } = Promise.withResolvers<undefined>();
@@ -53,6 +53,10 @@ export namespace Downloads {
 
   export function goes_on({ guid, receivedBytes, state }: { guid: string; receivedBytes: number; state: "inProgress" | "completed" | "canceled" }): boolean {
     const it = COMING.get(guid);
+    if (it === undefined && state === "completed") {
+      // refused, but here before Chrome heard so
+      fs.rmSync(path.join(DOWNLOADED, guid), { force: true });
+    }
     if (it === undefined || (state === "inProgress" && receivedBytes <= DOWNLOAD_MOST)) {
       return true;
     }

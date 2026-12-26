@@ -311,7 +311,7 @@ test.concurrent("only web pages open: no file, no address with a sign-in in it, 
   const site = pages();
   await using b = await Browser.up();
   for (const url of ["file:///etc/passwd", "chrome://settings", "javascript:alert(1)", "http://ann:secret@127.0.0.1/"]) {
-    expect(await b.call("open", { url })).toMatchObject({ fail: true, text: "open takes an http or https address, without a sign-in in it." });
+    expect(await b.call("open", { url })).toMatchObject({ fail: true, text: "Give an http or https address, without a sign-in in it." });
   }
   await b.call("open", { url: site.at + "/home" });
   const { text, fail } = await b.call("open", { url: "http://127.0.0.1:" + port_of(b.dir) + "/json" });
