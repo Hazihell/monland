@@ -50,6 +50,7 @@ function on_phone(page: Page, title = / needs you on /) {
   const show = async () => {
     await sheet();
     await screen.getByRole("button", { name: "Full screen" }).tap();
+    await until("it fills the screen", async () => (await box_of(screen)).y === 0 && (await box_of(screen)).height === page.viewportSize()?.height);
   };
   return { small, screen, sheet, show };
 }
