@@ -301,3 +301,20 @@ test.concurrent("the settings say of an addon that runs, before it is opened, th
   await page.getByRole("button", { name: /^Example\s*On, but its part of the app can't be shown\./ }).waitFor();
   await k.kill();
 });
+
+test.concurrent("with the server away the app still opens an addon's page, as it was last seen", async () => {
+  const k = await Monland.up();
+  await installed(k, "lake", PIECE);
+  const page = await open(k, "/m/" + k.mon + "/addon/lake", PHONE);
+  const water = page.getByRole("meter", { name: "Water" });
+  await water.waitFor();
+  await page.evaluate(() => navigator.serviceWorker.ready.then(() => undefined));
+  await page.waitForFunction(() => navigator.serviceWorker.controller !== null);
+  await page.reload();
+  await water.waitFor();
+  await until("the copy kept", () => page.evaluate(() => Object.keys(localStorage).some((key) => localStorage.getItem(key)?.includes("/api/addons/lake/piece/") === true)));
+  await k.kill();
+  await page.goto(k.url + "/m/" + k.mon + "/addon/lake");
+  await page.getByRole("heading", { name: "Example" }).waitFor();
+  await water.waitFor();
+});
