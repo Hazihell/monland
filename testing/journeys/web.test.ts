@@ -626,6 +626,7 @@ for (const width of [390, 1440]) {
     const notice = page.getByRole("button", { name: "Monland asks for 2 changes" });
     await notice.click();
     const goal = await at(first);
+    await first.click({ trial: true });
     await scroll(-1000);
     await scroll((await at(notice)).y - goal.y);
     expect((await at(notice)).y).toBeCloseTo(goal.y, 0);
