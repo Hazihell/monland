@@ -28,7 +28,7 @@ export type Owner = {
 };
 
 export type Placed = Field & { frame: Frame; origin: string; page: string };
-export type Look = { came_at: number; url: string; title: string; status: number; loaded: boolean; ready: boolean; hints: boolean; view: { w: number; h: number }; scroll: Point; fields: Placed[]; typed: Typed[]; need: { kind: Kind; rect: Rect } | null; captchas: Rect[]; marked: Rect | null; moved_at: number };
+export type Look = { came_at: number; url: string; title: string; status: number; loaded: boolean; ready: boolean; hints: boolean; view: { w: number; h: number }; scroll: Point; fields: Placed[]; typed: Typed[]; need: { kind: Kind; rect: Rect } | null; captchas: Rect[]; captcha_frames: Frame[]; marked: Rect | null; moved_at: number };
 
 const FILE = "tabs.json";
 const FORGET_MS = 30 * 24 * 3600e3;
@@ -40,6 +40,8 @@ const LOADED_MS = 5000;
 const BUSY_MS = 1500;
 const LOOKS_MS = 25;
 const PHONE_MOST = 600;
+const PRESSES = ["mousedown", "pointerdown"];
+const LISTENS_TO_ALL = 40;
 const REFUSED = "net::ERR_HTTP_RESPONSE_CODE_FAILURE";
 
 const KINDS: Kind[] = ["sign-in", "code", "captcha", "approval"];
@@ -589,7 +591,7 @@ export async function evaluated(frame: Frame, expression: string): Promise<unkno
   }
 }
 
-export async function inside<K extends Exclude<keyof World, "secret" | "is_users" | "lets_by" | "field_of">>(frame: Frame, name: K, ...args: Parameters<World[K]>): Promise<Awaited<ReturnType<World[K]>>> {
+export async function inside<K extends Exclude<keyof World, "secret" | "is_users" | "lets_by" | "field_of" | "things_at">>(frame: Frame, name: K, ...args: Parameters<World[K]>): Promise<Awaited<ReturnType<World[K]>>> {
   return await evaluated(frame, WORLD + "." + name + "(" + args.map((a) => JSON.stringify(a)).join(",") + ")") as Awaited<ReturnType<World[K]>>;
 }
 
@@ -610,6 +612,24 @@ export async function tell_react_empty(frame: Frame, key: string): Promise<void>
   await in_page(frame, "this.field_of(" + JSON.stringify(key) + ")", "function () { if (this._valueTracker) { this.value = ''; this._valueTracker.setValue('not empty'); this.dispatchEvent(new InputEvent('input', { bubbles: true, composed: true })); } }");
 }
 
+export async function drags_at(frame: Frame, { x, y }: Point, in_captcha: boolean): Promise<boolean> {
+  if (await inside(frame, "lets_drag", x, y, in_captcha)) {
+    return true;
+  }
+  const { session } = frame;
+  const at = "this.things_at(" + x + ", " + y + ")";
+  frame.world ??= world_of(frame);
+  const { result: { objectId } } = await send(session, "Runtime.callFunctionOn", { objectId: await frame.world, functionDeclaration: "function () { return " + at + "; }" });
+  const things = (await send(session, "Runtime.getProperties", { objectId, ownProperties: true })).result.filter(({ name }) => /^\d+$/.test(name));
+  const heard = await Promise.all(things.map(async ({ value }) => (await send(session, "DOMDebugger.getEventListeners", { objectId: value?.objectId, pierce: true })).listeners.map((l) => l.type)));
+  return heard.some((types) => types.length < LISTENS_TO_ALL && types.some((type) => PRESSES.includes(type))) || (things.length > 0 && await react_hears_press(frame, at + "[0]", things.length));
+}
+
+// React listens at its root for all it draws
+async function react_hears_press(frame: Frame, node: string, up_to: number): Promise<boolean> {
+  return await in_page(frame, node, "function () { let el = this; for (let k = 0; k < " + up_to + " && el; k++, el = el.parentElement) { const key = Object.keys(el).find((name) => /^__react(Props|EventHandlers)\\$/.test(name)); if (key && (el[key].onMouseDown || el[key].onPointerDown)) return true; } return false; }") === true;
+}
+
 export function frames_of(tab: Tab): Frame[] {
   return [...FRAMES.values()].filter((f) => SESSIONS.get(f.session)?.tab === tab);
 }
@@ -618,10 +638,21 @@ export function top_of(tab: Tab): Frame | undefined {
   return FRAMES.get(tab.target);
 }
 
-export async function placed(frame: Frame): Promise<Rect | null> {
+function host_of(frame: Frame): string | null {
   const session = SESSIONS.get(frame.session);
-  const root = session?.root === frame.id;
-  const host = root ? session.parent : frame.session;
+  return session?.root === frame.id ? session.parent : frame.session;
+}
+
+export async function bring(frame: Frame): Promise<void> {
+  const host = host_of(frame);
+  if (host !== null) {
+    const { backendNodeId } = await send(host, "DOM.getFrameOwner", { frameId: frame.id });
+    await send(host, "DOM.scrollIntoViewIfNeeded", { backendNodeId });
+  }
+}
+
+export async function placed(frame: Frame): Promise<Rect | null> {
+  const host = host_of(frame);
   if (host === null) {
     return { x: 0, y: 0, w: Infinity, h: Infinity };
   }
@@ -690,7 +721,7 @@ export async function look(tab: Tab): Promise<Look | null> {
     if (at === null) {
       return [];
     }
-    const own = CAPTCHA.test(scan.url) && frame.id !== tab.target ? (UNSEEN.test(scan.url) ? [] : [{ kind: "captcha" as const, rect: at }]) : scan.needs.map(({ kind, rect }) => ({ kind, rect: frame.id === tab.target ? rect : cut({ ...rect, x: rect.x + at.x, y: rect.y + at.y }, at) }));
+    const own = CAPTCHA.test(scan.url) && frame.id !== tab.target ? (UNSEEN.test(scan.url) ? [] : [{ kind: "captcha" as const, rect: at, whole: [frame] }]) : scan.needs.map(({ kind, rect }) => ({ kind, whole: [], rect: frame.id === tab.target ? rect : cut({ ...rect, x: rect.x + at.x, y: rect.y + at.y }, at) }));
     return own.filter((n) => n.rect.w > 0 && n.rect.h > 0 && n.rect.x + n.rect.w + top.scroll.x > 0 && n.rect.y + n.rect.h + top.scroll.y > 0 && !(solved && n.kind === "captcha"));
   });
   const shown = all.filter((x) => x.at !== null);
@@ -699,7 +730,7 @@ export async function look(tab: Tab): Promise<Look | null> {
   return {
     came_at: frame.came_at, url: top.url, title: top.title, status: top.status, view: top.view, scroll: top.scroll, marked: top.marked, moved_at: Math.max(...all.map((x) => x.scan.moved_at)), loaded, ready: loaded && !shown.some((x) => x.scan.busy), hints: all.some((x) => x.scan.hints),
     need: kind === undefined ? null : { kind, rect: around(needs.map((n) => n.rect)) },
-    captchas: needs.filter((n) => n.kind === "captcha").map((n) => n.rect),
+    captchas: needs.filter((n) => n.kind === "captcha").map((n) => n.rect), captcha_frames: needs.flatMap((n) => n.whole),
     typed: all.flatMap(({ scan, at }) => scan.typed.map((t) => ({ ...t, rect: { ...t.rect, x: t.rect.x + (at?.x ?? -Infinity), y: t.rect.y + (at?.y ?? -Infinity) } }))),
     fields: all.flatMap(({ frame, scan, at }) => (at === null ? [] : scan.fields.map((f): Placed => ({ ...f, key: key_in(frame, f.key), rect: { ...f.rect, x: f.rect.x + at.x, y: f.rect.y + at.y }, frame, origin: scan.origin, page: page_of(scan.url) })))),
   };

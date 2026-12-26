@@ -10,6 +10,7 @@ type Results = {
   "DOM.getBoxModel": { model: { content: number[]; border: number[]; width: number; height: number } };
   "DOM.getNodeForLocation": { backendNodeId: number; frameId: string };
   "DOM.resolveNode": { object: { objectId: string } };
+  "DOMDebugger.getEventListeners": { listeners: Array<{ type: string }> };
   "DOMSnapshot.captureSnapshot": { documents: Array<{ nodes: { nodeValue: number[]; attributes: number[][]; inputValue: Drawn; textValue: Drawn }; layout: { nodeIndex: number[]; bounds: number[][]; text: number[] } }>; strings: string[] };
   "Page.captureScreenshot": { data: string };
   "Page.getLayoutMetrics": { cssContentSize: { width: number; height: number }; cssLayoutViewport: { pageX: number; pageY: number } };
@@ -19,6 +20,7 @@ type Results = {
   "Page.getFrameTree": { frameTree: Tree };
   "Runtime.callFunctionOn": Evaluated;
   "Runtime.evaluate": Evaluated;
+  "Runtime.getProperties": { result: Array<{ name: string; value?: { objectId?: string } }> };
   "Storage.getCookies": { cookies: Cookie[] };
   "Target.createBrowserContext": { browserContextId: string };
   "Target.createTarget": { targetId: string };

@@ -4,7 +4,7 @@ import { WORLD, type Point } from "./world.ts";
 
 type Scaled = Point & { scale: number };
 
-export type Aim = { frame: Frame; base: Scaled; at: Point };
+export type Aim = { frame: Frame; base: Scaled; at: Point; in_frame: Point };
 
 export type Gesture = "tap" | "drag" | "scroll";
 
@@ -31,7 +31,7 @@ export async function aimed(tab: Tab, at: Point, to: Gesture, now_at: NowAt): Pr
     }
     const { here, child } = found;
     if (child === null) {
-      return { frame, base, at: out_of(base, here) };
+      return { frame, base, at: out_of(base, here), in_frame: into(own, here) };
     }
     if (child.bent && to !== "scroll") {
       return null;

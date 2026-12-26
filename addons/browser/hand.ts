@@ -3,7 +3,7 @@ import { aimed, mouse, ready_for, type Aim, type Gesture } from "./aim.ts";
 import { known, press } from "./keys.ts";
 import { Passwords } from "./passwords.ts";
 import { brief, hide, hide_code, keep_typed, masked, URL_MOST } from "./secrets.ts";
-import { cast, fit, frames_of, has, inside, keep_signed_in, key_in, look, mon_types, placed, remember, send, top_of, unbind, type Frame, type Look, type Owner, type Placed, type Tab } from "./tabs.ts";
+import { bring, cast, drags_at, fit, frames_of, has, inside, keep_signed_in, key_in, look, mon_types, placed, remember, send, top_of, unbind, type Frame, type Look, type Owner, type Placed, type Tab } from "./tabs.ts";
 import { Watch } from "./watch.ts";
 import { log, request, send as say } from "./wire.ts";
 import type { Focus, Kind, Point, Rect } from "./world.ts";
@@ -24,7 +24,10 @@ type Picture = { session: string; region: Rect; sure: boolean; scroll: Point; at
 
 type Drawn = { picture: Picture; data: string; ack: () => void };
 
-type Step = { input: Input; last: Input; goes_on: boolean; began: boolean };
+type Drag = Extract<Input, { $: "drag" }>;
+
+// drags: the same as a drag, for a finger's swipe, which may turn out to be one
+type Step = { input: Input; last: Input; goes_on: boolean; began: boolean; drags: Array<{ n: number; input: Drag }> };
 
 const LOOK_MS = 100;
 const UNSEEN_MS = 1000;
@@ -118,6 +121,8 @@ export class Hand {
   private seen: Look | null = null;
   private calm = Date.now();
   private url = "";
+  private opens = true;
+  private panned_at = 0;
 
   private session = "";
   private region: Rect | null = null;
@@ -146,6 +151,7 @@ export class Hand {
   private step: Step | null = null;
   private just_scrolled = false;
   private drag: { aim: Aim; by: Point; from: string | undefined } | null = null;
+  private finger: Point | null = null;
   private scroll_in: Aim | null = null;
   private scroll_ends: Timer | undefined;
   private frames_back: (() => Promise<void>) | null = null;
@@ -223,7 +229,7 @@ export class Hand {
     }
     if (tab.session !== this.session) {
       await this.leave();
-      [this.session, this.region, this.natural, this.laid_out, this.wide, this.cropped, this.drag] = [tab.session, null, null, null, false, 0, null];
+      [this.session, this.region, this.natural, this.laid_out, this.wide, this.cropped, this.drag, this.opens] = [tab.session, null, null, null, false, 0, null, true];
     }
     this.learns(seen, began);
     this.saw_all_typed(presses) && this.notice(seen);
@@ -232,14 +238,19 @@ export class Hand {
     if (left || !seen.ready || this.url !== seen.url) {
       this.calm = Date.now();
     }
-    if (this.url !== seen.url || (left && this.seen?.need?.kind !== seen.need?.kind)) {
+    // a page may write into its address where the user moved it to
+    const by_moving = this.url !== "" && this.seen?.came_at === seen.came_at && Date.now() - this.panned_at < ANSWERS_MS;
+    if ((this.url !== seen.url && !by_moving) || (left && this.seen?.need?.kind !== seen.need?.kind)) {
       [this.url, this.seen, this.run_seen] = [seen.url, seen, run_seen];
       for (const frame of frames_of(tab)) {
         await inside(frame, "show").catch(() => {});
       }
+      if (seen.need?.kind === "captcha") {
+        await Promise.all(seen.captcha_frames.map((frame) => bring(frame).catch(() => {})));
+      }
       return await this.look();
     }
-    [this.seen, this.run_seen] = [seen, run_seen];
+    [this.url, this.seen, this.run_seen] = [seen.url, seen, run_seen];
     if (Date.now() - this.calm > SETTLED_MS) {
       await this.finish("What needed the user is gone from the page.", true, "What needed you is gone from the page.");
       return null;
@@ -252,11 +263,14 @@ export class Hand {
       await this.finish("The user left the page.", false, "You were away, so your mon has the page back.");
       return null;
     }
-    const { laid_out } = this;
+    const { laid_out, opens } = this;
+    this.opens = false;
     await this.crop(tab.session, seen);
     if (this.laid_out !== laid_out) {
+      this.url = opens ? "" : this.url;
       return await this.look();
     }
+    this.opens ||= opens;
     return this.over ? null : await this.show(seen);
   }
 
@@ -535,7 +549,7 @@ export class Hand {
       case "full":
         this.full = !this.full;
         this.cropped = 0;
-        this.url = "";
+        [this.url, this.opens] = ["", true];
         break;
       case "back":
         await this.finish("The user handed the page back.", false);
@@ -551,17 +565,20 @@ export class Hand {
     const turned = this.screen !== null && size !== null;
     this.screen = size === null ? null : { w: Math.max(SCREEN_LEAST.w, size.width), h: Math.max(SCREEN_LEAST.h, size.height) };
     this.cropped = 0;
-    this.url = turned ? this.url : "";
+    [this.url, this.opens] = turned ? [this.url, this.opens] : ["", true];
     this.wake();
   }
 
   input(n: number, inputs: Input[]): void {
     this.watched = Date.now();
-    for (const input of inputs) {
+    for (const given of inputs) {
+      const input = this.as_scroll(given);
+      const drags = given.$ === "drag" && input !== given ? [{ n, input: given }] : [];
       if (this.step !== null && joined(this.step, input)) {
+        this.step.drags.push(...drags);
         continue;
       }
-      const step: Step = { input, last: input, goes_on: this.step !== null && same_swipe(this.step.last, input), began: false };
+      const step: Step = { input, last: input, goes_on: this.step !== null && same_swipe(this.step.last, input), began: false, drags };
       this.step = step;
       this.inputs = this.inputs.then(async () => {
         step.began = true;
@@ -573,6 +590,16 @@ export class Hand {
         this.over || log("an input failed: " + String(err));
       });
     }
+  }
+
+  private as_scroll(input: Input): Input {
+    if (input.$ !== "drag") {
+      return input;
+    }
+    const { finger: from } = this;
+    const { at, x, y } = input;
+    this.finger = at === "up" || (at === "down" ? input.touch !== true : from === null) ? null : { x, y };
+    return at === "move" && from !== null ? { $: "scroll", x, y, dx: from.x - x, dy: from.y - y } : input;
   }
 
   private async press_missed(input: Input): Promise<boolean> {
@@ -597,13 +624,19 @@ export class Hand {
     this.told_again = true;
   }
 
-  private async did(n: number, { input, goes_on }: Step): Promise<void> {
+  private async did(n: number, { input, goes_on, drags }: Step): Promise<void> {
     const { tab } = this.owner;
     if (tab === null || this.over) {
       return;
     }
     if (input.$ === "text" || input.$ === "key") {
       await this.type(tab.session, n, input);
+      return;
+    }
+    if (this.drag !== null && drags.length > 0) {
+      for (const drag of drags) {
+        await this.did(drag.n, { input: drag.input, last: drag.input, goes_on, began: true, drags: [] });
+      }
       return;
     }
     const drawn = this.picture(n);
@@ -635,11 +668,16 @@ export class Hand {
         [this.scrolls, this.moved_at] = [false, Date.now()];
         this.scroll_ends = setTimeout(() => void this.lets_go(), SCROLL_MS);
       }
-      this.just_scrolled = true;
+      [this.just_scrolled, this.panned_at] = [true, Date.now()];
+      return;
+    }
+    const to = drawn === undefined ? null : { x: drawn.region.x + input.x * drawn.region.w, y: drawn.region.y + input.y * drawn.region.h };
+    if (input.$ === "drag" && input.touch === true && (to === null || !(await this.grabs(tab, to, drawn)))) {
+      this.drag = null;
       return;
     }
     this.does();
-    const aim = drawn === undefined ? null : await this.aims(tab, { x: drawn.region.x + input.x * drawn.region.w, y: drawn.region.y + input.y * drawn.region.h }, input.$, drawn);
+    const aim = to === null ? null : await this.aims(tab, to, input.$, drawn);
     if (aim === null || drawn === undefined) {
       this.reached_nothing(input);
       return;
@@ -678,7 +716,20 @@ export class Hand {
     }
   }
 
+  private async grabs(tab: Tab, at: Point, drawn: Picture | undefined): Promise<boolean> {
+    const aim = await this.finds(tab, at, "drag", drawn);
+    return aim !== null && await drags_at(aim.frame, aim.in_frame, this.seen?.captchas.some((r) => has(r, aim.at)) === true).catch(() => false);
+  }
+
   private async aims(tab: Tab, at: Point, to: Gesture, seen?: Picture): Promise<Aim | null> {
+    const aim = await this.finds(tab, at, to, seen);
+    if (aim !== null) {
+      this.frames_back = await ready_for(tab, aim, to);
+    }
+    return aim;
+  }
+
+  private async finds(tab: Tab, at: Point, to: Gesture, seen?: Picture): Promise<Aim | null> {
     await this.lets_go();
     if (seen?.sure === false) {
       return null;
@@ -686,17 +737,13 @@ export class Hand {
     const top = top_of(tab);
     const moving = new Set(seen !== undefined && this.just_scrolled ? frames_of(tab) : []);
     this.just_scrolled &&= seen === undefined;
-    const aim = await aimed(tab, at, to, async (frame, p) => {
+    return await aimed(tab, at, to, async (frame, p) => {
       if (seen === undefined) {
         return { ...p, frame: false };
       }
       moving.delete(frame) && await inside(frame, "scrolled");
       return await inside(frame, "where_now", seen.at, p.x, p.y, frame === top ? seen.scroll : null);
     });
-    if (aim !== null) {
-      this.frames_back = await ready_for(tab, aim, to);
-    }
-    return aim;
   }
 
   private async lets_go(): Promise<void> {

@@ -40,6 +40,8 @@ export type World = {
   watch: (ms: number) => void;
   mark: (x: number, y: number) => boolean;
   show: () => void;
+  things_at: (x: number, y: number) => Element[];
+  lets_drag: (x: number, y: number, in_captcha: boolean) => boolean;
   aim: (key: string) => boolean;
   typed_in: (by: Who) => Focus | null;
   will_fill: (text: string, replaces: boolean) => void;
@@ -64,6 +66,10 @@ function injected(): World {
   const PRESS = "button,input[type=submit],input[type=button],input[type=image],[role=button]";
   const TOUCH = FIELD + "," + PRESS + ",a,label,summary,iframe,canvas,[role=checkbox],[role=link],[role=slider],[role=radio],[onclick],[tabindex],[draggable=true]";
   const BY_PLACE = "canvas,iframe,img,svg,input,textarea,[role=slider]";
+  const DRAGS = "canvas,input[type=range],[role=slider],[draggable=true]";
+  const GRIP = /(grab|grabbing|move|all-scroll|-resize)$/;
+  const PANS = /auto|manipulation|pan-(x|left|right)/;
+  const KNOB = 100;
   const CODE = /one[- ]?time|otp|2fa|mfa|\btan\b|pass-?code|(verification|security|auth\w*|sms|login|access|confirm\w*)[-_ ]?code|\bcodes?\b|\bwe(['’]ve| have)?( just)? (sent|texted|e-?mailed)\b|\bpin\b|\b[4-8][- ]?(digit|number)s?\b|\bdigits?\b|\bnumbers?\b.{0,30}\b(app|authenticator|sent|texted|text message)\b|verification number/i;
   const NO_CODE = /zip|postal|post-?code|promo|coupon|discount|voucher|gift|country|area|card|cvv|cvc|invite|referral/i;
   const OTHER_CODE = /\b(postal|post|country|area|card|gift|promo|discount|qr|project|cost|item|product|job|(?<!one[- ]?)time|pay|task|charge|department|activity)[-_ ]?(codes?|numbers?)\b(?![^/]{0,20}\b(app|phone|authenticator|text|message|sms|e-?mail)\b)/gi;
@@ -405,6 +411,19 @@ function injected(): World {
     return over;
   };
 
+  // what covers most of the view is the page's ground, whatever it listens to
+  const things_at = (x: number, y: number): Element[] => {
+    const things: Element[] = [];
+    for (let at = at_point({ x, y }); at !== null && at !== document.body && at !== document.documentElement; at = up(at)) {
+      const { width, height } = at.getBoundingClientRect();
+      if (width * height > (innerWidth * innerHeight) / 2) {
+        break;
+      }
+      things.push(at);
+    }
+    return things;
+  };
+
   const over_it = (el: Element): Cover[] => {
     // a tap beside it has it let events by, so it only seems to lie under the page
     if (letting_by.has(el)) {
@@ -699,7 +718,22 @@ function injected(): World {
 
     show: () => {
       const [first] = all(FIELD).filter((el) => was_secret.has(el) || is_code(el, BOXES));
-      (marked ?? first ?? group)?.scrollIntoView({ block: "center", behavior: "instant" });
+      const to = marked ?? first ?? group;
+      if (to !== null) {
+        const { left, right } = to.getBoundingClientRect();
+        to.scrollIntoView({ block: "center", inline: window === top && left >= 0 && right <= innerWidth ? "nearest" : "center", behavior: "instant" });
+      }
+    },
+
+    things_at,
+
+    lets_drag: (x, y, in_captcha) => {
+      const hit = at_point({ x, y });
+      if (hit === null) {
+        return false;
+      }
+      const { width, height } = hit.getBoundingClientRect();
+      return hit.closest(DRAGS) !== null || GRIP.test(getComputedStyle(hit).cursor) || things_at(x, y).some((el) => !PANS.test(getComputedStyle(el).touchAction)) || (in_captcha && Math.max(width, height) <= KNOB);
     },
 
     aim: (key) => {
