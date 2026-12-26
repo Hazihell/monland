@@ -411,14 +411,13 @@ function injected(): World {
     return over;
   };
 
-  // what covers most of the view is the page's ground, whatever it listens to
+  const is_ground = (el: Element): boolean => {
+    const { width, height } = el.getBoundingClientRect();
+    return el === document.body || el === document.documentElement || width * height > (innerWidth * innerHeight) / 2;
+  };
   const things_at = (x: number, y: number): Element[] => {
     const things: Element[] = [];
-    for (let at = at_point({ x, y }); at !== null && at !== document.body && at !== document.documentElement; at = up(at)) {
-      const { width, height } = at.getBoundingClientRect();
-      if (width * height > (innerWidth * innerHeight) / 2) {
-        break;
-      }
+    for (let at = at_point({ x, y }); at !== null && !is_ground(at); at = up(at)) {
       things.push(at);
     }
     return things;

@@ -26,8 +26,7 @@ type Drawn = { picture: Picture; data: string; ack: () => void };
 
 type Drag = Extract<Input, { $: "drag" }>;
 
-// drags: the same as a drag, for a finger's swipe, which may turn out to be one
-type Step = { input: Input; last: Input; goes_on: boolean; began: boolean; drags: Array<{ n: number; input: Drag }> };
+type Step = { input: Input; last: Input; goes_on: boolean; began: boolean; if_grabbed: Array<{ n: number; input: Drag }> };
 
 const LOOK_MS = 100;
 const UNSEEN_MS = 1000;
@@ -573,12 +572,12 @@ export class Hand {
     this.watched = Date.now();
     for (const given of inputs) {
       const input = this.as_scroll(given);
-      const drags = given.$ === "drag" && input !== given ? [{ n, input: given }] : [];
+      const if_grabbed = given.$ === "drag" && input !== given ? [{ n, input: given }] : [];
       if (this.step !== null && joined(this.step, input)) {
-        this.step.drags.push(...drags);
+        this.step.if_grabbed.push(...if_grabbed);
         continue;
       }
-      const step: Step = { input, last: input, goes_on: this.step !== null && same_swipe(this.step.last, input), began: false, drags };
+      const step: Step = { input, last: input, goes_on: this.step !== null && same_swipe(this.step.last, input), began: false, if_grabbed };
       this.step = step;
       this.inputs = this.inputs.then(async () => {
         step.began = true;
@@ -624,7 +623,7 @@ export class Hand {
     this.told_again = true;
   }
 
-  private async did(n: number, { input, goes_on, drags }: Step): Promise<void> {
+  private async did(n: number, { input, goes_on, if_grabbed }: Step): Promise<void> {
     const { tab } = this.owner;
     if (tab === null || this.over) {
       return;
@@ -633,9 +632,9 @@ export class Hand {
       await this.type(tab.session, n, input);
       return;
     }
-    if (this.drag !== null && drags.length > 0) {
-      for (const drag of drags) {
-        await this.did(drag.n, { input: drag.input, last: drag.input, goes_on, began: true, drags: [] });
+    if (this.drag !== null && if_grabbed.length > 0) {
+      for (const drag of if_grabbed) {
+        await this.did(drag.n, { input: drag.input, last: drag.input, goes_on, began: true, if_grabbed: [] });
       }
       return;
     }
