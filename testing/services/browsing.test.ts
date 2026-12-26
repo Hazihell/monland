@@ -636,7 +636,10 @@ test.concurrent("a tap after a swipe that moves nothing, on a page at its end, p
   await b.call("open", { url: site.at + "/rows" });
   await b.call("hand_over", { why: "Pick a row." });
   await b.sees();
-  for (let k = 0; k < 25; k++) {
+  const before = b.n();
+  // the first picture a swipe brings isn't sure of its place, so a tap on it is refused
+  for (let k = 0; b.n() < before + 2; k++) {
+    expect(k).toBeLessThan(500);
     b.input({ $: "scroll", x: 0.5, y: 0.5, dx: 0, dy: -0.02 });
     await Bun.sleep(16);
   }
