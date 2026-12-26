@@ -618,43 +618,51 @@ test.concurrent("on a slow link, neither what the user does nor a newer picture 
   await k.kill();
 });
 
-test.concurrent("on a link that brings one picture at a time, none is asked for that would wait behind another", async () => {
-  const { k, page, show, field, typed } = await fielded(DESK);
-  await page.evaluate(() => {
-    const real = window.fetch.bind(window);
-    let [came, waited, coming, last] = [0, 0, 0, Promise.resolve()];
-    window.fetch = Object.assign(async (...asked: Parameters<typeof fetch>) => {
-      const [at] = asked;
-      const res = await real(...asked);
-      if (typeof at !== "string" || !at.includes("/picture") || res.status !== 200) {
-        return res;
-      }
-      const bytes = new Uint8Array(await res.arrayBuffer());
-      waited += coming++ > 0 ? 1 : 0;
-      const before = last;
-      const body = new ReadableStream({
-        start: (to) => {
-          last = before.then(() => new Promise((ok) => setTimeout(ok, 200))).then(() => {
-            to.enqueue(bytes);
-            to.close();
-            coming--;
-            document.body.setAttribute("data-link", ++came + " came, " + waited + " waited");
-          });
-        },
-      });
-      return new Response(body, { headers: res.headers });
-    }, real);
+for (const [but, first_ms, may_wait] of [["", 10, /^$/], [", but the third after a slow first answer", 150, /^3?$/]] as const) {
+  test.concurrent("on a link that brings one picture at a time, none is asked for that would wait behind another" + but, async () => {
+    const { k, page, show, field } = await fielded(DESK);
+    await page.evaluate((first_ms) => {
+      const real = window.fetch.bind(window);
+      let [answered, came, coming, last] = [0, 0, 0, Promise.resolve()];
+      const waited: number[] = [];
+      window.fetch = Object.assign(async (...asked: Parameters<typeof fetch>) => {
+        const [at] = asked;
+        const began = performance.now();
+        const res = await real(...asked);
+        if (typeof at !== "string" || !at.includes("/picture") || res.status !== 200) {
+          return res;
+        }
+        const bytes = new Uint8Array(await res.arrayBuffer());
+        answered++;
+        coming++ > 0 && waited.push(answered);
+        const before = last;
+        const body = new ReadableStream({
+          start: (to) => {
+            last = before.then(() => new Promise((ok) => setTimeout(ok, 200))).then(() => {
+              to.enqueue(bytes);
+              to.close();
+              coming--;
+              document.body.setAttribute("data-came", String(++came));
+              document.body.setAttribute("data-waited", waited.join(" "));
+            });
+          },
+        });
+        const headers = new Headers(res.headers);
+        // the answer took as long as the link says, however busy this computer is
+        headers.set("x-waited", String(performance.now() - began - (answered === 1 ? first_ms : 10)));
+        return new Response(body, { headers });
+      }, real);
+    }, first_ms);
+    await show("Name", ["Name"]);
+    await field("Name").click();
+    await until("ten pictures", async () => {
+      await page.keyboard.type("a");
+      return Number(await page.locator("body").getAttribute("data-came")) >= 10;
+    });
+    expect(await page.locator("body").getAttribute("data-waited")).toMatch(may_wait);
+    await k.kill();
   });
-  await show("Name", ["Name"]);
-  await field("Name").click();
-  for (let n = 0; n < 40; n++) {
-    await page.keyboard.type("a");
-    await Bun.sleep(50);
-  }
-  await typed(40);
-  expect(await page.locator("body").getAttribute("data-link")).toMatch(/^([6-9]|\d\d) came, 0 waited$/);
-  await k.kill();
-});
+}
 
 test.concurrent("a picture that never comes is asked for again", async () => {
   const { k, page, show, field, typed } = await fielded(DESK);
