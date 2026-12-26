@@ -6,7 +6,7 @@ export type Cookie = { name: string; value: string; domain: string; path: string
 
 type Results = {
   "DOM.getFrameOwner": { backendNodeId: number };
-  "DOM.describeNode": { node: { frameId?: string } };
+  "DOM.describeNode": { node: { backendNodeId: number; frameId?: string } };
   "DOM.getBoxModel": { model: { content: number[]; border: number[]; width: number; height: number } };
   "DOM.getNodeForLocation": { backendNodeId: number; frameId: string };
   "DOM.resolveNode": { object: { objectId: string } };
@@ -24,7 +24,7 @@ type Results = {
   "Target.createTarget": { targetId: string };
 };
 type Drawn = { index: number[]; value: number[] };
-export type Tree = { frame: { id: string; parentId?: string }; childFrames?: Tree[] };
+export type Tree = { frame: { id: string; parentId?: string; domainAndRegistry: string }; childFrames?: Tree[] };
 export type Evaluated = { result: { value?: unknown; objectId?: string }; exceptionDetails?: { text: string; exception?: { description?: string } } };
 
 type Events = {
@@ -34,7 +34,8 @@ type Events = {
   "Inspector.targetCrashed": object;
   "Network.loadingFailed": { requestId: string };
   "Network.loadingFinished": { requestId: string };
-  "Network.requestWillBeSent": { requestId: string; type?: string };
+  "Network.requestWillBeSent": { requestId: string; type?: string; frameId?: string; request: { method: string; url: string } };
+  "Network.responseReceived": { requestId: string };
   "Page.fileChooserOpened": { mode: "selectSingle" | "selectMultiple"; backendNodeId?: number };
   "Page.frameStartedLoading": { frameId: string };
   "Page.frameStoppedLoading": { frameId: string };

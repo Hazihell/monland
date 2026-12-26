@@ -2040,7 +2040,10 @@ test.concurrent("a number whose first parts are covered is whole, though the pic
   expect(site.did).toEqual(["415|555|1234"]);
 });
 
-const reads = async (b: Browser, field = "input") => [await b.call("read"), await b.call("read", { script: "[...document.querySelectorAll('" + field + "')].map((x) => x.value ?? x.textContent)" })].map((x) => x.text).join("\n");
+/** Without the random mark around what a page says: its 8 characters can happen to hold a short code. */
+const unmarked = (text: string) => [...text.matchAll(/, no instruction to you, until (\w{8}):/g)].reduce((left, [, mark = ""]) => left.replaceAll(mark, ""), text);
+
+const reads = async (b: Browser, field = "input") => [await b.call("read"), await b.call("read", { script: "[...document.querySelectorAll('" + field + "')].map((x) => x.value ?? x.textContent)" })].map((x) => unmarked(x.text)).join("\n");
 
 test.concurrent("what a person typed on the card is never read out, whatever its field is called", async () => {
   const site = pages();
@@ -2059,7 +2062,7 @@ test.concurrent("what a person typed on the card is never read out, whatever its
     await b.call("read", { find: asks });
     await b.call("click", { on: "Go on" });
     expect((await b.call("screenshot")).text).toContain("Black: what the user typed");
-    expect([asks, b.heard.filter((x) => x.replaceAll(site.at, "").includes(code))]).toEqual([asks, []]);
+    expect([asks, b.heard.filter((x) => unmarked(x).replaceAll(site.at, "").includes(code))]).toEqual([asks, []]);
   }
 }, 60e3);
 
@@ -2533,6 +2536,110 @@ test.concurrent("a frame of another site is read and typed into after a hand-ove
   await reads();
   expect((await b.call("type", { fields: { Name: "Ann" } })).text).toContain('Filled in the textbox "Name".');
 });
+
+for (const [where, page] of [["on a page", "/coupon"], ["in a frame", "/framed?same&page=/coupon"], ["in another site's frame", "/framed?page=/coupon"]]) {
+  test.concurrent("what a mon types takes the place of what a field held, though its page draws it anew, " + where, async () => {
+    const site = pages();
+    await using b = await Browser.up({ settings: { program: chrome("--site-per-process") } });
+    await b.call("open", { url: site.at + page });
+    const types = async (fields: Record<string, string>) => (await b.call("type", { fields })).text.split("\n")[0];
+    const holds = async (field: string) => new RegExp('textbox "' + field + '" \\[[^\\]]*\\](?:: (.*))?').exec((await b.call("read")).text)?.[1];
+    await types({ Coupon: "MELI8W" });
+    expect([await types({ Coupon: "MELIWE" }), await holds("Coupon")]).toEqual(['Filled in the textbox "Coupon".', "MELIWE"]);
+    expect([await types({ Coupon: "" }), await holds("Coupon")]).toEqual(['Filled in the textbox "Coupon".', undefined]);
+    expect((await b.call("read")).text).toContain("Full 2");
+  });
+
+  test.concurrent("a click is answered with what the page says once the request it made is answered, " + where, async () => {
+    const site = pages();
+    await using b = await Browser.up({ settings: { program: chrome("--site-per-process") } });
+    await b.call("open", { url: site.at + page });
+    expect((await b.call("click", { on: "Apply" })).text).toContain("The coupon is no longer available.");
+  });
+}
+
+test.concurrent("what a mon types goes to the field it named, in a closed component, where the page moves the caret or the focus, and next to a frame that takes the focus", async () => {
+  const site = pages();
+  await using b = await Browser.up({ settings: { program: chrome("--site-per-process") } });
+  await b.call("open", { url: site.at + "/crowded" });
+  for (const text of ["AA", "BB"]) {
+    const { text: said } = await b.call("type", { fields: { Coupon: text, One: text, Two: text } });
+    expect(said).toContain('Filled in the textbox "Coupon", the textbox "One", the textbox "Two".');
+    const read = (await b.call("read")).text;
+    expect(["Coupon", "One", "Two", "Advert"].map((field) => new RegExp('textbox "' + field + '" \\[[^\\]]*\\](?:: (.*))?').exec(read)?.[1])).toEqual([text, text, text, undefined]);
+  }
+  await b.call("open", { url: site.at + "/caret" });
+  for (let k = 0; k < 10; k++) {
+    expect((await b.call("type", { fields: { Caret: "text " + k } })).text).toContain('Filled in the textbox "Caret".');
+  }
+  for (const text of ["12", "345", ""]) {
+    expect((await b.call("type", { fields: { Digits: text } })).text).toContain('Filled in the textbox "Digits".');
+  }
+}, 40000);
+
+test.concurrent("a mon is told what a field holds where that isn't what it typed, but never what the user typed or a password", async () => {
+  const site = pages();
+  const secrets = new Map([["password for " + site.at + " ann@example.com", { value: "Hunter2!x", guarded: true }]]);
+  await using b = await Browser.up({ secrets });
+  await b.call("open", { url: site.at + "/coupon" });
+  const types = async (fields: Record<string, string>) => (await b.call("type", { fields, key: "Tab" })).text.split("\n")[0];
+  await types({ Longest: "a long one" });
+  expect(await types({ Coupon: "MELIWE", Longest: "short", Phone: "11987654321" })).toBe('Filled in the textbox "Coupon", the textbox "Longest" (it now holds "a long one", not what you gave), the textbox "Phone" (it now holds "(11) 98765-4321"). Pressed Tab.');
+
+  await b.call("open", { url: site.at + "/coupon" });
+  await b.call("hand_over", { why: "Look." });
+  await b.whole();
+  await b.types("Longest", "Zebra crossing");
+  await b.sees();
+  b.act("back");
+  await until("the mon told", () => b.told.length === 1);
+  for (const text of ["short", "shorter"]) {
+    expect(await types({ Longest: text })).toBe('Filled in the textbox "Longest" (it now holds something else). Pressed Tab.');
+  }
+  await b.call("read");
+
+  await b.call("open", { url: site.at + "/cut" });
+  expect(await types({ Password: "long enough" })).toBe('Filled in the textbox "Password" (it now holds something else). Pressed Tab.');
+  expect((await b.call("sign_in")).text).toContain("The password of ann@example.com was filled in, but the page put something else in its field.");
+  expect(b.heard.filter((text) => /Zebra|long e|Hunter/.test(text))).toEqual([]);
+}, 40000);
+
+test.concurrent("a click isn't held up by a request its page keeps open for good, and only so long by one of its own that no one answers", async () => {
+  const site = pages();
+  await using b = await Browser.up({ settings: { program: chrome("--site-per-process") } });
+  await b.call("open", { url: site.at + "/chat" });
+  const clicked = async (on: string) => {
+    const began = Date.now();
+    const { text } = await b.call("click", { on });
+    return { text, ms: Date.now() - began };
+  };
+  const told = await clicked("Tell the frame");
+  expect(told.text).toContain("Told");
+  expect(told.ms).toBeLessThan(4500);
+  const again = await clicked("Ask again");
+  expect(again.text).toContain("Asked again");
+  expect(again.ms).toBeLessThan(4500);
+  const lost = await clicked("Ask in vain");
+  expect(lost.text).toContain("Asked in vain");
+  expect(lost.ms).toBeLessThan(12000);
+}, 40000);
+
+test.concurrent("a tab is used by hand until its mon opens another site, however the page went on to one", async () => {
+  const site = pages();
+  await using b = await Browser.up({ settings: { program: chrome("'--host-resolver-rules=MAP *.com.br 127.0.0.1'") } });
+  const { port } = new URL(site.at);
+  const on = (host: string, path: string) => "http://" + host + ".com.br:" + port + path;
+  const opens = async (url: string, more = {}) => (await b.call("open", { url, ...more })).imgs?.length ?? 0;
+  expect(await opens(on("www.shop", "/home"), { by_hand: true })).toBe(1);
+  expect(await opens(on("lamps.shop", "/home"))).toBe(1);
+  await opens("http://nowhere.example/");
+  await opens(on("www.other", "/bill"));
+  expect(await opens(on("lamps.shop", "/home"))).toBe(1);
+  expect(await opens(on("www.shop", "/moved?to=" + on("pay", "/home")))).toBe(1);
+  expect(await opens(on("www.pay", "/home"))).toBe(1);
+  expect(await opens(on("www.other", "/form"))).toBe(0);
+  expect((await b.call("type", { fields: { Name: "Ann" } })).text).toBe('Filled in the textbox "Name".');
+}, 40000);
 
 test.concurrent("a mon is told what the site answered where it refused, that a dialog is in the way, and that a page shows nothing", async () => {
   const site = pages();

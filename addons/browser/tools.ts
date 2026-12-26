@@ -10,8 +10,8 @@ import { Hand, type Until } from "./hand.ts";
 import { after, news, shown, state, type Shown } from "./news.ts";
 import { Passwords } from "./passwords.ts";
 import { picture } from "./picture.ts";
-import { brief, masked, URL_MOST } from "./secrets.ts";
-import { agent, browser, close, fit, go, in_turn, inside, keep_signed_in, look, mon_types, new_tab, owner_of, owners, remember, secrets_in, send, settled, takes_files, top_of, unbind, type Look, type Owner } from "./tabs.ts";
+import { bare, brief, masked, URL_MOST } from "./secrets.ts";
+import { agent, browser, close, fit, frames_of, go, has_react_text, in_turn, inside, keep_signed_in, key_in, look, mon_types, new_tab, owner_of, owners, remember, secrets_in, send, settled, takes_files, tell_react_empty, top_of, unbind, type Frame, type Look, type Owner, type Tab } from "./tabs.ts";
 import { box_of, listed, picked, raw, said_of, snapshot, things, Unclear, with_words, type Thing } from "./things.ts";
 import { Watch } from "./watch.ts";
 import { log, request } from "./wire.ts";
@@ -23,6 +23,7 @@ type Out = { text: string; fail: boolean; imgs?: Array<{ type: "image/jpeg"; dat
 
 const MOST = 12000;
 const TITLE_MOST = 100;
+const HELD_MOST = 100;
 const LEAVES_MS = 100;
 const DOWN_MS = 10e3;
 const PICKER_MS = 2000;
@@ -30,6 +31,7 @@ const FILLS_MS = 6000;
 export const ANSWERS_MS = 1000;
 const CALM_MS = 1500;
 const LOOKS_MS = 50;
+const REWRITES_MS = 50;
 const WAITS_MS = 1000;
 const COMES_MS = 2000;
 const WIDTHS = { least: 240, most: 3840 };
@@ -149,6 +151,15 @@ async function here(owner: Owner, lines: string[]): Promise<Out> {
   return seen === null ? fail(NO_PAGE) : await told(owner, seen, lines);
 }
 
+async function site_of({ tab }: Owner): Promise<string> {
+  return tab === null ? "" : await send(tab.session, "Page.getFrameTree").then(({ frameTree }) => frameTree.frame.domainAndRegistry, () => "");
+}
+
+function same_site(one: string, other: string, sites: string[]): boolean {
+  const hosts = [one, other].map((url) => URL.parse(url)?.hostname ?? "");
+  return hosts[0] === hosts[1] || sites.some((site) => site !== "" && hosts.every((host) => ("." + host).endsWith("." + site)));
+}
+
 function set_by_hand(owner: Owner, by_hand = owner.by_hand): void {
   owner.by_hand = by_hand;
   by_hand && unbind(owner);
@@ -196,11 +207,11 @@ function place(seen: Look): string {
   return seen.url.split("#")[0];
 }
 
-async function did(owner: Owner, before: Shown | null, what: string, wait: number, on?: Thing): Promise<Out> {
+async function did(owner: Owner, before: Shown | null, what: string, wait: number, on?: Thing, in_frame = false): Promise<Out> {
   const line = async () => (on === undefined ? undefined : (await things(owner).catch(() => [])).find((t) => t.ref === on.ref)?.line);
   const now_so = on !== undefined && STATE.test(on.line) ? await line() : undefined;
   const turned = now_so !== undefined && now_so !== on?.line;
-  const now = await after(owner, before, turned ? 0 : wait);
+  const now = await after(owner, before, turned ? 0 : wait, in_frame);
   if (now === null) {
     return closed(owner, what);
   }
@@ -272,10 +283,54 @@ async function give(owner: Owner, why: string, until: Until, full: boolean, save
 
 type Given = { url?: string; width?: number; by_hand?: boolean; script?: string; find?: string; errors?: boolean; from?: number; on?: string; accept?: boolean; files?: string[]; fields?: Record<string, string>; key?: string; of?: string; use?: number; close?: number; why?: string; user?: string };
 
-async function by_hand(owner: Owner, before: Shown | null, what: string): Promise<Out> {
-  const now = await after(owner, before, WAITS_MS);
+async function fill(owner: Owner, tab: Tab, ref: string, text: string): Promise<string | null> {
+  await Promise.all(frames_of(tab).map(async (frame) => {
+    await inside(frame, "will_fill", text, text !== "" && await has_react_text(frame).catch(() => false)).catch(() => null);
+  }));
+  let into: Array<{ frame: Frame; key: string; emptied: boolean }> = [];
+  try {
+    await agent(owner, "fill", ref, "--", text);
+  } finally {
+    into = (await Promise.all(frames_of(tab).map(async (frame) => {
+      const one = await inside(frame, "filled").catch(() => null);
+      return one === null ? [] : [{ frame, ...one }];
+    }))).flat();
+  }
+  const field = into.find(({ emptied }) => emptied) ?? into.at(0);
+  if (field === undefined) {
+    return null;
+  }
+  const { frame, key, emptied } = field;
+  text === "" && emptied && await tell_react_empty(frame, key).catch(() => {});
+  return key_in(frame, key);
+}
+
+function held(now: Look, before: Look | undefined, key: string | null, text: string): string {
+  const by_key = [before, now].map((seen) => seen?.fields.find((f) => f.key === key));
+  const known = by_key[0] ?? by_key[1];
+  const [was, field] = [before, now].map((seen, k) => {
+    const alike = seen?.fields.filter((f) => f.frame.id === known?.frame.id && f.label === known.label) ?? [];
+    return by_key[k] ?? (alike.length === 1 ? alike[0] : undefined);
+  });
+  const [has, given] = [field?.value ?? text, text].map((value) => value.replace(/\u00A0/g, " ").replace(/\r?\n/g, ""));
+  if (has === given) {
+    return "";
+  }
+  const signs = (value: string) => bare(value).letters.replace(/[^\p{L}\p{N}]/gu, "");
+  const told = JSON.stringify(brief(has, HELD_MOST) + (has.length > HELD_MOST ? "…" : ""));
+  const theirs = [field, was].some((f) => f?.secret === true) || [...before?.fields ?? [], ...now.fields].some((f) => f.by === "user");
+  return " (it now holds " + (signs(has) === signs(given) && signs(has) !== "" ? told : theirs ? "something else" : told + ", not what you gave") + ")";
+}
+
+async function by_hand(owner: Owner, before: Shown | null, what: string, in_frame: boolean): Promise<Out> {
+  const now = await after(owner, before, WAITS_MS, in_frame);
   await Downloads.here(owner, DOWN_MS);
   return now === null ? closed(owner, what) : await pictured(owner, [], [what]);
+}
+
+async function types_in_frame(tab: Tab): Promise<boolean> {
+  const at = await mon_types(tab);
+  return at !== null && at.frame.session !== tab.session;
 }
 
 async function typed_by_hand(owner: Owner, wanted: Array<[on: string, text: string]>, key: string | undefined): Promise<Out> {
@@ -285,6 +340,7 @@ async function typed_by_hand(owner: Owner, wanted: Array<[on: string, text: stri
     return fail(NO_PAGE);
   }
   const points = wanted.map(([on]) => ByHand.point_of(on, before.seen));
+  const in_frame = points.length === 0 ? await types_in_frame(tab) : await ByHand.in_frame(tab, points);
   const done: string[] = [];
   try {
     for (const [k, [on, text]] of wanted.entries()) {
@@ -299,7 +355,7 @@ async function typed_by_hand(owner: Owner, wanted: Array<[on: string, text: stri
   } catch (err) {
     throw new Error([...done, err instanceof Error ? err.message : String(err)].join(" "), { cause: err });
   }
-  return await by_hand(owner, before, done.join(" "));
+  return await by_hand(owner, before, done.join(" "), in_frame);
 }
 
 const TOOLS: Record<string, (owner: Owner, input: Given, call: Call) => Promise<Out>> = {
@@ -310,6 +366,7 @@ const TOOLS: Record<string, (owner: Owner, input: Given, call: Call) => Promise<
     const lines: string[] = [];
     owner.where = "";
     set_by_hand(owner, by_hand);
+    const site = owner.by_hand ? await site_of(owner) : "";
     owner.width = width === undefined ? owner.width : Math.min(WIDTHS.most, Math.max(WIDTHS.least, width));
     if (back) {
       const again = await ready(owner);
@@ -325,6 +382,9 @@ const TOOLS: Record<string, (owner: Owner, input: Given, call: Call) => Promise<
       try {
         owner.by_hand || await agent(owner, "batch", "console --clear", "errors --clear", "network requests --clear");
         await go(owner, to);
+        if (owner.by_hand && by_hand === undefined && !same_site(last ?? "", to, [site, await site_of(owner)])) {
+          set_by_hand(owner, false);
+        }
       } catch (err) {
         owner.last = last;
         await Bun.sleep(LEAVES_MS);
@@ -378,6 +438,7 @@ const TOOLS: Record<string, (owner: Owner, input: Given, call: Call) => Promise<
     const before = await shown(owner);
     const at = owner.by_hand && before !== null ? ByHand.point_of(on, before.seen) : null;
     const [thing] = at === null ? await picked(owner, [on]) : [];
+    const in_frame = at === null ? thing.frames.length > 0 : owner.tab !== null && await ByHand.in_frame(owner.tab, [at]);
     const { promise: opened, resolve } = Promise.withResolvers<string | null>();
     owner.picker = { files: given, opened: (no) => (files.length > 0 ? resolve(no) : no === null && owner.said.push("It opened a file picker, which got nothing: click it again with files.")) };
     owner.accept = accept === true;
@@ -389,7 +450,7 @@ const TOOLS: Record<string, (owner: Owner, input: Given, call: Call) => Promise<
         const no = await Promise.race([opened, Bun.sleep(PICKER_MS).then(() => "no file picker opened")]);
         owner.said.push(no === null ? "Given to it: " + files.map((file) => path.basename(file)).join(", ") : "Nothing was uploaded: " + no + ".");
       }
-      return thing === undefined ? await by_hand(owner, before, "Clicked at " + on.trim() + ".") : await did(owner, before, "Clicked " + said_of(thing) + ".", WAITS_MS, thing);
+      return thing === undefined ? await by_hand(owner, before, "Clicked at " + on.trim() + ".", in_frame) : await did(owner, before, "Clicked " + said_of(thing) + ".", WAITS_MS, thing, in_frame);
     } finally {
       [owner.accept, owner.picker] = [false, null];
       tab !== null && await takes_files(tab, false);
@@ -412,22 +473,26 @@ const TOOLS: Record<string, (owner: Owner, input: Given, call: Call) => Promise<
     }
     const into = wanted.length === 0 ? [] : await picked(owner, wanted.map(([on]) => on), true);
     const before = await shown(owner);
-    owner.tab !== null && await mon_types(owner.tab);
-    const done: string[] = [];
-    const says = () => (done.length === 0 ? "" : "Filled in " + done.join(", ") + ". ");
+    const { tab } = owner;
+    const focus_in_frame = tab !== null && await types_in_frame(tab);
+    const in_frame = into.length === 0 ? focus_in_frame : into.some((thing) => thing.frames.length > 0);
+    const filled: Array<{ thing: Thing; text: string; key: string | null }> = [];
+    const says = (now: Look | null = null) => (filled.length === 0 ? "" : "Filled in " + filled.map((f) => said_of(f.thing) + (now === null ? "" : held(now, before?.seen, f.key, f.text))).join(", ") + ". ");
     for (const [k, thing] of into.entries()) {
       const [ref, text] = [raw(thing.ref), wanted[k][1]];
       try {
         const list = thing.role === "listbox" || (thing.role === "combobox" && thing.line.includes("expanded=false"));
         const chosen = list && await agent(owner, "select", ref, text).then(() => true, () => false);
-        await agent(owner, ...(chosen ? ["focus", ref] : ["fill", ref, "--", text]));
+        chosen && await agent(owner, "focus", ref);
+        filled.push({ thing, text, key: chosen || tab === null ? null : await fill(owner, tab, ref, text) });
       } catch (err) {
         throw new Error(says() + "Not " + said_of(thing) + ": " + (err instanceof Error ? err.message : String(err)), { cause: err });
       }
-      done.push(said_of(thing));
     }
+    filled.length > 0 && await Bun.sleep(REWRITES_MS);
+    const said = says(tab === null ? null : await look(tab));
     key !== undefined && await agent(owner, "press", key);
-    return await did(owner, before, (says() + (key === undefined ? "" : "Pressed " + key + ".")).trim(), key === "Enter" || key === "Space" ? WAITS_MS : 0);
+    return await did(owner, before, (said + (key === undefined ? "" : "Pressed " + key + ".")).trim(), key === "Enter" || key === "Space" ? WAITS_MS : 0, undefined, in_frame);
   },
 
   screenshot: async (owner, { of, by_hand }) => {
@@ -500,7 +565,11 @@ const TOOLS: Record<string, (owner: Owner, input: Given, call: Call) => Promise<
     }
     const then = await field();
     const done = then !== undefined && then.origin === now.origin && await inside(then.frame, "fill", then.key.split("_")[1], now.origin, got.value, who);
-    return await here(owner, [done ? "The password of " + (who || "the account") + " is filled in. Press the button to sign in." : "The page changed meanwhile, and nothing was filled in."]);
+    if (!done) {
+      return await here(owner, ["The page changed meanwhile, and nothing was filled in."]);
+    }
+    const kept = (await settled(owner))?.fields.find((f) => f.key === then.key)?.value ?? got.value;
+    return await here(owner, ["The password of " + (who || "the account") + (kept === got.value ? " is filled in. Press the button to sign in." : " was filled in, but the page put something else in its field.")]);
   },
 };
 

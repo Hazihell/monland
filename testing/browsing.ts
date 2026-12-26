@@ -31,6 +31,25 @@ const HEAVY = "<style>body{height:20000px}button{position:fixed;left:24px;top:24
   + "addEventListener('keydown',ev=>did.push(ev.key));"
   + "document.querySelector('button').onclick=()=>fetch('/did?tap='+encodeURIComponent(scrollY+' '+did.splice(0).join()))</script>";
 
+const AS_REACT = "const own=Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value');"
+  + "const as_react=(el,as)=>{let [text,last]=['',''];el._valueTracker={setValue:(x)=>last=x};Object.defineProperty(el,'value',{get(){return own.get.call(el)},set(x){last=''+x;own.set.call(el,x)}});"
+  + "el.oninput=()=>{if(el.value!==last){last=el.value;text=as(el.value,text)}el.value=text}};";
+
+const COUPON = "<label>Coupon<input id=c></label><label>Phone<input id=t></label><label>Longest<input id=l></label><p id=full></p><button id=b>Apply</button><p id=said></p><script>"
+  + AS_REACT
+  + "let times=0;as_react(c,(x)=>{if(x.length===6)full.textContent='Full '+ ++times;return x.toUpperCase()});t.oninput=()=>setTimeout(()=>{t.value=t.value.replace(/\\D/g,'').replace(/^(\\d\\d)(\\d{5})(\\d+)$/,'($1) $2-$3')},20);as_react(l,(x,was)=>x.length<was.length?was:x);"
+  + "b.onclick=async()=>{said.textContent='Applying';said.textContent=await(await fetch('/apply',{method:'POST'})).text()}</script>";
+
+const CROWDED = "<div id=h></div>"
+  + ["One", "Two"].map((name) => "<label>" + name + "<input maxlength=2 oninput='this.value&&this.parentElement.nextElementSibling?.firstElementChild?.focus()'></label>").join("")
+  + "<script>h.attachShadow({mode:'closed'}).innerHTML='<label>Coupon<input></label>';"
+  + "document.body.append(Object.assign(document.createElement('iframe'),{src:'http://localhost:'+location.port+'/advert'}))</script>";
+
+const CHAT = "<button id=again>Ask again</button><button id=lost>Ask in vain</button><button id=tell>Tell the frame</button><p id=n>0</p><script>"
+  + "const ear=document.body.appendChild(Object.assign(document.createElement('iframe'),{src:'http://localhost:'+location.port+'/ear'}));tell.onclick=()=>{n.textContent='Told';ear.contentWindow.postMessage('hi','*')};"
+  + "let asked;const listen=()=>{asked?.abort();asked=new AbortController();fetch('/never',{signal:asked.signal}).catch(()=>{})};listen();"
+  + "again.onclick=()=>{n.textContent='Asked again';listen()};lost.onclick=()=>{n.textContent='Asked in vain';fetch('/never?lost',{method:'POST'})}</script>";
+
 const STORE = "<style>.off{display:none}</style><header><p>Skip to the content</p><nav>" + Array.from({ length: 40 }, (_, k) => "<a href=#d" + k + ">Department " + k + "</a><br>").join("") + "</nav></header>"
   + "<aside>" + Array.from({ length: 40 }, (_, k) => "<label><input type=checkbox>Brand " + k + "</label>").join("") + "</aside>"
   + "<main><p id=chosen></p><button id=sort>Cheapest first</button><button id=turn>Turn around</button><button id=next>Page 2</button><p id=state></p><ul id=list>" + [1, 2, 3].map((k) => "<li>Lamp " + k + "</li>").join("") + "</ul>" + "<p class=clock></p>".repeat(4) + "<div id=block style='cursor:pointer' onclick='1'>All of the talk <a href=#talk>Talk (25)</a> and much more talk around it</div><ul><li>Our talk of the week <button><svg width=20 height=20></svg></button></li></ul></main>"
@@ -208,8 +227,19 @@ export function pages() {
         case "/closed": return PAGE("Closed", "<style>[hidden]{display:none!important}body{margin:0;height:640px}#user,#pass,#offer{position:absolute;left:40px;width:300px;height:80px}#user{top:40px}#pass,#offer{top:300px}</style><input aria-label=Search><div id=user></div><div id=pass></div><button id=offer hidden>An offer</button><script>const field=(host,type)=>{const root=host.attachShadow({mode:'closed'});root.innerHTML='<input type='+type+' style=\"width:290px;height:70px\">';root.firstChild.oninput=(ev)=>fetch('/did?tap='+host.id+':'+ev.target.value)};field(user,'text');field(pass,'password');onmousemove=(ev)=>{if(ev.clientY>250)offer.hidden=false}</script>");
         // Chrome may send a page that just loaded a move at 0,0
         case "/regrown": return PAGE("Regrown", "<style>body{margin:0}.row{height:80px}.row a,.row button{display:block;width:300px;height:60px}img{width:300px;height:60px}</style><div id=list></div><script>const names=['Ann','Bob'];const of={pictures:(n)=>'<a href=\"#'+n+'\"><img src=\"/'+n+'.png\"></a>',buttons:(n)=>'<button data-id='+n+'>Delete</button>'+n};const draw=()=>{list.innerHTML=names.map((n)=>'<div class=row>'+of[location.search.slice(1)](n)+'</div>').join('')};draw();list.onclick=(ev)=>{ev.preventDefault();const at=ev.target.closest('a,button');at&&fetch('/did?tap='+(at.dataset.id??at.hash.slice(1)))};onmousemove=(ev)=>{if(ev.clientX>0&&names.length===2){names.unshift('New');draw()}}</script>");
-        case "/framed": return PAGE("Framed", "<h1>Pay with Example</h1><iframe src='http://localhost:" + server.port + (url.searchParams.get("page") ?? "/login?then=/done") + "' style='width:420px;height:420px;border:0'></iframe>");
+        case "/framed": return PAGE("Framed", "<h1>Pay with Example</h1><iframe src='" + (url.searchParams.has("same") ? "" : "http://localhost:" + server.port) + (url.searchParams.get("page") ?? "/login?then=/done") + "' style='width:420px;height:420px;border:0'></iframe>");
         case "/window": return PAGE("Sign in elsewhere", "<h1>Example Mail</h1><div class=captcha style='width:300px;height:80px'>Prove it with your Example account</div><button onclick=\"open('/login?then=/closes','w','width=500,height=600')\">Go on</button><script>onmessage=()=>document.querySelector('.captcha').remove()</script>");
+        case "/coupon": return PAGE("Coupon", COUPON);
+        case "/caret": return PAGE("Caret", "<label>Caret<input id=c onselect='this.setSelectionRange(this.value.length,this.value.length)'></label><label>Digits<input onbeforeinput='event.data!==null&&!/^\\d+$/.test(event.data)&&event.preventDefault()'></label><script>" + AS_REACT + "as_react(c,(x)=>x)</script>");
+        case "/crowded": return PAGE("Crowded", CROWDED);
+        case "/advert": return PAGE("Advert", "<input id=x aria-label=Advert><script>setInterval(()=>x.focus(),500)</script>");
+        case "/chat": return PAGE("Chat", CHAT);
+        case "/ear": return PAGE("Ear", "<script>onmessage=()=>fetch('/never',{method:'PUT'})</script>");
+        case "/cut": return PAGE("Cut", "<label>Password<input type=password oninput='this.value=this.value.slice(0,6)'></label>");
+        case "/moved": return Response.redirect(url.searchParams.get("to") ?? "");
+        case "/apply":
+          await Bun.sleep(2500);
+          return new Response("The coupon is no longer available.");
         case "/closes": return PAGE("Bye", "<script>opener.postMessage('in','*');close()</script>");
         case "/done": return PAGE("Done", "<p>All set.</p><script>parent!==window&&parent.postMessage('done','*')</script>");
         case "/did":

@@ -41,6 +41,9 @@ export type World = {
   show: () => void;
   aim: (key: string) => boolean;
   typed_in: (by: Who) => Focus | null;
+  will_fill: (text: string, replaces: boolean) => void;
+  filled: () => { key: string; emptied: boolean } | null;
+  field_of: (key: string) => Element | undefined;
   mark_users: (keys: string[]) => void;
   fill: (key: string, origin: string, value: string, user: string) => boolean;
   wipe: () => void;
@@ -68,6 +71,7 @@ function injected(): World {
   const NO_LABEL = "Field";
   const NOT_TYPED = ["button", "submit", "image", "reset", "checkbox", "radio", "range", "color", "file", "hidden"];
   const NEAR = 300;
+  const WORD = 4;
   const PLACES_KEPT = 200;
   const MOMENTS_KEPT = 1000;
   const LATE_MS = 50;
@@ -84,6 +88,9 @@ function injected(): World {
   const was_secret = new WeakSet<Element>();
   const typed_by = new WeakMap<Element, Who>();
   let typing: Who | null = null;
+  let filling: { replaces: boolean; had: Map<Element, string>; el: Element | null; emptied: boolean } | null = null;
+  const users_had = new Map<string, string>();
+  const mon_gave = new Set<string>();
   const typed_unsaid = new Set<Element>();
   const users_were = new Set<string>();
   const held = new WeakMap<Element, string>();
@@ -189,7 +196,17 @@ function injected(): World {
   };
   watch_focus(came_at);
   addEventListener("mousemove", ({ isTrusted }) => (hovered ||= isTrusted), true);
-  addEventListener("focusin", () => watch_focus(), true);
+  addEventListener("focusin", (event) => {
+    watch_focus();
+    const el = event.composedPath()[0] as Element;
+    filling !== null && takes_text(el) && filling.had.set(el, value_of(el));
+  }, true);
+  // a page that moves the caret at a selection would have the mon's text added to the old
+  for (const kind of ["select", "selectionchange"]) {
+    addEventListener(kind, (event) => {
+      filling?.replaces === true && filling.emptied && filling.el === active() && event.stopImmediatePropagation();
+    }, true);
+  }
   // a page that had the focus before has it in the same element when it comes back from another frame
   window.addEventListener("focus", () => (focused_at = Date.now()));
   // the page may still move between where_now and the press
@@ -226,26 +243,39 @@ function injected(): World {
     typed_by.set(el, "user");
     is_users(el) && users_were.add(as_told(el));
   };
-  // the mon's driver empties a field first; a page may take a key and write the field itself
+  // a page may take a key and write the field itself
   for (const kind of ["keydown", "beforeinput", "input"]) {
     addEventListener(kind, (event) => {
       const el = event.composedPath()[0];
       if (!(el instanceof Element) || !takes_text(el)) {
         return;
       }
+      if (kind === "input" && filling !== null && el === active()) {
+        if (!filling.emptied && !event.isTrusted && value_of(el) === "" && (el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement)) {
+          [filling.el, filling.emptied] = [el, true];
+          // agent-browser empties a field by a script, which React doesn't hear of and would put the old text back
+          if (filling.replaces) {
+            event.stopImmediatePropagation();
+            el.value = filling.had.get(el) ?? "";
+            el.select();
+            return;
+          }
+        }
+        filling.el ??= el;
+      }
       if (typing !== "mon") {
         if (event.isTrusted && !(event instanceof KeyboardEvent && event.key.length > 1)) {
           kind === "input" || typed_by.get(el) === "user" || typed_unsaid.has(el) || users_were.has(as_told(el)) || held.set(el, value_of(el));
           typing === null ? typed_unsaid.add(el) : users_now(el);
         }
-      } else if (kind === "input" && (["", (event as InputEvent).data].includes(value_of(el)) || (!event.isTrusted && !TEXTS.includes(kind_of(el))))) {
+      } else if (kind === "input" && ((event.isTrusted && el === filling?.el) || ["", (event as InputEvent).data].includes(value_of(el)) || (!event.isTrusted && !TEXTS.includes(kind_of(el))))) {
         typed_by.set(el, "mon");
       }
     }, true);
   }
   // a page may come between the user and their next key
   const types = (by: Who): void => {
-    typing = by;
+    [typing, filling] = [by, null];
     by === "user" && typed_unsaid.forEach(users_now);
     typed_unsaid.clear();
   };
@@ -257,6 +287,12 @@ function injected(): World {
       still_caret.sheet.replaceSync(":root{caret-animation:manual}");
     }
     document.adoptedStyleSheets.includes(still_caret.sheet) || document.adoptedStyleSheets.push(still_caret.sheet);
+  };
+  const field_of = (key: string): Element | undefined => all(FIELD).find((el) => keys.get(el) === key);
+  const letters_of = (text: string): string => text.toLowerCase().replace(/\s+/g, "");
+  const has_users_again = (el: Element): boolean => {
+    const [had, now] = [users_had.get(label_of(el)) ?? "", value_of(el)].map(letters_of);
+    return had !== "" && !mon_gave.has(value_of(el)) && (had.length < WORD ? now === had : now.includes(had));
   };
   const says_code = (text: string): boolean =>
     CODE.test(text.normalize("NFKC").replaceAll("\u00ad", "").replace(/[\u2010-\u2015\u2212]/g, "-").replace(/\s+/g, " ").replace(OTHER_CODE, ""));
@@ -523,6 +559,7 @@ function injected(): World {
 
   return {
     scan: () => {
+      all(FIELD).filter((el) => typed_by.get(el) !== "user" && takes_text(el) && has_users_again(el)).forEach((el) => typed_by.set(el, "user"));
       users_were.size > 0 && all(FIELD).filter((el) => !typed_by.has(el) && takes_text(el) && value_of(el) !== "" && users_were.has(as_told(el))).forEach((el) => typed_by.set(el, "user"));
       const inputs = all(FIELD).filter((el) => TEXTS.includes(kind_of(el)) && seen(el));
       const alike = rows_of(inputs);
@@ -660,8 +697,8 @@ function injected(): World {
     },
 
     aim: (key) => {
-      const el = all(FIELD).find((x) => keys.get(x) === key);
-      if (el === undefined || !(el instanceof HTMLElement)) {
+      const el = field_of(key);
+      if (!(el instanceof HTMLElement)) {
         return false;
       }
       let reached = active() === el;
@@ -692,6 +729,21 @@ function injected(): World {
       const inert = !field && !el.localName.includes("-") && (el.hasAttribute("tabindex") || (el instanceof HTMLElement && el.tabIndex >= 0));
       return { key: key_of(el), since: focused_at, asks_since: asks_since(el), rect: rect(el.getBoundingClientRect()), room: el instanceof HTMLInputElement ? el.maxLength - el.value.length : -1, field, inert };
     },
+
+    will_fill: (text, replaces) => {
+      mon_gave.add(text);
+      const fields = all(FIELD).filter(takes_text);
+      fields.filter(is_users).forEach((el) => users_had.set(label_of(el), value_of(el)));
+      filling = { replaces, had: new Map(fields.map((el) => [el, value_of(el)])), el: null, emptied: false };
+    },
+
+    filled: () => {
+      const { el = null, emptied = false } = filling ?? {};
+      filling = null;
+      return el && { key: key_of(el), emptied };
+    },
+
+    field_of,
 
     mark_users: (given) => all(FIELD).filter((el) => given.includes(keys.get(el) ?? "")).forEach((el) => typed_by.set(el, "user")),
 
