@@ -485,6 +485,16 @@ test.concurrent("a sign-in that opens a window of its own is followed there and 
   expect((await b.call("tabs")).text).toBe('1. "Sign in elsewhere" ' + site.at + "/window (you are here)");
 });
 
+test.concurrent("a field takes a tap and what is typed in a window whose page was half there as the card came to it", async () => {
+  await using b = await Browser.up();
+  const site = await joining(b, "/opens-late");
+  b.input({ $: "tap", x: 100 / 480, y: 36 / 640 });
+  await until("its field", () => b.live().spots.some((s) => s.label === "Email"));
+  await b.sees();
+  await b.types("Email", "ed@example.com");
+  await until("all that was typed", () => site.did.includes("ed@example.com"));
+});
+
 test.concurrent("a tap lands on what the person saw under it, though the page has moved since", async () => {
   const site = pages();
   await using b = await Browser.up();
