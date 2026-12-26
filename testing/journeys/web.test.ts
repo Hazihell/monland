@@ -879,6 +879,7 @@ test.concurrent("on a wide screen the owner's tick holds while it is sent though
 
   const tick = panel.getByRole("checkbox", { name: "Open: Check the tests" });
   await tick.waitFor();
+  await panel.getByRole("link", { name: /^This PC/ }).waitFor();
   const at = await running();
   let release = () => {};
   const held = new Promise<void>((r) => (release = r));
