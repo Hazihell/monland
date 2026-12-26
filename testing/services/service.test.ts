@@ -79,6 +79,19 @@ test("a detached unit whose variables can't be read is active till it ends", asy
   await until("it ended", () => !active(unit));
 });
 
+test("a detached unit is inactive once its main process's memory is gone, though it's still ending", async () => {
+  const unit = { name: "u-" + tag(), dir: folder() };
+  const held = path.join(unit.dir, "held");
+  // 400 MB, which take the kernel a while to free
+  expect(transient(unit, "a test unit", ["bash", "-c", "printf -v x '%*s' 400000000; mkfifo " + held + "; read <> " + held], {})).toBeNull();
+  await until("its memory held", () => fs.existsSync(held));
+  const { pid } = await until("its process", () => procs().find((p) => p.cmd.startsWith("bash -c") && p.cmd.includes(held)));
+  process.kill(pid, "SIGKILL");
+  while (fs.readFileSync("/proc/" + pid + "/cmdline", "utf8") !== "");
+
+  expect(active(unit)).toBe(false);
+});
+
 test("a detached unit that ended is inactive when another process has its id", async () => {
   const unit = { name: "u-" + tag(), dir: folder() };
   const file = long(unit.dir, "long");

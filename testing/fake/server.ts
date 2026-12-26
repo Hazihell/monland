@@ -3,8 +3,9 @@ import { z } from "zod";
 import { get, list, str } from "../../lib/json.ts";
 import { CASES, type Kind, type Vendor } from "./cases.ts";
 
+// a reply's text in parts: each after the first once the test releases it
 export type Order =
-  | { what: "reply"; text: string; think?: string; used?: Used }
+  | { what: "reply"; text: string | string[]; think?: string; used?: Used }
   | { what: "tool"; calls: Array<[string, unknown]>; think?: string; pace?: number }
   | { what: "error"; kind: Kind; reset: number }
   | { what: "stall"; ms: number }
@@ -20,7 +21,7 @@ type Used = { input: number; read: number; write: number };
 // a tool call's block: in a namespace of tools (ns, as Codex offers its
 // client's tools), or of a freeform tool, whose input is text (as Codex's
 // apply_patch is)
-type Sent = { blocks: Array<{ text: string } | { id: string; name: string; json: string; ns?: string; free?: boolean } | { think: string } | { summary: string }>; stall: number; cut: boolean; pace: number };
+type Sent = { blocks: Array<{ text: string; parts: Array<{ part: string; after?: Promise<void> }> } | { id: string; name: string; json: string; ns?: string; free?: boolean } | { think: string } | { summary: string }>; stall: number; cut: boolean; pace: number };
 
 export const CONTROL = 9999;
 
@@ -36,6 +37,7 @@ const EFFORT = "configuration_update";
 const OUTPUTS = ["assistant", "reasoning", "function_call", "custom_tool_call"];
 
 const QUEUE: Array<Order & { match: string }> = [];
+const HELD: Array<{ latest: string; gates: Array<() => void> }> = [];
 // every request, for as long as the fake runs: a test reads its own back
 // however many others came in meanwhile
 const LOG: Seen[] = [];
@@ -177,6 +179,13 @@ function chunks(text: string): string[] {
   return text.match(/(\S+\s*){1,3}|\s+/g) ?? [""];
 }
 
+function written(parts: Array<{ part: string; after?: Promise<void> }>, events: Array<[string, object]>, write: (chunk: string) => void): void {
+  for (const { part, after } of parts) {
+    after === undefined || events.push(["held", { after }]);
+    chunks(part).forEach(write);
+  }
+}
+
 function sse(events: Array<[string, object]>, stall: number, cut: boolean, headers: Record<string, string>): Response {
   const keep = cut ? Math.ceil(events.length / 2) : events.length;
   const stream = new ReadableStream<string>({
@@ -184,6 +193,10 @@ function sse(events: Array<[string, object]>, stall: number, cut: boolean, heade
       for (const [k, [name, data]] of events.slice(0, keep).entries()) {
         if (name === "pause") {
           await Bun.sleep(Number(get(data, "ms")));
+          continue;
+        }
+        if (name === "held") {
+          await get(data, "after");
           continue;
         }
         c.enqueue("event: " + name + "\ndata: " + JSON.stringify(data) + "\n\n");
@@ -256,7 +269,7 @@ function anthropic(vendor: Vendor, model: string, sent: Sent, used: Used): Respo
     } else if ("text" in b) {
       events.push(["content_block_start", { type: "content_block_start", index, content_block: { type: "text", text: "" } }]);
       events.push(["ping", { type: "ping" }]);
-      chunks(b.text).forEach((text) => events.push(["content_block_delta", { type: "content_block_delta", index, delta: { type: "text_delta", text } }]));
+      written(b.parts, events, (text) => events.push(["content_block_delta", { type: "content_block_delta", index, delta: { type: "text_delta", text } }]));
       out += tokens(b.text);
     } else if ("id" in b) {
       events.push(["content_block_start", { type: "content_block_start", index, content_block: { type: "tool_use", id: b.id, name: b.name, input: {}, caller: { type: "direct" } } }]);
@@ -329,7 +342,7 @@ function openai(vendor: Vendor, model: string, sent: Sent, used: Used): Response
       const part = { type: "output_text", annotations: [], logprobs: [], text: "" };
       ev("response.output_item.added", { output_index, item: { id: item_id, type: "message", status: "in_progress", content: [], role: "assistant" } });
       ev("response.content_part.added", { item_id, output_index, content_index: 0, part });
-      chunks(b.text).forEach((delta) => ev("response.output_text.delta", { item_id, output_index, content_index: 0, delta, logprobs: [], obfuscation: id("", 8) }));
+      written(b.parts, events, (delta) => ev("response.output_text.delta", { item_id, output_index, content_index: 0, delta, logprobs: [], obfuscation: id("", 8) }));
       ev("response.output_text.done", { item_id, output_index, content_index: 0, text: b.text, logprobs: [] });
       ev("response.content_part.done", { item_id, output_index, content_index: 0, part: { ...part, text: b.text } });
       const item = { id: item_id, type: "message", status: "completed", content: [{ ...part, text: b.text }], role: "assistant" };
@@ -590,13 +603,17 @@ async function model(req: Request, vendor: Vendor, url: URL): Promise<Response> 
   // each one's result (or what it threw) printed
   const script = (calls: Array<[string, unknown]>) => calls.map(([n, input]) => "try { text(await tools." + scripted(n) + "(" + JSON.stringify(input) + ")); } catch (e) { text(String(e)); }").join("\n");
   const thought = (order.what === "reply" || order.what === "tool") && order.think !== undefined ? [{ think: order.think }] : [];
+  const gates: Array<() => void> = [];
+  const text = [(order.what === "reply" || order.what === "cut" ? order.text : undefined) ?? "ok"].flat();
+  const parts = text.map((part, n) => ({ part, after: n === 0 ? undefined : new Promise<void>((release) => gates.push(release)) }));
+  gates.length > 0 && HELD.push({ latest, gates });
   const blocks: Sent["blocks"] = compacting ? [{ summary: summed(latest) }] : order.what === "tool"
     ? [
       ...thought,
       ...(order.calls.some(([n]) => scripted(n) !== undefined) ? [{ id: id("call_"), name: "exec", json: script(order.calls.filter(([n]) => scripted(n) !== undefined)), free: true }] : []),
       ...order.calls.filter(([n]) => scripted(n) === undefined).map(block),
     ]
-    : [...thought, { text: (order.what === "reply" || order.what === "cut" ? order.text : undefined) ?? "ok" }];
+    : [...thought, { text: text.join(""), parts }];
   const sent: Sent = { blocks, stall: order.what === "stall" ? order.ms : 0, cut: order.what === "cut", pace: order.what === "tool" ? order.pace ?? 0 : 0 };
   const used = order.what === "reply" && order.used !== undefined ? order.used : cache(got.segs, got.marks, claude ? 20 : Infinity);
   return claude ? anthropic(vendor, name, sent, used) : openai(vendor, name, sent, used);
@@ -619,6 +636,10 @@ async function control(req: Request): Promise<Response> {
   }
   if (req.method === "POST" && url.pathname === "/models") {
     RELISTED.push(RELIST.parse(await req.json()));
+    return json(200, {});
+  }
+  if (url.pathname === "/release") {
+    HELD.find((h) => h.latest.includes(url.searchParams.get("match") ?? ""))?.gates.shift()?.();
     return json(200, {});
   }
   // the usage limits that reset at until lifted now, as a reset early

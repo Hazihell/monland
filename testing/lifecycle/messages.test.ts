@@ -20,7 +20,6 @@ for (const via of VIAS) {
     expect(live.filter((r) => r.json.sent === AGAIN)).toHaveLength(1);
     s.open(t);
     await s.status("done");
-    await until("its holder ended", () => s.holder() === null);
     const done = await Promise.all([s.say(t + ": later", "dup-done"), s.say(t + ": later", "dup-done")]);
     expect(done.map((r) => r.status)).toEqual([200, 200]);
     expect(done.filter((r) => r.json.sent === AGAIN)).toHaveLength(1);
@@ -30,6 +29,16 @@ for (const via of VIAS) {
     });
     expect(after.messages.map((x) => x.id)).toEqual([s.id + "/dup-live", s.id + "/dup-done"]);
     expect(after.log.filter((x) => x.ev.k === "heard" && x.ev.id === s.id + "/dup-live")).toHaveLength(1);
+  });
+
+  test.concurrent(via + ": a run that failed resumes at once, as its holder still ends", async () => {
+    const k = await Monland.on(via);
+    const t = tag();
+    await fake.next(t + ": work", { what: "error", kind: "prompt-too-long", reset: 0 });
+    const s = await k.work(via, "re", t + ": work", repo());
+    await s.status("failed");
+    expect((await k.api("POST", "/api/submons/" + s.id + "/resume", {})).status).toBe(200);
+    expect((await s.status("done")).runs).toMatchObject([{ n: 1, status: "done", attempts: 2 }]);
   });
 
   test.concurrent(via + ": a message sent again with the same request while its holder is still stopping is told sent already, and goes in once", async () => {

@@ -197,7 +197,7 @@ export namespace Submons {
         if (until !== null && until > Date.now()) {
           stand_in(s.id, until, extra);
         }
-      } else if (s.status === "stopped" && Holders.alive(holder(s))) {
+      } else if (stopping(s)) {
         Holders.stop(holder(s));
       }
       if (s.status !== "running") {
@@ -224,6 +224,14 @@ export namespace Submons {
     };
   }
 
+  // whether a holder told to stop (a stopped submon's, or one with no socket,
+  // whose start failed) may still work in its worktree. One whose run ended is
+  // not waited for: what it left running and ignores SIGTERM can go on beside
+  // the next run till it's killed (Service's UNIT_STOP)
+  function stopping(s: Submon): boolean {
+    return (s.status === "stopped" || s.sock === "") && Holders.alive(holder(s));
+  }
+
   // a live submon's holder, to link to
   function held(id: string): { holder: Holder; ack: number } | null {
     const s = Submon.get(id);
@@ -244,6 +252,9 @@ export namespace Submons {
     const text = first === message ? message : first + "\n\n" + message;
     const why = start_holder(s, h, text);
     if (why !== null) {
+      // its unit may run all the same: stopped, and nothing to link to
+      Holders.stop(h);
+      Submon.set(s.id, { sock: "" });
       after(s.id, Submon.move(s.id, "failed", why, about === null ? null : { about, text: why }, jobs) ?? []);
       return why;
     }
@@ -678,7 +689,7 @@ export namespace Submons {
     if (floor !== null) {
       return { why: floor };
     }
-    if (!live && Holders.alive(holder(s))) {
+    if (stopping(s)) {
       return { why: STOPPING };
     }
     const fresh = Submon.say({ id: key, submon: id, text, mode, at: Date.now() });
@@ -709,7 +720,7 @@ export namespace Submons {
     if (s.status === "done" || s.status === "running") {
       return Submon.label(s) + " is " + s.status + ": nothing to resume.";
     }
-    if (Holders.alive(holder(s))) {
+    if (stopping(s)) {
       return STOPPING;
     }
     const run = Submon.again(id, null);
