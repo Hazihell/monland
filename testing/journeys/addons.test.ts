@@ -618,6 +618,70 @@ test.concurrent("on a slow link, neither what the user does nor a newer picture 
   await k.kill();
 });
 
+test.concurrent("on a link that brings one picture at a time, none is asked for that would wait behind another", async () => {
+  const { k, page, show, field, typed } = await fielded(DESK);
+  await page.evaluate(() => {
+    const real = window.fetch.bind(window);
+    let [came, waited, coming, last] = [0, 0, 0, Promise.resolve()];
+    window.fetch = Object.assign(async (...asked: Parameters<typeof fetch>) => {
+      const [at] = asked;
+      const res = await real(...asked);
+      if (typeof at !== "string" || !at.includes("/picture") || res.status !== 200) {
+        return res;
+      }
+      const bytes = new Uint8Array(await res.arrayBuffer());
+      waited += coming++ > 0 ? 1 : 0;
+      const before = last;
+      const body = new ReadableStream({
+        start: (to) => {
+          last = before.then(() => new Promise((ok) => setTimeout(ok, 200))).then(() => {
+            to.enqueue(bytes);
+            to.close();
+            coming--;
+            document.body.setAttribute("data-link", ++came + " came, " + waited + " waited");
+          });
+        },
+      });
+      return new Response(body, { headers: res.headers });
+    }, real);
+  });
+  await show("Name", ["Name"]);
+  await field("Name").click();
+  for (let n = 0; n < 40; n++) {
+    await page.keyboard.type("a");
+    await Bun.sleep(50);
+  }
+  await typed(40);
+  expect(await page.locator("body").getAttribute("data-link")).toMatch(/^([6-9]|\d\d) came, 0 waited$/);
+  await k.kill();
+});
+
+test.concurrent("a picture that never comes is asked for again", async () => {
+  const { k, page, show, field, typed } = await fielded(DESK);
+  let [loses, lost] = [false, 0];
+  await page.route(/\/picture\?/, async (route) => {
+    const response = await route.fetch();
+    if (loses && response.status() === 200) {
+      [loses, lost] = [false, lost + 1];
+    } else {
+      await route.fulfill({ response });
+    }
+  });
+  await show("Name", ["Name"]);
+  await field("Name").click();
+  await page.keyboard.type("a");
+  await typed(1);
+  const picture = () => page.getByRole("group", { name: "Page, live" }).locator("img").getAttribute("src");
+  await Bun.sleep(1500);
+  const before = await picture();
+  loses = true;
+  await page.keyboard.type("b");
+  await until("one to be lost", () => lost === 1);
+  await until("the letter's picture", async () => await picture() !== before);
+  await page.unrouteAll({ behavior: "ignoreErrors" });
+  await k.kill();
+}, 60e3);
+
 test.concurrent("a note over the picture stands at the field the user is in, above it where there is no room below, and at the top with no field", async () => {
   const { k, page, field } = await fielded();
   const spot = (label: string, y: number) => ({ key: label, kind: "text" as const, label, x: 0.1, y, w: 0.8, h: 0.1, focused: false });
