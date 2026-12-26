@@ -169,10 +169,12 @@ export function Timeline({ head }: { head: HTMLElement | null }): ReactNode {
   };
   const shrunk = useEffectEvent(() => {
     const field = document.activeElement;
-    if (field?.matches("input, textarea") === true && bottom.current?.contains(field) === true) {
+    if (view !== null && field?.matches("input, textarea") === true && bottom.current?.contains(field) === true) {
       left || aims();
       flushSync(() => setLeft(true));
-      field.scrollIntoView({ block: "center" });
+      // told to the list, which may be on its way to the end and would go on there
+      const [at, room] = [field.getBoundingClientRect(), view.getBoundingClientRect()];
+      void list.current?.scrollToOffset({ offset: view.scrollTop + at.top + at.height / 2 - room.top - room.height / 2, animated: false });
     }
   });
   useEffect(() => {

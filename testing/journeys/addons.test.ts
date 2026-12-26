@@ -1153,24 +1153,42 @@ test.concurrent("a user who leaves the window for the code and comes back goes o
   await k.kill();
 });
 
-test.concurrent("a phone's keyboard leaves the field it opened for in view, in a card taller than what it leaves of the chat, and the chat is at its end again once it closes", async () => {
+test.concurrent("a phone's keyboard leaves the field it opened for in view, in a card taller than what it leaves of the chat as a reply grows, and the chat is at its end again once it closes", async () => {
   const k = await Monland.up();
   await installed(k, "viewer");
   const page = await open(k, "/m/" + k.mon);
   const spots = ["Email", "Password"].map((label, n) => ({ key: label, kind: "text" as const, label, x: 0.1, y: 0.1 + n * 0.5, w: 0.8, h: 0.1, focused: false }));
   await shows(k, "viewer", { title: "Page", blocks: [{ $: "live", width: 400, height: 500, takes: ["tap", "text", "key"], spots }, { $: "buttons", buttons: [{ action: "back", label: "Hand back", look: "plain" }] }] });
   const field = page.getByRole("textbox", { name: "Email" });
-  await field.tap();
-  await page.setViewportSize({ width: 412, height: 520 });
+  const last = page.getByRole("button", { name: "Hand back" });
   const seen = () => field.evaluate((el) => {
     const { left, top, width, height } = el.getBoundingClientRect();
     return top > 100 && document.elementFromPoint(left + width / 2, top + height / 2) === el;
   });
+  await field.tap();
+  const t = tag();
+  // what is left of it is too short to push the field, which is under it, out of view
+  await fake.next(t, { what: "reply", text: "word ".repeat(55) });
+  // as the keyboard makes it, in the frame in which the reply gets a line longer
+  const shorter = page.locator(".talk [data-slot=message-scroller-viewport]").evaluate((chat) => new Promise<void>((done) => {
+    let tall = chat.scrollHeight;
+    const watch = new MutationObserver(() => {
+      const grown = chat.scrollHeight > tall;
+      tall = chat.scrollHeight;
+      if (grown && chat.textContent.includes("word ".repeat(20))) {
+        watch.disconnect();
+        document.body.style.height = "520px";
+        done();
+      }
+    });
+    watch.observe(chat, { subtree: true, childList: true, characterData: true });
+  }));
+  await k.tell(t);
+  await shorter;
   await until("the field in view", seen);
   await Bun.sleep(400);
   expect(await seen()).toBe(true);
-  await page.setViewportSize({ width: 412, height: 900 });
-  const last = page.getByRole("button", { name: "Hand back" });
+  await page.evaluate(() => { document.body.style.height = ""; });
   await until("the chat at its end", async () => ((await last.boundingBox())?.y ?? Infinity) < 800);
   await page.locator("button[aria-label='Latest messages'][inert]").waitFor();
   await k.kill();
