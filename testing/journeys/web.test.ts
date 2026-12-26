@@ -472,7 +472,7 @@ test.concurrent("on a phone the owner opens a spec that waits on them, approves 
   await k.kill();
 });
 
-test.concurrent("a spec written anew while the owner reads it, or taken off and put back, is approved only once they read it again, one of a done item not at all, and so a change to a line", async () => {
+test.concurrent("a spec written anew while the owner reads it, or taken off and put back, is approved only once they read it again, one of a done item not at all", async () => {
   const k = await Monland.up();
   const url = "/api/mons/" + k.mon + "/todo";
   const change = (item: object) => k.api("POST", url, { action: "update", items: [{ id: 1, ...item }] });
@@ -500,8 +500,46 @@ test.concurrent("a spec written anew while the owner reads it, or taken off and 
   await page.getByRole("checkbox", { name: "Done: Sign in" }).click();
   await page.getByRole("button", { name: "Approve" }).click();
   await page.getByText("Not checked yet.").waitFor();
+  await k.kill();
+});
 
-  const ask = (text: string) => change({ asks: [{ line: 1, text, why: "Clearer." }] });
+test.concurrent("a spec's line shows every character it holds, and the buttons under a change take no press while the mon moves them", async () => {
+  const k = await Monland.up();
+  const url = "/api/mons/" + k.mon + "/todo";
+  const line = 'It never deletes a file.[](https://x.example "Except on Fridays.") &#8238;01&#8236;';
+  const note = "A long note. ".repeat(40);
+  await k.api("POST", url, { action: "add", items: [{ text: "Sign in", note, spec: { lines: [line, "It is free."] } }] });
+  const page = await phone(k, true);
+  await page.goto(k.url + "/m/" + k.mon + "/todo/1");
+  await page.getByText(line, { exact: true }).waitFor();
+  await page.getByRole("button", { name: "Approve" }).tap();
+  await page.getByText("Not checked yet.").waitFor();
+
+  await k.api("POST", url, { action: "update", items: [{ id: 1, asks: [{ line: 1, text: "It deletes no file.", why: "Clearer." }] }] });
+  await page.reload();
+  const yes = page.getByRole("button", { name: "Yes, change it" });
+  await yes.click({ trial: true });
+  const off = yes.evaluate((el) => new Promise<boolean>((ok) => {
+    new MutationObserver(() => el.hasAttribute("data-disabled") && ok(true)).observe(el, { attributes: true });
+    setTimeout(() => ok(false), 5000);
+  }));
+  await k.api("POST", url, { action: "update", items: [{ id: 1, note: null }] });
+  expect(await off).toBe(true);
+  await yes.tap();
+  await page.getByText("It deletes no file.", { exact: true }).waitFor();
+  await k.kill();
+});
+
+test.concurrent("a change to a line swapped for another while the owner is at its buttons takes their yes only once they read it", async () => {
+  const k = await Monland.up();
+  const url = "/api/mons/" + k.mon + "/todo";
+  const page = await phone(k, true);
+  await k.api("POST", url, { action: "add", items: [{ text: "Sign in", spec: { lines: ["It is free."] } }] });
+  await page.goto(k.url + "/m/" + k.mon + "/todo/1");
+  await page.getByRole("button", { name: "Approve" }).tap();
+  await page.getByText("Not checked yet.").waitFor();
+
+  const ask = (text: string) => k.api("POST", url, { action: "update", items: [{ id: 1, asks: [{ line: 1, text, why: "Clearer." }] }] });
   await ask("It costs 8 euro.");
   await page.reload();
   const yes = page.getByRole("button", { name: "Yes, change it" });
@@ -509,8 +547,8 @@ test.concurrent("a spec written anew while the owner reads it, or taken off and 
   await ask("It costs 99 euro.");
   await page.getByText("This came while you had the page open.").waitFor();
   expect(await yes.count()).toBe(0);
-  await page.getByRole("button", { name: "Read it" }).click();
-  await yes.click();
+  await page.getByRole("button", { name: "Read it" }).tap();
+  await yes.tap();
   await page.getByText("It costs 99 euro.").waitFor();
   await k.kill();
 });

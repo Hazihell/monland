@@ -80,7 +80,7 @@ function Proof({ n, result }: { n: number; result: SpecResult }): ReactNode {
 function Line({ line }: { line: SpecLine }): ReactNode {
   const { n, text, result } = line;
   const [open, setOpen] = useState(result !== undefined && result.is !== "done");
-  const said = <><span className={NUMBER}>{n}</span><span className="min-w-0 flex-1 text-pretty wrap-anywhere"><Words text={text} /></span></>;
+  const said = <><span className={NUMBER}>{n}</span><span className="min-w-0 flex-1 text-pretty wrap-anywhere">{text}</span></>;
   if (result === undefined) {
     return <div className="flex gap-3 py-2.5">{said}</div>;
   }
@@ -194,7 +194,7 @@ function Version({ v, open, shut }: { v: SpecVersion; open: boolean; shut: () =>
       <h3 className="mt-4 mb-2 font-sans text-sm font-semibold">What changed: line {change.n}</h3>
       <Wordings was={change.was} now={change.now} names={["Then", "Now"]} />
       <h3 className="mt-5 mb-2 font-sans text-sm font-semibold">{lines.length === 1 ? "Its line as it was" : "All " + lines.length + " lines as they were"}</h3>
-      <ol className="text-base">{lines.map((l) => <li key={l.n} className="flex gap-3 border-t border-border py-2.5"><span className={NUMBER}>{l.n}</span><span className="min-w-0 flex-1 text-pretty wrap-anywhere"><Words text={l.text} /></span></li>)}</ol>
+      <ol className="text-base">{lines.map((l) => <li key={l.n} className="flex gap-3 border-t border-border py-2.5"><span className={NUMBER}>{l.n}</span><span className="min-w-0 flex-1 text-pretty wrap-anywhere">{l.text}</span></li>)}</ol>
     </>
   );
   const fade = "min-h-0 overflow-y-auto pb-10 mask-[linear-gradient(#000_calc(100%-3rem),transparent)]";
@@ -261,9 +261,8 @@ function Approve({ item, spec, mon, say, read, setRead, top }: { item: Todo; spe
   );
 }
 
-function SpecPart({ spec, name, say, over, ...reading }: { spec: Spec; name: string; say: Say; over: boolean } & Reading): ReactNode {
+function SpecPart({ spec, name, say, place, over, ...reading }: { spec: Spec; name: string; say: Say; place: string; over: boolean } & Reading): ReactNode {
   const asks = spec.$ === "approved" ? spec.asks : [];
-  const place = asks.map((a) => a.id + reading.read.has(a.id)).join(" ");
   return (
     <>
       <div className="mt-7 flex items-baseline justify-between gap-3">
@@ -278,7 +277,7 @@ function SpecPart({ spec, name, say, over, ...reading }: { spec: Spec; name: str
         })}
         {asks.filter((a) => a.n === null).map((a) => <Change key={a.id} ask={a} line={undefined} name={name} say={say} place={place} {...reading} />)}
       </ol>
-      {spec.not === undefined ? null : <p className="py-3.5 text-sm text-pretty wrap-anywhere text-muted-foreground">Not part of it: <Words text={spec.not} /></p>}
+      {spec.not === undefined ? null : <p className="py-3.5 text-sm text-pretty wrap-anywhere text-muted-foreground">Not part of it: {spec.not}</p>}
       {spec.$ === "approved" ? <div className={spec.not === undefined ? "pt-3.5" : undefined}><Older spec={spec} /></div> : null}
     </>
   );
@@ -321,7 +320,7 @@ function Held({ mon, id }: { mon: string; id: number }): ReactNode {
             <div className="-ms-3 flex items-start"><Tick item={item} send={send} /><h1 className="min-w-0 flex-1 pt-1.5 text-2xl/8 font-extrabold tracking-[-0.025em] wrap-anywhere"><Words text={item.text} /></h1></div>
             {item.note === undefined ? null : <div className={cn(PROSE, "mt-1 text-pretty wrap-anywhere")}><Blocks x={Md.md_parse(item.note)} /></div>}
             {item.files === undefined ? null : <div className="mt-3.5 grid grid-cols-2 gap-2 sm:flex sm:flex-wrap">{item.files.map((f) => <File key={f.url + f.name} file={f} />)}</div>}
-            {item.spec === undefined ? null : <SpecPart spec={item.spec} name={name} say={say} over={item.state === "done"} {...reading} />}
+            {item.spec === undefined ? null : <SpecPart spec={item.spec} name={name} say={say} place={JSON.stringify([item, ...read])} over={item.state === "done"} {...reading} />}
           </div>
         </div>
       )}
