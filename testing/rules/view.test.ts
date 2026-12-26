@@ -1,6 +1,7 @@
 import { afterEach, expect, setSystemTime, test } from "bun:test";
 import { slash_find, view_act, view_adopt, view_body, view_copy, view_hear, view_new, view_switch, view_tail } from "../../ui/src/view.ts";
 import type { AddonId } from "../../protocol/addon.ts";
+import type { Server } from "../../protocol/app.ts";
 
 // as the server lists them: by name, then by device
 const ALL = [
@@ -221,16 +222,23 @@ test("a turn over, its thoughts stay by their reply and its busy notices go", ()
   expect(view_body(v).map((r) => r.$)).toEqual(["Msg", "Mind", "Msg"]);
 });
 
-test("the addons' places are there from a copy until the server says, and stay as another mon's chat is opened, whatever its copy had", () => {
+test("the addons' places are there from a copy until the server says, and stay as another mon's chat is opened, whatever its copy had, over a link that dropped too", () => {
   const places = (src: string) => [{ addon: "lake" as AddonId, name: "Lake", places: ["menu" as const], src }];
   const copy = (mon: string, src: string) => view_copy(Object.assign(view_new(mon), { pieces: places(src) }), 0);
+  // as a version from before the addons' places kept it
+  const bare = (mon: string) => copy(mon, "").map((msg) => Object.fromEntries(Object.entries(msg).filter(([key]) => key !== "pieces")) as Server);
   const v = view_new("a");
   view_adopt(v, copy("a", "last seen"));
   expect(v.pieces).toEqual(places("last seen"));
 
   view_hear(v, copy("a", "said")[0]);
-  view_switch(v, "b");
-  expect(v.pieces).toEqual(places("said"));
-  view_adopt(v, copy("b", "older"));
-  expect(v.pieces).toEqual(places("said"));
+  const opened = (mon: string, kept: Server[]) => {
+    view_switch(v, mon);
+    view_adopt(v, kept);
+    return v.pieces;
+  };
+  const up = [opened("b", copy("b", "older")), opened("c", bare("c"))];
+  v.on = "";
+  const dropped = [opened("d", copy("d", "older")), opened("e", bare("e"))];
+  expect({ up, dropped }).toEqual({ up: [places("said"), places("said")], dropped: [places("said"), places("said")] });
 });

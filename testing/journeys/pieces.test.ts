@@ -318,3 +318,23 @@ test.concurrent("with the server away the app still opens an addon's page, as it
   await page.getByRole("heading", { name: "Example" }).waitFor();
   await water.waitFor();
 });
+
+test.concurrent("with the server away an addon turned off while another mon was open has no row under the mon last seen with it", async () => {
+  const k = await Monland.up();
+  const other = ((await k.api("POST", "/api/mons", { name: "Other", about: "Another mon.", prompt: "You are Other." })).json.mon as { id: string }).id;
+  await installed(k, "lake", PIECE);
+  await installed(k, "pond", PIECE.replace("Lake <b", "Pond <b"));
+  const page = await open(k, "/m/" + k.mon, DESK);
+  const [lake, pond] = [/^Lake/, /^Pond/].map((name) => page.getByRole("link", { name }));
+  await lake.waitFor();
+  await page.evaluate(() => navigator.serviceWorker.ready.then(() => undefined));
+  await page.waitForFunction(() => navigator.serviceWorker.controller !== null);
+  await page.goto(k.url + "/m/" + other);
+  await lake.waitFor();
+  await k.api("POST", "/api/addons/lake", { do: "off" });
+  await lake.waitFor({ state: "detached" });
+  await k.kill();
+  await page.goto(k.url + "/m/" + k.mon);
+  await pond.waitFor();
+  expect(await lake.count()).toBe(0);
+});

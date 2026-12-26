@@ -179,7 +179,7 @@ function paint(): void {
     todo      : v.todo,
     jobs      : v.bg,
     cards     : v.cards,
-    pieces    : v.pieces,
+    pieces    : v.pieces ?? [],
     talk      : v.conversation,
     knobs     : View.view_pick(v),
     mcp     : v.mcp,
@@ -292,13 +292,16 @@ function copy_keys(): string[] {
 }
 
 // the chat drawn before its link is up: the page's first messages, else
-// this browser's copy, with the team it kept
+// this browser's copy, with the team and the addons' places it kept
 function copy_draw(): void {
   const opening = parsed(document.getElementById("opening")?.textContent ?? null);
   const team = parsed(localStorage.getItem(TEAM));
   View.view_adopt(v, Array.isArray(opening) ? (opening as Server[]) : []);
   if (v.team.length === 0 && get(team, "wire") === WIRE && Array.isArray(get(team, "team"))) {
     v.team = (get(team, "team") as Array<Omit<MonRow, "waiting"> & { waiting?: Waiting[] }>).map((m) => ({ ...m, waiting: m.waiting ?? [] }));
+  }
+  if (get(team, "wire") === WIRE && Array.isArray(get(team, "pieces"))) {
+    v.pieces ??= get(team, "pieces") as Piece[];
   }
   copy_take();
 }
@@ -315,15 +318,15 @@ function copy_take(): void {
 // what this page last kept under each key, but for when
 const COPIES = { kept: new Map<string, string>(), soon: undefined as ReturnType<typeof setTimeout> | undefined };
 
-// the team, and the chat held: its last COPY_PARTS (a run of tool calls
-// is many parts and one row), fewer while they are too big, by as many as
-// the copy is over
+// the team and the addons' places, and the chat held: its last COPY_PARTS
+// (a run of tool calls is many parts and one row), fewer while they are too
+// big, by as many as the copy is over
 function copy_keep(): void {
   if (localStorage.getItem(SIGNED) === null) {
     return;
   }
   if (v.team.length > 0) {
-    const team = JSON.stringify({ wire: WIRE, team: v.team });
+    const team = JSON.stringify({ wire: WIRE, team: v.team, pieces: v.pieces });
     copy_put(TEAM, team, () => team);
   }
   const ids = v.shown === v.mon ? v.parts.map(([id]) => id) : [];
