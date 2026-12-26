@@ -45,7 +45,13 @@ async function texts(k: Monland, mon = k.mon): Promise<string[]> {
 
 function on_phone(page: Page, title = / needs you on /) {
   const small = page.getByRole("group", { name: title });
-  return { small, screen: page.getByRole("dialog"), show: async () => await small.getByRole("button", { name: "Open", exact: true }).tap() };
+  const screen = page.getByRole("dialog");
+  const sheet = async () => await small.getByRole("button", { name: "Open", exact: true }).tap();
+  const show = async () => {
+    await sheet();
+    await screen.getByRole("button", { name: "Full screen" }).tap();
+  };
+  return { small, screen, sheet, show };
 }
 
 async function type(card: Locator, label: string, text: string): Promise<void> {
@@ -61,9 +67,9 @@ test.concurrent("a mon reaches a sign-in, the user does it in the chat on a phon
   const page = await phone(k);
   await does(t + ": orders", ["open", { url: site.at + "/login" }], ["hand_over", { why: "Sign in to the shop, so I can look up your orders." }]);
   await k.tell(t + ": orders");
-  const { small, screen: card, show } = on_phone(page, new RegExp(" needs you on " + new URL(site.at).host + "$"));
+  const { small, screen: card, sheet } = on_phone(page, new RegExp(" needs you on " + new URL(site.at).host + "$"));
   await small.getByText("Sign in to the shop, so I can look up your orders.").waitFor();
-  await show();
+  await sheet();
   await card.locator("img").waitFor();
   await card.getByRole("button", { name: "Save password" }).tap();
   await card.getByRole("button", { name: "Password will be saved" }).waitFor();
@@ -106,14 +112,14 @@ test.concurrent("a user on a phone opens the line of what the mon browses, takes
   await watched.locator("img").waitFor();
   expect(await watched.getByRole("textbox").count()).toBe(0);
   await watched.getByRole("button", { name: "Take control" }).tap();
-  const { small, screen: card, show } = on_phone(page, new RegExp("^You have " + host + "$"));
+  const { small, screen: card, sheet } = on_phone(page, new RegExp("^You have " + host + "$"));
   await card.locator("img").waitFor();
   await line.waitFor({ state: "detached" });
   await type(card, "Name", "Ann Example");
   await card.getByRole("button", { name: "Close" }).tap();
   await card.waitFor({ state: "detached" });
   await small.waitFor();
-  await show();
+  await sheet();
   await card.getByRole("button", { name: "Done", exact: true }).tap();
   await card.waitFor({ state: "detached" });
   await line.waitFor();
@@ -169,7 +175,7 @@ async function handed(k: Monland, url: string): Promise<Locator> {
   await does(t, ["open", { url }], ["hand_over", { why: "Join, please." }]);
   await k.tell(t);
   const page = await phone(k);
-  await on_phone(page).show();
+  await on_phone(page).sheet();
   const live = page.getByRole("group", { name: "live" });
   await live.locator("img").waitFor();
   await live.locator("input").first().waitFor();
@@ -290,19 +296,19 @@ test.concurrent("a phone's card and bar name the site the page is really on, as 
   await site.stop();
 }, 60000);
 
-test.concurrent("a page on a phone's whole screen as Monland starts again is there again by itself, not another page of the same chat, and the user goes on in it", async () => {
+test.concurrent.each(["sheet", "show"] as const)("a page on a phone (%s) as Monland starts again is there again by itself, not another page of the same chat, and the user goes on in it", async (opens) => {
   const [k, site, t] = [await Monland.up(), pages(), tag()];
   await up(k);
   const page = await phone(k);
-  const { screen, show } = on_phone(page);
+  const { screen, [opens]: open_it } = on_phone(page);
   await does(t + ": one", ["open", { url: site.at + "/listens" }], ["hand_over", { why: "Look at this, please." }]);
   await k.tell(t + ": one");
-  await show();
+  await open_it();
   await screen.getByRole("button", { name: "Done", exact: true }).tap();
   await screen.waitFor({ state: "detached" });
   await does(t + ": two", ["open", { url: site.at + "/login" }], ["hand_over", { why: "Sign in, please." }]);
   await k.tell(t + ": two");
-  await show();
+  await open_it();
   await screen.locator("img").waitFor();
   const open = page.url();
   await type(screen, "Email", "ann@example.com");
@@ -514,6 +520,38 @@ const QUICK_MS = 550;
 async function box_of(what: Locator): Promise<{ x: number; y: number; width: number; height: number }> {
   return await what.boundingBox({ timeout: 1000 }).catch(() => null) ?? { x: 0, y: 0, width: 0, height: 0 };
 }
+
+const PUZZLE = "<div class=captcha style='position:absolute;left:45px;top:500px;width:300px;height:180px;background:#eee'><h2 style='margin:10px'>Slide to complete the puzzle</h2><div id=knob style='position:absolute;left:4px;bottom:8px;width:48px;height:40px;background:#26c;touch-action:none'></div></div><script>"
+  + "let from=null;knob.onmousedown=e=>{from=e.clientX};onmousemove=e=>{if(from!==null)knob.style.left=4+Math.max(0,Math.min(240,e.clientX-from))+'px'};onmouseup=()=>{tell('knob '+Math.round(parseFloat(knob.style.left)/20));from=null}</script>";
+
+test.concurrent("a slider captcha fills the sheet, and a finger that starts on its knob takes the knob along", async () => {
+  const site = tells(PUZZLE);
+  const { k, page, screen, sheet } = await given(site.at);
+  await sheet();
+  const img = screen.locator("img");
+  await img.waitFor();
+  const shown = async () => await img.evaluate((el) => {
+    const [all, seen] = [el, el.parentElement?.parentElement ?? el].map((x) => x.getBoundingClientRect());
+    return [Math.round((seen.width / all.width) * 390), seen.left, seen.right, seen.bottom];
+  });
+  await until("the captcha as wide as the sheet", async () => Bun.deepEquals((await shown()).slice(0, 3), [340, 12, 378]));
+  await Bun.sleep(800);
+  const [, left, right, bottom] = await shown();
+  const [scale, sheet_at] = [(right - left) / 340, await box_of(screen)];
+  const [x, y] = [left + (20 + 28) * scale, bottom - (20 + 28) * scale];
+  const cdp = await page.context().newCDPSession(page);
+  await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x, y }] });
+  for (let n = 1; n <= 20; n++) {
+    await cdp.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x: x + 10 * scale * n, y }] });
+    await Bun.sleep(16);
+  }
+  await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+  await until("the knob let go", () => site.did.some((did) => did.startsWith("knob ")));
+  expect(site.did.filter((did) => did.startsWith("knob "))).toEqual(["knob 10"]);
+  expect(await box_of(screen)).toEqual(sheet_at);
+  await k.kill();
+  await site.stop();
+}, 60000);
 
 test.concurrent("the second of two quick taps on Open presses nothing on the page that has come, and a tap after them does", async () => {
   const site = tells("<button>Buy</button>".repeat(30));

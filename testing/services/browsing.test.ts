@@ -9,6 +9,11 @@ import { BOXES, Browser, chrome, chrome_with_windows, COOKIE, crash, files_with,
 import { relayed } from "../relay.ts";
 import { until } from "../rig.ts";
 
+const STEPS_ON_A_PHONE = "<!doctype html><meta name=viewport content='width=device-width'><style>body{margin:0;font:16px sans-serif}form,.captcha{position:absolute;left:45px;top:100px;width:300px}form>*{position:absolute;box-sizing:border-box;left:0;width:300px;height:40px;margin:0}.captcha{top:300px;height:200px;background:#eee}</style>"
+  + "<form id=f onsubmit='return false'><h2 style='top:0'>Sign in</h2><div style='top:50px'>Email</div><input type=email style='top:90px'><button type=button style='top:140px' onclick='password()'>Continue</button></form><script>"
+  + "const password=()=>{f.innerHTML=\"<h2 style='top:0'>Welcome</h2><div style='top:50px'>Password</div><input type=password style='top:110px'><button type=button style='top:170px;height:20px' onclick='captcha()'>Go on</button><div style='top:190px'>That is not right.</div>\"};"
+  + "const captcha=()=>{f.outerHTML='<div class=captcha><p>Slide to complete the puzzle</p></div>'}</script>";
+
 test.concurrent("a mon opens a page, fills a field, picks from a list, is told what a dialog asked and answers yes only when it says so", async () => {
   const site = pages();
   await using b = await Browser.up();
@@ -3118,6 +3123,32 @@ test.concurrent("a page is laid out in the room a phone's screen has for it, aga
   b.act("back");
   await until("the page in its own size", () => site.did.at(-1) === own);
   expect(b.cards.size).toBe(0);
+});
+
+test.concurrent("a phone's screen is told what of the page needs the user: all of the form or the captcha with its words and buttons, no more than a margin beside it, another one with each step", async () => {
+  const served = Bun.serve({ port: 0, hostname: "127.0.0.1", fetch: () => new Response(STEPS_ON_A_PHONE, { headers: { "content-type": "text/html" } }) });
+  await using b = await Browser.up();
+  await b.call("open", { url: served.url.href });
+  await b.call("hand_over", { why: "Sign in." });
+  await b.sees();
+  b.send({ $: "size", card: b.card().key, size: { width: 390, height: 700 } });
+  const at = async (what: string, top: number, left: number, wide: number, high: number, press = () => {}) => {
+    const part = await until(what, async () => {
+      // a tap on a picture from before the page was laid out anew goes nowhere
+      press();
+      await Bun.sleep(200);
+      const { part } = b.live().screen ?? {};
+      return part !== undefined && Math.abs(part.y * 700 - (top - 20)) <= 2 && Math.abs(part.h * 700 - (high + 40)) <= 2 && part;
+    });
+    expect([what, Math.round(part.x * 390 / 5), Math.round(part.w * 390 / 5)]).toEqual([what, Math.round((left - 20) / 5), Math.round((wide + 40) / 5)]);
+    return part.n;
+  };
+  const tap = (y: number) => b.input({ $: "tap", x: 195 / 390, y: y / 700 });
+  const email = await at("the email step", 100, 45, 300, 180);
+  const password = await at("the password step, with what is wrong under it", 100, 45, 300, 230, () => tap(260));
+  const captcha = await at("the captcha", 300, 45, 300, 200, () => tap(280));
+  expect(new Set([email, password, captcha]).size).toBe(3);
+  await served.stop(true);
 });
 
 test.concurrent("a page a phone's screen no longer shows is cut to what needs the user again, and what was typed in it stays", async () => {

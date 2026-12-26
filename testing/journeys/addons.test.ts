@@ -1343,10 +1343,14 @@ async function handed(as: BrowserContextOptions = { ...PHONE, viewport: ROOM }, 
   await shows(k, "viewer", { title: "Sign in to shop.example", waits: true, blocks });
   const lines = (file: string) => kept(k.dir, "viewer", file).split("\n").filter(Boolean);
   const card = page.getByRole("group", { name: / needs you on /, exact: true });
+  const screen = page.getByRole("dialog", { name: "shop.example" });
   return {
-    k, page, card,
-    screen: page.getByRole("dialog", { name: "shop.example" }),
-    show: async () => await card.getByRole("button", { name: "Open", exact: true }).tap(),
+    k, page, card, screen,
+    show: async () => {
+      await card.getByRole("button", { name: "Open", exact: true }).tap();
+      await screen.getByRole("button", { name: "Full screen" }).tap();
+    },
+    sheet: async () => await card.getByRole("button", { name: "Open", exact: true }).tap(),
     sizes: () => lines("sizes"),
     acts: () => lines("acts"),
   };
@@ -1364,7 +1368,7 @@ async function box_of(what: Locator): Promise<{ x: number; y: number; width: num
   return await what.boundingBox() ?? { x: 0, y: 0, width: 0, height: 0 };
 }
 
-test.concurrent("on a phone a card with a screen says which mon needs the user, where and why, with no picture, and Open fills the screen with the picture under a bar", async () => {
+test.concurrent("on a phone a card with a screen says which mon needs the user, where and why, with no picture, and its page fills the screen under a bar", async () => {
   const { k, page, card, screen, show, sizes } = await handed();
   let asked = 0;
   page.on("request", (r) => (asked += r.url().includes("/picture") ? 1 : 0));
@@ -1516,6 +1520,203 @@ for (const [what, height, y, h] of [["fills the picture", 780, 0, 1], ["stands i
   });
 }
 
+type Part = { n: number; x: number; y: number; w: number; h: number };
+const PART: Part = { n: 1, x: 0.1, y: 0.5, w: 0.8, h: 0.3 };
+
+function parted(part?: Part, spots: Array<{ key: string; y: number }> = [{ key: "Password", y: 0.6 }]): Card["blocks"] {
+  return HANDED.map((b) => (b.$ === "live" ? { ...b, spots: spots.map(({ key, y }) => ({ key, kind: "text" as const, label: key, x: 0.2, y, w: 0.6, h: 0.05, focused: false })), screen: { place: "shop.example", done: "back", ...(part === undefined ? {} : { part }) } } : b));
+}
+
+// what of the picture is in the sheet, in hundredths of it
+async function in_sheet(screen: Locator): Promise<number[]> {
+  return await screen.locator("img").evaluate((img) => {
+    const [all, seen] = [img, img.parentElement?.parentElement ?? img].map((el) => el.getBoundingClientRect());
+    return [(seen.left - all.left) / all.width, (seen.top - all.top) / all.height, seen.width / all.width, seen.height / all.height].map((x) => Math.round(x * 100));
+  });
+}
+
+async function finger(page: Page, ...path: Array<[x: number, y: number]>): Promise<void> {
+  const cdp = await page.context().newCDPSession(page);
+  const touch = async (type: "touchStart" | "touchMove" | "touchEnd", at?: [number, number]) => await cdp.send("Input.dispatchTouchEvent", { type, touchPoints: at === undefined ? [] : [{ x: at[0], y: at[1] }] });
+  await touch("touchStart", path[0]);
+  for (const [k, [x, y]] of path.slice(1).entries()) {
+    const [was_x, was_y] = path[k];
+    for (let n = 1; n <= 10; n++) {
+      await touch("touchMove", [was_x + ((x - was_x) * n) / 10, was_y + ((y - was_y) * n) / 10]);
+      await Bun.sleep(16);
+    }
+  }
+  await touch("touchEnd");
+}
+
+async function stands(screen: Locator): Promise<{ x: number; y: number; width: number; height: number }> {
+  await screen.locator("img").waitFor();
+  let was = await box_of(screen);
+  await until("the sheet to stand still", async () => {
+    await Bun.sleep(700);
+    const now = await box_of(screen);
+    const same = Bun.deepEquals(now, was);
+    was = now;
+    return same;
+  });
+  return was;
+}
+
+test.concurrent("Open brings up a sheet over the chat with what to do and only what needs the user of the picture, a button there fills the screen with all of it and goes back", async () => {
+  const { k, page, card, screen, sheet, sizes } = await handed(undefined, parted(PART));
+  await sheet();
+  const at = await stands(screen);
+  expect([at.x, at.width, at.y + at.height]).toEqual([0, ROOM.width, ROOM.height]);
+  expect(at.y).toBeGreaterThan(200);
+  const why = page.getByText("Sign in, so I can look up your orders.");
+  expect([await why.count(), await why.first().isVisible(), await screen.getByText("Sign in, so I can look up your orders.").isVisible()]).toEqual([2, true, true]);
+  expect(await screen.locator("header").getByRole("button").evaluateAll((all) => all.map((x) => x.getAttribute("aria-label") ?? x.textContent))).toEqual(["Full screen", "Done", "Close"]);
+  expect(await in_sheet(screen)).toEqual([10, 50, 80, 30]);
+
+  await screen.getByRole("button", { name: "Full screen" }).tap();
+  await until("it fills the screen", async () => Bun.deepEquals(await box_of(screen), { x: 0, y: 0, ...ROOM }));
+  expect((await box_of(screen.locator("img"))).width).toBe(ROOM.width);
+  await Bun.sleep(700);
+  await screen.getByRole("button", { name: "Back to the sheet" }).tap();
+  await until("the sheet again", async () => Bun.deepEquals(await box_of(screen), at));
+  expect(await in_sheet(screen)).toEqual([10, 50, 80, 30]);
+  await Bun.sleep(500);
+  const bar = 49;
+  expect(sizes()).toEqual(["390x" + (ROOM.height - bar)]);
+  await page.goBack();
+  await screen.waitFor({ state: "detached" });
+  expect(await card.isVisible()).toBe(true);
+  await k.kill();
+});
+
+test.concurrent("the whole screen starts at what needs the user, also at the end of a picture that rows over and under it leave less room", async () => {
+  const { k, screen, show } = await handed(undefined, parted({ ...PART, y: 0.7 }));
+  await show();
+  await stands(screen);
+  const { y, height } = await box_of(screen.locator("img"));
+  const under = await box_of(screen.getByRole("button", { name: "Save password" }));
+  expect(y + height).toBeLessThanOrEqual(under.y);
+  await k.kill();
+});
+
+test.concurrent("a picture with no part that needs the user is whole in the sheet", async () => {
+  const { k, screen, sheet } = await handed(undefined, parted());
+  await sheet();
+  const { y } = await stands(screen);
+  const [left, top, wide] = await in_sheet(screen);
+  expect([left, top, wide, y > 0]).toEqual([0, 0, 100, true]);
+  await k.kill();
+});
+
+test.concurrent("a swipe on the sheet's picture moves the page and never the sheet, a sideways one is a drag from where the finger came down, and a tap on the chat behind closes nothing", async () => {
+  const { k, page, screen, sheet } = await handed(undefined, parted(PART));
+  await sheet();
+  const at = await stands(screen);
+  const room = await box_of(screen.locator("img").locator("../.."));
+  const inside = (x: number, y: number): [number, number] => [room.x + room.width * x, room.y + room.height * y];
+  await finger(page, inside(0.05, 0.1), inside(0.05, 0.95));
+  await until("the picture moved down", async () => (await in_sheet(screen))[1] < 45);
+  expect(await box_of(screen)).toEqual(at);
+  await finger(page, inside(0.05, 0.1), [room.x + 20, ROOM.height - 2]);
+  await finger(page, inside(0.05, 0.1), [room.x + 20, ROOM.height - 2]);
+  const dids = () => did(k, "viewer") as Array<{ $: string; at?: string; x: number; y: number; dy?: number }>;
+  await until("the page scrolled by the rest", () => dids().some((x) => x.$ === "scroll" && Number(x.dy) < 0));
+  expect(await box_of(screen)).toEqual(at);
+
+  const [, top, wide, high] = (await in_sheet(screen)).map((x) => x / 100);
+  await finger(page, inside(0.1, 0.9), inside(0.8, 0.9));
+  await until("the drag", () => dids().some((x) => x.at === "up"));
+  const [from, to] = ["down", "up"].map((when) => dids().find((x) => x.at === when) ?? { x: 0, y: 0 });
+  expect(from.x).toBeCloseTo(0.1 + 0.1 * wide, 1);
+  expect(from.y).toBeCloseTo(top + 0.9 * high, 1);
+  expect(to.x).toBeCloseTo(0.1 + 0.8 * wide, 1);
+  await page.touchscreen.tap(195, 40);
+  await Bun.sleep(700);
+  expect(await box_of(screen)).toEqual(at);
+  await k.kill();
+});
+
+test.concurrent("the sheet's handle pulled down closes it, and the card stays and opens again", async () => {
+  const { k, page, card, screen, sheet, acts } = await handed(undefined, parted(PART));
+  for (let n = 0; n < 2; n++) {
+    await sheet();
+    const { y } = await stands(screen);
+    await finger(page, [195, y + 6], [195, ROOM.height - 20]);
+    await screen.waitFor({ state: "detached" });
+    expect([await card.isVisible(), new URL(page.url()).search]).toEqual([true, ""]);
+  }
+  expect(acts()).toEqual([]);
+  await k.kill();
+});
+
+test.concurrent("the sheet goes to what needs the user as that changes, and stays where the user swiped it until it is something else", async () => {
+  const { k, page, screen, sheet } = await handed(undefined, parted(PART));
+  const goes = async (part: Part) => await shows(k, "viewer", { title: "Sign in to shop.example", waits: true, blocks: parted(part) });
+  const until_in = async (...part: number[]) => await until("the part " + part.join(), async () => Bun.deepEquals(await in_sheet(screen), part));
+  await sheet();
+  await stands(screen);
+  await goes({ ...PART, h: 0.4 });
+  await until_in(10, 50, 80, 40);
+  await Bun.sleep(700);
+  const room = await box_of(screen.locator("img").locator("../.."));
+  await finger(page, [room.x + 10, room.y + 20], [room.x + 10, room.y + 120]);
+  await until("the picture moved down", async () => (await in_sheet(screen))[1] < 45);
+  const [, top] = await in_sheet(screen);
+  await goes({ ...PART, y: 0.3 });
+  await Bun.sleep(500);
+  expect(await in_sheet(screen)).toEqual([10, top, 80, 40]);
+  await goes({ n: 2, x: 0, y: 0.2, w: 1, h: 0.2 });
+  await until_in(0, 20, 100, 20);
+  await k.kill();
+});
+
+test.concurrent("the sheet sits right above the phone's keyboard with the field typed in in view, and what is typed goes on in that field as the sheet fills the screen and comes back", async () => {
+  const { k, page, screen, sheet, sizes } = await handed(undefined, parted({ ...PART, h: 0.5 }, [{ key: "Email", y: 0.75 }, { key: "Password", y: 0.9 }]));
+  await sheet();
+  await stands(screen);
+  await until("the room told", () => sizes().length === 1);
+  const field = screen.getByRole("textbox", { name: "Password" });
+  await field.tap();
+  await keyboard(page, 460);
+  const above = async () => {
+    const [sheet, { y, height }, bar] = [await box_of(screen), await box_of(field), await box_of(screen.locator("header"))];
+    return sheet.y + sheet.height === 460 && height > 0 && y >= bar.y + bar.height && y + height <= 460;
+  };
+  await page.keyboard.type("se");
+  await until("the field over the keyboard", above);
+  const focused = () => page.evaluate(() => document.activeElement?.getAttribute("aria-label"));
+  for (const [to, text] of [["Full screen", "sa"], ["Back to the sheet", "me"]] as const) {
+    await Bun.sleep(700);
+    await screen.getByRole("button", { name: to }).tap();
+    await screen.getByRole("button", { name: to }).waitFor({ state: "detached" });
+    expect(await focused()).toBe("Password");
+    await page.keyboard.type(text);
+    await until("the field over the keyboard", async () => {
+      const { y, height } = await box_of(field);
+      return height > 0 && y > 0 && y + height <= 460;
+    });
+  }
+  await screen.getByRole("textbox", { name: "Email" }).tap();
+  await page.keyboard.type("ann");
+  const typed = () => (did(k, "viewer") as Typed[]).filter((x) => x.text !== undefined);
+  await until("all of it", () => typed().map((x) => x.text).join("") === "sesameann");
+  expect(["Password", "Email"].map((at) => typed().filter((x) => x.spot === at).map((x) => x.text).join(""))).toEqual(["sesame", "ann"]);
+  expect(new Set(sizes()).size).toBe(1);
+  await k.kill();
+});
+
+test.concurrent("a page the user took opens on the whole screen, with no sheet to go back to", async () => {
+  const k = await Monland.up();
+  await installed(k, "viewer", { watcher: k.mon });
+  const page = await open(k, "/m/" + k.mon, { ...PHONE, viewport: ROOM });
+  await shows(k, "viewer", { title: "You have shop.example", blocks: HANDED });
+  await page.getByRole("group", { name: "You have shop.example" }).getByRole("button", { name: "Open", exact: true }).tap();
+  const screen = page.getByRole("dialog", { name: "shop.example" });
+  await until("it fills the screen", async () => Bun.deepEquals(await box_of(screen), { x: 0, y: 0, ...ROOM }));
+  expect(await screen.locator("header").getByRole("button").count()).toBe(2);
+  await k.kill();
+});
+
 test.concurrent("a finger moves up what the keyboard hides of the picture first, and only then scrolls the page", async () => {
   const { k, page, screen, show } = await handed();
   await show();
@@ -1605,9 +1806,9 @@ test.concurrent("a screen closed before the last letters are known to have arriv
 test.concurrent("a long place keeps its end, the host's own name, in the bar", async () => {
   const place = "accounts.google.com.sign-in.session-4821.secure-login.check.evil.example";
   const [text, live, buttons] = HANDED;
-  const { k, page, show } = await handed(undefined, [text, { ...live, screen: { place, done: "back" } }, buttons] as Card["blocks"]);
+  const { k, page, sheet } = await handed(undefined, [text, { ...live, screen: { place, done: "back" } }, buttons] as Card["blocks"]);
   await page.getByText("needs you on " + place).waitFor();
-  await show();
+  await sheet();
   const title = page.getByRole("dialog").getByRole("heading", { name: place });
   await title.waitFor();
   const [ends, begins] = await title.evaluate((el) => {

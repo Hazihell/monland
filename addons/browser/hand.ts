@@ -24,6 +24,8 @@ type Picture = { session: string; region: Rect; sure: boolean; scroll: Point; at
 
 type Drawn = { picture: Picture; data: string; ack: () => void };
 
+type Part = Rect & { n: number };
+
 type Drag = Extract<Input, { $: "drag" }>;
 
 type Step = { input: Input; last: Input; goes_on: boolean; began: boolean; if_grabbed: Array<{ n: number; input: Drag }> };
@@ -87,6 +89,10 @@ function moved(r: Rect, by: Point): Rect {
   return { ...r, x: r.x + by.x, y: r.y + by.y };
 }
 
+function share(at: number, size: number): number {
+  return Math.round(Math.min(1, Math.max(0, at / size)) * 1000) / 1000;
+}
+
 function near(a: Point, b: Point): boolean {
   return Math.hypot(a.x - b.x, a.y - b.y) < SAME_PLACE;
 }
@@ -141,6 +147,8 @@ export class Hand {
   private screen: Look["view"] | null = null;
   private wide = false;
   private cropped = 0;
+  private steps = 0;
+  private part: Part | undefined;
   private put = { card: "", at: 0 };
   private question: { no: number; message: string; alert: boolean; answer: (yes: boolean) => void } | null = null;
   private questions = 0;
@@ -251,6 +259,7 @@ export class Hand {
     }
     if (this.screen === null && (this.url !== seen.url || (left && this.seen?.need?.kind !== seen.need?.kind))) {
       [this.url, this.seen, this.run_seen] = [seen.url, seen, run_seen];
+      this.steps++;
       for (const frame of frames_of(tab)) {
         await inside(frame, "show").catch(() => {});
       }
@@ -505,18 +514,30 @@ export class Hand {
     ack();
   }
 
+  private part_of(region: Rect, seen: Look): Part | undefined {
+    if (this.until === "control" || !this.sees_all(region)) {
+      return undefined;
+    }
+    const rect = this.until === "marked" ? seen.marked : seen.need?.rect ?? seen.form;
+    if (rect === null || rect.y + rect.h <= 0 || rect.y >= region.h) {
+      return seen.ready ? undefined : this.part;
+    }
+    const { x, y, w, h } = region_for(rect, this.view);
+    return { n: this.steps, x: share(x, region.w), y: share(y, region.h), w: share(w, region.w), h: share(h, region.h) };
+  }
+
   private async show(seen: Look): Promise<string | null> {
     const region = this.region;
     if (region === null) {
       return null;
     }
+    this.part = this.part_of(region, seen);
     const kind = this.until === "need" ? seen.need?.kind : undefined;
     const site = URL.parse(seen.url)?.host ?? "";
     const place = masked(site) || "a page with no address";
-    const part = (at: number, size: number) => Math.round(Math.min(1, Math.max(0, at / size)) * 1000) / 1000;
     const spots = seen.fields.filter(({ rect: r }) => has(region, { x: r.x + r.w / 2, y: r.y + r.h / 2 })).slice(0, 50).map((f) => {
-      const [x, y] = [part(f.rect.x - region.x, region.w), part(f.rect.y - region.y, region.h)];
-      return { key: f.key, kind: f.kind, label: f.label, x, y, w: part(f.rect.w, region.w), h: part(f.rect.h, region.h), focused: f.focused, ...(f.fill === null ? {} : { fill: f.fill }) };
+      const [x, y] = [share(f.rect.x - region.x, region.w), share(f.rect.y - region.y, region.h)];
+      return { key: f.key, kind: f.kind, label: f.label, x, y, w: share(f.rect.w, region.w), h: share(f.rect.h, region.h), focused: f.focused, ...(f.fill === null ? {} : { fill: f.fill }) };
     });
     const can_save = seen.fields.some((f) => f.kind === "password" && Passwords.safe(f.origin));
     const notes = [
@@ -532,7 +553,7 @@ export class Hand {
           { $: "text" as const, text: "The page " + (this.question.alert ? "says: " : "asks: ") + this.question.message },
           { $: "buttons" as const, buttons: this.question.alert ? [{ action: "yes-" + this.question.no, label: "OK", look: "plain" as const }] : [{ action: "yes-" + this.question.no, label: "Yes", look: "plain" as const }, { action: "no-" + this.question.no, label: "No", look: "plain" as const }] },
         ]),
-        { $: "live", width: region.w, height: region.h, takes: ["tap", "drag", "scroll", ...(kind === "captcha" && spots.length === 0 && !this.full ? [] : ["text" as const, "key" as const])], spots, ...(this.run_seen === undefined ? {} : { run: this.run_seen }), ...(notes.length === 0 ? {} : { note: notes.join(" ") }), screen: { place: place.length > PLACE_MOST ? "…" + place.slice(1 - PLACE_MOST) : place, done: "back", ...(this.by_press === undefined ? {} : { press: this.by_press }) } },
+        { $: "live", width: region.w, height: region.h, takes: ["tap", "drag", "scroll", ...(kind === "captcha" && spots.length === 0 && !this.full ? [] : ["text" as const, "key" as const])], spots, ...(this.run_seen === undefined ? {} : { run: this.run_seen }), ...(notes.length === 0 ? {} : { note: notes.join(" ") }), screen: { place: place.length > PLACE_MOST ? "…" + place.slice(1 - PLACE_MOST) : place, done: "back", ...(this.by_press === undefined ? {} : { press: this.by_press }), ...(this.part === undefined ? {} : { part: this.part }) } },
         { $: "buttons", buttons: [
           ...(can_save || (this.save && this.screen === null) ? [{ action: "save", label: this.save ? "Password will be saved" : "Save password", look: "plain" as const }] : []),
           ...(this.whole() || this.screen !== null ? [] : [{ action: "full", label: this.full ? "Show only this part" : "Open full page", look: "plain" as const }]),

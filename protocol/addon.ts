@@ -97,7 +97,7 @@ const BLOCK = z.discriminatedUnion("$", [
   z.object({ $: z.literal("progress"), label: LINE, done: z.number().min(0), total: z.number().positive() }),
   z.object({ $: z.literal("inputs"), fields: z.array(FIELD).min(1).max(30) }),
   z.object({ $: z.literal("buttons"), buttons: z.array(z.object({ action: KEY, label: LINE, look: z.enum(["main", "plain", "danger"]).default("plain") })).min(1).max(10) }),
-  z.object({ $: z.literal("live"), width: z.int().positive(), height: z.int().positive(), takes: z.array(z.enum(["tap", "drag", "scroll", "text", "key"])), spots: z.array(SPOT).max(50).default([]), run: KEY.optional(), note: LINE.optional(), screen: z.object({ place: LINE, done: KEY, press: PRESS.optional() }).optional() }),
+  z.object({ $: z.literal("live"), width: z.int().positive(), height: z.int().positive(), takes: z.array(z.enum(["tap", "drag", "scroll", "text", "key"])), spots: z.array(SPOT).max(50).default([]), run: KEY.optional(), note: LINE.optional(), screen: z.object({ place: LINE, done: KEY, press: PRESS.optional(), part: z.object({ n: z.int(), ...PLACE, w: FRACTION.positive(), h: FRACTION.positive() }).optional() }).optional() }),
 ]);
 
 const CARD = z.object({

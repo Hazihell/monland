@@ -28,7 +28,7 @@ export type Owner = {
 };
 
 export type Placed = Field & { frame: Frame; origin: string; page: string };
-export type Look = { came_at: number; url: string; title: string; status: number; loaded: boolean; ready: boolean; hints: boolean; view: { w: number; h: number }; scroll: Point; fields: Placed[]; typed: Typed[]; need: { kind: Kind; rect: Rect } | null; captchas: Rect[]; captcha_frames: Array<{ frame: Frame; ask: string }>; asks: string[]; reloaded: boolean; marked: Rect | null; moved_at: number };
+export type Look = { came_at: number; url: string; title: string; status: number; loaded: boolean; ready: boolean; hints: boolean; view: { w: number; h: number }; scroll: Point; fields: Placed[]; typed: Typed[]; need: { kind: Kind; rect: Rect } | null; form: Rect | null; captchas: Rect[]; captcha_frames: Array<{ frame: Frame; ask: string }>; asks: string[]; reloaded: boolean; marked: Rect | null; moved_at: number };
 
 const FILE = "tabs.json";
 const FORGET_MS = 30 * 24 * 3600e3;
@@ -712,6 +712,7 @@ export async function look(tab: Tab): Promise<Look | null> {
     need: kind === undefined ? null : { kind, rect: around(needs.map((n) => n.rect)) },
     captchas: needs.filter((n) => n.kind === "captcha").map((n) => n.rect), captcha_frames: needs.flatMap((n) => n.whole), reloaded: top.reloaded,
     asks: [...shown.flatMap((x) => x.scan.asks), ...needs.flatMap((n) => n.whole).map(({ ask }) => ask)].toSorted((a, b) => +a.startsWith("captcha") - +b.startsWith("captcha")),
+    form: all.flatMap(({ frame, scan: { form }, at }) => (form === null || at === null ? [] : [frame.id === tab.target ? form : cut({ ...form, x: form.x + at.x, y: form.y + at.y }, at)])).at(0) ?? null,
     typed: all.flatMap(({ scan, at }) => scan.typed.map((t) => ({ ...t, rect: { ...t.rect, x: t.rect.x + (at?.x ?? -Infinity), y: t.rect.y + (at?.y ?? -Infinity) } }))),
     fields: all.flatMap(({ frame, scan, at }) => (at === null ? [] : scan.fields.map((f): Placed => ({ ...f, key: key_in(frame, f.key), rect: { ...f.rect, x: f.rect.x + at.x, y: f.rect.y + at.y }, frame, origin: scan.origin, page: page_of(scan.url) })))),
   };

@@ -13,7 +13,7 @@ export { Checkbox } from "./ui/checkbox.tsx";
 export { CodeBlock, CodeBlockHeader, CodeBlockTitle, CodeBlockActions, CodeBlockCopyButton, CodeBlockContent, CodeBlockLine } from "./ui/code-block.tsx";
 export { Collapsible, CollapsibleTrigger, CollapsibleContent } from "./ui/collapsible.tsx";
 export { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "./ui/dialog.tsx";
-export { Drawer, DrawerContent, DrawerFooter, DrawerTitle } from "./ui/drawer.tsx";
+export { Drawer, DrawerClose, DrawerContent, DrawerFooter, DrawerSwipeHandle, DrawerTitle } from "./ui/drawer.tsx";
 export { DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuGroup, DropdownMenuLabel, DropdownMenuItem, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuSeparator, DropdownMenuShortcut } from "./ui/dropdown-menu.tsx";
 export { Empty, EmptyHeader, EmptyTitle, EmptyDescription, EmptyMedia } from "./ui/empty.tsx";
 export { Field, FieldLabel, FieldDescription, FieldError, FieldGroup, FieldLegend, FieldSet, FieldContent, FieldTitle } from "./ui/field.tsx";

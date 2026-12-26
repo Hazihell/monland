@@ -40,7 +40,7 @@ export function useRoom(): { top: number; height: number; keyboard: boolean } {
   return { top, height: room.height, keyboard: room.keyboard };
 }
 
-export function shift_for(field: { top: number; bottom: number } | null, picture: number, room: number): number {
-  const up = field === null ? 0 : Math.min(field.top, Math.max(0, field.bottom - room));
+export function shift_for(field: { top: number; bottom: number } | null, picture: number, room: number, from = 0): number {
+  const up = field === null ? from : Math.min(field.top, Math.max(from, field.bottom - room));
   return Math.max(0, Math.min(up, picture - room));
 }

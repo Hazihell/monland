@@ -56,12 +56,12 @@ export function needs_of(s: Record<string, unknown>): Needs {
 
 // what opens over a chat as a step in its history, so the phone's back
 // closes it
-type Steps = { about?: 1; knobs?: 1; card?: string };
+type Steps = { about?: 1; knobs?: 1; card?: string; full?: 1 };
 
 const CARD = /^[a-z][a-z0-9-]*\/[\w-]+$/;
 
 export function steps_of(s: Record<string, unknown>): Needs & Steps {
-  return { ...needs_of(s), ...(on(s, "about") ? { about: 1 } : {}), ...(on(s, "knobs") ? { knobs: 1 } : {}), ...(typeof s.card === "string" && CARD.test(s.card) ? { card: s.card } : {}) };
+  return { ...needs_of(s), ...(on(s, "about") ? { about: 1 } : {}), ...(on(s, "knobs") ? { knobs: 1 } : {}), ...(typeof s.card === "string" && CARD.test(s.card) ? { card: s.card, ...(on(s, "full") ? { full: 1 } : {}) } : {}) };
 }
 
 function useHide(mon: string): () => void {
@@ -83,10 +83,11 @@ export function useStep(mon: string, step: "about" | "knobs"): [boolean, () => v
   return [open, show_it, useHide(mon)];
 }
 
-export type CardStep = { open: string | undefined; show: (card: string) => void; hide: (card: string) => void };
+export type CardStep = { open: string | undefined; full: boolean; show: (card: string) => void; fill: (card: string, full: boolean) => void; hide: (card: string) => void };
 
 export function useCardStep(mon: string): CardStep {
   const open = useSearch({ strict: false, select: (s: Steps) => s.card });
+  const full = useSearch({ strict: false, select: (s: Steps) => s.full === 1 });
   const navigate = useNavigate();
   const hide = useHide(mon);
   // going back takes a moment, and twice would leave the chat
@@ -96,7 +97,9 @@ export function useCardStep(mon: string): CardStep {
   }, [open]);
   return {
     open,
+    full,
     show: useCallback((card) => void navigate({ to: "/m/$mon", params: { mon }, search: (s) => ({ ...needs_of(s), card }) }), [navigate, mon]),
+    fill: useCallback((card, full) => void navigate({ to: "/m/$mon", params: { mon }, search: (s) => ({ ...needs_of(s), card, ...(full ? { full: 1 } : {}) }), replace: true }), [navigate, mon]),
     hide: useCallback((card) => {
       if (to_leave.current === card) {
         to_leave.current = undefined;

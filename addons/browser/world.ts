@@ -16,6 +16,7 @@ export type Kind = "sign-in" | "code" | "captcha" | "approval";
 type Scan = {
   url: string; origin: string; title: string; status: number; loaded: boolean; busy: boolean; view: { w: number; h: number }; scroll: Point; fields: Field[]; typed: Typed[];
   needs: Array<{ kind: Kind; rect: Rect }>;
+  form: Rect | null;
   captcha_solved: boolean; hints: boolean;
   marked: Rect | null; moved_at: number; asks: string[]; reloaded: boolean;
 };
@@ -382,7 +383,8 @@ function injected(): World {
   const is_for_code = (els: Element[]): boolean =>
     els.some((el) => el instanceof HTMLInputElement && (el.maxLength === 1 || el.autocomplete.includes("one-time-code"))) || says_code([...els.map(label_of), words_before(form_around(els)), words_in(form_around(els))].join(" / "));
   const drawn_in = (outer: Element): Rect => {
-    const parts = [...outer.querySelectorAll(FIELD + "," + PRESS + ",label,h1,h2,h3,p,a,img,canvas,iframe")].filter(seen);
+    const says = (el: Element) => [...el.childNodes].some((x) => x instanceof Text && x.data.trim() !== "");
+    const parts = [...outer.querySelectorAll("*")].filter((el) => (el.matches(FIELD + "," + PRESS + ",label,h1,h2,h3,p,a,img,canvas,iframe") || says(el)) && seen(el));
     return parts.length === 0 ? rect(outer.getBoundingClientRect()) : joined(parts);
   };
 
@@ -633,6 +635,8 @@ function injected(): World {
       if (text.length < 1500 && APPROVE.test(text)) {
         needs.push({ kind: "approval", rect: drawn_in(document.body) });
       }
+      const at = active();
+      const asks = needs.length > 0 ? undefined : inputs.find((el) => el === at && kind_of(el) !== "search") ?? inputs.find((el) => kind_of(el) === "email" || (el.getAttribute("autocomplete") ?? "").includes("username"));
       const before = new Set(touch);
       const touched = all(TOUCH);
       const every = [...new Set([...[...all(FIELD), ...all(PRESS), ...touched, ...all("a *")].filter(seen), ...drawn.flatMap((el) => [...el.querySelectorAll("*")]), ...touched])];
@@ -651,7 +655,7 @@ function injected(): World {
       group ??= marked;
       const with_password = passwords.length > 0;
       return {
-        url: location.href, origin: location.origin, title: document.title, status: performance.getEntriesByType("navigation").map((x) => (x as PerformanceNavigationTiming).responseStatus)[0] ?? 0, view: { w: innerWidth, h: innerHeight }, scroll: { x: Math.round(scrollX), y: Math.round(scrollY) }, captcha_solved, needs, asks: asking().map(({ ask }) => ask), reloaded: performance.getEntriesByType("navigation").some((x) => (x as PerformanceNavigationTiming).type === "reload"), marked: near, moved_at: Math.max(asked_at, moments.findLast((m) => m.goes_on)?.at ?? 0),
+        url: location.href, origin: location.origin, title: document.title, status: performance.getEntriesByType("navigation").map((x) => (x as PerformanceNavigationTiming).responseStatus)[0] ?? 0, view: { w: innerWidth, h: innerHeight }, scroll: { x: Math.round(scrollX), y: Math.round(scrollY) }, captcha_solved, needs, form: asks === undefined ? null : drawn_in(form_around([asks])), asks: asking().map(({ ask }) => ask), reloaded: performance.getEntriesByType("navigation").some((x) => (x as PerformanceNavigationTiming).type === "reload"), marked: near, moved_at: Math.max(asked_at, moments.findLast((m) => m.goes_on)?.at ?? 0),
         loaded: document.readyState === "complete", busy: all("[aria-busy=true],[role=progressbar],progress").some(seen),
         hints: inputs.some((el) => ![null, "", label_of(el)].includes(el.getAttribute("placeholder"))),
         typed: all(FIELD).filter(is_users).map((el) => {
