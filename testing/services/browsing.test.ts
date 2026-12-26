@@ -501,23 +501,25 @@ test.concurrent("a mouse drawn over a page's words selects them", async () => {
   await until("the words selected", () => site.did.includes("selected"));
 });
 
-test.concurrent("a page on a phone's whole screen is moved to its captcha once, and from then on stays where the user moves it, also when it writes that into its address", async () => {
-  const site = pages();
-  await using b = await Browser.up();
-  await b.call("open", { url: site.at + "/noting" });
-  await b.call("hand_over", { why: "Show you're a person." });
-  await on_screen(b);
-  const at = () => site.did.findLast((x) => x.startsWith("at "))?.split(" ").slice(1).map(Number) ?? [];
-  await until("the captcha in the middle", () => Math.abs(at()[0] - 405) < 10 && at()[1] > 300);
-  await Bun.sleep(1500);
-  const [x, y] = at();
-  b.input({ $: "scroll", x: 0.5, y: 0.5, dx: 300 / 390, dy: 0 });
-  await until("the page moved", () => at()[0] === x + 300);
-  await Bun.sleep(2000);
-  await on_screen(b, { width: 390, height: 500 });
-  await Bun.sleep(1000);
-  expect(at()).toEqual([x + 300, y]);
-});
+for (const [where, path] of [["behind its address's #", "/noting"], ["into its address", "/noting?x"]] as const) {
+  test.concurrent("a page on a phone's whole screen is moved to its captcha once, and from then on stays where the user moves it, also when it writes that " + where, async () => {
+    const site = pages();
+    await using b = await Browser.up();
+    await b.call("open", { url: site.at + path });
+    await b.call("hand_over", { why: "Show you're a person." });
+    await on_screen(b);
+    const at = () => site.did.findLast((x) => x.startsWith("at "))?.split(" ").slice(1).map(Number) ?? [];
+    await until("the captcha in the middle", () => Math.abs(at()[0] - 405) < 10 && at()[1] > 300);
+    await Bun.sleep(1500);
+    const [x, y] = at();
+    b.input({ $: "scroll", x: 0.5, y: 0.5, dx: 300 / 390, dy: 0 });
+    await until("the page moved", () => at()[0] === x + 300);
+    await Bun.sleep(2000);
+    await on_screen(b, { width: 390, height: 500 });
+    await Bun.sleep(1000);
+    expect(at()).toEqual([x + 300, y]);
+  });
+}
 
 test.concurrent("a page stays as it is however often a finger is drawn over what hears its press", async () => {
   const site = pages();
@@ -589,7 +591,7 @@ test.concurrent("a link to another place in the page takes the user there, and w
   expect(need().y).toBeLessThan(-1000);
 });
 
-for (const [what, having] of [["a page that comes back at the same address", "again"], ["a next step soon after the user moved the page", "steps"], ["a next step in the same field", "same"], ["a captcha that comes beside a password", "late"], ["a page in a new tab", "tab"]] as const) {
+for (const [what, having] of [["a page that comes back at the same address", "again"], ["a next step soon after the user moved the page", "steps"], ["a next step in the same field", "same"], ["a next step in the same field, told behind the address's #", "hash"], ["a field that goes and comes back", "comes_back"], ["a code's field in the place of a password's, neither with a name", "code"], ["a field shown as the one before is hidden", "hides"], ["a password that comes with a captcha", "both"], ["a captcha that comes beside a password", "late"], ["a page in a new tab", "tab"]] as const) {
   test.concurrent(what + " is brought into view", async () => {
     const site = pages();
     await using b = await Browser.up();
@@ -604,6 +606,8 @@ for (const [what, having] of [["a page that comes back at the same address", "ag
     site.did.length = 0;
     b.input({ ...GO, y: 353 / 700 });
     await until("the field in view again", () => is_seen(need()));
+    await Bun.sleep(1000);
+    expect(need()).toSatisfy(is_seen);
   });
 }
 
@@ -616,6 +620,22 @@ test.concurrent("a tap made as a phone's whole screen opens lands", async () => 
   b.send({ $: "size", card: b.card().key, size: ON_PHONE });
   await until("the whole page", () => b.live().height === ON_PHONE.height);
   await b.types("Email", "ann@example.com");
+});
+
+test.concurrent("a page stays where the user moved it while they type, whatever comes with it", async () => {
+  const site = pages();
+  await using b = await Browser.up();
+  const need = await roomy(b, site, "typed");
+  await on_screen(b);
+  await until("the field in view", () => is_seen(need()));
+  await Bun.sleep(1000);
+  const { y } = need();
+  b.input({ $: "scroll", x: 0.5, y: 0.5, dx: 0, dy: 100 / 700 });
+  await until("the page moved", () => need().y === y - 100);
+  await Bun.sleep(1000);
+  await b.types(b.live().spots[0].label, "sesame");
+  await Bun.sleep(2000);
+  expect(need().y).toBe(y - 100);
 });
 
 test.concurrent("a page that loads itself again stays where the user moved it", async () => {

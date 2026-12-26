@@ -701,7 +701,7 @@ export async function look(tab: Tab): Promise<Look | null> {
     if (at === null) {
       return [];
     }
-    const own = CAPTCHA.test(scan.url) && frame.id !== tab.target ? (UNSEEN.test(scan.url) ? [] : [{ kind: "captcha" as const, rect: at, whole: [{ frame, ask: "captcha " + page_of(scan.url) }] }]) : scan.needs.map(({ kind, rect }) => ({ kind, whole: [], rect: frame.id === tab.target ? rect : cut({ ...rect, x: rect.x + at.x, y: rect.y + at.y }, at) }));
+    const own = CAPTCHA.test(scan.url) && frame.id !== tab.target ? (UNSEEN.test(scan.url) ? [] : [{ kind: "captcha" as const, rect: at, whole: [{ frame, ask: "captcha " + frame.id }] }]) : scan.needs.map(({ kind, rect }) => ({ kind, whole: [], rect: frame.id === tab.target ? rect : cut({ ...rect, x: rect.x + at.x, y: rect.y + at.y }, at) }));
     return own.filter((n) => n.rect.w > 0 && n.rect.h > 0 && n.rect.x + n.rect.w + top.scroll.x > 0 && n.rect.y + n.rect.h + top.scroll.y > 0 && !(solved && n.kind === "captcha"));
   });
   const shown = all.filter((x) => x.at !== null);
@@ -711,7 +711,7 @@ export async function look(tab: Tab): Promise<Look | null> {
     came_at: frame.came_at, url: top.url, title: top.title, status: top.status, view: top.view, scroll: top.scroll, marked: top.marked, moved_at: Math.max(...all.map((x) => x.scan.moved_at)), loaded, ready: loaded && !shown.some((x) => x.scan.busy), hints: all.some((x) => x.scan.hints),
     need: kind === undefined ? null : { kind, rect: around(needs.map((n) => n.rect)) },
     captchas: needs.filter((n) => n.kind === "captcha").map((n) => n.rect), captcha_frames: needs.flatMap((n) => n.whole), reloaded: top.reloaded,
-    asks: [...shown.flatMap((x) => x.scan.asks), ...needs.flatMap((n) => n.whole).map(({ ask }) => ask)].filter((ask) => !(solved && ask.startsWith("captcha"))),
+    asks: [...shown.flatMap((x) => x.scan.asks), ...needs.flatMap((n) => n.whole).map(({ ask }) => ask)].toSorted((a, b) => +a.startsWith("captcha") - +b.startsWith("captcha")),
     typed: all.flatMap(({ scan, at }) => scan.typed.map((t) => ({ ...t, rect: { ...t.rect, x: t.rect.x + (at?.x ?? -Infinity), y: t.rect.y + (at?.y ?? -Infinity) } }))),
     fields: all.flatMap(({ frame, scan, at }) => (at === null ? [] : scan.fields.map((f): Placed => ({ ...f, key: key_in(frame, f.key), rect: { ...f.rect, x: f.rect.x + at.x, y: f.rect.y + at.y }, frame, origin: scan.origin, page: page_of(scan.url) })))),
   };

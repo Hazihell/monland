@@ -126,7 +126,7 @@ export class Hand {
   private opens = true;
   private user_moves = false;
   private panned_at = 0;
-  private asks: string[] = [];
+  private at_field = false;
 
   private session = "";
   private region: Rect | null = null;
@@ -235,7 +235,6 @@ export class Hand {
     if (tab.session !== this.session) {
       await this.leave();
       [this.session, this.region, this.natural, this.laid_out, this.wide, this.cropped, this.drag, this.opens, this.user_moves] = [tab.session, null, null, null, false, 0, null, true, false];
-      this.url = this.screen === null ? this.url : "";
     }
     this.learns(seen, began);
     this.saw_all_typed(presses) && this.notice(seen);
@@ -244,13 +243,14 @@ export class Hand {
     if (left || !seen.ready || this.url !== seen.url) {
       this.calm = Date.now();
     }
-    const asks = this.screen === null ? [] : this.new_asks(seen);
-    if (this.screen === null ? this.url !== seen.url || (left && this.seen?.need?.kind !== seen.need?.kind) : asks === null || asks.length > 0) {
-      [this.url, this.asks, this.seen, this.run_seen] = [seen.url, seen.asks, seen, run_seen];
-      if (this.screen !== null) {
-        await this.center(tab, seen, asks);
-        return await this.look();
-      }
+    const [ask] = this.screen === null ? [] : this.asked_anew(seen);
+    if (ask !== undefined) {
+      [this.url, this.seen, this.run_seen] = [seen.url, seen, run_seen];
+      await this.center(tab, seen, ask);
+      return await this.look();
+    }
+    if (this.screen === null && (this.url !== seen.url || (left && this.seen?.need?.kind !== seen.need?.kind))) {
+      [this.url, this.seen, this.run_seen] = [seen.url, seen, run_seen];
       for (const frame of frames_of(tab)) {
         await inside(frame, "show").catch(() => {});
       }
@@ -278,19 +278,26 @@ export class Hand {
     return this.over ? null : await this.show(seen);
   }
 
-  private async center(tab: Tab, seen: Look, asks: string[] | null): Promise<void> {
-    for (const frame of frames_of(tab)) {
-      await inside(frame, "center", asks).catch(() => {});
+  private async center(tab: Tab, { captcha_frames }: Look, ask: string): Promise<void> {
+    this.at_field = true;
+    const captcha = captcha_frames.find((x) => x.ask === ask);
+    if (captcha !== undefined) {
+      await bring(captcha.frame).catch(() => {});
+      return;
     }
-    await Promise.all(seen.captcha_frames.filter(({ ask }) => asks === null ? seen.need?.kind === "captcha" : asks.includes(ask)).map(({ frame }) => bring(frame).catch(() => {})));
+    for (const frame of frames_of(tab)) {
+      await inside(frame, "center", ask).catch(() => {});
+    }
   }
 
-  // null where all that is asked for is
-  private new_asks(seen: Look): string[] | null {
-    const other_page = !seen.reloaded && seen.came_at !== this.seen?.came_at;
-    const other_place = place_of(seen.url) !== place_of(this.url) && Date.now() - this.panned_at > ANSWERS_MS;
-    const before_the_user = seen.url !== this.url && !this.user_moves;
-    return this.url === "" || other_page || other_place || before_the_user ? null : seen.asks.filter((ask) => !this.asks.includes(ask));
+  private asked_anew({ url, came_at, reloaded, asks }: Look): string[] {
+    const other_page = !reloaded && came_at !== this.seen?.came_at;
+    const other_place = place_of(url) !== place_of(this.url) && Date.now() - this.panned_at > ANSWERS_MS;
+    if (this.url === "" || other_page || other_place) {
+      return asks;
+    }
+    const [old, anew] = [asks.filter((ask) => this.seen?.asks.includes(ask) === true), asks.filter((ask) => this.seen?.asks.includes(ask) !== true)];
+    return this.at_field && old.some((ask) => !ask.startsWith("captcha")) ? [] : anew;
   }
 
   private saw_all_typed(presses: number): boolean {
@@ -378,8 +385,9 @@ export class Hand {
     [this.region, this.view, this.laid_out, this.held] = [next, view, laid_out, null];
     [this.scroll, this.cuts] = [seen.scroll, []];
     await this.draw(session, moved(next, seen.scroll));
-    if (centers && !as_before) {
-      await this.center(tab, seen, null);
+    const [ask] = seen.asks;
+    if (centers && !as_before && ask !== undefined) {
+      await this.center(tab, seen, ask);
       this.scroll = (await look(tab))?.scroll ?? seen.scroll;
       await this.draw(session, moved(next, this.scroll));
     }
@@ -598,6 +606,7 @@ export class Hand {
     [this.watched, this.user_moves] = [Date.now(), true];
     for (const given of inputs) {
       const input = this.as_scroll(given);
+      this.at_field = input.$ === "tap" ? input.spot !== undefined : input.$ === "text" || (input.$ === "key" ? input.key !== "Enter" : this.at_field);
       const if_grabbed = given.$ === "drag" && input !== given ? [{ n, input: given }] : [];
       if (this.step !== null && joined(this.step, input)) {
         this.step.if_grabbed.push(...if_grabbed);

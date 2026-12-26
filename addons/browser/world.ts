@@ -40,7 +40,7 @@ export type World = {
   watch: (ms: number) => void;
   mark: (x: number, y: number) => boolean;
   show: () => void;
-  center: (asks: string[] | null) => void;
+  center: (ask: string) => void;
   grip: (node: Node, in_captcha: boolean) => { drags: boolean; ground: number };
   aim: (key: string) => boolean;
   typed_in: (by: Who) => Focus | null;
@@ -123,6 +123,7 @@ function injected(): World {
   let [looked_at, looked_before, look_took] = [0, 0, 0];
   let group: Element | null = null;
   let captchas: Element[] = [];
+  const named = new WeakMap<Element, string>();
   let marked_at: Element | null = null;
   let rows = new Set<Element>();
   let row = new Set<Element>();
@@ -323,14 +324,17 @@ function injected(): World {
   };
   const is_code = (el: Element, among: number): boolean => named_for_code(el) || (takes_code(el) && is_box(el) && among >= BOXES);
 
-  // a page may draw the same field anew at any time
+  // a page may draw a field anew at any time, and change the words beside it
   const asking = (): Array<{ ask: string; el: Element }> => {
     if (marked !== null) {
       return [{ ask: "part", el: marked }];
     }
     const field = all(FIELD).find((el) => (was_secret.has(el) || is_code(el, boxes)) && seen(el));
+    if (field !== undefined && !named.has(field)) {
+      named.set(field, (is_code(field, boxes) ? "code " : "password ") + label_of(field));
+    }
     return [
-      ...(field === undefined ? [] : [{ ask: "field " + [field.getAttribute("name"), label_of(field)].join(" ").replace(/\d+/g, ""), el: field }]),
+      ...(field === undefined ? [] : [{ ask: named.get(field) ?? "", el: field }]),
       ...captchas.slice(0, 1).map((el) => ({ ask: "captcha", el })),
     ];
   };
@@ -731,13 +735,13 @@ function injected(): World {
       (marked ?? first ?? group)?.scrollIntoView({ block: "center", behavior: "instant" });
     },
 
-    center: (asks) => {
-      const el = asking().find((one) => asks === null || asks.includes(one.ask))?.el;
+    center: (ask) => {
+      const el = asking().find((one) => one.ask === ask)?.el;
       if (el === undefined) {
         return;
       }
       const wide = (x: Element): boolean => x.getBoundingClientRect().width > innerWidth;
-      const parts = el === marked && marked_at !== null ? [marked_at] : [...el.querySelectorAll("*")].filter((x) => is_sizable(x) && seen(x) && !wide(x)).toSorted((x, y) => area(y) - area(x));
+      const parts = el === marked && marked_at?.isConnected === true ? [marked_at] : [...el.querySelectorAll("*")].filter((x) => is_sizable(x) && seen(x) && !wide(x)).toSorted((x, y) => area(y) - area(x));
       const to = wide(el) ? parts[0] ?? el : el;
       to.scrollIntoView({ block: "center", inline: wide(to) ? "start" : "center", behavior: "instant" });
     },
