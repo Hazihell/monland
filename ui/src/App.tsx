@@ -8,13 +8,14 @@ import { Composer } from "./Composer.tsx";
 import { Hint } from "./Hint.tsx";
 import { Badge, Button, buttonVariants, DropdownMenu, DropdownMenuTrigger, Empty, EmptyDescription, EmptyMedia, Input, Spinner, Toaster, toast, TooltipProvider } from "./kit/kit.ts";
 import { useMedia } from "./media.ts";
-import { intro_end, MOODS, mood_of, noted, show, useMonland, welcomed } from "./monland.ts";
+import { faded, intro_end, MOODS, mood_of, noted, show, useMonland, welcomed } from "./monland.ts";
 import { Back, needs_of, steps_of, turn, TURNS, useBack, useEdgeBack, useStep } from "./Back.tsx";
 import { Mons, Memory, Running, Todo, usePop } from "./Pages.tsx";
 import { Menu, Panel, useGoing } from "./Panel.tsx";
 import { list_set, panel_set, usePrefs } from "./prefs.ts";
 import { Timeline } from "./Timeline.tsx";
 import { Viewer } from "./Viewer.tsx";
+import { TodoPage } from "./TodoPage.tsx";
 import { Waiting } from "./Waiting.tsx";
 
 const APP_LOOK = look_of("av:pill.dot.none.pom.19c2a0.2bb3ff", "");
@@ -60,7 +61,7 @@ function Note(): null {
       return;
     }
     const stale = banner.$ === "stale";
-    toast.add({ id: "note", title: <span className="font-sans wrap-anywhere">{banner.text}</span>, timeout: stale ? 0 : NOTE, actionProps: stale ? { children: "Reload", onClick: () => location.reload() } : undefined, onClose: noted });
+    toast.add({ id: "note", title: <span className="font-sans wrap-anywhere">{banner.text}</span>, timeout: stale ? 0 : NOTE, actionProps: stale ? { children: "Reload", onClick: () => location.reload() } : undefined, onClose: noted, onRemove: faded });
   }, [banner]);
   return null;
 }
@@ -363,13 +364,14 @@ const edit     = createRoute({ getParentRoute: () => root, path: "/m/$mon/edit",
 const look     = createRoute({ getParentRoute: () => root, path: "/m/$mon/look", component: () => <Look mon={look.useParams().mon} /> });
 const running  = createRoute({ getParentRoute: () => root, path: "/m/$mon/running", component: () => <Running mon={running.useParams().mon} /> });
 const todo     = createRoute({ getParentRoute: () => root, path: "/m/$mon/todo", validateSearch: needs_of, component: () => <Todo mon={todo.useParams().mon} /> });
+const item     = createRoute({ getParentRoute: () => root, path: "/m/$mon/todo/$item", component: () => <TodoPage key={item.useParams().item} mon={item.useParams().mon} id={Number(item.useParams().item)} /> });
 const submon   = createRoute({ getParentRoute: () => root, path: "/m/$mon/s/$submon", component: () => <SubmonPage key={submon.useParams().submon} mon={submon.useParams().mon} id={submon.useParams().submon} /> });
 const memory   = createRoute({ getParentRoute: () => root, path: "/m/$mon/memory", component: () => <Memory mon={memory.useParams().mon} /> });
 const tree     = createRoute({ getParentRoute: () => root, path: "/m/$mon/tree", component: () => <Tree mon={tree.useParams().mon} /> });
 const settings = createRoute({ getParentRoute: () => root, path: "/settings", component: Settings });
 const waiting  = createRoute({ getParentRoute: () => root, path: "/waiting", component: Waiting });
 
-export const router = createRouter({ routeTree: root.addChildren([home, chat, fresh, edit, look, running, todo, submon, memory, tree, settings, waiting]), defaultViewTransition: TURNS && { types: turn } });
+export const router = createRouter({ routeTree: root.addChildren([home, chat, fresh, edit, look, running, todo, item, submon, memory, tree, settings, waiting]), defaultViewTransition: TURNS && { types: turn } });
 
 declare module "@tanstack/react-router" {
   interface Register {

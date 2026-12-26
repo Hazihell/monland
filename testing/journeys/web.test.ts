@@ -426,6 +426,344 @@ test.concurrent("with only what waits on the owner shown, a double click ticks o
   await k.kill();
 });
 
+test.concurrent("on a phone the owner opens a spec that waits on them, approves it, reads what its check found, says yes to a changed line and finds the older wording, and the mon is told each yes", async () => {
+  const k = await Monland.up();
+  const url = "/api/mons/" + k.mon + "/todo";
+  const change = (item: object) => k.api("POST", url, { action: "update", items: [{ id: 1, ...item }] });
+  await k.api("POST", url, { action: "add", items: [{ text: "Sign in on the phone", state: "doing", spec: { lines: ["Open fills the screen.", "Text goes only into the field tapped, never another.", "Close closes it."], not: "speed" } }, { text: "Write the notes" }] });
+  const page = await phone(k, true);
+  await page.goto(k.url + "/waiting");
+  const card = page.getByRole("article", { name: "Sign in on the phone" });
+  await card.getByText("Waiting for your yes").waitFor();
+  expect(await card.getByRole("button", { name: "Done" }).count()).toBe(0);
+  await card.getByRole("link", { name: "Open" }).tap();
+  expect(new URL(page.url()).pathname).toBe("/m/" + k.mon + "/todo/1");
+  await page.getByText("3 lines").waitFor();
+  await page.getByText("Not part of it: speed").waitFor();
+  await page.getByRole("button", { name: "Approve" }).tap();
+  await page.getByText("Not checked yet.").waitFor();
+  await page.getByText("0 of 3").waitFor();
+  expect(await page.getByRole("button", { name: "Approve" }).count()).toBe(0);
+  await until("the mon told", async () => await said(k, "I approve the spec, go ahead: [Todo 1: Sign in on the phone]") === 1);
+
+  await change({ results: [{ line: 1, result: "done", proof: "It did." }, { line: 2, result: "different", proof: "Letters went to another field." }, { line: 3, result: "missing", proof: "It stayed open." }], asks: [{ line: 2, text: "Text goes only into the field tapped or the page moved to.", why: "Codes move by themselves." }] });
+  await page.getByText("1 missing, 1 different. Checked").waitFor();
+  await page.getByRole("button", { name: "Line 3: Missing", expanded: true }).waitFor();
+  expect(await page.getByText("It did.").count()).toBe(0);
+  await page.getByRole("button", { name: "Line 1: Done", expanded: false }).tap();
+  await page.getByText("It did.").waitFor();
+  const asked = page.getByRole("group", { name: "Monland asks to change line 2" });
+  expect(await asked.locator("ins").allTextContents()).toEqual(["or the page moved to"]);
+  expect(await asked.locator("del").allTextContents()).toEqual([", never another"]);
+  await asked.getByRole("button", { name: "Read it" }).tap();
+  await asked.getByRole("button", { name: "Yes, change it" }).tap();
+  await asked.waitFor({ state: "detached" });
+  await page.getByText("Text goes only into the field tapped or the page moved to.").waitFor();
+  await until("the mon told", async () => await said(k, "Yes, change line 2 of") === 1);
+  await page.getByRole("button", { name: /^Version 1/ }).tap();
+  const older = page.getByRole("dialog", { name: "Version 1" });
+  await older.getByText("What changed: line 2").waitFor();
+  expect(await older.getByRole("listitem").allTextContents()).toEqual(["1Open fills the screen.", "2Text goes only into the field tapped, never another.", "3Close closes it."]);
+  await older.getByRole("button", { name: "Close" }).tap();
+
+  await page.goto(k.url + "/m/" + k.mon + "/todo");
+  await page.getByText("1 of 3").waitFor();
+  await page.getByText("Write the notes", { exact: true }).tap();
+  await page.getByRole("dialog", { name: "Edit the item" }).waitFor();
+  await k.kill();
+});
+
+test.concurrent("a spec written anew while the owner reads it, or taken off and put back, is approved only once they read it again, one of a done item not at all", async () => {
+  const k = await Monland.up();
+  const url = "/api/mons/" + k.mon + "/todo";
+  const change = (item: object) => k.api("POST", url, { action: "update", items: [{ id: 1, ...item }] });
+  await k.api("POST", url, { action: "add", items: [{ text: "Sign in", spec: { lines: ["It is free."] } }] });
+  const page = await phone(k, true);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto(k.url + "/m/" + k.mon + "/todo/1");
+  await page.getByRole("button", { name: "Approve" }).waitFor();
+  await change({ spec: { lines: ["It costs 5 euro."] } });
+  await page.getByText("The spec changed while you had it open.").waitFor();
+  expect(await page.getByRole("button", { name: "Approve" }).count()).toBe(0);
+  await page.getByRole("button", { name: "Read it again" }).click();
+  await page.getByRole("button", { name: "Ask for a change" }).click();
+  await page.getByRole("button", { name: "Remove todo 1" }).waitFor();
+  expect(new URL(page.url()).pathname).toBe("/m/" + k.mon);
+  await page.goBack();
+  await page.getByRole("button", { name: "Approve" }).waitFor();
+  await change({ spec: null });
+  await page.getByRole("button", { name: "Approve" }).waitFor({ state: "detached" });
+  await change({ spec: { lines: ["It costs 9 euro."] } });
+  await page.getByRole("button", { name: "Read it again" }).click();
+  await page.getByRole("checkbox", { name: "Waiting: Sign in" }).click();
+  await page.getByText("Not approved.").waitFor();
+  expect(await page.getByRole("button", { name: "Approve" }).count()).toBe(0);
+  await page.getByRole("checkbox", { name: "Done: Sign in" }).click();
+  await page.getByRole("button", { name: "Approve" }).click();
+  await page.getByText("Not checked yet.").waitFor();
+  await k.kill();
+});
+
+test.concurrent("a spec's line shows every character it holds", async () => {
+  const k = await Monland.up();
+  const line = 'It never deletes a file.[](https://x.example "Except on Fridays.") &#8238;01&#8236;';
+  await k.api("POST", "/api/mons/" + k.mon + "/todo", { action: "add", items: [{ text: "Sign in", spec: { lines: [line] } }] });
+  const page = await phone(k, true);
+  await page.goto(k.url + "/m/" + k.mon + "/todo/1");
+  await page.getByText(line, { exact: true }).waitFor();
+  await k.kill();
+});
+
+test.concurrent("with the server away the app still opens a mon's todo list and an item's page, as they were last seen", async () => {
+  const k = await Monland.up();
+  await k.api("POST", "/api/mons/" + k.mon + "/todo", { action: "add", items: [{ text: "Sign in", spec: { lines: ["It is free."] } }] });
+  const page = await phone(k, true);
+  const list = k.url + "/m/" + k.mon + "/todo";
+  await page.goto(list + "/1");
+  await page.getByText("It is free.").waitFor();
+  await page.evaluate(() => navigator.serviceWorker.ready.then(() => undefined));
+  await page.waitForFunction(() => navigator.serviceWorker.controller !== null);
+  await page.reload();
+  await page.getByText("It is free.").waitFor();
+  await until("the page's copy kept", () => page.evaluate(() => Object.keys(localStorage).some((key) => localStorage.getItem(key)?.includes("It is free.") === true)));
+  await k.kill();
+  await page.goto(list);
+  await page.getByText("Sign in").waitFor();
+  await page.goto(list + "/1");
+  await page.getByText("It is free.").waitFor();
+});
+
+async function sleeps(button: Locator, move: () => Promise<unknown>): Promise<boolean> {
+  await button.click({ trial: true });
+  await button.evaluate((el) => {
+    delete el.dataset.slept;
+    new MutationObserver(() => el.hasAttribute("data-disabled") && (el.dataset.slept = "")).observe(el, { attributeFilter: ["data-disabled"] });
+  });
+  await move();
+  return await button.evaluate(async (el) => {
+    for (const end = Date.now() + 1000; Date.now() < end && !("slept" in el.dataset);) {
+      await new Promise(requestAnimationFrame);
+    }
+    return "slept" in el.dataset;
+  });
+}
+
+test.concurrent("the buttons under a change to a line take no press as something else on the page moves them, then do again, and stay awake as what is under them grows", async () => {
+  const k = await Monland.up();
+  const url = "/api/mons/" + k.mon + "/todo";
+  const kept = await fetch(k.url + "/api/media?mon=" + k.mon + "&name=late.svg", { method: "POST", headers: { cookie: k.cookie }, body: '<svg xmlns="http://www.w3.org/2000/svg" width="300" height="300"/>' });
+  const picture = String(get(await kept.json(), "url"));
+  const note = "![drawing](" + picture + ")\n\n" + "A long note. ".repeat(40);
+  await k.api("POST", url, { action: "add", items: [{ text: "Sign in", note, spec: { lines: ["It is free.", "It is fast."] } }] });
+  const page = await phone(k, true);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto(k.url + "/m/" + k.mon + "/todo/1");
+  await page.getByRole("button", { name: "Approve" }).click();
+  await page.getByText("Not checked yet.").waitFor();
+  await k.api("POST", url, { action: "update", items: [{ id: 1, results: [{ line: 2, result: "done", proof: "It took 1 s." }], asks: [{ line: 1, text: "It costs nothing.", why: "Clearer." }] }] });
+  const held = Promise.withResolvers<undefined>();
+  await page.route("**" + picture, (route) => held.promise.then(() => route.continue()));
+  await page.reload({ waitUntil: "commit" });
+  const yes = page.getByRole("button", { name: "Yes, change it" });
+  const at = () => yes.evaluate((el) => [el.getBoundingClientRect().left, el.getBoundingClientRect().top].join());
+  const moved = async (move: () => unknown) => {
+    const from = await at();
+    await move();
+    await until("the buttons moved", async () => await at() !== from);
+  };
+
+  expect(await sleeps(yes, () => moved(() => held.resolve(undefined)))).toBe(true);
+  expect(await sleeps(yes, () => moved(() => page.setViewportSize({ width: 1340, height: 900 })))).toBe(true);
+  expect(await sleeps(yes, () => moved(() => yes.evaluate((el) => {
+    const parts = el.closest(".scroll")?.firstElementChild?.children;
+    const [text, last] = [parts?.item(1), parts?.item(parts.length - 1)];
+    text instanceof HTMLElement && (text.style.paddingTop = "80px");
+    last instanceof HTMLElement && (last.style.marginTop = "-80px");
+  })))).toBe(true);
+  expect(await sleeps(yes, async () => {
+    await page.getByRole("button", { name: "Line 2: Done" }).click();
+    await page.getByText("It took 1 s.").waitFor();
+  })).toBe(false);
+  await page.mouse.move(700, 500);
+  expect(await sleeps(yes, () => moved(() => page.mouse.wheel(0, 60)))).toBe(false);
+  expect(await sleeps(yes, () => moved(() => k.api("POST", url, { action: "update", items: [{ id: 1, note: null }] })))).toBe(true);
+  await yes.click();
+  await page.getByText("It costs nothing.", { exact: true }).waitFor();
+  await k.kill();
+});
+
+// an item with 16 lines approved and a change asked to the first two, on a page
+// of this width whose yeses go nowhere: sent counts them
+async function two_asked(width: number, note = "") {
+  const k = await Monland.up();
+  const url = "/api/mons/" + k.mon + "/todo";
+  await k.api("POST", url, { action: "add", items: [{ text: "Sign in", ...(note === "" ? {} : { note }), spec: { lines: Array.from({ length: 16 }, (_, n) => "It has part " + n + ".") } }] });
+  const page = await phone(k, true);
+  await page.setViewportSize({ width, height: 844 });
+  await page.goto(k.url + "/m/" + k.mon + "/todo/1");
+  await page.getByRole("button", { name: "Approve" }).click();
+  await page.getByText("Not checked yet.").waitFor();
+  await k.api("POST", url, { action: "update", items: [{ id: 1, asks: [1, 2].map((line) => ({ line, text: "It costs " + line + " euro.", why: "Clearer." })) }] });
+  await page.reload();
+  let sent = 0;
+  await page.route("**/todo/answer", (route) => {
+    sent += 1;
+    return route.abort();
+  });
+  const yes = page.getByRole("button", { name: "Yes, change it" });
+  const at = async (what: Locator) => {
+    const box = await what.boundingBox();
+    return box === null ? { x: 0, y: 0 } : { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+  };
+  const press = (x: number, y: number) => (width < 1000 ? page.touchscreen.tap(x, y) : page.mouse.click(x, y));
+  const scroll = (by: number) => page.locator(".page .scroll").evaluate((el, d) => el.scrollBy(0, d), by);
+  return { k, page, yes, at, press, scroll, sent: () => sent };
+}
+
+for (const width of [390, 1440]) {
+  test.concurrent("a second press on the notice that goes to a change to a line gives it no yes, at " + width + " px", async () => {
+    const { k, page, yes, at, press, scroll, sent } = await two_asked(width, "A long note. ".repeat(width < 1000 ? 40 : 150));
+    const first = yes.first();
+    const notice = page.getByRole("button", { name: "Monland asks for 2 changes" });
+    await notice.click();
+    const goal = await at(first);
+    await first.click({ trial: true });
+    await scroll(-1000);
+    await scroll((await at(notice)).y - goal.y);
+    expect((await at(notice)).y).toBeCloseTo(goal.y, 0);
+    await press(goal.x, goal.y);
+    await Bun.sleep(200);
+    expect((await at(first)).y).toBeCloseTo(goal.y, 0);
+    await press(goal.x, goal.y);
+    await first.click({ trial: true });
+    expect(sent()).toBe(0);
+    await first.click();
+    await until("a yes that counts", () => sent() === 1);
+    await k.kill();
+  });
+
+  test.concurrent("a second press on the X of a message over a change's yes, or one as the message goes by itself, gives no yes, at " + width + " px", async () => {
+    const { k, page, yes, at, press, scroll, sent } = await two_asked(width, "A long note. ".repeat(width < 1000 ? 40 : 150));
+    const [first, second] = [yes.first(), yes.nth(1)];
+    const message = page.getByText("Can't reach the server.");
+    const under_x = async () => {
+      await second.click();
+      // a message stays for as long as the pointer is on it
+      await page.mouse.move(0, 0);
+      await until("the message in its place", () => page.locator("[data-slot=toast]").evaluate((el) => el.getAnimations().length === 0));
+      const x = await at(page.locator("[data-slot=toast-close]"));
+      await scroll((await at(first)).y - x.y);
+      return x;
+    };
+    const x = await under_x();
+    await press(x.x, x.y);
+    await Bun.sleep(250);
+    await press(x.x, x.y);
+    await Bun.sleep(200);
+    expect(sent()).toBe(1);
+    await message.waitFor({ state: "detached" });
+
+    const then = await under_x();
+    await message.waitFor({ state: "detached" });
+    await press(then.x, then.y);
+    await Bun.sleep(200);
+    expect(sent()).toBe(2);
+    await first.click();
+    await until("a yes that counts", () => sent() === 3);
+    await k.kill();
+  });
+
+  test.concurrent("a press on a change's yes that a picture above has just moved, before the page shows it, gives no yes, at " + width + " px", async () => {
+    const { k, page, yes, sent } = await two_asked(width);
+    const kept = await fetch(k.url + "/api/media?mon=" + k.mon + "&name=late.svg", { method: "POST", headers: { cookie: k.cookie }, body: '<svg xmlns="http://www.w3.org/2000/svg" width="300" height="300"/>' });
+    await k.api("POST", "/api/mons/" + k.mon + "/todo", { action: "update", items: [{ id: 1, note: "![drawing](" + String(get(await kept.json(), "url")) + ")" }] });
+    const picture = page.getByRole("img", { name: "drawing" });
+    await until("the picture", () => picture.evaluate((el) => el.clientHeight > 200));
+    await picture.evaluate((el) => { el.style.height = "0"; });
+    await until("no picture", () => picture.evaluate((el) => el.clientHeight === 0));
+    await yes.first().click({ trial: true });
+    expect(await yes.first().evaluate((el) => {
+      el.closest(".scroll")?.scrollTo(0, 0);
+      const from = el.getBoundingClientRect().top;
+      document.querySelector<HTMLElement>("img[alt=drawing]")?.style.removeProperty("height");
+      const moved = el.getBoundingClientRect().top - from;
+      const awake = !el.hasAttribute("data-disabled");
+      el instanceof HTMLElement && el.click();
+      return [moved > 200, awake];
+    })).toEqual([true, true]);
+    await yes.first().click({ trial: true });
+    expect(sent()).toBe(0);
+    await yes.first().click();
+    await until("a yes that counts", () => sent() === 1);
+    await k.kill();
+  });
+}
+
+test.concurrent("a second press on the editor's Save, or the press that skips the first visit's intro, approves no spec under it", async () => {
+  const k = await Monland.up();
+  await k.api("POST", "/api/mons/" + k.mon + "/todo", { action: "add", items: [{ text: "Sign in", spec: { lines: ["It is free."] } }] });
+  const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+  await ctx.addCookies([{ name: "monland", value: k.cookie.slice("monland=".length), url: k.url }]);
+  const page = await ctx.newPage();
+  let sent = 0;
+  await page.route("**/todo/answer", (route) => {
+    sent += 1;
+    return route.abort();
+  });
+  await page.goto(k.url + "/m/" + k.mon + "/todo/1");
+  const approve = page.getByRole("button", { name: "Approve" });
+  await approve.waitFor();
+  const box = async (what: Locator) => {
+    const { x, y, width, height } = await what.boundingBox() ?? { x: 0, y: 0, width: 0, height: 0 };
+    return { left: x, top: y, right: x + width, bottom: y + height };
+  };
+  const under = await box(approve);
+  await Bun.sleep(800);
+  await page.touchscreen.tap((under.left + under.right) / 2, (under.top + under.bottom) / 2);
+  await page.locator(".intro").waitFor({ state: "detached" });
+  await approve.click({ trial: true });
+  expect(sent).toBe(0);
+
+  await page.getByRole("button", { name: "Edit the text" }).tap();
+  const save = page.getByRole("button", { name: "Save" });
+  await save.click({ trial: true });
+  const over = await box(save);
+  const [x, y] = [(Math.max(over.left, under.left) + Math.min(over.right, under.right)) / 2, (Math.max(over.top, under.top) + Math.min(over.bottom, under.bottom)) / 2];
+  expect([y > over.top && y < over.bottom, y > under.top && y < under.bottom]).toEqual([true, true]);
+  await page.touchscreen.tap(x, y);
+  await Bun.sleep(300);
+  await page.touchscreen.tap(x, y);
+  await save.waitFor({ state: "detached" });
+  await approve.click({ trial: true });
+  expect(sent).toBe(0);
+  await page.touchscreen.tap(x, y);
+  await until("a yes that counts", () => sent === 1);
+  await k.kill();
+});
+
+test.concurrent("a change to a line swapped for another while the owner is at its buttons takes their yes only once they read it", async () => {
+  const k = await Monland.up();
+  const url = "/api/mons/" + k.mon + "/todo";
+  const page = await phone(k, true);
+  await k.api("POST", url, { action: "add", items: [{ text: "Sign in", spec: { lines: ["It is free."] } }] });
+  await page.goto(k.url + "/m/" + k.mon + "/todo/1");
+  await page.getByRole("button", { name: "Approve" }).tap();
+  await page.getByText("Not checked yet.").waitFor();
+
+  const ask = (text: string) => k.api("POST", url, { action: "update", items: [{ id: 1, asks: [{ line: 1, text, why: "Clearer." }] }] });
+  await ask("It costs 8 euro.");
+  await page.reload();
+  const yes = page.getByRole("button", { name: "Yes, change it" });
+  await yes.waitFor();
+  await ask("It costs 99 euro.");
+  await page.getByText("This came while you had the page open.").waitFor();
+  expect(await yes.count()).toBe(0);
+  await page.getByRole("button", { name: "Read it" }).tap();
+  await yes.tap();
+  await page.getByText("It costs 99 euro.").waitFor();
+  await k.kill();
+});
+
 test.concurrent("the owner keeps their place in a mon's todo list as it ticks and adds items, taps what waits on them done, adds an item and taps away from the list, and finds the done ones folded next time", async () => {
   const k = await Monland.up();
   const t = tag();

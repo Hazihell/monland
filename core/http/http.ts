@@ -108,10 +108,22 @@ export function serve(port: number, tools: Tools, routes: Route[], links: Links)
   }, PING / 2);
 }
 
-// a browser sends the cookie to every port of a host, and not every one says sec-fetch-site as it opens a socket
-function other_port(req: Request): boolean {
-  const [from, host] = [URL.parse(req.headers.get("origin") ?? ""), req.headers.get("host") ?? ""];
-  return from !== null && from.host !== host && from.hostname === URL.parse("http://" + host)?.hostname;
+// a site as SameSite=Lax sees it, or wider: an address, or a name's last two parts
+function site(name: string): string {
+  return /^[\d.]+$|\]$/.test(name) ? name : name.split(".").slice(-2).join(".");
+}
+
+// a browser sends the cookie from every port of a host and every name of its
+// site too, and may not say sec-fetch-site: some don't as they open a socket,
+// none to a plain http address; a page that hides its origin says "null"
+function other_page(req: Request): boolean {
+  const origin = req.headers.get("origin");
+  if (origin === null || req.headers.has("sec-fetch-site")) {
+    return false;
+  }
+  const from = URL.parse(origin);
+  const own = from === null ? null : URL.parse(from.protocol + "//" + (req.headers.get("host") ?? ""));
+  return origin === "null" || (from !== null && own !== null && from.host !== own.host && site(from.hostname) === site(own.hostname));
 }
 
 async function http(req: Request, server: Bun.Server<Sock["data"]>, tools: Tools, routes: Route[], links: Links): Promise<Response | undefined> {
@@ -119,6 +131,9 @@ async function http(req: Request, server: Bun.Server<Sock["data"]>, tools: Tools
   const away = /^(cross|same)-site$/.test(req.headers.get("sec-fetch-site") ?? "");
   if (away && (req.method !== "GET" || p.startsWith("/api/") || p === "/ws")) {
     return new Response("not from another site", { status: 403 });
+  }
+  if ((req.method !== "GET" || p === "/ws") && other_page(req)) {
+    return new Response("not from another page", { status: 403 });
   }
   try {
     const own = await Owner.http(req);
@@ -136,9 +151,6 @@ async function http(req: Request, server: Bun.Server<Sock["data"]>, tools: Tools
       return new Response("sign in first", { status: 401 });
     }
     if (p === "/ws") {
-      if (other_port(req)) {
-        return new Response("not from another port", { status: 403 });
-      }
       const q    = new URL(req.url).searchParams;
       const link = { login: Owner.login_of(req), wire: q.get("wire") };
       const host = q.get("device");

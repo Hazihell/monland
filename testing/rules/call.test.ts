@@ -14,5 +14,6 @@ test("a todo call reads in one line as what it changes: the items added by their
   expect([add.name, call_gist(add)]).toEqual(["todo", "add Cut the branch · Write the changelog"]);
   expect(call_gist(call_parse("todo " + JSON.stringify({ action: "update", items: [{ id: 1, state: "done" }, { id: 2, state: "doing", text: "Write it", topic: "" }] })))).toBe("update 1 done, 2 doing \"Write it\" topic \"\"");
   expect(call_gist(call_parse("todo " + JSON.stringify({ action: "move", id: 3, to: 1 })))).toBe("move 3 to 1");
+  expect(call_gist(call_parse("todo " + JSON.stringify({ action: "update", items: [{ id: 4, asks: [{ line: 1 }], results: [{ line: 1 }, { line: 2 }] }] })))).toBe("update 4 1 asked change 2 results");
   expect(call_gist(call_parse("todo " + JSON.stringify({ action: "remove", ids: [4, 5] })))).toBe("remove 4, 5");
 });

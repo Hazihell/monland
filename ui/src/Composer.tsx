@@ -15,7 +15,8 @@ import {
 } from "./kit/kit.ts";
 import { act, holds, note, useMonland, voice } from "./monland.ts";
 import { useGone, useLeaving } from "./leaving.ts";
-import { answer_taken, ref_drop, ref_md, refs_clear, useAnswer, useRefs } from "./refs.ts";
+import { answer_taken, ref_drop, refs_clear, useAnswer, useRefs } from "./refs.ts";
+import { ref_md } from "../../lib/ref.ts";
 import { viewer_open } from "./Viewer.tsx";
 
 // on a phone Enter is a new line: its keyboard has no Shift+Enter

@@ -30,7 +30,7 @@ const NO_TIMERS: StoredTimer[] = [];
 
 // the client holds one mon at a time: its jobs, timers and context are
 // known only while it is that one
-function useHeld(mon: string): boolean {
+export function useHeld(mon: string): boolean {
   return useMonland((s) => s.mon === mon && s.loaded);
 }
 
@@ -47,7 +47,7 @@ export function useContext(mon: string): number | null {
   return useMonland((s) => (s.mon === mon && s.talk?.meter ? View.conversation_percent(s.talk.meter) : null));
 }
 
-function Loading(): ReactNode {
+export function Loading(): ReactNode {
   return <Spinner className="mx-5.5 my-2 text-muted-foreground" />;
 }
 
