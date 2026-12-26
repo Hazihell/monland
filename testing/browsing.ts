@@ -255,6 +255,7 @@ export function pages() {
         case "/hangs": return PAGE("Hangs", "<h1>Half of it</h1><button onclick=\"this.textContent='All of it'\">The other half</button><img src=/never>");
         case "/never": return await new Promise<Response>(() => {});
         case "/offer": return PAGE("Offer", "<h1>Lamps</h1><button>Sort</button><div role=dialog aria-modal=true aria-label='Our new app' style='position:fixed;right:0;bottom:0'><button onclick='this.parentNode.remove()'>Close</button></div>");
+        case "/place": return PAGE("Place", "<div id=tip><p>Say where you are</p><button onclick=\"tip.remove();setTimeout(()=>document.body.insertAdjacentHTML('beforeend','<div role=dialog>Choose your city</div>'),400)\">Choose a place</button><button onclick='tip.remove()'>Not now</button></div><h1>Lamps</h1>");
         case "/nothing": return PAGE("", "");
         case "/store": return PAGE("Store", STORE);
         case "/lamps":

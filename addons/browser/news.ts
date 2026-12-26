@@ -67,6 +67,11 @@ function still(shown: Shown | null): string | undefined {
   return shown?.text.replace(CLOCK, "");
 }
 
+function only_lost(before: Shown | null, now: Shown | null): boolean {
+  const [had, has] = [before, now].map((shown) => lines_of(still(shown) ?? ""));
+  return has.length < had.length && not_in(had, has).length === 0;
+}
+
 export function state(shown: Shown): string[] {
   return shown.blank ? ["The page shows nothing yet."] : [];
 }
@@ -83,7 +88,7 @@ export async function after(owner: Owner, before: Shown | null, wait: number): P
     now = next;
     const took = Date.now() - began;
     const blank_for = before === null && now !== null ? Date.now() - now.seen.came_at : took;
-    const [left, moved] = [now?.top !== before?.top, still(now) !== still(before)];
+    const [left, moved] = [now?.top !== before?.top, still(now) !== still(before) && !only_lost(before, now)];
     const drawn = now !== null && !now.blank && (waited_for(now.seen, began) || Date.now() - since > STANDS_MS);
     const there = blank_for > (now !== null && now.seen.status >= 400 ? STANDS_MS : COMES_MS) || drawn;
     const calm_since_answer = now !== null && now.at - asked >= CALM_MS;

@@ -2552,6 +2552,15 @@ test.concurrent("what is new on a page is what it is about first, once it is the
   expect(text.indexOf("Lamp 3")).toBeLessThan(text.indexOf("Department 1"));
 }, 30000);
 
+test.concurrent("a click that first takes text away is answered with what is drawn next, and one that only closes something says so", async () => {
+  const site = pages();
+  await using b = await Browser.up();
+  await b.call("open", { url: site.at + "/place" });
+  expect((await b.call("click", { on: "Choose a place" })).text).toContain("Choose your city");
+  await b.call("open", { url: site.at + "/place" });
+  expect((await b.call("click", { on: "Not now" })).text).toContain("Nothing new is on the page, and 3 lines of its text are gone.");
+});
+
 test.concurrent("a field goes by the hint in it too, and a match inside a block is given without the block", async () => {
   const site = pages();
   await using b = await Browser.up();
