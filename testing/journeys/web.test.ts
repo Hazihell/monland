@@ -1297,24 +1297,22 @@ test.concurrent("a reader back at the chat's end, by a notch, by their own messa
 
   const draft = page.getByRole("textbox", { name: /^Message/ });
   const slow = tag();
-  // grows about as fast as a real model writes
-  await fake.next(slow, { what: "reply", text: "o ".repeat(1200) + slow + " told" });
+  // the second part is four lines: past where they stood, short of the room the draft leaves
+  await fake.next(slow, { what: "reply", text: ["o ".repeat(300) + "Low water. ", ("o".repeat(30) + " ").repeat(3) + "High water. ", "o ".repeat(300) + slow + " told"] });
+  await draft.fill("a\nb\nc\nd\ne\nf");
   await k.tell(slow);
-  await page.getByText("o o o o").waitFor();
-  // on a busy computer more may come than the draft going makes room for, at once or before the app takes them for back
-  await until("the end came up to them", async () => {
-    await draft.fill("a\nb\nc\nd\ne\nf");
-    await page.mouse.wheel(0, 5000);
-    await until("the end", async () => await off() === 0);
-    await page.mouse.wheel(0, -40);
-    await until("a little up", async () => await off() > 30);
-    await draft.fill("");
-    const met = await off() === 0;
-    await Bun.sleep(300);
-    return met && await off() === 0 && !(await page.getByText(slow + " told").isVisible());
-  });
+  await page.getByText("Low water.").waitFor();
+  await until("the end", async () => await off() === 0);
+  await notch(-40, 40);
+  await draft.fill("");
+  await until("the end came up to them", async () => await off() === 0);
+  await fake.release(slow);
+  await page.getByText("High water.").waitFor();
+  // on the page's clock, so after the app's own wait however busy the computer is
+  await page.evaluate(() => new Promise((r) => setTimeout(r, 300)));
+  await fake.release(slow);
   await page.getByText(slow + " told").waitFor();
-  expect(await off()).toBe(0);
+  await until("the end is followed", async () => await off() === 0);
   await page.getByRole("button", { name: "Stop", exact: true }).waitFor({ state: "detached" });
 
   const over = await thinks();

@@ -80,6 +80,10 @@ export const fake = {
   async next(match: string, order: Order): Promise<void> {
     await fetch(CONTROL + "/queue", { method: "POST", body: JSON.stringify({ ...order, match }) });
   },
+  // the next part of the reply to the call whose newest message has match
+  async release(match: string): Promise<void> {
+    await fetch(CONTROL + "/release?match=" + encodeURIComponent(match));
+  },
   // the requests whose newest message (a connector's: its tool call) has
   // match, with the first 120 characters of it, the tools offered and the
   // credential sent; model "" for a connector's
