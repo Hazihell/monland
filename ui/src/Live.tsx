@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type FocusEvent, type KeyboardEvent, type PointerEvent, type ReactNode, type RefObject } from "react";
+import { useEffect, useRef, useState, type CSSProperties, type FocusEvent, type KeyboardEvent, type PointerEvent, type ReactNode, type RefObject } from "react";
 import { cn } from "cn";
 import { text_of } from "../../lib/json.ts";
 import { post } from "../../lib/post.ts";
@@ -16,6 +16,7 @@ type Finger = { x: number; y: number; on: string; at: { x: number; y: number }; 
 const SLOP = 8;
 const WHEEL_LINE = 16;
 const TALL = 0.6;
+const NOTE_ROOM = 64;
 const MOST = 500;
 const AGAIN_MS = 1000;
 const UNASKED_MS = 200;
@@ -299,6 +300,20 @@ function spot_of(el: Element | null): string | null {
   return el?.getAttribute("data-spot") ?? null;
 }
 
+// null: no room for it over a picture this short, so it goes under it
+function beside(spot: Spot | undefined, height: number): CSSProperties | null {
+  if (spot === undefined) {
+    return { top: "0.5rem" };
+  }
+  if ((1 - spot.y - spot.h) * height >= NOTE_ROOM) {
+    return { top: "calc(" + (spot.y + spot.h) * 100 + "% + 0.5rem)" };
+  }
+  if (spot.y * height >= NOTE_ROOM) {
+    return { bottom: "calc(" + (1 - spot.y) * 100 + "% + 0.5rem)" };
+  }
+  return spot.h * height >= 3 * NOTE_ROOM ? { top: "0.5rem" } : null;
+}
+
 export function Live({ at, title, block, sent }: { at: string; title: string; block: Block; sent: RefObject<Promise<boolean>> }): ReactNode {
   const [box, setBox] = useState<HTMLDivElement | null>(null);
   const { frame, lost } = useFrame(at, useSeen(box));
@@ -339,6 +354,10 @@ export function Live({ at, title, block, sent }: { at: string; title: string; bl
   }, [focused, block.run]);
   const spots = keyboard_at === null || block.spots.some((s) => s.key === keyboard_at.key) ? block.spots : [keyboard_at, ...block.spots];
   const next = block.spots.find((s) => s.key === page_at);
+  const ringed = keyboard_at === null ? undefined : next;
+  const says = late ? "Waiting… What you typed is kept." : lost ? "The picture doesn't come. Trying again…" : block.note;
+  const place_of_note = beside(ringed, box?.clientHeight ?? block.height);
+  const told = says === undefined ? null : <p role="status" className={cn("pointer-events-none mx-auto w-fit rounded-md bg-background/90 px-2 py-1 text-center text-sm shadow-sm", place_of_note !== null && "absolute inset-x-2")} style={place_of_note ?? undefined}>{says}</p>;
 
   const went = (ev: FocusEvent) => {
     first_focus.current = Math.min(first_focus.current, Date.now());
@@ -510,12 +529,13 @@ export function Live({ at, title, block, sent }: { at: string; title: string; bl
             unasked={() => Date.now() < first_focus.current + UNASKED_MS}
             data-spot={s.key}
             aria-label={s.label}
-            className={cn("absolute h-auto min-w-0 rounded-md border-0 bg-transparent p-0 text-transparent caret-transparent shadow-none selection:bg-transparent selection:text-transparent focus-visible:ring-0 dark:bg-transparent", keyboard_at !== null && s.key === next?.key && "ring-2 ring-act focus-visible:ring-2 focus-visible:ring-act", !block.spots.includes(s) && "pointer-events-none")}
+            className={cn("absolute h-auto min-w-0 rounded-md border-0 bg-transparent p-0 text-transparent caret-transparent shadow-none selection:bg-transparent selection:text-transparent focus-visible:ring-0 dark:bg-transparent", s === ringed && ["ring-2 focus-visible:ring-2", block.note === undefined ? "ring-act focus-visible:ring-act" : "ring-destructive focus-visible:ring-destructive"], !block.spots.includes(s) && "pointer-events-none")}
             style={{ left: s.x * 100 + "%", top: s.y * 100 + "%", width: s.w * 100 + "%", height: s.h * 100 + "%" }}
           />
         ))}
-        {late || lost ? <p role="status" className="pointer-events-none absolute inset-x-2 top-2 mx-auto w-fit rounded-md bg-background/90 px-2 py-1 text-center text-sm shadow-sm">{late ? "Waiting… What you typed is kept." : "The picture doesn't come. Trying again…"}</p> : null}
+        {place_of_note === null ? null : told}
       </div>
+      {place_of_note === null ? told : null}
       {takes("text") && block.spots.length === 0 ? (
         <label className="grid gap-1.5 text-sm text-muted-foreground">
           Type into the picture

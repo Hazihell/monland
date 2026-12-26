@@ -148,7 +148,7 @@ function injected(): World {
     while (at?.shadowRoot?.activeElement) {
       at = at.shadowRoot.activeElement;
     }
-    return at === document.documentElement || (at === document.body && !document.body.isContentEditable) ? null : at;
+    return at === null || at === document.documentElement || (at === document.body && !document.body.isContentEditable) ? null : at;
   };
   const kind_of = (el: Element): string => (el instanceof HTMLInputElement ? el.type : "text");
   const covered = (el: Element): boolean => {
@@ -266,7 +266,7 @@ function injected(): World {
     while (at !== null && !(els.every((el) => holds(at as Element, el)) && (at === form || at.querySelector(PRESS) !== null))) {
       at = up(at);
     }
-    return at ?? document.body;
+    return at ?? document.body ?? document.documentElement;
   };
   const words_in = (outer: Element): string => {
     const texts = document.createTreeWalker(outer, NodeFilter.SHOW_TEXT);

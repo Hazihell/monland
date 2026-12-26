@@ -275,6 +275,16 @@ export function pages() {
           did.push("slow");
           await Bun.sleep(1500);
           return PAGE("Slow", "<h1>At last</h1>");
+        case "/opens-late": return PAGE("Shop", "<button onclick=\"open('/late','w','width=500,height=600')\">Go on with your Example account</button>");
+        case "/late": return new Response(new ReadableStream<string>({
+          start: async (to) => {
+            to.enqueue("<!doctype html><html><head><title>Late</title>");
+            await Bun.sleep(700);
+            to.enqueue("</head><body><label>Email<input oninput=\"fetch('/did?tap='+value)\"></label></body></html>");
+            to.close();
+          },
+        }), { headers: { "content-type": "text/html; charset=utf-8" } });
+        case "/bodiless": return PAGE("Bodiless", "<script>onload=()=>{const all=document.createElement('div');all.innerHTML=\"<label>Password<input type=password oninput=\\\"fetch('/did?tap='+value)\\\"></label>\";document.body.remove();document.documentElement.append(all)}</script>");
         case "/told": return PAGE("Told", "<h1>You wrote " + Bun.escapeHTML(decodeURIComponent(url.search.slice(1))) + "</h1>");
         case "/demo": return PAGE("Demo", "<form><label>Password<input type=password value=demo></label><button>Go on</button></form>");
         case "/heavy": return PAGE("Heavy", HEAVY);

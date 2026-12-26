@@ -463,12 +463,12 @@ export class Hand {
     const card: Card = {
       key: this.key, title: masked((this.until === "control" ? "You have " : kind === undefined ? "Needs you on " : TITLES[kind]) + site).slice(0, 200), waits: this.until !== "control", folded: false,
       blocks: [
-        { $: "text", text: masked(this.why) + (this.again ? "\n\nThe page was opened again, so what was typed before is gone." : "") + (this.run.lost && spots.length > 0 ? "\n\nWhat you type now goes nowhere. Choose a field to go on." : "") },
+        { $: "text", text: masked(this.why) + (this.again ? "\n\nThe page was opened again, so what was typed before is gone." : "") },
         ...(this.question === null ? [] : [
           { $: "text" as const, text: "The page " + (this.question.alert ? "says: " : "asks: ") + this.question.message },
           { $: "buttons" as const, buttons: this.question.alert ? [{ action: "yes", label: "OK", look: "plain" as const }] : [{ action: "yes", label: "Yes", look: "plain" as const }, { action: "no", label: "No", look: "plain" as const }] },
         ]),
-        { $: "live", width: region.w, height: region.h, takes: ["tap", "drag", "scroll", ...(kind === "captcha" && spots.length === 0 && !this.full ? [] : ["text" as const, "key" as const])], spots, ...(this.run_seen === undefined ? {} : { run: this.run_seen }) },
+        { $: "live", width: region.w, height: region.h, takes: ["tap", "drag", "scroll", ...(kind === "captcha" && spots.length === 0 && !this.full ? [] : ["text" as const, "key" as const])], spots, ...(this.run_seen === undefined ? {} : { run: this.run_seen }), ...(this.run.lost && spots.length > 0 ? { note: "What you type now goes nowhere. Choose a field to go on." } : {}) },
         { $: "buttons", buttons: [
           ...(can_save || this.save ? [{ action: "save", label: this.save ? "Password will be saved" : "Save password", look: "plain" as const }] : []),
           ...(this.whole() ? [] : [{ action: "full", label: this.full ? "Show only this part" : "Open full page", look: "plain" as const }]),

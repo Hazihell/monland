@@ -22,7 +22,7 @@ export type Block =
   | { $: "progress"; label: string; done: number; total: number }
   | { $: "inputs"; fields: Field[] }
   | { $: "buttons"; buttons: Array<{ action: string; label: string; look?: "main" | "plain" | "danger" }> }
-  | { $: "live"; width: number; height: number; takes: Array<Input["$"]>; spots?: Spot[]; run?: string };
+  | { $: "live"; width: number; height: number; takes: Array<Input["$"]>; spots?: Spot[]; run?: string; note?: string };
 export type Card = { key: string; title: string; waits?: boolean; folded?: boolean; blocks: Block[] };
 
 type On = { spot?: string; run?: string };

@@ -485,6 +485,34 @@ test.concurrent("a sign-in that opens a window of its own is followed there and 
   expect((await b.call("tabs")).text).toBe('1. "Sign in elsewhere" ' + site.at + "/window (you are here)");
 });
 
+test.concurrent("a field takes a tap and what is typed in a window whose page was half there as the card came to it", async () => {
+  await using b = await Browser.up();
+  const site = await joining(b, "/opens-late");
+  b.input({ $: "tap", x: 100 / 480, y: 36 / 640 });
+  await until("its field", () => b.live().spots.some((s) => s.label === "Email"));
+  await b.sees();
+  await b.types("Email", "ed@example.com");
+  await until("all that was typed", () => site.did.includes("ed@example.com"));
+});
+
+test.concurrent("a password's field on a page that has no body is on the card and takes what is typed", async () => {
+  await using b = await Browser.up();
+  const site = await joining(b, "/bodiless");
+  await until("its field", () => b.live().spots.some((s) => s.label === "Password"));
+  await b.sees();
+  await b.types("Password", "abc");
+  await until("all that was typed", () => site.did.includes("abc"));
+});
+
+test.concurrent("a refused tap is told over the picture, until a field takes one", async () => {
+  await using b = await Browser.up();
+  await joining(b, "/login");
+  b.input_on(9999, { $: "tap", x: 0.5, y: 0.5 });
+  await until("the note", () => b.live().note === "What you type now goes nowhere. Choose a field to go on.");
+  await b.types("Email", "ed");
+  await until("no note", () => b.live().note === undefined);
+});
+
 test.concurrent("a tap lands on what the person saw under it, though the page has moved since", async () => {
   const site = pages();
   await using b = await Browser.up();
