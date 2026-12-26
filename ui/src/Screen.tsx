@@ -9,9 +9,7 @@ import { useSettled } from "./settled.ts";
 
 // over: which blocks and buttons stand between the bar and the page, which moves
 // as they come and go, not what they say: a countdown there changes all the time;
-// and whether they are being answered: the page may ask the same again.
-// The sheet and the whole screen are one element, so what is typed in it, its
-// focus and the phone's keyboard stay as one becomes the other
+// and whether they are being answered: the page may ask the same again
 export function Screen({ place, what, over, busy, full, fill, done, hide, children }: { place: string; what: ReactNode; over: string; busy: boolean; full: boolean; fill: ((full: boolean) => void) | null; done: () => void; hide: () => void; children: (fill: Fill) => ReactNode }): ReactNode {
   const [popup, setPopup] = useState<HTMLDivElement | null>(null);
   const [whole, setWhole] = useState<HTMLDivElement | null>(null);
@@ -39,7 +37,6 @@ export function Screen({ place, what, over, busy, full, fill, done, hide, childr
           <header className={cn("flex shrink-0 items-center gap-1 pr-1 pl-4", full && "h-(--bar) border-b pt-[env(safe-area-inset-top)]")}>
             <DrawerTitle className={cn("min-w-0 flex-1 truncate text-left font-sans leading-normal", full ? "text-sm" : "text-base font-semibold")} dir="rtl"><bdi dir="ltr">{place}</bdi></DrawerTitle>
             {fill === null ? null : (
-              // the focus, and with it the keyboard, stays in the field
               <Button variant="ghost" size="icon-lg" aria-label={full ? "Back to the sheet" : "Full screen"} onMouseDown={(ev) => ev.preventDefault()} onClick={() => fill(!full)}>
                 {full ? <CornersInIcon className="size-5" weight="bold" /> : <CornersOutIcon className="size-5" weight="bold" />}
               </Button>

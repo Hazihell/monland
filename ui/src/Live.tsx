@@ -15,7 +15,6 @@ type Block = Extract<Card["blocks"][number], { $: "live" }>;
 type Spot = Block["spots"][number];
 type Frame = { n: string; url: string; shape: number };
 type Finger = { x: number; y: number; on: string; at: { x: number; y: number }; does: "tap" | "drag" | "scroll" | "none"; last: number; up: number; swiped: boolean };
-// up: how far; what was swiped there stays there, whatever becomes of the part that needs the user
 type Moved = { up: number; by: "finger" | "tap" | "swipe" };
 type Part = NonNullable<NonNullable<Block["screen"]>["part"]>;
 

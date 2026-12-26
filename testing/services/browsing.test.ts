@@ -3132,10 +3132,9 @@ test.concurrent("a phone's screen is told what of the page needs the user: all o
   await b.call("hand_over", { why: "Sign in." });
   await b.sees();
   b.send({ $: "size", card: b.card().key, size: { width: 390, height: 700 } });
-  const at = async (what: string, top: number, left: number, wide: number, high: number, press = () => {}) => {
+  const at = async (what: string, top: number, left: number, wide: number, high: number, tap_again = () => {}) => {
     const part = await until(what, async () => {
-      // a tap on a picture from before the page was laid out anew goes nowhere
-      press();
+      tap_again();
       await Bun.sleep(200);
       const { part } = b.live().screen ?? {};
       return part !== undefined && Math.abs(part.y * 700 - (top - 20)) <= 2 && Math.abs(part.h * 700 - (high + 40)) <= 2 && part;

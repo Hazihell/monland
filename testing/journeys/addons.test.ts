@@ -1527,7 +1527,6 @@ function parted(part?: Part, spots: Array<{ key: string; y: number }> = [{ key: 
   return HANDED.map((b) => (b.$ === "live" ? { ...b, spots: spots.map(({ key, y }) => ({ key, kind: "text" as const, label: key, x: 0.2, y, w: 0.6, h: 0.05, focused: false })), screen: { place: "shop.example", done: "back", ...(part === undefined ? {} : { part }) } } : b));
 }
 
-// what of the picture is in the sheet, in hundredths of it
 async function in_sheet(screen: Locator): Promise<number[]> {
   return await screen.locator("img").evaluate((img) => {
     const [all, seen] = [img, img.parentElement?.parentElement ?? img].map((el) => el.getBoundingClientRect());
