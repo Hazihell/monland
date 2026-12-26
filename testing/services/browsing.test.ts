@@ -637,6 +637,23 @@ test.concurrent("a tap on a bar that stays at the top while the page moves under
   await presses_what_it_showed("/stuck", -0.02, (k) => 16 + 12 * k);
 }, 30000);
 
+test.concurrent("a still page with the caret in a field sends no pictures until a letter is typed", async () => {
+  const site = pages();
+  await using b = await Browser.up();
+  await b.call("open", { url: site.at + "/login?then=/done" });
+  await b.call("hand_over", { why: "Sign in" });
+  await b.sees();
+  await until("the fields", () => b.live().spots.length > 0);
+  await b.types("Email", "a");
+  await Bun.sleep(1500);
+  const before = b.n();
+  await Bun.sleep(3000);
+  const still = b.n();
+  expect(still - before).toBeLessThanOrEqual(1);
+  b.input({ $: "text", text: "b" });
+  await until("the letter's picture", () => b.n() > still);
+});
+
 test.concurrent("on a sign-in card, a swipe leaves the password's field as easy to tap as before, though something on the page never stands still", async () => {
   const site = pages();
   await using b = await Browser.up();

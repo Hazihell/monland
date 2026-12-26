@@ -115,6 +115,10 @@ function injected(): World {
   let focused_at = came_at;
   let focused: Element | null = null;
 
+  // each blink is a picture of the whole page
+  const still_caret = new CSSStyleSheet();
+  still_caret.replaceSync(":root{caret-animation:manual}");
+
   const rect = ({ x, y, width, height }: DOMRect): Rect => ({ x, y, w: width, h: height });
   const up = (el: Element): Element | null => el.parentElement ?? (el.getRootNode() instanceof ShadowRoot ? (el.getRootNode() as ShadowRoot).host : null);
   const holds = (outer: Element, inner: Element | null): boolean => {
@@ -619,6 +623,7 @@ function injected(): World {
 
     watch: (ms) => {
       types("user");
+      document.adoptedStyleSheets.includes(still_caret) || document.adoptedStyleSheets.push(still_caret);
       const runs = Date.now() < until;
       until = Date.now() + ms;
       runs || record();
