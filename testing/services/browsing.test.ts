@@ -504,6 +504,18 @@ test.concurrent("a password's field on a page that has no body is on the card an
   await until("all that was typed", () => site.did.includes("abc"));
 });
 
+test.concurrent("a field takes a tap and what is typed on a card just cut to its form, however late the form's picture comes", async () => {
+  await using b = await Browser.up();
+  const is_cut = () => b.live().height < 640;
+  const late = Promise.withResolvers<undefined>();
+  b.before_picture = async () => is_cut() ? await late.promise : undefined;
+  const site = await joining(b, "/bodiless");
+  await until("the form alone", is_cut);
+  setTimeout(late.resolve, 300);
+  await b.types("Password", "abc");
+  await until("all that was typed", () => site.did.includes("abc"));
+});
+
 test.concurrent("a refused tap is told over the picture, until a field takes one", async () => {
   await using b = await Browser.up();
   await joining(b, "/login");

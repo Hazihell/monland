@@ -419,6 +419,7 @@ export class Browser {
   log = "";
   yes = true;
   before_read: () => Promise<void> = async () => {};
+  before_picture: () => Promise<void> = async () => {};
   private readonly calls = new Map<string, (out: Out) => void>();
 
   private constructor(readonly dir: string, readonly p: Bun.Subprocess<"pipe", "pipe", "pipe">, secrets: Map<string, { value: string; guarded: boolean }>) {
@@ -502,9 +503,11 @@ export class Browser {
         this.notice = msg.text;
         return;
       case "frame":
-        this.frames.set(msg.card, msg.n);
-        this.picture = msg.data;
-        this.reply({ $: "next", card: msg.card });
+        void this.before_picture().then(() => {
+          this.frames.set(msg.card, msg.n);
+          this.picture = msg.data;
+          this.reply({ $: "next", card: msg.card });
+        });
     }
   }
 
@@ -566,8 +569,15 @@ export class Browser {
 
   async types(label: string, text: string): Promise<void> {
     const { x, y, w, h, key } = this.spot(label);
+    const n = this.n();
     this.input({ $: "tap", x: x + w / 2, y: y + h / 2, spot: key });
-    await until("the focus in " + label, () => this.live().spots.some((s) => s.key === key && s.focused));
+    await until("the focus in " + label, () => {
+      const { width, height, spots, note } = this.live();
+      if (!spots.some((s) => s.key === key && s.focused)) {
+        throw new Error("tapped on picture " + n + ", and the card shows " + JSON.stringify({ picture: this.n(), width, height, note, spots }));
+      }
+      return true;
+    });
     this.input(...Array.from(text, (c): Input => ({ $: "text", text: c })));
   }
 
