@@ -1,7 +1,7 @@
 import { afterAll, expect, test } from "bun:test";
 import * as fs from "node:fs";
 import * as path from "node:path";
-import { built, commit, example, kept, pids, placed } from "../addons.ts";
+import { built, commit, example, kept, needing, pids, placed } from "../addons.ts";
 import type { AddonRow } from "../../protocol/addon.ts";
 import { down, fake, git, kill, Monland, procs, said, tag, until } from "../rig.ts";
 
@@ -164,6 +164,33 @@ test.concurrent("a server starts with the pieces it can build within a second, a
     expect(await pieces()).toEqual([...there]);
   }
   await until("the slow one", async () => (await pieces()).includes("slow"));
+}, 60000);
+
+test.concurrent("a piece that can't be built is tried once as the server starts, not again as its addon's process keeps ending, and once more when the addon is turned off and on", async () => {
+  const k = await Monland.up();
+  const needs = path.join(k.home, "needs");
+  fs.writeFileSync(needs, "herons");
+  expect(await k.api("POST", "/api/addons", { url: needing("lake", needs) })).toMatchObject({ status: 200 });
+  await k.kill();
+  fs.rmSync(needs);
+  fs.rmSync(needs + ".builds");
+  await k.start();
+  const failed = async () => (await rows(k)).find((x) => x.id === "lake")?.app?.failed;
+  const builds = () => fs.readFileSync(needs + ".builds", "utf8").split("\n").length - 1;
+  await until("the build failed", async () => typeof await failed() === "string");
+  for (let ends = 0; ends < 3; ends++) {
+    const all = await until("its process", () => { const now = pids(k.dir, "lake"); return !gone(now.at(-1) ?? 0) && now; });
+    kill(all.at(-1) ?? 0);
+    await until("its process again", () => pids(k.dir, "lake").length > all.length);
+  }
+  expect(builds()).toBe(1);
+
+  fs.writeFileSync(needs, "herons");
+  for (const to of ["off", "on"]) {
+    await k.api("POST", "/api/addons/lake", { do: to });
+  }
+  await until("its piece", async () => (await k.state()).pieces.some((piece) => piece.addon === "lake"));
+  expect([await failed(), builds()]).toEqual([null, 2]);
 }, 60000);
 
 test.concurrent("the user's own addon runs in place of one with its id that comes with the built program", async () => {

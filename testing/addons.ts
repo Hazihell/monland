@@ -11,6 +11,15 @@ export function placed(id: string, code: string, places = ["menu", "page"]): str
   return example(id, (m) => (m.app = { experimental: true, file: "app.tsx", places, calls: [{ name: "says", info: "Says the text back.", input, rerun: true }, { name: "fails", info: "Fails.", input }] }), { "app.tsx": code });
 }
 
+// one whose part in the app builds only while there is a file `needs`, and adds
+// a line to `needs`.builds each time
+export function needing(id: string, needs: string): string {
+  const dir = placed(id, "import { built } from './built.ts' with { type: 'macro' };\nconst n = built();\nexport const Menu = () => <p>{\"Lake \" + n}</p>;\n", ["menu"]);
+  fs.writeFileSync(path.join(dir, "built.ts"), "import * as fs from 'node:fs';\nexport function built() { fs.appendFileSync(" + JSON.stringify(needs + ".builds") + ", 'built\\n'); return fs.readFileSync(" + JSON.stringify(needs) + ", 'utf8'); }\n");
+  commit(dir, () => {});
+  return dir;
+}
+
 export function example(id: string, change: (manifest: Raw) => void = () => {}, files: Record<string, string> = {}): string {
   const dir = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "addon-")), id);
   fs.cpSync(path.join(ROOT, "testing/addon"), dir, { recursive: true });

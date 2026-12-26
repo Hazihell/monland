@@ -1,5 +1,6 @@
 import { afterEach, expect, setSystemTime, test } from "bun:test";
-import { slash_find, view_act, view_body, view_copy, view_hear, view_new, view_tail } from "../../ui/src/view.ts";
+import { slash_find, view_act, view_body, view_copy, view_hear, view_new, view_switch, view_tail } from "../../ui/src/view.ts";
+import type { AddonId } from "../../protocol/addon.ts";
 
 // as the server lists them: by name, then by device
 const ALL = [
@@ -218,4 +219,12 @@ test("a turn over, its thoughts stay by their reply and its busy notices go", ()
   view_hear(v, { $: "entry", id: 2, kind: "reply", text: "The early one." });
   view_hear(v, { $: "view", parts: v.parts, turn: 3 });
   expect(view_body(v).map((r) => r.$)).toEqual(["Msg", "Mind", "Msg"]);
+});
+
+test("the addons' places stay as another mon's chat is opened, before the server says more, as every mon has the same", () => {
+  const v = view_new("a");
+  const pieces = [{ addon: "lake" as AddonId, name: "Lake", places: ["menu" as const], src: "/api/addons/lake/piece/a.js" }];
+  v.pieces = pieces;
+  view_switch(v, "b");
+  expect(v.pieces).toEqual(pieces);
 });

@@ -28,6 +28,14 @@ export namespace Pieces {
     return typeof got === "string" ? "its " + code.manifest.app.file + " can't be shown: " + got : null;
   }
 
+  // lets one whose build failed be built again
+  export function again(code: Code): void {
+    if (typeof DONE.get(code) === "string") {
+      MADE.delete(code);
+      DONE.delete(code);
+    }
+  }
+
   export function of(code: Code): Made | string | undefined {
     return DONE.get(code);
   }

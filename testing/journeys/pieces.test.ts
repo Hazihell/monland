@@ -2,7 +2,8 @@ import { afterAll, beforeAll, expect, test } from "bun:test";
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { chromium, type Browser, type BrowserContextOptions, type Locator, type Page } from "playwright-core";
-import { placed } from "../addons.ts";
+import type { AddonRow } from "../../protocol/addon.ts";
+import { needing, placed } from "../addons.ts";
 import { fake, Monland, tag, until } from "../rig.ts";
 
 let browser: Browser;
@@ -282,5 +283,21 @@ test.concurrent("the settings say where in the app an addon is, that its code ru
   await page.getByText("A row in each mon's menu and a page. Its code runs in the app's page, where it can do what you can.").waitFor();
   await page.getByText("says: Says the text back.").waitFor();
   expect(asked.filter((at) => at.includes("/piece/"))).toEqual([]);
+  await k.kill();
+});
+
+test.concurrent("the settings say of an addon that runs, before it is opened, that its part in the app can't be shown", async () => {
+  const k = await Monland.up();
+  const needs = path.join(k.home, "needs");
+  fs.writeFileSync(needs, "herons");
+  expect(await k.api("POST", "/api/addons", { url: needing("lake", needs) })).toMatchObject({ status: 200 });
+  const page = await open(k, "/settings", PHONE);
+  await page.getByRole("button", { name: /^Example\s*Running/ }).waitFor();
+  await k.kill();
+  fs.rmSync(needs);
+  await k.start();
+  await until("its process up", async () => ((await k.api("GET", "/api/addons")).json as { addons: AddonRow[] }).addons.find((x) => x.id === "lake")?.process?.state === "up");
+  await page.reload();
+  await page.getByRole("button", { name: /^Example\s*On, but its part of the app can't be shown\./ }).waitFor();
   await k.kill();
 });

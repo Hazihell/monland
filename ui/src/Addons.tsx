@@ -35,11 +35,11 @@ function state(x: AddonRow): { text: string; bad: boolean } {
   if (x.process?.state === "down") {
     return { text: "Down: it " + x.process.why.replace(/\.$/, "") + ". Monland keeps trying to start it.", bad: true };
   }
-  if (x.process?.state === "up") {
-    return { text: x.process.notice === null ? "Running" : "Running. " + x.process.notice, bad: false };
-  }
   if (x.app !== null && x.app.failed !== null) {
     return { text: "On, but its part of the app can't be shown.", bad: true };
+  }
+  if (x.process?.state === "up") {
+    return { text: x.process.notice === null ? "Running" : "Running. " + x.process.notice, bad: false };
   }
   return { text: x.process === null ? "On" : "Starting…", bad: false };
 }

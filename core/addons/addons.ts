@@ -301,6 +301,7 @@ function switched(tools: Tools, p: Program, on: boolean): Promise<Program | stri
   return in_turn(async () => {
     if (p.addon.state.on !== on && removed(p) === null) {
       Store.save(p.addon, { on });
+      on && typeof p.addon.program !== "string" && Pieces.again(p.addon.program);
       list(tools);
       on ? run(tools, p) : await Programs.stop(p, "off");
     }
