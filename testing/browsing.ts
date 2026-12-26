@@ -436,11 +436,13 @@ export class Browser {
   readonly heard: string[] = [];
   notice: string | null = null;
   readonly frames = new Map<string, number>();
+  private readonly sizes = new Map<string, { width: number; height: number }>();
   picture = "";
   readonly secrets: Map<string, { value: string; guarded: boolean }>;
   log = "";
   yes = true;
   before_read: () => Promise<void> = async () => {};
+  before_picture: () => Promise<void> = async () => {};
   private readonly calls = new Map<string, (out: Out) => void>();
 
   private constructor(readonly dir: string, readonly p: Bun.Subprocess<"pipe", "pipe", "pipe">, secrets: Map<string, { value: string; guarded: boolean }>) {
@@ -524,9 +526,12 @@ export class Browser {
         this.notice = msg.text;
         return;
       case "frame":
-        this.frames.set(msg.card, msg.n);
-        this.picture = msg.data;
-        this.reply({ $: "next", card: msg.card });
+        void this.before_picture().then(async () => {
+          this.sizes.set(msg.card, await new Bun.Image(Buffer.from(msg.data, "base64")).metadata());
+          this.frames.set(msg.card, msg.n);
+          this.picture = msg.data;
+          this.reply({ $: "next", card: msg.card });
+        });
     }
   }
 
@@ -566,6 +571,15 @@ export class Browser {
     this.frames.has(key) || this.send({ $: "next", card: key });
     await until("a picture of " + this.card().title, () => this.frames.has(key));
     await Bun.sleep(150);
+    await this.sees_the_cut();
+  }
+
+  // the card of a new cut comes before its picture, and its spots lie elsewhere on the one before
+  private async sees_the_cut(): Promise<void> {
+    await until("the picture of what the card shows", () => {
+      const [of, { width, height }] = [this.sizes.get(this.card().key), this.live()];
+      return of !== undefined && Math.abs(of.height - (of.width * height) / width) < 2;
+    });
   }
 
   async whole(): Promise<void> {
@@ -587,9 +601,17 @@ export class Browser {
   }
 
   async types(label: string, text: string): Promise<void> {
+    await this.sees_the_cut();
     const { x, y, w, h, key } = this.spot(label);
+    const n = this.n();
     this.input({ $: "tap", x: x + w / 2, y: y + h / 2, spot: key });
-    await until("the focus in " + label, () => this.live().spots.some((s) => s.key === key && s.focused));
+    await until("the focus in " + label, () => {
+      const { width, height, spots, note } = this.live();
+      if (!spots.some((s) => s.key === key && s.focused)) {
+        throw new Error("tapped on picture " + n + ", and the card shows " + JSON.stringify({ picture: this.n(), width, height, note, spots }));
+      }
+      return true;
+    });
     this.input(...Array.from(text, (c): Input => ({ $: "text", text: c })));
   }
 
