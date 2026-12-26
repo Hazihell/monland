@@ -27,7 +27,6 @@ const LATE_MS = 2000;
 const PAUSE_MS = 1000;
 const STALL_MS = 200;
 const PICTURES = 5;
-const QUEUED_MS = 50;
 const FLYING = 6;
 const ON_FEW_CONNECTIONS = 2;
 const PACE_MS = 50;
@@ -65,8 +64,8 @@ function at_once(most: number): number {
   return many ? most : ON_FEW_CONNECTIONS;
 }
 
-// took: without the time the server had no newer picture
-type Got = { frame: Frame | null; took: number };
+// there: from the request to the answer's first byte, without the time the server had no newer picture; down: from there to its last
+type Got = { frame: Frame | null; there: number; down: number };
 
 // spare: not the only one, so not held for long
 async function frame_next(at: string, has: string, screen: string, spare: boolean, over: AbortSignal): Promise<Got | null> {
@@ -74,15 +73,16 @@ async function frame_next(at: string, has: string, screen: string, spare: boolea
     const began = performance.now();
     const res = await fetch(at + "/picture?has=" + has + "&screen=" + screen + (spare ? "&spare" : ""), { signal: over, cache: "no-store" });
     const n = res.headers.get("x-frame");
-    const took = () => performance.now() - began - Number(res.headers.get("x-waited"));
+    const answered = performance.now();
+    const there = Math.max(1, answered - began - Number(res.headers.get("x-waited")));
     if (res.status === 204) {
-      return { frame: null, took: took() };
+      return { frame: null, there, down: 0 };
     }
     if (!res.ok || n === null) {
       return null;
     }
     const url = URL.createObjectURL(await res.blob());
-    const got = { frame: { n, url }, took: took() };
+    const got = { frame: { n, url }, there, down: performance.now() - answered };
     const img = new Image();
     img.src = url;
     // drawn only once it can be at once, else the picture flickers
@@ -123,7 +123,7 @@ function useFrame(at: string, on: boolean): { frame: Frame | null; lost: boolean
       const [round, screen, top] = [new AbortController(), uuid(), at_once(PICTURES)];
       const signal = AbortSignal.any([over.signal, round.signal]);
       const few = top === ON_FEW_CONNECTIONS;
-      let [asking, most, least] = [0, top, Infinity];
+      let [asking, most, least] = [0, 1, Infinity];
       const ask = async () => {
         const alone = asking++ === 0;
         const got = await frame_next(at, last.current?.n ?? "", screen, few && !alone, signal);
@@ -134,11 +134,10 @@ function useFrame(at: string, on: boolean): { frame: Frame | null; lost: boolean
         }
         got.frame !== null && show(got.frame);
         signal.aborted || setLost(false);
-        // on a narrow link pictures queue up, each later than the one before
-        least = alone ? got.took : Math.min(least, got.took);
-        most = got.took > least * 1.5 + QUEUED_MS ? Math.max(1, most - 1) : Math.min(top, most + 1 / most);
-        // a still picture holds one connection, not each of the few
-        most = got.frame === null && few ? 1 : most;
+        // rises again, as the link may have changed
+        least = Math.min(least * 1.1, got.there);
+        // as many as are on their way while one comes down: on a narrow link more would queue up, each later than the one before
+        most = got.frame !== null ? Math.min(top, 1 + Math.round(least / got.down)) : few ? 1 : most;
         fill();
       };
       const fill = () => {
