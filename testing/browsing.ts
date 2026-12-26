@@ -285,6 +285,7 @@ export function pages() {
             to.close();
           },
         }), { headers: { "content-type": "text/html; charset=utf-8" } });
+        case "/renamed": return PAGE("Renamed", "<input aria-label=Name oninput=\"fetch('/did?tap='+value)\"><script>setTimeout(()=>{document.querySelector('input').name='otp'},3000);let was='';setInterval(()=>{const now=document.adoptedStyleSheets.length+' sheets';now!==was&&fetch('/did?tap='+(was=now))},50)</script>");
         case "/bodiless": return PAGE("Bodiless", "<script>onload=()=>{const all=document.createElement('div');all.innerHTML=\"<label>Password<input type=password oninput=\\\"fetch('/did?tap='+value)\\\"></label>\";document.body.remove();document.documentElement.append(all)}</script>");
         case "/told": return PAGE("Told", "<h1>You wrote " + Bun.escapeHTML(decodeURIComponent(url.search.slice(1))) + "</h1>");
         case "/demo": return PAGE("Demo", "<form><label>Password<input type=password value=demo></label><button>Go on</button></form>");
