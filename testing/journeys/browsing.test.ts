@@ -332,6 +332,61 @@ test.concurrent("a page on a phone's whole screen as Monland starts again is the
   await site.stop();
 }, 60000);
 
+async function knob_in(live: Locator): Promise<{ x: number; y: number } | null> {
+  return await live.locator("img").evaluate((img: HTMLImageElement) => {
+    const [w, h] = [img.naturalWidth, img.naturalHeight];
+    const ctx = new OffscreenCanvas(w, h).getContext("2d");
+    ctx?.drawImage(img, 0, 0);
+    const data = ctx?.getImageData(0, 0, w, h).data ?? [];
+    const blue = Array.from({ length: w * h }, (_, k) => k).filter((k) => Math.abs(data[4 * k] - 34) + Math.abs(data[4 * k + 1] - 102) + Math.abs(data[4 * k + 2] - 204) < 30);
+    const middle = (all: number[], size: number) => (Math.min(...all) + Math.max(...all)) / 2 / size;
+    return blue.length < 500 ? null : { x: middle(blue.map((k) => k % w), w) * img.clientWidth, y: middle(blue.map((k) => Math.floor(k / w)), h) * img.clientHeight };
+  });
+}
+
+for (const [where, path] of [["in the page itself", "/wide"], ["in another site's frame", "/wide?framed"]]) {
+  test.concurrent("a page wider than the phone opens at its slider captcha, a finger drawn sideways beside it moves the page and selects nothing, and one on its knob solves it, " + where, async () => {
+    const [k, site, t] = [await Monland.up(), pages(), tag()];
+    await up(k);
+    await does(t, ["open", { url: site.at + path }], ["hand_over", { why: "Show you're a person." }]);
+    await k.tell(t);
+    const page = await phone(k);
+    const { screen, show } = on_phone(page);
+    await show();
+    const live = page.getByRole("group", { name: "live" });
+    await live.locator("img").waitFor();
+    const { x: left, y: top } = await live.boundingBox() ?? { x: 0, y: 0 };
+    const knob_at = async (x: number) => {
+      let at: { x: number; y: number } | null = null;
+      await until("the knob at " + x, async () => (at = await knob_in(live).catch(() => null)) !== null && Math.abs(at.x - x) < 12);
+      return at ?? { x: 0, y: 0 };
+    };
+    const cdp = await page.context().newCDPSession(page);
+    const swipe = async ({ x, y }: { x: number; y: number }, by: number) => {
+      const touch = async (type: "touchStart" | "touchMove" | "touchEnd", to?: number) => await cdp.send("Input.dispatchTouchEvent", { type, touchPoints: to === undefined ? [] : [{ x: left + to, y: top + y }] });
+      await touch("touchStart", x);
+      for (let n = 1; n <= 10; n++) {
+        await touch("touchMove", x + (by * n) / 10);
+        await Bun.sleep(16);
+      }
+      await touch("touchEnd");
+    };
+
+    const { y } = await knob_at(74);
+    expect(y > 200 && y < 600).toBe(true);
+    await Bun.sleep(1000);
+    await swipe({ x: 150, y: y - 280 }, 80);
+    await knob_at(154);
+    await swipe({ x: 250, y: y - 280 }, -80);
+    await swipe(await knob_at(74), 250);
+    await until("the captcha solved", () => site.did.includes("solved"));
+    expect(site.did).not.toContain("selected");
+    await screen.waitFor({ state: "detached" });
+    await k.kill();
+    await site.stop();
+  }, 60000);
+}
+
 function tells(body: string) {
   const [did, asked]: [string[], string[]] = [[], []];
   const site = Bun.serve({

@@ -5,7 +5,7 @@ import * as path from "node:path";
 import { chromium } from "playwright-core";
 import { z } from "zod";
 import type { Input } from "../../protocol/addon.ts";
-import { BOXES, Browser, chrome, chrome_with_windows, COOKIE, crash, files_with, pages, port_of, running } from "../browsing.ts";
+import { BOXES, Browser, chrome, chrome_with_windows, COOKIE, crash, files_with, pages, port_of, running, THINGS } from "../browsing.ts";
 import { relayed } from "../relay.ts";
 import { until } from "../rig.ts";
 
@@ -453,6 +453,68 @@ test.concurrent("a slider is dragged on the card, and the card goes once the pag
   b.input({ $: "drag", at: "up", ...at(280) });
   await until("the card gone and the mon told", () => b.cards.size === 0 && b.told.length === 1);
   expect((await b.call("read")).text).toContain("solved");
+});
+
+const ON_PHONE = { width: 390, height: 700 };
+
+async function on_screen(b: Browser, size = ON_PHONE): Promise<void> {
+  b.send({ $: "size", card: b.card().key, size });
+  await until("the page in that room", () => b.live().width === size.width && b.live().height === size.height);
+  await b.sees();
+}
+
+function swiped(from: { x: number; y: number }, by: number, { width, height } = ON_PHONE): Input[] {
+  const at = (x: number) => ({ x: x / width, y: from.y / height });
+  return [{ $: "drag", at: "down", touch: true, ...at(from.x) }, ...[1, 2, 3, 4, 5].map((k): Input => ({ $: "drag", at: "move", ...at(from.x + (by * k) / 5) })), { $: "drag", at: "up", ...at(from.x + by) }];
+}
+
+for (const [what, { drags }] of Object.entries(THINGS)) {
+  test.concurrent("a finger drawn sideways from " + what + (drags ? " drags it" : " moves the page"), async () => {
+    const site = pages();
+    await using b = await Browser.up();
+    await b.call("open", { url: site.at + "/thing?is=" + encodeURIComponent(what), width: 800 });
+    await b.call("hand_over", { why: "Go on." });
+    await on_screen(b);
+    await until("the page moved to the thing", () => site.did.includes("at 200"));
+    site.did.length = 0;
+    b.input(...swiped({ x: 130, y: 130 }, -100));
+    await until("an end to it", () => site.did.length > 0);
+    expect(site.did[0]).toBe(drags ? "mousedown" : "at 300");
+  });
+}
+
+test.concurrent("a mouse drawn over a page's words selects them", async () => {
+  const site = pages();
+  await using b = await Browser.up();
+  await b.call("open", { url: site.at + "/thing?is=words", width: 800 });
+  await b.call("hand_over", { why: "Go on." });
+  await on_screen(b);
+  await until("the page moved to the words", () => site.did.includes("at 200"));
+  site.did.length = 0;
+  const at = (x: number) => ({ x: x / 390, y: 108 / 700 });
+  b.input({ $: "drag", at: "down", ...at(101) });
+  for (let x = 105; x <= 160; x += 5) {
+    b.input({ $: "drag", at: "move", ...at(x) });
+    await Bun.sleep(16);
+  }
+  b.input({ $: "drag", at: "up", ...at(160) });
+  await until("the words selected", () => site.did.includes("selected"));
+});
+
+test.concurrent("a page on a phone's whole screen is moved to its captcha once, and from then on stays where the user moves it, also when it writes that into its address", async () => {
+  const site = pages();
+  await using b = await Browser.up();
+  await b.call("open", { url: site.at + "/noting" });
+  await b.call("hand_over", { why: "Show you're a person." });
+  await on_screen(b);
+  const at = () => site.did.findLast((x) => x.startsWith("at "))?.split(" ").slice(1).map(Number) ?? [];
+  await until("the captcha in the middle", () => Math.abs(at()[0] - 405) < 10 && at()[1] > 300);
+  await Bun.sleep(1500);
+  const [x, y] = at();
+  b.input({ $: "scroll", x: 0.5, y: 0.5, dx: 300 / 390, dy: 0 });
+  await until("the page moved", () => at()[0] === x + 300);
+  await Bun.sleep(2000);
+  expect(at()).toEqual([x + 300, y]);
 });
 
 test.concurrent("a sign-in in another site's frame is shown where it is and typed into", async () => {
