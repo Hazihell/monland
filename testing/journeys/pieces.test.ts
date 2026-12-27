@@ -18,6 +18,19 @@ afterAll(async () => {
 
 const PHONE: BrowserContextOptions = { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true };
 const DESK: BrowserContextOptions = { viewport: { width: 1440, height: 900 } };
+const OPENS = `type Of = { monland: { open: (to: object) => void } };
+export const Page = ({ monland }: Of) => ["https://example.com", "../settings", "..", "/settings", "a/../../settings", ""].flatMap((x) => [{ mon: x }, { mon: "m", submon: x }]).concat({}, { mon: 7 }, { mon: { toString: () => "m" } }).map((to, k) => <button key={k} onClick={(ev) => {
+  try {
+    monland.open(to);
+    ev.currentTarget.textContent = "opened";
+  } catch (err) {
+    ev.currentTarget.textContent = "refused";
+  }
+}}>Go</button>).concat(<button key="twice" onClick={() => {
+  let reads = 0;
+  monland.open({ get mon() { return reads++ === 0 ? "m" : "../settings"; } });
+}}>Twice</button>);
+`;
 const PIECE = `import { useEffect, useState } from "react";
 import { Dialog } from "@base-ui/react/dialog";
 import { Meter } from "@base-ui/react/meter";
@@ -337,4 +350,20 @@ test.concurrent("with the server away an addon turned off while another mon was 
   await page.goto(k.url + "/m/" + k.mon);
   await pond.waitFor();
   expect(await lake.count()).toBe(0);
+});
+
+test.concurrent("a piece can open no address but a mon's chat and a submon's page", async () => {
+  const k = await Monland.up();
+  expect(await k.api("POST", "/api/addons", { url: placed("lake", OPENS, ["page"]) })).toMatchObject({ status: 200 });
+  const page = await open(k, "/m/" + k.mon + "/addon/lake", DESK);
+  await page.getByRole("button", { name: "Go" }).first().waitFor();
+  const at = page.url();
+  for (let left = 15; left > 0; left--) {
+    expect(await page.getByRole("button", { name: "Go" }).count()).toBe(left);
+    await page.getByRole("button", { name: "Go" }).first().click();
+  }
+  expect([await page.getByRole("button", { name: "refused" }).count(), page.url()]).toEqual([15, at]);
+  await page.getByRole("button", { name: "Twice" }).click();
+  await page.waitForURL("**/m/m");
+  await k.kill();
 });

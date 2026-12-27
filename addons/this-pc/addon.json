@@ -2,12 +2,12 @@
   "protocol": 1,
   "id": "this-pc",
   "name": "This PC",
-  "about": "How the computer that runs Monland is doing: temperature, CPU, memory and disk. It measures only while you look.",
+  "about": "How the computer that runs Monland is doing: temperature, CPU, memory and disk, and which mons use it the most. It measures only while you look.",
   "main": "main.ts",
   "app": {
     "experimental": true,
     "file": "app.tsx",
     "places": ["menu", "page"],
-    "calls": [{ "name": "now", "info": "The computer's temperature, CPU, memory, disk and time on, as they are now.", "input": { "type": "object" }, "rerun": true }]
+    "calls": [{ "name": "now", "info": "The computer's temperature, CPU, memory, disk and time on, as they are now; mons: what each mon and submon uses of it too.", "input": { "type": "object", "properties": { "mons": { "type": "boolean" } } }, "rerun": true }]
   }
 }

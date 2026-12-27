@@ -153,8 +153,14 @@ const FROM_ADDON = z.discriminatedUnion("$", [
   z.object({ $: z.literal("save"), ...REQUEST, name: NAME, value: z.string().max(100000), guarded: z.boolean() }),
   z.object({ $: z.literal("read"), ...ASKED, name: NAME, why: z.string().max(2000) }),
   z.object({ $: z.literal("forget"), ...REQUEST, name: NAME }),
+  z.object({ $: z.literal("usage"), ...REQUEST }),
 ]);
 export type FromAddon = z.infer<typeof FROM_ADDON>;
+
+// what a mon, its submons left out, or a submon uses of the server's computer;
+// name: its own, mon_name: its mon's; cpu: a fraction of the whole computer's;
+// memory: in bytes
+export type Use = { mon: MonId; submon?: SubmonId; name: string; mon_name: string; cpu: number; memory: number };
 
 export type Locale = { languages: string[]; zone: string };
 
@@ -162,7 +168,8 @@ export type Locale = { languages: string[]; zone: string };
 // are on this computer, its scratch folder and what the chat was sent; next: send one frame newer than the last;
 // until: when a script's call of a command, or a piece's call, has to be answered, in ms since 1970;
 // press: this one press, which a screen it brings names, to open by itself;
-// n: the frame the user acted on; saved: the names of the secrets it keeps
+// n: the frame the user acted on; saved: the names of the secrets it keeps;
+// uses: what usage asked for, null where the computer doesn't tell
 export type ToAddon =
   | { $: "hello"; protocol: typeof PROTOCOL; data: string; settings: Record<string, Value>; saved: string[]; user: Locale }
   | { $: "settings"; settings: Record<string, Value>; saved: string[]; user: Locale }
@@ -172,7 +179,7 @@ export type ToAddon =
   | { $: "next"; card: string }
   | { $: "input"; card: string; n: number; inputs: Input[] }
   | { $: "size"; card: string; size: Size }
-  | { $: "answer"; id: string; ok: boolean; value?: string; why?: string }
+  | { $: "answer"; id: string; ok: boolean; value?: string; uses?: Use[] | null; why?: string }
   | { $: "ping" }
   | { $: "stop"; why: "off" | "update" | "remove" };
 

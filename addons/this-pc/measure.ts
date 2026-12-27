@@ -1,8 +1,10 @@
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
+import type { Use } from "../../protocol/addon.ts";
 
-// in bytes, seconds, °C and a fraction of all cores
+// in bytes, seconds, °C and a fraction of all cores; using: only when asked,
+// null where the computer doesn't tell
 export type Reading = {
   on: number;
   threads: number;
@@ -11,6 +13,7 @@ export type Reading = {
   cpu: number | null;
   memory: { total: number; free: number } | null;
   disk: { total: number; used: number; free: number } | null;
+  using?: Use[] | null;
 };
 
 type Ticks = { busy: number; all: number };

@@ -1,9 +1,11 @@
+import type { Use } from "../../protocol/addon.ts";
 import type { Reading } from "./measure.ts";
 
 export type Figure = { n: number; hot: boolean };
 export type Figures = Record<"temp" | "cpu" | "memory" | "disk", Figure | null>;
 
 const GB = 2 ** 30;
+const MOST = 3;
 
 export function figures({ temp, cpu, memory, disk }: Reading): Figures {
   const of = (x: number | null, hot = Infinity) => (x === null ? null : { n: Math.round(x), hot: Math.round(x) >= hot });
@@ -13,6 +15,15 @@ export function figures({ temp, cpu, memory, disk }: Reading): Figures {
     memory: of(memory === null ? null : (1 - memory.free / memory.total) * 100, 90),
     disk: of(disk === null ? null : disk.used / (disk.used + disk.free) * 100, 90),
   };
+}
+
+export function top(using: Use[]): Use[] {
+  return using.filter((x) => x.cpu > 0).sort((a, b) => b.cpu - a.cpu || b.memory - a.memory).slice(0, MOST);
+}
+
+export function uses({ cpu, memory }: Pick<Use, "cpu" | "memory">): string {
+  const percent = Math.round(cpu * 100);
+  return (percent === 0 ? "<1" : percent) + "% CPU · " + (memory < GB / 20 ? "<0.1 GB" : size(memory));
 }
 
 export function size(bytes: number): string {

@@ -19,7 +19,7 @@ import { z } from "zod";
 import { type Ask, broke, type End, type Event, type Out, type Said, type ModelCall } from "../../protocol/model.ts";
 import { AskAI, Limit, Models } from "../model/model.ts";
 import { err_why } from "../../lib/err.ts";
-import { START, HOLDER, Holders } from "../holders/holders.ts";
+import { START, HOLDER, Holders, type Holder } from "../holders/holders.ts";
 import type { MonId } from "../../lib/ids.ts";
 import { parse, rec } from "../../lib/json.ts";
 import { Tools } from "../tools/tools.ts";
@@ -147,6 +147,10 @@ export namespace MonTurn {
         }
       },
     });
+  }
+
+  export function holders(mon: MonId): Holder[] {
+    return [...DOING.values()].filter((t) => t.port.id === mon).map((t) => t.rec.holder);
   }
 
   export function asker(port: Port): (ask: Ask, on: (ev: Event) => void) => ModelCall {
