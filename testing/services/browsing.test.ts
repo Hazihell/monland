@@ -3150,6 +3150,57 @@ test.concurrent("a phone's screen is told what of the page needs the user: all o
   await served.stop(true);
 });
 
+const PLACES = "<!doctype html><meta name=viewport content='width=device-width'><style>body{margin:0;font:16px sans-serif}body :not(form){position:absolute;box-sizing:border-box;margin:0;left:45px;width:300px}</style>";
+
+function placed(...all: Array<[tag: string, top: number, height: number, words: string]>): string {
+  return all.map(([tag, top, height, words]) => "<" + tag + " style='top:" + top + "px;height:" + height + "px'>" + words + "</" + tag.split(" ")[0] + ">").join("");
+}
+
+for (const [what, page, high, from, to] of [
+  ["a page to approve on another device is cut to its message on a desktop, and on a phone to all of that, with the number to match and not the page's top and end",
+    PLACES + placed(["div", 0, 40, "Bank"], ["h1", 200, 80, "Approve the sign-in on your phone"], ["p", 290, 40, "Tap this number there."], ["div", 420, 40, "42"], ["div", 640, 20, "Contact"]), 170, 200, 460],
+  ["a sign-in with small print is cut to its fields on a desktop, and on a phone to all of that",
+    PLACES + placed(["div", 0, 40, "Shop"]) + "<form>" + placed(["input type=password", 200, 40, ""], ["button", 260, 40, "Sign in"], ["div", 320, 60, "By signing in you accept what the shop asks of you."]) + "</form>", 140, 200, 380],
+] as const) {
+  test.concurrent(what, async () => {
+    const served = Bun.serve({ port: 0, hostname: "127.0.0.1", fetch: () => new Response(page, { headers: { "content-type": "text/html" } }) });
+    await using b = await Browser.up();
+    await b.call("open", { url: served.url.href });
+    await b.call("hand_over", { why: "Do it." });
+    await b.sees();
+    expect([b.live().width, b.live().height]).toEqual([340, high]);
+    b.send({ $: "size", card: b.card().key, size: { width: 390, height: 700 } });
+    await until("the part a phone shows", () => {
+      const { part } = b.live().screen ?? {};
+      return part !== undefined && Math.abs(part.y * 700 - (from - 20)) <= 2 && Math.abs((part.y + part.h) * 700 - (to + 20)) <= 2;
+    });
+    await served.stop(true);
+  });
+}
+
+test.concurrent("the part a phone shows stands still by an icon that turns and a line that comes and goes, and is less once the line stays away", async () => {
+  const stirs = "<i style='position:absolute;left:0;top:200px;width:48px;height:48px;animation:turn 1.2s linear infinite'>↻</i><div id=line style='position:absolute;top:250px'></div><style>@keyframes turn{to{rotate:360deg}}</style><button type=button style='top:170px;height:20px' onclick='ends()'>End</button>";
+  const page = STEPS_ON_A_PHONE.replace("</form>", stirs + "</form>") + "<script>const blinks=setInterval(()=>{line.innerHTML=line.innerHTML?'':'Checking<br>the<br>code'},700);const ends=()=>{clearInterval(blinks);line.innerHTML=''}</script>";
+  const served = Bun.serve({ port: 0, hostname: "127.0.0.1", fetch: () => new Response(page, { headers: { "content-type": "text/html" } }) });
+  await using b = await Browser.up();
+  await b.call("open", { url: served.url.href });
+  await b.call("hand_over", { why: "Sign in." });
+  await b.sees();
+  b.send({ $: "size", card: b.card().key, size: { width: 390, height: 700 } });
+  const part = () => b.live().screen?.part;
+  await until("the form with its line", () => (part()?.h ?? 0) * 700 > 320);
+  await Bun.sleep(1500);
+  const seen = new Set<string>();
+  for (let n = 0; n < 40; n++) {
+    seen.add(JSON.stringify(part()));
+    await Bun.sleep(100);
+  }
+  expect(seen.size).toBe(1);
+  b.input({ $: "tap", x: 195 / 390, y: 280 / 700 });
+  await until("the form without its line", () => (part()?.h ?? 1) * 700 < 310);
+  await served.stop(true);
+});
+
 test.concurrent("a phone's screen is told no part of a page that asks for nothing known, such as one with a box for a newsletter", async () => {
   const served = Bun.serve({ port: 0, hostname: "127.0.0.1", fetch: () => new Response("<!doctype html><title>Shop</title><meta name=viewport content='width=device-width'><a href='#'>Sign in</a><button>Accept</button><form><label>News by email<input type=email></label><button>Subscribe</button></form>", { headers: { "content-type": "text/html" } }) });
   await using b = await Browser.up();

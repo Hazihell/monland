@@ -26,6 +26,8 @@ type Drawn = { picture: Picture; data: string; ack: () => void };
 
 type Part = Rect & { n: number };
 
+type Steady = { rect: Rect; of: string; at: number };
+
 type Drag = Extract<Input, { $: "drag" }>;
 
 type Step = { input: Input; last: Input; goes_on: boolean; began: boolean; if_grabbed: Array<{ n: number; input: Drag }> };
@@ -52,6 +54,8 @@ const SCROLL_MS = 300;
 const CODE = /^([a-z]{1,3}[- ]?)?\d([- ]?\d){4,9}$/i;
 
 const PAD = 20;
+const STIRS = PAD / 2;
+const SMALLER_MS = 3000;
 const LEAST = { w: 280, h: 120 };
 const PHONE_VIEW = { w: 480, h: 640 };
 const SCREEN_LEAST = { w: 240, h: 200 };
@@ -87,6 +91,19 @@ function region_for({ x, y, w, h }: Rect, view: { w: number; h: number }): Rect 
 
 function moved(r: Rect, by: Point): Rect {
   return { ...r, x: r.x + by.x, y: r.y + by.y };
+}
+
+// a line that comes and goes, or an icon that turns, must not move the sheet each time
+function steadied(was: Steady | null, now: Steady): Steady {
+  if (was === null || was.of !== now.of) {
+    return now;
+  }
+  const [r, to] = [now.rect, was.rect];
+  const less = [r.x - to.x, r.y - to.y, to.x + to.w - r.x - r.w, to.y + to.h - r.y - r.h];
+  if (less.some((by) => by < -STIRS) || (less.some((by) => by > STIRS) && now.at - was.at > SMALLER_MS)) {
+    return now;
+  }
+  return less.some((by) => by > STIRS) ? was : { ...was, at: now.at };
 }
 
 function share(at: number, size: number): number {
@@ -149,6 +166,7 @@ export class Hand {
   private cropped = 0;
   private steps = 0;
   private part: Part | undefined;
+  private steady: Steady | null = null;
   private put = { card: "", at: 0 };
   private question: { no: number; message: string; alert: boolean; answer: (yes: boolean) => void } | null = null;
   private questions = 0;
@@ -522,11 +540,12 @@ export class Hand {
     if (this.until === "control" || !this.sees_all(region)) {
       return undefined;
     }
-    const rect = this.until === "marked" ? seen.marked : seen.need?.rect ?? seen.form;
+    const rect = this.until === "marked" ? seen.marked : seen.all_needed;
     if (rect === null) {
       return seen.ready ? undefined : this.part;
     }
-    const { x, y, w, h } = region_for(rect, this.view);
+    this.steady = steadied(this.steady, { rect: moved(rect, seen.scroll), of: [this.steps, this.view.w, this.view.h].join(), at: Date.now() });
+    const { x, y, w, h } = region_for(moved(this.steady.rect, { x: -seen.scroll.x, y: -seen.scroll.y }), this.view);
     return { n: this.steps, x: share(x, region.w), y: share(y, region.h), w: share(w, region.w), h: share(h, region.h) };
   }
 
