@@ -356,8 +356,8 @@ const CHANGE: Record<"update" | "off" | "on" | "remove", (tools: Tools, p: Progr
       ALL.delete(p.addon.id);
     }
     list(tools);
-    Puts.clear(p.addon.id);
     await Programs.stop(p, "remove");
+    Puts.clear(p.addon.id);
     stays ? await kept_in_turn(() => Store.clear(p.addon)) : Store.remove(p.addon);
     return p;
   }),

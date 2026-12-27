@@ -181,6 +181,19 @@ test("a put is refused, with why, when it can't be shown: for a submon that isn'
   expect([text(mon_id("m")), waits().map((w) => w.key), Addons.puts(mon_id("m"))]).toEqual(["From the addon raw:\nWords\n\n", ["a"], []]);
 });
 
+test("what an addon puts as it is told it is removed goes with it, so another of its id starts with nothing", async () => {
+  const main = fs.readFileSync(path.join(import.meta.dir, "../addon/main.ts"), "utf8").replace('fs.writeFileSync("stopped", msg.why);', 'send({ $: "put", id: "z", mon: "m" as MonId, state: 1, text: "Old", waits: [{ key: "a", text: "Old" }] });\n      fs.writeFileSync("stopped", msg.why);');
+  const its = () => [text(mon_id("m")).includes("From the addon leaver"), waits().filter((w) => w.addon === "leaver"), Addons.puts(mon_id("m")).filter((x) => String(x.addon) === "leaver")];
+  await addon("install", { url: example("leaver", () => {}, { "main.ts": main }) });
+  await addon("off", { id: "leaver" });
+  await addon("on", { id: "leaver" });
+  expect(its()).toMatchObject([true, [{ key: "a" }], [{ state: 1 }]]);
+  await addon("remove", { id: "leaver" });
+  await addon("install", { url: example("leaver") });
+  expect(its()).toEqual([false, [], []]);
+  await addon("remove", { id: "leaver" });
+});
+
 test("puts one after another are shown at once, then together, the last one too", async () => {
   await addon("install", { url: example("fast") });
   const before = SHOWN.length;
