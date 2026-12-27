@@ -570,8 +570,9 @@ async function ended(chat: Chat, end: End): Promise<boolean> {
     } else {
       failed(chat, Models.why(end.text, AskAI.falls(run_now(chat)), account(chat.id).account), end.failure.$ === "signed_out" ? end.failure.whose : undefined);
     }
-    // the turn runs again, its messages with it, once signed in (signed_in)
-    if (end.failure.$ === "signed_out") {
+    // the turn runs again, its messages with it, once signed in (signed_in);
+    // a model that doesn't need that sign-in takes them now
+    if (end.failure.$ === "signed_out" && Models.all_on(end.failure.whose, AskAI.falls(run_now(chat)), account(chat.id).account)) {
       TurnCalls.drop(main);
     }
   }

@@ -160,6 +160,12 @@ export namespace Models {
     void reread(PROVIDERS[provider].plan.vendor, account);
   }
 
+  // whether every one of ranks needs that sign-in
+  export function all_on({ provider, account }: Whose, ranks: Array<{ vendor: Vendor }>, claude = ""): boolean {
+    const { vendor } = PROVIDERS[provider].plan;
+    return LISTINGS[vendor].account(claude) === account && ranks.every((rank) => rank.vendor === vendor);
+  }
+
   export async function first(vendors: Vendor[], claude = ""): Promise<void> {
     const keys = vendors.map((vendor) => vendor + "/" + LISTINGS[vendor].account(claude)).filter((key) => store().accounts[key] === undefined);
     await Promise.race([Promise.all(keys.flatMap((key) => READING.get(key)?.done ?? [])), Bun.sleep(FIRST_WAIT)]);

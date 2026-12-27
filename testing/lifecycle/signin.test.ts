@@ -3,7 +3,7 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { WIRE } from "../../protocol/app.ts";
-import { down, fake, SUB, tag, Monland, until } from "../rig.ts";
+import { account_signed, down, fake, SUB, tag, Monland, until } from "../rig.ts";
 
 afterAll(down);
 
@@ -65,6 +65,35 @@ test.concurrent("a message that joins a turn whose sign-in is refused gets one n
   await sign_in(k);
   await k.tell(t + ": more");
   await until("the message in the next call", async () => (await fake.last(t + ": more")).some((m) => m.text.includes(t + ": again")));
+});
+
+// a turn that did work, joined by a message, then refused
+async function joined(k: Monland, t: string): Promise<void> {
+  await fake.next(t + ": hi", { what: "tool", calls: [["schedules", {}], ["schedules", {}]], pace: 2000 });
+  await k.tell(t + ": hi");
+  await until("the first call", async () => (await fake.seen(t + ": hi"))[0]);
+  await fake.next(t + ": again", { what: "error", kind: "auth-expired", reset: 0 });
+  await k.tell(t + ": again");
+}
+
+test.concurrent("a message that joins a turn whose sign-in is refused after it did work goes to the fallback at once, not only once signed in", async () => {
+  const k = await Monland.up({ default_model: "best", profiles: { best: [SUB.default_model, "openai-api:gpt-9-vega:low:slow"] } });
+  const t = tag();
+  await joined(k, t);
+
+  await until("the note", async () => (await notes(k)).some((n) => n.signed_out !== undefined));
+  await until("the fallback's call", async () => (await fake.seen(t + ": again")).some((c) => c.vendor === "openai-api"));
+});
+
+test.concurrent("a message that joins a turn whose sign-in is refused is answered at once on the Claude account the mon was switched to meanwhile", async () => {
+  const k = await Monland.up(SUB);
+  const t = tag();
+  account_signed(path.join(k.dir, "claude-work"));
+  await joined(k, t);
+  expect((await k.api("POST", "/api/mons/" + k.mon, { account: "work" })).json.error).toBeUndefined();
+
+  await until("the new account's call", async () => (await fake.seen(t + ": again")).length === 2);
+  expect(new Set((await fake.seen(t + ": again")).map((c) => c.auth)).size).toBe(2);
 });
 
 test.concurrent("a sign-in link Claude Code writes in pieces is given whole", async () => {
