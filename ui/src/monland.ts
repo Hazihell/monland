@@ -42,6 +42,7 @@ type Monland = {
   importing : Progress | null;
   banner    : Banner | null;
   faded     : number; // how many messages have left the screen
+  editing   : boolean; // the todo editor is on screen, until it is all gone
   intro     : boolean;
   welcome   : boolean;
 };
@@ -73,7 +74,7 @@ const LOCALE = { told: false };
 // the chat on screen, counted read by the server while the window has focus
 const SEEN = { mon: null as string | null, at: 0, on: false, ws: null as WebSocket | null };
 
-export const useMonland = create<Monland>(() => ({ signed: "unknown", mon: v.mon, loaded: false, greeted: false, offline: false, team: [], rows: [], tail: [], stoppable: false, mood: "idle", timers: [], todo: [], jobs: [], cards: [], pieces: [], talk: null, knobs: [], mcp: [], skills: [], hearing: false, importing: null, banner: null, faded: 0, intro: localStorage.getItem(INTRO) === null && !new URLSearchParams(location.search).has("skip"), welcome: false }));
+export const useMonland = create<Monland>(() => ({ signed: "unknown", mon: v.mon, loaded: false, greeted: false, offline: false, team: [], rows: [], tail: [], stoppable: false, mood: "idle", timers: [], todo: [], jobs: [], cards: [], pieces: [], talk: null, knobs: [], mcp: [], skills: [], hearing: false, importing: null, banner: null, faded: 0, editing: false, intro: localStorage.getItem(INTRO) === null && !new URLSearchParams(location.search).has("skip"), welcome: false }));
 
 let due = false;
 // a piece of a reply streaming in changes only the tail: the chat's rows
