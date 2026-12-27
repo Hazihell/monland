@@ -562,6 +562,7 @@ test.concurrent("the buttons under a change to a line take no press as something
   await page.getByRole("button", { name: "Approve" }).click();
   await page.getByText("Not checked yet.").waitFor();
   await k.api("POST", url, { action: "update", items: [{ id: 1, results: [{ line: 2, result: "done", proof: "It took 1 s." }], asks: [{ line: 1, text: "It costs nothing.", why: "Clearer." }] }] });
+  await page.getByRole("button", { name: "Monland asks to change line 1" }).waitFor();
   const held = Promise.withResolvers<undefined>();
   await page.route("**" + picture, (route) => held.promise.then(() => route.continue()));
   await page.reload({ waitUntil: "commit" });
