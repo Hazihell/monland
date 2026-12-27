@@ -21,7 +21,7 @@
   },
   "testing/journeys/web.test.ts": {
     "no-restricted-syntax": {
-      "count": 7
+      "count": 4
     }
   },
   "testing/lifecycle/codex.test.ts": {
