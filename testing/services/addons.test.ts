@@ -34,7 +34,7 @@ beforeAll(async () => {
   COOKIE = /^monland=[^;]+/.exec(res?.headers.get("set-cookie") ?? "")?.[0] ?? "";
   const mem = Memory.load(DIR + "/mons/m", () => ({ system: "", own: "", searches: 0, server: "" }), () => {});
   TOOLS.mons.set(M, { mem, note: () => {}, report: (text) => HEARD.push(text), timed: () => {}, ran: () => {}, manages: () => true });
-  await Addons.boot(TOOLS, 8788, () => Promise.resolve(USES));
+  await Addons.boot(TOOLS, 8788, { uses: () => Promise.resolve(USES), says: () => Promise.resolve(null), leads: () => true, put: () => {} });
 });
 
 afterAll(async () => {
@@ -149,7 +149,7 @@ test("a bad line is refused, answered when it has an id, and never quoted in the
   await call("bad__say", { line: "password hunter2", waits: false });
   await call("bad__say", { line: '{"$":"frame","card":"hunter2 hunter2"}', waits: false });
 
-  expect(await says("bad", { $: "launch", key: "hunter2" })).toMatchObject({ ok: false, why: "$: Invalid discriminator value. Expected 'ready' | 'pong' | 'notice' | 'result' | 'frame' | 'card' | 'uncard' | 'tell' | 'ask' | 'save' | 'read' | 'forget' | 'usage'" });
+  expect(await says("bad", { $: "launch", key: "hunter2" })).toMatchObject({ ok: false, why: "$: Invalid discriminator value. Expected 'ready' | 'pong' | 'notice' | 'result' | 'frame' | 'card' | 'uncard' | 'tell' | 'put' | 'ask' | 'save' | 'read' | 'forget' | 'usage'" });
   expect(await says("bad", { $: "tell", mon: "nobody", text: "hi" })).toMatchObject({ ok: false, why: "There is no mon nobody." });
   expect((await call("bad__say", { line: '{"$":"result","id":"CALL","out":"hunter2"}' })).text).toStartWith("The addon bad's answer was wrong: out: Invalid input");
   const log = (await call("addon", { action: "log", id: "bad" })).text;
@@ -730,7 +730,7 @@ test("the guide's first page names every topic, and one it hasn't is refused wit
   const start = (await call("addon", { action: "guide" })).text;
   const no = await call("addon", { action: "guide", topic: "marketplace" });
   const topics = /Its topics: start, (.*)\./.exec(no.text)?.[1].split(", ") ?? [];
-  expect([no.fail, topics.length]).toEqual([true, 10]);
+  expect([no.fail, topics.length]).toEqual([true, 11]);
   for (const topic of topics) {
     expect(start).toContain("\n- " + topic + ": ");
     expect((await call("addon", { action: "guide", topic })).fail).toBe(false);
