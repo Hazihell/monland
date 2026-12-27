@@ -6,6 +6,7 @@
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
+import type { BrowserContext } from "playwright-core";
 import type { Launch } from "../core/model/model.ts";
 import { Hold } from "../core/holders/holders.ts";
 import { delivery_text } from "../lib/delivery.ts";
@@ -154,6 +155,9 @@ export class Monland {
   readonly url: string;
   readonly home: string;
   built: string | null = null;
+  // the browser contexts a test has on it, closed as it ends: left open, their pages
+  // go on drawing, and those of the tests after it get a frame only now and then
+  readonly opened: BrowserContext[] = [];
   // in each of its credentials
   readonly own = tag();
 
@@ -218,11 +222,17 @@ export class Monland {
     return (await fetch(this.url + "/").catch(() => null))?.status === 200;
   }
 
-  async kill(sig: "SIGKILL" | "SIGTERM" = "SIGKILL"): Promise<void> {
+  // the pages on it stay open
+  async crash(sig: "SIGKILL" | "SIGTERM" = "SIGKILL"): Promise<void> {
     const p = this.proc;
     this.proc = null;
     p?.kill(sig);
     await p?.exited;
+  }
+
+  async kill(sig?: "SIGKILL" | "SIGTERM"): Promise<void> {
+    await this.crash(sig);
+    await Promise.all(this.opened.splice(0).map((ctx) => ctx.close()));
   }
 
   async login(): Promise<void> {

@@ -20,6 +20,7 @@ afterAll(async () => {
 
 async function phone(k: Monland, signed: boolean): Promise<Page> {
   const ctx = await browser.newContext({ viewport: { width: 412, height: 900 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true });
+  k.opened.push(ctx);
   if (signed) {
     await ctx.addCookies([{ name: "monland", value: k.cookie.slice("monland=".length), url: k.url }]);
     // no intro over the chat: a tap that waits for it scrolls the chat meanwhile, and lands where a finger would not
@@ -528,11 +529,12 @@ test.concurrent("with the server away the app still opens a mon's todo list and 
   await page.reload();
   await page.getByText("It is free.").waitFor();
   await until("the page's copy kept", () => page.evaluate(() => Object.keys(localStorage).some((key) => localStorage.getItem(key)?.includes("It is free.") === true)));
-  await k.kill();
+  await k.crash();
   await page.goto(list);
   await page.getByText("Sign in").waitFor();
   await page.goto(list + "/1");
   await page.getByText("It is free.").waitFor();
+  await k.kill();
 });
 
 async function sleeps(button: Locator, move: () => Promise<unknown>): Promise<boolean> {
@@ -737,6 +739,7 @@ test.concurrent("a second press on the editor's Save, or the press that skips th
   const k = await Monland.up();
   await k.api("POST", "/api/mons/" + k.mon + "/todo", { action: "add", items: [{ text: "Sign in", spec: { lines: ["It is free."] } }] });
   const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+  k.opened.push(ctx);
   await ctx.addCookies([{ name: "monland", value: k.cookie.slice("monland=".length), url: k.url }]);
   await intro_stays(ctx);
   const page = await ctx.newPage();
@@ -909,6 +912,7 @@ test.concurrent("on a wide screen the owner's tick holds while it is sent though
   const url = "/api/mons/" + k.mon + "/todo";
   await k.api("POST", url, { action: "add", items: [{ text: "Write the report" }, { text: "Check the tests" }, { text: "Ship the build" }] });
   const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+  k.opened.push(ctx);
   await ctx.addCookies([{ name: "monland", value: k.cookie.slice("monland=".length), url: k.url }]);
   await ctx.addInitScript(() => ["monland.intro", "monland.welcomed"].forEach((k) => localStorage.setItem(k, "1")));
   const page = await ctx.newPage();
@@ -1003,6 +1007,7 @@ test.concurrent("on a wide screen what the owner ticks folds away once the point
   const k = await Monland.up();
   await k.api("POST", "/api/mons/" + k.mon + "/todo", { action: "add", items: [{ text: "Write the report" }, { text: "Check the tests" }, { text: "Ship the build" }] });
   const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+  k.opened.push(ctx);
   await ctx.addCookies([{ name: "monland", value: k.cookie.slice("monland=".length), url: k.url }]);
   await ctx.addInitScript(() => ["monland.intro", "monland.welcomed"].forEach((k) => localStorage.setItem(k, "1")));
   const page = await ctx.newPage();
@@ -1332,6 +1337,7 @@ test.concurrent("down the list of mons, on a phone and beside a chat, what waits
   }
   const phone_page = await phone(k, true);
   const wide = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+  k.opened.push(wide);
   await wide.addCookies([{ name: "monland", value: k.cookie.slice("monland=".length), url: k.url }]);
 
   for (const page of [phone_page, await wide.newPage()]) {
@@ -1436,7 +1442,7 @@ test.concurrent("the owner watches a mon's turn go on through a server restart, 
   await page.getByRole("textbox", { name: "Message Monland" }).fill(t + ": go on");
   await page.getByRole("button", { name: "Send" }).click();
   await until("its call asked", async () => (await fake.seen(t + ": go on")).length > 0);
-  await k.kill();
+  await k.crash();
   await k.start();
 
   // the call it makes after the restart, live, before any is logged
@@ -1509,6 +1515,7 @@ test.concurrent("the owner switches between two mons, fast and while one replies
     }
   }
   const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+  k.opened.push(ctx);
   await ctx.addCookies([{ name: "monland", value: k.cookie.slice("monland=".length), url: k.url }]);
   await ctx.addInitScript(() => ["monland.intro", "monland.welcomed"].forEach((k) => localStorage.setItem(k, "1")));
   await ctx.addInitScript(watch, { Monland: "ALPHA", Other: "BETA" });
@@ -1564,6 +1571,7 @@ test.concurrent("the owner opens another mon as a note goes, before the next fra
   const k = await Monland.up();
   const other = ((await k.api("POST", "/api/mons", { name: "Other", about: "Another mon.", prompt: "You are Other." })).json as { mon: { id: string } }).mon.id;
   const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+  k.opened.push(ctx);
   await ctx.addCookies([{ name: "monland", value: k.cookie.slice("monland=".length), url: k.url }]);
   await ctx.addInitScript(() => ["monland.intro", "monland.welcomed"].forEach((k) => localStorage.setItem(k, "1")));
   await ctx.addInitScript(frames_held);
@@ -2343,6 +2351,7 @@ test.concurrent("Settings tells when each Claude sign-in ends, in the browser's 
   signed("old", { accessToken: "", refreshToken: "", refreshTokenExpiresAt: Date.parse("2026-11-30T12:00:00Z"), loginEnded: "time_limit" });
   signed("off", { accessToken: "", refreshToken: "", expiresAt: 0, refreshTokenExpiresAt: Date.parse("2099-01-31T12:00:00Z") });
   const ctx = await browser.newContext({ viewport: { width: 412, height: 900 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true, locale: "en-GB", timezoneId: "America/Sao_Paulo" });
+  k.opened.push(ctx);
   await ctx.addCookies([{ name: "monland", value: k.cookie.slice("monland=".length), url: k.url }]);
   const page = await ctx.newPage();
   page.setDefaultTimeout(15000);
@@ -2578,6 +2587,7 @@ test.concurrent("the focus stays by the hidden models: on the Show that takes a 
 test.concurrent("with a mouse, the picker opens on the effort in use, and an effort being typed there keeps the caret as the pointer passes over the choices", async () => {
   const k = await Monland.up({ vendors: "openai-api", default_model: "openai-api:latest-default::slow" });
   const ctx = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+  k.opened.push(ctx);
   await ctx.addCookies([{ name: "monland", value: k.cookie.slice("monland=".length), url: k.url }]);
   await ctx.addInitScript(() => ["monland.intro", "monland.welcomed"].forEach((k) => localStorage.setItem(k, "1")));
   const page = await ctx.newPage();
