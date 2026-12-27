@@ -1949,6 +1949,14 @@ function device_heard(sock: Http.Sock, link: Http.Device, device: DeviceName, go
   void answer(sock, id, () => device_act(link, device, id, act));
 }
 
+function job_told(id: string, job: JobEnd): Answer | Promise<Answer> {
+  if (Team.gone().includes(job.mon)) {
+    return {};
+  }
+  const chat = chats.get(job.mon) ?? first();
+  return once(chat, id, () => job_done(chat, id, job));
+}
+
 function device_act(link: Http.Device, device: DeviceName, id: string, act: FromDevice): Answer | Promise<Answer> {
   switch (act.$) {
     case "servers": {
@@ -1968,8 +1976,7 @@ function device_act(link: Http.Device, device: DeviceName, id: string, act: From
       return {};
     }
     case "done": {
-      const chat = chats.get(act.mon) ?? first();
-      return once(chat, id, () => job_done(chat, id, act));
+      return job_told(id, act);
     }
     case "out": {
       const { request, out, job } = act;
@@ -1979,8 +1986,7 @@ function device_act(link: Http.Device, device: DeviceName, id: string, act: From
         }
         return Disk.synced().then(() => ({}));
       }
-      const chat = job === undefined ? undefined : chats.get(job.mon) ?? first();
-      return chat === undefined || job === undefined ? {} : once(chat, id, () => job_done(chat, id, job));
+      return job === undefined ? {} : job_told(id, job);
     }
     case "spent": {
       hooks.spent(act);

@@ -67,6 +67,7 @@ export async function run(given: string | undefined): Promise<void> {
   const outs = new Map<string, Extract<FromDevice, { $: "out" | "done" }> & { id: string }>();
   let coming: Set<string> | null = null;
   const stopped_in_call = new Set<string>();
+  let refused_ends: Timer | null = null;
   let ws: WebSocket | null = null;
   let quitting = false;
   let refused: boolean | null = null;
@@ -146,7 +147,10 @@ export async function run(given: string | undefined): Promise<void> {
       } else if (msg?.$ === "ack") {
         outs.delete(msg.id);
         if (msg.error !== undefined) {
-          setTimeout(tell_jobs, REFUSED);
+          refused_ends ??= setTimeout(() => {
+            refused_ends = null;
+            tell_jobs();
+          }, REFUSED);
         } else if (msg.id.startsWith(ENDED)) {
           Commands.told(msg.id.slice(ENDED.length));
         }

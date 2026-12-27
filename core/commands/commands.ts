@@ -72,8 +72,7 @@ export namespace Commands {
       }
       const c = found(dir);
       if (c === null) {
-        settle(dir, { since: Date.now(), at: Date.now(), how: { $: "cut" } });
-        fs.writeFileSync(path.join(dir, "told"), "");
+        close(dir, () => void settle(dir, { since: Date.now(), at: Date.now(), how: { $: "cut" } }));
       } else if (c.end === null) {
         LINKS.adopt(c.record.id);
       }
@@ -164,7 +163,7 @@ export namespace Commands {
   export function told(id: string): void {
     LINKS.forget(id);
     ALL.delete(id);
-    fs.writeFileSync(path.join(dir_of(id), "told"), "");
+    close(dir_of(id));
     tidying ??= setTimeout(tidy, TIDY).unref();
   }
 
@@ -177,15 +176,19 @@ export namespace Commands {
       const record = fs.existsSync(path.join(dir, "told")) && !fs.existsSync(sock_of(dir)) ? null : read(path.join(dir, "command.json"), RECORD);
       return record === null || !mons.includes(record.mon) ? [] : [{ id: record.id, name: record.unit, dir, since: record.since }];
     });
+    units.forEach(kill);
     for (const u of units) {
       const c = ALL.get(u.id);
-      told(u.id);
-      kill(u);
-      const end = settle(u.dir, { since: u.since, at: Date.now(), how: { $: "stopped", by: "owner" } });
+      const end: End = { since: u.since, at: Date.now(), how: { $: "stopped", by: "owner" } };
       if (c !== undefined) {
         c.end = end;
         c.waiters.forEach((look) => look());
       }
+      told(u.id);
+      close(u.dir, () => {
+        settle(u.dir, end);
+        fs.rmSync(sock_of(u.dir), { force: true });
+      });
     }
     await until(() => !units.some(active), 100, GONE);
   }
@@ -294,6 +297,17 @@ export namespace Commands {
     ["start.json", "sock"].forEach((name) => fs.rmSync(path.join(dir, name), { force: true }));
     write_whole(file, JSON.stringify(end) + "\n", 0o600);
     return end;
+  }
+
+  // marks that no one is to hear of it any more; on a full disk it stays
+  // unmarked, and is told again after a restart
+  function close(dir: string, first = () => {}): void {
+    try {
+      first();
+      fs.writeFileSync(path.join(dir, "told"), "");
+    } catch (err) {
+      console.error("monland: " + dir + ": " + err_why(err));
+    }
   }
 
   function ended(c: Kept, end: End): void {

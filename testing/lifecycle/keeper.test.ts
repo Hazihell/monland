@@ -136,18 +136,27 @@ test.concurrent("a run timer's run the user stops is told to its mon at once, ho
   expect(waiting(t)).toBe(false);
 });
 
+// a second mon, which the test speaks to till it removes it
+async function second(k: Monland): Promise<{ remove: () => Promise<void> }> {
+  const first = k.mon;
+  await k.api("POST", "/api/mons", { name: "Temp", about: "A mon for a while.", prompt: "You are Temp." });
+  k.mon = (await until("the new mon", async () => (await k.team()).find((m) => m.id !== first))).id;
+  const remove = async () => {
+    expect((await k.api("POST", "/api/mons/" + k.mon + "/archive", {})).status).toBe(200);
+    expect((await k.api("DELETE", "/api/mons/" + k.mon)).status).toBe(200);
+    k.mon = first;
+  };
+  return { remove };
+}
+
 test.concurrent("a mon deleted while its device is offline has its commands ended there as the device is back, and no other mon hears of them", async () => {
   const k = await Monland.up();
   const box = await k.device("box");
   const t = tag();
-  const first = k.mon;
-  await k.api("POST", "/api/mons", { name: "Temp", about: "A mon for a while.", prompt: "You are Temp." });
-  k.mon = (await until("the new mon", async () => (await k.team()).find((m) => m.id !== first))).id;
+  const { remove } = await second(k);
   const { child } = await job(k, t);
   await box.kill();
-  expect((await k.api("POST", "/api/mons/" + k.mon + "/archive", {})).status).toBe(200);
-  expect((await k.api("DELETE", "/api/mons/" + k.mon)).status).toBe(200);
-  k.mon = first;
+  await remove();
   await k.kill();
   await k.start();
   await k.login();
@@ -157,6 +166,27 @@ test.concurrent("a mon deleted while its device is offline has its commands ende
   await until("its command ended", () => !waiting(t) && !procs().some((p) => p.cmd === child));
   await until("the device back", () => box.used());
   expect([(await k.state()).bg, await ends(k)]).toEqual([[], []]);
+});
+
+test.concurrent("no other mon hears of a deleted mon's command that ended while its device couldn't reach the server", async () => {
+  const k = await Monland.up();
+  const box = await k.device("box");
+  const [t, after] = [tag(), tag()];
+  const { remove } = await second(k);
+  await job(k, t);
+  await k.kill();
+  fs.writeFileSync(path.join(box.scratch, k.mon, t), "");
+  await until("its command ended", () => !waiting(t));
+  box.proc?.kill("SIGSTOP");
+  await k.start();
+  await k.login();
+  await remove();
+  box.proc?.kill("SIGCONT");
+
+  const { id } = await job(k, after);
+  expect(await stop(k, id)).toBeUndefined();
+  await until("the later job's end", async () => (await ends(k)).length > 0);
+  expect((await ends(k)).filter((x) => x.includes(t + "-done"))).toEqual([]);
 });
 
 test.concurrent("an end the server couldn't take is told again on the same link till it's taken, and then no more", async () => {
