@@ -342,7 +342,7 @@ test.concurrent("the tap that skips the first visit's intro gives no yes to the 
   await k.kill();
 });
 
-test.concurrent("a second press on Save in the todo page's editor, or one as it goes once a slow save is done, gives no yes to the question under it", async () => {
+test.concurrent("a second press on Save in the todo page's editor, one as it goes once a slow save is done, or one just after it has gone gives no yes to the question under it", async () => {
   const { k, page, press, answers, last } = await four_asked(390);
   await k.api("POST", "/api/mons/" + k.mon + "/todo", { action: "add", items: [{ text: "Buy milk" }] });
   await page.goto(k.url + "/m/" + k.mon + "/todo");
@@ -376,6 +376,10 @@ test.concurrent("a second press on Save in the todo page's editor, or one as it 
   await press(slow);
   await again();
   await save.waitFor({ state: "detached" });
+  await save_over_yes();
+  const pressed = await yes_once_gone(page);
+  await page.keyboard.press("Escape");
+  expect(await pressed()).toBe(true);
   await last.click({ trial: true });
   expect(answers.sent).toBe(0);
   await press(await awake(last));
@@ -2038,7 +2042,7 @@ test.concurrent("Done takes no press as it comes to where the page was, with a l
   await k.kill();
 });
 
-// presses a question's Yes 80 ms after the page's screen has gone, and says whether one was there to press
+// presses a question's Yes 80 ms after what lay over it has gone, and says whether one was there to press
 async function yes_once_gone(page: Page): Promise<() => Promise<boolean>> {
   const pressed = await page.evaluateHandle(() => ({ at: new Promise<boolean>((done) => {
     const watch = new MutationObserver(() => {
@@ -2047,7 +2051,7 @@ async function yes_once_gone(page: Page): Promise<() => Promise<boolean>> {
       }
       watch.disconnect();
       setTimeout(() => {
-        const at = [...document.querySelectorAll(".talk [role=group] button")].filter((el) => el.textContent === "Yes").map((el) => el.getBoundingClientRect()).find(({ top, bottom }) => top > 150 && bottom < innerHeight - 150);
+        const at = [...document.querySelectorAll("[role=group] button")].filter((el) => el.textContent === "Yes").map((el) => el.getBoundingClientRect()).find(({ top, bottom }) => top > 150 && bottom < innerHeight - 150);
         at !== undefined && document.elementFromPoint(at.x + at.width / 2, at.y + at.height / 2)?.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
         done(at !== undefined);
       }, 80);
