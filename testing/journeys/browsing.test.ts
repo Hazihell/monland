@@ -4,7 +4,7 @@ import * as path from "node:path";
 import { chromium, type Browser, type BrowserContextOptions, type Locator, type Page } from "playwright-core";
 import { BOXES, chrome, COOKIE, files_with, pages, running } from "../browsing.ts";
 import { built } from "../addons.ts";
-import { APART_MS } from "../press.ts";
+import { rests } from "../press.ts";
 import { chat, fake, Monland, ROOT, tag, until } from "../rig.ts";
 
 let browser: Browser;
@@ -47,11 +47,7 @@ async function texts(k: Monland, mon = k.mon): Promise<string[]> {
 function on_phone(page: Page, title = / needs you on /) {
   const small = page.getByRole("group", { name: title });
   const screen = page.getByRole("dialog");
-  const sheet = async () => {
-    await small.waitFor();
-    await Bun.sleep(APART_MS);
-    await small.getByRole("button", { name: "Open", exact: true }).tap();
-  };
+  const sheet = async () => await small.getByRole("button", { name: "Open", exact: true }).tap();
   const show = async () => {
     await sheet();
     await screen.getByRole("button", { name: "Full screen" }).tap();
@@ -117,7 +113,7 @@ test.concurrent("a user on a phone opens the line of what the mon browses, takes
   const watched = page.getByRole("group", { name: "Browsing " + host, exact: true });
   await watched.locator("img").waitFor();
   expect(await watched.getByRole("textbox").count()).toBe(0);
-  await Bun.sleep(APART_MS);
+  await rests(page);
   await watched.getByRole("button", { name: "Take control" }).tap();
   const { small, screen: card, sheet } = on_phone(page, new RegExp("^You have " + host + "$"));
   await card.locator("img").waitFor();
@@ -313,6 +309,7 @@ test.concurrent.each(["sheet", "show"] as const)("a page on a phone (%s) as Monl
   await open_it();
   await screen.getByRole("button", { name: "Done", exact: true }).tap();
   await screen.waitFor({ state: "detached" });
+  await rests(page);
   await does(t + ": two", ["open", { url: site.at + "/login" }], ["hand_over", { why: "Sign in, please." }]);
   await k.tell(t + ": two");
   await open_it();
@@ -328,11 +325,10 @@ test.concurrent.each(["sheet", "show"] as const)("a page on a phone (%s) as Monl
   await until("no field", () => page.evaluate(() => !(document.activeElement instanceof HTMLInputElement)));
   await page.setViewportSize({ width: 390, height: 844 });
   const told = screen.getByRole("status").filter({ hasText: "The page was opened again, so what was typed before is gone." });
-  await told.waitFor();
-  expect(await told.evaluate((el) => {
+  await until("all of the note in view", () => told.evaluate((el) => {
     const { left, right, top, bottom } = el.getBoundingClientRect();
     return left >= 0 && top >= 0 && right <= innerWidth && bottom <= innerHeight;
-  })).toBe(true);
+  }));
   await screen.locator("img").waitFor();
   expect(page.url()).toBe(open);
   await type(screen, "Email", "bo@example.com");
@@ -631,7 +627,7 @@ for (const [when, first] of [["as the user takes control of it", "/"], ["as the 
     await k.tell(t);
     const host = new URL(site.at).host;
     await page.getByRole("button", { name: "Browsing " + host }).tap();
-    await Bun.sleep(APART_MS);
+    await rests(page);
     await page.getByRole("group", { name: "Browsing " + host, exact: true }).getByRole("button", { name: "Take control" }).tap();
     const { screen } = on_phone(page);
     await screen.locator("img").waitFor();
@@ -725,11 +721,14 @@ test.concurrent("the second of two quick taps on Open presses nothing on the pag
   const button = small.getByRole("button", { name: "Open", exact: true });
   const late = await lateness(page, "[role=dialog] img");
   let tap = async () => {};
+  await button.waitFor();
+  // the mon's last word moves the card
+  await page.getByRole("button", { name: "Stop", exact: true }).waitFor({ state: "detached" });
   for (let quick = false; !quick;) {
     let at = await button.boundingBox();
     await until("Open stands still", async () => {
       const was = at;
-      await Bun.sleep(300);
+      await rests(page);
       at = await button.boundingBox();
       return at !== null && Bun.deepEquals(at, was);
     });
@@ -739,7 +738,7 @@ test.concurrent("the second of two quick taps on Open presses nothing on the pag
     await screen.locator("img").waitFor();
     await tap();
     quick = await late() < QUICK_MS;
-    await Bun.sleep(1200);
+    await rests(page);
     if (!quick) {
       await screen.getByRole("button", { name: "Close", exact: true }).tap();
       await screen.waitFor({ state: "detached" });
@@ -767,7 +766,7 @@ test.concurrent("a user who takes control while the mon waits for a slow page ha
   await does(t + ": two", ["open", { url: site.at + "/slow" }]);
   await k.tell(t + ": two");
   await until("the slow page asked for", () => site.asked.includes("/slow"));
-  await Bun.sleep(APART_MS);
+  await rests(page);
   await control.tap();
   const { screen } = on_phone(page);
   await screen.locator("img").waitFor({ timeout: 30000 });
@@ -789,14 +788,14 @@ test.concurrent("the second of two quick taps on a page's button gives no answer
   const tap = async () => await page.touchscreen.tap(at.x, at.y);
   for (const gap of [100, 300, 600]) {
     for (let quick = false; !quick;) {
-      await Bun.sleep(1000);
+      await rests(page);
       site.did.length = 0;
       await tap();
       await Bun.sleep(gap);
       await tap();
       await until("the question", async () => await yes.count() + answers().length > 0);
       quick = await late() < QUICK_MS;
-      await Bun.sleep(1000);
+      await rests(page);
       quick && expect([gap, answers(), await screen.count()]).toEqual([gap, [], 1]);
       const { x, y, width, height } = await box_of(yes);
       quick && expect(x < at.x && at.x < x + width && y < at.y && at.y < y + height).toBe(true);
@@ -825,11 +824,11 @@ test.concurrent("a double tap on Yes answers one question of a page that asks th
   const yes = screen.getByRole("button", { name: "Yes", exact: true });
   const answers = () => site.did.filter((did) => did === "answer true").length;
   for (let quick = false; !quick;) {
-    await Bun.sleep(1000);
+    await rests(page);
     site.did.length = 0;
     await page.touchscreen.tap(40, 115);
     await yes.waitFor();
-    await Bun.sleep(1000);
+    await rests(page);
     const from = Date.now();
     await page.touchscreen.tap(40, 115);
     await Bun.sleep(200);

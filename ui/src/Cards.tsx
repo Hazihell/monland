@@ -13,7 +13,7 @@ import { useMedia } from "./media.ts";
 import { note, useMonland } from "./monland.ts";
 import { Place } from "./Rows.tsx";
 import { Screen } from "./Screen.tsx";
-import { counts } from "./settled.ts";
+import { counts, opens } from "./settled.ts";
 import { draft_of, value_of, ValueField, type Draft } from "./ValueField.tsx";
 import { uuid } from "./view.ts";
 
@@ -112,7 +112,7 @@ function Shown({ addon, opening, card, step, pressed, ...typing }: ShownCard & T
       <Card size="sm" role="group" aria-label={title}>
         <CardHeader><CardTitle className="text-lg text-pretty wrap-anywhere">{title}</CardTitle></CardHeader>
         {contents(texts.filter((b) => b.text !== ""))}
-        <CardContent><Button size="lg" className="w-full" data-press={names("")} onClick={(ev) => counts(ev) && step.show(id)}>Open</Button></CardContent>
+        <CardContent><Button size="lg" className="w-full" data-press={names("")} onClick={(ev) => opens(ev) && step.show(id)}>Open</Button></CardContent>
         {step.open !== id ? null : (
           <Screen place={place} what={texts.slice(0, 1).map(block)} over={JSON.stringify([over.map((b) => (b.$ === "buttons" ? b.buttons.map((x) => x.action) : b.$)), why, busy && over.length > 0])} busy={busy} full={full} fill={card.waits ? (on) => step.fill(id, on) : null} done={() => void press(done, () => step.hide(id))} hide={() => step.hide(id)}>
             {(fill) => form(<>{row(over, wrong)}{live(picture, fill, fill.keyboard ? null : row(under))}</>)}

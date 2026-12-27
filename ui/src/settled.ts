@@ -2,9 +2,11 @@ import { autoUpdate } from "@floating-ui/dom";
 import { useEffect, useLayoutEffect, useState, type RefObject } from "react";
 import { useMonland } from "./monland.ts";
 
+// counted from the frame that shows a change, which a slow phone draws long after
+// it: until then a press is meant for what was there before
 const DOUBLE_CLICK = 600;
 
-// whether place has been this one for longer than a double click takes,
+// whether place has been seen as this one for longer than a double click takes,
 // whose second half is meant for what was there before
 export function useSettled(place: unknown): boolean {
   const [seen, setSeen] = useState({ place, settled: false });
@@ -12,8 +14,14 @@ export function useSettled(place: unknown): boolean {
     setSeen({ place, settled: false });
   }
   useEffect(() => {
-    const timer = setTimeout(() => setSeen({ place, settled: true }), DOUBLE_CLICK);
-    return () => clearTimeout(timer);
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const frame = requestAnimationFrame(() => {
+      timer = setTimeout(() => setSeen({ place, settled: true }), DOUBLE_CLICK);
+    });
+    return () => {
+      cancelAnimationFrame(frame);
+      clearTimeout(timer);
+    };
   }, [place]);
   return seen.place === place && seen.settled;
 }
@@ -25,7 +33,8 @@ export function Covers(): null {
   useLayoutEffect(() => {
     useMonland.setState((s) => ({ covers: s.covers + 1 }));
     return () => {
-      uncovered_at = performance.now();
+      uncovered_at = Infinity;
+      requestAnimationFrame(() => (uncovered_at = performance.now()));
       useMonland.setState((s) => ({ covers: s.covers - 1 }));
     };
   }, []);
@@ -89,7 +98,7 @@ type Pressing = Pick<MouseEvent, "type" | "target" | "timeStamp" | "detail" | "c
 const KEPT = 16;
 
 // on: the data-press it went to, null for anything else on the page. at: when,
-// or when that went away, as only then something else can stand there. place:
+// or when that was seen to go, as only then something else can stand there. place:
 // null for a key's
 type Press = { on: string | null; at: number; gone: boolean; place: { x: number; y: number } | null; el: Element; pointer: number; down: boolean };
 let presses: Press[] = [];
@@ -104,7 +113,8 @@ function place_of({ type, detail, clientX, clientY }: Pressing): Press["place"] 
 
 const goes = new MutationObserver(() => {
   for (const p of presses.filter(({ el, on, gone }) => !gone && (!el.isConnected || pressed_on(el) !== on))) {
-    [p.gone, p.at] = [true, performance.now()];
+    [p.gone, p.at] = [true, Infinity];
+    requestAnimationFrame(() => (p.at = performance.now()));
   }
   presses.every((p) => p.gone) && goes.disconnect();
 });
@@ -127,9 +137,21 @@ window.addEventListener("pointercancel", (ev) => {
   presses = presses.filter((_, k) => k !== last);
 }, true);
 
-// false: the second half of a double press whose first went to something else,
-// or a press meant for what has just gone from over the app
+// whether ev is the second half of a double press whose first went to something else
+function doubles(p: Press, ev: Pressing): boolean {
+  const place = place_of(ev);
+  return p.on !== pressed_on(ev.target) && ev.timeStamp - p.at < DOUBLE_CLICK && (p.place === null || place === null || Math.hypot(p.place.x - place.x, p.place.y - place.y) <= DOUBLE_PLACE);
+}
+
+// for what answers or sends something: false also for a press meant for what
+// has just gone from over the app
 export function counts(ev: Pressing): boolean {
-  const [on, place] = [pressed_on(ev.target), place_of(ev)];
-  return ev.timeStamp - uncovered_at >= DOUBLE_CLICK && presses.every((p) => p.on === on || ev.timeStamp - p.at >= DOUBLE_CLICK || (p.place !== null && place !== null && Math.hypot(p.place.x - place.x, p.place.y - place.y) > DOUBLE_PLACE));
+  return ev.timeStamp - uncovered_at >= DOUBLE_CLICK && !presses.some((p) => doubles(p, ev));
+}
+
+// for what only opens something, which the user may close and open again at once,
+// or tap again when what they came down on moved away and took no click
+export function opens(ev: Pressing): boolean {
+  const last = presses.findLast((p) => !p.down && p.on !== pressed_on(ev.target));
+  return last === undefined || !doubles(last, ev);
 }

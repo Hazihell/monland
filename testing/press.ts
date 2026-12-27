@@ -2,9 +2,11 @@ import type { BrowserContext, Page } from "playwright-core";
 
 export type Spot = { x: number; y: number };
 
-// sooner than this after another one, a press can be the second half of a
-// double one, or be meant for what has just gone
-export const APART_MS = 650;
+// a press after this is one of its own: what the page has now is on the screen,
+// and has been for longer than a double press takes
+export async function rests(page: Page): Promise<void> {
+  await page.evaluate(() => new Promise((ok) => requestAnimationFrame(() => setTimeout(ok, 650))));
+}
 
 // clicks what is at this spot, ms after the page's next click, or after its
 // message goes or reads this. The page times it: a busy computer can't make it
@@ -33,6 +35,53 @@ export async function click_after(page: Page, at: Spot, ms: number, when: "click
   return () => timed.evaluate(({ clicked }) => clicked);
 }
 
+// the page stands still for ms once this is so, before what made it so is
+// drawn, as on a phone with much to do. It waits for an answer, so the
+// computer has no more to do
+export async function drawn_late(page: Page, ms: number, once: "moved" | "gone", what: string): Promise<void> {
+  await page.route("**/drawn-late", async (route) => {
+    await new Promise((ok) => setTimeout(ok, ms));
+    await route.fulfill({ body: "" });
+  });
+  await page.evaluate(({ once, what }) => {
+    const top = () => document.querySelector(what)?.getBoundingClientRect().top;
+    const was = top();
+    const watch = new MutationObserver(() => {
+      if (once === "gone" ? top() === undefined : top() !== was) {
+        watch.disconnect();
+        const answer = new XMLHttpRequest();
+        answer.open("GET", "/drawn-late", false);
+        answer.send();
+      }
+    });
+    watch.observe(document, { subtree: true, childList: true, attributes: true });
+  }, { once, what });
+}
+
+// presses what is at this spot, or the first Yes well in view, ms after what
+// this finds is seen to have gone; whether there was one
+export async function press_once_gone(page: Page, what: string, on: Spot | "Yes", ms: number): Promise<() => Promise<boolean>> {
+  const pressed = await page.evaluateHandle(({ what, on, ms }) => ({ at: new Promise<boolean>((done) => {
+    const yes = () => {
+      const at = [...document.querySelectorAll("[role=group] button")].filter((el) => el.textContent === "Yes").map((el) => el.getBoundingClientRect()).find(({ top, bottom }) => top > 150 && bottom < innerHeight - 150);
+      return at === undefined ? undefined : { x: at.x + at.width / 2, y: at.y + at.height / 2 };
+    };
+    const watch = new MutationObserver(() => {
+      if (document.querySelector(what) !== null) {
+        return;
+      }
+      watch.disconnect();
+      requestAnimationFrame(() => setTimeout(() => {
+        const at = on === "Yes" ? yes() : on;
+        at !== undefined && document.elementFromPoint(at.x, at.y)?.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, detail: 1, clientX: at.x, clientY: at.y }));
+        done(at !== undefined);
+      }, ms));
+    });
+    watch.observe(document, { subtree: true, childList: true });
+  }) }), { what, on, ms });
+  return () => pressed.evaluate(({ at }) => at);
+}
+
 // the message that comes next stays until another takes its place, however slow
 // the page: no timer of 3 s or more starts until the function it gives is called
 export async function message_stays(page: Page): Promise<() => Promise<void>> {
@@ -47,18 +96,20 @@ export async function message_stays(page: Page): Promise<() => Promise<void>> {
 // every press from now on comes at one moment, as those of a double press do,
 // however slow the computer, until the function it gives has come back
 export async function double_press_lasts(page: Page): Promise<() => Promise<void>> {
-  const held = await page.evaluateHandle((apart) => {
+  const held = await page.evaluateHandle(() => {
     const [at, now] = [performance.now(), performance.now.bind(performance)];
     const stamp = Object.getOwnPropertyDescriptor(Event.prototype, "timeStamp") ?? {};
     Object.defineProperty(Event.prototype, "timeStamp", { configurable: true, get: () => at });
     performance.now = () => at;
-    return { over: async () => {
+    return { over: () => {
       Object.defineProperty(Event.prototype, "timeStamp", stamp);
       performance.now = now;
-      await new Promise((ok) => setTimeout(ok, at + apart - now()));
     } };
-  }, APART_MS);
-  return () => held.evaluate(({ over }) => over());
+  });
+  return async () => {
+    await held.evaluate(({ over }) => over());
+    await rests(page);
+  };
 }
 
 // the first visit's intro stays until it is pressed, however slow the page: no
