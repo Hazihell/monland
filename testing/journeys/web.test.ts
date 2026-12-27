@@ -556,11 +556,11 @@ for (const width of [390, 1440]) {
 test.concurrent("the address of a todo item leads to it before the server's own list has come, while the app still waits for it", async () => {
   const { k, page, row } = await linked(390);
   await page.routeWebSocket(/\/ws/, () => undefined);
-  const first = (there: () => Promise<boolean>) => until("there, or the server given up on", async () => await there() ? "there" : await page.locator(".offline").count() > 0 && "given up");
+  const first = (there: () => boolean | Promise<boolean>) => until("there, or the server given up on", async () => await there() ? "there" : await page.locator(".offline").count() > 0 && "given up");
   await page.goto(k.url + "/m/" + k.mon + "/todo#25");
   expect(await first(() => row("Chapter 25").evaluate((el) => getComputedStyle(el).backgroundColor !== "rgba(0, 0, 0, 0)"))).toBe("there");
   await page.goto(k.url + "/m/" + k.mon + "/todo#32");
-  expect(await first(async () => new URL(page.url()).pathname === "/m/" + k.mon + "/todo/32")).toBe("there");
+  expect(await first(() => new URL(page.url()).pathname === "/m/" + k.mon + "/todo/32")).toBe("there");
   await k.kill();
 });
 
