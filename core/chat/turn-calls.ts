@@ -244,7 +244,8 @@ export namespace TurnCalls {
     }
   }
 
-  // an idle run's messages that nothing will answer now (Stop while parked)
+  // a run's messages that nothing will answer now (Stop while parked, a
+  // sign-in refused)
   export function drop<Q, M>(run: TurnCalls<Q, M>): void {
     run.wait = [];
     run.sent = [];

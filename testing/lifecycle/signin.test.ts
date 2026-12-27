@@ -27,6 +27,12 @@ async function notes(k: Monland): Promise<Note[]> {
   }
 }
 
+async function sign_in(k: Monland): Promise<void> {
+  const { id, url } = (await k.api("POST", "/api/signins", { provider: "claude", account: "personal" })).json as { id: string; url: string };
+  const code = /<code>([^<]+)<\/code>/.exec(await (await fetch(url)).text())?.[1] ?? "";
+  expect(await k.api("POST", "/api/signins/code", { id, code })).toEqual({ status: 200, json: {} });
+}
+
 test.concurrent("a mon whose Claude sign-in the service refuses says so with the account, which signed in again from the app runs the turn again on its new sign-in", async () => {
   const k = await Monland.up(SUB);
   const t = tag();
@@ -36,12 +42,29 @@ test.concurrent("a mon whose Claude sign-in the service refuses says so with the
   await until("the note of the sign-in", async () => (await notes(k)).some((n) => n.signed_out !== undefined));
   expect((await notes(k)).filter((n) => n.signed_out !== undefined)).toEqual([note]);
 
-  const { id, url } = (await k.api("POST", "/api/signins", { provider: "claude", account: "personal" })).json as { id: string; url: string };
-  const code = /<code>([^<]+)<\/code>/.exec(await (await fetch(url)).text())?.[1] ?? "";
-  expect(await k.api("POST", "/api/signins/code", { id, code })).toEqual({ status: 200, json: {} });
+  await sign_in(k);
   const token = (JSON.parse(fs.readFileSync(path.join(k.home, ".claude", ".credentials.json"), "utf8")) as { claudeAiOauth: { accessToken: string } }).claudeAiOauth.accessToken;
 
   await until("the turn again, on the new sign-in", async () => (await fake.seen("It's signed in again: go on.")).some((x) => x.path === "/v1/messages" && x.auth === "Bearer " + token));
+});
+
+test.concurrent("a message that joins a turn whose sign-in is refused gets one note, and the model has it once signed in again", async () => {
+  const k = await Monland.up(SUB);
+  const t = tag();
+  const refused = async () => (await notes(k)).filter((n) => n.signed_out !== undefined).length;
+  await fake.next(t + ": hi", { what: "error", kind: "auth-expired", reset: 0 });
+  await k.tell(t + ": hi");
+  await until("the first note", async () => (await refused()) === 1);
+
+  await fake.next(t + ": again", { what: "error", kind: "auth-expired", reset: 0 });
+  await sign_in(k);
+  await k.tell(t + ": again");
+  await until("the refused turn's end", async () => (await refused()) > 1 && !(await k.state()).busy);
+  expect(await refused()).toBe(2);
+
+  await sign_in(k);
+  await k.tell(t + ": more");
+  await until("the message in the next call", async () => (await fake.last(t + ": more")).some((m) => m.text.includes(t + ": again")));
 });
 
 test.concurrent("a sign-in link Claude Code writes in pieces is given whole", async () => {
