@@ -130,7 +130,7 @@ test.concurrent("a server killed in the middle of taking the old folder over lea
   fs.rmSync(waiting);
   await k.start();
   expect([fs.existsSync(was), fs.readFileSync(path.join(now, "plain", "data", "notes"), "utf8")]).toEqual([false, "mine"]);
-  expect((await k.api("GET", "/api/addons")).json).toMatchObject({ addons: [{ id: "browser" }, { id: "plain", on: true, broken: null, commit: "c1" }, { id: "secrets", on: true }] });
+  expect((await k.api("GET", "/api/addons")).json).toMatchObject({ addons: [{ id: "browser" }, { id: "plain", on: true, broken: null, commit: "c1" }, { id: "secrets", on: true }, { id: "this-pc", on: true }] });
 });
 
 test.concurrent("with both folders there the addons are used, the old folder is left as it is, and what still ran from it is ended", async () => {
@@ -152,7 +152,7 @@ test.concurrent("with both folders there the addons are used, the old folder is 
 
   expect(await left.exited).not.toBe(0);
   expect(fs.readFileSync(path.join(was, "plain", "state.json"), "utf8")).toBe('{"on":true}');
-  expect((await k.api("GET", "/api/addons")).json).toMatchObject({ addons: [{ id: "browser" }, { id: "secrets" }] });
+  expect((await k.api("GET", "/api/addons")).json).toMatchObject({ addons: [{ id: "browser" }, { id: "secrets" }, { id: "this-pc" }] });
   await until("the private file past 24 hours deleted", () => ![old, old.replace("/extensions/", "/addons/")].some((file) => fs.existsSync(file)));
   expect([fresh, copied].map((file) => fs.readFileSync(file.replace("/extensions/", "/addons/"), "utf8"))).toEqual([SECRET, SECRET]);
   expect(fs.existsSync(copied)).toBe(false);
@@ -170,5 +170,5 @@ test.concurrent("an addon whose manifest can't be read stays as broken as it was
   fs.symlinkSync("gone.json", path.join(was, "odd", "code", "extension.json"));
   fs.writeFileSync(path.join(was, "plain", "code", "extension.json"), JSON.stringify({ protocol: 1, id: "plain", name: "Plain", about: "It has no program.", tools: [], settings: [] }));
   await k.start();
-  expect((await k.api("GET", "/api/addons")).json).toMatchObject({ addons: [{ id: "browser" }, { id: "odd", broken: "it has no addon.json" }, { id: "plain", broken: null }, { id: "secrets" }] });
+  expect((await k.api("GET", "/api/addons")).json).toMatchObject({ addons: [{ id: "browser" }, { id: "odd", broken: "it has no addon.json" }, { id: "plain", broken: null }, { id: "secrets" }, { id: "this-pc" }] });
 });
