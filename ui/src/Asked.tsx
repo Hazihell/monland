@@ -1,6 +1,6 @@
 import { CaretRightIcon, HandPalmIcon, PuzzlePieceIcon } from "@phosphor-icons/react";
 import { Link } from "@tanstack/react-router";
-import { useState, type ReactNode } from "react";
+import { useRef, useState, type ReactNode } from "react";
 import { text_of } from "../../lib/json.ts";
 import { post } from "../../lib/post.ts";
 import type { Waiting } from "../../protocol/app.ts";
@@ -9,7 +9,7 @@ import { needs_of } from "./Back.tsx";
 import { Dots } from "./Dots.tsx";
 import { Badge, Button, buttonVariants, Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle } from "./kit/kit.ts";
 import { note, useMonland } from "./monland.ts";
-import { useSettledUncovered } from "./settled.ts";
+import { useStill } from "./settled.ts";
 import { useNow } from "./Submons.tsx";
 
 const MINUTE = 60e3;
@@ -32,10 +32,14 @@ export function From({ parts }: { parts: ReactNode[] }): ReactNode {
   return <CardDescription className="flex gap-1.5 wrap-anywhere"><PuzzlePieceIcon className="mt-0.5 size-4 shrink-0" /><Dots parts={parts} /></CardDescription>;
 }
 
-function Question({ ask, since, place }: { ask: Ask; since: number; place: string }): ReactNode {
-  const settled = useSettledUncovered(place);
+function Question({ ask, since }: { ask: Ask; since: number }): ReactNode {
+  const buttons = useRef<HTMLDivElement>(null);
+  const { awake, still } = useStill(buttons);
   const [busy, setBusy] = useState(false);
   const answer = async (ok: boolean, always = false) => {
+    if (!still()) {
+      return;
+    }
     setBusy(true);
     const out = await post("/api/asks/" + ask.id, { ok, always });
     if (out.error !== undefined) {
@@ -43,7 +47,7 @@ function Question({ ask, since, place }: { ask: Ask; since: number; place: strin
       setBusy(false);
     }
   };
-  const off = { disabled: busy || !settled, focusableWhenDisabled: true, className: "data-disabled:opacity-50" };
+  const off = { disabled: busy || !awake, focusableWhenDisabled: true, className: "data-disabled:opacity-50" };
   return (
     <Card size="sm" role="group" aria-label={ask.text} className="gap-3">
       <CardHeader>
@@ -59,7 +63,7 @@ function Question({ ask, since, place }: { ask: Ask; since: number; place: strin
       )}
       <CardContent className="grid gap-3">
         {ask.always ? <p className="text-sm text-pretty wrap-anywhere text-muted-foreground">Always: all your mons may do this for <b className="font-medium text-foreground">{ask.scope}</b> without asking, until you revoke that in Settings.</p> : null}
-        <div className="flex flex-wrap justify-end gap-2">
+        <div ref={buttons} className="flex flex-wrap justify-end gap-2">
           <Button variant="outline" size="lg" {...off} onClick={() => void answer(false)}>No</Button>
           {ask.always ? <Button variant="outline" size="lg" {...off} onClick={() => void answer(true, true)}>Always</Button> : null}
           <Button size="lg" {...off} onClick={() => void answer(true)}>Yes</Button>
@@ -79,15 +83,14 @@ export function useWaiting(mon: string): Waiting[] {
   return useMonland((s) => s.team.find((m) => m.id === mon)?.waiting ?? NONE);
 }
 
-export function Questions({ waiting, above = "" }: { waiting: Waiting[]; above?: string }): ReactNode {
-  const all = waiting.flatMap((w) => (w.$ === "ask" ? [w] : []));
-  return all.map((w, k) => <Question key={w.ask.id} ask={w.ask} since={w.since} place={[above, ...all.slice(0, k).map((x) => x.ask.id)].join(" ")} />);
+export function Questions({ waiting }: { waiting: Waiting[] }): ReactNode {
+  return waiting.map((w) => (w.$ === "ask" ? <Question key={w.ask.id} ask={w.ask} since={w.since} /> : null));
 }
 
-export function Asked({ mon, waiting, above }: { mon: string; waiting: Waiting[]; above?: string }): ReactNode {
+export function Asked({ mon, waiting }: { mon: string; waiting: Waiting[] }): ReactNode {
   return (
     <>
-      <Questions waiting={waiting} above={above} />
+      <Questions waiting={waiting} />
       {waiting.map((w) => (w.$ !== "card" ? null : (
         <Card key={w.addon + "/" + w.key} size="sm" role="group" aria-label={w.title}>
           <CardHeader>
