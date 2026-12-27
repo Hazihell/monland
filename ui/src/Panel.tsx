@@ -112,10 +112,15 @@ export function Todos({ mon, beside = false }: { mon: string; beside?: boolean }
   );
 }
 
-type Named = { id: string; arrivals: number; met: boolean };
+// back: the page went back to it within the list, which then stays
+type Named = { id: string; arrivals: number; met: boolean; back: boolean };
 
-// the places in the history a link landed at: back to one is no new arrival
-const ARRIVED = new Set<string | undefined>();
+// the place in the history the browser last went back or forward to: a list
+// opened at it again is no new arrival
+let returned: string | undefined;
+window.addEventListener("popstate", (ev: PopStateEvent) => {
+  returned = (ev.state as { __TSR_key?: string } | null)?.__TSR_key;
+}, true);
 
 // a link to where the page is already leaves the address as it was, but loads
 // it again
@@ -123,28 +128,28 @@ function useNamed(): [Named, Dispatch<SetStateAction<Named>>] {
   const router = useRouter();
   const [named, setNamed] = useState<Named>(() => {
     const { hash, state } = router.state.location;
-    return hash === "" || ARRIVED.has(state.__TSR_key) ? { id: "", arrivals: 0, met: false } : { id: hash, arrivals: 1, met: false };
+    const id = state.__TSR_key === returned ? "" : hash;
+    return { id, arrivals: id === "" ? 0 : 1, met: false, back: false };
   });
-  useEffect(() => void ARRIVED.add(router.state.location.state.__TSR_key), [router, named.arrivals]);
-  useEffect(() => router.subscribe("onLoad", ({ toLocation: { hash }, pathChanged }) => pathChanged || hash === "" || setNamed((was) => ({ id: hash, arrivals: was.arrivals + 1, met: false }))), [router]);
+  useEffect(() => router.subscribe("onLoad", ({ toLocation: { hash, state }, pathChanged, hrefChanged }) => pathChanged || setNamed((was) => (hash === "" ? { ...was, id: "" } : { id: hash, arrivals: was.arrivals + 1, met: false, back: hrefChanged && state.__TSR_key === returned }))), [router]);
   return [named, setNamed];
 }
 
 function HeldTodos({ mon, needs, waiting }: { mon: string; needs: boolean; waiting: Waiting[] }): ReactNode {
   const [items, send] = useTodo(useMonland((s) => s.todo), "/api/mons/:id/todo", mon);
-  const [{ id, arrivals, met }, setNamed] = useNamed();
+  const [{ id, arrivals, met, back }, setNamed] = useNamed();
   // an item answered leaves at once, and the next moves under the finger
   const settled = useSettled([...waiting.map((w) => w.since), ...items.filter((i) => i.state === "waiting").map((i) => i.id)].join(" "));
   const landed = useSettled(arrivals + " " + met);
   const current = useMonland((s) => s.greeted || s.offline);
   const named = items.find((i) => String(i.id) === id);
-  if (named !== undefined && paged(named)) {
+  if (named !== undefined && paged(named) && !back) {
     return <Navigate to="/m/$mon/todo/$item" params={{ mon, item: id }} replace />;
   }
   // till the server's list has come this can be an older one, without the
   // spec the item got since
   if (met && current && id !== "") {
-    setNamed({ id: "", arrivals, met });
+    setNamed({ id: "", arrivals, met, back });
   }
   // the owner is at something in the list: the page stays
   const stay = () => setNamed((was) => (was.id === "" ? was : { ...was, id: "" }));

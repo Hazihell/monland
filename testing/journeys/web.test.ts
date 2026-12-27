@@ -554,7 +554,7 @@ for (const width of [390, 1440]) {
 }
 
 for (const width of [390, 1440]) {
-  test.concurrent("back from an item's page to a list a link opened is that list at its top, taking presses at once, also when the linked item got a spec meanwhile, at " + width + " px", async () => {
+  test.concurrent("back from an item's page to a list a link opened is that list at its top, taking presses at once, also when the linked item got a spec meanwhile and its page was loaded again, and back within the list is the linked item in it, at " + width + " px", async () => {
     const { k, page, link, at, row, meant } = await linked(width);
     const back = async () => {
       await page.getByRole("button", { name: "Approve" }).waitFor();
@@ -570,7 +570,15 @@ for (const width of [390, 1440]) {
     await back();
     await k.api("POST", "/api/mons/" + k.mon + "/todo", { action: "update", items: [{ id: 25, spec: { lines: ["It is dry."] } }] });
     await row("Chapter 25").getByRole("link", { name: "Read and approve" }).click();
+    await page.getByRole("button", { name: "Approve" }).waitFor();
+    await page.reload();
     await back();
+    await k.api("POST", "/api/mons/" + k.mon + "/todo", { action: "update", items: [{ id: 30, text: "Like [the first](/m/" + k.mon + "/todo#1)" }] });
+    await page.getByRole("link", { name: "the first" }).click();
+    await meant("Chapter 1", "Chapter 2");
+    await page.goBack();
+    await meant("Chapter 25", "Chapter 24");
+    expect(await at()).toBe("/m/" + k.mon + "/todo#25");
     await k.kill();
   });
 
@@ -578,8 +586,9 @@ for (const width of [390, 1440]) {
     ["edits an item", 25, "edit"],
     ["edits an item, the linked one not in the browser's list yet,", 33, "edit"],
     ["types a new item, by keyboard alone,", 25, "add"],
+    ["looks at what needs them", 25, "needs"],
   ] as const) {
-    test.concurrent("what the owner types as the server's list comes, with a spec on the linked item, stays: the owner " + how + " at " + width + " px", async () => {
+    test.concurrent("in a list a link opened the page stays, with what was typed, as the server's list comes with a spec on the linked item, once the owner " + how + " at " + width + " px", async () => {
       const { k, page, row } = await linked(width);
       const list = "/m/" + k.mon + "/todo";
       await page.goto(k.url + list);
@@ -598,16 +607,24 @@ for (const width of [390, 1440]) {
       if (act === "edit") {
         await row("Chapter 24").getByText("Chapter 24", { exact: true }).click();
         await field.fill("In new words");
-      } else {
+      } else if (act === "add") {
         await until("the field reached", async () => {
           await page.keyboard.press("Tab");
           return field.evaluate((el) => el === document.activeElement);
         });
         await page.keyboard.type("In new words");
+      } else {
+        await page.getByRole("button", { name: /^Needs you/ }).click();
       }
       come.resolve(undefined);
+      if (act === "needs") {
+        await page.getByRole("button", { name: /^Needs you ?2/ }).waitFor();
+        await page.getByRole("button", { name: "All", exact: true }).click();
+      }
       await row("Chapter " + id).getByText("Spec, 1 line", { exact: true }).waitFor({ state: "attached", timeout: 5000 });
-      expect(await field.inputValue()).toBe("In new words");
+      if (act !== "needs") {
+        expect(await field.inputValue()).toBe("In new words");
+      }
       await k.kill();
     });
   }
