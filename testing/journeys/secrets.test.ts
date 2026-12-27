@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import * as fs from "node:fs";
 import { chromium, type Browser, type BrowserContextOptions } from "playwright-core";
+import { in_place } from "../press.ts";
 import { chat, fake, Monland, tag, until } from "../rig.ts";
 
 let browser: Browser;
@@ -34,9 +35,11 @@ for (const [name, as] of Object.entries(SCREENS)) {
     await k.tell(t + ": go");
     const card = page.getByRole("group", { name: "Office VPN", exact: true });
     await card.getByLabel("Password").fill(typed.VPN_PASSWORD);
+    await in_place(card.getByRole("button", { name: "Save" }));
     await card.getByRole("button", { name: "Save" }).click();
     await card.getByText("Not saved yet").waitFor();
     await card.getByLabel("Shared key").fill(typed.VPN_PSK);
+    await in_place(card.getByRole("button", { name: "Save" }));
     await card.getByRole("button", { name: "Save" }).click();
     await card.waitFor({ state: "detached" });
 

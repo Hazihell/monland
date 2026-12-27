@@ -4,6 +4,7 @@ import * as path from "node:path";
 import { chromium, type Browser, type BrowserContextOptions, type Locator, type Page } from "playwright-core";
 import { BOXES, chrome, COOKIE, files_with, pages, running } from "../browsing.ts";
 import { built } from "../addons.ts";
+import { in_place } from "../press.ts";
 import { chat, fake, Monland, ROOT, tag, until } from "../rig.ts";
 
 let browser: Browser;
@@ -45,11 +46,24 @@ async function texts(k: Monland, mon = k.mon): Promise<string[]> {
 
 function on_phone(page: Page, title = / needs you on /) {
   const small = page.getByRole("group", { name: title });
-  return { small, screen: page.getByRole("dialog"), show: async () => await small.getByRole("button", { name: "Open", exact: true }).tap() };
+  const opens = small.getByRole("button", { name: "Open", exact: true });
+  return {
+    small,
+    screen: page.getByRole("dialog"),
+    show: async () => {
+      await in_place(opens);
+      await opens.tap();
+    },
+  };
+}
+
+async function picture_awake(page: Page): Promise<void> {
+  await page.locator("[aria-label$=', live'][aria-busy=false]").waitFor();
 }
 
 async function type(card: Locator, label: string, text: string): Promise<void> {
   const field = card.getByLabel(label, { exact: true });
+  await picture_awake(card.page());
   await field.tap();
   await until("the page's own field has it", () => field.evaluate((el) => document.activeElement === el));
   await field.pressSequentially(text);
@@ -76,8 +90,7 @@ test.concurrent("a mon reaches a sign-in, the user does it in the chat on a phon
   expect(site.did).toEqual(["ann@example.com\t" + password]);
 
   const asked = page.getByRole("group", { name: "Let browser use the saved password for " + site.at + " ann@example.com?" });
-  await asked.getByRole("button", { name: "Yes" }).waitFor();
-  await until("it takes a tap", async () => await asked.getByRole("button", { name: "Yes" }).getAttribute("aria-disabled") !== "true");
+  await in_place(asked.getByRole("button", { name: "Yes" }));
   await does("is filled in. Press the button to sign in", ["type", { key: "Enter" }], ["read", {}]);
   await asked.getByRole("button", { name: "Yes" }).tap();
   await until("the second sign-in", () => site.did.length === 2);
@@ -105,6 +118,7 @@ test.concurrent("a user on a phone opens the line of what the mon browses, takes
   const watched = page.getByRole("group", { name: "Browsing " + host, exact: true });
   await watched.locator("img").waitFor();
   expect(await watched.getByRole("textbox").count()).toBe(0);
+  await in_place(watched.getByRole("button", { name: "Take control" }));
   await watched.getByRole("button", { name: "Take control" }).tap();
   const { small, screen: card, show } = on_phone(page, new RegExp("^You have " + host + "$"));
   await card.locator("img").waitFor();
@@ -141,6 +155,7 @@ test.concurrent("the built program's browser works for two mons at once, and an 
   const name = { name: "Sign in to " + new URL(site.at).host, exact: true };
   const screens = (await Promise.all([phone(k, k.mon, DESK), phone(k, k.mon, DESK)])).map((page) => page.getByRole("group", name));
   await Promise.all(screens.map((card) => card.locator("img").waitFor()));
+  await in_place(screens[0].getByRole("button", { name: "Save password" }));
   await screens[0].getByRole("button", { name: "Save password" }).tap();
   await screens[1].getByRole("button", { name: "Password will be saved" }).waitFor();
   const sent = screens[1].page().waitForRequest("**/input");
@@ -249,9 +264,11 @@ test.concurrent("the picture is of what the page shows where it is scrolled to, 
     return r > 200 && g > 200 && b > 200 ? "white" : r > 200 ? "red" : g > 200 ? "green" : b > 200 ? "blue" : "none";
   }, y);
   await until("the form", async () => await colour(0.9) === "green");
+  await in_place(page.getByRole("button", { name: "Open full page" }));
   await page.getByRole("button", { name: "Open full page" }).tap();
   await until("the page around it", async () => await colour(0.03) === "red" && await colour(0.95) === "green");
   await live.hover();
+  await picture_awake(page);
   for (let n = 0; n < 5; n++) {
     await page.mouse.wheel(0, 400);
   }
@@ -464,14 +481,8 @@ test.concurrent("the second of two quick taps on Open presses nothing on the pag
   const late = await lateness(page, "[role=dialog] img");
   let tap = async () => {};
   for (let quick = false; !quick;) {
-    let at = await button.boundingBox();
-    await until("Open stands still", async () => {
-      const was = at;
-      await Bun.sleep(300);
-      at = await button.boundingBox();
-      return at !== null && Bun.deepEquals(at, was);
-    });
-    const { x, y, width, height } = at ?? { x: 0, y: 0, width: 0, height: 0 };
+    await in_place(button);
+    const { x, y, width, height } = await box_of(button);
     tap = async () => await page.touchscreen.tap(x + width / 2, y + height / 2);
     await tap();
     await screen.locator("img").waitFor();
@@ -505,6 +516,7 @@ test.concurrent("a user who takes control while the mon waits for a slow page ha
   await does(t + ": two", ["open", { url: site.at + "/slow" }]);
   await k.tell(t + ": two");
   await until("the slow page asked for", () => site.asked.includes("/slow"));
+  await in_place(control);
   await control.tap();
   const { screen } = on_phone(page);
   await screen.locator("img").waitFor({ timeout: 30000 });
