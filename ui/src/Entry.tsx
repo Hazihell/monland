@@ -27,7 +27,7 @@ export function Entry({ mon, w }: { mon: string; w: Extract<Waiting, { $: "put" 
       return;
     }
     setBusy(true);
-    const got = await api("/api/addons/:id/call", { id: w.addon, init: posting({ mon, name: call, input: { key: w.key }, pressed: true }) });
+    const got = await api("/api/addons/:id/call", { id: w.addon, init: posting({ mon, name: call, input: { key: w.key }, pressed: true, stamp: w.stamp }) });
     if (!got.ok) {
       note(failure(got));
       setBusy(false);

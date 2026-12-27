@@ -15,6 +15,11 @@ let ALL: Map<Whose, Map<AddonId, Kept>> | null = null;
 
 export namespace Puts {
 
+  // names a wait's words, its note too: a press is for the ones on screen
+  export function stamp({ since: _, ...words }: Kept["waits"][number]): string {
+    return Bun.hash(JSON.stringify(words)).toString(36);
+  }
+
   export function of(whose: Whose): Array<[AddonId, Kept]> {
     return [...all().get(whose) ?? []];
   }

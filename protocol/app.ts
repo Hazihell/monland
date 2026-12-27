@@ -26,7 +26,7 @@ export type Waiting = { since: number } & (
   | { $: "todo"; id: number; text: string; noted: boolean; options?: string[]; spec?: SpecStand }
   | { $: "ask"; ask: Ask }
   | { $: "card"; addon: AddonId; key: string; title: string }
-  | ({ $: "put"; addon: AddonId; noted: boolean; to?: string } & Pick<Waits, "key" | "text" | "needs" | "options" | "done">)
+  | ({ $: "put"; addon: AddonId; noted: boolean; stamp: string; to?: string } & Pick<Waits, "key" | "text" | "needs" | "options" | "done">)
 );
 
 // what a submon waits on: a usage limit's reset

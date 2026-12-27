@@ -71,7 +71,7 @@ type Home = {
 const in_turn = turns();
 const kept_in_turn = turns();
 
-const PIECE_CALL = body(z.object({ mon: z.string().brand<"MonId">(), name: z.string(), input: z.record(z.string(), z.unknown()), submon: z.string().brand<"SubmonId">().optional(), pressed: z.boolean().default(false) }));
+const PIECE_CALL = body(z.object({ mon: z.string().brand<"MonId">(), name: z.string(), input: z.record(z.string(), z.unknown()), submon: z.string().brand<"SubmonId">().optional(), pressed: z.boolean().default(false), stamp: z.string().optional() }));
 type PieceCall = Exclude<ReturnType<typeof PIECE_CALL>, string>;
 
 const OWN: Route[] = [
@@ -156,7 +156,7 @@ async function piece_call(tools: Tools, p: Program, asked: PieceCall, stop: Abor
   return out.fail ? Response.json({ error: shown(out.text) }, { status: 400 }) : Response.json({ text: shown(out.text) } satisfies Api["/api/addons/:id/call"], { headers: { "cache-control": "no-store" } });
 }
 
-async function piece_ran(tools: Tools, p: Program, { mon, name, input, submon, pressed }: PieceCall, stop: AbortSignal): Promise<Out> {
+async function piece_ran(tools: Tools, p: Program, { mon, name, input, submon, pressed, stamp }: PieceCall, stop: AbortSignal): Promise<Out> {
   const { id, program, state } = p.addon;
   if (!state.on || typeof program === "string") {
     return failed("The addon " + id + " is " + (state.on ? "broken." : "off."));
@@ -171,6 +171,9 @@ async function piece_ran(tools: Tools, p: Program, { mon, name, input, submon, p
   }
   if (call.press && !pressed) {
     return failed("Only the user's own press runs " + name + ": call it at once as they press, with nothing awaited before.");
+  }
+  if (stamp !== undefined && !Puts.of(mon).some(([addon, { waits }]) => addon === id && waits.some((w) => w.key === input.key && w.done === name && Puts.stamp(w) === stamp))) {
+    return failed("This changed as you pressed Done, so nothing was done: read it again.");
   }
   const seat = tools.mons.get(mon);
   if (seat === undefined) {
@@ -234,7 +237,10 @@ export namespace Addons {
   }
 
   export function waiting(mon: MonId): Waiting[] {
-    return [...Asks.waiting(mon), ...Cards.waiting(mon), ...shown_for(mon).flatMap(([p, kept]) => kept.waits.map(({ note, path, ...w }): Waiting => ({ $: "put", addon: p.addon.id, ...w, noted: note !== undefined, ...(path === undefined ? {} : { to: base_of({ addon: p.addon.id, address: address_of(p) }, mon) + path }) })))];
+    return [...Asks.waiting(mon), ...Cards.waiting(mon), ...shown_for(mon).flatMap(([p, kept]) => kept.waits.map((wait): Waiting => {
+      const { note, path, ...w } = wait;
+      return { $: "put", addon: p.addon.id, ...w, noted: note !== undefined, stamp: Puts.stamp(wait), ...(path === undefined ? {} : { to: base_of({ addon: p.addon.id, address: address_of(p) }, mon) + path }) };
+    }))];
   }
 
   export function puts(whose: Whose): Put[] {

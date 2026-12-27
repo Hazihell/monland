@@ -117,7 +117,7 @@ test("what an addon put stays as it was while its process is down and over a res
   expect(before).toEqual([
     "From the addon kept:\nBirds seen: 1 heron\n\n", "From the addon kept:\nBirds seen: 1 gull\n\n",
     [{ addon: "kept", state: [{ id: 1, bird: "heron", kept: false }] }], [{ addon: "kept", state: [{ id: 1, bird: "gull", kept: false }] }],
-    [{ $: "put", addon: "kept", key: "1", text: "Keep the **heron**?", needs: "Waiting for your yes", options: ["Which heron?"], done: "keep", since: Date.parse("2026-05-04T10:00:00Z"), noted: true, to: "/m/m/sightings/1" }],
+    [{ $: "put", addon: "kept", key: "1", text: "Keep the **heron**?", needs: "Waiting for your yes", options: ["Which heron?"], done: "keep", since: Date.parse("2026-05-04T10:00:00Z"), noted: true, stamp: expect.any(String) as string, to: "/m/m/sightings/1" }],
   ] as never);
 
   const starts = () => pids(DIR, "kept").length;
@@ -139,6 +139,32 @@ test("what an addon put stays as it was while its process is down and over a res
   await addon("install", { url: sightings("kept") });
   expect(all()).toEqual(["", "", [], [], []]);
   await addon("remove", { id: "kept" });
+});
+
+test("Done runs only for the wait the page showed: not once its words or its note alone changed, or it is gone", async () => {
+  await addon("install", { url: sightings("read") });
+  const done = async (stamp: string) => await ask("read", "keep", { key: "1" }, { pressed: true, stamp });
+  const no = [400, "This changed as you pressed Done, so nothing was done: read it again."];
+  await run("read__log", { bird: "heron" });
+  const [{ stamp: heron }] = waits();
+  await ask("read", "rename", { key: "1", bird: "owl" });
+  const said = SAID.length;
+  expect(await done(heron)).toEqual(no as never);
+  expect([SAID.length, waits().length]).toEqual([said, 1]);
+  const [{ stamp: owl }] = waits();
+  expect(await done(owl)).toEqual([200, "kept"]);
+  expect(await done(owl)).toEqual(no as never);
+  await addon("remove", { id: "read" });
+
+  await addon("install", { url: example("noted") });
+  const stamped = async (note: string) => {
+    await line_answered("noted", { $: "put", mon: "m", waits: [{ key: "a", text: "Order it?", note }] });
+    return waits()[0].stamp;
+  };
+  const cheap = await stamped("It costs 5 euros.");
+  expect(await stamped("It costs 5 euros.")).toBe(cheap);
+  expect(await stamped("It costs 5000 euros.")).not.toBe(cheap);
+  await addon("remove", { id: "noted" });
 });
 
 test("a put is refused, with why, when it can't be shown: for a submon that isn't the mon's, a wait of a submon's, one whose call or page isn't there, or too much", async () => {

@@ -1,7 +1,7 @@
 import * as fs from "node:fs";
 import type { FromAddon, ToAddon } from "../../protocol/addon.ts";
 
-type Sighting = { id: number; bird: string; kept: boolean };
+type Sighting = { id: number; bird: string; kept: boolean; unsure?: true };
 type Call = Extract<ToAddon, { $: "call" }>;
 
 const FILE = "sightings.json";
@@ -26,7 +26,7 @@ function send(msg: FromAddon): void {
 function change({ id, mon, submon }: Call, now: Sighting[]): void {
   ALL.set(submon ?? mon, now);
   fs.writeFileSync(FILE, JSON.stringify([...ALL]));
-  const waits = now.filter((s) => !s.kept).map((s) => ({ key: String(s.id), text: "Keep the **" + s.bird + "**?", note: "It was " + s.bird + ", *surely*.", needs: "Waiting for your yes", options: ["Which " + s.bird + "?"], path: "/" + s.id, done: "keep" }));
+  const waits = now.filter((s) => !s.kept).map((s) => ({ key: String(s.id), text: "Keep the **" + s.bird + "**?", note: "It was " + s.bird + ", *" + (s.unsure === true ? "perhaps" : "surely") + "*.", needs: "Waiting for your yes", options: ["Which " + s.bird + "?"], path: "/" + s.id, done: "keep" }));
   send({ $: "put", id, mon, submon, state: now, waits: submon === undefined ? waits : undefined, text: "Birds seen: " + now.map((s) => s.id + " " + s.bird + (s.kept ? ", kept" : "")).join("; ") });
 }
 
@@ -41,6 +41,9 @@ function called(call: Call): { text: string; say?: string } {
     case "rename":
       change(call, was.map((s) => (String(s.id) === call.input.key ? { ...s, bird: String(call.input.bird) } : s)));
       return { text: "renamed" };
+    case "doubt":
+      change(call, was.map((s) => (String(s.id) === call.input.key ? { ...s, unsure: true } : s)));
+      return { text: "doubted" };
     case "crash":
       return process.exit(7);
     default:

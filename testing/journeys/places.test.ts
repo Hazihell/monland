@@ -167,6 +167,12 @@ test.concurrent.each(SCREENS)("on %s what an addon puts for the user stands in W
   expect(await kept()).toBe(1);
 
   const owl = page.getByRole("group", { name: "Keep the owl?" });
+  await owl.getByRole("button", { name: "Note" }).click();
+  await owl.getByText("It was owl, surely.").waitFor();
+  await call(k, "doubt", { key: "2" });
+  await owl.getByText("It was owl, surely.").waitFor({ state: "detached" });
+  await owl.getByRole("button", { name: "Note" }).click();
+  await owl.getByText("It was owl, perhaps.").waitFor();
   await until("its Done awake", () => owl.getByRole("button", { name: "Done" }).isEnabled());
   await call(k, "rename", { key: "2", bird: "eagle" });
   const eagle = page.getByRole("group", { name: "Keep the eagle?" });
