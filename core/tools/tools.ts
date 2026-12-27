@@ -114,7 +114,7 @@ const GRACE = 3 * PING;
 
 const LOOK = 3000;
 
-const GOES_ON = "; a command goes on there, and its report follows once the device is back.";
+const GOES_ON = "; a command that started there goes on, and its report follows once the device is back.";
 
 const SKILLS: z.ZodType<Skill[]> = z.array(z.object({ name: z.string(), description: z.string(), dir: z.string(), user_only: z.boolean().default(false) })).catch([]);
 
@@ -487,7 +487,8 @@ export namespace Tools {
 
   function keep_told(d: Device): void {
     const { command_days: days, command_gb: gb } = config.section("cleanup");
-    d.links.forEach((link) => link.send({ $: "keep", days, gb }));
+    const gone = Team.gone();
+    d.links.forEach((link) => link.send({ $: "keep", days, gb, gone }));
   }
 
   export function keep(tools: Tools): void {

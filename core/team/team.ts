@@ -20,6 +20,8 @@ export type Mon = z.infer<typeof ROW>;
 
 const VERSION_ROW = z.object({ id: z.number(), at: z.number(), who: z.string().nullable(), prompt: z.string().nullable() });
 
+const GONE_ROW = ROW.pick({ id: true });
+
 const RULES_ROW = z.object({ prompt: z.string() });
 
 type Fields = { name: string; about: string; picture: string; prompt: string | null; account: string };
@@ -27,6 +29,9 @@ type Fields = { name: string; about: string; picture: string; prompt: string | n
 const SCHEMA = "create table if not exists mons (id text primary key, name text not null, about text not null, picture text not null, prompt text, archived integer not null default 0, made integer not null, unread integer not null default 0, account text not null default '')";
 
 const PROMPTS = "create table if not exists prompt_versions (id integer primary key, mon text not null, at integer not null, who text, prompt text)";
+
+// the mons deleted: a device that was offline then hears of it as it links
+const GONE = "create table if not exists gone_mons (id text primary key)";
 
 const RULES = "create table if not exists instructions (id integer primary key check (id = 1), prompt text not null)";
 
@@ -77,6 +82,7 @@ export namespace Team {
     db.run(SCHEMA);
     db.run(PROMPTS);
     db.run(RULES);
+    db.run(GONE);
     if (db.query("select 1 from mons").get() !== null) {
       return null;
     }
@@ -276,6 +282,11 @@ export namespace Team {
   export function drop(id: MonId): void {
     Disk.open().query("delete from mons where id = ?").run(id);
     Disk.open().query("delete from prompt_versions where mon = ?").run(id);
+    Disk.open().query("insert or ignore into gone_mons (id) values (?)").run(id);
+  }
+
+  export function gone(): MonId[] {
+    return Disk.open().query("select id from gone_mons").all().map((x) => Disk.row("gone_mons", GONE_ROW, x).id);
   }
 
   export function unread(id: MonId, n: number | null): void {

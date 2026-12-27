@@ -87,6 +87,7 @@ test("a command whose keeper is killed ends with it, is cut off, and isn't start
 test("at the start, a command with no end and no keeper, as a computer's restart leaves it, is cut off, one that ended has its end, and one its mon was told of isn't listed", async () => {
   left("lost");
   left("over", { "end.json": JSON.stringify({ since: 1000, at: 3000, how: { $: "exit", code: 0 } }) });
+  left("blank", { "command.json": "" });
   left("known", { "end.json": JSON.stringify({ since: 1000, at: 3000, how: { $: "exit", code: 0 } }), told: "" });
   Commands.boot({ changed: () => {}, ended: () => {} });
 
@@ -94,6 +95,9 @@ test("at the start, a command with no end and no keeper, as a computer's restart
   expect(await ended("over")).toEqual({ $: "ended", since: 1000, at: 3000, how: { $: "exit", code: 0 } });
   expect(Commands.list().map((c) => c.id)).not.toContain("known");
   expect(JSON.parse(file("lost", "end.json"))).toMatchObject({ how: { $: "cut" } });
+  expect(folders()).toContain("blank");
+  expect(begin("blank", "touch " + DIR + "/ran-blank")).toContain("can't be read");
+  expect(fs.existsSync(DIR + "/ran-blank")).toBe(false);
 });
 
 test("Stop ends a command and all it started, a child that left its session too, and its end says who stopped it", async () => {
@@ -231,12 +235,15 @@ test("an ended command its mon was told of is kept the days and up to the GB set
   expect(kept()).toEqual(["d1", "d20-untold", "d5"]);
 });
 
-test("a mon gone takes its commands with it, and no other mon's", async () => {
+test("a mon gone takes its commands with it, and what one that ended left running, and no other mon's", async () => {
   begin("gone-1", "sleep 651", process.env, "m-gone");
+  begin("gone-2", "sleep 653 > /dev/null 2>&1 &", process.env, "m-gone");
+  await ended("gone-2");
+  Commands.told("gone-2");
   begin("stays-1", "sleep 652", process.env, "m-stays");
-  await until("both run", () => runs("sleep 651") && runs("sleep 652"));
+  await until("all run", () => runs("sleep 651") && runs("sleep 652") && runs("sleep 653"));
 
-  await Commands.drop("m-gone");
-  expect([runs("sleep 651"), runs("sleep 652")]).toEqual([false, true]);
+  await Commands.drop(["m-gone"]);
+  expect([runs("sleep 651"), runs("sleep 652"), runs("sleep 653")]).toEqual([false, true, false]);
   expect(Commands.list().filter((c) => /^(gone|stays)-1$/.test(c.id)).map((c) => c.id)).toEqual(["stays-1"]);
 });

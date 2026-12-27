@@ -215,7 +215,7 @@ export namespace DeviceTools {
     if (mon === "main" || mon === "") {
       return { text: "Not a mon's folder: " + mon, fail: true };
     }
-    await Commands.drop(mon);
+    await Commands.drop([mon]);
     fs.rmSync(mon_dir(mon), { recursive: true, force: true });
     return { text: "Removed " + mon_dir(mon) + ".", fail: false };
   }

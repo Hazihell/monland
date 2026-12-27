@@ -34,6 +34,9 @@ const GONE = 3000;
 
 const TIDY = 60e3;
 
+// what even a small file takes on the disk
+const BLOCK = 4096;
+
 const ALL = new Map<string, Kept>();
 
 let hooks: Hooks = { changed: () => {}, ended: () => {} };
@@ -64,8 +67,14 @@ export namespace Commands {
         fs.rmSync(dir, { recursive: true, force: true });
         continue;
       }
-      const c = fs.existsSync(path.join(dir, "told")) ? null : found(dir);
-      if (c !== null && c.end === null) {
+      if (fs.existsSync(path.join(dir, "told"))) {
+        continue;
+      }
+      const c = found(dir);
+      if (c === null) {
+        settle(dir, { since: Date.now(), at: Date.now(), how: { $: "cut" } });
+        fs.writeFileSync(path.join(dir, "told"), "");
+      } else if (c.end === null) {
         LINKS.adopt(c.record.id);
       }
     }
@@ -84,6 +93,9 @@ export namespace Commands {
     fs.writeFileSync(path.join(made, "command.json"), JSON.stringify(record) + "\n", { mode: 0o600 });
     fs.writeFileSync(path.join(made, "start.json"), JSON.stringify({ ...how, cwd: asked.cwd, unit, sock: sock_of(dir) } satisfies Start), { mode: 0o600 });
     fs.renameSync(made, dir);
+    // so a power loss leaves it whole, with no wait for the disk
+    const fd = fs.openSync(path.join(dir, "command.json"), "r+");
+    fs.fsync(fd, () => fs.closeSync(fd));
     const why = transient({ name: unit, dir }, "Monland command of " + asked.mon, [...command(), "keep", dir], {}, ["OOMPolicy=continue"]);
     if (why !== null && !active({ name: unit, dir })) {
       fs.rmSync(dir, { recursive: true, force: true });
@@ -156,17 +168,24 @@ export namespace Commands {
     tidying ??= setTimeout(tidy, TIDY).unref();
   }
 
-  export async function drop(mon: string): Promise<void> {
+  export async function drop(mons: string[]): Promise<void> {
+    if (mons.length === 0) {
+      return;
+    }
     const units = folders().flatMap((name) => {
       const dir = path.join(TOP, name);
       const record = fs.existsSync(path.join(dir, "told")) && !fs.existsSync(sock_of(dir)) ? null : read(path.join(dir, "command.json"), RECORD);
-      return record === null || record.mon !== mon ? [] : [{ id: record.id, name: record.unit, dir, since: record.since }];
+      return record === null || !mons.includes(record.mon) ? [] : [{ id: record.id, name: record.unit, dir, since: record.since }];
     });
     for (const u of units) {
-      ALL.get(u.id)?.waiters.forEach((look) => look());
+      const c = ALL.get(u.id);
       told(u.id);
       kill(u);
-      settle(u.dir, { since: u.since, at: Date.now(), how: { $: "stopped", by: "owner" } });
+      const end = settle(u.dir, { since: u.since, at: Date.now(), how: { $: "stopped", by: "owner" } });
+      if (c !== undefined) {
+        c.end = end;
+        c.waiters.forEach((look) => look());
+      }
     }
     await until(() => !units.some(active), 100, GONE);
   }
@@ -266,13 +285,15 @@ export namespace Commands {
   }
 
   function settle(dir: string, end: End): End {
-    ["start.json", "sock"].forEach((name) => fs.rmSync(path.join(dir, name), { force: true }));
     const file = path.join(dir, "end.json");
     const saved = read(file, END);
-    if (saved === null) {
-      write_whole(file, JSON.stringify(end) + "\n", 0o600);
+    if (saved !== null) {
+      // its keeper may still run, for what the command left running
+      return saved;
     }
-    return saved ?? end;
+    ["start.json", "sock"].forEach((name) => fs.rmSync(path.join(dir, name), { force: true }));
+    write_whole(file, JSON.stringify(end) + "\n", 0o600);
+    return end;
   }
 
   function ended(c: Kept, end: End): void {
@@ -295,8 +316,9 @@ export namespace Commands {
     const { days, gb } = limits;
     const kept = folders().flatMap((name) => {
       const dir = path.join(TOP, name);
-      const [told, end, log] = ["told", "end.json", "out.log"].map((file) => fs.statSync(path.join(dir, file), { throwIfNoEntry: false }));
-      return told === undefined || end === undefined ? [] : [{ dir, at: end.mtimeMs, size: log?.size ?? 0 }];
+      const [told, end, ...more] = ["told", "end.json", "out.log", "command.json", "."].map((file) => fs.statSync(path.join(dir, file), { throwIfNoEntry: false }));
+      const size = [end, ...more].reduce((n, s) => n + Math.ceil((s?.size ?? 0) / BLOCK) * BLOCK, 0);
+      return told === undefined || end === undefined ? [] : [{ dir, at: end.mtimeMs, size }];
     }).sort((a, b) => b.at - a.at);
     let size = 0;
     for (const c of kept) {

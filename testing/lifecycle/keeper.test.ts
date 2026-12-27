@@ -1,7 +1,9 @@
 import { afterAll, expect, test } from "bun:test";
 import * as fs from "node:fs";
+import * as os from "node:os";
 import * as path from "node:path";
-import { chat, down, due, fake, gate, Monland, procs, scheduled, tag, until, waiting } from "../rig.ts";
+import { get, parse } from "../../lib/json.ts";
+import { chat, down, due, fake, gate, Monland, procs, ROOT, scheduled, tag, until, waiting } from "../rig.ts";
 
 afterAll(down);
 
@@ -132,4 +134,61 @@ test.concurrent("a run timer's run the user stops is told to its mon at once, ho
   const told = await until("its mon told", async () => (await chat(k)).find((m) => m.text.startsWith("[Timer " + timer + "]")));
   expect(told.text).toContain("stopped by the user");
   expect(waiting(t)).toBe(false);
+});
+
+test.concurrent("a mon deleted while its device is offline has its commands ended there as the device is back, and no other mon hears of them", async () => {
+  const k = await Monland.up();
+  const box = await k.device("box");
+  const t = tag();
+  const first = k.mon;
+  await k.api("POST", "/api/mons", { name: "Temp", about: "A mon for a while.", prompt: "You are Temp." });
+  k.mon = (await until("the new mon", async () => (await k.team()).find((m) => m.id !== first))).id;
+  const { child } = await job(k, t);
+  await box.kill();
+  expect((await k.api("POST", "/api/mons/" + k.mon + "/archive", {})).status).toBe(200);
+  expect((await k.api("DELETE", "/api/mons/" + k.mon)).status).toBe(200);
+  k.mon = first;
+  await k.kill();
+  await k.start();
+  await k.login();
+  expect(waiting(t)).toBe(true);
+
+  box.start();
+  await until("its command ended", () => !waiting(t) && !procs().some((p) => p.cmd === child));
+  await until("the device back", () => box.used());
+  expect([(await k.state()).bg, await ends(k)]).toEqual([[], []]);
+});
+
+test.concurrent("an end the server couldn't take is told again on the same link till it's taken, and then no more", async () => {
+  const told: unknown[] = [];
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "refused-"));
+  const server = Bun.serve({
+    port: 0, hostname: "127.0.0.1",
+    fetch: (req, s) => (new URL(req.url).pathname === "/ws" && s.upgrade(req) ? undefined : Response.json({})),
+    websocket: {
+      open: (ws) => {
+        ws.send(JSON.stringify({ $: "requests", ids: ["r1"] }));
+        ws.send(JSON.stringify({ $: "request", id: "r1", request: { name: "run", input: { command: "echo hi", env: {}, tag: "t" }, cwd: "m1" } }));
+      },
+      message: (ws, raw) => {
+        const msg = parse(String(raw));
+        const refused = get(msg, "$") === "done" && told.push(get(msg, "id")) < 3;
+        ws.send(JSON.stringify({ $: "ack", id: get(msg, "id"), ...(refused ? { error: "the disk is full" } : {}) }));
+        if (get(msg, "$") === "out") {
+          ws.send(JSON.stringify({ $: "requests", ids: [] }));
+        }
+      },
+    },
+  });
+  const url = "http://127.0.0.1:" + server.port;
+  fs.mkdirSync(path.join(home, "monland"));
+  fs.writeFileSync(path.join(home, "monland", "device.json"), JSON.stringify({ url, token: "t", name: "box" }));
+  const device = Bun.spawn(["bun", path.join(ROOT, "ops/cli.ts"), "device", url], { env: { ...process.env, HOME: home, MONLAND_DIR: path.join(home, "data"), XDG_CONFIG_HOME: home }, stdio: ["ignore", "ignore", "ignore"] });
+  try {
+    await until("the end taken", () => fs.existsSync(path.join(home, "data", "commands", "r1", "told")));
+    expect(told).toEqual(["end r1", "end r1", "end r1"]);
+  } finally {
+    device.kill("SIGKILL");
+    await server.stop(true);
+  }
 });

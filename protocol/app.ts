@@ -148,7 +148,7 @@ export type Server =
   | { $: "requests"; ids: string[] }
   | { $: "request"; id: string; request: DeviceRequest }
   | { $: "stop"; id: string; by: By }
-  | { $: "keep"; days: number; gb: number };
+  | { $: "keep"; days: number; gb: number; gone: MonId[] };
 
 export type Answer = { error?: string; status?: number; text?: string; going?: boolean };
 

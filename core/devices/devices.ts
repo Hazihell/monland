@@ -28,13 +28,16 @@ const LOOK = 2000;
 
 const BYE = 2000;
 
+// a command's end the server couldn't take is told again after this long
+const REFUSED = 5000;
+
 const SENDABLE = FRAME - 1024;
 
 const FROM_SERVER = z.discriminatedUnion("$", [
   z.object({ $: z.literal("request"), id: z.string(), request: z.unknown() }),
   z.object({ $: z.literal("requests"), ids: z.array(z.string()) }),
   z.object({ $: z.literal("stop"), id: z.string(), by: z.enum(["owner", "mon"]) }),
-  z.object({ $: z.literal("keep"), days: z.number(), gb: z.number() }),
+  z.object({ $: z.literal("keep"), days: z.number(), gb: z.number(), gone: z.array(z.string()) }),
   z.object({ $: z.literal("ack"), id: z.string(), error: z.string().optional() }),
   z.object({ $: z.literal("error"), text: z.string(), wire: z.number().optional() }),
   z.object({ $: z.literal("note"), text: z.string() }),
@@ -138,10 +141,13 @@ export async function run(given: string | undefined): Promise<void> {
         }
         Commands.stop(msg.id, msg.by);
       } else if (msg?.$ === "keep") {
+        void Commands.drop(msg.gone);
         Commands.limit(msg);
       } else if (msg?.$ === "ack") {
         outs.delete(msg.id);
-        if (msg.error === undefined && msg.id.startsWith(ENDED)) {
+        if (msg.error !== undefined) {
+          setTimeout(tell_jobs, REFUSED);
+        } else if (msg.id.startsWith(ENDED)) {
           Commands.told(msg.id.slice(ENDED.length));
         }
       } else if (msg?.$ === "error" && !joined) {
